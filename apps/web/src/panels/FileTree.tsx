@@ -2,6 +2,7 @@ import {
 	RiFileCopyLine as Copy,
 	RiFileCopy2Line as CopyEntry,
 	RiScissorsCutLine as Cut,
+	RiArrowRightUpLine as OpenTab,
 	RiClipboardLine as Paste,
 	RiDeleteBinLine as Trash,
 } from "@remixicon/react";
@@ -383,11 +384,21 @@ function FileTreeMenu({
 			</ContextMenuTrigger>
 			<ContextMenuContent data-testid="file-tree-actions">
 				{kind === "file" ? (
-					<OpenInBrowserMenuItem
-						workspaceId={workspaceId}
-						path={path}
-						testId="file-tree-open-in-browser"
-					/>
+					<>
+						<ContextMenuItem
+							data-testid="file-tree-open"
+							onSelect={() => void openFileInTab(workspaceId, path, "keep")}
+						>
+							<OpenTab />
+							{t("panels.fileTree.openInTab")}
+						</ContextMenuItem>
+						<ContextMenuSeparator />
+						<OpenInBrowserMenuItem
+							workspaceId={workspaceId}
+							path={path}
+							testId="file-tree-open-in-browser"
+						/>
+					</>
 				) : null}
 				<RevealInFileManagerMenuItem
 					workspaceId={workspaceId}
