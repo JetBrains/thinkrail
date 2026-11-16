@@ -4,6 +4,7 @@ import { Button } from "@thinkrail/ui/button";
 import { DiffStatBadge } from "@thinkrail/ui/diff-stat-badge";
 import { LoadingRegion } from "@thinkrail/ui/skeleton";
 import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
+import { Toolbar } from "@thinkrail/ui/toolbar";
 import { useTreeItem } from "@thinkrail/ui/tree-item";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { firstClickOnly } from "../lib";
@@ -157,9 +158,8 @@ export function ChangesPanel({
 
 	return (
 		<div className="flex h-full min-h-0 flex-col">
-			<div
+			<Toolbar
 				data-testid="changes-view-toggle"
-				role="toolbar"
 				aria-label={t("changes.panel.toolbar")}
 				className="flex h-panel-header-row shrink-0 items-center gap-4 overflow-x-clip border-border-default border-b px-12"
 			>
@@ -197,7 +197,7 @@ export function ChangesPanel({
 					active={changesView === "tree"}
 					onClick={() => setChangesView("tree")}
 				/>
-			</div>
+			</Toolbar>
 			<RememberedScrollArea
 				key={`${changesView}:${viewKey}`}
 				workspaceId={workspaceId}

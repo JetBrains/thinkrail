@@ -2,11 +2,12 @@ import type { RemixiconComponentType } from "@remixicon/react";
 import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
 import { buttonDataAttributes, buttonVariants } from "@thinkrail/ui/button";
-import { isImeComposing, twinArrow } from "@thinkrail/ui/keyboard";
+import { twinArrow } from "@thinkrail/ui/keyboard";
 import { useLocalKeys } from "@thinkrail/ui/local-keys";
+import { handleToolbarKeyDown } from "@thinkrail/ui/toolbar";
 import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { cn } from "@thinkrail/ui/utils";
-import { Fragment, forwardRef, type ReactNode, useRef, useState } from "react";
+import { Fragment, forwardRef, type ReactNode, useState } from "react";
 import { LOCAL_KEY_DEFAULTS } from "../../keybindings";
 import {
 	type AuxiliaryRailEntry,
@@ -159,7 +160,6 @@ export function AuxiliaryRail({
 }) {
 	const t = useT();
 	const keys = useLocalKeys("rails", LOCAL_KEY_DEFAULTS.rails);
-	const root = useRef<HTMLDivElement>(null);
 	const [focused, setFocused] = useState<string | null>(null);
 	const topItems = (items ?? []).filter((item) => item.placement === "top");
 	const footerItems = (items ?? []).filter((item) => item.placement !== "top");
@@ -192,7 +192,6 @@ export function AuxiliaryRail({
 	};
 	return (
 		<div
-			ref={root}
 			role="toolbar"
 			data-esc-ladder=""
 			aria-label={t(RAIL_TOOLBAR_LABELS[region])}
@@ -207,35 +206,10 @@ export function AuxiliaryRail({
 				region === "right" && "border-border-muted border-l",
 			)}
 			onKeyDown={(event) => {
-				if (isImeComposing(event.nativeEvent)) return;
-				const twin = twinArrow(keys.match(event.nativeEvent));
-				const modified = event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
-				if (twin === undefined && modified) return;
-				if (!(event.target instanceof HTMLElement) || !root.current?.contains(event.target)) return;
-				const current = event.target.closest<HTMLButtonElement>(RAIL_CONTROLS);
-				if (!current) return;
-				const controls = Array.from(
-					root.current.querySelectorAll<HTMLButtonElement>(RAIL_CONTROLS),
-				);
-				const index = controls.indexOf(current);
-				const key = twin ?? event.key;
-				const [previousKey, nextKey] = horizontal
-					? ["ArrowLeft", "ArrowRight"]
-					: ["ArrowUp", "ArrowDown"];
-				const next =
-					key === "Home"
-						? 0
-						: key === "End"
-							? controls.length - 1
-							: key === nextKey
-								? (index + 1) % controls.length
-								: key === previousKey
-									? (index - 1 + controls.length) % controls.length
-									: null;
-				if (next === null) return;
-				event.preventDefault();
-				controls[next]?.focus();
-				controls[next]?.scrollIntoView({ block: "nearest", inline: "nearest" });
+				handleToolbarKeyDown(event, {
+					selector: RAIL_CONTROLS,
+					key: twinArrow(keys.match(event.nativeEvent)),
+				});
 			}}
 		>
 			{clusters.map((cluster, clusterIndex) => (
