@@ -152,7 +152,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 137;
+export const PROTOCOL_VERSION = 138;
+export const CUSTOM_ENDPOINT_API_PROTOCOL_VERSION = 138;
 export const REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION = 137;
 export const PROJECTS_FOLDER_PROTOCOL_VERSION = 136;
 export const REF_RESOURCE_PREVIEW_PROTOCOL_VERSION = 135;
@@ -924,6 +925,8 @@ export function isCustomEndpointId(id: string): boolean {
 	return id.startsWith(CUSTOM_ENDPOINT_ID_PREFIX);
 }
 
+export type CustomEndpointApi = "openai-completions" | "openai-responses";
+
 /** What the server reported about a model; `null` means it did not say, so pi's default applies. */
 export interface CustomEndpointModel {
 	id: string;
@@ -942,6 +945,8 @@ export interface CustomEndpoint {
 	id: string;
 	name: string;
 	baseUrl: string;
+	/** Absent on hosts before v133, which only manage Chat Completions. */
+	api?: CustomEndpointApi;
 	hasApiKey: boolean;
 	models: CustomEndpointModel[];
 }
@@ -970,6 +975,8 @@ export interface CustomEndpointDraft {
 	id?: string;
 	name: string;
 	baseUrl: string;
+	/** Omitted to keep the saved API, or use Chat Completions for a new server. */
+	api?: CustomEndpointApi;
 	/** Omitted to keep the saved key; an empty string removes it. */
 	apiKey?: string;
 	models: CustomEndpointModel[];

@@ -136,6 +136,15 @@ The focused `outputs.live` probe also requests a report in an explicit project d
 or publication attempt. This complements the default Outputs case and `artifacts.live`'s temporary-file
 protection; only the tagged live probes spend provider tokens.
 
+## Custom model servers
+
+`settings-custom-endpoints.spec.ts` uses a disposable loopback OpenAI-compatible server, including
+Chat Completions and Responses streams. It covers detection, saved API selection, a real pi request
+through each API, editing and removal. The Responses case also checks that re-opening the dialog keeps
+the selected API, preserves a handwritten `input: ["text", "image"]` declaration, and sends a real
+attachment as Responses `input_image` content; no external provider tokens are spent. An older
+advertised host version hides the choice and receives the legacy save payload.
+
 ## Repository cloning
 
 `clone-project.spec.ts` clones disposable local `file:` repositories through the Welcome and rail menus,
