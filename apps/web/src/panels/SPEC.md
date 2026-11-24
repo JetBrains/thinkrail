@@ -2953,11 +2953,13 @@ menu has closed, because a closing menu returns focus to its row; disabled
   and shows the unplaced strip. Byte-only
   original sides use the response's resolved original oid with `/blob`; an absent side is explicit, never a
   bytes value with a fabricated URL. The fixed toolbar keeps path and per-file review send, then exposes ¶
-  whitespace, modified-side copy, and **Split | Inline** only when the selected renderer advertises the
+  whitespace, modified-side copy, **Wrap lines**, and **Split | Inline** only when the selected renderer advertises the
   corresponding capability. It renders one `view-toggle-<renderer suffix>` segment per candidate when the
   registry returns more than one. Renderer choice replaces the old markdown-only `rendered` state; layout
-  and whitespace remain independent diff state. The review tab's toolbar carries the same whitespace and
-  layout. Until a user explicitly chooses Split or Inline, `useResponsiveDiffView` chooses from the
+  and whitespace remain independent diff state. **Wrap lines** reads and updates the client-local
+  `diffWrapLines` preference shared by source diffs, including file comparisons and resource previews; it
+  defaults off and does not change ordinary file views. The review tab's toolbar carries the same
+  whitespace, **Wrap lines** and layout. Until a user explicitly chooses Split or Inline, `useResponsiveDiffView` chooses from the
   actual diff viewport width: about 40 code columns per side plus six columns per side for gutters,
   measured in the current `tr-code-editor` font. It follows pane resizing and loaded font changes with a
   four-column dead band on each side of that threshold, so a pane wobbling around it keeps its layout;
@@ -2967,7 +2969,7 @@ menu has closed, because a closing menu returns focus to its row; disabled
   Only a manual choice writes the tab's existing `view` — pressing the segment that is already active is
   not a choice and leaves the tab automatic; automatic layout stays local and releases its observers after
   that choice. Phone mode still uses Inline and preserves the desktop choice for return.
-  The review tab's `Split | Inline` control sets every section at once. Because that toggle is pane-level
+  The review tab's **Wrap lines** and `Split | Inline` controls set every section at once. Because those toggles are pane-level
   across every section rather than per-renderer, the controls follow `DiffPane`'s capability gates collectively: each control
   shows only when at least one file in the scope resolves (by path, through `diffRendererCapabilities`) to a
   renderer advertising it, so an all-Markdown/image/PDF/rich scope hides them instead of offering inert
