@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import {
 	type Dirent,
+	lstatSync,
 	mkdirSync,
 	readdirSync,
 	readFileSync,
+	readlinkSync,
 	renameSync,
 	rmSync,
 	writeFileSync,
@@ -19,7 +21,13 @@ import type {
 	ReviewGuide,
 	ReviewSnapshot,
 } from "@thinkrail/contracts";
-import { classifyBytes, decodeText, workspaceRelativePath } from "../fs";
+import {
+	classifyBytes,
+	decodeText,
+	resolveWorktreeEntry,
+	resolveWorktreeFile,
+	workspaceRelativePath,
+} from "../fs";
 import {
 	diffBaseRef,
 	readBlobAt,
@@ -185,9 +193,19 @@ function readWorktreeFile(worktreePath: string, path: string): string | null {
 	}
 }
 
-function readWorktreeBytes(worktreePath: string, path: string): Uint8Array | null {
-	const abs = worktreeFilePath(worktreePath, path);
+function readWorktreeBytes(
+	workspaceId: string,
+	path: string,
+	scope?: GitDiffScope,
+): Uint8Array | null {
 	try {
+		if (scope) {
+			const { abs } = resolveWorktreeEntry(workspaceId, path);
+			return lstatSync(abs).isSymbolicLink()
+				? readlinkSync(abs, { encoding: "buffer" })
+				: readFileSync(resolveWorktreeFile(workspaceId, path));
+		}
+		const abs = worktreeFilePath(getWorkspace(workspaceId).worktreePath, path);
 		return readFileSync(abs);
 	} catch {
 		return null;
@@ -198,8 +216,12 @@ function capturableContent(bytes: Uint8Array): string | Uint8Array {
 	return classifyBytes(bytes).text ? decodeText(bytes) : bytes;
 }
 
-function readWorktreeContent(worktreePath: string, path: string): string | Uint8Array | null {
-	const bytes = readWorktreeBytes(worktreePath, path);
+function readWorktreeContent(
+	workspaceId: string,
+	path: string,
+	scope?: GitDiffScope,
+): string | Uint8Array | null {
+	const bytes = readWorktreeBytes(workspaceId, path, scope);
 	return bytes === null ? null : capturableContent(bytes);
 }
 
@@ -270,12 +292,11 @@ async function mutateSnapshot<T>(
 }
 
 function reanchorSnapshot(workspaceId: string, snapshot: ReviewSnapshot): boolean {
-	const ws = getWorkspace(workspaceId);
 	let changed = false;
 	snapshot.comments = snapshot.comments.map((comment) => {
 		const anchor = comment.anchor;
 		if (!anchor || anchor.side === "base") return comment;
-		const content = readWorktreeContent(ws.worktreePath, anchor.path);
+		const content = readWorktreeContent(workspaceId, anchor.path, anchor.scope);
 		const result = reanchor(anchor, content);
 		const state =
 			result.state === "anchored" && comment.anchorState === "moved" ? "moved" : result.state;
@@ -366,8 +387,8 @@ export async function addComment(input: AddCommentInput): Promise<ReviewComment>
 	return mutateSnapshot(input.workspaceId, (snapshot) => {
 		let captured = anchor;
 		if (captured?.side === "worktree") {
-			const ws = getWorkspace(input.workspaceId);
-			const content = readWorktreeContent(ws.worktreePath, captured.path);
+			if (input.scope) captured = { ...captured, scope: input.scope };
+			const content = readWorktreeContent(input.workspaceId, captured.path, captured.scope);
 			if (content !== null) captured = captureAnchor(captured, content);
 		}
 		const comment: ReviewComment = {
@@ -499,7 +520,11 @@ export async function buildSendPackage(
 		branch: ws.branch,
 		baseBranch: diffBaseRef(ws),
 		comments,
-		readFile: (path) => readWorktreeFile(ws.worktreePath, path),
+		readFile: (path, comment) => {
+			if (!comment.anchor?.scope) return readWorktreeFile(ws.worktreePath, path);
+			const content = readWorktreeContent(workspaceId, path, comment.anchor.scope);
+			return typeof content === "string" ? content : null;
+		},
 		readBase: (ref, path) => readBlobAt(ws.worktreePath, ref, path),
 	});
 }
