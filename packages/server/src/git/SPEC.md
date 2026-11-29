@@ -204,7 +204,9 @@ additions remain visible; the host never rewrites the user's repository or globa
   the worktree), with tracked statuses and per-file `added`/`removed` line counts read together through
   one `--raw --numstat -z` diff per range. Both NUL-delimited sections resolve a rename or copy to its
   destination path; binary changes retain their status and omit counts. Untracked files count their whole
-  content as added only when `fs.classifyBytes` agrees it is text, so invalid UTF-8, NUL-bearing, and
+  content as added only when `fs.classifyBytes` agrees it is text; an untracked symlink counts its
+  target-path bytes, read with `readlink` and charged to the budget, without following the target,
+  matching the diff. Invalid UTF-8, NUL-bearing, and
   magic-typed untracked files omit counts exactly as their `ResourceMeta` does) for the Changes tree's `+/−` badges.
   Untracked files are read asynchronously in 64 KiB chunks, at most 2MB each and 32MB per call in path
   order, plus one overflow byte to detect growth after the size check. The total budget charges bytes
@@ -215,7 +217,11 @@ additions remain visible; the host never rewrites the user's repository or globa
   empty when absent there —
   untracked/added, a renamed file's new path, or a root commit — degrading to an add-style diff; `modified` =
   the worktree file (empty when deleted) for a range ending there, else the commit's own tree; the path is
-  checked through `fs.resolveWorktreeFile` against lexical escapes, `.git`, and escaping symlinks;
+  checked through `fs.resolveWorktreeEntry` against lexical escapes, `.git`, and escaping parent links.
+  A worktree symlink contributes its target-path bytes, just like Git's symlink blob, without reading
+  the target; dangling, looping and directory links therefore remain readable changes. Regular files
+  still pass `fs.resolveWorktreeFile` before their contents are read. A historical side does not follow
+  the current leaf;
   historical sides use bounded async `git cat-file blob` with deterministic English diagnostics, so only
   Git's explicit path-absent result becomes an empty side; trees, commits, gitlinks, ordinary nonzero
   failures, timeouts and launch failures all throw). **Both sides are read as BYTES and carry a

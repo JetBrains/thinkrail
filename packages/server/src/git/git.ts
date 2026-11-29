@@ -1,5 +1,12 @@
-import { readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { open, stat } from "node:fs/promises";
+import {
+	lstatSync,
+	readFileSync,
+	readlinkSync,
+	realpathSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { lstat, open, readlink } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 import type {
 	BranchList,
@@ -16,6 +23,7 @@ import {
 	CONTENT_SNIFF_BYTES,
 	classifyBytes,
 	decodeText,
+	resolveWorktreeEntry,
 	resolveWorktreeFile,
 	resourceMeta,
 } from "../fs";
@@ -402,9 +410,17 @@ async function untrackedLineCounts(
 		try {
 			if (budget <= 0) break;
 			const abs = resolve(worktreePath, path);
-			const { size } = await stat(abs);
+			const entry = await lstat(abs);
 			const limit = Math.min(UNTRACKED_COUNT_MAX_BYTES, budget);
-			if (size > limit) continue;
+			if (entry.size > limit) continue;
+			if (entry.isSymbolicLink()) {
+				const link = await readlink(abs, { encoding: "buffer" });
+				budget -= link.byteLength;
+				if (link.byteLength <= limit && classifyBytes(link).text) {
+					counts.set(path, lineCount(decodeText(link)));
+				}
+				continue;
+			}
 			const file = await open(abs, "r");
 			try {
 				const chunks: Buffer[] = [];
@@ -667,9 +683,11 @@ function strictBlobFrom<T>(shown: {
 	throw new Error(`Could not read the file diff: ${shown.err || "git failed"}`);
 }
 
-function worktreeBytes(abs: string): Uint8Array | null {
+function worktreeBytes(workspaceId: string, path: string, abs: string): Uint8Array | null {
 	try {
-		return readFileSync(abs);
+		return lstatSync(abs).isSymbolicLink()
+			? readlinkSync(abs, { encoding: "buffer" })
+			: readFileSync(resolveWorktreeFile(workspaceId, path));
 	} catch (error) {
 		const code =
 			typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
@@ -696,8 +714,9 @@ export async function gitDiffFile(
 	const ws = workspace(workspaceId);
 	const range = await resolveDiffRange(ws, scope);
 
-	const abs = resolveWorktreeFile(workspaceId, path);
-	const worktreeModified = range.modifiedRef === null ? worktreeBytes(abs) : null;
+	const { abs } = resolveWorktreeEntry(workspaceId, path);
+	const worktreeModified =
+		range.modifiedRef === null ? worktreeBytes(workspaceId, path, abs) : null;
 	const originalRef = range.resolvedOriginalOid ?? range.originalRef;
 	const [originalBytes, modifiedBytes] = await Promise.all([
 		originalRef ? readBlobBytesAtAsync(ws.worktreePath, originalRef, path) : null,
