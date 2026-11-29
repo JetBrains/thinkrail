@@ -74,6 +74,35 @@ test("maps spec files to wire DTOs (title falls back to id; absent status/parent
 	expect(modA?.path).toBe("module-a/SPEC.md");
 });
 
+test("Specs viewer and palette use this worktree's specs without nested branch copies", async () => {
+	writeSpec("SPEC.md", "id: goals\ntype: module-design\ntitle: Main");
+	for (const name of [
+		".worktrees/issue-27",
+		".worktrees/issue-28",
+		"branches/custom",
+		"vendor/repo",
+	]) {
+		writeSpec(`${name}/SPEC.md`, "id: goals\ntype: module-design\ntitle: Other branch");
+		if (name === "branches/custom")
+			writeFileSync(join(worktree, name, ".git"), "gitdir: /elsewhere\n");
+		if (name === "vendor/repo") mkdirSync(join(worktree, name, ".git"));
+	}
+	expect(specGraph("ws1").nodes).toMatchObject([{ id: "goals", path: "SPEC.md", title: "Main" }]);
+	evictSpecRoot(worktree);
+	await specSnapshot(worktree).rebuilding;
+	expect(specSnapshot(worktree).entries).toMatchObject([
+		{ id: "goals", path: "SPEC.md", title: "Main" },
+	]);
+});
+
+test("Specs viewer does not select a file for a conflicting id", () => {
+	writeSpec("one.md", "id: dup\ntype: module-design");
+	writeSpec("two.md", "id: dup\ntype: module-design");
+	expect(specGraph("ws1").nodes).toEqual([]);
+	rmSync(join(worktree, "two.md"));
+	expect(specGraph("ws1").nodes).toMatchObject([{ id: "dup", path: "one.md" }]);
+});
+
 test("throws for an unknown workspace", () => {
 	expect(() => specGraph("nope")).toThrow("Unknown workspace: nope");
 });

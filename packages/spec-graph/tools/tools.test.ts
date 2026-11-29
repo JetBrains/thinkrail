@@ -409,6 +409,66 @@ test("spec_search says so when nothing matches and sees an edit on the next call
 	});
 });
 
+test("spec_get stays in the current workspace when nested worktrees carry the same id", async () => {
+	await withRoot(async (root) => {
+		writeFileSync(join(root, "SPEC.md"), "---\nid: goals\ntype: module-design\ntitle: Main\n---\n");
+		for (const name of [".worktrees/issue-27", "branches/custom"]) {
+			mkdirSync(join(root, name), { recursive: true });
+			writeFileSync(join(root, name, ".git"), "gitdir: /elsewhere\n");
+			writeFileSync(
+				join(root, name, "SPEC.md"),
+				"---\nid: goals\ntype: module-design\ntitle: Branch\n---\n",
+			);
+			const created = await run(
+				"spec_create",
+				{ path: `${name}/new.md`, id: "new", type: "module-design", title: "New" },
+				root,
+			);
+			expect(created.isError).toBe(true);
+			expect(existsSync(join(root, name, "new.md"))).toBe(false);
+		}
+		const got = await run("spec_get", { id: "goals" }, root);
+		expect(got.isError).not.toBe(true);
+		expect(got.details).toMatchObject({ path: "SPEC.md", title: "Main" });
+		expect((await run("spec_validate", {}, root)).details).toMatchObject({ duplicateIds: [] });
+	});
+});
+
+test("id tools report every conflicting path and never mutate an arbitrary duplicate", async () => {
+	await withRoot(async (root) => {
+		const spec = "---\nid: dup\ntype: module-design\ntitle: Original\n---\n";
+		for (const path of ["one.md", "two.md"]) writeFileSync(join(root, path), spec);
+		for (const [name, params] of [
+			["spec_get", { id: "dup" }],
+			["spec_graph", { root: "dup", direction: "subtree" }],
+			["spec_update", { id: "dup", set: { title: "Changed" } }],
+			["spec_delete", { id: "dup" }],
+			["spec_create", { path: "three.md", id: "dup", type: "module-design", title: "New" }],
+		] as const) {
+			const result = await run(name, params, root);
+			expect(result.isError).toBe(true);
+			expect(text(result)).toContain('Duplicate spec id "dup"');
+			expect(text(result)).toContain("one.md");
+			expect(text(result)).toContain("two.md");
+		}
+		for (const path of ["one.md", "two.md"])
+			expect(readFileSync(join(root, path), "utf8")).toBe(spec);
+		expect(existsSync(join(root, "three.md"))).toBe(false);
+		writeFileSync(
+			join(root, "ref.md"),
+			"---\nid: ref\ntype: module-design\nreferences: [dup]\n---\n",
+		);
+		expect((await run("spec_get", { id: "ref" }, root)).details).toMatchObject({
+			links: [{ target: "dup", path: null }],
+		});
+		expect((await run("spec_validate", {}, root)).details).toMatchObject({
+			duplicateIds: [{ id: "dup", paths: ["one.md", "two.md"] }],
+		});
+		rmSync(join(root, "two.md"));
+		expect((await run("spec_get", { id: "dup" }, root)).details).toMatchObject({ path: "one.md" });
+	});
+});
+
 test("spec_create scaffolds frontmatter + body; spec_get resolves it (no body)", async () => {
 	await withRoot(async (root) => {
 		const created = await run(

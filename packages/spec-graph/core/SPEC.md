@@ -128,7 +128,7 @@ validation still see every spec.
   are not ignored, plus `.md` files — and only then normalizes and sorts them, so a directory full of
   irrelevant entries costs the per-read scan nothing beyond the pass it discards them in.
 - That order is **total**: candidates compare by their **NFC-normalized** name and tie-break on the raw
-  name by code unit. So the spec order — and therefore which file wins a duplicate `id` — is the same on
+  name by code unit. So the spec order and duplicate-path diagnostics are the same on
   every filesystem: not whatever order `readdir` happened to return, not a different answer on a
   filesystem that hands back decomposed (NFD) names, and not `readdir`'s order again for two canonically
   equivalent spellings (precomposed `é` vs `e\u0301`), which share one NFC key and would otherwise be
@@ -137,9 +137,14 @@ validation still see every spec.
   among its sibling files rather than before or after all of them, and the spec sequence is name-ordered
   end to end. The filter-then-sort rewrite **preserves** that, it did not introduce it; the test exists
   because two separate lists are the obvious shape to reach for and would silently move the
-  duplicate-`id` winner.
-- On a duplicate `id`, the first file in that order wins the node slot; the duplicate set is recorded for
-  `validate`.
+  duplicate-path diagnostic order.
+- A duplicate `id` has no node or outgoing edges: no file wins by traversal order. All conflicting
+  paths are retained for `validate`; content search still sees each file by path. `recordForId` and
+  `pathForId` resolve only unique ids.
+- The walk and `resolveSpecPath` both stop at nested directories containing a `.git` entry (file or
+  directory), covering worktrees, submodules and repositories regardless of their folder name. The
+  selected root's own `.git` is allowed. `.worktrees` is also ignored without requiring Git metadata;
+  boundary changes are rechecked on every scan, evicting any cached specs that became out of scope.
 - `resolveSpecPath` is the single answer to "could the index ever see this path?" and it answers with the
   **canonical relative path**, so a caller can never report an identity the index will not produce.
   It requires: root-relative, inside the root, `.md`, outside the ignored dirs, an existing root, and no

@@ -7,6 +7,7 @@ import type { SpecContentEntry } from "./query.ts";
 const IGNORED_DIRS = new Set([
 	"node_modules",
 	".git",
+	".worktrees",
 	"dist",
 	"build",
 	".claude",
@@ -54,6 +55,10 @@ function resolves(target: string): boolean {
 	} catch {
 		return false;
 	}
+}
+
+function hasGitBoundary(dir: string): boolean {
+	return resolves(join(dir, ".git"));
 }
 
 function directoryEntries(dir: string): string[] | null {
@@ -140,6 +145,11 @@ export function resolveSpecPath(root: string, path: string): SpecPathResolution 
 		if (isSymlink(walked)) {
 			return { error: `Path passes through a symlink, which the index never follows: ${path}` };
 		}
+		if (hasGitBoundary(walked)) {
+			return {
+				error: `Path is inside a nested Git repository or worktree and would not be indexed: ${path}`,
+			};
+		}
 		canonical.push(resolution.name);
 		walkedExists = exists;
 	}
@@ -203,6 +213,7 @@ export class SpecIndex {
 	}
 
 	private *walk(dir: string): Generator<string> {
+		if (dir !== this.root && hasGitBoundary(dir)) return;
 		let dirents: import("node:fs").Dirent[];
 		try {
 			dirents = readdirSync(dir, { withFileTypes: true });
@@ -292,7 +303,8 @@ export class SpecIndex {
 	}
 
 	recordForId(id: string): SpecFileRecord | undefined {
-		return this.scan().find((r) => scalar(r.frontmatter, FIELDS.id) === id);
+		const records = this.scan().filter((r) => scalar(r.frontmatter, FIELDS.id) === id);
+		return records.length === 1 ? records[0] : undefined;
 	}
 
 	pathForId(id: string): string | undefined {

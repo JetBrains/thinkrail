@@ -8,13 +8,26 @@ import {
 	truncateHead,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { indexSections, type SectionIndex, SpecIndex, type SpecType } from "../core/index.ts";
+import {
+	indexSections,
+	type SectionIndex,
+	type SpecGraph,
+	SpecIndex,
+	type SpecType,
+} from "../core/index.ts";
 
 const indexes = new Map<string, SpecIndex>();
 
 export const MAX_SECTION_INDEX_ROOTS = 4;
 
 const sectionIndexes = new Map<string, SectionIndex>();
+
+export function specIdConflict(graph: SpecGraph, id: string): string | undefined {
+	const paths = graph.duplicateIds.get(id);
+	return paths
+		? `Duplicate spec id "${id}" in: ${paths.join(", ")}. Resolve the conflict before using this id.`
+		: undefined;
+}
 
 export function getIndex(root: string): SpecIndex {
 	let index = indexes.get(root);
