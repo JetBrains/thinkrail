@@ -37,6 +37,9 @@ let bodyWrites = 0;
 let failBodyWrite = false;
 let remoteReads = 0;
 let pipelineStatus = "success";
+let issueClosedAt: string | null = null;
+let issueLabels: string[] = [];
+let issueNotes: { id: number; body: string; created_at: string }[] = [];
 
 beforeEach(async () => {
 	upstreamMerged = false;
@@ -46,6 +49,9 @@ beforeEach(async () => {
 	failBodyWrite = false;
 	remoteReads = 0;
 	pipelineStatus = "success";
+	issueClosedAt = null;
+	issueLabels = [];
+	issueNotes = [];
 	dir = mkdtempSync(join(tmpdir(), "issues-composition-"));
 	const primaryPath = join(dir, "repo");
 	repositoryPath = join(primaryPath, ".worktrees", "issue-7");
@@ -118,10 +124,27 @@ beforeEach(async () => {
 		fetch: (async (url, init) => {
 			const address = String(url);
 			if (!init?.method || init.method === "GET") remoteReads++;
+			if (address.includes("/issues/7/notes")) {
+				if (init?.method === "POST") {
+					const note = {
+						id: issueNotes.length + 1,
+						body: JSON.parse(String(init.body)).body,
+						created_at: "2026-11-29T14:01:00Z",
+					};
+					issueNotes.push(note);
+					return Response.json(note);
+				}
+				return Response.json(issueNotes);
+			}
 			if (address.includes("/issues/7") && init?.method === "PUT") {
-				issueBody = JSON.parse(String(init.body)).description;
-				bodyWrites++;
-				if (failBodyWrite) throw new Error("response lost after dispatch");
+				const update = JSON.parse(String(init.body));
+				if (update.state_event === "close") issueClosedAt = "2026-11-29T14:00:00Z";
+				if (typeof update.labels === "string") issueLabels = update.labels.split(",");
+				if (typeof update.description === "string") {
+					issueBody = update.description;
+					bodyWrites++;
+					if (failBodyWrite) throw new Error("response lost after dispatch");
+				}
 			}
 			if (address.includes("/api/v4/projects/43"))
 				return new Response(JSON.stringify({ id: 43, path_with_namespace: "group/downstream" }));
@@ -133,8 +156,9 @@ beforeEach(async () => {
 						iid: 7,
 						title: "Fixture",
 						description: issueBody,
-						state: "opened",
-						labels: [],
+						state: issueClosedAt ? "closed" : "opened",
+						closed_at: issueClosedAt,
+						labels: issueLabels,
 						updated_at: "2026-01-01T00:00:00Z",
 					}),
 				);
@@ -643,6 +667,34 @@ for (const [mode, reason] of [
 		expect(result).not.toHaveProperty("receipt");
 	}, 20_000);
 }
+
+test("direct done report follows confirmed closure without a local merge receipt or extra questionnaire", async () => {
+	const run = host.agentSessions.runOperation;
+	if (!run) throw new Error("Direct Issue tool unavailable");
+	await run("session", {
+		operationId: "explicit-close",
+		action: "close-issue",
+		reason: "User explicitly requested closure",
+		acceptance: "CI passed; UI checks remain unverified and explicitly exempted",
+	});
+	expect(issueClosedAt).toBe("2026-11-29T14:00:00Z");
+	issueLabels = ["team", "workflow::in-review", "workflow::backlog"];
+	const input = {
+		operationId: "done-after-close",
+		report: "Closed; UI regression remains unverified",
+		workflowTarget: "workflow::done" as const,
+		normalizeWorkflowLabel: true,
+	};
+	const result = await run("session", input);
+	expect(result).toMatchObject({ stage: "implementation", workflowTarget: "workflow::done" });
+	expect(result).not.toHaveProperty("questions");
+	expect(issueLabels).toEqual(["team", "workflow::done"]);
+	expect(issueNotes).toHaveLength(1);
+	expect(issueNotes[0]?.body).toBe(input.report);
+	expect(issueClosedAt).toBe("2026-11-29T14:00:00Z");
+	expect(await run("session", input)).toEqual(result);
+	expect(issueNotes).toHaveLength(1);
+});
 
 test("direct body operation freezes and writes without a questionnaire; legacy execution stays gated", async () => {
 	const run = host.agentSessions.runOperation;

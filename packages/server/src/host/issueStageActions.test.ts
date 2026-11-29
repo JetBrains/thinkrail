@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createIssueStageActions } from "./issueStageActions";
+import { createIssueStageActions, type StagePayload } from "./issueStageActions";
 
 function fixture() {
 	let issue = {
@@ -9,6 +9,7 @@ function fixture() {
 		state: "opened" as "opened" | "closed",
 		labels: ["team", "workflow::backlog"],
 		updatedAt: "1",
+		closedAt: null as string | null,
 	};
 	const notes: { id: number; body: string; createdAt: string }[] = [];
 	const writes: unknown[] = [];
@@ -18,6 +19,7 @@ function fixture() {
 	let dirty = false;
 	let intents = 0;
 	let sha = "a".repeat(40);
+	let afterWrite: ((kind: "note" | "labels") => void) | undefined;
 	const binding = {
 		sessionId: "session",
 		projectId: "local",
@@ -38,11 +40,13 @@ function fixture() {
 			writes.push(body);
 			const note = { id: notes.length + 1, body, createdAt: "2026-11-11T00:00:00Z" };
 			notes.push(note);
+			afterWrite?.("note");
 			return note;
 		},
 		updateIssue: async (_iid: number, input: { labels?: string[] }) => {
 			writes.push(input);
 			issue = { ...issue, labels: input.labels ?? issue.labels };
+			afterWrite?.("labels");
 			return issue;
 		},
 	};
@@ -102,7 +106,14 @@ function fixture() {
 			dirty = value;
 		},
 		close: () => {
-			issue = { ...issue, state: "closed" };
+			issue = { ...issue, state: "closed", closedAt: "2026-11-29T14:00:00Z" };
+		},
+		reopen: () => {
+			issue = { ...issue, state: "opened", closedAt: null };
+		},
+		prepared,
+		afterWrite: (callback: (kind: "note" | "labels") => void) => {
+			afterWrite = callback;
 		},
 		get issue() {
 			return issue;
@@ -134,6 +145,19 @@ function fixture() {
 				stage: "merge-mr",
 				mergeCommitSha: "c".repeat(40),
 				targetSha: "d".repeat(40),
+			});
+		},
+		recordCloseReceipt: (reference = binding.reference, result: Record<string, unknown> = {}) => {
+			prepared.set("close", {
+				digest: "close-digest",
+				payload: { stage: "close-issue", reference },
+			});
+			completed.set("close", {
+				stage: "close-issue",
+				issue: reference,
+				state: "closed",
+				closedAt: issue.closedAt,
+				...result,
 			});
 		},
 		recordDesignReceipt: () => {
@@ -283,7 +307,7 @@ test("label normalization does not bypass unrelated stage checks", async () => {
 	).rejects.toThrow("No completed design receipt");
 });
 
-test("done transition needs merge evidence but no open issue or clean checkout", async () => {
+test("done transition needs completion evidence but no open issue or clean checkout", async () => {
 	const f = fixture();
 	f.binding.stage = "implementation";
 	f.setLabels(["team"]);
@@ -294,7 +318,7 @@ test("done transition needs merge evidence but no open issue or clean checkout",
 			workflowTarget: "workflow::done",
 			normalizeWorkflowLabel: true,
 		}),
-	).rejects.toThrow("verified-merge-required-for-done");
+	).rejects.toThrow("verified-completion-required-for-done");
 	f.recordMergeReceipt();
 	f.close();
 	f.setDirty(true);
@@ -310,6 +334,116 @@ test("done transition needs merge evidence but no open issue or clean checkout",
 	expect(f.issue.labels).toEqual(["team", "workflow::done"]);
 	expect(f.issue.state).toBe("closed");
 });
+
+test("done after verified closure needs no local merge receipt and supports read-only recovery", async () => {
+	const f = fixture();
+	f.binding.stage = "implementation";
+	f.close();
+	f.recordCloseReceipt();
+	f.setLabels(["team", "workflow::in-review", "workflow::backlog"]);
+	f.setDirty(true);
+	await f.actions.prepare("session", {
+		operationId: "done-after-close",
+		report: "Closed with explicitly accepted unverified criteria",
+		workflowTarget: "workflow::done",
+		normalizeWorkflowLabel: true,
+	});
+	f.approve();
+	const result = await f.actions.execute("session", "done-after-close", "answer");
+	expect(result).toMatchObject({ workflowTarget: "workflow::done", noteId: 1 });
+	expect(f.issue.labels).toEqual(["team", "workflow::done"]);
+	expect(f.issue.state).toBe("closed");
+	expect(f.writes).toHaveLength(2);
+	const payload = f.prepared.get("done-after-close")?.payload as StagePayload;
+	expect(await f.actions.observe("session", payload)).toMatchObject({
+		result: { stage: "implementation", workflowTarget: "workflow::done", noteId: 1 },
+	});
+	expect(f.writes).toHaveLength(2);
+	f.issue.iid = 39;
+	await expect(f.actions.observe("session", payload)).rejects.toThrow(
+		"verified-completion-required-for-done",
+	);
+	f.issue.iid = 38;
+	f.reopen();
+	await expect(f.actions.observe("session", payload)).rejects.toThrow(
+		"verified-completion-required-for-done",
+	);
+	expect(f.writes).toHaveLength(2);
+});
+
+test.each(["no-receipt", "other-issue", "result-issue", "state", "timestamp", "missing-timestamp"])(
+	"done refuses closed Issue with %s completion evidence before writes",
+	async (mode) => {
+		const f = fixture();
+		f.binding.stage = "implementation";
+		f.close();
+		if (mode === "other-issue")
+			f.recordCloseReceipt({ ...f.binding.reference, projectId: "other" });
+		if (mode === "result-issue")
+			f.recordCloseReceipt(f.binding.reference, {
+				issue: { ...f.binding.reference, instanceUrl: "https://other.example" },
+			});
+		if (mode === "state") f.recordCloseReceipt(f.binding.reference, { state: "opened" });
+		if (mode === "timestamp") f.recordCloseReceipt(f.binding.reference, { closedAt: "stale" });
+		if (mode === "missing-timestamp")
+			f.recordCloseReceipt(f.binding.reference, { closedAt: undefined });
+		await expect(
+			f.actions.prepare("session", {
+				operationId: "invalid-done",
+				report: "Done",
+				workflowTarget: "workflow::done",
+				normalizeWorkflowLabel: true,
+				continueDespiteChecks: true,
+			}),
+		).rejects.toThrow("verified-completion-required-for-done");
+		expect(f.writes).toEqual([]);
+		expect(f.intents).toBe(0);
+	},
+);
+
+test("done revalidates closure evidence before reserving a write intent", async () => {
+	const f = fixture();
+	f.binding.stage = "implementation";
+	f.close();
+	f.recordCloseReceipt();
+	await f.actions.prepare("session", {
+		operationId: "done",
+		report: "Closed",
+		workflowTarget: "workflow::done",
+		normalizeWorkflowLabel: true,
+	});
+	f.approve();
+	f.recordCloseReceipt(f.binding.reference, { closedAt: "stale" });
+	await expect(f.actions.execute("session", "done", "answer")).rejects.toThrow(
+		"verified-completion-required-for-done",
+	);
+	expect(f.writes).toEqual([]);
+	expect(f.intents).toBe(0);
+});
+
+test.each(["note", "labels"] as const)(
+	"done refuses a new closure observed after writing %s",
+	async (step) => {
+		const f = fixture();
+		f.binding.stage = "implementation";
+		f.close();
+		f.recordCloseReceipt();
+		await f.actions.prepare("session", {
+			operationId: "done",
+			report: "Closed",
+			workflowTarget: "workflow::done",
+			normalizeWorkflowLabel: true,
+		});
+		f.approve();
+		f.afterWrite((kind) => {
+			if (kind === step) f.issue.closedAt = "2026-11-29T14:05:00Z";
+		});
+		await expect(f.actions.execute("session", "done", "answer")).rejects.toThrow(
+			"verified-completion-required-for-done",
+		);
+		expect(f.writes).toHaveLength(step === "note" ? 1 : 2);
+	},
+);
 
 test("implementation cannot silently invent an approved design", async () => {
 	const f = fixture();

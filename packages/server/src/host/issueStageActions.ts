@@ -101,7 +101,11 @@ export interface IssueStageActionOptions {
 	journal: IssueConfirmationStore;
 }
 export function createIssueStageActions(options: IssueStageActionOptions) {
-	async function hasMergedReceipt(reference: IssueReference): Promise<boolean> {
+	async function hasCompletionReceipt(
+		reference: IssueReference,
+		issue: IssueRecord,
+	): Promise<boolean> {
+		if (issue.iid !== reference.number) return false;
 		return (await options.journal.listCompleted()).some((record) => {
 			if (
 				!record.payload ||
@@ -115,10 +119,23 @@ export function createIssueStageActions(options: IssueStageActionOptions) {
 				stage?: string;
 				mergeCommitSha?: string;
 				targetSha?: string;
+				issue?: IssueReference;
+				state?: string;
+				closedAt?: string;
 			};
+			if (!isDeepStrictEqual(value.reference, reference)) return false;
+			if (value.stage === "close-issue")
+				return (
+					result.stage === "close-issue" &&
+					isDeepStrictEqual(result.issue, reference) &&
+					result.state === "closed" &&
+					issue.state === "closed" &&
+					typeof result.closedAt === "string" &&
+					result.closedAt.length > 0 &&
+					result.closedAt === issue.closedAt
+				);
 			return (
 				value.stage === "merge-mr" &&
-				isDeepStrictEqual(value.reference, reference) &&
 				result.stage === "merge-mr" &&
 				typeof result.mergeCommitSha === "string" &&
 				/^[a-fA-F0-9]{40}$/.test(result.mergeCommitSha) &&
@@ -160,7 +177,8 @@ export function createIssueStageActions(options: IssueStageActionOptions) {
 		)
 			stop("workflow-target-invalid-for-stage");
 		if (workflowTarget === "workflow::done") {
-			if (!(await hasMergedReceipt(binding.reference))) stop("verified-merge-required-for-done");
+			if (!(await hasCompletionReceipt(binding.reference, issue)))
+				stop("verified-completion-required-for-done");
 		}
 		const warnings: string[] = [];
 		if (workflowTarget !== "workflow::done" && issue.state !== "opened")
@@ -271,9 +289,9 @@ export function createIssueStageActions(options: IssueStageActionOptions) {
 			if (revision(current) !== payload.issueRevision) stop("issue-snapshot-changed");
 			if (
 				payload.workflowTarget === "workflow::done" &&
-				!(await hasMergedReceipt(payload.reference))
+				!(await hasCompletionReceipt(payload.reference, current))
 			)
-				stop("verified-merge-required-for-done");
+				stop("verified-completion-required-for-done");
 			if (
 				current.state !== "opened" &&
 				payload.workflowTarget !== "workflow::done" &&
@@ -331,6 +349,11 @@ export function createIssueStageActions(options: IssueStageActionOptions) {
 					!isDeepStrictEqual(beforeLabels.labels, current.labels)
 				)
 					stop();
+				if (
+					payload.workflowTarget === "workflow::done" &&
+					!(await hasCompletionReceipt(payload.reference, beforeLabels))
+				)
+					stop("verified-completion-required-for-done");
 				dispatched = true;
 				await remote.updateIssue(payload.reference.number, { labels });
 				guard();
@@ -342,6 +365,11 @@ export function createIssueStageActions(options: IssueStageActionOptions) {
 					updated.description !== current.description
 				)
 					stop();
+				if (
+					payload.workflowTarget === "workflow::done" &&
+					!(await hasCompletionReceipt(payload.reference, updated))
+				)
+					stop("verified-completion-required-for-done");
 				return {
 					stage: payload.stage,
 					workflowTarget: payload.workflowTarget ?? stageTarget(payload.stage),
@@ -364,8 +392,8 @@ export function createIssueStageActions(options: IssueStageActionOptions) {
 		guard();
 		const workflow = issue.labels.filter((label) => label.startsWith("workflow::"));
 		const expected = payload.workflowTarget ?? stageTarget(payload.stage);
-		if (expected === "workflow::done" && !(await hasMergedReceipt(payload.reference)))
-			stop("verified-merge-required-for-done");
+		if (expected === "workflow::done" && !(await hasCompletionReceipt(payload.reference, issue)))
+			stop("verified-completion-required-for-done");
 		if (workflow.length !== 1 || workflow[0] !== expected) stop("recovery-labels-not-observed");
 		const notes = await remote.notes(payload.reference.number);
 		guard();
