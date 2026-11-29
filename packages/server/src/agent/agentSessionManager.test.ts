@@ -110,7 +110,7 @@ import {
 	toWireModel,
 } from "./agentSessionManager";
 import { writeCacheWarmingMode } from "./cacheWarming";
-import { setDisabledExtensionsResolver } from "./extensions";
+import { setDisabledExtensionsResolver, setExtensionSettingsResolver } from "./extensions";
 import { ISSUE_TOOL_NAMES } from "./issueTools";
 import { configurePiRuntime } from "./piRuntime";
 import { admissionContextFor } from "./skillAdmission";
@@ -1360,6 +1360,70 @@ function webAccessState(context: TranscriptContext): string {
 	if (!toolActive && !skillListed) return "WEB_OFF";
 	return `WEB_INCONSISTENT(tool=${toolActive},skill=${skillListed})`;
 }
+
+test("saved CIDR ranges reach an existing chat after settlement and are revoked on refresh", async () => {
+	const server = Bun.serve({
+		hostname: "127.0.0.1",
+		port: 0,
+		fetch: () => new Response("CIDR fixture", { headers: { "content-type": "text/plain" } }),
+	});
+	let ranges: string[] = [];
+	setExtensionSettingsResolver(() => ({ "web-access": { allowRanges: ranges } }));
+	let sessionId: string | undefined;
+	const originalReload = AgentSession.prototype.reload;
+	let reloads = 0;
+	AgentSession.prototype.reload = async function (this: AgentSession, ...args) {
+		await originalReload.apply(this, args);
+		if (this.sessionId === sessionId) reloads++;
+	};
+	async function waitForReload(expected: number) {
+		for (let attempt = 0; reloads < expected && attempt < 300; attempt++) await Bun.sleep(10);
+		expect(reloads).toBe(expected);
+		await Bun.sleep(30);
+	}
+	try {
+		const cwd = tmpCwd("trpi-cidr-refresh-");
+		const session = await createSession({
+			cwd,
+			workspaceId: "ws-cidr-refresh",
+			model: toWireModel(fauxA.getModel()),
+		});
+		sessionId = session.sessionId;
+		async function probe(id: string, updateDuringTurn = false) {
+			fauxA.setResponses([
+				() => {
+					if (updateDuringTurn) {
+						ranges = ["127.0.0.0/24"];
+						refreshExtensionTools();
+					}
+					return fauxAssistantMessage(
+						fauxToolCall("fetch_content", { url: server.url.origin, mode: "raw" }, { id }),
+					);
+				},
+				() => fauxAssistantMessage("CIDR_PROBE_DONE"),
+			]);
+			await promptSession(session.sessionId, `Probe ${id}`);
+			const { messages } = await getSessionMessages(session.sessionId, "ws-cidr-refresh", cwd);
+			const result = messages.find(
+				(message) => message.role === "toolResult" && message.toolCallId === id,
+			);
+			if (result?.role !== "toolResult") throw new Error("CIDR probe result missing");
+			return result;
+		}
+		expect((await probe("cidr-inflight", true)).isError).toBe(true);
+		await waitForReload(1);
+		expect((await probe("cidr-allowed")).isError).toBeFalsy();
+		ranges = [];
+		refreshExtensionTools();
+		await waitForReload(2);
+		expect((await probe("cidr-revoked")).isError).toBe(true);
+	} finally {
+		AgentSession.prototype.reload = originalReload;
+		setExtensionSettingsResolver(null);
+		if (sessionId) await removeSession(sessionId);
+		await server.stop(true);
+	}
+}, 30000);
 
 test("switching an extension's skills off reloads the idle chat once; a skill-less extension never reloads", async () => {
 	let disabled = new Set<string>();

@@ -7,6 +7,7 @@ import type {
 	IssueMergeEvidence,
 	IssueMergeReadiness,
 	IssueMergeRequest,
+	IssueMergeRequestFailures,
 	IssueMergeRequestInput,
 	IssueNote,
 	IssueProject,
@@ -305,6 +306,7 @@ function gitLabTransport(options: GitLabClientOptions, scope: "projects" | "grou
 		deadline: number,
 		write?: { method: "POST" | "PUT" | "DELETE"; body: string },
 		requestRoot = root,
+		format: "json" | "text" = "json",
 	): Promise<{ value: unknown; next: string | null }> {
 		const remaining = deadline - Date.now();
 		if (remaining <= 0) throw unavailable();
@@ -316,7 +318,7 @@ function gitLabTransport(options: GitLabClientOptions, scope: "projects" | "grou
 				...(write ? { method: write.method, body: write.body } : {}),
 				headers: {
 					"PRIVATE-TOKEN": token,
-					Accept: "application/json",
+					Accept: format === "text" ? "text/plain" : "application/json",
 					...(write ? { "Content-Type": "application/json" } : {}),
 				},
 				redirect: "error",
@@ -365,7 +367,8 @@ function gitLabTransport(options: GitLabClientOptions, scope: "projects" | "grou
 				bytes.set(chunk, offset);
 				offset += chunk.byteLength;
 			}
-			const value: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+			const body = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+			const value: unknown = format === "text" ? body : JSON.parse(body);
 			const serialized = JSON.stringify(value);
 			if (
 				serialized.includes(token) ||
@@ -393,9 +396,12 @@ function gitLabTransport(options: GitLabClientOptions, scope: "projects" | "grou
 			if (timer !== undefined) clearTimeout(timer);
 		}
 	}
-	async function list<T>(path: string, parse: (value: unknown) => T): Promise<T[]> {
+	async function list<T>(
+		path: string,
+		parse: (value: unknown) => T,
+		deadline = Date.now() + timeoutMs,
+	): Promise<T[]> {
 		const result: T[] = [];
-		const deadline = Date.now() + timeoutMs;
 		for (let page = 1; page <= maxPages; page++) {
 			const response = await request(
 				`${path}${path.includes("?") ? "&" : "?"}per_page=100&page=${page}`,
@@ -427,7 +433,10 @@ function gitLabTransport(options: GitLabClientOptions, scope: "projects" | "grou
 			throw unavailable();
 		}
 	}
-	return { request, list, decoded, apiRoot, timeoutMs, token, encodedToken, project };
+	async function trace(path: string, deadline: number): Promise<string> {
+		return text((await request(path, deadline, undefined, root, "text")).value);
+	}
+	return { request, list, decoded, trace, apiRoot, timeoutMs, token, encodedToken, project };
 }
 
 function projectMetadata(response: unknown): GitLabProject {
@@ -462,7 +471,7 @@ export function createGitLabGroupClient(options: GitLabClientOptions): GitLabGro
 }
 
 export function createGitLabClient(options: GitLabClientOptions): GitLabClient {
-	const { request, list, decoded, apiRoot, timeoutMs, token, encodedToken, project } =
+	const { request, list, decoded, trace, apiRoot, timeoutMs, token, encodedToken, project } =
 		gitLabTransport(options, "projects");
 	return {
 		updateIssue: async (iid, input) => {
@@ -525,6 +534,58 @@ export function createGitLabClient(options: GitLabClientOptions): GitLabClient {
 		},
 		mergeRequest: async (iid) =>
 			decoded(`/merge_requests/${positive(iid)}`, matchingIid(mergeRequest, iid)),
+		mergeRequestFailures: async (iid, expectedSha): Promise<IssueMergeRequestFailures> => {
+			const mrId = positive(iid);
+			const expected = commitSha(expectedSha);
+			const deadline = Date.now() + timeoutMs;
+			const readMr = async () =>
+				matchingIid(mergeRequest, mrId)((await request(`/merge_requests/${mrId}`, deadline)).value);
+			const before = await readMr();
+			const pipeline = before.headPipeline;
+			if (before.sha !== expected || pipeline?.sha !== expected || !pipeline.id)
+				throw unavailable();
+			const pipelineId = pipeline.id;
+			const jobs = await list(
+				`/pipelines/${pipelineId}/jobs?scope%5B%5D=failed&include_retried=false`,
+				(value) => {
+					const job = record(value);
+					const jobPipeline = record(job.pipeline);
+					if (
+						job.status !== "failed" ||
+						id(jobPipeline.id) !== pipelineId ||
+						commitSha(jobPipeline.sha) !== expected ||
+						commitSha(record(job.commit).id) !== expected
+					)
+						throw unavailable();
+					return {
+						id: id(job.id),
+						name: text(job.name),
+						stage: text(job.stage),
+						failureReason: nullable(job.failure_reason, text),
+					};
+				},
+				deadline,
+			);
+			const failures: IssueMergeRequestFailures["jobs"] = [];
+			for (const job of jobs.slice(0, 10)) {
+				let log: IssueMergeRequestFailures["jobs"][number]["trace"];
+				try {
+					const body = await trace(`/jobs/${job.id}/trace`, deadline);
+					log = { status: "available", text: body.slice(-16000), truncated: body.length > 16000 };
+				} catch {
+					log = { status: "unavailable" };
+				}
+				failures.push({ ...job, trace: log });
+			}
+			const after = await readMr();
+			if (JSON.stringify(before) !== JSON.stringify(after)) throw unavailable();
+			return {
+				pipelineId,
+				sha: expected,
+				omittedJobs: Math.max(0, jobs.length - failures.length),
+				jobs: failures,
+			};
+		},
 		mergeReadiness: async (iid, expectedSha): Promise<IssueMergeReadiness> => {
 			const mrId = positive(iid);
 			const expected = commitSha(expectedSha);

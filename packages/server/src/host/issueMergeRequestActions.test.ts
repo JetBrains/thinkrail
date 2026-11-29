@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { IssueDeliveryRemote } from "../issues";
 import { createIssueConfirmationStore } from "./issueConfirmations";
 import { createIssueMergeRequestActions } from "./issueMergeRequestActions";
 
@@ -52,7 +53,9 @@ function fixture() {
 		approval: "satisfied" as "satisfied" | "unknown" | "required",
 		snapshot: "reviewed-snapshot",
 	};
+	const diagnosticRead: Pick<IssueDeliveryRemote, "mergeRequestFailures"> = {};
 	const remote = {
+		...diagnosticRead,
 		project: async () => ({
 			id: 42,
 			pathWithNamespace: "octo/app",
@@ -212,6 +215,61 @@ test("MR inspection preserves observed request state when readiness reads fail",
 		});
 		expect(JSON.stringify(result)).not.toContain("private provider response");
 		expect(f.dispatched).toBe(0);
+	} finally {
+		f.dispose();
+	}
+});
+
+test("failed pipeline inspection includes CI diagnostics without a journal or mutation", async () => {
+	const f = fixture();
+	const original = f.remote.mergeRequest;
+	f.remote.mergeRequest = async () => ({
+		...(await original()),
+		headPipeline: { id: 4, sha: "a".repeat(40), status: "failed" },
+	});
+	f.remote.mergeRequestFailures = async (iid, sha) => {
+		expect(iid).toBe(8);
+		return {
+			pipelineId: 4,
+			sha,
+			omittedJobs: 0,
+			jobs: [
+				{
+					id: 12,
+					name: "lint",
+					stage: "check",
+					failureReason: "script_failure",
+					trace: { status: "available", text: "Biome error", truncated: false },
+				},
+			],
+		};
+	};
+	try {
+		const result = await f.actions.inspect("session", { projectId: "local", iid: 8 });
+		expect(result).toMatchObject({
+			failures: { status: "available", jobs: [{ name: "lint", trace: { text: "Biome error" } }] },
+		});
+		expect(f.dispatched).toBe(0);
+		expect(await f.journal.inspect("session", "inspect-only")).toMatchObject({ status: "missing" });
+	} finally {
+		f.dispose();
+	}
+});
+
+test("diagnostic failure preserves request state and never exposes error bodies", async () => {
+	const f = fixture();
+	const original = f.remote.mergeRequest;
+	f.remote.mergeRequest = async () => ({
+		...(await original()),
+		headPipeline: { id: 4, sha: "a".repeat(40), status: "failed" },
+	});
+	f.remote.mergeRequestFailures = async () => {
+		throw new Error("private response");
+	};
+	try {
+		const result = await f.actions.inspect("session", { projectId: "local", iid: 8 });
+		expect(result).toMatchObject({ status: "observed", failures: { status: "unavailable" } });
+		expect(JSON.stringify(result)).not.toContain("private response");
 	} finally {
 		f.dispose();
 	}
