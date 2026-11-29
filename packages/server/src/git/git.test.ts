@@ -668,6 +668,29 @@ test("an unborn HEAD lists staged and untracked files as added instead of failin
 	}
 });
 
+test.each(["sha1", "sha256"])(
+	"TODO baselines retain live staged and untracked paths before the first %s commit",
+	(format) => {
+		const fresh = join(dataDir, "fresh");
+		mkdirSync(fresh);
+		git(fresh, "init", "-b", "feature", `--object-format=${format}`);
+		seedWorkspace({ worktreePath: fresh, branch: "feature", baseBranch: "feature" });
+		expect(gitUncommittedPaths("w1")).toEqual([]);
+		writeFileSync(join(fresh, "staged.txt"), "staged\n");
+		writeFileSync(join(fresh, "deleted.txt"), "gone before the work window\n");
+		git(fresh, "add", "staged.txt", "deleted.txt");
+		rmSync(join(fresh, "deleted.txt"));
+		writeFileSync(join(fresh, "intent.txt"), "intent to add\n");
+		git(fresh, "add", "-N", "intent.txt");
+		writeFileSync(join(fresh, "loose file.txt"), "untracked\n");
+		writeFileSync(join(fresh, ".git", "info", "exclude"), "ignored.txt\n");
+		writeFileSync(join(fresh, "ignored.txt"), "not part of the work window\n");
+
+		expect(gitUncommittedPaths("w1")).toEqual(["intent.txt", "loose file.txt", "staged.txt"]);
+		expect(gitHeadSha("w1")).toBeNull();
+	},
+);
+
 test("resolveDiffRange rejects a non-oid sha before it reaches git, and an unknown commit", async () => {
 	const ws = { baseBranch: "main", worktreePath: repo };
 	await expect(resolveDiffRange(ws, { kind: "commit", sha: "--output=/tmp/pwn" })).rejects.toThrow(

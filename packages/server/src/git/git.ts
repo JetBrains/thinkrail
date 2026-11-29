@@ -25,6 +25,7 @@ import {
 	changedFileArgs,
 	type DiffRange,
 	diffBaseRef,
+	emptyTreeOid,
 	resolveCommitOid,
 	resolveDiffRange,
 } from "./diffScope";
@@ -429,9 +430,18 @@ function parseNameStatus(output: string): Array<{ code: string; path: string }> 
 export function gitUncommittedPaths(workspaceId: string): string[] {
 	const cwd = workspace(workspaceId).worktreePath;
 	const slow = { raw: true, timeoutMs: SLOW_GIT_TIMEOUT_MS };
+	let base = resolveCommitOid(cwd, "HEAD");
+	if (base === null) {
+		const format = git(cwd, ["rev-parse", "--show-object-format"], {
+			action: "read the repository object format",
+		});
+		if (!format.ok) throw diffFailure(format.err);
+		base = emptyTreeOid(format.out);
+		if (base === null) throw diffFailure(`Unknown object format: ${format.out}`);
+	}
 	const tracked = git(
 		cwd,
-		["diff", "--name-only", "-z", "--no-ext-diff", "--end-of-options", "HEAD", "--"],
+		["diff", "--name-only", "-z", "--no-ext-diff", "--end-of-options", base, "--"],
 		{ ...slow, action: "read the changed files" },
 	);
 	if (!tracked.ok) throw diffFailure(tracked.err);

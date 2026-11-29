@@ -217,7 +217,9 @@ ref off the workspace-create critical path.
   sides are read concurrently through `gitAsyncBytes`, retaining byte identity without blocking the event
   loop or spawning a second decoded read; **`gitUncommittedPaths(workspaceId)`** → the synchronous
   tracked + untracked path set reserved for the TODO baseline boundary above, read with NUL delimiters and
-  raw output so legal leading/trailing whitespace (or newlines) in a filename is identity, never trim;
+  raw output so legal leading/trailing whitespace (or newlines) in a filename is identity, never trim.
+  Before the first commit, its tracked comparison uses the repository format's empty tree, matching the
+  uncommitted diff scope, so TODO work windows can capture their baseline in an unborn repository;
   `gitStatus` uses the same NUL-safe path treatment for its tracked/untracked rows; **`listCommits(workspaceId)`** → `{ commits: GitCommit[] }` —
   `git log <diff base>..HEAD`, newest first and capped, one `--format` line per commit whose fields are separated
   by a **NUL byte** and read at **fixed arity** (the leading four positionally, everything after them joined back
