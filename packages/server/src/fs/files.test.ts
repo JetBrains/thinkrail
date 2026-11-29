@@ -163,7 +163,7 @@ try {
 					{ env: { ...process.env, THINKRAIL_DATA_DIR: dataDir }, timeout: 3_000 },
 				);
 				expect(child.success, child.stderr.toString()).toBe(true);
-				expect(child.stdout.toString().trim()).toBe("NOT_A_FILE");
+				expect(child.stdout.toString().trim()).toBe("RESOURCE_UNAVAILABLE");
 			},
 			10_000,
 		);

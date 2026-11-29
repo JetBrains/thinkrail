@@ -158,7 +158,7 @@ export function readFile(
 	let bytes: Uint8Array;
 	try {
 		if (!fstatSync(fd).isFile()) {
-			throw new CodedError("NOT_A_FILE", "The path is not a regular file");
+			throw new CodedError("RESOURCE_UNAVAILABLE", "The path is not a regular file");
 		}
 		bytes = options.maxBytes === undefined ? readFileSync(fd) : readBounded(fd, options.maxBytes);
 	} finally {
