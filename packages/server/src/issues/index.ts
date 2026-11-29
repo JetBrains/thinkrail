@@ -30,6 +30,7 @@ export type {
 	IssueDeliveryRemote,
 	IssueMergeReadiness,
 	IssueMergeRequest,
+	IssueMergeRequestFailures,
 	IssueRecord,
 } from "./remote";
 export { issueMergedResultSha } from "./remote";

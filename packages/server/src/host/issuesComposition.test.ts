@@ -36,6 +36,7 @@ let issueBody = "";
 let bodyWrites = 0;
 let failBodyWrite = false;
 let remoteReads = 0;
+let pipelineStatus = "success";
 
 beforeEach(async () => {
 	upstreamMerged = false;
@@ -44,6 +45,7 @@ beforeEach(async () => {
 	bodyWrites = 0;
 	failBodyWrite = false;
 	remoteReads = 0;
+	pipelineStatus = "success";
 	dir = mkdtempSync(join(tmpdir(), "issues-composition-"));
 	const primaryPath = join(dir, "repo");
 	repositoryPath = join(primaryPath, ".worktrees", "issue-7");
@@ -137,6 +139,19 @@ beforeEach(async () => {
 					}),
 				);
 			if (address.includes("/issues?")) return new Response("[]");
+			if (address.includes("/pipelines/17/jobs?"))
+				return Response.json([
+					{
+						id: 19,
+						name: "lint",
+						stage: "check",
+						status: "failed",
+						failure_reason: "script_failure",
+						pipeline: { id: 17, sha: snapshot.sha },
+						commit: { id: snapshot.sha },
+					},
+				]);
+			if (address.endsWith("/jobs/19/trace")) return new Response("Biome: lint error");
 			if (address.endsWith("/merge_requests/7/approvals"))
 				return new Response(JSON.stringify({ id: 7, iid: 7, approvals_left: 0 }));
 			if (address.includes("/api/v4/projects/42/merge_requests/7"))
@@ -158,7 +173,7 @@ beforeEach(async () => {
 						merge_status: "cannot_be_merged",
 						detailed_merge_status: "not_approved",
 						draft: true,
-						head_pipeline: { id: 17, sha: snapshot.sha, status: "success" },
+						head_pipeline: { id: 17, sha: snapshot.sha, status: pipelineStatus },
 						title: "Draft: Fixture",
 						commit: { id: snapshot.sha },
 						source_project_id: 42,
@@ -329,6 +344,32 @@ test("MR ready and merge are reached through the composed host routes", async ()
 			expectedSha: snapshot.sha,
 		}),
 	).resolves.toMatchObject({ status: "blocked" });
+});
+
+test("the bound Issue inspection tool returns failed GitLab job logs end to end", async () => {
+	pipelineStatus = "failed";
+	const prepare = host.agentSessions.prepareConfirmation;
+	if (!prepare) throw new Error("Issue inspection unavailable");
+	expect(
+		await prepare("session", {
+			operationId: "inspect-ci",
+			action: "merge-mr",
+			inspect: true,
+			projectId: "repo",
+			mergeRequestId: 7,
+		}),
+	).toMatchObject({
+		status: "observed",
+		failures: {
+			status: "available",
+			pipelineId: 17,
+			sha: snapshot.sha,
+			jobs: [{ id: 19, name: "lint", trace: { status: "available", text: "Biome: lint error" } }],
+		},
+	});
+	expect(await prepare("session", { operationId: "inspect-ci", inspect: true })).toMatchObject({
+		status: "missing",
+	});
 });
 
 async function compatibilityFixture(mode: "pass" | "missing" | "failed" | "dirty") {

@@ -78,7 +78,8 @@ fenced. `design-and-implementation.md` owns payload shapes and local-versus-prov
 assume the installed host/session advertises the direct tool. Only when unavailable, use advertised legacy
 prepare/execute with the unchanged card and actual submitted receipt. Read-only MR inspection uses
 `issue_prepare_confirmation` with `action:"ready-mr"` or `"merge-mr"` and `inspect:true`; it reports
-bound-provider state and readiness without journaling or mutation. Journal inspection omits `action`.
+bound-provider state and readiness without journaling or mutation, including bounded failed GitLab
+job traces for the exact head pipeline when available. Journal inspection omits `action`.
 Delivery-state registration, compatibility preflight and automation use their action-specific host
 routes, not the mutation tool. No host-path bypass. Real provider-session behavior remains unverified by use.
 

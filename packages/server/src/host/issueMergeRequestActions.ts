@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { IssueReference } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
-import type { IssueDeliveryRemote, IssueMergeRequest } from "../issues";
+import type { IssueDeliveryRemote, IssueMergeRequest, IssueMergeRequestFailures } from "../issues";
 import type { IssueConfirmationStore } from "./issueConfirmations";
 import type { IssueSessionAssociation } from "./issueSessions";
 
@@ -89,6 +89,7 @@ export interface IssueMergeRequestActionOptions {
 			| "project"
 			| "mergeRequest"
 			| "mergeReadiness"
+			| "mergeRequestFailures"
 			| "mergeEvidence"
 			| "setMergeRequestReady"
 			| "mergeMergeRequest"
@@ -147,6 +148,29 @@ export function createIssueMergeRequestActions(options: IssueMergeRequestActionO
 			request.iid === input.iid &&
 			request.sourceProjectId === project.id &&
 			request.targetProjectId === project.id;
+		let failures:
+			| ({ status: "available" } & IssueMergeRequestFailures)
+			| { status: "unavailable" | "unsupported" | "not-applicable" } = { status: "not-applicable" };
+		if (
+			identityValid &&
+			validSha(request.sha) &&
+			request.headPipeline?.sha === request.sha &&
+			request.headPipeline.status === "failed"
+		) {
+			failures = { status: "unsupported" };
+			if (remote.mergeRequestFailures) {
+				try {
+					const details = await remote.mergeRequestFailures(input.iid, request.sha);
+					failures =
+						details.sha === request.sha && details.pipelineId === request.headPipeline.id
+							? { status: "available", ...details }
+							: { status: "unavailable" };
+				} catch {
+					failures = { status: "unavailable" };
+				}
+				guard();
+			}
+		}
 		return {
 			status: identityValid ? "observed" : "identity-mismatch",
 			repository: { projectId: repository.projectId, remoteProjectId: String(project.id) },
@@ -179,6 +203,7 @@ export function createIssueMergeRequestActions(options: IssueMergeRequestActionO
 				target: targetResult.status === "rejected",
 				readiness: readinessResult.status === "rejected",
 			},
+			failures,
 			matchesExpected: {
 				headSha: input.expectedSha === undefined || request.sha === input.expectedSha,
 				targetBranch:

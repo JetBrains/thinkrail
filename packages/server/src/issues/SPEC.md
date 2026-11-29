@@ -140,6 +140,15 @@ existing complete-pagination/resource limits.
 
 ## Provider write and MR contract
 
+`IssueDeliveryRemote.mergeRequestFailures` is an optional read-only diagnostic capability. GitLab
+lists failed jobs for the MR's exact head pipeline and reads plain-text traces through the same
+authenticated bounded transport. Pipeline/job/commit identities and a final MR snapshot must agree.
+At most ten jobs and 16,000 trailing characters per trace reach the agent; omitted jobs and truncated
+traces are explicit. Unavailable, oversized or credential-bearing traces retain job identity with a
+static unavailable status. The overall diagnostic shares one deadline; expiry or an unverifiable final
+MR snapshot makes the whole read unavailable. Diagnostics are untrusted data, never merge readiness
+or authorization.
+
 The optional `IssueRemote.deleteNote(iid, noteId)` capability deletes an ordinary comment only after
 reading that exact resource under the requested Issue. GitHub checks the comment's exact repository
 Issue API URL; GitLab scopes both requests to `/issues/:iid/notes/:noteId` and rejects system notes.

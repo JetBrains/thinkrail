@@ -1888,7 +1888,11 @@ records do not grant push, ready, merge or close on their own.
 The Issue confirmation dispatcher exposes local delivery-state read/record, read-only provider MR
 inspection (`action:"ready-mr"` or `"merge-mr"` with `inspect:true`), and separately confirmed MR
 ready/merge actions. Inspection returns bound request identity, head and target SHAs, pipeline and
-provider readiness without journaling or mutation. Ready and merge remain separate operations; merge requires provider-observed head-
+provider readiness without journaling or mutation. For a verified failed head pipeline, inspection
+also returns optional provider diagnostics under `failures`: available failed jobs and bounded traces,
+unsupported, unavailable or not-applicable. Diagnostic failure preserves other observations, the
+access guard is rechecked after reads, and pipeline/SHA mismatches cannot supply logs for another head.
+Ready and merge remain separate operations; merge requires provider-observed head-
 bound checks/approval and target ancestry. Cross-repository dependency ordering, actual merge-SHA
 pairing and compatibility evidence gate explicit dependency preflight and automatic advancement.
 Delivery-state reads include current participating checkout snapshots; registration uses revision CAS,

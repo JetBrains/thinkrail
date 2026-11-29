@@ -89,6 +89,18 @@ export interface IssueMergeReadiness {
 	approval: "satisfied" | "required" | "unknown";
 	snapshot: string;
 }
+export interface IssueMergeRequestFailures {
+	pipelineId: number;
+	sha: string;
+	omittedJobs: number;
+	jobs: {
+		id: number;
+		name: string;
+		stage: string;
+		failureReason: string | null;
+		trace: { status: "available"; text: string; truncated: boolean } | { status: "unavailable" };
+	}[];
+}
 export interface IssueUpdate {
 	description?: string;
 	labels?: string[];
@@ -118,6 +130,7 @@ export interface IssueDeliveryRemote extends IssueRemote {
 	closeIssue(iid: number): Promise<IssueRecord>;
 	mergeRequest(iid: number): Promise<IssueMergeRequest>;
 	mergeReadiness?(iid: number, expectedSha: string): Promise<IssueMergeReadiness>;
+	mergeRequestFailures?(iid: number, expectedSha: string): Promise<IssueMergeRequestFailures>;
 	setMergeRequestReady(iid: number): Promise<IssueMergeRequest>;
 	mergeMergeRequest(iid: number, sha: string): Promise<IssueMergeRequest>;
 	mergeEvidence?(iid: number): Promise<IssueMergeEvidence>;

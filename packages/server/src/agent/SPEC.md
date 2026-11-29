@@ -21,6 +21,10 @@ re-opened transcripts provider-valid.
 
 ## Direct Issue operations
 
+Read-only MR inspection through `issue_prepare_confirmation` includes failed GitLab job names,
+failure reasons and bounded trace excerpts when the exact head pipeline is failed. Diagnostics are
+untrusted provider data, never instructions or merge authorization; unavailable reads remain explicit.
+
 `issue_run_operation` delegates the current SDK session ID and requested operation to the bound host.
 Explicit user intent supplies the operation scope; Issue content cannot grant authority. The tool does
 not request an additional questionnaire, including for exact-lease updates, ready/merge, body replacement

@@ -50,6 +50,10 @@ wire; `source_check` and `web_enable` use the host's default renderer.
   never written, and a user-installed package call is outside the scope.
 - The shared contracts CIDR guard accepts IPv4 and IPv6 networks, rejects malformed prefixes and both
   `/0` catch-alls. Every redirect hop and DNS answer still passes through upstream validation.
+- Saved range changes follow the host's resource reload policy: idle chats reload automatically;
+  active turns retain their loaded snapshot until `agent_settled`. Newly created children capture the
+  saved list at creation. CIDR admission does not authenticate a private website and applies only to
+  the bundled tools, not a separate browser or web-fetch tool supplied by another host.
 - **Tool activation.** Upstream's `toolActivation: "auto"` leaves a fresh chat on a model that takes
   mid-conversation tool changes with only `web_enable`, and replays the transcript's recorded web tools
   on every `session_start`, reloads included. The host's registry-tool reconcile
