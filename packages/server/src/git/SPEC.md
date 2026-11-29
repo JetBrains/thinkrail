@@ -198,7 +198,8 @@ ref off the workspace-create critical path.
   `gitStatus(workspaceId, scope?)` — changed files over the range plus untracked (only when the range ends at
   the worktree), each carrying per-file `added`/`removed` line counts (`git diff --numstat`, its rename-mangled paths resolved
   via `numstatPath` to match `--name-status`; binary rows dropped; untracked files count their whole
-  content as added only when `fs.classifyBytes` agrees it is text, so invalid UTF-8, NUL-bearing, and
+  content as added only when `fs.classifyBytes` agrees it is text; symlinks count their target-path bytes
+  without following the target, matching the diff. Invalid UTF-8, NUL-bearing, and
   magic-typed untracked files omit counts exactly as their `ResourceMeta` does) for the Changes tree's `+/−` badges.
   Untracked files are read asynchronously, at most 2MB each and 32MB per call in path order; files past
   either cap omit their count, so a worktree full of unignored output cannot stall the read;
@@ -207,7 +208,11 @@ ref off the workspace-create critical path.
   empty when absent there —
   untracked/added, a renamed file's new path, or a root commit — degrading to an add-style diff; `modified` =
   the worktree file (empty when deleted) for a range ending there, else the commit's own tree; the path is
-  checked through `fs.resolveWorktreeFile` against lexical escapes, `.git`, and escaping symlinks;
+  checked through `fs.resolveWorktreeEntry` against lexical escapes, `.git`, and escaping parent links.
+  A worktree symlink contributes its target-path bytes, just like Git's symlink blob, without reading
+  the target; dangling, looping and directory links therefore remain readable changes. Regular files
+  still pass `fs.resolveWorktreeFile` before their contents are read. A historical side does not follow
+  the current leaf;
   historical sides use bounded async `git cat-file blob` with deterministic English diagnostics, so only
   Git's explicit path-absent result becomes an empty side; trees, commits, gitlinks, ordinary nonzero
   failures, timeouts and launch failures all throw). **Both sides are read as BYTES and carry a

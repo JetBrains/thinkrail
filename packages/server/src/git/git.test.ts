@@ -5,6 +5,7 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	rmSync,
+	symlinkSync,
 	truncateSync,
 	writeFileSync,
 } from "node:fs";
@@ -250,6 +251,33 @@ test("gitStatus uses ResourceMeta text classification for untracked counts", asy
 	expect(invalid.modified).toBe("");
 });
 
+posix.each([
+	"next.txt",
+	"large.bin",
+	"missing.txt",
+	".",
+	"link.txt",
+	"../outside.txt",
+	"two\nlines",
+])("gitStatus counts the untracked symlink bytes for %s", async (target) => {
+	seedWorkspace();
+	writeFileSync(join(repo, "next.txt"), "one\ntwo\nthree\n");
+	writeFileSync(join(dataDir, "outside.txt"), "outside\ncontents\n");
+	writeFileSync(join(repo, "large.bin"), "");
+	truncateSync(join(repo, "large.bin"), 3 * 1024 * 1024);
+	symlinkSync(target, join(repo, "link.txt"));
+
+	const { changes } = await gitStatus("w1", { kind: "uncommitted" });
+	expect(changes.find((change) => change.path === "link.txt")).toMatchObject({
+		status: "untracked",
+		added: target === "two\nlines" ? 2 : 1,
+		removed: 0,
+	});
+	const diff = await gitDiffFile("w1", "link.txt", { kind: "uncommitted" });
+	expect(diff.modified).toBe(target);
+	expect(diff.meta.modified.byteLength).toBe(Buffer.byteLength(target));
+});
+
 test("gitDiffFile stamps both sides with their byte identity and never decodes a binary side", async () => {
 	seedWorkspace();
 	const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01]);
@@ -275,6 +303,80 @@ test("gitDiffFile stamps both sides with their byte identity and never decodes a
 test("gitDiffFile refuses a path escaping the worktree", async () => {
 	seedWorkspace();
 	await expect(gitDiffFile("w1", "../outside.txt")).rejects.toThrow("Path escapes the worktree");
+});
+
+posix.each(["next.txt", "missing.txt", ".", "link.txt", "../outside.txt", "résumé.txt"])(
+	"gitDiffFile reads the symlink target bytes for %s",
+	async (target) => {
+		seedWorkspace();
+		writeFileSync(join(repo, "next.txt"), "target contents must not become the diff\n");
+		writeFileSync(join(repo, "résumé.txt"), "Unicode target contents\n");
+		writeFileSync(join(dataDir, "outside.txt"), "outside contents must not be read\n");
+		const link = join(repo, "link.txt");
+		symlinkSync("README.md", link);
+		git(repo, "add", "link.txt");
+		git(repo, "commit", "-m", "add link");
+		rmSync(link);
+		symlinkSync(target, link);
+
+		const result = await gitDiffFile("w1", "link.txt", { kind: "uncommitted" });
+		expect(result.original).toBe("README.md");
+		expect(result.modified).toBe(target);
+		expect(result.meta.modified).toMatchObject({
+			byteLength: Buffer.byteLength(target),
+			hash: new Bun.CryptoHasher("sha256").update(target).digest("hex"),
+			text: true,
+		});
+	},
+);
+
+posix("gitDiffFile keeps committed symlink bytes independent of the current leaf", async () => {
+	seedWorkspace();
+	const link = join(repo, "link.txt");
+	symlinkSync("README.md", link);
+	git(repo, "add", "link.txt");
+	git(repo, "commit", "-m", "add link");
+	const sha = gitHeadSha("w1") ?? "";
+	rmSync(link);
+	symlinkSync(dataDir, link);
+
+	const result = await gitDiffFile("w1", "link.txt", { kind: "commit", sha });
+	expect(result.original).toBe("");
+	expect(result.modified).toBe("README.md");
+});
+
+posix("gitDiffFile still represents a deleted symlink as absent", async () => {
+	seedWorkspace();
+	const link = join(repo, "link.txt");
+	symlinkSync("README.md", link);
+	git(repo, "add", "link.txt");
+	git(repo, "commit", "-m", "add link");
+	rmSync(link);
+
+	const result = await gitDiffFile("w1", "link.txt", { kind: "uncommitted" });
+	expect(result.original).toBe("README.md");
+	expect(result.modified).toBe("");
+	expect(result.meta.modified).toEqual({ hash: null, byteLength: null, text: true });
+});
+
+posix("gitDiffFile refuses escaping parent links and git metadata", async () => {
+	seedWorkspace();
+	writeFileSync(join(dataDir, "outside.txt"), "outside\n");
+	symlinkSync(dataDir, join(repo, "escape"));
+	symlinkSync(join(repo, ".git"), join(repo, "metadata"));
+	const sha = gitHeadSha("w1") ?? "";
+
+	for (const scope of [{ kind: "uncommitted" }, { kind: "commit", sha }] as const) {
+		await expect(gitDiffFile("w1", "escape/outside.txt", scope)).rejects.toThrow(
+			"Path escapes the worktree",
+		);
+		await expect(gitDiffFile("w1", "metadata/config", scope)).rejects.toThrow(
+			"The .git directory is not readable",
+		);
+		await expect(gitDiffFile("w1", ".git/config", scope)).rejects.toThrow(
+			"The .git directory is not readable",
+		);
+	}
 });
 
 test("listBranches with no remote returns local branches and falls back to the repo HEAD", async () => {
