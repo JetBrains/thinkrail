@@ -184,7 +184,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 152;
+export const PROTOCOL_VERSION = 153;
+export const REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION = 153;
 export const MATRIX_PROTOCOL_VERSION = 143;
 export const MATRIX_PRIVATE_NETWORK_PROTOCOL_VERSION = 144;
 export const ISSUES_GROUP_WORKFLOW_PROTOCOL_VERSION = 149;
