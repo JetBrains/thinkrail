@@ -24,8 +24,10 @@ import {
 	isKeybindingChord,
 	isLineWidth,
 	isLocalePreference,
+	isProjectsFolder,
 	isPullRequestFilter,
 	isQuestionPanelHeight,
+	isReviewAutoFixRounds,
 	isSettleIdleDays,
 	isSubagentMaxConcurrent,
 	isTerminalWindowsShell,
@@ -745,6 +747,9 @@ export function loadConfig(): AppConfig {
 				: DEFAULT_CONFIG.voiceInputEnabled,
 		reviewAutoFix:
 			typeof value.reviewAutoFix === "boolean" ? value.reviewAutoFix : DEFAULT_CONFIG.reviewAutoFix,
+		reviewAutoFixRounds: isReviewAutoFixRounds(value.reviewAutoFixRounds)
+			? value.reviewAutoFixRounds
+			: DEFAULT_CONFIG.reviewAutoFixRounds,
 		agentReviewEnabled:
 			typeof value.agentReviewEnabled === "boolean"
 				? value.agentReviewEnabled
@@ -774,6 +779,10 @@ export function loadConfig(): AppConfig {
 		settleIdleDays: isSettleIdleDays(value.settleIdleDays)
 			? value.settleIdleDays
 			: DEFAULT_CONFIG.settleIdleDays,
+		projectsFolder: isProjectsFolder(value.projectsFolder)
+			? value.projectsFolder.trim()
+			: DEFAULT_CONFIG.projectsFolder,
+		projectsFolderNoticeShown: value.projectsFolderNoticeShown === true,
 		disabledSubagents: storedNameList(value.disabledSubagents),
 		disabledExtensions: storedNameList(value.disabledExtensions),
 		extensionSettings: storedExtensionSettings(value.extensionSettings),
