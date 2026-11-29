@@ -13,6 +13,7 @@ Use when updating the Issue body, assessing acceptance, or closing the Issue. A 
 3. Run the explicitly requested body update through `issue_run_operation` without another questionnaire, bound to Issue identity, current-body snapshot and replacement. Re-read before writing; reject a changed snapshot and reread after success.
 4. If close is requested, first verify provider capability and expose incomplete/unverified criteria and exemptions with the reason.
 5. Run explicitly requested close through `issue_run_operation` without an extra confirmation or comment, bound to provider/instance/project/Issue, current state and reason; re-read before writing and read back closed state/time/receipt. Report closure only after that read-back confirms `closed`.
+6. In an implementation session, after the host records the completed close receipt, submit the completion report with `issue_run_operation({operationId, report, workflowTarget:"workflow::done", normalizeWorkflowLabel:true})`. The host matches that receipt to the current closed Issue and closure time; no local merge receipt is required for this path. Preserve incomplete, unverified and exempt criteria in the report. A label failure does not undo or disprove confirmed closure; inspect/reconcile any uncertain stage write without repeating the close.
 
 ## Host capabilities
 

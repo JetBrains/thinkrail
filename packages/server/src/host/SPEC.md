@@ -47,7 +47,11 @@ its original successful result.
 
 Stage reports carry a host-constrained workflow target. Design reports target `workflow::in-progress`,
 implementation reports target `workflow::in-review`, and a later implementation report may target
-`workflow::done` only when the same Issue has a completed host-observed merge receipt. The explicit
+`workflow::done` when the same Issue has a completed host-observed merge receipt, or a completed close
+receipt whose Issue identity and closure time match the freshly read closed Issue. Closure is an
+independent completion path: it does not prove a merge or verify acceptance criteria. Closed state
+alone, stale closure receipts and uncertain operations are insufficient. Preparation, execution and
+read-only recovery apply the same completion check. The explicit
 `normalizeWorkflowLabel` flag replaces missing, stale or duplicate `workflow::` labels while preserving
 all unrelated labels; it suppresses only source-label warnings, not closed-Issue, missing-design or
 dirty-checkout checks. The frozen report and target are revalidated together before note and label writes.

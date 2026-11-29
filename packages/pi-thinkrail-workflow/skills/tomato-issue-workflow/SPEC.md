@@ -23,9 +23,10 @@ Design reuses only `brainstorming`'s exploration, interview, proposal, design-ar
 outputs, then submits its stage report before the Issue handoff and before any implementation. Stage
 reports normalize the single workflow label to the lifecycle target while preserving unrelated labels:
 design completion sets `workflow::in-progress`, implementation completion sets `workflow::in-review`,
-and a host-verified PR/MR merge sets `workflow::done`. The host rejects the done target without a
-completed merge receipt. A failed or uncertain report is reported as such; it is never claimed as a
-completed label transition. This boundary overrides brainstorming's automatic build transition after
+and a host-verified PR/MR merge or explicit Issue closure sets `workflow::done`. The host requires a
+completed merge receipt or a close receipt matching the current closed Issue and closure time.
+Closure does not verify a merge or outstanding acceptance criteria. A failed or uncertain report is
+reported as such; it is never claimed as a completed label transition. This boundary overrides brainstorming's automatic build transition after
 approval, including its bug branch: no fix/test implementation or post-build spec-amendment tail runs
 in a design session. Approval does not change the session intent. Implementation uses the existing
 planning/todo, verification, and review mechanisms, with no new pipeline, task format, runtime, or

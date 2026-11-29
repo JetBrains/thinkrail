@@ -95,7 +95,8 @@ repository address — only `github.com` is GitHub, every other host is GitLab. 
 
 Starting implementation does not require design approval. Completing design and implementation stage
 reports advances the workflow label to `workflow::in-progress` and `workflow::in-review`; a host-verified
-PR/MR merge advances it to `workflow::done`. These transitions replace stale or duplicate workflow labels
+PR/MR merge or explicitly requested, host-verified Issue closure advances it to `workflow::done`.
+These transitions replace stale or duplicate workflow labels
 and preserve unrelated labels. Label updates do not create, ready or merge requests, or close the Issue;
 those remain separate provider operations. Read-only MR/CI inspection is available; automated
 push/MR/CI/merge delivery is not implemented.
@@ -129,8 +130,10 @@ Group connections belong to the group; repository Issues forms connect individua
 Repository connections on both providers support listing Issues, reading their descriptions and comments, starting **Design**
 and **Implement** sessions, reopening those sessions, and publishing session summaries as comments.
 After each stage, the complete report is published and the workflow label advances. Design sets
-`workflow::in-progress`; implementation sets `workflow::in-review`; a host-verified PR/MR merge sets
-`workflow::done`. Missing, stale or duplicate workflow labels are normalized, preserving unrelated labels.
+`workflow::in-progress`; implementation sets `workflow::in-review`; a host-verified PR/MR merge or
+explicitly requested Issue closure sets `workflow::done`. The closure path requires a completed host
+receipt matching the current closure time; it does not verify outstanding acceptance criteria.
+Missing, stale or duplicate workflow labels are normalized, preserving unrelated labels.
 Delivery is another
 separate confirmation per repository and creates only Draft PRs/MRs after an ordinary non-force push. Existing opened same-repository requests
 may instead receive an explicitly confirmed exact `force-with-lease` update; autonomous policy and
