@@ -1,5 +1,5 @@
 import { readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { readFile, stat } from "node:fs/promises";
+import { open, stat } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 import type {
 	BranchList,
@@ -393,12 +393,29 @@ async function untrackedLineCounts(
 	let budget = UNTRACKED_COUNT_TOTAL_BYTES;
 	for (const path of paths) {
 		try {
+			if (budget <= 0) break;
 			const abs = resolve(worktreePath, path);
 			const { size } = await stat(abs);
-			if (size > UNTRACKED_COUNT_MAX_BYTES || size > budget) continue;
-			budget -= size;
-			const bytes = await readFile(abs);
-			if (classifyBytes(bytes).text) counts.set(path, lineCount(decodeText(bytes)));
+			const limit = Math.min(UNTRACKED_COUNT_MAX_BYTES, budget);
+			if (size > limit) continue;
+			const file = await open(abs, "r");
+			try {
+				const chunks: Buffer[] = [];
+				let total = 0;
+				while (total <= limit) {
+					const chunk = Buffer.allocUnsafe(Math.min(64 * 1024, limit + 1 - total));
+					const { bytesRead } = await file.read(chunk, 0, chunk.length, null);
+					if (bytesRead === 0) break;
+					total += bytesRead;
+					budget -= bytesRead;
+					chunks.push(chunk.subarray(0, bytesRead));
+				}
+				if (total > limit) continue;
+				const bytes = Buffer.concat(chunks, total);
+				if (classifyBytes(bytes).text) counts.set(path, lineCount(decodeText(bytes)));
+			} finally {
+				await file.close();
+			}
 		} catch {}
 	}
 	return counts;
