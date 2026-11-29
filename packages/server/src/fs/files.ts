@@ -1,6 +1,8 @@
 import {
 	closeSync,
+	constants,
 	type Dirent,
+	fstatSync,
 	openSync,
 	readdirSync,
 	readFileSync,
@@ -124,28 +126,23 @@ export function readDir(workspaceId: string, path: string): FileNode[] {
 
 const BOUNDED_READ_CHUNK = 64 * 1024;
 
-function readBounded(abs: string, maxBytes: number): Uint8Array {
+function readBounded(fd: number, maxBytes: number): Uint8Array {
 	if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) {
 		throw new Error("maxBytes must be a non-negative integer");
 	}
-	const fd = openSync(abs, "r");
-	try {
-		const chunks: Buffer[] = [];
-		let total = 0;
-		while (true) {
-			const chunk = Buffer.allocUnsafe(Math.min(BOUNDED_READ_CHUNK, maxBytes + 1 - total));
-			const read = readSync(fd, chunk, 0, chunk.length, total);
-			if (read === 0) break;
-			chunks.push(chunk.subarray(0, read));
-			total += read;
-			if (total > maxBytes) {
-				throw new CodedError("FILE_TOO_LARGE", "The file is larger than the read allows");
-			}
+	const chunks: Buffer[] = [];
+	let total = 0;
+	while (true) {
+		const chunk = Buffer.allocUnsafe(Math.min(BOUNDED_READ_CHUNK, maxBytes + 1 - total));
+		const read = readSync(fd, chunk, 0, chunk.length, total);
+		if (read === 0) break;
+		chunks.push(chunk.subarray(0, read));
+		total += read;
+		if (total > maxBytes) {
+			throw new CodedError("FILE_TOO_LARGE", "The file is larger than the read allows");
 		}
-		return Buffer.concat(chunks, total);
-	} finally {
-		closeSync(fd);
 	}
+	return Buffer.concat(chunks, total);
 }
 
 export function readFile(
@@ -154,8 +151,19 @@ export function readFile(
 	options: { readonly maxBytes?: number } = {},
 ): { content: string; meta: ResourceMeta } {
 	const { abs } = resolveInWorktree(workspaceId, path, true);
-	const bytes =
-		options.maxBytes === undefined ? readFileSync(abs) : readBounded(abs, options.maxBytes);
+	const fd = openSync(
+		abs,
+		constants.O_RDONLY | (process.platform === "win32" ? 0 : constants.O_NONBLOCK),
+	);
+	let bytes: Uint8Array;
+	try {
+		if (!fstatSync(fd).isFile()) {
+			throw new CodedError("NOT_A_FILE", "The path is not a regular file");
+		}
+		bytes = options.maxBytes === undefined ? readFileSync(fd) : readBounded(fd, options.maxBytes);
+	} finally {
+		closeSync(fd);
+	}
 	const meta = resourceMeta(bytes, path);
 	return { content: meta.text ? decodeText(bytes) : "", meta };
 }
