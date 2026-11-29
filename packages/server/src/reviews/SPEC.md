@@ -99,7 +99,11 @@ re-anchoring, and package rendering.
   the wire into the store. It checks nothing beyond shape: an unknown structural scheme belongs to a
   renderer this host has never heard of and is preserved, not refused.
 - **The two diff sides are two anchor spaces.** A `side: "worktree"` anchor is captured from the
-  worktree file; a `side: "base"` anchor is captured from the blob the diff's ORIGINAL editor is
+  worktree file. A Git diff's `scope` is also saved on its worktree anchors, including whole-file
+  comments: capture, re-anchoring and package context read a leaf symlink's target-path bytes, matching
+  the Git diff, while ordinary file views and file comparisons (no Git scope) keep reading the target.
+  Git-scoped reads validate the parent through `fs.resolveWorktreeEntry`; regular files still use
+  `fs.resolveWorktreeFile`. A `side: "base"` anchor is captured from the blob the diff's ORIGINAL editor is
   showing — the host resolves it from the tab's `scope` (`resolveDiffRange(...).originalRef`), **pins that ref to a
   full commit oid** (`git.resolveCommitOid`) and stamps it on the anchor as **`baseRef`**, so the fragment
   and its context stay readable — and stay the SAME — for the review's life. The pin is the load-bearing
@@ -155,7 +159,8 @@ as numeric references), because a repo path or a renderer's node ref is untruste
 otherwise close a tag and forge a comment the user never wrote; fragments, context and body stay
 verbatim, since they are the content the agent is meant to read as-is — and the web card parses the
 same escaping back (see `apps/web/src/chat/SPEC.md`). The agent reads the worktree with its
-own tools; **each side reads its own content** — the worktree for worktree anchors, the anchor's
+own tools; **each comment reads its own content** — its worktree source (Git scope or file view) for
+worktree anchors, even when both kinds share a path in one package, and the anchor's
 `baseRef` blob for base ones, since base line numbers index the pre-change file) →
 `agent.createSession` (or `followUp` into the client's **last open chat** when the send names one —
 the conversation already on the user's screen — else the chat already pinned for that KEY, **re-attached
