@@ -1,7 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { type Frontmatter, LINK_KINDS, type LinkKind, linkTargets } from "../core/index.ts";
-import { errorResult, getIndex, textResult } from "./shared.ts";
+import { errorResult, getIndex, specIdConflict, textResult } from "./shared.ts";
 
 const parameters = Type.Object({
 	id: Type.String({ description: "The spec id to look up." }),
@@ -34,6 +34,8 @@ export function registerSpecGet(pi: ExtensionAPI): void {
 		parameters,
 		async execute(_callId, params, _signal, _onUpdate, ctx) {
 			const graph = getIndex(ctx.cwd).graph();
+			const conflict = specIdConflict(graph, params.id);
+			if (conflict) return errorResult(conflict);
 			const node = graph.nodes.get(params.id);
 			if (!node) return errorResult(`No spec with id "${params.id}".`);
 

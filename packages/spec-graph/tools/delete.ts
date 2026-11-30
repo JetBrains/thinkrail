@@ -1,7 +1,7 @@
 import { rmSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { errorResult, getIndex, textResult } from "./shared.ts";
+import { errorResult, getIndex, specIdConflict, textResult } from "./shared.ts";
 
 const parameters = Type.Object({
 	id: Type.String({ description: "Id of the spec to delete." }),
@@ -17,6 +17,8 @@ export function registerSpecDelete(pi: ExtensionAPI): void {
 		parameters,
 		async execute(_callId, params, _signal, _onUpdate, ctx) {
 			const index = getIndex(ctx.cwd);
+			const conflict = specIdConflict(index.graph(), params.id);
+			if (conflict) return errorResult(conflict);
 			const path = index.pathForId(params.id);
 			if (!path) return errorResult(`No spec with id "${params.id}".`);
 			try {

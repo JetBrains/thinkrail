@@ -1,7 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { type GraphSlice, graphSlice, LINK_KINDS, SLICE_DIRECTIONS } from "../core/index.ts";
-import { errorResult, getIndex, stringEnum, textResult } from "./shared.ts";
+import { errorResult, getIndex, specIdConflict, stringEnum, textResult } from "./shared.ts";
 
 const parameters = Type.Object({
 	root: Type.String({ description: "Id of the node to start from." }),
@@ -28,6 +28,8 @@ export function registerSpecGraph(pi: ExtensionAPI): void {
 		parameters,
 		async execute(_callId, params, _signal, _onUpdate, ctx) {
 			const graph = getIndex(ctx.cwd).graph();
+			const conflict = specIdConflict(graph, params.root);
+			if (conflict) return errorResult(conflict);
 			if (!graph.nodes.has(params.root)) {
 				return errorResult(`No spec with id "${params.root}".`);
 			}

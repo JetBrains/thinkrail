@@ -50,7 +50,8 @@ own boundary and leaves.
 
 The filesystem is the source of truth; the model the tools read is **derived, in-memory, read-only, and
 revalidated on demand**. Each read re-runs the **glob** — a name-sorted traversal that ignores
-`node_modules`/`.git`/`dist`/`build` and the scratch directories other assistants keep in a project
+`node_modules`/`.git`/`.worktrees`/`dist`/`build`, nested repositories and worktrees (directories
+containing a `.git` entry), and the scratch directories other assistants keep in a project
 (`.claude`, `.superpowers`, `.gsd`, `.mockups`, `.playwright-mcp`), whose plans and generated skills carry
 spec-shaped frontmatter but are not this project's specs — and revalidates every file by `(mtimeMs, size)`: unchanged files
 reuse their cached parse, changed/new files are re-parsed, vanished files are evicted, and the derived
@@ -59,6 +60,8 @@ source — including pi's normal `write`/`edit` — are always current, while re
 skipped when nothing moved. One `SpecIndex` is reused per root (keyed by cwd) so the cache pays off
 across an agent's calls. The one theoretical miss is an edit landing within the same mtime tick *and*
 keeping byte length identical (negligible; a content hash is the sanctioned escalation).
+The selected root is always scanned, including when it is itself a Git worktree. Git ignore rules
+do not define spec visibility; ordinary project directories remain indexable even if gitignored.
 
 ## Tools
 

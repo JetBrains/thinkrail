@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { FIELDS, type FrontmatterEdit, updateFrontmatterText } from "../core/index.ts";
-import { errorResult, getIndex, textResult } from "./shared.ts";
+import { errorResult, getIndex, specIdConflict, textResult } from "./shared.ts";
 
 const listGroup = Type.Object({
 	[FIELDS.dependsOn]: Type.Optional(Type.Array(Type.String())),
@@ -38,6 +38,8 @@ export function registerSpecUpdate(pi: ExtensionAPI): void {
 		parameters,
 		async execute(_callId, params, _signal, _onUpdate, ctx) {
 			const index = getIndex(ctx.cwd);
+			const conflict = specIdConflict(index.graph(), params.id);
+			if (conflict) return errorResult(conflict);
 			const record = index.recordForId(params.id);
 			if (!record) return errorResult(`No spec with id "${params.id}".`);
 

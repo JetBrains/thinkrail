@@ -77,6 +77,14 @@ export function buildGraph(entries: SpecFileEntry[]): SpecGraph {
 		}
 	}
 
+	const duplicateIds = new Map<string, string[]>();
+	for (const [id, paths] of pathsById) {
+		if (paths.length > 1) {
+			duplicateIds.set(id, paths);
+			nodes.delete(id);
+		}
+	}
+
 	const forward = emptyAdjacency();
 	const reverse = emptyAdjacency();
 	const edges: SpecEdge[] = [];
@@ -89,11 +97,6 @@ export function buildGraph(entries: SpecFileEntry[]): SpecGraph {
 				push(reverse[kind], to, node.id);
 			}
 		}
-	}
-
-	const duplicateIds = new Map<string, string[]>();
-	for (const [id, paths] of pathsById) {
-		if (paths.length > 1) duplicateIds.set(id, paths);
 	}
 
 	return { nodes, edges, forward, reverse, duplicateIds };

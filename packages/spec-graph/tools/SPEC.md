@@ -35,6 +35,9 @@ file; the other five are read-only.
 
 ## Invariants
 
+- ID-based reads and mutations reject duplicate ids with an explicit conflict listing every path;
+  `spec_create` also refuses ids already present only as conflicts. `spec_get` resolves ambiguous
+  link targets to no path rather than choosing a file. `spec_validate` remains the full conflict report.
 - Model-facing text, notices included, stays within Pi's 2,000-line / 50 KiB limits. Overflow is
   captured in a private temporary file, which may expire; capture failure is explicit and never fails
   a completed mutation. Tool errors set `isError: true` and retain a visible error marker even if

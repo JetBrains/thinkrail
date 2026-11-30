@@ -14,6 +14,9 @@ tags: [spec-viewer, public-surface-checked]
 Serve the read-only Specs viewer: a whole-graph snapshot of the active worktree's spec-graph
 (`spec.graph`), mapped to the wire DTOs. Read-on-demand — every call re-reads through the derived index
 (revalidate-on-read), so specs edited by the agent, the editor, or git are current on the next fetch.
+Core confines the index to this root, excluding nested Git repositories/worktrees and `.worktrees`.
+Conflicting ids have no unique graph node and are omitted from the viewer; `spec_validate` reports
+their paths, while palette content search can still find those files individually.
 (The sibling `watch` module separately nudges clients to re-fetch — an invalidation push, not a data
 push; this module's read path stays pull-only.) Also answers the project-level **`projectHasSpecs(root)`** — does a repo carry *any
 durable* spec (any node whose `type` is not the ephemeral `task-spec`) — which `host` exposes via the **lazy `project.hasSpecs`** method (a full-tree walk, so

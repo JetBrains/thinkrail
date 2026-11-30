@@ -12,7 +12,14 @@ import {
 	SPEC_TYPES,
 	serializeFrontmatter,
 } from "../core/index.ts";
-import { errorResult, getIndex, scaffoldBody, stringEnum, textResult } from "./shared.ts";
+import {
+	errorResult,
+	getIndex,
+	scaffoldBody,
+	specIdConflict,
+	stringEnum,
+	textResult,
+} from "./shared.ts";
 
 const parameters = Type.Object({
 	path: Type.String({
@@ -54,7 +61,10 @@ export function registerSpecCreate(pi: ExtensionAPI): void {
 
 			const index = getIndex(ctx.cwd);
 			if (existsSync(abs)) return errorResult(`File already exists: ${rel}`);
-			if (index.graph().nodes.has(params.id)) {
+			const graph = index.graph();
+			const conflict = specIdConflict(graph, params.id);
+			if (conflict) return errorResult(conflict);
+			if (graph.nodes.has(params.id)) {
 				return errorResult(`Spec id "${params.id}" is already in use.`);
 			}
 

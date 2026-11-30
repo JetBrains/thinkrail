@@ -44,6 +44,22 @@ test("Specs tab renders the worktree's spec tree and opens a spec as an editor t
 }) => {
 	await openFixtureProject(page);
 	const workspace = await createWorkspaceViaDialog(page);
+	for (const name of [
+		".worktrees/issue-27",
+		".worktrees/issue-28",
+		"branches/custom",
+		"vendor/repo",
+	]) {
+		mkdirSync(join(workspace.worktreePath, name), { recursive: true });
+		writeFileSync(
+			join(workspace.worktreePath, name, "SPEC.md"),
+			"---\nid: sample-root\ntype: goal-and-requirements\ntitle: Wrong branch\n---\n\nOther branch's specs.\n",
+		);
+		if (name === "branches/custom") {
+			writeFileSync(join(workspace.worktreePath, name, ".git"), "gitdir: /elsewhere\n");
+		}
+		if (name === "vendor/repo") mkdirSync(join(workspace.worktreePath, name, ".git"));
+	}
 
 	const tabs = page.locator('[data-testid="tab-specs"], [data-testid="tab-files"]');
 	await expect(tabs.first()).toHaveAttribute("data-testid", "tab-specs");
@@ -108,6 +124,8 @@ test("Specs tab renders the worktree's spec tree and opens a spec as an editor t
 	const submodule = page.locator('[data-testid="spec-node"][data-spec-id="sample-submodule"]');
 	await expect(moduleB).toBeVisible();
 	await expect(submodule).toBeVisible();
+	await expect(root).toContainText("Sample Project");
+	await expect(root).not.toContainText("Wrong branch");
 	await expect(page.getByRole("button", { name: "Refresh specs" })).toHaveCount(0);
 	await expect(page.getByTestId("specs-retry")).toHaveCount(0);
 	const headerBottom = await page

@@ -334,13 +334,15 @@ test("buildGraph derives forward + reverse edges", () => {
 	expect(g.reverse.parent.get("root")?.sort()).toEqual(["a", "b"]);
 });
 
-test("buildGraph tracks duplicate ids (first file wins the node)", () => {
+test("buildGraph retains conflicts without selecting a duplicate node or its outgoing edges", () => {
 	const g = buildGraph([
-		{ path: "one.md", frontmatter: { id: "dup", type: "t" } },
+		{ path: "one.md", frontmatter: { id: "dup", type: "t", parent: "root" } },
 		{ path: "two.md", frontmatter: { id: "dup", type: "t" } },
+		{ path: "three.md", frontmatter: { id: "dup", type: "t" } },
 	]);
-	expect(g.nodes.get("dup")?.path).toBe("one.md");
-	expect(g.duplicateIds.get("dup")).toEqual(["one.md", "two.md"]);
+	expect(g.nodes.has("dup")).toBe(false);
+	expect(g.edges).toEqual([]);
+	expect(g.duplicateIds.get("dup")).toEqual(["one.md", "two.md", "three.md"]);
 });
 
 test("graphSlice subtree walks children down the parent tree", () => {
@@ -519,6 +521,71 @@ test("SpecIndex globs specs, ignoring non-specs, node_modules, and other assista
 
 		const index = new SpecIndex(root);
 		expect([...index.graph().nodes.keys()]).toEqual(["pkg"]);
+	});
+});
+
+test("SpecIndex confines specs to the selected root across nested worktrees and repositories", () => {
+	withIndexRoot((root) => {
+		const spec = "---\nid: goals\ntype: module-design\n---\n";
+		writeFileSync(join(root, "SPEC.md"), spec);
+		writeFileSync(join(root, ".git"), "gitdir: /elsewhere/worktrees/current\n");
+		for (const name of [
+			".worktrees/issue-27",
+			".worktrees/issue-28",
+			"branches/custom",
+			"vendor/repo",
+		]) {
+			const nested = join(root, name);
+			mkdirSync(nested, { recursive: true });
+			writeFileSync(join(nested, "SPEC.md"), spec);
+			if (name === "branches/custom") writeFileSync(join(nested, ".git"), "gitdir: /elsewhere\n");
+			if (name === "vendor/repo") mkdirSync(join(nested, ".git"));
+			expect(resolveSpecPath(root, `${name}/new/SPEC.md`)).toHaveProperty("error");
+			expect(new SpecIndex(nested).pathForId("goals")).toBe("SPEC.md");
+			expect(resolveSpecPath(nested, "new/SPEC.md")).not.toHaveProperty("error");
+		}
+		mkdirSync(join(root, "docs"));
+		writeFileSync(join(root, "docs/SPEC.md"), "---\nid: docs\ntype: module-design\n---\n");
+		writeFileSync(join(root, ".gitignore"), "docs/\n.worktrees/\n");
+		const index = new SpecIndex(root);
+		expect([...index.graph().nodes.keys()].sort()).toEqual(["docs", "goals"]);
+		expect(validateGraph(index.graph()).duplicateIds).toEqual([]);
+		expect(index.pathForId("goals")).toBe("SPEC.md");
+		expect(index.contentEntries().map((entry) => entry.path)).toEqual(["SPEC.md", "docs/SPEC.md"]);
+		expect(resolveSpecPath(root, "docs/new.md")).not.toHaveProperty("error");
+	});
+});
+
+test("SpecIndex rechecks repository boundaries and evicts cached specs without file edits", () => {
+	withIndexRoot((root) => {
+		mkdirSync(join(root, "nested"));
+		writeFileSync(join(root, "nested/SPEC.md"), "---\nid: nested\ntype: module-design\n---\n");
+		const index = new SpecIndex(root);
+		expect(index.pathForId("nested")).toBe("nested/SPEC.md");
+		const before = index.graph();
+		writeFileSync(join(root, "nested/.git"), "gitdir: /elsewhere\n");
+		expect(index.graph()).not.toBe(before);
+		expect(index.pathForId("nested")).toBeUndefined();
+		expect(index.contentEntries()).toEqual([]);
+		rmSync(join(root, "nested/.git"));
+		expect(index.pathForId("nested")).toBe("nested/SPEC.md");
+	});
+});
+
+test("SpecIndex never resolves an ambiguous id and recovers when the conflict is removed", () => {
+	withIndexRoot((root) => {
+		const spec = "---\nid: dup\ntype: module-design\n---\n";
+		writeFileSync(join(root, "one.md"), spec);
+		const index = new SpecIndex(root);
+		expect(index.pathForId("dup")).toBe("one.md");
+		writeFileSync(join(root, "two.md"), spec);
+		expect(index.recordForId("dup")).toBeUndefined();
+		expect(index.pathForId("dup")).toBeUndefined();
+		expect(index.graph().nodes.has("dup")).toBe(false);
+		expect(index.contentEntries()).toHaveLength(2);
+		rmSync(join(root, "two.md"));
+		expect(index.pathForId("dup")).toBe("one.md");
+		expect(index.graph().nodes.get("dup")?.path).toBe("one.md");
 	});
 });
 
@@ -795,7 +862,7 @@ listingDenied(
 	},
 );
 
-test("SpecIndex walks in a stable order, so a duplicate id resolves the same everywhere", () => {
+test("SpecIndex reports duplicate paths in a stable order", () => {
 	withIndexRoot((root) => {
 		for (const name of ["z-later", "a-earlier", "m-middle"]) {
 			mkdirSync(join(root, name), { recursive: true });
@@ -805,7 +872,7 @@ test("SpecIndex walks in a stable order, so a duplicate id resolves the same eve
 			);
 		}
 		const graph = new SpecIndex(root).graph();
-		expect(graph.nodes.get("dup")?.path).toBe("a-earlier/SPEC.md");
+		expect(graph.nodes.has("dup")).toBe(false);
 		expect(graph.duplicateIds.get("dup")).toEqual([
 			"a-earlier/SPEC.md",
 			"m-middle/SPEC.md",
@@ -824,7 +891,7 @@ test("SpecIndex walks a directory in its place among its sibling files, not befo
 
 		const graph = new SpecIndex(root).graph();
 		expect(graph.duplicateIds.get("dup")).toEqual(["a.md", "b-dir/SPEC.md", "c.md"]);
-		expect(graph.nodes.get("dup")?.path).toBe("a.md");
+		expect(graph.nodes.has("dup")).toBe(false);
 	});
 });
 
@@ -865,7 +932,7 @@ test("the walk order is total, so canonically equivalent names sort the same eit
 });
 
 spellingPreserving(
-	"SpecIndex resolves a duplicate id the same way for canonically equivalent directory names",
+	"SpecIndex reports duplicate paths in stable order for canonically equivalent directory names",
 	() => {
 		withIndexRoot((root) => {
 			const spellings = ["caf\u00e9", "cafe\u0301"];
@@ -879,7 +946,7 @@ spellingPreserving(
 			const expected = ["cafe\u0301/SPEC.md", "caf\u00e9/SPEC.md"];
 			const graph = new SpecIndex(root).graph();
 			expect(graph.duplicateIds.get("dup")).toEqual(expected);
-			expect(graph.nodes.get("dup")?.path).toBe(expected[0]);
+			expect(graph.nodes.has("dup")).toBe(false);
 		});
 	},
 );
