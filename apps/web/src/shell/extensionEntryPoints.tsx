@@ -1,8 +1,9 @@
 import { type Translator, t as translate, useT } from "@thinkrail/locales/react";
 import { useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
+import { badgedName, CountBadge } from "../components/CountBadge";
 import type { RegisteredPanel } from "../extensions";
-import { type ChatAction, type ChatActionTarget, chatDisplayName } from "../lib";
+import { type ActionBadge, type ChatAction, type ChatActionTarget, chatDisplayName } from "../lib";
 import {
 	selectChatFirstPrompt,
 	selectContextRepoProject,
@@ -11,6 +12,7 @@ import {
 	selectWorkspaceById,
 	useAppStore,
 } from "../store";
+import { chatActionId, selectRailBadgeProject, usePanelBadge } from "./extensionBadges";
 import {
 	openExtensionPanel,
 	openExtensionPanelHere,
@@ -58,7 +60,7 @@ export function chatActionsOf(t: Translator, panels: readonly RegisteredPanel[])
 		if (!chatAction) return [];
 		return [
 			{
-				id: `${panel.extension}.${panel.panel}`,
+				id: chatActionId(panel),
 				label: t(chatAction.label ?? title),
 				menuLabel: t(chatAction.menuLabel),
 				icon,
@@ -84,14 +86,41 @@ export function useChatTabActions(
 		return Object.fromEntries(
 			sessions.map((sessionId) => [
 				sessionId,
-				actions.map(({ id, menuLabel, run }) => ({
+				actions.map(({ id, menuLabel, run, badge }) => ({
 					id,
 					label: menuLabel,
 					run: () => run({ workspaceId, sessionId }),
+					badge,
 				})),
 			]),
 		);
 	}, [actions, sessions, workspaceId]);
+}
+
+export function ExtensionRailAction({
+	panel,
+	control,
+	badge,
+}: {
+	panel: RegisteredPanel;
+	control: AuxiliaryRailControlProps;
+	badge: ActionBadge | undefined;
+}) {
+	const t = useT();
+	const { rail, title, icon } = panel.declaration;
+	const shortcut = useKeybindingKeys(rail?.command ?? "");
+	return (
+		<AuxiliaryRailActionButton
+			region="left"
+			icon={icon}
+			label={badgedName(t, t(rail?.label ?? title), badge)}
+			shortcut={rail?.command ? shortcut : undefined}
+			testId={`extension-rail-${panel.extension}-${panel.panel}`}
+			control={control}
+			badge={badge ? <CountBadge badge={badge} testId="extension-rail-badge" /> : undefined}
+			onClick={() => openExtensionPanelHere(panel)}
+		/>
+	);
 }
 
 function ExtensionRailButton({
@@ -101,20 +130,9 @@ function ExtensionRailButton({
 	panel: RegisteredPanel;
 	control: AuxiliaryRailControlProps;
 }) {
-	const t = useT();
-	const { rail, title, icon } = panel.declaration;
-	const shortcut = useKeybindingKeys(rail?.command ?? "");
-	return (
-		<AuxiliaryRailActionButton
-			region="left"
-			icon={icon}
-			label={t(rail?.label ?? title)}
-			shortcut={rail?.command ? shortcut : undefined}
-			testId={`extension-rail-${panel.extension}-${panel.panel}`}
-			control={control}
-			onClick={() => openExtensionPanelHere(panel)}
-		/>
-	);
+	const projectId = useAppStore(selectRailBadgeProject);
+	const badge = usePanelBadge(panel, projectId);
+	return <ExtensionRailAction panel={panel} control={control} badge={badge} />;
 }
 
 const SHORTCUTS_FOOTER: AuxiliaryRailItem = {

@@ -29,6 +29,7 @@ import { cn } from "@thinkrail/ui/utils";
 import { type MouseEvent, useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { AttentionDot } from "@/components/AttentionDot";
+import { badgedName, CountBadge } from "@/components/CountBadge";
 import { RunningIcon } from "@/components/RunningIcon";
 import { type ChatAction, chatLabel, copyText } from "@/lib";
 import {
@@ -311,15 +312,23 @@ function ChatRow({
 									{t("panels.projectTree.reveal")}
 								</DropdownMenuItem>
 								{sessionId
-									? chatActions.map(({ id, menuLabel, icon: Icon, run }) => (
+									? chatActions.map(({ id, menuLabel, icon: Icon, run, badge }) => (
 											<DropdownMenuItem
 												key={id}
 												data-testid="chat-row-action"
 												data-action={id}
+												aria-label={badge ? badgedName(t, menuLabel, badge) : undefined}
 												onSelect={() => run({ workspaceId: workspace.id, sessionId })}
 											>
 												<Icon />
 												{menuLabel}
+												{badge ? (
+													<CountBadge
+														badge={badge}
+														testId="chat-row-action-badge"
+														className="ml-auto"
+													/>
+												) : null}
 											</DropdownMenuItem>
 										))
 									: null}

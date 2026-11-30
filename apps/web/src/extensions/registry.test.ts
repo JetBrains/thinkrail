@@ -187,7 +187,7 @@ test("the session insights views' keys share one local scope, are titled, and it
 	expect(chords.filter((chord) => chord.code === "KeyF")).toEqual([]);
 });
 
-test("session insights opens its hub from the rail with ⌃⌥I / Ctrl+Alt+I and from a chat on its session", () => {
+test("session insights opens its hub from the rail with ⌃⌥I / Ctrl+Alt+I and from a chat on its session, both badged with the findings count", () => {
 	const global = sessionInsights.commands.filter(({ scope }) => scope === undefined);
 	expect(global).toEqual([
 		{
@@ -210,6 +210,12 @@ test("session insights opens its hub from the rail with ⌃⌥I / Ctrl+Alt+I and
 	expect(Object.hasOwn(EN, chatAction.menuLabel)).toBe(true);
 	const chat = { projectId: "p1", workspaceId: "w1", sessionId: "s1" };
 	expect(chatAction.params(chat)).toEqual({});
+	expect(sessions.badge).toEqual({ query: "findings.count", label: "sessionInsights.panel.badge" });
+	expect(
+		["_one", "_other"].map((plural) => Object.hasOwn(EN, `${sessions.badge.label}${plural}`)),
+	).toEqual([true, true]);
+	expect(session).not.toHaveProperty("badge");
+	expect(compare).not.toHaveProperty("badge");
 	expect(chatAction.intent?.(chat)).toEqual({ kind: "session", sessionId: "s1" });
 	for (const platform of PLATFORMS) {
 		const resolved = resolveKeybindings({ platform, extensions: webExtensionCommands([]) });

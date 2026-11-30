@@ -19,7 +19,12 @@ import { API_VERSION } from "../../load";
 import { VersionSkew } from "../../session/api";
 import type { Polled } from "../../usePolled";
 import { hubReducer, INITIAL_HUB } from "../state";
-import { loadProjectOverview, PROJECT_OVERVIEW, projectOverviewPending } from "./api";
+import {
+	loadProjectOverview,
+	PROJECT_OVERVIEW,
+	projectOverviewPending,
+	projectOverviewRead,
+} from "./api";
 import { recentFigures } from "./cards";
 import {
 	type ProjectLink,
@@ -440,6 +445,14 @@ describe("the project Overview", () => {
 			expect.objectContaining({ sessionId: "s1", name: "Session s1" }),
 		]);
 		expect(opened.project).toBe("overview");
+	});
+
+	test("the Overview is read, and the host's badges asked again, only once its heavy part comes", () => {
+		const reading = overview({ heavy: null, digests: { ready: 3, total: 10, stale: 0 } });
+		expect(projectOverviewRead({ kind: "loading" })).toBe(false);
+		expect(projectOverviewRead({ kind: "ready", value: reading })).toBe(false);
+		expect(projectOverviewRead({ kind: "error", failure: "failed" })).toBe(false);
+		expect(projectOverviewRead({ kind: "ready", value: overview() })).toBe(true);
 	});
 
 	test("while the sessions are read the cheap cards show and the four others say how far, announced once", () => {

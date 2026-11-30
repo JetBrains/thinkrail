@@ -334,4 +334,24 @@ describe("tabActions", () => {
 		});
 		expect(runs).toEqual(["s1"]);
 	});
+
+	test("a chat action keeps the badge the shell resolved for its chat, and one without has none", () => {
+		const chat: LayoutCenterTab = { kind: "chat", id: "chat", name: "", sessionId: "s1" };
+		const document = documentWith({ center: { kind: "group", id: "center-a", tabs: [chat] } });
+		const badge = { count: 3, tone: "warning", label: "3 findings to look at" } as const;
+		const chatActions = {
+			s1: [
+				{ id: "insights.hub", label: "Open in Insights", run: () => {}, badge },
+				{ id: "other.panel", label: "Open in Other", run: () => {} },
+			],
+		};
+		const offered = actionsFor(document, chat, { chatActions }).filter(
+			(action) => action.testId === "tab-chat-action",
+		);
+		expect(offered.map((action) => [action.label, action.badge])).toEqual([
+			["Open in Insights", badge],
+			["Open in Other", undefined],
+		]);
+		expect(offered[1]).not.toHaveProperty("badge");
+	});
 });

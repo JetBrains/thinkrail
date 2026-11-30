@@ -107,6 +107,7 @@ export function AuxiliaryRailActionButton({
 	shortcut,
 	testId,
 	control,
+	badge,
 	onClick,
 }: {
 	region: LayoutAuxiliaryRegion;
@@ -115,6 +116,7 @@ export function AuxiliaryRailActionButton({
 	shortcut?: readonly string[] | undefined;
 	testId: string;
 	control: AuxiliaryRailControlProps;
+	badge?: ReactNode;
 	onClick: () => void;
 }) {
 	return (
@@ -131,6 +133,11 @@ export function AuxiliaryRailActionButton({
 					className={RAIL_ENTRY_BUTTON_CLASS}
 				>
 					<Icon aria-hidden className={RAIL_ICON} />
+					{badge ? (
+						<span className="pointer-events-none absolute -top-4 -right-4 flex rounded-full bg-container-header-bg">
+							{badge}
+						</span>
+					) : null}
 				</button>
 			</IconTooltip>
 		</div>

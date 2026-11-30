@@ -3,12 +3,12 @@ import { useT } from "@thinkrail/locales/react";
 import type { ProjectOverviewResult } from "@thinkrail/pi-session-insights/core";
 import { Button } from "@thinkrail/ui/button";
 import { LoadingRegion } from "@thinkrail/ui/skeleton";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { listScope, type ScopeKind } from "../../load";
 import { type Polled, usePolled } from "../../usePolled";
 import type { ProjectView } from "../intents";
 import type { HubAction } from "../state";
-import { loadProjectOverview, projectOverviewPending } from "./api";
+import { loadProjectOverview, projectOverviewPending, projectOverviewRead } from "./api";
 import {
 	AbCard,
 	FindingsCard,
@@ -207,6 +207,10 @@ export function ProjectOverview({
 		(signal) => loadProjectOverview(host, listScope(host, scopeKind), signal),
 		projectOverviewPending,
 	);
+	const read = projectOverviewRead(polled.view);
+	useEffect(() => {
+		if (read) host.refreshBadge?.();
+	}, [host, read]);
 	return (
 		<div data-testid="project-overview-view" className="@container min-h-0 flex-1 overflow-y-auto">
 			<ProjectOverviewBody

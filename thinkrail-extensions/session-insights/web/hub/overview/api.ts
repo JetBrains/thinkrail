@@ -7,6 +7,7 @@ import type {
 } from "@thinkrail/pi-session-insights/core";
 import { API_VERSION } from "../../load";
 import { VersionSkew } from "../../session/api";
+import type { Polled } from "../../usePolled";
 
 export const PROJECT_OVERVIEW: ProjectOverviewQuery = "project.overview";
 
@@ -44,4 +45,9 @@ export async function loadProjectOverview(
 /** Ask again while the host's index is not ready or the scope's sessions are still being read. */
 export function projectOverviewPending(result: ProjectOverviewResult): boolean {
 	return result.heavy === null || result.state.phase !== "ready";
+}
+
+/** The scope's sessions are all read: the host has just counted the findings its badges show. */
+export function projectOverviewRead(view: Polled<ProjectOverviewResult>): boolean {
+	return view.kind === "ready" && view.value.heavy !== null;
 }

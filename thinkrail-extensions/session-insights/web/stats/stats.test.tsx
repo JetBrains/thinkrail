@@ -650,4 +650,26 @@ describe("statistics queries", () => {
 		expect(stillReading({ state: STATE, digests: { ready: 2, total: 2, stale: 0 } })).toBe(false);
 		expect(stillReading({ state: STATE, digests: { ready: 2, total: 2, stale: 1 } })).toBe(false);
 	});
+
+	test("a finding hidden or shown again asks the host's badges again, a refused one does not", async () => {
+		let refreshed = 0;
+		const refreshBadge = () => {
+			refreshed += 1;
+		};
+		const shown = { ...host({ apiVersion: 12, hidden: [] }), refreshBadge };
+		expect(await hideFinding(shown, "a", false, signal)).toEqual([]);
+		expect(refreshed).toBe(1);
+		const refused = { ...host({ apiVersion: 5, hidden: [] }), refreshBadge };
+		await expect(hideFinding(refused, "a", true, signal)).rejects.toBeInstanceOf(VersionSkew);
+		const failed: PanelHost = {
+			...host(null),
+			query: () => Promise.reject(new Error("offline")),
+			refreshBadge,
+		};
+		await expect(hideFinding(failed, "a", true, signal)).rejects.toThrow("offline");
+		expect(refreshed).toBe(1);
+		expect(await hideFinding(host({ apiVersion: 12, hidden: ["a"] }), "a", true, signal)).toEqual([
+			"a",
+		]);
+	});
 });
