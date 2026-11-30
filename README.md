@@ -24,16 +24,18 @@ repository address — only `github.com` is GitHub, every other host is GitLab. 
 - HTTP(S) project association from the Issues panel or after opening or cloning a repository. Configure the source address and token first, then trust the project to load Issues. Existing project-resource or skill trust is recognized, without another grant. Only open, trusted repositories are offered for linking; operation-lock contention appears beside the Issue title without granting unlock authority.
 - Personal access tokens stored in the host's OS credential vault, with explicit consent for non-local
   HTTP connections and no plaintext storage fallback.
-- An issue list with **Design** and **Implement** actions. Sessions use the Issue title; implementation
+- An issue list with one **Implement** action. Sessions use the Issue title; implementation
   creates or reuses an owned `.worktrees/issue-<IID>` workspace. If that workspace is removed, the Issues
   tool offers explicit recovery only after its checkout, Git registration, and ThinkRail workspace record
   are all absent. Recovery preserves the old branch and starts a separate chat; archived Issue chats remain
   independently readable as read-only history. Deleted uncommitted files and transcripts already removed
-  by earlier versions cannot be recovered. The two activities can interleave.
+  by earlier versions cannot be recovered. Each new implementation session starts with design, reuses
+  accepted decisions, and announces the handoff to implementation in chat. Problems found during the
+  build can return it to design in the same session and worktrees.
   The issue card shows startup and chat-opening feedback immediately, with stage actions disabled until
   navigation finishes or an error is reported.
-- **Linked repositories**: an issue can name other open projects it also touches. Design reads their
-  own checkouts; implementation then prepares a worktree in each of those repositories under its own
+- **Linked repositories**: an issue can name other open projects it also touches. Implementation
+  prepares a worktree in each of those repositories before its design phase, under its own
   `.worktrees/`. New standalone associated checkouts use `issue-<IID>-<binding digest>-<primary HEAD prefix>`:
   the primary main checkout's HEAD is frozen at first implementation preparation, so later joins and
   retries keep the same version identity. Existing checkouts and project-group layouts keep their paths.
@@ -93,7 +95,8 @@ repository address — only `github.com` is GitHub, every other host is GitLab. 
   Configuration is executable project code: review it before trusting/running it, and keep local-only
   configuration gitignored. Passing preflight never authorizes a push or merge.
 
-Starting implementation does not require design approval. Completing design and implementation stage
+Starting an implementation session does not require a separate design approval. It designs first and
+continues into implementation once the requirements are agreed. Completing design and implementation stage
 reports advances the workflow label to `workflow::in-progress` and `workflow::in-review`; a host-verified
 PR/MR merge or explicitly requested, host-verified Issue closure advances it to `workflow::done`.
 These transitions replace stale or duplicate workflow labels
@@ -122,7 +125,7 @@ installation prefix), and supply an access token that can read the group. Owned 
 are included; each Issue shows its project namespace so equal per-project numbers remain distinct.
 Filter by assignee or author using a display name or username; filters combine and apply to the complete
 loaded list. From host protocol v149, use the same Issue links, previews, repository association,
-**Design** and **Implement** controls as repository Issues. Bound sessions belong to the group;
+single **Implement** control as repository Issues. Bound sessions belong to the group;
 implementation prepares worktrees for linked member repositories. Returning to the panel reuses its
 loaded list; use Refresh Issues to fetch updates.
 Group connections belong to the group; repository Issues forms connect individual repositories.

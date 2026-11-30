@@ -28,9 +28,14 @@ completed merge receipt or a close receipt matching the current closed Issue and
 Closure does not verify a merge or outstanding acceptance criteria. A failed or uncertain report is
 reported as such; it is never claimed as a completed label transition. This boundary overrides brainstorming's automatic build transition after
 approval, including its bug branch: no fix/test implementation or post-build spec-amendment tail runs
-in a design session. Approval does not change the session intent. Implementation uses the existing
-planning/todo, verification, and review mechanisms, with no new pipeline, task format, runtime, or
-implementation approval gate.
+in a legacy design-only session. Approval does not change that session intent. The Issues panel offers
+only Implementation, preparing its multi-repository worktrees before starting design. That session
+uses brainstorming's design steps first, reusing accepted decisions rather than repeating an interview.
+It announces the design-to-implementation handoff in the user's language with scope, plan and remaining
+questions, then continues in the same session and worktrees. New findings can return it to design with
+an explicit reason and revised handoff. Design reports use the explicit in-progress workflow target
+within the unchanged implementation binding. Existing planning/todo, verification and review mechanisms
+govern implementation, with no new pipeline, task format, runtime or second approval gate.
 The panel launch is intent to implement, not evidence of design approval or merge authorization.
 
 `SKILL.md` is the public entry and shared-invariants spine. It routes on demand to the 11 internal

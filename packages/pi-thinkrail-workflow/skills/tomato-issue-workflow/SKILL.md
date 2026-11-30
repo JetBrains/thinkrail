@@ -44,10 +44,10 @@ framework.
   `workflow::` labels while preserving unrelated labels. The host rejects `workflow::done` unless it
   has a completed, host-observed merge receipt for this Issue or a close receipt matching its current
   closed state and closure time. Closure does not verify a merge or outstanding acceptance criteria.
-- Design sessions explore and hand off only; implementation sessions use existing plans/TODOs,
-  verification and review. Implementation startup itself is sufficient permission to begin; do not
-  demand a design receipt as an implementation gate. Clarify only conflicts or a change to agreed
-  design.
+- Legacy design-only sessions explore and hand off only. Implementation sessions include design
+  and implementation in the same host-prepared worktrees; `design-and-implementation.md` owns the
+  design-first entry, explicit phase handoffs and return-to-design loop. Use existing plans/TODOs,
+  verification and review; do not demand a separate design receipt as an implementation gate.
 - Explicit user intent is scoped to the requested operation: stage reporting, delivery, exact-lease push,
   ready, merge, body update or closure do not imply any other action. Do not add a second authorization
   prompt when the user already made the requested action clear.

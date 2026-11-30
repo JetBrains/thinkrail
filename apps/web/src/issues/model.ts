@@ -1,6 +1,5 @@
 import {
 	canonicalIssueInstanceUrl,
-	ISSUES_ACTIONS_PROTOCOL_VERSION,
 	ISSUES_APPROVAL_PROTOCOL_VERSION,
 	ISSUES_AUTH_PROTOCOL_VERSION,
 	ISSUES_GITHUB_PROTOCOL_VERSION,
@@ -41,11 +40,6 @@ export function supportsIssueAuth(version: number | null): boolean {
 
 export function supportsIssueGroups(version: number | null): boolean {
 	return version !== null && version >= ISSUES_GROUPS_PROTOCOL_VERSION;
-}
-
-/** The host-side launch surface (design/implementation sessions), v104. */
-export function supportsIssueActions(version: number | null): boolean {
-	return version !== null && version >= ISSUES_ACTIONS_PROTOCOL_VERSION;
 }
 
 /** The host-side approval surface (design/implementation receipts), v106. */
@@ -146,11 +140,7 @@ export const ISSUE_ERROR_KEY = {
 	unsupported: "issues.error.unsupported",
 } as const satisfies Record<IssuePanelError, MessageKey>;
 
-/**
- * The two actions this panel offers. Accepting a design or an implementation stays in GitLab —
- * the app never records an approval, and closing an issue is GitLab's too.
- */
-export type IssueActionId = "design" | "implement";
+export type IssueActionId = "implement";
 
 export interface IssueActionProgress {
 	issue: string;
@@ -171,13 +161,8 @@ export interface IssueActionAvailability {
 	done: boolean;
 }
 
-/**
- * What the panel may assume about the host: whether the design launch surface exists (v104),
- * whether the implementation confirmation gate exists (v108), and project trust.
- */
 export interface IssueActionCapabilities {
 	readOnly?: boolean;
-	actionsSupported: boolean;
 	startupSupported?: boolean;
 	implementationSupported: boolean;
 	/** The host refuses every stage action for an untrusted project. */
@@ -209,7 +194,6 @@ export function issueKey(issue: Pick<IssueSummary, "reference">): string {
 }
 
 export const ISSUE_ACTION_KEY = {
-	design: "issues.action.design",
 	implement: "issues.action.implement",
 } as const satisfies Record<IssueActionId, MessageKey>;
 
@@ -236,16 +220,8 @@ export function issueActions(
 	capabilities: IssueActionCapabilities,
 ): IssueActionAvailability[] {
 	if (issue.stage === "closed" || capabilities.readOnly) return [];
-	// Implementation is offered for every open stage: the host moves a backlog issue into
-	// in-progress on approval and starts an already in-progress/in-review issue as it is.
-	const designed = issue.stage !== "backlog";
 	const implemented = issue.stage === "in-review";
 	return [
-		{
-			action: "design",
-			reason: blocked(capabilities, capabilities.actionsSupported),
-			done: designed,
-		},
 		{
 			action: "implement",
 			reason: blocked(capabilities, capabilities.implementationSupported),
@@ -254,11 +230,6 @@ export function issueActions(
 	];
 }
 
-/**
- * The two-step implementation gate. Clicking implementation asks first (`null`: open the
- * confirmation and dispatch nothing), and only a confirmed dialog returns the action to run.
- * Design has no confirmation and dispatches directly.
- */
 export type IssueActionResult =
 	| { ok: true; launch: IssueSessionLaunch }
 	| { ok: true; confirmationPending: true }
@@ -266,7 +237,6 @@ export type IssueActionResult =
 
 /** The transport calls one action needs; injected so the rules stay pure and testable. */
 export interface IssueActionCall {
-	launchDesign: () => Promise<IssueSessionLaunch>;
 	/** The v108 confirmation gate: the host owns the label transition, worktree and session. */
 	startImplementation: () => Promise<IssueSessionLaunch>;
 }
@@ -287,12 +257,10 @@ export function issueActionCall(
 	if (supportsIssueSessionStartup(version)) {
 		const startup = { ...params, locale: request.locale };
 		return {
-			launchDesign: () => send("issues.beginDesign", startup),
 			startImplementation: () => send("issues.beginImplementation", startup),
 		};
 	}
 	return {
-		launchDesign: () => send("issues.launchDesign", params),
 		startImplementation: () => send("issues.startImplementation", params),
 	};
 }
@@ -336,8 +304,6 @@ export async function runIssueAction(
 	onLaunch: (launch: IssueSessionLaunch) => Promise<void> | void = () => {},
 ): Promise<IssueActionResult> {
 	switch (action) {
-		case "design":
-			return launch(() => call.launchDesign(), onLaunch);
 		case "implement":
 			return launch(() => call.startImplementation(), onLaunch);
 	}
