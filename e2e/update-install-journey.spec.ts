@@ -4,7 +4,12 @@ import type {
 	NativeUpdateInstallResult,
 	NativeUpdateState,
 } from "@thinkrail/contracts";
-import { openAppFresh, openFixtureProject } from "./fixtures/app";
+import {
+	enterDefaultWorkspace,
+	openAppFresh,
+	openFixtureProject,
+	waitTerminalReady,
+} from "./fixtures/app";
 
 type TestGlobals = typeof globalThis & {
 	__THINKRAIL_TEST_UPDATE__: (next: Partial<NativeUpdateState>) => void;
@@ -125,10 +130,9 @@ test("update restart can be cancelled while a terminal is running and starts onl
 		availableVersion: "1.2.3.bbbbbbbb",
 		automaticDownload: true,
 	});
-	await openAppFresh(page);
 	await openFixtureProject(page);
-	await page.getByTestId("new-terminal").first().click();
-	await expect(page.getByTestId("terminal-instance").first()).toHaveAttribute("data-ready", "true");
+	await enterDefaultWorkspace(page);
+	await waitTerminalReady(page);
 	await page.getByTestId("update-ready").click();
 	await page.getByTestId("update-restart").click();
 	const confirmation = page.getByTestId("update-restart-confirmation");
