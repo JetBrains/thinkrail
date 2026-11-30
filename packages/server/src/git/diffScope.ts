@@ -45,10 +45,14 @@ const EMPTY_TREE: Record<string, string> = {
 	sha256: "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321",
 };
 
+export function emptyTreeOid(objectFormat: string): string | null {
+	return EMPTY_TREE[objectFormat] ?? null;
+}
+
 async function unbornRange(worktreePath: string): Promise<DiffRange | null> {
 	const format = await gitAsync(worktreePath, ["rev-parse", "--show-object-format"]);
 	throwExecutionFailure(format);
-	const emptyTree = EMPTY_TREE[format.out];
+	const emptyTree = emptyTreeOid(format.out);
 	if (!format.ok || !emptyTree) return null;
 	return {
 		listPrefix: ["diff"],
