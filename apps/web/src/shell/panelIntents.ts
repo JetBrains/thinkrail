@@ -6,6 +6,8 @@ export const PENDING_INTENT_LIMIT = 8;
 export interface PanelIntents {
 	send(key: string, intent: unknown): void;
 	follow(key: string, listener: Listener): () => void;
+	/** Forgets what a closed tab never took. */
+	drop(key: string): void;
 }
 
 /** One bus per page: a tab's intents wait until the tab subscribes, then go to its listeners as they come. */
@@ -33,6 +35,9 @@ export function createPanelIntents(): PanelIntents {
 				following.delete(listener);
 				if (following.size === 0) listeners.delete(key);
 			};
+		},
+		drop(key) {
+			pending.delete(key);
 		},
 	};
 }

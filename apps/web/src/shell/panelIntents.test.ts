@@ -29,6 +29,19 @@ describe("panel intents", () => {
 		expect(seen).toEqual([]);
 	});
 
+	test("drop forgets a tab's pending intents and leaves the others", () => {
+		const intents = createPanelIntents();
+		intents.send("closed", 1);
+		intents.send("open", 2);
+
+		intents.drop("closed");
+
+		const seen: unknown[] = [];
+		intents.follow("closed", (intent) => seen.push(intent));
+		intents.follow("open", (intent) => seen.push(intent));
+		expect(seen).toEqual([2]);
+	});
+
 	test("keep only the newest pending intents of a tab that has not followed yet", () => {
 		const intents = createPanelIntents();
 		for (let index = 0; index < PENDING_INTENT_LIMIT + 3; index += 1) intents.send("tab", index);

@@ -183,8 +183,9 @@ The host is memoized per mount, so a re-render never reloads the panel.
 **Intents** travel on one page-level bus (`panelIntents.ts`), keyed by the workspace and the tab's
 resource identity (its view-state key): `openExtensionPanel` sends an intent after opening or focusing
 the tab, and the tab's `PanelHost.onIntent` follows its key — the pending intents first, then each live
-one. A key keeps only its newest 8 pending intents, so a tab that never mounts holds a bounded few. An
-intent never enters the tab record, its params or the layout document ([[module-extension-api]]).
+one. A key keeps only its newest 8 pending intents, and closing the tab drops them (`releaseClosedTab`),
+so a tab closed before its panel mounted never replays a stale open. An intent never enters the tab
+record, its params or the layout document ([[module-extension-api]]).
 
 **Panel view state** lives in the store: one JSON-like value per extension tab, keyed by the tab's
 resource identity (extension, panel and params, the tuple its doc id is minted from, so a placement

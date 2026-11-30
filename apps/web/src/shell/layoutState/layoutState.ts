@@ -562,8 +562,19 @@ function encodeLocalLayout(state: ReturnType<typeof useAppStore.getState>): stri
 		viewsByWorkspace: state.workspaceViewsByWorkspace,
 		attentionByWorkspace: state.layoutAttentionByWorkspace,
 		preferences: state.localLayoutPreferences,
-		...(panelViewsByWorkspace ? { panelViewsByWorkspace } : {}),
 	};
+	if (!panelViewsByWorkspace) return JSON.stringify(value);
+	const active = state.activeWorkspaceId
+		? panelViewsByWorkspace[state.activeWorkspaceId]
+		: undefined;
+	const candidates = [
+		panelViewsByWorkspace,
+		...(active && state.activeWorkspaceId ? [{ [state.activeWorkspaceId]: active }] : []),
+	];
+	for (const views of candidates) {
+		const encoded = JSON.stringify({ ...value, panelViewsByWorkspace: views });
+		if (encoded.length <= NATIVE_LAYOUT_MAX_CHARACTERS) return encoded;
+	}
 	return JSON.stringify(value);
 }
 

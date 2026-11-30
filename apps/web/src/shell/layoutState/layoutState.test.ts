@@ -688,6 +688,53 @@ describe("frontend-local layout state", () => {
 		expect(session.length).toBe(0);
 	});
 
+	test("panel views give way before the native cap: the active workspace's first, then none", async () => {
+		const stablePreferences = new MemoryStorage();
+		setLayoutStateStorageForTests(
+			{ local: new MemoryStorage(), session: new MemoryStorage() },
+			"http://127.0.0.1:4311",
+		);
+		setLayoutStateStablePreferencesForTests(stablePreferences);
+		const hub = {
+			kind: "extension",
+			id: "ws:extension:hub",
+			name: "",
+			extension: "insights",
+			panel: "sessions",
+			titleKey: "common.retry",
+			params: {},
+		} as const;
+		const workspaces = Array.from({ length: 20 }, (_, index) => `w${index}`);
+		for (const workspaceId of workspaces) {
+			const initial = await ensureWorkspaceLayoutState(workspaceId);
+			if (initial.center.kind !== "group") throw new Error("expected a single center group");
+			const opened = openCenterTab(initial, hub, initial.center.id, "keep");
+			if (!("document" in opened)) throw new Error(opened.reason);
+			await commitWorkspaceLayout(workspaceId, opened.document);
+			useAppStore.getState().savePanelViewState(workspaceId, layoutResourceIdentity(hub), {
+				blob: workspaceId.padEnd(PANEL_VIEW_MAX_CHARACTERS - 32, "x"),
+			});
+		}
+		const stored = () =>
+			JSON.parse(stablePreferences.getItem("workbench-layout") ?? "{}") as {
+				panelViewsByWorkspace?: Record<string, unknown>;
+				viewsByWorkspace?: Record<string, unknown>;
+			};
+		const toasts = useAppStore.getState().toasts.length;
+
+		useAppStore.setState({ activeWorkspaceId: "w3" });
+		const document = useAppStore.getState().layoutDocumentsByWorkspace.w3;
+		if (!document) throw new Error("missing w3");
+		await commitWorkspaceLayout("w3", resizeSideRegion(document, "left", 0.29));
+		expect(Object.keys(stored().panelViewsByWorkspace ?? {})).toEqual(["w3"]);
+		expect(Object.keys(stored().viewsByWorkspace ?? {})).toHaveLength(20);
+
+		useAppStore.setState({ activeWorkspaceId: null });
+		await commitWorkspaceLayout("w3", resizeSideRegion(document, "left", 0.3));
+		expect(stored().panelViewsByWorkspace).toBeUndefined();
+		expect(useAppStore.getState().toasts).toHaveLength(toasts);
+	});
+
 	test("oversized native documents fail visibly without a partial preference write", async () => {
 		const stablePreferences = new MemoryStorage();
 		setLayoutStateStorageForTests(

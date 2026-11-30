@@ -175,7 +175,8 @@ only through host-injected locators.
 - ***Open in new tab*** (kept, user decision 2026-11-30), in a hub session's header and in the header
   row over a comparison, moves the item into a tab of its own and out of the hub, e.g. to split it
   beside the chat: `session { sessionId }` named "Insights: <name>", reopened on the item's section and
-  selection through a `focus` intent, or `compare { a, b }` named "Insights: A ↔ B". A standalone tab's
+  selection through a `focus` intent (its trace mode and folds stay behind), or `compare { a, b }` named
+  "Insights: A ↔ B", which opens on *All steps*. A standalone tab's
   links (a call, *Compare with…*, *What to do*) open the hub with an intent, and its header leads with an
   "Insights ›" crumb (`HubLink`) that opens the hub on Sessions.
 - **Intents** ([[module-extension-api]]: `openPanel`'s `intent`, `PanelHost.onIntent`). The hub takes

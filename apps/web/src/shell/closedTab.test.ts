@@ -3,6 +3,7 @@ import { layoutResourceIdentity } from "../lib";
 import { type ExtensionTab, selectPanelViewState, useAppStore } from "../store";
 import { releaseClosedTab } from "./closedTab";
 import type { LayoutExtensionTab } from "./layout";
+import { panelIntentKey, panelIntents } from "./panelIntents";
 
 const restored: LayoutExtensionTab = {
 	kind: "extension",
@@ -49,5 +50,15 @@ describe("releasing a closed tab", () => {
 
 		expect(useAppStore.getState().tabsByWorkspace.w1).toEqual([]);
 		expect(useAppStore.getState().panelViewStatesByWorkspace.w1?.[key]).toBeUndefined();
+	});
+
+	test("an intent the closed tab never took is forgotten, so the next open of that panel starts clean", () => {
+		panelIntents.send(panelIntentKey("w1", key), { kind: "session", sessionId: "s1" });
+
+		releaseClosedTab("w1", restored);
+
+		const seen: unknown[] = [];
+		panelIntents.follow(panelIntentKey("w1", key), (intent) => seen.push(intent))();
+		expect(seen).toEqual([]);
 	});
 });
