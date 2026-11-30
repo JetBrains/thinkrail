@@ -113,7 +113,10 @@ export function installRecovery(t: Translator, state: NativeUpdateState): Instal
 }
 
 export function releaseNotesUrl(version: string): string {
-	return `https://github.com/JetBrains/thinkrail/releases/tag/v${encodeURIComponent(version)}`;
+	const repository = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)\.[0-9a-f]{8}$/.test(version)
+		? "caozisheng/oh-my-thinkrail"
+		: "JetBrains/thinkrail";
+	return `https://github.com/${repository}/releases/tag/v${encodeURIComponent(version)}`;
 }
 
 function twoDigits(value: number): string {

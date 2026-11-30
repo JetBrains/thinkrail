@@ -1,5 +1,6 @@
 import { version } from "@thinkrail/shared/version";
 import type { ElectrobunConfig } from "electrobun";
+import { windowsQualificationFeed } from "./windowsUpdateConfig";
 
 // Hutch reads `build.bun.version` like the other toolchain versions, but ElectrobunConfig does not type
 // it, so the literal is kept out of the excess-property check. It must match the root packageManager pin.
@@ -17,7 +18,10 @@ export default {
 		exitOnLastWindowClosed: true,
 	},
 	release: {
-		baseUrl: "",
+		baseUrl: windowsQualificationFeed(
+			process.platform,
+			process.env.THINKRAIL_WINDOWS_UPDATE_QUALIFICATION,
+		),
 		generatePatch: false,
 	},
 	build: {

@@ -58,6 +58,7 @@ interface ActiveDownload {
 
 export interface NativeUpdaterInfo {
 	version: string;
+	hash?: string;
 	updateAvailable: boolean;
 	updateReady: boolean;
 	error: string;
@@ -69,6 +70,7 @@ export interface NativeUpdaterStatusEntry {
 	details?: {
 		progress?: number;
 		errorMessage?: string;
+		url?: string;
 	};
 }
 
@@ -84,6 +86,8 @@ export interface NativeUpdateControllerDependencies {
 	version: string;
 	channel: string;
 	updater: NativeUpdaterDependency;
+	autoDownload?: boolean;
+	isNewerVersion?(current: string, candidate: string): boolean;
 	restartToUpdate(): Promise<boolean>;
 	journal?: UpdateJournalStore;
 	schedule?(delayMs: number, callback: () => void): CancelSchedule;
@@ -130,11 +134,13 @@ export function createNativeUpdateController(
 	const schedule = dependencies.schedule ?? defaultSchedule;
 	const random = dependencies.random ?? Math.random;
 	const now = dependencies.now ?? Date.now;
+	const isNewerVersion = dependencies.isNewerVersion ?? isStrictlyNewerVersion;
 	const journal = dependencies.enabled ? dependencies.journal : undefined;
 	const saved = journal?.read() ?? null;
 	const listeners = new Set<(state: NativeUpdateState) => void>();
 	let state: Readonly<NativeUpdateState> = Object.freeze({
 		revision: 0,
+		automaticDownload: dependencies.autoDownload ?? false,
 		status: dependencies.enabled ? "idle" : "disabled",
 		version: dependencies.version,
 		channel: dependencies.channel,
@@ -156,6 +162,7 @@ export function createNativeUpdateController(
 	let cancelScheduled: CancelSchedule | undefined;
 	let activeCheck: ActiveCheck | undefined;
 	let activeDownload: ActiveDownload | undefined;
+	let autoDownloadVersion: string | null = null;
 
 	const publish = (patch: StatePatch): void => {
 		if (disposed) return;
@@ -183,13 +190,13 @@ export function createNativeUpdateController(
 	};
 
 	const isNewer = (info: NativeUpdaterInfo): boolean =>
-		info.updateAvailable && isStrictlyNewerVersion(state.version, info.version);
+		info.updateAvailable && isNewerVersion(state.version, info.version);
 
 	const isMatchingReady = (info: NativeUpdaterInfo, version: string): boolean =>
 		info.version === version && info.updateReady && isNewer(info);
 
 	const setReady = (version: string): boolean => {
-		if (!isStrictlyNewerVersion(state.version, version)) return false;
+		if (!isNewerVersion(state.version, version)) return false;
 		preparedVersion = version;
 		publish({
 			status: "ready",
@@ -202,6 +209,7 @@ export function createNativeUpdateController(
 	};
 
 	const fail = (phase: Exclude<NativeUpdateFailedPhase, null>, error: unknown): void => {
+		if (error instanceof Error) desktopError("updates", "native update operation failed", error);
 		const message = errorText(error);
 		if (phase === "check" && preparedVersion) {
 			publish({
@@ -439,6 +447,15 @@ export function createNativeUpdateController(
 			if (activeCheck !== token) return;
 			activeCheck = undefined;
 			scheduleAfterCheck(succeeded);
+			if (
+				succeeded &&
+				dependencies.autoDownload &&
+				state.status === "available" &&
+				state.availableVersion !== autoDownloadVersion
+			) {
+				autoDownloadVersion = state.availableVersion;
+				launchDownload();
+			}
 		});
 		return true;
 	}
@@ -451,7 +468,7 @@ export function createNativeUpdateController(
 		const retryingDownload = state.status === "error" && state.failedPhase === "download";
 		if (
 			!version ||
-			!isStrictlyNewerVersion(state.version, version) ||
+			!isNewerVersion(state.version, version) ||
 			(state.status !== "available" && !retryingDownload)
 		) {
 			return false;

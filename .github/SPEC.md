@@ -199,17 +199,17 @@ from one resolved identity. The upstream version is resolved once from `JetBrain
 published non-prerelease Release and must be a `vX.Y.Z` or `X.Y.Z` tag. It labels the current fork
 checkout, not upstream source: the release version is `X.Y.Z.<first 8 hex of fork SHA>`. Full fork SHA
 and upstream Release provenance accompany the assets and SHA-256 checksums. Shared version stamping
-stays in the disposable build checkout; the fork build carries no upstream analytics project key or
-update feed.
+stays in the disposable build checkout; the fork build carries no upstream analytics project key.
+Its native update feed stays disabled until Windows qualification passes.
 
 Expanded-app and first-install smoke, plus Linux CLI `--version`/`--help`/binary smoke, are required
 before a separate contents-write job publishes one **Latest** Release targeting the full fork SHA. The
 Release title is `oh-my-thinkrail <version> (Windows x64 + Linux x64/arm64)` and the assets are the
-Windows installer ZIP, `thinkrail-linux-x64`, `thinkrail-linux-arm64`, a combined `SHA256SUMS`, and
+Windows installer ZIP, native update manifest/full archive, `thinkrail-linux-x64`, `thinkrail-linux-arm64`, a combined `SHA256SUMS`, and
 `build-info.json` that keeps the Windows `artifact`/`sha256` fields and lists every file under
 `artifacts`. If either side fails, nothing is published. Existing tags or releases are rejected rather
-than replaced; runs serialize without cancelling an active release. No signing credentials or updater
-payloads are part of this path. Downloads and release notes explicitly identify the unsigned
+than replaced; runs serialize without cancelling an active release. No signing credentials are part
+of this path. Downloads and release notes explicitly identify the unsigned
 independent fork, the Windows SmartScreen risk, and that `thinkrail update` would reinstall upstream.
 
 A published Release is also the fork build's upgrade signal: [[submodule-desktop-fork-update]] reads this
@@ -379,6 +379,19 @@ and first-install smoke. Signing and notarization are distinct service operation
 content types. Entitlement extraction requests XML before plist parsing.
 
 ## Desktop updater qualification and publication
+
+The independent Windows fork collector also publishes `stable-win-x64-update.json` and its full native
+archive. The archive's basename includes its native hash; the manifest retains the SDK identity and
+adds the full fork commit used for runtime ancestry checks. Collection and publication both inspect
+the compressed archive's internal version metadata, required runtime files and safe member paths,
+then verify identity and SHA-256 records with the installer and CLI assets. Any missing/mismatched
+payload blocks Latest publication. These are unsigned assets; publication checksums do not imply
+runtime SHA-256 checking. Stable feed enablement remains pending a published Windows A→B qualification;
+`THINKRAIL_WINDOWS_UPDATE_QUALIFICATION=1` is build-only and reserved for disposable qualification builds.
+Before changing the default feed, record installed A/published B versions and archive SHA-256 values,
+automatic download and preparation, deferral, active-work cancellation/confirmation, restart and data
+preservation. Also qualify interrupted/corrupt transfers, invalid manifests, locked files, long-lived
+children, helper failure and durable result recovery. Local unit/SDK probes cannot satisfy this gate.
 
 Auto-update scope includes every current native desktop target in the matrix above. Canary qualification
 precedes stable; each target needs an observed installed-version A to version B upgrade before enablement.

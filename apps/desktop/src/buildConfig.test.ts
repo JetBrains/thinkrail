@@ -5,8 +5,17 @@ import { version } from "@thinkrail/shared/version";
 import rootManifest from "../../../package.json";
 import hutchConfig from "../hutch.config";
 import manifest from "../package.json";
+import { FORK_UPDATE_BASE_URL, windowsQualificationFeed } from "../windowsUpdateConfig";
 
 const desktopDir = resolve(import.meta.dir, "..");
+
+test("unqualified releases stay disabled and only disposable Windows qualification builds select the fixed feed", () => {
+	expect(windowsQualificationFeed("win32", undefined)).toBe("");
+	expect(windowsQualificationFeed("darwin", "1")).toBe("");
+	expect(windowsQualificationFeed("linux", "1")).toBe("");
+	expect(windowsQualificationFeed("win32", "https://attacker.test")).toBe("");
+	expect(windowsQualificationFeed("win32", "1")).toBe(FORK_UPDATE_BASE_URL);
+});
 
 test("selects real Bun and preserves the physical runtime resources without retired v1 fields", () => {
 	const result = Bun.spawnSync(

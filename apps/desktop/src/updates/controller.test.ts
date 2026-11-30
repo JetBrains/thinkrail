@@ -29,6 +29,60 @@ async function settle(): Promise<void> {
 	for (let index = 0; index < 12; index += 1) await Promise.resolve();
 }
 
+test("automatic download uses the verified fork verdict and stays single-flight until prepared", async () => {
+	const updater = new FakeUpdater();
+	updater.info.version = "1.0.0.bbbbbbbb";
+	const pending = deferred<void>();
+	updater.downloadResult = pending.promise;
+	const controller = createNativeUpdateController({
+		enabled: true,
+		version: "1.0.0.aaaaaaaa",
+		channel: "stable",
+		updater,
+		autoDownload: true,
+		isNewerVersion: (_current, candidate) => candidate === "1.0.0.bbbbbbbb",
+		restartToUpdate: async () => true,
+	});
+	await controller.checkForUpdates();
+	await settle();
+	expect(updater.downloadCalls).toBe(1);
+	expect((await controller.getState()).status).toBe("downloading");
+	await controller.checkForUpdates();
+	await controller.downloadUpdate();
+	expect(updater.checkCalls).toBe(1);
+	expect(updater.downloadCalls).toBe(1);
+	updater.info.updateReady = true;
+	updater.emit({ status: "download-complete", message: "prepared" });
+	pending.resolve();
+	await settle();
+	expect((await controller.getState()).status).toBe("ready");
+	controller.dispose();
+});
+
+test("automatic download never retries a failed transfer without a manual action", async () => {
+	const updater = new FakeUpdater();
+	updater.downloadResult = Promise.reject(new Error("interrupted"));
+	void updater.downloadResult.catch(() => {});
+	const controller = createNativeUpdateController({
+		enabled: true,
+		version: "1.0.0",
+		channel: "stable",
+		updater,
+		autoDownload: true,
+		restartToUpdate: async () => true,
+	});
+	await controller.checkForUpdates();
+	await settle();
+	expect((await controller.getState()).failedPhase).toBe("download");
+	await controller.checkForUpdates();
+	await settle();
+	expect(updater.downloadCalls).toBe(1);
+	await controller.downloadUpdate();
+	await settle();
+	expect(updater.downloadCalls).toBe(2);
+	controller.dispose();
+});
+
 class FakeUpdater implements NativeUpdaterDependency {
 	info: NativeUpdaterInfo = {
 		version: "1.1.0",

@@ -8,7 +8,7 @@ import type {
 } from "@thinkrail/contracts";
 import { t } from "@thinkrail/locales/react";
 import { useEffect, useState } from "react";
-import { useAppStore } from "../store";
+import { selectUpdateHasInterruptions, useAppStore } from "../store";
 
 const NATIVE_UPDATES_GLOBAL = "__THINKRAIL_NATIVE_UPDATES__";
 const FORK_UPDATES_GLOBAL = "__THINKRAIL_FORK_UPDATES__";
@@ -28,6 +28,7 @@ export type UpdatesController =
 			checkForUpdates(): void;
 			downloadUpdate(): void;
 			restartToUpdate(): void;
+			restartConfirmation?: { confirm(): void; cancel(): void } | null;
 			dismissInstallResult(): void;
 	  }
 	| {
@@ -193,6 +194,7 @@ export function useUpdates(hostUpdateRunner: HostUpdateRunner | null): UpdatesCo
 		null,
 	);
 	const [forkState, setForkState] = useState<ForkUpdateState | null>(null);
+	const [restartPending, setRestartPending] = useState(false);
 	const [failedHostRequestFor, setFailedHostRequestFor] = useState<HostUpdateNotice | null>(null);
 	const hostUpdate = useAppStore((state) => state.hostUpdate);
 
@@ -231,7 +233,19 @@ export function useUpdates(hostUpdateRunner: HostUpdateRunner | null): UpdatesCo
 			requestError: nativeRequestError,
 			checkForUpdates: () => request("check", () => bridge.checkForUpdates()),
 			downloadUpdate: () => request("download", () => bridge.downloadUpdate()),
-			restartToUpdate: () => request("install", () => bridge.restartToUpdate()),
+			restartToUpdate: () => {
+				if (selectUpdateHasInterruptions(useAppStore.getState())) setRestartPending(true);
+				else request("install", () => bridge.restartToUpdate());
+			},
+			restartConfirmation: restartPending
+				? {
+						cancel: () => setRestartPending(false),
+						confirm: () => {
+							setRestartPending(false);
+							request("install", () => bridge.restartToUpdate());
+						},
+					}
+				: null,
 			dismissInstallResult: () => {
 				void bridge.dismissInstallResult().catch(() => {});
 			},

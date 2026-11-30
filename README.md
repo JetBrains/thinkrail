@@ -239,7 +239,8 @@ after desktop and CLI smoke checks pass. If either side fails, nothing is publis
 Versions use the latest official `JetBrains/thinkrail` Release plus the first eight characters of
 this fork's build commit, for example `0.3.2.abcdef01`. The Release title is
 `oh-my-thinkrail <version> (Windows x64 + Linux x64/arm64)`. Assets are
-`oh-my-thinkrail-<version>-windows-x64.zip`, `thinkrail-linux-x64`, `thinkrail-linux-arm64`, plus a
+`oh-my-thinkrail-<version>-windows-x64.zip`, a native Windows update manifest and full archive,
+`thinkrail-linux-x64`, `thinkrail-linux-arm64`, plus a
 combined `SHA256SUMS` and `build-info.json` that record checksums, the full fork commit and upstream
 version provenance. The upstream version is a label, not a guarantee that this fork contains every
 change in that upstream release. Existing tags/releases are never overwritten.
@@ -250,7 +251,10 @@ SmartScreen may warn. Extract the complete ZIP and keep the setup EXE beside its
 setup. Automatic desktop updates stay disabled; instead the packaged app checks this repository's
 latest Release at launch, notifies you once per new version, and Settings → Software updates links to
 the release page so you install subsequent releases manually. The desktop check only reads the release
-tag, so the added Linux CLI assets do not affect it. Release builds
+tag, so the added Linux CLI assets do not affect it. The native self-update implementation is gated
+until real Windows upgrade qualification passes. Qualified builds automatically download and prepare;
+you choose when to install and restart, with a warning before ending agents or terminals. Older builds
+need one manual installation over the existing app, without uninstalling first. Release builds
 carry no upstream PostHog project key. Source-run privacy behavior is unchanged below.
 
 

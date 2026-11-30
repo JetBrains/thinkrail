@@ -12,7 +12,8 @@ tags: [desktop, updates]
 Watch the independent fork's GitHub Releases for a newer Windows desktop build and make it visible: the
 check, the once-per-version native notification, and the release page the user installs from. The fork
 publishes unsigned Windows x64 installers outside Electrobun's feed ([[module-ci-release]]), so the native
-updater in [[submodule-desktop-updates]] stays disabled and cannot observe them.
+updater in [[submodule-desktop-updates]] stays disabled until qualification. Once a build's native
+fork feed is enabled, this advisory is disabled; native updates own the same UI slot and download lifecycle.
 
 ## Boundary
 
@@ -49,5 +50,6 @@ version lives in `<userData>/fork-update-advisory.json` and an unreadable file s
 at most one repeated notice. Notifications carry no click action ([[module-desktop]]: Electrobun click
 callbacks are unlanded); the card and chip are the entry points.
 
-**Deferred:** in-app download/verify/install and restart, re-enabling the Electrobun feed, a macOS/Linux fork
-desktop build, notification click-through, and a user setting that disables the check.
+**Deferred:** stable native feed enablement pending real Windows qualification, a macOS/Linux fork
+desktop build, notification click-through, and a user setting that disables the check. Native download
+and installation implementation belongs to the sibling updates module, never to this advisory.

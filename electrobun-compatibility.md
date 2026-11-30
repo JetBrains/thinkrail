@@ -126,6 +126,24 @@ stays the list of what it re-checks.
 
 ## Lifecycle and updates
 
+- **Fork update eligibility (issue #83).** Owner [[submodule-desktop-updates]], `forkFeed.ts`.
+  Rechecked installed Electrobun 2.0.5 Windows SDK on 2026-11-30: `validateUpdateManifest` checks
+  identifier/channel/target and safe archive basenames, but checks only hash inequality for eligibility;
+  it has no fork commit order policy. The adapter therefore verifies the manifest's full commit through
+  GitHub ancestry before permitting download. Its single status callback rejects noncanonical archive
+  URLs before the SDK fetch and vetoes patches into its full-bundle fallback. Unobserved cached readiness
+  is withheld until a guarded full preparation. These vetoes rely on 2.0.5's synchronous `emitStatus`
+  immediately before fetch and its cached-preparation try/catch; recheck both on every upgrade.
+  **Removal gate:** SDK supports a supplied validated
+  manifest and a forward-only fork build eligibility hook. No second downloader or replacement helper
+  is introduced. SDK `fetch` follows redirects and adds cache queries; actual published GitHub downloads
+  and Windows A→B/helper/failure qualification remain pending, so stable stays disabled. SDK has no
+  archive SHA-256 field; publication checksums do not close that gap.
+
+  Retained lifecycle adaptations: installed `applyUpdateOperation` still returns after a synchronous
+  `before-quit` veto before helper arming; `getLocalInfo` still resolves `../Resources/version.json`
+  from cwd. Keep quit coordination and read-before-chdir ordering; no existing workaround was removed.
+
 - **Async shutdown behind the synchronous `before-quit`.** Owner [[module-desktop]],
   `updates/quitCoordinator.ts`. **Removal gate:** `before-quit` awaits an asynchronous handler. Verify
   `quitCoordinator.test.ts` and the startup/quit smoke.

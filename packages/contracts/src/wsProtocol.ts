@@ -1847,6 +1847,9 @@ export type WsClientMessage = WsRequest | WsAck | WsResume;
 export const WS_MAX_FRAME_BYTES = 16 * 1024 * 1024;
 
 export type WsErrorCode =
+	| "NATIVE_UPDATE_IDENTITY_INVALID"
+	| "NATIVE_UPDATE_ORDER_UNPROVEN"
+	| "NATIVE_UPDATE_REQUEST_FAILED"
 	| "UNKNOWN_COMMIT"
 	| "PUSH_AUTH_FAILED"
 	| "NOT_GIT"

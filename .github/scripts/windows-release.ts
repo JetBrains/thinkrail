@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { collectWindowsUpdate, verifyWindowsUpdate } from "./windows-updater";
 
 export const upstreamRepository = "JetBrains/thinkrail";
 const fullSha = /^[0-9a-fA-F]{40}$/;
@@ -51,17 +52,30 @@ export function stampVersion(metadata: Metadata): string {
 	return `export const version = "${metadata.version}";\nexport const channel = "stable";\nexport const commit = "${metadata.sha}";\nexport const posthogProjectKey = "";\n`;
 }
 
-export function collectAssets(metadata: Metadata, source: string, output: string): string {
+export function collectAssets(
+	metadata: Metadata,
+	source: string,
+	output: string,
+	nativeArtifacts?: string,
+): string {
 	const name = `oh-my-thinkrail-${metadata.version}-windows-x64.zip`;
 	mkdirSync(output, { recursive: true });
 	copyFileSync(source, join(output, name));
 	const sha256 = createHash("sha256")
 		.update(readFileSync(join(output, name)))
 		.digest("hex");
-	writeFileSync(join(output, "SHA256SUMS"), `${sha256}  ${name}\n`);
+	const updateArtifacts = nativeArtifacts
+		? collectWindowsUpdate(metadata, nativeArtifacts, output)
+		: [];
+	writeFileSync(
+		join(output, "SHA256SUMS"),
+		[{ artifact: name, sha256 }, ...updateArtifacts]
+			.map((entry) => `${entry.sha256}  ${entry.artifact}\n`)
+			.join(""),
+	);
 	writeFileSync(
 		join(output, "build-info.json"),
-		`${JSON.stringify({ ...metadata, artifact: name, sha256 }, null, 2)}\n`,
+		`${JSON.stringify({ ...metadata, artifact: name, sha256, updateArtifacts }, null, 2)}\n`,
 	);
 	return name;
 }
@@ -101,7 +115,7 @@ export function readReleaseMetadata(raw: unknown, headSha: string): Metadata {
 export function verifyWindowsCollectedAssets(
 	metadata: Metadata,
 	dir: string,
-): { artifact: string; sha256: string } {
+): { artifact: string; sha256: string; updates: { artifact: string; sha256: string }[] } {
 	const artifact = windowsInstallerName(metadata);
 	const digest = sha256File(join(dir, artifact));
 	const info = JSON.parse(
@@ -109,22 +123,31 @@ export function verifyWindowsCollectedAssets(
 	) as Partial<Metadata> & {
 		artifact?: unknown;
 		sha256?: unknown;
+		updateArtifacts?: unknown;
 	};
+	const updates =
+		Array.isArray(info.updateArtifacts) && info.updateArtifacts.length > 0
+			? verifyWindowsUpdate(metadata, dir)
+			: [];
+	const records = [{ artifact, sha256: digest }, ...updates];
 	if (
 		info.tag !== metadata.tag ||
 		info.version !== metadata.version ||
 		info.sha !== metadata.sha ||
 		info.artifact !== artifact ||
 		info.sha256 !== digest ||
-		readFileSync(join(dir, "SHA256SUMS"), "utf8") !== `${digest}  ${artifact}\n`
+		JSON.stringify(info.updateArtifacts ?? []) !== JSON.stringify(updates) ||
+		readFileSync(join(dir, "SHA256SUMS"), "utf8") !==
+			records.map((entry) => `${entry.sha256}  ${entry.artifact}\n`).join("")
 	) {
 		throw new Error("Release asset identity/checksum mismatch");
 	}
-	return { artifact, sha256: digest };
+	return { artifact, sha256: digest, updates };
 }
 
 export function finalizeCombinedAssets(metadata: Metadata, dir: string): string[] {
 	const windows = verifyWindowsCollectedAssets(metadata, dir);
+	if (windows.updates.length !== 2) throw new Error("Missing native updater assets");
 	const linux = linuxCliAssetNames.map((artifact) => {
 		const path = join(dir, artifact);
 		if (!existsSync(path)) throw new Error(`Missing release asset ${artifact}`);
@@ -147,17 +170,22 @@ export function finalizeCombinedAssets(metadata: Metadata, dir: string): string[
 		}
 		return { artifact, sha256: digest };
 	});
-	const records = [windows, ...linux];
+	const records = [
+		{ artifact: windows.artifact, sha256: windows.sha256 },
+		...windows.updates,
+		...linux,
+	];
 	writeFileSync(
 		join(dir, "SHA256SUMS"),
 		records.map(({ artifact, sha256 }) => `${sha256}  ${artifact}\n`).join(""),
 	);
 	writeFileSync(
 		join(dir, "build-info.json"),
-		`${JSON.stringify({ ...metadata, artifact: windows.artifact, sha256: windows.sha256, artifacts: records }, null, 2)}\n`,
+		`${JSON.stringify({ ...metadata, artifact: windows.artifact, sha256: windows.sha256, updateArtifacts: windows.updates, artifacts: records }, null, 2)}\n`,
 	);
 	return [
 		join(dir, windows.artifact),
+		...windows.updates.map(({ artifact }) => join(dir, artifact)),
 		...linux.map(({ artifact }) => join(dir, artifact)),
 		join(dir, "SHA256SUMS"),
 		join(dir, "build-info.json"),
@@ -168,6 +196,8 @@ export function releaseNotes(metadata: Metadata): string {
 	return [
 		"Independent oh-my-thinkrail fork. Unsigned Windows x64 desktop installer; Windows SmartScreen may warn.",
 		"Extract the ZIP and keep the setup EXE beside its payload before running setup.",
+		"The native Windows updater manifest and full archive are included for upgrade qualification;",
+		"publication SHA256SUMS do not imply runtime SHA-256 validation or code signing.",
 		"Also includes unsigned Linux CLI binaries thinkrail-linux-x64 and thinkrail-linux-arm64;",
 		"verify them against SHA256SUMS, install as ~/.local/bin/thinkrail and run `thinkrail --no-open`;",
 		"for a remote machine, keep the default localhost bind and reach it through `ssh -L 24242:127.0.0.1:24242`.",
@@ -255,6 +285,7 @@ if (import.meta.main) {
 			metadata,
 			"apps/desktop/artifacts/win-x64-oh-my-thinkrail-Setup.zip",
 			"release-assets",
+			"apps/desktop/artifacts",
 		);
 	} else if (command === "publish") {
 		const metadata = readReleaseMetadata(

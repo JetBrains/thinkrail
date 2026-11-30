@@ -11,6 +11,9 @@ tags: [wire]
 
 ## Responsibility
 
+Native update snapshots may advertise `automaticDownload`; absent means manual download for older
+bridges. It changes explanatory copy only; the native authority continues to own every operation.
+
 From v148 a project group has its own working context: `Project.kind: "group"` with the membership
 group id, and one `Workspace.kind: "group"` rooted at the group folder. These are owners, never member
 repositories. `project.openGroup` materializes/reuses that context without selecting a primary repository.

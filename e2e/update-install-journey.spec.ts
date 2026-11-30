@@ -4,7 +4,7 @@ import type {
 	NativeUpdateInstallResult,
 	NativeUpdateState,
 } from "@thinkrail/contracts";
-import { openAppFresh } from "./fixtures/app";
+import { openAppFresh, openFixtureProject } from "./fixtures/app";
 
 type TestGlobals = typeof globalThis & {
 	__THINKRAIL_TEST_UPDATE__: (next: Partial<NativeUpdateState>) => void;
@@ -116,6 +116,37 @@ const failedSwap: NativeUpdateInstallResult = {
 		},
 	],
 };
+
+test("update restart can be cancelled while a terminal is running and starts only after confirmation", async ({
+	page,
+}) => {
+	await installFakeBridge(page, {
+		version: "1.2.3.aaaaaaaa",
+		availableVersion: "1.2.3.bbbbbbbb",
+		automaticDownload: true,
+	});
+	await openAppFresh(page);
+	await openFixtureProject(page);
+	await page.getByTestId("new-terminal").first().click();
+	await expect(page.getByTestId("terminal-instance").first()).toHaveAttribute("data-ready", "true");
+	await page.getByTestId("update-ready").click();
+	await page.getByTestId("update-restart").click();
+	const confirmation = page.getByTestId("update-restart-confirmation");
+	await expect(confirmation).toContainText("Their tasks will not resume automatically");
+	await confirmation.getByRole("button", { name: "Cancel", exact: true }).click();
+	await expect(confirmation).toBeHidden();
+	expect(await bridgeCalls(page)).not.toContain("install");
+	await expect(page.getByTestId("update-restart")).toBeEnabled();
+	await publish(page, { lastInstall: failedSwap });
+	const failure = page.getByTestId("update-install-failed");
+	await expect(failure).toBeVisible();
+	await failure.getByRole("button", { name: /Try again/ }).click();
+	await expect(confirmation).toBeVisible();
+	await expect(failure).toBeHidden();
+	await confirmation.getByRole("button", { name: "Install & Restart", exact: true }).click();
+	await expect(page.getByTestId("update-install-dialog")).toBeVisible();
+	expect((await bridgeCalls(page)).filter((call) => call === "install")).toHaveLength(1);
+});
 
 test("Install & Restart shows a non-dismissable installer with steps and a log until it ends", async ({
 	page,

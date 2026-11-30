@@ -9,6 +9,10 @@ depends-on: [module-contracts]
 
 ## Responsibility
 
+The update restart interruption selector derives whether any normalized session is working or an
+unreserved terminal remains open across workspaces. Update UI uses it at the install action boundary;
+it does not copy running-work state into its own store.
+
 The single Zustand store: connection status, projects/workspaces, one frontend-local workbench frame plus
 per-workspace views/attention, terminal catalogs, and one **per-session chat runtime** for every live
 `AgentSession` (so several chats stream concurrently).

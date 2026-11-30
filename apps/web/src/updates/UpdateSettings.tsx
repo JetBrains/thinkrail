@@ -14,7 +14,7 @@ import {
 	SettingsRow,
 } from "../settingsKit";
 import { ForkUpdateSettings } from "./ForkUpdateSettings";
-import { installFailureCopy } from "./installCopy";
+import { installFailureCopy, releaseNotesUrl } from "./installCopy";
 import type { NativeUpdateAction, UpdatesController } from "./useUpdates";
 
 interface UpdateSettingsProps {
@@ -275,7 +275,11 @@ function NativeOrHostUpdateSettings({ updates }: { updates: NativeOrHostUpdates 
 			title={t("settings.nav.updates")}
 			description={
 				updates.source === "native"
-					? t("updates.settings.nativeDescription")
+					? t(
+							updates.state.automaticDownload
+								? "updates.settings.nativeAutomaticDescription"
+								: "updates.settings.nativeDescription",
+						)
 					: t("updates.settings.hostDescription")
 			}
 			testId="settings-updates"
@@ -326,6 +330,17 @@ function NativeOrHostUpdateSettings({ updates }: { updates: NativeOrHostUpdates 
 									) : null}
 								</div>
 								{ready ? <p>{t("updates.settings.deferral")}</p> : null}
+								{updates.source === "native" ? (
+									<a
+										data-testid="update-release-fallback"
+										href={releaseNotesUrl(availableVersion ?? currentVersion ?? "")}
+										target="_blank"
+										rel="noopener noreferrer"
+										className="text-primary tr-text-ui"
+									>
+										{t("updates.fork.action.openReleases")}
+									</a>
+								) : null}
 							</div>
 						}
 						control={first}

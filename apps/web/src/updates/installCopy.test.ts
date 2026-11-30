@@ -97,6 +97,9 @@ test("recovery follows the live update state and names the version it acts on", 
 });
 
 test("release notes and copied logs use stable, readable forms", () => {
+	expect(releaseNotesUrl("1.2.3.abcdef01")).toBe(
+		"https://github.com/caozisheng/oh-my-thinkrail/releases/tag/v1.2.3.abcdef01",
+	);
 	expect(releaseNotesUrl("0.3.0-nightly.4")).toBe(
 		"https://github.com/JetBrains/thinkrail/releases/tag/v0.3.0-nightly.4",
 	);
