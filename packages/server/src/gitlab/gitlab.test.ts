@@ -1,5 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
-import { gitlabAuthStatus, gitlabRefresh, parseGlabAuthStatus } from "./gitlab";
+import {
+	gitlabAuthStatus,
+	gitlabRefresh,
+	gitlabStatusFromProbe,
+	parseGlabAuthStatus,
+} from "./gitlab";
 
 const saved = process.env.THINKRAIL_GITLAB_OFFLINE;
 afterEach(() => {
@@ -14,6 +19,18 @@ test("parseGlabAuthStatus reflects whether a GitLab host is authenticated", () =
 		),
 	).toEqual({ connected: true });
 	expect(parseGlabAuthStatus("You are not logged into any GitLab hosts")).toEqual({
+		connected: false,
+	});
+});
+
+test("an authenticated instance stays connected when another configured host fails", () => {
+	const result = gitlabStatusFromProbe({
+		ok: false,
+		out: "gitlab.com\n  x API call failed: 401 Unauthorized",
+		err: "192.168.110.77:8929\n  ✓ Logged in to 192.168.110.77:8929 as octocat (keyring)",
+	});
+	expect(result).toEqual({ connected: true });
+	expect(gitlabStatusFromProbe({ ok: false, out: "", err: "glab failed" })).toEqual({
 		connected: false,
 	});
 });
