@@ -1899,6 +1899,10 @@ provider readiness without journaling or mutation. For a verified failed head pi
 also returns optional provider diagnostics under `failures`: available failed jobs and bounded traces,
 unsupported, unavailable or not-applicable. Diagnostic failure preserves other observations, the
 access guard is rechecked after reads, and pipeline/SHA mismatches cannot supply logs for another head.
+The separate `issue_read_pipeline_logs` agent tool accepts a participating local repository id, MR IID
+and required expected head SHA. Its session host requires the bound implementation stage and routes
+through the same read-only inspection and exact identity/head checks, returning only the diagnostic
+projection. It does not change the `issue_run_operation` contract or enter a journal/mutation path.
 Ready and merge remain separate operations; merge requires provider-observed head-
 bound checks/approval and target ancestry. Cross-repository dependency ordering, actual merge-SHA
 pairing and compatibility evidence gate explicit dependency preflight and automatic advancement.

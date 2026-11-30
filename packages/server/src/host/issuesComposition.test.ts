@@ -396,6 +396,32 @@ test("the bound Issue inspection tool returns failed GitLab job logs end to end"
 	});
 });
 
+test("the dedicated pipeline log route requires the exact bound MR head and remains read-only", async () => {
+	pipelineStatus = "failed";
+	const readPipelineLogs = host.agentSessions.readPipelineLogs;
+	if (!readPipelineLogs) throw new Error("Dedicated pipeline log tool unavailable");
+	expect(
+		await readPipelineLogs("session", {
+			projectId: "repo",
+			mergeRequestId: 7,
+			expectedSha: snapshot.sha,
+		}),
+	).toMatchObject({
+		status: "available",
+		pipelineId: 17,
+		sha: snapshot.sha,
+		jobs: [{ id: 19, name: "lint", trace: { status: "available", text: "Biome: lint error" } }],
+	});
+	await expect(
+		readPipelineLogs("session", {
+			projectId: "repo",
+			mergeRequestId: 7,
+			expectedSha: "b".repeat(40),
+		}),
+	).rejects.toMatchObject({ code: "RANGE_INVALID" });
+	expect(bodyWrites).toBe(0);
+});
+
 async function compatibilityFixture(mode: "pass" | "missing" | "failed" | "dirty") {
 	upstreamMerged = true;
 	const primaryPath = join(dir, "downstream");

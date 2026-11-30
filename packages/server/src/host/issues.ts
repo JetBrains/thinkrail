@@ -1378,6 +1378,15 @@ export function createIssuesHost(
 	const agentSessions = createIssueAgentSessionHost({
 		service,
 		prepareConfirmation,
+		readPipelineLogs: async (sessionId, input) => {
+			const result = await mergeRequests().inspect(sessionId, {
+				projectId: input.projectId,
+				iid: input.mergeRequestId,
+				expectedSha: input.expectedSha,
+			});
+			if (result.status !== "observed" || !result.matchesExpected.headSha) invalid();
+			return result.failures;
+		},
 		runOperation: async (sessionId, params) => {
 			// Only this bound invocation grants authority; no caller flag or receipt does.
 			const request = JSON.parse(JSON.stringify(params)) as typeof params;

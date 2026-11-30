@@ -13,6 +13,7 @@ import {
 	createIssueExecuteConfirmationTool,
 	createIssueJoinRepositoryTool,
 	createIssuePrepareConfirmationTool,
+	createIssueReadPipelineLogsTool,
 	createIssueRecordSummaryTool,
 	createIssueRunOperationTool,
 	ISSUE_TOOL_NAMES,
@@ -127,6 +128,37 @@ test("delete note delegates only a valid comment id and current SDK session", as
 		deleted: true,
 	});
 	expect(calls).toEqual([["own-session", 12]]);
+});
+
+test("pipeline logs use a dedicated read-only tool bound to the current session, repository and SHA", async () => {
+	const { host, calls } = fakeHost();
+	host.readPipelineLogs = async (...args) => {
+		calls.push(args);
+		return { status: "available", pipelineId: 4, sha: "a".repeat(40), jobs: [] };
+	};
+	setIssueToolHost(host);
+	const tool = createIssueReadPipelineLogsTool();
+	const input = { projectId: "repo", mergeRequestId: 8, expectedSha: "a".repeat(40) };
+	expect(Check(tool.parameters, input)).toBe(true);
+	const result = await tool.execute("call", input, undefined, undefined, ctx);
+	expect(result.details).toEqual({
+		status: "available",
+		pipelineId: 4,
+		sha: "a".repeat(40),
+		jobs: [],
+	});
+	expect(calls).toEqual([["own-session", input]]);
+	for (const invalidInput of [
+		{ ...input, expectedSha: "bad" },
+		{ ...input, mergeRequestId: 0 },
+		{ ...input, projectId: "../repo" },
+		{ ...input, sessionId: "other" },
+	]) {
+		await expect(
+			tool.execute("call", invalidInput as never, undefined, undefined, ctx),
+		).rejects.toHaveProperty("code", "RANGE_INVALID");
+	}
+	expect(calls).toHaveLength(1);
 });
 
 test("context has exact empty parameters, enforced at execute time", async () => {
@@ -351,6 +383,7 @@ test("extension registers the issue tools without injecting global issue instruc
 	expect(tools.map((tool) => tool.name)).toEqual([
 		"issue_context",
 		"issue_delete_note",
+		"issue_read_pipeline_logs",
 		"issue_record_summary",
 		"issue_join_repository",
 		"issue_prepare_confirmation",
@@ -394,6 +427,7 @@ test("the shared resource loader registers issue tools as a named inline extensi
 		expect([...(extension?.tools.keys() ?? [])]).toEqual([
 			"issue_context",
 			"issue_delete_note",
+			"issue_read_pipeline_logs",
 			"issue_record_summary",
 			"issue_join_repository",
 			"issue_prepare_confirmation",
