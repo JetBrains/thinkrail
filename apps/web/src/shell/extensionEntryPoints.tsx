@@ -44,6 +44,7 @@ function openChatPanelTab(
 	chat: Workspace,
 	params: Readonly<Record<string, string>>,
 	viewState?: unknown,
+	intent?: unknown,
 ): void {
 	const state = useAppStore.getState();
 	const host = state.activeWorkspaceId ?? chat.id;
@@ -59,6 +60,10 @@ function openChatPanelTab(
 			}),
 			viewState,
 		);
+	}
+	if (intent !== undefined) {
+		openExtensionPanel(host, panel, params, "", intent);
+		return;
 	}
 	const title = chatDisplayName(
 		translate,
@@ -95,11 +100,12 @@ export function openExtensionPanelForChat(panel: RegisteredPanel, target: ChatAc
 	const state = useAppStore.getState();
 	const chat = selectWorkspaceById(state, target.workspaceId);
 	if (!action || !chat) return;
-	const params = action.params({
+	const chatTarget = {
 		projectId: chat.projectId,
 		workspaceId: target.workspaceId,
 		sessionId: target.sessionId,
-	});
+	};
+	const params = action.params(chatTarget);
 	if (
 		panel.declaration.chatPane &&
 		selectChatPlacedInCenter(state, target.workspaceId, target.sessionId)
@@ -107,7 +113,7 @@ export function openExtensionPanelForChat(panel: RegisteredPanel, target: ChatAc
 		openBesideChat(panel, target, params);
 		return;
 	}
-	openChatPanelTab(panel, target, chat, params);
+	openChatPanelTab(panel, target, chat, params, undefined, action.intent?.(chatTarget));
 }
 
 /** Moves the chat's pane, with the view state it last saved, to its own center tab and closes the pane. */

@@ -19,6 +19,7 @@ import {
 	readExtensionCatalog,
 } from "./extensionPanelHost";
 import type { LayoutExtensionTab } from "./layout";
+import { panelIntentKey, panelIntents } from "./panelIntents";
 
 function deferred<T>() {
 	let resolve: (value: T) => void = () => {};
@@ -37,6 +38,7 @@ function hostDeps(overrides: Partial<PanelHostDeps> = {}): PanelHostDeps {
 		navigate: () => {},
 		locate: () => {},
 		openPanel: () => {},
+		followIntents: () => () => {},
 		renderToolCall: () => null,
 		openFile: () => {},
 		openArtifacts: () => {},
@@ -196,13 +198,19 @@ describe("PanelHost", () => {
 
 	test("openPanel and renderToolCall delegate to the shell", () => {
 		const openPanel = mock(
-			(_panel: string, _params: Readonly<Record<string, string>>, _title: string | undefined) => {},
+			(
+				_panel: string,
+				_params: Readonly<Record<string, string>>,
+				_title: string | undefined,
+				_intent: unknown,
+			) => {},
 		);
 		const renderToolCall = mock((_call: PanelToolCall) => "rendered");
 		const host = createPanelHost(hostDeps({ openPanel, renderToolCall }));
 
 		host.openPanel("session", { sessionId: "s1" }, "Fix the login flow");
 		host.openPanel("other");
+		host.openPanel("hub", {}, undefined, { open: "s2" });
 		const call = {
 			toolCallId: "c1",
 			toolName: "bash",
@@ -214,9 +222,23 @@ describe("PanelHost", () => {
 		expect(host.renderToolCall(call)).toBe("rendered");
 		expect(renderToolCall.mock.calls).toEqual([[call]]);
 		expect(openPanel.mock.calls).toEqual([
-			["session", { sessionId: "s1" }, "Fix the login flow"],
-			["other", {}, undefined],
+			["session", { sessionId: "s1" }, "Fix the login flow", undefined],
+			["other", {}, undefined, undefined],
+			["hub", {}, undefined, { open: "s2" }],
 		]);
+	});
+
+	test("onIntent subscribes through the shell and hands back its unsubscribe", () => {
+		const stop = mock(() => {});
+		const followIntents = mock((_listener: (intent: unknown) => void) => stop);
+		const host = createPanelHost(hostDeps({ followIntents }));
+		const listener = () => {};
+
+		const unsubscribe = host.onIntent?.(listener);
+		unsubscribe?.();
+
+		expect(followIntents.mock.calls).toEqual([[listener]]);
+		expect(stop).toHaveBeenCalledTimes(1);
 	});
 
 	test("openFile hands the workspace, the workspace-relative path and the line to the shell", () => {
@@ -503,5 +525,29 @@ describe("openExtensionPanel", () => {
 		const tabs = useAppStore.getState().tabsByWorkspace.w1 ?? [];
 		expect(tabs).toHaveLength(1);
 		expect(tabs[0]).toMatchObject({ name: "Fix the login flow", params: { sessionId: "s1" } });
+	});
+
+	test("an intent waits for the one tab it opens and reaches it once it follows, not another tab", () => {
+		openExtensionPanel("w1", panel, {}, "", { open: "s1" });
+		openExtensionPanel("w1", panel, {}, "", { open: "s2" });
+		openExtensionPanel("w1", panel, { other: "1" }, "", { open: "s3" });
+		const [hub, other] = useAppStore.getState().tabsByWorkspace.w1 ?? [];
+		if (hub?.kind !== "extension" || other?.kind !== "extension") {
+			throw new Error("expected two extension tabs");
+		}
+		const seen: unknown[] = [];
+
+		const stop = panelIntents.follow(panelIntentKey("w1", layoutResourceIdentity(hub)), (intent) =>
+			seen.push(intent),
+		);
+		openExtensionPanel("w1", panel, {}, "", { open: "s4" });
+		stop();
+
+		expect(seen).toEqual([{ open: "s1" }, { open: "s2" }, { open: "s4" }]);
+		const rest: unknown[] = [];
+		panelIntents.follow(panelIntentKey("w1", layoutResourceIdentity(other)), (intent) =>
+			rest.push(intent),
+		)();
+		expect(rest).toEqual([{ open: "s3" }]);
 	});
 });

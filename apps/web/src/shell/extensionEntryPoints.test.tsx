@@ -28,6 +28,7 @@ import {
 	railCommandPanel,
 } from "./extensionPanelHost";
 import type { WorkspaceLayoutDocument } from "./layout";
+import { panelIntentKey, panelIntents } from "./panelIntents";
 
 const t = currentTranslator();
 const load = async () => ({ default: () => null });
@@ -163,6 +164,33 @@ describe("chat actions", () => {
 		openExtensionPanelForChat(list, { workspaceId: "c1", sessionId: "s1" });
 		openExtensionPanelForChat(analysis, { workspaceId: "gone", sessionId: "s1" });
 		expect(useAppStore.getState().tabsByWorkspace.c1).toHaveLength(1);
+	});
+
+	test("a chat action with an intent opens the panel's one tab, keeps its title and sends it the chat", () => {
+		const hub: RegisteredPanel = {
+			extension: "insights",
+			panel: "hub",
+			declaration: declaration({
+				chatAction: {
+					menuLabel: "sessionInsights.session.analyze",
+					params: () => ({}),
+					intent: ({ sessionId }) => ({ open: sessionId }),
+				},
+			}),
+		};
+		openExtensionPanelForChat(hub, { workspaceId: "c1", sessionId: "s1" });
+		openExtensionPanelForChat(hub, { workspaceId: "c1", sessionId: "s2" });
+		const tabs = useAppStore.getState().tabsByWorkspace.w1 ?? [];
+		expect(tabs).toEqual([
+			expect.objectContaining({ kind: "extension", panel: "hub", name: "", params: {} }),
+		]);
+		const [tab] = tabs;
+		if (tab?.kind !== "extension") throw new Error("expected the hub's tab");
+		const seen: unknown[] = [];
+		panelIntents.follow(panelIntentKey("w1", layoutResourceIdentity(tab)), (intent) =>
+			seen.push(intent),
+		)();
+		expect(seen).toEqual([{ open: "s1" }, { open: "s2" }]);
 	});
 });
 

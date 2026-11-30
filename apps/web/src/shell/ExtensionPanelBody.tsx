@@ -46,6 +46,7 @@ import {
 } from "./extensionPanelHost";
 import type { LayoutExtensionTab } from "./layout";
 import { paletteNavigator } from "./paletteNavigation";
+import { panelIntentKey, panelIntents } from "./panelIntents";
 
 export type ExtensionPanelPlaceholderKind = "unsupported" | "missing" | "disabled" | "failed";
 
@@ -218,10 +219,12 @@ function LoadedExtensionPanel({
 						.then((ok) => {
 							if (ok) useAppStore.getState().requestChatLocation(location);
 						}),
-				openPanel: (id, panelParams, title) => {
+				openPanel: (id, panelParams, title, intent) => {
 					const target = findExtensionPanel(extension, id);
-					if (target) openExtensionPanel(workspaceId, target, panelParams, title);
+					if (target) openExtensionPanel(workspaceId, target, panelParams, title, intent);
 				},
+				followIntents: (listener) =>
+					panelIntents.follow(panelIntentKey(workspaceId, viewKey), listener),
 				renderToolCall: (call) => <PanelToolCallView call={call} />,
 				openFile: (target, path, line) => {
 					const open = () =>

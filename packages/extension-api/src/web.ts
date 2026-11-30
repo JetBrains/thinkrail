@@ -158,8 +158,18 @@ export interface PanelHost {
 	readonly viewState?: unknown;
 	/** Keeps a JSON-like view state for this tab or pane in the host, so a remount (the tab brought back) restores it. */
 	saveViewState?(state: unknown): void;
-	/** Opens, or focuses, another panel of this extension in a center tab of `scope`'s workspace; `title` names the tab. */
-	openPanel(panel: string, params?: Readonly<Record<string, string>>, title?: string): void;
+	/**
+	 * Opens, or focuses, another panel of this extension in a center tab of `scope`'s workspace; `title` names the tab.
+	 * `intent` (JSON-like, not part of the tab's identity) is handed to that tab through its `onIntent`.
+	 */
+	openPanel(
+		panel: string,
+		params?: Readonly<Record<string, string>>,
+		title?: string,
+		intent?: unknown,
+	): void;
+	/** Takes the intents sent to this tab: those pending since it was asked to open, then each new one; returns the unsubscribe. */
+	onIntent?(listener: (intent: unknown) => void): () => void;
 	/** The chat's own renderer for the tool (edit → diff, bash → command and output), without chat chrome. */
 	renderToolCall(call: PanelToolCall): ReactNode;
 	/** Opens a workspace file in a center tab, at `line` when given; `path` is relative to the workspace. */
@@ -184,6 +194,11 @@ export interface PanelChatAction {
 	menuLabel: MessageKey;
 	/** The panel's params for that chat (never with `at`). */
 	params: (chat: PanelChatTarget) => Readonly<Record<string, string>>;
+	/**
+	 * Sent to the opened tab through `onIntent`. With it the tab keeps the panel's own title rather than the
+	 * chat's name, since one tab (the same `params`) can serve every chat.
+	 */
+	intent?: (chat: PanelChatTarget) => unknown;
 }
 
 /** The panel's icon in the left rail's footer, in a workspace and on Project Home. */

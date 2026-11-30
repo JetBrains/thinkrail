@@ -20,6 +20,7 @@ import {
 import { getTransport, RequestError, supportsExtensionQuery } from "../transport";
 import { hideAllPanels } from "./chordActions";
 import { paletteNavigator } from "./paletteNavigation";
+import { panelIntentKey, panelIntents } from "./panelIntents";
 
 export interface PanelHostDeps {
 	readonly extension: string;
@@ -31,7 +32,10 @@ export interface PanelHostDeps {
 		panel: string,
 		params: Readonly<Record<string, string>>,
 		title: string | undefined,
+		intent: unknown,
 	) => void;
+	/** Subscribes to the intents sent to this tab or pane, the pending ones first. */
+	readonly followIntents: (listener: (intent: unknown) => void) => () => void;
 	readonly renderToolCall: (call: PanelToolCall) => ReactNode;
 	/** Enters the workspace when it is another one, then opens the file (at `line` when given). */
 	readonly openFile: (workspaceId: string, path: string, line: number | undefined) => void;
@@ -116,9 +120,10 @@ export function createPanelHost(deps: PanelHostDeps): PanelHost {
 			}
 			deps.locate(chatLocation(target, at));
 		},
-		openPanel(panel, params = {}, title) {
-			deps.openPanel(panel, params, title);
+		openPanel(panel, params = {}, title, intent) {
+			deps.openPanel(panel, params, title, intent);
 		},
+		onIntent: (listener) => deps.followIntents(listener),
 		renderToolCall: (call) => deps.renderToolCall(call),
 		openFile(workspaceId, path, line) {
 			deps.openFile(workspaceId, path, line);
@@ -283,6 +288,7 @@ export function openExtensionPanel(
 	panel: RegisteredPanel,
 	params: Readonly<Record<string, string>> = {},
 	title = "",
+	intent?: unknown,
 ): void {
 	const tab: ExtensionTab = {
 		kind: "extension",
@@ -304,5 +310,8 @@ export function openExtensionPanel(
 	const placed =
 		selectLayoutIdentityPlacement(state, workspaceId, layoutResourceIdentity(tab)) !== null;
 	state.openDoc(tab);
+	if (intent !== undefined) {
+		panelIntents.send(panelIntentKey(workspaceId, layoutResourceIdentity(tab)), intent);
+	}
 	if (panel.declaration.wide && !placed) hideAllPanels(workspaceId);
 }
