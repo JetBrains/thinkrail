@@ -596,7 +596,8 @@ function flushPendingPanelViews(): void {
 
 function startPersistence(): void {
 	if (stopPersistence) return;
-	const target = typeof window === "undefined" ? null : window;
+	const target =
+		typeof window !== "undefined" && typeof window.addEventListener === "function" ? window : null;
 	target?.addEventListener("pagehide", flushPendingPanelViews);
 	const unsubscribe = useAppStore.subscribe((state, previous) => {
 		if (
