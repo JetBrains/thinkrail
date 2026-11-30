@@ -487,6 +487,23 @@ interface SessionStateProjection {
 	sessionStateByWorkspace: Record<string, Record<string, SessionStateRecord>>;
 }
 
+export function selectUpdateHasInterruptions(
+	state: SessionStateProjection & {
+		status: string;
+		terminalsByWorkspace: Record<string, TerminalTab[]>;
+	},
+): boolean {
+	return (
+		state.status !== "connected" ||
+		Object.keys(state.sessionStateByWorkspace).some((workspaceId) =>
+			selectWorkspaceIsRunning(state, workspaceId),
+		) ||
+		Object.values(state.terminalsByWorkspace).some((terminals) =>
+			terminals.some((terminal) => !terminal.reservationPending),
+		)
+	);
+}
+
 export function selectSessionState(
 	state: SessionStateProjection,
 	workspaceId: string,

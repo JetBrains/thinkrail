@@ -1,5 +1,14 @@
 import type { NativeUpdateInstallResult } from "@thinkrail/contracts";
 import { t as translateNow, useT } from "@thinkrail/locales/react";
+import { Button } from "@thinkrail/ui/button";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@thinkrail/ui/dialog";
 import { useEffect, useRef, useState } from "react";
 import { useAppStore } from "../store";
 import { InstallDialog } from "./InstallDialog";
@@ -40,9 +49,35 @@ export function UpdateInstallSurfaces({ updates }: { updates: UpdatesController 
 	}, [installed, dismiss]);
 
 	if (!native) return null;
-	const failed = lastInstall && lastInstall.outcome !== "installed" ? lastInstall : null;
+	const failed =
+		!native.restartConfirmation && lastInstall && lastInstall.outcome !== "installed"
+			? lastInstall
+			: null;
 	return (
 		<>
+			{native.restartConfirmation ? (
+				<Dialog
+					open
+					onOpenChange={(open) => {
+						if (!open) native.restartConfirmation?.cancel();
+					}}
+				>
+					<DialogContent data-testid="update-restart-confirmation">
+						<DialogHeader>
+							<DialogTitle>{t("updates.confirm.title")}</DialogTitle>
+							<DialogDescription>{t("updates.confirm.interruptions")}</DialogDescription>
+						</DialogHeader>
+						<DialogFooter>
+							<Button variant="outline" onClick={native.restartConfirmation.cancel}>
+								{t("common.cancel")}
+							</Button>
+							<Button onClick={native.restartConfirmation.confirm}>
+								{t("updates.action.installRestart")}
+							</Button>
+						</DialogFooter>
+					</DialogContent>
+				</Dialog>
+			) : null}
 			<InstallDialog state={native.state} />
 			{failed ? (
 				<InstallFailedDialog

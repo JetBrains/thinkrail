@@ -706,17 +706,18 @@ creates its GBM buffers and paints the UI with the variable unset ([[electrobun-
 
 ## Auto-update policy
 
-This fork packages an empty updater base URL, so its desktop builds never offer JetBrains upstream
-updates. Publishing a fork-owned feed is deferred; the unsigned manual Windows release contract lives
-in [[module-ci-release]]. The mechanism below remains available but is disabled by that metadata, and
-the packaged Windows fork instead runs the GitHub release advisory in
-[[submodule-desktop-fork-update]] behind the frozen `__THINKRAIL_FORK_UPDATES__` preload bridge. The two
-never overlap: the advisory is the only desktop update capability on a fork build, and it links out to a
-manual install rather than downloading anything.
+Ordinary fork builds package an empty updater base URL until native Windows A→B qualification passes.
+The build-only `THINKRAIL_WINDOWS_UPDATE_QUALIFICATION=1` mode supplies the fixed fork GitHub feed for
+disposable Windows qualification artifacts. Only packaged stable Windows x64 may use that feed.
+Fork native offers require full-commit fast-forward ancestry and strict manifest identity checks;
+SHA identity alone never establishes order. [[module-ci-release]] owns publication and qualification.
+While native updates are disabled, [[submodule-desktop-fork-update]] supplies the existing manual
+release-page advisory. The two never overlap.
 
-Desktop updates check after window readiness and on a jittered six-hour schedule, but stop at an available
-release. Downloading and installation each require an explicit user action; closing Settings or quitting
-normally installs nothing. Same-version and downgrade manifests are ineligible.
+Desktop updates check after window readiness and on a jittered six-hour schedule. Fork native updates
+automatically download and prepare once per offer; other native feeds retain explicit download.
+Installation always requires user action; closing Settings or quitting normally installs nothing.
+Same-version, downgrade and unproven-order manifests are ineligible.
 
 Production checks are enabled only in packaged supported stable/canary applications whose stamped release
 metadata supplies a nonempty HTTPS updater base URL. That metadata is the sole feed authority; development
@@ -727,7 +728,9 @@ Electrobun calls and lifecycle state stay behind the desktop `updates` module; c
 and graceful host shutdown stays in server. The frozen optional `__THINKRAIL_NATIVE_UPDATES__` preload bridge
 exposes typed state, check/download/install actions, and subscription without importing the desktop SDK into
 web code. **Install & Restart** applies the prepared release through the existing quit coordinator; active
-agents and PTYs may terminate, with no second confirmation or renderer-preparation handshake. The bridge
+agents and PTYs may terminate. The web warns and offers cancellation before dispatch when running work,
+open terminals or an unknown connection could be interrupted. There is no additional native confirmation
+or renderer-preparation handshake. The bridge
 also carries the attempt's steps and log and the durable post-relaunch result, which the web presents.
 [[submodule-desktop-updates]] owns the attempt and its journal.
 

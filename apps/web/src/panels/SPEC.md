@@ -20,6 +20,10 @@ section. Protocol gating remains inside the Matrix contributor so older hosts ke
 
 ## Responsibility
 
+Settings stays open when an interaction belongs to its own content or another dialog. This includes
+the deferred pointer event from opening a sibling update confirmation; cancel returns to Settings
+without changing the underlying page. Outside-page interaction retains the ordinary dismiss behavior.
+
 The layout-agnostic, store-driven feature views. A panel fills its container and never knows its
 arrangement (so the mobile shell is an additive layer, not a rewrite).
 

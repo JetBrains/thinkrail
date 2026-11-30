@@ -9,7 +9,7 @@ import type {
 	NativeWindowState,
 } from "@thinkrail/contracts";
 import { resolveShellEnv } from "@thinkrail/shared/shellEnv";
-import { channel, posthogProjectKey, version } from "@thinkrail/shared/version";
+import { channel, commit, posthogProjectKey, version } from "@thinkrail/shared/version";
 import Electrobun, {
 	ApplicationMenu,
 	BrowserView,
@@ -295,17 +295,20 @@ async function start(): Promise<void> {
 		platform: process.platform,
 		arch: process.arch,
 		userData,
+		commit,
 		restartToUpdate: () => quitCoordinator.restartToUpdate(),
 	});
 	let windowFocused = true;
 	const forkUpdateController = createForkUpdateController({
-		enabled: forkUpdatesEnabled({
-			isPackaged: Electrobun.app.isPackaged,
-			channel,
-			platform: process.platform,
-			arch: process.arch,
-			artifactTestSeam: hasDesktopArtifactTestSeam(process.env),
-		}),
+		enabled:
+			(await updateController.getState()).status === "disabled" &&
+			forkUpdatesEnabled({
+				isPackaged: Electrobun.app.isPackaged,
+				channel,
+				platform: process.platform,
+				arch: process.arch,
+				artifactTestSeam: hasDesktopArtifactTestSeam(process.env),
+			}),
 		version,
 		latestRelease: () => fetchLatestForkRelease(),
 		windowFocused: () => windowFocused,

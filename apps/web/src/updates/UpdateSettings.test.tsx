@@ -49,6 +49,25 @@ function nativeUpdates(
 	};
 }
 
+test("native errors keep a fork release-page fallback", () => {
+	const markup = render(
+		nativeUpdates(
+			nativeState("error", {
+				version: "1.2.3.abcdef01",
+				availableVersion: "1.2.4.abcdef02",
+				error: "interrupted",
+				failedPhase: "download",
+				automaticDownload: true,
+			}),
+		),
+	);
+	expect(markup).toContain('data-testid="update-release-fallback"');
+	expect(markup).toContain("downloads and prepares updates automatically");
+	expect(markup).toContain(
+		"https://github.com/caozisheng/oh-my-thinkrail/releases/tag/v1.2.4.abcdef02",
+	);
+});
+
 function hostUpdates(
 	state: HostUpdateNotice,
 	canRun = false,

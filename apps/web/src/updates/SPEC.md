@@ -21,13 +21,15 @@ is running.
 - **Public surface (`index.ts`):** `useUpdates`, `UpdateSettings`, `UpdateReadyButton`, and
   `UpdateInstallSurfaces`.
 - **External deps:** React, Remix Icon, `@thinkrail/contracts` types, the sibling store barrel (host notice,
-  toasts), the sibling `settingsKit` barrel (the Settings page, group, row and notice blocks),
+  toasts and the running-work selector), the sibling `settingsKit` barrel (the Settings page, group, row and notice blocks),
   `@thinkrail/ui` `button`/`dialog`/`utils`, and `@thinkrail/locales/react` for every user-visible string.
 - **Forbidden:** `panels` imports (the Settings catalog, defaults and saving stay there); Electron/Electrobun
   imports; server/shared/transport imports; launcher-name checks;
   renderer-selected feed URLs; update check/download/install logic; browser-supplied shell commands, paths,
   channels, versions, or URLs; draft saving, input protection, renderer preparation, or any second native
-  restart-consent step.
+  restart-consent step. The web asks once before dispatching install when known agent work or terminal
+  processes would be interrupted. Cancel leaves native readiness and the current work unchanged; confirmation
+  explains tasks end without automatic restoration. Every install entry point uses this same action.
 
 The optional frozen `__THINKRAIL_NATIVE_UPDATES__` bridge remains the native authority. Its adapter subscribes
 before its initial read, accepts monotonic revisions at one ingestion point, and wraps rejected requests with the
@@ -35,6 +37,11 @@ phase that failed. Native snapshots remain shell-local and never enter Zustand. 
 available release; transfer progress becomes a distinct **Preparing update** phase before ready state exposes
 **Install & Restart**. Closing Settings is the deferral action. Disabled/source native state exposes no section.
 The UI calls the packaged `canary` identity **nightly** without changing feed selection.
+
+Qualified Windows fork native updates automatically download and prepare. The same native UI presents
+transfer, preparation, readiness and errors; closing Settings defers installation. A fixed release-page
+fallback remains available. Release-note links route strict fork versions to the fork repository, while
+ordinary upstream version links retain their existing repository.
 
 The optional host snapshot arrives through the versioned wire and is synchronized in the store. It remains
 visible through a temporary disconnect and the next welcome replaces or clears it. Current hosts expose

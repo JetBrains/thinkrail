@@ -64,6 +64,7 @@ import {
 	selectSkillsStale,
 	selectSupportsModelPicker,
 	selectUnnamedChatFirstPrompts,
+	selectUpdateHasInterruptions,
 	selectWorkspaceIsRunning,
 	selectWorkspaceNeedsAttention,
 	selectWorkspaceNeedsInput,
@@ -71,6 +72,53 @@ import {
 	specPathMatcher,
 	workspaceName,
 } from "./selectors";
+
+test("update restart warns for work in any workspace, terminals and an unknown connection", () => {
+	const state = { status: "connected", sessionStateByWorkspace: {}, terminalsByWorkspace: {} };
+	expect(selectUpdateHasInterruptions(state)).toBe(false);
+	const record: SessionStateRecord = {
+		sessionId: "s",
+		projectId: "p",
+		workspaceId: "other",
+		state: {
+			execution: "running",
+			runId: "r",
+			needsInput: null,
+			completion: null,
+			completionUnread: false,
+			queuedCount: 0,
+			backgroundWork: false,
+		},
+	};
+	expect(
+		selectUpdateHasInterruptions({ ...state, sessionStateByWorkspace: { other: { s: record } } }),
+	).toBe(true);
+	expect(
+		selectUpdateHasInterruptions({
+			...state,
+			sessionStateByWorkspace: {
+				other: {
+					s: { ...record, state: { ...record.state, execution: "idle", backgroundWork: true } },
+				},
+			},
+		}),
+	).toBe(true);
+	expect(selectUpdateHasInterruptions({ ...state, status: "disconnected" })).toBe(true);
+	expect(
+		selectUpdateHasInterruptions({
+			...state,
+			terminalsByWorkspace: { other: [{ tabKey: "t", title: "shell", workspaceId: "other" }] },
+		}),
+	).toBe(true);
+	expect(
+		selectUpdateHasInterruptions({
+			...state,
+			terminalsByWorkspace: {
+				other: [{ tabKey: "t", title: "pending", workspaceId: "other", reservationPending: true }],
+			},
+		}),
+	).toBe(false);
+});
 
 const projectOne: Project = { id: "p1", name: "One", path: "/one", slug: "one", lastOpened: 1 };
 const projectTwo: Project = { id: "p2", name: "Two", path: "/two", slug: "two", lastOpened: 2 };

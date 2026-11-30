@@ -9,6 +9,7 @@ import {
 	type NativeUpdaterDependency,
 } from "./controller";
 import { nativeUpdatesEnabled } from "./enablement";
+import { createForkUpdaterPolicy, FORK_UPDATE_BASE_URL } from "./forkFeed";
 import { createUpdateJournalStore, UPDATE_JOURNAL_FILE } from "./journal";
 import { createDesktopQuitCoordinator, type DesktopQuitCoordinator } from "./quitCoordinator";
 
@@ -19,6 +20,7 @@ export interface ElectrobunUpdateControllerOptions {
 	platform: NodeJS.Platform;
 	arch: string;
 	userData: string;
+	commit: string;
 	restartToUpdate(): Promise<boolean>;
 }
 
@@ -73,6 +75,7 @@ export async function createElectrobunUpdateController(
 	options: ElectrobunUpdateControllerOptions,
 ): Promise<NativeUpdateController> {
 	const local = await Updater.getLocalInfo();
+	const forkFeed = local.baseUrl === FORK_UPDATE_BASE_URL;
 	const enabled = nativeUpdatesEnabled({
 		isPackaged: options.isPackaged,
 		channel: local.channel,
@@ -81,11 +84,16 @@ export async function createElectrobunUpdateController(
 		arch: options.arch,
 		artifactTestSeam: hasDesktopArtifactTestSeam(process.env),
 	});
+	const forkPolicy = forkFeed
+		? createForkUpdaterPolicy(electrobunUpdater, { version: local.version, commit: options.commit })
+		: null;
 	return createNativeUpdateController({
 		enabled,
 		version: local.version || options.version,
 		channel: local.channel || options.channel,
-		updater: electrobunUpdater,
+		updater: forkPolicy?.updater ?? electrobunUpdater,
+		autoDownload: forkFeed,
+		...(forkPolicy ? { isNewerVersion: forkPolicy.isNewerVersion } : {}),
 		restartToUpdate: options.restartToUpdate,
 		journal: updateJournal(options.userData),
 	});

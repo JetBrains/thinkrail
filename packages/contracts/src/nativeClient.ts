@@ -30,6 +30,7 @@ export interface NativeUpdateInstallResult {
 
 export interface NativeUpdateState {
 	revision: number;
+	automaticDownload?: boolean;
 	status:
 		| "disabled"
 		| "idle"
