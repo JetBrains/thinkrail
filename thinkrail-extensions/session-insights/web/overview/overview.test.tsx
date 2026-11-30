@@ -304,7 +304,7 @@ describe("the overview's cards", () => {
 	test("a link calls onOpen with its target", () => {
 		const opened: OverviewLink[] = [];
 		const link: OverviewLink = { to: "errors", chain: 3 };
-		const element = CardLink({
+		const element = CardLink<OverviewLink>({
 			link,
 			onOpen: (target) => opened.push(target),
 			testId: "x",

@@ -122,7 +122,7 @@ describe("the hub's items", () => {
 		const sessions = hubReducer(state, { type: "closeSessions" });
 		expect(sessions.sessions).toEqual([]);
 		expect(sessions.comparisons).toHaveLength(1);
-		expect(sessions.route).toEqual({ kind: "project", view: "sessions" });
+		expect(sessions.route).toEqual({ kind: "project", view: "overview" });
 		const comparisons = hubReducer(state, { type: "closeComparisons" });
 		expect(comparisons.route).toEqual({ kind: "session", sessionId: "s2" });
 		expect(comparisons.comparisons).toEqual([]);
@@ -223,7 +223,7 @@ describe("the hub's project views", () => {
 		expect(state.route).toEqual({ kind: "project", view: "ab" });
 		expect(state.list).toMatchObject({ search: "lint", results: true });
 		const down = run(open("s1"), { type: "results" });
-		expect(down.route).toEqual({ kind: "project", view: "sessions" });
+		expect(down.route).toEqual({ kind: "project", view: "overview" });
 		expect(down.list.results).toBe(true);
 	});
 });
@@ -262,6 +262,10 @@ describe("intents", () => {
 			kind: "project",
 			view: "sequences",
 		});
+		expect(parseHubIntent({ kind: "project", view: "overview" })).toEqual({
+			kind: "project",
+			view: "overview",
+		});
 		for (const bad of [
 			null,
 			"session",
@@ -270,7 +274,7 @@ describe("intents", () => {
 			{ kind: "session", sessionId: "" },
 			{ kind: "compare", a: "a", b: "a" },
 			{ kind: "compare", a: "a" },
-			{ kind: "project", view: "overview" },
+			{ kind: "project", view: "graphs" },
 			{ kind: "focus", section: "trace" },
 		])
 			expect(parseHubIntent(bad)).toBeNull();
@@ -343,7 +347,7 @@ describe("Open in new tab", () => {
 		]);
 		const after = hubReducer(state, action);
 		expect(after.sessions.map((item) => item.sessionId)).toEqual(["s1"]);
-		expect(after.route).toEqual({ kind: "project", view: "sessions" });
+		expect(after.route).toEqual({ kind: "project", view: "overview" });
 	});
 
 	test("a comparison moves to its own A ↔ B tab and leaves the hub", () => {
@@ -370,10 +374,25 @@ describe("the hub's saved state", () => {
 		expect(read).toEqual({ ...state, request: null, seq: 0 });
 	});
 
-	test("nothing saved, or not an object, is a fresh hub on Sessions", () => {
+	test("nothing saved, or not an object, is a fresh hub on the Overview", () => {
 		for (const value of [undefined, null, 3, "hub", []])
 			expect(parseHubViewState(value)).toEqual(INITIAL_HUB);
-		expect(INITIAL_HUB.route).toEqual({ kind: "project", view: "sessions" });
+		expect(INITIAL_HUB.route).toEqual({ kind: "project", view: "overview" });
+	});
+
+	test("a state saved before the Overview keeps the project view it names", () => {
+		const read = parseHubViewState({
+			route: { kind: "project", view: "hotspots" },
+			project: "hotspots",
+			list: { scope: "all" },
+		});
+		expect(read.route).toEqual({ kind: "project", view: "hotspots" });
+		expect(read.project).toBe("hotspots");
+		expect(read.list.scope).toBe("all");
+		expect(parseHubViewState({ project: "sessions" }).route).toEqual({
+			kind: "project",
+			view: "sessions",
+		});
 	});
 
 	test("a malformed field falls back alone; a route to an item not open falls back to the project view", () => {
@@ -402,7 +421,7 @@ describe("the hub's saved state", () => {
 		expect(read.list).toEqual({ ...DEFAULT_LIST_VIEW, scope: "all" });
 		expect(parseHubViewState({ route: { kind: "project", view: "graphs" } }).route).toEqual({
 			kind: "project",
-			view: "sessions",
+			view: "overview",
 		});
 		expect(parseHubViewState({ sessions: "s1", comparisons: {}, list: 3 })).toEqual(INITIAL_HUB);
 	});
@@ -434,7 +453,7 @@ describe("the hub's saved state", () => {
 		expect(JSON.stringify(savedHub(state)).length).toBeLessThanOrEqual(SAVE_BUDGET);
 		expect(savedHub(run(open("s1")))).toEqual({
 			route: { kind: "session", sessionId: "s1" },
-			project: "sessions",
+			project: "overview",
 			sessions: [{ sessionId: "s1", name: "Session s1", view: INITIAL_VIEW }],
 			comparisons: [],
 			list: DEFAULT_LIST_VIEW,
@@ -479,22 +498,40 @@ describe("the hub panel", () => {
 		return markup.slice(markup.lastIndexOf("<", at), markup.indexOf("</nav>", at));
 	};
 
-	test("opens on Sessions: the project's views, the scope switch, search and the empty groups", () => {
+	test("opens on the Overview: the project's views, the scope switch, search and the empty groups", () => {
 		const markup = html(<HubPanel host={host()} params={{}} />);
 		const items = [...nav(markup).matchAll(/data-testid="hub-nav-([a-z]+)"/g)].map((m) => m[1]);
-		expect(items).toEqual(["sessions", "findings", "usage", "hotspots", "sequences", "ab"]);
-		expect(markup).toMatch(/aria-current="page" data-testid="hub-nav-sessions"/);
+		expect(items).toEqual([
+			"overview",
+			"sessions",
+			"findings",
+			"usage",
+			"hotspots",
+			"sequences",
+			"ab",
+		]);
+		expect(markup).toMatch(/aria-current="page" data-testid="hub-nav-overview"/);
+		expect(nav(markup)).toContain(">Overview<");
 		expect(nav(markup)).toContain(">Patterns<");
 		expect(nav(markup)).toContain(
 			'data-testid="session-insights-scope-project" data-active="true"',
 		);
 		expect(nav(markup)).toContain('data-testid="session-insights-search"');
 		expect(nav(markup)).toContain("Sessions you open show here.");
-		expect(markup).toContain('data-testid="hub-sessions-list" data-active="true"');
+		expect(markup).not.toContain('data-testid="hub-sessions-list"');
 		expect(markup).toMatch(
-			/data-testid="hub-crumbs"[\s\S]*>Project<[\s\S]*aria-current="page"[^>]*>Sessions</,
+			/data-testid="hub-crumbs"[\s\S]*>Project<[\s\S]*aria-current="page"[^>]*>Overview</,
 		);
-		expect(markup).toContain('data-testid="session-insights-loading"');
+		expect(markup).toContain('data-testid="project-overview-loading"');
+		expect(markup).toContain('data-testid="session-insights-refresh"');
+		const sessions = html(
+			<HubPanel
+				host={host({ viewState: { route: { kind: "project", view: "sessions" } } })}
+				params={{}}
+			/>,
+		);
+		expect(sessions).toContain('data-testid="hub-sessions-list" data-active="true"');
+		expect(sessions).toContain('data-testid="session-insights-loading"');
 	});
 
 	test("a tab brought back shows its open sessions, the shown one's sections nested, and that session", () => {
@@ -530,7 +567,12 @@ describe("the hub panel", () => {
 		expect(findings).not.toContain('data-testid="session-insights-list"');
 		expect(findings).not.toContain('data-testid="hub-sessions-list"');
 		const days = html(
-			<HubPanel host={host({ viewState: { list: { byDay: true } } })} params={{}} />,
+			<HubPanel
+				host={host({
+					viewState: { route: { kind: "project", view: "sessions" }, list: { byDay: true } },
+				})}
+				params={{}}
+			/>,
 		);
 		expect(days).toContain('data-testid="day-loading"');
 		expect(days).toContain('data-testid="hub-sessions-days" data-active="true"');

@@ -90,7 +90,7 @@ async function expectListed(panel: Locator, rows: readonly string[]): Promise<vo
 	}).toPass({ timeout: 15_000 });
 }
 
-/** Opens the hub from the palette, which lands on Sessions, and waits for exactly `rows` there. */
+/** Opens the hub from the palette, which lands on the Overview, then shows Sessions and waits for exactly `rows` there. */
 async function openInsightsPanel(
 	page: Page,
 	{ rows }: { rows: readonly string[] },
@@ -105,7 +105,8 @@ async function openInsightsPanel(
 	await expect(palette).toBeHidden();
 	await expect(hubTab(page)).toHaveAttribute("data-active", "true");
 	const panel = page.getByTestId("session-insights-panel");
-	await expect(panel.getByTestId("hub-nav-sessions")).toHaveAttribute("aria-current", "page");
+	await expect(panel.getByTestId("hub-nav-overview")).toHaveAttribute("aria-current", "page");
+	await showProject(panel, "sessions");
 	await expectListed(panel, rows);
 	return panel;
 }
@@ -490,7 +491,7 @@ test("on Project Home the palette finds Insights by what it shows, enters the pr
 	await command.click();
 	await expect(page.getByTestId("search-palette")).toBeHidden();
 	await expect(page.getByTestId("session-insights-panel")).toBeVisible();
-	await expect(page.getByTestId("hub-nav-sessions")).toHaveAttribute("aria-current", "page");
+	await expect(page.getByTestId("hub-nav-overview")).toHaveAttribute("aria-current", "page");
 	await expect(page.getByTestId("left-stack")).toHaveCount(0);
 	await pressPlatformShortcut(page, "Shift+F12");
 	await expect(defaultWorkspaceRow(page)).toHaveAttribute("data-active", "true");
@@ -673,7 +674,7 @@ test("the left rail's Insights icon follows the tools at its top, and it and its
 	await shot(page, ENTRY_SHOTS, "rail-home");
 	await icon.click();
 	await expect(hubTab(page)).toHaveAttribute("data-active", "true");
-	await expect(page.getByTestId("hub-nav-sessions")).toHaveAttribute("aria-current", "page");
+	await expect(page.getByTestId("hub-nav-overview")).toHaveAttribute("aria-current", "page");
 	await pressPlatformShortcut(page, "Shift+F12");
 	await expect(defaultWorkspaceRow(page)).toHaveAttribute("data-active", "true");
 	await expect(page.getByTestId("session-insights-panel")).toBeVisible();
@@ -2117,7 +2118,7 @@ test("Open in new tab moves an open session or comparison out of the hub into it
 		await expect(hubTab(page)).toHaveAttribute("data-active", "true");
 		await expect(openSession(panel, priced.id)).toHaveCount(0);
 		await expect(panel.getByTestId("hub-nav-session")).toHaveCount(1);
-		await expect(panel.getByTestId("hub-nav-sessions")).toHaveAttribute("aria-current", "page");
+		await expect(panel.getByTestId("hub-nav-overview")).toHaveAttribute("aria-current", "page");
 		await own.click();
 		await expect(session.getByTestId("session-insights-section-files")).toHaveAttribute(
 			"aria-selected",
@@ -2142,7 +2143,7 @@ test("Open in new tab moves an open session or comparison out of the hub into it
 		await page.getByTestId("hub-link").click();
 		await expect(hubTab(page)).toHaveAttribute("data-active", "true");
 		await expect(panel.getByTestId("hub-nav-compare")).toHaveCount(0);
-		await expect(panel.getByTestId("hub-nav-sessions")).toHaveAttribute("aria-current", "page");
+		await expect(panel.getByTestId("hub-nav-overview")).toHaveAttribute("aria-current", "page");
 	} finally {
 		rmSync(delegationDir, { recursive: true, force: true });
 	}

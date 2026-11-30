@@ -11,11 +11,12 @@ export const SESSION_PANEL = "session";
 export const COMPARE_PANEL = "compare";
 
 /** A view of the whole project (or all projects) in the hub's navigation. */
-export type ProjectView = "sessions" | InsightsSection;
+export type ProjectView = "overview" | "sessions" | InsightsSection;
 
 const SCOPES: readonly ScopeKind[] = ["project", "all"];
 
 export const PROJECT_VIEWS: readonly ProjectView[] = [
+	"overview",
 	"sessions",
 	"findings",
 	"usage",

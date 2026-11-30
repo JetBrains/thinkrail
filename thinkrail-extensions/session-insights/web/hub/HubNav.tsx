@@ -4,6 +4,8 @@ import {
 	RiCloseLine,
 	RiCoinsFill,
 	RiCoinsLine,
+	RiDashboardFill,
+	RiDashboardLine,
 	RiFireFill,
 	RiFireLine,
 	RiFlowChart,
@@ -40,6 +42,12 @@ export const PROJECT_ITEMS: readonly {
 	icon: RemixiconComponentType;
 	active: RemixiconComponentType;
 }[] = [
+	{
+		id: "overview",
+		label: "sessionInsights.hub.nav.overview",
+		icon: RiDashboardLine,
+		active: RiDashboardFill,
+	},
 	{
 		id: "sessions",
 		label: "sessionInsights.hub.nav.sessions",
