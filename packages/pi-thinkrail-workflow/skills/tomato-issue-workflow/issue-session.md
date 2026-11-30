@@ -12,7 +12,7 @@ Start only from the explicit launch, never from a referenced Issue or label. Req
 2. If the context tool is missing or its read fails, do not infer Issue content or identity. Continue ordinary repository work requested by the user through the normal repository workflow; Issue capability failure blocks only actions that depend on that capability or verified Issue context. Do not infer Issue-specific requirements from unavailable context. Mark the Issue context as unavailable and distinguish local results from unverified Issue requirements; do not claim the Issue was read or updated.
 3. When context is available, read the fresh Issue description, returned comments and references, then verify returned provider, instance, project and Issue id against the launch before relying on Issue content or taking Issue-scoped action. A mismatch blocks Issue-dependent work and all remote operations, but does not prohibit independent local research or checks.
 4. Read each bound repository's instructions and relevant owning specs; do not combine or execute repository configuration.
-5. On resume, reread host context and structured operation state relevant to the next action. A remote mutation or Issue update still requires the applicable host capability and its identity/authorization checks.
+5. On resume, reread host context and structured operation state relevant to the next action. In an implementation session, resume from the conversation's latest phase handoff and accepted plan rather than restarting design solely because the stable binding says implementation. A remote mutation or Issue update still requires the applicable host capability and its identity/authorization checks.
 
 ## Host capabilities
 

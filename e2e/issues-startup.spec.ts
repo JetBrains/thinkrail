@@ -15,7 +15,7 @@ import { E2eWire } from "./fixtures/wire";
 // UI/wire contract only: startup replies name persisted chats, not running agents.
 // Host startup/idempotency and HTTP fixtures own execution coverage.
 for (const startup of [true, false]) {
-	test(`${startup ? "v109 begins stages with resolved locale" : "v108 reopens legacy chats without startup"} through the Issues rail`, async ({
+	test(`${startup ? "v109 begins implementation with resolved locale" : "v108 reopens legacy chats without startup"} through the Issues rail`, async ({
 		page,
 	}) => {
 		const calls: { method: string; params: Record<string, unknown> }[] = [];
@@ -153,9 +153,9 @@ for (const startup of [true, false]) {
 		await expect(page.getByTestId("settings-dialog")).toBeHidden();
 		const chat = page.locator(`[data-testid="editor-tab"][data-session-id="${sessionId}"]`);
 		for (const [action, locale] of [
-			["design", "en"],
+			["implement", "en"],
 			["implement", "zh-CN"],
-			["design", "en"],
+			["implement", "en"],
 		] as const) {
 			await page.getByTestId("open-settings").click();
 			await page.getByTestId("settings-nav-language").click();
@@ -175,9 +175,9 @@ for (const startup of [true, false]) {
 			await page.getByTestId(`issue-action-${action}`).click();
 			const progress = page.getByTestId("issue-action-progress");
 			await expect(progress).toContainText(
-				action === "implement" ? "正在启动实施" : "Starting design",
+				locale === "zh-CN" ? "正在启动实施" : "Starting implementation",
 			);
-			await expect(page.getByTestId("issue-action-design")).toBeDisabled();
+			await expect(page.getByTestId("issue-action-design")).toHaveCount(0);
 			await expect(page.getByTestId("issue-action-implement")).toBeDisabled();
 			await expect.poll(() => Boolean(releaseLaunch)).toBe(true);
 			(releaseLaunch as (() => void) | undefined)?.();
@@ -193,17 +193,9 @@ for (const startup of [true, false]) {
 			/issues\.(beginDesign|beginImplementation|launchDesign|startImplementation)$/.test(method),
 		);
 		expect(stageCalls).toEqual(
-			[
-				startup ? "issues.beginDesign" : "issues.launchDesign",
-				startup ? "issues.beginImplementation" : "issues.startImplementation",
-				startup ? "issues.beginDesign" : "issues.launchDesign",
-			].map((method) => ({
-				method,
-				params: {
-					projectId,
-					reference,
-					...(startup ? { locale: method === "issues.beginImplementation" ? "zh-CN" : "en" } : {}),
-				},
+			["en", "zh-CN", "en"].map((locale) => ({
+				method: startup ? "issues.beginImplementation" : "issues.startImplementation",
+				params: { projectId, reference, ...(startup ? { locale } : {}) },
 			})),
 		);
 		expect(
@@ -229,7 +221,7 @@ for (const startup of [true, false]) {
 					].includes(method),
 			),
 		).toEqual([]);
-		await expect(page.getByTestId("issue-action-design")).not.toHaveAttribute("data-done", "true");
+		await expect(page.getByTestId("issue-action-design")).toHaveCount(0);
 		await expect(page.getByTestId("issue-action-implement")).not.toHaveAttribute(
 			"data-done",
 			"true",

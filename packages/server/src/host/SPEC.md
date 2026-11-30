@@ -23,7 +23,10 @@ Group trust is independent, and old clients receive neither group contexts nor t
 The contexts persist separately so old hosts do not see group folders as repositories.
 
 `issueStageActions` and `issueDeliveryActions` compose the server Issue delivery capability for bound
-sessions. Agent-issued `runOperation` is a direct host capability: invocation in the bound session is its
+sessions. Implementation bindings also accept design reports selected by the explicit in-progress
+workflow target, retaining the same session and repository bindings for iterative design/build work.
+Report stage is frozen in the existing journal; no separate mutable phase is stored.
+Agent-issued `runOperation` is a direct host capability: invocation in the bound session is its
 authority, not an agent-supplied boolean or transcript receipt. It runs normal frozen preflight and journal
 preparation, strips confirmation questions, then executes with a host-generated scoped call token and
 rechecks session, frozen payload and pending recovery state. The existing journal payload also freezes

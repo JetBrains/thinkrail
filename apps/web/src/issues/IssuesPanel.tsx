@@ -6,7 +6,6 @@ import {
 	RiEyeOffLine,
 	RiLoader4Line,
 	RiLockLine,
-	RiQuillPenLine,
 } from "@remixicon/react";
 import type {
 	IssueConnection,
@@ -111,7 +110,6 @@ interface IssueActionRowProps {
 }
 
 const ACTION_ICON: Record<IssueActionId, RemixiconComponentType> = {
-	design: RiQuillPenLine,
 	implement: RiCodeBoxLine,
 };
 
@@ -575,9 +573,7 @@ export function IssuesPanel({
 													{t(
 														actionProgress.phase === "opening"
 															? "issues.progress.opening"
-															: actionProgress.action === "design"
-																? "issues.progress.design"
-																: "issues.progress.implement",
+															: "issues.progress.implement",
 													)}
 												</p>
 											)}

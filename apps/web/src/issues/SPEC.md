@@ -32,7 +32,7 @@ host cannot write that vault, so it gets no vault-persistence hint and no reconn
 
 ## Inline body preview
 
-At v113 a title-row eye button precedes design/implementation and lazily reads `issues.content`.
+At v113 a title-row eye button precedes the stage action and lazily reads `issues.content`.
 At v114 the same eye, title link, card and bounded preview layout remain unchanged; opening reads
 `issues.detail` and appends all ordinary comments after the description, oldest first, with author
 and time. Body and comments share the same Markdown/attachment renderer. Empty descriptions do not
@@ -205,40 +205,39 @@ reason, so none is invented.
 An optional generic `onOpenIssue(reference)` callback delegates navigation/session/workspace creation
 entirely to the host. Without it, no open control renders.
 
-**Stage actions.** Each issue offers exactly two actions — run design and run implementation — computed by
-the pure `issueActions(issue, capabilities)`. Accepting either stage stays in GitLab, and so does closing an
-issue: this panel records no approval and renders no accept/close control. The two stages interleave: neither
-control is gated on the other's stage, and an issue at any open stage can start implementation because the
-host moves a backlog issue forward on approval. A stage the issue already reached (`in-progress`/`in-review`
-for design, `in-review` for implementation) renders its icon in the accent colour as completed. Closed issues
-offer none at all. Each control carries its own host floor: design needs the v104 launch surface
-(`supportsIssueActions`) and implementation needs the v108 start gate
-(`supportsIssueImplementation`), and a missing floor leaves that control visible and disabled with
+**Stage actions.** Each open issue offers one Implementation action, computed by
+the pure `issueActions(issue, capabilities)`. It prepares the existing multi-repository worktrees and
+starts a session that designs first, announces its handoff to implementation and may return to design
+as findings require. The panel stores no conversation phase, records no approval and renders no
+accept/close control. An issue at any open stage can start implementation; in-review marks the icon
+as completed. Closed issues offer none. Implementation needs the v108 start gate
+(`supportsIssueImplementation`), and a missing floor leaves the control visible and disabled with
 `needs-newer-host` instead of hiding it. MR creation and merge are not implemented in the
 product and therefore appear nowhere: no control, menu entry, label or disabled placeholder is invented for
 them. For v134 recovery, implementation first performs a read-only diagnosis. An eligible missing checkout opens a localized confirmation showing member checkout evidence and exact commit starts; a missing prior branch requires a second explicit restart confirmation. Cancel performs no mutation. Execution submits the frozen snapshot and locale, then navigates to the newly returned session. A separate read-only history dialog requests the recorded generation list and renders transcript availability by session id; unavailable transcripts are explicit and never represented as an empty conversation.
 
-The two controls sit **on the issue title row, right-aligned** in a separate trailing group; the preview,
+The Implementation control sits **on the issue title row, right-aligned** in a separate trailing group; the preview,
 associated-repository and implementation-history icon buttons sit immediately after the title in its
 left-side group. The title group reserves a readable width and stage controls wrap below it when space
-is insufficient. History uses an icon-only button with a localized accessible name and tooltip. The lock indicator remains beside the title. The two stage controls are icon-only
-`IconButton`s (quill = run design, code box = run implementation) inside their own `TooltipProvider`; each keeps its action name as
+is insufficient. History uses an icon-only button with a localized accessible name and tooltip. The lock indicator remains beside the title. The stage control is an icon-only
+`IconButton` (code box = run implementation) inside its own `TooltipProvider`; it keeps its action name as
 `aria-label`, a blocked one names its reason in the same tooltip plus `data-reason`, and a completed one is
-rendered with the shared `soft-primary` button variant and `data-done`. A pending action disables every control. Its own card immediately shows a localized, live status with a reduced-motion-aware spinner: starting design/implementation during the RPC, then opening chat while awaiting shell navigation. No percentage, cancellation or automatic retry is implied. Progress and failures are local to the issue and current project/connection request; refresh, disconnect and identity changes invalidate old continuations, including navigation after workspace loading. Navigation failure is distinct from host launch failure; without a navigation callback, a valid launch simply ends waiting. Dispatch goes through the one
+rendered with the shared `soft-primary` button variant and `data-done`. A pending action disables every control. Its own card immediately shows a localized, live status with a reduced-motion-aware spinner: starting implementation during the RPC, then opening chat while awaiting shell navigation. No percentage, cancellation or automatic retry is implied. Progress and failures are local to the issue and current project/connection request; refresh, disconnect and identity changes invalidate old continuations, including navigation after workspace loading. Navigation failure is distinct from host launch failure; without a navigation callback, a valid launch simply ends waiting. Dispatch goes through the one
 `onRunAction(issue, action)` prop, whose keyed result the tool turns into the `actionPending`/`actionError`
 props the panel renders.
 
 Stage actions also need an explicitly trusted project: the host refuses every launch otherwise. A connected untrusted project shows one panel-level "Trust project" entry (`project.setTrust` via the shell, then a store update and refresh), never stale cards or per-card trust controls. The pending grant disables repeated clicks; missing callbacks cannot bypass the gate. The pure action availability rule retains `needs-trust` for callers, yielding to `needs-newer-host` when the host is also too old.
 
-At v109 (`ISSUES_SESSION_STARTUP_PROTOCOL_VERSION`), design calls `issues.beginDesign` and
-implementation calls `issues.beginImplementation`, each with exactly `{projectId, reference, locale}`.
+At v109 (`ISSUES_SESSION_STARTUP_PROTOCOL_VERSION`), implementation calls
+`issues.beginImplementation` with exactly `{projectId, reference, locale}`. Legacy design RPCs remain
+host compatibility surfaces; the panel no longer dispatches them.
 The locale is the current `useT()` translator's resolved language, normalized canonically against
 available bundled/local locales, never the saved `system` preference or a host locale fallback.
 The host owns starting the stage agent; the tool never sends a prompt or configures a provider.
-Older hosts retain `issues.launchDesign` (v104) / `issues.startImplementation` (v108), with no locale
-field and no automatic agent startup; their tooltips explain that they open a chat instead of claiming
-a run. Missing original floors still disable the existing buttons. No confirmation, approval read,
-version minting or label mutation occurs. Design and implementation can be revisited in either order.
+Older hosts receive `issues.startImplementation` (v108), with no locale field and no automatic agent
+startup; its tooltip explains that it opens a chat instead of claiming a run. Missing floors still
+disable the control. No confirmation, approval read, version minting or label mutation occurs in the
+panel. Design and implementation alternate within the current host's implementation conversation.
 
 The host still exposes v106 `issues.approveDesign` / `issues.approveImplementation` and the v107
 `issues.designApproval` read; this panel deliberately dispatches none of them. Related host-side actions
@@ -246,8 +245,7 @@ this panel does not consume are `issues.launchImplementation`, `issues.publishDe
 `issues.publishImplementation`, `issues.validateDesign` and `issues.validateImplementation`. The summary
 read carries no approval state — `IssueSummary` has no receipt and no design version — and the panel no
 longer reads, mints or forwards a design digest: no click-time `designApproval` call, no
-`approvedDesignVersion` field. `IssueActionCall` holds exactly `launchDesign` and
-`startImplementation` as UI aliases, routing to the v109 begin methods or legacy session methods by host version. A host denial, a transport failure or a malformed `IssueSessionLaunch` becomes the
+`approvedDesignVersion` field. `IssueActionCall` holds only `startImplementation`, routing to the v109 begin method or legacy start method by host version. A host denial, a transport failure or a malformed `IssueSessionLaunch` becomes the
 keyed `issues.error.action`, which acknowledges possible retained chats/files/prompts. Typed launch
 contention and lock-release failure have distinct keyed notices; a transport `RequestTimeoutError`
 says only that the browser stopped waiting, never that host execution stopped or its lock was released; `issues.error.unsupported` remains the catalog's keyed refusal for a host
@@ -330,14 +328,14 @@ errors, reconnect coordinates rendered read-only, read-only summaries, the non-l
 checkbox in both required and acknowledged states, and the supplied `onOpenIssue` launch control.
 
 `issues.test.ts` pins label color validation/contrast, disclosure counts and ARIA relationships, empty
-sections, local preference identity/storage failures, and the stage Actions surface too: the v104 launch, v108 implementation and v109 localized startup floors
-(`supportsIssueActions`/`supportsIssueImplementation`), the pure `issueActions` matrix across every stage,
-closed issues and each host floor separately (an old host keeps design and disables only implementation),
+sections, local preference identity/storage failures, and the stage Actions surface too: the v108
+implementation and v109 localized startup floors, the pure `issueActions` matrix across every stage,
+closed issues and each host floor separately (an old host disables implementation; no Design control appears),
 catalog text for every action and reason, the rendered row of controls on an in-progress issue with no
 reason on a current host, no row at all for a closed issue or without a dispatch callback, a pending
 action disabling every control, a tool-driven `actionError` rendering its key alone,
-`runIssueAction` forwarding the host's `IssueSessionLaunch` once to the callback for both actions, the
-call set carrying exactly `launchDesign`/`startImplementation` and no `designApproval`, a transport
+`runIssueAction` forwarding the host's `IssueSessionLaunch` once to the callback, the
+call set carrying only `startImplementation` and no `designApproval`, a transport
 failure and a malformed launch each becoming the keyed `issues.error.action` with zero launches, and a
 guard that neither the action list nor the markup ever mentions merge or MR.
 `shell/issueLaunch.test.ts` pins `openIssueSession`: it refreshes and stores the project's workspaces,

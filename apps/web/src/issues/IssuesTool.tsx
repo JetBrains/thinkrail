@@ -48,7 +48,6 @@ import {
 	loadIssueSnapshot,
 	runIssueAction,
 	subscribeIssueAssociation,
-	supportsIssueActions,
 	supportsIssueAuth,
 	supportsIssueGithub,
 	supportsIssueImplementation,
@@ -149,7 +148,6 @@ export function IssuesTool({
 	const joinSupported = supportsIssueRepositoryJoin(version);
 	const capabilities = useMemo<IssueActionCapabilities>(
 		() => ({
-			actionsSupported: supportsIssueActions(version),
 			startupSupported: supportsIssueSessionStartup(version),
 			implementationSupported: supportsIssueImplementation(version),
 			trusted,
@@ -450,8 +448,7 @@ export function IssuesTool({
 				error: result.ok ? null : result.error,
 			});
 			if (!result.ok) return result;
-			// Starting implementation may move the backlog label, so the summaries are re-read.
-			if (action === "implement") void refresh();
+			void refresh();
 			return result;
 		},
 		[identity, trusted, generation, status, onLaunchSession, projectId, refresh, locale, version],

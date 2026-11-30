@@ -176,7 +176,7 @@ test("equal group/project ids and equal Issue IIDs keep separate disclosure and 
 			authSupported: true,
 			githubSupported: true,
 			groupsSupported: true,
-			capabilities: { actionsSupported: true, implementationSupported: true, trusted: true },
+			capabilities: { implementationSupported: true, trusted: true },
 			onConnect: async () => ({ ok: true as const }),
 			onDisconnect: async () => {},
 			onRefresh: () => {},

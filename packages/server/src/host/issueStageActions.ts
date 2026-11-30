@@ -16,6 +16,7 @@ export interface StagePayload {
 	sessionId: string;
 	reference: IssueReference;
 	stage: "design" | "implementation";
+	sessionStage?: IssueSessionAssociation["stage"];
 	workflowTarget: "workflow::in-progress" | "workflow::in-review" | "workflow::done";
 	normalizeWorkflowLabel: boolean;
 	operationId: string;
@@ -56,6 +57,14 @@ function workflowLabel(labels: string[], target: StagePayload["workflowTarget"])
 }
 function stageTarget(stage: StagePayload["stage"]): StagePayload["workflowTarget"] {
 	return stage === "design" ? "workflow::in-progress" : "workflow::in-review";
+}
+function reportStage(
+	binding: IssueSessionAssociation,
+	workflowTarget: StagePayload["workflowTarget"],
+): StagePayload["stage"] {
+	if (binding.stage === "design" && workflowTarget !== "workflow::in-progress")
+		stop("workflow-target-invalid-for-stage");
+	return workflowTarget === "workflow::in-progress" ? "design" : "implementation";
 }
 export function stageQuestions(payload: StagePayload) {
 	const design = payload.stage === "design";
@@ -171,11 +180,7 @@ export function createIssueStageActions(options: IssueStageActionOptions) {
 		guard();
 		if (issue.iid !== binding.reference.number) stop("issue-identity-mismatch");
 		const workflowTarget = input.workflowTarget ?? stageTarget(binding.stage);
-		if (
-			(binding.stage === "design" && workflowTarget !== "workflow::in-progress") ||
-			(binding.stage === "implementation" && workflowTarget === "workflow::in-progress")
-		)
-			stop("workflow-target-invalid-for-stage");
+		const stage = reportStage(binding, workflowTarget);
 		if (workflowTarget === "workflow::done") {
 			if (!(await hasCompletionReceipt(binding.reference, issue)))
 				stop("verified-completion-required-for-done");
@@ -184,7 +189,7 @@ export function createIssueStageActions(options: IssueStageActionOptions) {
 		if (workflowTarget !== "workflow::done" && issue.state !== "opened")
 			warnings.push("Issue is closed; it will remain closed.");
 		let designOperationId: string | null = null;
-		if (binding.stage === "implementation" && workflowTarget !== "workflow::done") {
+		if (stage === "implementation" && workflowTarget !== "workflow::done") {
 			const records = await options.journal.listCompleted();
 			const design = records
 				.filter((record) => {
@@ -205,7 +210,7 @@ export function createIssueStageActions(options: IssueStageActionOptions) {
 			warnings.push("Issue has multiple workflow labels.");
 		if (
 			workflow.length > 1 ||
-			(binding.stage === "design"
+			(stage === "design"
 				? workflow[0] !== undefined && workflow[0] !== "workflow::backlog"
 				: workflowTarget === "workflow::done"
 					? workflow[0] !== "workflow::in-review"
@@ -220,7 +225,7 @@ export function createIssueStageActions(options: IssueStageActionOptions) {
 				`${warnings[0]} Retry with continueDespiteChecks:true to prepare a warned confirmation.`,
 			);
 		const repositories =
-			binding.stage === "implementation" && workflowTarget !== "workflow::done"
+			stage === "implementation" && workflowTarget !== "workflow::done"
 				? await options.repositories(binding)
 				: [];
 		guard();
@@ -257,7 +262,8 @@ export function createIssueStageActions(options: IssueStageActionOptions) {
 		const payload: StagePayload = {
 			sessionId,
 			reference: binding.reference,
-			stage: binding.stage,
+			stage,
+			sessionStage: binding.stage,
 			workflowTarget,
 			normalizeWorkflowLabel: input.normalizeWorkflowLabel === true,
 			operationId: input.operationId,
@@ -280,7 +286,11 @@ export function createIssueStageActions(options: IssueStageActionOptions) {
 			const binding = await options.binding(sessionId);
 			if (payload.sessionId !== sessionId || payload.operationId !== operationId)
 				stop("operation-binding-mismatch");
-			if (binding.stage !== payload.stage) stop("session-stage-changed");
+			if (binding.stage !== (payload.sessionStage ?? payload.stage)) stop("session-stage-changed");
+			if (
+				reportStage(binding, payload.workflowTarget ?? stageTarget(payload.stage)) !== payload.stage
+			)
+				stop("session-stage-changed");
 			if (!isDeepStrictEqual(binding.reference, payload.reference)) stop("issue-binding-changed");
 			const { remote, guard } = await options.access(binding);
 			const current = await remote.issue(payload.reference.number);
@@ -385,7 +395,11 @@ export function createIssueStageActions(options: IssueStageActionOptions) {
 	}
 	async function observe(sessionId: string, payload: StagePayload) {
 		const binding = await options.binding(sessionId);
-		if (!isDeepStrictEqual(binding.reference, payload.reference) || binding.stage !== payload.stage)
+		if (
+			!isDeepStrictEqual(binding.reference, payload.reference) ||
+			binding.stage !== (payload.sessionStage ?? payload.stage) ||
+			reportStage(binding, payload.workflowTarget ?? stageTarget(payload.stage)) !== payload.stage
+		)
 			stop("issue-binding-changed");
 		const { remote, guard } = await options.access(binding);
 		const issue = await remote.issue(payload.reference.number);

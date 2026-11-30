@@ -25,6 +25,12 @@ pi auth and spends real provider tokens — never
 part of `bun run test`, pre-commit, CI gates, or the browser `e2e`/`e2e:agent` scripts (the main
 config `testIgnore`s this directory).
 
+`issues.live.spec.ts` drives the production Issue startup prompt and installed workflow through a real
+agent in one disposable checkout. A fixture Issue-tool host supplies context and captures stage reports
+without contacting a tracker. It checks an approved design/build and a user-requested redesign/build
+in the same session, plus the resulting library behavior. Host journal and provider mutation checks
+remain in the Issue unit/integration fixtures; this probe does not prove real tracker writes.
+
 **Verdict model (the invariant everything here serves): an LLM never decides *pass*.**
 - *Binding:* deterministic checks + signals over the captured event log and workspace — a skill load
   is the `read` of its `SKILL.md`; artifacts are asserted on disk; forbidden tools/paths are absent.
