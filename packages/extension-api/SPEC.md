@@ -20,7 +20,7 @@ The host retains registration, lifecycle and ordering; `define*` helpers preserv
   `ToolProminence`, `ToolWidth`, `ComposerSuggestionsReader`, `ToolRegistrationOptions`, `ToolInteraction`,
   `ToolInteractionState`, `ToolPlacement`, `WebExtension`, `GlobalOverlayProps`, `ExtensionCommand`,
   `ExtensionChord`, `ExtensionShortcut`, `ExtensionShortcutKey`, `defineWebExtension`, the panel contract
-  (`PanelDeclaration`, `PanelChatAction`, `PanelRail`, `PanelProps`, `PanelHost`, `PanelPlacement`,
+  (`PanelDeclaration`, `PanelChatAction`, `PanelRail`, `PanelProps`, `PanelHost`,
   `PanelChatTarget`, `PanelChatAnchor`, `PanelToolCall`, `PanelHostScope`, `PanelScope`), and the pure argument/result readers from `toolHelpers` and
   `toolResultContent`.
 - **Images are references.** `parseToolResultContent(result).images` returns `contracts`' `WireImage`s,
@@ -140,30 +140,25 @@ The host retains registration, lifecycle and ordering; `define*` helpers preserv
   panel by what it shows in their language), an icon, the `scopes` it opens from, optional entry points
   and a lazy `load()` of its component. **Entry points are declarations, not components**, and the shell
   offers each only while the panel is openable ([[submodule-web-shell]] § Extension panels):
-  - `chatAction` (`PanelChatAction`) — the panel opens *for a chat*: `params(chat)` maps the chat (a
-    `PanelChatTarget` without `at`) to the panel's params, `menuLabel` is the item every chat menu shows
-    (the chat's tab, the Chats list row, the recently closed list) and the optional `label` the link the
-    chat's header shows beside its usage figures (the panel's `title` where absent). Offered only for a
-    chat that has a session file.
-  - `rail` (`PanelRail`) — an icon (the panel's `icon`) in the left rail's footer, in a workspace and on
-    Project Home, named by the optional `label` (else `title`). Its optional `command` is the id of one of
+  - `chatAction` (`PanelChatAction`) — the panel's tab opens *for a chat*: `params(chat)` maps the chat
+    (a `PanelChatTarget` without `at`) to the panel's params, `menuLabel` is the item every chat menu
+    shows (the chat's tab, the Chats list row, the recently closed list) and the optional `label` the link
+    the chat's header shows beside its usage figures (the panel's `title` where absent). The optional
+    `intent(chat)` is sent to the opened tab (`PanelHost.onIntent`): without it the tab is named after the
+    chat; with it the tab keeps the panel's own title, since one tab (the same `params`) can serve every
+    chat. Offered only for a chat that has a session file. A panel opens only in a center tab, never in a
+    pane beside its chat (user decision 2026-11-30, [[module-ext-session-insights]] § Decisions: its one
+    user opens one tab for every chat instead).
+  - `rail` (`PanelRail`) — an icon (the panel's `icon`) in the left rail's top group, after the tools, in
+    a workspace and on Project Home, named by the optional `label` (else `title`). Its optional `command` is the id of one of
     the extension's own **global** `commands`: that command's chord opens the panel where the icon would
     and never reaches the overlay, so it is listed and rebound in Settings → Keyboard, shown in the
     cheatsheet's extension section, on the icon's tooltip and on the panel's palette row like any command.
     A separate shortcut shape was rejected: the command already carries the title, the chords and the
     prefix rule.
-  - `chatPane: true` (meaningful only with a `chatAction`) — the panel opens *beside its chat*: while
-    that chat has a tab in the center of the active workspace's view, every chat entry point opens the
-    panel in a pane inside the chat's own tab, to the right of the conversation, instead of a tab of its
-    own; anywhere else (the chat not open, another workspace, Project Home, a recently closed chat) it
-    opens the tab as before. The chat's header shows its `chatAction` as a toggle, pressed while the pane
-    shows the panel. The host draws no chrome around the pane: the panel renders its own *Open as tab*
-    and close controls from `PanelHost.openAsTab` / `closePane`. A second center group was rejected: two
-    tab strips, an analysis left stale when the user switches chats, a group left behind.
   - `wide: true` — the panel needs the width: the side and bottom panes are hidden once, when such a
-    panel opens, as a tab or as a chat pane, through the shell's hide-all action (the one the hide-all
-    command restores from); focusing an already open one — its tab, or a pane already showing it — leaves
-    the panes alone, and switching tabs or chats does not hide them again.
+    panel's tab opens, through the shell's hide-all action (the one the hide-all command restores from);
+    focusing an already open tab leaves the panes alone, and switching tabs does not hide them again.
 
   The component receives `PanelProps { host, params }`
   (`params` a flat string map the tab persists) and never reaches host state. `PanelHost.query` calls
@@ -173,8 +168,8 @@ The host retains registration, lifecycle and ordering; `define*` helpers preserv
   (`PanelChatAnchor`: a display-projection `messageIndex` and `anchorText`, optionally a `toolCallId`,
   and `approximate` when it is the nearest shown ancestor) it reveals that place — the panel learns the
   anchor from its server half's `messageAnchor`, because the client transcript carries no pi entry ids.
-  `openPanel(panel, params?, title?)` opens or focuses another panel of the same extension in `scope`'s
-  workspace, the title naming the tab. `renderToolCall(call)` draws a recorded tool call
+  `openPanel(panel, params?, title?, intent?)` opens or focuses another panel of the same extension in
+  `scope`'s workspace, the title naming the tab, and hands it `intent` (below). `renderToolCall(call)` draws a recorded tool call
   (`PanelToolCall`: id, name, arguments, a `{ content, details }` result, `done` / `error`) through the
   chat's registered renderer, without chat chrome or interaction. `openFile(workspaceId, path, line?)`
   opens a workspace file (a workspace-relative `path`, never a home path) in a center tab, at `line` when
@@ -183,19 +178,18 @@ The host retains registration, lifecycle and ordering; `define*` helpers preserv
   optional so a panel offers the action only on a host that has one. `scope` is the workspace whose view
   holds the tab. `hostProtocol` and `hostApiVersion` (the server half's declared `apiVersion`) let a
   panel degrade against an older host or server half.
-- **Placement and view state.** `PanelHost.placement` (`PanelPlacement`) is `"tab"` for a center tab and
-  `"chatPane"` for a pane beside its chat; absent means a tab (an older host). Only a pane's host carries
-  `showInChat(at)` — reveal that place in the chat beside the pane, in place: no tab switch, no
-  navigation, focus stays in the pane (the chat opens a folded group around a tool call and highlights
-  the call) —, `openAsTab()` — move the panel to its own center tab, named after the chat like the tab a
-  chat entry point opens, carrying the view state it last saved, and close the pane — and `closePane()` —
-  give the chat its full width back; a panel offers each control only when its member is present.
-  `viewState` is the JSON-like value the panel last saved for this tab or pane through
-  `saveViewState(state)`, read as the panel mounts (`undefined` the first time), so a tab brought back
-  after another one showed — which remounts it — restores its section, mode, folds or scroll. The host
-  keeps one value per tab and per chat pane for the page's lifetime, not across reloads; a panel saves
-  whenever its view changes (saving re-renders nothing) and reads `viewState` only to initialize. All six
-  members are optional so a panel tolerates an older host.
+- **View state and intents.** `viewState` is the JSON-like value the panel last saved for this tab
+  through `saveViewState(state)`, read as the panel mounts (`undefined` the first time), so a tab brought
+  back after another one showed — which remounts it — or after a reload restores its section, mode, folds
+  or scroll. The host keeps one value per tab and persists it with the window's layout while it
+  serializes to at most 16 Ki characters (a larger one lasts for the page only); a panel saves whenever
+  its view changes (saving re-renders nothing), reads `viewState` only to initialize, and reads it field
+  by field, since a value an older build of the panel saved survives an update. `onIntent(listener)` hands
+  the panel the intents sent to this tab — by another tab's `openPanel` or a chat action —, first those
+  pending since it was asked to open, then each new one, and returns the unsubscribe. An intent is a
+  one-off request (show this session, jump to that call), never part of the tab's identity, its params
+  or the persisted layout. *Rejected:* non-identity tab params, which would blur what a tab is and leak
+  into the persisted layout. All three members are optional so a panel tolerates an older host.
 - `./server` exposes `ServerExtension` and `defineServerExtension`, with pi `ExtensionFactory` types
   only. Descriptors carry `name` (the identity — the Settings on/off switch and `disabledExtensions` key
   on it), optional display copy `title` / `description` for the Settings catalog, `extensions`, optional

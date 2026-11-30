@@ -37,7 +37,7 @@ treatment.
   and the full first line as tooltip, else "Chat" — with the shared attention dot / running icon, the
   active highlight, and a menu of Open in / Copy path / Reveal / the shell's chat actions / Mark read /
   **Delete chat…** — the chat actions (`ProjectTree`'s `chatActions` prop, `lib`'s `ChatAction`, such as
-  an extension's *Analyze session*, [[submodule-web-shell]] § Extension panels) are offered for the
+  an extension's *Open in Insights*, [[submodule-web-shell]] § Extension panels) are offered for the
   conversation the row stands for (`selectChatWorkspaceSession`: its first chat with a session file), and
   for none while it has none; the
   confirmation (`ChatDeleteDialog`, shared with the topbar's chat menu) names the folder's file count
