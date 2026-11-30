@@ -174,6 +174,78 @@ function fixture() {
 	};
 }
 
+test("one implementation session reports design, implementation and revised design without rebinding", async () => {
+	const f = fixture();
+	f.binding.stage = "implementation";
+	f.approve();
+	for (const [operationId, workflowTarget, stage] of [
+		["initial-design", "workflow::in-progress", "design"],
+		["first-build", "workflow::in-review", "implementation"],
+		["revised-design", "workflow::in-progress", "design"],
+		["revised-build", "workflow::in-review", "implementation"],
+	] as const) {
+		await f.actions.prepare("session", {
+			operationId,
+			report: operationId,
+			workflowTarget,
+			normalizeWorkflowLabel: true,
+		});
+		const result = await f.actions.execute("session", operationId, "answer");
+		expect(result).toMatchObject({ stage, workflowTarget });
+		expect(f.binding.stage).toBe("implementation");
+		expect(f.issue).toMatchObject({ labels: ["team", workflowTarget] });
+		const writes = f.writes.length;
+		const payload = f.prepared.get(operationId)?.payload as StagePayload;
+		expect(payload.sessionStage).toBe("implementation");
+		expect(payload.commits).toHaveLength(stage === "design" ? 0 : 1);
+		await f.actions.observe("session", payload);
+		expect(f.writes.length).toBe(writes);
+	}
+});
+
+test("design reports in an implementation session retain snapshot and session checks", async () => {
+	const f = fixture();
+	f.binding.stage = "implementation";
+	await f.actions.prepare("session", {
+		operationId: "design-in-session",
+		report: "Design",
+		workflowTarget: "workflow::in-progress",
+	});
+	f.approve();
+	f.changeIssue();
+	await expect(f.actions.execute("session", "design-in-session", "answer")).rejects.toThrow();
+	expect(f.writes).toEqual([]);
+});
+
+test("legacy design sessions cannot publish implementation or completion reports", async () => {
+	const f = fixture();
+	for (const workflowTarget of ["workflow::in-review", "workflow::done"] as const)
+		await expect(
+			f.actions.prepare("session", {
+				operationId: "wrong-stage",
+				report: "Report",
+				workflowTarget,
+			}),
+		).rejects.toThrow("workflow-target-invalid-for-stage");
+	expect(f.writes).toEqual([]);
+});
+
+test("a design report freezes its implementation binding for execution and recovery", async () => {
+	const f = fixture();
+	f.binding.stage = "implementation";
+	await f.actions.prepare("session", {
+		operationId: "design-bound",
+		report: "Design",
+		workflowTarget: "workflow::in-progress",
+	});
+	const payload = f.prepared.get("design-bound")?.payload as StagePayload;
+	f.approve();
+	f.binding.stage = "design";
+	await expect(f.actions.execute("session", "design-bound", "answer")).rejects.toThrow();
+	await expect(f.actions.observe("session", payload)).rejects.toThrow();
+	expect(f.writes).toEqual([]);
+});
+
 test("stage recovery observes a unique report and labels without writing again", async () => {
 	const f = fixture();
 	await f.actions.prepare("session", { operationId: "design", report: "Full design" });

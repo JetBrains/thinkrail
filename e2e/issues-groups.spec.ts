@@ -55,7 +55,7 @@ test("a group owns its tracker, previews and combined people filters", async ({ 
 	let submitted: IssueConnectionInput | undefined;
 	let listReads = 0;
 	let launch: IssueSessionLaunch | undefined;
-	let designTarget: unknown;
+	let implementationTarget: unknown;
 	const selections = new Map<string, string[]>();
 
 	const issues: IssueSummary[] = [7, 9].map((id) => ({
@@ -117,8 +117,18 @@ test("a group owns its tracker, previews and combined people filters", async ({ 
 				});
 			} else if (frame.method === "issues.implementationHistory") {
 				reply({ entries: [] });
-			} else if (frame.method === "issues.beginDesign") {
-				designTarget = frame.params;
+			} else if (frame.method === "issues.implementationRecovery") {
+				reply({
+					status: "unavailable",
+					reason: "missing-record",
+					baseCommit: null,
+					members: [],
+					generation: 0,
+					snapshot: "a".repeat(64),
+					requiresRestart: false,
+				});
+			} else if (frame.method === "issues.beginImplementation") {
+				implementationTarget = frame.params;
 				reply(launch);
 			} else if (frame.method === "issues.disconnect") {
 				connected = false;
@@ -186,8 +196,8 @@ test("a group owns its tracker, previews and combined people filters", async ({ 
 		await card.getByTestId("issue-preview-toggle").click();
 		await expect(card.getByTestId("issue-body")).toContainText(`Body for project ${id}`);
 		await expect(card.getByTestId("issue-body")).toContainText(`Comment for project ${id}`);
-		await expect(card.getByTestId("issue-action-design")).toBeEnabled();
 		await expect(card.getByTestId("issue-action-implement")).toBeEnabled();
+		await expect(card.getByTestId("issue-action-design")).toHaveCount(0);
 		await expect(card.getByTestId("issue-repositories")).toBeEnabled();
 		const history = card.getByTestId("issue-history");
 		await expect(history).toHaveAccessibleName("View implementation history");
@@ -242,11 +252,11 @@ test("a group owns its tracker, previews and combined people filters", async ({ 
 	await page
 		.getByTestId("issue-card")
 		.filter({ hasText: "Group fixture 9" })
-		.getByTestId("issue-action-design")
+		.getByTestId("issue-action-implement")
 		.click();
 	await expect(page.getByTestId("chat-input")).toHaveValue("");
 	await expect(page.getByTestId("scope-context")).toHaveAttribute("data-context", "group");
-	expect(designTarget).toEqual({
+	expect(implementationTarget).toEqual({
 		projectId: groupId,
 		reference: issues[1]?.reference,
 		locale: "en",

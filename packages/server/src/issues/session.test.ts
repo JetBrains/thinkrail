@@ -246,6 +246,16 @@ test("English implementation reuses the existing process without an approval gat
 		expect(prompt).toContain(text);
 });
 
+test("implementation starts with design and supports explicit handoffs and design revisits in the same session", () => {
+	const prompt = createIssueStartupPrompt({ ...context(), locale: "en", stage: "implementation" });
+	expect(prompt).toContain("Begin with design using the existing ThinkRail brainstorming process");
+	expect(prompt).toContain("announce the handoff from design to implementation");
+	expect(prompt).toContain("return to design");
+	expect(prompt).toContain("same session and host-prepared worktrees");
+	expect(prompt).toContain('workflowTarget:"workflow::in-progress"');
+	expect(prompt).toContain("reuse accepted decisions");
+});
+
 test("summary publication does not gate either startup mode or force recovery", () => {
 	for (const stage of ["design", "implementation"] as const) {
 		const prompt = createIssueStartupPrompt({ ...context(), stage });

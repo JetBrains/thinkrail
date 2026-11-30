@@ -297,7 +297,12 @@ The host binds a complete sanitized report and fresh Issue revision to an immuta
 Legacy prepared stage operations still require the exact questionnaire and submitted `Looks right` receipt. Direct
 `issue_run_operation` calls instead use the explicit user request as operation scope and retain the
 same bound identity, snapshot, checkout and durable-intent checks without a second questionnaire.
-Completed direct operations return the same receipt; unresolved writes never replay. Design publication
+Completed direct operations return the same receipt; unresolved writes never replay. An implementation
+session may report either design or implementation without changing its persisted binding, worktrees
+or delivery authority. Explicit `workflowTarget:"workflow::in-progress"` selects a design report;
+omitted targets retain the binding's default stage. Legacy design-only sessions cannot submit
+implementation or completion reports. Frozen reports retain their stage for execution and recovery.
+Design publication
 accepts only an absent workflow label or `workflow::backlog`, publishes the report, and moves that label
 to `workflow::in-progress`. Implementation publication accepts only
 `workflow::in-progress`, binds a completed design and each selected clean checkout SHA, then moves
@@ -492,8 +497,12 @@ callers must finish all note pagination before calling. Completeness cannot be p
 `createIssueStartupPrompt(context)` begins with `/skill:tomato-issue-workflow ` (a literal space
 before arguments, as required by the SDK parser), names the stage and
 response locale, and instructs reading the entire context. Design delegates to the existing ThinkRail
-brainstorming process without implementation; implementation uses existing plans/TODOs, verification
-and review without a design approval gate. Both attempt best-effort `issue_record_summary` publication
+brainstorming process without implementation. Implementation starts with that same design process in
+the host-prepared worktrees, reuses accepted decisions and existing plans, and announces the handoff
+to implementation in the user's language. It may return to design when findings require it, explaining
+the reason and revised plan in the same session. No separate session, phase state machine or second
+approval gate is added; existing plans/TODOs, verification and review govern the build.
+Both attempt best-effort `issue_record_summary` publication
 to the bound Issue comments before yielding, including blocked/partial work, with key decisions,
 results, validation and next steps only. Failed context reads do not block independent local research, repository inspection, tests, or work already specified by the user, but prohibit Issue-dependent conclusions and remote operations until fresh matching context is available. A mismatched Issue identity blocks Issue-dependent work and remote operations, not independent local work. The handoff reports unavailable/mismatched context and distinguishes local outcomes from unverified Issue requirements; it never claims the Issue was read or updated without host evidence. Missing summary capability or failed/uncertain publication does not block work or session completion.
 The chat handoff separates work outcome from publication status; recovery is deferred unless explicitly

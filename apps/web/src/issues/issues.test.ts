@@ -50,7 +50,6 @@ import {
 	submitConnection,
 	submitDisconnect,
 	subscribeIssueAssociation,
-	supportsIssueActions,
 	supportsIssueApproval,
 	supportsIssueAuth,
 	supportsIssueGithub,
@@ -79,7 +78,6 @@ const summary: IssueSummary = {
 };
 
 const capable: IssueActionCapabilities = {
-	actionsSupported: true,
 	implementationSupported: true,
 	trusted: true,
 };
@@ -1037,10 +1035,6 @@ function callSpy(overrides: Partial<IssueActionCall> = {}): {
 	return {
 		calls,
 		call: {
-			launchDesign: async () => {
-				calls.push("design");
-				return { workspaceId: "w1", sessionId: "s1" };
-			},
 			startImplementation: async () => {
 				calls.push("implement");
 				return { workspaceId: "w2", sessionId: "s2" };
@@ -1084,56 +1078,45 @@ test("implementation history is an icon button with a hover label", () => {
 	expect(html).toContain("<svg");
 });
 
-test("stage actions follow the v104 launch and v106 approval floors", () => {
-	expect(supportsIssueActions(null)).toBe(false);
-	expect(supportsIssueActions(103)).toBe(false);
-	expect(supportsIssueActions(104)).toBe(true);
+test("the legacy approval surface follows the v106 floor", () => {
 	expect(supportsIssueApproval(104)).toBe(false);
 	expect(supportsIssueApproval(105)).toBe(false);
 	expect(supportsIssueApproval(106)).toBe(true);
 });
 
-test("the action matrix offers only design and implementation, and marks finished steps", () => {
+test("the action matrix offers one implementation entry for design and implementation", () => {
 	const full: IssueActionCapabilities = capable;
 	expect(issueActions({ stage: "backlog" }, full)).toEqual([
-		{ action: "design", reason: null, done: false },
 		{ action: "implement", reason: null, done: false },
 	]);
 	expect(issueActions({ stage: "in-progress" }, full)).toEqual([
-		{ action: "design", reason: null, done: true },
 		{ action: "implement", reason: null, done: false },
 	]);
 	expect(issueActions({ stage: "in-review" }, full)).toEqual([
-		{ action: "design", reason: null, done: true },
 		{ action: "implement", reason: null, done: true },
 	]);
 	expect(issueActions({ stage: "closed" }, full)).toEqual([]);
-	const older = { ...full, actionsSupported: false };
-	expect(issueActions({ stage: "in-progress" }, older)).toEqual([
-		{ action: "design", reason: "needs-newer-host", done: true },
-		{ action: "implement", reason: null, done: false },
-	]);
 });
 
 test("every action and reason has catalog text", () => {
 	for (const key of Object.values(ISSUE_ACTION_KEY)) expect(EN[key]).toBeTruthy();
 	for (const key of Object.values(ISSUE_ACTION_REASON_KEY)) expect(EN[key]).toBeTruthy();
-	expect(Object.keys(ISSUE_ACTION_KEY)).toEqual(["design", "implement"]);
+	expect(Object.keys(ISSUE_ACTION_KEY)).toEqual(["implement"]);
 });
 
-test("an in-progress issue shows both controls with no reason on a current host", () => {
+test("an in-progress issue offers implementation and no separate design control", () => {
 	const html = renderIssues({
 		connection: connected,
 		issues: [inProgress],
 		onRunAction: async () => ({ ok: true, launch: { workspaceId: "w1", sessionId: "s1" } }),
 	});
-	for (const action of ["design", "implement"] as const) {
+	for (const action of ["implement"] as const) {
 		expect(html).toContain(`data-testid="issue-action-${action}"`);
 		expect(html).toContain(`aria-label="${text(ISSUE_ACTION_KEY[action])}"`);
 		expect(html).not.toMatch(new RegExp(`data-testid="issue-action-${action}"[^>]*data-reason`));
 		expect(html).not.toMatch(new RegExp(`data-testid="issue-action-${action}"[^>]*disabled`));
 	}
-	expect(html).toMatch(/data-testid="issue-action-design"[^>]*data-done="true"/);
+	expect(html).not.toContain('data-testid="issue-action-design"');
 	expect(html).not.toMatch(/data-testid="issue-action-implement"[^>]*data-done/);
 	expect(html).toContain("First issue");
 	expect(html.match(/data-testid="issue-actions"/g)?.length).toBe(1);
@@ -1147,21 +1130,10 @@ test("a backlog issue still offers implementation, because the two stages interl
 		issues: [summary],
 		onRunAction: async () => ({ ok: true, launch: { workspaceId: "w1", sessionId: "s1" } }),
 	});
-	for (const action of ["design", "implement"])
+	for (const action of ["implement"])
 		expect(html).not.toMatch(new RegExp(`data-testid="issue-action-${action}"[^>]*data-reason`));
-	for (const action of ["design", "implement"])
+	for (const action of ["implement"])
 		expect(html).not.toMatch(new RegExp(`data-testid="issue-action-${action}"[^>]*data-done`));
-});
-
-test("a host below the design-launch floor disables only the design control", () => {
-	const html = renderIssues({
-		connection: connected,
-		issues: [inProgress],
-		capabilities: { ...capable, actionsSupported: false },
-		onRunAction: async () => ({ ok: true, launch: { workspaceId: "w1", sessionId: "s1" } }),
-	});
-	expect(html).toMatch(/data-testid="issue-action-design"[^>]*data-reason="needs-newer-host"/);
-	expect(html).not.toMatch(/data-testid="issue-action-implement"[^>]*data-reason/);
 });
 
 test("a closed issue offers no stage action at all", () => {
@@ -1188,7 +1160,7 @@ test("a pending action disables every control", () => {
 		actionPending: true,
 		onRunAction: async () => ({ ok: true, launch: { workspaceId: "w1", sessionId: "s1" } }),
 	});
-	for (const action of ["design", "implement"])
+	for (const action of ["implement"])
 		expect(html).toMatch(new RegExp(`data-testid="issue-action-${action}"[^>]*disabled`));
 });
 
@@ -1220,10 +1192,7 @@ test("launch errors distinguish contention, release failure and frontend timeout
 		[new RequestTimeoutError("secret"), "launch-wait"],
 	] as const) {
 		expect(
-			await runIssueAction("design", {
-				launchDesign: async () => {
-					throw error;
-				},
+			await runIssueAction("implement", {
 				startImplementation: async () => {
 					throw error;
 				},
@@ -1246,9 +1215,9 @@ test("a transport failure or a junk launch is a keyed action error, never a laun
 	).toEqual({ ok: false, error: "action" });
 	expect(forwarded).toEqual([]);
 	expect(String(ISSUE_ERROR_KEY.action)).not.toContain("glpat");
-	const junk = callSpy({ launchDesign: async () => ({ workspaceId: "", sessionId: "s1" }) });
+	const junk = callSpy({ startImplementation: async () => ({ workspaceId: "", sessionId: "s1" }) });
 	expect(
-		await runIssueAction("design", junk.call, (launch) => {
+		await runIssueAction("implement", junk.call, (launch) => {
 			forwarded.push(launch);
 		}),
 	).toEqual({
@@ -1258,7 +1227,7 @@ test("a transport failure or a junk launch is a keyed action error, never a laun
 	expect(forwarded).toEqual([]);
 });
 
-test("the action call set carries exactly the design launch and the v108 start", async () => {
+test("the action call set carries only the v108 implementation start", async () => {
 	const target = { projectId: "p", reference: summary.reference, locale: "ja" };
 	const sent: string[] = [];
 	const call = issueActionCall(
@@ -1269,10 +1238,9 @@ test("the action call set carries exactly the design launch and the v108 start",
 		},
 		108,
 	);
-	expect(Object.keys(call).sort()).toEqual(["launchDesign", "startImplementation"]);
-	await call.launchDesign();
+	expect(Object.keys(call).sort()).toEqual(["startImplementation"]);
 	await call.startImplementation();
-	expect(sent).toEqual(["issues.launchDesign", "issues.startImplementation"]);
+	expect(sent).toEqual(["issues.startImplementation"]);
 	// The click-time approved-design read is gone: nothing here asks the host for a digest.
 	expect(JSON.stringify(sent)).not.toContain("designApproval");
 });
@@ -1281,19 +1249,18 @@ test("an untrusted project disables every stage action with the trust reason", (
 	const untrusted = { ...capable, trusted: false };
 	for (const stage of ["backlog", "in-progress", "in-review"] as const) {
 		const rows = issueActions({ stage }, untrusted);
-		expect(rows.map((row) => row.reason)).toEqual(["needs-trust", "needs-trust"]);
+		expect(rows.map((row) => row.reason)).toEqual(["needs-trust"]);
 	}
 	expect(issueActions({ stage: "closed" }, untrusted)).toEqual([]);
 	// A host that is also too old still names the older-host reason first.
 	expect(
-		issueActions({ stage: "backlog" }, { ...untrusted, actionsSupported: false })[0]?.reason,
+		issueActions({ stage: "backlog" }, { ...untrusted, implementationSupported: false })[0]?.reason,
 	).toBe("needs-newer-host");
 });
 
-test("an old host keeps design but disables implementation with the newer-host reason", () => {
+test("an old host disables the single implementation entry with the newer-host reason", () => {
 	const older = { ...capable, implementationSupported: false };
 	expect(issueActions({ stage: "in-progress" }, older)).toEqual([
-		{ action: "design", reason: null, done: true },
 		{ action: "implement", reason: "needs-newer-host", done: false },
 	]);
 	const html = renderIssues({
@@ -1392,21 +1359,14 @@ test("startup floor sends the exact effective locale only to v109 methods", asyn
 				},
 				version,
 			);
-			await call.launchDesign();
 			if (version >= 108) await call.startImplementation();
 			const legacy = { projectId: "p", reference: summary.reference };
 			expect(sent).toEqual(
 				version >= 109
-					? [
-							["issues.beginDesign", target],
-							["issues.beginImplementation", target],
-						]
+					? [["issues.beginImplementation", target]]
 					: version >= 108
-						? [
-								["issues.launchDesign", legacy],
-								["issues.startImplementation", legacy],
-							]
-						: [["issues.launchDesign", legacy]],
+						? [["issues.startImplementation", legacy]]
+						: [],
 			);
 		}
 	}
@@ -1422,10 +1382,9 @@ test("startup locale follows the resolved translator language and canonical supp
 	expect(issueStartupLocale("missing", ["en", "ja"])).toBe("en");
 });
 
-for (const action of ["design", "implement"] as const) {
+for (const action of ["implement"] as const) {
 	test(`${action} waits for navigation and reports its failure separately`, async () => {
 		const call = {
-			launchDesign: async () => ({ workspaceId: "w", sessionId: "s" }),
 			startImplementation: async () => ({ workspaceId: "w", sessionId: "s" }),
 		};
 		let release = () => {};
@@ -1462,7 +1421,7 @@ test("progress appears only on its issue and identifies startup versus navigatio
 	}
 	const html = renderIssues({
 		issues: [inProgress],
-		actionProgress: { issue: "other", action: "design", phase: "starting" },
+		actionProgress: { issue: "other", action: "implement", phase: "starting" },
 		onRunAction: async () => ({ ok: false, error: "action" }),
 	});
 	expect(html).not.toContain('data-testid="issue-action-progress"');

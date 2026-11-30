@@ -668,6 +668,37 @@ for (const [mode, reason] of [
 	}, 20_000);
 }
 
+test("direct stage reports iterate through design and implementation in one bound session", async () => {
+	const run = host.agentSessions.runOperation;
+	if (!run) throw new Error("Direct Issue tool unavailable");
+	issueLabels = ["team"];
+	for (const [operationId, workflowTarget, stage] of [
+		["design-first", "workflow::in-progress", "design"],
+		["implement-first", "workflow::in-review", "implementation"],
+		["design-revisit", "workflow::in-progress", "design"],
+		["implement-revised", "workflow::in-review", "implementation"],
+	] as const) {
+		const input = {
+			operationId,
+			report: operationId,
+			workflowTarget,
+			normalizeWorkflowLabel: true,
+		};
+		const result = await run("session", input);
+		expect(result).toMatchObject({ stage, workflowTarget });
+		expect(result).not.toHaveProperty("questions");
+		expect(issueLabels).toEqual(["team", workflowTarget]);
+		expect(await run("session", input)).toEqual(result);
+	}
+	expect(issueNotes.map((note) => note.body)).toEqual([
+		"design-first",
+		"implement-first",
+		"design-revisit",
+		"implement-revised",
+	]);
+	expect(await host.agentSessions.context("session")).toContain("Session stage: implementation");
+});
+
 test("direct done report follows confirmed closure without a local merge receipt or extra questionnaire", async () => {
 	const run = host.agentSessions.runOperation;
 	if (!run) throw new Error("Direct Issue tool unavailable");

@@ -148,7 +148,7 @@ and access to Default. These helpers are shared by source, binary and desktop br
 RPC replies through `page.routeWebSocket`, advertising v109 or v108. It explicitly grants the disposable
 project trust with `E2eWire` and seeds a persisted chat before workspace entry. The browser connects
 with a fixture-only PAT, switches between system English and bundled Chinese while the tool stays
-mounted, and clicks design, implementation, then design again. Language setup closes Settings through
+mounted, and repeatedly clicks the single Implementation action, asserting the Design action is absent. Language setup closes Settings through
 its Close button and awaits dismissal; a single Escape from content only steps toward navigation. Exact wire assertions pin localized
 v109 begin params, locale-free legacy calls, and one request per click. Returned IDs reopen the same
 persisted chat through real shell navigation, without `session.create` or `session.prompt`. The PAT
