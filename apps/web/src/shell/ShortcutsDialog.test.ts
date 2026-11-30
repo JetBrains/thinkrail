@@ -33,7 +33,7 @@ test("an extension's rows leave General for a section titled like its Keyboard a
 		["general", "General", ["search.open"]],
 		["tabs", "Tabs and groups", ["tabs.close"]],
 		["extension:hint-mode", "Hint mode", ["hint-mode.show"]],
-		["extension:session-insights", "Session insights", ["session-insights.rows"]],
+		["extension:session-insights", "Insights", ["session-insights.rows"]],
 		["extension:unnamed", "unnamed", ["unnamed.key"]],
 	]);
 	expect(sections.map(({ surface, extension }) => [surface, extension])).toEqual([

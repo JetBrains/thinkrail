@@ -92,7 +92,7 @@ describe("the session list's states", () => {
 		expect(text(failed)).toContain("Couldn't load the session list.");
 		expect(text(failed)).toContain("Retry");
 		const disabled = view({ kind: "error", failure: "disabled" });
-		expect(text(disabled)).toContain("Session insights is turned off.");
+		expect(text(disabled)).toContain("Insights is turned off.");
 		expect(text(disabled)).not.toContain("Retry");
 		expect(text(view({ kind: "error", failure: "updateHost" }))).toContain("Update ThinkRail");
 	});

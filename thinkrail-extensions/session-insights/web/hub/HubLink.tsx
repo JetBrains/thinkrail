@@ -19,7 +19,7 @@ export function HubLink({ host }: { host: PanelHost }) {
 				tooltip={t("sessionInsights.hub.openHub")}
 				onClick={() => host.openPanel(HUB_PANEL, {}, undefined, TO_PROJECT)}
 			>
-				{t("sessionInsights.hub.title")}
+				{t("sessionInsights.panel.title")}
 			</Button>
 			<RiArrowRightSLine aria-hidden className="size-14" />
 		</span>

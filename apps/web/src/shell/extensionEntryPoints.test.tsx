@@ -69,7 +69,7 @@ describe("chat actions", () => {
 	test("every chat surface offers the openable panels that declare one, worded by the panel", () => {
 		expect(
 			chatActionsOf(t, openable()).map(({ id, label, menuLabel }) => [id, label, menuLabel]),
-		).toEqual([["insights.analysis", "Session analysis", "Open in Insights"]]);
+		).toEqual([["insights.analysis", "Insights: session", "Open in Insights"]]);
 		const withLabel: RegisteredPanel = {
 			...analysis,
 			declaration: {
@@ -227,7 +227,7 @@ describe("the rail", () => {
 		expect(keys(openable({ protocolVersion: null }))).toEqual(["footer:shortcuts"]);
 	});
 
-	test("Session insights' icon is named and labelled like the panel, with the chord in its tooltip", () => {
+	test("Insights' icon is named and labelled like the panel, with the chord in its tooltip", () => {
 		const sessions = findExtensionPanel("session-insights", "sessions");
 		if (!sessions) throw new Error("session insights declares no session list");
 		const [item] = leftRailItems([sessions], true);
@@ -235,7 +235,7 @@ describe("the rail", () => {
 			<TooltipProvider>{item?.render({ tabIndex: 0, onFocus: () => {} })}</TooltipProvider>,
 		);
 		expect(html).toContain('data-testid="extension-rail-session-insights-sessions"');
-		expect(html).toContain('aria-label="Session insights"');
+		expect(html).toContain('aria-label="Insights"');
 		const extensions = webExtensionCommands([]);
 		const chord = (platform: string, overrides = {}) =>
 			keybindingKeys(

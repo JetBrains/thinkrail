@@ -14,7 +14,6 @@ export default defineWebExtension({
 			scopes: ["project"],
 			rail: { command: OPEN_SESSIONS },
 			chatAction: {
-				label: "sessionInsights.hub.title",
 				menuLabel: "sessionInsights.hub.openInHub",
 				params: () => ({}),
 				intent: ({ sessionId }): HubIntent => ({ kind: "session", sessionId }),

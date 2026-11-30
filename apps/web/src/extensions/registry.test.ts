@@ -204,7 +204,7 @@ test("session insights opens its hub from the rail with ⌃⌥I / Ctrl+Alt+I and
 	expect(compare).not.toHaveProperty("chatAction");
 	const chatAction: PanelChatAction = sessions.chatAction;
 	expect([chatAction.label, chatAction.menuLabel]).toEqual([
-		"sessionInsights.hub.title",
+		undefined,
 		"sessionInsights.hub.openInHub",
 	]);
 	expect(Object.hasOwn(EN, chatAction.menuLabel)).toBe(true);

@@ -371,7 +371,7 @@ describe("session-insights server descriptor", () => {
 	test("declares its read-only queries, the core's api version and nothing for pi sessions", () => {
 		const descriptor: ServerExtension = sessionInsights;
 		expect(descriptor.name).toBe("session-insights");
-		expect(descriptor.title).toBe("Session insights");
+		expect(descriptor.title).toBe("Insights");
 		expect(descriptor.description).toContain("nothing leaves it");
 		expect(descriptor.extensions).toEqual([]);
 		expect(descriptor.sessionExtensions).toBeUndefined();
