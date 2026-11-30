@@ -56,6 +56,7 @@ import { UPDATE_CHECK_KEY, usePiPackages } from "./usePiPackages";
 const BUNDLED_DESCRIPTIONS: Readonly<Record<string, MessageKey>> = {
 	"next-steps": "settings.extensions.next-steps.description",
 	"session-insights": "settings.extensions.session-insights.description",
+	"tomato-issue-workflow": "settings.extensions.tomato-issue-workflow.description",
 	visualize: "settings.extensions.visualize.description",
 	"web-access": "settings.extensions.web-access.description",
 };

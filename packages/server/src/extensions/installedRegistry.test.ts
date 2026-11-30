@@ -117,6 +117,7 @@ describe("the runtime registry", () => {
 			"next-steps",
 			"outputs",
 			"session-insights",
+			"tomato-issue-workflow",
 			"session-ext",
 		]);
 		expect(serverExtensions()).toBe(entries);

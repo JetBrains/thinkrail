@@ -10,6 +10,10 @@ tags: [extensions, public-surface-checked]
 
 ## Responsibility
 
+The built-in Tomato Issue workflow descriptor ([[module-ext-tomato-issue-workflow]]) contributes only
+its own skill package. Catalog listing, safe enable/disable reloads and build staging use the same
+descriptor and owner-scoped roots as tool-bearing extensions; it needs no web half or host factory.
+
 The one place the host lists the ThinkRail extensions it composes ([[module-thinkrail-extensions]]
 § Composition) — built in and installed. `registry.ts` statically imports every
 `@thinkrail/ext-*/server` into `builtinServerExtensions`, ordered entries `{ specifier, extension }` —

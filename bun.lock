@@ -405,6 +405,7 @@
         "@thinkrail/ext-next-steps": "workspace:*",
         "@thinkrail/ext-outputs": "workspace:*",
         "@thinkrail/ext-session-insights": "workspace:*",
+        "@thinkrail/ext-tomato-issue-workflow": "workspace:*",
         "@thinkrail/ext-visualize": "workspace:*",
         "@thinkrail/ext-web-access": "workspace:*",
         "@thinkrail/extension-api": "workspace:*",
@@ -659,6 +660,18 @@
         "@types/react": "catalog:",
         "@types/react-dom": "catalog:",
         "react-dom": "catalog:",
+        "typescript": "catalog:"
+      }
+    },
+    "thinkrail-extensions/tomato-issue-workflow": {
+      "name": "@thinkrail/ext-tomato-issue-workflow",
+      "version": "0.0.0",
+      "dependencies": {
+        "@thinkrail/extension-api": "workspace:*"
+      },
+      "devDependencies": {
+        "@earendil-works/pi-coding-agent": "catalog:",
+        "@types/bun": "catalog:",
         "typescript": "catalog:"
       }
     },
@@ -1430,6 +1443,8 @@
     "@thinkrail/ext-outputs": ["@thinkrail/ext-outputs@workspace:thinkrail-extensions/outputs"],
 
     "@thinkrail/ext-session-insights": ["@thinkrail/ext-session-insights@workspace:thinkrail-extensions/session-insights"],
+
+    "@thinkrail/ext-tomato-issue-workflow": ["@thinkrail/ext-tomato-issue-workflow@workspace:thinkrail-extensions/tomato-issue-workflow"],
 
     "@thinkrail/ext-visualize": ["@thinkrail/ext-visualize@workspace:thinkrail-extensions/visualize"],
 

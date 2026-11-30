@@ -1,0 +1,27 @@
+{
+	"name": "@thinkrail/ext-tomato-issue-workflow",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"exports": {
+		"./server": "./server/index.ts",
+		"./package.json": "./package.json"
+	},
+	"scripts": {
+		"test": "bun test",
+		"typecheck": "tsc --noEmit"
+	},
+	"dependencies": {
+		"@thinkrail/extension-api": "workspace:*"
+	},
+	"devDependencies": {
+		"@earendil-works/pi-coding-agent": "catalog:",
+		"@types/bun": "catalog:",
+		"typescript": "catalog:"
+	},
+	"pi": {
+		"skills": [
+			"./skills"
+		]
+	}
+}

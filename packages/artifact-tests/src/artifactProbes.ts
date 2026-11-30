@@ -495,6 +495,10 @@ const QUERY_PROBES: Readonly<Record<string, (context: QueryProbeContext) => Prom
 	"session-insights": assertSessionInsightsListsTheChat,
 };
 
+const SKILL_PROBES: Readonly<Record<string, string>> = {
+	"tomato-issue-workflow": "tomato-issue-workflow",
+};
+
 async function assertRegistryExtensionsLoad(context: QueryProbeContext): Promise<void> {
 	const catalog = (
 		(await within(rpc(context.socket, "extension.list", {}), 10_000, "extension.list")) as {
@@ -509,9 +513,10 @@ async function assertRegistryExtensionsLoad(context: QueryProbeContext): Promise
 	for (const { name, tools, hasParentExtensions, apiVersion } of catalog) {
 		const factories = hasParentExtensions !== false;
 		const queries = apiVersion !== undefined;
+		const skill = SKILL_PROBES[name];
 		assert(
-			factories || queries,
-			`registry extension ${name} declares neither factories nor queries`,
+			factories || queries || skill,
+			`registry extension ${name} declares no probed factories, queries or skills`,
 		);
 		if (factories) {
 			assert(tools.length > 0, `registry extension ${name} registered no tools in the artifact`);
@@ -520,6 +525,17 @@ async function assertRegistryExtensionsLoad(context: QueryProbeContext): Promise
 			const probe = QUERY_PROBES[name];
 			assert(probe, `registry extension ${name} declares queries but the smoke has no query probe`);
 			await probe(context);
+		}
+		if (skill) {
+			const commands = await within(
+				rpc(context.socket, "session.getCommands", { sessionId: context.sessionId }),
+				10_000,
+				`${name} skill command`,
+			);
+			assert(
+				Array.isArray(commands) && commands.some((entry) => entry?.name === `skill:${skill}`),
+				`registry extension ${name} omitted its skill command in the artifact`,
+			);
 		}
 	}
 }
@@ -939,6 +955,24 @@ export default function syntheticExternalExtension(pi) {
 				join(customHost.resources.skillsDir, "extensions", "web-access", "librarian", "SKILL.md"),
 			),
 			"web-access's librarian skill is not staged under its owner folder",
+		);
+		assert(
+			existsSync(
+				join(
+					customHost.resources.skillsDir,
+					"extensions",
+					"tomato-issue-workflow",
+					"tomato-issue-workflow",
+					"SKILL.md",
+				),
+			),
+			"Tomato's skill is not staged under its owner folder",
+		);
+		assert(
+			!existsSync(
+				join(customHost.resources.skillsDir, "host", "tomato-issue-workflow", "SKILL.md"),
+			),
+			"Tomato's skill still has a host-owned copy",
 		);
 		socket.close();
 		socket = undefined;

@@ -1293,6 +1293,44 @@ describe("registry extensions", () => {
 		}
 	});
 
+	it("loads Tomato once and removes only its skill when the built-in extension is disabled", async () => {
+		const root = mkdtempSync(join(tmpdir(), "thinkrail-tomato-skills-"));
+		const project = join(root, "project");
+		const home = join(root, "home");
+		const agentDir = join(root, "pi-agent");
+		for (const path of [project, home, agentDir]) mkdirSync(path, { recursive: true });
+		const restore = stubSkillEnv(home, agentDir);
+		let disabled = new Set<string>();
+		setDisabledExtensionsResolver(() => disabled);
+		try {
+			const loader = await buildResourceLoader(
+				project,
+				SettingsManager.create(project, agentDir, { projectTrusted: true }),
+				() => ctx(true),
+				[],
+				[],
+				hostServices,
+			);
+			const skills = () => loader.getSkills().skills.map((skill) => skill.name);
+			expect(skills().filter((name) => name === "tomato-issue-workflow")).toHaveLength(1);
+			disabled = new Set(["tomato-issue-workflow"]);
+			await loader.reload();
+			expect(skills()).not.toContain("tomato-issue-workflow");
+			expect(skills()).toContain("choosing-a-workflow");
+			expect(skills()).toContain("brainstorming");
+			expect(
+				(await listSkillCommands(project, ctx(true))).map((command) => command.name),
+			).not.toContain("skill:tomato-issue-workflow");
+			disabled = new Set();
+			await loader.reload();
+			expect(skills().filter((name) => name === "tomato-issue-workflow")).toHaveLength(1);
+		} finally {
+			setDisabledExtensionsResolver(() => new Set());
+			restore();
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
 	it("lets a personal skill of the same name through while the extension that shadows it is off", async () => {
 		const root = mkdtempSync(join(tmpdir(), "thinkrail-registry-shadow-"));
 		const project = join(root, "project");

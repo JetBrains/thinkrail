@@ -10,6 +10,10 @@ tags: [workflow-system, skill, brainstorming, setting-up-a-project, reviewing-a-
 
 ## Responsibility
 
+The Tomato Issue worker follows this family's conventions but ships separately in
+[[module-ext-tomato-issue-workflow]]. Its roster entry below describes the by-name handoff, not
+ownership of its files. When the skill is unavailable, the router must not claim it was loaded.
+
 This directory is the **workflow skill family**: process skills that codify how the agent should *run
 a piece of work*. This spec is the family's **meta-layer** — the concept model, the three skill roles,
 and the meta-rules that govern every workflow skill here. It is the authoritative *why*; the
