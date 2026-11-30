@@ -47,6 +47,7 @@ function toneOf(tally: FindingsTally): FindingSeverity {
  */
 async function warmTally(input: FindingsCountInput): Promise<FindingsTally | null> {
 	const state = input.index.state();
+	if (state.phase !== "ready") return null;
 	const summaries = placedSummaries(input).map(({ summary }) => summary);
 	if (!digestsComplete(state, input.digests.progress(summaries))) return null;
 	const scope = await builtScope(input, state);
@@ -92,11 +93,14 @@ function answer(tally: FindingsTally, remembered: boolean, at: number | null): F
 export async function refreshFindingsTallies(
 	store: JsonStore,
 	inputOf: (projectId: string) => StatsInput,
+	signal?: AbortSignal,
 	now: () => number = Date.now,
 ): Promise<void> {
 	const { projects } = await store.read(FINDINGS_TALLY, parseTallies);
 	for (const { projectId } of projects) {
+		signal?.throwIfAborted();
 		const tally = await warmTally({ ...inputOf(projectId), store });
+		signal?.throwIfAborted();
 		if (tally) await rememberTally(store, projectId, tally, now());
 	}
 }

@@ -21,7 +21,7 @@ function HeaderLink({ link }: { link: ChatHeaderLink }) {
 	const t = useT();
 	const { badge } = link;
 	const name = badgedName(t, link.label, badge);
-	const button = (
+	return (
 		<button
 			type="button"
 			data-testid="chat-header-link"
@@ -31,11 +31,14 @@ function HeaderLink({ link }: { link: ChatHeaderLink }) {
 			className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-sm text-primary tr-text-metadata underline-offset-2 hover:underline focus-visible:focus-ring"
 		>
 			{link.label}
-			{badge ? <CountBadge badge={badge} testId="chat-header-link-badge" className="ml-2" /> : null}
+			{badge ? (
+				<IconTooltip label={name} wrapTrigger>
+					<CountBadge badge={badge} testId="chat-header-link-badge" className="ml-2" />
+				</IconTooltip>
+			) : null}
 			<RiArrowRightUpLine aria-hidden className="size-14 shrink-0" />
 		</button>
 	);
-	return badge ? <IconTooltip label={name}>{button}</IconTooltip> : button;
 }
 
 export function ChatHeader({

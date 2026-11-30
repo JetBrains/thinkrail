@@ -48,9 +48,8 @@ test("a link with a badge shows its count before the arrow and says it in its na
 	const opening = (id: string) =>
 		html.match(new RegExp(`<button[^>]*data-action="${id}"[^>]*>`))?.[0];
 	expect(opening("insights.hub")).toContain('aria-label="Insights · 3 findings to look at"');
-	expect(opening("insights.hub")).toContain('data-state="closed"');
 	expect(html).toMatch(
-		/>Insights<span aria-hidden="true" data-testid="chat-header-link-badge" data-tone="warning" data-count="3"[^>]*>3<\/span><svg/,
+		/>Insights<span[^>]*data-state="closed"[^>]*><span aria-hidden="true" data-testid="chat-header-link-badge" data-tone="warning" data-count="3"[^>]*>3<\/span><\/span><svg/,
 	);
 	expect(opening("other.panel")).not.toMatch(/aria-label|data-state/);
 	expect(html.match(/chat-header-link-badge/g)).toHaveLength(1);

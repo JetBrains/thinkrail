@@ -154,6 +154,7 @@ describe("findings.count", () => {
 		await refreshFindingsTallies(
 			store,
 			(projectId) => (projectId === "p1" ? input : beta.input),
+			undefined,
 			() => T0 + 10,
 		);
 		expect((await store.read(FINDINGS_TALLY, parseTallies)).projects).toEqual([

@@ -1344,10 +1344,12 @@ describe("statistics", () => {
 		});
 		await query(fake.host, "findings.hide")({ id: visible[0]?.id ?? "", hidden: true });
 		const again = { ...fake.host, signal: new AbortController().signal };
-		expect(await query(again, "findings.count")({ projectId: "p1" })).toMatchObject({
-			count: visible.length - 1,
-			remembered: true,
-		});
+		const remembered = async () =>
+			(await query(again, "findings.count")({ projectId: "p1" })) as FindingsCountResult;
+		for (let tries = 0; (await remembered()).count !== visible.length - 1 && tries < 100; tries++) {
+			await Bun.sleep(10);
+		}
+		expect(await remembered()).toMatchObject({ count: visible.length - 1, remembered: true });
 		expect(fake.sessionsRootReads).toBe(reads);
 		expect(readdirSync(fake.host.dataDir)).toContain("findings-tally.json");
 		await expect(Promise.resolve(overview({ scope: { kind: "nope" } }))).rejects.toThrow(

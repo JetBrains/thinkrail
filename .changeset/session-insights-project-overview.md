@@ -10,6 +10,6 @@ per-day series — straight from the session summaries, and, once every session 
 three findings with the severity tally, the three most touched files with the first suggested action,
 the most frequent step between two activities, how often a failed call recovers within three steps, and
 the default A/B comparison by model. `findings.count { projectId }` answers a project's visible findings
-and their most severe tone without ever reading a session: from the per-session facts already built,
+and their most severe tone without ever building a session's facts: from the per-session facts already built,
 else from the tally the last complete findings answer remembered (numbers only) in the embedder's data
 folder.

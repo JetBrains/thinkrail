@@ -790,14 +790,20 @@ post-export secret check, redaction, and the provenance of every figure it repor
   no side effect) it tallies the visible findings from them (without the worked diffs, which re-read
   arguments); otherwise it answers the tally remembered in `findings-tally.json` (`JsonStore`: per project
   the visible total, its count per severity and when it was computed — numbers only, so the cache still
-  holds no message text; the fifty most recent projects), and zero with `at: null` before any. Keeping
-  the digests on disk instead was rejected by the user: it would store redacted error lines and prompt
-  excerpts. Every complete answer over a project refreshes its tally — `findings.list` and
+  holds no message text; the fifty most recent projects), and zero with `at: null` before any — a
+  count from the last read rather than a read the badge would start on every launch (*Digests stay in
+  memory*). Every complete answer over a project refreshes its tally — `findings.list` and
   `session.overview`'s findings when their scope is a project, `project.overview`'s heavy part, a warm
   `findings.count` —; an unchanged tally is rewritten only once it is fifteen minutes old, so a polled
   badge does not write every minute. A hide recomputes each remembered project whose digests are
   complete; a cold one keeps its tally until its next complete answer, since its numbers cannot tell
   whether the hidden finding was among them.
+- **Digests stay in memory** (user decision 2026-11-30). Keeping them on disk, so a launch would not read
+  every session again before the project Overview's digest cards and a warm badge, was considered and
+  rejected by the user: a digest holds redacted error lines and prompt excerpts, and the cache keeps no
+  message text (*Invariants*). The price, measured on a real 795 MB / 153-session project: about 5.2 s of
+  background reading per launch, cold; about 0 ms warm; the largest event-loop gap 15 ms. Meanwhile the
+  Overview shows its summary cards and the badge its remembered tally.
 - **`/insights` is a text report over the same queries, nothing of its own** (S11). The command builds
   the list, `stats.usage` and `findings.list` for a scope — sessions whose header `cwd` is pi's current
   folder (resolved; case-folded on Windows), or every folder with `--all`, each folder a list "project"

@@ -23,6 +23,7 @@ import {
 	INSIGHTS_SESSIONS,
 	PLAN_SESSIONS,
 	PLANTED_SECRET,
+	RECENT_SESSION,
 	REPEAT_SESSION,
 	SEQUENCE_MODELS,
 	SEQUENCE_SESSIONS,
@@ -32,6 +33,7 @@ import {
 	seedExternalCwdSessions,
 	seedInsightsSessions,
 	seedPlanSessions,
+	seedRecentSession,
 	seedRepeatSession,
 	seedSequenceSessions,
 	seedStatsSessions,
@@ -42,6 +44,7 @@ import {
 } from "./fixtures/sessions";
 import { E2eWire } from "./fixtures/wire";
 
+const INSIGHTS = "session-insights";
 const PANEL_COMMAND = "command:view.extension.session-insights.sessions";
 const EXTENSION_TAB = '[data-testid="editor-tab"][data-kind="extension"]';
 
@@ -90,11 +93,8 @@ async function expectListed(panel: Locator, rows: readonly string[]): Promise<vo
 	}).toPass({ timeout: 15_000 });
 }
 
-/** Opens the hub from the palette, which lands on the Overview, then shows Sessions and waits for exactly `rows` there. */
-async function openInsightsPanel(
-	page: Page,
-	{ rows }: { rows: readonly string[] },
-): Promise<Locator> {
+/** Opens the hub from the palette and checks that it lands on the Overview. */
+async function openHub(page: Page): Promise<Locator> {
 	await pressPlatformShortcut(page, "k");
 	const palette = page.getByTestId("search-palette");
 	await expect(palette).toBeVisible();
@@ -106,6 +106,15 @@ async function openInsightsPanel(
 	await expect(hubTab(page)).toHaveAttribute("data-active", "true");
 	const panel = page.getByTestId("session-insights-panel");
 	await expect(panel.getByTestId("hub-nav-overview")).toHaveAttribute("aria-current", "page");
+	return panel;
+}
+
+/** Opens the hub from the palette, which lands on the Overview, then shows Sessions and waits for exactly `rows` there. */
+async function openInsightsPanel(
+	page: Page,
+	{ rows }: { rows: readonly string[] },
+): Promise<Locator> {
+	const panel = await openHub(page);
 	await showProject(panel, "sessions");
 	await expectListed(panel, rows);
 	return panel;
@@ -272,8 +281,88 @@ async function setInsightsEnabled(page: Page, enabled: boolean): Promise<void> {
 	await closeSettings(page);
 }
 
-test.beforeEach(() => {
-	rmSync(join(E2E_DATA_DIR, "extensions", "session-insights"), { recursive: true, force: true });
+interface FindingsCountAnswer {
+	count: number;
+	tone: string;
+	remembered: boolean;
+	at: number | null;
+}
+
+interface InsightsWire {
+	/** Every `findings.count` answer the page received, in order. */
+	readonly counts: FindingsCountAnswer[];
+	/** While set, a `project.overview` answer says the scope's sessions are still being read. */
+	reading: boolean;
+}
+
+interface WireFrame {
+	id?: string;
+	method?: string;
+	ok?: boolean;
+	params?: { extension?: unknown; method?: unknown };
+	result?: Record<string, unknown> & { digests?: { ready: number; total: number } };
+}
+
+function wireFrame(message: string | Buffer): WireFrame | null {
+	try {
+		return JSON.parse(typeof message === "string" ? message : message.toString()) as WireFrame;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * Routes the page's wire, before the page loads: it records the `findings.count` answers and, while
+ * `reading` is set, turns a complete `project.overview` answer into what a host still reading the scope's
+ * sessions sends — no heavy part, one session short. The fixtures are small enough that the host reads
+ * them within its first answer's budget, so the Overview's "Loading…" would otherwise never show.
+ */
+async function routeInsightsWire(page: Page): Promise<InsightsWire> {
+	const wire: InsightsWire = { counts: [], reading: false };
+	const asked = new Map<string, unknown>();
+	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
+		const server = browser.connectToServer();
+		browser.onMessage((message) => {
+			const frame = wireFrame(message);
+			if (frame?.id && frame.method === "extension.query" && frame.params?.extension === INSIGHTS)
+				asked.set(frame.id, frame.params.method);
+			server.send(message);
+		});
+		server.onMessage((message) => {
+			const frame = wireFrame(message);
+			const method = frame?.id ? asked.get(frame.id) : undefined;
+			if (frame?.id) asked.delete(frame.id);
+			const result = frame?.ok ? frame.result : undefined;
+			if (method === "findings.count" && result)
+				wire.counts.push(result as unknown as FindingsCountAnswer);
+			if (method === "project.overview" && wire.reading && result?.heavy && result.digests) {
+				const digests = { ...result.digests, ready: Math.max(0, result.digests.total - 1) };
+				browser.send(JSON.stringify({ ...frame, result: { ...result, heavy: null, digests } }));
+				return;
+			}
+			browser.send(message);
+		});
+	});
+	return wire;
+}
+
+/**
+ * Switches Insights off over the host wire, clears its data folder and switches it back on: the next query
+ * builds a fresh table, so no index, digest or remembered tally of an earlier test counts in this one.
+ */
+test.beforeEach(async () => {
+	const wire = await E2eWire.connect();
+	try {
+		const { disabledExtensions } = await wire.request("settings.update", { config: {} });
+		const others = disabledExtensions.filter((name) => name !== INSIGHTS);
+		await wire.request("settings.update", {
+			config: { disabledExtensions: [...others, INSIGHTS] },
+		});
+		rmSync(join(E2E_DATA_DIR, "extensions", INSIGHTS), { recursive: true, force: true });
+		await wire.request("settings.update", { config: { disabledExtensions: others } });
+	} finally {
+		wire.close();
+	}
 });
 
 test.afterEach(async ({ page }) => {
@@ -497,6 +586,177 @@ test("on Project Home the palette finds Insights by what it shows, enters the pr
 	await expect(defaultWorkspaceRow(page)).toHaveAttribute("data-active", "true");
 	await expect(hubTab(page)).toBeVisible();
 	await expect(page.getByTestId("session-insights-panel")).toBeVisible();
+});
+
+const OVERVIEW_SHOTS = "session-insights/project-overview";
+const OVERVIEW_ROWS = [
+	RECENT_SESSION.id,
+	STATS_SESSIONS.bridge.id,
+	STATS_SESSIONS.second.id,
+	STATS_SESSIONS.first.id,
+];
+const HEAVY_CARDS = ["findings", "hotspots", "patterns", "ab"] as const;
+const CARD_VIEWS = ["findings", "sessions", "usage", "hotspots", "sequences", "ab"] as const;
+
+/** Refreshes the hub until its Overview's recent sessions are exactly `rows`, newest first, from an index that is ready. */
+async function expectRecent(panel: Locator, rows: readonly string[]): Promise<void> {
+	const recent = panel.getByTestId("project-overview-session");
+	let attempt = 0;
+	await expect(async () => {
+		if (attempt++ > 0) await panel.getByTestId("session-insights-refresh").click();
+		await expect(panel.getByTestId("session-insights-index")).toHaveAttribute(
+			"data-phase",
+			"ready",
+			{ timeout: 1_000 },
+		);
+		await expect(recent).toHaveCount(rows.length, { timeout: 1_000 });
+		expect(
+			await recent.evaluateAll((items) =>
+				items.map((item) => item.getAttribute("data-session-id")),
+			),
+		).toEqual(rows);
+	}).toPass({ timeout: 15_000 });
+}
+
+test("the hub lands on a project Overview whose recent sessions and usage show at once, whose other cards fill in once the sessions are read, and whose every card leads to its view", async ({
+	page,
+}) => {
+	const wire = await routeInsightsWire(page);
+	wire.reading = true;
+	await page.setViewportSize({ width: 1920, height: 1080 });
+	await openFixtureProject(page);
+	const workspace = await defaultWorkspace();
+	seedStatsSessions(workspace);
+	seedRecentSession(workspace);
+	await enterDefaultWorkspace(page);
+	await expect(restoredChatTab(page, RECENT_SESSION.id)).toBeVisible();
+	const panel = await openHub(page);
+	await expect(panel.getByTestId("hub-crumbs").locator("li")).toHaveText([
+		"sample-project",
+		"Overview",
+	]);
+	await expectRecent(panel, OVERVIEW_ROWS);
+
+	const overview = panel.getByTestId("project-overview");
+	await expect(overview).toHaveAttribute("data-heavy", "false");
+	const recent = overview.getByTestId("project-overview-recent");
+	const newest = recent.getByTestId("project-overview-session").first();
+	await expect(newest.getByTestId("project-overview-open-session")).toContainText(
+		RECENT_SESSION.title,
+	);
+	await expect(newest.getByTestId("project-overview-session-cost")).toHaveText("$0.12");
+	const usage = overview.getByTestId("project-overview-usage");
+	const headline = usage.getByTestId("project-overview-usage-headline");
+	await expect(headline).toHaveText("$0.12last 30 days · 1 session · 5K tokens");
+	await expect(usage.getByTestId("project-overview-usage-day")).toHaveCount(1);
+	await expect(usage.getByTestId("project-overview-usage-total")).toContainText(
+		/^All time: \$[\d.]+ · 4 sessions · [\d.]+K tokens/,
+	);
+	for (const card of HEAVY_CARDS)
+		await expect(
+			overview.getByTestId(`project-overview-${card}`).getByTestId("project-overview-reading"),
+		).toHaveText("Loading… 3 of 4 sessions");
+	await expect(overview.getByTestId("project-overview-status")).toHaveText(
+		"Loading… 3 of 4 sessions",
+	);
+	await shot(panel, OVERVIEW_SHOTS, "loading");
+
+	wire.reading = false;
+	await expect(overview).toHaveAttribute("data-heavy", "true", { timeout: 10_000 });
+	await expect(overview.getByTestId("project-overview-reading")).toHaveCount(0);
+	await expect(overview.getByTestId("project-overview-status")).toHaveText("");
+	const findings = overview.getByTestId("project-overview-findings");
+	await expect(findings.getByTestId("project-overview-finding")).toHaveCount(3);
+	const failing = findings.locator(
+		'[data-testid="project-overview-finding"][data-rule="commandFailing"]',
+	);
+	await expect(failing).toContainText("“bun run lint” fails systematically");
+	const hotspots = overview.getByTestId("project-overview-hotspots");
+	const parser = hotspots.getByTestId("project-overview-hotspot").first();
+	await expect(parser).toHaveAttribute("data-path", "src/parser.ts");
+	await expect(parser.getByTestId("project-overview-hotspot-touches")).toHaveText("12");
+	await expect(parser.getByTestId("project-overview-hotspot-rework")).toBeVisible();
+	await expect(hotspots.getByTestId("project-overview-top-action")).toHaveAttribute(
+		"data-action",
+		"split",
+	);
+	const patterns = overview.getByTestId("project-overview-patterns");
+	await expect(patterns.getByTestId("project-overview-transition")).toContainText(
+		/^Most frequent step: .+ → .+, \d+% of what follows/,
+	);
+	await expect(patterns.getByTestId("project-overview-recovery")).toContainText(
+		/^After a failed call: \d+% recover within 3 steps/,
+	);
+	const ab = overview.getByTestId("project-overview-ab");
+	await expect(ab.getByTestId("project-overview-ab-slices")).toHaveText(
+		"anthropic/claude-sonnet-4-5 (A, 3) vs claude-bridge/claude-sonnet-4-5 (B, 1)",
+	);
+	await expect(ab.getByTestId("project-overview-ab-verdict")).toHaveCount(2);
+	await shot(panel, OVERVIEW_SHOTS, "ready");
+
+	await headline.hover();
+	const figure = page
+		.locator('[data-testid="session-insights-figure"][data-metric="cost"]')
+		.first();
+	await expect(figure).toContainText("Counted by each session's start day");
+	await shot(page, OVERVIEW_SHOTS, "usage-start-day");
+	await moveAwayTo(page, recent);
+	await expect(figure).toBeHidden();
+
+	for (const view of CARD_VIEWS) {
+		await overview.getByTestId(`project-overview-link-${view}`).click();
+		await expect(panel.getByTestId(`hub-nav-${view}`)).toHaveAttribute("aria-current", "page");
+		await showProject(panel, "overview");
+		await expect(overview).toHaveAttribute("data-heavy", "true");
+	}
+
+	await failing.getByTestId("project-overview-finding-sessions").click();
+	await expect(panel.getByTestId("hub-nav-sessions")).toHaveAttribute("aria-current", "page");
+	await expect(panel.getByTestId("session-insights-filter")).toContainText(
+		"“bun run lint” fails systematically · 2 sessions",
+	);
+	await expect(panel.getByTestId("session-insights-row")).toHaveCount(2);
+	await panel.getByTestId("session-insights-filter-clear").click();
+	await expect(panel.getByTestId("session-insights-row")).toHaveCount(4);
+
+	await showProject(panel, "overview");
+	await recent
+		.locator(
+			`[data-testid="project-overview-session"][data-session-id="${STATS_SESSIONS.second.id}"]`,
+		)
+		.getByTestId("project-overview-open-session")
+		.click();
+	await expectShown(panel, STATS_SESSIONS.second.id);
+	await expect(openSession(panel, STATS_SESSIONS.second.id)).toHaveText(
+		STATS_SESSIONS.second.title,
+	);
+});
+
+test("the Overview of a project without sessions offers Show all projects, which shows every project's cards", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	seedExternalCwdSessions();
+	await enterDefaultWorkspace(page);
+	const panel = await openHub(page);
+	const empty = panel.getByTestId("project-overview-empty");
+	await expect(empty).toContainText("No sessions in this project yet.");
+	await expect(panel.getByTestId("project-overview")).toHaveCount(0);
+	await shot(panel, OVERVIEW_SHOTS, "empty");
+
+	await empty.getByRole("button", { name: "Show all projects" }).click();
+	await expect(panel.getByTestId("session-insights-scope-all")).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	await expect(panel.getByTestId("hub-crumbs").locator("li")).toHaveText([
+		"All projects",
+		"Overview",
+	]);
+	const recent = panel.getByTestId("project-overview-session");
+	await expect(recent).toHaveCount(2);
+	await expect(recent.first()).toContainText("update dependency pins");
+	await expect(panel.getByTestId("project-overview")).toHaveAttribute("data-heavy", "true");
 });
 
 const ENTRY_SHOTS = "session-insights/entry-points";
@@ -762,6 +1022,125 @@ test("while Insights is off, no chat link, menu, rail icon or chord offers it, a
 	await page.keyboard.press("Escape");
 	await page.keyboard.press("Control+Alt+KeyI");
 	await expect(hubTab(page)).toHaveAttribute("data-active", "true");
+});
+
+const BADGE_SHOTS = "session-insights/badge";
+
+function findingsToLookAt(count: number): string {
+	return `${count} finding${count === 1 ? "" : "s"} to look at`;
+}
+
+test("the project's findings count shows on the rail icon, the chat link and its tab menu once the hub has read the project, drops at once on Hide, outlasts a reload and a restart of Insights, and never shows for a chat without a project", async ({
+	page,
+}) => {
+	const wire = await routeInsightsWire(page);
+	await page.setViewportSize({ width: 1920, height: 1080 });
+	await openFixtureProject(page);
+	const workspace = await defaultWorkspace();
+	seedStatsSessions(workspace);
+	await enterDefaultWorkspace(page);
+	const chatTab = restoredChatTab(page, STATS_SESSIONS.bridge.id);
+	await expect(chatTab).toBeVisible();
+	const icon = page.getByTestId("left-layout-rail").getByTestId(RAIL_ICON);
+	const railPill = icon.getByTestId("extension-rail-badge");
+	const link = page.getByTestId("chat-toolbar").getByTestId("chat-header-link");
+	const linkPill = link.getByTestId("chat-header-link-badge");
+	await expect.poll(() => wire.counts.length).toBeGreaterThan(0);
+	for (const answer of wire.counts)
+		expect(answer).toMatchObject({ count: 0, remembered: false, at: null });
+	await expect(icon).toHaveAccessibleName("Insights");
+	await expect(railPill).toHaveCount(0);
+	await expect(link).toHaveText("Insights");
+	await expect(linkPill).toHaveCount(0);
+
+	await icon.click();
+	await expect(hubTab(page)).toHaveAttribute("data-active", "true");
+	const panel = page.getByTestId("session-insights-panel");
+	await expect(panel.getByTestId("hub-nav-overview")).toHaveAttribute("aria-current", "page");
+	await expect(panel.getByTestId("project-overview")).toHaveAttribute("data-heavy", "true", {
+		timeout: 10_000,
+	});
+	const navBadge = panel.getByTestId("hub-nav-findings").getByTestId("hub-findings-badge");
+	const navCount = navBadge.locator('[aria-hidden="true"]');
+	await expect(navCount).toHaveText(/^\d+$/);
+	const total = Number(await navCount.textContent());
+	expect(total).toBeGreaterThan(1);
+	const tone = await navBadge.getAttribute("data-severity");
+	await expect(railPill).toHaveText(String(total));
+	await expect(railPill).toHaveAttribute("data-tone", tone ?? "");
+	await expect(icon).toHaveAccessibleName(`Insights · ${findingsToLookAt(total)}`);
+	await shot(page.getByTestId("left-layout-rail"), BADGE_SHOTS, "rail");
+
+	await chatTab.click();
+	await expect(linkPill).toHaveText(String(total));
+	await expect(linkPill).toHaveAttribute("data-tone", tone ?? "");
+	await expect(link).toHaveText(`Insights${total}`);
+	await expect(link).toHaveAccessibleName(`Insights · ${findingsToLookAt(total)}`);
+	await link.getByTestId("chat-header-link-badge").hover();
+	await expect(page.getByRole("tooltip")).toHaveText(`Insights · ${findingsToLookAt(total)}`);
+	await shot(page.getByTestId("chat-toolbar"), BADGE_SHOTS, "chat-header");
+	await chatTab.click({ button: "right" });
+	const action = page.getByTestId("tab-chat-action");
+	await expect(action.getByTestId("tab-chat-action-badge")).toHaveText(String(total));
+	await expect(action).toHaveText(`Open in Insights${total}`);
+	await expect(action).toHaveAccessibleName(`Open in Insights · ${findingsToLookAt(total)}`);
+	await shot(page, BADGE_SHOTS, "tab-menu");
+	await page.keyboard.press("Escape");
+	await expect(action).toHaveCount(0);
+
+	await hubTab(page).click();
+	await showProject(panel, "findings");
+	await panel
+		.locator('[data-testid="finding-card"][data-rule="rework"]')
+		.getByTestId("finding-hide")
+		.click();
+	const left = String(total - 1);
+	await expect(navCount).toHaveText(left);
+	await expect(railPill).toHaveText(left);
+	await expect(icon).toHaveAccessibleName(`Insights · ${findingsToLookAt(total - 1)}`);
+	await chatTab.click();
+	await expect(linkPill).toHaveText(left);
+
+	await hubTab(page).getByTestId("editor-tab-close").click();
+	await expect(hubTab(page)).toHaveCount(0);
+	await pressPlatformShortcut(page, "Shift+F12");
+	await expect(page.getByTestId("left-stack")).toBeVisible();
+	await page.reload();
+	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+	await expect(chatTab).toHaveAttribute("data-active", "true");
+	await expect(railPill).toHaveText(left);
+	await expect(linkPill).toHaveText(left);
+	await expect(hubTab(page)).toHaveCount(0);
+
+	await seedProjectlessChat(page, "plan the offsite");
+	const chatRow = page.getByTestId("chat-item");
+	await chatRow.click();
+	await expect(chatRow).toHaveAttribute("data-active", "true");
+	await expect(link).toHaveText("Insights");
+	await expect(link).toHaveAccessibleName("Insights");
+	await expect(icon).toHaveAccessibleName("Insights");
+	await expect(railPill).toHaveCount(0);
+	await chatRow.getByTestId("chat-menu").click();
+	await expect(page.getByTestId("chat-row-action")).toHaveText("Open in Insights");
+	await page.keyboard.press("Escape");
+	await defaultWorkspaceRow(page).click();
+	await expect(railPill).toHaveText(left);
+
+	await setInsightsEnabled(page, false);
+	await expect(icon).toHaveCount(0);
+	await expect(link).toHaveCount(0);
+	await expect(page.getByTestId("extension-rail-badge")).toHaveCount(0);
+	await expect(page.getByTestId("chat-header-link-badge")).toHaveCount(0);
+	await setInsightsEnabled(page, true);
+	const asked = wire.counts.length;
+	await page.reload();
+	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+	await expect(railPill).toHaveText(left);
+	await expect(linkPill).toHaveText(left);
+	await expect(hubTab(page)).toHaveCount(0);
+	expect(wire.counts.slice(asked)).toContainEqual(
+		expect.objectContaining({ count: total - 1, remembered: true }),
+	);
 });
 
 test("a session's analysis traces its calls on a shared axis, explains a failing call and opens the chat at it", async ({
@@ -1779,6 +2158,7 @@ test("labels filter the list and cut the comparison; exports write a masked page
 });
 
 const PROJECT_VIEWS = [
+	["overview", "Overview"],
 	["sessions", "Sessions"],
 	["findings", "What to do"],
 	["usage", "Usage and cost"],

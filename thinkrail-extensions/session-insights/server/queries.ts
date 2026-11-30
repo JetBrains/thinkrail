@@ -679,7 +679,9 @@ export function sessionInsightsQueries(
 	const hideFinding: ExtensionQuery = async (params): Promise<FindingsHideResult> => {
 		const parsed = parseFindingsHideParams(params);
 		const hidden = await setFindingHidden(jsonStore(), parsed);
-		await refreshFindingsTallies(jsonStore(), projectInput);
+		void refreshFindingsTallies(jsonStore(), projectInput, signal).catch((error) => {
+			if (!signal.aborted) host.log.warn("findings tally refresh failed", error);
+		});
 		return { apiVersion: SESSION_INSIGHTS_API_VERSION, hidden };
 	};
 
