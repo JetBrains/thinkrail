@@ -33,7 +33,7 @@ import { useKeybindingKeys } from "./keybindingState";
 import {
 	AuxiliaryRailActionButton,
 	type AuxiliaryRailControlProps,
-	type AuxiliaryRailFooterItem,
+	type AuxiliaryRailItem,
 	type ChatTabActions,
 } from "./layout";
 import { renderShortcutsRailButton } from "./ShortcutsDialog";
@@ -201,20 +201,22 @@ function ExtensionRailButton({
 	);
 }
 
-const SHORTCUTS_FOOTER: AuxiliaryRailFooterItem = {
+const SHORTCUTS_FOOTER: AuxiliaryRailItem = {
 	key: "shortcuts",
 	render: renderShortcutsRailButton,
 };
 
-export function railFooterItems(
+/** The extension panels' icons after the tools, then the keyboard icon in the footer. */
+export function leftRailItems(
 	panels: readonly RegisteredPanel[],
 	placeable: boolean,
-): AuxiliaryRailFooterItem[] {
+): AuxiliaryRailItem[] {
 	const railed = placeable ? panels.filter((panel) => panel.declaration.rail !== undefined) : [];
 	return [
 		...railed.map(
-			(panel): AuxiliaryRailFooterItem => ({
+			(panel): AuxiliaryRailItem => ({
 				key: `extension:${panel.extension}.${panel.panel}`,
+				placement: "top",
 				render: (control) => <ExtensionRailButton panel={panel} control={control} />,
 			}),
 		),
@@ -222,10 +224,10 @@ export function railFooterItems(
 	];
 }
 
-export function useLeftRailFooter(): readonly AuxiliaryRailFooterItem[] {
+export function useLeftRailItems(): readonly AuxiliaryRailItem[] {
 	const panels = useOpenableExtensionPanels();
 	const placeable = useAppStore(
 		(state) => state.activeWorkspaceId !== null || selectContextRepoProject(state) !== null,
 	);
-	return useMemo(() => railFooterItems(panels, placeable), [panels, placeable]);
+	return useMemo(() => leftRailItems(panels, placeable), [panels, placeable]);
 }

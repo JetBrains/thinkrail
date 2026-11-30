@@ -91,7 +91,7 @@ import {
 } from "./chatReconciliation";
 import { releaseClosedTab } from "./closedTab";
 import { ExtensionPanelBody, useExtensionChatPane } from "./ExtensionPanelBody";
-import { useChatActions, useChatTabActions, useLeftRailFooter } from "./extensionEntryPoints";
+import { useChatActions, useChatTabActions, useLeftRailItems } from "./extensionEntryPoints";
 import { useResolvedKeybindings } from "./keybindingState";
 import {
 	collectAllGroups,
@@ -455,7 +455,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 	const chipShortcuts = useMemo(() => suggestionShortcuts(keybindings), [keybindings]);
 	const chatActions = useChatActions();
 	const chatTabActions = useChatTabActions(workspaceId, chatActions);
-	const railFooter = useLeftRailFooter();
+	const railItems = useLeftRailItems();
 	const requestRenameChat = useCallback(
 		(sessionId: string, titleInput: string, currentTitle: string) => {
 			const prepared = prepareChatTitle(titleInput);
@@ -1042,7 +1042,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 				{...(focusRequest ? { focusRequest } : {})}
 				registerTabCommands={registerTabCommands}
 				chromeShortcuts={chromeShortcuts}
-				leftRailFooter={railFooter}
+				leftRailItems={railItems}
 				renderTabBody={renderTabBody}
 				renderTabAdornment={renderTabAdornment}
 				renderToolBody={renderToolBody}

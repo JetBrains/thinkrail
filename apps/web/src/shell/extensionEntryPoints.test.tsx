@@ -17,9 +17,9 @@ import {
 import * as chordActions from "./chordActions";
 import {
 	chatActionsOf,
+	leftRailItems,
 	moveChatPaneToTab,
 	openExtensionPanelForChat,
-	railFooterItems,
 } from "./extensionEntryPoints";
 import {
 	currentOpenableExtensionPanels,
@@ -397,19 +397,21 @@ describe("a chat panel beside its chat", () => {
 });
 
 describe("the rail", () => {
-	test("an icon for each openable panel with a rail, wherever it can open, above the keyboard icon", () => {
+	test("an icon after the tools for each openable panel with a rail, wherever it can open; the keyboard icon stays in the footer", () => {
 		const keys = (panels: readonly RegisteredPanel[], placeable = true) =>
-			railFooterItems(panels, placeable).map(({ key }) => key);
-		expect(keys(openable())).toEqual(["extension:insights.list", "shortcuts"]);
-		expect(keys(openable(), false)).toEqual(["shortcuts"]);
-		expect(keys(openable({ disabled: ["insights"] }))).toEqual(["shortcuts"]);
-		expect(keys(openable({ protocolVersion: null }))).toEqual(["shortcuts"]);
+			leftRailItems(panels, placeable).map(
+				({ key, placement }) => `${placement ?? "footer"}:${key}`,
+			);
+		expect(keys(openable())).toEqual(["top:extension:insights.list", "footer:shortcuts"]);
+		expect(keys(openable(), false)).toEqual(["footer:shortcuts"]);
+		expect(keys(openable({ disabled: ["insights"] }))).toEqual(["footer:shortcuts"]);
+		expect(keys(openable({ protocolVersion: null }))).toEqual(["footer:shortcuts"]);
 	});
 
 	test("Session insights' icon is named and labelled like the panel, with the chord in its tooltip", () => {
 		const sessions = findExtensionPanel("session-insights", "sessions");
 		if (!sessions) throw new Error("session insights declares no session list");
-		const [item] = railFooterItems([sessions], true);
+		const [item] = leftRailItems([sessions], true);
 		const html = renderToStaticMarkup(
 			<TooltipProvider>{item?.render({ tabIndex: 0, onFocus: () => {} })}</TooltipProvider>,
 		);

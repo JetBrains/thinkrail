@@ -17,7 +17,7 @@ import {
 	useState,
 } from "react";
 import { type LayoutAttention, readLayoutNavigationClock, tupleKey } from "../../lib";
-import type { AuxiliaryRailFooterItem } from "./AuxiliaryRail";
+import type { AuxiliaryRailItem } from "./AuxiliaryRail";
 import type { AuxiliaryRailEntry } from "./auxiliaryPresentation";
 import {
 	type CenterSplitDirection,
@@ -98,7 +98,7 @@ export interface WorkbenchProps {
 	) => void;
 	onGestureCanceled?: () => void;
 	chromeShortcuts?: WorkbenchChromeShortcuts;
-	leftRailFooter?: readonly AuxiliaryRailFooterItem[];
+	leftRailItems?: readonly AuxiliaryRailItem[];
 }
 
 export interface WorkbenchChromeShortcuts {
