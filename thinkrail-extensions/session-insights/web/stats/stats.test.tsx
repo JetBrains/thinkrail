@@ -237,6 +237,7 @@ describe("findings", () => {
 				host={host}
 				scopeKind="project"
 				attempt={0}
+				indexed
 				section="findings"
 				actions={{ onShowSessions: noop, onOpenSession: noop, onOpenFile: noop }}
 				findings={findings}
@@ -253,6 +254,7 @@ describe("findings", () => {
 				host={host}
 				scopeKind="project"
 				attempt={0}
+				indexed
 				section="usage"
 				actions={{ onShowSessions: noop, onOpenSession: noop, onOpenFile: noop }}
 				findings={findings}

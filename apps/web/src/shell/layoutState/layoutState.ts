@@ -590,9 +590,15 @@ function persistCurrentLayout(): void {
 	}
 }
 
+function flushPendingPanelViews(): void {
+	if (pendingPanelViewPersist !== null) persistCurrentLayout();
+}
+
 function startPersistence(): void {
 	if (stopPersistence) return;
-	stopPersistence = useAppStore.subscribe((state, previous) => {
+	const target = typeof window === "undefined" ? null : window;
+	target?.addEventListener("pagehide", flushPendingPanelViews);
+	const unsubscribe = useAppStore.subscribe((state, previous) => {
 		if (
 			state.workbenchFrame === previous.workbenchFrame &&
 			state.workspaceViewsByWorkspace === previous.workspaceViewsByWorkspace &&
@@ -610,6 +616,10 @@ function startPersistence(): void {
 		}
 		persistCurrentLayout();
 	});
+	stopPersistence = () => {
+		unsubscribe();
+		target?.removeEventListener("pagehide", flushPendingPanelViews);
+	};
 }
 
 async function loadPersistedLayout(): Promise<LocalLayoutStatePayload | undefined> {

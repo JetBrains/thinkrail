@@ -270,6 +270,7 @@ export function HubNav({
 										size="s"
 										label={t("sessionInsights.hub.close", { name })}
 										data-testid="hub-nav-close"
+										data-session-id={item.sessionId}
 										onClick={() => onAction({ type: "closeSession", sessionId: item.sessionId })}
 									/>
 								</span>
@@ -330,6 +331,8 @@ export function HubNav({
 									size="s"
 									label={t("sessionInsights.hub.close", { name })}
 									data-testid="hub-nav-close"
+									data-a={item.a}
+									data-b={item.b}
 									onClick={() => onAction({ type: "closeComparison", a: item.a, b: item.b })}
 								/>
 							</li>

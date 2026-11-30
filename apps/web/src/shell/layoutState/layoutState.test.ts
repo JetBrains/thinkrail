@@ -613,6 +613,45 @@ describe("frontend-local layout state", () => {
 		expect(useAppStore.getState().panelViewStatesByWorkspace).toEqual({});
 	});
 
+	test("leaving the page writes a panel view still waiting for its coalesced save", async () => {
+		const page = new EventTarget();
+		const globals = globalThis as { window?: unknown };
+		const previous = globals.window;
+		globals.window = page;
+		try {
+			const local = new MemoryStorage();
+			const session = new MemoryStorage();
+			session.setItem("thinkrail:layout-surface-id", "surface-a");
+			setLayoutStateStorageForTests({ local, session }, endpoint);
+			const initial = await ensureWorkspaceLayoutState("workspace");
+			if (initial.center.kind !== "group") throw new Error("expected a single center group");
+			const hub = {
+				kind: "extension",
+				id: "ws:extension:hub",
+				name: "",
+				extension: "insights",
+				panel: "sessions",
+				titleKey: "common.retry",
+				params: {},
+			} as const;
+			const opened = openCenterTab(initial, hub, initial.center.id, "keep");
+			if (!("document" in opened)) throw new Error(opened.reason);
+			await commitWorkspaceLayout("workspace", opened.document);
+			useAppStore
+				.getState()
+				.savePanelViewState("workspace", layoutResourceIdentity(hub), { route: "s1" });
+			const key = localLayoutStorageKey(endpoint, "surface-a");
+			expect(local.getItem(key)).not.toContain("panelViewsByWorkspace");
+
+			page.dispatchEvent(new Event("pagehide"));
+
+			expect(local.getItem(key)).toContain('"route":"s1"');
+		} finally {
+			resetLayoutStateForTests();
+			globals.window = previous;
+		}
+	});
+
 	test("reload restores the same surface without another host read", async () => {
 		const local = new MemoryStorage();
 		const session = new MemoryStorage();

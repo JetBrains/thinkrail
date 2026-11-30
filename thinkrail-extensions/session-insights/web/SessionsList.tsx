@@ -114,6 +114,14 @@ export function useSessionsList(
 	};
 }
 
+/**
+ * The list's fresh answer for its scope and latest *Refresh* has come, so a query asked now reads the
+ * index that answer revalidated rather than the one before it.
+ */
+export function indexAnswered(view: ListView, busy: boolean): boolean {
+	return view.kind !== "loading" && !busy;
+}
+
 export function IndexStatus({ state }: { state: IndexState }) {
 	const t = useT();
 	const locale = localeOf(t);

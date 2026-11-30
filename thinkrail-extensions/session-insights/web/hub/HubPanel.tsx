@@ -31,6 +31,7 @@ import { LabelsButton } from "../labels/LabelsEditor";
 import { hostServesThisVersion, listScope, openSession, type ScopeKind } from "../load";
 import {
 	IndexStatus,
+	indexAnswered,
 	LabelFilter,
 	type ListSelection,
 	type SessionFilter,
@@ -205,9 +206,10 @@ export default function HubPanel({ host }: PanelProps) {
 		view.search,
 		enabled && (searching || view.results),
 	);
-	const findings = useFindings(host, scopeKind, attempt, enabled);
-	const labels = useLabels(host, null, enabled);
 	const { view: list, busy, refresh } = useSessionsList(host, scopeKind);
+	const indexed = enabled && indexAnswered(list, busy);
+	const findings = useFindings(host, scopeKind, attempt, indexed);
+	const labels = useLabels(host, null, enabled);
 	const keys = scopeKind === "all" ? ALL_FILTER_KEYS : FILTER_KEYS;
 	const links: HubLinks = {
 		session: (session, eventId) =>
@@ -490,6 +492,7 @@ export default function HubPanel({ host }: PanelProps) {
 			host={host}
 			scopeKind={scopeKind}
 			attempt={attempt}
+			indexed={indexed}
 			section={route.view}
 			findings={findings}
 			view={view.stats}
@@ -501,6 +504,7 @@ export default function HubPanel({ host }: PanelProps) {
 			host={host}
 			scopeKind={scopeKind}
 			attempt={attempt}
+			indexed={indexed}
 			onOpen={(day) => links.session({ sessionId: day.sessionId, name: sessionName(t, day) })}
 		/>
 	) : (

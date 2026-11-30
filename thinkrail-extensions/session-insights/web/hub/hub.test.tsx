@@ -519,9 +519,10 @@ describe("the hub panel", () => {
 		expect(markup).not.toContain('data-testid="session-insights-search"');
 	});
 
-	test("the navigation collapses into a menu below 720 px", () => {
-		expect(hubCollapsed(719)).toBe(true);
-		expect(hubCollapsed(720)).toBe(false);
+	test("the navigation collapses into a menu once the list beside it would scroll sideways", () => {
+		expect(hubCollapsed(955)).toBe(true);
+		expect(hubCollapsed(1099)).toBe(true);
+		expect(hubCollapsed(1100)).toBe(false);
 		expect(hubCollapsed(Number.POSITIVE_INFINITY)).toBe(false);
 	});
 });

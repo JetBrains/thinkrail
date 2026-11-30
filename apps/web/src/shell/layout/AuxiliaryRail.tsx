@@ -272,6 +272,7 @@ export function AuxiliaryRail({
 			{trailing}
 			{footerItems.length > 0 ? (
 				<div
+					data-testid="rail-footer"
 					className={cn(
 						"flex shrink-0 items-center gap-4",
 						horizontal ? "ml-auto" : "mt-auto flex-col",

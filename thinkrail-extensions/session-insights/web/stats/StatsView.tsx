@@ -143,6 +143,7 @@ export function StatsView({
 	host,
 	scopeKind,
 	attempt,
+	indexed,
 	section,
 	actions,
 	findings,
@@ -152,6 +153,8 @@ export function StatsView({
 	host: PanelHost;
 	scopeKind: ScopeKind;
 	attempt: number;
+	/** The list's fresh answer has come (`indexAnswered`): only then is the section's query asked. */
+	indexed: boolean;
 	section: InsightsSection;
 	actions: StatsActions;
 	/** The findings the hub asks for its badge, shown here too. */
@@ -165,26 +168,26 @@ export function StatsView({
 	const base = `${scopeKind}:${host.scope.projectId}:${attempt}:${retry}`;
 	const usage = usePolled(
 		`usage:${base}`,
-		section === "usage",
+		indexed && section === "usage",
 		(signal) => loadUsage(host, scope, signal),
 		stillReading,
 	);
 	const hotspots = usePolled(
 		`hotspots:${base}:${sort}`,
-		section === "hotspots",
+		indexed && section === "hotspots",
 		(signal) => loadHotspots(host, scope, sort, signal),
 		stillReading,
 	);
 	const sequences = usePolled(
 		`sequences:${base}`,
-		section === "sequences",
+		indexed && section === "sequences",
 		(signal) => loadSequences(host, scope, signal),
 		stillReading,
 	);
 	const compareKey = `${choice.by}\u0000${choice.a ?? ""}\u0000${choice.b ?? ""}`;
 	const compare = usePolled(
 		`compare:${base}:${compareKey}`,
-		section === "ab",
+		indexed && section === "ab",
 		(signal) => loadCompare(host, scope, choice, signal),
 		stillReading,
 	);

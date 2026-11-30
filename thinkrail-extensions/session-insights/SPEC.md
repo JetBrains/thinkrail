@@ -141,7 +141,9 @@ only through host-injected locators.
 - **Data.** `sessions.list` on mount and on every scope switch, re-polled every second while the index
   phase is not `ready` (rows already read show at once, the toolbar shows the phase with a `<progress>`),
   and on *Refresh*; the mount, a scope switch and *Refresh* ask `fresh: true`, so the host revalidates its
-  index at once instead of on its own schedule. States: loading, empty (this project offers *Show all projects*), coded error
+  index at once instead of on its own schedule. The findings, statistics and day queries wait for that
+  fresh answer (`indexAnswered`): asked beside it, they could read the index from before the revalidation
+  as `ready` and never be re-asked. States: loading, empty (this project offers *Show all projects*), coded error
   (`EXTENSION_DISABLED`, `UNKNOWN_EXTENSION_QUERY` → update notice, anything else → *Retry*), version
   notice.
 - **Tabs.** *Sessions · Days · Insights* (the extension's `Tabs`), opening on Sessions; the scope switch

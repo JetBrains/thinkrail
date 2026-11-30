@@ -32,7 +32,14 @@ describe("AuxiliaryRail", () => {
 		);
 		const order = [...html.matchAll(/data-testid="([^"]+)"/g)].map((match) => match[1]);
 
-		expect(order).toEqual(["left-layout-rail", "tool", "rail-separator", "insights", "shortcuts"]);
+		expect(order).toEqual([
+			"left-layout-rail",
+			"tool",
+			"rail-separator",
+			"insights",
+			"rail-footer",
+			"shortcuts",
+		]);
 		expect(html.indexOf('data-testid="shortcuts"')).toBeGreaterThan(html.indexOf("mt-auto"));
 		expect(html.indexOf('data-testid="insights"')).toBeLessThan(html.indexOf("mt-auto"));
 	});

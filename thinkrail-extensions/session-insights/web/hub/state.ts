@@ -10,8 +10,8 @@ export const MAX_COMPARISONS = 10;
 export const MAX_NAME = 120;
 /** The saved state stays under this many characters; the host persists up to 16 Ki per tab. */
 export const SAVE_BUDGET = 15 * 1024;
-/** Below this width the navigation collapses into a menu. */
-export const HUB_NARROW = 720;
+/** Below this width the navigation collapses into a menu: its 200 px plus the 900 px the list needs unscrolled. */
+export const HUB_NARROW = 1100;
 
 export type HubRoute =
 	| { kind: "project"; view: ProjectView }

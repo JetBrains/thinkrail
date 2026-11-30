@@ -7,7 +7,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { FigureDetails } from "./FigureCell";
 import { figure, listResult, PROJECTS, SOURCES, START, sessionRow } from "./fixtures.test";
 import type { HubLinks } from "./hub/intents";
-import { IndexStatus, type ListSelection, type ListView, SessionsBody } from "./SessionsList";
+import {
+	IndexStatus,
+	indexAnswered,
+	type ListSelection,
+	type ListView,
+	SessionsBody,
+} from "./SessionsList";
 import { rowKeyAction } from "./SessionsTable";
 import {
 	comparedPair,
@@ -125,6 +131,16 @@ describe("the session list's states", () => {
 		const done = status({ phase: "ready", indexed: 1, total: 1 });
 		expect(done).toContain('data-phase="ready"');
 		expect(done).not.toContain("<progress");
+	});
+
+	test("queries over the index wait for the list's fresh answer to the current scope and Refresh", () => {
+		expect(indexAnswered({ kind: "loading" }, false)).toBe(false);
+		expect(indexAnswered(ready([sessionRow("s1")]), true)).toBe(false);
+		expect(indexAnswered(ready([sessionRow("s1")]), false)).toBe(true);
+		expect(
+			indexAnswered(ready([], { state: { phase: "refreshing", indexed: 0, total: 2 } }), false),
+		).toBe(true);
+		expect(indexAnswered({ kind: "error", failure: "failed" }, false)).toBe(true);
 	});
 });
 
