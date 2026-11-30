@@ -9,7 +9,11 @@ export async function gitlabAuthStatus(): Promise<GitlabAuthStatus> {
 	return gitlabStatusFromProbe(result);
 }
 
-export function gitlabStatusFromProbe(result: { ok: boolean; out: string; err: string }): GitlabAuthStatus {
+export function gitlabStatusFromProbe(result: {
+	ok: boolean;
+	out: string;
+	err: string;
+}): GitlabAuthStatus {
 	return parseGlabAuthStatus(`${result.out}\n${result.err}`);
 }
 
