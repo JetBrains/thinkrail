@@ -48,8 +48,10 @@ the seam),
 exercise the bundled factories/skills (`extension.list` must report a tool for every registry extension
 whose descriptor composes parent factories — `hasParentExtensions` — so an extension entry the bundle
 cannot load — `pi-web-access`'s lazily imported `dist` included — fails) and queries (an extension whose
-catalog entry declares `apiVersion` must have a query probe here, and one with neither factories nor
-queries fails: session-insights' `sessions.list` over every scope, `fresh`, must reach a `ready` index
+catalog entry declares `apiVersion` must have a query probe here; a skills-only extension must have a
+named skill probe that verifies its command in the real session. An entry with none of these contributions
+fails. Tomato's probe requires its skill command, its extension-owned staged file, and no host-owned
+copy. Session-insights' `sessions.list` over every scope, `fresh`, must reach a `ready` index
 `state` whose rows list the probe's own chat within 30 s, so the bundled core builds its query table and
 parses a real pi session file in the artifact; its sessions root is the disposable agent directory),
 run **two scripted provider turns** — the fixture also registers a

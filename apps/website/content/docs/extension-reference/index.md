@@ -44,7 +44,7 @@ ThinkRail does not load, and the catalog does not list, a package whose `package
 <!-- guard: reserved-names -->
 ThinkRail also refuses a package with a name it reserves; the catalog does not check this. The reserved
 names are those of its built-in extensions, `ask-user-question`, `hint-mode`, `next-steps`, `outputs`,
-`session-insights`, `visualize` and `web-access`, and of its own `mcp` and `tool-search` slots.
+`session-insights`, `tomato-issue-workflow`, `visualize` and `web-access`, and of its own `mcp` and `tool-search` slots.
 
 Fields the manifest does not define are ignored. Paths are compared after removing `.` segments
 and repeated slashes, so `./dist/web.js` and `dist/web.js` are the same file.

@@ -172,7 +172,7 @@ settings by it, so renaming the package makes it a different extension.
 
 <!-- guard: reserved-names -->
 It must be a valid npm name and cannot be one of the names ThinkRail reserves: the names of its
-built-in extensions, `ask-user-question`, `hint-mode`, `next-steps`, `outputs`, `session-insights`,
+built-in extensions, `ask-user-question`, `hint-mode`, `next-steps`, `outputs`, `session-insights`, `tomato-issue-workflow`,
 `visualize` and `web-access`, and of its own `mcp` and `tool-search` slots.
 
 `files` publishes the server source, `dist/`, the README and the license, nothing else. `prepack` runs the build, so every
