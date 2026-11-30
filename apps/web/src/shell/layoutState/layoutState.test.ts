@@ -599,7 +599,7 @@ describe("frontend-local layout state", () => {
 		setLayoutStateStorageForTests({ local, session }, endpoint);
 		await ensureWorkspaceLayoutState("workspace");
 		expect(useAppStore.getState().panelViewStatesByWorkspace.workspace).toEqual({
-			[hubKey]: { state: { open: ["s1", "s2"], route: "s2" }, epoch: 0 },
+			[hubKey]: { open: ["s1", "s2"], route: "s2" },
 		});
 
 		const key = localLayoutStorageKey(endpoint, "surface-a");

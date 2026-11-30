@@ -25,8 +25,8 @@ beforeEach(() => {
 		removedWorkspaceIds: {},
 		panelViewStatesByWorkspace: {
 			w1: {
-				[key]: { state: { section: "files" }, epoch: 1 },
-				other: { state: { kept: true }, epoch: 0 },
+				[key]: { section: "files" },
+				other: { kept: true },
 			},
 		},
 	});

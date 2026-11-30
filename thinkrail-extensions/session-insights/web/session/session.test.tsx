@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { PanelChatAnchor, PanelHost } from "@thinkrail/extension-api/web";
+import type { PanelHost } from "@thinkrail/extension-api/web";
 import type { MessageKey } from "@thinkrail/locales";
 import { currentTranslator } from "@thinkrail/locales/react";
 import type { SessionOverview } from "@thinkrail/pi-session-insights/core";
@@ -15,9 +15,8 @@ import type { OverviewLink } from "../overview/OverviewView";
 import { sampleEvents } from "../trace/events.test";
 import { TraceModel } from "../trace/model";
 import { TraceExplorer } from "../trace/TraceExplorer";
-import { guessedWidth } from "../width";
 import { compareWith, pickerRows, pickerStatus, pickerStep, stillIndexing } from "./ComparePicker";
-import { Header, headerFigures, headerLayout, paneActions } from "./Header";
+import { Header, headerFigures, headerLayout } from "./Header";
 import {
 	initialNavigation,
 	moved,
@@ -25,12 +24,7 @@ import {
 	requestedView,
 	routeOverviewLink,
 } from "./navigation";
-import SessionPanel, {
-	CostContextSection,
-	ModeSwitch,
-	SessionView,
-	showEventInChat,
-} from "./SessionPanel";
+import SessionPanel, { CostContextSection, ModeSwitch, SessionView } from "./SessionPanel";
 import {
 	INITIAL_VIEW,
 	MAX_FOLDS,
@@ -87,13 +81,6 @@ const LABELS = {
 
 const TARGET = { turns: [], defaultTurn: null, selectedEvent: null };
 
-const PANE: Partial<PanelHost> = {
-	placement: "chatPane",
-	showInChat: noop,
-	openAsTab: noop,
-	closePane: noop,
-};
-
 function header(overrides: Partial<PanelHost> = {}) {
 	return html(
 		<Header
@@ -102,7 +89,6 @@ function header(overrides: Partial<PanelHost> = {}) {
 			sources={SOURCES}
 			labels={LABELS}
 			exportTarget={TARGET}
-			beforeLeave={noop}
 			links={LINKS}
 		/>,
 	);
@@ -138,7 +124,6 @@ describe("the one-line header", () => {
 		for (const action of ["compare-with", "session-labels", "export", "session-open-chat"])
 			expect(markup).toContain(`data-testid="session-insights-${action}"`);
 		expect(markup).not.toContain('data-testid="session-insights-header-more"');
-		expect(markup).not.toContain('data-testid="session-insights-open-as-tab"');
 	});
 
 	test("every figure chip keeps its provenance for the tooltip", () => {
@@ -181,54 +166,9 @@ describe("the one-line header", () => {
 			"wall",
 		]);
 		expect(headerLayout(900)).toMatchObject({ crumb: true, actions: true });
-		const pane = headerLayout(500);
-		expect(pane).toMatchObject({ crumb: false, actions: false, labels: 1 });
-		expect(pane.hidden.has("cost")).toBe(false);
-	});
-
-	test("in a chat pane: title, one label, note and cost stay; the rest is behind ⋯; ⤢ and × end the row", () => {
-		const markup = header(PANE);
-		expect(markup).toContain('data-layout="narrow"');
-		expect(markup.match(/data-testid="session-insights-session-label"/g)).toHaveLength(1);
-		expect(markup).toContain(">+3<");
-		expect(markup).toContain('data-testid="session-insights-session-note"');
-		expect(markup).toContain('data-testid="session-insights-session-cost"');
-		for (const chip of ["start", "wall", "active", "tokens", "outcome", "models"])
-			expect(markup).not.toContain(`data-testid="session-insights-session-${chip}"`);
-		expect(markup).not.toContain("habit-tracker › main");
-		expect(markup).toContain('data-testid="session-insights-header-more"');
-		expect(markup).not.toContain('data-testid="session-insights-compare-with"');
-		expect(markup).not.toContain('data-testid="session-insights-session-open-chat"');
-		expect(markup).toMatch(
-			/data-testid="session-insights-open-as-tab".*data-testid="session-insights-close-pane"/,
-		);
-		expect(markup).toContain('aria-label="Open as tab"');
-		expect(markup).toContain('aria-label="Close the analysis"');
-	});
-
-	test("the pane's controls save the view first, then move it to a tab or close it", () => {
-		const calls: string[] = [];
-		const pane = paneActions(
-			host({
-				openAsTab: () => calls.push("openAsTab"),
-				closePane: () => calls.push("closePane"),
-			}),
-			() => calls.push("save"),
-		);
-		pane?.openAsTab?.();
-		pane?.close?.();
-		expect(calls).toEqual(["save", "openAsTab", "save", "closePane"]);
-	});
-
-	test("the pane's controls follow the host's members, not its placement", () => {
-		expect(paneActions(host({ closePane: noop }), noop)).toMatchObject({ openAsTab: null });
-		expect(paneActions(host({ showInChat: noop }), noop)).toEqual({ openAsTab: null, close: null });
-		expect(paneActions(host({ placement: "chatPane" }), noop)).toBeNull();
-		expect(paneActions(host(), noop)).toBeNull();
-		const closeOnly = header({ placement: "chatPane", closePane: noop });
-		expect(closeOnly).toContain('data-testid="session-insights-close-pane"');
-		expect(closeOnly).not.toContain('data-testid="session-insights-open-as-tab"');
-		expect(closeOnly).not.toContain('data-testid="session-insights-session-open-chat"');
+		const narrow = headerLayout(500);
+		expect(narrow).toMatchObject({ crumb: false, actions: false, labels: 1 });
+		expect(narrow.hidden.has("cost")).toBe(false);
 	});
 });
 
@@ -556,7 +496,7 @@ describe("beside the chat", () => {
 	function explorer(stacked: boolean, onSelect: (index: number) => void) {
 		return html(
 			<TraceExplorer
-				host={host(PANE)}
+				host={host()}
 				stacked={stacked}
 				sessionId="s1"
 				overview={null}
@@ -585,14 +525,12 @@ describe("beside the chat", () => {
 		}
 	});
 
-	test("the details stack below 900 px of panel width wherever it is; a pane guesses narrow until measured", () => {
+	test("the details stack below 900 px of panel width, and sit beside until measured", () => {
 		expect(stacksDetails(500)).toBe(true);
 		expect(stacksDetails(899)).toBe(true);
 		expect(stacksDetails(900)).toBe(false);
 		expect(stacksDetails(1800)).toBe(false);
-		expect(stacksDetails(guessedWidth("chatPane"))).toBe(true);
-		expect(stacksDetails(guessedWidth("tab"))).toBe(false);
-		expect(stacksDetails(guessedWidth(undefined))).toBe(false);
+		expect(stacksDetails(Number.POSITIVE_INFINITY)).toBe(false);
 	});
 
 	test("the divider above the stacked details runs across the pane, the tree/Gantt one stays upright", () => {
@@ -612,31 +550,7 @@ describe("beside the chat", () => {
 		expect(picks).toEqual([]);
 	});
 
-	test("a pick asks for the event's anchor and has the chat show it; a later pick wins", async () => {
-		const anchor: PanelChatAnchor = { messageIndex: 4, anchorText: "edit", toolCallId: "call-1" };
-		const shown: PanelChatAnchor[] = [];
-		const seen: unknown[] = [];
-		const paneHost = host({
-			placement: "chatPane",
-			query: async (method, params) => {
-				seen.push([method, params]);
-				return { apiVersion: 11, found: true, anchor };
-			},
-			showInChat: (at) => shown.push(at),
-		});
-		const live = new AbortController();
-		expect(await showEventInChat(paneHost, "s1", "t1", live.signal)).toBe("shown");
-		expect(seen).toEqual([["event.anchor", { sessionId: "s1", eventId: "t1" }]]);
-		expect(shown).toEqual([anchor]);
-		const stale = new AbortController();
-		const asked = showEventInChat(paneHost, "s1", "t2", stale.signal);
-		stale.abort();
-		expect(await asked).toBe("stale");
-		expect(shown).toHaveLength(1);
-		expect(await showEventInChat(paneHost, "s1", "child:k/x", live.signal)).toBe("notInChat");
-	});
-
-	test("the details read Show in chat in a pane, and say when the chat shows the call", () => {
+	test("the details offer Open in chat, shared host or not", () => {
 		const details = (shared: DetailsHost | null) =>
 			html(
 				<DetailsContext value={shared}>
@@ -653,16 +567,9 @@ describe("beside the chat", () => {
 					/>
 				</DetailsContext>,
 			);
-		const inPane: DetailsHost = {
-			tab: null,
-			onTab: noop,
-			showInChat: async () => "shown",
-			shown: null,
-		};
+		const shared: DetailsHost = { tab: null, onTab: noop };
 		expect(details(null)).toContain(">Open in chat<");
-		expect(details(inPane)).toContain(">Show in chat<");
-		expect(details(inPane)).not.toContain('data-testid="details-shown"');
-		expect(details({ ...inPane, shown: "t1" })).toContain("shown at left");
+		expect(details(shared)).toContain(">Open in chat<");
 	});
 });
 

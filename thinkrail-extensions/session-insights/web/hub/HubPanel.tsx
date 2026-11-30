@@ -149,7 +149,7 @@ export default function HubPanel({ host }: PanelProps) {
 	const [attempt, setAttempt] = useState(0);
 	const [menu, setMenu] = useState(false);
 	const [root, setRoot] = useState<HTMLDivElement | null>(null);
-	const collapsed = hubCollapsed(useWidth(root, Number.POSITIVE_INFINITY));
+	const collapsed = hubCollapsed(useWidth(root));
 	const searchInput = useRef<HTMLInputElement>(null);
 	const searchResults = useRef<HTMLDivElement>(null);
 	const local = useLocalKeys(PANEL_SCOPE, PANEL_COMMANDS);

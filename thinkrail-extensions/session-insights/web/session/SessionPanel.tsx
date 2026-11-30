@@ -31,7 +31,7 @@ import { ContextView } from "../context/ContextView";
 import { sessionName } from "../copy";
 import { CostView } from "../cost/CostView";
 import { stacksDetails } from "../DetailsSplit";
-import { DetailsContext, type DetailsHost, type ShowOutcome } from "../details/context";
+import { DetailsContext, type DetailsHost } from "../details/context";
 import type { DetailTab } from "../details/tabs";
 import { ErrorsView } from "../errors/ErrorsView";
 import type { ExportTurn } from "../export/ExportMenu";
@@ -46,7 +46,7 @@ import { OverviewBody, useOverview } from "../overview/OverviewView";
 import { SubagentsView } from "../subagents/SubagentsView";
 import { Tabs, tabPanel } from "../Tabs";
 import { TimelineView } from "../timeline/TimelineView";
-import { CHILD_PREFIX, eventRef, nestChildren } from "../trace/children";
+import { CHILD_PREFIX, nestChildren } from "../trace/children";
 import { TraceModel } from "../trace/model";
 import {
 	type ChildTraces,
@@ -55,11 +55,10 @@ import {
 	type TraceMemory,
 } from "../trace/TraceExplorer";
 import { TurnsView } from "../turns/TurnsView";
-import { guessedWidth, useWidth } from "../width";
+import { useWidth } from "../width";
 import {
 	type LoadedTrace,
 	loadAnalysis,
-	loadAnchor,
 	loadContext,
 	loadCost,
 	loadFiles,
@@ -562,46 +561,6 @@ function SessionSections({
 	);
 }
 
-/**
- * Asks where an event's message is in the chat and has the chat beside the pane show it; a subagent's
- * event has no place there, and an ask `signal` aborted (a later pick) shows nothing.
- */
-export function showEventInChat(
-	host: PanelHost,
-	sessionId: string,
-	eventId: string,
-	signal: AbortSignal,
-): Promise<ShowOutcome> {
-	if (eventRef(eventId).childId !== undefined) return Promise.resolve("notInChat");
-	return loadAnchor(host, sessionId, eventId, signal).then(
-		(result): ShowOutcome => {
-			if (signal.aborted) return "stale";
-			if (!result.anchor) return "notInChat";
-			host.showInChat?.(result.anchor);
-			return "shown";
-		},
-		(): ShowOutcome => (signal.aborted ? "stale" : "failed"),
-	);
-}
-
-/** In a chat pane: shows events in the chat beside it, the latest ask winning; `show` is `null` in a tab. */
-function useShowInChat(host: PanelHost, sessionId: string) {
-	const running = useRef<AbortController | null>(null);
-	const [shown, setShown] = useState<string | null>(null);
-	useEffect(() => () => running.current?.abort(), []);
-	if (!host.showInChat) return { show: null, shown };
-	const show = (eventId: string): Promise<ShowOutcome> => {
-		running.current?.abort();
-		const controller = new AbortController();
-		running.current = controller;
-		return showEventInChat(host, sessionId, eventId, controller.signal).then((outcome) => {
-			if (outcome === "shown") setShown(eventId);
-			return outcome;
-		});
-	};
-	return { show, shown };
-}
-
 export interface SessionViewProps {
 	host: PanelHost;
 	sessionId: string;
@@ -627,7 +586,7 @@ export interface SessionViewProps {
 /**
  * One session's analysis: its one-line header, the six sections — the overview, the trace (tree, turns
  * or timeline), the subagent waves, the errors, cost and context, and its files — sharing one selection,
- * with the view kept across remounts and, in a chat pane, picks shown in the chat beside it.
+ * with the view kept across remounts.
  */
 export function SessionView({
 	host,
@@ -646,7 +605,7 @@ export function SessionView({
 	const locale = localeOf(t);
 	const tabsId = useId();
 	const [root, setRoot] = useState<HTMLDivElement | null>(null);
-	const stacked = stacksDetails(useWidth(root, guessedWidth(host.placement)));
+	const stacked = stacksDetails(useWidth(root));
 	const [memory] = useState(() => new ViewMemory(initial, onSave));
 	const [traceMemory] = useState<TraceMemory>(() => ({
 		read: () => ({ open: memory.state.open, top: memory.state.top }),
@@ -735,7 +694,6 @@ export function SessionView({
 	const available = useMemo(() => new Set(transcripts ?? []), [transcripts]);
 	const { ready, children: subtraces } = useChildTraces(host, sessionId, available);
 	const labels = useLabels(host, [sessionId], hostServesThisVersion(host));
-	const pane = useShowInChat(host, sessionId);
 	const exportTarget = exportContext(trace.kind === "ready" ? trace.value.events : [], selectedId);
 	const overview = summary.kind === "ready" ? summary.value.session : null;
 	const name = overview ? sessionName(t, overview) : null;
@@ -754,14 +712,8 @@ export function SessionView({
 	const onPick = (id: string, from: TraceMode) => {
 		if (from !== "tree") memory.remember({ top: null });
 		setNavigation((current) => ({ ...current, selectedId: id }));
-		void pane.show?.(id);
 	};
-	const details: DetailsHost = {
-		tab: detailTab,
-		onTab: setDetailTab,
-		showInChat: pane.show,
-		shown: pane.shown,
-	};
+	const details: DetailsHost = { tab: detailTab, onTab: setDetailTab };
 	const onOverview = (link: Parameters<typeof routeOverviewLink>[0]) =>
 		routeOverviewLink(link, {
 			trace: (to, events) => {
@@ -848,7 +800,6 @@ export function SessionView({
 				ref={setRoot}
 				data-testid="session-insights-session"
 				data-session-id={sessionId}
-				data-placement={host.placement ?? "tab"}
 				className="flex h-full min-h-0 flex-col"
 			>
 				{summary.kind === "loading" ? (
@@ -874,7 +825,6 @@ export function SessionView({
 								: null
 						}
 						exportTarget={exportTarget}
-						beforeLeave={() => memory.flush()}
 						links={links}
 						lead={lead}
 						onOpenInTab={

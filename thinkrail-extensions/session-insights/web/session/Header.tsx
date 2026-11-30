@@ -1,8 +1,6 @@
 import {
 	RiArrowLeftRightLine,
 	RiChat3Line,
-	RiCloseLine,
-	RiExpandDiagonalLine,
 	RiExternalLinkLine,
 	RiMoreLine,
 	RiPriceTag3Line,
@@ -45,7 +43,7 @@ import {
 import type { HubLinks } from "../hub/intents";
 import { LabelChips, LabelsButton, LabelsForm } from "../labels/LabelsEditor";
 import type { ComparedSession } from "../load";
-import { guessedWidth, useWidth } from "../width";
+import { useWidth } from "../width";
 import { CompareButton, CompareChooser } from "./ComparePicker";
 
 /** The user's labels and note for the header, with the labels in use for suggestions. */
@@ -196,32 +194,6 @@ export function headerFigures(
 			figures: cost,
 		},
 	];
-}
-
-/**
- * Beside its chat (the host offers `showInChat`, `openAsTab` or `closePane`): moving the analysis to its
- * own tab and closing the pane, each offered when the host has it and run after `beforeLeave`.
- */
-export function paneActions(
-	host: PanelHost,
-	beforeLeave: () => void,
-): { openAsTab: (() => void) | null; close: (() => void) | null } | null {
-	const { showInChat, openAsTab, closePane } = host;
-	if (!showInChat && !openAsTab && !closePane) return null;
-	return {
-		openAsTab: openAsTab
-			? () => {
-					beforeLeave();
-					host.openAsTab?.();
-				}
-			: null,
-		close: closePane
-			? () => {
-					beforeLeave();
-					host.closePane?.();
-				}
-			: null,
-	};
 }
 
 const CHIP_CLASS =
@@ -398,7 +370,6 @@ function Overflow({
 	from,
 	figures,
 	layout,
-	pane,
 	onExport,
 	onOpenInTab,
 }: {
@@ -410,7 +381,6 @@ function Overflow({
 	from: ComparedSession;
 	figures: readonly HeaderFigure[];
 	layout: HeaderLayout;
-	pane: boolean;
 	onExport: (kind: ExportKind) => void;
 	onOpenInTab: (() => void) | undefined;
 }) {
@@ -531,22 +501,20 @@ function Overflow({
 										<ExportKindLabel kind={kind} />
 									</Button>
 								))}
-								{pane ? null : (
-									<Button
-										variant="ghost"
-										size="s"
-										iconLeft={RiChat3Line}
-										data-testid="session-insights-session-open-chat"
-										disabled={!target}
-										tooltip={target ? undefined : t("sessionInsights.details.chatUnavailable")}
-										onClick={() => {
-											close();
-											if (target) host.openChat(target);
-										}}
-									>
-										{t("sessionInsights.openChat")}
-									</Button>
-								)}
+								<Button
+									variant="ghost"
+									size="s"
+									iconLeft={RiChat3Line}
+									data-testid="session-insights-session-open-chat"
+									disabled={!target}
+									tooltip={target ? undefined : t("sessionInsights.details.chatUnavailable")}
+									onClick={() => {
+										close();
+										if (target) host.openChat(target);
+									}}
+								>
+									{t("sessionInsights.openChat")}
+								</Button>
 								{onOpenInTab ? (
 									<Button
 										variant="ghost"
@@ -606,7 +574,7 @@ function NoteIcon({
 
 /**
  * The session view's one-line header: the title, the user's labels and note, the crumb, the figure chips
- * with their provenance and the actions; what a narrow row (a chat pane) has no room for goes behind "⋯".
+ * with their provenance and the actions; what a narrow row has no room for goes behind "⋯".
  */
 export function Header({
 	host,
@@ -614,7 +582,6 @@ export function Header({
 	sources,
 	labels,
 	exportTarget,
-	beforeLeave,
 	links,
 	lead,
 	onOpenInTab,
@@ -624,8 +591,6 @@ export function Header({
 	sources: Sources;
 	labels: HeaderLabels | null;
 	exportTarget: ExportTarget;
-	/** Runs before the pane moves to a tab or closes (the view state is saved first). */
-	beforeLeave: () => void;
 	/** Where *Compare with…* opens the comparison. */
 	links: HubLinks;
 	/** Before the title: a session tab's way to the hub. */
@@ -635,12 +600,11 @@ export function Header({
 }) {
 	const t = useT();
 	const [root, setRoot] = useState<HTMLElement | null>(null);
-	const width = useWidth(root, guessedWidth(host.placement));
+	const width = useWidth(root);
 	const [request, setRequest] = useState<ExportRequest | null>(null);
 	const layout = headerLayout(width);
 	const name = sessionName(t, session);
 	const figures = headerFigures(t, session, Date.now());
-	const pane = paneActions(host, beforeLeave);
 	const from: ComparedSession = { sessionId: session.sessionId, name };
 	const onExport = (kind: ExportKind) => setRequest({ kind, attempt: (request?.attempt ?? 0) + 1 });
 	const note = labels?.entry?.note ?? "";
@@ -702,7 +666,6 @@ export function Header({
 						from={from}
 						figures={figures}
 						layout={layout}
-						pane={pane !== null}
 						onExport={onExport}
 						onOpenInTab={onOpenInTab}
 					/>
@@ -731,7 +694,7 @@ export function Header({
 							/>
 						) : null}
 						<ExportTrigger onPick={onExport} />
-						{pane ? null : <OpenChat host={host} session={session} />}
+						<OpenChat host={host} session={session} />
 						{onOpenInTab ? (
 							<Button
 								variant="outline"
@@ -744,24 +707,6 @@ export function Header({
 							</Button>
 						) : null}
 					</>
-				) : null}
-				{pane?.openAsTab ? (
-					<IconButton
-						icon={RiExpandDiagonalLine}
-						size="s"
-						label={t("sessionInsights.header.openAsTab")}
-						data-testid="session-insights-open-as-tab"
-						onClick={pane.openAsTab}
-					/>
-				) : null}
-				{pane?.close ? (
-					<IconButton
-						icon={RiCloseLine}
-						size="s"
-						label={t("sessionInsights.header.closePane")}
-						data-testid="session-insights-close-pane"
-						onClick={pane.close}
-					/>
 				) : null}
 			</span>
 			<ExportDialogs

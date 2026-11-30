@@ -550,21 +550,12 @@ function keptPanelViews(
 	return Object.keys(kept).length > 0 ? kept : undefined;
 }
 
-function panelViewsToPersist(
-	state: ReturnType<typeof useAppStore.getState>,
-): PanelViews | undefined {
-	const saved: PanelViews = {};
-	for (const [workspaceId, entries] of Object.entries(state.panelViewStatesByWorkspace)) {
-		saved[workspaceId] = Object.fromEntries(
-			Object.entries(entries).map(([key, entry]) => [key, entry.state]),
-		);
-	}
-	return keptPanelViews(saved, state.workspaceViewsByWorkspace);
-}
-
 function encodeLocalLayout(state: ReturnType<typeof useAppStore.getState>): string | null {
 	if (!state.layoutStateReady || !state.workbenchFrame) return null;
-	const panelViewsByWorkspace = panelViewsToPersist(state);
+	const panelViewsByWorkspace = keptPanelViews(
+		state.panelViewStatesByWorkspace,
+		state.workspaceViewsByWorkspace,
+	);
 	const value: PersistedLocalLayout = {
 		version: LOCAL_LAYOUT_VERSION,
 		frame: state.workbenchFrame,

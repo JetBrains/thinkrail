@@ -10,7 +10,7 @@ const CONTEXT_MODES = ["chart", "diff"] as const;
 /** *Cost & context*'s context half: the chart or the request diff. */
 export type ContextMode = (typeof CONTEXT_MODES)[number];
 
-/** What a session tab, chat pane or hub item shows, kept across remounts (`PanelHost.viewState`, the hub's state). */
+/** What a session tab or hub item shows, kept across remounts (`PanelHost.viewState`, the hub's state). */
 export interface SessionViewState {
 	section: Section;
 	mode: TraceMode;

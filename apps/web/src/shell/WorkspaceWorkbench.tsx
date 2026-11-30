@@ -90,7 +90,7 @@ import {
 	useWorkspaceChatCatalogReconciliation,
 } from "./chatReconciliation";
 import { releaseClosedTab } from "./closedTab";
-import { ExtensionPanelBody, useExtensionChatPane } from "./ExtensionPanelBody";
+import { ExtensionPanelBody } from "./ExtensionPanelBody";
 import { useChatActions, useChatTabActions, useLeftRailItems } from "./extensionEntryPoints";
 import { useResolvedKeybindings } from "./keybindingState";
 import {
@@ -256,7 +256,6 @@ function ChatResourceBody({
 }) {
 	const t = useT();
 	const available = useAppStore((state) => state.sessions[tab.sessionId] !== undefined);
-	const pane = useExtensionChatPane(workspaceId, tab.sessionId);
 	const [stalled, setStalled] = useState(false);
 	useEffect(() => {
 		if (available) return;
@@ -279,7 +278,6 @@ function ChatResourceBody({
 						landingChord={landingChord}
 						suggestionShortcuts={suggestionShortcuts}
 						chatActions={chatActions}
-						pane={pane}
 					/>
 				</Suspense>
 			</ErrorBoundary>
