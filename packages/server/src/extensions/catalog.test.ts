@@ -84,6 +84,16 @@ describe("listExtensionCatalog", () => {
 				...shippedApiVersion("session-insights"),
 				kind: "builtin",
 			},
+			{
+				name: "tomato-issue-workflow",
+				title: "Tomato Issue workflow",
+				description: expect.any(String),
+				enabled: true,
+				tools: [],
+				hasParentExtensions: false,
+				hasChildExtensions: false,
+				kind: "builtin",
+			},
 		]);
 		const [visualize, ask] = await listExtensionCatalog(new Set(["visualize", "retired"]));
 		expect(visualize?.enabled).toBe(false);

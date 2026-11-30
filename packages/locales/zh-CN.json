@@ -2170,6 +2170,7 @@
 	"settings.extensions.install": "安装包…",
 	"settings.extensions.loadFailed": "无法从此 host 加载扩展。",
 	"settings.extensions.next-steps.description": "让 agent 在完成一轮后，在输入框上方提供可一键发送的下一条消息。",
+	"settings.extensions.tomato-issue-workflow.description": "使用宿主的 Issue 工具，引导 Issue 实施中的设计、验证和交付。",
 	"settings.extensions.otherAgentSkills": "其他 agent 的 skill",
 	"settings.extensions.otherAgentSkillsDescription": "在每个尚未自行选择的项目中，从 ~/.claude、~/.codex、~/.copilot、~/.gemini 以及 Claude Code 插件加载 skill。它们的描述会并入每次请求附带的 skill 列表。",
 	"settings.extensions.otherAgentSkillsFailed": "无法更改 skill 设置",

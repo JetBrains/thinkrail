@@ -22,6 +22,7 @@ jobs:
     outputs:
       app: ${{ steps.classify.outputs.app }}
       artifacts: ${{ steps.classify.outputs.artifacts }}
+      skill_docs_only: ${{ steps.classify.outputs.skill_docs_only }}
     steps:
       - uses: actions/checkout@v7
       - id: classify
@@ -29,9 +30,18 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_ref }}
           OUTSIDE_APP: ^(apps/website/|packages/website-analytics/|\.github/workflows/site(-preview|-preview-cleanup)?\.yml$|\.github/(readme-assets/|pr-assets/|ISSUE_TEMPLATE/|PULL_REQUEST_TEMPLATE\.md$|CODEOWNERS$|SPEC\.md$)|(README|CONTRIBUTING|CODE_OF_CONDUCT)\.md$|LICENSE$)
           ARTIFACT_PATHS: ^(apps/cli/|apps/desktop/|packages/artifact-tests/|packages/shared/(assets/|scripts/generate-icons\.ts$|src/(version|windowsIdentity)\.ts$)|packages/server/src/(buildSupport|agent/extensions)\.ts$|e2e/(run-binary|run-desktop|artifactPlaywright|playwright\.(binary|desktop)\.config)\.ts$|\.github/(workflows|actions|scripts)/|patches/|(package\.json|bun\.lock|turbo\.json)$)
+          SKILL_DOCS: ^thinkrail-extensions/tomato-issue-workflow/skills/.*\.md$
         run: |
-          if git fetch --no-tags --depth=1 origin "$BASE" && files=$(git diff --name-only --no-renames FETCH_HEAD HEAD); then
+          skill_docs_only=false
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            app=true
+            artifacts=true
+          elif git fetch --no-tags --depth=1 origin "$BASE" && files=$(git diff --name-only --no-renames FETCH_HEAD HEAD); then
             if grep -qvE "$OUTSIDE_APP" <<< "$files"; then app=true; else app=false; fi
+            if [ -n "$files" ] && ! grep -qvE "$SKILL_DOCS" <<< "$files"; then
+              skill_docs_only=true
+              app=false
+            fi
             if [ "$app" = true ] && { [ "$GITHUB_EVENT_NAME" = merge_group ] || grep -qE "$ARTIFACT_PATHS" <<< "$files"; }; then
               artifacts=true
             else
@@ -42,10 +52,12 @@ jobs:
             app=true
             artifacts=true
           fi
-          { echo "app=$app"; echo "artifacts=$artifacts"; } | tee -a "$GITHUB_OUTPUT"
+          { echo "app=$app"; echo "artifacts=$artifacts"; echo "skill_docs_only=$skill_docs_only"; } | tee -a "$GITHUB_OUTPUT"
 
   lint:
     name: Lint & Typecheck (Windows)
+    needs: changes
+    if: needs.changes.outputs.skill_docs_only != 'true'
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -73,6 +85,8 @@ jobs:
 
   test:
     name: Unit Tests
+    needs: changes
+    if: needs.changes.outputs.skill_docs_only != 'true'
     timeout-minutes: 15
     runs-on: ubuntu-latest
     steps:
@@ -189,6 +203,8 @@ jobs:
           retention-days: 7
   binary-windows:
     name: Binary smoke (windows)
+    needs: changes
+    if: needs.changes.outputs.skill_docs_only != 'true'
     timeout-minutes: 20
     runs-on: windows-latest
     steps:
@@ -212,6 +228,8 @@ jobs:
 
   desktop-windows:
     name: Desktop smoke (windows)
+    needs: changes
+    if: needs.changes.outputs.skill_docs_only != 'true'
     timeout-minutes: 30
     runs-on: windows-latest
     steps:
@@ -323,9 +341,12 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           $jobs = $env:NEEDS | ConvertFrom-Json
+          $conditional = @('pi-packages', 'e2e-shard', 'binary-shard', 'desktop-shard')
+          if ($jobs.changes.outputs.skill_docs_only -eq 'true') {
+            $conditional += @('lint', 'test', 'binary-windows', 'desktop-windows')
+          }
           foreach ($job in $jobs.PSObject.Properties) {
             Write-Host "$($job.Name): $($job.Value.result)"
-            $conditional = @('pi-packages', 'e2e-shard', 'binary-shard', 'desktop-shard')
             if ($job.Value.result -ne 'success' -and -not ($job.Name -in $conditional -and $job.Value.result -eq 'skipped')) {
               throw "Required check did not pass: $($job.Name)"
             }

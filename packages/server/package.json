@@ -24,6 +24,7 @@
 		"@thinkrail/ext-next-steps": "workspace:*",
 		"@thinkrail/ext-outputs": "workspace:*",
 		"@thinkrail/ext-session-insights": "workspace:*",
+		"@thinkrail/ext-tomato-issue-workflow": "workspace:*",
 		"@thinkrail/ext-visualize": "workspace:*",
 		"@thinkrail/ext-web-access": "workspace:*",
 		"@thinkrail/extension-api": "workspace:*",

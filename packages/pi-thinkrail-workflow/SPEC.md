@@ -37,6 +37,11 @@ the next skill (meta-rule 12 in [[submodule-workflow-skills]]).
 
 ## Knowledge delivery
 
+The Tomato Issue worker is owned by [[module-ext-tomato-issue-workflow]], not this package's skill
+root. The router retains its by-name handoff when that optional built-in skill is available; shared
+workflow skills stay here. This keeps Tomato's extension switch authoritative without loading a second
+host-owned copy.
+
 Same mechanism as `pi-spec-graph` ([[module-spec-graph]]): each workflow lives in its own skill,
 auto-discovered via the `pi.skills` manifest / `additionalSkillPaths`. The `before_agent_start` rule
 mirrors `pi-spec-graph`'s `SPEC_RULE` — including its mechanism: the handler mutates

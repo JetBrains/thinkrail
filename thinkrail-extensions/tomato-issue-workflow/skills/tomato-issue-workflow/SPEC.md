@@ -3,7 +3,7 @@ id: submodule-tomato-issue-workflow
 type: submodule-design
 status: active
 title: Tomato Issue session workflow
-parent: submodule-workflow-skills
+parent: module-ext-tomato-issue-workflow
 references: [submodule-server-issues]
 tags: [workflow, issues, tomato]
 ---
@@ -11,7 +11,9 @@ tags: [workflow, issues, tomato]
 ## Responsibility and entry
 
 A skills-only worker for an explicitly launched Tomato Issue design or implementation session.
-`SKILL.md` is the public surface, discovered through the existing package skill root. It is not a
+`SKILL.md` is the public surface, discovered through the built-in extension's own package skill root.
+The general workflow package no longer loads a copy; the extension switch controls this skill.
+It is not a
 replacement default for ordinary development, Issue mentions, or PR lifecycle work. The root router
 recognizes only explicit Issue-session intent; a `/skill:tomato-issue-workflow` invocation is also a
 direct entry. The approved directory/name is a deliberate local exception to the verb-first naming

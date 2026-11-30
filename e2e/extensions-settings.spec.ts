@@ -29,6 +29,7 @@ const EXTENSIONS = [
 	{ name: "web-access", title: "Web access", tool: "web_search" },
 	{ name: "next-steps", title: "Next-step suggestions", tool: "suggest_next_steps" },
 	{ name: "outputs", title: "Outputs", tool: "present_files" },
+	{ name: "tomato-issue-workflow", title: "Tomato Issue workflow", tool: null },
 ] as const;
 
 async function setExtension(page: Page, name: string, enabled: boolean): Promise<void> {
@@ -87,7 +88,8 @@ for (const { name, title, tool } of EXTENSIONS) {
 		const section = await openExtensionsSettings(page);
 		const row = section.getByTestId(`extension-row-${name}`);
 		await expect(row).toContainText(title);
-		await expect(row.getByTestId(`extension-tool-${tool}`)).toHaveText(tool);
+		if (tool) await expect(row.getByTestId(`extension-tool-${tool}`)).toHaveText(tool);
+		else await expect(row.locator('[data-testid^="extension-tool-"]')).toHaveCount(0);
 		const toggle = row.getByTestId(`extension-toggle-${name}`);
 		await expect(toggle).toHaveAttribute("aria-checked", "true");
 

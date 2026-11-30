@@ -4162,6 +4162,7 @@
 	"settings.extensions.otherAgentSkillsDescription": "Load skills from ~/.claude, ~/.codex, ~/.copilot, ~/.gemini and Claude Code plugins in every project that hasn't chosen for itself. Their descriptions join the skill listing sent with every request.",
 	"settings.extensions.otherAgentSkillsFailed": "Couldn't change the skill setting",
 	"settings.extensions.session-insights.description": "A local breakdown of your past pi sessions per project: tokens, cost, tool calls, errors, subagents and outcomes, with where every number comes from. Computed on this machine; nothing leaves it.",
+	"settings.extensions.tomato-issue-workflow.description": "Guides Issue implementation through design, validation and delivery using the host's Issue tools.",
 	"settings.extensions.tools": "Tools:",
 	"settings.extensions.visualize.description": "Lets the agent draw Mermaid diagrams, side-by-side option comparisons, and rendered file previews or before/after mockups in chat.",
 	"settings.extensions.web-access.allowRanges.description": "fetch_content can reach addresses in these ranges. Only allow networks you trust; all-address ranges are rejected.",

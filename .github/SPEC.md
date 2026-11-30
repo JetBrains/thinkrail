@@ -28,13 +28,21 @@ pipeline.
 
 ## CI
 
+**Tomato skill-only edits.** A successful non-empty diff containing only Markdown paths under
+`thinkrail-extensions/tomato-issue-workflow/skills/` sets `skill_docs_only=true`. Those edits skip
+application jobs, including lint/unit and the Windows smoke jobs, while classification and the required
+`CI passed` aggregate still run. This narrow exception applies to PRs and merge groups; manual dispatch,
+failed diffs, empty diffs, source/destination paths of moves outside this tree, and any mixed code,
+declaration or test changes use normal coverage. It does not exempt other shipped skills or change
+release delivery: already installed binaries receive changed skill content only in a new build.
+
 ### Fork development policy: cross-platform verification
 
 `ci.yml`, `build-preview.yml`, and the manual Windows Desktop and Linux CLI release workflows remain active. CI runs
 Windows lint/typecheck and native CLI/desktop smoke alongside Linux unit, pi-package and source/browser
 checks. Packaging-affecting changes and merge groups also run Linux binary/desktop browser suites.
 The restored `changes` classifier preserves the existing app/artifact path filters; manual dispatch runs
-all coverage. `CI passed` requires classification, lint, unit and Windows jobs to succeed, and every
+all coverage. `CI passed` requires classification, applicable lint, unit and Windows jobs to succeed, and every
 classifier-gated job to succeed or be legitimately skipped. No macOS CI runner is scheduled; Linux CLI
 release runners are separate from application CI. The three source no-agent browser shards are temporarily
 disabled while Ubuntu WebKit system-library downloads fail due to package-mirror DNS errors. Their task
@@ -81,7 +89,7 @@ runners because each of its jobs runs two lanes, and because it alone is the cri
 that does not touch artifacts.
 
 **Required gate.** The ruleset requires one check, "CI passed": an aggregate job that succeeds only when the
-change classifier, conformance/lint/typecheck and unit tests succeeded and every other job either succeeded
+change classifier and applicable conformance/lint/typecheck and unit tests succeeded and every other job either succeeded
 or was skipped by the classifier. CI can then add, rename or skip jobs without a ruleset edit; conditionally skipped jobs are accepted but
 are not evidence that their checks ran. Renaming "CI passed" itself blocks the merge queue. Every job carries a timeout a few times its healthy duration, so a
 hung process fails its job, and with it "CI passed", within minutes instead of holding a runner for GitHub's
@@ -96,7 +104,7 @@ allow-list, never a file-type rule: Markdown is product input here (skills ship 
 conformance gates). In the merge queue it diffs against the target branch, not the event's `base_sha`: that
 is the previous entry's group head, and with HEADGREEN grouping a green head merges every entry ahead, so a
 site PR queued behind an app PR must still run the full set. Conformance, lint/typecheck and unit tests
-always run; they are cheap and cover the website too. A second output, `artifacts`, gates the macOS binary
+run except for the Tomato skill-only exception above; they also cover the website. A second output, `artifacts`, gates the macOS binary
 and desktop suites and the Windows desktop smoke; the macOS suites replay the no-agent browser suite against built artifacts and cost over half of
 CI's runner time: on a PR they run only when a path feeds building or packaging — the CLI and desktop apps,
 artifact tests, shared's native icon set, its generator, release identity and Windows file identity, the
