@@ -56,6 +56,12 @@ export {
 	parseFileDetailParams,
 } from "./files.ts";
 export { buildFindingsList, parseFindingsHideParams, setFindingHidden } from "./findings.ts";
+export {
+	buildFindingsCount,
+	type FindingsCountInput,
+	parseFindingsCountParams,
+	refreshFindingsTallies,
+} from "./findingsCount.ts";
 export { buildStatsHotspots, parseHotspotsParams } from "./hotspots.ts";
 export {
 	type LabelsDocument,
@@ -85,6 +91,7 @@ export {
 	type OverviewCardsInput,
 	parseOverviewParams,
 } from "./overview.ts";
+export { buildProjectOverview, type ProjectOverviewInput } from "./projectOverview.ts";
 export { createRedactor, type Redactor, type SecretKind } from "./redact.ts";
 export { buildRequestDiff, parseRequestDiffParams } from "./requestDiff.ts";
 export { SearchJobs, type SearchJobsOptions } from "./search.ts";

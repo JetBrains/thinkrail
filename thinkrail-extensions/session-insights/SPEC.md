@@ -18,11 +18,14 @@ nothing leaves the machine. It is the first consumer of extension queries and pa
 
 - `./server` is the descriptor `session-insights` with `extensions: []` (no tools, skills or session
   factories), `supersedesPackages: ["@thinkrail/pi-session-insights"]` (see *Decisions*), `apiVersion`
-  from the core and thirty-one queries: `sessions.list`, `session.summary`, `session.overview`,
-  `session.trace`, `event.get`, `event.anchor`, `trace.search`, `session.timeline`, `day.timeline`,
-  `session.analysis`, `error.detail`, `session.subagents`, `subagent.get`, `session.context`,
+  from the core and thirty-three queries: `sessions.list`, `session.summary`, `session.overview`,
+  `project.overview` (the project Overview's cards: the summaries' at once, the digests' once the
+  scope's are built), `session.trace`, `event.get`, `event.anchor`, `trace.search`, `session.timeline`,
+  `day.timeline`, `session.analysis`, `error.detail`, `session.subagents`, `subagent.get`, `session.context`,
   `request.diff`, `session.cost`, `session.files`, `file.detail`, `stats.usage`, `stats.hotspots`,
-  `findings.list`, `findings.hide` (a write: a finding's hidden flag in `dataDir`),
+  `findings.list`, `findings.hide` (a write: a finding's hidden flag in `dataDir`), `findings.count`
+  (a project's visible findings for a badge, from warm digests else as remembered in `dataDir`; it never
+  revalidates the index or builds a digest),
   `stats.sequences`, `slices.compare`, `sessions.align`, `search`, `labels.get`, `labels.set` (a write:
   a session's labels and note in `dataDir`), and `export.html`, `export.trace` and `export.fixture` (writes
   into the asking workspace's artifacts folder, see *Exports*). `session.trace` and
@@ -49,9 +52,10 @@ nothing leaves the machine. It is the first consumer of extension queries and pa
   `signal`: switching the extension off stops the index's revalidation, the digest builder, a trace build
   and every search job at their next cooperative yield — no summary cache is written after it, no digest
   recorded — and the table lets go of all of them, so the host can drop it. The table writes nothing
-  after it either: a `labels.set`, `findings.hide` or `export.*` still in flight rejects with the
-  signal's reason (the host's `EXTENSION_DISABLED`), the previous document kept and no export published
-  or left half-written (*Exports*); a switch back on builds a
+  after it either: a `labels.set`, `findings.hide`, `project.overview` or `export.*` still in flight
+  rejects with the signal's reason (the host's `EXTENSION_DISABLED`), the previous document kept, no
+  remembered findings tally written and no export published or left half-written (*Exports*); a switch
+  back on builds a
   fresh table that starts from the summary cache on disk (digests rebuild, as after a restart). A
   session the host hides
   (`sessionScope({ kind: "all" }).locate` is `null`) answers like an unknown one: `found: false`.

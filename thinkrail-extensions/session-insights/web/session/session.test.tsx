@@ -50,7 +50,7 @@ function host(overrides: Partial<PanelHost> = {}, seen: unknown[] = []): PanelHo
 		openFile: noop,
 		scope: { workspaceId: "w1", projectId: "p1" },
 		hostProtocol: 130,
-		hostApiVersion: 11,
+		hostApiVersion: 12,
 		...overrides,
 	};
 }

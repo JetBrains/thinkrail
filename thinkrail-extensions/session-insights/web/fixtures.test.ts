@@ -101,7 +101,7 @@ export function listResult(
 	options: { projects?: readonly ListProject[]; state?: IndexState } = {},
 ): SessionsListResult {
 	return {
-		apiVersion: 11,
+		apiVersion: 12,
 		state: options.state ?? { phase: "ready", indexed: rows.length, total: rows.length },
 		projects: options.projects ?? PROJECTS,
 		rows,

@@ -10,8 +10,10 @@ import {
 	buildDayTimeline,
 	buildErrorDetail,
 	buildFileDetail,
+	buildFindingsCount,
 	buildFindingsList,
 	buildOverviewCards,
+	buildProjectOverview,
 	buildRequestDiff,
 	buildSessionAnalysis,
 	buildSessionCost,
@@ -52,9 +54,11 @@ import {
 	exportFailure,
 	exportTitle,
 	FILE_DETAIL_QUERY,
+	FINDINGS_COUNT_QUERY,
 	FINDINGS_HIDE_QUERY,
 	FINDINGS_LIST_QUERY,
 	type FileDetailResult,
+	type FindingsCountResult,
 	type FindingsHideResult,
 	fileSummaryCache,
 	fixtureOutput,
@@ -69,6 +73,8 @@ import {
 	listSessionFiles,
 	METRIC_SOURCES,
 	type OverviewCards,
+	PROJECT_OVERVIEW_QUERY,
+	type ProjectOverviewResult,
 	parseAlignParams,
 	parseCompareParams,
 	parseDayTimelineParams,
@@ -77,6 +83,7 @@ import {
 	parseExportFixtureParams,
 	parseExportParams,
 	parseFileDetailParams,
+	parseFindingsCountParams,
 	parseFindingsHideParams,
 	parseHotspotsParams,
 	parseLabelsGetParams,
@@ -95,6 +102,7 @@ import {
 	type RequestDiffResult,
 	readLabels,
 	receiptForTurn,
+	refreshFindingsTallies,
 	renderSessionHtml,
 	SESSION_ANALYSIS_QUERY,
 	SESSION_CONTEXT_QUERY,
@@ -492,6 +500,13 @@ export function sessionInsightsQueries(
 		};
 	};
 
+	/** A project's statistics input over the index as it is: no revalidation is started. */
+	const projectInput = (projectId: string): StatsInput => ({
+		...listInput(sessionIndex(), host.sessionScope({ kind: "project", projectId })),
+		digests: digestStore(),
+		contextWindow,
+	});
+
 	const statsInput = async (value: unknown, method: string, withLabels = false) => {
 		const { scope } = parseStatsParams(value, method);
 		const sessions = sessionIndex();
@@ -502,7 +517,7 @@ export function sessionInsightsQueries(
 			contextWindow,
 			...(withLabels ? { labelsOf: labelLookup(await readLabels(jsonStore())) } : {}),
 		};
-		return { input, state };
+		return { input, state, scope };
 	};
 
 	/** A revision's Overview cards, built once and kept for the latest few files, so a poll only reads the findings. */
@@ -563,6 +578,7 @@ export function sessionInsightsQueries(
 				contextWindow,
 				store: jsonStore(),
 				redactor: traceStore().redaction,
+				...(shown.projectId ? { projectId: shown.projectId } : {}),
 			},
 			sessions.state(),
 		);
@@ -599,11 +615,33 @@ export function sessionInsightsQueries(
 	};
 
 	const findings: ExtensionQuery = async (params) => {
-		const { input, state } = await statsInput(params, FINDINGS_LIST_QUERY);
+		const { input, state, scope } = await statsInput(params, FINDINGS_LIST_QUERY);
 		return buildFindingsList(
-			{ ...input, store: jsonStore(), redactor: traceStore().redaction },
+			{
+				...input,
+				store: jsonStore(),
+				redactor: traceStore().redaction,
+				...(scope.kind === "project" ? { projectId: scope.projectId } : {}),
+			},
 			state,
 		);
+	};
+
+	const projectOverview: ExtensionQuery = async (params): Promise<ProjectOverviewResult> => {
+		const { input, state, scope } = await statsInput(params, PROJECT_OVERVIEW_QUERY);
+		signal.throwIfAborted();
+		const result = await buildProjectOverview(
+			{ ...input, store: jsonStore(), redactor: traceStore().redaction, signal },
+			state,
+			{ scope },
+		);
+		signal.throwIfAborted();
+		return result;
+	};
+
+	const findingsCount: ExtensionQuery = async (params): Promise<FindingsCountResult> => {
+		const parsed = parseFindingsCountParams(params);
+		return buildFindingsCount({ ...projectInput(parsed.projectId), store: jsonStore() }, parsed);
 	};
 
 	const sequences: ExtensionQuery = async (params) => {
@@ -640,10 +678,9 @@ export function sessionInsightsQueries(
 
 	const hideFinding: ExtensionQuery = async (params): Promise<FindingsHideResult> => {
 		const parsed = parseFindingsHideParams(params);
-		return {
-			apiVersion: SESSION_INSIGHTS_API_VERSION,
-			hidden: await setFindingHidden(jsonStore(), parsed),
-		};
+		const hidden = await setFindingHidden(jsonStore(), parsed);
+		await refreshFindingsTallies(jsonStore(), projectInput);
+		return { apiVersion: SESSION_INSIGHTS_API_VERSION, hidden };
 	};
 
 	const getLabels: ExtensionQuery = async (params): Promise<LabelsGetResult> => {
@@ -837,6 +874,7 @@ export function sessionInsightsQueries(
 		[SESSIONS_LIST_QUERY]: list,
 		[SESSION_SUMMARY_QUERY]: summary,
 		[SESSION_OVERVIEW_QUERY]: overview,
+		[PROJECT_OVERVIEW_QUERY]: projectOverview,
 		[SESSION_TRACE_QUERY]: trace,
 		[EVENT_GET_QUERY]: event,
 		[EVENT_ANCHOR_QUERY]: anchor,
@@ -856,6 +894,7 @@ export function sessionInsightsQueries(
 		[STATS_HOTSPOTS_QUERY]: hotspots,
 		[FINDINGS_LIST_QUERY]: findings,
 		[FINDINGS_HIDE_QUERY]: hideFinding,
+		[FINDINGS_COUNT_QUERY]: findingsCount,
 		[STATS_SEQUENCES_QUERY]: sequences,
 		[SLICES_COMPARE_QUERY]: compare,
 		[SESSIONS_ALIGN_QUERY]: align,

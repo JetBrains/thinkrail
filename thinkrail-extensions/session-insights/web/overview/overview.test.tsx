@@ -188,7 +188,7 @@ function cards(overrides: Partial<SessionOverviewCards> = {}): SessionOverviewCa
 }
 
 function result(overview: SessionOverviewCards | null = cards()): SessionOverviewResult {
-	return { apiVersion: 11, found: overview !== null, pending: false, overview, sources: SOURCES };
+	return { apiVersion: 12, found: overview !== null, pending: false, overview, sources: SOURCES };
 }
 
 function links(markup: string): OverviewLink[] {
@@ -197,7 +197,7 @@ function links(markup: string): OverviewLink[] {
 	);
 }
 
-function host(answer: unknown, version: number | undefined = 11): PanelHost {
+function host(answer: unknown, version: number | undefined = 12): PanelHost {
 	return {
 		query: async () => answer,
 		openChat: noop,
@@ -381,9 +381,9 @@ describe("the overview's states", () => {
 	test("a host serving another payload version shows the update notice instead of the overview", () => {
 		const panel = (version: number) =>
 			html(<SessionPanel host={host(result(), version)} params={{ sessionId: "s1" }} />);
-		expect(panel(10)).toContain("session-insights-update-host");
-		expect(panel(10)).not.toContain("session-insights-overview-loading");
-		expect(panel(11)).toContain("session-insights-overview-loading");
+		expect(panel(11)).toContain("session-insights-update-host");
+		expect(panel(11)).not.toContain("session-insights-overview-loading");
+		expect(panel(12)).toContain("session-insights-overview-loading");
 	});
 
 	test("the load maps pending and missing sessions and rejects another payload version", async () => {
