@@ -10,7 +10,7 @@ import { type Query, useKeyedQuery } from "../useKeyedQuery";
 import { answeredRevision, loadSessionOverview, overviewPending } from "./api";
 import { ContextCard, CostCard, ErrorsCard, FilesCard, HappenedCard, SubagentsCard } from "./cards";
 
-/** Where an Overview card leads: a section of the session tab, or the list's Insights → What to do. */
+/** Where an Overview card leads: a section of the session view, or the hub's What to do. */
 export type OverviewLink =
 	| { to: "trace"; mode?: "tree" | "turns" | "timeline"; events?: readonly string[] }
 	| { to: "errors"; chain?: number }
@@ -117,7 +117,7 @@ export function OverviewBody({
 }
 
 /**
- * The session tab's landing view's data, asked while `active`: one `session.overview` answer — every
+ * The session view's landing view's data, asked while `active`: one `session.overview` answer — every
  * card from one trace revision — asked again, pinned to that revision, while the index has not reached
  * the session or the scope's findings are still counted. The session's *Reload* (`reload`) and *Retry*
  * ask the current revision.

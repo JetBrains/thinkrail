@@ -10,13 +10,7 @@ import { DetailsSplit, stacksDetails } from "../DetailsSplit";
 import { DetailsContext, type DetailsHost } from "../details/context";
 import { DetailsPanel } from "../details/DetailsPanel";
 import { figure, listResult, SOURCES, START, sessionRow, tokenTotals } from "../fixtures.test";
-import {
-	followSessionFocus,
-	pendingSessionFocus,
-	requestSessionFocus,
-	settleSessionFocus,
-} from "../focus";
-import { pendingListView, settleListView } from "../listIntent";
+import { findingsScope, type HubLinks } from "../hub/intents";
 import type { OverviewLink } from "../overview/OverviewView";
 import { sampleEvents } from "../trace/events.test";
 import { TraceModel } from "../trace/model";
@@ -24,8 +18,19 @@ import { TraceExplorer } from "../trace/TraceExplorer";
 import { guessedWidth } from "../width";
 import { compareWith, pickerRows, pickerStatus, pickerStep, stillIndexing } from "./ComparePicker";
 import { Header, headerFigures, headerLayout, paneActions } from "./Header";
-import { initialNavigation, moved, openFindings, routeOverviewLink } from "./navigation";
-import SessionPanel, { CostContextSection, ModeSwitch, showEventInChat } from "./SessionPanel";
+import {
+	initialNavigation,
+	moved,
+	requested,
+	requestedView,
+	routeOverviewLink,
+} from "./navigation";
+import SessionPanel, {
+	CostContextSection,
+	ModeSwitch,
+	SessionView,
+	showEventInChat,
+} from "./SessionPanel";
 import {
 	INITIAL_VIEW,
 	MAX_FOLDS,
@@ -36,6 +41,7 @@ import {
 
 const t = currentTranslator();
 const noop = () => {};
+const LINKS: HubLinks = { session: noop, compare: noop, project: noop };
 const html = (node: ReactNode) => renderToStaticMarkup(<TooltipProvider>{node}</TooltipProvider>);
 
 function host(overrides: Partial<PanelHost> = {}, seen: unknown[] = []): PanelHost {
@@ -97,6 +103,7 @@ function header(overrides: Partial<PanelHost> = {}) {
 			labels={LABELS}
 			exportTarget={TARGET}
 			beforeLeave={noop}
+			links={LINKS}
 		/>,
 	);
 }
@@ -287,15 +294,20 @@ describe("compare with…", () => {
 		expect(pickerStep("ArrowDown", 0, 0)).toBeNull();
 	});
 
-	test("picking B opens the comparison the list opens, titled A ↔ B", () => {
+	test("picking B opens the comparison the list's ticks open, this session as A", () => {
 		const opened: unknown[] = [];
 		compareWith(
-			host({ openPanel: (...args) => opened.push(args) }),
+			{ ...LINKS, compare: (...args) => opened.push(args) },
 			t,
 			{ sessionId: "s1", name: "Current" },
 			rows[2] ?? sessionRow("x"),
 		);
-		expect(opened).toEqual([["compare", { a: "s1", b: "new" }, "Current ↔ “Fix the login form”"]]);
+		expect(opened).toEqual([
+			[
+				{ sessionId: "s1", name: "Current" },
+				{ sessionId: "new", name: "“Fix the login form”" },
+			],
+		]);
 	});
 });
 
@@ -313,7 +325,7 @@ describe("the sections", () => {
 		expect(markup).toContain(">Cost &amp; context<");
 	});
 
-	test("a tab brought back shows the section it was left on; a pending focus wins over it", () => {
+	test("a tab brought back shows the section it was left on", () => {
 		const restored = html(
 			<SessionPanel
 				host={host({ viewState: { section: "files" } })}
@@ -323,40 +335,56 @@ describe("the sections", () => {
 		expect(restored).toMatch(
 			/aria-selected="true"[^>]*data-testid="session-insights-section-files"/,
 		);
-		requestSessionFocus("s3", "x1");
-		const focused = html(
-			<SessionPanel
-				host={host({ viewState: { section: "files" } })}
-				params={{ sessionId: "s3" }}
-			/>,
-		);
-		settleSessionFocus("s3", "x1");
-		expect(focused).toMatch(
-			/aria-selected="true"[^>]*data-testid="session-insights-section-trace"/,
-		);
 	});
 
-	test("a chat pane leaves a focus request to the tab it opens: it neither opens on it nor takes it", () => {
-		requestSessionFocus("s4", "x1");
-		const pane = html(
-			<SessionPanel
-				host={host({ placement: "chatPane", viewState: { section: "files" } })}
-				params={{ sessionId: "s4" }}
-			/>,
+	test("in the hub the view has no tab strip; a jump asked as it mounts wins over the saved section", () => {
+		const view = (request: Parameters<typeof SessionView>[0]["request"]) =>
+			html(
+				<SessionView
+					host={host()}
+					sessionId="s3"
+					initial={{ ...INITIAL_VIEW, section: "files" }}
+					onSave={noop}
+					request={request}
+					links={LINKS}
+					tabs={false}
+				/>,
+			);
+		const saved = view(null);
+		expect(saved).not.toContain('role="tablist"');
+		expect(saved).toMatch(
+			/<section aria-label="Files" data-testid="session-insights-section-body" data-section="files"/,
 		);
-		expect(pane).toMatch(/aria-selected="true"[^>]*data-testid="session-insights-section-files"/);
-		expect(pendingSessionFocus("s4")).toBe("x1");
-		const heard: string[] = [];
-		const stop = followSessionFocus("s4", (eventId) => heard.push(eventId));
-		expect(pendingSessionFocus("s4")).toBeNull();
-		requestSessionFocus("s4", "x2");
-		requestSessionFocus("s5", "y1");
-		stop();
-		requestSessionFocus("s4", "x3");
-		expect(heard).toEqual(["x2"]);
-		expect(pendingSessionFocus("s4")).toBe("x3");
-		settleSessionFocus("s4", "x3");
-		settleSessionFocus("s5", "y1");
+		expect(view({ seq: 1, eventId: "x1" })).toContain('data-section="trace"');
+		expect(view({ seq: 1, section: "errors" })).toContain('data-section="errors"');
+	});
+
+	test("a jump opens the trace's tree at its event, or selects it in the section it names", () => {
+		const start = initialNavigation(INITIAL_VIEW, null);
+		expect(requested(start, {})).toBe(start);
+		expect(requested(start, { eventId: "e1" })).toMatchObject({
+			section: "trace",
+			mode: "tree",
+			selectedId: "e1",
+			jump: 1,
+			reveal: true,
+		});
+		expect(requested(start, { section: "cost", eventId: "e2" })).toMatchObject({
+			section: "cost",
+			selectedId: "e2",
+			jump: 0,
+			reveal: false,
+		});
+		expect([...requested(start, { section: "files" }).seen]).toEqual(["files"]);
+		const left = { ...INITIAL_VIEW, section: "files" as const, mode: "timeline" as const };
+		expect(requestedView(left, { eventId: "e1" })).toEqual({
+			...left,
+			section: "trace",
+			mode: "tree",
+			selectedId: "e1",
+		});
+		expect(requestedView(left, { section: "errors" })).toEqual({ ...left, section: "errors" });
+		expect(requestedView(left, {})).toBe(left);
 	});
 
 	test("the trace's modes: Tree, Turns and Timeline, the current one pressed", () => {
@@ -382,7 +410,7 @@ describe("the sections", () => {
 		);
 	});
 
-	test("an overview link opens its section, and the findings the list's Insights", () => {
+	test("an overview link opens its section, and the findings the hub's What to do over their scope", () => {
 		const calls: unknown[] = [];
 		const route = {
 			trace: (mode: string, events: readonly string[]) => calls.push(["trace", mode, events]),
@@ -415,17 +443,10 @@ describe("the sections", () => {
 			["section", "subagents"],
 			["findings"],
 		]);
-		const opened: unknown[] = [];
-		const listHost = host({ openPanel: (...args) => opened.push(args) });
-		openFindings(listHost, listHost.scope.projectId);
-		const intent = pendingListView();
-		expect(intent).toEqual({ tab: "insights", section: "findings", scope: "project" });
-		if (intent) settleListView(intent);
-		openFindings(listHost, "another-project");
-		const across = pendingListView();
-		expect(across).toEqual({ tab: "insights", section: "findings", scope: "all" });
-		if (across) settleListView(across);
-		expect(opened).toEqual([["sessions"], ["sessions"]]);
+		const listHost = host();
+		expect(findingsScope(listHost, listHost.scope.projectId)).toBe("project");
+		expect(findingsScope(listHost, "another-project")).toBe("all");
+		expect(findingsScope(listHost, null)).toBe("all");
 	});
 
 	test("a section's data is asked for the first time it shows and kept after", () => {
@@ -438,7 +459,7 @@ describe("the sections", () => {
 			"cost",
 		]);
 		expect(
-			initialNavigation({ ...INITIAL_VIEW, section: "cost", mode: "timeline" }, "e1"),
+			initialNavigation({ ...INITIAL_VIEW, section: "cost", mode: "timeline" }, { eventId: "e1" }),
 		).toMatchObject({
 			section: "trace",
 			mode: "tree",
@@ -507,8 +528,10 @@ describe("view state", () => {
 	});
 
 	test("a host without view state reads as a fresh tab", () => {
-		expect(ViewMemory.of(host()).state).toEqual(INITIAL_VIEW);
-		expect(ViewMemory.of(host({ viewState: { section: "errors" } })).state.section).toBe("errors");
+		expect(parseViewState(host().viewState)).toEqual(INITIAL_VIEW);
+		expect(parseViewState(host({ viewState: { section: "errors" } }).viewState).section).toBe(
+			"errors",
+		);
 	});
 });
 

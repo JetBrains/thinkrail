@@ -13,7 +13,7 @@ export default defineWebExtension({
 			scopes: ["project"],
 			rail: { command: OPEN_SESSIONS },
 			wide: true,
-			load: () => import("./SessionsPanel"),
+			load: () => import("./hub/HubPanel"),
 		},
 		session: {
 			title: "sessionInsights.session.title",

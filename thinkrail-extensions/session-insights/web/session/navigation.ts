@@ -1,5 +1,3 @@
-import type { PanelHost } from "@thinkrail/extension-api/web";
-import { requestListView } from "../listIntent";
 import type { OverviewLink } from "../overview/OverviewView";
 import type { TraceIntent } from "../trace/TraceExplorer";
 import type { Section, SessionViewState, TraceMode } from "./viewState";
@@ -37,11 +35,45 @@ export function moved(navigation: Navigation, to: Partial<Omit<Navigation, "seen
 		: { ...next, seen: new Set(navigation.seen).add(need) };
 }
 
-/**
- * Where a session view opens: on a pending focus request the trace's tree at that event (it wins over
- * whatever was saved), else where the tab or pane was left.
- */
-export function initialNavigation(saved: SessionViewState, focus: string | null): Navigation {
+/** A jump asked of a session view from outside it: a section, an event (in the trace unless a section is named), or both. */
+export interface SessionJump {
+	section?: Section;
+	eventId?: string;
+}
+
+/** A jump handed to a mounted view; a new `seq` is a new request. */
+export interface SessionRequest extends SessionJump {
+	seq: number;
+}
+
+/** `navigation` after a jump: an event opens the trace's tree there (revealed), or selects it in the named section. */
+export function requested(navigation: Navigation, jump: SessionJump): Navigation {
+	const { section, eventId } = jump;
+	if (eventId === undefined)
+		return section === undefined ? navigation : moved(navigation, { section });
+	if (section === undefined || section === "trace")
+		return moved(navigation, {
+			section: "trace",
+			mode: "tree",
+			selectedId: eventId,
+			intent: null,
+			jump: navigation.jump + 1,
+			reveal: true,
+		});
+	return moved(navigation, { section, selectedId: eventId });
+}
+
+/** The saved view a jump leaves: the section and selection `requested` moves to. */
+export function requestedView(view: SessionViewState, jump: SessionJump): SessionViewState {
+	const { section, eventId } = jump;
+	if (eventId === undefined) return section === undefined ? view : { ...view, section };
+	if (section === undefined || section === "trace")
+		return { ...view, section: "trace", mode: "tree", selectedId: eventId };
+	return { ...view, section, selectedId: eventId };
+}
+
+/** Where a session view opens: where it was left, then the jump asked of it (it wins over what was saved). */
+export function initialNavigation(saved: SessionViewState, jump: SessionJump | null): Navigation {
 	const start: Navigation = {
 		section: saved.section,
 		mode: saved.mode,
@@ -51,9 +83,7 @@ export function initialNavigation(saved: SessionViewState, focus: string | null)
 		reveal: false,
 		seen: new Set(),
 	};
-	return focus === null
-		? moved(start, {})
-		: moved(start, { section: "trace", mode: "tree", selectedId: focus, reveal: true });
+	return jump === null ? moved(start, {}) : requested(moved(start, {}), jump);
 }
 
 /** What an Overview link asks of the session view. */
@@ -91,16 +121,4 @@ export function routeOverviewLink(link: OverviewLink, route: OverviewRoute): voi
 			route.findings();
 			return;
 	}
-}
-
-const LIST_PANEL = "sessions";
-
-/**
- * Shows this session's findings where they live: the list tab's Insights → What to do, over the session's
- * own project (the Overview counts them there), so a session of another project asks for all projects.
- */
-export function openFindings(host: PanelHost, projectId: string | null): void {
-	const scope = projectId !== null && projectId === host.scope.projectId ? "project" : "all";
-	requestListView({ tab: "insights", section: "findings", scope });
-	host.openPanel(LIST_PANEL);
 }

@@ -14,7 +14,7 @@ export interface FindingsControls {
 
 /**
  * The scope's findings, asked once per scope and refresh while `enabled` (re-asked with the statistics'
- * backoff while sessions are being read) and shared by the Insights badge and *What to do*.
+ * backoff while sessions are being read) and shared by the hub's What to do badge and *What to do*.
  */
 export function useFindings(
 	host: PanelHost,
