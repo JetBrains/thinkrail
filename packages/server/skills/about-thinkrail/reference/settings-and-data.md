@@ -16,7 +16,7 @@ Open Settings with `⌘,` / `Ctrl+,` (desktop), the gear button, or the command 
 - **Settings › Subagents** — built-in, personal, and trusted project subagent roles with model
   policies, per-role enable switches, delegation defaults, and concurrency limits.
 - **Settings › Extensions & skills** — built-in ThinkRail extensions (e.g. hint mode, web access,
-  session insights), community ThinkRail extensions (Browse or install by npm/git/folder), `pi`
+  Insights), community ThinkRail extensions (Browse or install by npm/git/folder), `pi`
   packages (user or repo scope), `pi` built-ins, and **Skills from other agents** (Claude Code,
   Codex, Copilot, Gemini, Claude plugins).
 - **Settings › MCP servers** — user-level (`~/.pi/agent/mcp.json`) and repo-level (`.pi/mcp.json`)
@@ -67,7 +67,7 @@ Open Settings with `⌘,` / `Ctrl+,` (desktop), the gear button, or the command 
     share or print its contents).
   - `models.json` — custom OpenAI-compatible model providers.
   - `mcp.json` — user-level MCP servers (watched live by ThinkRail).
-  - `sessions/` — `pi` session transcripts (read locally by Session insights).
+  - `sessions/` — `pi` session transcripts (read locally by Insights).
   - `skills/`, `extensions/`, `prompts/` — personal `pi` resources (also `~/.agents/skills`).
 - **Per-repository files:**
   - `.pi/` — repo-level `pi` settings, skills, extensions, prompts, subagent definitions, and
