@@ -137,9 +137,11 @@ test("update restart can be cancelled while a terminal is running and starts onl
 	await page.getByTestId("update-restart").click();
 	const confirmation = page.getByTestId("update-restart-confirmation");
 	await expect(confirmation).toContainText("Their tasks will not resume automatically");
+	await expect(page.getByTestId("settings-dialog")).toBeVisible();
 	await confirmation.getByRole("button", { name: "Cancel", exact: true }).click();
 	await expect(confirmation).toBeHidden();
 	expect(await bridgeCalls(page)).not.toContain("install");
+	await expect(page.getByTestId("settings-dialog")).toBeVisible();
 	await expect(page.getByTestId("update-restart")).toBeEnabled();
 	await publish(page, { lastInstall: failedSwap });
 	const failure = page.getByTestId("update-install-failed");

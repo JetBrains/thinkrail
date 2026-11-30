@@ -456,6 +456,13 @@ export function SettingsDialog(props: SettingsDialogProps) {
 					if (!focusSelectedTab(root)) root?.focus();
 				}}
 				onEscapeKeyDown={holdSettingsEscape}
+				onInteractOutside={(event) => {
+					if (
+						event.target instanceof Element &&
+						event.target.closest('[role="dialog"], [role="alertdialog"]')
+					)
+						event.preventDefault();
+				}}
 				className="h-[calc(100dvh-2*var(--space-24))] w-[calc(100%-2*var(--space-24))] max-w-1028 gap-0 overflow-hidden p-0 md:flex-row"
 			>
 				<SettingsFrame {...props} container={dialogEl} lastFocused={lastFocused} />
