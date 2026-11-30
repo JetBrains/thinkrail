@@ -199,9 +199,11 @@ only through host-injected locators.
   brought back or reloaded keeps its place and its items. It reads it back field by field on mount
   (`parseHubViewState`): a malformed route, item or list field falls back alone, a route to an item no
   longer open falls back to the project view, and the lists keep their newest items. The saved value stays
-  under 15 Ki characters, inside the host's 16 Ki per tab: when it would not fit, the trace folds of the
-  sessions not shown go first, then the shown one's, then the *Show sessions* filter, then the oldest
-  items not shown; a name is cut at 120 characters.
+  under 15 Ki characters, inside the host's 16 Ki per tab, always — a value over the host's cap would be
+  dropped whole, losing the open items: when it would not fit, the trace folds of the sessions not shown
+  go first, then the shown one's, then the *Show sessions* filter, the ticks and opened groups, then the
+  oldest items not shown, then the rest of the list's view, and at last everything but the project view;
+  a name is cut at 120 characters.
 - **Table.** A native `<table>`: one project reads as a flat list, all projects group by project in the
   server's order with sessions outside every project last; the first three groups start open. Each group
   shows 25 rows and a *Show N more* line instead of virtualization, so the DOM stays bounded while table

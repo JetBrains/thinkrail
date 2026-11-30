@@ -427,9 +427,10 @@ function unfolded(item: HubSession): HubSession {
 }
 
 /**
- * What the hub saves, under `budget` characters: when it would not fit, the trace folds of the sessions
- * not shown go first, then the shown one's, then the list's *Show sessions* filter, then the oldest items
- * not shown.
+ * What the hub saves, always under `budget` characters: when it would not fit, the trace folds of the
+ * sessions not shown go first, then the shown one's, then the list's *Show sessions* filter, its ticks
+ * and opened groups, then the oldest items not shown, then the rest of the list's view, and at last
+ * everything but the project view.
  */
 export function savedHub(state: HubState, budget = SAVE_BUDGET): SavedHub {
 	const { route, project, list } = state;
@@ -450,6 +451,8 @@ export function savedHub(state: HubState, budget = SAVE_BUDGET): SavedHub {
 	saved = { ...saved, sessions: saved.sessions.map(unfolded) };
 	if (fits(saved, budget)) return saved;
 	saved = { ...saved, list: { ...saved.list, filter: null } };
+	if (fits(saved, budget)) return saved;
+	saved = { ...saved, list: { ...saved.list, picks: [], toggled: [] } };
 	while (!fits(saved, budget)) {
 		const keptSession = shownSession(saved);
 		const session = saved.sessions.find((item) => item !== keptSession);
@@ -462,5 +465,14 @@ export function savedHub(state: HubState, budget = SAVE_BUDGET): SavedHub {
 		if (!comparison) break;
 		saved = { ...saved, comparisons: saved.comparisons.filter((item) => item !== comparison) };
 	}
-	return saved;
+	if (fits(saved, budget)) return saved;
+	saved = { ...saved, list: DEFAULT_LIST_VIEW };
+	if (fits(saved, budget)) return saved;
+	return {
+		route: { kind: "project", view: project },
+		project,
+		sessions: [],
+		comparisons: [],
+		list: DEFAULT_LIST_VIEW,
+	};
 }

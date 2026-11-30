@@ -440,6 +440,37 @@ describe("the hub's saved state", () => {
 			list: DEFAULT_LIST_VIEW,
 		});
 	});
+
+	test("many ticked rows give way before the open items, and the saved state always fits its budget", () => {
+		const picks = Array.from({ length: 70 }, (_, at) => ({
+			sessionId: `row-${at}`,
+			title: null,
+			firstPrompt: "p".repeat(140),
+			start: 1_730_000_000_000 + at,
+			calls: at,
+			labels: [],
+		}));
+		const ticked = run(open("s1"), open("s2"), pair("s1", "s2"), {
+			type: "list",
+			update: (list) => ({ ...list, picks }),
+		});
+		const saved = savedHub(ticked);
+		expect(JSON.stringify(saved).length).toBeLessThanOrEqual(SAVE_BUDGET);
+		expect(saved.list.picks).toEqual([]);
+		expect(saved.sessions.map((item) => item.sessionId)).toEqual(["s1", "s2"]);
+		expect(saved.comparisons).toHaveLength(1);
+		expect(parseHubViewState(JSON.parse(JSON.stringify(saved))).sessions).toHaveLength(2);
+
+		const huge = run(open("s1"), {
+			type: "list",
+			update: (list) => ({ ...list, search: "x".repeat(SAVE_BUDGET) }),
+		});
+		const bare = savedHub(huge);
+		expect(JSON.stringify(bare).length).toBeLessThanOrEqual(SAVE_BUDGET);
+		expect(bare.list).toEqual(DEFAULT_LIST_VIEW);
+		expect(bare.sessions.map((item) => item.sessionId)).toEqual(["s1"]);
+		expect(JSON.stringify(savedHub(huge, 10))).not.toContain("s1");
+	});
 });
 
 describe("the hub panel", () => {
