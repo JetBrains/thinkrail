@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { layoutResourceIdentity } from "../../lib";
 import { useAppStore } from "../../store";
 import {
 	BUILTIN_LAYOUT_PRESETS,
@@ -21,6 +22,7 @@ import {
 	ensureWorkspaceLayoutState,
 	initializeLocalLayoutState,
 	localLayoutStorageKey,
+	PANEL_VIEW_MAX_CHARACTERS,
 	resetLayoutStateForTests,
 	setLayoutStateStablePreferencesForTests,
 	setLayoutStateStorageForTests,
@@ -76,6 +78,7 @@ function resetStore(): void {
 		panelsToRestore: [],
 		workspaceSelectionHistory: [],
 		toasts: [],
+		panelViewStatesByWorkspace: {},
 	});
 }
 
@@ -560,6 +563,55 @@ describe("frontend-local layout state", () => {
 			expect(restored.center.kind === "group" && restored.center.tabs.length).toBe(valid ? 1 : 0);
 		},
 	);
+
+	test("an extension tab's saved view survives reload; a closed tab's, an oversized or a malformed one does not", async () => {
+		const local = new MemoryStorage();
+		const session = new MemoryStorage();
+		session.setItem("thinkrail:layout-surface-id", "surface-a");
+		setLayoutStateStorageForTests({ local, session }, endpoint);
+		const initial = await ensureWorkspaceLayoutState("workspace");
+		if (initial.center.kind !== "group") throw new Error("expected a single center group");
+		const hub = {
+			kind: "extension",
+			id: "ws:extension:hub",
+			name: "",
+			extension: "insights",
+			panel: "sessions",
+			titleKey: "common.retry",
+			params: {},
+		} as const;
+		const big = { ...hub, id: "ws:extension:big", params: { sessionId: "s1" } };
+		const first = openCenterTab(initial, hub, initial.center.id, "keep");
+		if (!("document" in first)) throw new Error(first.reason);
+		const second = openCenterTab(first.document, big, initial.center.id, "keep");
+		if (!("document" in second)) throw new Error(second.reason);
+		await commitWorkspaceLayout("workspace", second.document);
+		const hubKey = layoutResourceIdentity(hub);
+		const bigKey = layoutResourceIdentity(big);
+		const state = useAppStore.getState();
+		state.savePanelViewState("workspace", hubKey, { open: ["s1", "s2"], route: "s2" });
+		state.savePanelViewState("workspace", bigKey, { blob: "x".repeat(PANEL_VIEW_MAX_CHARACTERS) });
+		state.savePanelViewState("workspace", "gone", { stale: true });
+		await Bun.sleep(450);
+
+		resetLayoutStateForTests();
+		resetStore();
+		setLayoutStateStorageForTests({ local, session }, endpoint);
+		await ensureWorkspaceLayoutState("workspace");
+		expect(useAppStore.getState().panelViewStatesByWorkspace.workspace).toEqual({
+			[hubKey]: { state: { open: ["s1", "s2"], route: "s2" }, epoch: 0 },
+		});
+
+		const key = localLayoutStorageKey(endpoint, "surface-a");
+		const stored = JSON.parse(local.getItem(key) ?? "{}") as Record<string, unknown>;
+		local.setItem(key, JSON.stringify({ ...stored, panelViewsByWorkspace: ["not", "a", "map"] }));
+		resetLayoutStateForTests();
+		resetStore();
+		setLayoutStateStorageForTests({ local, session }, endpoint);
+		const restored = await ensureWorkspaceLayoutState("workspace");
+		expect(restored.center.kind === "group" && restored.center.tabs.length).toBe(2);
+		expect(useAppStore.getState().panelViewStatesByWorkspace).toEqual({});
+	});
 
 	test("reload restores the same surface without another host read", async () => {
 		const local = new MemoryStorage();

@@ -371,6 +371,8 @@ export interface LocalLayoutStatePayload {
 	attentionByWorkspace: Record<string, LayoutAttention>;
 	preferences: LocalLayoutPreferences;
 	panelsToRestore?: readonly LayoutAuxiliaryRegion[];
+	/** Extension tabs' saved views by workspace and tab identity, restored with the layout. */
+	panelViewsByWorkspace?: Record<string, Record<string, unknown>>;
 }
 
 export interface CenterNavigationStamp {
@@ -2018,6 +2020,18 @@ function panelViewOwned(s: AppState, workspaceId: string, key: string): boolean 
 	);
 }
 
+function hydratedPanelViews(
+	current: AppState["panelViewStatesByWorkspace"],
+	restored: Record<string, Record<string, unknown>>,
+): AppState["panelViewStatesByWorkspace"] {
+	const next = { ...current };
+	for (const [workspaceId, views] of Object.entries(restored)) {
+		const entries = Object.entries(views).map(([key, state]) => [key, { state, epoch: 0 }]);
+		next[workspaceId] = { ...Object.fromEntries(entries), ...current[workspaceId] };
+	}
+	return next;
+}
+
 function withoutPanelViewStates(
 	states: AppState["panelViewStatesByWorkspace"],
 	workspaceId: string,
@@ -3299,6 +3313,14 @@ export const useAppStore = create<AppState>((set, get) => ({
 						layoutAttentionByWorkspace: payload.attentionByWorkspace,
 						localLayoutPreferences: payload.preferences,
 						layoutStateReady: true,
+						...(payload.panelViewsByWorkspace
+							? {
+									panelViewStatesByWorkspace: hydratedPanelViews(
+										state.panelViewStatesByWorkspace,
+										payload.panelViewsByWorkspace,
+									),
+								}
+							: {}),
 					},
 		);
 	},

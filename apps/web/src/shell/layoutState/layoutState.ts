@@ -2,7 +2,12 @@ import type { LayoutPreset } from "@thinkrail/contracts";
 import { t } from "@thinkrail/locales/react";
 import { useEffect, useLayoutEffect } from "react";
 import { getStablePreferenceAdapter, type StablePreferenceAdapter } from "../../clientPreferences";
-import { type LayoutAttention, randomId, sameLayoutAttention } from "../../lib";
+import {
+	type LayoutAttention,
+	layoutResourceIdentity,
+	randomId,
+	sameLayoutAttention,
+} from "../../lib";
 import {
 	DEFAULT_LOCAL_LAYOUT_PREFERENCES,
 	type LocalLayoutPreferences,
@@ -40,7 +45,11 @@ const LOCAL_LAYOUT_VERSION = 1;
 const SURFACE_ID_KEY = "thinkrail:layout-surface-id";
 const NATIVE_LAYOUT_PREFERENCE_KEY = "workbench-layout";
 const NATIVE_LAYOUT_MAX_CHARACTERS = 256 * 1024;
+export const PANEL_VIEW_MAX_CHARACTERS = 16 * 1024;
+const PANEL_VIEW_PERSIST_DELAY_MS = 400;
 const TOOL_IDS = new Set<string>(LAYOUT_TOOLS);
+
+type PanelViews = Record<string, Record<string, unknown>>;
 
 interface PersistedLocalLayout {
 	version: 1;
@@ -48,6 +57,7 @@ interface PersistedLocalLayout {
 	viewsByWorkspace: Record<string, WorkspaceViewState>;
 	attentionByWorkspace: Record<string, LayoutAttention>;
 	preferences: LocalLayoutPreferences;
+	panelViewsByWorkspace?: PanelViews;
 }
 
 interface StoragePair {
@@ -61,6 +71,7 @@ let stablePreferenceOverride: StablePreferenceAdapter | null | undefined;
 let persistenceKey: string | null = null;
 let activeStablePreferences: StablePreferenceAdapter | null = null;
 let stopPersistence: (() => void) | null = null;
+let pendingPanelViewPersist: ReturnType<typeof setTimeout> | null = null;
 let releaseSurfaceLease: (() => void) | null = null;
 let initialization: Promise<void> | null = null;
 const workspaceInitializations = new Map<string, Promise<WorkspaceLayoutDocument>>();
@@ -453,6 +464,7 @@ function decodeLocalLayout(raw: string): LocalLayoutStatePayload | undefined {
 				"viewsByWorkspace",
 				"attentionByWorkspace",
 				"preferences",
+				"panelViewsByWorkspace",
 			])
 		) {
 			return undefined;
@@ -486,31 +498,89 @@ function decodeLocalLayout(raw: string): LocalLayoutStatePayload | undefined {
 			const frameDocument = emptyWorkspaceProjection(frame).document;
 			if (validateLayoutDocument(frameDocument, 32, 32).length > 0) return undefined;
 		}
+		const panelViewsByWorkspace = keptPanelViews(parsed.panelViewsByWorkspace, viewsByWorkspace);
 		return {
 			frame,
 			viewsByWorkspace,
 			documentsByWorkspace,
 			attentionByWorkspace,
 			preferences,
+			...(panelViewsByWorkspace ? { panelViewsByWorkspace } : {}),
 		};
 	} catch {
 		return undefined;
 	}
 }
 
+function extensionTabIdentities(view: WorkspaceViewState | undefined): Set<string> {
+	const identities = new Set<string>();
+	for (const group of Object.values(view?.groups ?? {})) {
+		for (const tab of group.tabs) {
+			if (tab.kind === "extension") identities.add(layoutResourceIdentity(tab));
+		}
+	}
+	return identities;
+}
+
+function persistablePanelView(value: unknown): boolean {
+	if (value === undefined) return false;
+	try {
+		const encoded = JSON.stringify(value);
+		return encoded !== undefined && encoded.length <= PANEL_VIEW_MAX_CHARACTERS;
+	} catch {
+		return false;
+	}
+}
+
+/** The saved views of extension tabs still in each workspace's view, small enough to keep; malformed parts drop alone. */
+function keptPanelViews(
+	value: unknown,
+	viewsByWorkspace: Record<string, WorkspaceViewState>,
+): PanelViews | undefined {
+	if (!isRecord(value)) return undefined;
+	const kept: PanelViews = {};
+	for (const [workspaceId, views] of Object.entries(value)) {
+		if (!isRecord(views)) continue;
+		const identities = extensionTabIdentities(viewsByWorkspace[workspaceId]);
+		const entries = Object.entries(views).filter(
+			([key, view]) => identities.has(key) && persistablePanelView(view),
+		);
+		if (entries.length > 0) kept[workspaceId] = Object.fromEntries(entries);
+	}
+	return Object.keys(kept).length > 0 ? kept : undefined;
+}
+
+function panelViewsToPersist(
+	state: ReturnType<typeof useAppStore.getState>,
+): PanelViews | undefined {
+	const saved: PanelViews = {};
+	for (const [workspaceId, entries] of Object.entries(state.panelViewStatesByWorkspace)) {
+		saved[workspaceId] = Object.fromEntries(
+			Object.entries(entries).map(([key, entry]) => [key, entry.state]),
+		);
+	}
+	return keptPanelViews(saved, state.workspaceViewsByWorkspace);
+}
+
 function encodeLocalLayout(state: ReturnType<typeof useAppStore.getState>): string | null {
 	if (!state.layoutStateReady || !state.workbenchFrame) return null;
+	const panelViewsByWorkspace = panelViewsToPersist(state);
 	const value: PersistedLocalLayout = {
 		version: LOCAL_LAYOUT_VERSION,
 		frame: state.workbenchFrame,
 		viewsByWorkspace: state.workspaceViewsByWorkspace,
 		attentionByWorkspace: state.layoutAttentionByWorkspace,
 		preferences: state.localLayoutPreferences,
+		...(panelViewsByWorkspace ? { panelViewsByWorkspace } : {}),
 	};
 	return JSON.stringify(value);
 }
 
 function persistCurrentLayout(): void {
+	if (pendingPanelViewPersist !== null) {
+		clearTimeout(pendingPanelViewPersist);
+		pendingPanelViewPersist = null;
+	}
 	const encoded = encodeLocalLayout(useAppStore.getState());
 	if (!encoded) return;
 	try {
@@ -539,6 +609,12 @@ function startPersistence(): void {
 			state.localLayoutPreferences === previous.localLayoutPreferences &&
 			state.layoutStateReady === previous.layoutStateReady
 		) {
+			if (
+				state.panelViewStatesByWorkspace !== previous.panelViewStatesByWorkspace &&
+				pendingPanelViewPersist === null
+			) {
+				pendingPanelViewPersist = setTimeout(persistCurrentLayout, PANEL_VIEW_PERSIST_DELAY_MS);
+			}
 			return;
 		}
 		persistCurrentLayout();
@@ -941,6 +1017,8 @@ export function resetLayoutStateForTests(): void {
 	workspaceInitializations.clear();
 	stopPersistence?.();
 	stopPersistence = null;
+	if (pendingPanelViewPersist !== null) clearTimeout(pendingPanelViewPersist);
+	pendingPanelViewPersist = null;
 	releaseSurfaceLease?.();
 	releaseSurfaceLease = null;
 	initialization = null;
