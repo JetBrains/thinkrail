@@ -43,7 +43,7 @@ import { DiffPane } from "../panels/DiffPane";
 import { FilePane } from "../panels/FilePane";
 import { FilesPanel } from "../panels/FilesPanel";
 import { startChatInTab } from "../panels/openChat";
-import { fileComparisonTab, openFileInTab } from "../panels/openTabs";
+import { fileComparisonTab, openFileAtLine, openFileInTab } from "../panels/openTabs";
 import { ProjectTree } from "../panels/ProjectTree";
 import { ReviewPanel, selectActiveReviewedPath } from "../panels/ReviewPanel";
 import { reviewFlagForPaths, reviewFlags, tabReviewPaths } from "../panels/reviewModel";
@@ -249,7 +249,7 @@ function ChatResourceBody({
 }: {
 	workspaceId: string;
 	tab: Extract<LayoutCenterTab, { kind: "chat" }>;
-	onOpenFile: (path: string) => void;
+	onOpenFile: (path: string, line?: number) => void;
 	landingChord: string;
 	suggestionShortcuts: readonly SuggestionShortcut[];
 	chatActions: readonly ChatAction[];
@@ -482,9 +482,10 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 				}
 			: { reviewShowing: false, showingKey: "" };
 	}, [workspaceId]);
-	const openToolFile = useCallback(
-		(path: string) => {
-			void openFileInTab(workspaceId, path, "preview");
+	const openChatFile = useCallback(
+		(path: string, line?: number) => {
+			if (line === undefined) void openFileInTab(workspaceId, path, "preview");
+			else void openFileAtLine(workspaceId, path, { line }, "preview");
 		},
 		[workspaceId],
 	);
@@ -702,7 +703,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 					<ChatResourceBody
 						workspaceId={workspaceId}
 						tab={tab}
-						onOpenFile={openToolFile}
+						onOpenFile={openChatFile}
 						landingChord={landingChord}
 						suggestionShortcuts={chipShortcuts}
 						chatActions={chatActions}
@@ -762,7 +763,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 			deletedSessions,
 			document,
 			landingChord,
-			openToolFile,
+			openChatFile,
 			t,
 			terminalByKey,
 			workspaceId,

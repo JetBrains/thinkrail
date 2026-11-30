@@ -42,7 +42,7 @@ import { locateChatRow, locateToolItem } from "./chatLocation";
 import type { ChatMessageOrder } from "./chatPreferences";
 import { refreshContinuation, requestContinuation } from "./continuations";
 import { PendingExtUiContext, PendingExtUiPrompt } from "./ExtUiPrompt";
-import { workspaceFileTarget } from "./fileTargets";
+import { type OpenChatFile, workspaceFileTarget } from "./fileTargets";
 import { expandFolds, FoldGeometryProvider } from "./foldState";
 import {
 	awaitingToolCallIdOf,
@@ -222,7 +222,7 @@ const ChatTranscript = forwardRef<
 	{
 		sessionId: string;
 		workspaceId: string;
-		onOpenFile?: ((path: string) => void) | undefined;
+		onOpenFile?: OpenChatFile | undefined;
 		workspaceRoot: string | undefined;
 		focusComposer: () => void;
 		waitingQuestion: () => HTMLElement | null;
