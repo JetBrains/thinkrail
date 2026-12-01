@@ -265,13 +265,13 @@ test("a package a ThinkRail extension replaces says so, with the extension's tra
 		supersededBy: { name: "session-insights", title: "Host copy" },
 	};
 	expect(row(JIRA)).not.toContain('data-testid="package-superseded"');
-	expect(row(superseded)).toContain("Replaced by Session insights while it is on.");
+	expect(row(superseded)).toContain("Replaced by Insights while it is on.");
 	expect(row({ ...JIRA, supersededBy: { name: "retired", title: "Retired tool" } })).toContain(
 		"Replaced by Retired tool while it is on.",
 	);
 	await applyLocale("ru", {});
 	try {
-		expect(row(superseded)).toContain("Заменён на «Разбор сессий», пока оно включено.");
+		expect(row(superseded)).toContain("Заменён на «Разбор», пока оно включено.");
 	} finally {
 		await applyLocale("en", {});
 	}

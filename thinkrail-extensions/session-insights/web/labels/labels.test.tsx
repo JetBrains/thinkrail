@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { runExport } from "../export/api";
 import { cutOptions, ExportOptions, ExportOutcome, ExportTrigger } from "../export/ExportMenu";
 import { listResult, START, sessionRow } from "../fixtures.test";
-import { SessionsView, sessionsLabelled } from "../SessionsPanel";
+import { sessionsLabelled } from "../SessionsList";
 import { SessionsTable } from "../SessionsTable";
 import { VersionSkew } from "../session/api";
 import { exportContext } from "../session/SessionPanel";
@@ -113,30 +113,7 @@ describe("labels in the list", () => {
 		expect(second).not.toContain('data-testid="session-insights-label"');
 	});
 
-	test("the label filter sits in the toolbar with the Sessions tab only, and keeps sessions by label", () => {
-		const ready = {
-			kind: "ready",
-			result: listResult([sessionRow("s1")]),
-			receivedAt: START,
-		} as const;
-		const shown = (tab: "sessions" | "days") =>
-			html(
-				<SessionsView
-					view={ready}
-					scopeKind="project"
-					busy={false}
-					onScope={noop}
-					onRefresh={noop}
-					onOpen={noop}
-					onAnalyse={noop}
-					tab={tab}
-					onTab={noop}
-					day={<span />}
-					labelFilter={<span data-testid="label-filter-slot" />}
-				/>,
-			);
-		expect(shown("sessions")).toContain('data-testid="label-filter-slot"');
-		expect(shown("days")).not.toContain('data-testid="label-filter-slot"');
+	test("the label filter keeps the sessions carrying the label, whatever its case", () => {
 		expect([...sessionsLabelled(LABELS, "GOOD")].sort()).toEqual(["s1", "s2"]);
 		expect([...sessionsLabelled(LABELS, "login")]).toEqual(["s1"]);
 		expect(sessionsLabelled(null, "good").size).toBe(0);

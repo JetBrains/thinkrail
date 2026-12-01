@@ -19,7 +19,7 @@ kept per window; save/apply presets in **Settings › Layout**):
 - **Terminal** (tab) — embedded host shell tabs in the workspace working directory.
 - **Topbar location bar** — active project, workspace, chat selector, **Open in** external editor
   menu, Remote branch status (Publish / Push / Sync), and Pull Request status / actions.
-- **Session insights** — chart icon at the bottom of the left rail (`⌃⌥I` / `Ctrl+Alt+I`).
+- **Insights** (session insights) — chart icon after the tools at the top of the left rail (`⌃⌥I` / `Ctrl+Alt+I`), or **Insights** in a chat's header.
 
 ## Command palette & search
 
@@ -64,7 +64,7 @@ rail in macOS browsers where `⌘?` opens the browser Help menu) and rebound in 
 | Close tab | `Mod+W` (desktop) / `Mod+Alt+W` (browser) |
 | Zoom in / out / reset (desktop) | `Mod+=` / `Mod+-` / `Mod+0` (numpad) |
 | Voice dictation | `Mod+Shift+Space` |
-| Session insights | `⌃⌥I` (macOS) / `Ctrl+Alt+I` |
+| Insights (session insights) | `⌃⌥I` (macOS) / `Ctrl+Alt+I` |
 
 ### Chat, trees, review & hint mode
 

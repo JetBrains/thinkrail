@@ -5,7 +5,12 @@ import nextSteps from "@thinkrail/ext-next-steps/web";
 import outputs from "@thinkrail/ext-outputs/web";
 import sessionInsights from "@thinkrail/ext-session-insights/web";
 import visualize, { MermaidView } from "@thinkrail/ext-visualize/web";
-import type { PanelDeclaration, ToolRenderProps, WebExtension } from "@thinkrail/extension-api/web";
+import type {
+	PanelChatAction,
+	PanelDeclaration,
+	ToolRenderProps,
+	WebExtension,
+} from "@thinkrail/extension-api/web";
 import { EN } from "@thinkrail/locales";
 import { currentTranslator } from "@thinkrail/locales/react";
 import {
@@ -182,7 +187,7 @@ test("the session insights views' keys share one local scope, are titled, and it
 	expect(chords.filter((chord) => chord.code === "KeyF")).toEqual([]);
 });
 
-test("session insights opens its list from the rail with ⌃⌥I / Ctrl+Alt+I and a session's analysis for a chat", () => {
+test("session insights opens its hub from the rail with ⌃⌥I / Ctrl+Alt+I and from a chat on its session", () => {
 	const global = sessionInsights.commands.filter(({ scope }) => scope === undefined);
 	expect(global).toEqual([
 		{
@@ -193,16 +198,19 @@ test("session insights opens its list from the rail with ⌃⌥I / Ctrl+Alt+I an
 	]);
 	const { sessions, session, compare } = sessionInsights.panels;
 	expect(sessions.rail).toEqual({ command: "session-insights.openSessions" });
-	expect(sessions).not.toHaveProperty("chatAction");
 	expect(session).not.toHaveProperty("rail");
+	expect(session).not.toHaveProperty("chatAction");
 	expect(compare).not.toHaveProperty("rail");
 	expect(compare).not.toHaveProperty("chatAction");
-	expect(session.chatAction.menuLabel).toBe("sessionInsights.session.analyze");
-	expect(session.chatAction).not.toHaveProperty("label");
-	expect(Object.hasOwn(EN, session.chatAction.menuLabel)).toBe(true);
-	expect(
-		session.chatAction.params({ projectId: "p1", workspaceId: "w1", sessionId: "s1" }),
-	).toEqual({ sessionId: "s1" });
+	const chatAction: PanelChatAction = sessions.chatAction;
+	expect([chatAction.label, chatAction.menuLabel]).toEqual([
+		undefined,
+		"sessionInsights.hub.openInHub",
+	]);
+	expect(Object.hasOwn(EN, chatAction.menuLabel)).toBe(true);
+	const chat = { projectId: "p1", workspaceId: "w1", sessionId: "s1" };
+	expect(chatAction.params(chat)).toEqual({});
+	expect(chatAction.intent?.(chat)).toEqual({ kind: "session", sessionId: "s1" });
 	for (const platform of PLATFORMS) {
 		const resolved = resolveKeybindings({ platform, extensions: webExtensionCommands([]) });
 		const press = { code: "KeyI", key: "i", altKey: true, shiftKey: false };

@@ -100,13 +100,16 @@ ThinkRail ships built-in workflow skills invoked automatically or via `/skill:<n
 - `managing-mcp-servers` & `making-thinkrail-extensions` — configure MCP servers and build
   ThinkRail extensions.
 
-## Session insights
+## Insights (session insights)
 
-Open **Session insights** from the chart icon at the bottom of the left sidebar (`⌃⌥I` /
-`Ctrl+Alt+I`), from the command palette, or via **Session analysis** next to a chat's token/cost
-line. Inspect per-session timelines, token/cost origins (including subagent spend), context & cache
-diffs, cross-session findings (unused skills, failing commands, file hotspots), A/B slice
-comparisons, and event search. Everything runs locally on your session files; nothing leaves your
+**Insights** («Разбор») is one tab per workspace. Open it from the chart icon after the tools at the
+top of the left rail (`⌃⌥I` / `Ctrl+Alt+I`), from the command palette, or via **Insights** next to a
+chat's token/cost line (or **Open in Insights** in a chat's menus), which opens that chat's session in
+it. Its left navigation holds the project views (Sessions with List | By day, What to do findings such
+as unused skills or failing commands, Usage & cost, file Hotspots, Patterns, A/B slice comparisons, and
+event search), the sessions you opened (overview, timeline/trace, subagents, errors, context & cache,
+cost, files) and two-session comparisons; opening one never adds a tab, and **Open in new tab** moves
+it into its own tab when wanted. Everything runs locally on your session files; nothing leaves your
 machine.
 
 ## Extensions, `pi` packages & skills

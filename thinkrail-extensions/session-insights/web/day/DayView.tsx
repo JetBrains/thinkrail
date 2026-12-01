@@ -37,10 +37,16 @@ import { DayEngine, type DayText } from "./engine";
 import { type DayHit, dayScale, hitDay } from "./layout";
 
 /** One day of the scope, re-asked with the polls' backoff while the host's index is still being built. */
-function useDay(host: PanelHost, scopeKind: ScopeKind, day: string | null, attempt: number) {
+function useDay(
+	host: PanelHost,
+	scopeKind: ScopeKind,
+	day: string | null,
+	attempt: number,
+	enabled: boolean,
+) {
 	return usePolled(
 		`${scopeKind}:${host.scope.projectId}:${day}:${attempt}`,
-		true,
+		enabled,
 		(signal) => loadDay(host, listScope(host, scopeKind), day, signal),
 		(value) => value.state.phase !== "ready",
 	);
@@ -392,18 +398,21 @@ export function DayView({
 	host,
 	scopeKind,
 	attempt,
+	indexed,
 	onOpen,
 }: {
 	host: PanelHost;
 	scopeKind: ScopeKind;
 	attempt: number;
+	/** The list's fresh answer has come (`indexAnswered`): only then is the day asked. */
+	indexed: boolean;
 	onOpen: (session: DaySession) => void;
 }) {
 	const t = useT();
 	const locale = localeOf(t);
 	const [day, setDay] = useState<string | null>(null);
 	const [retry, setRetry] = useState(0);
-	const { view: state, busy } = useDay(host, scopeKind, day, attempt + retry);
+	const { view: state, busy } = useDay(host, scopeKind, day, attempt + retry, indexed);
 	if (state.kind === "loading")
 		return (
 			<LoadingRegion

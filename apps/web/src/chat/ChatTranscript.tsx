@@ -604,7 +604,6 @@ const ChatTranscript = forwardRef<
 			? locateToolItem(row, chatLocationRequest.toolCallId)
 			: null;
 		if (toolItem) expandFolds(toolItem.folds);
-		const keepsFocus = chatLocationRequest.focus === false;
 		const revealClaim = {};
 		chatLocationRevealClaims.set(chatLocationRequest, revealClaim);
 		activeChatLocationReveal.current = chatLocationRequest;
@@ -619,7 +618,7 @@ const ChatTranscript = forwardRef<
 				if (result === "found") {
 					setFlashItemId(toolItem?.itemId ?? rowId);
 					if (toolItem) revealToolItem(toolItem.itemId);
-					if (!keepsFocus) navigation.focusRow(rowId);
+					navigation.focusRow(rowId);
 					if (nearest) toast.info(translate("chat.transcript.locatedNearest"));
 				} else if (result === "missing") toast.error(translate("chat.transcript.locateFailed"));
 				useAppStore.getState().clearChatLocation();

@@ -1,5 +1,6 @@
 import { RiArrowLeftRightLine, RiBarChartBoxLine, RiFlowChart } from "@remixicon/react";
 import { defineWebExtension } from "@thinkrail/extension-api/web";
+import type { HubIntent } from "./hub/intents";
 import { OPEN_SESSIONS, OPEN_SESSIONS_COMMAND, PANEL_COMMANDS, PANEL_SHORTCUTS } from "./keys";
 
 export default defineWebExtension({
@@ -12,18 +13,18 @@ export default defineWebExtension({
 			icon: RiBarChartBoxLine,
 			scopes: ["project"],
 			rail: { command: OPEN_SESSIONS },
+			chatAction: {
+				menuLabel: "sessionInsights.hub.openInHub",
+				params: () => ({}),
+				intent: ({ sessionId }): HubIntent => ({ kind: "session", sessionId }),
+			},
 			wide: true,
-			load: () => import("./SessionsPanel"),
+			load: () => import("./hub/HubPanel"),
 		},
 		session: {
 			title: "sessionInsights.session.title",
 			icon: RiFlowChart,
 			scopes: ["session"],
-			chatAction: {
-				menuLabel: "sessionInsights.session.analyze",
-				params: ({ sessionId }) => ({ sessionId }),
-			},
-			chatPane: true,
 			wide: true,
 			load: () => import("./session/SessionPanel"),
 		},

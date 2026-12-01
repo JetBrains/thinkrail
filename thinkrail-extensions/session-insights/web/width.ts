@@ -1,17 +1,8 @@
-import type { PanelPlacement } from "@thinkrail/extension-api/web";
 import { useEffect, useState } from "react";
 
-/** The width a chat pane is taken to have before its first measure. */
-const PANE_WIDTH = 480;
-
-/** A panel's width before its first measure: a chat pane's usual one, else unbounded. */
-export function guessedWidth(placement: PanelPlacement | undefined): number {
-	return placement === "chatPane" ? PANE_WIDTH : Number.POSITIVE_INFINITY;
-}
-
-/** `root`'s width as it resizes (a `ResizeObserver`), `guess` until the first measure. */
-export function useWidth(root: HTMLElement | null, guess: number): number {
-	const [width, setWidth] = useState(guess);
+/** `root`'s width as it resizes (a `ResizeObserver`), unbounded until the first measure. */
+export function useWidth(root: HTMLElement | null): number {
+	const [width, setWidth] = useState(Number.POSITIVE_INFINITY);
 	useEffect(() => {
 		if (!root) return;
 		const read = () => {

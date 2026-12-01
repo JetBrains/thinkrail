@@ -5,7 +5,7 @@ import { QuietScrollArea } from "../components/QuietScrollArea";
 import { ProjectTree } from "../panels/ProjectTree";
 import { WelcomePanel } from "../panels/WelcomePanel";
 import { selectOnboardingActive, useAppStore } from "../store";
-import { useChatActions, useLeftRailFooter } from "./extensionEntryPoints";
+import { useChatActions, useLeftRailItems } from "./extensionEntryPoints";
 import { useKeybindingKeys } from "./keybindingState";
 import {
 	AuxiliaryPaneHeader,
@@ -51,7 +51,7 @@ export function ProjectHome({
 	const toggleShortcut = useKeybindingKeys("view.toggleLeft");
 	const [nativeShortcuts] = useState(hasNativeShortcuts);
 	const newWorkspaceShortcut = useKeybindingKeys("workspace.new", { browser: !nativeShortcuts });
-	const railFooter = useLeftRailFooter();
+	const railItems = useLeftRailItems();
 	const chatActions = useChatActions();
 	const entry: AuxiliaryRailToolEntry = {
 		key: PROJECTS_RAIL_ENTRY_KEY,
@@ -84,7 +84,7 @@ export function ProjectHome({
 							onActivate={toggle}
 						/>
 					)}
-					footer={railFooter}
+					items={railItems}
 				/>
 			)}
 			<ResizablePanelGroup

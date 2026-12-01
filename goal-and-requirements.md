@@ -112,14 +112,14 @@ What ThinkRail does, at product level; the linked spec owns the detail.
 - **Chats** — concurrent `pi` sessions per workspace, each with its own model, pi-reported token/cost,
   steering and follow-ups mid-run, skill and prompt-template autocomplete, and history search
   ([[submodule-web-chat]], [[submodule-server-agent]]).
-- **Session insights** — a local, on-demand breakdown of past sessions per project: a list with
+- **Insights** (session insights) — a local, on-demand breakdown of past sessions per project, in one
+  tab per workspace that holds the project's views, the sessions the user opened (from the list, a
+  finding, a search hit or a chat) and their comparisons, kept across reloads: a list with
   pi-recorded tokens/cost, tool calls, errors, subagents and outcomes, every number with its origin, and
   per session an overview, a trace of its turns, model and tool calls on a shared timeline with redacted
-  call details and a jump into the chat — opened beside the chat it analyses when that chat is open,
-  where a picked call shows in place, and in its own tab otherwise and from the list —, each call's
-  context and cache with a read-only diff of adjacent requests, why it was expensive, and the files it
-  touched; across sessions, rule-based "what to do" findings with their
-  evidence, usage and cost by day, model, project, tool and skill, file hotspots with one action each,
+  call details and a jump into the chat, each call's context and cache with a read-only diff of
+  adjacent requests, why it was expensive, and the files it touched; across sessions, rule-based "what
+  to do" findings with their evidence, usage and cost by day, model, project, tool and skill, file hotspots with one action each,
   action sequences (a transition matrix, a process map, what follows a failed call), two slices compared
   with bootstrap intervals, two sessions' calls aligned step by step, and faceted search of events
   across sessions that opens the analysis at a hit; the user's labels and notes on sessions (kept by

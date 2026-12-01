@@ -421,7 +421,7 @@ describe("palette extension panel commands", () => {
 		const keywords = (panel: RegisteredPanel) =>
 			row("view.extension.insights.sessions", deps({ extensionPanels: [panel] }))?.keywords;
 		expect(keywords(withKeywords)).toContain(
-			"cost tokens stats statistics usage spend session history analysis",
+			"session insights analysis comparison cost tokens stats statistics usage spend session history findings",
 		);
 		expect(keywords(projectPanel)).toEqual(["panel", "extension", "insights", "sessions"]);
 	});
