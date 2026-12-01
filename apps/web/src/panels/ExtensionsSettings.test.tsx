@@ -86,12 +86,12 @@ test("a bundled row takes its web half's translated title, else the host's", asy
 		tools: [],
 		hasChildExtensions: false,
 	};
-	expect(render([insights, VISUALIZE])).toContain('aria-label="Enable Session insights"');
+	expect(render([insights, VISUALIZE])).toContain('aria-label="Enable Insights"');
 	expect(render([VISUALIZE])).toContain('aria-label="Enable Visualize"');
 	await applyLocale("ru", {});
 	try {
 		const markup = render([insights]);
-		expect(markup).toContain("Разбор сессий");
+		expect(markup).toContain("Разбор");
 		expect(markup).not.toContain("Host copy");
 	} finally {
 		await applyLocale("en", {});

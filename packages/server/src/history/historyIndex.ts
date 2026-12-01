@@ -172,7 +172,8 @@ export class HistoryIndex {
 			if (!input.filter(rec.cwd, rec.sessionId)) continue;
 			const scope = input.labels(rec.cwd);
 			for (const entry of rec.entries) {
-				if (!matchesTerms(entry.text, terms)) continue;
+				if (emptyQuery && entry.role !== "user") continue;
+				if (!emptyQuery && !matchesTerms(entry.text, terms)) continue;
 				const hit: PromptHit = {
 					text: entry.text,
 					timestamp: entry.timestamp,

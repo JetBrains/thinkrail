@@ -139,27 +139,26 @@ export interface PanelHostScope {
 	projectId: string;
 }
 
-/** Where a panel shows: its own center tab, or a pane beside its chat inside the chat's tab. */
-export type PanelPlacement = "tab" | "chatPane";
-
 export interface PanelHost {
 	/** `extension.query` for this panel's own extension; rejects with the host's coded errors; an aborted signal rejects locally only. */
 	query(method: string, params?: unknown, signal?: AbortSignal): Promise<unknown>;
 	openChat(target: PanelChatTarget): void;
-	/** Where this panel shows; absent means a center tab. */
-	readonly placement?: PanelPlacement;
-	/** In a chat pane: reveals a place in the chat beside the pane, in place — no tab switch, focus stays in the pane. */
-	showInChat?(at: PanelChatAnchor): void;
-	/** In a chat pane: moves the panel, with its view state, to its own center tab and closes the pane. */
-	openAsTab?(): void;
-	/** In a chat pane: closes the pane, giving the chat its full width back. */
-	closePane?(): void;
-	/** The view state this panel last saved for its tab or pane (`saveViewState`), `undefined` the first time. */
+	/** The view state this panel last saved for its tab (`saveViewState`), `undefined` the first time. */
 	readonly viewState?: unknown;
-	/** Keeps a JSON-like view state for this tab or pane in the host, so a remount (the tab brought back) restores it. */
+	/** Keeps a JSON-like view state for this tab in the host, so a remount (the tab brought back) restores it. */
 	saveViewState?(state: unknown): void;
-	/** Opens, or focuses, another panel of this extension in a center tab of `scope`'s workspace; `title` names the tab. */
-	openPanel(panel: string, params?: Readonly<Record<string, string>>, title?: string): void;
+	/**
+	 * Opens, or focuses, another panel of this extension in a center tab of `scope`'s workspace; `title` names the tab.
+	 * `intent` (JSON-like, not part of the tab's identity) is handed to that tab through its `onIntent`.
+	 */
+	openPanel(
+		panel: string,
+		params?: Readonly<Record<string, string>>,
+		title?: string,
+		intent?: unknown,
+	): void;
+	/** Takes the intents sent to this tab: those pending since it was asked to open, then each new one; returns the unsubscribe. */
+	onIntent?(listener: (intent: unknown) => void): () => void;
 	/** The chat's own renderer for the tool (edit → diff, bash → command and output), without chat chrome. */
 	renderToolCall(call: PanelToolCall): ReactNode;
 	/** Opens a workspace file in a center tab, at `line` when given; `path` is relative to the workspace. */
@@ -176,7 +175,7 @@ export interface PanelProps {
 	params: Readonly<Record<string, string>>;
 }
 
-/** The panel opens *for a chat*: from the chat's header, its tab's menu and the chat lists' menus. */
+/** The panel's tab opens *for a chat*: from the chat's header, its tab's menu and the chat lists' menus. */
 export interface PanelChatAction {
 	/** The header's link beside the chat's usage figures; the panel's `title` where absent. */
 	label?: MessageKey;
@@ -184,9 +183,14 @@ export interface PanelChatAction {
 	menuLabel: MessageKey;
 	/** The panel's params for that chat (never with `at`). */
 	params: (chat: PanelChatTarget) => Readonly<Record<string, string>>;
+	/**
+	 * Sent to the opened tab through `onIntent`. Without it the tab is named after the chat; with it the tab
+	 * keeps the panel's own title, since one tab (the same `params`) can serve every chat.
+	 */
+	intent?: (chat: PanelChatTarget) => unknown;
 }
 
-/** The panel's icon in the left rail's footer, in a workspace and on Project Home. */
+/** The panel's icon in the left rail, after the tools, in a workspace and on Project Home. */
 export interface PanelRail {
 	/** The icon's name and tooltip; the panel's `title` where absent. */
 	label?: MessageKey;
@@ -201,9 +205,7 @@ export interface PanelDeclaration {
 	icon: ComponentType<{ className?: string | undefined }>;
 	scopes: readonly PanelScope[];
 	chatAction?: PanelChatAction;
-	/** With a `chatAction`: the panel opens beside an open chat, inside the chat's tab, rather than in a tab of its own. */
-	chatPane?: true;
-	/** A wide view: opening it, as a tab or a chat pane, hides the side and bottom panes once. */
+	/** A wide view: opening its tab hides the side and bottom panes once. */
 	wide?: true;
 	rail?: PanelRail;
 	load: () => Promise<{ default: ComponentType<PanelProps> }>;

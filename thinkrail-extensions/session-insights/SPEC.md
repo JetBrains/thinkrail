@@ -55,45 +55,49 @@ nothing leaves the machine. It is the first consumer of extension queries and pa
   fresh table that starts from the summary cache on disk (digests rebuild, as after a restart). A
   session the host hides
   (`sessionScope({ kind: "all" }).locate` is `null`) answers like an unknown one: `found: false`.
-- `./web` declares three panels. `sessions` ("Session insights", «Разбор сессий», scope `project`, with
-  translated `keywords` — cost, tokens, stats, usage, session history, analysis / стоимость, токены,
-  статистика, расход, история сессий, разбор, анализ — so the palette finds it by what it shows): the
-  tabs *Sessions* (the session list as a sortable table grouped by project, with select-and-compare),
-  *Days* (the day view) and *Insights* (findings, usage and cost, hotspots, sequences, the A/B slice
-  comparison), or search results across sessions, with a this-project / all-projects switch. It polls
-  while the index is still building and offers *Open chat* for rows whose workspace is open and *Open
-  analysis* for every row. `session` ("Session analysis", «Разбор сессии», scope `session`, params `{
-  sessionId }`, `chatPane`): one session's one-line header (with its labels, note, *Compare with…* and
-  *Export*) and six sections — the Overview, the trace (tree, turn cards or timeline), the subagent waves,
-  the errors, cost and context, and its files — sharing one selection and the call details, in a center
-  tab or beside its chat. `compare` ("Session comparison", «Сравнение сессий», scope `session`, params
-  `{ a, b }`): two sessions' calls aligned step by step (see *Session comparison*). All three are `wide`:
-  opening one hides the side and bottom panes once ([[submodule-web-shell]] § Extension panels). The entry
-  points are the SDK's generic ones (*Entry points*).
+- `./web` declares three panels. `sessions` is the **Insights hub** ("Insights", «Разбор», scope
+  `project`, with translated `keywords` — session insights, analysis, comparison, cost, tokens, stats,
+  usage, session history, findings / разбор сессий, сравнение, стоимость, токены, статистика, расход,
+  история сессий, анализ, находки — so the palette finds it by its old names and by what it shows): one
+  tab per workspace whose navigation holds the project's views — the session list (a sortable table
+  grouped by project, with select-and-compare, or by day), *What to do*, usage and cost, hotspots,
+  patterns, the A/B slice comparison — with a this-project / all-projects switch and search across
+  sessions, then the sessions and comparisons the user opened (*Hub*). It polls while the index is still
+  building and offers *Open chat* for rows whose workspace is open and *Open analysis* for every row. A
+  session shows as its one-line header (with its labels, note, *Compare with…* and *Export*) and six
+  sections — the Overview, the trace (tree, turn cards or timeline), the subagent waves, the errors, cost
+  and context, and its files — sharing one selection and the call details; a comparison as two sessions'
+  calls aligned step by step (*Session comparison*). `session` ("Insights: session", «Разбор: сессия»,
+  scope `session`, params `{ sessionId }`) and `compare` ("Insights: comparison", «Разбор: сравнение»,
+  scope `session`, params `{ a, b }`) are the same two views in a tab of their own: the targets of *Open
+  in new tab* and the tabs restored from before the hub. All three are `wide`: opening one hides the side
+  and bottom panes once ([[submodule-web-shell]] § Extension panels). The entry points are the SDK's
+  generic ones (*Entry points*).
 
 ## Entry points
 
 The palette was the only way in; the user chose (2026-11-18) the chat's own entry, a left-rail icon with a
-shortcut and the chat lists' menus — not a Project Home card or small hints. Each is a declaration the
-shell renders ([[submodule-web-shell]] § Extension panels), so each is hidden while the extension is off,
-the host too old to answer queries or its catalog lacks the extension, like the palette row.
-- **From a chat.** `session` declares a `chatAction` (`params: { sessionId }`, the menu item "Analyze
-  session" / «Разобрать сессию») and `chatPane: true`: the chat header shows the toggle "Session
-  analysis" / «Разбор сессии» after the token and cost figures, before *Resources*, and the chat tab's
-  menu, a Chats list row's ⋯ menu and each recently closed chat offer *Analyze session*. While the chat is
-  open in the center, every one of them opens the analysis beside it, inside the chat's tab (user decision
-  2026-11-22, option 4A); pressing the toggle again closes it. For a chat that is not open (another
-  workspace, Project Home, a recently closed chat) they open that chat's analysis tab, named after the chat
-  — the one tab per session the list's *Open analysis* opens too. A chat with no message yet has no
-  session file and offers none. pi's session id is ThinkRail's, so no lookup is needed, and a chat the
-  index has not reached yet reads `pending` until it has.
-- **The rail and its shortcut.** `sessions` declares a `rail` whose command is the extension's one global
-  command, `session-insights.openSessions` ("Open Session insights", default `Ctrl+Alt+I`, ⌃⌥I on macOS —
+shortcut and the chat lists' menus — not a Project Home card or small hints. All of them lead to the
+hub. Each is a declaration the shell renders ([[submodule-web-shell]] § Extension panels), so each is
+hidden while the extension is off, the host too old to answer queries or its catalog lacks the
+extension, like the palette row.
+- **From a chat.** The hub declares a `chatAction` (`params: () => ({})`, an `intent` naming the chat's
+  session, the menu item "Open in Insights" / «Открыть в разборе»): the chat header shows the link
+  "Insights" / «Разбор» after the token and cost figures, before *Resources*, and the chat tab's menu, a
+  Chats list row's ⋯ menu and each recently closed chat offer *Open in Insights*. Each opens or focuses
+  the active workspace's hub (on Project Home the chat's workspace first) and adds that session under
+  *Open sessions* or selects it — never a second tab, and nothing beside the chat (*Decisions*). A chat
+  with no message yet has no session file and offers none. pi's session id is ThinkRail's, so no lookup
+  is needed, and a chat the index has not reached yet reads `pending` until it has.
+- **The rail and its shortcut.** The hub declares a `rail` whose command is the extension's one global
+  command, `session-insights.openSessions` ("Open Insights", default `Ctrl+Alt+I`, ⌃⌥I on macOS —
   ⌘⌥I opens the browser's developer tools; the registry tests pin that the chord is free in the app
   table, among the reserved chords and in every element's local keys, on every platform): the
-  bar-chart icon above the keyboard icon, in a workspace and on Project Home (which enters the project's
-  Default first), opens the session list, its tooltip and the palette row show the chord as currently
-  bound, and Settings → Keyboard rebinds it under *Session insights*, where the cheatsheet lists it too.
+  bar-chart icon after the tools in the left rail's top group — in the footer above the keyboard icon it
+  was found only by memory —, in a workspace and on Project Home (which enters the project's Default
+  first), opens the hub (a new one lands on Sessions), its tooltip and the palette row show the chord as
+  currently bound, and Settings → Keyboard rebinds it under *Insights*, where the cheatsheet lists it
+  too.
 
 ## Boundary
 
@@ -136,26 +140,70 @@ The core's invariants hold end to end ([[module-pi-session-insights]] § Invaria
 message text in the cache, pi-recorded headline totals, an origin on every figure, and ThinkRail paths
 only through host-injected locators.
 
-## Panel
+## Hub
 
+- **One tab per workspace** (user decision 2026-11-30, *Decisions*). The hub is the `sessions` panel
+  with no params, so the shell keeps one tab of it per workspace view and every entry point opens or
+  focuses that one; reusing the list's id kept restored list tabs, the palette row and the rail command
+  working with no migration. A new hub lands on Sessions.
+- **Navigation** (`hub/HubNav.tsx`), a 200 px column: *Project* — the scope switch and the search field
+  (*Search*) on top, then *Sessions*, *What to do*, *Usage and cost*, *Hotspots*, *Patterns* (the
+  sequences view) and *A/B*; *Open sessions*, the shown one with its six sections nested; *Comparisons*.
+  Each open item has ×, *Open sessions* and *Comparisons* each a *Close all*; the current entry is
+  `aria-current`. *What to do*
+  carries a badge with the scope's visible findings (coloured by the most severe, the tooltip counting
+  them by severity, none at 0 or while unknown): the hub asks `findings.list` itself (mount, scope,
+  *Refresh*, with the statistics' backoff) and hands the one answer to *What to do*, so a *Hide* lowers
+  the badge without asking again.
+- **Header row.** The breadcrumbs — the project (or *All projects*), then the project view, *Search
+  results*, the comparison, or the session and its section (the session's crumb opens its Overview) —,
+  the shown view's tools (*List | By day* and, for the table, the label filter on *Sessions*; *Open in
+  new tab* on a comparison) and, on a project view, the index phase and *Refresh*.
+- **Narrow.** Below 1100 px of hub width (measured with a `ResizeObserver`) — the navigation's 200 px
+  plus the 900 px the table needs unscrolled (*Width*) — the navigation collapses into a menu: the crumbs
+  become one button ("demo › Fix login redirect ▾") whose popover holds the navigation, and `/` opens it
+  at the search field.
+- **Items.** Opening a session — a row's *Open analysis*, a day row, a finding's chip or any statistics
+  view's session, a search hit, a call in a comparison, a chat's intent — adds it under *Open sessions*
+  or selects it and shows it; two ticks or *Compare with…* add an ordered pair under *Comparisons*. Items
+  stay until closed and come back after a reload (user decision 2026-11-30); the newest 20 sessions and
+  10 comparisons are kept, the oldest closed first, and closing the shown item returns to the last project
+  view. Only the shown item is mounted; each keeps its own view (a session's section, trace mode,
+  selection, folds…; a comparison's *All steps* / *Differences*) and its name once its header loaded. A
+  jump to a section or an event reaches the session as a request with a sequence number, taken as it
+  mounts or while it shows, and is never saved.
+- ***Open in new tab*** (kept, user decision 2026-11-30), in a hub session's header and in the header
+  row over a comparison, moves the item into a tab of its own and out of the hub, e.g. to split it
+  beside the chat: `session { sessionId }` named "Insights: <name>", reopened on the item's section and
+  selection through a `focus` intent (its trace mode and folds stay behind), or `compare { a, b }` named
+  "Insights: A ↔ B", which opens on *All steps*. A standalone tab's
+  links (a call, *Compare with…*, *What to do*) open the hub with an intent, and its header leads with an
+  "Insights ›" crumb (`HubLink`) that opens the hub on Sessions.
+- **Intents** ([[module-extension-api]]: `openPanel`'s `intent`, `PanelHost.onIntent`). The hub takes
+  `{ kind: "session", sessionId, eventId?, section?, name? }`, `{ kind: "compare", a, b, nameA?, nameB? }`
+  and `{ kind: "project", view, scope? }` and acts as the matching click does; a standalone session tab
+  takes `{ kind: "focus", section?, eventId? }`. Each is read field by field (`parseHubIntent`,
+  `parseFocusIntent`), and one it cannot act on is dropped.
 - **Data.** `sessions.list` on mount and on every scope switch, re-polled every second while the index
-  phase is not `ready` (rows already read show at once, the toolbar shows the phase with a `<progress>`),
+  phase is not `ready` (rows already read show at once, the header row shows the phase with a `<progress>`),
   and on *Refresh*; the mount, a scope switch and *Refresh* ask `fresh: true`, so the host revalidates its
-  index at once instead of on its own schedule. States: loading, empty (this project offers *Show all projects*), coded error
+  index at once instead of on its own schedule. The findings, statistics and day queries wait for that
+  fresh answer (`indexAnswered`): asked beside it, they could read the index from before the revalidation
+  as `ready` and never be re-asked. States: loading, empty (this project offers *Show all projects*), coded error
   (`EXTENSION_DISABLED`, `UNKNOWN_EXTENSION_QUERY` → update notice, anything else → *Retry*), version
   notice.
-- **Tabs.** *Sessions · Days · Insights* (the extension's `Tabs`), opening on Sessions; the scope switch
-  and the search field stay in the toolbar for all three, the label filter for Sessions only. *Insights*
-  carries a badge with the scope's visible findings (coloured by the most severe, the tooltip counting
-  them by severity, none at 0 or while unknown): the panel asks `findings.list` itself (mount, scope,
-  *Refresh*, with the statistics' backoff) and hands the one answer to *What to do*, so a *Hide* lowers
-  the badge without asking again. Labelled tabs replaced the table / calendar / chart icon buttons (user
-  decision 2026-11-22, option 2A).
-- **View state.** The panel saves its tab, search, scope, sort, open groups, label and *Show sessions*
-  filters, ticks and every Insights option through `PanelHost.saveViewState` on each change and reads
-  `viewState` back field by field on mount, so a tab brought back keeps its place and one malformed field
-  falls back alone. Another panel can ask it for a tab and Insights section (`listIntent.ts`: a pending
-  request on mount, else a subscription); the request wins over the saved state.
+- **View state.** The hub saves `{ route, project, sessions, comparisons, list }` — the shown route, the
+  last project view, the items with each one's view, and the list's search, scope, *By day*, sort, open
+  groups, label and *Show sessions* filters, ticks and every statistics option — through
+  `PanelHost.saveViewState` on each change; the host persists it with the window's layout, so a tab
+  brought back or reloaded keeps its place and its items. It reads it back field by field on mount
+  (`parseHubViewState`): a malformed route, item or list field falls back alone, a route to an item no
+  longer open falls back to the project view, and the lists keep their newest items. The saved value stays
+  under 15 Ki characters, inside the host's 16 Ki per tab, always — a value over the host's cap would be
+  dropped whole, losing the open items: when it would not fit, the trace folds of the sessions not shown
+  go first, then the shown one's, then the *Show sessions* filter, the ticks and opened groups, then the
+  oldest items not shown, then the rest of the list's view, and at last everything but the project view;
+  a name is cut at 120 characters.
 - **Table.** A native `<table>`: one project reads as a flat list, all projects group by project in the
   server's order with sessions outside every project last; the first three groups start open. Each group
   shows 25 rows and a *Show N more* line instead of virtualization, so the DOM stays bounded while table
@@ -163,16 +211,16 @@ only through host-injected locators.
   values last, the server's order between ties); the sort applies within groups. Figure tooltips close as
   the pointer leaves the figure and never take the pointer (`IconTooltip passThrough`, [[module-ui]]), so a
   tooltip never covers a click on the next row; keyboard focus still opens them.
-- **Width.** A 28 px checkbox column comes first. Every column shows without sideways scrolling down to a 900 px panel (the default center
+- **Width.** A 28 px checkbox column comes first. Every column shows without sideways scrolling down to 900 px of list width (the default center
   area at 1920 px with both side panels open is about 955 px); only below 880 px does the table scroll. The
   Session column takes what the fixed columns leave and truncates (the full title stays in its `title`).
   Start reads day and time within the current year and the date alone before it; the figure's tooltip
-  keeps the full timestamp. Below 1152 px of panel width (a container query on the scroll area) the figure
+  keeps the full timestamp. Below 1152 px of list width (a container query on the scroll area) the figure
   columns halve their side padding; the Outcome column keeps its own so it doesn't run into Subagents. A
   figure or header too wide for its column ends in "…" rather than being clipped or overlapping.
 - **Labels in the rows.** The user's labels show as chips under the name (three, then "+N") and a tag
   button after *Open analysis* opens the labels editor (filled when the session has labels or a note).
-  The toolbar's label filter (Sessions only) lists the labels in use with
+  The header row's label filter (the table only) lists the labels in use with
   their sessions; picking one filters the table through the filter bar ("Label: good · N sessions").
 - **Keyboard.** One roving tab stop enters the body (the first row's checkbox); arrows, Home/End (with
   ⌘/Ctrl: the grid's ends) and PageUp/PageDown move between the checkbox, the session name, *Open
@@ -180,15 +228,15 @@ only through host-injected locators.
   still acts), once per press — a held key's repeats do nothing; Enter on a checkbox opens the comparison when exactly two are ticked. Focusing a figure
   opens its tooltip. The session name is the row's *Open chat* button (inert, `aria-disabled`, for a
   removed workspace or a session outside every project), and Enter on any figure of an openable row opens
-  it too. *Open analysis* (an icon button beside the name) opens the `session` panel for any row, removed
-  workspaces included, since the analysis reads only the session file.
+  it too. *Open analysis* (an icon button beside the name) opens the session in the hub for any row,
+  removed workspaces included, since the analysis reads only the session file.
 - **Rebindable keys.** Besides the rail's global command (*Entry points*), every letter or symbol key the
   panels take is a local `command` in one scope,
   `session-insights.panel` (`web/keys.ts`): `/` search, `n`/`N` matches, `e`/`E` failures, `r`/`R` retries,
   `z` zoom to the selection, `+` (also `=` and the numpad's), `-` and `0` zoom. The elements that take
-  them — the panel root (search), the trace tree, the timeline's and the context chart's key buttons —
+  them — the hub's root (search), the trace tree, the timeline's and the context chart's key buttons —
   carry `data-key-scope` and match through `useLocalKeys`, so Settings → Keyboard lists and rebinds them
-  under *Session insights* and each one acts wherever it applies; the hints, zoom tooltips and
+  under *Insights* and each one acts wherever it applies; the hints, zoom tooltips and
   `aria-keyshortcuts` show the resolved keys. One scope rather than one per view, so a rebind of zoom
   applies to every chart (the editor names every extension scope the same way anyway). Arrows,
   Home/End, PageUp/PageDown and Enter stay the elements' own and are listed as `shortcuts`; they act
@@ -197,10 +245,10 @@ only through host-injected locators.
 
 ## Statistics
 
-- **The Insights tab.** Five sections as tabs (*What to do*, *Usage and cost*, *Hotspots*, *Sequences*,
-  *A/B*), opening on What to do, over the same scope switch. *A/B* is the slice comparison, renamed so
-  "Compare" means only two sessions (option 1A; the query stays `slices.compare`). Besides the badge's
-  `findings.list` (*Panel*), only the shown section asks its query (`stats.usage`, `stats.hotspots {sort}`,
+- **Project views.** *What to do*, *Usage and cost*, *Hotspots*, *Patterns* (*Sequences* below) and
+  *A/B* are the hub's navigation items beside *Sessions*, over the same scope switch. *A/B* is the slice
+  comparison, renamed so "Compare" means only two sessions (option 1A; the query stays `slices.compare`).
+  Besides the badge's `findings.list` (*Hub*), only the shown view asks its query (`stats.usage`, `stats.hotspots {sort}`,
   `stats.sequences`, `slices.compare {by, a, b}`), re-asked after 1 s, 2 s, then every 5 s while the index
   is not `ready` or some session has no digest at all (`ready < total`; a progress line names how many),
   and never while the document is hidden (a due poll waits for its return). Sessions only being updated
@@ -209,16 +257,14 @@ only through host-injected locators.
   (`busy`): the section's own controls stay, and only its results show a skeleton (the hotspots' table
   under another sort, the comparison under another slice).
 - **Show sessions.** A finding's *Show sessions*, a usage row's name, a hotspot's *Show sessions*, a
-  transition cell's or failing call's sessions and a compared metric's sessions switch
-  to the Sessions tab filtered to those sessions (by the server's session indices), named in a filter bar with
-  *Show all sessions*; switching scope or to another tab drops the filter. A row stays a list row: the filter only
+  transition cell's or failing call's sessions and a compared metric's sessions show
+  *Sessions* as the table filtered to those sessions (by the server's session indices), named in a filter bar with
+  *Show all sessions*; switching scope, *By day* or another project view drops the filter. A row stays a list row: the filter only
   hides others.
-- **Jump to a call.** A finding's session chip opens that session's analysis at its first linked call:
-  the list panel records the event in a module the two panels share (`focus.ts`) and opens the session
-  tab; a tab already open hears it and remounts its trace on the event, a new one reads it on mount. One
-  tab per session stays one tab per session (a call in the tab params would open a tab per call). A chat
-  pane of the session neither reads nor hears the request: it is meant for the tab being opened, which
-  would otherwise land on its Overview while the pane, mounted earlier, jumped instead.
+- **Jump to a call.** A finding's session chip opens that session in the hub at its first linked call:
+  the item is added or selected and handed the event as a request (*Hub*), which a shown view takes at
+  once and a view still to mount takes as it mounts; its trace opens in the Tree mode on the event. The
+  event never enters tab params, so the hub stays one tab.
 - **Findings** (`FindingsView`): cards in four groups (skills; commands and tools; context, cache and cost;
   files and your repeats) in the server's order, with severity counts above. A card: an icon in its
   severity, a title and an explanation filled from fixed templates with the server's numbers, a
@@ -288,10 +334,11 @@ only through host-injected locators.
 
 ## Search
 
-- **A field in the toolbar, not a fourth tab.** The list panel's toolbar holds the search field
-  (`SearchBox`) after the tabs and the scope switch; `/` focuses it from anywhere in the panel outside a
-  text field. Typing replaces the tab's body with the search results (`SearchView`) while the tab stays
-  selected; Esc clears the field and returns to the tab, and clicking a tab leaves the search. The field is a `combobox`: for the filter under the
+- **A field in the navigation, not a view of its own.** The search field (`SearchBox`) sits under the
+  scope switch in the hub's navigation (in its menu when collapsed); `/` focuses it from anywhere in the
+  hub outside a text field. Typing replaces the project view with the search results (`SearchView`,
+  crumb *Search results*) — over a shown session or comparison it returns to the last project view
+  first —; Esc clears the field and returns to the view, and picking a project view leaves the search. The field is a `combobox`: for the filter under the
   caret it lists the scope's values from the server's vocabulary with their event counts (`model:` → the
   models, `error:` → yes, no and the error clusters, `file:` → workspace-relative paths, `label:` → the
   user's labels), a bare word
@@ -314,8 +361,8 @@ only through host-injected locators.
   title, project, start, matches), each hit a button: time, turn, kind (prompt, reply or the tool), the
   snippet with the matches marked (arguments, prompt and reply inline; a result or error snippet on a
   second line), "in result ×3" where else the terms occur, the model, and a failure's error line. ↑/↓,
-  Home/End move between hits, ↑ from the first and Esc return to the field, Enter opens the session's
-  analysis at the event (`focus.ts`, as findings do). States: the syntax help before a query, loading,
+  Home/End move between hits, ↑ from the first and Esc return to the field, Enter opens the session in
+  the hub at the event (as findings do). States: the syntax help before a query, loading,
   no matches (with a hint when filters narrow it), error with *Retry*.
 
 ## Session comparison
@@ -326,16 +373,16 @@ only through host-injected locators.
   bar still names a pick filtered out of view; only *Clear* or Esc (focus in the list or bar, not in a
   field) drops them. A sticky bar under the table reads "1 session selected · tick one more", "2 sessions
   selected · A ⇄ B · Compare · Clear" (A and B in tick order, ⇄ swaps them) or, with three or more, a
-  disabled *Compare* and "Pick exactly two". *Compare* or Enter opens `PanelHost.openPanel("compare",
-  { a, b }, "A ↔ B")` — one tab per ordered pair. The row's compare button and the two-click picking bar
+  disabled *Compare* and "Pick exactly two". *Compare* or Enter adds the ordered pair under the hub's
+  *Comparisons* (or selects it) and shows it. The row's compare button and the two-click picking bar
   were removed: picking took two clicks on a small button and shared its name with the slice comparison.
-- ***Compare with…*** in a session tab's header (`ComparePicker`): a searchable popover over `sessions.list`
+- ***Compare with…*** in a session's header (`ComparePicker`): a searchable popover over `sessions.list`
   for this project or all projects, newest first, the current session excluded and named as A (asked
   again with the backoff while the host's index is still being built, and reading as loading rather than
   empty until it is); typing
   filters the rows by title, first prompt or label (presentation), ↑/↓, Enter and Esc work, and the pick
-  opens the same comparison tab with this session as A.
-- **The tab** (`ComparePanel`): both sessions' header cards (`session.summary`; start, turns, calls,
+  opens the same comparison with this session as A — from a standalone tab, in the hub.
+- **The view** (`ComparisonView`, a hub item or the `compare` tab): both sessions' header cards (`session.summary`; start, turns, calls,
   failures, tokens, recorded cost, active time, subagents, outcome, every figure with its provenance), a
   strip of both sessions' turns sized by calls with the turn pairs as bands labelled *first turns* or the
   prompt similarity (`turnBlocks`, pure: the gaps between blocks shrink from 4 units once they would
@@ -347,15 +394,14 @@ only through host-injected locators.
   then per row both calls — index, activity dot (red when failed), tool, argument, *failed*, time into the
   turn — with `=` (the same action) or a dashed `≈` (the same kind) between; a call only one side made has
   its side's edge (A `series-1`, B `series-6`) and an empty other half; runs of three or more plain
-  one-sided calls fold into "N more steps only in A: …" until opened. A call opens its session's analysis
-  tab at that call (`focus.ts`, as findings do).
+  one-sided calls fold into "N more steps only in A: …" until opened. A call opens its session in the hub
+  at that call (as findings do).
 
 ## Session view
 
-- **One tab per session.** *Open analysis* calls `PanelHost.openPanel("session", { sessionId }, title)`;
-  the shell keeps one tab per (extension, panel, params) and names it after the session, so two sessions
-  compare side by side and a reload restores them. An in-panel route was rejected: it would lose the list
-  state, show one session at a time and persist nothing.
+- **A hub item, or a tab of its own.** One view (`SessionView`) serves both: a session under the hub's
+  *Open sessions* (*Hub*), and `session { sessionId }`, the tab *Open in new tab* opens, which the shell
+  keeps one of per session — so two sessions still sit side by side when wanted — and a reload restores.
 - **Header** from `session.summary`, one 40 px row (user decision 2026-11-22, option 5A): the title (else
   the quoted first prompt; truncated, the full text in its title), the user's labels as chips, the note
   as an icon whose tooltip holds it (a click opens the editor), project › workspace with the live and
@@ -366,14 +412,14 @@ only through host-injected locators.
   (disabled with a reason when the workspace is not open). The row measures itself (a `ResizeObserver`,
   not a container query, because the "⋯" popover renders outside it and must list exactly what the row
   hides): narrower, start and the model go first, then tokens, wall, active and the outcome, then the
-  crumb and the actions; cost and one label chip always stay. Beside its chat — the host offers
-  `showInChat`, `openAsTab` or `closePane`, which only a pane's host carries — *Open chat* is gone and the
-  row ends with ⤢ *Open as tab* and × (`PanelHost.openAsTab` / `closePane`), each shown when the host has
-  its member and saving the view first.
-- **Sections** (user decision 2026-11-22, option 3A). A tab strip below the header: *Overview*, *Trace*,
-  *Subagents*, *Errors*, *Cost & context*, *Files* — the extension's one `Tabs` component (one tab stop,
-  ←/→ wrapping, Home/End, the tab panel labelled by the selected tab), as are the call details' tabs, the
-  list's tabs and the usage tables. The tab opens on Overview. *Trace* has view modes *Tree | Turns |
+  crumb and the actions; cost and one label chip always stay. In the hub the row ends with *Open in new
+  tab* (in the "⋯" too when the row hides it), which saves the view first; a standalone tab's row starts
+  with the "Insights ›" crumb back to the hub.
+- **Sections** (user decision 2026-11-22, option 3A): *Overview*, *Trace*, *Subagents*, *Errors*, *Cost &
+  context*, *Files*. In the hub the navigation nests them under the shown session and the body is a
+  section labelled by its name; a standalone tab shows a strip of them below the header — the
+  extension's one `Tabs` component (one tab stop, ←/→ wrapping, Home/End, the tab panel labelled by the
+  selected tab), as are the call details' tabs and the usage tables. A session opens on Overview. *Trace* has view modes *Tree | Turns |
   Timeline* at the start of its toolbar — three views of one chronology sharing the selection; *Cost &
   context* is one scroll, Why expensive first, then Context with its chart / request-diff switch (the
   diff in a fixed-height box). Overview needs only `session.overview`; the panel loads the trace on mount
@@ -386,12 +432,12 @@ only through host-injected locators.
   section can send the trace an intent (rows to focus, rows to open) that the explorer reads when it
   mounts. Subagent transcripts the trace expanded are kept by the panel and nested into the trace's model
   only (the turn cards and timeline keep the parent's own events); a transcript that failed to load loads
-  again on the next expand, and loads still running when the tab closes are aborted. The panel's async
+  again on the next expand, and loads still running when the view unmounts are aborted. The panel's async
   loads share one keyed hook (`useKeyedQuery`: a new key aborts the previous load; a `pending` answer is
   asked again with the backoff), its header and data
   hooks live beside it (`Header.tsx`, `hooks.ts`), with the section routing in `navigation.ts`.
 - **Overview** (`overview/`: `useOverview`, asked while the section shows, and `OverviewBody`): six cards from one `session.overview` answer, two columns
-  from 48rem and one below (a container query, so the same view fits a chat pane) — what happened (the
+  from 48rem and one below (a container query, so the same view fits a narrow split) — what happened (the
   outcome sentence with turns, calls, failures and recoveries and the wait for the user, the activity
   strip, plan steps with status, failures and spend, skills loaded), why it cost what it did (the cost
   section's one-line diagnosis template, shared from `cost/diagnosis.ts`, its evidence chips and a
@@ -401,35 +447,28 @@ only through host-injected locators.
   section through `OverviewLink` — a plan step or the activity selects its calls in the trace (a removable
   "N calls from the overview" chip), a chain opens that chain's detail, a file that file, Context lands on
   the context half of *Cost & context* once its two halves have loaded (a later return to the section
-  opens at its top: the reveal is the navigation's, cleared once shown or by any move) — and *What to do* asks the list for Insights → What to do
-  (`listIntent.ts`) over the session's own project — this project, or all projects for a session of
-  another one, since the card counted the findings there — before `openPanel("sessions")`. It is asked again (1 s, 2 s, then every 5 s) while the
+  opens at its top: the reveal is the navigation's, cleared once shown or by any move) — and *What to do* opens the hub's *What to do*
+  over the session's own project — this project, or all projects for a session of another one, since
+  the card counted the findings there (a standalone tab sends the hub that as a `project` intent). It is asked again (1 s, 2 s, then every 5 s) while the
   session is `pending` or the findings are still being counted, each ask pinned to the revision the
   last answer read, so the cards stay one snapshot while the findings fill in; the server keeps the
   latest few files' cards by (file, revision), so such a poll reads only the findings again, and stops
   at a switch-off after each await. Cards of another revision than the trace show the trace's "still
   being written · Reload" line, and *Reload* asks both again for the current revision.
-- **View state.** Each tab and chat pane keeps the section, trace mode, selection, folds, the trace's top
-  row, the context's chart or diff, the details' tab, the picked chain and file through
-  `PanelHost.saveViewState` (250 ms after the last change, on unmount and before ⤢ / ×) and restores them
-  from `viewState` on mount, so a tab brought back reopens where it was left; a pending focus request
-  (`focus.ts`) wins over a restored selection, and a selection made outside the tree clears the saved top
-  row. Both panels read a saved state field by field (`parseViewState`, `readListViewState`), each
-  malformed or unknown field falling back alone: the host keeps the value for the page's lifetime, across
-  an update of the extension that may rename a section or option, so a value an older web half saved must
-  not reset the rest.
-- **Narrow panels.** Below 900 px of panel width (beside the views the details would get under 290 px) the
+- **View state.** Each session view keeps the section, trace mode, selection, folds, the trace's top row,
+  the context's chart or diff, the details' tab, the picked chain and file (`ViewMemory`: 250 ms after
+  the last change, on unmount and before *Open in new tab*) — a hub item in the hub's state, a standalone
+  tab through `PanelHost.saveViewState` — and restores them on mount, so an item or tab brought back
+  reopens where it was left; a jump asked of it (a request or a `focus` intent) wins over a restored
+  selection, and a selection made outside the tree clears the saved top row. It is read field by field
+  (`parseViewState`, as the hub's and the list's are), each malformed or unknown field falling back alone:
+  the host persists the value with the layout, across an update of the extension that may rename a
+  section or option, so a value an older web half saved must not reset the rest.
+- **Narrow panels.** Below 900 px of view width (beside the views the details would get under 290 px) the
   call details stack under the tree and its Gantt, as Turns, Timeline and Errors stack theirs — one
-  `DetailsSplit`, remounted when it turns so each direction starts from its own sizes. The panel measures
-  its root (a `ResizeObserver`, as the header does); `placement` is only the guess until the first
-  measure (a chat pane narrow, a tab wide), so a widened pane gets the details beside its views and a
-  narrow centre split gets them under.
-- **Beside the chat** (a pane, about 500 px wide). A pick the user makes in the tree, the
-  turn cards or the timeline asks `event.anchor` and calls `PanelHost.showInChat` (offered only beside the
-  chat), so the chat on the left
-  opens the folds around that call, scrolls it into view and highlights it without taking focus; a later
-  pick aborts an earlier ask, the fallback selection on mount is no pick, and subagent events have no place
-  in the parent chat. The details' *Open in chat* reads *Show in chat* there, then "shown at left".
+  `DetailsSplit`, remounted when it turns so each direction starts from its own sizes. The view measures
+  its root (a `ResizeObserver`, as the header does) and counts as wide until the first measure, so a
+  narrow centre split gets the details under them once measured.
 
 ## Labels and notes
 
@@ -478,7 +517,7 @@ only through host-injected locators.
   times, then a failure with *Retry*; "no longer on disk" means the host does not have the session, and
   shows only once its index is ready: a `pending` header or trace keeps the section loading and is asked
   again with the statistics' backoff — 1 s, 2 s, then every 5 s, never while the document is hidden
-  (`retryWithBackoff`, shared with `usePolled`) — as are the comparison tab's cards and alignment).
+  (`retryWithBackoff`, shared with `usePolled`) — as are the comparison's cards and alignment).
   Turns start collapsed when the whole trace (`meta.total` of the first page) holds over 2,500 events, so
   neither later pages nor a nested subagent transcript collapse an open tree; a jump to an event on a
   page still to come stays pending and opens its ancestors once it arrives; a focus jump (a finding chip,
@@ -505,7 +544,7 @@ only through host-injected locators.
   `treeitem`s with level, expansion and selection; ↑/↓/PageUp/PageDown/Home/End move, →/← open, close or
   go to the parent, Enter moves focus to the details tabs, `n`/`N` step through search matches, `e`/`E`
   through failures, `r`/`R` through retry attempts, `/` focuses search, `z` zooms to the selection,
-  `+`/`-`/`0` zoom (the defaults of the panel's rebindable keys, *Panel*). Plain `F` is left to hint mode
+  `+`/`-`/`0` zoom (the defaults of the panels' rebindable keys, *Hub*). Plain `F` is left to hint mode
   ([[module-ext-hint-mode]]), whose app-wide command takes it in the tree. A `treegrid` was the plan; a row
   has one cell, so `tree` is the honest role.
 - **Gantt.** Custom Canvas 2D in three layers: the body (bars of the rows in view only, LOD-merged
@@ -590,7 +629,7 @@ only through host-injected locators.
 
 ## Day view
 
-- The list's *Days* tab: `day.timeline` answers the scope's sessions started on one day of the host's time zone, the latest day
+- *Sessions* › *By day* in the hub: `day.timeline` answers the scope's sessions started on one day of the host's time zone, the latest day
   with a session first; previous and next jump between days that have sessions, and the zone is named.
   It is re-asked with the statistics' backoff while the index is not `ready` (never in a hidden tab), and
   keeps the shown day while another loads.
@@ -600,7 +639,7 @@ only through host-injected locators.
   coloured by family with error marks, asks, cache-miss triangles, a warm-cache band and "→ continues"
   for a session that ran past midnight; a top row counts warm caches at once. The strip is canvas; the
   rows' names, time ranges, turn and subagent counts and figures are DOM buttons, and a row (or a click on
-  its strip) opens that session's analysis tab.
+  its strip) opens that session in the hub.
 
 ## Subagents
 
@@ -724,7 +763,7 @@ The first half of *Cost & context*.
 - **Cut text** keeps the server's cut visible where it happened (70 % head, 30 % tail for tool output)
   with the omitted lines and characters and the original length.
 - **What happened next:** the next three calls after the row's own subtree, as links.
-- **Open in chat** (in a tab; *Show in chat* beside the chat, *Session view*) asks `event.anchor` for the host's position of the event's message and calls
+- **Open in chat** asks `event.anchor` for the host's position of the event's message and calls
   `openChat` with it and, for a tool call, its `toolCallId`; the chat lands on the tool's row (or the
   activity row grouping it) and says so when it can only show the nearest message.
 
@@ -738,7 +777,7 @@ The first half of *Cost & context*.
   command, which would read with vanilla locators and miss ThinkRail's delegation folders. Switching
   this extension off lets the user's install load again — in chats already open too, which reload for it
   once their turn ends (only those that load the package) — and Settings → pi packages says the package
-  is replaced by Session insights while this extension is on.
+  is replaced by Insights while this extension is on.
 - **The headline is pi-recorded.** Tokens and cost are pi's recorded totals. Subagent spend that pi's
   total misses shows as its own labelled line, "+$X subagents outside pi's total", and is never folded
   in. A model that records $0 reads "$0 · not recorded" with its tokens.
@@ -751,11 +790,16 @@ The first half of *Cost & context*.
   ThinkRail.
 - **A generic extension tab**, not a tool of its own: the shell's `extension` center tab and the palette's
   `view.extension.session-insights.sessions` ([[submodule-web-shell]] § Extension panels). The rail icon
-  is still no tool (no `LayoutToolId`, no pane, no protocol change): a footer button that opens the tab.
+  is still no tool (no `LayoutToolId`, no pane, no protocol change): a button after the tools that opens
+  the tab.
 - **Version skew is a notice, not a misread.** When the server half's declared version
   (`PanelHost.hostApiVersion`) or a result's `apiVersion` differs from the web half's, the panel asks the
   user to update ThinkRail instead of rendering the payload.
-- **The name avoids "analytics"**, which in ThinkRail means product analytics (PostHog).
+- **One name, Insights / «Разбор»** (user decision 2026-11-30), never "analytics", which in ThinkRail
+  means product analytics (PostHog). It replaced three panel titles — Session insights, Session analysis,
+  Session comparison — whose Russian ones differed by a letter («Разбор сессий» / «Разбор сессии»)
+  and whose list title also named its own *Insights* tab: the hub's tab reads "Insights", a tab of its
+  own "Insights: <session>" or "Insights: A ↔ B", the findings *What to do* / «Что улучшить».
 - **The JSON viewer is the extension's own.** `resource-renderers`' `JsonTree` is coupled to review
   threads and not exported; making it props-only would reshape a shared renderer for one consumer, and the
   viewer needs cut chips and embedded-JSON parsing nobody else does. It moves to `packages/ui` with a
@@ -782,19 +826,29 @@ The first half of *Cost & context*.
   attribution stays (xyflow asks that only Pro subscribers hide it), restyled with token utilities on the
   map's frame (`[&_.react-flow\_\_attribution]:…`); it is a link that leaves only when clicked. "What follows an error" stays hand-laid
   SVG (no unmaintained sankey dependency); the matrix publishes the sequential ramp's first four steps.
-- **Beside the chat is a pane inside the chat's tab, not a second center group** (user decision
-  2026-11-22). A second group would show two tab strips, keep a stale analysis when the user switches
-  chats and leave the group behind; the SDK's generic `chatPane` keeps one pane per chat, with its own open
-  state and width, and the list and closed chats still open a tab because there is no chat to sit beside.
-- **The panels are wide and hide the panes once, on open** (option 6B): every open of a Session insights
-  tab or pane hides the side and bottom panes through the shell's `hideAllPanels`; nothing restores them on
-  its own, and *Hide all panels* (Ctrl+Shift+F12 / ⌘⇧F12) brings back exactly what was hidden.
+- **One hub tab with a navigation, not a tab per session** (user decision 2026-11-30, direction D of
+  four mocked variants). The list, a tab per analysed session and a tab per compared pair, each with
+  sub-tabs, made too many tabs whose difference was not obvious, and users found the list only by memory.
+  The hub gives this session, two sessions and the project one place, and the number of center tabs no
+  longer grows with every opened session. The in-panel route rejected before (it would lose the list's
+  state, show one session at a time and persist nothing) is answered by the hub's state keeping the
+  list's place beside the items, the open-item lists, and the view state the host persists with the
+  layout. *Open in new tab* stays for side by side, and `session` / `compare` tabs opened before the hub
+  keep working.
+- **No pane beside the chat** (user decision 2026-11-30). The chat's *Insights* link opens the hub on that
+  session, and a picked call is not highlighted in a chat beside it; *Open in chat* switches to the chat
+  at that call. It reverses the pane inside the chat's tab chosen 2026-11-22 (option 4A): one place for
+  every job beat a narrower second copy of the session view per chat, and the SDK's `chatPane` placement
+  went with its only consumer ([[module-extension-api]]).
+- **The panels are wide and hide the panes once, on open** (option 6B): opening an Insights tab that is
+  not open yet hides the side and bottom panes through the shell's `hideAllPanels`; nothing restores them
+  on its own, and *Hide all panels* (Ctrl+Shift+F12 / ⌘⇧F12) brings back exactly what was hidden.
 - **The Overview is one query, not six.** `session.overview` composes the sections' own builders from one
   trace snapshot ([[module-pi-session-insights]] § Decisions); fanning out six existing queries from the
   web would take six round trips and could show cards from different revisions.
-- **A two-session diff is its own panel, not a section.** It reads two sessions, so it fits neither
-  session tab; `compare {a, b}` keeps one tab per ordered pair through the generic extension tab and
-  restores on reload.
+- **A two-session diff is its own view, not a section.** It reads two sessions, so it fits neither
+  session's sections: a hub item under *Comparisons*, keyed by the ordered pair, and `compare {a, b}` is
+  the same view as a tab of its own (one per ordered pair) for *Open in new tab*.
 - **Search reads the digests' columns and the lines that can match.** Facets and filters come from the
   per-session search columns built with each digest; free text re-reads only the candidate events' lines
   with a byte prefilter, newest session first, cancelled by a newer `seq` and paged by cursor
@@ -830,7 +884,10 @@ its first changeset — publishing it is a human release step — and the host k
 out of ThinkRail sessions. S12 (the UX follow-up to #1417): select-and-compare and *Compare with…*, the
 list's Sessions · Days · Insights tabs with the A/B rename, the Overview and six sections, the one-line
 header, the analysis beside its chat (the SDK's `chatPane`), wide panels with the shell's *Hide all
-panels*, per-tab view state, and the ten defects found while recording the tutorial videos.
+panels*, per-tab view state, and the ten defects found while recording the tutorial videos. S13 (the
+hub): one Insights tab per workspace with its navigation, open sessions and comparisons that survive a
+reload, intents from chats and *Open in new tab*, the rail icon in the top group and one name family,
+replacing S12's list tabs and the analysis beside its chat; a project Overview landing follows.
 
 Accepted view choices for the remaining slices (product walkthrough, all deterministic, no LLM):
 - Trace: a tree column + Gantt with todo and skill bands, switchable with per-turn summary cards; call

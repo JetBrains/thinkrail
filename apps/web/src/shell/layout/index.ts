@@ -3,7 +3,7 @@ export {
 	AuxiliaryRail,
 	AuxiliaryRailActionButton,
 	type AuxiliaryRailControlProps,
-	type AuxiliaryRailFooterItem,
+	type AuxiliaryRailItem,
 	AuxiliaryRailToolButton,
 } from "./AuxiliaryRail";
 export * from "./auxiliaryPresentation";

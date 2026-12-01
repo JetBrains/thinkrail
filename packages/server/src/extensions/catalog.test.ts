@@ -75,7 +75,7 @@ describe("listExtensionCatalog", () => {
 			},
 			{
 				name: "session-insights",
-				title: "Session insights",
+				title: "Insights",
 				description: expect.any(String),
 				enabled: true,
 				tools: [],

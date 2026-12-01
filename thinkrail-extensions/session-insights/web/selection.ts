@@ -1,8 +1,7 @@
-import type { PanelHost } from "@thinkrail/extension-api/web";
 import type { Translator } from "@thinkrail/locales/react";
 import type { SessionListRow } from "@thinkrail/pi-session-insights/core";
 import { sessionName } from "./copy";
-import { openComparison } from "./load";
+import type { HubLinks } from "./hub/intents";
 
 /** A ticked session with what the selection bar shows, so the bar names it while it is out of view. */
 export interface SessionPick {
@@ -46,14 +45,12 @@ export function comparedPair(
 	return picks.length === 2 && a && b ? [a, b] : null;
 }
 
-/** Opens the A ↔ B comparison tab of exactly two picks, named after both; `false` otherwise. */
-export function openPicked(host: PanelHost, t: Translator, picks: readonly SessionPick[]): boolean {
+/** Opens the A ↔ B comparison of exactly two picks, named after both; `false` otherwise. */
+export function openPicked(links: HubLinks, t: Translator, picks: readonly SessionPick[]): boolean {
 	const pair = comparedPair(picks);
 	if (!pair) return false;
 	const [a, b] = pair;
-	openComparison(
-		host,
-		t,
+	links.compare(
 		{ sessionId: a.sessionId, name: sessionName(t, a) },
 		{ sessionId: b.sessionId, name: sessionName(t, b) },
 	);

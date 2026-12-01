@@ -10,6 +10,7 @@ import { cn } from "@thinkrail/ui/utils";
 import { type KeyboardEvent, useId, useState } from "react";
 import { sessionName } from "../copy";
 import { formatCost, formatCount, formatStart } from "../format";
+import type { HubLinks } from "../hub/intents";
 import { useLabels } from "../labels/api";
 import { LabelChips } from "../labels/LabelsEditor";
 import {
@@ -17,7 +18,6 @@ import {
 	type ListOutcome,
 	listScope,
 	loadSessions,
-	openComparison,
 	type ScopeKind,
 } from "../load";
 import { type Query, useKeyedQuery } from "../useKeyedQuery";
@@ -94,14 +94,14 @@ export function pickerStep(key: string, active: number, count: number): number |
 	}
 }
 
-/** Opens A against `row` as B, in the tab the list's comparison opens, named "A ↔ B". */
+/** Compares A with `row` as B, the comparison the list's ticks open. */
 export function compareWith(
-	host: PanelHost,
+	links: HubLinks,
 	t: Translator,
 	from: ComparedSession,
 	row: SessionListRow,
 ): void {
-	openComparison(host, t, from, { sessionId: row.sessionId, name: sessionName(t, row) });
+	links.compare(from, { sessionId: row.sessionId, name: sessionName(t, row) });
 }
 
 function Option({
@@ -162,10 +162,12 @@ function Option({
  */
 export function CompareChooser({
 	host,
+	links,
 	from,
 	onPicked,
 }: {
 	host: PanelHost;
+	links: HubLinks;
 	from: ComparedSession;
 	onPicked: () => void;
 }) {
@@ -191,7 +193,7 @@ export function CompareChooser({
 	const optionId = (index: number) => `${listId}-${index}`;
 	const pick = (row: SessionListRow | undefined) => {
 		if (!row) return;
-		compareWith(host, t, from, row);
+		compareWith(links, t, from, row);
 		onPicked();
 	};
 	const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -286,7 +288,15 @@ export function CompareChooser({
 }
 
 /** The header's *Compare with…*: a picker of the session to compare the current one with. */
-export function CompareButton({ host, from }: { host: PanelHost; from: ComparedSession }) {
+export function CompareButton({
+	host,
+	links,
+	from,
+}: {
+	host: PanelHost;
+	links: HubLinks;
+	from: ComparedSession;
+}) {
 	const t = useT();
 	const [open, setOpen] = useState(false);
 	return (
@@ -303,7 +313,9 @@ export function CompareButton({ host, from }: { host: PanelHost; from: ComparedS
 				</Button>
 			</PopoverTrigger>
 			<PopoverContent align="end" className="p-0">
-				{open ? <CompareChooser host={host} from={from} onPicked={() => setOpen(false)} /> : null}
+				{open ? (
+					<CompareChooser host={host} links={links} from={from} onPicked={() => setOpen(false)} />
+				) : null}
 			</PopoverContent>
 		</Popover>
 	);

@@ -17,6 +17,11 @@ ref off the workspace-create critical path.
 
 ## Boundary
 
+Untracked-file listings for `gitStatus` and `gitUncommittedPaths` exclude `.DS_Store` at every
+path depth in addition to Git's standard ignore rules. Finder metadata must not flood changed-file
+views or TODO work windows when a repository has no matching ignore rule. Tracked edits and staged
+additions remain visible; the host never rewrites the user's repository or global ignore configuration.
+
 - **Owns:** `git(cwd, args)` (spawn git *sync*, capture trimmed stdout/stderr + ok; `opts.raw` keeps
   decoded stdout untrimmed) and its module-internal `gitBytes(cwd, args, opts?)` twin (sync,
   byte-preserving, retained for `reviews`' synchronous snapshot pass). **Every sync call has a deadline**
@@ -221,7 +226,9 @@ ref off the workspace-create critical path.
   sides are read concurrently through `gitAsyncBytes`, retaining byte identity without blocking the event
   loop or spawning a second decoded read; **`gitUncommittedPaths(workspaceId)`** → the synchronous
   tracked + untracked path set reserved for the TODO baseline boundary above, read with NUL delimiters and
-  raw output so legal leading/trailing whitespace (or newlines) in a filename is identity, never trim;
+  raw output so legal leading/trailing whitespace (or newlines) in a filename is identity, never trim.
+  Before the first commit, its tracked comparison uses the repository format's empty tree, matching the
+  uncommitted diff scope, so TODO work windows can capture their baseline in an unborn repository;
   `gitStatus` uses the same NUL-safe path treatment for its tracked/untracked rows; **`listCommits(workspaceId)`** → `{ commits: GitCommit[] }` —
   `git log <diff base>..HEAD`, newest first and capped, one `--format` line per commit whose fields are separated
   by a **NUL byte** and read at **fixed arity** (the leading four positionally, everything after them joined back

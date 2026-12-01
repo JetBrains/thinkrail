@@ -926,28 +926,37 @@ real Settings → Extensions & skills switch of every shipped extension (`visual
 `web-access`, and the web-only `hint-mode` row the host catalog lacks) through `settings.update`, proves it
 survives a reload, and seeds a historical `visualize` call that must still render
 its diagram and an answered `ask_user_question` call that must still render its record while the extension is
-off; each test restores every switch in `afterEach` because the shard shares one host. Session insights
+off; each test restores every switch in `afterEach` because the shard shares one host. Insights
 coverage (`session-insights.spec.ts`) seeds transcripts with recorded provider/model/usage, failing tool
 results, a $0 model and subagents whose child transcripts sit in the host's delegation folder, enters the
-Default workspace and waits for its auto-restored chat (a tab activated after the panel opened would hide
-it) before driving the panel. The tests cover: the list with pi's figures and their provenance (tooltips,
-outside-subagent spend, the all-projects grouping, whole columns at the default 1920×1080 layout, *Open
-chat*); the disabled placeholder and re-enabling through *Open Settings*; a session's trace, call
-details (with the trace's `z` zoom leaving plain `F` to hint mode) and *Open in chat* landing on the row
-that holds the call; a failed call folded into a repeat (the command passed, then failed) shown for a
-search jump to it and for the Errors filter; turn cards, the actor timeline and the
-day view; subagent waves, the plan and skill bands and errors as recovery chains (with a retry key rebound
-through `settings.update` acting in the trace and shown in its legend, reset in `afterEach`); context and
-cache — reached through the Overview's Context link, which reveals the context half once, a return to the
-section opening at its top —, cost and files; statistics (findings, usage by day, hotspots); action
-sequences, a slice comparison and a step-aligned diff of two sessions; faceted search opening a session's analysis at a hit; and labels with
-exports of a masked page, a Chrome trace and a fixture into Artifacts. The fixture writer records
-`durationMs` so the spans are pi's. The app reset leaves the delegation folder and the extension's data
-folder (`<data>/extensions/session-insights/`) alone, so the spec removes the delegation folders it wrote
-and clears the data folder before each test; every test opens the panel through one
-`openInsightsPanel(page, { rows })`, which refreshes (`fresh: true`) until the index is ready and the list
-holds exactly that test's sessions, since the host's index may still list the previous test's. Its shots
-under `e2e/screenshots/session-insights*/` are review evidence only.
+Default workspace and waits for its auto-restored chat (a tab activated after the hub opened would hide
+it) before driving the hub, the one *Insights* tab per workspace, through its navigation (`hub-nav-*`: the
+project views, *Open sessions* with the shown one's sections nested, *Comparisons*). The tests cover: the
+hub landing on Sessions with pi's figures and their provenance (tooltips, outside-subagent spend, the
+all-projects grouping, whole columns in the 1920×1080 layout the hub opens in, *Open chat*); the disabled
+placeholder and re-enabling through *Open Settings*; the entry points — the chat header's *Insights* link,
+the chat tab menu's, a Chats row's and a closed chat's *Open in Insights* adding the chat's session to the
+same hub tab, never a second one, the rail icon after the tools in the rail's top group (not its footer),
+`⌃⌥I` (asserted as the page's platform writes it) and the palette, and none of them while the extension
+is off; a session's trace, call details (with the trace's `z` zoom leaving plain `F` to hint mode) and
+*Open in chat* landing on the row that holds the call; a failed call folded into a repeat (the command
+passed, then failed) shown for a search jump to it and for the Errors filter; turn cards, the actor
+timeline and *By day*; subagent waves, the plan and skill bands and errors as recovery chains (with a
+retry key rebound through `settings.update` acting in the trace and shown in its legend, reset in
+`afterEach`); context and cache — reached through the Overview's Context link, which reveals the context
+half once, a return to the section opening at its top —, cost and files; statistics (What to do, usage by
+day, hotspots); Patterns, a slice comparison and a step-aligned diff of two sessions; faceted search
+opening a session at a hit; labels with exports of a masked page, a Chrome trace and a fixture into
+Artifacts; the navigation's items, What to do's badge, *List | By day*, and the hub keeping its open
+sessions, route, section and selection across a tab switch and a reload; *Compare with…* and ticks adding
+a comparison; *Open in new tab* moving a session or comparison into its own "Insights: …" tab whose
+*Insights* crumb leads back; × and *Close all*; and the navigation as a menu in a narrow (700 px) window.
+The fixture writer records `durationMs` so the spans are pi's. The app reset leaves the delegation folder
+and the extension's data folder (`<data>/extensions/session-insights/`) alone, so the spec removes the
+delegation folders it wrote and clears the data folder before each test; every test opens the hub through
+one `openInsightsPanel(page, { rows })`, which refreshes (`fresh: true`) until the index is ready and the
+list holds exactly that test's sessions, since the host's index may still list the previous test's. Its
+shots under `e2e/screenshots/session-insights*/` are review evidence only.
 `environment-settings.spec.ts` drives Settings →
 Environment through rejected and accepted saves and a reload; the host was launched with
 `PI_CODING_AGENT_DIR`, so it also proves the launch value stays in use and is reported as set at launch. It

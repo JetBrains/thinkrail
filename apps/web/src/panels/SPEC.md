@@ -50,7 +50,7 @@ treatment.
   and the full first line as tooltip, else "Chat" — with the shared attention dot / running icon, the
   active highlight, and a menu of Open in / Copy path / Reveal / the shell's chat actions / Mark read /
   **Delete chat…** — the chat actions (`ProjectTree`'s `chatActions` prop, `lib`'s `ChatAction`, such as
-  an extension's *Analyze session*, [[submodule-web-shell]] § Extension panels) are offered for the
+  an extension's *Open in Insights*, [[submodule-web-shell]] § Extension panels) are offered for the
   conversation the row stands for (`selectChatWorkspaceSession`: its first chat with a session file), and
   for none while it has none; the
   confirmation (`ChatDeleteDialog`, shared with the topbar's chat menu) names the folder's file count
@@ -477,11 +477,11 @@ the Welcome banner while no project is shown, the hero reads **"You're set"** ov
 otherwise** — the marketing paragraph was removed as unread; the screen is heading → banners →
 **one-to-three cards** (icon top-left,
 label + explainer bottom-left; the primary is a filled-primary card carrying the stable `welcome-cta`
-hook, others quiet `welcome-action`s). Welcome is **the mode fork**: with a project shown it always pairs
+hook, others quiet `welcome-action`s), plus — when no project is shown and `canStartProjectlessChat` is true — the quiet `WelcomeGuideLinks` help line underneath the cards. Welcome is **the mode fork**: with a project shown it always pairs
 **"Start building"** (isolated worktree) with **"Work in project folder"** (the Default workspace) so the
 two working modes are a visible choice, not a hidden default. The cards by state: **no projects** →
-**"Start a new project"** (primary, `welcome-cta`) + **"Open project"** — or "Open project" alone as the
-primary against a host below `ONBOARDING_PROTOCOL_VERSION`; **project + `hasSpecs`** → **"Start building"** (primary) + "Work in
+**"Start a new project"** (primary, `welcome-cta`) + **"Open project"** (or "Open project" alone as the
+primary against a host below `ONBOARDING_PROTOCOL_VERSION`) + **"Chat without a project"** (when `canStartProjectlessChat` is true), with `WelcomeGuideLinks` beneath; **project + `hasSpecs`** → **"Start building"** (primary) + "Work in
 project folder"; **project + no specs** → a spec-first **"Set up project"** (primary) + "Start building"
 + "Work in project folder". **"Open project" appears only in the no-projects state** — where, with
 "Start a new project", it's the only possible action; once a project is shown, opening another is the projects-rail **"+"** (the same
@@ -722,8 +722,8 @@ A non-empty list (or an unreadable one: the connection
 itself succeeded) moves the wizard to **done** with no Done button, as a screen change rather than a resize: the
 whole connect screen (title, options, Skip) fades out in place over 200 ms, then the done screen fades in — the
 "You're set" hero, one `ConnectedLine` ("Anthropic connected · Claude Fable 5 is the default model") and Welcome's
-own two cards (Start a new project / Open project, passed in as `projectCards` so their menus and dialogs stay
-Welcome's). Nothing animates height, so no list is clipped mid-collapse and the centered column only re-centers
+own cards (Start a new project / Open project / Chat without a project, passed in as `projectCards` so their menus and dialogs stay
+Welcome's) and the quiet guide-skill help line (`footer`, `WelcomeGuideLinks`: *"New to ThinkRail? Set it up with the agent · Ask the agent about ThinkRail"*, gated on `canStartProjectlessChat` — also shown beneath the cards on the regular no-project Welcome; each button auto-sends `/skill:configuring-thinkrail` or `/skill:about-thinkrail` in a new chat without a project via `setupPrompt`'s `startConfigureThinkrailChat` / `startAboutThinkrailChat`). Nothing animates height, so no list is clipped mid-collapse and the centered column only re-centers
 while it is invisible; under reduced motion the swap is instant. Reaching done persists
 `onboardingDismissed`; the wizard (and with it the hidden rail and held prompts) stays until a project opens. A still-empty
 refresh warns and offers **Check again**
@@ -2199,7 +2199,7 @@ own section. The kebab menu (`plan-menu`, a
   `allowCached: true`, while omission on focus preserves the wire's original force-fresh behavior for
   older clients, so a PR closed/merged on GitHub drops out of the chip, label, and stepper on that
   refetch instead of sticking until remount. Focus received while disconnected latches that fresh
-  intent and spends it on reconnect rather than falling back to a cache-eligible activation read. The
+  intent and spends it on reconnect rather than falling back to a cache-eligible activation read. A focus still re-reads the review fresh, but fetches origin at most once per five minutes per mount (`FOCUS_FETCH_COOLDOWN_MS`): a focus inside that window sends `skipFetch: true`, so a PR closed on GitHub still drops out while repeated window switches stop triggering an SSH authorization each time on an agent that confirms every use; an explicit refresh and a reconnect always fetch. The
   workspace's `fsChanged` tick re-reads with `allowCached: true` (`reload`): the host drops its cached
   answer on a `.git` meta nudge, so a PR opened or pushed from a terminal still surfaces, while a fresh
   read would `git fetch`, write `.git`, nudge again, and loop. Cache-eligible reads (activation,

@@ -2,6 +2,7 @@ import { layoutResourceIdentity } from "../lib";
 import { useAppStore } from "../store";
 import type { LayoutTab } from "./layout";
 import { toLayoutTab } from "./layoutIntents";
+import { panelIntentKey, panelIntents } from "./panelIntents";
 
 /** What a committed close lets go of: a chat goes to history, a resource tab its cache, an extension tab its view state. */
 export function releaseClosedTab(workspaceId: string, tab: LayoutTab): void {
@@ -26,5 +27,8 @@ export function releaseClosedTab(workspaceId: string, tab: LayoutTab): void {
 			state.closeTab(cache.id, false, false, workspaceId);
 		}
 	}
-	if (tab.kind === "extension") state.dropPanelViewState(workspaceId, identity);
+	if (tab.kind === "extension") {
+		state.dropPanelViewState(workspaceId, identity);
+		panelIntents.drop(panelIntentKey(workspaceId, identity));
+	}
 }

@@ -513,7 +513,6 @@ export function DetailsPanel({
 	const [ownTab, setOwnTab] = useState<DetailTab | null>(null);
 	const lastTab = shared ? shared.tab : ownTab;
 	const setLastTab = shared ? shared.onTab : setOwnTab;
-	const showInChat = shared?.showInChat ?? null;
 	const [opening, setOpening] = useState(false);
 	const [notice, setNotice] = useState<{ eventId: string; text: string } | null>(null);
 	const panelId = useId();
@@ -532,23 +531,8 @@ export function DetailsPanel({
 	const Icon = eventIcon(event);
 	const target = eventRef(event.id).childId === undefined ? chatTargetOf(overview) : null;
 	const crumbs = [...model.ancestors(index)].reverse();
-	const showBeside = (show: NonNullable<typeof showInChat>) => {
-		const eventId = event.id;
-		setOpening(true);
-		show(eventId).then((outcome) => {
-			setOpening(false);
-			if (outcome === "notInChat")
-				setNotice({ eventId, text: t("sessionInsights.details.notShownInChat") });
-			else if (outcome === "failed")
-				setNotice({ eventId, text: t("sessionInsights.details.openFailed") });
-		});
-	};
 	const openInChat = () => {
 		if (!target) return;
-		if (showInChat) {
-			showBeside(showInChat);
-			return;
-		}
 		setOpening(true);
 		loadAnchor(host, sessionId, event.id).then(
 			(result) => {
@@ -669,14 +653,7 @@ export function DetailsPanel({
 						tooltip={target ? undefined : t("sessionInsights.details.chatUnavailable")}
 						onClick={openInChat}
 					>
-						{showInChat
-							? t("sessionInsights.details.showInChat")
-							: t("sessionInsights.details.openInChat")}
-						{showInChat && shared?.shown === event.id ? (
-							<span data-testid="details-shown" className="text-text-subtle">
-								{t("sessionInsights.details.shownAtLeft")}
-							</span>
-						) : null}
+						{t("sessionInsights.details.openInChat")}
 					</Button>
 					<IconButton
 						icon={RiFocus3Line}

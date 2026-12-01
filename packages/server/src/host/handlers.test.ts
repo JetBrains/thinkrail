@@ -1018,7 +1018,7 @@ test("extension.list reflects disabledExtensions written through settings.update
 		},
 		{
 			name: "session-insights",
-			title: "Session insights",
+			title: "Insights",
 			description: expect.any(String),
 			enabled: true,
 			tools: [],
