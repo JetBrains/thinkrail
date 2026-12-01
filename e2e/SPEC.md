@@ -986,6 +986,10 @@ a working chat stays shown when it mounts; it is not evidence of provider behavi
 replays a long markdown answer the same way and samples geometry in a `ResizeObserver` registered after the
 app's, so it reads what paints: once the edge reaches the pin line at the viewport bottom, every sample keeps it within 2 px and
 `scrollTop` never moves back by more than 1 px (a sub-pixel content shrink can clamp it by one).
+Its upward-reading case wheels toward history through a long transcript while the answer streams and
+samples one `MessageChannel` turn after each frame, i.e. after paint. No sample may move visible
+content toward the latest edge, and the content must move by the reader's notches. This is the guard
+for the Virtuoso compensation patch ([[submodule-web-chat]]).
 Before handoff, every app-affecting change runs the complete `bun run e2e` no-agent gate. Artifact-only
 regressions remain covered by `e2e:binary`, `e2e:desktop`, and their shared host probe: a synthetic
 opaque external extension loads with no `pi` executable on `PATH` for default and custom
