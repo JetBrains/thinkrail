@@ -901,8 +901,9 @@ a comparison; *Open in new tab* moving a session or comparison into its own "Ins
 *Insights* crumb leads back; × and *Close all*; and the navigation as a menu in a narrow (700 px) window.
 The fixture writer records `durationMs` so the spans are pi's. The app reset leaves the delegation folder
 and the extension's data folder (`<data>/extensions/session-insights/`) alone, so the spec removes the
-delegation folders it wrote, and before each test switches the extension off over the host wire, clears the
-data folder and switches it back on: the next query builds a fresh table, so no index, digest or remembered
+delegation folders it wrote, and before each test switches the extension off over the host wire (the
+launched host's port from `baseURL`, as binary and desktop runs listen elsewhere), clears the data folder
+and switches it back on: the next query builds a fresh table, so no index, digest or remembered
 tally of an earlier test counts in this one (a stale index once answered a later test's badge with a warm
 count). Every test opens the hub through one `openHub(page)` (the palette, landing on the Overview), and
 those reading the list through `openInsightsPanel(page, { rows })`, which refreshes (`fresh: true`) until

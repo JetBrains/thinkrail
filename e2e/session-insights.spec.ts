@@ -350,8 +350,9 @@ async function routeInsightsWire(page: Page): Promise<InsightsWire> {
  * Switches Insights off over the host wire, clears its data folder and switches it back on: the next query
  * builds a fresh table, so no index, digest or remembered tally of an earlier test counts in this one.
  */
-test.beforeEach(async () => {
-	const wire = await E2eWire.connect();
+test.beforeEach(async ({ baseURL }) => {
+	if (!baseURL) throw new Error("Insights tests reset the extension over the isolated host's wire");
+	const wire = await E2eWire.connect(Number(new URL(baseURL).port));
 	try {
 		const { disabledExtensions } = await wire.request("settings.update", { config: {} });
 		const others = disabledExtensions.filter((name) => name !== INSIGHTS);
