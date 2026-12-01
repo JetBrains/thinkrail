@@ -51,6 +51,7 @@ export interface IssueAgentSessionHostOptions {
 			closeIssue?: boolean;
 		},
 	): Promise<unknown>;
+	readPipelineLogs?: NonNullable<IssueToolHost["readPipelineLogs"]>;
 	runOperation?: IssueToolHost["runOperation"];
 	executeConfirmation?(
 		sessionId: string,
@@ -226,6 +227,14 @@ export function createIssueAgentSessionHost(options: IssueAgentSessionHostOption
 	};
 	return {
 		...tools,
+		async readPipelineLogs(
+			sessionId: string,
+			input: Parameters<NonNullable<IssueToolHost["readPipelineLogs"]>>[1],
+		) {
+			const found = await binding(sessionId);
+			if (found.stage !== "implementation" || !options.readPipelineLogs) stop();
+			return options.readPipelineLogs(sessionId, input);
+		},
 		locale: options.locale,
 		prepare,
 		bind: (value: IssueSessionAssociation) => options.store().bind(value),
