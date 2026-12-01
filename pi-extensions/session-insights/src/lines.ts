@@ -44,14 +44,14 @@ export function sliceYielder(
 					reject(signal.reason);
 					return;
 				}
-				setImmediate(() => {
+				setTimeout(() => {
 					if (signal?.aborted) {
 						reject(signal.reason);
 						return;
 					}
 					started = clock();
 					resolve();
-				});
+				}, 0);
 			}),
 	};
 }
