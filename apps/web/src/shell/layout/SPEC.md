@@ -15,7 +15,7 @@ The shell-owned, headless workbench engine: the normalized frontend-local frame 
 ## Boundary
 
 - **Owns:** web-local `WorkbenchFrame`/`WorkspaceViewState` types; frame-plus-view projection; pure topology, placement, attention, and policy operations; semantic minimum and independent group-limit checks; one-result drag previews; center/side/bottom renderers; alignment-owned nested composition and side-width projection; tab-strip overflow; ARIA tab/separator behavior; and the terminal visibility gate.
-- **Public surface (`index.ts`):** all current-layout types; workbench renderer/controller; the edge-chrome primitives (`AuxiliaryRail`, `AuxiliaryRailToolButton`, `AuxiliaryRailActionButton`, `AuxiliaryPaneHeader`, `AuxiliaryPaneHideButton`); pure mutations, projection, and validation helpers; the tab-action list (`tabActions`, `TabAction`), the injected chat actions' shape (`ChatTabAction`, `ChatTabActions`) and the `WorkbenchTabCommands` provider contract; built-in preset definitions plus instantiate/apply/capture operations and `frameMatchesPreset` (geometry equality ignoring generated ids, which Settings uses to mark the applied preset); attention fallback helpers; and unavailable-reason results. Callers inject resource renderers, the workspace worktree path for file-tab copy actions, the left rail's footer items (`leftRailFooter`, `AuxiliaryRailFooterItem`s), the chat tabs' extra actions (`chatActions`) and the key caps of the chords that repeat a chrome control (`chromeShortcuts`), and commit complete pure results rather than splicing arrays.
+- **Public surface (`index.ts`):** all current-layout types; workbench renderer/controller; the edge-chrome primitives (`AuxiliaryRail`, `AuxiliaryRailToolButton`, `AuxiliaryRailActionButton`, `AuxiliaryPaneHeader`, `AuxiliaryPaneHideButton`); pure mutations, projection, and validation helpers; the tab-action list (`tabActions`, `TabAction`), the injected chat actions' shape (`ChatTabAction`, `ChatTabActions`) and the `WorkbenchTabCommands` provider contract; built-in preset definitions plus instantiate/apply/capture operations and `frameMatchesPreset` (geometry equality ignoring generated ids, which Settings uses to mark the applied preset); attention fallback helpers; and unavailable-reason results. Callers inject resource renderers, the workspace worktree path for file-tab copy actions, the left rail's extra items (`leftRailItems`, `AuxiliaryRailItem`s, after the tools or in the footer), the chat tabs' extra actions (`chatActions`) and the key caps of the chords that repeat a chrome control (`chromeShortcuts`), and commit complete pure results rather than splicing arrays.
 - **External deps:** `@thinkrail/contracts` for the resource-free custom-preset DTO and git diff-scope type only; shell-neutral `lib` attention/id primitives plus `copyText` / `joinWorkspacePath` for file-tab copy actions; React; `@thinkrail/ui/*` (including `@thinkrail/ui/resizable`); `@dnd-kit/core`; the `keybindings` module's `LOCAL_KEY_DEFAULTS` for scopes `tabs` / `rails`, matched through `@thinkrail/ui/local-keys`' `useLocalKeys` (reading the shell-provided keymap context keeps the layout props-pure: never a chord's meaning, which the shell injects).
 - **Forbidden:** server/shared/pi imports; domain-resource lifetime; browser persistence or WS calls; feature-panel internals; a mutable third-party docking model; inline component styles; or non-semantic colour values.
 
@@ -121,12 +121,14 @@ no memory, so every way of opening a pane clears it without knowing the command.
 state: it is runtime-only store state that `layoutState` installs with the frame
 ([[submodule-web-shell-layout-state]]).
 
-`AuxiliaryRail` is a props-driven toolbar, owning only roving DOM focus. An optional `footer` — a list
-of keyed items, each an `AuxiliaryRailActionButton` with the rail-entry skin (the left rail's extension
-icons above its keyboard-shortcuts icon, [[submodule-web-shell]] § Extension panels) — renders pinned to
-the rail's far end and joins the roving order after the last entry: arrows, Home and End reach each item
-(End the last), and an item is the tab stop only after it was focused last; one that leaves the rail
-hands the stop back to the entries. The workbench adapts
+`AuxiliaryRail` is a props-driven toolbar, owning only roving DOM focus. Optional `items` — keyed, each
+an `AuxiliaryRailActionButton` with the rail-entry skin and an optional `badge` node the caller renders
+(an extension's count pill) pinned over the icon's top-right corner, pointer-transparent — render after the entries: one with
+`placement: "top"` right after the last tool, behind a separator (the left rail's extension icons,
+[[submodule-web-shell]] § Extension panels), the rest pinned to the rail's far end (`rail-footer`: the
+keyboard-shortcuts icon). They join the roving order in that order after the last entry: arrows, Home and
+End reach each item (End the last), and an item is the tab stop only after it was focused last; one that
+leaves the rail hands the stop back to the entries. The workbench adapts
 placed tools through the existing `WorkbenchTab` menu/drag controller; terminal-group entries navigate
 rather than dragging or closing a representative session. The selected tool gets a plain pane header
 whose title is a drag handle for that tool — the same drag data as its rail entry, so a user who looks at
@@ -295,8 +297,10 @@ preview, the four splits) and auxiliary terminals carry no splits. File and diff
 and **Copy relative path** in a separate group; other kinds omit them. Copying identifies the clicked
 tab and does not select or keep it. The shell injects the workspace worktree path so the layout can join
 it with the tab's file path without importing store or transport. A chat tab adds, right after *Rename
-chat*, each action the shell injects for its session (`chatActions`, by session id: a label and a bound
-`run`, such as an extension's *Analyze session*); like rename, the layout never learns what it opens.
+chat*, each action the shell injects for its session (`chatActions`, by session id: a label, a bound
+`run`, such as an extension's *Open in Insights*, and an optional `badge`, `lib`'s `ActionBadge`, carried
+as `TabAction.badge`: the item shows its `components` `CountBadge` and is named with it through
+`badgedName`); like rename, the layout never learns what it opens.
 
 ## Tab actions
 

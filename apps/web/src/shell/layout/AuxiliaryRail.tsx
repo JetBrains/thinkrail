@@ -22,8 +22,10 @@ export interface AuxiliaryRailControlProps {
 	onFocus: () => void;
 }
 
-export interface AuxiliaryRailFooterItem {
+export interface AuxiliaryRailItem {
 	readonly key: string;
+	/** `top` follows the tools; the rest sit in the rail's footer. */
+	readonly placement?: "top";
 	readonly render: (control: AuxiliaryRailControlProps) => ReactNode;
 }
 
@@ -105,6 +107,7 @@ export function AuxiliaryRailActionButton({
 	shortcut,
 	testId,
 	control,
+	badge,
 	onClick,
 }: {
 	region: LayoutAuxiliaryRegion;
@@ -113,6 +116,7 @@ export function AuxiliaryRailActionButton({
 	shortcut?: readonly string[] | undefined;
 	testId: string;
 	control: AuxiliaryRailControlProps;
+	badge?: ReactNode;
 	onClick: () => void;
 }) {
 	return (
@@ -129,6 +133,11 @@ export function AuxiliaryRailActionButton({
 					className={RAIL_ENTRY_BUTTON_CLASS}
 				>
 					<Icon aria-hidden className={RAIL_ICON} />
+					{badge ? (
+						<span className="pointer-events-none absolute -top-4 -right-4 flex rounded-full bg-container-header-bg">
+							{badge}
+						</span>
+					) : null}
 				</button>
 			</IconTooltip>
 		</div>
@@ -141,26 +150,35 @@ export function AuxiliaryRail({
 	renderEntry,
 	renderBoundary,
 	trailing,
-	footer,
+	items,
 }: {
 	region: LayoutAuxiliaryRegion;
 	entries: readonly AuxiliaryRailEntry[];
 	renderEntry: (entry: AuxiliaryRailEntry, control: AuxiliaryRailControlProps) => ReactNode;
 	renderBoundary?: (paneIndex: number) => ReactNode;
 	trailing?: ReactNode;
-	footer?: readonly AuxiliaryRailFooterItem[] | undefined;
+	items?: readonly AuxiliaryRailItem[] | undefined;
 }) {
 	const t = useT();
 	const keys = useLocalKeys("rails", LOCAL_KEY_DEFAULTS.rails);
 	const root = useRef<HTMLDivElement>(null);
 	const [focused, setFocused] = useState<string | null>(null);
-	const footerItems = footer ?? [];
+	const topItems = (items ?? []).filter((item) => item.placement === "top");
+	const footerItems = (items ?? []).filter((item) => item.placement !== "top");
 	const activeKey =
 		entries.some((entry) => entry.key === focused) ||
-		footerItems.some((item) => item.key === focused)
+		(items ?? []).some((item) => item.key === focused)
 			? focused
 			: ((entries.find((entry) => entry.selected && entry.expanded) ?? entries[0])?.key ??
-				footerItems[0]?.key);
+				items?.[0]?.key);
+	const renderItem = (item: AuxiliaryRailItem) => (
+		<Fragment key={item.key}>
+			{item.render({
+				tabIndex: item.key === activeKey ? 0 : -1,
+				onFocus: () => setFocused(item.key),
+			})}
+		</Fragment>
+	);
 	const horizontal = region === "bottom";
 	const clusters = clusterAuxiliaryRail(entries);
 	const paneCount = clusters.filter((cluster) => cluster.groupId !== null).length;
@@ -247,22 +265,27 @@ export function AuxiliaryRail({
 				</Fragment>
 			))}
 			{paneCount === 0 ? boundary(0) : null}
+			{topItems.length > 0 && clusters.length > 0 ? (
+				<hr
+					aria-orientation={horizontal ? "vertical" : "horizontal"}
+					data-testid="rail-separator"
+					className={cn(
+						"shrink-0 border-0 bg-border-muted",
+						horizontal ? "mx-2 h-20 w-px" : "my-2 h-px w-20",
+					)}
+				/>
+			) : null}
+			{topItems.map(renderItem)}
 			{trailing}
 			{footerItems.length > 0 ? (
 				<div
+					data-testid="rail-footer"
 					className={cn(
 						"flex shrink-0 items-center gap-4",
 						horizontal ? "ml-auto" : "mt-auto flex-col",
 					)}
 				>
-					{footerItems.map((item) => (
-						<Fragment key={item.key}>
-							{item.render({
-								tabIndex: item.key === activeKey ? 0 : -1,
-								onFocus: () => setFocused(item.key),
-							})}
-						</Fragment>
-					))}
+					{footerItems.map(renderItem)}
 				</div>
 			) : null}
 		</div>

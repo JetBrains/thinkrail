@@ -1,49 +1,20 @@
-import {
-	type RemixiconComponentType,
-	RiCoinsFill,
-	RiCoinsLine,
-	RiFireFill,
-	RiFireLine,
-	RiLightbulbFill,
-	RiLightbulbLine,
-	RiRouteFill,
-	RiRouteLine,
-	RiScales3Fill,
-	RiScales3Line,
-} from "@remixicon/react";
 import type { PanelHost } from "@thinkrail/extension-api/web";
 import { localeOf, useT } from "@thinkrail/locales/react";
 import type { DigestProgress, IndexState, SessionRef } from "@thinkrail/pi-session-insights/core";
 import { Button } from "@thinkrail/ui/button";
 import { LoadingRegion } from "@thinkrail/ui/skeleton";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { formatCount } from "../format";
-import type { InsightsSection } from "../listIntent";
 import { listScope, type ScopeKind } from "../load";
-import { Tabs, tabPanel } from "../Tabs";
 import { type Polled, usePolled } from "../usePolled";
-import type { StatsViewState } from "../viewState";
+import type { InsightsSection, StatsViewState } from "../viewState";
 import { loadCompare, loadHotspots, loadSequences, loadUsage, stillReading } from "./api";
 import { CompareView } from "./CompareView";
-import { SECTION_LABEL } from "./copy";
-import { FindingsBadge } from "./FindingsBadge";
 import { FindingsView } from "./FindingsView";
 import { HotspotsView } from "./HotspotsView";
 import { SequencesView } from "./SequencesView";
 import { UsageView } from "./UsageView";
-import { type FindingsControls, tallyFindings } from "./useFindings";
-
-const SECTIONS: readonly {
-	id: InsightsSection;
-	icon: RemixiconComponentType;
-	active: RemixiconComponentType;
-}[] = [
-	{ id: "findings", icon: RiLightbulbLine, active: RiLightbulbFill },
-	{ id: "usage", icon: RiCoinsLine, active: RiCoinsFill },
-	{ id: "hotspots", icon: RiFireLine, active: RiFireFill },
-	{ id: "sequences", icon: RiRouteLine, active: RiRouteFill },
-	{ id: "ab", icon: RiScales3Line, active: RiScales3Fill },
-];
+import type { FindingsControls } from "./useFindings";
 
 const FAILURE_TEXT = {
 	disabled: "sessionInsights.error.disabled",
@@ -164,14 +135,16 @@ function Body<T extends { state: IndexState; digests: DigestProgress }>({
 }
 
 /**
- * The Insights tab of the list panel: findings, usage and cost, file hotspots, action sequences and the
- * A/B slices over the scope's sessions, one section at a time behind a tab list. Every figure is the
- * server's; the panel polls while the sessions' facts are being read.
+ * One of the hub's statistics over the scope's sessions — findings, usage and cost, file hotspots, action
+ * sequences or the A/B slices. Every figure is the server's; only the shown section asks its query, polled
+ * while the sessions' facts are being read.
  */
 export function StatsView({
 	host,
 	scopeKind,
 	attempt,
+	indexed,
+	section,
 	actions,
 	findings,
 	view,
@@ -180,73 +153,48 @@ export function StatsView({
 	host: PanelHost;
 	scopeKind: ScopeKind;
 	attempt: number;
+	/** The list's fresh answer has come (`indexAnswered`): only then is the section's query asked. */
+	indexed: boolean;
+	section: InsightsSection;
 	actions: StatsActions;
-	/** The findings the panel asks for its Insights badge, shown here too. */
+	/** The findings the hub asks for its badge, shown here too. */
 	findings: FindingsControls;
 	view: StatsViewState;
 	onView: (view: StatsViewState) => void;
 }) {
-	const t = useT();
-	const tabsId = useId();
 	const [retry, setRetry] = useState(0);
-	const { section, hotspotSort: sort, slices: choice } = view;
+	const { hotspotSort: sort, slices: choice } = view;
 	const scope = listScope(host, scopeKind);
 	const base = `${scopeKind}:${host.scope.projectId}:${attempt}:${retry}`;
 	const usage = usePolled(
 		`usage:${base}`,
-		section === "usage",
+		indexed && section === "usage",
 		(signal) => loadUsage(host, scope, signal),
 		stillReading,
 	);
 	const hotspots = usePolled(
 		`hotspots:${base}:${sort}`,
-		section === "hotspots",
+		indexed && section === "hotspots",
 		(signal) => loadHotspots(host, scope, sort, signal),
 		stillReading,
 	);
 	const sequences = usePolled(
 		`sequences:${base}`,
-		section === "sequences",
+		indexed && section === "sequences",
 		(signal) => loadSequences(host, scope, signal),
 		stillReading,
 	);
 	const compareKey = `${choice.by}\u0000${choice.a ?? ""}\u0000${choice.b ?? ""}`;
 	const compare = usePolled(
 		`compare:${base}:${compareKey}`,
-		section === "ab",
+		indexed && section === "ab",
 		(signal) => loadCompare(host, scope, choice, signal),
 		stillReading,
 	);
 	const again = () => setRetry((current) => current + 1);
-	const tally =
-		findings.polled.view.kind === "ready" ? tallyFindings(findings.polled.view.value) : null;
 	return (
-		<div data-testid="stats-view" className="flex min-h-0 flex-1 flex-col">
-			<Tabs
-				id={tabsId}
-				label={t("sessionInsights.stats.sections")}
-				tabs={SECTIONS.map((item) => {
-					const Icon = item.id === section ? item.active : item.icon;
-					return {
-						id: item.id,
-						testId: `stats-section-${item.id}`,
-						label: (
-							<>
-								<Icon aria-hidden className="size-14" />
-								{t(SECTION_LABEL[item.id])}
-								{item.id === "findings" && tally ? (
-									<FindingsBadge tally={tally} testId="stats-findings-badge" />
-								) : null}
-							</>
-						),
-					};
-				})}
-				value={section}
-				onChange={(next) => onView({ ...view, section: next })}
-				className="flex h-panel-header-row shrink-0 items-center gap-4 border-border-default border-b px-12"
-				tabClassName="flex h-full items-center gap-4 px-4"
-			/>
-			<div {...tabPanel(tabsId, section)} className="@container min-h-0 flex-1 overflow-auto">
+		<div data-testid="stats-view" data-section={section} className="flex min-h-0 flex-1 flex-col">
+			<div className="@container min-h-0 flex-1 overflow-auto">
 				{section === "findings" ? (
 					<Body polled={findings.polled} onRetry={findings.retry}>
 						{(value) => (

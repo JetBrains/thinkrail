@@ -24,7 +24,7 @@ export {
 
 export default defineServerExtension({
 	name: "session-insights",
-	title: "Session insights",
+	title: "Insights",
 	description:
 		"A local breakdown of your past pi sessions per project: tokens, cost, tool calls, errors, subagents and outcomes, with where every number comes from. Computed on this machine; nothing leaves it.",
 	extensions: [],

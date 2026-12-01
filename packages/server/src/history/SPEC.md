@@ -75,6 +75,8 @@ to preserve).
   is always a textual duplicate of its own prompt entry (user text IS a prompt in this extraction), so it
   would add no text, only a location; that location moves onto the prompt hit instead, via the two
   fields below.
+  Empty or whitespace-only prompt recall skips assistant entries and text matching entirely: every
+  user prompt qualifies, so walking and lowercasing long replies would only delay the recent-prompts list.
 - Jump anchors are drift-tolerant: hits carry `anchorText` (message-text prefix) the client validates.
   Every prompt hit now also carries its kept-newest occurrence's `messageIndex`/`anchorText` —
   the same two fields `MessageHit` always had — making the prompt row itself jumpable. Both fields are

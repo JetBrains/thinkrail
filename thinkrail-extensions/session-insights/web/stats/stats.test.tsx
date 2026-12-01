@@ -14,13 +14,7 @@ import { TooltipProvider } from "@thinkrail/ui/tooltip";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { listResult, SOURCES, sessionRow } from "../fixtures.test";
-import {
-	followSessionFocus,
-	pendingSessionFocus,
-	requestSessionFocus,
-	settleSessionFocus,
-} from "../focus";
-import { SessionsView } from "../SessionsPanel";
+import { SessionsBody } from "../SessionsList";
 import { VersionSkew } from "../session/api";
 import { DEFAULT_STATS_VIEW } from "../viewState";
 import { hideFinding, loadFindings, loadHotspots, loadUsage, stillReading } from "./api";
@@ -113,7 +107,7 @@ const RULES: FindingsListResult["rules"] = {
 
 function findingsResult(findings: Finding[]): FindingsListResult {
 	return {
-		apiVersion: 11,
+		apiVersion: 12,
 		state: STATE,
 		digests: { ready: 2, total: 2, stale: 0 },
 		sessions: SESSIONS,
@@ -222,7 +216,7 @@ describe("findings", () => {
 		).toBe("");
 	});
 
-	test("Insights opens on What to do; its sections are tabs and What to do reads the panel's findings", () => {
+	test("What to do shows the findings the hub asked for its badge, one section without a tab strip", () => {
 		const findings: FindingsControls = {
 			polled: { view: { kind: "ready", value: findingsResult([never, failing]) }, busy: false },
 			onHide: noop,
@@ -236,37 +230,40 @@ describe("findings", () => {
 			openFile: noop,
 			scope: { workspaceId: "w1", projectId: "p1" },
 			hostProtocol: 130,
-			hostApiVersion: 11,
+			hostApiVersion: 12,
 		};
 		const markup = html(
 			<StatsView
 				host={host}
 				scopeKind="project"
 				attempt={0}
+				indexed
+				section="findings"
 				actions={{ onShowSessions: noop, onOpenSession: noop, onOpenFile: noop }}
 				findings={findings}
 				view={DEFAULT_STATS_VIEW}
 				onView={noop}
 			/>,
 		);
-		expect(markup).toContain('role="tablist" aria-label="Insights sections"');
-		const tabs = [
-			...markup.matchAll(
-				/role="tab"[^>]*aria-selected="(true|false)"[^>]*data-testid="stats-section-([a-z]+)"/g,
-			),
-		].map((match) => `${match[2]}:${match[1]}`);
-		expect(tabs).toEqual([
-			"findings:true",
-			"usage:false",
-			"hotspots:false",
-			"sequences:false",
-			"ab:false",
-		]);
-		expect(markup).toContain(">A/B<");
-		expect(markup).toContain('data-testid="stats-findings-badge" data-severity="error"');
+		expect(markup).not.toContain('role="tablist"');
+		expect(markup).toContain('data-testid="stats-view" data-section="findings"');
 		expect(markup).toContain('data-testid="findings-view"');
 		expect(markup).toContain("2 skills were never loaded");
-		expect(markup.match(/role="tabpanel"/g)).toHaveLength(1);
+		const usage = html(
+			<StatsView
+				host={host}
+				scopeKind="project"
+				attempt={0}
+				indexed
+				section="usage"
+				actions={{ onShowSessions: noop, onOpenSession: noop, onOpenFile: noop }}
+				findings={findings}
+				view={DEFAULT_STATS_VIEW}
+				onView={noop}
+			/>,
+		);
+		expect(usage).toContain('data-testid="stats-loading"');
+		expect(usage).not.toContain('data-testid="findings-view"');
 	});
 
 	test("an empty scope says no rule fired", () => {
@@ -324,7 +321,7 @@ function usageResult(): StatsUsageResult {
 	});
 	const claude = series({ key: "anthropic/claude" });
 	return {
-		apiVersion: 11,
+		apiVersion: 12,
 		state: STATE,
 		digests: { ready: 2, total: 2, stale: 0 },
 		sessions: SESSIONS,
@@ -440,7 +437,7 @@ function hotspotsResult(): StatsHotspotsResult {
 		}),
 	];
 	return {
-		apiVersion: 11,
+		apiVersion: 12,
 		state: STATE,
 		digests: { ready: 2, total: 2, stale: 0 },
 		sessions: SESSIONS,
@@ -600,12 +597,12 @@ describe("the list with a filter", () => {
 	test("Show sessions narrows the table to the picked sessions and names the filter", () => {
 		const result = listResult([sessionRow("s1"), sessionRow("s2"), sessionRow("s3")]);
 		const markup = html(
-			<SessionsView
+			<SessionsBody
 				view={{ kind: "ready", result, receivedAt: Date.UTC(2026, 10, 16) }}
 				scopeKind="project"
 				busy={false}
 				onScope={noop}
-				onRefresh={noop}
+				onRetry={noop}
 				onOpen={noop}
 				onAnalyse={noop}
 				filter={{ label: "bun test", ids: new Set(["s1", "s3"]) }}
@@ -630,7 +627,7 @@ describe("statistics queries", () => {
 		openFile: noop,
 		scope: { workspaceId: "w1", projectId: "p1" },
 		hostProtocol: 130,
-		hostApiVersion: 11,
+		hostApiVersion: 12,
 	});
 	const signal = new AbortController().signal;
 
@@ -646,7 +643,7 @@ describe("statistics queries", () => {
 		await expect(
 			loadFindings(host({ ...findingsResult([]), apiVersion: 5 }), { kind: "all" }, signal),
 		).rejects.toBeInstanceOf(VersionSkew);
-		expect(await hideFinding(host({ apiVersion: 11, hidden: ["a"] }), "a", true, signal)).toEqual([
+		expect(await hideFinding(host({ apiVersion: 12, hidden: ["a"] }), "a", true, signal)).toEqual([
 			"a",
 		]);
 		expect(stillReading({ state: STATE, digests: { ready: 1, total: 2, stale: 0 } })).toBe(true);
@@ -654,19 +651,25 @@ describe("statistics queries", () => {
 		expect(stillReading({ state: STATE, digests: { ready: 2, total: 2, stale: 1 } })).toBe(false);
 	});
 
-	test("a jump to a call reaches the session's open analysis once", () => {
-		const heard: string[] = [];
-		const stop = followSessionFocus("s1", (eventId) => heard.push(eventId));
-		requestSessionFocus("s1", "tool:a:0");
-		expect(heard).toEqual(["tool:a:0"]);
-		expect(pendingSessionFocus("s1")).toBeNull();
-		requestSessionFocus("s2", "x");
-		expect(heard).toEqual(["tool:a:0"]);
-		stop();
-		requestSessionFocus("s1", "tool:b:0");
-		expect(heard).toEqual(["tool:a:0"]);
-		expect(pendingSessionFocus("s1")).toBe("tool:b:0");
-		settleSessionFocus("s1", "tool:b:0");
-		settleSessionFocus("s2", "x");
+	test("a finding hidden or shown again asks the host's badges again, a refused one does not", async () => {
+		let refreshed = 0;
+		const refreshBadge = () => {
+			refreshed += 1;
+		};
+		const shown = { ...host({ apiVersion: 12, hidden: [] }), refreshBadge };
+		expect(await hideFinding(shown, "a", false, signal)).toEqual([]);
+		expect(refreshed).toBe(1);
+		const refused = { ...host({ apiVersion: 5, hidden: [] }), refreshBadge };
+		await expect(hideFinding(refused, "a", true, signal)).rejects.toBeInstanceOf(VersionSkew);
+		const failed: PanelHost = {
+			...host(null),
+			query: () => Promise.reject(new Error("offline")),
+			refreshBadge,
+		};
+		await expect(hideFinding(failed, "a", true, signal)).rejects.toThrow("offline");
+		expect(refreshed).toBe(1);
+		expect(await hideFinding(host({ apiVersion: 12, hidden: ["a"] }), "a", true, signal)).toEqual([
+			"a",
+		]);
 	});
 });

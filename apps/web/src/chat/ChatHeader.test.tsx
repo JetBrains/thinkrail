@@ -1,7 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
+import { TooltipProvider } from "@thinkrail/ui/tooltip";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { ChatAction } from "@/lib";
-import { ChatHeader, chatHeaderLinks } from "./ChatHeader";
+import { ChatHeader } from "./ChatHeader";
 
 const stats = {
 	sessionId: "s1",
@@ -31,61 +31,26 @@ test("the header's links sit after the usage figures, before Resources, only whe
 	expect([...order].sort((a, b) => a - b)).toEqual(order);
 });
 
-describe("an action that opens beside the chat", () => {
-	const runs: string[] = [];
-	const action = (id: string, pane?: true): ChatAction => ({
-		id,
-		label: id,
-		menuLabel: id,
-		icon: () => null,
-		run: ({ sessionId }) => runs.push(`${id}:${sessionId}`),
-		...(pane ? { pane } : {}),
-	});
-	const actions = [action("insights.session", true), action("insights.export")];
-	const target = { workspaceId: "w1", sessionId: "s1" };
-
-	test("is a toggle, pressed while its pane shows, that closes the pane when pressed again", () => {
-		runs.length = 0;
-		let closed = 0;
-		const closePane = () => {
-			closed += 1;
-		};
-		const shut = chatHeaderLinks(actions, target, undefined);
-		expect(shut.map(({ id, pressed }) => [id, pressed])).toEqual([
-			["insights.session", false],
-			["insights.export", undefined],
-		]);
-		shut[0]?.onOpen();
-		expect(runs).toEqual(["insights.session:s1"]);
-
-		const open = chatHeaderLinks(actions, target, { id: "insights.session", onClose: closePane });
-		expect(open[0]?.pressed).toBe(true);
-		open[0]?.onOpen();
-		open[1]?.onOpen();
-		expect(closed).toBe(1);
-		expect(runs).toEqual(["insights.session:s1", "insights.export:s1"]);
-
-		const other = chatHeaderLinks(actions, target, { id: "notes.outline", onClose: closePane });
-		expect(other[0]?.pressed).toBe(false);
-	});
-
-	test("renders as a pressed button beside the plain links", () => {
-		const html = (pressed: boolean) =>
-			renderToStaticMarkup(
-				<ChatHeader
-					stats={stats}
-					statusEntries={[]}
-					links={chatHeaderLinks(
-						actions,
-						target,
-						pressed ? { id: "insights.session", onClose: () => {} } : undefined,
-					)}
-				/>,
-			);
-		expect(html(true)).toMatch(
-			/<button[^>]*aria-pressed="true"[^>]*data-testid="chat-header-toggle"[^>]*data-action="insights.session"/,
-		);
-		expect(html(false)).toContain('aria-pressed="false"');
-		expect(html(false)).toContain('data-testid="chat-header-link" data-action="insights.export"');
-	});
+test("a link with a badge shows its count before the arrow and says it in its name and tooltip", () => {
+	const badge = { count: 3, tone: "warning", label: "3 findings to look at" } as const;
+	const html = renderToStaticMarkup(
+		<TooltipProvider>
+			<ChatHeader
+				stats={stats}
+				statusEntries={[]}
+				links={[
+					{ id: "insights.hub", label: "Insights", onOpen: () => {}, badge },
+					{ id: "other.panel", label: "Other", onOpen: () => {} },
+				]}
+			/>
+		</TooltipProvider>,
+	);
+	const opening = (id: string) =>
+		html.match(new RegExp(`<button[^>]*data-action="${id}"[^>]*>`))?.[0];
+	expect(opening("insights.hub")).toContain('aria-label="Insights · 3 findings to look at"');
+	expect(html).toMatch(
+		/>Insights<span[^>]*data-state="closed"[^>]*><span aria-hidden="true" data-testid="chat-header-link-badge" data-tone="warning" data-count="3"[^>]*>3<\/span><\/span><svg/,
+	);
+	expect(opening("other.panel")).not.toMatch(/aria-label|data-state/);
+	expect(html.match(/chat-header-link-badge/g)).toHaveLength(1);
 });

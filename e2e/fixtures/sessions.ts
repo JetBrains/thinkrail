@@ -1211,6 +1211,36 @@ export function seedStatsSessions(workspace: { worktreePath: string }): void {
 	});
 }
 
+export const RECENT_SESSION = {
+	id: "e2e-stats-recent",
+	title: "Rename the parser options",
+} as const;
+
+/**
+ * A priced session that started two host-local days ago, so it is the only one inside the project
+ * Overview's 30-day usage window: one model call, 5,000 tokens, $0.12.
+ */
+export function seedRecentSession(workspace: { worktreePath: string }): void {
+	const today = new Date();
+	const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 2, 10).getTime();
+	seedWorkspaceSession(workspace.worktreePath, {
+		id: RECENT_SESSION.id,
+		name: RECENT_SESSION.title,
+		messages: [
+			{ role: "user", text: "Rename the parser options to match the docs.", timestamp: start },
+			{
+				role: "assistant",
+				...PRICED,
+				text: "Renamed the three options.",
+				usage: spend({ input: 4_000, output: 500, cacheRead: 500 }, 0.12),
+				stopReason: "stop",
+				timestamp: start + 30_000,
+				durationMs: 2_000,
+			},
+		],
+	});
+}
+
 export const SEQUENCE_SESSIONS = {
 	sonnet: [
 		{ id: "e2e-seq-date", title: "Fix the date parser" },

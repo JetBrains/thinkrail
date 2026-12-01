@@ -1,4 +1,4 @@
-export const SESSION_INSIGHTS_API_VERSION = 11;
+export const SESSION_INSIGHTS_API_VERSION = 12;
 export const SESSIONS_LIST_QUERY = "sessions.list";
 export const SESSION_SUMMARY_QUERY = "session.summary";
 export const SESSION_TRACE_QUERY = "session.trace";
@@ -30,6 +30,8 @@ export const EXPORT_HTML_QUERY = "export.html";
 export const EXPORT_TRACE_QUERY = "export.trace";
 export const EXPORT_FIXTURE_QUERY = "export.fixture";
 export const SESSION_OVERVIEW_QUERY = "session.overview";
+export const PROJECT_OVERVIEW_QUERY = "project.overview";
+export const FINDINGS_COUNT_QUERY = "findings.count";
 export const FIRST_PROMPT_CHARS = 140;
 export const TRACE_LABEL_CHARS = 120;
 export const TRACE_PAGE_EVENTS = 2000;
@@ -163,6 +165,8 @@ export type ExportHtmlQuery = typeof EXPORT_HTML_QUERY;
 export type ExportTraceQuery = typeof EXPORT_TRACE_QUERY;
 export type ExportFixtureQuery = typeof EXPORT_FIXTURE_QUERY;
 export type SessionOverviewQuery = typeof SESSION_OVERVIEW_QUERY;
+export type ProjectOverviewQuery = typeof PROJECT_OVERVIEW_QUERY;
+export type FindingsCountQuery = typeof FINDINGS_COUNT_QUERY;
 export type ChildEventPrefix = typeof CHILD_EVENT_PREFIX;
 export type SessionInsightsApiVersion = typeof SESSION_INSIGHTS_API_VERSION;
 export type TracePageEvents = typeof TRACE_PAGE_EVENTS;
@@ -2250,6 +2254,35 @@ export interface FindingsHideResult {
 	hidden: readonly string[];
 }
 
+/** The findings not hidden, by severity. */
+export interface FindingsTally {
+	total: number;
+	error: number;
+	warning: number;
+	info: number;
+}
+
+export interface FindingsCountParams {
+	projectId: string;
+}
+
+/**
+ * `findings.count`, for a badge; it never builds or waits for a digest. From the project's digests when
+ * the index is ready and every session has one (`remembered: false`, `at` now), else the tally
+ * remembered from the last complete findings answer (`remembered: true`, `at` when it was computed),
+ * else nothing (`count` 0, `at: null`).
+ */
+export interface FindingsCountResult {
+	apiVersion: number;
+	/** `tally.total`: the visible findings. */
+	count: number;
+	/** The most severe present; `info` at zero. */
+	tone: FindingSeverity;
+	tally: FindingsTally;
+	remembered: boolean;
+	at: number | null;
+}
+
 // ── Action sequences across sessions ──
 
 /**
@@ -3264,5 +3297,147 @@ export interface SessionOverviewResult {
 	 */
 	pending: boolean;
 	overview: SessionOverviewCards | null;
+	sources: Readonly<Record<MetricId, readonly string[]>>;
+}
+
+// ── Project overview ──
+
+/** What the project Overview's cards carry. */
+export const PROJECT_OVERVIEW_RULES = {
+	/** The newest sessions listed. */
+	recent: 5,
+	/** The usage window: this many host-local days, ending today. */
+	days: 30,
+	/** Models named by their share of model calls; the rest are summed. */
+	models: 3,
+	/** Visible findings listed, most severe first. */
+	findings: 3,
+	/** Hotspot files listed, most touched first. */
+	hotspots: 3,
+	/** Slice comparison metrics listed: those whose interval excludes zero first, then the rest. */
+	metrics: 2,
+} as const;
+
+export interface ProjectOverviewParams {
+	scope: SessionsListScope;
+}
+
+/** A model's calls (assistant messages) among a window's sessions, and their share of all model calls. */
+export interface ModelCallShare {
+	model: string;
+	calls: Figure;
+	share: Figure;
+}
+
+/** A set of sessions' usage from their summaries: pi-recorded totals, the headline by `stats.usage`'s rule. */
+export interface ProjectUsageWindow {
+	sessions: Figure;
+	tokens: Figure<TokenTotals>;
+	cost: Figure;
+	/** Subagent spend outside pi's total: its own line, never part of `cost`. */
+	outside: Figure<{ cost: number; tokens: number }>;
+	/** Tokens when none of the sessions records cost, else cost. */
+	headline: "cost" | "tokens";
+	/** The `PROJECT_OVERVIEW_RULES.models` models with the most calls. */
+	models: readonly ModelCallShare[];
+	/** The other models, how many and their calls' share. */
+	others: { models: number; calls: Figure; share: Figure } | null;
+}
+
+/**
+ * The sessions started in the last `PROJECT_OVERVIEW_RULES.days` host-local days: every figure counts
+ * a session's whole spend on the day it started (`countedBy`), while `stats.usage` splits spend by the
+ * day of each call.
+ */
+export interface ProjectUsageRecent extends ProjectUsageWindow {
+	countedBy: "startDay";
+	/** Oldest first, ending today. */
+	days: readonly string[];
+	/** Per day of `days`: the sessions started, their pi-recorded tokens and cost. */
+	perDay: {
+		sessions: readonly number[];
+		tokens: readonly number[];
+		cost: readonly number[];
+	};
+}
+
+export interface ProjectUsage {
+	recent: ProjectUsageRecent;
+	/** Every session of the scope, a session without a recorded start included. */
+	all: ProjectUsageWindow;
+}
+
+/** A visible finding as an Overview card shows it: what its title and diff are filled from. */
+export type ProjectOverviewFinding = Omit<Finding, "hidden" | "quote">;
+
+export interface ProjectOverviewFindings {
+	/** The first `PROJECT_OVERVIEW_RULES.findings` visible findings, most severe first, then `findings.list`'s order. */
+	top: readonly ProjectOverviewFinding[];
+	tally: FindingsTally;
+	rules: typeof FINDING_RULES;
+}
+
+export interface ProjectOverviewHotspots {
+	/** The most touched files, as `stats.hotspots` ranks them by touches. */
+	top: readonly HotspotFile[];
+	/** The first ranked file with an action, `null` when none has one. */
+	action: HotspotFile | null;
+	totalFiles: number;
+}
+
+/** The most frequent transition between two different activities, and its share of what follows `source`. */
+export interface PatternTransition {
+	source: Activity;
+	target: Activity;
+	count: number;
+	share: number;
+	/** Transitions out of `source`. */
+	sourceTransitions: number;
+}
+
+export interface ProjectOverviewPatterns {
+	/** `null` when no call is followed by a call of another activity. */
+	transition: PatternTransition | null;
+	transitions: number;
+	/**
+	 * Failed calls whose tool and head succeeded again within the `steps` steps the error flow follows
+	 * (its `recovered` outcome), over all failed calls; `null` without a failed call.
+	 */
+	recovery: { recovered: number; failures: number; share: number; steps: number } | null;
+}
+
+/** `slices.compare`'s default: by main model, its two most frequent models. */
+export interface ProjectOverviewCompare {
+	a: { key: string; sessions: number };
+	b: { key: string; sessions: number };
+	/** `PROJECT_OVERVIEW_RULES.metrics` metrics (never the session count): distinguishable ones first, in metric order. */
+	metrics: readonly Omit<CompareMetric, "sampleA" | "sampleB">[];
+	distinguishable: number;
+}
+
+/** The parts read from the digests, all from one scope snapshot. */
+export interface ProjectOverviewHeavy {
+	findings: ProjectOverviewFindings;
+	hotspots: ProjectOverviewHotspots;
+	patterns: ProjectOverviewPatterns;
+	ab: ProjectOverviewCompare;
+}
+
+/**
+ * `project.overview`: one index snapshot of the scope. The recent sessions and the usage come from the
+ * summaries at once; `heavy` is `null` until the index is ready and every session of the scope has a
+ * digest (a live session's previous revision counts, as in `digests.ready`), so the panel polls while
+ * `digests` says it is incomplete.
+ */
+export interface ProjectOverviewResult {
+	apiVersion: number;
+	state: IndexState;
+	digests: DigestProgress;
+	/** The scope's sessions, start descending: what the heavy part's session indices point at. */
+	sessions: readonly SessionRef[];
+	/** The `PROJECT_OVERVIEW_RULES.recent` newest list rows. */
+	recent: readonly SessionListRow[];
+	usage: ProjectUsage;
+	heavy: ProjectOverviewHeavy | null;
 	sources: Readonly<Record<MetricId, readonly string[]>>;
 }

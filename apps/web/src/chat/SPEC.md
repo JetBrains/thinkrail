@@ -128,7 +128,10 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   share the **"Context compacted"** title; only facts unavailable after reload disappear.
 - `markdown` — a non-empty assistant text block (react-markdown + remark-gfm + code highlighting). Safe
   worktree-relative links in assistant prose open the target in ThinkRail through `ChatTurnView`'s existing
-  workspace-file callback; absolute paths are accepted only when they normalize inside the active worktree,
+  workspace-file callback. A positive `:line` suffix on a file-shaped destination, such as
+  `src/example.py:10` or `README.md:10`, opens the same preview and reveals the one-based line in source view.
+  Encode a literal trailing colon as `%3A` in a filename such as `src/report%3A10`.
+  The path is validated separately from the line. Absolute paths are accepted only inside the active worktree,
   while URL schemes, protocol-relative URLs, fragments, and unsafe/outside paths retain ordinary safe
   new-tab anchor behavior. Percent-encoded file paths are decoded once before validation, so encoded
   separators and traversal cannot bypass containment. A narrow assistant-only URL transform preserves
@@ -984,8 +987,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   `TranscriptItem` as `data-flash` + a `bg-primary-subtle` transition, cleared after 1600ms) — that call's
   item, else the row — draws the eye only after the row mounts, and the same "found" result focuses the row
   (with `preventScroll`, in whichever transcript mounted for the jump), so the keyboard lands where the
-  reader looks — except for a request with `focus: false` (a chat pane's *Show in chat*, which reveals in
-  place while the reader works in the pane), which leaves focus where it is.
+  reader looks.
   A landing that stands in for the target — the request is `approximate` (the host anchored the nearest
   shown ancestor), the named tool call is not in the rows, or a text-less assistant message stands on its
   first tool call — also toasts "showing the nearest message" (`chat.transcript.locatedNearest`) once the
@@ -1391,13 +1393,16 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   `h-panel-header-row` (`--panel-header-row-height`, currently 28px), the shared structural geometry with
   workbench Group Headers and the Changes toolbar, not a value pinned here; it never scrolls,
   and constrained widths clip/truncate TODO + status/usage text while preserving the trailing Skills
-  action. After the usage figures, before Resources, it renders `links` — a compact "<label> ↗" link per chat
+  action. After the usage figures, before Resources, it renders `links` — a compact "<label> [count] ↗" link per chat
   action the shell offers (an extension panel opened for this chat, in a tab): `ChatView` receives
   them as its `chatActions` prop (`lib`'s `ChatAction`, [[submodule-web-shell]] § Extension panels) and
   shows them once the chat has a session file (the store's `selectChatPersisted`), so chat never reads
-  the extension registry. An action marked `pane` (it opens beside the chat) renders as a toggle instead
-  (`chatHeaderLinks`: a ghost `Button` with the action's icon and `aria-pressed`), pressed while this
-  chat's pane shows it; pressing it then closes the pane (*Chat pane* below). Its **Skills** button is the presentational **`SkillsButton`**
+  the extension registry. An action carrying a `badge` (resolved by the shell) shows its count as a
+  `components` `CountBadge` pill between label and arrow: the link's accessible name reads
+  "<label> · <badge label>" ("Insights · 3 findings to look at", `badgedName`) and the pill's own tooltip
+  says the same. The tooltip sits on the pill, not the button, so a badge appearing or going away never
+  remounts the focused link; without a badge it is the plain link. Every action opens a tab; nothing shows beside the chat inside its tab (user
+  decision 2026-11-30, [[module-ext-session-insights]] § Decisions). Its **Skills** button is the presentational **`SkillsButton`**
   primitive — a `BookOpen` pill, badged when a skill dir changed on disk — also shared with
   `NewWorkspaceDialog` so the two triggers cannot drift), and **`SkillsDialog`** (the **Skills manager**: a catalog
   grouped by source with **sticky section headers** — the first-party **ThinkRail** and **Pi** groups lead
@@ -2077,22 +2082,6 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   needs-input no-ops, running queues, and idle prompts. Independently shipped clients retain the prior
   glance-based prompt/follow-up plus hydration fallback only for older hosts; the compatibility path skips
   an awaiting question rather than waking the agent past its blocker.
-
-## Chat pane
-
-A chat may show a pane beside it, inside its own center tab: the shell's extension panels opened for
-this chat ([[submodule-web-shell]] § Extension panels). `ChatView` takes it as an optional `pane` prop
-(`ChatPaneSlot`: the chat action's id, a label, the body element, the width and the resize and close
-callbacks) and renders through the props-only `ChatPaneSplit`: the whole chat (header, transcript,
-composer) on the left, the pane on the right, split by `@thinkrail/ui/resizable`'s keyboard-accessible
-handle (`chat-pane-resize`, arrow keys resize). The split's group and the chat's panel are always
-rendered, and only the handle and the pane come and go, so opening or closing a pane never remounts the
-transcript or the composer. Width is a percentage of the tab, stored per chat by the shell — half the
-tab by default, the chat at least 30 % and the pane at least 25 % — and reported once per resize
-gesture (at the drag's end; a keyboard step reports at once), so a drag does not re-render the chat.
-Each chat keeps its own pane and width; switching chats shows that chat's. The pane draws no chrome:
-the panel inside renders its own title, *Open as tab* and close controls. *Rejected:* a second center
-group (two tab strips, a stale analysis after a chat switch, a group left behind) and a new center tab.
 
 ## Chat Resources
 

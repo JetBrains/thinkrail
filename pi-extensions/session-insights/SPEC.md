@@ -35,8 +35,8 @@ post-export secret check, redaction, and the provenance of every figure it repor
 
 - **`./core`** is the result contract. It has **no runtime imports**, only types and constants, because
   the ThinkRail web half type-imports it and a type graph that reaches `node:` breaks the browser's type
-  check. It holds the payload version (`SESSION_INSIGHTS_API_VERSION`, 11 since `session.overview`
-  joined; 10 since the payloads carry the
+  check. It holds the payload version (`SESSION_INSIGHTS_API_VERSION`, 12 since `project.overview` and
+  `findings.count` joined; 11 since `session.overview` joined; 10 since the payloads carry the
   figures the web used to derive — a call's `CallUsage.context`, the timeline's `peak`, `waitsTotal` and
   `llmCalls`, the analysis' `toolFailures`, a run's `readDelayMs`, a day row's `cacheMisses` — and
   `newerRevision`, `DigestProgress.stale` and the summary's, trace's and alignment's `pending` are always
@@ -49,11 +49,12 @@ post-export secret check, redaction, and the provenance of every figure it repor
   `SESSION_COST_QUERY`, `SESSION_FILES_QUERY`, `FILE_DETAIL_QUERY`, `STATS_USAGE_QUERY`,
   `STATS_HOTSPOTS_QUERY`, `FINDINGS_LIST_QUERY`, `FINDINGS_HIDE_QUERY`, `STATS_SEQUENCES_QUERY`,
   `SLICES_COMPARE_QUERY`, `SESSIONS_ALIGN_QUERY`, `SESSIONS_SEARCH_QUERY`, `LABELS_GET_QUERY`,
-  `LABELS_SET_QUERY`, `EXPORT_HTML_QUERY`, `EXPORT_TRACE_QUERY`, `EXPORT_FIXTURE_QUERY`), the limits and rules
+  `LABELS_SET_QUERY`, `EXPORT_HTML_QUERY`, `EXPORT_TRACE_QUERY`, `EXPORT_FIXTURE_QUERY`,
+  `PROJECT_OVERVIEW_QUERY`, `FINDINGS_COUNT_QUERY`), the limits and rules
   (`TRACE_PAGE_EVENTS`, `TRACE_LABEL_CHARS`, `TRACE_SEARCH_MAX_IDS`, `TRACE_GAP_MIN_MS`, `CACHE_TTL_MS`,
   `TIMELINE_TOOL_TRACKS`, `TIMELINE_SUBAGENT_TRACKS`, `DAY_TICK_MS`, `RETRY_WINDOW_CALLS`,
   `RETRY_SHARED_WORDS`, `ACTIVITY_TICKS`, `EXCERPT_CHARS`, `CHILD_EVENT_PREFIX`, `CONTEXT_CATEGORIES`,
-  `REWORK_CHANGES`, `COST_MOMENTS`, `OVERVIEW_RULES`, `USAGE_CHART_SERIES`, `SPARK_POINTS`, `USAGE_COMMANDS`,
+  `REWORK_CHANGES`, `COST_MOMENTS`, `OVERVIEW_RULES`, `PROJECT_OVERVIEW_RULES`, `USAGE_CHART_SERIES`, `SPARK_POINTS`, `USAGE_COMMANDS`,
   `HOTSPOT_FILES`, `HOTSPOT_RULES`, `FINDING_RULES`, `KNOWN_EXIT_CODES`, `ACTIVITIES`,
   `SEQUENCE_RULES`, `COMPARE_RULES`, `ALIGN_RULES`, `SEARCH_FILTER_KEYS`, `SEARCH_RULES`, `LABEL_RULES`,
   `EXPORT_RULES`), the figure model (`Origin`,
@@ -82,11 +83,16 @@ post-export secret check, redaction, and the provenance of every figure it repor
   `DigestProgress`, `SessionRef`, `StatsUsage` with `UsageSeries` / `UsageMarker` / `UsageModelRow` /
   `UsageProjectRow` / `UsageToolRow` / `UsageSkillRow` / `UsageRoleRow`, `StatsHotspots` with
   `HotspotFile` / `HotspotDir` / `HotspotAction`, `Finding` with `FindingRule` / `FindingGroup` /
-  `FindingLink` / `FindingDiff`, the hide params, `StatsSequences` with `Activity` / `ActivityNode` /
+  `FindingLink` / `FindingDiff`, the hide params, `FindingsTally`, `FindingsCountParams` /
+  `FindingsCountResult`, `StatsSequences` with `Activity` / `ActivityNode` /
   `SequenceCell` / `SequenceExample` / `EdgeThreshold` / `SequenceChain` / `SequenceFlow` / `FlowNode` /
   `FlowLink` / `FailureRow`, `SlicesCompare` with `SliceBy` / `SliceSide` / `CompareMetric` /
   `CompareVerdict` / `SliceConfound`, `SessionAlignment` with `AlignSide` / `AlignTurn` /
-  `AlignStep` / `AlignRow` / `TurnPair`, and the search: `SessionsSearchParams`, `SessionsSearchResult`
+  `AlignStep` / `AlignRow` / `TurnPair`, `ProjectOverviewParams`, `ProjectOverviewResult` with
+  `ProjectUsage` / `ProjectUsageWindow` / `ProjectUsageRecent` / `ModelCallShare` and
+  `ProjectOverviewHeavy` — `ProjectOverviewFindings` / `ProjectOverviewFinding`,
+  `ProjectOverviewHotspots`, `ProjectOverviewPatterns` / `PatternTransition`,
+  `ProjectOverviewCompare` —, and the search: `SessionsSearchParams`, `SessionsSearchResult`
   with `ParsedSearch` / `SearchFilter` / `SearchTerm` / `SearchSpan` / `SearchStatus` / `SearchGroup` /
   `SearchHit` / `SearchSnippet` / `SearchField` / `SearchFacets` / `FacetValues` / `FacetCount` /
   `SearchVocabulary`), the labels (`SessionLabels`, `LabelsGetParams` / `LabelsGetResult` with
@@ -112,7 +118,9 @@ post-export secret check, redaction, and the provenance of every figure it repor
   `buildStatsUsage`, `buildStatsHotspots`, `buildFindingsList`, `parseStatsParams`,
   `parseHotspotsParams`, `parseFindingsHideParams`, `setFindingHidden`, `buildStatsSequences`,
   `parseSequencesParams`, `buildSlicesCompare`, `parseCompareParams`, the `StatsInput` they read and the
-  `JsonStore` they keep the hidden findings in), the alignment (`buildSessionsAlign` with `AlignInput`,
+  `JsonStore` they keep the hidden findings and the remembered tallies in), the project Overview
+  (`buildProjectOverview` with `ProjectOverviewInput`), the badge's count (`buildFindingsCount` with
+  `FindingsCountInput`, `parseFindingsCountParams`, `refreshFindingsTallies`), the alignment (`buildSessionsAlign` with `AlignInput`,
   `AlignmentCache`, `parseAlignParams`), the search (`SearchJobs`, `parseSearchQuery`, `parseSessionsSearchParams`; a
   `StatsInput.labelsOf` lookup feeds `label:` and the comparison by label), the labels (`readLabels`,
   `setSessionLabels`, `labelsView`, `labelLookup`, `parseLabelsGetParams`, `parseLabelsSetParams`), the
@@ -148,8 +156,9 @@ post-export secret check, redaction, and the provenance of every figure it repor
 - **No network I/O**, anywhere in the package.
 - **The cache holds no message text.** The per-session digests behind the statistics and the search
   (which keep error lines and prompt-sentence excerpts, redacted, and the search columns: interned facet
-  values and line ranges, no text) live in memory only, and the `JsonStore` keeps finding ids and the
-  user's own labels and notes (their data, not pi's text).
+  values and line ranges, no text) live in memory only, and the `JsonStore` keeps finding ids, the
+  user's own labels and notes (their data, not pi's text) and each project's remembered findings tally
+  (counts and a time, `findings-tally.json`).
   It keeps metadata and the session title (the latest `session_info`
   name); the first prompt is a byte range re-read from the pi file on demand and held in memory as its
   redacted excerpt. The cache
@@ -235,7 +244,8 @@ post-export secret check, redaction, and the provenance of every figure it repor
   store records no build that ends after it, drops its digests and queue and answers every waiter; a
   trace build answers `null` and keeps nothing; search cancels every job and answers `superseded`. The
   writes take one too and reject with its reason, writing nothing more: a `JsonStore` update (labels,
-  hidden findings) checks before its write and its rename, the previous document kept; an export
+  hidden findings, the remembered tallies) checks before its write and its rename, the previous document
+  kept; an export
   (`renderSessionHtml` and `fixtureOutput` stop at their next yield, `writeExport(target, output, {
   signal })` checks after each step and right before a name is taken) publishes nothing and removes its
   temporary output. The vanilla command passes none: its engine lives as long as pi's process.
@@ -753,6 +763,49 @@ post-export secret check, redaction, and the provenance of every figure it repor
   revision (`revision`, served like a pager's, *Paging pins a revision*) while the findings are counted —
   reads only the findings again. The build runs the builders as stages that yield as the queries do
   (`sliceYielder`), and its `signal` stops it at the next stage with the reason.
+- **The project Overview is one scope snapshot: the summaries' cards at once, the digests' once all are
+  built** (`project.overview`, `buildProjectOverview`; user decision 2026-11-30, no extra reading of
+  sessions). One `statsScope` — which queues the scope's missing digests and waits the usual budget,
+  since it is asked only while the hub is open, like the statistics — gives the rows, refs, summaries and
+  digests every card reads, so they never disagree: the usage reads the summaries taken with the rows
+  (`StatsScope.placed`) before the digest wait, never the index again, which another window may have
+  revalidated meanwhile (review of #1557). At once, from the list rows and summaries alone: the five
+  newest rows, and the usage of the sessions started in the last 30 host-local days ending today (an
+  injectable `now`) and of all time — sessions, pi-recorded tokens, cost by `stats.usage`'s headline rule
+  with the outside spend as its own line, the three models with the most model calls and their shares
+  (the rest summed), a per-day series. The window counts a session's whole spend on its start day
+  (`countedBy: "startDay"`): a summary has no per-call days, while the Usage view splits spend by call
+  day. The heavy part is `null` with the `DigestProgress` until `digestsComplete` — the index ready and
+  every session with a digest; a growing session's previous revision (`stale`) counts, being a whole
+  digest, as waiting for a live session would never end — then holds the top three visible findings,
+  most severe first and then `findings.list`'s order as `/insights` orders them (their quote left out),
+  with the visible severity tally; the three most touched hotspots and the first ranked file with an
+  action; the most frequent transition between two different activities (a read after a read says
+  nothing; ties by share) with its share of what follows its source, and the share of failed calls
+  recovered within the error flow's three followed steps (its `recovered` outcome); and the default slice
+  comparison (by main model, its two most frequent) with both slices' session counts and two metrics,
+  distinguishable ones first, in metric order. The builders run as stages that yield (`sliceYielder`),
+  the embedder's `signal` stopping them with its reason; a builder that throws rejects the query.
+- **The findings badge counts only what is warm or remembered** (`findings.count`, user decision
+  2026-11-30). It never queues, builds or waits for a digest, nor revalidates the index: when the index
+  is ready and every session of the project has a digest (`DigestStore.progress`, `ensure`'s count with
+  no side effect) it tallies the visible findings from them (without the worked diffs, which re-read
+  arguments); otherwise it answers the tally remembered in `findings-tally.json` (`JsonStore`: per project
+  the visible total, its count per severity and when it was computed — numbers only, so the cache still
+  holds no message text; the fifty most recent projects), and zero with `at: null` before any — a
+  count from the last read rather than a read the badge would start on every launch (*Digests stay in
+  memory*). Every complete answer over a project refreshes its tally — `findings.list` and
+  `session.overview`'s findings when their scope is a project, `project.overview`'s heavy part, a warm
+  `findings.count` —; an unchanged tally is rewritten only once it is fifteen minutes old, so a polled
+  badge does not write every minute. A hide recomputes each remembered project whose digests are
+  complete; a cold one keeps its tally until its next complete answer, since its numbers cannot tell
+  whether the hidden finding was among them.
+- **Digests stay in memory** (user decision 2026-11-30). Keeping them on disk, so a launch would not read
+  every session again before the project Overview's digest cards and a warm badge, was considered and
+  rejected by the user: a digest holds redacted error lines and prompt excerpts, and the cache keeps no
+  message text (*Invariants*). The price, measured on a real 795 MB / 153-session project: about 5.2 s of
+  background reading per launch, cold; about 0 ms warm; the largest event-loop gap 15 ms. Meanwhile the
+  Overview shows its summary cards and the badge its remembered tally.
 - **`/insights` is a text report over the same queries, nothing of its own** (S11). The command builds
   the list, `stats.usage` and `findings.list` for a scope — sessions whose header `cwd` is pi's current
   folder (resolved; case-folded on Windows), or every folder with `--all`, each folder a list "project"

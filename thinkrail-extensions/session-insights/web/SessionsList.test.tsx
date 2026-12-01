@@ -1,15 +1,19 @@
 import { describe, expect, test } from "bun:test";
-import type { PanelHost } from "@thinkrail/extension-api/web";
 import { currentTranslator } from "@thinkrail/locales/react";
-import type { Origin, SessionListRow } from "@thinkrail/pi-session-insights/core";
+import type { IndexState, Origin, SessionListRow } from "@thinkrail/pi-session-insights/core";
 import { TooltipProvider } from "@thinkrail/ui/tooltip";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { FigureDetails } from "./FigureCell";
 import { figure, listResult, PROJECTS, SOURCES, START, sessionRow } from "./fixtures.test";
-import { type ListTab, requestListView, settleListView } from "./listIntent";
-import { API_VERSION } from "./load";
-import SessionsPanel, { type ListSelection, type ListView, SessionsView } from "./SessionsPanel";
+import type { HubLinks } from "./hub/intents";
+import {
+	IndexStatus,
+	indexAnswered,
+	type ListSelection,
+	type ListView,
+	SessionsBody,
+} from "./SessionsList";
 import { rowKeyAction } from "./SessionsTable";
 import {
 	comparedPair,
@@ -22,20 +26,6 @@ import {
 
 const noop = () => {};
 
-function panelHost(overrides: Partial<PanelHost> = {}): PanelHost {
-	return {
-		query: () => new Promise(() => {}),
-		openChat: noop,
-		openPanel: noop,
-		renderToolCall: () => null,
-		openFile: () => {},
-		scope: { workspaceId: "w1", projectId: "p1" },
-		hostProtocol: 130,
-		hostApiVersion: API_VERSION,
-		...overrides,
-	};
-}
-
 const html = (node: ReactNode) => renderToStaticMarkup(<TooltipProvider>{node}</TooltipProvider>);
 
 function view(
@@ -43,12 +33,12 @@ function view(
 	options: { scopeKind?: "project" | "all"; busy?: boolean } = {},
 ): string {
 	return html(
-		<SessionsView
+		<SessionsBody
 			view={listView}
 			scopeKind={options.scopeKind ?? "project"}
 			busy={options.busy ?? false}
 			onScope={noop}
-			onRefresh={noop}
+			onRetry={noop}
 			onOpen={noop}
 			onAnalyse={noop}
 		/>,
@@ -88,13 +78,11 @@ const text = (markup: string) =>
 		.replace(/<[^>]+>/g, "")
 		.replace(/&(?:#x27|quot|lt|gt|amp);/g, (entity) => ENTITIES[entity] ?? entity);
 
-describe("SessionsView states", () => {
-	test("loading shows a busy region and the scope switch on this project", () => {
+describe("the session list's states", () => {
+	test("loading shows a busy region and no table", () => {
 		const markup = view({ kind: "loading" });
 		expect(markup).toContain('data-testid="session-insights-loading"');
 		expect(markup).toContain('aria-busy="true"');
-		expect(markup).toMatch(/data-testid="session-insights-scope-project" data-active="true"/);
-		expect(markup).toMatch(/data-testid="session-insights-scope-all" data-active="false"/);
 		expect(markup).not.toContain('data-testid="session-insights-table"');
 	});
 
@@ -110,7 +98,7 @@ describe("SessionsView states", () => {
 		expect(text(failed)).toContain("Couldn't load the session list.");
 		expect(text(failed)).toContain("Retry");
 		const disabled = view({ kind: "error", failure: "disabled" });
-		expect(text(disabled)).toContain("Session insights is turned off.");
+		expect(text(disabled)).toContain("Insights is turned off.");
 		expect(text(disabled)).not.toContain("Retry");
 		expect(text(view({ kind: "error", failure: "updateHost" }))).toContain("Update ThinkRail");
 	});
@@ -127,115 +115,32 @@ describe("SessionsView states", () => {
 
 	test("an index still reading shows its progress, and rows already read", () => {
 		const cold = view(ready([], { state: { phase: "cold", indexed: 0, total: null } }));
-		expect(cold).toContain('data-phase="cold"');
-		expect(text(cold)).toContain("Looking for sessions…");
 		expect(cold).toContain('data-testid="session-insights-loading"');
 		const refreshing = view(
 			ready([sessionRow("s1")], { state: { phase: "refreshing", indexed: 120, total: 450 } }),
 		);
-		expect(refreshing).toContain('data-phase="refreshing"');
-		expect(text(refreshing)).toContain("Updating… 120 of 450");
-		expect(refreshing).toMatch(/<progress[^>]*max="450"[^>]*value="120"/);
 		expect(rowsOf(refreshing)).toHaveLength(1);
-		const done = view(ready([sessionRow("s1")]));
+		const status = (state: IndexState) => html(<IndexStatus state={state} />);
+		const discovering = status({ phase: "cold", indexed: 0, total: null });
+		expect(discovering).toContain('data-phase="cold"');
+		expect(text(discovering)).toContain("Looking for sessions…");
+		const updating = status({ phase: "refreshing", indexed: 120, total: 450 });
+		expect(updating).toContain('data-phase="refreshing"');
+		expect(text(updating)).toContain("Updating… 120 of 450");
+		expect(updating).toMatch(/<progress[^>]*max="450"[^>]*value="120"/);
+		const done = status({ phase: "ready", indexed: 1, total: 1 });
 		expect(done).toContain('data-phase="ready"');
 		expect(done).not.toContain("<progress");
 	});
-});
 
-function tabbed(tab: ListTab, extra: Partial<Parameters<typeof SessionsView>[0]> = {}): string {
-	return html(
-		<SessionsView
-			view={ready([sessionRow("s1")])}
-			scopeKind="project"
-			busy={false}
-			onScope={noop}
-			onRefresh={noop}
-			onOpen={noop}
-			onAnalyse={noop}
-			tab={tab}
-			onTab={noop}
-			day={<div data-testid="day-slot" />}
-			stats={<div data-testid="stats-slot" />}
-			insightsBadge={<span data-testid="badge-slot" />}
-			{...extra}
-		/>,
-	);
-}
-
-function tabOf(markup: string, id: ListTab): string {
-	const match = markup.match(
-		new RegExp(
-			`<button[^>]*role="tab"[^>]*data-testid="session-insights-tab-${id}"[^>]*>[\\s\\S]*?</button>`,
-		),
-	);
-	if (!match) throw new Error(`no ${id} tab`);
-	return match[0];
-}
-
-describe("the list's tabs", () => {
-	test("Sessions, Days and Insights are a labelled tab list with one tab stop over one tab panel", () => {
-		const markup = tabbed("sessions");
-		expect(markup).toContain('role="tablist" aria-label="Views"');
-		expect(text(tabOf(markup, "sessions"))).toBe("Sessions");
-		expect(text(tabOf(markup, "days"))).toBe("Days");
-		expect(tabOf(markup, "sessions")).toContain('aria-selected="true"');
-		expect(tabOf(markup, "sessions")).toContain('tabindex="0"');
-		expect(tabOf(markup, "days")).toContain('aria-selected="false"');
-		expect(tabOf(markup, "days")).toContain('tabindex="-1"');
-		expect(tabOf(markup, "insights")).toContain('data-testid="badge-slot"');
-		expect(markup.match(/role="tabpanel"/g)).toHaveLength(1);
-		const tabId = tabOf(markup, "sessions").match(/id="([^"]+)"/)?.[1];
-		expect(markup).toContain(
-			`role="tabpanel" id="${tabId?.replace(/-tab-sessions$/, "-panel")}" aria-labelledby="${tabId}"`,
-		);
-		expect(markup).toContain('data-testid="session-insights-table"');
-	});
-
-	test("each tab swaps the body; the scope switch and the search field stay for every tab", () => {
-		const days = tabbed("days", { searchBox: <div data-testid="search-box-slot" /> });
-		expect(days).toContain('data-testid="day-slot"');
-		expect(days).not.toContain('data-testid="session-insights-table"');
-		expect(days).toContain('data-testid="session-insights-scope-all"');
-		expect(days).toContain('data-testid="search-box-slot"');
-		const insights = tabbed("insights", { searchBox: <div data-testid="search-box-slot" /> });
-		expect(insights).toContain('data-testid="stats-slot"');
-		expect(tabOf(insights, "insights")).toContain('aria-selected="true"');
-		expect(insights).toContain('data-testid="session-insights-scope-project"');
-		expect(insights).toContain('data-testid="search-box-slot"');
-	});
-
-	test("the panel opens on Sessions", () => {
-		const markup = html(<SessionsPanel host={panelHost()} params={{}} />);
-		expect(tabOf(markup, "sessions")).toContain('aria-selected="true"');
-		expect(tabOf(markup, "insights")).toContain('aria-selected="false"');
-	});
-});
-
-describe("the list's search", () => {
-	test("the toolbar holds the search field; typing a query swaps the body for the results", () => {
-		const props = {
-			view: ready([sessionRow("s1")]),
-			scopeKind: "project" as const,
-			busy: false,
-			onScope: noop,
-			onRefresh: noop,
-			onOpen: noop,
-			onAnalyse: noop,
-			onTab: noop,
-			searchBox: <div data-testid="search-box-slot" />,
-			search: <div data-testid="search-slot" />,
-			onSearchKey: noop,
-		};
-		const table = html(<SessionsView {...props} tab="sessions" />);
-		expect(table).toMatch(/role="toolbar"[\s\S]*data-testid="search-box-slot"/);
-		expect(table).toContain('data-testid="session-insights-table"');
-		expect(table).not.toContain('data-testid="search-slot"');
-		const results = html(<SessionsView {...props} tab="insights" showSearch />);
-		expect(results).toContain('data-testid="search-slot"');
-		expect(results).toContain('data-testid="search-box-slot"');
-		expect(results).not.toContain('data-testid="session-insights-table"');
-		expect(tabOf(results, "insights")).toContain('aria-selected="true"');
+	test("queries over the index wait for the list's fresh answer to the current scope and Refresh", () => {
+		expect(indexAnswered({ kind: "loading" }, false)).toBe(false);
+		expect(indexAnswered(ready([sessionRow("s1")]), true)).toBe(false);
+		expect(indexAnswered(ready([sessionRow("s1")]), false)).toBe(true);
+		expect(
+			indexAnswered(ready([], { state: { phase: "refreshing", indexed: 0, total: 2 } }), false),
+		).toBe(true);
+		expect(indexAnswered({ kind: "error", failure: "failed" }, false)).toBe(true);
 	});
 });
 
@@ -486,31 +391,6 @@ describe("figure tooltips", () => {
 	});
 });
 
-describe("SessionsPanel", () => {
-	const host = (hostApiVersion: number | undefined): PanelHost => ({
-		query: () => new Promise(() => {}),
-		openChat: noop,
-		openPanel: noop,
-		renderToolCall: () => null,
-		openFile: () => {},
-		scope: { workspaceId: "w1", projectId: "p1" },
-		hostProtocol: 130,
-		hostApiVersion,
-	});
-
-	test("starts loading against its own server half's version", () => {
-		const markup = html(<SessionsPanel host={host(API_VERSION)} params={{}} />);
-		expect(markup).toContain('data-testid="session-insights-loading"');
-	});
-
-	test("a server half without this version shows the update notice and never queries", () => {
-		for (const version of [undefined, 4]) {
-			const markup = html(<SessionsPanel host={host(version)} params={{}} />);
-			expect(markup).toContain('data-testid="session-insights-update-host"');
-		}
-	});
-});
-
 function picks(...ids: string[]): SessionPick[] {
 	return ids.map((id) => pickOf(sessionRow(id, { toolCalls: figure(9, "counted") }), []));
 }
@@ -526,12 +406,12 @@ function selected(items: readonly SessionPick[], rows = [sessionRow("s1"), sessi
 		onCompare: noop,
 	};
 	return html(
-		<SessionsView
+		<SessionsBody
 			view={ready(rows)}
 			scopeKind="project"
 			busy={false}
 			onScope={noop}
-			onRefresh={noop}
+			onRetry={noop}
 			onOpen={noop}
 			onAnalyse={noop}
 			selection={selection}
@@ -653,59 +533,22 @@ describe("select and compare", () => {
 		expect(text(bar(markup))).toContain("Session gone");
 	});
 
-	test("Compare opens the A ↔ B tab of exactly two picks, A first, named after both", () => {
+	test("Compare opens the A ↔ B comparison of exactly two picks, A first, named after both", () => {
 		const opened: unknown[] = [];
-		const host = panelHost({
-			openPanel: (panel, params, title) => opened.push([panel, params, title]),
-		});
+		const links: HubLinks = {
+			session: noop,
+			compare: (a, b) => opened.push([a, b]),
+			project: noop,
+		};
 		const t = currentTranslator();
-		expect(openPicked(host, t, picks("s2", "s1"))).toBe(true);
-		expect(openPicked(host, t, picks("s1"))).toBe(false);
-		expect(openPicked(host, t, picks("s1", "s2", "s3"))).toBe(false);
-		expect(opened).toEqual([["compare", { a: "s2", b: "s1" }, "Session s2 ↔ Session s1"]]);
-	});
-});
-
-describe("the list's view state", () => {
-	test("a tab brought back reopens on its saved tab, Insights section and scope", () => {
-		const markup = html(
-			<SessionsPanel
-				host={panelHost({
-					viewState: { tab: "insights", scope: "all", stats: { section: "usage" } },
-				})}
-				params={{}}
-			/>,
-		);
-		expect(tabOf(markup, "insights")).toContain('aria-selected="true"');
-		expect(markup).toMatch(
-			/role="tab"[^>]*aria-selected="true"[^>]*data-testid="stats-section-usage"/,
-		);
-		expect(markup).toMatch(/data-testid="session-insights-scope-all" data-active="true"/);
-	});
-
-	test("ticks come back with the tab", () => {
-		const markup = html(
-			<SessionsPanel host={panelHost({ viewState: { picks: picks("s1", "s2") } })} params={{}} />,
-		);
-		expect(text(bar(markup))).toContain("2 sessions selected");
-	});
-
-	test("another panel's request picks the tab and section over the saved view", () => {
-		const intent = { tab: "insights", section: "findings" } as const;
-		requestListView(intent);
-		try {
-			const markup = html(
-				<SessionsPanel
-					host={panelHost({ viewState: { tab: "days", stats: { section: "hotspots" } } })}
-					params={{}}
-				/>,
-			);
-			expect(tabOf(markup, "insights")).toContain('aria-selected="true"');
-			expect(markup).toMatch(
-				/role="tab"[^>]*aria-selected="true"[^>]*data-testid="stats-section-findings"/,
-			);
-		} finally {
-			settleListView(intent);
-		}
+		expect(openPicked(links, t, picks("s2", "s1"))).toBe(true);
+		expect(openPicked(links, t, picks("s1"))).toBe(false);
+		expect(openPicked(links, t, picks("s1", "s2", "s3"))).toBe(false);
+		expect(opened).toEqual([
+			[
+				{ sessionId: "s2", name: "Session s2" },
+				{ sessionId: "s1", name: "Session s1" },
+			],
+		]);
 	});
 });

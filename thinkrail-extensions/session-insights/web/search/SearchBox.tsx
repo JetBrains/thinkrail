@@ -21,7 +21,7 @@ function suggestionKey(suggestion: Suggestion): string {
 }
 
 /**
- * The search field of the list panel's toolbar: free text and `key:value` filters, with the scope's
+ * The hub's search field: free text and `key:value` filters, with the scope's
  * values suggested for the filter under the caret (↑/↓ choose, Enter or Tab take, Esc closes).
  */
 export function SearchBox({

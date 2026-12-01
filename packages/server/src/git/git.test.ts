@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import {
 	chmodSync,
 	existsSync,
@@ -8,6 +8,7 @@ import {
 	truncateSync,
 	writeFileSync,
 } from "node:fs";
+import * as fsPromises from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import type { Workspace } from "@thinkrail/contracts";
@@ -151,6 +152,43 @@ test("gitDiffFile: untracked → empty original; deleted → empty modified", as
 	expect(deleted.modified).toBe("");
 });
 
+test("untracked .DS_Store files are excluded at every depth without hiding other dotfiles", async () => {
+	seedWorkspace();
+	git(repo, "config", "core.excludesFile", join(dataDir, "no-global-excludes"));
+	mkdirSync(join(repo, "nested"));
+	for (const path of [
+		".DS_Store",
+		"nested/.DS_Store",
+		".env",
+		".DS_Store.backup",
+		"nested/file.txt",
+	]) {
+		writeFileSync(join(repo, path), "new\n");
+	}
+	const expected = [".DS_Store.backup", ".env", "nested/file.txt"];
+	expect(gitUncommittedPaths("w1")).toEqual(expected);
+	for (const scope of [{ kind: "branch" }, { kind: "uncommitted" }] as const) {
+		expect((await gitStatus("w1", scope)).changes.map((change) => change.path)).toEqual(expected);
+	}
+});
+
+test("tracked .DS_Store edits and staged additions remain visible", async () => {
+	seedWorkspace();
+	writeFileSync(join(repo, ".DS_Store"), "before\n");
+	git(repo, "add", "-f", ".DS_Store");
+	git(repo, "commit", "-m", "track metadata");
+	writeFileSync(join(repo, ".DS_Store"), "after\n");
+	mkdirSync(join(repo, "nested"));
+	writeFileSync(join(repo, "nested/.DS_Store"), "staged\n");
+	git(repo, "add", "-f", "nested/.DS_Store");
+	expect(gitUncommittedPaths("w1")).toEqual([".DS_Store", "nested/.DS_Store"]);
+	const { changes } = await gitStatus("w1", { kind: "uncommitted" });
+	expect(changes).toEqual([
+		{ path: ".DS_Store", status: "modified", added: 1, removed: 1 },
+		{ path: "nested/.DS_Store", status: "added", added: 1, removed: 0 },
+	]);
+});
+
 test("git paths preserve legal leading and trailing filename whitespace", async () => {
 	seedWorkspace();
 	writeFileSync(join(repo, " tracked "), "before\n");
@@ -228,6 +266,60 @@ test("gitStatus stops counting untracked lines once the read budget is spent", a
 	const last = changes.find((c) => c.path === "z.txt");
 	expect(last).toMatchObject({ status: "untracked" });
 	expect(last?.added).toBeUndefined();
+});
+
+test("gitStatus omits an untracked file that grows past its read cap", async () => {
+	seedWorkspace();
+	const growing = join(repo, "a.txt");
+	writeFileSync(growing, "a");
+	writeFileSync(join(repo, "b.txt"), "one\ntwo\n");
+	const originalStat = fsPromises.stat;
+	const probe = spyOn(fsPromises, "stat").mockImplementationOnce(
+		new Proxy(originalStat, {
+			async apply(target, receiver, args) {
+				const info = await Reflect.apply(target, receiver, args);
+				writeFileSync(growing, "x".repeat(2 * 1024 * 1024 + 1));
+				return info;
+			},
+		}),
+	);
+	try {
+		const { changes } = await gitStatus("w1");
+		expect(changes.find((row) => row.path === "a.txt")?.added).toBeUndefined();
+		expect(changes.find((row) => row.path === "b.txt")).toMatchObject({ added: 2 });
+	} finally {
+		probe.mockRestore();
+	}
+});
+
+test("gitStatus charges grown files by the bytes actually read", async () => {
+	seedWorkspace();
+	const growing = join(repo, "a.txt");
+	const maxFileBytes = 2 * 1024 * 1024;
+	writeFileSync(growing, "a");
+	for (let index = 0; index < 15; index++) {
+		const name = join(repo, `m${String(index).padStart(2, "0")}.bin`);
+		writeFileSync(name, "");
+		truncateSync(name, maxFileBytes);
+	}
+	writeFileSync(join(repo, "z.txt"), "tail\n");
+	const originalStat = fsPromises.stat;
+	const probe = spyOn(fsPromises, "stat").mockImplementationOnce(
+		new Proxy(originalStat, {
+			async apply(target, receiver, args) {
+				const info = await Reflect.apply(target, receiver, args);
+				writeFileSync(growing, "x".repeat(maxFileBytes));
+				return info;
+			},
+		}),
+	);
+	try {
+		const { changes } = await gitStatus("w1");
+		expect(changes.find((row) => row.path === "a.txt")?.added).toBe(1);
+		expect(changes.find((row) => row.path === "z.txt")?.added).toBeUndefined();
+	} finally {
+		probe.mockRestore();
+	}
 });
 
 test("gitStatus uses ResourceMeta text classification for untracked counts", async () => {
@@ -667,6 +759,29 @@ test("an unborn HEAD lists staged and untracked files as added instead of failin
 		expect(diff).toMatchObject({ original: "", modified: "a\nb\n", originalOid: null });
 	}
 });
+
+test.each(["sha1", "sha256"])(
+	"TODO baselines retain live staged and untracked paths before the first %s commit",
+	(format) => {
+		const fresh = join(dataDir, "fresh");
+		mkdirSync(fresh);
+		git(fresh, "init", "-b", "feature", `--object-format=${format}`);
+		seedWorkspace({ worktreePath: fresh, branch: "feature", baseBranch: "feature" });
+		expect(gitUncommittedPaths("w1")).toEqual([]);
+		writeFileSync(join(fresh, "staged.txt"), "staged\n");
+		writeFileSync(join(fresh, "deleted.txt"), "gone before the work window\n");
+		git(fresh, "add", "staged.txt", "deleted.txt");
+		rmSync(join(fresh, "deleted.txt"));
+		writeFileSync(join(fresh, "intent.txt"), "intent to add\n");
+		git(fresh, "add", "-N", "intent.txt");
+		writeFileSync(join(fresh, "loose file.txt"), "untracked\n");
+		writeFileSync(join(fresh, ".git", "info", "exclude"), "ignored.txt\n");
+		writeFileSync(join(fresh, "ignored.txt"), "not part of the work window\n");
+
+		expect(gitUncommittedPaths("w1")).toEqual(["intent.txt", "loose file.txt", "staged.txt"]);
+		expect(gitHeadSha("w1")).toBeNull();
+	},
+);
 
 test("resolveDiffRange rejects a non-oid sha before it reaches git, and an unknown commit", async () => {
 	const ws = { baseBranch: "main", worktreePath: repo };

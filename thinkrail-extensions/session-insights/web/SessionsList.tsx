@@ -1,27 +1,11 @@
-import {
-	type RemixiconComponentType,
-	RiArrowDownSLine,
-	RiCalendarFill,
-	RiCalendarLine,
-	RiCloseLine,
-	RiFilter3Line,
-	RiLightbulbFill,
-	RiLightbulbLine,
-	RiPriceTag3Line,
-	RiRefreshLine,
-	RiTableFill,
-	RiTableLine,
-} from "@remixicon/react";
-import type { PanelHost, PanelProps } from "@thinkrail/extension-api/web";
-import type { MessageKey } from "@thinkrail/locales";
+import { RiArrowDownSLine, RiCloseLine, RiFilter3Line, RiPriceTag3Line } from "@remixicon/react";
+import type { PanelHost } from "@thinkrail/extension-api/web";
 import { localeOf, useT } from "@thinkrail/locales/react";
 import type {
 	IndexState,
 	LabelCount,
 	LabelsGetResult,
-	SearchFilterKey,
 	SessionListRow,
-	SessionRef,
 	SessionsListResult,
 } from "@thinkrail/pi-session-insights/core";
 import { Button, IconButton } from "@thinkrail/ui/button";
@@ -34,68 +18,25 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@thinkrail/ui/dropdown-menu";
-import { useLocalKeys } from "@thinkrail/ui/local-keys";
+import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { LoadingRegion } from "@thinkrail/ui/skeleton";
-import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
-import { cn } from "@thinkrail/ui/utils";
-import { type ReactNode, useEffect, useEffectEvent, useId, useRef, useState } from "react";
-import { ORIGIN_LABEL, sessionName } from "./copy";
-import { DayView } from "./day/DayView";
+import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
+import { ORIGIN_LABEL } from "./copy";
 import { FigureBadge } from "./FigureCell";
-import { requestSessionFocus } from "./focus";
 import { formatCount } from "./format";
-import { PANEL_COMMANDS, PANEL_KEYS, PANEL_SCOPE } from "./keys";
-import { useLabels } from "./labels/api";
-import { LabelsButton } from "./labels/LabelsEditor";
-import { type ListTab, onListView, pendingListView, settleListView } from "./listIntent";
 import {
 	hostServesThisVersion,
 	type ListFailure,
 	listFailure,
 	listScope,
 	loadSessions,
-	openAnalysis,
-	openSession,
 	type ScopeKind,
-	SESSION_PANEL,
 } from "./load";
 import { SelectionBar } from "./SelectionBar";
 import { type RowLabels, type RowSelection, SessionsTable, type TableView } from "./SessionsTable";
-import { ALL_FILTER_KEYS, FILTER_KEYS } from "./search/query";
-import { SearchBox } from "./search/SearchBox";
-import { SearchView } from "./search/SearchView";
-import { useSearch } from "./search/useSearch";
-import {
-	comparedPair,
-	openPicked,
-	pickOf,
-	type SessionPick,
-	swapPicks,
-	togglePick,
-} from "./selection";
-import { FindingsBadge } from "./stats/FindingsBadge";
-import { StatsView } from "./stats/StatsView";
-import { tallyFindings, useFindings } from "./stats/useFindings";
-import { Tabs, tabPanel } from "./Tabs";
-import { type ListViewState, readListViewState, showTab, withListIntent } from "./viewState";
+import { comparedPair, type SessionPick } from "./selection";
 
 const POLL_MS = 1000;
-
-const TABS: readonly {
-	id: ListTab;
-	icon: RemixiconComponentType;
-	active: RemixiconComponentType;
-}[] = [
-	{ id: "sessions", icon: RiTableLine, active: RiTableFill },
-	{ id: "days", icon: RiCalendarLine, active: RiCalendarFill },
-	{ id: "insights", icon: RiLightbulbLine, active: RiLightbulbFill },
-];
-
-const TAB_LABEL = {
-	sessions: "sessionInsights.tab.sessions",
-	days: "sessionInsights.tab.days",
-	insights: "sessionInsights.tab.insights",
-} as const satisfies Record<ListTab, MessageKey>;
 
 /** A set of sessions another view picked ("Show sessions"); the table shows only those. */
 export interface SessionFilter {
@@ -127,7 +68,8 @@ interface Loaded {
 	view: ListView;
 }
 
-function useSessionsList(
+/** `sessions.list` for the scope: asked fresh on mount, a scope switch and *Refresh*, polled while the index builds. */
+export function useSessionsList(
 	host: PanelHost,
 	scopeKind: ScopeKind,
 ): { view: ListView; busy: boolean; refresh: () => void } {
@@ -172,7 +114,15 @@ function useSessionsList(
 	};
 }
 
-function IndexStatus({ state }: { state: IndexState }) {
+/**
+ * The list's fresh answer for its scope and latest *Refresh* has come, so a query asked now reads the
+ * index that answer revalidated rather than the one before it.
+ */
+export function indexAnswered(view: ListView, busy: boolean): boolean {
+	return view.kind !== "loading" && !busy;
+}
+
+export function IndexStatus({ state }: { state: IndexState }) {
 	const t = useT();
 	const locale = localeOf(t);
 	if (state.phase === "ready") {
@@ -304,7 +254,7 @@ function typingIn(target: EventTarget): boolean {
 }
 
 /** The toolbar's label filter: every label in use with its sessions, or all sessions. */
-function LabelFilter({
+export function LabelFilter({
 	vocabulary,
 	value,
 	onChange,
@@ -473,76 +423,42 @@ function ListBody({
 	}
 }
 
-export function SessionsView({
+/**
+ * The Sessions view's table: the scope's sessions (filtered by a label or *Show sessions*), the ticks'
+ * selection bar and the legend; Esc in it clears the ticks.
+ */
+export function SessionsBody({
 	view,
 	scopeKind,
 	busy,
 	onScope,
-	onRefresh,
+	onRetry,
 	onOpen,
 	onAnalyse,
-	tab = "sessions",
-	showSearch = false,
-	onTab,
-	insightsBadge,
-	day,
-	stats,
 	filter = null,
 	onClearFilter,
 	selection = NO_SELECTION,
-	searchBox,
-	search,
-	onSearchKey,
 	labels = null,
-	labelFilter,
 	tableView,
 	onTableView,
 }: {
 	view: ListView;
 	scopeKind: ScopeKind;
 	busy: boolean;
+	/** The empty project's *Show all projects*. */
 	onScope: (kind: ScopeKind) => void;
-	onRefresh: () => void;
+	onRetry: () => void;
 	onOpen: (row: SessionListRow) => void;
 	onAnalyse: (row: SessionListRow) => void;
-	tab?: ListTab;
-	/** The search results are shown in place of the tab's body. */
-	showSearch?: boolean;
-	onTab?: (tab: ListTab) => void;
-	/** The Insights tab's count of findings. */
-	insightsBadge?: ReactNode;
-	day?: ReactNode;
-	stats?: ReactNode;
 	filter?: SessionFilter | null;
 	onClearFilter?: () => void;
 	selection?: ListSelection;
-	/** The toolbar's search field. */
-	searchBox?: ReactNode;
-	search?: ReactNode;
-	/** The search key pressed in the panel outside a text field. */
-	onSearchKey?: (() => void) | undefined;
 	/** The user's labels in the rows (chips and the editor). */
 	labels?: RowLabels | null;
-	/** The toolbar's label filter, shown with the Sessions tab. */
-	labelFilter?: ReactNode;
 	/** The table's sort and open groups to start from, and where their changes go. */
 	tableView?: TableView;
 	onTableView?: (view: TableView) => void;
 }) {
-	const t = useT();
-	const tabsId = useId();
-	const local = useLocalKeys(PANEL_SCOPE, PANEL_COMMANDS);
-	const [root, setRoot] = useState<HTMLDivElement | null>(null);
-	useEffect(() => {
-		if (!root || !onSearchKey) return;
-		const onKey = (event: KeyboardEvent) => {
-			if (local.match(event) !== PANEL_KEYS.search) return;
-			event.preventDefault();
-			onSearchKey();
-		};
-		root.addEventListener("keydown", onKey);
-		return () => root.removeEventListener("keydown", onKey);
-	}, [local, onSearchKey, root]);
 	const pair = comparedPair(selection.picks);
 	const rowSelection: RowSelection = {
 		picked: (sessionId) => selection.picks.some((pick) => pick.sessionId === sessionId),
@@ -552,6 +468,7 @@ export function SessionsView({
 	const [list, setList] = useState<HTMLDivElement | null>(null);
 	const onListKey = useEffectEvent((event: KeyboardEvent) => {
 		if (event.key !== "Escape" || event.defaultPrevented || selection.picks.length === 0) return;
+		if (isImeComposing(event)) return;
 		if (event.target === null || typingIn(event.target)) return;
 		event.preventDefault();
 		selection.onClear();
@@ -562,8 +479,8 @@ export function SessionsView({
 		list.addEventListener("keydown", onKey);
 		return () => list.removeEventListener("keydown", onKey);
 	}, [list]);
-	const sessions = (
-		<div ref={setList} className="flex min-h-0 flex-1 flex-col">
+	return (
+		<div ref={setList} data-testid="session-insights-list" className="flex min-h-0 flex-1 flex-col">
 			{filter ? <FilterBar filter={filter} onClear={() => onClearFilter?.()} /> : null}
 			<div className="@container min-h-0 flex-1 overflow-auto">
 				<ListBody
@@ -572,7 +489,7 @@ export function SessionsView({
 					busy={busy}
 					filter={filter}
 					onScope={onScope}
-					onRetry={onRefresh}
+					onRetry={onRetry}
 					onOpen={onOpen}
 					onAnalyse={onAnalyse}
 					selection={rowSelection}
@@ -593,328 +510,5 @@ export function SessionsView({
 				<Legend count={filtered(view.result, filter).rows.length} />
 			) : null}
 		</div>
-	);
-	const body = tab === "days" && day ? day : tab === "insights" && stats ? stats : sessions;
-	return (
-		<div
-			ref={setRoot}
-			data-testid="session-insights-panel"
-			data-key-scope={PANEL_SCOPE}
-			className="flex h-full min-h-0 flex-col"
-		>
-			<div className="flex h-panel-header-row shrink-0 items-center gap-8 overflow-clip border-border-default border-b px-12">
-				{onTab ? (
-					<Tabs
-						id={tabsId}
-						label={t("sessionInsights.tab.label")}
-						tabs={TABS.map((item) => {
-							const Icon = item.id === tab ? item.active : item.icon;
-							return {
-								id: item.id,
-								testId: `session-insights-tab-${item.id}`,
-								label: (
-									<>
-										<Icon aria-hidden className="size-14" />
-										{t(TAB_LABEL[item.id])}
-										{item.id === "insights" ? insightsBadge : null}
-									</>
-								),
-							};
-						})}
-						value={tab}
-						onChange={onTab}
-						className="flex h-full shrink-0 items-center gap-4"
-						tabClassName="flex h-full items-center gap-4 px-4"
-					/>
-				) : null}
-				<div
-					role="toolbar"
-					aria-label={t("sessionInsights.panel.title")}
-					className={cn(
-						"flex h-full min-w-0 flex-1 items-center gap-4",
-						onTab && "border-border-default border-l pl-8",
-					)}
-				>
-					<ToggleSegment
-						testid="session-insights-scope-project"
-						label={t("sessionInsights.scope.project")}
-						active={scopeKind === "project"}
-						onClick={() => onScope("project")}
-					/>
-					<ToggleSegment
-						testid="session-insights-scope-all"
-						label={t("sessionInsights.scope.all")}
-						active={scopeKind === "all"}
-						onClick={() => onScope("all")}
-					/>
-					{labelFilter && tab === "sessions" && !showSearch ? (
-						<div className="ml-8 flex shrink-0 items-center">{labelFilter}</div>
-					) : null}
-					{searchBox ? (
-						<div className="ml-8 flex min-w-0 flex-1 items-center">{searchBox}</div>
-					) : null}
-					<div className="ml-auto flex min-w-0 items-center gap-8">
-						{view.kind === "ready" ? <IndexStatus state={view.result.state} /> : null}
-						<IconButton
-							icon={RiRefreshLine}
-							label={t("sessionInsights.refresh")}
-							data-testid="session-insights-refresh"
-							loading={busy}
-							disabled={view.kind === "version"}
-							onClick={onRefresh}
-						/>
-					</div>
-				</div>
-			</div>
-			{showSearch && search ? (
-				<div className="flex min-h-0 flex-1 flex-col">{search}</div>
-			) : (
-				<div {...(onTab ? tabPanel(tabsId, tab) : {})} className="flex min-h-0 flex-1 flex-col">
-					{body}
-				</div>
-			)}
-		</div>
-	);
-}
-
-function panelClient(): string {
-	return `panel-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
-function initialView(host: PanelHost): ListViewState {
-	const restored = readListViewState(host.viewState);
-	const intent = pendingListView();
-	return intent ? withListIntent(restored, intent) : restored;
-}
-
-export default function SessionsPanel({ host }: PanelProps) {
-	const t = useT();
-	const [view, setView] = useState<ListViewState>(() => initialView(host));
-	const [searching, setSearching] = useState(false);
-	const [client] = useState(panelClient);
-	const [now] = useState(() => Date.now());
-	const [dayAttempt, setDayAttempt] = useState(0);
-	const searchInput = useRef<HTMLInputElement>(null);
-	const searchResults = useRef<HTMLDivElement>(null);
-	const enabled = hostServesThisVersion(host);
-	const scopeKind = view.scope;
-	const update = (patch: Partial<ListViewState>) =>
-		setView((current) => ({ ...current, ...patch }));
-	const save = useEffectEvent((state: ListViewState) => host.saveViewState?.(state));
-	useEffect(() => {
-		save(view);
-	}, [view]);
-	useEffect(() => {
-		const pending = pendingListView();
-		if (pending) settleListView(pending);
-		return onListView((intent) => {
-			setView((current) => withListIntent(current, intent));
-			settleListView(intent);
-		});
-	}, []);
-	const search = useSearch(
-		host,
-		client,
-		listScope(host, scopeKind),
-		view.search,
-		enabled && (searching || view.results),
-	);
-	const findings = useFindings(host, scopeKind, dayAttempt, enabled);
-	const keys = scopeKind === "all" ? ALL_FILTER_KEYS : FILTER_KEYS;
-	const focusSearch = () => searchInput.current?.focus();
-	const onSearchText = (text: string) => {
-		setSearching(true);
-		setView((current) => ({
-			...current,
-			search: text,
-			results: current.results || text.trim() !== "",
-		}));
-	};
-	const leaveSearch = () => update({ search: "", results: false });
-	const openAt = (session: SessionRef, eventId: string | null) => {
-		if (eventId) requestSessionFocus(session.sessionId, eventId);
-		host.openPanel(SESSION_PANEL, { sessionId: session.sessionId }, sessionName(t, session));
-	};
-	const labels = useLabels(host, null, enabled);
-	const filter: SessionFilter | null = view.label
-		? {
-				label: t("sessionInsights.labels.filterBar", { label: view.label }),
-				ids: sessionsLabelled(labels, view.label),
-			}
-		: view.filter
-			? { label: view.filter.label, ids: new Set(view.filter.ids) }
-			: null;
-	const labelsByRow = new Map((labels?.sessions ?? []).map((entry) => [entry.sessionId, entry]));
-	const labelsOf = (sessionId: string) => labelsByRow.get(sessionId)?.labels ?? [];
-	const rowLabels: RowLabels | null = labels
-		? {
-				of: labelsOf,
-				edit: (row, cell) => (
-					<LabelsButton
-						host={host}
-						sessionId={row.sessionId}
-						labels={labelsOf(row.sessionId)}
-						noted={labelsByRow.get(row.sessionId)?.noted ?? false}
-						vocabulary={labels.vocabulary}
-						data-grid-key={cell.key}
-						data-grid-row={cell.row}
-						data-grid-col={cell.col}
-						tabIndex={cell.tabIndex}
-					/>
-				),
-			}
-		: null;
-	const { view: list, busy, refresh } = useSessionsList(host, scopeKind);
-	const selection: ListSelection = {
-		picks: view.picks,
-		labelsOf: (pick) => (labels ? labelsOf(pick.sessionId) : pick.labels),
-		now,
-		onToggle: (row) =>
-			setView((current) => ({
-				...current,
-				picks: togglePick(current.picks, pickOf(row, labelsOf(row.sessionId))),
-			})),
-		onSwap: () => setView((current) => ({ ...current, picks: swapPicks(current.picks) })),
-		onClear: () => update({ picks: [] }),
-		onCompare: () => {
-			openPicked(host, t, view.picks);
-		},
-	};
-	const findingsView = findings.polled.view;
-	const tally =
-		findingsView.kind === "ready" && !findings.polled.busy
-			? tallyFindings(findingsView.value)
-			: null;
-	return (
-		<SessionsView
-			view={list}
-			scopeKind={scopeKind}
-			busy={busy}
-			onScope={(kind) => update({ scope: kind, label: null, filter: null })}
-			onRefresh={() => {
-				refresh();
-				setDayAttempt(dayAttempt + 1);
-				if (view.results) search.retry();
-			}}
-			filter={filter}
-			onClearFilter={() => update({ label: null, filter: null })}
-			labels={rowLabels}
-			labelFilter={
-				labels ? (
-					<LabelFilter
-						vocabulary={labels.vocabulary}
-						value={view.label}
-						onChange={(label) => update({ filter: null, label })}
-					/>
-				) : null
-			}
-			selection={selection}
-			tableView={{ sort: view.sort, toggled: view.toggled }}
-			onTableView={(table) => update({ sort: table.sort, toggled: table.toggled })}
-			onOpen={(row) => {
-				openSession(host, row);
-			}}
-			onAnalyse={(row) => openAnalysis(host, row, sessionName(t, row))}
-			tab={view.tab}
-			showSearch={view.results}
-			onTab={(next) =>
-				setView((current) =>
-					current.results && next === current.tab
-						? { ...current, search: "", results: false }
-						: showTab(current, next),
-				)
-			}
-			insightsBadge={
-				tally ? (
-					<FindingsBadge tally={tally} testId="session-insights-insights-badge" tooltip />
-				) : null
-			}
-			onSearchKey={enabled ? focusSearch : undefined}
-			searchBox={
-				enabled ? (
-					<SearchBox
-						value={view.search}
-						onChange={onSearchText}
-						onFocus={() => setSearching(true)}
-						onEscape={() => {
-							if (view.search || view.results) leaveSearch();
-							else searchInput.current?.blur();
-						}}
-						onToResults={() => {
-							if (!view.results) update({ results: true });
-							searchResults.current?.querySelector<HTMLElement>("[data-search-row]")?.focus();
-						}}
-						vocabulary={search.state.vocabulary}
-						keys={keys}
-						inputRef={searchInput}
-					/>
-				) : null
-			}
-			search={
-				enabled ? (
-					<SearchView
-						controls={search}
-						text={view.search}
-						onText={onSearchText}
-						keys={keys}
-						scopeAll={scopeKind === "all"}
-						now={now}
-						onOpen={openAt}
-						onToInput={focusSearch}
-						onFilterKey={(key: SearchFilterKey) => {
-							const text = view.search.trimEnd();
-							const next = text ? `${text} ${key}:` : `${key}:`;
-							onSearchText(next);
-							requestAnimationFrame(() => {
-								const input = searchInput.current;
-								if (!input) return;
-								input.focus();
-								input.setSelectionRange(next.length, next.length);
-							});
-						}}
-						resultsRef={searchResults}
-					/>
-				) : null
-			}
-			stats={
-				enabled ? (
-					<StatsView
-						host={host}
-						scopeKind={scopeKind}
-						attempt={dayAttempt}
-						findings={findings}
-						view={view.stats}
-						onView={(stats) => update({ stats })}
-						actions={{
-							onShowSessions: (label, ids) =>
-								update({
-									label: null,
-									filter: { label, ids: [...ids] },
-									tab: "sessions",
-									results: false,
-								}),
-							onOpenSession: openAt,
-							onOpenFile: (workspaceId, path) => host.openFile(workspaceId, path),
-						}}
-					/>
-				) : null
-			}
-			day={
-				enabled ? (
-					<DayView
-						host={host}
-						scopeKind={scopeKind}
-						attempt={dayAttempt}
-						onOpen={(session) =>
-							host.openPanel(
-								SESSION_PANEL,
-								{ sessionId: session.sessionId },
-								sessionName(t, session),
-							)
-						}
-					/>
-				) : null
-			}
-		/>
 	);
 }

@@ -1,5 +1,5 @@
 import { readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { readFile, stat } from "node:fs/promises";
+import { open, stat } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 import type {
 	BranchList,
@@ -25,6 +25,7 @@ import {
 	changedFileArgs,
 	type DiffRange,
 	diffBaseRef,
+	emptyTreeOid,
 	resolveCommitOid,
 	resolveDiffRange,
 } from "./diffScope";
@@ -393,12 +394,29 @@ async function untrackedLineCounts(
 	let budget = UNTRACKED_COUNT_TOTAL_BYTES;
 	for (const path of paths) {
 		try {
+			if (budget <= 0) break;
 			const abs = resolve(worktreePath, path);
 			const { size } = await stat(abs);
-			if (size > UNTRACKED_COUNT_MAX_BYTES || size > budget) continue;
-			budget -= size;
-			const bytes = await readFile(abs);
-			if (classifyBytes(bytes).text) counts.set(path, lineCount(decodeText(bytes)));
+			const limit = Math.min(UNTRACKED_COUNT_MAX_BYTES, budget);
+			if (size > limit) continue;
+			const file = await open(abs, "r");
+			try {
+				const chunks: Buffer[] = [];
+				let total = 0;
+				while (total <= limit) {
+					const chunk = Buffer.allocUnsafe(Math.min(64 * 1024, limit + 1 - total));
+					const { bytesRead } = await file.read(chunk, 0, chunk.length, null);
+					if (bytesRead === 0) break;
+					total += bytesRead;
+					budget -= bytesRead;
+					chunks.push(chunk.subarray(0, bytesRead));
+				}
+				if (total > limit) continue;
+				const bytes = Buffer.concat(chunks, total);
+				if (classifyBytes(bytes).text) counts.set(path, lineCount(decodeText(bytes)));
+			} finally {
+				await file.close();
+			}
 		} catch {}
 	}
 	return counts;
@@ -426,16 +444,33 @@ function parseNameStatus(output: string): Array<{ code: string; path: string }> 
 	return parsed;
 }
 
+const UNTRACKED_FILE_ARGS = [
+	"ls-files",
+	"-z",
+	"--others",
+	"--exclude-standard",
+	"--exclude=.DS_Store",
+];
+
 export function gitUncommittedPaths(workspaceId: string): string[] {
 	const cwd = workspace(workspaceId).worktreePath;
 	const slow = { raw: true, timeoutMs: SLOW_GIT_TIMEOUT_MS };
+	let base = resolveCommitOid(cwd, "HEAD");
+	if (base === null) {
+		const format = git(cwd, ["rev-parse", "--show-object-format"], {
+			action: "read the repository object format",
+		});
+		if (!format.ok) throw diffFailure(format.err);
+		base = emptyTreeOid(format.out);
+		if (base === null) throw diffFailure(`Unknown object format: ${format.out}`);
+	}
 	const tracked = git(
 		cwd,
-		["diff", "--name-only", "-z", "--no-ext-diff", "--end-of-options", "HEAD", "--"],
+		["diff", "--name-only", "-z", "--no-ext-diff", "--end-of-options", base, "--"],
 		{ ...slow, action: "read the changed files" },
 	);
 	if (!tracked.ok) throw diffFailure(tracked.err);
-	const untracked = git(cwd, ["ls-files", "-z", "--others", "--exclude-standard"], {
+	const untracked = git(cwd, UNTRACKED_FILE_ARGS, {
 		...slow,
 		action: "read the untracked files",
 	});
@@ -457,11 +492,7 @@ export async function gitStatus(workspaceId: string, scope?: GitDiffScope): Prom
 	}
 
 	if (range.untracked) {
-		const untracked = await gitAsync(
-			ws.worktreePath,
-			["ls-files", "-z", "--others", "--exclude-standard"],
-			{ raw: true },
-		);
+		const untracked = await gitAsync(ws.worktreePath, UNTRACKED_FILE_ARGS, { raw: true });
 		if (!untracked.ok) throw diffFailure(untracked.err);
 		const paths = nulFields(untracked.out).filter((path) => path !== "");
 		const counts = await untrackedLineCounts(ws.worktreePath, paths);
