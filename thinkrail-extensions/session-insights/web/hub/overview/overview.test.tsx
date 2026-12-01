@@ -519,6 +519,28 @@ describe("the project Overview", () => {
 		expect(markup).toContain('data-testid="project-overview-patterns-none"');
 		expect(markup).not.toContain("project-overview-top-action");
 	});
+
+	test("a project of one activity has no transition but keeps its recovery figure", () => {
+		const markup = html(
+			<ProjectOverviewCards
+				result={overview({
+					heavy: {
+						...HEAVY,
+						patterns: {
+							transition: null,
+							transitions: 0,
+							recovery: { recovered: 1, failures: 1, share: 1, steps: 3 },
+						},
+					},
+				})}
+				now={NOW}
+				onOpen={noop}
+			/>,
+		);
+		expect(markup).toContain('data-testid="project-overview-patterns-none"');
+		expect(markup).toContain('data-testid="project-overview-recovery"');
+		expect(text(markup)).toContain("100% recover within 3 steps");
+	});
 });
 
 describe("the Overview's states", () => {

@@ -297,7 +297,8 @@ only through host-injected locators.
     seem to disagree.
   - *Hotspots*: the three most touched files with their touches and rework ⟳N, and the top action.
   - *Patterns*: the most frequent step between two activities with its share of what follows the first,
-    and the share of failed calls recovered within three steps.
+    and the share of failed calls recovered within three steps — each shown on its own, so a project of
+    one activity still shows its recovery beside "no transitions yet".
   - *A/B*: the default slices (the two most frequent main models) with their session counts, and two
     metrics' values with their verdict pills.
 

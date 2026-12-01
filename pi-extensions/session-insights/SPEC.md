@@ -766,8 +766,10 @@ post-export secret check, redaction, and the provenance of every figure it repor
 - **The project Overview is one scope snapshot: the summaries' cards at once, the digests' once all are
   built** (`project.overview`, `buildProjectOverview`; user decision 2026-11-30, no extra reading of
   sessions). One `statsScope` — which queues the scope's missing digests and waits the usual budget,
-  since it is asked only while the hub is open, like the statistics — gives the rows, refs and digests
-  every card reads, so they never disagree. At once, from the list rows and summaries alone: the five
+  since it is asked only while the hub is open, like the statistics — gives the rows, refs, summaries and
+  digests every card reads, so they never disagree: the usage reads the summaries taken with the rows
+  (`StatsScope.placed`) before the digest wait, never the index again, which another window may have
+  revalidated meanwhile (review of #1557). At once, from the list rows and summaries alone: the five
   newest rows, and the usage of the sessions started in the last 30 host-local days ending today (an
   injectable `now`) and of all time — sessions, pi-recorded tokens, cost by `stats.usage`'s headline rule
   with the outside spend as its own line, the three models with the most model calls and their shares

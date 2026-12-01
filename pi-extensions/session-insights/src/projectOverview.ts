@@ -271,11 +271,6 @@ export async function buildProjectOverview(
 ): Promise<ProjectOverviewResult> {
 	const scope = await statsScope(input, state);
 	const now = (input.now ?? Date.now)();
-	const entries: Entry[] = [];
-	for (const row of scope.rows) {
-		const summary = input.index.summaryOf(row.sessionId);
-		if (summary) entries.push({ row, summary });
-	}
 	const heavy = digestsComplete(state, scope.progress) ? await heavyOf(input, scope, params) : null;
 	if (heavy && params.scope.kind === "project")
 		await rememberTally(input.store, params.scope.projectId, heavy.findings.tally, now);
@@ -285,7 +280,7 @@ export async function buildProjectOverview(
 		digests: scope.progress,
 		sessions: scope.sessions,
 		recent: scope.rows.slice(0, R.recent),
-		usage: usageOf(entries, now),
+		usage: usageOf(scope.placed, now),
 		heavy,
 		sources: METRIC_SOURCES,
 	};

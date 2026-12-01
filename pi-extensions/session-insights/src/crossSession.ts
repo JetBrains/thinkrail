@@ -39,6 +39,8 @@ export interface StatsScope {
 	state: IndexState;
 	/** The scope's list rows, start descending; `sessions` are their refs. */
 	rows: readonly SessionListRow[];
+	/** Each row with an indexed summary and that summary, both read before the digests are waited for. */
+	placed: readonly { row: SessionListRow; summary: SessionSummary }[];
 	sessions: SessionRef[];
 	ready: ScopedSession[];
 	progress: DigestProgress;
@@ -99,7 +101,14 @@ async function scopeOf(
 				join: subagentJoinOf(input.index, row.sessionId),
 			});
 	}
-	return { state, rows, sessions: rows.map(refOf), ready, progress };
+	return {
+		state,
+		rows,
+		placed: placed.map(({ row, summary }) => ({ row, summary })),
+		sessions: rows.map(refOf),
+		ready,
+		progress,
+	};
 }
 
 /**

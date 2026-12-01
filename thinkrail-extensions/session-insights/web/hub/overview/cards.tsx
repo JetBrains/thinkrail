@@ -707,35 +707,37 @@ export function PatternsCard({ result, onOpen }: CardProps) {
 		>
 			{patterns === null ? (
 				<Reading digests={result.digests} />
-			) : transition === null ? (
-				<Empty testId="project-overview-patterns-none">
-					{t("sessionInsights.projectOverview.patterns.none")}
-				</Empty>
 			) : (
 				<>
-					<FigureText
-						testId="project-overview-transition"
-						figures={[
-							{
-								metric: "sequences",
-								origin: "counted",
-								exact: formatCount(locale, transition.count),
-								detail: t("sessionInsights.projectOverview.patterns.transitionDetail", {
-									count: formatCount(locale, transition.count),
-									total: formatCount(locale, transition.sourceTransitions),
-									source: t(ACTIVITY_LABEL[transition.source]),
-								}),
-							},
-						]}
-						sources={result.sources}
-						className="tr-text-ui text-text-default"
-					>
-						{t("sessionInsights.projectOverview.patterns.transition", {
-							source: t(ACTIVITY_LABEL[transition.source]),
-							target: t(ACTIVITY_LABEL[transition.target]),
-							share: formatPercent(locale, transition.share),
-						})}
-					</FigureText>
+					{transition === null ? (
+						<Empty testId="project-overview-patterns-none">
+							{t("sessionInsights.projectOverview.patterns.none")}
+						</Empty>
+					) : (
+						<FigureText
+							testId="project-overview-transition"
+							figures={[
+								{
+									metric: "sequences",
+									origin: "counted",
+									exact: formatCount(locale, transition.count),
+									detail: t("sessionInsights.projectOverview.patterns.transitionDetail", {
+										count: formatCount(locale, transition.count),
+										total: formatCount(locale, transition.sourceTransitions),
+										source: t(ACTIVITY_LABEL[transition.source]),
+									}),
+								},
+							]}
+							sources={result.sources}
+							className="tr-text-ui text-text-default"
+						>
+							{t("sessionInsights.projectOverview.patterns.transition", {
+								source: t(ACTIVITY_LABEL[transition.source]),
+								target: t(ACTIVITY_LABEL[transition.target]),
+								share: formatPercent(locale, transition.share),
+							})}
+						</FigureText>
+					)}
 					{recovery ? (
 						<FigureText
 							testId="project-overview-recovery"

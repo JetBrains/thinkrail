@@ -74,6 +74,29 @@ async function untilHeavy(run: () => Promise<ProjectOverviewResult>) {
 }
 
 describe("project.overview: the cheap part", () => {
+	test("the usage reads the summaries taken with the rows, not ones the index replaced while the digests were awaited", async () => {
+		const { input } = await alpha(0);
+		const store = new JsonStore(join(root, "snapshot"));
+		const before = await overviewOf(input, store);
+		const summaryOf = input.index.summaryOf.bind(input.index);
+		const ensure = input.digests.ensure.bind(input.digests);
+		input.digests.ensure = (summaries, budget) => {
+			input.index.summaryOf = () => undefined;
+			return ensure(summaries, budget);
+		};
+		try {
+			const during = await overviewOf(input, store);
+			expect(during.recent.map((row) => row.sessionId)).toEqual(
+				before.recent.map((row) => row.sessionId),
+			);
+			expect(during.usage).toEqual(before.usage);
+			expect(during.usage.all.sessions.value).toBe(before.recent.length > 0 ? 6 : 0);
+		} finally {
+			input.index.summaryOf = summaryOf;
+			input.digests.ensure = ensure;
+		}
+	});
+
 	test("the newest rows and the usage by start day over thirty days and all time, before any digest", async () => {
 		const { input, builds } = await alpha(0);
 		const store = new JsonStore(join(root, "cheap"));
