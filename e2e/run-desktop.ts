@@ -71,6 +71,51 @@ function displayAnswers(): string {
 	}
 }
 
+function processTree(root: number): number[] {
+	const children = new Map<number, number[]>();
+	const listing = Bun.spawnSync(["ps", "-A", "-o", "pid=,ppid="]).stdout.toString();
+	for (const line of listing.split("\n")) {
+		const [pid, ppid] = line.trim().split(/\s+/).map(Number);
+		if (!pid || ppid === undefined) continue;
+		children.set(ppid, [...(children.get(ppid) ?? []), pid]);
+	}
+	const tree = [root];
+	for (let index = 0; index < tree.length; index++) {
+		tree.push(...(children.get(tree[index] ?? -1) ?? []));
+	}
+	return tree;
+}
+
+function alive(pid: number): boolean {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+async function killDesktop(desktop: ReturnType<typeof launchDesktop>): Promise<void> {
+	if (process.platform === "win32") {
+		Bun.spawnSync(["taskkill.exe", "/PID", String(desktop.pid), "/T", "/F"]);
+		desktop.kill("SIGKILL");
+		await desktop.exited;
+		return;
+	}
+	const tree = processTree(desktop.pid);
+	for (const pid of tree) {
+		try {
+			process.kill(pid, "SIGKILL");
+		} catch {}
+	}
+	await desktop.exited;
+	const deadline = performance.now() + 10_000;
+	while (tree.some(alive)) {
+		if (performance.now() > deadline) throw new Error("desktop process tree outlived SIGKILL");
+		await Bun.sleep(50);
+	}
+}
+
 async function startDesktop() {
 	const first = launchDesktop();
 	try {
@@ -80,14 +125,13 @@ async function startDesktop() {
 		console.log(
 			`::warning::desktop host started but never became ready (${displayAnswers()}); relaunching once`,
 		);
-		first.kill("SIGKILL");
-		await first.exited;
+		await killDesktop(first);
 		rmSync(E2E_DESKTOP_READY_FILE, { force: true });
 		const second = launchDesktop();
 		try {
 			return { desktop: second, origin: await waitForReady(second.exited) };
 		} catch (retryError) {
-			second.kill("SIGKILL");
+			await killDesktop(second);
 			throw retryError;
 		}
 	}

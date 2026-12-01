@@ -301,7 +301,7 @@ neutral local page and publishes the dynamic host origin through a ready file. P
 only hydrated application client: the native webview cannot take over exclusive terminal attachment or
 write shared placement while the test page is asserting it. The desktop adapter writes the control file
 only after Playwright finishes, then requires normal graceful application exit. A desktop process that is
-still alive but writes no ready file within 30 s is killed and launched once more, after a CI warning
+still alive but writes no ready file within 30 s is killed with its whole process tree and launched once more, after a CI warning
 that records whether the X display still answers ([[electrobun-compatibility]]); a second miss, or an
 exit before ready, fails the run.
 
