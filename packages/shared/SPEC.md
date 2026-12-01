@@ -228,9 +228,12 @@ paste into the folder, and extensions
 
   **Quota is a structured, numeric-only read.** `readJbcentralQuota()` resolves the same absolute executable
   and runs only `quota --json` with bounded stdout and a deadline. It parses JSON internally and admits only
-  finite `tariffQuota.available` / `tariffQuota.maximum` values (numeric strings or numbers) as recurring
-  `remaining` / `total`; all other fields are ignored. Invalid JSON/shape/amount, timeout, oversized output,
-  launch failure, or non-zero exit becomes a closed reason. There is no text-output fallback and no cache or
+  finite `tariff_quota.available` / `tariff_quota.maximum` values (numeric strings or numbers) as recurring
+  `remaining` / `total`; all other fields are ignored. The keys are Central's real snake_case output
+  (verified against 2.10.0); a camelCase `tariffQuota` is rejected, not a fallback — fixtures invented that
+  shape once and hid that every real read failed, so test fixtures must mirror captured CLI output.
+  Invalid JSON/shape/amount, timeout, oversized output, launch failure, or non-zero exit becomes a closed
+  reason. There is no text-output fallback and no cache or
   polling here. Raw output plus account, plan, used, top-up, refill, and diagnostic data are discarded and
   never returned, logged, or persisted.
 
