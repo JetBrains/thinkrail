@@ -16,9 +16,14 @@ import {
 	ResizablePanelGroup,
 } from "@thinkrail/ui/resizable";
 import { useCallback, useEffect, useInsertionEffect, useMemo, useRef, useState } from "react";
-import { readLayoutNavigationClock, readLayoutSelection, tupleKey } from "../../lib";
+import {
+	type LayoutAttention,
+	nullProto,
+	readLayoutNavigationClock,
+	readLayoutSelection,
+	tupleKey,
+} from "../../lib";
 import { projectWorkbenchRatio, restoreWorkbenchRatio } from "./auxiliaryPresentation";
-import { closeRequestTarget } from "./closeRequest";
 import {
 	canCreateAuxiliaryGroup,
 	canJoinAuxiliaryGroup,
@@ -51,6 +56,7 @@ import {
 	setBottomAlignment,
 	splitCenterGroup,
 } from "./model";
+import { centerSplitGeometry, performTabAction, tabActions, tabActionTarget } from "./tabActions";
 import { tabIcon } from "./tabIcon";
 import type { LayoutAuxiliaryRegion, LayoutTab, LayoutToolId } from "./types";
 import {
@@ -65,7 +71,9 @@ import type {
 	DragData,
 	DropTarget,
 	LayoutTabFocusRequest,
+	RegisterChatRename,
 	SharedGroupProps,
+	TabSelectOptions,
 	WorkbenchProps,
 } from "./workbenchShared";
 import {
@@ -83,17 +91,22 @@ import {
 } from "./workbenchShared";
 import { SideStack } from "./workbenchSide";
 
-export type { LayoutTabFocusRequest, WorkbenchProps } from "./workbenchShared";
+export type {
+	LayoutTabFocusRequest,
+	WorkbenchChromeShortcuts,
+	WorkbenchProps,
+} from "./workbenchShared";
 
 export function Workbench({
 	workspaceId,
+	worktreePath,
 	document,
 	attention,
 	maxSideGroups,
 	maxBottomGroups,
 	projectionEpoch,
 	focusRequest,
-	subscribeCloseRequest,
+	registerTabCommands,
 	renderTabBody,
 	renderTabAdornment,
 	renderToolBody,
@@ -106,9 +119,12 @@ export function Workbench({
 	onRequestClose,
 	onRenameChat,
 	chatFirstPrompts,
+	chatActions,
 	onNewChat,
 	onNewTerminal,
 	onGestureCanceled,
+	chromeShortcuts,
+	leftRailItems,
 }: WorkbenchProps) {
 	const t = useT();
 	const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
@@ -153,7 +169,7 @@ export function Workbench({
 	}, [document, draggingTab, onGestureCanceled, gestureContext]);
 
 	const apply = useCallback(
-		(result: LayoutMutationResult) => {
+		(result: LayoutMutationResult, moveFocus = true) => {
 			let next = reconcileAttention(result.document, attentionRef.current, documentRef.current);
 			if (result.focusGroupId && result.focusTabId) {
 				const location = findTabLocation(result.document, result.focusTabId);
@@ -161,7 +177,7 @@ export function Workbench({
 			}
 			onCommit(result.document, next);
 			const focusGroupId = result.focusGroupId;
-			if (focusGroupId) {
+			if (moveFocus && focusGroupId) {
 				const location = result.focusTabId
 					? findTabLocation(result.document, result.focusTabId)
 					: findCenterGroup(result.document.center, focusGroupId)
@@ -191,7 +207,7 @@ export function Workbench({
 		(
 			location: LayoutGroupLocation,
 			tabId: string,
-			options?: { center?: boolean; keep?: boolean },
+			options?: TabSelectOptions & { center?: boolean },
 		) => {
 			const document = documentRef.current;
 			const attention = attentionRef.current;
@@ -206,7 +222,7 @@ export function Workbench({
 			) {
 				const result = keepPreview(document, location.groupId, tabId);
 				if (!isLayoutUnavailable(result)) {
-					apply(result);
+					apply(result, options.moveFocus !== false);
 					return;
 				}
 			}
@@ -225,8 +241,7 @@ export function Workbench({
 			if (location.area === "bottom") {
 				onAttentionChange({
 					...attention,
-					lastFocusedSideGroupId: Object.assign(
-						Object.create(null),
+					lastFocusedSideGroupId: nullProto<LayoutAttention["lastFocusedSideGroupId"]>(
 						attention.lastFocusedSideGroupId,
 						{ bottom: location.groupId },
 					),
@@ -319,14 +334,13 @@ export function Workbench({
 								nextAttention = {
 									...nextAttention,
 									lastFocusedCenterGroupId: focusLocation.groupId,
-									navigationClockByGroup: Object.assign(
-										Object.create(null),
+									navigationClockByGroup: nullProto<Record<string, number>>(
 										nextAttention.navigationClockByGroup,
 										{
 											[focusLocation.groupId]:
 												(readLayoutNavigationClock(nextAttention, focusLocation.groupId) ?? 0) + 1,
 										},
-									) as Record<string, number>,
+									),
 								};
 							}
 						}
@@ -345,19 +359,6 @@ export function Workbench({
 			});
 		},
 		[onAttentionChange, onRequestClose, onUserNavigation, readNavigationTick],
-	);
-
-	useEffect(
-		() =>
-			subscribeCloseRequest?.(() => {
-				const activeElement = globalThis.document.activeElement;
-				if (activeElement?.closest("[data-rail-entry]")) return;
-				const focusedGroupId =
-					activeElement?.closest<HTMLElement>("[data-group-id]")?.dataset.groupId;
-				const tab = closeRequestTarget(documentRef.current, attentionRef.current, focusedGroupId);
-				if (tab) close(tab);
-			}),
-		[close, subscribeCloseRequest],
 	);
 
 	useEffect(() => {
@@ -703,14 +704,11 @@ export function Workbench({
 				return;
 			}
 			if (target.location.area !== "center") {
-				onAttentionChange({
-					...currentAttention,
-					lastFocusedSideGroupId: Object.assign(
-						Object.create(null),
-						currentAttention.lastFocusedSideGroupId,
-						{ [target.location.area]: target.location.groupId },
-					),
-				});
+				const lastFocusedSideGroupId = nullProto<LayoutAttention["lastFocusedSideGroupId"]>(
+					currentAttention.lastFocusedSideGroupId,
+				);
+				lastFocusedSideGroupId[target.location.area] = target.location.groupId;
+				onAttentionChange({ ...currentAttention, lastFocusedSideGroupId });
 				setLocalFocusRequest({
 					workspaceId,
 					key: createLayoutId("focus-group"),
@@ -721,14 +719,13 @@ export function Workbench({
 			const nextAttention = {
 				...currentAttention,
 				lastFocusedCenterGroupId: target.location.groupId,
-				navigationClockByGroup: Object.assign(
-					Object.create(null),
+				navigationClockByGroup: nullProto<Record<string, number>>(
 					currentAttention.navigationClockByGroup,
 					{
 						[target.location.groupId]:
 							(readLayoutNavigationClock(currentAttention, target.location.groupId) ?? 0) + 1,
 					},
-				) as Record<string, number>,
+				),
 			};
 			onAttentionChange(nextAttention);
 			setLocalFocusRequest({
@@ -756,8 +753,103 @@ export function Workbench({
 		},
 		[apply, maxBottomGroups, maxSideGroups],
 	);
+	const renameEditors = useRef(new Map<string, (name: string) => void>());
+	const registerChatRename = useCallback<RegisterChatRename>((tabId, begin) => {
+		renameEditors.current.set(tabId, begin);
+		return () => {
+			if (renameEditors.current.get(tabId) === begin) renameEditors.current.delete(tabId);
+		};
+	}, []);
+	const resolveTabActions = useCallback(
+		(groupId: string | undefined) => {
+			const current = documentRef.current;
+			const target = tabActionTarget(current, attentionRef.current, groupId);
+			if (!target) return null;
+			const { tab, location, index, count, preview } = target;
+			const box =
+				location.area === "center"
+					? globalThis.document.getElementById(groupDomId(location))?.getBoundingClientRect()
+					: undefined;
+			const actions = tabActions(t, {
+				document: current,
+				tab,
+				location,
+				preview,
+				reorder: {
+					previous: index > 0 ? index - 1 : undefined,
+					next: index < count - 1 ? index + 1 : undefined,
+				},
+				maxSideGroups,
+				maxBottomGroups,
+				splitGeometry: box ? centerSplitGeometry(box) : undefined,
+				canFocusAdjacentGroup: visibleFocusableGroups(current).length > 1,
+				canRenameChat: onRenameChat !== undefined,
+				worktreePath,
+				chatFirstPrompts,
+				chatActions,
+			});
+			return { tab, location, actions };
+		},
+		[chatActions, chatFirstPrompts, maxBottomGroups, maxSideGroups, onRenameChat, t, worktreePath],
+	);
+	useEffect(
+		() =>
+			registerTabCommands?.({
+				list: (groupId) => resolveTabActions(groupId)?.actions ?? [],
+				run: (groupId, actionId) => {
+					const resolved = resolveTabActions(groupId);
+					const action = resolved?.actions.find(
+						(candidate) => candidate.id === actionId && candidate.unavailable === undefined,
+					);
+					if (!resolved || !action) return;
+					const { tab, location } = resolved;
+					if (
+						action.effect.kind === "close" &&
+						globalThis.document.activeElement?.closest("[data-rail-entry]")
+					) {
+						return;
+					}
+					tabSelectionEpoch.current += 1;
+					performTabAction(action, {
+						apply,
+						select: (keep) => {
+							if (location.area === "center") {
+								selectTabInGroup(location, tab.id, { center: true, keep });
+							} else {
+								onUserNavigation();
+								selectTabInGroup(location, tab.id);
+							}
+							setLocalFocusRequest({
+								workspaceId,
+								key: createLayoutId("focus-tab"),
+								location,
+								tabId: tab.id,
+							});
+						},
+						rename: () => renameEditors.current.get(tab.id)?.(tab.name),
+						focusGroup: (delta) => focusAdjacentGroup(delta, location.groupId),
+						hide: hideSideRegion,
+						revealTool: revealMissingTool,
+						close: () => close(tab),
+					});
+				},
+			}),
+		[
+			apply,
+			close,
+			focusAdjacentGroup,
+			hideSideRegion,
+			onUserNavigation,
+			registerTabCommands,
+			resolveTabActions,
+			revealMissingTool,
+			selectTabInGroup,
+			workspaceId,
+		],
+	);
 	const shared: SharedGroupProps = {
 		workspaceId,
+		worktreePath,
 		document,
 		readAttention,
 		selectionEpochRef: tabSelectionEpoch,
@@ -778,8 +870,11 @@ export function Workbench({
 		onHideSide: hideSideRegion,
 		onRevealTool: revealMissingTool,
 		onRenameChat,
+		registerChatRename,
 		chatFirstPrompts,
+		chatActions,
 		canFocusAdjacentGroup,
+		chromeShortcuts,
 	};
 	const sideStack = (side: LayoutSide) => (
 		<SideStack
@@ -1033,7 +1128,12 @@ export function Workbench({
 					focusAdjacentGroup(event.shiftKey ? -1 : 1);
 				}}
 			>
-				<AuxiliaryRegionRail region="left" shared={shared} attention={attention} />
+				<AuxiliaryRegionRail
+					region="left"
+					shared={shared}
+					attention={attention}
+					items={leftRailItems}
+				/>
 				<div ref={columnsRef} className="min-h-0 min-w-0 flex-1">
 					{workbenchColumns}
 				</div>

@@ -2,19 +2,23 @@ import {
 	RiCheckboxBlankCircleFill,
 	RiCheckboxCircleFill,
 	RiCloseCircleFill,
-	RiCloseLine,
 	RiIndeterminateCircleLine,
 	RiLoader4Line,
 	RiRobot2Line,
+	RiShutDownLine,
 	RiStopFill,
 	RiTerminalBoxLine,
 	RiTimeLine,
 } from "@remixicon/react";
-import type {
-	BackgroundCommandStatus,
-	BackgroundCommandSummary,
-	DelegationRunStatus,
-	SubagentResourceSummary,
+import {
+	type BackgroundCommandStatus,
+	type BackgroundCommandSummary,
+	compareResourceHistory,
+	type DelegationRunStatus,
+	type ResourceRecord,
+	resourceHistoryCursor,
+	resourceRecordId,
+	type SubagentResourceSummary,
 } from "@thinkrail/contracts";
 import { type Translator, useT } from "@thinkrail/locales/react";
 import { cn } from "@thinkrail/ui/utils";
@@ -23,11 +27,18 @@ import type { KeyboardEvent, ReactNode } from "react";
 export type ResourceAction = { pending: boolean; error: string | null };
 export type ResourceActions = Record<string, ResourceAction>;
 
-export type Resource =
-	| { kind: "command"; summary: BackgroundCommandSummary }
-	| { kind: "subagent"; summary: SubagentResourceSummary };
+export type Resource = ResourceRecord;
 
-export type ResourceState = "working" | "queued" | "stopping" | "done" | "failed" | "stopped";
+export type ResourcesStaleness = "disconnected" | "refreshFailed" | "unavailable" | "refreshing";
+
+export type ResourceState =
+	| "working"
+	| "queued"
+	| "stopping"
+	| "done"
+	| "failed"
+	| "stopped"
+	| "interrupted";
 
 export type ResourceTarget =
 	| { kind: "command"; id: string }
@@ -39,9 +50,7 @@ export function resourceTarget(resource: Resource): ResourceTarget {
 		: { kind: "subagent", childSessionId: resource.summary.childSessionId };
 }
 
-export function resourceId(resource: Resource): string {
-	return resource.kind === "command" ? resource.summary.id : resource.summary.childSessionId;
-}
+export const resourceId: (resource: Resource) => string = resourceRecordId;
 
 export function actionKey(resource: Resource): string {
 	return `${resource.kind}:${resourceId(resource)}`;
@@ -74,6 +83,7 @@ export function subagentState(status: DelegationRunStatus): ResourceState {
 }
 
 export function resourceState(resource: Resource): ResourceState {
+	if (resource.summary.interrupted) return "interrupted";
 	return resource.kind === "command"
 		? commandState(resource.summary.status, resource.summary.exitCode)
 		: subagentState(resource.summary.status);
@@ -87,10 +97,6 @@ export function startedAt(resource: Resource): number {
 	return resource.kind === "command"
 		? resource.summary.startedAt
 		: Date.parse(resource.summary.createdAt);
-}
-
-export function finishedAt(resource: Resource): number | undefined {
-	return resource.kind === "command" ? resource.summary.finishedAt : undefined;
 }
 
 export function toResources(
@@ -111,7 +117,15 @@ export function sortLive(resources: readonly Resource[]): Resource[] {
 export function sortSettled(resources: readonly Resource[]): Resource[] {
 	return resources
 		.slice()
-		.sort((a, b) => (finishedAt(b) ?? startedAt(b)) - (finishedAt(a) ?? startedAt(a)));
+		.sort((a, b) => compareResourceHistory(resourceHistoryCursor(a), resourceHistoryCursor(b)));
+}
+
+export function newestResourceId(
+	commands: readonly BackgroundCommandSummary[],
+	subagents: readonly SubagentResourceSummary[],
+): string | null {
+	const newest = sortSettled(toResources(commands, subagents))[0];
+	return newest ? resourceId(newest) : null;
 }
 
 export function resourceName(t: Translator, resource: Resource): string {
@@ -138,6 +152,8 @@ export function stateLabel(t: Translator, state: ResourceState, kind: Resource["
 			return t("resources.state.failed");
 		case "stopped":
 			return t("resources.state.stopped");
+		case "interrupted":
+			return t("resources.state.interrupted");
 	}
 }
 
@@ -176,6 +192,7 @@ const STATE_TEXT: Record<ResourceState, string> = {
 	done: "text-feedback-success",
 	failed: "text-feedback-error",
 	stopped: "text-text-subtle",
+	interrupted: "text-text-subtle",
 };
 
 const STATE_DOT: Record<ResourceState, string> = {
@@ -185,6 +202,7 @@ const STATE_DOT: Record<ResourceState, string> = {
 	done: "bg-feedback-success",
 	failed: "bg-feedback-error",
 	stopped: "bg-text-subtle",
+	interrupted: "bg-text-subtle",
 };
 
 export function StateIcon({ state }: { state: ResourceState }) {
@@ -196,6 +214,8 @@ export function StateIcon({ state }: { state: ResourceState }) {
 			return <RiCloseCircleFill className={className} />;
 		case "stopped":
 			return <RiIndeterminateCircleLine className={className} />;
+		case "interrupted":
+			return <RiShutDownLine className={className} />;
 		case "queued":
 			return <RiTimeLine className={className} />;
 		case "stopping":
@@ -291,7 +311,7 @@ function RowActionButton({
 				onClick();
 			}}
 			className={cn(
-				"inline-flex size-24 shrink-0 items-center justify-center rounded-sm text-text-muted outline-none hover:bg-control-bg hover:text-text-default focus-visible:ring-2 focus-visible:ring-primary disabled:text-control-disabled-text",
+				"inline-flex size-24 shrink-0 items-center justify-center rounded-sm text-text-muted hover:bg-control-bg hover:text-text-default focus-visible:focus-ring-inset disabled:text-control-disabled-text",
 				danger && "hover:bg-feedback-error-subtle hover:text-feedback-error",
 			)}
 		>
@@ -313,10 +333,8 @@ export interface ResourceRowProps {
 	 * `listitem`: a dock row whose name and activity are one Inspect button.
 	 */
 	role?: "option" | "listitem";
-	fresh?: boolean;
 	onSelect: () => void;
 	onStop: () => void;
-	onDismiss?: (() => void) | undefined;
 }
 
 const ACCESSIBLE_ACTIVITY_LIMIT = 80;
@@ -326,7 +344,11 @@ function accessibleName(t: Translator, name: string, activity: string, state: st
 		activity.length > ACCESSIBLE_ACTIVITY_LIMIT
 			? `${activity.slice(0, ACCESSIBLE_ACTIVITY_LIMIT - 1)}…`
 			: activity;
-	return t("resources.row.accessibleName", { name, activity: trimmed, state });
+	return t("resources.row.accessibleName", {
+		name,
+		activity: trimmed,
+		state,
+	});
 }
 
 export function ResourceRow({
@@ -337,10 +359,8 @@ export function ResourceRow({
 	stopAllPending = false,
 	selected = false,
 	role = "listitem",
-	fresh = false,
 	onSelect,
 	onStop,
-	onDismiss,
 }: ResourceRowProps) {
 	const t = useT();
 	const state = resourceState(resource);
@@ -378,7 +398,10 @@ export function ResourceRow({
 		</span>
 	);
 	const actions = (
-		<span className="hidden shrink-0 items-center gap-2 group-hover:inline-flex group-focus-within:inline-flex">
+		<span
+			data-hint-reveal="inline-flex"
+			className="hidden shrink-0 items-center gap-2 group-hover:inline-flex group-focus-within:inline-flex"
+		>
 			{live ? (
 				<RowActionButton
 					label={action?.pending ? t("resources.action.stopping") : t("resources.action.stop")}
@@ -388,14 +411,6 @@ export function ResourceRow({
 					onClick={onStop}
 				>
 					<RiStopFill className="size-14" />
-				</RowActionButton>
-			) : onDismiss ? (
-				<RowActionButton
-					label={t("resources.action.dismiss")}
-					testId="resource-dismiss"
-					onClick={onDismiss}
-				>
-					<RiCloseLine className="size-14" />
 				</RowActionButton>
 			) : null}
 		</span>
@@ -410,7 +425,6 @@ export function ResourceRow({
 		"data-resource-id": id,
 		"data-status": resource.summary.status,
 		"data-state": state,
-		"data-fresh": fresh || undefined,
 	};
 	const rowClass =
 		"group grid min-h-32 min-w-0 items-center gap-8 rounded-sm px-8 py-4 hover:bg-control-bg-hovered";
@@ -434,7 +448,7 @@ export function ResourceRow({
 					tabIndex={0}
 					onClick={onSelect}
 					onKeyDown={onKeyDown}
-					className="grid min-w-0 cursor-default grid-cols-[auto_minmax(0,1fr)] items-center gap-8 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-primary"
+					className="grid min-w-0 cursor-default grid-cols-[auto_minmax(0,1fr)] items-center gap-8 rounded-sm focus-visible:focus-ring"
 				>
 					<KindGlyph kind={resource.kind} state={state} />
 					<span className="flex min-w-0 flex-col">
@@ -455,10 +469,7 @@ export function ResourceRow({
 		);
 	}
 	return (
-		<li
-			{...dataAttributes}
-			className={cn(rowClass, "grid-cols-[auto_minmax(0,1fr)_auto]", fresh && "bg-primary-subtle")}
-		>
+		<li {...dataAttributes} className={cn(rowClass, "grid-cols-[auto_minmax(0,1fr)_auto]")}>
 			<KindGlyph kind={resource.kind} state={state} />
 			<span className="flex min-w-0 flex-col">
 				<button
@@ -466,7 +477,7 @@ export function ResourceRow({
 					data-testid="resource-inspect"
 					title={t("resources.row.inspect", { name })}
 					onClick={onSelect}
-					className="flex min-w-0 items-baseline gap-8 rounded-xs text-left outline-none focus-visible:ring-2 focus-visible:ring-primary"
+					className="flex min-w-0 items-baseline gap-8 rounded-xs text-left focus-visible:focus-ring"
 				>
 					<span className={cn("min-w-0 max-w-[60%] shrink-0 truncate", nameClass)}>{name}</span>
 					<span className={cn(activityClass, "flex-1")}>{activity}</span>

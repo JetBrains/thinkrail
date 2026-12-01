@@ -1,11 +1,20 @@
 import {
 	ANALYTICS_CONSENT_PROTOCOL_VERSION,
+	ARTIFACT_OUTPUTS_PROTOCOL_VERSION,
+	ARTIFACT_ROLES_PROTOCOL_VERSION,
+	ARTIFACTS_PROTOCOL_VERSION,
 	type BackgroundCommandSummary,
+	BROWSER_VIEW_PROTOCOL_VERSION,
 	CHAT_RESOURCES_PROTOCOL_VERSION,
+	CHATS_PROTOCOL_VERSION,
 	canMarkCompletionUnread,
 	DEFAULT_WORKSPACE_NAME,
+	EXTENSION_BROWSE_PROTOCOL_VERSION,
+	type ExtensionCatalogEntry,
 	firstPromptOfTexts,
 	type GitDiffScope,
+	INSTALLED_EXTENSIONS_PROTOCOL_VERSION,
+	isLiveResource,
 	isSessionWorking,
 	MCP_PROTOCOL_VERSION,
 	type McpServerResourceSummary,
@@ -14,18 +23,27 @@ import {
 	PROJECT_CLONE_PROTOCOL_VERSION,
 	PROJECT_TRUST_PROTOCOL_VERSION,
 	type Project,
+	RESOURCE_HISTORY_PROTOCOL_VERSION,
+	type ResourceKind,
+	type ResourceRecord,
+	resourceTallyTotal,
+	SEARCH_PROTOCOL_VERSION,
+	SERVER_FALLBACK_PROTOCOL_VERSION,
 	SESSION_RENAME_PROTOCOL_VERSION,
 	SESSION_STATE_PROTOCOL_VERSION,
+	type SessionResourceHistory,
 	type SessionResources,
 	type SessionState,
 	type SessionStateRecord,
 	type SpecGraphNode,
 	type SubagentResourceSummary,
 	sameModel,
+	tallyResources,
 	type WireModel,
 	WORKSPACE_READ_STATE_PROTOCOL_VERSION,
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
 	type Workspace,
+	type WorkspaceArtifactsSnapshot,
 } from "@thinkrail/contracts";
 import type { Translator } from "@thinkrail/locales/react";
 import type { LoginState } from "../auth";
@@ -49,9 +67,12 @@ import type {
 	WorkspaceLayoutDocument,
 } from "../shell/layout";
 import type {
+	ArtifactsView,
 	ChangesTabSection,
 	ClosedChat,
+	ComposerFocusRequest,
 	EditorTab,
+	ExtensionCatalogRead,
 	FilesTreeView,
 	MarkedUnread,
 	PendingMarkUnread,
@@ -59,7 +80,12 @@ import type {
 	SessionRuntime,
 	TerminalTab,
 } from "./appStore";
-import type { ChatResourceRead, ChatResourceScope, ChatResourceState } from "./chatResources";
+import {
+	type ChatResourceRead,
+	type ChatResourceScope,
+	type ChatResourceState,
+	finishedChain,
+} from "./chatResources";
 
 export function selectLoginBusy(state: {
 	activeLogin: LoginState | null;
@@ -106,6 +132,32 @@ interface ProtocolState {
 	protocolVersion: number | null;
 }
 
+export function selectHostSearchAvailable(state: {
+	welcomeProtocolVersion: number | null;
+}): boolean {
+	return (
+		state.welcomeProtocolVersion !== null && state.welcomeProtocolVersion >= SEARCH_PROTOCOL_VERSION
+	);
+}
+
+export function selectHostReachable(
+	state: ProtocolState & { status: string; welcomeGeneration: number },
+): boolean {
+	return (
+		state.status === "connected" && state.welcomeGeneration > 0 && state.protocolVersion !== null
+	);
+}
+
+export function selectHostSearchReady(
+	state: ProtocolState & { status: string; welcomeGeneration: number },
+): boolean {
+	return (
+		selectHostReachable(state) &&
+		state.protocolVersion !== null &&
+		state.protocolVersion >= SEARCH_PROTOCOL_VERSION
+	);
+}
+
 export function selectCanRenameChat(state: ProtocolState): boolean {
 	return state.protocolVersion !== null && state.protocolVersion >= SESSION_RENAME_PROTOCOL_VERSION;
 }
@@ -124,15 +176,19 @@ export function selectSupportsOnboarding(state: ProtocolState): boolean {
 
 type OnboardingState = ProtocolState & {
 	onboardingDismissed: boolean;
-	projects: readonly unknown[];
+	projects: readonly Pick<Project, "kind">[];
 	recentProjects: readonly unknown[];
 };
+
+function hasRepoProject(projects: readonly Pick<Project, "kind">[]): boolean {
+	return projects.some((project) => !isChatsContainer(project));
+}
 
 export function selectOnboardingEligible(state: OnboardingState): boolean {
 	return (
 		!state.onboardingDismissed &&
 		selectSupportsOnboarding(state) &&
-		state.projects.length === 0 &&
+		!hasRepoProject(state.projects) &&
 		state.recentProjects.length === 0
 	);
 }
@@ -140,12 +196,67 @@ export function selectOnboardingEligible(state: OnboardingState): boolean {
 export function selectOnboardingActive(
 	state: OnboardingState & { onboardingWizard: "pending" | "shown" | "hidden" },
 ): boolean {
-	if (state.onboardingWizard === "shown") return state.projects.length === 0;
+	if (state.onboardingWizard === "shown") return !hasRepoProject(state.projects);
 	return state.onboardingWizard === "pending" && selectOnboardingEligible(state);
+}
+
+export function selectSupportsInstalledExtensions(state: ProtocolState): boolean {
+	return (
+		state.protocolVersion !== null && state.protocolVersion >= INSTALLED_EXTENSIONS_PROTOCOL_VERSION
+	);
+}
+
+export function selectSupportsExtensionBrowse(state: ProtocolState): boolean {
+	return (
+		state.protocolVersion !== null && state.protocolVersion >= EXTENSION_BROWSE_PROTOCOL_VERSION
+	);
+}
+
+export function selectBuiltinExtensions(catalog: ExtensionCatalogRead): ExtensionCatalogRead {
+	return Array.isArray(catalog) ? catalog.filter((entry) => entry.kind !== "installed") : catalog;
+}
+
+export function selectInstalledExtensions(catalog: ExtensionCatalogRead): ExtensionCatalogEntry[] {
+	return Array.isArray(catalog) ? catalog.filter((entry) => entry.kind === "installed") : [];
+}
+
+export interface InstalledWebHalf {
+	name: string;
+	url: string;
+	styles?: string;
+	shadowed?: string[];
+	serverTools?: string[];
+}
+
+export function selectInstalledWebHalves(
+	state: ProtocolState & { extensionCatalog: ExtensionCatalogRead },
+): InstalledWebHalf[] | null {
+	if (state.protocolVersion === null) return null;
+	if (!selectSupportsInstalledExtensions(state)) return [];
+	if (!Array.isArray(state.extensionCatalog)) return null;
+	return state.extensionCatalog.flatMap((entry) =>
+		entry.kind === "installed" && entry.web
+			? [
+					{
+						name: entry.name,
+						url: entry.web.url,
+						...(entry.web.styles ? { styles: entry.web.styles } : {}),
+						...(entry.web.shadowed?.length ? { shadowed: entry.web.shadowed } : {}),
+						...(entry.tools.length ? { serverTools: entry.tools } : {}),
+					},
+				]
+			: [],
+	);
 }
 
 export function selectSupportsMcp(state: ProtocolState): boolean {
 	return state.protocolVersion !== null && state.protocolVersion >= MCP_PROTOCOL_VERSION;
+}
+
+export function selectSupportsServerFallbackRepair(state: ProtocolState): boolean {
+	return (
+		state.protocolVersion !== null && state.protocolVersion >= SERVER_FALLBACK_PROTOCOL_VERSION
+	);
 }
 
 export function supportsChatResources(protocolVersion: number | null): boolean {
@@ -231,26 +342,30 @@ export function selectChatResourcesLoading(
 	);
 }
 
-export function selectChatResourcesStale(
+export type ChatResourcesStaleness =
+	| "disconnected"
+	| "refreshFailed"
+	| "unavailable"
+	| "refreshing";
+
+export function selectChatResourcesStaleness(
 	state: ChatResourceState,
 	scope: ChatResourceScope,
-): boolean {
+): ChatResourcesStaleness | null {
+	if (selectChatResourceAuthority(state, scope)) return null;
+	if (state.status !== "connected" || !supportsChatResources(state.protocolVersion))
+		return "disconnected";
 	const projection = selectChatResourceProjection(state, scope);
-	return (
-		!selectChatResourceAuthority(state, scope) &&
-		(!!projection?.snapshot ||
-			!!projection?.error ||
-			state.status !== "connected" ||
-			!supportsChatResources(state.protocolVersion))
-	);
+	if (projection?.error) return projection.retrying ? "refreshFailed" : "unavailable";
+	return projection?.snapshot ? "refreshing" : null;
 }
 
 export function isActiveBackgroundCommand(command: BackgroundCommandSummary): boolean {
-	return command.status === "running" || command.status === "stopping";
+	return isLiveResource({ kind: "command", summary: command });
 }
 
 export function isActiveSubagent(child: SubagentResourceSummary): boolean {
-	return child.status === "queued" || child.status === "running";
+	return isLiveResource({ kind: "subagent", summary: child });
 }
 
 export function orderMcpResources(
@@ -268,30 +383,61 @@ export function orderMcpResources(
 export function selectChatResourceGroups(
 	snapshot: SessionResources | null | undefined,
 	includeMcp = true,
+	older: readonly ResourceRecord[] = [],
 ) {
 	const commands: BackgroundCommandSummary[] = [];
 	const subagents: SubagentResourceSummary[] = [];
-	const finishedCommands: BackgroundCommandSummary[] = [];
-	const finishedSubagents: SubagentResourceSummary[] = [];
+	const recentCommands: BackgroundCommandSummary[] = [];
+	const recentSubagents: SubagentResourceSummary[] = [];
 	for (const command of snapshot?.commands ?? []) {
-		(isActiveBackgroundCommand(command) ? commands : finishedCommands).push(command);
+		(isActiveBackgroundCommand(command) ? commands : recentCommands).push(command);
 	}
 	for (const child of snapshot?.subagents ?? []) {
-		(isActiveSubagent(child) ? subagents : finishedSubagents).push(child);
+		(isActiveSubagent(child) ? subagents : recentSubagents).push(child);
 	}
+	const held = { snapshot: snapshot ?? null, older };
+	const finishedCommands = finishedChain(held, "command").flatMap((record) =>
+		record.kind === "command" ? [record.summary] : [],
+	);
+	const finishedSubagents = finishedChain(held, "subagent").flatMap((record) =>
+		record.kind === "subagent" ? [record.summary] : [],
+	);
 	const mcpServers =
 		includeMcp && snapshot?.mcpServers ? orderMcpResources(snapshot.mcpServers) : null;
+	const history: SessionResourceHistory = snapshot?.history ?? {
+		commands: tallyResources(recentCommands.map((summary) => ({ kind: "command", summary }))),
+		subagents: tallyResources(recentSubagents.map((summary) => ({ kind: "subagent", summary }))),
+	};
+	const left = (total: number, held: number) => (snapshot?.history ? Math.max(0, total - held) : 0);
 	return {
 		commands,
 		subagents,
 		finishedCommands,
 		finishedSubagents,
+		history,
+		finishedCount: resourceTallyTotal(history.commands) + resourceTallyTotal(history.subagents),
+		remaining: {
+			command: left(resourceTallyTotal(history.commands), finishedCommands.length),
+			subagent: left(resourceTallyTotal(history.subagents), finishedSubagents.length),
+		} satisfies Record<ResourceKind, number>,
 		activeCount: commands.length + subagents.length,
 		mcpServers,
 		mcpActiveCount: mcpServers?.filter((server) => isMcpActiveState(server.state)).length ?? 0,
 		mcpAttentionCount:
 			mcpServers?.filter((server) => isMcpAttentionState(server.state)).length ?? 0,
 	};
+}
+
+export function selectChatResourceOldest(
+	state: ChatResourceState,
+	scope: ChatResourceScope,
+	kind: ResourceKind,
+): ResourceRecord | undefined {
+	return finishedChain(selectChatResourceProjection(state, scope), kind).at(-1);
+}
+
+export function supportsResourceHistory(protocolVersion: number | null): boolean {
+	return protocolVersion !== null && protocolVersion >= RESOURCE_HISTORY_PROTOCOL_VERSION;
 }
 
 export function selectHasNormalizedSessionState(state: ProtocolState): boolean {
@@ -308,6 +454,18 @@ export function selectSessionState(
 	sessionId: string,
 ): SessionState | null {
 	return state.sessionStateByWorkspace[workspaceId]?.[sessionId]?.state ?? null;
+}
+
+function sessionNeedsAttention(state: SessionState | null): boolean {
+	return state !== null && (state.needsInput !== null || state.completionUnread);
+}
+
+export function selectSessionNeedsAttention(
+	state: SessionStateProjection,
+	workspaceId: string,
+	sessionId: string,
+): boolean {
+	return sessionNeedsAttention(selectSessionState(state, workspaceId, sessionId));
 }
 
 export type WorkspaceOrder = "created" | "recent";
@@ -375,7 +533,12 @@ export function selectWorkspaceSettledReason(
 	workspace: Workspace,
 	now: number,
 ): SettledReason | null {
-	if (!state.workspaceSettlingSupported || isDefaultWorkspace(workspace)) return null;
+	if (
+		!state.workspaceSettlingSupported ||
+		isDefaultWorkspace(workspace) ||
+		isChatWorkspace(workspace)
+	)
+		return null;
 	if (
 		selectWorkspaceIsRunning(state, workspace.id) ||
 		selectWorkspaceNeedsAttention(state, workspace.id)
@@ -451,13 +614,17 @@ export function selectWorkspaceNeedsAttention(
 	state: SessionStateProjection,
 	workspaceId: string,
 ): boolean {
-	return Object.values(state.sessionStateByWorkspace[workspaceId] ?? {}).some(
-		(record) => record.state.needsInput !== null || record.state.completionUnread,
+	return Object.values(state.sessionStateByWorkspace[workspaceId] ?? {}).some((record) =>
+		sessionNeedsAttention(record.state),
 	);
 }
 
 export function supportsWorkspaceReadState(protocolVersion: number | null): boolean {
 	return protocolVersion !== null && protocolVersion >= WORKSPACE_READ_STATE_PROTOCOL_VERSION;
+}
+
+export function supportsProjectlessChats(protocolVersion: number | null): boolean {
+	return protocolVersion !== null && protocolVersion >= CHATS_PROTOCOL_VERSION;
 }
 
 export type WorkspaceReadAction = "markRead" | "markUnread";
@@ -492,6 +659,16 @@ export function selectCompletionMarkedUnread(
 	);
 }
 
+export type SessionAttention = "needs-input" | "error" | "unread" | "running";
+
+export function getSessionAttention(state: SessionState): SessionAttention | null {
+	if (state.needsInput !== null) return "needs-input";
+	if (state.completionUnread && state.completion?.outcome === "failed") return "error";
+	if (state.completionUnread) return "unread";
+	if (isSessionWorking(state)) return "running";
+	return null;
+}
+
 export function selectWorkspaceIsRunning(
 	state: SessionStateProjection,
 	workspaceId: string,
@@ -501,15 +678,23 @@ export function selectWorkspaceIsRunning(
 	);
 }
 
+export function selectWorkspaceSettleBlocked(
+	state: SessionStateProjection,
+	workspaceId: string,
+): boolean {
+	return (
+		selectWorkspaceIsRunning(state, workspaceId) ||
+		selectWorkspaceNeedsAttention(state, workspaceId)
+	);
+}
+
 export function selectProjectNeedsAttention(
 	state: SessionStateProjection,
 	projectId: string,
 ): boolean {
 	return Object.values(state.sessionStateByWorkspace).some((records) =>
 		Object.values(records).some(
-			(record) =>
-				record.projectId === projectId &&
-				(record.state.needsInput !== null || record.state.completionUnread),
+			(record) => record.projectId === projectId && sessionNeedsAttention(record.state),
 		),
 	);
 }
@@ -642,6 +827,14 @@ export function selectLayoutTabPlaced(
 	return selectLayoutTabPlacement(state, workspaceId, tabId) !== null;
 }
 
+export function selectPanelViewState(
+	state: { panelViewStatesByWorkspace: Record<string, Record<string, unknown>> },
+	workspaceId: string,
+	key: string,
+): unknown {
+	return state.panelViewStatesByWorkspace[workspaceId]?.[key];
+}
+
 export function selectAttentionCenterTab(
 	state: LayoutAttentionState,
 	workspaceId: string,
@@ -668,15 +861,73 @@ export function selectChatAttended(
 	state: ChatAttentionState,
 	workspaceId: string,
 	sessionId: string,
+	{ ignoreHistory = false }: { ignoreHistory?: boolean } = {},
 ): boolean {
 	if (
 		state.activeWorkspaceId !== workspaceId ||
-		state.obscuredChatSessions[sessionId] ||
-		state.historyOpenRequest?.sessionId === sessionId
+		(!ignoreHistory &&
+			(state.obscuredChatSessions[sessionId] || state.historyOpenRequest?.sessionId === sessionId))
 	)
 		return false;
 	const tab = selectAttentionCenterTab(state, workspaceId);
 	return tab?.kind === "chat" && tab.sessionId === sessionId;
+}
+
+export function selectComposerFocusRequested(
+	state: ChatAttentionState & {
+		composerFocusRequest: ComposerFocusRequest | null;
+		navTickByWorkspace: Record<string, number>;
+	},
+	workspaceId: string,
+	sessionId: string,
+): boolean {
+	const request = state.composerFocusRequest;
+	return (
+		request !== null &&
+		request.workspaceId === workspaceId &&
+		(request.sessionId === null || request.sessionId === sessionId) &&
+		selectWorkspaceNavTick(state, workspaceId) === request.navTick &&
+		selectChatAttended(state, workspaceId, sessionId, {
+			ignoreHistory: request.dismissHistory === true,
+		})
+	);
+}
+
+export function selectQuestionMayClaimFocus(
+	state: { sessions: Record<string, { composerFocusWonOver: string | null }> },
+	sessionId: string,
+	toolCallId: string,
+): boolean {
+	return state.sessions[sessionId]?.composerFocusWonOver !== toolCallId;
+}
+
+export function selectComposerFocusRequestStale(
+	state: ChatAttentionState & {
+		composerFocusRequest: ComposerFocusRequest | null;
+		navTickByWorkspace: Record<string, number>;
+		routeChatTarget: RouteChatTarget | null;
+	},
+	workspaceId: string,
+): boolean {
+	const request = state.composerFocusRequest;
+	if (!request || request.workspaceId !== workspaceId) return false;
+	if (state.activeWorkspaceId !== workspaceId) return true;
+	if (selectWorkspaceNavTick(state, workspaceId) !== request.navTick) return true;
+	if (
+		!state.layoutDocumentsByWorkspace[workspaceId] ||
+		!state.layoutAttentionByWorkspace[workspaceId]
+	) {
+		return false;
+	}
+	if (request.sessionId && selectCurrentRouteChatTarget(state)?.sessionId === request.sessionId) {
+		return false;
+	}
+	const tab = selectAttentionCenterTab(state, workspaceId);
+	if (!tab) return false;
+	return !(
+		tab.kind === "chat" &&
+		(request.sessionId === null || tab.sessionId === request.sessionId)
+	);
 }
 
 export function selectAttentionCenterResourceCacheKey(
@@ -727,6 +978,46 @@ export function isUserOwnedWorkspace(workspace: Pick<Workspace, "kind">): boolea
 	return isDefaultWorkspace(workspace) || isExternalWorkspace(workspace);
 }
 
+/** A chat without a project: its own folder in the Chats container, never a git checkout. */
+export function isChatWorkspace(workspace: Pick<Workspace, "kind">): boolean {
+	return workspace.kind === "chat";
+}
+
+export function isChatsContainer(project: Pick<Project, "kind">): boolean {
+	return project.kind === "chats";
+}
+
+/** Every repository project — the Chats container is never one of them. */
+export function selectRepoProjects(state: Pick<ProjectContextState, "projects">): Project[] {
+	return state.projects.filter((project) => !isChatsContainer(project));
+}
+
+export function selectChatsContainer(state: Pick<ProjectContextState, "projects">): Project | null {
+	return state.projects.find(isChatsContainer) ?? null;
+}
+
+/** The chats without a project, newest activity first. */
+export function selectChatWorkspaces(
+	state: Pick<ProjectContextState, "projects" | "workspaces">,
+): Workspace[] {
+	const container = selectChatsContainer(state);
+	if (!container) return [];
+	return [...(state.workspaces[container.id] ?? [])].sort(
+		(a, b) => (b.lastActiveAt ?? 0) - (a.lastActiveAt ?? 0),
+	);
+}
+
+/** The title pi gave a chat's conversation, from the host's state records; `null` until the agent names it. */
+export function selectChatWorkspaceTitle(
+	state: { sessionStateByWorkspace: Record<string, Record<string, SessionStateRecord>> },
+	workspaceId: string,
+): string | null {
+	for (const record of Object.values(state.sessionStateByWorkspace[workspaceId] ?? {})) {
+		if (record.title) return record.title;
+	}
+	return null;
+}
+
 export function selectActiveWorkspace(state: ActiveWorkspaceState): Workspace | null {
 	return state.activeWorkspaceId ? selectWorkspaceById(state, state.activeWorkspaceId) : null;
 }
@@ -746,9 +1037,37 @@ export function selectActiveWorkspaceProjectId(state: ActiveWorkspaceState): str
 	return selectActiveWorkspace(state)?.projectId ?? null;
 }
 
+/** The active workspace when it has a repository: a chat without a project has none to scope to. */
+export function selectActiveRepoWorkspaceId(state: ActiveWorkspaceState): string | undefined {
+	const active = selectActiveWorkspace(state);
+	return active && !isChatWorkspace(active) ? active.id : undefined;
+}
+
+export function selectActiveSubagentProjectTrust(state: ProjectContextState) {
+	const workspaceId = selectActiveRepoWorkspaceId(state);
+	return workspaceId ? selectContextProject(state)?.piResourceTrust : undefined;
+}
+
 export function selectContextProject(state: ProjectContextState): Project | null {
 	const projectId = selectActiveWorkspace(state)?.projectId ?? state.selectedProjectId;
 	return state.projects.find((project) => project.id === projectId) ?? null;
+}
+
+/** Find in Files has a root: the active workspace, else a context project that is not the Chats container. */
+export function selectHasTextSearchScope(state: ProjectContextState): boolean {
+	if (selectActiveWorkspace(state)) return true;
+	const project = selectContextProject(state);
+	return project !== null && !isChatsContainer(project);
+}
+
+/** The repository new work is created in: the context project unless it is the Chats container, else the first repository. */
+export function selectContextRepoProject(state: ProjectContextState): Project | null {
+	const context = selectContextProject(state);
+	if (context && !isChatsContainer(context)) return context;
+	const selected = state.projects.find(
+		(project) => project.id === state.selectedProjectId && !isChatsContainer(project),
+	);
+	return selected ?? selectRepoProjects(state)[0] ?? null;
 }
 
 export interface HistoryTarget {
@@ -983,18 +1302,113 @@ function* userTurnTexts(turns: SessionRuntime["turns"]): Generator<string> {
 	for (const turn of turns) if (turn.kind === "user") yield userText(turn.message.content);
 }
 
+export function selectKnownChatTitle(
+	state: {
+		sessionStateByWorkspace: Record<string, Record<string, SessionStateRecord>>;
+		layoutDocumentsByWorkspace: Record<string, WorkspaceLayoutDocument>;
+		closedChatsByWorkspace: Record<string, ClosedChat[]>;
+	},
+	workspaceId: string,
+	sessionId: string,
+): string | null {
+	const reported = state.sessionStateByWorkspace[workspaceId]?.[sessionId]?.title;
+	if (reported !== undefined) return reported || null;
+	const document = state.layoutDocumentsByWorkspace[workspaceId];
+	if (document) {
+		const visit = (node: WorkspaceLayoutDocument["center"]): string | null => {
+			if (node.kind === "split") {
+				return visit(node.children[0]) ?? visit(node.children[1]);
+			}
+			for (const tab of node.tabs) {
+				if (tab.kind === "chat" && tab.sessionId === sessionId) return tab.name;
+			}
+			return null;
+		};
+		const fromLayout = visit(document.center);
+		if (fromLayout) return fromLayout;
+	}
+	const closed = state.closedChatsByWorkspace[workspaceId] ?? [];
+	return closed.find((chat) => chat.sessionId === sessionId)?.title ?? null;
+}
+
+export function selectReportedFirstPrompt(
+	state: Pick<ChatFirstPromptState, "sessionStateByWorkspace" | "closedChatsByWorkspace">,
+	workspaceId: string,
+	sessionId: string,
+): string | undefined {
+	return (
+		state.sessionStateByWorkspace[workspaceId]?.[sessionId]?.firstPrompt ??
+		state.closedChatsByWorkspace[workspaceId]?.find((chat) => chat.sessionId === sessionId)
+			?.firstPrompt
+	);
+}
+
 export function selectChatFirstPrompt(
 	state: ChatFirstPromptState,
 	workspaceId: string,
 	sessionId: string,
 ): string | undefined {
-	const reported =
-		state.sessionStateByWorkspace[workspaceId]?.[sessionId]?.firstPrompt ??
-		state.closedChatsByWorkspace[workspaceId]?.find((chat) => chat.sessionId === sessionId)
-			?.firstPrompt;
+	const reported = selectReportedFirstPrompt(state, workspaceId, sessionId);
 	if (reported) return reported;
 	const runtime = state.sessions[sessionId];
 	return runtime ? firstPromptOfTexts(userTurnTexts(runtime.turns)) : undefined;
+}
+
+export function selectChatPersisted(
+	state: ChatFirstPromptState,
+	workspaceId: string,
+	sessionId: string,
+): boolean {
+	if (selectChatFirstPrompt(state, workspaceId, sessionId)) return true;
+	return (
+		state.sessions[sessionId]?.turns.some(
+			(turn) => turn.kind === "user" || turn.kind === "assistant",
+		) ?? false
+	);
+}
+
+export function selectPersistedChatTabs(
+	state: { tabsByWorkspace: Record<string, EditorTab[]> } & ChatFirstPromptState,
+	workspaceId: string,
+): string[] {
+	const sessions: string[] = [];
+	for (const tab of state.tabsByWorkspace[workspaceId] ?? []) {
+		if (tab.kind !== "chat" || sessions.includes(tab.sessionId)) continue;
+		if (selectChatPersisted(state, workspaceId, tab.sessionId)) sessions.push(tab.sessionId);
+	}
+	return sessions;
+}
+
+export function selectChatWorkspaceSession(
+	state: ChatFirstPromptState,
+	workspaceId: string,
+): string | null {
+	for (const sessionId of Object.keys(state.sessionStateByWorkspace[workspaceId] ?? {})) {
+		if (selectChatPersisted(state, workspaceId, sessionId)) return sessionId;
+	}
+	return null;
+}
+
+export function selectChatWorkspaceFirstPrompt(
+	state: ChatFirstPromptState,
+	workspaceId: string,
+): string | undefined {
+	for (const sessionId of Object.keys(state.sessionStateByWorkspace[workspaceId] ?? {})) {
+		const prompt = selectChatFirstPrompt(state, workspaceId, sessionId);
+		if (prompt) return prompt;
+	}
+	return undefined;
+}
+
+export function selectRecordFirstPrompts(state: ChatFirstPromptState): Record<string, string> {
+	const prompts: Record<string, string> = {};
+	for (const [workspaceId, records] of Object.entries(state.sessionStateByWorkspace)) {
+		for (const sessionId of Object.keys(records)) {
+			const prompt = selectChatFirstPrompt(state, workspaceId, sessionId);
+			if (prompt) prompts[sessionId] = prompt;
+		}
+	}
+	return prompts;
 }
 
 export function selectUnnamedChatFirstPrompts(
@@ -1033,6 +1447,94 @@ export function selectCompactionTurnIds(
 			.filter((turn) => turn.kind === "compaction")
 			.map((turn) => turn.id),
 	);
+}
+
+export function supportsBrowserView(protocolVersion: number | null): boolean {
+	return protocolVersion !== null && protocolVersion >= BROWSER_VIEW_PROTOCOL_VERSION;
+}
+
+export function supportsArtifactRoles(protocolVersion: number | null): boolean {
+	return protocolVersion !== null && protocolVersion >= ARTIFACT_ROLES_PROTOCOL_VERSION;
+}
+
+const OUTPUTS_EXTENSION = "outputs";
+
+export function selectArtifactOutputsOffered(state: {
+	protocolVersion: number | null;
+	disabledExtensions: readonly string[];
+}): boolean {
+	return (
+		state.protocolVersion !== null &&
+		state.protocolVersion >= ARTIFACT_OUTPUTS_PROTOCOL_VERSION &&
+		!state.disabledExtensions.includes(OUTPUTS_EXTENSION)
+	);
+}
+
+export function selectArtifactsView(state: {
+	artifactsView: ArtifactsView | null;
+	protocolVersion: number | null;
+	disabledExtensions: readonly string[];
+}): ArtifactsView {
+	const outputs = selectArtifactOutputsOffered(state);
+	const smart = supportsArtifactRoles(state.protocolVersion);
+	const fallback = outputs ? "outputs" : smart ? "smart" : "list";
+	const view = state.artifactsView ?? fallback;
+	if (view === "outputs") return outputs ? view : fallback;
+	if (view === "smart") return smart ? view : fallback;
+	return view;
+}
+
+export type ArtifactsRoundFilter = "published" | "results" | "all";
+
+export function selectArtifactsRoundFilter(state: {
+	artifactsView: ArtifactsView | null;
+	protocolVersion: number | null;
+	disabledExtensions: readonly string[];
+}): ArtifactsRoundFilter {
+	const view = selectArtifactsView(state);
+	return view === "outputs" ? "published" : view === "smart" ? "results" : "all";
+}
+
+export function supportsArtifacts(protocolVersion: number | null): boolean {
+	return protocolVersion !== null && protocolVersion >= ARTIFACTS_PROTOCOL_VERSION;
+}
+
+export function hostLacksArtifacts(protocolVersion: number | null): boolean {
+	return protocolVersion !== null && protocolVersion < ARTIFACTS_PROTOCOL_VERSION;
+}
+
+export function artifactsWatermark(
+	snapshot: WorkspaceArtifactsSnapshot,
+	includeOutputs: boolean,
+): number {
+	let watermark = 0;
+	for (const artifact of snapshot.artifacts) watermark = Math.max(watermark, artifact.firstSeenAt);
+	if (!includeOutputs) return watermark;
+	for (const output of snapshot.outputs ?? []) watermark = Math.max(watermark, output.changedAt);
+	return watermark;
+}
+
+export function selectArtifactsUnseen(
+	state: {
+		artifactsByWorkspace: Record<string, WorkspaceArtifactsSnapshot>;
+		artifactsSeenByWorkspace: Record<string, number>;
+		artifactsShowIgnored: boolean;
+	},
+	workspaceId: string,
+): boolean {
+	const snapshot = state.artifactsByWorkspace[workspaceId];
+	return (
+		snapshot !== undefined &&
+		artifactsWatermark(snapshot, state.artifactsShowIgnored) >
+			(state.artifactsSeenByWorkspace[workspaceId] ?? 0)
+	);
+}
+
+export function selectArtifactsTick(
+	state: { artifactsTickByWorkspace: Record<string, number>; connectionGeneration: number },
+	workspaceId: string,
+): string {
+	return `${state.connectionGeneration}:${state.artifactsTickByWorkspace[workspaceId] ?? 0}`;
 }
 
 export function selectWorkspaceTick(
@@ -1075,6 +1577,21 @@ export function selectCurrentRouteChatTarget(state: {
 	return selectWorkspaceNavTick(state, target.workspaceId) === target.navTick ? target : null;
 }
 
+interface NavigationState {
+	activeWorkspaceId: string | null;
+	selectedProjectId: string | null;
+	navTickByWorkspace: Record<string, number>;
+}
+
+/** A change of the active workspace, the selected project or a counted tab switch: it overtakes a pending navigation. */
+export function isNavigationChange(state: NavigationState, previous: NavigationState): boolean {
+	return (
+		state.activeWorkspaceId !== previous.activeWorkspaceId ||
+		state.selectedProjectId !== previous.selectedProjectId ||
+		state.navTickByWorkspace !== previous.navTickByWorkspace
+	);
+}
+
 export function selectWorkspaceNavTick(
 	state: { navTickByWorkspace: Record<string, number> },
 	workspaceId: string,
@@ -1114,24 +1631,6 @@ export function selectWorkspaceTerminals(state: TerminalState): TerminalTab[] {
 export function selectActiveTerminalId(state: TerminalState): string | null {
 	if (!state.activeWorkspaceId) return null;
 	return state.activeTerminalByWorkspace[state.activeWorkspaceId] ?? null;
-}
-
-export function selectLastOpenChatSession(
-	state: {
-		tabsByWorkspace: Record<string, { kind: string; id: string; sessionId?: string }[]>;
-		activeTabByWorkspace: Record<string, string | null>;
-	},
-	workspaceId: string,
-): string | null {
-	const tabs = state.tabsByWorkspace[workspaceId] ?? [];
-	const activeId = state.activeTabByWorkspace[workspaceId];
-	const active = tabs.find((t) => t.id === activeId);
-	if (active?.kind === "chat" && active.sessionId) return active.sessionId;
-	for (let i = tabs.length - 1; i >= 0; i--) {
-		const tab = tabs[i];
-		if (tab?.kind === "chat" && tab.sessionId) return tab.sessionId;
-	}
-	return null;
 }
 
 export function selectReviewDraftCount(

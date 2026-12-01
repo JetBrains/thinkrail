@@ -25,6 +25,16 @@ test("RFC-4180 parsing handles quoted, escaped, multiline, and CRLF fields", () 
 	]);
 });
 
+test("a leading UTF-8 BOM is not part of the first cell", () => {
+	const table = parseCsv('\uFEFF"name","note"\r\nAda,ok');
+	expect(table.rows.map((row) => row.cells)).toEqual([
+		["name", "note"],
+		["Ada", "ok"],
+	]);
+	expect(table.rows[0]?.raw).toBe('"name","note"');
+	expect(parseCsv("\uFEFFid,name\n1,Ann").rows[0]?.cells).toEqual(["id", "name"]);
+});
+
 test("TSV parsing keeps delimiters inside quoted fields", () => {
 	const table = parseCsv('a\tb\n1\t"two\tparts"', "\t");
 	expect(table.rows[1]?.cells).toEqual(["1", "two\tparts"]);
@@ -76,6 +86,28 @@ test("a selected table cell round-trips and becomes unplaced after deletion", ()
 	expect(
 		tableCellOfAnchor(shiftedAnchor, parseCsv("name,note\nNew,row\nAda,line\nLin,ok").rows),
 	).toBeNull();
+});
+
+test("a large table selection preserves its full source range in either direction", () => {
+	const count = 200_000;
+	const table = parseCsv(`id,note\n${"1,example\n".repeat(count)}`);
+	for (const [anchor, focus] of [
+		[1, count],
+		[count, 1],
+	] as const) {
+		expect(
+			csvSelectionDraft(table.rows, {
+				anchor: { row: anchor, col: 1 },
+				focus: { row: focus, col: 1 },
+			}),
+		).toEqual({
+			selectors: [
+				{ kind: "lineRange", startLine: 2, endLine: count + 1 },
+				{ kind: "structural", scheme: "table-cell", ref: `${anchor}:1` },
+			],
+			label: `R${anchor}C1`,
+		});
+	}
 });
 
 test("CSV renderer registration declares table-cell and line anchors", () => {

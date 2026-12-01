@@ -79,6 +79,35 @@ test("removed workspaces retire their login and cannot recreate it with late fra
 	expect(state().activeLogin?.loginId).toBe("provider-2");
 });
 
+test("an MCP sign-in started with no workspace keeps its workspace-less target through early and later frames", () => {
+	const target = { kind: "mcp" as const, serverName: "docs" };
+	state().applyWorkspaceRemoved("p", "some-removed-workspace");
+	state().reserveLogin();
+	state().applyLoginFrame({
+		loginId: "mcp-user",
+		providerId: "mcp:docs",
+		target,
+		frame: { kind: "authUrl", url: "https://example.test/auth" },
+	});
+	state().beginLogin("mcp-user", "mcp:docs", target);
+	state().finishLoginStart();
+	expect(state().activeLogin).toMatchObject({
+		loginId: "mcp-user",
+		target: { kind: "mcp", serverName: "docs" },
+		url: "https://example.test/auth",
+	});
+	expect(state().activeLogin?.target?.workspaceId).toBeUndefined();
+	const version = state().providerStatusVersion;
+	state().applyLoginFrame({
+		loginId: "mcp-user",
+		providerId: "mcp:docs",
+		target,
+		frame: { kind: "success" },
+	});
+	expect(state().activeLogin).toMatchObject({ loginId: "mcp-user", status: "success" });
+	expect(state().providerStatusVersion).toBe(version);
+});
+
 test("a target removed during startup never opens a dialog or releases another startup", () => {
 	const target = {
 		kind: "mcp" as const,
@@ -177,4 +206,19 @@ test("a terminal frame for a login this client does not hold opens nothing until
 		error: "failed fast",
 	});
 	expect(state().unheldLoginFrame).toBeNull();
+});
+
+test("the login method survives frames that create the dialog before the start response", () => {
+	state().reserveLogin();
+	state().applyLoginFrame({
+		loginId: "provider-2",
+		providerId: "anthropic",
+		frame: { kind: "select", message: "Select Anthropic login method:", options: [] },
+	});
+	expect(state().activeLogin?.method).toBeUndefined();
+	state().beginLogin("provider-2", "anthropic", undefined, "oauth");
+	expect(state().activeLogin).toMatchObject({ providerId: "anthropic", method: "oauth" });
+	state().clearLogin();
+	state().beginLogin("provider-3", "anthropic", undefined, "api_key");
+	expect(state().activeLogin?.method).toBe("api_key");
 });

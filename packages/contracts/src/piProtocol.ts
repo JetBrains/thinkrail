@@ -15,8 +15,17 @@ export type {
 } from "@earendil-works/pi-ai";
 
 import type { AgentEvent, AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core";
-import type { ImageContent, Message, Model, StopReason, TextContent } from "@earendil-works/pi-ai";
-import type { ProviderAuthKind } from "./domain";
+import type {
+	AssistantMessage,
+	ImageContent,
+	Model,
+	StopReason,
+	SystemMessage,
+	TextContent,
+	ToolResultMessage,
+	UserMessage,
+} from "@earendil-works/pi-ai";
+import type { ProviderAuthKind, ProviderWarning } from "./domain";
 
 const NON_EXECUTABLE_TOOL_CALL_STOP_REASONS: ReadonlySet<string> = new Set([
 	"error",
@@ -104,7 +113,11 @@ export function canMarkCompletionUnread(state: SessionState): boolean {
 }
 
 type WithWireMessage<E> = E extends { message: AgentMessage }
-	? Omit<E, "message"> & { message: WireAgentMessage }
+	? Omit<E, "message" | "toolResults"> & { message: WireAgentMessage } & (E extends {
+				toolResults: unknown;
+			}
+				? { toolResults: WireToolResultMessage[] }
+				: unknown)
 	: E;
 
 export type PiEvent =
@@ -227,11 +240,15 @@ export interface SlashCommandSourceInfo {
 	baseDir?: string;
 }
 
+export type SlashArgumentCompletion = "pull-request";
+
 export interface SlashCommandInfo {
 	name: string;
 	description?: string;
 	source: SlashCommandSource;
 	sourceInfo: SlashCommandSourceInfo;
+	/** v133: what the argument after the command is, so a prompt can offer candidates for it. */
+	argumentCompletion?: SlashArgumentCompletion;
 }
 
 export type SkillDecision = "load" | "untrusted" | "pending-ack" | "disabled";
@@ -244,6 +261,8 @@ export interface SkillCatalogEntry {
 	plugin?: string;
 	group: string;
 	decision: SkillDecision;
+	/** pi's `disable-model-invocation`: callable only as `/skill:`, never listed in the prompt. */
+	manualOnly?: boolean;
 }
 
 /** The tool call a dialog is about; absent when it is not tied to one (a command, startup, parallel calls). */
@@ -292,6 +311,8 @@ export type ExtUiRequest =
 	| { id: string; sessionId: string; kind: "setStatus"; key: string; text: string | null }
 	| { id: string; sessionId: string; kind: "setWidget"; key: string; content: string[] | null }
 	| { id: string; sessionId: string; kind: "setTitle"; title: string }
+	| { id: string; sessionId: string; kind: "setEditorText" | "pasteToEditor"; text: string }
+	| { id: string; sessionId: string; kind: "notice"; notice: ProviderWarning }
 	| { id: string; sessionId: string; kind: "dismiss" };
 
 export interface ExtUiResponse {
@@ -308,10 +329,38 @@ export interface ToolResponseDetails {
 	response: unknown;
 }
 
+export interface RefImage {
+	type: "image";
+	mimeType: string;
+	ref: string;
+	width?: number;
+	height?: number;
+}
+
+export type WireImage = RefImage | ImageContent;
+
+export type WireUserMessage = Omit<UserMessage, "content"> & {
+	content: string | (TextContent | WireImage)[];
+};
+
+export type WireToolResultMessage = Omit<ToolResultMessage, "content"> & {
+	content: (TextContent | WireImage)[];
+};
+
+export type WireMessage =
+	| SystemMessage
+	| WireUserMessage
+	| AssistantMessage
+	| WireToolResultMessage;
+
+export function isRefImage(image: WireImage): image is RefImage {
+	return "ref" in image && typeof image.ref === "string";
+}
+
 export interface WireCustomMessage<T = unknown> {
 	role: "custom";
 	customType: string;
-	content: string | (TextContent | ImageContent)[];
+	content: string | (TextContent | WireImage)[];
 	display: boolean;
 	details?: T;
 	timestamp: number;
@@ -324,7 +373,7 @@ export interface WireCompactionSummary {
 	timestamp: number;
 }
 
-export type TranscriptMessage = Message | WireCustomMessage | WireCompactionSummary;
+export type TranscriptMessage = WireMessage | WireCustomMessage | WireCompactionSummary;
 
 export interface WireBranchSummary {
 	role: "branchSummary";

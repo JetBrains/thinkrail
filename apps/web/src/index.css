@@ -1,4 +1,4 @@
-@import "tailwindcss";
+@import "tailwindcss" source(none);
 @import "./styles/generated/fonts.css";
 @import "./styles/generated/typography.css";
 @import "./styles/generated/colors.css";
@@ -6,6 +6,9 @@
 @import "./styles/tokens.css";
 @import "./styles/global.css";
 
+@source "./";
+@source not "./extensions/fixtures";
+@source "../index.html";
 @source "../../../packages/ui";
 @source "../../../packages/resource-renderers/src";
 @source "../../../thinkrail-extensions/*/web/**/*.{ts,tsx}";
@@ -221,35 +224,120 @@
 }
 
 @utility window-drag {
-	-webkit-app-region: var(--window-chrome-drag-region, no-drag);
-	app-region: var(--window-chrome-drag-region, no-drag);
+	-webkit-app-region: no-drag;
+	app-region: no-drag;
+
+	:root[data-window-chrome-drag-region="drag"] & {
+		-webkit-app-region: drag;
+		app-region: drag;
+	}
 }
 @utility window-no-drag {
 	-webkit-app-region: no-drag;
 	app-region: no-drag;
+}
+@utility focus-ring {
+	outline: 1px solid var(--color-focus-ring);
+	outline-offset: 1px;
+}
+@utility focus-ring-inset {
+	outline: 1px solid var(--color-focus-ring);
+	outline-offset: -1px;
+}
+@utility focus-ring-inset-deep {
+	outline: 1px solid var(--color-focus-ring);
+	outline-offset: -4px;
+}
+@utility focus-ring-row {
+	outline: 1px solid transparent;
+	outline-offset: -1px;
+	background-color: var(--color-primary-subtle);
+	box-shadow: inset 2px 0 0 var(--color-focus-ring);
+}
+@utility focus-ring-editing {
+	outline: 1px solid var(--color-focus-ring);
+	outline-offset: 3px;
+}
+@layer base {
+	:focus-visible {
+		@apply focus-ring;
+	}
+}
+
+/* Active region (COLOR.md): isolation keeps the line and the frame inside it, under portals and handles. */
+[data-region] {
+	position: relative;
+	isolation: isolate;
+}
+[data-region][data-region-active]::after,
+[data-region][data-region-flash]::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	z-index: 2147483647;
+	pointer-events: none;
+}
+[data-region][data-region-active]::after {
+	bottom: auto;
+	border-top: 2px solid var(--color-focus-ring);
+}
+[data-region][data-region-flash]::before {
+	border: 1px solid var(--color-focus-ring);
+	animation: region-flash 0.5s ease-out 1s forwards;
+}
+@keyframes region-flash {
+	to {
+		opacity: 0;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	[data-region][data-region-flash]::before {
+		animation: none;
+	}
+}
+
+/* Hint mode (thinkrail-extensions/hint-mode SPEC): hover-only controls show while its labels do. */
+html[data-hint-mode] [data-hint-reveal] {
+	opacity: 1;
+	visibility: visible;
+	transition: none;
+	outline: 1px dashed var(--color-primary);
+	outline-offset: -1px;
+}
+html[data-hint-mode] [data-hint-reveal="inline-flex"] {
+	display: inline-flex;
+}
+
+[data-setting-flash] {
+	animation: setting-flash 1.6s ease-out forwards;
+}
+@keyframes setting-flash {
+	0%,
+	50% {
+		background-color: var(--color-primary-soft);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	[data-setting-flash] {
+		animation: none;
+		background-color: var(--color-primary-soft);
+	}
+}
+
+.xterm .xterm-rows {
+	font-variant-ligatures: none;
 }
 
 .pierre-code-surface {
 	color-scheme: inherit;
 	--diffs-font-family: var(--tr-font-family-code);
 	--diffs-header-font-family: var(--tr-font-family-code);
-	--diffs-font-size: var(--tr-font-size-s11);
+	--diffs-font-size: var(--tr-font-size-code-dense);
 	--diffs-line-height: var(--tr-code-row-height);
+	font-variant-ligatures: var(--tr-font-ligatures-code);
 	--diffs-foreground: var(--code-foreground);
 	--diffs-fg: var(--code-foreground);
 	--diffs-fg-number-override: var(--text-muted);
-	--diffs-token-comment: var(--code-comment);
-	--diffs-token-constant: var(--code-constant);
-	--diffs-token-keyword: var(--code-keyword);
-	--diffs-token-parameter: var(--code-variable);
-	--diffs-token-function: var(--code-function);
-	--diffs-token-string: var(--code-string);
-	--diffs-token-string-expression: var(--code-string);
-	--diffs-token-punctuation: var(--code-punctuation);
-	--diffs-token-link: var(--primary);
-	--diffs-token-inserted: var(--code-inserted);
-	--diffs-token-deleted: var(--code-deleted);
-	--diffs-token-changed: var(--code-changed);
 	--diffs-addition-color-override: var(--feedback-success);
 	--diffs-deletion-color-override: var(--feedback-error);
 	--diffs-modified-color-override: var(--primary);
@@ -267,7 +355,7 @@
 	--diffs-bg: var(--container-content-bg);
 }
 .pierre-file-surface {
-	--diffs-background: var(--container-workspace-bg);
+	--code-background: var(--container-workspace-bg);
 	--diffs-bg: var(--container-workspace-bg);
 	--diffs-bg-context-override: var(--container-workspace-bg);
 }
@@ -378,9 +466,9 @@
 .review-composer-input::placeholder {
 	color: var(--text-subtle);
 }
-/* Active/editing is a NEUTRAL border strengthen (control-border-active), not an accent border. */
+/* Focus strengthens the NEUTRAL border (control-border-active) and adds the shared focus ring. */
 .review-composer-input:focus-visible {
-	outline: none;
+	@apply focus-ring;
 	border-color: var(--control-border-active);
 }
 .review-composer-row {
@@ -464,9 +552,9 @@
 	overflow-wrap: break-word;
 	transition: border-color 0.15s;
 }
-/* Active/editing is a NEUTRAL border strengthen (control-border-active), not an accent border. */
+/* Focus strengthens the NEUTRAL border (control-border-active) and adds the shared focus ring. */
 .review-thread-edit:focus-visible {
-	outline: none;
+	@apply focus-ring;
 	border-color: var(--control-border-active);
 }
 /* The preview's in-flow composer + the commented-region mark (parity with Monaco's decorations). */

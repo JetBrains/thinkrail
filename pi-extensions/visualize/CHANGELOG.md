@@ -1,5 +1,25 @@
 # @thinkrail/pi-visualize
 
+## 0.3.0
+
+### Minor Changes
+
+- [#1358](https://github.com/JetBrains/thinkrail/pull/1358) [`048f833`](https://github.com/JetBrains/thinkrail/commit/048f83344d2ea16e1d89c754b7d8783cc7c2cd0e) Thanks [@danyaberezun](https://github.com/danyaberezun)! - Hosts can keep what the tool draws: `createVisualizeExtension({ saveVisualization })` receives each diagram
+  or comparison's markdown with the session's `cwd` and returns where it saved it, and the tool result then
+  names that path for the model. Saving is best effort — a saver that throws never fails the tool — and file
+  previews are never saved, since they already are files.
+
+## 0.2.1
+
+### Patch Changes
+
+- [#1162](https://github.com/JetBrains/thinkrail/pull/1162) [`c469b72`](https://github.com/JetBrains/thinkrail/commit/c469b724025b4e3f0719a701ffa74b4d2fe60812) Thanks [@rsolmano](https://github.com/rsolmano)! - The pi.dev gallery now shows a short terminal demo of each package, and the package description names
+  ThinkRail as an example host.
+
+- [#1160](https://github.com/JetBrains/thinkrail/pull/1160) [`28afe77`](https://github.com/JetBrains/thinkrail/commit/28afe774249030fc2df23c7d367f58fc0135ac55) Thanks [@rsolmano](https://github.com/rsolmano)! - Builds the `type` parameter's string enum with TypeBox instead of pi-ai's `StringEnum`, which is a
+  pi-schema schema since pi 1.5.0, and drops the `@earendil-works/pi-ai` peer dependency the package no
+  longer imports.
+
 ## 0.2.0
 
 ### Minor Changes

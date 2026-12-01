@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { MAX_E2E_SHARDS } from "../shardPlan";
 import { claimPortBlock, PORT_BLOCK_SLOTS, PORT_BLOCK_STRIDE } from "./portBlock";
 
@@ -53,6 +53,8 @@ export const E2E_BINARY_PORT = PORT_BASE + 2;
 
 export const E2E_RESTART_PORT = PORT_BASE + 4;
 
+export const E2E_SPEECH_PORT = PORT_BASE + 6;
+
 export const E2E_DATA_DIR = join(tmpdir(), `thinkrail-e2e-${E2E_STATE_KEY}`);
 
 export const E2E_HOME_DIR = join(E2E_DATA_DIR, "home");
@@ -91,6 +93,19 @@ export const E2E_DESKTOP_CONTROL_FILE = join(E2E_DATA_DIR, "desktop.control");
 export const E2E_DESKTOP_USER_DATA = join(E2E_DATA_DIR, "desktop-user-data");
 
 export const E2E_PICK_DIR_POINTER = join(E2E_DATA_DIR, "pick-dir");
+
+export const E2E_INSTALLED_FONTS = join(E2E_DATA_DIR, "installed-fonts.json");
+
+/** The community catalog the host reads (`THINKRAIL_EXTENSION_CATALOG_URL`); a missing file is an unreachable catalog. */
+export const E2E_EXTENSION_CATALOG = join(E2E_DATA_DIR, "extension-catalog.json");
+export const E2E_EXTENSION_CATALOG_URL = pathToFileURL(E2E_EXTENSION_CATALOG).href;
+
+/** Disposable copies of the extension fixtures a test installs from a folder. */
+export const E2E_EXTENSION_FIXTURES_DIR = join(E2E_DATA_DIR, "extension-fixtures");
+
+export const E2E_SPEECH_FIXTURE_DIR = join(E2E_DATA_DIR, "speech-fixture");
+
+export const E2E_SPEECH_MANIFEST = join(E2E_SPEECH_FIXTURE_DIR, "manifest.json");
 
 export const E2E_PLAIN_DIR = join(E2E_DATA_DIR, "plain-folder");
 

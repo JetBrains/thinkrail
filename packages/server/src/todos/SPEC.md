@@ -78,7 +78,8 @@ as a permanently open foreign window and force every sibling chat into the fallb
 - **Commit the item's delta.** `git.gitCommitPaths` commits **exactly the delta paths** — the item's own
   work, never "everything currently dirty" — `--no-verify` (the commit must not run/fail the
   user's hooks; author/committer stay the user's own config — it's their branch). It
-  preserves the user's index across any failure (see [[submodule-server-git]]). The item gets **one
+  preserves the user's index across any failure, unless HEAD moved to a commit that is not ours (see
+  [[submodule-server-git]]). The item gets **one
   `commit` artifact** (the sha, `label` = the item title) and **nothing else**: the commit is
   self-sufficient — its file list is *derived*, never denormalized into the JSON (see the `listTodos`
   decoration below).
@@ -152,7 +153,11 @@ as a permanently open foreign window and force every sibling chat into the fallb
   the fallback's `dropReviewRecord` used to wipe `autoCycles` along with the verdict, so a later manual
   review read `spent` as 0 and granted a second automated cycle past the cap). `approveTodoReview` clears
   it (a settled round resets the counter for the next one); `recordAgentChangesRequested` writes it
-  independently of the record it also writes; `todoReviewAutoCycles` is the read side.
+  independently of the record it also writes; `todoReviewAutoCycles` is the read side. A value is the
+  number of fix rounds delivered, or `AUTO_CYCLES_TERMINAL` (-1, exported from the barrel) once the human
+  decides. The sidecar is `version: 2`; a version-1 file used `2` as its terminal mark, so reading one maps
+  any `>= 2` to terminal — otherwise a step that ended its cycle before the upgrade would be read as two
+  rounds spent and silently granted more (and an unasked re-review).
 
 The host's own on-disk state (anything under `WORKSPACE_INTERNAL_DIR` = `.thinkrail/…`, e.g. the todos
 JSON under `context/todos/`) is filtered out of every change set — writing a todo shows up in `git status`
@@ -305,13 +310,14 @@ last two mutate three things at once — the item's record, its `autoCycles` cou
 clear — so they persist all three as ONE snapshot write (`commitReviewTransition`), never a sequence: a
 partial failure between writes could otherwise strand an item `changes_requested` at a spent cycle with
 its pending mark still set, which no cancel would undo. The auto-cycle mechanics — the
-host's **1-auto-cycle cap**: cycle 0's verdict auto-sends the reviewer's findings to the worker
-(autoCycles 1), the fixed revision auto-re-reviews once (trigger requires autoCycles === 1 + a fresh
+host's **round cap** (`reviewAutoFixRounds`, default 3): each `request_changes` within the budget
+auto-sends the reviewer's findings to the worker (autoCycles = rounds delivered), each fixed revision
+auto-re-reviews (trigger requires autoCycles > 0 + a fresh
 delta — a sha appended past the watermark, OR the state reading `unreviewed` because the path-list
 fallback reset it, itself the delta signal a path-list item has no sha to carry — see the fallback's
-autoCycles durability above), and that verdict records autoCycles 2 — terminal, the human decides; the
-cap is **short-circuited when the `reviewAutoFix` setting is off** — `host/requestReview` then records
-the verdict terminally (autoCycles 2) with no send, so findings just wait for the human). The reviewer's
+autoCycles durability above), and a `request_changes` past the budget records `AUTO_CYCLES_TERMINAL` —
+the human decides; the cap is **short-circuited when the `reviewAutoFix` setting is off** —
+`host/requestReview` then records the verdict terminally with no send, so findings just wait for the human). The reviewer's
 findings are **agent-authored review comments** in the reviews module (`author: "agent"`), never a
 parallel store; orchestration/sends live in `host/requestReview.ts`. **Host-restart safety:** the
 in-flight bookkeeping is memory-only, so a `pending` mark from a review still running when the host last
@@ -346,6 +352,13 @@ before the already-enqueued replacement pass has reconciled the current plan.
   `approveTodoReview(...)` / `requestTodoFix(...) → { pkg, previous }` / `rollbackTodoFix(...)` + the
   pure `renderFixPackage` (the review ops; the send itself is `host`'s composition), and the
   `TodoReviewRecord` type. **Mapping only** — no plan logic; `TodoStore` owns disk.
+  **`listStoredPlans(root) → StoredPlanFile[]`** is the Git-free reader the search palette's host
+  providers use: it enumerates `<root>/.thinkrail/context/todos/<sessionId>.json` (sidecars such as
+  `.baselines.json` are skipped by the id grammar) and hands each plan back as a lazy
+  `TodoStore.read()` — no artifact settling, no git, no review decoration. A read parses a file only when
+  its `mtime` or size changed since the last read (a bounded per-file memo), so a search over every open
+  project's plans costs one `stat` per plan per keystroke; an empty plan is never memoized, since
+  `TodoStore.read()` also answers empty when the read itself failed.
 - **Allowed deps:** `workspaces` (worktree-path lookup via `getWorkspace`, which throws on unknown);
   `git` (`gitStatus` — the uncommitted changed-path set + the commit-scope DTO decoration;
   `gitCommitPaths` — the per-done-item delta commit; `gitHeadSha` — the baseline's head;

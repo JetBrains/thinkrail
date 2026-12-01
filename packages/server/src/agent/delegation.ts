@@ -1,4 +1,4 @@
-import { rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
 	buildSessionContext,
@@ -21,7 +21,9 @@ import {
 	type RunStatus,
 } from "pi-delegation";
 import { createSubagents, type Subagents } from "pi-subagents";
+import { projectImages } from "../images";
 import { dataDir } from "../persistence";
+import { trashFile } from "../trash";
 import {
 	buildSessionSettings,
 	canUseSessionResources,
@@ -29,8 +31,12 @@ import {
 	recordSessionUsage,
 	scheduleSessionStatePublish,
 } from "./agentSessionManager";
-import { publishSessionResourcesChanged } from "./chatResources";
-import { childBaseExtensionFactories, childExtensionFactories } from "./extensions";
+import { archiveSubagentRun, publishSessionResourcesChanged } from "./chatResources";
+import {
+	childBaseExtensionFactories,
+	childExtensionFactories,
+	childInstalledExtensionFactories,
+} from "./extensions";
 import { getPiRuntime } from "./piRuntime";
 import { isHostResourceId, isPiSessionId } from "./resourceIdentity";
 import {
@@ -45,9 +51,11 @@ export function delegationRootDir(): string {
 }
 
 const services = new Map<string, DelegationService>();
-let concurrencyResolver: ((workspaceId: string) => number) | undefined;
+let concurrencyResolver: ((workspaceId: string) => number) | null = null;
 
-export function setSubagentConcurrencyResolver(resolver: (workspaceId: string) => number): void {
+export function setSubagentConcurrencyResolver(
+	resolver: ((workspaceId: string) => number) | null,
+): void {
 	concurrencyResolver = resolver;
 }
 
@@ -92,7 +100,7 @@ export function delegationServiceFor(workspaceId: string): DelegationService {
 	let service = services.get(workspaceId);
 	if (!service) {
 		const maxConcurrentPerParent = concurrencyResolver?.(workspaceId);
-		service = createDelegationService({
+		const created = createDelegationService({
 			...(maxConcurrentPerParent === undefined ? {} : { maxConcurrentPerParent }),
 			resolveParent: (sessionId) =>
 				canUseSessionResources(sessionId, workspaceId) ? liveParentContext(sessionId) : undefined,
@@ -100,16 +108,18 @@ export function delegationServiceFor(workspaceId: string): DelegationService {
 			scope: workspaceId,
 			modelRuntime: getPiRuntime,
 			childBaseExtensionFactories: childBaseExtensionFactories(),
-			childExtensionFactories: childExtensionFactories(),
+			childExtensionFactories: childExtensionFactories(workspaceId),
+			childInstalledExtensionFactories: childInstalledExtensionFactories(),
 			buildChildSettings: buildSessionSettings,
 		});
-		service.onLifecycle((event) => {
+		created.onLifecycle((event) => {
 			if (event.type === "run-progress") {
 				runUsage.progress(event.parentSessionId, event.sessionId, event.details);
 				return;
 			}
 			if (event.type === "run-terminal")
 				runUsage.terminal(event.parentSessionId, event.sessionId, event.outcome.details);
+			if (services.get(workspaceId) === created) archiveSubagentRun(workspaceId, created, event);
 			const parentSessionId =
 				event.type === "child-created" ? event.record.parentSessionId : event.parentSessionId;
 			if (canUseSessionResources(parentSessionId, workspaceId)) {
@@ -117,7 +127,8 @@ export function delegationServiceFor(workspaceId: string): DelegationService {
 				scheduleSessionStatePublish(parentSessionId);
 			}
 		});
-		services.set(workspaceId, service);
+		services.set(workspaceId, created);
+		service = created;
 	}
 	return service;
 }
@@ -126,6 +137,7 @@ export function subagentsFor(
 	workspaceId: string,
 	isEnabled: () => boolean,
 	canDeliverCompletion: () => boolean,
+	isAgentEnabled: (name: string) => boolean,
 ): Subagents {
 	return createSubagents({
 		service: delegationServiceFor(workspaceId),
@@ -133,6 +145,7 @@ export function subagentsFor(
 		scope: workspaceId,
 		isEnabled,
 		canDeliverCompletion,
+		isAgentEnabled,
 	});
 }
 
@@ -162,16 +175,30 @@ export function stopSessionChildren(
 	return { stopped: children.length, settled };
 }
 
+export const INTERRUPTED_ABORT_REASON = "interrupted";
+
 export async function disposeSessionChildren(
 	workspaceId: string,
 	parentSessionId: string,
 ): Promise<void> {
-	await services.get(workspaceId)?.disposeChildrenOf(parentSessionId);
+	const service = services.get(workspaceId);
+	if (!service) return;
+	for (const child of service.childrenOf(parentSessionId))
+		void child.abort(INTERRUPTED_ABORT_REASON).catch(() => {});
+	await service.disposeChildrenOf(parentSessionId);
 }
 
 export function removeWorkspaceDelegation(workspaceId: string): void {
 	services.delete(workspaceId);
 	rmSync(join(delegationRootDir(), workspaceId), { recursive: true, force: true });
+}
+
+/** Recoverable twin of `removeWorkspaceDelegation`: the store goes to the Trash, then the service is released. */
+export async function trashWorkspaceDelegation(workspaceId: string): Promise<void> {
+	assertWorkspaceStorageId(workspaceId);
+	const store = join(delegationRootDir(), workspaceId);
+	if (existsSync(store)) await trashFile(store);
+	services.delete(workspaceId);
 }
 
 function assertWorkspaceStorageId(value: string): void {
@@ -210,7 +237,10 @@ export function readChildTranscript(
 		isTranscriptMessageRole(message.role),
 	) as TranscriptMessage[];
 	const status = ownedChild?.snapshot?.status;
-	return { messages, ...(status !== undefined ? { status } : {}) };
+	return {
+		messages: projectImages(messages, parentSessionId) as TranscriptMessage[],
+		...(status !== undefined ? { status } : {}),
+	};
 }
 
 export interface ReviewSubagentRun {

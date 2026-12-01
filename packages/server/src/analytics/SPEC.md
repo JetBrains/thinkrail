@@ -15,13 +15,15 @@ PostHog EU. The module owns the closed event vocabulary, catalog bucketing, inst
 exception sanitization, delivery, consent gates and bounded shutdown. Host alone observes feature outcomes and captures events; feature
 modules remain analytics-free. Sibling dependency edges belong to [[module-server]].
 
-- **Public surface:** initialization, basic capture, consent-scoped additional capture, additional-data
+- **Public surface:** initialization, basic capture, consent-scoped additional capture, the survey endpoint
+  and response capture (`surveyEndpoint`, `SurveyEndpoint`, `captureSurveyResponse`), additional-data
   enablement, error reports (`reportError`, `reportFatalError`, `reportClientError`, `ErrorReport`, `ErrorSource`),
   shutdown/test reset, event types, bucket helpers and `BuildKind`.
-- **Allowed deps:** persistence, log, contracts types, pi-ai's built-in catalog, Node, and `posthog-node`
+- **Allowed deps:** persistence, log, contracts types and `EXTENSION_ASSETS_ROUTE`, pi-ai's built-in catalog, Node, and `posthog-node`
   inside the sink only (`errors.ts` is SDK-free; the sink adapts it into `before_send`).
 - **Forbidden:** importing host/feature siblings; being imported outside host; exposing the installation
-  UUID on the wire; copying rich feature payloads into telemetry; browser autocapture or a native-only sink.
+  UUID on the wire; copying rich feature payloads into telemetry except the survey response documented
+  below; browser autocapture or a native-only sink.
 
 ## Events
 
@@ -53,7 +55,7 @@ bounded browser-derived strings, never resource identities or arbitrary product 
 | `setup_state_observed` | Provider/model/project readiness (`yes/no/unknown`); first current observation and changes, not every poll. |
 | `setup_action_finished` | Explicit setup operation, outcome and fixed failure category; automatic Default provisioning is excluded. `directory_pick` is the native folder picker (succeeded / cancelled / failed, never the path); `project_create` is the in-app new-project bootstrap; `project_open` reports the typed `not_git` / `already_open` reasons from the projects module's coded errors, and every untyped failure stays `unknown` — reasons are never derived from error text. |
 | `agent_run_started` | Work-cycle origin, workspace kind and catalog-bucketed provider/model. |
-| `agent_run_settled` | Final outcome, elapsed-time/retry/compaction buckets; only `agent_settled`, never attempt-level `agent_end`. |
+| `agent_run_settled` | Final outcome, elapsed-time/retry/compaction buckets; only `agent_settled`, never attempt-level `agent_end`. A `toolUse` terminal is `normal_stop`: pi settles on one only when a tool batch ended the run (`terminate`, e.g. next-step suggestions or a deferred question); an abort during tools settles as `aborted`. |
 | `task_completed` | Nonempty task-group completion transition after artifact reconciliation, change evidence and whether verification was recorded. |
 | `plan_opened` | The plan surfaced for the user, by `surface` (`page`/`rail`); a deliberate open action, not every plan refetch. |
 | `plan_item_added` | A user-added plan item (`origin:"user"`), by `surface` (`chat`/`page`/`rail`); the user curating the plan, not agent re-plans. |
@@ -63,6 +65,19 @@ bounded browser-derived strings, never resource identities or arbitrary product 
 | `review_comment_resolved` | A comment's terminal outcome, by `actor` (`user`/`agent`) and `outcome` (`resolved`/`dismissed`); the human update and the agent `resolve_comment` tool, not draft deletes or Clear. An agent `resolved` is the agent's claim, never proof the concern was fixed. |
 | `pr_action_finished` | Outcome/category; created PRs remain distinct from updates, pushes and compare-page handoffs; `source` = `plan_page` when driven from the plan page's PR stage, else `other`. |
 | `acquisition_linked` | One successful browser-claim redemption, carrying the transient journey/bridge ids and normalized first/last acquisition fields. |
+
+`survey sent` stays outside both unions: it is the user's explicit submission, not usage telemetry.
+`captureSurveyResponse` sends it once per finished survey through the **basic** client, so it leaves whatever
+the additional preference or grant and under `--no-analytics`, but never from unkeyed, CI or `NODE_ENV=test`
+runs (no client exists). It is personless (`$process_person_profile: false`), keyed by the installation ID,
+carries the standard environment properties plus `$survey_id`, `$survey_iteration`, `$survey_submission_id`,
+`$survey_completed`, `$survey_language` (the PostHog translation shown, when one was), `$survey_questions`
+(`id` and original question text) and `$survey_response_<question id>` — the
+answer text, rating or choice. It is the one payload allowed to contain what the user wrote; the survey
+window says so before the first question. It returns whether the client accepted the event (queued, not
+delivered), so the host records completion only then. No `survey shown` or `survey dismissed` is sent.
+`surveyEndpoint()` exposes the key, host (`THINKRAIL_POSTHOG_HOST` wins) and fetch the survey list must use,
+or null whenever no client exists; the host is the only caller of both.
 
 The review-comment funnel is host-observed off existing wire/tool actions: `review_comment_added`
 off the `review.commentAdd` handler (human, `author:user`) and each plan-review finding the host files
@@ -121,7 +136,7 @@ included — revisitable; PostHog itself excludes expected 4xx outcomes — with
 registered method), `ui` (`client.reportError`; `scope` = kind[:boundary], render = handled) and `desktop`
 (handled desktop main-process errors, with their scope). An error `code` passes only as `^[A-Z][A-Z0-9_]+$`.
 
-The privacy guarantee is an allow-list, not a deny-list. Capture uses posthog-node 5.46.1's
+The privacy guarantee is an allow-list, not a deny-list. Capture uses posthog-node 5.57.2's
 `captureException` through a `PostHog` subclass whose overridden (protected)
 `createErrorPropertiesBuilder` keeps the SDK's coercers and node parser but **no frame modifiers**: the
 default ones read ±7 source lines per frame from disk, make paths relative to `cwd` (still
@@ -129,13 +144,25 @@ default ones read ±7 source lines per frame from disk, make paths relative to `
 imported only for that builder. The sink's typed (doc-less) `before_send` then **rebuilds** every
 `$exception` from scratch: ≤ 5 exceptions of identifier-only `type`, a classifier `value`,
 `mechanism.{handled,synthetic,type}` (the root's `handled` comes from the report, because the SDK's capture
-APIs take no hint and always default it to true; causes stay handled), and frames carrying only `platform`, identifier-only `function`,
+APIs take no hint and always default it to true; causes stay handled, and a mechanism without `handled`, as
+the SDK writes for chained causes, counts as handled), and frames carrying only `platform`, identifier-only `function`,
 normalized `filename`, `lineno`, `colno`, `in_app` and a UUID-shaped `chunk_id`. Context lines, `vars`,
 `abs_path`, `module` or any field a later SDK adds can never pass. Absolute filenames inside the app
 root (repo root from source, the bundle dir when packaged, `Resources/app` for desktop via `appRoot`)
 become root-relative; loopback/`views:` web URLs become `web/…`/`views/…`; `node:` and `native` stay
 as-is; everything else becomes `<external>` with function `?` — user extensions and project files leave
-no name. A relative filename can only come from the CLI binary's embedded source map (Bun remaps frames
+no name. **Installed ThinkRail extensions are third-party code on ThinkRail's own origin and disk**, so
+two cases are carved out of "in-app" and become `<external>` like any other third-party frame: a
+loopback/`views:` URL under the extension asset route (`contracts`' `EXTENSION_ASSETS_ROUTE`, whose path
+carries the package name, version and file hash), and an absolute path under a host-injected
+`foreignFrameRoots()` folder — the installed runtime's `<data dir>/extensions` (install folders and the
+descriptor shims) and every folder source's root, as given and resolved, that ran in this process
+(`InstalledExtensions.codeRoots()`). It is read at each report, so a folder declared later is covered;
+it matters whenever the data dir or a folder source sits inside the app root (source runs from a
+checkout), and is a no-op otherwise. So no package name, version, hash, source path or function name
+of an installed extension reaches a report — web half (`tool-renderer`, `extension-load:*`) or server
+half (an unhandled rejection from its code, a throwing factory) alike; its errors' own messages never
+did. An extension's error class name and `code` pass like any third-party error's. A relative filename can only come from the CLI binary's embedded source map (Bun remaps frames
 relative to its compile directory) and resolves solely through the launcher's `remapBase` to a
 repo-relative JS/TS path, never through `cwd`.
 
@@ -184,9 +211,11 @@ update that explicitly includes `analyticsEnabled` changes the grant; unrelated 
 it. Settings changes write preference and confirmation together. Window behavior belongs to
 [[submodule-web-panels]]. Confirmed later launches do not prime or reopen.
 
-Only builds stamped with a project key report (see Data boundary); unkeyed source/dev builds, CI and
+Only builds stamped with a project key report (see Data boundary), plus a source dev host that opts in
+with `THINKRAIL_DEV_POSTHOG=1` and `THINKRAIL_POSTHOG_PROJECT_KEY`. Other unkeyed source/dev builds, CI and
 `NODE_ENV=test` create no vendor clients and claim no installation marker. `--no-analytics` / `THINKRAIL_NO_ANALYTICS` suppress only
-additional events without changing consent. Host-side analytics is the sole environment-policy reader
+additional events without changing consent; they do not suppress an explicitly sent survey. Host-side
+analytics is the sole environment-policy reader
 across launchers. Browser attribution is additionally limited to binary/desktop human runs with both
 preference and confirmation true, an injected launcher opener, and no prior attempt. Source, CI/test,
 per-run suppression, explicit off, and CLI `--no-open` do not consume the attempt. The dialog's
@@ -226,9 +255,12 @@ allow-listed shape above.
 The sink uses the launcher-supplied public key, EU endpoint, disabled GeoIP enrichment and
 `$process_person_profile: false`; key/endpoint/fetch injection supports tests and self-hosting. The
 repository carries no key: release CI stamps it into [[module-shared]]'s version seam, so source, dev
-and locally built artifacts (`channel=dev`, `0.0.0-*`) can never pollute production data. A 2026-10-06
+and locally built artifacts (`channel=dev`, `0.0.0-*`) do not report. A 2026-10-06
 spike of 275 `app_installed` from unstamped dev desktop/binary harness runs without `CI=1` motivated
-this; the `CI`/test mutes alone relied on every harness remembering them. The `phc_` key stays a public
+this; the `CI`/test mutes alone relied on every harness remembering them. The source dev host is the one
+exception: `THINKRAIL_DEV_POSTHOG=1` together with `THINKRAIL_POSTHOG_PROJECT_KEY` passes that key into
+`bootHost` and creates a real client, which sends basic events and survey answers. A normal dev run leaves
+the switch unset and stays unkeyed. CLI and desktop source runs still use the empty stamped key. The `phc_` key stays a public
 ingestion key extractable from shipped binaries, so this stops accidental pollution, not deliberate abuse. Personless
 processing does not remove UUID linkage; vendor IP-discard/retention policy is separate. Automated/schema,
 consent-revocation, migration, host-trigger and packaged loopback-delivery tests pin these boundaries.

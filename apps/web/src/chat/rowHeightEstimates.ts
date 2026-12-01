@@ -1,5 +1,11 @@
+import { parseToolResultContent } from "@thinkrail/extension-api/web";
 import { type ChatRow, LARGE_USER_MESSAGE } from "./rows";
-import { isInteractiveTool, resolveProminence } from "./toolRegistry";
+import {
+	currentToolRegistry,
+	isInteractiveTool,
+	resolveProminence,
+	type ToolRegistry,
+} from "./toolRegistry";
 
 const MAX_ESTIMATED_HEIGHT = 20_000;
 const MIN_ESTIMATED_HEIGHT = 20;
@@ -7,6 +13,7 @@ const PROSE_COLUMNS = 72;
 const PROSE_LINE_HEIGHT = 20;
 const CODE_LINE_HEIGHT = 20;
 const BLOCK_GAP = 8;
+const TOOL_IMAGE_PREVIEW_HEIGHT = 248;
 
 export type RowHeightEstimateCache = Map<string, number>;
 
@@ -112,7 +119,9 @@ function estimateToolPayload(row: Extract<ChatRow, { kind: "tool" }>, baseHeight
 	const seen = new Set<unknown>();
 	collectStrings(row.args, strings, seen);
 	collectStrings(row.tool?.raw, strings, seen);
-	let height = baseHeight;
+	const images =
+		row.tool?.status === "running" ? 0 : parseToolResultContent(row.tool?.raw).images.length;
+	let height = baseHeight + images * TOOL_IMAGE_PREVIEW_HEIGHT;
 	for (const text of strings) {
 		height += estimateMarkdownHeight(text);
 		if (height >= MAX_ESTIMATED_HEIGHT) return MAX_ESTIMATED_HEIGHT;
@@ -120,15 +129,22 @@ function estimateToolPayload(row: Extract<ChatRow, { kind: "tool" }>, baseHeight
 	return clampHeight(height);
 }
 
-function estimateToolHeight(row: Extract<ChatRow, { kind: "tool" }>): number {
-	if (isInteractiveTool(row.toolName)) return estimateToolPayload(row, 120);
+function estimateToolHeight(
+	row: Extract<ChatRow, { kind: "tool" }>,
+	registry: ToolRegistry,
+): number {
+	if (isInteractiveTool(row.toolName, registry)) return estimateToolPayload(row, 120);
 	const status = row.tool?.status ?? (row.dead ? "error" : "running");
 	const expanded =
-		status === "error" || (status === "done" && resolveProminence(row.toolName).defaultExpanded);
+		status === "error" ||
+		(status === "done" && resolveProminence(row.toolName, registry).defaultExpanded);
 	return expanded ? estimateToolPayload(row, 64) : 48;
 }
 
-export function estimateChatRowHeight(row: ChatRow): number {
+export function estimateChatRowHeight(
+	row: ChatRow,
+	registry: ToolRegistry = currentToolRegistry(),
+): number {
 	switch (row.kind) {
 		case "markdown":
 			return estimateMarkdownHeight(row.text);
@@ -142,7 +158,7 @@ export function estimateChatRowHeight(row: ChatRow): number {
 			return clampHeight(24 + wrappedLines(text, 62) * PROSE_LINE_HEIGHT + attachments);
 		}
 		case "system":
-			return clampHeight(20 + wrappedLines(row.text ?? "") * PROSE_LINE_HEIGHT);
+			return clampHeight(20 + wrappedLines(row.text) * PROSE_LINE_HEIGHT);
 		case "error":
 			return clampHeight(28 + wrappedLines(row.text) * PROSE_LINE_HEIGHT);
 		case "backgroundCommandCompletion":
@@ -154,8 +170,12 @@ export function estimateChatRowHeight(row: ChatRow): number {
 					(row.details.note ? wrappedLines(row.details.note) * PROSE_LINE_HEIGHT : 0) +
 					row.details.comments.length * 28,
 			);
+		case "continuationRequest":
+			return 72;
+		case "handoff":
+			return clampHeight(56 + wrappedLines(row.details.summary) * PROSE_LINE_HEIGHT);
 		case "tool":
-			return estimateToolHeight(row);
+			return estimateToolHeight(row, registry);
 		case "activity":
 			return 28;
 		case "compaction":
@@ -170,13 +190,14 @@ export function estimateChatRowHeight(row: ChatRow): number {
 export function estimateChatRowHeights(
 	rows: readonly ChatRow[],
 	cache: RowHeightEstimateCache,
+	registry: ToolRegistry = currentToolRegistry(),
 ): number[] {
 	const activeIds = new Set<string>();
 	const heights = rows.map((row) => {
 		activeIds.add(row.id);
 		const cached = cache.get(row.id);
 		if (cached !== undefined) return cached;
-		const height = estimateChatRowHeight(row);
+		const height = estimateChatRowHeight(row, registry);
 		cache.set(row.id, height);
 		return height;
 	});

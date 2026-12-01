@@ -210,6 +210,43 @@ test("rejects manifest, type-only, dynamic, CommonJS, and relative cross-boundar
 	]);
 });
 
+test("scans JSX in plain JavaScript sources", () => {
+	const root = fixture();
+	write(
+		root,
+		"apps/web/src/component.js",
+		'const server = require("@thinkrail/server");\nexport const view = <div />;',
+	);
+
+	expect(moduleBoundaryViolations(root)).toEqual([
+		'apps/web/src/component.js: import "@thinkrail/server" creates forbidden apps/web -> packages/server edge',
+	]);
+});
+
+test("parses .cjs sources as CommonJS", () => {
+	const root = fixture();
+	write(
+		root,
+		"apps/web/src/config.cjs",
+		'const server = require("@thinkrail/server");\nif (!server) return;\nmodule.exports = server;',
+	);
+
+	expect(moduleBoundaryViolations(root)).toEqual([
+		'apps/web/src/config.cjs: import "@thinkrail/server" creates forbidden apps/web -> packages/server edge',
+	]);
+});
+
+test("fails on a source file it cannot parse", () => {
+	const root = fixture();
+	write(
+		root,
+		"apps/web/src/broken.ts",
+		'import { x } from "@thinkrail/server";\nexport const y = x +;',
+	);
+
+	expect(() => moduleBoundaryViolations(root)).toThrow(/cannot parse apps\/web\/src\/broken\.ts: /);
+});
+
 function sdkFixture(): string {
 	const root = fixture();
 	for (const [moduleRoot, name] of Object.entries({
@@ -273,16 +310,17 @@ for (const [host, entry, relativeBase] of [
 	["apps/web", "web", "../../../thinkrail-extensions"],
 	["packages/server", "server", "../../../thinkrail-extensions"],
 ] as const) {
-	test.each(
-		hostEntryLeaks.filter((suffix) => suffix !== `/${entry}`),
-	)(`${host} rejects extension entry %s`, (suffix) => {
-		const root = sdkFixture();
-		const specifier = `@thinkrail/ext-future${suffix}`;
-		write(root, `${host}/src/leak.ts`, `export type { Value } from "${specifier}";`);
-		const violations = moduleBoundaryViolations(root);
-		expect(violations).toHaveLength(1);
-		expect(violations[0]).toContain(`only public @thinkrail/ext-future/${entry}`);
-	});
+	test.each(hostEntryLeaks.filter((suffix) => suffix !== `/${entry}`))(
+		`${host} rejects extension entry %s`,
+		(suffix) => {
+			const root = sdkFixture();
+			const specifier = `@thinkrail/ext-future${suffix}`;
+			write(root, `${host}/src/leak.ts`, `export type { Value } from "${specifier}";`);
+			const violations = moduleBoundaryViolations(root);
+			expect(violations).toHaveLength(1);
+			expect(violations[0]).toContain(`only public @thinkrail/ext-future/${entry}`);
+		},
+	);
 	test(`${host} rejects relative imports even into the correct extension half`, () => {
 		const root = sdkFixture();
 		write(root, `${host}/src/leak.ts`, `require("${relativeBase}/future/${entry}/index");`);
@@ -310,30 +348,28 @@ test("discovers new pi and ThinkRail extensions and rejects host and sibling dep
 	]);
 });
 
-test.each([
-	"dependencies",
-	"devDependencies",
-	"optionalDependencies",
-	"peerDependencies",
-])("checks discovered SDK and extension manifest %s edges", (section) => {
-	const root = sdkFixture();
-	for (const [moduleRoot, name] of Object.entries({
-		"packages/ui": "@thinkrail/ui",
-		"packages/extension-api": "@thinkrail/extension-api",
-		"pi-extensions/future": "@thinkrail/pi-future",
-		"thinkrail-extensions/future": "@thinkrail/ext-future",
-	})) {
-		write(
-			root,
-			`${moduleRoot}/package.json`,
-			JSON.stringify({
-				name,
-				[section]: { "@thinkrail/web": "workspace:*" },
-			}),
-		);
-	}
-	expect(moduleBoundaryViolations(root)).toHaveLength(4);
-});
+test.each(["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"])(
+	"checks discovered SDK and extension manifest %s edges",
+	(section) => {
+		const root = sdkFixture();
+		for (const [moduleRoot, name] of Object.entries({
+			"packages/ui": "@thinkrail/ui",
+			"packages/extension-api": "@thinkrail/extension-api",
+			"pi-extensions/future": "@thinkrail/pi-future",
+			"thinkrail-extensions/future": "@thinkrail/ext-future",
+		})) {
+			write(
+				root,
+				`${moduleRoot}/package.json`,
+				JSON.stringify({
+					name,
+					[section]: { "@thinkrail/web": "workspace:*" },
+				}),
+			);
+		}
+		expect(moduleBoundaryViolations(root)).toHaveLength(4);
+	},
+);
 
 test("SDK sources cannot reach host internals or each other", () => {
 	const root = sdkFixture();
@@ -354,24 +390,50 @@ for (const [file, relativeSpecifier] of [
 	["apps/web/src/leak.ts", "../../../packages/extension-api/src/web"],
 	["thinkrail-extensions/future/web/leak.ts", "../../../packages/extension-api/src/web"],
 ] as const) {
-	test.each([
-		"",
-		"/server",
-		"/web/helpers",
-		"/web/../server",
-	])(`${file} rejects extension-api entry %s`, (suffix) => {
-		const root = sdkFixture();
-		write(root, file, `export * from "@thinkrail/extension-api${suffix}";`);
-		const violations = moduleBoundaryViolations(root);
-		expect(violations).toHaveLength(1);
-		expect(violations[0]).toContain("only public @thinkrail/extension-api/web");
-	});
+	test.each(["", "/server", "/web/helpers", "/web/../server"])(
+		`${file} rejects extension-api entry %s`,
+		(suffix) => {
+			const root = sdkFixture();
+			write(root, file, `export * from "@thinkrail/extension-api${suffix}";`);
+			const violations = moduleBoundaryViolations(root);
+			expect(violations).toHaveLength(1);
+			expect(violations[0]).toContain("only public @thinkrail/extension-api/web");
+		},
+	);
 	test(`${file} rejects extension-api relative bypass`, () => {
 		const root = sdkFixture();
 		write(root, file, `import type { Value } from "${relativeSpecifier}";`);
 		expect(moduleBoundaryViolations(root)).toHaveLength(1);
 	});
 }
+
+test.each([
+	["apps/web/src/chat/leak.ts", "only public @thinkrail/extension-api/web"],
+	["packages/server/src/agent/leak.ts", "only public @thinkrail/extension-api/server"],
+	["packages/server/src/extensions/leak.ts", "only public @thinkrail/extension-api/server"],
+	["thinkrail-extensions/future/web/leak.ts", "only public @thinkrail/extension-api/web"],
+	["thinkrail-extensions/future/server/leak.ts", "only public @thinkrail/extension-api/server"],
+])("%s cannot import the installed-extension contract", (file, message) => {
+	const root = sdkFixture();
+	write(root, file, 'import { EXTENSION_API_VERSION } from "@thinkrail/extension-api/installed";');
+	const violations = moduleBoundaryViolations(root);
+	expect(violations).toHaveLength(1);
+	expect(violations[0]).toContain(message);
+});
+
+test("only the extension runtimes import the installed-extension contract", () => {
+	const root = sdkFixture();
+	const source = 'import { EXTENSION_API_VERSION } from "@thinkrail/extension-api/installed";';
+	write(root, "apps/web/src/extensions/host.ts", source);
+	write(root, "packages/server/src/extensions/installed/runtime.ts", source);
+	expect(moduleBoundaryViolations(root)).toEqual([]);
+	write(root, "apps/web/src/extensions/host.ts", 'import "@thinkrail/extension-api/server";');
+	const violations = moduleBoundaryViolations(root);
+	expect(violations).toHaveLength(1);
+	expect(violations[0]).toContain(
+		"only public @thinkrail/extension-api/web, @thinkrail/extension-api/installed",
+	);
+});
 
 test.each([
 	["src/web.ts", "./server"],
@@ -558,5 +620,227 @@ test("locales is a leaf every UI surface and the host may import", () => {
 	write(root, "packages/locales/src/b.ts", 'import "@thinkrail/contracts";');
 	expect(moduleBoundaryViolations(root)).toEqual([
 		'packages/locales/src/b.ts: import "@thinkrail/contracts" creates forbidden packages/locales -> packages/contracts edge',
+	]);
+});
+
+function publishedSdkFixture(): string {
+	const root = sdkFixture();
+	for (const [moduleRoot, name, dependencies] of [
+		["packages/resource-renderers", "@thinkrail/resource-renderers", ["@thinkrail/ui"]],
+		[
+			"packages/extension-sdk",
+			"@thinkrail/extension-sdk",
+			["@thinkrail/extension-api", "@thinkrail/ui", "@thinkrail/resource-renderers"],
+		],
+		[
+			"extension-examples/sample",
+			"@thinkrail/example-extension-sample",
+			["@thinkrail/extension-sdk"],
+		],
+		["apps/website", "@thinkrail/website", []],
+	] as const) {
+		write(
+			root,
+			`${moduleRoot}/package.json`,
+			JSON.stringify({
+				name,
+				...(moduleRoot === "packages/extension-sdk"
+					? {
+							exports: Object.fromEntries(
+								[
+									"./server",
+									"./web",
+									"./resources",
+									"./ui/button",
+									"./shared-modules.json",
+									"./theme.css",
+								].map((key) => [key, `./dist/${key}.js`]),
+							),
+						}
+					: {}),
+				devDependencies: Object.fromEntries(dependencies.map((dep) => [dep, "workspace:*"])),
+			}),
+		);
+	}
+	write(
+		root,
+		"packages/extension-sdk/src/types/ui/button.ts",
+		'export * from "@thinkrail/ui/button";',
+	);
+	write(
+		root,
+		"packages/extension-sdk/src/types/resources.ts",
+		'export type { ResourceScope } from "@thinkrail/resource-renderers";',
+	);
+	write(
+		root,
+		"packages/extension-sdk/tools/sources.ts",
+		'import "@thinkrail/extension-api/web"; import "@thinkrail/ui/utils";',
+	);
+	write(
+		root,
+		"packages/extension-sdk/src/server.ts",
+		'import type { ExtensionFactory } from "@earendil-works/pi-coding-agent"; import "./shared";',
+	);
+	write(
+		root,
+		"extension-examples/sample/web/index.tsx",
+		'import "@thinkrail/extension-sdk/web"; import "@thinkrail/extension-sdk/ui/button"; import "@thinkrail/extension-sdk/resources"; import "react"; import "./card";',
+	);
+	write(
+		root,
+		"extension-examples/sample/server/index.ts",
+		'import "@thinkrail/extension-sdk/server"; import { Type } from "typebox"; import type { ExtensionAPI } from "@earendil-works/pi-coding-agent"; import "./math";',
+	);
+	write(
+		root,
+		"extension-examples/sample/test/build.test.ts",
+		'import "@thinkrail/extension-sdk/server"; import "@thinkrail/extension-sdk/web";',
+	);
+	return root;
+}
+
+test("accepts the published SDK's generation edges and a sample using only its public entries", () => {
+	expect(moduleBoundaryViolations(publishedSdkFixture())).toEqual([]);
+});
+
+test.each([
+	["apps/web/src/leak.ts", "@thinkrail/extension-sdk/web", "apps/web -> packages/extension-sdk"],
+	[
+		"packages/server/src/leak.ts",
+		"@thinkrail/extension-sdk/server",
+		"packages/server -> packages/extension-sdk",
+	],
+	[
+		"apps/website/src/leak.ts",
+		"@thinkrail/extension-sdk/web",
+		"apps/website -> packages/extension-sdk",
+	],
+	[
+		"apps/web/src/leak.ts",
+		"@thinkrail/example-extension-sample/web/index",
+		"apps/web -> extension-examples/sample",
+	],
+	[
+		"packages/server/src/leak.ts",
+		"../../../extension-examples/sample/server/index",
+		"packages/server -> extension-examples/sample",
+	],
+	[
+		"thinkrail-extensions/future/web/leak.ts",
+		"@thinkrail/extension-sdk/ui/button",
+		"thinkrail-extensions/future -> packages/extension-sdk",
+	],
+])("%s cannot import %s", (file, specifier, edge) => {
+	const root = publishedSdkFixture();
+	write(root, file, `import ${JSON.stringify(specifier)};`);
+	expect(moduleBoundaryViolations(root)).toEqual([
+		`${file}: import ${JSON.stringify(specifier)} creates forbidden ${edge} edge`,
+	]);
+});
+
+test("rejects manifest edges onto the SDK and the samples", () => {
+	const root = publishedSdkFixture();
+	write(
+		root,
+		"apps/website/package.json",
+		JSON.stringify({
+			name: "@thinkrail/website",
+			dependencies: {
+				"@thinkrail/extension-sdk": "workspace:*",
+				"@thinkrail/example-extension-sample": "workspace:*",
+			},
+		}),
+	);
+	expect(moduleBoundaryViolations(root)).toEqual([
+		"apps/website/package.json: dependencies.@thinkrail/example-extension-sample creates forbidden apps/website -> extension-examples/sample edge",
+		"apps/website/package.json: dependencies.@thinkrail/extension-sdk creates forbidden apps/website -> packages/extension-sdk edge",
+	]);
+});
+
+test.each([
+	[
+		"web/leak.ts",
+		"@thinkrail/ui/button",
+		"creates forbidden extension-examples/sample -> packages/ui edge",
+	],
+	[
+		"web/leak.ts",
+		"@thinkrail/extension-api/web",
+		"creates forbidden extension-examples/sample -> packages/extension-api edge",
+	],
+	[
+		"web/leak.ts",
+		"@thinkrail/server",
+		"creates forbidden extension-examples/sample -> packages/server edge",
+	],
+	["web/leak.ts", "@thinkrail/extension-sdk/src/builder/bundle", "may use only"],
+	["web/leak.ts", "../../../packages/extension-sdk/src/shared", "may use only"],
+	["web/leak.ts", "@thinkrail/extension-sdk/server", "may use only"],
+	["web/leak.ts", "@thinkrail/extension-sdk/shared-modules.json", "may use only"],
+	[
+		"server/leak.ts",
+		"@thinkrail/extension-sdk/web",
+		"may use only @thinkrail/extension-sdk/server",
+	],
+	["web/leak.ts", "../server/index", "crosses extension web/server source halves"],
+	["server/leak.ts", "../web/index", "crosses extension web/server source halves"],
+	[
+		"web/leak.ts",
+		"@earendil-works/pi-ai",
+		"creates forbidden pi value import in browser-safe sources",
+	],
+])("a sample's %s cannot import %s", (file, specifier, reason) => {
+	const root = publishedSdkFixture();
+	write(root, `extension-examples/sample/${file}`, `import ${JSON.stringify(specifier)};`);
+	const violations = moduleBoundaryViolations(root);
+	expect(violations).toHaveLength(1);
+	expect(violations[0]).toStartWith(
+		`extension-examples/sample/${file}: import ${JSON.stringify(specifier)}`,
+	);
+	expect(violations[0]).toContain(reason);
+});
+
+test.each([
+	[
+		"src/builder/bundle.ts",
+		"@thinkrail/ui/button",
+		"creates forbidden packages/extension-sdk -> packages/ui edge",
+	],
+	[
+		"src/cli.ts",
+		"@thinkrail/extension-api/web",
+		"creates forbidden packages/extension-sdk -> packages/extension-api edge",
+	],
+	[
+		"bin/launcher.js",
+		"@thinkrail/resource-renderers",
+		"creates forbidden packages/extension-sdk -> packages/resource-renderers edge",
+	],
+	[
+		"tools/build.ts",
+		"@thinkrail/server",
+		"creates forbidden packages/extension-sdk -> packages/server edge",
+	],
+	[
+		"src/types/web.ts",
+		"@thinkrail/shared",
+		"creates forbidden packages/extension-sdk -> packages/shared edge",
+	],
+	[
+		"src/server.ts",
+		"@earendil-works/pi-coding-agent",
+		"creates forbidden pi value import in browser-safe sources",
+	],
+	[
+		"tools/build.ts",
+		"@earendil-works/pi-ai",
+		"creates forbidden pi value import in browser-safe sources",
+	],
+])("the SDK's %s cannot import %s", (file, specifier, reason) => {
+	const root = publishedSdkFixture();
+	write(root, `packages/extension-sdk/${file}`, `import ${JSON.stringify(specifier)};`);
+	expect(moduleBoundaryViolations(root)).toEqual([
+		`packages/extension-sdk/${file}: import ${JSON.stringify(specifier)} ${reason}`,
 	]);
 });

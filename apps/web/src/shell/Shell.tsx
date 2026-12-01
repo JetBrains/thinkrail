@@ -1,24 +1,40 @@
 import {
 	RiCircleLine as Circle,
 	RiCircleFill,
+	RiSearchLine,
 	RiSettings3Line as Settings,
 } from "@remixicon/react";
 import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
 import { IconButton } from "@thinkrail/ui/button";
+import { LocalKeymapProvider } from "@thinkrail/ui/local-keys";
 import { useEffect, useState } from "react";
+import { useContinuations } from "../chat/continuations";
+import { REVIEW_PULL_REQUEST_PROMPT } from "../chat/pullRequestArguments";
+import { openFindInFiles } from "../findInFiles";
+import {
+	applyFontPreference,
+	DEFAULT_FONT_PREFERENCE,
+	installUserFonts,
+	writeFontsHint,
+} from "../fonts";
 import { NotificationPermissionPrompt, useAttentionNotifications } from "../notifications";
 import { AnalyticsConsentDialog } from "../panels/AnalyticsConsentDialog";
-import { InterviewPromptDialog } from "../panels/InterviewPromptDialog";
+import { canStartProjectlessChat } from "../panels/chatActions";
 import { NewWorkspaceDialog } from "../panels/NewWorkspaceDialog";
 import { SettingsDialog } from "../panels/SettingsDialog";
+import { SurveyInvitationDialog } from "../panels/SurveyInvitationDialog";
+import { SurveyWindow } from "../panels/SurveyWindow";
 import { Toaster } from "../panels/Toaster";
 import { useBranchStatus } from "../panels/useBranchStatus";
+import { useCreationChatHandoff, WorkspaceCreationView } from "../panels/WorkspaceCreation";
 import {
+	isChatWorkspace,
 	SettingsSection,
 	selectActiveWorkspace,
 	selectAnalyticsConsentPromptOpen,
 	selectContextProject,
+	selectContextRepoProject,
 	selectOnboardingActive,
 	useAppStore,
 } from "../store";
@@ -32,25 +48,49 @@ import {
 } from "../themes";
 import {
 	type ConnectionStatus,
+	hostUrl,
 	runHostUpdate,
+	supportsFonts,
 	supportsHostUpdateRun,
 	supportsUserThemes,
 } from "../transport";
 import { UpdateInstallSurfaces, UpdateReadyButton, UpdateSettings, useUpdates } from "../updates";
 import { AppShortcuts } from "./AppShortcuts";
 import { BrandLogo } from "./BrandLogo";
+import {
+	closeActiveItem,
+	focusCenterGroup,
+	focusChatComposer,
+	focusProjects,
+	focusTerminal,
+	showFiles,
+	toggleAllPanels,
+	toggleBottomPanel,
+	toggleLeftSide,
+	toggleRightSide,
+} from "./chordActions";
+import { ExtensionOverlays } from "./ExtensionOverlays";
+import { installEscapeLeavesField } from "./escapeLeavesField";
+import { FindInFilesHost } from "./FindInFilesHost";
+import { installFocusRecovery } from "./focusRecovery";
 import { JbcentralQuotaTopbar } from "./JbcentralQuotaTopbar";
+import { KeyboardSettings, useShortcutSearchEntries } from "./KeyboardSettings";
+import { useKeybindingLabel, useLocalKeymap } from "./keybindingState";
 import { LayoutSettings } from "./LayoutSettings";
 import { useLocalLayoutState } from "./layoutState";
 import { LocationBar } from "./locationBar";
 import { NativeWindowControls } from "./NativeWindowControls";
 import { PROJECT_HOME_PROJECTS_REGION_ID, ProjectHome } from "./ProjectHome";
-import { SessionSwitcher } from "./SessionSwitcher";
-import { readSettingsShortcutLabel } from "./useAppShortcuts";
+import { RecentSwitcherHost, recentSwitcher } from "./RecentSwitcherHost";
+import { installRegionTracker, pressRegionKey } from "./regions";
+import { SearchPaletteHost } from "./SearchPaletteHost";
+import { ShortcutsDialogHost } from "./ShortcutsDialog";
+import { hasNativeShortcuts, readSettingsShortcutLabel } from "./useAppShortcuts";
 import { useCollapsibleRegion } from "./useCollapsibleRegion";
 import { useGlobalHotkeys } from "./useGlobalHotkeys";
 import { useNativeWindowControls } from "./useNativeWindowControls";
 import { WorkspaceWorkbench } from "./WorkspaceWorkbench";
+import { runActiveTabAction } from "./workbenchCommands";
 
 const STATUS_LABEL = {
 	connected: "shell.connection.connected",
@@ -65,9 +105,18 @@ const STATUS_DOT: Record<ConnectionStatus, string> = {
 };
 
 export function Shell() {
+	return (
+		<LocalKeymapProvider value={useLocalKeymap()}>
+			<ShellLayout />
+		</LocalKeymapProvider>
+	);
+}
+
+function ShellLayout() {
 	const t = useT();
 	useLocalLayoutState();
 	useAttentionNotifications();
+	useContinuations();
 	const status = useAppStore((s) => s.status);
 	const analyticsConsentOpen = useAppStore(selectAnalyticsConsentPromptOpen);
 	const onboardingActive = useAppStore(selectOnboardingActive);
@@ -75,23 +124,46 @@ export function Shell() {
 	const activeWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
 	const activeWorkspace = useAppStore(selectActiveWorkspace);
 	const contextProject = useAppStore(selectContextProject);
+	const contextRepoProject = useAppStore(selectContextRepoProject);
+	const activeChat = activeWorkspace !== null && isChatWorkspace(activeWorkspace);
 	const {
 		review: openReview,
 		url: openReviewUrl,
 		status: branchStatus,
 		noteOpenReview,
 		refreshBranchStatus,
-	} = useBranchStatus(activeWorkspace, status, { pollChecks: true });
+	} = useBranchStatus(activeChat ? null : activeWorkspace, status, { pollChecks: true });
 	const locationReview =
 		openReview && openReviewUrl ? { ...openReview, url: openReviewUrl } : openReview;
 	const hasActiveWorkspace = activeWorkspaceId != null;
 	const protocolVersion = useAppStore((s) => s.protocolVersion);
 	const updates = useUpdates(supportsHostUpdateRun(protocolVersion) ? runHostUpdate : null);
 	const windowControls = useNativeWindowControls();
-	const [newWorkspaceProjectId, setNewWorkspaceProjectId] = useState<string | null>(null);
-	const sessionSwitcherOpen = useAppStore((s) => s.sessionSwitcherOpen);
+	const [newWorkspace, setNewWorkspace] = useState<{
+		projectId: string | null;
+		initialPrompt?: string;
+	} | null>(null);
+	const activeCreation = useAppStore((s) =>
+		s.activeCreationId ? s.workspaceCreations[s.activeCreationId] : undefined,
+	);
+	const workspaceRetryDraft = useAppStore((s) => s.workspaceRetryDraft);
+	useCreationChatHandoff();
+	const canStartChat = useAppStore(canStartProjectlessChat);
+	const openNewWork = (initialPrompt?: string): boolean => {
+		if (!contextRepoProject && !canStartChat) return false;
+		if (newWorkspace !== null || workspaceRetryDraft !== null) return false;
+		setNewWorkspace({
+			projectId: contextRepoProject?.id ?? null,
+			...(initialPrompt === undefined ? {} : { initialPrompt }),
+		});
+		return true;
+	};
 
 	const homeProjects = useCollapsibleRegion<HTMLDivElement>(PROJECT_HOME_PROJECTS_REGION_ID);
+	const searchShortcut = useKeybindingLabel("search.open");
+	const [nativeShortcuts] = useState(hasNativeShortcuts);
+	const newWorkspaceShortcut = useKeybindingLabel("workspace.new", { browser: !nativeShortcuts });
+	const shortcutEntries = useShortcutSearchEntries(nativeShortcuts);
 
 	const [themeHint] = useState(readThemeHint);
 	const [settingsShortcut] = useState(readSettingsShortcutLabel);
@@ -121,45 +193,75 @@ export function Shell() {
 		userThemes,
 		userThemesUnsupported,
 	]);
+	const interfaceFont = useAppStore((s) => s.interfaceFont);
+	const codeFont = useAppStore((s) => s.codeFont);
+	const codeFontSize = useAppStore((s) => s.codeFontSize);
+	const codeLigatures = useAppStore((s) => s.codeLigatures);
+	const fontWeightOffset = useAppStore((s) => s.fontWeightOffset);
+	const userFonts = useAppStore((s) => s.userFonts);
+	const fontsSupported = supportsFonts(protocolVersion);
+	useEffect(() => {
+		if (welcomeGeneration === 0) return;
+		if (!fontsSupported) {
+			installUserFonts([]);
+			applyFontPreference(DEFAULT_FONT_PREFERENCE);
+			writeFontsHint(DEFAULT_FONT_PREFERENCE, []);
+			return;
+		}
+		const preference = { interfaceFont, codeFont, codeFontSize, codeLigatures, fontWeightOffset };
+		if (userFonts) installUserFonts(userFonts.files, hostUrl);
+		applyFontPreference(preference);
+		if (userFonts) writeFontsHint(preference, userFonts.files);
+	}, [
+		welcomeGeneration,
+		fontsSupported,
+		interfaceFont,
+		codeFont,
+		codeFontSize,
+		codeLigatures,
+		fontWeightOffset,
+		userFonts,
+	]);
+	useEffect(installRegionTracker, []);
+	useEffect(installFocusRecovery, []);
+	useEffect(installEscapeLeavesField, []);
 	useGlobalHotkeys({
-		onProjects: hasActiveWorkspace
-			? () => {
-					if (!activeWorkspaceId) return;
-					useAppStore.getState().enqueueLayoutIntent({
-						kind: "toggle-side",
-						workspaceId: activeWorkspaceId,
-						side: "left",
-					});
-				}
-			: homeProjects.toggle,
+		onProjects: () => toggleLeftSide(homeProjects.toggle),
 		...(hasActiveWorkspace
 			? {
-					onWorkspace: () => {
-						if (!activeWorkspaceId) return;
-						useAppStore.getState().enqueueLayoutIntent({
-							kind: "toggle-side",
-							workspaceId: activeWorkspaceId,
-							side: "right",
-						});
-					},
-					onBottom: () => {
-						if (!activeWorkspaceId) return;
-						useAppStore.getState().enqueueLayoutIntent({
-							kind: "toggle-bottom",
-							workspaceId: activeWorkspaceId,
-						});
-					},
+					onWorkspace: toggleRightSide,
+					onBottom: toggleBottomPanel,
+					onAllPanels: toggleAllPanels,
+					onFocusGroup: focusCenterGroup,
+					onTerminal: focusTerminal,
+					onFiles: () => showFiles("all"),
+					...(activeChat ? {} : { onChanges: () => showFiles("changed") }),
+					onSplitRight: runActiveTabAction,
+					onMoveTab: runActiveTabAction,
 				}
 			: {}),
-		...(contextProject
-			? { onNewWorkspace: () => setNewWorkspaceProjectId(contextProject.id) }
-			: {}),
-		onSessionSwitcher: () => useAppStore.getState().toggleSessionSwitcher(),
+		onCloseTab: closeActiveItem,
+		...(contextRepoProject || canStartChat ? { onNewWorkspace: () => void openNewWork() } : {}),
+		onSearch: () => useAppStore.getState().openSearch(),
+		onShortcuts: () => useAppStore.getState().openShortcuts(),
+		onFindInFiles: openFindInFiles,
+		onNextRegion: () => pressRegionKey(1),
+		onPreviousRegion: () => pressRegionKey(-1),
+		onComposer: focusChatComposer,
+		onFocusProjects: () => focusProjects(homeProjects.toggle),
+		onRecentWorkspace: (binding, event) =>
+			recentSwitcher.start(binding === "workspace.recentPrevious" ? -1 : 1, {
+				ctrl: event.ctrlKey,
+				meta: event.metaKey,
+				alt: event.altKey,
+			}),
 	});
 	return (
 		<div data-testid="shell" className="grid h-full grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr]">
 			<header
 				data-testid="topbar"
+				data-region="topbar"
+				data-region-kind="topbar"
 				className="relative window-drag flex h-topbar-row min-w-0 select-none items-center border-b border-border-default bg-container-header-bg px-16"
 			>
 				<div
@@ -177,7 +279,8 @@ export function Shell() {
 							branchStatus={branchStatus}
 							noteOpenReview={noteOpenReview}
 							refreshBranchStatus={refreshBranchStatus}
-							onNewWorkspace={() => setNewWorkspaceProjectId(contextProject.id)}
+							newWorkspaceShortcut={newWorkspaceShortcut}
+							onNewWorkspace={() => openNewWork()}
 						/>
 					) : null}
 				</div>
@@ -191,6 +294,19 @@ export function Shell() {
 							onOpen={() => useAppStore.getState().openSettings(SettingsSection.Updates)}
 						/>
 					) : null}
+					<IconButton
+						variant="ghost"
+						size="m"
+						icon={RiSearchLine}
+						label={t("shell.search.open")}
+						tooltip={
+							searchShortcut
+								? t("shell.search.openWithShortcut", { shortcut: searchShortcut })
+								: t("shell.search.open")
+						}
+						data-testid="open-search"
+						onClick={() => useAppStore.getState().openSearch()}
+					/>
 					<JbcentralQuotaTopbar />
 					<span
 						data-testid="connection-status"
@@ -236,14 +352,28 @@ export function Shell() {
 				) : null}
 				<SettingsDialog
 					layoutSettings={<LayoutSettings />}
+					keyboardSettings={<KeyboardSettings />}
+					searchEntries={shortcutEntries}
 					updateSettings={updates ? <UpdateSettings updates={updates} /> : undefined}
 				/>
-				{newWorkspaceProjectId !== null ? (
+				{newWorkspace !== null ? (
 					<NewWorkspaceDialog
 						open
-						projectId={newWorkspaceProjectId}
+						projectId={newWorkspace.projectId}
+						{...(newWorkspace.initialPrompt === undefined
+							? {}
+							: { initialPrompt: newWorkspace.initialPrompt })}
 						onOpenChange={(isOpen) => {
-							if (!isOpen) setNewWorkspaceProjectId(null);
+							if (!isOpen) setNewWorkspace(null);
+						}}
+					/>
+				) : workspaceRetryDraft !== null ? (
+					<NewWorkspaceDialog
+						open
+						projectId={workspaceRetryDraft.projectId}
+						retryDraft={workspaceRetryDraft}
+						onOpenChange={(isOpen) => {
+							if (!isOpen) useAppStore.getState().clearWorkspaceRetry();
 						}}
 					/>
 				) : null}
@@ -253,25 +383,31 @@ export function Shell() {
 					<WorkspaceWorkbench workspaceId={activeWorkspaceId} />
 				</div>
 			) : (
-				<ProjectHome projects={homeProjects} />
+				<ProjectHome
+					projects={homeProjects}
+					{...(activeCreation ? { main: <WorkspaceCreationView creation={activeCreation} /> } : {})}
+				/>
 			)}
 			{onboardingActive ? null : analyticsConsentOpen ? (
 				<AnalyticsConsentDialog />
 			) : (
-				<InterviewPromptDialog />
+				<SurveyInvitationDialog />
 			)}
-			<SessionSwitcher
-				open={sessionSwitcherOpen}
-				onOpenChange={(open) => {
-					const store = useAppStore.getState();
-					if (open) store.openSessionSwitcher();
-					else store.closeSessionSwitcher();
-				}}
+			<SurveyWindow />
+			<SearchPaletteHost
+				onNewWorkspace={(_projectId, initialPrompt) => openNewWork(initialPrompt)}
+				onReviewPullRequest={() => openNewWork(REVIEW_PULL_REQUEST_PROMPT)}
+				onToggleProjectsHome={homeProjects.toggle}
+				hasUpdateSettings={updates !== null}
 			/>
+			<FindInFilesHost />
+			<RecentSwitcherHost />
+			<ShortcutsDialogHost />
 			<NotificationPermissionPrompt />
 			<Toaster />
 			<UpdateInstallSurfaces updates={updates} />
 			<AppShortcuts />
+			<ExtensionOverlays />
 		</div>
 	);
 }

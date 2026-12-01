@@ -20,7 +20,7 @@ bundled into `apps/web`. Exposed through explicit subpath exports, not a barrel.
   brand icon set both launchers ship (`assets/` and its generator, `scripts/generate-icons.ts`).
 - **Public surface:** `@thinkrail/shared/shellEnv` → `resolveShellEnv()`, `repairShellEnv()`, `mergePath()`,
   `loginShellImports()`, `parseLoginShellEnv()`, `LOGIN_ENV_MARKER`, `localeRepair()`, `launchEnvKeys()`;
-  `@thinkrail/shared/freePort` → `findFreePort()`, `isPortFree()`;
+  `@thinkrail/shared/freePort` → `findFreePort()`, `isPortFree()`, `parsePort()`;
   `@thinkrail/shared/startupMark` → the static recursive wordmark plus the pure responsive/ANSI renderer
   and interactive-output gate used by every launcher;
   `@thinkrail/shared/version` → the baked `{ version, channel, commit }` release identity shared by CLI,
@@ -29,8 +29,17 @@ bundled into `apps/web`. Exposed through explicit subpath exports, not a barrel.
   launchers stamp on their executables, `windowsProductName()`, the per-channel product name alone, and
   `windowsIconPath`, the ICO they embed;
   `@thinkrail/shared/paths` → the worktree-relative path conventions (`WORKSPACE_INTERNAL_DIR`,
-  `WORKSPACE_CONTEXT_DIR`, `WORKSPACE_TODOS_DIR`);
+  `WORKSPACE_CONTEXT_DIR`, `WORKSPACE_TODOS_DIR`, `DELETE_CLAIM_PREFIX`);
+  `@thinkrail/shared/artifactsDir` → `seedArtifactsDir(root)`, the one way anything in the host creates the
+  artifacts folder: each path part is created non-recursively and must be a real directory (a link is
+  refused, never followed), and the self-ignoring `*` `.gitignore` is written only when absent
+  (exclusive create). `workspaces` seeds at session start, `artifacts` before a restore and before a
+paste into the folder, and extensions
+  through `WorkspaceFiles.ensureArtifactsDir` before saving — so recreating a folder someone cleaned never
+  leaves files git would stage;
   `@thinkrail/shared/codedError` → `CodedError` + `errorCodeOf()`;
+  `@thinkrail/shared/packageInstallError` → `packageInstallError()`;
+  `@thinkrail/shared/stripAnsi` → `stripAnsi()`, `plainText()`;
   `@thinkrail/shared/toolHomes` → `toolHomeEnv(home)`, the environment that points every agent tool's
   config home (Claude Code, Codex, Gemini, Copilot, Kimi, Grok) under one sandbox home and clears the
   overrides that would reach outside it — the single list every hermetic host spawner (e2e, workflow
@@ -43,13 +52,24 @@ bundled into `apps/web`. Exposed through explicit subpath exports, not a barrel.
   probing; the minimum supported version and the global opaque PI-extension path; a one-directional auth
   verdict; an artifact-location watcher; `add pi` / `remove pi` / `login` / `update --install` actions; and
   the per-OS official install plan. It never edits PI model or credential configuration.
-- **/spawn** — `spawnSyncCaptured()` (sync capture → `{ launched, exitCode, stdout, stderr }`),
+- **/spawn** — `spawnSyncCaptured()` (sync capture → `{ launched, exitCode, timedOut, stdout, stderr }`;
+  `timeoutMs` runs the child in its own process group (POSIX), sends the child `SIGTERM` at the deadline
+  and, once it exits, `SIGKILL`s the whole group, so grandchildren holding a hang (a hook, an ssh helper)
+  die with it; `SIGTERM` first lets git remove its `.lock` files, which a `SIGKILL` would leave behind and
+  so lock the repo for every later write; a direct child that ignores `SIGTERM` is not bounded; it sets
+  `timedOut`, so a caller can name a hang rather than read it as an ordinary nonzero exit. A child in its
+  own group misses the terminal's Ctrl-C, and the blocked host cannot run its `SIGINT` handler until the
+  child exits, so when the host has a controlling terminal a small `/bin/sh` supervisor stays in the
+  host's group, starts the command in a new group (`setsid`, else `set -m`) and turns Ctrl-C, a terminal
+  hang-up or a quit into a group `SIGTERM`, so closing the terminal never orphans a hung command. Without a terminal the child is spawned detached directly, so the desktop host pays
+  no extra fork),
   `spawnSyncCapturedBytes()` (the same launch and exit semantics with **`stdout` left as bytes**, for a
   caller reading binary child output the UTF-8 decoder would replace — stderr stays decoded text, since a
   diagnostic is only ever read as text) and
   `spawnDetached()` (fire-and-forget `unref`) over `Bun.spawnSync` / `Bun.spawn`, always
-  `windowsHide: true`. Bun 1.4.0 maps that option to libuv `UV_PROCESS_WINDOWS_HIDE`; the seam prevents
-  background console spawns from omitting it. The two bespoke bounded runners (`server/subprocess`
+  `windowsHide: true` except where a `spawnDetached` caller passes `windowsHide: false` to launch a GUI
+  app whose own window is the point (the file-manager reveal). Bun 1.4.0 maps that option to libuv
+  `UV_PROCESS_WINDOWS_HIDE`; the seam prevents background console spawns from omitting it. The two bespoke bounded runners (`server/subprocess`
   `runBounded`, `jbcentral`'s version/quota runner) set it directly.
 - **Allowed deps:** Bun/Node runtime (`@types/bun`); `contracts` **types** (`JbcentralInstall`, the wire shape `jbcentralInstall`
   returns — kept in the wire so the server can carry it to the card verbatim); the icon generator's
@@ -92,7 +112,8 @@ bundled into `apps/web`. Exposed through explicit subpath exports, not a barrel.
   terminals copy it (`server/src/terminal`), and so does the in-process agent's own bash.
 - **/freePort** — `findFreePort(preferred, host?)`: the first free port at or above `preferred`, so a
   host can pick an open port instead of colliding with one already running. `isPortFree(port, host?)`:
-  the underlying single-port check.
+  the underlying single-port check. `parsePort(value)`: strict port parse (plain decimal digits, 0-65535, else `undefined`), so an empty,
+  `0x10`, `1e3` or out-of-range `THINKRAIL_PORT` is ignored instead of becoming port 0 or `NaN`.
 - **/startupMark** — the launchers' one boot signature: a committed 42×20 `TR` silhouette built from a
   cyclic `THINKRAIL·` field, composed with the product identity, a caller-supplied honest status, and its
   resolved endpoint. At 72+ columns it is a right-hand lockup; from 42–71 it stacks, and below 42 it uses
@@ -114,7 +135,13 @@ bundled into `apps/web`. Exposed through explicit subpath exports, not a barrel.
   takes the four numeric parts Windows requires: `X.Y.Z` plus the prerelease's trailing number
   (`0.3.0-nightly.6` → `0.3.0.6`), else `.0`. An unknown channel or a part above 65535 throws, so a
   release build fails rather than ship wrong properties. The CLI compile, the desktop `postBuild` and
-  both Windows smokes (CLI and desktop) derive from it, so they cannot disagree.
+  both Windows smokes (CLI and desktop) derive from it, so they cannot disagree. The mapping is lossy
+  by design: a stable `0.3.0.0` sorts below the nightlies `0.3.0.N` that preceded it, since four numbers
+  cannot say "pre-release". That order is never compared: stable and nightly are separate installs that
+  never replace each other's files, no MSI versioning is involved, each channel's own sequence is
+  monotonic, and the product name already tells the channels apart. Encodings that force the order
+  (`.65535` for stable, nightlies under the previous patch) only misreport the version, so they are
+  rejected.
 - **/assets** — the native icon set: the hand-authored `icon.svg` and the rasters generated from it.
   Never hand-edit a raster; regenerate them with `bun run --cwd packages/shared generate-icons`
   (`@resvg/resvg-js` rasterizes straight from the vector, `resedit` packs the ICO). The outputs are the
@@ -129,11 +156,25 @@ bundled into `apps/web`. Exposed through explicit subpath exports, not a barrel.
     11 taskbar's 24 px frame and read as blurry there.
   - **Frame order.** Frames are ordered largest first, because Bun's compiler keeps a named icon group
     that maps only icon #1 (oven-sh/bun#32428, [[module-cli]]).
+- **/stripAnsi** — `stripAnsi(text)` + `plainText(value)`: the host's plain-text strip for extension
+  display strings and session titles. A complete CSI, OSC, DCS, SOS, PM, APC, or two-byte escape (7-bit or
+  8-bit C1) is removed; a sequence with no final byte loses only its control byte, so the rest stays
+  readable. Text that merely looks like a code is unchanged; `plainText` maps a non-string to `""`. Built-ins do not fit: `util.stripVTControlCharacters`
+  leaves OSC tails, `Bun.stripANSI` is missing under Node, and pi-tui's `stripTerminalSequences` keeps DCS
+  strings. It lives here because `agent` and `history` both read session titles and neither may import the
+  other.
 - **/codedError** — `CodedError(code, message)` + `errorCodeOf(err)`: an error carrying a wire
   `WsErrorCode`, so a failure a client must react to *specifically* travels as a name rather than a string
   to pattern-match. It lives here because both ends of the seam need it and neither may import the other:
   the module that knows the failure throws it (today `server/src/git`, for a vanished commit scope) and the
   host's request handler reads it onto `WsResponse.errorCode`.
+- **/packageInstallError** — `packageInstallError(error)`: a failed package install as a `CodedError`
+  whose message is pi's text unchanged. npm's `E404` / "is not in this registry" in the captured output
+  is `PACKAGE_NOT_FOUND`; a network failure (`ENOTFOUND`, `EAI_AGAIN`, `ECONNREFUSED`, `ECONNRESET`,
+  `ETIMEDOUT`, `ENETUNREACH`, `EHOSTUNREACH`, "request to … failed") is `PACKAGE_REGISTRY_UNREACHABLE`;
+  anything else is `PACKAGE_INSTALL_FAILED`. It lives here because pi's install (`server/src/agent`) and
+  the installed-extension runtime (`server/src/extensions/installed`, which may not import `agent`) both
+  install packages.
 - **/removeTree** — `removeTree(path, options?)`: delete a tree that a child process ran from, and keep
   trying while the failure is one a short wait can resolve (`EBUSY`, `EMFILE`, `ENFILE`, `ENOTEMPTY`,
   `EPERM`, `EACCES`) — ten attempts with a linear 100 ms backoff by default. It exists because Windows
@@ -150,9 +191,12 @@ bundled into `apps/web`. Exposed through explicit subpath exports, not a barrel.
   consumers agree (today: `workspaces` *creates* the scratch dir and git *ignores* it):
   `WORKSPACE_INTERNAL_DIR` (`.thinkrail` — the repo-local host-managed dir, today holding the ephemeral
   scratch, the intended home for future host files like a cached spec index; **not** hidden from the file
-  tree), `WORKSPACE_CONTEXT_DIR` (its `context/` scratch dir for temp docs), and `WORKSPACE_TODOS_DIR`
-  (`context/todos/` — the chat TODO plans, one JSON per session, so they're ephemeral with the rest of
-  the scratch). The pi-free `pi-todos/core` can't import this package (it stays vanilla-`pi`-installable),
+  tree), `WORKSPACE_CONTEXT_DIR` (its `context/` folder — the workspace's artifacts: temp docs and
+  everything the agent produces for the user, kept until the user removes them, see
+  [[submodule-server-artifacts]]), and `WORKSPACE_TODOS_DIR` (`context/todos/` — the chat TODO plans, one
+  JSON per session; host state, not artifacts), and `DELETE_CLAIM_PREFIX` (`.thinkrail-delete-` — the name
+  `fs` gives an entry it has claimed for the trash, which the artifacts scan must not mistake for a
+  rename). The pi-free `pi-todos/core` can't import this package (it stays vanilla-`pi`-installable),
   so it keeps a local mirror of the todos path; this module is the host-side source of truth. Distinct
   from the *home* state dir `~/.thinkrail` (server `persistence`). (The `.gitignore` *body* the host seeds
   into the scratch dir — a lone `*` — is a one-off inlined at that call site, not a path, so it lives
@@ -328,3 +372,6 @@ bundled into `apps/web`. Exposed through explicit subpath exports, not a barrel.
   `SO_REUSEPORT`), so a bind-and-catch check is unreliable. A refused connection means free.
 - `findFreePort` scans upward from `preferred` (predictable: `24242 → 24243 → …`) and falls back to an
   OS-assigned ephemeral port if the whole scan range is taken.
+- Its answer is a snapshot: another process may bind the port before the caller does, and a later connect
+  probe of an ephemeral-range port can self-connect. Callers bind promptly; tests never re-probe the result
+  (that re-probe flaked under parallel package tests).

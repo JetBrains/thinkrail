@@ -1,7 +1,11 @@
 import type {
 	AppConfig,
+	AppSurvey,
+	ChatContinuation,
 	ComposerGrowthLimit,
+	ExtensionCatalogEntry,
 	ExtUiRequest,
+	FontChoice,
 	GitDiffScope,
 	HostPlatform,
 	HostUpdateNotice,
@@ -14,8 +18,11 @@ import type {
 	PiEvent,
 	Project,
 	ProviderStatusReport,
+	ProviderWarning,
 	RefreshedModels,
+	ResourceKind,
 	ResourceMeta,
+	ResourceRecord,
 	ReviewChangedPayload,
 	ReviewSnapshot,
 	SessionEventPayload,
@@ -27,6 +34,7 @@ import type {
 	SessionSummary,
 	SlashCommandInfo,
 	SpecGraphNode,
+	SpeechStatus,
 	SystemThemePair,
 	TerminalTabInfo,
 	TerminalWindowsShell,
@@ -34,26 +42,41 @@ import type {
 	ThemeMode,
 	ThinkingLevel,
 	TurnChangeSet,
-	UserMessage,
+	UserFontsSnapshot,
 	UserThemesSnapshot,
 	WireModel,
 	Workspace,
+	WorkspaceArtifactsSnapshot,
+	WorkspaceCreation,
+	WorkspaceCreationRemoved,
 	WorkspaceFsChangedPayload,
+	WorkspaceKickoff,
 } from "@thinkrail/contracts";
 import {
 	canMarkCompletionUnread,
+	compareProjectRank,
 	customMessageText,
 	DEFAULT_CONFIG,
+	type ExtensionSettingValues,
 	isBackgroundCommandCompletionMessage,
+	isChatHandoffMessage,
+	isContinueInWorkspaceRequestMessage,
 	isControlMessage,
 	isLineWidth,
 	isLocalePreference,
+	isProjectsFolder,
+	isPullRequestFilter,
+	isQuestionPanelHeight,
+	isReviewAutoFixRounds,
 	isSettleIdleDays,
 	isSubagentCompletionMessage,
 	isSubagentMaxConcurrent,
 	isTerminalWindowsShell,
 	isTodoReviewFixMessage,
+	type KeybindingOverrides,
+	normalizeFontSettings,
 	normalizeThemePreference,
+	type PullRequestFilter,
 	readToolResponseMessage,
 	sameModel,
 } from "@thinkrail/contracts";
@@ -79,8 +102,10 @@ import {
 	type LayoutAttention,
 	layoutResourceIdentity,
 	matchesSkillInvocationCommand,
+	nullProto,
 	parseSkillInvocation,
 	randomId,
+	randomUuid,
 	readLayoutNavigationClock,
 	shallowEqualArrays,
 	tupleKey,
@@ -95,9 +120,11 @@ import type {
 } from "../shell/layout";
 import type { ConnectionStatus } from "../transport";
 import {
+	appendOlderResources,
 	type ChatResourceRead,
 	type ChatResourceScope,
 	type ChatResourceSnapshots,
+	carryOlderResources,
 	staleChatResources,
 } from "./chatResources";
 import {
@@ -108,8 +135,11 @@ import {
 	type McpWorkspaceProjection,
 	withoutMcpSession,
 } from "./mcp";
+import { newPromptImagesState, type PromptImagesState } from "./promptImageState";
 import {
+	artifactsWatermark,
 	type HistoryTarget,
+	isChatResourceConnectionCurrent,
 	isChatResourceReadCurrent,
 	isChatResourceScopeAlive,
 	isConnectedGeneration,
@@ -121,6 +151,7 @@ import {
 	selectFilesTreeView,
 	selectLayoutIdentityPlacement,
 	selectLayoutResourcePlacement,
+	selectRepoProjects,
 	selectSupportsMcp,
 	selectWorkspaceById,
 	selectWorkspaceNavTick,
@@ -131,15 +162,7 @@ import {
 	supportsWorkspaceSettling,
 } from "./selectors";
 
-export interface StreamingResponseMovement {
-	settle: number;
-	trigger: number;
-}
-
-export const DEFAULT_STREAMING_RESPONSE_MOVEMENT: StreamingResponseMovement = {
-	settle: 75,
-	trigger: 100,
-};
+export type ExtensionCatalogRead = ExtensionCatalogEntry[] | "loading" | "failed";
 
 export interface FileTab {
 	kind: "file";
@@ -152,6 +175,27 @@ export interface FileTab {
 	rendererId?: string;
 	viewState?: unknown;
 	loadedTick?: number;
+	reveal?: FileReveal;
+}
+export interface FileReveal {
+	line: number;
+	column?: number;
+	length?: number;
+	tick: number;
+}
+export interface FileClipboard {
+	workspaceId: string;
+	path: string;
+	cut?: true;
+}
+
+export type ArtifactsView = "outputs" | "smart" | "list" | "tree";
+
+export interface ArtifactsPreferences {
+	seen: Record<string, number>;
+	showIgnored: boolean;
+	view: ArtifactsView | null;
+	treeExpanded: Record<string, readonly string[]>;
 }
 export interface ChatTab {
 	kind: "chat";
@@ -202,6 +246,7 @@ export function isFileComparison<T extends { kind: string; before?: string | und
 	return tab.kind === "diff" && tab.before !== undefined;
 }
 export type ChangesLayout = "stacked" | "single";
+export type MarkdownOutlineSide = "left" | "right";
 type FilesMode = "all" | "changed";
 export type FilesScrollView = "all" | "changedList" | "changedTree";
 export interface FilesTreeView {
@@ -243,7 +288,17 @@ export interface PlanTab {
 	name: string;
 	sessionId: string;
 }
-export type EditorTab = FileTab | ChatTab | DocTab | DiffTab | ChangesTab | PlanTab;
+export interface ExtensionTab {
+	kind: "extension";
+	id: string;
+	workspaceId: string;
+	name: string;
+	extension: string;
+	panel: string;
+	titleKey: string;
+	params: Readonly<Record<string, string>>;
+}
+export type EditorTab = FileTab | ChatTab | DocTab | DiffTab | ChangesTab | PlanTab | ExtensionTab;
 
 export function chatTabId(workspaceId: string, sessionId: string): string {
 	return tupleKey("chat", workspaceId, sessionId);
@@ -315,6 +370,9 @@ export interface LocalLayoutStatePayload {
 	documentsByWorkspace: Record<string, WorkspaceLayoutDocument>;
 	attentionByWorkspace: Record<string, LayoutAttention>;
 	preferences: LocalLayoutPreferences;
+	panelsToRestore?: readonly LayoutAuxiliaryRegion[];
+	/** Extension tabs' saved views by workspace and tab identity, restored with the layout. */
+	panelViewsByWorkspace?: Record<string, Record<string, unknown>>;
 }
 
 export interface CenterNavigationStamp {
@@ -330,12 +388,22 @@ export interface RouteChatTarget {
 	validated: boolean;
 }
 
+export interface ComposerFocusRequest {
+	workspaceId: string;
+	sessionId: string | null;
+	navTick: number;
+	dismissHistory?: true;
+}
+
+export type TabOpenFocus = "content" | "none";
+
 export interface LayoutOpenOptions {
 	targetGroupId?: string;
 	activate?: boolean;
 	navigation?: CenterNavigationStamp | null;
 	countNavigation?: boolean;
 	claimPreview?: boolean;
+	focus?: TabOpenFocus;
 }
 
 export type LayoutIntent =
@@ -350,6 +418,7 @@ export type LayoutIntent =
 			claimPreview?: boolean;
 			navigation?: CenterNavigationStamp | null;
 			countNavigation?: boolean;
+			focus?: TabOpenFocus;
 	  }
 	| { id: string; kind: "close"; workspaceId: string; tabId: string }
 	| {
@@ -364,7 +433,7 @@ export type LayoutIntent =
 			navigation?: CenterNavigationStamp | null;
 			countNavigation?: boolean;
 	  }
-	| { id: string; kind: "reveal-tool"; workspaceId: string; tool: LayoutToolId }
+	| { id: string; kind: "reveal-tool"; workspaceId: string; tool: LayoutToolId; focus?: false }
 	| { id: string; kind: "remove-session"; workspaceId: string; sessionId: string }
 	| {
 			id: string;
@@ -382,7 +451,9 @@ export type LayoutIntent =
 	| { id: string; kind: "close-terminal"; workspaceId: string; tabKey: string }
 	| { id: string; kind: "select-terminal"; workspaceId: string; tabKey: string }
 	| { id: string; kind: "toggle-side"; workspaceId: string; side: "left" | "right" }
-	| { id: string; kind: "toggle-bottom"; workspaceId: string };
+	| { id: string; kind: "toggle-bottom"; workspaceId: string }
+	| { id: string; kind: "toggle-all-panels"; workspaceId: string }
+	| { id: string; kind: "hide-all-panels"; workspaceId: string };
 export type LayoutIntentInput = LayoutIntent extends infer Intent
 	? Intent extends { id: string }
 		? Omit<Intent, "id">
@@ -399,6 +470,7 @@ export const SettingsSection = {
 	LineWidth: "line-width",
 	Chat: "chat",
 	Layout: "layout",
+	Keyboard: "keyboard",
 	Updates: "updates",
 	Terminal: "terminal",
 	Workspaces: "workspaces",
@@ -409,8 +481,41 @@ export const SettingsSection = {
 	Feedback: "feedback",
 	Extensions: "extensions",
 	Environment: "environment",
+	Voice: "voice",
+	Artifacts: "artifacts",
+	Subagents: "subagents",
+	Text: "text",
 } as const;
 export type SettingsSection = (typeof SettingsSection)[keyof typeof SettingsSection];
+
+export const RETIRED_SETTINGS_SECTIONS: Readonly<
+	Partial<Record<SettingsSection, SettingsSection>>
+> = {
+	[SettingsSection.Artifacts]: SettingsSection.Layout,
+	[SettingsSection.LineWidth]: SettingsSection.Text,
+	[SettingsSection.Review]: SettingsSection.Models,
+};
+
+export const CLIENT_PREFERENCE_DEFAULTS = {
+	doubleShiftSearch: true,
+	markdownOutlineSide: "right",
+} as const satisfies {
+	doubleShiftSearch: boolean;
+	markdownOutlineSide: MarkdownOutlineSide;
+};
+
+export interface CreationChatHandoff {
+	workspaceId: string;
+	sessionId?: string;
+	kickoffError?: string;
+	sentPrompt?: { text: string; attachments: ChatAttachment[] };
+}
+
+export interface WorkspaceRetryDraft {
+	projectId: string;
+	baseRef: string;
+	kickoff?: WorkspaceKickoff;
+}
 
 export interface Toast {
 	id: string;
@@ -444,6 +549,10 @@ export interface ChatLocationRequest {
 	sessionId: string;
 	messageIndex: number;
 	anchorText: string;
+	/** Reveal this tool call's row; the message is the fallback when the chat does not show it. */
+	toolCallId?: string;
+	/** The message is the nearest shown ancestor of the requested entry; the chat says so. */
+	approximate?: boolean;
 	navigation?: CenterNavigationStamp | null;
 }
 
@@ -456,6 +565,17 @@ export interface MarkedUnread {
 	workspaceId: string;
 	completionId: string;
 	held: boolean;
+}
+
+export interface ChatReadingAnchor {
+	rowId: string;
+	offset: number;
+}
+
+export interface ComposerEdit {
+	id: string;
+	kind: "replace" | "paste";
+	text: string;
 }
 
 export interface SessionRuntime {
@@ -476,10 +596,15 @@ export interface SessionRuntime {
 	stats: SessionStats | null;
 	commands: SlashCommandInfo[];
 	draft: string;
+	composerEdit: ComposerEdit | null;
+	promptImages: PromptImagesState;
+	readingAnchor: ChatReadingAnchor | null;
+	composerFocusWonOver: string | null;
 	pendingExtUi: ExtUiDialogRequest | null;
 	extUiQueue: ExtUiDialogRequest[];
 	extUiStatus: Record<string, string>;
 	extUiWidget: Record<string, string[]>;
+	notice: ProviderWarning | null;
 	hostState: SessionState | null;
 }
 
@@ -507,10 +632,15 @@ function newRuntime(
 		stats: null,
 		commands: [],
 		draft: "",
+		composerEdit: null,
+		promptImages: newPromptImagesState(),
+		readingAnchor: null,
+		composerFocusWonOver: null,
 		pendingExtUi: null,
 		extUiQueue: [],
 		extUiStatus: {},
 		extUiWidget: {},
+		notice: null,
 		hostState: null,
 	};
 }
@@ -573,7 +703,7 @@ function settleCompactionTurn(
 ): ChatTurn[] {
 	const outcome = compactionOutcome(event);
 	const index = turns.findLastIndex((t) => t.kind === "compaction" && t.status === "running");
-	if (index < 0) return [...turns, { kind: "compaction", id: crypto.randomUUID(), ...outcome }];
+	if (index < 0) return [...turns, { kind: "compaction", id: randomUuid(), ...outcome }];
 	return turns.map((t, i) => (i === index ? { kind: "compaction", id: t.id, ...outcome } : t));
 }
 
@@ -618,7 +748,7 @@ function appendRetryTurn(
 			...rt.turns.filter((t) => !(t.kind === "retry" && t.source === source)),
 			{
 				kind: "retry",
-				id: crypto.randomUUID(),
+				id: randomUuid(),
 				source,
 				attempt: event.attempt,
 				maxAttempts: event.maxAttempts,
@@ -667,12 +797,12 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 			if (event.message.role === "assistant")
 				return {
 					...rt,
-					currentAssistantId: crypto.randomUUID(),
+					currentAssistantId: randomUuid(),
 					attemptAssistantId: null,
 					turns: clearTurnStreaming(rt.turns),
 				};
 			if (event.message.role === "user") {
-				const message = event.message as UserMessage;
+				const message = event.message;
 				const text = userText(message.content);
 				if (isControlMessage(text)) return rt;
 				const last = rt.turns[rt.turns.length - 1];
@@ -691,7 +821,7 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 				}
 				return {
 					...rt,
-					turns: [...rt.turns, { kind: "user", id: crypto.randomUUID(), message }],
+					turns: [...rt.turns, { kind: "user", id: randomUuid(), message }],
 				};
 			}
 			return rt;
@@ -707,7 +837,7 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 							? ame.error
 							: null;
 			if (!snapshot) return rt;
-			const id = rt.currentAssistantId ?? crypto.randomUUID();
+			const id = rt.currentAssistantId ?? randomUuid();
 			const streaming = !(ame.type === "done" || ame.type === "error");
 			const turn: ChatTurn = { kind: "assistant", id, message: snapshot, streaming };
 			return {
@@ -732,7 +862,7 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 						...rt.turns,
 						{
 							kind: "backgroundCommandCompletion",
-							id: crypto.randomUUID(),
+							id: randomUuid(),
 							details: event.message.details,
 							timestamp: event.message.timestamp,
 						},
@@ -746,7 +876,7 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 						...rt.turns,
 						{
 							kind: "subagentCompletion",
-							id: crypto.randomUUID(),
+							id: randomUuid(),
 							details: event.message.details,
 							text: customMessageText(event.message.content),
 							timestamp: event.message.timestamp,
@@ -761,9 +891,37 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 						...rt.turns,
 						{
 							kind: "reviewFix",
-							id: crypto.randomUUID(),
+							id: randomUuid(),
 							details: event.message.details,
 							text: customMessageText(event.message.content),
+							timestamp: event.message.timestamp,
+						},
+					],
+				};
+			}
+			if (isContinueInWorkspaceRequestMessage(event.message)) {
+				return {
+					...rt,
+					turns: [
+						...rt.turns,
+						{
+							kind: "continuationRequest",
+							id: randomUuid(),
+							details: event.message.details,
+							timestamp: event.message.timestamp,
+						},
+					],
+				};
+			}
+			if (isChatHandoffMessage(event.message)) {
+				return {
+					...rt,
+					turns: [
+						...rt.turns,
+						{
+							kind: "handoff",
+							id: randomUuid(),
+							details: event.message.details,
 							timestamp: event.message.timestamp,
 						},
 					],
@@ -812,12 +970,12 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 			const closer: ChatTurn = failure
 				? {
 						kind: "error",
-						id: crypto.randomUUID(),
+						id: randomUuid(),
 						text: failure.message,
 						failure: failure.failure,
 						recovery: "try-again",
 					}
-				: { kind: "system", id: crypto.randomUUID(), endedAt: Date.now() };
+				: { kind: "system", id: randomUuid(), endedAt: Date.now() };
 			return {
 				...rt,
 				turns: insertRoundCloser(
@@ -835,7 +993,7 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 		case "compaction_start":
 			return {
 				...rt,
-				turns: [...rt.turns, { kind: "compaction", id: crypto.randomUUID(), status: "running" }],
+				turns: [...rt.turns, { kind: "compaction", id: randomUuid(), status: "running" }],
 			};
 		case "compaction_end": {
 			const settled = settleCompactionTurn(rt.turns, event);
@@ -870,11 +1028,23 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 	}
 }
 
+function pasteComposerEdit(rt: SessionRuntime, id: string, text: string): SessionRuntime {
+	const pending = rt.composerEdit;
+	return {
+		...rt,
+		composerEdit: { id, kind: pending?.kind ?? "paste", text: `${pending?.text ?? ""}${text}` },
+	};
+}
+
 function reduceExtUi(
 	rt: SessionRuntime,
 	request: Exclude<ExtUiRequest, { kind: "setTitle" }>,
 ): SessionRuntime {
 	switch (request.kind) {
+		case "setEditorText":
+			return { ...rt, composerEdit: { id: request.id, kind: "replace", text: request.text } };
+		case "pasteToEditor":
+			return pasteComposerEdit(rt, request.id, request.text);
 		case "dismiss":
 			if (rt.pendingExtUi?.id === request.id) {
 				const [next, ...rest] = rt.extUiQueue;
@@ -900,7 +1070,7 @@ function reduceExtUi(
 			const kind = request.level === "error" ? "error" : "system";
 			return {
 				...rt,
-				turns: [...rt.turns, { kind, id: crypto.randomUUID(), text: request.message }],
+				turns: [...rt.turns, { kind, id: randomUuid(), text: request.message }],
 			};
 		}
 		case "setStatus": {
@@ -913,6 +1083,8 @@ function reduceExtUi(
 				return { ...rt, extUiWidget: omitKey(rt.extUiWidget, request.key) };
 			return { ...rt, extUiWidget: { ...rt.extUiWidget, [request.key]: request.content } };
 		}
+		case "notice":
+			return rt.notice === request.notice ? rt : { ...rt, notice: request.notice };
 		default:
 			return rt;
 	}
@@ -949,7 +1121,13 @@ interface AppState {
 	resourceRevision: number;
 	invalidateChatResources: (scope: ChatResourceScope) => void;
 	installChatResources: (read: ChatResourceRead, snapshot: SessionResources) => void;
-	failChatResources: (read: ChatResourceRead, error: string) => void;
+	failChatResources: (read: ChatResourceRead, error: string, retrying: boolean) => void;
+	appendChatResourceHistory: (
+		read: ChatResourceScope & { connectionGeneration: number },
+		kind: ResourceKind,
+		after: string,
+		page: readonly ResourceRecord[],
+	) => void;
 	clearChatResources: (scope: ChatResourceScope) => void;
 	mcpByWorkspace: Record<string, McpWorkspaceProjection>;
 	mcpRevision: number;
@@ -959,6 +1137,7 @@ interface AppState {
 	connectionGeneration: number;
 	welcomeGeneration: number;
 	protocolVersion: number | null;
+	welcomeProtocolVersion: number | null;
 	hostPlatform: HostPlatform | null;
 	hostAppVersion: string | null;
 	hostUpdate: HostUpdateNotice | null;
@@ -966,6 +1145,10 @@ interface AppState {
 	recentProjects: Project[];
 	workspaces: Record<string, Workspace[]>;
 	removedWorkspaceIds: Record<string, true>;
+	/** Continue-in-workspace operations this client heard about, by operation id (host-owned phases). */
+	chatContinuations: Record<string, ChatContinuation>;
+	/** The operations this client started: the one that follows the new chat when the host reports `started`. */
+	initiatedContinuations: Record<string, true>;
 	expandedProjectIds: Record<string, true>;
 	workspaceSettlingSupported: boolean;
 	settledShelfExpanded: Record<string, true>;
@@ -977,6 +1160,7 @@ interface AppState {
 	workspaceSelectionHistory: string[];
 	routeChatTarget: RouteChatTarget | null;
 	routeChatTargetGeneration: number;
+	composerFocusRequest: ComposerFocusRequest | null;
 	workbenchFrame: WorkbenchFrame | null;
 	workspaceViewsByWorkspace: Record<string, WorkspaceViewState>;
 	layoutStateReady: boolean;
@@ -984,6 +1168,8 @@ interface AppState {
 	layoutDocumentsByWorkspace: Record<string, WorkspaceLayoutDocument>;
 	layoutAttentionByWorkspace: Record<string, LayoutAttention>;
 	layoutProjectionEpoch: number;
+	/** The panes `view.toggleAllPanels` hid and brings back next; runtime only, never persisted. */
+	panelsToRestore: readonly LayoutAuxiliaryRegion[];
 	layoutIntents: LayoutIntent[];
 	tabsByWorkspace: Record<string, EditorTab[]>;
 	activeTabByWorkspace: Record<string, string | null>;
@@ -991,7 +1177,11 @@ interface AppState {
 	navTickByWorkspace: Record<string, number>;
 	closedChatsByWorkspace: Record<string, ClosedChat[]>;
 	chatStartsByWorkspace: Record<string, number>;
-	worktreeCreationsByProject: Record<string, number>;
+	workspaceCreations: Record<string, WorkspaceCreation>;
+	activeCreationId: string | null;
+	creationChatToOpen: CreationChatHandoff | null;
+	sentCreationPrompts: Record<string, { text: string; attachments: ChatAttachment[] }>;
+	workspaceRetryDraft: WorkspaceRetryDraft | null;
 	deletedSessionsByWorkspace: Record<string, Record<string, true>>;
 	terminalsByWorkspace: Record<string, TerminalTab[]>;
 	activeTerminalByWorkspace: Record<string, string | null>;
@@ -1010,6 +1200,9 @@ interface AppState {
 	providerStatusVersion: number;
 	providerStatus: ProviderStatusSnapshot;
 	templatesVersion: number;
+	/** Bumped on `packages.changed`; the Extensions page re-lists installed pi packages when it moves. */
+	packagesVersion: number;
+	extensionCatalog: ExtensionCatalogRead;
 	modelsRefreshing: boolean;
 	modelsFresh: boolean;
 	changesRequest: {
@@ -1023,14 +1216,22 @@ interface AppState {
 	specRequest: {
 		workspaceId: string;
 		path: string;
+		line?: number;
 		navigation: CenterNavigationStamp | null;
 	} | null;
 	specsByWorkspace: Record<string, SpecGraphNode[]>;
+	artifactsByWorkspace: Record<string, WorkspaceArtifactsSnapshot>;
+	artifactsTickByWorkspace: Record<string, number>;
+	artifactsSeenByWorkspace: Record<string, number>;
+	artifactsShowIgnored: boolean;
+	artifactsView: ArtifactsView | null;
+	artifactsTreeExpandedByWorkspace: Record<string, readonly string[]>;
 	reviewsByWorkspace: Record<string, ReviewSnapshot>;
 	reviewFocusRequest: {
 		workspaceId: string;
 		commentId: string;
 		surface: ReviewFocusSurface;
+		moveFocus: boolean;
 	} | null;
 	fsChangesByWorkspace: Record<string, { tick: number; paths: string[]; truncated: boolean }>;
 	skillChangeTickByWorkspace: Record<string, number>;
@@ -1040,9 +1241,15 @@ interface AppState {
 	unheldLoginFrame: LoginPush | null;
 	settingsOpen: boolean;
 	settingsSection: SettingsSection;
-	interviewPromptOpen: boolean;
+	settingsTarget: string | null;
+	surveyInvitationOpen: boolean;
+	surveyWindowOpen: boolean;
+	inAppSurvey: AppSurvey | null;
 	notificationPromptOpen: boolean;
-	sessionSwitcherOpen: boolean;
+	searchOpen: boolean;
+	searchSession: number;
+	shortcutsOpen: boolean;
+	doubleShiftSearch: boolean;
 	theme: ThemeId;
 	themeMode: ThemeMode;
 	systemThemePair: SystemThemePair | undefined;
@@ -1050,19 +1257,24 @@ interface AppState {
 	analyticsConsentConfirmed: boolean;
 	notificationsEnabled: boolean;
 	subagentsEnabled: boolean;
+	disabledSubagents: string[];
 	subagentMaxConcurrent: number;
 	settleIdleDays: number | null;
+	projectsFolder: string;
 	jbcentralQuotaEnabled: boolean;
 	jbcentralQuotaRefreshSeconds: number;
 	terminalReplayKb: number;
 	terminalWindowsShell: TerminalWindowsShell;
 	composerGrowthLimit: ComposerGrowthLimit;
+	questionPanelHeight: number;
 	chatLineWidth: number;
 	fileLineWidth: number;
 	chatLineWidthBounded: boolean;
 	fileLineWidthBounded: boolean;
+	voiceInputEnabled: boolean;
 	chatMessageOrder: ChatMessageOrder;
-	streamingResponseMovement: StreamingResponseMovement;
+	markdownOutlineVisible: boolean | null;
+	markdownOutlineSide: MarkdownOutlineSide;
 	defaultModel: WireModel | undefined;
 	defaultEffort: ThinkingLevel | undefined;
 	reviewModel: WireModel | undefined;
@@ -1070,13 +1282,29 @@ interface AppState {
 	favoriteModels: WireModel[];
 	recentModels: WireModel[];
 	reviewAutoFix: boolean;
+	reviewAutoFixRounds: number;
 	agentReviewEnabled: boolean;
 	disabledExtensions: string[];
+	extensionSettings: ExtensionSettingValues;
+	keybindingOverrides: KeybindingOverrides;
+	pullRequestFilters: Record<string, PullRequestFilter>;
+	otherAgentSkills: boolean;
+	disabledPackages: string[];
 	locale: string;
 	localLocales: LocalLocalesSnapshot | null;
 	installLocalLocales: (snapshot: LocalLocalesSnapshot | null) => void;
 	userThemes: UserThemesSnapshot | null;
 	installUserThemes: (snapshot: UserThemesSnapshot | null) => void;
+	interfaceFont: FontChoice;
+	codeFont: FontChoice;
+	codeFontSize: number;
+	codeLigatures: boolean;
+	fontWeightOffset: number;
+	userFonts: UserFontsSnapshot | null;
+	installUserFonts: (snapshot: UserFontsSnapshot | null) => void;
+	/** Voice input as the host reports it; `null` before a v107 welcome or from an older host. */
+	speech: SpeechStatus | null;
+	installSpeechStatus: (status: SpeechStatus | null) => void;
 	onboardingDismissed: boolean;
 	onboardingWizard: OnboardingWizardGate;
 	customLayoutPresets: LayoutPreset[];
@@ -1091,6 +1319,7 @@ interface AppState {
 		hostPlatform?: HostPlatform,
 		hostUpdate?: HostUpdateNotice,
 		hostAppVersion?: string,
+		speech?: SpeechStatus,
 	) => void;
 	applyHostUpdate: (hostUpdate: HostUpdateNotice) => void;
 	installProjectSnapshot: (projects: Project[], recentProjects: Project[]) => void;
@@ -1100,6 +1329,9 @@ interface AppState {
 	updateWorkspace: (workspace: Workspace) => void;
 	removeWorkspace: (projectId: string, workspaceId: string) => void;
 	applyWorkspaceRemoved: (projectId: string, workspaceId: string) => void;
+	applyChatContinuation: (continuation: ChatContinuation) => void;
+	noteInitiatedContinuation: (operationId: string) => void;
+	forgetInitiatedContinuation: (operationId: string) => void;
 	selectProject: (projectId: string, opts?: { reveal?: boolean }) => void;
 	toggleProjectExpanded: (projectId: string) => void;
 	toggleSettledShelf: (projectId: string, expanded?: boolean) => void;
@@ -1114,6 +1346,13 @@ interface AppState {
 	) => void;
 	validateRouteChatTarget: (sessionId: string) => void;
 	clearRouteChatTarget: () => void;
+	requestComposerFocus: (
+		workspaceId: string,
+		sessionId?: string,
+		options?: { dismissHistory?: boolean },
+	) => void;
+	clearComposerFocusRequest: () => void;
+	serveComposerFocusRequest: (sessionId: string, waitingToolCallId: string | null) => void;
 	hydrateLocalLayoutState: (payload: LocalLayoutStatePayload) => void;
 	applyLocalLayoutState: (payload: LocalLayoutStatePayload, invalidateProjection?: boolean) => void;
 	setLocalLayoutPreferences: (preferences: LocalLayoutPreferences) => void;
@@ -1130,7 +1369,7 @@ interface AppState {
 		syncLayout?: boolean,
 		options?: LayoutOpenOptions,
 	) => void;
-	openDoc: (tab: DocTab | PlanTab) => void;
+	openDoc: (tab: DocTab | PlanTab | ExtensionTab) => void;
 	closeTab: (
 		id: string,
 		syncLayout?: boolean,
@@ -1144,6 +1383,13 @@ interface AppState {
 	) => CenterNavigationStamp | null;
 	noteNavigation: (workspaceId: string) => void;
 	setTabRenderer: (workspaceId: string, id: string, rendererId: string) => void;
+	revealFileTab: (
+		workspaceId: string,
+		path: string,
+		at: Omit<FileReveal, "tick">,
+		rendererId?: string,
+	) => void;
+	clearFileTabReveal: (workspaceId: string, id: string, tick: number) => void;
 	setTabViewState: (workspaceId: string, id: string, viewState: unknown) => void;
 	setDiffTabView: (id: string, view: DiffTabView) => void;
 	setDiffTabIgnoreWhitespace: (id: string, ignoreWhitespace: boolean) => void;
@@ -1174,7 +1420,7 @@ interface AppState {
 	consumeChangesTabReveal: (
 		workspaceId: string,
 		id: string,
-		target: { path: string; commentId?: string } | null,
+		target: { path: string; commentId?: string; moveFocus?: boolean } | null,
 	) => void;
 	setChangesTabSectionRenderer: (
 		workspaceId: string,
@@ -1207,6 +1453,8 @@ interface AppState {
 	setChangesView: (view: "list" | "tree") => void;
 	filesMode: FilesMode;
 	setFilesMode: (mode: FilesMode) => void;
+	fileClipboard: FileClipboard | null;
+	setFileClipboard: (clipboard: FileClipboard | null) => void;
 	filesTreeByWorkspace: Record<string, FilesTreeView>;
 	hydrateFilesTree: (views: Record<string, FilesTreeView>) => void;
 	setFilesTreeExpanded: (workspaceId: string, paths: readonly string[], expanded: boolean) => void;
@@ -1227,6 +1475,11 @@ interface AppState {
 	setChangesLayout: (layout: ChangesLayout) => void;
 	diffScopeByWorkspace: Record<string, GitDiffScope>;
 	setDiffScope: (workspaceId: string, scope: GitDiffScope) => void;
+	/** Each extension tab's saved view, keyed by the tab's resource identity. */
+	panelViewStatesByWorkspace: Record<string, Record<string, unknown>>;
+	savePanelViewState: (workspaceId: string, key: string, state: unknown) => void;
+	/** Forgets a closed tab's view, whether or not the tab had a cache. */
+	dropPanelViewState: (workspaceId: string, key: string) => void;
 	noteFsChanged: (payload: WorkspaceFsChangedPayload) => void;
 	turnsByWorkspace: Record<string, TurnChangeSet[]>;
 	setWorkspaceTurns: (
@@ -1272,8 +1525,17 @@ interface AppState {
 	setActiveTerminalTab: (workspaceId: string, tabKey: string, syncLayout?: boolean) => void;
 	beginChatStart: (workspaceId: string) => void;
 	endChatStart: (workspaceId: string) => void;
-	beginWorktreeCreation: (projectId: string) => void;
-	endWorktreeCreation: (projectId: string) => void;
+	setWorkspaceCreations: (creations: WorkspaceCreation[]) => void;
+	applyWorkspaceCreation: (
+		creation: WorkspaceCreation,
+		sentPrompt?: { text: string; attachments: ChatAttachment[] },
+	) => void;
+	applyWorkspaceCreationRemoved: (removed: WorkspaceCreationRemoved) => void;
+	selectCreation: (id: string) => void;
+	landOnFinishedCreation: (projectId: string, id: string) => void;
+	consumeCreationChat: () => CreationChatHandoff | null;
+	openWorkspaceRetry: (draft: WorkspaceRetryDraft) => void;
+	clearWorkspaceRetry: () => void;
 	openChatSession: (
 		workspaceId: string,
 		sessionId: string,
@@ -1340,6 +1602,8 @@ interface AppState {
 	invalidateProviderStatus: () => void;
 	installProviderStatus: (version: number, report: ProviderStatusReport | null) => void;
 	bumpTemplatesVersion: () => void;
+	bumpPackagesVersion: () => void;
+	installExtensionCatalog: (catalog: ExtensionCatalogEntry[] | "failed") => void;
 	beginModelsRefresh: () => number;
 	finishModelsRefresh: (providerVersion: number, result: RefreshedModels | null) => void;
 	dropModelsFreshness: () => void;
@@ -1348,28 +1612,48 @@ interface AppState {
 	setStats: (sessionId: string, stats: SessionStats) => void;
 	setCommands: (sessionId: string, commands: SlashCommandInfo[]) => void;
 	setChatDraft: (sessionId: string, text: string) => void;
+	consumeComposerEdit: (sessionId: string, editId: string) => void;
+	pasteIntoComposer: (sessionId: string, text: string) => void;
+	updateChatPromptImages: (
+		sessionId: string,
+		update: (current: PromptImagesState) => PromptImagesState,
+	) => void;
+	setChatReadingAnchor: (sessionId: string, anchor: ChatReadingAnchor | null) => void;
+	dismissSessionNotice: (sessionId: string) => void;
+	silenceNotice: (notice: ProviderWarning) => void;
 	clearPendingExtUi: (sessionId: string, id: string) => void;
 	applyExtUi: (request: ExtUiRequest) => void;
 	reserveLogin: () => boolean;
 	finishLoginStart: () => void;
-	beginLogin: (loginId: string, providerId: string, target?: LoginPush["target"]) => void;
+	beginLogin: (
+		loginId: string,
+		providerId: string,
+		target?: LoginPush["target"],
+		method?: LoginState["method"],
+	) => void;
 	applyLoginFrame: (push: LoginPush) => void;
 	clearLoginInput: () => void;
 	clearLogin: (loginId?: string) => void;
 	clearSettledLogin: (providerId: string) => void;
-	openSettings: (section?: SettingsSection) => void;
+	openSettings: (section?: SettingsSection, settingId?: string) => void;
 	closeSettings: () => void;
 	setSettingsSection: (section: SettingsSection) => void;
-	showInterviewPrompt: () => void;
-	hideInterviewPrompt: () => void;
+	consumeSettingsTarget: () => string | null;
+	showSurveyInvitation: () => void;
+	hideSurveyInvitation: () => void;
+	openSurveyWindow: () => void;
+	closeSurveyWindow: () => void;
+	setInAppSurvey: (survey: AppSurvey | null) => void;
 	openNotificationPrompt: () => void;
 	closeNotificationPrompt: () => void;
-	openSessionSwitcher: () => void;
-	closeSessionSwitcher: () => void;
-	toggleSessionSwitcher: () => void;
+	openSearch: () => void;
+	closeSearch: () => void;
+	openShortcuts: () => void;
+	closeShortcuts: () => void;
+	setDoubleShiftSearch: (enabled: boolean) => void;
 	setChatMessageOrder: (order: ChatMessageOrder) => void;
-	setStreamingResponseMovement: (movement: StreamingResponseMovement) => void;
-	setChatPreferences: (order: ChatMessageOrder, movement: StreamingResponseMovement) => void;
+	setMarkdownOutlineVisible: (visible: boolean) => void;
+	setMarkdownOutlineSide: (side: MarkdownOutlineSide) => void;
 	applyConfig: (config: AppConfig) => void;
 	requestToolView: (workspaceId: string, tool: LayoutToolId) => void;
 	requestChangesView: (workspaceId: string, path: string | null, scope?: GitDiffScope) => void;
@@ -1379,9 +1663,21 @@ interface AppState {
 	clearChatLocation: () => void;
 	requestHistoryOpen: (target: HistoryTarget) => void;
 	clearHistoryOpen: () => void;
-	requestSpecView: (workspaceId: string, path: string) => void;
+	requestSpecView: (workspaceId: string, path: string, line?: number) => void;
 	clearSpecRequest: () => void;
 	setWorkspaceSpecs: (workspaceId: string, nodes: SpecGraphNode[]) => void;
+	setWorkspaceArtifacts: (workspaceId: string, snapshot: WorkspaceArtifactsSnapshot) => void;
+	noteArtifactsChanged: (workspaceId: string) => void;
+	markArtifactsSeen: (workspaceId: string, watermark: number) => void;
+	setArtifactsShowIgnored: (show: boolean) => void;
+	setArtifactsView: (view: ArtifactsView) => void;
+	setArtifactsTreeExpanded: (
+		workspaceId: string,
+		paths: readonly string[],
+		expanded: boolean,
+	) => void;
+	collapseAllArtifacts: (workspaceId: string) => void;
+	hydrateArtifactsPreferences: (preferences: ArtifactsPreferences) => void;
 	setWorkspaceReview: (workspaceId: string, snapshot: ReviewSnapshot) => void;
 	requestReviewFocus: (workspaceId: string, commentId: string, surface: ReviewFocusSurface) => void;
 	clearReviewFocus: (commentId?: string) => void;
@@ -1390,7 +1686,11 @@ interface AppState {
 	dismissToast: (id: string) => void;
 }
 
-function sortProjects(projects: Project[]): Project[] {
+function sortOpenProjects(projects: Project[]): Project[] {
+	return [...projects].sort(compareProjectRank);
+}
+
+function sortRecentProjects(projects: Project[]): Project[] {
 	return [...projects].sort((a, b) => b.lastOpened - a.lastOpened);
 }
 
@@ -1418,12 +1718,16 @@ function configPatch(config: AppConfig) {
 				? config.notificationsEnabled
 				: DEFAULT_CONFIG.notificationsEnabled,
 		subagentsEnabled: config.subagentsEnabled ?? DEFAULT_CONFIG.subagentsEnabled,
+		disabledSubagents: config.disabledSubagents ?? [],
 		subagentMaxConcurrent: isSubagentMaxConcurrent(config.subagentMaxConcurrent)
 			? config.subagentMaxConcurrent
 			: DEFAULT_CONFIG.subagentMaxConcurrent,
 		settleIdleDays: isSettleIdleDays(config.settleIdleDays)
 			? config.settleIdleDays
 			: DEFAULT_CONFIG.settleIdleDays,
+		projectsFolder: isProjectsFolder(config.projectsFolder)
+			? config.projectsFolder
+			: DEFAULT_CONFIG.projectsFolder,
 		jbcentralQuotaEnabled: config.jbcentralQuotaEnabled ?? DEFAULT_CONFIG.jbcentralQuotaEnabled,
 		jbcentralQuotaRefreshSeconds:
 			config.jbcentralQuotaRefreshSeconds ?? DEFAULT_CONFIG.jbcentralQuotaRefreshSeconds,
@@ -1432,6 +1736,9 @@ function configPatch(config: AppConfig) {
 			? config.terminalWindowsShell
 			: DEFAULT_CONFIG.terminalWindowsShell,
 		composerGrowthLimit: config.composerGrowthLimit ?? DEFAULT_CONFIG.composerGrowthLimit,
+		questionPanelHeight: isQuestionPanelHeight(config.questionPanelHeight)
+			? config.questionPanelHeight
+			: DEFAULT_CONFIG.questionPanelHeight,
 		chatLineWidth: isLineWidth(config.chatLineWidth)
 			? config.chatLineWidth
 			: DEFAULT_CONFIG.chatLineWidth,
@@ -1446,6 +1753,10 @@ function configPatch(config: AppConfig) {
 			typeof config.fileLineWidthBounded === "boolean"
 				? config.fileLineWidthBounded
 				: DEFAULT_CONFIG.fileLineWidthBounded,
+		voiceInputEnabled:
+			typeof config.voiceInputEnabled === "boolean"
+				? config.voiceInputEnabled
+				: DEFAULT_CONFIG.voiceInputEnabled,
 		customLayoutPresets: config.customLayoutPresets ?? DEFAULT_CONFIG.customLayoutPresets,
 		defaultModel: config.defaultModel,
 		defaultEffort: config.defaultEffort,
@@ -1454,12 +1765,35 @@ function configPatch(config: AppConfig) {
 		favoriteModels: config.favoriteModels ?? DEFAULT_CONFIG.favoriteModels,
 		recentModels: config.recentModels ?? DEFAULT_CONFIG.recentModels,
 		reviewAutoFix: config.reviewAutoFix ?? DEFAULT_CONFIG.reviewAutoFix,
+		reviewAutoFixRounds: isReviewAutoFixRounds(config.reviewAutoFixRounds)
+			? config.reviewAutoFixRounds
+			: DEFAULT_CONFIG.reviewAutoFixRounds,
 		agentReviewEnabled: config.agentReviewEnabled ?? DEFAULT_CONFIG.agentReviewEnabled,
 		disabledExtensions: Array.isArray(config.disabledExtensions)
 			? config.disabledExtensions
 			: DEFAULT_CONFIG.disabledExtensions,
+		extensionSettings:
+			config.extensionSettings && typeof config.extensionSettings === "object"
+				? config.extensionSettings
+				: DEFAULT_CONFIG.extensionSettings,
+		keybindingOverrides:
+			config.keybindings &&
+			typeof config.keybindings === "object" &&
+			!Array.isArray(config.keybindings)
+				? config.keybindings
+				: DEFAULT_CONFIG.keybindings,
+		pullRequestFilters: Object.fromEntries(
+			Object.entries(config.pullRequestFilters ?? {}).filter((entry) =>
+				isPullRequestFilter(entry[1]),
+			),
+		),
+		otherAgentSkills: typeof config.otherAgentSkills === "boolean" ? config.otherAgentSkills : true,
+		disabledPackages: Array.isArray(config.disabledPackages)
+			? config.disabledPackages
+			: DEFAULT_CONFIG.disabledPackages,
 		locale: isLocalePreference(config.locale) ? config.locale : DEFAULT_CONFIG.locale,
 		onboardingDismissed: config.onboardingDismissed === true,
+		...normalizeFontSettings(config),
 	};
 }
 
@@ -1482,6 +1816,18 @@ function withWorkspaceSelected(history: string[], workspaceId: string): string[]
 		: [workspaceId, ...history.filter((id) => id !== workspaceId)];
 }
 
+/** No route enters a removed workspace or a chat whose deletion did not finish; the open one stays open. */
+function refusesEntry(
+	state: Pick<AppState, "workspaces" | "activeWorkspaceId" | "removedWorkspaceIds">,
+	workspaceId: string,
+): boolean {
+	if (state.removedWorkspaceIds[workspaceId]) return true;
+	return (
+		state.activeWorkspaceId !== workspaceId &&
+		selectWorkspaceById(state, workspaceId)?.deletionPending === true
+	);
+}
+
 function workspaceActivationPatch(
 	state: Pick<
 		AppState,
@@ -1500,11 +1846,12 @@ function workspaceActivationPatch(
 			AppState,
 			| "selectedProjectId"
 			| "activeWorkspaceId"
+			| "activeCreationId"
 			| "workspaceSelectionHistory"
 			| "activeWorkspaceLiveLatch"
 	  >
 	| Record<string, never> {
-	if (state.removedWorkspaceIds[workspace.id]) return {};
+	if (refusesEntry(state, workspace.id)) return {};
 	const record = state.workspaces[workspace.projectId]?.find((w) => w.id === workspace.id);
 	const activeWorkspaceLiveLatch =
 		state.activeWorkspaceId === workspace.id
@@ -1518,6 +1865,7 @@ function workspaceActivationPatch(
 	return {
 		selectedProjectId: workspace.projectId,
 		activeWorkspaceId: workspace.id,
+		activeCreationId: null,
 		activeWorkspaceLiveLatch,
 		workspaceSelectionHistory: withWorkspaceSelected(state.workspaceSelectionHistory, workspace.id),
 	};
@@ -1538,7 +1886,9 @@ function recentWorkspaceFallback(
 	for (const workspaceId of state.workspaceSelectionHistory) {
 		if (workspaceId === excludedWorkspaceId || state.removedWorkspaceIds[workspaceId]) continue;
 		const workspace = selectWorkspaceById(state, workspaceId);
-		if (workspace && openProjectIds.has(workspace.projectId)) return workspace;
+		if (workspace && openProjectIds.has(workspace.projectId) && !workspace.deletionPending) {
+			return workspace;
+		}
 	}
 	return null;
 }
@@ -1558,12 +1908,15 @@ function pruneExpandedProjects(
 function reconcileProjectNavigation(
 	state: Pick<AppState, "selectedProjectId" | "activeWorkspaceId" | "workspaces">,
 	projects: Project[],
-): Pick<AppState, "selectedProjectId" | "activeWorkspaceId"> | Record<string, never> {
+):
+	| Pick<AppState, "selectedProjectId" | "activeWorkspaceId" | "activeCreationId">
+	| Record<string, never> {
 	const currentProjectId = selectActiveWorkspaceProjectId(state) ?? state.selectedProjectId;
 	if (!currentProjectId || projects.some((project) => project.id === currentProjectId)) return {};
 	return {
-		selectedProjectId: projects[0]?.id ?? null,
+		selectedProjectId: selectRepoProjects({ projects })[0]?.id ?? null,
 		activeWorkspaceId: null,
+		activeCreationId: null,
 	};
 }
 
@@ -1611,8 +1964,31 @@ function omitKey<T>(record: Record<string, T>, key: string): Record<string, T> {
 	return rest;
 }
 
+function hydratedPanelViews(
+	current: AppState["panelViewStatesByWorkspace"],
+	restored: Record<string, Record<string, unknown>>,
+): AppState["panelViewStatesByWorkspace"] {
+	const next = { ...current };
+	for (const [workspaceId, views] of Object.entries(restored)) {
+		next[workspaceId] = { ...views, ...current[workspaceId] };
+	}
+	return next;
+}
+
+function withoutPanelViewStates(
+	states: AppState["panelViewStatesByWorkspace"],
+	workspaceId: string,
+	drop: (key: string) => boolean,
+): AppState["panelViewStatesByWorkspace"] {
+	const current = states[workspaceId];
+	if (!current) return states;
+	const kept = Object.entries(current).filter(([key]) => !drop(key));
+	if (kept.length === Object.keys(current).length) return states;
+	return { ...states, [workspaceId]: Object.fromEntries(kept) };
+}
+
 function appendLayoutIntent(intents: LayoutIntent[], input: LayoutIntentInput): LayoutIntent[] {
-	return [...intents, { ...input, id: randomId("layout-intent") } as LayoutIntent];
+	return [...intents, { ...input, id: randomId("layout-intent") }];
 }
 
 function layoutOpenIntentFields(options: LayoutOpenOptions) {
@@ -1622,6 +1998,7 @@ function layoutOpenIntentFields(options: LayoutOpenOptions) {
 		...(Object.hasOwn(options, "navigation") ? { navigation: options.navigation } : {}),
 		...(options.countNavigation !== undefined ? { countNavigation: options.countNavigation } : {}),
 		...(options.claimPreview ? { claimPreview: true } : {}),
+		...(options.focus ? { focus: options.focus } : {}),
 	};
 }
 
@@ -1776,11 +2153,10 @@ function advanceCenterNavigation(
 				[workspaceId]: {
 					...attention,
 					lastFocusedCenterGroupId: groupId,
-					navigationClockByGroup: Object.assign(
-						Object.create(null),
+					navigationClockByGroup: nullProto<Record<string, number>>(
 						attention.navigationClockByGroup,
 						{ [groupId]: clock },
-					) as Record<string, number>,
+					),
 				},
 			},
 		},
@@ -1930,17 +2306,15 @@ function withoutChat(
 				}),
 		...(!alreadyDeleted
 			? {
-					deletedSessionsByWorkspace: Object.assign(
-						Object.create(null),
+					deletedSessionsByWorkspace: nullProto<Record<string, Record<string, true>>>(
 						s.deletedSessionsByWorkspace,
 						{
-							[workspaceId]: Object.assign(
-								Object.create(null),
+							[workspaceId]: nullProto<Record<string, true>>(
 								s.deletedSessionsByWorkspace[workspaceId],
-								{ [sessionId]: true as const },
-							) as Record<string, true>,
+								{ [sessionId]: true },
+							),
 						},
-					) as Record<string, Record<string, true>>,
+					),
 				}
 			: {}),
 		...(sessionTabs.length > 0
@@ -2021,6 +2395,9 @@ const REPLAYABLE_EXT_UI: ReadonlySet<ExtUiRequest["kind"]> = new Set([
 	"setStatus",
 	"setWidget",
 	"setTitle",
+	"setEditorText",
+	"pasteToEditor",
+	"notice",
 ]);
 
 function isDialogRequest(
@@ -2169,6 +2546,15 @@ function withRuntime(
 	return next === rt ? {} : { sessions: { ...s.sessions, [sessionId]: next } };
 }
 
+function loginWorkspaceRemoved(
+	state: Pick<AppState, "removedWorkspaceIds">,
+	target: LoginPush["target"] | undefined,
+): boolean {
+	return (
+		target?.workspaceId !== undefined && state.removedWorkspaceIds[target.workspaceId] === true
+	);
+}
+
 function newLoginState(
 	loginId: string,
 	providerId: string,
@@ -2234,23 +2620,27 @@ export const useAppStore = create<AppState>((set, get) => ({
 	connectionGeneration: 0,
 	welcomeGeneration: 0,
 	protocolVersion: null,
+	welcomeProtocolVersion: null,
 	hostPlatform: null,
 	hostAppVersion: null,
 	hostUpdate: null,
 	projects: [],
 	recentProjects: [],
 	workspaces: {},
-	removedWorkspaceIds: Object.create(null) as Record<string, true>,
-	expandedProjectIds: Object.create(null) as Record<string, true>,
+	removedWorkspaceIds: nullProto<Record<string, true>>(),
+	chatContinuations: {},
+	initiatedContinuations: {},
+	expandedProjectIds: nullProto<Record<string, true>>(),
 	workspaceSettlingSupported: false,
-	settledShelfExpanded: Object.create(null) as Record<string, true>,
-	settledShelfShown: Object.create(null) as Record<string, number>,
+	settledShelfExpanded: nullProto<Record<string, true>>(),
+	settledShelfShown: nullProto<Record<string, number>>(),
 	selectedProjectId: null,
 	activeWorkspaceId: null,
 	activeWorkspaceLiveLatch: false,
 	workspaceSelectionHistory: [],
 	routeChatTarget: null,
 	routeChatTargetGeneration: 0,
+	composerFocusRequest: null,
 	workbenchFrame: null,
 	workspaceViewsByWorkspace: {},
 	layoutStateReady: false,
@@ -2258,6 +2648,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	layoutDocumentsByWorkspace: {},
 	layoutAttentionByWorkspace: {},
 	layoutProjectionEpoch: 0,
+	panelsToRestore: [],
 	layoutIntents: [],
 	tabsByWorkspace: {},
 	activeTabByWorkspace: {},
@@ -2265,8 +2656,12 @@ export const useAppStore = create<AppState>((set, get) => ({
 	navTickByWorkspace: {},
 	closedChatsByWorkspace: {},
 	chatStartsByWorkspace: {},
-	worktreeCreationsByProject: {},
-	deletedSessionsByWorkspace: Object.create(null) as Record<string, Record<string, true>>,
+	workspaceCreations: {},
+	activeCreationId: null,
+	creationChatToOpen: null,
+	sentCreationPrompts: {},
+	workspaceRetryDraft: null,
+	deletedSessionsByWorkspace: nullProto<Record<string, Record<string, true>>>(),
 	terminalsByWorkspace: {},
 	activeTerminalByWorkspace: {},
 	sessions: {},
@@ -2284,18 +2679,28 @@ export const useAppStore = create<AppState>((set, get) => ({
 	providerStatusVersion: 0,
 	providerStatus: { version: -1, report: null, failed: false },
 	templatesVersion: 0,
+	packagesVersion: 0,
+	extensionCatalog: "loading",
 	modelsRefreshing: false,
 	modelsFresh: false,
 	changesRequest: null,
 	specRequest: null,
 	specsByWorkspace: {},
+	artifactsByWorkspace: {},
+	artifactsTickByWorkspace: {},
+	artifactsSeenByWorkspace: {},
+	artifactsShowIgnored: true,
+	artifactsView: null,
+	artifactsTreeExpandedByWorkspace: {},
 	reviewsByWorkspace: {},
 	reviewFocusRequest: null,
 	changesView: "tree",
 	filesMode: "all",
+	fileClipboard: null,
 	filesTreeByWorkspace: {},
 	changesLayout: "stacked",
 	diffScopeByWorkspace: {},
+	panelViewStatesByWorkspace: {},
 	chatLocationRequest: null,
 	historyOpenRequest: null,
 	fsChangesByWorkspace: {},
@@ -2307,9 +2712,15 @@ export const useAppStore = create<AppState>((set, get) => ({
 	unheldLoginFrame: null,
 	settingsOpen: false,
 	settingsSection: SettingsSection.Providers,
-	interviewPromptOpen: false,
+	settingsTarget: null,
+	surveyInvitationOpen: false,
+	surveyWindowOpen: false,
+	inAppSurvey: null,
 	notificationPromptOpen: false,
-	sessionSwitcherOpen: false,
+	searchOpen: false,
+	searchSession: 0,
+	shortcutsOpen: false,
+	doubleShiftSearch: CLIENT_PREFERENCE_DEFAULTS.doubleShiftSearch,
 	theme: DEFAULT_CONFIG.theme,
 	themeMode: DEFAULT_CONFIG.themeMode,
 	systemThemePair: DEFAULT_CONFIG.systemThemePair,
@@ -2317,19 +2728,24 @@ export const useAppStore = create<AppState>((set, get) => ({
 	analyticsConsentConfirmed: DEFAULT_CONFIG.analyticsConsentConfirmed,
 	notificationsEnabled: DEFAULT_CONFIG.notificationsEnabled,
 	subagentsEnabled: DEFAULT_CONFIG.subagentsEnabled,
+	disabledSubagents: DEFAULT_CONFIG.disabledSubagents,
 	subagentMaxConcurrent: DEFAULT_CONFIG.subagentMaxConcurrent,
 	settleIdleDays: DEFAULT_CONFIG.settleIdleDays,
+	projectsFolder: DEFAULT_CONFIG.projectsFolder,
 	jbcentralQuotaEnabled: DEFAULT_CONFIG.jbcentralQuotaEnabled,
 	jbcentralQuotaRefreshSeconds: DEFAULT_CONFIG.jbcentralQuotaRefreshSeconds,
 	terminalReplayKb: DEFAULT_CONFIG.terminalReplayKb,
 	terminalWindowsShell: DEFAULT_CONFIG.terminalWindowsShell,
 	composerGrowthLimit: DEFAULT_CONFIG.composerGrowthLimit,
+	questionPanelHeight: DEFAULT_CONFIG.questionPanelHeight,
 	chatLineWidth: DEFAULT_CONFIG.chatLineWidth,
 	fileLineWidth: DEFAULT_CONFIG.fileLineWidth,
 	chatLineWidthBounded: DEFAULT_CONFIG.chatLineWidthBounded,
 	fileLineWidthBounded: DEFAULT_CONFIG.fileLineWidthBounded,
+	voiceInputEnabled: DEFAULT_CONFIG.voiceInputEnabled,
 	chatMessageOrder: "oldest-first",
-	streamingResponseMovement: { ...DEFAULT_STREAMING_RESPONSE_MOVEMENT },
+	markdownOutlineVisible: null,
+	markdownOutlineSide: CLIENT_PREFERENCE_DEFAULTS.markdownOutlineSide,
 	customLayoutPresets: DEFAULT_CONFIG.customLayoutPresets,
 	defaultModel: DEFAULT_CONFIG.defaultModel,
 	defaultEffort: DEFAULT_CONFIG.defaultEffort,
@@ -2338,13 +2754,28 @@ export const useAppStore = create<AppState>((set, get) => ({
 	favoriteModels: DEFAULT_CONFIG.favoriteModels,
 	recentModels: DEFAULT_CONFIG.recentModels,
 	reviewAutoFix: DEFAULT_CONFIG.reviewAutoFix,
+	reviewAutoFixRounds: DEFAULT_CONFIG.reviewAutoFixRounds,
 	agentReviewEnabled: DEFAULT_CONFIG.agentReviewEnabled,
 	disabledExtensions: DEFAULT_CONFIG.disabledExtensions,
+	extensionSettings: DEFAULT_CONFIG.extensionSettings,
+	keybindingOverrides: DEFAULT_CONFIG.keybindings,
+	pullRequestFilters: DEFAULT_CONFIG.pullRequestFilters,
+	otherAgentSkills: DEFAULT_CONFIG.otherAgentSkills,
+	disabledPackages: DEFAULT_CONFIG.disabledPackages,
 	locale: DEFAULT_CONFIG.locale,
 	localLocales: null,
 	installLocalLocales: (snapshot) => set({ localLocales: snapshot }),
 	userThemes: null,
 	installUserThemes: (snapshot) => set({ userThemes: snapshot }),
+	interfaceFont: DEFAULT_CONFIG.interfaceFont,
+	codeFont: DEFAULT_CONFIG.codeFont,
+	codeFontSize: DEFAULT_CONFIG.codeFontSize,
+	codeLigatures: DEFAULT_CONFIG.codeLigatures,
+	fontWeightOffset: DEFAULT_CONFIG.fontWeightOffset,
+	userFonts: null,
+	installUserFonts: (snapshot) => set({ userFonts: snapshot }),
+	speech: null,
+	installSpeechStatus: (speech) => set({ speech }),
 	onboardingDismissed: DEFAULT_CONFIG.onboardingDismissed,
 	onboardingWizard: "pending",
 	toasts: [],
@@ -2421,6 +2852,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 						...state.resourceSnapshots[scope.workspaceId],
 						[scope.sessionId]: {
 							snapshot: previous?.snapshot ?? null,
+							...(previous?.older ? { older: previous.older } : {}),
 							connectionGeneration: previous?.connectionGeneration ?? null,
 							revision,
 							fresh: false,
@@ -2438,6 +2870,11 @@ export const useAppStore = create<AppState>((set, get) => ({
 				snapshot.sessionId !== read.sessionId
 			)
 				return {};
+			const previous = state.resourceSnapshots[read.workspaceId]?.[read.sessionId];
+			const older =
+				previous?.connectionGeneration === read.connectionGeneration
+					? carryOlderResources(previous, snapshot)
+					: undefined;
 			return {
 				resourceSnapshots: {
 					...state.resourceSnapshots,
@@ -2445,6 +2882,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 						...state.resourceSnapshots[read.workspaceId],
 						[read.sessionId]: {
 							snapshot,
+							...(older ? { older } : {}),
 							connectionGeneration: read.connectionGeneration,
 							revision: read.revision,
 							fresh: true,
@@ -2454,7 +2892,28 @@ export const useAppStore = create<AppState>((set, get) => ({
 				},
 			};
 		}),
-	failChatResources: (read, error) =>
+	appendChatResourceHistory: (read, kind, after, page) =>
+		set((state) => {
+			const projection = state.resourceSnapshots[read.workspaceId]?.[read.sessionId];
+			if (
+				!projection ||
+				projection.connectionGeneration !== read.connectionGeneration ||
+				!isChatResourceConnectionCurrent(state, read)
+			)
+				return {};
+			const older = appendOlderResources(projection, kind, after, page);
+			if (!older) return {};
+			return {
+				resourceSnapshots: {
+					...state.resourceSnapshots,
+					[read.workspaceId]: {
+						...state.resourceSnapshots[read.workspaceId],
+						[read.sessionId]: { ...projection, older },
+					},
+				},
+			};
+		}),
+	failChatResources: (read, error, retrying) =>
 		set((state) => {
 			const previous = state.resourceSnapshots[read.workspaceId]?.[read.sessionId];
 			if (!previous || !isChatResourceReadCurrent(state, read)) return {};
@@ -2463,7 +2922,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 					...state.resourceSnapshots,
 					[read.workspaceId]: {
 						...state.resourceSnapshots[read.workspaceId],
-						[read.sessionId]: { ...previous, fresh: false, error },
+						[read.sessionId]: { ...previous, fresh: false, error, retrying },
 					},
 				},
 			};
@@ -2496,35 +2955,41 @@ export const useAppStore = create<AppState>((set, get) => ({
 		hostPlatform,
 		hostUpdate,
 		hostAppVersion,
+		speech,
 	) =>
 		set((state) => {
-			const openProjects = sortProjects(projects.filter((project) => project.closed !== true));
+			const openProjects = sortOpenProjects(projects.filter((project) => project.closed !== true));
 			return {
 				protocolVersion,
+				welcomeProtocolVersion: protocolVersion,
 				workspaceSettlingSupported: supportsWorkspaceSettling(protocolVersion),
 				resourceSnapshots: supportsChatResources(protocolVersion)
 					? staleChatResources(state.resourceSnapshots)
 					: {},
 				mcpByWorkspace: selectSupportsMcp({ protocolVersion }) ? state.mcpByWorkspace : {},
 				projects: openProjects,
-				recentProjects: sortProjects(recentProjects),
+				recentProjects: sortRecentProjects(recentProjects),
 				hostPlatform: hostPlatform ?? null,
 				hostUpdate: hostUpdate ?? null,
 				hostAppVersion: hostAppVersion ?? null,
+				speech: speech ?? null,
 				...(config ? configPatch(config) : {}),
 				...reconcileProjectNavigation(state, openProjects),
 				...pruneExpandedProjects(state, openProjects),
 				welcomeGeneration: state.welcomeGeneration + 1,
 				providerStatusVersion: state.providerStatusVersion + 1,
+				...(state.welcomeProtocolVersion === protocolVersion
+					? {}
+					: { extensionCatalog: "loading" as const }),
 			};
 		}),
 	applyHostUpdate: (hostUpdate) => set({ hostUpdate }),
 	installProjectSnapshot: (projects, recentProjects) =>
 		set((state) => {
-			const openProjects = sortProjects(projects.filter((project) => project.closed !== true));
+			const openProjects = sortOpenProjects(projects.filter((project) => project.closed !== true));
 			return {
 				projects: openProjects,
-				recentProjects: sortProjects(recentProjects),
+				recentProjects: sortRecentProjects(recentProjects),
 				...reconcileProjectNavigation(state, openProjects),
 				...pruneExpandedProjects(state, openProjects),
 			};
@@ -2534,10 +2999,10 @@ export const useAppStore = create<AppState>((set, get) => ({
 			const projects =
 				project.closed === true
 					? state.projects.filter((candidate) => candidate.id !== project.id)
-					: sortProjects(upsertProject(state.projects, project));
+					: sortOpenProjects(upsertProject(state.projects, project));
 			return {
 				projects,
-				recentProjects: sortProjects(upsertProject(state.recentProjects, project)),
+				recentProjects: sortRecentProjects(upsertProject(state.recentProjects, project)),
 				...reconcileProjectNavigation(state, projects),
 				...pruneExpandedProjects(state, projects),
 			};
@@ -2591,6 +3056,14 @@ export const useAppStore = create<AppState>((set, get) => ({
 				workspaces: { ...s.workspaces, [projectId]: list.filter((w) => w.id !== workspaceId) },
 			};
 		}),
+	applyChatContinuation: (continuation) =>
+		set((s) => ({
+			chatContinuations: { ...s.chatContinuations, [continuation.operationId]: continuation },
+		})),
+	noteInitiatedContinuation: (operationId) =>
+		set((s) => ({ initiatedContinuations: { ...s.initiatedContinuations, [operationId]: true } })),
+	forgetInitiatedContinuation: (operationId) =>
+		set((s) => ({ initiatedContinuations: omitKey(s.initiatedContinuations, operationId) })),
 	applyWorkspaceRemoved: (projectId, workspaceId) => {
 		const s = get();
 		const wasActive = s.activeWorkspaceId === workspaceId;
@@ -2599,9 +3072,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 		set((state) => {
 			const removedSessions = new Set(selectWorkspaceSessionIds(state, workspaceId));
 			return {
-				removedWorkspaceIds: Object.assign(Object.create(null), state.removedWorkspaceIds, {
+				removedWorkspaceIds: nullProto<Record<string, true>>(state.removedWorkspaceIds, {
 					[workspaceId]: true,
-				}) as Record<string, true>,
+				}),
 				workspaceSelectionHistory: state.workspaceSelectionHistory.filter(
 					(id) => id !== workspaceId,
 				),
@@ -2614,8 +3087,18 @@ export const useAppStore = create<AppState>((set, get) => ({
 				sessionStateByWorkspace: omitKey(state.sessionStateByWorkspace, workspaceId),
 				skillChangeTickByWorkspace: omitKey(state.skillChangeTickByWorkspace, workspaceId),
 				specsByWorkspace: omitKey(state.specsByWorkspace, workspaceId),
+				artifactsByWorkspace: omitKey(state.artifactsByWorkspace, workspaceId),
+				artifactsTickByWorkspace: omitKey(state.artifactsTickByWorkspace, workspaceId),
+				artifactsSeenByWorkspace: omitKey(state.artifactsSeenByWorkspace, workspaceId),
+				artifactsTreeExpandedByWorkspace: omitKey(
+					state.artifactsTreeExpandedByWorkspace,
+					workspaceId,
+				),
 				diffScopeByWorkspace: omitKey(state.diffScopeByWorkspace, workspaceId),
+				panelViewStatesByWorkspace: omitKey(state.panelViewStatesByWorkspace, workspaceId),
 				filesTreeByWorkspace: omitKey(state.filesTreeByWorkspace, workspaceId),
+				fileClipboard:
+					state.fileClipboard?.workspaceId === workspaceId ? null : state.fileClipboard,
 				reviewsByWorkspace: omitKey(state.reviewsByWorkspace, workspaceId),
 				changesRequest:
 					state.changesRequest?.workspaceId === workspaceId ? null : state.changesRequest,
@@ -2624,6 +3107,10 @@ export const useAppStore = create<AppState>((set, get) => ({
 					state.chatLocationRequest?.workspaceId === workspaceId ? null : state.chatLocationRequest,
 				routeChatTarget:
 					state.routeChatTarget?.workspaceId === workspaceId ? null : state.routeChatTarget,
+				composerFocusRequest:
+					state.composerFocusRequest?.workspaceId === workspaceId
+						? null
+						: state.composerFocusRequest,
 				historyOpenRequest:
 					state.historyOpenRequest && removedSessions.has(state.historyOpenRequest.sessionId)
 						? null
@@ -2644,6 +3131,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 		set((state) => ({
 			selectedProjectId,
 			activeWorkspaceId: null,
+			activeCreationId: null,
 			...(opts?.reveal
 				? { expandedProjectIds: withExpandedProject(state.expandedProjectIds, selectedProjectId) }
 				: {}),
@@ -2683,15 +3171,16 @@ export const useAppStore = create<AppState>((set, get) => ({
 		set({
 			selectedProjectId: null,
 			activeWorkspaceId: null,
+			activeCreationId: null,
 			routeChatTarget: null,
 		}),
 	activateWorkspace: (workspace) => {
-		if (get().removedWorkspaceIds[workspace.id]) return;
+		if (refusesEntry(get(), workspace.id)) return;
 		set((state) => workspaceActivationPatch(state, workspace));
 	},
 	activateWorkspaceFromRoute: (workspace, sessionId) =>
 		set((state) => {
-			if (state.removedWorkspaceIds[workspace.id]) return {};
+			if (refusesEntry(state, workspace.id)) return {};
 			const advanced = advanceCenterNavigation(state, workspace.id);
 			return {
 				...advanced.patch,
@@ -2718,6 +3207,26 @@ export const useAppStore = create<AppState>((set, get) => ({
 		}),
 	clearRouteChatTarget: () =>
 		set((state) => (state.routeChatTarget ? { routeChatTarget: null } : state)),
+	requestComposerFocus: (workspaceId, sessionId, options) =>
+		set((state) => ({
+			composerFocusRequest: {
+				workspaceId,
+				sessionId: sessionId ?? null,
+				navTick: selectWorkspaceNavTick(state, workspaceId),
+				...(options?.dismissHistory ? { dismissHistory: true as const } : {}),
+			},
+		})),
+	clearComposerFocusRequest: () =>
+		set((state) => (state.composerFocusRequest ? { composerFocusRequest: null } : state)),
+	serveComposerFocusRequest: (sessionId, waitingToolCallId) =>
+		set((state) => ({
+			composerFocusRequest: null,
+			...withRuntime(state, sessionId, (rt) =>
+				rt.composerFocusWonOver === waitingToolCallId
+					? rt
+					: { ...rt, composerFocusWonOver: waitingToolCallId },
+			),
+		})),
 	hydrateLocalLayoutState: (payload) => {
 		set((state) =>
 			state.layoutStateReady
@@ -2729,6 +3238,14 @@ export const useAppStore = create<AppState>((set, get) => ({
 						layoutAttentionByWorkspace: payload.attentionByWorkspace,
 						localLayoutPreferences: payload.preferences,
 						layoutStateReady: true,
+						...(payload.panelViewsByWorkspace
+							? {
+									panelViewStatesByWorkspace: hydratedPanelViews(
+										state.panelViewStatesByWorkspace,
+										payload.panelViewsByWorkspace,
+									),
+								}
+							: {}),
 					},
 		);
 	},
@@ -2740,6 +3257,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 			layoutAttentionByWorkspace: payload.attentionByWorkspace,
 			localLayoutPreferences: payload.preferences,
 			layoutProjectionEpoch: state.layoutProjectionEpoch + (invalidateProjection ? 1 : 0),
+			panelsToRestore: payload.panelsToRestore ?? state.panelsToRestore,
 		}));
 	},
 	setLocalLayoutPreferences: (preferences) => set({ localLayoutPreferences: preferences }),
@@ -2820,7 +3338,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 		set((state) =>
 			state.removedWorkspaceIds[intent.workspaceId]
 				? {}
-				: { layoutIntents: [...state.layoutIntents, { ...intent, id } as LayoutIntent] },
+				: { layoutIntents: [...state.layoutIntents, { ...intent, id }] },
 		);
 		return id;
 	},
@@ -2939,9 +3457,20 @@ export const useAppStore = create<AppState>((set, get) => ({
 		set((s) => {
 			const wsId = workspaceId ?? s.activeWorkspaceId;
 			if (!wsId || s.removedWorkspaceIds[wsId]) return {};
+			const closed = (s.tabsByWorkspace[wsId] ?? []).find((t) => t.id === id);
 			const tabs = (s.tabsByWorkspace[wsId] ?? []).filter((t) => t.id !== id);
 			const wasActive = s.activeTabByWorkspace[wsId] === id;
+			const viewKey = closed?.kind === "extension" ? editorResourceIdentity(closed) : null;
 			return {
+				...(viewKey !== null
+					? {
+							panelViewStatesByWorkspace: withoutPanelViewStates(
+								s.panelViewStatesByWorkspace,
+								wsId,
+								(key) => key === viewKey,
+							),
+						}
+					: {}),
 				...(syncLayout
 					? {
 							layoutIntents: appendLayoutIntent(s.layoutIntents, {
@@ -3006,6 +3535,36 @@ export const useAppStore = create<AppState>((set, get) => ({
 				return next;
 			}),
 		),
+	revealFileTab: (workspaceId, path, at, rendererId) =>
+		set((s) => {
+			const tab = (s.tabsByWorkspace[workspaceId] ?? []).find(
+				(candidate): candidate is FileTab => candidate.kind === "file" && candidate.path === path,
+			);
+			if (!tab) return {};
+			return patchResourceTab(s, workspaceId, tab.id, (current) => {
+				if (current.kind !== "file") return current;
+				const next: FileTab = {
+					...current,
+					reveal: { ...at, tick: (current.reveal?.tick ?? 0) + 1 },
+				};
+				if (rendererId && current.rendererId !== rendererId) {
+					next.rendererId = rendererId;
+					delete next.viewState;
+				}
+				return next;
+			});
+		}),
+	clearFileTabReveal: (workspaceId, id, tick) =>
+		set((s) => {
+			const tab = (s.tabsByWorkspace[workspaceId] ?? []).find((candidate) => candidate.id === id);
+			if (tab?.kind !== "file" || tab.reveal?.tick !== tick) return {};
+			return patchResourceTab(s, workspaceId, id, (current) => {
+				if (current.kind !== "file") return current;
+				const next: FileTab = { ...current };
+				delete next.reveal;
+				return next;
+			});
+		}),
 	setTabViewState: (workspaceId, id, viewState) =>
 		set((s) =>
 			patchResourceTab(s, workspaceId, id, (tab) => {
@@ -3082,6 +3641,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 							workspaceId,
 							commentId: target.commentId,
 							surface: { kind: "diff", scope },
+							moveFocus: target.moveFocus === true,
 						},
 					}
 				: patched;
@@ -3149,6 +3709,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 		),
 	setChangesView: (view) => set({ changesView: view }),
 	setFilesMode: (filesMode) => set({ filesMode }),
+	setFileClipboard: (fileClipboard) => set({ fileClipboard }),
 	hydrateFilesTree: (filesTreeByWorkspace) => set({ filesTreeByWorkspace }),
 	setFilesTreeExpanded: (workspaceId, paths, expanded) =>
 		set((s) =>
@@ -3194,6 +3755,30 @@ export const useAppStore = create<AppState>((set, get) => ({
 				? {}
 				: { diffScopeByWorkspace: { ...s.diffScopeByWorkspace, [workspaceId]: scope } },
 		),
+	savePanelViewState: (workspaceId, key, state) =>
+		set((s) => {
+			if (s.removedWorkspaceIds[workspaceId]) return {};
+			if (selectLayoutIdentityPlacement(s, workspaceId, key) === null) return {};
+			const current = s.panelViewStatesByWorkspace[workspaceId] ?? {};
+			if (state === undefined && current[key] === undefined) return {};
+			return {
+				panelViewStatesByWorkspace: {
+					...s.panelViewStatesByWorkspace,
+					[workspaceId]: state === undefined ? omitKey(current, key) : { ...current, [key]: state },
+				},
+			};
+		}),
+	dropPanelViewState: (workspaceId, key) =>
+		set((s) => {
+			const panelViewStatesByWorkspace = withoutPanelViewStates(
+				s.panelViewStatesByWorkspace,
+				workspaceId,
+				(candidate) => candidate === key,
+			);
+			return panelViewStatesByWorkspace === s.panelViewStatesByWorkspace
+				? {}
+				: { panelViewStatesByWorkspace };
+		}),
 	setWorkspaceTurns: (workspaceId, turns, baseline, connectionGeneration) =>
 		set((s) => {
 			if (s.removedWorkspaceIds[workspaceId] || !isConnectedGeneration(s, connectionGeneration)) {
@@ -3500,23 +4085,94 @@ export const useAppStore = create<AppState>((set, get) => ({
 						activeTerminalByWorkspace: { ...s.activeTerminalByWorkspace, [workspaceId]: tabKey },
 					},
 		),
-	beginWorktreeCreation: (projectId) =>
-		set((s) => ({
-			worktreeCreationsByProject: {
-				...s.worktreeCreationsByProject,
-				[projectId]: (s.worktreeCreationsByProject[projectId] ?? 0) + 1,
-			},
-		})),
-	endWorktreeCreation: (projectId) =>
-		set((s) => {
-			const remaining = (s.worktreeCreationsByProject[projectId] ?? 0) - 1;
+	setWorkspaceCreations: (creations) => {
+		const state = get();
+		const workspaceCreations = Object.fromEntries(creations.map((c) => [c.id, c]));
+		const lostActive =
+			state.activeCreationId !== null && !workspaceCreations[state.activeCreationId]
+				? state.workspaceCreations[state.activeCreationId]
+				: undefined;
+		set({
+			workspaceCreations,
+			sentCreationPrompts: Object.fromEntries(
+				Object.entries(state.sentCreationPrompts).filter(([id]) => workspaceCreations[id]),
+			),
+			activeCreationId: lostActive ? null : state.activeCreationId,
+		});
+		if (!lostActive) return;
+		const finished = state.workspaces[lostActive.projectId]?.find((w) => w.id === lostActive.id);
+		if (finished) get().activateWorkspace(finished);
+		else get().selectProject(lostActive.projectId);
+	},
+	applyWorkspaceCreation: (creation, sentPrompt) => {
+		const previous = get().workspaceCreations[creation.id];
+		set((state) => ({
+			workspaceCreations: { ...state.workspaceCreations, [creation.id]: creation },
+			...(sentPrompt
+				? { sentCreationPrompts: { ...state.sentCreationPrompts, [creation.id]: sentPrompt } }
+				: {}),
+		}));
+		if (previous?.state === "running" && creation.state === "failed")
+			toast.error(
+				creation.failure?.message ?? creation.name,
+				t("panels.newWorkspace.createFailed"),
+			);
+	},
+	applyWorkspaceCreationRemoved: (removed) => {
+		const state = get();
+		if (!state.workspaceCreations[removed.id] && state.activeCreationId !== removed.id) return;
+		const wasActive = state.activeCreationId === removed.id;
+		const sentPrompt = state.sentCreationPrompts[removed.id];
+		set({
+			workspaceCreations: omitKey(state.workspaceCreations, removed.id),
+			sentCreationPrompts: omitKey(state.sentCreationPrompts, removed.id),
+			activeCreationId: wasActive ? null : state.activeCreationId,
+		});
+		if (!wasActive) {
+			if (removed.kickoffError)
+				toast.error(removed.kickoffError, t("panels.newWorkspace.chatStartFailed"));
+			return;
+		}
+		if (!removed.workspace) {
+			get().selectProject(removed.projectId);
+			return;
+		}
+		get().activateWorkspace(removed.workspace);
+		if (removed.sessionId || removed.kickoffError)
+			set({
+				creationChatToOpen: {
+					workspaceId: removed.workspace.id,
+					...(removed.sessionId ? { sessionId: removed.sessionId } : {}),
+					...(removed.kickoffError ? { kickoffError: removed.kickoffError } : {}),
+					...(sentPrompt ? { sentPrompt } : {}),
+				},
+			});
+	},
+	landOnFinishedCreation: (projectId, id) => {
+		const state = get();
+		if (state.activeWorkspaceId !== null || state.activeCreationId !== null) return;
+		if (state.selectedProjectId !== projectId) return;
+		const finished = state.workspaces[projectId]?.find((w) => w.id === id);
+		if (finished) state.activateWorkspace(finished);
+	},
+	selectCreation: (id) =>
+		set((state) => {
+			const creation = state.workspaceCreations[id];
+			if (!creation) return {};
 			return {
-				worktreeCreationsByProject:
-					remaining > 0
-						? { ...s.worktreeCreationsByProject, [projectId]: remaining }
-						: omitKey(s.worktreeCreationsByProject, projectId),
+				selectedProjectId: creation.projectId,
+				activeWorkspaceId: null,
+				activeCreationId: id,
+				routeChatTarget: null,
 			};
 		}),
+	consumeCreationChat: () => {
+		const handoff = get().creationChatToOpen;
+		if (handoff) set({ creationChatToOpen: null });
+		return handoff;
+	},
+	openWorkspaceRetry: (draft) => set({ workspaceRetryDraft: draft }),
+	clearWorkspaceRetry: () => set({ workspaceRetryDraft: null }),
 	beginChatStart: (workspaceId) =>
 		set((s) => ({
 			chatStartsByWorkspace: {
@@ -4125,7 +4781,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 					...consumeFailureRecoveries(rt.turns),
 					{
 						kind: "user",
-						id: crypto.randomUUID(),
+						id: randomUuid(),
 						message: {
 							role: "user",
 							content:
@@ -4148,7 +4804,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 		set((s) =>
 			withRuntime(s, sessionId, (rt) => ({
 				...rt,
-				turns: [...rt.turns, { kind: "error", id: crypto.randomUUID(), text }],
+				turns: [...rt.turns, { kind: "error", id: randomUuid(), text }],
 			})),
 		),
 	appendCompactionFailureUnlessObserved: (sessionId, observedTurnIds, detail) =>
@@ -4163,7 +4819,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 							...rt,
 							turns: [
 								...rt.turns,
-								{ kind: "compaction", id: crypto.randomUUID(), status: "failed", detail },
+								{ kind: "compaction", id: randomUuid(), status: "failed", detail },
 							],
 						};
 			}),
@@ -4233,6 +4889,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 				: s,
 		),
 	bumpTemplatesVersion: () => set((s) => ({ templatesVersion: s.templatesVersion + 1 })),
+	bumpPackagesVersion: () => set((s) => ({ packagesVersion: s.packagesVersion + 1 })),
+	installExtensionCatalog: (extensionCatalog) => set({ extensionCatalog }),
 	beginModelsRefresh: () => {
 		const providerVersion = get().providerVersion;
 		set({ modelsRefreshing: true });
@@ -4258,6 +4916,47 @@ export const useAppStore = create<AppState>((set, get) => ({
 		set((s) => withRuntime(s, sessionId, (rt) => ({ ...rt, commands }))),
 	setChatDraft: (sessionId, draft) =>
 		set((s) => withRuntime(s, sessionId, (rt) => ({ ...rt, draft }))),
+	consumeComposerEdit: (sessionId, editId) =>
+		set((s) =>
+			withRuntime(s, sessionId, (rt) =>
+				rt.composerEdit?.id === editId ? { ...rt, composerEdit: null } : rt,
+			),
+		),
+	pasteIntoComposer: (sessionId, text) =>
+		set((s) =>
+			withRuntime(s, sessionId, (rt) => pasteComposerEdit(rt, randomId("composer-paste"), text)),
+		),
+	updateChatPromptImages: (sessionId, update) =>
+		set((s) =>
+			withRuntime(s, sessionId, (rt) => {
+				const promptImages = update(rt.promptImages);
+				return promptImages === rt.promptImages ? rt : { ...rt, promptImages };
+			}),
+		),
+	setChatReadingAnchor: (sessionId, readingAnchor) =>
+		set((s) =>
+			withRuntime(s, sessionId, (rt) =>
+				rt.readingAnchor?.rowId === readingAnchor?.rowId &&
+				rt.readingAnchor?.offset === readingAnchor?.offset
+					? rt
+					: { ...rt, readingAnchor },
+			),
+		),
+	dismissSessionNotice: (sessionId) =>
+		set((s) => withRuntime(s, sessionId, (rt) => (rt.notice ? { ...rt, notice: null } : rt))),
+	silenceNotice: (notice) =>
+		set((s) => {
+			const silenced = Object.entries(s.sessions).filter(([, rt]) => rt.notice === notice);
+			const orphans = s.extUiOrphans.filter(
+				(frame) => frame.kind !== "notice" || frame.notice !== notice,
+			);
+			const sessions = silenced.length > 0 ? { ...s.sessions } : s.sessions;
+			for (const [id, rt] of silenced) sessions[id] = { ...rt, notice: null };
+			return {
+				...(sessions !== s.sessions ? { sessions } : {}),
+				...(orphans.length !== s.extUiOrphans.length ? { extUiOrphans: orphans } : {}),
+			};
+		}),
 	clearPendingExtUi: (sessionId, id) =>
 		set((s) =>
 			withRuntime(s, sessionId, (rt) => {
@@ -4268,8 +4967,10 @@ export const useAppStore = create<AppState>((set, get) => ({
 		),
 	applyExtUi: (request) =>
 		set((s): Partial<AppState> => {
-			if (request.kind === "setTitle")
-				return renameChat(s, request.sessionId, request.title) ?? bufferExtUiOrphan(s, request);
+			if (request.kind === "setTitle") {
+				const title = typeof request.title === "string" ? request.title : "";
+				return renameChat(s, request.sessionId, title) ?? bufferExtUiOrphan(s, request);
+			}
 			if (!s.sessions[request.sessionId]) return bufferExtUiOrphan(s, request);
 			return withRuntime(s, request.sessionId, (rt) => reduceExtUi(rt, request));
 		}),
@@ -4280,12 +4981,17 @@ export const useAppStore = create<AppState>((set, get) => ({
 		return true;
 	},
 	finishLoginStart: () => set({ loginStarting: false }),
-	beginLogin: (loginId, providerId, target) =>
+	beginLogin: (loginId, providerId, target, method) =>
 		set((s) => {
-			if (target && s.removedWorkspaceIds[target.workspaceId]) return {};
-			if (s.activeLogin?.loginId === loginId || s.activeLogin?.status === "active") return {};
+			if (loginWorkspaceRemoved(s, target)) return {};
+			if (s.activeLogin?.loginId === loginId)
+				return method && !s.activeLogin.method ? { activeLogin: { ...s.activeLogin, method } } : {};
+			if (s.activeLogin?.status === "active") return {};
 			const early = s.unheldLoginFrame?.loginId === loginId ? s.unheldLoginFrame.frame : null;
-			const fresh = newLoginState(loginId, providerId, target);
+			const fresh = {
+				...newLoginState(loginId, providerId, target),
+				...(method ? { method } : {}),
+			};
 			return {
 				activeLogin: early ? foldLoginFrame(fresh, early) : fresh,
 				unheldLoginFrame: null,
@@ -4293,7 +4999,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 		}),
 	applyLoginFrame: (push) =>
 		set((s) => {
-			if (push.target && s.removedWorkspaceIds[push.target.workspaceId]) return {};
+			if (loginWorkspaceRemoved(s, push.target)) return {};
 			const statusChanged =
 				push.frame.kind === "success" && !push.target
 					? { providerStatusVersion: s.providerStatusVersion + 1 }
@@ -4325,25 +5031,38 @@ export const useAppStore = create<AppState>((set, get) => ({
 			if (!login || login.target || login.providerId !== providerId) return {};
 			return login.status === "active" ? {} : { activeLogin: null };
 		}),
-	openSettings: (section = SettingsSection.Providers) =>
-		set({ settingsOpen: true, settingsSection: section }),
-	closeSettings: () => set({ settingsOpen: false }),
+	openSettings: (section, settingId) =>
+		set((state) => ({
+			settingsOpen: true,
+			settingsSection: section ?? state.settingsSection,
+			settingsTarget: settingId ?? null,
+		})),
+	closeSettings: () => set({ settingsOpen: false, settingsTarget: null }),
 	setSettingsSection: (section) => set({ settingsSection: section }),
+	consumeSettingsTarget: () => {
+		const target = get().settingsTarget;
+		if (target !== null) set({ settingsTarget: null });
+		return target;
+	},
 	openNotificationPrompt: () =>
 		set((state) => (state.notificationPromptOpen ? state : { notificationPromptOpen: true })),
 	closeNotificationPrompt: () => set({ notificationPromptOpen: false }),
-	openSessionSwitcher: () =>
-		set((state) => (state.sessionSwitcherOpen ? state : { sessionSwitcherOpen: true })),
-	closeSessionSwitcher: () => set({ sessionSwitcherOpen: false }),
-	toggleSessionSwitcher: () =>
-		set((state) => ({ sessionSwitcherOpen: !state.sessionSwitcherOpen })),
-	showInterviewPrompt: () =>
-		set((state) => (state.interviewPromptOpen ? state : { interviewPromptOpen: true })),
-	hideInterviewPrompt: () => set({ interviewPromptOpen: false }),
+	openSearch: () => set((state) => ({ searchOpen: true, searchSession: state.searchSession + 1 })),
+	closeSearch: () => set((state) => (state.searchOpen ? { searchOpen: false } : state)),
+	openShortcuts: () => set((state) => (state.shortcutsOpen ? state : { shortcutsOpen: true })),
+	closeShortcuts: () => set((state) => (state.shortcutsOpen ? { shortcutsOpen: false } : state)),
+	setDoubleShiftSearch: (doubleShiftSearch) =>
+		set((state) => (state.doubleShiftSearch === doubleShiftSearch ? state : { doubleShiftSearch })),
+	showSurveyInvitation: () =>
+		set((state) => (state.surveyInvitationOpen ? state : { surveyInvitationOpen: true })),
+	hideSurveyInvitation: () => set({ surveyInvitationOpen: false }),
+	openSurveyWindow: () =>
+		set({ surveyWindowOpen: true, surveyInvitationOpen: false, settingsOpen: false }),
+	closeSurveyWindow: () => set({ surveyWindowOpen: false }),
+	setInAppSurvey: (survey) => set({ inAppSurvey: survey }),
 	setChatMessageOrder: (chatMessageOrder) => set({ chatMessageOrder }),
-	setStreamingResponseMovement: (streamingResponseMovement) => set({ streamingResponseMovement }),
-	setChatPreferences: (chatMessageOrder, streamingResponseMovement) =>
-		set({ chatMessageOrder, streamingResponseMovement }),
+	setMarkdownOutlineVisible: (markdownOutlineVisible) => set({ markdownOutlineVisible }),
+	setMarkdownOutlineSide: (markdownOutlineSide) => set({ markdownOutlineSide }),
 	applyConfig: (config) => set(configPatch(config)),
 	requestToolView: (workspaceId, tool) =>
 		set((state) =>
@@ -4381,7 +5100,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	requestChatLocation: (req) =>
 		set((state) => {
 			if (
-				state.removedWorkspaceIds[req.workspaceId] ||
+				refusesEntry(state, req.workspaceId) ||
 				isSessionDeleted(state, req.workspaceId, req.sessionId)
 			) {
 				return {};
@@ -4401,7 +5120,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	requestHistoryOpen: (target) =>
 		set((s) => {
 			if (
-				s.removedWorkspaceIds[target.workspaceId] ||
+				refusesEntry(s, target.workspaceId) ||
 				isSessionDeleted(s, target.workspaceId, target.sessionId)
 			) {
 				return {};
@@ -4444,7 +5163,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 			};
 		}),
 	clearHistoryOpen: () => set({ historyOpenRequest: null }),
-	requestSpecView: (workspaceId, path) =>
+	requestSpecView: (workspaceId, path, line) =>
 		set((s) => {
 			if (s.removedWorkspaceIds[workspaceId]) return {};
 			const advanced = advanceCenterNavigation(s, workspaceId);
@@ -4454,7 +5173,12 @@ export const useAppStore = create<AppState>((set, get) => ({
 					workspaceId,
 					tool: "specs",
 				}),
-				specRequest: { workspaceId, path, navigation: advanced.stamp },
+				specRequest: {
+					workspaceId,
+					path,
+					...(line === undefined ? {} : { line }),
+					navigation: advanced.stamp,
+				},
 				...advanced.patch,
 			};
 		}),
@@ -4465,11 +5189,84 @@ export const useAppStore = create<AppState>((set, get) => ({
 				? {}
 				: { specsByWorkspace: { ...s.specsByWorkspace, [workspaceId]: nodes } },
 		),
+	setWorkspaceArtifacts: (workspaceId, snapshot) =>
+		set((s) =>
+			s.removedWorkspaceIds[workspaceId]
+				? {}
+				: {
+						artifactsByWorkspace: { ...s.artifactsByWorkspace, [workspaceId]: snapshot },
+						...(s.artifactsSeenByWorkspace[workspaceId] === undefined
+							? {
+									artifactsSeenByWorkspace: {
+										...s.artifactsSeenByWorkspace,
+										[workspaceId]: artifactsWatermark(snapshot, true),
+									},
+								}
+							: {}),
+					},
+		),
+	noteArtifactsChanged: (workspaceId) =>
+		set((s) =>
+			s.removedWorkspaceIds[workspaceId]
+				? {}
+				: {
+						artifactsTickByWorkspace: {
+							...s.artifactsTickByWorkspace,
+							[workspaceId]: (s.artifactsTickByWorkspace[workspaceId] ?? 0) + 1,
+						},
+					},
+		),
+	markArtifactsSeen: (workspaceId, watermark) =>
+		set((s) =>
+			s.removedWorkspaceIds[workspaceId] ||
+			watermark <= (s.artifactsSeenByWorkspace[workspaceId] ?? 0)
+				? {}
+				: {
+						artifactsSeenByWorkspace: { ...s.artifactsSeenByWorkspace, [workspaceId]: watermark },
+					},
+		),
+	setArtifactsShowIgnored: (artifactsShowIgnored) => set({ artifactsShowIgnored }),
+	setArtifactsView: (artifactsView) => set({ artifactsView }),
+	setArtifactsTreeExpanded: (workspaceId, paths, expanded) =>
+		set((s) => {
+			if (s.removedWorkspaceIds[workspaceId]) return {};
+			const current = s.artifactsTreeExpandedByWorkspace[workspaceId] ?? [];
+			const next = withPathMembership(current, paths, expanded);
+			return next === current
+				? {}
+				: {
+						artifactsTreeExpandedByWorkspace: {
+							...s.artifactsTreeExpandedByWorkspace,
+							[workspaceId]: next,
+						},
+					};
+		}),
+	collapseAllArtifacts: (workspaceId) =>
+		set((s) =>
+			s.artifactsTreeExpandedByWorkspace[workspaceId]?.length
+				? {
+						artifactsTreeExpandedByWorkspace: omitKey(
+							s.artifactsTreeExpandedByWorkspace,
+							workspaceId,
+						),
+					}
+				: {},
+		),
+	hydrateArtifactsPreferences: ({ seen, showIgnored, view, treeExpanded }) =>
+		set((s) => ({
+			artifactsSeenByWorkspace: { ...seen, ...s.artifactsSeenByWorkspace },
+			artifactsShowIgnored: showIgnored,
+			artifactsView: view,
+			artifactsTreeExpandedByWorkspace: {
+				...treeExpanded,
+				...s.artifactsTreeExpandedByWorkspace,
+			},
+		})),
 	requestReviewFocus: (workspaceId, commentId, surface) =>
 		set((state) =>
 			state.removedWorkspaceIds[workspaceId]
 				? {}
-				: { reviewFocusRequest: { workspaceId, commentId, surface } },
+				: { reviewFocusRequest: { workspaceId, commentId, surface, moveFocus: true } },
 		),
 	clearReviewFocus: (commentId) =>
 		set((state) =>
@@ -4503,7 +5300,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 				t.durationMs === toast.durationMs,
 		);
 		if (twin) return twin.id;
-		const id = crypto.randomUUID();
+		const id = randomUuid();
 		set((s) => {
 			const next = [...s.toasts, { ...toast, id }];
 			let actionlessToDrop = Math.max(0, next.length - MAX_TOASTS);

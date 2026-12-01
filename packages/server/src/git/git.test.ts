@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	rmSync,
+	truncateSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import type { Workspace } from "@thinkrail/contracts";
@@ -19,6 +27,7 @@ import {
 	readBlobStreamAtAsync,
 	tryCurrentBranch,
 } from "./git";
+import { setSyncGitTimeoutForTests } from "./gitExec";
 import { isSafeRef } from "./refs";
 
 const posix = test.skipIf(process.platform === "win32");
@@ -142,6 +151,43 @@ test("gitDiffFile: untracked → empty original; deleted → empty modified", as
 	expect(deleted.modified).toBe("");
 });
 
+test("untracked .DS_Store files are excluded at every depth without hiding other dotfiles", async () => {
+	seedWorkspace();
+	git(repo, "config", "core.excludesFile", join(dataDir, "no-global-excludes"));
+	mkdirSync(join(repo, "nested"));
+	for (const path of [
+		".DS_Store",
+		"nested/.DS_Store",
+		".env",
+		".DS_Store.backup",
+		"nested/file.txt",
+	]) {
+		writeFileSync(join(repo, path), "new\n");
+	}
+	const expected = [".DS_Store.backup", ".env", "nested/file.txt"];
+	expect(gitUncommittedPaths("w1")).toEqual(expected);
+	for (const scope of [{ kind: "branch" }, { kind: "uncommitted" }] as const) {
+		expect((await gitStatus("w1", scope)).changes.map((change) => change.path)).toEqual(expected);
+	}
+});
+
+test("tracked .DS_Store edits and staged additions remain visible", async () => {
+	seedWorkspace();
+	writeFileSync(join(repo, ".DS_Store"), "before\n");
+	git(repo, "add", "-f", ".DS_Store");
+	git(repo, "commit", "-m", "track metadata");
+	writeFileSync(join(repo, ".DS_Store"), "after\n");
+	mkdirSync(join(repo, "nested"));
+	writeFileSync(join(repo, "nested/.DS_Store"), "staged\n");
+	git(repo, "add", "-f", "nested/.DS_Store");
+	expect(gitUncommittedPaths("w1")).toEqual([".DS_Store", "nested/.DS_Store"]);
+	const { changes } = await gitStatus("w1", { kind: "uncommitted" });
+	expect(changes).toEqual([
+		{ path: ".DS_Store", status: "modified", added: 1, removed: 1 },
+		{ path: "nested/.DS_Store", status: "added", added: 1, removed: 0 },
+	]);
+});
+
 test("git paths preserve legal leading and trailing filename whitespace", async () => {
 	seedWorkspace();
 	writeFileSync(join(repo, " tracked "), "before\n");
@@ -154,6 +200,27 @@ test("git paths preserve legal leading and trailing filename whitespace", async 
 	const changes = (await gitStatus("w1", { kind: "uncommitted" })).changes;
 	expect(changes.map((row) => row.path)).toEqual([" tracked ", " untracked "]);
 	expect(changes.find((row) => row.path === " tracked ")).toMatchObject({ added: 1, removed: 1 });
+});
+
+posix("gitUncommittedPaths gives its whole-tree reads the slow budget, not the 10s default", () => {
+	seedWorkspace();
+	writeFileSync(join(repo, "README.md"), "changed\n");
+	writeFileSync(join(repo, "new.txt"), "new\n");
+	const executable = JSON.stringify(Bun.which("git"));
+	const bin = join(dataDir, "bin");
+	mkdirSync(bin);
+	writeFileSync(
+		join(bin, "git"),
+		`#!/bin/sh\ncase " $* " in *" ls-files "*|*" diff "*) sleep 1;; esac\nexec ${executable} "$@"\n`,
+	);
+	chmodSync(join(bin, "git"), 0o755);
+	process.env.PATH = `${bin}${delimiter}${savedPath ?? ""}`;
+	setSyncGitTimeoutForTests(300);
+	try {
+		expect(gitUncommittedPaths("w1")).toEqual(["README.md", "new.txt"]);
+	} finally {
+		setSyncGitTimeoutForTests(undefined);
+	}
 });
 
 test("git numstat preserves tabs and newlines in a literal path", async () => {
@@ -180,6 +247,24 @@ test("gitStatus attaches per-file +/- counts, incl. untracked line counts", asyn
 	expect(readme).toMatchObject({ status: "modified", added: 2, removed: 0 });
 	const untracked = changes.find((c) => c.path === "new.txt");
 	expect(untracked).toMatchObject({ status: "untracked", added: 2, removed: 0 });
+});
+
+test("gitStatus stops counting untracked lines once the read budget is spent", async () => {
+	seedWorkspace();
+	const maxFileBytes = 2 * 1024 * 1024;
+	writeFileSync(join(repo, "a.txt"), "a\nb\n");
+	for (let i = 0; i < 15; i += 1) {
+		const sparse = join(repo, `m${String(i).padStart(2, "0")}.bin`);
+		writeFileSync(sparse, "");
+		truncateSync(sparse, maxFileBytes);
+	}
+	writeFileSync(join(repo, "z.txt"), `${"x".repeat(1_023)}\n`.repeat(maxFileBytes / 1_024));
+
+	const { changes } = await gitStatus("w1");
+	expect(changes.find((c) => c.path === "a.txt")?.added).toBe(2);
+	const last = changes.find((c) => c.path === "z.txt");
+	expect(last).toMatchObject({ status: "untracked" });
+	expect(last?.added).toBeUndefined();
 });
 
 test("gitStatus uses ResourceMeta text classification for untracked counts", async () => {
@@ -334,6 +419,19 @@ test("prefetch fetches from the remote the ref names, and refuses a remote-shape
 
 	git(repo, "branch", "upstairs/trunk");
 	expect(await prefetchBranch("p1", "upstairs/trunk")).toEqual({ ok: false, moved: false });
+});
+
+test("an aborted prefetch fetches nothing", async () => {
+	addSecondRemote();
+	git(repo, "update-ref", "-d", "refs/remotes/upstream/trunk");
+	const stopped = new AbortController();
+	stopped.abort();
+
+	expect(await prefetchBranch("p1", "upstream/trunk", stopped.signal)).toEqual({
+		ok: false,
+		moved: false,
+	});
+	expect(await prefetchBranch("p1", "upstream/trunk")).toEqual({ ok: true, moved: true });
 });
 
 test("prefetch honors a legal remote name containing a slash", async () => {
@@ -586,6 +684,49 @@ test("resolveDiffRange degrades a root commit to an add-style diff (no parent to
 		null,
 	);
 });
+
+test("an unborn HEAD lists staged and untracked files as added instead of failing", async () => {
+	const fresh = join(dataDir, "fresh");
+	mkdirSync(fresh);
+	git(fresh, "init", "-b", "feature");
+	writeFileSync(join(fresh, "staged.txt"), "a\nb\n");
+	writeFileSync(join(fresh, "loose.txt"), "c\n");
+	git(fresh, "add", "staged.txt");
+	seedWorkspace({ worktreePath: fresh, branch: "feature", baseBranch: "feature" });
+
+	for (const scope of [{ kind: "branch" }, { kind: "uncommitted" }] as const) {
+		const { changes } = await gitStatus("w1", scope);
+		expect(changes).toEqual([
+			{ path: "loose.txt", status: "untracked", added: 1, removed: 0 },
+			{ path: "staged.txt", status: "added", added: 2, removed: 0 },
+		]);
+		const diff = await gitDiffFile("w1", "staged.txt", scope);
+		expect(diff).toMatchObject({ original: "", modified: "a\nb\n", originalOid: null });
+	}
+});
+
+test.each(["sha1", "sha256"])(
+	"TODO baselines retain live staged and untracked paths before the first %s commit",
+	(format) => {
+		const fresh = join(dataDir, "fresh");
+		mkdirSync(fresh);
+		git(fresh, "init", "-b", "feature", `--object-format=${format}`);
+		seedWorkspace({ worktreePath: fresh, branch: "feature", baseBranch: "feature" });
+		expect(gitUncommittedPaths("w1")).toEqual([]);
+		writeFileSync(join(fresh, "staged.txt"), "staged\n");
+		writeFileSync(join(fresh, "deleted.txt"), "gone before the work window\n");
+		git(fresh, "add", "staged.txt", "deleted.txt");
+		rmSync(join(fresh, "deleted.txt"));
+		writeFileSync(join(fresh, "intent.txt"), "intent to add\n");
+		git(fresh, "add", "-N", "intent.txt");
+		writeFileSync(join(fresh, "loose file.txt"), "untracked\n");
+		writeFileSync(join(fresh, ".git", "info", "exclude"), "ignored.txt\n");
+		writeFileSync(join(fresh, "ignored.txt"), "not part of the work window\n");
+
+		expect(gitUncommittedPaths("w1")).toEqual(["intent.txt", "loose file.txt", "staged.txt"]);
+		expect(gitHeadSha("w1")).toBeNull();
+	},
+);
 
 test("resolveDiffRange rejects a non-oid sha before it reaches git, and an unknown commit", async () => {
 	const ws = { baseBranch: "main", worktreePath: repo };
@@ -1010,6 +1151,81 @@ test("a failed commit restores the index — the user's staging area is never le
 	expect(gitHeadSha("w1")).toBe(head ?? "");
 	expect(stagedPaths()).toEqual(["mine.ts"]);
 });
+
+posix("a commit that landed before git reported failure is kept, not rolled back", async () => {
+	seedWorkspace();
+	writeFileSync(join(repo, "impl.ts"), "export {};\n");
+	const before = gitHeadSha("w1");
+	installGitWrapper("commit", true);
+
+	const committed = gitCommitPaths("w1", "feat: hook hung", ["impl.ts"]);
+	process.env.PATH = savedPath;
+	const head = gitHeadSha("w1");
+	expect(head).not.toBe(before);
+	expect(committed).toEqual({ sha: head ?? "" });
+	expect(stagedPaths()).toEqual([]);
+});
+
+posix(
+	"a failed commit never claims or rolls back another writer's commit that landed meanwhile",
+	async () => {
+		seedWorkspace();
+		writeFileSync(join(repo, "impl.ts"), "export {};\n");
+		const executable = JSON.stringify(Bun.which("git"));
+		const bin = join(dataDir, "bin");
+		mkdirSync(bin);
+		writeFileSync(
+			join(bin, "git"),
+			[
+				"#!/bin/sh",
+				'case " $* " in *" --no-verify "*)',
+				`  tree=$(${executable} -C "${repo}" rev-parse "HEAD^{tree}")`,
+				`  c=$(${executable} -C "${repo}" commit-tree "$tree" -p HEAD -m "agent commit")`,
+				`  ${executable} -C "${repo}" update-ref HEAD "$c"`,
+				'  echo "fatal: Unable to create index.lock: File exists" >&2; exit 128;;',
+				"esac",
+				`exec ${executable} "$@"`,
+				"",
+			].join("\n"),
+		);
+		chmodSync(join(bin, "git"), 0o755);
+		process.env.PATH = bin;
+
+		const committed = gitCommitPaths("w1", "feat: step", ["impl.ts"]);
+		process.env.PATH = savedPath;
+		expect(committed).toBeNull();
+		expect(stagedPaths()).toEqual(["impl.ts"]);
+	},
+);
+
+function gitText(...args: string[]): string {
+	return new TextDecoder()
+		.decode(Bun.spawnSync(["git", "-C", repo, ...args], { stdout: "pipe" }).stdout)
+		.trim();
+}
+
+posix(
+	"a commit that landed under a rewritten subject keeps the index instead of staging its inverse",
+	() => {
+		seedWorkspace();
+		writeFileSync(join(repo, "impl.ts"), "export {};\n");
+		const hooks = join(dataDir, "hooks");
+		mkdirSync(hooks);
+		writeFileSync(join(hooks, "prepare-commit-msg"), '#!/bin/sh\necho "hook: rewritten" > "$1"\n');
+		chmodSync(join(hooks, "prepare-commit-msg"), 0o755);
+		git(repo, "config", "core.hooksPath", hooks);
+		const before = gitHeadSha("w1");
+		installGitWrapper("commit", true);
+
+		expect(gitCommitPaths("w1", "feat: step", ["impl.ts"])).toBeNull();
+
+		process.env.PATH = savedPath;
+		expect(gitText("rev-parse", "HEAD^")).toBe(before ?? "");
+		expect(gitText("log", "-1", "--format=%s")).toBe("hook: rewritten");
+		expect(gitText("diff", "--cached", "--name-status")).toBe("");
+		expect(gitText("ls-files", "--", "impl.ts")).toBe("impl.ts");
+	},
+);
 
 test("a failed commit preserves index-only state — an intent-to-add entry survives byte-for-byte", async () => {
 	seedWorkspace();

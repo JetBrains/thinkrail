@@ -35,7 +35,8 @@ test("opens a clean ThinkRail with no projects imported", async ({ page }) => {
 	await expect(page.getByTestId("welcome-title")).toHaveText("ThinkRail");
 	await expect(page.getByTestId("onboarding-wizard")).toHaveCount(0);
 	await expect(page.getByTestId("welcome-cta")).toContainText("Start a new project");
-	await expect(page.getByTestId("welcome-action")).toHaveCount(1);
+	await expect(page.getByTestId("welcome-action")).toHaveCount(2);
+	await expect(page.getByTestId("welcome-action").nth(1)).toContainText("Chat without a project");
 
 	await page.getByTestId("welcome-action").filter({ hasText: "Open project" }).click();
 	await expect(page.getByTestId("menu-open-project")).toBeVisible();
@@ -257,7 +258,7 @@ test("a project without specs suggests setting it up", async ({ page }) => {
 test("opening a non-git folder from the Welcome screen offers to initialise a repo", async ({
 	page,
 }) => {
-	await stagePlainFolder(page);
+	await stagePlainFolder();
 	await page.goto("/");
 	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
 	await expect(page.getByTestId("welcome")).toBeVisible();
@@ -294,6 +295,6 @@ test("clicking a project returns to its Welcome, deselecting the active workspac
 	await expect(page.getByTestId("center-tabs")).toHaveCount(0);
 	await expect(page.locator('[data-testid="workspace-item"][data-active="true"]')).toHaveCount(0);
 
-	await worktreeRows(page).first().getByRole("button").first().click();
+	await worktreeRows(page).first().getByRole("treeitem").click();
 	await expect(page.getByTestId("center-tabs")).toBeVisible();
 });

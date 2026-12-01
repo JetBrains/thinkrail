@@ -45,14 +45,14 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
 
 - **The reviewer uses the host's new-chat defaults with the repository's reviewer profile.** `runReview`
   resolves the child's model as the pinned `reviewModel`, else `resolveNewChatModel({})`: AppConfig's
-  `defaultModel`, falling back to the preferred available model (or no model when none are available) — never
+  `defaultModel`, falling back to pi's `settings.json` default, then the preferred available model (or no model when none are available) — never
   the worker's silently inherited model. The reviewer's **effort** resolves the same way: the pinned
   `reviewEffort`, else AppConfig's `defaultEffort`, falling back to `medium`; the resolver clamps it for
   the selected model when one is available. `runReview` passes `thinkingLevel` **unconditionally** — an
   omitted level makes pi-delegation inherit the parent worker's effort, so an unset setting would silently
   run the reviewer at the worker's effort instead of the default. `runReviewSubagent` spawns the child
-  with `contextFiles: true` and `extensions: true`, and `REVIEWER_TOOLS` carries `spec_grep`/`spec_get`/
-  `spec_graph` alongside `read`/`grep`/`find`/`ls`/`bash`, reproducing the built-in `reviewer` agent's
+  with `contextFiles: true` and `extensions: true`, and `REVIEWER_TOOLS` carries `spec_search`/`spec_grep`/
+  `spec_get`/`spec_graph` alongside `read`/`grep`/`find`/`ls`/`bash`, reproducing the built-in `reviewer` agent's
   context/tool policy so plan review follows repository guidance and can audit invariants. Only the
   system prompt + JSON output contract differ (the host parses the verdict).
 - **The host owns the reviewer's role, the package owns only facts.** `reviewerRole.ts` holds the
@@ -91,13 +91,18 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
   `sessionId` so only that plan's view toasts (not every plan in the workspace); split views of one session
   dedupe on the toast body. The awaited tool path needs no publish: it rejects to the worker. Pinned by the
   post-ack failure test in `planReview.test.ts`.
-- **`autoCycles` must match what actually happened.** `1` stands only when the worker really accepted the
-  fix request; a rejected fix — the send OR any of its preparation steps (snapshot/package/mark) failing —
-  or a refused fix latch re-records `2` (terminal), always after rolling the marked findings back to
-  `draft`. `deliverFixToWorker` wraps prepare+send in one catch precisely so a preparation failure cannot
-  slip out as a throw and leave the optimistic `1` standing. Writing `1` without a delivered request
-  strands the item: the auto-re-review trigger waits for a delta that nothing will produce, and a later
-  review reads the cycle as already spent. Pinned by the rejected-send and rejected-preparation tests in
+- **The round cap is configured, the counter is factual.** `autoCycles` counts fix rounds delivered
+  (`AUTO_CYCLES_TERMINAL`, -1, once the human decides); `recordVerdict` grants another round while
+  `reviewAutoFix` is on, the item is not terminal, and `spent < reviewAutoFixRounds` (default 3, read at
+  verdict time). A terminal item stays terminal when the limit is later raised; a round already delivered
+  still gets its re-review when the limit is lowered.
+- **`autoCycles` must match what actually happened.** The optimistic `spent + 1` stands only when the worker
+  really accepted the fix request; a rejected fix — the send OR any of its preparation steps
+  (snapshot/package/mark) failing — or a refused fix latch re-records `AUTO_CYCLES_TERMINAL`, always after
+  rolling the marked findings back to `draft`. `deliverFixToWorker` wraps prepare+send in one catch precisely
+  so a preparation failure cannot slip out as a throw and leave the optimistic round standing. Recording a
+  round without a delivered request strands the item: the auto-re-review trigger waits for a delta that
+  nothing will produce, and a later review reads the round as already spent. Pinned by the rejected-send and rejected-preparation tests in
   `planReview.test.ts`.
 - **An approve is a verdict, not a settlement.** `recordVerdict` settles `reviewed` only when
   `itemOpenFindings` is empty; otherwise it clears the mark, leaves the record, and reports
@@ -122,6 +127,13 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
   `canAutoFix`. So `requestReviewTool`'s description/promptGuidelines must NOT hardcode “always fix and
   re-review” — they tell the worker to follow the tool result's stated next action, so a stronger
   system-level prompt can't override the configured stop.
+- **The static tool guidance scopes the call to steps with a change set.** `reviewableItem` refuses a
+  step with no `commit`/`change` artifact (`has no change set to review`), and a plan routinely holds
+  steps that change no files — running checks, opening a PR, replying to a comment. Guidance that said
+  "call it after every step you mark done" made the worker issue a call the host was certain to refuse
+  on each of those, surfacing a failed tool card every time. So the description and promptGuidelines
+  say to call it when the step changed files and to skip it otherwise; the refusal stays as the guard
+  for a mis-scoped call. Pinned by the guidance test in `agent/requestReviewTool.test.ts`.
 - **The worker-facing finding identity is the persisted comment, not the model's id.** `fileFinding`
   persists each finding as a new `rc_*` comment; the model's own ids (`f1`…) are transient. On the tool
   path the tool result *is* the delivery, so when the worker is asked to fix (`canAutoFix`), `recordVerdict`
@@ -142,7 +154,7 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
   between filing and reservation — which would leave `itemFixFindings` (draft-only) empty and hand the
   worker a generic request with no canonical ids while still spending a cycle. Failure splits on whether
   filing completed: a *filing* failure throws (nothing recorded → the review cancels), any *post-filing*
-  failure records cycle 2 to give the auto cycle back and rolls marked findings to draft. The cycle-record
+  failure records the terminal mark and rolls marked findings to draft. The cycle-record
   write is itself part of the filing transaction on every path: if it throws after the findings are
   persisted, they are undone under the same lock — any `sent` assignment rolled back, then the drafts
   deleted (`unfileFindings`) — before the cancel propagates, so a sidecar failure never leaves an open

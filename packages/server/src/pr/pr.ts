@@ -1,6 +1,12 @@
 import { lstat, readdir, readFile, realpath } from "node:fs/promises";
 import { join, sep } from "node:path";
-import type { GhSetupProblem, OpenPrResult, PrBodySource, PrPreview } from "@thinkrail/contracts";
+import type {
+	GhSetupProblem,
+	OpenPrResult,
+	PrBodySource,
+	PrPreview,
+	Workspace,
+} from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
 import {
 	forgetOpenBranchReview,
@@ -16,16 +22,17 @@ import {
 	gitStatus,
 	isSafeRef,
 	listRemotes,
+	nonInteractiveGitEnv,
 	originUrls,
 	remoteNameOf,
 	remoteRefOid,
 } from "../git";
 import { ghSetupProblem } from "../github";
 import { generateTodoSummary, listTodos } from "../todos";
-import { getWorkspace, refreshUserOwnedWorkspace } from "../workspaces";
+import { getWorkspace, syncWorkspaceBranch } from "../workspaces";
 import { flatItems, renderPrBody } from "./prBody";
 
-const COMPARE_BODY_LIMIT = 4_000;
+const COMPARE_URL_LIMIT = 4_000;
 
 export type PrCommandRunner = (
 	cwd: string,
@@ -223,6 +230,7 @@ const PUSH_AUTH_PATTERNS = [
 	/could not read (username|password)/i,
 	/authentication failed/i,
 	/terminal prompts disabled/i,
+	/user interactivity has been disabled/i,
 	/host key verification failed/i,
 ];
 
@@ -236,8 +244,7 @@ export function pushGitEnv(
 ): Record<string, string | undefined> {
 	const keepSsh = hasSshCommandConfig || base.GIT_SSH_COMMAND || base.GIT_SSH;
 	const env: Record<string, string | undefined> = {
-		...base,
-		GIT_TERMINAL_PROMPT: "0",
+		...nonInteractiveGitEnv(base),
 		LC_MESSAGES: "C",
 		...(base.LC_ALL && !base.LC_CTYPE ? { LC_CTYPE: base.LC_ALL } : {}),
 		...(keepSsh ? {} : { GIT_SSH_COMMAND: "ssh -oBatchMode=yes" }),
@@ -249,6 +256,20 @@ export function pushGitEnv(
 export function gitlabProject(remoteUrl: string): string | null {
 	const match = /gitlab\.com[/:]((?:[^/\s]+\/)+[^/\s]+?)(?:\.git)?\/?$/.exec(remoteUrl.trim());
 	return match?.[1] ?? null;
+}
+
+function withBody(url: string, key: string, body: string): string {
+	const chars = Array.from(body);
+	const urlWith = (count: number) =>
+		count ? `${url}&${new URLSearchParams({ [key]: chars.slice(0, count).join("") })}` : url;
+	let low = 0;
+	let high = chars.length;
+	while (low < high) {
+		const mid = Math.ceil((low + high) / 2);
+		if (urlWith(mid).length <= COMPARE_URL_LIMIT) low = mid;
+		else high = mid - 1;
+	}
+	return urlWith(low);
 }
 
 export function gitlabNewMrUrl(
@@ -263,16 +284,24 @@ export function gitlabNewMrUrl(
 		"merge_request[target_branch]": baseRef(baseBranch),
 		"merge_request[title]": title,
 	});
-	if (body) query.set("merge_request[description]", body.slice(0, COMPARE_BODY_LIMIT));
-	return `https://gitlab.com/${project}/-/merge_requests/new?${query}`;
+	return withBody(
+		`https://gitlab.com/${project}/-/merge_requests/new?${query}`,
+		"merge_request[description]",
+		body,
+	);
 }
 
 export function baseRef(baseBranch: string): string {
 	return baseBranch.replace(/^origin\//, "");
 }
 
-export function onBaseBranch(ws: { branch: string; baseBranch: string }): boolean {
-	return ws.branch === baseRef(ws.baseBranch);
+export function onBaseBranch(
+	ws: Pick<Workspace, "worktreePath" | "branch" | "baseBranch">,
+): boolean {
+	if (ws.branch === baseRef(ws.baseBranch)) return true;
+	if (!ws.baseBranch.endsWith(`/${ws.branch}`)) return false;
+	const remote = remoteNameOf(ws.baseBranch, listRemotes(ws.worktreePath));
+	return remote !== null && ws.baseBranch === `${remote}/${ws.branch}`;
 }
 
 export function compareQuickPullUrl(
@@ -284,8 +313,11 @@ export function compareQuickPullUrl(
 ): string {
 	const base = baseRef(baseBranch);
 	const query = new URLSearchParams({ quick_pull: "1", title });
-	if (body) query.set("body", body.slice(0, COMPARE_BODY_LIMIT));
-	return `https://github.com/${slug}/compare/${encodeURIComponent(base)}...${encodeURIComponent(branch)}?${query}`;
+	return withBody(
+		`https://github.com/${slug}/compare/${encodeURIComponent(base)}...${encodeURIComponent(branch)}?${query}`,
+		"body",
+		body,
+	);
 }
 
 export async function ghPrFlow(
@@ -394,7 +426,9 @@ export async function pushOrigin(
 	cwd: string,
 	args: string[],
 ): Promise<{ ok: true } | { err: string }> {
-	const hasSshCommandConfig = git(cwd, ["config", "core.sshCommand"]).ok;
+	const hasSshCommandConfig = git(cwd, ["config", "core.sshCommand"], {
+		action: "read core.sshCommand",
+	}).ok;
 	const pushed = await gitAsync(cwd, ["push", ...args], {
 		env: pushGitEnv(process.env, hasSshCommandConfig),
 		network: true,
@@ -415,7 +449,7 @@ async function pushToOrigin(cwd: string, branch: string): Promise<string> {
 }
 
 export function refreshedWorkspace(workspaceId: string, expectedBranch: string | undefined) {
-	refreshUserOwnedWorkspace(workspaceId);
+	syncWorkspaceBranch(workspaceId, { strict: true });
 	const ws = getWorkspace(workspaceId);
 	assertSafeRef(ws.branch);
 	if (expectedBranch !== undefined && ws.branch !== expectedBranch) {
@@ -475,10 +509,6 @@ export async function openPr(
 	run: PrCommandRunner = runProviderCommand,
 	ghProblem: () => Promise<GhSetupProblem | null> = ghSetupProblem,
 ): Promise<OpenPrHostResult> {
-	// Default/external workspaces are user-owned checkouts the fs watcher re-syncs asynchronously —
-	// resolve the live branch synchronously here so a switch made in a terminal just before Open PR
-	// can never push/open/compare against a stale one (see SPEC). A no-op for created workspaces,
-	// whose branch is ThinkRail-owned and never drifts externally.
 	prWorkspace(params.workspaceId, params.branch);
 	const dirtyFiles = (await gitStatus(params.workspaceId, { kind: "uncommitted" })).changes.length;
 	const ws = prWorkspace(params.workspaceId, params.branch);

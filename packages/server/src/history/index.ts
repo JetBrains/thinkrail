@@ -1,8 +1,15 @@
-export { type ExtractedSession, extractSession, type HistoryEntry } from "./extract";
+export { displayTranscriptMessages } from "./displayTranscript";
+export {
+	type EntryLocation,
+	type ExtractedSession,
+	extractSession,
+	type HistoryEntry,
+	locateEntry,
+} from "./extract";
 export {
 	clampLimit,
 	getHistoryIndex,
 	HistoryIndex,
-	makeSnippet,
-	matchesTerms,
+	type HistorySession,
+	type HistoryState,
 } from "./historyIndex";

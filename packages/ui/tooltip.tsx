@@ -2,6 +2,7 @@ import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import type * as React from "react";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { Keycaps } from "./keycaps";
 import { cn } from "./utils";
 
 const TooltipProvider = TooltipPrimitive.Provider;
@@ -29,21 +30,26 @@ function TooltipContent({
 
 function IconTooltip({
 	label,
+	shortcut,
 	side,
 	align,
 	wrapTrigger,
+	passThrough,
 	children,
 }: {
 	label: React.ReactNode;
+	shortcut?: readonly string[] | undefined;
 	side?: React.ComponentProps<typeof TooltipPrimitive.Content>["side"];
 	align?: React.ComponentProps<typeof TooltipPrimitive.Content>["align"];
 	wrapTrigger?: boolean;
+	/** The tooltip never takes the pointer: it closes as the pointer leaves the trigger and a click lands on what it covers. */
+	passThrough?: boolean;
 	children: React.ReactNode;
 }) {
 	const [open, setOpen] = useState(false);
 	const quietFocus = useRef(false);
 	const onFocus = (event: React.FocusEvent) => {
-		quietFocus.current = !(event.target as Element).matches(":focus-visible");
+		quietFocus.current = !event.target.matches(":focus-visible");
 		queueMicrotask(() => {
 			quietFocus.current = false;
 		});
@@ -61,7 +67,11 @@ function IconTooltip({
 		return () => window.removeEventListener("keydown", onKeyDown, true);
 	}, [open]);
 	return (
-		<Tooltip open={open} onOpenChange={onOpenChange}>
+		<Tooltip
+			open={open}
+			onOpenChange={onOpenChange}
+			{...(passThrough ? { disableHoverableContent: true } : {})}
+		>
 			{wrapTrigger ? (
 				<TooltipTrigger asChild onFocus={onFocus}>
 					<span className="flex">{children}</span>
@@ -71,8 +81,19 @@ function IconTooltip({
 					{children}
 				</TooltipTrigger>
 			)}
-			<TooltipContent {...(side ? { side } : {})} {...(align ? { align } : {})}>
-				{label}
+			<TooltipContent
+				{...(side ? { side } : {})}
+				{...(align ? { align } : {})}
+				{...(passThrough ? { "data-pass-through": "", className: "pointer-events-none" } : {})}
+			>
+				{shortcut?.length ? (
+					<span className="flex items-center gap-8">
+						<span>{label}</span>
+						<Keycaps keys={shortcut} />
+					</span>
+				) : (
+					label
+				)}
 			</TooltipContent>
 		</Tooltip>
 	);

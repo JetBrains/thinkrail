@@ -41,7 +41,11 @@ const faux = createFauxCore({
 		},
 	],
 });
-const saved = { agent: process.env.PI_CODING_AGENT_DIR, offline: process.env.PI_OFFLINE };
+const saved = {
+	agent: process.env.PI_CODING_AGENT_DIR,
+	data: process.env.THINKRAIL_DATA_DIR,
+	offline: process.env.PI_OFFLINE,
+};
 const root = mkdtempSync(join(tmpdir(), "mcp-signin-"));
 const agentDir = join(root, "agent");
 const cwd = join(root, "project");
@@ -52,6 +56,7 @@ let statuses: McpStatusSnapshot[] = [];
 
 beforeAll(async () => {
 	process.env.PI_CODING_AGENT_DIR = agentDir;
+	process.env.THINKRAIL_DATA_DIR = join(root, "data");
 	process.env.PI_OFFLINE = "1";
 	mkdirSync(agentDir, { recursive: true });
 	mkdirSync(cwd, { recursive: true });
@@ -97,6 +102,8 @@ afterAll(async () => {
 	setSessionManagerFactory((dir) => SessionManager.create(dir));
 	if (saved.agent === undefined) delete process.env.PI_CODING_AGENT_DIR;
 	else process.env.PI_CODING_AGENT_DIR = saved.agent;
+	if (saved.data === undefined) delete process.env.THINKRAIL_DATA_DIR;
+	else process.env.THINKRAIL_DATA_DIR = saved.data;
 	if (saved.offline === undefined) delete process.env.PI_OFFLINE;
 	else process.env.PI_OFFLINE = saved.offline;
 	rmSync(root, { recursive: true, force: true });
@@ -140,6 +147,24 @@ test("Test connection reports a reachable server that still needs sign-in", asyn
 	const { done } = start("test");
 	expect(await done).toEqual({ kind: "error", message: "Reachable — needs sign-in." });
 	expect(pushes.every((entry) => entry.owner === "owner")).toBe(true);
+});
+
+test("a probe started with no workspace publishes login pushes whose target names no workspace", async () => {
+	const { loginId, done } = startMcpProbe({
+		action: "test",
+		cwd,
+		projectTrusted: false,
+		policy: { approvals: {}, overrides: {}, toolGrants: {} },
+		serverName: "oauthy",
+		ownerClientKey: "owner",
+	});
+	expect(await done).toEqual({ kind: "error", message: "Reachable — needs sign-in." });
+	const own = pushes.filter((entry) => entry.push.loginId === loginId);
+	expect(own.length).toBeGreaterThan(0);
+	for (const { push } of own) {
+		expect(push.target).toEqual({ kind: "mcp", serverName: "oauthy" });
+		expect(push.target && "workspaceId" in push.target).toBe(false);
+	}
 });
 
 test("a failed Test connection reports pi's reason with credentials masked", async () => {

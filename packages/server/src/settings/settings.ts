@@ -1,21 +1,38 @@
+import { isAbsolute } from "node:path";
 import {
 	type AppConfig,
 	type AppConfigUpdate,
+	CODE_FONT_SIZE,
 	COMPOSER_GROWTH_LIMITS,
+	type ExtensionSettingValues,
+	FONT_WEIGHT_OFFSET,
+	isCodeFontSize,
 	isComposerGrowthLimit,
+	isFontChoice,
+	isFontWeightOffset,
 	isJbcentralQuotaRefreshSeconds,
+	isKeybindingOverrides,
 	isLineWidth,
 	isLocalePreference,
+	isProjectsFolder,
+	isPullRequestFilter,
+	isQuestionPanelHeight,
+	isReviewAutoFixRounds,
 	isSettleIdleDays,
 	isSubagentMaxConcurrent,
 	isSystemThemePair,
 	isTerminalWindowsShell,
 	isThemeMode,
+	type KeybindingOverrides,
 	LINE_WIDTH_COLUMNS,
+	type PullRequestFilter,
+	QUESTION_PANEL_HEIGHT_PERCENT,
 	RECENT_MODELS_LIMIT,
+	REVIEW_AUTO_FIX_ROUNDS,
 	sameModel,
 	type WireModel,
 } from "@thinkrail/contracts";
+import { CodedError } from "@thinkrail/shared/codedError";
 import { loadConfig, saveConfig } from "../persistence";
 import { normalizeStoredCustomLayoutPresets, validateCustomLayoutPresets } from "./layoutPresets";
 
@@ -36,10 +53,12 @@ const ACCEPTED_UPDATE_KEYS = {
 	terminalReplayKb: true,
 	terminalWindowsShell: true,
 	composerGrowthLimit: true,
+	questionPanelHeight: true,
 	chatLineWidth: true,
 	fileLineWidth: true,
 	chatLineWidthBounded: true,
 	fileLineWidthBounded: true,
+	voiceInputEnabled: true,
 	customLayoutPresets: true,
 	favoriteModels: true,
 	defaultModel: true,
@@ -47,19 +66,40 @@ const ACCEPTED_UPDATE_KEYS = {
 	reviewModel: true,
 	reviewEffort: true,
 	reviewAutoFix: true,
+	reviewAutoFixRounds: true,
 	agentReviewEnabled: true,
 	subagentsEnabled: true,
 	subagentMaxConcurrent: true,
 	jbcentralQuotaEnabled: true,
 	jbcentralQuotaRefreshSeconds: true,
 	settleIdleDays: true,
+	projectsFolder: true,
+	disabledSubagents: true,
 	disabledExtensions: true,
+	extensionSettings: true,
+	otherAgentSkills: true,
+	disabledPackages: true,
 	locale: true,
 	onboardingDismissed: true,
+	interfaceFont: true,
+	codeFont: true,
+	codeFontSize: true,
+	codeLigatures: true,
+	fontWeightOffset: true,
+	keybindings: true,
+	pullRequestFilters: true,
 	chatMessageOrder: true,
 	layout: true,
 	recentModels: true,
 } satisfies Record<keyof RuntimeAppConfigUpdate, true>;
+
+function isHostProjectsFolder(value: unknown): value is string {
+	if (!isProjectsFolder(value)) return false;
+	const path = value.trim();
+	if (path === "~" || path.startsWith("~/")) return true;
+	if (path.startsWith("~\\")) return process.platform === "win32";
+	return isAbsolute(path);
+}
 
 function assertUpdateShape(update: unknown): void {
 	if (typeof update !== "object" || update === null || Array.isArray(update)) {
@@ -89,14 +129,82 @@ function validateFavoriteModels(value: unknown): WireModel[] {
 	return value.filter((model, index) => value.findIndex((m) => sameModel(m, model)) === index);
 }
 
-function validateDisabledExtensions(value: unknown): string[] {
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function validateExtensionSettings(value: unknown): ExtensionSettingValues {
+	const invalid = () => new Error("extensionSettings must map extension names to boolean settings");
+	if (!isPlainObject(value)) throw invalid();
+	const result: ExtensionSettingValues = {};
+	for (const [name, settings] of Object.entries(value)) {
+		if (name.trim().length === 0 || !isPlainObject(settings)) throw invalid();
+		const entries = Object.entries(settings);
+		const flags = entries.filter(
+			(entry): entry is [string, boolean] =>
+				entry[0].trim().length > 0 && typeof entry[1] === "boolean",
+		);
+		if (flags.length !== entries.length) throw invalid();
+		result[name] = Object.fromEntries(flags);
+	}
+	return result;
+}
+
+function mergeExtensionSettings(
+	current: ExtensionSettingValues,
+	update: ExtensionSettingValues,
+): ExtensionSettingValues {
+	const next: ExtensionSettingValues = { ...current };
+	for (const [name, settings] of Object.entries(update)) {
+		next[name] = { ...(current[name] ?? {}), ...settings };
+	}
+	return next;
+}
+
+function validatePullRequestFilters(value: unknown): Record<string, PullRequestFilter | null> {
+	const invalid = () =>
+		new Error("pullRequestFilters must map project ids to pull-request filters or null");
+	if (!isPlainObject(value)) throw invalid();
+	for (const [projectId, filter] of Object.entries(value)) {
+		if (projectId.trim().length === 0 || (filter !== null && !isPullRequestFilter(filter))) {
+			throw invalid();
+		}
+	}
+	return value as Record<string, PullRequestFilter | null>;
+}
+
+function mergePullRequestFilters(
+	current: Record<string, PullRequestFilter>,
+	update: Record<string, PullRequestFilter | null>,
+): Record<string, PullRequestFilter> {
+	const next = { ...current };
+	for (const [projectId, filter] of Object.entries(update)) {
+		if (filter === null) delete next[projectId];
+		else next[projectId] = filter;
+	}
+	return next;
+}
+
+function validateNameList(value: unknown, setting: string, noun: string): string[] {
 	if (
 		!Array.isArray(value) ||
 		!value.every((name) => typeof name === "string" && name.trim().length > 0)
 	) {
-		throw new Error("disabledExtensions must be a list of extension names");
+		throw new Error(`${setting} must be a list of ${noun}`);
 	}
 	return [...new Set(value as string[])];
+}
+
+function validateKeybindings(value: unknown): KeybindingOverrides {
+	if (!isKeybindingOverrides(value)) {
+		throw new CodedError(
+			"KEYBINDINGS_INVALID",
+			"keybindings must map command ids to lists of chords such as Mod+Alt+KeyS",
+		);
+	}
+	return Object.fromEntries(
+		Object.entries(value).map(([id, chords]) => [id, [...new Set(chords)]]),
+	);
 }
 
 let publishSettings: SettingsPublisher | null = null;
@@ -133,19 +241,51 @@ export function updateConfig(partial: AppConfigUpdate): AppConfig {
 			);
 		}
 	}
+	if (
+		runtimeUpdate.questionPanelHeight !== undefined &&
+		!isQuestionPanelHeight(runtimeUpdate.questionPanelHeight)
+	) {
+		throw new Error(
+			`questionPanelHeight must be a whole number from ${QUESTION_PANEL_HEIGHT_PERCENT.min} to ${QUESTION_PANEL_HEIGHT_PERCENT.max}`,
+		);
+	}
 	for (const [name, value] of [
 		["chatLineWidthBounded", runtimeUpdate.chatLineWidthBounded],
 		["fileLineWidthBounded", runtimeUpdate.fileLineWidthBounded],
+		["voiceInputEnabled", runtimeUpdate.voiceInputEnabled],
 		["analyticsEnabled", runtimeUpdate.analyticsEnabled],
 		["analyticsConsentConfirmed", runtimeUpdate.analyticsConsentConfirmed],
 		["notificationsEnabled", runtimeUpdate.notificationsEnabled],
 		["reviewAutoFix", runtimeUpdate.reviewAutoFix],
 		["agentReviewEnabled", runtimeUpdate.agentReviewEnabled],
 		["onboardingDismissed", runtimeUpdate.onboardingDismissed],
+		["codeLigatures", runtimeUpdate.codeLigatures],
+		["otherAgentSkills", runtimeUpdate.otherAgentSkills],
 	] as const) {
 		if (value !== undefined && typeof value !== "boolean") {
 			throw new Error(`${name} must be a boolean`);
 		}
+	}
+	for (const [name, value] of [
+		["interfaceFont", runtimeUpdate.interfaceFont],
+		["codeFont", runtimeUpdate.codeFont],
+	] as const) {
+		if (value !== undefined && !isFontChoice(value)) {
+			throw new Error(`${name} must be a font family or null plus up to 8 distinct fallbacks`);
+		}
+	}
+	if (runtimeUpdate.codeFontSize !== undefined && !isCodeFontSize(runtimeUpdate.codeFontSize)) {
+		throw new Error(
+			`codeFontSize must be a whole number from ${CODE_FONT_SIZE.min} to ${CODE_FONT_SIZE.max}`,
+		);
+	}
+	if (
+		runtimeUpdate.fontWeightOffset !== undefined &&
+		!isFontWeightOffset(runtimeUpdate.fontWeightOffset)
+	) {
+		throw new Error(
+			`fontWeightOffset must be a multiple of ${FONT_WEIGHT_OFFSET.step} from ${FONT_WEIGHT_OFFSET.min} to ${FONT_WEIGHT_OFFSET.max}`,
+		);
 	}
 	if (
 		runtimeUpdate.analyticsConsentConfirmed !== undefined &&
@@ -167,11 +307,31 @@ export function updateConfig(partial: AppConfigUpdate): AppConfig {
 		systemThemePair,
 		jbcentralQuotaEnabled,
 		jbcentralQuotaRefreshSeconds,
+		disabledSubagents,
 		disabledExtensions,
+		extensionSettings,
+		disabledPackages,
+		keybindings,
+		pullRequestFilters,
 		...rest
 	} = runtimeUpdate;
+	const pullRequestFiltersUpdate =
+		pullRequestFilters === undefined ? undefined : validatePullRequestFilters(pullRequestFilters);
+	const nextKeybindings = keybindings === undefined ? undefined : validateKeybindings(keybindings);
+	const extensionSettingsUpdate =
+		extensionSettings === undefined ? undefined : validateExtensionSettings(extensionSettings);
+	const nextDisabledSubagents =
+		disabledSubagents === undefined
+			? undefined
+			: validateNameList(disabledSubagents, "disabledSubagents", "agent names");
 	const nextDisabledExtensions =
-		disabledExtensions === undefined ? undefined : validateDisabledExtensions(disabledExtensions);
+		disabledExtensions === undefined
+			? undefined
+			: validateNameList(disabledExtensions, "disabledExtensions", "extension names");
+	const nextDisabledPackages =
+		disabledPackages === undefined
+			? undefined
+			: validateNameList(disabledPackages, "disabledPackages", "package identities");
 	for (const [name, value] of [
 		["defaultModel", defaultModel],
 		["reviewModel", reviewModel],
@@ -182,6 +342,14 @@ export function updateConfig(partial: AppConfigUpdate): AppConfig {
 	}
 	if (subagentsEnabled !== undefined && typeof subagentsEnabled !== "boolean") {
 		throw new Error("subagentsEnabled must be a boolean");
+	}
+	if (
+		runtimeUpdate.reviewAutoFixRounds !== undefined &&
+		!isReviewAutoFixRounds(runtimeUpdate.reviewAutoFixRounds)
+	) {
+		throw new Error(
+			`reviewAutoFixRounds must be a whole number from ${REVIEW_AUTO_FIX_ROUNDS.min} to ${REVIEW_AUTO_FIX_ROUNDS.max}`,
+		);
 	}
 	if (
 		runtimeUpdate.subagentMaxConcurrent !== undefined &&
@@ -221,6 +389,15 @@ export function updateConfig(partial: AppConfigUpdate): AppConfig {
 		!isSettleIdleDays(runtimeUpdate.settleIdleDays)
 	) {
 		throw new Error("settleIdleDays must be a whole number of days from 1 to 365, or null");
+	}
+	if (
+		runtimeUpdate.projectsFolder !== undefined &&
+		!isHostProjectsFolder(runtimeUpdate.projectsFolder)
+	) {
+		throw new CodedError(
+			"PROJECTS_FOLDER_INVALID",
+			"projectsFolder must be an absolute host folder or start with ~/",
+		);
 	}
 	if (runtimeUpdate.locale !== undefined && !isLocalePreference(runtimeUpdate.locale)) {
 		throw new Error('locale must be "system" or a canonical BCP-47 language tag');
@@ -263,7 +440,29 @@ export function updateConfig(partial: AppConfigUpdate): AppConfig {
 		...(favoriteModels === undefined
 			? {}
 			: { favoriteModels: validateFavoriteModels(favoriteModels) }),
+		...(nextDisabledSubagents === undefined ? {} : { disabledSubagents: nextDisabledSubagents }),
 		...(nextDisabledExtensions === undefined ? {} : { disabledExtensions: nextDisabledExtensions }),
+		...(extensionSettingsUpdate === undefined
+			? {}
+			: {
+					extensionSettings: mergeExtensionSettings(
+						current.extensionSettings ?? {},
+						extensionSettingsUpdate,
+					),
+				}),
+		...(nextDisabledPackages === undefined ? {} : { disabledPackages: nextDisabledPackages }),
+		...(nextKeybindings === undefined ? {} : { keybindings: nextKeybindings }),
+		...(pullRequestFiltersUpdate === undefined
+			? {}
+			: {
+					pullRequestFilters: mergePullRequestFilters(
+						current.pullRequestFilters ?? {},
+						pullRequestFiltersUpdate,
+					),
+				}),
+		...(runtimeUpdate.projectsFolder === undefined
+			? {}
+			: { projectsFolder: runtimeUpdate.projectsFolder.trim() }),
 	};
 	if (defaultModel !== undefined) {
 		if (defaultModel === null) delete next.defaultModel;
@@ -287,6 +486,17 @@ export function updateConfig(partial: AppConfigUpdate): AppConfig {
 	return next;
 }
 
+export function setSubagentEnabled(name: string, enabled: boolean): AppConfig {
+	if (typeof name !== "string" || !name.trim()) {
+		throw new Error("subagent name must be a non-blank string");
+	}
+	if (typeof enabled !== "boolean") {
+		throw new Error("subagent enabled must be a boolean");
+	}
+	const without = getConfig().disabledSubagents.filter((candidate) => candidate !== name);
+	return updateConfig({ disabledSubagents: enabled ? without : [...without, name] });
+}
+
 /** Records an explicit model choice at the head of `recentModels` (deduped, capped), then publishes. */
 export function noteRecentModel(model: WireModel): AppConfig {
 	const current = getConfig();
@@ -295,6 +505,16 @@ export function noteRecentModel(model: WireModel): AppConfig {
 		...current.recentModels.filter((candidate) => !sameModel(candidate, model)),
 	].slice(0, RECENT_MODELS_LIMIT);
 	const next: AppConfig = { ...current, recentModels };
+	saveConfig(next);
+	cached = next;
+	publishSettings?.(next, {});
+	return next;
+}
+
+export function markProjectsFolderNoticeShown(): AppConfig {
+	const current = getConfig();
+	if (current.projectsFolderNoticeShown) return current;
+	const next: AppConfig = { ...current, projectsFolderNoticeShown: true };
 	saveConfig(next);
 	cached = next;
 	publishSettings?.(next, {});

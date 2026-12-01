@@ -4,7 +4,7 @@ type: module-design
 status: active
 title: e2e/workflows — headless workflow-test harness + scenarios
 parent: architecture
-references: [module-thinkrail-workflow, submodule-server-agent, submodule-workflow-skills, module-server]
+references: [module-thinkrail-workflow, submodule-server-agent, submodule-workflow-skills, module-server, module-ext-session-insights]
 tags: [testing, workflow-system, pi]
 ---
 
@@ -13,7 +13,7 @@ tags: [testing, workflow-system, pi]
 The headless workflow-test suite: drives a **real in-process pi agent** through the workflow skills
 ([[module-thinkrail-workflow]]) with **no browser and no HTTP host**, and decides pass/fail with a
 strict verdict model. Run on demand via `bun run test:workflows` (own Playwright config,
-`playwright.workflows.config.ts` — no `webServer`; deliberately retains the local PI-auth setup rather than
+`e2e/playwright.workflows.config.ts` — no `webServer`; deliberately retains the local PI-auth setup rather than
 the browser agent suite's real-Central mode). Its isolated `PI_CODING_AGENT_DIR` + pinned model are cloned by
 `env.ts` **per worker process** (pid-suffixed, auth + settings copied in): workers must never share one agent
 dir — a dying worker's session dispose overlapping the next worker's newborn session in the shared
@@ -72,6 +72,15 @@ user?, dialog?, stopWhen?, forbid?, watchdog?, expect, judge?, record? }`.
   ignoring `e2e/` would swallow this real spec, a name-based "fixtures" ignore would change a
   portable package's semantics for a repo-local test concern, and masking also shields every other
   `*.md` scanner, not just spec discovery.
+  **Fixtures exported from Session insights** ([[module-ext-session-insights]] § Exports) use the same
+  layout, written to the workspace's Artifacts as `session-insights/fixtures/<name>/` for a person to
+  copy in: `session.jsonl` is the redacted active branch up to the chosen cut (the recorded `cwd` is a
+  placeholder the replay rewrites like any other), `workspace/` is present only when ThinkRail had a turn
+  tree for that turn (text files masked, `*.md` as `*.md.test`, binaries and files this replay could not
+  restore to their own names left out — a `*.md.test`, or a `*.md` whose masked name is a folder), and
+  `insights-export.json` records the provenance (source session id and revision, the cut, whether a
+  snapshot came from a turn tree). The harness reads only the first two; review a copied fixture like a
+  recorded one — masking is best effort and the session was cut, not run.
 - `signals` — predicates over the log; `stopWhen` (pass → abort, the main cost control) and `forbid`
   (fail → abort immediately).
 - `watchdog` — deterministic budget tripwires (turns / tool calls / wall time, defaults on every
@@ -130,6 +139,14 @@ Dependency direction is one-way: `scenario` → everything; `dialog`/`signals`/`
   no-candidates regression variant (only README/CHANGELOG/TODO present → the offer must not fire, the
   plain import path unchanged). Fixture docs are seeded inline from scenario code (no `*.md` fixture
   files at rest — the masking concern above doesn't arise).
+- `host-guide-skills.live.spec.ts` (scenarios in `hostGuideScenarios.ts`) — live regression suite for
+  the bundled host guide skills (`about-thinkrail` and `configuring-thinkrail`): bare slash-command
+  progressive disclosure, concepts (`pi` relationship and worktrees vs Default workspace),
+  **Settings › Models** and data paths, troubleshooting (login-shell `PATH` and `config.json` cache),
+  MCP troubleshooting/handoff without standalone `pi` CLI advice, read-only health check +
+  `ask_user_question`, refusing direct `config.json` edits, and negative trigger boundaries (ordinary
+  code questions and `setting-up-a-project`). Passes on deterministic checks over the event log and
+  assistant output.
 - Follow-up (scenario definitions only): the remaining worker flows end-to-end (slice 3:
   `starting-a-new-project` / `brainstorming` full runs) — tracked in [[module-thinkrail-workflow]]
   § Testing.

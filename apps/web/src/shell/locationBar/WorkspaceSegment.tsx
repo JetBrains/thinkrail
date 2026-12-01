@@ -28,7 +28,7 @@ import {
 } from "@thinkrail/ui/dropdown-menu";
 import { useEffect, useMemo, useState } from "react";
 import { RunningIcon } from "../../components/RunningIcon";
-import { copyText, platformShortcutLabel } from "../../lib";
+import { copyText } from "../../lib";
 import { RemoveWorkspaceDialog } from "../../panels/RemoveWorkspaceDialog";
 import {
 	canRenameWorkspace,
@@ -48,9 +48,9 @@ import {
 	isDefaultWorkspace,
 	isExternalWorkspace,
 	selectWorkspaceIsRunning,
-	selectWorkspaceNeedsAttention,
 	selectWorkspacePartition,
 	selectWorkspaceReadAction,
+	selectWorkspaceSettleBlocked,
 	selectWorkspaceSettledReason,
 	settledReasonLabel,
 	supportsWorkspaceReadState,
@@ -82,12 +82,14 @@ export function WorkspaceSegment({
 	workspace,
 	activeSettled,
 	now,
+	newWorkspaceShortcut,
 	onNewWorkspace,
 }: {
 	project: Project;
 	workspace: Workspace | null;
 	activeSettled: boolean;
 	now: number;
+	newWorkspaceShortcut: string;
 	onNewWorkspace: () => void;
 }) {
 	const t = useT();
@@ -99,9 +101,7 @@ export function WorkspaceSegment({
 	const activeWorkspaceLiveLatch = useAppStore((s) => s.activeWorkspaceLiveLatch);
 	const settleIdleDays = useAppStore((s) => s.settleIdleDays);
 	const activeBlocked = useAppStore(
-		(s) =>
-			workspace !== null &&
-			(selectWorkspaceIsRunning(s, workspace.id) || selectWorkspaceNeedsAttention(s, workspace.id)),
+		(s) => workspace !== null && selectWorkspaceSettleBlocked(s, workspace.id),
 	);
 	const canSettle = workspace !== null && canSettleWorkspace(protocolVersion, workspace);
 	const readAction = useAppStore((s) =>
@@ -180,18 +180,20 @@ export function WorkspaceSegment({
 				<input
 					ref={nameRef}
 					data-testid="scope-name"
+					data-focus-slot="scope-workspace"
 					data-editing
 					type="text"
 					spellCheck={false}
 					aria-label={t("shell.location.workspace.nameInput")}
 					defaultValue={workspace.name}
 					{...renameInputProps}
-					className="window-no-drag h-20 w-full min-w-0 truncate rounded-sm border-0 bg-control-bg px-8 text-text-default tr-title-section outline-none ring-1 ring-control-border-active"
+					className="window-no-drag h-20 w-full min-w-0 truncate rounded-sm border-0 bg-control-bg px-8 text-text-default tr-title-section ring-1 ring-control-border-active focus-visible:focus-ring"
 				/>
 			) : (
 				<DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
 					<DropdownMenuTrigger
 						data-testid="scope-workspace"
+						data-focus-slot="scope-workspace"
 						aria-label={t("shell.location.workspace.label", { name })}
 						className={pillClass}
 					>
@@ -361,7 +363,7 @@ export function WorkspaceSegment({
 							<Plus />
 							{t("shell.location.workspace.new")}
 							<span className="ml-auto pl-8 text-text-subtle tr-text-metadata">
-								{platformShortcutLabel("N")}
+								{newWorkspaceShortcut}
 							</span>
 						</DropdownMenuItem>
 					</DropdownMenuContent>

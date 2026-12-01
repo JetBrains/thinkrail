@@ -26,18 +26,18 @@ jobs:
     env:
       PREVIEW_URL: https://pr-${{ github.event.pull_request.number }}.thinkrail-website.pages.dev
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: package.json
-      - name: Cache bun install
-        uses: actions/cache@v5
+      - uses: actions/setup-node@v7
         with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
-          restore-keys: ${{ runner.os }}-bun-
+          node-version: 22
       - run: bun install --frozen-lockfile
-      - run: bun run --filter @thinkrail/website build
+      - name: Build with the recorded extension catalog
+        env:
+          EXTENSION_CATALOG_SOURCE: sample
+        run: bun run --filter @thinkrail/website build
       - run: bun run --filter @thinkrail/website smoke:attribution
       - name: Deploy to Cloudflare Pages
         working-directory: apps/website
@@ -52,7 +52,7 @@ jobs:
         run: |
           for attempt in $(seq 1 18); do
             ready=true
-            for path in / /blog/ /vibecoding/ /agentic-development/ /agentic-ide/ /attribution/claim/; do
+            for path in / /blog/ /docs/ /extensions/ /vibecoding/ /agentic-development/ /agentic-ide/ /attribution/claim/; do
               code=$(curl --connect-timeout 5 --max-time 15 -s -o /dev/null -w '%{http_code}' "$PREVIEW_URL$path" || true)
               [ "$code" = "200" ] || ready=false
             done
@@ -79,7 +79,7 @@ jobs:
           | | |
           | --- | --- |
           | **Preview** | $PREVIEW_URL |
-          | **Routes** | [Landing]($PREVIEW_URL/) · [Blog]($PREVIEW_URL/blog/) · [Vibecoding]($PREVIEW_URL/vibecoding/) · [Agentic development]($PREVIEW_URL/agentic-development/) · [Agentic IDE]($PREVIEW_URL/agentic-ide/) |
+          | **Routes** | [Landing]($PREVIEW_URL/) · [Blog]($PREVIEW_URL/blog/) · [Docs]($PREVIEW_URL/docs/) · [Extensions (sample catalog)]($PREVIEW_URL/extensions/) · [Vibecoding]($PREVIEW_URL/vibecoding/) · [Agentic development]($PREVIEW_URL/agentic-development/) · [Agentic IDE]($PREVIEW_URL/agentic-ide/) |
           | **Commit** | $HEAD_SHA |
 
           _This comment updates in place on every push that touches the website or shared build inputs._"

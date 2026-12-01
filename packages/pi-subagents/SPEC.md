@@ -34,7 +34,7 @@ choice was settled: the decision log below.
   Default and legacy factories own their completion lifetime per factory invocation: reload ends that
   lifetime, while parent-turn abort does not. Late tool updates are dropped by Pi after the tool returns.
 - `createSubagentsExtension(options?)` — the compatible runner-scoped extension factory. Options include
-  `service?`, `delegationRoot?`, `scope?`, `isEnabled?`, and `canDeliverCompletion?`.
+  `service?`, `delegationRoot?`, `scope?`, `isEnabled?`, `isAgentEnabled?(name)`, and `canDeliverCompletion?`.
 - `createSubagents(options: SubagentsExtensionOptions & { service: DelegationService })` — an explicitly
   retained, portable parent owner exposing only `extension`, `flushCompletions({ atTurnEnd? })` and
   synchronous `dispose()`. Its injected service remains embedder-owned. One immutable parent identity is established
@@ -51,6 +51,13 @@ choice was settled: the decision log below.
   that unstarted child before rejecting. `canDeliverCompletion` defaults to true and temporarily gates
   both transcript append and automatic wake-up, without closing the owner or losing pending outcomes.
   An embedder flushes after a provisional deletion rolls back or registration becomes addressable.
+- `isAgentEnabled(name)` defaults to true. It filters the per-turn advertised definition snapshot and is
+  checked live before assembly, after asynchronous child setup (a newly disabled unstarted child is
+  disposed) and when a run leaves the concurrency queue (its first `onUpdate`, the `running` transition):
+  a disabled role is then cancelled through `ChildHandle.abort` with reason `Subagent "<name>" is
+  disabled.` before any provider work — a foreground call rejects with that message, a background run
+  completes `aborted` with it as `abortReason`. Every refusal uses that message. Definition/model pins
+  remain snapshotted; availability is live. Running children and completion delivery are unaffected.
 - `SUBAGENT_COMPLETION_MESSAGE` — the custom-message type the web's background result row keys on;
   `SubagentCompletionDetails` (the run's `DelegationRunDetails` plus `delivery: CompletionDelivery` —
   `wake` | `run` | `appended`, see Result delivery), mirrored into `@thinkrail/contracts`.
@@ -95,7 +102,14 @@ minutes to hours later (89 % of completions in a 2026-10 log sample). Delivery p
   outcome that is still pending. This covers arrival, a flush scheduled a macrotask after `agent_settled`
   (after the host's round closer), after `session_compact`/`session_compact_failed`/`session_tree`
   (pi still counts as compacting inside those events), and an embedder's `flushCompletions()`.
-  A host flush while the parent is busy does nothing; boundaries deliver.
+  A host flush while the parent is busy does nothing; boundaries deliver. Arrival never waits for a
+  pending scheduled flush, so a waking outcome has started its run before its own tick ends and an
+  embedder republishing on the same change sees that run, not an idle parent with no work left
+  (gating arrival on the flush was the 2026-10 spurious-unread race). The one hold is a wake pi
+  defers: requested inside `agent_settled`, it leaves the parent reading idle and each deferred
+  request later starts its own run, so later outcomes wait for that run's next step (released at
+  `turn_start` or by the next scheduled flush, whichever comes first — a safety valve, so a settle
+  emission longer than one macrotask can still queue a second wake).
 - **Pull claims the push**: every delivery point drops outcomes whose child snapshot is `collected`.
 
 `delivery` records what happened for the web's round layout: `wake` — the result started the
@@ -120,7 +134,7 @@ committing, git-read stays open. User-authored definitions keep the community `.
 (`name`, `description`, `tools`, `model`, `thinking`, `max_turns`, `inherit_project_context`,
 `skills`, `extensions`; body = system prompt). Malformed files are skipped, never fatal. All four
 builtins set `extensions: true` (the embedder's curated child set — inert under pure-pi
-zero-config) with the spec READ tools (`spec_grep`/`spec_get`/`spec_graph`) allowlisted for the
+zero-config) with the spec READ tools (`spec_search`/`spec_grep`/`spec_get`/`spec_graph`) allowlisted for the
 read-only roles and web tools (`web_search`/`fetch_content`) for the scout. The reviewer alone opts
 into project context: its judgment depends on repository guidance, and its prompt admits only
 material, reachable, unmitigated findings attributed to the named target. It must falsify candidate
@@ -131,9 +145,35 @@ review and thread semantics stay outside this portable role.
 
 `toSpawnMapping`: definition + optional invocation model → `SessionOptions` + `RunOptions.maxTurns`.
 The effective reference follows definition pin → invocation model → parent inheritance. A pin discards
-the invocation reference, including its thinking suffix, without resolving it. References resolve
-against the session's available models (`provider/id` → exact id → unique prefix); no provider
-substitution, custom model synthesis or parent fallback is permitted for an unresolved selection.
+the invocation reference, including its thinking suffix, without resolving it. Both sources share one
+resolver over the session's available models; no provider substitution, custom model synthesis or
+parent fallback is permitted for an unresolved selection.
+
+Resolution tiers, the first with any candidate deciding (never falling through to a looser one):
+qualified exact `provider/id` → exact id → id prefix → informal word match. The text before the
+first `/` qualifies only when it names an available provider (any case); otherwise it is part of a
+bare id, so openrouter-style `vendor/model` ids resolve, and such an exact bare id beats a word match
+inside the provider its prefix happens to name. The word match exists because callers name models
+informally ("opus", "Opus 4.5", "gpt5") while real ids lead with the vendor (`claude-opus-…`): the
+reference's words (lowercased, split at non-alphanumerics and letter↔digit transitions) must equal a
+contiguous run of the id's words, the last one by prefix. Text containing `:` skips it, so the
+colon stays the thinking delimiter and `opus:` / `opus:turbo` keep the suffix hint.
+
+Several candidates are narrowed by family, never by registry order: they group by provider and family
+(the id's non-numeric parts; a size such as `8b`, `70b` or `32k` belongs to the family) and each
+group keeps its newest — highest version, then the undated alias over a dated snapshot
+(`20251101`, `2024-11-20`, `0613`, `08-2024`, trailing `02-15`), then the latest date; dates of
+different formats are incomparable and stay ambiguous. One survivor resolves ("opus" → the
+newest Claude Opus, user-settled 2026-11: `getAvailable()` lists every catalog model of a signed-in
+provider, so a strict rule would make every family name fail). Otherwise the reference is ambiguous:
+different providers, families or sizes are never chosen between.
+
+The invocation words `inherit`, `parent` and `default` (any case) are the parent-inheritance spelling
+models carry over from Claude Code. They and a blank value (empty or whitespace only) count as no
+invocation model and are never looked up: a word cannot name a model, and `""` cannot prefix-match
+every model and fail as ambiguous (#1352). Other invocation values are looked up as sent, surrounding
+whitespace included. A definition pin is never read as a parent word; the frontmatter parser drops a
+blank `model`.
 
 Both definition and invocation model references accept one final `:<thinking>` suffix: `off`,
 `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. Whole-reference resolution always comes first:
@@ -141,14 +181,18 @@ existing literal colon IDs and unique prefixes keep their meaning, and ambiguity
 a stripped reference. Only a missing whole reference permits suffix parsing; its nonempty base must
 resolve under the same rules, with no recursive stripping. Unknown suffixes remain literal unresolved
 references, with a syntax hint rather than silent default thinking. Missing and ambiguous selections
-have distinct diagnostics; provider qualification is suggested only for ambiguity. The exported
+have distinct diagnostics. An ambiguous selection lists its first 20 survivors (newest per family)
+as `provider/id` and asks for a retry with one of them, so a caller can recover or ask the user
+without guessing. A missing selection lists the first 20 available `provider/id` refs, and a
+missing invocation reference also says that leaving `model` out uses the parent's model, so the next call can succeed. The exported
 `resolveModelRef` remains identity-only and does not interpret suffixes.
 
 Thinking precedence is explicit definition `thinking` → suffix on the winning reference → live parent.
 Pi clamps the requested level to the selected model's capabilities; the extension neither duplicates
 that policy nor changes parent state. This is syntax compatibility, not adoption of Pi's CLI resolver:
-its fuzzy tie-breaking and custom-ID fallback would violate this package's ambiguity/availability
-contract. A separate per-call thinking argument is not part of this surface.
+its substring/display-name matching across families, lexicographic tie-breaking and custom-ID
+fallback would violate this package's ambiguity/availability contract; the only tie-break here is
+newest-within-one-provider-and-family. A separate per-call thinking argument is not part of this surface.
 
 Child system prompt = definition body → subagent bridge → env block (cwd, git branch, platform) —
 **stable material first** for KV-cache prefix reuse. The
@@ -183,14 +227,16 @@ user reason.
 
 ## Verification
 
-Unit suites in-package (`bun test`) pin literal-ID/suffix precedence, ambiguity, definition thinking,
+Unit suites in-package (`bun test`) pin literal-ID/suffix precedence, informal-name tiers, the
+newest-in-family tie-break (dates and sizes), ambiguity with listed candidates, definition thinking,
 Pi-clamped child thinking, parent isolation and failures before child creation, including a two-extension regression where one extension
 registers a synthetic provider and the zero-config subagents extension delegates through it. Public Pi
 session tests pin gated replay, real reload gaps, permanent closure, synchronous send failures,
 reentrant flushing and default/legacy runner isolation, and Result delivery: a pulled result is never
 pushed (also across Stop and the next prompt), next-step delivery on tool and final turns within one
-run, several outcomes in one request, one run per idle batch, no wake after a parent stop, one wake
-after a provider error. End to end: `e2e/subagents.live.spec.ts` (`@agent` — the real host driving real children: foreground
+run, several outcomes in one request, one run per idle batch, a same-tick idle wake while the
+post-settle flush is pending, one run for outcomes landing inside `agent_settled`, no wake after a
+parent stop, one wake after a provider error. End to end: `e2e/subagents.live.spec.ts` (`@agent` — the real host driving real children: foreground
 fan-out, background completion, transcript reads). The core SPEC's pure-pi bar: **`bun run
 smoke:subagents`** — this extension with default bindings under the repo-pinned vanilla pi CLI, in
 an isolated throwaway agent dir; on-demand only (needs pi auth, spends real tokens), never a
@@ -236,7 +282,8 @@ commit/CI gate.
    cleanest base for a multi-pattern system, with gotgenes' KV-cache prompt ordering (stable
    material first) adopted within our own layout.
 8. **Per-call models are an unpinned-definition fallback.** `Agent.model` lets the parent choose any
-   unambiguous model available in its retained runtime generation when the definition has no `model`.
+   unambiguous model available in its retained runtime generation when the definition has no `model`,
+   by full ref or informal name (The mapping above).
    A definition pin silently wins over a supplied call value (user-settled) rather than failing or
    becoming overrideable; the tool's available-agent list exposes that pin so precedence is visible.
    Definition discovery is snapshotted per parent model turn, preventing a live edit from splitting

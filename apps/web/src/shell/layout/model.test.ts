@@ -13,9 +13,11 @@ import {
 	createSideGroup,
 	describeLayoutGroup,
 	findTabLocation,
+	hideAuxiliaryPanels,
 	hideBottom,
 	hideSide,
 	isLayoutUnavailable,
+	keptPanelsToRestore,
 	type LayoutOperationResult,
 	layoutTabName,
 	moveTabToGroup,
@@ -27,6 +29,7 @@ import {
 	resizeBottomRegion,
 	resizeSideGroups,
 	resizeSideRegion,
+	revealPlacedTab,
 	revealTool,
 	selectTab,
 	separatePanesReason,
@@ -35,8 +38,10 @@ import {
 	setSideGroupFolded,
 	setSideVisibility,
 	showBottom,
+	shownAuxiliaryRegions,
 	showSide,
 	splitCenterGroup,
+	toggleAuxiliaryPanels,
 	toolTab,
 	unplacedTools,
 	unplacedToolsForRegion,
@@ -44,9 +49,15 @@ import {
 	withAvailablePlacementId,
 } from "./model";
 import { BUILTIN_LAYOUT_PRESETS } from "./presets";
-import type { LayoutCenterTab, LayoutTerminalTab, WorkspaceLayoutDocument } from "./types";
+import type {
+	LayoutCenterTab,
+	LayoutExtensionTab,
+	LayoutFileTab,
+	LayoutTerminalTab,
+	WorkspaceLayoutDocument,
+} from "./types";
 
-const file = (id: string): LayoutCenterTab => ({
+const file = (id: string): LayoutFileTab => ({
 	kind: "file",
 	id,
 	name: `${id}.ts`,
@@ -72,8 +83,8 @@ function baseDocument(tabs: LayoutCenterTab[] = []): WorkspaceLayoutDocument {
 	};
 }
 
-function mutation<T extends { document: WorkspaceLayoutDocument } | { reason: string }>(result: T) {
-	if ("reason" in result) throw new Error(result.reason);
+function mutation(result: LayoutOperationResult) {
+	if (isLayoutUnavailable(result)) throw new Error(result.reason);
 	return result;
 }
 
@@ -142,7 +153,7 @@ describe("workspace layout model", () => {
 			visible: true,
 			groups: [{ id: "bottom-folded", weight: 1, folded: true, tabs: [] }],
 		};
-		const attention = reconcileAttention(document);
+		const attention = reconcileAttention(document, undefined);
 		expect(
 			mutation(showSide(document, "right", 6, attention)).document.right.groups[0]?.folded,
 		).toBe(false);
@@ -158,8 +169,8 @@ describe("workspace layout model", () => {
 		expect(layoutTabName(currentTranslator(), file("one"))).toBe("one.ts");
 	});
 
-	test("default chat, terminal, Changes, diff and plan names follow the current language", () => {
-		applyLocale("de", {
+	test("default chat, terminal, Changes, diff and plan names follow the current language", async () => {
+		await applyLocale("de", {
 			de: {
 				"store.chatTab.defaultName": "Unterhaltung",
 				"store.terminal.defaultTitle": "Konsole {{index}}",
@@ -219,7 +230,61 @@ describe("workspace layout model", () => {
 				}),
 			).toBe("Plan: Unterhaltung");
 		} finally {
-			applyLocale("en", {});
+			await applyLocale("en", {});
+		}
+	});
+
+	test("an extension tab is center-only, never a preview, and opens once per extension, panel and params", () => {
+		const panel = (id: string, params: Record<string, string>): LayoutExtensionTab => ({
+			kind: "extension",
+			id,
+			name: "",
+			extension: "insights",
+			panel: "sessions",
+			titleKey: "common.retry",
+			params,
+		});
+		let document = mutation(
+			openCenterTab(baseDocument(), panel("first", { a: "1", b: "2" }), "center-a", "preview"),
+		).document;
+		document = mutation(
+			openCenterTab(document, panel("second", { b: "2", a: "1" }), "center-a", "preview"),
+		).document;
+		if (document.center.kind !== "group") throw new Error("expected one center group");
+		expect(document.center.tabs.map((tab) => tab.id)).toEqual(["first"]);
+		expect(document.center.previewTabId).toBeUndefined();
+		document = mutation(openCenterTab(document, panel("third", {}), "center-a", "keep")).document;
+		if (document.center.kind !== "group") throw new Error("expected one center group");
+		expect(document.center.tabs.map((tab) => tab.id)).toEqual(["first", "third"]);
+		expect(validateLayoutDocument(document, 6)).toEqual([]);
+		expect(
+			isLayoutUnavailable(
+				moveTabToGroup(document, panel("first", { a: "1", b: "2" }), {
+					area: "right",
+					groupId: "right-a",
+				}),
+			),
+		).toBe(true);
+	});
+
+	test("an extension tab is named by its stored name, else its title key while this build has it, else its panel id", async () => {
+		const tab = (name: string, titleKey: string): LayoutExtensionTab => ({
+			kind: "extension",
+			id: "x",
+			name,
+			extension: "insights",
+			panel: "sessions",
+			titleKey,
+			params: {},
+		});
+		await applyLocale("de", { de: { "common.retry": "Erneut versuchen" } });
+		try {
+			const t = currentTranslator();
+			expect(layoutTabName(t, tab("", "common.retry"))).toBe("Erneut versuchen");
+			expect(layoutTabName(t, tab("", "a.key.this.build.lacks"))).toBe("sessions");
+			expect(layoutTabName(t, tab("Pinned", "common.retry"))).toBe("Pinned");
+		} finally {
+			await applyLocale("en", {});
 		}
 	});
 
@@ -381,9 +446,11 @@ describe("workspace layout model", () => {
 		};
 		let document = baseDocument([file("one"), terminal]);
 		document = mutation(createAuxiliaryGroup(document, "bottom", terminal, 0, 1)).document;
+		const [bottomGroup] = document.bottom.groups;
+		if (!bottomGroup) throw new Error("expected one bottom group");
 		expect(findTabLocation(document, terminal.id)).toEqual({
 			area: "bottom",
-			groupId: document.bottom.groups[0]?.id,
+			groupId: bottomGroup.id,
 		});
 		expect(document.bottom.visible).toBe(true);
 		expect(
@@ -423,6 +490,39 @@ describe("workspace layout model", () => {
 		);
 		expect(revealed.document.bottom.visible).toBe(true);
 		expect(validateLayoutDocument(revealed.document, 6, 2)).toEqual([]);
+	});
+
+	test("revealing a placed tab shows its hidden side, unfolds its group and focuses it", () => {
+		const terminal: LayoutTerminalTab = {
+			kind: "terminal",
+			id: "terminal:left",
+			tabKey: "left",
+			name: "Shell",
+		};
+		const base = baseDocument([file("a")]);
+		const document: WorkspaceLayoutDocument = {
+			...base,
+			left: {
+				...base.left,
+				visible: false,
+				groups: [
+					...base.left.groups.map((group) => ({ ...group, weight: 0.5 })),
+					{ id: "left-terminal", weight: 0.5, folded: true, tabs: [terminal] },
+				],
+			},
+		};
+		expect(validateLayoutDocument(document, 6, 3)).toEqual([]);
+		const revealed = revealPlacedTab(document, terminal.id);
+		expect(revealed?.document.left.visible).toBe(true);
+		expect(revealed?.document.left.groups.map((group) => group.folded)).toEqual([false, false]);
+		expect(revealed?.focusGroupId).toBe("left-terminal");
+		expect(revealed?.focusTabId).toBe(terminal.id);
+
+		const shown = revealPlacedTab(revealed?.document ?? document, terminal.id);
+		expect(shown?.document).toBe(revealed?.document);
+		expect(revealPlacedTab(document, "missing")).toBeNull();
+		const center = revealPlacedTab(baseDocument([file("a")]), "a");
+		expect(center).toMatchObject({ focusGroupId: "center-a", focusTabId: "a" });
 	});
 
 	test("bottom removal preserves every frame group after its final tab closes", () => {
@@ -917,8 +1017,16 @@ describe("workspace layout model", () => {
 			lastFocusedSideGroupId: {},
 			navigationClockByGroup: {},
 		});
-		expect(fromUntrustedPlainObjects.selectedByGroup.constructor).toBe("one");
-		expect(fromUntrustedPlainObjects.navigationClockByGroup.constructor).toBe(0);
+		expect(
+			Object.getOwnPropertyDescriptor(fromUntrustedPlainObjects.selectedByGroup, "constructor")
+				?.value,
+		).toBe("one");
+		expect(
+			Object.getOwnPropertyDescriptor(
+				fromUntrustedPlainObjects.navigationClockByGroup,
+				"constructor",
+			)?.value,
+		).toBe(0);
 	});
 
 	test("session pruning removes both chat and registered TODO references without touching neighbors", () => {
@@ -1038,7 +1146,7 @@ describe("workspace layout model", () => {
 					}
 					default: {
 						const side = random() % 2 === 0 ? "left" : "right";
-						result = setSideVisibility(document, side, !document[side].visible);
+						result = { document: setSideVisibility(document, side, !document[side].visible) };
 					}
 				}
 				if (!isLayoutUnavailable(result)) document = result.document;
@@ -1073,5 +1181,122 @@ describe("workspace layout model", () => {
 		expect(errors).toContain("Duplicate tab placement: one");
 		expect(errors).toContain("Duplicate canonical resource: terminal");
 		expect(collectAllGroups(document)).toHaveLength(3);
+	});
+});
+
+describe("hiding and restoring every pane", () => {
+	const terminal: LayoutTerminalTab = {
+		kind: "terminal",
+		id: "terminal:one",
+		tabKey: "one",
+		name: "Terminal 1",
+	};
+
+	function leftAndBottom(): WorkspaceLayoutDocument {
+		const document = baseDocument([file("one")]);
+		document.right.visible = false;
+		document.bottom = {
+			...document.bottom,
+			visible: true,
+			groups: [{ id: "bottom-a", weight: 1, folded: false, tabs: [terminal] }],
+		};
+		return document;
+	}
+
+	test("the first toggle hides exactly the shown panes and remembers them; the next restores those", () => {
+		const document = leftAndBottom();
+		const attention = reconcileAttention(document, undefined);
+		const hidden = toggleAuxiliaryPanels(document, attention, [], 6, 3);
+		if (!hidden) throw new Error("expected the panes to hide");
+		expect(shownAuxiliaryRegions(hidden.document)).toEqual([]);
+		expect(hidden.panelsToRestore).toEqual(["left", "bottom"]);
+		expect(hidden.focusGroupId).toBe("center-a");
+		expect(hidden.focusTabId).toBe("one");
+		expect(hidden.focusOnlyIfLost).toBe(true);
+		expect(hidden.document.right).toBe(document.right);
+
+		const restored = toggleAuxiliaryPanels(
+			hidden.document,
+			attention,
+			hidden.panelsToRestore,
+			6,
+			3,
+		);
+		if (!restored) throw new Error("expected the panes to come back");
+		expect(shownAuxiliaryRegions(restored.document)).toEqual(["left", "bottom"]);
+		expect(restored.document.right.visible).toBe(false);
+		expect(restored.panelsToRestore).toEqual([]);
+		expect(restored.focusGroupId).toBeUndefined();
+		expect(restored.select).toEqual([
+			{ location: { area: "left", groupId: "left-a" }, tabId: "tool:projects" },
+			{ location: { area: "bottom", groupId: "bottom-a" }, tabId: "terminal:one" },
+		]);
+	});
+
+	test("a pane whose every group is folded counts as hidden, as for the side and bottom toggles", () => {
+		const document = leftAndBottom();
+		const group = document.bottom.groups[0];
+		if (!group) throw new Error("Missing group fixture");
+		group.folded = true;
+		const hidden = hideAuxiliaryPanels(document, reconcileAttention(document, undefined), []);
+		expect(hidden?.panelsToRestore).toEqual(["left"]);
+		expect(hidden?.document.bottom).toBe(document.bottom);
+	});
+
+	test("with nothing shown and nothing remembered a toggle shows the left and right panes", () => {
+		const document = leftAndBottom();
+		document.left.visible = false;
+		document.bottom.visible = false;
+		const shown = toggleAuxiliaryPanels(
+			document,
+			reconcileAttention(document, undefined),
+			[],
+			6,
+			3,
+		);
+		expect(shown && shownAuxiliaryRegions(shown.document)).toEqual(["left", "right"]);
+		expect(shown?.panelsToRestore).toEqual([]);
+	});
+
+	test("restoring a pane that lost its tool reveals an eligible one and selects it, as Mod+B does", () => {
+		const document = mutation(closeLayoutTab(baseDocument(), "tool:projects")).document;
+		document.left.visible = false;
+		document.right.visible = false;
+		const restored = toggleAuxiliaryPanels(
+			document,
+			reconcileAttention(document, undefined),
+			["left"],
+			6,
+			3,
+		);
+		if (!restored) throw new Error("expected the left pane to come back");
+		expect(findTabLocation(restored.document, "tool:projects")?.area).toBe("left");
+		expect(shownAuxiliaryRegions(restored.document)).toEqual(["left"]);
+		expect(restored.select.map(({ tabId }) => tabId)).toEqual(["tool:projects"]);
+	});
+
+	test("the hide half never restores: with nothing shown it does nothing, and it adds to the memory", () => {
+		const document = leftAndBottom();
+		const attention = reconcileAttention(document, undefined);
+		const hidden = hideAuxiliaryPanels(document, attention, []);
+		if (!hidden) throw new Error("expected the panes to hide");
+		expect(hideAuxiliaryPanels(hidden.document, attention, hidden.panelsToRestore)).toBeNull();
+		expect(hideAuxiliaryPanels(document, attention, ["right"])?.panelsToRestore).toEqual([
+			"left",
+			"right",
+			"bottom",
+		]);
+	});
+
+	test("the memory survives while every pane stays hidden and clears once any pane shows", () => {
+		const document = leftAndBottom();
+		const hidden = hideAuxiliaryPanels(document, reconcileAttention(document, undefined), []);
+		if (!hidden) throw new Error("expected the panes to hide");
+		const remembered = hidden.panelsToRestore;
+		expect(keptPanelsToRestore(remembered, hidden.document)).toBe(remembered);
+		const reopened = setSideVisibility(hidden.document, "right", true);
+		expect(keptPanelsToRestore(remembered, reopened)).toEqual([]);
+		const none: readonly ("left" | "right" | "bottom")[] = [];
+		expect(keptPanelsToRestore(none, document)).toBe(none);
 	});
 });

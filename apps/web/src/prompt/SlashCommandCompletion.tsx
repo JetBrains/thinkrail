@@ -1,4 +1,9 @@
-import type { SlashCommandInfo, TemplateInfo } from "@thinkrail/contracts";
+import {
+	matchFields,
+	parseMatchTerms,
+	type SlashCommandInfo,
+	type TemplateInfo,
+} from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import { cn } from "@thinkrail/ui/utils";
@@ -9,14 +14,6 @@ export type SlashCommandItem = Omit<SlashCommandInfo, "source"> & {
 };
 
 const MAX_MATCHES = 8;
-const IME_SENTINEL_KEYCODE = 229;
-
-export function isPromptKeyEventComposing(event: {
-	isComposing: boolean;
-	keyCode: number;
-}): boolean {
-	return event.isComposing || event.keyCode === IME_SENTINEL_KEYCODE;
-}
 
 export async function slashCommandCatalogOrEmpty(
 	load: () => Promise<SlashCommandInfo[]>,
@@ -32,16 +29,29 @@ export function slashCommandQuery(value: string): string | null {
 	return value.startsWith("/") && !/\s/.test(value) ? value.slice(1) : null;
 }
 
+const SKILL_PREFIX = "skill:";
+
 export function matchSlashCommands<T extends SlashCommandItem>(
 	value: string,
 	commands: readonly T[],
 ): T[] {
 	const query = slashCommandQuery(value);
 	if (query === null) return [];
-	const normalized = query.toLowerCase();
+	const terms = parseMatchTerms(query);
 	return commands
-		.filter((command) => command.name.toLowerCase().includes(normalized))
-		.slice(0, MAX_MATCHES);
+		.flatMap((command, index) => {
+			const short = command.name.startsWith(SKILL_PREFIX)
+				? command.name.slice(SKILL_PREFIX.length)
+				: command.name;
+			const match = matchFields(terms, [
+				{ key: "name", text: short },
+				{ key: "full", text: command.name, secondary: true },
+			]);
+			return match ? [{ command, index, tier: match.tier, score: match.score }] : [];
+		})
+		.sort((a, b) => a.tier - b.tier || b.score - a.score || a.index - b.index)
+		.slice(0, MAX_MATCHES)
+		.map(({ command }) => command);
 }
 
 export function selectedSlashCommandValue(command: SlashCommandItem): string {
@@ -194,7 +204,7 @@ export function SlashCommandMenu<T extends SlashCommandItem>({
 					data-source={command.source}
 					onClick={() => onSelect(command)}
 					className={cn(
-						"flex w-full items-center gap-8 rounded-sm px-8 py-4 text-left tr-text-ui",
+						"flex w-full items-center gap-8 rounded-sm px-8 py-4 text-left tr-text-ui focus-visible:focus-ring-inset",
 						index === activeIndex ? "bg-control-bg-selected text-text-default" : "text-text-muted",
 					)}
 				>

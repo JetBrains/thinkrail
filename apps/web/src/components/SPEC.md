@@ -11,8 +11,8 @@ tags: [ui, resilience]
 
 The app's dependency-light shared React primitives: the error boundary that keeps one failed region from
 unmounting the root, project-custom icons, the binary attention dot and working-icon treatment used by
-feature panels (currently the Projects rail), the quiet-scroll frame, and the shared loading-skeleton
-primitive. The shared shadcn primitives live in [[module-ui]] (`@thinkrail/ui/*`), not this module.
+feature panels (currently the Projects rail), the quiet-scroll frame, the keycap and match-highlight
+vocabulary of the two search surfaces, and the shared loading-skeleton primitive. The shared shadcn primitives live in [[module-ui]] (`@thinkrail/ui/*`), not this module.
 
 ## Boundary
 
@@ -27,7 +27,8 @@ primitive. The shared shadcn primitives live in [[module-ui]] (`@thinkrail/ui/*`
     it with the boundary's untranslated `reportId` (never the displayed, translated `label`) to the one
     reporter installed via `setErrorBoundaryReporter` (wired by
     `main.tsx` to the transport's error reports; reporter failures are swallowed). The seam keeps this
-    module store/transport-free.
+    module store/transport-free. `reportBoundaryError(error, reportId)` is the same seam for a boundary
+    with its own fallback (chat's per-tool-renderer boundary).
 - **`CustomIcon.tsx`** — renders an SVG from `public/custom-icons/` as a themeable `currentColor` glyph
   via a CSS `mask-image` span (`.custom-icon*` classes in `index.css`), so a custom glyph sizes with
   `size-*` and colours with `text-*` exactly like a Remix icon. Names are a typed union
@@ -53,6 +54,12 @@ primitive. The shared shadcn primitives live in [[module-ui]] (`@thinkrail/ui/*`
 - **`AttentionDot.tsx`** — the store-free, static green/accent dot whose sole accessible label is “Needs
   attention.” It carries no reason, count, tooltip, motion, or clearing behavior; callers decide only whether
   it is present. It is the one marker for both needs-input and unread-result attention.
+- **`KeyHint.tsx`** — `KeyHint` (`@thinkrail/ui/keycaps`' caps plus a short label, the label also its
+  tooltip), the footer vocabulary the search palette and Find in Files share. The caps are the ui
+  primitive so a tooltip can render a chord too; callers derive the labels with `commands`'
+  `shortcutKeys`, so a platform rule lives in one place.
+- **`MatchHighlight.tsx`** — `highlightRanges(text, ranges)`: the text with its ascending, disjoint
+  `[start, end)` match ranges wrapped in `<mark>`, the one rendering of a matcher's or `git grep`'s ranges.
 - **`RunningIcon.tsx`** — the store-free **“ThinkRail is working” badge**: the brand monogram inside a
   rounded-square frame, drawn in `currentColor` so it sizes with `size-*` and colours with `text-*` like a
   Remix icon, with the accessible label “Agent working”. While motion is allowed, the frame (two halves
@@ -80,7 +87,7 @@ primitive. The shared shadcn primitives live in [[module-ui]] (`@thinkrail/ui/*`
   chunk. A failed load reaches the `ErrorBoundary` as with plain `lazy`; renders never retry it, only the
   next `preload()` does. Known limit: on a slow link, or when the revealing data is already in the store
   at mount, the first mount still takes the `lazy` path.
-- **Public surface:** `ErrorBoundary`, `isChunkLoadError` — imported directly via
+- **Public surface:** `ErrorBoundary`, `isChunkLoadError`, `setErrorBoundaryReporter`, `reportBoundaryError` — imported directly via
   `@/components/ErrorBoundary` (no barrel; the placeholders come from `@thinkrail/ui/skeleton`); `AttentionDot` via
   `@/components/AttentionDot`; `RunningIcon` via `@/components/RunningIcon`; `CustomIcon`,
   `CustomIconName` via `@/components/CustomIcon`; `QuietScrollArea`, `QuietScrollFrame`, and the
@@ -121,7 +128,7 @@ third thing, never bare text, never nothing:
    pending row. On a shared button this tier is `loading` (icon-sized spinner in the icon's place). A
    narrower named sub-idiom of this tier: **`RefreshCw` spinning in place** (icon unchanged, just rotating;
    a shared button spells it `loading spinIcon`) for a manual "Refresh" action on a control whose surrounding content stays visible and
-   valid while the refresh runs (`chat/ModelEffortPicker.tsx`, `chat/ModelSelector.tsx`, `panels/GithubSettings.tsx`,
+   valid while the refresh runs (`chat/ModelEffortPicker.tsx`, `panels/GithubSettings.tsx`,
    `panels/ProvidersSettings.tsx`, `panels/BranchPicker.tsx`) — swapping to a generic spinner there would
    discard the "this still works, just refreshing" signal the in-place spin gives for free. Under reduced
    motion a rotation cannot carry the signal, so `spinIcon` shows the static spinner glyph instead.

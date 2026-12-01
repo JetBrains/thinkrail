@@ -18,8 +18,9 @@ import {
 	removeLayoutGroup,
 	resizeCenterSplit,
 } from "./model";
+import { centerSplitGeometry } from "./tabActions";
 import type { LayoutCenterGroup, LayoutCenterNode, LayoutCenterSplit } from "./types";
-import type { SharedGroupProps, WorkbenchProps } from "./workbenchShared";
+import type { SharedGroupProps, TabSelectOptions, WorkbenchProps } from "./workbenchShared";
 import {
 	CenterSplitTarget,
 	GroupTabBody,
@@ -49,14 +50,11 @@ export const CenterGroupView = memo(function CenterGroupView({
 	const t = useT();
 	const location: LayoutGroupLocation = { area: "center", groupId: group.id };
 	const [sizeRef, size] = useElementSize();
-	const splitGeometry = {
-		horizontal: size.width >= LAYOUT_LIMITS.minCenterWidth * 2,
-		vertical: size.height >= LAYOUT_LIMITS.minCenterHeight * 2,
-	};
+	const splitGeometry = centerSplitGeometry(size);
 	const selected = group.tabs.find((tab) => tab.id === selectedId) ?? group.tabs[0];
 	const groupRemoval = removeLayoutGroup(t, shared.document, location);
-	const applySelect = (tabId: string, keep?: boolean) => {
-		shared.onSelectTab(location, tabId, { center: true, ...(keep !== undefined ? { keep } : {}) });
+	const applySelect = (tabId: string, options?: TabSelectOptions) => {
+		shared.onSelectTab(location, tabId, { center: true, ...options });
 	};
 	return (
 		<section
@@ -64,11 +62,13 @@ export const CenterGroupView = memo(function CenterGroupView({
 			id={groupDomId(location)}
 			data-testid="center-group"
 			data-group-id={group.id}
+			data-region={group.id}
+			data-region-kind="center"
 			tabIndex={-1}
 			aria-label={
 				group.tabs.length === 0 ? t("workbench.center.emptyGroup") : t("workbench.center.group")
 			}
-			className="relative flex h-full min-h-0 min-w-0 flex-col bg-container-content-bg outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+			className="relative flex h-full min-h-0 min-w-0 flex-col bg-container-content-bg outline-none"
 			onFocusCapture={() => {
 				if (selected) shared.onFocusGroup(location, selected.id);
 			}}
@@ -92,9 +92,12 @@ export const CenterGroupView = memo(function CenterGroupView({
 				onHideSide={shared.onHideSide}
 				onRevealTool={shared.onRevealTool}
 				onRenameChat={shared.onRenameChat}
+				registerChatRename={shared.registerChatRename}
 				{...(shared.chatFirstPrompts ? { chatFirstPrompts: shared.chatFirstPrompts } : {})}
+				{...(shared.chatActions ? { chatActions: shared.chatActions } : {})}
 				canFocusAdjacentGroup={shared.canFocusAdjacentGroup}
 				renderTabAdornment={shared.renderTabAdornment}
+				worktreePath={shared.worktreePath}
 				trailing={
 					<>
 						{renderCenterActions(group.id)}

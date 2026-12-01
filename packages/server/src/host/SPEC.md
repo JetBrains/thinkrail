@@ -13,6 +13,46 @@ tags: [host, public-surface-checked]
 The wire and composition root: `Bun.serve` HTTP+WS, static SPA serving, the WS method→handler registry,
 channel fan-out, and the process-boot wrapper both launchers share.
 
+## Subagent catalog
+
+`subagent.list` takes an optional `workspaceId`, never a caller cwd: the host resolves the registered
+workspace and passes its worktree and `admissionContextFor(...).piResourceTrusted` to agent's metadata-only
+`listSubagentCatalog`, so without a workspace or pi-resource trust only built-in and personal definitions
+are read. Each read rediscovers files; there is no catalog state or push. `subagent.setEnabled` delegates
+to settings' `setSubagentEnabled` ([[submodule-server-settings]]). The host injects
+`getConfig().disabledSubagents` as agent's live per-name resolver and resets it on stop. Wire shape and
+gate: [[module-contracts]].
+
+## Chat attachments
+
+`attachments.ts` writes the files a prompt attaches into `<worktree>/.thinkrail/context/attachments/`
+(`ATTACHMENTS_DIR`), or `<dataDir>/attachments/` when no workspace is named (New Workspace, whose worktree
+does not exist yet), and answers `ChatAttachmentResult`: the worktree-relative path, or the absolute one
+under the data dir. Two doors, from `CHAT_ATTACHMENTS_PROTOCOL_VERSION`:
+
+- **`PUT /attachments/<name>[?workspace=<id>]`** (`CHAT_ATTACHMENTS_ROUTE`), behind the
+  `CHAT_ATTACHMENT_UPLOAD_HEADER` preflight guard, the fonts route's pattern: file bytes travel over HTTP,
+  never the socket. 413 `too-large` past `CHAT_ATTACHMENT_MAX_BYTES` (checked on `Content-Length` and while
+  streaming; a partial file is removed), 404 `unknown-workspace` (also a chat being deleted), 400
+  `invalid-name`, 500 `unwritable`; any other method 405.
+- **`attachments.copyLocal { workspaceId?, path }`** copies a local file a desktop paste named (a file
+  manager's copied path, [[module-desktop]]) at send time. **Trust:** it reads any absolute path the host
+  user can read. The wire is unauthenticated by design: Tailscale ACLs and device identity are the auth
+  ([[architecture]] Decision 7), so every client they admit — the local desktop or browser, and a phone or
+  remote browser on the user's tailnet — can ask it, and every such client already has the same reach
+  through terminals and the agent's shell, so the door adds no capability. It refuses a
+  relative path, anything but a regular file (opened `O_NONBLOCK` and checked on the open handle, so a FIFO
+  or device swapped in cannot hang the host) and a file over the limit.
+
+The folder is flat: a base name is flattened (no separators, Windows-reserved characters replaced, control
+characters refused), cut to 250 UTF-8 bytes at a code point (the extension kept, at most 32 bytes), so the
+largest suffix still fits the file system's 255-byte name limit, and a taken name becomes `name-2.ext`,
+`name-3.ext`, … `name-1000.ext` through `O_CREAT | O_EXCL | O_NOFOLLOW`, so nothing is overwritten and a
+symlink holding a name is skipped. `.thinkrail/context` is
+seeded by shared's `seedArtifactsDir`; it and `attachments/` must be real directories (a symlink anywhere
+below the worktree root is `unwritable`) whose real path stays inside the worktree. A workspace write
+nudges `fsChanged`. Nothing cleans the folder: sent messages keep naming its files, and Artifacts shows them.
+
 ## Boundary
 
 - **Owns:** `server.ts` (async `createServer` first asks auth to start Central artifact watching and publish
@@ -21,12 +61,14 @@ channel fan-out, and the process-boot wrapper both launchers share.
   **`GET /files/<workspaceId>/<relpath>`** route streaming a worktree file's raw bytes from `Bun.file`
   after classifying only its bounded 8 KiB head (via `fs`'s `resolveWorktreeFile` — path-contained; bad
   id/escape/miss → 404; `Cache-Control: no-store`, because the worktree moves under the URL) so the
-  markdown viewer's relative `<img>`s resolve, the sibling
+  markdown viewer's relative `<img>`s resolve — an optional `?maxBytes=N` (the palette preview's cap)
+  answers 400 for a bad cap, 413 before any byte when the file is larger, and otherwise exactly the
+  `Content-Length` it announced, so a file growing meanwhile adds nothing — the sibling
   **`GET /blob/<workspaceId>/<oid>/<relpath>`** route serving that path's bytes **at one commit or tree**
   (`git.readBlobStreamAtAsync` behind a 40/64-hex `oid` — a diff range's `resolvedOriginalOid`, so the URL
   names immutable content and answers `Cache-Control: public, max-age=31536000, immutable`; the Git
   primitive requires a blob, so trees/commits/gitlinks are 404 alongside a bad id/oid/escape/absent
-  path). Before opening a blob body, the route performs a bounded `git cat-file -s`; objects above
+  path, and so is a chat without a project, before any git). Before opening a blob body, the route performs a bounded `git cat-file -s`; objects above
   `BLOB_SIZE_LIMIT` (64 MiB — the size of the largest image, PDF or notebook a review surface renders
   in one piece, and the bound on what one `change.revert` receipt may pin) are refused with 413. An
   accepted blob is **streamed**: only its 8 KiB sniff head is awaited for the headers and the rest relays
@@ -41,7 +83,46 @@ channel fan-out, and the process-boot wrapper both launchers share.
   send `X-Content-Type-Options: nosniff`; active same-origin types (`text/html`,
   `application/xhtml+xml`, `image/svg+xml`) additionally receive
   `Content-Security-Policy: sandbox; default-src 'none'`, so direct navigation cannot execute repository
-  script, static serving with
+  script, the **`GET /images/<sessionId>/<sha>`** route, delegated to [[submodule-server-images]]'s `serveImage`.
+  It serves chat images as references, by allow-listed raster type only, with `no-store`, and answers
+  any method but `GET`/`HEAD` with 405; the host injects its
+  source (agent's live lookup plus the tombstone check), calls `forgetImageSession` on every `session.deleted`,
+  and calls `resetImages` on stop. Then the **`/fonts/<file>`** route (`fontRoutes.ts`, ahead of the static fallback) over the
+  [[submodule-server-fonts]] folder — one of the host's two HTTP write routes (the other is `PUT /attachments/`,
+  § Chat attachments, which takes `PUT` only), and besides those and `/images` (GET/HEAD only)
+  the only route that checks its method: `GET` serves a font by its extension's type (`font/ttf|otf|woff|woff2`) with
+  `Cache-Control: no-cache` (list URLs carry a content version) and 404s any name `fontFileKind` refuses,
+  a collection, or a missing file; `PUT` (behind the upload guard below) answers 400 for a refused name,
+  else stores the body through `saveUserFont` and answers that file's entry as JSON: 200, 413 `too-large`
+  (checked against `Content-Length` before reading and again while streaming), 409 `too-many`, 422
+  `unsupported-collection`/`invalid-font`, or 500 `unreadable`; any other method is 405 with
+  `Allow: GET, PUT`, the **`GET /view/<workspace>/<path>`** route (`WORKSPACE_VIEW_ROUTE`, `serveWorktreeView`,
+  GET/HEAD only, else 405) — a workspace file for a *browser tab* ("Open in browser"): the same worktree
+  resolution as `/files/`, `no-store`, `nosniff`, a web type table for what a page loads (`.css`, `.js`/`.mjs`,
+  `.json`, images, fonts, media; text types with `charset=utf-8`), and for HTML/XHTML/SVG `viewPolicy(base)`:
+  `sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src 'none'`, script, style, image,
+  font, media, frame and base sources limited to `base` — the request origin plus `/view/<workspace>/`, so a
+  page loads only its own workspace's files — and `connect-src 'none'; worker-src 'none'; object-src 'none';
+  form-action 'none'`. The page's scripts run (it is the user's own file, opened on purpose), but in an
+  opaque origin that touches nothing of the app, and with no fetch or WebSocket they cannot reach the
+  host's unauthenticated wire (Decision 7). Never add CORS headers to it: they would let any website read
+  workspace files — any site can make an opaque-origin document, so even `Access-Control-Allow-Origin: null`
+  would. Known limitation that follows: what browsers fetch in CORS mode from the page's opaque origin — a
+  module script by `src` and `@font-face` files — does not load (classic scripts, inline modules,
+  stylesheets, images and `data:` fonts do); lifting it needs an isolated preview origin, not CORS, the `fonts` poller's `fonts.changed` nudge reaching
+  only sockets whose `?protocol=` is at least `FONTS_PROTOCOL_VERSION`; the **`/extensions/<name>/<token>/<file>`**
+  route (`extensionRoutes.ts`, `EXTENSION_ASSETS_ROUTE`, ahead of the static fallback), which serves only
+  a loaded installed extension's manifest `web` or `styles` file through the `extensions` barrel's
+  `resolveExtensionAsset` — `text/javascript` / `text/css` with `charset=utf-8`, `X-Content-Type-Options:
+  nosniff`, `Cache-Control: public, max-age=31536000, immutable` (the token changes with the files) — 404s
+  every other name, an unknown extension or a stale token, and answers 405 with `Allow: GET, HEAD` to any
+  other method; no CORS, like every route (a cross-origin UI would need it); the **`/speech` socket**
+  (`SPEECH_SOCKET_ROUTE`, refused below `SPEECH_PROTOCOL_VERSION`), which shares the one `Bun.serve`
+  websocket handler but is tagged at upgrade. Its `open` / `message` / `close` go straight to that
+  socket's [[submodule-server-speech]] relay, so it never joins the `clientKey → socket` registry, the
+  replay cache or any channel: binary 20 ms audio frames would otherwise be hashed and retained
+  per request. `host` publishes
+  `speech.changed` whole to v107 sockets, which also get `ServerWelcome.speech`; static serving with
   `index.html` fallback, the `server.welcome` push, the **`?client=` page identity** read off the socket URL at
   upgrade (threaded to every handler as `RequestContext`; it addresses terminal output but no longer *owns*
   PTYs — see [[submodule-server-terminal]]) plus the `clientKey → socket` registry and the **replay-namespace
@@ -52,23 +133,54 @@ channel fan-out, and the process-boot wrapper both launchers share.
   and reaping the client clears its cache — but **only once nothing is in flight**: an unresolved request
   outlives the socket grace window, since the page holds that frame until its *own* deadline (30 minutes for
   the folder picker) and replays it on reconnect, so `clearClient` declines and the reap re-arms rather than
-  let the replay start a second execution of a handler that has not finished). **Nothing in that cache is ever evicted**, because a
+  let the replay start a second execution of a handler that has not finished. Abandoned work (below) still
+  holds the reap: the reap's owner cleanup (terminals, interview, MCP probes) must not run while one of the
+  client's handlers can still act for it — an `mcp.login` awaiting its ownership guard would otherwise start a
+  probe owned by an already-cleaned client.) **Nothing in that cache is ever evicted**, because a
   successful `send` says the bytes were queued, not that the page read them, and a socket that dies holding a
   reply is indistinguishable from one that flushed it — so any result dropped on the host's own initiative may
   be the one a replay is about to ask for. A result leaves only on the client's own word, via two frames handled
-  here and never routed to a handler: `{ ack: [id] }` names responses it has **read** (the steady state), and
-  `{ resume: [id] }` on each reconnect names everything it still considers **unresolved**, freeing all other
-  settled results. `resume` is what makes receipts safe to lose — an ack can die in a socket buffer exactly like
+  here and never routed to a handler: `{ ack: [id] }` names responses it has **read** (the steady state) and
+  requests whose own deadline fired, and `{ resume: [id] }` on each reconnect names everything it still
+  considers **unresolved**, freeing all other settled results. A still-running entry that an `ack` names, or a
+  `resume` omits, is **abandoned**: the page will never replay that id (ids only grow, and a timed-out id has left
+  its queue), so the entry stops counting toward the *live* limit and is dropped — never retained — the moment
+  its handler settles; a duplicate frame arriving while it runs still joins the same promise, so abandonment
+  cannot cost exactly-once. Before this (#974), a request the page had given up on kept its slot until its
+  handler settled, and a result settling after a reconnect went to the dead socket and sat until the next
+  `resume`, so enough slow requests filled the namespace and refused every later request from that window.
+  Abandoned work is still running work, so it stays bounded (the tracked ceiling below). Each `ack`/`resume`
+  that abandons running work logs its per-method counts at `debug`. A host-wide summary logs the accumulated
+  counts at `warn` every 60 seconds when nonempty, and flushes the final partial interval on stop. Counts
+  clear after each summary; reconnects and new client keys share the same interval. This keeps routine
+  polling cancellation from flooding normal support logs (#1448), without losing the affected methods or
+  their frequency. The summary retains counts, never request ids or payloads. `RequestAbandonedError`
+  (`code: "REQUEST_ABANDONED"`, tagged with the method) is reported once per method per launch and for at most
+  10 methods, because it shares the `request` source's fixed per-launch report budget with genuine handler
+  failures and the overflow report, and a reload's new client key must not renew it. Requests that settle
+  inside the page deadline yet arrive faster than they settle can still fill the live limit; abandonment does
+  not address that. `resume` is what makes receipts safe to lose — an ack can die in a socket buffer exactly like
   a response can, and nothing would ever re-send it, so each reconnect restates the whole truth instead of
-  confirming the confirmations. Cost is bounded instead by **two hard limits, each enforced where its size becomes
-  known**: the entry count on the way *in* — a full namespace refuses new ids (`RequestReplayOverflowError` → a
-  normal `ok: false`) while still answering every id it holds — and the retained bytes on the way *out* of the
+  confirming the confirmations. Cost is bounded instead by **three hard limits, each enforced where its size
+  becomes known**: two entry counts on the way *in* — 512 live entries (pending or settled-but-unread, the
+  page's working set) and 2048 tracked entries (live plus abandoned, so a page that keeps timing out a hung read
+  cannot start handlers without bound; any finite ceiling eventually refuses a permanently hung workload, and
+  4× headroom only buys time to report it) — where a full namespace refuses new ids
+  (`RequestReplayOverflowError` → a normal `ok: false`) while still answering every id it holds, and the
+  retained bytes on the way *out* of the
   handler, since a response's size is unknowable at admission (`fs.readFile` returns a whole file) and in-flight
   work weighs nothing, so an admission-time byte check would bound the count and nothing else. A result that
   would breach the byte budget is not retained: the entry stays as proof the work ran, so its replay fails
   (`RequestReplayUnretainedError`) rather than re-executing, and the response the caller was already sent is
   unaffected. Neither limit can cost exactly-once — one refuses work that has not started, the other keeps the
-  record of work that finished and drops only its answer,
+  record of work that finished and drops only its answer. A refusal is `CodedError("REQUEST_REPLAY_OVERFLOW")`
+  in the reply's `errorCode`, its message free of the client key because it reaches the page's toast. The
+  first refusal of an episode logs a `warn` with what the namespace holds per method — pending, settled and
+  abandoned — and reports the error tagged with the method occupying the most entries (the
+  refused request is usually a bystander), so a full namespace points at what filled it — a lead, not proof of
+  the root cause — instead of vanishing into a debug line (#974). An episode ends only once the namespace is
+  below 90% of both counts, so a namespace hovering at a cap
+  does not log and report on every freed slot (the `request` report source has a fixed per-launch budget),
   the **`provider.login`** channel publish (the `auth` module's session-less login-frame bridge, wired like
   `pi.extensionUi`), the **`provider.changed`** invalidation broadcast after auth changes the Central status or
   current runtime generation, after every successful in-app provider login (not an MCP sign-in), and after
@@ -78,7 +190,14 @@ channel fan-out, and the process-boot wrapper both launchers share.
   cached read so the siblings never import each other—the
   **`watch` wiring** (inject the
   `workspace.fsChanged` publish callback into `watch` and inject `agent`'s project-skill path classifier so
-  each capped batch carries independent `skillChange: none|detected|unknown` evidence; expose
+  each capped batch carries independent `skillChange: none|detected|unknown` evidence; inject `git`'s
+  `ignoredPaths` (`setIgnoredPathsResolver`) without the folders `agent`'s `mayHoldProjectSkills` matches,
+  so the Linux watcher still detects a skill edit under an ignored `.claude/` (an ignored folder inside a
+  skill is still watched unless its name starts with a dot, like `.venv`), and without `.thinkrail/context`,
+  the folders on the way to it and everything under it, so neither its seeded `*` `.gitignore` nor a user
+  rule like `.thinkrail/` silences the agent's docs there (the cost: on Linux an ignored tree there takes
+  a watch per folder, as with the recursive watcher, so a big built or unpacked tree belongs elsewhere);
+  expose
   **`workspace.watchReady`** as the typed preflight that awaits a fresh watcher's conservative startup nudge
   before a web skill-loading flow
   captures its baseline and reports whether the watcher was already known ready (the client's replay-safe
@@ -87,7 +206,7 @@ channel fan-out, and the process-boot wrapper both launchers share.
   convergences for a git-metadata write in a watched worktree: `recordWorkspaceHead` (the settled
   lifecycle's commit proxy — stamps activity only when the sha actually moved, see
   [[submodule-server-workspaces]]),
-  `refreshUserOwnedWorkspace` (**re-sync a user-owned workspace's folder-truth branch** — host-mediated,
+  `syncWorkspaceBranch` (**re-sync a workspace's branch to its live checkout**, any kind — host-mediated,
   since `watch` has no `workspaces` edge, and self-publishing through the workspace-lifecycle tee) **and** a
   pathless, skill-neutral `fsChanged` frame (`paths: []`, `truncated: false`, `skillChange: "none"`) so the
   clients' `HEAD`-relative reads
@@ -119,7 +238,7 @@ channel fan-out, and the process-boot wrapper both launchers share.
   reconstruct pre-consent work; campaign-only enrichment is inactive while off and restored from its strict
   server record when on without retrying a consumed claim.
   `shutdownAnalytics()` remains a best-effort drain in `stop()` and awaited by graceful shutdown;
-  every capture site lives here, including the existing basic events: `chat_started` in `session.create` (the host's new-chat
+  every capture site lives here, including the existing basic events: `chat_started` in `chatSession.ts#startChatSession`, every chat start's one path (the host's new-chat
   resolution decides `none` for a chat created with no usable model instead of pi's placeholder; otherwise
   the created session's actual model is reported), `message_sent` (via the
   local `trackSend(mode, text)`) after an **accepted** `session.prompt`/`session.steer`/`session.followUp`
@@ -155,9 +274,16 @@ channel fan-out, and the process-boot wrapper both launchers share.
   Empty/newly-hydrated groups and completion by deletion do not count. These memory-only observations
   retain a grant's capture before asynchronous work and never replay across revocation.
   `stop()` → immediate agent-session cleanup, then `persistTerminalSessions()` **before**
-  `closeAllTerminals()`, then watcher/socket disposal; `shutdown()` memoizes one asynchronous graceful
-  path: bounded `settleSessionsForShutdown()` + awaited `shutdownAnalytics()` first, then
-  `turnTracker.drain()` for the receipts those settlements started, then `stop()`). The
+  `closeAllTerminals()`, then watcher/socket disposal and `restoreSeamDefaults()`: every resolver,
+  handler and publisher `createServer` installed is scoped to the server's lifetime and returns to its
+  module default, so a later server in the same process (the unit suite boots many) never inherits a
+  stopped one's policy or publish path; `shutdown()` memoizes one asynchronous graceful
+  path: bounded `settleSessionsForShutdown()` + awaited `shutdownAnalytics()` + `stopWorkspaceCreations()`
+  (running checkouts are killed so the next start reports them `interrupted`) first, then
+  `turnTracker.drain()` for the receipts those settlements started, then
+  `settleCredentialWritesForShutdown()` — pi's `ModelRuntime.settleCredentialWrites()` on the active
+  generation and on every runtime a live chat still holds, because an OAuth refresh spends its single-use
+  token before the rotated one is saved (pi #11692) — then `stop()`). The
   bounded settle includes hidden delegation children even when their parent is
   idle, plus child cascades already started by a concurrent removal, so graceful quit does not let a
   background child lose its terminal abort/tool result; `crashLog.ts` (`installCrashLog` — the `uncaughtException`/`unhandledRejection` report
@@ -171,9 +297,11 @@ channel fan-out, and the process-boot wrapper both launchers share.
   `boot.ts` (`bootHost` → await `initLogging` — debug level when the launcher passed `verbose` — then
   install the crash report, await the login-shell environment when the launcher passed
   `resolveShellEnv: true` (started before `initLogging`), apply the stored host environment
-  (`applyHostEnvironment`, before any `getAgentDir()` reader), pre-warm the same Central watcher/runtime
-  initialization before choosing the serving port, await `createServer` (which idempotently enforces
-  runtime bootstrap for low-level embedders), and write the `listening on` info line (see
+  (`applyHostEnvironment`, before any `getAgentDir()` reader), pre-warm the same runtime initialization
+  `createServer` runs (`hostRuntime.ts`'s `initializeHostRuntime`: install the persisted `disabledPackages`
+  resolver, then the Central watcher/runtime, so the first generation's user-extension pass never runs a
+  switched-off package) before choosing the serving port, await `createServer` (which idempotently enforces
+  that bootstrap for low-level embedders), and write the `listening on` info line (see
   `submodule-server-log`); `reportDesktopError(error, scope)` is the desktop launcher's handled-error door
   into analytics (source `desktop`). Its
   SIGINT/SIGTERM handlers await that same shutdown before process exit. Settling aborts streaming sessions
@@ -185,27 +313,50 @@ channel fan-out, and the process-boot wrapper both launchers share.
   params are not shape-validated at runtime. The registry includes `workspace.rename` as the direct manual door into
   `renameWorkspace(id, name)` (no `branch` option) — the workspaces module changes only the
   display label, persists, and publishes it, so the handler never mutates Git, emits, or patches a client
-  separately; `project.rename` likewise delegates to the projects module's `renameProject`, which owns validation and the push. `client.reportError` hands the untrusted browser report to analytics' `reportClientError` (the
+  separately; `project.rename` and `project.move` likewise delegate to the projects module's `renameProject` / `moveProject`, which own validation and the push; both refuse the Chats container as either end. `client.reportError` hands the untrusted browser report to analytics' `reportClientError` (the
   only sanitizer) and always acks. Error tracking also rides two `server.ts` seams: every failed WS request
   is reported with its registered method (CodedErrors included), and `observeLoggedErrors` routes host
   `log.warn/error(msg, err)` calls as `host_logged` — so host diagnostics that carry an error go through
-  the logger, never `console.*`. The host's `resolveNewChatModel` composes AppConfig settings with the agent's settled available
-  model list and Pi thinking clamp; `model.default`, `session.create`, and newly-created review chats share
-  that resolver, and creation passes its model and effort explicitly. A `session.create` that **named** a
-  model and every `session.setModel` also record the resolved model as recent through `settings`'
-  `noteRecentModel` — a default-resolved creation is the host's choice, not the user's, and is not
-  recorded. `model.contextSettings` and `model.setContextWindow` delegate to agent's `modelContext`
+  the logger, never `console.*`. The host's `resolveNewChatModel` composes AppConfig settings with pi's global default model, the agent's settled available
+  model list and Pi thinking clamp; `model.default` and chat creation share that resolver.
+  `chatSession.ts#startChatSession` is the one `createSession` call: `session.create`, the review chat,
+  Continue in workspace, the creation hand-off's kickoff chat (the New Workspace dialog's and an agent's
+  `start_workspace`), and a chat without a project — `chat.create` and recovery through `session.create`,
+  inside its per-chat claim, whose `assertClaimed` refuses a chat being deleted before, around and after
+  the agent's barrier — all start their chat through it, so no path can diverge on the scratch folder, the
+  resolver, the explicit model and effort, or `chat_started`. Its one bookkeeping is `noteNewChat` (recent
+  pick + `chat_started`): only a user's pick (`pick` — `session.create`, `chat.create` and a dialog's
+  kickoff that **named** a model) is recorded as recent through `settings`' `noteRecentModel`, as is every
+  `session.setModel`; a default-resolved creation, the review chat, Continue's destination and an agent's
+  `start_workspace` are the host's or the agent's choice, not the user's, and are not recorded. Without an
+  explicit model, an available saved model or an available pi global default, the resolver first applies
+  pi's model preference to connections whose wire auth kind is not `env`, then to the whole available
+  catalog. An ambient API key must not preempt a configured subscription; explicit selections, available
+  saved defaults and pi's global default still take precedence, including environment-backed ones. This
+  changes only new-chat resolution, never an existing session's model or a failed request's connection.
+  `session.disableServerFallback` delegates to agent's `disableSessionServerFallback`;
+  `model.contextSettings` and `model.setContextWindow` delegate to agent's `modelContext`
   adapter and return its `ModelContextSetting[]`; the mutation names a provider/model target or all
   eligible pairs, never arbitrary model metadata, and successful saves reuse `provider.changed` to
-  invalidate catalogs across clients. Existing review chats and plan-review
+  invalidate catalogs across clients. The four `customEndpoints.*` methods delegate to agent's
+  `customEndpoints` adapter one-to-one; the host adds no state of its own. Existing review chats and plan-review
   subagents keep their own policies — and
   the **Skills-manager set**: `skill.list` / `skills.state` / `project.skills` build
   the admission context from `projects` (+ the
   workspace's `skillOverrides` when workspace-scoped) and pass it into agent's `listSkillCommands`/
-  `listSkillCatalog`; the **MCP set** (`mcp.*`, `host/mcp.ts`) composes `agent`'s MCP
+  `listSkillCatalog`; `skill.list` and the project-located `template.list`/`template.get` with a `baseRef`
+  read from `workspaces`' `previewRefPaths(project, baseRef, [...PROJECT_SKILL_ROOTS, PROJECT_TEMPLATE_ROOT])`
+  folder instead of the project checkout (same admission, so trust gates are unchanged), falling back to the
+  checkout when the preview is `null`; the **MCP set** (`mcp.*`, `host/mcp.ts`) composes `agent`'s MCP
   service with `projects` (approvals, overrides, pi-level trust) and publishes `mcp.status` snapshots (topic
   subscribed only by clients at `MCP_PROTOCOL_VERSION` or later) plus `session.resourcesChanged`
-  invalidations. Every request resolves its workspace and that workspace's project. Management mutations
+  invalidations. Every request that names a workspace resolves it and its project; one without (user scope
+  only, `MCP_USER_SERVERS_PROTOCOL_VERSION`) resolves none: the list is agent's `listUserMcpServers`,
+  mutations and probes are admitted by the ownership guard over agent's `userMcpContext()` (pi's agent dir
+  as cwd, untrusted, empty policy, no live owners), project scope is refused with `MCP_CONFIG_INVALID`,
+  every write reconciles all workspaces' live chats, and `mcp.setUserServer` checks the global entry's
+  rendered fingerprint in the same synchronous step as agent's `setUserMcpEntryFields` writes `enabled` /
+  `exposure`. Workspace-scoped management mutations
   and probes re-read both after asynchronous ownership resolution, then check ownership and admit work
   in one synchronous call stack. A changed project identity, cwd or pi-level trust rejects the request
   for retry; approvals and overrides come from the latest record, not the pre-await snapshot. Project
@@ -234,7 +385,7 @@ channel fan-out, and the process-boot wrapper both launchers share.
   runs agent's `reconnectMcpServer` (pi's notices stay out of the chat; pi's failure, masked, is the
   request's error) and refreshes that chat's status either way;
   `mcp.readOutput` reads agent's `readMcpToolOutput` for a session of that workspace only;
-  `mcp.readLog` resolves the workspace, checks the name against pi's charset and returns agent's
+  `mcp.readLog` resolves the workspace when one is named, checks the name against pi's charset and returns agent's
   `readMcpServerLog` (pi keeps one `mcp.log` per agent directory, so it needs no session);
   `mcp.login` / `mcp.testConnection` start agent's probe with the caller's `clientKey` as owner and return
   its `loginId` (`mcp.logout` awaits the probe). Probe admission resolves the valid effective server from
@@ -245,7 +396,7 @@ channel fan-out, and the process-boot wrapper both launchers share.
   `mcp.list` would report `handledElsewhere` (the probe's loader forces `builtin:mcp`);
   `provider.loginReply` / `provider.loginCancel` route `mcplogin_*` ids to the probe with the caller's
   `clientKey`, and `createServer` sends probe frames to the owner's socket only, cancels the probes of a
-  client when its retention timer finally reaps it (`cancelMcpProbesOwnedBy`, beside `releaseInterview`;
+  client when its retention timer finally reaps it (`cancelMcpProbesOwnedBy`, beside `releaseInvitation`;
   never on a mere socket close — a reconnect within the window keeps the key and its sign-in) and cancels
   every probe on stop — `mcp.login` / `mcp.testConnection` pushes go to the starting
   connection only (`ws.send`, not the broadcast topic) and foreign replies fail with `LOGIN_NOT_OWNER`; `session.list` decorates agent's `listSessions` summaries with
@@ -296,22 +447,27 @@ channel fan-out, and the process-boot wrapper both launchers share.
   accepts the position, else review-level; anchor resolution is best-effort so a bad anchor falls back to
   a review-level comment, but a store-write failure propagates and cancels the review rather than silently
   dropping the finding while still spending the cycle) and then spends the fix budget.
-  **The 1-cycle cap is the same on both paths.** `canAutoFix = reviewAutoFix !== false && spent < 1`
-  (`todoReviewAutoCycles`), and the record is written with `autoCycles: canAutoFix ? 1 : 2` — `1` means
-  "the worker was actually asked to fix, this item is mid-cycle", `2` is terminal ("the human decides
-  now"). Recording `1` without asking anyone to fix would strand the item: `maybeAutoReReview`'s trigger
-  reads exactly that value, and nothing would ever produce the fresh delta it waits for. **A cycle is spent only once the worker accepts the fix.** On the button path `deliverFixToWorker` owns
-  the whole critical section — file the findings, record the optimistic cycle `1`, select and mark them
+  **The round cap is the same on both paths.** `autoCycles` counts the fix rounds actually delivered;
+  `canAutoFix = reviewAutoFix !== false && spent !== AUTO_CYCLES_TERMINAL && spent < reviewAutoFixRounds`
+  (`todoReviewAutoCycles`, the limit read from config at verdict time, default 3), and the record is
+  written with `autoCycles: canAutoFix ? spent + 1 : AUTO_CYCLES_TERMINAL` — a positive count means "the
+  worker was actually asked to fix, this item awaits its re-review", the negative terminal mark means
+  "the human decides now" and survives a later raise of the limit. Reading the limit at verdict time means
+  a fix already sent always gets its re-review even if the limit was lowered meanwhile; only the next
+  `request_changes` stops. Recording a round without asking anyone to fix would strand the item:
+  `maybeAutoReReview`'s trigger reads exactly that value, and nothing would ever produce the fresh delta it
+  waits for. **A round is spent only once the worker accepts the fix.** On the button path `deliverFixToWorker` owns
+  the whole critical section — file the findings, record the optimistic round `spent + 1`, select and mark them
   `sent`, then send — with filing through mark held in one `withReviewLock` so no interleaved Review send
   can grab the just-filed drafts before reservation. Failure splits on whether filing completed: a *filing*
   failure throws before any record so the review cancels (`fileFindings` having compensated its partial
   persist), while any *post-filing* failure — a send rejection (worker detached, busy, pre-turn refusal)
-  **or any preparation failure** (snapshot/package/mark) — re-records the item terminally (`autoCycles: 2`)
-  on top of the optimistic `1`, alongside the `rollbackSend` that returns any marked findings to `draft`.
-  A post-filing failure escaping as a throw would strand the item at `autoCycles: 1` — the whole point of
-  the unified catch. Leaving `1` there would strand the step forever: nothing asked the worker to change anything, so
-  no fresh delta can ever reach `maybeAutoReReview`, while a later manual review would read the cycle as
-  spent and refuse to send. A claim the fix latch refuses (a manual Ask-to-fix already in flight) settles
+  **or any preparation failure** (snapshot/package/mark) — re-records the item terminally
+  (`AUTO_CYCLES_TERMINAL`) on top of the optimistic round, alongside the `rollbackSend` that returns any marked findings to `draft`.
+  A post-filing failure escaping as a throw would strand the item at the optimistic round — the whole point of
+  the unified catch. Leaving that round there would strand the step forever: nothing asked the worker to change anything, so
+  no fresh delta can ever reach `maybeAutoReReview`, while a later review would count the undelivered
+  round as spent and silently burn part of the budget. A claim the fix latch refuses (a manual Ask-to-fix already in flight) settles
   the same way. On the button
   path a live budget also **delivers the fix to the worker chat** (`deliverFixToWorker`): the item's
   origin-scoped draft findings (`itemFixFindings` — this item, this worker session, non-stale; an
@@ -331,15 +487,15 @@ channel fan-out, and the process-boot wrapper both launchers share.
   injected runner (no agent dep), which is also how `planReview.test.ts` drives the whole verdict →
   record → deliver path without a provider.
   **Auto re-review** (`maybeAutoReReview`, tee'd off the reconcile hook on `isTodoToolEnd`): after a fix
-  lands and the worker re-marks the step done, exactly the items still inside their one auto cycle
-  (`autoCycles === 1`, not `reviewing`, `status: "done"`) get re-reviewed. The trigger accepts either a
+  lands and the worker re-marks the step done, exactly the items with a delivered, not yet re-reviewed round
+  (`autoCycles > 0` — terminal is negative — not `reviewing`, `status: "done"`) get re-reviewed. The trigger accepts either a
   fresh commit delta on a `changes_requested` record OR a record reset to `unreviewed` — the latter is
   the path-list fallback (`todos/artifacts.ts` drops the record when the redo can't be committed), where
   a surviving spent cycle is itself the "a fix landed" signal, there being no sha to watermark against.
   An eligible item is **enqueued onto the plan's serial chain even when another review is already running**
   (a fix landing while Review All reviews a different step), and the per-item claim dedupes — it must not be
   dropped when the chain is busy, or a step fixed mid-review would stay `changes_requested` at
-  `autoCycles: 1` forever, since nothing retries once the chain drains.
+  its delivered round forever, since nothing retries once the chain drains.
   **An `approve` never settles an item that still has open findings.** The two rounds of a fix cycle are
   independent runs, so nothing structural connects round 2's approve to round 1's findings: the gate is
   explicit, `itemOpenFindings` checked before `approveTodoReview`. Its set is deliberately WIDER than the
@@ -353,7 +509,7 @@ channel fan-out, and the process-boot wrapper both launchers share.
   (`itemOpenFindings` empty) and the item is still `changes_requested`, its verdict record is dropped
   (`dropTodoReviewVerdict`) back to `unreviewed` — ONLY the record: an in-flight review's pending mark
   (its start-SHA watermark) and the auto-cycle count stay, so closing the last finding mid-review/fix can
-  neither watermark commits the reviewer never saw nor reset the one-cycle cap; the check is a no-op while any finding stays open, so a
+  neither watermark commits the reviewer never saw nor reset the fix-round cap; the check is a no-op while any finding stays open, so a
   whole-change verdict that never had an inline finding is never touched. The agent's `resolve_comment`
   path (`applyAgentResolution`) is deliberately NOT reconciled here — it lands inside a fix cycle whose
   following re-review re-derives the verdict, and the record is inert either way (the Open-PR gate counts
@@ -386,8 +542,8 @@ channel fan-out, and the process-boot wrapper both launchers share.
   workspace fails closed), the settings
   publisher asks `refreshSubagentTools()` to reevaluate all live sessions after a global update that
   carries `subagentsEnabled` (likewise `refreshAgentReviewTool()` for `agentReviewEnabled`,
-  `refreshSubagentConcurrency()` for `subagentMaxConcurrent`, and `refreshExtensionTools()` for
-  `disabledExtensions`) — not after
+  `refreshSubagentConcurrency()` for `subagentMaxConcurrent`, `refreshExtensionTools()` for
+  `disabledExtensions` or `extensionSettings`, and `refreshSkillAdmission()` for `otherAgentSkills`) — not after
   every publish, since `recentModels` now publishes on each model switch and a tool-set rebuild per idle
   session would be pure churn — and
   `workspace.setSubagentsOverride` persists through `workspaces` then refreshes only that workspace. The
@@ -396,11 +552,68 @@ channel fan-out, and the process-boot wrapper both launchers share.
   contracts default (`resolveSubagentMaxConcurrent`; an unknown workspace uses the global value — a limit
   has no fail-closed meaning), and `workspace.setSubagentMaxConcurrent` persists then resizes only that
   workspace's service. Extension on/off is global only: `setDisabledExtensionsResolver` returns
-  `AppConfig.disabledExtensions` as a set (unknown names are inert), and `extension.list` answers with the
+  `AppConfig.disabledExtensions` as a set (unknown names are inert), `setExtensionSettingsResolver` returns
+  `AppConfig.extensionSettings` the same way (cleared on shutdown), and `extension.list` answers with the
   `extensions` catalog joined with that same setting — the switch itself writes through `settings.update`,
-  so there is no extension write method. The
+  so there is no extension write method. **Installed pi packages** follow the same pattern one level up:
+  `setDisabledPackagesResolver` returns `AppConfig.disabledPackages` (installed by `initializeHostRuntime`,
+  before any runtime generation), a change to either list calls
+  `refreshExtensionTools()`, and `host/packages.ts` answers the `packages.*` methods by mapping an
+  optional `workspaceId` onto the checkout plus a fresh project-trust thunk (`host/mcp.ts`'s shape) and
+  delegating to the `agent` façade; a confirmed `packages.install` also drops the new identity from
+  `disabledPackages` before returning the row, so a package the user re-installs is on. `packages.reveal`
+  opens the catalog-validated folder (a single-file package's directory, never the file) through
+  `revealInFileManager`. Boot primes the user settings file and every workspace record's
+  `.pi/settings.json` for the packages watch (`primeUserPiSettings`, `primeProjectPiSettings`) and
+  routes a `.pi/settings.json` workspace nudge to `handleProjectPiSettingsChanged` only for a project
+  whose pi-level trust is granted — an untrusted repository's file never affects resolution, so it must
+  not fan out a reload; a `disabledPackages` change also publishes `packages.changed` so a re-enabled
+  row regains its chips, and so does a `disabledExtensions` change, since a row a ThinkRail extension
+  supersedes carries `supersededBy` only while that extension is on. The channel is subscribed from `PI_PACKAGES_PROTOCOL_VERSION` and published
+  through `setPiPackagesPublisher`. **Installed ThinkRail extensions:** `createServer` starts the
+  `extensions` runtime (`startInstalledExtensions` over the data dir — a background reconcile that never
+  delays the server) and stops it on shutdown; its `onChange` calls the agent's
+  `refreshInstalledExtensions()` (package revision bump + `refreshExtensionTools()`, so open chats rebuild
+  their loader when the turn ends) and publishes `extensions.changed`, subscribed from
+  `INSTALLED_EXTENSIONS_PROTOCOL_VERSION`. `packages.install` returns `PackageInstallResult`: for an
+  extension (the agent façade's kind rule) it drops the name from `disabledExtensions` and answers a
+  user-scope row shaped for older clients plus the extension's catalog entry; `host/extensions.ts` answers
+  `extensions.remove` / `extensions.update` / `extensions.checkUpdates` against the runtime by `source`,
+  and `extensions.browse { force? }` (from `EXTENSION_BROWSE_PROTOCOL_VERSION`) by handing the runtime's
+  installed names to [[submodule-server-extension-catalog]], which owns the fetch, validation, cache and
+  its coded failures. An installed `extension.list` entry also carries its manifest `api` (from the same
+  version) so the client can say which way an incompatible extension is out of date.
+  The
   two authoritative publishers remain the clients' convergence path; the host-to-agent refresh changes
   runtime capability, not frontend state;
+  **extension queries** are composed here too: `extension.query` goes to one `createExtensionQueries` over
+  the `disabledExtensions` setting, whose `releaseDisabled()` the settings publisher calls
+  (`releaseDisabledExtensionQueries`) on every `disabledExtensions` change, so a switched-off extension's
+  table is aborted and dropped at once rather than at the next query; `extensionHost.ts` builds each
+  extension's `ExtensionHostServices` from projects, workspaces, chats and `agent` — host facts and
+  locations only, it parses no transcript: `signal` is the one its table was built with, `dataDir` is
+  `<dataDir>/extensions/<name>/`, `log` the `extension:<name>` logger scope, `sessionsRoot`
+  the `sessions` folder of pi's agent dir, read live. `sessionScope` reuses `history.search`'s `buildHistoryScope` +
+  `historyHiddenCwd` and places a cwd: a registered workspace is `open`; a cwd under
+  `<dataDir>/worktrees/<project slug>/` of an open project with no record at or above it is `removed`,
+  named by its path below the slug folder (`feat/x`); a chat whose deletion is pending is hidden (`null`);
+  anything else is `none`. `removed` and `none` are in an `all` scope, `removed` also in its project's; a
+  `chat` scope places nothing, since placement is by cwd. `childTranscriptDirs` is the
+  known workspace's delegation folder for the parent, else a scan of `<delegation root>/*/<parentSessionId>`,
+  existing folders only, none for an id that is not a pi session id; `sessionStatus` joins `hasSession`
+  with `agent`'s `sessionCompletionOf`; `messageAnchor(file, entryId)` reads a `.jsonl` strictly under
+  `sessionsRoot` (anything else is `null`) and answers `history`'s `locateEntry` — the entry's place in the
+  same display projection `session.getMessages` sends, or its nearest shown ancestor — so the chat jump
+  never needs a second copy of that pi mirror; `contextWindow(provider, model)` reads the active pi
+  runtime's `getModel(...).contextWindow` (catalog plus `models.json` overrides and custom endpoints),
+  `null` when the runtime has no such model or fails; `turnReceipts(sessionId)` gathers that session's
+  `turns` receipts across the registered workspaces (`listTurns`), oldest first, paths as git reported
+  them; `turnTree(sessionId, startedAt, limits)` finds that receipt and reads its `headTree` from the
+  workspace's repository (`git ls-tree -r --long`, regular files only — no links or submodules —, then
+  each blob), answering `tooLarge` past the file or byte limit before reading any blob and `null` when the
+  receipt, the workspace or the objects are gone; `ensureArtifactsDir(workspaceId)` seeds a registered
+  workspace's `.thinkrail/context/` with `seedArtifactsDir` (as `workspaceFiles.ensureArtifactsDir` does)
+  and answers it absolute and worktree-relative, `null` for an unknown workspace;
   **Review marks are memory-plus-disk, and only the disk half survives a restart.** The serial chain and
   the per-item latches are in-memory; `pending` marks are a disk sidecar. `createServer` calls
   **`reconcilePendingReviewsOnBoot`** once, before the server accepts connections: it walks every project's
@@ -418,7 +631,11 @@ channel fan-out, and the process-boot wrapper both launchers share.
     subagent child — gets an error result.
   - `chat_title` → `renameSession(…, { onlyIfUnnamed: true })`. `workspace_name` → only when the workspace
     is managed (not `default`/`external`) and not `renamed`, via `renameWorkspace(id, name, { branch })`
-    (locks it, moves the branch once). There is no branch-shape gate, so records an older host's
+    (locks the name; moves the branch only while the workspace is on its own branch, never an adopted one or a
+    detached `HEAD`; when the branch is kept the name is still set and the result text says which branch
+    was kept, why, and that a later call can still move it — see [[submodule-server-workspaces]]). A `renamed` record whose `branchNamePending`
+    is this chat's session id accepts one more call with a `branch` (`branchMoveOwed`): the name stays, only
+    the branch moves. Other chats get "already named". There is no branch-shape gate, so records an older host's
     provisional pass left unlocked are still nameable.
   - The result text states, per target, whether it was applied or kept because it was already named, so
     the agent stops. A `branch` without a usable `workspace_name` is rejected before any write (the slug
@@ -426,9 +643,73 @@ channel fan-out, and the process-boot wrapper both launchers share.
     `workspace_name` while the workspace is still nameable is rejected the same way: a success result
     that asked the agent to "call again" was ignored live (Opus named the chat, then moved on), and one
     call keeps chat and workspace names in agreement. The first name is final, and a manual rename always wins.
-  - `workspaceNeedsName(sessionId)` uses the same eligibility rule (managed, not `renamed`), so agent's
+  - `workspaceNeedsName(sessionId)` and the chat-only guard use one pure rule (managed and not `renamed`;
+    an owed branch move never counts as unnamed and never re-prompts), so agent's
     turn-start `pending-naming` reminder and the write policy can't disagree.
   - A target the agent never names stays unnamed; there is no fallback.
+  - `projectTools.ts` — the **project-tools host** (`setProjectToolsHost`) for `open_project`, composing
+    `agent` + `projects` + `git` + `settings` + `workspaces`. `plan` resolves without writing anything but
+    an opened record: a path-like input (absolute, `~`, `./` against the caller's worktree, a drive or UNC)
+    must already be a repository (`inspectProjectPath`; anything else is `PROJECT_NOT_REPOSITORY`, never
+    `git init`), and a GitHub `owner/repo` expands to its HTTPS URL before `validateCloneUrl`, so a bad URL
+    fails before any prompt. A URL's **repository key** treats spellings as one repository only where the
+    host is known to: on `github.com` (`CASE_INSENSITIVE_HOSTS`) HTTPS, SSH and scp forms, letter case and a
+    trailing `.git` collapse to `github.com/owner/repo`; any other host keeps its scheme, port (SSH's 22
+    excepted), SSH user (scp or `ssh://` form — `alice@host:shared.git` and `bob@host:shared.git` can be
+    different repositories) and path exactly, minus a trailing slash, and a `file:` URL keeps its real path —
+    two servers on different ports, or local `widget` and `widget.git`, are different repositories (PR #1535
+    review: the first, lossy key returned the wrong project to `start_workspace`). The key is compared with every remote URL — not just `origin`, since a
+    fork clone keeps the original as `upstream` — of the open and recent projects (the Chats container
+    excluded): an open match returns `open`, a closed one is reopened. Otherwise the destination is
+    `<projectsFolder>/<repo>`, or the first free `<repo>-N` past unrelated folders — chosen only after every
+    `<repo>`, `<repo>-2` … `<repo>-99` was checked, so an existing clone at a later number is still found; a repository named like a
+    Windows device (`con`, `nul`, `com1`, …) gets `<repo>-repo` and a name is capped at 200 characters, because
+    the tool has no destination override and the clone door refuses those names; an existing folder
+    there with a matching remote is opened instead. A clone plan carries `notice` while
+    `projectsFolderNoticeShown` is unset and marks it at once, so the explanation is shown once per host.
+    `clone` runs `cloneProject` (full history, pi's signal) and reports a Stop as "nothing was cloned".
+    Like an agent's `start_workspace`, nothing here records a setup action.
+  - `workspaceTools.ts` — the **workspace-tools host** (`setWorkspaceToolsHost`), composing `agent` +
+    `projects` + `workspaces` + `git` for `start_workspace` / `workspace_status`:
+    - A spawned workspace goes through the same background creation as the New Workspace dialog
+      (`workspaces`' `createWorkspaceWithChat`, the kickoff carrying the prompt, images, model and effort,
+      `origin: "agent"`): its creation row and progress show in every client while it runs, and
+      `workspaceCreationHandoff` provisions the initial terminal, waits for `ensureWatch`, starts the chat
+      through `chatSession.ts#startChatSession` and sends the prompt. The base is the dialog's default
+      (`listBranches().defaultBranch` plus its prefetch — not the creation's checkout-HEAD fallback), the
+      name an auto `workspace-N` that the child renames itself through `set_title`. The first prompt is
+      plain text, so pi's own `/template` and `/skill:` expansion applies. The tool returns once the new
+      chat's prompt passed pi's preflight, with the chat's model and effort from the hand-off's outcome
+      (host-only; the `creationRemoved` push carries just `sessionId` / `kickoffError`).
+    - Projects are the open repositories, matched by id, slug or name (default: the caller's). The
+      Chats container is never one ([[submodule-server-workspaces]]): it is never resolved or listed,
+      and its chats never match a named status lookup. A chat without a project has no default, so
+      both tools refuse a call without `project` and list the open repositories. An unknown or missing
+      project's error also names `open_project`, the way to add a repository.
+      Attachments resolve against the caller's worktree: images ride as prompt images, and other files
+      are listed by absolute path, because the child's worktree only has committed refs.
+    - Project, model and attachments are validated **before** any worktree exists. If the chat fails to
+      start, or does not take its prompt, after the worktree is created, the workspace is **kept** and the
+      error names it (and its chat, once it exists). A creation that fails is discarded, not left as a
+      failed row to retry: the agent got the error and decides. Like any creation it still fails
+      visibly first — every client toasts the failure (and a hand-off's `kickoffError`), as it does for
+      Continue in workspace's creation — because a workspace starting, or not, in the user's project is
+      theirs to see even when an agent asked for it.
+    - Stop cancels a start in progress: the signal kills the default-base prefetch, and a start stopped
+      before the creation starts creates nothing; the creation's abort kills its git work and discards
+      the record and anything it cut, and the tool says no workspace was created — or, when that
+      cleanup cannot finish, that the partial workspace stays as an interrupted row to retry or dismiss. Once the hand-off runs, the workspace is registered and its chat starts
+      regardless: the start completes and reports it.
+    - An agent's spawn is not the user's explicit setup operation, so it records no `worktree_create`
+      setup action ([[submodule-server-analytics]]); its chat still reports `chat_started`.
+    - `origin: "agent"` (persisted on the creation record, so a hand-off replayed after a restart keeps
+      it) makes the hand-off send through `ackSend` + `runObservation.send(…, "internal")` rather than
+      `sendUserMessage`, and start the chat without the recent-model pick: an agent-sent prompt is not a
+      user `message_sent`, never claims the feedback invitation, and its model is not the user's choice.
+    - Status reuses existing state only: `listSessions` state (labelled working / needs_you / finished /
+      failed / interrupted / idle), the cached `Workspace.review` (no new PR refresh), and diff stats.
+      Start and status take their reads and effects as injected deps, so both are unit-tested without
+      projects, worktrees or sessions.
   - The **workspace-archive teardown** — the other composition of `agent` + `terminal` + `workspaces` only
     the host may make. `workspace.remove` **rejects a `kind: "default"` workspace loudly, before any
     side-effect** (the record's `worktreePath` is the project folder — the reclaim's `rm -rf` fallback
@@ -449,11 +730,16 @@ channel fan-out, and the process-boot wrapper both launchers share.
     recoverable), yet chat history is purged with the worktree — a deliberate scope choice, not a leak.
 - **Change mutations are serialized per workspace, on their own chain** (`reviewLock.ts`'s
   `createKeyedLock` mints both): `change.revert`/`change.undo` run under **`withChangeLock(workspaceId)`**
-  so two reverts cannot interleave their load→verify→write passes, while reviews and changes —
+  so two reverts cannot interleave their load→verify→write passes — and the Files tree's `fs.copy` (on the
+  destination workspace) and `fs.delete` take the same chain, so a paste or delete never interleaves with
+  a revert of the same worktree, while reviews and changes —
   independent resources — never queue behind each other. The agent is deliberately **not** paused: the
-  `changes` module's compare-and-swap makes the race safe, and the fs watcher's `fsChanged` tick re-reads
+  `changes` module's compare-and-swap and `fs`'s per-step identity checks (`ENTRY_CHANGED`) make the
+  race safe, and the fs watcher's `fsChanged` tick re-reads
   the open tabs after a write exactly as it does after an agent edit (so both handlers `ensureWatch`
-  first). The named failures travel as `WsResponse.errorCode`
+  first). `fs.copy`/`fs.delete` also publish their own invalidation on success through
+  `watch.notifyWorkspacePathsChanged` (every path the copy wrote; a deleted folder as an unlisted subtree),
+  because the watcher never reports `node_modules` or an unwatched gitignored folder. The named failures travel as `WsResponse.errorCode`
   (`STALE_VIEW`/`SCOPE_IMMUTABLE`/`RANGE_INVALID`/`RECEIPT_UNKNOWN`/`UNSUPPORTED_CHANGE`) through the same `CodedError`
   mapping `UNKNOWN_COMMIT` uses — the dispatch names no codes of its own, so a code added in `contracts`
   and thrown by a feature reaches the client with no host-side allowlist to update.
@@ -476,15 +762,15 @@ channel fan-out, and the process-boot wrapper both launchers share.
   `reviews.resolveCommentFromAgent` (the worker tool seam) and `reanchorWorkspace` (the fs-watch tee):
   both re-read the snapshot from disk before writing, and neither removes a comment nor closes the
   review, so landing in a send's gap can't invalidate the package's ids.
-- **A review send lands in the conversation already on screen, else the key's chat.** Both send
+- **A review send lands in its explicit chat context, else the key's chat.** Both send
   handlers route through `sendToFileChat`: comments are grouped by `reviews.reviewSessionKey` (the
   anchor's path, or the review-level bucket for anchorless remarks — pinned like a file so a second
   overall remark continues one discussion), and each group lands, in order of preference, in the
-  client's **last open chat** (the optional `sessionId` the send carries — the conversation the user
-  is already in), else the key's pinned chat (`reviews.fileReviewSession`), else a NEW chat; whatever
+  client's explicit chat context (the optional `sessionId` the send carries from a chat card), else
+  the key's pinned chat (`reviews.fileReviewSession`), else a NEW chat; whatever
   received the package becomes the key's pin (`markCommentsSent`), so the sidebar's "open the
   discussion" always follows the comments. **A send that names its chat is one package**: when the client
-  passes `sessionId` (a chat card's own chat, or the last open chat) every comment goes into that chat in one
+  passes `sessionId` (a chat card's own chat) every comment goes into that chat in one
   structured message, because grouping exists to route each key to its own chat, and per-key packages into
   the same chat made the agent take one review — a before/after mockup's two files — in separate turns.
   **`review.sendBatch` answers with every session it touched**, in group
@@ -498,10 +784,31 @@ channel fan-out, and the process-boot wrapper both launchers share.
   recovery, when the transcript is genuinely gone from disk (there is no UI to close a review and
   start over, so wedging it would be worse); every other re-open failure throws rather than silently
   forking the conversation.
-- **Scratch-dir seeding on chat start:** the `session.create` handler calls `workspaces`'
-  `ensureWorkspaceScratchDir` before creating the session — the Default workspace's gitignored
-  `.thinkrail/context/` lands in the user's repo only when a chat actually starts there (and a
-  worktree's deleted scratch dir self-heals). Host-composed — no new module edges.
+- **Scratch-dir seeding on chat start:** every chat start goes through `chatSession.ts#startChatSession`
+  (above), which calls `workspaces`' `ensureWorkspaceScratchDir` before creating the
+  session — the Default workspace's gitignored `.thinkrail/context/` lands in the user's repo only when a chat
+  actually starts there (and a worktree's deleted scratch dir self-heals). Host-composed — no new module edges.
+- **Background workspace creation (v104):** `workspace.startCreate` / `listCreations` / `retryCreation` /
+  `dismissCreation` front `workspaces`' creation job, and `createServer` marks leftover running creations
+  `interrupted` before it serves, installs the creation publisher (`workspace.creationChanged` /
+  `workspace.creationRemoved`, subscribed only by v104+ sockets) and the **handoff**
+  `workspaceCreationHandoff` (then replays any handoff a crash cut short): when a checkout finishes it provisions the initial terminal and, when the create
+  carried a kickoff, waits for the workspace watcher (`ensureWatch`, the readiness the browser's own chat start
+  awaits) and starts the chat through `startChatSession` (the kickoff's model/effort, else the saved defaults)
+  and sends its text/images through `sendUserMessage` under the `clientKey` that started (or last retried) the
+  creation, so the chat runs even with no window open — an agent's `start_workspace` creation
+  (`origin: "agent"`) sends as internal instead (above). **The handoff waits only for pi's preflight, never the agent's turn:**
+  `promptSession`'s `onPreflight` resolves once pi has validated the model and auth and started (or queued /
+  handled) the run, so the creation is handed back — and its chat opened — within moments; a rejection
+  before that point (no model, no API key) comes back as `kickoffError` beside the `sessionId`, and failures
+  after it reach the chat through the session's own event stream. Waiting for the whole send ack (up to 10 s,
+  or the entire first turn) kept the finished workspace on "Creating…" for that long. An empty kickoff starts
+  the chat without a prompt, so the start surface always lands in a chat. The client key is remembered in memory only and dropped after the handoff or
+  a successful dismiss. The host installs `projects`' path guard with `workspaces`' `creationOwnsPath`, so
+  opening, initializing, creating or cloning a project at or inside a folder that is still being created is
+  refused — a half-made worktree can never be adopted while its cleanup may still remove it.
+  `workspace.create` stays a start-and-await over the same job (wire and e2e callers);
+  its setup observation, like `startCreate`'s, wraps the whole job.
 - **Project lifecycle fan-out:** `createServer` installs the `projects` module's publisher and maps every
   authoritative open/reopen/close snapshot to **`project.updated`**. The WS `open` handler subscribes to
   that channel and hydrates two views in `server.welcome`: `projects` (open records only) and
@@ -515,7 +822,7 @@ channel fan-out, and the process-boot wrapper both launchers share.
   the initiating open flow selects Project Home, while a close fallback remains per-client view state.
 - **Workspace lifecycle fan-out:** `createServer` installs the `workspaces` module's publisher
   (`setWorkspacePublisher`), mapping each domain event `kind` → its `WS_CHANNELS.workspace*` channel
-  (`created`/`updated` → the full record; `removed` → `{ projectId, id }`) and `server.publish`ing it. This
+  (`created`/`updated` → the full record; `removed` → `{ projectId, id }`) and publishing it. This
   is the **single** place workspace membership changes reach the wire — create/rename/archive all flow
   through it, so every client (including the initiator) converges by reacting, never by per-client optimism.
   The two new channels are `ws.subscribe`d in the WS `open` handler alongside `workspace.updated`.
@@ -534,7 +841,17 @@ channel fan-out, and the process-boot wrapper both launchers share.
   this is a catalog invalidation, never an output broadcast. Resource ownership and teardown stay in agent.
 - **Session-state composition:** before serving, the host supplies every workspace `{id,cwd}`, initializes
   lifecycle/receipt metadata, and installs the workspace→project resolver. `session.stateList` returns the
-  complete all-workspace snapshot; `session.state` broadcasts full records; completion acknowledgement and
+  complete all-workspace snapshot.
+  - **Coalescing.** Concurrent requests share scans through `trailingSingleFlight`
+    (`sessionStateList.ts`): a request never joins a scan that began before it arrived. Such a scan
+    could miss a state change the page applied just before asking, and then overwrite it with an older
+    record. Every request that arrives during a running scan shares the next one, so a reconnect storm
+    costs at most the running scan plus one, never one full transcript scan per request.
+  - **Old sockets.** The shared scan covers every workspace, and a socket that cannot see chats gets
+    its records filtered by `isChatWorkspaceId`.
+
+  `session.state` broadcasts full records (each carries the chat's `title`,
+  so a rename while a client was away reaches it through the next snapshot); completion acknowledgement and
   nudge handlers validate workspace/session identity through the same registry. The WS open handler
   subscribes every client after welcome. `session.activityList` remains an inert `[]` compatibility method
   for one window and has no push channel.
@@ -546,19 +863,175 @@ channel fan-out, and the process-boot wrapper both launchers share.
   host restart and does not shut down or relaunch the unsupervised process; failure permits retry and exposes no
   child output or arbitrary diagnostic. Discovery failures preserve known state, shutdown makes late results
   inert, and the host never learns feed, installer, command, path, channel, or version selection.
-- **Interview invitation delivery:** the three user-send handlers share one post-`ackSend` path that
+- **Survey invitation delivery:** the three user-send handlers share one post-`ackSend` path that
   filters control traffic once, tracks anonymous `message_sent`, and records the local feedback count. The
   feedback module's injected publisher maps an eligible claim to addressed `feedback.interview` delivery
   for that request's opaque client key only when its socket-advertised protocol version supports the channel;
   delivery failure or final client reap after the reconnect grace releases the claim, while a transient
   reconnect retains and re-delivers it after `server.welcome`. A host restart has no claim to re-deliver, and
   the welcome clears the frontend's stale popup projection. Popup `feedback.respond` actions are ordinary
-  replay-safe requests and never alter the Settings link.
+  replay-safe requests and never alter the Settings link. A second injected publisher (`canAsk` + `ask`, both
+  true only for a v103+ socket) sends the one-time star ask (`GithubStarAsk`, the star count the feedback module
+  read) as addressed `feedback.githubStar` to the same client key.
+- **Survey submission:** after `initializeAnalytics` the host configures the feedback survey source from
+  analytics' `surveyEndpoint()`, so unkeyed, CI and test runs never fetch and `THINKRAIL_POSTHOG_HOST`
+  applies. A source dev host fetches only when `THINKRAIL_DEV_POSTHOG=1` and `THINKRAIL_POSTHOG_PROJECT_KEY`
+  are both set. `feedback.survey.submit` re-reads the survey list (no cache), refuses with `SURVEY_INVALID`,
+  `SURVEY_UNAVAILABLE` (none launched, or already completed) or `SURVEY_CHANGED` (another id or
+  iteration, or the translation the user saw is gone), hands the built payload to `captureSurveyResponse`, and records completion only when that
+  capture is accepted (`SURVEY_NOT_SENT` otherwise, and when the list cannot be read). Once accepted the
+  answer counts as sent: a failed completion write is logged, never reported as unsent, so a retry cannot
+  send the answers twice.
 - **Chat titles:** `session.rename` resolves `workspaceId` to its cwd and delegates title validation plus the
   unconditional durable write to `agent`; it never patches one client directly. Automatic titles come only
   from the agent's `set_title` (above); sends carry no naming work. Both manual and automatic
-  writes converge every client through the existing `pi.event`/`session_info_changed` channel and
-  `session.list` repair; no new push channel exists.
+  writes converge every client through the existing `pi.event`/`session_info_changed` channel and the
+  titled `session.state` record (see Session-state composition), with `session.list` repair; no new push
+  channel exists.
+
+- **Chats without a project (`chats.ts`, `gitCeiling.ts`):** `chat.create` makes the folder and record
+  ([[submodule-server-workspaces]]), reserves the initial terminal and starts the one session the chat
+  owns (host default model, or the dialog's explicit pick) in one call — a chat with no session yet (a
+  crash between folder and session) gets it through `session.create`, which otherwise refuses a second
+  top-level chat (`CHAT_HAS_SESSION`: a new chat is a new folder). **One lifecycle claim per chat**
+  serializes its first session and its deletion: `chat.create`'s start and a recovery hold it, a
+  recovery that finds a start in flight joins it (same session, real model and effort — the record is
+  published before its session exists), and `chat.delete` takes it over — a start that has not reached
+  the agent yet fails `CHAT_DELETING`, one that has is fenced by the agent's barrier below. `chat.delete`
+  is the **only teardown door** (`session.delete` on a chat is refused): concurrent calls join; it marks
+  the record `deletionPending` before anything destructive, then runs the Trash moves inside the agent's
+  `closeWorkspaceSessions` barrier (admission closed, in-flight preparations drained, live sessions
+  stopped and disposed, child cascades settled) — only then are the sessions listed, and each transcript
+  goes through the agent's trash-based transaction (file by file, never the encoded directory), then the
+  chat's delegated conversations (`trashWorkspaceDelegation`, the store to the Trash); then it
+  closes terminals, stops the watcher, evicts the spec, review, change and turn sidecars, trashes the
+  folder (only one under the chats root), drops the record and publishes the removal; a failure leaves
+  the pending record visible with Retry. While a delete runs (`CHAT_DELETING`) or after one that did not
+  finish (`CHAT_DELETION_PENDING`, persisted, so also after a restart) every door that would start or
+  attach something in the chat refuses before dispatch (`CHAT_RESOURCE_DOORS`: `chat.continue`,
+  `session.create`, `session.getMessages`, `session.nudge`, the session-resource reads and stops — they attach a persisted
+  parent — `terminal.reserve`, `terminal.attach`), and initial-terminal provisioning skips the record.
+  The host never sweeps unknown folders under the chats root. `chat.inspect` counts the folder's files
+  for the confirmation as an **asynchronous, yielding walk** (`opendir`, so a directory-heavy scratch tree
+  cannot stall the in-process host) within `CHAT_INSPECT_BUDGET` — entries visited, folders included,
+  and wall time — answering `truncated` when either runs out; symlinks are counted, never followed, and
+  ThinkRail's own `.thinkrail/context/.gitignore` scaffolding is not counted (an empty chat holds no
+  files). Every repository door refuses a chat or the container at
+  the handler (`REPOSITORY_ONLY_METHODS` — git, changes, reviews, pull requests, turns, diff stats and
+  base, and the plan's review doors `todo.review` / `startReview` / `reviewAll` / `requestFix`, which
+  would reach a git-backed review snapshot — plus project close/rename/trust/skills,
+  `workspace.create`/`listExisting`, `git.listBranches`/`prefetch`, `pr.list`/`pr.get`/`pr.sizes`/`pr.authors`); **the capability matrix of a chat
+  is files, terminal and Plan, never git, review or specs**: `fs.readDir` lists a chat's folder without
+  the git-ignore decoration, the `/blob` route answers 404 for a chat before any git, the
+  Agent-review resolver handed to `agent` answers `false` for a chat (so its sessions get neither
+  `request_review` nor its guideline), the specs resolver (`setSpecsEnabledResolver`) answers `false`
+  for a chat too (its sessions and their children get no `spec_*` tool and no spec rule), `spec.graph`
+  refuses a chat, and host search keeps a chat's root git-free and spec-free
+  ([[submodule-server-search]]); the settled lifecycle, turn snapshots, plan artifacts, the plan's
+  unattributed-change and adopted-commit reads, head recording and the setup funnel's `project_present`
+  skip chats; and
+  `applyGitCeiling()` merges `<dataDir>/chats` into `GIT_CEILING_DIRECTORIES` before the server exists
+  (the root created first), so git, `gh`, PTYs and pi's bash inherit a ceiling that stops any walk up
+  out of a chat folder into a repository that happens to enclose the data dir; `THINKRAIL_DATA_DIR` is set
+  to the resolved data dir at the same point, so agent shells find it ([[submodule-server-extensions-installed]]). The container is ensured
+  at boot. **Older clients:** one visibility policy, `seesChats(protocolVersion)` (`chats.ts`), decides
+  what a socket below `CHATS_PROTOCOL_VERSION` may learn — nothing of the container, its chats or their
+  sessions. Its welcome, `project.list` and `session.stateList` omit them; `workspace.list` of the
+  container answers `[]` and `session.list` of a chat answers as for an unknown workspace; `search.query`
+  and `search.preview` hand the search service the audience, which drops the container (so its chats'
+  records, files, plans and transcripts) from the corpora before any provider ranks or pages
+  ([[submodule-server-search]]); `history.search` takes its hidden-cwd predicate from `historyHiddenCwd`,
+  which holds every chat folder for such a client and, for every client, a chat whose deletion did not
+  finish (its transcript may outlive a failed trash), so those transcripts are out of every scope, not
+  just unlabelled. Every id-carrying push
+  (`project.updated`, `workspace.*`, `session.*`, `terminal.tabs`, `workspace.fsChanged`,
+  `turn.changed`, `mcp.status`, `session.resourcesChanged`, `pi.event`) goes through one
+  `publishScoped` sender that leaves out the sockets that cannot see a chat or container id —
+  `pi.event` is scoped by the workspace the agent publishes beside each event, so a detached session's
+  disk-only rename is scoped like a live one's; `pi.extensionUi` for a chat session — live, or still starting
+  (an extension's `session_start` notice, an MCP startup notice; `getSessionAttribution`) — goes only to
+  sockets that both see chats and fall within the request's own audience (an MCP notice for clients below
+  `MCP_PROTOCOL_VERSION` therefore reaches no socket for a chat); `recentProjects` never carries the
+  container. Run analytics classify `workspace_kind: "chat"`.
+- **Continue in workspace (`continuations.ts`):** one **in-memory** operation per user gesture and source
+  chat (`chat.continue { workspaceId, projectId } → { operationId }`). A gesture for the same project
+  joins the chat's operation while it is `requested`/`summarizing`/`creating`, and one still being
+  admitted (the admission is reserved per source chat before its first await, so two windows on a chat
+  whose session is only on disk get one operation); a gesture for another project meanwhile is refused
+  (`CONTINUATION_IN_FLIGHT`), never silently folded into the first; after `started` or `failed` a gesture
+  starts a new one. The host validates the source (a chat without a project holding a conversation — an
+  empty chat has nothing to hand over; and open, per the chat lifecycle above: `chat.continue` is a chat
+  resource door, and `assertChatOpen` runs again after every await before the session is attached or
+  asked, so a delete that began or failed meanwhile refuses with `CHAT_DELETING` /
+  `CHAT_DELETION_PENDING`) and the target (an open repository, never the container), publishes
+  `requested`, then delivers a `continue-in-workspace-request` custom message to the source session as a
+  **follow-up** (`sendHostMessageToSession` — a card in the transcript, queued behind a running turn,
+  never a steer), moving to `summarizing`; the request's acceptance is awaited only for `REQUEST_ACK_MS`
+  (a refusal before the turn fails the operation; the turn itself is not awaited). The agent answers
+  through the `continue_in_workspace({ summary })` tool ([[submodule-server-agent]]). `applyContinuation`
+  is **single-flight**: the operation's one apply promise is stored before its first await, and every
+  later call for it — pi runs one response's tool calls in parallel — joins it and gets its result, so one
+  gesture makes at most one workspace, chat, handoff and link. The apply revalidates the project, moves to
+  `creating`, creates the workspace (default base) through `createWorkspace` — [[submodule-server-workspaces]]'s
+  background creation, so its creation row shows in every client while it runs and the creation hand-off
+  provisions the initial terminal — and records its id at once, then the chat (host default model, through `chatSession.ts#startChatSession`) and its id, then sends
+  the `chat-handoff` custom message — the clamped summary plus a link back, the new chat's first turn and
+  run ([[submodule-server-agent]]'s run boundary) — reporting `firstMessage: sent | failed` apart from the
+  phase, remembers the link on the source record (`continuedTo` with the `operationId`,
+  [[submodule-server-workspaces]]) and ends `started`. A failure after the workspace exists keeps its id:
+  a new gesture for the same project inherits it while that workspace still exists in that project, so a
+  same-host retry reuses it instead of leaving it empty, and a workspace removed in between is simply
+  created again. Both swallowed failures (handoff delivery, the link) are logged with their error. A
+  source run that settles without the call after the request reached the agent (`observeContinuation` on
+  `agent_settled`, while `isHostMessagePending` no longer holds the request) fails the operation
+  ("…without a summary"); a settlement before that — the previous run's, which pi finishes before it
+  starts a deferred request's — waits for the request's own run. A request Stop drops from the queue
+  (`onDropped`) fails the operation at once; a queue edit keeps it ([[submodule-server-agent]]). A host restart loses every binding, so the tool refuses;
+  `chat.continuationStatus` answers a linked operation `started` from its `continuedTo` link and any other
+  `CONTINUATION_UNKNOWN` (the client renders the card as `lost` and offers Retry); a restart while the
+  workspace was being created also leaves that creation row interrupted, and its Retry builds a plain
+  workspace — no chat, no `chat-handoff` message, no link. Phases travel on the
+  scoped `chat.continuation` push (sockets ≥ `CONTINUATION_PROTOCOL_VERSION`, and only those that see
+  chats); `chat.continuationStatus` answers a client that missed the pushes (a reload, a reconnect). Only
+  the initiating client navigates — a web-side rule.
+- **Search composition (`search.ts`):** `search.query` / `search.preview` / `search.text` go to one lazily
+  created `SearchService` ([[submodule-server-search]]) fed with `listProjects`, `listAllWorkspaceRecords`, the
+  history index's `sessions()`, `specSnapshot` and `listStoredPlans`, plus `listWorkspaces` (without diff
+  stats) to provision a project's missing Default record and `ensureWatch(id, { prewarm: true })` to watch
+  the root a query resolved, and `fs`'s `classifyBytes` as Find in Files' text check; a query carries no client state — the handler passes only the connection's
+  audience (`{ chats: seesChats(protocolVersion) }`). `search.text` is the one stateful request: the
+  handler passes the socket's `clientKey`, so the service supersedes an older `seq` and aborts the client's
+  previous run; a closed socket cancels its run and a reaped client is forgotten. Find in Files' batches
+  ride the **addressed** `search.textResults` push: `createServer` installs `setSearchTextPublisher`, which
+  `ws.send`s each batch to the requesting `clientKey`'s socket only (sockets ≥
+  `TEXT_SEARCH_PROTOCOL_VERSION`; a gone socket drops the batch, the terminal / MCP-login pattern). The
+  `workspace.fsChanged` publisher also
+  calls `invalidateRoot(worktreePath)` so a watched workspace's file list and spec snapshot refresh on the
+  next keystroke. `fs.readFile` forwards `maxBytes` to `fs`.
+
+**Artifacts wiring** ([[submodule-server-artifacts]]): the `workspace.fsChanged` publisher hands every
+batch to `noteArtifactPathsChanged` (it reconciles when the batch is truncated or touches
+`.thinkrail/context`, and recounts a recorded ignored output the batch reaches);
+the session-event tee maps pi events through `createArtifactEventMapper` (`host/artifactEvents.ts`) into
+`observeArtifactSessionEvent`: `agent_start`, `agent_settled`, `tool_execution_start` (call id, name and
+args), every assistant `message_end` as `assistant_message` (its text, empty for a tool-call-only turn),
+every `message_end` that `opensChatRound` (contracts) says opens a chat round as `round_start` (its
+timestamp: queued and steered ones included),
+and `tool_execution_end` with the `presented` / `picked` / `published` paths that the enabled extensions'
+`artifactTools` declarations ([[submodule-server-extensions]]) read from the call's args and result
+`details` — only for a successful call, a throwing declaration logged and skipped; a call's args are
+held per session and call id, since providers may reuse ids across chats — so the host names no tool; an `agent_start` also
+`ensureWatch`es the workspace in watch's bounded **prewarm** tier, so a working agent nobody looks at is
+watched without promoting its watcher for the host's lifetime (on Linux each watched worktree costs one
+inotify watch per folder; background runs in big repositories would otherwise exhaust
+`max_user_watches` for the workspace the user is looking at). The reconciles at every run start, tool end
+and settle do not depend on it. `setArtifactsPublisher` fans
+the index's change out as the pathless `workspace.artifactsChanged` nudge to v121+ sockets of that
+workspace. `fs.delete`, `fs.rename` and `fs.move` run their mutation inside `withUserRemoval` (a move locks
+both workspaces in id order); `fs.reveal` resolves its path through `fs`'s `resolveWorktreeEntry` (contained,
+never `.git`) before handing it to `editors.revealItemInFileManager`; `fs.copy` and `fs.move` first call `prepareArtifactsDestination` for their
+destination folder, and `workspace.remove` / `chat.delete` call `removeWorkspaceArtifacts` once the
+workspace or chat record is gone.
 
 `RunningServer.startAttributionClaim()` is the explicit launcher-readiness signal and rechecks the saved
 enabled/confirmed choice before entering analytics attribution.
@@ -566,17 +1039,25 @@ enabled/confirmed choice before entering analytics attribution.
 - **Public surface (barrel):** `createServer`, `CreateServerOptions`, `RunningServer`, `bootHost`,
   `BootHostOptions`, `BootedHost`, `BuildKind`, `reportDesktopError`.
 - **Allowed deps:** `contracts` (`PROTOCOL_VERSION`, feature-introduction versions, `WS_CHANNELS`); `shared` (`freePort`, `shellEnv` — for
-  `boot.ts`; `codedError`); `persistence` (`dataDir` — where `crashLog.ts` writes); `pi-todos/core` (reduced synchronous
+  `boot.ts`; `codedError`; `paths` — the scratch-dir convention `chat.inspect` leaves uncounted); `persistence` (`dataDir` — where `crashLog.ts` writes,
+  and the extension host's data and worktree roots); `@earendil-works/pi-coding-agent` (`getAgentDir`, the extension host's
+  `sessionsRoot`); `pi-todos/core` (reduced synchronous
   task snapshots, with group status still core-owned); the feature modules it composes (per the parent dependency graph, incl. `fs`'s
   `resolveWorktreeFile`/`resourceMeta` and `git`'s `readBlobStreamAtAsync` for the `/files` + `/blob`
-  routes); Bun/Node.
+  routes, `fonts`' `fontFileKind`/`saveUserFont` for `/fonts/`, `extensions`' `resolveExtensionAsset`
+  for `/extensions/`); Bun/Node.
 - **Forbidden:** being imported by any feature module; importing `web`/`cli`/`desktop`.
 
 - **Settled-lifecycle wiring (`settledLifecycle.ts`).** The host is where the three activity sources meet the
   `workspaces` writers: the normalized session-state publisher stamps `recordWorkspaceActivity(record.workspaceId)`
   whenever a record reports `execution: "running"` (a user prompt flips it, so both user and agent turns
   count — and the writer's one-per-minute coalescing makes a streaming agent cheap), an accepted
-  `terminal.write` stamps the owning workspace (a displaced/no-op write does not), and the repo-metadata
+  `terminal.write` stamps the owning workspace only when the accepted chunk contains input other than
+  complete terminal focus reports (`ESC[I` / `ESC[O`); an empty chunk or a displaced/no-op write does not.
+  `stampTerminalActivity` leaves all bytes for the PTY and skips the activity writer entirely for pure
+  focus reports, including its coalesced high-water mark. Mixed input, other escape sequences and partial
+  focus sequences still count; xterm emits each focus report as one data event, so there is no cross-write
+  parser or buffering that could swallow an Escape key. The repo-metadata
   callback calls `recordWorkspaceHead`, with `watch`'s watch-started nudge wired to `seedWorkspaceHead` so
   first admission seeds and watcher recreation detects a HEAD move made while unwatched. Reading a result, selecting a workspace, or opening
   files never stamps — "looking is not working" is the user-visible rule. `workspace.settle` /
@@ -596,7 +1077,10 @@ enabled/confirmed choice before entering analytics attribution.
   so switching branches never inherits the old branch's 30-minute delay; a fresh
   `workspace.openReview` or `workspace.branchStatus` for the active workspace also writes the snapshot, so the
   active row is always current. Both writers pass the branch the lookup was made for, and `workspaces` drops an answer whose
-  branch has moved underneath it. **Protocol skew:** `RequestContext.protocolVersion` is the socket's
+  branch has moved underneath it. All three go through `findWorkspaceReviewOutcome`, which **never looks up
+  a review while a workspace of any kind sits on its base branch** (`pr`'s `onBaseBranch`): `gh pr list
+  --head main` matches any fork's `main` and would mark the row settled with a foreign PR. It answers a
+  reliable `null`, so a foreign snapshot stored earlier is cleared. **Protocol skew:** `RequestContext.protocolVersion` is the socket's
   advertised protocol (absent for in-process callers, who speak the current one); `workspace.openReview`
   (and `workspace.branchStatus`, whose callers are always newer) answers a client older than `WORKSPACE_SETTLE_PROTOCOL_VERSION` with `null` for a merged or closed
   review, because such a client reads any review as an open PR and its plan pane would offer *Push
@@ -629,13 +1113,14 @@ enabled/confirmed choice before entering analytics attribution.
 - WS commands return values directly; only events + extension-UI + **`project.updated`** (published from
   the `projects` module's injected publisher) + the workspace lifecycle trio
   (`workspace.created`/`updated`/`removed`, published from the `workspaces` module's injected publisher) +
+  the creation pair (`workspace.creationChanged`/`creationRemoved`, from its creation publisher) +
   **`session.deleted`** (published from the agent module's injected publisher) + **`provider.changed`**
   (published from auth's Central/runtime invalidation seam and on a successful provider login) + **`host.updateAvailable`** (published for each
   retained CLI-update lifecycle replacement) use push channels. Every
   **broadcast** push channel a client should hear must be `ws.subscribe`d in the WS
-  `open` handler — a publish on an unsubscribed topic reaches nobody, silently. Four channels are deliberately
-  **not** subscribed and not broadcast: `feedback.interview`, `terminal.data`, `terminal.exit`, and
-  `terminal.detached` are sent with `ws.send` to one addressed client. Adding an addressed channel means
+  `open` handler — the push sender skips a socket that is not subscribed, silently. Six channels are deliberately
+  **not** subscribed and not broadcast: `feedback.interview`, `feedback.githubStar`, `terminal.data`, `terminal.exit`,
+  `terminal.detached` and `search.textResults` are sent with `ws.send` to one addressed client. Adding an addressed channel means
   wiring a publisher, not a subscription.
 - **Terminal backpressure never trusts the `drain` event alone.** A backpressured `ws.send` latches the
   client in `terminalBackpressured` and blocks its batchers, and the batcher deliberately retries only on
@@ -646,7 +1131,96 @@ enabled/confirmed choice before entering analytics attribution.
   `terminalSend.ts`), so the host lifts the latch and resumes that client's terminals. A socket with
   buffered bytes stays latched, and a latch whose socket is already gone is left to `close`/`open`.
   Reloading the client always recovered (open clears the flag and resumes), which is why this hid so long.
+- **The composer's image budget stays under the inbound frame cap, never the other way round.** Bun
+  closes a socket on a frame over `maxPayloadLength` before any handler sees it, taking every open
+  request with it, and the client replayed that frame on every reconnect (#671). `maxPayloadLength` is
+  `WS_MAX_FRAME_BYTES` (16 MiB, [[module-contracts]]); the 12 MiB `REQUEST_IMAGE_BASE64_BUDGET` leaves
+  room under it for the prompt text, and `WsTransport.request` refuses a larger frame before it is sent
+  ([[submodule-web-transport]]). Raising the cap instead was tried and rejected: pi echoes a prompt's
+  images back through `pi.event` several times, multiplying the outbound volume against the buffer limit
+  below (#1179, #1180); providers also reject a whole request near 20 MB.
+- **The outbound buffer limit is 256 MiB (`WS_OUTBOUND_BUFFER_LIMIT_BYTES`), well above any reconnect
+  resync.**
+  - **The default and the failure.** uWS checks the buffered amount *before* each send. Under Bun's
+    16 MiB default, a reply over 16 MiB (a screenshot-heavy `session.getMessages`, 39 MB) was accepted,
+    and the next send returned `0`, meaning dropped. The reply path reads `0` as a dead socket and
+    closes. The page then re-read every mounted transcript on reconnect (`useTranscriptSync`), and the
+    same big reply closed the socket again. That loop ran for hours, with every welcome stacking
+    another full `session.stateList` scan until each one was abandoned.
+  - **Past the limit, the socket is quarantined, then closed.** Every reply and push goes through
+    `sendOrQuarantine` (`socketSend.ts`).
+    - **On a drop.** A frame refused with `0` on an open socket warns once, with the method or channel and
+      the buffered bytes. The warning carries a `SlowConsumerError` (`WS_SLOW_CONSUMER`), so Error
+      Tracking counts how often it happens. From then on nothing more is sent to that socket: replies,
+      pushes and terminal output are all held back. `-1` means buffered, and is never resent or closed.
+    - **Closing.** `settleSlowConsumer` closes the socket gracefully once its buffer is empty, from
+      Bun's `drain` or the 1 s reconciler. If it has not drained 30 s after the drop
+      (`SLOW_CONSUMER_DRAIN_DEADLINE_MS`), it `terminate`s the socket instead. The page then replays
+      its unresolved ids and re-hydrates (Decision 8). A transcript that was streaming repairs at its
+      settlement, as after any reconnect.
+    - **Why not close at once.** Closing at once was tried and rejected in review. Bun runs the
+      `close` handler, and so starts the 60 s replay reap, the moment `close()` is called. A drain
+      that keeps making progress resets uWS's own close timeout, and `terminate()` after `close()` is
+      a no-op. A probe reader taking 64 KiB every 250 ms kept a closed socket open for 33 s. So a tab
+      draining for over 60 s reconnected after its replay results were gone, and a running
+      folder-picker request ran twice.
+    - **Test-only seam.** `outboundBufferLimitBytes` on `createServer` lowers the limit for the wire
+      test only.
+  - **`closeOnBackpressureLimit` is rejected.** It closes with 1006 and discards the buffered frame:
+    a probe client received 0 frames.
+  - **Why finite, why this value.** Memory grows only while a client reads slower than the host writes,
+    up to the limit per socket. A limit of `0` (unlimited) would let one slow client exhaust the host.
+    A resync larger than 256 MiB brings the loop back. Since #1180 image bytes leave the socket
+    (`WireImage` references), so a transcript's size is its text. The limit still covers the
+    composer-restore replies that hand images back inline.
+  - **Pushes are sent per socket, never by `server.publish` (#1179).** A native topic publish cannot
+    name the socket that dropped a frame, and for a frame under 16 KiB it reports the status from
+    before uWS drains its queue. So a burst of small pushes could cross the limit, lose its tail
+    (`agent_settled` included) and leave the tab streaming forever while it kept talking to the host.
+    `publishScoped` and
+    `pi.extensionUi`'s audience filter share one `fanOut` loop: subscription, then the socket filter,
+    then `sendOrQuarantine`. A test rejects any `.publish(` call in the server source. Addressed sends
+    (search results, MCP login, feedback asks) use the same rule. The terminal publisher keeps its
+    own latch and treats a quarantined socket as unavailable.
+- **A backpressured socket gets stream snapshots conflated, not dropped (#1179).**
+  - **Why.** Streaming is O(n²) on the wire: each `message_update` and `tool_execution_update` repeats
+    the whole response or output so far. Without conflation, a slow tab piles that up until
+    quarantine.
+  - **What is held.** `HeldSnapshots` (`heldSnapshots.ts`) lives on the socket's `SocketData`. It
+    applies after subscription and audience admission. While `getBufferedAmount() > 0`, it keeps the
+    newest serialized frame per session's assistant message or tool call, instead of sending it. The
+    frame is serialized once per publication. Host observers still see every event.
+  - **Barrier.** Before a later frame of the same session (a non-snapshot Pi event, `session.state`,
+    or `pi.extensionUi`), it sends that session's held frames synchronously. It keeps going through
+    `-1` (accepted) and stops only if the socket is quarantined. A held frame is therefore exactly a
+    delayed send.
+  - **Flushing in a pause.** Bun's `drain` fires on writable progress, not on an empty buffer: a
+    probe saw it fire repeatedly with tens of MiB still buffered. So `drain` and the 1 s reconciler
+    flush held frames only at `getBufferedAmount() === 0`. A flush that hits backpressure stops
+    there. A drain that leaves held frames waiting or backpressured does not lift the terminal latch
+    either, so continuous terminal output cannot keep the buffer from ever emptying
+    (`terminalsMayResume`).
+  - **Clearing.** Held frames clear on close or replacement, on `session.deleted`, and on quarantine:
+    a quarantined socket takes no new snapshot, and the reconciler clears what it held. They never
+    carry over to a reconnect.
+  - **Rejected.** Assistant `message_end` does not discard a held partial. A mid-stream client that
+    missed `message_start` needs that partial to create the turn; `message_end` alone renders nothing.
+    Stateless skipping was rejected too, because a tool that goes quiet would show stale output until
+    it ends. Dropping held frames at the next session boundary was rejected for the same reason.
+  - **Bound.** One frame per pending stream key; there is no byte budget. Quarantine stays the safety
+    net for everything else.
 - The host is the single place features are wired together — features never reach back into it.
+- **An upload must carry its guard header, else 403:** a font `X-ThinkRail-Request: font-upload`
+  (`USER_FONT_UPLOAD_HEADER`), a chat attachment `X-ThinkRail-Request: attachment-upload`
+  (`CHAT_ATTACHMENT_UPLOAD_HEADER`). The host has no auth, no Origin check and no CORS ([[architecture]]
+  Decision 7). A cross-origin upload needs a CORS preflight — by the `PUT` method, and by the non-simple
+  header whatever the method — which both routes answer 405 with no `Access-Control-*` headers, so another
+  website's write never leaves the browser; the same-origin client needs no preflight. Never add CORS
+  headers to `/fonts/` or `/attachments/`, and keep the header check should either route ever accept a
+  simple method such as `POST`. They are the host's only HTTP writes because the alternatives fail the
+  features: base64 over the WebSocket hits the 16 MiB frame cap (CJK fonts run past 20 MB, attachments
+  to 100 MB) and a pending frame is replayed on every reconnect, and the host's native file dialog cannot
+  take a drag-and-drop or a paste and opens on the host's screen, not a remote browser's.
 - **Login-shell environment import is opt-in at boot** (`resolveShellEnv: true`, passed by the dev,
   CLI and desktop launchers). Post-mortem: with it on by default, `boot.test.ts` copied the developer's
   login environment — provider API keys included — into the shared `bun test` process (`bun test`
@@ -661,10 +1235,10 @@ enabled/confirmed choice before entering analytics attribution.
 - **A send (prompt/steer/followUp/respondToTool) is acked when ACCEPTED, not when the turn ends**
   (`ackSend`): pi's send methods resolve only at turn end, and a turn can outlive the client's request
   timeout (long tool rounds and multi-minute reasoning turns are routine) — awaiting completion would
-  surface a phantom "request timed out" over a healthy turn. A rejection inside the ack window still
-  fails the request (bad model / missing key; for `respondToTool` also an unknown/responded/superseded
-  call — `assessRespondability`'s loud verdicts, or a response without a value); later faults reach the
-  client via the event stream.
+  surface a phantom "request timed out" over a healthy turn. A rejection inside the ack window still fails the request (bad
+  model / missing key; for `respondToTool` also an unknown/responded/superseded call —
+  `assessRespondability`'s loud verdicts, or a response without a value); later faults reach the client
+  via the event stream.
 
 ### Drift & overwrite
 

@@ -1,22 +1,26 @@
-import type { AppConfigUpdate, ComposerGrowthLimit, SubagentOverride } from "@thinkrail/contracts";
-import type { MessageKey } from "@thinkrail/locales";
-import { T, useT } from "@thinkrail/locales/react";
-import { cn } from "@thinkrail/ui/utils";
 import {
-	type ChatMessageOrder,
-	moveStreamingResponseHandle,
-	STREAMING_RESPONSE_MOVEMENT_LIMITS,
-	type StreamingResponseMovement,
-} from "@/chat/chatPreferences";
-import { selectActiveWorkspace, toast, useAppStore } from "@/store";
-import { errorText, getTransport } from "@/transport";
-import { LineWidthControl } from "./LineWidthSettings";
-import { SegmentedControl, type SegmentedControlOption } from "./SegmentedControl";
-import { SettingsGroup, SettingsPageContainer } from "./SettingsGroup";
-import { SettingsRow } from "./SettingsRow";
-import { SubagentSettings } from "./SubagentSettings";
+	type ComposerGrowthLimit,
+	DEFAULT_CONFIG,
+	QUESTION_PANEL_HEIGHT_PERCENT,
+	QUESTION_PANEL_PROTOCOL_VERSION,
+} from "@thinkrail/contracts";
+import type { MessageKey } from "@thinkrail/locales";
+import { useT } from "@thinkrail/locales/react";
+import { type ChatMessageOrder, DEFAULT_CHAT_MESSAGE_ORDER } from "@/chat/chatPreferences";
+import {
+	SettingsChoice,
+	type SettingsChoiceOption,
+	SettingsGroup,
+	SettingsNumberField,
+	SettingsPage,
+	SettingsRow,
+} from "@/settingsKit";
+import { useAppStore } from "@/store";
+import { saveSettings } from "./saveSettings";
+import { isClientPreferenceDefault, isConfigDefault } from "./settingDefaults";
+import { SETTING, settingProps } from "./settingsCatalog";
 
-type OptionSpec<T extends string> = SegmentedControlOption<T> & { label: MessageKey };
+type OptionSpec<T extends string> = SettingsChoiceOption<T> & { label: MessageKey };
 
 const MESSAGE_ORDER_OPTIONS: OptionSpec<ChatMessageOrder>[] = [
 	{
@@ -37,206 +41,137 @@ const GROWTH_OPTIONS: OptionSpec<ComposerGrowthLimit>[] = [
 	{ id: "half-chat", label: "settings.chat.growth.halfChat", testId: "composer-growth-half-chat" },
 ];
 
-const MOVEMENT_TRACK_SEGMENTS = Array.from({ length: 20 }, (_, index) => index * 5);
-
-const MOVEMENT_THUMB =
-	"pointer-events-none absolute inset-0 h-24 w-full appearance-none bg-transparent focus-visible:outline-none [&::-moz-range-thumb]:pointer-events-auto [&::-moz-range-thumb]:size-16 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-border-default [&::-moz-range-thumb]:bg-primary [&::-moz-range-thumb]:shadow-sm [&::-moz-range-track]:bg-transparent [&::-webkit-slider-runnable-track]:bg-transparent [&::-webkit-slider-thumb]:pointer-events-auto [&::-webkit-slider-thumb]:size-16 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-border-default [&::-webkit-slider-thumb]:bg-primary [&::-webkit-slider-thumb]:shadow-sm focus-visible:[&::-moz-range-thumb]:ring-2 focus-visible:[&::-moz-range-thumb]:ring-primary focus-visible:[&::-webkit-slider-thumb]:ring-2 focus-visible:[&::-webkit-slider-thumb]:ring-primary";
-
-function StreamingResponseMovementControl({
+export function QuestionPanelHeightControl({
+	protocolVersion,
 	value,
-	onChange,
+	onCommit,
 }: {
-	value: StreamingResponseMovement;
-	onChange: (value: StreamingResponseMovement) => void;
+	protocolVersion: number | null;
+	value: number;
+	onCommit: (height: number) => Promise<boolean>;
 }) {
 	const t = useT();
-	const update = (handle: "settle" | "trigger", rawValue: string) => {
-		onChange(moveStreamingResponseHandle(value, handle, Number(rawValue)));
-	};
-
+	if (protocolVersion === null || protocolVersion < QUESTION_PANEL_PROTOCOL_VERSION) return null;
 	return (
-		<div
-			data-testid="streaming-response-movement"
-			className="flex flex-col gap-8 border-border-muted border-b py-12"
-		>
-			<div className="flex flex-col gap-2">
-				<span className="tr-text-ui text-text-default">{t("settings.chat.movement.title")}</span>
-				<span className="tr-text-metadata text-text-muted">
-					{t("settings.chat.movement.description")}
-				</span>
-			</div>
-			<div className="flex items-center justify-between text-text-muted tr-text-metadata">
-				<span>{t("settings.chat.movement.top")}</span>
-				<span>{t("settings.chat.movement.messageBox")}</span>
-			</div>
-			<div className="relative h-24">
-				<div className="absolute inset-x-0 top-1/2 flex h-4 -translate-y-1/2 overflow-hidden rounded-full bg-control-bg">
-					{MOVEMENT_TRACK_SEGMENTS.map((start) => (
-						<span
-							key={start}
-							className={cn(
-								"h-full flex-1",
-								start >= value.settle && start < value.trigger ? "bg-primary" : "bg-control-bg",
-							)}
-						/>
-					))}
-				</div>
-				<input
-					type="range"
-					data-testid="streaming-movement-settle"
-					aria-label={t("settings.chat.movement.settlePosition")}
-					aria-valuemin={STREAMING_RESPONSE_MOVEMENT_LIMITS.settleMin}
-					aria-valuemax={Math.min(
-						STREAMING_RESPONSE_MOVEMENT_LIMITS.settleMax,
-						value.trigger - STREAMING_RESPONSE_MOVEMENT_LIMITS.minimumGap,
-					)}
-					aria-valuetext={t("settings.chat.movement.fromTop", { value: value.settle })}
-					min={0}
-					max={100}
-					step={STREAMING_RESPONSE_MOVEMENT_LIMITS.step}
-					value={value.settle}
-					onChange={(event) => update("settle", event.currentTarget.value)}
-					className={MOVEMENT_THUMB}
+		<SettingsRow
+			{...settingProps(t, SETTING.questionPanelHeight)}
+			control={
+				<SettingsNumberField
+					label={t("settings.chat.questionPanelHeightInput")}
+					value={value}
+					min={QUESTION_PANEL_HEIGHT_PERCENT.min}
+					max={QUESTION_PANEL_HEIGHT_PERCENT.max}
+					unit={t("settings.chat.questionPanelHeightUnit")}
+					testId="question-panel-height-input"
+					onCommit={onCommit}
 				/>
-				<input
-					type="range"
-					data-testid="streaming-movement-trigger"
-					aria-label={t("settings.chat.movement.triggerPosition")}
-					aria-valuemin={Math.max(
-						STREAMING_RESPONSE_MOVEMENT_LIMITS.triggerMin,
-						value.settle + STREAMING_RESPONSE_MOVEMENT_LIMITS.minimumGap,
-					)}
-					aria-valuemax={STREAMING_RESPONSE_MOVEMENT_LIMITS.triggerMax}
-					aria-valuetext={t("settings.chat.movement.fromTop", { value: value.trigger })}
-					min={0}
-					max={100}
-					step={STREAMING_RESPONSE_MOVEMENT_LIMITS.step}
-					value={value.trigger}
-					onChange={(event) => update("trigger", event.currentTarget.value)}
-					className={MOVEMENT_THUMB}
-				/>
-			</div>
-			<div className="flex items-center justify-between gap-8 text-text-muted tr-text-metadata">
-				<span>
-					<T
-						i18nKey="settings.chat.movement.settleValue"
-						values={{ value: value.settle }}
-						components={[<span key="value" className="text-text-default" />]}
-					/>
-				</span>
-				<span>
-					<T
-						i18nKey="settings.chat.movement.triggerValue"
-						values={{ value: value.trigger }}
-						components={[<span key="value" className="text-text-default" />]}
-					/>
-				</span>
-			</div>
-		</div>
+			}
+			reset={{
+				changed: !isConfigDefault("questionPanelHeight", value),
+				onReset: () => void onCommit(DEFAULT_CONFIG.questionPanelHeight),
+			}}
+		/>
 	);
 }
 
-function saveSetting(config: AppConfigUpdate, failure: string): void {
-	getTransport()
-		.request("settings.update", { config })
-		.catch((err: unknown) => toast.error(errorText(err), failure));
+export interface ChatPageProps {
+	messageOrder: ChatMessageOrder;
+	growthLimit: ComposerGrowthLimit;
+	panelHeight: number;
+	protocolVersion: number | null;
+	onMessageOrder: (order: ChatMessageOrder) => void;
+	onGrowthLimit: (limit: ComposerGrowthLimit) => void;
+	onPanelHeight: (height: number) => Promise<boolean>;
 }
 
-export function ChatSettings() {
+export function ChatPage({
+	messageOrder,
+	growthLimit,
+	panelHeight,
+	protocolVersion,
+	onMessageOrder,
+	onGrowthLimit,
+	onPanelHeight,
+}: ChatPageProps) {
 	const t = useT();
-	const messageOrder = useAppStore((state) => state.chatMessageOrder);
-	const growthLimit = useAppStore((state) => state.composerGrowthLimit);
-	const streamingResponseMovement = useAppStore((state) => state.streamingResponseMovement);
-	const protocolVersion = useAppStore((state) => state.protocolVersion);
-	const subagentsEnabled = useAppStore((state) => state.subagentsEnabled);
-	const subagentMaxConcurrent = useAppStore((state) => state.subagentMaxConcurrent);
-	const activeWorkspace = useAppStore(selectActiveWorkspace);
-	const setChatMessageOrder = useAppStore((state) => state.setChatMessageOrder);
-	const setStreamingResponseMovement = useAppStore((state) => state.setStreamingResponseMovement);
-
-	const selectMessageOrder = (chatMessageOrder: ChatMessageOrder) => {
-		if (chatMessageOrder === messageOrder) return;
-		setChatMessageOrder(chatMessageOrder);
-	};
-
-	const selectGrowthLimit = (composerGrowthLimit: ComposerGrowthLimit) => {
-		if (composerGrowthLimit === growthLimit) return;
-		saveSetting({ composerGrowthLimit }, t("settings.chat.growthFailed"));
-	};
-
-	const setWorkspaceSubagents = (override: SubagentOverride | null) => {
-		if (!activeWorkspace) return;
-		getTransport()
-			.request("workspace.setSubagentsOverride", { id: activeWorkspace.id, override })
-			.catch((err: unknown) =>
-				toast.error(errorText(err), t("settings.chat.workspaceSubagentsFailed")),
-			);
-	};
-
-	const setWorkspaceSubagentLimit = (value: number | null) => {
-		if (!activeWorkspace) return;
-		getTransport()
-			.request("workspace.setSubagentMaxConcurrent", { id: activeWorkspace.id, value })
-			.catch((err: unknown) =>
-				toast.error(errorText(err), t("settings.chat.workspaceSubagentLimitFailed")),
-			);
-	};
-
 	return (
-		<SettingsPageContainer testId="settings-chat">
-			<SettingsGroup title={t("settings.chat.group")}>
+		<SettingsPage
+			title={t("settings.nav.chat")}
+			description={t("settings.chat.description")}
+			testId="settings-chat"
+		>
+			<SettingsGroup title={t("settings.chat.messagesGroup")}>
 				<SettingsRow
-					label={t("settings.chat.messageOrder")}
-					description={t("settings.chat.messageOrderDescription")}
+					{...settingProps(t, SETTING.messageOrder)}
 					control={
-						<SegmentedControl
-							name="chat-message-order"
+						<SettingsChoice
 							label={t("settings.chat.messageOrder")}
 							options={MESSAGE_ORDER_OPTIONS.map((option) => ({
 								...option,
 								label: t(option.label),
 							}))}
 							value={messageOrder}
-							onSelect={selectMessageOrder}
+							cost="cheap"
+							onSelect={onMessageOrder}
 							testId="chat-message-order-control"
 						/>
 					}
+					reset={{
+						changed: !isClientPreferenceDefault("chatMessageOrder", messageOrder),
+						onReset: () => onMessageOrder(DEFAULT_CHAT_MESSAGE_ORDER),
+					}}
 				/>
 				<SettingsRow
-					label={t("settings.chat.composerSize")}
-					description={t("settings.chat.composerSizeDescription")}
+					{...settingProps(t, SETTING.composerSize)}
 					control={
-						<SegmentedControl
-							name="composer-growth-limit"
+						<SettingsChoice
 							label={t("settings.chat.composerSize")}
 							options={GROWTH_OPTIONS.map((option) => ({ ...option, label: t(option.label) }))}
 							value={growthLimit}
-							onSelect={selectGrowthLimit}
+							cost="cheap"
+							onSelect={onGrowthLimit}
 							testId="composer-growth-control"
 						/>
 					}
+					reset={{
+						changed: !isConfigDefault("composerGrowthLimit", growthLimit),
+						onReset: () => onGrowthLimit(DEFAULT_CONFIG.composerGrowthLimit),
+					}}
 				/>
-				<LineWidthControl kind="chat" />
-				<StreamingResponseMovementControl
-					value={streamingResponseMovement}
-					onChange={setStreamingResponseMovement}
+				<QuestionPanelHeightControl
+					protocolVersion={protocolVersion}
+					value={panelHeight}
+					onCommit={onPanelHeight}
 				/>
 			</SettingsGroup>
+		</SettingsPage>
+	);
+}
 
-			<SubagentSettings
-				protocolVersion={protocolVersion}
-				globalEnabled={subagentsEnabled}
-				globalLimit={subagentMaxConcurrent}
-				workspace={activeWorkspace}
-				onGlobalEnabledChange={(enabled) =>
-					saveSetting({ subagentsEnabled: enabled }, t("settings.chat.globalSubagentsFailed"))
-				}
-				onWorkspaceEnabledChange={setWorkspaceSubagents}
-				onGlobalLimitChange={(value) =>
-					saveSetting({ subagentMaxConcurrent: value }, t("settings.chat.subagentLimitFailed"))
-				}
-				onWorkspaceLimitChange={setWorkspaceSubagentLimit}
-			/>
-		</SettingsPageContainer>
+export function ChatSettings() {
+	const t = useT();
+	const messageOrder = useAppStore((state) => state.chatMessageOrder);
+	const growthLimit = useAppStore((state) => state.composerGrowthLimit);
+	const panelHeight = useAppStore((state) => state.questionPanelHeight);
+	const protocolVersion = useAppStore((state) => state.protocolVersion);
+	const setChatMessageOrder = useAppStore((state) => state.setChatMessageOrder);
+
+	return (
+		<ChatPage
+			messageOrder={messageOrder}
+			growthLimit={growthLimit}
+			panelHeight={panelHeight}
+			protocolVersion={protocolVersion}
+			onMessageOrder={(order) => {
+				if (order !== messageOrder) setChatMessageOrder(order);
+			}}
+			onGrowthLimit={(composerGrowthLimit) => {
+				if (composerGrowthLimit === growthLimit) return;
+				void saveSettings({ composerGrowthLimit }, t("settings.chat.growthFailed"));
+			}}
+			onPanelHeight={(questionPanelHeight) =>
+				saveSettings({ questionPanelHeight }, t("settings.chat.questionPanelHeightFailed"))
+			}
+		/>
 	);
 }

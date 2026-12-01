@@ -189,6 +189,8 @@ export type ParentContext = Pick<ExtensionContext, "cwd" | "model" | "thinkingLe
 	Partial<Pick<ExtensionContext, "isProjectTrusted">> & {
 		modelRuntime?: ModelRuntime;
 		modelRegistry?: ExtensionContext["modelRegistry"];
+		/** Loaded paths that registered `provider`, within the child's trust; its children load them. */
+		providerExtensionPaths?: (provider: string) => readonly string[];
 	};
 
 export interface DelegationBindings {
@@ -199,6 +201,8 @@ export interface DelegationBindings {
 	maxConcurrentPerParent?: number;
 	childBaseExtensionFactories?: InlineExtension[];
 	childExtensionFactories?: InlineExtension[];
+	/** Third-party factories an opted-in child loads after the host and resource factories, so those keep their names. */
+	childInstalledExtensionFactories?: InlineExtension[];
 	buildChildSettings?: (cwd: string, projectTrusted: boolean) => SettingsManager;
 }
 

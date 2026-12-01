@@ -1,18 +1,20 @@
-import type { UserMessage } from "@thinkrail/contracts";
+import type { WireUserMessage } from "@thinkrail/contracts";
+import { EN, type MessageKey } from "@thinkrail/locales";
 import type { Translator } from "@thinkrail/locales/react";
+import { browserPlatform, isApplePlatform } from "@thinkrail/ui/keyboard";
 
 export const DOUBLE_CLICK_SETTLE_MS = 250;
 
 let lastFirstClickAt = Number.NEGATIVE_INFINITY;
 
-export function firstClickOnly(
-	run: () => void,
+export function firstClickOnly<E extends { detail: number }>(
+	run: (event: E) => void,
 	now: () => number = () => performance.now(),
-): (event: { detail: number }) => void {
+): (event: E) => void {
 	return (event) => {
 		if (event.detail > 1) return;
 		if (event.detail === 1) lastFirstClickAt = now();
-		run();
+		run(event);
 	};
 }
 
@@ -38,7 +40,26 @@ type LayoutResourceIdentityInput =
 	| { kind: "chat"; sessionId: string }
 	| { kind: "document"; documentKind: string; sourceId: string }
 	| { kind: "terminal"; tabKey: string }
-	| { kind: "tool"; tool: string };
+	| { kind: "tool"; tool: string }
+	| {
+			kind: "extension";
+			extension: string;
+			panel: string;
+			params: Readonly<Record<string, string>>;
+	  };
+
+export function extensionParamsKey(params: Readonly<Record<string, string>>): string {
+	return tupleKey(
+		"params",
+		...Object.keys(params)
+			.sort()
+			.flatMap((key) => [key, params[key] ?? ""]),
+	);
+}
+
+export function isMessageKey(key: string): key is MessageKey {
+	return Object.hasOwn(EN, key) || Object.hasOwn(EN, `${key}_other`);
+}
 
 function layoutScopeReference(scope: LayoutDiffScopeInput): string {
 	switch (scope.kind) {
@@ -86,6 +107,14 @@ export function layoutResourceIdentity<T extends LayoutResourceIdentityInput>(ta
 			return tupleKey("layout-resource", "terminal", tab.tabKey);
 		case "tool":
 			return tupleKey("layout-resource", "tool", tab.tool);
+		case "extension":
+			return tupleKey(
+				"layout-resource",
+				"extension",
+				tab.extension,
+				tab.panel,
+				extensionParamsKey(tab.params),
+			);
 	}
 }
 
@@ -116,7 +145,15 @@ export function randomId(prefix = "id"): string {
 	return `${prefix}-${value}`;
 }
 
-export function userText(content: UserMessage["content"]): string {
+export function randomUuid(): string {
+	const bytes = crypto.getRandomValues(new Uint8Array(16));
+	bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40;
+	bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
+	const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+export function userText(content: WireUserMessage["content"]): string {
 	if (typeof content === "string") return content;
 	return content
 		.filter((c) => c.type === "text")
@@ -197,103 +234,50 @@ function canonicalPosixPath(path: string): string {
 	return `${prefix}${segments.join("/")}`;
 }
 
-export function projectRelativePath(path: string, workspaceRoot?: string | undefined): string {
-	const canonical = canonicalPosixPath(path);
-	if (!canonical || !isAbsolutePath(canonical)) return canonical;
-
-	const root = workspaceRoot ? trimTrailingSlashes(canonicalPosixPath(workspaceRoot)) : "";
+function rootRelative(canonical: string, workspaceRoot: string): string | null {
+	const root = trimTrailingSlashes(canonicalPosixPath(workspaceRoot));
 	const ignoreCase = hasWindowsDriveRoot(canonical) && hasWindowsDriveRoot(root);
 	const comparableCanonical = ignoreCase ? canonical.toLowerCase() : canonical;
 	const comparableRoot = ignoreCase ? root.toLowerCase() : root;
 	const rootPrefix = comparableRoot.endsWith("/") ? comparableRoot : `${comparableRoot}/`;
 	if (
-		comparableRoot &&
-		(comparableCanonical === comparableRoot || comparableCanonical.startsWith(rootPrefix))
+		!comparableRoot ||
+		(comparableCanonical !== comparableRoot && !comparableCanonical.startsWith(rootPrefix))
 	) {
-		return canonical.slice(root.length).replace(/^\/+/, "") || fileName(canonical);
+		return null;
 	}
-
-	return canonical;
+	return canonical.slice(root.length).replace(/^\/+/, "");
 }
 
-let colorCanvas: CanvasRenderingContext2D | null | undefined;
-
-function canvasNormalize(color: string): string {
-	if (typeof document === "undefined") return "";
-	colorCanvas ??= document.createElement("canvas").getContext("2d");
-	if (!colorCanvas) return "";
-	colorCanvas.fillStyle = "#000000";
-	colorCanvas.fillStyle = color;
-	const first = colorCanvas.fillStyle;
-	colorCanvas.fillStyle = "#ffffff";
-	colorCanvas.fillStyle = color;
-	return first === colorCanvas.fillStyle ? first : "";
+export function projectRelativePath(path: string, workspaceRoot?: string | undefined): string {
+	const canonical = canonicalPosixPath(path);
+	if (!canonical || !isAbsolutePath(canonical)) return canonical;
+	const relative = workspaceRoot ? rootRelative(canonical, workspaceRoot) : null;
+	if (relative === null) return canonical;
+	return relative || fileName(canonical);
 }
 
-function srgbColorToHex(color: string): string {
-	const component = "([+-]?(?:\\d*\\.)?\\d+(?:e[+-]?\\d+)?%?)";
-	const match = new RegExp(
-		`^color\\(srgb\\s+${component}\\s+${component}\\s+${component}(?:\\s*\\/\\s*${component})?\\)$`,
-		"i",
-	).exec(color);
-	if (!match) return "";
-	const fraction = (value: string | undefined, fallback: number): number => {
-		if (value === undefined) return fallback;
-		return value.endsWith("%") ? Number.parseFloat(value) / 100 : Number(value);
-	};
-	const values = [
-		fraction(match[1], 0),
-		fraction(match[2], 0),
-		fraction(match[3], 0),
-		fraction(match[4], 1),
-	];
-	if (values.some((value) => !Number.isFinite(value))) return "";
-	const channels = values.map((value) => Math.round(Math.min(1, Math.max(0, value)) * 255));
-	if (match[4] === undefined) channels.pop();
-	return `#${channels.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+export function pathWithinRoot(path: string, root: string): string | null {
+	const canonical = canonicalPosixPath(path);
+	return isAbsolutePath(canonical) && isAbsolutePath(root) ? rootRelative(canonical, root) : null;
 }
 
-export function cssColorToHex(color: string): string {
-	const value = color.trim();
-	const short = /^#([0-9a-f]{3,4})$/i.exec(value)?.[1];
-	if (short) return `#${[...short].map((c) => c + c).join("")}`;
-	if (/^#([0-9a-f]{6}|[0-9a-f]{8})$/i.test(value)) return value;
-	const directSrgb = srgbColorToHex(value);
-	if (directSrgb) return directSrgb;
-	const parsed = canvasNormalize(value);
-	if (parsed.startsWith("#")) return parsed;
-	const parsedSrgb = srgbColorToHex(parsed);
-	if (parsedSrgb) return parsedSrgb;
-	const [, r, g, b, a] = /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/.exec(parsed) ?? [];
-	const channels = [Number(r), Number(g), Number(b), Math.round(Number(a) * 255)];
-	if (channels.some((c) => !Number.isFinite(c))) return "";
-	return `#${channels.map((c) => c.toString(16).padStart(2, "0")).join("")}`;
+export function joinWorkspacePath(worktreePath: string, path: string): string {
+	if (!worktreePath || path.startsWith("/") || hasWindowsDriveRoot(path)) return path;
+	const windows = /^(?:[A-Za-z]:\\|\\\\)/.test(worktreePath);
+	const separator = windows ? "\\" : "/";
+	const root = worktreePath.endsWith(separator) ? worktreePath : `${worktreePath}${separator}`;
+	return `${root}${windows ? path.replaceAll("/", "\\") : path}`;
 }
 
-const APPLE_PLATFORM = /Mac|iPhone|iPad|iPod/;
-
-function browserPlatform(): string {
-	return typeof navigator === "undefined" ? "" : (navigator.platform ?? "");
-}
-
-function isApplePlatform(platform: string): boolean {
-	return APPLE_PLATFORM.test(platform);
-}
+export { hasPlatformModifier } from "@thinkrail/ui/keyboard";
+export { cssColorToHex } from "@thinkrail/ui/theme";
 
 export function platformFamily(platform = browserPlatform()) {
 	if (isApplePlatform(platform)) return "apple";
 	if (/^Win/.test(platform)) return "windows";
 	if (/Linux/.test(platform)) return "linux";
 	return "other";
-}
-
-export function hasPlatformModifier(
-	event: Pick<KeyboardEvent, "ctrlKey" | "metaKey">,
-	platform = browserPlatform(),
-): boolean {
-	return isApplePlatform(platform)
-		? event.metaKey && !event.ctrlKey
-		: event.ctrlKey && !event.metaKey;
 }
 
 export function platformShortcutLabel(
@@ -350,6 +334,7 @@ export function hasLayer(root: Pick<Document, "querySelector">, selector: string
 }
 
 const TEXT_ENTRY_ROOT_SELECTOR = ".monaco-editor, .xterm";
+export const READ_ONLY_TEXT_SELECTOR = '[data-text-entry="false"]';
 
 export function isTextEntryTarget(target: EventTarget | null): boolean {
 	const element = target as {
@@ -357,10 +342,13 @@ export function isTextEntryTarget(target: EventTarget | null): boolean {
 		tagName?: string;
 		closest?: (selector: string) => Element | null;
 	} | null;
+	if (element === null) return false;
+	const within = (selector: string) =>
+		typeof element.closest === "function" && element.closest(selector) !== null;
+	if (within(READ_ONLY_TEXT_SELECTOR)) return false;
 	return (
-		element !== null &&
-		(element.isContentEditable === true ||
-			/^(INPUT|TEXTAREA|SELECT)$/.test(element.tagName ?? "") ||
-			(typeof element.closest === "function" && element.closest(TEXT_ENTRY_ROOT_SELECTOR) !== null))
+		element.isContentEditable === true ||
+		/^(INPUT|TEXTAREA|SELECT)$/.test(element.tagName ?? "") ||
+		within(TEXT_ENTRY_ROOT_SELECTOR)
 	);
 }

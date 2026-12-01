@@ -4,18 +4,22 @@ import {
 	RiGitBranchLine as GitBranch,
 	RiHome2Line as House,
 	type RemixiconComponentType as LucideIcon,
+	RiChat3Line,
 	RiSparkling2Line as Sparkles,
 	RiAlertLine as TriangleAlert,
 } from "@remixicon/react";
 import {
 	type ModelDefault,
 	PROJECT_TEMPLATE_PREVIEW_PROTOCOL_VERSION,
+	REF_RESOURCE_PREVIEW_PROTOCOL_VERSION,
 	type SlashCommandInfo,
 	type TemplateInfo,
 	type TemplateReadLocation,
 	type ThinkingLevel,
 	type WireModel,
+	WORKSPACE_CREATION_PROTOCOL_VERSION,
 	type Workspace,
+	withAttachedFiles,
 } from "@thinkrail/contracts";
 import { i18n, T, useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
@@ -34,11 +38,14 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@thinkrail/ui/dialog";
+import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { Textarea } from "@thinkrail/ui/textarea";
 import { cn } from "@thinkrail/ui/utils";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { type DefaultPairOption, ModelEffortPicker } from "@/chat/ModelEffortPicker";
+import { PullRequestCompletionMenu } from "@/chat/PullRequestCompletionMenu";
 import {
 	deriveProjectTrustNotice,
 	type ProjectTrustNotice,
@@ -47,11 +54,13 @@ import {
 	untrustedNoticeText,
 } from "@/chat/projectTrust";
 import {
-	imagePasteDropHandlers,
-	PROMPT_IMAGE_CHIPS_PADDING,
+	AttachFilesButton,
+	attachmentPasteDropHandlers,
 	PromptImageChips,
 	usePromptImages,
 } from "@/chat/promptImages";
+import { isPullRequestArgumentComplete, pullRequestReferenceOf } from "@/chat/pullRequestArguments";
+import { usePullRequestCompletion } from "@/chat/pullRequestCompletion";
 import { SkillsButton } from "@/chat/SkillsButton";
 import { SkillsDialog } from "@/chat/SkillsDialog";
 import { useModelCatalog } from "@/chat/useModelCatalog";
@@ -61,27 +70,51 @@ import {
 	applyTemplateSlotEdit,
 	beginTemplateSlotSession,
 	finalizeTemplateSlotSession,
-	isPromptKeyEventComposing,
 	type ParsedTemplate,
+	promptTintClass,
+	replaceSlashArgument,
 	SlashCommandMenu,
 	selectedSlashCommandValue,
+	slashArgument,
+	slashArgumentTint,
 	slashCommandCatalogOrEmpty,
 	slashCommandQuery,
 	stepTemplateSlotSession,
 	TemplateSlotHint,
 	type TemplateSlotSessionState,
 	templateToSlashCommand,
+	useArgumentCompletion,
 	usePendingSelection,
 	useSlashCommandCompletion,
 	useTemplateCommandPicker,
 } from "@/prompt";
-import { selectCatalogModel, selectPickerModels, toast, useAppStore } from "@/store";
-import { createSessionWithSkillBaseline, errorText, getTransport } from "@/transport";
+import {
+	selectCatalogModel,
+	selectChatsContainer,
+	selectPickerModels,
+	selectRepoProjects,
+	toast,
+	useAppStore,
+	type WorkspaceRetryDraft,
+} from "@/store";
+import {
+	attachmentFailureText,
+	createSessionWithSkillBaseline,
+	errorText,
+	getTransport,
+	supportsChatAttachments,
+	uploadPromptFiles,
+} from "@/transport";
 import { BranchPicker } from "./BranchPicker";
 import { useBranchList } from "./branches";
+import { canStartProjectlessChat, startProjectlessChat } from "./chatActions";
 import { enterDefaultWorkspace } from "./defaultWorkspace";
 
-type WorkspaceTarget = "worktree" | "default";
+type WorkspaceTarget = "worktree" | "default" | "chat";
+
+function skillListParams(projectId: string, baseRef: string | null) {
+	return { projectId, ...(baseRef ? { baseRef } : {}) };
+}
 
 export function reconcileModel(
 	models: readonly WireModel[],
@@ -94,7 +127,7 @@ export function reconcileModel(
 }
 
 const PILL =
-	"flex h-32 min-w-0 items-center gap-8 rounded-sm border border-control-border-default bg-clip-padding bg-control-bg px-8 tr-text-ui text-text-default outline-none transition-colors hover:bg-control-bg-hovered focus-visible:ring-2 focus-visible:ring-primary data-[open=true]:border-control-border-active data-[open=true]:bg-control-bg-selected";
+	"flex h-32 min-w-0 items-center gap-8 rounded-sm border border-control-border-default bg-clip-padding bg-control-bg px-8 tr-text-ui text-text-default transition-colors hover:bg-control-bg-hovered focus-visible:focus-ring data-[open=true]:border-control-border-active data-[open=true]:bg-control-bg-selected";
 
 async function refreshProjectWorkspaces(projectId: string): Promise<void> {
 	useAppStore.getState().expandProject(projectId);
@@ -107,20 +140,31 @@ export function NewWorkspaceDialog({
 	projectId,
 	initialPrompt,
 	promptNote,
+	retryDraft,
 	onOpenChange,
 }: {
 	open: boolean;
-	projectId: string;
+	/** The repository new work starts in; `null` when none is open — the chat target is the only one left. */
+	projectId: string | null;
 	initialPrompt?: string;
 	promptNote?: string;
+	retryDraft?: WorkspaceRetryDraft;
 	onOpenChange: (open: boolean) => void;
 }) {
 	const t = useT();
 	const projects = useAppStore((s) => s.projects);
+	const repoProjects = useAppStore(useShallow(selectRepoProjects));
+	const chatsContainer = useAppStore(selectChatsContainer);
+	const canChat = useAppStore(canStartProjectlessChat);
 	const protocolVersion = useAppStore((s) => s.protocolVersion);
 
-	const [selectedProjectId, setSelectedProjectId] = useState(projectId);
-	const [target, setTarget] = useState<WorkspaceTarget>("worktree");
+	const initialTarget: WorkspaceTarget = projectId === null ? "chat" : "worktree";
+	const [selectedProjectId, setSelectedProjectId] = useState(
+		projectId ?? repoProjects[0]?.id ?? chatsContainer?.id ?? "",
+	);
+	const [target, setTarget] = useState<WorkspaceTarget>(initialTarget);
+	const chat = target === "chat";
+	const scopeProjectId = chat && chatsContainer ? chatsContainer.id : selectedProjectId;
 	const [baseRef, setBaseRef] = useState<string>("");
 	const [prompt, setPrompt] = useState("");
 	const [skillCommands, setSkillCommands] = useState<SlashCommandInfo[]>([]);
@@ -136,7 +180,7 @@ export function NewWorkspaceDialog({
 		pendingDefault.current = null;
 		setExplicitPair(true);
 	}, []);
-	const attachedImages = usePromptImages();
+	const attachedImages = usePromptImages(undefined, supportsChatAttachments(protocolVersion));
 	const [creating, setCreating] = useState(false);
 	const [trusting, setTrusting] = useState(false);
 	const [manageSkills, setManageSkills] = useState(false);
@@ -154,16 +198,51 @@ export function NewWorkspaceDialog({
 
 	const focusPromptSelection = usePendingSelection(promptRef);
 
+	const [catalogRefresh, setCatalogRefresh] = useState(0);
+	const baseChosenFor = useRef<string | null>(null);
+	const prefetchBase = (ref: string) => {
+		if (!ref) return;
+		getTransport()
+			.request("git.prefetch", { projectId: selectedProjectId, ref })
+			.then(({ ok }) => {
+				if (ok) setCatalogRefresh((n) => n + 1);
+			})
+			.catch(() => {});
+	};
+
+	const {
+		branches,
+		failed: branchesFailed,
+		refreshing,
+		refresh: refreshBranches,
+	} = useBranchList(open && !chat ? selectedProjectId : null, (list) => {
+		if (baseChosenFor.current === selectedProjectId) return;
+		const initial = retryDraft?.baseRef ?? list.defaultBranch;
+		setBaseRef(initial);
+		prefetchBase(initial);
+	});
+
+	const selectBaseRef = (ref: string) => {
+		baseChosenFor.current = selectedProjectId;
+		setBaseRef(ref);
+		if (branches?.remote.includes(ref)) prefetchBase(ref);
+	};
 	const supportsProjectTemplatePreview =
 		protocolVersion !== null && protocolVersion >= PROJECT_TEMPLATE_PREVIEW_PROTOCOL_VERSION;
+	const refPreview =
+		target === "worktree" &&
+		protocolVersion !== null &&
+		protocolVersion >= REF_RESOURCE_PREVIEW_PROTOCOL_VERSION;
+	const previewRef = refPreview && baseRef ? baseRef : null;
+	const previewPending = refPreview && !baseRef && !branchesFailed;
 	const loadTemplate = useCallback(
 		(name: string) => {
 			const location: TemplateReadLocation = supportsProjectTemplatePreview
-				? { projectId: selectedProjectId }
+				? { projectId: scopeProjectId, ...(previewRef ? { baseRef: previewRef } : {}) }
 				: {};
 			return getTransport().request("template.get", { ...location, name });
 		},
-		[selectedProjectId, supportsProjectTemplatePreview],
+		[scopeProjectId, previewRef, supportsProjectTemplatePreview],
 	);
 	const applyTemplate = useCallback(
 		(template: ParsedTemplate) => {
@@ -175,7 +254,7 @@ export function NewWorkspaceDialog({
 	);
 	const { pending: templatePending, pick: pickTemplate } = useTemplateCommandPicker({
 		draft: prompt,
-		contextKey: `${selectedProjectId}:${supportsProjectTemplatePreview ? "project" : "global"}`,
+		contextKey: `${scopeProjectId}:${supportsProjectTemplatePreview ? "project" : "global"}:${previewRef ?? ""}`,
 		load: loadTemplate,
 		onApply: applyTemplate,
 	});
@@ -194,6 +273,50 @@ export function NewWorkspaceDialog({
 	});
 	const slashActive = slashCommandQuery(prompt) !== null;
 
+	const prArgument = chat ? null : slashArgument(prompt, skillCommands);
+	const prQuery =
+		prArgument?.command.argumentCompletion === "pull-request" &&
+		!isPullRequestArgumentComplete(prArgument.query)
+			? prArgument.query
+			: null;
+	const pullRequests = usePullRequestCompletion(open && !chat ? selectedProjectId : null, prQuery);
+	const prChipRef = useRef<HTMLButtonElement>(null);
+	const backdropRef = useRef<HTMLDivElement>(null);
+	const [prBase, setPrBase] = useState<{ number: number; baseRef: string } | null>(null);
+	const pickPullRequest = (index: number) => {
+		const pr = pullRequests?.pick(index);
+		const argument = slashArgument(prompt, skillCommands);
+		if (!pr || !argument) return;
+		const next = replaceSlashArgument(prompt, argument, pr.url);
+		updatePromptDraft(next, null);
+		focusPromptSelection(next.length);
+		baseChosenFor.current = selectedProjectId;
+		setBaseRef(pr.baseRef);
+		prefetchBase(pr.baseRef);
+		setPrBase({ number: pr.number, baseRef: pr.baseRef });
+	};
+	const prCompletion = useArgumentCompletion({
+		value: prompt,
+		commands: skillCommands,
+		itemCount: pullRequests?.optionCount ?? 0,
+		isComplete: (argument) =>
+			argument.command.argumentCompletion !== "pull-request" ||
+			isPullRequestArgumentComplete(argument.query),
+		onPick: pickPullRequest,
+		onTab: () => prChipRef.current?.focus(),
+	});
+	const prMenuOpen = prCompletion.argument !== null && pullRequests !== null;
+	const promptTint =
+		prArgument && !slotSession
+			? slashArgumentTint(
+					prompt,
+					prArgument,
+					pullRequestReferenceOf(prArgument.query.split(/\s/)[0] ?? "")
+						? (prArgument.query.split(/\s/)[0] ?? "").length
+						: 0,
+				)
+			: null;
+
 	const stepPromptSlot = (direction: 1 | -1) => {
 		if (!slotSession) return;
 		const transition = stepTemplateSlotSession(prompt, slotSession, direction);
@@ -203,42 +326,73 @@ export function NewWorkspaceDialog({
 
 	useEffect(() => {
 		if (!open) return;
-		setSelectedProjectId(projectId);
-		updatePromptDraft(initialPrompt ?? "", null);
-		setTarget("worktree");
+		const opened = useAppStore.getState();
+		setSelectedProjectId(
+			projectId ?? selectRepoProjects(opened)[0]?.id ?? selectChatsContainer(opened)?.id ?? "",
+		);
+		updatePromptDraft(retryDraft?.kickoff?.text ?? initialPrompt ?? "", null);
+		setTarget(initialTarget);
 		setCreating(false);
+		baseChosenFor.current = null;
 		attachedImages.reset();
+		const retryImages = retryDraft?.kickoff?.images ?? [];
+		attachedImages.restore(
+			retryImages.map((content) => ({
+				name: i18n.t("chat.promptImages.fallbackName"),
+				content,
+			})),
+		);
 		hostDefaultAsked.current = false;
 		setExplicitPair(false);
-	}, [open, projectId, initialPrompt, updatePromptDraft, attachedImages.reset]);
+	}, [
+		open,
+		projectId,
+		initialTarget,
+		initialPrompt,
+		retryDraft,
+		updatePromptDraft,
+		attachedImages.reset,
+		attachedImages.restore,
+	]);
 
 	useEffect(() => {
-		if (!open) return;
+		if (!open || chat) return;
 		if (projects.some((p) => p.id === selectedProjectId)) return;
 		onOpenChange(false);
 		toast.info(i18n.t("panels.newWorkspace.projectClosed"));
-	}, [open, projects, selectedProjectId, onOpenChange]);
+	}, [open, chat, projects, selectedProjectId, onOpenChange]);
+
+	const chooseTarget = (next: WorkspaceTarget) => {
+		setTarget(next);
+		if (next === "chat" || repoProjects.some((p) => p.id === selectedProjectId)) return;
+		const first = repoProjects[0];
+		if (first) setSelectedProjectId(first.id);
+	};
 
 	useEffect(() => {
 		if (!open) return;
-		let cancelled = false;
 		setSkillCommands([]);
 		setTemplates([]);
+	}, [open, scopeProjectId, previewRef]);
+
+	useEffect(() => {
+		if (!open || previewPending) return;
+		let cancelled = false;
 		void slashCommandCatalogOrEmpty(() =>
-			getTransport().request("skill.list", { projectId: selectedProjectId }),
+			getTransport().request("skill.list", skillListParams(scopeProjectId, previewRef)),
 		).then((commands) => {
 			if (!cancelled) setSkillCommands(commands);
 		});
 		return () => {
 			cancelled = true;
 		};
-	}, [open, selectedProjectId]);
+	}, [open, previewPending, scopeProjectId, previewRef, catalogRefresh]);
 
 	useEffect(() => {
-		if (!open || !slashActive) return;
+		if (!open || !slashActive || previewPending) return;
 		let cancelled = false;
 		const location: TemplateReadLocation = supportsProjectTemplatePreview
-			? { projectId: selectedProjectId }
+			? { projectId: scopeProjectId, ...(previewRef ? { baseRef: previewRef } : {}) }
 			: {};
 		getTransport()
 			.request("template.list", location)
@@ -251,9 +405,17 @@ export function NewWorkspaceDialog({
 		return () => {
 			cancelled = true;
 		};
-	}, [open, selectedProjectId, slashActive, supportsProjectTemplatePreview]);
+	}, [
+		open,
+		previewPending,
+		scopeProjectId,
+		previewRef,
+		catalogRefresh,
+		slashActive,
+		supportsProjectTemplatePreview,
+	]);
 
-	const trustSummary = useProjectTrustSummary(selectedProjectId, open);
+	const trustSummary = useProjectTrustSummary(selectedProjectId, open && !chat);
 
 	const {
 		models: allModels,
@@ -303,8 +465,15 @@ export function NewWorkspaceDialog({
 
 	useEffect(() => {
 		if (!open) return;
+		const retryModel = retryDraft?.kickoff?.model;
+		if (retryModel) {
+			setModel(retryModel);
+			setThinkingLevel(retryDraft?.kickoff?.thinkingLevel ?? "medium");
+			setExplicitPair(true);
+			return;
+		}
 		return applyHostDefault();
-	}, [open, applyHostDefault]);
+	}, [open, applyHostDefault, retryDraft]);
 
 	useEffect(() => {
 		if (!open || !model) return;
@@ -338,34 +507,43 @@ export function NewWorkspaceDialog({
 		};
 	}, [open, model, thinkingLevel]);
 
-	const prefetchBase = (ref: string) => {
-		if (!ref) return;
-		getTransport()
-			.request("git.prefetch", { projectId: selectedProjectId, ref })
-			.catch(() => {});
-	};
-
-	const selectBaseRef = (ref: string) => {
-		setBaseRef(ref);
-		if (branches?.remote.includes(ref)) prefetchBase(ref);
-	};
-
-	const {
-		branches,
-		failed: branchesFailed,
-		refreshing,
-		refresh: refreshBranches,
-	} = useBranchList(open ? selectedProjectId : null, (list) => {
-		setBaseRef(list.defaultBranch);
-		prefetchBase(list.defaultBranch);
-	});
 	const submitEnabled = !creating && !templatePending && attachedImages.pending === 0;
+
+	const uploadFiles = async (): Promise<string[] | null> => {
+		if (attachedImages.files.length === 0) return [];
+		const upload = new AbortController();
+		const release = attachedImages.holdForUpload(upload);
+		const paths = await uploadPromptFiles(null, attachedImages.files, {
+			signal: upload.signal,
+			onCopied: attachedImages.markCopied,
+		}).catch((error: unknown) => {
+			if (!upload.signal.aborted) toast.error(attachmentFailureText(error));
+			return null;
+		});
+		release();
+		return paths;
+	};
 
 	const create = async () => {
 		if (!submitEnabled) return;
 		setCreating(true);
-		const text = finalizeTemplateSlotSession(prompt, slotSession).trim();
+		const paths = await uploadFiles();
+		if (paths === null) {
+			setCreating(false);
+			return;
+		}
+		const text = withAttachedFiles(finalizeTemplateSlotSession(prompt, slotSession).trim(), paths);
 		const attachments = attachedImages.images.map(({ name, content }) => ({ name, content }));
+		if (target === "chat") {
+			const started = await startProjectlessChat({
+				text,
+				images: attachments,
+				...(model && explicitPair ? { model: { model, thinkingLevel } } : {}),
+			});
+			setCreating(false);
+			if (started) onOpenChange(false);
+			return;
+		}
 		let workspace: Workspace;
 		if (target === "default") {
 			const def = await enterDefaultWorkspace(selectedProjectId);
@@ -374,20 +552,41 @@ export function NewWorkspaceDialog({
 				return;
 			}
 			workspace = def;
+		} else if (protocolVersion !== null && protocolVersion >= WORKSPACE_CREATION_PROTOCOL_VERSION) {
+			const kickoff = {
+				text,
+				...(attachments.length > 0 ? { images: attachments.map((a) => a.content) } : {}),
+				...(model && explicitPair ? { model, thinkingLevel } : {}),
+			};
+			const started = async () =>
+				getTransport().request("workspace.startCreate", {
+					projectId: selectedProjectId,
+					...(baseRef ? { baseRef } : {}),
+					kickoff,
+				});
+			const creation = await started().catch((err: unknown) => {
+				toast.error(errorText(err), t("panels.newWorkspace.createFailed"));
+				setCreating(false);
+				return null;
+			});
+			if (!creation) return;
+			const store = useAppStore.getState();
+			store.applyWorkspaceCreation(creation, { text, attachments });
+			void refreshProjectWorkspaces(creation.projectId).catch(() => {});
+			store.selectCreation(creation.id);
+			onOpenChange(false);
+			return;
 		} else {
-			useAppStore.getState().beginWorktreeCreation(selectedProjectId);
 			const createWorktree = async () =>
 				getTransport().request("workspace.create", {
 					projectId: selectedProjectId,
 					...(baseRef ? { baseRef } : {}),
 				});
-			const created = await createWorktree()
-				.catch((err: unknown) => {
-					toast.error(errorText(err), t("panels.newWorkspace.createFailed"));
-					setCreating(false);
-					return null;
-				})
-				.finally(() => useAppStore.getState().endWorktreeCreation(selectedProjectId));
+			const created = await createWorktree().catch((err: unknown) => {
+				toast.error(errorText(err), t("panels.newWorkspace.createFailed"));
+				setCreating(false);
+				return null;
+			});
 			if (!created) return;
 			workspace = created;
 		}
@@ -442,10 +641,7 @@ export function NewWorkspaceDialog({
 				trustGrantParams(selectedProjectId, notice),
 			);
 			useAppStore.getState().applyProjectUpdated(updated);
-			const commands = await slashCommandCatalogOrEmpty(() =>
-				getTransport().request("skill.list", { projectId: selectedProjectId }),
-			);
-			setSkillCommands(commands);
+			setCatalogRefresh((n) => n + 1);
 		};
 		await trust()
 			.catch((err: unknown) => toast.error(errorText(err), t("panels.newWorkspace.trustFailed")))
@@ -453,7 +649,7 @@ export function NewWorkspaceDialog({
 	};
 
 	const selectedProject = projects.find((p) => p.id === selectedProjectId);
-	const trustNotice = deriveProjectTrustNotice(selectedProject, trustSummary);
+	const trustNotice = deriveProjectTrustNotice(chat ? undefined : selectedProject, trustSummary);
 	const trustEnables = trustNotice.kind === "untrusted" ? trustEnablesText(t, trustNotice) : null;
 	const isolated = target === "worktree";
 
@@ -463,8 +659,18 @@ export function NewWorkspaceDialog({
 				ref={setDialogEl}
 				hideClose
 				data-testid="new-workspace-dialog"
-				className="max-w-[600px] gap-12 p-12"
+				className="max-w-[600px] gap-12 overflow-visible p-12"
 				onEscapeKeyDown={(event) => {
+					if (attachedImages.uploading) {
+						event.preventDefault();
+						attachedImages.cancelUpload();
+						return;
+					}
+					if (prMenuOpen) {
+						event.preventDefault();
+						prCompletion.dismiss();
+						return;
+					}
 					if (slashCompletion.open) {
 						event.preventDefault();
 						slashCompletion.dismiss();
@@ -479,168 +685,241 @@ export function NewWorkspaceDialog({
 					promptRef.current?.focus();
 				}}
 			>
-				<DialogHeader>
-					<DialogTitle>
-						{isolated
-							? t("panels.newWorkspace.titleIsolated")
-							: t("panels.newWorkspace.titleDefault")}
-					</DialogTitle>
-					<DialogDescription>
-						{isolated
-							? t("panels.newWorkspace.descriptionIsolated")
-							: t("panels.newWorkspace.descriptionDefault")}
-					</DialogDescription>
-				</DialogHeader>
+				<div className="-mx-12 -mt-12 -mb-2 flex min-h-0 flex-1 flex-col gap-12 overflow-y-auto px-12 pt-12 pb-2">
+					<DialogHeader>
+						<DialogTitle>
+							{chat
+								? t("panels.newWorkspace.titleChat")
+								: isolated
+									? t("panels.newWorkspace.titleIsolated")
+									: t("panels.newWorkspace.titleDefault")}
+						</DialogTitle>
+						<DialogDescription>
+							{chat
+								? t("panels.newWorkspace.descriptionChat")
+								: isolated
+									? t("panels.newWorkspace.descriptionIsolated")
+									: t("panels.newWorkspace.descriptionDefault")}
+						</DialogDescription>
+					</DialogHeader>
 
-				<fieldset
-					data-testid="ws-target"
-					className="flex w-fit items-center gap-2 rounded-md border border-control-border-default bg-control-bg p-2"
-				>
-					<legend className="sr-only">{t("panels.newWorkspace.targetLegend")}</legend>
-					<TargetOption
-						icon={GitBranch}
-						label={t("panels.newWorkspace.targetIsolated")}
-						name={targetGroupName}
-						active={isolated}
-						testid="ws-target-worktree"
-						onSelect={() => setTarget("worktree")}
-					/>
-					<TargetOption
-						icon={House}
-						label={t("panels.newWorkspace.targetDefault")}
-						name={targetGroupName}
-						active={!isolated}
-						testid="ws-target-default"
-						onSelect={() => setTarget("default")}
-					/>
-				</fieldset>
-
-				<div className="flex flex-wrap items-center gap-8">
-					<ProjectPicker
-						projects={projects}
-						current={selectedProject?.name ?? t("panels.newWorkspace.projectFallback")}
-						container={dialogEl}
-						onSelect={setSelectedProjectId}
-					/>
-					{isolated ? (
-						<BranchPicker
-							branches={branches}
-							failed={branchesFailed}
-							selected={baseRef}
-							label={t("panels.newWorkspace.baseLabel")}
-							testid="ws-branch-picker"
-							triggerClassName={`${PILL} max-w-[220px]`}
-							refreshing={refreshing}
-							container={dialogEl}
-							onSelect={selectBaseRef}
-							onRefresh={refreshBranches}
-						/>
-					) : null}
-					<SkillsButton
-						onOpen={() => setManageSkills(true)}
-						testId="ws-manage-skills"
-						className="ml-auto"
-					/>
-				</div>
-
-				{trustNotice.kind === "untrusted" ? (
-					<div
-						data-testid="ws-trust-notice"
-						className="flex w-full flex-col gap-8 rounded-sm border border-feedback-warning-muted bg-container-elevated-bg px-12 py-8 text-left"
+					<fieldset
+						data-testid="ws-target"
+						className="flex w-fit max-w-full flex-wrap items-center gap-2 rounded-md border border-control-border-default bg-control-bg p-2"
 					>
-						<div className="flex items-start gap-8">
-							<TriangleAlert className="mt-2 size-14 shrink-0 text-feedback-warning" aria-hidden />
-							<span className="flex min-w-0 flex-1 flex-col gap-2">
-								<span className="tr-text-ui text-text-default">
-									{untrustedNoticeText(t, trustNotice)} {t("panels.newWorkspace.trustUnaffected")}
-								</span>
-								{trustEnables ? (
-									<span className="text-text-muted tr-text-metadata">{trustEnables}</span>
-								) : null}
-							</span>
-						</div>
-						<div className="flex justify-end">
-							<Button
-								variant="outline"
-								size="m"
-								data-testid="ws-trust-project"
-								disabled={trusting}
-								onClick={() => void trustProject(trustNotice)}
-							>
-								{t("panels.newWorkspace.trustProject")}
-							</Button>
-						</div>
-					</div>
-				) : null}
+						<legend className="sr-only">{t("panels.newWorkspace.targetLegend")}</legend>
+						{repoProjects.length > 0 ? (
+							<>
+								<TargetOption
+									icon={GitBranch}
+									label={t("panels.newWorkspace.targetIsolated")}
+									name={targetGroupName}
+									active={isolated}
+									testid="ws-target-worktree"
+									onSelect={() => chooseTarget("worktree")}
+								/>
+								<TargetOption
+									icon={House}
+									label={t("panels.newWorkspace.targetDefault")}
+									name={targetGroupName}
+									active={target === "default"}
+									testid="ws-target-default"
+									onSelect={() => chooseTarget("default")}
+								/>
+							</>
+						) : null}
+						{canChat ? (
+							<TargetOption
+								icon={RiChat3Line}
+								label={t("panels.newWorkspace.targetChat")}
+								name={targetGroupName}
+								active={chat}
+								testid="ws-target-chat"
+								onSelect={() => chooseTarget("chat")}
+							/>
+						) : null}
+					</fieldset>
 
-				<div className="relative">
+					<div className="flex flex-wrap items-center gap-8">
+						{chat ? null : (
+							<ProjectPicker
+								projects={repoProjects}
+								current={selectedProject?.name ?? t("panels.newWorkspace.projectFallback")}
+								container={dialogEl}
+								onSelect={setSelectedProjectId}
+							/>
+						)}
+						{isolated ? (
+							<BranchPicker
+								branches={branches}
+								failed={branchesFailed}
+								selected={baseRef}
+								label={t("panels.newWorkspace.baseLabel")}
+								testid="ws-branch-picker"
+								triggerClassName={`${PILL} max-w-[220px]`}
+								refreshing={refreshing}
+								container={dialogEl}
+								onSelect={selectBaseRef}
+								onRefresh={refreshBranches}
+							/>
+						) : null}
+						{isolated && prBase && prBase.baseRef === baseRef ? (
+							<span data-testid="ws-base-from-pr" className="text-primary tr-text-metadata">
+								{t("panels.newWorkspace.fromPullRequest", { number: prBase.number })}
+							</span>
+						) : null}
+						{chat ? null : (
+							<SkillsButton
+								onOpen={() => setManageSkills(true)}
+								testId="ws-manage-skills"
+								className="ml-auto"
+							/>
+						)}
+					</div>
+
+					{trustNotice.kind === "untrusted" ? (
+						<div
+							data-testid="ws-trust-notice"
+							className="flex w-full flex-col gap-8 rounded-sm border border-feedback-warning-muted bg-container-elevated-bg px-12 py-8 text-left"
+						>
+							<div className="flex items-start gap-8">
+								<TriangleAlert
+									className="mt-2 size-14 shrink-0 text-feedback-warning"
+									aria-hidden
+								/>
+								<span className="flex min-w-0 flex-1 flex-col gap-2">
+									<span className="tr-text-ui text-text-default">
+										{untrustedNoticeText(t, trustNotice)} {t("panels.newWorkspace.trustUnaffected")}
+									</span>
+									{trustEnables ? (
+										<span className="text-text-muted tr-text-metadata">{trustEnables}</span>
+									) : null}
+								</span>
+							</div>
+							<div className="flex justify-end">
+								<Button
+									variant="outline"
+									size="m"
+									data-testid="ws-trust-project"
+									disabled={trusting}
+									onClick={() => void trustProject(trustNotice)}
+								>
+									{t("panels.newWorkspace.trustProject")}
+								</Button>
+							</div>
+						</div>
+					) : null}
 					{promptNote ? (
 						<p
 							data-testid="ws-prompt-note"
-							className="mb-4 flex items-start gap-8 rounded-sm border border-primary-muted bg-clip-padding bg-primary-subtle px-12 py-8 text-left text-text-muted tr-text-metadata leading-snug"
+							className="flex items-start gap-8 rounded-sm border border-primary-muted bg-clip-padding bg-primary-subtle px-12 py-8 text-left text-text-muted tr-text-metadata leading-snug"
 						>
 							<Sparkles className="mt-2 size-14 shrink-0 text-primary" />
-							<span>{promptNote}</span>
+							<span className="min-w-0 wrap-anywhere">{promptNote}</span>
 						</p>
 					) : null}
 					<PromptImageChips
 						controller={attachedImages}
 						testId="ws-prompt-images"
-						className={PROMPT_IMAGE_CHIPS_PADDING.dialog}
+						className=""
+						filesTo="dataDir"
+						locked={creating}
+						onField={() => promptRef.current?.focus()}
 					/>
-					<Textarea
-						ref={promptRef}
-						data-testid="ws-prompt"
-						value={prompt}
-						disabled={creating}
-						{...imagePasteDropHandlers(attachedImages)}
-						onChange={(e) => {
-							const next = e.target.value;
-							const nextSlotSession = slotSession
-								? applyTemplateSlotEdit(prompt, next, e.target.selectionStart, slotSession)
-								: null;
-							updatePromptDraft(next, nextSlotSession);
-						}}
-						placeholder={t("panels.newWorkspace.promptPlaceholder")}
-						spellCheck={false}
-						rows={6}
-						className="min-h-[160px]"
-						onKeyDown={(e) => {
-							if (isPromptKeyEventComposing(e.nativeEvent)) return;
-							if (slotSession && !slashCompletion.open) {
-								if (e.key === "Tab") {
-									e.preventDefault();
-									e.stopPropagation();
-									stepPromptSlot(e.shiftKey ? -1 : 1);
-									return;
+				</div>
+
+				<div className="relative shrink-0">
+					<div className="relative">
+						{promptTint ? (
+							<div
+								ref={backdropRef}
+								data-testid="ws-prompt-tint"
+								aria-hidden
+								className="pointer-events-none absolute inset-0 overflow-hidden rounded-sm border border-transparent bg-control-bg"
+							>
+								<div className="w-full whitespace-pre-wrap break-words px-12 py-8 tr-text-ui">
+									{promptTint.map((segment) => (
+										<span
+											key={segment.start}
+											data-tint={segment.tone === "plain" ? undefined : segment.tone}
+											className={cn("text-transparent", promptTintClass(segment.tone))}
+										>
+											{segment.text}
+										</span>
+									))}
+								</div>
+							</div>
+						) : null}
+						<Textarea
+							ref={promptRef}
+							data-testid="ws-prompt"
+							value={prompt}
+							disabled={creating}
+							onScroll={(event) => {
+								if (backdropRef.current)
+									backdropRef.current.scrollTop = event.currentTarget.scrollTop;
+							}}
+							{...attachmentPasteDropHandlers(attachedImages, toast.info)}
+							onChange={(e) => {
+								const next = e.target.value;
+								const nextSlotSession = slotSession
+									? applyTemplateSlotEdit(prompt, next, e.target.selectionStart, slotSession)
+									: null;
+								updatePromptDraft(next, nextSlotSession);
+							}}
+							placeholder={t("panels.newWorkspace.promptPlaceholder")}
+							spellCheck={false}
+							rows={6}
+							className={cn("relative min-h-[160px]", promptTint && "bg-transparent")}
+							onKeyDown={(e) => {
+								if (isImeComposing(e.nativeEvent)) return;
+								if (slotSession && !slashCompletion.open) {
+									if (e.key === "Tab") {
+										e.preventDefault();
+										e.stopPropagation();
+										stepPromptSlot(e.shiftKey ? -1 : 1);
+										return;
+									}
+									if (e.key === "Escape") {
+										e.preventDefault();
+										e.stopPropagation();
+										updatePromptDraft(prompt, null);
+										return;
+									}
 								}
-								if (e.key === "Escape") {
+								if (prMenuOpen && prCompletion.handleKeyDown(e)) return;
+								if (slashCompletion.handleKeyDown(e)) return;
+								if (e.key === "Enter" && !e.shiftKey) {
 									e.preventDefault();
-									e.stopPropagation();
-									updatePromptDraft(prompt, null);
-									return;
+									if (submitEnabled && !e.repeat) void create();
 								}
-							}
-							if (slashCompletion.handleKeyDown(e)) return;
-							if (e.key === "Enter" && !e.shiftKey) {
-								e.preventDefault();
-								if (submitEnabled) void create();
-							}
-						}}
-					/>
-					{slashCompletion.open ? (
+							}}
+						/>
+					</div>
+					{prMenuOpen && pullRequests ? (
+						<PullRequestCompletionMenu
+							completion={pullRequests}
+							activeIndex={prCompletion.activeIndex}
+							onPick={pickPullRequest}
+							onHover={prCompletion.setActiveIndex}
+							firstChipRef={prChipRef}
+							onLeaveFilters={() => promptRef.current?.focus()}
+							anchor={promptRef}
+							container={dialogEl}
+						/>
+					) : slashCompletion.open ? (
 						<SlashCommandMenu
 							commands={slashCompletion.matches}
 							activeIndex={slashCompletion.activeIndex}
 							onSelect={slashCompletion.pick}
-							className="absolute top-full left-8 z-50 mt-4"
+							className="absolute bottom-full left-8 z-50 mb-4"
 						/>
 					) : slotSession ? (
 						<TemplateSlotHint
 							activeIndex={slotSession.activeIndex}
 							count={slotSession.slots.length}
 							onNext={() => stepPromptSlot(1)}
-							className="absolute top-full left-8 z-50 mt-4"
+							className="absolute bottom-full left-8 z-50 mb-4"
 						/>
 					) : prompt.trim() && isolated ? (
 						<p
@@ -648,6 +927,17 @@ export function NewWorkspaceDialog({
 							className="px-4 text-text-muted tr-text-metadata"
 						>
 							{t("panels.newWorkspace.namingHint")}
+						</p>
+					) : previewRef ? (
+						<p className="mt-4 text-text-muted tr-text-metadata">
+							<T
+								i18nKey="panels.newWorkspace.slashHintRef"
+								values={{ ref: previewRef }}
+								components={[
+									<span key="slash" className="tr-code-text" />,
+									<span key="ref" className="tr-code-text" />,
+								]}
+							/>
 						</p>
 					) : (
 						<p className="mt-4 text-text-muted tr-text-metadata">
@@ -659,8 +949,14 @@ export function NewWorkspaceDialog({
 					)}
 				</div>
 
-				<div className="flex flex-wrap items-center gap-8">
+				<div className="flex shrink-0 flex-wrap items-center gap-8">
 					<div className="flex min-w-0 flex-1 flex-wrap items-center gap-8">
+						<AttachFilesButton
+							testId="ws-attach"
+							disabled={creating}
+							onFiles={attachedImages.addFiles}
+							onPicked={() => promptRef.current?.focus()}
+						/>
 						<ModelEffortPicker
 							models={models}
 							current={model}
@@ -708,7 +1004,7 @@ export function NewWorkspaceDialog({
 					</Button>
 				</div>
 				<SkillsDialog
-					projectId={selectedProjectId}
+					projectId={scopeProjectId}
 					open={manageSkills}
 					onOpenChange={setManageSkills}
 				/>
@@ -737,7 +1033,7 @@ function TargetOption({
 			data-testid={testid}
 			data-active={active}
 			className={cn(
-				"flex h-28 cursor-pointer items-center gap-8 rounded-sm px-12 tr-text-ui transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary",
+				"flex h-28 cursor-pointer items-center gap-8 rounded-sm px-12 tr-text-ui transition-colors has-[:focus-visible]:focus-ring-inset",
 				active ? "bg-primary-subtle text-primary" : "text-text-muted hover:text-text-default",
 			)}
 		>

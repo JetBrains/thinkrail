@@ -1,43 +1,71 @@
+import { readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
 	createSyntheticSourceInfo,
 	DefaultPackageManager,
 	DefaultResourceLoader,
+	type ExtensionAPI,
 	type ExtensionFactory,
 	getAgentDir,
 	type InlineExtension,
 	type LoadExtensionsResult,
 	type PathMetadata,
+	parseFrontmatter,
 	type ResourceDiagnostic,
 	type ResourceLoader,
-	SettingsManager,
+	type SettingsManager,
 	type Skill,
 } from "@earendil-works/pi-coding-agent";
-import type { SkillCatalogEntry, SlashCommandInfo } from "@thinkrail/contracts";
-import specGraphExtension from "pi-spec-graph";
+import type {
+	ExtensionSettingValues,
+	SkillCatalogEntry,
+	SlashArgumentCompletion,
+	SlashCommandInfo,
+} from "@thinkrail/contracts";
+import specGraphExtension, { SPEC_SECTION } from "pi-spec-graph";
 import {
-	type ExtensionSessionServices,
 	extensionSkillRoots,
+	type HostSessionServices,
 	omitDisabledRegistryExtensions,
+	omitSupersededPackages,
 	preferRegistryTools,
 	registryInlineExtensions,
+	type ServerExtensionEntry,
 	STAGED_HOST_SKILLS_ROUTE,
 	serverExtensions,
+	supersedablePackagesIn,
+	supersedingExtension,
 } from "../extensions";
 import { type BundledTrashHelpers, setBundledTrashHelpers } from "../trash";
+import { artifactsGuard } from "./artifactsGuard";
+import { continueInWorkspaceExtension } from "./continueTool";
 import { headlessSearchPolicy } from "./headlessSearch";
 import { oversizedImageGuard } from "./imageGuard";
+import {
+	createPiSettings,
+	disabledPackages,
+	piResourcePathKey,
+	recordLoadedExtensions,
+	setDisabledPackagesResolver,
+} from "./packages";
+
+export { disabledPackages, setDisabledPackagesResolver };
+
+import { projectToolsExtension } from "./projectTools";
 import { requestReviewExtension } from "./requestReviewTool";
 import { reviewToolExtension } from "./reviewTool";
-import { decideSkill, type SkillAdmissionContext } from "./skillAdmission";
+import { decideSkill, type SkillAdmissionContext, sourceMayLoad } from "./skillAdmission";
+import { skillCarryover } from "./skillCarryover";
+import { skillCatalog } from "./skillCatalog";
 import {
 	type CompatibilitySkillSource,
 	candidateCompatibilitySkillRoots,
 	discoverCompatibilitySkillSources,
 } from "./skillSources";
 import { setTitleExtension } from "./titleTool";
+import { workspaceToolsExtension } from "./workspaceTools";
 
 export type BundledExtensionFactory = ExtensionFactory;
 
@@ -102,21 +130,20 @@ function relabelAliasProvenance(skill: Skill, sources: CompatibilitySkillSource[
 	};
 }
 
-let devExtensionSkillRoots: ReadonlyMap<string, readonly string[]> | undefined;
-function extensionSkillRootsByName(): ReadonlyMap<string, readonly string[]> {
+const devExtensionSkillRoots = new WeakMap<ServerExtensionEntry, readonly string[]>();
+function skillRootsOf(entry: ServerExtensionEntry): readonly string[] {
 	const skillsDir = bundled?.skillsDir;
-	if (skillsDir !== undefined) {
-		return new Map(
-			serverExtensions.map((entry) => [
-				entry.extension.name,
-				extensionSkillRoots(entry, skillsDir),
-			]),
-		);
+	if (skillsDir !== undefined) return extensionSkillRoots(entry, skillsDir);
+	let roots = devExtensionSkillRoots.get(entry);
+	if (!roots) {
+		roots = extensionSkillRoots(entry);
+		devExtensionSkillRoots.set(entry, roots);
 	}
-	devExtensionSkillRoots ??= new Map(
-		serverExtensions.map((entry) => [entry.extension.name, extensionSkillRoots(entry)]),
-	);
-	return devExtensionSkillRoots;
+	return roots;
+}
+
+function extensionSkillRootsByName(): ReadonlyMap<string, readonly string[]> {
+	return new Map(serverExtensions().map((entry) => [entry.extension.name, skillRootsOf(entry)]));
 }
 
 function extensionSkillPaths(include: (name: string) => boolean): string[] {
@@ -142,13 +169,33 @@ function skillGroup(
 	bundledPaths: string[],
 ): { group: string; isPlugin: boolean } {
 	const source = sources.find((candidate) => isUnderPath(filePath, candidate.path));
-	if (source?.plugin) return { group: source.plugin, isPlugin: true };
-	if (source?.scope === "project") return { group: "project", isPlugin: false };
-	if (source?.scope === "user") return { group: "personal", isPlugin: false };
+	if (source) return sourceGroup(source);
 	if (bundledPaths.some((path) => isUnderPath(filePath, path))) {
 		return { group: "bundled", isPlugin: false };
 	}
 	return { group: "pi", isPlugin: false };
+}
+
+function sourceGroup(source: CompatibilitySkillSource): { group: string; isPlugin: boolean } {
+	if (source.plugin) return { group: source.plugin, isPlugin: true };
+	return { group: source.scope === "project" ? "project" : "personal", isPlugin: false };
+}
+
+function compatibilityRoots(cwd: string): CompatibilitySkillSource[] {
+	const candidates = candidateCompatibilitySkillRoots(cwd);
+	return [
+		...candidates.filter((source) => source.scope === "user"),
+		...candidates.filter((source) => source.scope === "project"),
+	];
+}
+
+function admittedRoots(
+	roots: readonly CompatibilitySkillSource[],
+	ctx: SkillAdmissionContext,
+): CompatibilitySkillSource[] {
+	const loadable = roots.filter((source) => sourceMayLoad(sourceGroup(source), ctx));
+	if (!Object.values(ctx.overrides).includes("on")) return loadable;
+	return [...loadable, ...roots.filter((source) => !loadable.includes(source))];
 }
 
 function skillsGate(cwd: string, bundledPaths: string[], getCtx: () => SkillAdmissionContext) {
@@ -184,18 +231,13 @@ function resolveSkillInputs(
 	skillsOverride: ReturnType<typeof skillsGate>;
 	refreshSkillPaths: (disabled: ReadonlySet<string>) => void;
 } {
-	const candidates = candidateCompatibilitySkillRoots(cwd);
-	const compatibilityPaths = [
-		...candidates.filter((source) => source.scope === "user"),
-		...candidates.filter((source) => source.scope === "project"),
-	].map((source) => source.path);
 	const additionalSkillPaths: string[] = [];
 	const refreshSkillPaths = (current: ReadonlySet<string>): void => {
 		additionalSkillPaths.splice(
 			0,
 			additionalSkillPaths.length,
 			...bundledSkillPaths(current),
-			...compatibilityPaths,
+			...admittedRoots(compatibilityRoots(cwd), getCtx()).map((source) => source.path),
 		);
 	};
 	refreshSkillPaths(disabled);
@@ -206,18 +248,50 @@ function resolveSkillInputs(
 	};
 }
 
-export function toSkillCommands(skills: readonly Skill[]): SlashCommandInfo[] {
-	return skills.map((skill) => ({
-		name: `skill:${skill.name}`,
-		description: skill.description,
-		source: "skill" as const,
-		sourceInfo: skill.sourceInfo,
-	}));
+const ARGUMENT_COMPLETIONS: ReadonlySet<string> = new Set<SlashArgumentCompletion>([
+	"pull-request",
+]);
+const argumentCompletionCache = new Map<
+	string,
+	{ mtimeMs: number; value: SlashArgumentCompletion | null }
+>();
+
+export function skillArgumentCompletion(filePath: string): SlashArgumentCompletion | null {
+	try {
+		const { mtimeMs } = statSync(filePath);
+		const hit = argumentCompletionCache.get(filePath);
+		if (hit && hit.mtimeMs === mtimeMs) return hit.value;
+		const declared = parseFrontmatter(readFileSync(filePath, "utf8")).frontmatter[
+			"argument-completion"
+		];
+		const value =
+			typeof declared === "string" && ARGUMENT_COMPLETIONS.has(declared)
+				? (declared as SlashArgumentCompletion)
+				: null;
+		argumentCompletionCache.set(filePath, { mtimeMs, value });
+		return value;
+	} catch {
+		return null;
+	}
 }
 
-let disabledExtensionsResolver: () => ReadonlySet<string> = () => new Set();
-export function setDisabledExtensionsResolver(resolver: () => ReadonlySet<string>): void {
-	disabledExtensionsResolver = resolver;
+export function toSkillCommands(skills: readonly Skill[]): SlashCommandInfo[] {
+	return skills.map((skill) => {
+		const argumentCompletion = skillArgumentCompletion(skill.filePath);
+		return {
+			name: `skill:${skill.name}`,
+			description: skill.description,
+			source: "skill" as const,
+			sourceInfo: skill.sourceInfo,
+			...(argumentCompletion ? { argumentCompletion } : {}),
+		};
+	});
+}
+
+const noneDisabled = (): ReadonlySet<string> => new Set();
+let disabledExtensionsResolver: () => ReadonlySet<string> = noneDisabled;
+export function setDisabledExtensionsResolver(resolver: (() => ReadonlySet<string>) | null): void {
+	disabledExtensionsResolver = resolver ?? noneDisabled;
 }
 
 export function disabledExtensions(): ReadonlySet<string> {
@@ -230,16 +304,202 @@ export function disabledExtensions(): ReadonlySet<string> {
 
 const isExtensionDisabled = (name: string): boolean => disabledExtensions().has(name);
 
-export function childBaseExtensionFactories(): InlineExtension[] {
-	return [oversizedImageGuard];
+const noExtensionSettings = (): ExtensionSettingValues => ({});
+let extensionSettingsResolver: () => ExtensionSettingValues = noExtensionSettings;
+export function setExtensionSettingsResolver(
+	resolver: (() => ExtensionSettingValues) | null,
+): void {
+	extensionSettingsResolver = resolver ?? noExtensionSettings;
 }
 
-export function childExtensionFactories(): InlineExtension[] {
+export function extensionSettings(): ExtensionSettingValues {
+	try {
+		return extensionSettingsResolver();
+	} catch {
+		return {};
+	}
+}
+
+const byKey = <T>([a]: [string, T], [b]: [string, T]): number => a.localeCompare(b);
+
+/** The extension setting values as one stable string: a change marks every loader built before stale. */
+export function extensionSettingsKey(values = extensionSettings()): string {
+	return JSON.stringify(
+		Object.entries(values)
+			.sort(byKey)
+			.map(([name, values]) => [name, Object.entries(values).sort(byKey)]),
+	);
+}
+
+const providerOwners = new Map<string, Set<string>>();
+
+function recordProviderOwners(result: LoadExtensionsResult): void {
+	const resolvedPaths = new Map(
+		result.extensions.map((extension) => [extension.path, extension.resolvedPath]),
+	);
+	const { pendingProviderRegistrations, pendingNativeProviderRegistrations } = result.runtime;
+	const registrations = [
+		...pendingProviderRegistrations,
+		...pendingNativeProviderRegistrations.map(({ provider, extensionPath }) => ({
+			name: provider.id,
+			extensionPath,
+		})),
+	];
+	for (const { name, extensionPath } of registrations) {
+		const path = resolvedPaths.get(extensionPath);
+		if (path === undefined || !isAbsolute(path)) continue;
+		const owners = providerOwners.get(name) ?? new Set<string>();
+		owners.add(path);
+		providerOwners.set(name, owners);
+	}
+}
+
+export function providerExtensionPaths(
+	loader: ResourceLoader,
+	provider: string,
+	projectTrusted: boolean,
+): string[] {
+	const owners = providerOwners.get(provider);
+	if (!owners) return [];
+	return loader
+		.getExtensions()
+		.extensions.flatMap((extension) =>
+			owners.has(extension.resolvedPath) &&
+			(projectTrusted || extension.sourceInfo.scope !== "project")
+				? [extension.resolvedPath]
+				: [],
+		);
+}
+
+let packagesRevision = 0;
+
+/** Marks that the set of installed pi packages changed on disk or in settings; loaders built before are stale. */
+export function bumpPackagesRevision(): void {
+	packagesRevision += 1;
+}
+
+let switchGeneration = 0;
+
+/** Every change to the package switch set; a loader that resolved across an off-and-on flip is stale. */
+export function bumpPackageSwitchGeneration(): void {
+	switchGeneration += 1;
+}
+
+/** The package policy a loader is built against: the install revision, the switch generation and the disabled set. */
+export function packagePolicyKey(): string {
+	return `${packagesRevision}\n${switchGeneration}\n${[...disabledPackages()].sort().join("\n")}`;
+}
+
+const loaderPolicies = new WeakMap<ResourceLoader, string>();
+
+function loaderPolicyKey(settings = extensionSettings()): string {
+	return `${packagePolicyKey()}\0${extensionSettingsKey(settings)}`;
+}
+
+/** What a loader's last load found of the packages registry extensions supersede, and which it left out. */
+interface SupersededAtLoad {
+	present: ReadonlySet<string>;
+	omitted: string;
+}
+
+const loaderSupersedes = new WeakMap<ResourceLoader, SupersededAtLoad>();
+
+function omittedKey(present: ReadonlySet<string>, isDisabled: (name: string) => boolean): string {
+	return [...present]
+		.filter((name) => supersedingExtension(name, isDisabled) !== undefined)
+		.sort()
+		.join("\n");
+}
+
+/**
+ * `true` when the loader last resolved under a package policy or extension settings other than the
+ * current ones, or when a superseding extension's switch flipped over a package its last load found.
+ */
+export function isLoaderPolicyStale(loader: ResourceLoader): boolean {
+	const recorded = loaderPolicies.get(loader);
+	if (recorded !== undefined && recorded !== loaderPolicyKey()) return true;
+	const superseded = loaderSupersedes.get(loader);
+	return (
+		superseded !== undefined &&
+		superseded.omitted !== omittedKey(superseded.present, isExtensionDisabled)
+	);
+}
+
+let installedPackagesListener: (() => void) | null = null;
+/** Called when a session's resolve installed a declared package that was missing before it ran. */
+export function setInstalledPackagesListener(listener: (() => void) | null): (() => void) | null {
+	const previous = installedPackagesListener;
+	installedPackagesListener = listener;
+	return previous;
+}
+
+function installedDeclarations(packageManager: DefaultPackageManager): Set<string> {
+	return new Set(
+		packageManager
+			.listConfiguredPackages()
+			.filter((entry) => entry.installedPath !== undefined)
+			.map((entry) => `${entry.scope}\0${entry.source}`),
+	);
+}
+
+// Injected by the host, default on: a workspace without specs (a chat without a project) gets neither the
+// spec tools nor the spec rule, in its sessions or their children.
+let specsEnabledResolver: (workspaceId: string) => boolean = () => true;
+export function setSpecsEnabledResolver(resolver: (workspaceId: string) => boolean): void {
+	specsEnabledResolver = resolver;
+}
+
+export function specsEnabledFor(workspaceId: string): boolean {
+	try {
+		return specsEnabledResolver(workspaceId);
+	} catch {
+		return true;
+	}
+}
+
+export const SPEC_TOOL_PREFIX = "spec_";
+
+export function withoutSpecRule(workspaceId: string): InlineExtension {
+	return (pi) => {
+		pi.on("before_agent_start", (event) => {
+			if (!specsEnabledFor(workspaceId)) delete event.systemPromptOptions.sections[SPEC_SECTION];
+		});
+	};
+}
+
+export function childBaseExtensionFactories(): InlineExtension[] {
+	return [oversizedImageGuard, artifactsGuard, skillCarryover];
+}
+
+export function childExtensionFactories(workspaceId: string): InlineExtension[] {
 	return [
 		headlessSearchPolicy,
-		specGraphExtension,
-		...registryInlineExtensions("childExtensions", isExtensionDisabled),
+		...(specsEnabledFor(workspaceId) ? [specGraphExtension] : []),
+		skillCatalog,
+		...childRegistryFactories(false),
 	];
+}
+
+/** Installed extensions' child halves: `pi-delegation` loads them after every host-owned child factory. */
+export function childInstalledExtensionFactories(): InlineExtension[] {
+	return childRegistryFactories(true);
+}
+
+function childRegistryFactories(installed: boolean): InlineExtension[] {
+	return registryInlineExtensions(
+		"childExtensions",
+		isExtensionDisabled,
+		serverExtensions().filter((entry) => (entry.installed !== undefined) === installed),
+	);
+}
+
+interface LoaderInputs {
+	cwd: string;
+	settingsManager: SettingsManager;
+	getAdmission: () => SkillAdmissionContext;
+	excludedExtensionPaths: readonly string[];
+	extraFactories: InlineExtension[];
+	session: HostSessionServices | undefined;
 }
 
 export async function buildResourceLoader(
@@ -248,44 +508,202 @@ export async function buildResourceLoader(
 	getAdmission: () => SkillAdmissionContext,
 	excludedExtensionPaths: readonly string[] = [],
 	extraFactories: InlineExtension[] = [],
-	session?: ExtensionSessionServices,
+	session?: HostSessionServices,
 ): Promise<ResourceLoader> {
+	const inputs: LoaderInputs = {
+		cwd,
+		settingsManager,
+		getAdmission,
+		excludedExtensionPaths,
+		extraFactories,
+		session,
+	};
+	let registry = serverExtensions();
+	let inner: ResourceLoader | undefined;
+	const current = (): ResourceLoader => {
+		if (!inner) throw new Error("the resource loader has not loaded yet");
+		return inner;
+	};
+	const loader: ResourceLoader = {
+		getExtensions: () => current().getExtensions(),
+		getSkills: () => current().getSkills(),
+		getPrompts: () => current().getPrompts(),
+		getThemes: () => current().getThemes(),
+		getAgentsFiles: () => current().getAgentsFiles(),
+		getSystemPrompt: () => current().getSystemPrompt(),
+		getSystemPromptSource: () => current().getSystemPromptSource(),
+		getAppendSystemPrompt: () => current().getAppendSystemPrompt(),
+		getAppendSystemPromptSources: () => current().getAppendSystemPromptSources(),
+		extendResources: (paths) => current().extendResources(paths),
+		reload: async (options) => {
+			const latest = serverExtensions();
+			if (!inner || latest !== registry) {
+				registry = latest;
+				inner = createRegistryLoader(registry, loader, inputs);
+			}
+			await inner.reload(options);
+		},
+	};
+	await loader.reload();
+	return loader;
+}
+
+const REGISTRARS: Readonly<Record<string, string>> = {
+	registerTool: "tool",
+	registerCommand: "command",
+	registerFlag: "flag",
+};
+
+function registrationKey(method: string, args: readonly unknown[]): string | undefined {
+	const [first] = args;
+	const name = method === "registerTool" ? (first as { name?: unknown } | null)?.name : first;
+	return typeof name === "string" ? `${REGISTRARS[method]}:${name}` : undefined;
+}
+
+function registrationView(pi: ExtensionAPI, admit: (key: string) => boolean): ExtensionAPI {
+	return new Proxy(pi, {
+		get: (target, key) => {
+			const value = Reflect.get(target, key);
+			if (typeof key !== "string" || !(key in REGISTRARS) || typeof value !== "function")
+				return value;
+			return (...args: unknown[]) => {
+				const claim = registrationKey(key, args);
+				if (claim !== undefined && !admit(claim)) return;
+				return Reflect.apply(value, target, args);
+			};
+		},
+	});
+}
+
+function builtinSlotClaims(): {
+	record: (inline: InlineExtension) => InlineExtension;
+	refuse: (inline: InlineExtension) => InlineExtension;
+	reset: () => void;
+} {
+	const claimed = new Set<string>();
+	const wrap = (inline: InlineExtension, admit: (key: string) => boolean): InlineExtension => {
+		if (typeof inline === "function") return inline;
+		return { ...inline, factory: (pi) => inline.factory(registrationView(pi, admit)) };
+	};
+	return {
+		record: (inline) =>
+			typeof inline !== "function" && inline.builtin
+				? wrap(inline, (key) => {
+						claimed.add(key);
+						return true;
+					})
+				: inline,
+		refuse: (inline) => wrap(inline, (key) => !claimed.has(key)),
+		reset: () => claimed.clear(),
+	};
+}
+
+export const HOST_INLINE_FACTORIES: readonly ExtensionFactory[] = [
+	headlessSearchPolicy,
+	reviewToolExtension,
+	requestReviewExtension,
+	setTitleExtension,
+	continueInWorkspaceExtension,
+	workspaceToolsExtension,
+	projectToolsExtension,
+	oversizedImageGuard,
+	artifactsGuard,
+	skillCatalog,
+	skillCarryover,
+];
+
+function createRegistryLoader(
+	registry: readonly ServerExtensionEntry[],
+	owner: ResourceLoader,
+	{
+		cwd,
+		settingsManager,
+		getAdmission,
+		excludedExtensionPaths,
+		extraFactories,
+		session,
+	}: LoaderInputs,
+): ResourceLoader {
 	let disabledAtReload = disabledExtensions();
 	const isDisabledAtReload = (name: string): boolean => disabledAtReload.has(name);
-	const sharedFactories: InlineExtension[] = [
-		...registryInlineExtensions("extensions", isDisabledAtReload, serverExtensions, session),
-		headlessSearchPolicy,
-		reviewToolExtension,
-		requestReviewExtension,
-		setTitleExtension,
-		oversizedImageGuard,
+	let settingsAtReload = extensionSettings();
+	const settingAtReload = (extension: string, key: string): boolean | undefined =>
+		settingsAtReload[extension]?.[key];
+	const builtins = registry.filter((entry) => entry.installed === undefined);
+	const registryFactories = (installed: boolean): InlineExtension[] =>
+		registryInlineExtensions(
+			"extensions",
+			isDisabledAtReload,
+			registry.filter((entry) => (entry.installed !== undefined) === installed),
+			session,
+			settingAtReload,
+		);
+	const slots = builtinSlotClaims();
+	const hostFactories: InlineExtension[] = [
+		...(bundled?.factories ?? []),
+		...registryFactories(false),
+		...HOST_INLINE_FACTORIES,
 		...extraFactories,
 	];
-	const extensionFactories = bundled ? [...bundled.factories, ...sharedFactories] : sharedFactories;
+	const extensionFactories = [
+		...hostFactories.map(slots.record),
+		...registryFactories(true).map(slots.refuse),
+	];
 	const { refreshSkillPaths, ...skillInputs } = resolveSkillInputs(
 		cwd,
 		getAdmission,
 		disabledAtReload,
 	);
 	const agentDir = getAgentDir();
+	const superseded: SupersededAtLoad = { present: new Set(), omitted: "" };
+	loaderSupersedes.set(owner, superseded);
 	const common = {
 		cwd,
 		agentDir,
 		settingsManager,
 		...skillInputs,
 		extensionFactories,
-		extensionsOverride: (result: LoadExtensionsResult) =>
-			preferRegistryTools(omitDisabledRegistryExtensions(result, isDisabledAtReload)),
+		extensionsOverride: (result: LoadExtensionsResult) => {
+			recordProviderOwners(result);
+			recordLoadedExtensions(result);
+			superseded.present = supersedablePackagesIn(result, builtins);
+			superseded.omitted = omittedKey(superseded.present, isDisabledAtReload);
+			return preferRegistryTools(
+				omitSupersededPackages(
+					omitDisabledRegistryExtensions(result, isDisabledAtReload, registry),
+					isDisabledAtReload,
+					builtins,
+				),
+				registry,
+			);
+		},
 	};
 	const devExtensionPaths = bundled ? [] : resolveDevPaths().extensionPaths;
+	const packageManager = new DefaultPackageManager({
+		cwd,
+		agentDir,
+		settingsManager,
+		builtinExtensions: builtinExtensionNames(extensionFactories),
+	});
 	const applyCurrentPolicy = (): void => {
+		slots.reset();
 		settingsManager.setProjectTrusted(getAdmission().piResourceTrusted);
 		disabledAtReload = disabledExtensions();
+		settingsAtReload = extensionSettings();
 		refreshSkillPaths(disabledAtReload);
+		loaderPolicies.set(owner, loaderPolicyKey(settingsAtReload));
+	};
+	// pi's reload installs a declared package that is missing; the packages layer learns of it here.
+	const noticingInstalls = async (reload: () => Promise<void>): Promise<void> => {
+		const installedBefore = installedDeclarations(packageManager);
+		await reload();
+		const installedAfter = installedDeclarations(packageManager);
+		if ([...installedAfter].some((key) => !installedBefore.has(key))) {
+			installedPackagesListener?.();
+		}
 	};
 
-	const excluded = new Set(excludedExtensionPaths.map((path) => resolve(path)));
-	if (excluded.size === 0) {
+	if (excludedExtensionPaths.length === 0) {
 		const loader = new DefaultResourceLoader({
 			...common,
 			additionalExtensionPaths: devExtensionPaths,
@@ -293,24 +711,18 @@ export async function buildResourceLoader(
 		const reloadTrusted = loader.reload.bind(loader);
 		loader.reload = async (options) => {
 			applyCurrentPolicy();
-			await reloadTrusted(options);
+			await noticingInstalls(() => reloadTrusted(options));
 		};
-		await loader.reload();
 		return loader;
 	}
 
 	// pi keeps a reference to this array and reads it on every reload, so it is rebuilt in place.
 	const additionalExtensionPaths: string[] = [...devExtensionPaths];
-	const packageManager = new DefaultPackageManager({
-		cwd,
-		agentDir,
-		settingsManager,
-		builtinExtensions: builtinExtensionNames(extensionFactories),
-	});
 	let discoveredMetadata = new Map<string, PathMetadata>();
-	const resolveExclusionPaths = async (): Promise<void> => {
+	const resolveExtensionPaths = async (): Promise<void> => {
 		await settingsManager.reload();
 		const resolvedResources = await packageManager.resolve();
+		const excluded = new Set(excludedExtensionPaths.map(piResourcePathKey));
 		const next: string[] = [];
 		const metadata = new Map<string, PathMetadata>();
 		for (const resource of resolvedResources.extensions) {
@@ -319,7 +731,7 @@ export async function buildResourceLoader(
 				next.push(resource.path);
 				continue;
 			}
-			if (excluded.has(resolve(resource.path))) continue;
+			if (excluded.has(piResourcePathKey(resource.path))) continue;
 			next.push(resource.path);
 			metadata.set(resolve(resource.path), resource.metadata);
 		}
@@ -339,11 +751,12 @@ export async function buildResourceLoader(
 	const reloadResolved = loader.reload.bind(loader);
 	loader.reload = async (options) => {
 		applyCurrentPolicy();
-		await resolveExclusionPaths();
-		await reloadResolved(options);
+		await noticingInstalls(async () => {
+			await resolveExtensionPaths();
+			await reloadResolved(options);
+		});
 		relabelDiscoveredExtensions(loader, discoveredMetadata);
 	};
-	await loader.reload();
 	return loader;
 }
 
@@ -355,7 +768,7 @@ export async function isBuiltinExtensionEnabled(
 	name: string,
 ): Promise<boolean> {
 	const agentDir = getAgentDir();
-	const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted });
+	const settingsManager = createPiSettings(cwd, agentDir, { projectTrusted, packages: "none" });
 	const packageManager = new DefaultPackageManager({
 		cwd,
 		agentDir,
@@ -394,8 +807,11 @@ function admissionCacheKey(cwd: string, ctx: SkillAdmissionContext): string {
 		[...ctx.acknowledged].sort(),
 		[...ctx.disabled].sort(),
 		[...ctx.disabledGroups].sort(),
+		[...ctx.enabledGroups].sort(),
+		ctx.otherAgentSkills,
 		Object.entries(ctx.overrides).sort(([a], [b]) => a.localeCompare(b)),
 		[...disabledExtensions()].sort(),
+		packagePolicyKey(),
 	]);
 }
 
@@ -409,8 +825,9 @@ export async function listSkillCommands(
 	const cacheKey = admissionCacheKey(cwd, admission);
 	const cached = skillListCache.get(cacheKey);
 	if (cached && Date.now() - cached.at < SKILL_LIST_TTL_MS) return cached.value;
-	const settingsManager = SettingsManager.create(cwd, getAgentDir(), {
+	const settingsManager = createPiSettings(cwd, getAgentDir(), {
 		projectTrusted: admission.piResourceTrusted,
+		packages: "enabled",
 	});
 	const { additionalSkillPaths, skillsOverride } = resolveSkillInputs(
 		cwd,
@@ -439,7 +856,10 @@ export async function listProjectAliasSkillNames(cwd: string): Promise<string[]>
 		.filter((source) => source.scope === "project")
 		.map((source) => source.path);
 	if (projectPaths.length === 0) return [];
-	const settingsManager = SettingsManager.create(cwd, getAgentDir(), { projectTrusted: false });
+	const settingsManager = createPiSettings(cwd, getAgentDir(), {
+		projectTrusted: false,
+		packages: "none",
+	});
 	const loader = new DefaultResourceLoader({
 		cwd,
 		agentDir: getAgentDir(),
@@ -462,32 +882,44 @@ export async function listSkillCatalog(
 	admission: SkillAdmissionContext,
 ): Promise<SkillCatalogEntry[]> {
 	const discovered = discoverCompatibilitySkillSources(cwd);
-	const personal = discovered.filter((s) => s.scope === "user");
-	const project = discovered.filter((s) => s.scope === "project");
+	const roots = [
+		...discovered.filter((s) => s.scope === "user"),
+		...discovered.filter((s) => s.scope === "project"),
+	];
+	const admitted = admittedRoots(roots, admission);
 	const allBundledSkillPaths = bundledSkillPaths();
-	const settingsManager = SettingsManager.create(cwd, getAgentDir(), {
+	const settingsManager = createPiSettings(cwd, getAgentDir(), {
 		projectTrusted: admission.piResourceTrusted,
+		packages: "enabled",
 	});
-	const loader = new DefaultResourceLoader({
-		cwd,
-		agentDir: getAgentDir(),
-		settingsManager,
-		additionalSkillPaths: [
-			...bundledSkillPaths(disabledExtensions()),
-			...personal.map((s) => s.path),
-			...project.map((s) => s.path),
-		],
-		skillsOverride: (current) => ({
-			...current,
-			skills: current.skills.map((skill) => relabelAliasProvenance(skill, discovered)),
-		}),
-		noExtensions: true,
-		noPromptTemplates: true,
-		noThemes: true,
-		noContextFiles: true,
-	});
-	await loader.reload();
-	return loader.getSkills().skills.map((skill) => {
+	const load = async (sources: readonly CompatibilitySkillSource[]): Promise<Skill[]> => {
+		const loader = new DefaultResourceLoader({
+			cwd,
+			agentDir: getAgentDir(),
+			settingsManager,
+			additionalSkillPaths: [
+				...bundledSkillPaths(disabledExtensions()),
+				...sources.map((s) => s.path),
+			],
+			skillsOverride: (current) => ({
+				...current,
+				skills: current.skills.map((skill) => relabelAliasProvenance(skill, discovered)),
+			}),
+			noExtensions: true,
+			noPromptTemplates: true,
+			noThemes: true,
+			noContextFiles: true,
+		});
+		await loader.reload();
+		return loader.getSkills().skills;
+	};
+	const loadable = await load(admitted);
+	const listed = new Set(loadable.map((skill) => skill.filePath));
+	const switchedOff =
+		admitted.length === roots.length && admitted.every((source, index) => source === roots[index])
+			? []
+			: (await load(roots)).filter((skill) => !listed.has(skill.filePath));
+	return [...loadable, ...switchedOff].map((skill) => {
 		const source = discovered.find((candidate) => isUnderPath(skill.filePath, candidate.path));
 		const gated = source?.scope === "project";
 		const { group, isPlugin } = skillGroup(skill.filePath, discovered, allBundledSkillPaths);
@@ -498,6 +930,7 @@ export async function listSkillCatalog(
 			gated,
 			group,
 			...(source?.plugin ? { plugin: source.plugin } : {}),
+			...(skill.disableModelInvocation ? { manualOnly: true } : {}),
 			decision: decideSkill(
 				{ name: skill.name, isProjectAlias: gated, group, isPlugin },
 				admission,

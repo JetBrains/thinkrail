@@ -1,34 +1,75 @@
 import { expect, test } from "bun:test";
+import { QUESTION_PANEL_PROTOCOL_VERSION } from "@thinkrail/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ChatSettings } from "./ChatSettings";
+import {
+	ChatPage,
+	type ChatPageProps,
+	ChatSettings,
+	QuestionPanelHeightControl,
+} from "./ChatSettings";
 
-test("Chat settings renders one two-handle streaming movement control", () => {
-	const markup = renderToStaticMarkup(<ChatSettings />);
-	expect(markup).toContain("Streaming response movement");
-	expect(markup).toContain('data-testid="streaming-response-movement"');
-	expect(markup).toContain('data-testid="streaming-movement-settle" aria-label="Settle position"');
-	expect(markup).toContain('aria-valuetext="75% from the top"');
-	expect(markup).toContain(
-		'data-testid="streaming-movement-trigger" aria-label="Trigger position"',
+const page = (props: Partial<ChatPageProps>) =>
+	renderToStaticMarkup(
+		<ChatPage
+			messageOrder="oldest-first"
+			growthLimit="half-chat"
+			panelHeight={70}
+			protocolVersion={QUESTION_PANEL_PROTOCOL_VERSION}
+			onMessageOrder={() => {}}
+			onGrowthLimit={() => {}}
+			onPanelHeight={() => Promise.resolve(true)}
+			{...props}
+		/>,
 	);
-	expect(markup).toContain('aria-valuetext="100% from the top"');
-	expect(markup.match(/type="range"/g)).toHaveLength(2);
-	expect(markup).not.toContain("Follow response");
-});
 
-test("Chat settings renders one chat line-width control with its Fit to pane switch", () => {
-	const markup = renderToStaticMarkup(<ChatSettings />);
-	expect(markup.match(/data-testid="chat-line-width-input"/g)).toHaveLength(1);
-	expect(markup).toContain('data-testid="chat-line-width-control"');
-	expect(markup).toMatch(/<button[^>]*role="switch"[^>]*data-testid="chat-line-width-bounded"/);
+const rowIds = (markup: string) =>
+	[...markup.matchAll(/data-setting-row="([^"]+)"/g)].map((match) => match[1]);
+
+test("Chat is a titled page with message order, composer size and question panel height rows", () => {
+	const markup = page({});
+	expect(markup).toMatch(/<h2[^>]*>Chat<\/h2>/);
+	expect(markup).toContain("How the conversation and the message box behave.");
+	expect(markup).toContain("Messages");
+	expect(rowIds(markup)).toEqual(["message-order", "composer-size", "question-panel-height"]);
 	expect(markup).toMatch(
-		/<input[^>]*data-testid="chat-line-width-input"[^>]*data-settings-draft-input/,
+		/role="listbox"[^>]*data-testid="chat-message-order-control"[^>]*data-cost="cheap"/,
 	);
-	expect(markup).not.toContain('data-testid="chat-line-width-error"');
-	expect(markup).not.toContain("file-line-width");
+	expect(markup).toMatch(
+		/role="listbox"[^>]*data-testid="composer-growth-control"[^>]*data-cost="cheap"/,
+	);
+	expect(markup).not.toContain("line-width");
+	expect(markup).not.toContain('data-testid="settings-subagents"');
+	expect(markup).not.toContain("data-changed");
 });
 
-test("Chat settings hides subagents against a host without the subagent protocol", () => {
-	const markup = renderToStaticMarkup(<ChatSettings />);
-	expect(markup).not.toContain('data-testid="settings-subagents"');
+test("each changed chat row shows Changed and its own Reset", () => {
+	const markup = page({ messageOrder: "newest-first", growthLimit: "compact", panelHeight: 90 });
+	for (const id of ["message-order", "composer-size", "question-panel-height"]) {
+		expect(markup).toContain(`data-testid="settings-reset-${id}"`);
+	}
+	expect(markup.match(/data-changed="true"/g)).toHaveLength(3);
+});
+
+test("the store-bound section renders the same page", () => {
+	expect(renderToStaticMarkup(<ChatSettings />)).toContain('data-testid="settings-chat"');
+});
+
+test("the question panel height is a number field offered only to a host that stores it", () => {
+	const render = (protocolVersion: number | null) =>
+		renderToStaticMarkup(
+			<QuestionPanelHeightControl
+				protocolVersion={protocolVersion}
+				value={75}
+				onCommit={() => Promise.resolve(true)}
+			/>,
+		);
+	expect(render(null)).toBe("");
+	expect(render(QUESTION_PANEL_PROTOCOL_VERSION - 1)).toBe("");
+	const input = render(QUESTION_PANEL_PROTOCOL_VERSION).match(
+		/<input[^>]*data-testid="question-panel-height-input"[^>]*>/,
+	)?.[0];
+	expect(input).toContain('value="75"');
+	expect(input).toContain('type="text"');
+	expect(input).toContain('inputMode="numeric"');
+	expect(input).toContain('tabindex="0"');
 });

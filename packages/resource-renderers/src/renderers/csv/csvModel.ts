@@ -89,8 +89,10 @@ export function parseCsv(text: string, delimiter: CsvDelimiter = ","): CsvTable 
 	let inQuotes = false;
 	let line = 1;
 	let rowStartLine = 1;
-	let rowStartOffset = 0;
-	let index = 0;
+	// A UTF-8 BOM (spreadsheet exports) is not part of the first cell; left
+	// in, it also keeps a quoted first field's quotes from being parsed.
+	let index = text.startsWith("\uFEFF") ? 1 : 0;
+	let rowStartOffset = index;
 
 	const finishRow = (endOffset: number) => {
 		cells.push(field);
@@ -249,12 +251,18 @@ export function csvSelectionDraft(
 		return null;
 	}
 	if (sourceRows.length === 0) return null;
+	let startLine = Number.POSITIVE_INFINITY;
+	let endLine = Number.NEGATIVE_INFINITY;
+	for (const row of sourceRows) {
+		startLine = Math.min(startLine, row.startLine);
+		endLine = Math.max(endLine, row.endLine);
+	}
 	return {
 		selectors: [
 			{
 				kind: "lineRange",
-				startLine: Math.min(...sourceRows.map((row) => row.startLine)),
-				endLine: Math.max(...sourceRows.map((row) => row.endLine)),
+				startLine,
+				endLine,
 			},
 			{
 				kind: "structural",

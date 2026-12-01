@@ -8,9 +8,13 @@ import {
 	type TodoItem,
 	type TodoPlan,
 } from "@thinkrail/contracts";
-import type { ToolStatus } from "@thinkrail/extension-api/web";
-import { deriveInteractionStates, type InteractionState } from "./interactionState";
-import { isInteractiveTool } from "./toolRegistry";
+import {
+	deriveInteractionStates,
+	type InteractionState,
+	latestPendingInteraction,
+	type PendingInteraction,
+} from "./interactionState";
+import { currentToolRegistry, type ToolRegistry } from "./toolRegistry";
 import type { ChatTurn, ToolResultState } from "./types";
 
 export type ItemChangeSet =
@@ -254,35 +258,37 @@ interface GlanceInputs {
 
 const glanceByTurns = new WeakMap<
 	ChatTurn[],
-	Omit<GlanceInputs, "turns" | "hostState"> & { glance: PlanGlance }
+	Omit<GlanceInputs, "turns" | "hostState"> & { registry: ToolRegistry; glance: PlanGlance }
 >();
 
-function transcriptGlance({
-	isStreaming,
-	turns,
-	toolResponses,
-	toolResults,
-}: GlanceInputs): PlanGlance {
+function transcriptGlance(
+	{ isStreaming, turns, toolResponses, toolResults }: GlanceInputs,
+	registry: ToolRegistry,
+): PlanGlance {
 	const cached = glanceByTurns.get(turns);
 	if (
 		cached?.isStreaming === isStreaming &&
 		cached.toolResponses === toolResponses &&
-		cached.toolResults === toolResults
+		cached.toolResults === toolResults &&
+		cached.registry === registry
 	) {
 		return cached.glance;
 	}
 	const glance = planGlance(
 		isStreaming,
-		deriveInteractionStates(turns, toolResponses, toolResults),
+		deriveInteractionStates(turns, toolResponses, toolResults, registry),
 	);
-	glanceByTurns.set(turns, { isStreaming, toolResponses, toolResults, glance });
+	glanceByTurns.set(turns, { isStreaming, toolResponses, toolResults, registry, glance });
 	return glance;
 }
 
-export function sessionGlance(inputs: GlanceInputs): PlanGlance {
+export function sessionGlance(
+	inputs: GlanceInputs,
+	registry: ToolRegistry = currentToolRegistry(),
+): PlanGlance {
 	return inputs.hostState
 		? hostSessionGlance(inputs.hostState, "waiting")
-		: transcriptGlance(inputs);
+		: transcriptGlance(inputs, registry);
 }
 
 export function shouldNudgeOnAdd(glance: PlanGlance): boolean {
@@ -308,43 +314,14 @@ export function lastAgentText(rt: { turns: ChatTurn[] }): string | undefined {
 	return undefined;
 }
 
-export interface PendingInteraction {
-	toolCallId: string;
-	toolName: string;
-	args: Record<string, unknown>;
-	result: unknown;
-	status: ToolStatus;
-	streaming: boolean;
-}
-
-/**
- * The session's currently-awaiting interactive tool call — the one the user still has to respond to (no
- * response, not superseded, not terminal) — reconstructed as the tool render props its registered renderer
- * needs, so the plan page can host the SAME card. Undefined when nothing is awaiting. Latest wins.
- */
-export function pendingInteraction(rt: {
-	turns: ChatTurn[];
-	toolResponses: Record<string, unknown>;
-	toolResults: Record<string, ToolResultState>;
-}): PendingInteraction | undefined {
-	const states = deriveInteractionStates(rt.turns, rt.toolResponses, rt.toolResults);
-	let found: PendingInteraction | undefined;
-	for (const turn of rt.turns) {
-		if (turn.kind !== "assistant") continue;
-		for (const block of turn.message.content) {
-			if (block.type !== "toolCall" || !isInteractiveTool(block.name)) continue;
-			const state = states[block.id];
-			if (!state || state.response !== undefined || state.superseded || state.terminal) continue;
-			const tool = rt.toolResults[block.id];
-			found = {
-				toolCallId: block.id,
-				toolName: block.name,
-				args: (block.arguments ?? {}) as Record<string, unknown>,
-				result: tool?.raw,
-				status: tool?.status ?? "running",
-				streaming: turn.streaming,
-			};
-		}
-	}
-	return found;
+export function pendingInteraction(
+	rt: {
+		turns: ChatTurn[];
+		toolResponses: Record<string, unknown>;
+		toolResults: Record<string, ToolResultState>;
+	},
+	registry: ToolRegistry = currentToolRegistry(),
+): PendingInteraction | undefined {
+	const states = deriveInteractionStates(rt.turns, rt.toolResponses, rt.toolResults, registry);
+	return latestPendingInteraction(rt.turns, rt.toolResults, states, registry);
 }

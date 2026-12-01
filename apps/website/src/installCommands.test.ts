@@ -1,8 +1,15 @@
 import { describe, expect, it } from "bun:test";
-import { desktopInstallerPlatforms, installCommands, windowsShellLabels } from "./installCommands";
+import {
+	desktopInstallerPlatforms,
+	installCommandFor,
+	installCommands,
+	windowsShellLabels,
+} from "./installCommands";
 
 const INSTALL_PS1_URL = "https://raw.githubusercontent.com/JetBrains/thinkrail/main/install.ps1";
 const RELEASE_DOWNLOAD_URL = "https://github.com/JetBrains/thinkrail/releases/latest/download";
+
+type DesktopDownload = (typeof desktopInstallerPlatforms)[number]["downloads"][number];
 
 describe("desktop installers", () => {
 	it("publishes the stable desktop aliases in platform order", () => {
@@ -12,14 +19,20 @@ describe("desktop installers", () => {
 			"Linux",
 		]);
 		expect(desktopInstallerPlatforms.map((platform) => platform.detail)).toEqual([
-			"Apple Silicon",
+			"Apple Silicon / Intel",
 			"Windows x64",
 			"Ubuntu 24.04+",
 		]);
-		expect(desktopInstallerPlatforms.flatMap((platform) => platform.downloads)).toEqual([
+		expect(
+			desktopInstallerPlatforms.flatMap<DesktopDownload>((platform) => platform.downloads),
+		).toEqual([
 			{
-				label: "Download .dmg",
+				label: "Apple Silicon .dmg",
 				href: `${RELEASE_DOWNLOAD_URL}/thinkrail-desktop-darwin-arm64.dmg`,
+			},
+			{
+				label: "Intel .dmg",
+				href: `${RELEASE_DOWNLOAD_URL}/thinkrail-desktop-darwin-x64.dmg`,
 			},
 			{
 				label: "Download .zip",
@@ -51,5 +64,16 @@ describe("Windows install commands", () => {
 
 	it("uses the approved Command Prompt label", () => {
 		expect(windowsShellLabels.cmd).toBe("Command Prompt (cmd)");
+	});
+});
+
+describe("installCommandFor", () => {
+	it("offers PowerShell on Windows and the shell script everywhere else", () => {
+		expect(installCommandFor("windows")).toBe(installCommands.windows.powershell);
+		for (const platform of ["macos", "linux", null, undefined] as const) {
+			expect(installCommandFor(platform)).toBe(
+				"curl -fsSL https://raw.githubusercontent.com/JetBrains/thinkrail/main/install.sh | bash",
+			);
+		}
 	});
 });

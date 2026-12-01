@@ -1,41 +1,71 @@
-import { RiDiscordLine as Discord, RiExternalLinkLine as ExternalLink } from "@remixicon/react";
+import { RiDiscordLine as Discord, RiMailLine as Mail } from "@remixicon/react";
 import { useT } from "@thinkrail/locales/react";
-import { buttonVariants } from "@thinkrail/ui/button";
-import { INTERVIEW_BOOKING_URL, INTERVIEW_INVITATION_KEY } from "./interview";
+import { Button, buttonVariants } from "@thinkrail/ui/button";
+import { SETTINGS_ROWS, SettingsPage, SettingsRow } from "@/settingsKit";
+import { useAppStore } from "@/store";
+import { SETTING, settingProps } from "./settingsCatalog";
 
 const DISCORD_URL = "https://thinkrail.ai/discord";
+const FEEDBACK_EMAIL = "info@thinkrail.ai";
+const LINK_BUTTON = buttonVariants({ variant: "outline", size: "m" });
 
 export function FeedbackSettings() {
+	const surveyAvailable = useAppStore((state) => state.inAppSurvey !== null);
+	return <FeedbackSettingsView surveyAvailable={surveyAvailable} />;
+}
+
+export function FeedbackSettingsView({ surveyAvailable }: { surveyAvailable: boolean }) {
 	const t = useT();
 	return (
-		<section data-testid="settings-feedback" className="flex flex-col gap-16">
-			<div className="flex flex-col gap-4">
-				<h3 className="tr-title-section text-text-default">{t("settings.feedback.title")}</h3>
-				<p className="text-text-muted tr-text-metadata">{t(INTERVIEW_INVITATION_KEY)}</p>
+		<SettingsPage
+			title={t("settings.dialog.feedbackCta")}
+			description={t("settings.feedback.description")}
+			testId="settings-feedback"
+		>
+			<div className={SETTINGS_ROWS}>
+				{surveyAvailable ? (
+					<SettingsRow
+						{...settingProps(t, SETTING.survey)}
+						control={
+							<Button
+								variant="primary"
+								size="m"
+								tabIndex={0}
+								data-testid="feedback-take-survey"
+								onClick={() => useAppStore.getState().openSurveyWindow()}
+							>
+								{t("settings.feedback.takeSurvey")}
+							</Button>
+						}
+					/>
+				) : null}
+				<SettingsRow
+					{...settingProps(t, SETTING.discord)}
+					control={
+						<a
+							data-testid="feedback-join-discord"
+							href={DISCORD_URL}
+							target="_blank"
+							rel="noopener noreferrer"
+							tabIndex={0}
+							className={LINK_BUTTON}
+						>
+							<Discord aria-hidden />
+							{t("settings.feedback.join")}
+						</a>
+					}
+				/>
+				<SettingsRow
+					{...settingProps(t, SETTING.feedbackEmail)}
+					testId="feedback-email"
+					control={
+						<a href={`mailto:${FEEDBACK_EMAIL}`} tabIndex={0} className={LINK_BUTTON}>
+							<Mail aria-hidden />
+							{FEEDBACK_EMAIL}
+						</a>
+					}
+				/>
 			</div>
-			<a
-				data-testid="feedback-schedule-interview"
-				href={INTERVIEW_BOOKING_URL}
-				target="_blank"
-				rel="noopener noreferrer"
-				className={buttonVariants({ variant: "primary", size: "l", className: "self-start" })}
-			>
-				<ExternalLink aria-hidden />
-				{t("settings.feedback.scheduleInterview")}
-			</a>
-			<p className="text-text-muted tr-text-metadata">
-				{t("settings.feedback.discordDescription")}
-			</p>
-			<a
-				data-testid="feedback-join-discord"
-				href={DISCORD_URL}
-				target="_blank"
-				rel="noopener noreferrer"
-				className={buttonVariants({ variant: "outline", size: "l", className: "self-start" })}
-			>
-				<Discord aria-hidden />
-				{t("settings.feedback.joinDiscord")}
-			</a>
-		</section>
+		</SettingsPage>
 	);
 }

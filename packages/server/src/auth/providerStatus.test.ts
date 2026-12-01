@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { JbcentralInstall } from "@thinkrail/contracts";
-import { buildProviderReport, type ProviderStatusSources } from "./providerStatus";
+import {
+	buildProviderReport,
+	type ProviderStatusSources,
+	statusProviderIds,
+} from "./providerStatus";
 
 const INSTALL: JbcentralInstall = {
 	platform: "linux",
@@ -22,9 +26,32 @@ function sources(overrides: Partial<ProviderStatusSources> = {}): ProviderStatus
 		hasAuth: () => false,
 		jbcentral: { state: "absent" },
 		jbcentralInstall: INSTALL,
+		warnings: { anthropicExtraUsage: true },
 		...overrides,
 	};
 }
+
+test("custom servers saved after the runtime started join the status allowlist, opaque ids never do", () => {
+	expect(
+		statusProviderIds(
+			new Set(["anthropic", "openai"]),
+			new Set(["anthropic", "custom-central"]),
+			["anthropic", "openai", "custom-gw-1a2b3c", "custom-central", "central-test"],
+			new Set(),
+		),
+	).toEqual(["anthropic", "openai", "custom-gw-1a2b3c"]);
+});
+
+test("user extension providers join the status allowlist, Central wins on overlap", () => {
+	expect(
+		statusProviderIds(
+			new Set(["anthropic"]),
+			new Set(["central-x"]),
+			["anthropic", "central-x", "custom-gw-1a2b3c"],
+			new Set(["vertex-ext", "central-x"]),
+		),
+	).toEqual(["anthropic", "vertex-ext", "custom-gw-1a2b3c"]);
+});
 
 describe("buildProviderReport", () => {
 	test("empty runtime carries the closed Central state and install plan", () => {
@@ -32,6 +59,7 @@ describe("buildProviderReport", () => {
 			providers: [],
 			jbcentral: { state: "absent" },
 			jbcentralInstall: INSTALL,
+			warnings: { anthropicExtraUsage: true },
 		});
 	});
 

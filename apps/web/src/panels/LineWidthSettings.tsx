@@ -1,50 +1,35 @@
-import { type AppConfigUpdate, isLineWidth, LINE_WIDTH_COLUMNS } from "@thinkrail/contracts";
+import { type AppConfigUpdate, LINE_WIDTH_COLUMNS, type LineWidthKind } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
-import { cn } from "@thinkrail/ui/utils";
-import { useEffect, useState } from "react";
-import { toast, useAppStore } from "@/store";
-import { errorText, getTransport } from "@/transport";
-import { SETTINGS_ROWS_CONTAINER, SettingsRow } from "./SettingsRow";
-import { SettingsSwitch } from "./SettingsSwitch";
-
-type LineWidthKind = "chat" | "file";
+import { Switch } from "@thinkrail/ui/switch";
+import { useId } from "react";
+import { SETTINGS_ROWS, SettingsGroup, SettingsNumberField, SettingsRow } from "@/settingsKit";
+import { useAppStore } from "@/store";
+import { saveSettings } from "./saveSettings";
+import { configResetPatch, isConfigDefault } from "./settingDefaults";
+import { SETTING, settingProps } from "./settingsCatalog";
 
 const COPY = {
 	chat: {
-		description: "settings.lineWidth.chat.description",
+		title: "settings.lineWidth.chat.title",
+		summary: "settings.lineWidth.chat.summary",
 		failure: "settings.lineWidth.chat.failure",
 		inputLabel: "settings.lineWidth.chat.inputLabel",
 		boundedLabel: "settings.lineWidth.chat.boundedLabel",
 	},
 	file: {
-		description: "settings.lineWidth.file.description",
+		title: "settings.lineWidth.file.title",
+		summary: "settings.lineWidth.file.summary",
 		failure: "settings.lineWidth.file.failure",
 		inputLabel: "settings.lineWidth.file.inputLabel",
 		boundedLabel: "settings.lineWidth.file.boundedLabel",
 	},
-} satisfies Record<
-	LineWidthKind,
-	{ description: MessageKey; failure: MessageKey; inputLabel: MessageKey; boundedLabel: MessageKey }
->;
+} as const satisfies Record<LineWidthKind, Record<string, MessageKey>>;
 
-function parsedWidth(draft: string): number | null {
-	if (!/^\d+$/.test(draft)) return null;
-	const value = Number(draft);
-	return isLineWidth(value) ? value : null;
-}
-
-function updateLineWidth(config: AppConfigUpdate, failure: string): Promise<boolean> {
-	return getTransport()
-		.request("settings.update", { config })
-		.then(
-			() => true,
-			(err: unknown) => {
-				toast.error(errorText(err), failure);
-				return false;
-			},
-		);
-}
+const KEYS = {
+	chat: { width: "chatLineWidth", bounded: "chatLineWidthBounded" },
+	file: { width: "fileLineWidth", bounded: "fileLineWidthBounded" },
+} as const;
 
 function widthConfig(kind: LineWidthKind, value: number): AppConfigUpdate {
 	return kind === "chat" ? { chatLineWidth: value } : { fileLineWidth: value };
@@ -52,6 +37,78 @@ function widthConfig(kind: LineWidthKind, value: number): AppConfigUpdate {
 
 function boundedConfig(kind: LineWidthKind, bounded: boolean): AppConfigUpdate {
 	return kind === "chat" ? { chatLineWidthBounded: bounded } : { fileLineWidthBounded: bounded };
+}
+
+const ENTRIES = {
+	chat: { width: SETTING.chatLineWidth, bounded: SETTING.chatFitToPane },
+	file: { width: SETTING.fileLineWidth, bounded: SETTING.fileFitToPane },
+} as const;
+
+export interface LineWidthCardProps {
+	kind: LineWidthKind;
+	value: number;
+	bounded: boolean;
+	onSave: (config: AppConfigUpdate) => Promise<boolean>;
+}
+
+export function LineWidthCard({ kind, value, bounded, onSave }: LineWidthCardProps) {
+	const t = useT();
+	const headingId = useId();
+	const copy = COPY[kind];
+	const keys = KEYS[kind];
+	const entries = ENTRIES[kind];
+	return (
+		<section
+			aria-labelledby={headingId}
+			data-testid={`${kind}-line-width-control`}
+			className="flex min-w-0 flex-col rounded-md border border-border-default bg-clip-padding px-4"
+		>
+			<div className="flex flex-col gap-2 px-8 pt-12 pb-4">
+				<h4 id={headingId} className="tr-title-compact text-text-default">
+					{t(copy.title)}
+				</h4>
+				<p className="tr-text-metadata text-text-muted">{t(copy.summary)}</p>
+			</div>
+			<div className={SETTINGS_ROWS}>
+				<SettingsRow
+					{...settingProps(t, entries.width)}
+					label={t("settings.lineWidth.label")}
+					control={
+						<SettingsNumberField
+							label={t(copy.inputLabel)}
+							value={value}
+							min={LINE_WIDTH_COLUMNS.min}
+							max={LINE_WIDTH_COLUMNS.max}
+							unit={t("settings.lineWidth.unit")}
+							testId={`${kind}-line-width-input`}
+							onCommit={(width) => onSave(widthConfig(kind, width))}
+						/>
+					}
+					reset={{
+						changed: !isConfigDefault(keys.width, value),
+						onReset: () => void onSave(configResetPatch(keys.width)),
+					}}
+				/>
+				<SettingsRow
+					{...settingProps(t, entries.bounded)}
+					label={t("settings.lineWidth.fitToPane")}
+					control={
+						<Switch
+							checked={bounded}
+							label={t(copy.boundedLabel)}
+							testId={`${kind}-line-width-bounded`}
+							tabIndex={0}
+							onCheckedChange={(next) => void onSave(boundedConfig(kind, next))}
+						/>
+					}
+					reset={{
+						changed: !isConfigDefault(keys.bounded, bounded),
+						onReset: () => void onSave(configResetPatch(keys.bounded)),
+					}}
+				/>
+			</div>
+		</section>
+	);
 }
 
 export function LineWidthControl({ kind }: { kind: LineWidthKind }) {
@@ -62,90 +119,29 @@ export function LineWidthControl({ kind }: { kind: LineWidthKind }) {
 	const bounded = useAppStore((state) =>
 		kind === "chat" ? state.chatLineWidthBounded : state.fileLineWidthBounded,
 	);
-	const [draft, setDraft] = useState(String(value));
-	const [submitted, setSubmitted] = useState<number | null>(null);
-	useEffect(() => {
-		setDraft(String(value));
-		setSubmitted(null);
-	}, [value]);
-	const parsed = parsedWidth(draft);
-	const invalid = parsed === null;
-	const errorId = `${kind}-line-width-error`;
-	const copy = COPY[kind];
-
-	const commit = () => {
-		if (parsed === null || parsed === value || parsed === submitted) return;
-		setSubmitted(parsed);
-		void updateLineWidth(widthConfig(kind, parsed), t(copy.failure)).then((saved) => {
-			if (!saved) setSubmitted(null);
-		});
-	};
-
 	return (
-		<div
-			data-testid={`${kind}-line-width-control`}
-			className={cn(SETTINGS_ROWS_CONTAINER, "border-border-muted border-b")}
+		<LineWidthCard
+			kind={kind}
+			value={value}
+			bounded={bounded}
+			onSave={(config) => saveSettings(config, t(COPY[kind].failure))}
+		/>
+	);
+}
+
+export function LineWidthGroup() {
+	const t = useT();
+	return (
+		<SettingsGroup
+			title={t("settings.lineWidth.label")}
+			description={t("settings.lineWidth.groupDescription")}
 		>
-			<SettingsRow
-				label={t("settings.lineWidth.label")}
-				description={
-					<>
-						{t(copy.description)}
-						{invalid ? (
-							<span
-								id={errorId}
-								data-testid={errorId}
-								className="block text-feedback-error tr-text-metadata"
-							>
-								{t("settings.lineWidth.invalid", {
-									min: LINE_WIDTH_COLUMNS.min,
-									max: LINE_WIDTH_COLUMNS.max,
-								})}
-							</span>
-						) : null}
-					</>
-				}
-				control={
-					<input
-						type="number"
-						min={LINE_WIDTH_COLUMNS.min}
-						max={LINE_WIDTH_COLUMNS.max}
-						step={1}
-						inputMode="numeric"
-						value={draft}
-						aria-label={t(copy.inputLabel)}
-						aria-invalid={invalid}
-						aria-describedby={invalid ? errorId : undefined}
-						data-testid={`${kind}-line-width-input`}
-						data-settings-draft-input
-						onChange={(event) => setDraft(event.currentTarget.value)}
-						onBlur={commit}
-						onKeyDown={(event) => {
-							if (event.key === "Enter") {
-								event.preventDefault();
-								commit();
-							} else if (event.key === "Escape") {
-								setDraft(String(value));
-							}
-						}}
-						className="h-32 w-80 rounded-sm border border-control-border-default bg-control-bg px-8 tr-text-ui text-text-default outline-none focus:border-control-border-active focus-visible:ring-2 focus-visible:ring-primary aria-invalid:border-feedback-error"
-					/>
-				}
-			/>
-			<SettingsRow
-				label={t("settings.lineWidth.fitToPane")}
-				description={t("settings.lineWidth.fitToPaneDescription")}
-				control={
-					<SettingsSwitch
-						checked={bounded}
-						label={t(copy.boundedLabel)}
-						testId={`${kind}-line-width-bounded`}
-						onChange={(next) => {
-							void updateLineWidth(boundedConfig(kind, next), t(copy.failure));
-						}}
-					/>
-				}
-			/>
-		</div>
+			<div className="@container py-12">
+				<div className="grid grid-cols-1 gap-12 @md:grid-cols-2">
+					<LineWidthControl kind="chat" />
+					<LineWidthControl kind="file" />
+				</div>
+			</div>
+		</SettingsGroup>
 	);
 }

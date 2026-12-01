@@ -8,6 +8,7 @@ import {
 	WS_CHANNELS,
 } from "@thinkrail/contracts";
 import { seedAnalyticsConsent } from "./fixtures/analyticsConsent";
+import { openSettingsSection } from "./fixtures/app";
 import { E2E_DATA_DIR } from "./fixtures/paths";
 import { shot } from "./fixtures/screenshots";
 
@@ -39,8 +40,7 @@ function trackSettingsUpdates(page: Page): AppConfigUpdate[] {
 
 async function openPrivacy(page: Page, legacy = false): Promise<void> {
 	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-	await page.getByTestId("open-settings").click();
-	await page.getByTestId("settings-nav-privacy").click();
+	await openSettingsSection(page, "privacy");
 	await expect(page.getByTestId("settings-privacy")).toBeVisible();
 	if (!legacy) await expect(page.getByTestId("settings-privacy")).toContainText(ANALYTICS_COPY);
 }
@@ -284,10 +284,7 @@ for (const enabled of [true, false]) {
 	});
 }
 
-test("consent takes precedence over an addressed interview invitation", async ({
-	page,
-	baseURL,
-}) => {
+test("consent takes precedence over an addressed survey invitation", async ({ page, baseURL }) => {
 	await seedAnalyticsConsent(baseURL, false, false);
 	let browserSocket: WebSocketRoute | undefined;
 	await page.routeWebSocket(/\/ws(\?|$)/, (socket) => {
@@ -298,10 +295,10 @@ test("consent takes precedence over an addressed interview invitation", async ({
 	await expect(page.getByTestId("analytics-consent-dialog")).toBeVisible();
 	if (!browserSocket) throw new Error("Expected the app WebSocket");
 	browserSocket.send(JSON.stringify({ channel: WS_CHANNELS.feedbackInterview, data: {} }));
-	await expect(page.getByTestId("interview-prompt-dialog")).toBeHidden();
+	await expect(page.getByTestId("survey-invitation-dialog")).toBeHidden();
 	await page.getByTestId("analytics-consent-confirm").click();
 	await expect(page.getByTestId("analytics-consent-dialog")).toBeHidden();
-	await expect(page.getByTestId("interview-prompt-dialog")).toBeVisible();
+	await expect(page.getByTestId("survey-invitation-dialog")).toBeVisible();
 });
 
 test("pre-v65 hosts keep the legacy Privacy switch without a consent dialog or confirmation writes", async ({

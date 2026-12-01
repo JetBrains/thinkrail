@@ -93,17 +93,21 @@ without bypassing approvals or treating an occupied name as absent.
   `structuredContent` from finalized messages, so this is what lets a card render the same live, after
   reload and on another client.
 - `management.ts` — `effectiveMcpServerConfig` reads the admitted definition through the same loader
-  used by sessions, so probes never infer it from a presentation row. The host composes
+  used by sessions, so probes never infer it from a presentation row. Every writer names its file as an
+  `McpConfigFile` — `{ scope: "user" }` (the global `mcp.json`, no worktree needed, so the host can manage
+  it with no workspace) or `{ scope: "project", worktree }`. The host composes
   `writeMcpServerEntry` (pi validation plus the project `auth` ban, add vs update, project containment;
   returns a project entry's fingerprint).
   Add requires the name to be absent as an own property in the defining file's `mcpServers`, regardless
   of entry validity: scalar, null and array values occupy the name at both user and project scope, even
   if they appeared after the client's list read. Refusal changes neither file bytes nor approvals.
   Update intentionally still requires an existing object entry; it does not replace malformed
-  non-object values. The other helpers are `removeMcpServerEntry`, `mcpEntryFingerprint(scope, worktree,
-  name)` (the fingerprint of the raw entry currently in that scope's file — the global `mcp.json` or the
-  worktree's `.pi/mcp.json` — `undefined` when absent; what the host compares a rendered
-  `expectedFingerprint` against before any rewrite or removal), and
+  non-object values. The other helpers are `removeMcpServerEntry`, `mcpEntryFingerprint(file, name)` (the
+  fingerprint of the raw entry currently in that file, `undefined` when absent; what the host compares a
+  rendered `expectedFingerprint` against before any rewrite or removal), `setUserMcpEntryFields(name, {
+  enabled?, exposure? })` (merges only those keys into the user entry through `updateMcpServerConfig`, so
+  pi's writer semantics hold and every other key stays; a non-object entry is refused, an empty patch
+  writes nothing), and
   `shareMcpOverrideWithRepo` (writes pi's override entry from the record; refuses when the user-level
   server it overrides no longer exists — an override without a definition would be an invalid entry —
   when the project file has any own value that is not an override object, or when it holds an override
@@ -164,7 +168,9 @@ without bypassing approvals or treating an occupied name as absent.
   session manager; this child module never imports the status coordinator.
 - `engine.ts` — `createMcpEngine({ loadConfig, lockSignIns?, openUrl?, onCommandSettled? })` →
   `{ extensions, shutdown }`: pi's two built-in descriptors (`mcp` = `createMcpExtension`, `tool-search`),
-  `replaceable: true, builtin: true` exactly like pi's CLI. Optional host callbacks deliver Settings
+  `replaceable: true, builtin: true` exactly like pi's CLI; their names are `HOST_BUILTIN_EXTENSION_NAMES`,
+  which the pi packages catalog lists as the host's "pi built-in" rows (pi's `codemode` and `llama.cpp`
+  are not loaded by ThinkRail and never appear). Optional host callbacks deliver Settings
   authorization URLs through `openUrl` and invalidate status after mutating commands. Ordinary chats
   never open a browser on the host. The `mcp` factory first registers its own
   `session_start` / `mcp_servers_change` handlers that activate `tool_search` whenever
@@ -216,10 +222,11 @@ without bypassing approvals or treating an occupied name as absent.
   `globalMcpConfigPath`, `projectMcpConfigPath`, `addMcpServerConfig`, `updateMcpServerConfig`,
   `removeMcpServerConfig`, `assertProjectMcpConfigWritable`, `McpConfigPathUnsafeError`,
   `createMcpSessionHost` + `McpSessionHost` and the option labels `MCP_CONFIRM_DENY` / `MCP_CONFIRM_ONCE` /
-  `MCP_CONFIRM_CHAT` / `MCP_CONFIRM_ALWAYS`, `createMcpEngine` (`{ loadConfig, lockSignIns?, openUrl?, onCommandSettled? }`), `acquireMcpSignInLock`,
+  `MCP_CONFIRM_CHAT` / `MCP_CONFIRM_ALWAYS`, `createMcpEngine` (`{ loadConfig, lockSignIns?, openUrl?, onCommandSettled? }`), `HOST_BUILTIN_EXTENSION_NAMES`, `acquireMcpSignInLock`,
   `loadHostMcpConfig` + `McpProjectPolicy` + `mcpPolicyOf`, `summarizeMcpServers`, `maskMcpEndpoint` /
   `redactMcpText`, `readMcpServerLog`, `effectiveMcpServerConfig`, the `management.ts` mutations (`writeMcpServerEntry`,
-  `removeMcpServerEntry`, `mcpEntryFingerprint`, `shareMcpOverrideWithRepo`),
+  `removeMcpServerEntry`, `mcpEntryFingerprint`, `setUserMcpEntryFields`, `shareMcpOverrideWithRepo`) over
+  `McpConfigFile`,
   `summarizeMcpConfigErrors`, the status parsers (`parseMcpStatusText`, `parseMcpAttentionNotice`,
   `MCP_ATTENTION_PREFIX`, `deriveMcpServerStatuses`, `ParsedMcpStatus`), `summarizeMcpResult` /
   `isMcpResultTool` / `MCP_SUMMARY_BYTES`, and the types `LoadedMcpFiles`,
