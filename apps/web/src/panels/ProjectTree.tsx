@@ -68,7 +68,7 @@ import { cn } from "@thinkrail/ui/utils";
 import { type MouseEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { AttentionDot } from "@/components/AttentionDot";
-import { RunningIcon } from "@/components/RunningIcon";
+import { RunningDot } from "@/components/RunningDot";
 import { type ChatAction, copyText } from "@/lib";
 import { useNow } from "../components/useNow";
 import {
@@ -922,9 +922,7 @@ function ProjectRow({
 		expanded: isExpanded,
 		selected: isSelected,
 	});
-	const folderIcon = isRunning ? (
-		<RunningIcon className={`size-14 ${isSelected ? "text-primary" : "text-text-muted"}`} />
-	) : (
+	const folderIcon = (
 		<Folder className={`size-14 shrink-0 ${isSelected ? "text-primary" : "text-text-muted"}`} />
 	);
 	const nameClass = `min-w-0 truncate tr-text-ui ${isSelected ? "text-text-default" : "text-text-muted"}`;
@@ -1028,6 +1026,7 @@ function ProjectRow({
 					</span>
 				</button>
 			)}
+			{isRunning ? <RunningDot /> : null}
 			{needsAttention ? <AttentionDot /> : null}
 			{!isExpanded && workspaceCount > 0 && (
 				<span
@@ -1406,11 +1405,7 @@ function WorkspaceRow({
 	};
 
 	const identityClass = `flex min-w-0 flex-1 gap-4 text-left ${isTwoLine ? "items-start" : "items-center"}`;
-	const identityIcon = isRunning ? (
-		<RunningIcon
-			className={cn("size-14", isTwoLine && "mt-2", isActive ? "text-primary" : "text-text-muted")}
-		/>
-	) : (
+	const identityIcon = (
 		<Icon
 			className={`${isTwoLine ? "mt-2 " : ""}size-14 shrink-0 ${isActive ? "text-primary" : "text-text-muted"}`}
 		/>
@@ -1538,6 +1533,7 @@ function WorkspaceRow({
 					</button>
 				)}
 				{reasonChip}
+				{isRunning ? <RunningDot /> : null}
 				{needsAttention ? <WorkspaceAttention /> : null}
 				<span
 					className={cn(

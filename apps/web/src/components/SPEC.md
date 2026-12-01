@@ -10,8 +10,8 @@ tags: [ui, resilience]
 ## Responsibility
 
 The app's dependency-light shared React primitives: the error boundary that keeps one failed region from
-unmounting the root, project-custom icons, the binary attention dot and working-icon treatment used by
-feature panels (currently the Projects rail), the quiet-scroll frame, the keycap and match-highlight
+unmounting the root, project-custom icons, attention and working dots for the Projects rail, the shared
+working brand badge, the quiet-scroll frame, the keycap and match-highlight
 vocabulary of the two search surfaces, and the shared loading-skeleton primitive. The shared shadcn primitives live in [[module-ui]] (`@thinkrail/ui/*`), not this module.
 
 ## Boundary
@@ -60,6 +60,9 @@ vocabulary of the two search surfaces, and the shared loading-skeleton primitive
   `shortcutKeys`, so a platform rule lives in one place.
 - **`MatchHighlight.tsx`** — `highlightRanges(text, ranges)`: the text with its ascending, disjoint
   `[start, end)` match ranges wrapped in `<mark>`, the one rendering of a matcher's or `git grep`'s ranges.
+- **`RunningDot.tsx`** — the store-free, static 6px `feedback-success` dot in a 20px slot, labeled
+  “Agent working”. Workspace and collapsed-project rows render it independently of their identity icon
+  and needs-input marker. Callers own visibility through normalized host-state selectors.
 - **`RunningIcon.tsx`** — the store-free **“ThinkRail is working” badge**: the brand monogram inside a
   rounded-square frame, drawn in `currentColor` so it sizes with `size-*` and colours with `text-*` like a
   Remix icon, with the accessible label “Agent working”. While motion is allowed, the frame (two halves

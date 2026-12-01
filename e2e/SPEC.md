@@ -24,6 +24,9 @@ explicit, authenticated, on-demand runs.
 
 The session-state mark-read/unread case also checks the corresponding chat tab's live attention marker
 alongside the workspace indicator, without changing tab selection.
+The working-dot case injects normalized session-state wire frames into the real isolated host's browser
+connection, checking workspace selection, collapsed-project rollup, background work, and settling without
+running a provider. Pending-input coverage checks the workspace's matching yellow dot.
 
 Per-test isolation is `resetState()` in `fixtures/app.ts`: it clears the host's `projects.json`,
 `workspaces.json`, every chat in `chats.json` and the `chats/` folders, turns, reviews, artifact indexes and

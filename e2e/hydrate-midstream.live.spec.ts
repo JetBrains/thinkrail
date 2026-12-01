@@ -29,14 +29,13 @@ test("a reload mid-stream does not duplicate the streaming assistant message", {
 	await expect(page.getByTestId("chat-scroll")).toHaveAttribute("data-streaming", "true");
 	const activeWorkspace = page.locator('[data-testid="workspace-item"][data-active="true"]');
 	await expect(activeWorkspace).toHaveAttribute("data-running", "true");
-	const runningIcon = activeWorkspace.getByTestId("running-icon");
-	await expect(runningIcon).toHaveAttribute("aria-label", "Agent working");
-	const frame = runningIcon.getByTestId("running-icon-frame").first();
-	await expect(frame).toHaveCSS("animation-name", "loader-frame");
+	const runningDot = activeWorkspace.getByTestId("running-dot");
+	await expect(runningDot).toHaveAttribute("aria-label", "Agent working");
+	const dot = runningDot.locator('[aria-hidden="true"]');
+	await expect(dot).toHaveClass(/bg-feedback-success/);
 	await page.emulateMedia({ reducedMotion: "reduce" });
-	await expect(frame).toHaveCSS("animation-name", "none");
-	await expect(frame).toHaveCSS("stroke-dashoffset", "0px");
-	await expect(frame).toBeVisible();
+	await expect(dot).toHaveCSS("animation-name", "none");
+	await expect(dot).toBeVisible();
 	await page.emulateMedia({ reducedMotion: "no-preference" });
 
 	await page.reload();

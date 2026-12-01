@@ -219,29 +219,28 @@ treatment.
 
   Workspace/project session presentation comes only from normalized host state. The rail has exactly two
   visual treatments: a static **attention marker** only for a concrete needs-input blocker (pending
-  question or extension confirmation), and the shared `RunningIcon` brand badge **in place of** the workspace/project
-  identity icon while a top-level session is genuinely working. Attention is binary: workspace rows use
-  a warning-coloured circle-question glyph, while collapsed project/group rollups retain the green/accent
+  question or extension confirmation), and a static green `RunningDot` while a top-level session is
+  genuinely working, including host-reported background work. Identity icons stay visible. Attention is
+  binary: workspace rows use a warning-coloured dot, while collapsed project/group rollups retain the green/accent
   dot. Both mean a pending input request, never a delivered notification or an unread completion;
   workspace markers use the localized “Your input is needed” label and tooltip, with no count, spinner,
-  motion, or independent action. Working keeps the row's existing active/inactive colour (the badge wears
-  `text-primary` / `text-text-muted` exactly as the glyph it replaces) and exposes **“Agent working”**
-  accessibly; it never adds a second marker. Queued, hidden/background, stopped, and quiet sessions show
-  their identity glyph; a needs-input session may still show the badge when its orthogonal execution fact
-  remains running, so the attention marker and working treatment can coexist. Reduced motion keeps the badge
-  static. Collapsed project rollup uses the same selectors as
+  motion, or independent action. Working uses `feedback-success` regardless of selection and exposes
+  **“Agent working”** accessibly. Both workspace dots have the same 6px circular shape in a 20px slot.
+  Queued, stopped, and quiet sessions have no working dot; a needs-input session may
+  still show it when its orthogonal execution fact remains running, so both dots can coexist.
+  Collapsed project rollup uses the same selectors as
   workspace rows, while expanded projects show the detail on workspace rows. The components remain
   props-driven over the normalized host-state selectors.
 
-  `ProjectTree` renders the panel-local, props-free `WorkspaceAttention` circle-question for workspace
+  `ProjectTree` renders the panel-local, props-free `WorkspaceAttention` yellow dot for workspace
   rows and the shared dependency-light `AttentionDot` for collapsed project/group rollups, both from
   normalized host-state selectors. The workspace marker occupies its own flex column between the
   identity button and the hover-revealed kebab. It introduces no state or clearing policy: only the foreground displayed chat's host needs-input record is eligible. The store's foreground selector uses the active workspace and authoritative last-focused center tab, excluding an obscured chat or pending history overlay. Background and closed historical chats never light workspace, project, or group markers. Switching workspace/session or selecting a file, navigating Home, or closing the tab hides the marker without changing the underlying pending question or transcript; reopening the same question restores it. Collapsed project/group rollups apply the same foreground filter. Answering, cancelling,
   or invalidating the request clears it even if a completion remains unread. Unread completions
   have no Projects marker; their read state, notifications, and settling policy remain independent. Search
   and projectless-chat attention remain unchanged. Workspace and collapsed-project rows
-  expose `data-attention` only while positive. Separately, the shared `RunningIcon` replaces the
-  identity icon for normalized working state; workspace and collapsed-project rows expose `data-running` only
+  expose `data-attention` only while positive. Separately, the shared `RunningDot` renders beside the
+  attention marker for normalized working state; workspace and collapsed-project rows expose `data-running` only
   while positive. These attributes are test hooks, not a second state model.
 
   **Project rows carry the workspace count only while collapsed**; expanded, the workspace rows provide the
