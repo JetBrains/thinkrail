@@ -159,6 +159,7 @@ import {
 	readFile,
 	renameWorktreeEntry,
 	resolveWorktreeEntry,
+	resolveWorktreeFile,
 } from "../fs";
 import {
 	commitsAheadOf,
@@ -1095,7 +1096,8 @@ const handlers: WsHandlers = {
 		return { ok: true };
 	},
 	"fs.openExternally": (p) => {
-		openWithDefaultApp(resolveWorktreeEntry(p.workspaceId, p.path).abs);
+		// The OS launcher follows a leaf symlink, so the target itself is validated, not only its parent.
+		openWithDefaultApp(resolveWorktreeFile(p.workspaceId, p.path));
 		return { ok: true };
 	},
 	"artifacts.list": (p) => {
