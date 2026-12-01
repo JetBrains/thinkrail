@@ -42,6 +42,8 @@ Open Settings with `⌘,` / `Ctrl+,` (desktop), the gear button, or the command 
 - **Settings › Workspaces** — default **Projects folder** (`~/thinkrail`) for new/cloned repos and
   auto-settle idle days.
 - **Settings › Integrations** — GitHub (`gh` CLI connection status for PRs and PR review).
+- **Settings › Matrix** — connect a dedicated bot with a password or access token, choose the
+  authorized controller, review plaintext and network access acknowledgments, sync, or disconnect.
 - **Settings › Notifications** — desktop/system notifications when a chat finishes or needs input.
 - **Settings › Privacy** — **Share additional usage data** toggle.
 - **Settings › Updates** — desktop update channel (stable / nightly) and manual update check.
