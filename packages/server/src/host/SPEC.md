@@ -1968,6 +1968,11 @@ launch cancellation deadline: a still-running creation retains mutual exclusion 
 `issue_context` requires a durable association, current trust, matching workspace ownership and live
 exact remote capability. Every call fetches a fresh issue, complete paginated notes and verified remote
 project path and returns the bounded untrusted-data startup projection, never cached context.
+After a `RESOURCE_UNAVAILABLE` during context preparation, it may repeat the read-only preparation
+once, only after rechecking the original access guard. Binding lookup, initial access, invalid input,
+trust/connection changes, startup and mutations are never retried by this path. A failed checkout Git
+read reports `ISSUE_CHECKOUT_UNAVAILABLE`, rather than classifying execution failure as invalid tool
+arguments; diagnostics contain only the closed command/failure classifier, never Git output.
 `issue_record_summary` validates a nonblank 32,000 UTF-8 byte body and caller-generated operation ID
 matching the tool's 1–128 ASCII alphanumeric/dot/underscore/colon/hyphen contract. The store binds that
 ID and exact body digest to the session before one authenticated note write. Confirmed retries return

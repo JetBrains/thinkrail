@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { saveProjects, saveWorkspaces } from "../persistence";
@@ -40,6 +40,8 @@ let pipelineStatus = "success";
 let issueClosedAt: string | null = null;
 let issueLabels: string[] = [];
 let issueNotes: { id: number; body: string; created_at: string }[] = [];
+let contextFailures = 0;
+let contextAttempts = 0;
 
 beforeEach(async () => {
 	upstreamMerged = false;
@@ -52,6 +54,8 @@ beforeEach(async () => {
 	issueClosedAt = null;
 	issueLabels = [];
 	issueNotes = [];
+	contextFailures = 0;
+	contextAttempts = 0;
 	dir = mkdtempSync(join(tmpdir(), "issues-composition-"));
 	const primaryPath = join(dir, "repo");
 	repositoryPath = join(primaryPath, ".worktrees", "issue-7");
@@ -124,6 +128,13 @@ beforeEach(async () => {
 		fetch: (async (url, init) => {
 			const address = String(url);
 			if (!init?.method || init.method === "GET") remoteReads++;
+			if (address.endsWith("/issues/7") && (!init?.method || init.method === "GET")) {
+				contextAttempts++;
+				if (contextFailures > 0) {
+					contextFailures--;
+					throw new Error("private provider failure");
+				}
+			}
 			if (address.includes("/issues/7/notes")) {
 				if (init?.method === "POST") {
 					const note = {
@@ -240,6 +251,58 @@ beforeEach(async () => {
 });
 
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+test("bound context recovers one transient read failure without changing its session or publishing", async () => {
+	contextFailures = 1;
+	expect(await host.agentSessions.context("session")).toContain("Session stage: implementation");
+	expect(contextAttempts).toBe(2);
+	expect(issueNotes).toEqual([]);
+	expect(bodyWrites).toBe(0);
+	expect(issueClosedAt).toBeNull();
+});
+
+test("bound context stops after one retry and a later read still succeeds", async () => {
+	contextFailures = 2;
+	await expect(host.agentSessions.context("session")).rejects.toHaveProperty(
+		"code",
+		"RESOURCE_UNAVAILABLE",
+	);
+	expect(contextAttempts).toBe(2);
+	expect(await host.agentSessions.context("session")).toContain("Session stage: implementation");
+	expect(contextAttempts).toBe(3);
+	expect(issueNotes).toEqual([]);
+});
+
+test("failed checkout reads are availability failures and can recover without a new operation", async () => {
+	const prepare = host.agentSessions.prepareConfirmation;
+	if (!prepare) throw new Error("Issue confirmation tool unavailable");
+	const indexResult = Bun.spawnSync([
+		"git",
+		"-C",
+		repositoryPath,
+		"rev-parse",
+		"--git-path",
+		"index",
+	]);
+	if (!indexResult.success) throw new Error("Index path lookup failed");
+	const indexPath = indexResult.stdout.toString().trim();
+	const previousIndex = existsSync(indexPath) ? readFileSync(indexPath) : null;
+	writeFileSync(indexPath, "invalid disposable index");
+	const input = { operationId: "read-checkout", action: "read-delivery-state" as const };
+	try {
+		await expect(prepare("session", input)).rejects.toMatchObject({
+			code: "ISSUE_CHECKOUT_UNAVAILABLE",
+			message: expect.stringContaining("checkout"),
+		});
+	} finally {
+		if (previousIndex) writeFileSync(indexPath, previousIndex);
+		else rmSync(indexPath);
+	}
+	expect(await prepare("session", input)).toMatchObject({
+		participating: [{ projectId: "repo", ...snapshot }],
+	});
+	expect(issueNotes).toEqual([]);
+});
 
 test("host composition records and reads delivery state without a confirmation", async () => {
 	const prepare = host.agentSessions.prepareConfirmation;

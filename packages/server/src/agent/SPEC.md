@@ -1212,7 +1212,10 @@ recovery; they are not the default execution path when the direct capability is 
     restores it. Invalid input throws a static `RANGE_INVALID` CodedError before dispatch; all host
     failures collapse to a fresh static `RESOURCE_UNAVAILABLE` CodedError, except
     `ISSUE_SUMMARY_RECOVERY_REQUIRED` retains a static actionable message. Neither has a cause, raw message
-    or log. Context returns host text, summary returns the host receipt as JSON text and details.
+    or log. Context failures describe a failed fresh context read, never a session-wide delivery
+    outage; they direct the agent to continue authorized local work and inspect the original operation
+    before retrying a failed mutation. Context returns host text, summary returns the host receipt as
+    JSON text and details.
 
     `issue_read_pipeline_logs` is a separate read-only top-level tool. It accepts only a participating
     local project id, positive MR IID and exact 40-character expected head SHA; it derives the session

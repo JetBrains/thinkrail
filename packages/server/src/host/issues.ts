@@ -378,7 +378,17 @@ export function createIssuesHost(
 			gitAsync(repository.path, ["symbolic-ref", "--short", "HEAD"]),
 			gitAsync(repository.path, ["status", "--porcelain"]),
 		]);
-		if (!head.ok || !tree.ok || !branch.ok || !status.ok) invalid();
+		const failed = Object.entries({ head, tree, branch, status }).find(([, result]) => !result.ok);
+		if (failed) {
+			const error = new CodedError(
+				"ISSUE_CHECKOUT_UNAVAILABLE",
+				"The repository checkout could not be read. This is an execution failure, not invalid Issue arguments. Inspect the original operation before retrying delivery.",
+			);
+			const [command, result] = failed;
+			const failure = result.failure ?? "exit";
+			log.warn(`Issue checkout read failed (${command}, ${failure})`, error);
+			throw error;
+		}
 		return { sha: head.out, tree: tree.out, branch: branch.out, dirty: status.out !== "" };
 	}
 	async function participatingRepositories(binding: IssueSessionAssociation) {

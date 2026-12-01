@@ -1050,6 +1050,28 @@ test("bound tools read fresh complete context and durably deduplicate caller ope
 	await expect(restored.agentSessions.context(launched.sessionId)).rejects.toThrow();
 });
 
+test.each(["trust", "connection"])(
+	"context recovery never retries across a %s change",
+	async (change) => {
+		const f = fixture();
+		await f.host.connect({ projectId: "one", input: f.input });
+		const launched = await f.host.beginDesign({ ...f.target, locale: "en" });
+		let reads = 0;
+		f.onRead = async () => {
+			reads++;
+			if (change === "trust") setProjectTrust("one", false);
+			else await f.host.disconnect({ projectId: "one" });
+			throw new Error("private provider failure");
+		};
+		await expect(f.host.agentSessions.context(launched.sessionId)).rejects.toHaveProperty(
+			"code",
+			"RESOURCE_UNAVAILABLE",
+		);
+		expect(reads).toBe(1);
+		expect(f.notes).toEqual([]);
+	},
+);
+
 test("uncertain initial dispatch releases launch lock but never dispatches again", async () => {
 	const f = fixture();
 	let attempts = 0;

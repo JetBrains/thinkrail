@@ -189,7 +189,14 @@ export function createIssueAgentSessionHost(options: IssueAgentSessionHostOption
 		async context(sessionId) {
 			const found = await binding(sessionId);
 			const { guard } = await access(found, found);
-			const prompt = await prepare(found);
+			let prompt: string;
+			try {
+				prompt = await prepare(found);
+			} catch (error) {
+				guard();
+				if (!(error instanceof CodedError) || error.code !== "RESOURCE_UNAVAILABLE") throw error;
+				prompt = await prepare(found);
+			}
 			guard();
 			return prompt;
 		},

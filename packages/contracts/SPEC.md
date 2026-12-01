@@ -46,6 +46,10 @@ accepts credentials, and no token or account details are returned.
 
 ## Issue integration
 
+`WsErrorCode.ISSUE_CHECKOUT_UNAVAILABLE` identifies a failed Git checkout read during Issue work,
+separately from invalid request parameters. It is an additive failure classifier with no new method
+or protocol floor and grants no retry authority for remote mutations.
+
 Protocol v149 enables the existing Issue launch, repository-association and recovery methods for
 group owners. Sessions use the stable group workspace; associated repositories retain their Git
 ownership checks. Issue references always identify the owning remote repository.
