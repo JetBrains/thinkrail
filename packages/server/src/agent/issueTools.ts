@@ -267,7 +267,10 @@ export function createIssueContextTool(): ToolDefinition<typeof EmptyParamsSchem
 				const text = await host.context(ctx.sessionManager.getSessionId());
 				return { content: [{ type: "text", text }], details: undefined };
 			} catch {
-				throw unavailable();
+				throw new CodedError(
+					"RESOURCE_UNAVAILABLE",
+					"Fresh Issue context could not be read. This does not establish that delivery tools are unavailable. Continue authorized local work; inspect any failed mutation by its original operationId before retrying it.",
+				);
 			}
 		},
 	};

@@ -218,7 +218,9 @@ test("summary strictly validates keys, bounded operation id and nonblank UTF-8 b
 
 test("default, reset, and arbitrary host failures are static coded errors without causes", async () => {
 	const unavailable = "Issue tools are unavailable for this session.";
-	await expectClosedFailure(context({}), "RESOURCE_UNAVAILABLE", unavailable);
+	const contextUnavailable =
+		"Fresh Issue context could not be read. This does not establish that delivery tools are unavailable. Continue authorized local work; inspect any failed mutation by its original operationId before retrying it.";
+	await expectClosedFailure(context({}), "RESOURCE_UNAVAILABLE", contextUnavailable);
 	setIssueToolHost({
 		context: async () => {
 			throw new Error("secret token/path");
@@ -227,7 +229,7 @@ test("default, reset, and arbitrary host failures are static coded errors withou
 			throw new CodedError("RANGE_INVALID", "secret provider body");
 		},
 	});
-	await expectClosedFailure(context({}), "RESOURCE_UNAVAILABLE", unavailable);
+	await expectClosedFailure(context({}), "RESOURCE_UNAVAILABLE", contextUnavailable);
 	await expectClosedFailure(
 		record({ operationId: "op", summary: "done" }),
 		"RESOURCE_UNAVAILABLE",
@@ -236,7 +238,7 @@ test("default, reset, and arbitrary host failures are static coded errors withou
 	setIssueToolHost(fakeHost().host);
 	await context({});
 	setIssueToolHost(null);
-	await expectClosedFailure(context({}), "RESOURCE_UNAVAILABLE", unavailable);
+	await expectClosedFailure(context({}), "RESOURCE_UNAVAILABLE", contextUnavailable);
 	await expectClosedFailure(
 		record({ operationId: "op", summary: "done" }),
 		"RESOURCE_UNAVAILABLE",
