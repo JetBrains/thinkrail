@@ -188,6 +188,26 @@ export function revealItemInFileManager(
 	launchFileManager(cmd, spawn, platform);
 }
 
+export function openWithDefaultApp(
+	path: string,
+	spawn: SpawnFn = defaultSpawn,
+	platform: NodeJS.Platform = process.platform,
+): void {
+	if (!existsSync(path)) throw new Error(`Not found: ${path}`);
+	// `explorer <file>` opens the file with its association, like `open` and `xdg-open` do.
+	const cmd =
+		platform === "darwin"
+			? ["open", path]
+			: platform === "win32"
+				? ["explorer", win32.normalize(path)]
+				: ["xdg-open", path];
+	try {
+		spawn(cmd, { windowsHide: false });
+	} catch {
+		throw new Error(`No default application launcher available on this host (${platform}).`);
+	}
+}
+
 function launchFileManager(cmd: string[], spawn: SpawnFn, platform: NodeJS.Platform): void {
 	try {
 		spawn(cmd, {

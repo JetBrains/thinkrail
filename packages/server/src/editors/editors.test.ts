@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import {
 	listAvailableEditors,
 	openEditor,
+	openWithDefaultApp,
 	pathWhich,
 	revealInFileManager,
 	revealItemInFileManager,
@@ -300,5 +301,48 @@ describe("revealItemInFileManager", () => {
 			/Not found/,
 		);
 		expect(calls).toEqual([]);
+	});
+});
+
+describe("openWithDefaultApp", () => {
+	const dir = mkdtempSync(join(tmpdir(), "thinkrail-open-"));
+	const file = join(dir, "sheet.xlsx");
+	writeFileSync(file, "x");
+	const calls: { cmd: string[]; options: { windowsHide?: boolean } | undefined }[] = [];
+	const recording: SpawnFn = (cmd, options) => {
+		calls.push({ cmd, options });
+	};
+	afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+	test("macOS: open hands the file to its default application", () => {
+		calls.length = 0;
+		openWithDefaultApp(file, recording, "darwin");
+		expect(calls).toEqual([{ cmd: ["open", file], options: { windowsHide: false } }]);
+	});
+
+	test("Windows: explorer opens the file with its association", () => {
+		calls.length = 0;
+		openWithDefaultApp(file.replaceAll("\\", "/"), recording, "win32");
+		expect(calls.map((call) => call.cmd)).toEqual([["explorer", win32.normalize(file)]]);
+	});
+
+	test("Linux: xdg-open honors the desktop default", () => {
+		calls.length = 0;
+		openWithDefaultApp(file, recording, "linux");
+		expect(calls.map((call) => call.cmd)).toEqual([["xdg-open", file]]);
+	});
+
+	test("rejects a missing file before launching, and names the platform when nothing can launch", () => {
+		calls.length = 0;
+		expect(() => openWithDefaultApp(join(dir, "missing.bin"), recording, "darwin")).toThrow(
+			/Not found/,
+		);
+		expect(calls).toEqual([]);
+		const throwingSpawn: SpawnFn = () => {
+			throw new Error("ENOENT");
+		};
+		expect(() => openWithDefaultApp(file, throwingSpawn, "linux")).toThrow(
+			/default application launcher.*linux/,
+		);
 	});
 });

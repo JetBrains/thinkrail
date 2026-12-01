@@ -132,6 +132,7 @@ import { selectDirectory } from "../dialog";
 import {
 	listAvailableEditors,
 	openEditor,
+	openWithDefaultApp,
 	revealInFileManager,
 	revealItemInFileManager,
 } from "../editors";
@@ -1091,6 +1092,10 @@ const handlers: WsHandlers = {
 	},
 	"fs.reveal": (p) => {
 		revealItemInFileManager(resolveWorktreeEntry(p.workspaceId, p.path).abs);
+		return { ok: true };
+	},
+	"fs.openExternally": (p) => {
+		openWithDefaultApp(resolveWorktreeEntry(p.workspaceId, p.path).abs);
 		return { ok: true };
 	},
 	"artifacts.list": (p) => {

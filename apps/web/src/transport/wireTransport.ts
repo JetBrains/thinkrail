@@ -33,6 +33,7 @@ import {
 	EXTENSION_SETTINGS_PROTOCOL_VERSION,
 	FEEDBACK_SURVEY_PROTOCOL_VERSION,
 	FONTS_PROTOCOL_VERSION,
+	FS_OPEN_EXTERNALLY_PROTOCOL_VERSION,
 	HOST_UPDATE_RUN_PROTOCOL_VERSION,
 	INSTALLED_EXTENSIONS_PROTOCOL_VERSION,
 	KEYBINDINGS_PROTOCOL_VERSION,
@@ -65,6 +66,10 @@ export function supportsHostUpdateRun(protocolVersion: number | null): boolean {
 
 export function supportsUserThemes(protocolVersion: number | null): boolean {
 	return protocolVersion !== null && protocolVersion >= USER_THEMES_PROTOCOL_VERSION;
+}
+
+export function supportsFsOpenExternally(protocolVersion: number | null): boolean {
+	return protocolVersion !== null && protocolVersion >= FS_OPEN_EXTERNALLY_PROTOCOL_VERSION;
 }
 
 export function supportsExtensionSettings(protocolVersion: number | null): boolean {

@@ -41,6 +41,11 @@ worktree in the host's file manager — the workspace row's "Open in" menu.
   file URI percent-encoded because `dbus-send` splits `array:string:` on them. Same up-front throw for a
   missing entry, checked with `lstat` so a dangling link the Files tree lists is still revealed, and the same
   visible-window launch.
+  `openWithDefaultApp(path)` hands a file to the OS's default application for its type, in place:
+  `open` (macOS), `explorer "<file>"` (Windows, which launches the file's association; quoted and verbatim like
+  the folder launch), `xdg-open` (Linux). It is the file sibling of the two reveal functions: same up-front
+  throw for a missing file, same visible-window launch. What actually opens depends on the user's
+  associations, so it never promises a particular application.
 - **Vim is `kind: "terminal"`, not launched here.** It has no GUI window of its own — spawning it detached
   with no attached TTY would just print "Warning: Output is not to a terminal" and exit. The **client**
   handles that case itself: open/focus the clicked workspace's embedded terminal and run `vim .` there
@@ -66,8 +71,9 @@ worktree in the host's file manager — the workspace row's "Open in" menu.
   running the tests or actually spawning a process. `revealInFileManager` also takes an optional
   `platform` (default `process.platform`), the same testable-parameter pattern `dialog`'s `pickersFor`
   uses, so its darwin/win32/linux branches are each asserted directly rather than only on whichever OS
-  runs the test; `revealItemInFileManager` takes the same `spawn` and `platform` seams.
-- **Public surface (barrel):** `listAvailableEditors`, `openEditor`, `revealInFileManager`,
+  runs the test; `revealItemInFileManager` and `openWithDefaultApp` take the same `spawn` and `platform`
+  seams.
+- **Public surface (barrel):** `listAvailableEditors`, `openEditor`, `openWithDefaultApp`, `revealInFileManager`,
   `revealItemInFileManager`, `WhichFn`, `SpawnFn`.
 - **Allowed deps:** `Bun.which`, `node:fs/promises` (`readdir`), `@thinkrail/shared/spawn` (`spawnDetached`),
   `node:fs` (`existsSync`, `lstatSync`), `node:path` (`win32.normalize`, `dirname`), `node:url` (`pathToFileURL`),

@@ -24,6 +24,8 @@ const host: ResourceHost = {
 	bytesUrl: () => "",
 	openFile: () => {},
 	openComparison: () => {},
+	openPathExternally: () => {},
+	revealInFileManager: () => {},
 	readFile: async () => ({ content: "" }),
 	subscribeFileChanges: () => () => {},
 	FileReview: () => null,
