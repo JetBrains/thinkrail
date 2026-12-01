@@ -4,6 +4,7 @@ import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readFileSync,
 	rmSync,
 	truncateSync,
 	writeFileSync,
@@ -11,7 +12,7 @@ import {
 import * as fsPromises from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import type { Workspace } from "@thinkrail/contracts";
+import type { GitFileChange, Workspace } from "@thinkrail/contracts";
 import { changedFileArgs, diffBaseRef, resolveDiffRange } from "./diffScope";
 import {
 	countPushDivergence,
@@ -249,6 +250,88 @@ test("gitStatus attaches per-file +/- counts, incl. untracked line counts", asyn
 	const untracked = changes.find((c) => c.path === "new.txt");
 	expect(untracked).toMatchObject({ status: "untracked", added: 2, removed: 0 });
 });
+
+posix("gitStatus reads tracked statuses and line counts with one diff process", async () => {
+	seedWorkspace();
+	writeFileSync(join(repo, "README.md"), "# repo\nchanged\n");
+	const executable = Bun.which("git");
+	if (!executable) throw new Error("git not found");
+	const bin = join(dataDir, "bin");
+	const calls = join(dataDir, "diff-calls");
+	const quoted = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+	mkdirSync(bin);
+	writeFileSync(
+		join(bin, "git"),
+		`#!/bin/sh\ncase " $* " in *" diff "*) printf 'diff\\n' >> ${quoted(calls)};; esac\nexec ${quoted(executable)} "$@"\n`,
+	);
+	chmodSync(join(bin, "git"), 0o755);
+	process.env.PATH = `${bin}${delimiter}${savedPath ?? ""}`;
+
+	expect((await gitStatus("w1", { kind: "uncommitted" })).changes).toEqual([
+		{ path: "README.md", status: "modified", added: 1, removed: 0 },
+	]);
+	expect(readFileSync(calls, "utf8").trim().split("\n")).toHaveLength(1);
+});
+
+test.each(["rename", "copy"] as const)(
+	"gitStatus preserves %s paths, binary changes and counts across diff scopes",
+	async (operation) => {
+		seedWorkspace();
+		const oldPath = process.platform === "win32" ? "old name" : "old\tname\n";
+		const newPath = process.platform === "win32" ? "new name" : ":new\tname\n";
+		const original = Array.from({ length: 40 }, (_, i) => `source line ${i}\n`).join("");
+		writeFileSync(join(repo, oldPath), original);
+		writeFileSync(join(repo, "binary.dat"), Buffer.from([0, 1, 2]));
+		writeFileSync(join(repo, "deleted.txt"), "gone\n");
+		git(repo, "add", "-A");
+		git(repo, "commit", "-m", "source files");
+		const base = gitHeadSha("w1");
+		if (!base) throw new Error("missing base commit");
+		seedWorkspace({ baseBranch: base });
+		if (operation === "rename") {
+			git(repo, "mv", oldPath, newPath);
+			writeFileSync(join(repo, newPath), `${original}extra\n`);
+		} else {
+			git(repo, "config", "diff.renames", "copies");
+			writeFileSync(join(repo, newPath), original);
+			writeFileSync(join(repo, oldPath), `${original}extra\n`);
+		}
+		writeFileSync(join(repo, "binary.dat"), Buffer.from([0, 3, 4]));
+		rmSync(join(repo, "deleted.txt"));
+		writeFileSync(join(repo, "added.txt"), "new\n");
+		git(repo, "add", "-A");
+		const expected: GitFileChange[] = [
+			{
+				path: newPath,
+				status: operation === "rename" ? "renamed" : "added",
+				added: operation === "rename" ? 1 : 0,
+				removed: 0,
+			},
+			{ path: "added.txt", status: "added", added: 1, removed: 0 },
+			{ path: "binary.dat", status: "modified" },
+			{ path: "deleted.txt", status: "deleted", added: 0, removed: 1 },
+		];
+		if (operation === "copy")
+			expected.push({ path: oldPath, status: "modified", added: 1, removed: 0 });
+		expected.sort((a, b) => a.path.localeCompare(b.path));
+		for (const scope of [
+			{ kind: "branch" },
+			{ kind: "uncommitted" },
+			{ kind: "pinned", baseRef: base },
+		] as const) {
+			expect((await gitStatus("w1", scope)).changes).toEqual(expected);
+		}
+		git(repo, "commit", "-m", "changed files");
+		const head = gitHeadSha("w1");
+		if (!head) throw new Error("missing head commit");
+		for (const scope of [
+			{ kind: "commit", sha: head },
+			{ kind: "turn", id: "test-turn", baseTree: base, headTree: head, startedAt: 1 },
+		] as const) {
+			expect((await gitStatus("w1", scope)).changes).toEqual(expected);
+		}
+	},
+);
 
 test("gitStatus stops counting untracked lines once the read budget is spent", async () => {
 	seedWorkspace();

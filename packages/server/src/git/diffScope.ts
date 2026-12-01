@@ -191,14 +191,16 @@ export async function resolveDiffRange(
 	};
 }
 
+type DiffFormat = "--raw" | "--name-status" | "--numstat" | "--shortstat";
+
 export function changedFileArgs(
 	range: DiffRange,
-	mode: "--name-status" | "--numstat" | "--shortstat",
+	mode: DiffFormat | readonly DiffFormat[],
 	nul = false,
 ): string[] {
 	return [
 		...range.listPrefix,
-		mode,
+		...(typeof mode === "string" ? [mode] : mode),
 		...(nul ? ["-z"] : []),
 		"--end-of-options",
 		...range.listRevs,
