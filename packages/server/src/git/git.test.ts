@@ -286,7 +286,7 @@ test("gitStatus attaches per-file +/- counts, incl. untracked line counts", asyn
 	expect(untracked).toMatchObject({ status: "untracked", added: 2, removed: 0 });
 });
 
-for (const operation of ["stat", "readFile"] as const) {
+for (const operation of ["stat", "open"] as const) {
 	test(`gitStatus bounds concurrent untracked ${operation} calls and continues after a failure`, async () => {
 		seedWorkspace();
 		const paths = Array.from({ length: 24 }, (_, index) => `untracked-${index}.txt`);
@@ -295,7 +295,7 @@ for (const operation of ["stat", "readFile"] as const) {
 		let active = 0;
 		let peak = 0;
 		let calls = 0;
-		const original = operation === "stat" ? fsPromises.stat : fsPromises.readFile;
+		const original = operation === "stat" ? fsPromises.stat : fsPromises.open;
 		const spy = spyOn(fsPromises, operation).mockImplementation(
 			new Proxy(original, {
 				async apply(target, receiver, args) {
@@ -316,7 +316,7 @@ for (const operation of ["stat", "readFile"] as const) {
 		try {
 			const { changes } = await gitStatus("w1");
 			expect(calls).toBe(paths.length);
-			expect(peak).toBe(8);
+			expect(peak).toBe(operation === "stat" ? 8 : 1);
 			expect(active).toBe(0);
 			expect(changes).toHaveLength(paths.length);
 			for (const path of paths) {
@@ -346,6 +346,60 @@ test("gitStatus stops counting untracked lines once the read budget is spent", a
 	const last = changes.find((c) => c.path === "z.txt");
 	expect(last).toMatchObject({ status: "untracked" });
 	expect(last?.added).toBeUndefined();
+});
+
+test("gitStatus omits an untracked file that grows past its read cap", async () => {
+	seedWorkspace();
+	const growing = join(repo, "a.txt");
+	writeFileSync(growing, "a");
+	writeFileSync(join(repo, "b.txt"), "one\ntwo\n");
+	const originalStat = fsPromises.stat;
+	const probe = spyOn(fsPromises, "stat").mockImplementationOnce(
+		new Proxy(originalStat, {
+			async apply(target, receiver, args) {
+				const info = await Reflect.apply(target, receiver, args);
+				writeFileSync(growing, "x".repeat(2 * 1024 * 1024 + 1));
+				return info;
+			},
+		}),
+	);
+	try {
+		const { changes } = await gitStatus("w1");
+		expect(changes.find((row) => row.path === "a.txt")?.added).toBeUndefined();
+		expect(changes.find((row) => row.path === "b.txt")).toMatchObject({ added: 2 });
+	} finally {
+		probe.mockRestore();
+	}
+});
+
+test("gitStatus charges grown files by the bytes actually read", async () => {
+	seedWorkspace();
+	const growing = join(repo, "a.txt");
+	const maxFileBytes = 2 * 1024 * 1024;
+	writeFileSync(growing, "a");
+	for (let index = 0; index < 15; index++) {
+		const name = join(repo, `m${String(index).padStart(2, "0")}.bin`);
+		writeFileSync(name, "");
+		truncateSync(name, maxFileBytes);
+	}
+	writeFileSync(join(repo, "z.txt"), "tail\n");
+	const originalStat = fsPromises.stat;
+	const probe = spyOn(fsPromises, "stat").mockImplementationOnce(
+		new Proxy(originalStat, {
+			async apply(target, receiver, args) {
+				const info = await Reflect.apply(target, receiver, args);
+				writeFileSync(growing, "x".repeat(maxFileBytes));
+				return info;
+			},
+		}),
+	);
+	try {
+		const { changes } = await gitStatus("w1");
+		expect(changes.find((row) => row.path === "a.txt")?.added).toBe(1);
+		expect(changes.find((row) => row.path === "z.txt")?.added).toBeUndefined();
+	} finally {
+		probe.mockRestore();
+	}
 });
 
 test("gitStatus uses ResourceMeta text classification for untracked counts", async () => {

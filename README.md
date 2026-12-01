@@ -335,6 +335,8 @@ Issues are intended for deliberate summaries and handoffs, never credentials or 
 exports. Upstream telemetry behavior has not been removed: basic usage analytics and classifier-only
 error reporting remain enabled; additional sharing is controlled in **Settings → Privacy**.
 
+Fatal crashes also leave a local report in `~/.oh-my-thinkrail/logs/crash.log`. Each record keeps error text and stack frames, masks common credential fields and formats, and is limited to 64 KiB. The directory and file use owner-only permissions on POSIX systems. These local records are not sent as analytics; they can still contain project text that automatic credential redaction cannot recognize.
+
 ## Acknowledgments and license
 
 Built on [ThinkRail](https://github.com/JetBrains/thinkrail) and the pi coding agent. This fork is an
