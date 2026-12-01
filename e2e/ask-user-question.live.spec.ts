@@ -36,7 +36,7 @@ test("single-select: focus, roving keys, and Enter resolve the tool", {
 		"Your input is needed",
 	);
 	await expect(workspaceRow).toHaveAttribute("data-running", "true");
-	await expect(workspaceRow.getByTestId("running-icon")).toHaveAttribute(
+	await expect(workspaceRow.getByTestId("running-dot")).toHaveAttribute(
 		"aria-label",
 		"Agent working",
 	);

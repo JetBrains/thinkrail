@@ -1,4 +1,3 @@
-import { RiQuestionLine } from "@remixicon/react";
 import { useT } from "@thinkrail/locales/react";
 
 export function WorkspaceAttention() {
@@ -10,9 +9,9 @@ export function WorkspaceAttention() {
 			role="img"
 			aria-label={label}
 			title={label}
-			className="flex size-20 shrink-0 items-center justify-center text-feedback-warning"
+			className="flex size-20 shrink-0 items-center justify-center"
 		>
-			<RiQuestionLine aria-hidden className="size-14" />
+			<span aria-hidden className="size-6 rounded-full bg-feedback-warning" />
 		</span>
 	);
 }

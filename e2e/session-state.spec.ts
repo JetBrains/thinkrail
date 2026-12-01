@@ -1,6 +1,7 @@
 import { readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test, type WebSocketRoute } from "@playwright/test";
+import type { SessionState, SessionStateRecord } from "@thinkrail/contracts";
 import type { AskUserQuestionArgs } from "@thinkrail/pi-ask-user-question/core";
 import {
 	defaultWorkspaceRow,
@@ -33,7 +34,10 @@ async function expectAttentionDot(row: Locator): Promise<void> {
 		isWorkspace ? "Your input is needed" : "Needs attention",
 	);
 	if (isWorkspace) {
-		await expect(indicator).toHaveClass(/text-feedback-warning/);
+		await expect(indicator.locator('[aria-hidden="true"]')).toHaveClass(
+			/size-6 rounded-full bg-feedback-warning/,
+		);
+		await expect(indicator.locator("svg")).toHaveCount(0);
 		await expect(row.getByTestId("attention-dot")).toHaveCount(0);
 	} else {
 		await expect(indicator.locator('[aria-hidden="true"]')).toHaveClass(/bg-primary/);
@@ -143,6 +147,76 @@ test("a persisted question marks Projects only while its chat is foreground", as
 	} finally {
 		rmSync(session.path, { force: true });
 	}
+});
+
+test("working dots stay green on inactive workspaces and collapsed projects until work settles", async ({
+	page,
+}) => {
+	let browser: WebSocketRoute | undefined;
+	await page.routeWebSocket(/\/ws(\?|$)/, (route) => {
+		browser = route;
+		route.connectToServer();
+	});
+	await openFixtureProject(page);
+	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
+	let record: SessionStateRecord;
+	try {
+		const [project] = await wire.request("project.list", {});
+		if (!project) throw new Error("Missing fixture project");
+		const workspaces = await wire.request("workspace.list", { projectId: project.id });
+		const workspace = workspaces.find((candidate) => candidate.kind === "default");
+		if (!workspace) throw new Error("Missing default workspace");
+		record = {
+			sessionId: "working-dot-fixture",
+			workspaceId: workspace.id,
+			projectId: project.id,
+			state: {
+				execution: "idle",
+				runId: null,
+				needsInput: null,
+				completion: null,
+				completionUnread: false,
+				queuedCount: 0,
+				backgroundWork: false,
+			},
+		};
+	} finally {
+		wire.close();
+	}
+	const send = (changes: Partial<SessionState>) => {
+		if (!browser) throw new Error("The app has not connected");
+		browser.send(
+			JSON.stringify({
+				channel: "session.state",
+				data: { ...record, state: { ...record.state, ...changes } },
+			}),
+		);
+	};
+	const workspace = defaultWorkspaceRow(page);
+	const project = page.getByTestId("project-item").first();
+	const dot = workspace.getByTestId("running-dot");
+	send({ execution: "running", runId: "working-dot-run" });
+	await expect(dot).toBeVisible();
+	await expect(dot).toHaveAttribute("aria-label", "Agent working");
+	await expect(dot.locator('[aria-hidden="true"]')).toHaveCSS("width", "6px");
+	await expect(dot.locator('[aria-hidden="true"]')).toHaveClass(/bg-feedback-success/);
+	await expect(workspace.getByTestId("running-icon")).toHaveCount(0);
+	await enterDefaultWorkspace(page);
+	await expect(dot).toBeVisible();
+	await goProjectHome(page);
+	await expect(workspace).toHaveAttribute("data-active", "false");
+	await expect(dot).toBeVisible();
+	await project.getByTestId("project-expand").click();
+	await expect(project.getByTestId("running-dot")).toBeVisible();
+	await expect(project.getByTestId("running-dot").locator('[aria-hidden="true"]')).toHaveClass(
+		/bg-feedback-success/,
+	);
+	send({ backgroundWork: true });
+	await expect(project.getByTestId("running-dot")).toBeVisible();
+	send({ queuedCount: 1 });
+	await expect(project.getByTestId("running-dot")).toHaveCount(0);
+	await project.getByTestId("project-expand").click();
+	await expect(dot).toHaveCount(0);
 });
 
 test("entering a workspace clears its visible unread result without a chat click", async ({
