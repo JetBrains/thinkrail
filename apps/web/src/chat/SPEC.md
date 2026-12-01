@@ -1056,7 +1056,16 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   gesture and its scroll would otherwise swallow it). An interrupted return remains logically moving while
   awaiting a wheel or navigation-key default action; an explicit pointer hold is stationary. If no movement
   follows, alignment resumes after the bounded input-intent window rather than on the next frame, because an
-  embedded webview may apply default wheel scrolling after that frame. Movement into history detaches once;
+  embedded webview may apply default wheel scrolling after that frame. A further native input inside that
+  window extends the pause, and the paused motion and its deferred settlement or rows carry over to the
+  last input. It never first resolves the earlier input. Resolving re-applied the deferred pin inside the
+  new input's own handler: one catch-up write of everything that streamed during the pause (246–492 px
+  measured). Chromium painted it as a jump toward the latest edge under the reader's notch. WebKit's
+  async scrolling let the write win over the notch, so the reader stayed following and every notch in
+  the window was eaten (6 of 12 replays with a fast stream). A takeover drops a pending pause rather
+  than applying it. Known limit: in WebKit a pin write committed just before the very first wheel event
+  can still swallow that one event. The pause it starts then lets the next event through. Movement into
+  history detaches once;
   native movement that interrupts an active alignment also detaches even when directed toward latest, unless
   that movement itself reaches the exact edge.
   Explicit text selection and user-invoked message/history, breadcrumb, or tool-page navigation also detach.

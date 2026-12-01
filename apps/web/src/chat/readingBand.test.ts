@@ -1366,6 +1366,60 @@ describe("reading-band derived room", () => {
 		expect(harness.readGeometry().edgeBottom).toBeCloseTo(600, 8);
 	});
 
+	it("a further native input extends a pending pause without catching the pin up", () => {
+		const harness = createHarness();
+		startPinned(harness);
+		const first = harness.controller.interruptForNativeInput("pending");
+		const writes = [...harness.writes];
+		grow(harness, 40);
+		const second = harness.controller.interruptForNativeInput("pending");
+		first();
+		grow(harness, 20);
+		expect(harness.writes).toEqual(writes);
+		expect(harness.pendingFrames()).toBe(0);
+
+		second();
+		advanceUntilIdle(harness);
+		expect(harness.readGeometry().scrollTop).toBeCloseTo(161, 8);
+		expect(harness.readGeometry().edgeBottom).toBeCloseTo(600, 8);
+	});
+
+	it("a motion paused by native input survives a further input and resumes once the last resolves", () => {
+		const harness = createHarness({ streaming: false });
+		harness.setGeometry({ scrollTop: 500, maxScrollTop: 1_000 });
+		harness.controller.readerLeft();
+		harness.controller.revealTo(() => 300, false);
+		harness.advance(16);
+		const first = harness.controller.interruptForNativeInput("pending");
+		const second = harness.controller.interruptForNativeInput("pending");
+		const writes = [...harness.writes];
+		first();
+		harness.advance(16);
+		expect(harness.writes).toEqual(writes);
+		expect(harness.controller.getSnapshot().moving).toBe(true);
+
+		second();
+		advanceUntilIdle(harness);
+		expect(harness.readGeometry().scrollTop).toBe(300);
+		expect(harness.controller.getSnapshot()).toMatchObject({ following: false, moving: false });
+	});
+
+	it("a pointer hold after a pending wheel pause stops a paused return from reading as moving", () => {
+		const harness = createHarness({ streaming: false });
+		harness.setGeometry({ scrollTop: 500, maxScrollTop: 1_000 });
+		harness.controller.readerLeft();
+		harness.controller.revealTo(() => 300, false);
+		harness.advance(16);
+		harness.controller.interruptForNativeInput("pending");
+		expect(harness.controller.getSnapshot().moving).toBe(true);
+		const release = harness.controller.interruptForNativeInput("stationary");
+		expect(harness.controller.getSnapshot().moving).toBe(false);
+
+		release();
+		advanceUntilIdle(harness);
+		expect(harness.readGeometry().scrollTop).toBe(300);
+	});
+
 	it("reader takeover releases pending native input so a later edge return follows", () => {
 		const harness = createHarness();
 		startPinned(harness);

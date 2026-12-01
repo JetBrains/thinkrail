@@ -479,16 +479,14 @@ export function useChatScroll(
 
 	const pauseForNativeInput = useCallback(
 		(pauseState: "stationary" | "pending" = "stationary") => {
-			resumeNativeMotion();
 			const resume = controller.interruptForNativeInput(pauseState);
 			nativeResume.current = resume;
 			return resume;
 		},
-		[controller, resumeNativeMotion],
+		[controller],
 	);
 
-	const clearReturnIntent = useCallback(() => {
-		resumeNativeMotion();
+	const clearIntent = useCallback(() => {
 		returnIntentUntil.current = 0;
 		pointerIntentUntil.current = 0;
 		keyboardIntentUntil.current = 0;
@@ -501,7 +499,12 @@ export function useChatScroll(
 		touchMovingTowardLatest.current = null;
 		if (touchSettleTimer.current !== null) window.clearTimeout(touchSettleTimer.current);
 		touchSettleTimer.current = null;
-	}, [resumeNativeMotion]);
+	}, []);
+
+	const clearReturnIntent = useCallback(() => {
+		resumeNativeMotion();
+		clearIntent();
+	}, [clearIntent, resumeNativeMotion]);
 
 	const cancelRowReveal = useCallback((notify = true) => {
 		rowRevealGeneration.current += 1;
@@ -539,6 +542,7 @@ export function useChatScroll(
 	);
 
 	const readerLeft = useCallback(() => {
+		nativeResume.current = null;
 		clearReturnIntent();
 		programmaticScrollTop.current = null;
 		cancelRowReveal();
@@ -1216,9 +1220,12 @@ export function useChatScroll(
 
 	const onPointerDown = useCallback<PointerEventHandler>(
 		(event) => {
-			clearReturnIntent();
-			programmaticScrollTop.current = null;
 			const scroller = scrollerRef.current;
+			const pausing =
+				scroller !== null && (event.pointerType === "touch" || event.target === scroller);
+			if (pausing) clearIntent();
+			else clearReturnIntent();
+			programmaticScrollTop.current = null;
 			const scrollTop = scroller ? boundedScrollTop(scroller) : 0;
 			interactionStartScrollTop.current = scrollTop;
 			previousTouchScrollTop.current = scrollTop;
@@ -1226,14 +1233,12 @@ export function useChatScroll(
 			activePointerId.current = event.pointerId;
 			activePointerType.current = event.pointerType;
 			pointerMayContinueScroll.current = event.pointerType !== "touch" && event.target === scroller;
-			if (scroller && (event.pointerType === "touch" || event.target === scroller)) {
-				pauseForNativeInput();
-			}
+			if (pausing) pauseForNativeInput();
 			touchPointerActive.current = event.pointerType === "touch";
 			touchMomentum.current = event.pointerType === "touch";
 			touchMovingTowardLatest.current = null;
 		},
-		[clearReturnIntent, pauseForNativeInput],
+		[clearIntent, clearReturnIntent, pauseForNativeInput],
 	);
 
 	const finishPointerInteraction = useCallback(
