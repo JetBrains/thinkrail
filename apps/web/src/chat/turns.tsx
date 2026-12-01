@@ -53,6 +53,7 @@ import { CONTENT_WIDTH_BREAKOUT } from "./contentWidth";
 import { NoticeLink } from "./ExtraUsageNotice";
 import { ToolPromptSlot } from "./ExtUiPrompt";
 import { FileChip } from "./FileChip";
+import type { OpenChatFile } from "./fileTargets";
 import { useFold, useSelection } from "./foldState";
 import { Markdown } from "./Markdown";
 import { ReviewPackageComments } from "./ReviewPackageComments";
@@ -79,7 +80,7 @@ function ChatTurnViewImpl({
 }: {
 	row: ChatRow;
 	workspaceRoot?: string | undefined;
-	onOpenFile?: ((path: string) => void) | undefined;
+	onOpenFile?: OpenChatFile | undefined;
 	agentResponded: boolean;
 	isFinalAnswer: boolean;
 	onOpenSpec?: ((path: string) => void) | undefined;

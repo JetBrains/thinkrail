@@ -3,6 +3,8 @@ import { isAbsolutePath, normalizePath, projectRelativePath } from "@/lib";
 const URI_SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 const WINDOWS_ABSOLUTE_PATH = /^[A-Za-z]:[\\/]/;
 
+export type OpenChatFile = (path: string, line?: number) => void;
+
 export function hasUriScheme(value: string): boolean {
 	return URI_SCHEME.test(value);
 }
