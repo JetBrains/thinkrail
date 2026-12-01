@@ -1393,11 +1393,15 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   `h-panel-header-row` (`--panel-header-row-height`, currently 28px), the shared structural geometry with
   workbench Group Headers and the Changes toolbar, not a value pinned here; it never scrolls,
   and constrained widths clip/truncate TODO + status/usage text while preserving the trailing Skills
-  action. After the usage figures, before Resources, it renders `links` — a compact "<label> ↗" link per chat
+  action. After the usage figures, before Resources, it renders `links` — a compact "<label> [count] ↗" link per chat
   action the shell offers (an extension panel opened for this chat, in a tab): `ChatView` receives
   them as its `chatActions` prop (`lib`'s `ChatAction`, [[submodule-web-shell]] § Extension panels) and
   shows them once the chat has a session file (the store's `selectChatPersisted`), so chat never reads
-  the extension registry. Every action opens a tab; nothing shows beside the chat inside its tab (user
+  the extension registry. An action carrying a `badge` (resolved by the shell) shows its count as a
+  `components` `CountBadge` pill between label and arrow: the link's accessible name reads
+  "<label> · <badge label>" ("Insights · 3 findings to look at", `badgedName`) and the pill's own tooltip
+  says the same. The tooltip sits on the pill, not the button, so a badge appearing or going away never
+  remounts the focused link; without a badge it is the plain link. Every action opens a tab; nothing shows beside the chat inside its tab (user
   decision 2026-11-30, [[module-ext-session-insights]] § Decisions). Its **Skills** button is the presentational **`SkillsButton`**
   primitive — a `BookOpen` pill, badged when a skill dir changed on disk — also shared with
   `NewWorkspaceDialog` so the two triggers cannot drift), and **`SkillsDialog`** (the **Skills manager**: a catalog

@@ -165,6 +165,8 @@ export interface PanelHost {
 	openFile(workspaceId: string, path: string, line?: number): void;
 	/** Reveals the Artifacts tool of `scope`'s workspace, where files an extension wrote there show; absent on a host without one. */
 	openArtifacts?(): void;
+	/** Asks the badges of this extension's panels again now, after the panel changed what they count. */
+	refreshBadge?(): void;
 	readonly scope: PanelHostScope;
 	readonly hostProtocol: number | null;
 	readonly hostApiVersion: number | undefined;
@@ -190,6 +192,25 @@ export interface PanelChatAction {
 	intent?: (chat: PanelChatTarget) => unknown;
 }
 
+export type PanelBadgeTone = "error" | "warning" | "info";
+
+/** What a badge query answers (other fields are ignored): the count, shown unless 0, in `tone`. */
+export interface PanelBadgeValue {
+	count: number;
+	tone: PanelBadgeTone;
+}
+
+/**
+ * A count on the panel's rail icon and chat action, for the project they open it in. The host asks
+ * `query` of the extension's own server half with `{ projectId }`, now and then while the page is visible;
+ * an answer that is not a `PanelBadgeValue` shows none.
+ */
+export interface PanelBadge {
+	query: string;
+	/** A plural key taking `{{count}}` ("3 findings to look at"): the badge's accessible text and tooltip. */
+	label: MessageKey;
+}
+
 /** The panel's icon in the left rail, after the tools, in a workspace and on Project Home. */
 export interface PanelRail {
 	/** The icon's name and tooltip; the panel's `title` where absent. */
@@ -208,6 +229,7 @@ export interface PanelDeclaration {
 	/** A wide view: opening its tab hides the side and bottom panes once. */
 	wide?: true;
 	rail?: PanelRail;
+	badge?: PanelBadge;
 	load: () => Promise<{ default: ComponentType<PanelProps> }>;
 }
 

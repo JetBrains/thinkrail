@@ -136,7 +136,7 @@ export async function loadCompare(
 	return value;
 }
 
-/** Hides a finding (or shows it again); the host keeps the choice in the extension's data folder. */
+/** Hides a finding (or shows it again); the host keeps the choice in the extension's data folder and asks its badges again. */
 export async function hideFinding(
 	host: PanelHost,
 	id: string,
@@ -147,6 +147,7 @@ export async function hideFinding(
 	const value = await host.query(FINDINGS_HIDE, params, signal);
 	if (!isObject(value) || value.apiVersion !== API_VERSION || !Array.isArray(value.hidden))
 		throw new VersionSkew();
+	host.refreshBadge?.();
 	return (value as unknown as FindingsHideResult).hidden;
 }
 

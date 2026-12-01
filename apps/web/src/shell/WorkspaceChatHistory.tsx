@@ -13,6 +13,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { cn } from "@thinkrail/ui/utils";
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { badgedName, CountBadge } from "../components/CountBadge";
 import { useNow } from "../components/useNow";
 import { type ChatAction, chatLabel, relativeTime } from "../lib";
 import { openChatInTab } from "../panels/openChat";
@@ -25,6 +26,7 @@ import {
 	useAppStore,
 } from "../store";
 import { errorText, getTransport } from "../transport";
+import { useBadgedChatActions } from "./extensionBadges";
 import { useChatActions } from "./extensionEntryPoints";
 
 const StartingIcon = withIconClass(Loader2, "animate-spin motion-reduce:animate-none");
@@ -41,7 +43,8 @@ export function WorkspaceChatHistory({
 	const t = useT();
 	const closed = useAppStore((state) => state.closedChatsByWorkspace[workspaceId] ?? EMPTY_CHATS);
 	const chatStarting = useAppStore((state) => (state.chatStartsByWorkspace[workspaceId] ?? 0) > 0);
-	const chatActions = useChatActions();
+	const actions = useChatActions();
+	const chatActions = useBadgedChatActions(workspaceId, actions);
 	const [open, setOpen] = useState(false);
 	const headingId = useId();
 	if (closed.length === 0) return null;
@@ -217,24 +220,33 @@ function ClosedChatRow({
 			)}
 			{persisted && !editing
 				? chatActions.map((action) => (
-						<IconButton
-							key={action.id}
-							variant="ghost"
-							size="m"
-							icon={action.icon}
-							label={t("shell.chatHistory.actionNamed", {
-								action: action.menuLabel,
-								title: label.text,
-							})}
-							tooltip={action.menuLabel}
-							data-testid="closed-chat-action"
-							data-action={action.id}
-							onClick={() => {
-								onDismiss();
-								action.run({ workspaceId, sessionId: chat.sessionId });
-							}}
-							className="shrink-0"
-						/>
+						<span key={action.id} className="relative flex shrink-0">
+							<IconButton
+								variant="ghost"
+								size="m"
+								icon={action.icon}
+								label={badgedName(
+									t,
+									t("shell.chatHistory.actionNamed", {
+										action: action.menuLabel,
+										title: label.text,
+									}),
+									action.badge,
+								)}
+								tooltip={badgedName(t, action.menuLabel, action.badge)}
+								data-testid="closed-chat-action"
+								data-action={action.id}
+								onClick={() => {
+									onDismiss();
+									action.run({ workspaceId, sessionId: chat.sessionId });
+								}}
+							/>
+							{action.badge ? (
+								<span className="pointer-events-none absolute -top-2 -right-2 flex rounded-full bg-container-elevated-bg">
+									<CountBadge badge={action.badge} testId="closed-chat-action-badge" />
+								</span>
+							) : null}
+						</span>
 					))
 				: null}
 			{onRenameChat ? (

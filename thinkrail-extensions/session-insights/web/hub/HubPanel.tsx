@@ -53,6 +53,7 @@ import { tallyFindings, useFindings } from "../stats/useFindings";
 import { useWidth } from "../width";
 import { comparisonLabel, HubNav, PROJECT_ITEMS, sessionLabel } from "./HubNav";
 import { type HubLinks, openComparisonTab, openSessionTab, parseHubIntent } from "./intents";
+import { ProjectOverview, projectLinkAction } from "./overview/ProjectOverview";
 import {
 	type HubAction,
 	type HubState,
@@ -486,6 +487,16 @@ export default function HubPanel({ host }: PanelProps) {
 				});
 			}}
 			resultsRef={searchResults}
+		/>
+	) : route.view === "overview" ? (
+		<ProjectOverview
+			host={host}
+			scopeKind={scopeKind}
+			attempt={attempt}
+			indexed={indexed}
+			now={now}
+			onScope={onScope}
+			onOpen={(link) => dispatch(projectLinkAction(link))}
 		/>
 	) : route.view !== "sessions" ? (
 		<StatsView

@@ -1,5 +1,6 @@
 import { RiArrowLeftRightLine, RiBarChartBoxLine, RiFlowChart } from "@remixicon/react";
 import { defineWebExtension } from "@thinkrail/extension-api/web";
+import type { FindingsCountQuery } from "@thinkrail/pi-session-insights/core";
 import type { HubIntent } from "./hub/intents";
 import { OPEN_SESSIONS, OPEN_SESSIONS_COMMAND, PANEL_COMMANDS, PANEL_SHORTCUTS } from "./keys";
 
@@ -17,6 +18,10 @@ export default defineWebExtension({
 				menuLabel: "sessionInsights.hub.openInHub",
 				params: () => ({}),
 				intent: ({ sessionId }): HubIntent => ({ kind: "session", sessionId }),
+			},
+			badge: {
+				query: "findings.count" satisfies FindingsCountQuery,
+				label: "sessionInsights.panel.badge",
 			},
 			wide: true,
 			load: () => import("./hub/HubPanel"),

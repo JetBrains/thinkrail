@@ -41,6 +41,7 @@ function hostDeps(overrides: Partial<PanelHostDeps> = {}): PanelHostDeps {
 		renderToolCall: () => null,
 		openFile: () => {},
 		openArtifacts: () => {},
+		refreshBadge: () => {},
 		scope: { workspaceId: "w1", projectId: "p1" },
 		hostProtocol: EXTENSION_QUERY_PROTOCOL_VERSION,
 		hostApiVersion: 3,
@@ -260,6 +261,15 @@ describe("PanelHost", () => {
 		host.openArtifacts?.();
 
 		expect(openArtifacts).toHaveBeenCalledTimes(1);
+	});
+
+	test("refreshBadge asks the shell to ask this extension's badges again", () => {
+		const refreshBadge = mock(() => {});
+		const host = createPanelHost(hostDeps({ refreshBadge }));
+
+		host.refreshBadge?.();
+
+		expect(refreshBadge).toHaveBeenCalledTimes(1);
 	});
 });
 

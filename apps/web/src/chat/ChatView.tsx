@@ -240,10 +240,11 @@ export default function ChatView({
 	const headerLinks = useMemo(
 		() =>
 			persisted
-				? chatActions.map(({ id, label, run }) => ({
+				? chatActions.map(({ id, label, run, badge }) => ({
 						id,
 						label,
 						onOpen: () => run({ workspaceId, sessionId }),
+						badge,
 					}))
 				: [],
 		[chatActions, persisted, sessionId, workspaceId],

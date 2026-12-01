@@ -873,13 +873,20 @@ results, a $0 model and subagents whose child transcripts sit in the host's dele
 Default workspace and waits for its auto-restored chat (a tab activated after the hub opened would hide
 it) before driving the hub, the one *Insights* tab per workspace, through its navigation (`hub-nav-*`: the
 project views, *Open sessions* with the shown one's sections nested, *Comparisons*). The tests cover: the
-hub landing on Sessions with pi's figures and their provenance (tooltips, outside-subagent spend, the
-all-projects grouping, whole columns in the 1920×1080 layout the hub opens in, *Open chat*); the disabled
-placeholder and re-enabling through *Open Settings*; the entry points — the chat header's *Insights* link,
-the chat tab menu's, a Chats row's and a closed chat's *Open in Insights* adding the chat's session to the
-same hub tab, never a second one, the rail icon after the tools in the rail's top group (not its footer),
-`⌃⌥I` (asserted as the page's platform writes it) and the palette, and none of them while the extension
-is off; a session's trace, call details (with the trace's `z` zoom leaving plain `F` to hint mode) and
+project Overview the hub lands on — recent sessions and the 30-day usage at once (its figure's tooltip
+naming the start day), the four digest cards' "Loading… N of M sessions" and then their content, each
+card's link to its view, a finding's *Show sessions* and a recent row opening the session, and an empty
+project's *Show all projects*; Sessions with pi's figures and their provenance (tooltips, outside-subagent
+spend, the all-projects grouping, whole columns in the 1920×1080 layout the hub opens in, *Open chat*); the
+disabled placeholder and re-enabling through *Open Settings*; the entry points — the chat header's
+*Insights* link, the chat tab menu's, a Chats row's and a closed chat's *Open in Insights* adding the chat's
+session to the same hub tab, never a second one, the rail icon after the tools in the rail's top group (not
+its footer), `⌃⌥I` (asserted as the page's platform writes it) and the palette, and none of them while the
+extension is off; the findings count on the rail icon, the chat link and its tab menu — none before the hub
+has read the project (every `findings.count` answer zero with no time), What to do's count and tone with
+" · N findings to look at" in their names after, one less right after *Hide*, kept across a reload without
+the hub and, after Insights is switched off and on, from the remembered tally (`remembered: true` on the
+wire), never for a chat without a project; a session's trace, call details (with the trace's `z` zoom leaving plain `F` to hint mode) and
 *Open in chat* landing on the row that holds the call; a failed call folded into a repeat (the command
 passed, then failed) shown for a search jump to it and for the Errors filter; turn cards, the actor
 timeline and *By day*; subagent waves, the plan and skill bands and errors as recovery chains (with a
@@ -894,10 +901,17 @@ a comparison; *Open in new tab* moving a session or comparison into its own "Ins
 *Insights* crumb leads back; × and *Close all*; and the navigation as a menu in a narrow (700 px) window.
 The fixture writer records `durationMs` so the spans are pi's. The app reset leaves the delegation folder
 and the extension's data folder (`<data>/extensions/session-insights/`) alone, so the spec removes the
-delegation folders it wrote and clears the data folder before each test; every test opens the hub through
-one `openInsightsPanel(page, { rows })`, which refreshes (`fresh: true`) until the index is ready and the
-list holds exactly that test's sessions, since the host's index may still list the previous test's. Its
-shots under `e2e/screenshots/session-insights*/` are review evidence only.
+delegation folders it wrote, and before each test switches the extension off over the host wire (the
+launched host's port from `baseURL`, as binary and desktop runs listen elsewhere), clears the data folder
+and switches it back on: the next query builds a fresh table, so no index, digest or remembered
+tally of an earlier test counts in this one (a stale index once answered a later test's badge with a warm
+count). Every test opens the hub through one `openHub(page)` (the palette, landing on the Overview), and
+those reading the list through `openInsightsPanel(page, { rows })`, which refreshes (`fresh: true`) until
+the index is ready and the list holds exactly that test's sessions. The host reads the small fixtures
+within its first answer's budget, so the Overview test routes the page's wire (`routeInsightsWire`, which
+also records the `findings.count` answers) and, until it lets the host's answers through, turns a complete
+`project.overview` answer into a still-reading one (no heavy part, one session short). Its shots under
+`e2e/screenshots/session-insights*/` are review evidence only.
 `environment-settings.spec.ts` drives Settings →
 Environment through rejected and accepted saves and a reload; the host was launched with
 `PI_CODING_AGENT_DIR`, so it also proves the launch value stays in use and is reported as set at launch. It

@@ -64,6 +64,23 @@ const INTERVAL_TONE = {
 	same: { stroke: "stroke-text-subtle", fill: "fill-text-subtle" },
 } as const;
 
+/** A compared metric's verdict: B better or worse, higher or lower, or grey when not distinguishable. */
+export function VerdictPill({ verdict, testId }: { verdict: CompareVerdict; testId: string }) {
+	const t = useT();
+	return (
+		<span
+			data-testid={testId}
+			data-verdict={verdict}
+			className={cn(
+				"inline-flex max-w-full rounded-full border px-8 tr-text-metadata",
+				VERDICT_TONE[verdict],
+			)}
+		>
+			<span className="truncate">{t(VERDICT_LABEL[verdict])}</span>
+		</span>
+	);
+}
+
 export interface CompareActions {
 	onOpenSession: (session: SessionRef, eventId: string | null) => void;
 	onShowSessions: (label: string, ids: readonly string[]) => void;
@@ -914,15 +931,7 @@ export function CompareView({
 												<IntervalChart metric={metric} />
 											</td>
 											<td className="px-8 py-4">
-												<span
-													data-testid="compare-verdict"
-													className={cn(
-														"inline-flex max-w-full rounded-full border px-8 tr-text-metadata",
-														VERDICT_TONE[metric.verdict],
-													)}
-												>
-													<span className="truncate">{t(VERDICT_LABEL[metric.verdict])}</span>
-												</span>
+												<VerdictPill verdict={metric.verdict} testId="compare-verdict" />
 											</td>
 										</tr>
 									);

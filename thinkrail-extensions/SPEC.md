@@ -87,7 +87,8 @@ pi drops its extensions and skills together.
   or the host is too old ([[submodule-web-shell]]). The entry points are generic seams: a `chatAction`
   opens the panel for a chat (the chat header's link, the chat's tab menu, the Chats list and recently
   closed menus) and a `rail` puts its icon after the tools in the left rail's top group, its `command` naming one of the
-  extension's global `commands` as the rebindable chord that opens it ([[module-extension-api]]). A panel receives `PanelProps { host, params }` and
+  extension's global `commands` as the rebindable chord that opens it, and a `badge` names a cheap query
+  whose count the shell shows on those entry points ([[module-extension-api]]). A panel receives `PanelProps { host, params }` and
   reaches the host only through that `PanelHost`, never the store or transport. **Plus named exports** for
   components the host uses directly (visualize exports `MermaidView` for fenced mermaid in chat
   markdown). Browser-only; never value-imports pi; heavy renderers and panels stay lazy.

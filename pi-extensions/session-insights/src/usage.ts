@@ -24,7 +24,14 @@ import { type ScopedSession, type StatsInput, statsScope } from "./crossSession.
 import { localDay } from "./day.ts";
 import type { ToolDigest } from "./digest.ts";
 import { byText, dayRange, mean, median, wilson } from "./stats.ts";
-import { costOrigin, emptySpend, type SpendTotals, tokensOf, tokenTotals } from "./totals.ts";
+import {
+	addTotals,
+	costOrigin,
+	emptySpend,
+	type SpendTotals,
+	tokensOf,
+	tokenTotals,
+} from "./totals.ts";
 
 const CHARS_PER_TOKEN = 4;
 
@@ -35,15 +42,6 @@ function slot<K, V>(map: Map<K, V>, key: K, create: () => V): V {
 		map.set(key, value);
 	}
 	return value;
-}
-
-function sum(into: SpendTotals, from: SpendTotals): void {
-	into.input += from.input;
-	into.output += from.output;
-	into.cacheRead += from.cacheRead;
-	into.cacheWrite += from.cacheWrite;
-	into.cost += from.cost;
-	into.unpricedTokens += from.unpricedTokens;
 }
 
 function counted(value: number): Figure {
@@ -97,7 +95,7 @@ function draft(calendar: Calendar, key: string, kind: UsageSeriesKind, name: str
 function addDay(series: SeriesDraft, index: number, spend: SpendTotals): void {
 	series.tokens[index] = (series.tokens[index] ?? 0) + tokensOf(spend);
 	series.cost[index] = (series.cost[index] ?? 0) + spend.cost;
-	sum(series.spend, spend);
+	addTotals(series.spend, spend);
 }
 
 function finish(series: SeriesDraft): UsageSeries {
@@ -157,7 +155,7 @@ function capped(
 			merged.tokens[index] = (merged.tokens[index] ?? 0) + tokens;
 			merged.cost[index] = (merged.cost[index] ?? 0) + (series.cost[index] ?? 0);
 		});
-		sum(merged.spend, series.spend);
+		addTotals(merged.spend, series.spend);
 	}
 	return [...out, merged];
 }
@@ -330,7 +328,7 @@ async function modelRows(
 				sessions: [],
 				days: new Map(),
 			}));
-			sum(row.spend, use.spend);
+			addTotals(row.spend, use.spend);
 			row.calls += use.calls;
 			row.errors += use.errors;
 			row.latencies.push(...use.latencies);
@@ -418,7 +416,7 @@ function projectRows(
 		for (const [day, bucket] of digest.days) {
 			const spends = [...bucket.models.values(), bucket.subagents, bucket.other];
 			for (const spend of spends) {
-				sum(draftRow.spend, spend);
+				addTotals(draftRow.spend, spend);
 				draftRow.days.set(day, (draftRow.days.get(day) ?? 0) + tokensOf(spend));
 			}
 		}
@@ -585,9 +583,9 @@ export async function buildUsage(
 	const spend = emptySpend();
 	for (const { digest } of sessions)
 		for (const bucket of digest.days.values()) {
-			for (const model of bucket.models.values()) sum(spend, model);
-			sum(spend, bucket.subagents);
-			sum(spend, bucket.other);
+			for (const model of bucket.models.values()) addTotals(spend, model);
+			addTotals(spend, bucket.subagents);
+			addTotals(spend, bucket.other);
 		}
 	const outsideTotal = { cost: 0, tokens: 0 };
 	let unmeasured = false;

@@ -11,13 +11,19 @@ import {
 	type FindingSeverity,
 	type FindingsHideParams,
 	type FindingsListResult,
+	type FindingsTally,
 	type IndexState,
 	KNOWN_EXIT_CODES,
 	METRIC_SOURCES,
 	REWORK_CHANGES,
 	SESSION_INSIGHTS_API_VERSION,
 } from "./core.ts";
-import { type ScopedSession, type StatsInput, statsScope } from "./crossSession.ts";
+import {
+	digestsComplete,
+	type ScopedSession,
+	type StatsInput,
+	statsScope,
+} from "./crossSession.ts";
 import type { CallRef } from "./digest.ts";
 import { mainArgument } from "./facts.ts";
 import { parseLine, readRange } from "./lines.ts";
@@ -32,6 +38,9 @@ const LINKS = 6;
 const ARGUMENT_CHARS = 600;
 const ID_MAX = 400;
 export const HIDDEN_FINDINGS = "findings.json";
+export const FINDINGS_TALLY = "findings-tally.json";
+const TALLY_PROJECTS = 50;
+const TALLY_REWRITE_MS = 15 * 60_000;
 const HEAD = /^[A-Za-z][\w.+-]*( [\w:.+-]+)*$/;
 
 const GROUP_ORDER: readonly FindingGroup[] = ["skills", "commands", "context", "files"];
@@ -131,6 +140,85 @@ export async function setFindingHidden(
 			: hidden.filter((id) => id !== params.id),
 	}));
 	return written.hidden;
+}
+
+/** A project's visible tally from its last complete findings answer, and when it was computed. */
+export interface RememberedTally extends FindingsTally {
+	projectId: string;
+	at: number;
+}
+
+function isCount(value: unknown): value is number {
+	return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
+/** The remembered-tally document: numbers and a time per project, newest first, at most fifty. */
+export function parseTallies(value: unknown): { projects: RememberedTally[] } {
+	const list = isRecord(value) && Array.isArray(value.projects) ? value.projects : [];
+	const seen = new Set<string>();
+	const projects: RememberedTally[] = [];
+	for (const item of list) {
+		if (!isRecord(item)) continue;
+		const { projectId, total, error, warning, info, at } = item;
+		if (
+			typeof projectId !== "string" ||
+			projectId.length === 0 ||
+			projectId.length > ID_MAX ||
+			seen.has(projectId) ||
+			!isCount(total) ||
+			!isCount(error) ||
+			!isCount(warning) ||
+			!isCount(info) ||
+			typeof at !== "number" ||
+			!Number.isFinite(at)
+		)
+			continue;
+		seen.add(projectId);
+		projects.push({ projectId, total, error, warning, info, at });
+	}
+	projects.sort((a, b) => b.at - a.at || byText(a.projectId, b.projectId));
+	return { projects: projects.slice(0, TALLY_PROJECTS) };
+}
+
+/** The findings not hidden, by severity. */
+export function tallyOf(findings: readonly Finding[]): FindingsTally {
+	const tally = { total: 0, error: 0, warning: 0, info: 0 };
+	for (const finding of findings) {
+		if (finding.hidden) continue;
+		tally.total += 1;
+		tally[finding.severity] += 1;
+	}
+	return tally;
+}
+
+/**
+ * Remembers a project's visible tally from a complete answer. An unchanged tally is rewritten only once
+ * its time is `TALLY_REWRITE_MS` old, so a polled badge does not write on every ask.
+ */
+export async function rememberTally(
+	store: JsonStore,
+	projectId: string,
+	tally: FindingsTally,
+	at: number,
+): Promise<void> {
+	await store.update(FINDINGS_TALLY, parseTallies, (current) => {
+		const kept = current.projects.find((item) => item.projectId === projectId);
+		if (
+			kept &&
+			kept.total === tally.total &&
+			kept.error === tally.error &&
+			kept.warning === tally.warning &&
+			kept.info === tally.info &&
+			at - kept.at < TALLY_REWRITE_MS
+		)
+			return current;
+		const others = current.projects.filter((item) => item.projectId !== projectId);
+		return {
+			projects: [{ projectId, ...tally, at }, ...others]
+				.sort((a, b) => b.at - a.at || byText(a.projectId, b.projectId))
+				.slice(0, TALLY_PROJECTS),
+		};
+	});
 }
 
 type Draft = Omit<Finding, "group" | "severity" | "heuristic" | "hidden">;
@@ -367,7 +455,7 @@ async function workedDiff(
 
 async function commandFindings(
 	sessions: readonly ScopedSession[],
-	redactor: Redactor,
+	redactor: Redactor | null,
 ): Promise<Draft[]> {
 	const drafts = commandDrafts(sessions);
 	const failing = [...drafts.values()]
@@ -394,7 +482,7 @@ async function commandFindings(
 			.map(([key, count]) => ({ key, count }))
 			.sort((a, b) => b.count - a.count || byText(a.key, b.key));
 		draft.quote = quoteOf(command.failures);
-		draft.worked = await workedDiff(command.worked, redactor);
+		draft.worked = redactor ? await workedDiff(command.worked, redactor) : null;
 		Object.assign(draft, linksOf(command.entries));
 		draft.last = command.failures.reduce<number | null>(
 			(last, failure) => Math.max(last ?? failure.t, failure.t),
@@ -733,12 +821,16 @@ function hash(text: string): string {
 	return (value >>> 0).toString(36);
 }
 
-/** Every rule over the scope's built digests, in group and rule order. Deterministic. */
+/**
+ * Every rule over the scope's built digests, in group and rule order. Deterministic. Without a
+ * redactor (`null`) the diffs of what worked after a failure, which re-read call arguments from the
+ * files, are left out.
+ */
 export async function buildFindings(
 	input: StatsInput,
 	sessions: readonly ScopedSession[],
 	hidden: ReadonlySet<string>,
-	redactor: Redactor = createRedactor(),
+	redactor: Redactor | null = createRedactor(),
 ): Promise<Finding[]> {
 	const drafts = [
 		...skillFindings(sessions),
@@ -764,19 +856,30 @@ export async function buildFindings(
 		);
 }
 
-/** `findings.list`: the evidence cards of the scope, each flagged when the user hid it. */
+/**
+ * `findings.list`: the evidence cards of the scope, each flagged when the user hid it. With the
+ * `projectId` the scope is, a complete answer refreshes that project's remembered tally.
+ */
 export async function buildFindingsList(
-	input: StatsInput & { store: JsonStore; redactor?: Redactor },
+	input: StatsInput & {
+		store: JsonStore;
+		redactor?: Redactor;
+		projectId?: string;
+		now?: () => number;
+	},
 	state: IndexState,
 ): Promise<FindingsListResult> {
 	const scope = await statsScope(input, state);
 	const { hidden } = await input.store.read(HIDDEN_FINDINGS, parseHidden);
+	const findings = await buildFindings(input, scope.ready, new Set(hidden), input.redactor);
+	if (input.projectId !== undefined && digestsComplete(state, scope.progress))
+		await rememberTally(input.store, input.projectId, tallyOf(findings), (input.now ?? Date.now)());
 	return {
 		apiVersion: SESSION_INSIGHTS_API_VERSION,
 		state,
 		digests: scope.progress,
 		sessions: scope.sessions,
-		findings: await buildFindings(input, scope.ready, new Set(hidden), input.redactor),
+		findings,
 		rules: FINDING_RULES,
 		exits: KNOWN_EXIT_CODES,
 		sources: METRIC_SOURCES,
