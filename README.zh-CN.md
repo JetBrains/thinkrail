@@ -16,10 +16,10 @@ ThinkRail 提供桌面应用和命令行启动器，两者使用同一套引擎�
 
 - **macOS 14 及以上**：Apple Silicon 选择 `thinkrail-desktop-darwin-arm64.dmg`，Intel 选择 `thinkrail-desktop-darwin-x64.dmg`。
 - **Windows x64**：完整解压安装 ZIP，然后在解压目录中运行安装程序。安装程序需要与附带的数据文件放在一起。
-- **Linux x64 / ARM64**：解压安装包并运行 `installer`。桌面应用需要 glibc 2.38 及以上，以及 GTK 3、WebKitGTK 4.1、Ayatana AppIndicator 3 和 librsvg 2。Ubuntu 24.04 及以上可安装以下依赖：
+- **Linux x64 / ARM64**：解压安装包并运行 `installer`。桌面应用需要 glibc 2.38 及以上，以及 GTK 3、WebKitGTK 4.1、Ayatana AppIndicator 3 和 librsvg 2；桌面通知还需要 `libnotify-bin`。Ubuntu 24.04 及以上可安装以下依赖：
 
   ```bash
-  sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0 libayatana-appindicator3-1 librsvg2-2
+  sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0 libayatana-appindicator3-1 librsvg2-2 libnotify-bin
   ```
 
 平台签名、公证状态和系统拦截说明见 [英文 README 的 Platform notes](README.md#platform-notes)。
@@ -80,7 +80,7 @@ ThinkRail 会读取已有的 pi 配置（`~/.pi/agent`）。如需切换配置�
 
 ## 从源码开发
 
-需要 Bun 1.4.4、Node.js 22.19 及以上；使用 agent 还需要已认证的 pi 模型服务。
+需要 Bun 1.4.4、Node.js 22.23.4 及以上（进程内的 pi 引擎需要 22.19 及以上，网站构建和类型检查需要 22.23.4 及以上）；使用 agent 还需要已认证的 pi 模型服务。
 
 ```bash
 git clone https://github.com/JetBrains/thinkrail.git
