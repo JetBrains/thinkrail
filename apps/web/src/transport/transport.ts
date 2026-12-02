@@ -39,15 +39,20 @@ const CONTROL_METHODS: ReadonlySet<WsMethodName> = new Set([
 	"speech.cancelInstall",
 ]);
 
-// Unknown methods remain ordering barriers so cancellation cannot precede initiation.
 const OVERTAKABLE_READS: ReadonlySet<WsMethodName> = new Set([
 	"project.list",
 	"session.list",
 	"session.stateList",
+	"session.getMessages",
+	"workspace.list",
+	"workspace.branchStatus",
+	"workspace.turns",
 	"git.status",
 	"git.diffFile",
 	"git.listCommits",
-	"workspace.turns",
+	"git.listBranches",
+	"fs.readDir",
+	"fs.readFile",
 ]);
 
 export function reconnectDelay(

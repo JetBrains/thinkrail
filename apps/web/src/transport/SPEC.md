@@ -29,7 +29,7 @@ batches high-frequency Pi events without allowing later wire messages to overtak
   the socket on it, taking every open request along, and replay would resend it on every reconnect — #671;
   a frame at most a third of the cap in UTF-16 code units is never encoded to measure it), the two frames that are this side's half of that bargain — **`{ ack: [id] }` receipts**
   (every response read is acknowledged, batched on a microtask; until one arrives the host must assume the reply
-  died with the socket and keep it replayable; a request whose own deadline fires while connected is acknowledged
+  died with the socket and keep it replayable; a sent request whose own deadline fires while connected is acknowledged
   too, which tells the host to abandon it rather than hold its slot for a reply nobody awaits — offline, the next
   `resume` already omits it, so nothing is queued during an outage) and the **`{ resume: [ids] }` reconciliation** sent on every
   (re)connect *before* the replays (the complete still-unresolved set, so the host releases everything else).
@@ -120,7 +120,7 @@ batches high-frequency Pi events without allowing later wire messages to overtak
   string / a timeout / a thrown non-Error) into a short, display-ready line for an error turn/notice);
   `requestError.ts` (**`RequestError`** + **`wsErrorCode(err)`** — a rejection that carries the host's named
   `WsResponse.errorCode`. A coded response rejects with a `RequestError`, a request that outlives its
-  `timeoutMs` with a **`RequestTimeoutError`** (the host may still finish it — a long install dialog says
+  `timeoutMs` with a **`RequestTimeoutError`** (a sent request may still finish on the host — a long install dialog says
   "check the list" rather than "nothing happened"), a frame over the cap with a `RequestError` coded
   `FRAME_TOO_LARGE` that this side names itself, and an unnamed host error with a plain `Error`, so *having*
   a code is exactly how a caller tells "this specific failure" from "the read failed"); `skillLoad.ts` (the one app-integration coordinator for session
@@ -271,9 +271,10 @@ The browser never scrubs or holds a vendor client: the host is the only sanitize
 
 - **Bound admission without blocking control replies.** A transport sends at most 256 ordinary
   unresolved requests and 32 control requests at once, below the host's 512 live replay entries. Stop,
-  terminal input/resize/close, provider login replies/cancellation, and tool/dialog replies use the
-  separate control window. They may pass queued project/session snapshots and git reads explicitly
-  listed by the transport. Any other unsent method forms a FIFO barrier for later work until it is
+  terminal input/resize/close, provider login replies/cancellation, clone and speech-install
+  cancellation, and tool/dialog replies use the separate control window. They may pass queued reads
+  the transport lists explicitly — project, session and workspace snapshots, transcripts, git reads,
+  and worktree file and directory reads, the methods a refresh burst consists of. Any other unsent method forms a FIFO barrier for later work until it is
   sent or expires; unknown methods are barriers too. In particular, cancellation must not overtake
   clone initiation, and Stop must not overtake a follow-up or steering request that could restart work.
   A full control window also preserves that ordering for later ordinary requests.

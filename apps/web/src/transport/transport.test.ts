@@ -552,6 +552,27 @@ describe("WsTransport admission", () => {
 		expect(peak()).toBeLessThan(512);
 	});
 
+	test("Stop passes queued file reads behind a full ordinary window of git reads", async () => {
+		const transport = new WsTransport({ url: "ws://localhost:24242/ws" });
+		transport.connect();
+		const socket = testSocket();
+		socket.open();
+		const held = Array.from({ length: 256 }, () =>
+			transport.request("git.diffFile", { workspaceId: "w", path: "a.ts" }),
+		);
+		const queued = [
+			transport.request("fs.readFile", { workspaceId: "w", path: "a.ts" }),
+			transport.request("fs.readDir", { workspaceId: "w", path: "" }),
+		];
+		const stop = transport.request("session.abort", { sessionId: "s1" });
+		const early = requestsIn(socket.sent).map((frame) => frame.method);
+		await answerQueuedRequests(socket);
+		await Promise.all([...held, ...queued, stop]);
+		expect(early.filter((method) => method === "git.diffFile")).toHaveLength(256);
+		expect(early).toContain("session.abort");
+		expect(early).not.toContain("fs.readFile");
+	});
+
 	test.each(["clone", "follow-up", "steer"] as const)(
 		"control traffic preserves queued %s initiation order",
 		async (kind) => {
