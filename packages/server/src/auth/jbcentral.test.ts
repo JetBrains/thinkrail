@@ -522,134 +522,128 @@ describe("watched native Central runtime", () => {
 		}
 	});
 
-	test(
-		"settles a continuously superseded rebuild and recovers without activating stale candidates",
-		async () => {
-			const current = await getPiRuntimeGeneration();
-			const stale = await emptyRuntime();
-			const newest = await emptyRuntime();
-			const activation = spyOn(await import("../agent"), "activatePiRuntimeGeneration");
-			const releaseRecovery = Promise.withResolvers<void>();
-			let invalidations = 0;
-			let attempts = 0;
-			let preparing = 0;
-			let maxPreparing = 0;
-			const retryStates: string[] = [];
-			let stopping = false;
-			let recoveryStarted = false;
-			setJbcentralChangedPublisher(() => {
-				invalidations += 1;
-			});
-			configurePiRuntimeFactory(async () => {
-				attempts += 1;
-				preparing += 1;
-				maxPreparing = Math.max(maxPreparing, preparing);
-				try {
-					if (attempts <= 6) {
-						if (attempts > 3) retryStates.push((await getJbcentralStatus()).state);
-						const before = invalidations;
-						writeFileSync(artifactPath, syntheticExtension(`superseded-${attempts}`));
-						await waitFor(() => stopping || invalidations > before);
-						return stale;
-					}
-					if (!recoveryStarted) {
-						recoveryStarted = true;
-						await releaseRecovery.promise;
-						return stale;
-					}
-					return newest;
-				} finally {
-					preparing -= 1;
-				}
-			});
-
+	test("settles a continuously superseded rebuild and recovers without activating stale candidates", async () => {
+		const current = await getPiRuntimeGeneration();
+		const stale = await emptyRuntime();
+		const newest = await emptyRuntime();
+		const activation = spyOn(await import("../agent"), "activatePiRuntimeGeneration");
+		const releaseRecovery = Promise.withResolvers<void>();
+		let invalidations = 0;
+		let attempts = 0;
+		let preparing = 0;
+		let maxPreparing = 0;
+		const retryStates: string[] = [];
+		let stopping = false;
+		let recoveryStarted = false;
+		setJbcentralChangedPublisher(() => {
+			invalidations += 1;
+		});
+		configurePiRuntimeFactory(async () => {
+			attempts += 1;
+			preparing += 1;
+			maxPreparing = Math.max(maxPreparing, preparing);
 			try {
-				const request = disconnectJbcentral();
-				let result: Awaited<typeof request> | undefined;
-				void request.then((value) => {
-					result = value;
-				});
-				await waitFor(() => result !== undefined);
-				expect(result).toEqual({ outcome: "failed", reason: "candidate-failed" });
-				expect(attempts).toBe(3);
-				expect(await getPiRuntimeGeneration()).toBe(current);
-				expect(activation).not.toHaveBeenCalled();
-				expect(await getJbcentralStatus()).toMatchObject({
-					state: "load-failed",
-					configured: true,
-				});
-
-				await waitFor(() => recoveryStarted);
-				expect(attempts).toBe(7);
-				expect(retryStates).toEqual(["load-failed", "load-failed", "load-failed"]);
-				expect(await getJbcentralStatus()).toMatchObject({
-					state: "load-failed",
-					configured: true,
-				});
-				const beforeRemoval = invalidations;
-				rmSync(artifactPath);
-				await waitFor(() => invalidations > beforeRemoval);
-				expect(await getJbcentralStatus()).toMatchObject({
-					state: "load-failed",
-					configured: false,
-				});
-				expect(activation).not.toHaveBeenCalled();
-
-				releaseRecovery.resolve();
-				await pollStatus("supported");
-				const generation = await getPiRuntimeGeneration();
-				expect(generation.runtime).toBe(newest);
-				expect(generation.additionalExtensionPaths).toEqual([]);
-				expect(activation).toHaveBeenCalled();
-				for (const [activated] of activation.mock.calls) {
-					expect(activated.runtime).toBe(newest);
-					expect(activated.additionalExtensionPaths).toEqual([]);
+				if (attempts <= 6) {
+					if (attempts > 3) retryStates.push((await getJbcentralStatus()).state);
+					const before = invalidations;
+					writeFileSync(artifactPath, syntheticExtension(`superseded-${attempts}`));
+					await waitFor(() => stopping || invalidations > before);
+					return stale;
 				}
-				expect(maxPreparing).toBe(1);
+				if (!recoveryStarted) {
+					recoveryStarted = true;
+					await releaseRecovery.promise;
+					return stale;
+				}
+				return newest;
 			} finally {
-				stopping = true;
-				releaseRecovery.resolve();
-				await resetJbcentralStateForTests();
-				activation.mockRestore();
+				preparing -= 1;
 			}
-		},
-	);
-	test(
-		"an explicit retry replaces load-failed with configuring until its candidate settles",
-		async () => {
-			configurePiRuntimeFactory(async () => {
-				throw new Error("synthetic-private-plain-runtime-diagnostic");
-			});
-			expect(await disconnectJbcentral()).toEqual({
-				outcome: "failed",
-				reason: "candidate-failed",
-			});
-			expect((await getJbcentralStatus()).state).toBe("load-failed");
+		});
 
-			const candidate = await emptyRuntime();
-			const release = Promise.withResolvers<void>();
-			let started = false;
-			configurePiRuntimeFactory(async () => {
-				started = true;
-				await release.promise;
-				return candidate;
+		try {
+			const request = disconnectJbcentral();
+			let result: Awaited<typeof request> | undefined;
+			void request.then((value) => {
+				result = value;
 			});
-			try {
-				const retry = disconnectJbcentral();
-				await waitFor(() => started);
-				expect(await getJbcentralStatus()).toEqual({
-					state: "configuring",
-					action: "disconnect",
-				});
-				release.resolve();
-				expect(await retry).toEqual({ outcome: "applied" });
-				expect((await getJbcentralStatus()).state).toBe("supported");
-			} finally {
-				release.resolve();
-				await resetJbcentralStateForTests();
+			await waitFor(() => result !== undefined);
+			expect(result).toEqual({ outcome: "failed", reason: "candidate-failed" });
+			expect(attempts).toBe(3);
+			expect(await getPiRuntimeGeneration()).toBe(current);
+			expect(activation).not.toHaveBeenCalled();
+			expect(await getJbcentralStatus()).toMatchObject({
+				state: "load-failed",
+				configured: true,
+			});
+
+			await waitFor(() => recoveryStarted);
+			expect(attempts).toBe(7);
+			expect(retryStates).toEqual(["load-failed", "load-failed", "load-failed"]);
+			expect(await getJbcentralStatus()).toMatchObject({
+				state: "load-failed",
+				configured: true,
+			});
+			const beforeRemoval = invalidations;
+			rmSync(artifactPath);
+			await waitFor(() => invalidations > beforeRemoval);
+			expect(await getJbcentralStatus()).toMatchObject({
+				state: "load-failed",
+				configured: false,
+			});
+			expect(activation).not.toHaveBeenCalled();
+
+			releaseRecovery.resolve();
+			await pollStatus("supported");
+			const generation = await getPiRuntimeGeneration();
+			expect(generation.runtime).toBe(newest);
+			expect(generation.additionalExtensionPaths).toEqual([]);
+			expect(activation).toHaveBeenCalled();
+			for (const [activated] of activation.mock.calls) {
+				expect(activated.runtime).toBe(newest);
+				expect(activated.additionalExtensionPaths).toEqual([]);
 			}
-		},
-	);
+			expect(maxPreparing).toBe(1);
+		} finally {
+			stopping = true;
+			releaseRecovery.resolve();
+			await resetJbcentralStateForTests();
+			activation.mockRestore();
+		}
+	});
+	test("an explicit retry replaces load-failed with configuring until its candidate settles", async () => {
+		configurePiRuntimeFactory(async () => {
+			throw new Error("synthetic-private-plain-runtime-diagnostic");
+		});
+		expect(await disconnectJbcentral()).toEqual({
+			outcome: "failed",
+			reason: "candidate-failed",
+		});
+		expect((await getJbcentralStatus()).state).toBe("load-failed");
+
+		const candidate = await emptyRuntime();
+		const release = Promise.withResolvers<void>();
+		let started = false;
+		configurePiRuntimeFactory(async () => {
+			started = true;
+			await release.promise;
+			return candidate;
+		});
+		try {
+			const retry = disconnectJbcentral();
+			await waitFor(() => started);
+			expect(await getJbcentralStatus()).toEqual({
+				state: "configuring",
+				action: "disconnect",
+			});
+			release.resolve();
+			expect(await retry).toEqual({ outcome: "applied" });
+			expect((await getJbcentralStatus()).state).toBe("supported");
+		} finally {
+			release.resolve();
+			await resetJbcentralStateForTests();
+		}
+	});
 	test("retains the current runtime on candidate failure and Disconnect repairs it", async () => {
 		const current = await usePiRuntime((runtime) => runtime);
 		configurePiRuntimeFactory(async () => {
