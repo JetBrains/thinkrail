@@ -3,6 +3,7 @@ import {
 	type RepeatHintAction,
 	type RepeatMatch,
 	type RepeatPick,
+	type WsParams,
 } from "@thinkrail/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAppStore } from "@/store";
@@ -42,11 +43,19 @@ export function mayRepeat(text: string): boolean {
 const shownOnce = new Set<string>();
 const dismissedBy = new Map<string, Set<string>>();
 
-function report(action: RepeatHintAction, fingerprint?: string): void {
-	void getTransport()
-		.request("repeatHint.report", { action, ...(fingerprint ? { fingerprint } : {}) })
-		.catch(() => {});
+/** The hook's two host calls, injectable so its lifecycle is testable without a socket. */
+export interface RepeatHintWire {
+	check: (params: WsParams<"history.repeat">) => Promise<{ match: RepeatMatch | null }>;
+	report: (action: RepeatHintAction, fingerprint?: string) => void;
 }
+
+const WIRE: RepeatHintWire = {
+	check: (params) => getTransport().request("history.repeat", params),
+	report: (action, fingerprint) =>
+		void getTransport()
+			.request("repeatHint.report", { action, ...(fingerprint ? { fingerprint } : {}) })
+			.catch(() => {}),
+};
 
 const keepSent = (previous: Shown | null) => (previous?.sent ? previous : null);
 
@@ -77,17 +86,50 @@ export function useRepeatHint({
 	draft,
 	location,
 	lastSent,
+	wire = WIRE,
 }: {
 	enabled: boolean;
 	draft: string;
 	location: RepeatHintLocation;
 	lastSent: SentPrompt | null;
+	wire?: RepeatHintWire;
 }): RepeatHintState {
 	const { sessionId, workspaceId, projectId } = location;
 	const key = sessionId ?? workspaceId ?? projectId ?? "";
 	const [shown, setShown] = useState<Shown | null>(null);
 	const [savedMessage, setSavedMessage] = useState<string | null>(null);
 	const seq = useRef(0);
+
+	// Must run before the draft effect: a send clears the draft in the same render.
+	const sentSeq = lastSent?.seq;
+	const sentText = lastSent?.text;
+	useEffect(() => {
+		if (sentSeq === undefined || sentText === undefined) return;
+		setSavedMessage(null);
+		setShown((previous) =>
+			previous && normalized(previous.text) === normalized(sentText)
+				? { ...previous, sent: true }
+				: null,
+		);
+		if (!enabled || !mayRepeat(sentText)) return;
+		let current = true;
+		wire
+			.check({
+				text: sentText,
+				...(sessionId ? { sessionId } : {}),
+				...(workspaceId ? { workspaceId } : projectId ? { projectId } : {}),
+			})
+			.then(({ match }) => {
+				if (!current || !match || dismissedBy.get(key)?.has(match.fingerprint)) return;
+				setShown((previous) =>
+					previous && !previous.sent ? previous : { match, text: sentText, sent: true },
+				);
+			})
+			.catch(() => {});
+		return () => {
+			current = false;
+		};
+	}, [sentSeq, sentText, enabled, sessionId, workspaceId, projectId, key, wire]);
 
 	useEffect(() => {
 		const request = ++seq.current;
@@ -96,8 +138,8 @@ export function useRepeatHint({
 			return;
 		}
 		const timer = setTimeout(() => {
-			getTransport()
-				.request("history.repeat", {
+			wire
+				.check({
 					text: draft,
 					...(sessionId ? { sessionId } : {}),
 					...(workspaceId ? { workspaceId } : projectId ? { projectId } : {}),
@@ -112,19 +154,7 @@ export function useRepeatHint({
 				.catch(() => {});
 		}, REPEAT_CHECK_DELAY_MS);
 		return () => clearTimeout(timer);
-	}, [enabled, draft, sessionId, workspaceId, projectId, key]);
-
-	const sentSeq = lastSent?.seq;
-	const sentText = lastSent?.text;
-	useEffect(() => {
-		if (sentSeq === undefined || sentText === undefined) return;
-		setSavedMessage(null);
-		setShown((previous) =>
-			previous && normalized(previous.text) === normalized(sentText)
-				? { ...previous, sent: true }
-				: null,
-		);
-	}, [sentSeq, sentText]);
+	}, [enabled, draft, sessionId, workspaceId, projectId, key, wire]);
 
 	const fingerprint = shown?.match.fingerprint;
 	useEffect(() => {
@@ -132,8 +162,8 @@ export function useRepeatHint({
 		const id = `${key}:${fingerprint}`;
 		if (shownOnce.has(id)) return;
 		shownOnce.add(id);
-		report("shown");
-	}, [key, fingerprint]);
+		wire.report("shown");
+	}, [key, fingerprint, wire]);
 
 	const forget = useCallback(() => {
 		if (!fingerprint) return;
@@ -146,22 +176,22 @@ export function useRepeatHint({
 	const dismiss = useCallback(() => {
 		setSavedMessage(null);
 		if (!fingerprint) return;
-		report("dismissed");
+		wire.report("dismissed");
 		forget();
-	}, [fingerprint, forget]);
+	}, [fingerprint, forget, wire]);
 
 	const never = useCallback(() => {
-		report("never", fingerprint);
+		wire.report("never", fingerprint);
 		forget();
-	}, [fingerprint, forget]);
+	}, [fingerprint, forget, wire]);
 
 	const saved = useCallback(
 		(action: RepeatPick, message: string) => {
-			report(action, fingerprint);
+			wire.report(action, fingerprint);
 			forget();
 			setSavedMessage(message);
 		},
-		[fingerprint, forget],
+		[fingerprint, forget, wire],
 	);
 
 	const view: RepeatHintView | null =

@@ -435,6 +435,7 @@
 	"chat.templateEditor.invalidName": "Nazwa nie może być pusta, zaczynać się od „.” ani zawierać „/”, „\\”, „:” lub bajtu null.",
 	"chat.templateEditor.name": "Nazwa",
 	"chat.templateEditor.namePlaceholder": "standup",
+	"chat.templateEditor.nameTaken": "Szablon o nazwie {{name}} już tu istnieje. Wybierz inną nazwę.",
 	"chat.templateEditor.newTitle": "Nowy szablon",
 	"chat.templateEditor.projectNeedsWorkspace": "Najpierw otwórz obszar roboczy — szablon projektu go wymaga.",
 	"chat.templateEditor.projectScopeHint": "Otwórz obszar roboczy, aby zapisać szablon projektu.",

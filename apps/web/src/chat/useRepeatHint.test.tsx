@@ -1,0 +1,167 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import type { RepeatHintAction, RepeatMatch } from "@thinkrail/contracts";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import {
+	REPEAT_CHECK_DELAY_MS,
+	type RepeatHintState,
+	type RepeatHintWire,
+	type SentPrompt,
+	useRepeatHint,
+} from "./useRepeatHint";
+
+type ReactGlobals = { IS_REACT_ACT_ENVIRONMENT?: boolean | undefined; window?: unknown };
+const globals = globalThis as ReactGlobals;
+const saved = { act: globals.IS_REACT_ACT_ENVIRONMENT, window: globals.window };
+
+beforeAll(() => {
+	globals.IS_REACT_ACT_ENVIRONMENT = true;
+	globals.window = {
+		event: undefined,
+		HTMLIFrameElement: class {},
+		document: { activeElement: null },
+	};
+});
+afterAll(() => {
+	globals.IS_REACT_ACT_ENVIRONMENT = saved.act;
+	globals.window = saved.window;
+});
+
+function headlessRoot() {
+	const noop = () => {};
+	return createRoot({
+		nodeType: 1,
+		nodeName: "DIV",
+		tagName: "DIV",
+		namespaceURI: "http://www.w3.org/1999/xhtml",
+		textContent: "",
+		addEventListener: noop,
+		removeEventListener: noop,
+		ownerDocument: { nodeType: 9, addEventListener: noop, removeEventListener: noop },
+	} as unknown as Element);
+}
+
+const TEXT =
+	"We need to review carefully PR. Check it, name workspace/chat related to the PR title. https://x.dev/pull/1";
+
+const MATCH: RepeatMatch = {
+	fingerprint: "rfp",
+	sessions: 4,
+	since: 0,
+	pick: "skill",
+	variables: ["https://x.dev/pull/1"],
+	drafts: {
+		name: "review-pr",
+		description: "d",
+		skillBody: "b",
+		templateBody: "t",
+		argumentHint: "<url>",
+		rule: "r",
+	},
+};
+
+function fakeWire() {
+	const reports: [RepeatHintAction, string | undefined][] = [];
+	const checks: string[] = [];
+	const wire: RepeatHintWire = {
+		check: async ({ text }) => {
+			checks.push(text);
+			return { match: text === TEXT ? MATCH : null };
+		},
+		report: (action, fingerprint) => reports.push([action, fingerprint]),
+	};
+	return { wire, reports, checks };
+}
+
+const wait = (ms: number) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+
+function mount(sessionId: string, wire: RepeatHintWire) {
+	let state: RepeatHintState | null = null;
+	function Probe({ draft, lastSent }: { draft: string; lastSent: SentPrompt | null }) {
+		state = useRepeatHint({ enabled: true, draft, location: { sessionId }, lastSent, wire });
+		return null;
+	}
+	const root = headlessRoot();
+	return {
+		render: (draft: string, lastSent: SentPrompt | null = null) =>
+			act(async () => root.render(<Probe draft={draft} lastSent={lastSent} />)),
+		get: () => state as RepeatHintState | null,
+		unmount: () => act(async () => root.unmount()),
+	};
+}
+
+test("a match shown while drafting stays, marked sent, when the send clears the draft in the same render", async () => {
+	const { wire, reports } = fakeWire();
+	const hook = mount("chat-a", wire);
+	await hook.render(TEXT);
+	await wait(REPEAT_CHECK_DELAY_MS + 50);
+	expect(hook.get()?.view).toEqual({ kind: "match", match: MATCH, sent: false });
+	await hook.render("", { text: TEXT, seq: 1 });
+	await wait(20);
+	expect(hook.get()?.view).toEqual({ kind: "match", match: MATCH, sent: true });
+	expect(reports).toEqual([["shown", undefined]]);
+	await hook.render("", { text: "something else entirely, a new prompt here", seq: 2 });
+	await wait(20);
+	expect(hook.get()?.view).toBeNull();
+	await hook.unmount();
+});
+
+test("pasting and sending before the pause still shows the hint for the sent text", async () => {
+	const { wire } = fakeWire();
+	const hook = mount("chat-b", wire);
+	await hook.render(TEXT);
+	await hook.render("", { text: TEXT, seq: 1 });
+	await wait(REPEAT_CHECK_DELAY_MS + 50);
+	expect(hook.get()?.view).toEqual({ kind: "match", match: MATCH, sent: true });
+	await hook.unmount();
+});
+
+test("dismiss hides the text for this chat and reports it; never reports the fingerprint", async () => {
+	const { wire, reports } = fakeWire();
+	const hook = mount("chat-c", wire);
+	await hook.render(TEXT);
+	await wait(REPEAT_CHECK_DELAY_MS + 50);
+	await act(async () => hook.get()?.dismiss());
+	expect(hook.get()?.view).toBeNull();
+	await hook.render(`${TEXT} `);
+	await hook.render(TEXT);
+	await wait(REPEAT_CHECK_DELAY_MS + 50);
+	expect(hook.get()?.view).toBeNull();
+	expect(reports.map(([action]) => action)).toEqual(["shown", "dismissed"]);
+	await hook.unmount();
+
+	const other = mount("chat-d", wire);
+	await other.render(TEXT);
+	await wait(REPEAT_CHECK_DELAY_MS + 50);
+	await act(async () => other.get()?.never());
+	expect(reports.at(-1)).toEqual(["never", "rfp"]);
+	await other.unmount();
+});
+
+test("a saved confirmation replaces the strip until the next send", async () => {
+	const { wire, reports } = fakeWire();
+	const hook = mount("chat-e", wire);
+	await hook.render(TEXT);
+	await wait(REPEAT_CHECK_DELAY_MS + 50);
+	await act(async () => hook.get()?.saved("skill", "Saved."));
+	expect(hook.get()?.view).toEqual({ kind: "saved", message: "Saved." });
+	expect(reports.at(-1)).toEqual(["skill", "rfp"]);
+	await hook.render("/skill:review-pr https://x.dev/pull/1");
+	await wait(REPEAT_CHECK_DELAY_MS + 50);
+	expect(hook.get()?.view).toEqual({ kind: "saved", message: "Saved." });
+	await hook.render("", { text: "/skill:review-pr https://x.dev/pull/1", seq: 1 });
+	await wait(20);
+	expect(hook.get()?.view).toBeNull();
+	await hook.unmount();
+});
+
+test("short drafts, URLs and slash commands never reach the host", async () => {
+	const { wire, checks } = fakeWire();
+	const hook = mount("chat-f", wire);
+	for (const draft of ["continue", "https://x.dev/pull/1", "/review-pr https://x.dev/pull/1"]) {
+		await hook.render(draft);
+		await wait(REPEAT_CHECK_DELAY_MS + 20);
+	}
+	expect(checks).toEqual([]);
+	await hook.unmount();
+});

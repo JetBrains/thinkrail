@@ -45,6 +45,7 @@ export function TemplateEditorDialog({
 	initial,
 	sessionId,
 	targetDirs,
+	existing,
 	onSaved,
 }: {
 	open: boolean;
@@ -59,6 +60,8 @@ export function TemplateEditorDialog({
 	sessionId?: string;
 	/** When given, the dialog shows the file the save will write. */
 	targetDirs?: AuthoringTargets["templates"];
+	/** Templates a new one must not silently replace (`template.save` overwrites by scope and name). */
+	existing?: readonly TemplateInfo[];
 	onSaved?: (saved: SavedTemplate) => void;
 }) {
 	const t = useT();
@@ -125,6 +128,10 @@ export function TemplateEditorDialog({
 		}
 		if (scope === "project" && !workspaceId) {
 			setError(t("chat.templateEditor.projectNeedsWorkspace"));
+			return;
+		}
+		if (!template && existing?.some((info) => info.name === finalName && info.scope === scope)) {
+			setError(t("chat.templateEditor.nameTaken", { name: finalName }));
 			return;
 		}
 		setSaving(true);

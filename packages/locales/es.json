@@ -421,6 +421,7 @@
 	"chat.templateEditor.invalidName": "El nombre no puede estar vacío, empezar por \".\", contener \"/\", \"\\\", \":\" ni un byte nulo, ni ser un nombre de dispositivo de Windows como CON, NUL o COM1.",
 	"chat.templateEditor.name": "Nombre",
 	"chat.templateEditor.namePlaceholder": "reunión",
+	"chat.templateEditor.nameTaken": "Ya existe una plantilla llamada {{name}} aquí. Elige otro nombre.",
 	"chat.templateEditor.newTitle": "Nueva plantilla",
 	"chat.templateEditor.projectNeedsWorkspace": "Abre un espacio de trabajo primero — una plantilla con ámbito de proyecto lo necesita.",
 	"chat.templateEditor.projectScopeHint": "Abre un espacio de trabajo para guardar una plantilla con ámbito de proyecto.",

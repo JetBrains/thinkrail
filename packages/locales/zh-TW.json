@@ -393,6 +393,7 @@
 	"chat.templateEditor.invalidName": "名稱不得留空、以 \".\" 開頭，或包含 \"/\"、\"\\\"、\":\" 或空值位元組。",
 	"chat.templateEditor.name": "名稱",
 	"chat.templateEditor.namePlaceholder": "standup",
+	"chat.templateEditor.nameTaken": "此處已有名為 {{name}} 的範本。請換一個名稱。",
 	"chat.templateEditor.newTitle": "新增範本",
 	"chat.templateEditor.projectNeedsWorkspace": "請先開啟工作區 — 專案範圍的範本需要工作區。",
 	"chat.templateEditor.projectScopeHint": "開啟工作區以儲存專案範圍的範本。",

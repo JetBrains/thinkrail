@@ -404,6 +404,7 @@
 	"chat.templateEditor.invalidName": "名称不能为空、以 \".\" 开头、包含 \"/\"、\"\\\"、\":\" 或空字符，也不能使用 Windows 保留设备名称（如 CON、NUL、COM1）。",
 	"chat.templateEditor.name": "名称",
 	"chat.templateEditor.namePlaceholder": "standup",
+	"chat.templateEditor.nameTaken": "此处已存在名为 {{name}} 的模板。请换一个名称。",
 	"chat.templateEditor.newTitle": "新建模板",
 	"chat.templateEditor.projectNeedsWorkspace": "请先打开一个工作区，项目范围内的模板需要依托它。",
 	"chat.templateEditor.projectScopeHint": "请打开一个工作区以保存项目范围内的模板。",

@@ -2150,7 +2150,9 @@ it delays or blocks a send, and a first-ever prompt cannot match (the rule needs
   (`mayRepeat`: not a `/command`, six letter-words once slash-bearing tokens such as URLs and paths are
   removed — a cheap filter, the host's rule decides) is sent to `history.repeat`; only the newest answer
   counts. A match stays after its own text is sent (`lastSent`, same normalized text) and goes on act, ✕,
-  or the next send; a draft that stops matching drops a draft-time match, not a sent one.
+  or the next send; a draft that stops matching drops a draft-time match, not a sent one. A send also
+  checks its own text, so a paste sent before the pause still gets the hint once. The send effect runs
+  before the draft effect: the composer clears the draft in the same render as the send.
 - **Offer:** "You've sent this in N other sessions since <date>." plus the pick's pitch; the pick's button
   is primary, the other two outcomes follow in the fixed order skill → template → rule, then "Don't suggest
   for this text". ✕ hides that text for this chat (`dismissed`), "Don't suggest" mutes it host-side
@@ -2159,7 +2161,9 @@ it delays or blocks a send, and a first-ever prompt cannot match (the rule needs
 - **Saves** (`RepeatHintSlot`): each outcome opens an editor prefilled with the host's drafts and showing
   the exact file (`authoring.targets`): `SkillEditorDialog` (name under pi's rule, All my projects /
   This project, description, instructions; `skill.create`, never overwrites), the shared
-  `TemplateEditorDialog` (`initial` draft, `targetDirs`, `sessionId`, `onSaved`), `RuleEditorDialog`
+  `TemplateEditorDialog` (`initial` draft, `targetDirs`, `sessionId`, `onSaved`, and `existing` —
+  the `template.list` rows a new template may not replace, since `template.save` overwrites by scope and
+  name), `RuleEditorDialog`
   (This project / Personal, the rule, the file's last lines and the appended line; `rule.append`). Project
   targets exist only with a workspace. Every save sends the chat's `sessionId`, so the chat reloads its
   resources; on `reloaded` `ChatView` refetches `session.getCommands`.
