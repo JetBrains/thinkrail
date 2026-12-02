@@ -27,7 +27,7 @@ import {
 	preparePiRuntimeGeneration,
 } from "../agent";
 
-const REBUILD_DEBOUNCE_MS = 75;
+const REBUILD_COALESCE_MS = 75;
 const MAX_REBUILD_ATTEMPTS = 3;
 
 const STATUS_TTL_MS = JBCENTRAL_STATUS_TTL_MS;
@@ -284,7 +284,7 @@ function requestRuntimeRebuild(action?: JbcentralAction): Promise<RebuildResult>
 	const sequence = ++requestedSequence;
 	latestRequestAction = action;
 	if (action) loadFailure = null;
-	if (!pending) rebuildDeadline = Date.now() + REBUILD_DEBOUNCE_MS;
+	if (!pending) rebuildDeadline = Date.now() + REBUILD_COALESCE_MS;
 	publishChanged();
 	scheduleRebuildDrain();
 	return waitForRebuild(sequence);

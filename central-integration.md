@@ -86,15 +86,12 @@ Two facts the lifecycle table encodes that no single module states:
    platform event classification and replacement-recovery mechanics belong only to [[module-shared]].
 2. **Every path into `configuring` has a bounded exit.** Actions are bounded by adapter timeouts; an
    outstanding rebuild exits when the drain settles. The wire state carries no deadline of its own.
-3. **The rebuild drain settles requested state independently of inbound event rate.** Auth bounds both
-   the coalescing delay and the number of candidate preparations in one unsettled batch. A candidate may
-   activate only while its sequence is still newest; exhausting the preparation budget fails the latest
-   requested sequence and settles its waiters while retaining the last-good runtime, then schedules a fresh
-   bounded batch. Automatic retries keep that failure visible until a candidate applies, so another
-   invalidation cannot turn a terminal failure back into an indefinite spinner. When events stop, the next
-   candidate can apply the latest state without requiring another file event.
-   This bounds the drain's own waiting and retries, not arbitrary time spent inside a runtime factory;
-   candidate-loading bounds remain owned by [[submodule-server-agent]].
+3. **The rebuild drain settles requested state independently of inbound event rate.** Waiters settle in
+   bounded time however fast invalidations arrive, a stale candidate never activates, a terminal failure
+   stays visible instead of turning back into a spinner, and the latest state applies once events stop
+   without another file event. The coalescing window and preparation budget that provide this are
+   [[submodule-server-auth]]'s. This bounds the drain's own waiting and retries, not time spent inside a
+   runtime factory; candidate-loading bounds remain owned by [[submodule-server-agent]].
 
 **Post-mortem.** With the artifact directory absent, the watcher fell back to `pi`'s state directory and
 turned unrelated state writes into rebuild requests. The drain's quiet-window assumption kept

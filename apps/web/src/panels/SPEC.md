@@ -1137,9 +1137,10 @@ a project picker, the prompt hero, and the reused
   launched confirmation says so and names Refresh as the next step, since Connect is not on screen yet. The
   *reactive* guidance survives for the case the probe cannot see: credentials present, action refused
   anyway —, sign-in required (launch Central sign-in +
-  Retry), ready (Connect), configuring (a Central action or watched candidate rebuild is in flight),
-  connected (the current runtime for new work applied Central; Disconnect), load-failed (the last runtime or
-  boot-time plain fallback remains usable; Retry or Disconnect), and generic action error (Retry/Recheck).
+  Retry), ready (Connect), configuring (a Central action, or a watched candidate rebuild while no failure
+  is retained, is in flight), connected (the current runtime for new work applied Central; Disconnect),
+  load-failed (the last runtime or boot-time plain fallback remains usable; Retry or Disconnect, also while
+  an automatic retry runs), and generic action error (Retry/Recheck).
   There is no restart prompt, affected-chat list, blocked state, or recovery mode. Existing live chats may
   retain an older runtime—including Central after Disconnect—and the card says its state applies to new chats.
   Update/connect/disconnect state is host-authoritative and shared across clients; every mutation re-reads
