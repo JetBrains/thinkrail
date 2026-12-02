@@ -2152,7 +2152,9 @@ it delays or blocks a send, and a first-ever prompt cannot match (the rule needs
   counts. A match stays after its own text is sent (`lastSent`, same normalized text) and goes on act, ✕,
   or the next send; a draft that stops matching drops a draft-time match, not a sent one. A send also
   checks its own text, so a paste sent before the pause still gets the hint once. The send effect runs
-  before the draft effect: the composer clears the draft in the same render as the send.
+  before the draft effect: the composer clears the draft in the same render as the send, and is keyed
+  on the send alone (`useEffectEvent`), so a settings or location change never re-checks an old send.
+  Turning `repeatHints` off hides and drops any hint at once, a sent one included.
 - **Offer:** "You've sent this in N other sessions since <date>." plus the pick's pitch; the pick's button
   is primary, the other two outcomes follow in the fixed order skill → template → rule, then "Don't suggest
   for this text". ✕ hides that text for this chat (`dismissed`), "Don't suggest" mutes it host-side

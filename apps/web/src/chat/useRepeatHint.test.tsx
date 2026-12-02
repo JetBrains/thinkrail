@@ -165,3 +165,35 @@ test("short drafts, URLs and slash commands never reach the host", async () => {
 	expect(checks).toEqual([]);
 	await hook.unmount();
 });
+
+test("turning the setting off hides even a sent hint, and turning it on does not re-check an old send", async () => {
+	const { wire, checks } = fakeWire();
+	let state: RepeatHintState | null = null;
+	function Probe({ enabled, lastSent }: { enabled: boolean; lastSent: SentPrompt | null }) {
+		state = useRepeatHint({
+			enabled,
+			draft: "",
+			location: { sessionId: "chat-g" },
+			lastSent,
+			wire,
+		});
+		return null;
+	}
+	const root = headlessRoot();
+	const sent = { text: TEXT, seq: 1 };
+	await act(async () => root.render(<Probe enabled lastSent={sent} />));
+	await wait(20);
+	expect((state as RepeatHintState | null)?.view).toEqual({
+		kind: "match",
+		match: MATCH,
+		sent: true,
+	});
+	await act(async () => root.render(<Probe enabled={false} lastSent={sent} />));
+	expect((state as RepeatHintState | null)?.view).toBeNull();
+	const before = checks.length;
+	await act(async () => root.render(<Probe enabled lastSent={sent} />));
+	await wait(20);
+	expect(checks.length).toBe(before);
+	expect((state as RepeatHintState | null)?.view).toBeNull();
+	await act(async () => root.unmount());
+});

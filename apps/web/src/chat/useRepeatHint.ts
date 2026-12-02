@@ -5,7 +5,7 @@ import {
 	type RepeatPick,
 	type WsParams,
 } from "@thinkrail/contracts";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useAppStore } from "@/store";
 import { getTransport } from "@/transport";
 import type { RepeatHintView } from "./RepeatHint";
@@ -100,40 +100,46 @@ export function useRepeatHint({
 	const [savedMessage, setSavedMessage] = useState<string | null>(null);
 	const seq = useRef(0);
 
-	// Must run before the draft effect: a send clears the draft in the same render.
-	const sentSeq = lastSent?.seq;
-	const sentText = lastSent?.text;
-	useEffect(() => {
-		if (sentSeq === undefined || sentText === undefined) return;
+	const sentRequest = useRef(0);
+	const checkSent = useEffectEvent((text: string) => {
+		const request = ++sentRequest.current;
 		setSavedMessage(null);
 		setShown((previous) =>
-			previous && normalized(previous.text) === normalized(sentText)
+			previous && normalized(previous.text) === normalized(text)
 				? { ...previous, sent: true }
 				: null,
 		);
-		if (!enabled || !mayRepeat(sentText)) return;
-		let current = true;
+		if (!enabled || !mayRepeat(text)) return;
 		wire
 			.check({
-				text: sentText,
+				text,
 				...(sessionId ? { sessionId } : {}),
 				...(workspaceId ? { workspaceId } : projectId ? { projectId } : {}),
 			})
 			.then(({ match }) => {
-				if (!current || !match || dismissedBy.get(key)?.has(match.fingerprint)) return;
+				if (request !== sentRequest.current) return;
+				if (!match || dismissedBy.get(key)?.has(match.fingerprint)) return;
 				setShown((previous) =>
-					previous && !previous.sent ? previous : { match, text: sentText, sent: true },
+					previous && !previous.sent ? previous : { match, text, sent: true },
 				);
 			})
 			.catch(() => {});
-		return () => {
-			current = false;
-		};
-	}, [sentSeq, sentText, enabled, sessionId, workspaceId, projectId, key, wire]);
+	});
+
+	// Must run before the draft effect: a send clears the draft in the same render.
+	const sentSeq = lastSent?.seq;
+	const sentText = lastSent?.text;
+	useEffect(() => {
+		if (sentSeq !== undefined && sentText !== undefined) checkSent(sentText);
+	}, [sentSeq]);
 
 	useEffect(() => {
 		const request = ++seq.current;
-		if (!enabled || !mayRepeat(draft)) {
+		if (!enabled) {
+			setShown(null);
+			return;
+		}
+		if (!mayRepeat(draft)) {
 			setShown(keepSent);
 			return;
 		}
@@ -194,8 +200,9 @@ export function useRepeatHint({
 		[fingerprint, forget, wire],
 	);
 
-	const view: RepeatHintView | null =
-		savedMessage !== null
+	const view: RepeatHintView | null = !enabled
+		? null
+		: savedMessage !== null
 			? { kind: "saved", message: savedMessage }
 			: shown
 				? { kind: "match", match: shown.match, sent: shown.sent }
