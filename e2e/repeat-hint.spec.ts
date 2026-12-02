@@ -126,10 +126,8 @@ test("a repeated PR-review prompt becomes a skill and the composer gets its comm
 	);
 	const saved = page.getByTestId("repeat-hint-saved");
 	await expect(saved).toBeVisible();
-	const commandInComposer = (await input.inputValue()) === `/skill:reviewing-a-pr ${URL_624}`;
-	if (commandInComposer)
-		await expect(saved).toContainText("/skill:reviewing-a-pr is in the message box");
-	else await expect(saved).toContainText("Use /skill:reviewing-a-pr next time");
+	await expect(input).toHaveValue(`/skill:reviewing-a-pr ${URL_624}`);
+	await expect(saved).toContainText("/skill:reviewing-a-pr is in the message box");
 	await shot(page, SHOTS, "3-skill-saved");
 
 	await input.fill(`${PR_REVIEW} https://github.com/acme/app/pull/700`);
@@ -163,9 +161,8 @@ test("the same prompt can be saved as a template with the URL as its slot", asyn
 	);
 	const saved = page.getByTestId("repeat-hint-saved");
 	await expect(saved).toBeVisible();
-	if ((await input.inputValue()) === `/review-pr ${URL_624}`)
-		await expect(saved).toContainText("/review-pr is in the message box");
-	else await expect(saved).toContainText("Use /review-pr next time");
+	await expect(input).toHaveValue(`/review-pr ${URL_624}`);
+	await expect(saved).toContainText("/review-pr is in the message box");
 	await shot(page, SHOTS, "5-template-saved");
 });
 
@@ -252,4 +249,34 @@ test("the New workspace dialog offers the hint under its prompt and saves a pers
 		true,
 	);
 	await expect(dialog.getByTestId("repeat-hint-saved")).toBeVisible();
+});
+
+test("a failed target read shows in the skill and rule editors instead of a silently disabled Save", async ({
+	page,
+}) => {
+	await page.routeWebSocket(/\/ws(\?|$)/, (route) => {
+		const server = route.connectToServer();
+		route.onMessage((message) => {
+			const frame = JSON.parse(message.toString()) as { id?: string; method?: string };
+			if (frame.method === "authoring.targets" && frame.id) {
+				route.send(JSON.stringify({ id: frame.id, ok: false, error: "targets unavailable" }));
+				return;
+			}
+			server.send(message);
+		});
+		server.onMessage((message) => route.send(message));
+	});
+	await openFixtureProject(page);
+	seedRepeats((at) => `${PR_REVIEW} https://github.com/acme/app/pull/${600 + at}`);
+	await setRepeatHints(page, true);
+	await page.getByTestId("add-workspace").first().click();
+	const dialog = page.getByTestId("new-workspace-dialog");
+	await page.getByTestId("ws-prompt").fill(`${PR_REVIEW} ${URL_624}`);
+	await dialog.getByTestId("repeat-hint-skill").click();
+	await expect(page.getByTestId("skill-error")).toContainText("targets unavailable");
+	await expect(page.getByTestId("skill-save")).toBeDisabled();
+	await page.getByTestId("skill-cancel").click();
+	await dialog.getByTestId("repeat-hint-rule").click();
+	await expect(page.getByTestId("rule-error")).toContainText("targets unavailable");
+	await expect(page.getByTestId("rule-save")).toBeDisabled();
 });

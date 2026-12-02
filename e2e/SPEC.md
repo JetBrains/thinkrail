@@ -174,9 +174,11 @@ URL draft shows nothing; the PR-review text gets the skill pick, its editor show
 `~/.agents/skills/<name>/SKILL.md`, and the saved file is asserted byte for byte; the template save puts
 the URL into `$1`; a rule-like text appends to the personal `AGENTS.md` (the worktree's stays untouched);
 "Don't suggest" persists hashes only; a paste sent at once still shows the after-send hint; the New
-workspace dialog offers personal targets only and puts the command into its prompt. Whether the chat's
-composer gets the command depends on its session reloading (no provider is configured), so that test
-accepts either confirmation. Each test removes the skills, templates, `AGENTS.md` and
+workspace dialog offers personal targets only and puts the command into its prompt. In the chat the
+command reaches the composer only after the idle session reloaded, so the skill and template tests
+assert it there — a reload that failed would leave the composer untouched. A routed socket that fails
+`authoring.targets` proves the skill and rule editors name the failure instead of only disabling Save.
+Each test removes the skills, templates, `AGENTS.md` and
 `repeat-hints.json` it may have written and switches the setting back off. Its PNGs under
 `e2e/screenshots/repeat-hint/` are review evidence.
 

@@ -197,3 +197,28 @@ test("turning the setting off hides even a sent hint, and turning it on does not
 	expect((state as RepeatHintState | null)?.view).toBeNull();
 	await act(async () => root.unmount());
 });
+
+test("switching the setting off also drops a saved confirmation", async () => {
+	const { wire } = fakeWire();
+	let state: RepeatHintState | null = null;
+	function Probe({ enabled }: { enabled: boolean }) {
+		state = useRepeatHint({
+			enabled,
+			draft: TEXT,
+			location: { sessionId: "chat-h" },
+			lastSent: null,
+			wire,
+		});
+		return null;
+	}
+	const read = () => state as RepeatHintState | null;
+	const root = headlessRoot();
+	await act(async () => root.render(<Probe enabled />));
+	await wait(REPEAT_CHECK_DELAY_MS + 50);
+	await act(async () => read()?.saved("template", "Saved."));
+	expect(read()?.view).toEqual({ kind: "saved", message: "Saved." });
+	await act(async () => root.render(<Probe enabled={false} />));
+	await act(async () => root.render(<Probe enabled />));
+	expect(read()?.view).toBeNull();
+	await act(async () => root.unmount());
+});
