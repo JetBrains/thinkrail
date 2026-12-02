@@ -234,7 +234,11 @@ post-export secret check, redaction, and the provenance of every figure it repor
 - **Never stalls or fails on input.** Indexing, and the cache's load and save, yield cooperatively, with
   no event-loop slice over about 8 ms beyond the parse of a single line (a multi-megabyte line is parsed
   in one piece). An unreadable or invalid file is skipped, never fatal, and a background refresh failure
-  goes to the embedder's `onError`.
+  goes to the embedder's `onError`. `sliceYielder`'s pause is a zero-delay timer, not `setImmediate`:
+  on Bun 1.4.3+ a continuation queued from an immediate can wait undrained until some timer fires
+  ([oven-sh/bun#46558](https://github.com/oven-sh/bun/issues/46558)), which hung aborted exports on
+  CI until the test timeout. The timer costs about 1 ms per pause, under 1/8 of an 8 ms slice. Return to
+  `setImmediate` only once a Bun release fixes that issue.
 - **An embedder can stop the work for good.** `SessionIndex`, `DigestStore`, `TraceStore` and
   `SearchJobs` take an optional `signal` (`AbortSignal`); once it aborts, the work stops at its next
   cooperative yield — `sliceYielder(sliceMs, clock, signal)` is due at once and its pause rejects with the
