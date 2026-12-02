@@ -219,6 +219,32 @@ absolute paths count only with `barePaths`, for the text of a clipboard that als
 (GTK 4 file managers put paths there); copied as plain text they stay text, since whoever copies a path
 usually wants the path. The desktop's clipboard read and the web's decision to consult it use this one rule.
 
+## Repeat hint (v138)
+
+`REPEAT_HINT_PROTOCOL_VERSION` (138) gates the repeat hint; the client shows neither the hint nor its
+Settings row against an older host. **`AppConfig.repeatHints`** (default `false`) switches it on.
+- **`history.repeat({ text, sessionId?, workspaceId? | projectId? })` → `{ match: RepeatMatch | null }`** —
+  `null` when the setting is off or nothing repeats ([[submodule-server-history]] owns the rule). A
+  **`RepeatMatch`** carries `fingerprint` (an opaque hash, never text), `sessions` (other sessions),
+  `since` (ms), `pick` (**`RepeatPick`**: `skill` | `template` | `rule`), `variables` (the draft's
+  variable parts, in order — the saved command's arguments) and **`RepeatDrafts`** (`name`,
+  `description`, `skillBody`, `templateBody`, `argumentHint`, `rule`).
+- **`authoring.targets({ workspaceId? })` → `AuthoringTargets`** — absolute skill roots
+  (`personal`, `project?`), template dirs (`global`, `project?`) and rule files (**`RuleTarget`**: `path`,
+  `exists`, `tail` — the last lines, for the append preview; `path` is the context file pi actually
+  loads from that directory, an `AGENTS.override.md` included — [[submodule-server-authoring]]).
+  `project` entries come only with a `workspaceId`: a project-scope save writes into that worktree,
+  so the New workspace dialog (a `projectId`, no worktree yet) offers personal targets only.
+- **`skill.create({ workspaceId?, sessionId?, scope, name, content })` → `{ path, reload }`** and
+  **`rule.append({ workspaceId?, sessionId?, scope, text })` → `{ path, reload }`**, with
+  **`AuthoringScope`** = `personal` | `project` and `reload` = `reloaded` | `deferred` | `none` (the
+  chat's resource reload; `none` without a `sessionId`). **`isValidSkillName`** is pi's skill-name rule,
+  shared so the editor checks what the host enforces. `template.save` gains the same optional
+  `sessionId` (its result is unchanged).
+- **`repeatHint.report({ action, fingerprint? })` → `Ack`** — **`RepeatHintAction`** = `shown` | `skill` |
+  `template` | `rule` | `dismissed` | `never`; `never` (with the fingerprint) is remembered host-side,
+  every action is one allow-listed analytics event ([[submodule-server-analytics]]).
+
 ## Contents
 
 - **piProtocol.ts** — `import type` re-exports from the pi package roots (type-only → erased at build):

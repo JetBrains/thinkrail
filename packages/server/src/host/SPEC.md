@@ -53,6 +53,21 @@ seeded by shared's `seedArtifactsDir`; it and `attachments/` must be real direct
 below the worktree root is `unwritable`) whose real path stays inside the worktree. A workspace write
 nudges `fsChanged`. Nothing cleans the folder: sent messages keep naming its files, and Artifacts shows them.
 
+## Repeat hint
+
+`repeatHint.ts` composes the hint's leaves ([[submodule-server-history]], [[submodule-server-authoring]],
+[[submodule-server-templates]]); the handlers resolve `workspaceId` → worktree or `projectId` → the
+project's checkout first. `history.repeat` answers `null` while `repeatHints` is off; otherwise it reads
+the index's `sessions()` (all of them), the muted entries (`repeat-hints.json`) and, as covered bodies,
+every template (global + that location) and every pi-native skill, then `findRepeat`. A match's hashed
+shingles stay in a small in-memory map keyed by fingerprint, so `repeatHint.report` can mute a text by
+similarity while only the fingerprint crosses the wire; `never` and the three saves mute (a host restart
+between match and report degrades to the exact fingerprint). Each report is one `repeat_hint` event.
+`skill.create`, `rule.append` and `template.save` with a `sessionId` end with agent's
+`requestSessionReload`, so the saved command expands in that chat (`deferred` while it works). The
+file is written first, so a reload that throws (a closed or unknown chat) is logged and answered as
+`none`, never as a failed save — a retry would otherwise hit "already exists".
+
 ## Boundary
 
 - **Owns:** `server.ts` (async `createServer` first asks auth to start Central artifact watching and publish

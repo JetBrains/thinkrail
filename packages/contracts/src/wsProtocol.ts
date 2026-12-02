@@ -3,6 +3,9 @@ import type {
 	AppConfig,
 	AppConfigUpdate,
 	AppSurvey,
+	AuthoredFile,
+	AuthoringScope,
+	AuthoringTargets,
 	BackgroundCommandCompletionDetails,
 	BackgroundCommandOutputResult,
 	BranchList,
@@ -61,6 +64,8 @@ import type {
 	PullRequestPage,
 	PullRequestSizeEntry,
 	PullRequestSummary,
+	RepeatHintAction,
+	RepeatMatch,
 	ResourceHistoryCursor,
 	ResourceHistoryPage,
 	ResourceKind,
@@ -147,12 +152,18 @@ export interface TerminalTabsPush {
 	tabs: TerminalTabInfo[];
 }
 
+export type AuthoringLocation =
+	| { workspaceId: string; projectId?: never }
+	| { projectId: string; workspaceId?: never }
+	| { workspaceId?: never; projectId?: never };
+
 export type TemplateReadLocation =
 	| { workspaceId: string; projectId?: never; baseRef?: never }
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 140;
+export const PROTOCOL_VERSION = 141;
+export const REPEAT_HINT_PROTOCOL_VERSION = 141;
 export const FS_OPEN_EXTERNALLY_PROTOCOL_VERSION = 140;
 export const PR_COMPARE_BODY_PROTOCOL_VERSION = 139;
 export const CUSTOM_ENDPOINT_API_PROTOCOL_VERSION = 138;
@@ -614,6 +625,11 @@ export const WS_METHODS = {
 	feedbackSurveySubmit: "feedback.survey.submit",
 	clientReportError: "client.reportError",
 	historySearch: "history.search",
+	historyRepeat: "history.repeat",
+	repeatHintReport: "repeatHint.report",
+	authoringTargets: "authoring.targets",
+	skillCreate: "skill.create",
+	ruleAppend: "rule.append",
 	searchQuery: "search.query",
 	searchPreview: "search.preview",
 	searchText: "search.text",
@@ -1532,6 +1548,26 @@ export interface WsMethodMap {
 		params: { query: string; scope: HistoryScope; limit?: number };
 		result: HistorySearchResult;
 	};
+	"history.repeat": {
+		params: AuthoringLocation & { text: string; sessionId?: string };
+		result: { match: RepeatMatch | null };
+	};
+	"repeatHint.report": { params: { action: RepeatHintAction; fingerprint?: string }; result: Ack };
+	"authoring.targets": { params: { workspaceId?: string }; result: AuthoringTargets };
+	"skill.create": {
+		params: {
+			workspaceId?: string;
+			sessionId?: string;
+			scope: AuthoringScope;
+			name: string;
+			content: string;
+		};
+		result: AuthoredFile;
+	};
+	"rule.append": {
+		params: { workspaceId?: string; sessionId?: string; scope: AuthoringScope; text: string };
+		result: AuthoredFile;
+	};
 	"search.query": {
 		params: {
 			query: string;
@@ -1601,6 +1637,7 @@ export interface WsMethodMap {
 	"template.save": {
 		params: {
 			workspaceId?: string;
+			sessionId?: string;
 			scope: TemplateScope;
 			name: string;
 			content: string;
