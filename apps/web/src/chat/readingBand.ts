@@ -174,6 +174,12 @@ export function createReadingBandController(
 	const edgeHistory: EdgeRef[] = [];
 	let capRef: { id: string; offset: number; released: number; since: number } | null = null;
 	let nativeInputPending = false;
+	let nativePause: {
+		paused: ActiveMotion | null;
+		epoch: number;
+		wasFollowing: boolean;
+		wasStreaming: boolean;
+	} | null = null;
 	let settlementAfterInput = false;
 	let nativeInputToken = 0;
 	let anchorCorrectionDeferred = false;
@@ -742,6 +748,7 @@ export function createReadingBandController(
 
 	const releaseNativeInput = () => {
 		nativeInputPending = false;
+		nativePause = null;
 		settlementAfterInput = false;
 		nativeInputToken += 1;
 	};
@@ -750,10 +757,11 @@ export function createReadingBandController(
 		applyDeferredAnchor();
 		nativeInputToken += 1;
 		const token = nativeInputToken;
+		const carried = nativeInputPending ? nativePause : null;
 		nativeInputPending = true;
-		const paused = motion;
-		const wasFollowing = state.following;
-		const wasStreaming = state.streaming;
+		let paused = motion;
+		const wasFollowing = carried?.wasFollowing ?? state.following;
+		const wasStreaming = carried?.wasStreaming ?? state.streaming;
 		let epoch = motionEpoch;
 		if (paused) {
 			if (frame !== null) environment.cancelFrame(frame);
@@ -761,11 +769,16 @@ export function createReadingBandController(
 			motion = null;
 			epoch = motionEpoch + 1;
 			motionEpoch = epoch;
-			if (pauseState === "stationary" && state.moving) publish({ moving: false });
+		} else if (carried?.paused && carried.epoch === motionEpoch) {
+			paused = carried.paused;
+			epoch = carried.epoch;
 		}
+		if (paused && pauseState === "stationary" && state.moving) publish({ moving: false });
+		nativePause = { paused, epoch, wasFollowing, wasStreaming };
 		return () => {
 			if (token !== nativeInputToken) return;
 			nativeInputPending = false;
+			nativePause = null;
 			if (settlementAfterInput) {
 				settlementAfterInput = false;
 				if (state.moving && motion === null) publish({ moving: false });

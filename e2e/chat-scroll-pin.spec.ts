@@ -187,3 +187,177 @@ test("a reader who wheels up while the edge is pinned detaches and the text unde
 	}, anchor.id);
 	expect(Math.abs(settledTop - anchor.top)).toBeLessThanOrEqual(PIN_TOLERANCE_PX);
 });
+
+test("a reader scrolling up through a streaming answer is never pushed back toward the latest edge", async ({
+	page,
+}) => {
+	const notches = 40;
+	const notchPx = 30;
+	const wire = await interceptAppWire(page);
+	await openFixtureProject(page);
+	const title = "stream upward";
+	const seeded = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+		name: title,
+		messages: history(20),
+	});
+	await enterDefaultWorkspace(page);
+	await openPersistedChat(page, title);
+	const chat = page.getByTestId("chat-scroll").filter({ visible: true });
+	await expect(chat).toBeVisible();
+
+	const replay = textStreamReplay(seeded.id, streamedMarkdown(title, 20_000), BASE_TS + 200_000);
+	const streaming = playStreamReplay(wire(), replay, FRAME_GAP_MS);
+	await expect
+		.poll(() =>
+			chat.evaluate((root) => {
+				const rows = root.querySelectorAll<HTMLElement>("[data-chat-row-id]");
+				return rows[rows.length - 1]?.getBoundingClientRect().height ?? 0;
+			}),
+		)
+		.toBeGreaterThan(1_200);
+	await expect(chat).toHaveAttribute("data-follow-state", "following");
+	await expect(chat.locator('[data-chat-row-index="0"]')).toHaveCount(0);
+
+	await chat.evaluate((root) => {
+		const scroller = root.querySelector<HTMLElement>("[data-virtuoso-scroller]");
+		if (!scroller) throw new Error("missing Virtuoso scroller");
+		const samples: Array<{ detached: boolean; shift: number }> = [];
+		(window as unknown as { __upwardSamples: typeof samples }).__upwardSamples = samples;
+		let previous = new Map<string, number>();
+		const channel = new MessageChannel();
+		channel.port1.onmessage = () => {
+			const viewport = scroller.getBoundingClientRect();
+			const current = new Map<string, number>();
+			for (const row of root.querySelectorAll<HTMLElement>("[data-chat-row-id]")) {
+				const rect = row.getBoundingClientRect();
+				if (rect.bottom <= viewport.top || rect.top >= viewport.bottom) continue;
+				current.set(row.dataset.chatRowId ?? "", rect.top - viewport.top);
+			}
+			const shifts = [...current]
+				.flatMap(([id, top]) => {
+					const before = previous.get(id);
+					return before === undefined ? [] : [top - before];
+				})
+				.sort((left, right) => left - right);
+			const median = shifts[Math.floor(shifts.length / 2)];
+			if (median !== undefined) {
+				samples.push({ detached: root.dataset.followState === "detached", shift: median });
+			}
+			previous = current;
+			if (root.dataset.upwardRecorderStopped !== "true") {
+				requestAnimationFrame(() => channel.port2.postMessage("measure"));
+			}
+		};
+		requestAnimationFrame(() => channel.port2.postMessage("measure"));
+	});
+
+	await moveMouseToChatViewport(page, chat);
+	for (let notch = 0; notch < notches; notch += 1) {
+		await page.mouse.wheel(0, -notchPx);
+		await page.waitForTimeout(70);
+	}
+	await page.waitForTimeout(300);
+	await expect(chat).toHaveAttribute("data-streaming", "true");
+	const samples = await chat.evaluate((root) => {
+		root.dataset.upwardRecorderStopped = "true";
+		return (window as unknown as { __upwardSamples: Array<{ detached: boolean; shift: number }> })
+			.__upwardSamples;
+	});
+	const detachedAt = samples.findIndex((sample) => sample.detached);
+	expect(detachedAt, "the wheel detached the reader").toBeGreaterThanOrEqual(0);
+	const reading = samples.slice(detachedAt).map((sample) => sample.shift);
+	expect(
+		reading.filter((shift) => shift < -BACKWARD_TOLERANCE_PX),
+		"frames where visible content moved toward the latest edge",
+	).toEqual([]);
+	const moved = reading.reduce((total, shift) => total + shift, 0);
+	expect(moved).toBeGreaterThanOrEqual((notches - 2) * notchPx);
+	expect(moved).toBeLessThanOrEqual(notches * notchPx + 20);
+
+	await streaming;
+});
+
+test("a wheel that follows a motionless one moves the reader by its notch, without the pin catching up first", async ({
+	page,
+}) => {
+	const wire = await interceptAppWire(page);
+	await openFixtureProject(page);
+	const title = "stream second wheel";
+	const seeded = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+		name: title,
+		messages: history(20),
+	});
+	await enterDefaultWorkspace(page);
+	await openPersistedChat(page, title);
+	const chat = page.getByTestId("chat-scroll").filter({ visible: true });
+	await expect(chat).toBeVisible();
+
+	const replay = textStreamReplay(seeded.id, streamedMarkdown(title, 12_000), BASE_TS + 300_000);
+	const streaming = playStreamReplay(wire(), replay, FRAME_GAP_MS);
+	await expect
+		.poll(() =>
+			chat.evaluate((root) => {
+				const rows = root.querySelectorAll<HTMLElement>("[data-chat-row-id]");
+				return rows[rows.length - 1]?.getBoundingClientRect().height ?? 0;
+			}),
+		)
+		.toBeGreaterThan(1_200);
+	await expect(chat).toHaveAttribute("data-follow-state", "following");
+
+	await chat.evaluate((root) => {
+		const scroller = root.querySelector<HTMLElement>("[data-virtuoso-scroller]");
+		if (!scroller) throw new Error("missing Virtuoso scroller");
+		scroller.dispatchEvent(
+			new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -100 }),
+		);
+	});
+	await page.waitForTimeout(400);
+	await expect(chat).toHaveAttribute("data-follow-state", "following");
+	await chat.evaluate((root) => {
+		const scroller = root.querySelector<HTMLElement>("[data-virtuoso-scroller]");
+		if (!scroller) throw new Error("missing Virtuoso scroller");
+		const shifts: number[] = [];
+		(window as unknown as { __secondWheelShifts: number[] }).__secondWheelShifts = shifts;
+		let previous = new Map<string, number>();
+		const channel = new MessageChannel();
+		channel.port1.onmessage = () => {
+			const viewport = scroller.getBoundingClientRect();
+			const current = new Map<string, number>();
+			for (const row of root.querySelectorAll<HTMLElement>("[data-chat-row-id]")) {
+				const rect = row.getBoundingClientRect();
+				if (rect.bottom <= viewport.top || rect.top >= viewport.bottom) continue;
+				current.set(row.dataset.chatRowId ?? "", rect.top - viewport.top);
+			}
+			const moved = [...current]
+				.flatMap(([id, top]) => {
+					const before = previous.get(id);
+					return before === undefined ? [] : [top - before];
+				})
+				.sort((left, right) => left - right);
+			const median = moved[Math.floor(moved.length / 2)];
+			if (median !== undefined) shifts.push(median);
+			previous = current;
+			if (root.dataset.secondWheelRecorderStopped !== "true") {
+				requestAnimationFrame(() => channel.port2.postMessage("measure"));
+			}
+		};
+		channel.port2.postMessage("measure");
+	});
+	await moveMouseToChatViewport(page, chat);
+	await page.mouse.wheel(0, -100);
+	await expect(chat).toHaveAttribute("data-follow-state", "detached");
+	await page.waitForTimeout(300);
+	await expect(chat).toHaveAttribute("data-streaming", "true");
+	const shifts = await chat.evaluate((root) => {
+		root.dataset.secondWheelRecorderStopped = "true";
+		return (window as unknown as { __secondWheelShifts: number[] }).__secondWheelShifts;
+	});
+	expect(
+		shifts.filter((shift) => shift < -BACKWARD_TOLERANCE_PX),
+		"frames where visible content moved toward the latest edge",
+	).toEqual([]);
+	const moved = shifts.reduce((total, shift) => total + shift, 0);
+	expect(Math.abs(moved - 100)).toBeLessThanOrEqual(PIN_TOLERANCE_PX);
+
+	await streaming;
+});
