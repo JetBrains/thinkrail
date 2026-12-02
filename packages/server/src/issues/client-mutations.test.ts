@@ -464,3 +464,34 @@ describe("GitLab provider mutations and MR reads", () => {
 		).rejects.toHaveProperty("code", "RESOURCE_UNAVAILABLE");
 	});
 });
+
+test("GitLab creates a single Issue in the configured project", async () => {
+	const calls: { url: string; method: string | undefined; body: unknown }[] = [];
+	const api = client(async (url, init) => {
+		calls.push({
+			url,
+			method: init.method,
+			body: init.body === undefined ? undefined : JSON.parse(String(init.body)),
+		});
+		return Response.json({
+			...issue,
+			iid: 81,
+			title: "Separate follow-up",
+			description: "Details",
+		});
+	});
+	await expect(
+		api.createIssue({ title: "Separate follow-up", description: "Details" }),
+	).resolves.toMatchObject({
+		iid: 81,
+		title: "Separate follow-up",
+		description: "Details",
+	});
+	expect(calls).toEqual([
+		{
+			url: "https://gitlab.example/sub/api/v4/projects/group%2Frepo/issues",
+			method: "POST",
+			body: { title: "Separate follow-up", description: "Details" },
+		},
+	]);
+});

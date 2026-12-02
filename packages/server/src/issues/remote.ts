@@ -105,6 +105,10 @@ export interface IssueUpdate {
 	description?: string;
 	labels?: string[];
 }
+export interface IssueCreateInput {
+	title: string;
+	description: string;
+}
 export interface IssueMergeRequestInput {
 	sourceBranch: string;
 	targetBranch: string;
@@ -127,6 +131,7 @@ export interface IssueRemote {
 /** Provider-neutral delivery primitives; obtaining this port does not authorize a workflow. */
 export interface IssueDeliveryRemote extends IssueRemote {
 	updateIssue(iid: number, input: IssueUpdate): Promise<IssueRecord>;
+	createIssue(input: IssueCreateInput): Promise<IssueRecord>;
 	closeIssue(iid: number): Promise<IssueRecord>;
 	mergeRequest(iid: number): Promise<IssueMergeRequest>;
 	mergeReadiness?(iid: number, expectedSha: string): Promise<IssueMergeReadiness>;

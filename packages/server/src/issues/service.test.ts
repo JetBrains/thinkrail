@@ -134,6 +134,42 @@ describe("github Issues through the same service", () => {
 		]);
 	});
 
+	test("creates through the connected GitHub binding and returns the new Issue reference", async () => {
+		const requests: { url: string; init: RequestInit }[] = [];
+		const fetcher = async (url: string, init: RequestInit) => {
+			requests.push({ url, init });
+			if (init.method === "POST")
+				return Response.json({ ...githubIssue, number: 81, title: "Follow-up", body: "Details" });
+			return Response.json(repository);
+		};
+		const service = await createIssuesService({
+			persistence: { load: async () => [], save: async () => {} },
+			credentialStore: fakeVault(),
+			fetch: fetcher,
+		});
+		await service.connect("local", githubInput);
+		await expect(
+			service.createIssue(
+				"local",
+				{ provider: "github", instanceUrl: "https://github.com", projectId: "42", number: 7 },
+				{ title: "Follow-up", description: "Details" },
+			),
+		).resolves.toEqual({
+			reference: {
+				provider: "github",
+				instanceUrl: "https://github.com",
+				projectId: "42",
+				number: 81,
+			},
+			title: "Follow-up",
+			url: "https://github.com/octo/app/issues/81",
+		});
+		expect(requests.at(-1)).toMatchObject({
+			url: "https://api.github.com/repositories/42/issues",
+			init: { method: "POST", body: JSON.stringify({ title: "Follow-up", body: "Details" }) },
+		});
+	});
+
 	test("one project holds one tracker: switching provider replaces and retires the old key", async () => {
 		const deleted: string[] = [];
 		const vault = new Map<string, string>();

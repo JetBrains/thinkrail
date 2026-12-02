@@ -1029,6 +1029,7 @@ describe("registry extensions", () => {
 				expect(owner(name)).toMatch(/^<inline:\d+>$/);
 			}
 			expect(owner("issue_context")).toBe("<inline:issue-tools>");
+			expect(owner("issue_create")).toBe("<inline:issue-tools>");
 			expect(owner("tool_search")).toBe("builtin:tool-search");
 			expect(owner("weather")).toBe(join(agentDir, "extensions", "weather.ts"));
 			expect(owner("shadow_own")).toBe("<inline:ext:shadow>");

@@ -1954,14 +1954,16 @@ branch SHA. Uncertain writes are observed/reconciled under the original operatio
 `issueAgentSessions.ts` exports injected `createIssueAgentSessionHost` and host/options types;
 `issueSessions.ts` exports `IssueSessionStore`. `createIssuesHost` composes both with the same lazy
 IssuesService, trusted project and managed workspace lookup. The private `<dataDir>/issue-sessions`
-root is provisioned lazily before session creation. Server composition installs context/summary
+root is provisioned lazily before session creation. Server composition installs context/create/summary
 callbacks with `setIssueToolHost` and the async association probe for missing tool recovery after
 session services are available, and clears both on shutdown. A bound Issue session rechecks its tools
 at attachment, before a new prompt and after each settlement. Missing core definitions request a gated
 resource reload; loaded but inactive Issue tools are restored to the active set. Failed or deferred
 probes remain eligible for a later attempt. Issue tools are always-on host tools, so stale extension
 switches do not suppress repair.
-No credential crosses this seam. The new v109 `issues.beginDesign` and
+Issue creation resolves only the bound session's exact provider, project and current connection through
+`IssuesService.createIssue`; neither the tool nor host callback accepts a project selector. No
+credential crosses this seam. The new v109 `issues.beginDesign` and
 `issues.beginImplementation` actions require the exact `IssueSessionStartupTarget` (including its
 effective locale) and are gated independently at `ISSUES_SESSION_STARTUP_PROTOCOL_VERSION`.
 

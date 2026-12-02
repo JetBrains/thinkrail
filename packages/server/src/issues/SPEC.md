@@ -162,6 +162,14 @@ extends that delivery port with GitLab-only approval evidence and merge operatio
 exposes the delivery port; `remoteFor` deliberately remains the read/comment port. These types grant
 no workflow authorization. Provider closure responses expose nullable `closedAt`; the confirmed host
 operation requires a non-null read-back before returning a close receipt.
+
+`IssueDeliveryRemote.createIssue({ title, description })` creates one provider-native Issue in its
+already-bound project and returns the validated `IssueRecord`. GitLab maps `description`; GitHub maps
+it to `body`. The write is single-attempt with bounded/sanitized transport behavior and no retry.
+`IssuesService.createIssue(projectId, reference, input)` resolves the exact current project/group
+member binding, performs the write, refuses a result if that connection changed, and returns the new
+provider-qualified reference and canonical web URL. This server-only capability backs the bound
+session `issue_create` tool; it accepts no caller-selected project, path, instance or provider.
 The barrel's `issueMergedResultSha(request, provider)` selects a merged request's resulting commit:
 merge commit first, then squash commit, then the GitLab source head as a fast-forward candidate.
 Unmerged requests have no result. Selection alone is not ancestry proof.

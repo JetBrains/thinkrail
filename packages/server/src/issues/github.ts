@@ -2,6 +2,7 @@ import { issueProviderForInstanceUrl } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
 import { logger } from "../log";
 import type {
+	IssueCreateInput,
 	IssueDeliveryRemote,
 	IssueMergeEvidence,
 	IssueMergeReadiness,
@@ -404,6 +405,18 @@ export function createGitHubClient(options: GitHubClientOptions): GitHubClient {
 	return {
 		provider: "github",
 		project,
+		createIssue: async (input: IssueCreateInput) => {
+			record(input);
+			return delivery(async () => {
+				const response = await request(`${base}/issues`, Date.now() + timeoutMs, {
+					method: "POST",
+					body: { title: identifier(input.title), body: text(input.description) },
+				});
+				const result = issue(response.value);
+				if (result === null) invalid();
+				return result;
+			});
+		},
 		mergeReadiness: async (iid, expectedSha): Promise<IssueMergeReadiness> => {
 			positive(iid);
 			const expected = sha(expectedSha);

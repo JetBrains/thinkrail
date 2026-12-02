@@ -47,7 +47,12 @@ export {
 	setSpecsEnabledResolver,
 } from "./extensions";
 export { isTrustedQuestionnaireReceipt } from "./issueConfirmation";
-export { type IssueSummaryRecovery, type IssueToolHost, setIssueToolHost } from "./issueTools";
+export {
+	type IssueCreateResult,
+	type IssueSummaryRecovery,
+	type IssueToolHost,
+	setIssueToolHost,
+} from "./issueTools";
 export {
 	effectiveMcpServerConfig,
 	HOST_BUILTIN_EXTENSION_NAMES,

@@ -98,6 +98,9 @@ async function fixture(observe = true) {
 		updateIssue: async () => {
 			throw new Error("Unexpected Issue update");
 		},
+		createIssue: async () => {
+			throw new Error("Unexpected Issue creation");
+		},
 		mergeRequest: async (iid) => {
 			const current = requests.find((item) => item.iid === iid);
 			if (!current) throw new Error("Missing request");

@@ -68,7 +68,8 @@ repository address — only `github.com` is GitHub, every other host is GitLab. 
 - New Issue sessions load the built-in Tomato workflow extension's skill and start once with the Issue body and
   complete comments, using the effective interface language. Manage the built-in Tomato Issue workflow
   in Settings → Extensions & skills. Reopening a session only opens its history.
-  Session-bound tools read current Issue context and publish deliberate summaries without exposing tokens.
+  Session-bound tools read current Issue context, create explicitly requested follow-up Issues in the same
+  repository and tracker, and publish deliberate summaries without exposing tokens.
   Implementation sessions can also read the bound provider's current MR state, target SHA and CI/readiness facts, including failed GitLab jobs and bounded log excerpts; this inspection is read-only and does not change MR state.
   Summary publication is best-effort: missing tools or failed/uncertain posting do not block work or ending
   the session. The chat handoff reports work results and publication status separately; automatic turn-end
