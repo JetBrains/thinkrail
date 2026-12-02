@@ -1930,6 +1930,11 @@ the historical source head. Missing ancestry proof still blocks, and request mis
 the failed identity field.
 Incomplete registration is compared by repository identity, not count, and reports missing/extra local IDs
 before any merge or compatibility conclusion. These records remain metadata, never authorization.
+If recording refuses `checkout-snapshot-changed`, the caller rereads delivery state and records all
+participating repositories against the fresh checkout snapshots and revision. This metadata refresh is
+independent of Draft delivery. A closed bound Issue may be used for an explicitly requested Draft
+follow-up only through the one-shot warned delivery confirmation; this neither reopens the Issue nor
+changes its binding.
 
 ### Confirmed MR ready and merge limits
 

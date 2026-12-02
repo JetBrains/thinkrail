@@ -488,6 +488,19 @@ test("recovery is an exact optional enum delegated unchanged and safely classifi
 	);
 });
 
+test("Issue delivery guidance permits a warned follow-up for a closed bound Issue", () => {
+	const confirmation = createIssuePrepareConfirmationTool().description;
+	const direct = createIssueRunOperationTool().description;
+	expect(confirmation).toContain("continueDespiteChecks:true");
+	expect(confirmation).toContain("Issue is closed");
+	expect(confirmation).toContain("one-shot warned confirmation");
+	expect(confirmation).toContain("does not reopen the Issue");
+	expect(confirmation).toContain("read-delivery-state");
+	expect(confirmation).toContain("checkout-snapshot-changed");
+	expect(direct).toContain("must use issue_prepare_confirmation");
+	expect(direct).toContain("does not require a new Issue binding");
+});
+
 function joinContext(answer: boolean | null) {
 	const asked: string[] = [];
 	return {

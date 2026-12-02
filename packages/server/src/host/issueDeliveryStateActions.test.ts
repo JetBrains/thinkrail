@@ -69,7 +69,9 @@ test("state recording requires an implementation binding and the host-observed e
 		actions.record("s", 1, {
 			repositories: [{ ...state("c".repeat(40)), checkoutSha: "c".repeat(40) }],
 		}),
-	).rejects.toThrow("checkout-snapshot-changed");
+	).rejects.toThrow(
+		"checkout-snapshot-changed]. Read action:'read-delivery-state' again, then record every participating repository against the current checkout snapshots and revision.",
+	);
 });
 
 test("CAS conflict refuses rather than overwriting concurrent delivery decisions", async () => {
