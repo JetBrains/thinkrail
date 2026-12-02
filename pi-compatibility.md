@@ -310,8 +310,8 @@ restart and toggle-reload regressions on upgrades.
 - **Outgoing image count** — [[submodule-server-agent]], `imageGuard.ts`. Pi 1.6 exposes
   `inputLimits.images.maxPerRequest` in the public model and accepts it in `models.json`, but the
   request path does not enforce it. The context hook retains the newest images within that declared
-  count, with a conservative 100-image fallback only for Anthropic-family models without valid count
-  metadata. It changes outgoing context, never stored messages. **Removal gate:** pi applies equivalent
+  count (trimmed in steps that keep the cached prefix stable), with a conservative 100-image fallback
+  only for Anthropic-family models without valid count metadata. It changes outgoing context, never stored messages. **Removal gate:** pi applies equivalent
   request-wide count limits before every call (including retry/continuation), preserves newer images
   and all text, and leaves durable history intact. Run `imageGuard.test.ts` and the real-session
   `imageGuardSession.test.ts` probe against the installed SDK; remove the host count pass only when

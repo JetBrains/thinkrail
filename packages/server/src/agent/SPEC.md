@@ -862,14 +862,20 @@ re-opened transcripts provider-valid.
     only** — session file and transcript stay untouched, and a stuck chat recovers on its very next
     message. The count-aware cap also degrades a raw >2000px `read`-tool image to a note instead of a
     brick once a session crosses 21 images.
-    After those rules, every model's declared positive integer
-    `inputLimits.images.maxPerRequest` bounds the **number of surviving image occurrences**. Missing or
-    invalid metadata falls back to a conservative 100-image budget only for Anthropic-family models;
-    other models without a declared count pass through. An explicit larger limit is honored, so a
-    model declaring 600 images keeps that capacity. Older excess images become short text notes;
-    the latest images, all existing text, message ordering and metadata remain intact. Count positions,
-    not object identities: the same image object can occur in both old and recent messages. This runs
-    on every request, including retries, without mutating the session or its append-only transcript.
+    Every model's declared positive integer `inputLimits.images.maxPerRequest` bounds the **number of
+    image occurrences** that survive the per-image rules (format, payload, 8000px). Missing or invalid
+    metadata falls back to a conservative 100-image budget (`ANTHROPIC_IMAGE_COUNT_FALLBACK`) only for
+    Anthropic-family models; other models without a declared count pass through, and an explicit larger
+    limit is honored, so a model declaring 600 images keeps that capacity. The count runs **before** the
+    request-wide rules (the >20-image 2000px cap and the 24MB budget), which then measure only what is
+    sent, so an untrimmed history never costs the newest images. Excess images are dropped oldest first
+    in steps of a fifth of the limit: the trim point moves once per step rather than once per new image,
+    so the rewritten prefix — and the provider's prompt cache — stays stable between steps, at the price
+    of sending up to a fifth fewer images than allowed. Dropped images become short text notes; all
+    existing text, message ordering and metadata remain intact. Count positions, not object identities:
+    the same image object can occur in both old and recent messages. This runs on every request,
+    including retries, without mutating the session or its append-only transcript. Known gap: a virtual
+    (router) model is gated on its own metadata, not on the model it routes to.
     A custom endpoint can declare a lower count in its model's `models.json` `inputLimits` (or a
     `modelOverrides` entry); an endpoint whose actual cap is lower than its declared cap must correct
     that metadata. The fallback is a host protection budget, not a claim that every Anthropic endpoint

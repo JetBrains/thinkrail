@@ -20,6 +20,24 @@ import { oversizedImageGuard } from "./imageGuard";
 const PNG =
 	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
+type Block = { type: string; text?: unknown };
+
+function captions(
+	messages: readonly { content?: unknown }[],
+	include: (content: Block[]) => boolean,
+): string[] {
+	return messages.flatMap((message) => {
+		if (!Array.isArray(message.content)) return [];
+		const content: Block[] = message.content;
+		if (!include(content)) return [];
+		return content.flatMap((block) =>
+			block.type === "text" && typeof block.text === "string" && block.text.startsWith("capture-")
+				? [block.text]
+				: [],
+		);
+	});
+}
+
 function imageCount(messages: readonly { role: string; content?: unknown }[]): number {
 	return messages.reduce(
 		(count, message) =>
@@ -32,7 +50,7 @@ function imageCount(messages: readonly { role: string; content?: unknown }[]): n
 }
 
 test.each([
-	{ id: "claude-fallback", images: 182, declared: undefined, override: undefined, kept: 100 },
+	{ id: "claude-fallback", images: 182, declared: undefined, override: undefined, kept: 82 },
 	{ id: "other-provider-model", images: 5, declared: 600, override: 3, kept: 3 },
 	{ id: "claude-large-capacity", images: 182, declared: 600, override: undefined, kept: 182 },
 ])(
@@ -147,27 +165,14 @@ test.each([
 				expect(faux.state.callCount).toBe(3);
 				expect(requests.map((request) => imageCount(request.messages))).toEqual([kept, kept, kept]);
 				for (const request of requests) {
-					const captions = request.messages.flatMap((message) =>
-						Array.isArray(message.content)
-							? message.content.flatMap((block) =>
-									block.type === "text" && block.text.startsWith("capture-") ? [block.text] : [],
-								)
-							: [],
-					);
-					expect(captions).toEqual(
+					expect(captions(request.messages, () => true)).toEqual(
 						Array.from({ length: images }, (_, index) => `capture-${index}`),
 					);
-					const retainedCaptions = request.messages.flatMap((message) =>
-						Array.isArray(message.content) &&
-						message.content.some((block) => block.type === "image")
-							? message.content.flatMap((block) =>
-									block.type === "text" && block.text.startsWith("capture-") ? [block.text] : [],
-								)
-							: [],
-					);
-					expect(retainedCaptions).toEqual(
-						Array.from({ length: kept }, (_, index) => `capture-${images - kept + index}`),
-					);
+					expect(
+						captions(request.messages, (content) =>
+							content.some((block) => block.type === "image"),
+						),
+					).toEqual(Array.from({ length: kept }, (_, index) => `capture-${images - kept + index}`));
 				}
 				expect(imageCount(session.messages)).toBe(images);
 				expect(session.messages.slice(0, images)).toEqual(history);
