@@ -7,6 +7,7 @@ import {
 	openFixtureProject,
 	openSettingsSection,
 	openWorkspaceChat,
+	settingsDialog,
 } from "./fixtures/app";
 import { E2E_DATA_DIR, E2E_HOME_DIR, E2E_PI_AGENT_DIR } from "./fixtures/paths";
 import { shot } from "./fixtures/screenshots";
@@ -67,8 +68,10 @@ test("the hint stays off by default, and the Settings switch turns it on", async
 	await input.fill(`${PR_REVIEW} ${URL_624}`);
 	await page.waitForTimeout(1_200);
 	await expect(page.getByTestId("repeat-hint")).toHaveCount(0);
+	await shot(page, SHOTS, "0-hint-off");
 
 	await openSettingsSection(page, "chat");
+	await shot(settingsDialog(page), SHOTS, "9-settings-switch");
 	const toggle = page.getByTestId("repeat-hints-toggle");
 	await expect(toggle).toHaveAttribute("data-active", "false");
 	await toggle.click();
