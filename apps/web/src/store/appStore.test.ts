@@ -2787,6 +2787,12 @@ test("panel-section collapse: the header toggles, reveal is idempotent, hydratio
 
 	store.hydrateCollapsedPanelSections(["chats"]);
 	expect(useAppStore.getState().collapsedPanelSections).toEqual({ chats: true });
+
+	store.togglePanelSection("projects");
+	store.selectProject("p1");
+	expect(useAppStore.getState().collapsedPanelSections.projects).toBe(true);
+	store.selectProject("p1", { reveal: true });
+	expect(useAppStore.getState().collapsedPanelSections).toEqual({ chats: true });
 });
 
 test("hydrateExpandedProjects seeds the persisted mirror; the welcome snapshot prunes to the open rail", () => {

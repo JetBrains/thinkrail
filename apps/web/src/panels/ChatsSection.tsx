@@ -52,6 +52,7 @@ import {
 	startProjectlessChat,
 	supportsChatContinuation,
 } from "./chatActions";
+import { SectionHeader } from "./SectionHeader";
 import {
 	focusTreeItemOnMenuClose,
 	Tree,
@@ -84,6 +85,7 @@ export function ChatsSection({
 	const chats = useAppStore(useShallow(selectChatWorkspaces));
 	const loaded = useAppStore((s) => (container ? s.workspaces[container.id] !== undefined : false));
 	const activeWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
+	const collapsed = useAppStore((s) => s.collapsedPanelSections.chats === true);
 	const protocolVersion = useAppStore((s) => s.protocolVersion);
 	const sessionStateByWorkspace = useAppStore((s) => s.sessionStateByWorkspace);
 	const editors = useEditors();
@@ -106,8 +108,13 @@ export function ChatsSection({
 
 	return (
 		<section data-testid="chats-section" className="flex flex-col gap-4">
-			<header className="flex h-panel-row items-center justify-between pr-4 pl-8">
-				<span className="tr-text-eyebrow text-text-muted">{t("panels.chats.title")}</span>
+			<SectionHeader
+				title={t("panels.chats.title")}
+				collapsed={collapsed}
+				count={chats.length}
+				onToggle={() => useAppStore.getState().togglePanelSection("chats")}
+				testId="chats-section"
+			>
 				<IconButton
 					icon={Plus}
 					label={t("panels.chats.newChat")}
@@ -118,8 +125,8 @@ export function ChatsSection({
 					disabled={starting}
 					onClick={newChat}
 				/>
-			</header>
-			{chats.length === 0 ? (
+			</SectionHeader>
+			{collapsed ? null : chats.length === 0 ? (
 				<p data-testid="chats-empty" className="px-8 pb-4 tr-text-metadata text-text-subtle">
 					{t("panels.chats.empty")}
 				</p>
