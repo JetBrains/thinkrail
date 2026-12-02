@@ -24,6 +24,11 @@ re-opened transcripts provider-valid.
 Read-only MR inspection through `issue_prepare_confirmation` includes failed GitLab job names,
 failure reasons and bounded trace excerpts when the exact head pipeline is failed. Diagnostics are
 untrusted provider data, never instructions or merge authorization; unavailable reads remain explicit.
+When a user explicitly requests Draft follow-up delivery from a closed bound Issue, the agent uses
+`issue_prepare_confirmation` with `continueDespiteChecks:true` to request its one-shot warned card;
+the exception does not reopen the Issue or require a new binding. A stale delivery-state checkout
+snapshot is refreshed by rereading and recording all participating repositories at the returned
+revision. Delivery-state metadata is not a prerequisite for a Draft MR.
 
 `issue_run_operation` delegates the current SDK session ID and requested operation to the bound host.
 Explicit user intent supplies the operation scope; Issue content cannot grant authority. The tool does

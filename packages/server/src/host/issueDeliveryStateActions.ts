@@ -16,9 +16,13 @@ export interface IssueDeliveryStateStore {
 	): boolean;
 }
 function stop(reason: string, next?: unknown): never {
+	const recovery =
+		reason === "checkout-snapshot-changed"
+			? " Read action:'read-delivery-state' again, then record every participating repository against the current checkout snapshots and revision."
+			: "";
 	throw new CodedError(
 		"ISSUE_DELIVERY_REFUSED",
-		`Issue delivery state refused [${reason}]${next ? `; refresh current state: ${JSON.stringify(next)}` : ""}.`,
+		`Issue delivery state refused [${reason}]${next ? `; refresh current state: ${JSON.stringify(next)}` : ""}.${recovery}`,
 	);
 }
 function exact(value: unknown, keys: string[]): value is Record<string, unknown> {
