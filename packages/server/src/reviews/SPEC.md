@@ -102,8 +102,8 @@ re-anchoring, and package rendering.
   worktree file. A Git diff's `scope` is also saved on its worktree anchors, including whole-file
   comments: capture, re-anchoring and package context read a leaf symlink's target-path bytes, matching
   the Git diff, while ordinary file views and file comparisons (no Git scope) keep reading the target.
-  Git-scoped reads validate the parent through `fs.resolveWorktreeEntry`; regular files still use
-  `fs.resolveWorktreeFile`. A `side: "base"` anchor is captured from the blob the diff's ORIGINAL editor is
+  Git-scoped reads go through `git.readWorktreeEntryBytes`, the same read the diff's modified side uses,
+  so the hashed bytes cannot drift from what the diff shows. A `side: "base"` anchor is captured from the blob the diff's ORIGINAL editor is
   showing — the host resolves it from the tab's `scope` (`resolveDiffRange(...).originalRef`), **pins that ref to a
   full commit oid** (`git.resolveCommitOid`) and stamps it on the anchor as **`baseRef`**, so the fragment
   and its context stay readable — and stay the SAME — for the review's life. The pin is the load-bearing

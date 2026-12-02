@@ -220,7 +220,9 @@ additions remain visible; the host never rewrites the user's repository or globa
   checked through `fs.resolveWorktreeEntry` against lexical escapes, `.git`, and escaping parent links.
   A worktree symlink contributes its target-path bytes, just like Git's symlink blob, without reading
   the target; dangling, looping and directory links therefore remain readable changes. Regular files
-  still pass `fs.resolveWorktreeFile` before their contents are read. A historical side does not follow
+  still pass `fs.resolveWorktreeFile` before their contents are read. That read is
+  `readWorktreeEntryBytes` (absent → `null`), which Git-scoped review anchors reuse so they hash the
+  bytes the diff shows. A historical side does not follow
   the current leaf;
   historical sides use bounded async `git cat-file blob` with deterministic English diagnostics, so only
   Git's explicit path-absent result becomes an empty side; trees, commits, gitlinks, ordinary nonzero
@@ -403,7 +405,7 @@ additions remain visible; the host never rewrites the user's repository or globa
 - **Public surface (barrel):** `git`, `gitAsync`, `gitAsyncBytes`, `gitAsyncStream`, `gitRunHook`, `nonInteractiveGitEnv`, `SLOW_GIT_TIMEOUT_MS`, `INDEX_WRITE_TIMEOUT_MS`, `throwOnTimeout`,
   `setSyncGitTimeoutForTests`,
   `remoteRefOid`, `remoteRefOidAsync`, `remoteTrackingRef`, `gitStatus`,
-  `gitUncommittedPaths`, `gitDiffFile`,
+  `gitUncommittedPaths`, `gitDiffFile`, `readWorktreeEntryBytes`,
   `readBlobAt`, `readBlobBytesAt`, `readBlobBytesAtAsync`, `readBlobStreamAtAsync`, `readBlobSizeAtAsync`,
   `readPathModeAtAsync`, `readCommitSubject`, `commitsAheadOf`, `originUrls`, `countPushTargetDivergence`,
   `PushTargetStatus`,

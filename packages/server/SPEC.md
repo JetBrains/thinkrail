@@ -138,7 +138,8 @@ the host from env via `bootHost` for dev/e2e.
   `log` (would cycle); `initLogging` is called only from `host`'s `bootHost`
 - `todos` → `workspaces` (worktree path lookup) + `pi-todos/core` (external, value-imported, pi-free)
 - `reviews` → `workspaces` (worktree path lookup), `persistence` (data dir), `git` (the review's baseSha
-  resolve, plus the diff range + blob read behind a base-side anchor), `fs` (the shared byte
+  resolve, plus the diff range + blob read behind a base-side anchor and the worktree-entry read
+  behind a Git-scoped worktree anchor), `fs` (the shared byte
   classification + sha-256 an anchor's `contentHash` is). The `review.send*` flows are
   **composed in `host`'s handlers** (reviews builds the package, `agent` runs the session — no
   `reviews`→`agent` edge; `host` serializes sends *and* review mutations per workspace via

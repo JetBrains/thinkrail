@@ -1,11 +1,9 @@
 import { randomUUID } from "node:crypto";
 import {
 	type Dirent,
-	lstatSync,
 	mkdirSync,
 	readdirSync,
 	readFileSync,
-	readlinkSync,
 	renameSync,
 	rmSync,
 	writeFileSync,
@@ -21,17 +19,12 @@ import type {
 	ReviewGuide,
 	ReviewSnapshot,
 } from "@thinkrail/contracts";
-import {
-	classifyBytes,
-	decodeText,
-	resolveWorktreeEntry,
-	resolveWorktreeFile,
-	workspaceRelativePath,
-} from "../fs";
+import { classifyBytes, decodeText, workspaceRelativePath } from "../fs";
 import {
 	diffBaseRef,
 	readBlobAt,
 	readBlobBytesAt,
+	readWorktreeEntryBytes,
 	resolveCommitOid,
 	resolveDiffRange,
 } from "../git";
@@ -199,12 +192,7 @@ function readWorktreeBytes(
 	scope?: GitDiffScope,
 ): Uint8Array | null {
 	try {
-		if (scope) {
-			const { abs } = resolveWorktreeEntry(workspaceId, path);
-			return lstatSync(abs).isSymbolicLink()
-				? readlinkSync(abs, { encoding: "buffer" })
-				: readFileSync(resolveWorktreeFile(workspaceId, path));
-		}
+		if (scope) return readWorktreeEntryBytes(workspaceId, path);
 		const abs = worktreeFilePath(getWorkspace(workspaceId).worktreePath, path);
 		return readFileSync(abs);
 	} catch {
