@@ -517,6 +517,19 @@ describe("trace search", () => {
 		]);
 		expect((await traces.search(file, "claude-test", 1))?.truncated).toBe(true);
 	});
+
+	test("matches the final complete entry without a trailing newline", async () => {
+		const builder = new TranscriptBuilder({ id: "search-tail", start: T0 });
+		builder.user("Find a result");
+		const id = builder.assistant({
+			text: "Visible reply",
+			thinking: [{ thinking: "Unique final thought" }],
+		});
+		const file = writeSession(root, "search-tail", builder);
+		writeFileSync(file, readFileSync(file, "utf8").trimEnd());
+
+		expect((await store().search(file, "unique final thought", 100))?.ids).toEqual([id]);
+	});
 });
 
 describe("pinned paging", () => {

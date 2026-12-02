@@ -96,7 +96,7 @@ describe("text search parsing", () => {
 	test("a case-insensitive query with a non-ASCII cased letter spells out each letter's case variants", () => {
 		expect(caseVariantsPattern(query("äpfel"))).toBe("(ä|Ä)(p|P)(f|F)(e|E)(l|L)");
 		expect(caseVariantsPattern(query("ä.b"))).toBe("(ä|Ä)\\.(b|B)");
-		expect(caseVariantsPattern(query("straße"))).toBe("(s|S)(t|T)(r|R)(a|A)ß(e|E)");
+		expect(caseVariantsPattern(query("straße"))).toBe("(s|S)(t|T)(r|R)(a|A)(ß|ẞ)(e|E)");
 		expect(caseVariantsPattern(query("\u212Aelvin"))).toBe("(\u212A|k|K)(e|E)(l|L)(v|V)(i|I)(n|N)");
 		expect(caseVariantsPattern(query("a.b"))).toBeNull();
 		expect(caseVariantsPattern(query("日本"))).toBeNull();
@@ -226,6 +226,14 @@ describe("searchText", () => {
 			const guava = await collect(root, query("guava"));
 			expect([...guava.files.keys()]).toEqual(["one\ntwo.txt"]);
 		}
+	});
+
+	test("Git searches match lowercase sharp S against uppercase sharp S", async () => {
+		writeFileSync(join(dir, "sharp-s.txt"), "STRAẞE\n");
+		const insensitive = await collect(root, query("straße"));
+		expect(insensitive.files.get("sharp-s.txt")?.map((match) => match.text)).toEqual(["STRAẞE"]);
+		const sensitive = await collect(root, query("straße", { caseSensitive: true }));
+		expect(sensitive.files.has("sharp-s.txt")).toBe(false);
 	});
 
 	test("node_modules and VCS folders stay hidden, as in the palette's file list", async () => {
