@@ -315,6 +315,7 @@
 	"chat.repeatHint.ruleAdded": "已添加到 {{file}}。代理从下次启动起遵守。",
 	"chat.repeatHint.savedInComposer": "已保存。{{command}} 已放入输入框,细节保持不变。",
 	"chat.repeatHint.savedNextTime": "已保存。下次请使用 {{command}}。",
+	"chat.repeatHint.savedUnavailable": "已保存,但 {{command}} 在这里不会运行新文件:另一个同名项优先,或项目的技能未被信任。你的消息保持不变。",
 	"chat.repeatHint.sent_other": "你刚发送的提示词自 {{date}} 以来已在另外 {{count}} 个会话中用过。",
 	"chat.repeatHint.skill": "做成技能",
 	"chat.repeatHint.template": "保存为模板",

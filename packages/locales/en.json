@@ -393,6 +393,7 @@
 	"chat.repeatHint.ruleAdded": "Added to {{file}}. Agents follow it from their next start.",
 	"chat.repeatHint.savedInComposer": "Saved. {{command}} is in the message box, with the same details.",
 	"chat.repeatHint.savedNextTime": "Saved. Use {{command}} next time.",
+	"chat.repeatHint.savedUnavailable": "Saved, but {{command}} doesn't run the new file here: another one with that name wins, or the project's skills aren't trusted. Your message is unchanged.",
 	"chat.repeatHint.sent_one": "You just sent a prompt you've used in {{count}} other session since {{date}}.",
 	"chat.repeatHint.sent_other": "You just sent a prompt you've used in {{count}} other sessions since {{date}}.",
 	"chat.repeatHint.skill": "Make it a skill",

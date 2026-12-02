@@ -252,3 +252,18 @@ describe("pick and drafts", () => {
 		expect(draftsOf(text, instructionOf(text)).name).toBe("repeated-prompt");
 	});
 });
+
+describe("drafts keep code verbatim", () => {
+	test("a path inside backticks stays in the skill, rule and template text and is no argument", () => {
+		const text =
+			"Review the change against the checklist in `docs/review.md` and list every finding. https://x.dev/pull/7";
+		const instruction = instructionOf(text);
+		expect(instruction.variables).toEqual(["https://x.dev/pull/7"]);
+		const drafts = draftsOf(text, instruction);
+		expect(drafts.skillBody).toContain("`docs/review.md`");
+		expect(drafts.rule).toContain("`docs/review.md`");
+		expect(drafts.templateBody).toBe(
+			"Review the change against the checklist in `docs/review.md` and list every finding. $1",
+		);
+	});
+});

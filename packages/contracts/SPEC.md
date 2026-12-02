@@ -237,8 +237,10 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   so the New workspace dialog (a `projectId`, no worktree yet) offers personal targets only.
 - **`skill.create({ workspaceId?, sessionId?, scope, name, content })` → `{ path, reload }`** and
   **`rule.append({ workspaceId?, sessionId?, scope, text })` → `{ path, reload }`**, with
-  **`AuthoringScope`** = `personal` | `project` and `reload` = `reloaded` | `deferred` | `none` (the
-  chat's resource reload; `none` without a `sessionId`). **`isValidSkillName`** is pi's skill-name rule,
+  **`AuthoringScope`** = `personal` | `project` and `reload` = `reloaded` | `deferred` | `none` |
+  `unavailable` (the chat's resource reload; `none` without a `sessionId` or when it failed;
+  `unavailable` when it reloaded but the saved command does not run the saved file there — a
+  same-named skill or template wins, or the project's resources are untrusted). **`isValidSkillName`** is pi's skill-name rule,
   shared so the editor checks what the host enforces. `template.save` gains the same optional
   `sessionId`, and its `Template` result then carries the same `reload`; its optional `create` refuses
   an existing template of that scope and name with **`TEMPLATE_EXISTS`** (an existing skill is always

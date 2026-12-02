@@ -341,6 +341,7 @@
 	"chat.repeatHint.ruleAdded": "Dodano do {{file}}. Agenci będą jej przestrzegać od następnego uruchomienia.",
 	"chat.repeatHint.savedInComposer": "Zapisano. {{command}} jest w polu wiadomości, z tymi samymi szczegółami.",
 	"chat.repeatHint.savedNextTime": "Zapisano. Następnym razem użyj {{command}}.",
+	"chat.repeatHint.savedUnavailable": "Zapisano, ale {{command}} nie uruchamia tu nowego pliku: wygrywa inny o tej nazwie albo skille projektu nie są zaufane. Twoja wiadomość się nie zmieniła.",
 	"chat.repeatHint.sent_few": "Ten prompt wysłano już w {{count}} innych sesjach od {{date}}.",
 	"chat.repeatHint.sent_many": "Ten prompt wysłano już w {{count}} innych sesjach od {{date}}.",
 	"chat.repeatHint.sent_one": "Ten prompt wysłano już w {{count}} innej sesji od {{date}}.",

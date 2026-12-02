@@ -188,8 +188,19 @@ function sentencesOf(text: string): string[] {
 		.filter((sentence) => wordsOf(sentence).length >= 3);
 }
 
+/** Variable spans of the prose only: code and tagged blocks stay verbatim in authored text. */
+function proseSpans(text: string): Span[] {
+	const blocks = [...text.matchAll(BLOCKS), ...text.matchAll(INLINE_CODE)].map((match) => ({
+		start: match.index ?? 0,
+		end: (match.index ?? 0) + match[0].length,
+	}));
+	return variableSpans(text).filter(
+		(span) => !blocks.some((block) => span.start < block.end && block.start < span.end),
+	);
+}
+
 function withoutVariables(text: string): string {
-	return maskSpans(text, variableSpans(text))
+	return maskSpans(text, proseSpans(text))
 		.replace(/[ \t]+([.,;:!?])/g, "$1")
 		.replace(/[ \t]{2,}/g, " ")
 		.replace(/[ \t]+$/gm, "")
@@ -232,7 +243,7 @@ const ARGUMENT_LABEL: Record<VariableKind, string> = {
 function templateBodyOf(text: string, variables: readonly string[]): string {
 	let out = "";
 	let at = 0;
-	for (const span of variableSpans(text)) {
+	for (const span of proseSpans(text)) {
 		const index = variables.indexOf(span.value);
 		if (index < 0) continue;
 		out += `${text.slice(at, span.start)}$${index + 1}`;

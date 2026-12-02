@@ -333,6 +333,7 @@
 	"chat.repeatHint.ruleAdded": "Añadido a {{file}}. Los agentes la seguirán desde su próximo inicio.",
 	"chat.repeatHint.savedInComposer": "Guardado. {{command}} está en el cuadro de mensaje, con los mismos detalles.",
 	"chat.repeatHint.savedNextTime": "Guardado. La próxima vez usa {{command}}.",
+	"chat.repeatHint.savedUnavailable": "Guardado, pero {{command}} no ejecuta aquí el archivo nuevo: gana otro con ese nombre o las skills del proyecto no son de confianza. Tu mensaje no ha cambiado.",
 	"chat.repeatHint.sent_many": "Acabas de enviar un prompt que ya usaste en {{count}} otras sesiones desde el {{date}}.",
 	"chat.repeatHint.sent_one": "Acabas de enviar un prompt que ya usaste en {{count}} otra sesión desde el {{date}}.",
 	"chat.repeatHint.sent_other": "Acabas de enviar un prompt que ya usaste en {{count}} otras sesiones desde el {{date}}.",

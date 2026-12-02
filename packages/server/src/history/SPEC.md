@@ -112,7 +112,8 @@ to preserve).
     variable and the wording is a standing rule; `skill` when it reads as a procedure — several
     sentences, list items, step words, or ≥ 60 words; else `template`) and deterministic **drafts**
     (slug name under pi's skill-name rules, first-sentence description, skill body, template body
-    with each variable as `$1…$n` plus `argument-hint`, rule text) — instant, no model call.
+    with each variable as `$1…$n` plus `argument-hint`, rule text) — instant, no model call. Code and
+    tagged blocks stay verbatim in every draft: what matching ignores is neither a variable nor removed.
   Scope is every indexed session (habits are personal and cross-project); the handler, not this
   module, gates on the `repeatHints` setting and supplies muted fingerprints and covered bodies.
 - `testFixtures.ts` — test-only session-file builders (pinned by A5): `writeFixtureSession` writes a

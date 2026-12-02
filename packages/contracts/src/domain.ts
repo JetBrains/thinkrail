@@ -2492,7 +2492,8 @@ export interface AuthoringTargets {
 	rules: { personal: RuleTarget; project?: RuleTarget };
 }
 
-export type AuthoringReload = "reloaded" | "deferred" | "none";
+/** `unavailable`: reloaded, but the saved command does not run the saved file there (shadowed, untrusted). */
+export type AuthoringReload = "reloaded" | "deferred" | "none" | "unavailable";
 
 export interface AuthoredFile {
 	path: string;

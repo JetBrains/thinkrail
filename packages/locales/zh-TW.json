@@ -308,6 +308,7 @@
 	"chat.repeatHint.ruleAdded": "已加入 {{file}}。代理從下次啟動起遵守。",
 	"chat.repeatHint.savedInComposer": "已儲存。{{command}} 已放入輸入框,細節保持不變。",
 	"chat.repeatHint.savedNextTime": "已儲存。下次請使用 {{command}}。",
+	"chat.repeatHint.savedUnavailable": "已儲存,但 {{command}} 在這裡不會執行新檔案:另一個同名項目優先,或專案的技能未受信任。你的訊息保持不變。",
 	"chat.repeatHint.sent_other": "你剛傳送的提示詞自 {{date}} 以來已在另外 {{count}} 個工作階段中用過。",
 	"chat.repeatHint.skill": "做成技能",
 	"chat.repeatHint.template": "儲存為範本",

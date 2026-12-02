@@ -32,6 +32,7 @@ export interface TemplateDraft {
 export interface SavedTemplate {
 	name: string;
 	scope: TemplateScope;
+	path: string;
 	reload: AuthoringReload;
 }
 
@@ -140,7 +141,7 @@ export function TemplateEditorDialog({
 			});
 			useAppStore.getState().bumpTemplatesVersion();
 			onOpenChange(false);
-			onSaved?.({ name: finalName, scope, reload: saved.reload ?? "none" });
+			onSaved?.({ name: finalName, scope, path: saved.filePath, reload: saved.reload ?? "none" });
 		};
 		await persist()
 			.catch((err: unknown) =>

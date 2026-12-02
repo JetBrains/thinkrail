@@ -2171,8 +2171,12 @@ it delays or blocks a send, and a first-ever prompt cannot match (the rule needs
   targets exist only with a workspace. Every save sends the chat's `sessionId`, so the chat reloads its
   resources; on `reloaded` `ChatView` refetches `session.getCommands`.
 - **After saving** before the send, the draft becomes the command with the draft's variable parts as its
-  arguments (`/skill:<name> <url>`, `/<template> <url>`, `savedCommand`) — only when it can expand: in a
-  chat, after `reloaded`; in New Workspace (no session yet), always. After the send, or when the reload was
+  arguments (`/skill:<name> <url>`, `/<template> <url>`, `savedCommand`) — only when the command runs
+  the saved file: in a chat, the host's `reloaded` (it checks the command's file); in New Workspace (no
+  session yet), the fresh `skill.list` / `template.list` of the project names the saved path. And only
+  when the draft is still the one the editor opened on and was not sent: a save answering after the user
+  moved on never replaces a newer draft. `unavailable` keeps the draft and says another file wins or
+  the project is untrusted. After the send, or when the reload was
   deferred, the composer is untouched and the confirmation names the command for next time. A rule never
   changes the draft.
 

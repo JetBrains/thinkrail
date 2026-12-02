@@ -391,6 +391,7 @@
 	"chat.repeatHint.ruleAdded": "Добавлено в {{file}}. Агенты будут следовать правилу со следующего запуска.",
 	"chat.repeatHint.savedInComposer": "Сохранено. {{command}} уже в поле ввода, с теми же подробностями.",
 	"chat.repeatHint.savedNextTime": "Сохранено. В следующий раз используйте {{command}}.",
+	"chat.repeatHint.savedUnavailable": "Сохранено, но {{command}} здесь запускает не новый файл: побеждает другой с тем же именем или скиллы проекта не доверены. Ваше сообщение не изменено.",
 	"chat.repeatHint.sent_few": "Этот промпт вы уже использовали в {{count}} других сессиях с {{date}}.",
 	"chat.repeatHint.sent_many": "Этот промпт вы уже использовали в {{count}} других сессиях с {{date}}.",
 	"chat.repeatHint.sent_one": "Этот промпт вы уже использовали в {{count}} другой сессии с {{date}}.",

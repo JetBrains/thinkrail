@@ -64,7 +64,10 @@ shingles stay in a small in-memory map keyed by fingerprint, so `repeatHint.repo
 similarity while only the fingerprint crosses the wire; `never` and the three saves mute (a host restart
 between match and report degrades to the exact fingerprint). Each report is one `repeat_hint` event.
 `skill.create`, `rule.append` and `template.save` with a `sessionId` end with agent's
-`requestSessionReload`, so the saved command expands in that chat (`deferred` while it works). The
+`requestSessionReload`, so the saved command expands in that chat (`deferred` while it works). A
+`reloaded` is then checked: the chat's `skill:<name>` / `<template>` command must point at the written
+file (real paths compared), else `unavailable` — pi drops an untrusted project's skills and resolves a
+name collision to another file, so a reload alone proves nothing. The
 file is written first, so a reload that throws (a closed or unknown chat) is logged and answered as
 `none`, never as a failed save — a retry would otherwise hit "already exists".
 

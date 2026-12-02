@@ -283,3 +283,64 @@ test("a failed target read shows in the skill and rule editors instead of a sile
 	await expect(page.getByTestId("rule-error")).toContainText("targets unavailable");
 	await expect(page.getByTestId("rule-save")).toBeDisabled();
 });
+
+test("a project skill the untrusted project would not load keeps the draft and says why", async ({
+	page,
+}) => {
+	const workspace = await openWorkspaceChat(page);
+	seedRepeats((at) => `${PR_REVIEW} https://github.com/acme/app/pull/${600 + at}`);
+	await setRepeatHints(page, true);
+	const input = page.getByTestId("chat-input");
+	const draft = `${PR_REVIEW} ${URL_624}`;
+	await input.fill(draft);
+	await page.getByTestId("repeat-hint-skill").click();
+	await page.getByTestId("skill-scope-project").click();
+	await expect(page.getByTestId("skill-target-path")).toHaveText(
+		join(workspace.worktreePath, ".agents", "skills", "review-pr-check", "SKILL.md"),
+	);
+	await page.getByTestId("skill-save").click();
+	await expect(page.getByTestId("skill-editor-dialog")).toBeHidden();
+	await expect(page.getByTestId("repeat-hint-saved")).toContainText(
+		"doesn't run the new file here",
+	);
+	await expect(input).toHaveValue(draft);
+});
+
+test("a save that answers after the user moved on never replaces the newer draft", async ({
+	page,
+}) => {
+	let release: (() => void) | null = null;
+	await page.routeWebSocket(/\/ws(\?|$)/, (route) => {
+		const server = route.connectToServer();
+		const held = new Set<string>();
+		route.onMessage((message) => {
+			const frame = JSON.parse(message.toString()) as { id?: string; method?: string };
+			if (frame.method === "skill.create" && frame.id) held.add(frame.id);
+			server.send(message);
+		});
+		server.onMessage((message) => {
+			const frame = JSON.parse(message.toString()) as { id?: string };
+			if (frame.id && held.has(frame.id)) {
+				release = () => route.send(message);
+				return;
+			}
+			route.send(message);
+		});
+	});
+	await openWorkspaceChat(page);
+	seedRepeats((at) => `${PR_REVIEW} https://github.com/acme/app/pull/${600 + at}`);
+	await setRepeatHints(page, true);
+	const input = page.getByTestId("chat-input");
+	await input.fill(`${PR_REVIEW} ${URL_624}`);
+	await page.getByTestId("repeat-hint-skill").click();
+	await page.getByTestId("skill-save").click();
+	await expect.poll(() => release !== null).toBe(true);
+	await page.keyboard.press("Escape");
+	await expect(page.getByTestId("skill-editor-dialog")).toBeHidden();
+	await input.fill("a newer message the user is writing");
+	(release as (() => void) | null)?.();
+	await expect(page.getByTestId("repeat-hint-saved")).toContainText(
+		"Use /skill:review-pr-check next time",
+	);
+	await expect(input).toHaveValue("a newer message the user is writing");
+});

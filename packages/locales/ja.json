@@ -297,6 +297,7 @@
 	"chat.repeatHint.ruleAdded": "{{file}} に追加しました。エージェントは次回の起動から従います。",
 	"chat.repeatHint.savedInComposer": "保存しました。同じ詳細付きで {{command}} をメッセージ欄に入れました。",
 	"chat.repeatHint.savedNextTime": "保存しました。次回は {{command}} を使ってください。",
+	"chat.repeatHint.savedUnavailable": "保存しましたが、ここでは {{command}} は新しいファイルを実行しません。同じ名前の別のものが優先されるか、プロジェクトのスキルが信頼されていません。メッセージはそのままです。",
 	"chat.repeatHint.sent_other": "{{date}} 以降、ほかの {{count}} 件のセッションで使ったプロンプトを送信しました。",
 	"chat.repeatHint.skill": "スキルにする",
 	"chat.repeatHint.template": "テンプレートとして保存",

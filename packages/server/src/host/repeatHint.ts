@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import type {
 	AuthoredFile,
 	AuthoringReload,
@@ -7,7 +8,7 @@ import type {
 	RepeatMatch,
 } from "@thinkrail/contracts";
 import { REPEAT_HINT_ACTIONS } from "@thinkrail/contracts";
-import { requestSessionReload } from "../agent";
+import { getSessionCommands, requestSessionReload } from "../agent";
 import { appendRule, coveredSkillBodies, createSkill, ruleTargets, skillRoots } from "../authoring";
 import {
 	findRepeat,
@@ -93,11 +94,31 @@ export function authoringTargetsFor(cwd: string | undefined): AuthoringTargets {
 	};
 }
 
-/** The file is already written: a reload failure is logged and reported as `none`, never thrown. */
-export async function reloadAfterSave(sessionId: string | undefined): Promise<AuthoringReload> {
+function samePath(a: string, b: string): boolean {
+	const real = (path: string) => {
+		try {
+			return realpathSync(path);
+		} catch {
+			return path;
+		}
+	};
+	return a === b || real(a) === real(b);
+}
+
+/**
+ * The file is already written: a reload failure is logged and reported as `none`, never thrown. After a
+ * reload, `expect` names the command that must now run the saved file, else `unavailable`.
+ */
+export async function reloadAfterSave(
+	sessionId: string | undefined,
+	expect?: { command: string; path: string },
+): Promise<AuthoringReload> {
 	if (!sessionId) return "none";
 	try {
-		return await requestSessionReload(sessionId);
+		const disposition = await requestSessionReload(sessionId);
+		if (disposition !== "reloaded" || !expect) return disposition;
+		const command = getSessionCommands(sessionId).find((entry) => entry.name === expect.command);
+		return command && samePath(command.sourceInfo.path, expect.path) ? "reloaded" : "unavailable";
 	} catch (error) {
 		log.warn("resource reload after a repeat-hint save failed", error);
 		return "none";
@@ -117,7 +138,10 @@ export async function createSkillFor(input: {
 		content: input.content,
 		...(input.cwd ? { cwd: input.cwd } : {}),
 	});
-	return { path, reload: await reloadAfterSave(input.sessionId) };
+	return {
+		path,
+		reload: await reloadAfterSave(input.sessionId, { command: `skill:${input.name}`, path }),
+	};
 }
 
 export async function appendRuleFor(input: {
