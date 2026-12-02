@@ -236,7 +236,9 @@ assumption; re-verify on a pi bump.
   never surfaces in `listTemplates` in the first place. The gate and the scan can't drift apart because
   they share one predicate — don't reintroduce a second, parallel check for either direction.
 - **`saveTemplate` overwrites by default; `{ create: true }` refuses** an existing regular file of that
-  scope and name with the coded `TEMPLATE_EXISTS`, before anything is written. The repeat hint's
+  scope and name with the coded `TEMPLATE_EXISTS`, before anything is written; the write itself then
+  uses `wx`, so a file that appeared in between, or one that differs only in case on a case-insensitive
+  file system (macOS, Windows), is refused the same way and never overwritten. The repeat hint's
   template save uses it, because its name is generated: a listing check in the browser could not see a
   global template hidden by a same-named project one (`listTemplates` merges by name).
 - **`deleteTemplate` throws when the target is already gone**, rather than treating a missing file as a

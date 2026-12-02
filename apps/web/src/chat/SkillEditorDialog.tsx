@@ -31,7 +31,6 @@ export interface SavedSkill {
 	reload: AuthoringReload;
 }
 
-/** Creates a new skill (`<root>/<name>/SKILL.md`) from an editable draft; never overwrites one. */
 export function SkillEditorDialog({
 	open,
 	onOpenChange,

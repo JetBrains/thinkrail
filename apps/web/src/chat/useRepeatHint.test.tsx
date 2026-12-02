@@ -222,3 +222,37 @@ test("switching the setting off also drops a saved confirmation", async () => {
 	expect(read()?.view).toBeNull();
 	await act(async () => root.unmount());
 });
+
+test("a sent-text check that answers after the switch-off never brings the hint back", async () => {
+	let answer: ((value: { match: RepeatMatch | null }) => void) | null = null;
+	const wire: RepeatHintWire = {
+		check: () =>
+			new Promise((resolve) => {
+				answer = resolve;
+			}),
+		report: () => {},
+	};
+	let state: RepeatHintState | null = null;
+	function Probe({ enabled, lastSent }: { enabled: boolean; lastSent: SentPrompt | null }) {
+		state = useRepeatHint({
+			enabled,
+			draft: "",
+			location: { sessionId: "chat-i" },
+			lastSent,
+			wire,
+		});
+		return null;
+	}
+	const read = () => state as RepeatHintState | null;
+	const root = headlessRoot();
+	const sent = { text: TEXT, seq: 1 };
+	await act(async () => root.render(<Probe enabled lastSent={sent} />));
+	await act(async () => root.render(<Probe enabled={false} lastSent={sent} />));
+	await act(async () =>
+		(answer as ((value: { match: RepeatMatch | null }) => void) | null)?.({ match: MATCH }),
+	);
+	await act(async () => root.render(<Probe enabled lastSent={sent} />));
+	await wait(20);
+	expect(read()?.view).toBeNull();
+	await act(async () => root.unmount());
+});

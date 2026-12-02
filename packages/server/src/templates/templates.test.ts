@@ -149,6 +149,19 @@ describe("saveTemplate -> listTemplates -> getTemplate", () => {
 		);
 	});
 
+	test("a create save never overwrites a name that differs only in case on a case-insensitive disk", () => {
+		saveTemplate(dirs, "global", "standup", "original");
+		const caseInsensitive = existsSync(join(dirs.globalDir, "STANDUP.md"));
+		let code: unknown;
+		try {
+			saveTemplate(dirs, "global", "Standup", "replacement", { create: true });
+		} catch (error) {
+			code = errorCodeOf(error);
+		}
+		if (caseInsensitive) expect(code).toBe("TEMPLATE_EXISTS");
+		expect(readFileSync(join(dirs.globalDir, "standup.md"), "utf-8")).toBe("original");
+	});
+
 	test("saveTemplate rejects malformed frontmatter before writing anything (no orphan file)", () => {
 		const badContent = "---\nbad: [unterminated\n---\nbody";
 

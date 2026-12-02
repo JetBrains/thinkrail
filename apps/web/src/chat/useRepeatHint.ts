@@ -136,6 +136,7 @@ export function useRepeatHint({
 	useEffect(() => {
 		const request = ++seq.current;
 		if (!enabled) {
+			sentRequest.current += 1;
 			setShown(null);
 			setSavedMessage(null);
 			return;

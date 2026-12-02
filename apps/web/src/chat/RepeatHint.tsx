@@ -23,7 +23,6 @@ const PITCH: Record<RepeatPick, MessageKey> = {
 	rule: "chat.repeatHint.pitchRule",
 };
 
-/** The pick first, then the other outcomes in a fixed order. */
 export function repeatActions(pick: RepeatPick): RepeatPick[] {
 	return [pick, ...ORDER.filter((kind) => kind !== pick)];
 }

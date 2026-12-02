@@ -196,7 +196,14 @@ export function saveTemplate(
 		throw new CodedError("TEMPLATE_EXISTS", `a template named "${name}" already exists`);
 	}
 	mkdirSync(dir, { recursive: true });
-	writeFileSync(filePath, content, "utf-8");
+	try {
+		writeFileSync(filePath, content, { encoding: "utf-8", flag: options.create ? "wx" : "w" });
+	} catch (error) {
+		if (options.create && (error as NodeJS.ErrnoException).code === "EEXIST") {
+			throw new CodedError("TEMPLATE_EXISTS", `a template named "${name}" already exists`);
+		}
+		throw error;
+	}
 	const template = readTemplateFile(dir, scope, name);
 	if (!template) throw new Error(`failed to save template: ${name}`);
 	return template;

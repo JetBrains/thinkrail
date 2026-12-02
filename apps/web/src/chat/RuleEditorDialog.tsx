@@ -23,12 +23,10 @@ export interface SavedRule {
 	reload: AuthoringReload;
 }
 
-/** What `rule.append` adds: the rule as one bullet line. */
 export function ruleLine(text: string): string {
 	return `- ${text.replace(/\s+/g, " ").trim()}`;
 }
 
-/** Appends a rule to the AGENTS.md pi loads, previewing exactly what is added and where. */
 export function RuleEditorDialog({
 	open,
 	onOpenChange,
