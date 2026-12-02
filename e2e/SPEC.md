@@ -166,6 +166,20 @@ wire reply to prove that an ack does not unlock the form before cleanup complete
 and cleanup are exercised separately by the projects and subprocess unit tests. No production Git
 credentials or remote repositories are used.
 
+## Repeat hint
+
+`repeat-hint.spec.ts` seeds three pi sessions under other cwds (one a day, so the hint's ≥ 2-day rule
+holds) and drives the real host: the Settings switch is off by default and turns the hint on; a bare
+URL draft shows nothing; the PR-review text gets the skill pick, its editor shows the exact sandboxed
+`~/.agents/skills/<name>/SKILL.md`, and the saved file is asserted byte for byte; the template save puts
+the URL into `$1`; a rule-like text appends to the personal `AGENTS.md` (the worktree's stays untouched);
+"Don't suggest" persists hashes only; a paste sent at once still shows the after-send hint; the New
+workspace dialog offers personal targets only and puts the command into its prompt. Whether the chat's
+composer gets the command depends on its session reloading (no provider is configured), so that test
+accepts either confirmation. Each test removes the skills, templates, `AGENTS.md` and
+`repeat-hints.json` it may have written and switches the setting back off. Its PNGs under
+`e2e/screenshots/repeat-hint/` are review evidence.
+
 ## Chat resource controls
 
 `subagent-settings.spec.ts` exercises Settings → Subagents through the real host: existing global and

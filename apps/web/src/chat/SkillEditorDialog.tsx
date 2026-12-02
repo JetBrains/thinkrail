@@ -39,6 +39,7 @@ export function SkillEditorDialog({
 	targets,
 	workspaceId,
 	sessionId,
+	loadError = null,
 	onSaved,
 }: {
 	open: boolean;
@@ -47,6 +48,8 @@ export function SkillEditorDialog({
 	targets: AuthoringTargets["skills"] | null;
 	workspaceId?: string;
 	sessionId?: string;
+	/** Why the targets could not be read; Save stays disabled meanwhile. */
+	loadError?: string | null;
 	onSaved: (saved: SavedSkill) => void;
 }) {
 	const t = useT();
@@ -173,9 +176,9 @@ export function SkillEditorDialog({
 							rows={8}
 						/>
 					</Field>
-					{error ? (
+					{(error ?? loadError) ? (
 						<p data-testid="skill-error" className="text-feedback-error tr-text-metadata">
-							{error}
+							{error ?? loadError}
 						</p>
 					) : null}
 				</div>

@@ -137,6 +137,7 @@ export function useRepeatHint({
 		const request = ++seq.current;
 		if (!enabled) {
 			setShown(null);
+			setSavedMessage(null);
 			return;
 		}
 		if (!mayRepeat(draft)) {

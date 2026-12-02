@@ -36,6 +36,7 @@ export function RuleEditorDialog({
 	targets,
 	workspaceId,
 	sessionId,
+	loadError = null,
 	onSaved,
 }: {
 	open: boolean;
@@ -44,6 +45,8 @@ export function RuleEditorDialog({
 	targets: AuthoringTargets["rules"] | null;
 	workspaceId?: string;
 	sessionId?: string;
+	/** Why the targets could not be read; Save stays disabled meanwhile. */
+	loadError?: string | null;
 	onSaved: (saved: SavedRule) => void;
 }) {
 	const t = useT();
@@ -140,9 +143,9 @@ export function RuleEditorDialog({
 							</pre>
 						</div>
 					) : null}
-					{error ? (
+					{(error ?? loadError) ? (
 						<p data-testid="rule-error" className="text-feedback-error tr-text-metadata">
-							{error}
+							{error ?? loadError}
 						</p>
 					) : null}
 				</div>

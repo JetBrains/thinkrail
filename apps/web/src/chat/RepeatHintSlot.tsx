@@ -1,7 +1,7 @@
 import type { AuthoringReload, AuthoringTargets, RepeatPick } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { useEffect, useMemo, useState } from "react";
-import { getTransport } from "@/transport";
+import { errorText, getTransport } from "@/transport";
 import { RepeatHint } from "./RepeatHint";
 import { RuleEditorDialog } from "./RuleEditorDialog";
 import { baseName, savedCommand } from "./repeatSaves";
@@ -39,18 +39,22 @@ export function RepeatHintSlot({
 	const hint = useRepeatHint({ enabled, draft, location, lastSent });
 	const [editing, setEditing] = useState<RepeatPick | null>(null);
 	const [targets, setTargets] = useState<AuthoringTargets | null>(null);
+	const [targetsError, setTargetsError] = useState<string | null>(null);
 	const { workspaceId, sessionId } = location;
 
 	useEffect(() => {
 		if (editing === null) return;
 		let cancelled = false;
 		setTargets(null);
+		setTargetsError(null);
 		getTransport()
 			.request("authoring.targets", workspaceId ? { workspaceId } : {})
 			.then((next) => {
 				if (!cancelled) setTargets(next);
 			})
-			.catch(() => {});
+			.catch((err: unknown) => {
+				if (!cancelled) setTargetsError(errorText(err));
+			});
 		return () => {
 			cancelled = true;
 		};
@@ -107,6 +111,7 @@ export function RepeatHintSlot({
 				onOpenChange={(open) => !open && setEditing(null)}
 				draft={skillDraft}
 				targets={targets?.skills ?? null}
+				loadError={targetsError}
 				{...(workspaceId ? { workspaceId } : {})}
 				{...(sessionId ? { sessionId } : {})}
 				onSaved={(saved) => finish("skill", saved.name, saved.reload)}
@@ -125,6 +130,7 @@ export function RepeatHintSlot({
 				onOpenChange={(open) => !open && setEditing(null)}
 				draft={drafts?.rule ?? ""}
 				targets={targets?.rules ?? null}
+				loadError={targetsError}
 				{...(workspaceId ? { workspaceId } : {})}
 				{...(sessionId ? { sessionId } : {})}
 				onSaved={(saved) => {
