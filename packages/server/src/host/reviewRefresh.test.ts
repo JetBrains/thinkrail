@@ -190,7 +190,7 @@ test("the host refreshes a cached missing PR at agent_settled, not agent_end", a
 	expect(getWorkspace(workspace.id).review).toBeUndefined();
 
 	emit({ type: "agent_settled", terminal: null });
-	await until(() => getWorkspace(workspace.id).review?.number === 51, "the settled PR", 2_000);
+	await until(() => getWorkspace(workspace.id).review?.number === 51, "the settled PR");
 	expect(calls).toHaveLength(3);
 	expect(getWorkspace(workspace.id).review?.state).toBe("open");
 });

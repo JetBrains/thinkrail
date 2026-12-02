@@ -1087,8 +1087,9 @@ enabled/confirmed choice before entering analytics attribution.
   answer remains live and refreshable; a reopened complete review is caught on activation) — bounded to a
   few concurrent provider calls and riding the module's 60 s cache. Idle refresh pacing is branch-aware,
   so switching branches never inherits the old branch's 30-minute delay. The Default workspace also
-  participates on a non-base branch on every pass, including when its last review was merged or closed:
-  it never enters the Settled shelf, and external PR changes must not require a window-focus event.
+  participates on a non-base branch, including when its last review was merged or closed — it never
+  enters the Settled shelf, and external PR changes must not require a window-focus event — under the
+  same idle pacing, so a dormant Default stays as cheap as a dormant managed row.
   At `agent_settled` (never attempt-level `agent_end`), the host refreshes that workspace's review with
   a fresh lookup after synchronizing its checked-out branch. This catches `gh`/`glab` actions that write
   no local file. Concurrent settlements share the existing `trailingSingleFlight` rule per workspace:

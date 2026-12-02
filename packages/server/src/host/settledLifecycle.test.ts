@@ -124,10 +124,21 @@ test("review refresh covers live and Default feature rows, paces idle rows, and 
 		"unstamped",
 	]);
 
-	const justRefreshed = new Map([["idle", { branch: "w", at: now - 5 * 60_000 }]]);
-	expect(reviewRefreshRows(rows, now, justRefreshed).map((r) => r.id)).not.toContain("idle");
-	const stale = new Map([["idle", { branch: "w", at: now - 31 * 60_000 }]]);
-	expect(reviewRefreshRows(rows, now, stale).map((r) => r.id)).toContain("idle");
+	const justRefreshed = new Map([
+		["idle", { branch: "w", at: now - 5 * 60_000 }],
+		["default-idle", { branch: "w", at: now - 5 * 60_000 }],
+	]);
+	const paced = reviewRefreshRows(rows, now, justRefreshed).map((r) => r.id);
+	expect(paced).not.toContain("idle");
+	expect(paced).not.toContain("default-idle");
+	expect(paced).toContain("default-feature");
+	const stale = new Map([
+		["idle", { branch: "w", at: now - 31 * 60_000 }],
+		["default-idle", { branch: "w", at: now - 31 * 60_000 }],
+	]);
+	expect(reviewRefreshRows(rows, now, stale).map((r) => r.id)).toEqual(
+		expect.arrayContaining(["idle", "default-idle"]),
+	);
 	const previousBranch = new Map([["idle", { branch: "old", at: now }]]);
 	expect(reviewRefreshRows(rows, now, previousBranch).map((r) => r.id)).toContain("idle");
 

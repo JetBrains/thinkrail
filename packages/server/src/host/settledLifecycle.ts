@@ -66,13 +66,16 @@ export function reviewRefreshRows(
 	const idleDays = getConfig().settleIdleDays;
 	return rows.filter((row) => {
 		if (isChatWorkspace(row)) return false;
-		if (row.kind === "default") return !onBaseBranch(row);
-		if (row.settledOverride === "settled") return false;
-		if (
-			(row.review?.state === "merged" || row.review?.state === "closed") &&
-			row.review.changedAt !== undefined
-		)
-			return false;
+		if (row.kind === "default") {
+			if (onBaseBranch(row)) return false;
+		} else {
+			if (row.settledOverride === "settled") return false;
+			if (
+				(row.review?.state === "merged" || row.review?.state === "closed") &&
+				row.review.changedAt !== undefined
+			)
+				return false;
+		}
 		if (row.settledOverride === "active" || row.review?.state === "open") return true;
 		const idle =
 			idleDays !== null &&
