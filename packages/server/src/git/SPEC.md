@@ -201,8 +201,9 @@ additions remain visible; the host never rewrites the user's repository or globa
   load→verify→write pass, the host's immutable `/blob` URL — addresses it by oid rather than by a ref
   whose meaning a commit can change mid-request;
   `gitStatus(workspaceId, scope?)` — changed files over the range plus untracked (only when the range ends at
-  the worktree), each carrying per-file `added`/`removed` line counts (`git diff --numstat`, its rename-mangled paths resolved
-  via `numstatPath` to match `--name-status`; binary rows dropped; untracked files count their whole
+  the worktree), with tracked statuses and per-file `added`/`removed` line counts read together through
+  one `--raw --numstat -z` diff per range. Both NUL-delimited sections resolve a rename or copy to its
+  destination path; binary changes retain their status and omit counts. Untracked files count their whole
   content as added only when `fs.classifyBytes` agrees it is text, so invalid UTF-8, NUL-bearing, and
   magic-typed untracked files omit counts exactly as their `ResourceMeta` does) for the Changes tree's `+/−` badges.
   Untracked files are read asynchronously in 64 KiB chunks, at most 2MB each and 32MB per call in path
@@ -423,7 +424,7 @@ additions remain visible; the host never rewrites the user's repository or globa
   rebase or reset can rewrite history out from under a selection; the object is still there, and showing its
   diff is *more* useful than silently resetting the user to "All changes". Which commits are *offered* is the
   scope menu's job (`listCommits`), not the read's — so no read pays for a `merge-base --is-ancestor` pair.
-- **A failed read is an error, never "no changes".** `gitStatus` (and its `--numstat` pass) honours the exit
+- **A failed read is an error, never "no changes".** `gitStatus` honours the combined diff's exit
   code: a diff that could not run throws, so the panel keeps its last good list and says the refresh failed
   instead of rendering an empty change set. The `workspaces` module's `diffStats` follows the same rule from
   the other end — it returns *no* stats (and logs why) rather than a fabricated `+0 −0`. A review surface that

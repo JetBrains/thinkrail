@@ -350,17 +350,23 @@ function mapStatus(code: string): GitFileStatus {
 	return "modified";
 }
 
-async function numstat(
-	worktreePath: string,
-	range: DiffRange,
-): Promise<Map<string, { added: number; removed: number }>> {
+async function trackedChanges(worktreePath: string, range: DiffRange): Promise<GitFileChange[]> {
 	const counts = new Map<string, { added: number; removed: number }>();
-	const out = await gitAsync(worktreePath, changedFileArgs(range, "--numstat", true), {
+	const out = await gitAsync(worktreePath, changedFileArgs(range, ["--raw", "--numstat"], true), {
 		raw: true,
 	});
 	if (!out.ok) throw diffFailure(out.err);
 	const fields = nulFields(out.out);
-	for (let index = 0; index < fields.length; ) {
+	const changes: GitFileChange[] = [];
+	let index = 0;
+	while (fields[index]?.startsWith(":")) {
+		const header = fields[index++] ?? "";
+		const code = header.slice(header.lastIndexOf(" ") + 1);
+		let path = fields[index++] ?? "";
+		if (code.startsWith("R") || code.startsWith("C")) path = fields[index++] ?? "";
+		if (path) changes.push({ path, status: mapStatus(code) });
+	}
+	while (index < fields.length) {
 		const header = fields[index++] ?? "";
 		const firstTab = header.indexOf("\t");
 		const secondTab = firstTab < 0 ? -1 : header.indexOf("\t", firstTab + 1);
@@ -375,7 +381,7 @@ async function numstat(
 		if (!path || !Number.isFinite(added) || !Number.isFinite(removed)) continue;
 		counts.set(path, { added, removed });
 	}
-	return counts;
+	return changes.map((change) => ({ ...change, ...counts.get(change.path) }));
 }
 
 function lineCount(content: string): number {
@@ -432,18 +438,6 @@ function nulFields(output: string): string[] {
 	return fields;
 }
 
-function parseNameStatus(output: string): Array<{ code: string; path: string }> {
-	const fields = nulFields(output);
-	const parsed: Array<{ code: string; path: string }> = [];
-	for (let index = 0; index < fields.length; ) {
-		const code = fields[index++] ?? "";
-		let path = fields[index++] ?? "";
-		if (code.startsWith("R") || code.startsWith("C")) path = fields[index++] ?? "";
-		if (path) parsed.push({ code, path });
-	}
-	return parsed;
-}
-
 const UNTRACKED_FILE_ARGS = [
 	"ls-files",
 	"-z",
@@ -481,15 +475,7 @@ export function gitUncommittedPaths(workspaceId: string): string[] {
 export async function gitStatus(workspaceId: string, scope?: GitDiffScope): Promise<GitStatus> {
 	const ws = workspace(workspaceId);
 	const range = await resolveDiffRange(ws, scope);
-	const changes: GitFileChange[] = [];
-	const [counts, tracked] = await Promise.all([
-		numstat(ws.worktreePath, range),
-		gitAsync(ws.worktreePath, changedFileArgs(range, "--name-status", true), { raw: true }),
-	]);
-	if (!tracked.ok) throw diffFailure(tracked.err);
-	for (const { code, path } of parseNameStatus(tracked.out)) {
-		changes.push({ path, status: mapStatus(code), ...counts.get(path) });
-	}
+	const changes = await trackedChanges(ws.worktreePath, range);
 
 	if (range.untracked) {
 		const untracked = await gitAsync(ws.worktreePath, UNTRACKED_FILE_ARGS, { raw: true });
