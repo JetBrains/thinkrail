@@ -1,7 +1,7 @@
 import {
 	type RemixiconComponentType,
-	RiAuctionLine,
 	RiCalendarTodoLine,
+	RiEditLine,
 	RiEyeLine,
 	RiEyeOffLine,
 	RiLoader4Line,
@@ -110,7 +110,7 @@ interface IssueActionRowProps {
 }
 
 const ACTION_ICON: Record<IssueActionId, RemixiconComponentType> = {
-	implement: RiAuctionLine,
+	implement: RiEditLine,
 };
 
 /** One issue's stage actions on the title row; a blocked icon names its reason in the tooltip. */
