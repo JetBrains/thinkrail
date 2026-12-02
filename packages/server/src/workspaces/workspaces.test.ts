@@ -830,6 +830,31 @@ test.skipIf(process.platform === "win32").each(["for-each-ref", "remote", "confi
 	},
 );
 
+posix("a Git without --no-lazy-fetch still names past an unrelated same-name branch", async () => {
+	const remoteRepo = join(dataDir, "origin.git");
+	git(repo, "init", "--bare", "-b", "main", remoteRepo);
+	git(repo, "remote", "add", "origin", remoteRepo);
+	const teammate = gitOut(
+		repo,
+		"commit-tree",
+		"-m",
+		"teammate work",
+		`${gitOut(repo, "rev-parse", "HEAD")}^{tree}`,
+	);
+	git(repo, "push", "origin", `${teammate}:refs/heads/workspace-1`);
+	const ws = await createWorkspace("p1");
+	git(ws.worktreePath, "fetch", "origin", "--", ws.branch);
+
+	const { workspace, branchKept } = await withGitWrapper(
+		'if [ "$3" = --no-lazy-fetch ]; then echo "unknown option: --no-lazy-fetch" >&2; exit 129; fi',
+		() => renameWorkspace(ws.id, "Fix login", { branch: "fix-login", by: "s1" }),
+	);
+
+	expect(ws.branch).toBe("workspace-1");
+	expect(branchKept).toBeUndefined();
+	expect(workspace.branch).toBe("fix-login");
+});
+
 posix("an unreadable publication ancestry keeps the branch and allows a later retry", async () => {
 	const ws = await createWorkspace("p1");
 	const remoteRepo = join(dataDir, "published.git");
@@ -838,7 +863,7 @@ posix("an unreadable publication ancestry keeps the branch and allows a later re
 	git(ws.worktreePath, "push", "origin", ws.branch);
 	git(ws.worktreePath, "commit", "--allow-empty", "-m", "local work");
 	const { workspace, branchKept } = await withGitWrapper(
-		'if [ "$3" = --no-lazy-fetch ] && [ "$4" = rev-list ]; then exit 1; fi',
+		'if [ "$3" = rev-list ]; then exit 1; fi',
 		() => renameWorkspace(ws.id, "Named safely", { branch: "named-safely", by: "s1" }),
 	);
 

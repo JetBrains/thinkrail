@@ -537,15 +537,27 @@ function keptBranchReason(workspace: Workspace, live: string | null) {
 		if (!ref || symref || !publishedRefs.has(ref)) continue;
 		if (!oid) return "unverified" as const;
 		if (oid === local[3]) return "published" as const;
-		const unseen = git(
-			workspace.worktreePath,
-			["--no-lazy-fetch", "rev-list", "--max-count=1", oid, "--not", local[3], "--"],
-			{ onTimeout: "return" },
-		);
-		if (!unseen.ok) return "unverified" as const;
-		if (!unseen.out) return "published" as const;
+		const contained = historyContains(workspace.worktreePath, local[3], oid);
+		if (contained === null) return "unverified" as const;
+		if (contained) return "published" as const;
 	}
 	return undefined;
+}
+
+function historyContains(worktreePath: string, tip: string, commit: string): boolean | null {
+	const promisors = git(
+		worktreePath,
+		["config", "--get-regexp", "^(extensions\\.partialclone|remote\\..*\\.promisor)$"],
+		{ onTimeout: "return" },
+	);
+	if (!promisors.ok && (promisors.err || promisors.failure)) return null;
+	const noLazyFetch = promisors.ok && promisors.out ? ["--no-lazy-fetch"] : [];
+	const unseen = git(
+		worktreePath,
+		[...noLazyFetch, "rev-list", "--max-count=1", commit, "--not", tip, "--"],
+		{ onTimeout: "return" },
+	);
+	return unseen.ok ? !unseen.out : null;
 }
 
 export function renameWorkspace(
