@@ -19,6 +19,7 @@ import {
 	enterDefaultWorkspace,
 	openFixtureProject,
 	pressPlatformShortcut,
+	useLinuxKeyboard,
 	worktreeRow,
 } from "./fixtures/app";
 import { resetKeybindings, setKeybindings } from "./fixtures/keybindings";
@@ -613,6 +614,7 @@ test("Tab, Alt+digit and the chips switch the scope and write its prefix", async
 });
 
 test.describe("rebound palette keys", () => {
+	test.beforeEach(({ page }) => useLinuxKeyboard(page));
 	test.afterEach(async ({ page }) => resetKeybindings(page));
 
 	test("a rebound preview chord toggles the preview, shows on its button, and Mod+I no longer does", async ({

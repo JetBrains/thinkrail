@@ -9,6 +9,7 @@ import {
 	openFixtureProject,
 	pressPlatformShortcut,
 	revealWorkbenchTool,
+	useLinuxKeyboard,
 } from "./fixtures/app";
 import { resetKeybindings, setKeybindings } from "./fixtures/keybindings";
 import { E2E_DATA_DIR } from "./fixtures/paths";
@@ -604,7 +605,7 @@ test("returning from a long Markdown draft brings the cursor block back into vie
 	await expect(cursorProxy(preview)).toBeFocused();
 	const card = preview.getByTestId("review-thread-edit");
 	await card.focus();
-	await pressPlatformShortcut(page, "End");
+	await page.keyboard.press(process.platform === "darwin" ? "Meta+ArrowDown" : "Control+End");
 	await expect(heading).not.toBeInViewport();
 	await page.keyboard.press("Escape");
 	await expect(cursorProxy(preview)).toBeFocused();
@@ -717,6 +718,7 @@ test("the swipe divider is a slider: arrows, h/l, Shift, PageUp/PageDown, Home/E
 });
 
 test("Monaco comments on the caret line with Shift+Mod+M and no selection", async ({ page }) => {
+	await useLinuxKeyboard(page);
 	await openFixtureProject(page);
 	await createWorkspaceViaDialog(page);
 	writeFileSync(join(worktree(), "caret.ts"), `${ORIGINAL.join("\n")}\n`);

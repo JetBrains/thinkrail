@@ -153,6 +153,7 @@ test("Enter previews a file, Mod+Enter keeps it, and Delete trashes it after the
 
 	await fileRow(page, "kb").focus();
 	await page.keyboard.press("ArrowRight");
+	await expect(alpha).toBeVisible();
 	await page.keyboard.press("ArrowRight");
 	await expect(alpha).toBeFocused();
 	await page.keyboard.press("Enter");
@@ -303,6 +304,7 @@ test("Specs and Changes rows expand, collapse and keep-open from the keyboard", 
 	await expect(specRoot).toHaveAttribute("aria-expanded", "false");
 	await expect(specChild).toHaveCount(0);
 	await page.keyboard.press("ArrowRight");
+	await expect(specChild).toBeVisible();
 	await page.keyboard.press("ArrowRight");
 	await expect(specChild).toBeFocused();
 	await pressPlatformShortcut(page, "Enter");

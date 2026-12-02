@@ -37,6 +37,23 @@ import { E2eWire } from "./wire";
 
 export const PHONE_VIEWPORT = { width: 390, height: 780 } as const;
 
+/** Gives the context's pages the Linux keyboard platform CI reports, for a test of Ctrl/Alt chords or their labels. */
+export async function useLinuxKeyboard(page: Page): Promise<void> {
+	await page.context().addInitScript(() => {
+		Object.defineProperty(Navigator.prototype, "platform", { get: () => "Linux x86_64" });
+	});
+}
+
+/** A chord's keys as the page's platform writes them, e.g. ⌃⌥I on Apple and Ctrl Alt I elsewhere. */
+export async function keysPattern(
+	page: Page,
+	apple: readonly string[],
+	other: readonly string[],
+): Promise<RegExp> {
+	const mac = await page.evaluate(() => /Mac|iPhone|iPad|iPod/.test(navigator.platform ?? ""));
+	return new RegExp((mac ? apple : other).join("\\s*"));
+}
+
 export async function pressPlatformShortcut(page: Page, key: string): Promise<void> {
 	const apple = await page.evaluate(() => /Mac|iPhone|iPad|iPod/.test(navigator.platform ?? ""));
 	await page.keyboard.press(`${apple ? "Meta" : "Control"}+${key}`);
@@ -153,7 +170,7 @@ function resetChats(): void {
 }
 
 export async function stagePlainFolder(): Promise<string> {
-	await disposeLiveSessions();
+	await disposeLiveWork();
 	resetState();
 	rmSync(E2E_PLAIN_DIR, { recursive: true, force: true });
 	mkdirSync(E2E_PLAIN_DIR, { recursive: true });
@@ -170,7 +187,7 @@ export function loadPersistedWorkspaces(): Workspace[] {
 	}
 }
 
-async function disposeLiveSessions(): Promise<void> {
+async function disposeLiveWork(): Promise<void> {
 	const workspaces = loadPersistedWorkspaces();
 	if (workspaces.length === 0) return;
 	const { baseURL } = test.info().project.use;
@@ -189,6 +206,14 @@ async function disposeLiveSessions(): Promise<void> {
 				if (session.live) {
 					await wire.request("session.dispose", { sessionId: session.sessionId }, 30_000);
 				}
+			}
+			const { tabs } = await wire.request("terminal.list", { workspaceId: workspace.id }, 30_000);
+			for (const tab of tabs) {
+				await wire.request(
+					"terminal.close",
+					{ workspaceId: workspace.id, tabKey: tab.tabKey, force: true },
+					30_000,
+				);
 			}
 		}
 	} finally {
@@ -212,7 +237,7 @@ export async function createWorkspaceViaDialog(page: Page): Promise<Workspace> {
 }
 
 export async function resetApp(): Promise<void> {
-	await disposeLiveSessions();
+	await disposeLiveWork();
 	resetState();
 }
 

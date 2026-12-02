@@ -27,6 +27,20 @@ kept copies, worktrees and pi
 sessions, and resets the fixture repository, so a chat without a project created by one test never
 reaches the next. The Chats container the host ensured at boot is kept (an empty `chats/` root and the
 record), because a fresh install always has it: a cold start in a test is the cold start a user gets.
+Before the files go, the reset tells the lane's host to dispose of what it still runs for each persisted
+workspace, over the wire: live agent sessions and every terminal (forced `terminal.close`).
+Deleting `workspaces.json` alone left each test's shell PTYs alive in a host that serves a whole lane.
+On macOS, which allows 511 PTYs by default, eight lanes exhausted them halfway through the suite, and
+every later terminal failed to start. A full run now peaks at about 37.
+
+The Chromium project emulates the Desktop Chrome device, whose user agent is Windows, but
+`navigator.platform` still reports the host. On a macOS host the app therefore picks ⌘ chords and labels
+while Monaco, reading the user agent, picks Ctrl. A test written against Ctrl/Alt chords or their
+labels calls `useLinuxKeyboard(page)` (`fixtures/app.ts`), which gives its pages the Linux platform CI
+reports. A test that presses Playwright's host-based `ControlOrMeta` instead asserts its labels with
+`keysPattern`, and native text editing uses the host's gesture (`Meta+ArrowDown` on macOS,
+`Control+End` elsewhere). Apple chords and labels are covered by the unit tests, which pass a platform
+explicitly.
 
 `bun run e2e` is the complete no-agent gate. It builds the web bundle once and runs machine-adaptive,
 process-level Playwright shards. A shard owns one host and one Playwright worker; serial execution inside

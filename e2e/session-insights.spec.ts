@@ -8,6 +8,7 @@ import {
 	defaultWorkspaceRow,
 	enterDefaultWorkspace,
 	hideAuxiliaryWorkbench,
+	keysPattern,
 	loadPersistedWorkspaces,
 	openFixtureProject,
 	openPersistedChat,
@@ -894,16 +895,6 @@ test("a chat in the Chats list opens Insights on its session from its ⋯ menu, 
 	await expect(page.getByTestId("chat-row-action")).toHaveCount(0);
 	await page.keyboard.press("Escape");
 });
-
-/** A chord's keys as the page's platform writes them, e.g. ⌃⌥I on Apple and Ctrl Alt I elsewhere. */
-async function keysPattern(
-	page: Page,
-	apple: readonly string[],
-	other: readonly string[],
-): Promise<RegExp> {
-	const mac = await page.evaluate(() => /Mac|iPhone|iPad|iPod/.test(navigator.platform ?? ""));
-	return new RegExp((mac ? apple : other).join("\\s*"));
-}
 
 /** The Insights icon sits in the rail's top group right after the tools; the keyboard icon alone is in the footer. */
 async function expectRailIconAtTop(rail: Locator): Promise<void> {
