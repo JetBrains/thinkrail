@@ -492,7 +492,7 @@ test("Issue delivery guidance permits a warned follow-up for a closed bound Issu
 	const confirmation = createIssuePrepareConfirmationTool().description;
 	const direct = createIssueRunOperationTool().description;
 	expect(confirmation).toContain("continueDespiteChecks:true");
-	expect(confirmation).toContain("closed Issue");
+	expect(confirmation).toContain("Issue is closed");
 	expect(confirmation).toContain("one-shot warned confirmation");
 	expect(confirmation).toContain("does not reopen the Issue");
 	expect(confirmation).toContain("read-delivery-state");
