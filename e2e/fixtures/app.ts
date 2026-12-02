@@ -170,7 +170,7 @@ function resetChats(): void {
 }
 
 export async function stagePlainFolder(): Promise<string> {
-	await disposeLiveSessions();
+	await disposeLiveWork();
 	resetState();
 	rmSync(E2E_PLAIN_DIR, { recursive: true, force: true });
 	mkdirSync(E2E_PLAIN_DIR, { recursive: true });
@@ -187,7 +187,7 @@ export function loadPersistedWorkspaces(): Workspace[] {
 	}
 }
 
-async function disposeLiveSessions(): Promise<void> {
+async function disposeLiveWork(): Promise<void> {
 	const workspaces = loadPersistedWorkspaces();
 	if (workspaces.length === 0) return;
 	const { baseURL } = test.info().project.use;
@@ -206,6 +206,14 @@ async function disposeLiveSessions(): Promise<void> {
 				if (session.live) {
 					await wire.request("session.dispose", { sessionId: session.sessionId }, 30_000);
 				}
+			}
+			const { tabs } = await wire.request("terminal.list", { workspaceId: workspace.id }, 30_000);
+			for (const tab of tabs) {
+				await wire.request(
+					"terminal.close",
+					{ workspaceId: workspace.id, tabKey: tab.tabKey, force: true },
+					30_000,
+				);
 			}
 		}
 	} finally {
@@ -229,7 +237,7 @@ export async function createWorkspaceViaDialog(page: Page): Promise<Workspace> {
 }
 
 export async function resetApp(): Promise<void> {
-	await disposeLiveSessions();
+	await disposeLiveWork();
 	resetState();
 }
 

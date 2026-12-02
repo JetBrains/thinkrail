@@ -27,6 +27,11 @@ kept copies, worktrees and pi
 sessions, and resets the fixture repository, so a chat without a project created by one test never
 reaches the next. The Chats container the host ensured at boot is kept (an empty `chats/` root and the
 record), because a fresh install always has it: a cold start in a test is the cold start a user gets.
+Before the files go, the reset tells the lane's host to dispose of what it still runs for each persisted
+workspace, over the wire: live agent sessions and every terminal (forced `terminal.close`).
+Deleting `workspaces.json` alone left each test's shell PTYs alive in a host that serves a whole lane.
+On macOS, which allows 511 PTYs by default, eight lanes exhausted them halfway through the suite, and
+every later terminal failed to start. A full run now peaks at about 37.
 
 The Chromium project emulates the Desktop Chrome device, whose user agent is Windows, but
 `navigator.platform` still reports the host. On a macOS host the app therefore picks ⌘ chords and labels
