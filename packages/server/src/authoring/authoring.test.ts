@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { errorCodeOf } from "@thinkrail/shared/codedError";
 import {
 	appendRule,
 	coveredSkillBodies,
@@ -71,6 +72,13 @@ describe("createSkill", () => {
 				roots(),
 			),
 		).toThrow(/already exists/);
+		let code: unknown;
+		try {
+			createSkill({ scope: "personal", name: "review-pr", content: skill("review-pr") }, roots());
+		} catch (error) {
+			code = errorCodeOf(error);
+		}
+		expect(code).toBe("SKILL_EXISTS");
 		expect(
 			readFileSync(join(home, ".agents", "skills", "review-pr", "SKILL.md"), "utf-8"),
 		).toContain("Use when reviewing a PR.");

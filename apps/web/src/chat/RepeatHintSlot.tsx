@@ -1,9 +1,4 @@
-import type {
-	AuthoringReload,
-	AuthoringTargets,
-	RepeatPick,
-	TemplateInfo,
-} from "@thinkrail/contracts";
+import type { AuthoringReload, AuthoringTargets, RepeatPick } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { useEffect, useMemo, useState } from "react";
 import { getTransport } from "@/transport";
@@ -44,7 +39,6 @@ export function RepeatHintSlot({
 	const hint = useRepeatHint({ enabled, draft, location, lastSent });
 	const [editing, setEditing] = useState<RepeatPick | null>(null);
 	const [targets, setTargets] = useState<AuthoringTargets | null>(null);
-	const [templates, setTemplates] = useState<readonly TemplateInfo[]>([]);
 	const { workspaceId, sessionId } = location;
 
 	useEffect(() => {
@@ -57,13 +51,6 @@ export function RepeatHintSlot({
 				if (!cancelled) setTargets(next);
 			})
 			.catch(() => {});
-		if (editing === "template")
-			getTransport()
-				.request("template.list", workspaceId ? { workspaceId } : {})
-				.then((next) => {
-					if (!cancelled) setTemplates(next.templates);
-				})
-				.catch(() => {});
 		return () => {
 			cancelled = true;
 		};
@@ -131,7 +118,6 @@ export function RepeatHintSlot({
 				{...(templateDraft ? { initial: templateDraft } : {})}
 				{...(sessionId ? { sessionId } : {})}
 				{...(targets ? { targetDirs: targets.templates } : {})}
-				existing={templates}
 				onSaved={(saved) => finish("template", saved.name, saved.reload)}
 			/>
 			<RuleEditorDialog

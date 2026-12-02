@@ -15,7 +15,7 @@ import {
 } from "@thinkrail/ui/dialog";
 import { Textarea } from "@thinkrail/ui/textarea";
 import { useEffect, useState } from "react";
-import { errorText, getTransport } from "@/transport";
+import { errorText, getTransport, wsErrorCode } from "@/transport";
 import { Field, INPUT_CLASS, ScopeOption, TargetPath } from "./editorFields";
 import { assembleSkill, joinPath } from "./repeatSaves";
 
@@ -94,7 +94,13 @@ export function SkillEditorDialog({
 				onOpenChange(false);
 				onSaved({ name: trimmedName, ...saved });
 			})
-			.catch((err: unknown) => setError(errorText(err)))
+			.catch((err: unknown) =>
+				setError(
+					wsErrorCode(err) === "SKILL_EXISTS"
+						? t("chat.skillEditor.nameTaken", { name: trimmedName })
+						: errorText(err),
+				),
+			)
 			.finally(() => setSaving(false));
 	};
 

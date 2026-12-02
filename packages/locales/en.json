@@ -420,6 +420,7 @@
 	"chat.skillEditor.invalidName": "Use lower-case letters, digits and single hyphens, up to 64 characters.",
 	"chat.skillEditor.name": "Name — run it as /skill:name",
 	"chat.skillEditor.nameHint": "Lower-case letters, digits and hyphens, up to 64 characters.",
+	"chat.skillEditor.nameTaken": "A skill named {{name}} already exists. Pick another name.",
 	"chat.skillEditor.needsDescription": "A skill needs a description.",
 	"chat.skillEditor.save": "Save skill",
 	"chat.skillEditor.scope": "Available in",

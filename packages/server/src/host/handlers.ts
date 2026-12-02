@@ -1895,7 +1895,7 @@ const handlers: WsHandlers = {
 	"template.get": async (p) => getTemplate(await resolveTemplateReadDirs(p), p.name, p.scope),
 	"template.save": async (p) => {
 		const dirs = templateDirs(p.workspaceId ? getWorkspace(p.workspaceId).worktreePath : undefined);
-		const template = saveTemplate(dirs, p.scope, p.name, p.content);
+		const template = saveTemplate(dirs, p.scope, p.name, p.content, { create: p.create === true });
 		return p.sessionId ? { ...template, reload: await reloadAfterSave(p.sessionId) } : template;
 	},
 	"template.delete": (p) => {

@@ -320,6 +320,7 @@
 	"chat.skillEditor.invalidName": "英小文字、数字、単独のハイフンを使い、64 文字以内にしてください。",
 	"chat.skillEditor.name": "名前 — /skill:名前 で実行",
 	"chat.skillEditor.nameHint": "英小文字、数字、ハイフンで 64 文字まで。",
+	"chat.skillEditor.nameTaken": "{{name}} という名前のスキルはすでにあります。別の名前を選んでください。",
 	"chat.skillEditor.needsDescription": "スキルには説明が必要です。",
 	"chat.skillEditor.save": "スキルを保存",
 	"chat.skillEditor.scope": "利用範囲",

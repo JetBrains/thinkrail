@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { errorCodeOf } from "@thinkrail/shared/codedError";
 import {
 	deleteTemplate,
 	getTemplate,
@@ -131,6 +132,21 @@ describe("saveTemplate -> listTemplates -> getTemplate", () => {
 
 		expect(second.content).toBe("second version");
 		expect(getTemplate(dirs, "dup", "global").content).toBe("second version");
+	});
+
+	test("a create save refuses an existing template of that scope, coded, and leaves it untouched", () => {
+		saveTemplate(dirs, "global", "dup", "first version");
+		let code: unknown;
+		try {
+			saveTemplate(dirs, "global", "dup", "second version", { create: true });
+		} catch (error) {
+			code = errorCodeOf(error);
+		}
+		expect(code).toBe("TEMPLATE_EXISTS");
+		expect(getTemplate(dirs, "dup", "global").content).toBe("first version");
+		expect(saveTemplate(dirs, "project", "dup", "project version", { create: true }).content).toBe(
+			"project version",
+		);
 	});
 
 	test("saveTemplate rejects malformed frontmatter before writing anything (no orphan file)", () => {

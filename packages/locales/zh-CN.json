@@ -341,6 +341,7 @@
 	"chat.skillEditor.invalidName": "请使用小写字母、数字和单个连字符,最多 64 个字符。",
 	"chat.skillEditor.name": "名称 — 以 /skill:名称 运行",
 	"chat.skillEditor.nameHint": "小写字母、数字和连字符,最多 64 个字符。",
+	"chat.skillEditor.nameTaken": "已存在名为 {{name}} 的技能。请换一个名称。",
 	"chat.skillEditor.needsDescription": "技能需要描述。",
 	"chat.skillEditor.save": "保存技能",
 	"chat.skillEditor.scope": "适用范围",

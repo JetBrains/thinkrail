@@ -362,6 +362,7 @@
 	"chat.skillEditor.invalidName": "Usa minúsculas, dígitos y guiones simples, hasta 64 caracteres.",
 	"chat.skillEditor.name": "Nombre — se ejecuta como /skill:nombre",
 	"chat.skillEditor.nameHint": "Minúsculas, dígitos y guiones, hasta 64 caracteres.",
+	"chat.skillEditor.nameTaken": "Ya existe una skill llamada {{name}}. Elige otro nombre.",
 	"chat.skillEditor.needsDescription": "Una skill necesita una descripción.",
 	"chat.skillEditor.save": "Guardar skill",
 	"chat.skillEditor.scope": "Disponible en",

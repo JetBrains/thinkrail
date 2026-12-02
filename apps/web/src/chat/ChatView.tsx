@@ -785,8 +785,13 @@ export default function ChatView({
 			performRename(prepared.title);
 			return { accepted: true };
 		}
-		setLastSent((previous) => ({ text, seq: (previous?.seq ?? 0) + 1 }));
-		if (files.length > 0) return sendWithFiles(text, attachments, behavior, files, upload);
+		const noteSent = () => setLastSent((previous) => ({ text, seq: (previous?.seq ?? 0) + 1 }));
+		if (files.length > 0)
+			return sendWithFiles(text, attachments, behavior, files, upload).then((disposition) => {
+				if (disposition.accepted) noteSent();
+				return disposition;
+			});
+		noteSent();
 		if (behavior !== "interrupt") {
 			performSend(text, attachments, behavior);
 			return { accepted: true };

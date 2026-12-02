@@ -376,6 +376,7 @@
 	"chat.skillEditor.invalidName": "Użyj małych liter, cyfr i pojedynczych łączników, do 64 znaków.",
 	"chat.skillEditor.name": "Nazwa — uruchamiany jako /skill:nazwa",
 	"chat.skillEditor.nameHint": "Małe litery, cyfry i łączniki, do 64 znaków.",
+	"chat.skillEditor.nameTaken": "Skill o nazwie {{name}} już istnieje. Wybierz inną nazwę.",
 	"chat.skillEditor.needsDescription": "Skill potrzebuje opisu.",
 	"chat.skillEditor.save": "Zapisz skill",
 	"chat.skillEditor.scope": "Dostępny w",

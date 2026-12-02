@@ -240,7 +240,9 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   **`AuthoringScope`** = `personal` | `project` and `reload` = `reloaded` | `deferred` | `none` (the
   chat's resource reload; `none` without a `sessionId`). **`isValidSkillName`** is pi's skill-name rule,
   shared so the editor checks what the host enforces. `template.save` gains the same optional
-  `sessionId`, and its `Template` result then carries the same `reload`.
+  `sessionId`, and its `Template` result then carries the same `reload`; its optional `create` refuses
+  an existing template of that scope and name with **`TEMPLATE_EXISTS`** (an existing skill is always
+  **`SKILL_EXISTS`**).
 - **`repeatHint.report({ action, fingerprint? })` → `Ack`** — **`RepeatHintAction`** = `shown` | `skill` |
   `template` | `rule` | `dismissed` | `never`; `never` (with the fingerprint) is remembered host-side,
   every action is one allow-listed analytics event ([[submodule-server-analytics]]).

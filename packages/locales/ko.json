@@ -321,6 +321,7 @@
 	"chat.skillEditor.invalidName": "영문 소문자, 숫자, 단일 하이픈을 사용해 64자 이내로 입력하세요.",
 	"chat.skillEditor.name": "이름 — /skill:이름 으로 실행",
 	"chat.skillEditor.nameHint": "영문 소문자, 숫자, 하이픈으로 64자까지.",
+	"chat.skillEditor.nameTaken": "{{name}} 이름의 스킬이 이미 있습니다. 다른 이름을 고르세요.",
 	"chat.skillEditor.needsDescription": "스킬에는 설명이 필요합니다.",
 	"chat.skillEditor.save": "스킬 저장",
 	"chat.skillEditor.scope": "사용 범위",

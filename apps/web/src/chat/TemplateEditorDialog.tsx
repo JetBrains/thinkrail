@@ -18,7 +18,7 @@ import { Textarea } from "@thinkrail/ui/textarea";
 import { useEffect, useState } from "react";
 import { assembleTemplate, stripFrontmatter } from "@/prompt";
 import { useAppStore } from "@/store";
-import { errorText, getTransport } from "@/transport";
+import { errorText, getTransport, wsErrorCode } from "@/transport";
 import { Field, INPUT_CLASS, ScopeOption, TargetPath } from "./editorFields";
 import { joinPath } from "./repeatSaves";
 
@@ -45,7 +45,6 @@ export function TemplateEditorDialog({
 	initial,
 	sessionId,
 	targetDirs,
-	existing,
 	onSaved,
 }: {
 	open: boolean;
@@ -60,8 +59,6 @@ export function TemplateEditorDialog({
 	sessionId?: string;
 	/** When given, the dialog shows the file the save will write. */
 	targetDirs?: AuthoringTargets["templates"];
-	/** Templates a new one must not silently replace (`template.save` overwrites by scope and name). */
-	existing?: readonly TemplateInfo[];
 	onSaved?: (saved: SavedTemplate) => void;
 }) {
 	const t = useT();
@@ -130,10 +127,6 @@ export function TemplateEditorDialog({
 			setError(t("chat.templateEditor.projectNeedsWorkspace"));
 			return;
 		}
-		if (!template && existing?.some((info) => info.name === finalName && info.scope === scope)) {
-			setError(t("chat.templateEditor.nameTaken", { name: finalName }));
-			return;
-		}
 		setSaving(true);
 		setError(null);
 		const persist = async () => {
@@ -143,13 +136,20 @@ export function TemplateEditorDialog({
 				scope,
 				name: finalName,
 				content: assembleTemplate(description, argumentHint, body),
+				...(initial ? { create: true } : {}),
 			});
 			useAppStore.getState().bumpTemplatesVersion();
 			onOpenChange(false);
 			onSaved?.({ name: finalName, scope, reload: saved.reload ?? "none" });
 		};
 		await persist()
-			.catch((err: unknown) => setError(errorText(err)))
+			.catch((err: unknown) =>
+				setError(
+					wsErrorCode(err) === "TEMPLATE_EXISTS"
+						? t("chat.templateEditor.nameTaken", { name: finalName })
+						: errorText(err),
+				),
+			)
 			.finally(() => setSaving(false));
 	};
 

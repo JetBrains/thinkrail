@@ -46,7 +46,8 @@ re-verify on a pi bump.
 - **`createSkill`:** the name passes contracts' `isValidSkillName` (pi's rule, enforced instead of
   merely warned, so the file always loads silently), the content's frontmatter must parse with that
   `name` and a non-empty `description`, content is capped at `MAX_AUTHORED_BYTES` (256 KiB), and an
-  existing `<root>/<name>` is **never overwritten** (a loud error: the editor offers to rename).
+  existing `<root>/<name>` is **never overwritten** (the coded `SKILL_EXISTS`, so the editor can ask for
+  another name in the user's language).
 - **`appendRule`:** appends `- <rule>` as its own paragraph (one blank line before it unless the file
   already ends with one), creating the file when absent. The rule is one line: newlines collapse.
 - **No-follow gate:** like `templates`, every repo-controlled path component (`<cwd>/.agents`,
@@ -66,7 +67,7 @@ re-verify on a pi bump.
   `{ home, agentDir }` roots (defaults pi's own `process.env.HOME || homedir()` / `getAgentDir()`, read per call) so tests never touch
   the real home.
 - **Allowed deps:** `@earendil-works/pi-coding-agent` (`getAgentDir`, `parseFrontmatter`, `CONFIG_DIR_NAME`
-  — root exports only), `@thinkrail/contracts`, `node:fs`, `node:os`, `node:path`.
+  — root exports only), `@thinkrail/contracts`, `@thinkrail/shared/codedError`, `node:fs`, `node:os`, `node:path`.
 - **Forbidden:** importing `agent` / `workspaces` / `projects` / `templates` (the handler composes them),
   reloading sessions (the handler's `requestSessionReload`), writing outside the targets above,
   overwriting an existing skill.

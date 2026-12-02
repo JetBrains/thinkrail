@@ -426,6 +426,7 @@
 	"chat.skillEditor.invalidName": "Используйте строчные латинские буквы, цифры и одиночные дефисы, до 64 символов.",
 	"chat.skillEditor.name": "Имя — запуск через /skill:имя",
 	"chat.skillEditor.nameHint": "Строчные латинские буквы, цифры и дефисы, до 64 символов.",
+	"chat.skillEditor.nameTaken": "Скилл с именем {{name}} уже есть. Выберите другое имя.",
 	"chat.skillEditor.needsDescription": "Скиллу нужно описание.",
 	"chat.skillEditor.save": "Сохранить скилл",
 	"chat.skillEditor.scope": "Доступен в",

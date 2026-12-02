@@ -13,6 +13,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { CONFIG_DIR_NAME, getAgentDir, parseFrontmatter } from "@earendil-works/pi-coding-agent";
 import { type AuthoringScope, isValidSkillName, type RuleTarget } from "@thinkrail/contracts";
+import { CodedError } from "@thinkrail/shared/codedError";
 
 export const MAX_AUTHORED_BYTES = 256 * 1024;
 
@@ -140,7 +141,9 @@ export function createSkill(input: CreateSkillInput, roots: AuthoringRoots = {})
 	if (!root) throw new Error('skill scope "project" requires a workspace');
 	const dir = join(root, name);
 	if (scope === "project") refuseSymlinks([dirname(root), root]);
-	if (lstatOrNull(dir)) throw new Error(`a skill named "${name}" already exists: ${dir}`);
+	if (lstatOrNull(dir)) {
+		throw new CodedError("SKILL_EXISTS", `a skill named "${name}" already exists: ${dir}`);
+	}
 	mkdirSync(dir, { recursive: true });
 	const path = join(dir, "SKILL.md");
 	writeFileSync(path, content.endsWith("\n") ? content : `${content}\n`, {

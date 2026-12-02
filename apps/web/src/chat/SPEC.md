@@ -2160,10 +2160,11 @@ it delays or blocks a send, and a first-ever prompt cannot match (the rule needs
   fingerprint.
 - **Saves** (`RepeatHintSlot`): each outcome opens an editor prefilled with the host's drafts and showing
   the exact file (`authoring.targets`): `SkillEditorDialog` (name under pi's rule, All my projects /
-  This project, description, instructions; `skill.create`, never overwrites), the shared
-  `TemplateEditorDialog` (`initial` draft, `targetDirs`, `sessionId`, `onSaved`, and `existing` —
-  the `template.list` rows a new template may not replace, since `template.save` overwrites by scope and
-  name), `RuleEditorDialog`
+  This project, description, instructions; `skill.create`, never overwrites — `SKILL_EXISTS` asks for
+  another name), the shared
+  `TemplateEditorDialog` (`initial` draft, `targetDirs`, `sessionId`, `onSaved`; an `initial` save sends
+  `create`, so the host refuses an existing template with `TEMPLATE_EXISTS` instead of overwriting it —
+  the generated name could collide), `RuleEditorDialog`
   (This project / Personal, the rule, the file's last lines and the appended line; `rule.append`). Project
   targets exist only with a workspace. Every save sends the chat's `sessionId`, so the chat reloads its
   resources; on `reloaded` `ChatView` refetches `session.getCommands`.
