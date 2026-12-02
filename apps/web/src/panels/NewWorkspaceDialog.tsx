@@ -61,6 +61,7 @@ import {
 } from "@/chat/promptImages";
 import { isPullRequestArgumentComplete, pullRequestReferenceOf } from "@/chat/pullRequestArguments";
 import { usePullRequestCompletion } from "@/chat/pullRequestCompletion";
+import { RepeatHintSlot } from "@/chat/RepeatHintSlot";
 import { SkillsButton } from "@/chat/SkillsButton";
 import { SkillsDialog } from "@/chat/SkillsDialog";
 import { useModelCatalog } from "@/chat/useModelCatalog";
@@ -416,6 +417,10 @@ export function NewWorkspaceDialog({
 	]);
 
 	const trustSummary = useProjectTrustSummary(selectedProjectId, open && !chat);
+	const repeatLocation = useMemo(
+		() => (chat ? {} : { projectId: selectedProjectId }),
+		[chat, selectedProjectId],
+	);
 
 	const {
 		models: allModels,
@@ -948,6 +953,18 @@ export function NewWorkspaceDialog({
 						</p>
 					)}
 				</div>
+
+				<RepeatHintSlot
+					draft={prompt}
+					location={repeatLocation}
+					lastSent={null}
+					className="shrink-0"
+					onUseCommand={(command) => {
+						updatePromptDraft(command, null);
+						focusPromptSelection(command.length, command.length);
+					}}
+					onCommandsChanged={() => setCatalogRefresh((n) => n + 1)}
+				/>
 
 				<div className="flex shrink-0 flex-wrap items-center gap-8">
 					<div className="flex min-w-0 flex-1 flex-wrap items-center gap-8">

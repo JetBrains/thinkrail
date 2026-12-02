@@ -715,7 +715,12 @@ the prompt (used by "Set up project" to say what the seeded skill command does).
 base-branch trigger reads **“From
 {base}”**, not an unexplained ref. An optional **`initialPrompt`** seeds the prompt hero (still editable;
 empty by default); while the prompt is non-empty (worktree mode), a secondary hint says ThinkRail will name the workspace
-and branch from the request. The rest stays compact: the base-branch combobox (`git.listBranches`,
+and branch from the request. Below the prompt, `chat/RepeatHintSlot` offers the **repeat hint**
+(`apps/web/src/chat/SPEC.md` *Repeat hint*) for the prompt being drafted: `{ projectId }` of the
+selected repository (nothing for a chat), no session, so a save offers personal targets only — a
+project file would land in the main checkout, not in the worktree about to be created — never needs a
+reload, puts the command into the prompt, and refreshes the dialog's `skill.list`. The dialog closes
+on create, so there is no after-send hint here. The rest stays compact: the base-branch combobox (`git.listBranches`,
 degrading to local branches offline; a Refresh re-lists; `origin/HEAD` is filtered so no stray `origin`),
 a project picker, the prompt hero, and the reused
   `chat/ModelEffortPicker` in **pre-session** mode. It opens **following the host default**: the pill reads

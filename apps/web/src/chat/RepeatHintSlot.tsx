@@ -93,8 +93,10 @@ export function RepeatHintSlot({
 
 	const usable = (reload: AuthoringReload) => (sessionId ? reload === "reloaded" : true);
 
+	const refreshes = (reload: AuthoringReload) => reload === "reloaded" || !sessionId;
+
 	const finish = (kind: RepeatPick, name: string, reload: AuthoringReload) => {
-		if (reload === "reloaded") onCommandsChanged?.();
+		if (refreshes(reload)) onCommandsChanged?.();
 		const command = savedCommand(kind, name, match?.variables ?? []);
 		const head = savedCommand(kind, name, []);
 		if (command && head && !hint.sent && usable(reload)) {
@@ -140,7 +142,7 @@ export function RepeatHintSlot({
 				{...(workspaceId ? { workspaceId } : {})}
 				{...(sessionId ? { sessionId } : {})}
 				onSaved={(saved) => {
-					if (saved.reload === "reloaded") onCommandsChanged?.();
+					if (refreshes(saved.reload)) onCommandsChanged?.();
 					hint.saved("rule", t("chat.repeatHint.ruleAdded", { file: baseName(saved.path) }));
 				}}
 			/>
