@@ -368,7 +368,7 @@ function parseJbcentralQuota(output: string): JbcentralQuotaReadResult {
 	if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
 		return { outcome: "failed", reason: "invalid-output" };
 	}
-	const tariffQuota = (parsed as Record<string, unknown>).tariffQuota;
+	const tariffQuota = (parsed as Record<string, unknown>).tariff_quota;
 	if (!tariffQuota || typeof tariffQuota !== "object" || Array.isArray(tariffQuota)) {
 		return { outcome: "failed", reason: "invalid-output" };
 	}

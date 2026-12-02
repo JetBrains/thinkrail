@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { TooltipProvider } from "@thinkrail/ui/tooltip";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ChatHeader } from "./ChatHeader";
 
@@ -28,4 +29,28 @@ test("the header's links sit after the usage figures, before Resources, only whe
 	);
 	expect(order.every((at) => at >= 0)).toBe(true);
 	expect([...order].sort((a, b) => a - b)).toEqual(order);
+});
+
+test("a link with a badge shows its count before the arrow and says it in its name and tooltip", () => {
+	const badge = { count: 3, tone: "warning", label: "3 findings to look at" } as const;
+	const html = renderToStaticMarkup(
+		<TooltipProvider>
+			<ChatHeader
+				stats={stats}
+				statusEntries={[]}
+				links={[
+					{ id: "insights.hub", label: "Insights", onOpen: () => {}, badge },
+					{ id: "other.panel", label: "Other", onOpen: () => {} },
+				]}
+			/>
+		</TooltipProvider>,
+	);
+	const opening = (id: string) =>
+		html.match(new RegExp(`<button[^>]*data-action="${id}"[^>]*>`))?.[0];
+	expect(opening("insights.hub")).toContain('aria-label="Insights · 3 findings to look at"');
+	expect(html).toMatch(
+		/>Insights<span[^>]*data-state="closed"[^>]*><span aria-hidden="true" data-testid="chat-header-link-badge" data-tone="warning" data-count="3"[^>]*>3<\/span><\/span><svg/,
+	);
+	expect(opening("other.panel")).not.toMatch(/aria-label|data-state/);
+	expect(html.match(/chat-header-link-badge/g)).toHaveLength(1);
 });

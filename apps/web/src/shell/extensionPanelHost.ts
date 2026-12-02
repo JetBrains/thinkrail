@@ -41,6 +41,7 @@ export interface PanelHostDeps {
 	readonly openFile: (workspaceId: string, path: string, line: number | undefined) => void;
 	/** Reveals the Artifacts tool of the panel's workspace. */
 	readonly openArtifacts: () => void;
+	readonly refreshBadge: () => void;
 	readonly scope: PanelHostScope;
 	readonly hostProtocol: number | null;
 	readonly hostApiVersion: number | undefined;
@@ -107,6 +108,9 @@ export function createPanelHost(deps: PanelHostDeps): PanelHost {
 		},
 		openArtifacts() {
 			deps.openArtifacts();
+		},
+		refreshBadge() {
+			deps.refreshBadge();
 		},
 		viewState: deps.viewState,
 		saveViewState: (state) => deps.saveViewState(state),

@@ -185,7 +185,8 @@ registered renderer, no card, fold or interaction — inside its own `ErrorBound
 `panels/openTabs` (`openFileAtLine` with a line, else `openFileInTab`, both as a kept tab), first entering
 the target workspace through the navigator when it is not the panel's own; `openArtifacts` reveals this
 workspace's Artifacts tool on a view that lists the extension's write (`panels/artifactActions`
-`revealArtifactsListing`: Outputs, which lists only what the agent published, becomes List); and
+`revealArtifactsListing`: Outputs, which lists only what the agent published, becomes List);
+`refreshBadge` asks the extension's badges again (*Badges* below); and
 `hostApiVersion` comes from the extension's catalog entry, read once per connection generation (a failed
 read is forgotten, so *Retry* asks again). A panel therefore never reaches the store or transport itself.
 The host is memoized per mount, so a re-render never reloads the panel.
@@ -242,17 +243,37 @@ and `rail`, and nothing here names an extension):
   chat's panel again focuses that tab; with one the tab keeps the panel's own title — one tab, the same
   params, serves every chat — and receives the intent (*Intents*). Every action opens a tab: nothing
   opens beside a chat. Chat and panels code never reads the registry; a store action was not needed,
-  since the shell mounts every surface that shows one.
+  since the shell mounts every surface that shows one. The header link, the tab menu and the recently
+  closed popover get the actions with their panel's badge (*Badges*); the Chats list gets them plain, its
+  rows being chats without a project.
 - **The rail.** `useLeftRailItems()` puts an icon for every openable panel with a `rail` (its `icon`,
   its `rail.label` or `title` with the rail command's current chord as tooltip) after the tools in the
   left rail's top group (a `top` `AuxiliaryRailItem`, [[submodule-web-shell-layout]]), the keyboard icon
   staying in the footer, in a workspace and on Project Home, whenever there is somewhere to open it (an active workspace, else a
-  context repository). A click and the rail command's chord both run `openExtensionPanelHere`: the active
+  context repository). A panel with a `badge` gets its count on the icon (`ExtensionRailAction`: the
+  `components` `CountBadge` in `AuxiliaryRailActionButton`'s badge slot, the name "<label> · <badge
+  label>" through `badgedName`) for the active workspace's project, else the context repository's
+  (`selectRailBadgeProject`; none in a chat without a project). A click and the rail command's chord both run `openExtensionPanelHere`: the active
   workspace, else `openExtensionPanelInProject` for `selectContextRepoProject`, like the palette row.
   `useGlobalHotkeys` routes a matched extension command that is some panel's `rail.command`
   (`railCommandPanel`) to that panel instead of the overlay — only while the panel is openable and no
   modal is open, else the press is left alone — so the command lists, rebinds and shows under the
   extension's own area like any other ([[submodule-web-keybindings]]).
+
+**Badges** (`extensionBadges.ts`) show a panel's `badge` count ([[module-extension-api]]) on its entry
+points. One page-level store keeps one read per (extension, panel, project), shared by every surface
+that shows it and read through `useSyncExternalStore`; it asks the panel's `badge.query` with `{
+projectId }` when a first surface subscribes, on window focus, every 60 s while any surface holds a
+read, and on `refresh(extension)` — `PanelHost.refreshBadge`, re-asking every held read of that
+extension, since one change can touch several projects. It never asks while the document is hidden,
+the host is not connected, or the panel is not openable (*Which panels…*), and the newest ask wins. An
+answer that is not a `PanelBadgeValue` reads as none and a count of 0 shows none; a reconnect (a new
+connection generation or status) drops every value and asks again, so a count from another host never
+shows. `useBadgedChatActions(workspaceId, actions)` adds the resolved `badge` (`lib`'s `ActionBadge`:
+count, tone and the translated label) to each action whose panel has one, for the workspace's project —
+none for a chat without a project. It is called in the component nearest each surface — the workbench
+(the tab menu), the chat resource body (the header link) and the recently closed popover — so a new count
+re-renders only those, and chat, panels and layout still receive plain data.
 
 **Wide panels hide the panes once, when they open.** `openExtensionPanel`, which every entry point above
 goes through — the palette row, the rail icon and its chord, a chat action and `PanelHost.openPanel` —, calls `hideAllPanels` after opening the tab of a panel declaring `wide`

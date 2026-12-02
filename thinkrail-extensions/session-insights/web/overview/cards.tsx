@@ -78,7 +78,7 @@ function view(metric: MetricId, figure: Figure, exact: string | null): FigureVie
 }
 
 /** A link into a section; it carries its target so a test can read where it leads. */
-export function CardLink({
+export function CardLink<L>({
 	link,
 	onOpen,
 	testId,
@@ -86,8 +86,8 @@ export function CardLink({
 	className,
 	children,
 }: {
-	link: OverviewLink;
-	onOpen: Open;
+	link: NoInfer<L>;
+	onOpen: (link: L) => void;
 	testId: string;
 	label?: string;
 	className?: string;
@@ -111,7 +111,7 @@ export function CardLink({
 }
 
 /** Text whose figures keep their provenance tooltip; badged when one of them is not exact. */
-function FigureText({
+export function FigureText({
 	figures,
 	sources,
 	testId,
@@ -142,7 +142,7 @@ function FigureText({
 	);
 }
 
-function Card({
+export function Card({
 	testId,
 	icon: Icon,
 	title,
@@ -195,14 +195,14 @@ function CardHeader({
 	);
 }
 
-function SectionLink({
+export function SectionLink<L>({
 	link,
 	onOpen,
 	testId,
 	children,
 }: {
-	link: OverviewLink;
-	onOpen: Open;
+	link: NoInfer<L>;
+	onOpen: (link: L) => void;
 	testId: string;
 	children: ReactNode;
 }) {
@@ -219,7 +219,7 @@ function SectionLink({
 	);
 }
 
-function Empty({ testId, children }: { testId: string; children: ReactNode }) {
+export function Empty({ testId, children }: { testId: string; children: ReactNode }) {
 	return (
 		<p data-testid={testId} className="tr-text-ui text-text-muted">
 			{children}
@@ -938,7 +938,8 @@ export function ContextCard({ cards, sources, onOpen }: CardProps) {
 
 // ── Files ──
 
-function splitPath(path: string): { folder: string; name: string } {
+/** A workspace-relative path as a muted folder (with its trailing slash) and the file's name. */
+export function splitPath(path: string): { folder: string; name: string } {
 	const at = path.lastIndexOf("/");
 	return at < 0
 		? { folder: "", name: path }

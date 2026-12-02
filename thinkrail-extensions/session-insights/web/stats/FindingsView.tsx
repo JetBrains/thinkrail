@@ -28,6 +28,7 @@ import type {
 	FindingSeverity,
 	FindingsListResult,
 	MissCause,
+	ProjectOverviewFinding,
 	Rate,
 	SessionRef,
 } from "@thinkrail/pi-session-insights/core";
@@ -136,14 +137,15 @@ function ratio(locale: string, value: number | null): string {
 		: new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value);
 }
 
+type FindingRules = FindingsListResult["rules"];
+
 /** The interpolation values of a finding's title and explanation. */
 function findingParams(
 	t: Translator,
-	finding: Finding,
-	result: FindingsListResult,
+	finding: ProjectOverviewFinding,
+	rule: FindingRules,
 ): Record<string, string | number> {
 	const locale = localeOf(t);
-	const rule = result.rules;
 	const exits = finding.shares
 		.map((share) =>
 			t("sessionInsights.findings.exitCount", { code: share.key, count: share.count }),
@@ -217,6 +219,50 @@ function findingParams(
 		code: finding.shares[0]?.key ?? "",
 		share: rateParams(locale, finding.rate).share,
 	};
+}
+
+/** A finding's title and explanation, filled from their fixed templates with the server's figures. */
+export function findingCopy(
+	t: Translator,
+	finding: ProjectOverviewFinding,
+	rules: FindingRules,
+): { params: Record<string, string | number>; title: string; why: string } {
+	const params = findingParams(t, finding, rules);
+	return {
+		params,
+		title: t(RULE_TITLE[finding.rule], params),
+		why: t(RULE_WHY[finding.rule], {
+			...params,
+			count: WHY_COUNTS_TOTAL.has(finding.rule) ? (finding.total ?? 0) : finding.count,
+		}),
+	};
+}
+
+/** The count of a severity's visible findings as the findings view's header shows it. */
+export function SeverityCount({
+	severity,
+	count,
+	testId,
+}: {
+	severity: FindingSeverity;
+	count: number;
+	testId: string;
+}) {
+	const t = useT();
+	return (
+		<span
+			data-testid={testId}
+			className={cn(
+				"rounded-full border px-6 tr-text-caption tabular-nums",
+				SEVERITY_PILL[severity],
+			)}
+		>
+			{t("sessionInsights.findings.severityCount", {
+				label: t(SEVERITY_LABEL[severity]),
+				count: formatCount(localeOf(t), count),
+			})}
+		</span>
+	);
 }
 
 function pillFigure(finding: Finding, text: string): FigureView[] {
@@ -331,8 +377,7 @@ function FindingCard({
 	const t = useT();
 	const locale = localeOf(t);
 	const Icon = RULE_ICON[finding.rule];
-	const params = findingParams(t, finding, result);
-	const title = t(RULE_TITLE[finding.rule], params);
+	const { params, title, why } = findingCopy(t, finding, result.rules);
 	const template = RULE_TEMPLATE[finding.rule];
 	const meaning = finding.rule === "falseError" ? finding.names[0] : undefined;
 	const known =
@@ -381,10 +426,7 @@ function FindingCard({
 					) : null}
 				</div>
 				<p data-testid="finding-why" className="tr-text-ui text-text-muted">
-					{t(RULE_WHY[finding.rule], {
-						...params,
-						count: WHY_COUNTS_TOTAL.has(finding.rule) ? (finding.total ?? 0) : finding.count,
-					})}
+					{why}
 					{known.map((exit) => (
 						<span key={exit.exit}>
 							{" "}
@@ -571,7 +613,6 @@ export function FindingsView({
 	onHide: (id: string, hidden: boolean) => void;
 }) {
 	const t = useT();
-	const locale = localeOf(t);
 	const [showHidden, setShowHidden] = useState(false);
 	const hidden = result.findings.filter((finding) => finding.hidden).length;
 	const visible = result.findings.filter((finding) => showHidden || !finding.hidden);
@@ -580,26 +621,18 @@ export function FindingsView({
 			<div className="flex flex-wrap items-center gap-8 border-border-default border-b px-12 py-4 tr-text-metadata text-text-muted">
 				<span>{t("sessionInsights.findings.lead")}</span>
 				<span className="ml-auto flex items-center gap-4">
-					{SEVERITIES.map((severity) => {
-						const count = result.findings.filter(
-							(finding) => finding.severity === severity && !finding.hidden,
-						).length;
-						return (
-							<span
-								key={severity}
-								data-testid={`findings-count-${severity}`}
-								className={cn(
-									"rounded-full border px-6 tr-text-caption tabular-nums",
-									SEVERITY_PILL[severity],
-								)}
-							>
-								{t("sessionInsights.findings.severityCount", {
-									label: t(SEVERITY_LABEL[severity]),
-									count: formatCount(locale, count),
-								})}
-							</span>
-						);
-					})}
+					{SEVERITIES.map((severity) => (
+						<SeverityCount
+							key={severity}
+							severity={severity}
+							count={
+								result.findings.filter(
+									(finding) => finding.severity === severity && !finding.hidden,
+								).length
+							}
+							testId={`findings-count-${severity}`}
+						/>
+					))}
 					{hidden > 0 ? (
 						<Button
 							variant="ghost"

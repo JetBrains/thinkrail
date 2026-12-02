@@ -209,12 +209,15 @@ describe("Central quota read", () => {
 		}> = [];
 		const sensitive = {
 			email: "owner@example.test",
-			licenseName: "Synthetic Plan",
-			usedDollars: "0.08",
-			tariffQuota: { current: "0.08", maximum: "20.00", available: "19.92" },
-			topUpQuota: { current: "1.00", maximum: "100.00", available: "99.00" },
-			refillNext: 1_800_000_000_000,
-			diagnostic: "SYNTHETIC_QUOTA_SENTINEL",
+			license_name: "Synthetic Plan",
+			analytics_url: "https://example.test/SYNTHETIC_QUOTA_SENTINEL",
+			managed: false,
+			used_dollars: "0.08",
+			max_dollars: "20.00",
+			tariff_quota: { current: "0.08", maximum: "20.00", available: "19.92" },
+			top_up_quota: { current: "1.00", maximum: "100.00", available: "99.00" },
+			refill_last: 1_790_000_000_000,
+			refill_next: 1_800_000_000_000,
 		};
 		const result = await readJbcentralQuota(
 			adapterDeps({
@@ -241,7 +244,7 @@ describe("Central quota read", () => {
 		]);
 		expect(JSON.stringify(result)).not.toContain("owner@example.test");
 		expect(JSON.stringify(result)).not.toContain("SYNTHETIC_QUOTA_SENTINEL");
-		expect(JSON.stringify(result)).not.toContain("topUpQuota");
+		expect(JSON.stringify(result)).not.toContain("top_up_quota");
 	});
 
 	test("accepts numeric amounts and rejects malformed or non-finite recurring quota", async () => {
@@ -251,7 +254,7 @@ describe("Central quota read", () => {
 			);
 		}
 
-		expect(await read('{"tariffQuota":{"available":0,"maximum":20}}')).toEqual({
+		expect(await read('{"tariff_quota":{"available":0,"maximum":20}}')).toEqual({
 			outcome: "succeeded",
 			remaining: 0,
 			total: 20,
@@ -259,9 +262,10 @@ describe("Central quota read", () => {
 		for (const stdout of [
 			"not json",
 			"null",
-			'{"tariffQuota":{"available":"19.92"}}',
-			'{"tariffQuota":{"available":"Infinity","maximum":"20"}}',
-			'{"tariffQuota":{"available":"19 credits","maximum":"20"}}',
+			'{"tariffQuota":{"available":"19.92","maximum":"20"}}',
+			'{"tariff_quota":{"available":"19.92"}}',
+			'{"tariff_quota":{"available":"Infinity","maximum":"20"}}',
+			'{"tariff_quota":{"available":"19 credits","maximum":"20"}}',
 		]) {
 			expect(await read(stdout)).toEqual({ outcome: "failed", reason: "invalid-output" });
 		}

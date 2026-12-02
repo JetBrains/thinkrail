@@ -95,6 +95,7 @@ import {
 } from "./chatReconciliation";
 import { releaseClosedTab } from "./closedTab";
 import { ExtensionPanelBody } from "./ExtensionPanelBody";
+import { useBadgedChatActions } from "./extensionBadges";
 import { useChatActions, useChatTabActions, useLeftRailItems } from "./extensionEntryPoints";
 import { GroupWorkspaceWelcome } from "./GroupWorkspaceWelcome";
 import { useResolvedKeybindings } from "./keybindingState";
@@ -263,6 +264,7 @@ function ChatResourceBody({
 	chatActions: readonly ChatAction[];
 }) {
 	const t = useT();
+	const badgedActions = useBadgedChatActions(workspaceId, chatActions);
 	const available = useAppStore((state) => state.sessions[tab.sessionId] !== undefined);
 	const [stalled, setStalled] = useState(false);
 	useEffect(() => {
@@ -285,7 +287,7 @@ function ChatResourceBody({
 						onOpenFile={onOpenFile}
 						landingChord={landingChord}
 						suggestionShortcuts={suggestionShortcuts}
-						chatActions={chatActions}
+						chatActions={badgedActions}
 					/>
 				</Suspense>
 			</ErrorBoundary>
@@ -461,7 +463,8 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 	const landingChord = keybindingLabel(keybindings, "region.next");
 	const chipShortcuts = useMemo(() => suggestionShortcuts(keybindings), [keybindings]);
 	const chatActions = useChatActions();
-	const chatTabActions = useChatTabActions(workspaceId, chatActions);
+	const badgedChatActions = useBadgedChatActions(workspaceId, chatActions);
+	const chatTabActions = useChatTabActions(workspaceId, badgedChatActions);
 	const railItems = useLeftRailItems();
 	const requestRenameChat = useCallback(
 		(sessionId: string, titleInput: string, currentTitle: string) => {

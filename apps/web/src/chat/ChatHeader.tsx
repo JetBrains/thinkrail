@@ -1,6 +1,10 @@
 import { RiArrowRightUpLine } from "@remixicon/react";
 import type { SessionStats } from "@thinkrail/contracts";
+import { useT } from "@thinkrail/locales/react";
+import { IconTooltip } from "@thinkrail/ui/tooltip";
 import type { ReactNode } from "react";
+import { badgedName, CountBadge } from "../components/CountBadge";
+import type { ActionBadge } from "../lib";
 import { SessionStatsBar } from "./SessionStatsBar";
 import { SkillsButton } from "./SkillsButton";
 
@@ -8,9 +12,34 @@ export interface ChatHeaderLink {
 	readonly id: string;
 	readonly label: string;
 	readonly onOpen: () => void;
+	readonly badge?: ActionBadge | undefined;
 }
 
 const NO_LINKS: readonly ChatHeaderLink[] = [];
+
+function HeaderLink({ link }: { link: ChatHeaderLink }) {
+	const t = useT();
+	const { badge } = link;
+	const name = badgedName(t, link.label, badge);
+	return (
+		<button
+			type="button"
+			data-testid="chat-header-link"
+			data-action={link.id}
+			aria-label={badge ? name : undefined}
+			onClick={link.onOpen}
+			className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-sm text-primary tr-text-metadata underline-offset-2 hover:underline focus-visible:focus-ring"
+		>
+			{link.label}
+			{badge ? (
+				<IconTooltip label={name} wrapTrigger>
+					<CountBadge badge={badge} testId="chat-header-link-badge" className="ml-2" />
+				</IconTooltip>
+			) : null}
+			<RiArrowRightUpLine aria-hidden className="size-14 shrink-0" />
+		</button>
+	);
+}
 
 export function ChatHeader({
 	stats,
@@ -41,17 +70,7 @@ export function ChatHeader({
 				))}
 				<SessionStatsBar stats={stats} />
 				{links.map((link) => (
-					<button
-						key={link.id}
-						type="button"
-						data-testid="chat-header-link"
-						data-action={link.id}
-						onClick={link.onOpen}
-						className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-sm text-primary tr-text-metadata underline-offset-2 hover:underline focus-visible:focus-ring"
-					>
-						{link.label}
-						<RiArrowRightUpLine aria-hidden className="size-14 shrink-0" />
-					</button>
+					<HeaderLink key={link.id} link={link} />
 				))}
 			</div>
 			{resources}

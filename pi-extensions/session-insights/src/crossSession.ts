@@ -37,6 +37,10 @@ export interface ScopedSession {
 
 export interface StatsScope {
 	state: IndexState;
+	/** The scope's list rows, start descending; `sessions` are their refs. */
+	rows: readonly SessionListRow[];
+	/** Each row with an indexed summary and that summary, both read before the digests are waited for. */
+	placed: readonly { row: SessionListRow; summary: SessionSummary }[];
 	sessions: SessionRef[];
 	ready: ScopedSession[];
 	progress: DigestProgress;
@@ -65,12 +69,16 @@ export function refOf(row: SessionListRow): SessionRef {
 	};
 }
 
-/**
- * The scope's sessions (the list's rows, start descending) and their files' latest digests (a growing
- * file's previous revision while its new one is built); missing ones are queued newest first and waited
- * for up to the budget.
- */
-export async function statsScope(input: StatsInput, state: IndexState): Promise<StatsScope> {
+/** The index is ready and every session of the scope has a digest (a growing file's previous one counts). */
+export function digestsComplete(state: IndexState, progress: DigestProgress): boolean {
+	return state.phase === "ready" && progress.ready === progress.total;
+}
+
+async function scopeOf(
+	input: StatsInput,
+	state: IndexState,
+	progressOf: (summaries: readonly SessionSummary[]) => Promise<DigestProgress>,
+): Promise<StatsScope> {
 	const rows = await listRows(input);
 	const summaries: SessionSummary[] = [];
 	const placed: { row: SessionListRow; summary: SessionSummary; index: number }[] = [];
@@ -80,7 +88,7 @@ export async function statsScope(input: StatsInput, state: IndexState): Promise<
 		summaries.push(summary);
 		placed.push({ row, summary, index });
 	});
-	const progress = await input.digests.ensure(summaries, input.budgetMs ?? BUDGET_MS);
+	const progress = await progressOf(summaries);
 	const ready: ScopedSession[] = [];
 	for (const { row, summary, index } of placed) {
 		const digest = input.digests.latest(summary);
@@ -93,5 +101,28 @@ export async function statsScope(input: StatsInput, state: IndexState): Promise<
 				join: subagentJoinOf(input.index, row.sessionId),
 			});
 	}
-	return { state, sessions: rows.map(refOf), ready, progress };
+	return {
+		state,
+		rows,
+		placed: placed.map(({ row, summary }) => ({ row, summary })),
+		sessions: rows.map(refOf),
+		ready,
+		progress,
+	};
+}
+
+/**
+ * The scope's sessions (the list's rows, start descending) and their files' latest digests (a growing
+ * file's previous revision while its new one is built); missing ones are queued newest first and waited
+ * for up to the budget.
+ */
+export function statsScope(input: StatsInput, state: IndexState): Promise<StatsScope> {
+	return scopeOf(input, state, (summaries) =>
+		input.digests.ensure(summaries, input.budgetMs ?? BUDGET_MS),
+	);
+}
+
+/** The scope with the digests built so far: it queues and waits for none. */
+export function builtScope(input: StatsInput, state: IndexState): Promise<StatsScope> {
+	return scopeOf(input, state, async (summaries) => input.digests.progress(summaries));
 }

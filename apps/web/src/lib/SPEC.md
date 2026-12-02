@@ -82,7 +82,10 @@ not this module; the theme-aware highlighter remains app-local.
   which may import nothing else in common), **`chatActions.ts`** (the `ChatAction` / `ChatActionTarget`
   shapes, types only: something the shell offers for one chat, such as an extension panel opened for it,
   that `chat`, `panels` and the shell's own surfaces render and run without resolving it — they may not
-  import `shell`, [[submodule-web-shell]] § Extension panels), and the
+  import `shell`, [[submodule-web-shell]] § Extension panels; an optional `ChatAction.badge`,
+  `ActionBadge` — `count`, `tone` (`ActionBadgeTone`: error | warning | info) and the translated `label`
+  said after the action's name —, is the panel's count the shell resolved, carried as data so those
+  surfaces stay free of the badge store), and the
   **`LayoutAttention`** device-local overlay shared by store, shell, and the headless layout child, with
   own-property-safe `readLayoutSelection()` / `readLayoutNavigationClock()`
   accessors for untrusted tuple-keyed maps and the key-order-independent `sameLayoutAttention()` equality

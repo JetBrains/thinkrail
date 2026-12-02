@@ -107,7 +107,7 @@ const RULES: FindingsListResult["rules"] = {
 
 function findingsResult(findings: Finding[]): FindingsListResult {
 	return {
-		apiVersion: 11,
+		apiVersion: 12,
 		state: STATE,
 		digests: { ready: 2, total: 2, stale: 0 },
 		sessions: SESSIONS,
@@ -230,7 +230,7 @@ describe("findings", () => {
 			openFile: noop,
 			scope: { workspaceId: "w1", projectId: "p1" },
 			hostProtocol: 130,
-			hostApiVersion: 11,
+			hostApiVersion: 12,
 		};
 		const markup = html(
 			<StatsView
@@ -321,7 +321,7 @@ function usageResult(): StatsUsageResult {
 	});
 	const claude = series({ key: "anthropic/claude" });
 	return {
-		apiVersion: 11,
+		apiVersion: 12,
 		state: STATE,
 		digests: { ready: 2, total: 2, stale: 0 },
 		sessions: SESSIONS,
@@ -437,7 +437,7 @@ function hotspotsResult(): StatsHotspotsResult {
 		}),
 	];
 	return {
-		apiVersion: 11,
+		apiVersion: 12,
 		state: STATE,
 		digests: { ready: 2, total: 2, stale: 0 },
 		sessions: SESSIONS,
@@ -627,7 +627,7 @@ describe("statistics queries", () => {
 		openFile: noop,
 		scope: { workspaceId: "w1", projectId: "p1" },
 		hostProtocol: 130,
-		hostApiVersion: 11,
+		hostApiVersion: 12,
 	});
 	const signal = new AbortController().signal;
 
@@ -643,11 +643,33 @@ describe("statistics queries", () => {
 		await expect(
 			loadFindings(host({ ...findingsResult([]), apiVersion: 5 }), { kind: "all" }, signal),
 		).rejects.toBeInstanceOf(VersionSkew);
-		expect(await hideFinding(host({ apiVersion: 11, hidden: ["a"] }), "a", true, signal)).toEqual([
+		expect(await hideFinding(host({ apiVersion: 12, hidden: ["a"] }), "a", true, signal)).toEqual([
 			"a",
 		]);
 		expect(stillReading({ state: STATE, digests: { ready: 1, total: 2, stale: 0 } })).toBe(true);
 		expect(stillReading({ state: STATE, digests: { ready: 2, total: 2, stale: 0 } })).toBe(false);
 		expect(stillReading({ state: STATE, digests: { ready: 2, total: 2, stale: 1 } })).toBe(false);
+	});
+
+	test("a finding hidden or shown again asks the host's badges again, a refused one does not", async () => {
+		let refreshed = 0;
+		const refreshBadge = () => {
+			refreshed += 1;
+		};
+		const shown = { ...host({ apiVersion: 12, hidden: [] }), refreshBadge };
+		expect(await hideFinding(shown, "a", false, signal)).toEqual([]);
+		expect(refreshed).toBe(1);
+		const refused = { ...host({ apiVersion: 5, hidden: [] }), refreshBadge };
+		await expect(hideFinding(refused, "a", true, signal)).rejects.toBeInstanceOf(VersionSkew);
+		const failed: PanelHost = {
+			...host(null),
+			query: () => Promise.reject(new Error("offline")),
+			refreshBadge,
+		};
+		await expect(hideFinding(failed, "a", true, signal)).rejects.toThrow("offline");
+		expect(refreshed).toBe(1);
+		expect(await hideFinding(host({ apiVersion: 12, hidden: ["a"] }), "a", true, signal)).toEqual([
+			"a",
+		]);
 	});
 });

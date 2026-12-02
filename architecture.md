@@ -434,8 +434,9 @@ GitLab group bindings belong to the group context and keep each Issue's real pro
     `apiVersion` rather than the protocol; a web half's `panels` render in a generic `extension` center
     tab with one palette command each, and may declare generic entry points — a `chatAction` (opened for a
     chat from its header, tab menu and the chat lists, optionally with an intent the opened tab takes, so
-    one tab serves every chat) and a `rail` icon whose chord is one of the extension's own rebindable
-    commands — and `wide` (opening hides the side and bottom panes once through the shell's hide-all
+    one tab serves every chat), a `rail` icon whose chord is one of the extension's own rebindable
+    commands and a `badge` (a count the shell asks of one of the extension's queries for those entry
+    points) — and `wide` (opening hides the side and bottom panes once through the shell's hide-all
     action), all offered only while openable (declared, switched on, a host
     that answers queries), so the core names no extension; a placeholder shows while the extension is
     off, missing or the host too old. A tab's view state persists with the window's layout, and an intent

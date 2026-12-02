@@ -123,9 +123,9 @@ case "$1" in
     if [ -f "$THINKRAIL_CENTRAL_TEST_CONTROL/quota-invalid" ]; then
       printf '{"diagnostic":"synthetic-sensitive-quota-output"}\\n'
     elif [ "$quota_alt" = "1" ]; then
-      printf '{"email":"hidden@example.test","tariffQuota":{"available":"18.50","maximum":"20.00"},"topUpQuota":{"available":"99.00"},"diagnostic":"synthetic-sensitive-quota-output"}\\n'
+      printf '{"email":"hidden@example.test","tariff_quota":{"available":"18.50","maximum":"20.00"},"top_up_quota":{"available":"99.00"},"diagnostic":"synthetic-sensitive-quota-output"}\\n'
     else
-      printf '{"email":"hidden@example.test","tariffQuota":{"available":"19.92","maximum":"20.00"},"topUpQuota":{"available":"99.00"},"diagnostic":"synthetic-sensitive-quota-output"}\\n'
+      printf '{"email":"hidden@example.test","tariff_quota":{"available":"19.92","maximum":"20.00"},"top_up_quota":{"available":"99.00"},"diagnostic":"synthetic-sensitive-quota-output"}\\n'
     fi
     ;;
   add)

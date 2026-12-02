@@ -62,7 +62,7 @@
 		"subagents": {}
 	},
 	"list": {
-		"apiVersion": 11,
+		"apiVersion": 12,
 		"state": {
 			"phase": "ready",
 			"indexed": 1,

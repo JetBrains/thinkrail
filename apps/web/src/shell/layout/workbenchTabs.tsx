@@ -24,6 +24,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { cn } from "@thinkrail/ui/utils";
 import { Fragment, memo, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { badgedName, CountBadge } from "../../components/CountBadge";
 import { LOCAL_KEY_DEFAULTS } from "../../keybindings";
 import { chatLabel, DOUBLE_CLICK_SETTLE_MS, type LayoutAttention, tupleKey } from "../../lib";
 import {
@@ -364,7 +365,7 @@ export const TabStrip = memo(function TabStrip({
 							tabRefs.current.get(targetId)?.focus();
 						}}
 					>
-						<Command>
+						<Command label={t("workbench.tabs.findPlaceholder")}>
 							<CommandInput placeholder={t("workbench.tabs.findPlaceholder")} />
 							<CommandList>
 								<CommandEmpty>{t("workbench.tabs.noMatches")}</CommandEmpty>
@@ -803,10 +804,14 @@ function TabMenuItems({
 				disabled={action.unavailable !== undefined}
 				title={action.unavailable?.reason}
 				data-testid={action.testId}
+				aria-label={action.badge ? badgedName(t, action.label, action.badge) : undefined}
 				onSelect={() => performTabAction(action, handlers)}
 				className={action.destructive ? "text-feedback-error focus:text-feedback-error" : undefined}
 			>
 				{action.unavailable?.label ?? action.label}
+				{action.badge ? (
+					<CountBadge badge={action.badge} testId="tab-chat-action-badge" className="ml-auto" />
+				) : null}
 			</ContextMenuItem>
 		</Fragment>
 	));

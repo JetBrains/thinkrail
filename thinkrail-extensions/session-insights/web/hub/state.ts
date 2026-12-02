@@ -51,8 +51,8 @@ export interface HubState extends SavedHub {
 }
 
 export const INITIAL_HUB: HubState = {
-	route: { kind: "project", view: "sessions" },
-	project: "sessions",
+	route: { kind: "project", view: "overview" },
+	project: "overview",
 	sessions: [],
 	comparisons: [],
 	list: DEFAULT_LIST_VIEW,

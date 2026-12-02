@@ -8,7 +8,13 @@ import { findExtensionPanel, type RegisteredPanel, webExtensionCommands } from "
 import { keybindingKeys, resolveKeybindings } from "../keybindings";
 import { layoutResourceIdentity } from "../lib";
 import { useAppStore } from "../store";
-import { chatActionsOf, leftRailItems, openExtensionPanelForChat } from "./extensionEntryPoints";
+import { actionBadge } from "./extensionBadges";
+import {
+	chatActionsOf,
+	ExtensionRailAction,
+	leftRailItems,
+	openExtensionPanelForChat,
+} from "./extensionEntryPoints";
 import {
 	currentOpenableExtensionPanels,
 	openableExtensionPanels,
@@ -249,6 +255,30 @@ describe("the rail", () => {
 			"Shift",
 			"U",
 		]);
+	});
+
+	test("Insights' icon carries its findings' count over its corner, said in its name and tooltip, and none at zero", () => {
+		const sessions = findExtensionPanel("session-insights", "sessions");
+		if (!sessions) throw new Error("session insights declares no session list");
+		const render = (count: number) =>
+			renderToStaticMarkup(
+				<TooltipProvider>
+					<ExtensionRailAction
+						panel={sessions}
+						control={{ tabIndex: 0, onFocus: () => {} }}
+						badge={actionBadge(t, sessions, { count, tone: "error" })}
+					/>
+				</TooltipProvider>,
+			);
+		const badged = render(3);
+		expect(badged).toContain('aria-label="Insights · 3 findings to look at"');
+		expect(badged).toMatch(
+			/<span class="pointer-events-none absolute -top-4 -right-4[^"]*"><span aria-hidden="true" data-testid="extension-rail-badge" data-tone="error" data-count="3"[^>]*>3<\/span><\/span><\/button>/,
+		);
+		const none = render(0);
+		expect(none).toContain('aria-label="Insights"');
+		expect(none).not.toContain("extension-rail-badge");
+		expect(none).not.toContain("absolute -top-4 -right-4");
 	});
 
 	test("its chord opens the shipped panel only while an entry point may offer it", () => {

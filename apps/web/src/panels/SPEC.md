@@ -52,7 +52,7 @@ treatment.
   **Delete chat…** — the chat actions (`ProjectTree`'s `chatActions` prop, `lib`'s `ChatAction`, such as
   an extension's *Open in Insights*, [[submodule-web-shell]] § Extension panels) are offered for the
   conversation the row stands for (`selectChatWorkspaceSession`: its first chat with a session file), and
-  for none while it has none; the
+  for none while it has none, always without a badge, its rows being chats without a project; the
   confirmation (`ChatDeleteDialog`, shared with the topbar's chat menu) names the folder's file count
   from `chat.inspect` ("…with 3 files move to the Trash"), is bound to the chat it was opened for and
   closes when that chat is removed, starts deleting elsewhere, or (topbar) stops being the active chat;
@@ -1030,6 +1030,9 @@ a project picker, the prompt hero, and the reused
   `mcp-add`, button `mcp-add`); then two groups, **User servers** (scope tag *All projects*,
   `mcp-user-servers`, list `mcp:user`) and **Project servers** (scope tag *This project*,
   `mcp-project-servers`, list `mcp:project`; the untrusted line, or "No servers in this repository's
+  MCP form fields associate their visible labels with the input or textarea; segmented choices
+  are named groups. The format/scope groups and raw JSON editor also have localized accessible
+  names.
   .pi/mcp.json…" when it lists none). In a workspace it reads `mcp.list` through
   `transport`'s `watchMcpWorkspace` — on mount, every welcome, a project-trust change, and with bounded
   backoff while a live chat still reports a server `starting`, because the host pushes no connected edge.

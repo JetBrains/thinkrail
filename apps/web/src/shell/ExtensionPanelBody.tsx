@@ -25,6 +25,7 @@ import { revealArtifactsListing } from "../panels/artifactActions";
 import { openFileAtLine, openFileInTab } from "../panels/openTabs";
 import { SettingsSection, selectPanelViewState, selectWorkspaceById, useAppStore } from "../store";
 import { getTransport, supportsExtensionQuery } from "../transport";
+import { extensionBadges } from "./extensionBadges";
 import {
 	createPanelHost,
 	type ExtensionCatalogRead,
@@ -224,6 +225,7 @@ function LoadedExtensionPanel({
 						});
 				},
 				openArtifacts: () => revealArtifactsListing(workspaceId),
+				refreshBadge: () => extensionBadges.refresh(extension),
 				scope: { workspaceId, projectId },
 				hostProtocol: protocolVersion,
 				hostApiVersion: apiVersion,

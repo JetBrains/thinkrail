@@ -20,7 +20,8 @@ The host retains registration, lifecycle and ordering; `define*` helpers preserv
   `ToolProminence`, `ToolWidth`, `ComposerSuggestionsReader`, `ToolRegistrationOptions`, `ToolInteraction`,
   `ToolInteractionState`, `ToolPlacement`, `WebExtension`, `GlobalOverlayProps`, `ExtensionCommand`,
   `ExtensionChord`, `ExtensionShortcut`, `ExtensionShortcutKey`, `defineWebExtension`, the panel contract
-  (`PanelDeclaration`, `PanelChatAction`, `PanelRail`, `PanelProps`, `PanelHost`,
+  (`PanelDeclaration`, `PanelChatAction`, `PanelRail`, `PanelBadge`, `PanelBadgeValue`, `PanelBadgeTone`,
+  `PanelProps`, `PanelHost`,
   `PanelChatTarget`, `PanelChatAnchor`, `PanelToolCall`, `PanelHostScope`, `PanelScope`), and the pure argument/result readers from `toolHelpers` and
   `toolResultContent`.
 - **Images are references.** `parseToolResultContent(result).images` returns `contracts`' `WireImage`s,
@@ -156,6 +157,16 @@ The host retains registration, lifecycle and ordering; `define*` helpers preserv
     cheatsheet's extension section, on the icon's tooltip and on the panel's palette row like any command.
     A separate shortcut shape was rejected: the command already carries the title, the chords and the
     prefix rule.
+  - `badge` (`PanelBadge`: `query`, `label`) — a count on the panel's rail icon and chat action, for the
+    project each would open it in (none for a chat without a project). The host asks `query` of the
+    extension's own server half with `{ projectId }` — when it first shows, on window focus, every minute
+    while the page is visible and on `refreshBadge` — and reads a `PanelBadgeValue` (`count`, and a `tone`,
+    `PanelBadgeTone`: `error` | `warning` | `info`), ignoring other fields; a malformed answer or a count
+    of 0 shows none. `label` is a plural key taking `{{count}}` ("3 findings to look at"), said after the
+    entry point's name and in its tooltip. The query must be cheap: it runs without the panel open, on a
+    timer. *Rejected:* a web-half callback computing the value, since the shell would run extension code
+    outside a panel, and a server push, which needs a new protocol; a declared query keeps the count a
+    read the host schedules ([[module-ext-session-insights]] § Decisions).
   - `wide: true` — the panel needs the width: the side and bottom panes are hidden once, when such a
     panel's tab opens, through the shell's hide-all action (the one the hide-all command restores from);
     focusing an already open tab leaves the panes alone, and switching tabs does not hide them again.
@@ -175,7 +186,9 @@ The host retains registration, lifecycle and ordering; `define*` helpers preserv
   opens a workspace file (a workspace-relative `path`, never a home path) in a center tab, at `line` when
   given, entering that workspace first when it is another one. `openArtifacts?()` reveals the Artifacts
   tool of `scope`'s workspace (where an extension's writes through `ensureArtifactsDir` appear); it is
-  optional so a panel offers the action only on a host that has one. `scope` is the workspace whose view
+  optional so a panel offers the action only on a host that has one. `refreshBadge?()` asks the badges of
+  the extension's panels again now — every project's, since one change (a hidden finding) can touch
+  several —, after the panel changed what they count; optional for an older host. `scope` is the workspace whose view
   holds the tab. `hostProtocol` and `hostApiVersion` (the server half's declared `apiVersion`) let a
   panel degrade against an older host or server half.
 - **View state and intents.** `viewState` is the JSON-like value the panel last saved for this tab

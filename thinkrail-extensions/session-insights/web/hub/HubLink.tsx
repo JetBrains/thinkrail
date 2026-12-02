@@ -4,9 +4,9 @@ import { useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import { HUB_PANEL, type HubIntent } from "./intents";
 
-const TO_PROJECT: HubIntent = { kind: "project", view: "sessions" };
+const TO_PROJECT: HubIntent = { kind: "project", view: "overview" };
 
-/** A standalone tab's crumb back to the hub: "Insights ›", opening this workspace's hub on its sessions. */
+/** A standalone tab's crumb back to the hub: "Insights ›", opening this workspace's hub on its Overview. */
 export function HubLink({ host }: { host: PanelHost }) {
 	const t = useT();
 	return (
