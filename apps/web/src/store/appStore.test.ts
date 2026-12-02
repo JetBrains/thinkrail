@@ -2768,6 +2768,27 @@ test("projects-rail expansion: gestures reveal, restore stays neutral, the chevr
 	expect(useAppStore.getState().expandedProjectIds).toEqual({});
 });
 
+test("panel-section collapse: the header toggles, reveal is idempotent, hydration seeds the mirror", () => {
+	useAppStore.setState({ collapsedPanelSections: {} });
+	const store = useAppStore.getState();
+
+	store.togglePanelSection("chats");
+	expect(useAppStore.getState().collapsedPanelSections).toEqual({ chats: true });
+	store.togglePanelSection("projects");
+	expect(useAppStore.getState().collapsedPanelSections).toEqual({ chats: true, projects: true });
+	store.togglePanelSection("chats");
+	expect(useAppStore.getState().collapsedPanelSections).toEqual({ projects: true });
+
+	const before = useAppStore.getState().collapsedPanelSections;
+	store.expandPanelSection("chats");
+	expect(useAppStore.getState().collapsedPanelSections).toBe(before);
+	store.expandPanelSection("projects");
+	expect(useAppStore.getState().collapsedPanelSections).toEqual({});
+
+	store.hydrateCollapsedPanelSections(["chats"]);
+	expect(useAppStore.getState().collapsedPanelSections).toEqual({ chats: true });
+});
+
 test("hydrateExpandedProjects seeds the persisted mirror; the welcome snapshot prunes to the open rail", () => {
 	const p1 = project();
 	useAppStore.getState().hydrateExpandedProjects(["p1", "stale-closed-project"]);
