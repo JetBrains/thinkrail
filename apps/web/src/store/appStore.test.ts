@@ -184,6 +184,7 @@ beforeEach(() => {
 		workspaces: {},
 		removedWorkspaceIds: {},
 		expandedProjectIds: {},
+		collapsedPanelSections: {},
 		selectedProjectId: null,
 		activeWorkspaceId: null,
 		workspaceSelectionHistory: [],
@@ -2769,7 +2770,6 @@ test("projects-rail expansion: gestures reveal, restore stays neutral, the chevr
 });
 
 test("panel-section collapse: the header toggles, reveal is idempotent, hydration seeds the mirror", () => {
-	useAppStore.setState({ collapsedPanelSections: {} });
 	const store = useAppStore.getState();
 
 	store.togglePanelSection("chats");

@@ -1,49 +1,68 @@
+import { getStablePreferenceAdapter, type StablePreferenceAdapter } from "../clientPreferences";
 import { STORAGE_PREFIX } from "../constants/branding";
 import { type PanelSectionId, useAppStore } from "../store";
 import { getTransport } from "../transport";
 
 const SECTION_IDS: readonly PanelSectionId[] = ["chats", "projects"];
-
-function storageKey(): string {
-	return `${STORAGE_PREFIX}collapsed-panel-sections:${getTransport().httpBase()}`;
-}
+const STABLE_KEY = "collapsed-panel-sections";
 
 export function parseCollapsedSections(raw: string | null): PanelSectionId[] {
 	try {
 		if (!raw) return [];
 		const parsed = JSON.parse(raw) as unknown;
 		if (!Array.isArray(parsed)) return [];
-		return parsed.filter((id): id is PanelSectionId =>
-			SECTION_IDS.includes(id as PanelSectionId),
-		);
+		return parsed.filter((id): id is PanelSectionId => SECTION_IDS.includes(id as PanelSectionId));
 	} catch {
 		return [];
 	}
 }
 
-function readPersistedSections(): PanelSectionId[] {
+interface SectionStorage {
+	read: () => string | null;
+	write: (value: string) => void;
+}
+
+function stableStorage(adapter: StablePreferenceAdapter): SectionStorage {
+	return {
+		read: () => adapter.getItem(STABLE_KEY),
+		write: (value) => adapter.setItem(STABLE_KEY, value),
+	};
+}
+
+function browserStorage(): SectionStorage | null {
 	try {
-		return parseCollapsedSections(localStorage.getItem(storageKey()));
+		const storage = window.localStorage;
+		const key = `${STORAGE_PREFIX}collapsed-panel-sections:${getTransport().httpBase()}`;
+		return {
+			read: () => storage.getItem(key),
+			write: (value) => storage.setItem(key, value),
+		};
 	} catch {
-		return [];
+		return null;
 	}
 }
 
-function persistSections(collapsed: Record<string, true>): void {
+export function initPanelSectionCollapsePersistence(
+	stablePreferences: StablePreferenceAdapter | null = getStablePreferenceAdapter(),
+): () => void {
+	const storage = stablePreferences ? stableStorage(stablePreferences) : browserStorage();
+	if (!storage) return () => {};
+	let initial: PanelSectionId[] = [];
 	try {
-		localStorage.setItem(storageKey(), JSON.stringify(Object.keys(collapsed)));
+		initial = parseCollapsedSections(storage.read());
 	} catch {
-		// Best-effort mirror: a storage failure must not break the toggle.
-		return;
+		initial = [];
 	}
-}
-
-export function initPanelSectionCollapsePersistence(): void {
-	useAppStore.getState().hydrateCollapsedPanelSections(readPersistedSections());
+	useAppStore.getState().hydrateCollapsedPanelSections(initial);
 	let previous = useAppStore.getState().collapsedPanelSections;
-	useAppStore.subscribe((state) => {
+	return useAppStore.subscribe((state) => {
 		if (state.collapsedPanelSections === previous) return;
 		previous = state.collapsedPanelSections;
-		persistSections(previous);
+		try {
+			storage.write(JSON.stringify(Object.keys(previous)));
+		} catch {
+			// Best-effort mirror: a storage failure must not break the toggle.
+			return;
+		}
 	});
 }

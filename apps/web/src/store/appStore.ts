@@ -3229,7 +3229,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 		),
 	hydrateCollapsedPanelSections: (sections) =>
 		set(() => ({
-			collapsedPanelSections: Object.fromEntries(sections.map((section) => [section, true as const])),
+			collapsedPanelSections: Object.fromEntries(
+				sections.map((section) => [section, true as const]),
+			),
 		})),
 	selectMain: () =>
 		set({
