@@ -4,6 +4,7 @@ import {
 	type RepeatMatch,
 	type RepeatPick,
 	type WsParams,
+	type WsResult,
 } from "@thinkrail/contracts";
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useAppStore } from "@/store";
@@ -11,6 +12,8 @@ import { getTransport } from "@/transport";
 import type { RepeatHintView } from "./RepeatHint";
 
 export const REPEAT_CHECK_DELAY_MS = 500;
+export const REPEAT_INDEXING_RETRY_MS = 1_000;
+const REPEAT_INDEXING_RETRIES = 20;
 const PRECHECK_WORDS = 6;
 
 export interface RepeatHintLocation {
@@ -45,7 +48,7 @@ const dismissedBy = new Map<string, Set<string>>();
 
 /** The hook's two host calls, injectable so its lifecycle is testable without a socket. */
 export interface RepeatHintWire {
-	check: (params: WsParams<"history.repeat">) => Promise<{ match: RepeatMatch | null }>;
+	check: (params: WsParams<"history.repeat">) => Promise<WsResult<"history.repeat">>;
 	report: (action: RepeatHintAction, fingerprint?: string) => void;
 }
 
@@ -145,22 +148,28 @@ export function useRepeatHint({
 			setShown(keepSent);
 			return;
 		}
-		const timer = setTimeout(() => {
+		let timer: ReturnType<typeof setTimeout>;
+		const check = (retries: number) => {
 			wire
 				.check({
 					text: draft,
 					...(sessionId ? { sessionId } : {}),
 					...(workspaceId ? { workspaceId } : projectId ? { projectId } : {}),
 				})
-				.then(({ match }) => {
+				.then(({ match, indexing }) => {
 					if (request !== seq.current) return;
 					if (match && !dismissedBy.get(key)?.has(match.fingerprint)) {
 						setShown({ match, text: draft, sent: false });
 						setSavedMessage(null);
-					} else setShown(keepSent);
+						return;
+					}
+					setShown(keepSent);
+					if (indexing && retries > 0)
+						timer = setTimeout(() => check(retries - 1), REPEAT_INDEXING_RETRY_MS);
 				})
 				.catch(() => {});
-		}, REPEAT_CHECK_DELAY_MS);
+		};
+		timer = setTimeout(() => check(REPEAT_INDEXING_RETRIES), REPEAT_CHECK_DELAY_MS);
 		return () => clearTimeout(timer);
 	}, [enabled, draft, sessionId, workspaceId, projectId, key, wire]);
 

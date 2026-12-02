@@ -224,7 +224,8 @@ usually wants the path. The desktop's clipboard read and the web's decision to c
 `REPEAT_HINT_PROTOCOL_VERSION` (138) gates the repeat hint; the client shows neither the hint nor its
 Settings row against an older host. **`AppConfig.repeatHints`** (default `false`) switches it on.
 - **`history.repeat({ text, sessionId?, workspaceId? | projectId? })` → `{ match: RepeatMatch | null }`** —
-  `null` when the setting is off or nothing repeats ([[submodule-server-history]] owns the rule). A
+  `null` when the setting is off or nothing repeats ([[submodule-server-history]] owns the rule);
+  `indexing: true` beside a `null` means the history index was still building, so the client retries. A
   **`RepeatMatch`** carries `fingerprint` (an opaque hash, never text), `sessions` (other sessions),
   `since` (ms), `pick` (**`RepeatPick`**: `skill` | `template` | `rule`), `variables` (the draft's
   variable parts, in order — the saved command's arguments) and **`RepeatDrafts`** (`name`,

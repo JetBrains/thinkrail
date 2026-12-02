@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import {
 	REPEAT_CHECK_DELAY_MS,
+	REPEAT_INDEXING_RETRY_MS,
 	type RepeatHintState,
 	type RepeatHintWire,
 	type SentPrompt,
@@ -255,4 +256,21 @@ test("a sent-text check that answers after the switch-off never brings the hint 
 	await wait(20);
 	expect(read()?.view).toBeNull();
 	await act(async () => root.unmount());
+});
+
+test("a check answered while the history index is still building is retried until it answers", async () => {
+	let calls = 0;
+	const wire: RepeatHintWire = {
+		check: async () => {
+			calls += 1;
+			return calls < 3 ? { match: null, indexing: true } : { match: MATCH };
+		},
+		report: () => {},
+	};
+	const hook = mount("chat-j", wire);
+	await hook.render(TEXT);
+	await wait(REPEAT_CHECK_DELAY_MS + 2 * REPEAT_INDEXING_RETRY_MS + 200);
+	expect(calls).toBe(3);
+	expect(hook.get()?.view).toEqual({ kind: "match", match: MATCH, sent: false });
+	await hook.unmount();
 });

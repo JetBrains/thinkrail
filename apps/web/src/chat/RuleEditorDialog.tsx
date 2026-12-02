@@ -52,15 +52,25 @@ export function RuleEditorDialog({
 	const [text, setText] = useState("");
 	const [error, setError] = useState<string | null>(null);
 	const [saving, setSaving] = useState(false);
+	const [scopeChosen, setScopeChosen] = useState(false);
 	const hasProject = targets?.project !== undefined;
 
 	useEffect(() => {
 		if (!open) return;
-		setScope(hasProject ? "project" : "personal");
 		setText(draft);
+		setScopeChosen(false);
 		setError(null);
 		setSaving(false);
-	}, [open, draft, hasProject]);
+	}, [open, draft]);
+
+	useEffect(() => {
+		if (open && !scopeChosen) setScope(hasProject ? "project" : "personal");
+	}, [open, scopeChosen, hasProject]);
+
+	const chooseScope = (next: AuthoringScope) => {
+		setScopeChosen(true);
+		setScope(next);
+	};
 
 	const target: RuleTarget | undefined = scope === "project" ? targets?.project : targets?.personal;
 
@@ -99,7 +109,7 @@ export function RuleEditorDialog({
 								label={t("chat.ruleEditor.scopeProject")}
 								active={scope === "project"}
 								disabled={!hasProject}
-								onSelect={() => setScope("project")}
+								onSelect={() => chooseScope("project")}
 							/>
 							<ScopeOption
 								id="personal"
@@ -107,7 +117,7 @@ export function RuleEditorDialog({
 								label={t("chat.ruleEditor.scopePersonal")}
 								active={scope === "personal"}
 								disabled={false}
-								onSelect={() => setScope("personal")}
+								onSelect={() => chooseScope("personal")}
 							/>
 						</div>
 					</div>

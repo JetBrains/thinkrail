@@ -1551,7 +1551,8 @@ export interface WsMethodMap {
 	};
 	"history.repeat": {
 		params: AuthoringLocation & { text: string; sessionId?: string };
-		result: { match: RepeatMatch | null };
+		/** `indexing`: the history index was still building, so `null` is not yet an answer. */
+		result: { match: RepeatMatch | null; indexing?: boolean };
 	};
 	"repeatHint.report": { params: { action: RepeatHintAction; fingerprint?: string }; result: Ack };
 	"authoring.targets": { params: { workspaceId?: string }; result: AuthoringTargets };

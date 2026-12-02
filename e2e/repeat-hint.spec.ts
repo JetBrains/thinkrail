@@ -344,3 +344,38 @@ test("a save that answers after the user moved on never replaces the newer draft
 	);
 	await expect(input).toHaveValue("a newer message the user is writing");
 });
+
+test("rule edits made before the targets arrive survive their arrival", async ({ page }) => {
+	let release: (() => void) | null = null;
+	await page.routeWebSocket(/\/ws(\?|$)/, (route) => {
+		const server = route.connectToServer();
+		const held = new Set<string>();
+		route.onMessage((message) => {
+			const frame = JSON.parse(message.toString()) as { id?: string; method?: string };
+			if (frame.method === "authoring.targets" && frame.id) held.add(frame.id);
+			server.send(message);
+		});
+		server.onMessage((message) => {
+			const frame = JSON.parse(message.toString()) as { id?: string };
+			if (frame.id && held.has(frame.id)) {
+				release = () => route.send(message);
+				return;
+			}
+			route.send(message);
+		});
+	});
+	await openWorkspaceChat(page);
+	seedRepeats(() => RULE);
+	await setRepeatHints(page, true);
+	await page.getByTestId("chat-input").fill(RULE);
+	await page.getByTestId("repeat-hint-rule").click();
+	await expect.poll(() => release !== null).toBe(true);
+	await page.getByTestId("rule-text-input").fill("Always run the full test suite before a push.");
+	(release as (() => void) | null)?.();
+	await expect(page.getByTestId("rule-target-path")).toBeVisible();
+	await expect(page.getByTestId("rule-scope-project")).toHaveAttribute("data-active", "true");
+	await expect(page.getByTestId("rule-text-input")).toHaveValue(
+		"Always run the full test suite before a push.",
+	);
+	await page.getByTestId("rule-cancel").click();
+});

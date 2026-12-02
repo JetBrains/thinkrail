@@ -2149,7 +2149,8 @@ it delays or blocks a send, and a first-ever prompt cannot match (the rule needs
 - **When** (`useRepeatHint`): ½ s after the draft stops changing, a draft that passes the local precheck
   (`mayRepeat`: not a `/command`, six letter-words once slash-bearing tokens such as URLs and paths are
   removed — a cheap filter, the host's rule decides) is sent to `history.repeat`; only the newest answer
-  counts. A match stays after its own text is sent (`lastSent`, same normalized text) and goes on act, ✕,
+  counts; an answer flagged `indexing` (the history index was still building) is retried every second,
+  up to 20 times, for the same draft. A match stays after its own text is sent (`lastSent`, same normalized text) and goes on act, ✕,
   or the next send; a draft that stops matching drops a draft-time match, not a sent one. A send also
   checks its own text, so a paste sent before the pause still gets the hint once. The send effect runs
   before the draft effect: the composer clears the draft in the same render as the send, and is keyed
