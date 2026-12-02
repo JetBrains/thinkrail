@@ -5,6 +5,7 @@ import {
 	openSettingsSection,
 	pressPlatformShortcut,
 	revealWorkbenchTool,
+	useLinuxKeyboard,
 } from "./fixtures/app";
 
 const dialog = (page: Page) => page.getByTestId("shortcuts-dialog");
@@ -15,6 +16,8 @@ const currentSection = (page: Page) =>
 async function pressShortcutsChord(page: Page): Promise<void> {
 	await pressPlatformShortcut(page, "Shift+Slash");
 }
+
+test.beforeEach(({ page }) => useLinuxKeyboard(page));
 
 test("Mod+? opens the cheatsheet on the typed ?, and Mod+? or Escape close it with focus returned", async ({
 	page,

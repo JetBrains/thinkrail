@@ -7,6 +7,7 @@ import {
 	openSettingsSection,
 	openWorkspaceChat,
 	revealWorkbenchTool,
+	useLinuxKeyboard,
 } from "./fixtures/app";
 import { E2E_PI_AGENT_DIR } from "./fixtures/paths";
 import { seedExternalCwdSessions } from "./fixtures/sessions";
@@ -255,6 +256,7 @@ test.describe("templates management", () => {
 	test("history overlay: save-as-template opens the shared editor prefilled with the selected prompt", async ({
 		page,
 	}) => {
+		await useLinuxKeyboard(page);
 		await openWorkspaceChat(page);
 		seedExternalCwdSessions();
 

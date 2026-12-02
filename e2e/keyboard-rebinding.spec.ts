@@ -8,12 +8,14 @@ import {
 	openSettingsSection,
 	pressPlatformShortcut,
 	revealWorkbenchTool,
+	useLinuxKeyboard,
 } from "./fixtures/app";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
 import { E2eWire } from "./fixtures/wire";
 
 test.use({ viewport: { width: 1440, height: 900 } });
+test.beforeEach(({ page }) => useLinuxKeyboard(page));
 
 const editor = (page: Page) => page.getByTestId("keybinding-editor");
 const rows = (page: Page) => editor(page).getByTestId("keybinding-row");

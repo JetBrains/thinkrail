@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createWorkspaceViaDialog, openFixtureProject } from "./fixtures/app";
+import { createWorkspaceViaDialog, keysPattern, openFixtureProject } from "./fixtures/app";
 
 test.describe("new workspace keyboard shortcut", () => {
 	test("Mod+N opens the Create workspace dialog for the selected project from the Welcome screen, and Escape closes it", async ({
@@ -11,7 +11,10 @@ test.describe("new workspace keyboard shortcut", () => {
 		const add = page.getByTestId("add-workspace").first();
 		await expect(add).toHaveAttribute("aria-label", "Create workspace");
 		await add.hover();
-		await expect(page.getByRole("tooltip")).toHaveText(/^Create workspace\s*Ctrl\s*Alt\s*N$/);
+		const chord = await keysPattern(page, ["⌥", "⌘", "N"], ["Ctrl", "Alt", "N"]);
+		await expect(page.getByRole("tooltip")).toHaveText(
+			new RegExp(`^Create workspace\\s*${chord.source}$`),
+		);
 
 		await page.getByTestId("welcome-title").click();
 		await page.keyboard.press("ControlOrMeta+n");
