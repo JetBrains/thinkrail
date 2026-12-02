@@ -235,23 +235,19 @@ export class TraceStore {
 		for (const event of trace.events)
 			if (labelTexts(event).some((text) => text.toLowerCase().includes(needle))) hits.add(event.id);
 		const matches = (text: string) => text.toLowerCase().includes(needle);
-		await scanFile(
-			file,
-			0,
-			cached.size,
-			(entry) => {
-				if (!isRecord(entry)) return;
-				const ref = typeof entry.id === "string" ? trace.entries.get(entry.id) : undefined;
-				if (!ref) return;
-				const { text, calls } = searchableTexts(entry);
-				if (text.some(matches)) hits.add(ref.event);
-				calls.forEach((args, index) => {
-					const call = ref.calls?.[index];
-					if (call && matches(args)) hits.add(call);
-				});
-			},
-			sliceYielder(this.sliceMs),
-		);
+		const matchEntry = (entry: unknown) => {
+			if (!isRecord(entry)) return;
+			const ref = typeof entry.id === "string" ? trace.entries.get(entry.id) : undefined;
+			if (!ref) return;
+			const { text, calls } = searchableTexts(entry);
+			if (text.some(matches)) hits.add(ref.event);
+			calls.forEach((args, index) => {
+				const call = ref.calls?.[index];
+				if (call && matches(args)) hits.add(call);
+			});
+		};
+		const { tail } = await scanFile(file, 0, cached.size, matchEntry, sliceYielder(this.sliceMs));
+		if (tail) matchEntry(tail.entry);
 		const ids = trace.events.filter((event) => hits.has(event.id)).map((event) => event.id);
 		return { trace, ids: ids.slice(0, maxIds), truncated: ids.length > maxIds };
 	}
