@@ -2140,6 +2140,35 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   glance-based prompt/follow-up plus hydration fallback only for older hosts; the compatibility path skips
   an awaiting question rather than waking the agent past its blocker.
 
+## Repeat hint
+
+A non-blocking strip above the composer (`RepeatHint.tsx`, props only) offering to save a prompt the user
+keeps sending — the host decides what repeats ([[submodule-server-history]]); off unless
+`AppConfig.repeatHints` is on and the host is at `REPEAT_HINT_PROTOCOL_VERSION`. **Never a gate:** nothing in
+it delays or blocks a send, and a first-ever prompt cannot match (the rule needs other sessions).
+- **When** (`useRepeatHint`): ½ s after the draft stops changing, a draft that passes the local precheck
+  (`mayRepeat`: not a `/command`, six letter-words once slash-bearing tokens such as URLs and paths are
+  removed — a cheap filter, the host's rule decides) is sent to `history.repeat`; only the newest answer
+  counts. A match stays after its own text is sent (`lastSent`, same normalized text) and goes on act, ✕,
+  or the next send; a draft that stops matching drops a draft-time match, not a sent one.
+- **Offer:** "You've sent this in N other sessions since <date>." plus the pick's pitch; the pick's button
+  is primary, the other two outcomes follow in the fixed order skill → template → rule, then "Don't suggest
+  for this text". ✕ hides that text for this chat (`dismissed`), "Don't suggest" mutes it host-side
+  (`never`); `shown` is reported once per chat and text. Reports carry only the action and the opaque
+  fingerprint.
+- **Saves** (`RepeatHintSlot`): each outcome opens an editor prefilled with the host's drafts and showing
+  the exact file (`authoring.targets`): `SkillEditorDialog` (name under pi's rule, All my projects /
+  This project, description, instructions; `skill.create`, never overwrites), the shared
+  `TemplateEditorDialog` (`initial` draft, `targetDirs`, `sessionId`, `onSaved`), `RuleEditorDialog`
+  (This project / Personal, the rule, the file's last lines and the appended line; `rule.append`). Project
+  targets exist only with a workspace. Every save sends the chat's `sessionId`, so the chat reloads its
+  resources; on `reloaded` `ChatView` refetches `session.getCommands`.
+- **After saving** before the send, the draft becomes the command with the draft's variable parts as its
+  arguments (`/skill:<name> <url>`, `/<template> <url>`, `savedCommand`) — only when it can expand: in a
+  chat, after `reloaded`; in New Workspace (no session yet), always. After the send, or when the reload was
+  deferred, the composer is untouched and the confirmation names the command for next time. A rule never
+  changes the draft.
+
 ## Chat Resources
 
 [[submodule-web-chat-resources]] owns the three presentation surfaces — header trigger, composer
@@ -2281,7 +2310,9 @@ Unknown custom messages retain their existing behavior.
   store-free `projectTrust.ts`), **`pullRequestCompletion.ts`** (`usePullRequestCompletion`: the pages,
   sizes, lookups and remembered filter behind a `/<command> <argument>` that takes a pull request — used by
   `ChatView` and `panels`' New Workspace prompt; its pure parsing lives in the store-free
-  `pullRequestArguments.ts`), `TemplateEditorDialog.tsx`,
+  `pullRequestArguments.ts`), `TemplateEditorDialog.tsx`, **`RepeatHintSlot.tsx`** + **`useRepeatHint.ts`** +
+  **`SkillEditorDialog.tsx`** / **`RuleEditorDialog.tsx`** (the repeat hint and its saves — see *Repeat hint*;
+  `ChatView` and `panels`' New Workspace prompt mount the slot),
   `SubagentTranscriptDialog.tsx`, **`useModelPreferences.ts`** (pinned / recents / default pair:
   the store read plus the `settings.update` writes every picker mount shares), and **`modelVisibility.ts`**
   (the hidden-models persistence seam `main.tsx` starts once: hydrates `store.hiddenModels` and writes it

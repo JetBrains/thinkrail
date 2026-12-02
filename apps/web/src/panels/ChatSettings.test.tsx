@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
-import { QUESTION_PANEL_PROTOCOL_VERSION } from "@thinkrail/contracts";
+import {
+	QUESTION_PANEL_PROTOCOL_VERSION,
+	REPEAT_HINT_PROTOCOL_VERSION,
+} from "@thinkrail/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
 	ChatPage,
@@ -72,4 +75,20 @@ test("the question panel height is a number field offered only to a host that st
 	expect(input).toContain('type="text"');
 	expect(input).toContain('inputMode="numeric"');
 	expect(input).toContain('tabindex="0"');
+});
+
+test("the repeat-hint switch is offered only to a host at the repeat-hint protocol, off by default", () => {
+	const repeatHints = {
+		enabled: false,
+		onChange: () => {},
+		reset: { changed: false, onReset: () => {} },
+	};
+	const old = page({ protocolVersion: REPEAT_HINT_PROTOCOL_VERSION - 1, repeatHints });
+	expect(old).not.toContain("repeat-hints-toggle");
+	const current = page({ protocolVersion: REPEAT_HINT_PROTOCOL_VERSION, repeatHints });
+	expect(rowIds(current)).toContain("repeat-hints");
+	expect(current).toMatch(
+		/data-testid="repeat-hints-toggle"[^>]*aria-checked="false"|aria-checked="false"[^>]*data-testid="repeat-hints-toggle"/,
+	);
+	expect(current).toContain("Suggest saving repeated prompts");
 });

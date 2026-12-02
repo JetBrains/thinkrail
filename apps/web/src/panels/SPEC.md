@@ -1316,7 +1316,9 @@ a project picker, the prompt hero, and the reused
   first, the compatibility default / Newest first), **Composer size**, a cheap segmented choice over the
   composer-growth limit (Compact / Roomy / Half chat), and **Question panel height**
   (`QuestionPanelHeightControl`, a 40–100 `SettingsNumberField` over `questionPanelHeight`, hidden below
-  `QUESTION_PANEL_PROTOCOL_VERSION`); each resets to its default. It exposes no scroll-follow controls: streaming follow is
+  `QUESTION_PANEL_PROTOCOL_VERSION`), and **Suggest saving repeated prompts** (a `Switch` over
+  `repeatHints`, **off by default** while the repeat hint is being tried out, hidden below
+  `REPEAT_HINT_PROTOCOL_VERSION`; see `apps/web/src/chat/SPEC.md` *Repeat hint*); each resets to its default. It exposes no scroll-follow controls: streaming follow is
   fixed (see `apps/web/src/chat/SPEC.md`). Message order applies immediately and persists only in this
   client through the chat preference seam: browsers use current-host-qualified keys, while a native shell
   may inject its stable backend-profile/window adapter. Another browser, native window, or host is unaffected. Composer growth

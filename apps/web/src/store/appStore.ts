@@ -1291,6 +1291,7 @@ interface AppState {
 	reviewAutoFix: boolean;
 	reviewAutoFixRounds: number;
 	agentReviewEnabled: boolean;
+	repeatHints: boolean;
 	disabledExtensions: string[];
 	extensionSettings: ExtensionSettingValues;
 	keybindingOverrides: KeybindingOverrides;
@@ -1786,6 +1787,7 @@ function configPatch(config: AppConfig) {
 			? config.reviewAutoFixRounds
 			: DEFAULT_CONFIG.reviewAutoFixRounds,
 		agentReviewEnabled: config.agentReviewEnabled ?? DEFAULT_CONFIG.agentReviewEnabled,
+		repeatHints: config.repeatHints ?? DEFAULT_CONFIG.repeatHints,
 		disabledExtensions: Array.isArray(config.disabledExtensions)
 			? config.disabledExtensions
 			: DEFAULT_CONFIG.disabledExtensions,
@@ -2776,6 +2778,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	reviewAutoFix: DEFAULT_CONFIG.reviewAutoFix,
 	reviewAutoFixRounds: DEFAULT_CONFIG.reviewAutoFixRounds,
 	agentReviewEnabled: DEFAULT_CONFIG.agentReviewEnabled,
+	repeatHints: DEFAULT_CONFIG.repeatHints,
 	disabledExtensions: DEFAULT_CONFIG.disabledExtensions,
 	extensionSettings: DEFAULT_CONFIG.extensionSettings,
 	keybindingOverrides: DEFAULT_CONFIG.keybindings,

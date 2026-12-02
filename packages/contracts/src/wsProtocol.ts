@@ -4,6 +4,7 @@ import type {
 	AppConfigUpdate,
 	AppSurvey,
 	AuthoredFile,
+	AuthoringReload,
 	AuthoringScope,
 	AuthoringTargets,
 	BackgroundCommandCompletionDetails,
@@ -1642,7 +1643,7 @@ export interface WsMethodMap {
 			name: string;
 			content: string;
 		};
-		result: Template;
+		result: Template & { reload?: AuthoringReload };
 	};
 	"template.delete": {
 		params: { workspaceId?: string; scope: TemplateScope; name: string };

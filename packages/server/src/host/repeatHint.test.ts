@@ -183,6 +183,7 @@ test("a save still answers its path when the chat it names cannot reload", async
 		"template.save",
 		{ scope: "global", name: "gone-chat", content: "Review $1\n", sessionId: "no-such-session" },
 		ctx,
-	)) as { filePath: string };
+	)) as { filePath: string; reload?: string };
 	expect(template.filePath).toBe(join(agentDir, "prompts", "gone-chat.md"));
+	expect(template.reload).toBe("none");
 });

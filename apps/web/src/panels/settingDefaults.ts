@@ -33,6 +33,7 @@ export type ValueConfigKey = Extract<
 	| "reviewAutoFix"
 	| "reviewAutoFixRounds"
 	| "agentReviewEnabled"
+	| "repeatHints"
 	| "subagentsEnabled"
 	| "subagentMaxConcurrent"
 	| "jbcentralQuotaEnabled"
