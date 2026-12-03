@@ -990,6 +990,8 @@ test("closing an idle tab does not ask", async ({ page }) => {
 	await waitTerminalReady(page);
 	await openTerminal(page);
 	await expect(page.getByTestId("terminal-tab")).toHaveCount(2);
+	await runInTerminal(page, "echo TR_IDLE_$((40 + 2))");
+	await expect(visibleTerminalScreen(page)).toContainText("TR_IDLE_42");
 
 	await page.getByTestId("terminal-tab-close").nth(1).click();
 	await expect(page.getByTestId("terminal-tab")).toHaveCount(1);
