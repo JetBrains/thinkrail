@@ -3450,30 +3450,40 @@ test("updateWorkspace applies the pushed snapshot by id, keeping the computed di
 	expect(ws?.diffStats).toEqual({ added: 3, removed: 1 });
 });
 
-test("a stats-free list keeps each row's known diffStats, and the later stats reply merges only diffStats", () => {
+test("a list asked without stats keeps each row's known diffStats; any other list replaces them", () => {
 	const { diffStats: _none, ...listed } = { ...pushedWorkspace(), diffStats: undefined };
-	useAppStore.setState({
-		workspaces: {
-			p1: [{ ...pushedWorkspace({ name: "old name" }), diffStats: { added: 3, removed: 1 } }],
-		},
-	});
-	useAppStore.getState().setWorkspaces("p1", [listed]);
+	const counted = { ...pushedWorkspace({ name: "old name" }), diffStats: { added: 3, removed: 1 } };
+	useAppStore.setState({ workspaces: { p1: [counted] } });
+	useAppStore.getState().setWorkspaces("p1", [listed], { withoutStats: true });
 	expect(useAppStore.getState().workspaces.p1?.[0]?.name).toBe("add-login-flow");
 	expect(useAppStore.getState().workspaces.p1?.[0]?.diffStats).toEqual({ added: 3, removed: 1 });
 
+	useAppStore.getState().setWorkspaces("p1", [listed]);
+	expect(useAppStore.getState().workspaces.p1?.[0]?.diffStats).toBeUndefined();
+});
+
+test("a stats reply sets or clears diffStats for the rows it returns and touches nothing else", () => {
+	const { diffStats: _none, ...omitted } = { ...pushedWorkspace(), diffStats: undefined };
+	const other = { ...pushedWorkspace({ id: "w-other" }), diffStats: { added: 9, removed: 9 } };
+	useAppStore.setState({
+		workspaces: { p1: [{ ...pushedWorkspace(), diffStats: { added: 3, removed: 1 } }, other] },
+	});
 	useAppStore
 		.getState()
 		.mergeWorkspaceDiffStats("p1", [
 			{ ...pushedWorkspace({ name: "stale name" }), diffStats: { added: 5, removed: 2 } },
 		]);
-	const merged = useAppStore.getState().workspaces.p1?.[0];
-	expect(merged?.name).toBe("add-login-flow");
-	expect(merged?.diffStats).toEqual({ added: 5, removed: 2 });
+	expect(useAppStore.getState().workspaces.p1?.[0]?.name).toBe("add-login-flow");
+	expect(useAppStore.getState().workspaces.p1?.[0]?.diffStats).toEqual({ added: 5, removed: 2 });
+
+	useAppStore.getState().mergeWorkspaceDiffStats("p1", [omitted]);
+	expect(useAppStore.getState().workspaces.p1?.[0]?.diffStats).toBeUndefined();
+	expect(useAppStore.getState().workspaces.p1?.[1]?.diffStats).toEqual({ added: 9, removed: 9 });
 
 	useAppStore.setState({ workspaces: {} });
 	useAppStore
 		.getState()
-		.mergeWorkspaceDiffStats("p1", [{ ...listed, diffStats: { added: 1, removed: 0 } }]);
+		.mergeWorkspaceDiffStats("p1", [{ ...omitted, diffStats: { added: 1, removed: 0 } }]);
 	expect(useAppStore.getState().workspaces.p1).toBeUndefined();
 });
 

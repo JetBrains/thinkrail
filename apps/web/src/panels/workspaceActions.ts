@@ -33,7 +33,7 @@ export async function loadProjectWorkspaces(projectId: string): Promise<Workspac
 		includeDiffStats: false,
 	});
 	const store = useAppStore.getState();
-	store.setWorkspaces(projectId, rows);
+	store.setWorkspaces(projectId, rows, { withoutStats: true });
 	void getTransport()
 		.request("workspace.list", { projectId })
 		.then((withStats) => useAppStore.getState().mergeWorkspaceDiffStats(projectId, withStats))
