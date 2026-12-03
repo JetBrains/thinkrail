@@ -221,6 +221,9 @@ async function disposeLiveWork(): Promise<void> {
 	}
 }
 
+const SLOW_HOST_STEP_MS = 15_000;
+const SHELL_PROMPT_END = /[$%#>]\s*$/;
+
 export async function createWorkspaceViaDialog(page: Page): Promise<Workspace> {
 	const before = new Set(loadPersistedWorkspaces().map((w) => w.id));
 	const dialog = page.getByTestId("new-workspace-dialog");
@@ -230,7 +233,9 @@ export async function createWorkspaceViaDialog(page: Page): Promise<Workspace> {
 	}).toPass({ timeout: 30_000 });
 	await page.getByTestId("create-workspace").click();
 	await expect(dialog).toBeHidden();
-	await expect(page.locator('[data-testid="editor-tab"][data-kind="chat"]').first()).toBeVisible();
+	await expect(page.locator('[data-testid="editor-tab"][data-kind="chat"]').first()).toBeVisible({
+		timeout: SLOW_HOST_STEP_MS,
+	});
 	const created = loadPersistedWorkspaces().find((w) => !before.has(w.id) && w.kind !== "default");
 	if (!created) throw new Error("Workspace was not persisted after creation");
 	return created;
@@ -251,9 +256,11 @@ export async function openFixtureProject(page: Page): Promise<void> {
 	await openAppFresh(page);
 	await page.getByTestId("add-project-menu").click();
 	await page.getByTestId("menu-open-project").click();
-	await expect(page.getByTestId("project-item").first()).toBeVisible();
+	await expect(page.getByTestId("project-item").first()).toBeVisible({
+		timeout: SLOW_HOST_STEP_MS,
+	});
 	await expect(page.getByTestId("welcome")).toBeVisible();
-	await expect(defaultWorkspaceRow(page)).toBeVisible();
+	await expect(defaultWorkspaceRow(page)).toBeVisible({ timeout: SLOW_HOST_STEP_MS });
 }
 
 export async function enterDefaultWorkspace(page: Page): Promise<void> {
@@ -262,7 +269,7 @@ export async function enterDefaultWorkspace(page: Page): Promise<void> {
 	await expect(page.getByTestId("center-tabs")).toBeVisible();
 }
 
-// Use this helper when a pane must be visible; rail controls toggle on each click. "files" means Files in All mode, "changes" Files in Changed mode.
+// Use this helper when a pane must be visible; rail controls toggle on each click, and the app may reveal a tool itself between the read and the click. "files" means Files in All mode, "changes" Files in Changed mode.
 export async function revealWorkbenchTool(
 	page: Page,
 	tool: "projects" | "specs" | "files" | "changes" | "review" | "plan" | "artifacts",
@@ -270,8 +277,10 @@ export async function revealWorkbenchTool(
 	const railTool = tool === "changes" ? "files" : tool;
 	const control = page.getByTestId(`tool-rail-${railTool}`);
 	await expect(control).toBeVisible();
-	if ((await control.getAttribute("aria-pressed")) !== "true") await control.click();
-	await expect(control).toHaveAttribute("aria-pressed", "true");
+	await expect(async () => {
+		if ((await control.getAttribute("aria-pressed")) !== "true") await control.click();
+		await expect(control).toHaveAttribute("aria-pressed", "true", { timeout: 2_000 });
+	}).toPass();
 	if (railTool !== "files") return;
 	const mode = page.getByTestId(tool === "changes" ? "files-mode-changed" : "files-mode-all");
 	if ((await mode.getAttribute("aria-pressed")) !== "true") await mode.click();
@@ -495,7 +504,22 @@ export async function openTerminal(page: Page): Promise<void> {
 	await waitTerminalReady(page);
 }
 
+export async function waitShellPrompt(page: Page): Promise<void> {
+	await expect
+		.poll(() =>
+			visibleTerminalScreen(page).evaluate(
+				(rows) =>
+					[...rows.children]
+						.map((row) => row.textContent ?? "")
+						.filter((text) => text.trim() !== "")
+						.at(-1) ?? "",
+			),
+		)
+		.toMatch(SHELL_PROMPT_END);
+}
+
 export async function runInTerminal(page: Page, command: string): Promise<void> {
+	await waitShellPrompt(page);
 	await visibleTerminal(page).locator(".xterm-helper-textarea").focus();
 	await page.keyboard.type(command);
 	await page.keyboard.press("Enter");
