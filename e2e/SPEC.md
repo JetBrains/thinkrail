@@ -779,9 +779,11 @@ clipboard, then writes exactly the selected text on release; the off case keeps 
 These probes preserve the existing explicit copy/paste chord and SIGINT coverage and make no agent calls.
 
 Terminal specs run the runner's real shell, which may drop input typed before its line editor is up: zsh
-discards typeahead while it starts and after an interrupt. `runInTerminal` therefore types only once the
-screen's last non-empty row ends in a prompt character (`$`, `%`, `#` or `>`, `waitShellPrompt`), so a
-command is never sent into a starting or interrupted shell.
+discards typeahead while it starts and after an interrupt. `runInTerminal` therefore waits until the screen's
+last non-empty row ends in a prompt character (`$`, `%`, `#` or `>`, `waitShellPrompt`), so a command is
+not sent into a starting or interrupted shell. The wait is bounded (3 s) and then types anyway. A screen
+can legitimately show no prompt: the attach-replay spec drops the socket, and bash's first prompt goes
+with it. Such a shell is long ready by then.
 
 The shared fixtures wait on slow host steps for longer than Playwright's 5 s default. `openFixtureProject`
 waits for the project row and the default workspace row, and `createWorkspaceViaDialog` for the new chat tab,

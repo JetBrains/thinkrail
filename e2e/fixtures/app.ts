@@ -223,6 +223,7 @@ async function disposeLiveWork(): Promise<void> {
 
 const SLOW_HOST_STEP_MS = 15_000;
 const SHELL_PROMPT_END = /[$%#>]\s*$/;
+const SHELL_PROMPT_WAIT_MS = 3_000;
 
 export async function createWorkspaceViaDialog(page: Page): Promise<Workspace> {
 	const before = new Set(loadPersistedWorkspaces().map((w) => w.id));
@@ -506,16 +507,19 @@ export async function openTerminal(page: Page): Promise<void> {
 
 export async function waitShellPrompt(page: Page): Promise<void> {
 	await expect
-		.poll(() =>
-			visibleTerminalScreen(page).evaluate(
-				(rows) =>
-					[...rows.children]
-						.map((row) => row.textContent ?? "")
-						.filter((text) => text.trim() !== "")
-						.at(-1) ?? "",
-			),
+		.poll(
+			() =>
+				visibleTerminalScreen(page).evaluate(
+					(rows) =>
+						[...rows.children]
+							.map((row) => row.textContent ?? "")
+							.filter((text) => text.trim() !== "")
+							.at(-1) ?? "",
+				),
+			{ timeout: SHELL_PROMPT_WAIT_MS },
 		)
-		.toMatch(SHELL_PROMPT_END);
+		.toMatch(SHELL_PROMPT_END)
+		.catch(() => {});
 }
 
 export async function runInTerminal(page: Page, command: string): Promise<void> {
