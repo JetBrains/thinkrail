@@ -1,9 +1,5 @@
 import { expect, test } from "bun:test";
-import {
-	DEFAULT_CONFIG,
-	TERMINAL_COPY_ON_SELECT_PROTOCOL_VERSION,
-	WINDOWS_SHELL_SETTINGS_PROTOCOL_VERSION,
-} from "@thinkrail/contracts";
+import { WINDOWS_SHELL_SETTINGS_PROTOCOL_VERSION } from "@thinkrail/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CopyOnSelectSettings, TerminalSettings, WindowsShellSettings } from "./TerminalSettings";
 
@@ -74,28 +70,13 @@ test("Terminal is a titled page whose scrollback is a cheap choice", () => {
 	expect(markup).toMatch(/data-testid="terminal-scrollback-control"[^>]*data-cost="cheap"/);
 	expect(option(markup, "terminal-replay-64")).toContain('aria-selected="true"');
 	expect(markup).not.toContain("terminal-shell-control");
-	expect(markup).not.toContain("terminal-copy-on-select");
-});
-
-test("copy on select is hidden before its host protocol is available", () => {
-	for (const protocolVersion of [null, TERMINAL_COPY_ON_SELECT_PROTOCOL_VERSION - 1]) {
-		expect(
-			renderToStaticMarkup(
-				<CopyOnSelectSettings
-					protocolVersion={protocolVersion}
-					value={false}
-					onSelect={() => {}}
-				/>,
-			),
-		).toBe("");
-	}
+	expect(markup).toContain('data-setting-id="terminal-copy-on-select"');
 });
 
 test("copy on select is a device-scoped switch that defaults off and resets when changed", () => {
-	for (const value of [DEFAULT_CONFIG.terminalCopyOnSelect, true]) {
+	for (const value of [false, true]) {
 		const markup = renderToStaticMarkup(
 			<CopyOnSelectSettings
-				protocolVersion={TERMINAL_COPY_ON_SELECT_PROTOCOL_VERSION}
 				value={value}
 				reset={{ changed: value, onReset: () => {} }}
 				onSelect={() => {}}

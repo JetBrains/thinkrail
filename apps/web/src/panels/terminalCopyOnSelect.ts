@@ -1,27 +1,22 @@
-import { TERMINAL_COPY_ON_SELECT_PROTOCOL_VERSION } from "@thinkrail/contracts";
-
 const SELECTION_SETTLE_MS = 150;
 
 export function createTerminalCopyOnSelect({
 	getSelection,
-	getConfig,
+	enabled,
 	copy,
+	onCopyFailed,
 }: {
 	getSelection: () => string;
-	getConfig: () => { terminalCopyOnSelect: boolean; protocolVersion: number | null };
-	copy: (text: string) => Promise<unknown>;
+	enabled: () => boolean;
+	copy: (text: string) => Promise<boolean>;
+	onCopyFailed: () => void;
 }) {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let selecting = false;
 	let pending = false;
 	let disposed = false;
-	const enabled = () => {
-		const config = getConfig();
-		return (
-			config.terminalCopyOnSelect &&
-			(config.protocolVersion ?? 0) >= TERMINAL_COPY_ON_SELECT_PROTOCOL_VERSION
-		);
-	};
+	let contextMenu: ReturnType<typeof setTimeout> | undefined;
+	let reportedFailure = false;
 	const clearTimer = () => {
 		clearTimeout(timer);
 		timer = undefined;
@@ -38,12 +33,21 @@ export function createTerminalCopyOnSelect({
 			pending = false;
 			if (!enabled()) return;
 			const selection = getSelection();
-			if (selection) void copy(selection);
+			if (!selection) return;
+			void copy(selection).then((copied) => {
+				if (copied || reportedFailure || disposed) return;
+				reportedFailure = true;
+				onCopyFailed();
+			});
 		}, SELECTION_SETTLE_MS);
 	};
 
 	return {
 		selectionChanged() {
+			if (contextMenu !== undefined) {
+				cancelPending();
+				return;
+			}
 			pending = enabled() && getSelection().length > 0;
 			schedule();
 		},
@@ -55,8 +59,11 @@ export function createTerminalCopyOnSelect({
 			selecting = false;
 			schedule();
 		},
-		settingsChanged() {
-			if (!enabled()) cancelPending();
+		openContextMenu() {
+			clearTimeout(contextMenu);
+			contextMenu = setTimeout(() => {
+				contextMenu = undefined;
+			}, 0);
 		},
 		cancel() {
 			selecting = false;
@@ -65,6 +72,7 @@ export function createTerminalCopyOnSelect({
 		dispose() {
 			disposed = true;
 			cancelPending();
+			clearTimeout(contextMenu);
 		},
 	};
 }

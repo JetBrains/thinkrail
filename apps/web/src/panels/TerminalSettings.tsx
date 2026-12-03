@@ -1,8 +1,5 @@
 import type { HostPlatform, TerminalWindowsShell } from "@thinkrail/contracts";
-import {
-	TERMINAL_COPY_ON_SELECT_PROTOCOL_VERSION,
-	WINDOWS_SHELL_SETTINGS_PROTOCOL_VERSION,
-} from "@thinkrail/contracts";
+import { WINDOWS_SHELL_SETTINGS_PROTOCOL_VERSION } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
 import { Switch } from "@thinkrail/ui/switch";
@@ -17,7 +14,7 @@ import {
 } from "@/settingsKit";
 import { useAppStore } from "@/store";
 import { saveSettings } from "./saveSettings";
-import { useConfigReset } from "./settingDefaults";
+import { useClientPreferenceReset, useConfigReset } from "./settingDefaults";
 import { SETTING, settingProps } from "./settingsCatalog";
 
 type ScrollbackOption = "0" | "16" | "64" | "256" | "1024";
@@ -113,20 +110,15 @@ export function WindowsShellSettings({
 }
 
 export function CopyOnSelectSettings({
-	protocolVersion,
 	value,
 	reset,
 	onSelect,
 }: {
-	protocolVersion: number | null;
 	value: boolean;
 	reset?: SettingsReset | undefined;
 	onSelect: (enabled: boolean) => void;
 }) {
 	const t = useT();
-	if (protocolVersion === null || protocolVersion < TERMINAL_COPY_ON_SELECT_PROTOCOL_VERSION) {
-		return null;
-	}
 	return (
 		<SettingsGroup title={t("settings.terminal.selection.title")} scope="device">
 			<SettingsRow
@@ -155,7 +147,8 @@ export function TerminalSettings() {
 	const protocolVersion = useAppStore((s) => s.protocolVersion);
 	const replayReset = useConfigReset("terminalReplayKb", "settings.terminal.replayFailed");
 	const shellReset = useConfigReset("terminalWindowsShell", "settings.terminal.shellFailed");
-	const copyReset = useConfigReset("terminalCopyOnSelect", "settings.terminal.copyOnSelect.failed");
+	const copyReset = useClientPreferenceReset("terminalCopyOnSelect");
+	const setCopyOnSelect = useAppStore((s) => s.setTerminalCopyOnSelect);
 
 	const select = (kb: number) => {
 		if (kb === replayKb) return;
@@ -165,13 +158,6 @@ export function TerminalSettings() {
 	const selectWindowsShell = (shell: TerminalWindowsShell) => {
 		if (shell === windowsShell) return;
 		void saveSettings({ terminalWindowsShell: shell }, t("settings.terminal.shellFailed"));
-	};
-	const selectCopyOnSelect = (enabled: boolean) => {
-		if (enabled === copyOnSelect) return;
-		void saveSettings(
-			{ terminalCopyOnSelect: enabled },
-			t("settings.terminal.copyOnSelect.failed"),
-		);
 	};
 
 	const scrollbackValue =
@@ -199,12 +185,7 @@ export function TerminalSettings() {
 					reset={replayReset}
 				/>
 			</div>
-			<CopyOnSelectSettings
-				protocolVersion={protocolVersion}
-				value={copyOnSelect}
-				reset={copyReset}
-				onSelect={selectCopyOnSelect}
-			/>
+			<CopyOnSelectSettings value={copyOnSelect} reset={copyReset} onSelect={setCopyOnSelect} />
 			<WindowsShellSettings
 				platform={hostPlatform}
 				protocolVersion={protocolVersion}

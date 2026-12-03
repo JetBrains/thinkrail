@@ -582,7 +582,7 @@ roster's catalog reads ([[submodule-web-panels]]).
   `panels/settingsCatalog` id, or `shortcut:<command>`) is stored as **`settingsTarget`** in the same update;
   the dialog takes it once with **`consumeSettingsTarget()`**, which returns and clears it, and a close or an
   open without one clears it too. The client-local preference defaults the store starts from
-  (`doubleShiftSearch`, `markdownOutlineSide`) are one constant,
+  (`doubleShiftSearch`, `markdownOutlineSide`, `terminalCopyOnSelect`) are one constant,
   **`CLIENT_PREFERENCE_DEFAULTS`**, which Settings' Reset reads too. The optional Update key is navigation only. Native
   updater snapshots/actions remain in `updates`' shell-local hook state; the optional **`hostUpdate`** lifecycle
   snapshot is host domain state, installed atomically from `server.welcome` or replaced by the one
@@ -599,7 +599,9 @@ roster's catalog reads ([[submodule-web-panels]]).
   client-local **`doubleShiftSearch`** + **`setDoubleShiftSearch()`** mirror the double-Shift preference
   `search` persists through the stable preference adapter (not host config: Sticky Keys and single-Shift
   IME conflicts belong to the client — the desktop adapter keeps it per backend profile and window, a
-  browser per endpoint). The
+  browser per endpoint). **`terminalCopyOnSelect`** + **`setTerminalCopyOnSelect()`** follow the same
+  rule for the terminal's copy-on-select switch, persisted by `shell`'s `terminalCopyOnSelectPreference`:
+  the clipboard it writes belongs to the viewing device, so it is never host config. The
   ephemeral **`notificationPromptOpen`** plus **`openNotificationPrompt()`** / **`closeNotificationPrompt()`**
   is the client-local render flag for the attention-notification permission preface (cadence/snooze and the
   trigger live in [[submodule-web-notifications]], never the store). The
@@ -620,8 +622,7 @@ roster's catalog reads ([[submodule-web-panels]]).
   shell retains the pre-React preference hint instead of applying those placeholders over it. Reusing that
   readiness edge avoids a second derived config-hydration flag; after the first welcome, disconnect/reconnect
   keeps the last authoritative config while a later welcome can replace it. **`terminalReplayKb: number`**,
-  **`terminalWindowsShell: TerminalWindowsShell`**, **`terminalCopyOnSelect: boolean`** (absent or
-  malformed reads as `false`), **`composerGrowthLimit: ComposerGrowthLimit`**,
+  **`terminalWindowsShell: TerminalWindowsShell`**, **`composerGrowthLimit: ComposerGrowthLimit`**,
   **`questionPanelHeight`** (an invalid or absent value reads as the contracts default),
   **`chatLineWidth` / `fileLineWidth`**, their independent **`chatLineWidthBounded` /
   `fileLineWidthBounded`** switches, **`voiceInputEnabled`** (absent from an older host reads as on),
@@ -641,8 +642,7 @@ roster's catalog reads ([[submodule-web-panels]]).
   **`jbcentralQuotaRefreshSeconds: number`**, and **`onboardingDismissed: boolean`** (absent ⇒ `false`) ride the same `applyConfig` fold (host-owned, fieldwise
   defaulted/validated from the contracts helpers so an older or malformed host snapshot cannot poison
   the store). `terminalWindowsShell` narrows through `isTerminalWindowsShell` and otherwise uses
-  `DEFAULT_CONFIG.terminalWindowsShell`; `TerminalSettings` consumes the terminal fields and existing
-  terminals read the latest copy-on-select preference without remounting, while terminal
+  `DEFAULT_CONFIG.terminalWindowsShell`; `TerminalSettings` consumes both terminal fields, while terminal
   spawning remains server-owned — the Terminal, Line width, Chat, shared Layout catalog, Privacy, provider
   controls, and shell quota read sides. Analytics preference and confirmation default independently to false;
   the store never upgrades a preference to confirmation. A selector combines host capability, hydrated

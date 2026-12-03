@@ -17,9 +17,6 @@ describe("config defaults", () => {
 		});
 		expect(isConfigDefault("composerGrowthLimit", "compact")).toBe(false);
 		expect(configResetPatch("voiceInputEnabled")).toEqual({ voiceInputEnabled: true });
-		expect(isConfigDefault("terminalCopyOnSelect", false)).toBe(true);
-		expect(isConfigDefault("terminalCopyOnSelect", true)).toBe(false);
-		expect(configResetPatch("terminalCopyOnSelect")).toEqual({ terminalCopyOnSelect: false });
 	});
 
 	test("structured values compare by content", () => {
@@ -58,5 +55,7 @@ describe("config defaults", () => {
 test("client preferences compare with their owners' defaults", () => {
 	expect(isClientPreferenceDefault("doubleShiftSearch", false)).toBe(false);
 	expect(isClientPreferenceDefault("markdownOutlineSide", "right")).toBe(true);
+	expect(isClientPreferenceDefault("terminalCopyOnSelect", false)).toBe(true);
+	expect(isClientPreferenceDefault("terminalCopyOnSelect", true)).toBe(false);
 	expect(isClientPreferenceDefault("chatMessageOrder", "newest-first")).toBe(false);
 });

@@ -18,7 +18,7 @@ import { type ResolvedFont, resolveFont, watchFont } from "@thinkrail/ui/fonts";
 import { onThemeSwap } from "@thinkrail/ui/theme";
 import { type QuietScrollEdges, QuietScrollFrame } from "@/components/QuietScrollArea";
 import { copyText, cssColorToHex, platformFamily } from "@/lib";
-import { SettingsSection, useAppStore } from "../store";
+import { SettingsSection, toast, useAppStore } from "../store";
 import { errorText, getTransport } from "../transport";
 import { createPtySizeSync, runAfterTerminalRelayout } from "./ptySizeSync";
 import { stripAnsiDim, terminalContrastFloor } from "./terminalContrast";
@@ -154,20 +154,22 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 		term.open(host);
 		const selectionCopy = createTerminalCopyOnSelect({
 			getSelection: () => term.getSelection(),
-			getConfig: useAppStore.getState,
+			enabled: () => useAppStore.getState().terminalCopyOnSelect,
 			copy: copyText,
+			onCopyFailed: () => toast.error(t("settings.terminal.copyOnSelect.copyFailed")),
 		});
 		const onSelectionChange = term.onSelectionChange(selectionCopy.selectionChanged);
 		const onSelectionStart = (event: MouseEvent) => {
 			if (event.button === 0) selectionCopy.startSelection();
+			else if (event.button === 2) selectionCopy.openContextMenu();
 		};
 		const onSelectionEnd = (event: MouseEvent) => {
 			if (event.button === 0) selectionCopy.endSelection();
 		};
 		host.addEventListener("mousedown", onSelectionStart, true);
+		host.addEventListener("contextmenu", selectionCopy.openContextMenu, true);
 		document.addEventListener("mouseup", onSelectionEnd, true);
 		window.addEventListener("blur", selectionCopy.cancel);
-		const stopSelectionSettingsWatch = useAppStore.subscribe(selectionCopy.settingsChanged);
 		// WebKit feeds the macOS Korean IME to xterm as insertText + insertReplacementText (upstream #5704) — see panels/SPEC.md.
 		const imeBridge = createTerminalImeBridge((data) => term.input(data, true));
 		const onImeInput = (event: Event): void => {
@@ -407,10 +409,10 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 			resizeObserver.disconnect();
 			stopThemeWatch();
 			stopFontsWatch();
-			stopSelectionSettingsWatch();
 			selectionCopy.dispose();
 			onSelectionChange.dispose();
 			host.removeEventListener("mousedown", onSelectionStart, true);
+			host.removeEventListener("contextmenu", selectionCopy.openContextMenu, true);
 			document.removeEventListener("mouseup", onSelectionEnd, true);
 			window.removeEventListener("blur", selectionCopy.cancel);
 			onData.dispose();

@@ -1,5 +1,4 @@
 import { afterEach, expect, test } from "bun:test";
-import { TERMINAL_COPY_ON_SELECT_PROTOCOL_VERSION } from "@thinkrail/contracts";
 import { createTerminalCopyOnSelect } from "./terminalCopyOnSelect";
 
 const disposers: (() => void)[] = [];
@@ -10,17 +9,18 @@ afterEach(() => {
 });
 
 function fixture() {
-	const state = {
-		terminalCopyOnSelect: true,
-		protocolVersion: TERMINAL_COPY_ON_SELECT_PROTOCOL_VERSION as number | null,
-		selection: "",
-	};
+	const state = { terminalCopyOnSelect: true, selection: "", clipboardWorks: true, failures: 0 };
 	const copied: string[] = [];
 	const selectionCopy = createTerminalCopyOnSelect({
 		getSelection: () => state.selection,
-		getConfig: () => state,
+		enabled: () => state.terminalCopyOnSelect,
 		copy: async (text) => {
+			if (!state.clipboardWorks) return false;
 			copied.push(text);
+			return true;
+		},
+		onCopyFailed: () => {
+			state.failures += 1;
 		},
 	});
 	disposers.push(selectionCopy.dispose);
@@ -31,19 +31,12 @@ function fixture() {
 	return { state, copied, selectionCopy, select };
 }
 
-test("copy on select is inert when off or connected to an old or unnegotiated host", async () => {
-	const examples = [
-		{ terminalCopyOnSelect: false, protocolVersion: TERMINAL_COPY_ON_SELECT_PROTOCOL_VERSION },
-		{ terminalCopyOnSelect: true, protocolVersion: TERMINAL_COPY_ON_SELECT_PROTOCOL_VERSION - 1 },
-		{ terminalCopyOnSelect: true, protocolVersion: null },
-	].map((config) => {
-		const example = fixture();
-		Object.assign(example.state, config);
-		example.select("keep the clipboard");
-		return example;
-	});
+test("copy on select is inert when off", async () => {
+	const example = fixture();
+	example.state.terminalCopyOnSelect = false;
+	example.select("keep the clipboard");
 	await settle();
-	for (const example of examples) expect(example.copied).toEqual([]);
+	expect(example.copied).toEqual([]);
 });
 
 test("rapid selection changes coalesce into one write of the latest text", async () => {
@@ -81,46 +74,40 @@ test("a cleared selection never replaces the clipboard with empty text", async (
 	expect(copied).toEqual([]);
 });
 
-test("turning off cancels queued work; turning on does not copy an existing selection", async () => {
-	const { select, copied, selectionCopy, state } = fixture();
-	select("old selection");
+test("the callback rechecks the current preference", async () => {
+	const { select, copied, state } = fixture();
+	select("pending when switched off");
 	state.terminalCopyOnSelect = false;
-	selectionCopy.settingsChanged();
-	state.terminalCopyOnSelect = true;
-	selectionCopy.settingsChanged();
 	await settle();
 	expect(copied).toEqual([]);
+	state.terminalCopyOnSelect = true;
 	select("new selection");
 	await settle();
 	expect(copied).toEqual(["new selection"]);
 });
 
-test("settings changes during a held drag keep its mouseup boundary", async () => {
-	const { select, copied, selectionCopy, state } = fixture();
-	selectionCopy.startSelection();
-	select("before switching off");
-	state.terminalCopyOnSelect = false;
-	selectionCopy.settingsChanged();
-	state.terminalCopyOnSelect = true;
-	selectionCopy.settingsChanged();
-	select("after switching on");
+test("a context-menu word selection never replaces the clipboard", async () => {
+	const { select, copied, selectionCopy } = fixture();
+	selectionCopy.openContextMenu();
+	select("word under the pointer");
 	await settle();
 	expect(copied).toEqual([]);
+	selectionCopy.startSelection();
+	select("a later drag");
 	selectionCopy.endSelection();
 	await settle();
-	expect(copied).toEqual(["after switching on"]);
+	expect(copied).toEqual(["a later drag"]);
 });
 
-test("the callback rechecks the current host capability and preference", async () => {
-	const disabled = fixture();
-	const downgraded = fixture();
-	disabled.select("pending when switched off");
-	downgraded.select("pending when downgraded");
-	disabled.state.terminalCopyOnSelect = false;
-	downgraded.state.protocolVersion = TERMINAL_COPY_ON_SELECT_PROTOCOL_VERSION - 1;
+test("a blocked clipboard is reported once per terminal", async () => {
+	const { select, copied, state } = fixture();
+	state.clipboardWorks = false;
+	select("first");
 	await settle();
-	expect(disabled.copied).toEqual([]);
-	expect(downgraded.copied).toEqual([]);
+	select("second");
+	await settle();
+	expect(copied).toEqual([]);
+	expect(state.failures).toBe(1);
 });
 
 test("focus loss and disposal cancel a pending write", async () => {

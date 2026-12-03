@@ -582,6 +582,43 @@ for (const enabled of [false, true]) {
 	});
 }
 
+test("copy on select leaves the clipboard alone when a right-click selects a word for the menu", async ({
+	page,
+}) => {
+	await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+	await openFixtureProject(page);
+	await createWorkspaceViaDialog(page);
+	await waitTerminalReady(page);
+	await page.getByTestId("open-settings").click();
+	await page.getByTestId("settings-nav-terminal").click();
+	const toggle = page.getByTestId("terminal-copy-on-select");
+	await toggle.click();
+	await expect(toggle).toHaveAttribute("aria-checked", "true");
+	try {
+		await closeSettings(page);
+		await runInTerminal(page, "echo TR_RIGHT_$((20 + 22))");
+		const output = visibleTerminalScreen(page)
+			.locator(":scope > div")
+			.filter({ hasText: /^TR_RIGHT_42\s*$/ });
+		await expect(output).toHaveCount(1);
+		const box = await output.boundingBox();
+		if (!box) throw new Error("terminal output is not laid out");
+		const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+		await page.evaluate(() => navigator.clipboard.writeText("TR_KEEP_CLIPBOARD"));
+		await page.mouse.click(box.x + 12, box.y + box.height / 2, { button: "right" });
+		await page.waitForTimeout(250);
+		await page.keyboard.press("Escape");
+		expect(await clipboard()).toBe("TR_KEEP_CLIPBOARD");
+	} finally {
+		await openSettingsSection(page, "terminal");
+		if ((await toggle.getAttribute("aria-checked")) === "true") {
+			await page.getByTestId("settings-reset-terminal-copy-on-select").click();
+			await expect(toggle).toHaveAttribute("aria-checked", "false");
+		}
+		await closeSettings(page);
+	}
+});
+
 test("Ctrl+Shift+C copies the selection off macOS, Ctrl+Shift+V pastes it, neither sends ^C", async ({
 	page,
 }) => {
