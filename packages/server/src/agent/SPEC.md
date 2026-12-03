@@ -1192,7 +1192,7 @@ recovery; they are not the default execution path when the direct capability is 
     The bound Issue tools (`issueTools.ts`) are registered for top-level sessions by the named
     `issue-tools` inline extension in `sharedFactories`, shared by source/dev and bundled CLI/desktop
     loaders, never by the curated child extension set. It is always-on, not a `builtin:` slot: pi package switches must not disable it. Its name is reserved in `HOST_EXTENSION_NAMES`, separately from the optional `HOST_BUILTIN_EXTENSION_NAMES` slots. Host descriptor registration claims include it so installed extensions cannot take its tools. `IssueSessionStore` association probing runs at
-    registration, before idle prompt admission and after settlement. All seven Issue tools are checked:
+    registration, before idle prompt admission and after settlement. All nine Issue tools are checked:
     missing definitions request one gated reload per probe; loaded inactive host tools are reactivated
     without reloading. Concurrent probes share a promise, and failed probes can try at the next boundary.
     This always-on host extension is independent of extension switches. The
@@ -1203,14 +1203,19 @@ recovery; they are not the default execution path when the direct capability is 
     `ISSUE_REPOSITORY_REFUSED` passes through with its reason. `issue_delete_note` accepts only a positive
     safe integer `{ noteId }`, delegates the SDK session identity to the optional host capability, and
     directly deletes the bound Issue's verified comment without another confirmation card; uncertain
-    writes must not be retried. `issue_context` accepts exactly `{}`;
+    writes must not be retried. `issue_create` accepts exactly `{ title, description }`, requires a
+    nonblank title of at most 256 Unicode code points and a description of at most 32,000 UTF-8 bytes,
+    and delegates the SDK session identity to the optional host capability. It creates only in the
+    tracker and repository bound to that Issue session, returns the new reference/title/URL, and is for
+    explicit user requests only; uncertain results must not be retried. `issue_context` accepts exactly `{}`;
     `issue_record_summary` accepts `{ operationId, summary, recovery? }`. Both schemas forbid additional
     properties and execute-time validation enforces the same keys. Operation IDs are 1–128 ASCII
     characters, starting with an alphanumeric and otherwise allowing alphanumerics, `.`, `_`, `:`, `-`;
     summaries must be nonblank and at most 32,000 UTF-8 bytes (not JavaScript string length), and are
     passed through unchanged. Neither tool accepts an issue reference, project, path, session or token.
     Session identity comes only from `ctx.sessionManager.getSessionId()`. The host is injected via
-    `setIssueToolHost` with `IssueToolHost.context(sessionId): Promise<string>` and
+    `setIssueToolHost` with `IssueToolHost.context(sessionId): Promise<string>`,
+    `createIssue(sessionId, { title, description }): Promise<IssueCreateResult>` and
     `recordSummary(sessionId, operationId, summary, recovery?): Promise<{ noteId: number; url?: string }>`;
     the host owns association lookup, authorization, safe context/receipt projection and publication.
     Agent imports no host/issues implementation. The default host is unavailable and a `null` setter

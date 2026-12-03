@@ -24,7 +24,12 @@ import {
 	type GitLabIssue,
 } from "./client";
 import { createGitHubClient } from "./github";
-import type { IssueDeliveryRemote, IssueRemote, IssueWorkflowRemote } from "./remote";
+import type {
+	IssueCreateInput,
+	IssueDeliveryRemote,
+	IssueRemote,
+	IssueWorkflowRemote,
+} from "./remote";
 
 export type IssueBinding = Omit<IssueConnection, "connected">;
 
@@ -61,6 +66,11 @@ export interface IssuesService {
 	list(projectId: string): Promise<IssueList>;
 	content(projectId: string, reference: IssueReference): Promise<IssueContent>;
 	detail(projectId: string, reference: IssueReference): Promise<IssueDetail>;
+	createIssue(
+		projectId: string,
+		reference: IssueReference,
+		input: IssueCreateInput,
+	): Promise<{ reference: IssueReference; title: string; url: string }>;
 	/** Server-only authenticated read capability; never serialize or expose through RPC. */
 	remoteFor(projectId: string, reference: IssueReference): IssueRemote;
 	deliveryFor(projectId: string, reference: IssueReference): IssueDeliveryRemote;
@@ -547,6 +557,22 @@ export async function createIssuesService({
 			return {
 				description: issue.description,
 				url: issueWebUrl(linked.provider, binding.instanceUrl, linked.path, issue.iid) ?? invalid(),
+			};
+		},
+		async createIssue(projectId, reference, input) {
+			const { binding, source, member } = resolve(projectId, reference);
+			const created = await member.client.createIssue(input);
+			if (
+				clients.get(projectId) !== source ||
+				("group" in source && source.projects.get(reference.projectId) !== member)
+			)
+				unavailable("Issue connection changed during creation.");
+			if (!Number.isSafeInteger(created.iid) || created.iid < 1) invalid();
+			return {
+				reference: { ...reference, number: created.iid },
+				title: created.title,
+				url:
+					issueWebUrl(member.provider, binding.instanceUrl, member.path, created.iid) ?? invalid(),
 			};
 		},
 		async detail(projectId, reference) {

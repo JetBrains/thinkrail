@@ -27,6 +27,7 @@ export type {
 } from "./client";
 export { createGitLabClient, createGitLabGroupClient } from "./client";
 export type {
+	IssueCreateInput,
 	IssueDeliveryRemote,
 	IssueMergeReadiness,
 	IssueMergeRequest,

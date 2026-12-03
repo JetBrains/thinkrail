@@ -104,7 +104,7 @@ export function createIssueAgentSessionHost(options: IssueAgentSessionHostOption
 				guard();
 			}
 		}
-		return { remote, guard, checked };
+		return { service, remote, guard, checked };
 	}
 	async function prepare(target: Target, repositories?: readonly IssueRepositoryContext[]) {
 		options.store();
@@ -147,6 +147,29 @@ export function createIssueAgentSessionHost(options: IssueAgentSessionHostOption
 		return { found, checked, candidate };
 	}
 	const tools: IssueToolHost = {
+		async createIssue(sessionId, input) {
+			if (
+				typeof input !== "object" ||
+				input === null ||
+				Array.isArray(input) ||
+				Reflect.ownKeys(input).length !== 2 ||
+				!Object.hasOwn(input, "title") ||
+				!Object.hasOwn(input, "description") ||
+				typeof input.title !== "string" ||
+				!input.title.trim() ||
+				input.title.trim() !== input.title ||
+				[...input.title].length > 256 ||
+				[...input.title].some(
+					(character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127,
+				) ||
+				typeof input.description !== "string" ||
+				Buffer.byteLength(input.description) > 32_000
+			)
+				stop();
+			const found = await binding(sessionId);
+			const { service, checked } = await access(found, found);
+			return checked(() => service.createIssue(found.projectId, found.reference, input));
+		},
 		async joinCandidate(sessionId, repositoryProjectId) {
 			const { candidate } = await joinable(sessionId, repositoryProjectId);
 			return { projectId: candidate.projectId, name: candidate.name, path: candidate.path };

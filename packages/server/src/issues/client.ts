@@ -2,6 +2,7 @@ import type { IssuePerson } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
 import { logger } from "../log";
 import type {
+	IssueCreateInput,
 	IssueLabelEvent,
 	IssueMember,
 	IssueMergeEvidence,
@@ -474,6 +475,13 @@ export function createGitLabClient(options: GitLabClientOptions): GitLabClient {
 	const { request, list, decoded, trace, apiRoot, timeoutMs, token, encodedToken, project } =
 		gitLabTransport(options, "projects");
 	return {
+		createIssue: async (input: IssueCreateInput) => {
+			record(input);
+			return decoded("/issues", issue, {
+				method: "POST",
+				body: { title: identifier(input.title), description: text(input.description) },
+			});
+		},
 		updateIssue: async (iid, input) => {
 			const path = `/issues/${positive(iid)}`;
 			record(input);

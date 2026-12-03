@@ -71,6 +71,37 @@ function pullRequest(overrides: Record<string, unknown> = {}) {
 }
 
 describe("GitHub Issue reads", () => {
+	test("creates an Issue using the verified repository endpoint and returns its Issue record", async () => {
+		const calls: { path: string; method: string | undefined; body: unknown }[] = [];
+		const { remote } = client((url, init) => {
+			calls.push({
+				path: new URL(String(url)).pathname,
+				method: init.method,
+				body: init.body === undefined ? undefined : JSON.parse(String(init.body)),
+			});
+			return Response.json({
+				...issuePayload,
+				number: 81,
+				title: "Separate follow-up",
+				body: "Details",
+			});
+		});
+		await expect(
+			remote.createIssue({ title: "Separate follow-up", description: "Details" }),
+		).resolves.toMatchObject({
+			iid: 81,
+			title: "Separate follow-up",
+			description: "Details",
+		});
+		expect(calls).toEqual([
+			{
+				path: "/repos/octo/app/issues",
+				method: "POST",
+				body: { title: "Separate follow-up", body: "Details" },
+			},
+		]);
+	});
+
 	test("GitHub merge readiness binds GraphQL checks and review decision to REST head", async () => {
 		const { remote } = client((url) => {
 			const path = new URL(String(url)).pathname;

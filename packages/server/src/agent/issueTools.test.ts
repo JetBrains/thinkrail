@@ -36,6 +36,19 @@ function fakeHost(): { host: IssueToolHost; calls: unknown[][] } {
 				calls.push(args);
 				return "Bound issue context";
 			},
+			createIssue: async (...args) => {
+				calls.push(args);
+				return {
+					reference: {
+						provider: "github",
+						instanceUrl: "https://github.com",
+						projectId: "42",
+						number: 81,
+					},
+					url: "https://github.com/octo/app/issues/81",
+					title: "Follow-up",
+				};
+			},
 			deleteNote: async (...args) => {
 				calls.push(args);
 				return { noteId: args[1], deleted: true };
@@ -384,6 +397,7 @@ test("extension registers the issue tools without injecting global issue instruc
 	} as unknown as ExtensionAPI);
 	expect(tools.map((tool) => tool.name)).toEqual([
 		"issue_context",
+		"issue_create",
 		"issue_delete_note",
 		"issue_read_pipeline_logs",
 		"issue_record_summary",
@@ -428,6 +442,7 @@ test("the shared resource loader registers issue tools as a named inline extensi
 		expect(extension).toBeDefined();
 		expect([...(extension?.tools.keys() ?? [])]).toEqual([
 			"issue_context",
+			"issue_create",
 			"issue_delete_note",
 			"issue_read_pipeline_logs",
 			"issue_record_summary",
