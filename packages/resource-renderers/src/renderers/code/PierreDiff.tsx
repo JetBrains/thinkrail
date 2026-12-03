@@ -55,6 +55,7 @@ import {
 import { usePierreVirtualizer } from "./pierreVirtualizer";
 import { plainDiffRuns } from "./plainRuns";
 import { type DiffCursorTarget, useDiffCursor } from "./useDiffCursor";
+import { useWrapScrollAnchor } from "./wrapScrollAnchor";
 
 type DiffAnnotationMetadata =
 	| { kind: "thread"; id: string }
@@ -494,6 +495,7 @@ function PierreDiffSurface({
 		],
 		placedThreadIds,
 	);
+	useWrapScrollAnchor(rootRef, diffWrapLines, !virtualize && !plain);
 	const [restoredComposerId] = useState(composer?.id);
 	const openedComposer =
 		composer?.kind === "composer" && composer.id !== restoredComposerId ? composer : null;

@@ -81,3 +81,40 @@ for (const lineCount of [3, 1_500]) {
 			.toBe(true);
 	});
 }
+
+test("toggling wrap mid-file keeps the first visible line where it was", async ({ page }) => {
+	await openFixtureProject(page);
+	await createWorkspaceViaDialog(page);
+	const worktree = join(E2E_DATA_DIR, "worktrees", "sample-project", "workspace-1");
+	const lines = Array.from({ length: 300 }, (_, index) =>
+		index % 3 === 0
+			? `export const long${index} = "${"x".repeat(400)}";`
+			: `export const v${index} = ${index};`,
+	);
+	writeFileSync(join(worktree, "anchor.ts"), `${lines.join("\n")}\n`);
+	await revealWorkbenchTool(page, "changes");
+	await page.getByTestId("change-item").filter({ hasText: "anchor.ts" }).dblclick();
+	const surface = page.getByTestId("diff-view");
+	const target = pierreLines(surface, "export const v200 = 200;").last();
+	await expect(target).toBeAttached();
+	const offset = () =>
+		target.evaluate((line) => {
+			const host = (line.getRootNode() as ShadowRoot).host;
+			const root = host.closest('[data-testid="diff-view"]');
+			if (!root) throw new Error("Missing diff scroller");
+			return line.getBoundingClientRect().top - root.getBoundingClientRect().top;
+		});
+	const before = await offset();
+	await surface.evaluate((root, delta) => {
+		root.scrollTop += delta;
+	}, before);
+	await expect.poll(offset).toBeLessThan(1);
+	await page.waitForTimeout(100);
+	const settled = await offset();
+	await page.getByTestId("diff-toggle-wrap").click();
+	await expect(page.getByTestId("diff-toggle-wrap")).toHaveAttribute("aria-pressed", "true");
+	await expect.poll(async () => Math.abs((await offset()) - settled)).toBeLessThan(2);
+	await page.getByTestId("diff-toggle-wrap").click();
+	await expect(page.getByTestId("diff-toggle-wrap")).toHaveAttribute("aria-pressed", "false");
+	await expect.poll(async () => Math.abs((await offset()) - settled)).toBeLessThan(2);
+});

@@ -169,7 +169,9 @@ link and image in open previews and notebook cells. The reader's line-width pref
 (`null` until the reader chooses) / `setMarkdownOutlineVisible` and `markdownOutlineSide` from the same
 value; the host persists them. Source diffs and `DiffWrapToggle` read `diffWrapLines` /
 `setDiffWrapLines` from that value: false by default, remembered by the host client, independent of ordinary
-file line-width settings. A preference object identity change re-renders the consumers. The phone class arrives the same way
+file line-width settings. Toggling it keeps the reader's place: a non-virtualized source diff remembers its
+first visible line (by Pierre's `data-line-index`) while scrolling and scrolls that line back to the same
+offset once the new layout has settled; a virtualized diff relies on Pierre's own scroll fix. A preference object identity change re-renders the consumers. The phone class arrives the same way
 through `ResourceEnvironmentProvider` (the registry's `ResourceEnvironment`, `{ mobile }`); only
 `ResourcePreview` reads it — panes resolve with their own viewport reading — so a viewport flip re-renders
 only the previews that must re-resolve their renderer. A subtree that belongs to one workspace and chat
