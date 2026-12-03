@@ -1,3 +1,4 @@
+import { FRAME_INPUT_EVENT, type FrameInputDetail } from "@thinkrail/resource-renderers";
 import { readingPage } from "@thinkrail/ui/reading";
 import {
 	type PointerEventHandler,
@@ -85,8 +86,8 @@ const ROW_MATERIALIZATION_FRAMES = 90;
 const ROW_ALIGNMENT_STABILITY_FRAMES = 4;
 
 const TRANSCRIPT_FOCUS_TARGETS = "[data-transcript-item], [data-transcript-feed]";
-const EMBEDDED_FRAMES = "iframe, embed, object";
-const HOVERED_EMBEDDED_FRAME = "iframe:hover, embed:hover, object:hover";
+const SCRIPTLESS_FRAME = 'iframe[sandbox]:not([sandbox~="allow-scripts"])';
+const HOVERED_SCRIPTLESS_FRAME = `${SCRIPTLESS_FRAME}:hover`;
 
 const KEYBOARD_SCROLL_KEYS = new Set([
 	" ",
@@ -179,10 +180,10 @@ function descendantConsumesWheel(event: WheelEvent, scroller: HTMLElement): bool
 	return false;
 }
 
-function embeddedFrameInput(scroller: HTMLElement): boolean {
+function scriptlessFrameInput(scroller: HTMLElement): boolean {
 	const active = document.activeElement;
-	if (active?.matches(EMBEDDED_FRAMES) && scroller.contains(active)) return true;
-	return scroller.querySelector(HOVERED_EMBEDDED_FRAME) !== null;
+	if (active?.matches(SCRIPTLESS_FRAME) && scroller.contains(active)) return true;
+	return scroller.querySelector(HOVERED_SCRIPTLESS_FRAME) !== null;
 }
 
 function mountedChatRow(scroller: HTMLElement, rowId: string): HTMLElement | null {
@@ -952,7 +953,7 @@ export function useChatScroll(
 					!keyboardMoving &&
 					!wheelMoving &&
 					!wheelReturning &&
-					(clamped || !embeddedFrameInput(scrollerElement)))
+					(clamped || !scriptlessFrameInput(scrollerElement)))
 			) {
 				if (!clamped) checkGuard();
 				return;
@@ -1315,6 +1316,17 @@ export function useChatScroll(
 
 	useEffect(() => {
 		if (!scrollerElement) return;
+		const armWheelIntent = (deltaY: number) => {
+			pointerIntentUntil.current = 0;
+			keyboardIntentUntil.current = 0;
+			programmaticScrollTop.current = null;
+			const movesTowardLatest = edge === "bottom" ? deltaY > 0 : deltaY < 0;
+			const intentUntil = performance.now() + 1_000;
+			wheelIntentUntil.current = intentUntil;
+			returnIntentUntil.current = movesTowardLatest ? intentUntil : 0;
+			pauseForNativeInput("pending");
+			scheduleTouchSettle(1_000);
+		};
 		const onWheel = (event: WheelEvent) => {
 			if (event.deltaY === 0) return;
 			if (!canScrollBy(scrollerElement, event.deltaY)) {
@@ -1324,18 +1336,19 @@ export function useChatScroll(
 				}
 				return;
 			}
-			pointerIntentUntil.current = 0;
-			keyboardIntentUntil.current = 0;
-			programmaticScrollTop.current = null;
-			const movesTowardLatest = edge === "bottom" ? event.deltaY > 0 : event.deltaY < 0;
-			const intentUntil = performance.now() + 1_000;
-			wheelIntentUntil.current = intentUntil;
-			returnIntentUntil.current = movesTowardLatest ? intentUntil : 0;
-			pauseForNativeInput("pending");
-			scheduleTouchSettle(1_000);
+			armWheelIntent(event.deltaY);
+		};
+		const onFrameInput = (event: Event) => {
+			const deltaY = (event as CustomEvent<FrameInputDetail>).detail?.deltaY;
+			if (typeof deltaY === "number" && canScrollBy(scrollerElement, deltaY))
+				armWheelIntent(deltaY);
 		};
 		scrollerElement.addEventListener("wheel", onWheel, { capture: true, passive: false });
-		return () => scrollerElement.removeEventListener("wheel", onWheel, { capture: true });
+		scrollerElement.addEventListener(FRAME_INPUT_EVENT, onFrameInput);
+		return () => {
+			scrollerElement.removeEventListener("wheel", onWheel, { capture: true });
+			scrollerElement.removeEventListener(FRAME_INPUT_EVENT, onFrameInput);
+		};
 	}, [edge, pauseForNativeInput, rearmDetachedReaderAtEdge, scheduleTouchSettle, scrollerElement]);
 
 	const keyboardScroll = useCallback(

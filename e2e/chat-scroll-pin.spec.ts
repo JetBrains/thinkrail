@@ -363,91 +363,151 @@ test("a wheel that follows a motionless one moves the reader by its notch, witho
 	await streaming;
 });
 
-test("a wheel chained out of an embedded frame scrolls a following reader up and detaches", async ({
-	page,
-}) => {
-	test.setTimeout(60_000);
-	await page.setViewportSize({ width: 1280, height: 1100 });
-	const mockup = ".thinkrail/context/mockups/tall.html";
-	mkdirSync(join(E2E_FIXTURE_REPO, ".thinkrail/context/mockups"), { recursive: true });
-	writeFileSync(
-		join(E2E_FIXTURE_REPO, mockup),
-		`<!doctype html><html><body>${Array.from({ length: 80 }, (_, line) => `<p>Mock line ${line}</p>`).join("")}</body></html>`,
-	);
-	try {
-		const wire = await interceptAppWire(page);
-		await openFixtureProject(page);
-		const args = { type: "file", title: "Tall mockup", path: mockup };
-		const seeded = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
-			name: "frame chain",
-			messages: [
-				...history(6),
-				{ role: "user", text: "Show the mockup.", timestamp: BASE_TS + 400_000 },
-				{
-					role: "assistant",
-					content: [{ type: "toolCall", id: "visualize-1", name: "visualize", arguments: args }],
-					stopReason: "toolUse",
-					timestamp: BASE_TS + 401_000,
-				},
-				{
-					role: "toolResult",
-					toolCallId: "visualize-1",
-					toolName: "visualize",
-					content: [{ type: "text", text: "Visualization complete." }],
-					details: args,
-					isError: false,
-					timestamp: BASE_TS + 402_000,
-				},
-			],
-		});
-		await enterDefaultWorkspace(page);
-		await openPersistedChat(page, "frame chain");
-		const chat = page.getByTestId("chat-scroll").filter({ visible: true });
-		const frameSelector = '[data-testid="tool-card"][data-tool="visualize"] iframe';
-		const frame = chat.locator(frameSelector);
-		const inner = page.frameLocator(frameSelector);
-		await expect(inner.getByText("Mock line 79")).toHaveCount(1);
+const MOCKUP = ".thinkrail/context/mockups/tall.html";
+const MOCKUP_FRAME = '[data-testid="tool-card"][data-tool="visualize"] iframe';
+const tallMockup = (script = "") =>
+	`<!doctype html><html><body>${Array.from({ length: 80 }, (_, line) => `<p>Mock line ${line}</p>`).join("")}<input data-testid="far-input">${script}</body></html>`;
 
-		const replay = textStreamReplay(
-			seeded.id,
-			streamedMarkdown("frame chain", 3_000),
-			BASE_TS + 500_000,
-		);
-		const streaming = playStreamReplay(wire(), replay, 150);
-		await expect(chat).toHaveAttribute("data-streaming", "true");
-		const scrollTop = () =>
+/** A visualize card on `html`, its frame shown in `view`, with an answer streaming below it. */
+async function streamBelowMockup(
+	page: Page,
+	name: string,
+	html: string,
+	view: "interactive" | "static",
+) {
+	await page.setViewportSize({ width: 1280, height: 1100 });
+	mkdirSync(join(E2E_FIXTURE_REPO, ".thinkrail/context/mockups"), { recursive: true });
+	writeFileSync(join(E2E_FIXTURE_REPO, MOCKUP), html);
+	const wire = await interceptAppWire(page);
+	await openFixtureProject(page);
+	const args = { type: "file", title: "Tall mockup", path: MOCKUP };
+	const seeded = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+		name,
+		messages: [
+			...history(6),
+			{ role: "user", text: "Show the mockup.", timestamp: BASE_TS + 400_000 },
+			{
+				role: "assistant",
+				content: [{ type: "toolCall", id: "visualize-1", name: "visualize", arguments: args }],
+				stopReason: "toolUse",
+				timestamp: BASE_TS + 401_000,
+			},
+			{
+				role: "toolResult",
+				toolCallId: "visualize-1",
+				toolName: "visualize",
+				content: [{ type: "text", text: "Visualization complete." }],
+				details: args,
+				isError: false,
+				timestamp: BASE_TS + 402_000,
+			},
+		],
+	});
+	await enterDefaultWorkspace(page);
+	await openPersistedChat(page, name);
+	const chat = page.getByTestId("chat-scroll").filter({ visible: true });
+	const card = chat.locator('[data-testid="tool-card"][data-tool="visualize"]');
+	if (view === "static") await card.getByTestId("view-toggle-html").click();
+	await expect(
+		card.getByTestId(view === "static" ? "view-toggle-html" : "view-toggle-html-interactive"),
+	).toHaveAttribute("data-active", "true");
+	const inner = page.frameLocator(MOCKUP_FRAME);
+	await expect(inner.getByText("Mock line 79")).toHaveCount(1);
+	const replay = textStreamReplay(seeded.id, streamedMarkdown(name, 3_000), BASE_TS + 500_000);
+	const streaming = playStreamReplay(wire(), replay, 150);
+	await expect(chat).toHaveAttribute("data-streaming", "true");
+	const frame = chat.locator(MOCKUP_FRAME);
+	return {
+		chat,
+		inner,
+		streaming,
+		scrollTop: () =>
 			chat.evaluate(
 				(root) => root.querySelector<HTMLElement>("[data-virtuoso-scroller]")?.scrollTop ?? 0,
-			);
-		const overFrame = async () => {
+			),
+		overFrame: async () => {
 			const box = await frame.boundingBox();
-			const view = await chat.locator("[data-virtuoso-scroller]").boundingBox();
-			if (!box || !view) throw new Error("the frame or the transcript is not laid out");
-			const top = Math.max(box.y, view.y);
-			const bottom = Math.min(box.y + box.height, view.y + view.height);
+			const transcript = await chat.locator("[data-virtuoso-scroller]").boundingBox();
+			if (!box || !transcript) throw new Error("the frame or the transcript is not laid out");
+			const top = Math.max(box.y, transcript.y);
+			const bottom = Math.min(box.y + box.height, transcript.y + transcript.height);
 			await page.mouse.move(box.x + box.width / 4, (top + bottom) / 2);
-		};
-		await overFrame();
-		await page.mouse.wheel(0, 180);
-		await expect.poll(() => inner.locator("body").evaluate(() => window.scrollY)).toBe(180);
-		await expect(chat).toHaveAttribute("data-follow-state", "following");
-		for (let notch = 0; notch < 3; notch += 1) {
-			await overFrame();
-			await page.mouse.wheel(0, -60);
-			await page.waitForTimeout(150);
-		}
-		await expect.poll(() => inner.locator("body").evaluate(() => window.scrollY)).toBe(0);
-		await expect(chat).toHaveAttribute("data-follow-state", "following");
+		},
+	};
+}
 
-		const before = await scrollTop();
-		for (let notch = 0; notch < 3; notch += 1) {
+for (const view of ["interactive", "static"] as const) {
+	test(`a wheel chained out of an embedded ${view} frame scrolls a following reader up and detaches`, async ({
+		page,
+	}) => {
+		test.setTimeout(60_000);
+		try {
+			const { chat, inner, streaming, scrollTop, overFrame } = await streamBelowMockup(
+				page,
+				`frame chain ${view}`,
+				tallMockup(),
+				view,
+			);
+			const innerScroll = () => inner.locator("body").evaluate(() => window.scrollY);
 			await overFrame();
-			await page.mouse.wheel(0, -60);
-			await page.waitForTimeout(150);
+			await page.mouse.wheel(0, 180);
+			await expect.poll(innerScroll).toBe(180);
+			await expect(chat).toHaveAttribute("data-follow-state", "following");
+			for (let notch = 0; notch < 3; notch += 1) {
+				await overFrame();
+				await page.mouse.wheel(0, -60);
+				await page.waitForTimeout(150);
+			}
+			await expect.poll(innerScroll).toBe(0);
+			await expect(chat).toHaveAttribute("data-follow-state", "following");
+
+			const before = await scrollTop();
+			for (let notch = 0; notch < 3; notch += 1) {
+				await overFrame();
+				await page.mouse.wheel(0, -60);
+				await page.waitForTimeout(150);
+			}
+			await expect(chat).toHaveAttribute("data-follow-state", "detached");
+			await expect(chat).toHaveAttribute("data-streaming", "true");
+			expect(before - (await scrollTop())).toBeGreaterThanOrEqual(120);
+			await streaming;
+		} finally {
+			rmSync(join(E2E_FIXTURE_REPO, ".thinkrail"), { recursive: true, force: true });
 		}
-		await expect(chat).toHaveAttribute("data-follow-state", "detached");
+	});
+}
+
+test("a frame script that moves focus never detaches a following reader", async ({ page }) => {
+	test.setTimeout(60_000);
+	try {
+		const { chat, inner, streaming, scrollTop } = await streamBelowMockup(
+			page,
+			"frame focus",
+			tallMockup(
+				`<script>setTimeout(() => setInterval(() => { const input = document.querySelector("[data-testid=far-input]"); input.blur(); window.scrollTo(0, 0); input.focus(); }, 400), 3000);</script>`,
+			),
+			"interactive",
+		);
+		await expect
+			.poll(
+				() =>
+					inner
+						.locator("[data-testid=far-input]")
+						.evaluate((input) => input === document.activeElement),
+				{
+					timeout: 10_000,
+				},
+			)
+			.toBe(true);
+		let highest = await scrollTop();
+		for (let check = 0; check < 10; check += 1) {
+			await page.waitForTimeout(200);
+			await expect(chat).toHaveAttribute("data-follow-state", "following");
+			const top = await scrollTop();
+			expect(top).toBeGreaterThanOrEqual(highest - 1);
+			highest = Math.max(highest, top);
+		}
 		await expect(chat).toHaveAttribute("data-streaming", "true");
-		expect(before - (await scrollTop())).toBeGreaterThanOrEqual(120);
 		await streaming;
 	} finally {
 		rmSync(join(E2E_FIXTURE_REPO, ".thinkrail"), { recursive: true, force: true });

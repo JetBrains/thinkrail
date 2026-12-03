@@ -77,6 +77,19 @@ function bridgeMessage(data: unknown): { kind: "scroll" | "applied"; offset: Scr
 	return { kind, offset: { top, left } };
 }
 
+export function frameInputMessage(data: unknown, token: string): number | null {
+	if (typeof data !== "object" || data === null) return null;
+	const message = data as Record<string, unknown>;
+	if (
+		message.source !== SCROLL_BRIDGE_SOURCE ||
+		message.token !== token ||
+		message.kind !== "input"
+	)
+		return null;
+	const { deltaY } = message;
+	return typeof deltaY === "number" && Number.isFinite(deltaY) && deltaY !== 0 ? deltaY : null;
+}
+
 export function frameLifecycleMessage(data: unknown, token: string): "loaded" | "left" | null {
 	if (typeof data !== "object" || data === null) return null;
 	const message = data as Record<string, unknown>;
