@@ -271,8 +271,10 @@ treatment.
   workspace); `selectProject`'s reveal gesture expands Projects in the same atomic write, while a
   project-home reload stays expansion-neutral. This visibility rule is deliberately coarser than
   project-row expansion: a same-project workspace switch reveals the Projects section but still does not
-  force a collapsed project row open. A manual collapse stays respected while nothing navigates into the
-  section.
+  force a collapsed project row open. The reveal applies on top of the persisted baseline, on mount as
+  well as on activation — a persisted collapse never hides the active workspace, so a remount with an
+  active workspace re-reveals its section; a manual collapse stays respected while the active destination
+  is unchanged and the rail is not remounted.
 
   Workspace creation expands its project
   explicitly. Selecting or creating a workspace also selects its owning project, keeping project-home and
