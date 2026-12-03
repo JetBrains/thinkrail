@@ -130,7 +130,9 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   worktree-relative links in assistant prose open the target in ThinkRail through `ChatTurnView`'s existing
   workspace-file callback. A positive `:line` suffix on a file-shaped destination, such as
   `src/example.py:10` or `README.md:10`, opens the same preview and reveals the one-based line in source view.
-  Encode a literal trailing colon as `%3A` in a filename such as `src/report%3A10`.
+  An optional `:column` after the line, such as `src/example.py:10:5`, is accepted so the first number
+  stays the line; the column is ignored today. Encode a literal trailing colon as `%3A` in a filename
+  such as `src/report%3A10`.
   The path is validated separately from the line. Absolute paths are accepted only inside the active worktree,
   while URL schemes, protocol-relative URLs, fragments, and unsafe/outside paths retain ordinary safe
   new-tab anchor behavior. Percent-encoded file paths are decoded once before validation, so encoded

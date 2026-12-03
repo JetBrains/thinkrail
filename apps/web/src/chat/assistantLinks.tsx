@@ -16,7 +16,7 @@ interface FileLocation {
 function decodeFileLocation(value: string): FileLocation | null {
 	const [encodedPath] = value.split(/[?#]/, 1);
 	if (!encodedPath) return null;
-	const suffix = /^(.+):(\d+)$/.exec(encodedPath);
+	const suffix = /^(.+?):(\d+)(?::\d+)?$/.exec(encodedPath);
 	if (suffix) {
 		const path = decodeURIComponent(suffix[1] ?? "");
 		const line = Number(suffix[2]);
