@@ -132,6 +132,8 @@ test("completed visualize diagrams expand by default and support fullscreen zoom
 	await expect(diagram.getByTestId("mermaid-svg").locator("svg")).toBeVisible({
 		timeout: 20_000,
 	});
+	await expect(diagram.getByTestId("mermaid-svg")).toHaveAttribute("data-clipped", "false");
+	await expect(diagram.getByTestId("mermaid-zoom-in")).toHaveCount(0);
 	await clickTranscriptControl(diagram.getByTestId("mermaid-fullscreen"));
 	const dialog = page.getByTestId("mermaid-fullscreen-dialog");
 	await expect(dialog).toBeVisible();
