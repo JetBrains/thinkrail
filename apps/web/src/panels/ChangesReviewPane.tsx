@@ -245,8 +245,15 @@ export function ChangesReviewPane({ tab }: { tab: ChangesTab }) {
 		},
 		[setCollapsed, tab.id, workspaceId],
 	);
-	const focusSectionHeader = (path: string) =>
-		focusWhenRevealed(() => {
+	const headerFocus = useRef<(() => void) | null>(null);
+	useEffect(() => () => headerFocus.current?.(), []);
+	const cancelHeaderFocus = () => {
+		headerFocus.current?.();
+		headerFocus.current = null;
+	};
+	const focusSectionHeader = (path: string) => {
+		cancelHeaderFocus();
+		headerFocus.current = focusWhenRevealed(() => {
 			const section = Array.from(
 				rootRef.current?.querySelectorAll<HTMLElement>('[data-testid="changes-section"]') ?? [],
 			).find((candidate) => candidate.dataset.path === path);
@@ -255,13 +262,16 @@ export function ChangesReviewPane({ tab }: { tab: ChangesTab }) {
 				section?.querySelector<HTMLElement>('[data-testid="changes-section-header"]')
 			);
 		});
+	};
 	const reveal = (path: string, commentId: string | undefined, focus: boolean) => {
+		cancelHeaderFocus();
 		focusNextCommentReveal(focus && commentId !== undefined);
 		requestReveal(workspaceId, tab.id, path, commentId);
 		if (focus && commentId === undefined) focusSectionHeader(path);
 	};
 	const goTo = (change: GitFileChange | undefined, focus: boolean) => {
 		if (!change) return;
+		cancelHeaderFocus();
 		if (layout === "stacked") reveal(change.path, undefined, focus);
 		else {
 			setActivePath(workspaceId, tab.id, change.path);
