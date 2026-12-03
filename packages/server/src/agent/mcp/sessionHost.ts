@@ -52,9 +52,20 @@ export interface McpSessionHostOptions {
 const ALWAYS_ALLOW_SCOPE =
 	"Always allow trusts this tool in every chat of this project. Manage it in Settings › MCP servers.";
 
+/**
+ * The underlying tool of a namespace-proxy call: adapters such as pi-mcp-adapter register one
+ * `mcp__<server>` tool whose input names the real tool, so the call's tool name has no tool part
+ * to show and the input is the only place it is recorded.
+ */
+function proxyTarget(input: Record<string, unknown>): string | undefined {
+	const tool = input.tool;
+	return typeof tool === "string" && tool.length > 0 ? tool : undefined;
+}
+
 function describeCall(event: ToolCallEvent, offersAlways: boolean): string {
 	const [server, ...tool] = event.toolName.slice(MCP_TOOL_PREFIX.length).split("__");
-	const question = `Allow ${server}/${tool.join("__")}? It may change data.`;
+	const target = tool.length > 0 ? tool.join("__") : (proxyTarget(event.input) ?? "");
+	const question = `Allow ${server}/${target}? It may change data.`;
 	return offersAlways ? `${question}\n${ALWAYS_ALLOW_SCOPE}` : question;
 }
 
