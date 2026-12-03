@@ -1071,6 +1071,12 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   native movement that interrupts an active alignment also detaches even when directed toward latest, unless
   that movement itself reaches the exact edge.
   Explicit text selection and user-invoked message/history, breadcrumb, or tool-page navigation also detach.
+  A transcript scroll no script made counts as reader movement when the pointer is over an embedded frame
+  (`iframe`, `embed`, `object`) inside the transcript, or when such a frame has focus, unless the scroll
+  lands exactly on the latest edge (a clamp). Wheel and key events inside a frame reach only the frame's
+  document, so a scroll the browser chains out of it carried no intent; a visualize HTML mockup is one such
+  frame. While a following reader watched a stream, the on-screen guard then restored that scroll and the
+  pin kept writing. The chat jumped back on every notch and could not be scrolled up from over the frame.
   Pointer provenance survives release long enough for native scrollbar-track animation, keyboard provenance
   covers focus-induced scrolling from interactive transcript controls, and both expire on scroll-end or a
   bounded timeout so later geometry cannot inherit them. Movement that script makes through the scroller's

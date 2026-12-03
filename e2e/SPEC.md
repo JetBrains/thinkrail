@@ -1053,7 +1053,9 @@ for the Virtuoso compensation patch ([[submodule-web-chat]]). A second case disp
 while pinned. In Chromium it scrolls nothing, standing in for a notch that WebKit's async scrolling lost
 to a pin write. A real notch 400 ms later must then move the content by exactly its delta and detach,
 without the pin catching up first. WebKit performs a default scroll for an untrusted wheel, so this case
-cannot model the loss there.
+cannot model the loss there. A third case wheels over a visualize HTML mockup's frame until the frame's
+own scroll is exhausted. The chained notches must then detach the following reader and move the
+transcript up.
 Before handoff, every app-affecting change runs the complete `bun run e2e` no-agent gate. Artifact-only
 regressions remain covered by `e2e:binary`, `e2e:desktop`, and their shared host probe: a synthetic
 opaque external extension loads with no `pi` executable on `PATH` for default and custom

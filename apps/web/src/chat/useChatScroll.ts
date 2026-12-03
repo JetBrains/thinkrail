@@ -85,6 +85,8 @@ const ROW_MATERIALIZATION_FRAMES = 90;
 const ROW_ALIGNMENT_STABILITY_FRAMES = 4;
 
 const TRANSCRIPT_FOCUS_TARGETS = "[data-transcript-item], [data-transcript-feed]";
+const EMBEDDED_FRAMES = "iframe, embed, object";
+const HOVERED_EMBEDDED_FRAME = "iframe:hover, embed:hover, object:hover";
 
 const KEYBOARD_SCROLL_KEYS = new Set([
 	" ",
@@ -175,6 +177,12 @@ function descendantConsumesWheel(event: WheelEvent, scroller: HTMLElement): bool
 		current = current.parentElement;
 	}
 	return false;
+}
+
+function embeddedFrameInput(scroller: HTMLElement): boolean {
+	const active = document.activeElement;
+	if (active?.matches(EMBEDDED_FRAMES) && scroller.contains(active)) return true;
+	return scroller.querySelector(HOVERED_EMBEDDED_FRAME) !== null;
 }
 
 function mountedChatRow(scroller: HTMLElement, rowId: string): HTMLElement | null {
@@ -936,15 +944,17 @@ export function useChatScroll(
 			const keyboardMoving = keyboardIntentUntil.current > now;
 			const wheelMoving = wheelIntentUntil.current > now;
 			const wheelReturning = returnIntentUntil.current > now;
+			const clamped = reachedLatestEdge(scrollerElement, "bottom");
 			if (
 				scrollApiOnly ||
 				(!touchMomentum.current &&
 					!pointerMoving &&
 					!keyboardMoving &&
 					!wheelMoving &&
-					!wheelReturning)
+					!wheelReturning &&
+					(clamped || !embeddedFrameInput(scrollerElement)))
 			) {
-				if (!reachedLatestEdge(scrollerElement, "bottom")) checkGuard();
+				if (!clamped) checkGuard();
 				return;
 			}
 			const movedTowardLatest = edge === "bottom" ? readerDelta > 0 : readerDelta < 0;
