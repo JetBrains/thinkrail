@@ -31,6 +31,7 @@ import { commitWorkspaceLayout } from "../layoutState";
 
 const sessionHydration = new Map<string, Promise<boolean>>();
 const AUTO_OPEN_CHAT_LIMIT = 4;
+const SESSION_LIST_TIMEOUT_MS = 120_000;
 
 interface AutoOpenAttempt {
 	connectionGeneration: number;
@@ -297,7 +298,7 @@ export function useWorkspaceChatCatalogReconciliation(
 			});
 		let autoOpen: AutoOpenAttempt | null = null;
 		void getTransport()
-			.request("session.list", { workspaceId })
+			.request("session.list", { workspaceId }, { timeoutMs: SESSION_LIST_TIMEOUT_MS })
 			.then(async (summaries) => {
 				if (!live()) return;
 				if (summaries.some((summary) => summary.workspaceId !== workspaceId)) {
