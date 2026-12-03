@@ -1329,6 +1329,7 @@ interface AppState {
 	installProjectSnapshot: (projects: Project[], recentProjects: Project[]) => void;
 	applyProjectUpdated: (project: Project) => void;
 	setWorkspaces: (projectId: string, workspaces: Workspace[]) => void;
+	mergeWorkspaceDiffStats: (projectId: string, workspaces: readonly Workspace[]) => void;
 	addWorkspace: (workspace: Workspace) => void;
 	updateWorkspace: (workspace: Workspace) => void;
 	removeWorkspace: (projectId: string, workspaceId: string) => void;
@@ -3016,12 +3017,40 @@ export const useAppStore = create<AppState>((set, get) => ({
 			};
 		}),
 	setWorkspaces: (projectId, workspaces) =>
-		set((s) => ({
-			workspaces: {
-				...s.workspaces,
-				[projectId]: workspaces.filter((workspace) => !s.removedWorkspaceIds[workspace.id]),
-			},
-		})),
+		set((s) => {
+			const held = new Map(s.workspaces[projectId]?.map((workspace) => [workspace.id, workspace]));
+			return {
+				workspaces: {
+					...s.workspaces,
+					[projectId]: workspaces
+						.filter((workspace) => !s.removedWorkspaceIds[workspace.id])
+						.map((workspace) => {
+							const diffStats = held.get(workspace.id)?.diffStats;
+							return workspace.diffStats || !diffStats ? workspace : { ...workspace, diffStats };
+						}),
+				},
+			};
+		}),
+	mergeWorkspaceDiffStats: (projectId, workspaces) =>
+		set((s) => {
+			const list = s.workspaces[projectId];
+			if (!list) return {};
+			const stats = new Map(
+				workspaces.flatMap((workspace) =>
+					workspace.diffStats ? [[workspace.id, workspace.diffStats] as const] : [],
+				),
+			);
+			if (!list.some((workspace) => stats.has(workspace.id))) return {};
+			return {
+				workspaces: {
+					...s.workspaces,
+					[projectId]: list.map((workspace) => {
+						const diffStats = stats.get(workspace.id);
+						return diffStats ? { ...workspace, diffStats } : workspace;
+					}),
+				},
+			};
+		}),
 	addWorkspace: (workspace) =>
 		set((s) => {
 			if (s.removedWorkspaceIds[workspace.id]) return {};

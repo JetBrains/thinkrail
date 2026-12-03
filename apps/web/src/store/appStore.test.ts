@@ -3450,6 +3450,33 @@ test("updateWorkspace applies the pushed snapshot by id, keeping the computed di
 	expect(ws?.diffStats).toEqual({ added: 3, removed: 1 });
 });
 
+test("a stats-free list keeps each row's known diffStats, and the later stats reply merges only diffStats", () => {
+	const { diffStats: _none, ...listed } = { ...pushedWorkspace(), diffStats: undefined };
+	useAppStore.setState({
+		workspaces: {
+			p1: [{ ...pushedWorkspace({ name: "old name" }), diffStats: { added: 3, removed: 1 } }],
+		},
+	});
+	useAppStore.getState().setWorkspaces("p1", [listed]);
+	expect(useAppStore.getState().workspaces.p1?.[0]?.name).toBe("add-login-flow");
+	expect(useAppStore.getState().workspaces.p1?.[0]?.diffStats).toEqual({ added: 3, removed: 1 });
+
+	useAppStore
+		.getState()
+		.mergeWorkspaceDiffStats("p1", [
+			{ ...pushedWorkspace({ name: "stale name" }), diffStats: { added: 5, removed: 2 } },
+		]);
+	const merged = useAppStore.getState().workspaces.p1?.[0];
+	expect(merged?.name).toBe("add-login-flow");
+	expect(merged?.diffStats).toEqual({ added: 5, removed: 2 });
+
+	useAppStore.setState({ workspaces: {} });
+	useAppStore
+		.getState()
+		.mergeWorkspaceDiffStats("p1", [{ ...listed, diffStats: { added: 1, removed: 0 } }]);
+	expect(useAppStore.getState().workspaces.p1).toBeUndefined();
+});
+
 test("updateWorkspace is a no-op for a project whose list was never fetched", () => {
 	useAppStore.setState({ workspaces: {} });
 	useAppStore.getState().updateWorkspace(pushedWorkspace());

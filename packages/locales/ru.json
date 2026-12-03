@@ -1380,6 +1380,7 @@
 	"panels.projectTree.title": "Проекты",
 	"panels.projectTree.workspaceActions": "Действия для {{name}}",
 	"panels.projectTree.workspaceName": "Название рабочей области",
+	"panels.projectTree.workspacesLoadFailed": "Не удалось загрузить воркспейсы",
 	"panels.projectTrust.acknowledgeFailed": "Не удалось подтвердить навыки",
 	"panels.projectTrust.newSkills_few": "С момента подтверждения доверия к проекту появились {{count}} новых навыка.",
 	"panels.projectTrust.newSkills_many": "С момента подтверждения доверия к проекту появилось {{count}} новых навыков.",
