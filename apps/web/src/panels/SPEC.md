@@ -242,7 +242,18 @@ treatment.
   right default). Rows whose persisted expansion outlives this client's fetched lists
   (a fresh reload) fetch their missing `workspace.list` lazily; an already-fetched list is refreshed on
   an explicit expand gesture and by transport after a new welcome/reconnect generation, never refetched in
-  a loop. The active workspace must
+  a loop.
+  - **Loading.** Rows come from a list asked without diff stats (`includeDiffStats: false`), so they never
+    wait on per-row `git diff`; that list keeps the rows' known stats. A second, stats-bearing request then
+    sets or clears only `diffStats` (`mergeWorkspaceDiffStats`). The sidebar does not show them; the plan
+    header's `+/−` badge updates a moment later.
+  - **Failure.** A failed first load replaces the loading skeleton with one row: "Couldn't load workspaces"
+    and **Retry** (`workspace-list-error`). When the error has a message, hovering or focusing the text
+    shows it in a tooltip. The failure is local to `ProjectTree` and stops the lazy fetch for that project,
+    so a broken repository is not re-asked on every render. Retry, re-expanding the project and a new
+    connection generation clear it and ask again. There is no timer-based retry.
+
+  The active workspace must
   also stay visible: when `ProjectTree` mounts with an active workspace, or the active workspace's derived
   owning project changes or first becomes resolvable, it expands that parent project — this reveal applies
   *on top of* the persisted baseline (a persisted collapse never hides the active workspace). A manual collapse

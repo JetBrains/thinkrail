@@ -1328,7 +1328,12 @@ interface AppState {
 	applyHostUpdate: (hostUpdate: HostUpdateNotice) => void;
 	installProjectSnapshot: (projects: Project[], recentProjects: Project[]) => void;
 	applyProjectUpdated: (project: Project) => void;
-	setWorkspaces: (projectId: string, workspaces: Workspace[]) => void;
+	setWorkspaces: (
+		projectId: string,
+		workspaces: Workspace[],
+		options?: { withoutStats?: boolean },
+	) => void;
+	mergeWorkspaceDiffStats: (projectId: string, workspaces: readonly Workspace[]) => void;
 	addWorkspace: (workspace: Workspace) => void;
 	updateWorkspace: (workspace: Workspace) => void;
 	removeWorkspace: (projectId: string, workspaceId: string) => void;
@@ -3015,13 +3020,41 @@ export const useAppStore = create<AppState>((set, get) => ({
 				...pruneExpandedProjects(state, projects),
 			};
 		}),
-	setWorkspaces: (projectId, workspaces) =>
-		set((s) => ({
-			workspaces: {
-				...s.workspaces,
-				[projectId]: workspaces.filter((workspace) => !s.removedWorkspaceIds[workspace.id]),
-			},
-		})),
+	setWorkspaces: (projectId, workspaces, options) =>
+		set((s) => {
+			const held = new Map(s.workspaces[projectId]?.map((workspace) => [workspace.id, workspace]));
+			const listed = workspaces.filter((workspace) => !s.removedWorkspaceIds[workspace.id]);
+			return {
+				workspaces: {
+					...s.workspaces,
+					[projectId]: options?.withoutStats
+						? listed.map((workspace) => {
+								const diffStats = held.get(workspace.id)?.diffStats;
+								return diffStats ? { ...workspace, diffStats } : workspace;
+							})
+						: listed,
+				},
+			};
+		}),
+	mergeWorkspaceDiffStats: (projectId, workspaces) =>
+		set((s) => {
+			const list = s.workspaces[projectId];
+			if (!list) return {};
+			const replied = new Map(workspaces.map((workspace) => [workspace.id, workspace.diffStats]));
+			if (!list.some((workspace) => replied.has(workspace.id))) return {};
+			return {
+				workspaces: {
+					...s.workspaces,
+					[projectId]: list.map((workspace) => {
+						if (!replied.has(workspace.id)) return workspace;
+						const diffStats = replied.get(workspace.id);
+						if (diffStats) return { ...workspace, diffStats };
+						const { diffStats: _omitted, ...rest } = workspace;
+						return rest;
+					}),
+				},
+			};
+		}),
 	addWorkspace: (workspace) =>
 		set((s) => {
 			if (s.removedWorkspaceIds[workspace.id]) return {};

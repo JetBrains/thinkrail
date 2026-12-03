@@ -26,6 +26,7 @@ import {
 	RiMore2Line as MoreVertical,
 	RiPencilLine as Pencil,
 	RiAddLine as Plus,
+	RiAlertLine,
 	RiCheckboxCircleLine,
 	RiFolderFill,
 	RiFolderLine,
@@ -37,7 +38,7 @@ import {
 } from "@remixicon/react";
 import type { EditorInfo, Project, Workspace, WorkspaceCreation } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
-import { IconButton } from "@thinkrail/ui/button";
+import { Button, IconButton } from "@thinkrail/ui/button";
 import {
 	ContextMenu,
 	ContextMenuContent,
@@ -57,6 +58,7 @@ import {
 	DropdownMenuTrigger,
 } from "@thinkrail/ui/dropdown-menu";
 import { LoadingRegion } from "@thinkrail/ui/skeleton";
+import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { useTreeItem } from "@thinkrail/ui/tree-item";
 import { cn } from "@thinkrail/ui/utils";
 import { type MouseEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
@@ -256,21 +258,44 @@ export function ProjectTree({
 		return () => clearTimeout(timer);
 	}, [autoSettledKey]);
 
-	const loadWorkspaces = useCallback(async (projectId: string) => {
-		await loadProjectWorkspaces(projectId);
+	const connectionGeneration = useAppStore((s) => s.connectionGeneration);
+	const [listFailures, setListFailures] = useState<Readonly<Record<string, string>>>({});
+	const [failuresGeneration, setFailuresGeneration] = useState(connectionGeneration);
+	if (failuresGeneration !== connectionGeneration) {
+		setFailuresGeneration(connectionGeneration);
+		setListFailures({});
+	}
+	const clearListFailure = useCallback((projectId: string) => {
+		setListFailures((current) => {
+			if (!(projectId in current)) return current;
+			return Object.fromEntries(Object.entries(current).filter(([id]) => id !== projectId));
+		});
 	}, []);
+	const loadWorkspaces = useCallback(
+		(projectId: string): Promise<void> =>
+			loadProjectWorkspaces(projectId).then(
+				() => clearListFailure(projectId),
+				(error: unknown) => {
+					const cause = errorText(error, "");
+					setListFailures((current) => ({ ...current, [projectId]: cause }));
+					throw error;
+				},
+			),
+		[clearListFailure],
+	);
 
 	const pendingListLoadsRef = useRef(new Set<string>());
 	useEffect(() => {
 		for (const project of projects) {
 			if (!expandedProjectIds[project.id] || workspaces[project.id]) continue;
+			if (listFailures[project.id] !== undefined) continue;
 			if (pendingListLoadsRef.current.has(project.id)) continue;
 			pendingListLoadsRef.current.add(project.id);
 			void loadWorkspaces(project.id)
 				.catch(() => {})
 				.finally(() => pendingListLoadsRef.current.delete(project.id));
 		}
-	}, [projects, expandedProjectIds, workspaces, loadWorkspaces]);
+	}, [projects, expandedProjectIds, workspaces, listFailures, loadWorkspaces]);
 
 	const selectProject = async (projectId: string) => {
 		useAppStore.getState().selectProject(projectId, { reveal: true });
@@ -285,7 +310,9 @@ export function ProjectTree({
 		const store = useAppStore.getState();
 		const willExpand = !store.expandedProjectIds[projectId];
 		store.toggleProjectExpanded(projectId);
-		if (willExpand) void loadWorkspaces(projectId);
+		if (!willExpand) return;
+		clearListFailure(projectId);
+		void loadWorkspaces(projectId).catch(() => {});
 	};
 
 	const { openProject, pickAndOpen, enterHostPath, startNewProject, cloneRepository, dialogs } =
@@ -460,7 +487,14 @@ export function ProjectTree({
 								/>
 								{isExpanded && list === undefined && (
 									<>
-										<LoadingRegion rows={2} className="py-4 pr-8 pl-16" />
+										{listFailures[project.id] === undefined ? (
+											<LoadingRegion rows={2} className="py-4 pr-8 pl-16" />
+										) : (
+											<WorkspaceListFailure
+												cause={listFailures[project.id] ?? ""}
+												onRetry={() => clearListFailure(project.id)}
+											/>
+										)}
 										{creationRows ? (
 											<ul role="none" data-focus-list={`workspaces:${project.id}`}>
 												{creationRows}
@@ -554,6 +588,44 @@ export function ProjectTree({
 
 			{dialogs}
 		</nav>
+	);
+}
+
+function WorkspaceListFailure({ cause, onRetry }: { cause: string; onRetry: () => void }) {
+	const t = useT();
+	const message = (
+		<span
+			data-testid="workspace-list-error-message"
+			tabIndex={cause ? 0 : undefined}
+			className="flex min-w-0 flex-1 items-center gap-4 rounded-xs focus-visible:focus-ring"
+		>
+			<RiAlertLine className="size-12 shrink-0 text-feedback-error" aria-hidden />
+			<span>{t("panels.projectTree.workspacesLoadFailed")}</span>
+		</span>
+	);
+	return (
+		<div
+			data-testid="workspace-list-error"
+			role="status"
+			className="flex min-w-0 items-center gap-8 py-4 pr-8 pl-16 tr-text-metadata text-text-muted"
+		>
+			{cause ? (
+				<IconTooltip label={cause} side="bottom" align="start">
+					{message}
+				</IconTooltip>
+			) : (
+				message
+			)}
+			<Button
+				variant="ghost"
+				size="s"
+				data-testid="workspace-list-retry"
+				className="shrink-0"
+				onClick={onRetry}
+			>
+				{t("common.retry")}
+			</Button>
+		</div>
 	);
 }
 

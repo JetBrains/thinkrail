@@ -190,6 +190,12 @@ roster's catalog reads ([[submodule-web-panels]]).
   idempotent with the creating client's own post-create re-list); **`updateWorkspace(ws)`** folds a
   `workspace.updated` snapshot in: **replace** the record by `id` in `workspaces[ws.projectId]`, carrying
   over only the list-computed `diffStats` aggregate (the snapshot is the persisted record, which has none).
+  `setWorkspaces(projectId, rows, { withoutStats: true })` keeps a row's known `diffStats` the same way for a
+  list asked without stats. Any other list replaces them, so a stats-bearing list the host answered without
+  a row's stats (its comparison range no longer resolves) clears that badge.
+  **`mergeWorkspaceDiffStats(projectId, rows)`** applies a later stats-bearing list to the rows it returns,
+  setting or clearing `diffStats` by `id` and touching no other field, so it never undoes a newer push or
+  list.
   The push is authoritative, so a *replace* — never a merge: a merge could not clear an **optional field the
   host dropped** (`diffBase` re-pointed back to the creation base, the last `skillOverrides` entry removed,
   or `subagentsOverride` returned to inherited),

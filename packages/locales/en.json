@@ -1384,6 +1384,7 @@
 	"panels.projectTree.title": "Projects",
 	"panels.projectTree.workspaceActions": "Actions for {{name}}",
 	"panels.projectTree.workspaceName": "Workspace name",
+	"panels.projectTree.workspacesLoadFailed": "Couldn't load workspaces",
 	"panels.projectTrust.acknowledgeFailed": "Couldn't confirm skills",
 	"panels.projectTrust.newSkills_one": "{{count}} new skill appeared since you trusted this project.",
 	"panels.projectTrust.newSkills_other": "{{count}} new skills appeared since you trusted this project.",
