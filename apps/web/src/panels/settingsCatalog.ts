@@ -577,6 +577,13 @@ export const SETTING = {
 		description: "settings.terminal.scrollback.description",
 		keywords: ["buffer", "replay"],
 	},
+	terminalCopyOnSelect: {
+		id: "terminal-copy-on-select",
+		section: SettingsSection.Terminal,
+		label: "settings.terminal.copyOnSelect.label",
+		description: "settings.terminal.copyOnSelect.description",
+		keywords: ["clipboard", "copy", "selection"],
+	},
 	windowsShell: {
 		id: "windows-shell",
 		section: SettingsSection.Terminal,

@@ -582,7 +582,7 @@ roster's catalog reads ([[submodule-web-panels]]).
   `panels/settingsCatalog` id, or `shortcut:<command>`) is stored as **`settingsTarget`** in the same update;
   the dialog takes it once with **`consumeSettingsTarget()`**, which returns and clears it, and a close or an
   open without one clears it too. The client-local preference defaults the store starts from
-  (`doubleShiftSearch`, `markdownOutlineSide`) are one constant,
+  (`doubleShiftSearch`, `markdownOutlineSide`, `terminalCopyOnSelect`) are one constant,
   **`CLIENT_PREFERENCE_DEFAULTS`**, which Settings' Reset reads too. The optional Update key is navigation only. Native
   updater snapshots/actions remain in `updates`' shell-local hook state; the optional **`hostUpdate`** lifecycle
   snapshot is host domain state, installed atomically from `server.welcome` or replaced by the one
@@ -599,7 +599,9 @@ roster's catalog reads ([[submodule-web-panels]]).
   client-local **`doubleShiftSearch`** + **`setDoubleShiftSearch()`** mirror the double-Shift preference
   `search` persists through the stable preference adapter (not host config: Sticky Keys and single-Shift
   IME conflicts belong to the client — the desktop adapter keeps it per backend profile and window, a
-  browser per endpoint). The
+  browser per endpoint). **`terminalCopyOnSelect`** + **`setTerminalCopyOnSelect()`** follow the same
+  rule for the terminal's copy-on-select switch, persisted by `shell`'s `terminalCopyOnSelectPreference`:
+  the clipboard it writes belongs to the viewing device, so it is never host config. The
   ephemeral **`notificationPromptOpen`** plus **`openNotificationPrompt()`** / **`closeNotificationPrompt()`**
   is the client-local render flag for the attention-notification permission preface (cadence/snooze and the
   trigger live in [[submodule-web-notifications]], never the store). The

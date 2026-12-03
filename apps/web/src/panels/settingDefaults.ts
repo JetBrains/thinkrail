@@ -100,7 +100,9 @@ export type ClientPreferenceKey = keyof typeof CLIENT_DEFAULTS;
 function resetClientPreference(key: ClientPreferenceKey): void {
 	const state = useAppStore.getState();
 	if (key === "doubleShiftSearch") state.setDoubleShiftSearch(CLIENT_DEFAULTS.doubleShiftSearch);
-	else if (key === "markdownOutlineSide") {
+	else if (key === "terminalCopyOnSelect") {
+		state.setTerminalCopyOnSelect(CLIENT_DEFAULTS.terminalCopyOnSelect);
+	} else if (key === "markdownOutlineSide") {
 		state.setMarkdownOutlineSide(CLIENT_DEFAULTS.markdownOutlineSide);
 	} else state.setChatMessageOrder(CLIENT_DEFAULTS.chatMessageOrder);
 }
