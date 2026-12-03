@@ -60,7 +60,11 @@ export default defineConfig({
 	retries: process.env.CI ? 1 : 0,
 	timeout: 30_000,
 	reporter: process.env.CI
-		? [["github"], ["html", { open: "never", outputFolder: "../playwright-report" }]]
+		? [
+				["github"],
+				["html", { open: "never", outputFolder: "../playwright-report" }],
+				["./flakyReporter.ts", { outputFolder: "../playwright-report" }],
+			]
 		: "list",
 	outputDir: "../test-results",
 	globalSetup: "./global-setup.ts",

@@ -51,6 +51,13 @@ reports into one normal result. It also merges shard failure ids into Playwright
 so `--last-failed` remains a valid serial repair loop. No-agent coverage is identical whether the count
 is one or many.
 
+On CI, Playwright retries a failed test once, and a test that passes on that retry counts as flaky. The
+HTML report is uploaded when a job fails and also when any test was flaky. `flakyReporter.ts` runs after
+the HTML reporter, from the merged lane report and from the source, binary and desktop configs, and writes
+`FLAKY.txt` (the flaky tests' titles) into the report folder. The upload step keys on that file. So a flake
+that the retry hid still leaves its failed attempt's error context and the retry's trace, instead of
+nothing.
+
 The automatic count is half the available CPU parallelism, clamped to 1–8. Developers may explicitly
 select 1–16 lanes; `e2e:serial` is the stable debugging fallback. A focused invocation carrying Playwright
 arguments defaults to one lane unless its shard count is explicit, so an iteration on one spec stays cheap.
