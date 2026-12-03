@@ -138,7 +138,9 @@ async function runShards(
 	const reports = readdirSync(reportDir).filter((name) => name.endsWith(".zip"));
 	let mergeCode = 1;
 	if (reports.length > 0) {
-		const reporters = process.env.CI ? "github,html" : "dot";
+		const reporters = process.env.CI
+			? `github,html,${join(rootDir, "e2e", "flakyReporter.ts")}`
+			: "dot";
 		mergeCode = await run([
 			bun,
 			"x",

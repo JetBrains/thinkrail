@@ -2910,7 +2910,14 @@ menu has closed, because a closing menu returns focus to its row; disabled
   toggle (stacked layout) or its header itself (single-file layout, `tabIndex=-1` and the section's
   `data-focus-row-primary`, so a diff cursor's Esc and focus recovery land there too; never the header's
   first control, which there is Revert file, so a following Enter or Space cannot revert), or the finding card
-  once `useReviewReveal` scrolls it into view (a draft's text, a sent card itself); the
+  once `useReviewReveal` scrolls it into view (a draft's text, a sent card itself). A header focus
+  retries frame by frame until its section mounts, and any newer step cancels the one still pending.
+  Otherwise a quick `N`, `N` let the reading step's late header focus take the finding's focus, leaving the
+  card on screen but focus on the previous file's collapse toggle. Until the reveal settles (the first
+  wheel, touch, pointer or key on the list), the finding also keeps its claim on focus. The virtualized list
+  can unmount the section for a frame when a scroll jump outruns its size cache, and focus leaves with it. If
+  focus then falls to the list itself (or nowhere), `revealComment` focuses the card again. Focus the user
+  moved elsewhere is left alone. The
   `Prev / Next`, guide and bottom-bar buttons keep focus, so they can be pressed again (the reveal reaches
   the renderer as a review focus with `moveFocus: false`: it scrolls to a finding without focusing it), and
   one that disables at the end hands focus to its nearest enabled sibling through the shell's recovery

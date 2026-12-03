@@ -51,6 +51,13 @@ reports into one normal result. It also merges shard failure ids into Playwright
 so `--last-failed` remains a valid serial repair loop. No-agent coverage is identical whether the count
 is one or many.
 
+On CI, Playwright retries a failed test once, and a test that passes on that retry counts as flaky. The
+HTML report is uploaded when a job fails and also when any test was flaky. `flakyReporter.ts` runs after
+the HTML reporter, from the merged lane report and from the source, binary and desktop configs, and writes
+`FLAKY.txt` (the flaky tests' titles) into the report folder. The upload step keys on that file. So a flake
+that the retry hid still leaves its failed attempt's error context and the retry's trace, instead of
+nothing.
+
 The automatic count is half the available CPU parallelism, clamped to 1–8. Developers may explicitly
 select 1–16 lanes; `e2e:serial` is the stable debugging fallback. A focused invocation carrying Playwright
 arguments defaults to one lane unless its shard count is explicit, so an iteration on one spec stays cheap.
@@ -770,6 +777,23 @@ mouseup. Copy-on-select stays off by default; enabling it through Settings (a cl
 the test resets it through the row's Reset) applies to the already-open terminal without remounting it. A held drag outlasts the 150 ms settling interval without changing the
 clipboard, then writes exactly the selected text on release; the off case keeps the prior clipboard.
 These probes preserve the existing explicit copy/paste chord and SIGINT coverage and make no agent calls.
+
+Terminal specs run the runner's real shell, which may drop input typed before its line editor is up: zsh
+discards typeahead while it starts and after an interrupt. `runInTerminal` therefore waits until the screen's
+last non-empty row ends in a prompt character (`$`, `%`, `#` or `>`, `waitShellPrompt`), so a command is
+not sent into a starting or interrupted shell. The wait is bounded (3 s) and then types anyway. A screen
+can legitimately show no prompt: the attach-replay spec drops the socket, and bash's first prompt goes
+with it. Such a shell is long ready by then.
+
+The shared fixtures wait on slow host steps for longer than Playwright's 5 s default. `openFixtureProject`
+waits for the project row and the default workspace row, and `createWorkspaceViaDialog` for the new chat tab,
+up to 15 s each (`SLOW_HOST_STEP_MS`). Opening a project creates the default workspace with synchronous git
+calls and fsync'd saves before `workspace.list` answers with per-row diff stats, and a new workspace's chat
+tab waits for the worktree checkout and the pi session start. On a loaded CI runner, where WebKit specs run
+last in each lane, those replies passed 5 s often enough to be the suite's most common flake. They arrive;
+nothing is lost. `revealWorkbenchTool` repeats its read-then-click until the rail control reads pressed,
+because the app may reveal a tool itself between the read and the click (Review once the active diff gains
+its first comment, 250 ms after the last click), and the stale click would then hide it again.
 
 Every concurrent lane derives a distinct data dir, HOME, pi-agent dir, fixture repository, binary cache,
 desktop cache/state plus ready/control files, Playwright transform cache, restart artifacts,

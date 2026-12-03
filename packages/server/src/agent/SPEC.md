@@ -1195,6 +1195,13 @@ re-opened transcripts provider-valid.
     name) or its workspace is still unnamed, a `before_agent_start` hook adds a state-specific
     **`pending-naming`** system-prompt section ("this chat has no title yet … call set_title with chat_title
     before your other tool calls … otherwise ignore this note"); with it the same real-task turn named 3 of 3.
+    A later model (Claude Opus 4.8, low effort) still skipped naming on a small edit in 3 of 7 runs. It read the
+    workflow text's "edits that change no behavior … proceed directly" as leave to skip the step ("This is a
+    simple task — no behavior change"). So the section now says that any request asking for work counts,
+    however small (a one-line edit, a quick question about the code, a command to run), that naming does
+    not depend on whether a workflow applies, and that only a greeting or a message with no task is exempt.
+    With that wording the same live scenario named 8 of 8 runs, with no narration preamble, and the published
+    workspace scenario named 2 of 2.
     The section and the guidelines name the fields still missing (`workspace_name` and `branch` while the
     workspace is unnamed) because "once" alone let a call name only the chat. Its wording is
     deliberately low-pressure: an earlier "first action … even when the answer is one sentence" made the model

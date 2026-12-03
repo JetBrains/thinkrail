@@ -62,6 +62,8 @@ test("pendingNamingRule names exactly what is still unnamed, and vanishes once b
 	expect(workspaceOnly).toContain("its workspace has no name yet");
 	expect(workspaceOnly).toContain("call set_title with workspace_name and branch before");
 	expect(pendingNamingRule(false, false)).toBeNull();
+	expect(both).toContain("however small");
+	expect(both).toContain("does not depend on whether a workflow applies");
 });
 
 test("the turn-start hook adds the pending-naming section only while something is unnamed", async () => {

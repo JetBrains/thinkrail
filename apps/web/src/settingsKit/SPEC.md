@@ -206,7 +206,10 @@ unit-tested on a fake DOM (`settingsFakeDom.test.ts`, which also parses static m
   changed value once, and a valid Enter also returns to the row. An invalid draft stays visible with
   `aria-invalid` (the number field links its range message through `aria-describedby`), is never sent, and
   keeps focus on Enter. A host echo never overwrites an edit in progress or rolls back to a value a newer
-  in-flight save replaces, and a rejected save returns the field to the authoritative value. Esc reverts
+  in-flight save replaces, and a rejected save returns the field to the authoritative value. A field nobody
+  has typed into since its last sync or save sends nothing on Enter or blur. The draft follows an echo one
+  passive effect after the saved value does, and a commit in that gap used to re-send the stale draft and
+  revert the echo: a Reset, or another window's change. Esc reverts
   and prevents only when the draft differs from the value the host holds (or a newer in-flight save); a
   clean field lets Esc through to the walk, which returns to the row. An optional `normalize` (the Projects
   folder's trim) runs on a valid draft before that once-only check, so the value sent, the in-flight entry and

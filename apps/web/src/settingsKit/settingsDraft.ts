@@ -28,13 +28,15 @@ export function shouldCommitDraft({
 	invalid,
 	submitted,
 	authoritative,
+	edited,
 }: {
 	draft: string;
 	invalid: boolean;
 	submitted: string | null;
 	authoritative: string;
+	edited: boolean;
 }): boolean {
-	return !invalid && draft !== submitted && draft !== authoritative;
+	return edited && !invalid && draft !== submitted && draft !== authoritative;
 }
 
 export interface SettingsDraftOptions {
@@ -110,6 +112,7 @@ export function useSettingsDraft({
 		});
 	};
 	const commitDraft = () => {
+		const edited = editingRef.current;
 		editingRef.current = false;
 		const next = normalize && !invalid ? normalize(draft) : draft;
 		const go = shouldCommitDraft({
@@ -117,6 +120,7 @@ export function useSettingsDraft({
 			invalid,
 			submitted: submittedRef.current,
 			authoritative: authoritative(),
+			edited,
 		});
 		if (go) submit(next);
 		else if (next !== draft) setDraftState(next);
