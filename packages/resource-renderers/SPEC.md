@@ -116,6 +116,8 @@ One barrel, `@thinkrail/resource-renderers` (`src/index.ts`):
     toolbars; it reads and updates the client reading preference through `ResourcePreferencesProvider`;
   - `UnplacedReviewStrip`, `ReviewThreadCard`, `ReviewDraftContext`/`ReviewDraftPersistence`,
     `createAskAgentRequest`, and `focusReviewCard` (a card's keyboard landing, for the app's own reveals);
+- **`FRAME_INPUT_EVENT`** and **`FrameInputDetail`** — the event an interactive HTML frame dispatches for
+  its document's trusted wheel and scroll-key input (*Input provenance for the embedding page*);
 - **`REVIEW_SURFACE_COMMANDS`** and **`REVIEW_SURFACE_SCOPE`** (`review.surface`) — the review surfaces'
   rebindable local keys (*Keyboard review surfaces*), which the app adds to its resolved local key sets;
 - `useScrollViewState` — the one scroll view-state hook (restores a saved offset once the content is tall
@@ -637,6 +639,13 @@ reach it over WebSocket would control the agent, so the property that matters is
   any page the user visits (Decision 7), no more (Chromium sends the request but refuses the document).
   WebKit also opens a bare TCP connection for a `preconnect` hint a script adds (no request); resource hints
   can leak a hostname through DNS.
+- **Input provenance for the embedding page.** The bridge posts `input` with a signed `deltaY` for every
+  trusted wheel and scroll key (arrows, Page, Home/End, Space outside editable controls). The frame accepts
+  it only from its own window with the document's token, as above, and re-dispatches it on the `<iframe>`
+  as the bubbling `FRAME_INPUT_EVENT` (`thinkrail:frame-input`, `FrameInputDetail`, exported). A page cannot
+  see input that lands in a frame, so the chat uses this to attribute a scroll the browser chains out of the
+  frame to the reader ([[submodule-web-chat]]). Synthetic events from mockup scripts are not trusted and
+  are never reported.
 - **Scroll sync without same-origin.** The bridge posts its offset on scroll and applies a posted `scrollTo`
   instantly, answering with the applied (possibly clamped) offset; the link's message endpoint accepts
   messages only from that frame's window and only finite numbers, writes optimistically so a pending answer

@@ -22,6 +22,7 @@ import {
 import { isInteractiveHtmlPath } from "./interactive";
 import {
 	createScrollLink,
+	frameInputMessage,
 	frameLifecycleMessage,
 	messageScrollEndpoint,
 	type ScrollLinkClock,
@@ -656,6 +657,24 @@ test("only the frame bridge's own lifecycle messages, with its document's token,
 	expect(frameLifecycleMessage(message("left", "t1", "other"), "t1")).toBeNull();
 	expect(frameLifecycleMessage("left", "t1")).toBeNull();
 	expect(frameLifecycleMessage(null, "t1")).toBeNull();
+});
+
+test("only the frame bridge's own input reports, with its token and a finite delta, count", () => {
+	const message = (deltaY: unknown, token = "t1", kind = "input") => ({
+		source: SCROLL_BRIDGE_SOURCE,
+		kind,
+		token,
+		deltaY,
+	});
+	expect(frameInputMessage(message(-60), "t1")).toBe(-60);
+	expect(frameInputMessage(message(1), "t1")).toBe(1);
+	expect(frameInputMessage(message(-60, "forged"), "t1")).toBeNull();
+	expect(frameInputMessage(message(-60, "t1", "scroll"), "t1")).toBeNull();
+	expect(frameInputMessage(message(0), "t1")).toBeNull();
+	expect(frameInputMessage(message(Number.NaN), "t1")).toBeNull();
+	expect(frameInputMessage(message("-60"), "t1")).toBeNull();
+	expect(frameInputMessage({ ...message(-60), source: "other" }, "t1")).toBeNull();
+	expect(frameInputMessage(null, "t1")).toBeNull();
 });
 
 test("the policy hash matches the platform's SHA-256 for any text", async () => {
