@@ -1007,7 +1007,8 @@ Enter, the arrows, Shift+arrows, Home/End, PgUp/PgDn, Tab and Esc stay locked. M
   virtualizer's `revealLine(line, side, "nearest")` when virtualized — which keeps the rendered row's own
   height in view (Pierre's line position includes the annotation row beneath it, so a tall card would push the
   line out) and never scrolls past the row's start — else by adjusting the nearest
-  scrolling ancestor directly (a row inside the mirrored scroller's transform would
+  scrolling ancestor directly, under the same rule: a row or card taller than the pane is aligned by its start,
+  not its end (a row inside the mirrored scroller's transform would
   confuse `scrollIntoView`). The gutter `+` is `tabIndex=-1`: Enter does its job.
 - **Focus return.** `ReviewComposer` takes Shift+Mod+Enter as Send now (Mod+Enter Save draft, Esc cancel,
   unchanged) and, when it closes with focus still inside it or lost, calls `onReturnFocus` — the diff

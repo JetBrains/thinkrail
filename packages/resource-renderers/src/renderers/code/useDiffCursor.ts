@@ -78,7 +78,8 @@ function revealNearest(element: Element, host: HTMLElement): void {
 	const top = box.top + REVEAL_MARGIN;
 	const bottom = box.top + scroller.clientHeight - REVEAL_MARGIN;
 	if (rect.top < top) scroller.scrollTop += rect.top - top;
-	else if (rect.bottom > bottom) scroller.scrollTop += rect.bottom - bottom;
+	else if (rect.bottom > bottom)
+		scroller.scrollTop += Math.min(rect.bottom - bottom, rect.top - top);
 }
 
 function focusTarget(host: HTMLElement, target: DiffCursorTarget): boolean {
