@@ -222,12 +222,10 @@ additions remain visible; the host never rewrites the user's repository or globa
   A worktree symlink contributes its target-path bytes, just like Git's symlink blob, without reading
   the target; dangling, looping and directory links therefore remain readable changes. Regular files
   still pass `fs.resolveWorktreeFile` before their contents are read. That read is
-  `readWorktreeEntryBytes` (absent → `null`), which Git-scoped review anchors reuse so they hash the
-  bytes the diff shows. A historical side does not follow
-  the current leaf;
-  historical sides use bounded async `git cat-file blob` with deterministic English diagnostics, so only
-  Git's explicit path-absent result becomes an empty side; trees, commits, gitlinks, ordinary nonzero
-  failures, timeouts and launch failures all throw). **Both sides are read as BYTES and carry a
+  `readWorktreeEntryBytes` (absent or replaced by a directory → `null`), which Git-scoped review anchors
+  reuse so they hash the bytes the diff shows. A historical side uses bounded async `git cat-file blob`.
+  The side is empty when Git reports the path absent or confirms it is a tree. Commits, gitlinks,
+  other read failures, timeouts and launch failures throw. **Both sides are read as BYTES and carry a
   `ResourceMeta`** (`fs.resourceMeta` — sha-256, byte length, textness, sniffed mime): a side is decoded
   only when it is text, so a byte-only side travels as `""` plus its metadata and the client fetches the
   bytes over the host's `/files`/`/blob` routes instead of rendering replacement characters. Commit-scope

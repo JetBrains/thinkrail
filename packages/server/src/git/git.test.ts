@@ -5,6 +5,7 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	rmdirSync,
 	rmSync,
 	symlinkSync,
 	truncateSync,
@@ -139,6 +140,35 @@ test("gitDiffFile returns both sides: base content vs worktree content (trailing
 	expect(original).toBe("# repo\n");
 	expect(modified).toBe("# repo\n\nedited\n");
 	expect(originalOid).toBe(gitHeadSha("w1"));
+});
+
+test("gitDiffFile: a file and a directory can replace one another", async () => {
+	seedWorkspace();
+	const scope = { kind: "uncommitted" } as const;
+	const nested = join(repo, "README.md", "note.txt");
+	rmSync(join(repo, "README.md"));
+	mkdirSync(join(repo, "README.md"));
+	writeFileSync(nested, "notes\n");
+	expect(await gitDiffFile("w1", "README.md", scope)).toMatchObject({
+		original: "# repo\n",
+		modified: "",
+	});
+	const deletedAt = commitOnFeature(
+		"README.md/note.txt",
+		"notes\n",
+		"move README into a directory",
+	);
+	expect(await gitDiffFile("w1", "README.md", { kind: "commit", sha: deletedAt })).toMatchObject({
+		original: "# repo\n",
+		modified: "",
+	});
+	rmSync(nested);
+	rmdirSync(join(repo, "README.md"));
+	const sha = commitOnFeature("README.md", "restored\n", "replace directory with a file");
+	expect(await gitDiffFile("w1", "README.md", { kind: "commit", sha })).toMatchObject({
+		original: "",
+		modified: "restored\n",
+	});
 });
 
 test("gitDiffFile: untracked → empty original; deleted → empty modified", async () => {
@@ -1275,13 +1305,19 @@ posix(
 	},
 );
 
-test("a failed worktree read is never reported as an absent side", async () => {
-	seedWorkspace();
-	rmSync(join(repo, "README.md"));
-	mkdirSync(join(repo, "README.md"));
-
-	await expect(gitDiffFile("w1", "README.md")).rejects.toThrow();
-});
+test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+	"an unreadable worktree file is never reported as an absent side",
+	async () => {
+		seedWorkspace();
+		const file = join(repo, "README.md");
+		chmodSync(file, 0o000);
+		try {
+			await expect(gitDiffFile("w1", "README.md")).rejects.toMatchObject({ code: "EACCES" });
+		} finally {
+			chmodSync(file, 0o644);
+		}
+	},
+);
 
 test("scope resolution never turns a git launch failure into a semantic outcome", async () => {
 	const workspace = { baseBranch: "main", worktreePath: repo };
