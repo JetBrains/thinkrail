@@ -4,7 +4,10 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { WorkspaceLayoutDocument } from "../layout";
 
-const catalogs: { resolve: (summaries: SessionSummary[]) => void }[] = [];
+const catalogs: {
+	resolve: (summaries: SessionSummary[]) => void;
+	options: { timeoutMs?: number } | undefined;
+}[] = [];
 const actualTransport = { ...(await import("../../transport")) };
 type LoadedMessages = Awaited<
 	ReturnType<typeof actualTransport.getSessionMessagesWithSkillBaseline>
@@ -13,9 +16,9 @@ const transcripts: { sessionId: string; resolve: (loaded: LoadedMessages) => voi
 mock.module("../../transport", () => ({
 	...actualTransport,
 	getTransport: () => ({
-		request: (method: string) => {
+		request: (method: string, _params: unknown, options?: { timeoutMs?: number }) => {
 			if (method !== "session.list") throw new Error(`Unexpected request: ${method}`);
-			return new Promise<SessionSummary[]>((resolve) => catalogs.push({ resolve }));
+			return new Promise<SessionSummary[]>((resolve) => catalogs.push({ resolve, options }));
 		},
 	}),
 	getSessionMessagesWithSkillBaseline: ({ sessionId }: { sessionId: string }) =>
@@ -142,6 +145,11 @@ async function mount(): Promise<void> {
 	} as unknown as Element);
 	await act(async () => root?.render(<Reconciliation />));
 }
+
+test("workspace session catalog reads use a longer timeout than ordinary requests", async () => {
+	await mount();
+	expect(catalogs[0]?.options).toEqual({ timeoutMs: 120_000 });
+});
 
 async function close(sessionId: string, remaining: string[]): Promise<void> {
 	await act(async () => {
