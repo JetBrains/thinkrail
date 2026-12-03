@@ -458,7 +458,7 @@ export function Tree({
 	);
 }
 
-export const treeRowControlProps = { tabIndex: -1, "aria-hidden": true } as const;
+export const treeRowControlProps = { tabIndex: -1 } as const;
 
 export function treeToggleProps(id: string) {
 	return { ...treeRowControlProps, "data-tree-toggle": id };

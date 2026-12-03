@@ -8,6 +8,7 @@ import {
 	treeSearchMatches,
 	treeSearchStep,
 	treeSearchTarget,
+	treeToggleProps,
 } from "./treeNavigation";
 
 describe("tree search", () => {
@@ -47,6 +48,15 @@ describe("tree search", () => {
 		expect(treeSearchStep(rows, "note", null, 1)).toBe("spec");
 		expect(treeSearchStep(rows, "note", null, -1)).toBe("notes");
 		expect(treeSearchStep(rows, "zzz", "src", 1)).toBeNull();
+	});
+});
+
+describe("tree pointer controls", () => {
+	it("keeps pointer toggles out of the tab order without hiding focused buttons", () => {
+		expect(treeToggleProps("project-1")).toEqual({
+			tabIndex: -1,
+			"data-tree-toggle": "project-1",
+		});
 	});
 });
 
