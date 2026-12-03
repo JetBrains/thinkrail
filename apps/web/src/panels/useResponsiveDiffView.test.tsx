@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import type { DiffTabView } from "../store";
-import { useResponsiveDiffView } from "./useResponsiveDiffView";
+import { resolveAutomaticView, useResponsiveDiffView } from "./useResponsiveDiffView";
 
 type Observation = { notify: () => void; target: unknown; disconnected: boolean };
 const resized: Observation[] = [];
@@ -179,7 +179,7 @@ test("the current code font's size and character width both affect automatic lay
 		await view.attach(box.element);
 		expect(view.view()).toBe("split");
 		await act(async () => {
-			font.advance = 9;
+			font.advance = 10;
 			for (const resolve of fontLoads.splice(0)) resolve();
 		});
 		expect(view.view()).toBe("inline");
@@ -260,4 +260,16 @@ test("changing the measured content viewport retires old callbacks and pending f
 		font.delayed = false;
 		await view.unmount();
 	}
+});
+
+test("a dead band around the split threshold keeps the current layout while a pane wobbles", () => {
+	const column = 7;
+	const at = (columns: number) => columns * column;
+	for (const current of ["split", "inline"] as const) {
+		expect(resolveAutomaticView(at(92), column, current)).toBe(current);
+		expect(resolveAutomaticView(at(89), column, current)).toBe(current);
+		expect(resolveAutomaticView(at(95), column, current)).toBe(current);
+	}
+	expect(resolveAutomaticView(at(87), column, "split")).toBe("inline");
+	expect(resolveAutomaticView(at(96), column, "inline")).toBe("split");
 });

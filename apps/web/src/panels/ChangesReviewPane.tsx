@@ -405,13 +405,17 @@ export function ChangesReviewPane({ tab }: { tab: ChangesTab }) {
 								testid="changes-review-toggle-split"
 								label={t("changes.review.split")}
 								active={view === "split"}
-								onClick={() => setView(workspaceId, tab.id, "split")}
+								onClick={() => {
+									if (view !== "split") setView(workspaceId, tab.id, "split");
+								}}
 							/>
 							<ToggleSegment
 								testid="changes-review-toggle-inline"
 								label={t("changes.review.inline")}
 								active={view === "inline"}
-								onClick={() => setView(workspaceId, tab.id, "inline")}
+								onClick={() => {
+									if (view !== "inline") setView(workspaceId, tab.id, "inline");
+								}}
 							/>
 							<span className="mx-4 h-16 w-px bg-border-default" />
 						</>

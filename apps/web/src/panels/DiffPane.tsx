@@ -51,7 +51,10 @@ function FileComparisonPane({ tab }: { tab: FileComparisonTab }) {
 				rendererId={tab.rendererId}
 				onRendererId={(rendererId) => setTabRenderer(tab.workspaceId, tab.id, rendererId)}
 				layout={view === "inline" ? "unified" : "split"}
-				onLayout={(layout) => setDiffTabView(tab.id, layout === "unified" ? "inline" : "split")}
+				onLayout={(layout) => {
+					const next = layout === "unified" ? "inline" : "split";
+					if (next !== view) setDiffTabView(tab.id, next);
+				}}
 				viewState={tab.viewState}
 				onViewState={(viewState) => setTabViewState(tab.workspaceId, tab.id, viewState)}
 				leading={
@@ -215,7 +218,10 @@ function GitDiffPane({ tab }: { tab: GitDiffTab }) {
 					onRendererId={(rendererId) => setTabRenderer(tab.workspaceId, tab.id, rendererId)}
 					layout={{
 						value: view === "inline" ? "unified" : "split",
-						onChange: (layout) => setDiffTabView(tab.id, layout === "unified" ? "inline" : "split"),
+						onChange: (layout) => {
+							const next = layout === "unified" ? "inline" : "split";
+							if (next !== view) setDiffTabView(tab.id, next);
+						},
 					}}
 				/>
 			</div>
