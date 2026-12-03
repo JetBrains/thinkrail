@@ -18,7 +18,7 @@
 		"@thinkrail/pi-visualize": "workspace:*",
 		"@thinkrail/resource-renderers": "workspace:*",
 		"@thinkrail/ui": "workspace:*",
-		"linkedom": "0.18.14",
+		"linkedom": "catalog:",
 		"mermaid": "catalog:",
 		"react": "catalog:"
 	},
@@ -26,6 +26,8 @@
 		"@earendil-works/pi-coding-agent": "catalog:",
 		"@types/bun": "catalog:",
 		"@types/react": "catalog:",
+		"@types/react-dom": "catalog:",
+		"react-dom": "catalog:",
 		"typescript": "catalog:"
 	}
 }
