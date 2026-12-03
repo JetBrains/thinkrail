@@ -289,11 +289,17 @@ if (process.env.THINKRAIL_MODEL_PICKER_DOM_CHILD !== "1") {
 		expect(picker.selections).toEqual([]);
 	});
 
-	test("the current model is revealed even when it is outside the pinned and recent shortlist", async () => {
+	test("a current model outside the shortlist leads Recent without unfolding the catalog", async () => {
 		await mount({ preferences: preferences([catalog[0] as WireModel], [catalog[1] as WireModel]) });
 		expect(selected().getAttribute("data-model-id")).toBe(current.id);
 		expect(scrolled.includes(row(current))).toBe(true);
-		expect(dom.document.querySelector('[data-testid="model-show-all"]')).toBeNull();
+		const options = [...dom.document.querySelectorAll('[data-testid="model-option"]')];
+		expect(options.map((option) => option.getAttribute("data-model-id"))).toEqual([
+			(catalog[0] as WireModel).id,
+			current.id,
+			(catalog[1] as WireModel).id,
+		]);
+		expect(element('[data-testid="model-show-all"]')).toBeDefined();
 	});
 
 	for (const section of ["favorites", "recents"] as const) {
@@ -355,15 +361,13 @@ if (process.env.THINKRAIL_MODEL_PICKER_DOM_CHILD !== "1") {
 
 	test("full names and IDs are exposed, and copying never selects a different model", async () => {
 		const picker = await mount();
-		for (const target of [element('[data-testid="model-selector"]'), row(current)]) {
-			expect(target.title).toContain(current.name);
-			expect(target.title).toContain(current.id);
-			expect(target.title).toContain("Configured API key");
-		}
+		expect(row(current).title).toContain(current.name);
+		expect(row(current).title).toContain(current.id);
+		expect(row(current).title).toContain("Configured API key");
 		const other = catalog[0] as WireModel;
-		expect(row(other).textContent).toContain(`${other.provider}/${other.id}`);
 		const copy = element('[data-testid="chat-copy"]', row(other));
 		expect(copy.getAttribute("aria-label")).toContain(other.id);
+		expect((await event(copy, "mousedown")).defaultPrevented).toBe(true);
 		await event(copy, "click");
 		expect(copy.getAttribute("data-copied")).toBe("true");
 		for (const key of ["Enter", " "]) {

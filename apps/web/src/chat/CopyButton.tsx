@@ -15,12 +15,14 @@ export function CopyButton({
 	getText,
 	label,
 	className,
+	onMouseDown,
 	onClick,
 	onKeyDown,
 }: {
 	getText: () => string;
 	label?: string;
 	className?: string | undefined;
+	onMouseDown?: MouseEventHandler<HTMLButtonElement>;
 	onClick?: MouseEventHandler<HTMLButtonElement>;
 	onKeyDown?: KeyboardEventHandler<HTMLButtonElement>;
 }) {
@@ -38,10 +40,10 @@ export function CopyButton({
 			data-hint-reveal
 			data-copied={copied || undefined}
 			label={accessibleLabel}
+			onMouseDown={onMouseDown}
 			onKeyDown={onKeyDown}
 			onClick={(event) => {
 				onClick?.(event);
-				if (event.defaultPrevented) return;
 				void (async () => {
 					if (!(await copyText(getText()))) return;
 					setCopied(true);

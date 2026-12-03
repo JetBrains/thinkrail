@@ -348,15 +348,14 @@ test("Settings and composer open on the current model and copy its full ID witho
 			.getByTestId("chat-copy");
 		for (const row of ["default-model-row", "review-model-row"]) {
 			const trigger = page.getByTestId(row).getByTestId("model-selector");
-			await expect(trigger).toHaveAttribute("title", new RegExp(current.id));
 			await trigger.click();
 			await expect(currentRow).toHaveAttribute("aria-selected", "true");
 			await expect(currentRow).toBeInViewport({ ratio: 1 });
 			await expect(currentRow).toHaveAccessibleName(new RegExp(current.id));
 			await copy.focus();
 			await copy.press("Enter");
-			await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(other.id);
 			await expect(copy).toHaveAttribute("data-copied", "true");
+			await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(other.id);
 			await expect(trigger).toHaveAttribute("data-open", "true");
 			expect(await readDefaults(page)).toMatchObject({ defaultModel: modelRef });
 			expect(
@@ -368,15 +367,14 @@ test("Settings and composer open on the current model and copy its full ID witho
 		await closeSettings(page);
 		await openFreshChat(page);
 		const trigger = page.getByTestId("model-selector").last();
-		await expect(trigger).toHaveAttribute("title", new RegExp(current.id));
 		await trigger.click();
 		await expect(currentRow).toHaveAttribute("aria-selected", "true");
 		await expect(currentRow).toBeInViewport({ ratio: 1 });
 		await copy.click();
-		await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(other.id);
+		await expect(page.locator("[cmdk-input]")).toBeFocused();
 		await expect(copy).toHaveAttribute("data-copied", "true");
+		await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(other.id);
 		await expect(trigger).toHaveAttribute("data-open", "true");
-		await expect(trigger).toHaveAttribute("title", new RegExp(current.id));
 		await page.keyboard.press("Escape");
 	} finally {
 		writeFileSync(MODELS_PATH, JSON.stringify({ providers: {} }));

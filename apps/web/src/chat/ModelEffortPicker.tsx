@@ -358,18 +358,31 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 		const [expansion, setExpansion] = useState<GroupExpansion>(() =>
 			initialGroupExpansion(null, []),
 		);
-		const currentSection =
-			current && models.some((model) => sameModel(model, current))
-				? preferences.favorites.some((model) => sameModel(model, current))
-					? "fav"
-					: preferences.recents.some((model) => sameModel(model, current))
-						? "recent"
-						: "all"
+		const listedCurrent =
+			current && !defaultOption?.active
+				? (models.find((model) => sameModel(model, current)) ?? null)
 				: null;
+		const shortlist = preferences.favorites.length > 0 || preferences.recents.length > 0;
+		const currentOutsideShortlist =
+			shortlist &&
+			listedCurrent !== null &&
+			!preferences.favorites.some((model) => sameModel(model, listedCurrent)) &&
+			!preferences.recents.some((model) => sameModel(model, listedCurrent));
+		const recents =
+			currentOutsideShortlist && listedCurrent
+				? [listedCurrent, ...preferences.recents]
+				: preferences.recents;
+		const currentSection = listedCurrent
+			? preferences.favorites.some((model) => sameModel(model, listedCurrent))
+				? "fav"
+				: recents.some((model) => sameModel(model, listedCurrent))
+					? "recent"
+					: "all"
+			: null;
 		const initialRow = defaultOption?.active
 			? DEFAULT_PAIR_ROW
-			: current && currentSection
-				? rowValue(currentSection, current)
+			: listedCurrent && currentSection
+				? rowValue(currentSection, listedCurrent)
 				: "";
 		useEffect(() => {
 			if (!list) return;
@@ -388,7 +401,6 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 
 		const openWith = (next: string) => {
 			setQuery(next);
-			setShowAll(next === "" && currentSection === "all" && !defaultOption?.active);
 			setExpansion(initialGroupExpansion(current, preferences.favorites));
 			setOpen(true);
 			onRefresh(false);
@@ -406,7 +418,6 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 		};
 
 		const providers = useMemo(() => groupByProvider(t, models).map((g) => g.provider), [t, models]);
-		const shortlist = preferences.favorites.length > 0 || preferences.recents.length > 0;
 		const folded = shortlist && !showAll && query.trim() === "";
 		const searching = query !== "";
 		const groups = pickerGroups(t, models, {
@@ -457,18 +468,18 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 					)}
 					<span className="flex min-w-0 flex-1 flex-col">
 						<span className="truncate">{model.name}</span>
-						<span className="sr-only">{`${model.provider}/${model.id}`}</span>
 						<RowMeta model={model} withProvider={!grouped} />
 					</span>
 					{isCurrent ? <Check className="mt-2 size-14 shrink-0 text-primary" /> : null}
 					<CopyButton
 						getText={() => model.id}
 						label={t("chat.modelPicker.copyModelId", { id: model.id })}
+						onMouseDown={(event) => event.preventDefault()}
 						onClick={(event) => event.stopPropagation()}
 						onKeyDown={(event) => {
 							if (event.key === "Enter" || event.key === " ") event.stopPropagation();
 						}}
-						className="mt-2 group-hover/row:opacity-100 group-data-[selected=true]/row:opacity-100"
+						className="mt-2 group-hover/row:opacity-100 group-data-[selected=true]/row:opacity-100 pointer-coarse:hidden pointer-coarse:group-data-[selected=true]/row:inline-flex"
 					/>
 					{preferences.supported ? (
 						<IconButton
@@ -541,7 +552,6 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 					ref={triggerRef}
 					data-testid="model-selector"
 					data-open={open}
-					title={pillModel ? modelDescription(t, pillModel) : undefined}
 					tabIndex={tabIndex}
 					onKeyDown={(event) => {
 						if (!isImeComposing(event.nativeEvent)) onTriggerKeyDown?.(event);
@@ -646,9 +656,9 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 									{preferences.favorites.map((m) => renderModel(m, "fav"))}
 								</CommandGroup>
 							) : null}
-							{preferences.recents.length > 0 ? (
+							{recents.length > 0 ? (
 								<CommandGroup heading={t("chat.modelPicker.recent")}>
-									{preferences.recents.map((m) => renderModel(m, "recent"))}
+									{recents.map((m) => renderModel(m, "recent"))}
 								</CommandGroup>
 							) : null}
 							{folded ? (
