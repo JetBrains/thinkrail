@@ -902,6 +902,7 @@ test("the diff's ORIGINAL (left) side is its own anchor space — base, never re
 		page.locator('[data-testid="editor-tab"][data-active="true"][data-kind="diff"]'),
 	).toContainText("README.md");
 	await page.getByTestId("view-toggle-code").click();
+	await page.getByTestId("diff-toggle-split").click();
 	const pinnedDiff = page.getByTestId("diff-view");
 	await expect(
 		pierreDeletionsSide(pinnedDiff).getByText("# sample-project", { exact: false }).last(),
