@@ -79,6 +79,8 @@ never quarantined. Where MDM or Defender blocks them anyway, the engine reports 
   - The file reaches `dest` only when size and SHA-256 match.
   - A network failure keeps the partial for the next attempt (`SPEECH_DOWNLOAD_FAILED`). A mismatch, or a
     body longer than pinned, deletes it (`SPEECH_CHECKSUM_MISMATCH`).
+  - Every exit releases the response stream and any opened file, including rejected HTTP statuses and
+    local failures, so a failed install does not keep downloading the artifact.
 - **Outcomes.**
   - Cancelling (`speech.cancelInstall`) discards staging and partials and returns to what the disk
     holds. A host shutdown (`stopSpeechInstall`) aborts with its own reason and keeps them, so the next
