@@ -1362,6 +1362,7 @@
 	"panels.projectTree.expandProject": "Expand project",
 	"panels.projectTree.keepActive": "Keep active",
 	"panels.projectTree.keepActiveLabel": "Keep {{name}} active",
+	"panels.projectTree.loadFailed": "Couldn't load workspaces",
 	"panels.projectTree.markRead": "Mark as read",
 	"panels.projectTree.markUnread": "Mark as unread",
 	"panels.projectTree.moveDown": "Move down",

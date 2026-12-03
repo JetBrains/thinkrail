@@ -240,7 +240,13 @@ treatment.
   hydrated at boot from `main.tsx`, best-effort writes, untrusted reads), a page reload — the rail
   looks the same after reloading (the shelf's disclosure is deliberately not persisted — collapsed is the
   right default). Rows whose persisted expansion outlives this client's fetched lists
-  (a fresh reload) fetch their missing `workspace.list` lazily; an already-fetched list is refreshed on
+  (a fresh reload) fetch their missing `workspace.list` lazily. Project navigation and attachment fetch
+  membership without diff statistics, so unrelated git scans cannot hide known rows. Concurrent rail
+  loads for one project share a request; a failure replaces the skeleton with an inline Retry and keeps
+  any already-loaded rows visible. Retry, explicit selection/expansion, or a new connection can retry a
+  failed read; an unrelated render cannot. Rail list failures and pending reads are scoped to the connection
+  generation, and old rail replies cannot reinstall rows or overwrite a newer read's state. An already-fetched
+  list is refreshed on
   an explicit expand gesture and by transport after a new welcome/reconnect generation, never refetched in
   a loop. The active workspace must
   also stay visible: when `ProjectTree` mounts with an active workspace, or the active workspace's derived
@@ -1805,6 +1811,11 @@ a project picker, the prompt hero, and the reused
   registered **`plan`** tabs (`PlanTab`) via the lazy **`PlanPane`** — the chat plan's **live review-map
   page**. Frontend-local placement stores only the `todo-plan` resolver kind + session identity, never inline
   plan content; another client can explicitly reopen the same host-owned page without inheriting placement.
+  The plan header's diff-stat badge reads `workspace.diffStats` only while a non-chat plan pane is
+  mounted, independently of project-list loading. It uses the shared workspace read lifecycle for file
+  invalidations and scopes the displayed result to the workspace, diff base, worktree path and connection
+  generation, so a late answer cannot label a different workspace or a reconnected host. A failed
+  statistics read hides the badge until a later successful read, rather than presenting an old total as current.
 
   **TODO list is a right-rail tool.** `LAYOUT_TOOLS` carries `"plan"`;
   `WorkspaceWorkbench.toolBodies.plan` renders the lazy **`PlanRailPane`** (new file,
@@ -1994,8 +2005,8 @@ a project picker, the prompt hero, and the reused
   owns) alongside the per-step ones; each
   row (`plan-commits-item`, `data-sha`) opens that commit's diff in the Changes panel via the same
   `openChanges({ sha })` the per-step commit chip uses. The chip self-hides while loading and when the
-  branch has no commits. The total diff comes from the workspace record's `diffStats`; each piece
-  hides when unknown. Between header and summary lives the **NEXT-ACTION banner** (`plan-next-action`,
+  branch has no commits. The total diff comes from the independent `workspace.diffStats` read described
+  above; each piece hides when unknown. Between header and summary lives the **NEXT-ACTION banner** (`plan-next-action`,
   `data-kind`) — the report's one "what now", rendering the FIRST matching state by urgency:
   `fix` (N steps carry changes_requested → **Show step** scrolls to the first flagged item, focuses its
   toggle (`preventScroll`, the scroll is already smooth) and auto-expands it via the `focusRequest` token — `{ id, tick }`, tick bumped per click and consumed

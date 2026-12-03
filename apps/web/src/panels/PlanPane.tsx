@@ -91,6 +91,7 @@ import {
 	useBranchStatus,
 } from "./useBranchStatus";
 import { useShipRunner } from "./useShipRunner";
+import { useWorkspaceDiffStats } from "./workspaceActions";
 
 function ChangeSetBlock({
 	item,
@@ -972,6 +973,7 @@ export default function PlanPane({
 	const requestToolView = useAppStore((s) => s.requestToolView);
 	const workspace = useAppStore((s) => selectWorkspaceById(s, workspaceId));
 	const chat = workspace !== null && isChatWorkspace(workspace);
+	const diffStats = useWorkspaceDiffStats(chat ? null : workspace);
 	const toolRegistry = useToolRegistry();
 	const glance = useAppStore((s): PlanGlance => {
 		const rt = s.sessions[sessionId];
@@ -1224,11 +1226,8 @@ export default function PlanPane({
 									reloadSignal={commitCount}
 									onOpenCommit={onOpenCommit}
 								/>
-								{workspace.diffStats ? (
-									<DiffStatBadge
-										added={workspace.diffStats.added}
-										removed={workspace.diffStats.removed}
-									/>
+								{diffStats ? (
+									<DiffStatBadge added={diffStats.added} removed={diffStats.removed} />
 								) : null}
 							</div>
 						) : null}
