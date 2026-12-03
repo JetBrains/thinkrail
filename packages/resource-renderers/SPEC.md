@@ -170,8 +170,14 @@ link and image in open previews and notebook cells. The reader's line-width pref
 value; the host persists them. Source diffs and `DiffWrapToggle` read `diffWrapLines` /
 `setDiffWrapLines` from that value: false by default, remembered by the host client, independent of ordinary
 file line-width settings. Toggling it keeps the reader's place: a non-virtualized source diff remembers its
-first visible line (by Pierre's `data-line-index`) while scrolling and scrolls that line back to the same
-offset once the new layout has settled; a virtualized diff relies on Pierre's own scroll fix. A preference object identity change re-renders the consumers. The phone class arrives the same way
+first visible line (by Pierre's `data-line-index`, searched in every code column and kept with its column, so
+an insertion in Split anchors on its own row rather than the next left-side context) while its scroll owner
+scrolls — the diff itself when it scrolls, else the nearest scrolling ancestor such as the stacked review's
+list, where only the section crossing the list's top edge anchors — and scrolls that line back to the same
+offset once the new layout has settled. It waits until the diff's height has held for two frames (a
+virtualized list measures the grown item asynchronously, and a scroll written before that is clamped to the
+stale height) and corrects for up to 30 frames until the line holds still, stopping at the first wheel,
+touch, pointer or key on the owner; a virtualized diff relies on Pierre's own scroll fix. A preference object identity change re-renders the consumers. The phone class arrives the same way
 through `ResourceEnvironmentProvider` (the registry's `ResourceEnvironment`, `{ mobile }`); only
 `ResourcePreview` reads it — panes resolve with their own viewport reading — so a viewport flip re-renders
 only the previews that must re-resolve their renderer. A subtree that belongs to one workspace and chat
@@ -998,7 +1004,9 @@ Enter, the arrows, Shift+arrows, Home/End, PgUp/PgDn, Tab and Esc stay locked. M
   an input handler (the WebKit crash guard). In split view the host carries `review-cursor-<side>` and the
   static `unsafeCSS` cancels the selection paint on the other column — Pierre otherwise paints both columns
   of a selected row, and h/l would change nothing visible. A line moves into view with the
-  virtualizer's `revealLine(line, side, "nearest")` when virtualized, else by adjusting the nearest
+  virtualizer's `revealLine(line, side, "nearest")` when virtualized — which keeps the rendered row's own
+  height in view (Pierre's line position includes the annotation row beneath it, so a tall card would push the
+  line out) and never scrolls past the row's start — else by adjusting the nearest
   scrolling ancestor directly (a row inside the mirrored scroller's transform would
   confuse `scrollIntoView`). The gutter `+` is `tabIndex=-1`: Enter does its job.
 - **Focus return.** `ReviewComposer` takes Shift+Mod+Enter as Send now (Mod+Enter Save draft, Esc cancel,

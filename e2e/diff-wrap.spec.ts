@@ -1,10 +1,11 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, type Locator, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { createWorkspaceViaDialog, openFixtureProject, revealWorkbenchTool } from "./fixtures/app";
 import { commitFile } from "./fixtures/git";
 import { E2E_DATA_DIR } from "./fixtures/paths";
 import { pierreLineLayout, pierreLines, selectPierreLine } from "./fixtures/pierre";
+import { E2eWire } from "./fixtures/wire";
 
 const LONG_LINE = `export const payload = "${"abcdefghij".repeat(60)}";`;
 
@@ -82,6 +83,90 @@ for (const lineCount of [3, 1_500]) {
 	});
 }
 
+async function expectWrapKeepsLine(page: Page, target: Locator, scroller: Locator) {
+	await expect(target).toBeAttached();
+	const owner = await scroller.elementHandle();
+	if (!owner) throw new Error("Missing scroll owner");
+	const offset = () =>
+		target.evaluate(
+			(line, root) => line.getBoundingClientRect().top - root.getBoundingClientRect().top,
+			owner,
+		);
+	await scroller.hover();
+	await page.mouse.wheel(0, 40);
+	await expect
+		.poll(async () => {
+			const delta = await offset();
+			await owner.evaluate((root, by) => {
+				root.scrollTop += by;
+			}, delta);
+			return Math.abs(delta);
+		})
+		.toBeLessThan(1);
+	await page.waitForTimeout(100);
+	const settled = await offset();
+	const toggle = page.getByTestId("diff-toggle-wrap");
+	for (const pressed of ["true", "false"]) {
+		await toggle.click();
+		await expect(toggle).toHaveAttribute("aria-pressed", pressed);
+		await expect.poll(async () => Math.abs((await offset()) - settled)).toBeLessThan(2);
+	}
+}
+
+const insertedBlock = (count: number) =>
+	Array.from({ length: count }, (_, index) =>
+		index % 3 === 0
+			? `export const added${index} = "${"y".repeat(400)}";`
+			: `export const added${index} = ${index};`,
+	);
+
+test("in Split, wrapping inside an inserted block keeps the inserted line it shows in place", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	const workspace = await createWorkspaceViaDialog(page);
+	const worktree = join(E2E_DATA_DIR, "worktrees", "sample-project", "workspace-1");
+	const head = Array.from({ length: 20 }, (_, index) => `export const head${index} = ${index};`);
+	const tail = Array.from({ length: 20 }, (_, index) => `export const tail${index} = ${index};`);
+	commitFile(worktree, "insert.ts", `${[...head, ...tail].join("\n")}\n`, "seed an insertion");
+	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
+	try {
+		await wire.request("workspace.setDiffBase", { id: workspace.id, ref: "HEAD" });
+	} finally {
+		wire.close();
+	}
+	writeFileSync(
+		join(worktree, "insert.ts"),
+		`${[...head, ...insertedBlock(240), ...tail].join("\n")}\n`,
+	);
+	await revealWorkbenchTool(page, "changes");
+	await page.getByTestId("change-item").filter({ hasText: "insert.ts" }).dblclick();
+	await page.getByTestId("diff-toggle-split").click();
+	const surface = page.getByTestId("diff-view");
+	await expectWrapKeepsLine(
+		page,
+		pierreLines(surface, "export const added151 = 151;").last(),
+		surface,
+	);
+});
+
+test("in the stacked review, wrapping keeps the line at the top of the list in place", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	await createWorkspaceViaDialog(page);
+	const worktree = join(E2E_DATA_DIR, "worktrees", "sample-project", "workspace-1");
+	writeFileSync(join(worktree, "stacked.ts"), `${insertedBlock(240).join("\n")}\n`);
+	await revealWorkbenchTool(page, "changes");
+	await page.getByTestId("change-item").filter({ hasText: "stacked.ts" }).click();
+	const section = page.locator('[data-testid="changes-section"][data-path="stacked.ts"]');
+	await expectWrapKeepsLine(
+		page,
+		pierreLines(section.getByTestId("diff-view"), "export const added121 = 121;").last(),
+		page.getByTestId("changes-review").getByTestId("virtuoso-scroller"),
+	);
+});
+
 test("toggling wrap mid-file keeps the first visible line where it was", async ({ page }) => {
 	await openFixtureProject(page);
 	await createWorkspaceViaDialog(page);
@@ -95,26 +180,5 @@ test("toggling wrap mid-file keeps the first visible line where it was", async (
 	await revealWorkbenchTool(page, "changes");
 	await page.getByTestId("change-item").filter({ hasText: "anchor.ts" }).dblclick();
 	const surface = page.getByTestId("diff-view");
-	const target = pierreLines(surface, "export const v200 = 200;").last();
-	await expect(target).toBeAttached();
-	const offset = () =>
-		target.evaluate((line) => {
-			const host = (line.getRootNode() as ShadowRoot).host;
-			const root = host.closest('[data-testid="diff-view"]');
-			if (!root) throw new Error("Missing diff scroller");
-			return line.getBoundingClientRect().top - root.getBoundingClientRect().top;
-		});
-	const before = await offset();
-	await surface.evaluate((root, delta) => {
-		root.scrollTop += delta;
-	}, before);
-	await expect.poll(offset).toBeLessThan(1);
-	await page.waitForTimeout(100);
-	const settled = await offset();
-	await page.getByTestId("diff-toggle-wrap").click();
-	await expect(page.getByTestId("diff-toggle-wrap")).toHaveAttribute("aria-pressed", "true");
-	await expect.poll(async () => Math.abs((await offset()) - settled)).toBeLessThan(2);
-	await page.getByTestId("diff-toggle-wrap").click();
-	await expect(page.getByTestId("diff-toggle-wrap")).toHaveAttribute("aria-pressed", "false");
-	await expect.poll(async () => Math.abs((await offset()) - settled)).toBeLessThan(2);
+	await expectWrapKeepsLine(page, pierreLines(surface, "export const v200 = 200;").last(), surface);
 });

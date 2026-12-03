@@ -30,6 +30,7 @@ import {
 	diffLineText,
 	snapDiffCursor,
 } from "./diffCursor";
+import { diffLineRow } from "./diffLineRow";
 import type { PierreVirtualizer } from "./pierreVirtualizer";
 
 export interface DiffCursorTarget {
@@ -54,20 +55,9 @@ function sameRange(left: SelectedLineRange | null, right: SelectedLineRange | nu
 	);
 }
 
-function rowElement(
-	host: HTMLElement,
-	layout: DiffCursorLayout,
-	cursor: DiffCursor,
-): Element | null {
+function rowElement(host: HTMLElement, cursor: DiffCursor): Element | null {
 	const root = host.querySelector(DIFFS_TAG_NAME)?.shadowRoot;
-	if (!root) return null;
-	const line = `[data-line="${cursor.line}"]`;
-	if (layout === "split") return root.querySelector(`[data-${cursor.side}] ${line}`);
-	return root.querySelector(
-		cursor.side === "deletions"
-			? `${line}[data-line-type="change-deletion"]`
-			: `${line}:not([data-line-type="change-deletion"])`,
-	);
+	return root ? diffLineRow(root, cursor.line, cursor.side) : null;
 }
 
 function scrollableAncestor(element: HTMLElement): HTMLElement | null {
@@ -174,7 +164,7 @@ export function useDiffCursor({
 			virtualizer.revealLine(next.line, next.side, "nearest");
 			return;
 		}
-		const row = rowElement(host, layout, next);
+		const row = rowElement(host, next);
 		if (row) revealNearest(row, host);
 	};
 

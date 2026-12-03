@@ -13,16 +13,14 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
+import { diffLineRow } from "./diffLineRow";
 
 type ConnectedInstance = Parameters<Virtualizer["connect"]>[1];
 
 const NEAREST_MARGIN_LINES = 3;
 
 interface LinePositioned {
-	getLinePosition(
-		lineNumber: number,
-		side?: AnnotationSide,
-	): { top: number; height?: number } | undefined;
+	getLinePosition(lineNumber: number, side?: AnnotationSide): { top: number } | undefined;
 }
 
 interface MetricsAware {
@@ -89,11 +87,16 @@ export class PierreVirtualizer extends Virtualizer {
 		} else {
 			const lineHeight = this.metrics?.lineHeight ?? 0;
 			const margin = lineHeight * NEAREST_MARGIN_LINES;
-			const bottom = top + (position.height || lineHeight) + margin;
+			const shadow = connected.container.shadowRoot;
+			const row = shadow ? diffLineRow(shadow, lineNumber, side ?? "additions") : null;
+			const bottom = top + (row?.getBoundingClientRect().height || lineHeight) + margin;
 			if (top - margin < root.scrollTop) {
 				this.scrollTo({ top: top - margin, behavior: "instant" });
 			} else if (bottom > root.scrollTop + root.clientHeight) {
-				this.scrollTo({ top: bottom - root.clientHeight, behavior: "instant" });
+				this.scrollTo({
+					top: Math.min(bottom - root.clientHeight, top - margin),
+					behavior: "instant",
+				});
 			}
 		}
 		return top >= root.scrollTop && top < root.scrollTop + root.clientHeight;
