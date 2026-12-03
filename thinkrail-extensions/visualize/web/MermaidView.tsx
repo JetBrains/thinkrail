@@ -1,6 +1,4 @@
-import { RiFullscreenLine as Maximize2 } from "@remixicon/react";
 import { useT } from "@thinkrail/locales/react";
-import { IconButton } from "@thinkrail/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@thinkrail/ui/dialog";
 import { fontsLoaded, resolveFont, watchFont } from "@thinkrail/ui/fonts";
 import { onThemeSwap } from "@thinkrail/ui/theme";
@@ -79,16 +77,8 @@ export function MermaidView({
 			<PanZoomView
 				svg={svg}
 				inline
-				actions={
-					<IconButton
-						icon={Maximize2}
-						label={t("visualize.mermaid.fullScreenLabel")}
-						tooltip={t("visualize.mermaid.fullScreen")}
-						variant="outline"
-						data-testid="mermaid-fullscreen"
-						onClick={() => setOpen(true)}
-					/>
-				}
+				{...(title ? { label: title } : {})}
+				onFullscreen={() => setOpen(true)}
 			/>
 			<Dialog open={open} onOpenChange={setOpen}>
 				<DialogContent

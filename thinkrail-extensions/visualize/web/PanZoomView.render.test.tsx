@@ -112,18 +112,13 @@ async function mount(inline: boolean, svg = SVG) {
 				<PanZoomView
 					svg={svg}
 					inline={inline}
-					actions={
-						inline ? (
-							<button
-								type="button"
-								onClick={() => {
+					{...(inline
+						? {
+								onFullscreen: () => {
 									opened += 1;
-								}}
-							>
-								Open diagram
-							</button>
-						) : null
-					}
+								},
+							}
+						: {})}
 				/>
 			</TooltipProvider>,
 		),
@@ -161,6 +156,14 @@ function geometry(viewport: HTMLElement, width: number, height: number) {
 	return size;
 }
 
+async function clip(viewport: HTMLElement, width: number, height: number) {
+	const size = geometry(viewport, width, height);
+	await act(async () => {
+		for (const observer of observers) observer.resize();
+	});
+	return size;
+}
+
 test.each([
 	["inline", true],
 	["fullscreen", false],
@@ -168,6 +171,13 @@ test.each([
 	const view = await mount(inline);
 	expect(observers.size).toBe(inline ? 1 : 0);
 	expect(view.viewport.querySelector("svg text")?.textContent).toBe("Diagram");
+	if (inline) {
+		expect(view.container.querySelector('[data-testid="mermaid-zoom-level"]')).toBeNull();
+		await view.click("mermaid-fullscreen");
+		expect(view.opened()).toBe(1);
+		await clip(view.viewport, 500, 600);
+		expect(view.viewport.getAttribute("data-clipped")).toBe("true");
+	}
 	expect(view.element("mermaid-zoom-level").textContent).toBe("100%");
 	await view.click("mermaid-zoom-in");
 	expect(view.element("mermaid-zoom-level").textContent).toBe("125%");
@@ -181,39 +191,30 @@ test.each([
 	expect(view.element("mermaid-zoom-level").textContent).toBe("100%");
 	expect([view.viewport.scrollLeft, view.viewport.scrollTop]).toEqual([0, 0]);
 	if (inline) {
-		const action = [...view.container.querySelectorAll("button")].find(
-			(button) => button.textContent === "Open diagram",
-		);
-		if (!action) throw new Error("Missing diagram action");
-		await act(async () => {
-			action.dispatchEvent(event("click", { button: 0 }));
-		});
-		expect(view.opened()).toBe(1);
+		await view.click("mermaid-fullscreen");
+		expect(view.opened()).toBe(2);
 	}
 });
 
-test("inline wheel scrolling is unclaimed while modifier zoom and pinch stay local", async () => {
-	const view = await mount(true);
+test.each([
+	["inline", true],
+	["fullscreen", false],
+])("%s wheel, modifier wheel and pinch ownership", async (_mode, inline) => {
+	const view = await mount(inline);
+	if (inline) await clip(view.viewport, 500, 600);
 	const wheel = event("wheel", { deltaY: -100, ctrlKey: false, metaKey: false });
-	await act(async () => {
-		view.viewport.dispatchEvent(wheel);
-	});
-	expect(wheel.defaultPrevented).toBe(false);
-	expect(view.element("mermaid-zoom-level").textContent).toBe("100%");
 	const zoom = event("wheel", { deltaY: -100, ctrlKey: true, metaKey: false });
-	await act(async () => {
-		view.viewport.dispatchEvent(zoom);
-	});
-	expect(zoom.defaultPrevented).toBe(true);
-	expect(view.element("mermaid-zoom-level").textContent).toBe("110%");
 	const start = event("gesturestart");
 	const change = event("gesturechange", { scale: 2 });
 	const end = event("gestureend");
 	await act(async () => {
-		for (const value of [start, change, end]) view.viewport.dispatchEvent(value);
+		for (const value of [wheel, zoom, start, change, end]) view.viewport.dispatchEvent(value);
 	});
-	expect([start, change, end].map((value) => value.defaultPrevented)).toEqual([true, true, true]);
-	expect(view.element("mermaid-zoom-level").textContent).toBe("220%");
+	expect(wheel.defaultPrevented).toBe(false);
+	expect([zoom, start, change, end].map((value) => value.defaultPrevented)).toEqual(
+		inline ? [false, false, false, false] : [true, true, true, true],
+	);
+	expect(view.element("mermaid-zoom-level").textContent).toBe(inline ? "100%" : "220%");
 	await act(async () => root?.unmount());
 	root = undefined;
 	const removedWheel = event("wheel", { deltaY: -100, ctrlKey: true });
@@ -225,7 +226,7 @@ test("inline wheel scrolling is unclaimed while modifier zoom and pinch stay loc
 
 test("inline mouse drag pans until capture ends and leaves touch/right-button gestures alone", async () => {
 	const view = await mount(true);
-	geometry(view.viewport, 500, 600);
+	await clip(view.viewport, 500, 600);
 	let captured: number | undefined;
 	view.viewport.scrollLeft = 0;
 	view.viewport.scrollTop = 0;
@@ -250,12 +251,14 @@ test("inline mouse drag pans until capture ends and leaves touch/right-button ge
 			);
 		});
 	};
+	expect(view.viewport.className).toContain("mask-b-from-80%");
 	await send("pointerdown", 200, 180);
 	expect(captured).toBe(1);
 	await send("pointermove", 120, 100);
 	expect([view.viewport.scrollLeft, view.viewport.scrollTop]).toEqual([80, 80]);
 	await send("pointermove", -800, -820);
 	expect([view.viewport.scrollLeft, view.viewport.scrollTop]).toEqual([300, 480]);
+	expect(view.viewport.className).not.toContain("mask-b-from-80%");
 	await send("pointermove", 120, 100);
 	await send("lostpointercapture", 120, 100);
 	await send("pointermove", 20, 0);
@@ -280,7 +283,7 @@ test.each([
 			inline,
 			`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><a ${href}="https://example.com" target="_blank"><g><text id="label">Docs</text></g></a><text id="background">Diagram</text></svg>`,
 		);
-		geometry(view.viewport, 500, 600);
+		await clip(view.viewport, 500, 600);
 		view.viewport.scrollLeft = 40;
 		view.viewport.scrollTop = 50;
 		const captures: number[] = [];
@@ -328,7 +331,7 @@ test.each([
 
 test("inline pan is clamped to the rendered drawing after zoom and resize", async () => {
 	const view = await mount(true);
-	const size = geometry(view.viewport, 500, 600);
+	const size = await clip(view.viewport, 500, 600);
 	expect(observers.size).toBe(1);
 	const observer = [...observers][0];
 	if (!observer) throw new Error("Missing size observer");

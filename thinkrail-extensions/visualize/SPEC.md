@@ -93,13 +93,17 @@ mermaid's default config, scaled down to the available width by CSS — so a con
 it; with mermaid's default (`width="100%"`) a diagram has no intrinsic width and never grows. Its inline
 viewport caps that natural height at `min(60vh, 480px)`: small drawings keep their natural height. The
 shared `PanZoomView` transforms only the outer SVG for inline zoom, leaving its unzoomed layout height
-alone, so zoom never grows the viewport or shifts the prose below it. A compact toolbar below the drawing
-owns zoom/reset and the fullscreen action without covering diagram labels. Mouse drag pans the clipped
-viewport within the rendered SVG's bounds, clamping the current pan after zoom or a viewport/drawing
-resize so zooming out cannot leave a blank canvas. CSS owns the viewport height; measurement only bounds
-pan. SVG links and their descendants keep native activation in both inline and fullscreen views;
+alone, so zoom never grows the viewport or shifts the prose below it. Only a clipped (or already zoomed)
+drawing gets a compact toolbar below it, owning zoom/reset and the fullscreen action without covering
+diagram labels; a drawing that fits keeps the single corner fullscreen button and stays selectable, with no
+grab cursor. Hidden content below the viewport fades out at its bottom edge until the pan reaches the end,
+so a clipped drawing never reads as finished. Mouse drag pans the clipped viewport within the rendered
+SVG's bounds, clamping the current pan after zoom or a viewport/drawing resize so zooming out cannot leave
+a blank canvas. CSS owns the viewport height; measurement only bounds pan and decides the toolbar and
+fade. SVG links and their descendants keep native activation in both inline and fullscreen views;
 pressing them never starts a pan or captures the pointer. Ordinary wheel and touch scrolling continue
-on the surrounding page. Modifier-wheel zoom and WebKit pinch belong to the diagram, as in fullscreen.
+on the surrounding page, and inline the diagram claims neither modifier-wheel zoom nor WebKit pinch:
+those stay with the page (desktop page zoom, iOS pinch) and belong to the diagram only in fullscreen.
 The fullscreen canvas retains its own scrollable pan/zoom state and available width. All callers
 (Markdown fences, diagram and comparison cards) use this same inline behavior, without an app-level
 setting. It derives

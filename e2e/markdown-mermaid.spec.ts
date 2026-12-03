@@ -22,14 +22,9 @@ test("renders mermaid fences as diagrams in the rendered markdown view", async (
 	expect(naturalHeight).toBeGreaterThan(0);
 	expect(naturalHeight).toBeLessThan(480);
 	expect((await inlineViewport.boundingBox())?.height).toBeCloseTo(naturalHeight, 0);
-	await preview.getByTestId("mermaid-zoom-in").focus();
-	await preview.getByTestId("mermaid-zoom-in").press("Enter");
-	await expect(preview.getByTestId("mermaid-zoom-level")).toHaveText("125%");
-	await expect
-		.poll(async () => (await inlineViewport.locator("svg").boundingBox())?.height ?? 0)
-		.toBeGreaterThan(naturalHeight * 1.2);
-	expect((await inlineViewport.boundingBox())?.height).toBeCloseTo(naturalHeight, 0);
-	await preview.getByTestId("mermaid-zoom-reset").click();
+	await expect(inlineViewport).toHaveAttribute("data-clipped", "false");
+	await expect(preview.getByTestId("mermaid-zoom-in")).toHaveCount(0);
+	await expect(preview.getByTestId("mermaid-fullscreen")).toBeVisible();
 	const error = preview.getByTestId("mermaid-error");
 	await expect(error).toHaveCount(1);
 	await expect(error).toContainText("broken");
@@ -57,7 +52,7 @@ test("renders mermaid fences as diagrams in the rendered markdown view", async (
 	expect(gestureClaimed).toEqual([false, false, false]);
 	await page.keyboard.press("Escape");
 	await expect(dialog).toHaveCount(0);
-	await expect(preview.getByTestId("mermaid-zoom-level")).toHaveText("100%");
+	await expect(preview.getByTestId("mermaid-zoom-level")).toHaveCount(0);
 
 	await page.getByTestId("view-toggle-code").click();
 	await expect(page.getByTestId("editor-pane")).toContainText("flowchart TD; Start --> Finish");
@@ -87,6 +82,7 @@ test("a tall Markdown diagram stays bounded while zooming and panning, and wheel
 	await expect(viewport.locator("svg")).toBeVisible({ timeout: 20_000 });
 	await expect.poll(async () => (await viewport.boundingBox())?.height ?? 0).toBeCloseTo(480, 0);
 	expect((await viewport.locator("svg").boundingBox())?.height ?? 0).toBeGreaterThan(1000);
+	await expect(viewport).toHaveAttribute("data-clipped", "true");
 	await preview.getByTestId("mermaid-zoom-in").click();
 	await preview.getByTestId("mermaid-zoom-in").click();
 	await expect(preview.getByTestId("mermaid-zoom-level")).toHaveText("156%");

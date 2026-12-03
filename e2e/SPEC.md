@@ -886,8 +886,9 @@ and exercises composer replacement, paste and a `custom()` command that catches
 `EXTENSION_UI_UNSUPPORTED`, asks through the supported input dialog, and writes the answer into its
 composer. Cancelling that fallback leaves a draft typed while the dialog was open untouched; these
 commands make no provider request. Markdown Mermaid coverage (`markdown-mermaid.spec.ts`) also
-pins a small diagram's natural height, the tall-diagram cap at two window heights, zoom/pan inside that
-fixed viewport, ordinary wheel scrolling of the surrounding Markdown, and the retained fullscreen path.
+pins a small diagram's natural height with only its corner fullscreen button, the tall-diagram cap at two
+window heights with its toolbar, zoom/pan inside that fixed viewport, ordinary wheel scrolling of the
+surrounding Markdown, and the retained fullscreen path.
 Extension on/off coverage (`extensions-settings.spec.ts`) drives the
 real Settings → Extensions & skills switch of every shipped extension (`visualize`, `ask-user-question`,
 `web-access`, and the web-only `hint-mode` row the host catalog lacks) through `settings.update`, proves it
