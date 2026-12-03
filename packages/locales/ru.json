@@ -5761,6 +5761,7 @@
 	"viewer.code.line": "Строка {{line}}",
 	"viewer.code.lines": "Строки {{start}}–{{end}}",
 	"viewer.code.noDifferences": "Различий между сторонами нет.",
+	"viewer.code.wrapLines": "Переносить строки",
 	"viewer.composer.fileChanged": "Файл изменился — выберите его снова.",
 	"viewer.csv.emptyTable": "Пустая таблица",
 	"viewer.cursor.at": "{{place}}: {{text}}",

@@ -293,6 +293,93 @@ test("a virtualized diff scrolls the cursor's line into view as it jumps between
 	await expect(cursorRow(diff, "additions", 1)).toBeInViewport();
 });
 
+test("a virtualized diff keeps the cursor's line in view when a draft taller than the pane hangs under it", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	const workspace = await createWorkspaceViaDialog(page);
+	const lines = Array.from({ length: 1_500 }, (_, index) => `tall line ${index + 1}`);
+	const changed = lines.map((line, index) => (index === 1 ? `${line} edited` : line));
+	await commitAndModify(
+		page,
+		workspace.id,
+		"TALL.txt",
+		`${lines.join("\n")}\n`,
+		`${changed.join("\n")}\n`,
+	);
+	await revealWorkbenchTool(page, "changes");
+	await page.getByTestId("change-item").filter({ hasText: "TALL.txt" }).dblclick();
+	await page.getByTestId("diff-toggle-split").click();
+	const diff = page.getByTestId("diff-view");
+	await expect(diff.getByText("tall line 2 edited").last()).toBeVisible();
+	await page.locator('[data-testid="editor-tab"][data-active="true"]').click();
+	const cursor = cursorProxy(diff);
+	await tabTo(page, cursor);
+	await expect(cursorRow(diff, "additions", 2)).toHaveCount(1);
+	await page.keyboard.press("Enter");
+	await expect(page.getByTestId("review-composer-input")).toBeFocused();
+	await page
+		.getByTestId("review-composer-input")
+		.fill(Array.from({ length: 80 }, (_, index) => `draft note ${index + 1}`).join("\n"));
+	await page.getByTestId("review-composer-save").click();
+	const card = diff.getByTestId("review-thread-card");
+	await expect(card).toBeVisible();
+	const [cardHeight, paneHeight] = await Promise.all([
+		card.evaluate((node) => node.getBoundingClientRect().height),
+		diff.evaluate((node) => node.clientHeight),
+	]);
+	expect(cardHeight).toBeGreaterThan(paneHeight);
+
+	await tabTo(page, cursor);
+	await page.keyboard.press("Home");
+	await page.keyboard.press("j");
+	await expect(cursorRow(diff, "additions", 2)).toBeInViewport();
+});
+
+test("with wrapping on, j onto a line taller than the pane keeps the line's start in view", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	const workspace = await createWorkspaceViaDialog(page);
+	const lines = Array.from({ length: 300 }, (_, index) => `short line ${index + 1}`);
+	const changed = lines.map((line, index) =>
+		index === 149 ? `long line ${"x".repeat(10_000)}` : line,
+	);
+	await commitAndModify(
+		page,
+		workspace.id,
+		"WIDE.txt",
+		`${lines.join("\n")}\n`,
+		`${changed.join("\n")}\n`,
+	);
+	await revealWorkbenchTool(page, "changes");
+	await page.getByTestId("change-item").filter({ hasText: "WIDE.txt" }).dblclick();
+	await page.getByTestId("diff-toggle-split").click();
+	await page.getByTestId("diff-toggle-wrap").click();
+	await expect(page.getByTestId("diff-toggle-wrap")).toHaveAttribute("aria-pressed", "true");
+	const diff = page.getByTestId("diff-view");
+	await expect(diff.getByText("short line 149").last()).toBeVisible();
+	await page.locator('[data-testid="editor-tab"][data-active="true"]').click();
+	await tabTo(page, cursorProxy(diff));
+	await expect(cursorRow(diff, "additions", 150)).toHaveCount(1);
+	await page.keyboard.press("k");
+	await expect(cursorRow(diff, "additions", 149)).toHaveCount(1);
+	await page.keyboard.press("j");
+	await expect(cursorRow(diff, "additions", 150)).toHaveCount(1);
+	const row = cursorRow(diff, "additions", 150);
+	const pane = await diff.elementHandle();
+	const placement = () =>
+		row.evaluate((element, pane) => {
+			const box = (pane as HTMLElement).getBoundingClientRect();
+			const rect = element.getBoundingClientRect();
+			return {
+				tall: rect.height > box.height,
+				startVisible: rect.top >= box.top - 1 && rect.top < box.bottom,
+			};
+		}, pane);
+	await expect.poll(placement).toEqual({ tall: true, startVisible: true });
+});
+
 test("Delete and Send keep focus on the card's line, and Shift+Mod+Enter sends at once", async ({
 	page,
 }) => {
