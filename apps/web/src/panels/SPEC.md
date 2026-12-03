@@ -259,8 +259,22 @@ treatment.
   *on top of* the persisted baseline (a persisted collapse never hides the active workspace). A manual collapse
   remains respected while the owning project is unchanged; ordinary `workspace.updated` snapshots and
   same-project workspace switches do not force it open again. Navigation restore is neutral: a reload
-  re-selects the routed project without touching expansion (the persisted state *is* the view). Workspace
-  creation expands its project
+  re-selects the routed project without touching expansion (the persisted state *is* the view).
+
+  **Section collapse is the same per-browser view state at a coarser grain**
+  (`store.collapsedPanelSections`, `PanelSectionId` `chats`/`projects`): the two top-level headers are
+  disclosure headers (chevron + a collapsed-only plain count; the `+` action stays available and never
+  toggles), persisted by `panels/panelSectionCollapse` — native stable preferences first, host-qualified
+  localStorage fallback, because the desktop host's port-0 origin changes every launch. A section never
+  hides the active workspace: activating a chat reveals Chats and activating a repo workspace reveals
+  Projects (a chat's `projectId` is the container, so the Projects reveal is gated on a non-chat active
+  workspace); `selectProject`'s reveal gesture expands Projects in the same atomic write, while a
+  project-home reload stays expansion-neutral. This visibility rule is deliberately coarser than
+  project-row expansion: a same-project workspace switch reveals the Projects section but still does not
+  force a collapsed project row open. A manual collapse stays respected while nothing navigates into the
+  section.
+
+  Workspace creation expands its project
   explicitly. Selecting or creating a workspace also selects its owning project, keeping project-home and
   active-workspace context coherent even when the create dialog's project picker targets another project.
   **Opening a project lands on that project's Welcome** — deliberately **no auto-enter** into any

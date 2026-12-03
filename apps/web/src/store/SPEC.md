@@ -122,7 +122,7 @@ roster's catalog reads ([[submodule-web-panels]]).
   non-rail gestures) with **`toggleProjectExpanded(projectId)`** (the chevron), **`expandProject(projectId)`**
   (idempotent reveal: workspace creation / worktree attach / the active-workspace visibility rule), and
   `selectProject`'s **`{ reveal: true }`** option — the user-gesture variant that enters a project's home and
-  expands its row in one write (rail row click, Welcome-screen open adoption); navigation restore and the
+  expands its row and the Projects section in one write (rail row click, Welcome-screen open adoption); navigation restore and the
   workspace-removal fallback call it bare, staying expansion-neutral. Project-snapshot installs prune
   expansion to the open rail (a closed project's entry drops; identity-stable when unchanged).
   **`hydrateExpandedProjects(projectIds)`** seeds the set at boot from the `panels/projectExpansion`
