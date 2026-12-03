@@ -97,8 +97,12 @@ one pull request by number in any state, as `PullRequestSummary` rows. Not keyed
   is the cacheable bit surfaced, so a host that *persists* the answer can tell "the provider says there is
   no review" from "the provider did not answer" and keep its last-known snapshot through a `gh` outage;
   `forgetOpenBranchReview(cwd)`; plus the read primitives the `pr` action module reuses —
-  `providerFromRemoteUrl`, `githubSlug` (owner/repo of a GitHub remote URL, shared with `pr`), `reviewNumber`, and `runProviderCommand` (the bounded prompt-disabled CLI runner;
-  it returns stderr as `err` so a refused mutation can say why).
+  `providerFromRemoteUrl`, `githubSlug` (owner/repo of a GitHub remote URL, shared with `pr`), `gitlabProject` (the
+  possibly nested group/project path of a GitLab remote URL, for `pr`'s new-MR page), `reviewNumber`, and `runProviderCommand` (the bounded prompt-disabled CLI runner;
+  it returns stderr as `err` so a refused mutation can say why). `githubSlug` and `gitlabProject` read the
+  repository path the way `providerFromRemoteUrl` reads the host (URL form with any port or casing, else
+  scp form), so every remote classified as a forge yields its repository; a regex over the raw string once
+  turned a port into a group (`gitlab.com:22/g/p` → `22/g/p`) and missed an uppercase host (#1114, #1583).
 - **Successful answers are cached per `(worktree, branch)` for 60 seconds from settlement and lookups are
   single-flighted.** A syntactically valid empty provider response is a successful `null` and is cached —
   "no PR" is the common case and the expensive one to re-derive. A provider-CLI failure, failed mandatory

@@ -3,7 +3,13 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import type { TodoPlan } from "@thinkrail/contracts";
-import { findBranchReviewOutcome, forgetOpenBranchReview, githubSlug } from "../branch-review";
+import {
+	findBranchReviewOutcome,
+	forgetOpenBranchReview,
+	githubSlug,
+	gitlabProject,
+	providerFromRemoteUrl,
+} from "../branch-review";
 import {
 	compareQuickPullUrl,
 	ghPrFlow,
@@ -124,6 +130,29 @@ describe("githubSlug", () => {
 		["/tmp/some/bare/repo.git", null],
 	])("%s → %p", (url, slug) => {
 		expect(githubSlug(url)).toBe(slug);
+	});
+});
+
+describe("gitlabProject", () => {
+	test.each([
+		["https://gitlab.com/acme/widgets.git", "acme/widgets"],
+		["https://gitlab.com/acme/tools/widgets", "acme/tools/widgets"],
+		["git@gitlab.com:acme/tools/widgets.git", "acme/tools/widgets"],
+		["ssh://git@gitlab.com/acme/widgets.git", "acme/widgets"],
+		["ssh://git@gitlab.com:22/acme/widgets.git", "acme/widgets"],
+		["https://gitlab.com:443/acme/tools/widgets.git", "acme/tools/widgets"],
+		["https://GitLab.com/acme/widgets", "acme/widgets"],
+		["git@GITLAB.COM:acme/widgets.git", "acme/widgets"],
+		["https://user:tok@gitlab.com/acme/widgets/", "acme/widgets"],
+		["https://gitlab.com/acme/widgets.git/", "acme/widgets"],
+		["https://gitlab.com/acme", null],
+		["https://github.com/acme/widgets.git", null],
+		["https://notgitlab.com/acme/widgets.git", null],
+		["git@gitlab.internal:acme/widgets.git", null],
+		["/tmp/some/bare/repo.git", null],
+	])("%s → %p", (url, project) => {
+		expect(gitlabProject(url)).toBe(project);
+		if (project !== null) expect(providerFromRemoteUrl(url)).toBe("gitlab");
 	});
 });
 
