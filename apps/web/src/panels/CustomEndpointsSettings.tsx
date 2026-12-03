@@ -56,6 +56,7 @@ import {
 	newEndpointDraft,
 	probeFailureText,
 	probeTarget,
+	withBaseUrl,
 } from "./customEndpointDraft";
 import {
 	isContextWindowText,
@@ -356,7 +357,9 @@ function EndpointDialog({
 							disabled={busy}
 							spellCheck={false}
 							placeholder={t("settings.customEndpoints.urlPlaceholder")}
-							onChange={(event) => setDraft({ ...draft, baseUrl: event.currentTarget.value })}
+							onChange={(event) =>
+								setDraft(withBaseUrl(draft, event.currentTarget.value, apiSupported))
+							}
 						/>
 						{addressMoved(draft) ? (
 							<p
@@ -407,11 +410,10 @@ function EndpointDialog({
 									onClick={() => setDraft({ ...draft, api: "openai-responses" })}
 								/>
 							</div>
+							<p className="mt-4 tr-text-metadata text-text-muted">
+								{t("settings.customEndpoints.apiHint")}
+							</p>
 						</fieldset>
-					) : draft.api === "openai-responses" ? (
-						<p role="status" className="tr-text-metadata text-feedback-warning">
-							{t("settings.customEndpoints.apiUnavailable")}
-						</p>
 					) : null}
 					<Field label={t("settings.customEndpoints.apiKey")} htmlFor={`${id}-key`}>
 						<div className="flex items-center gap-8">

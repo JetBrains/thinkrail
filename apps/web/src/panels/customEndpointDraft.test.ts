@@ -11,6 +11,7 @@ import {
 	mergeProbe,
 	newEndpointDraft,
 	probeTarget,
+	withBaseUrl,
 } from "./customEndpointDraft";
 
 function model(id: string, patch: Partial<CustomEndpointModel> = {}): CustomEndpointModel {
@@ -228,4 +229,15 @@ test("a re-detect keeps a chat-template thinking fact the server stopped reporti
 	expect(merged.models[0]).toMatchObject({ chatTemplateThinking: true, contextWindow: 16_384 });
 	expect(draftParams(merged).models[0]?.chatTemplateThinking).toBe(true);
 	expect(addManualModel(merged, "new").models.at(-1)?.chatTemplateThinking).toBeNull();
+});
+
+test("an address ending in /responses picks the Responses API only where the host can save it", () => {
+	const draft = newEndpointDraft();
+	for (const url of ["https://gw.example/v1/responses", "https://gw.example/v1/responses/ "]) {
+		expect(withBaseUrl(draft, url).api).toBe("openai-responses");
+	}
+	expect(withBaseUrl(draft, "https://gw.example/v1").api).toBe(draft.api);
+	expect(withBaseUrl(draft, "https://gw.example/v1/responses", false).api).toBe(draft.api);
+	const responses = withBaseUrl(draft, "https://gw.example/v1/responses");
+	expect(withBaseUrl(responses, "https://gw.example/v1").api).toBe("openai-responses");
 });

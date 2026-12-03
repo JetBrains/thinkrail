@@ -126,9 +126,9 @@ test("a Responses gateway keeps its API through editing and sends declared image
 		"aria-pressed",
 		"true",
 	);
-	await responses.click();
 	await dialog.getByTestId("custom-endpoints-name").fill("Responses gateway");
 	await dialog.getByTestId("custom-endpoints-url").fill(`${origin}/v1/responses`);
+	await expect(responses).toHaveAttribute("aria-pressed", "true");
 	await dialog.getByTestId("custom-endpoints-key").fill(KEY);
 	await dialog.getByTestId("custom-endpoints-detect").click();
 	await expect(dialog.getByTestId("custom-endpoints-status")).toHaveAttribute("data-tone", "ok");

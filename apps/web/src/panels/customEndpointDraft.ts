@@ -69,6 +69,18 @@ export function applyPreset(
 	};
 }
 
+const RESPONSES_PATH = /\/responses\/?$/;
+
+export function withBaseUrl(
+	draft: EndpointDraft,
+	baseUrl: string,
+	apiSupported = true,
+): EndpointDraft {
+	return apiSupported && RESPONSES_PATH.test(baseUrl.trim())
+		? { ...draft, baseUrl, api: "openai-responses" }
+		: { ...draft, baseUrl };
+}
+
 export function addManualModel(draft: EndpointDraft, rawId: string): EndpointDraft {
 	const id = rawId.trim();
 	if (!id || draft.models.some((model) => model.id === id)) return draft;

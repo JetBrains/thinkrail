@@ -435,7 +435,7 @@ test("the projects folder and open_project are pinned to v136", () => {
 });
 
 test("the automatic review fix-rounds setting is pinned to v137", () => {
-	expect(PROTOCOL_VERSION).toBe(137);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(137);
 	expect(REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION).toBe(137);
 });
 
@@ -656,6 +656,10 @@ test("custom server models take a targeted context window from v116, outside the
 
 test("custom server API selection is gated independently from the original endpoint editor", () => {
 	expect(CUSTOM_ENDPOINT_API_PROTOCOL_VERSION).toBe(138);
+	expect(PROTOCOL_VERSION).toBe(138);
+	expect(CUSTOM_ENDPOINT_API_PROTOCOL_VERSION).toBeGreaterThan(
+		REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION,
+	);
 	expect(CUSTOM_ENDPOINT_API_PROTOCOL_VERSION).toBeGreaterThan(CUSTOM_ENDPOINTS_PROTOCOL_VERSION);
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(CUSTOM_ENDPOINT_API_PROTOCOL_VERSION);
 });
