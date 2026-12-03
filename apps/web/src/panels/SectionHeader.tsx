@@ -24,6 +24,7 @@ export function SectionHeader({
 		<header className="flex h-panel-row items-center justify-between pr-4 pl-8">
 			<button
 				type="button"
+				tabIndex={0}
 				aria-expanded={!collapsed}
 				data-testid={`${testId}-toggle`}
 				data-expanded={!collapsed}

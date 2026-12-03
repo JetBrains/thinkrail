@@ -99,3 +99,28 @@ test("switching between chats never re-expands a collapsed Projects section", as
 	await expect(page.getByTestId("project-group")).toHaveCount(0);
 	await expect(page.getByTestId("chats-section-toggle")).toHaveAttribute("data-expanded", "true");
 });
+
+test("Tab reaches the disclosure headers and Enter toggles them (WebKit skips buttons without a tab stop)", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	const chatsToggle = page.getByTestId("chats-section-toggle");
+	await expect(chatsToggle).toHaveAttribute("data-expanded", "true");
+
+	await page.evaluate(() => {
+		if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+	});
+	let reached = false;
+	for (let i = 0; i < 60 && !reached; i++) {
+		await page.keyboard.press("Tab");
+		reached = await page.evaluate(
+			() => document.activeElement?.getAttribute("data-testid") === "chats-section-toggle",
+		);
+	}
+	expect(reached).toBe(true);
+
+	await page.keyboard.press("Enter");
+	await expect(chatsToggle).toHaveAttribute("data-expanded", "false");
+	await page.keyboard.press("Enter");
+	await expect(chatsToggle).toHaveAttribute("data-expanded", "true");
+});
