@@ -233,8 +233,10 @@ export function ProjectTree({
 		if (activeIsChat) useAppStore.getState().expandPanelSection("chats");
 	}, [activeIsChat, activeWorkspaceId]);
 	useEffect(() => {
-		if (activeProjectId) useAppStore.getState().expandPanelSection("projects");
-	}, [activeProjectId, activeWorkspaceId]);
+		if (activeProjectId && !activeIsChat) {
+			useAppStore.getState().expandPanelSection("projects");
+		}
+	}, [activeProjectId, activeWorkspaceId, activeIsChat]);
 
 	const partitionState = {
 		workspaces,

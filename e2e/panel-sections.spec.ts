@@ -79,3 +79,23 @@ test("a collapsed Projects section stays collapsed across a project-home reload;
 	);
 	await expect(defaultWorkspaceRow(page)).toHaveAttribute("data-active", "true");
 });
+
+test("switching between chats never re-expands a collapsed Projects section", async ({ page }) => {
+	await openFixtureProject(page);
+	await page.getByTestId("add-chat").click();
+	await expect(page.getByTestId("chat-item")).toHaveCount(1);
+	await page.getByTestId("add-chat").click();
+	await expect(page.getByTestId("chat-item")).toHaveCount(2);
+
+	await page.getByTestId("projects-section-toggle").click();
+	await expect(page.getByTestId("project-group")).toHaveCount(0);
+
+	await page.getByTestId("chat-item").nth(1).click();
+	await expect(page.getByTestId("chat-item").nth(1)).toHaveAttribute("data-active", "true");
+	await expect(page.getByTestId("projects-section-toggle")).toHaveAttribute(
+		"data-expanded",
+		"false",
+	);
+	await expect(page.getByTestId("project-group")).toHaveCount(0);
+	await expect(page.getByTestId("chats-section-toggle")).toHaveAttribute("data-expanded", "true");
+});
