@@ -406,7 +406,7 @@ restart and toggle-reload regressions on upgrades.
   Prefer public discovery/parsing APIs when they meet those needs; retain parity coverage in history,
   template and composer tests until then.
 - **Disk session state cache** — [[submodule-server-agent]], `diskSessionCache.ts` and
-  `sessionState.ts`. Pi 1.6.0's public `SessionManager.open` still reads and parses the whole transcript;
+  `sessionState.ts`. Pi 1.6.1's public `SessionManager.open` still reads and parses the whole transcript;
   repeated state reads retain only a bounded, file-stamped projection of the branch facts ThinkRail's
   state derivation uses. Pi's own listing and the host's strict preflight remain authoritative. Remove
   this cache when pi offers a cached/indexed read API that supplies the branch facts without reopening

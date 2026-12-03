@@ -437,11 +437,18 @@ re-opened transcripts provider-valid.
     before each authoritative read. A snapshot keeps the title, first prompt, last branch activity and
     `sessionState`'s minimal entries from the last user prompt onward (the whole branch when there is no
     user prompt); older entries cannot affect the latest run or an unsuperseded interactive call. Known
-    message formats drop text, image bytes, tool arguments and result bodies. An unknown message role
+    message formats drop text, image bytes, tool arguments and result bodies, and an assistant message keeps
+    only its tool-call ids/names, stop reason and time — not its api, provider, model or usage, which the
+    derivation never reads (the full-branch and projected `sessionState.test.ts` runs pin that equivalence;
+    a derivation that starts reading another field must extend the projection). An unknown message role
     retains its original entry under the same cache budget, preserving the previous reader's behavior.
     Receipts, cancellation/completion
     metadata and the enabled interactive-tool registry remain live inputs to every derivation.
-    The LRU holds at most 2,048 snapshots and 8 Mi characters of serialized projection. Each read checks
+    The cache holds at most 2,048 snapshots and 8 Mi characters of serialized projection. It admits a
+    snapshot only while it fits and never evicts a valid one to make room: every state read scans the same
+    files in the same order, so recency eviction would throw out exactly the snapshot the next scan needs
+    and a working set over the budget would miss on every file. Past the budget, hits degrade to roughly
+    budget ÷ working set instead. Each read checks
     the resolved path's device, inode, size, nanosecond modification/change times and mode; changed,
     missing or unreadable files discard their entry. A parse that changes its own file (pi migration) or
     overlaps an external write is returned for that read but never cached under an old stamp. Directory

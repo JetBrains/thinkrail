@@ -49,9 +49,13 @@ test("same-size rewrites with a restored mtime invalidate through ctime", () => 
 	utimesSync(file.path, 1_000, 1_000);
 	const before = statSync(file.path, { bigint: true });
 	cache.read(file.path, file.load);
-	writeFileSync(file.path, "other");
-	utimesSync(file.path, 1_000, 1_000);
-	const after = statSync(file.path, { bigint: true });
+	let after = before;
+	for (let attempt = 0; attempt < 200 && after.ctimeNs === before.ctimeNs; attempt++) {
+		Bun.sleepSync(10);
+		writeFileSync(file.path, "other");
+		utimesSync(file.path, 1_000, 1_000);
+		after = statSync(file.path, { bigint: true });
+	}
 	expect(after.size).toBe(before.size);
 	expect(after.mtimeNs).toBe(before.mtimeNs);
 	expect(after.ctimeNs).not.toBe(before.ctimeNs);
@@ -106,37 +110,33 @@ test("failed and concurrently changed reads never become reusable snapshots", ()
 	expect(file.loads()).toBe(2);
 });
 
-test("the entry limit evicts the least recently read snapshot", () => {
-	const a = fixture();
-	const b = fixture();
-	const c = fixture();
-	const cache = new DiskSessionCache(2);
-	cache.read(a.path, a.load);
-	cache.read(b.path, b.load);
-	cache.read(a.path, a.load);
-	cache.read(c.path, c.load);
-	cache.read(a.path, a.load);
-	expect(a.loads()).toBe(1);
-	cache.read(b.path, b.load);
-	expect(b.loads()).toBe(2);
+test("a scan larger than the entry limit keeps hitting the snapshots it already holds", () => {
+	const files = Array.from({ length: 5 }, () => fixture());
+	const cache = new DiskSessionCache(3);
+	for (let scan = 0; scan < 3; scan++) for (const file of files) cache.read(file.path, file.load);
+	expect(files.map((file) => file.loads())).toEqual([1, 1, 1, 3, 3]);
 });
 
-test("the character limit evicts by total weight and never admits an oversized snapshot", () => {
+test("the character limit admits only what fits and never evicts a valid snapshot for a new one", () => {
 	const a = fixture();
 	const b = fixture();
 	const large = fixture();
 	const oneSize = JSON.stringify({ entries: [], title: "first", lastActivityAt: 0 }).length;
 	const cache = new DiskSessionCache(10, oneSize);
-	cache.read(a.path, a.load);
-	cache.read(b.path, b.load);
-	cache.read(a.path, a.load);
-	expect(a.loads()).toBe(2);
+	for (let scan = 0; scan < 2; scan++) {
+		cache.read(a.path, a.load);
+		cache.read(b.path, b.load);
+	}
+	expect([a.loads(), b.loads()]).toEqual([1, 2]);
 	writeFileSync(large.path, "oversized".repeat(oneSize));
 	cache.read(large.path, large.load);
 	cache.read(large.path, large.load);
 	expect(large.loads()).toBe(2);
+	writeFileSync(a.path, "edited");
 	cache.read(a.path, a.load);
-	expect(a.loads()).toBe(2);
+	cache.read(b.path, b.load);
+	cache.read(b.path, b.load);
+	expect([a.loads(), b.loads()]).toEqual([2, 3]);
 });
 
 test("directory pruning, explicit forgetting and disposal release their own snapshots", () => {

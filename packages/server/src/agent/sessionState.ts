@@ -2,6 +2,7 @@ import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import {
 	type AgentMessage,
 	type AgentSettlement,
+	type AssistantMessage,
 	CHAT_HANDOFF_CUSTOM_TYPE,
 	type ExtUiRequest,
 	isToolResponsePending,
@@ -76,13 +77,9 @@ function compactStateMessage(message: AgentMessage): AgentMessage {
 							.filter((block) => block?.type === "toolCall")
 							.map(({ type, id, name }) => ({ type, id, name, arguments: {} }))
 					: [],
-				api: message.api,
-				provider: message.provider,
-				model: message.model,
-				usage: message.usage,
 				stopReason: message.stopReason,
 				timestamp: message.timestamp,
-			};
+			} as AssistantMessage;
 		case "toolResult":
 			return {
 				role: message.role,
@@ -117,9 +114,11 @@ export function diskStateEntries(entries: readonly SessionEntry[]): SessionEntry
 		(entry) => entry.type === "message" && entry.message.role === "user",
 	);
 	return entries.slice(Math.max(0, lastUser)).flatMap((entry): SessionEntry[] => {
-		const base = { id: entry.id, parentId: entry.parentId, timestamp: entry.timestamp };
+		const base = { id: entry.id, parentId: null, timestamp: entry.timestamp };
 		if (entry.type === "message") {
-			return [{ ...base, type: "message", message: compactStateMessage(entry.message) }];
+			return [
+				{ ...base, timestamp: "", type: "message", message: compactStateMessage(entry.message) },
+			];
 		}
 		if (entry.type === "custom_message") {
 			return [

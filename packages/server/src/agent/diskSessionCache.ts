@@ -42,23 +42,15 @@ export class DiskSessionCache {
 		try {
 			const before = statSync(key, { bigint: true });
 			const cached = this.cache.get(key);
-			if (cached && sameFile(cached.stamp, before)) {
-				this.cache.delete(key);
-				this.cache.set(key, cached);
-				return cached.snapshot;
-			}
+			if (cached && sameFile(cached.stamp, before)) return cached.snapshot;
 			this.forget(key);
 			const snapshot = load();
 			const after = statSync(key, { bigint: true });
 			if (!sameFile(before, after)) return snapshot;
 			const chars = JSON.stringify(snapshot).length;
-			if (chars > this.maxChars || this.maxEntries < 1) return snapshot;
+			if (this.cache.size >= this.maxEntries || this.chars + chars > this.maxChars) return snapshot;
 			this.cache.set(key, { stamp: after, snapshot, chars });
 			this.chars += chars;
-			for (const oldest of this.cache.keys()) {
-				if (this.cache.size <= this.maxEntries && this.chars <= this.maxChars) break;
-				this.forget(oldest);
-			}
 			return snapshot;
 		} catch (error) {
 			this.forget(key);
