@@ -1085,7 +1085,11 @@ a project picker, the prompt hero, and the reused
   a host without the group, stays a generic row); hand-written `models.json` providers stay in Signed in
   with the outside-the-app note, not repeated here. The dialog is one form for a company gateway and a local server: name,
   address with local preset chips (Ollama, LM Studio, vLLM, llama.cpp — they only fill the address and an
-  empty or preset name; there is no server-kind choice), a password key field (blank keeps a saved key on
+  empty or preset name; there is no server-kind choice), an **API** choice between **Chat Completions**
+  (the default) and **Responses** from v138 (`CUSTOM_ENDPOINT_API_PROTOCOL_VERSION`) — an address typed or
+  pasted with a trailing `/responses` selects Responses, since the host trims that path and a Chat
+  Completions save would only fail at the first chat — with a one-line hint on when to pick it, and a password key
+  field (blank keeps a saved key on
   edit; an edit that changes the address's origin shows a warning and disables Save, since a different
   server is added as a new one; **Remove key** sends `apiKey: ""` and keeps Detect from reusing it), **Find models**
   (`customEndpoints.probe`, only on click — never on open, since gateways can list thousands), a manual
@@ -1112,7 +1116,10 @@ a project picker, the prompt hero, and the reused
   existing rows first with newly found ones appended; an unchanged saved address stays as written.
   Re-detecting drops a saved max output only when a context was saved and the server now reports a
   different one: that value may be derived from the old context, and the draft can't tell a derived
-  value from a hand-set one. The pure draft rules live in `customEndpointDraft`; probe failures render
+  value from a hand-set one. Re-detecting and presets keep the API choice. Older hosts hide the choice
+  and receive no `api` field; a Responses draft held across a host downgrade cannot save and asks for
+  a host update. An older host's missing listed API means Chat Completions. The pure draft rules live in
+  `customEndpointDraft`; probe failures render
   as localized inline status and host save errors render inline; and
   the **`JetBrainsAiCard`** — route Central-supported models through the user's JetBrains subscription while
   keeping ThinkRail's embedded PI — a state machine over the typed `JbcentralStatus` +
@@ -1518,7 +1525,7 @@ a project picker, the prompt hero, and the reused
   Rows of a server the **Custom servers** group lists are left to that server's dialog: `ModelsSettings`
   passes the same `useCustomEndpoints` state, and the block stays on its loading line until that list
   answers, so rows never flash in and out (a failed list, or a host without the group, hides none); any
-  other `custom-*` provider — say a hand-written `openai-responses` one the dialog can't represent — keeps
+  other `custom-*` provider — say a hand-written one on an API the dialog can't represent — keeps
   its row, bounded by `modelContextWindowLimits` (the GPT range on a host older than
   `CUSTOM_MODEL_CONTEXT_PROTOCOL_VERSION`, which still enforces it), and never joins the shared choice.
   Provider rows show the model count and "N of M customized" / "All Default" and expand like the file tree;
