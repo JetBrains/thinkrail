@@ -730,8 +730,10 @@ sample, `extension-examples/palette`, never npm or thinkrail.ai.
   empties `extensions.json`), asks the agent for a `color_palette` call and asserts the rendered swatches.
 
 **Voice input** (`voice-input.spec.ts`) never reaches NVIDIA's servers or a microphone.
-- Every host gets `THINKRAIL_SPEECH_MANIFEST` pointing at the lane's `speech-fixture/manifest.json`, which
-  global setup writes (`fixtures/speech.ts`):
+- Every host gets `THINKRAIL_SPEECH_MANIFEST` pointing at a run-specific manifest in the lane's
+  `speech-fixture/` directory, which global setup writes (`fixtures/speech.ts`). The runner creates
+  `THINKRAIL_E2E_SPEECH_RUN_ID` once and its child processes inherit it, so config, global setup and
+  workers agree on the file while each lane keeps its own directory:
   - The runtime archive is a `file://` tar.gz holding a `nemo-speech` shell wrapper that runs the repo's
     `packages/server/src/speech/fakeNemoSpeech.ts` under the runner's bun. Every 160 ms of audio becomes
     the next word of a scripted sentence.
@@ -740,8 +742,10 @@ sample, `extension-examples/palette`, never npm or thinkrail.ai.
     (base + 6), a few bytes at a time, so an install can be caught and cancelled.
 - Chromium runs with `--use-fake-ui-for-media-stream --use-fake-device-for-media-stream`, so the fake
   device's tone streams real PCM frames.
-- The host boots before the manifest exists (see below) and logs one unreadable-manifest warning. The
-  spec's `beforeAll` runs `speech.remove`, which re-reads it.
+- The host boots before this run's manifest exists (see below) and logs one unreadable-manifest
+  warning. Its first speech request then reads the seeded manifest. A run never reuses the previous
+  run's manifest name: after an interrupted run, caching that old manifest before global setup
+  regenerates the archive would compare the new bytes against the old length and checksum.
 - The spec is serial and skipped on Windows, where the wrapper is a POSIX shell script.
 - `voice-field-writers.spec.ts` bundles `apps/web/src/speech/field.ts` through
   `fixtures/speechFieldsEntry.ts` (with `bun build --format=iife`) into a bare page, and drives the
