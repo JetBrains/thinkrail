@@ -1,4 +1,5 @@
 import {
+	type DiffStats,
 	type EditorInfo,
 	PROJECT_ORDER_PROTOCOL_VERSION,
 	PROJECT_RENAME_PROTOCOL_VERSION,
@@ -12,6 +13,7 @@ import {
 	type FocusEvent,
 	type KeyboardEvent,
 	type RefObject,
+	useCallback,
 	useEffect,
 	useInsertionEffect,
 	useRef,
@@ -19,6 +21,7 @@ import {
 } from "react";
 import { supportsWorkspaceSettling, toast, useAppStore } from "../store";
 import { errorText, getTransport, prewarmWorkspaceSkillLoad } from "../transport";
+import { useWorkspaceRead } from "./useWorkspaceRead";
 
 const PREWARM_WORKSPACE_LIMIT = 8;
 
@@ -28,8 +31,13 @@ export function goToProjectHome(projectId: string): void {
 }
 
 export async function loadProjectWorkspaces(projectId: string): Promise<Workspace[]> {
-	const rows = await getTransport().request("workspace.list", { projectId });
+	const generation = useAppStore.getState().connectionGeneration;
+	const rows = await getTransport().request("workspace.list", {
+		projectId,
+		includeDiffStats: false,
+	});
 	const store = useAppStore.getState();
+	if (store.connectionGeneration !== generation) return rows;
 	store.setWorkspaces(projectId, rows);
 	if (store.selectedProjectId === projectId) {
 		for (const workspace of rows.slice(0, PREWARM_WORKSPACE_LIMIT)) {
@@ -37,6 +45,63 @@ export async function loadProjectWorkspaces(projectId: string): Promise<Workspac
 		}
 	}
 	return rows;
+}
+
+export function useProjectWorkspaceLists() {
+	const generation = useAppStore((state) => state.connectionGeneration);
+	const [failures, setFailures] = useState<Record<string, number | undefined>>({});
+	const pendingRef = useRef(new Map<string, { generation: number; request: Promise<void> }>());
+	const load = useCallback(
+		(projectId: string): Promise<void> => {
+			const pending = pendingRef.current.get(projectId);
+			if (pending?.generation === generation) return pending.request;
+			setFailures((previous) => ({ ...previous, [projectId]: undefined }));
+			const request = loadProjectWorkspaces(projectId)
+				.then(() => {})
+				.catch(() => {
+					if (useAppStore.getState().connectionGeneration !== generation) return;
+					setFailures((previous) => ({ ...previous, [projectId]: generation }));
+				})
+				.finally(() => {
+					if (pendingRef.current.get(projectId)?.request === request)
+						pendingRef.current.delete(projectId);
+				});
+			pendingRef.current.set(projectId, { generation, request });
+			return request;
+		},
+		[generation],
+	);
+	const failed = useCallback(
+		(projectId: string) => failures[projectId] === generation,
+		[failures, generation],
+	);
+	return { failed, load };
+}
+
+export function useWorkspaceDiffStats(workspace: Workspace | null): DiffStats | null {
+	const generation = useAppStore((state) => state.connectionGeneration);
+	const readKey = JSON.stringify([
+		generation,
+		workspace?.worktreePath,
+		workspace?.baseBranch,
+		workspace?.diffBase,
+	]);
+	const [result, setResult] = useState<{
+		workspaceId: string;
+		readKey: string;
+		stats: DiffStats;
+	} | null>(null);
+	useWorkspaceRead(
+		workspace?.id ?? null,
+		(id) => getTransport().request("workspace.diffStats", { id }),
+		{
+			onResult: (stats, workspaceId) => setResult({ workspaceId, readKey, stats }),
+			onFailure: () => setResult(null),
+		},
+		readKey,
+	);
+	if (!result || !workspace) return null;
+	return result.workspaceId === workspace.id && result.readKey === readKey ? result.stats : null;
 }
 
 export function canRenameWorkspace(protocolVersion: number | null, workspace: Workspace): boolean {

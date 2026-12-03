@@ -11,6 +11,7 @@ import {
 	canRenameWorkspace,
 	canSettleWorkspace,
 	createRenameController,
+	loadProjectWorkspaces,
 	moveProject,
 	workspaceRenameValue,
 } from "./workspaceActions";
@@ -160,4 +161,30 @@ test("a replayed move reply never reopens a project the host's newer snapshot cl
 	const state = useAppStore.getState();
 	expect(state.projects.map((candidate) => candidate.id)).toEqual(["p2"]);
 	expect(state.recentProjects.find((candidate) => candidate.id === "p1")?.closed).toBe(true);
+});
+
+test("project rows load without waiting for diff statistics", async () => {
+	const prior = useAppStore.getState();
+	useAppStore.setState({ workspaces: {}, selectedProjectId: null });
+	const stats = Promise.withResolvers<Workspace[]>();
+	const requests: [string, unknown][] = [];
+	const transport = {
+		request: (method: string, params: { includeDiffStats?: boolean }) => {
+			requests.push([method, params]);
+			return params.includeDiffStats === false ? Promise.resolve([managed]) : stats.promise;
+		},
+	} as unknown as ReturnType<typeof wireTransport.getTransport>;
+	const spy = spyOn(wireTransport, "getTransport").mockReturnValue(transport);
+	restoreTransport = () => spy.mockRestore();
+	const loaded = loadProjectWorkspaces("p1");
+	try {
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(useAppStore.getState().workspaces.p1).toEqual([managed]);
+		expect(requests).toEqual([["workspace.list", { projectId: "p1", includeDiffStats: false }]]);
+	} finally {
+		stats.resolve([managed]);
+		await loaded;
+		useAppStore.setState(prior, true);
+	}
 });

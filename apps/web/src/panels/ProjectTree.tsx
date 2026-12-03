@@ -37,7 +37,7 @@ import {
 } from "@remixicon/react";
 import type { EditorInfo, Project, Workspace, WorkspaceCreation } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
-import { IconButton } from "@thinkrail/ui/button";
+import { Button, IconButton } from "@thinkrail/ui/button";
 import {
 	ContextMenu,
 	ContextMenuContent,
@@ -119,7 +119,6 @@ import {
 	canRenameProject,
 	canRenameWorkspace,
 	canSettleWorkspace,
-	loadProjectWorkspaces,
 	markWorkspaceRead,
 	markWorkspaceUnread,
 	moveProject,
@@ -131,6 +130,7 @@ import {
 	unsettleWorkspace,
 	useEditors,
 	useInlineRename,
+	useProjectWorkspaceLists,
 } from "./workspaceActions";
 
 const HOVER_CONTROL_CLASS =
@@ -256,21 +256,14 @@ export function ProjectTree({
 		return () => clearTimeout(timer);
 	}, [autoSettledKey]);
 
-	const loadWorkspaces = useCallback(async (projectId: string) => {
-		await loadProjectWorkspaces(projectId);
-	}, []);
-
-	const pendingListLoadsRef = useRef(new Set<string>());
+	const { load: loadWorkspaces, failed: listFailures } = useProjectWorkspaceLists();
 	useEffect(() => {
 		for (const project of projects) {
-			if (!expandedProjectIds[project.id] || workspaces[project.id]) continue;
-			if (pendingListLoadsRef.current.has(project.id)) continue;
-			pendingListLoadsRef.current.add(project.id);
-			void loadWorkspaces(project.id)
-				.catch(() => {})
-				.finally(() => pendingListLoadsRef.current.delete(project.id));
+			if (!expandedProjectIds[project.id] || workspaces[project.id] || listFailures(project.id))
+				continue;
+			void loadWorkspaces(project.id);
 		}
-	}, [projects, expandedProjectIds, workspaces, loadWorkspaces]);
+	}, [projects, expandedProjectIds, workspaces, listFailures, loadWorkspaces]);
 
 	const selectProject = async (projectId: string) => {
 		useAppStore.getState().selectProject(projectId, { reveal: true });
@@ -290,13 +283,14 @@ export function ProjectTree({
 
 	const { openProject, pickAndOpen, enterHostPath, startNewProject, cloneRepository, dialogs } =
 		useOpenProject(async (project, { setup }) => {
-			await selectProject(project.id).catch(() => {});
+			await selectProject(project.id);
 			if (setup) await startProjectSetupChat(project.id);
 		});
 
 	const onExistingWorktreeOpened = async (workspace: Workspace) => {
 		const rows = await getTransport().request("workspace.list", {
 			projectId: workspace.projectId,
+			includeDiffStats: false,
 		});
 		const attached = rows.find((candidate) => candidate.id === workspace.id);
 		if (!attached) throw new Error(t("panels.projectTree.attachedWorktreeMissing"));
@@ -458,9 +452,28 @@ export function ProjectTree({
 									}
 									onMoveDown={next ? () => void move(project, next.id, "after", true) : undefined}
 								/>
+								{isExpanded && listFailures(project.id) && (
+									<div
+										role="alert"
+										data-testid="project-workspaces-error"
+										className="flex items-center gap-8 rounded-sm border border-feedback-error-muted bg-feedback-error-subtle px-8 py-4 tr-text-metadata text-text-default"
+									>
+										<span className="min-w-0 flex-1">{t("panels.projectTree.loadFailed")}</span>
+										<Button
+											variant="ghost"
+											size="m"
+											data-testid="project-workspaces-retry"
+											onClick={() => void loadWorkspaces(project.id)}
+										>
+											{t("common.retry")}
+										</Button>
+									</div>
+								)}
 								{isExpanded && list === undefined && (
 									<>
-										<LoadingRegion rows={2} className="py-4 pr-8 pl-16" />
+										{!listFailures(project.id) && (
+											<LoadingRegion rows={2} className="py-4 pr-8 pl-16" />
+										)}
 										{creationRows ? (
 											<ul role="none" data-focus-list={`workspaces:${project.id}`}>
 												{creationRows}

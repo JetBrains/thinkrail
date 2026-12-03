@@ -268,6 +268,98 @@ test("a host before the project order protocol ignores Alt+Shift+arrows on a pro
 	await expect(names).toHaveText(["second-project", "sample-project"]);
 });
 
+test("project workspace rows do not wait for diff statistics", async ({ page }) => {
+	let projectId: string | undefined;
+	const lists: unknown[] = [];
+	await page.routeWebSocket(/\/ws(?:\?|$)/, (browser) => {
+		const server = browser.connectToServer();
+		browser.onMessage((message) => {
+			const frame = parseWsFrame(message);
+			const params = frame?.params as
+				| { projectId?: string; includeDiffStats?: boolean }
+				| undefined;
+			if (frame?.method === "workspace.list" && projectId && params?.projectId === projectId) {
+				lists.push(params);
+				if (params.includeDiffStats !== false) return;
+			}
+			server.send(message);
+		});
+		server.onMessage((message) => {
+			const frame = parseWsFrame(message);
+			const project = frame?.data as { id?: string; path?: string } | undefined;
+			if (frame?.channel === "project.updated" && project?.path === E2E_FIXTURE_REPO) {
+				projectId = project.id;
+			}
+			browser.send(message);
+		});
+	});
+	await openFixtureProject(page);
+	expect(projectId).toBeDefined();
+	expect(lists).toEqual([{ projectId, includeDiffStats: false }]);
+	await expect(defaultWorkspaceRow(page)).toBeVisible();
+});
+
+for (const recovery of ["Retry", "reconnect"] as const) {
+	test(`a failed workspace list recovers with ${recovery} and preserves rows on refresh failure`, async ({
+		page,
+	}) => {
+		let projectId: string | undefined;
+		let rejectLists = true;
+		let requests = 0;
+		let reconnect = async () => {};
+		await page.routeWebSocket(/\/ws(?:\?|$)/, (browser) => {
+			const server = browser.connectToServer();
+			reconnect = () => browser.close();
+			browser.onMessage((message) => {
+				const frame = parseWsFrame(message);
+				const params = frame?.params as { projectId?: string } | undefined;
+				if (frame?.method === "workspace.list" && projectId && params?.projectId === projectId) {
+					requests += 1;
+					if (rejectLists) {
+						browser.send(
+							JSON.stringify({ id: frame.id, ok: false, error: "injected list failure" }),
+						);
+						return;
+					}
+				}
+				server.send(message);
+			});
+			server.onMessage((message) => {
+				const frame = parseWsFrame(message);
+				const project = frame?.data as { id?: string; path?: string } | undefined;
+				if (frame?.channel === "project.updated" && project?.path === E2E_FIXTURE_REPO) {
+					projectId = project.id;
+				}
+				browser.send(message);
+			});
+		});
+		await openAppFresh(page);
+		await page.getByTestId("add-project-menu").click();
+		await page.getByTestId("menu-open-project").click();
+		const error = page.getByTestId("project-workspaces-error");
+		const retry = page.getByTestId("project-workspaces-retry");
+		await expect(error).toContainText("Couldn't load workspaces");
+		await expect(defaultWorkspaceRow(page)).toHaveCount(0);
+		expect(requests).toBe(1);
+		rejectLists = false;
+		if (recovery === "Retry") await retry.click();
+		else await reconnect();
+		await expect(defaultWorkspaceRow(page)).toBeVisible();
+		await expect(error).toHaveCount(0);
+		expect(requests).toBe(2);
+
+		rejectLists = true;
+		await page.getByTestId("project-name").click();
+		await expect(error).toBeVisible();
+		await expect(defaultWorkspaceRow(page)).toBeVisible();
+		rejectLists = false;
+		await retry.click();
+		await expect(error).toHaveCount(0);
+		await expect(defaultWorkspaceRow(page)).toBeVisible();
+		expect(requests).toBe(4);
+	});
+}
+
 test("opens a git repo as a project via the directory picker", async ({ page }) => {
 	await page.goto("/");
 	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
