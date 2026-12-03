@@ -50,7 +50,8 @@ additions remain visible; the host never rewrites the user's repository or globa
   **`opts.onTimeout: "return"`** opts out and returns `ok: false`, `failure: "timeout"` — only for a caller
   that must act on the timeout itself or for which any failure is a soft skip: `gitCommitPaths`' staging
   and commit (they must restore the index or inspect HEAD first), `readBlobAt` (optional review context),
-  `workspaces`' `recordWorkspaceHead` (a background activity sample) and `reclaimWorktree`'s
+  `workspaces`' `recordWorkspaceHead` (a background activity sample), `renameWorkspace`'s publication
+  inspection (keeps the branch and reports an unverified state while setting the label), and `reclaimWorktree`'s
   `worktree remove` / `prune` (cleanup that falls back to `rm` + prune). The async runners still return the
   timeout; their fact readers pass it through **`throwOnTimeout(result, action, consequence?)`**. `setSyncGitTimeoutForTests(ms)` shortens the 10s default so hang tests finish
   fast; `undefined` restores it. `gitAsync(cwd, args, opts?)` and
@@ -204,11 +205,14 @@ additions remain visible; the host never rewrites the user's repository or globa
   load→verify→write pass, the host's immutable `/blob` URL — addresses it by oid rather than by a ref
   whose meaning a commit can change mid-request;
   `gitStatus(workspaceId, scope?)` — changed files over the range plus untracked (only when the range ends at
-  the worktree), each carrying per-file `added`/`removed` line counts (`git diff --numstat`, its rename-mangled paths resolved
-  via `numstatPath` to match `--name-status`; binary rows dropped; untracked files count their whole
-  content as added only when `fs.classifyBytes` agrees it is text, so invalid UTF-8, NUL-bearing, and
+  the worktree), with tracked statuses and per-file `added`/`removed` line counts read together through
+  one `--raw --numstat -z` diff per range. Both NUL-delimited sections resolve a rename or copy to its
+  destination path; binary changes retain their status and omit counts. Untracked files count their whole
+  content as added only when `fs.classifyBytes` agrees it is text; an untracked symlink counts its
+  target-path bytes, read with `readlink` and charged to the budget, without following the target,
+  matching the diff. Invalid UTF-8, NUL-bearing, and
   magic-typed untracked files omit counts exactly as their `ResourceMeta` does) for the Changes tree's `+/−` badges.
-  Untracked files are statted asynchronously with at most eight concurrent operations per call, then
+  Untracked entries are lstatted asynchronously with at most eight concurrent operations per call, then
   read in path order in 64 KiB chunks, at most 2MB each and 32MB per call, plus one overflow byte to
   detect growth after the size check. Sequential reads charge the total budget by bytes actually read,
   including files that grow past a cap; files past either cap omit their count, so a worktree full of
@@ -218,7 +222,13 @@ additions remain visible; the host never rewrites the user's repository or globa
   empty when absent there —
   untracked/added, a renamed file's new path, or a root commit — degrading to an add-style diff; `modified` =
   the worktree file (empty when deleted) for a range ending there, else the commit's own tree; the path is
-  checked through `fs.resolveWorktreeFile` against lexical escapes, `.git`, and escaping symlinks;
+  checked through `fs.resolveWorktreeEntry` against lexical escapes, `.git`, and escaping parent links.
+  A worktree symlink contributes its target-path bytes, just like Git's symlink blob, without reading
+  the target; dangling, looping and directory links therefore remain readable changes. Regular files
+  still pass `fs.resolveWorktreeFile` before their contents are read. That read is
+  `readWorktreeEntryBytes` (absent → `null`), which Git-scoped review anchors reuse so they hash the
+  bytes the diff shows. A historical side does not follow
+  the current leaf;
   historical sides use bounded async `git cat-file blob` with deterministic English diagnostics, so only
   Git's explicit path-absent result becomes an empty side; trees, commits, gitlinks, ordinary nonzero
   failures, timeouts and launch failures all throw). **Both sides are read as BYTES and carry a
@@ -407,7 +417,7 @@ additions remain visible; the host never rewrites the user's repository or globa
 - **Public surface (barrel):** `git`, `gitAsync`, `gitAsyncBytes`, `gitAsyncStream`, `gitRunHook`, `nonInteractiveGitEnv`, `SLOW_GIT_TIMEOUT_MS`, `INDEX_WRITE_TIMEOUT_MS`, `throwOnTimeout`,
   `setSyncGitTimeoutForTests`,
   `remoteRefOid`, `remoteRefOidAsync`, `remoteTrackingRef`, `gitStatus`,
-  `gitUncommittedPaths`, `gitDiffFile`,
+  `gitUncommittedPaths`, `gitDiffFile`, `readWorktreeEntryBytes`,
   `readBlobAt`, `readBlobBytesAt`, `readBlobBytesAtAsync`, `readBlobStreamAtAsync`, `readBlobSizeAtAsync`,
   `readPathModeAtAsync`, `readCommitSubject`, `commitsAheadOf`, `originUrls`, `readPushBranchSha`, `countPushTargetDivergence`,
   `PushTargetStatus`,
@@ -434,7 +444,7 @@ additions remain visible; the host never rewrites the user's repository or globa
   rebase or reset can rewrite history out from under a selection; the object is still there, and showing its
   diff is *more* useful than silently resetting the user to "All changes". Which commits are *offered* is the
   scope menu's job (`listCommits`), not the read's — so no read pays for a `merge-base --is-ancestor` pair.
-- **A failed read is an error, never "no changes".** `gitStatus` (and its `--numstat` pass) honours the exit
+- **A failed read is an error, never "no changes".** `gitStatus` honours the combined diff's exit
   code: a diff that could not run throws, so the panel keeps its last good list and says the refresh failed
   instead of rendering an empty change set. The `workspaces` module's `diffStats` follows the same rule from
   the other end — it returns *no* stats (and logs why) rather than a fabricated `+0 −0`. A review surface that

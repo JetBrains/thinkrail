@@ -712,7 +712,8 @@ usually wants the path. The desktop's clipboard read and the web's decision to c
   substantiate. No proxy port, PID, URL, status text, or diagnostics cross the wire. Only
   parseable safe versions, closed probe/failure reasons, and the current action appear where relevant.
   `configuring` covers both a reviewed CLI action and the coalesced candidate rebuild for the newest watched
-  artifact state; `configured` means the **current runtime for new work** applied that artifact.
+  artifact state, except that automatic rebuilds after a candidate failure keep `load-failed` until one
+  applies; `configured` means the **current runtime for new work** applied that artifact.
   `load-failed.configured` says whether the latest observed global state requested Central, so the client can
   offer the closed Retry/Disconnect actions without receiving an artifact path. Historical live sessions may
   retain an older runtime and are deliberately outside this status. **`JbcentralInstall`**

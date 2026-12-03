@@ -801,9 +801,11 @@ nudges `fsChanged`. Nothing cleans the folder: sent messages keep naming its fil
     subagent child — gets an error result.
   - `chat_title` → `renameSession(…, { onlyIfUnnamed: true })`. `workspace_name` → only when the workspace
     is managed (not `default`/`external`) and not `renamed`, via `renameWorkspace(id, name, { branch })`
-    (locks the name; moves the branch only while the workspace is on its own branch, never an adopted one or a
-    detached `HEAD`; when the branch is kept the name is still set and the result text says which branch
-    was kept, why, and that a later call can still move it — see [[submodule-server-workspaces]]). A `renamed` record whose `branchNamePending`
+    (locks the name; moves the branch only while the workspace is on its own unpublished branch, never an
+    adopted one or a detached `HEAD`; when the branch is kept the name is still set and the result text
+    says which branch was kept and why — see [[submodule-server-workspaces]]). Published branches finish
+    naming without a retry instruction or an owed move; temporarily kept branches can still move on a
+    later call after their Git state permits it. A `renamed` record whose `branchNamePending`
     is this chat's session id accepts one more call with a `branch` (`branchMoveOwed`): the name stays, only
     the branch moves. Other chats get "already named". There is no branch-shape gate, so records an older host's
     provisional pass left unlocked are still nameable.
@@ -941,11 +943,11 @@ nudges `fsChanged`. Nothing cleans the folder: sent messages keep naming its fil
   handlers route through `sendToFileChat`: comments are grouped by `reviews.reviewSessionKey` (the
   anchor's path, or the review-level bucket for anchorless remarks — pinned like a file so a second
   overall remark continues one discussion), and each group lands, in order of preference, in the
-  client's explicit chat context (the optional `sessionId` the send carries from a chat card), else
+  client's explicit chat context (the optional `sessionId` from a chat card or the reviewer's choice), else
   the key's pinned chat (`reviews.fileReviewSession`), else a NEW chat; whatever
   received the package becomes the key's pin (`markCommentsSent`), so the sidebar's "open the
   discussion" always follows the comments. **A send that names its chat is one package**: when the client
-  passes `sessionId` (a chat card's own chat) every comment goes into that chat in one
+  passes `sessionId` every comment goes into that chat in one
   structured message, because grouping exists to route each key to its own chat, and per-key packages into
   the same chat made the agent take one review — a before/after mockup's two files — in separate turns.
   **`review.sendBatch` answers with every session it touched**, in group
@@ -1258,10 +1260,19 @@ enabled/confirmed choice before entering analytics attribution.
   override wins regardless) or a merged/closed snapshot with a valid terminal time (an incomplete settled
   answer remains live and refreshable; a reopened complete review is caught on activation) — bounded to a
   few concurrent provider calls and riding the module's 60 s cache. Idle refresh pacing is branch-aware,
-  so switching branches never inherits the old branch's 30-minute delay; a fresh
+  so switching branches never inherits the old branch's 30-minute delay. The Default workspace also
+  participates on a non-base branch, including when its last review was merged or closed — it never
+  enters the Settled shelf, and external PR changes must not require a window-focus event — under the
+  same idle pacing, so a dormant Default stays as cheap as a dormant managed row.
+  At `agent_settled` (never attempt-level `agent_end`), the host refreshes that workspace's review with
+  a fresh lookup after synchronizing its checked-out branch. This catches `gh`/`glab` actions that write
+  no local file. Concurrent settlements share the existing `trailingSingleFlight` rule per workspace:
+  arrivals during a lookup wait for one subsequent fresh lookup, and the queue is released after its
+  latest request settles. No command-string parsing, filesystem-triggered cache bypass, or additional
+  timer is needed. Chats, group workspaces and removed workspaces are ignored; a fresh
   `workspace.openReview` or `workspace.branchStatus` for the active workspace also writes the snapshot, so the
   active row is always current. Both writers pass the branch the lookup was made for, and `workspaces` drops an answer whose
-  branch has moved underneath it. All three go through `findWorkspaceReviewOutcome`, which **never looks up
+  branch has moved underneath it. Every refresh goes through `findWorkspaceReviewOutcome`, which **never looks up
   a review while a workspace of any kind sits on its base branch** (`pr`'s `onBaseBranch`): `gh pr list
   --head main` matches any fork's `main` and would mark the row settled with a foreign PR. It answers a
   reliable `null`, so a foreign snapshot stored earlier is cleared. **Protocol skew:** `RequestContext.protocolVersion` is the socket's

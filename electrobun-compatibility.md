@@ -4,7 +4,7 @@ type: architecture-design
 status: draft
 title: Electrobun compatibility — host adaptations and upgrade removal gates
 parent: architecture
-references: [module-desktop, submodule-desktop-updates, module-ci-release, module-artifact-tests]
+references: [module-desktop, submodule-desktop-updates, module-ci-release, module-artifact-tests, module-browser-e2e]
 tags: [electrobun, hutch, compatibility]
 ---
 
@@ -194,6 +194,15 @@ stays the list of what it re-checks.
 - **macOS signing from the expanded `.app.tar.zst`.** Owner [[module-ci-release]], `build-binary`.
   **Removal gate:** Hutch writes final version metadata before `postBuild` and exposes the uncompressed
   app before `postWrap`. Verify the private signing qualification.
+- **One relaunch of a Linux desktop that never gets ready.** Owner [[module-browser-e2e]], `e2e/run-desktop.ts`.
+  Under Xvfb the native wrapper's first `XOpenDisplay` (global-shortcut thread) once never returned:
+  no `GlobalShortcut: X11 display opened`, `GlobalShortcut event loop failed to initialize` after 1 s,
+  no `GTK EVENT LOOP STARTED`, so `dom-ready` never wrote the ready file. If the process is alive at the
+  30 s ready timeout, the runner warns with whether `xdpyinfo` still reaches the display, kills the
+  launcher's whole process tree (the Bun host is its child, which a launcher `SIGKILL` leaves running) and
+  launches once more; a second miss kills that tree too. **Removal gate:** the `desktop host started but never became ready` warning
+  stays out of CI logs for a month, or the warning shows the cause (the display did not answer: an Xvfb
+  fault, fixed in the virtual-display step instead).
 
 ## Removed
 

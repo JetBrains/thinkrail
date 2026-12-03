@@ -32,6 +32,7 @@ export {
 	readCommitSubject,
 	readPathModeAtAsync,
 	readPushBranchSha,
+	readWorktreeEntryBytes,
 	remoteRefOid,
 	remoteRefOidAsync,
 	resolveDefaultBranch,

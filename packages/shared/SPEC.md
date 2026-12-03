@@ -262,7 +262,7 @@ paste into the folder, and extensions
   appeared, or a deeper directory that now exists, while the watch was being moved emits no event for it, so
   the watcher invalidates or re-arms deeper right away instead of leaving it to the poll (a late poll hit
   re-ran the runtime rebuild after a first Connect had already settled). It never opens or fingerprints the
-  generated file. The caller debounces events and rechecks existence through the ordinary inspection API.
+  generated file. The caller coalesces events and rechecks existence through the ordinary inspection API.
 
   **A directory event is not an artifact event.** `fs.watch` is per-directory, and the re-arm above means the
   watched directory is routinely an *ancestor* — when the artifact directory has not been created, the

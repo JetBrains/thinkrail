@@ -1056,7 +1056,16 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   gesture and its scroll would otherwise swallow it). An interrupted return remains logically moving while
   awaiting a wheel or navigation-key default action; an explicit pointer hold is stationary. If no movement
   follows, alignment resumes after the bounded input-intent window rather than on the next frame, because an
-  embedded webview may apply default wheel scrolling after that frame. Movement into history detaches once;
+  embedded webview may apply default wheel scrolling after that frame. A further native input inside that
+  window extends the pause, and the paused motion and its deferred settlement or rows carry over to the
+  last input. It never first resolves the earlier input. Resolving re-applied the deferred pin inside the
+  new input's own handler: one catch-up write of everything that streamed during the pause (246–492 px
+  measured). Chromium painted it as a jump toward the latest edge under the reader's notch. WebKit's
+  async scrolling let the write win over the notch, so the reader stayed following and every notch in
+  the window was eaten (6 of 12 replays with a fast stream). A takeover drops a pending pause rather
+  than applying it. Known limit: in WebKit a pin write committed just before the very first wheel event
+  can still swallow that one event. The pause it starts then lets the next event through. Movement into
+  history detaches once;
   native movement that interrupts an active alignment also detaches even when directed toward latest, unless
   that movement itself reaches the exact edge.
   Explicit text selection and user-invoked message/history, breadcrumb, or tool-page navigation also detach.
@@ -1077,10 +1086,23 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   first wheel notch up turned a 1 px correction into `scrollBy(298)`, the browser clamped it to the latest
   edge, and the notch was lost. The 80-column default (#732) produced that geometry. Resetting the jump on
   every height-preserving scroll state was rejected: one usually lands between a jump and its shrink, and
-  the correct `-211 + 212` pairing became `scrollBy(-211)`. Upstream: petyosi/react-virtuoso#1571 (the
-  same code is on its `master`). Bun skips a patch for a mismatched version silently, so "scrolling up
-  through variable-height history never jumps visible content" in `e2e/chat-scroll.spec.ts` is the guard.
-  Removal gate: a Virtuoso release that consumes the jump once. A return gesture rearms
+  the correct `-211 + 212` pairing became `scrollBy(-211)`. Upstream: petyosi/react-virtuoso#1571 (4.18.23
+  consumes the jump once, #1572). The same patch makes the compensation amount the displacement of the
+  first item that starts inside the viewport (else the item covering its top), in Virtuoso's list
+  coordinates, instead of the change in total list height. Upstream treats every height change while
+  `scrollDirection` is `up` as growth above the viewport, so each line of a streaming row, which grows at
+  its bottom, answered a reader scrolling up with `scrollBy(+line)`. In long transcripts (row 0
+  virtualized away) this undid 1.0–1.4k of 1.2k px of upward wheel in Chromium and WebKit, and reading
+  felt like the chat jumping up and down. Rejected: an anchor at or below the viewport top regardless of
+  visibility, because a tool step appended inside the working row (not always the last row) was then
+  compensated as if above (27 px). Also rejected: correcting Virtuoso's `scrollBy` in the hook, which
+  cannot see the painted position between a React commit and `ResizeObserver` delivery, so it cannot
+  tell a real compensation from a spurious one. Bun skips a patch for a mismatched version silently, so
+  "scrolling up through variable-height history never jumps visible content" in `e2e/chat-scroll.spec.ts`
+  and "a reader scrolling up through a streaming answer is never pushed back toward the latest edge" in
+  `e2e/chat-scroll-pin.spec.ts` are the guards. Removal gate: a Virtuoso release that consumes the jump
+  once and whose upward compensation ignores growth at or below the viewport (upstream `main` still uses
+  the total-height delta). A return gesture rearms
   once only when it reaches the physical latest edge within the shared 1px geometry tolerance; directions
   invert with order, and touch/trackpad intent survives through momentum. No 50px near-edge threshold and no
   geometry change alone may rearm. Expanding or collapsing an Activity, Thinking, tool, or message

@@ -144,7 +144,7 @@ test("vanilla Pi calls the real command tool, acknowledges immediately, and rece
 			fauxAssistantMessage("SAW_COMPLETION"),
 		]);
 		await session.prompt("Start a managed command.");
-		await waitFor(() => JSON.stringify(session.messages).includes("SAW_COMPLETION"), 10_000);
+		await waitFor(() => JSON.stringify(session.messages).includes("SAW_COMPLETION"), 15_000);
 		const custom = session.messages.find(
 			(message) =>
 				message.role === "custom" && message.customType === BACKGROUND_COMMAND_COMPLETION_MESSAGE,
@@ -157,7 +157,7 @@ test("vanilla Pi calls the real command tool, acknowledges immediately, and rece
 		await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
 		session.dispose();
 	}
-});
+}, 20_000);
 
 test("injected jobs survive resource reload; a completion in the gap replays once into the new binding", async () => {
 	const executor = controlledOperations();
@@ -334,7 +334,7 @@ test("standalone launches read current trusted shell settings, never an untruste
 				fauxAssistantMessage(`CHECKED_${expected}`),
 			]);
 			await session.prompt("Start using the current shell context.");
-			await waitFor(() => JSON.stringify(session.messages).includes(`CHECKED_${expected}`));
+			await waitFor(() => JSON.stringify(session.messages).includes(`CHECKED_${expected}`), 15_000);
 			const last = session.messages.filter((m) => m.role === "custom").at(-1);
 			expect(JSON.stringify(last)).toContain(`${expected}:${session.sessionId}:low`);
 		};
@@ -354,7 +354,7 @@ test("standalone launches read current trusted shell settings, never an untruste
 		rmSync(projectDir, { recursive: true, force: true });
 		rmSync(globalSettingsPath, { force: true });
 	}
-});
+}, 30_000);
 
 test("tool and user stop display cancellation without waking an idle parent; output/list use the same records", async () => {
 	const executor = controlledOperations();

@@ -34,6 +34,20 @@ kept copies, worktrees and pi
 sessions, and resets the fixture repository, so a chat without a project created by one test never
 reaches the next. The Chats container the host ensured at boot is kept (an empty `chats/` root and the
 record), because a fresh install always has it: a cold start in a test is the cold start a user gets.
+Before the files go, the reset tells the lane's host to dispose of what it still runs for each persisted
+workspace, over the wire: live agent sessions and every terminal (forced `terminal.close`).
+Deleting `workspaces.json` alone left each test's shell PTYs alive in a host that serves a whole lane.
+On macOS, which allows 511 PTYs by default, eight lanes exhausted them halfway through the suite, and
+every later terminal failed to start. A full run now peaks at about 37.
+
+The Chromium project emulates the Desktop Chrome device, whose user agent is Windows, but
+`navigator.platform` still reports the host. On a macOS host the app therefore picks ⌘ chords and labels
+while Monaco, reading the user agent, picks Ctrl. A test written against Ctrl/Alt chords or their
+labels calls `useLinuxKeyboard(page)` (`fixtures/app.ts`), which gives its pages the Linux platform CI
+reports. A test that presses Playwright's host-based `ControlOrMeta` instead asserts its labels with
+`keysPattern`, and native text editing uses the host's gesture (`Meta+ArrowDown` on macOS,
+`Control+End` elsewhere). Apple chords and labels are covered by the unit tests, which pass a platform
+explicitly.
 
 `bun run e2e` is the complete no-agent gate. It builds the web bundle once and runs machine-adaptive,
 process-level Playwright shards. A shard owns one host and one Playwright worker; serial execution inside
@@ -346,7 +360,10 @@ Electrobun process. A test-only environment seam keeps Electrobun's required nat
 neutral local page and publishes the dynamic host origin through a ready file. Playwright is therefore the
 only hydrated application client: the native webview cannot take over exclusive terminal attachment or
 write shared placement while the test page is asserting it. The desktop adapter writes the control file
-only after Playwright finishes, then requires normal graceful application exit.
+only after Playwright finishes, then requires normal graceful application exit. A desktop process that is
+still alive but writes no ready file within 30 s is killed with its whole process tree and launched once more, after a CI warning
+that records whether the X display still answers ([[electrobun-compatibility]]); a second miss, or an
+exit before ready, fails the run.
 
 This is separate from `smoke:desktop`: native smoke loads the actual packaged ThinkRail UI in the system
 webview, requires DOM-ready plus host health, and quits through the real Electrobun lifecycle. Linux runs
@@ -732,6 +749,12 @@ keeps the gh-less behaviour; `THINKRAIL_GH_OFFLINE` still keeps `pr.open` on the
 deletes the scenario and log and unsets the ssh config. The host caches repository merge settings per origin
 URL for the whole run, so a spec that sets its own repository settings names its own repository.
 
+`pr-refresh.live.spec.ts` (`@agent`) uses that same isolated GitHub seam: a real agent runs a single
+`gh pr merge` against the fake provider, which changes no worktree file. The topbar must show the merged
+PR after the turn settles without another focus event or ship action. Host unit probes cover the
+Default workspace's periodic pass, cached misses, coalesced settlements, branch switches, and failures;
+the live probe qualifies the agent-to-topbar path, not a real GitHub mutation.
+
 **Installed extensions** (`installed-extensions.spec.ts`, `extension-browse.spec.ts`) run the real published
 sample, `extension-examples/palette`, never npm or thinkrail.ai.
 - **Built before the host.** `bun run build:e2e` builds the web app and the sample (the SDK first, through
@@ -974,6 +997,10 @@ within its first answer's budget, so the Overview test routes the page's wire (`
 also records the `findings.count` answers) and, until it lets the host's answers through, turns a complete
 `project.overview` answer into a still-reading one (no heavy part, one session short). Its shots under
 `e2e/screenshots/session-insights*/` are review evidence only.
+Agent naming (`agent-naming.live.spec.ts`) covers the first name/branch move and the published-branch
+guard: push an unnamed workspace to a disposable local bare remote, let the real agent name it, and
+assert the tool's kept-branch verdict, persisted label, live sidebar and unchanged upstream. No external
+Git remote is contacted; the agent phase still requires the ordinary live-provider qualification.
 `environment-settings.spec.ts` drives Settings →
 Environment through rejected and accepted saves and a reload; the host was launched with
 `PI_CODING_AGENT_DIR`, so it also proves the launch value stays in use and is reported as set at launch. It
@@ -1048,6 +1075,14 @@ a working chat stays shown when it mounts; it is not evidence of provider behavi
 replays a long markdown answer the same way and samples geometry in a `ResizeObserver` registered after the
 app's, so it reads what paints: once the edge reaches the pin line at the viewport bottom, every sample keeps it within 2 px and
 `scrollTop` never moves back by more than 1 px (a sub-pixel content shrink can clamp it by one).
+Its upward-reading case wheels toward history through a long transcript while the answer streams and
+samples one `MessageChannel` turn after each frame, i.e. after paint. No sample may move visible
+content toward the latest edge, and the content must move by the reader's notches. This is the guard
+for the Virtuoso compensation patch ([[submodule-web-chat]]). A second case dispatches an untrusted wheel
+while pinned. In Chromium it scrolls nothing, standing in for a notch that WebKit's async scrolling lost
+to a pin write. A real notch 400 ms later must then move the content by exactly its delta and detach,
+without the pin catching up first. WebKit performs a default scroll for an untrusted wheel, so this case
+cannot model the loss there.
 Before handoff, every app-affecting change runs the complete `bun run e2e` no-agent gate. Artifact-only
 regressions remain covered by `e2e:binary`, `e2e:desktop`, and their shared host probe: a synthetic
 opaque external extension loads with no `pi` executable on `PATH` for default and custom

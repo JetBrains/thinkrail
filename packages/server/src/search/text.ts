@@ -49,7 +49,7 @@ export function caseVariantsPattern(query: TextQuery): string | null {
 			if (!isCased(char)) return escaped;
 			const same = new RegExp(`^${char.replace(REGEXP_SPECIAL, "\\$&")}$`, "iu");
 			const lower = char.toLowerCase();
-			const upper = char.toUpperCase();
+			const upper = char === "ß" ? "ẞ" : char.toUpperCase();
 			const variants = [
 				...new Set([char, lower, upper, upper.toLowerCase(), lower.toUpperCase()]),
 			].filter((variant) => same.test(variant));
