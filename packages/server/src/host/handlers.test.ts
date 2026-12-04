@@ -17,6 +17,7 @@ import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import type {
 	AppConfig,
 	ExtensionCatalogEntry,
+	OpenPrResult,
 	Project,
 	ProjectGroupRemove,
 	ProjectGroupStatus,
@@ -37,6 +38,7 @@ import {
 	BRANCH_STATUS_PROTOCOL_VERSION,
 	INITIAL_TERMINAL_TAB_KEY,
 	PROJECT_GROUP_HOME_PROTOCOL_VERSION,
+	PR_COMPARE_BODY_PROTOCOL_VERSION,
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
 	WS_METHODS,
 } from "@thinkrail/contracts";

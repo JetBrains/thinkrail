@@ -110,6 +110,7 @@ import { NewWorkspaceDialog } from "./NewWorkspaceDialog";
 import { ProjectGroupStartDialog } from "./ProjectGroupStartDialog";
 import { groupMemberLabel, groupNodeKey, projectRailEntries } from "./projectGroups";
 import { RemoveWorkspaceDialog } from "./RemoveWorkspaceDialog";
+import { SectionHeader } from "./SectionHeader";
 import {
 	announceSettledShelf,
 	SETTLED_NOTICE_QUIET_MS,
@@ -191,6 +192,7 @@ export function ProjectTree({
 	const activeCreationId = useAppStore((s) => s.activeCreationId);
 	const creationsByProject = groupCreationsByProject(workspaceCreations);
 	const activeWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
+	const projectsCollapsed = useAppStore((s) => s.collapsedPanelSections.projects === true);
 	const activeWorkspaceLiveLatch = useAppStore((s) => s.activeWorkspaceLiveLatch);
 	const protocolVersion = useAppStore((s) => s.protocolVersion);
 	const supportsCreate = useAppStore(selectSupportsOnboarding);
@@ -551,8 +553,19 @@ export function ProjectTree({
 	return (
 		<nav data-testid="project-tree" className="flex flex-col gap-4">
 			<ChatsSection chatActions={chatActions} />
-			<header className="flex h-panel-row items-center justify-between pr-4 pl-8">
-				<span className="tr-text-eyebrow text-text-muted">{t("panels.projectTree.title")}</span>
+			<SectionHeader
+				title={t("panels.projectTree.title")}
+				collapsed={projectsCollapsed}
+				count={projects.length}
+				needsAttention={projects.some((project) =>
+					selectProjectNeedsAttention({ sessionStateByWorkspace }, project.id),
+				)}
+				isRunning={projects.some((project) =>
+					selectProjectIsRunning({ sessionStateByWorkspace }, project.id),
+				)}
+				onToggle={() => useAppStore.getState().togglePanelSection("projects")}
+				testId="projects-section"
+			>
 				<AddProjectMenu
 					recentProjects={recentProjects}
 					onOpen={() => void pickAndOpen()}
@@ -571,8 +584,9 @@ export function ProjectTree({
 						data-testid="add-project-menu"
 					/>
 				</AddProjectMenu>
-			</header>
+			</SectionHeader>
 
+			{projectsCollapsed ? null : <>
 			<p role="status" aria-live="polite" data-testid="project-move-status" className="sr-only">
 				{moveAnnouncement}
 			</p>
@@ -671,6 +685,7 @@ export function ProjectTree({
 					) : null}
 				</DragOverlay>
 			</DndContext>
+			</>}
 
 			{dialogProjectId !== null ? (
 				<NewWorkspaceDialog
