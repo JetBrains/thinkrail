@@ -119,6 +119,9 @@ import {
 	WS_CHANNELS,
 	WS_METHODS,
 	type WsErrorCode,
+	type WsErrorDetailFor,
+	type WsErrorReasons,
+	type WsResponse,
 } from "./wsProtocol";
 
 test("retired workspace activity keeps only its empty snapshot compatibility method", () => {
@@ -915,4 +918,21 @@ test("subagent catalog and per-name preference start at protocol 127", () => {
 	expect(SUBAGENT_CATALOG_PROTOCOL_VERSION).toBe(127);
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(SUBAGENT_CATALOG_PROTOCOL_VERSION);
 	expect(DEFAULT_CONFIG.disabledSubagents).toEqual([]);
+});
+
+test("a host error detail is an optional reason keyed by an existing code, not a new code", () => {
+	const reasonsNameWireCodes: keyof WsErrorReasons extends WsErrorCode ? true : false = true;
+	const detail: WsErrorDetailFor<"NOT_GIT"> = {
+		reason: "not-repository",
+		params: { path: "/repo" },
+	};
+	const reply: WsResponse = {
+		id: "r1",
+		ok: false,
+		error: "Not a git repository: /repo",
+		errorCode: "NOT_GIT",
+		errorDetail: detail,
+	};
+	expect(reasonsNameWireCodes).toBe(true);
+	expect(reply.errorDetail).toEqual({ reason: "not-repository", params: { path: "/repo" } });
 });

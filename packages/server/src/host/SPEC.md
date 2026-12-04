@@ -775,7 +775,8 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   because the watcher never reports `node_modules` or an unwatched gitignored folder. The named failures travel as `WsResponse.errorCode`
   (`STALE_VIEW`/`SCOPE_IMMUTABLE`/`RANGE_INVALID`/`RECEIPT_UNKNOWN`/`UNSUPPORTED_CHANGE`) through the same `CodedError`
   mapping `UNKNOWN_COMMIT` uses — the dispatch names no codes of its own, so a code added in `contracts`
-  and thrown by a feature reaches the client with no host-side allowlist to update.
+  and thrown by a feature reaches the client with no host-side allowlist to update. The same reply copies a
+  `CodedError`'s `detail` onto `WsResponse.errorDetail`.
 - **Review state is host-composed and serialized per workspace** (`reviewLock.ts`): `review.send*` is
   `reviews` (drafts + package) plus `agent` (session) plus `reviews` again (mark sent + link) — a
   check-then-mark straddling an `await createSession(…)`, the review layer's only non-atomic gap.

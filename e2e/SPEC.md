@@ -161,7 +161,8 @@ advertised host version hides the choice and receives the legacy save payload.
 
 `clone-project.spec.ts` clones disposable local `file:` repositories through the Welcome and rail menus,
 checking shallow/full history, project-home adoption without an agent, destination collision protection,
-URL correction, the parent picker, preview gating and old-host hiding. Cancellation UI coverage holds a
+URL correction, the host's destination and URL refusals worded in the interface language (Russian), the
+parent picker, preview gating and old-host hiding. Cancellation UI coverage holds a
 wire reply to prove that an ack does not unlock the form before cleanup completes; real process teardown
 and cleanup are exercised separately by the projects and subprocess unit tests. No production Git
 credentials or remote repositories are used.

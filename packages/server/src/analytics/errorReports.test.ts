@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { homedir, hostname, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
+import { CodedError } from "@thinkrail/shared/codedError";
 import { EXTERNAL_FRAME } from "./errors";
 import {
 	initializeAnalyticsWithSinkFactoryForTests,
@@ -132,6 +133,31 @@ test("a reported error reaches PostHog as a classifier with no personal data in 
 		build: "binary",
 		$process_person_profile: false,
 	});
+});
+
+test("a coded error reports its code but never its reason or display parameters", async () => {
+	const sent: BatchEntry[] = [];
+	boot(sent);
+	const path = join(homedir(), "acme", "secret-plan");
+	reportError(
+		new CodedError("NOT_GIT", `Not a git repository: ${path}`, {
+			reason: "not-repository",
+			params: { path },
+		}),
+		{ source: "request", handled: true, requestMethod: "project.open" },
+	);
+	await shutdownAnalytics();
+	const [entry, ...rest] = exceptions(sent);
+	expect(rest).toEqual([]);
+	if (!entry) throw new Error("no $exception was sent");
+	expect(Object.keys(entry.properties).sort()).toEqual([...WIRE_KEYS, "code"].sort());
+	expect(entry.properties.code).toBe("NOT_GIT");
+	const wire = JSON.stringify(entry);
+	for (const forbidden of [homedir(), "secret-plan", "not-repository", "detail", "params"]) {
+		expect(wire).not.toContain(forbidden);
+	}
+	const list = entry.properties.$exception_list as Array<Record<string, unknown>>;
+	expect(list.map((exception) => exception.value)).toEqual(["request project.open NOT_GIT"]);
 });
 
 test("third-party diagnostics in a message never leave the host", async () => {
