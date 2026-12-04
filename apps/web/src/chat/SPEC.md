@@ -1453,9 +1453,10 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   them as its `chatActions` prop (`lib`'s `ChatAction`, [[submodule-web-shell]] § Extension panels) and
   shows them once the chat has a session file (the store's `selectChatPersisted`), so chat never reads
   the extension registry. An action carrying a `badge` (resolved by the shell) shows its count as a
-  `components` `CountBadge` pill between label and arrow: the link's accessible name reads
-  "<label> · <badge label>" ("Insights · 3 findings to look at", `badgedName`) and the pill's own tooltip
-  says the same. The tooltip sits on the pill, not the button, so a badge appearing or going away never
+  `components` `CountBadge` footnote — superscript right after the label, before the arrow, outside the
+  label's hover underline: the link's accessible name reads "<label> · <badge label>" ("Insights · 3
+  findings to look at", `badgedName`) and the footnote's own tooltip says the same. The tooltip sits on
+  the footnote, not the button, so a badge appearing or going away never
   remounts the focused link; without a badge it is the plain link. Every action opens a tab; nothing shows beside the chat inside its tab (user
   decision 2026-11-30, [[module-ext-session-insights]] § Decisions). Its **Skills** button is the presentational **`SkillsButton`**
   primitive — a `BookOpen` pill, badged when a skill dir changed on disk — also shared with

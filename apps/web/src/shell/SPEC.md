@@ -237,9 +237,9 @@ and `rail`, and nothing here names an extension):
   chat's panel again focuses that tab; with one the tab keeps the panel's own title — one tab, the same
   params, serves every chat — and receives the intent (*Intents*). Every action opens a tab: nothing
   opens beside a chat. Chat and panels code never reads the registry; a store action was not needed,
-  since the shell mounts every surface that shows one. The header link, the tab menu and the recently
-  closed popover get the actions with their panel's badge (*Badges*); the Chats list gets them plain, its
-  rows being chats without a project.
+  since the shell mounts every surface that shows one. Only the header link gets the actions with their
+  panel's badge (*Badges*); the tab menu, the recently closed popover and the Chats list get them plain —
+  in a menu the count only repeated the header's (user decision 2026-12-04).
 - **The rail.** `useLeftRailItems()` puts an icon for every openable panel with a `rail` (its `icon`,
   its `rail.label` or `title` with the rail command's current chord as tooltip) after the tools in the
   left rail's top group (a `top` `AuxiliaryRailItem`, [[submodule-web-shell-layout]]), the keyboard icon
@@ -264,10 +264,10 @@ the host is not connected, or the panel is not openable (*Which panels…*), and
 answer that is not a `PanelBadgeValue` reads as none and a count of 0 shows none; a reconnect (a new
 connection generation or status) drops every value and asks again, so a count from another host never
 shows. `useBadgedChatActions(workspaceId, actions)` adds the resolved `badge` (`lib`'s `ActionBadge`:
-count, tone and the translated label) to each action whose panel has one, for the workspace's project —
-none for a chat without a project. It is called in the component nearest each surface — the workbench
-(the tab menu), the chat resource body (the header link) and the recently closed popover — so a new count
-re-renders only those, and chat, panels and layout still receive plain data.
+count and the translated label) to each action whose panel has one, for the workspace's project — none
+for a chat without a project. It is called only in the chat resource body (the header link), so a new
+count re-renders only that, and chat, panels and layout still receive plain data. A badge carries no
+tone: every surface draws it as the same grey footnote (`components` `CountBadge`).
 
 **Wide panels hide the panes once, when they open.** `openExtensionPanel`, which every entry point above
 goes through — the palette row, the rail icon and its chord, a chat action and `PanelHost.openPanel` —, calls `hideAllPanels` after opening the tab of a panel declaring `wide`

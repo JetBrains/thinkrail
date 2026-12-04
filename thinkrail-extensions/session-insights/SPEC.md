@@ -18,10 +18,10 @@ nothing leaves the machine. It is the first consumer of extension queries and pa
 
 - `./server` is the descriptor `session-insights` with `extensions: []` (no tools, skills or session
   factories), `supersedesPackages: ["@thinkrail/pi-session-insights"]` (see *Decisions*), `apiVersion`
-  from the core and thirty-three queries: `sessions.list`, `session.summary`, `session.overview`,
+  from the core and thirty-two queries: `sessions.list`, `session.summary`, `session.overview`,
   `project.overview` (the project Overview's cards: the summaries' at once, the digests' once the
   scope's are built), `session.trace`, `event.get`, `event.anchor`, `trace.search`, `session.timeline`,
-  `day.timeline`, `session.analysis`, `error.detail`, `session.subagents`, `subagent.get`, `session.context`,
+  `session.analysis`, `error.detail`, `session.subagents`, `subagent.get`, `session.context`,
   `request.diff`, `session.cost`, `session.files`, `file.detail`, `stats.usage`, `stats.hotspots`,
   `findings.list`, `findings.hide` (a write: a finding's hidden flag in `dataDir`; it answers once the flag is
   written and then refreshes, in the background, the remembered tallies of the projects whose digests are
@@ -48,7 +48,7 @@ nothing leaves the machine. It is the first consumer of extension queries and pa
   `messageAnchor`, model context windows from `contextWindow`, the files matrix's receipts from
   `turnReceipts` (only for a session whose workspace is open, since receipt paths are that worktree's), a
   fixture's workspace snapshot from `turnTree` and the exports' folder from `ensureArtifactsDir`. The index, the core's `TraceStore`,
-  its `DayRowCache`, the statistics' `DigestStore` (built from `TraceStore.peek`, so a background digest
+  the statistics' `DigestStore` (built from `TraceStore.peek`, so a background digest
   never evicts the trace the user is reading), the `AlignmentCache`, the `SearchJobs` (with the trace store's redactor) and the `JsonStore` over `dataDir` are created on the first query, because the catalog builds `queries` against inert
   services and that must do no I/O; background failures go to `log.warn`. They all take the host's
   `signal`: switching the extension off stops the index's revalidation, the digest builder, a trace build
@@ -66,11 +66,11 @@ nothing leaves the machine. It is the first consumer of extension queries and pa
   usage, session history, findings / разбор сессий, сравнение, стоимость, токены, статистика, расход,
   история сессий, анализ, находки — so the palette finds it by its old names and by what it shows): one
   tab per workspace whose navigation holds the project's views — the Overview it lands on (*Project
-  Overview*), the session list (a sortable table grouped by project, with select-and-compare, or by
-  day), *What to do*, usage and cost, hotspots, patterns, the A/B slice comparison — with a this-project /
+  Overview*), the session list (a sortable table grouped by project, with select-and-compare), *What
+  to do*, usage and cost, hotspots, patterns, the A/B slice comparison — with a this-project /
   all-projects switch and search across sessions, then the sessions and comparisons the user opened
   (*Hub*). It declares a `badge` too — `findings.count`, labelled "N findings to look at" — which the
-  shell shows on its rail icon and chat action (*Entry points*). It polls while the index is still
+  shell shows on its rail icon and the chat header's link (*Entry points*). It polls while the index is still
   building and offers *Open chat* for rows whose workspace is open and *Open analysis* for every row. A
   session shows as its one-line header (with its labels, note, *Compare with…* and *Export*) and six
   sections — the Overview, the trace (tree, turn cards or timeline), the subagent waves, the errors, cost
@@ -97,12 +97,13 @@ extension, like the palette row.
   *Open sessions* or selects it — never a second tab, and nothing beside the chat (*Decisions*). A chat
   with no message yet has no session file and offers none. pi's session id is ThinkRail's, so no lookup
   is needed, and a chat the index has not reached yet reads `pending` until it has.
-- **The findings count** (user decision 2026-11-30). The hub's `badge` names `findings.count`, so the
-  shell shows the project's visible findings — *What to do*'s number, coloured by the most severe, none at
-  0 — on the rail icon (the active workspace's project, else the context repository's), the chat
-  header's link, the chat tab's *Open in Insights* and a recently closed chat's action (the chat's
-  project; none for a chat without a project, so never on a Chats row), and adds " · N findings to look
-  at" to their names and tooltips. The host answers from digests already built or the tally remembered
+- **The findings count** (user decisions 2026-11-30 and 2026-12-04). The hub's `badge` names
+  `findings.count`, so the shell shows the project's visible findings — *What to do*'s number, none at 0 —
+  as a small grey footnote after the name, never a coloured pill (*Decisions*), on the rail icon (the
+  active workspace's project, else the context repository's) and the chat header's link (the chat's
+  project; none for a chat without a project), and adds " · N findings to look at" to their names and
+  tooltips. The chat tab's menu and a recently closed chat's action offer *Open in Insights* without it:
+  there the number only repeated the header's. The host answers from digests already built or the tally remembered
   from the last complete findings answer and never starts a read (*Decisions*): before the hub has read
   a project there is no count, and after a restart the remembered one shows. The hub calls
   `PanelHost.refreshBadge` after *Hide* / *Show again* and once the Overview's answer is complete, so the
@@ -127,7 +128,7 @@ extension, like the palette row.
 - **Forbidden:** network I/O; PostHog or any other analytics capture (a failing query still reaches Error
   Tracking as the host's classifier-only request report); host imports; value imports of pi in `web/`;
   computing any figure in the browser, which only formats server figures (the error share beside the
-  error count is the two server counts formatted as a percent; the trace's, timeline's and day view's
+  error count is the two server counts formatted as a percent; the trace's and timeline's
   layout — rows, lanes, pixel spans, merged ticks, activity strips, the axis — is presentation of server
   events and intervals, not a figure; so are which calls started inside a picked step's or skill's
   server stretches, and the widths of the recovery bars, drawn from the server's counts; so are the
@@ -171,20 +172,19 @@ only through host-injected locators.
   sequences view) and *A/B*; *Open sessions*, the shown one with its six sections nested; *Comparisons*.
   Each open item has ×, *Open sessions* and *Comparisons* each a *Close all*; the current entry is
   `aria-current`. *What to do*
-  carries a badge with the scope's visible findings (coloured by the most severe, the tooltip counting
-  them by severity, none at 0 or while unknown): the hub asks `findings.list` itself (mount, scope,
+  carries the scope's visible findings as the same grey footnote (the tooltip counting them by severity,
+  none at 0 or while unknown): the hub asks `findings.list` itself (mount, scope,
   *Refresh*, with the statistics' backoff) and hands the one answer to *What to do*, so a *Hide* lowers
   the badge without asking again. The shell's badge shows the same number through `findings.count`
   (*Entry points*), which answers only what is warm or remembered.
 - **Header row.** The breadcrumbs — the project (or *All projects*), then the project view, *Search
   results*, the comparison, or the session and its section (the session's crumb opens its Overview) —,
-  the shown view's tools (*List | By day* and, for the table, the label filter on *Sessions*; *Open in
-  new tab* on a comparison) and, on a project view, the index phase and *Refresh*.
+  the shown view's tools (the label filter on *Sessions*; *Open in new tab* on a comparison) and, on a project view, the index phase and *Refresh*.
 - **Narrow.** Below 1100 px of hub width (measured with a `ResizeObserver`) — the navigation's 200 px
   plus the 900 px the table needs unscrolled (*Width*) — the navigation collapses into a menu: the crumbs
   become one button ("demo › Fix login redirect ▾") whose popover holds the navigation, and `/` opens it
   at the search field.
-- **Items.** Opening a session — a row's *Open analysis*, a day row, a finding's chip or any statistics
+- **Items.** Opening a session — a row's *Open analysis*, a finding's chip or any statistics
   view's session, a search hit, a call in a comparison, a chat's intent — adds it under *Open sessions*
   or selects it and shows it; two ticks or *Compare with…* add an ordered pair under *Comparisons*. Items
   stay until closed and come back after a reload (user decision 2026-11-30); the newest 20 sessions and
@@ -208,13 +208,13 @@ only through host-injected locators.
 - **Data.** `sessions.list` on mount and on every scope switch, re-polled every second while the index
   phase is not `ready` (rows already read show at once, the header row shows the phase with a `<progress>`),
   and on *Refresh*; the mount, a scope switch and *Refresh* ask `fresh: true`, so the host revalidates its
-  index at once instead of on its own schedule. The findings, Overview, statistics and day queries wait
+  index at once instead of on its own schedule. The findings, Overview and statistics queries wait
   for that fresh answer (`indexAnswered`): asked beside it, they could read the index from before the
   revalidation as `ready` and never be re-asked. States: loading, empty (this project offers *Show all projects*), coded error
   (`EXTENSION_DISABLED`, `UNKNOWN_EXTENSION_QUERY` → update notice, anything else → *Retry*), version
   notice.
 - **View state.** The hub saves `{ route, project, sessions, comparisons, list }` — the shown route, the
-  last project view, the items with each one's view, and the list's search, scope, *By day*, sort, open
+  last project view, the items with each one's view, and the list's search, scope, sort, open
   groups, label and *Show sessions* filters, ticks and every statistics option — through
   `PanelHost.saveViewState` on each change; the host persists it with the window's layout, so a tab
   brought back or reloaded keeps its place and its items. It reads it back field by field on mount
@@ -300,12 +300,12 @@ only through host-injected locators.
     and the share of failed calls recovered within three steps — each shown on its own, so a project of
     one activity still shows its recovery beside "no transitions yet".
   - *A/B*: the default slices (the two most frequent main models) with their session counts, and two
-    metrics' values with their verdict pills.
+    metrics' values with their verdicts.
 
   A card's links are `ProjectLink`s the hub turns into what the same click does elsewhere
   (`projectLinkAction`): a project view, *Sessions* filtered (*Show sessions*) or a session. The cards
   reuse the session Overview's `Card`, `CardLink`, `SectionLink` and `FigureText` (generic over the
-  link), the findings' `findingCopy` and `SeverityCount`, and the A/B `VerdictPill`.
+  link), the findings' `findingCopy` and `SeverityTally`, and the A/B `VerdictPill`.
 - **States.** Loading, empty (this project offers *Show all projects*), coded error as the list's,
   version notice; each card has its own empty line (nothing to improve, no session in the last 30 days,
   no step between two activities, fewer than two main models).
@@ -330,20 +330,21 @@ only through host-injected locators.
 - **Show sessions.** A finding's *Show sessions*, a usage row's name, a hotspot's *Show sessions*, a
   transition cell's or failing call's sessions and a compared metric's sessions show
   *Sessions* as the table filtered to those sessions (by the server's session indices), named in a filter bar with
-  *Show all sessions*; switching scope, *By day* or another project view drops the filter. A row stays a list row: the filter only
+  *Show all sessions*; switching scope or another project view drops the filter. A row stays a list row: the filter only
   hides others.
 - **Jump to a call.** A finding's session chip opens that session in the hub at its first linked call:
   the item is added or selected and handed the event as a request (*Hub*), which a shown view takes at
   once and a view still to mount takes as it mounts; its trace opens in the Tree mode on the event. The
   event never enters tab params, so the hub stays one tab.
 - **Findings** (`FindingsView`): cards in four groups (skills; commands and tools; context, cache and cost;
-  files and your repeats) in the server's order, with severity counts above. A card: an icon in its
-  severity, a title and an explanation filled from fixed templates with the server's numbers, a
-  *heuristic* pill where the rule is one, skill chips, a Wilson bar (0–50 % or wider, the interval, the
+  files and your repeats) in the server's order, under the page's one "nothing is applied
+  automatically" lead and the severity tally ("1 error · 2 warnings · 1 info", `SeverityTally`). A card:
+  an icon in its severity, a title and an explanation filled from fixed templates with the server's
+  numbers, a quiet *heuristic* tag where the rule is one, skill chips, a Wilson bar (0–50 % or wider, the interval, the
   point and the rule's 8 % threshold), the quoted error line with how many failures share it, what worked
   after a failure as a word diff, session chips (four, then "+N more"), "What to do" and, where the rule has
-  one, a labelled template — or the argument diff — never applied. Its count pill's tooltip carries the
-  provenance. *Hide* persists (`findings.hide`) and applies the hidden list the write answers in place,
+  one, a labelled template — or the argument diff — never applied. Its count (muted text) carries the
+  provenance in its tooltip. *Hide* persists (`findings.hide`) and applies the hidden list the write answers in place,
   without asking `findings.list` again, then asks the shell's badges again (`refreshBadge`); hidden cards
   return under *Hidden: N* with *Show again*.
 - **Usage and cost** (`UsageView`): totals (tokens, the headline cost with its provenance badge, and
@@ -360,13 +361,9 @@ only through host-injected locators.
   sessions, the signal its rule matched, the action) by touches, changes or sessions, chips filtering by
   action, and per row a *why* expansion: the counts, the session with the most changes and its day, the
   rule with its threshold, the action's steps (templates), *Open the session*, *Show sessions* and *Open
-  file* (`PanelHost.openFile` in the newest open workspace of the project, else disabled). The footnote
-  writes every rule and the touches not shown. The auxiliary *heat tree* nests the same files under their
-  folders (one root per project in all projects) with `TreeRow`, `DiffStatBadge` and `folderChains` from
-  `@thinkrail/ui`: touches with a heat bar, changes, rework `⟳N` and +/− lines per row; a picked file shows
-  its *why* below. Each root is a `role=tree` (named by its project, or "Heat tree" for one) whose rows
-  are `TreeRow` treeitems at their `aria-level`; outside the app's keyboard `Tree` they are plain Tab
-  stops, without its arrow keys and `S` search.
+  file* (`PanelHost.openFile` in the newest open workspace of the project, else disabled). The ⓘ beside
+  the scope line (`InfoHint`) holds every rule, the touches not shown and "nothing is applied
+  automatically". The heat tree that nested the same files under folders was removed (*Decisions*).
 
 - **Sequences** (`SequencesView`): the scope line (sessions with calls, calls, transitions) and a switch
   between three views of the server's activity families ([[module-pi-session-insights]] § Action
@@ -396,8 +393,8 @@ only through host-injected locators.
   before / after). The A / B chips with their session counts and the
   method line, then a table per metric — A, B (provenance tooltips; heuristic retries and approximated
   active time badged), Δ with its relative change and the 95 % interval, the interval against zero as a
-  mini chart, and the verdict pill: *B better* / *B worse* (success / error), *B higher* / *B lower* for
-  neutral metrics (info), grey *not distinguishable*, dashed *no data* and *too few sessions*. Each
+  mini chart, and the verdict as text: *B better* / *B worse*, *B higher* / *B lower* for neutral metrics,
+  and, greyed, *not distinguishable*, *no data* and *too few sessions*. Each
   metric names how many sessions are behind it as a *Show sessions* link. A note explains the grey verdict,
   carries the server's confound sentences (the slices also differ in time, project mix or main model) and
   how many metrics were checked at once. A picked metric (the first distinguishable one by default) draws
@@ -699,23 +696,9 @@ only through host-injected locators.
   region names the selection. A focusable `div` was rejected: the lint gate forbids `tabIndex` on a
   non-interactive role, and no interactive role fits a chart.
 
-## Day view
-
-- *Sessions* › *By day* in the hub: `day.timeline` answers the scope's sessions started on one day of the host's time zone, the latest day
-  with a session first; previous and next jump between days that have sessions, and the zone is named.
-  It is re-asked with the statistics' backoff while the index is not `ready` (never in a hidden tab), and
-  keeps the shown day while another loads.
-- A header line totals the day (model calls, tool calls, errors, tokens, spend by the headline rule and
-  heuristic cache misses, one tooltip). Below, one row per session on a shared strip with the empty hours
-  compressed into labelled breaks: turn bars (completion-started ones grey), one-minute tool ticks
-  coloured by family with error marks, asks, cache-miss triangles, a warm-cache band and "→ continues"
-  for a session that ran past midnight; a top row counts warm caches at once. The strip is canvas; the
-  rows' names, time ranges, turn and subagent counts and figures are DOM buttons, and a row (or a click on
-  its strip) opens that session in the hub.
-
 ## Subagents
 
-- `session.subagents` drives a summary (runs by role in their colours, the most running at once, their
+- `session.subagents` drives a summary line (runs by role with their role colour on the icon, the most running at once, their
   recorded spend with provenance, failed or aborted runs, runs with failures inside, runs not measured)
   and one block per spawn wave (the first four, then *Show N more*): its turn and prompt, size, time span
   and spend, the first spawn's rationale as a quote with its source, and a fan-out / fan-in diagram — the
@@ -734,7 +717,7 @@ only through host-injected locators.
 
 ## Errors
 
-- `session.analysis` drives chips (tool and model errors, clusters, retried and recovered chains,
+- `session.analysis` drives a summary line (tool and model errors, clusters, retried and recovered chains,
   repeats), a recovery table — per tool: failures and a bar of its chains recovered by a retry / changed
   approach / gave up / unfinished (the last retry has no result), with the rate over the finished chains;
   then model errors: same model / after a switch / never — whose
@@ -841,6 +824,23 @@ The first half of *Cost & context*.
 
 ## Decisions
 
+- **Simplified again** (user decisions 2026-12-04, after #1557 added coloured counts on every entry point).
+  - *Colour belongs to marks.* Chart bars, lines and swatches, severity dots, status icons and ✓/✕, the
+    chains' and turns' error edges, diff highlighting and error-output blocks keep their colour; A/B
+    sides and subagent roles keep their identity colour, since it keys the charts; selection and links
+    keep theirs. Words and numbers — tags, verdicts, counts, "1 error", the Errors column — are default
+    or muted text without a frame; a clickable chip keeps a neutral frame. Red "ERRORS 1"-style pills
+    read as alarms on figures that are usually routine.
+  - *A count is a footnote.* The findings count is a grey superscript after its owner's name, on the
+    rail, the chat header's link and *What to do* only; the badge SDK dropped its `tone`
+    ([[module-extension-api]]).
+  - *One reading per page.* Labels and legends are sentence case (`tr-text-metadata`, no caps styles);
+    "nothing is applied automatically" and the like appear once per page; rules, methods and legend
+    explanations sit behind an ⓘ (`InfoHint`).
+  - *Views that re-showed data went:* *Sessions › By day* (the list sorted by start answers it; its
+    `day.timeline` query left the server half, the core keeps the library function) and the hotspots'
+    heat tree. Kept on purpose: the process map and A/B's text filter. The session view's modes, exports
+    and header actions were not decided this round (the question was left open) and are unchanged.
 - **The vanilla `/insights` command stays out of ThinkRail.** The core package ships it for vanilla pi
   (S11); ThinkRail composes only the library. A user who installed the package for vanilla pi shares
   `~/.pi/agent/settings.json` with ThinkRail, so the descriptor lists the package in
@@ -854,7 +854,7 @@ The first half of *Cost & context*.
   total misses shows as its own labelled line, "+$X subagents outside pi's total", and is never folded
   in. A model that records $0 reads "$0 · not recorded" with its tokens.
 - **Hybrid provenance.** Only `approximated`, `notRecorded`, `partiallyRecorded` and `notMeasured`
-  figures get a visible badge; exact figures stay clean. Every figure has a tooltip with its origin, how it
+  figures get a visible tag (quiet text, *Simplified again*); exact figures stay clean. Every figure has a tooltip with its origin, how it
   was computed, and its source fields.
 - **Sessions of removed workspaces stay listed**, with a badge, subagent figures "not measured" and no
   *Open chat*. `workspace.remove` deletes a workspace's pi sessions and delegation folder, so only
@@ -887,10 +887,11 @@ The first half of *Cost & context*.
 - **Tool-call diffs stay analytics** (C3). The matrix and diffs come from the edit and write calls and are
   badged "from tool calls"; the host's turn receipts join by path when present and are never fed back into
   the turns module.
-- **The heat tree's shared rows moved with it.** `TreeRow`, `DiffStatBadge` and `folderChains` moved
-  from `apps/web/src/panels` to `@thinkrail/ui/tree-row`, `/diff-stat-badge` and `/folder-chains` when the
-  heat tree became their second consumer; `ChangesTree` stays app-local. The heat tree is the auxiliary
-  hotspot view; a treemap only if it proves insufficient.
+- **The heat tree's shared rows stay in `@thinkrail/ui`.** `TreeRow`, `DiffStatBadge` and `folderChains`
+  moved from `apps/web/src/panels` to `@thinkrail/ui/tree-row`, `/diff-stat-badge` and `/folder-chains`
+  when the heat tree became their second consumer; `ChangesTree` stays app-local. The heat tree is gone
+  (*Simplified again*), the rows stay: the app's trees use them and the session Overview's files card
+  `DiffStatBadge`, so moving them back would only churn imports.
 - **The process map is its own lazy chunk.** `@xyflow/react` and `@dagrejs/dagre` (exact catalog pins)
   load only when the map view is shown: about 186 KB (60 KB gzipped) plus 11 KB of xyflow's structural
   CSS, none of it in the entry chunk or the statistics chunk. Edge labels are SVG inside the custom edge
@@ -972,13 +973,14 @@ hub): one Insights tab per workspace with its navigation, open sessions and comp
 reload, intents from chats and *Open in new tab*, the rail icon in the top group and one name family,
 replacing S12's list tabs and the analysis beside its chat. S14: the hub lands on a project Overview
 (`project.overview`), and the findings count shows on the rail icon and the chat's entry points
-(`findings.count` and the SDK's `badge`).
+(`findings.count` and the SDK's `badge`). S15 (simplified again): quiet counts and tags, the count as a
+footnote on the rail and the chat link, sentence case with rules behind ⓘ, and no day view or heat tree.
 
 Accepted view choices for the remaining slices (product walkthrough, all deterministic, no LLM):
 - Trace: a tree column + Gantt with todo and skill bands, switchable with per-turn summary cards; call
   details in a side panel with tabs, a JSON viewer and tool-aware renderers.
-- Timeline: actor swimlanes with a who-waits band and labelled idle-gap compression, plus a day view of
-  all sessions on one strip with a warm-cache band.
+- Timeline: actor swimlanes with a who-waits band and labelled idle-gap compression (the day view of all
+  sessions on one strip was removed, *Simplified again*).
 - Subagents: fan-out/fan-in waves per spawn with the rationale quote, the result and where the parent
   read it.
 - Errors: recovery chains with per-tool recovery rates; a chain opens its cluster, the argument diff
@@ -987,8 +989,8 @@ Accepted view choices for the remaining slices (product walkthrough, all determi
 - Context and cache: per-call composition bars (estimates scaled to pi's total) with compaction drops and
   a cache strip with causes, plus a read-only diff of adjacent model requests.
 - Cost: a one-line diagnosis and the costliest moments linked to calls; tokens where cost is $0.
-- Files: a file × turn matrix; hotspots as a ranked list with a rule-based action, with a heat tree as
-  the auxiliary view.
+- Files: a file × turn matrix; hotspots as a ranked list with a rule-based action (the auxiliary heat
+  tree was removed, *Simplified again*).
 - Statistics: per-day usage with sortable tables; findings as evidence cards (skills, commands and
   tools, context/cache/cost, files and repeated instructions); action sequences as a transition
   matrix, a process map and "what follows an error" behind one switch; slice comparison with bootstrap

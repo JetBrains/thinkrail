@@ -958,20 +958,20 @@ disabled placeholder and re-enabling through *Open Settings*; the entry points �
 *Insights* link, the chat tab menu's, a Chats row's and a closed chat's *Open in Insights* adding the chat's
 session to the same hub tab, never a second one, the rail icon after the tools in the rail's top group (not
 its footer), `⌃⌥I` (asserted as the page's platform writes it) and the palette, and none of them while the
-extension is off; the findings count on the rail icon, the chat link and its tab menu — none before the hub
-has read the project (every `findings.count` answer zero with no time), What to do's count and tone with
-" · N findings to look at" in their names after, one less right after *Hide*, kept across a reload without
+extension is off; the findings count as a footnote on the rail icon and the chat link (the tab menu's item
+plain) — none before the hub has read the project (every `findings.count` answer zero with no time), What
+to do's count with " · N findings to look at" in their names after, one less right after *Hide*, kept across a reload without
 the hub and, after Insights is switched off and on, from the remembered tally (`remembered: true` on the
 wire), never for a chat without a project; a session's trace, call details (with the trace's `z` zoom leaving plain `F` to hint mode) and
 *Open in chat* landing on the row that holds the call; a failed call folded into a repeat (the command
-passed, then failed) shown for a search jump to it and for the Errors filter; turn cards, the actor
-timeline and *By day*; subagent waves, the plan and skill bands and errors as recovery chains (with a
+passed, then failed) shown for a search jump to it and for the Errors filter; turn cards and the actor
+timeline; subagent waves, the plan and skill bands and errors as recovery chains (with a
 retry key rebound through `settings.update` acting in the trace and shown in its legend, reset in
 `afterEach`); context and cache — reached through the Overview's Context link, which reveals the context
 half once, a return to the section opening at its top —, cost and files; statistics (What to do, usage by
 day, hotspots); Patterns, a slice comparison and a step-aligned diff of two sessions; faceted search
 opening a session at a hit; labels with exports of a masked page, a Chrome trace and a fixture into
-Artifacts; the navigation's items, What to do's badge, *List | By day*, and the hub keeping its open
+Artifacts; the navigation's items, What to do's badge, and the hub keeping its open
 sessions, route, section and selection across a tab switch and a reload; *Compare with…* and ticks adding
 a comparison; *Open in new tab* moving a session or comparison into its own "Insights: …" tab whose
 *Insights* crumb leads back; × and *Close all*; and the navigation as a menu in a narrow (700 px) window.

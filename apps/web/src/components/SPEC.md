@@ -11,7 +11,7 @@ tags: [ui, resilience]
 
 The app's dependency-light shared React primitives: the error boundary that keeps one failed region from
 unmounting the root, project-custom icons, the binary attention dot and working-icon treatment used by
-feature panels (currently the Projects rail), the count pill of a badged action, the quiet-scroll frame, the keycap and match-highlight
+feature panels (currently the Projects rail), the count footnote of a badged action, the quiet-scroll frame, the keycap and match-highlight
 vocabulary of the two search surfaces, and the shared loading-skeleton primitive. The shared shadcn primitives live in [[module-ui]] (`@thinkrail/ui/*`), not this module.
 
 ## Boundary
@@ -54,12 +54,14 @@ vocabulary of the two search surfaces, and the shared loading-skeleton primitive
 - **`AttentionDot.tsx`** — the store-free, static green/accent dot whose sole accessible label is “Needs
   attention.” It carries no reason, count, tooltip, motion, or clearing behavior; callers decide only whether
   it is present. It is the one marker for both needs-input and unread-result attention.
-- **`CountBadge.tsx`** — `CountBadge`, the small pill a badged action shows (an extension panel's count,
-  [[submodule-web-shell]] § Extension panels): `lib`'s `ActionBadge` count in the locale's digits, its
-  `tone` on the feedback tokens (error, warning, info), `aria-hidden` because the count alone means
-  nothing to assistive technology; the owner names itself with `badgedName(t, name, badge)` —
-  "Insights · 3 findings to look at", the name alone without a badge — for its accessible name and
-  tooltip. One pill for the rail icon, the chat header link and the chat menus, so they cannot drift.
+- **`CountBadge.tsx`** — `CountBadge`, the footnote a badged action shows (an extension panel's count,
+  [[submodule-web-shell]] § Extension panels): `lib`'s `ActionBadge` count in the locale's digits in the
+  10px caption style and `text-subtle` — no pill, frame or colour (a coloured count read as an alarm,
+  [[module-ext-session-insights]] § Decisions) —, `aria-hidden` because the count alone means nothing to
+  assistive technology; the caller places it (superscript after the name, or over the rail icon's
+  corner). The owner names itself with `badgedName(t, name, badge)` — "Insights · 3 findings to look
+  at", the name alone without a badge — for its accessible name and tooltip. One footnote for the rail
+  icon and the chat header link, so they cannot drift.
 - **`KeyHint.tsx`** — `KeyHint` (`@thinkrail/ui/keycaps`' caps plus a short label, the label also its
   tooltip), the footer vocabulary the search palette and Find in Files share. The caps are the ui
   primitive so a tooltip can render a chord too; callers derive the labels with `commands`'
