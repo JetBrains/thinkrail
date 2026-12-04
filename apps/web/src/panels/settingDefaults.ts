@@ -39,6 +39,7 @@ export type ValueConfigKey = Extract<
 	| "jbcentralQuotaRefreshSeconds"
 	| "settleIdleDays"
 	| "projectsFolder"
+	| "createWorktreesFromRemote"
 	| "locale"
 	| "interfaceFont"
 	| "codeFont"

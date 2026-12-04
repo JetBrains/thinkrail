@@ -609,6 +609,13 @@ export const SETTING = {
 		keywords: ["clone", "new project", "directory", "path", "location"],
 		requiresProtocolVersion: PROJECTS_FOLDER_PROTOCOL_VERSION,
 	},
+	createWorktreesFromRemote: {
+		id: "create-worktrees-from-remote",
+		section: SettingsSection.Workspaces,
+		label: "settings.workspaces.createFromRemote.label",
+		description: "settings.workspaces.createFromRemote.description",
+		keywords: ["remote", "latest", "git", "worktree", "branch"],
+	},
 	githubCli: {
 		id: "github-cli",
 		section: SettingsSection.Github,

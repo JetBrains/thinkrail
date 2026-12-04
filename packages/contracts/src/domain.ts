@@ -1834,6 +1834,8 @@ export interface AppConfig extends ThemePreference {
 	terminalWindowsShell: TerminalWindowsShell;
 	/** Idle days after which a quiet workspace settles onto its project's shelf; `null` = never. */
 	settleIdleDays: number | null;
+	/** When true, managed worktrees start from the latest fetched remote default branch; otherwise from the current checkout. */
+	createWorktreesFromRemote: boolean;
 	/** Host folder new projects and clones go into by default; `~` is the host user's home. */
 	projectsFolder: string;
 	/** The first agent clone told the user about the projects folder; host-maintained, never client-written. */
@@ -2328,6 +2330,7 @@ export const DEFAULT_CONFIG: AppConfig = {
 	jbcentralQuotaRefreshSeconds: JBCENTRAL_QUOTA_REFRESH_SECONDS.default,
 	settleIdleDays: SETTLE_IDLE_DAYS.default,
 	projectsFolder: DEFAULT_PROJECTS_FOLDER,
+	createWorktreesFromRemote: true,
 	projectsFolderNoticeShown: false,
 	disabledSubagents: [],
 	disabledExtensions: [],

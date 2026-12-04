@@ -5,6 +5,7 @@ import {
 } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
+import { Switch } from "@thinkrail/ui/switch";
 import { cn } from "@thinkrail/ui/utils";
 import { useId, useState } from "react";
 import {
@@ -74,11 +75,16 @@ export function WorkspacesSettings() {
 	const t = useT();
 	const settleIdleDays = useAppStore((s) => s.settleIdleDays);
 	const projectsFolder = useAppStore((s) => s.projectsFolder);
+	const createWorktreesFromRemote = useAppStore((s) => s.createWorktreesFromRemote);
 	const protocolVersion = useAppStore((s) => s.protocolVersion);
 	const reset = useConfigReset("settleIdleDays", "settings.workspaces.changeFailed");
 	const folderReset = useConfigReset(
 		"projectsFolder",
 		"settings.workspaces.projectsFolder.changeFailed",
+	);
+	const createFromRemoteReset = useConfigReset(
+		"createWorktreesFromRemote",
+		"settings.workspaces.createFromRemote.changeFailed",
 	);
 	const folderSupported =
 		protocolVersion !== null && protocolVersion >= PROJECTS_FOLDER_PROTOCOL_VERSION;
@@ -92,8 +98,17 @@ export function WorkspacesSettings() {
 	return (
 		<WorkspacesSettingsView
 			settleIdleDays={settleIdleDays}
+			createWorktreesFromRemote={createWorktreesFromRemote}
 			supported={protocolVersion !== null && protocolVersion >= WORKSPACE_SETTLE_PROTOCOL_VERSION}
 			reset={reset}
+			createFromRemoteReset={createFromRemoteReset}
+			onCreateFromRemote={(enabled) => {
+				if (enabled !== createWorktreesFromRemote)
+					void saveSettings(
+						{ createWorktreesFromRemote: enabled },
+						t("settings.workspaces.createFromRemote.changeFailed"),
+					);
+			}}
 			onSelect={select}
 			projectsFolder={
 				folderSupported
@@ -151,14 +166,20 @@ function ProjectsFolderRow({ value, reset, onCommit }: ProjectsFolderField) {
 
 export function WorkspacesSettingsView({
 	settleIdleDays,
+	createWorktreesFromRemote,
 	supported,
 	reset,
+	createFromRemoteReset,
+	onCreateFromRemote,
 	onSelect,
 	projectsFolder,
 }: {
 	settleIdleDays: number | null;
+	createWorktreesFromRemote: boolean;
 	supported: boolean;
 	reset: SettingsReset;
+	createFromRemoteReset: SettingsReset;
+	onCreateFromRemote: (enabled: boolean) => void;
 	onSelect: (choice: IdleChoice) => void;
 	projectsFolder: ProjectsFolderField | null;
 }) {
@@ -178,6 +199,18 @@ export function WorkspacesSettingsView({
 			testId="settings-workspaces"
 		>
 			<div className={SETTINGS_ROWS}>
+				<SettingsRow
+					{...settingProps(t, SETTING.createWorktreesFromRemote)}
+					reset={createFromRemoteReset}
+					control={
+						<Switch
+							checked={createWorktreesFromRemote}
+							label={t(SETTING.createWorktreesFromRemote.label)}
+							onCheckedChange={onCreateFromRemote}
+							testId="create-worktrees-from-remote"
+						/>
+					}
+				/>
 				<SettingsRow
 					{...settingProps(t, SETTING.settleIdle)}
 					description={description ? t(description) : label(settleIdleDays)}

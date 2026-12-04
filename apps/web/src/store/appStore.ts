@@ -1275,10 +1275,11 @@ interface AppState {
 	analyticsConsentConfirmed: boolean;
 	notificationsEnabled: boolean;
 	subagentsEnabled: boolean;
-	disabledSubagents: string[];
 	subagentMaxConcurrent: number;
+	disabledSubagents: string[];
 	settleIdleDays: number | null;
 	projectsFolder: string;
+	createWorktreesFromRemote: boolean;
 	jbcentralQuotaEnabled: boolean;
 	jbcentralQuotaRefreshSeconds: number;
 	terminalReplayKb: number;
@@ -1769,6 +1770,10 @@ function configPatch(config: AppConfig) {
 		projectsFolder: isProjectsFolder(config.projectsFolder)
 			? config.projectsFolder
 			: DEFAULT_CONFIG.projectsFolder,
+		createWorktreesFromRemote:
+			typeof config.createWorktreesFromRemote === "boolean"
+				? config.createWorktreesFromRemote
+				: DEFAULT_CONFIG.createWorktreesFromRemote,
 		jbcentralQuotaEnabled: config.jbcentralQuotaEnabled ?? DEFAULT_CONFIG.jbcentralQuotaEnabled,
 		jbcentralQuotaRefreshSeconds:
 			config.jbcentralQuotaRefreshSeconds ?? DEFAULT_CONFIG.jbcentralQuotaRefreshSeconds,
@@ -2782,6 +2787,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	subagentMaxConcurrent: DEFAULT_CONFIG.subagentMaxConcurrent,
 	settleIdleDays: DEFAULT_CONFIG.settleIdleDays,
 	projectsFolder: DEFAULT_CONFIG.projectsFolder,
+	createWorktreesFromRemote: DEFAULT_CONFIG.createWorktreesFromRemote,
 	jbcentralQuotaEnabled: DEFAULT_CONFIG.jbcentralQuotaEnabled,
 	jbcentralQuotaRefreshSeconds: DEFAULT_CONFIG.jbcentralQuotaRefreshSeconds,
 	terminalReplayKb: DEFAULT_CONFIG.terminalReplayKb,

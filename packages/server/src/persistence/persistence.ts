@@ -795,6 +795,10 @@ export function loadConfig(): AppConfig {
 		projectsFolder: isProjectsFolder(value.projectsFolder)
 			? value.projectsFolder.trim()
 			: DEFAULT_CONFIG.projectsFolder,
+		createWorktreesFromRemote:
+			typeof value.createWorktreesFromRemote === "boolean"
+				? value.createWorktreesFromRemote
+				: DEFAULT_CONFIG.createWorktreesFromRemote,
 		projectsFolderNoticeShown: value.projectsFolderNoticeShown === true,
 		disabledSubagents: storedNameList(value.disabledSubagents),
 		disabledExtensions: storedNameList(value.disabledExtensions),

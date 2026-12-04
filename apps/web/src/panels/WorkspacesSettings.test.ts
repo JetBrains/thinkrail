@@ -13,8 +13,11 @@ const view = (
 	renderToStaticMarkup(
 		createElement(WorkspacesSettingsView, {
 			settleIdleDays,
+			createWorktreesFromRemote: true,
 			supported: true,
 			reset: { changed, onReset: () => {} },
+			createFromRemoteReset: { changed: false, onReset: () => {} },
+			onCreateFromRemote: () => {},
 			onSelect: () => {},
 			projectsFolder: projectsFolder && {
 				value: projectsFolder.value,

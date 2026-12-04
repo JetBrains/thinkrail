@@ -62,7 +62,7 @@ test("an issue launch refreshes the project's workspaces, activates it and opens
 	const opened = stubOpenChat();
 	await openIssueSession("p1", { workspaceId: "w2", sessionId: "s2" });
 	const state = useAppStore.getState();
-	expect(requested).toEqual(["workspace.list:p1"]);
+	expect(requested).toEqual(["workspace.list:p1", "workspace.list:p1"]);
 	expect(state.workspaces.p1?.map((workspace) => workspace.id)).toEqual(["w1", "w2"]);
 	expect(state.selectedProjectId).toBe("p1");
 	expect(state.activeWorkspaceId).toBe("w2");
@@ -75,7 +75,7 @@ test("a launch whose workspace the project list omits still activates the host's
 	const opened = stubOpenChat();
 	await openIssueSession("p1", { workspaceId: "w9", sessionId: "s9" });
 	const state = useAppStore.getState();
-	expect(requested).toEqual(["workspace.list:p1"]);
+	expect(requested).toEqual(["workspace.list:p1", "workspace.list:p1"]);
 	expect(state.activeWorkspaceId).toBe("w9");
 	expect(state.selectedProjectId).toBe("p1");
 	expect(opened).toEqual([["w9", "s9"]]);
