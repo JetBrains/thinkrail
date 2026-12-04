@@ -40,7 +40,6 @@ export {
 	supportsExtensionQuery,
 	supportsExtensionSettings,
 	supportsFonts,
-	supportsFsOpenExternally,
 	supportsHostUpdateRun,
 	supportsKeybindings,
 	supportsPiPackages,

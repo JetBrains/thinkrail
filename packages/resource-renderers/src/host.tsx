@@ -67,8 +67,6 @@ export interface ResourceHost {
 	bytesUrl(workspaceId: string, path: string, oid?: string | null): string;
 	openFile(workspaceId: string, path: string, options?: { keep?: boolean }): void;
 	openComparison(workspaceId: string, before: string, path: string): void;
-	openPathExternally(workspaceId: string, path: string): void;
-	revealInFileManager(workspaceId: string, path: string): void;
 	readFile(
 		workspaceId: string,
 		path: string,
@@ -80,6 +78,7 @@ export interface ResourceHost {
 	FileReview: ComponentType<ResourceFileReviewProps>;
 	ReviewSend: ComponentType<ResourceReviewSendProps>;
 	OpenInBrowser?: ComponentType<ResourceOpenInBrowserProps>;
+	FileActions?: ComponentType<ResourceOpenInBrowserProps>;
 }
 
 export type MarkdownOutlineSide = "left" | "right";

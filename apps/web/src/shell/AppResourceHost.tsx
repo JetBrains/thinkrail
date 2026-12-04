@@ -15,7 +15,7 @@ import { type ReactNode, useMemo } from "react";
 import { Markdown } from "../chat/Markdown";
 import { cssColorToHex, usePhoneViewport } from "../lib";
 import { CODE_LANGUAGES, codeLanguageId } from "../lib/codeLanguages";
-import { revealInFileManager, supportsFsReveal } from "../panels/fileTreeActions";
+import { FileHostActions } from "../panels/FileHostActions";
 import { OpenInBrowserButton } from "../panels/OpenInBrowserButton";
 import { openFileComparisonInTab, openFileInTab } from "../panels/openTabs";
 import { resourceBytesUrl } from "../panels/resourcePane";
@@ -25,11 +25,10 @@ import {
 	selectFileChangeSince,
 	selectHostSearchReady,
 	selectWorkspaceById,
-	toast,
 	useAppStore,
 } from "../store";
 import { resolveThinkrailEditorTheme, THINKRAIL_PIERRE_THEME } from "../themes";
-import { errorText, getTransport, supportsFsOpenExternally, wsErrorCode } from "../transport";
+import { getTransport, wsErrorCode } from "../transport";
 import { hasNativeMessageBridge } from "./nativeBridges";
 
 registerBundledResourceRenderers({
@@ -66,23 +65,6 @@ const HOST: ResourceHost = {
 	openComparison: (workspaceId, before, path) => {
 		void openFileComparisonInTab(workspaceId, before, path, "keep");
 	},
-	// Both act on the host's desktop, which a remote browser does not see: the binary viewer keeps a download next to them.
-	openPathExternally: (workspaceId, path) => {
-		if (!supportsFsOpenExternally(useAppStore.getState().protocolVersion)) {
-			toast.info(t("viewer.binary.hostTooOld"));
-			return;
-		}
-		getTransport()
-			.request("fs.openExternally", { workspaceId, path })
-			.catch((error: unknown) => toast.error(errorText(error), t("viewer.binary.openExternally")));
-	},
-	revealInFileManager: (workspaceId, path) => {
-		if (!supportsFsReveal(useAppStore.getState().protocolVersion)) {
-			toast.info(t("viewer.binary.hostTooOld"));
-			return;
-		}
-		revealInFileManager(workspaceId, path);
-	},
 	readFile: (workspaceId, path) => getTransport().request("fs.readFile", { workspaceId, path }),
 	subscribeFileChanges: (workspaceId, onChange) =>
 		useAppStore.subscribe((state, previous) => {
@@ -92,6 +74,7 @@ const HOST: ResourceHost = {
 	FileReview,
 	ReviewSend,
 	OpenInBrowser: OpenInBrowserButton,
+	FileActions: FileHostActions,
 };
 
 function cappedBytesUrl(workspaceId: string, path: string, oid?: string | null): string {

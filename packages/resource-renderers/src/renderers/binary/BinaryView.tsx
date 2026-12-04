@@ -1,5 +1,5 @@
 import { localeOf, type Translator, useT } from "@thinkrail/locales/react";
-import { Button, buttonVariants } from "@thinkrail/ui/button";
+import { buttonVariants } from "@thinkrail/ui/button";
 import { useOptionalResourceHost } from "../../host";
 import type { ResourceViewProps } from "../../registry";
 
@@ -17,7 +17,7 @@ function byteSize(t: Translator, bytes: number | undefined): string {
 
 export default function BinaryView({ resource, content }: ResourceViewProps) {
 	const t = useT();
-	const host = useOptionalResourceHost();
+	const FileActions = useOptionalResourceHost()?.FileActions;
 	const bytes = content.kind === "bytes" ? content : null;
 	return (
 		<div className="flex h-full items-center justify-center bg-container-workspace-bg p-24">
@@ -36,23 +36,9 @@ export default function BinaryView({ resource, content }: ResourceViewProps) {
 				</dl>
 				{bytes ? (
 					<div className="mt-16 flex flex-wrap gap-8">
-						{host ? (
-							<Button
-								variant="primary"
-								onClick={() => host.openPathExternally(resource.workspaceId, resource.path)}
-							>
-								{t("viewer.binary.openExternally")}
-							</Button>
+						{FileActions ? (
+							<FileActions workspaceId={resource.workspaceId} path={resource.path} />
 						) : null}
-						{host ? (
-							<Button
-								variant="outline"
-								onClick={() => host.revealInFileManager(resource.workspaceId, resource.path)}
-							>
-								{t("viewer.binary.revealInFileManager")}
-							</Button>
-						) : null}
-						{/* Both host actions act on the host's desktop, which a remote browser does not see. */}
 						<a
 							href={bytes.url}
 							download={fileName(resource.path)}

@@ -362,7 +362,7 @@ test("the browser view route is pinned to v122", () => {
 
 test("the compare hand-off carries an omitted body from v139", () => {
 	expect(PR_COMPARE_BODY_PROTOCOL_VERSION).toBe(139);
-	expect(PROTOCOL_VERSION).toBe(139);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(PR_COMPARE_BODY_PROTOCOL_VERSION);
 });
 
 test("background workspace creation is pinned to v104", () => {
@@ -446,9 +446,9 @@ test("the automatic review fix-rounds setting is pinned to v137", () => {
 	expect(REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION).toBe(137);
 });
 
-test("opening a worktree file in its default application is pinned to v139", () => {
-	expect(PROTOCOL_VERSION).toBe(139);
-	expect(FS_OPEN_EXTERNALLY_PROTOCOL_VERSION).toBe(139);
+test("opening a worktree file in its default application is pinned to v140", () => {
+	expect(PROTOCOL_VERSION).toBe(140);
+	expect(FS_OPEN_EXTERNALLY_PROTOCOL_VERSION).toBe(140);
 	expect(WS_METHODS.fsOpenExternally).toBe("fs.openExternally");
 });
 

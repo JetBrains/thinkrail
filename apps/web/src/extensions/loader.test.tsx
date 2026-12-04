@@ -370,8 +370,6 @@ const resourceHost: ResourceHost = {
 	bytesUrl: () => "",
 	openFile: () => {},
 	openComparison: () => {},
-	openPathExternally: () => {},
-	revealInFileManager: () => {},
 	readFile: () => new Promise(() => {}),
 	subscribeFileChanges: () => () => {},
 	FileReview: () => null,

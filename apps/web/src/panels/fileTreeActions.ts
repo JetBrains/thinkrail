@@ -1,4 +1,8 @@
-import { FS_MUTATIONS_PROTOCOL_VERSION, FS_REVEAL_PROTOCOL_VERSION } from "@thinkrail/contracts";
+import {
+	FS_MUTATIONS_PROTOCOL_VERSION,
+	FS_OPEN_EXTERNALLY_PROTOCOL_VERSION,
+	FS_REVEAL_PROTOCOL_VERSION,
+} from "@thinkrail/contracts";
 import { t } from "@thinkrail/locales/react";
 import { copyText, fileName, joinWorkspacePath } from "../lib";
 import {
@@ -16,6 +20,10 @@ export function supportsFileMutations(protocolVersion: number | null): boolean {
 
 export function supportsFsReveal(protocolVersion: number | null): boolean {
 	return protocolVersion !== null && protocolVersion >= FS_REVEAL_PROTOCOL_VERSION;
+}
+
+export function supportsFsOpenExternally(protocolVersion: number | null): boolean {
+	return protocolVersion !== null && protocolVersion >= FS_OPEN_EXTERNALLY_PROTOCOL_VERSION;
 }
 
 export function copyWorkspacePath(workspaceId: string, path: string, absolute: boolean): void {
@@ -36,6 +44,14 @@ export function revealInFileManager(workspaceId: string, path: string): void {
 	void getTransport()
 		.request("fs.reveal", { workspaceId, path })
 		.catch((error) => toast.error(errorText(error), t("panels.reveal.failed")));
+}
+
+export function openWithDefaultApp(workspaceId: string, path: string): void {
+	const state = useAppStore.getState();
+	if (!selectHostReachable(state) || !supportsFsOpenExternally(state.protocolVersion)) return;
+	void getTransport()
+		.request("fs.openExternally", { workspaceId, path })
+		.catch((error) => toast.error(errorText(error), t("viewer.binary.openFailed")));
 }
 
 export function pasteDestination(path: string, kind: "dir" | "file"): string {

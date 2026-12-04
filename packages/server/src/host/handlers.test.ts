@@ -271,38 +271,40 @@ test("fs.openExternally refuses entries outside the worktree or missing from it"
 	).rejects.toThrow(/Not found/);
 });
 
-test("fs.openExternally refuses a leaf symlink that leads out of the worktree or into .git", async () => {
-	writeFileSync(
-		join(dataDir, "workspaces.json"),
-		JSON.stringify([{ id: "wa", projectId: "p1", name: "a", worktreePath: repo, createdAt: 1 }]),
-	);
-	// The OS launcher follows the link, so a link in place of the file must not pass validation.
-	const link = join(repo, "sheet.xlsx");
-	const outside = join(dataDir, "outside.xlsx");
-	writeFileSync(outside, "outside");
-	const launches: string[] = [];
-	const editors = await import("../editors");
-	const open = spyOn(editors, "openWithDefaultApp").mockImplementation((path: string) => {
-		launches.push(path);
-	});
-	onTestFinished(() => {
-		open.mockRestore();
-		rmSync(link, { force: true });
-	});
+test.skipIf(process.platform === "win32")(
+	"fs.openExternally refuses a leaf symlink that leads out of the worktree or into .git",
+	async () => {
+		writeFileSync(
+			join(dataDir, "workspaces.json"),
+			JSON.stringify([{ id: "wa", projectId: "p1", name: "a", worktreePath: repo, createdAt: 1 }]),
+		);
+		const link = join(repo, "sheet.xlsx");
+		const outside = join(dataDir, "outside.xlsx");
+		writeFileSync(outside, "outside");
+		const launches: string[] = [];
+		const editors = await import("../editors");
+		const open = spyOn(editors, "openWithDefaultApp").mockImplementation((path: string) => {
+			launches.push(path);
+		});
+		onTestFinished(() => {
+			open.mockRestore();
+			rmSync(link, { force: true });
+		});
 
-	symlinkSync(outside, link);
-	await expect(
-		handleRequest("fs.openExternally", { workspaceId: "wa", path: "sheet.xlsx" }, CTX),
-	).rejects.toThrow(/escapes the worktree/);
+		symlinkSync(outside, link);
+		await expect(
+			handleRequest("fs.openExternally", { workspaceId: "wa", path: "sheet.xlsx" }, CTX),
+		).rejects.toThrow(/escapes the worktree/);
 
-	rmSync(link);
-	symlinkSync(join(repo, ".git", "config"), link);
-	await expect(
-		handleRequest("fs.openExternally", { workspaceId: "wa", path: "sheet.xlsx" }, CTX),
-	).rejects.toThrow(/\.git directory is not readable/);
+		rmSync(link);
+		symlinkSync(join(repo, ".git", "config"), link);
+		await expect(
+			handleRequest("fs.openExternally", { workspaceId: "wa", path: "sheet.xlsx" }, CTX),
+		).rejects.toThrow(/\.git directory is not readable/);
 
-	expect(launches).toEqual([]);
-});
+		expect(launches).toEqual([]);
+	},
+);
 
 test("user file mutations keep the artifact index honest", async () => {
 	const context = join(repo, ".thinkrail", "context");

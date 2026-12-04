@@ -1043,7 +1043,7 @@ and settle do not depend on it. `setArtifactsPublisher` fans
 the index's change out as the pathless `workspace.artifactsChanged` nudge to v121+ sockets of that
 workspace. `fs.delete`, `fs.rename` and `fs.move` run their mutation inside `withUserRemoval` (a move locks
 both workspaces in id order); `fs.reveal` resolves its path through `fs`'s `resolveWorktreeEntry` (contained,
-never `.git`) before handing it to `editors.revealItemInFileManager`. `fs.openExternally` (v139) goes through
+never `.git`) before handing it to `editors.revealItemInFileManager`. `fs.openExternally` (v140) goes through
 `resolveWorktreeFile` instead, which also follows a leaf symlink: the OS launcher opens the target, so a link
 in place of the file that leads out of the worktree or under `.git` is refused before
 `editors.openWithDefaultApp` runs; `fs.copy` and `fs.move` first call `prepareArtifactsDestination` for their

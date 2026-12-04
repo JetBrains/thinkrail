@@ -15,13 +15,13 @@ const host: ResourceHost = {
 	},
 	bytesUrl: () => "",
 	openFile: () => {},
-	openPathExternally: () => {},
-	revealInFileManager: () => {},
 	openComparison: () => {},
 	readFile: async () => ({ content: "" }),
 	subscribeFileChanges: () => () => {},
 	FileReview: () => null,
 	ReviewSend: () => null,
+	FileActions: ({ workspaceId, path }) =>
+		createElement("button", { type: "button", "data-actions": `${workspaceId}:${path}` }),
 };
 
 const resource: ResourceDescriptor = {
@@ -45,12 +45,9 @@ function renderView(withHost: boolean): string {
 		: renderToStaticMarkup(view);
 }
 
-test("with a host, Open externally and Reveal are host actions and a download stays available", () => {
+test("with a host, its file actions get the resource and a download stays available", () => {
 	const markup = renderView(true);
-	expect(markup.split("<button").length - 1).toBe(2);
-	expect(markup).toContain("Open externally");
-	expect(markup).toContain("Reveal in file manager");
-	// exactly one anchor: the explicitly labeled download copy for remote browsers
+	expect(markup).toContain('data-actions="ws:reports/q3.xlsx"');
 	expect(markup.split("<a ").length - 1).toBe(1);
 	expect(markup).toContain("download=");
 	expect(markup).toContain("Download a copy");

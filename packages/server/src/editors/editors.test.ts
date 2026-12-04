@@ -308,7 +308,7 @@ describe("openWithDefaultApp", () => {
 	const dir = mkdtempSync(join(tmpdir(), "thinkrail-open-"));
 	const file = join(dir, "sheet.xlsx");
 	writeFileSync(file, "x");
-	const calls: { cmd: string[]; options: { windowsHide?: boolean } | undefined }[] = [];
+	const calls: { cmd: string[]; options: Parameters<SpawnFn>[1] }[] = [];
 	const recording: SpawnFn = (cmd, options) => {
 		calls.push({ cmd, options });
 	};
@@ -320,10 +320,15 @@ describe("openWithDefaultApp", () => {
 		expect(calls).toEqual([{ cmd: ["open", file], options: { windowsHide: false } }]);
 	});
 
-	test("Windows: explorer opens the file with its association", () => {
+	test("Windows: explorer opens the file with its association, quoted verbatim", () => {
 		calls.length = 0;
 		openWithDefaultApp(file.replaceAll("\\", "/"), recording, "win32");
-		expect(calls.map((call) => call.cmd)).toEqual([["explorer", win32.normalize(file)]]);
+		expect(calls).toEqual([
+			{
+				cmd: ["explorer", `"${win32.normalize(file)}"`],
+				options: { windowsHide: false, windowsVerbatimArguments: true },
+			},
+		]);
 	});
 
 	test("Linux: xdg-open honors the desktop default", () => {

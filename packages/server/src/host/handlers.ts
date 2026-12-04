@@ -1096,7 +1096,6 @@ const handlers: WsHandlers = {
 		return { ok: true };
 	},
 	"fs.openExternally": (p) => {
-		// The OS launcher follows a leaf symlink, so the target itself is validated, not only its parent.
 		openWithDefaultApp(resolveWorktreeFile(p.workspaceId, p.path));
 		return { ok: true };
 	},

@@ -145,19 +145,29 @@ export async function openEditor(
 	spawn([bin, worktreePath]);
 }
 
+function openWithOs(
+	path: string,
+	spawn: SpawnFn,
+	platform: NodeJS.Platform,
+	missing: string,
+	launcher: string,
+): void {
+	if (!existsSync(path)) throw new Error(`${missing}: ${path}`);
+	const cmd =
+		platform === "darwin"
+			? ["open", path]
+			: platform === "win32"
+				? ["explorer", `"${win32.normalize(path)}"`]
+				: ["xdg-open", path];
+	launch(cmd, spawn, platform, `No ${launcher} available on this host (${platform}).`);
+}
+
 export function revealInFileManager(
 	worktreePath: string,
 	spawn: SpawnFn = defaultSpawn,
 	platform: NodeJS.Platform = process.platform,
 ): void {
-	if (!existsSync(worktreePath)) throw new Error(`Folder not found: ${worktreePath}`);
-	const cmd =
-		platform === "darwin"
-			? ["open", worktreePath]
-			: platform === "win32"
-				? ["explorer", `"${win32.normalize(worktreePath)}"`]
-				: ["xdg-open", worktreePath];
-	launchFileManager(cmd, spawn, platform);
+	openWithOs(worktreePath, spawn, platform, "Folder not found", "file manager launcher");
 }
 
 const LINUX_SHOW_ITEM = [
@@ -185,7 +195,7 @@ export function revealItemInFileManager(
 						pathToFileURL(path).href.replaceAll(",", "%2C"),
 						dirname(path),
 					];
-	launchFileManager(cmd, spawn, platform);
+	launch(cmd, spawn, platform, `No file manager launcher available on this host (${platform}).`);
 }
 
 export function openWithDefaultApp(
@@ -193,28 +203,21 @@ export function openWithDefaultApp(
 	spawn: SpawnFn = defaultSpawn,
 	platform: NodeJS.Platform = process.platform,
 ): void {
-	if (!existsSync(path)) throw new Error(`Not found: ${path}`);
-	// `explorer <file>` opens the file with its association, like `open` and `xdg-open` do.
-	const cmd =
-		platform === "darwin"
-			? ["open", path]
-			: platform === "win32"
-				? ["explorer", win32.normalize(path)]
-				: ["xdg-open", path];
-	try {
-		spawn(cmd, { windowsHide: false });
-	} catch {
-		throw new Error(`No default application launcher available on this host (${platform}).`);
-	}
+	openWithOs(path, spawn, platform, "Not found", "default application launcher");
 }
 
-function launchFileManager(cmd: string[], spawn: SpawnFn, platform: NodeJS.Platform): void {
+function launch(
+	cmd: string[],
+	spawn: SpawnFn,
+	platform: NodeJS.Platform,
+	unavailable: string,
+): void {
 	try {
 		spawn(cmd, {
 			windowsHide: false,
 			...(platform === "win32" ? { windowsVerbatimArguments: true } : {}),
 		});
 	} catch {
-		throw new Error(`No file manager launcher available on this host (${platform}).`);
+		throw new Error(unavailable);
 	}
 }
