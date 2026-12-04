@@ -162,6 +162,20 @@ function roundStartMs(turn: ChatTurn): number | null {
 	return typeof at === "number" && Number.isFinite(at) ? at : null;
 }
 
+/**
+ * The live round's start: the timestamp of its opener (the send time for a user
+ * prompt). Scans from the tail so a follow-up sent mid-run restarts the clock.
+ */
+export function liveRoundStartMs(turns: readonly ChatTurn[]): number | null {
+	for (let i = turns.length - 1; i >= 0; i--) {
+		const turn = turns[i];
+		if (!turn) continue;
+		const startMs = roundStartMs(turn);
+		if (startMs !== null) return startMs;
+	}
+	return null;
+}
+
 export interface DividerArtifact {
 	path: string;
 	label: string;
