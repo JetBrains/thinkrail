@@ -14,6 +14,7 @@ import {
 	worktreeRows,
 } from "./fixtures/app";
 import { E2E_DATA_DIR } from "./fixtures/paths";
+import { E2eWire } from "./fixtures/wire";
 
 const DAY_MS = 24 * 60 * 60_000;
 const PAST_NOTICE_QUIET_MS = 3_000;
@@ -207,9 +208,20 @@ test("the settle window is an expensive choice that survives a reload and resets
 	await closeSettings(page);
 });
 
+async function setSettledRemovalDays(baseURL: string | undefined, days: number | null) {
+	const wire = await E2eWire.connect(Number(new URL(baseURL ?? "").port));
+	try {
+		await wire.request("settings.update", { config: { settledRemovalDays: days } });
+	} finally {
+		wire.close();
+	}
+}
+
 test("long-settled workspaces are suggested for removal, reviewed, and only clean ones removed", async ({
 	page,
+	baseURL,
 }) => {
+	await setSettledRemovalDays(baseURL, null);
 	await openFixtureProject(page);
 	const settings = await openSettingsSection(page, "workspaces");
 	const row = settings.locator('[data-setting-row="settled-removal"]');
@@ -220,7 +232,6 @@ test("long-settled workspaces are suggested for removal, reviewed, and only clea
 	await expect(days).toHaveAttribute("placeholder", "Never");
 	await expect(reset).toHaveCount(0);
 
-	// A number is saved on Enter; clearing the field saves Never again.
 	await days.fill("365");
 	await days.press("Enter");
 	await expect(days).toHaveAttribute("data-setting-clean", "");
@@ -267,7 +278,6 @@ test("long-settled workspaces are suggested for removal, reviewed, and only clea
 	await expect(page.getByTestId("settled-shelf-review-removal")).toHaveText("Review 1");
 	await expect(worktreeRows(page)).toHaveCount(1);
 
-	// The keyboard reaches the same review through the Settled header's menu.
 	const toggle = page.getByTestId("settled-shelf-toggle");
 	await toggle.focus();
 	await page.keyboard.press("Shift+F10");
@@ -280,4 +290,5 @@ test("long-settled workspaces are suggested for removal, reviewed, and only clea
 	await page.keyboard.press("Escape");
 	await expect(dialog).toBeHidden();
 	await expect(toggle).toBeFocused();
+	await setSettledRemovalDays(baseURL, null);
 });
