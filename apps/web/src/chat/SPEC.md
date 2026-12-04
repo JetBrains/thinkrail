@@ -2182,7 +2182,9 @@ it delays or blocks a send, and a first-ever prompt cannot match (the rule needs
   New Workspace's selected base ref), the send count and the variables into state, and each save's
   callback keeps its own snapshot, so opening another editor never changes an earlier save's origin; a
   save answering after its dialog was reopened neither closes nor edits the newer opening
-  (`useOpenings`). A command
+  (`useOpenings`). The editors are prefilled from that snapshot's drafts, not the live match, and each
+  editor's close clears only its own `editing` value, so a late answer never empties or closes another
+  editor. A command
   typed with a space in its name, or named like a native command (`compact`, `name`, `model`), never
   reaches pi, so a hint-made template refuses such names up front and none of them replaces a draft.
   Without a session or a project to check against, nothing replaces the draft; the New workspace

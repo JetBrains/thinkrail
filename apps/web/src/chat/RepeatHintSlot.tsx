@@ -1,4 +1,9 @@
-import type { AuthoringReload, AuthoringTargets, RepeatPick } from "@thinkrail/contracts";
+import type {
+	AuthoringReload,
+	AuthoringTargets,
+	RepeatDrafts,
+	RepeatPick,
+} from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { errorText, getTransport } from "@/transport";
@@ -16,6 +21,7 @@ import {
 } from "./useRepeatHint";
 
 interface SaveOrigin {
+	drafts: RepeatDrafts;
 	draft: string;
 	scope: string;
 	sentSeq: number | undefined;
@@ -81,7 +87,8 @@ export function RepeatHintSlot({
 	}, [editing, workspaceId]);
 
 	const match = hint.match;
-	const drafts = match?.drafts;
+	const [origin, setOrigin] = useState<SaveOrigin | null>(null);
+	const drafts = origin?.drafts;
 	const skillDraft = useMemo(
 		() =>
 			drafts
@@ -108,15 +115,16 @@ export function RepeatHintSlot({
 	useEffect(() => {
 		latest.current = { draft, scope, sentSeq };
 	});
-	const [origin, setOrigin] = useState<SaveOrigin | null>(null);
 	const openEditor = (kind: RepeatPick) => {
+		if (!match) return;
 		setOrigin({
+			drafts: match.drafts,
 			draft: hint.matchText ?? draft,
 			scope,
 			sentSeq,
 			sent: hint.sent,
 			location,
-			variables: match?.variables ?? [],
+			variables: match.variables,
 		});
 		setEditing(kind);
 	};
@@ -189,7 +197,9 @@ export function RepeatHintSlot({
 			/>
 			<SkillEditorDialog
 				open={editing === "skill"}
-				onOpenChange={(open) => !open && setEditing(null)}
+				onOpenChange={(open) => {
+					if (!open) setEditing((current) => (current === "skill" ? null : current));
+				}}
 				draft={skillDraft}
 				targets={targets?.skills ?? null}
 				loadError={targetsError}
@@ -201,7 +211,9 @@ export function RepeatHintSlot({
 			/>
 			<TemplateEditorDialog
 				open={editing === "template"}
-				onOpenChange={(open) => !open && setEditing(null)}
+				onOpenChange={(open) => {
+					if (!open) setEditing((current) => (current === "template" ? null : current));
+				}}
 				workspaceId={workspaceId}
 				{...(templateDraft ? { initial: templateDraft } : {})}
 				{...(sessionId ? { sessionId } : {})}
@@ -212,7 +224,9 @@ export function RepeatHintSlot({
 			/>
 			<RuleEditorDialog
 				open={editing === "rule"}
-				onOpenChange={(open) => !open && setEditing(null)}
+				onOpenChange={(open) => {
+					if (!open) setEditing((current) => (current === "rule" ? null : current));
+				}}
 				draft={drafts?.rule ?? ""}
 				targets={targets?.rules ?? null}
 				loadError={targetsError}

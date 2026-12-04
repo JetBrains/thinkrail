@@ -130,7 +130,10 @@ export function TemplateEditorDialog({
 			setError(t("chat.templateEditor.nameNotCommand"));
 			return;
 		}
-		if (scope === "project" && !workspaceId) {
+		if (
+			scope === "project" &&
+			(!workspaceId || (targetDirs !== undefined && !targetDirs.project))
+		) {
 			setError(t("chat.templateEditor.projectNeedsWorkspace"));
 			return;
 		}
@@ -206,7 +209,9 @@ export function TemplateEditorDialog({
 								id="project"
 								label={t("chat.templateEditor.scopeProject")}
 								active={scope === "project"}
-								disabled={editing || !workspaceId}
+								disabled={
+									editing || !workspaceId || (targetDirs !== undefined && !targetDirs.project)
+								}
 								onSelect={() => setScope("project")}
 							/>
 						</div>

@@ -236,7 +236,8 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   (`personal`, `project?`), template dirs (`global`, `project?`) and rule files (**`RuleTarget`**: `path`,
   `exists`, `tail` — the last lines, for the append preview; `path` is the context file pi actually
   loads from that directory, an `AGENTS.override.md` included — [[submodule-server-authoring]]).
-  `project` entries come only with a `workspaceId`: a project-scope save writes into that worktree,
+  `project` entries come only with the `workspaceId` of a project worktree (a chat without a project has
+  none: its folder is private and trashed with it): a project-scope save writes into that worktree,
   so the New workspace dialog (a `projectId`, no worktree yet) offers personal targets only.
 - **`skill.create({ workspaceId?, sessionId?, scope, name, content })` → `{ path, reload }`** and
   **`rule.append({ workspaceId?, sessionId?, scope, text })` → `{ path, reload }`**, with

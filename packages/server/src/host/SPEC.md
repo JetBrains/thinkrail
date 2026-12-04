@@ -55,7 +55,8 @@ nudges `fsChanged`. Nothing cleans the folder: sent messages keep naming its fil
 
 ## Repeat hint
 
-`repeatHint.ts` composes the hint's leaves ([[submodule-server-history]], [[submodule-server-authoring]],
+A chat without a project (`isChatWorkspace`) resolves to no save location: `authoring.targets`,
+`skill.create` and `rule.append` offer and accept personal targets only there. `repeatHint.ts` composes the hint's leaves ([[submodule-server-history]], [[submodule-server-authoring]],
 [[submodule-server-templates]]); the handlers resolve `workspaceId` → worktree or `projectId` → the
 project's checkout first. `history.repeat` answers `null` while `repeatHints` is off; otherwise it reads
 the index's `sessions()` (all of them), the muted entries (`repeat-hints.json`) and, as covered bodies,

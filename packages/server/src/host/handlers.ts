@@ -515,12 +515,18 @@ async function resolveTemplateReadDirs(params: TemplateReadLocation) {
 	return templateDirs(await projectPreviewCwd(knownProject(projectId), params.baseRef));
 }
 
-function authoringCwd(location: { workspaceId?: string; projectId?: string }): { cwd?: string } {
+/** A chat without a project has no project to save into: its folder is private and trashed with it. */
+function authoringCwd(
+	location: { workspaceId?: string; projectId?: string },
+	saving = false,
+): { cwd?: string } {
 	if (location.workspaceId !== undefined && location.projectId !== undefined) {
 		throw new Error("Pass either workspaceId or projectId, not both");
 	}
-	if (location.workspaceId !== undefined)
-		return { cwd: getWorkspace(location.workspaceId).worktreePath };
+	if (location.workspaceId !== undefined) {
+		const workspace = getWorkspace(location.workspaceId);
+		return saving && isChatWorkspace(workspace) ? {} : { cwd: workspace.worktreePath };
+	}
 	if (location.projectId !== undefined) return { cwd: knownProject(location.projectId).path };
 	return {};
 }
@@ -1787,20 +1793,20 @@ const handlers: WsHandlers = {
 		reportRepeatHint(p.action, p.fingerprint);
 		return { ok: true } as const;
 	},
-	"authoring.targets": (p) => authoringTargetsFor(authoringCwd(p).cwd),
+	"authoring.targets": (p) => authoringTargetsFor(authoringCwd(p, true).cwd),
 	"skill.create": (p) =>
 		createSkillFor({
 			scope: p.scope,
 			name: p.name,
 			content: p.content,
-			...authoringCwd(p),
+			...authoringCwd(p, true),
 			...(p.sessionId ? { sessionId: p.sessionId } : {}),
 		}),
 	"rule.append": (p) =>
 		appendRuleFor({
 			scope: p.scope,
 			text: p.text,
-			...authoringCwd(p),
+			...authoringCwd(p, true),
 			...(p.sessionId ? { sessionId: p.sessionId } : {}),
 		}),
 

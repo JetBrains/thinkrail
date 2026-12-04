@@ -407,3 +407,67 @@ test("a save from a match the re-check has not caught up with keeps the edited d
 	await expect(page.getByTestId("repeat-hint-saved")).toContainText("next time");
 	await expect(input).toHaveValue(edited);
 });
+
+test("a chat without a project offers no project targets and refuses a project save", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
+	try {
+		const { workspace } = await wire.request("chat.create", {});
+		const targets = await wire.request("authoring.targets", { workspaceId: workspace.id });
+		expect(targets.skills.project).toBeUndefined();
+		expect(targets.rules.project).toBeUndefined();
+		expect(targets.templates.project).toBeUndefined();
+		await expect(
+			wire.request("rule.append", {
+				workspaceId: workspace.id,
+				scope: "project",
+				text: "Always test.",
+			}),
+		).rejects.toThrow();
+		expect(existsSync(join(workspace.worktreePath, "AGENTS.md"))).toBe(false);
+	} finally {
+		wire.close();
+	}
+});
+
+test("a late save leaves a different editor opened meanwhile alone", async ({ page }) => {
+	let release: (() => void) | null = null;
+	await page.routeWebSocket(/\/ws(\?|$)/, (route) => {
+		const server = route.connectToServer();
+		const held = new Set<string>();
+		route.onMessage((message) => {
+			const frame = JSON.parse(message.toString()) as { id?: string; method?: string };
+			if (frame.method === "skill.create" && frame.id) held.add(frame.id);
+			server.send(message);
+		});
+		server.onMessage((message) => {
+			const frame = JSON.parse(message.toString()) as { id?: string };
+			if (frame.id && held.has(frame.id)) {
+				release = () => route.send(message);
+				return;
+			}
+			route.send(message);
+		});
+	});
+	await openWorkspaceChat(page);
+	seedRepeats((at) => `${PR_REVIEW} https://github.com/acme/app/pull/${600 + at}`);
+	await setRepeatHints(page, true);
+	await page.getByTestId("chat-input").fill(`${PR_REVIEW} ${URL_624}`);
+	await page.getByTestId("repeat-hint-skill").click();
+	await page.getByTestId("skill-save").click();
+	await expect.poll(() => release !== null).toBe(true);
+	await page.keyboard.press("Escape");
+	await page.getByTestId("repeat-hint-rule").click();
+	const rule = page.getByTestId("rule-editor-dialog");
+	await expect(rule).toBeVisible();
+	await page.getByTestId("rule-text-input").fill("Always review the change before merging it.");
+	(release as (() => void) | null)?.();
+	await expect(page.getByTestId("repeat-hint-saved")).toBeVisible();
+	await expect(rule).toBeVisible();
+	await expect(page.getByTestId("rule-text-input")).toHaveValue(
+		"Always review the change before merging it.",
+	);
+	await page.getByTestId("rule-cancel").click();
+});
