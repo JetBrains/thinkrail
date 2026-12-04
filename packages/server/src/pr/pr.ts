@@ -11,6 +11,7 @@ import { CodedError } from "@thinkrail/shared/codedError";
 import {
 	forgetOpenBranchReview,
 	githubSlug,
+	gitlabProject,
 	providerFromRemoteUrl,
 	reviewNumber,
 	runProviderCommand,
@@ -251,11 +252,6 @@ export function pushGitEnv(
 	};
 	delete env.LC_ALL;
 	return env;
-}
-
-export function gitlabProject(remoteUrl: string): string | null {
-	const match = /gitlab\.com[/:]((?:[^/\s]+\/)+[^/\s]+?)(?:\.git)?\/?$/.exec(remoteUrl.trim());
-	return match?.[1] ?? null;
 }
 
 function withBody(url: string, key: string, body: string): string {
