@@ -276,6 +276,13 @@ treatment.
   active workspace re-reveals its section; a manual collapse stays respected while the active destination
   is unchanged and the rail is not remounted.
 
+  A collapsed section never hides a cue either. Its header rolls up the attention dot and the running icon
+  of the rows it holds, using the same selectors as a collapsed project row: any chat needing attention or
+  running for Chats, any project for Projects (`data-attention`, `data-running`). An expanded section
+  leaves them to its rows. Two gestures that land in Projects reveal it too: the settled notice's "Show",
+  and an active workspace creation, whose row is the active one until the workspace exists. The header
+  row is one button with the shelf toggle's hover background, so a click on its whitespace visibly toggles.
+
   Workspace creation expands its project
   explicitly. Selecting or creating a workspace also selects its owning project, keeping project-home and
   active-workspace context coherent even when the create dialog's project picker targets another project.
@@ -3109,7 +3116,8 @@ menu has closed, because a closing menu returns focus to its row; disabled
     carries `data-focus-default`, so F6, `Mod+0` and `Mod+Shift+E/G` land on it ([[submodule-web-shell]]
     prefers the innermost default; its focusable test counts `tabIndex=-1` buttons, so without the marker
     landing took the first row). Of Chats and Projects only the tree holding the active workspace marks
-    its default (Projects when none is active); of the Artifacts tool's, Artifacts when it has rows, else
+    its default (Projects when none is active; with Projects collapsed there is no tree, and F6 and
+    `Mod+0` land on the first section header); of the Artifacts tool's, Artifacts when it has rows, else
     Other agent files.
   - **Keys** are the tree's own, not global chords: ↑/↓ and the arrow twins (`j`/`k` by default),
     Home/End; → / `l` expands, else enters the first child; ← / `h` collapses, else goes to the parent. The

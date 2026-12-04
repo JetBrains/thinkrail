@@ -1,5 +1,9 @@
+import { realpathSync, rmSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { defaultWorkspaceRow, enterDefaultWorkspace, openFixtureProject } from "./fixtures/app";
+import { E2E_FIXTURE_REPO } from "./fixtures/paths";
+import { seedWorkspaceSession } from "./fixtures/sessions";
+import { E2eWire } from "./fixtures/wire";
 
 test("section headers collapse their bodies; the + actions stay available and reveal on use", async ({
 	page,
@@ -123,4 +127,53 @@ test("Tab reaches the disclosure headers and Enter toggles them (WebKit skips bu
 	await expect(chatsToggle).toHaveAttribute("data-expanded", "false");
 	await page.keyboard.press("Enter");
 	await expect(chatsToggle).toHaveAttribute("data-expanded", "true");
+});
+
+test("a collapsed section's header carries the attention of the rows it hides", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
+	const seeded: { path: string }[] = [];
+	try {
+		const { workspace, sessionId } = await wire.request("chat.create", {});
+		await wire.request("session.dispose", { sessionId });
+		const finished = [
+			{ role: "user" as const, text: "draft", timestamp: Date.now() - 2_000 },
+			{ role: "assistant" as const, text: "drafted", timestamp: Date.now() - 1_000 },
+		];
+		seeded.push(
+			seedWorkspaceSession(workspace.worktreePath, {
+				id: sessionId,
+				name: "Unread chat",
+				messages: finished,
+			}),
+			seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+				name: "Unread project chat",
+				messages: finished,
+			}),
+		);
+	} finally {
+		wire.close();
+	}
+	try {
+		await page.reload();
+		const chatsToggle = page.getByTestId("chats-section-toggle");
+		const projectsToggle = page.getByTestId("projects-section-toggle");
+		await expect(page.getByTestId("chat-item")).toHaveAttribute("data-attention", "true");
+		await expect(chatsToggle).not.toHaveAttribute("data-attention", /.+/);
+
+		await chatsToggle.click();
+		await expect(chatsToggle).toHaveAttribute("data-attention", "true");
+		await expect(chatsToggle.getByTestId("attention-dot")).toBeVisible();
+		await projectsToggle.click();
+		await expect(projectsToggle).toHaveAttribute("data-attention", "true");
+		await expect(projectsToggle.getByTestId("attention-dot")).toBeVisible();
+
+		await chatsToggle.click();
+		await expect(chatsToggle).not.toHaveAttribute("data-attention", /.+/);
+		await expect(page.getByTestId("chat-item")).toHaveAttribute("data-attention", "true");
+	} finally {
+		for (const file of seeded) rmSync(file.path, { force: true });
+	}
 });

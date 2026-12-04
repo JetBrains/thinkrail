@@ -233,10 +233,10 @@ export function ProjectTree({
 		if (activeIsChat) useAppStore.getState().expandPanelSection("chats");
 	}, [activeIsChat, activeWorkspaceId]);
 	useEffect(() => {
-		if (activeProjectId && !activeIsChat) {
+		if ((activeProjectId && !activeIsChat) || activeCreationId) {
 			useAppStore.getState().expandPanelSection("projects");
 		}
-	}, [activeProjectId, activeWorkspaceId, activeIsChat]);
+	}, [activeProjectId, activeWorkspaceId, activeIsChat, activeCreationId]);
 
 	const partitionState = {
 		workspaces,
@@ -394,6 +394,12 @@ export function ProjectTree({
 				title={t("panels.projectTree.title")}
 				collapsed={projectsCollapsed}
 				count={projects.length}
+				needsAttention={projects.some((project) =>
+					selectProjectNeedsAttention({ sessionStateByWorkspace }, project.id),
+				)}
+				isRunning={projects.some((project) =>
+					selectProjectIsRunning({ sessionStateByWorkspace }, project.id),
+				)}
 				onToggle={() => useAppStore.getState().togglePanelSection("projects")}
 				testId="projects-section"
 			>

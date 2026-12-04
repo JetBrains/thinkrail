@@ -112,6 +112,10 @@ export function ChatsSection({
 				title={t("panels.chats.title")}
 				collapsed={collapsed}
 				count={chats.length}
+				needsAttention={chats.some((chat) =>
+					selectWorkspaceNeedsAttention(stateProjection, chat.id),
+				)}
+				isRunning={chats.some((chat) => selectWorkspaceIsRunning(stateProjection, chat.id))}
 				onToggle={() => useAppStore.getState().togglePanelSection("chats")}
 				testId="chats-section"
 			>

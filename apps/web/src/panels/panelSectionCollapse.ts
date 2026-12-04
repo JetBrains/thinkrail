@@ -50,9 +50,7 @@ export function initPanelSectionCollapsePersistence(
 	let initial: PanelSectionId[] = [];
 	try {
 		initial = parseCollapsedSections(storage.read());
-	} catch {
-		initial = [];
-	}
+	} catch {}
 	useAppStore.getState().hydrateCollapsedPanelSections(initial);
 	let previous = useAppStore.getState().collapsedPanelSections;
 	return useAppStore.subscribe((state) => {
@@ -60,9 +58,6 @@ export function initPanelSectionCollapsePersistence(
 		previous = state.collapsedPanelSections;
 		try {
 			storage.write(JSON.stringify(Object.keys(previous)));
-		} catch {
-			// Best-effort mirror: a storage failure must not break the toggle.
-			return;
-		}
+		} catch {}
 	});
 }

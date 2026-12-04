@@ -46,6 +46,7 @@ export function announceSettledShelf(): void {
 			label: t("panels.settledNotice.show"),
 			onClick: () => {
 				const store = useAppStore.getState();
+				store.expandPanelSection("projects");
 				for (const { projectId } of filled) {
 					store.expandProject(projectId);
 					store.toggleSettledShelf(projectId, true);
