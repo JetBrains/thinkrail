@@ -164,6 +164,20 @@ describe("createTerminalLinkProvider", () => {
 		expect((await h.linksAt(2))?.[0]?.range).toEqual(expected);
 	});
 
+	test("a URL cut by the wrapped-row window is never offered as its prefix", async () => {
+		const text = `https://example.com/?token=${"a".repeat(70 * COLS)}`;
+		const rows = Array.from({ length: Math.ceil(text.length / COLS) }, (_, index) =>
+			row(text.slice(index * COLS, (index + 1) * COLS), index > 0),
+		);
+		const h = harness(rows);
+		expect(await h.linksAt(1)).toBeUndefined();
+		expect(await h.linksAt(rows.length)).toBeUndefined();
+		expect(readLogicalLine(buffer(...rows), 0)).toMatchObject({
+			clippedStart: false,
+			clippedEnd: true,
+		});
+	});
+
 	test("URLs on other rows of a wrapped line are not offered", async () => {
 		const rows = [row("https://a.dev xxxxx "), row("https://b.dev", true)];
 		const links = await harness(rows).linksAt(2);

@@ -1144,3 +1144,38 @@ test("Mod+click opens a printed URL; a plain click does not", async ({ page }) =
 	await expect(visibleTerminal(page).locator(".xterm-selection div").first()).toBeVisible();
 	expect(await opened()).toEqual(["https://example.com/docs"]);
 });
+
+test("an OSC 8 hyperlink names its real target in the hint and opens only on Mod+click", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	await createWorkspaceViaDialog(page);
+	await waitTerminalReady(page);
+	await page.evaluate(() => {
+		const opened: string[] = [];
+		Object.assign(window, { trOpened: opened });
+		window.open = (url?: string | URL) => {
+			opened.push(String(url));
+			return null;
+		};
+	});
+	const opened = () => page.evaluate(() => (window as unknown as { trOpened: string[] }).trOpened);
+
+	await runInTerminal(
+		page,
+		"printf '\\033]8;;https://example.com/%s\\033\\\\%s%s\\033]8;;\\033\\\\\\n' target VISIBLE _LABEL",
+	);
+	const point = await terminalTextPoint(page, "VISIBLE_LABEL");
+	await page.mouse.move(point.x - 20, point.y);
+	await page.mouse.move(point.x, point.y);
+	await expect(visibleTerminal(page).locator(".xterm")).toHaveAttribute(
+		"title",
+		/click to open https:\/\/example\.com\/target/,
+	);
+	await page.mouse.click(point.x, point.y);
+	expect(await opened()).toEqual([]);
+	await page.keyboard.down("ControlOrMeta");
+	await page.mouse.click(point.x, point.y);
+	await page.keyboard.up("ControlOrMeta");
+	await expect.poll(opened).toEqual(["https://example.com/target"]);
+});

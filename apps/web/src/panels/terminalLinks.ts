@@ -33,6 +33,8 @@ export interface LogicalLineCell {
 export interface LogicalLine {
 	text: string;
 	cells: LogicalLineCell[];
+	clippedStart: boolean;
+	clippedEnd: boolean;
 }
 
 export interface TerminalLinkProviderOptions {
@@ -112,7 +114,12 @@ export function readLogicalLine(buffer: TerminalBufferLike, y: number): LogicalL
 		}
 	}
 	const kept = text.trimEnd().length;
-	return { text: text.slice(0, kept), cells: cells.slice(0, kept) };
+	return {
+		text: text.slice(0, kept),
+		cells: cells.slice(0, kept),
+		clippedStart: buffer.getLine(top)?.isWrapped === true,
+		clippedEnd: buffer.getLine(bottom + 1)?.isWrapped === true,
+	};
 }
 
 function bufferRange(line: LogicalLine, link: TerminalUrl): IBufferRange | null {
@@ -143,7 +150,9 @@ export function createTerminalLinkProvider(options: TerminalLinkProviderOptions)
 			const row = bufferLineNumber - 1;
 			const line = readLogicalLine(options.buffer(), row);
 			const links = (line ? parseTerminalUrls(line.text) : []).flatMap((link) => {
-				const range = line ? bufferRange(line, link) : null;
+				if (!line || (line.clippedStart && link.start === 0)) return [];
+				if (line.clippedEnd && link.end === line.text.length) return [];
+				const range = bufferRange(line, link);
 				if (!range || range.start.y - 1 > row || range.end.y - 1 < row) return [];
 				return [toLink(link.url, range)];
 			});

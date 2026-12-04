@@ -96,17 +96,24 @@ function tryLoad(fn: () => void): void {
 	} catch {}
 }
 
-function showLinkHint(element: HTMLElement | undefined, visible: boolean): void {
+function showLinkHint(element: HTMLElement | undefined, visible: boolean, target?: string): void {
 	if (!element) return;
 	if (!visible) {
 		element.removeAttribute("title");
 		return;
 	}
-	element.title = i18n.t(
-		platformFamily() === "apple"
-			? "panels.terminalInstance.linkHintApple"
-			: "panels.terminalInstance.linkHintOther",
-	);
+	const apple = platformFamily() === "apple";
+	element.title =
+		target === undefined
+			? i18n.t(
+					apple ? "panels.terminalInstance.linkHintApple" : "panels.terminalInstance.linkHintOther",
+				)
+			: i18n.t(
+					apple
+						? "panels.terminalInstance.linkTargetHintApple"
+						: "panels.terminalInstance.linkTargetHintOther",
+					{ url: target },
+				);
 }
 
 interface Props {
@@ -191,7 +198,7 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 			activate: (event, url) => {
 				if (opensLink(event)) openLink(url);
 			},
-			hover: () => showLinkHint(term.element, true),
+			hover: (_event, url) => showLinkHint(term.element, true, url),
 			leave: () => showLinkHint(term.element, false),
 		};
 		const linkProvider = term.registerLinkProvider(
