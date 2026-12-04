@@ -151,7 +151,21 @@ function openProjectById(projectId: string): Project {
 	return project;
 }
 
-const stagedRemovalPaths = new Set<string>();
+const stagedRemovals = new Map<string, readonly string[]>();
+
+function isStagedRemovalPath(path: string): boolean {
+	for (const paths of stagedRemovals.values()) if (paths.includes(path)) return true;
+	return false;
+}
+
+export function assertWorkspaceAcceptsInput(workspaceId: string): void {
+	if (stagedRemovals.has(workspaceId)) {
+		throw new CodedError(
+			"WORKSPACE_REMOVING",
+			"This workspace is being removed; input is refused until the removal finishes or is undone.",
+		);
+	}
+}
 
 export async function listExistingWorktrees(
 	projectId: string,
@@ -163,7 +177,7 @@ export async function listExistingWorktrees(
 		...loadProjects().map((knownProject) => canonicalPath(knownProject.path)),
 		...loadWorkspaces().map((workspace) => canonicalPath(workspace.worktreePath)),
 		...creationPaths(),
-		...stagedRemovalPaths,
+		...[...stagedRemovals.values()].flat(),
 	]);
 	return entries.flatMap((entry): ExistingWorktreeCandidate[] => {
 		const path = canonicalPath(entry.path);
@@ -190,7 +204,7 @@ export async function openExistingWorktree(
 			throw new Error("This worktree is still being created by ThinkRail");
 	};
 	const assertNotStaged = () => {
-		if (stagedRemovalPaths.has(wantedPath))
+		if (isStagedRemovalPath(wantedPath))
 			throw new Error("This worktree is being removed by ThinkRail");
 	};
 	assertNotStaged();
@@ -862,6 +876,7 @@ export function forgetWorkspace(id: string): Workspace | null {
 	if (ws.kind === "default") throw new Error("The Default workspace cannot be removed");
 	assertNotChatWorkspace(ws, "removed here; delete the chat instead");
 	saveWorkspaces(all.filter((w) => w.id !== id));
+	stagedRemovals.delete(id);
 	observedActivityAt.delete(id);
 	observedHeadSha.delete(id);
 	emit({ kind: "removed", projectId: ws.projectId, id: ws.id });
@@ -894,23 +909,29 @@ export interface StagedWorktreeRemoval {
 
 export async function stageWorktreeRemoval(ws: Workspace): Promise<StagedWorktreeRemoval | null> {
 	if (ws.kind === "external") {
-		return { restore: async () => true, discard: async () => true };
+		stagedRemovals.set(ws.id, []);
+		return {
+			restore: async () => {
+				stagedRemovals.delete(ws.id);
+				return true;
+			},
+			discard: async () => true,
+		};
 	}
 	if (ws.kind === "default" || isChatWorkspace(ws)) return null;
 	const project = loadProjects().find((p) => p.id === ws.projectId);
 	if (!project || resolve(ws.worktreePath) === resolve(project.path)) return null;
 	const staged = `${ws.worktreePath}.removing-${randomUUID()}`;
 	const reserved = canonicalPath(staged);
-	stagedRemovalPaths.add(reserved);
+	stagedRemovals.set(ws.id, [reserved]);
 	const moved = await gitAsync(project.path, ["worktree", "move", ws.worktreePath, staged], {
 		timeoutMs: SLOW_GIT_TIMEOUT_MS,
 	});
 	if (!moved.ok) {
-		stagedRemovalPaths.delete(reserved);
+		stagedRemovals.delete(ws.id);
 		return null;
 	}
-	const physical = canonicalPath(staged);
-	stagedRemovalPaths.add(physical);
+	stagedRemovals.set(ws.id, [reserved, canonicalPath(staged)]);
 	return {
 		restore: async () => {
 			try {
@@ -927,20 +948,13 @@ export async function stageWorktreeRemoval(ws: Workspace): Promise<StagedWorktre
 			const back = await gitAsync(project.path, ["worktree", "move", staged, ws.worktreePath], {
 				timeoutMs: SLOW_GIT_TIMEOUT_MS,
 			});
-			if (back.ok) {
-				stagedRemovalPaths.delete(reserved);
-				stagedRemovalPaths.delete(physical);
-			}
+			if (back.ok) stagedRemovals.delete(ws.id);
 			return back.ok;
 		},
 		discard: async () => {
 			const removed = await gitAsync(project.path, ["worktree", "remove", staged], {
 				timeoutMs: SLOW_GIT_TIMEOUT_MS,
 			});
-			if (removed.ok) {
-				stagedRemovalPaths.delete(reserved);
-				stagedRemovalPaths.delete(physical);
-			}
 			return removed.ok;
 		},
 	};

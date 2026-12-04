@@ -1892,6 +1892,67 @@ test.skipIf(process.platform === "win32")(
 );
 
 test.skipIf(process.platform === "win32")(
+	"a prompt is refused while a settled removal has the checkout staged, and accepted after a restore",
+	async () => {
+		const cleanup = await setupDefaultModelRuntime();
+		setSessionManagerFactory((cwd) => SessionManager.inMemory(cwd, { id: "removal-fence" }));
+		const executable = Bun.which("git");
+		if (!executable) throw new Error("Git is required for this test");
+		const started = join(dataDir, "move-started");
+		const release = join(dataDir, "move-release");
+		const bin = join(dataDir, "bin");
+		mkdirSync(bin);
+		writeFileSync(
+			join(bin, "git"),
+			`#!/bin/sh\nif [ "$3" = worktree ] && [ "$4" = move ] && [ ! -e "${started}" ]; then\n  touch "${started}"\n  while [ ! -e "${release}" ]; do sleep 0.02; done\nfi\nexec "${executable}" "$@"\n`,
+		);
+		chmodSync(join(bin, "git"), 0o755);
+		const savedPath = process.env.PATH;
+		try {
+			const models = (await handleRequest("model.list", {}, CTX)) as WireModel[];
+			const model = models.find((candidate) => candidate.provider === "handler");
+			if (!model) throw new Error("handler test model was not available");
+			const ws = (await handleRequest(
+				"workspace.create",
+				{ projectId: "p1", name: "Fenced mid removal" },
+				CTX,
+			)) as Workspace;
+			const { sessionId } = (await handleRequest(
+				"session.create",
+				{ workspaceId: ws.id, model },
+				CTX,
+			)) as CreateSessionResult;
+			process.env.PATH = `${bin}${delimiter}${savedPath ?? ""}`;
+			const removal = handleRequest(
+				"workspace.removeSettled",
+				{ id: ws.id, lastActiveAt: getWorkspace(ws.id).lastActiveAt },
+				CTX,
+			);
+			while (!existsSync(started)) await Bun.sleep(10);
+			await expect(
+				handleRequest("session.prompt", { sessionId, text: "lost?" }, CTX),
+			).rejects.toMatchObject({ code: "WORKSPACE_REMOVING" });
+			recordWorkspaceActivity(ws.id, Date.now() + 3_600_000);
+			writeFileSync(release, "");
+			expect(await removal).toEqual({ removed: false, reason: "changed" });
+			expect(existsSync(ws.worktreePath)).toBe(true);
+
+			handlerFaux?.setResponses([fauxAssistantMessage("kept")]);
+			expect(await handleRequest("session.prompt", { sessionId, text: "kept" }, CTX)).toEqual({
+				ok: true,
+			});
+		} finally {
+			if (savedPath === undefined) delete process.env.PATH;
+			else process.env.PATH = savedPath;
+			disposeAllSessions();
+			configurePiRuntime(null);
+			setSessionManagerFactory((cwd) => SessionManager.create(cwd));
+			cleanup();
+		}
+	},
+);
+
+test.skipIf(process.platform === "win32")(
 	"removeSettled holds off a pin that arrives while git deletes the staged checkout",
 	async () => {
 		const ws = (await handleRequest(

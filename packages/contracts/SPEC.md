@@ -34,6 +34,10 @@ the palette ranks with — kept here so host-side search can rank with the same 
   conversation asked of a chat — the client starts a new chat instead), **`CHAT_DELETING`** (a delete of
   this chat is running — wait for its `workspace.removed`, never start a sibling) and
   **`CHAT_DELETION_PENDING`** (a delete did not finish — offer Retry, nothing else),
+  **`WORKSPACE_REMOVING`** (a prompt, steer, follow-up or terminal write reached a workspace whose checkout
+  a `workspace.removeSettled` has staged — refused before dispatch, never queued, so the composer takes a
+  message back and a terminal says input is paused; input is accepted again if the removal restores the
+  checkout),
   `CONTINUATION_UNKNOWN` (`chat.continuationStatus` for an operation the host neither holds nor linked —
   a restart lost it mid-flight; the card offers Retry), `CONTINUATION_IN_FLIGHT` (`chat.continue` for
   another project while the chat is already being continued — the first gesture is never silently

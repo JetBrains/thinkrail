@@ -461,8 +461,9 @@ test("settled workspace removal is pinned to v143", () => {
 	expect(WS_METHODS.workspaceRemoveSettled).toBe("workspace.removeSettled");
 	expect(DEFAULT_CONFIG.settledRemovalDays).toBeNull();
 	expect(isSettledRemovalDays(null)).toBe(true);
-	expect(isSettledRemovalDays(30)).toBe(true);
+	for (const preset of [14, 30, 90, 365]) expect(isSettledRemovalDays(preset)).toBe(true);
 	expect(isSettledRemovalDays(0)).toBe(false);
+	expect(isSettledRemovalDays(366)).toBe(false);
 	expect(isSettledRemovalDays(1.5)).toBe(false);
 });
 

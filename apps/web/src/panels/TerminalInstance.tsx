@@ -19,7 +19,7 @@ import { onThemeSwap } from "@thinkrail/ui/theme";
 import { type QuietScrollEdges, QuietScrollFrame } from "@/components/QuietScrollArea";
 import { copyText, cssColorToHex, platformFamily } from "@/lib";
 import { SettingsSection, toast, useAppStore } from "../store";
-import { errorText, getTransport } from "../transport";
+import { errorText, getTransport, wsErrorCode } from "../transport";
 import { createPtySizeSync, runAfterTerminalRelayout } from "./ptySizeSync";
 import { stripAnsiDim, terminalContrastFloor } from "./terminalContrast";
 import { createTerminalCopyOnSelect } from "./terminalCopyOnSelect";
@@ -30,10 +30,6 @@ import { createTerminalPrebindBuffer } from "./terminalPrebindBuffer";
 const RESIZE_DEBOUNCE_MS = 60;
 
 const RELAYOUT_TIMEOUT_MS = 4000;
-
-function sendTerminalWrite(send: Promise<unknown>): void {
-	void send.catch(() => {});
-}
 
 function cssVar(name: string): string | undefined {
 	return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || undefined;
@@ -152,6 +148,21 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 		tryLoad(() => term.loadAddon(webFonts));
 		termRef.current = term;
 		term.open(host);
+		let removalNoticed = false;
+		const sendTerminalWrite = (id: string, data: string): void => {
+			void getTransport()
+				.request("terminal.write", { id, data })
+				.then(
+					() => {
+						removalNoticed = false;
+					},
+					(error: unknown) => {
+						if (removalNoticed || wsErrorCode(error) !== "WORKSPACE_REMOVING") return;
+						removalNoticed = true;
+						term.write(`\r\n${i18n.t("panels.terminalInstance.workspaceRemoving")}\r\n`);
+					},
+				);
+		};
 		const selectionCopy = createTerminalCopyOnSelect({
 			getSelection: () => term.getSelection(),
 			enabled: () => useAppStore.getState().terminalCopyOnSelect,
@@ -207,7 +218,7 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 			if (typeof decision === "object") {
 				const id = serverIdRef.current;
 				const data = decision.write;
-				if (id) sendTerminalWrite(getTransport().request("terminal.write", { id, data }));
+				if (id) sendTerminalWrite(id, data);
 				return false;
 			}
 			event.preventDefault();
@@ -253,7 +264,7 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 		});
 		const onData = term.onData((data) => {
 			const id = serverIdRef.current;
-			if (id) sendTerminalWrite(getTransport().request("terminal.write", { id, data }));
+			if (id) sendTerminalWrite(id, data);
 		});
 
 		let attachGeneration = 0;
@@ -335,12 +346,7 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 						if (buffered.exit) handleExit(buffered.exit);
 						applyFit();
 						if (created && serverIdRef.current === id && initialCommandRef.current) {
-							sendTerminalWrite(
-								getTransport().request("terminal.write", {
-									id,
-									data: `${initialCommandRef.current}\r`,
-								}),
-							);
+							sendTerminalWrite(id, `${initialCommandRef.current}\r`);
 							initialCommandRef.current = undefined;
 							useAppStore.getState().consumeTerminalInitialCommand(workspaceId, tabKey);
 						}

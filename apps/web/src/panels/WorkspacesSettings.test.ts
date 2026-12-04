@@ -87,7 +87,7 @@ test("the projects folder row shows only on a host that knows it, with its saved
 	expect(configResetPatch("projectsFolder")).toEqual({ projectsFolder: "~/thinkrail" });
 });
 
-test("the removal suggestion row shows only on a host that knows it, Never by default, with Reset", () => {
+test("the removal suggestion row shows only on a host that knows it: Never by default, up to a year, with Reset", () => {
 	expect(view(7)).not.toContain('data-setting-id="settled-removal"');
 	const never = view(7, false, null, { value: null, changed: false });
 	expect(never).toContain('data-setting-id="settled-removal"');
@@ -95,11 +95,15 @@ test("the removal suggestion row shows only on a host that knows it, Never by de
 	expect(never).toContain(text("settings.workspaces.removal.never"));
 	expect(never).toContain(text("settings.workspaces.removal.description"));
 	expect(never).not.toContain("settings-reset-settled-removal");
+	expect(never.match(/data-testid="settled-removal-/g)).toHaveLength(5);
+	expect(never).toMatch(/<button[^>]*data-testid="settled-removal-365"/);
+	expect(never).toContain("365 days");
 	const month = view(7, false, null, { value: 30, changed: true });
 	expect(month).toMatch(/<button[^>]*aria-selected="true"[^>]*data-testid="settled-removal-30"/);
 	expect(month).toContain('data-testid="settings-reset-settled-removal"');
 	expect(removalDescription(null, "30")).toBe("settings.workspaces.removal.month");
 	expect(removalDescription("90", "30")).toBe("settings.workspaces.removal.quarter");
+	expect(removalDescription(null, "365")).toBe("settings.workspaces.removal.year");
 	expect(configResetPatch("settledRemovalDays")).toEqual({ settledRemovalDays: null });
 	expect(isConfigDefault("settledRemovalDays", null)).toBe(true);
 });

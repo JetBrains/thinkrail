@@ -92,6 +92,12 @@ const REMOVAL_CHOICES: readonly IdleChoiceSpec[] = [
 		description: "settings.workspaces.removal.quarter",
 		testId: "settled-removal-90",
 	},
+	{
+		id: "365",
+		days: 365,
+		description: "settings.workspaces.removal.year",
+		testId: "settled-removal-365",
+	},
 ];
 
 function choiceDescription(

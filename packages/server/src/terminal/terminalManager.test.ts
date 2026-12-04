@@ -467,6 +467,26 @@ test(
 	TERMINAL_TEST_TIMEOUT_MS,
 );
 
+test(
+	"a write the host's admit guard refuses never reaches the shell",
+	async () => {
+		const attached = attachTerminal(WS, "tab-a", "client-1");
+		await waitForTerminalOutput(attached.id);
+		const refuse = (workspaceId: string) => {
+			throw new Error(`refused ${workspaceId}`);
+		};
+		expect(() =>
+			writeTerminal(attached.id, "printf 'TR_%s\\n' REFUSED\r", "client-1", refuse),
+		).toThrow(`refused ${WS}`);
+		expect(writeTerminal(attached.id, "printf 'TR_%s\\n' ADMITTED\r", "client-1", () => {})).toBe(
+			WS,
+		);
+		await waitForTerminalOutput(attached.id, "TR_ADMITTED");
+		expect(terminalOutput(attached.id)).not.toContain("REFUSED");
+	},
+	TERMINAL_TEST_TIMEOUT_MS,
+);
+
 test("opening and closing a tab broadcasts the new list", () => {
 	const seen: unknown[] = [];
 	setTerminalTabsPublisher((workspaceId, tabs) => seen.push({ workspaceId, tabs }));

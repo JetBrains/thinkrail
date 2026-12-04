@@ -1089,8 +1089,20 @@ enabled/confirmed choice before entering analytics attribution.
   was pinned or worked in, or a session turned busy, it moves the checkout back (nothing is rebuilt, so
   edits made meanwhile survive) and keeps the row (`changed` / `running`). Otherwise it deletes the staged
   checkout with plain `git worktree remove` (never `--force`, no `rm` fallback); if git refuses because a
-  file turned dirty, it moves the checkout back and keeps the row (`unsafe`). `workspace.unsettle` runs under the same `withChangeLock(id)`, so a pin arriving during the delete waits and then fails on the removed row instead of being silently dropped. Known limit: `session.prompt` / `session.steer` / `session.followUp` and `terminal.write` are not gated during the delete itself, so input accepted in that few-second window on a long-settled, Git-clean checkout is torn down by the archive; closing it would need a per-workspace admission fence on those entry points. Only then does it archive,
-  without a second reclaim. One row per request so a long review
+  file turned dirty, it moves the checkout back and keeps the row (`unsafe`); only once git has deleted it
+  does it archive, without a second reclaim. `workspace.unsettle` runs under the same `withChangeLock(id)`, so a pin arriving during the delete waits and then fails on the removed row instead of being silently dropped.
+  **The removal fence.** From the moment the checkout is staged until the row is archived or the
+  checkout is moved back, `session.prompt` / `session.steer` / `session.followUp` (`sendUserMessage`,
+  keyed by the session's workspace) and `terminal.write` (`writeTerminal`'s `admit`, before the PTY sees a
+  byte) refuse with **`WORKSPACE_REMOVING`** through the workspaces module's
+  `assertWorkspaceAcceptsInput` — the staging reservation itself, not a second lock: `withChangeLock`
+  only serializes (a revert or an artifact move holds it too, and a prompt must not queue behind those)
+  and `withUserRemoval` tracks artifact paths, so neither can say "this checkout is being deleted". The
+  fence goes up synchronously after the last busy check, so no input is admitted between that check and
+  the move; a refused input stamps no activity, so it cannot by itself cancel the removal the user
+  confirmed, and nothing accepted is torn down with the checkout. A restore lifts it; a restore git
+  refuses leaves it up (the checkout is not at its path) until the row is removed or the host restarts.
+  One row per request so a long review
   never outlives the client's request timeout. Known limit: an external git process that detaches HEAD
   and commits between the final check and git's removal of a clean worktree is not caught (closing it would
   mean holding `HEAD.lock`, which a crash would leave behind). A stop between the two leaves a record without a worktree,

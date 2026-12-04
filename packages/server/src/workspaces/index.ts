@@ -41,6 +41,7 @@ export {
 export { previewRefPaths } from "./refPreview";
 export { resolveWorkspacePath } from "./resolvePath";
 export {
+	assertWorkspaceAcceptsInput,
 	backfillWorkspaceActivity,
 	branchMoveOwed,
 	checkWorkspaceRemoval,

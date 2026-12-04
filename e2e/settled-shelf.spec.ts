@@ -216,7 +216,11 @@ test("long-settled workspaces are suggested for removal, reviewed, and only clea
 		name: "Suggest removing settled workspaces after",
 	});
 	const option = (name: string) => removal.getByRole("option", { name });
+	const row = settings.locator('[data-setting-row="settled-removal"]');
 	await expect(option("Never")).toHaveAttribute("aria-selected", "true");
+	await option("365 days").click();
+	await expect(option("365 days")).toHaveAttribute("aria-selected", "true");
+	await expect(row).toContainText("A year on the shelf.");
 	await option("30 days").click();
 	await expect(option("30 days")).toHaveAttribute("aria-selected", "true");
 	await closeSettings(page);

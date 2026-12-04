@@ -266,6 +266,7 @@ import { ensureWatch, notifyWorkspacePathsChanged, stopWatch } from "../watch";
 import {
 	assertNotChatsContainer,
 	assertNotChatWorkspace,
+	assertWorkspaceAcceptsInput,
 	awaitWorkspaceCreation,
 	type CreationHandoff,
 	checkWorkspaceRemoval,
@@ -495,6 +496,8 @@ async function sendUserMessage(
 	clientKey: string,
 	operation: () => Promise<void>,
 ): Promise<{ ok: true }> {
+	const workspaceId = getSessionWorkspaceId(sessionId);
+	if (workspaceId !== undefined) assertWorkspaceAcceptsInput(workspaceId);
 	const control = isControlMessage(text);
 	const provider = control ? undefined : sessionProviderAnalytics(sessionId);
 	await ackSend(runObservation.send(sessionId, control ? "internal" : "user", operation));
@@ -1334,7 +1337,7 @@ const handlers: WsHandlers = {
 		tabs: listTerminals(params.workspaceId),
 	}),
 	"terminal.write": (p, ctx) => {
-		const workspaceId = writeTerminal(p.id, p.data, ctx.clientKey);
+		const workspaceId = writeTerminal(p.id, p.data, ctx.clientKey, assertWorkspaceAcceptsInput);
 		stampTerminalActivity(workspaceId, p.data);
 		return { ok: true } as const;
 	},

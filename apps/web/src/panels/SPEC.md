@@ -1396,7 +1396,7 @@ a project picker, the prompt hero, and the reused
   `settings.changed`, with Reset to 7; a valid host-configured non-preset value selects no option rather
   than falsely displaying the default. The row describes the applied option, and the pending option while it
   waits for Enter (`SettingsChoice onPendingChange`). At `SETTLED_REMOVAL_PROTOCOL_VERSION` a second
-  expensive choice, **Suggest removing settled workspaces after**: Never (default) / 14 / 30 / 90 days,
+  expensive choice, **Suggest removing settled workspaces after**: Never (default) / 14 / 30 / 90 / 365 days,
   is written as `settings.update { settledRemovalDays }` (`null` for Never) with Reset to Never; its row
   description is the option's line followed by the safety rules (nothing removed without confirming;
   uncommitted, unpushed, open-PR or running rows always kept; branches never deleted). The default is a week, not
@@ -3343,6 +3343,10 @@ menu has closed, because a closing menu returns focus to its row; disabled
   side) rather than as padding on it — FitAddon derives cols/rows from that host's measured size, so
   padding would overcount the grid and clip the last row/column; insetting the box keeps the measured
   area equal to the visible content area.
+- **Refused terminal input.** A `terminal.write` the host refuses as `WORKSPACE_REMOVING` (the workspace's
+  settled removal has its checkout staged) prints one `[this workspace is being removed; input is paused]`
+  line until a write is accepted again; the bytes never reached the shell, so its own line editor still
+  holds what was typed before. Every other write failure stays silent, as before.
 - **IME control-chord rescue.** xterm 6.0.0 drops `Ctrl+<letter>` and `Escape` outright while a CJK
   input method is active (upstream #6065): its chord table switches on `keyCode`, and an active IME
   reports the sentinel 229 for every key, so nothing matches and *no byte is emitted* — a

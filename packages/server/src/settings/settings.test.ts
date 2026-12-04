@@ -1226,9 +1226,11 @@ test("settled-removal suggestions are off by default and accept 1 to 365 days", 
 	expect(() => updateConfig({ settledRemovalDays: 0 })).toThrow(
 		"settledRemovalDays must be a whole number of days from 1 to 365, or null",
 	);
+	expect(() => updateConfig({ settledRemovalDays: 366 })).toThrow("settledRemovalDays must be");
 	expect(updateConfig({ settledRemovalDays: 30 }).settledRemovalDays).toBe(30);
+	expect(updateConfig({ settledRemovalDays: 365 }).settledRemovalDays).toBe(365);
 	resetConfigCache();
-	expect(getConfig().settledRemovalDays).toBe(30);
+	expect(getConfig().settledRemovalDays).toBe(365);
 });
 
 test("the projects folder defaults to ~/thinkrail, is trimmed, and rejects blank or relative paths", () => {

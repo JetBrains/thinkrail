@@ -322,13 +322,19 @@ function announceDisplaced(id: string, caller: string): void {
 	pushToClient(caller, WS_CHANNELS.terminalDetached, push);
 }
 
-export function writeTerminal(id: string, data: string, caller: string): string | null {
+export function writeTerminal(
+	id: string,
+	data: string,
+	caller: string,
+	admit?: (workspaceId: string) => void,
+): string | null {
 	assertTerminalData(data);
 	const entry = attachedEntry(id, caller);
 	if (!entry) {
 		announceDisplaced(id, caller);
 		return null;
 	}
+	admit?.(entry.workspaceId);
 	entry.pty.write(data);
 	return entry.workspaceId;
 }

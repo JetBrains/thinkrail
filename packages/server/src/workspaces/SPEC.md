@@ -311,7 +311,11 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   checkout intact — and `discard()` — plain `git worktree remove`, so nothing is forced and there is no `rm`
   fallback; `discard` is `false` when git refuses a dirty checkout. `null` for Default, a record pointing at
   the project folder, or a failed move; an external workspace's checkout is never ours to delete, so its
-  stage is a no-op). Staged paths are reserved: `listExistingWorktrees` hides them and `openExistingWorktree` rejects them. `restore()` refuses (`false`, checkout left at the staged path and logged) when the original path was recreated non-empty, since `git worktree move` would otherwise nest the checkout inside it).
+  stage is a no-op). One per-workspace staging entry, raised synchronously before the first await, is both
+  the path reservation (`listExistingWorktrees` hides the staged paths and `openExistingWorktree` rejects
+  them) and the host's **removal fence**: **`assertWorkspaceAcceptsInput(id)`** throws `WORKSPACE_REMOVING`
+  while it stands. A failed move or a successful `restore()` drops it; a successful `discard()` keeps it,
+  because the archive follows, and `forgetWorkspace` drops it with the record. `restore()` refuses (`false`, checkout left at the staged path and logged) when the original path was recreated non-empty, since `git worktree move` would otherwise nest the checkout inside it).
 - **Default workspace (`kind: "default"`):** exactly one per project. `listWorkspaces` **ensures** it
   — find-or-create by `projectId`+`kind` (id a plain `randomUUID`; the `kind` field is the marker,
   never an id convention), **collapsing duplicates** defensively if out-of-band state churn ever
@@ -455,6 +459,7 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   `listWorkspaces`, `listWorkspaceRecords`, `listAllWorkspaceRecords`, `resolveWorkspacePath`, `previewRefPaths`,
   `forgetWorkspace`,
   `reclaimWorktree`, `removeWorkspace`, `checkWorkspaceRemoval`, `stageWorktreeRemoval`,
+  `assertWorkspaceAcceptsInput`,
   `workspaceDiffStats`, `workspaceDiffKey`, `getWorkspace`, `renameWorkspace`, `syncWorkspaceBranch`, `branchMoveOwed`,
   `completeInitialTerminalReservation`, `ensureWorkspaceScratchDir`, `setWorkspacePublisher`,
   `WorkspaceLifecycleEvent`, `setWorkspaceDiffBase`, `setWorkspaceSkillOverride`,

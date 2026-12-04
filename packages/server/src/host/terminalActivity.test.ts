@@ -8,7 +8,12 @@ import { removeTree } from "@thinkrail/shared/removeTree";
 import { saveWorkspaces } from "../persistence";
 import { resetConfigCache } from "../settings";
 import * as terminal from "../terminal";
-import { getWorkspace, setWorkspacePublisher, setWorkspaceReview } from "../workspaces";
+import {
+	getWorkspace,
+	setWorkspacePublisher,
+	setWorkspaceReview,
+	stageWorktreeRemoval,
+} from "../workspaces";
 import { handleRequest } from "./handlers";
 
 const CTX = { clientKey: "terminal-activity-client" };
@@ -79,7 +84,7 @@ test.each([
 		ok: true,
 	});
 	expect(write).toHaveBeenCalledTimes(1);
-	expect(write).toHaveBeenCalledWith("fixture-pty", data, CTX.clientKey);
+	expect(write).toHaveBeenCalledWith("fixture-pty", data, CTX.clientKey, expect.any(Function));
 	if (active) {
 		const current = getWorkspace(workspace.id);
 		expect(current.settledOverride).toBeUndefined();
@@ -90,6 +95,29 @@ test.each([
 		expect(readFileSync(join(dataDir, "workspaces.json"), "utf8")).toBe(before);
 		expect(updates).toEqual([]);
 	}
+});
+
+test("terminal input is refused while the workspace's removal is staged, and accepted after a restore", async () => {
+	const external: Workspace = { ...workspace, kind: "external" };
+	saveWorkspaces([external]);
+	const write = spyOn(terminal, "writeTerminal").mockImplementation(
+		(_id, _data, _caller, admit) => {
+			admit?.(external.id);
+			return external.id;
+		},
+	);
+	onTestFinished(() => write.mockRestore());
+	const staged = await stageWorktreeRemoval(external);
+	if (!staged) throw new Error("expected a staged removal");
+	await expect(
+		handleRequest("terminal.write", { id: "fixture-pty", data: "work" }, CTX),
+	).rejects.toMatchObject({ code: "WORKSPACE_REMOVING" });
+	expect(getWorkspace(external.id)).toEqual(external);
+	expect(await staged.restore()).toBe(true);
+	expect(await handleRequest("terminal.write", { id: "fixture-pty", data: "work" }, CTX)).toEqual({
+		ok: true,
+	});
+	expect(getWorkspace(external.id).lastActiveAt).toBeGreaterThan(1);
 });
 
 test("a displaced write cannot reactivate the terminal's workspace", async () => {

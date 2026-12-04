@@ -14,10 +14,12 @@ import { tmpdir } from "node:os";
 import { basename, delimiter, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Workspace } from "@thinkrail/contracts";
+import { errorCodeOf } from "@thinkrail/shared/codedError";
 import { WORKSPACE_CONTEXT_DIR } from "@thinkrail/shared/paths";
 import { setSyncGitTimeoutForTests } from "../git";
 import { createWorkspace } from "./creations";
 import {
+	assertWorkspaceAcceptsInput,
 	backfillWorkspaceActivity,
 	checkWorkspaceRemoval,
 	completeInitialTerminalReservation,
@@ -1222,6 +1224,32 @@ test("stageWorktreeRemoval moves the checkout aside intact; restore returns it, 
 	expect(await clean.discard()).toBe(true);
 	expect(existsSync(ws.worktreePath)).toBe(false);
 	expect(gitOut(repo, "show-ref", "--verify", `refs/heads/${ws.branch}`)).not.toBe("");
+});
+
+test("a staged removal fences the workspace's input until a restore or the record is dropped", async () => {
+	const ws = await createWorkspace("p1");
+	const fenced = () => {
+		try {
+			assertWorkspaceAcceptsInput(ws.id);
+			return null;
+		} catch (error) {
+			return errorCodeOf(error) ?? "uncoded";
+		}
+	};
+	expect(fenced()).toBeNull();
+	const staging = stageWorktreeRemoval(ws);
+	expect(fenced()).toBe("WORKSPACE_REMOVING");
+	const staged = await staging;
+	if (!staged) throw new Error("expected a staged removal");
+	expect(await staged.restore()).toBe(true);
+	expect(fenced()).toBeNull();
+
+	const again = await stageWorktreeRemoval(ws);
+	if (!again) throw new Error("expected a staged removal");
+	expect(await again.discard()).toBe(true);
+	expect(fenced()).toBe("WORKSPACE_REMOVING");
+	forgetWorkspace(ws.id);
+	expect(fenced()).toBeNull();
 });
 
 test("removal counts commits the split push target lacks even when the fetch remote has them", async () => {
