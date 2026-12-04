@@ -2797,6 +2797,25 @@ test("panel-section collapse: the header toggles, reveal is idempotent, hydratio
 	expect(useAppStore.getState().collapsedPanelSections).toEqual({ chats: true });
 });
 
+test("workspace activation reveals Projects, and chat activation also reveals Chats", () => {
+	const defaultWorkspace = pushedWorkspace({ id: "default", kind: "default" });
+	useAppStore.setState({
+		workspaces: { p1: [defaultWorkspace] },
+		collapsedPanelSections: { chats: true, projects: true },
+	});
+	useAppStore.getState().activateWorkspace(defaultWorkspace);
+	expect(useAppStore.getState().collapsedPanelSections).toEqual({ chats: true });
+
+	const chat = pushedWorkspace({ id: "chat", projectId: "chats", kind: "chat" });
+	useAppStore.setState({
+		activeWorkspaceId: null,
+		workspaces: { chats: [chat] },
+		collapsedPanelSections: { chats: true, projects: true },
+	});
+	useAppStore.getState().activateWorkspace(chat);
+	expect(useAppStore.getState().collapsedPanelSections).toEqual({});
+});
+
 test("hydrateExpandedProjects seeds the persisted mirror; the welcome snapshot prunes to the open rail", () => {
 	const p1 = project();
 	useAppStore.getState().hydrateExpandedProjects(["p1", "stale-closed-project"]);

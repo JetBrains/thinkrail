@@ -1907,6 +1907,13 @@ function workspaceActivationPatch(
 	| Record<string, never> {
 	if (refusesEntry(state, workspace.id)) return {};
 	const record = state.workspaces[workspace.projectId]?.find((w) => w.id === workspace.id);
+	let collapsedPanelSections = state.collapsedPanelSections;
+	if (collapsedPanelSections.projects) {
+		collapsedPanelSections = omitKey(collapsedPanelSections, "projects");
+	}
+	if (record?.kind === "chat" && collapsedPanelSections.chats) {
+		collapsedPanelSections = omitKey(collapsedPanelSections, "chats");
+	}
 	const activeWorkspaceLiveLatch =
 		state.activeWorkspaceId === workspace.id
 			? state.activeWorkspaceLiveLatch
@@ -1922,11 +1929,7 @@ function workspaceActivationPatch(
 		activeCreationId: null,
 		activeWorkspaceLiveLatch,
 		workspaceSelectionHistory: withWorkspaceSelected(state.workspaceSelectionHistory, workspace.id),
-		collapsedPanelSections:
-			state.workspaces[workspace.projectId]?.find((w) => w.id === workspace.id)?.kind === "chat" &&
-			state.collapsedPanelSections.chats
-				? omitKey(state.collapsedPanelSections, "chats")
-				: state.collapsedPanelSections,
+		collapsedPanelSections,
 	};
 }
 
