@@ -178,7 +178,12 @@ treatment.
   `settledRemovalDays` set, `selectSettledRemovalCandidates` names rows settled that long;
   `settledRemovalNotice` raises a warning toast when a candidate it has never announced appears (host-qualified
   localStorage keeps the union of announced ids, so rows hydrating in a different order never re-announce) with **Review**, and the shelf header shows *Review N* while any remain (a pointer duplicate under
-  `treeRowControlProps`; **Delete** on the Settled header opens the same review).
+  `treeRowControlProps`). The keyboard reaches the same review from the Settled header's context menu
+  (right click, Shift+F10 or the Context Menu key, as on the other tree rows; its one item, *Review N to
+  remove*, exists only while candidates remain, and the menu opens the review once it has handed focus
+  back to the header, so closing the review returns there) and from the ⌘K palette's *Review settled
+  workspaces to remove* for the active workspace's project. Delete on the header opens nothing: on the
+  tree's other rows it deletes the focused row.
   `SettledRemovalDialog` snapshots the candidates, asks `workspace.removalCheck`, keeps every row with
   uncommitted changes, unpushed commits, or an unknown answer (shown, not selectable), lets the user untick
   the rest, and sends one `workspace.removeSettled` per row; the host rechecks each. Nothing is removed
@@ -1395,16 +1400,20 @@ a project picker, the prompt hero, and the reused
   written as `settings.update { settleIdleDays }` (`null` for Never) and converging through
   `settings.changed`, with Reset to 7; a valid host-configured non-preset value selects no option rather
   than falsely displaying the default. The row describes the applied option, and the pending option while it
-  waits for Enter (`SettingsChoice onPendingChange`). At `SETTLED_REMOVAL_PROTOCOL_VERSION` a second
-  expensive choice, **Suggest removing settled workspaces after**: Never (default) / 14 / 30 / 90 / 365 days,
-  is written as `settings.update { settledRemovalDays }` (`null` for Never) with Reset to Never; its row
-  description is the option's line followed by the safety rules (nothing removed without confirming;
-  uncommitted, unpushed, open-PR or running rows always kept; branches never deleted). The default is a week, not
+  waits for Enter (`SettingsChoice onPendingChange`). The default is a week, not
   a long weekend: merged/closed PRs already settle at once, so the idle rule only catches dormant work and
   errs toward keeping a paused workspace live (a Thursday's work on the shelf by Monday reads as loss, not
   tidying). The page description names the three things
   that count as activity and the three things that never settle, because the setting is only legible
-  together with those rules;
+  together with those rules. At `SETTLED_REMOVAL_PROTOCOL_VERSION`
+  **Suggest removing settled workspaces after** is a days field (`SettingsNumberField`, the contract's
+  `SETTLED_REMOVAL_DAYS` 1–365, a `days` unit while a value is saved) written as
+  `settings.update { settledRemovalDays }`; an empty field is Never (`onClear` saves `null`, the
+  placeholder reads *Never*), the default, and Reset clears back to it. It is a field, not a preset list
+  (decided in #1265's review); like every settings field it commits only on Enter or blur, so no stray
+  key changes it. Its row description says empty means
+  never and keeps the safety rules short (nothing removed without confirming; unfinished work always
+  kept; branches never deleted);
   **`VoiceSettings`** (from `SPEECH_PROTOCOL_VERSION`, in the Interface group after Language) shows the
   store's `speech` status ([[submodule-web-speech]]). An unsupported platform gets a warning notice and
   nothing else; the switch row renders even when the host could not read the voice state. Otherwise its

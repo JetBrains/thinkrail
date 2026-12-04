@@ -751,8 +751,8 @@ function SettledPartition({
 		toggles: true,
 	});
 	const moreItem = useTreeItem(`settled-more:${projectId}`, { level: 3, label: moreLabel });
-	const treeKeys = useTreeKeys();
 	const reviewRemoval = () => useAppStore.getState().setSettledRemovalReview({ projectId });
+	const reviewOnMenuCloseRef = useRef(false);
 	if (!enabled) {
 		return (
 			<ul
@@ -769,47 +769,69 @@ function SettledPartition({
 			<ul role="none" data-focus-list={`workspaces:${projectId}`} className="flex flex-col gap-2">
 				{liveRows}
 			</ul>
-			<div
-				data-testid="settled-shelf"
-				data-count={settledCount}
-				data-expanded={shelfExpanded}
-				className="flex h-panel-row min-w-0 items-center gap-4 rounded-sm pr-4 pl-12 text-text-subtle tr-text-metadata hover:bg-control-bg-hovered"
-			>
-				<button
-					type="button"
-					{...shelfItem}
-					data-testid="settled-shelf-toggle"
-					data-focus-fallback={`settled:${projectId}`}
-					onClick={() => useAppStore.getState().toggleSettledShelf(projectId)}
-					onKeyDown={(event) => {
-						if (removableCount === 0 || treeRowKey(event.nativeEvent, treeKeys) !== "delete")
-							return;
-						event.preventDefault();
+			<ContextMenu>
+				<ContextMenuTrigger
+					asChild
+					disabled={removableCount === 0}
+					onKeyDown={openContextMenuFromKeyboard}
+				>
+					<div
+						data-testid="settled-shelf"
+						data-count={settledCount}
+						data-expanded={shelfExpanded}
+						className="flex h-panel-row min-w-0 items-center gap-4 rounded-sm pr-4 pl-12 text-text-subtle tr-text-metadata hover:bg-control-bg-hovered data-[state=open]:bg-control-bg-selected"
+					>
+						<button
+							type="button"
+							{...shelfItem}
+							data-testid="settled-shelf-toggle"
+							data-focus-fallback={`settled:${projectId}`}
+							onClick={() => useAppStore.getState().toggleSettledShelf(projectId)}
+							className="-mx-4 -my-2 flex min-w-0 flex-1 items-center gap-4 rounded-sm px-4 py-2 text-left focus-visible:focus-ring-inset"
+						>
+							{shelfExpanded ? (
+								<ChevronDown className="size-14 shrink-0" />
+							) : (
+								<ChevronRight className="size-14 shrink-0" />
+							)}
+							<RiCheckboxCircleLine className="size-14 shrink-0" />
+							<span className="truncate">{shelfLabel}</span>
+						</button>
+						{removableCount > 0 ? (
+							<button
+								type="button"
+								{...treeRowControlProps}
+								data-testid="settled-shelf-review-removal"
+								title={t("panels.settledRemoval.reviewShelfLabel", { count: removableCount })}
+								onClick={reviewRemoval}
+								className="shrink-0 rounded-sm px-4 text-feedback-warning hover:underline"
+							>
+								{t("panels.settledRemoval.reviewShelf", { count: removableCount })}
+							</button>
+						) : null}
+					</div>
+				</ContextMenuTrigger>
+				<ContextMenuContent
+					data-testid="settled-shelf-actions"
+					onCloseAutoFocus={() => {
+						if (!reviewOnMenuCloseRef.current) return;
+						reviewOnMenuCloseRef.current = false;
 						reviewRemoval();
 					}}
-					className="-mx-4 -my-2 flex min-w-0 flex-1 items-center gap-4 rounded-sm px-4 py-2 text-left focus-visible:focus-ring-inset"
 				>
-					{shelfExpanded ? (
-						<ChevronDown className="size-14 shrink-0" />
-					) : (
-						<ChevronRight className="size-14 shrink-0" />
-					)}
-					<RiCheckboxCircleLine className="size-14 shrink-0" />
-					<span className="truncate">{shelfLabel}</span>
-				</button>
-				{removableCount > 0 ? (
-					<button
-						type="button"
-						{...treeRowControlProps}
-						data-testid="settled-shelf-review-removal"
-						title={t("panels.settledRemoval.reviewShelfLabel", { count: removableCount })}
-						onClick={reviewRemoval}
-						className="shrink-0 rounded-sm px-4 text-feedback-warning hover:underline"
-					>
-						{t("panels.settledRemoval.reviewShelf", { count: removableCount })}
-					</button>
-				) : null}
-			</div>
+					{removableCount > 0 ? (
+						<ContextMenuItem
+							data-testid="settled-shelf-menu-review-removal"
+							onSelect={() => {
+								reviewOnMenuCloseRef.current = true;
+							}}
+						>
+							<Trash2 />
+							{t("panels.settledRemoval.reviewMenu", { count: removableCount })}
+						</ContextMenuItem>
+					) : null}
+				</ContextMenuContent>
+			</ContextMenu>
 			{shelfExpanded ? (
 				<ul
 					role="none"

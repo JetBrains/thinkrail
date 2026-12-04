@@ -212,17 +212,30 @@ test("long-settled workspaces are suggested for removal, reviewed, and only clea
 }) => {
 	await openFixtureProject(page);
 	const settings = await openSettingsSection(page, "workspaces");
-	const removal = settings.getByRole("listbox", {
-		name: "Suggest removing settled workspaces after",
-	});
-	const option = (name: string) => removal.getByRole("option", { name });
 	const row = settings.locator('[data-setting-row="settled-removal"]');
-	await expect(option("Never")).toHaveAttribute("aria-selected", "true");
-	await option("365 days").click();
-	await expect(option("365 days")).toHaveAttribute("aria-selected", "true");
-	await expect(row).toContainText("A year on the shelf.");
-	await option("30 days").click();
-	await expect(option("30 days")).toHaveAttribute("aria-selected", "true");
+	const days = row.getByTestId("settled-removal-input");
+	const reset = row.getByTestId("settings-reset-settled-removal");
+	await expect(row).toContainText("Suggest removing settled workspaces after");
+	await expect(days).toHaveValue("");
+	await expect(days).toHaveAttribute("placeholder", "Never");
+	await expect(reset).toHaveCount(0);
+
+	// A number is saved on Enter; clearing the field saves Never again.
+	await days.fill("365");
+	await days.press("Enter");
+	await expect(days).toHaveAttribute("data-setting-clean", "");
+	await expect(days).toHaveValue("365");
+	await expect(row.getByText("days", { exact: true })).toBeVisible();
+	await expect(reset).toBeVisible();
+	await days.fill("");
+	await days.press("Enter");
+	await expect(reset).toHaveCount(0);
+	await expect(days).toHaveValue("");
+	await expect(days).toHaveAttribute("placeholder", "Never");
+	await days.fill("30");
+	await days.press("Enter");
+	await expect(days).toHaveAttribute("data-setting-clean", "");
+	await expect(days).toHaveValue("30");
 	await closeSettings(page);
 
 	const clean = await createWorkspaceViaDialog(page);
@@ -253,4 +266,18 @@ test("long-settled workspaces are suggested for removal, reviewed, and only clea
 	await expect(shelf).toHaveAttribute("data-count", "1");
 	await expect(page.getByTestId("settled-shelf-review-removal")).toHaveText("Review 1");
 	await expect(worktreeRows(page)).toHaveCount(1);
+
+	// The keyboard reaches the same review through the Settled header's menu.
+	const toggle = page.getByTestId("settled-shelf-toggle");
+	await toggle.focus();
+	await page.keyboard.press("Shift+F10");
+	const reviewItem = page.getByTestId("settled-shelf-menu-review-removal");
+	await expect(reviewItem).toHaveText("Review 1 to remove");
+	await reviewItem.press("Enter");
+	await expect(dialog).toBeVisible();
+	await expect(rows).toHaveCount(1);
+	await expect(rows).toHaveAttribute("data-flag", "dirty");
+	await page.keyboard.press("Escape");
+	await expect(dialog).toBeHidden();
+	await expect(toggle).toBeFocused();
 });

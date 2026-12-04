@@ -1,17 +1,19 @@
 import {
 	isProjectsFolder,
 	PROJECTS_FOLDER_PROTOCOL_VERSION,
+	SETTLED_REMOVAL_DAYS,
 	SETTLED_REMOVAL_PROTOCOL_VERSION,
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
-import { type Translator, useT } from "@thinkrail/locales/react";
+import { useT } from "@thinkrail/locales/react";
 import { cn } from "@thinkrail/ui/utils";
 import { useId, useState } from "react";
 import {
 	SETTINGS_INPUT,
 	SETTINGS_ROWS,
 	SettingsChoice,
+	SettingsNumberField,
 	SettingsPage,
 	type SettingsReset,
 	SettingsRow,
@@ -56,68 +58,13 @@ const IDLE_CHOICES: readonly IdleChoiceSpec[] = [
 	},
 ];
 
-function daysLabel(t: Translator, days: number | null): string {
-	return days === null
-		? t("settings.workspaces.idle.neverLabel")
-		: t("settings.workspaces.idle.days", { count: days });
-}
-
 export function toChoice(days: number | null): IdleChoice {
 	return days === null ? "never" : (String(days) as IdleChoice);
 }
 
-const REMOVAL_CHOICES: readonly IdleChoiceSpec[] = [
-	{
-		id: "never",
-		days: null,
-		hint: "settings.workspaces.idle.defaultHint",
-		description: "settings.workspaces.removal.never",
-		testId: "settled-removal-never",
-	},
-	{
-		id: "14",
-		days: 14,
-		description: "settings.workspaces.removal.twoWeeks",
-		testId: "settled-removal-14",
-	},
-	{
-		id: "30",
-		days: 30,
-		description: "settings.workspaces.removal.month",
-		testId: "settled-removal-30",
-	},
-	{
-		id: "90",
-		days: 90,
-		description: "settings.workspaces.removal.quarter",
-		testId: "settled-removal-90",
-	},
-	{
-		id: "365",
-		days: 365,
-		description: "settings.workspaces.removal.year",
-		testId: "settled-removal-365",
-	},
-];
-
-function choiceDescription(
-	choices: readonly IdleChoiceSpec[],
-	pending: IdleChoice | null,
-	value: IdleChoice,
-): MessageKey | null {
-	const shown = pending ?? value;
-	return choices.find((choice) => choice.id === shown)?.description ?? null;
-}
-
 export function idleDescription(pending: IdleChoice | null, value: IdleChoice): MessageKey | null {
-	return choiceDescription(IDLE_CHOICES, pending, value);
-}
-
-export function removalDescription(
-	pending: IdleChoice | null,
-	value: IdleChoice,
-): MessageKey | null {
-	return choiceDescription(REMOVAL_CHOICES, pending, value);
+	const shown = pending ?? value;
+	return IDLE_CHOICES.find((choice) => choice.id === shown)?.description ?? null;
 }
 
 export interface ProjectsFolderField {
@@ -129,7 +76,8 @@ export interface ProjectsFolderField {
 export interface SettledRemovalField {
 	value: number | null;
 	reset: SettingsReset;
-	onSelect: (choice: IdleChoice) => void;
+	onCommit: (days: number) => Promise<boolean>;
+	onClear: () => Promise<boolean>;
 }
 
 export function WorkspacesSettings() {
@@ -158,11 +106,8 @@ export function WorkspacesSettings() {
 		void saveSettings({ settleIdleDays: next }, t("settings.workspaces.changeFailed"));
 	};
 
-	const selectRemoval = (choice: IdleChoice) => {
-		const next = choice === "never" ? null : Number(choice);
-		if (next === settledRemovalDays) return;
-		void saveSettings({ settledRemovalDays: next }, t("settings.workspaces.removal.changeFailed"));
-	};
+	const saveRemoval = (days: number | null) =>
+		saveSettings({ settledRemovalDays: days }, t("settings.workspaces.removal.changeFailed"));
 
 	return (
 		<WorkspacesSettingsView
@@ -172,7 +117,12 @@ export function WorkspacesSettings() {
 			onSelect={select}
 			settledRemoval={
 				removalSupported
-					? { value: settledRemovalDays, reset: removalReset, onSelect: selectRemoval }
+					? {
+							value: settledRemovalDays,
+							reset: removalReset,
+							onCommit: saveRemoval,
+							onClear: () => saveRemoval(null),
+						}
 					: null
 			}
 			projectsFolder={
@@ -192,35 +142,25 @@ export function WorkspacesSettings() {
 	);
 }
 
-function SettledRemovalRow({ value, reset, onSelect }: SettledRemovalField) {
+export function SettledRemovalRow({ value, reset, onCommit, onClear }: SettledRemovalField) {
 	const t = useT();
-	const [pending, setPending] = useState<IdleChoice | null>(null);
-	const chosen = toChoice(value);
-	const description = removalDescription(pending, chosen);
-	const label = (days: number | null) => daysLabel(t, days);
 	return (
 		<SettingsRow
 			{...settingProps(t, SETTING.settledRemoval)}
-			description={
-				<>
-					{description ? t(description) : label(value)}{" "}
-					{t("settings.workspaces.removal.description")}
-				</>
-			}
 			reset={reset}
 			control={
-				<SettingsChoice
-					label={t(SETTING.settledRemoval.label)}
-					cost="expensive"
-					options={REMOVAL_CHOICES.map(({ id, days, hint, testId }) => ({
-						id,
-						label: label(days),
-						...(hint ? { hint: t(hint) } : {}),
-						testId,
-					}))}
-					value={chosen}
-					onSelect={onSelect}
-					onPendingChange={setPending}
+				<SettingsNumberField
+					label={t("settings.workspaces.removal.daysInput")}
+					value={value}
+					min={SETTLED_REMOVAL_DAYS.min}
+					max={SETTLED_REMOVAL_DAYS.max}
+					placeholder={t("settings.workspaces.idle.neverLabel")}
+					unit={
+						value === null ? undefined : t("settings.workspaces.removal.daysUnit", { count: value })
+					}
+					testId="settled-removal-input"
+					onCommit={onCommit}
+					onClear={onClear}
 				/>
 			}
 		/>
@@ -283,7 +223,10 @@ export function WorkspacesSettingsView({
 	const [pending, setPending] = useState<IdleChoice | null>(null);
 	const value = toChoice(settleIdleDays);
 	const description = idleDescription(pending, value);
-	const label = (days: number | null) => daysLabel(t, days);
+	const label = (days: number | null) =>
+		days === null
+			? t("settings.workspaces.idle.neverLabel")
+			: t("settings.workspaces.idle.days", { count: days });
 
 	return (
 		<SettingsPage
