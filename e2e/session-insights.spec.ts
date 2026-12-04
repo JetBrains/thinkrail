@@ -1745,6 +1745,12 @@ test("statistics find a failing command and unused skills, chart usage by day an
 	);
 	await expect(detail.getByTestId("hotspot-open-file")).toBeEnabled();
 	await shot(panel, "session-insights/s7", "hotspots");
+	await hotspots.getByTestId("hotspots-note").click();
+	const rules = page.getByTestId("hotspots-note-text");
+	await expect(rules).toContainText("Rules in order:");
+	await expect(rules).toContainText("Nothing is applied automatically.");
+	await page.keyboard.press("Escape");
+	await expect(rules).toHaveCount(0);
 
 	await showProject(panel, "findings");
 	const link = findings

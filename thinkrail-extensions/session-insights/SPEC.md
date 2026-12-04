@@ -836,7 +836,8 @@ The first half of *Cost & context*.
     ([[module-extension-api]]).
   - *One reading per page.* Labels and legends are sentence case (`tr-text-metadata`, no caps styles);
     "nothing is applied automatically" and the like appear once per page; rules, methods and legend
-    explanations sit behind an ⓘ (`InfoHint`).
+    explanations sit behind an ⓘ (`InfoHint`): a popover opened by a click or a tap, not a hover
+    tooltip, so a touch user still reaches them (review of #1605); its accessible name is the text.
   - *Views that re-showed data went:* *Sessions › By day* (the list sorted by start answers it; its
     `day.timeline` query left the server half, the core keeps the library function) and the hotspots'
     heat tree. Kept on purpose: the process map and A/B's text filter. The session view's modes, exports
