@@ -13,8 +13,9 @@ tags: [git, review]
 
 Answer "what did this agent run change?" without trusting tool arguments. At `agent_start` the tracker
 snapshots the worktree into a git **tree object** (`snapshotWorktree`: the real index is copied to a
-scratch `GIT_INDEX_FILE`, `add -A` runs against the copy, `write-tree` returns the oid — tracked edits
-and untracked files included, ignored files and the user's real index untouched); at `agent_settled` it
+scratch `GIT_INDEX_FILE`, `add -u` then `add -A` run against the copy, `write-tree` returns the oid —
+tracked edits and untracked files included, ignored files, untracked `.DS_Store`, and the user's real
+index untouched); at `agent_settled` it
 snapshots again and, when the trees differ, records a `TurnChangeSet` — both tree oids, the run's wall
 clock, and `gitStatus` over the `turn` scope between them — persists it, and pushes `turn.changed`.
 The run boundary is `agent_start`→`agent_settled`, pi's round (a prompt and everything it caused), not

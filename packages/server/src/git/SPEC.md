@@ -17,8 +17,9 @@ ref off the workspace-create critical path.
 
 ## Boundary
 
-Untracked-file listings for `gitStatus` and `gitUncommittedPaths` exclude `.DS_Store` at every
-path depth in addition to Git's standard ignore rules. Finder metadata must not flood changed-file
+Untracked-file listings for `gitStatus` and `gitUncommittedPaths`, and the untracked half of
+`snapshotWorktree`'s turn snapshots, exclude `.DS_Store` at every path depth in addition to Git's
+standard ignore rules. Finder metadata must not flood changed-file
 views or TODO work windows when a repository has no matching ignore rule. Tracked edits and staged
 additions remain visible; the host never rewrites the user's repository or global ignore configuration.
 
@@ -139,7 +140,8 @@ additions remain visible; the host never rewrites the user's repository or globa
   — single fast local ref reads), plus `gitUncommittedPaths`, the deliberate lifecycle exception that
   snapshots a TODO work window before the agent can continue past its `in_progress` tool end;
   **`snapshotWorktree(worktreePath)`** → the tree oid of the worktree as git sees it right now (tracked
-  edits and untracked files, ignored files excluded), written through a scratch copy of the index under
+  edits and untracked files, ignored files and untracked `.DS_Store` excluded: `add -u` stages tracked
+  paths, then `add -A` with a `:(exclude,glob)**/.DS_Store` pathspec adds the rest), written through a scratch copy of the index under
   `GIT_INDEX_FILE` so the user's real index, `HEAD`, and reflog never move — the `turns` module's
   before/after fence around an agent run; it returns `null` instead of throwing because a missed
   snapshot only costs a receipt. A file git cannot read is skipped, not fatal: `add --ignore-errors`
