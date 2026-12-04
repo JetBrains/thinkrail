@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { currentTranslator } from "@thinkrail/locales/react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { phaseLabel, StreamStatusSlot, streamStatus } from "./StreamIndicator";
+import { phaseLabel, StreamIndicator, StreamStatusSlot, streamStatus } from "./StreamIndicator";
 import type { ChatTurn } from "./types";
 
 type Block =
@@ -111,4 +111,43 @@ test("phaseLabel names every phase (and falls back to a generic tool label)", ()
 	expect(phaseLabel(t, { phase: "running-tool", toolName: "bash" })).toBe("Running bash…");
 	expect(phaseLabel(t, { phase: "running-tool" })).toBe("Running tool…");
 	expect(phaseLabel(t, { phase: "compacting" })).toBe("Compacting context…");
+});
+
+test("the indicator shows a live elapsed counter from the round start", () => {
+	const realNow = Date.now;
+	Date.now = () => 83_000;
+	try {
+		const html = renderToStaticMarkup(
+			createElement(StreamIndicator, {
+				status: { phase: "running-tool", toolName: "read", startedAt: 0 },
+			}),
+		);
+		expect(html).toContain("Running read…");
+		expect(html).toContain('data-testid="stream-elapsed"');
+		expect(html).toContain("Elapsed 1m 23s");
+	} finally {
+		Date.now = realNow;
+	}
+});
+
+test("no round start means no elapsed counter (the phase label still renders)", () => {
+	const html = renderToStaticMarkup(
+		createElement(StreamIndicator, { status: { phase: "working" } }),
+	);
+	expect(html).toContain("Working…");
+	expect(html).not.toContain('data-testid="stream-elapsed"');
+});
+
+test("the ticking counter is hidden from assistive tech so the live region stays quiet", () => {
+	const realNow = Date.now;
+	Date.now = () => 5_000;
+	try {
+		const html = renderToStaticMarkup(
+			createElement(StreamIndicator, { status: { phase: "thinking", startedAt: 0 } }),
+		);
+		expect(html).toContain('data-testid="stream-elapsed" aria-hidden="true"');
+		expect(html).toContain("Elapsed 5s");
+	} finally {
+		Date.now = realNow;
+	}
 });
