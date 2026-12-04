@@ -295,19 +295,46 @@ function tidyProse(text: string): string {
 		.replace(/[ \t]+(?=\n)/g, "");
 }
 
-function withoutVariables(text: string): string {
-	const spans = proseSpans(text);
+const TAIL = /^[\s.,;:!?)\]"'`]*$/;
+
+/**
+ * Rewrites the prose variables outside code and tagged blocks, which stay byte for byte. The trailing
+ * run of variables (and the punctuation between them) is cut — they are the command's arguments; a
+ * variable in the middle of the text becomes `middle(span)`, so the sentence stays whole.
+ */
+function rewriteVariables(full: string, middle: (span: Span) => string): string {
+	const all = proseSpans(full);
+	let cut = full.length;
+	let rest = "";
+	for (let at = all.length - 1; at >= 0; at--) {
+		const span = all[at];
+		if (!span) continue;
+		rest = full.slice(span.end, cut) + rest;
+		if (!TAIL.test(rest)) break;
+		cut = span.start;
+		rest = "";
+	}
+	const text = full.slice(0, cut);
+	const spans = all.filter((span) => span.end <= cut);
 	let out = "";
 	let at = 0;
 	for (const block of [...blockRanges(text), { start: text.length, end: text.length }]) {
-		const inside = spans
-			.filter((span) => span.start >= at && span.end <= block.start)
-			.map((span) => ({ ...span, start: span.start - at, end: span.end - at }));
-		out += tidyProse(maskSpans(text.slice(at, block.start), inside));
+		let segment = "";
+		let from = at;
+		for (const span of spans) {
+			if (span.start < at || span.end > block.start) continue;
+			segment += `${text.slice(from, span.start)}${middle(span)}`;
+			from = span.end;
+		}
+		out += tidyProse(segment + text.slice(from, block.start));
 		out += text.slice(block.start, block.end);
 		at = block.end;
 	}
 	return out.trim();
+}
+
+function withoutVariables(text: string): string {
+	return rewriteVariables(text, () => " ");
 }
 
 const PI_PLACEHOLDER = /\$(?:\d|@|ARGUMENTS|\{)/;
@@ -364,7 +391,7 @@ function templateBodyOf(text: string, variables: readonly string[]): string {
 }
 
 export function draftsOf(text: string, instruction: Instruction): RepeatDrafts {
-	const plain = withoutVariables(text);
+	const plain = rewriteVariables(text, (span) => ARGUMENT_LABEL[span.kind]);
 	const first = sentencesOf(plain)[0] ?? plain;
 	const description = first.replace(/\s+/g, " ").slice(0, DESCRIPTION_CHARS).trim();
 	const argumentHint = instruction.kinds.map((kind) => ARGUMENT_LABEL[kind]).join(" ");
@@ -377,7 +404,9 @@ export function draftsOf(text: string, instruction: Instruction): RepeatDrafts {
 		skillBody,
 		templateBody: holdsPiArgumentSyntax(text) ? null : templateBodyOf(text, instruction.variables),
 		argumentHint,
-		rule: plain.replace(/\s+/g, " ").trim(),
+		rule: rewriteVariables(text, (span) => span.value)
+			.replace(/\s+/g, " ")
+			.trim(),
 	};
 }
 

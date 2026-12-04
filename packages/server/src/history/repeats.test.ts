@@ -318,3 +318,23 @@ describe("bounded work", () => {
 		expect(instructionOf(text).words).toEqual(instructionOf(PR_REVIEW).words);
 	});
 });
+
+describe("variables in the middle of a draft", () => {
+	test("keep a label in the skill and description, and their value in the rule", () => {
+		const text =
+			"Read AGENTS.md and the relevant SPEC.md files before you change anything, then run the tests";
+		const drafts = draftsOf(text, instructionOf(text));
+		expect(drafts.description).toBe(
+			"Read <file> and the relevant <file> files before you change anything, then run the tests",
+		);
+		expect(drafts.skillBody.startsWith("Read <file> and the relevant <file> files")).toBe(true);
+		expect(drafts.rule).toBe(text);
+	});
+
+	test("a trailing variable still disappears from the prose drafts and the rule", () => {
+		const text = `${PR_REVIEW} https://x.dev/pull/1 https://x.dev/pull/2.`;
+		const drafts = draftsOf(text, instructionOf(text));
+		expect(drafts.rule).toBe(PR_REVIEW);
+		expect(drafts.description).toBe("We need to review carefully PR.");
+	});
+});
