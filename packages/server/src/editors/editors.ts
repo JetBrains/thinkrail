@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, lstatSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { delimiter, dirname, win32 } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -87,7 +87,10 @@ export async function pathWhich(
 	};
 }
 
-export type SpawnFn = (cmd: string[], options?: { windowsHide?: boolean }) => void;
+export type SpawnFn = (
+	cmd: string[],
+	options?: { windowsHide?: boolean; windowsVerbatimArguments?: boolean },
+) => void;
 
 export const defaultSpawn: SpawnFn = (cmd, options) => {
 	if (!spawnDetached(cmd, options)) throw new Error("Failed to launch the requested application");
@@ -152,7 +155,7 @@ export function revealInFileManager(
 		platform === "darwin"
 			? ["open", worktreePath]
 			: platform === "win32"
-				? ["explorer", win32.normalize(worktreePath)]
+				? ["explorer", `"${win32.normalize(worktreePath)}"`]
 				: ["xdg-open", worktreePath];
 	launchFileManager(cmd, spawn, platform);
 }
@@ -168,12 +171,12 @@ export function revealItemInFileManager(
 	spawn: SpawnFn = defaultSpawn,
 	platform: NodeJS.Platform = process.platform,
 ): void {
-	if (!existsSync(path)) throw new Error(`Not found: ${path}`);
+	if (!lstatSync(path, { throwIfNoEntry: false })) throw new Error(`Not found: ${path}`);
 	const cmd =
 		platform === "darwin"
 			? ["open", "-R", path]
 			: platform === "win32"
-				? ["explorer", "/select,", win32.normalize(path)]
+				? ["explorer", `/select,"${win32.normalize(path)}"`]
 				: [
 						"sh",
 						"-c",
@@ -187,7 +190,10 @@ export function revealItemInFileManager(
 
 function launchFileManager(cmd: string[], spawn: SpawnFn, platform: NodeJS.Platform): void {
 	try {
-		spawn(cmd, { windowsHide: false });
+		spawn(cmd, {
+			windowsHide: false,
+			...(platform === "win32" ? { windowsVerbatimArguments: true } : {}),
+		});
 	} catch {
 		throw new Error(`No file manager launcher available on this host (${platform}).`);
 	}
