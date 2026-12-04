@@ -90,12 +90,12 @@ function optionClass(layout: SettingsChoiceLayout, selected: boolean): string {
 	}
 	if (layout === "list") {
 		return cn(
-			"flex w-full items-center gap-8 rounded-sm px-8 py-6 text-left tr-text-ui transition-colors enabled:hover:bg-control-bg-hovered focus-visible:focus-ring-inset disabled:text-control-disabled-text disabled:[&_span]:text-inherit disabled:[&_svg]:text-inherit data-[pending=true]:bg-feedback-warning-subtle",
+			"flex w-full items-center gap-8 rounded-sm px-8 py-6 text-left tr-text-ui transition-colors enabled:hover:bg-control-bg-hovered focus-visible:focus-ring-inset disabled:text-control-disabled-text disabled:[&_span]:text-inherit disabled:[&_svg]:text-inherit data-[pending=true]:bg-feedback-warning-subtle data-[pending=true]:hover:bg-feedback-warning-subtle",
 			selected ? "bg-control-bg-selected text-text-default" : "text-text-muted",
 		);
 	}
 	return cn(
-		"flex w-full items-center gap-8 rounded-sm border px-12 py-8 text-left transition-colors focus-visible:focus-ring disabled:border-control-disabled-border disabled:bg-control-disabled-bg disabled:text-control-disabled-text disabled:[&_span]:text-inherit disabled:[&_svg]:text-inherit data-[pending=true]:border-feedback-warning data-[pending=true]:bg-feedback-warning-subtle",
+		"flex w-full items-center gap-8 rounded-sm border px-12 py-8 text-left transition-colors focus-visible:focus-ring disabled:border-control-disabled-border disabled:bg-control-disabled-bg disabled:text-control-disabled-text disabled:[&_span]:text-inherit disabled:[&_svg]:text-inherit data-[pending=true]:border-feedback-warning data-[pending=true]:bg-feedback-warning-subtle data-[pending=true]:hover:bg-feedback-warning-subtle",
 		selected
 			? "border-primary-muted bg-clip-padding bg-primary-subtle"
 			: "border-border-default enabled:hover:bg-control-bg-hovered",
