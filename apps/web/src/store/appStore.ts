@@ -3229,10 +3229,10 @@ export const useAppStore = create<AppState>((set, get) => ({
 			...(opts?.reveal
 				? {
 						expandedProjectIds: withExpandedProject(state.expandedProjectIds, selectedProjectId),
-					collapsedPanelSections: state.collapsedPanelSections.projects
-						? omitKey(state.collapsedPanelSections, "projects")
-						: state.collapsedPanelSections,
-				}
+						collapsedPanelSections: state.collapsedPanelSections.projects
+							? omitKey(state.collapsedPanelSections, "projects")
+							: state.collapsedPanelSections,
+					}
 				: {}),
 		})),
 	toggleProjectExpanded: (projectId) =>
