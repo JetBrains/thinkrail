@@ -954,7 +954,7 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   may place passively) / **`attach`** (idempotent get-or-create keyed by `(workspaceId, tabKey)`,
   returning `created` + the `replay` to repaint; the only way a PTY is born, and it replaced
   `create`+`alive`) / **`list`** (the host owns the tab list) / `write` / `resize` /
-  **`close`** (by `tabKey`, refusing a busy shell unless `force`) / **`resolvePaths`** (v123,
+  **`close`** (by `tabKey`, refusing a busy shell unless `force`) / **`resolvePaths`** (v142,
   **`TERMINAL_LINKS_PROTOCOL_VERSION`**; the terminal's Mod+click link lookup: `{ id, candidates }` — the PTY id
   plus at most **`MAX_TERMINAL_PATH_CANDIDATES`** (64) path strings of at most **`MAX_TERMINAL_PATH_LENGTH`**
   (4096) each, exactly as printed minus any `:line:col` — answers `{ targets }`, one **`TerminalPathTarget`** per

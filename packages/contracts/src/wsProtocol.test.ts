@@ -331,9 +331,9 @@ test("Files tree copy and delete are pinned to v118", () => {
 	expect(WS_METHODS.fsDelete).toBe("fs.delete");
 });
 
-test("terminal path links are pinned to v141", () => {
-	expect(TERMINAL_LINKS_PROTOCOL_VERSION).toBe(141);
-	expect(PROTOCOL_VERSION).toBe(141);
+test("terminal path links are pinned to v142", () => {
+	expect(TERMINAL_LINKS_PROTOCOL_VERSION).toBe(142);
+	expect(PROTOCOL_VERSION).toBe(142);
 	expect(WS_METHODS.terminalResolvePaths).toBe("terminal.resolvePaths");
 	expect(MAX_TERMINAL_PATH_CANDIDATES).toBe(64);
 	expect(MAX_TERMINAL_PATH_LENGTH).toBe(4096);
@@ -465,7 +465,7 @@ test("opening a worktree file in its default application is pinned to v140", () 
 });
 
 test("the repeat hint is pinned to v141", () => {
-	expect(PROTOCOL_VERSION).toBe(141);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(141);
 	expect(REPEAT_HINT_PROTOCOL_VERSION).toBe(141);
 	expect(WS_METHODS.historyRepeat).toBe("history.repeat");
 	expect(WS_METHODS.skillCreate).toBe("skill.create");
