@@ -55,10 +55,10 @@ describe("typography source", () => {
 		}
 	});
 
-	it("holds 23 canonical definitions and 30 aliases (53 styles)", () => {
+	it("holds 24 canonical definitions and 30 aliases (54 styles)", () => {
 		const styles = allStyles(typography);
-		expect(styles).toHaveLength(53);
-		expect(styles.filter((s) => !s.ref)).toHaveLength(23);
+		expect(styles).toHaveLength(54);
+		expect(styles.filter((s) => !s.ref)).toHaveLength(24);
 		expect(styles.filter((s) => s.ref)).toHaveLength(30);
 		expect(styles.filter((s) => s.prose)).toHaveLength(28);
 	});
@@ -465,6 +465,7 @@ describe("generated CSS", () => {
 		expect(rootDeclaration("--tr-font-size-code-dense")).toBe(
 			"calc(var(--tr-font-size-code) - 2px)",
 		);
+		expect(rootDeclaration("--tr-font-size-terminal")).toBe("var(--tr-font-size-code)");
 		expect(rootDeclaration("--tr-line-height-default")).toBe("1.3");
 		expect(rootDeclaration("--tr-code-row-height")).toBe("14px");
 		const monaco = read(
@@ -474,7 +475,9 @@ describe("generated CSS", () => {
 		const pierre =
 			/^\.pierre-code-surface \{([^}]*)\}/m.exec(read(join(SRC, "index.css")))?.[1] ?? "";
 		expect(monaco).toContain('resolveFont("tr-code-editor")');
-		expect(xterm).toContain('resolveFont("tr-code-block")');
+		expect(xterm).toContain('resolveFont("tr-code-terminal")');
+		expect(xterm).toContain('watchFont("tr-code-terminal"');
+		expect(xterm).not.toContain("tr-code-block");
 		expect(monaco).toContain('cssVar("--tr-line-height-default")');
 		expect(pierre).toContain("--diffs-font-size: var(--tr-font-size-code-dense);");
 		expect(pierre).toContain("--diffs-line-height: var(--tr-code-row-height);");
@@ -519,6 +522,12 @@ describe("user-adjustable tokens", () => {
 		}
 		expect(size("code.editor")).toBe("codeDense");
 		expect(px("code.editor")).toBe(11);
+		expect(size("code.terminal")).toBe("terminal");
+		expect(px("code.terminal")).toBe(13);
+		expect(resolveStyle(typography, "code.terminal")).toEqual({
+			...resolveStyle(typography, "code.block"),
+			fontSize: "terminal",
+		});
 		for (const id of ["code.text", "chat.inlineCode", "doc.inlineCode", "doc.tableInlineCode"])
 			expect(size(id), `${id} is inline code`).toBe("s13");
 		for (const id of ["code.textSmall", "chat.tableInlineCode"])
@@ -530,6 +539,7 @@ describe("user-adjustable tokens", () => {
 			"font-size: var(--tr-font-size-code);",
 		);
 		expect(ruleBody(".tr-code-editor")).toContain("font-size: var(--tr-font-size-code-dense);");
+		expect(ruleBody(".tr-code-terminal")).toContain("font-size: var(--tr-font-size-terminal);");
 	});
 
 	it("turns ligatures off by default on every code style, and touches no other style", () => {
@@ -548,6 +558,8 @@ describe("user-adjustable tokens", () => {
 
 	it("starts the host's font settings where the JSON defaults are", () => {
 		expect(DEFAULT_CONFIG.codeFontSize).toBe(fontSizePx(typography, "code") as number);
+		expect(DEFAULT_CONFIG.terminalFontSize).toBeNull();
+		expect(fontSizePx(typography, "terminal")).toBe(DEFAULT_CONFIG.codeFontSize);
 		expect(DEFAULT_CONFIG.codeLigatures).toBe(
 			resolveFamily(typography, "code").ligatures === "normal",
 		);
@@ -568,6 +580,9 @@ describe("user-adjustable token validation", () => {
 	it("rejects a primitive id that collides with a generated adjustable token", () => {
 		expect(withSource({ fontSizes: { ...typography.fontSizes, codeDense: 11 } })).toContain(
 			"fontSizes.codeDense: reserved for the code size tokens",
+		);
+		expect(withSource({ fontSizes: { ...typography.fontSizes, terminal: 13 } })).toContain(
+			"fontSizes.terminal: reserved for the code size tokens",
 		);
 		expect(withSource({ fontWeights: { ...typography.fontWeights, offset: 400 } })).toContain(
 			"fontWeights.offset: reserved for the weight offset token",
@@ -611,7 +626,7 @@ describe("user-adjustable token validation", () => {
 		);
 	});
 
-	it("lets a style name the two code sizes, and no other id outside fontSizes", () => {
+	it("lets a style name the three code sizes, and no other id outside fontSizes", () => {
 		const block = { ...(typography.textStyles.code?.block as Style), fontSize: "codeLarge" };
 		expect(
 			withSource({

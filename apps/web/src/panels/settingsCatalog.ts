@@ -19,6 +19,7 @@ import {
 	REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION,
 	SUBAGENT_CATALOG_PROTOCOL_VERSION,
 	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
+	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
 	USER_THEMES_PROTOCOL_VERSION,
 	WINDOWS_SHELL_SETTINGS_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
@@ -394,6 +395,14 @@ export const SETTING = {
 		label: "settings.catalog.codeSize.label",
 		keywords: ["font size", "pixels"],
 		requiresProtocolVersion: FONTS_PROTOCOL_VERSION,
+	},
+	terminalSize: {
+		id: "terminal-font-size",
+		section: SettingsSection.Text,
+		label: "settings.catalog.terminalSize.label",
+		description: "settings.appearance.fonts.terminalSizeDescription",
+		keywords: ["font size", "pixels", "xterm"],
+		requiresProtocolVersion: TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
 	},
 	ligatures: {
 		id: "ligatures",

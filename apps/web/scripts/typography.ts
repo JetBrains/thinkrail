@@ -102,10 +102,11 @@ export function familyLigatures(t: Typography, id: string): FontFamily["ligature
 
 export const CODE_SIZE = "code";
 export const CODE_SIZE_DENSE = "codeDense";
+export const TERMINAL_SIZE = "terminal";
 export const WEIGHT_OFFSET = "offset";
 
 export function fontSizePx(t: Typography, id: string): number | undefined {
-	if (id === CODE_SIZE) return t.fontSizes?.[t.codeSize?.fontSize];
+	if (id === CODE_SIZE || id === TERMINAL_SIZE) return t.fontSizes?.[t.codeSize?.fontSize];
 	if (id === CODE_SIZE_DENSE) return t.fontSizes?.[t.codeRow?.fontSize];
 	return t.fontSizes?.[id];
 }
@@ -189,6 +190,7 @@ export const CODE_STYLE_IDS = new Set([
 	"code.text",
 	"code.block",
 	"code.editor",
+	"code.terminal",
 	"code.document",
 	"code.otp",
 	"code.textSmall",
@@ -306,7 +308,7 @@ export function validate(t: Typography): string[] {
 				fail(`fontWeightOffset.exclude: unknown font weight '${id}'`);
 	for (const [id, v] of Object.entries(t.fontSizes ?? {}))
 		if (!(v > 0)) fail(`fontSizes.${id}: must be > 0`);
-	for (const id of [CODE_SIZE, CODE_SIZE_DENSE])
+	for (const id of [CODE_SIZE, CODE_SIZE_DENSE, TERMINAL_SIZE])
 		if (id in (t.fontSizes ?? {})) fail(`fontSizes.${id}: reserved for the code size tokens`);
 	for (const [id, v] of Object.entries(t.lineHeights ?? {}))
 		if (!(v > 0)) fail(`lineHeights.${id}: must be > 0`);
@@ -423,6 +425,7 @@ export function validate(t: Typography): string[] {
 					...t.fontSizes,
 					[CODE_SIZE]: fontSizePx(t, CODE_SIZE),
 					[CODE_SIZE_DENSE]: fontSizePx(t, CODE_SIZE_DENSE),
+					[TERMINAL_SIZE]: fontSizePx(t, TERMINAL_SIZE),
 				},
 				"fontSizes",
 			],
@@ -496,8 +499,8 @@ const HEADER = (version: string) => `/*
  * Contains every typography value the UI is allowed to use: primitive custom properties, the \`<body>\`
  * base, one class per semantic text style, and one prose system per markdown surface.
  *
- * The user-adjustable tokens (the selectable families, code size, weight offset, code ligatures) hold
- * their DEFAULTS here; only the web \`fonts\` module overrides them, on \`:root\`.
+ * The user-adjustable tokens (the selectable families, code and terminal sizes, weight offset, code
+ * ligatures) hold their DEFAULTS here; only the web \`fonts\` module overrides them, on \`:root\`.
  *
  * Two cascade layers, both deliberate. The \`<body>\` base sits in \`@layer base\` (after Tailwind's
  * preflight, so it wins there) which means ANY semantic class outranks it. The classes sit in
@@ -573,11 +576,14 @@ export function renderCss(t: Typography): string {
 	for (const [id, v] of Object.entries(t.fontSizes))
 		out.push(`\t${cssVarName(t, "font-size", id)}: ${v}px;`);
 	const code = cssVarName(t, "font-size", CODE_SIZE);
-	out.push("\n\t/* Code size — the dense size (editor, diffs) keeps its distance below it */");
+	out.push(
+		"\n\t/* Code size — the dense size (editor, diffs) keeps its distance below it; the terminal follows it */",
+	);
 	out.push(`\t${code}: var(${cssVarName(t, "font-size", t.codeSize.fontSize)});`);
 	out.push(
 		`\t${cssVarName(t, "font-size", CODE_SIZE_DENSE)}: calc(var(${code}) - ${codeDenseDelta(t)}px);`,
 	);
+	out.push(`\t${cssVarName(t, "font-size", TERMINAL_SIZE)}: var(${code});`);
 	out.push("\n\t/* Line heights (unitless) */");
 	for (const [id, v] of Object.entries(t.lineHeights))
 		out.push(`\t${cssVarName(t, "line-height", id)}: ${v};`);

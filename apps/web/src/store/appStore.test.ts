@@ -4526,6 +4526,27 @@ test("applyConfig installs the host's keybinding overrides, an older host's abse
 	expect(useAppStore.getState().keybindingOverrides).toEqual({});
 });
 
+test("applyConfig installs the terminal's own font size, an older host's absence as following the code size", () => {
+	useAppStore.getState().applyConfig({ ...DEFAULT_CONFIG, codeFontSize: 15, terminalFontSize: 18 });
+	expect(useAppStore.getState()).toMatchObject({ codeFontSize: 15, terminalFontSize: 18 });
+
+	useAppStore
+		.getState()
+		.applyConfig({ ...DEFAULT_CONFIG, codeFontSize: 16, terminalFontSize: null });
+	expect(useAppStore.getState()).toMatchObject({ codeFontSize: 16, terminalFontSize: null });
+
+	useAppStore.getState().applyConfig({ ...DEFAULT_CONFIG, terminalFontSize: 18 });
+	const { terminalFontSize: _absent, ...older } = { ...DEFAULT_CONFIG, codeFontSize: 15 };
+	useAppStore.getState().applyConfig(older as AppConfig);
+	expect(useAppStore.getState()).toMatchObject({ codeFontSize: 15, terminalFontSize: null });
+
+	useAppStore.getState().applyConfig({
+		...DEFAULT_CONFIG,
+		terminalFontSize: 40,
+	} as unknown as AppConfig);
+	expect(useAppStore.getState().terminalFontSize).toBeNull();
+});
+
 test("applyConfig projects and validates the Windows terminal shell", () => {
 	useAppStore.getState().applyConfig({
 		...DEFAULT_CONFIG,

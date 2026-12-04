@@ -196,6 +196,7 @@ function ShellLayout() {
 	const interfaceFont = useAppStore((s) => s.interfaceFont);
 	const codeFont = useAppStore((s) => s.codeFont);
 	const codeFontSize = useAppStore((s) => s.codeFontSize);
+	const terminalFontSize = useAppStore((s) => s.terminalFontSize);
 	const codeLigatures = useAppStore((s) => s.codeLigatures);
 	const fontWeightOffset = useAppStore((s) => s.fontWeightOffset);
 	const userFonts = useAppStore((s) => s.userFonts);
@@ -208,7 +209,14 @@ function ShellLayout() {
 			writeFontsHint(DEFAULT_FONT_PREFERENCE, []);
 			return;
 		}
-		const preference = { interfaceFont, codeFont, codeFontSize, codeLigatures, fontWeightOffset };
+		const preference = {
+			interfaceFont,
+			codeFont,
+			codeFontSize,
+			terminalFontSize,
+			codeLigatures,
+			fontWeightOffset,
+		};
 		if (userFonts) installUserFonts(userFonts.files, hostUrl);
 		applyFontPreference(preference);
 		if (userFonts) writeFontsHint(preference, userFonts.files);
@@ -218,6 +226,7 @@ function ShellLayout() {
 		interfaceFont,
 		codeFont,
 		codeFontSize,
+		terminalFontSize,
 		codeLigatures,
 		fontWeightOffset,
 		userFonts,

@@ -170,7 +170,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 142;
+export const PROTOCOL_VERSION = 143;
+export const TERMINAL_FONT_SIZE_PROTOCOL_VERSION = 143;
 export const TERMINAL_LINKS_PROTOCOL_VERSION = 142;
 export const REPEAT_HINT_PROTOCOL_VERSION = 141;
 export const FS_OPEN_EXTERNALLY_PROTOCOL_VERSION = 140;

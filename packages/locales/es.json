@@ -1871,7 +1871,7 @@
 	"settings.appearance.fonts.preview.terminal": "Terminal · {{size}} px",
 	"settings.appearance.fonts.preview.title": "Refactorizar el diálogo de ajustes",
 	"settings.appearance.fonts.removeFallback": "Quitar {{family}}",
-	"settings.appearance.fonts.sizeDescription": "Terminal y bloques de código. El editor y los diffs se mantienen {{delta}} px más pequeños.",
+	"settings.appearance.fonts.sizeDescription": "Bloques de código, y el terminal si no tiene su propio tamaño. El editor y los diffs se mantienen {{delta}} px más pequeños.",
 	"settings.appearance.fonts.sizeInput": "Tamaño de código en píxeles",
 	"settings.appearance.fonts.unavailable": "{{family}} no está disponible en este dispositivo, así que se usa {{fallback}}. Tu elección se conserva y vuelve cuando la fuente esté disponible.",
 	"settings.appearance.fonts.weight": "Grosor del texto",

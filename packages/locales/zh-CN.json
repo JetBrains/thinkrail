@@ -1886,7 +1886,7 @@
 	"settings.appearance.fonts.preview.terminal": "终端 · {{size}} px",
 	"settings.appearance.fonts.preview.title": "重构设置对话框",
 	"settings.appearance.fonts.removeFallback": "移除 {{family}}",
-	"settings.appearance.fonts.sizeDescription": "终端和代码块。编辑器和 diff 始终小 {{delta}} px。",
+	"settings.appearance.fonts.sizeDescription": "代码块，以及未单独设置大小时的终端。编辑器和 diff 始终小 {{delta}} px。",
 	"settings.appearance.fonts.sizeInput": "代码字号（像素）",
 	"settings.appearance.fonts.unavailable": "此设备上没有 {{family}}，因此改用 {{fallback}}。您的选择会保留，字体可用时会恢复。",
 	"settings.appearance.fonts.weight": "文字粗细",

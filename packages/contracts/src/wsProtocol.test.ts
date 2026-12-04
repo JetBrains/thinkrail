@@ -106,6 +106,7 @@ import {
 	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
 	SUBAGENT_SETTINGS_PROTOCOL_VERSION,
 	SURVEY_TRANSLATIONS_PROTOCOL_VERSION,
+	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
 	TERMINAL_LINKS_PROTOCOL_VERSION,
 	TEXT_SEARCH_PROTOCOL_VERSION,
 	THEME_SYSTEM_PROTOCOL_VERSION,
@@ -336,7 +337,7 @@ test("Files tree copy and delete are pinned to v118", () => {
 
 test("terminal path links are pinned to v142", () => {
 	expect(TERMINAL_LINKS_PROTOCOL_VERSION).toBe(142);
-	expect(PROTOCOL_VERSION).toBe(142);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(142);
 	expect(WS_METHODS.terminalResolvePaths).toBe("terminal.resolvePaths");
 	expect(MAX_TERMINAL_PATH_CANDIDATES).toBe(64);
 	expect(MAX_TERMINAL_PATH_LENGTH).toBe(4096);
@@ -378,6 +379,12 @@ test("the browser view route is pinned to v122", () => {
 test("the compare hand-off carries an omitted body from v139", () => {
 	expect(PR_COMPARE_BODY_PROTOCOL_VERSION).toBe(139);
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(PR_COMPARE_BODY_PROTOCOL_VERSION);
+});
+
+test("the terminal's own font size is pinned to v143", () => {
+	expect(TERMINAL_FONT_SIZE_PROTOCOL_VERSION).toBe(143);
+	expect(PROTOCOL_VERSION).toBe(143);
+	expect(DEFAULT_CONFIG.terminalFontSize).toBeNull();
 });
 
 test("background workspace creation is pinned to v104", () => {

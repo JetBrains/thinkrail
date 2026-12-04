@@ -36,6 +36,7 @@ import {
 	BRANCH_STATUS_PROTOCOL_VERSION,
 	INITIAL_TERMINAL_TAB_KEY,
 	PR_COMPARE_BODY_PROTOCOL_VERSION,
+	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
 	WS_METHODS,
 } from "@thinkrail/contracts";
@@ -1103,6 +1104,27 @@ test("settings.update merges extension settings per key and rejects a malformed 
 			CTX,
 		),
 	).rejects.toThrow("extensionSettings must map extension names to boolean settings");
+});
+
+test("settings.update keeps the terminal size through an older client's font saves", async () => {
+	const current = { ...CTX, protocolVersion: TERMINAL_FONT_SIZE_PROTOCOL_VERSION };
+	const older = { ...CTX, protocolVersion: TERMINAL_FONT_SIZE_PROTOCOL_VERSION - 1 };
+	await handleRequest("settings.update", { config: { terminalFontSize: 18 } }, current);
+	const config = (await handleRequest(
+		"settings.update",
+		{ config: { codeFontSize: 16, codeLigatures: true } },
+		older,
+	)) as AppConfig;
+	expect(config).toMatchObject({ codeFontSize: 16, terminalFontSize: 18, codeLigatures: true });
+	await expect(
+		handleRequest("settings.update", { config: { terminalFontSize: 30 } }, current),
+	).rejects.toThrow("terminalFontSize must be a whole number from 10 to 24, or null");
+	const cleared = (await handleRequest(
+		"settings.update",
+		{ config: { terminalFontSize: null } },
+		current,
+	)) as AppConfig;
+	expect(cleared).toMatchObject({ codeFontSize: 16, terminalFontSize: null });
 });
 
 test("extension.list reflects disabledExtensions written through settings.update", async () => {

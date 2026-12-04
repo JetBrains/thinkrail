@@ -1817,7 +1817,7 @@
 	"settings.appearance.fonts.preview.terminal": "터미널 · {{size}}px",
 	"settings.appearance.fonts.preview.title": "설정 대화 상자 리팩터링",
 	"settings.appearance.fonts.removeFallback": "{{family}} 제거",
-	"settings.appearance.fonts.sizeDescription": "터미널 및 코드 블록. 편집기와 diff는 {{delta}}px 더 작게 유지됩니다.",
+	"settings.appearance.fonts.sizeDescription": "코드 블록 및 자체 크기가 없을 때의 터미널. 편집기와 diff는 {{delta}}px 더 작게 유지됩니다.",
 	"settings.appearance.fonts.sizeInput": "코드 크기(픽셀)",
 	"settings.appearance.fonts.unavailable": "이 기기에서 {{family}}을(를) 사용할 수 없어 {{fallback}}을(를) 사용합니다. 선택은 유지되며 글꼴을 사용할 수 있게 되면 다시 적용됩니다.",
 	"settings.appearance.fonts.weight": "텍스트 굵기",
