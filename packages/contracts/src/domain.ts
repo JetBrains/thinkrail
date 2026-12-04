@@ -2514,6 +2514,9 @@ export const REPEAT_HINT_ACTIONS: readonly RepeatHintAction[] = [
 
 export const SKILL_NAME_MAX_LENGTH = 64;
 
+/** Longer texts are pasted material, never a repeat-hint instruction; the check skips them unparsed. */
+export const REPEAT_MAX_TEXT_LENGTH = 4_000;
+
 /** Pi's skill-name rule (lower-case letters, digits, single inner hyphens, at most 64 chars). */
 export function isValidSkillName(name: string): boolean {
 	return name.length <= SKILL_NAME_MAX_LENGTH && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name);

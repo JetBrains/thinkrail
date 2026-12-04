@@ -1,5 +1,6 @@
 import {
 	REPEAT_HINT_PROTOCOL_VERSION,
+	REPEAT_MAX_TEXT_LENGTH,
 	type RepeatHintAction,
 	type RepeatMatch,
 	type RepeatPick,
@@ -40,7 +41,7 @@ const normalized = (text: string) => text.trim().replace(/\s+/g, " ");
 /** A cheap local filter so most drafts never reach the host; the host's rule decides. */
 export function mayRepeat(text: string): boolean {
 	const trimmed = text.trim();
-	if (!trimmed || trimmed.startsWith("/")) return false;
+	if (!trimmed || trimmed.startsWith("/") || trimmed.length > REPEAT_MAX_TEXT_LENGTH) return false;
 	const prose = trimmed.replace(/\S*[/\\]\S*/g, " ");
 	return (prose.match(/\p{L}{2,}/gu)?.length ?? 0) >= PRECHECK_WORDS;
 }

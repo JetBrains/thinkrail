@@ -4,7 +4,7 @@ type: architecture-design
 status: draft
 title: Pi compatibility — host adaptations and upgrade removal gates
 parent: architecture
-references: [submodule-server-agent, submodule-server-agent-mcp, submodule-server-extensions-installed, module-artifact-tests, submodule-server-history, submodule-server-templates, module-cli, module-desktop, submodule-web-chat, module-pi-subagents, module-pi-background-commands, module-pi-delegation, module-pi-session-insights]
+references: [submodule-server-agent, submodule-server-agent-mcp, submodule-server-authoring, submodule-server-extensions-installed, module-artifact-tests, submodule-server-history, submodule-server-templates, module-cli, module-desktop, submodule-web-chat, module-pi-subagents, module-pi-background-commands, module-pi-delegation, module-pi-session-insights]
 tags: [pi, compatibility]
 ---
 
@@ -405,6 +405,18 @@ restart and toggle-reload regressions on upgrades.
   `SessionManager.list`/`listAll` parse every file they list.
   Prefer public discovery/parsing APIs when they meet those needs; retain parity coverage in history,
   template and composer tests until then.
+- **Repeat hint: context files, skill roots and template syntax** — [[submodule-server-authoring]],
+  [[submodule-server-history]]. Three pi-private rules are mirrored. `authoring.ts` copies
+  `loadContextFileFromDir`'s candidate order (`AGENTS.override.md`, `AGENTS.md`, `AGENTS.MD`, `CLAUDE.md`,
+  `CLAUDE.MD`) to choose the file `rule.append` writes, and copies the auto-discovered skill roots of
+  `DefaultPackageManager` (`~/.agents/skills` via `HOME`, `<agentDir>/skills`, `<cwd>/.agents/skills`,
+  `<cwd>/.pi/skills`) for `skill.create` and the covered check. `history/repeats.ts`
+  `holdsPiArgumentSyntax` is a superset of `substituteArgs`' placeholder pattern
+  (`core/prompt-templates.js`), so a hint never offers a template that pi would expand. **Removal gate:**
+  pi exporting a context-file resolver, the skill-root list and an argument-syntax predicate from the
+  package root. On upgrades run `authoring/piParity.test.ts`. It compares the rule target with
+  `loadProjectContextFiles`, the skill roots with `DefaultPackageManager.resolve()`, and the predicate
+  with dist `substituteArgs`.
 - **Disk session state cache** — [[submodule-server-agent]], `diskSessionCache.ts` and
   `sessionState.ts`. Pi 1.6.1's public `SessionManager.open` still reads and parses the whole transcript;
   repeated state reads retain only a bounded, file-stamped projection of the branch facts ThinkRail's

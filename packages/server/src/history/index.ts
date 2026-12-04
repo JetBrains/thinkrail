@@ -15,6 +15,7 @@ export {
 } from "./historyIndex";
 export {
 	findRepeat,
+	holdsPiArgumentSyntax,
 	instructionOf,
 	type MutedRepeat,
 	mutedRepeatOf,

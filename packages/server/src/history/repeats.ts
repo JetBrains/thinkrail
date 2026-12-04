@@ -1,5 +1,9 @@
 import type { RepeatDrafts, RepeatMatch, RepeatPick } from "@thinkrail/contracts";
-import { isValidSkillName, SKILL_NAME_MAX_LENGTH } from "@thinkrail/contracts";
+import {
+	isValidSkillName,
+	REPEAT_MAX_TEXT_LENGTH,
+	SKILL_NAME_MAX_LENGTH,
+} from "@thinkrail/contracts";
 import type { HistoryEntry } from "./extract";
 import type { HistorySession } from "./historyIndex";
 
@@ -22,8 +26,10 @@ export interface Instruction {
 	kinds: readonly VariableKind[];
 }
 
-const BLOCKS = /```[\s\S]*?(?:```|$)|<([A-Za-z][\w-]*)[^>]*>[\s\S]*?<\/\1>/g;
+const FENCE = /```[\s\S]*?(?:```|$)/g;
 const INLINE_CODE = /`[^`\n]*`/g;
+const OPEN_TAG = /<([A-Za-z][\w-]*)(?:\s[^<>\n]{0,200})?>/g;
+const CLOSE_TAG = /<\/([A-Za-z][\w-]*)>/g;
 const FILE_EXT =
 	"ts|tsx|js|jsx|mjs|cjs|json|jsonl|md|mdx|py|rs|go|java|kt|swift|rb|php|c|h|cpp|hpp|cs|css|scss|html|vue|svelte|yml|yaml|toml|txt|sh|sql|lock|log|png|jpg|jpeg|gif|svg|pdf|csv|xml";
 const VARIABLE = new RegExp(
@@ -47,8 +53,71 @@ const RULE_WORDING =
 const STEP_WORDING = /\b(?:then|after that|afterwards|first|finally|step \d|next,)\b/i;
 const LIST_ITEM = /^\s*(?:[-*•]|\d+[.)])\s+/gm;
 
+interface Range {
+	start: number;
+	end: number;
+}
+
+/** `<tag …>…</tag>` blocks in one pass: each opening tag takes the next closing tag of its name. */
+function tagRanges(text: string): Range[] {
+	const closes = new Map<string, number[]>();
+	for (const match of text.matchAll(CLOSE_TAG)) {
+		const list = closes.get(match[1] ?? "") ?? [];
+		list.push(match.index ?? 0);
+		closes.set(match[1] ?? "", list);
+	}
+	const cursor = new Map<string, number>();
+	const ranges: Range[] = [];
+	let consumed = 0;
+	for (const match of text.matchAll(OPEN_TAG)) {
+		const start = match.index ?? 0;
+		const name = match[1] ?? "";
+		const list = closes.get(name);
+		if (start < consumed || !list) continue;
+		const openEnd = start + match[0].length;
+		let at = cursor.get(name) ?? 0;
+		while (at < list.length && (list[at] ?? 0) < openEnd) at += 1;
+		cursor.set(name, at);
+		const close = list[at];
+		if (close === undefined) continue;
+		const end = close + name.length + 3;
+		ranges.push({ start, end });
+		consumed = end;
+		cursor.set(name, at + 1);
+	}
+	return ranges;
+}
+
+/** Code and tagged blocks, merged and in order, found in linear time. */
+function blockRanges(text: string): Range[] {
+	const ranges = [
+		...[...text.matchAll(FENCE)].map((m) => ({
+			start: m.index ?? 0,
+			end: (m.index ?? 0) + m[0].length,
+		})),
+		...tagRanges(text),
+		...[...text.matchAll(INLINE_CODE)].map((m) => ({
+			start: m.index ?? 0,
+			end: (m.index ?? 0) + m[0].length,
+		})),
+	].sort((a, b) => a.start - b.start);
+	const merged: Range[] = [];
+	for (const range of ranges) {
+		const last = merged.at(-1);
+		if (last && range.start < last.end) last.end = Math.max(last.end, range.end);
+		else merged.push({ ...range });
+	}
+	return merged;
+}
+
 function stripBlocks(text: string): string {
-	return text.replace(BLOCKS, " ").replace(INLINE_CODE, " ");
+	let out = "";
+	let at = 0;
+	for (const block of blockRanges(text)) {
+		out += `${text.slice(at, block.start)} `;
+		at = block.end;
+	}
+	return out + text.slice(at);
 }
 
 function variableKind(groups: Record<string, string | undefined>): VariableKind {
@@ -96,8 +165,17 @@ function wordsOf(text: string): string[] {
 	return (text.toLowerCase().match(WORD) ?? []).map((word) => word.replace(/['’-]+$/, ""));
 }
 
-/** A prompt's instruction words and its variable parts (URLs, paths, file names, `#n`), in order. */
+const TOO_LONG: Instruction = { eligible: false, words: [], variables: [], kinds: [] };
+
+/**
+ * A prompt's instruction words and its variable parts (URLs, paths, file names, `#n`), in order. A text
+ * over `REPEAT_MAX_TEXT_LENGTH` (a pasted log, not an instruction) is ineligible before any parsing.
+ */
 export function instructionOf(text: string): Instruction {
+	return text.length > REPEAT_MAX_TEXT_LENGTH ? TOO_LONG : parseInstruction(text);
+}
+
+function parseInstruction(text: string): Instruction {
 	const prose = stripBlocks(text);
 	const spans = variableSpans(prose);
 	const words = wordsOf(maskSpans(prose, spans));
@@ -166,6 +244,21 @@ export function mutedRepeatOf(text: string): MutedRepeat {
 }
 
 const entryShingles = new WeakMap<HistoryEntry, Set<number> | null>();
+const COVERED_CACHE = 256;
+const coveredCache = new Map<string, Set<number>>();
+
+/** A saved body's shingles, parsed once per body text (bodies rarely change between checks). */
+function coveredShingles(body: string): Set<number> {
+	const cached = coveredCache.get(body);
+	if (cached) return cached;
+	const value = shingles(parseInstruction(body).words);
+	coveredCache.set(body, value);
+	if (coveredCache.size > COVERED_CACHE) {
+		const oldest = coveredCache.keys().next().value;
+		if (oldest !== undefined) coveredCache.delete(oldest);
+	}
+	return value;
+}
 
 function shinglesOfEntry(entry: HistoryEntry): Set<number> | null {
 	const cached = entryShingles.get(entry);
@@ -186,25 +279,6 @@ function sentencesOf(text: string): string[] {
 		.split(/(?<=[.!?])\s+|\n+/)
 		.map((sentence) => sentence.trim())
 		.filter((sentence) => wordsOf(sentence).length >= 3);
-}
-
-interface Range {
-	start: number;
-	end: number;
-}
-
-/** Code and tagged blocks, merged and in order: authored text keeps them byte for byte. */
-function blockRanges(text: string): Range[] {
-	const ranges = [...text.matchAll(BLOCKS), ...text.matchAll(INLINE_CODE)]
-		.map((match) => ({ start: match.index ?? 0, end: (match.index ?? 0) + match[0].length }))
-		.sort((a, b) => a.start - b.start);
-	const merged: Range[] = [];
-	for (const range of ranges) {
-		const last = merged.at(-1);
-		if (last && range.start < last.end) last.end = Math.max(last.end, range.end);
-		else merged.push({ ...range });
-	}
-	return merged;
 }
 
 function proseSpans(text: string): Span[] {
@@ -236,8 +310,12 @@ function withoutVariables(text: string): string {
 	return out.trim();
 }
 
-/** pi's own argument syntax, which a template would expand: such text cannot be saved losslessly. */
 const PI_PLACEHOLDER = /\$(?:\d|@|ARGUMENTS|\{)/;
+
+/** Whether pi's template expansion would change `text` (mirrors `substituteArgs`, pinned by a parity test). */
+export function holdsPiArgumentSyntax(text: string): boolean {
+	return PI_PLACEHOLDER.test(text);
+}
 
 export function pickOf(text: string, instruction: Instruction): RepeatPick {
 	const plain = withoutVariables(text);
@@ -248,7 +326,7 @@ export function pickOf(text: string, instruction: Instruction): RepeatPick {
 		sentencesOf(plain).length >= 2 ||
 		instruction.words.length >= PROCEDURE_WORDS ||
 		STEP_WORDING.test(plain) ||
-		PI_PLACEHOLDER.test(text)
+		holdsPiArgumentSyntax(text)
 	)
 		return "skill";
 	return "template";
@@ -297,7 +375,7 @@ export function draftsOf(text: string, instruction: Instruction): RepeatDrafts {
 		name: nameOf(instruction.words),
 		description,
 		skillBody,
-		templateBody: PI_PLACEHOLDER.test(text) ? null : templateBodyOf(text, instruction.variables),
+		templateBody: holdsPiArgumentSyntax(text) ? null : templateBodyOf(text, instruction.variables),
 		argumentHint,
 		rule: plain.replace(/\s+/g, " ").trim(),
 	};
@@ -325,8 +403,7 @@ export function findRepeat(input: FindRepeatInput): RepeatMatch | null {
 		if (jaccard(own, new Set(muted.shingles)) >= REPEAT_SIMILARITY) return null;
 	}
 	for (const body of input.covered) {
-		const saved = instructionOf(body);
-		if (containedIn(own, shingles(saved.words)) >= REPEAT_SIMILARITY) return null;
+		if (containedIn(own, coveredShingles(body)) >= REPEAT_SIMILARITY) return null;
 	}
 	const sessions = new Set<string>();
 	const days = new Set<string>();

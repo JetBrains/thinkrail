@@ -221,7 +221,8 @@ usually wants the path. The desktop's clipboard read and the web's decision to c
 
 ## Repeat hint (v139)
 
-`REPEAT_HINT_PROTOCOL_VERSION` (139) gates the repeat hint; the client shows neither the hint nor its
+`REPEAT_HINT_PROTOCOL_VERSION` (139) gates the repeat hint, and **`REPEAT_MAX_TEXT_LENGTH`** (4,000)
+bounds the text it looks at — longer texts are skipped unparsed by the host and never sent by the client; the client shows neither the hint nor its
 Settings row against an older host. **`AppConfig.repeatHints`** (default `false`) switches it on.
 - **`history.repeat({ text, sessionId?, workspaceId? | projectId? })` → `{ match: RepeatMatch | null }`** —
   `null` when the setting is off or nothing repeats ([[submodule-server-history]] owns the rule);

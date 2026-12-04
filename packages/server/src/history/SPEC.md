@@ -88,7 +88,11 @@ to preserve).
     **variables** (URLs, paths, file names, `#n` numbers — in order, deduped), after dropping fenced /
     inline code and tagged blocks. A `/command`, or fewer than `REPEAT_MIN_WORDS` (8) instruction words,
     is ineligible — a bare URL, a path, `continue` or `try again` never fires (the corpus's most
-    repeated "prompts" are exactly those).
+    repeated "prompts" are exactly those). So is any text over `REPEAT_MAX_TEXT_LENGTH` (4,000 chars,
+    contracts — the composer's precheck uses it too), before any parsing: a pasted log is no instruction,
+    and the check runs on the shared host. Block detection is linear (`tagRanges` pairs each opening tag
+    with the next closing tag of its name in one pass), and covered bodies are parsed once per body text
+    (a small LRU), not on every check.
   - Similarity is Jaccard ≥ `REPEAT_SIMILARITY` (0.6) over 3-word shingles of the instruction words —
     the measure session-insights' `repeatedInstruction` rule uses, reimplemented here (the server may
     not import that pi package, and its MinHash clustering over redacted digests is batch-shaped);

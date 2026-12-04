@@ -31,6 +31,9 @@ re-verify on a pi bump.
 - **Context files:** from `<agentDir>` and from the cwd up to `/`, the first existing of
   `AGENTS.override.md`, `AGENTS.md`, `AGENTS.MD`, `CLAUDE.md`, `CLAUDE.MD` per directory. A new or
   changed skill or context file reaches a live session only through its resource reload.
+- These rules are private to pi, so the host copies them; [[pi-compatibility]] registers the copies, and
+  `piParity.test.ts` pins them against the installed dist (`loadProjectContextFiles`,
+  `DefaultPackageManager.resolve()`, `substituteArgs`).
 
 ## Design
 

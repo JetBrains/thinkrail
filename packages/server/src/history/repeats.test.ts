@@ -286,3 +286,35 @@ describe("drafts keep code byte for byte and never mangle pi syntax", () => {
 		expect(drafts.skillBody).toContain('"$1"');
 	});
 });
+
+describe("bounded work", () => {
+	const log = (bytes: number) => {
+		const line =
+			"error TS2322: Type 'Promise<string>' is not assignable, File \"x.py\", line 3, in <module>\n";
+		return line.repeat(Math.ceil(bytes / line.length));
+	};
+
+	test("a pasted 250 KB log is ineligible without parsing", () => {
+		const started = performance.now();
+		expect(instructionOf(log(250_000)).eligible).toBe(false);
+		expect(find(log(250_000), prSessions(4))).toBeNull();
+		expect(performance.now() - started).toBeLessThan(50);
+	});
+
+	test("a long covered body with unmatched tags is parsed in linear time, once", () => {
+		const body = log(500_000);
+		const text = `${PR_REVIEW} https://x.dev/pull/1`;
+		const started = performance.now();
+		find(text, prSessions(4), { covered: [body] });
+		const first = performance.now() - started;
+		expect(first).toBeLessThan(1_500);
+		const again = performance.now();
+		find(text, prSessions(4), { covered: [body] });
+		expect(performance.now() - again).toBeLessThan(first / 4 + 5);
+	});
+
+	test("tagged blocks still drop out of the instruction", () => {
+		const text = `<skill name="x">${"alpha beta ".repeat(10)}</skill> ${PR_REVIEW}`;
+		expect(instructionOf(text).words).toEqual(instructionOf(PR_REVIEW).words);
+	});
+});
