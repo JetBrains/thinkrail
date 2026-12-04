@@ -187,7 +187,7 @@ describe("findings", () => {
 		expect(markup).toContain("in 3 of 4 failures");
 		expect(markup).toContain('data-op="added"');
 		expect(markup).toContain("Fix the parser ×3");
-		expect(markup).toContain("Nothing is applied automatically.");
+		expect(markup.match(/applied automatically/gi)).toHaveLength(1);
 		expect(markup).not.toContain("Done without verification");
 		expect(markup).toContain("Hidden: 1");
 		expect(markup.indexOf('data-group="skills"')).toBeLessThan(
@@ -512,7 +512,7 @@ function hotspotsResult(): StatsHotspotsResult {
 }
 
 describe("hotspots", () => {
-	test("the ranked list gives each file one action and the rules are written below", () => {
+	test("the ranked list gives each file one action and its rules sit behind the info hint", () => {
 		const markup = html(
 			<HotspotsView
 				result={hotspotsResult()}

@@ -2606,7 +2606,6 @@
 	"sessionInsights.findings.severity.error": "Errors",
 	"sessionInsights.findings.severity.info": "Info",
 	"sessionInsights.findings.severity.warning": "Warnings",
-	"sessionInsights.findings.severityCount": "{{label}} {{count}}",
 	"sessionInsights.findings.showHidden": "Hidden: {{count}}",
 	"sessionInsights.findings.showSessions": "Show sessions",
 	"sessionInsights.findings.skills": "Skills",

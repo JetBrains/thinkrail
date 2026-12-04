@@ -293,8 +293,8 @@ describe("the project Overview", () => {
 		expect(text(findings)).toContain("“bun test” fails systematically");
 		expect(text(findings)).toContain("38 skills were never loaded");
 		expect(text(findings)).toContain("Failed in 6 of 40 runs");
-		expect(findings).toMatch(/data-testid="project-overview-tally-error"[^>]*>Errors 1</);
-		expect(findings).toMatch(/data-testid="project-overview-tally-warning"[^>]*>Warnings 2</);
+		expect(findings).toMatch(/data-testid="project-overview-tally-error"[^>]*>1 error</);
+		expect(findings).toMatch(/data-testid="project-overview-tally-warning"[^>]*>2 warnings</);
 		expect(findings).not.toContain("project-overview-tally-info");
 		expect(text(findings)).toContain("Errors: “bun test” fails systematically");
 		expect(links(findings, "project-overview-finding-sessions")).toEqual([

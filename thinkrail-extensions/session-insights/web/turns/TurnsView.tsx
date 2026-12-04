@@ -177,7 +177,7 @@ function StepRow({
 							: null
 					}
 				/>
-				<span className="w-64 shrink-0 text-right tr-text-caption text-text-subtle tabular-nums">
+				<span className="w-64 shrink-0 text-right tr-text-metadata text-text-subtle tabular-nums">
 					{duration === null ? "" : formatSpan(t, locale, duration)}
 				</span>
 			</div>
@@ -197,10 +197,7 @@ function StepRow({
 								title={tool.label || tool.tool}
 								onClick={() => onSelect(at)}
 								className={cn(
-									"inline-flex max-w-240 items-center gap-4 rounded-sm border px-4 tr-code-text-small focus-visible:focus-ring",
-									tool.error
-										? "border-feedback-error-muted text-feedback-error"
-										: "border-border-default text-text-muted",
+									"inline-flex max-w-240 items-center gap-4 rounded-sm border border-border-default px-4 tr-code-text-small text-text-muted focus-visible:focus-ring",
 									selected === at
 										? "bg-control-bg-selected text-text-default"
 										: "hover:bg-control-bg-hovered",
@@ -212,7 +209,7 @@ function StepRow({
 						);
 					})}
 					{step.tools.length > shown.length ? (
-						<span className="tr-text-caption text-text-subtle">
+						<span className="tr-text-metadata text-text-subtle">
 							{t("sessionInsights.turns.moreTools", {
 								n: formatCount(locale, step.tools.length - shown.length),
 							})}
@@ -294,13 +291,13 @@ export function TurnCard({
 				className="flex min-w-0 items-center gap-4 rounded-sm text-left focus-visible:focus-ring"
 			>
 				<Chevron aria-hidden className="size-14 shrink-0 text-text-muted" />
-				<span className="shrink-0 tr-text-emphasis text-primary tabular-nums">
+				<span className="shrink-0 tr-text-emphasis text-text-default tabular-nums">
 					{t("sessionInsights.trace.turn", { n: turn.n })}
 				</span>
 				{turn.trigger !== "prompt" ? (
 					<span
 						data-testid="turn-trigger"
-						className="inline-flex shrink-0 items-center gap-2 rounded-sm border border-border-default px-4 tr-text-caption text-text-muted"
+						className="inline-flex shrink-0 items-center gap-2 tr-text-metadata text-text-muted"
 					>
 						<TriggerIcon aria-hidden className="size-12" />
 						{t(TRIGGER_LABEL[turn.trigger])}
@@ -309,7 +306,7 @@ export function TurnCard({
 				<span className="min-w-0 flex-1 truncate tr-text-ui text-text-default">
 					{event.label || t("sessionInsights.turns.noPrompt")}
 				</span>
-				<span className="shrink-0 tr-text-caption text-text-subtle tabular-nums">
+				<span className="shrink-0 tr-text-metadata text-text-subtle tabular-nums">
 					{`${formatDay(locale, turn.t0)} ${formatClock(locale, turn.t0, false)}`}
 				</span>
 			</button>
@@ -325,8 +322,8 @@ export function TurnCard({
 						</span>
 						{badged && isBadged(badged.origin) ? <FigureBadge origin={badged.origin} /> : null}
 						{waited > 0 ? (
-							<span className="inline-flex items-center gap-2 text-primary">
-								<RiHourglassLine aria-hidden className="size-12" />
+							<span className="inline-flex items-center gap-2">
+								<RiHourglassLine aria-hidden className="size-12 text-primary" />
 								{t("sessionInsights.turns.waited", { duration: formatDuration(t, waited) })}
 							</span>
 						) : null}
@@ -342,7 +339,7 @@ export function TurnCard({
 								n: formatCount(locale, count(turn.toolCalls)),
 							})}
 						</span>
-						<span className={errors > 0 ? "text-feedback-error" : "text-text-subtle"}>
+						<span className={errors > 0 ? "text-text-default" : "text-text-subtle"}>
 							{t("sessionInsights.turns.errors", { count: errors, n: formatCount(locale, errors) })}
 						</span>
 						<span>{spendText(t, locale, turn)}</span>
@@ -359,9 +356,9 @@ export function TurnCard({
 						<span
 							data-testid="turn-plan-badge"
 							title={t("sessionInsights.turns.planTitle")}
-							className="inline-flex items-center gap-2 rounded-full border border-border-default px-4 tr-text-caption text-series-7"
+							className="inline-flex items-center gap-2 tr-text-metadata text-text-muted"
 						>
-							<RiListCheck2 aria-hidden className="size-12" />
+							<RiListCheck2 aria-hidden className="size-12 text-series-7" />
 							{t("sessionInsights.turns.plan", {
 								count: badges.steps,
 								n: formatCount(locale, badges.steps),
@@ -374,15 +371,15 @@ export function TurnCard({
 							key={skill}
 							data-testid="turn-skill-badge"
 							title={t("sessionInsights.turns.skillTitle")}
-							className="inline-flex max-w-160 items-center gap-2 rounded-full border border-border-default px-4 tr-text-caption text-series-5"
+							className="inline-flex max-w-160 items-center gap-2 tr-text-metadata text-text-muted"
 						>
-							<RiBookOpenLine aria-hidden className="size-12 shrink-0" />
+							<RiBookOpenLine aria-hidden className="size-12 shrink-0 text-series-5" />
 							<span className="truncate">{skill}</span>
 						</span>
 					))}
 					{subagents > 0 ? (
-						<span className="inline-flex items-center gap-2 rounded-full border border-border-default px-4 tr-text-caption text-series-6">
-							<RiRobot2Line aria-hidden className="size-12" />
+						<span className="inline-flex items-center gap-2 tr-text-metadata text-text-muted">
+							<RiRobot2Line aria-hidden className="size-12 text-series-6" />
 							{t("sessionInsights.turns.subagents", {
 								count: subagents,
 								n: formatCount(locale, subagents),

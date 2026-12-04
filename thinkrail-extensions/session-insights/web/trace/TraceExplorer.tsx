@@ -691,7 +691,7 @@ export function TraceExplorer({
 				{searching ? (
 					<span
 						data-testid="trace-search-count"
-						className="tr-text-caption text-text-subtle tabular-nums"
+						className="tr-text-metadata text-text-subtle tabular-nums"
 					>
 						{search.busy
 							? t("sessionInsights.trace.searching")
@@ -815,7 +815,7 @@ export function TraceExplorer({
 					{!trace.complete ? (
 						<span
 							data-testid="trace-paging"
-							className="tr-text-caption text-text-subtle tabular-nums"
+							className="tr-text-metadata text-text-subtle tabular-nums"
 						>
 							{t("sessionInsights.trace.paging", {
 								count: trace.meta.total,
@@ -859,7 +859,7 @@ export function TraceExplorer({
 								<div ref={tree} className="flex h-full min-h-0 flex-col">
 									<div
 										className={cn(
-											"flex shrink-0 flex-col border-border-default border-b bg-container-header-bg px-12 tr-text-caption text-text-muted",
+											"flex shrink-0 flex-col border-border-default border-b bg-container-header-bg px-12 tr-text-metadata text-text-muted",
 											headerClass,
 										)}
 									>

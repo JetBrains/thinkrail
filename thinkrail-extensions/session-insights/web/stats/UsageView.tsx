@@ -5,6 +5,7 @@ import { cn } from "@thinkrail/ui/utils";
 import { useId, useState } from "react";
 import { FigureBadge } from "../FigureCell";
 import { formatCost, formatCostExact, formatCount, formatTokens } from "../format";
+import { InfoHint } from "../InfoHint";
 import { Tabs, tabPanel } from "../Tabs";
 import { DEFAULT_STATS_VIEW, type UsageOptions } from "../viewState";
 import { MARKER_NOTE } from "./copy";
@@ -263,29 +264,32 @@ export function UsageView({
 					) : null}
 				</>
 			)}
-			<Tabs
-				id={tabsId}
-				label={t("sessionInsights.usage.tables")}
-				tabs={TABS.map((item) => ({
-					id: item.id,
-					label: t(item.label),
-					testId: `usage-tab-${item.id}`,
-				}))}
-				value={tab}
-				onChange={setTab}
-				className="flex flex-wrap items-center gap-2 border-border-default border-b"
-				tabClassName="px-8 py-4"
-			/>
+			<div className="flex items-center gap-4 border-border-default border-b">
+				<Tabs
+					id={tabsId}
+					label={t("sessionInsights.usage.tables")}
+					tabs={TABS.map((item) => ({
+						id: item.id,
+						label: t(item.label),
+						testId: `usage-tab-${item.id}`,
+					}))}
+					value={tab}
+					onChange={setTab}
+					className="flex flex-wrap items-center gap-2"
+					tabClassName="px-8 py-4"
+				/>
+				<InfoHint
+					testId="usage-table-note"
+					text={t(TABLE_NOTE[tab], {
+						count: usage.listingSessions,
+						listing: formatCount(locale, usage.listingSessions),
+						days: usage.sparkDays,
+					})}
+				/>
+			</div>
 			<div {...tabPanel(tabsId, tab)}>
 				<UsageTable tab={tab} result={result} onShowSessions={onShowSessions} />
 			</div>
-			<p className="tr-text-metadata text-text-subtle">
-				{t(TABLE_NOTE[tab], {
-					count: usage.listingSessions,
-					listing: formatCount(locale, usage.listingSessions),
-					days: usage.sparkDays,
-				})}
-			</p>
 		</div>
 	);
 }

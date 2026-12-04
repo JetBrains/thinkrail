@@ -78,7 +78,7 @@ function Section({
 			aria-label={title}
 			className="flex flex-col gap-6 rounded-md border border-border-default p-8"
 		>
-			<h3 className="flex items-center gap-6 tr-text-eyebrow text-text-muted">
+			<h3 className="flex items-center gap-6 tr-text-metadata text-text-muted">
 				<span className="flex size-16 items-center justify-center rounded-full bg-control-bg-selected text-text-default tabular-nums">
 					{n}
 				</span>
@@ -162,38 +162,20 @@ export function SubagentTab({
 	const badge = figures.find((figure) => isBadged(figure.origin))?.origin;
 	return (
 		<div ref={setRoot} data-testid="subagent-tab" className="flex flex-col gap-8">
-			<div className="flex flex-wrap items-center gap-4 tr-text-caption">
-				<span
-					className={cn(
-						"inline-flex items-center gap-2 rounded-full border border-border-default px-6",
-						SERIES_TEXT[roleSeries(run.role)],
-					)}
-				>
-					<RiRobot2Line aria-hidden className="size-12" />
+			<div className="flex flex-wrap items-center gap-x-12 gap-y-2 tr-text-metadata text-text-muted">
+				<span className="inline-flex items-center gap-2">
+					<RiRobot2Line aria-hidden className={cn("size-12", SERIES_TEXT[roleSeries(run.role)])} />
 					{run.role ?? t("sessionInsights.trace.subagent")}
 				</span>
-				<span
-					className={cn(
-						"rounded-full border px-6",
-						failed
-							? "border-feedback-error-muted text-feedback-error"
-							: "border-border-default text-text-muted",
-					)}
-				>
-					{run.status ?? "—"}
-				</span>
-				<span className="rounded-full border border-border-default px-6 text-text-muted">
+				<span className={failed ? "text-text-default" : undefined}>{run.status ?? "—"}</span>
+				<span>
 					{t(
 						run.background
 							? "sessionInsights.subagents.background"
 							: "sessionInsights.subagents.foreground",
 					)}
 				</span>
-				{run.model ? (
-					<span className="rounded-full border border-border-default px-6 tr-code-text-small text-text-muted">
-						{run.model}
-					</span>
-				) : null}
+				{run.model ? <span className="tr-code-text-small">{run.model}</span> : null}
 				<IconTooltip label={<FigureDetails figures={figures} sources={sources} />} align="start">
 					<button
 						type="button"
@@ -217,7 +199,7 @@ export function SubagentTab({
 				<p className="tr-text-ui text-text-default">{run.title || "—"}</p>
 				{detail.rationale && run.rationale ? (
 					<figure className="flex flex-col gap-4 border-primary-muted border-l-2 pl-8">
-						<figcaption className="flex flex-wrap items-center gap-4 tr-text-caption text-text-subtle">
+						<figcaption className="flex flex-wrap items-center gap-4 tr-text-metadata text-text-subtle">
 							<RiChatQuoteLine aria-hidden className="size-12" />
 							{t(RATIONALE_SOURCE[run.rationale.source])}
 						</figcaption>
@@ -310,12 +292,7 @@ export function SubagentTab({
 								/>
 								<span className="w-64 shrink-0 text-right text-text-muted tabular-nums">
 									{formatCount(locale, tool.calls)}
-									{tool.errors > 0 ? (
-										<span className="text-feedback-error">
-											{" "}
-											· {formatCount(locale, tool.errors)}
-										</span>
-									) : null}
+									{tool.errors > 0 ? <span> · {formatCount(locale, tool.errors)}</span> : null}
 								</span>
 							</li>
 						))}
@@ -330,7 +307,7 @@ export function SubagentTab({
 									data-testid="subagent-failure"
 									disabled={!onShowChild}
 									onClick={() => onShowChild?.(run.childId, failure.eventId)}
-									className="flex w-full min-w-0 items-center gap-4 rounded-sm border border-feedback-error-muted px-6 py-2 text-left tr-text-metadata hover:bg-control-bg-hovered focus-visible:focus-ring"
+									className="flex w-full min-w-0 items-center gap-4 rounded-sm border border-border-default px-6 py-2 text-left tr-text-metadata hover:bg-control-bg-hovered focus-visible:focus-ring"
 								>
 									<RiErrorWarningLine
 										aria-hidden
@@ -367,7 +344,7 @@ export function SubagentTab({
 			<Section n={3} title={t("sessionInsights.subagents.what")} testId="subagent-what">
 				{run.result && detail.result ? (
 					<>
-						<p className="flex flex-wrap items-center gap-4 tr-text-caption text-text-muted">
+						<p className="flex flex-wrap items-center gap-4 tr-text-metadata text-text-muted">
 							<span>{t(RESULT_VIA[run.result.via])}</span>
 							{run.result.status ? <span>· {run.result.status}</span> : null}
 							<span className="tabular-nums">
@@ -411,7 +388,7 @@ export function SubagentTab({
 					data-testid="subagent-siblings"
 					className="flex flex-col gap-4"
 				>
-					<span className="tr-text-eyebrow text-text-muted">
+					<span className="tr-text-metadata text-text-muted">
 						{t("sessionInsights.subagents.siblingsCount", {
 							n: formatCount(locale, detail.siblings.length),
 						})}

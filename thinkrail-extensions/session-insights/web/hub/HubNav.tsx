@@ -121,7 +121,7 @@ function GroupHeading({
 }) {
 	return (
 		<div className="flex min-w-0 items-center gap-4 px-8 pt-12 pb-4">
-			<h2 id={id} className="min-w-0 flex-1 truncate tr-text-label-pill text-text-subtle uppercase">
+			<h2 id={id} className="min-w-0 flex-1 truncate tr-text-metadata text-text-subtle">
 				{children}
 			</h2>
 			{action}

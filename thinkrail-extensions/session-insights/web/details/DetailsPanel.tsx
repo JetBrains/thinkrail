@@ -111,10 +111,10 @@ function UsageTable({ usage }: { usage: CallUsage }) {
 	return (
 		<section aria-label={t("sessionInsights.details.usage.title")} className="flex flex-col gap-4">
 			<div className="flex items-baseline gap-8">
-				<span className="tr-text-eyebrow text-text-muted">
+				<span className="tr-text-metadata text-text-muted">
 					{t("sessionInsights.details.usage.title")}
 				</span>
-				<span className="tr-text-caption text-text-subtle">
+				<span className="tr-text-metadata text-text-subtle">
 					{t("sessionInsights.details.usage.origin")}{" "}
 					<code className="tr-code-text-small">{USAGE_SOURCE}</code>
 				</span>
@@ -231,7 +231,7 @@ function ReplyTab({
 			{body.usage ? <UsageTable usage={body.usage} /> : null}
 			{body.issued && body.issued.length > 0 ? (
 				<section aria-label={t("sessionInsights.details.issued")} className="flex flex-col gap-4">
-					<span className="tr-text-eyebrow text-text-muted">
+					<span className="tr-text-metadata text-text-muted">
 						{t("sessionInsights.details.issued")}
 					</span>
 					<EventLinks
@@ -334,7 +334,7 @@ function ResultTab({ event, body, query }: { event: TraceEvent; body: EventBody;
 	const locale = localeOf(t);
 	if (event.kind === "tool" && event.missing)
 		return (
-			<p className="tr-text-metadata text-feedback-error">
+			<p className="tr-text-metadata text-text-muted">
 				{t("sessionInsights.details.missingResult")}
 			</p>
 		);
@@ -452,10 +452,7 @@ function EventLinks({
 							type="button"
 							data-testid="details-link"
 							onClick={() => onSelect(index)}
-							className={cn(
-								"flex w-full min-w-0 items-center gap-4 rounded-sm border px-8 py-2 text-left tr-text-metadata hover:bg-control-bg-hovered focus-visible:focus-ring",
-								event.error ? "border-feedback-error-muted" : "border-border-default",
-							)}
+							className="flex w-full min-w-0 items-center gap-4 rounded-sm border border-border-default px-8 py-2 text-left tr-text-metadata hover:bg-control-bg-hovered focus-visible:focus-ring"
 						>
 							<Icon aria-hidden className={cn("size-14 shrink-0", eventTone(event))} />
 							<span className="shrink-0 text-text-default">{eventTitle(t, event)}</span>
@@ -463,7 +460,7 @@ function EventLinks({
 								{eventSubtitle(t, model, index)}
 							</span>
 							{event.error ? (
-								<span className="ml-auto shrink-0 text-feedback-error">
+								<span className="ml-auto shrink-0 text-text-muted">
 									{t("sessionInsights.trace.failed")}
 								</span>
 							) : null}
@@ -583,7 +580,7 @@ export function DetailsPanel({
 					{event.error ? (
 						<span
 							data-testid="details-status"
-							className="shrink-0 rounded-sm bg-feedback-error-subtle px-4 tr-text-caption text-feedback-error"
+							className="shrink-0 tr-text-metadata text-text-muted"
 						>
 							{t("sessionInsights.trace.failed")}
 						</span>
@@ -591,7 +588,7 @@ export function DetailsPanel({
 				</div>
 				<nav
 					aria-label={t("sessionInsights.details.path")}
-					className="flex min-w-0 flex-wrap items-center gap-x-4 tr-text-caption text-text-subtle"
+					className="flex min-w-0 flex-wrap items-center gap-x-4 tr-text-metadata text-text-subtle"
 				>
 					<span>{t("sessionInsights.details.session")}</span>
 					{crumbs.map((at) => {
@@ -670,7 +667,7 @@ export function DetailsPanel({
 					/>
 				</div>
 				{notice && notice.eventId === event.id ? (
-					<p role="status" className="tr-text-caption text-text-subtle">
+					<p role="status" className="tr-text-metadata text-text-subtle">
 						{notice.text}
 					</p>
 				) : null}
@@ -682,7 +679,6 @@ export function DetailsPanel({
 					id: candidate,
 					label: t(TAB_LABEL[candidate]),
 					testId: `details-tab-${candidate}`,
-					className: candidate === "result" && event.error && "text-feedback-error",
 				}))}
 				value={tab}
 				onChange={setLastTab}
@@ -736,7 +732,7 @@ export function DetailsPanel({
 						className="mt-12 flex flex-col gap-4"
 						data-testid="details-next"
 					>
-						<span className="tr-text-eyebrow text-text-muted">
+						<span className="tr-text-metadata text-text-muted">
 							{t("sessionInsights.details.next")}
 						</span>
 						<EventLinks indices={following} model={model} onSelect={onSelect} />

@@ -203,7 +203,7 @@ function FlowChart({ sequences }: { sequences: StatsSequences }) {
 						x={column === 0 ? x + NODE_W : x}
 						y={14}
 						textAnchor={column === 0 ? "end" : "start"}
-						className="fill-text-subtle tr-text-caption uppercase"
+						className="fill-text-subtle tr-text-metadata"
 					>
 						{head}
 					</text>
@@ -351,7 +351,7 @@ export function ErrorFlow({
 				<section className="flex min-w-0 flex-col gap-4 rounded-md border border-border-default p-12">
 					<h4 className="flex flex-wrap items-center gap-8 tr-title-compact text-text-default">
 						{t("sessionInsights.sequences.failing.title")}
-						<span className="ml-auto flex flex-wrap items-center gap-8 font-normal tr-text-caption text-text-muted">
+						<span className="ml-auto flex flex-wrap items-center gap-8 font-normal tr-text-metadata text-text-muted">
 							{OUTCOMES.map((outcome) => (
 								<span key={outcome} className="inline-flex items-center gap-4">
 									<span
@@ -371,7 +371,7 @@ export function ErrorFlow({
 							<col className="w-56" />
 						</colgroup>
 						<thead>
-							<tr className="tr-text-caption text-text-subtle">
+							<tr className="tr-text-metadata text-text-subtle">
 								<th scope="col" className="py-2 text-left font-normal">
 									{t("sessionInsights.sequences.failing.call")}
 								</th>
@@ -424,7 +424,7 @@ export function ErrorFlow({
 											}))}
 										/>
 									</td>
-									<td className="py-2 text-right text-feedback-success tabular-nums">
+									<td className="py-2 text-right text-text-default tabular-nums">
 										{formatPercent(locale, row.outcomes.recovered / row.failures)}
 									</td>
 								</tr>
@@ -470,16 +470,7 @@ export function ErrorFlow({
 													: "hover:bg-control-bg-hovered",
 										)}
 									>
-										<span
-											className={cn(
-												"w-96 shrink-0 truncate tr-text-caption uppercase",
-												step.failed
-													? "text-feedback-error"
-													: step.state === "recovered"
-														? "text-feedback-success"
-														: "text-text-subtle",
-											)}
-										>
+										<span className="w-96 shrink-0 truncate tr-text-metadata text-text-subtle">
 											{step.state === null
 												? t("sessionInsights.sequences.flow.failedStep")
 												: t(FLOW_STATE_LABEL[step.state])}
@@ -497,7 +488,7 @@ export function ErrorFlow({
 												className="size-12 shrink-0 text-feedback-error"
 											/>
 										) : step.missing ? (
-											<span className="shrink-0 tr-text-caption text-text-muted">
+											<span className="shrink-0 tr-text-metadata text-text-muted">
 												{t("sessionInsights.trace.noResult")}
 											</span>
 										) : null}

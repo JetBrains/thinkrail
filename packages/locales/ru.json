@@ -2756,7 +2756,6 @@
 	"sessionInsights.findings.severity.error": "Ошибки",
 	"sessionInsights.findings.severity.info": "Инфо",
 	"sessionInsights.findings.severity.warning": "Предупреждения",
-	"sessionInsights.findings.severityCount": "{{label}} {{count}}",
 	"sessionInsights.findings.showHidden": "Скрыто: {{count}}",
 	"sessionInsights.findings.showSessions": "Показать сессии",
 	"sessionInsights.findings.skills": "Навыки",
