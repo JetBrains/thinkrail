@@ -47,6 +47,7 @@ import {
 	FEEDBACK_SURVEY_PROTOCOL_VERSION,
 	FONTS_PROTOCOL_VERSION,
 	FS_MUTATIONS_PROTOCOL_VERSION,
+	FS_OPEN_EXTERNALLY_PROTOCOL_VERSION,
 	FS_REVEAL_PROTOCOL_VERSION,
 	GITHUB_STAR_PROTOCOL_VERSION,
 	HOST_ENVIRONMENT_PROTOCOL_VERSION,
@@ -361,7 +362,7 @@ test("the browser view route is pinned to v122", () => {
 
 test("the compare hand-off carries an omitted body from v139", () => {
 	expect(PR_COMPARE_BODY_PROTOCOL_VERSION).toBe(139);
-	expect(PROTOCOL_VERSION).toBe(139);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(PR_COMPARE_BODY_PROTOCOL_VERSION);
 });
 
 test("background workspace creation is pinned to v104", () => {
@@ -443,6 +444,12 @@ test("the projects folder and open_project are pinned to v136", () => {
 test("the automatic review fix-rounds setting is pinned to v137", () => {
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(137);
 	expect(REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION).toBe(137);
+});
+
+test("opening a worktree file in its default application is pinned to v140", () => {
+	expect(PROTOCOL_VERSION).toBe(140);
+	expect(FS_OPEN_EXTERNALLY_PROTOCOL_VERSION).toBe(140);
+	expect(WS_METHODS.fsOpenExternally).toBe("fs.openExternally");
 });
 
 test("the community catalog is pinned to v132", () => {

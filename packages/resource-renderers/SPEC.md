@@ -169,6 +169,10 @@ A host wraps renderers in `ResourceHostProvider` with one static `ResourceHost` 
   single file (never a before/after) just before the caller's `actions`, so every framed preview, compare
   pane and palette preview gets it. The host decides which files qualify and whether its own host can serve
   them (ThinkRail: HTML/XHTML, from `BROWSER_VIEW_PROTOCOL_VERSION`), and how to open them.
+- `FileActions?` (the same `{ workspaceId, path }` props) — the binary viewer's host actions, rendered before
+  its **Download a copy** link. ThinkRail renders **Open externally** (`fs.openExternally`, the host's default
+  application, in place) and the platform-named OS reveal (`fs.reveal`), each hidden from a host that predates
+  it. Both act on the host's desktop, which a remote browser does not see, so the download stays.
 Build the value once (the app does at module scope). Its functions are memo inputs: `documentComponents`
 defines its link and image components per call, so a new `bytesUrl`/`openFile` identity would remount every
 link and image in open previews and notebook cells. The reader's line-width preference

@@ -501,7 +501,9 @@ usually wants the path. The desktop's clipboard read and the web's decision to c
   source and destination are on different file systems), and from **`FS_REVEAL_PROTOCOL_VERSION`** (v134)
   `fs.reveal` (`{ workspaceId, path }` → ack: the host's OS file manager opens with that worktree entry
   selected — on the host's machine, which a remote browser does not see; a client hides the action from
-  older hosts),
+  older hosts), and from **`FS_OPEN_EXTERNALLY_PROTOCOL_VERSION`** (v140) `fs.openExternally`
+  (`{ workspaceId, path }` → ack: the host's default application for that worktree file opens it in place,
+  again on the host's machine; a client hides the action from older hosts),
   the **Artifacts** tool's wire from the same version: `artifacts.list` (`{ workspaceId }` →
   **`WorkspaceArtifactsSnapshot`**: `dir` (the artifacts folder, `.thinkrail/context`; agents write mockups to
   its **`WORKSPACE_MOCKUP_DIR`**, `.thinkrail/context/mockups`, the one name the host's mockup check and the

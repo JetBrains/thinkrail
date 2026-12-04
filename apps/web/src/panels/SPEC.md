@@ -380,7 +380,10 @@ treatment.
   `useFileManagerReveal` is its one availability rule, shared with the shell's file/diff tab action: hidden
   on a host that predates v134, disabled while the host is unreachable (`selectHostReachable`, so also
   between a reconnect and its welcome; the tab action says so), and the same platform label. The shared
-  request helper rechecks both before sending, so a stale menu cannot queue a reveal for reconnect.
+  request helper rechecks both before sending, so a stale menu cannot queue a reveal for reconnect. The
+  binary viewer's `ResourceHost.FileActions` (`FileHostActions`) offers the same reveal, under the same rule,
+  as a button after **Open externally** (`fs.openExternally`, from `FS_OPEN_EXTERNALLY_PROTOCOL_VERSION`,
+  v140; hidden from older hosts, disabled while the host is unreachable, failing with a toast).
   "Open in browser" opens the host's `/view/` URL with `window.open(…,
   "noopener,noreferrer")`: a new tab on the web, the system browser on the desktop
   ([[submodule-server-host]] serves it sandboxed, [[module-desktop]] routes it to the OS). A compacted folder copies its deepest path, matching its label, and copying
