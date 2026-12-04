@@ -32,6 +32,28 @@ const opts = (progress: number[] = []) => ({
 	onProgress: (received: number) => progress.push(received),
 });
 
+function streamingResponse(status = 200) {
+	let cancelled = false;
+	const cancellation = Promise.withResolvers<void>();
+	const stream = new ReadableStream<Uint8Array>({
+		start(controller) {
+			controller.enqueue(body.slice(0, 1024));
+		},
+		cancel() {
+			cancelled = true;
+			cancellation.resolve();
+		},
+	});
+	const response = new Response(stream, { status });
+	return {
+		stream,
+		response,
+		whenCancelled: cancellation.promise,
+		cancelled: () => cancelled,
+		fetchImpl: Object.assign(async () => response, { preconnect: fetch.preconnect }),
+	};
+}
+
 test("a verified download lands at its destination with progress", async () => {
 	const progress: number[] = [];
 	const dest = join(dir, "model.gguf");
@@ -77,6 +99,73 @@ test("a server error is a download failure", async () => {
 	await expect(
 		downloadVerified({ ...artifact(), url: server.url("/nope") }, dest, opts()),
 	).rejects.toMatchObject({ code: "SPEECH_DOWNLOAD_FAILED" });
+});
+
+test.each([
+	[503, "model.gguf", "SPEECH_DOWNLOAD_FAILED"],
+	[200, "missing/model.gguf", "ENOENT"],
+] as const)(
+	"HTTP %i with destination %s cancels its unused response",
+	async (status, path, code) => {
+		const response = streamingResponse(status);
+		const dest = join(dir, path);
+		const streamingServer = Bun.serve({
+			hostname: "127.0.0.1",
+			port: 0,
+			fetch: () => response.response,
+		});
+		let received: Response | undefined;
+		let deadline: ReturnType<typeof setTimeout> | undefined;
+		try {
+			await expect(
+				downloadVerified(
+					{ ...artifact(), url: `http://127.0.0.1:${streamingServer.port}/model.gguf` },
+					dest,
+					{
+						...opts(),
+						fetchImpl: Object.assign(
+							async (...args: Parameters<typeof fetch>) => {
+								received = await fetch(...args);
+								return received;
+							},
+							{ preconnect: fetch.preconnect },
+						),
+					},
+				),
+			).rejects.toMatchObject({ code });
+			await Promise.race([
+				response.whenCancelled,
+				new Promise<never>((_, reject) => {
+					deadline = setTimeout(() => reject(new Error("response was not cancelled")), 1000);
+				}),
+			]);
+			expect(response.cancelled()).toBe(true);
+			expect(received?.body?.locked).toBe(false);
+			expect(existsSync(dest)).toBe(false);
+		} finally {
+			clearTimeout(deadline);
+			streamingServer.stop(true);
+		}
+	},
+);
+
+test.each([0, 1024])("a progress failure at %i bytes releases the response", async (failAt) => {
+	const response = streamingResponse();
+	const dest = join(dir, "model.gguf");
+	const failure = new Error("progress failed");
+	await expect(
+		downloadVerified(artifact(), dest, {
+			...opts(),
+			fetchImpl: response.fetchImpl,
+			onProgress: (received) => {
+				if (received === failAt) throw failure;
+			},
+		}),
+	).rejects.toBe(failure);
+	expect(response.cancelled()).toBe(true);
+	expect(response.stream.locked).toBe(false);
+	expect(existsSync(dest)).toBe(false);
+	expect(readFileSync(`${dest}.partial`)).toEqual(Buffer.from(body.slice(0, failAt)));
 });
 
 test("an abort propagates without a speech code", async () => {
