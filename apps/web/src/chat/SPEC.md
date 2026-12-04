@@ -2408,7 +2408,12 @@ ever flagged). The session remains live across attempt-level `agent_end` events.
 is a **single footer** (`StreamIndicator`: the shared `RunningIcon` brand badge, decorative here, + a phase
 label from the pure `streamStatus` deriver — `working` → `thinking` → `running-tool` → `writing`, plus `compacting` while the transcript's
 trailing turn is a running compaction) — not a per-turn cursor — so it can't
-duplicate and it fills the post-send gap. Outside the streaming window (a manual compact, or the
+duplicate and it fills the post-send gap. Next to the label it carries a live elapsed counter
+(`Elapsed 1m 23s`, ticking every second from the live round's opener timestamp — the send time —
+so the initial wait, thinking, streaming and tool calls all count and a tool switch never resets
+it; `aria-hidden`, so the ticking never re-announces the live region). The counter is per chat
+because each transcript derives its own round start, and it vanishes with the footer when the
+run settles, is cancelled or fails. Outside the streaming window (a manual compact, or the
 pre-prompt compaction pi runs inside `prompt()` before `agent_start`) the footer is absent by design —
 the running `CompactionNotice` row itself carries the spinner, so the beat is never dead air. The trailing Activity fold's live ticker is a *status* line (spinner,
 like a running card header), not a second loader. `data-testid="stream-indicator"` + `data-phase` make
