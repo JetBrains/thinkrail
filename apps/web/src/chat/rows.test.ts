@@ -7,6 +7,7 @@ import type {
 import {
 	type ChatRow,
 	deriveRows,
+	liveRoundStartMs,
 	matchTurnReceipt,
 	projectRows,
 	sessionRoundArtifacts,
@@ -1155,5 +1156,31 @@ describe("background results follow how they reached the agent", () => {
 		expect(row.details.output.text.endsWith("FAIL")).toBe(true);
 		expect(row.details.output.text.split("\n").length).toBeLessThanOrEqual(40);
 		expect(row.details.output.truncated).toBe(true);
+	});
+});
+
+describe("liveRoundStartMs", () => {
+	test("the round starts at its opener's timestamp (the send time)", () => {
+		expect(liveRoundStartMs([user("u1", 5_000)])).toBe(5_000);
+	});
+
+	test("the latest opener wins, so a follow-up sent mid-run restarts the clock", () => {
+		const turns = [user("u1", 1_000), assistant("a1", [text("working")]), user("u2", 9_000)];
+		expect(liveRoundStartMs(turns)).toBe(9_000);
+	});
+
+	test("tool calls and phase changes inside the round do not move the start", () => {
+		const turns = [
+			user("u1", 1_000),
+			assistant("a1", [think("hmm")]),
+			assistant("a2", [tc("t1", "read")]),
+			assistant("a3", [text("draft")]),
+		];
+		expect(liveRoundStartMs(turns)).toBe(1_000);
+	});
+
+	test("no opener means no start", () => {
+		expect(liveRoundStartMs([assistant("a1", [text("x")])])).toBeNull();
+		expect(liveRoundStartMs([])).toBeNull();
 	});
 });
