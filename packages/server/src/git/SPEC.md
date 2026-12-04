@@ -224,12 +224,12 @@ additions remain visible; the host never rewrites the user's repository or globa
   A worktree symlink contributes its target-path bytes, just like Git's symlink blob, without reading
   the target; dangling, looping and directory links therefore remain readable changes. Regular files
   still pass `fs.resolveWorktreeFile` before their contents are read. That read is
-  `readWorktreeEntryBytes` (absent → `null`), which Git-scoped review anchors reuse so they hash the
-  bytes the diff shows. A historical side does not follow
-  the current leaf;
-  historical sides use bounded async `git cat-file blob` with deterministic English diagnostics, so only
-  Git's explicit path-absent result becomes an empty side; trees, commits, gitlinks, ordinary nonzero
-  failures, timeouts and launch failures all throw). **Both sides are read as BYTES and carry a
+  `readWorktreeEntryBytes` (absent, or replaced by a directory that is not a submodule checkout → `null`),
+  which Git-scoped review anchors reuse so they hash the bytes the diff shows. A historical side does not
+  follow the current leaf; it uses bounded async `git cat-file blob` with deterministic English
+  diagnostics. Only Git's explicit path-absent result, or a tree confirmed by `cat-file -t`
+  (`treeIsAbsent`, which only the diff passes), becomes an empty side. Commits, gitlinks, ordinary nonzero
+  failures, timeouts and launch failures all throw.) **Both sides are read as BYTES and carry a
   `ResourceMeta`** (`fs.resourceMeta` — sha-256, byte length, textness, sniffed mime): a side is decoded
   only when it is text, so a byte-only side travels as `""` plus its metadata and the client fetches the
   bytes over the host's `/files`/`/blob` routes instead of rendering replacement characters. Commit-scope
@@ -323,9 +323,11 @@ additions remain visible; the host never rewrites the user's repository or globa
   base-side anchor's text fragment through it);
   **`readBlobBytesAt(worktreePath, ref, path)`** → the same read kept **byte-exact** (`Uint8Array`) and
   synchronous solely for `reviews`' snapshot pass; **`readBlobBytesAtAsync`** is the bounded request-path
-  primitive used by `changes`, whose reads must be whole to be hashed. Both run `git cat-file blob`, return `null`
-  only for Git's explicit path-absent diagnostic, and throw for a non-blob object or every other failure;
-  timeout/launch can therefore never masquerade as absence. **`readBlobStreamAtAsync`** is the same read
+  primitive used by `changes`, whose reads must be whole to be hashed. Both run `git cat-file blob`. They
+  return `null` only for Git's explicit path-absent diagnostic and throw for a non-blob object and for
+  every other failure, so timeout/launch can never masquerade as absence. The exception is a tree read
+  with `readBlobBytesAtAsync`'s `treeIsAbsent`, which only `gitDiffFile` passes: it returns `null` once
+  `cat-file -t` confirms a tree. **`readBlobStreamAtAsync`** is the same read
   for the host's `/blob` route, which must not hold a blob in memory: it awaits only the first
   `CONTENT_SNIFF_BYTES` (the `head` the route classifies) and hands the rest over as a `body` stream
   that re-emits the head and then relays `git cat-file`'s stdout as it arrives — absence and failure are

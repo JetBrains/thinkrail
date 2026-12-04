@@ -319,7 +319,8 @@ treatment.
   the unknown-commit scope fallback) and feeds `ChangesPanel` and the **All** marks from it, so count, marks
   and the Changed list cannot disagree. Both `git.status` readers — `useGitStatus` and `ChangesReviewPane` —
   read through `gitStatusCache.readGitStatus`, which records each result keyed by *(workspace, scope, target
-  ref)*; the review tab starts from that entry, then refreshes it with its own read. That way, opening a scope
+  ref)*; reads of the same key share a pending request within the same connection generation and
+  workspace filesystem tick. The review tab starts from that entry, then requests a refresh. Opening a scope
   the panel has already read renders its sections on first paint, not after a skeleton round-trip. The cache
   is a bounded LRU (32 entries), a reply never overwrites one from a later request, a removed workspace's
   entries are dropped, and an `UNKNOWN_COMMIT` rejection forgets the entry, so a vanished scope is never

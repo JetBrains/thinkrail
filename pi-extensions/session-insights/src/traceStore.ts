@@ -227,8 +227,10 @@ export class TraceStore {
 	}
 
 	async search(file: string, query: string, maxIds: number): Promise<TraceSearch | null> {
+		const { signal } = this;
+		if (signal?.aborted) return null;
 		const cached = await this.load(file);
-		if (!cached) return null;
+		if (!cached || signal?.aborted) return null;
 		const needle = query.toLowerCase();
 		const trace = cached.trace;
 		const hits = new Set<string>();
@@ -246,8 +248,20 @@ export class TraceStore {
 				if (call && matches(args)) hits.add(call);
 			});
 		};
-		const { tail } = await scanFile(file, 0, cached.size, matchEntry, sliceYielder(this.sliceMs));
-		if (tail) matchEntry(tail.entry);
+		try {
+			const { tail } = await scanFile(
+				file,
+				0,
+				cached.size,
+				matchEntry,
+				sliceYielder(this.sliceMs, undefined, signal),
+			);
+			if (signal?.aborted) return null;
+			if (tail) matchEntry(tail.entry);
+		} catch (error) {
+			if (signal?.aborted) return null;
+			throw error;
+		}
 		const ids = trace.events.filter((event) => hits.has(event.id)).map((event) => event.id);
 		return { trace, ids: ids.slice(0, maxIds), truncated: ids.length > maxIds };
 	}

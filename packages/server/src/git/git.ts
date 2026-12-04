@@ -1,4 +1,5 @@
 import {
+	existsSync,
 	lstatSync,
 	readFileSync,
 	readlinkSync,
@@ -7,7 +8,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { lstat, open, readlink } from "node:fs/promises";
-import { isAbsolute, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import type {
 	BranchList,
 	GitCommit,
@@ -545,14 +546,22 @@ export async function readBlobBytesAtAsync(
 	worktreePath: string,
 	ref: string,
 	path: string,
-	opts: { timeoutMs?: number } = {},
+	opts: { timeoutMs?: number; treeIsAbsent?: boolean } = {},
 ): Promise<Uint8Array | null> {
-	return strictBlobFrom(
-		await gitAsyncBytes(worktreePath, blobArgs(ref, path), {
-			env: { ...nonInteractiveGitEnv(), LC_ALL: "C" },
-			...(opts.timeoutMs === undefined ? {} : { timeoutMs: opts.timeoutMs }),
-		}),
-	);
+	const options = {
+		env: { ...nonInteractiveGitEnv(), LC_ALL: "C" },
+		...(opts.timeoutMs === undefined ? {} : { timeoutMs: opts.timeoutMs }),
+	};
+	const shown = await gitAsyncBytes(worktreePath, blobArgs(ref, path), options);
+	if (opts.treeIsAbsent && !shown.ok && !shown.failure && !blobIsMissing(shown.err)) {
+		const type = await gitAsync(
+			worktreePath,
+			["cat-file", "-t", "--", objectName(ref, path)],
+			options,
+		);
+		if (type.ok && type.out === "tree") return null;
+	}
+	return strictBlobFrom(shown);
 }
 
 export interface BlobStream {
@@ -686,7 +695,9 @@ function strictBlobFrom<T>(shown: {
 export function readWorktreeEntryBytes(workspaceId: string, path: string): Uint8Array | null {
 	try {
 		const { abs } = resolveWorktreeEntry(workspaceId, path);
-		return lstatSync(abs).isSymbolicLink()
+		const entry = lstatSync(abs);
+		if (entry.isDirectory() && !existsSync(join(abs, ".git"))) return null;
+		return entry.isSymbolicLink()
 			? readlinkSync(abs, { encoding: "buffer" })
 			: readFileSync(resolveWorktreeFile(workspaceId, path));
 	} catch (error) {
@@ -720,9 +731,11 @@ export async function gitDiffFile(
 		range.modifiedRef === null ? readWorktreeEntryBytes(workspaceId, path) : null;
 	const originalRef = range.resolvedOriginalOid ?? range.originalRef;
 	const [originalBytes, modifiedBytes] = await Promise.all([
-		originalRef ? readBlobBytesAtAsync(ws.worktreePath, originalRef, path) : null,
+		originalRef
+			? readBlobBytesAtAsync(ws.worktreePath, originalRef, path, { treeIsAbsent: true })
+			: null,
 		range.modifiedRef
-			? readBlobBytesAtAsync(ws.worktreePath, range.modifiedRef, path)
+			? readBlobBytesAtAsync(ws.worktreePath, range.modifiedRef, path, { treeIsAbsent: true })
 			: worktreeModified,
 	]);
 	const original = diffSide(originalBytes, path);
