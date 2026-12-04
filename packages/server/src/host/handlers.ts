@@ -35,8 +35,8 @@ import {
 	isControlMessage,
 	isRepositoryWorkspace,
 	isSpeechModel,
-	PROJECT_GROUP_HOME_PROTOCOL_VERSION,
 	PR_COMPARE_BODY_PROTOCOL_VERSION,
+	PROJECT_GROUP_HOME_PROTOCOL_VERSION,
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
