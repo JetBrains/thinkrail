@@ -4866,6 +4866,7 @@
 	"shortcuts.toggleBottom": "Show or hide the bottom panel",
 	"shortcuts.toggleLeft": "Show or hide the left side",
 	"shortcuts.toggleRight": "Show or hide the right side",
+	"shortcuts.toolbars.move": "Move between a toolbar's controls",
 	"shortcuts.transcript.back": "To the waiting question, else back to the chat input",
 	"shortcuts.transcript.collapse": "Collapse, or go to the enclosing group",
 	"shortcuts.transcript.controls": "Walk the item's own links and buttons",

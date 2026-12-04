@@ -13,6 +13,7 @@ import type {
 import { Button } from "@thinkrail/ui/button";
 import { LoadingRegion } from "@thinkrail/ui/skeleton";
 import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
+import { Toolbar } from "@thinkrail/ui/toolbar";
 import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { cn } from "@thinkrail/ui/utils";
 import { type KeyboardEvent, useRef, useState } from "react";
@@ -696,8 +697,7 @@ export function FilesView({
 		);
 	return (
 		<div data-testid="files-view" className="flex h-full min-h-0 flex-col overflow-y-auto">
-			<div
-				role="toolbar"
+			<Toolbar
 				aria-label={t("sessionInsights.files.toolbar")}
 				className="flex shrink-0 flex-wrap items-center gap-8 border-border-default border-b px-12 py-4"
 			>
@@ -733,7 +733,7 @@ export function FilesView({
 						},
 					)}
 				</span>
-			</div>
+			</Toolbar>
 			<div className="flex flex-col gap-8 p-12">
 				<Matrix
 					files={files}

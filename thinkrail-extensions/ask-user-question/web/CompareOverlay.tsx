@@ -22,7 +22,7 @@ import {
 	DropdownMenuTrigger,
 } from "@thinkrail/ui/dropdown-menu";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
-import { Toolbar } from "@thinkrail/ui/toolbar";
+import { Toolbar, ToolbarRoving } from "@thinkrail/ui/toolbar";
 import { cn } from "@thinkrail/ui/utils";
 import { type KeyboardEvent, type ReactNode, type RefObject, useRef, useState } from "react";
 import {
@@ -541,16 +541,18 @@ function ComparePane({
 			)}
 		>
 			{framed ? (
-				<ResourcePreview
-					path={source.path}
-					before={source.before}
-					htmlViewport={width}
-					compact
-					reviewable={false}
-					leading={title}
-					actions={choose}
-					className="min-h-0 flex-1"
-				/>
+				<ToolbarRoving value={false}>
+					<ResourcePreview
+						path={source.path}
+						before={source.before}
+						htmlViewport={width}
+						compact
+						reviewable={false}
+						leading={title}
+						actions={choose}
+						className="min-h-0 flex-1"
+					/>
+				</ToolbarRoving>
 			) : (
 				<>
 					<div className="flex h-32 shrink-0 items-center gap-4 border-border-default border-b bg-container-header-bg px-12">

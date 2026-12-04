@@ -55,13 +55,14 @@ resource renderers' reveal of a comment card, the one default-focus rule — `ca
 rendered, not inert or disabled, tabbable or carrying a `tabindex`), `focusTarget` (the element, else its
 first such control) and `defaultFocusTarget(container)` (the innermost `FOCUS_DEFAULT_SELECTOR`
 marker's target, then an outer one's), which the shell's region landings and a keyboard open's tab
-content share — and `focusAndReveal(element)` — focus with `preventScroll`,
+content share, and by which `./toolbar` picks its controls — and `focusAndReveal(element)` — focus with `preventScroll`,
 then scroll only the nearest vertically scrolling ancestor just enough (`revealDelta`, the outline
 included) to show it, never `scrollIntoView`'s every ancestor — which the ask card, the chat and the
 shell's Esc landing use for a waiting question's controls (`scrollsVertically` is its scroller test) —
 and its horizontal companion `revealHorizontally(element)` (no focus; the nearest ancestor that
 `scrollsHorizontally`, same `revealDelta` along the x axis), which keeps the ask card's selected question tab
-in view inside its strip; `./theme` exposes
+in view inside its strip and a toolbar's newly focused control in view (a vertical toolbar uses
+`focusAndReveal`); `./theme` exposes
 `onThemeSwap`, a DOM MutationObserver subscription to the completed `data-theme` signal, with
 explicit cleanup, and `cssColorToHex` (a computed colour — `rgb()`, `rgba()`, `color(srgb …)` or a
 named colour — canonicalized to hex, `""` when unparseable), which strict consumers such as Monaco, xterm
@@ -84,18 +85,35 @@ The app's Tailwind sources and adoption guards include this package and extensio
 
 ## Toolbar navigation
 
-`./toolbar` exposes `Toolbar` and `handleToolbarKeyDown`. `Toolbar` is a layout-neutral, labelled
-`role=toolbar` container with one roving Tab stop. The first enabled, visible control is the initial
-stop; focus and pointer interaction remember the last control. Descendant changes, native/ARIA disabling,
-and ancestor/modal or responsive visibility changes repair the stop without activating a control or
-stealing focus.
-Horizontal arrows (reversed for RTL), or vertical arrows for a vertical toolbar, wrap through eligible
-controls; Home/End choose the ends. Tab leaves normally. Text-entry controls keep their native keys,
-and events from nested toolbars or portalled menus are not handled. Modified keys and IME composition
-are ignored. `handleToolbarKeyDown` shares the same navigation with an existing controlled roving
-surface; its optional selector and previous/next key aliases let the auxiliary rail retain its own
-selection and H/J/K/L contract. Toolbar forwards its React 19 DOM ref, including callback cleanup, so
-measured headers retain their existing measurement owner. Neither export owns feature state or layout styling.
+`./toolbar` exposes `Toolbar`, `ToolbarRoving`, `handleToolbarKeyDown`, `syncToolbarTabStop` and the
+pure `toolbarStep`.
+`Toolbar` is a layout-neutral, labelled `role=toolbar` container with one roving Tab stop. Its controls
+are `./focus`'s `TABBABLE_SELECTOR` plus any `[tabindex]`, filtered by `canFocus` and the toolbar's own
+rules: not `aria-disabled`, not `aria-hidden` or inert between the control and the toolbar, visible, and
+not inside a nested toolbar. Text fields (`input`, `textarea`, `select`, contenteditable — a text-entry
+combobox included) are outside the roving order and keep their own Tab stop, so Tab and Shift+Tab never
+trap the keyboard in a field that owns the arrows. The first control is the initial stop; focus and a
+`pointerdown` (WKWebView never focuses a clicked button) move it, and descendant, disabling and
+visibility changes repair it without activating a control or stealing focus. While an ancestor is
+`aria-hidden` or inert (a Radix modal's `hideOthers`) or the toolbar is not rendered, nothing is re-synced,
+so the remembered control survives the modal; a removed one falls back to the first. Arrows (←/→, or ↑/↓
+for a vertical toolbar) wrap and Home/End reach the ends, moving focus with `preventScroll` and revealing
+it only in the nearest scroller (`revealHorizontally`, `focusAndReveal` when vertical). A key it takes is
+prevented and stopped; it takes none when fewer than two controls are eligible, so the surface around a
+one-control toolbar keeps ←/→. It ignores a `defaultPrevented` key (local commands run first), an IME
+composition, a modified plain key, text entry, and keys from a nested toolbar or a portalled menu; it
+handles neither Escape nor Tab, declares no key scope and never hides a control, so the Esc ladder,
+hint mode and the transcript's Tab rules see the page as before. Header keys are locked (arrows and
+Home/End), so `Toolbar` matches no letters; `handleToolbarKeyDown(event, { selector, key })` lets a
+surface with its own Tab stop borrow the movement — the auxiliary rail passes its rail selector and the
+arrow its rebindable twin resolved to (`twinArrow(keys.match(…))`, any modifiers), else the plain key is
+used. `ToolbarRoving` (a context, `true` by default) set to `false` renders every `Toolbar` beneath it as
+the plain container — no Tab-stop sync, no keys — for embedded chrome whose host owns ←/→ (the
+questionnaire's previews); it is set per mount, and a dialog opened from inside may set it back.
+`Toolbar` forwards its React 19 DOM ref, callback cleanup included, so a measured header keeps its
+measurement owner. Every `role=toolbar` in the web sources is this primitive unless
+`apps/web/src/styles/toolbarUsage.test.ts` names it with a reason (the rail, the pull-request filter
+chips, session insights' request list). None of these exports owns feature state or layout styling.
 
 ## Button system
 
@@ -179,7 +197,7 @@ The per-file surface is `button`, `switch`, `dialog`, `dropdown-menu`, `context-
 `tree-item`, `diff-stat-badge`, `folder-chains`, `toggle-segment`
 (the slim header toggle: active segment on `control-bg-selected` + `text-default`, `data-active` /
 `aria-pressed`, and an explicit `tabIndex={0}` because the macOS WKWebView skips a `<button>` without one
-on Tab), `skeleton` (`SkeletonRows` / `LoadingRegion`, the one loading placeholder; its usage rules
+on Tab — inside a `Toolbar` the roving stop rewrites it at runtime), `skeleton` (`SkeletonRows` / `LoadingRegion`, the one loading placeholder; its usage rules
 live in the web components spec), and `attention-line` (`AttentionLine`, the "Your input is needed · Agent is
 waiting" line; `announced` hides the visible line from assistive tech once the always-mounted polite
 region carries the announcement, `announcement` replaces its default text, `live={false}` drops the region), and `keycaps` (`Keycaps`, a row of

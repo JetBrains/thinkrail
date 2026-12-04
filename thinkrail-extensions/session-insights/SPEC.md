@@ -121,7 +121,9 @@ extension, like the palette row.
 ## Boundary
 
 - The server half imports `extension-api/server` and its pi package only. The web half imports
-  `extension-api/web`, `ui`, `locales`, React, react-virtuoso and Remix Icon, `@xyflow/react` and
+  `extension-api/web`, `ui` (the Context, Files, Timeline, Turns and Trace header toolbars are
+  `@thinkrail/ui/toolbar`: one Tab stop, ←/→ and Home/End, the trace's search field its own Tab stop),
+  `locales`, React, react-virtuoso and Remix Icon, `@xyflow/react` and
   `@dagrejs/dagre` (the process map only, in its own lazy chunk), and **type-only**
   `@thinkrail/pi-session-insights/core`. Constants it needs are typed against the core's literal types,
   and the metric sources arrive in the payload.
@@ -758,7 +760,8 @@ The second half of *Cost & context*.
   issued it.
 - **Request diff** (the section's second view, `request.diff`): a virtualized list of every call (context,
   growth, a cache share bar, flags S system or tools, M model, P pause, U new turn; ↑/↓/PageUp/PageDown/
-  Home/End) beside the reconstruction of the selected call: the two requests' figures and the pause, the
+  Home/End — its own vertical `role=toolbar` keys, the named exception to `@thinkrail/ui/toolbar`, whose
+  rows mount and unmount as the list scrolls) beside the reconstruction of the selected call: the two requests' figures and the pause, the
   share served from cache, on a miss where the requests first differ (an inference), the checked causes,
   the system prompt's changed sections with their character-level diff and the count of unchanged ones,
   the tool set before and after, and the messages — new, changed (context edit) and the unchanged ones at

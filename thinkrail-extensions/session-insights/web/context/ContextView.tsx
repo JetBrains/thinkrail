@@ -4,6 +4,7 @@ import { localeOf, useT } from "@thinkrail/locales/react";
 import type { ContextCall, Origin, SessionContext } from "@thinkrail/pi-session-insights/core";
 import { Button } from "@thinkrail/ui/button";
 import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
+import { Toolbar } from "@thinkrail/ui/toolbar";
 import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { cn } from "@thinkrail/ui/utils";
 import { useState } from "react";
@@ -458,8 +459,7 @@ export function ContextView({
 		);
 	return (
 		<div data-testid="context-view" className="flex h-full min-h-0 flex-col">
-			<div
-				role="toolbar"
+			<Toolbar
 				aria-label={t("sessionInsights.context.toolbar")}
 				className="flex shrink-0 flex-wrap items-center gap-8 border-border-default border-b px-12 py-4"
 			>
@@ -496,7 +496,7 @@ export function ContextView({
 						}),
 					].join(" · ")}
 				</span>
-			</div>
+			</Toolbar>
 			{mode === "diff" && call ? (
 				<RequestDiffView
 					host={host}

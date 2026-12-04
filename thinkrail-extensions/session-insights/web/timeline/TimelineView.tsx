@@ -12,6 +12,7 @@ import type {
 import { Button, IconButton } from "@thinkrail/ui/button";
 import { useLocalKeys } from "@thinkrail/ui/local-keys";
 import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
+import { Toolbar } from "@thinkrail/ui/toolbar";
 import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { cn } from "@thinkrail/ui/utils";
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -870,8 +871,7 @@ export function TimelineView({
 				stacked={stacked}
 				view={
 					<div className="flex h-full min-h-0 flex-col">
-						<div
-							role="toolbar"
+						<Toolbar
 							aria-label={t("sessionInsights.timeline.toolbar")}
 							className="flex shrink-0 flex-wrap items-center gap-8 border-border-default border-b px-12 py-4"
 						>
@@ -962,7 +962,7 @@ export function TimelineView({
 									{t("sessionInsights.trace.fit")}
 								</Button>
 							</div>
-						</div>
+						</Toolbar>
 						<Summary timeline={timeline} sources={sources} />
 						<div
 							className="relative h-52 shrink-0 border-border-default border-b bg-container-header-bg"

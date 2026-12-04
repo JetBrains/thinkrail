@@ -1284,7 +1284,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   repository. Rows: waiting for your review first, then the rest; the active row (and Show more) scrolls into view as
   the keys move it. The filter row (scope Waiting for me
   / Mine / All open, Drafts, Author) is a toolbar: Tab from the prompt enters it,
-  ←/→ move, Tab or Escape returns. The Author list holds everyone with an open pull request
+  ←/→ and Home/End move (`@thinkrail/ui/toolbar`'s `handleToolbarKeyDown`; it keeps no roving Tab stop of
+  its own, because Tab and Escape leave the whole menu), Tab or Escape returns. The Author list holds everyone with an open pull request
   (`pr.authors`, 100 pull requests a page, most recently active first), not only the loaded rows' authors: it
   opens on a name search ranked like the slash menu, ↑/↓ walk the search and the names, scrolling to its
   end loads the next page, and it keeps loading while a search shows fewer than 30 names; the loaded authors start over each time the

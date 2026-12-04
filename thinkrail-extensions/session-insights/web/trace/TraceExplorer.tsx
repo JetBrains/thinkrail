@@ -14,6 +14,7 @@ import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { useLocalKeys } from "@thinkrail/ui/local-keys";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@thinkrail/ui/resizable";
 import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
+import { Toolbar } from "@thinkrail/ui/toolbar";
 import { cn } from "@thinkrail/ui/utils";
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { VirtuosoHandle } from "react-virtuoso";
@@ -661,8 +662,7 @@ export function TraceExplorer({
 
 	return (
 		<div ref={setRoot} data-testid="trace-explorer" className="flex h-full min-h-0 flex-col">
-			<div
-				role="toolbar"
+			<Toolbar
 				aria-label={t("sessionInsights.trace.toolbar")}
 				className="flex shrink-0 flex-wrap items-center gap-8 border-border-default border-b px-12 py-4"
 			>
@@ -847,7 +847,7 @@ export function TraceExplorer({
 						{t("sessionInsights.trace.fit")}
 					</Button>
 				</div>
-			</div>
+			</Toolbar>
 			<DetailsSplit
 				stacked={stacked}
 				className="min-h-0 flex-1"

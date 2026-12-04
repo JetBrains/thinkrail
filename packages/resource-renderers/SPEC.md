@@ -58,7 +58,10 @@ One barrel, `@thinkrail/resource-renderers` (`src/index.ts`):
   embedded frame cannot afford; the views themselves are unchanged, and a compact preview given neither
   `leading` nor `actions` draws no toolbar at all rather than an empty row. Header controls use
   `@thinkrail/ui/toolbar` for one Tab stop and arrow/Home/End navigation, including injected actions;
-  text fields and portalled menus retain their native key handling. `reviewable={false}` skips the
+  text fields and portalled menus retain their native key handling. A host that owns ←/→ around a
+  compact preview (the questionnaire's previews and compare panes) wraps it in `ToolbarRoving` `false`
+  ([[module-ui]]), which keeps that toolbar plain, every control its own Tab stop; a context rather than
+  a prop, so the SDK's mirrored preview props stay as they are. `reviewable={false}` skips the
   host's review surfaces — no commenting, no unplaced strip — for a surface whose purpose is looking, not
   reviewing (the questionnaire's compare overlay). `htmlViewport` (carried the same way as
   `ResourceEnvironment.htmlViewport`) fixes the preview width of every HTML view and diff beneath it and
@@ -74,7 +77,8 @@ One barrel, `@thinkrail/resource-renderers` (`src/index.ts`):
 - **`FramedResourcePreview`** — `ResourcePreview` in a caller-sized frame with **Open in tab** (the file, or
   the comparison for a diff) and **Full screen** (a dialog with the full chrome, sharing renderer and view
   state; an `onFullscreen` handler replaces that dialog with the caller's own), with actions keyboard-reachable
-  through the shared toolbar; nothing without a host and a workspace scope. It is the one
+  through the shared toolbar — the dialog restores `ToolbarRoving`, so its full chrome roves whatever the
+  frame's host set; nothing without a host and a workspace scope. It is the one
   framed preview of visualize's file card and the questionnaire's previews ([[module-ext-visualize]],
   [[module-ext-ask-user-question]]) — lifted from visualize when the second consumer arrived;
 - **`outputFileLabel(path)`** (`OutputFileLabel`: `{ name, type }`) and **`outputFileIcon(path)`** — how a
