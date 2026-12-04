@@ -505,6 +505,21 @@ describe("labels of tools without a label rule", () => {
 });
 
 describe("trace search", () => {
+	test("aborting stops an in-flight search and prevents fresh searches of a cached trace", async () => {
+		const builder = new TranscriptBuilder({ id: "search-abort", start: T0 });
+		builder.user("Find a result");
+		for (let i = 0; i < 32; i++) builder.assistant({ text: "Searchable reply" });
+		const file = writeSession(root, "search-abort", builder);
+		const controller = new AbortController();
+		const traces = new TraceStore({ signal: controller.signal, sliceMs: 0 });
+		expect(await traces.trace(file)).not.toBeNull();
+
+		const pending = traces.search(file, "searchable reply", 100);
+		setTimeout(() => controller.abort(), 0);
+		expect(await pending).toBeNull();
+		expect(await traces.search(file, "searchable reply", 100)).toBeNull();
+	});
+
 	test("matches bodies, arguments and labels case-insensitively, in trace order", async () => {
 		const { builder, ids } = mainSession("search");
 		const file = writeSession(root, "search", builder);
@@ -516,6 +531,19 @@ describe("trace search", () => {
 			`tool:${ids.llm}:0`,
 		]);
 		expect((await traces.search(file, "claude-test", 1))?.truncated).toBe(true);
+	});
+
+	test("matches the final complete entry without a trailing newline", async () => {
+		const builder = new TranscriptBuilder({ id: "search-tail", start: T0 });
+		builder.user("Find a result");
+		const id = builder.assistant({
+			text: "Visible reply",
+			thinking: [{ thinking: "Unique final thought" }],
+		});
+		const file = writeSession(root, "search-tail", builder);
+		writeFileSync(file, readFileSync(file, "utf8").trimEnd());
+
+		expect((await store().search(file, "unique final thought", 100))?.ids).toEqual([id]);
 	});
 });
 

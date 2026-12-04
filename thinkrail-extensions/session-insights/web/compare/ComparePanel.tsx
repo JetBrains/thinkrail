@@ -13,11 +13,10 @@ import { Button } from "@thinkrail/ui/button";
 import { LoadingRegion } from "@thinkrail/ui/skeleton";
 import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
 import { cn } from "@thinkrail/ui/utils";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import { Virtuoso } from "react-virtuoso";
-import { OUTCOME_LABEL, OUTCOME_TONE, sessionName } from "../copy";
+import { OUTCOME_LABEL, sessionName } from "../copy";
 import { Pill } from "../FigureCell";
-import { requestSessionFocus } from "../focus";
 import {
 	formatCost,
 	formatCount,
@@ -27,7 +26,9 @@ import {
 	formatStart,
 	formatTokens,
 } from "../format";
-import { hostServesThisVersion, SESSION_PANEL } from "../load";
+import { HubLink } from "../hub/HubLink";
+import { type HubLinks, intentLinks } from "../hub/intents";
+import { hostServesThisVersion } from "../load";
 import { loadSummary, PENDING, type Pending } from "../session/api";
 import { ACTIVITY_LOOK } from "../stats/activityLook";
 import { Fig } from "../stats/Fig";
@@ -75,7 +76,7 @@ function SidePill({ side }: { side: Side }) {
 		<span
 			aria-hidden
 			className={cn(
-				"inline-flex size-16 shrink-0 items-center justify-center rounded-sm border tr-text-caption",
+				"inline-flex size-16 shrink-0 items-center justify-center rounded-sm border tr-text-metadata",
 				SIDE_BORDER[side],
 				SIDE_TEXT[side],
 			)}
@@ -133,9 +134,7 @@ function SessionCard({
 					{sessionName(t, session)}
 				</h2>
 				{session.outcome ? (
-					<Pill testId="compare-card-outcome" className={OUTCOME_TONE[session.outcome]}>
-						{t(OUTCOME_LABEL[session.outcome])}
-					</Pill>
+					<Pill testId="compare-card-outcome">{t(OUTCOME_LABEL[session.outcome])}</Pill>
 				) : null}
 			</div>
 			<div className="flex min-w-0 flex-wrap items-center gap-x-12 gap-y-2 text-text-muted">
@@ -159,7 +158,7 @@ function SessionCard({
 					session.toolCalls.value === null ? null : formatCount(locale, session.toolCalls.value),
 				)}
 				{session.toolErrors.value ? (
-					<span className="text-feedback-error">
+					<span className="text-text-default">
 						{figure(
 							"compare-card-errors",
 							"toolErrors",
@@ -364,7 +363,7 @@ function StepCell({
 				{step.label}
 			</span>
 			{step.failed ? (
-				<span className="shrink-0 rounded-sm border border-feedback-error-muted px-4 tr-text-caption text-feedback-error">
+				<span className="shrink-0 tr-text-metadata text-text-muted">
 					{t("sessionInsights.compare.failed")}
 				</span>
 			) : null}
@@ -572,19 +571,42 @@ function Notice({ testId, children }: { testId: string; children: ReactNode }) {
 /**
  * Two sessions side by side: their header cards, a strip of both sessions' turns with the pairs, and
  * their calls in two columns aligned by the server (`=` the same action, `≈` the same kind, one-sided
- * calls tinted on their side). A call opens in its session's analysis tab.
+ * calls tinted on their side). A call opens its session's analysis (`links.session`).
  */
-export default function ComparePanel({ host, params }: PanelProps) {
+export function ComparisonView({
+	host,
+	a,
+	b,
+	links,
+	differences,
+	onDifferences,
+	onNames,
+}: {
+	host: PanelHost;
+	a: string;
+	b: string;
+	links: HubLinks;
+	/** *Differences* rather than *All steps*. */
+	differences: boolean;
+	onDifferences: (differences: boolean) => void;
+	/** Both sessions' names once their cards have loaded. */
+	onNames?: (a: string, b: string) => void;
+}) {
 	const t = useT();
 	const locale = localeOf(t);
-	const a = params.a ?? "";
-	const b = params.b ?? "";
 	const [attempt, setAttempt] = useState(0);
-	const [differences, setDifferences] = useState(false);
 	const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
 	const summaryA = useSummary(host, a, attempt);
 	const summaryB = useSummary(host, b, attempt);
 	const alignment = useAlignment(host, a, b, attempt);
+	const sessionA = summaryA.kind === "ready" ? summaryA.value.session : null;
+	const sessionB = summaryB.kind === "ready" ? summaryB.value.session : null;
+	const nameA = sessionA ? sessionName(t, sessionA) : null;
+	const nameB = sessionB ? sessionName(t, sessionB) : null;
+	const reportNames = useEffectEvent((first: string, second: string) => onNames?.(first, second));
+	useEffect(() => {
+		if (nameA !== null && nameB !== null) reportNames(nameA, nameB);
+	}, [nameA, nameB]);
 	if (!hostServesThisVersion(host))
 		return <Notice testId="session-insights-update-host">{t("sessionInsights.updateHost")}</Notice>;
 	if (alignment.kind === "version" || summaryA.kind === "version" || summaryB.kind === "version")
@@ -596,13 +618,11 @@ export default function ComparePanel({ host, params }: PanelProps) {
 		(summaryA.kind === "ready" && !summaryA.value.session && !summaryA.value.pending) ||
 		(summaryB.kind === "ready" && !summaryB.value.session && !summaryB.value.pending);
 	const loaded = alignment.kind === "ready" && alignment.value !== PENDING ? alignment.value : null;
-	const onOpen = (side: Side, step: AlignStep) => {
-		const summary = side === "a" ? summaryA : summaryB;
-		const session = summary.kind === "ready" ? summary.value.session : null;
-		const sessionId = side === "a" ? a : b;
-		requestSessionFocus(sessionId, step.eventId);
-		host.openPanel(SESSION_PANEL, { sessionId }, session ? sessionName(t, session) : sessionId);
-	};
+	const onOpen = (side: Side, step: AlignStep) =>
+		links.session(
+			{ sessionId: side === "a" ? a : b, name: side === "a" ? nameA : nameB },
+			step.eventId,
+		);
 	const items = loaded
 		? alignItems(loaded.alignment, loaded.rows, loaded.stepsA, loaded.stepsB, { differences, open })
 		: [];
@@ -698,13 +718,13 @@ export default function ComparePanel({ host, params }: PanelProps) {
 										testid="compare-all-steps"
 										label={t("sessionInsights.compare.allSteps")}
 										active={!differences}
-										onClick={() => setDifferences(false)}
+										onClick={() => onDifferences(false)}
 									/>
 									<ToggleSegment
 										testid="compare-differences"
 										label={t("sessionInsights.compare.differences")}
 										active={differences}
-										onClick={() => setDifferences(true)}
+										onClick={() => onDifferences(true)}
 									/>
 								</span>
 							</div>
@@ -755,6 +775,28 @@ export default function ComparePanel({ host, params }: PanelProps) {
 					)}
 				</>
 			)}
+		</div>
+	);
+}
+
+/** A comparison tab of its own (*Open in new tab*, or one restored from before the hub); its links go to the hub. */
+export default function ComparePanel({ host, params }: PanelProps) {
+	const [differences, setDifferences] = useState(false);
+	return (
+		<div className="flex h-full min-h-0 flex-col">
+			<div className="flex h-panel-header-row shrink-0 items-center border-border-default border-b px-8">
+				<HubLink host={host} />
+			</div>
+			<div className="min-h-0 flex-1">
+				<ComparisonView
+					host={host}
+					a={params.a ?? ""}
+					b={params.b ?? ""}
+					links={intentLinks(host)}
+					differences={differences}
+					onDifferences={setDifferences}
+				/>
+			</div>
 		</div>
 	);
 }

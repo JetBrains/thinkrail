@@ -53,6 +53,25 @@ seeded by shared's `seedArtifactsDir`; it and `attachments/` must be real direct
 below the worktree root is `unwritable`) whose real path stays inside the worktree. A workspace write
 nudges `fsChanged`. Nothing cleans the folder: sent messages keep naming its files, and Artifacts shows them.
 
+## Repeat hint
+
+A chat without a project (`isChatWorkspace`) resolves to no save location: `authoring.targets`,
+`skill.create` and `rule.append` offer and accept personal targets only there. `repeatHint.ts` composes the hint's leaves ([[submodule-server-history]], [[submodule-server-authoring]],
+[[submodule-server-templates]]); the handlers resolve `workspaceId` → worktree or `projectId` → the
+project's checkout first. `history.repeat` answers `null` while `repeatHints` is off; otherwise it reads
+the index's `sessions()` (all of them), the muted entries (`repeat-hints.json`) and, as covered bodies,
+every template (global + that location) and every pi-native skill, then `findRepeat`. A match's hashed
+shingles stay in a small in-memory map keyed by fingerprint, so `repeatHint.report` can mute a text by
+similarity while only the fingerprint crosses the wire; `never` and the three saves mute (a host restart
+between match and report degrades to the exact fingerprint). Each report is one `repeat_hint` event.
+`skill.create`, `rule.append` and `template.save` with a `sessionId` end with agent's
+`requestSessionReload`, so the saved command expands in that chat (`deferred` while it works). A
+`reloaded` is then checked: the chat's `skill:<name>` / `<template>` command must point at the written
+file (real paths compared), else `unavailable` — pi drops an untrusted project's skills and resolves a
+name collision to another file, so a reload alone proves nothing. The
+file is written first, so a reload that throws (a closed or unknown chat) is logged and answered as
+`none`, never as a failed save — a retry would otherwise hit "already exists".
+
 ## Boundary
 
 - **Owns:** `server.ts` (async `createServer` first asks auth to start Central artifact watching and publish
@@ -287,13 +306,25 @@ nudges `fsChanged`. Nothing cleans the folder: sent messages keep naming its fil
   bounded settle includes hidden delegation children even when their parent is
   idle, plus child cascades already started by a concurrent removal, so graceful quit does not let a
   background child lose its terminal abort/tool result; `crashLog.ts` (`installCrashLog` — the `uncaughtException`/`unhandledRejection` report
-  appended to `<dataDir>/logs/crash.log` and echoed to stderr, then — for the first fault only — an awaited,
-  ≤ 1 s analytics `reportFatalError` (tagged with the crash kind) before `exit(1)`; later faults in that window are still appended but
+  appended to `<dataDir>/logs/crash.log` and echoed to stderr. Both destinations receive the same
+  credential-redacted record, capped at **64 KiB in UTF-8**, including its header and an explicit
+  truncation marker, without splitting a UTF-8 character. Structured credential fields are replaced at
+  any depth; recognizable credential assignments, authorization/cookie headers, URL userinfo and private
+  key blocks in error text are masked too. This is defense in depth, not a guarantee that arbitrary
+  project text or unlabeled secrets are safe to share. The crash directory and file are created and
+  tightened to `0700`/`0600` on reuse (POSIX permissions; no Windows ACL guarantee). Linked directories
+  and linked or non-regular files are refused before chmod/write; a FIFO cannot block the fatal path.
+  Then — for the first fault only — an awaited, ≤ 1 s analytics `reportFatalError` (tagged with the crash
+  kind) precedes an awaited stderr flush, capped at another 1 s for a broken/stalled sink, and `exit(1)`.
+  Later faults in that window are still appended and their stderr writes join the flush, but
   neither re-report nor re-exit: in-process pi means such a
   fault is the whole host's, and a launcher started without a terminal otherwise loses its only trace.
   Never a recovery, and never installed under `NODE_ENV=test` — a unit-test process reports its own
-  faults. It renders the throw via the `log` module's `describeError`, so crash reports and log lines
-  agree, but keeps its own sync append — the death path must not depend on the logger's state);
+  faults. It renders the throw via the `log` module's `describeError` with a credential-field replacer,
+  then redacts and bounds that result before either destination. The synchronous file append and bounded
+  stderr write callbacks do not depend on the logger's state; a formatting/file/stream failure cannot
+  recurse through the crash handler or prevent termination. Analytics keeps its existing classifier-only
+  payload, independent of this local diagnostic record);
   `boot.ts` (`bootHost` → await `initLogging` — debug level when the launcher passed `verbose` — then
   install the crash report, await the login-shell environment when the launcher passed
   `resolveShellEnv: true` (started before `initLogging`), apply the stored host environment
@@ -631,9 +662,11 @@ nudges `fsChanged`. Nothing cleans the folder: sent messages keep naming its fil
     subagent child — gets an error result.
   - `chat_title` → `renameSession(…, { onlyIfUnnamed: true })`. `workspace_name` → only when the workspace
     is managed (not `default`/`external`) and not `renamed`, via `renameWorkspace(id, name, { branch })`
-    (locks the name; moves the branch only while the workspace is on its own branch, never an adopted one or a
-    detached `HEAD`; when the branch is kept the name is still set and the result text says which branch
-    was kept, why, and that a later call can still move it — see [[submodule-server-workspaces]]). A `renamed` record whose `branchNamePending`
+    (locks the name; moves the branch only while the workspace is on its own unpublished branch, never an
+    adopted one or a detached `HEAD`; when the branch is kept the name is still set and the result text
+    says which branch was kept and why — see [[submodule-server-workspaces]]). Published branches finish
+    naming without a retry instruction or an owed move; temporarily kept branches can still move on a
+    later call after their Git state permits it. A `renamed` record whose `branchNamePending`
     is this chat's session id accepts one more call with a `branch` (`branchMoveOwed`): the name stays, only
     the branch moves. Other chats get "already named". There is no branch-shape gate, so records an older host's
     provisional pass left unlocked are still nameable.
@@ -742,7 +775,8 @@ nudges `fsChanged`. Nothing cleans the folder: sent messages keep naming its fil
   because the watcher never reports `node_modules` or an unwatched gitignored folder. The named failures travel as `WsResponse.errorCode`
   (`STALE_VIEW`/`SCOPE_IMMUTABLE`/`RANGE_INVALID`/`RECEIPT_UNKNOWN`/`UNSUPPORTED_CHANGE`) through the same `CodedError`
   mapping `UNKNOWN_COMMIT` uses — the dispatch names no codes of its own, so a code added in `contracts`
-  and thrown by a feature reaches the client with no host-side allowlist to update.
+  and thrown by a feature reaches the client with no host-side allowlist to update. The same reply copies a
+  `CodedError`'s `detail` onto `WsResponse.errorDetail`.
 - **Review state is host-composed and serialized per workspace** (`reviewLock.ts`): `review.send*` is
   `reviews` (drafts + package) plus `agent` (session) plus `reviews` again (mark sent + link) — a
   check-then-mark straddling an `await createSession(…)`, the review layer's only non-atomic gap.
@@ -766,11 +800,11 @@ nudges `fsChanged`. Nothing cleans the folder: sent messages keep naming its fil
   handlers route through `sendToFileChat`: comments are grouped by `reviews.reviewSessionKey` (the
   anchor's path, or the review-level bucket for anchorless remarks — pinned like a file so a second
   overall remark continues one discussion), and each group lands, in order of preference, in the
-  client's explicit chat context (the optional `sessionId` the send carries from a chat card), else
+  client's explicit chat context (the optional `sessionId` from a chat card or the reviewer's choice), else
   the key's pinned chat (`reviews.fileReviewSession`), else a NEW chat; whatever
   received the package becomes the key's pin (`markCommentsSent`), so the sidebar's "open the
   discussion" always follows the comments. **A send that names its chat is one package**: when the client
-  passes `sessionId` (a chat card's own chat) every comment goes into that chat in one
+  passes `sessionId` every comment goes into that chat in one
   structured message, because grouping exists to route each key to its own chat, and per-key packages into
   the same chat made the agent take one review — a before/after mockup's two files — in separate turns.
   **`review.sendBatch` answers with every session it touched**, in group
@@ -1029,7 +1063,10 @@ and settle do not depend on it. `setArtifactsPublisher` fans
 the index's change out as the pathless `workspace.artifactsChanged` nudge to v121+ sockets of that
 workspace. `fs.delete`, `fs.rename` and `fs.move` run their mutation inside `withUserRemoval` (a move locks
 both workspaces in id order); `fs.reveal` resolves its path through `fs`'s `resolveWorktreeEntry` (contained,
-never `.git`) before handing it to `editors.revealItemInFileManager`; `fs.copy` and `fs.move` first call `prepareArtifactsDestination` for their
+never `.git`) before handing it to `editors.revealItemInFileManager`. `fs.openExternally` (v140) goes through
+`resolveWorktreeFile` instead, which also follows a leaf symlink: the OS launcher opens the target, so a link
+in place of the file that leads out of the worktree or under `.git` is refused before
+`editors.openWithDefaultApp` runs; `fs.copy` and `fs.move` first call `prepareArtifactsDestination` for their
 destination folder, and `workspace.remove` / `chat.delete` call `removeWorkspaceArtifacts` once the
 workspace or chat record is gone.
 
@@ -1074,17 +1111,30 @@ enabled/confirmed choice before entering analytics attribution.
   override wins regardless) or a merged/closed snapshot with a valid terminal time (an incomplete settled
   answer remains live and refreshable; a reopened complete review is caught on activation) — bounded to a
   few concurrent provider calls and riding the module's 60 s cache. Idle refresh pacing is branch-aware,
-  so switching branches never inherits the old branch's 30-minute delay; a fresh
+  so switching branches never inherits the old branch's 30-minute delay. The Default workspace also
+  participates on a non-base branch, including when its last review was merged or closed — it never
+  enters the Settled shelf, and external PR changes must not require a window-focus event — under the
+  same idle pacing, so a dormant Default stays as cheap as a dormant managed row.
+  At `agent_settled` (never attempt-level `agent_end`), the host refreshes that workspace's review with
+  a fresh lookup after synchronizing its checked-out branch. This catches `gh`/`glab` actions that write
+  no local file. Concurrent settlements share the existing `trailingSingleFlight` rule per workspace:
+  arrivals during a lookup wait for one subsequent fresh lookup, and the queue is released after its
+  latest request settles. No command-string parsing, filesystem-triggered cache bypass, or additional
+  timer is needed. Chats and removed workspaces are ignored; a fresh
   `workspace.openReview` or `workspace.branchStatus` for the active workspace also writes the snapshot, so the
   active row is always current. Both writers pass the branch the lookup was made for, and `workspaces` drops an answer whose
-  branch has moved underneath it. All three go through `findWorkspaceReviewOutcome`, which **never looks up
+  branch has moved underneath it. Every refresh goes through `findWorkspaceReviewOutcome`, which **never looks up
   a review while a workspace of any kind sits on its base branch** (`pr`'s `onBaseBranch`): `gh pr list
   --head main` matches any fork's `main` and would mark the row settled with a foreign PR. It answers a
   reliable `null`, so a foreign snapshot stored earlier is cleared. **Protocol skew:** `RequestContext.protocolVersion` is the socket's
   advertised protocol (absent for in-process callers, who speak the current one); `workspace.openReview`
   (and `workspace.branchStatus`, whose callers are always newer) answers a client older than `WORKSPACE_SETTLE_PROTOCOL_VERSION` with `null` for a merged or closed
   review, because such a client reads any review as an open PR and its plan pane would offer *Push
-  updates* that creates a new PR — the host snapshot itself still records the true state. **Branch status / push / generate (v87):**
+  updates* that creates a new PR — the host snapshot itself still records the true state. For `pr.open`,
+  a compare hand-off with `omittedBody` requires `PR_COMPARE_BODY_PROTOCOL_VERSION`. An older client
+  receives an error after the push rather than a link it would open without the description; the error
+  asks the user to save their edits before reloading. Compare links with a complete body and direct
+  forge results are unaffected. **Branch status / push / generate (v87):**
   `workspace.branchStatus` composes the same review lookup + divergence as `openReview` with `git`'s
   `commitsAheadOf` (ahead of the base), `pr`'s `onBaseBranch`, and the provider of origin's push URL (`originUrls`, as `pr.open` reads it); for an
   origin whose push URL differs from its fetch URL the divergence is `countPushTargetDivergence` against the

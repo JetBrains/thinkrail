@@ -17,13 +17,15 @@ import { Button } from "@thinkrail/ui/button";
 import { type ResolvedFont, resolveFont, watchFont } from "@thinkrail/ui/fonts";
 import { onThemeSwap } from "@thinkrail/ui/theme";
 import { type QuietScrollEdges, QuietScrollFrame } from "@/components/QuietScrollArea";
-import { copyText, cssColorToHex, platformFamily } from "@/lib";
-import { SettingsSection, useAppStore } from "../store";
+import { copyText, cssColorToHex, hasPlatformModifier, platformFamily } from "@/lib";
+import { SettingsSection, toast, useAppStore } from "../store";
 import { errorText, getTransport } from "../transport";
 import { createPtySizeSync, runAfterTerminalRelayout } from "./ptySizeSync";
 import { stripAnsiDim, terminalContrastFloor } from "./terminalContrast";
+import { createTerminalCopyOnSelect } from "./terminalCopyOnSelect";
 import { createTerminalImeBridge } from "./terminalImeBridge";
 import { terminalKeyDecision } from "./terminalKeys";
+import { createTerminalLinkProvider } from "./terminalLinks";
 import { createTerminalPrebindBuffer } from "./terminalPrebindBuffer";
 
 const RESIZE_DEBOUNCE_MS = 60;
@@ -94,6 +96,26 @@ function tryLoad(fn: () => void): void {
 	} catch {}
 }
 
+function showLinkHint(element: HTMLElement | undefined, visible: boolean, target?: string): void {
+	if (!element) return;
+	if (!visible) {
+		element.removeAttribute("title");
+		return;
+	}
+	const apple = platformFamily() === "apple";
+	element.title =
+		target === undefined
+			? i18n.t(
+					apple ? "panels.terminalInstance.linkHintApple" : "panels.terminalInstance.linkHintOther",
+				)
+			: i18n.t(
+					apple
+						? "panels.terminalInstance.linkTargetHintApple"
+						: "panels.terminalInstance.linkTargetHintOther",
+					{ url: target },
+				);
+}
+
 interface Props {
 	tabKey: string;
 	workspaceId: string;
@@ -151,6 +173,42 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 		tryLoad(() => term.loadAddon(webFonts));
 		termRef.current = term;
 		term.open(host);
+		const selectionCopy = createTerminalCopyOnSelect({
+			getSelection: () => term.getSelection(),
+			enabled: () => useAppStore.getState().terminalCopyOnSelect,
+			copy: copyText,
+			onCopyFailed: () => toast.error(t("settings.terminal.copyOnSelect.copyFailed")),
+		});
+		const onSelectionChange = term.onSelectionChange(selectionCopy.selectionChanged);
+		const onSelectionStart = (event: MouseEvent) => {
+			if (event.button === 0) selectionCopy.startSelection();
+			else if (event.button === 2) selectionCopy.openContextMenu();
+		};
+		const onSelectionEnd = (event: MouseEvent) => {
+			if (event.button === 0) selectionCopy.endSelection();
+		};
+		host.addEventListener("mousedown", onSelectionStart, true);
+		host.addEventListener("contextmenu", selectionCopy.openContextMenu, true);
+		document.addEventListener("mouseup", onSelectionEnd, true);
+		window.addEventListener("blur", selectionCopy.cancel);
+		const opensLink = (event: MouseEvent) =>
+			event.button === 0 && hasPlatformModifier(event) && !term.hasSelection();
+		const openLink = (url: string) => window.open(url, "_blank", "noopener,noreferrer");
+		term.options.linkHandler = {
+			activate: (event, url) => {
+				if (opensLink(event)) openLink(url);
+			},
+			hover: (_event, url) => showLinkHint(term.element, true, url),
+			leave: () => showLinkHint(term.element, false),
+		};
+		const linkProvider = term.registerLinkProvider(
+			createTerminalLinkProvider({
+				buffer: () => term.buffer.active,
+				open: openLink,
+				isActivation: opensLink,
+				showHint: (visible) => showLinkHint(term.element, visible),
+			}),
+		);
 		// WebKit feeds the macOS Korean IME to xterm as insertText + insertReplacementText (upstream #5704) — see panels/SPEC.md.
 		const imeBridge = createTerminalImeBridge((data) => term.input(data, true));
 		const onImeInput = (event: Event): void => {
@@ -390,10 +448,17 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 			resizeObserver.disconnect();
 			stopThemeWatch();
 			stopFontsWatch();
+			selectionCopy.dispose();
+			onSelectionChange.dispose();
+			host.removeEventListener("mousedown", onSelectionStart, true);
+			host.removeEventListener("contextmenu", selectionCopy.openContextMenu, true);
+			document.removeEventListener("mouseup", onSelectionEnd, true);
+			window.removeEventListener("blur", selectionCopy.cancel);
 			onData.dispose();
 			onViewportScroll.dispose();
 			onBufferWrite.dispose();
 			onTerminalResize.dispose();
+			linkProvider.dispose();
 			unsubscribe();
 			unsubscribeExit();
 			unsubscribeDetached();

@@ -1,7 +1,36 @@
 import { memo, type ReactNode, useMemo } from "react";
 import { type Components, defaultUrlTransform } from "react-markdown";
-import { isWindowsAbsolutePath, workspaceFileTarget } from "./fileTargets";
+import {
+	hasUriScheme,
+	isWindowsAbsolutePath,
+	type OpenChatFile,
+	workspaceFileTarget,
+} from "./fileTargets";
 import { BlockMarkdown } from "./Markdown";
+
+interface FileLocation {
+	path: string;
+	line?: number;
+}
+
+function decodeFileLocation(value: string): FileLocation | null {
+	const [encodedPath] = value.split(/[?#]/, 1);
+	if (!encodedPath) return null;
+	const suffix = /^(.+?):(\d+)(?::\d+)?$/.exec(encodedPath);
+	if (suffix) {
+		const path = decodeURIComponent(suffix[1] ?? "");
+		const line = Number(suffix[2]);
+		if (
+			/[./\\]/.test(path) &&
+			Number.isSafeInteger(line) &&
+			line > 0 &&
+			(!hasUriScheme(path) || isWindowsAbsolutePath(path))
+		) {
+			return { path, line };
+		}
+	}
+	return { path: decodeURIComponent(encodedPath) };
+}
 
 export function assistantUrlTransform(
 	value: string,
@@ -10,7 +39,12 @@ export function assistantUrlTransform(
 ): string {
 	if (property === "href" && node.tagName === "a") {
 		try {
-			if (isWindowsAbsolutePath(decodeURIComponent(value))) return value;
+			if (
+				isWindowsAbsolutePath(decodeURIComponent(value)) ||
+				decodeFileLocation(value)?.line !== undefined
+			) {
+				return value;
+			}
 		} catch {
 			return defaultUrlTransform(value);
 		}
@@ -70,15 +104,16 @@ const ASSISTANT_REMARK_PLUGINS = [remarkWrittenPathDestinations];
 export function assistantFileTarget(
 	href: string | undefined,
 	workspaceRoot: string | undefined,
-): string | null {
+): FileLocation | null {
 	const candidate = href?.trim();
 	if (!candidate || !workspaceRoot || candidate.startsWith("#") || candidate.startsWith("//")) {
 		return null;
 	}
-	const encodedPath = candidate.split(/[?#]/, 1)[0];
-	if (!encodedPath) return null;
 	try {
-		return workspaceFileTarget(decodeURIComponent(encodedPath), workspaceRoot);
+		const location = decodeFileLocation(candidate);
+		if (!location) return null;
+		const path = workspaceFileTarget(location.path, workspaceRoot);
+		return path ? { ...location, path } : null;
 	} catch {
 		return null;
 	}
@@ -93,7 +128,7 @@ function AssistantLink({
 	href?: string | undefined;
 	children?: ReactNode;
 	workspaceRoot?: string | undefined;
-	onOpenFile?: ((path: string) => void) | undefined;
+	onOpenFile?: OpenChatFile | undefined;
 }) {
 	const target = assistantFileTarget(href, workspaceRoot);
 	if (!target || !onOpenFile) {
@@ -108,8 +143,8 @@ function AssistantLink({
 		<button
 			type="button"
 			data-testid="chat-file-link"
-			data-path={target}
-			onClick={() => onOpenFile(target)}
+			data-path={target.path}
+			onClick={() => onOpenFile(target.path, target.line)}
 			className="cursor-pointer text-left text-primary underline"
 		>
 			{children}
@@ -124,7 +159,7 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({
 }: {
 	text: string;
 	workspaceRoot?: string | undefined;
-	onOpenFile?: ((path: string) => void) | undefined;
+	onOpenFile?: OpenChatFile | undefined;
 }) {
 	const components = useMemo<Components>(
 		() => ({

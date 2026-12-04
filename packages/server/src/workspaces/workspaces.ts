@@ -23,6 +23,7 @@ import {
 	gitAsync,
 	headBranchAt,
 	headShaAt,
+	remoteTrackingRef,
 	resolveDefaultBranch,
 	resolveDiffRange,
 	SLOW_GIT_TIMEOUT_MS,
@@ -114,26 +115,29 @@ function existingHeads(project: Project): Set<string> {
 	return heads;
 }
 
-function nameTakenAmong(heads: ReadonlySet<string>, project: Project, candidate: string): boolean {
-	return (
-		heads.has(candidate.toLowerCase()) ||
-		existsSync(managedWorktreePath(project, candidate)) ||
-		creationBranchReserved(project.id, candidate)
-	);
+function nameTakenFor(project: Project, pathOwned?: (path: string) => boolean) {
+	const heads = existingHeads(project);
+	return (candidate: string): boolean => {
+		if (heads.has(candidate.toLowerCase())) return true;
+		const path = managedWorktreePath(project, candidate);
+		return (
+			existsSync(path) ||
+			pathOwned?.(path) === true ||
+			creationBranchReserved(project.id, candidate)
+		);
+	};
 }
 
-function uniqueBranch(project: Project, base: string): string {
-	const heads = existingHeads(project);
-	if (!nameTakenAmong(heads, project, base)) return base;
+function uniqueBranch(base: string, nameTaken: (candidate: string) => boolean): string {
+	if (!nameTaken(base)) return base;
 	let n = 2;
-	while (nameTakenAmong(heads, project, `${base}-${n}`)) n += 1;
+	while (nameTaken(`${base}-${n}`)) n += 1;
 	return `${base}-${n}`;
 }
 
-function nextAutoBranch(project: Project): string {
-	const heads = existingHeads(project);
+function nextAutoBranch(nameTaken: (candidate: string) => boolean): string {
 	let n = 1;
-	while (nameTakenAmong(heads, project, `workspace-${n}`)) n += 1;
+	while (nameTaken(`workspace-${n}`)) n += 1;
 	return `workspace-${n}`;
 }
 
@@ -282,9 +286,10 @@ export function planManagedWorkspace(
 ): ManagedWorkspacePlan {
 	const project = openProjectById(projectId);
 	const displayName = name ? toDisplayName(name) : null;
+	const nameTaken = nameTakenFor(project, snapshotManagedPathOwnership());
 	const branch = displayName
-		? uniqueBranch(project, toBranch(displayName))
-		: nextAutoBranch(project);
+		? uniqueBranch(toBranch(displayName), nameTaken)
+		: nextAutoBranch(nameTaken);
 	const base = baseRef?.trim();
 	let baseBranch: string;
 	if (base) baseBranch = base;
@@ -302,6 +307,25 @@ export function planManagedWorkspace(
 		worktreePath: managedWorktreePath(project, branch),
 		baseBranch,
 		...(displayName ? { renamed: true as const } : {}),
+	};
+}
+
+function projectInsideManagedPath(path: string, projectPath: string): boolean {
+	const rel = relative(path, projectPath);
+	return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+}
+
+function snapshotManagedPathOwnership() {
+	const worktreePaths = new Set(
+		loadWorkspaces().map(({ worktreePath }) => canonicalPath(worktreePath)),
+	);
+	const projectPaths = loadProjects().map(({ path }) => canonicalPath(path));
+	return (path: string): boolean => {
+		const wanted = canonicalPath(path);
+		return (
+			worktreePaths.has(wanted) ||
+			projectPaths.some((projectPath) => projectInsideManagedPath(wanted, projectPath))
+		);
 	};
 }
 
@@ -497,7 +521,68 @@ export function branchMoveOwed(
 function keptBranchReason(workspace: Workspace, live: string | null) {
 	if (live === null) return "detached" as const;
 	if (!onOwnBranch(workspace)) return "not-own" as const;
+	const localRef = `refs/heads/${workspace.branch}`;
+	const refs = git(
+		workspace.worktreePath,
+		[
+			"for-each-ref",
+			"--format=%(refname)%09%(upstream)%09%(symref)%09%(objectname)",
+			localRef,
+			"refs/remotes",
+		],
+		{ onTimeout: "return" },
+	);
+	if (!refs.ok) return "unverified" as const;
+	const rows = refs.out.split("\n").map((line) => line.split("\t"));
+	const local = rows.find(([ref]) => ref === localRef);
+	if (!local?.[3]) return "unverified" as const;
+	if (local[1]) return "published" as const;
+	const remote = git(
+		workspace.worktreePath,
+		["config", "--get", "--default", "", `branch.${workspace.branch}.remote`],
+		{ onTimeout: "return" },
+	);
+	if (!remote.ok) return "unverified" as const;
+	if (remote.out) {
+		const merge = git(
+			workspace.worktreePath,
+			["config", "--get", "--default", "", `branch.${workspace.branch}.merge`],
+			{ onTimeout: "return" },
+		);
+		if (!merge.ok) return "unverified" as const;
+		if (merge.out) return "published" as const;
+	}
+	const remotes = git(workspace.worktreePath, ["remote"], { onTimeout: "return" });
+	if (!remotes.ok) return "unverified" as const;
+	const remoteNames = remotes.out.split("\n").filter(Boolean);
+	const publishedRefs = new Set(
+		remoteNames.map((remote) => remoteTrackingRef(`${remote}/${workspace.branch}`, remoteNames)),
+	);
+	for (const [ref, _upstream, symref, oid] of rows) {
+		if (!ref || symref || !publishedRefs.has(ref)) continue;
+		if (!oid) return "unverified" as const;
+		if (oid === local[3]) return "published" as const;
+		const contained = historyContains(workspace.worktreePath, local[3], oid);
+		if (contained === null) return "unverified" as const;
+		if (contained) return "published" as const;
+	}
 	return undefined;
+}
+
+function historyContains(worktreePath: string, tip: string, commit: string): boolean | null {
+	const promisors = git(
+		worktreePath,
+		["config", "--get-regexp", "^(extensions\\.partialclone|remote\\..*\\.promisor)$"],
+		{ onTimeout: "return" },
+	);
+	if (!promisors.ok && (promisors.err || promisors.failure)) return null;
+	const noLazyFetch = promisors.ok && promisors.out ? ["--no-lazy-fetch"] : [];
+	const unseen = git(
+		worktreePath,
+		[...noLazyFetch, "rev-list", "--max-count=1", commit, "--not", tip, "--"],
+		{ onTimeout: "return" },
+	);
+	return unseen.ok ? !unseen.out : null;
 }
 
 export function renameWorkspace(
@@ -522,7 +607,8 @@ export function renameWorkspace(
 	const movable = requested !== undefined && branchMoveOwed(ws, opts.by);
 	const branchKept = movable ? keptBranchReason(ws, live) : undefined;
 	const wanted = movable && !branchKept ? branchSlug(requested) : "";
-	const branch = !wanted || wanted === ws.branch ? ws.branch : uniqueBranch(project, wanted);
+	const branch =
+		!wanted || wanted === ws.branch ? ws.branch : uniqueBranch(wanted, nameTakenFor(project));
 	const branchChanged = branch !== ws.branch;
 	if (branchChanged) {
 		const moved = git(project.path, ["branch", "-m", ws.branch, branch], { timeoutMs: null });
@@ -549,7 +635,7 @@ export function renameWorkspace(
 	if (branchChanged) delete target.review;
 	target.branch = branch;
 	target.renamed = true;
-	if (branchKept && opts.by) target.branchNamePending = opts.by;
+	if (branchKept && branchKept !== "published" && opts.by) target.branchNamePending = opts.by;
 	else delete target.branchNamePending;
 	saveWorkspaces(all);
 	emit({ kind: "updated", workspace: target });

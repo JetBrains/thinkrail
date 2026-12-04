@@ -4,7 +4,7 @@ type: architecture-design
 status: draft
 title: Pi compatibility — host adaptations and upgrade removal gates
 parent: architecture
-references: [submodule-server-agent, submodule-server-agent-mcp, submodule-server-extensions-installed, module-artifact-tests, submodule-server-history, submodule-server-templates, module-cli, module-desktop, submodule-web-chat, module-pi-subagents, module-pi-background-commands, module-pi-delegation, module-pi-session-insights]
+references: [submodule-server-agent, submodule-server-agent-mcp, submodule-server-authoring, submodule-server-extensions-installed, module-artifact-tests, submodule-server-history, submodule-server-templates, module-cli, module-desktop, submodule-web-chat, module-pi-subagents, module-pi-background-commands, module-pi-delegation, module-pi-session-insights]
 tags: [pi, compatibility]
 ---
 
@@ -307,6 +307,15 @@ restart and toggle-reload regressions on upgrades.
   and the image-resize override bridge resources a single-file artifact cannot discover or load.
   Replace each only when pi supplies an equivalent artifact seam; run `check:seams` and the relevant
   binary/desktop artifact probes, including extension value imports and images.
+- **Outgoing image count** — [[submodule-server-agent]], `imageGuard.ts`. Pi 1.6 exposes
+  `inputLimits.images.maxPerRequest` in the public model and accepts it in `models.json`, but the
+  request path does not enforce it. The context hook retains the newest images within that declared
+  count (trimmed in steps that keep the cached prefix stable), with a conservative 100-image fallback
+  only for Anthropic-family models without valid count metadata. It changes outgoing context, never stored messages. **Removal gate:** pi applies equivalent
+  request-wide count limits before every call (including retry/continuation), preserves newer images
+  and all text, and leaves durable history intact. Run `imageGuard.test.ts` and the real-session
+  `imageGuardSession.test.ts` probe against the installed SDK; remove the host count pass only when
+  those properties hold without it. Provider-specific byte and dimension rules are a separate gate.
 - **Runtime extension descriptor shim** — [[submodule-server-extensions-installed]], `installed/loader.ts`.
   An installed ThinkRail extension's server entry must import the host's single pi and typebox in every
   launcher, but pi exports no "load a module with extension resolution" API. The host writes a shim that
@@ -396,6 +405,26 @@ restart and toggle-reload regressions on upgrades.
   `SessionManager.list`/`listAll` parse every file they list.
   Prefer public discovery/parsing APIs when they meet those needs; retain parity coverage in history,
   template and composer tests until then.
+- **Repeat hint: context files, skill roots and template syntax** — [[submodule-server-authoring]],
+  [[submodule-server-history]]. Three pi-private rules are mirrored. `authoring.ts` copies
+  `loadContextFileFromDir`'s candidate order (`AGENTS.override.md`, `AGENTS.md`, `AGENTS.MD`, `CLAUDE.md`,
+  `CLAUDE.MD`) to choose the file `rule.append` writes, and copies the auto-discovered skill roots of
+  `DefaultPackageManager` (`~/.agents/skills` via `HOME`, `<agentDir>/skills`, `<cwd>/.agents/skills`,
+  `<cwd>/.pi/skills`) for `skill.create` and the covered check. `history/repeats.ts`
+  `holdsPiArgumentSyntax` is a superset of `substituteArgs`' placeholder pattern
+  (`core/prompt-templates.js`), so a hint never offers a template that pi would expand. **Removal gate:**
+  pi exporting a context-file resolver, the skill-root list and an argument-syntax predicate from the
+  package root. On upgrades run `authoring/piParity.test.ts`. It compares the rule target with
+  `loadProjectContextFiles`, the skill roots with `DefaultPackageManager.resolve()`, and the predicate
+  with dist `substituteArgs`.
+- **Disk session state cache** — [[submodule-server-agent]], `diskSessionCache.ts` and
+  `sessionState.ts`. Pi 1.6.1's public `SessionManager.open` still reads and parses the whole transcript;
+  repeated state reads retain only a bounded, file-stamped projection of the branch facts ThinkRail's
+  state derivation uses. Pi's own listing and the host's strict preflight remain authoritative. Remove
+  this cache when pi offers a cached/indexed read API that supplies the branch facts without reopening
+  unchanged files. On upgrades run `diskSessionCache.test.ts`, both full-branch and projected cases in
+  `sessionState.test.ts`, and the manager's disk-cache/strict-listing regressions; no model context or
+  session file is rewritten from the cached projection.
 - **Context edits on summarized display turns** — [[submodule-server-history]], `displayTranscript.ts`
   (`projectContextEntry`). The display projection puts the turns the latest compaction summarized back
   in front of its marker, and they must carry the branch's latest `context_edit` the way pi projects kept

@@ -15,6 +15,7 @@ import { type ReactNode, useMemo } from "react";
 import { Markdown } from "../chat/Markdown";
 import { cssColorToHex, usePhoneViewport } from "../lib";
 import { CODE_LANGUAGES, codeLanguageId } from "../lib/codeLanguages";
+import { FileHostActions } from "../panels/FileHostActions";
 import { OpenInBrowserButton } from "../panels/OpenInBrowserButton";
 import { openFileComparisonInTab, openFileInTab } from "../panels/openTabs";
 import { resourceBytesUrl } from "../panels/resourcePane";
@@ -73,6 +74,7 @@ const HOST: ResourceHost = {
 	FileReview,
 	ReviewSend,
 	OpenInBrowser: OpenInBrowserButton,
+	FileActions: FileHostActions,
 };
 
 function cappedBytesUrl(workspaceId: string, path: string, oid?: string | null): string {
@@ -113,6 +115,8 @@ export const PALETTE_PREVIEW_HOST: ResourceHost = {
 export function AppResourceHost({ children }: { children: ReactNode }) {
 	const fileLineWidth = useAppStore((state) => state.fileLineWidth);
 	const fileLineWidthBounded = useAppStore((state) => state.fileLineWidthBounded);
+	const diffWrapLines = useAppStore((state) => state.diffWrapLines);
+	const setDiffWrapLines = useAppStore((state) => state.setDiffWrapLines);
 	const markdownOutlineVisible = useAppStore((state) => state.markdownOutlineVisible);
 	const markdownOutlineSide = useAppStore((state) => state.markdownOutlineSide);
 	const setMarkdownOutlineVisible = useAppStore((state) => state.setMarkdownOutlineVisible);
@@ -121,6 +125,8 @@ export function AppResourceHost({ children }: { children: ReactNode }) {
 		() => ({
 			fileLineWidth,
 			fileLineWidthBounded,
+			diffWrapLines,
+			setDiffWrapLines,
 			markdownOutlineVisible,
 			setMarkdownOutlineVisible,
 			markdownOutlineSide,
@@ -128,6 +134,8 @@ export function AppResourceHost({ children }: { children: ReactNode }) {
 		[
 			fileLineWidth,
 			fileLineWidthBounded,
+			diffWrapLines,
+			setDiffWrapLines,
 			markdownOutlineVisible,
 			setMarkdownOutlineVisible,
 			markdownOutlineSide,

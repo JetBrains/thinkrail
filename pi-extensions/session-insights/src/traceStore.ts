@@ -227,31 +227,41 @@ export class TraceStore {
 	}
 
 	async search(file: string, query: string, maxIds: number): Promise<TraceSearch | null> {
+		const { signal } = this;
+		if (signal?.aborted) return null;
 		const cached = await this.load(file);
-		if (!cached) return null;
+		if (!cached || signal?.aborted) return null;
 		const needle = query.toLowerCase();
 		const trace = cached.trace;
 		const hits = new Set<string>();
 		for (const event of trace.events)
 			if (labelTexts(event).some((text) => text.toLowerCase().includes(needle))) hits.add(event.id);
 		const matches = (text: string) => text.toLowerCase().includes(needle);
-		await scanFile(
-			file,
-			0,
-			cached.size,
-			(entry) => {
-				if (!isRecord(entry)) return;
-				const ref = typeof entry.id === "string" ? trace.entries.get(entry.id) : undefined;
-				if (!ref) return;
-				const { text, calls } = searchableTexts(entry);
-				if (text.some(matches)) hits.add(ref.event);
-				calls.forEach((args, index) => {
-					const call = ref.calls?.[index];
-					if (call && matches(args)) hits.add(call);
-				});
-			},
-			sliceYielder(this.sliceMs),
-		);
+		const matchEntry = (entry: unknown) => {
+			if (!isRecord(entry)) return;
+			const ref = typeof entry.id === "string" ? trace.entries.get(entry.id) : undefined;
+			if (!ref) return;
+			const { text, calls } = searchableTexts(entry);
+			if (text.some(matches)) hits.add(ref.event);
+			calls.forEach((args, index) => {
+				const call = ref.calls?.[index];
+				if (call && matches(args)) hits.add(call);
+			});
+		};
+		try {
+			const { tail } = await scanFile(
+				file,
+				0,
+				cached.size,
+				matchEntry,
+				sliceYielder(this.sliceMs, undefined, signal),
+			);
+			if (signal?.aborted) return null;
+			if (tail) matchEntry(tail.entry);
+		} catch (error) {
+			if (signal?.aborted) return null;
+			throw error;
+		}
 		const ids = trace.events.filter((event) => hits.has(event.id)).map((event) => event.id);
 		return { trace, ids: ids.slice(0, maxIds), truncated: ids.length > maxIds };
 	}

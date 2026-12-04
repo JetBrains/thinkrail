@@ -72,7 +72,7 @@ export function StatsTable<R>({
 										active ? (sort?.direction === 1 ? "ascending" : "descending") : undefined
 									}
 									className={cn(
-										"whitespace-nowrap px-8 py-2 tr-text-caption text-text-subtle",
+										"whitespace-nowrap px-8 py-2 tr-text-metadata text-text-subtle",
 										item.numeric ? "text-right" : "text-left",
 									)}
 								>

@@ -1,29 +1,18 @@
-import type { Workspace } from "@thinkrail/contracts";
 import { type Translator, t as translate, useT } from "@thinkrail/locales/react";
 import { useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
+import { badgedName, CountBadge } from "../components/CountBadge";
 import type { RegisteredPanel } from "../extensions";
+import { type ActionBadge, type ChatAction, type ChatActionTarget, chatDisplayName } from "../lib";
 import {
-	type ChatAction,
-	type ChatActionTarget,
-	chatDisplayName,
-	layoutResourceIdentity,
-} from "../lib";
-import { openChatInTab } from "../panels/openChat";
-import {
-	chatPaneViewKey,
-	selectChatAttended,
 	selectChatFirstPrompt,
-	selectChatPane,
-	selectChatPlacedInCenter,
 	selectContextRepoProject,
 	selectKnownChatTitle,
-	selectPanelViewState,
 	selectPersistedChatTabs,
 	selectWorkspaceById,
 	useAppStore,
 } from "../store";
-import { hideAllPanels } from "./chordActions";
+import { chatActionId, selectRailBadgeProject, usePanelBadge } from "./extensionBadges";
 import {
 	openExtensionPanel,
 	openExtensionPanelHere,
@@ -33,32 +22,29 @@ import { useKeybindingKeys } from "./keybindingState";
 import {
 	AuxiliaryRailActionButton,
 	type AuxiliaryRailControlProps,
-	type AuxiliaryRailFooterItem,
+	type AuxiliaryRailItem,
 	type ChatTabActions,
 } from "./layout";
 import { renderShortcutsRailButton } from "./ShortcutsDialog";
 
-function openChatPanelTab(
-	panel: RegisteredPanel,
-	target: ChatActionTarget,
-	chat: Workspace,
-	params: Readonly<Record<string, string>>,
-	viewState?: unknown,
-): void {
+/** A chat action opens its panel's tab: named after the chat, or with an intent under the panel's own title. */
+export function openExtensionPanelForChat(panel: RegisteredPanel, target: ChatActionTarget): void {
+	const action = panel.declaration.chatAction;
 	const state = useAppStore.getState();
+	const chat = selectWorkspaceById(state, target.workspaceId);
+	if (!action || !chat) return;
+	const chatTarget = {
+		projectId: chat.projectId,
+		workspaceId: target.workspaceId,
+		sessionId: target.sessionId,
+	};
+	const params = action.params(chatTarget);
+	const intent = action.intent?.(chatTarget);
 	const host = state.activeWorkspaceId ?? chat.id;
 	if (!state.activeWorkspaceId) state.activateWorkspace(chat);
-	if (viewState !== undefined) {
-		state.transferPanelViewState(
-			host,
-			layoutResourceIdentity({
-				kind: "extension",
-				extension: panel.extension,
-				panel: panel.panel,
-				params,
-			}),
-			viewState,
-		);
+	if (intent !== undefined) {
+		openExtensionPanel(host, panel, params, "", intent);
+		return;
 	}
 	const title = chatDisplayName(
 		translate,
@@ -68,82 +54,20 @@ function openChatPanelTab(
 	openExtensionPanel(host, panel, params, title);
 }
 
-function openBesideChat(
-	panel: RegisteredPanel,
-	{ workspaceId, sessionId }: ChatActionTarget,
-	params: Readonly<Record<string, string>>,
-): void {
-	const state = useAppStore.getState();
-	if (!selectChatAttended(state, workspaceId, sessionId, { ignoreHistory: true })) {
-		void openChatInTab(workspaceId, sessionId);
-	}
-	const current = selectChatPane(state, workspaceId, sessionId);
-	if (current?.open && current.extension === panel.extension && current.panel === panel.panel) {
-		return;
-	}
-	state.openChatPane(workspaceId, sessionId, {
-		extension: panel.extension,
-		panel: panel.panel,
-		params,
-	});
-	if (panel.declaration.wide) hideAllPanels(workspaceId);
-}
-
-/** A chat panel opens beside its chat when that chat has a tab in the active workspace's center, else in a tab. */
-export function openExtensionPanelForChat(panel: RegisteredPanel, target: ChatActionTarget): void {
-	const action = panel.declaration.chatAction;
-	const state = useAppStore.getState();
-	const chat = selectWorkspaceById(state, target.workspaceId);
-	if (!action || !chat) return;
-	const params = action.params({
-		projectId: chat.projectId,
-		workspaceId: target.workspaceId,
-		sessionId: target.sessionId,
-	});
-	if (
-		panel.declaration.chatPane &&
-		selectChatPlacedInCenter(state, target.workspaceId, target.sessionId)
-	) {
-		openBesideChat(panel, target, params);
-		return;
-	}
-	openChatPanelTab(panel, target, chat, params);
-}
-
-/** Moves the chat's pane, with the view state it last saved, to its own center tab and closes the pane. */
-export function moveChatPaneToTab(panel: RegisteredPanel, target: ChatActionTarget): void {
-	const state = useAppStore.getState();
-	const pane = selectChatPane(state, target.workspaceId, target.sessionId);
-	const chat = selectWorkspaceById(state, target.workspaceId);
-	if (!pane || !chat || pane.extension !== panel.extension || pane.panel !== panel.panel) return;
-	const viewState = selectPanelViewState(
-		state,
-		target.workspaceId,
-		chatPaneViewKey(target.sessionId, panel.extension, panel.panel),
-	);
-	openChatPanelTab(panel, target, chat, pane.params, viewState);
-	useAppStore.getState().closeChatPane(target.workspaceId, target.sessionId);
-}
-
 export function chatActionsOf(t: Translator, panels: readonly RegisteredPanel[]): ChatAction[] {
 	return panels.flatMap((panel) => {
-		const { chatAction, chatPane, title, icon } = panel.declaration;
+		const { chatAction, title, icon } = panel.declaration;
 		if (!chatAction) return [];
 		return [
 			{
-				id: chatPanelActionId(panel),
+				id: chatActionId(panel),
 				label: t(chatAction.label ?? title),
 				menuLabel: t(chatAction.menuLabel),
 				icon,
 				run: (target: ChatActionTarget) => openExtensionPanelForChat(panel, target),
-				...(chatPane ? { pane: true as const } : {}),
 			},
 		];
 	});
-}
-
-export function chatPanelActionId(panel: Pick<RegisteredPanel, "extension" | "panel">): string {
-	return `${panel.extension}.${panel.panel}`;
 }
 
 export function useChatActions(): readonly ChatAction[] {
@@ -172,12 +96,14 @@ export function useChatTabActions(
 	}, [actions, sessions, workspaceId]);
 }
 
-function ExtensionRailButton({
+export function ExtensionRailAction({
 	panel,
 	control,
+	badge,
 }: {
 	panel: RegisteredPanel;
 	control: AuxiliaryRailControlProps;
+	badge: ActionBadge | undefined;
 }) {
 	const t = useT();
 	const { rail, title, icon } = panel.declaration;
@@ -186,29 +112,44 @@ function ExtensionRailButton({
 		<AuxiliaryRailActionButton
 			region="left"
 			icon={icon}
-			label={t(rail?.label ?? title)}
+			label={badgedName(t, t(rail?.label ?? title), badge)}
 			shortcut={rail?.command ? shortcut : undefined}
 			testId={`extension-rail-${panel.extension}-${panel.panel}`}
 			control={control}
+			badge={badge ? <CountBadge badge={badge} testId="extension-rail-badge" /> : undefined}
 			onClick={() => openExtensionPanelHere(panel)}
 		/>
 	);
 }
 
-const SHORTCUTS_FOOTER: AuxiliaryRailFooterItem = {
+function ExtensionRailButton({
+	panel,
+	control,
+}: {
+	panel: RegisteredPanel;
+	control: AuxiliaryRailControlProps;
+}) {
+	const projectId = useAppStore(selectRailBadgeProject);
+	const badge = usePanelBadge(panel, projectId);
+	return <ExtensionRailAction panel={panel} control={control} badge={badge} />;
+}
+
+const SHORTCUTS_FOOTER: AuxiliaryRailItem = {
 	key: "shortcuts",
 	render: renderShortcutsRailButton,
 };
 
-export function railFooterItems(
+/** The extension panels' icons after the tools, then the keyboard icon in the footer. */
+export function leftRailItems(
 	panels: readonly RegisteredPanel[],
 	placeable: boolean,
-): AuxiliaryRailFooterItem[] {
+): AuxiliaryRailItem[] {
 	const railed = placeable ? panels.filter((panel) => panel.declaration.rail !== undefined) : [];
 	return [
 		...railed.map(
-			(panel): AuxiliaryRailFooterItem => ({
+			(panel): AuxiliaryRailItem => ({
 				key: `extension:${panel.extension}.${panel.panel}`,
+				placement: "top",
 				render: (control) => <ExtensionRailButton panel={panel} control={control} />,
 			}),
 		),
@@ -216,10 +157,10 @@ export function railFooterItems(
 	];
 }
 
-export function useLeftRailFooter(): readonly AuxiliaryRailFooterItem[] {
+export function useLeftRailItems(): readonly AuxiliaryRailItem[] {
 	const panels = useOpenableExtensionPanels();
 	const placeable = useAppStore(
 		(state) => state.activeWorkspaceId !== null || selectContextRepoProject(state) !== null,
 	);
-	return useMemo(() => railFooterItems(panels, placeable), [panels, placeable]);
+	return useMemo(() => leftRailItems(panels, placeable), [panels, placeable]);
 }

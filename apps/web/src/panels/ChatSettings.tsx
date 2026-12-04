@@ -3,9 +3,11 @@ import {
 	DEFAULT_CONFIG,
 	QUESTION_PANEL_HEIGHT_PERCENT,
 	QUESTION_PANEL_PROTOCOL_VERSION,
+	REPEAT_HINT_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
+import { Switch } from "@thinkrail/ui/switch";
 import { type ChatMessageOrder, DEFAULT_CHAT_MESSAGE_ORDER } from "@/chat/chatPreferences";
 import {
 	SettingsChoice,
@@ -13,11 +15,12 @@ import {
 	SettingsGroup,
 	SettingsNumberField,
 	SettingsPage,
+	type SettingsReset,
 	SettingsRow,
 } from "@/settingsKit";
 import { useAppStore } from "@/store";
 import { saveSettings } from "./saveSettings";
-import { isClientPreferenceDefault, isConfigDefault } from "./settingDefaults";
+import { isClientPreferenceDefault, isConfigDefault, useConfigReset } from "./settingDefaults";
 import { SETTING, settingProps } from "./settingsCatalog";
 
 type OptionSpec<T extends string> = SettingsChoiceOption<T> & { label: MessageKey };
@@ -82,6 +85,13 @@ export interface ChatPageProps {
 	onMessageOrder: (order: ChatMessageOrder) => void;
 	onGrowthLimit: (limit: ComposerGrowthLimit) => void;
 	onPanelHeight: (height: number) => Promise<boolean>;
+	repeatHints?: RepeatHintsControl | undefined;
+}
+
+export interface RepeatHintsControl {
+	enabled: boolean;
+	onChange: (enabled: boolean) => void;
+	reset: SettingsReset;
 }
 
 export function ChatPage({
@@ -92,6 +102,7 @@ export function ChatPage({
 	onMessageOrder,
 	onGrowthLimit,
 	onPanelHeight,
+	repeatHints,
 }: ChatPageProps) {
 	const t = useT();
 	return (
@@ -143,6 +154,24 @@ export function ChatPage({
 					value={panelHeight}
 					onCommit={onPanelHeight}
 				/>
+				{repeatHints &&
+				protocolVersion !== null &&
+				protocolVersion >= REPEAT_HINT_PROTOCOL_VERSION ? (
+					<SettingsRow
+						{...settingProps(t, SETTING.repeatHints)}
+						testId="repeat-hints-row"
+						control={
+							<Switch
+								checked={repeatHints.enabled}
+								label={t("settings.chat.repeatHints")}
+								testId="repeat-hints-toggle"
+								tabIndex={0}
+								onCheckedChange={repeatHints.onChange}
+							/>
+						}
+						reset={repeatHints.reset}
+					/>
+				) : null}
 			</SettingsGroup>
 		</SettingsPage>
 	);
@@ -155,6 +184,8 @@ export function ChatSettings() {
 	const panelHeight = useAppStore((state) => state.questionPanelHeight);
 	const protocolVersion = useAppStore((state) => state.protocolVersion);
 	const setChatMessageOrder = useAppStore((state) => state.setChatMessageOrder);
+	const repeatHints = useAppStore((state) => state.repeatHints);
+	const repeatHintsReset = useConfigReset("repeatHints", "settings.chat.repeatHintsFailed");
 
 	return (
 		<ChatPage
@@ -172,6 +203,12 @@ export function ChatSettings() {
 			onPanelHeight={(questionPanelHeight) =>
 				saveSettings({ questionPanelHeight }, t("settings.chat.questionPanelHeightFailed"))
 			}
+			repeatHints={{
+				enabled: repeatHints,
+				onChange: (enabled) =>
+					void saveSettings({ repeatHints: enabled }, t("settings.chat.repeatHintsFailed")),
+				reset: repeatHintsReset,
+			}}
 		/>
 	);
 }

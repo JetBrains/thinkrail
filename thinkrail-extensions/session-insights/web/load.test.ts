@@ -7,28 +7,26 @@ import {
 	listFailure,
 	listScope,
 	loadSessions,
-	openAnalysis,
 	openSession,
 } from "./load";
 
 function fakeHost(answer: (method: string, params: unknown) => Promise<unknown>) {
 	const queries: { method: string; params: unknown; signal: AbortSignal | undefined }[] = [];
 	const opened: PanelChatTarget[] = [];
-	const panels: { panel: string; params: unknown; title: string | undefined }[] = [];
 	const host: PanelHost = {
 		query: (method, params, signal) => {
 			queries.push({ method, params, signal });
 			return answer(method, params);
 		},
 		openChat: (target) => opened.push(target),
-		openPanel: (panel, params, title) => panels.push({ panel, params, title }),
+		openPanel: () => {},
 		renderToolCall: () => null,
 		openFile: () => {},
 		scope: { workspaceId: "w1", projectId: "p1" },
 		hostProtocol: 130,
-		hostApiVersion: 11,
+		hostApiVersion: 12,
 	};
-	return { host, queries, opened, panels };
+	return { host, queries, opened };
 }
 
 describe("loadSessions", () => {
@@ -114,18 +112,4 @@ describe("opening a session", () => {
 		}
 		expect(fake.opened).toEqual([]);
 	});
-});
-
-test("the analysis opens as the session panel, one tab per session, named after it", () => {
-	const fake = fakeHost(async () => null);
-	openAnalysis(fake.host, sessionRow("s1"), "Fix the login flow");
-	openAnalysis(
-		fake.host,
-		sessionRow("gone", { workspaceState: "removed", workspaceId: null }),
-		"Old",
-	);
-	expect(fake.panels).toEqual([
-		{ panel: "session", params: { sessionId: "s1" }, title: "Fix the login flow" },
-		{ panel: "session", params: { sessionId: "gone" }, title: "Old" },
-	]);
 });

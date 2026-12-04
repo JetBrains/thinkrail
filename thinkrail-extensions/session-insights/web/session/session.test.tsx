@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { PanelChatAnchor, PanelHost } from "@thinkrail/extension-api/web";
+import type { PanelHost } from "@thinkrail/extension-api/web";
 import type { MessageKey } from "@thinkrail/locales";
 import { currentTranslator } from "@thinkrail/locales/react";
 import type { SessionOverview } from "@thinkrail/pi-session-insights/core";
@@ -10,22 +10,21 @@ import { DetailsSplit, stacksDetails } from "../DetailsSplit";
 import { DetailsContext, type DetailsHost } from "../details/context";
 import { DetailsPanel } from "../details/DetailsPanel";
 import { figure, listResult, SOURCES, START, sessionRow, tokenTotals } from "../fixtures.test";
-import {
-	followSessionFocus,
-	pendingSessionFocus,
-	requestSessionFocus,
-	settleSessionFocus,
-} from "../focus";
-import { pendingListView, settleListView } from "../listIntent";
+import { findingsScope, type HubLinks } from "../hub/intents";
 import type { OverviewLink } from "../overview/OverviewView";
 import { sampleEvents } from "../trace/events.test";
 import { TraceModel } from "../trace/model";
 import { TraceExplorer } from "../trace/TraceExplorer";
-import { guessedWidth } from "../width";
 import { compareWith, pickerRows, pickerStatus, pickerStep, stillIndexing } from "./ComparePicker";
-import { Header, headerFigures, headerLayout, paneActions } from "./Header";
-import { initialNavigation, moved, openFindings, routeOverviewLink } from "./navigation";
-import SessionPanel, { CostContextSection, ModeSwitch, showEventInChat } from "./SessionPanel";
+import { Header, headerFigures, headerLayout } from "./Header";
+import {
+	initialNavigation,
+	moved,
+	requested,
+	requestedView,
+	routeOverviewLink,
+} from "./navigation";
+import SessionPanel, { CostContextSection, ModeSwitch, SessionView } from "./SessionPanel";
 import {
 	INITIAL_VIEW,
 	MAX_FOLDS,
@@ -36,6 +35,7 @@ import {
 
 const t = currentTranslator();
 const noop = () => {};
+const LINKS: HubLinks = { session: noop, compare: noop, project: noop };
 const html = (node: ReactNode) => renderToStaticMarkup(<TooltipProvider>{node}</TooltipProvider>);
 
 function host(overrides: Partial<PanelHost> = {}, seen: unknown[] = []): PanelHost {
@@ -50,7 +50,7 @@ function host(overrides: Partial<PanelHost> = {}, seen: unknown[] = []): PanelHo
 		openFile: noop,
 		scope: { workspaceId: "w1", projectId: "p1" },
 		hostProtocol: 130,
-		hostApiVersion: 11,
+		hostApiVersion: 12,
 		...overrides,
 	};
 }
@@ -81,13 +81,6 @@ const LABELS = {
 
 const TARGET = { turns: [], defaultTurn: null, selectedEvent: null };
 
-const PANE: Partial<PanelHost> = {
-	placement: "chatPane",
-	showInChat: noop,
-	openAsTab: noop,
-	closePane: noop,
-};
-
 function header(overrides: Partial<PanelHost> = {}) {
 	return html(
 		<Header
@@ -96,7 +89,7 @@ function header(overrides: Partial<PanelHost> = {}) {
 			sources={SOURCES}
 			labels={LABELS}
 			exportTarget={TARGET}
-			beforeLeave={noop}
+			links={LINKS}
 		/>,
 	);
 }
@@ -131,7 +124,6 @@ describe("the one-line header", () => {
 		for (const action of ["compare-with", "session-labels", "export", "session-open-chat"])
 			expect(markup).toContain(`data-testid="session-insights-${action}"`);
 		expect(markup).not.toContain('data-testid="session-insights-header-more"');
-		expect(markup).not.toContain('data-testid="session-insights-open-as-tab"');
 	});
 
 	test("every figure chip keeps its provenance for the tooltip", () => {
@@ -174,54 +166,9 @@ describe("the one-line header", () => {
 			"wall",
 		]);
 		expect(headerLayout(900)).toMatchObject({ crumb: true, actions: true });
-		const pane = headerLayout(500);
-		expect(pane).toMatchObject({ crumb: false, actions: false, labels: 1 });
-		expect(pane.hidden.has("cost")).toBe(false);
-	});
-
-	test("in a chat pane: title, one label, note and cost stay; the rest is behind ⋯; ⤢ and × end the row", () => {
-		const markup = header(PANE);
-		expect(markup).toContain('data-layout="narrow"');
-		expect(markup.match(/data-testid="session-insights-session-label"/g)).toHaveLength(1);
-		expect(markup).toContain(">+3<");
-		expect(markup).toContain('data-testid="session-insights-session-note"');
-		expect(markup).toContain('data-testid="session-insights-session-cost"');
-		for (const chip of ["start", "wall", "active", "tokens", "outcome", "models"])
-			expect(markup).not.toContain(`data-testid="session-insights-session-${chip}"`);
-		expect(markup).not.toContain("habit-tracker › main");
-		expect(markup).toContain('data-testid="session-insights-header-more"');
-		expect(markup).not.toContain('data-testid="session-insights-compare-with"');
-		expect(markup).not.toContain('data-testid="session-insights-session-open-chat"');
-		expect(markup).toMatch(
-			/data-testid="session-insights-open-as-tab".*data-testid="session-insights-close-pane"/,
-		);
-		expect(markup).toContain('aria-label="Open as tab"');
-		expect(markup).toContain('aria-label="Close the analysis"');
-	});
-
-	test("the pane's controls save the view first, then move it to a tab or close it", () => {
-		const calls: string[] = [];
-		const pane = paneActions(
-			host({
-				openAsTab: () => calls.push("openAsTab"),
-				closePane: () => calls.push("closePane"),
-			}),
-			() => calls.push("save"),
-		);
-		pane?.openAsTab?.();
-		pane?.close?.();
-		expect(calls).toEqual(["save", "openAsTab", "save", "closePane"]);
-	});
-
-	test("the pane's controls follow the host's members, not its placement", () => {
-		expect(paneActions(host({ closePane: noop }), noop)).toMatchObject({ openAsTab: null });
-		expect(paneActions(host({ showInChat: noop }), noop)).toEqual({ openAsTab: null, close: null });
-		expect(paneActions(host({ placement: "chatPane" }), noop)).toBeNull();
-		expect(paneActions(host(), noop)).toBeNull();
-		const closeOnly = header({ placement: "chatPane", closePane: noop });
-		expect(closeOnly).toContain('data-testid="session-insights-close-pane"');
-		expect(closeOnly).not.toContain('data-testid="session-insights-open-as-tab"');
-		expect(closeOnly).not.toContain('data-testid="session-insights-session-open-chat"');
+		const narrow = headerLayout(500);
+		expect(narrow).toMatchObject({ crumb: false, actions: false, labels: 1 });
+		expect(narrow.hidden.has("cost")).toBe(false);
 	});
 });
 
@@ -287,15 +234,20 @@ describe("compare with…", () => {
 		expect(pickerStep("ArrowDown", 0, 0)).toBeNull();
 	});
 
-	test("picking B opens the comparison the list opens, titled A ↔ B", () => {
+	test("picking B opens the comparison the list's ticks open, this session as A", () => {
 		const opened: unknown[] = [];
 		compareWith(
-			host({ openPanel: (...args) => opened.push(args) }),
+			{ ...LINKS, compare: (...args) => opened.push(args) },
 			t,
 			{ sessionId: "s1", name: "Current" },
 			rows[2] ?? sessionRow("x"),
 		);
-		expect(opened).toEqual([["compare", { a: "s1", b: "new" }, "Current ↔ “Fix the login form”"]]);
+		expect(opened).toEqual([
+			[
+				{ sessionId: "s1", name: "Current" },
+				{ sessionId: "new", name: "“Fix the login form”" },
+			],
+		]);
 	});
 });
 
@@ -313,7 +265,7 @@ describe("the sections", () => {
 		expect(markup).toContain(">Cost &amp; context<");
 	});
 
-	test("a tab brought back shows the section it was left on; a pending focus wins over it", () => {
+	test("a tab brought back shows the section it was left on", () => {
 		const restored = html(
 			<SessionPanel
 				host={host({ viewState: { section: "files" } })}
@@ -323,40 +275,56 @@ describe("the sections", () => {
 		expect(restored).toMatch(
 			/aria-selected="true"[^>]*data-testid="session-insights-section-files"/,
 		);
-		requestSessionFocus("s3", "x1");
-		const focused = html(
-			<SessionPanel
-				host={host({ viewState: { section: "files" } })}
-				params={{ sessionId: "s3" }}
-			/>,
-		);
-		settleSessionFocus("s3", "x1");
-		expect(focused).toMatch(
-			/aria-selected="true"[^>]*data-testid="session-insights-section-trace"/,
-		);
 	});
 
-	test("a chat pane leaves a focus request to the tab it opens: it neither opens on it nor takes it", () => {
-		requestSessionFocus("s4", "x1");
-		const pane = html(
-			<SessionPanel
-				host={host({ placement: "chatPane", viewState: { section: "files" } })}
-				params={{ sessionId: "s4" }}
-			/>,
+	test("in the hub the view has no tab strip; a jump asked as it mounts wins over the saved section", () => {
+		const view = (request: Parameters<typeof SessionView>[0]["request"]) =>
+			html(
+				<SessionView
+					host={host()}
+					sessionId="s3"
+					initial={{ ...INITIAL_VIEW, section: "files" }}
+					onSave={noop}
+					request={request}
+					links={LINKS}
+					tabs={false}
+				/>,
+			);
+		const saved = view(null);
+		expect(saved).not.toContain('role="tablist"');
+		expect(saved).toMatch(
+			/<section aria-label="Files" data-testid="session-insights-section-body" data-section="files"/,
 		);
-		expect(pane).toMatch(/aria-selected="true"[^>]*data-testid="session-insights-section-files"/);
-		expect(pendingSessionFocus("s4")).toBe("x1");
-		const heard: string[] = [];
-		const stop = followSessionFocus("s4", (eventId) => heard.push(eventId));
-		expect(pendingSessionFocus("s4")).toBeNull();
-		requestSessionFocus("s4", "x2");
-		requestSessionFocus("s5", "y1");
-		stop();
-		requestSessionFocus("s4", "x3");
-		expect(heard).toEqual(["x2"]);
-		expect(pendingSessionFocus("s4")).toBe("x3");
-		settleSessionFocus("s4", "x3");
-		settleSessionFocus("s5", "y1");
+		expect(view({ seq: 1, eventId: "x1" })).toContain('data-section="trace"');
+		expect(view({ seq: 1, section: "errors" })).toContain('data-section="errors"');
+	});
+
+	test("a jump opens the trace's tree at its event, or selects it in the section it names", () => {
+		const start = initialNavigation(INITIAL_VIEW, null);
+		expect(requested(start, {})).toBe(start);
+		expect(requested(start, { eventId: "e1" })).toMatchObject({
+			section: "trace",
+			mode: "tree",
+			selectedId: "e1",
+			jump: 1,
+			reveal: true,
+		});
+		expect(requested(start, { section: "cost", eventId: "e2" })).toMatchObject({
+			section: "cost",
+			selectedId: "e2",
+			jump: 0,
+			reveal: false,
+		});
+		expect([...requested(start, { section: "files" }).seen]).toEqual(["files"]);
+		const left = { ...INITIAL_VIEW, section: "files" as const, mode: "timeline" as const };
+		expect(requestedView(left, { eventId: "e1" })).toEqual({
+			...left,
+			section: "trace",
+			mode: "tree",
+			selectedId: "e1",
+		});
+		expect(requestedView(left, { section: "errors" })).toEqual({ ...left, section: "errors" });
+		expect(requestedView(left, {})).toBe(left);
 	});
 
 	test("the trace's modes: Tree, Turns and Timeline, the current one pressed", () => {
@@ -382,7 +350,7 @@ describe("the sections", () => {
 		);
 	});
 
-	test("an overview link opens its section, and the findings the list's Insights", () => {
+	test("an overview link opens its section, and the findings the hub's What to do over their scope", () => {
 		const calls: unknown[] = [];
 		const route = {
 			trace: (mode: string, events: readonly string[]) => calls.push(["trace", mode, events]),
@@ -415,17 +383,10 @@ describe("the sections", () => {
 			["section", "subagents"],
 			["findings"],
 		]);
-		const opened: unknown[] = [];
-		const listHost = host({ openPanel: (...args) => opened.push(args) });
-		openFindings(listHost, listHost.scope.projectId);
-		const intent = pendingListView();
-		expect(intent).toEqual({ tab: "insights", section: "findings", scope: "project" });
-		if (intent) settleListView(intent);
-		openFindings(listHost, "another-project");
-		const across = pendingListView();
-		expect(across).toEqual({ tab: "insights", section: "findings", scope: "all" });
-		if (across) settleListView(across);
-		expect(opened).toEqual([["sessions"], ["sessions"]]);
+		const listHost = host();
+		expect(findingsScope(listHost, listHost.scope.projectId)).toBe("project");
+		expect(findingsScope(listHost, "another-project")).toBe("all");
+		expect(findingsScope(listHost, null)).toBe("all");
 	});
 
 	test("a section's data is asked for the first time it shows and kept after", () => {
@@ -438,7 +399,7 @@ describe("the sections", () => {
 			"cost",
 		]);
 		expect(
-			initialNavigation({ ...INITIAL_VIEW, section: "cost", mode: "timeline" }, "e1"),
+			initialNavigation({ ...INITIAL_VIEW, section: "cost", mode: "timeline" }, { eventId: "e1" }),
 		).toMatchObject({
 			section: "trace",
 			mode: "tree",
@@ -507,8 +468,10 @@ describe("view state", () => {
 	});
 
 	test("a host without view state reads as a fresh tab", () => {
-		expect(ViewMemory.of(host()).state).toEqual(INITIAL_VIEW);
-		expect(ViewMemory.of(host({ viewState: { section: "errors" } })).state.section).toBe("errors");
+		expect(parseViewState(host().viewState)).toEqual(INITIAL_VIEW);
+		expect(parseViewState(host({ viewState: { section: "errors" } }).viewState).section).toBe(
+			"errors",
+		);
 	});
 });
 
@@ -533,7 +496,7 @@ describe("beside the chat", () => {
 	function explorer(stacked: boolean, onSelect: (index: number) => void) {
 		return html(
 			<TraceExplorer
-				host={host(PANE)}
+				host={host()}
 				stacked={stacked}
 				sessionId="s1"
 				overview={null}
@@ -562,14 +525,12 @@ describe("beside the chat", () => {
 		}
 	});
 
-	test("the details stack below 900 px of panel width wherever it is; a pane guesses narrow until measured", () => {
+	test("the details stack below 900 px of panel width, and sit beside until measured", () => {
 		expect(stacksDetails(500)).toBe(true);
 		expect(stacksDetails(899)).toBe(true);
 		expect(stacksDetails(900)).toBe(false);
 		expect(stacksDetails(1800)).toBe(false);
-		expect(stacksDetails(guessedWidth("chatPane"))).toBe(true);
-		expect(stacksDetails(guessedWidth("tab"))).toBe(false);
-		expect(stacksDetails(guessedWidth(undefined))).toBe(false);
+		expect(stacksDetails(Number.POSITIVE_INFINITY)).toBe(false);
 	});
 
 	test("the divider above the stacked details runs across the pane, the tree/Gantt one stays upright", () => {
@@ -589,31 +550,7 @@ describe("beside the chat", () => {
 		expect(picks).toEqual([]);
 	});
 
-	test("a pick asks for the event's anchor and has the chat show it; a later pick wins", async () => {
-		const anchor: PanelChatAnchor = { messageIndex: 4, anchorText: "edit", toolCallId: "call-1" };
-		const shown: PanelChatAnchor[] = [];
-		const seen: unknown[] = [];
-		const paneHost = host({
-			placement: "chatPane",
-			query: async (method, params) => {
-				seen.push([method, params]);
-				return { apiVersion: 11, found: true, anchor };
-			},
-			showInChat: (at) => shown.push(at),
-		});
-		const live = new AbortController();
-		expect(await showEventInChat(paneHost, "s1", "t1", live.signal)).toBe("shown");
-		expect(seen).toEqual([["event.anchor", { sessionId: "s1", eventId: "t1" }]]);
-		expect(shown).toEqual([anchor]);
-		const stale = new AbortController();
-		const asked = showEventInChat(paneHost, "s1", "t2", stale.signal);
-		stale.abort();
-		expect(await asked).toBe("stale");
-		expect(shown).toHaveLength(1);
-		expect(await showEventInChat(paneHost, "s1", "child:k/x", live.signal)).toBe("notInChat");
-	});
-
-	test("the details read Show in chat in a pane, and say when the chat shows the call", () => {
+	test("the details offer Open in chat, shared host or not", () => {
 		const details = (shared: DetailsHost | null) =>
 			html(
 				<DetailsContext value={shared}>
@@ -630,16 +567,9 @@ describe("beside the chat", () => {
 					/>
 				</DetailsContext>,
 			);
-		const inPane: DetailsHost = {
-			tab: null,
-			onTab: noop,
-			showInChat: async () => "shown",
-			shown: null,
-		};
+		const shared: DetailsHost = { tab: null, onTab: noop };
 		expect(details(null)).toContain(">Open in chat<");
-		expect(details(inPane)).toContain(">Show in chat<");
-		expect(details(inPane)).not.toContain('data-testid="details-shown"');
-		expect(details({ ...inPane, shown: "t1" })).toContain("shown at left");
+		expect(details(shared)).toContain(">Open in chat<");
 	});
 });
 

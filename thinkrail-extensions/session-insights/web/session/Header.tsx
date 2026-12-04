@@ -1,8 +1,7 @@
 import {
 	RiArrowLeftRightLine,
 	RiChat3Line,
-	RiCloseLine,
-	RiExpandDiagonalLine,
+	RiExternalLinkLine,
 	RiMoreLine,
 	RiPriceTag3Line,
 	RiRobot2Line,
@@ -21,7 +20,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { cn } from "@thinkrail/ui/utils";
 import { Fragment, type ReactNode, useRef, useState } from "react";
-import { isBadged, OUTCOME_LABEL, OUTCOME_TONE, sessionName } from "../copy";
+import { isBadged, OUTCOME_LABEL, sessionName } from "../copy";
 import { chatTargetOf } from "../details/DetailsPanel";
 import {
 	EXPORT_KINDS,
@@ -41,9 +40,10 @@ import {
 	formatStart,
 	formatTokens,
 } from "../format";
+import type { HubLinks } from "../hub/intents";
 import { LabelChips, LabelsButton, LabelsForm } from "../labels/LabelsEditor";
 import type { ComparedSession } from "../load";
-import { guessedWidth, useWidth } from "../width";
+import { useWidth } from "../width";
 import { CompareButton, CompareChooser } from "./ComparePicker";
 
 /** The user's labels and note for the header, with the labels in use for suggestions. */
@@ -196,32 +196,6 @@ export function headerFigures(
 	];
 }
 
-/**
- * Beside its chat (the host offers `showInChat`, `openAsTab` or `closePane`): moving the analysis to its
- * own tab and closing the pane, each offered when the host has it and run after `beforeLeave`.
- */
-export function paneActions(
-	host: PanelHost,
-	beforeLeave: () => void,
-): { openAsTab: (() => void) | null; close: (() => void) | null } | null {
-	const { showInChat, openAsTab, closePane } = host;
-	if (!showInChat && !openAsTab && !closePane) return null;
-	return {
-		openAsTab: openAsTab
-			? () => {
-					beforeLeave();
-					host.openAsTab?.();
-				}
-			: null,
-		close: closePane
-			? () => {
-					beforeLeave();
-					host.closePane?.();
-				}
-			: null,
-	};
-}
-
 const CHIP_CLASS =
 	"flex min-w-0 shrink-0 items-center gap-4 rounded-sm tr-text-metadata text-text-default tabular-nums underline decoration-dashed decoration-text-subtle underline-offset-4 focus-visible:focus-ring";
 
@@ -245,9 +219,7 @@ function FigureChip({ figure, sources }: { figure: HeaderFigure; sources: Source
 function OutcomeChip({ session }: { session: SessionOverview }) {
 	const t = useT();
 	return session.outcome ? (
-		<Pill testId="session-insights-session-outcome" className={OUTCOME_TONE[session.outcome]}>
-			{t(OUTCOME_LABEL[session.outcome])}
-		</Pill>
+		<Pill testId="session-insights-session-outcome">{t(OUTCOME_LABEL[session.outcome])}</Pill>
 	) : null;
 }
 
@@ -353,14 +325,10 @@ function Crumb({ session }: { session: SessionOverview }) {
 				{text}
 			</span>
 			{session.live ? (
-				<Pill testId="session-insights-live" className="border-primary-muted text-primary">
-					{t("sessionInsights.badge.live")}
-				</Pill>
+				<Pill testId="session-insights-live">{t("sessionInsights.badge.live")}</Pill>
 			) : null}
 			{session.workspaceState === "removed" ? (
-				<Pill testId="session-insights-removed" className="border-border-default text-text-subtle">
-					{t("sessionInsights.badge.removed")}
-				</Pill>
+				<Pill testId="session-insights-removed">{t("sessionInsights.badge.removed")}</Pill>
 			) : null}
 		</span>
 	);
@@ -389,24 +357,26 @@ type OverflowView = "list" | "compare" | "labels";
 /** The "⋯" of a narrow header: the figures, crumb and actions the row has no room for. */
 function Overflow({
 	host,
+	links,
 	session,
 	sources,
 	labels,
 	from,
 	figures,
 	layout,
-	pane,
 	onExport,
+	onOpenInTab,
 }: {
 	host: PanelHost;
+	links: HubLinks;
 	session: SessionOverview;
 	sources: Sources;
 	labels: HeaderLabels | null;
 	from: ComparedSession;
 	figures: readonly HeaderFigure[];
 	layout: HeaderLayout;
-	pane: boolean;
 	onExport: (kind: ExportKind) => void;
+	onOpenInTab: (() => void) | undefined;
 }) {
 	const t = useT();
 	const [open, setOpen] = useState(false);
@@ -438,7 +408,7 @@ function Overflow({
 			</PopoverTrigger>
 			<PopoverContent align="end" className="p-0">
 				{view === "compare" ? (
-					<CompareChooser host={host} from={from} onPicked={close} />
+					<CompareChooser host={host} links={links} from={from} onPicked={close} />
 				) : view === "labels" && labels ? (
 					<LabelsForm
 						host={host}
@@ -525,22 +495,34 @@ function Overflow({
 										<ExportKindLabel kind={kind} />
 									</Button>
 								))}
-								{pane ? null : (
+								<Button
+									variant="ghost"
+									size="s"
+									iconLeft={RiChat3Line}
+									data-testid="session-insights-session-open-chat"
+									disabled={!target}
+									tooltip={target ? undefined : t("sessionInsights.details.chatUnavailable")}
+									onClick={() => {
+										close();
+										if (target) host.openChat(target);
+									}}
+								>
+									{t("sessionInsights.openChat")}
+								</Button>
+								{onOpenInTab ? (
 									<Button
 										variant="ghost"
 										size="s"
-										iconLeft={RiChat3Line}
-										data-testid="session-insights-session-open-chat"
-										disabled={!target}
-										tooltip={target ? undefined : t("sessionInsights.details.chatUnavailable")}
+										iconLeft={RiExternalLinkLine}
+										data-testid="hub-open-in-tab"
 										onClick={() => {
 											close();
-											if (target) host.openChat(target);
+											onOpenInTab();
 										}}
 									>
-										{t("sessionInsights.openChat")}
+										{t("sessionInsights.hub.openInTab")}
 									</Button>
-								)}
+								) : null}
 							</div>
 						)}
 					</div>
@@ -585,8 +567,8 @@ function NoteIcon({
 }
 
 /**
- * The session tab's one-line header: the title, the user's labels and note, the crumb, the figure chips
- * with their provenance and the actions; what a narrow row (a chat pane) has no room for goes behind "⋯".
+ * The session view's one-line header: the title, the user's labels and note, the crumb, the figure chips
+ * with their provenance and the actions; what a narrow row has no room for goes behind "⋯".
  */
 export function Header({
 	host,
@@ -594,24 +576,29 @@ export function Header({
 	sources,
 	labels,
 	exportTarget,
-	beforeLeave,
+	links,
+	lead,
+	onOpenInTab,
 }: {
 	host: PanelHost;
 	session: SessionOverview;
 	sources: Sources;
 	labels: HeaderLabels | null;
 	exportTarget: ExportTarget;
-	/** Runs before the pane moves to a tab or closes (the view state is saved first). */
-	beforeLeave: () => void;
+	/** Where *Compare with…* opens the comparison. */
+	links: HubLinks;
+	/** Before the title: a session tab's way to the hub. */
+	lead?: ReactNode;
+	/** In the hub: moves the session out into a tab of its own. */
+	onOpenInTab?: (() => void) | undefined;
 }) {
 	const t = useT();
 	const [root, setRoot] = useState<HTMLElement | null>(null);
-	const width = useWidth(root, guessedWidth(host.placement));
+	const width = useWidth(root);
 	const [request, setRequest] = useState<ExportRequest | null>(null);
 	const layout = headerLayout(width);
 	const name = sessionName(t, session);
 	const figures = headerFigures(t, session, Date.now());
-	const pane = paneActions(host, beforeLeave);
 	const from: ComparedSession = { sessionId: session.sessionId, name };
 	const onExport = (kind: ExportKind) => setRequest({ kind, attempt: (request?.attempt ?? 0) + 1 });
 	const note = labels?.entry?.note ?? "";
@@ -636,6 +623,7 @@ export function Header({
 			data-layout={layout.actions ? "wide" : "narrow"}
 			className="flex h-40 shrink-0 items-center gap-8 border-border-default border-b px-12"
 		>
+			{lead}
 			<h1
 				data-testid="session-insights-session-title"
 				className="min-w-0 max-w-420 shrink truncate tr-title-compact text-text-default"
@@ -665,19 +653,20 @@ export function Header({
 				{overflows ? (
 					<Overflow
 						host={host}
+						links={links}
 						session={session}
 						sources={sources}
 						labels={labels}
 						from={from}
 						figures={figures}
 						layout={layout}
-						pane={pane !== null}
 						onExport={onExport}
+						onOpenInTab={onOpenInTab}
 					/>
 				) : null}
 				{layout.actions ? (
 					<>
-						<CompareButton host={host} from={from} />
+						<CompareButton host={host} links={links} from={from} />
 						{labels ? (
 							<LabelsButton
 								host={host}
@@ -699,26 +688,19 @@ export function Header({
 							/>
 						) : null}
 						<ExportTrigger onPick={onExport} />
-						{pane ? null : <OpenChat host={host} session={session} />}
+						<OpenChat host={host} session={session} />
+						{onOpenInTab ? (
+							<Button
+								variant="outline"
+								size="s"
+								iconLeft={RiExternalLinkLine}
+								data-testid="hub-open-in-tab"
+								onClick={onOpenInTab}
+							>
+								{t("sessionInsights.hub.openInTab")}
+							</Button>
+						) : null}
 					</>
-				) : null}
-				{pane?.openAsTab ? (
-					<IconButton
-						icon={RiExpandDiagonalLine}
-						size="s"
-						label={t("sessionInsights.header.openAsTab")}
-						data-testid="session-insights-open-as-tab"
-						onClick={pane.openAsTab}
-					/>
-				) : null}
-				{pane?.close ? (
-					<IconButton
-						icon={RiCloseLine}
-						size="s"
-						label={t("sessionInsights.header.closePane")}
-						data-testid="session-insights-close-pane"
-						onClick={pane.close}
-					/>
 				) : null}
 			</span>
 			<ExportDialogs

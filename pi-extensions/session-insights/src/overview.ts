@@ -23,6 +23,7 @@ import {
 	type TraceEvent,
 } from "./core.ts";
 import { buildSessionCost } from "./costWhy.ts";
+import { digestsComplete } from "./crossSession.ts";
 import { buildSessionFiles } from "./files.ts";
 import { sliceYielder } from "./lines.ts";
 import { parseSessionParams } from "./list.ts";
@@ -221,7 +222,7 @@ function files(source: SessionFiles): SessionOverviewCards["files"] {
 }
 
 function findings(list: FindingsListResult, sessionId: string): OverviewFinding[] | null {
-	if (list.state.phase !== "ready" || list.digests.ready < list.digests.total) return null;
+	if (!digestsComplete(list.state, list.digests)) return null;
 	const index = list.sessions.findIndex((ref) => ref.sessionId === sessionId);
 	if (index < 0) return [];
 	return list.findings

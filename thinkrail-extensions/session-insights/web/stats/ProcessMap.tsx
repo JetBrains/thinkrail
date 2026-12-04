@@ -83,7 +83,7 @@ function EdgeLabel({ at, cell }: { at: Point; cell: SequenceCell }) {
 				y={at.y + 11}
 				textAnchor="middle"
 				className={cn(
-					"tr-text-caption",
+					"tr-text-metadata",
 					cell.errorMark ? "fill-feedback-error" : "fill-text-subtle",
 				)}
 			>
@@ -164,7 +164,7 @@ function ActivityNodeView({ data }: NodeProps<ActivityFlowNode>) {
 				{view.starts > 0 ? (
 					<span
 						title={t("sessionInsights.sequences.map.startsTitle")}
-						className="shrink-0 rounded-sm border border-border-default px-2 tr-code-text-small text-primary"
+						className="shrink-0 tr-code-text-small text-text-muted"
 					>
 						▶{formatCount(locale, view.starts)}
 					</span>
@@ -172,7 +172,7 @@ function ActivityNodeView({ data }: NodeProps<ActivityFlowNode>) {
 				{view.ends > 0 ? (
 					<span
 						title={t("sessionInsights.sequences.map.endsTitle")}
-						className="shrink-0 rounded-sm border border-border-default px-2 tr-code-text-small text-text-muted"
+						className="shrink-0 tr-code-text-small text-text-muted"
 					>
 						■{formatCount(locale, view.ends)}
 					</span>
@@ -183,9 +183,7 @@ function ActivityNodeView({ data }: NodeProps<ActivityFlowNode>) {
 					count: view.calls,
 					calls: formatCount(locale, view.calls),
 				})}
-				{view.failed > 0 ? (
-					<span className="text-feedback-error"> · ✕{formatCount(locale, view.failed)}</span>
-				) : null}
+				{view.failed > 0 ? <span> · ✕{formatCount(locale, view.failed)}</span> : null}
 			</span>
 			<Handle type="source" position={Position.Right} isConnectable={false} className="invisible" />
 		</div>

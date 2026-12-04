@@ -61,6 +61,7 @@ import {
 } from "@/chat/promptImages";
 import { isPullRequestArgumentComplete, pullRequestReferenceOf } from "@/chat/pullRequestArguments";
 import { usePullRequestCompletion } from "@/chat/pullRequestCompletion";
+import { RepeatHintSlot } from "@/chat/RepeatHintSlot";
 import { SkillsButton } from "@/chat/SkillsButton";
 import { SkillsDialog } from "@/chat/SkillsDialog";
 import { useModelCatalog } from "@/chat/useModelCatalog";
@@ -416,6 +417,10 @@ export function NewWorkspaceDialog({
 	]);
 
 	const trustSummary = useProjectTrustSummary(selectedProjectId, open && !chat);
+	const repeatLocation = useMemo(
+		() => ({ projectId: scopeProjectId, ...(previewRef ? { baseRef: previewRef } : {}) }),
+		[scopeProjectId, previewRef],
+	);
 
 	const {
 		models: allModels,
@@ -949,6 +954,18 @@ export function NewWorkspaceDialog({
 					)}
 				</div>
 
+				<RepeatHintSlot
+					draft={prompt}
+					location={repeatLocation}
+					lastSent={null}
+					className="shrink-0"
+					onUseCommand={(command) => {
+						updatePromptDraft(command, null);
+						focusPromptSelection(command.length, command.length);
+					}}
+					onCommandsChanged={() => setCatalogRefresh((n) => n + 1)}
+				/>
+
 				<div className="flex shrink-0 flex-wrap items-center gap-8">
 					<div className="flex min-w-0 flex-1 flex-wrap items-center gap-8">
 						<AttachFilesButton
@@ -1071,7 +1088,7 @@ function ProjectPicker({
 				<ChevronDown className="size-16 shrink-0 text-text-muted" />
 			</PopoverTrigger>
 			<PopoverContent align="start" container={container} className="w-[280px] p-0">
-				<Command>
+				<Command label={t("panels.newWorkspace.searchProjects")}>
 					<CommandInput placeholder={t("panels.newWorkspace.searchProjects")} />
 					<CommandList>
 						<CommandEmpty>{t("panels.newWorkspace.noProjects")}</CommandEmpty>

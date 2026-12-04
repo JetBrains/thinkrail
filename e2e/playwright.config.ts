@@ -60,7 +60,11 @@ export default defineConfig({
 	retries: process.env.CI ? 1 : 0,
 	timeout: 30_000,
 	reporter: process.env.CI
-		? [["github"], ["html", { open: "never", outputFolder: "../playwright-report" }]]
+		? [
+				["github"],
+				["html", { open: "never", outputFolder: "../playwright-report" }],
+				["./flakyReporter.ts", { outputFolder: "../playwright-report" }],
+			]
 		: "list",
 	outputDir: "../test-results",
 	globalSetup: "./global-setup.ts",
@@ -75,7 +79,7 @@ export default defineConfig({
 			name: "webkit",
 			use: { ...devices["Desktop Safari"] },
 			testMatch:
-				/(?:^|[\\/])(?:ask-user-question|ask-previews|ask-keyboard|plan-ask|settings-keyboard|settings-search|settings-tree)\.spec\.ts$/,
+				/(?:^|[\\/])(?:ask-user-question|ask-previews|ask-keyboard|plan-ask|settings-keyboard|settings-search|settings-tree|panel-sections|keyboard-toolbars)\.spec\.ts$/,
 		},
 	],
 	// Self-contained: build the web app, boot the host on an isolated port + state dir, and tear it all

@@ -1,16 +1,20 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import {
 	chmodSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readFileSync,
+	rmdirSync,
 	rmSync,
+	symlinkSync,
 	truncateSync,
 	writeFileSync,
 } from "node:fs";
+import * as fsPromises from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import type { Workspace } from "@thinkrail/contracts";
+import type { GitFileChange, Workspace } from "@thinkrail/contracts";
 import { changedFileArgs, diffBaseRef, resolveDiffRange } from "./diffScope";
 import {
 	countPushDivergence,
@@ -138,6 +142,43 @@ test("gitDiffFile returns both sides: base content vs worktree content (trailing
 	expect(originalOid).toBe(gitHeadSha("w1"));
 });
 
+test("gitDiffFile: a file and a directory can replace one another", async () => {
+	seedWorkspace();
+	const scope = { kind: "uncommitted" } as const;
+	const nested = join(repo, "README.md", "note.txt");
+	rmSync(join(repo, "README.md"));
+	mkdirSync(join(repo, "README.md"));
+	writeFileSync(nested, "notes\n");
+	expect(await gitDiffFile("w1", "README.md", scope)).toMatchObject({
+		original: "# repo\n",
+		modified: "",
+	});
+	const deletedAt = commitOnFeature(
+		"README.md/note.txt",
+		"notes\n",
+		"move README into a directory",
+	);
+	expect(await gitDiffFile("w1", "README.md", { kind: "commit", sha: deletedAt })).toMatchObject({
+		original: "# repo\n",
+		modified: "",
+	});
+	rmSync(nested);
+	rmdirSync(join(repo, "README.md"));
+	const sha = commitOnFeature("README.md", "restored\n", "replace directory with a file");
+	expect(await gitDiffFile("w1", "README.md", { kind: "commit", sha })).toMatchObject({
+		original: "",
+		modified: "restored\n",
+	});
+});
+
+test("gitDiffFile: a submodule checkout in place of a file still fails rather than reading as absent", async () => {
+	seedWorkspace();
+	rmSync(join(repo, "README.md"));
+	mkdirSync(join(repo, "README.md"));
+	writeFileSync(join(repo, "README.md", ".git"), "gitdir: ../.git/modules/readme\n");
+	await expect(gitDiffFile("w1", "README.md", { kind: "uncommitted" })).rejects.toThrow();
+});
+
 test("gitDiffFile: untracked → empty original; deleted → empty modified", async () => {
 	seedWorkspace();
 	writeFileSync(join(repo, "new.txt"), "fresh\n");
@@ -149,6 +190,43 @@ test("gitDiffFile: untracked → empty original; deleted → empty modified", as
 	const deleted = await gitDiffFile("w1", "README.md");
 	expect(deleted.original).toBe("# repo\n");
 	expect(deleted.modified).toBe("");
+});
+
+test("untracked .DS_Store files are excluded at every depth without hiding other dotfiles", async () => {
+	seedWorkspace();
+	git(repo, "config", "core.excludesFile", join(dataDir, "no-global-excludes"));
+	mkdirSync(join(repo, "nested"));
+	for (const path of [
+		".DS_Store",
+		"nested/.DS_Store",
+		".env",
+		".DS_Store.backup",
+		"nested/file.txt",
+	]) {
+		writeFileSync(join(repo, path), "new\n");
+	}
+	const expected = [".DS_Store.backup", ".env", "nested/file.txt"];
+	expect(gitUncommittedPaths("w1")).toEqual(expected);
+	for (const scope of [{ kind: "branch" }, { kind: "uncommitted" }] as const) {
+		expect((await gitStatus("w1", scope)).changes.map((change) => change.path)).toEqual(expected);
+	}
+});
+
+test("tracked .DS_Store edits and staged additions remain visible", async () => {
+	seedWorkspace();
+	writeFileSync(join(repo, ".DS_Store"), "before\n");
+	git(repo, "add", "-f", ".DS_Store");
+	git(repo, "commit", "-m", "track metadata");
+	writeFileSync(join(repo, ".DS_Store"), "after\n");
+	mkdirSync(join(repo, "nested"));
+	writeFileSync(join(repo, "nested/.DS_Store"), "staged\n");
+	git(repo, "add", "-f", "nested/.DS_Store");
+	expect(gitUncommittedPaths("w1")).toEqual([".DS_Store", "nested/.DS_Store"]);
+	const { changes } = await gitStatus("w1", { kind: "uncommitted" });
+	expect(changes).toEqual([
+		{ path: ".DS_Store", status: "modified", added: 1, removed: 1 },
+		{ path: "nested/.DS_Store", status: "added", added: 1, removed: 0 },
+	]);
 });
 
 test("git paths preserve legal leading and trailing filename whitespace", async () => {
@@ -212,6 +290,88 @@ test("gitStatus attaches per-file +/- counts, incl. untracked line counts", asyn
 	expect(untracked).toMatchObject({ status: "untracked", added: 2, removed: 0 });
 });
 
+posix("gitStatus reads tracked statuses and line counts with one diff process", async () => {
+	seedWorkspace();
+	writeFileSync(join(repo, "README.md"), "# repo\nchanged\n");
+	const executable = Bun.which("git");
+	if (!executable) throw new Error("git not found");
+	const bin = join(dataDir, "bin");
+	const calls = join(dataDir, "diff-calls");
+	const quoted = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+	mkdirSync(bin);
+	writeFileSync(
+		join(bin, "git"),
+		`#!/bin/sh\ncase " $* " in *" diff "*) printf 'diff\\n' >> ${quoted(calls)};; esac\nexec ${quoted(executable)} "$@"\n`,
+	);
+	chmodSync(join(bin, "git"), 0o755);
+	process.env.PATH = `${bin}${delimiter}${savedPath ?? ""}`;
+
+	expect((await gitStatus("w1", { kind: "uncommitted" })).changes).toEqual([
+		{ path: "README.md", status: "modified", added: 1, removed: 0 },
+	]);
+	expect(readFileSync(calls, "utf8").trim().split("\n")).toHaveLength(1);
+});
+
+test.each(["rename", "copy"] as const)(
+	"gitStatus preserves %s paths, binary changes and counts across diff scopes",
+	async (operation) => {
+		seedWorkspace();
+		const oldPath = process.platform === "win32" ? "old name" : "old\tname\n";
+		const newPath = process.platform === "win32" ? "new name" : ":new\tname\n";
+		const original = Array.from({ length: 40 }, (_, i) => `source line ${i}\n`).join("");
+		writeFileSync(join(repo, oldPath), original);
+		writeFileSync(join(repo, "binary.dat"), Buffer.from([0, 1, 2]));
+		writeFileSync(join(repo, "deleted.txt"), "gone\n");
+		git(repo, "add", "-A");
+		git(repo, "commit", "-m", "source files");
+		const base = gitHeadSha("w1");
+		if (!base) throw new Error("missing base commit");
+		seedWorkspace({ baseBranch: base });
+		if (operation === "rename") {
+			git(repo, "mv", oldPath, newPath);
+			writeFileSync(join(repo, newPath), `${original}extra\n`);
+		} else {
+			git(repo, "config", "diff.renames", "copies");
+			writeFileSync(join(repo, newPath), original);
+			writeFileSync(join(repo, oldPath), `${original}extra\n`);
+		}
+		writeFileSync(join(repo, "binary.dat"), Buffer.from([0, 3, 4]));
+		rmSync(join(repo, "deleted.txt"));
+		writeFileSync(join(repo, "added.txt"), "new\n");
+		git(repo, "add", "-A");
+		const expected: GitFileChange[] = [
+			{
+				path: newPath,
+				status: operation === "rename" ? "renamed" : "added",
+				added: operation === "rename" ? 1 : 0,
+				removed: 0,
+			},
+			{ path: "added.txt", status: "added", added: 1, removed: 0 },
+			{ path: "binary.dat", status: "modified" },
+			{ path: "deleted.txt", status: "deleted", added: 0, removed: 1 },
+		];
+		if (operation === "copy")
+			expected.push({ path: oldPath, status: "modified", added: 1, removed: 0 });
+		expected.sort((a, b) => a.path.localeCompare(b.path));
+		for (const scope of [
+			{ kind: "branch" },
+			{ kind: "uncommitted" },
+			{ kind: "pinned", baseRef: base },
+		] as const) {
+			expect((await gitStatus("w1", scope)).changes).toEqual(expected);
+		}
+		git(repo, "commit", "-m", "changed files");
+		const head = gitHeadSha("w1");
+		if (!head) throw new Error("missing head commit");
+		for (const scope of [
+			{ kind: "commit", sha: head },
+			{ kind: "turn", id: "test-turn", baseTree: base, headTree: head, startedAt: 1 },
+		] as const) {
+			expect((await gitStatus("w1", scope)).changes).toEqual(expected);
+		}
+	},
+);
+
 test("gitStatus stops counting untracked lines once the read budget is spent", async () => {
 	seedWorkspace();
 	const maxFileBytes = 2 * 1024 * 1024;
@@ -228,6 +388,60 @@ test("gitStatus stops counting untracked lines once the read budget is spent", a
 	const last = changes.find((c) => c.path === "z.txt");
 	expect(last).toMatchObject({ status: "untracked" });
 	expect(last?.added).toBeUndefined();
+});
+
+test("gitStatus omits an untracked file that grows past its read cap", async () => {
+	seedWorkspace();
+	const growing = join(repo, "a.txt");
+	writeFileSync(growing, "a");
+	writeFileSync(join(repo, "b.txt"), "one\ntwo\n");
+	const originalLstat = fsPromises.lstat;
+	const probe = spyOn(fsPromises, "lstat").mockImplementationOnce(
+		new Proxy(originalLstat, {
+			async apply(target, receiver, args) {
+				const info = await Reflect.apply(target, receiver, args);
+				writeFileSync(growing, "x".repeat(2 * 1024 * 1024 + 1));
+				return info;
+			},
+		}),
+	);
+	try {
+		const { changes } = await gitStatus("w1");
+		expect(changes.find((row) => row.path === "a.txt")?.added).toBeUndefined();
+		expect(changes.find((row) => row.path === "b.txt")).toMatchObject({ added: 2 });
+	} finally {
+		probe.mockRestore();
+	}
+});
+
+test("gitStatus charges grown files by the bytes actually read", async () => {
+	seedWorkspace();
+	const growing = join(repo, "a.txt");
+	const maxFileBytes = 2 * 1024 * 1024;
+	writeFileSync(growing, "a");
+	for (let index = 0; index < 15; index++) {
+		const name = join(repo, `m${String(index).padStart(2, "0")}.bin`);
+		writeFileSync(name, "");
+		truncateSync(name, maxFileBytes);
+	}
+	writeFileSync(join(repo, "z.txt"), "tail\n");
+	const originalLstat = fsPromises.lstat;
+	const probe = spyOn(fsPromises, "lstat").mockImplementationOnce(
+		new Proxy(originalLstat, {
+			async apply(target, receiver, args) {
+				const info = await Reflect.apply(target, receiver, args);
+				writeFileSync(growing, "x".repeat(maxFileBytes));
+				return info;
+			},
+		}),
+	);
+	try {
+		const { changes } = await gitStatus("w1");
+		expect(changes.find((row) => row.path === "a.txt")?.added).toBe(1);
+		expect(changes.find((row) => row.path === "z.txt")?.added).toBeUndefined();
+	} finally {
+		probe.mockRestore();
+	}
 });
 
 test("gitStatus uses ResourceMeta text classification for untracked counts", async () => {
@@ -248,6 +462,33 @@ test("gitStatus uses ResourceMeta text classification for untracked counts", asy
 	const invalid = await gitDiffFile("w1", "invalid.txt", { kind: "uncommitted" });
 	expect(invalid.meta.modified.text).toBe(false);
 	expect(invalid.modified).toBe("");
+});
+
+posix.each([
+	"next.txt",
+	"large.bin",
+	"missing.txt",
+	".",
+	"link.txt",
+	"../outside.txt",
+	"two\nlines",
+])("gitStatus counts the untracked symlink bytes for %s", async (target) => {
+	seedWorkspace();
+	writeFileSync(join(repo, "next.txt"), "one\ntwo\nthree\n");
+	writeFileSync(join(dataDir, "outside.txt"), "outside\ncontents\n");
+	writeFileSync(join(repo, "large.bin"), "");
+	truncateSync(join(repo, "large.bin"), 3 * 1024 * 1024);
+	symlinkSync(target, join(repo, "link.txt"));
+
+	const { changes } = await gitStatus("w1", { kind: "uncommitted" });
+	expect(changes.find((change) => change.path === "link.txt")).toMatchObject({
+		status: "untracked",
+		added: target === "two\nlines" ? 2 : 1,
+		removed: 0,
+	});
+	const diff = await gitDiffFile("w1", "link.txt", { kind: "uncommitted" });
+	expect(diff.modified).toBe(target);
+	expect(diff.meta.modified.byteLength).toBe(Buffer.byteLength(target));
 });
 
 test("gitDiffFile stamps both sides with their byte identity and never decodes a binary side", async () => {
@@ -275,6 +516,80 @@ test("gitDiffFile stamps both sides with their byte identity and never decodes a
 test("gitDiffFile refuses a path escaping the worktree", async () => {
 	seedWorkspace();
 	await expect(gitDiffFile("w1", "../outside.txt")).rejects.toThrow("Path escapes the worktree");
+});
+
+posix.each(["next.txt", "missing.txt", ".", "link.txt", "../outside.txt", "résumé.txt"])(
+	"gitDiffFile reads the symlink target bytes for %s",
+	async (target) => {
+		seedWorkspace();
+		writeFileSync(join(repo, "next.txt"), "target contents must not become the diff\n");
+		writeFileSync(join(repo, "résumé.txt"), "Unicode target contents\n");
+		writeFileSync(join(dataDir, "outside.txt"), "outside contents must not be read\n");
+		const link = join(repo, "link.txt");
+		symlinkSync("README.md", link);
+		git(repo, "add", "link.txt");
+		git(repo, "commit", "-m", "add link");
+		rmSync(link);
+		symlinkSync(target, link);
+
+		const result = await gitDiffFile("w1", "link.txt", { kind: "uncommitted" });
+		expect(result.original).toBe("README.md");
+		expect(result.modified).toBe(target);
+		expect(result.meta.modified).toMatchObject({
+			byteLength: Buffer.byteLength(target),
+			hash: new Bun.CryptoHasher("sha256").update(target).digest("hex"),
+			text: true,
+		});
+	},
+);
+
+posix("gitDiffFile keeps committed symlink bytes independent of the current leaf", async () => {
+	seedWorkspace();
+	const link = join(repo, "link.txt");
+	symlinkSync("README.md", link);
+	git(repo, "add", "link.txt");
+	git(repo, "commit", "-m", "add link");
+	const sha = gitHeadSha("w1") ?? "";
+	rmSync(link);
+	symlinkSync(dataDir, link);
+
+	const result = await gitDiffFile("w1", "link.txt", { kind: "commit", sha });
+	expect(result.original).toBe("");
+	expect(result.modified).toBe("README.md");
+});
+
+posix("gitDiffFile still represents a deleted symlink as absent", async () => {
+	seedWorkspace();
+	const link = join(repo, "link.txt");
+	symlinkSync("README.md", link);
+	git(repo, "add", "link.txt");
+	git(repo, "commit", "-m", "add link");
+	rmSync(link);
+
+	const result = await gitDiffFile("w1", "link.txt", { kind: "uncommitted" });
+	expect(result.original).toBe("README.md");
+	expect(result.modified).toBe("");
+	expect(result.meta.modified).toEqual({ hash: null, byteLength: null, text: true });
+});
+
+posix("gitDiffFile refuses escaping parent links and git metadata", async () => {
+	seedWorkspace();
+	writeFileSync(join(dataDir, "outside.txt"), "outside\n");
+	symlinkSync(dataDir, join(repo, "escape"));
+	symlinkSync(join(repo, ".git"), join(repo, "metadata"));
+	const sha = gitHeadSha("w1") ?? "";
+
+	for (const scope of [{ kind: "uncommitted" }, { kind: "commit", sha }] as const) {
+		await expect(gitDiffFile("w1", "escape/outside.txt", scope)).rejects.toThrow(
+			"Path escapes the worktree",
+		);
+		await expect(gitDiffFile("w1", "metadata/config", scope)).rejects.toThrow(
+			"The .git directory is not readable",
+		);
+		await expect(gitDiffFile("w1", ".git/config", scope)).rejects.toThrow(
+			"The .git directory is not readable",
+		);
+	}
 });
 
 test("listBranches with no remote returns local branches and falls back to the repo HEAD", async () => {
@@ -668,6 +983,29 @@ test("an unborn HEAD lists staged and untracked files as added instead of failin
 	}
 });
 
+test.each(["sha1", "sha256"])(
+	"TODO baselines retain live staged and untracked paths before the first %s commit",
+	(format) => {
+		const fresh = join(dataDir, "fresh");
+		mkdirSync(fresh);
+		git(fresh, "init", "-b", "feature", `--object-format=${format}`);
+		seedWorkspace({ worktreePath: fresh, branch: "feature", baseBranch: "feature" });
+		expect(gitUncommittedPaths("w1")).toEqual([]);
+		writeFileSync(join(fresh, "staged.txt"), "staged\n");
+		writeFileSync(join(fresh, "deleted.txt"), "gone before the work window\n");
+		git(fresh, "add", "staged.txt", "deleted.txt");
+		rmSync(join(fresh, "deleted.txt"));
+		writeFileSync(join(fresh, "intent.txt"), "intent to add\n");
+		git(fresh, "add", "-N", "intent.txt");
+		writeFileSync(join(fresh, "loose file.txt"), "untracked\n");
+		writeFileSync(join(fresh, ".git", "info", "exclude"), "ignored.txt\n");
+		writeFileSync(join(fresh, "ignored.txt"), "not part of the work window\n");
+
+		expect(gitUncommittedPaths("w1")).toEqual(["intent.txt", "loose file.txt", "staged.txt"]);
+		expect(gitHeadSha("w1")).toBeNull();
+	},
+);
+
 test("resolveDiffRange rejects a non-oid sha before it reaches git, and an unknown commit", async () => {
 	const ws = { baseBranch: "main", worktreePath: repo };
 	await expect(resolveDiffRange(ws, { kind: "commit", sha: "--output=/tmp/pwn" })).rejects.toThrow(
@@ -975,13 +1313,19 @@ posix(
 	},
 );
 
-test("a failed worktree read is never reported as an absent side", async () => {
-	seedWorkspace();
-	rmSync(join(repo, "README.md"));
-	mkdirSync(join(repo, "README.md"));
-
-	await expect(gitDiffFile("w1", "README.md")).rejects.toThrow();
-});
+test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+	"an unreadable worktree file is never reported as an absent side",
+	async () => {
+		seedWorkspace();
+		const file = join(repo, "README.md");
+		chmodSync(file, 0o000);
+		try {
+			await expect(gitDiffFile("w1", "README.md")).rejects.toMatchObject({ code: "EACCES" });
+		} finally {
+			chmodSync(file, 0o644);
+		}
+	},
+);
 
 test("scope resolution never turns a git launch failure into a semantic outcome", async () => {
 	const workspace = { baseBranch: "main", worktreePath: repo };

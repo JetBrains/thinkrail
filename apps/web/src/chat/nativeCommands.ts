@@ -53,6 +53,11 @@ export const nativeChatCommands = (t: Translator): readonly SlashCommandItem[] =
 	},
 ];
 
+/** A slash name ThinkRail handles itself, so a template of that name never runs when typed. */
+export function isNativeCommandName(name: string): boolean {
+	return name === COMPACT_NAME || name === NAME_NAME || name === MODEL_NAME;
+}
+
 export function isModelCommand(command: Pick<SlashCommandItem, "name" | "source">): boolean {
 	return command.source === "builtin" && command.name === MODEL_NAME;
 }

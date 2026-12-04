@@ -20,16 +20,17 @@ import type {
 	ServerExtension,
 } from "@thinkrail/extension-api/server";
 import type {
-	DayTimelineResult,
 	ErrorDetailResult,
 	EventAnchorResult,
 	EventGetResult,
 	ExportResult,
 	FileDetailResult,
+	FindingsCountResult,
 	FindingsHideResult,
 	FindingsListResult,
 	LabelsGetResult,
 	LabelsSetResult,
+	ProjectOverviewResult,
 	RequestDiffResult,
 	SessionAnalysisResult,
 	SessionContextResult,
@@ -371,7 +372,7 @@ describe("session-insights server descriptor", () => {
 	test("declares its read-only queries, the core's api version and nothing for pi sessions", () => {
 		const descriptor: ServerExtension = sessionInsights;
 		expect(descriptor.name).toBe("session-insights");
-		expect(descriptor.title).toBe("Session insights");
+		expect(descriptor.title).toBe("Insights");
 		expect(descriptor.description).toContain("nothing leaves it");
 		expect(descriptor.extensions).toEqual([]);
 		expect(descriptor.sessionExtensions).toBeUndefined();
@@ -381,18 +382,18 @@ describe("session-insights server descriptor", () => {
 		expect(descriptor.settings).toBeUndefined();
 		// The panel replaces the package's vanilla /insights: a user's install of it stays out of sessions.
 		expect(descriptor.supersedesPackages).toEqual([corePackage.name]);
-		expect(descriptor.apiVersion).toBe(11);
+		expect(descriptor.apiVersion).toBe(12);
 		const fake = fakeHost("descriptor");
 		expect(Object.keys(sessionInsights.queries?.(fake.host) ?? {})).toEqual([
 			"sessions.list",
 			"session.summary",
 			"session.overview",
+			"project.overview",
 			"session.trace",
 			"event.get",
 			"event.anchor",
 			"trace.search",
 			"session.timeline",
-			"day.timeline",
 			"session.analysis",
 			"error.detail",
 			"session.subagents",
@@ -406,6 +407,7 @@ describe("session-insights server descriptor", () => {
 			"stats.hotspots",
 			"findings.list",
 			"findings.hide",
+			"findings.count",
 			"stats.sequences",
 			"slices.compare",
 			"sessions.align",
@@ -1003,12 +1005,6 @@ describe("subagents, plan and errors", () => {
 	});
 });
 
-function localDayOf(ms: number): string {
-	const date = new Date(ms);
-	const pad = (value: number) => String(value).padStart(2, "0");
-	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
 describe("timelines", () => {
 	test("session.timeline gives turn cards, lanes and counters with the host's context window", async () => {
 		const asked: string[] = [];
@@ -1050,39 +1046,6 @@ describe("timelines", () => {
 		).toBeNull();
 		await expect(Promise.resolve(timeline({ id: "priced" }))).rejects.toThrow(
 			"Invalid session.timeline params",
-		);
-	});
-
-	test("day.timeline lists a scope's sessions of one host-local day, the latest by default", async () => {
-		const fake = fakeHost("day");
-		seed(fake);
-		await ready(fake);
-		const day = query(fake.host, "day.timeline");
-		const latest = (await day({ scope: { kind: "all" } })) as DayTimelineResult;
-		const starts: Record<string, number> = {
-			priced: START,
-			bridge: START + 3_600_000,
-			gone: START - 3_600_000,
-			orphan: START - 7_200_000,
-		};
-		const days = [...new Set(Object.values(starts).map(localDayOf))].sort();
-		expect(latest.apiVersion).toBe(API_VERSION);
-		expect(latest.days).toEqual(days);
-		expect(latest.day).toBe(days.at(-1) ?? null);
-		const expected = Object.entries(starts)
-			.filter(([, start]) => localDayOf(start) === latest.day)
-			.sort(([, a], [, b]) => a - b)
-			.map(([id]) => id);
-		expect(latest.sessions.map((row) => row.sessionId)).toEqual(expected);
-		expect(latest.sessions.find((row) => row.sessionId === "priced")?.turns).toHaveLength(1);
-		const project = (await day({
-			scope: { kind: "project", projectId: "p2" },
-			day: localDayOf(START + 3_600_000),
-		})) as DayTimelineResult;
-		expect(project.sessions.map((row) => row.sessionId)).toEqual(["bridge"]);
-		expect(project.totals?.cost.origin).toBe("notRecorded");
-		await expect(Promise.resolve(day({ scope: { kind: "all" }, day: "soon" }))).rejects.toThrow(
-			"Invalid day.timeline params",
 		);
 	});
 });
@@ -1299,6 +1262,59 @@ describe("statistics", () => {
 		expect(verdict("failedShare")).toBe("noData");
 		await expect(Promise.resolve(compare({ scope: { kind: "all" }, by: "mood" }))).rejects.toThrow(
 			"Invalid slices.compare params",
+		);
+	});
+
+	test("project.overview gives the summaries' cards at once and the digests' once built; findings.count reads them, else what they left", async () => {
+		const fake = fakeHost("project-overview");
+		seed(fake);
+		await ready(fake);
+		const overview = query(fake.host, "project.overview");
+		const scope = { kind: "project", projectId: "p1" } as const;
+		const first = (await overview({ scope })) as ProjectOverviewResult;
+		expect(first.apiVersion).toBe(API_VERSION);
+		expect(first.recent.map((recent) => recent.sessionId)).toEqual(["priced", "gone"]);
+		expect(first.usage.all.sessions).toEqual({ value: 2, origin: "counted" });
+		expect(first.usage.all.cost.value).toBeCloseTo(0.86, 12);
+		expect(first.usage.recent.countedBy).toBe("startDay");
+		const result = await settled(async () => (await overview({ scope })) as ProjectOverviewResult);
+		const list = (await query(fake.host, "findings.list")({ scope })) as FindingsListResult;
+		const visible = list.findings.filter((finding) => !finding.hidden);
+		expect(result.heavy?.findings.tally.total).toBe(visible.length);
+		expect(result.heavy?.findings.top.map((finding) => finding.id)).toEqual(
+			visible.map((finding) => finding.id).slice(0, 3),
+		);
+		expect(result.heavy?.hotspots.top.map((file) => file.path)).toEqual(["src/login.ts"]);
+
+		const count = query(fake.host, "findings.count");
+		const warm = (await count({ projectId: "p1" })) as FindingsCountResult;
+		expect(warm).toMatchObject({
+			apiVersion: API_VERSION,
+			count: visible.length,
+			remembered: false,
+		});
+		const reads = fake.sessionsRootReads;
+		const on = { ...fake.host, signal: new AbortController().signal };
+		expect(await query(on, "findings.count")({ projectId: "p1" })).toEqual({
+			...warm,
+			remembered: true,
+			at: expect.any(Number),
+		});
+		await query(fake.host, "findings.hide")({ id: visible[0]?.id ?? "", hidden: true });
+		const again = { ...fake.host, signal: new AbortController().signal };
+		const remembered = async () =>
+			(await query(again, "findings.count")({ projectId: "p1" })) as FindingsCountResult;
+		for (let tries = 0; (await remembered()).count !== visible.length - 1 && tries < 100; tries++) {
+			await Bun.sleep(10);
+		}
+		expect(await remembered()).toMatchObject({ count: visible.length - 1, remembered: true });
+		expect(fake.sessionsRootReads).toBe(reads);
+		expect(readdirSync(fake.host.dataDir)).toContain("findings-tally.json");
+		await expect(Promise.resolve(overview({ scope: { kind: "nope" } }))).rejects.toThrow(
+			"Invalid project.overview params",
+		);
+		await expect(Promise.resolve(count({ projectId: "" }))).rejects.toThrow(
+			"Invalid findings.count params",
 		);
 	});
 
@@ -1845,6 +1861,37 @@ describe("switched off while an export or a write runs", () => {
 			});
 		});
 	}
+
+	test("project.overview, findings.hide and findings.count in flight leave the remembered tally once the table is aborted", async () => {
+		const controller = new AbortController();
+		const reason = switchedOff();
+		const fake = fakeHost("abort-tally", { signal: controller.signal });
+		seed(fake);
+		await ready(fake);
+		const scope = { kind: "project", projectId: "p1" } as const;
+		await settled(
+			async () => (await query(fake.host, "project.overview")({ scope })) as ProjectOverviewResult,
+		);
+		const tally = join(fake.host.dataDir, "findings-tally.json");
+		expect(existsSync(tally)).toBe(true);
+		const kept = `${JSON.stringify({
+			projects: [{ projectId: "p1", total: 9, error: 9, warning: 0, info: 0, at: 1 }],
+		})}\n`;
+		writeFileSync(tally, kept);
+		const inFlight = Promise.allSettled([
+			query(fake.host, "project.overview")({ scope }),
+			query(fake.host, "findings.hide")({ id: "subagents:outside", hidden: true }),
+			query(fake.host, "findings.count")({ projectId: "p1" }),
+		]);
+		controller.abort(reason);
+		const [overview, hide, count] = await inFlight;
+		expect(overview).toEqual({ status: "rejected", reason });
+		expect(hide).toEqual({ status: "rejected", reason });
+		expect(count).toMatchObject({ status: "fulfilled", value: { count: 9, remembered: true } });
+		await Bun.sleep(20);
+		expect(readFileSync(tally, "utf8")).toBe(kept);
+		expect(existsSync(join(fake.host.dataDir, "findings.json"))).toBe(false);
+	});
 
 	test("labels.set and findings.hide in flight write nothing once the table is aborted", async () => {
 		const controller = new AbortController();

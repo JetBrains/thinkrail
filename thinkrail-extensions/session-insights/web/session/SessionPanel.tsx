@@ -28,15 +28,17 @@ import { LoadingRegion } from "@thinkrail/ui/skeleton";
 import { cn } from "@thinkrail/ui/utils";
 import { type ReactNode, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
 import { ContextView } from "../context/ContextView";
+import { sessionName } from "../copy";
 import { CostView } from "../cost/CostView";
 import { stacksDetails } from "../DetailsSplit";
-import { DetailsContext, type DetailsHost, type ShowOutcome } from "../details/context";
+import { DetailsContext, type DetailsHost } from "../details/context";
 import type { DetailTab } from "../details/tabs";
 import { ErrorsView } from "../errors/ErrorsView";
 import type { ExportTurn } from "../export/ExportMenu";
 import { FilesView } from "../files/FilesView";
-import { followSessionFocus, pendingSessionFocus } from "../focus";
 import { formatCount } from "../format";
+import { HubLink } from "../hub/HubLink";
+import { findingsScope, type HubLinks, intentLinks, parseFocusIntent } from "../hub/intents";
 import { useLabels } from "../labels/api";
 import { hostServesThisVersion } from "../load";
 import { readsOtherRevision } from "../overview/api";
@@ -44,7 +46,7 @@ import { OverviewBody, useOverview } from "../overview/OverviewView";
 import { SubagentsView } from "../subagents/SubagentsView";
 import { Tabs, tabPanel } from "../Tabs";
 import { TimelineView } from "../timeline/TimelineView";
-import { CHILD_PREFIX, eventRef, nestChildren } from "../trace/children";
+import { CHILD_PREFIX, nestChildren } from "../trace/children";
 import { TraceModel } from "../trace/model";
 import {
 	type ChildTraces,
@@ -53,11 +55,10 @@ import {
 	type TraceMemory,
 } from "../trace/TraceExplorer";
 import { TurnsView } from "../turns/TurnsView";
-import { guessedWidth, useWidth } from "../width";
+import { useWidth } from "../width";
 import {
 	type LoadedTrace,
 	loadAnalysis,
-	loadAnchor,
 	loadContext,
 	loadCost,
 	loadFiles,
@@ -70,18 +71,25 @@ import {
 	initialNavigation,
 	moved,
 	type Navigation,
-	openFindings,
+	requested,
 	routeOverviewLink,
+	type SessionRequest,
 } from "./navigation";
 import {
 	type ContextMode,
 	foldEntries,
+	parseViewState,
 	type Section,
+	type SessionViewState,
 	type TraceMode,
 	ViewMemory,
 } from "./viewState";
 
-const SECTIONS: readonly { id: Section; label: MessageKey; icon: RemixiconComponentType }[] = [
+export const SESSION_SECTIONS: readonly {
+	id: Section;
+	label: MessageKey;
+	icon: RemixiconComponentType;
+}[] = [
 	{ id: "overview", label: "sessionInsights.session.section.overview", icon: RiLayoutGridLine },
 	{ id: "trace", label: "sessionInsights.session.section.trace", icon: RiFlowChart },
 	{ id: "subagents", label: "sessionInsights.session.section.subagents", icon: RiRobot2Line },
@@ -553,59 +561,52 @@ function SessionSections({
 	);
 }
 
-/**
- * Asks where an event's message is in the chat and has the chat beside the pane show it; a subagent's
- * event has no place there, and an ask `signal` aborted (a later pick) shows nothing.
- */
-export function showEventInChat(
-	host: PanelHost,
-	sessionId: string,
-	eventId: string,
-	signal: AbortSignal,
-): Promise<ShowOutcome> {
-	if (eventRef(eventId).childId !== undefined) return Promise.resolve("notInChat");
-	return loadAnchor(host, sessionId, eventId, signal).then(
-		(result): ShowOutcome => {
-			if (signal.aborted) return "stale";
-			if (!result.anchor) return "notInChat";
-			host.showInChat?.(result.anchor);
-			return "shown";
-		},
-		(): ShowOutcome => (signal.aborted ? "stale" : "failed"),
-	);
-}
-
-/** In a chat pane: shows events in the chat beside it, the latest ask winning; `show` is `null` in a tab. */
-function useShowInChat(host: PanelHost, sessionId: string) {
-	const running = useRef<AbortController | null>(null);
-	const [shown, setShown] = useState<string | null>(null);
-	useEffect(() => () => running.current?.abort(), []);
-	if (!host.showInChat) return { show: null, shown };
-	const show = (eventId: string): Promise<ShowOutcome> => {
-		running.current?.abort();
-		const controller = new AbortController();
-		running.current = controller;
-		return showEventInChat(host, sessionId, eventId, controller.signal).then((outcome) => {
-			if (outcome === "shown") setShown(eventId);
-			return outcome;
-		});
-	};
-	return { show, shown };
+export interface SessionViewProps {
+	host: PanelHost;
+	sessionId: string;
+	/** Where the view opens: the view saved for it. */
+	initial: SessionViewState;
+	/** Takes the view as it changes (a moment after the last change, and on unmount). */
+	onSave: (state: SessionViewState) => void;
+	/** A jump asked of the view: taken as it mounts and again whenever its `seq` changes. */
+	request: SessionRequest | null;
+	/** Where its links to other sessions, comparisons and project views go. */
+	links: HubLinks;
+	/** Its own section tab strip (a session tab); in the hub the navigation lists the sections. */
+	tabs: boolean;
+	/** Before the header's title. */
+	lead?: ReactNode;
+	onSection?: (section: Section) => void;
+	/** The session's name once its header has loaded. */
+	onName?: (name: string) => void;
+	/** The header's *Open in new tab*, handed the view as it is now and the session's name. */
+	onOpenInTab?: (state: SessionViewState, name: string) => void;
 }
 
 /**
  * One session's analysis: its one-line header, the six sections — the overview, the trace (tree, turns
  * or timeline), the subagent waves, the errors, cost and context, and its files — sharing one selection,
- * with the view kept across remounts and, in a chat pane, picks shown in the chat beside it.
+ * with the view kept across remounts.
  */
-export default function SessionPanel({ host, params }: PanelProps) {
+export function SessionView({
+	host,
+	sessionId,
+	initial,
+	onSave,
+	request,
+	links,
+	tabs,
+	lead,
+	onSection,
+	onName,
+	onOpenInTab,
+}: SessionViewProps) {
 	const t = useT();
 	const locale = localeOf(t);
-	const sessionId = params.sessionId ?? "";
 	const tabsId = useId();
 	const [root, setRoot] = useState<HTMLDivElement | null>(null);
-	const stacked = stacksDetails(useWidth(root, guessedWidth(host.placement)));
-	const [memory] = useState(() => ViewMemory.of(host));
+	const stacked = stacksDetails(useWidth(root));
+	const [memory] = useState(() => new ViewMemory(initial, onSave));
 	const [traceMemory] = useState<TraceMemory>(() => ({
 		read: () => ({ open: memory.state.open, top: memory.state.top }),
 		onFolds: (open) => memory.remember({ open: foldEntries(open) }),
@@ -616,18 +617,22 @@ export default function SessionPanel({ host, params }: PanelProps) {
 	const [timelineAttempt, setTimelineAttempt] = useState(0);
 	const [subagentsAttempt, setSubagentsAttempt] = useState(0);
 	const [insightsAttempt, setInsightsAttempt] = useState(0);
-	const takesFocus = host.placement !== "chatPane";
 	const [navigation, setNavigation] = useState<Navigation>(() =>
-		initialNavigation(memory.state, takesFocus ? pendingSessionFocus(sessionId) : null),
+		initialNavigation(memory.state, request),
 	);
+	const [handled, setHandled] = useState(request?.seq ?? null);
+	if (request && request.seq !== handled) {
+		setHandled(request.seq);
+		setNavigation(requested(navigation, request));
+	}
 	const [contextMode, setContextMode] = useState<ContextMode>(() => memory.state.context);
 	const [detailTab, setDetailTab] = useState<DetailTab | null>(() => memory.state.detailTab);
 	const [chain, setChain] = useState<number | null>(() => memory.state.chain);
 	const [file, setFile] = useState<string | null>(() => memory.state.file);
 	const { section, mode, selectedId } = navigation;
 	useEffect(() => {
-		memory.attach(host);
-	}, [host, memory]);
+		memory.attach(onSave);
+	}, [memory, onSave]);
 	useEffect(() => () => memory.flush(), [memory]);
 	useEffect(() => {
 		memory.remember({
@@ -640,21 +645,10 @@ export default function SessionPanel({ host, params }: PanelProps) {
 			file,
 		});
 	}, [chain, contextMode, detailTab, file, memory, mode, section, selectedId]);
+	const reportSection = useEffectEvent((shown: Section) => onSection?.(shown));
 	useEffect(() => {
-		if (!takesFocus) return;
-		return followSessionFocus(sessionId, (eventId) =>
-			setNavigation((current) =>
-				moved(current, {
-					section: "trace",
-					mode: "tree",
-					selectedId: eventId,
-					intent: null,
-					jump: current.jump + 1,
-					reveal: true,
-				}),
-			),
-		);
-	}, [sessionId, takesFocus]);
+		reportSection(section);
+	}, [section]);
 	const summary = useSummary(host, sessionId, attempt);
 	const trace = useTrace(host, sessionId, traceAttempt);
 	const cards = useOverview(host, sessionId, section === "overview", traceAttempt);
@@ -700,11 +694,15 @@ export default function SessionPanel({ host, params }: PanelProps) {
 	const available = useMemo(() => new Set(transcripts ?? []), [transcripts]);
 	const { ready, children: subtraces } = useChildTraces(host, sessionId, available);
 	const labels = useLabels(host, [sessionId], hostServesThisVersion(host));
-	const pane = useShowInChat(host, sessionId);
 	const exportTarget = exportContext(trace.kind === "ready" ? trace.value.events : [], selectedId);
+	const overview = summary.kind === "ready" ? summary.value.session : null;
+	const name = overview ? sessionName(t, overview) : null;
+	const reportName = useEffectEvent((known: string) => onName?.(known));
+	useEffect(() => {
+		if (name !== null) reportName(name);
+	}, [name]);
 	if (!hostServesThisVersion(host))
 		return <Notice testId="session-insights-update-host">{t("sessionInsights.updateHost")}</Notice>;
-	const overview = summary.kind === "ready" ? summary.value.session : null;
 	const navigate = (to: Partial<Omit<Navigation, "seen">>) =>
 		setNavigation((current) => moved(current, to));
 	const select = (id: string) => {
@@ -714,14 +712,8 @@ export default function SessionPanel({ host, params }: PanelProps) {
 	const onPick = (id: string, from: TraceMode) => {
 		if (from !== "tree") memory.remember({ top: null });
 		setNavigation((current) => ({ ...current, selectedId: id }));
-		void pane.show?.(id);
 	};
-	const details: DetailsHost = {
-		tab: detailTab,
-		onTab: setDetailTab,
-		showInChat: pane.show,
-		shown: pane.shown,
-	};
+	const details: DetailsHost = { tab: detailTab, onTab: setDetailTab };
 	const onOverview = (link: Parameters<typeof routeOverviewLink>[0]) =>
 		routeOverviewLink(link, {
 			trace: (to, events) => {
@@ -753,23 +745,72 @@ export default function SessionPanel({ host, params }: PanelProps) {
 			context: () => navigate({ section: "cost", reveal: true }),
 			chain: setChain,
 			file: setFile,
-			findings: () => openFindings(host, overview?.projectId ?? null),
+			findings: () => links.project("findings", findingsScope(host, overview?.projectId ?? null)),
 		});
+	const body =
+		section === "overview" ? (
+			<div data-testid="session-insights-overview" className="h-full min-h-0 overflow-y-auto">
+				<div data-session-id={sessionId} className="flex h-full min-h-0 flex-col">
+					<OverviewBody query={cards.query} onRetry={cards.retry} onOpen={onOverview} />
+				</div>
+			</div>
+		) : trace.kind !== "ready" ? (
+			<Unready
+				state={trace}
+				testId="trace"
+				loading={t("sessionInsights.trace.loading")}
+				onRetry={() => setTraceAttempt(traceAttempt + 1)}
+			/>
+		) : trace.value.events.length === 0 ? (
+			<Notice testId="trace-empty">{t("sessionInsights.trace.empty")}</Notice>
+		) : (
+			<SessionSections
+				host={host}
+				sessionId={sessionId}
+				stacked={stacked}
+				overview={overview}
+				trace={trace.value}
+				navigation={navigation}
+				timeline={timeline}
+				analysis={analysis}
+				subagents={subagents}
+				insights={{ context, cost, files }}
+				subtraces={subtraces}
+				ready={ready}
+				memory={traceMemory}
+				contextMode={contextMode}
+				chain={chain}
+				file={file}
+				onPick={onPick}
+				onSelectId={select}
+				onNavigate={navigate}
+				onRevealed={() => setNavigation((current) => ({ ...current, reveal: false }))}
+				onContextMode={setContextMode}
+				onChain={setChain}
+				onFile={setFile}
+				onRetryTimeline={() => setTimelineAttempt(timelineAttempt + 1)}
+				onRetrySubagents={() => setSubagentsAttempt(subagentsAttempt + 1)}
+				onRetryInsights={() => setInsightsAttempt(insightsAttempt + 1)}
+			/>
+		);
+	const sectionLabel = SESSION_SECTIONS.find((item) => item.id === section)?.label;
 	return (
 		<DetailsContext value={details}>
 			<div
 				ref={setRoot}
 				data-testid="session-insights-session"
 				data-session-id={sessionId}
-				data-placement={host.placement ?? "tab"}
 				className="flex h-full min-h-0 flex-col"
 			>
 				{summary.kind === "loading" ? (
-					<LoadingRegion
-						rows={1}
-						label={t("sessionInsights.session.loading")}
-						className="h-40 shrink-0 px-12 py-8"
-					/>
+					<div className="flex h-40 shrink-0 items-center gap-8 px-12">
+						{lead}
+						<LoadingRegion
+							rows={1}
+							label={t("sessionInsights.session.loading")}
+							className="min-w-0 flex-1"
+						/>
+					</div>
 				) : summary.kind === "ready" && overview ? (
 					<Header
 						host={host}
@@ -784,38 +825,56 @@ export default function SessionPanel({ host, params }: PanelProps) {
 								: null
 						}
 						exportTarget={exportTarget}
-						beforeLeave={() => memory.flush()}
+						links={links}
+						lead={lead}
+						onOpenInTab={
+							onOpenInTab && name !== null
+								? () => {
+										memory.flush();
+										onOpenInTab(memory.state, name);
+									}
+								: undefined
+						}
 					/>
-				) : summary.kind === "failed" ? (
-					<Failure
-						testId="session-insights-session-error"
-						onRetry={() => setAttempt(attempt + 1)}
-					/>
-				) : summary.kind === "version" ? (
-					<Notice testId="session-insights-update-host">{t("sessionInsights.updateHost")}</Notice>
 				) : (
-					<Notice testId="session-insights-session-missing">
-						{t("sessionInsights.session.missing")}
-					</Notice>
+					<>
+						{lead ? <div className="flex h-40 shrink-0 items-center px-12">{lead}</div> : null}
+						{summary.kind === "failed" ? (
+							<Failure
+								testId="session-insights-session-error"
+								onRetry={() => setAttempt(attempt + 1)}
+							/>
+						) : summary.kind === "version" ? (
+							<Notice testId="session-insights-update-host">
+								{t("sessionInsights.updateHost")}
+							</Notice>
+						) : (
+							<Notice testId="session-insights-session-missing">
+								{t("sessionInsights.session.missing")}
+							</Notice>
+						)}
+					</>
 				)}
-				<Tabs
-					id={tabsId}
-					label={t("sessionInsights.session.sections")}
-					tabs={SECTIONS.map((item) => ({
-						id: item.id,
-						testId: `session-insights-section-${item.id}`,
-						label: (
-							<>
-								<item.icon aria-hidden className="size-14" />
-								{t(item.label)}
-							</>
-						),
-					}))}
-					value={section}
-					onChange={(next) => navigate({ section: next })}
-					className="flex h-panel-header-row shrink-0 items-center gap-4 overflow-x-auto border-border-default border-b px-12"
-					tabClassName="flex h-full shrink-0 items-center gap-4 px-4"
-				/>
+				{tabs ? (
+					<Tabs
+						id={tabsId}
+						label={t("sessionInsights.session.sections")}
+						tabs={SESSION_SECTIONS.map((item) => ({
+							id: item.id,
+							testId: `session-insights-section-${item.id}`,
+							label: (
+								<>
+									<item.icon aria-hidden className="size-14" />
+									{t(item.label)}
+								</>
+							),
+						}))}
+						value={section}
+						onChange={(next) => navigate({ section: next })}
+						className="flex h-panel-header-row shrink-0 items-center gap-4 overflow-x-auto border-border-default border-b px-12"
+						tabClassName="flex h-full shrink-0 items-center gap-4 px-4"
+					/>
+				) : null}
 				{trace.kind === "ready" &&
 				(trace.value.newer ||
 					(section === "overview" &&
@@ -836,55 +895,52 @@ export default function SessionPanel({ host, params }: PanelProps) {
 						</Button>
 					</div>
 				) : null}
-				<div {...tabPanel(tabsId, section)} className="min-h-0 flex-1">
-					{section === "overview" ? (
-						<div data-testid="session-insights-overview" className="h-full min-h-0 overflow-y-auto">
-							<div data-session-id={sessionId} className="flex h-full min-h-0 flex-col">
-								<OverviewBody query={cards.query} onRetry={cards.retry} onOpen={onOverview} />
-							</div>
-						</div>
-					) : trace.kind !== "ready" ? (
-						<Unready
-							state={trace}
-							testId="trace"
-							loading={t("sessionInsights.trace.loading")}
-							onRetry={() => setTraceAttempt(traceAttempt + 1)}
-						/>
-					) : trace.value.events.length === 0 ? (
-						<Notice testId="trace-empty">{t("sessionInsights.trace.empty")}</Notice>
-					) : (
-						<SessionSections
-							host={host}
-							sessionId={sessionId}
-							stacked={stacked}
-							overview={overview}
-							trace={trace.value}
-							navigation={navigation}
-							timeline={timeline}
-							analysis={analysis}
-							subagents={subagents}
-							insights={{ context, cost, files }}
-							subtraces={subtraces}
-							ready={ready}
-							memory={traceMemory}
-							contextMode={contextMode}
-							chain={chain}
-							file={file}
-							onPick={onPick}
-							onSelectId={select}
-							onNavigate={navigate}
-							onRevealed={() => setNavigation((current) => ({ ...current, reveal: false }))}
-							onContextMode={setContextMode}
-							onChain={setChain}
-							onFile={setFile}
-							onRetryTimeline={() => setTimelineAttempt(timelineAttempt + 1)}
-							onRetrySubagents={() => setSubagentsAttempt(subagentsAttempt + 1)}
-							onRetryInsights={() => setInsightsAttempt(insightsAttempt + 1)}
-						/>
-					)}
-				</div>
+				{tabs ? (
+					<div {...tabPanel(tabsId, section)} className="min-h-0 flex-1">
+						{body}
+					</div>
+				) : (
+					<section
+						aria-label={sectionLabel ? t(sectionLabel) : undefined}
+						data-testid="session-insights-section-body"
+						data-section={section}
+						className="min-h-0 flex-1"
+					>
+						{body}
+					</section>
+				)}
 			</div>
 		</DetailsContext>
+	);
+}
+
+/**
+ * A session tab of its own (*Open in new tab*, or one restored from before the hub): the session view
+ * with its section tab strip, following the `focus` intents sent to it; its links go to the hub.
+ */
+export default function SessionPanel({ host, params }: PanelProps) {
+	const sessionId = params.sessionId ?? "";
+	const [initial] = useState(() => parseViewState(host.viewState));
+	const [request, setRequest] = useState<SessionRequest | null>(null);
+	useEffect(
+		() =>
+			host.onIntent?.((intent) => {
+				const jump = parseFocusIntent(intent);
+				if (jump) setRequest((current) => ({ ...jump, seq: (current?.seq ?? 0) + 1 }));
+			}),
+		[host],
+	);
+	return (
+		<SessionView
+			host={host}
+			sessionId={sessionId}
+			initial={initial}
+			onSave={(state) => host.saveViewState?.(state)}
+			request={request}
+			links={intentLinks(host)}
+			tabs
+			lead={<HubLink host={host} />}
+		/>
 	);
 }
 

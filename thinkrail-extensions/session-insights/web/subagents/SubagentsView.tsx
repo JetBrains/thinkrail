@@ -17,6 +17,7 @@ import {
 	formatSpan,
 	formatTokens,
 } from "../format";
+import { InfoHint } from "../InfoHint";
 import { useCanvasLook } from "../trace/look";
 import type { TraceModel } from "../trace/model";
 import { roleSeries } from "../trace/roles";
@@ -111,7 +112,7 @@ function Wave({
 					{t("sessionInsights.subagents.wave", { n: wave.n })}
 				</span>
 				{wave.turnN !== null ? (
-					<span className="tr-text-metadata text-primary tabular-nums">
+					<span className="tr-text-metadata text-text-muted tabular-nums">
 						{t("sessionInsights.trace.turn", { n: wave.turnN })}
 					</span>
 				) : null}
@@ -122,14 +123,14 @@ function Wave({
 				) : (
 					<span className="flex-1" />
 				)}
-				<span className="inline-flex items-center gap-2 rounded-full border border-border-default px-6 tr-text-caption text-series-6">
-					<RiRobot2Line aria-hidden className="size-12" />
+				<span className="inline-flex items-center gap-2 tr-text-metadata text-text-muted">
+					<RiRobot2Line aria-hidden className="size-12 text-series-6" />
 					{t("sessionInsights.turns.subagents", {
 						count: rows.length,
 						n: formatCount(locale, rows.length),
 					})}
 				</span>
-				<span className="tr-text-caption text-text-subtle tabular-nums">
+				<span className="tr-text-metadata text-text-subtle tabular-nums">
 					{`${formatClock(locale, wave.t0, true)} → ${formatClock(locale, wave.t1, true)} · ${formatDuration(t, wave.t1 - wave.t0)} · ${spendText(t, locale, wave.cost.value, wave.tokens.value)}`}
 				</span>
 			</header>
@@ -143,7 +144,7 @@ function Wave({
 						<span className="text-text-subtle">{t("sessionInsights.subagents.whyLabel")} </span>
 						<span className="text-text-default">{wave.rationale.text}</span>
 					</span>
-					<span className="shrink-0 tr-text-caption text-text-subtle">
+					<span className="shrink-0 tr-text-metadata text-text-subtle">
 						{t(RATIONALE_SOURCE[wave.rationale.source])}
 					</span>
 				</blockquote>
@@ -183,13 +184,13 @@ function Wave({
 								<span
 									className={cn(
 										"min-w-0 truncate",
-										failed(run) ? "text-feedback-error" : "text-text-muted",
+										failed(run) ? "text-text-default" : "text-text-muted",
 									)}
 								>
 									{run.title}
 								</span>
 								{run.activity && run.activity.errors > 0 ? (
-									<span className="ml-auto shrink-0 rounded-sm bg-feedback-error-subtle px-4 tr-text-caption text-feedback-error tabular-nums">
+									<span className="ml-auto shrink-0 tr-text-metadata text-text-muted tabular-nums">
 										{t("sessionInsights.subagents.errorsInside", {
 											n: formatCount(locale, run.activity.errors),
 										})}
@@ -271,7 +272,7 @@ export function SubagentsView({
 					<span className="tr-text-metadata text-text-muted">
 						{t("sessionInsights.subagents.question")}
 					</span>
-					<span className="ml-auto tr-text-caption text-text-subtle tabular-nums">
+					<span className="ml-auto tr-text-metadata text-text-subtle tabular-nums">
 						{[
 							t("sessionInsights.subagents.runs", {
 								count: view.runs.length,
@@ -286,21 +287,18 @@ export function SubagentsView({
 				</div>
 				<div
 					data-testid="subagents-chips"
-					className="flex flex-wrap items-center gap-4 tr-text-caption"
+					className="flex flex-wrap items-center gap-x-12 gap-y-2 tr-text-metadata text-text-muted"
 				>
 					{overview.roles.map((role) => (
-						<span
-							key={role.role ?? ""}
-							className={cn(
-								"inline-flex items-center gap-2 rounded-full border border-border-default px-6",
-								SERIES_TEXT[roleSeries(role.role)],
-							)}
-						>
-							<RiRobot2Line aria-hidden className="size-12" />
+						<span key={role.role ?? ""} className="inline-flex items-center gap-2">
+							<RiRobot2Line
+								aria-hidden
+								className={cn("size-12", SERIES_TEXT[roleSeries(role.role)])}
+							/>
 							{`${role.role ?? t("sessionInsights.trace.subagent")} ×${formatCount(locale, role.n)}`}
 						</span>
 					))}
-					<span className="rounded-full border border-border-default px-6 text-text-muted">
+					<span>
 						{t("sessionInsights.subagents.maxParallel", {
 							n: formatCount(locale, overview.maxParallel),
 						})}
@@ -309,7 +307,7 @@ export function SubagentsView({
 						<button
 							type="button"
 							data-testid="subagents-spend"
-							className="inline-flex items-center gap-4 rounded-full border border-border-default px-6 text-text-muted tabular-nums focus-visible:focus-ring"
+							className="inline-flex items-center gap-4 rounded-sm tabular-nums focus-visible:focus-ring"
 						>
 							{t("sessionInsights.subagents.spend", {
 								spend: spendText(t, locale, overview.cost.value, overview.tokens.value),
@@ -318,34 +316,27 @@ export function SubagentsView({
 							{badge && isBadged(badge) ? <FigureBadge origin={badge} /> : null}
 						</button>
 					</IconTooltip>
-					<span
-						className={cn(
-							"rounded-full border px-6",
-							overview.failed > 0
-								? "border-feedback-error-muted text-feedback-error"
-								: "border-feedback-success-muted text-feedback-success",
-						)}
-					>
+					<span>
 						{overview.failed > 0
 							? t("sessionInsights.subagents.failed", { n: formatCount(locale, overview.failed) })
 							: t("sessionInsights.subagents.allCompleted")}
 					</span>
 					{overview.withErrors > 0 ? (
-						<span className="rounded-full border border-border-default px-6 text-text-muted">
+						<span>
 							{t("sessionInsights.subagents.withErrors", {
 								n: formatCount(locale, overview.withErrors),
 							})}
 						</span>
 					) : null}
 					{overview.unmeasured > 0 ? (
-						<span className="rounded-full border border-border-default px-6 text-text-subtle">
+						<span className="text-text-subtle">
 							{t("sessionInsights.subagents.unmeasured", {
 								n: formatCount(locale, overview.unmeasured),
 							})}
 						</span>
 					) : null}
 				</div>
-				<div className="flex flex-wrap items-center gap-x-12 gap-y-2 tr-text-caption text-text-muted">
+				<div className="flex flex-wrap items-center gap-x-12 gap-y-2 tr-text-metadata text-text-muted">
 					<span className="inline-flex items-center gap-4">
 						<span className="size-8 rounded-full border border-series-6" />
 						{t("sessionInsights.subagents.legend.spawn")}
@@ -358,8 +349,10 @@ export function SubagentsView({
 						<span className="size-8 rounded-full bg-feedback-success" />
 						{t("sessionInsights.subagents.legend.read")}
 					</span>
-					<span>{t("sessionInsights.subagents.legend.dashed")}</span>
-					<span>{t("sessionInsights.subagents.legend.heuristic")}</span>
+					<InfoHint
+						testId="subagents-legend-note"
+						text={`${t("sessionInsights.subagents.legend.dashed")} · ${t("sessionInsights.subagents.legend.heuristic")}`}
+					/>
 				</div>
 				{view.waves.slice(0, shown).map((wave) => (
 					<Wave key={wave.n} wave={wave} runs={view.runs} model={model} onOpen={onOpen} />

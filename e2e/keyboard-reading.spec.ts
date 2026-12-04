@@ -7,6 +7,7 @@ import {
 	openFixtureProject,
 	pressPlatformShortcut,
 	revealWorkbenchTool,
+	useLinuxKeyboard,
 } from "./fixtures/app";
 import { resetKeybindings, setKeybindings } from "./fixtures/keybindings";
 
@@ -541,6 +542,7 @@ async function wheelAndSettle(page: Page, editor: Locator, notches: number) {
 test("in read-only code scrolled away from its caret, j and ↑ step from the visible lines and Shift+Mod+M comments there", async ({
 	page,
 }) => {
+	await useLinuxKeyboard(page);
 	await openReadingFolder(page);
 	await openByKeyboard(page, "app.ts");
 	const editor = pane(page).locator(".monaco-editor");

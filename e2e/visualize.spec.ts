@@ -12,7 +12,7 @@ import {
 } from "./fixtures/app";
 import { clickTranscriptControl, waitForScrollStability } from "./fixtures/chatScroll";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
-import { pierreLines } from "./fixtures/pierre";
+import { pierreLineLayout, pierreLines } from "./fixtures/pierre";
 import { seedWorkspaceSession } from "./fixtures/sessions";
 
 const BASE_TS = 1_700_920_000_000;
@@ -132,6 +132,8 @@ test("completed visualize diagrams expand by default and support fullscreen zoom
 	await expect(diagram.getByTestId("mermaid-svg").locator("svg")).toBeVisible({
 		timeout: 20_000,
 	});
+	await expect(diagram.getByTestId("mermaid-svg")).toHaveAttribute("data-clipped", "false");
+	await expect(diagram.getByTestId("mermaid-zoom-in")).toHaveCount(0);
 	await clickTranscriptControl(diagram.getByTestId("mermaid-fullscreen"));
 	const dialog = page.getByTestId("mermaid-fullscreen-dialog");
 	await expect(dialog).toBeVisible();
@@ -552,6 +554,46 @@ test("closing a full-screen code preview keeps the card's editor showing the fil
 	}
 });
 
+test("source comparison previews and their opened tabs share the wrapping preference", async ({
+	page,
+}) => {
+	const longLine = `export const payload = "${"abcdefghij".repeat(60)}";`;
+	const cleanup = writeMockups({
+		"before.ts": 'export const payload = "old";\n',
+		"after.ts": `${longLine}\n`,
+	});
+	try {
+		const card = await openVisualization(page, "source compare wrapping", {
+			type: "file",
+			path: `${MOCKUP_DIR}/after.ts`,
+			before: `${MOCKUP_DIR}/before.ts`,
+		});
+		const preview = card.getByTestId("resource-preview-diff");
+		await clickTranscriptControl(preview.getByTestId("tool-visualize-open-tab"));
+		const pane = page.locator('[data-testid="diff-pane"][data-compare]');
+		await expect(pane.getByTestId("diff-toggle-wrap")).toHaveAttribute("aria-pressed", "false");
+		await pane.getByTestId("diff-toggle-wrap").click();
+		await expect
+			.poll(async () => {
+				const layout = await pierreLineLayout(pane, longLine);
+				return layout.height > layout.lineHeight * 2 && layout.scrollWidth <= layout.width + 1;
+			})
+			.toBe(true);
+		await page.getByRole("tab").filter({ hasText: "source compare wrapping" }).click();
+		await clickTranscriptControl(preview.getByTestId("tool-visualize-fullscreen"));
+		const dialog = page.getByTestId("tool-visualize-fullscreen-dialog");
+		await expect(dialog.getByTestId("diff-toggle-wrap")).toHaveAttribute("aria-pressed", "true");
+		await expect
+			.poll(async () => {
+				const layout = await pierreLineLayout(dialog, longLine);
+				return layout.height > layout.lineHeight * 2;
+			})
+			.toBe(true);
+	} finally {
+		cleanup();
+	}
+});
+
 test("a before/after preview opens as a diff tab over the two files that survives a reload", async ({
 	page,
 }) => {
@@ -601,6 +643,42 @@ test("a before/after preview opens as a diff tab over the two files that survive
 		await expect(
 			page.locator('[data-testid="diff-pane"][data-compare]').locator("iframe"),
 		).toHaveCount(2);
+	} finally {
+		cleanup();
+	}
+});
+
+test("a source comparison tab adapts to its pane and keeps an explicit layout across remount", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1800, height: 1000 });
+	const cleanup = writeMockups({
+		"before.ts": "export const result = 1;\n",
+		"after.ts": "export const result = 2;\n",
+	});
+	try {
+		const card = await openVisualization(page, "responsive source comparison", {
+			type: "file",
+			path: `${MOCKUP_DIR}/after.ts`,
+			before: `${MOCKUP_DIR}/before.ts`,
+		});
+		await clickTranscriptControl(card.getByTestId("tool-visualize-open-tab"));
+		const tab = page.locator('[data-testid="editor-tab"][data-kind="diff"]');
+		const pane = page.locator('[data-testid="diff-pane"][data-compare]');
+		await expect(pane.getByTestId("diff-toggle-split")).toHaveAttribute("data-active", "true");
+		await page.setViewportSize({ width: 1000, height: 1000 });
+		await expect(pane.getByTestId("diff-toggle-inline")).toHaveAttribute("data-active", "true");
+		await expect(pane.getByTestId("diff-view").locator("[data-unified]")).toHaveCount(1);
+		await page.screenshot({ path: test.info().outputPath("narrow-automatic-inline.png") });
+		await pane.getByTestId("diff-toggle-split").click();
+		await page.setViewportSize({ width: 1800, height: 1000 });
+		await page.setViewportSize({ width: 1000, height: 1000 });
+		await expect(pane.getByTestId("diff-toggle-split")).toHaveAttribute("data-active", "true");
+		await page.locator('[data-testid="editor-tab"][data-kind="chat"]').first().click();
+		await expect(pane).toHaveCount(0);
+		await tab.click();
+		await expect(pane.getByTestId("diff-toggle-split")).toHaveAttribute("data-active", "true");
+		await expect(pane.getByTestId("diff-view").locator("[data-unified]")).toHaveCount(0);
 	} finally {
 		cleanup();
 	}

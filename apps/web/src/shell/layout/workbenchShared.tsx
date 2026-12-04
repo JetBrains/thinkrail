@@ -17,7 +17,7 @@ import {
 	useState,
 } from "react";
 import { type LayoutAttention, readLayoutNavigationClock, tupleKey } from "../../lib";
-import type { AuxiliaryRailFooterItem } from "./AuxiliaryRail";
+import type { AuxiliaryRailItem } from "./AuxiliaryRail";
 import type { AuxiliaryRailEntry } from "./auxiliaryPresentation";
 import {
 	type CenterSplitDirection,
@@ -33,7 +33,7 @@ import {
 	type LayoutSide,
 	layoutTabName,
 } from "./model";
-import type { ChatTabActions, WorkbenchTabCommands } from "./tabActions";
+import type { ChatTabActions, FileTabReveal, WorkbenchTabCommands } from "./tabActions";
 import type {
 	LayoutAuxiliaryRegion,
 	LayoutCenterTab,
@@ -90,6 +90,7 @@ export interface WorkbenchProps {
 	onRenameChat?: (sessionId: string, titleInput: string, currentTitle: string) => void;
 	chatFirstPrompts?: ChatFirstPrompts;
 	chatActions?: ChatTabActions;
+	fileReveal?: FileTabReveal;
 	onNewChat: (groupId: string) => void;
 	onNewTerminal: (
 		groupId: string,
@@ -98,7 +99,7 @@ export interface WorkbenchProps {
 	) => void;
 	onGestureCanceled?: () => void;
 	chromeShortcuts?: WorkbenchChromeShortcuts;
-	leftRailFooter?: readonly AuxiliaryRailFooterItem[];
+	leftRailItems?: readonly AuxiliaryRailItem[];
 }
 
 export interface WorkbenchChromeShortcuts {
@@ -678,6 +679,7 @@ export interface SharedGroupProps {
 	registerChatRename: RegisterChatRename;
 	chatFirstPrompts: WorkbenchProps["chatFirstPrompts"];
 	chatActions: WorkbenchProps["chatActions"];
+	fileReveal: WorkbenchProps["fileReveal"];
 	canFocusAdjacentGroup: boolean;
 	chromeShortcuts: WorkbenchChromeShortcuts | undefined;
 }

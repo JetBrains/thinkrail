@@ -10,6 +10,7 @@ import type {
 	TerminalTabsPush,
 	WorkspaceFsChangedPayload,
 	WsChannel,
+	WsResponse,
 } from "@thinkrail/contracts";
 import {
 	ARTIFACTS_PROTOCOL_VERSION,
@@ -35,7 +36,7 @@ import {
 	WS_CHANNELS,
 	WS_MAX_FRAME_BYTES,
 } from "@thinkrail/contracts";
-import { errorCodeOf } from "@thinkrail/shared/codedError";
+import { errorCodeOf, errorDetailOf } from "@thinkrail/shared/codedError";
 import { WORKSPACE_CONTEXT_DIR } from "@thinkrail/shared/paths";
 import {
 	admissionContextFor,
@@ -261,6 +262,7 @@ import { hostSearch, setSearchTextPublisher } from "./search";
 import {
 	REVIEW_REFRESH_INTERVAL_MS,
 	refreshOpenProjectReviews,
+	refreshReviewAfterAgentSettled,
 	stampSessionActivity,
 } from "./settledLifecycle";
 import { type SlowConsumerError, sendOrQuarantine, settleSlowConsumer } from "./socketSend";
@@ -353,6 +355,18 @@ function formatReplayLoad(load: ReplayLoad): string {
 				`${method} ${pending} pending/${settled} settled/${abandoned} abandoned`,
 		)
 		.join(", ");
+}
+
+function failureReply(id: string, err: unknown): string {
+	const code = errorCodeOf(err);
+	const detail = errorDetailOf(err);
+	return JSON.stringify({
+		id,
+		ok: false,
+		error: err instanceof Error ? err.message : String(err),
+		...(code ? { errorCode: code } : {}),
+		...(detail ? { errorDetail: detail } : {}),
+	} satisfies WsResponse);
 }
 
 const warnSlowConsumer = (message: string, error: SlowConsumerError): void =>
@@ -663,35 +677,25 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 								});
 								return JSON.stringify({ id: requestId, ok: true, result });
 							} catch (err) {
-								const error = err instanceof Error ? err.message : String(err);
 								log.debug(`ws ${methodDiagnostic} failed`);
 								reportError(err, requestErrorReport(method));
-								const code = errorCodeOf(err);
-								return JSON.stringify({
-									id: requestId,
-									ok: false,
-									error,
-									...(code ? { errorCode: code } : {}),
-								});
+								return failureReply(requestId, err);
 							}
 						},
 						methodDiagnostic,
 					);
 					sendOrQuarantine(ws, response, `${methodDiagnostic} reply`, warnSlowConsumer);
 				} catch (err) {
-					const error = err instanceof Error ? err.message : String(err);
 					if (err instanceof RequestReplayOverflowError && err.load) {
 						log.warn(`replay namespace full; held requests: ${formatReplayLoad(err.load)}`);
 						reportError(err, requestErrorReport(heaviestReplayMethod(err.load) ?? method));
 					}
-					const code = errorCodeOf(err);
-					const reply = JSON.stringify({
-						id: requestId,
-						ok: false,
-						error,
-						...(code ? { errorCode: code } : {}),
-					});
-					sendOrQuarantine(ws, reply, `${methodDiagnostic} reply`, warnSlowConsumer);
+					sendOrQuarantine(
+						ws,
+						failureReply(requestId, err),
+						`${methodDiagnostic} reply`,
+						warnSlowConsumer,
+					);
 				}
 			},
 			drain(ws) {
@@ -1199,6 +1203,11 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		runObservation.observe(payload.sessionId, payload.event);
 		observeContinuation(payload.sessionId, payload.event);
 		void turnTracker.observe(payload.sessionId, payload.event);
+		if (payload.event.type === "agent_settled") {
+			void refreshReviewAfterAgentSettled(workspaceId).catch((error) =>
+				log.warn("settled review refresh failed", error),
+			);
+		}
 		const artifactEvent = artifactSessionEvent(payload.sessionId, payload.event);
 		if (artifactEvent) {
 			if (artifactEvent.type === "agent_start") void ensureWatch(workspaceId, { prewarm: true });

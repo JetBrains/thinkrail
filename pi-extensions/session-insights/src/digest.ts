@@ -656,6 +656,11 @@ export class DigestStore {
 			const work = this.kick();
 			if (budgetMs > 0) await Promise.race([work, sleep(budgetMs)]);
 		}
+		return this.progress(summaries);
+	}
+
+	/** `ensure`'s progress as things stand, queuing and waiting for nothing. */
+	progress(summaries: readonly SessionSummary[]): DigestProgress {
 		let ready = 0;
 		let stale = 0;
 		for (const summary of summaries) {

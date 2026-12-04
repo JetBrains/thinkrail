@@ -62,6 +62,16 @@ export function addSpend(totals: SpendTotals, spend: Spend): void {
 	if (spend.cost === 0) totals.unpricedTokens += tokensOf(spend);
 }
 
+/** Adds one set of totals to another, field by field (unpriced tokens too). */
+export function addTotals(into: SpendTotals, from: SpendTotals): void {
+	into.input += from.input;
+	into.output += from.output;
+	into.cacheRead += from.cacheRead;
+	into.cacheWrite += from.cacheWrite;
+	into.cost += from.cost;
+	into.unpricedTokens += from.unpricedTokens;
+}
+
 export function recordedTotals(entries: readonly unknown[]): SpendTotals {
 	const totals = emptySpend();
 	for (const entry of entries) {

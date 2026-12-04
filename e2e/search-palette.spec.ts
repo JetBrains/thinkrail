@@ -19,6 +19,7 @@ import {
 	enterDefaultWorkspace,
 	openFixtureProject,
 	pressPlatformShortcut,
+	useLinuxKeyboard,
 	worktreeRow,
 } from "./fixtures/app";
 import { resetKeybindings, setKeybindings } from "./fixtures/keybindings";
@@ -193,6 +194,7 @@ test("a chat without a project waits labelled No project, and a chat opened from
 
 		await page.getByTestId("chat-item").click();
 		await expect(page.getByTestId("scope-context")).toHaveAttribute("data-context", "chat");
+		await expect(page.getByTestId("chat-item")).not.toHaveAttribute("data-attention", /.+/);
 		await openPalette(page);
 		const recent = page.locator('[data-testid="search-section"][data-section="recent"]');
 		await expect(recent.locator('[data-item-id^="chat:"]')).toHaveCount(0);
@@ -613,6 +615,7 @@ test("Tab, Alt+digit and the chips switch the scope and write its prefix", async
 });
 
 test.describe("rebound palette keys", () => {
+	test.beforeEach(({ page }) => useLinuxKeyboard(page));
 	test.afterEach(async ({ page }) => resetKeybindings(page));
 
 	test("a rebound preview chord toggles the preview, shows on its button, and Mod+I no longer does", async ({

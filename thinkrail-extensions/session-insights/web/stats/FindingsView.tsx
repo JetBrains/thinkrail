@@ -25,9 +25,9 @@ import type {
 	Finding,
 	FindingGroup,
 	FindingRule,
-	FindingSeverity,
 	FindingsListResult,
 	MissCause,
+	ProjectOverviewFinding,
 	Rate,
 	SessionRef,
 } from "@thinkrail/pi-session-insights/core";
@@ -35,7 +35,7 @@ import { Button } from "@thinkrail/ui/button";
 import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { cn } from "@thinkrail/ui/utils";
 import { useState } from "react";
-import { SEVERITY_PILL, SEVERITY_TONE, sessionName } from "../copy";
+import { SEVERITY_TONE, sessionName } from "../copy";
 import { FigureDetails, type FigureView, Pill } from "../FigureCell";
 import { formatCost, formatCount, formatShare, formatTokens } from "../format";
 import {
@@ -50,6 +50,8 @@ import {
 	RULE_WHY,
 	SEVERITY_LABEL,
 } from "./copy";
+import { SeverityTally } from "./FindingsBadge";
+import { tallyFindings } from "./useFindings";
 
 const GROUPS: readonly FindingGroup[] = ["skills", "commands", "context", "files"];
 
@@ -61,7 +63,6 @@ const WHY_COUNTS_TOTAL: ReadonlySet<FindingRule> = new Set([
 	"poorRecovery",
 	"tokenOutlier",
 ]);
-const SEVERITIES: readonly FindingSeverity[] = ["error", "warning", "info"];
 const LINKS_SHOWN = 4;
 
 const RULE_ICON = {
@@ -136,14 +137,15 @@ function ratio(locale: string, value: number | null): string {
 		: new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value);
 }
 
+type FindingRules = FindingsListResult["rules"];
+
 /** The interpolation values of a finding's title and explanation. */
 function findingParams(
 	t: Translator,
-	finding: Finding,
-	result: FindingsListResult,
+	finding: ProjectOverviewFinding,
+	rule: FindingRules,
 ): Record<string, string | number> {
 	const locale = localeOf(t);
-	const rule = result.rules;
 	const exits = finding.shares
 		.map((share) =>
 			t("sessionInsights.findings.exitCount", { code: share.key, count: share.count }),
@@ -216,6 +218,23 @@ function findingParams(
 		meaning: meaning && isMeaning(meaning) ? t(EXIT_MEANING[meaning]) : "",
 		code: finding.shares[0]?.key ?? "",
 		share: rateParams(locale, finding.rate).share,
+	};
+}
+
+/** A finding's title and explanation, filled from their fixed templates with the server's figures. */
+export function findingCopy(
+	t: Translator,
+	finding: ProjectOverviewFinding,
+	rules: FindingRules,
+): { params: Record<string, string | number>; title: string; why: string } {
+	const params = findingParams(t, finding, rules);
+	return {
+		params,
+		title: t(RULE_TITLE[finding.rule], params),
+		why: t(RULE_WHY[finding.rule], {
+			...params,
+			count: WHY_COUNTS_TOTAL.has(finding.rule) ? (finding.total ?? 0) : finding.count,
+		}),
 	};
 }
 
@@ -331,8 +350,7 @@ function FindingCard({
 	const t = useT();
 	const locale = localeOf(t);
 	const Icon = RULE_ICON[finding.rule];
-	const params = findingParams(t, finding, result);
-	const title = t(RULE_TITLE[finding.rule], params);
+	const { params, title, why } = findingCopy(t, finding, result.rules);
 	const template = RULE_TEMPLATE[finding.rule];
 	const meaning = finding.rule === "falseError" ? finding.names[0] : undefined;
 	const known =
@@ -372,19 +390,11 @@ function FindingCard({
 					<h4 className="min-w-0 tr-title-card text-text-default">{title}</h4>
 					<span className="sr-only">{t(SEVERITY_LABEL[finding.severity])}</span>
 					{finding.heuristic ? (
-						<Pill
-							testId="finding-heuristic"
-							className="border-feedback-warning-muted text-feedback-warning"
-						>
-							{t("sessionInsights.findings.heuristic")}
-						</Pill>
+						<Pill testId="finding-heuristic">{t("sessionInsights.findings.heuristic")}</Pill>
 					) : null}
 				</div>
 				<p data-testid="finding-why" className="tr-text-ui text-text-muted">
-					{t(RULE_WHY[finding.rule], {
-						...params,
-						count: WHY_COUNTS_TOTAL.has(finding.rule) ? (finding.total ?? 0) : finding.count,
-					})}
+					{why}
 					{known.map((exit) => (
 						<span key={exit.exit}>
 							{" "}
@@ -488,7 +498,7 @@ function FindingCard({
 				) : null}
 				<p className="tr-text-metadata text-text-subtle">
 					<span className="text-text-muted">{t("sessionInsights.findings.whatToDo")}</span>{" "}
-					{t(RULE_ACTION[finding.rule], params)} {t("sessionInsights.findings.notApplied")}
+					{t(RULE_ACTION[finding.rule], params)}
 				</p>
 				{template || meaning ? (
 					<div
@@ -516,10 +526,7 @@ function FindingCard({
 					<button
 						type="button"
 						data-testid="finding-count"
-						className={cn(
-							"rounded-full border px-6 tr-text-caption tabular-nums focus-visible:focus-ring",
-							SEVERITY_PILL[finding.severity],
-						)}
+						className="rounded-sm tr-text-metadata text-text-muted tabular-nums focus-visible:focus-ring"
 					>
 						{pill}
 					</button>
@@ -571,7 +578,6 @@ export function FindingsView({
 	onHide: (id: string, hidden: boolean) => void;
 }) {
 	const t = useT();
-	const locale = localeOf(t);
 	const [showHidden, setShowHidden] = useState(false);
 	const hidden = result.findings.filter((finding) => finding.hidden).length;
 	const visible = result.findings.filter((finding) => showHidden || !finding.hidden);
@@ -580,26 +586,7 @@ export function FindingsView({
 			<div className="flex flex-wrap items-center gap-8 border-border-default border-b px-12 py-4 tr-text-metadata text-text-muted">
 				<span>{t("sessionInsights.findings.lead")}</span>
 				<span className="ml-auto flex items-center gap-4">
-					{SEVERITIES.map((severity) => {
-						const count = result.findings.filter(
-							(finding) => finding.severity === severity && !finding.hidden,
-						).length;
-						return (
-							<span
-								key={severity}
-								data-testid={`findings-count-${severity}`}
-								className={cn(
-									"rounded-full border px-6 tr-text-caption tabular-nums",
-									SEVERITY_PILL[severity],
-								)}
-							>
-								{t("sessionInsights.findings.severityCount", {
-									label: t(SEVERITY_LABEL[severity]),
-									count: formatCount(locale, count),
-								})}
-							</span>
-						);
-					})}
+					<SeverityTally tally={tallyFindings(result)} testId="findings-count" />
 					{hidden > 0 ? (
 						<Button
 							variant="ghost"

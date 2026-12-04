@@ -120,11 +120,12 @@ export function Workbench({
 	onRenameChat,
 	chatFirstPrompts,
 	chatActions,
+	fileReveal,
 	onNewChat,
 	onNewTerminal,
 	onGestureCanceled,
 	chromeShortcuts,
-	leftRailFooter,
+	leftRailItems,
 }: WorkbenchProps) {
 	const t = useT();
 	const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
@@ -787,10 +788,20 @@ export function Workbench({
 				worktreePath,
 				chatFirstPrompts,
 				chatActions,
+				fileReveal,
 			});
 			return { tab, location, actions };
 		},
-		[chatActions, chatFirstPrompts, maxBottomGroups, maxSideGroups, onRenameChat, t, worktreePath],
+		[
+			chatActions,
+			chatFirstPrompts,
+			fileReveal,
+			maxBottomGroups,
+			maxSideGroups,
+			onRenameChat,
+			t,
+			worktreePath,
+		],
 	);
 	useEffect(
 		() =>
@@ -873,6 +884,7 @@ export function Workbench({
 		registerChatRename,
 		chatFirstPrompts,
 		chatActions,
+		fileReveal,
 		canFocusAdjacentGroup,
 		chromeShortcuts,
 	};
@@ -1132,7 +1144,7 @@ export function Workbench({
 					region="left"
 					shared={shared}
 					attention={attention}
-					footer={leftRailFooter}
+					items={leftRailItems}
 				/>
 				<div ref={columnsRef} className="min-h-0 min-w-0 flex-1">
 					{workbenchColumns}

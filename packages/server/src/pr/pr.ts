@@ -11,6 +11,7 @@ import { CodedError } from "@thinkrail/shared/codedError";
 import {
 	forgetOpenBranchReview,
 	githubSlug,
+	gitlabProject,
 	providerFromRemoteUrl,
 	reviewNumber,
 	runProviderCommand,
@@ -253,23 +254,16 @@ export function pushGitEnv(
 	return env;
 }
 
-export function gitlabProject(remoteUrl: string): string | null {
-	const match = /gitlab\.com[/:]((?:[^/\s]+\/)+[^/\s]+?)(?:\.git)?\/?$/.exec(remoteUrl.trim());
-	return match?.[1] ?? null;
+export interface CompareUrl {
+	url: string;
+	omittedBody?: string;
 }
 
-function withBody(url: string, key: string, body: string): string {
-	const chars = Array.from(body);
-	const urlWith = (count: number) =>
-		count ? `${url}&${new URLSearchParams({ [key]: chars.slice(0, count).join("") })}` : url;
-	let low = 0;
-	let high = chars.length;
-	while (low < high) {
-		const mid = Math.ceil((low + high) / 2);
-		if (urlWith(mid).length <= COMPARE_URL_LIMIT) low = mid;
-		else high = mid - 1;
-	}
-	return urlWith(low);
+function withBody(url: string, key: string, body: string): CompareUrl {
+	if (!body) return { url };
+	const full = `${url}&${new URLSearchParams({ [key]: body })}`;
+	if (full.length <= COMPARE_URL_LIMIT) return { url: full };
+	return { url, omittedBody: body };
 }
 
 export function gitlabNewMrUrl(
@@ -278,7 +272,7 @@ export function gitlabNewMrUrl(
 	branch: string,
 	title: string,
 	body: string,
-): string {
+): CompareUrl {
 	const query = new URLSearchParams({
 		"merge_request[source_branch]": branch,
 		"merge_request[target_branch]": baseRef(baseBranch),
@@ -304,13 +298,20 @@ export function onBaseBranch(
 	return remote !== null && ws.baseBranch === `${remote}/${ws.branch}`;
 }
 
+function compareHandoff(value: CompareUrl): Pick<OpenPrResult, "compareUrl" | "omittedBody"> {
+	return {
+		compareUrl: value.url,
+		...(value.omittedBody === undefined ? {} : { omittedBody: value.omittedBody }),
+	};
+}
+
 export function compareQuickPullUrl(
 	slug: string,
 	baseBranch: string,
 	branch: string,
 	title: string,
 	body: string,
-): string {
+): CompareUrl {
 	const base = baseRef(baseBranch);
 	const query = new URLSearchParams({ quick_pull: "1", title });
 	return withBody(
@@ -530,7 +531,7 @@ export async function openPr(
 		return {
 			action: "compare",
 			branch: ws.branch,
-			compareUrl: gitlabNewMrUrl(gitlab, ws.baseBranch, ws.branch, title, await prBody()),
+			...compareHandoff(gitlabNewMrUrl(gitlab, ws.baseBranch, ws.branch, title, await prBody())),
 			dirtyFiles,
 		};
 	}
@@ -559,7 +560,7 @@ export async function openPr(
 	return {
 		action: "compare",
 		branch: ws.branch,
-		compareUrl: compareQuickPullUrl(slug, ws.baseBranch, ws.branch, title, body),
+		...compareHandoff(compareQuickPullUrl(slug, ws.baseBranch, ws.branch, title, body)),
 		...(problem ? { ghProblem: problem } : {}),
 		dirtyFiles,
 	};

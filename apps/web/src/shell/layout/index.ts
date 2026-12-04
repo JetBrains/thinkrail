@@ -3,7 +3,7 @@ export {
 	AuxiliaryRail,
 	AuxiliaryRailActionButton,
 	type AuxiliaryRailControlProps,
-	type AuxiliaryRailFooterItem,
+	type AuxiliaryRailItem,
 	AuxiliaryRailToolButton,
 } from "./AuxiliaryRail";
 export * from "./auxiliaryPresentation";
@@ -13,6 +13,7 @@ export * from "./presets";
 export {
 	type ChatTabAction,
 	type ChatTabActions,
+	type FileTabReveal,
 	type TabAction,
 	type TabActionEffect,
 	type TabActionSection,

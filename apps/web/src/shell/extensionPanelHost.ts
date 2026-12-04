@@ -20,6 +20,7 @@ import {
 import { getTransport, RequestError, supportsExtensionQuery } from "../transport";
 import { hideAllPanels } from "./chordActions";
 import { paletteNavigator } from "./paletteNavigation";
+import { panelIntentKey, panelIntents } from "./panelIntents";
 
 export interface PanelHostDeps {
 	readonly extension: string;
@@ -31,29 +32,22 @@ export interface PanelHostDeps {
 		panel: string,
 		params: Readonly<Record<string, string>>,
 		title: string | undefined,
+		intent: unknown,
 	) => void;
+	/** Subscribes to the intents sent to this tab, the pending ones first. */
+	readonly followIntents: (listener: (intent: unknown) => void) => () => void;
 	readonly renderToolCall: (call: PanelToolCall) => ReactNode;
 	/** Enters the workspace when it is another one, then opens the file (at `line` when given). */
 	readonly openFile: (workspaceId: string, path: string, line: number | undefined) => void;
 	/** Reveals the Artifacts tool of the panel's workspace. */
 	readonly openArtifacts: () => void;
+	readonly refreshBadge: () => void;
 	readonly scope: PanelHostScope;
 	readonly hostProtocol: number | null;
 	readonly hostApiVersion: number | undefined;
-	/** Present when the panel shows beside its chat rather than in a tab of its own. */
-	readonly pane?: ChatPaneHost | undefined;
-	/** The view state last saved for this tab or pane, read as the panel mounts. */
+	/** The view state last saved for this tab, read as the panel mounts. */
 	readonly viewState: unknown;
 	readonly saveViewState: (state: unknown) => void;
-}
-
-export interface ChatPaneHost {
-	/** The chat the pane sits beside. */
-	readonly chat: Omit<PanelChatTarget, "at">;
-	/** Asks the chat beside the pane to reveal the location, without navigating. */
-	readonly reveal: (location: ChatLocationRequest) => void;
-	readonly openAsTab: () => void;
-	readonly closePane: () => void;
 }
 
 function chatLocation(
@@ -68,18 +62,6 @@ function chatLocation(
 		anchorText: at.anchorText,
 		...(at.toolCallId ? { toolCallId: at.toolCallId } : {}),
 		...(at.approximate ? { approximate: true } : {}),
-	};
-}
-
-function paneMembers(
-	pane: ChatPaneHost | undefined,
-): Pick<PanelHost, "placement" | "showInChat" | "openAsTab" | "closePane"> {
-	if (!pane) return { placement: "tab" };
-	return {
-		placement: "chatPane",
-		showInChat: (at) => pane.reveal({ ...chatLocation(pane.chat, at), focus: false }),
-		openAsTab: () => pane.openAsTab(),
-		closePane: () => pane.closePane(),
 	};
 }
 
@@ -116,9 +98,10 @@ export function createPanelHost(deps: PanelHostDeps): PanelHost {
 			}
 			deps.locate(chatLocation(target, at));
 		},
-		openPanel(panel, params = {}, title) {
-			deps.openPanel(panel, params, title);
+		openPanel(panel, params = {}, title, intent) {
+			deps.openPanel(panel, params, title, intent);
 		},
+		onIntent: (listener) => deps.followIntents(listener),
 		renderToolCall: (call) => deps.renderToolCall(call),
 		openFile(workspaceId, path, line) {
 			deps.openFile(workspaceId, path, line);
@@ -126,7 +109,9 @@ export function createPanelHost(deps: PanelHostDeps): PanelHost {
 		openArtifacts() {
 			deps.openArtifacts();
 		},
-		...paneMembers(deps.pane),
+		refreshBadge() {
+			deps.refreshBadge();
+		},
 		viewState: deps.viewState,
 		saveViewState: (state) => deps.saveViewState(state),
 		scope: deps.scope,
@@ -283,6 +268,7 @@ export function openExtensionPanel(
 	panel: RegisteredPanel,
 	params: Readonly<Record<string, string>> = {},
 	title = "",
+	intent?: unknown,
 ): void {
 	const tab: ExtensionTab = {
 		kind: "extension",
@@ -304,5 +290,8 @@ export function openExtensionPanel(
 	const placed =
 		selectLayoutIdentityPlacement(state, workspaceId, layoutResourceIdentity(tab)) !== null;
 	state.openDoc(tab);
+	if (intent !== undefined) {
+		panelIntents.send(panelIntentKey(workspaceId, layoutResourceIdentity(tab)), intent);
+	}
 	if (panel.declaration.wide && !placed) hideAllPanels(workspaceId);
 }

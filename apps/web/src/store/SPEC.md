@@ -122,12 +122,20 @@ roster's catalog reads ([[submodule-web-panels]]).
   non-rail gestures) with **`toggleProjectExpanded(projectId)`** (the chevron), **`expandProject(projectId)`**
   (idempotent reveal: workspace creation / worktree attach / the active-workspace visibility rule), and
   `selectProject`'s **`{ reveal: true }`** option — the user-gesture variant that enters a project's home and
-  expands its row in one write (rail row click, Welcome-screen open adoption); navigation restore and the
+  expands its row and the Projects section in one write (rail row click, Welcome-screen open adoption); navigation restore and the
   workspace-removal fallback call it bare, staying expansion-neutral. Project-snapshot installs prune
   expansion to the open rail (a closed project's entry drops; identity-stable when unchanged).
   **`hydrateExpandedProjects(projectIds)`** seeds the set at boot from the `panels/projectExpansion`
   persistence module — the store itself still touches no storage: that module owns the localStorage
   mirror (host-qualified key, best-effort writes, untrusted reads) and subscribes to changes.
+  **`collapsedPanelSections: Record<string, true>`** is the Projects panel's two top-level sections
+  (`PanelSectionId`: `"chats"` | `"projects"`) collapsed — the same per-browser view-state rationale as
+  rail expansion, with **`togglePanelSection(section)`** (the section header), **`expandPanelSection(section)`**
+  (idempotent reveal: a gesture that navigates into a section never leaves its destination hidden), and
+  **`hydrateCollapsedPanelSections(sections)`** seeding at boot from the `panels/panelSectionCollapse`
+  persistence module. That module prefers the native stable-preference adapter under an unqualified key
+  and falls back to the host-qualified localStorage mirror: the desktop host binds port 0, so its
+  origin changes every launch and a raw localStorage mirror alone cannot survive a desktop restart.
   **Settled shelf.** `selectors.ts` owns **`selectWorkspacePartition(state, projectId, now)`** — the one
   derivation of a project's rows into `live` and `settled` (each settled row carrying its reason:
   `override`, `review merged|closed`, or `idle since`), consumed by the rail, the topbar's *Switch to*
@@ -190,6 +198,12 @@ roster's catalog reads ([[submodule-web-panels]]).
   idempotent with the creating client's own post-create re-list); **`updateWorkspace(ws)`** folds a
   `workspace.updated` snapshot in: **replace** the record by `id` in `workspaces[ws.projectId]`, carrying
   over only the list-computed `diffStats` aggregate (the snapshot is the persisted record, which has none).
+  `setWorkspaces(projectId, rows, { withoutStats: true })` keeps a row's known `diffStats` the same way for a
+  list asked without stats. Any other list replaces them, so a stats-bearing list the host answered without
+  a row's stats (its comparison range no longer resolves) clears that badge.
+  **`mergeWorkspaceDiffStats(projectId, rows)`** applies a later stats-bearing list to the rows it returns,
+  setting or clearing `diffStats` by `id` and touching no other field, so it never undoes a newer push or
+  list.
   The push is authoritative, so a *replace* — never a merge: a merge could not clear an **optional field the
   host dropped** (`diffBase` re-pointed back to the creation base, the last `skillOverrides` entry removed,
   or `subagentsOverride` returned to inherited),
@@ -223,7 +237,7 @@ roster's catalog reads ([[submodule-web-panels]]).
 
   The store owns values and actions, never persistence. `shell/layoutState` validates and hydrates one
   browser-endpoint/surface- or native-profile/window-qualified local document, subscribes to relevant state
-  edges, and persists the normalized frame/views/attention/preferences. `hydrateLocalLayoutState` installs
+  edges, and persists the normalized frame/views/attention/preferences and extension tabs' saved views. `hydrateLocalLayoutState` installs
   that document once; a missing or invalid document is represented by a Balanced frame with no workspace views. `clearWorkspaceTabs` removes the
   workspace view, attention, and associated local state when the workspace disappears. A page-lifetime
   `removedWorkspaceIds` tombstone rejects stale catalog/session/cache/workspace arrivals so an in-flight read
@@ -387,7 +401,7 @@ roster's catalog reads ([[submodule-web-panels]]).
     layout tab, then the history row. **`selectChatPersisted`** says whether a chat has a session file
     for a reader of past sessions: pi writes the file with the first user or assistant message, so it is a
     known first prompt, else a loaded user or assistant turn (a turn without a readable prompt, such as a
-    review package, still counts); `selectPersistedChatTabs` lists a workspace's chat tabs that hold one
+    review package, still counts); `selectOpenChatTitles` supplies review destinations from that workspace’s open chats and their display names; `selectPersistedChatTabs` lists a workspace's chat tabs that hold one
     (by session id, for `useShallow`) and `selectChatWorkspaceSession` the first such chat of a chat
     workspace — the shell's chat actions are offered only there ([[submodule-web-shell]]).
     `SessionRuntime.hostState` is installed with transcript hydration and by state pushes delivered after Pi
@@ -582,7 +596,7 @@ roster's catalog reads ([[submodule-web-panels]]).
   `panels/settingsCatalog` id, or `shortcut:<command>`) is stored as **`settingsTarget`** in the same update;
   the dialog takes it once with **`consumeSettingsTarget()`**, which returns and clears it, and a close or an
   open without one clears it too. The client-local preference defaults the store starts from
-  (`doubleShiftSearch`, `markdownOutlineSide`) are one constant,
+  (`doubleShiftSearch`, `markdownOutlineSide`, `terminalCopyOnSelect`) are one constant,
   **`CLIENT_PREFERENCE_DEFAULTS`**, which Settings' Reset reads too. The optional Update key is navigation only. Native
   updater snapshots/actions remain in `updates`' shell-local hook state; the optional **`hostUpdate`** lifecycle
   snapshot is host domain state, installed atomically from `server.welcome` or replaced by the one
@@ -599,7 +613,9 @@ roster's catalog reads ([[submodule-web-panels]]).
   client-local **`doubleShiftSearch`** + **`setDoubleShiftSearch()`** mirror the double-Shift preference
   `search` persists through the stable preference adapter (not host config: Sticky Keys and single-Shift
   IME conflicts belong to the client — the desktop adapter keeps it per backend profile and window, a
-  browser per endpoint). The
+  browser per endpoint). **`terminalCopyOnSelect`** + **`setTerminalCopyOnSelect()`** follow the same
+  rule for the terminal's copy-on-select switch, persisted by `shell`'s `terminalCopyOnSelectPreference`:
+  the clipboard it writes belongs to the viewing device, so it is never host config. The
   ephemeral **`notificationPromptOpen`** plus **`openNotificationPrompt()`** / **`closeNotificationPrompt()`**
   is the client-local render flag for the attention-notification permission preface (cadence/snooze and the
   trigger live in [[submodule-web-notifications]], never the store). The
@@ -659,7 +675,9 @@ selector to hide its Projects rail and pane, so onboarding has the whole window.
   (`null` until the reader shows or hides the Markdown outline) and **`markdownOutlineSide: "left" |
   "right"`** (default right) are client-local the same way: `shell/markdownOutlinePreference` hydrates and
   persists them, `setMarkdownOutlineVisible` / `setMarkdownOutlineSide` change them, and `applyConfig` never
-  touches them. **`hiddenModels: ModelRef[]`** (`{ provider, id }` pairs) is a client-local model visibility
+  touches them. **`diffWrapLines: boolean`** (default false) is another client-local reading preference:
+  `shell/diffWrapPreference` hydrates and persists it, `setDiffWrapLines` changes it without a host round trip,
+  and `applyConfig` never overwrites it. **`hiddenModels: ModelRef[]`** (`{ provider, id }` pairs) is a client-local model visibility
   preference with pure **`hydrateHiddenModels(list)`** / **`setModelVisibility(model, visible)`** /
   **`toggleModelVisibility(model)`** actions; the store touches no storage — `chat/modelVisibility`
   hydrates and persists it, and `applyConfig` can never overwrite it. **`selectPickerModels(models,
@@ -805,7 +823,9 @@ the reveal (only while it still carries that tick, so a newer reveal survives), 
 tab's saved `viewState` instead of jumping back to the hit. Like `rendererId` and `viewState`, the reveal
 lives only in this client's tab cache, never in the persisted layout document. Diff-only presentation keeps
 `view` split|inline via
-`setDiffTabView` (split by default) and `ignoreWhitespace` via `setDiffTabIgnoreWhitespace`. Legacy persisted
+`setDiffTabView` (an explicit user choice; absent means the pane adapts to its width) and
+`ignoreWhitespace` via `setDiffTabIgnoreWhitespace`. Automatic layout never writes this field, so a
+manual choice remains with that tab across resizing and remounts. Legacy persisted
 `view` on file documents and `rendered` on diff documents are outside the accepted cache shape and are
 ignored on read; no migration state exists. Opened by `ChangesPanel` at the `keep` intent (double click /
 *Open as tab*); a single click opens the **`ChangesTab`** instead. **`ChangesTab`** (`kind: "changes"`, id
@@ -883,33 +903,22 @@ extension's `pasteToEditor` request does, so both paste at the caret the same wa
 panel is diffing (read through **`selectDiffScope`**, which defaults to the shared, referentially stable
 `BRANCH_SCOPE`); keyed **per workspace**, not app-wide like `changesView`, because a scope belongs to that
 branch's review — a commit sha means nothing in another worktree — and dropped with the workspace in
-`applyWorkspaceRemoved`. **`chatPanesByWorkspace`** holds each chat's pane beside it (`ChatPane`: the
-extension panel and its params, `open`, and `width` — a percentage of the chat's tab, `null` until it lays
-out), one per chat keyed by workspace and session: **`openChatPane`** opens or replaces it keeping the
-width, **`closeChatPane`** closes it keeping the panel and width, **`setChatPaneWidth`** remembers the
-width; read through **`selectChatPane`**, and **`selectChatPlacedInCenter`** says whether a chat has a tab
-in the active workspace's center (where a pane can open, [[submodule-web-shell]] § Extension panels).
-**`panelViewStatesByWorkspace`** is the extension panels' view state, one JSON-like value per tab
-(its resource identity) or chat pane (`chatPaneViewKey`), each with an `epoch`, written by
-**`savePanelViewState`** (an `undefined` value forgets the value; the epoch stays — an entry handed over
-keeps `{ state: undefined, epoch }`, so its tab does not remount — and an entry at epoch 0 goes) and read
-through `getState()` (`selectPanelViewState`) when a panel mounts — a save re-renders nothing. A save
-whose owner is gone writes nothing: a key with no tab of that identity left in the workspace's view, and
-no pane record of a live chat it belongs to, is refused in that one action, so a panel's unmount flush
-after its tab closed or its chat was deleted cannot write the key back.
-**`transferPanelViewState`** writes a view another placement hands over and bumps the epoch, the one
-value a component subscribes to (`selectPanelViewEpoch`), so a mounted panel remounts on it; it is not
-guarded, since it runs before the destination tab is placed. Both are runtime only: `closeTab` drops a
-cached extension tab's value, **`dropPanelViewState`** drops a closed tab's by its identity, epoch
-included (the shell calls it on every committed extension-tab close, since a tab restored from the layout
-has no cache), deleting a chat (`withoutChat`) drops its pane and the pane's values, and
-`applyWorkspaceRemoved` drops the workspace's entries. The transient **`chatLocationRequest`** — the
-  history-search jump, an extension panel's *Open in chat* (`PanelHost.openChat` with an anchor) and a
-  chat pane's *Show in chat* (`focus: false`: reveal and highlight without moving focus)
+`applyWorkspaceRemoved`. **`panelViewStatesByWorkspace`** is the extension tabs' view state, one JSON-like value per tab (its
+resource identity) under the workspace, written by **`savePanelViewState`** (an `undefined` value forgets
+it) and read through `getState()` (`selectPanelViewState`) when a panel mounts — a save re-renders
+nothing. A save whose owner is gone writes nothing: a key with no tab of that identity left in the
+workspace's view is refused in that one action, so a panel's unmount flush after its tab closed cannot
+write the key back. `closeTab` drops a cached extension tab's value, **`dropPanelViewState`** drops a
+closed tab's by its identity (the shell calls it on every committed extension-tab close, since a tab
+restored from the layout has no cache), and `applyWorkspaceRemoved` drops the workspace's entries.
+`layoutState` persists the values with the layout, and `hydrateLocalLayoutState` installs the ones it
+read back (`panelViewsByWorkspace`) under any saved since the page loaded
+([[submodule-web-shell-layout-state]]). The transient **`chatLocationRequest`** — the
+  history-search jump and an extension panel's *Open in chat* (`PanelHost.openChat` with an anchor)
   deep link; the requester activates the target project+workspace, the workbench shell integration
   opens/hydrates the target
   chat, `ChatView` consumes + clears — is **`ChatLocationRequest { workspaceId, projectId, sessionId,
-  messageIndex, anchorText, toolCallId?, approximate?, focus?, navigation? }`** (`toolCallId` asks for that call's
+  messageIndex, anchorText, toolCallId?, approximate?, navigation? }`** (`toolCallId` asks for that call's
   row, `approximate` marks an anchor that is the nearest shown ancestor), set by **`requestChatLocation(req)`** (which captures and
   advances an already-hydrated destination group's local clock *before* switching workspaces, and sets `selectedProjectId` +
   `activeWorkspaceId` **atomically**, the same invariant `activateWorkspace` upholds, since the target chat

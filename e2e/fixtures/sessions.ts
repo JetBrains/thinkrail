@@ -291,7 +291,7 @@ export const TIMELINE_SESSIONS = {
 } as const;
 
 /** Local noon-side times of one fixed day, so both sessions share a host-local day in any time zone. */
-export const TIMELINE_DAY = { year: 2024, month: 10, date: 12, key: "2024-11-12" } as const;
+const TIMELINE_DAY = { year: 2024, month: 10, date: 12 } as const;
 
 function timelineAt(hour: number, seconds = 0): number {
 	return (
@@ -1206,6 +1206,36 @@ export function seedStatsSessions(workspace: { worktreePath: string }): void {
 				stopReason: "stop",
 				timestamp: day2(3_640),
 				durationMs: 700,
+			},
+		],
+	});
+}
+
+export const RECENT_SESSION = {
+	id: "e2e-stats-recent",
+	title: "Rename the parser options",
+} as const;
+
+/**
+ * A priced session that started two host-local days ago, so it is the only one inside the project
+ * Overview's 30-day usage window: one model call, 5,000 tokens, $0.12.
+ */
+export function seedRecentSession(workspace: { worktreePath: string }): void {
+	const today = new Date();
+	const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 2, 10).getTime();
+	seedWorkspaceSession(workspace.worktreePath, {
+		id: RECENT_SESSION.id,
+		name: RECENT_SESSION.title,
+		messages: [
+			{ role: "user", text: "Rename the parser options to match the docs.", timestamp: start },
+			{
+				role: "assistant",
+				...PRICED,
+				text: "Renamed the three options.",
+				usage: spend({ input: 4_000, output: 500, cacheRead: 500 }, 0.12),
+				stopReason: "stop",
+				timestamp: start + 30_000,
+				durationMs: 2_000,
 			},
 		],
 	});

@@ -3,6 +3,10 @@ import type {
 	AppConfig,
 	AppConfigUpdate,
 	AppSurvey,
+	AuthoredFile,
+	AuthoringReload,
+	AuthoringScope,
+	AuthoringTargets,
 	BackgroundCommandCompletionDetails,
 	BackgroundCommandOutputResult,
 	BranchList,
@@ -61,6 +65,8 @@ import type {
 	PullRequestPage,
 	PullRequestSizeEntry,
 	PullRequestSummary,
+	RepeatHintAction,
+	RepeatMatch,
 	ResourceHistoryCursor,
 	ResourceHistoryPage,
 	ResourceKind,
@@ -147,13 +153,22 @@ export interface TerminalTabsPush {
 	tabs: TerminalTabInfo[];
 }
 
+export type AuthoringLocation =
+	| { workspaceId: string; projectId?: never }
+	| { projectId: string; workspaceId?: never }
+	| { workspaceId?: never; projectId?: never };
+
 export type TemplateReadLocation =
 	| { workspaceId: string; projectId?: never; baseRef?: never }
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 138;
-export const WORKTREE_DIRECTORY_PROTOCOL_VERSION = 138;
+export const PROTOCOL_VERSION = 145;
+export const WORKTREE_DIRECTORY_PROTOCOL_VERSION = 145;
+export const REPEAT_HINT_PROTOCOL_VERSION = 141;
+export const FS_OPEN_EXTERNALLY_PROTOCOL_VERSION = 140;
+export const PR_COMPARE_BODY_PROTOCOL_VERSION = 139;
+export const CUSTOM_ENDPOINT_API_PROTOCOL_VERSION = 138;
 export const REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION = 137;
 export const PROJECTS_FOLDER_PROTOCOL_VERSION = 136;
 export const REF_RESOURCE_PREVIEW_PROTOCOL_VERSION = 135;
@@ -490,6 +505,7 @@ export const WS_METHODS = {
 	fsRename: "fs.rename",
 	fsMove: "fs.move",
 	fsReveal: "fs.reveal",
+	fsOpenExternally: "fs.openExternally",
 	artifactsList: "artifacts.list",
 	artifactsRestore: "artifacts.restore",
 	artifactsDiscard: "artifacts.discard",
@@ -611,6 +627,11 @@ export const WS_METHODS = {
 	feedbackSurveySubmit: "feedback.survey.submit",
 	clientReportError: "client.reportError",
 	historySearch: "history.search",
+	historyRepeat: "history.repeat",
+	repeatHintReport: "repeatHint.report",
+	authoringTargets: "authoring.targets",
+	skillCreate: "skill.create",
+	ruleAppend: "rule.append",
 	searchQuery: "search.query",
 	searchPreview: "search.preview",
 	searchText: "search.text",
@@ -925,6 +946,8 @@ export function isCustomEndpointId(id: string): boolean {
 	return id.startsWith(CUSTOM_ENDPOINT_ID_PREFIX);
 }
 
+export type CustomEndpointApi = "openai-completions" | "openai-responses";
+
 /** What the server reported about a model; `null` means it did not say, so pi's default applies. */
 export interface CustomEndpointModel {
 	id: string;
@@ -943,6 +966,8 @@ export interface CustomEndpoint {
 	id: string;
 	name: string;
 	baseUrl: string;
+	/** Absent on hosts before v133, which only manage Chat Completions. */
+	api?: CustomEndpointApi;
 	hasApiKey: boolean;
 	models: CustomEndpointModel[];
 }
@@ -971,6 +996,8 @@ export interface CustomEndpointDraft {
 	id?: string;
 	name: string;
 	baseUrl: string;
+	/** Omitted to keep the saved API, or use Chat Completions for a new server. */
+	api?: CustomEndpointApi;
 	/** Omitted to keep the saved key; an empty string removes it. */
 	apiKey?: string;
 	models: CustomEndpointModel[];
@@ -1221,6 +1248,7 @@ export interface WsMethodMap {
 		result: { path: string };
 	};
 	"fs.reveal": { params: { workspaceId: string; path: string }; result: Ack };
+	"fs.openExternally": { params: { workspaceId: string; path: string }; result: Ack };
 	"artifacts.list": { params: { workspaceId: string }; result: WorkspaceArtifactsSnapshot };
 	"artifacts.restore": { params: { workspaceId: string; path: string }; result: Ack };
 	"artifacts.discard": { params: { workspaceId: string; path: string }; result: Ack };
@@ -1522,6 +1550,27 @@ export interface WsMethodMap {
 		params: { query: string; scope: HistoryScope; limit?: number };
 		result: HistorySearchResult;
 	};
+	"history.repeat": {
+		params: AuthoringLocation & { text: string; sessionId?: string };
+		/** `indexing`: the history index was still building, so `null` is not yet an answer. */
+		result: { match: RepeatMatch | null; indexing?: boolean };
+	};
+	"repeatHint.report": { params: { action: RepeatHintAction; fingerprint?: string }; result: Ack };
+	"authoring.targets": { params: { workspaceId?: string }; result: AuthoringTargets };
+	"skill.create": {
+		params: {
+			workspaceId?: string;
+			sessionId?: string;
+			scope: AuthoringScope;
+			name: string;
+			content: string;
+		};
+		result: AuthoredFile;
+	};
+	"rule.append": {
+		params: { workspaceId?: string; sessionId?: string; scope: AuthoringScope; text: string };
+		result: AuthoredFile;
+	};
 	"search.query": {
 		params: {
 			query: string;
@@ -1591,11 +1640,14 @@ export interface WsMethodMap {
 	"template.save": {
 		params: {
 			workspaceId?: string;
+			sessionId?: string;
 			scope: TemplateScope;
 			name: string;
 			content: string;
+			/** Refuse (`TEMPLATE_EXISTS`) instead of overwriting a template of that scope and name. */
+			create?: boolean;
 		};
-		result: Template;
+		result: Template & { reload?: AuthoringReload };
 	};
 	"template.delete": {
 		params: { workspaceId?: string; scope: TemplateScope; name: string };
@@ -1762,11 +1814,40 @@ export type WsErrorCode =
 	| "KEYBINDINGS_INVALID"
 	| "PROJECTS_FOLDER_INVALID"
 	| "PROJECT_NOT_REPOSITORY"
+	| "TEMPLATE_EXISTS"
+	| "SKILL_EXISTS"
 	| "SERVER_FALLBACK_NOT_USED"
 	| "SERVER_FALLBACK_STILL_ON"
 	| "EXTENSION_DISABLED"
 	| "UNKNOWN_EXTENSION_QUERY"
 	| SpeechErrorCode;
+
+export type WsErrorDetail = { reason: string; params?: Record<string, string | number> };
+
+export interface WsErrorReasons {
+	PROJECT_CLONE_INVALID:
+		| "url-required"
+		| "url-invalid"
+		| "url-local-path"
+		| "url-protocol"
+		| "url-credentials"
+		| "url-path-missing"
+		| "url-file-remote"
+		| "parent-required"
+		| "parent-not-folder"
+		| "name-required"
+		| "name-invalid"
+		| "destination-exists"
+		| "depth-invalid"
+		| "operation-invalid"
+		| "operation-running";
+	PROJECT_CLONE_FAILED: "parent-create-failed" | "destination-changed";
+	NOT_GIT: "not-repository";
+}
+
+export type WsErrorDetailFor<C extends WsErrorCode> = C extends keyof WsErrorReasons
+	? WsErrorDetail & { reason: WsErrorReasons[C] }
+	: never;
 
 export interface WsResponse {
 	id: string;
@@ -1774,6 +1855,7 @@ export interface WsResponse {
 	result?: unknown;
 	error?: string;
 	errorCode?: WsErrorCode;
+	errorDetail?: WsErrorDetail;
 }
 
 export interface WsPush {

@@ -2,6 +2,7 @@ import type { HostPlatform, TerminalWindowsShell } from "@thinkrail/contracts";
 import { WINDOWS_SHELL_SETTINGS_PROTOCOL_VERSION } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
+import { Switch } from "@thinkrail/ui/switch";
 import {
 	SETTINGS_ROWS,
 	SettingsChoice,
@@ -13,7 +14,7 @@ import {
 } from "@/settingsKit";
 import { useAppStore } from "@/store";
 import { saveSettings } from "./saveSettings";
-import { useConfigReset } from "./settingDefaults";
+import { useClientPreferenceReset, useConfigReset } from "./settingDefaults";
 import { SETTING, settingProps } from "./settingsCatalog";
 
 type ScrollbackOption = "0" | "16" | "64" | "256" | "1024";
@@ -108,14 +109,46 @@ export function WindowsShellSettings({
 	);
 }
 
+export function CopyOnSelectSettings({
+	value,
+	reset,
+	onSelect,
+}: {
+	value: boolean;
+	reset?: SettingsReset | undefined;
+	onSelect: (enabled: boolean) => void;
+}) {
+	const t = useT();
+	return (
+		<SettingsGroup title={t("settings.terminal.selection.title")} scope="device">
+			<SettingsRow
+				{...settingProps(t, SETTING.terminalCopyOnSelect)}
+				reset={reset}
+				control={
+					<Switch
+						checked={value}
+						label={t(SETTING.terminalCopyOnSelect.label)}
+						tabIndex={0}
+						onCheckedChange={onSelect}
+						testId="terminal-copy-on-select"
+					/>
+				}
+			/>
+		</SettingsGroup>
+	);
+}
+
 export function TerminalSettings() {
 	const t = useT();
 	const replayKb = useAppStore((s) => s.terminalReplayKb);
 	const windowsShell = useAppStore((s) => s.terminalWindowsShell);
+	const copyOnSelect = useAppStore((s) => s.terminalCopyOnSelect);
 	const hostPlatform = useAppStore((s) => s.hostPlatform);
 	const protocolVersion = useAppStore((s) => s.protocolVersion);
 	const replayReset = useConfigReset("terminalReplayKb", "settings.terminal.replayFailed");
 	const shellReset = useConfigReset("terminalWindowsShell", "settings.terminal.shellFailed");
+	const copyReset = useClientPreferenceReset("terminalCopyOnSelect");
+	const setCopyOnSelect = useAppStore((s) => s.setTerminalCopyOnSelect);
 
 	const select = (kb: number) => {
 		if (kb === replayKb) return;
@@ -152,6 +185,7 @@ export function TerminalSettings() {
 					reset={replayReset}
 				/>
 			</div>
+			<CopyOnSelectSettings value={copyOnSelect} reset={copyReset} onSelect={setCopyOnSelect} />
 			<WindowsShellSettings
 				platform={hostPlatform}
 				protocolVersion={protocolVersion}

@@ -402,6 +402,12 @@ export const SHORTCUT_CATALOG: readonly ShortcutCatalogEntry[] = [
 			local: "rails.moveRight",
 		},
 	]),
+	{
+		id: "toolbars.move",
+		title: "shortcuts.toolbars.move",
+		surface: "panels",
+		keys: [LEFT, RIGHT, HOME, END],
+	},
 	...inScope("trees", [
 		{ id: "trees.up", title: "shortcuts.trees.up", surface: "trees", keys: [UP], twin: TWIN.up },
 		{

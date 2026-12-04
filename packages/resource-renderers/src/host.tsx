@@ -78,6 +78,7 @@ export interface ResourceHost {
 	FileReview: ComponentType<ResourceFileReviewProps>;
 	ReviewSend: ComponentType<ResourceReviewSendProps>;
 	OpenInBrowser?: ComponentType<ResourceOpenInBrowserProps>;
+	FileActions?: ComponentType<ResourceOpenInBrowserProps>;
 }
 
 export type MarkdownOutlineSide = "left" | "right";
@@ -85,6 +86,8 @@ export type MarkdownOutlineSide = "left" | "right";
 export interface ResourcePreferences {
 	fileLineWidth: number;
 	fileLineWidthBounded: boolean;
+	diffWrapLines: boolean;
+	setDiffWrapLines: (wrap: boolean) => void;
 	markdownOutlineVisible: boolean | null;
 	setMarkdownOutlineVisible: (visible: boolean) => void;
 	markdownOutlineSide: MarkdownOutlineSide;

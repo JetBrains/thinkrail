@@ -27,9 +27,10 @@ ourselves and never surface a credential value over the wire.
     config/auth availability refreshes with network disabled, so an external PI login becomes visible.
     Central is not inferred from model URLs: status combines `shared/jbcentral`'s executable/version/artifact
     postconditions and closed auth/proxy observations with the synchronizer's latest desired/applied generation.
-    Watcher drift schedules a rebuild; status is `configuring` until the newest candidate applies and
-    `load-failed` when it cannot apply. The cross-module bounded-exit obligation and the drain's known
-    starvation risk are owned by [[central-integration]] (Invariants).
+    Watcher drift schedules a rebuild; status is `configuring` until the newest candidate applies or the
+    bounded drain reports `load-failed`. Automatic retries retain that failure until a candidate applies;
+    an explicit rebuild request starts a new `configuring` attempt. The cross-module bounded-exit
+    obligation is owned by [[central-integration]] (Invariants).
 
     **The auth/proxy observation is cached, refreshed off the read path, and never polled.** A settled
     `supported` reading serves the cached result immediately and, past `JBCENTRAL_STATUS_TTL_MS`, starts one
@@ -173,15 +174,24 @@ ourselves and never surface a credential value over the wire.
     never persist. The caller supplies the settings-derived age, so auth does
     not import the settings sibling.
 
-    Watcher events are debounced/coalesced and each rebuild re-inspects the latest version + artifact
-    postcondition. A monotonic request sequence prevents an older candidate from activating after a newer
-    file event. On success, auth activates the candidate for provider/model reads and future sessions, clears
+    Watcher events coalesce for 75 ms from the first unsettled request; later events cannot postpone that
+    deadline. Each rebuild re-inspects the latest version + artifact postcondition. A monotonic request
+    sequence prevents an older candidate from activating after a newer file event. One unsettled batch
+    allows at most three candidate preparations: if the last candidate is also superseded, auth fails the
+    latest requested sequence and its waiters with `candidate-failed`, retaining the current runtime, then
+    schedules a fresh bounded batch so a quiet tail can recover without another file event. A stable candidate
+    that fails to load does not schedule itself again. This bounds retries independently of event rate without
+    activating stale candidates or preparing concurrently.
+    On success, auth activates the candidate for provider/model reads and future sessions, clears
     `load-failed`, and publishes model/provider invalidation. Existing live sessions deliberately retain the
     runtime they were created with—including a Central-backed session after global Disconnect—until that
     session is disposed or the host restarts. They are never drained or reattached.
 
     A candidate failure retains the current runtime and reports `load-failed`; it never seals unrelated model
-    actions. Retry, a later file event, or Disconnect requests another rebuild. One process-wide single-flight
+    actions. Retry, a later file event, or Disconnect requests another rebuild. Automatic retries preserve
+    the visible failure until activation, while an explicit rebuild request clears it. A failed status's
+    `configured` field still follows the current inspection so Retry chooses the current artifact
+    postcondition, including during an automatic retry. One process-wide single-flight
     serializes CLI actions, while candidate requests coalesce to the newest observed artifact state. Status and
     action results use only the closed contracts taxonomy—never child output, extension contents, diagnostics,
     proxy data, raw models, or arbitrary thrown messages.

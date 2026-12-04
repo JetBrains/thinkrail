@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -105,7 +105,11 @@ export const E2E_EXTENSION_FIXTURES_DIR = join(E2E_DATA_DIR, "extension-fixtures
 
 export const E2E_SPEECH_FIXTURE_DIR = join(E2E_DATA_DIR, "speech-fixture");
 
-export const E2E_SPEECH_MANIFEST = join(E2E_SPEECH_FIXTURE_DIR, "manifest.json");
+process.env.THINKRAIL_E2E_SPEECH_RUN_ID ||= randomUUID();
+const speechRunKey = createHash("sha256")
+	.update(process.env.THINKRAIL_E2E_SPEECH_RUN_ID)
+	.digest("hex");
+export const E2E_SPEECH_MANIFEST = join(E2E_SPEECH_FIXTURE_DIR, `manifest-${speechRunKey}.json`);
 
 export const E2E_PLAIN_DIR = join(E2E_DATA_DIR, "plain-folder");
 

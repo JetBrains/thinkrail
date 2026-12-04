@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { PanelHost } from "@thinkrail/extension-api/web";
 import type { SessionTraceResult, TraceEvent } from "@thinkrail/pi-session-insights/core";
-import { loadDay } from "../day/api";
 import { SOURCES, sessionRow } from "../fixtures.test";
 import { llm, T0, turn } from "../trace/events.test";
 import {
@@ -32,7 +31,7 @@ function page(
 	const events = EVENTS.slice(cursor, cursor + size);
 	const next = cursor + size < EVENTS.length ? cursor + size : null;
 	return {
-		apiVersion: 11,
+		apiVersion: 12,
 		found: true,
 		pending: false,
 		meta: {
@@ -75,7 +74,7 @@ function host(answer: (method: string, params: unknown) => unknown): {
 			openFile: () => {},
 			scope: { workspaceId: "w1", projectId: "p1" },
 			hostProtocol: 130,
-			hostApiVersion: 11,
+			hostApiVersion: 12,
 		},
 	};
 }
@@ -139,7 +138,7 @@ describe("loadTrace", () => {
 			loadEvent(skewed.host, "s1", "e1", new AbortController().signal),
 		).rejects.toBeInstanceOf(VersionSkew);
 		const search = host(() => ({
-			apiVersion: 11,
+			apiVersion: 12,
 			found: true,
 			revision: "r1",
 			ids: ["a1"],
@@ -150,9 +149,9 @@ describe("loadTrace", () => {
 		);
 	});
 
-	test("the timeline and the day ask their queries and refuse another payload version", async () => {
+	test("the timeline asks its query and refuses another payload version", async () => {
 		const timeline = host(() => ({
-			apiVersion: 11,
+			apiVersion: 12,
 			found: false,
 			timeline: null,
 			sources: SOURCES,
@@ -161,25 +160,9 @@ describe("loadTrace", () => {
 			found: false,
 		});
 		expect(timeline.calls).toEqual([{ method: "session.timeline", params: { sessionId: "s1" } }]);
-		const day = host(() => ({
-			apiVersion: 11,
-			days: [],
-			sessions: [],
-			hours: [],
-			sources: SOURCES,
-		}));
-		await loadDay(day.host, { kind: "all" }, null, new AbortController().signal);
-		await loadDay(day.host, { kind: "all" }, "2026-11-03", new AbortController().signal);
-		expect(day.calls.map((call) => call.params)).toEqual([
-			{ scope: { kind: "all" } },
-			{ scope: { kind: "all" }, day: "2026-11-03" },
-		]);
 		const skewed = host(() => ({ apiVersion: 2, found: true, timeline: null, sources: SOURCES }));
 		await expect(
 			loadTimeline(skewed.host, "s1", new AbortController().signal),
-		).rejects.toBeInstanceOf(VersionSkew);
-		await expect(
-			loadDay(skewed.host, { kind: "all" }, null, new AbortController().signal),
 		).rejects.toBeInstanceOf(VersionSkew);
 	});
 });
@@ -188,7 +171,7 @@ describe("a session the host's index has not reached yet", () => {
 	const READY = { phase: "ready" as const, indexed: 1, total: 1 };
 	const COLD = { phase: "cold" as const, indexed: 0, total: 3 };
 	const summary = (pending: boolean, state = pending ? COLD : READY) => ({
-		apiVersion: 11,
+		apiVersion: 12,
 		state,
 		session: null,
 		pending,

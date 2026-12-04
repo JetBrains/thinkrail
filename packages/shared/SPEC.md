@@ -37,7 +37,7 @@ bundled into `apps/web`. Exposed through explicit subpath exports, not a barrel.
 paste into the folder, and extensions
   through `WorkspaceFiles.ensureArtifactsDir` before saving — so recreating a folder someone cleaned never
   leaves files git would stage;
-  `@thinkrail/shared/codedError` → `CodedError` + `errorCodeOf()`;
+  `@thinkrail/shared/codedError` → `CodedError` + `errorCodeOf()` + `errorDetailOf()`;
   `@thinkrail/shared/packageInstallError` → `packageInstallError()`;
   `@thinkrail/shared/stripAnsi` → `stripAnsi()`, `plainText()`;
   `@thinkrail/shared/toolHomes` → `toolHomeEnv(home)`, the environment that points every agent tool's
@@ -69,8 +69,10 @@ paste into the folder, and extensions
   `spawnDetached()` (fire-and-forget `unref`) over `Bun.spawnSync` / `Bun.spawn`, always
   `windowsHide: true` except where a `spawnDetached` caller passes `windowsHide: false` to launch a GUI
   app whose own window is the point (the file-manager reveal). Bun 1.4.0 maps that option to libuv
-  `UV_PROCESS_WINDOWS_HIDE`; the seam prevents background console spawns from omitting it. The two bespoke bounded runners (`server/subprocess`
-  `runBounded`, `jbcentral`'s version/quota runner) set it directly.
+  `UV_PROCESS_WINDOWS_HIDE`; the seam prevents background console spawns from omitting it. The two bespoke
+  bounded runners (`server/subprocess` `runBounded`, `jbcentral`'s version/quota runner) set it directly.
+  `spawnDetached()` also accepts `windowsVerbatimArguments` for callers that quote their own Windows
+  arguments, such as the `explorer` launches in `server/editors`.
 - **Allowed deps:** Bun/Node runtime (`@types/bun`); `contracts` **types** (`JbcentralInstall`, the wire shape `jbcentralInstall`
   returns — kept in the wire so the server can carry it to the card verbatim); the icon generator's
   build-only `@resvg/resvg-js` and `resedit`.
@@ -163,11 +165,14 @@ paste into the folder, and extensions
   leaves OSC tails, `Bun.stripANSI` is missing under Node, and pi-tui's `stripTerminalSequences` keeps DCS
   strings. It lives here because `agent` and `history` both read session titles and neither may import the
   other.
-- **/codedError** — `CodedError(code, message)` + `errorCodeOf(err)`: an error carrying a wire
-  `WsErrorCode`, so a failure a client must react to *specifically* travels as a name rather than a string
-  to pattern-match. It lives here because both ends of the seam need it and neither may import the other:
-  the module that knows the failure throws it (today `server/src/git`, for a vanished commit scope) and the
-  host's request handler reads it onto `WsResponse.errorCode`.
+- **/codedError** — `CodedError(code, message, detail?)` + `errorCodeOf(err)` / `errorDetailOf(err)`: an
+  error carrying a wire `WsErrorCode`, so a failure a client must react to *specifically* travels as a name
+  rather than a string to pattern-match. The optional `detail` is the `WsErrorDetail` a client words in its
+  language ([[module-contracts]]); its type admits only a reason `WsErrorReasons` lists for that code, and
+  the message stays the English fallback. It lives here because both ends of the seam need it and neither
+  may import the other: the module that knows the failure throws it (today `server/src/git`, for a
+  vanished commit scope) and the host's request handler reads it onto `WsResponse.errorCode` /
+  `errorDetail`.
 - **/packageInstallError** — `packageInstallError(error)`: a failed package install as a `CodedError`
   whose message is pi's text unchanged. npm's `E404` / "is not in this registry" in the captured output
   is `PACKAGE_NOT_FOUND`; a network failure (`ENOTFOUND`, `EAI_AGAIN`, `ECONNREFUSED`, `ECONNRESET`,
@@ -228,9 +233,12 @@ paste into the folder, and extensions
 
   **Quota is a structured, numeric-only read.** `readJbcentralQuota()` resolves the same absolute executable
   and runs only `quota --json` with bounded stdout and a deadline. It parses JSON internally and admits only
-  finite `tariffQuota.available` / `tariffQuota.maximum` values (numeric strings or numbers) as recurring
-  `remaining` / `total`; all other fields are ignored. Invalid JSON/shape/amount, timeout, oversized output,
-  launch failure, or non-zero exit becomes a closed reason. There is no text-output fallback and no cache or
+  finite `tariff_quota.available` / `tariff_quota.maximum` values (numeric strings or numbers) as recurring
+  `remaining` / `total`; all other fields are ignored. The keys are Central's real snake_case output
+  (verified against 2.10.0); a camelCase `tariffQuota` is rejected, not a fallback — fixtures invented that
+  shape once and hid that every real read failed, so test fixtures must mirror captured CLI output.
+  Invalid JSON/shape/amount, timeout, oversized output, launch failure, or non-zero exit becomes a closed
+  reason. There is no text-output fallback and no cache or
   polling here. Raw output plus account, plan, used, top-up, refill, and diagnostic data are discarded and
   never returned, logged, or persisted.
 
@@ -254,7 +262,7 @@ paste into the folder, and extensions
   appeared, or a deeper directory that now exists, while the watch was being moved emits no event for it, so
   the watcher invalidates or re-arms deeper right away instead of leaving it to the poll (a late poll hit
   re-ran the runtime rebuild after a first Connect had already settled). It never opens or fingerprints the
-  generated file. The caller debounces events and rechecks existence through the ordinary inspection API.
+  generated file. The caller coalesces events and rechecks existence through the ordinary inspection API.
 
   **A directory event is not an artifact event.** `fs.watch` is per-directory, and the re-arm above means the
   watched directory is routinely an *ancestor* — when the artifact directory has not been created, the

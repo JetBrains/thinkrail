@@ -1,5 +1,6 @@
 import { useT } from "@thinkrail/locales/react";
 import { LoadingRegion } from "@thinkrail/ui/skeleton";
+import { Toolbar } from "@thinkrail/ui/toolbar";
 import { cn } from "@thinkrail/ui/utils";
 import { type ReactNode, Suspense, useEffect, useMemo, useState } from "react";
 import {
@@ -19,6 +20,7 @@ import {
 	type SurfaceReview,
 } from "../registry";
 import type { HtmlViewport } from "../renderers/html/viewport";
+import { DiffWrapToggle } from "./DiffWrapToggle";
 import { GuardedRendererDiff } from "./GuardedRendererDiff";
 import { surfaceLineCount } from "./largeDiff";
 import { type RendererLayout, RendererToggles } from "./RendererToggles";
@@ -248,9 +250,8 @@ function PreviewToolbar({
 	const { compact } = useResourceEnvironment();
 	if (compact && props.leading === undefined && props.actions === undefined) return null;
 	return (
-		<div
+		<Toolbar
 			data-testid="resource-view-toggle"
-			role="toolbar"
 			aria-label={t("panels.filePane.resourceView")}
 			className="flex h-32 shrink-0 items-center gap-4 border-border-default border-b bg-container-header-bg px-12"
 		>
@@ -258,6 +259,7 @@ function PreviewToolbar({
 			{compact ? null : (
 				<>
 					<ReviewSend workspaceId={props.workspaceId} paths={paths} sessionId={props.sessionId} />
+					{props.before !== undefined && renderer.capabilities.lineWrap ? <DiffWrapToggle /> : null}
 					<RendererToggles
 						candidates={candidates}
 						renderer={renderer}
@@ -270,7 +272,7 @@ function PreviewToolbar({
 				<OpenInBrowser workspaceId={props.workspaceId} path={props.path} />
 			) : null}
 			{props.actions}
-		</div>
+		</Toolbar>
 	);
 }
 

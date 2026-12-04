@@ -27,6 +27,20 @@ kept copies, worktrees and pi
 sessions, and resets the fixture repository, so a chat without a project created by one test never
 reaches the next. The Chats container the host ensured at boot is kept (an empty `chats/` root and the
 record), because a fresh install always has it: a cold start in a test is the cold start a user gets.
+Before the files go, the reset tells the lane's host to dispose of what it still runs for each persisted
+workspace, over the wire: live agent sessions and every terminal (forced `terminal.close`).
+Deleting `workspaces.json` alone left each test's shell PTYs alive in a host that serves a whole lane.
+On macOS, which allows 511 PTYs by default, eight lanes exhausted them halfway through the suite, and
+every later terminal failed to start. A full run now peaks at about 37.
+
+The Chromium project emulates the Desktop Chrome device, whose user agent is Windows, but
+`navigator.platform` still reports the host. On a macOS host the app therefore picks ⌘ chords and labels
+while Monaco, reading the user agent, picks Ctrl. A test written against Ctrl/Alt chords or their
+labels calls `useLinuxKeyboard(page)` (`fixtures/app.ts`), which gives its pages the Linux platform CI
+reports. A test that presses Playwright's host-based `ControlOrMeta` instead asserts its labels with
+`keysPattern`, and native text editing uses the host's gesture (`Meta+ArrowDown` on macOS,
+`Control+End` elsewhere). Apple chords and labels are covered by the unit tests, which pass a platform
+explicitly.
 
 `bun run e2e` is the complete no-agent gate. It builds the web bundle once and runs machine-adaptive,
 process-level Playwright shards. A shard owns one host and one Playwright worker; serial execution inside
@@ -36,6 +50,13 @@ tests round-robin to the lanes through Playwright's `--test-list`; the parent ru
 reports into one normal result. It also merges shard failure ids into Playwright's root last-run file,
 so `--last-failed` remains a valid serial repair loop. No-agent coverage is identical whether the count
 is one or many.
+
+On CI, Playwright retries a failed test once, and a test that passes on that retry counts as flaky. The
+HTML report is uploaded when a job fails and also when any test was flaky. `flakyReporter.ts` runs after
+the HTML reporter, from the merged lane report and from the source, binary and desktop configs, and writes
+`FLAKY.txt` (the flaky tests' titles) into the report folder. The upload step keys on that file. So a flake
+that the retry hid still leaves its failed attempt's error context and the retry's trace, instead of
+nothing.
 
 The automatic count is half the available CPU parallelism, clamped to 1–8. Developers may explicitly
 select 1–16 lanes; `e2e:serial` is the stable debugging fallback. A focused invocation carrying Playwright
@@ -122,14 +143,45 @@ The focused `outputs.live` probe also requests a report in an explicit project d
 or publication attempt. This complements the default Outputs case and `artifacts.live`'s temporary-file
 protection; only the tagged live probes spend provider tokens.
 
+`reveal-file-actions.spec.ts` exercises OS reveal from Files rows, file/diff tab menus and the Active
+tab palette through the existing `fs.reveal` contract. Its socket observer acknowledges the request
+without launching a file manager. It checks clicked versus active paths, compact folders, keyboard
+menus, preview retention, host-platform labels, old hosts, reconnect gating and error feedback.
+
+## Custom model servers
+
+`settings-custom-endpoints.spec.ts` uses a disposable loopback OpenAI-compatible server, including
+Chat Completions and Responses streams. It covers detection, saved API selection, a real pi request
+through each API, editing and removal. The Responses case also checks that re-opening the dialog keeps
+the selected API, preserves a handwritten `input: ["text", "image"]` declaration, and sends a real
+attachment as Responses `input_image` content; no external provider tokens are spent. An older
+advertised host version hides the choice and receives the legacy save payload.
+
 ## Repository cloning
 
 `clone-project.spec.ts` clones disposable local `file:` repositories through the Welcome and rail menus,
 checking shallow/full history, project-home adoption without an agent, destination collision protection,
-URL correction, the parent picker, preview gating and old-host hiding. Cancellation UI coverage holds a
+URL correction, the host's destination and URL refusals worded in the interface language (Russian), the
+parent picker, preview gating and old-host hiding. Cancellation UI coverage holds a
 wire reply to prove that an ack does not unlock the form before cleanup completes; real process teardown
 and cleanup are exercised separately by the projects and subprocess unit tests. No production Git
 credentials or remote repositories are used.
+
+## Repeat hint
+
+`repeat-hint.spec.ts` seeds three pi sessions under other cwds (one a day, so the hint's ≥ 2-day rule
+holds) and drives the real host: the Settings switch is off by default and turns the hint on; a bare
+URL draft shows nothing; the PR-review text gets the skill pick, its editor shows the exact sandboxed
+`~/.agents/skills/<name>/SKILL.md`, and the saved file is asserted byte for byte; the template save puts
+the URL into `$1`; a rule-like text appends to the personal `AGENTS.md` (the worktree's stays untouched);
+"Don't suggest" persists hashes only; a paste sent at once still shows the after-send hint; the New
+workspace dialog offers personal targets only and puts the command into its prompt. In the chat the
+command reaches the composer only after the idle session reloaded, so the skill and template tests
+assert it there — a reload that failed would leave the composer untouched. A routed socket that fails
+`authoring.targets` proves the skill and rule editors name the failure instead of only disabling Save.
+Each test removes the skills, templates, `AGENTS.md` and
+`repeat-hints.json` it may have written and switches the setting back off. Its PNGs under
+`e2e/screenshots/repeat-hint/` are review evidence.
 
 ## Chat resource controls
 
@@ -300,7 +352,10 @@ Electrobun process. A test-only environment seam keeps Electrobun's required nat
 neutral local page and publishes the dynamic host origin through a ready file. Playwright is therefore the
 only hydrated application client: the native webview cannot take over exclusive terminal attachment or
 write shared placement while the test page is asserting it. The desktop adapter writes the control file
-only after Playwright finishes, then requires normal graceful application exit.
+only after Playwright finishes, then requires normal graceful application exit. A desktop process that is
+still alive but writes no ready file within 30 s is killed with its whole process tree and launched once more, after a CI warning
+that records whether the X display still answers ([[electrobun-compatibility]]); a second miss, or an
+exit before ready, fails the run.
 
 This is separate from `smoke:desktop`: native smoke loads the actual packaged ThinkRail UI in the system
 webview, requires DOM-ready plus host health, and quits through the real Electrobun lifecycle. Linux runs
@@ -463,6 +518,12 @@ before removal on Delete, and ← reaches its project; a chat row, in its own fl
 menu, ignores F2 and deletes after the confirmation; Specs expand/collapse from the keyboard and Changes
 open their menu and kept diff; the Artifacts tree is one Tab stop that ↓ walks, F2 renames, Delete asks
 (Escape returns to the row, confirming removes it and focuses its neighbour) and `Mod+Enter` keeps.
+`keyboard-toolbars.spec.ts` pins the header toolbars' roving focus (`@thinkrail/ui/toolbar`): the Files
+header has exactly one `tabindex="0"`, → moves focus without changing any `aria-pressed`, ←/→ wrap,
+Home/End reach the ends, Tab leaves for the tree and Shift+Tab comes back to the last control; in the
+Artifacts header ArrowDown on the view menu's trigger opens the menu and Esc returns focus to that trigger,
+still the one stop; and Esc on a moved-to Files header control still climbs to the chat feed. It also runs
+in the `webkit` project below.
 `hint-mode.spec.ts` pins the hint-mode extension: `F` types in the chat input while `Mod+;` there and `F`
 elsewhere show labels and the bar, and Esc / `Mod+;` leave them; typing a label presses a rail button,
 opens a Radix dropdown (whose open menu then scopes the labels) and focuses the chat input without typing;
@@ -640,6 +701,10 @@ the lane shares one host. A test that changes one restores it before it ends; ot
 the same test under `--repeat-each`, inherit it. Host-owned `recentModels` are the exception: every explicit
 model pick appends to them and no wire call restores them, so a model-picker scenario never assumes an empty
 shortlist — it reveals the provider groups (`revealModelGroups`) and asserts only the head of the recents.
+`settings-models.spec.ts` also opens both Settings pairs and the composer on a selected model in a
+40-model catalog with provider-qualified IDs, checks that the selected row is visible at phone width,
+and copies another row's full ID by keyboard and mouse without changing the pair, closing the picker or
+moving focus out of the search field.
 The chat-history search index ([[submodule-server-history]]) is host memory too and revalidates lazily, so
 a scenario's `history.search` can answer with an earlier scenario's or repeat's deleted chats until it has
 read the scenario's own. A scenario that acts on a hit therefore searches for a prompt with a per-run tag,
@@ -670,6 +735,12 @@ keeps the gh-less behaviour; `THINKRAIL_GH_OFFLINE` still keeps `pr.open` on the
 deletes the scenario and log and unsets the ssh config. The host caches repository merge settings per origin
 URL for the whole run, so a spec that sets its own repository settings names its own repository.
 
+`pr-refresh.live.spec.ts` (`@agent`) uses that same isolated GitHub seam: a real agent runs a single
+`gh pr merge` against the fake provider, which changes no worktree file. The topbar must show the merged
+PR after the turn settles without another focus event or ship action. Host unit probes cover the
+Default workspace's periodic pass, cached misses, coalesced settlements, branch switches, and failures;
+the live probe qualifies the agent-to-topbar path, not a real GitHub mutation.
+
 **Installed extensions** (`installed-extensions.spec.ts`, `extension-browse.spec.ts`) run the real published
 sample, `extension-examples/palette`, never npm or thinkrail.ai.
 - **Built before the host.** `bun run build:e2e` builds the web app and the sample (the SDK first, through
@@ -694,8 +765,10 @@ sample, `extension-examples/palette`, never npm or thinkrail.ai.
   empties `extensions.json`), asks the agent for a `color_palette` call and asserts the rendered swatches.
 
 **Voice input** (`voice-input.spec.ts`) never reaches NVIDIA's servers or a microphone.
-- Every host gets `THINKRAIL_SPEECH_MANIFEST` pointing at the lane's `speech-fixture/manifest.json`, which
-  global setup writes (`fixtures/speech.ts`):
+- Every host gets `THINKRAIL_SPEECH_MANIFEST` pointing at a run-specific manifest in the lane's
+  `speech-fixture/` directory, which global setup writes (`fixtures/speech.ts`). The runner creates
+  `THINKRAIL_E2E_SPEECH_RUN_ID` once and its child processes inherit it, so config, global setup and
+  workers agree on the file while each lane keeps its own directory:
   - The runtime archive is a `file://` tar.gz holding a `nemo-speech` shell wrapper that runs the repo's
     `packages/server/src/speech/fakeNemoSpeech.ts` under the runner's bun. Every 160 ms of audio becomes
     the next word of a scripted sentence.
@@ -704,8 +777,10 @@ sample, `extension-examples/palette`, never npm or thinkrail.ai.
     (base + 6), a few bytes at a time, so an install can be caught and cancelled.
 - Chromium runs with `--use-fake-ui-for-media-stream --use-fake-device-for-media-stream`, so the fake
   device's tone streams real PCM frames.
-- The host boots before the manifest exists (see below) and logs one unreadable-manifest warning. The
-  spec's `beforeAll` runs `speech.remove`, which re-reads it.
+- The host boots before this run's manifest exists (see below) and logs one unreadable-manifest
+  warning. Its first speech request then reads the seeded manifest. A run never reuses the previous
+  run's manifest name: after an interrupted run, caching that old manifest before global setup
+  regenerates the archive would compare the new bytes against the old length and checksum.
 - The spec is serial and skipped on Windows, where the wrapper is a POSIX shell script.
 - `voice-field-writers.spec.ts` bundles `apps/web/src/speech/field.ts` through
   `fixtures/speechFieldsEntry.ts` (with `bun build --format=iife`) into a bare page, and drives the
@@ -728,6 +803,29 @@ sample, `extension-examples/palette`, never npm or thinkrail.ai.
 Playwright starts the host (`webServer`) before `globalSetup`, so global setup clears the lane's data dir
 while a live host writes its logs there; it removes the dir with `removeTree`, which retries the resulting
 `ENOTEMPTY` instead of failing the lane.
+
+`terminals.spec.ts` selects real shell output with the mouse and reads Chromium's clipboard after
+mouseup. Copy-on-select stays off by default; enabling it through Settings (a client-local preference, so
+the test resets it through the row's Reset) applies to the already-open terminal without remounting it. A held drag outlasts the 150 ms settling interval without changing the
+clipboard, then writes exactly the selected text on release; the off case keeps the prior clipboard.
+These probes preserve the existing explicit copy/paste chord and SIGINT coverage and make no agent calls.
+
+Terminal specs run the runner's real shell, which may drop input typed before its line editor is up: zsh
+discards typeahead while it starts and after an interrupt. `runInTerminal` therefore waits until the screen's
+last non-empty row ends in a prompt character (`$`, `%`, `#` or `>`, `waitShellPrompt`), so a command is
+not sent into a starting or interrupted shell. The wait is bounded (3 s) and then types anyway. A screen
+can legitimately show no prompt: the attach-replay spec drops the socket, and bash's first prompt goes
+with it. Such a shell is long ready by then.
+
+The shared fixtures wait on slow host steps for longer than Playwright's 5 s default. `openFixtureProject`
+waits for the project row and the default workspace row, and `createWorkspaceViaDialog` for the new chat tab,
+up to 15 s each (`SLOW_HOST_STEP_MS`). Opening a project creates the default workspace with synchronous git
+calls and fsync'd saves before `workspace.list` answers with per-row diff stats, and a new workspace's chat
+tab waits for the worktree checkout and the pi session start. On a loaded CI runner, where WebKit specs run
+last in each lane, those replies passed 5 s often enough to be the suite's most common flake. They arrive;
+nothing is lost. `revealWorkbenchTool` repeats its read-then-click until the rail control reads pressed,
+because the app may reveal a tool itself between the read and the click (Review once the active diff gains
+its first comment, 250 ms after the last click), and the stale click would then hide it again.
 
 Every concurrent lane derives a distinct data dir, HOME, pi-agent dir, fixture repository, binary cache,
 desktop cache/state plus ready/control files, Playwright transform cache, restart artifacts,
@@ -776,7 +874,7 @@ lands in the sandbox and a new detection source is pinned everywhere at once.
   `e2e/fixtures/git.ts` is the one place specs shell out to `git` (`git`, `gitQuiet`, `gitText`, `gitAs`,
   `commitFile`); `gitAs`/`commitFile` pin a throwaway e2e identity so a seeded commit's authorship never
   depends on the developer machine's real git config. `e2e/fixtures/pierre.ts` is the one place specs
-  touch `@pierre/diffs`' DOM and worker (`pierreLines`, `pierreLineNumber`, `selectPierreLine`,
+  touch `@pierre/diffs`' DOM and worker (`pierreLines`, `pierreLineNumber`, `pierreLineLayout`, `selectPierreLine`,
   `pierreCollapsedContext`, `pierreDeletionsSide`, `holdPierreWorkers`): a Pierre release that renames
   `data-line`, `data-column-number`, `data-unmodified-lines` or `data-deletions` is a one-file repair, and no spec
   encodes how a line is selected. A probe that reveals a line inside a Pierre surface holds the worker script
@@ -787,7 +885,9 @@ lands in the sandbox and a new detection source is pinned everywhere at once.
   resize and hide the auxiliary stacks.
   `e2e/no-webassembly.spec.ts` launches Chromium with `--js-flags=--jitless`, which removes
   `WebAssembly` from the page and its workers alike, and pins that a diff, a phone-class code file, Monaco
-  and a chat fence still show their source as plain text.
+  and a chat fence still show their source as plain text. Source-diff wrapping probes cover the native Pierre
+  layout in split and unified views, persistence across reload and the Changes scope toolbar, capability
+  gating for rich renderers, and the WASM-free fallback's preserved source markers and bounded DOM.
 - **Consumes:** the built web artifact, the host's public boot/wire behavior, sanctioned server test-fixture
   exports, the desktop's clipboard reader (`apps/desktop/src/nativeClipboard.ts`, with a fake helper spawner), CLI binary, the locator, ready-document poller and `within` deadline from [[module-artifact-tests]], shared
   retrying teardown helper, git, Chromium, and Playwright. Standalone native/installer smoke and shared
@@ -846,7 +946,7 @@ offering it for an HTML file and not for Markdown, and the file tab's toolbar ca
 file too, whose single renderer would otherwise hide the toolbar. Visualize coverage
 (`visualize.spec.ts`) independently seeds short historical tool-call/result transcripts through the
 sanctioned session fixture before workspace entry. It pins completed/default-expanded diagrams,
-fullscreen SVG growth, pan/reset/Escape and claimed WebKit pinch gestures, exact comparison pros/cons
+inline zoom without viewport growth, fullscreen SVG growth, pan/reset/Escape and claimed WebKit pinch gestures, exact comparison pros/cons
 and recommendation, and assistant mermaid fences alongside tool diagrams re-rendering to the host's
 `--container-elevated-bg` after selecting a discovered opposite appearance in real settings. Malformed
 source is seeded as a successful historical tool result (`isError: false`) so both tool and chat exercise
@@ -862,33 +962,72 @@ prompt submission, route mock, or screenshot. `extension-editor.spec.ts` install
 and exercises composer replacement, paste and a `custom()` command that catches
 `EXTENSION_UI_UNSUPPORTED`, asks through the supported input dialog, and writes the answer into its
 composer. Cancelling that fallback leaves a draft typed while the dialog was open untouched; these
-commands make no provider request. Extension on/off coverage (`extensions-settings.spec.ts`) drives the
+commands make no provider request. Markdown Mermaid coverage (`markdown-mermaid.spec.ts`) also
+pins a small diagram's natural height with only its corner fullscreen button, the tall-diagram cap at two
+window heights with its toolbar, zoom/pan inside that fixed viewport, ordinary wheel scrolling of the
+surrounding Markdown, and the retained fullscreen path.
+Extension on/off coverage (`extensions-settings.spec.ts`) drives the
 real Settings → Extensions & skills switch of every shipped extension (`visualize`, `ask-user-question`,
 `web-access`, and the web-only `hint-mode` row the host catalog lacks) through `settings.update`, proves it
 survives a reload, and seeds a historical `visualize` call that must still render
 its diagram and an answered `ask_user_question` call that must still render its record while the extension is
-off; each test restores every switch in `afterEach` because the shard shares one host. Session insights
+off; each test restores every switch in `afterEach` because the shard shares one host. Insights
 coverage (`session-insights.spec.ts`) seeds transcripts with recorded provider/model/usage, failing tool
 results, a $0 model and subagents whose child transcripts sit in the host's delegation folder, enters the
-Default workspace and waits for its auto-restored chat (a tab activated after the panel opened would hide
-it) before driving the panel. The tests cover: the list with pi's figures and their provenance (tooltips,
-outside-subagent spend, the all-projects grouping, whole columns at the default 1920×1080 layout, *Open
-chat*); the disabled placeholder and re-enabling through *Open Settings*; a session's trace, call
-details (with the trace's `z` zoom leaving plain `F` to hint mode) and *Open in chat* landing on the row
-that holds the call; a failed call folded into a repeat (the command passed, then failed) shown for a
-search jump to it and for the Errors filter; turn cards, the actor timeline and the
-day view; subagent waves, the plan and skill bands and errors as recovery chains (with a retry key rebound
-through `settings.update` acting in the trace and shown in its legend, reset in `afterEach`); context and
-cache — reached through the Overview's Context link, which reveals the context half once, a return to the
-section opening at its top —, cost and files; statistics (findings, usage by day, hotspots); action
-sequences, a slice comparison and a step-aligned diff of two sessions; faceted search opening a session's analysis at a hit; and labels with
-exports of a masked page, a Chrome trace and a fixture into Artifacts. The fixture writer records
-`durationMs` so the spans are pi's. The app reset leaves the delegation folder and the extension's data
-folder (`<data>/extensions/session-insights/`) alone, so the spec removes the delegation folders it wrote
-and clears the data folder before each test; every test opens the panel through one
-`openInsightsPanel(page, { rows })`, which refreshes (`fresh: true`) until the index is ready and the list
-holds exactly that test's sessions, since the host's index may still list the previous test's. Its shots
-under `e2e/screenshots/session-insights*/` are review evidence only.
+Default workspace and waits for its auto-restored chat (a tab activated after the hub opened would hide
+it) before driving the hub, the one *Insights* tab per workspace, through its navigation (`hub-nav-*`: the
+project views, *Open sessions* with the shown one's sections nested, *Comparisons*). The tests cover: the
+project Overview the hub lands on — recent sessions and the 30-day usage at once (its figure's tooltip
+naming the start day), the four digest cards' "Loading… N of M sessions" and then their content, each
+card's link to its view, a finding's *Show sessions* and a recent row opening the session, and an empty
+project's *Show all projects*; Sessions with pi's figures and their provenance (tooltips, outside-subagent
+spend, the all-projects grouping, whole columns in the 1920×1080 layout the hub opens in, *Open chat*); the
+disabled placeholder and re-enabling through *Open Settings*; the entry points — the chat header's
+*Insights* link, the chat tab menu's, a Chats row's and a closed chat's *Open in Insights* adding the chat's
+session to the same hub tab, never a second one, the rail icon after the tools in the rail's top group (not
+its footer), `⌃⌥I` (asserted as the page's platform writes it) and the palette, and none of them while the
+extension is off; the findings count as a footnote on the rail icon and the chat link (the tab menu's item
+plain) — none before the hub has read the project (every `findings.count` answer zero with no time), What
+to do's count with " · N findings to look at" in their names after, one less right after *Hide*, kept across a reload without
+the hub and, after Insights is switched off and on, from the remembered tally (`remembered: true` on the
+wire), never for a chat without a project; a session's trace, call details (with the trace's `z` zoom leaving plain `F` to hint mode) and
+*Open in chat* landing on the row that holds the call; a failed call folded into a repeat (the command
+passed, then failed) shown for a search jump to it and for the Errors filter; turn cards and the actor
+timeline; subagent waves, the plan and skill bands and errors as recovery chains (with a
+retry key rebound through `settings.update` acting in the trace and shown in its legend, reset in
+`afterEach`); context and cache — reached through the Overview's Context link, which reveals the context
+half once, a return to the section opening at its top —, cost and files; statistics (What to do, usage by
+day, hotspots); Patterns, a slice comparison and a step-aligned diff of two sessions; faceted search
+opening a session at a hit; labels with exports of a masked page, a Chrome trace and a fixture into
+Artifacts; the navigation's items, What to do's badge, and the hub keeping its open
+sessions, route, section and selection across a tab switch and a reload; *Compare with…* and ticks adding
+a comparison; *Open in new tab* moving a session or comparison into its own "Insights: …" tab whose
+*Insights* crumb leads back; × and *Close all*; and the navigation as a menu in a narrow (700 px) window.
+The fixture writer records `durationMs` so the spans are pi's. The app reset leaves the delegation folder
+and the extension's data folder (`<data>/extensions/session-insights/`) alone, so the spec removes the
+delegation folders it wrote, and before each test switches the extension off over the host wire (the
+launched host's port from `baseURL`, as binary and desktop runs listen elsewhere), clears the data folder
+and switches it back on: the next query builds a fresh table, so no index, digest or remembered
+tally of an earlier test counts in this one (a stale index once answered a later test's badge with a warm
+count). Every test opens the hub through one `openHub(page)` (the palette, landing on the Overview), and
+those reading the list through `openInsightsPanel(page, { rows })`, which refreshes (`fresh: true`) until
+the index is ready and the list holds exactly that test's sessions. The host reads the small fixtures
+within its first answer's budget, so the Overview test routes the page's wire (`routeInsightsWire`, which
+also records the `findings.count` answers) and, until it lets the host's answers through, turns a complete
+`project.overview` answer into a still-reading one (no heavy part, one session short). Its shots under
+`e2e/screenshots/session-insights*/` are review evidence only.
+Agent naming (`agent-naming.live.spec.ts`) covers the first name/branch move and the published-branch
+guard: push an unnamed workspace to a disposable local bare remote, let the real agent name it, and
+assert the tool's kept-branch verdict, persisted label, live sidebar and unchanged upstream. No external
+Git remote is contacted; the agent phase still requires the ordinary live-provider qualification.
+The adaptive-layout cases in `changes-review.spec.ts` and `visualize.spec.ts` keep the displayed
+source diff and its Split/Inline control aligned across narrow and wide panes, a code-size change,
+Stacked/One-file review switches, and remounts of individual git and two-file comparison tabs. A manual
+choice remains local to its tab; another tab continues adapting. Their screenshots are review evidence.
+Cases that assert split-side anchors, cursor rows or both long-line columns explicitly choose Split
+before interacting with those columns. The large-rewrite case chooses Inline and scrolls across its
+equal-sized deletion and addition blocks to verify the first added line enters the viewport while
+the diff stays virtualized; it retains the expensive-diff notice and explicit Show anyway step.
 `environment-settings.spec.ts` drives Settings →
 Environment through rejected and accepted saves and a reload; the host was launched with
 `PI_CODING_AGENT_DIR`, so it also proves the launch value stays in use and is reported as set at launch. It
@@ -945,8 +1084,10 @@ on every page change and after a remount while the transcript and page stay put,
 (option, last tab, card, single question) focusing Submit or asking for a choice, a rebound `d` and a Discuss rebound onto a Mod chord
 (over the host wire), a Russian-layout `d` and the card's Settings → Keyboard section; `fixtures/ask.ts` seeds the pending questions for the three card specs.
 These four specs, `settings-keyboard.spec.ts` (Settings' tab stops and its Esc hold, which overrides
-`defaultPrevented` for Radix alone), `settings-search.spec.ts` and `settings-tree.spec.ts` (the keys-only
-reachability walk) also run in a **`webkit` Playwright project**: the macOS desktop
+`defaultPrevented` for Radix alone), `settings-search.spec.ts`, `settings-tree.spec.ts` (the keys-only
+reachability walk), `panel-sections.spec.ts` (Tab reaches the Projects panel's section headers) and
+`keyboard-toolbars.spec.ts` (the header toolbars' one Tab stop) also
+run in a **`webkit` Playwright project**: the macOS desktop
 is the system WKWebView, whose Tab skips buttons without an explicit `tabindex` (the regression this lane
 exists for). CI installs WebKit with the system libraries it links, not its media plugins (`.github/SPEC.md`);
 Linux WebKit may not reproduce the macOS Tab rule,
@@ -963,6 +1104,18 @@ a working chat stays shown when it mounts; it is not evidence of provider behavi
 replays a long markdown answer the same way and samples geometry in a `ResizeObserver` registered after the
 app's, so it reads what paints: once the edge reaches the pin line at the viewport bottom, every sample keeps it within 2 px and
 `scrollTop` never moves back by more than 1 px (a sub-pixel content shrink can clamp it by one).
+Its upward-reading case wheels toward history through a long transcript while the answer streams and
+samples one `MessageChannel` turn after each frame, i.e. after paint. No sample may move visible
+content toward the latest edge, and the content must move by the reader's notches. This is the guard
+for the Virtuoso compensation patch ([[submodule-web-chat]]). A second case dispatches an untrusted wheel
+while pinned. In Chromium it scrolls nothing, standing in for a notch that WebKit's async scrolling lost
+to a pin write. A real notch 400 ms later must then move the content by exactly its delta and detach,
+without the pin catching up first. WebKit performs a default scroll for an untrusted wheel, so this case
+cannot model the loss there. Frame cases wheel over a visualize HTML mockup until the frame's own scroll
+is exhausted, in both its interactive view (provenance from the bridge) and its static view (provenance
+from hover). The chained notches must then detach the following reader and move the transcript up. A
+mockup whose script keeps moving focus to a far input must leave the reader following, its view never
+moving back.
 Before handoff, every app-affecting change runs the complete `bun run e2e` no-agent gate. Artifact-only
 regressions remain covered by `e2e:binary`, `e2e:desktop`, and their shared host probe: a synthetic
 opaque external extension loads with no `pi` executable on `PATH` for default and custom

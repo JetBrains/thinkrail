@@ -30,6 +30,7 @@ import {
 	CLIENT_ERROR_REPORT_PROTOCOL_VERSION,
 	CONTEXT_WINDOW_SETTINGS_PROTOCOL_VERSION,
 	CONTINUATION_PROTOCOL_VERSION,
+	CUSTOM_ENDPOINT_API_PROTOCOL_VERSION,
 	CUSTOM_ENDPOINT_ID_PREFIX,
 	CUSTOM_ENDPOINTS_PROTOCOL_VERSION,
 	CUSTOM_MODEL_CONTEXT_PROTOCOL_VERSION,
@@ -46,6 +47,7 @@ import {
 	FEEDBACK_SURVEY_PROTOCOL_VERSION,
 	FONTS_PROTOCOL_VERSION,
 	FS_MUTATIONS_PROTOCOL_VERSION,
+	FS_OPEN_EXTERNALLY_PROTOCOL_VERSION,
 	FS_REVEAL_PROTOCOL_VERSION,
 	GITHUB_STAR_PROTOCOL_VERSION,
 	HOST_ENVIRONMENT_PROTOCOL_VERSION,
@@ -73,6 +75,7 @@ import {
 	PI_PACKAGES_PROTOCOL_VERSION,
 	PLAN_REVIEW_SUBAGENT_PROTOCOL_VERSION,
 	PLAN_SUMMARY_GENERATION_PROTOCOL_VERSION,
+	PR_COMPARE_BODY_PROTOCOL_VERSION,
 	PROJECT_ORDER_PROTOCOL_VERSION,
 	PROJECT_RENAME_PROTOCOL_VERSION,
 	PROJECT_TEMPLATE_PREVIEW_PROTOCOL_VERSION,
@@ -83,6 +86,7 @@ import {
 	PULL_REQUEST_REVIEW_PROTOCOL_VERSION,
 	QUESTION_PANEL_PROTOCOL_VERSION,
 	REF_RESOURCE_PREVIEW_PROTOCOL_VERSION,
+	REPEAT_HINT_PROTOCOL_VERSION,
 	RESOURCE_HISTORY_PROTOCOL_VERSION,
 	RESOURCE_META_PROTOCOL_VERSION,
 	REVIEW_ACTIONS_PROTOCOL_VERSION,
@@ -116,16 +120,14 @@ import {
 	WS_CHANNELS,
 	WS_METHODS,
 	type WsErrorCode,
+	type WsErrorDetailFor,
+	type WsErrorReasons,
+	type WsResponse,
 } from "./wsProtocol";
 
 test("retired workspace activity keeps only its empty snapshot compatibility method", () => {
 	expect(WS_METHODS.sessionActivityList).toBe("session.activityList");
 	expect(Object.hasOwn(WS_CHANNELS, "sessionActivity")).toBe(false);
-});
-
-test("worktree directory settings advance the protocol", () => {
-	expect(WORKTREE_DIRECTORY_PROTOCOL_VERSION).toBe(138);
-	expect(PROTOCOL_VERSION).toBe(138);
 });
 
 test("system theme settings advance the protocol", () => {
@@ -363,6 +365,11 @@ test("the browser view route is pinned to v122", () => {
 	expect(WORKSPACE_VIEW_ROUTE).toBe("/view/");
 });
 
+test("the compare hand-off carries an omitted body from v139", () => {
+	expect(PR_COMPARE_BODY_PROTOCOL_VERSION).toBe(139);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(PR_COMPARE_BODY_PROTOCOL_VERSION);
+});
+
 test("background workspace creation is pinned to v104", () => {
 	expect(WORKSPACE_CREATION_PROTOCOL_VERSION).toBe(104);
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(WORKSPACE_CREATION_PROTOCOL_VERSION);
@@ -440,8 +447,29 @@ test("the projects folder and open_project are pinned to v136", () => {
 });
 
 test("the automatic review fix-rounds setting is pinned to v137", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(137);
 	expect(REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION).toBe(137);
+});
+
+test("opening a worktree file in its default application is pinned to v140", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(140);
+	expect(FS_OPEN_EXTERNALLY_PROTOCOL_VERSION).toBe(140);
+	expect(WS_METHODS.fsOpenExternally).toBe("fs.openExternally");
+});
+
+test("the repeat hint is pinned to v141", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(141);
+	expect(REPEAT_HINT_PROTOCOL_VERSION).toBe(141);
+	expect(WS_METHODS.historyRepeat).toBe("history.repeat");
+	expect(WS_METHODS.skillCreate).toBe("skill.create");
+	expect(WS_METHODS.ruleAppend).toBe("rule.append");
+	expect(WS_METHODS.authoringTargets).toBe("authoring.targets");
+	expect(WS_METHODS.repeatHintReport).toBe("repeatHint.report");
+});
+
+test("the worktree directory setting is pinned to v145", () => {
+	expect(PROTOCOL_VERSION).toBe(145);
+	expect(WORKTREE_DIRECTORY_PROTOCOL_VERSION).toBe(145);
 });
 
 test("the community catalog is pinned to v132", () => {
@@ -657,6 +685,16 @@ test("custom server models take a targeted context window from v116, outside the
 	expect(isSharedModelContextTarget({ provider: "openai", override: 1_050_000 })).toBe(false);
 	expect(isSharedModelContextTarget({ provider: custom, override: null })).toBe(false);
 	expect(isSharedModelContextTarget({ provider: custom, override: 300_000 })).toBe(false);
+});
+
+test("custom server API selection is gated independently from the original endpoint editor", () => {
+	expect(CUSTOM_ENDPOINT_API_PROTOCOL_VERSION).toBe(138);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(138);
+	expect(CUSTOM_ENDPOINT_API_PROTOCOL_VERSION).toBeGreaterThan(
+		REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION,
+	);
+	expect(CUSTOM_ENDPOINT_API_PROTOCOL_VERSION).toBeGreaterThan(CUSTOM_ENDPOINTS_PROTOCOL_VERSION);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(CUSTOM_ENDPOINT_API_PROTOCOL_VERSION);
 });
 
 test("resource metadata rides the two content reads from v75", () => {
@@ -886,4 +924,21 @@ test("subagent catalog and per-name preference start at protocol 127", () => {
 	expect(SUBAGENT_CATALOG_PROTOCOL_VERSION).toBe(127);
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(SUBAGENT_CATALOG_PROTOCOL_VERSION);
 	expect(DEFAULT_CONFIG.disabledSubagents).toEqual([]);
+});
+
+test("a host error detail is an optional reason keyed by an existing code, not a new code", () => {
+	const reasonsNameWireCodes: keyof WsErrorReasons extends WsErrorCode ? true : false = true;
+	const detail: WsErrorDetailFor<"NOT_GIT"> = {
+		reason: "not-repository",
+		params: { path: "/repo" },
+	};
+	const reply: WsResponse = {
+		id: "r1",
+		ok: false,
+		error: "Not a git repository: /repo",
+		errorCode: "NOT_GIT",
+		errorDetail: detail,
+	};
+	expect(reasonsNameWireCodes).toBe(true);
+	expect(reply.errorDetail).toEqual({ reason: "not-repository", params: { path: "/repo" } });
 });

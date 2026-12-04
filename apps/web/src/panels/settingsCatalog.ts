@@ -15,6 +15,7 @@ import {
 	PI_PACKAGES_PROTOCOL_VERSION,
 	PROJECTS_FOLDER_PROTOCOL_VERSION,
 	QUESTION_PANEL_PROTOCOL_VERSION,
+	REPEAT_HINT_PROTOCOL_VERSION,
 	REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION,
 	SUBAGENT_CATALOG_PROTOCOL_VERSION,
 	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
@@ -468,6 +469,14 @@ export const SETTING = {
 		description: "settings.chat.composerSizeDescription",
 		keywords: ["message box", "height"],
 	},
+	repeatHints: {
+		id: "repeat-hints",
+		section: SettingsSection.Chat,
+		label: "settings.chat.repeatHints",
+		description: "settings.chat.repeatHintsDescription",
+		keywords: ["skill", "template", "AGENTS.md", "repeated", "prompt"],
+		requiresProtocolVersion: REPEAT_HINT_PROTOCOL_VERSION,
+	},
 	questionPanelHeight: {
 		id: "question-panel-height",
 		section: SettingsSection.Chat,
@@ -577,6 +586,13 @@ export const SETTING = {
 		label: "settings.terminal.scrollback.title",
 		description: "settings.terminal.scrollback.description",
 		keywords: ["buffer", "replay"],
+	},
+	terminalCopyOnSelect: {
+		id: "terminal-copy-on-select",
+		section: SettingsSection.Terminal,
+		label: "settings.terminal.copyOnSelect.label",
+		description: "settings.terminal.copyOnSelect.description",
+		keywords: ["clipboard", "copy", "selection"],
 	},
 	windowsShell: {
 		id: "windows-shell",

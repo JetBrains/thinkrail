@@ -86,7 +86,7 @@ describe("pi package settings changes", () => {
 				);
 			expect((await row())?.supersededBy).toEqual({
 				name: "session-insights",
-				title: "Session insights",
+				title: "Insights",
 			});
 			disabled = new Set(["session-insights"]);
 			const off = await row();

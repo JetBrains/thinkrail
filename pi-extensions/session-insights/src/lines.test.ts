@@ -114,7 +114,7 @@ describe("scanFile", () => {
 		const file = join(root, "many.jsonl");
 		writeFileSync(file, text);
 		let tick = 0;
-		const immediates = spyOn(globalThis, "setImmediate");
+		const timers = spyOn(globalThis, "setTimeout");
 		try {
 			let count = 0;
 			await scanFile(
@@ -124,12 +124,12 @@ describe("scanFile", () => {
 				() => {
 					count += 1;
 				},
-				sliceYielder(8, () => tick++),
+				sliceYielder(80, () => tick++),
 			);
 			expect(count).toBe(20_001);
-			expect(immediates.mock.calls.length).toBeGreaterThan(1000);
+			expect(timers.mock.calls.length).toBeGreaterThan(200);
 		} finally {
-			immediates.mockRestore();
+			timers.mockRestore();
 		}
 	});
 });

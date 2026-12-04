@@ -1,7 +1,6 @@
-import type { PanelHost } from "@thinkrail/extension-api/web";
 import { type DetailTab, TAB_LABEL } from "../details/tabs";
 
-const SECTIONS = ["overview", "trace", "subagents", "errors", "cost", "files"] as const;
+export const SECTIONS = ["overview", "trace", "subagents", "errors", "cost", "files"] as const;
 export type Section = (typeof SECTIONS)[number];
 
 const TRACE_MODES = ["tree", "turns", "timeline"] as const;
@@ -11,7 +10,7 @@ const CONTEXT_MODES = ["chart", "diff"] as const;
 /** *Cost & context*'s context half: the chart or the request diff. */
 export type ContextMode = (typeof CONTEXT_MODES)[number];
 
-/** What a session tab or chat pane shows, kept by the host across remounts (`PanelHost.viewState`). */
+/** What a session tab or hub item shows, kept across remounts (`PanelHost.viewState`, the hub's state). */
 export interface SessionViewState {
 	section: Section;
 	mode: TraceMode;
@@ -94,8 +93,8 @@ export function foldEntries(
 type Save = (state: SessionViewState) => void;
 
 /**
- * The view state of one session tab or pane: read once from the host on mount, changed by the views as
- * the user goes, and handed back to the host a moment after the last change and when the panel unmounts.
+ * The view state of one session view: read once on mount, changed by the views as the user goes, and
+ * handed to `save` (the host's, or the hub's) a moment after the last change and when the view unmounts.
  */
 export class ViewMemory {
 	state: SessionViewState;
@@ -107,12 +106,8 @@ export class ViewMemory {
 		this.save = save;
 	}
 
-	static of(host: PanelHost): ViewMemory {
-		return new ViewMemory(parseViewState(host.viewState), host.saveViewState?.bind(host));
-	}
-
-	attach(host: PanelHost): void {
-		this.save = host.saveViewState?.bind(host);
+	attach(save: Save | undefined): void {
+		this.save = save;
 	}
 
 	remember(patch: Partial<SessionViewState>): void {

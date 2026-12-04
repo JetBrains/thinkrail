@@ -69,9 +69,8 @@ import {
 } from "@/transport";
 import { withRestoredDraft } from "./attachments";
 import type { ResultTarget } from "./ChatActions";
-import { ChatHeader, chatHeaderLinks } from "./ChatHeader";
+import { ChatHeader } from "./ChatHeader";
 import { ChatMediaContext } from "./ChatImage";
-import { type ChatPaneSlot, ChatPaneSplit } from "./ChatPaneSplit";
 import ChatTranscript, { type ChatTranscriptHandle } from "./ChatTranscript";
 import {
 	Composer,
@@ -84,7 +83,7 @@ import {
 import { deriveComposerSuggestions } from "./composerSuggestions";
 import { DEFAULT_DOCK_FOLD, type DockFold, dockCollapsed, withDockCollapsed } from "./dockFold";
 import { ExtraUsageNotice } from "./ExtraUsageNotice";
-import { mentionLookup } from "./fileTargets";
+import { mentionLookup, type OpenChatFile } from "./fileTargets";
 import { HistoryOverlay } from "./HistoryOverlay";
 import { awaitingToolCallIdOf } from "./interactionState";
 import { McpServerDetail } from "./McpServerDetail";
@@ -100,6 +99,7 @@ import type { PromptImagesOwner } from "./promptImages";
 import { isPullRequestArgumentComplete } from "./pullRequestArguments";
 import { usePullRequestCompletion } from "./pullRequestCompletion";
 import { QueueStrip } from "./QueueStrip";
+import { RepeatHintSlot } from "./RepeatHintSlot";
 import { deriveRecentPrompts } from "./recentPrompts";
 import {
 	CommandLogView,
@@ -118,6 +118,7 @@ import { useToolRegistry } from "./toolRegistry";
 import { useChatResources, useCommandLog } from "./useChatResources";
 import { useModelCatalog } from "./useModelCatalog";
 import { useModelPreferences } from "./useModelPreferences";
+import type { SentPrompt } from "./useRepeatHint";
 import { useSessionStats } from "./useSessionStats";
 import "./tools/register";
 import type { ChatAttachment } from "./types";
@@ -141,15 +142,13 @@ export default function ChatView({
 	landingChord,
 	suggestionShortcuts,
 	chatActions = NO_CHAT_ACTIONS,
-	pane,
 }: {
 	sessionId: string;
 	workspaceId: string;
-	onOpenFile?: ((path: string) => void) | undefined;
+	onOpenFile?: OpenChatFile | undefined;
 	landingChord: string;
 	suggestionShortcuts: readonly SuggestionShortcut[];
 	chatActions?: readonly ChatAction[];
-	pane?: ChatPaneSlot | undefined;
 }) {
 	const t = useT();
 	const sessionExists = useAppStore((s) => s.sessions[sessionId] !== undefined);
@@ -241,8 +240,16 @@ export default function ChatView({
 	const skillsStale = useAppStore((s) => selectSkillsStale(s, workspaceId, sessionId));
 	const persisted = useAppStore((s) => selectChatPersisted(s, workspaceId, sessionId));
 	const headerLinks = useMemo(
-		() => (persisted ? chatHeaderLinks(chatActions, { workspaceId, sessionId }, pane) : []),
-		[chatActions, pane, persisted, sessionId, workspaceId],
+		() =>
+			persisted
+				? chatActions.map(({ id, label, run, badge }) => ({
+						id,
+						label,
+						onOpen: () => run({ workspaceId, sessionId }),
+						badge,
+					}))
+				: [],
+		[chatActions, persisted, sessionId, workspaceId],
 	);
 	const workspaceRoot = useAppStore(
 		(s) => selectWorkspaceById(s, workspaceId)?.worktreePath ?? undefined,
@@ -485,12 +492,15 @@ export default function ChatView({
 		return () => useAppStore.getState().setChatObscured(sessionId, false);
 	}, [historyState.open, sessionId]);
 
-	useEffect(() => {
+	const refreshCommands = useCallback(() => {
 		getTransport()
 			.request("session.getCommands", { sessionId })
 			.then((c) => useAppStore.getState().setCommands(sessionId, c))
 			.catch(() => {});
 	}, [sessionId]);
+	useEffect(() => refreshCommands(), [refreshCommands]);
+	const [lastSent, setLastSent] = useState<SentPrompt | null>(null);
+	const repeatLocation = useMemo(() => ({ sessionId, workspaceId }), [sessionId, workspaceId]);
 
 	useEffect(() => {
 		if (!slashActive) return;
@@ -775,7 +785,13 @@ export default function ChatView({
 			performRename(prepared.title);
 			return { accepted: true };
 		}
-		if (files.length > 0) return sendWithFiles(text, attachments, behavior, files, upload);
+		const noteSent = () => setLastSent((previous) => ({ text, seq: (previous?.seq ?? 0) + 1 }));
+		if (files.length > 0)
+			return sendWithFiles(text, attachments, behavior, files, upload).then((disposition) => {
+				if (disposition.accepted) noteSent();
+				return disposition;
+			});
+		noteSent();
 		if (behavior !== "interrupt") {
 			performSend(text, attachments, behavior);
 			return { accepted: true };
@@ -950,7 +966,7 @@ export default function ChatView({
 		[],
 	);
 
-	const chatBody = (
+	return (
 		<div
 			ref={chatViewRef}
 			data-testid="chat-view"
@@ -1118,6 +1134,17 @@ export default function ChatView({
 					disabling={disablingNotice}
 				/>
 			) : null}
+			<RepeatHintSlot
+				draft={draft}
+				location={repeatLocation}
+				lastSent={lastSent}
+				className="mx-12 mb-8 shrink-0"
+				onUseCommand={(command) => {
+					useAppStore.getState().setChatDraft(sessionId, command);
+					composerRef.current?.refocus();
+				}}
+				onCommandsChanged={refreshCommands}
+			/>
 			<SuggestionChips
 				sessionId={sessionId}
 				suggestions={suggestions}
@@ -1246,5 +1273,4 @@ export default function ChatView({
 			) : null}
 		</div>
 	);
-	return <ChatPaneSplit pane={pane}>{chatBody}</ChatPaneSplit>;
 }

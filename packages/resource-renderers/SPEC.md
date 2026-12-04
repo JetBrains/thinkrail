@@ -36,7 +36,7 @@ One barrel, `@thinkrail/resource-renderers` (`src/index.ts`):
   `diffRendererCapabilities` returns, from a path alone (before content loads), the capabilities of the
   diff renderer it would resolve to — inferring the text/binary split from the path's MIME so known image
   and PDF paths resolve to their layout-less renderers; MIME inference itself stays module-internal. A pane
-  uses it to hide scope-wide layout and whitespace controls no file can use;
+  uses it to hide scope-wide layout, whitespace and line-wrap controls no file can use;
 - the host seam — `ResourceHostProvider`, `ResourcePreferencesProvider`, `ResourceEnvironmentProvider`,
   `ResourceScopeProvider`, `useOptionalResourceHost`, `useResourceScope` and the `ResourceHost`,
   `ResourcePreferences`, `ResourceScope`, `ResourceFileReviewProps`, `ResourceReviewSendProps`,
@@ -56,7 +56,12 @@ One barrel, `@thinkrail/resource-renderers` (`src/index.ts`):
   `ResourceEnvironment.compact`, and reset by an explicit `compact={false}`) drops the renderer toggles,
   Send review, the HTML notice with its viewport presets and the Markdown outline — the chrome a small
   embedded frame cannot afford; the views themselves are unchanged, and a compact preview given neither
-  `leading` nor `actions` draws no toolbar at all rather than an empty row. `reviewable={false}` skips the
+  `leading` nor `actions` draws no toolbar at all rather than an empty row. Header controls use
+  `@thinkrail/ui/toolbar` for one Tab stop and arrow/Home/End navigation, including injected actions;
+  text fields and portalled menus retain their native key handling. A host that owns ←/→ around a
+  compact preview (the questionnaire's previews and compare panes) wraps it in `ToolbarRoving` `false`
+  ([[module-ui]]), which keeps that toolbar plain, every control its own Tab stop; a context rather than
+  a prop, so the SDK's mirrored preview props stay as they are. `reviewable={false}` skips the
   host's review surfaces — no commenting, no unplaced strip — for a surface whose purpose is looking, not
   reviewing (the questionnaire's compare overlay). `htmlViewport` (carried the same way as
   `ResourceEnvironment.htmlViewport`) fixes the preview width of every HTML view and diff beneath it and
@@ -71,8 +76,9 @@ One barrel, `@thinkrail/resource-renderers` (`src/index.ts`):
   for the 2-up headings and captions, the rest ignore them;
 - **`FramedResourcePreview`** — `ResourcePreview` in a caller-sized frame with **Open in tab** (the file, or
   the comparison for a diff) and **Full screen** (a dialog with the full chrome, sharing renderer and view
-  state; an `onFullscreen` handler replaces that dialog with the caller's own), every action an explicit tab
-  stop; nothing without a host and a workspace scope. It is the one
+  state; an `onFullscreen` handler replaces that dialog with the caller's own), with actions keyboard-reachable
+  through the shared toolbar — the dialog restores `ToolbarRoving`, so its full chrome roves whatever the
+  frame's host set; nothing without a host and a workspace scope. It is the one
   framed preview of visualize's file card and the questionnaire's previews ([[module-ext-visualize]],
   [[module-ext-ask-user-question]]) — lifted from visualize when the second consumer arrived;
 - **`outputFileLabel(path)`** (`OutputFileLabel`: `{ name, type }`) and **`outputFileIcon(path)`** — how a
@@ -112,8 +118,12 @@ One barrel, `@thinkrail/resource-renderers` (`src/index.ts`):
   - **`RendererToggles`** — the renderer candidate segments, plus Split/Inline when the caller passes a diff
     `layout`, the renderer supports layout and the viewport is not phone-class (one rule, so a phone never
     shows a layout the diff refuses and a single-file view never shows diff layout);
+  - **`DiffWrapToggle`** — the shared, labelled **Wrap lines** pressed-state button for source-diff
+    toolbars; it reads and updates the client reading preference through `ResourcePreferencesProvider`;
   - `UnplacedReviewStrip`, `ReviewThreadCard`, `ReviewDraftContext`/`ReviewDraftPersistence`,
     `createAskAgentRequest`, and `focusReviewCard` (a card's keyboard landing, for the app's own reveals);
+- **`FRAME_INPUT_EVENT`** and **`FrameInputDetail`** — the event an interactive HTML frame dispatches for
+  its document's trusted wheel and scroll-key input (*Input provenance for the embedding page*);
 - **`REVIEW_SURFACE_COMMANDS`** and **`REVIEW_SURFACE_SCOPE`** (`review.surface`) — the review surfaces'
   rebindable local keys (*Keyboard review surfaces*), which the app adds to its resolved local key sets;
 - `useScrollViewState` — the one scroll view-state hook (restores a saved offset once the content is tall
@@ -159,13 +169,27 @@ A host wraps renderers in `ResourceHostProvider` with one static `ResourceHost` 
   single file (never a before/after) just before the caller's `actions`, so every framed preview, compare
   pane and palette preview gets it. The host decides which files qualify and whether its own host can serve
   them (ThinkRail: HTML/XHTML, from `BROWSER_VIEW_PROTOCOL_VERSION`), and how to open them.
+- `FileActions?` (the same `{ workspaceId, path }` props) — the binary viewer's host actions, rendered before
+  its **Download a copy** link. ThinkRail renders **Open externally** (`fs.openExternally`, the host's default
+  application, in place) and the platform-named OS reveal (`fs.reveal`), each hidden from a host that predates
+  it. Both act on the host's desktop, which a remote browser does not see, so the download stays.
 Build the value once (the app does at module scope). Its functions are memo inputs: `documentComponents`
 defines its link and image components per call, so a new `bytesUrl`/`openFile` identity would remount every
 link and image in open previews and notebook cells. The reader's line-width preference
 (`fileLineWidth` / `fileLineWidthBounded`) arrives separately through `ResourcePreferencesProvider`;
 `MonacoEditor` reads those fields. The Markdown preview reads the outline's `markdownOutlineVisible`
 (`null` until the reader chooses) / `setMarkdownOutlineVisible` and `markdownOutlineSide` from the same
-value; the host persists them. A preference object identity change re-renders both consumers. The phone class arrives the same way
+value; the host persists them. Source diffs and `DiffWrapToggle` read `diffWrapLines` /
+`setDiffWrapLines` from that value: false by default, remembered by the host client, independent of ordinary
+file line-width settings. Toggling it keeps the reader's place: a non-virtualized source diff remembers its
+first visible line (by Pierre's `data-line-index`, searched in every code column and kept with its column, so
+an insertion in Split anchors on its own row rather than the next left-side context) while its scroll owner
+scrolls — the diff itself when it scrolls, else the nearest scrolling ancestor such as the stacked review's
+list, where only the section crossing the list's top edge anchors — and scrolls that line back to the same
+offset once the new layout has settled. It waits until the diff's height has held for two frames (a
+virtualized list measures the grown item asynchronously, and a scroll written before that is clamped to the
+stale height) and corrects for up to 30 frames until the line holds still, stopping at the first wheel,
+touch, pointer or key on the owner; a virtualized diff relies on Pierre's own scroll fix. A preference object identity change re-renders the consumers. The phone class arrives the same way
 through `ResourceEnvironmentProvider` (the registry's `ResourceEnvironment`, `{ mobile }`); only
 `ResourcePreview` reads it — panes resolve with their own viewport reading — so a viewport flip re-renders
 only the previews that must re-resolve their renderer. A subtree that belongs to one workspace and chat
@@ -277,7 +301,8 @@ and diff panes. Selection is metadata-driven: matching renderers are filtered by
 ranked, and followed by the required text or byte fallback. MIME matching uses the same extension-derived
 fallback as resource description when host MIME metadata is absent. The resulting ordered list is both
 dispatch policy and the pane's view-toggle grammar. Renderer capabilities also state whether the selected
-surface supports copying its modified source, split/unified layout, and ignore-whitespace recomputation; the
+surface supports copying its modified source, split/unified layout, ignore-whitespace recomputation, and
+optional `lineWrap` for source-diff wrapping; the
 pane exposes only those applicable controls. `preload` marks a view worth loading before its first mount
 (only the code view sets it). `boundedDiff: "always"` marks a diff renderer that manages its
 own viewport (virtualized table, paged PDF, sandboxed HTML frame) and therefore needs a bounded height;
@@ -360,7 +385,7 @@ recompute on every restart.
 ## Bundled renderers
 
 Bundled candidates are registered once by `registerBundledResourceRenderers()`: `thinkrail/code` renders
-every source diff with Pierre `FileDiff` and supports copy, layout, and whitespace controls;
+every source diff with Pierre `FileDiff` and supports copy, layout, whitespace, and line-wrap controls;
 `thinkrail/markdown` supplies `RenderedDiff`, and `thinkrail/binary` reports both sides' byte sizes. Rich
 renderers omit those controls, except CSV, JSON, and notebook diffs support modified-source copy.
 `thinkrail/lfs` claims the host's `application/vnd.git-lfs` text (a file that *is* a Git LFS pointer,
@@ -462,7 +487,9 @@ contain semicolons never reclassifies a comma file, while a locale export of `id
 and not one column; `.tsv` is always tab. A diff samples the modified side first and falls back to the
 original, so both sides parse with one delimiter. The view keeps the header fixed and virtualizes data rows with
 `react-virtuoso`. A selected cell or shift-extended rectangle emits the selected rows' raw-file
-`lineRange` plus `structural { scheme: "table-cell", ref: "<row>:<column>" }`, with header row zero; a
+`lineRange` plus `structural { scheme: "table-cell", ref: "<row>:<column>" }`, with header row zero.
+The selected source range is accumulated without a function argument per row, so a selection spanning
+hundreds of thousands of virtualized rows stays reviewable within the browser's argument limit; a
 missing cell, or a coordinate whose row no longer intersects the host-reanchored line range, is omitted
 from actual placement rather than guessed. The unified diff aligns complete raw-row keys with
 `diffArrays`, pairs equal-length remove/add runs as changed rows, and highlights only differing cells;
@@ -622,6 +649,13 @@ reach it over WebSocket would control the agent, so the property that matters is
   any page the user visits (Decision 7), no more (Chromium sends the request but refuses the document).
   WebKit also opens a bare TCP connection for a `preconnect` hint a script adds (no request); resource hints
   can leak a hostname through DNS.
+- **Input provenance for the embedding page.** The bridge posts `input` with a signed `deltaY` for every
+  trusted wheel and scroll key (arrows, Page, Home/End, Space outside editable controls). The frame accepts
+  it only from its own window with the document's token, as above, and re-dispatches it on the `<iframe>`
+  as the bubbling `FRAME_INPUT_EVENT` (`thinkrail:frame-input`, `FrameInputDetail`, exported). A page cannot
+  see input that lands in a frame, so the chat uses this to attribute a scroll the browser chains out of the
+  frame to the reader ([[submodule-web-chat]]). Synthetic events from mockup scripts are not trusted and
+  are never reported.
 - **Scroll sync without same-origin.** The bridge posts its offset on scroll and applies a posted `scrollTo`
   instantly, answering with the applied (possibly clamped) offset; the link's message endpoint accepts
   messages only from that frame's window and only finite numbers, writes optimistically so a pending answer
@@ -656,6 +690,14 @@ present side's hash, so a remount — a Stacked/One-file switch, or a section sc
 highlighted on its first frame instead of plain text followed by a colour pop. The phone code-file implementation is Pierre `File` with the same theme and
 review grammar; desktop files alone load Monaco.
 
+**Source-diff line wrapping is a client reading preference.** With `diffWrapLines` on, `PierreDiff`
+passes Pierre's native `overflow: "wrap"` option; otherwise it keeps `"scroll"`. Both split and unified
+layouts, including virtualized diffs and before/after previews, follow the same preference. Changing it
+updates the existing renderer in place, without reparsing the diff, replacing the scroll owner, or changing
+review anchors and source line numbers. Ordinary file views and rich-format diffs keep their own layouts.
+Non-compact before/after preview toolbars show **Wrap lines** only when their renderer advertises `lineWrap`;
+a single-file preview never shows it.
+
 **Without WebAssembly the Pierre surfaces show plain text.** `@pierre/highlights` is WebAssembly only,
 and Pierre paints nothing — not even its own plain-text pass — until a main-thread highlighter loads; it
 has no highlighter-free mode, and Shiki stays out of the build. `PierreProvider` therefore reports
@@ -666,6 +708,9 @@ or once `preloadHighlighter` for the `thinkrail` theme rejects, which latches fo
 same scroller. Review annotations, line selection, the line cursor and hunk toolbars need Pierre's rows
 and are absent in this mode. Each run of one kind is one text node rather than an element per line, so a 100k-line file
 stays a handful of nodes without a virtualizer, which the mirrored `PierreScroller` would have to feed.
+A wrapped source diff still uses one text node per run: it places each source line's `-`/`+` marker in that
+text before applying pre-wrapping and arbitrary-token breaking, so continuation rows cannot drift against a
+separate marker column. Unwrapped diffs and ordinary files retain their existing separate markers and text.
 
 **Pierre surfaces are virtualized.** Unvirtualized Pierre puts every line in the DOM (≈400k nodes for a
 100k-line file), which WebKit — the desktop shell's engine — cannot style or lay out, hanging the app.
@@ -978,8 +1023,11 @@ Enter, the arrows, Shift+arrows, Home/End, PgUp/PgDn, Tab and Esc stay locked. M
   an input handler (the WebKit crash guard). In split view the host carries `review-cursor-<side>` and the
   static `unsafeCSS` cancels the selection paint on the other column — Pierre otherwise paints both columns
   of a selected row, and h/l would change nothing visible. A line moves into view with the
-  virtualizer's `revealLine(line, side, "nearest")` when virtualized, else by adjusting the nearest
-  scrolling ancestor directly (a row inside the mirrored scroller's transform would
+  virtualizer's `revealLine(line, side, "nearest")` when virtualized — which keeps the rendered row's own
+  height in view (Pierre's line position includes the annotation row beneath it, so a tall card would push the
+  line out) and never scrolls past the row's start — else by adjusting the nearest
+  scrolling ancestor directly, under the same rule: a row or card taller than the pane is aligned by its start,
+  not its end (a row inside the mirrored scroller's transform would
   confuse `scrollIntoView`). The gutter `+` is `tabIndex=-1`: Enter does its job.
 - **Focus return.** `ReviewComposer` takes Shift+Mod+Enter as Send now (Mod+Enter Save draft, Esc cancel,
   unchanged) and, when it closes with focus still inside it or lost, calls `onReturnFocus` — the diff

@@ -136,7 +136,7 @@ jobs:
         env:
           THINKRAIL_E2E_SKIP_BUILD: "1"
       - name: Upload Playwright report
-        if: ${{ failure() }}
+        if: ${{ failure() || hashFiles('playwright-report/FLAKY.txt') != '' }}
         uses: actions/upload-artifact@v7
         with:
           name: playwright-report-${{ matrix.shard }}
@@ -177,7 +177,7 @@ jobs:
         env:
           THINKRAIL_E2E_JOB_SHARD: ${{ matrix.shard }}/4
       - name: Upload Playwright report
-        if: ${{ failure() }}
+        if: ${{ failure() || hashFiles('playwright-report-binary/FLAKY.txt') != '' }}
         uses: actions/upload-artifact@v7
         with:
           name: playwright-report-binary-${{ matrix.shard }}
@@ -282,7 +282,7 @@ jobs:
         env:
           THINKRAIL_E2E_JOB_SHARD: ${{ matrix.shard }}/4
       - name: Upload Playwright report
-        if: ${{ failure() }}
+        if: ${{ failure() || hashFiles('playwright-report-desktop/FLAKY.txt') != '' }}
         uses: actions/upload-artifact@v7
         with:
           name: playwright-report-desktop-${{ matrix.shard }}

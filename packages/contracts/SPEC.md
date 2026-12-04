@@ -76,6 +76,16 @@ the palette ranks with — kept here so host-side search can rank with the same 
   error still follows pi's existing notification path.
   Everything else stays a plain `error` string. Expected method-specific outcomes remain typed method
   results rather than generic WS failures; no current-layout protocol exists.
+  **`WsResponse.errorDetail`** (`WsErrorDetail`: a kebab-case `reason` plus optional string/number
+  `params`) sits beside `errorCode` so a client can word a host failure in its own language; `error`
+  keeps the host's English as the fallback. It exists only for host-owned validation the user fixes by
+  changing input, never adds a `WsErrorCode`, and `WsErrorReasons` closes the reasons per code
+  (`WsErrorDetailFor<C>` is what `CodedError` accepts): today every `PROJECT_CLONE_INVALID` and the
+  host-worded `PROJECT_CLONE_FAILED` messages of `projects/clone.ts`, and `NOT_GIT`'s `not-repository`.
+  Raw Git, agent, tool and provider text is never given a reason and shows verbatim (the
+  `PROJECT_CLONE_FAILED` "Git clone failed: …" carries none). Params are display data and never reach
+  analytics. The field is optional both ways — an older client ignores it and an older host never sends
+  it — so it needs no protocol bump.
 - **Public surface (`index.ts`):** `export type *` of `piProtocol` + `domain` + `nativeClient`
   (`NativeUpdateState` / `NativeUpdateBridge`, `NativeWindowState` / `NativeWindowControlsBridge`,
   `NativeQuitHint` / `NativeCommand` / `NativeShortcutsBridge`, and
@@ -218,6 +228,40 @@ Nautilus 3.30–3.38's `x-special/nautilus-clipboard` header) allowed before the
 absolute paths count only with `barePaths`, for the text of a clipboard that also offers a file target
 (GTK 4 file managers put paths there); copied as plain text they stay text, since whoever copies a path
 usually wants the path. The desktop's clipboard read and the web's decision to consult it use this one rule.
+
+## Repeat hint (v141)
+
+`REPEAT_HINT_PROTOCOL_VERSION` (141) gates the repeat hint, and **`REPEAT_MAX_TEXT_LENGTH`** (4,000)
+bounds the text it looks at — longer texts are skipped unparsed by the host and never sent by the client; the client shows neither the hint nor its
+Settings row against an older host. **`AppConfig.repeatHints`** (default `false`) switches it on.
+- **`history.repeat({ text, sessionId?, workspaceId? | projectId? })` → `{ match: RepeatMatch | null }`** —
+  `null` when the setting is off or nothing repeats ([[submodule-server-history]] owns the rule);
+  `indexing: true` beside a `null` means the history index was still building, so the client retries. A
+  **`RepeatMatch`** carries `fingerprint` (an opaque hash, never text), `sessions` (other sessions),
+  `since` (ms), `pick` (**`RepeatPick`**: `skill` | `template` | `rule`), `variables` (the draft's
+  variable parts, in order — the saved command's arguments) and **`RepeatDrafts`** (`name`,
+  `description`, `skillBody`, `templateBody` — `null` when the text already holds pi argument syntax —,
+  `argumentHint`, `rule`).
+- **`authoring.targets({ workspaceId? })` → `AuthoringTargets`** — absolute skill roots
+  (`personal`, `project?`), template dirs (`global`, `project?`) and rule files (**`RuleTarget`**: `path`,
+  `exists`, `tail` — the last lines, for the append preview; `path` is the context file pi actually
+  loads from that directory, an `AGENTS.override.md` included — [[submodule-server-authoring]]).
+  `project` entries come only with the `workspaceId` of a project worktree (a chat without a project has
+  none: its folder is private and trashed with it): a project-scope save writes into that worktree,
+  so the New workspace dialog (a `projectId`, no worktree yet) offers personal targets only.
+- **`skill.create({ workspaceId?, sessionId?, scope, name, content })` → `{ path, reload }`** and
+  **`rule.append({ workspaceId?, sessionId?, scope, text })` → `{ path, reload }`**, with
+  **`AuthoringScope`** = `personal` | `project` and `reload` = `reloaded` | `deferred` | `none` |
+  `unavailable` (the chat's resource reload; `none` without a `sessionId` or when it failed;
+  `unavailable` when it reloaded but the saved command does not run the saved file there — a
+  same-named skill or template wins, or the project's resources are untrusted). **`isValidSkillName`** is pi's skill-name rule,
+  shared so the editor checks what the host enforces. `template.save` gains the same optional
+  `sessionId`, and its `Template` result then carries the same `reload`; its optional `create` refuses
+  an existing template of that scope and name with **`TEMPLATE_EXISTS`** (an existing skill is always
+  **`SKILL_EXISTS`**).
+- **`repeatHint.report({ action, fingerprint? })` → `Ack`** — **`RepeatHintAction`** = `shown` | `skill` |
+  `template` | `rule` | `dismissed` | `never`; `never` (with the fingerprint) is remembered host-side,
+  every action is one allow-listed analytics event ([[submodule-server-analytics]]).
 
 ## Contents
 
@@ -501,7 +545,9 @@ usually wants the path. The desktop's clipboard read and the web's decision to c
   source and destination are on different file systems), and from **`FS_REVEAL_PROTOCOL_VERSION`** (v134)
   `fs.reveal` (`{ workspaceId, path }` → ack: the host's OS file manager opens with that worktree entry
   selected — on the host's machine, which a remote browser does not see; a client hides the action from
-  older hosts),
+  older hosts), and from **`FS_OPEN_EXTERNALLY_PROTOCOL_VERSION`** (v140) `fs.openExternally`
+  (`{ workspaceId, path }` → ack: the host's default application for that worktree file opens it in place,
+  again on the host's machine; a client hides the action from older hosts),
   the **Artifacts** tool's wire from the same version: `artifacts.list` (`{ workspaceId }` →
   **`WorkspaceArtifactsSnapshot`**: `dir` (the artifacts folder, `.thinkrail/context`; agents write mockups to
   its **`WORKSPACE_MOCKUP_DIR`**, `.thinkrail/context/mockups`, the one name the host's mockup check and the
@@ -581,7 +627,8 @@ usually wants the path. The desktop's clipboard read and the web's decision to c
   substantiate. No proxy port, PID, URL, status text, or diagnostics cross the wire. Only
   parseable safe versions, closed probe/failure reasons, and the current action appear where relevant.
   `configuring` covers both a reviewed CLI action and the coalesced candidate rebuild for the newest watched
-  artifact state; `configured` means the **current runtime for new work** applied that artifact.
+  artifact state, except that automatic rebuilds after a candidate failure keep `load-failed` until one
+  applies; `configured` means the **current runtime for new work** applied that artifact.
   `load-failed.configured` says whether the latest observed global state requested Central, so the client can
   offer the closed Retry/Disconnect actions without receiving an artifact path. Historical live sessions may
   retain an older runtime and are deliberately outside this status. **`JbcentralInstall`**
@@ -961,8 +1008,13 @@ usually wants the path. The desktop's clipboard read and the web's decision to c
   `baseUrl` with the models, or a closed `CustomEndpointProbeFailure` (`invalid-url`, `unauthorized`,
   `timeout`, `unreachable`, `not-openai` with an optional HTTP `status`, `no-models`) so the client
   localizes it. Saves take a `CustomEndpointDraft` (absent `id` = add; absent `apiKey` = keep, `""` =
-  clear). Every list/save/remove returns `CustomEndpoint[]` (`id`, `name`, `baseUrl`, `hasApiKey` rather
-  than the key, models); a save or removal that changes `models.json` emits `provider.changed`) /
+  clear). From v138 (`CUSTOM_ENDPOINT_API_PROTOCOL_VERSION`), `CustomEndpointApi` is the closed choice
+  `openai-completions` / `openai-responses`: a draft's optional `api` selects the provider API; omission
+  preserves an existing API or defaults a new server to Chat Completions. Every list/save/remove returns
+  `CustomEndpoint[]` (`id`, `name`, `baseUrl`, `api`, `hasApiKey` rather than the key, models); `api` is
+  optional only because older hosts omit it, meaning Chat Completions. Clients connected to an older
+  host omit the field and cannot select Responses. A save or removal that changes `models.json` emits
+  `provider.changed`) /
   **`model.clampThinking`** (pi's
   `clampThinkingLevel` for a `{model, level}` pair — the pre-session picker's effort adjustment, so no
   client re-derives pi's policy) / **`provider.status`**

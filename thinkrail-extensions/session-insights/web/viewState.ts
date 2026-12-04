@@ -1,13 +1,13 @@
 import type { HotspotSort, SliceBy } from "@thinkrail/pi-session-insights/core";
-import type { InsightsSection, ListIntent, ListTab } from "./listIntent";
 import type { ScopeKind } from "./load";
 import { DEFAULT_SORT, type Sort, type SortKey } from "./rows";
 import type { SessionPick } from "./selection";
 import type { SliceChoice } from "./stats/api";
-import type { HotspotsLayout } from "./stats/HotspotsView";
 import type { SequenceView } from "./stats/SequencesView";
 import type { UsageBy, UsageMetric } from "./stats/UsageChart";
 import type { UsageTab } from "./stats/UsageTables";
+
+export type InsightsSection = "findings" | "usage" | "hotspots" | "sequences" | "ab";
 
 /** The usage section's switches; `metric: null` follows the server's headline. */
 export interface UsageOptions {
@@ -18,9 +18,7 @@ export interface UsageOptions {
 }
 
 export interface StatsViewState {
-	section: InsightsSection;
 	hotspotSort: HotspotSort;
-	hotspotLayout: HotspotsLayout;
 	usage: UsageOptions;
 	sequences: SequenceView;
 	slices: SliceChoice;
@@ -32,10 +30,9 @@ export interface SavedFilter {
 	ids: readonly string[];
 }
 
-/** What the list tab keeps across remounts (`PanelHost.viewState`). */
+/** What the list keeps across remounts: the hub saves it with its own place (`PanelHost.viewState`). */
 export interface ListViewState {
-	tab: ListTab;
-	/** The search results are shown in place of the tab. */
+	/** The search results are shown in place of the project view. */
 	results: boolean;
 	search: string;
 	scope: ScopeKind;
@@ -49,16 +46,13 @@ export interface ListViewState {
 }
 
 export const DEFAULT_STATS_VIEW: StatsViewState = {
-	section: "findings",
 	hotspotSort: "touches",
-	hotspotLayout: "list",
 	usage: { metric: null, by: "model", withOutside: true, tab: "models" },
 	sequences: "matrix",
 	slices: { by: "model", a: null, b: null },
 };
 
 export const DEFAULT_LIST_VIEW: ListViewState = {
-	tab: "sessions",
 	results: false,
 	search: "",
 	scope: "project",
@@ -72,14 +66,6 @@ export const DEFAULT_LIST_VIEW: ListViewState = {
 
 type Members<T extends string> = Readonly<Record<T, true>>;
 
-const TABS: Members<ListTab> = { sessions: true, days: true, insights: true };
-const SECTIONS: Members<InsightsSection> = {
-	findings: true,
-	usage: true,
-	hotspots: true,
-	sequences: true,
-	ab: true,
-};
 const SCOPES: Members<ScopeKind> = { project: true, all: true };
 const SORT_KEYS: Members<SortKey> = {
 	start: true,
@@ -92,7 +78,6 @@ const SORT_KEYS: Members<SortKey> = {
 };
 const DIRECTIONS: Members<Sort["direction"]> = { asc: true, desc: true };
 const HOTSPOT_SORTS: Members<HotspotSort> = { touches: true, changes: true, sessions: true };
-const LAYOUTS: Members<HotspotsLayout> = { list: true, tree: true };
 const METRICS: Members<UsageMetric> = { cost: true, tokens: true };
 const BYS: Members<UsageBy> = { model: true, project: true };
 const USAGE_TABS: Members<UsageTab> = {
@@ -192,9 +177,7 @@ function readStats(value: unknown): StatsViewState {
 	const fallback = DEFAULT_STATS_VIEW;
 	if (!isRecord(value)) return fallback;
 	return {
-		section: member(SECTIONS, value.section, fallback.section),
 		hotspotSort: member(HOTSPOT_SORTS, value.hotspotSort, fallback.hotspotSort),
-		hotspotLayout: member(LAYOUTS, value.hotspotLayout, fallback.hotspotLayout),
 		usage: readUsage(value.usage),
 		sequences: member(SEQUENCE_VIEWS, value.sequences, fallback.sequences),
 		slices: readSlices(value.slices),
@@ -207,7 +190,6 @@ export function readListViewState(value: unknown): ListViewState {
 	if (!isRecord(value)) return fallback;
 	const search = text(value.search, "");
 	return {
-		tab: member(TABS, value.tab, fallback.tab),
 		results: value.results === true && search.trim() !== "",
 		search,
 		scope: member(SCOPES, value.scope, fallback.scope),
@@ -218,26 +200,4 @@ export function readListViewState(value: unknown): ListViewState {
 		picks: Array.isArray(value.picks) ? value.picks.flatMap(readPick) : [],
 		stats: readStats(value.stats),
 	};
-}
-
-/** Shows a tab, as its click does: the search results close, and the table's filters only stay on it. */
-export function showTab(view: ListViewState, tab: ListTab): ListViewState {
-	const keepFilters = tab === "sessions";
-	return {
-		...view,
-		tab,
-		results: false,
-		search: "",
-		label: keepFilters ? view.label : null,
-		filter: keepFilters ? view.filter : null,
-	};
-}
-
-/** The view another panel asked for (`requestListView`): its tab, and its Insights section if named. */
-export function withListIntent(view: ListViewState, intent: ListIntent): ListViewState {
-	const shown = showTab(view, intent.tab);
-	const scoped = intent.scope ? { ...shown, scope: intent.scope } : shown;
-	return intent.section
-		? { ...scoped, stats: { ...scoped.stats, section: intent.section } }
-		: scoped;
 }

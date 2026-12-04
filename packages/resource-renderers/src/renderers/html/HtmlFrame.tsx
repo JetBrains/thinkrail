@@ -10,9 +10,11 @@ import {
 	useState,
 } from "react";
 import type { FrameFocus } from "../../registry";
+import { announceFrameInput } from "../../support/frameInput";
 import { useElementSize } from "../../support/useElementSize";
 import { HTML_INTERACTIVE_FRAME_CSP } from "./htmlDocument";
 import {
+	frameInputMessage,
 	frameLifecycleMessage,
 	messageScrollEndpoint,
 	type ScrollLink,
@@ -70,8 +72,14 @@ function InteractiveIframe({
 	const attach = useLinkAttachment(scrollLink, true);
 	useLayoutEffect(() => {
 		const onMessage = (event: MessageEvent) => {
-			const view = frameRef.current?.contentWindow;
-			if (!view || event.source !== view) return;
+			const frame = frameRef.current;
+			const view = frame?.contentWindow;
+			if (!frame || !view || event.source !== view) return;
+			const deltaY = frameInputMessage(event.data, token);
+			if (deltaY !== null) {
+				announceFrameInput(frame, deltaY);
+				return;
+			}
 			const lifecycle = frameLifecycleMessage(event.data, token);
 			if (lifecycle === "left") onLeft();
 			else if (lifecycle === "loaded") loaded.current = true;

@@ -1,6 +1,7 @@
 export {
 	listAvailableEditors,
 	openEditor,
+	openWithDefaultApp,
 	revealInFileManager,
 	revealItemInFileManager,
 	type SpawnFn,

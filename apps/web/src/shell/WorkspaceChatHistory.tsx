@@ -233,7 +233,6 @@ function ClosedChatRow({
 								onDismiss();
 								action.run({ workspaceId, sessionId: chat.sessionId });
 							}}
-							className="shrink-0"
 						/>
 					))
 				: null}

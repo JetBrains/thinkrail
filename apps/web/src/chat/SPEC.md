@@ -128,7 +128,12 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   share the **"Context compacted"** title; only facts unavailable after reload disappear.
 - `markdown` — a non-empty assistant text block (react-markdown + remark-gfm + code highlighting). Safe
   worktree-relative links in assistant prose open the target in ThinkRail through `ChatTurnView`'s existing
-  workspace-file callback; absolute paths are accepted only when they normalize inside the active worktree,
+  workspace-file callback. A positive `:line` suffix on a file-shaped destination, such as
+  `src/example.py:10` or `README.md:10`, opens the same preview and reveals the one-based line in source view.
+  An optional `:column` after the line, such as `src/example.py:10:5`, is accepted so the first number
+  stays the line; the column is ignored today. Encode a literal trailing colon as `%3A` in a filename
+  such as `src/report%3A10`.
+  The path is validated separately from the line. Absolute paths are accepted only inside the active worktree,
   while URL schemes, protocol-relative URLs, fragments, and unsafe/outside paths retain ordinary safe
   new-tab anchor behavior. Percent-encoded file paths are decoded once before validation, so encoded
   separators and traversal cannot bypass containment. A narrow assistant-only URL transform preserves
@@ -147,8 +152,8 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   anchor activation cannot escape into the SPA fallback. That override keeps a stable component identity
   while its workspace inputs are unchanged: workbench focus can rerender a chat row between pointer-down and
   click, and replacing the control in that interval cancels activation. A fenced
-  ```mermaid block renders as a themed diagram via `@thinkrail/ext-visualize/web`'s `MermaidView` (fullscreen
-  pan-zoom, error → source fallback) — uniform across every `Markdown` surface (chat, file/specs
+  ```mermaid block renders as a themed diagram via `@thinkrail/ext-visualize/web`'s `MermaidView` (bounded
+  inline pan-zoom, fullscreen, error → source fallback) — uniform across every `Markdown` surface (chat, file/specs
   preview); until mounted it renders as highlighted source, so static contexts (`RenderedDiff`'s
   `renderToStaticMarkup`) degrade to code exactly like highlighted blocks do.
   Assistant text renders per top-level block (`BlockMarkdown`): `markdownBlocks` splits it with the `marked`
@@ -232,7 +237,9 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   self-contained presentational primitive that copies through the shared `copyText()` (`@/lib`) — the
   one clipboard-write path with its degradation baked in — flipping to a local ~1.2s `Copy`→`Check` icon
   only when it reports success; it does **not** reach the store toast the way `panels/PlanPane` does,
-  keeping the message renderers props-driven.
+  keeping the message renderers props-driven. It also serves model-ID rows; optional mouse-down, click and
+  keyboard handlers let a nested copy action keep focus in the search field and stop the enclosing
+  command item from selecting, without replacing clipboard handling or success feedback.
   Skill-invocation and review-package cards keep their own disclosure UI and carry no copy affordance.
 - `tool` — a **primary** tool call: the collapsible `ToolCard` frame (collapsed unless registered
   `defaultExpanded`; errors auto-expand; a manual toggle wins), or a `"bare"` renderer that owns its
@@ -984,8 +991,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   `TranscriptItem` as `data-flash` + a `bg-primary-subtle` transition, cleared after 1600ms) — that call's
   item, else the row — draws the eye only after the row mounts, and the same "found" result focuses the row
   (with `preventScroll`, in whichever transcript mounted for the jump), so the keyboard lands where the
-  reader looks — except for a request with `focus: false` (a chat pane's *Show in chat*, which reveals in
-  place while the reader works in the pane), which leaves focus where it is.
+  reader looks.
   A landing that stands in for the target — the request is `approximate` (the host anchored the nearest
   shown ancestor), the named tool call is not in the rows, or a text-less assistant message stands on its
   first tool call — also toasts "showing the nearest message" (`chat.transcript.locatedNearest`) once the
@@ -1054,10 +1060,35 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   gesture and its scroll would otherwise swallow it). An interrupted return remains logically moving while
   awaiting a wheel or navigation-key default action; an explicit pointer hold is stationary. If no movement
   follows, alignment resumes after the bounded input-intent window rather than on the next frame, because an
-  embedded webview may apply default wheel scrolling after that frame. Movement into history detaches once;
+  embedded webview may apply default wheel scrolling after that frame. A further native input inside that
+  window extends the pause, and the paused motion and its deferred settlement or rows carry over to the
+  last input. It never first resolves the earlier input. Resolving re-applied the deferred pin inside the
+  new input's own handler: one catch-up write of everything that streamed during the pause (246–492 px
+  measured). Chromium painted it as a jump toward the latest edge under the reader's notch. WebKit's
+  async scrolling let the write win over the notch, so the reader stayed following and every notch in
+  the window was eaten (6 of 12 replays with a fast stream). A takeover drops a pending pause rather
+  than applying it. Known limit: in WebKit a pin write committed just before the very first wheel event
+  can still swallow that one event. The pause it starts then lets the next event through. Movement into
+  history detaches once;
   native movement that interrupts an active alignment also detaches even when directed toward latest, unless
   that movement itself reaches the exact edge.
   Explicit text selection and user-invoked message/history, breadcrumb, or tool-page navigation also detach.
+  Wheel and key events inside a frame reach only the frame's document, so a scroll the browser chains out of
+  it carries no intent of its own; a visualize HTML mockup is one such frame. While a following reader
+  watched a stream, the on-screen guard restored that scroll and the pin kept writing, so the chat jumped
+  back on every notch and could not be scrolled up from over the frame. Two sources now give such input
+  provenance:
+  - A frame that runs scripts reports its trusted wheel and scroll-key input through its own bridge
+    (`FRAME_INPUT_EVENT`, [[module-resource-renderers]]). The transcript treats that report like a wheel
+    over itself.
+  - A frame that cannot run scripts (`iframe[sandbox]` without `allow-scripts`) counts when the pointer is
+    over it or it has focus. Then any transcript scroll no script made is reader movement, unless it lands
+    exactly on the latest edge (a clamp). The desktop window always shows mockups static, so there
+    this is the path that applies.
+
+  A scripted frame's hover or focus is never provenance: its own `focus()` scrolls the transcript, and
+  counting that detached a following reader with no input (review of #1600). A script-capable frame without
+  a bridge (none among the app's own frames) keeps the old behavior.
   Pointer provenance survives release long enough for native scrollbar-track animation, keyboard provenance
   covers focus-induced scrolling from interactive transcript controls, and both expire on scroll-end or a
   bounded timeout so later geometry cannot inherit them. Movement that script makes through the scroller's
@@ -1075,10 +1106,23 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   first wheel notch up turned a 1 px correction into `scrollBy(298)`, the browser clamped it to the latest
   edge, and the notch was lost. The 80-column default (#732) produced that geometry. Resetting the jump on
   every height-preserving scroll state was rejected: one usually lands between a jump and its shrink, and
-  the correct `-211 + 212` pairing became `scrollBy(-211)`. Upstream: petyosi/react-virtuoso#1571 (the
-  same code is on its `master`). Bun skips a patch for a mismatched version silently, so "scrolling up
-  through variable-height history never jumps visible content" in `e2e/chat-scroll.spec.ts` is the guard.
-  Removal gate: a Virtuoso release that consumes the jump once. A return gesture rearms
+  the correct `-211 + 212` pairing became `scrollBy(-211)`. Upstream: petyosi/react-virtuoso#1571 (4.18.23
+  consumes the jump once, #1572). The same patch makes the compensation amount the displacement of the
+  first item that starts inside the viewport (else the item covering its top), in Virtuoso's list
+  coordinates, instead of the change in total list height. Upstream treats every height change while
+  `scrollDirection` is `up` as growth above the viewport, so each line of a streaming row, which grows at
+  its bottom, answered a reader scrolling up with `scrollBy(+line)`. In long transcripts (row 0
+  virtualized away) this undid 1.0–1.4k of 1.2k px of upward wheel in Chromium and WebKit, and reading
+  felt like the chat jumping up and down. Rejected: an anchor at or below the viewport top regardless of
+  visibility, because a tool step appended inside the working row (not always the last row) was then
+  compensated as if above (27 px). Also rejected: correcting Virtuoso's `scrollBy` in the hook, which
+  cannot see the painted position between a React commit and `ResizeObserver` delivery, so it cannot
+  tell a real compensation from a spurious one. Bun skips a patch for a mismatched version silently, so
+  "scrolling up through variable-height history never jumps visible content" in `e2e/chat-scroll.spec.ts`
+  and "a reader scrolling up through a streaming answer is never pushed back toward the latest edge" in
+  `e2e/chat-scroll-pin.spec.ts` are the guards. Removal gate: a Virtuoso release that consumes the jump
+  once and whose upward compensation ignores growth at or below the viewport (upstream `main` still uses
+  the total-height delta). A return gesture rearms
   once only when it reaches the physical latest edge within the shared 1px geometry tolerance; directions
   invert with order, and touch/trackpad intent survives through momentum. No 50px near-edge threshold and no
   geometry change alone may rearm. Expanding or collapsing an Activity, Thinking, tool, or message
@@ -1240,7 +1284,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   repository. Rows: waiting for your review first, then the rest; the active row (and Show more) scrolls into view as
   the keys move it. The filter row (scope Waiting for me
   / Mine / All open, Drafts, Author) is a toolbar: Tab from the prompt enters it,
-  ←/→ move, Tab or Escape returns. The Author list holds everyone with an open pull request
+  ←/→ and Home/End move (`@thinkrail/ui/toolbar`'s `handleToolbarKeyDown`; it keeps no roving Tab stop of
+  its own, because Tab and Escape leave the whole menu), Tab or Escape returns. The Author list holds everyone with an open pull request
   (`pr.authors`, 100 pull requests a page, most recently active first), not only the loaded rows' authors: it
   opens on a name search ranked like the slash menu, ↑/↓ walk the search and the names, scrolling to its
   end loads the next page, and it keeps loading while a search shows fewer than 30 names; the loaded authors start over each time the
@@ -1335,10 +1380,23 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   `model.clampThinking` and applies the answer — the reconcile `NewWorkspaceDialog` already runs for its
   pair, and the same clamp pi applies at request time — so the pill and slider show the level pi will
   actually use rather than a stop the rail does not have.
-  Rows are **two lines**: the name, then `provider · [kind glyph] what it draws on · price · context`. The list reads **Default
+  Rows are **two lines**: the name, then `provider · [kind glyph] what it draws on · price · context`.
+  The row tooltip exposes the complete friendly name, provider-qualified ID and connection detail, and the
+  row's copy action — named with the full ID, so the row's accessible name carries it once — writes the
+  exact canonical `model.id`, including path prefixes, without selecting the model, closing the picker or
+  taking focus from the search field. On a coarse pointer the copy action shows only on the highlighted
+  row, so an invisible target never sits at every row's edge. Search continues to match both name and full ID. The list reads **Default
   row** (pre-session callers only, `defaultOption`: what the host would pick, checked while the caller
   follows it) → **Pinned** → **Recent** (the host's list minus pinned models) → provider groups, folded behind one
-  "All models" row while a shortlist exists and expanded by search. Each provider group is collapsible: its
+  "All models" row while a shortlist exists and expanded by search. Opening without a query highlights
+  and scrolls to the current model in Pinned, Recent, or its provider group. While a shortlist exists, a
+  current model that is neither pinned nor recent leads the Recent group for display only — the host's
+  recents are unchanged — so the shortlist stays folded and Enter never switches to another model. Following the host default instead highlights the Default row.
+  This is cmdk's initial value, not controlled highlight state: subsequent keyboard navigation, search
+  and catalog refreshes stay owned by cmdk, and reopening resolves the current selection again.
+  When popover fitting changes the list's dimensions after its initial scroll, the list reveals cmdk's
+  highlighted row again by adjusting only its own scroll position, without moving the surrounding dialog.
+  Each provider group is collapsible: its
   header is itself a cmdk row (`model-group-toggle`, `aria-expanded`, Enter toggles) carrying the match
   count, and a picker opens with every group collapsed except the current model's (none when that model
   is pinned); a search opens every matching group, each still collapsible for that search. The header
@@ -1391,13 +1449,17 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   `h-panel-header-row` (`--panel-header-row-height`, currently 28px), the shared structural geometry with
   workbench Group Headers and the Changes toolbar, not a value pinned here; it never scrolls,
   and constrained widths clip/truncate TODO + status/usage text while preserving the trailing Skills
-  action. After the usage figures, before Resources, it renders `links` — a compact "<label> ↗" link per chat
+  action. After the usage figures, before Resources, it renders `links` — a compact "<label> [count] ↗" link per chat
   action the shell offers (an extension panel opened for this chat, in a tab): `ChatView` receives
   them as its `chatActions` prop (`lib`'s `ChatAction`, [[submodule-web-shell]] § Extension panels) and
   shows them once the chat has a session file (the store's `selectChatPersisted`), so chat never reads
-  the extension registry. An action marked `pane` (it opens beside the chat) renders as a toggle instead
-  (`chatHeaderLinks`: a ghost `Button` with the action's icon and `aria-pressed`), pressed while this
-  chat's pane shows it; pressing it then closes the pane (*Chat pane* below). Its **Skills** button is the presentational **`SkillsButton`**
+  the extension registry. An action carrying a `badge` (resolved by the shell) shows its count as a
+  `components` `CountBadge` footnote — superscript right after the label, before the arrow, outside the
+  label's hover underline: the link's accessible name reads "<label> · <badge label>" ("Insights · 3
+  findings to look at", `badgedName`) and the footnote's own tooltip says the same. The tooltip sits on
+  the footnote, not the button, so a badge appearing or going away never
+  remounts the focused link; without a badge it is the plain link. Every action opens a tab; nothing shows beside the chat inside its tab (user
+  decision 2026-11-30, [[module-ext-session-insights]] § Decisions). Its **Skills** button is the presentational **`SkillsButton`**
   primitive — a `BookOpen` pill, badged when a skill dir changed on disk — also shared with
   `NewWorkspaceDialog` so the two triggers cannot drift), and **`SkillsDialog`** (the **Skills manager**: a catalog
   grouped by source with **sticky section headers** — the first-party **ThinkRail** and **Pi** groups lead
@@ -2078,21 +2140,60 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   glance-based prompt/follow-up plus hydration fallback only for older hosts; the compatibility path skips
   an awaiting question rather than waking the agent past its blocker.
 
-## Chat pane
+## Repeat hint
 
-A chat may show a pane beside it, inside its own center tab: the shell's extension panels opened for
-this chat ([[submodule-web-shell]] § Extension panels). `ChatView` takes it as an optional `pane` prop
-(`ChatPaneSlot`: the chat action's id, a label, the body element, the width and the resize and close
-callbacks) and renders through the props-only `ChatPaneSplit`: the whole chat (header, transcript,
-composer) on the left, the pane on the right, split by `@thinkrail/ui/resizable`'s keyboard-accessible
-handle (`chat-pane-resize`, arrow keys resize). The split's group and the chat's panel are always
-rendered, and only the handle and the pane come and go, so opening or closing a pane never remounts the
-transcript or the composer. Width is a percentage of the tab, stored per chat by the shell — half the
-tab by default, the chat at least 30 % and the pane at least 25 % — and reported once per resize
-gesture (at the drag's end; a keyboard step reports at once), so a drag does not re-render the chat.
-Each chat keeps its own pane and width; switching chats shows that chat's. The pane draws no chrome:
-the panel inside renders its own title, *Open as tab* and close controls. *Rejected:* a second center
-group (two tab strips, a stale analysis after a chat switch, a group left behind) and a new center tab.
+A non-blocking strip above the composer (`RepeatHint.tsx`, props only) offering to save a prompt the user
+keeps sending — the host decides what repeats ([[submodule-server-history]]); off unless
+`AppConfig.repeatHints` is on and the host is at `REPEAT_HINT_PROTOCOL_VERSION`. **Never a gate:** nothing in
+it delays or blocks a send, and a first-ever prompt cannot match (the rule needs other sessions).
+- **When** (`useRepeatHint`): ½ s after the draft stops changing, a draft that passes the local precheck
+  (`mayRepeat`: not a `/command`, six letter-words once slash-bearing tokens such as URLs and paths are
+  removed — a cheap filter, the host's rule decides) is sent to `history.repeat`; only the newest answer
+  counts; an answer flagged `indexing` (the history index was still building) is retried every second,
+  up to 20 times, for the same draft — and for a sent text, until a later send, a location change,
+  disabling or unmount makes it obsolete. A match stays after its own text is sent (`lastSent`, same normalized text) and goes on act, ✕,
+  or the next send; a draft that stops matching drops a draft-time match, not a sent one. A send also
+  checks its own text, so a paste sent before the pause still gets the hint once. The send effect runs
+  before the draft effect: the composer clears the draft in the same render as the send, and is keyed
+  on the send alone (`useEffectEvent`), so a settings or location change never re-checks an old send.
+  Turning `repeatHints` off hides and drops any hint at once, a sent one included.
+- **Offer:** "You've sent this in N other sessions since <date>." plus the pick's pitch; the pick's button
+  is primary, the other two outcomes follow in the fixed order skill → template → rule, then "Don't suggest
+  for this text". ✕ hides that text for this chat (`dismissed`), "Don't suggest" mutes it host-side
+  (`never`); `shown` is reported once per chat and text. Reports carry only the action and the opaque
+  fingerprint.
+- **Saves** (`RepeatHintSlot`): each outcome opens an editor prefilled with the host's drafts and showing
+  the exact file (`authoring.targets`): `SkillEditorDialog` (name under pi's rule, All my projects /
+  This project, description, instructions; `skill.create`, never overwrites — `SKILL_EXISTS` asks for
+  another name), the shared
+  `TemplateEditorDialog` (`initial` draft, `targetDirs`, `sessionId`, `onSaved`; an `initial` save sends
+  `create`, so the host refuses an existing template with `TEMPLATE_EXISTS` instead of overwriting it —
+  the generated name could collide), `RuleEditorDialog`
+  (This project / Personal, the rule, the file's last lines and the appended line; `rule.append`). Project
+  targets exist only with a workspace. Every save sends the chat's `sessionId`, so the chat reloads its
+  resources; on `reloaded` `ChatView` refetches `session.getCommands`.
+- **After saving** before the send, the draft becomes the command with the draft's variable parts as its
+  arguments (`/skill:<name> <url>`, `/<template> <url>`, `savedCommand`) — only when the command runs
+  the saved file: in a chat, the host's `reloaded` (it checks the command's file); in New Workspace (no
+  session yet), the fresh `skill.list` / `template.list` of the project names the saved path. And only
+  when the draft is still the one the editor opened on and was not sent: a save answering after the user
+  moved on never replaces a newer draft. The editor opening snapshots the text the match was computed
+  for (`matchText`, not the live draft, so an edit the re-check has not answered yet keeps the draft), the location (with
+  New Workspace's selected base ref), the send count and the variables into state, and each save's
+  callback keeps its own snapshot, so opening another editor never changes an earlier save's origin; a
+  save answering after its dialog was reopened neither closes nor edits the newer opening
+  (`useOpenings`). The editors are prefilled from that snapshot's drafts, not the live match, and each
+  editor's close clears only its own `editing` value, so a late answer never empties or closes another
+  editor. A command
+  typed with a space in its name, or named like a native command (`compact`, `name`, `model`), never
+  reaches pi, so a hint-made template refuses such names up front and none of them replaces a draft.
+  Without a session or a project to check against, nothing replaces the draft; the New workspace
+  dialog checks against its scope project (the Chats container in chat mode) at the selected base ref.
+  A text that already holds pi argument syntax has no template draft (`templateBody: null`), so the
+  strip offers only skill and rule for it. `unavailable` keeps the draft and says another file wins or
+  the project is untrusted. After the send, or when the reload was
+  deferred, the composer is untouched and the confirmation names the command for next time. A rule never
+  changes the draft.
 
 ## Chat Resources
 
@@ -2235,7 +2336,9 @@ Unknown custom messages retain their existing behavior.
   store-free `projectTrust.ts`), **`pullRequestCompletion.ts`** (`usePullRequestCompletion`: the pages,
   sizes, lookups and remembered filter behind a `/<command> <argument>` that takes a pull request — used by
   `ChatView` and `panels`' New Workspace prompt; its pure parsing lives in the store-free
-  `pullRequestArguments.ts`), `TemplateEditorDialog.tsx`,
+  `pullRequestArguments.ts`), `TemplateEditorDialog.tsx`, **`RepeatHintSlot.tsx`** + **`useRepeatHint.ts`** +
+  **`SkillEditorDialog.tsx`** / **`RuleEditorDialog.tsx`** (the repeat hint and its saves — see *Repeat hint*;
+  `ChatView` and `panels`' New Workspace prompt mount the slot),
   `SubagentTranscriptDialog.tsx`, **`useModelPreferences.ts`** (pinned / recents / default pair:
   the store read plus the `settings.update` writes every picker mount shares), and **`modelVisibility.ts`**
   (the hidden-models persistence seam `main.tsx` starts once: hydrates `store.hiddenModels` and writes it
