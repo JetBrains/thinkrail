@@ -363,12 +363,13 @@ treatment.
   reveals only if the active file differs from the persisted `seenActivePath`, and then skips the scroll
   restore so the two cannot fight. Auto-reveal never switches the side tab or the mode. Clicks still open
   the editor. Right-clicking a file or folder row (a touch long-press, or the Context Menu key / Shift+F10 on
-  a focused row) opens its menu. A file row's menu starts with **Open in tab**, the double-click result
-  (`openFileInTab(…, "keep")`): the file opens as a kept tab that the next single-click preview does not
-  replace; folders have no open item, since they expand in place. Then come **Open in browser** for an HTML file from a host at
+  a focused row) opens its menu: for a file, **Open in tab** first (the double-click result,
+  `openFileInTab(…, "keep")`: a kept tab that the next single-click preview does not replace), then **Open in
+  browser** for an HTML file from a host at
   `BROWSER_VIEW_PROTOCOL_VERSION` (v122; `OpenInBrowserMenuItem`, also in the Artifacts row menu after
   Reveal, and `OpenInBrowserButton` in the file tab's toolbar and, through `ResourceHost.OpenInBrowser`, in
-  every framed preview), then the **OS reveal** (below), then **Copy path** (absolute, through
+  every framed preview), then the **OS reveal** (below); folders get neither open item, since they expand
+  in place. A separator follows that group, then **Copy path** (absolute, through
   `fileTreeActions.copyWorkspacePath`, shared with the Artifacts and Specs menus) and **Copy relative
   path** (worktree-relative). The **OS reveal** (`RevealMenuItems.RevealInFileManagerMenuItem`, shown from
   a host at `FS_REVEAL_PROTOCOL_VERSION`, v134) calls `fs.reveal`, so the host's file manager opens the
