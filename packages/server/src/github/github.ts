@@ -16,7 +16,7 @@ function runGh(argv: string[]) {
 }
 
 async function probeGhAuth(): Promise<GithubAuthStatus | "missing"> {
-	const json = await runGh([...GH_STATUS, "--json", "hosts"]);
+	const json = await runGh([...GH_STATUS, "--active", "--json", "hosts"]);
 	if (json.launchFailed) return "missing";
 	if (json.ok) return ghAuthFromJson(json.out);
 	if (json.timedOut) return UNVERIFIED;

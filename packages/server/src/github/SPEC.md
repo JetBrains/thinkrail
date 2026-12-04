@@ -17,7 +17,7 @@ Read-only local GitHub CLI (`gh`) auth status for the New-Workspace dialog's "Co
 
 - **Owns:** `githubAuthStatus()` → `Promise<GithubAuthStatus>`, `githubRefresh()` (the same check), and
   `ghSetupProblem()` → `Promise<GhSetupProblem | null>` — the *named* reason the direct gh path is
-  unavailable. Both read one probe, `gh auth status --hostname github.com --json hosts`, with one of four
+  unavailable. Both read one probe, `gh auth status --hostname github.com --active --json hosts`, with one of four
   verdicts (see Get right): signed in → `{ connected: true, login?, scopes? }` / `null`; signed out →
   `{ connected: false }` / `unauthenticated`; unverified → `{ connected: false, unverified: true }` /
   `null`; gh can't launch → `{ connected: false }` / `missing`. `THINKRAIL_GH_OFFLINE=1` forces
@@ -45,7 +45,9 @@ Read-only local GitHub CLI (`gh`) auth status for the New-Workspace dialog's "Co
   asdf shim with no version set) are `unverified`. So is an invalid `GH_TOKEN`: gh words its 401
   differently, and `gh auth login` would not fix it. Plain `gh auth status` exits 1 both when gh can't
   reach GitHub (gh 2.83.1 says "The token in keyring is invalid") and for a stale token on another host;
-  `--json` exits 0 and names the cause. Only github.com is probed: `pr` opens PRs only there.
+  `--json` exits 0 and names the cause. Only github.com is probed, and only its active account (`--active`): `pr` opens PRs only there, and
+  without `--active` gh checks, and from 2.104 refreshes, every stored account in turn. The text fallback
+  omits `--active`, which gh 2.54 lacks.
 - **gh runs with `CLICOLOR_FORCE=0` and without `GH_FORCE_TTY`.** With `CLICOLOR_FORCE=1` or
   `GH_FORCE_TTY` in the host env, gh colors its `--json` output on a pipe, and `NO_COLOR` does not stop
   `CLICOLOR_FORCE`. Colored JSON doesn't parse, so a signed-in gh would read as `unverified`.

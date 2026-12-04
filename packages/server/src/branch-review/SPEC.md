@@ -59,7 +59,8 @@ one pull request by number in any state, as `PullRequestSummary` rows. Not keyed
   from the first call.
 - **Failures are named, never thrown.** A failed search asks `github`'s `ghSetupProblem()` — only
   then, as `pr.open` does — for `missing` / `unauthenticated`; anything else (a usable `gh` that
-  failed, a malformed answer, a probe that did not answer in time, or the `THINKRAIL_GH_OFFLINE` seam,
+  failed, a gh that could not confirm its account, a malformed answer, a probe that did not answer in
+  time, or the `THINKRAIL_GH_OFFLINE` seam,
   where the probe reports `null` by design) is `failed`, which the completion offers to retry.
   `pr.sizes` leaves out what it could not read, and `pr.authors` answers an empty page; `pr.get` degrades every failure to `null`.
 
