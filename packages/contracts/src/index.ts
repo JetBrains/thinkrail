@@ -65,6 +65,7 @@ export {
 	isValidSkillName,
 	isValidTemplateName,
 	isWindowsDeviceName,
+	isWorktreeDirectory,
 	JBCENTRAL_QUOTA_REFRESH_SECONDS,
 	LINE_WIDTH_COLUMNS,
 	MAX_HISTORY_LIMIT,

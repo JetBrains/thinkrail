@@ -603,14 +603,6 @@ export const SETTING = {
 		requiresProtocolVersion: WINDOWS_SHELL_SETTINGS_PROTOCOL_VERSION,
 		when: (context: SettingsCatalogContext) => context.hostPlatform === "win32",
 	},
-	worktreeDirectory: {
-		id: "worktree-directory",
-		section: SettingsSection.Workspaces,
-		label: "settings.workspaces.directoryTitle",
-		description: "settings.workspaces.directoryDescription",
-		keywords: ["worktree", "directory", "folder", "path", "checkout"],
-		requiresProtocolVersion: WORKTREE_DIRECTORY_PROTOCOL_VERSION,
-	},
 	settleIdle: {
 		id: "settle-idle",
 		section: SettingsSection.Workspaces,
@@ -625,6 +617,14 @@ export const SETTING = {
 		description: "settings.workspaces.projectsFolder.description",
 		keywords: ["clone", "new project", "directory", "path", "location"],
 		requiresProtocolVersion: PROJECTS_FOLDER_PROTOCOL_VERSION,
+	},
+	worktreeDirectory: {
+		id: "worktree-directory",
+		section: SettingsSection.Workspaces,
+		label: "settings.workspaces.worktreeDirectory.label",
+		description: "settings.workspaces.worktreeDirectory.description",
+		keywords: ["worktree", "directory", "folder", "path", "location", "checkout"],
+		requiresProtocolVersion: WORKTREE_DIRECTORY_PROTOCOL_VERSION,
 	},
 	githubCli: {
 		id: "github-cli",

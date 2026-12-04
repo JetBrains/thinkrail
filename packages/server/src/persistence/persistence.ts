@@ -31,6 +31,7 @@ import {
 	isSettleIdleDays,
 	isSubagentMaxConcurrent,
 	isTerminalWindowsShell,
+	isWorktreeDirectory,
 	type KeybindingOverrides,
 	normalizeFontSettings,
 	normalizeThemePreference,
@@ -810,8 +811,8 @@ export function loadConfig(): AppConfig {
 		settleIdleDays: isSettleIdleDays(value.settleIdleDays)
 			? value.settleIdleDays
 			: DEFAULT_CONFIG.settleIdleDays,
-		...(isAbsolutePath(value.worktreeDirectory)
-			? { worktreeDirectory: value.worktreeDirectory }
+		...(isWorktreeDirectory(value.worktreeDirectory)
+			? { worktreeDirectory: value.worktreeDirectory.trim() }
 			: {}),
 		projectsFolder: isProjectsFolder(value.projectsFolder)
 			? value.projectsFolder.trim()

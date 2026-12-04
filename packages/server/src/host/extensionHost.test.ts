@@ -17,7 +17,12 @@ import type { Workspace } from "@thinkrail/contracts";
 import { configurePiRuntime } from "../agent";
 import type { ExtensionSessionPlacement } from "../extensions";
 import { resetChatsStoreForTests } from "../persistence";
-import { createChatRecord, markChatDeletionPending, resetChatIdCache } from "../workspaces";
+import {
+	createChatRecord,
+	markChatDeletionPending,
+	resetChatIdCache,
+	setWorktreeDirectoryResolver,
+} from "../workspaces";
 import { extensionHostServices, messageAnchor } from "./extensionHost";
 
 const saved = {
@@ -182,6 +187,19 @@ describe("extensionHostServices", () => {
 		expect(locate(join(dataDir, "worktrees", "repo"))).toEqual(none);
 		expect(locate(join(root, "elsewhere"))).toEqual(none);
 		expect(locate(pendingChat.worktreePath)).toBeNull();
+	});
+
+	test("places a removed workspace under the configured worktree directory and the default root", () => {
+		const nearby = join(root, "nearby");
+		setWorktreeDirectoryResolver(() => nearby);
+		try {
+			const { locate } = extensionHostServices("insights", SIGNAL).sessionScope({ kind: "all" });
+			for (const cwd of [join(nearby, "repo", "gone"), join(dataDir, "worktrees", "repo", "gone")])
+				expect(locate(cwd)).toMatchObject({ projectId: "p1", workspace: "removed" });
+			expect(locate(join(nearby, "repo"))).toMatchObject({ workspace: "none" });
+		} finally {
+			setWorktreeDirectoryResolver(null);
+		}
 	});
 
 	test("keeps a project scope to that project's open and removed workspaces", () => {

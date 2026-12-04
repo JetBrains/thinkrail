@@ -73,6 +73,7 @@ import {
 	isSubagentMaxConcurrent,
 	isTerminalWindowsShell,
 	isTodoReviewFixMessage,
+	isWorktreeDirectory,
 	type KeybindingOverrides,
 	normalizeFontSettings,
 	normalizeThemePreference,
@@ -1744,8 +1745,9 @@ function configPatch(config: AppConfig) {
 		settleIdleDays: isSettleIdleDays(config.settleIdleDays)
 			? config.settleIdleDays
 			: DEFAULT_CONFIG.settleIdleDays,
-		worktreeDirectory:
-			typeof config.worktreeDirectory === "string" ? config.worktreeDirectory : undefined,
+		worktreeDirectory: isWorktreeDirectory(config.worktreeDirectory)
+			? config.worktreeDirectory
+			: undefined,
 		projectsFolder: isProjectsFolder(config.projectsFolder)
 			? config.projectsFolder
 			: DEFAULT_CONFIG.projectsFolder,

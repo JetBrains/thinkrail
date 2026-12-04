@@ -167,6 +167,15 @@ wire reply to prove that an ack does not unlock the form before cleanup complete
 and cleanup are exercised separately by the projects and subprocess unit tests. No production Git
 credentials or remote repositories are used.
 
+## Worktree directory
+
+`workspaces.spec.ts` sets Settings → Workspaces → Worktree directory through **Browse…** (the
+`THINKRAIL_PICK_DIR` pointer names a disposable folder under the data dir, after a relative draft is refused
+inline), then checks that the next workspace's worktree is `<root>/sample-project/<branch>` while the one
+created before stays under `<dataDir>/worktrees`. Its `finally` clears the setting over the wire, removes the
+folder and prunes the fixture's worktree registry, since `config.json` survives the per-test reset. The
+nesting refusals and pinned cleanup root are unit-covered in the workspaces module.
+
 ## Repeat hint
 
 `repeat-hint.spec.ts` seeds three pi sessions under other cwds (one a day, so the hint's ≥ 2-day rule

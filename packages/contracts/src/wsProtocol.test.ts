@@ -5,6 +5,7 @@ import {
 	isProjectsFolder,
 	isSettleIdleDays,
 	isSubagentMaxConcurrent,
+	isWorktreeDirectory,
 	RECENT_MODELS_LIMIT,
 	type ReviewFixDetails,
 	SEARCH_KINDS,
@@ -470,6 +471,20 @@ test("the repeat hint is pinned to v141", () => {
 test("the worktree directory setting is pinned to v145", () => {
 	expect(PROTOCOL_VERSION).toBe(145);
 	expect(WORKTREE_DIRECTORY_PROTOCOL_VERSION).toBe(145);
+	expect(DEFAULT_CONFIG.worktreeDirectory).toBeUndefined();
+	for (const absolute of [
+		"/srv/worktrees",
+		" /srv/worktrees ",
+		"C:\\wt",
+		"D:/wt",
+		"\\\\host\\share",
+	]) {
+		expect(isWorktreeDirectory(absolute)).toBe(true);
+	}
+	for (const other of ["", "  ", "wt", "./wt", "../wt", "~/wt", "~", "C:wt", "/a\0b", 42]) {
+		expect(isWorktreeDirectory(other)).toBe(false);
+	}
+	expect(isWorktreeDirectory(`/${"x".repeat(4096)}`)).toBe(false);
 });
 
 test("the community catalog is pinned to v132", () => {

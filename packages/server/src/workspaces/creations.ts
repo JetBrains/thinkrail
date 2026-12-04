@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { rm } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type {
 	Project,
 	ThinkingLevel,
@@ -102,7 +102,10 @@ function projectOf(record: WorkspaceCreationRecord): Project {
 function isManagedPath(path: string, root: string): boolean {
 	if (landsInChatsRoot(path)) return false;
 	const rel = relative(resolve(root), resolve(path));
-	return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+	const parts = rel.split(sep);
+	return (
+		!isAbsolute(rel) && parts.length === 2 && parts.every((part) => part !== "" && part !== "..")
+	);
 }
 
 export function checkoutFailureText(stderr: string): string {
@@ -267,7 +270,10 @@ async function prepare(id: string, project: Project, signal: AbortSignal): Promi
 	let record = findCreation(id);
 	if (!record) throw new CreationAborted();
 	assertOutsideChatsRoot(record.worktreePath, "used for a managed workspace");
-	assertManagedPathFree(record.worktreePath, { excludeCreationId: record.id });
+	assertManagedPathFree(record.worktreePath, {
+		excludeCreationId: record.id,
+		root: record.managedRoot,
+	});
 	if (record.baseOid && !(await cleanupCreation(project.path, record)).clean)
 		fail("WORKTREE_ADD_FAILED", `Could not clear the earlier attempt at ${record.worktreePath}`);
 	if (record.baseOid)
@@ -519,7 +525,7 @@ export function startWorkspaceCreation(
 		name: plan.name,
 		branch: plan.branch,
 		worktreePath: plan.worktreePath,
-		managedRoot: dirname(dirname(plan.worktreePath)),
+		managedRoot: plan.managedRoot,
 		baseBranch: plan.baseBranch,
 		state: "running",
 		phase: "preparing",

@@ -39,8 +39,11 @@ Open Settings with `⌘,` / `Ctrl+,` (desktop), the gear button, or the command 
 - **Settings › Terminal** — terminal replay buffer size and shell choice (Windows).
 
 ### System
-- **Settings › Workspaces** — default **Projects folder** (`~/thinkrail`) for new/cloned repos and
-  auto-settle idle days.
+- **Settings › Workspaces** — default **Projects folder** (`~/thinkrail`) for new/cloned repos,
+  **Worktree directory** (an absolute folder for new workspaces' worktrees, as
+  `<folder>/<project>/<branch>`; empty means `~/.thinkrail/worktrees`; it can't be inside a project
+  folder, another workspace, or the chats folder, and changing it never moves existing worktrees),
+  and auto-settle idle days.
 - **Settings › Integrations** — GitHub (`gh` CLI connection status for PRs and PR review).
 - **Settings › Notifications** — desktop/system notifications when a chat finishes or needs input.
 - **Settings › Privacy** — **Share additional usage data** toggle.
@@ -59,7 +62,8 @@ Open Settings with `⌘,` / `Ctrl+,` (desktop), the gear button, or the command 
   - `themes/` — custom `*.theme.json` files (live on save).
   - `locales/` — custom `<lang>.json` translation overrides (live on save).
   - `fonts/` — custom user font files.
-  - `worktrees/` — default worktree storage; projectless chat folders also live under app state.
+  - `worktrees/` — default worktree storage (unless **Settings › Workspaces › Worktree directory** is
+    set); projectless chat folders also live under app state.
 - **`pi` configuration:** `~/.pi/agent` (override with `PI_CODING_AGENT_DIR` or **Settings ›
   Environment**):
   - `settings.json` — `pi` settings (fallback defaults, `cacheWarming`, package toggles).

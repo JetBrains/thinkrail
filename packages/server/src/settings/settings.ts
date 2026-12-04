@@ -23,6 +23,7 @@ import {
 	isSystemThemePair,
 	isTerminalWindowsShell,
 	isThemeMode,
+	isWorktreeDirectory,
 	type KeybindingOverrides,
 	LINE_WIDTH_COLUMNS,
 	type PullRequestFilter,
@@ -101,6 +102,10 @@ function isHostProjectsFolder(value: unknown): value is string {
 	if (path === "~" || path.startsWith("~/")) return true;
 	if (path.startsWith("~\\")) return process.platform === "win32";
 	return isAbsolute(path);
+}
+
+function isHostWorktreeDirectory(value: unknown): value is string {
+	return isWorktreeDirectory(value) && isAbsolute(value.trim());
 }
 
 function assertUpdateShape(update: unknown): void {
@@ -397,10 +402,12 @@ export function updateConfig(partial: AppConfigUpdate): AppConfig {
 	if (
 		runtimeUpdate.worktreeDirectory !== undefined &&
 		runtimeUpdate.worktreeDirectory !== null &&
-		(typeof runtimeUpdate.worktreeDirectory !== "string" ||
-			!isAbsolute(runtimeUpdate.worktreeDirectory.trim()))
+		!isHostWorktreeDirectory(runtimeUpdate.worktreeDirectory)
 	) {
-		throw new Error("worktreeDirectory must be an absolute path or null");
+		throw new CodedError(
+			"WORKTREE_DIRECTORY_INVALID",
+			"worktreeDirectory must be an absolute host folder or null",
+		);
 	}
 	if (
 		runtimeUpdate.projectsFolder !== undefined &&

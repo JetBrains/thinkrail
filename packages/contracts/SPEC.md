@@ -725,9 +725,11 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   **`projectsFolderNoticeShown`** (default `false`) is the host-owned marker that the first agent clone told the
   user about it: like `recentModels` it is absent from `AppConfigUpdate` (the agent's `open_project`, which
   refuses a host folder that is not a repository with **`PROJECT_NOT_REPOSITORY`**, sets it);
-  **`worktreeDirectory`** (optional absolute root, cleared with `null`, on the wire from
-  **`WORKTREE_DIRECTORY_PROTOCOL_VERSION`** = v138) controls only future managed worktree creation and never
-  moves existing worktrees; `agentReviewEnabled` (default `false`, on the
+  **`worktreeDirectory`** (optional; `isWorktreeDirectory`: the same length and NUL rules, but absolute only —
+  `/…`, `C:\…` or `\\…`, no `~`; stored trimmed; cleared with `null`; unset is `<dataDir>/worktrees`; on the
+  wire from **`WORKTREE_DIRECTORY_PROTOCOL_VERSION`** = v145, and a malformed update is refused with
+  **`WORKTREE_DIRECTORY_INVALID`**) is the root new managed worktrees go into as `<root>/<project slug>/<branch>`
+  — it never moves existing worktrees ([[submodule-server-workspaces]]); `agentReviewEnabled` (default `false`, on the
   wire from `AGENT_REVIEW_SETTING_PROTOCOL_VERSION` = v68) gates the worker's in-session `request_review`
   tool and applies live to open sessions — the Review button is independent (see [[submodule-server-host-plan-review]]); `reviewAutoFixRounds`
   (whole number in **`REVIEW_AUTO_FIX_ROUNDS`** = 1–10, default 3, validated by `isReviewAutoFixRounds`; on the wire from

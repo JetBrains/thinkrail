@@ -513,7 +513,7 @@ are the Top Bar's Connection Status and the Chat Header's Session Stats Bar.
 | Language | `panels/LanguageSettings.tsx` → `LanguageSettings` | Interface language and the language files folder |
 | Voice input | `panels/VoiceSettings.tsx` → `VoiceSettings` | Dictation switch, model download, language, shortcut |
 | Terminal | `panels/TerminalSettings.tsx` → `TerminalSettings` | Scrollback and, on Windows, the shell |
-| Workspaces | `panels/WorkspacesSettings.tsx` → `WorkspacesSettings` | The settle period for idle workspaces |
+| Workspaces | `panels/WorkspacesSettings.tsx` → `WorkspacesSettings` | The settle period for idle workspaces, the projects folder and the worktree directory (`worktree-directory-input`, `worktree-directory-browse`) |
 | Integrations | `panels/GithubSettings.tsx` → `GithubSettings` | Local GitHub CLI status (section id `github`) |
 | Notifications | `panels/NotificationsSettings.tsx` → `NotificationsSettings` | Attention notifications and browser permission |
 | Privacy | `panels/PrivacySettings.tsx` → `PrivacySettings` | Additional usage-data sharing |

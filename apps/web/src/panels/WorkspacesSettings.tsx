@@ -1,5 +1,6 @@
 import {
 	isProjectsFolder,
+	isWorktreeDirectory,
 	PROJECTS_FOLDER_PROTOCOL_VERSION,
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
 	WORKTREE_DIRECTORY_PROTOCOL_VERSION,
@@ -18,8 +19,8 @@ import {
 	SettingsRow,
 	useSettingsDraft,
 } from "@/settingsKit";
-import { useAppStore } from "@/store";
-import { getTransport } from "@/transport";
+import { toast, useAppStore } from "@/store";
+import { errorText, getTransport } from "@/transport";
 import { saveSettings } from "./saveSettings";
 import { useConfigReset } from "./settingDefaults";
 import { SETTING, settingProps } from "./settingsCatalog";
@@ -80,12 +81,7 @@ export interface WorktreeDirectoryField {
 	onPick: () => Promise<string | null>;
 }
 
-function isAbsolutePath(value: string): boolean {
-	const path = value.trim();
-	return (
-		path === "" || path.startsWith("/") || path.startsWith("\\\\") || /^[A-Za-z]:[\\/]/.test(path)
-	);
-}
+const PICK_TIMEOUT_MS = 30 * 60_000;
 
 export function WorkspacesSettings() {
 	const t = useT();
@@ -100,7 +96,7 @@ export function WorkspacesSettings() {
 	);
 	const directoryReset = useConfigReset(
 		"worktreeDirectory",
-		"settings.workspaces.directoryChangeFailed",
+		"settings.workspaces.worktreeDirectory.changeFailed",
 	);
 	const folderSupported =
 		protocolVersion !== null && protocolVersion >= PROJECTS_FOLDER_PROTOCOL_VERSION;
@@ -140,12 +136,21 @@ export function WorkspacesSettings() {
 							onCommit: (next) =>
 								saveSettings(
 									{ worktreeDirectory: next },
-									t("settings.workspaces.directoryChangeFailed"),
+									t("settings.workspaces.worktreeDirectory.changeFailed"),
 								),
 							onPick: () =>
 								getTransport()
-									.request("dialog.selectDirectory", {})
-									.then(({ path }) => path),
+									.request("dialog.selectDirectory", {}, { timeoutMs: PICK_TIMEOUT_MS })
+									.then(
+										({ path }) => path,
+										(error: unknown) => {
+											toast.error(
+												errorText(error),
+												t("settings.workspaces.worktreeDirectory.pickFailed"),
+											);
+											return null;
+										},
+									),
 						}
 					: null
 			}
@@ -193,12 +198,21 @@ function ProjectsFolderRow({ value, reset, onCommit }: ProjectsFolderField) {
 function WorktreeDirectoryRow({ value, reset, onCommit, onPick }: WorktreeDirectoryField) {
 	const t = useT();
 	const errorId = useId();
-	const { invalid, submit, inputProps } = useSettingsDraft({
+	const [picking, setPicking] = useState(false);
+	const { invalid, dirty, submit, inputProps } = useSettingsDraft({
 		saved: value,
-		isValid: isAbsolutePath,
+		isValid: (draft) => draft.trim() === "" || isWorktreeDirectory(draft),
 		normalize: (draft) => draft.trim(),
 		commit: (draft) => onCommit(draft.trim() || null),
 	});
+	const browse = () => {
+		setPicking(true);
+		void onPick()
+			.then((path) => {
+				if (path) submit(path);
+			})
+			.finally(() => setPicking(false));
+	};
 	return (
 		<SettingsRow
 			{...settingProps(t, SETTING.worktreeDirectory)}
@@ -213,26 +227,25 @@ function WorktreeDirectoryRow({ value, reset, onCommit, onPick }: WorktreeDirect
 							{...inputProps}
 							aria-label={t(SETTING.worktreeDirectory.label)}
 							aria-describedby={invalid ? errorId : undefined}
-							data-testid="settings-worktree-directory"
-							placeholder={t("settings.workspaces.directoryDefault")}
-							className={cn(SETTINGS_INPUT, "w-240 tr-code-text")}
+							placeholder={t("settings.workspaces.worktreeDirectory.placeholder")}
+							data-testid="worktree-directory-input"
+							data-setting-clean={dirty ? undefined : ""}
+							className={cn(SETTINGS_INPUT, "w-240")}
 						/>
 						<Button
 							variant="outline"
-							size="s"
-							data-testid="settings-worktree-directory-browse"
-							onClick={() =>
-								void onPick().then((path) => {
-									if (path) submit(path);
-								})
-							}
+							size="m"
+							tabIndex={0}
+							disabled={picking}
+							data-testid="worktree-directory-browse"
+							onClick={browse}
 						>
-							{t("settings.workspaces.directoryBrowse")}
+							{t("settings.workspaces.worktreeDirectory.browse")}
 						</Button>
 					</span>
 					{invalid ? (
 						<span id={errorId} className="text-feedback-error tr-text-metadata">
-							{t("settings.workspaces.directoryInvalid")}
+							{t("settings.workspaces.worktreeDirectory.invalid")}
 						</span>
 					) : null}
 				</span>

@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
+import { WORKTREE_DIRECTORY_PROTOCOL_VERSION } from "@thinkrail/contracts";
 import { EN } from "@thinkrail/locales";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { configResetPatch, isConfigDefault } from "./settingDefaults";
+import { SETTING } from "./settingsCatalog";
 import { idleDescription, toChoice, WorkspacesSettingsView } from "./WorkspacesSettings";
 
 const view = (
@@ -83,17 +85,37 @@ test("the projects folder row shows only on a host that knows it, with its saved
 	expect(configResetPatch("projectsFolder")).toEqual({ projectsFolder: "~/thinkrail" });
 });
 
-test("the worktree directory row takes an absolute path and resets to the default", () => {
+test("the worktree directory row shows only on a host that knows it, with its path, Browse and Reset", () => {
 	expect(view(7)).not.toContain('data-setting-id="worktree-directory"');
-	const markup = view(7, false, null, { value: "/worktrees", changed: true });
+	const markup = view(7, false, null, { value: "/srv/worktrees", changed: true });
 	expect(markup).toContain('data-setting-id="worktree-directory"');
-	expect(markup).toContain('data-testid="settings-worktree-directory"');
-	expect(markup).toContain('value="/worktrees"');
-	expect(markup).toContain('data-testid="settings-worktree-directory-browse"');
+	const input = markup.match(/<input[^>]*data-testid="worktree-directory-input"[^>]*>/)?.[0] ?? "";
+	expect(input).toContain('value="/srv/worktrees"');
+	expect(input).toContain(
+		`placeholder="${EN["settings.workspaces.worktreeDirectory.placeholder"]}"`,
+	);
+	expect(input).toContain("data-setting-clean");
+	expect(markup).toContain(text("settings.workspaces.worktreeDirectory.label"));
+	expect(markup).toMatch(/<button[^>]*tabindex="0"[^>]*data-testid="worktree-directory-browse"/);
+	expect(markup).toContain(text("settings.workspaces.worktreeDirectory.browse"));
 	expect(markup).toContain('data-testid="settings-reset-worktree-directory"');
-	expect(view(7, false, null, { value: "", changed: false })).not.toContain(
-		"settings-reset-worktree-directory",
+	expect(markup).not.toContain(text("settings.workspaces.worktreeDirectory.invalid"));
+	const unset = view(7, false, null, { value: "", changed: false });
+	expect(unset).not.toContain("settings-reset-worktree-directory");
+	expect(unset.match(/<input[^>]*data-testid="worktree-directory-input"[^>]*>/)?.[0]).toContain(
+		'value=""',
 	);
 	expect(isConfigDefault("worktreeDirectory", undefined)).toBe(true);
+	expect(isConfigDefault("worktreeDirectory", "/srv/worktrees")).toBe(false);
 	expect(configResetPatch("worktreeDirectory")).toEqual({ worktreeDirectory: null });
+});
+
+test("the worktree directory row sits after the projects folder and is catalogued behind its protocol", () => {
+	const markup = view(7, false, { value: "~/code", changed: false }, { value: "", changed: false });
+	expect(markup.indexOf('data-setting-id="projects-folder"')).toBeLessThan(
+		markup.indexOf('data-setting-id="worktree-directory"'),
+	);
+	expect(SETTING.worktreeDirectory.requiresProtocolVersion).toBe(
+		WORKTREE_DIRECTORY_PROTOCOL_VERSION,
+	);
 });

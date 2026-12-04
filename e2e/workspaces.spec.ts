@@ -1,15 +1,25 @@
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+	existsSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { basename, join } from "node:path";
 import { expect, test } from "@playwright/test";
 import {
+	closeSettings,
 	createWorkspaceViaDialog,
 	openAppFresh,
 	openFixtureProject,
+	openSettingsSection,
 	openWorkspaceMenu,
 	worktreeRows,
 } from "./fixtures/app";
 import { git, gitText } from "./fixtures/git";
 import { E2E_DATA_DIR, E2E_FIXTURE_REPO, E2E_PICK_DIR_POINTER } from "./fixtures/paths";
+import { E2eWire } from "./fixtures/wire";
 
 test("opens and safely forgets an existing user-owned worktree", async ({ page }) => {
 	await openAppFresh(page);
@@ -190,4 +200,54 @@ test("creates, removes, and re-creates worktree workspaces (no branch collision)
 
 	await createWorkspaceViaDialog(page);
 	await expect(items).toHaveCount(1);
+});
+
+test("a worktree directory set in Settings takes new worktrees as <root>/<slug>/<branch> and leaves earlier ones in place", async ({
+	page,
+	baseURL,
+}) => {
+	if (!baseURL) throw new Error("The worktree directory reset needs the isolated host URL");
+	const port = Number(new URL(baseURL).port);
+	const root = realpathSync(mkdtempSync(join(E2E_DATA_DIR, "worktree-root-")));
+	try {
+		await openFixtureProject(page);
+		const items = worktreeRows(page);
+		const first = await createWorkspaceViaDialog(page);
+		expect(first.worktreePath).toBe(
+			join(E2E_DATA_DIR, "worktrees", "sample-project", first.branch),
+		);
+
+		const settings = await openSettingsSection(page, "workspaces");
+		const field = settings.getByTestId("worktree-directory-input");
+		await expect(field).toHaveValue("");
+		await field.fill("relative/worktrees");
+		await field.press("Enter");
+		await expect(field).toHaveAttribute("aria-invalid", "true");
+		writeFileSync(E2E_PICK_DIR_POINTER, root);
+		await settings.getByTestId("worktree-directory-browse").click();
+		await expect(field).toHaveValue(root);
+		await expect(field).toHaveAttribute("aria-invalid", "false");
+		await expect(field).toHaveAttribute("data-setting-clean", "");
+		await expect(settings.getByTestId("settings-reset-worktree-directory")).toBeVisible();
+		await closeSettings(page);
+
+		const second = await createWorkspaceViaDialog(page);
+		await expect(items).toHaveCount(2);
+		expect(second.worktreePath).toBe(join(root, "sample-project", second.branch));
+		expect(existsSync(join(second.worktreePath, "README.md"))).toBe(true);
+		expect(existsSync(join(first.worktreePath, "README.md"))).toBe(true);
+		expect(gitText(E2E_FIXTURE_REPO, "worktree", "list")).toContain(
+			join(basename(root), "sample-project", second.branch),
+		);
+	} finally {
+		writeFileSync(E2E_PICK_DIR_POINTER, E2E_FIXTURE_REPO);
+		const wire = await E2eWire.connect(port);
+		try {
+			await wire.request("settings.update", { config: { worktreeDirectory: null } });
+		} finally {
+			wire.close();
+		}
+		rmSync(root, { recursive: true, force: true });
+		git(E2E_FIXTURE_REPO, "worktree", "prune");
+	}
 });

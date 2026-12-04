@@ -626,7 +626,8 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   `<dataDir>/extensions/<name>/`, `log` the `extension:<name>` logger scope, `sessionsRoot`
   the `sessions` folder of pi's agent dir, read live. `sessionScope` reuses `history.search`'s `buildHistoryScope` +
   `historyHiddenCwd` and places a cwd: a registered workspace is `open`; a cwd under
-  `<dataDir>/worktrees/<project slug>/` of an open project with no record at or above it is `removed`,
+  `<root>/<project slug>/` of an open project, for each of workspaces' `managedWorktreeRoots()` (the
+  `<dataDir>/worktrees` default and the configured worktree directory), with no record at or above it is `removed`,
   named by its path below the slug folder (`feat/x`); a chat whose deletion is pending is hidden (`null`);
   anything else is `none`. `removed` and `none` are in an `all` scope, `removed` also in its project's; a
   `chat` scope places nothing, since placement is by cwd. `childTranscriptDirs` is the
@@ -840,7 +841,9 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   the chat without a prompt, so the start surface always lands in a chat. The client key is remembered in memory only and dropped after the handoff or
   a successful dismiss. The host installs `projects`' path guard with `workspaces`' `creationOwnsPath`, so
   opening, initializing, creating or cloning a project at or inside a folder that is still being created is
-  refused — a half-made worktree can never be adopted while its cleanup may still remove it.
+  refused — a half-made worktree can never be adopted while its cleanup may still remove it. It also installs
+  `setWorktreeDirectoryResolver(() => getConfig().worktreeDirectory)`, so `settings` stays out of `workspaces`
+  and every creation reads the setting as it is planned.
   `workspace.create` stays a start-and-await over the same job (wire and e2e callers);
   its setup observation, like `startCreate`'s, wraps the whole job.
 - **Project lifecycle fan-out:** `createServer` installs the `projects` module's publisher and maps every

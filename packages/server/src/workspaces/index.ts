@@ -51,7 +51,7 @@ export {
 	listExistingWorktrees,
 	listWorkspaceRecords,
 	listWorkspaces,
-	managedWorktreeRoot,
+	managedWorktreeRoots,
 	openExistingWorktree,
 	reclaimWorktree,
 	recordWorkspaceActivity,

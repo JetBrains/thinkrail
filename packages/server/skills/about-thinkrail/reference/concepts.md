@@ -22,7 +22,9 @@ visual workbench. There is no second agent runtime and no `pi` CLI subprocess:
   (**Add project → Clone repository…**). New projects and clones default to your projects folder
   (`~/thinkrail`, configurable in **Settings › Workspaces**).
 - **Workspace:** a `git worktree` with its own branch and working directory, so multiple agents can
-  work in parallel without colliding with each other or your main checkout. You can also attach
+  work in parallel without colliding with each other or your main checkout. New worktrees go to
+  `~/.thinkrail/worktrees/<project>/<branch>`, or under the **Worktree directory** set in
+  **Settings › Workspaces** (existing ones stay where they are). You can also attach
   existing git worktrees or explicitly open the **Default workspace** (the project folder itself).
 - **Settled workspaces:** finished or dormant workspaces move to the Settled shelf when their PR
   merges/closes or after a quiet period (configurable in **Settings › Workspaces**), and wake back
