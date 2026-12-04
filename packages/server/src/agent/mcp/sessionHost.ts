@@ -9,6 +9,7 @@ import {
 	type SessionShutdownEvent,
 	type ToolCallEvent,
 	type ToolCallEventResult,
+	type ToolInfo,
 } from "@earendil-works/pi-coding-agent";
 import { grantedMcpTools, loadHostMcpConfig, type McpProjectPolicy, mcpTargetOf } from "./config";
 import { createMcpEngine } from "./engine";
@@ -52,20 +53,32 @@ export interface McpSessionHostOptions {
 const ALWAYS_ALLOW_SCOPE =
 	"Always allow trusts this tool in every chat of this project. Manage it in Settings › MCP servers.";
 
-/**
- * The underlying tool of a namespace-proxy call: adapters such as pi-mcp-adapter register one
- * `mcp__<server>` tool whose input names the real tool, so the call's tool name has no tool part
- * to show and the input is the only place it is recorded.
- */
-function proxyTarget(input: Record<string, unknown>): string | undefined {
-	const tool = input.tool;
-	return typeof tool === "string" && tool.length > 0 ? tool : undefined;
+const PROXY_TARGET_NAME = /^[A-Za-z0-9_.-]{1,128}$/;
+
+interface McpCall {
+	server: string;
+	target: string;
+	proxied: boolean;
 }
 
-function describeCall(event: ToolCallEvent, offersAlways: boolean): string {
-	const [server, ...tool] = event.toolName.slice(MCP_TOOL_PREFIX.length).split("__");
-	const target = tool.length > 0 ? tool.join("__") : (proxyTarget(event.input) ?? "");
-	const question = `Allow ${server}/${target}? It may change data.`;
+function mcpCall(event: ToolCallEvent, tool: ToolInfo | undefined): McpCall {
+	const [server = "", ...named] = event.toolName.slice(MCP_TOOL_PREFIX.length).split("__");
+	if (named.length > 0) return { server, target: named.join("__"), proxied: false };
+	const input: Record<string, unknown> = event.input;
+	const proxied = input.tool;
+	return tool?.namespace === undefined &&
+		typeof proxied === "string" &&
+		PROXY_TARGET_NAME.test(proxied)
+		? { server, target: proxied, proxied: true }
+		: { server, target: "", proxied: false };
+}
+
+function chatGrantKey(event: ToolCallEvent, call: McpCall): string {
+	return call.proxied ? `${event.toolName}\0${call.target}` : event.toolName;
+}
+
+function describeCall(call: McpCall, offersAlways: boolean): string {
+	const question = `Allow ${call.server}/${call.target}? It may change data.`;
 	return offersAlways ? `${question}\n${ALWAYS_ALLOW_SCOPE}` : question;
 }
 
@@ -91,7 +104,9 @@ export function createMcpSessionHost({
 	): Promise<ToolCallEventResult | undefined> => {
 		if (!event.toolName.startsWith(MCP_TOOL_PREFIX)) return undefined;
 		const tool = pi.getAllTools().find((candidate) => candidate.name === event.toolName);
-		if (tool?.annotations?.readOnlyHint === true || allowedInChat.has(event.toolName)) {
+		const call = mcpCall(event, tool);
+		const chatKey = chatGrantKey(event, call);
+		if (tool?.annotations?.readOnlyHint === true || allowedInChat.has(chatKey)) {
 			return undefined;
 		}
 		const server = tool?.namespace?.aliases?.[0];
@@ -109,7 +124,7 @@ export function createMcpSessionHost({
 		const answer = await askForToolCall(
 			event.toolCallId,
 			event.input,
-			describeCall(event, config !== undefined),
+			describeCall(call, config !== undefined),
 			config ? CONFIRM_OPTIONS_WITH_ALWAYS : CONFIRM_OPTIONS,
 			ctx.signal,
 		);
@@ -119,7 +134,7 @@ export function createMcpSessionHost({
 		}
 		if (answer === MCP_CONFIRM_ONCE) return undefined;
 		if (answer === MCP_CONFIRM_CHAT) {
-			allowedInChat.add(event.toolName);
+			allowedInChat.add(chatKey);
 			return undefined;
 		}
 		if (answer === MCP_CONFIRM_DENY) return blocked("The user denied this MCP call.");
