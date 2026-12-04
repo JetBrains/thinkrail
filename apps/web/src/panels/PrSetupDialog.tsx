@@ -23,21 +23,11 @@ import { copyText } from "@/lib";
 
 export type PrSetupState =
 	| { kind: "push-auth"; detail: string }
-	/** `omittedBody`: the description did not fit the compare URL, so the dialog has to show it. */
 	| { kind: "gh"; problem: GhSetupProblem; compareUrl?: string; omittedBody?: string }
-	/** The compare fallback could not carry the description and `gh` was not the problem. */
-	| { kind: "compare-body"; compareUrl: string; body: string };
+	| { kind: "compare-body"; compareUrl: string; omittedBody: string };
 
 const CopiedIcon = withIconClass(Check, "text-feedback-success");
 
-/**
- * The full PR description, when it could not ride in the compare URL.
- *
- * A read-only textarea keeps it selectable, which is what `lib/SPEC.md` asks of a failed clipboard
- * write (an insecure context such as plain-HTTP remote access has no `navigator.clipboard`, and a
- * denied permission fails the same way). The copy button is the convenience, never the only way out:
- * its "copied" state is set only from `copyText`'s own answer.
- */
 export function DescriptionBox({ body }: { body: string }) {
 	const t = useT();
 	const [copied, setCopied] = useState(false);
@@ -65,7 +55,7 @@ export function DescriptionBox({ body }: { body: string }) {
 					data-testid="open-pr-omitted-body-copy"
 					onClick={() => void copy()}
 				>
-					{t(copied ? "panels.prSetup.copied" : "panels.prSetup.copyDescription")}
+					{t(copied ? "common.copied" : "panels.prSetup.copyDescription")}
 				</Button>
 			</div>
 		</div>
@@ -178,17 +168,13 @@ export function PrSetupDialog({
 }) {
 	const t = useT();
 	const installHint = state?.kind === "gh" ? ghInstallHint(state.problem, platform) : null;
+	const handoff = state?.kind === "gh" || state?.kind === "compare-body" ? state : null;
+	const keepsBody = handoff?.omittedBody !== undefined;
 	return (
 		<Dialog open={state !== null} onOpenChange={(open) => !open && onClose()}>
 			<DialogContent
 				data-testid="open-pr-setup-dialog"
-				data-reason={
-					state?.kind === "gh"
-						? `gh-${state.problem}`
-						: state?.kind === "compare-body"
-							? "compare-body"
-							: state?.kind
-				}
+				data-reason={state?.kind === "gh" ? `gh-${state.problem}` : state?.kind}
 			>
 				{state?.kind === "push-auth" ? (
 					<>
@@ -243,30 +229,17 @@ export function PrSetupDialog({
 							<DialogTitle>{t("panels.prSetup.bodyTitle")}</DialogTitle>
 							<DialogDescription>{t("panels.prSetup.bodyDescription")}</DialogDescription>
 						</DialogHeader>
-						<DescriptionBox body={state.body} />
+						<DescriptionBox body={state.omittedBody} />
 					</>
 				) : null}
 				<DialogFooter>
-					{state?.kind === "gh" && state.compareUrl ? (
+					{handoff?.compareUrl ? (
 						<a
 							data-testid="open-pr-setup-compare"
-							href={state.compareUrl}
+							href={handoff.compareUrl}
 							target="_blank"
 							rel="noopener noreferrer"
-							onClick={onCompareOpen}
-							className={buttonVariants({ variant: "outline", size: "l" })}
-						>
-							<ExternalLink aria-hidden />
-							{t("panels.prSetup.openCompare")}
-						</a>
-					) : null}
-					{state?.kind === "compare-body" ? (
-						<a
-							data-testid="open-pr-setup-compare"
-							href={state.compareUrl}
-							target="_blank"
-							rel="noopener noreferrer"
-							onClick={onCompareOpen}
+							onClick={keepsBody ? undefined : onCompareOpen}
 							className={buttonVariants({ variant: "outline", size: "l" })}
 						>
 							<ExternalLink aria-hidden />

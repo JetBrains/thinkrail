@@ -235,7 +235,6 @@ describe("compareQuickPullUrl", () => {
 		const overflow = compareQuickPullUrl("a/b", "main", "x", "t", long);
 		expect(overflow.url).not.toContain("body=");
 		expect(overflow.url.length).toBeLessThanOrEqual(4_000);
-		// The whole description, not a prefix: a cut body reads as a complete one.
 		expect(overflow.omittedBody).toBe(long);
 	});
 
@@ -246,7 +245,6 @@ describe("compareQuickPullUrl", () => {
 		expect(url).not.toContain("body=");
 		expect(omittedBody).toBe(body);
 
-		// A body just inside the budget still rides in the URL untouched.
 		const short = "修复到期日漂移".repeat(40);
 		const kept = compareQuickPullUrl("o/r", "main", "feature", "标题", short);
 		expect(kept.url.length).toBeLessThanOrEqual(4_000);

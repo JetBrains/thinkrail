@@ -143,7 +143,7 @@ pushes nothing rather than opening a PR for another branch with this one's title
    client opens in a browser. **A body is carried whole or not at all** (`CompareUrl` in `pr.ts`): cutting
    it to the longest prefix that fits would return a URL whose description looks complete but stops
    mid-sentence, and no client that opens it can tell. A body that does not fit comes back as
-   **`omittedBody`** on the result and the client copies it for the user to paste — the server never
+   **`omittedBody`** on the result and the client shows it in `PrSetupDialog` to copy — the server never
    writes a marker into the description to say it was shortened.
    When `github`'s `ghSetupProblem()` can name why (`missing` / `unauthenticated`), the result
    carries it as **`ghProblem`** so the client shows setup guidance instead of a bare compare

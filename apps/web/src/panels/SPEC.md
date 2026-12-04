@@ -2144,7 +2144,9 @@ own section. The kebab menu (`plan-menu`, a
   the full text sits in a selectable box with a copy button — no auto-open, no claim that the form is
   prefilled. The copy button is a convenience: it reports "copied" only from `copyText`'s own answer, so a
   plain-HTTP remote client or a denied permission leaves the text on screen, per `lib/SPEC.md`. When the
-  `gh` setup dialog shows the omitted body, it does not also show the prefill hint. An older browser
+  `gh` setup dialog shows the omitted body, it does not also show the prefill hint. With an omitted body
+  the in-dialog link opens the page but leaves the dialog open and keeps `lastSubmit`, so the text stays
+  copyable after the page opens and Open PR again restores the edits; X or Esc closes it. An older browser
   that receives the host's compatibility error keeps its edits through the ordinary submit-error
   path; reloading is not a draft save.
   The `pr.open` request runs with a **180s timeout** (push + gh mutation can outlast the transport's

@@ -5,7 +5,6 @@ import {
 	isProjectsFolder,
 	isSettleIdleDays,
 	isSubagentMaxConcurrent,
-	type OpenPrResult,
 	RECENT_MODELS_LIMIT,
 	type ReviewFixDetails,
 	SEARCH_KINDS,
@@ -360,16 +359,9 @@ test("the browser view route is pinned to v122", () => {
 	expect(WORKSPACE_VIEW_ROUTE).toBe("/view/");
 });
 
-test("the compare hand-off carries an omitted body from v138", () => {
-	expect(PR_COMPARE_BODY_PROTOCOL_VERSION).toBe(138);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(PR_COMPARE_BODY_PROTOCOL_VERSION);
-	const handoff: OpenPrResult = {
-		action: "compare",
-		compareUrl: "https://github.com/o/r/compare/main...feat",
-		omittedBody: "# Plan\n\nToo long for a URL.",
-		dirtyFiles: 0,
-	};
-	expect(handoff.omittedBody).toContain("Too long");
+test("the compare hand-off carries an omitted body from v139", () => {
+	expect(PR_COMPARE_BODY_PROTOCOL_VERSION).toBe(139);
+	expect(PROTOCOL_VERSION).toBe(139);
 });
 
 test("background workspace creation is pinned to v104", () => {
@@ -670,7 +662,7 @@ test("custom server models take a targeted context window from v116, outside the
 
 test("custom server API selection is gated independently from the original endpoint editor", () => {
 	expect(CUSTOM_ENDPOINT_API_PROTOCOL_VERSION).toBe(138);
-	expect(PROTOCOL_VERSION).toBe(138);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(138);
 	expect(CUSTOM_ENDPOINT_API_PROTOCOL_VERSION).toBeGreaterThan(
 		REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION,
 	);

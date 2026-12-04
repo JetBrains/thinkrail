@@ -377,7 +377,6 @@ describe("gitlab new-MR hand-off", () => {
 		expect(
 			new URL(result.compareUrl ?? "https://x").searchParams.get("merge_request[description]"),
 		).toBeNull();
-		// The client copies this: a trimmed description looks complete once it is in the form.
 		expect(result.omittedBody).toBe(body);
 	});
 });

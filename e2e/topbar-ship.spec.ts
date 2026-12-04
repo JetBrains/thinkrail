@@ -257,7 +257,14 @@ for (const [forge, bodyKey] of [
 				await page.addInitScript(() => {
 					Object.defineProperty(navigator, "clipboard", {
 						configurable: true,
-						value: { writeText: () => Promise.reject(new Error("denied")) },
+						value: {
+							writeText: () => {
+								document.documentElement.dataset.copyAttempts = String(
+									Number(document.documentElement.dataset.copyAttempts ?? 0) + 1,
+								);
+								return Promise.reject(new Error("denied"));
+							},
+						},
 					});
 				});
 			}
@@ -298,8 +305,10 @@ for (const [forge, bodyKey] of [
 				const dialog = page.getByTestId("open-pr-setup-dialog");
 				const description = dialog.getByTestId("open-pr-omitted-body");
 				await expect(description).toHaveValue(draft);
-				await dialog.getByTestId("open-pr-omitted-body-copy").click();
-				await expect(dialog.getByText("Copied", { exact: true })).toHaveCount(0);
+				const copy = dialog.getByTestId("open-pr-omitted-body-copy");
+				await copy.click();
+				await expect(page.locator("html")).toHaveAttribute("data-copy-attempts", "1");
+				await expect(copy).toHaveText("Copy description");
 				await description.press("ControlOrMeta+A");
 				expect(
 					await description.evaluate((el: HTMLTextAreaElement) =>
@@ -312,6 +321,8 @@ for (const [forge, bodyKey] of [
 				const url = new URL((await popup).url());
 				expect(url.hostname).toBe(forge);
 				expect(url.searchParams.has(bodyKey)).toBe(false);
+				await expect(dialog).toBeVisible();
+				await expect(description).toHaveValue(draft);
 			} finally {
 				gitAs(worktreePath, "config", "--unset", "protocol.https.allow");
 				gitAs(worktreePath, "config", "--unset", `url.${bare}.pushInsteadOf`);

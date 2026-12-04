@@ -254,19 +254,8 @@ export function pushGitEnv(
 	return env;
 }
 
-/**
- * A compare/new-MR URL and, when the description could not ride in it, that description.
- *
- * A body is carried whole or not at all. Cutting it to a prefix that happens to fit would hand
- * back a URL whose description looks complete but stops mid-sentence, and every caller that opens
- * it — `useShipRunner` in a new tab, `PrSetupDialog` as a link — has no way to tell the difference.
- * A CJK character encodes to 9 URL characters, so for those bodies the cut point is roughly a
- * tenth of the ASCII one: silent against a 4,000-character budget only for the languages that
- * never hit it. `omittedBody` is how the full text reaches the client instead.
- */
 export interface CompareUrl {
 	url: string;
-	/** Set when the body did not fit: the caller must deliver it some other way (the client copies it). */
 	omittedBody?: string;
 }
 
@@ -309,7 +298,6 @@ export function onBaseBranch(
 	return remote !== null && ws.baseBranch === `${remote}/${ws.branch}`;
 }
 
-/** The compare hand-off fields: the URL always, the description only when it did not fit in it. */
 function compareHandoff(value: CompareUrl): Pick<OpenPrResult, "compareUrl" | "omittedBody"> {
 	return {
 		compareUrl: value.url,
