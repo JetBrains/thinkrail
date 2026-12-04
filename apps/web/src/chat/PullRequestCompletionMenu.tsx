@@ -4,6 +4,7 @@ import { localeOf, type Translator, useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
+import { handleToolbarKeyDown } from "@thinkrail/ui/toolbar";
 import { cn } from "@thinkrail/ui/utils";
 import { type KeyboardEvent, type Ref, type RefObject, useEffect, useRef, useState } from "react";
 import { ArgumentCompletionFrame, ArgumentCompletionMenu } from "../prompt";
@@ -166,14 +167,7 @@ function Filters({
 			onLeave();
 			return;
 		}
-		if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
-		const chips = [
-			...event.currentTarget.querySelectorAll<HTMLButtonElement>("[data-filter-chip]"),
-		];
-		const at = chips.indexOf(document.activeElement as HTMLButtonElement);
-		const step = event.key === "ArrowRight" ? 1 : -1;
-		chips[(at + step + chips.length) % chips.length]?.focus();
-		event.preventDefault();
+		handleToolbarKeyDown(event, { selector: "[data-filter-chip]" });
 	};
 	return (
 		<div

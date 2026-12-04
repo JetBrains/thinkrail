@@ -22,6 +22,7 @@ import {
 	DropdownMenuTrigger,
 } from "@thinkrail/ui/dropdown-menu";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
+import { Toolbar, ToolbarRoving } from "@thinkrail/ui/toolbar";
 import { cn } from "@thinkrail/ui/utils";
 import { type KeyboardEvent, type ReactNode, type RefObject, useRef, useState } from "react";
 import {
@@ -330,8 +331,7 @@ function ItemStrip({
 }) {
 	const t = useT();
 	return (
-		<div
-			role="toolbar"
+		<Toolbar
 			aria-label={t("tools.ask.compare.itemsLabel")}
 			className="flex min-w-0 flex-wrap gap-4"
 		>
@@ -378,7 +378,7 @@ function ItemStrip({
 					</button>
 				);
 			})}
-		</div>
+		</Toolbar>
 	);
 }
 
@@ -541,16 +541,18 @@ function ComparePane({
 			)}
 		>
 			{framed ? (
-				<ResourcePreview
-					path={source.path}
-					before={source.before}
-					htmlViewport={width}
-					compact
-					reviewable={false}
-					leading={title}
-					actions={choose}
-					className="min-h-0 flex-1"
-				/>
+				<ToolbarRoving value={false}>
+					<ResourcePreview
+						path={source.path}
+						before={source.before}
+						htmlViewport={width}
+						compact
+						reviewable={false}
+						leading={title}
+						actions={choose}
+						className="min-h-0 flex-1"
+					/>
+				</ToolbarRoving>
 			) : (
 				<>
 					<div className="flex h-32 shrink-0 items-center gap-4 border-border-default border-b bg-container-header-bg px-12">

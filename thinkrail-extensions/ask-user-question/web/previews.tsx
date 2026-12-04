@@ -20,6 +20,7 @@ import {
 import { Button, IconButton } from "@thinkrail/ui/button";
 import { focusAndReveal, scrollsVertically } from "@thinkrail/ui/focus";
 import { Keycaps } from "@thinkrail/ui/keycaps";
+import { ToolbarRoving } from "@thinkrail/ui/toolbar";
 import { cn } from "@thinkrail/ui/utils";
 import { type FocusEvent, useLayoutEffect, useRef, useState } from "react";
 import { useGhostPage, useTestId } from "./ghost";
@@ -101,16 +102,18 @@ function FileFrame({
 	if (ghost) return <div className="h-full rounded-sm border border-border-default" />;
 	if (!host || !workspaceId) return <FileUnavailable source={source} onOpenFile={onOpenFile} />;
 	return (
-		<FramedResourcePreview
-			path={source.path}
-			before={source.before}
-			title={fileTitle(source)}
-			frameClassName="h-full"
-			compact
-			frameFocus="manual"
-			testIdPrefix="ask-preview"
-			onFullscreen={onFullscreen}
-		/>
+		<ToolbarRoving value={false}>
+			<FramedResourcePreview
+				path={source.path}
+				before={source.before}
+				title={fileTitle(source)}
+				frameClassName="h-full"
+				compact
+				frameFocus="manual"
+				testIdPrefix="ask-preview"
+				onFullscreen={onFullscreen}
+			/>
+		</ToolbarRoving>
 	);
 }
 

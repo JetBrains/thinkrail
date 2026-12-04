@@ -19,6 +19,7 @@ import type {
 	TurnSummary,
 } from "@thinkrail/pi-session-insights/core";
 import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
+import { Toolbar } from "@thinkrail/ui/toolbar";
 import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { cn } from "@thinkrail/ui/utils";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -519,8 +520,7 @@ export function TurnsView({
 				stacked={stacked}
 				view={
 					<div className="flex h-full min-h-0 flex-col">
-						<div
-							role="toolbar"
+						<Toolbar
 							aria-label={t("sessionInsights.turns.toolbar")}
 							className="flex shrink-0 flex-wrap items-center gap-8 border-border-default border-b px-12 py-4"
 						>
@@ -557,7 +557,7 @@ export function TurnsView({
 									onClick={() => setFilter(filter === "subagents" ? "all" : "subagents")}
 								/>
 							</fieldset>
-						</div>
+						</Toolbar>
 						<div
 							ref={list}
 							data-testid="turn-cards"

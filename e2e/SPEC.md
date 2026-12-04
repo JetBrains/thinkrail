@@ -501,6 +501,12 @@ before removal on Delete, and ← reaches its project; a chat row, in its own fl
 menu, ignores F2 and deletes after the confirmation; Specs expand/collapse from the keyboard and Changes
 open their menu and kept diff; the Artifacts tree is one Tab stop that ↓ walks, F2 renames, Delete asks
 (Escape returns to the row, confirming removes it and focuses its neighbour) and `Mod+Enter` keeps.
+`keyboard-toolbars.spec.ts` pins the header toolbars' roving focus (`@thinkrail/ui/toolbar`): the Files
+header has exactly one `tabindex="0"`, → moves focus without changing any `aria-pressed`, ←/→ wrap,
+Home/End reach the ends, Tab leaves for the tree and Shift+Tab comes back to the last control; in the
+Artifacts header ArrowDown on the view menu's trigger opens the menu and Esc returns focus to that trigger,
+still the one stop; and Esc on a moved-to Files header control still climbs to the chat feed. It also runs
+in the `webkit` project below.
 `hint-mode.spec.ts` pins the hint-mode extension: `F` types in the chat input while `Mod+;` there and `F`
 elsewhere show labels and the bar, and Esc / `Mod+;` leave them; typing a label presses a rail button,
 opens a Radix dropdown (whose open menu then scopes the labels) and focuses the chat input without typing;
@@ -1062,7 +1068,8 @@ on every page change and after a remount while the transcript and page stay put,
 (over the host wire), a Russian-layout `d` and the card's Settings → Keyboard section; `fixtures/ask.ts` seeds the pending questions for the three card specs.
 These four specs, `settings-keyboard.spec.ts` (Settings' tab stops and its Esc hold, which overrides
 `defaultPrevented` for Radix alone), `settings-search.spec.ts`, `settings-tree.spec.ts` (the keys-only
-reachability walk) and `panel-sections.spec.ts` (Tab reaches the Projects panel's section headers) also
+reachability walk), `panel-sections.spec.ts` (Tab reaches the Projects panel's section headers) and
+`keyboard-toolbars.spec.ts` (the header toolbars' one Tab stop) also
 run in a **`webkit` Playwright project**: the macOS desktop
 is the system WKWebView, whose Tab skips buttons without an explicit `tabindex` (the regression this lane
 exists for). CI installs WebKit with the system libraries it links, not its media plugins (`.github/SPEC.md`);
