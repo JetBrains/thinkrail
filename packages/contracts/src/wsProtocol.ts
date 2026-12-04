@@ -588,6 +588,7 @@ export const WS_METHODS = {
 	fsRename: "fs.rename",
 	fsMove: "fs.move",
 	fsReveal: "fs.reveal",
+	fsOpenExternally: "fs.openExternally",
 	artifactsList: "artifacts.list",
 	artifactsRestore: "artifacts.restore",
 	artifactsDiscard: "artifacts.discard",
@@ -1383,6 +1384,7 @@ export interface WsMethodMap {
 		result: { path: string };
 	};
 	"fs.reveal": { params: { workspaceId: string; path: string }; result: Ack };
+	"fs.openExternally": { params: { workspaceId: string; path: string }; result: Ack };
 	"artifacts.list": { params: { workspaceId: string }; result: WorkspaceArtifactsSnapshot };
 	"artifacts.restore": { params: { workspaceId: string; path: string }; result: Ack };
 	"artifacts.discard": { params: { workspaceId: string; path: string }; result: Ack };

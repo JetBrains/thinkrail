@@ -1374,6 +1374,10 @@ const handlers: WsHandlers = {
 		revealItemInFileManager(resolveWorktreeEntry(p.workspaceId, p.path).abs);
 		return { ok: true };
 	},
+	"fs.openExternally": async (p) => {
+		await openWithDefaultApp(resolveWorktreeEntry(p.workspaceId, p.path).abs);
+		return { ok: true } as const;
+	},
 	"artifacts.list": (p) => {
 		void ensureWatch(p.workspaceId);
 		return listArtifacts(p.workspaceId);

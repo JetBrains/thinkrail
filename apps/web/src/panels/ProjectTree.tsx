@@ -86,6 +86,7 @@ import {
 	selectAutoSettledCounts,
 	selectForegroundNeedsInput,
 	selectProjectIsRunning,
+	selectProjectNeedsAttention,
 	selectRepoProjects,
 	selectSupportsOnboarding,
 	selectSupportsProjectGroupHome,
