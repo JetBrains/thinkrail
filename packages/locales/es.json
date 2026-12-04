@@ -424,6 +424,7 @@
 	"chat.templateEditor.editTitle": "Editar {{name}}",
 	"chat.templateEditor.invalidName": "El nombre no puede estar vacío, empezar por \".\", contener \"/\", \"\\\", \":\" ni un byte nulo, ni ser un nombre de dispositivo de Windows como CON, NUL o COM1.",
 	"chat.templateEditor.name": "Nombre",
+	"chat.templateEditor.nameNotCommand": "Una plantilla que se ejecuta como /nombre necesita un nombre sin espacios, y que no sea compact, name ni model (ThinkRail los ejecuta por sí mismo).",
 	"chat.templateEditor.namePlaceholder": "reunión",
 	"chat.templateEditor.nameTaken": "Ya existe una plantilla llamada {{name}} aquí. Elige otro nombre.",
 	"chat.templateEditor.newTitle": "Nueva plantilla",

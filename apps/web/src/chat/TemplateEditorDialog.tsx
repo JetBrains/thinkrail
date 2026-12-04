@@ -20,6 +20,7 @@ import { assembleTemplate, stripFrontmatter } from "@/prompt";
 import { useAppStore } from "@/store";
 import { errorText, getTransport, wsErrorCode } from "@/transport";
 import { Field, INPUT_CLASS, ScopeOption, TargetPath } from "./editorFields";
+import { isNativeCommandName } from "./nativeCommands";
 import { joinPath } from "./repeatSaves";
 
 export interface TemplateDraft {
@@ -122,6 +123,10 @@ export function TemplateEditorDialog({
 		const finalName = template ? template.name : name.trim();
 		if (!isValidTemplateName(finalName)) {
 			setError(t("chat.templateEditor.invalidName"));
+			return;
+		}
+		if (initial && (/\s/.test(finalName) || isNativeCommandName(finalName))) {
+			setError(t("chat.templateEditor.nameNotCommand"));
 			return;
 		}
 		if (scope === "project" && !workspaceId) {

@@ -2,6 +2,7 @@ import type { AuthoringReload, AuthoringTargets, RepeatPick } from "@thinkrail/c
 import { useT } from "@thinkrail/locales/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { errorText, getTransport } from "@/transport";
+import { isNativeCommandName } from "./nativeCommands";
 import { RepeatHint } from "./RepeatHint";
 import { RuleEditorDialog } from "./RuleEditorDialog";
 import { baseName, savedCommand } from "./repeatSaves";
@@ -13,6 +14,21 @@ import {
 	useRepeatHint,
 	useRepeatHintEnabled,
 } from "./useRepeatHint";
+
+interface SaveOrigin {
+	draft: string;
+	scope: string;
+	location: RepeatHintLocation;
+	variables: readonly string[];
+}
+
+const locationKey = (location: RepeatHintLocation) =>
+	`${location.sessionId ?? ""}|${location.workspaceId ?? ""}|${location.projectId ?? ""}`;
+
+/** Whether typing `head` reaches pi: a name with a space splits, and native commands win. */
+function runsAsTyped(head: string): boolean {
+	return !/\s/.test(head) && !isNativeCommandName(head.slice(1));
+}
 
 /**
  * The repeat hint above a composer and its three save editors. `onUseCommand` puts the saved command
@@ -40,7 +56,7 @@ export function RepeatHintSlot({
 	const [editing, setEditing] = useState<RepeatPick | null>(null);
 	const [targets, setTargets] = useState<AuthoringTargets | null>(null);
 	const [targetsError, setTargetsError] = useState<string | null>(null);
-	const { workspaceId, sessionId, projectId } = location;
+	const { workspaceId, sessionId } = location;
 
 	useEffect(() => {
 		if (editing === null) return;
@@ -82,13 +98,14 @@ export function RepeatHintSlot({
 		[drafts],
 	);
 
-	const latest = useRef({ draft, sent: hint.sent });
+	const scope = locationKey(location);
+	const latest = useRef({ draft, sent: hint.sent, scope });
 	useEffect(() => {
-		latest.current = { draft, sent: hint.sent };
+		latest.current = { draft, sent: hint.sent, scope };
 	});
-	const origin = useRef<string | null>(null);
+	const origin = useRef<SaveOrigin | null>(null);
 	const openEditor = (kind: RepeatPick) => {
-		origin.current = draft;
+		origin.current = { draft, scope, location, variables: match?.variables ?? [] };
 		setEditing(kind);
 	};
 
@@ -100,9 +117,13 @@ export function RepeatHintSlot({
 		name: string,
 		path: string,
 		reload: AuthoringReload,
+		at: RepeatHintLocation,
 	) => {
-		if (sessionId) return reload === "reloaded";
-		if (!projectId) return true;
+		const head = savedCommand(kind, name, []);
+		if (!head || !runsAsTyped(head)) return false;
+		if (at.sessionId) return reload === "reloaded";
+		const projectId = at.projectId;
+		if (!projectId) return false;
 		const runs =
 			kind === "skill"
 				? getTransport()
@@ -115,16 +136,22 @@ export function RepeatHintSlot({
 	};
 
 	const finish = async (kind: RepeatPick, name: string, path: string, reload: AuthoringReload) => {
+		const from = origin.current;
+		if (!from) return;
 		if (refreshes(reload)) onCommandsChanged?.();
-		const command = savedCommand(kind, name, match?.variables ?? []);
+		const command = savedCommand(kind, name, from.variables);
 		const head = savedCommand(kind, name, []);
 		if (!command || !head) return;
-		const runs = await runsSavedFile(kind, name, path, reload);
-		const untouched = latest.current.draft === origin.current && !latest.current.sent;
+		const runs = await runsSavedFile(kind, name, path, reload, from.location);
+		const now = latest.current;
+		const untouched = now.draft === from.draft && now.scope === from.scope && !now.sent;
 		if (runs && untouched) {
 			onUseCommand(command);
 			hint.saved(kind, t("chat.repeatHint.savedInComposer", { command: head }));
-		} else if (!runs && (reload === "unavailable" || !sessionId))
+		} else if (
+			!runs &&
+			(reload === "unavailable" || !from.location.sessionId || !runsAsTyped(head))
+		)
 			hint.saved(kind, t("chat.repeatHint.savedUnavailable", { command: head }));
 		else hint.saved(kind, t("chat.repeatHint.savedNextTime", { command: head }));
 	};

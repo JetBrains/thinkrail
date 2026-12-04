@@ -405,6 +405,7 @@
 	"chat.templateEditor.editTitle": "编辑 {{name}}",
 	"chat.templateEditor.invalidName": "名称不能为空、以 \".\" 开头、包含 \"/\"、\"\\\"、\":\" 或空字符，也不能使用 Windows 保留设备名称（如 CON、NUL、COM1）。",
 	"chat.templateEditor.name": "名称",
+	"chat.templateEditor.nameNotCommand": "以 /名称 运行的模板需要不含空格的名称,且不能是 compact、name 或 model(这些由 ThinkRail 自己处理)。",
 	"chat.templateEditor.namePlaceholder": "standup",
 	"chat.templateEditor.nameTaken": "此处已存在名为 {{name}} 的模板。请换一个名称。",
 	"chat.templateEditor.newTitle": "新建模板",

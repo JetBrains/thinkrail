@@ -417,10 +417,7 @@ export function NewWorkspaceDialog({
 	]);
 
 	const trustSummary = useProjectTrustSummary(selectedProjectId, open && !chat);
-	const repeatLocation = useMemo(
-		() => (chat ? {} : { projectId: selectedProjectId }),
-		[chat, selectedProjectId],
-	);
+	const repeatLocation = useMemo(() => ({ projectId: scopeProjectId }), [scopeProjectId]);
 
 	const {
 		models: allModels,

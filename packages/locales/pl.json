@@ -436,6 +436,7 @@
 	"chat.templateEditor.editTitle": "Edytuj {{name}}",
 	"chat.templateEditor.invalidName": "Nazwa nie może być pusta, zaczynać się od „.” ani zawierać „/”, „\\”, „:” lub bajtu null.",
 	"chat.templateEditor.name": "Nazwa",
+	"chat.templateEditor.nameNotCommand": "Szablon uruchamiany jako /nazwa potrzebuje nazwy bez spacji, innej niż compact, name i model (te ThinkRail obsługuje sam).",
 	"chat.templateEditor.namePlaceholder": "standup",
 	"chat.templateEditor.nameTaken": "Szablon o nazwie {{name}} już tu istnieje. Wybierz inną nazwę.",
 	"chat.templateEditor.newTitle": "Nowy szablon",

@@ -496,6 +496,7 @@
 	"chat.templateEditor.editTitle": "Изменить {{name}}",
 	"chat.templateEditor.invalidName": "Имя не может быть пустым, начинаться с «.», содержать «/», «\\», «:» или нулевой байт, а также совпадать с именем устройства Windows, например CON, NUL или COM1.",
 	"chat.templateEditor.name": "Имя",
+	"chat.templateEditor.nameNotCommand": "Шаблону, который запускается как /имя, нужно имя без пробелов, и не compact, name или model (их ThinkRail выполняет сам).",
 	"chat.templateEditor.namePlaceholder": "standup",
 	"chat.templateEditor.nameTaken": "Шаблон с именем {{name}} здесь уже есть. Выберите другое имя.",
 	"chat.templateEditor.newTitle": "Новый шаблон",

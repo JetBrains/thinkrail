@@ -385,6 +385,7 @@
 	"chat.templateEditor.editTitle": "{{name}} 편집",
 	"chat.templateEditor.invalidName": "이름은 비워 둘 수 없으며, \".\"로 시작하거나 \"/\", \"\\\", \":\" 또는 null 바이트를 포함할 수 없고, CON, NUL, COM1 같은 Windows 장치 이름일 수 없습니다.",
 	"chat.templateEditor.name": "이름",
+	"chat.templateEditor.nameNotCommand": "/이름 으로 실행하는 템플릿에는 공백이 없고 compact, name, model이 아닌 이름이 필요합니다(이들은 ThinkRail이 직접 처리합니다).",
 	"chat.templateEditor.namePlaceholder": "standup",
 	"chat.templateEditor.nameTaken": "{{name}} 이름의 템플릿이 이미 있습니다. 다른 이름을 고르세요.",
 	"chat.templateEditor.newTitle": "새 템플릿",

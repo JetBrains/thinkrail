@@ -486,6 +486,7 @@
 	"chat.templateEditor.editTitle": "Edit {{name}}",
 	"chat.templateEditor.invalidName": "Name can't be empty, start with \".\", contain \"/\", \"\\\", \":\" or a null byte, or be a Windows device name such as CON, NUL or COM1.",
 	"chat.templateEditor.name": "Name",
+	"chat.templateEditor.nameNotCommand": "A template you run as /name needs a name without spaces, and not compact, name or model (ThinkRail runs those itself).",
 	"chat.templateEditor.namePlaceholder": "standup",
 	"chat.templateEditor.nameTaken": "A template named {{name}} already exists here. Pick another name.",
 	"chat.templateEditor.newTitle": "New template",

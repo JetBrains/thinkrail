@@ -154,6 +154,12 @@ test("the same prompt can be saved as a template with the URL as its slot", asyn
 	await expect(page.getByTestId("template-target-path")).toHaveText(
 		join(E2E_PI_AGENT_DIR, "prompts", "review-pr-check.md"),
 	);
+	for (const unrunnable of ["review pr", "compact"]) {
+		await page.getByTestId("template-name-input").fill(unrunnable);
+		await page.getByTestId("template-save").click();
+		await expect(page.getByTestId("template-error")).toContainText("needs a name without spaces");
+	}
+	await expect(dialog).toBeVisible();
 	await page.getByTestId("template-name-input").fill("review-pr");
 	await shot(dialog, SHOTS, "4-template-editor");
 	await page.getByTestId("template-save").click();

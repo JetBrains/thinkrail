@@ -2176,7 +2176,12 @@ it delays or blocks a send, and a first-ever prompt cannot match (the rule needs
   the saved file: in a chat, the host's `reloaded` (it checks the command's file); in New Workspace (no
   session yet), the fresh `skill.list` / `template.list` of the project names the saved path. And only
   when the draft is still the one the editor opened on and was not sent: a save answering after the user
-  moved on never replaces a newer draft. `unavailable` keeps the draft and says another file wins or
+  moved on never replaces a newer draft. The editor opening snapshots the draft, the location and the
+  variables, and the answer is judged against that snapshot, never against a later render. A command
+  typed with a space in its name, or named like a native command (`compact`, `name`, `model`), never
+  reaches pi, so a hint-made template refuses such names up front and none of them replaces a draft.
+  Without a session or a project to check against, nothing replaces the draft; the New workspace
+  dialog checks against its scope project (the Chats container in chat mode). `unavailable` keeps the draft and says another file wins or
   the project is untrusted. After the send, or when the reload was
   deferred, the composer is untouched and the confirmation names the command for next time. A rule never
   changes the draft.

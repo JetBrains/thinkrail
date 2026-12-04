@@ -394,6 +394,7 @@
 	"chat.templateEditor.editTitle": "編輯 {{name}}",
 	"chat.templateEditor.invalidName": "名稱不得留空、以 \".\" 開頭，或包含 \"/\"、\"\\\"、\":\" 或空值位元組。",
 	"chat.templateEditor.name": "名稱",
+	"chat.templateEditor.nameNotCommand": "以 /名稱 執行的範本需要不含空格的名稱,且不能是 compact、name 或 model(這些由 ThinkRail 自己處理)。",
 	"chat.templateEditor.namePlaceholder": "standup",
 	"chat.templateEditor.nameTaken": "此處已有名為 {{name}} 的範本。請換一個名稱。",
 	"chat.templateEditor.newTitle": "新增範本",
