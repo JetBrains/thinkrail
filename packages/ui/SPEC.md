@@ -215,7 +215,8 @@ moved here from the app when the resource renderers became a package, because bo
 `aria-expanded` on folders, `aria-current` on the active row, a folder its own toggle and a file opened kept),
 `diff-stat-badge` (`DiffStatBadge`, the `+N −M` line counts) and `folder-chains` (`startFolderChain` /
 `extendFolderChain` / `resolveFolderChain`, pure: a run of single-directory children shown as one
-slash-joined row) moved here from `apps/web/src/panels` with the session-insights heat tree, their second
+slash-joined row, plus `folderRevealPaths` / `listingMissesReveal` / `folderRevealMissed`, which tell a
+reveal target's row, or a listing that cannot contain it, from a chain) moved here from `apps/web/src/panels` with the session-insights heat tree, their second
 consumer; the app's Files, Changes, Plan and Artifacts trees keep using them and `ChangesTree` itself stays
 app-local (it reaches the store). `tree-item` is the item half of the app's keyboard tree model
 (`useTreeItem(id, { level, label, expanded?, selected?, toggles?, openKept? })`: the `treeitem` role,

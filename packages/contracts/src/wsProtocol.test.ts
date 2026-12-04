@@ -63,6 +63,8 @@ import {
 	JBCENTRAL_QUOTA_PROTOCOL_VERSION,
 	KEYBINDINGS_PROTOCOL_VERSION,
 	LOCALES_PROTOCOL_VERSION,
+	MAX_TERMINAL_PATH_CANDIDATES,
+	MAX_TERMINAL_PATH_LENGTH,
 	MCP_PROTOCOL_VERSION,
 	MCP_TOOL_GRANTS_PROTOCOL_VERSION,
 	MCP_USER_SERVERS_PROTOCOL_VERSION,
@@ -104,6 +106,7 @@ import {
 	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
 	SUBAGENT_SETTINGS_PROTOCOL_VERSION,
 	SURVEY_TRANSLATIONS_PROTOCOL_VERSION,
+	TERMINAL_LINKS_PROTOCOL_VERSION,
 	TEXT_SEARCH_PROTOCOL_VERSION,
 	THEME_SYSTEM_PROTOCOL_VERSION,
 	TODO_REVIEW_FIX_CUSTOM_TYPE,
@@ -331,6 +334,14 @@ test("Files tree copy and delete are pinned to v118", () => {
 	expect(WS_METHODS.fsDelete).toBe("fs.delete");
 });
 
+test("terminal path links are pinned to v142", () => {
+	expect(TERMINAL_LINKS_PROTOCOL_VERSION).toBe(142);
+	expect(PROTOCOL_VERSION).toBe(142);
+	expect(WS_METHODS.terminalResolvePaths).toBe("terminal.resolvePaths");
+	expect(MAX_TERMINAL_PATH_CANDIDATES).toBe(64);
+	expect(MAX_TERMINAL_PATH_LENGTH).toBe(4096);
+});
+
 test("chat file attachments are pinned to v129", () => {
 	expect(CHAT_ATTACHMENTS_PROTOCOL_VERSION).toBe(129);
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(CHAT_ATTACHMENTS_PROTOCOL_VERSION);
@@ -457,7 +468,7 @@ test("opening a worktree file in its default application is pinned to v140", () 
 });
 
 test("the repeat hint is pinned to v141", () => {
-	expect(PROTOCOL_VERSION).toBe(141);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(141);
 	expect(REPEAT_HINT_PROTOCOL_VERSION).toBe(141);
 	expect(WS_METHODS.historyRepeat).toBe("history.repeat");
 	expect(WS_METHODS.skillCreate).toBe("skill.create");

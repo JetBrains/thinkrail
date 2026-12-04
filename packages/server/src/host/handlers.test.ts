@@ -59,7 +59,7 @@ import {
 import { defaultSessionDirFor, writeFixtureSession } from "../history/testFixtures";
 import { addComment, getReviewSnapshot } from "../reviews";
 import { getConfig, resetConfigCache, setSettingsPublisher, updateConfig } from "../settings";
-import { listTerminals } from "../terminal";
+import { listTerminals, resetTerminalState } from "../terminal";
 import { todoReviewRecord } from "../todos";
 import { setTrashImplementationForTests } from "../trash";
 import { setWatchPublisher, stopAllWatches } from "../watch";
@@ -177,6 +177,91 @@ test("every contract method has a registered handler", () => {
 	const unregistered = Object.values(WS_METHODS).filter((m) => requestMethodDiagnostic(m) !== m);
 	expect(unregistered).toEqual([]);
 });
+
+test.skipIf(process.platform === "win32")(
+	"terminal.resolvePaths names only existing entries the terminal's workspace owns",
+	async () => {
+		const shellEnv = [
+			"HOME",
+			"ZDOTDIR",
+			"XDG_CONFIG_HOME",
+			"XDG_DATA_HOME",
+			"HISTFILE",
+			"HISTSIZE",
+		];
+		const savedShellEnv = shellEnv.map((name) => [name, process.env[name]] as const);
+		Object.assign(process.env, {
+			HOME: dataDir,
+			ZDOTDIR: dataDir,
+			XDG_CONFIG_HOME: dataDir,
+			XDG_DATA_HOME: dataDir,
+			HISTFILE: join(dataDir, ".test_history"),
+			HISTSIZE: "0",
+		});
+		writeFileSync(join(dataDir, ".zshenv"), "");
+		mkdirSync(join(repo, "src"));
+		writeFileSync(join(repo, "src", "a.ts"), "export {};\n");
+		writeFileSync(join(dataDir, "secret.txt"), "secret\n");
+		writeFileSync(
+			join(dataDir, "workspaces.json"),
+			JSON.stringify([{ id: "w1", projectId: "p1", name: "w1", worktreePath: repo, createdAt: 1 }]),
+		);
+		try {
+			const { id } = (await handleRequest(
+				"terminal.attach",
+				{ workspaceId: "w1", tabKey: "links" },
+				CTX,
+			)) as { id: string };
+			expect(
+				await handleRequest(
+					"terminal.resolvePaths",
+					{
+						id,
+						candidates: [
+							"src/a.ts",
+							"./src",
+							"../secret.txt",
+							join(dataDir, "secret.txt"),
+							"nope.ts",
+						],
+					},
+					CTX,
+				),
+			).toEqual({
+				targets: [
+					{ kind: "file", relPath: "src/a.ts" },
+					{ kind: "dir", relPath: "src" },
+					{ kind: null, relPath: null },
+					{ kind: null, relPath: null },
+					{ kind: null, relPath: null },
+				],
+			});
+			await expect(
+				handleRequest(
+					"terminal.resolvePaths",
+					{ id: "never-attached", candidates: ["src/a.ts"] },
+					CTX,
+				),
+			).rejects.toThrow("Unknown terminal");
+			await expect(
+				handleRequest(
+					"terminal.resolvePaths",
+					{ id, candidates: ["src/a.ts"] },
+					{ clientKey: "another-client" },
+				),
+			).rejects.toThrow("Unknown terminal");
+			await expect(
+				handleRequest("terminal.resolvePaths", { id, candidates: [""] }, CTX),
+			).rejects.toThrow("Invalid path candidates");
+		} finally {
+			resetTerminalState();
+			for (const [name, value] of savedShellEnv) {
+				if (value === undefined) delete process.env[name];
+				else process.env[name] = value;
+			}
+		}
+	},
+);
 
 test("file mutation handlers invalidate watcher-ignored paths after success", async () => {
 	const directory = join(repo, "node_modules", "demo");

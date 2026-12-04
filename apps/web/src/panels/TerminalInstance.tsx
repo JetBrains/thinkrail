@@ -25,6 +25,7 @@ import { stripAnsiDim, terminalContrastFloor } from "./terminalContrast";
 import { createTerminalCopyOnSelect } from "./terminalCopyOnSelect";
 import { createTerminalImeBridge } from "./terminalImeBridge";
 import { terminalKeyDecision } from "./terminalKeys";
+import { openTerminalLink, resolveTerminalPaths } from "./terminalLinkActions";
 import { createTerminalLinkProvider } from "./terminalLinks";
 import { createTerminalPrebindBuffer } from "./terminalPrebindBuffer";
 
@@ -193,10 +194,9 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 		window.addEventListener("blur", selectionCopy.cancel);
 		const opensLink = (event: MouseEvent) =>
 			event.button === 0 && hasPlatformModifier(event) && !term.hasSelection();
-		const openLink = (url: string) => window.open(url, "_blank", "noopener,noreferrer");
 		term.options.linkHandler = {
 			activate: (event, url) => {
-				if (opensLink(event)) openLink(url);
+				if (opensLink(event)) openTerminalLink(workspaceId, { kind: "url", url });
 			},
 			hover: (_event, url) => showLinkHint(term.element, true, url),
 			leave: () => showLinkHint(term.element, false),
@@ -204,7 +204,8 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 		const linkProvider = term.registerLinkProvider(
 			createTerminalLinkProvider({
 				buffer: () => term.buffer.active,
-				open: openLink,
+				resolve: (candidates) => resolveTerminalPaths(serverIdRef.current, candidates),
+				open: (target) => openTerminalLink(workspaceId, target),
 				isActivation: opensLink,
 				showHint: (visible) => showLinkHint(term.element, visible),
 			}),
