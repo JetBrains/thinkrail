@@ -36,6 +36,7 @@ export {
 	type BundledExtensions,
 	bumpPackageSwitchGeneration,
 	HOST_INLINE_FACTORIES,
+	invalidateSkillCommandCache,
 	listProjectAliasSkillNames,
 	listSkillCatalog,
 	listSkillCommands,

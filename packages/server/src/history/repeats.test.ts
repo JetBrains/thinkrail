@@ -267,3 +267,22 @@ describe("drafts keep code verbatim", () => {
 		);
 	});
 });
+
+describe("drafts keep code byte for byte and never mangle pi syntax", () => {
+	test("indentation inside a fenced block survives in the skill body", () => {
+		const script = "```python\nfor row in rows:\n    if row:\n        print(row)\n```";
+		const text = `Run this check on every file in the change and report each failure.\n${script}\nhttps://x.dev/pull/3`;
+		const drafts = draftsOf(text, instructionOf(text));
+		expect(drafts.skillBody).toContain(script);
+	});
+
+	test("a prompt that already holds pi argument syntax offers no template", () => {
+		const text =
+			'Review the shell snippet printf "%s\\n" "$1" for quoting bugs and suggest a safer version. https://x.dev/pull/4';
+		const instruction = instructionOf(text);
+		const drafts = draftsOf(text, instruction);
+		expect(drafts.templateBody).toBeNull();
+		expect(pickOf(text, instruction)).toBe("skill");
+		expect(drafts.skillBody).toContain('"$1"');
+	});
+});

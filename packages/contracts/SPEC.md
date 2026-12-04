@@ -229,7 +229,8 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   **`RepeatMatch`** carries `fingerprint` (an opaque hash, never text), `sessions` (other sessions),
   `since` (ms), `pick` (**`RepeatPick`**: `skill` | `template` | `rule`), `variables` (the draft's
   variable parts, in order — the saved command's arguments) and **`RepeatDrafts`** (`name`,
-  `description`, `skillBody`, `templateBody`, `argumentHint`, `rule`).
+  `description`, `skillBody`, `templateBody` — `null` when the text already holds pi argument syntax —,
+  `argumentHint`, `rule`).
 - **`authoring.targets({ workspaceId? })` → `AuthoringTargets`** — absolute skill roots
   (`personal`, `project?`), template dirs (`global`, `project?`) and rule files (**`RuleTarget`**: `path`,
   `exists`, `tail` — the last lines, for the append preview; `path` is the context file pi actually

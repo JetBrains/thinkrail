@@ -2150,7 +2150,8 @@ it delays or blocks a send, and a first-ever prompt cannot match (the rule needs
   (`mayRepeat`: not a `/command`, six letter-words once slash-bearing tokens such as URLs and paths are
   removed — a cheap filter, the host's rule decides) is sent to `history.repeat`; only the newest answer
   counts; an answer flagged `indexing` (the history index was still building) is retried every second,
-  up to 20 times, for the same draft. A match stays after its own text is sent (`lastSent`, same normalized text) and goes on act, ✕,
+  up to 20 times, for the same draft — and for a sent text, until a later send, a location change,
+  disabling or unmount makes it obsolete. A match stays after its own text is sent (`lastSent`, same normalized text) and goes on act, ✕,
   or the next send; a draft that stops matching drops a draft-time match, not a sent one. A send also
   checks its own text, so a paste sent before the pause still gets the hint once. The send effect runs
   before the draft effect: the composer clears the draft in the same render as the send, and is keyed
@@ -2176,12 +2177,17 @@ it delays or blocks a send, and a first-ever prompt cannot match (the rule needs
   the saved file: in a chat, the host's `reloaded` (it checks the command's file); in New Workspace (no
   session yet), the fresh `skill.list` / `template.list` of the project names the saved path. And only
   when the draft is still the one the editor opened on and was not sent: a save answering after the user
-  moved on never replaces a newer draft. The editor opening snapshots the draft, the location and the
-  variables, and the answer is judged against that snapshot, never against a later render. A command
+  moved on never replaces a newer draft. The editor opening snapshots the draft, the location (with
+  New Workspace's selected base ref), the send count and the variables into state, and each save's
+  callback keeps its own snapshot, so opening another editor never changes an earlier save's origin; a
+  save answering after its dialog was reopened neither closes nor edits the newer opening
+  (`useOpenings`). A command
   typed with a space in its name, or named like a native command (`compact`, `name`, `model`), never
   reaches pi, so a hint-made template refuses such names up front and none of them replaces a draft.
   Without a session or a project to check against, nothing replaces the draft; the New workspace
-  dialog checks against its scope project (the Chats container in chat mode). `unavailable` keeps the draft and says another file wins or
+  dialog checks against its scope project (the Chats container in chat mode) at the selected base ref.
+  A text that already holds pi argument syntax has no template draft (`templateBody: null`), so the
+  strip offers only skill and rule for it. `unavailable` keeps the draft and says another file wins or
   the project is untrusted. After the send, or when the reload was
   deferred, the composer is untouched and the confirmation names the command for next time. A rule never
   changes the draft.

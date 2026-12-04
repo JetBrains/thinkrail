@@ -16,7 +16,7 @@ import {
 import { Textarea } from "@thinkrail/ui/textarea";
 import { useEffect, useState } from "react";
 import { errorText, getTransport } from "@/transport";
-import { Field, ScopeOption, TargetPath } from "./editorFields";
+import { Field, ScopeOption, TargetPath, useOpenings } from "./editorFields";
 
 export interface SavedRule {
 	path: string;
@@ -52,6 +52,7 @@ export function RuleEditorDialog({
 	const [text, setText] = useState("");
 	const [error, setError] = useState<string | null>(null);
 	const [saving, setSaving] = useState(false);
+	const openings = useOpenings(open);
 	const [scopeChosen, setScopeChosen] = useState(false);
 	const hasProject = targets?.project !== undefined;
 
@@ -78,6 +79,8 @@ export function RuleEditorDialog({
 		if (saving || !text.trim()) return;
 		setSaving(true);
 		setError(null);
+		const opening = openings.current;
+		const current = () => opening === openings.current;
 		await getTransport()
 			.request("rule.append", {
 				...(workspaceId ? { workspaceId } : {}),
@@ -86,11 +89,15 @@ export function RuleEditorDialog({
 				text,
 			})
 			.then((saved) => {
-				onOpenChange(false);
+				if (current()) onOpenChange(false);
 				onSaved(saved);
 			})
-			.catch((err: unknown) => setError(errorText(err)))
-			.finally(() => setSaving(false));
+			.catch((err: unknown) => {
+				if (current()) setError(errorText(err));
+			})
+			.finally(() => {
+				if (current()) setSaving(false);
+			});
 	};
 
 	return (

@@ -8,7 +8,7 @@ import type {
 	RepeatMatch,
 } from "@thinkrail/contracts";
 import { REPEAT_HINT_ACTIONS } from "@thinkrail/contracts";
-import { getSessionCommands, requestSessionReload } from "../agent";
+import { getSessionCommands, invalidateSkillCommandCache, requestSessionReload } from "../agent";
 import { appendRule, coveredSkillBodies, createSkill, ruleTargets, skillRoots } from "../authoring";
 import {
 	findRepeat,
@@ -138,6 +138,7 @@ export async function createSkillFor(input: {
 		content: input.content,
 		...(input.cwd ? { cwd: input.cwd } : {}),
 	});
+	invalidateSkillCommandCache();
 	return {
 		path,
 		reload: await reloadAfterSave(input.sessionId, { command: `skill:${input.name}`, path }),

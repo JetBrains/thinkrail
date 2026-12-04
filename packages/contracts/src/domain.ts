@@ -2460,7 +2460,8 @@ export interface RepeatDrafts {
 	name: string;
 	description: string;
 	skillBody: string;
-	templateBody: string;
+	/** `null` when the text already holds pi argument syntax (`$1`, `$@`, `${…}`) a template would expand. */
+	templateBody: string | null;
 	argumentHint: string;
 	rule: string;
 }

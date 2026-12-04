@@ -125,7 +125,7 @@ test("a repeated PR-review prompt becomes a skill and the composer gets its comm
 
 	const file = join(E2E_HOME_DIR, ".agents", "skills", "reviewing-a-pr", "SKILL.md");
 	expect(readFileSync(file, "utf8")).toBe(
-		`---\nname: reviewing-a-pr\ndescription: "We need to review carefully PR."\n---\n\n${PR_REVIEW}\n\nApply this to the <url> given after the command.\n`,
+		`---\nname: "reviewing-a-pr"\ndescription: "We need to review carefully PR."\n---\n\n${PR_REVIEW}\n\nApply this to the <url> given after the command.\n`,
 	);
 	const saved = page.getByTestId("repeat-hint-saved");
 	await expect(saved).toBeVisible();
@@ -312,7 +312,7 @@ test("a project skill the untrusted project would not load keeps the draft and s
 	await expect(input).toHaveValue(draft);
 });
 
-test("a save that answers after the user moved on never replaces the newer draft", async ({
+test("a save that answers after the user moved on, even into another editor, never replaces the newer draft", async ({
 	page,
 }) => {
 	let release: (() => void) | null = null;
@@ -343,12 +343,16 @@ test("a save that answers after the user moved on never replaces the newer draft
 	await expect.poll(() => release !== null).toBe(true);
 	await page.keyboard.press("Escape");
 	await expect(page.getByTestId("skill-editor-dialog")).toBeHidden();
-	await input.fill("a newer message the user is writing");
+	const newer = `${PR_REVIEW} https://github.com/acme/app/pull/700`;
+	await input.fill(newer);
+	await page.getByTestId("repeat-hint-skill").click();
+	await expect(page.getByTestId("skill-editor-dialog")).toBeVisible();
 	(release as (() => void) | null)?.();
 	await expect(page.getByTestId("repeat-hint-saved")).toContainText(
 		"Use /skill:review-pr-check next time",
 	);
-	await expect(input).toHaveValue("a newer message the user is writing");
+	await page.getByTestId("skill-cancel").click();
+	await expect(input).toHaveValue(newer);
 });
 
 test("rule edits made before the targets arrive survive their arrival", async ({ page }) => {

@@ -202,3 +202,12 @@ describe("coveredSkillBodies", () => {
 		expect(coveredSkillBodies(undefined, roots())).toHaveLength(2);
 	});
 });
+
+test("a quoted name that YAML would read as a boolean, null or number still saves", () => {
+	for (const name of ["true", "null", "123"]) {
+		const content = `---\nname: ${JSON.stringify(name)}\ndescription: "d"\n---\n\nbody\n`;
+		expect(createSkill({ scope: "personal", name, content }, roots())).toBe(
+			join(home, ".agents", "skills", name, "SKILL.md"),
+		);
+	}
+});

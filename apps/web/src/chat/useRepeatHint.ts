@@ -20,6 +20,8 @@ export interface RepeatHintLocation {
 	sessionId?: string;
 	workspaceId?: string;
 	projectId?: string;
+	/** The base a pre-session save is checked against (New Workspace's selected branch). */
+	baseRef?: string;
 }
 
 export interface SentPrompt {
@@ -113,21 +115,37 @@ export function useRepeatHint({
 				: null,
 		);
 		if (!enabled || !mayRepeat(text)) return;
-		wire
-			.check({
-				text,
-				...(sessionId ? { sessionId } : {}),
-				...(workspaceId ? { workspaceId } : projectId ? { projectId } : {}),
-			})
-			.then(({ match }) => {
-				if (request !== sentRequest.current) return;
-				if (!match || dismissedBy.get(key)?.has(match.fingerprint)) return;
-				setShown((previous) =>
-					previous && !previous.sent ? previous : { match, text, sent: true },
-				);
-			})
-			.catch(() => {});
+		const check = (retries: number) => {
+			wire
+				.check({
+					text,
+					...(sessionId ? { sessionId } : {}),
+					...(workspaceId ? { workspaceId } : projectId ? { projectId } : {}),
+				})
+				.then(({ match, indexing }) => {
+					if (request !== sentRequest.current) return;
+					if (!match) {
+						if (indexing && retries > 0)
+							setTimeout(() => {
+								if (request === sentRequest.current) check(retries - 1);
+							}, REPEAT_INDEXING_RETRY_MS);
+						return;
+					}
+					if (dismissedBy.get(key)?.has(match.fingerprint)) return;
+					setShown((previous) =>
+						previous && !previous.sent ? previous : { match, text, sent: true },
+					);
+				})
+				.catch(() => {});
+		};
+		check(REPEAT_INDEXING_RETRIES);
 	});
+	useEffect(
+		() => () => {
+			sentRequest.current += 1;
+		},
+		[key],
+	);
 
 	// Must run before the draft effect: a send clears the draft in the same render.
 	const sentSeq = lastSent?.seq;

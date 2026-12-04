@@ -188,24 +188,56 @@ function sentencesOf(text: string): string[] {
 		.filter((sentence) => wordsOf(sentence).length >= 3);
 }
 
-/** Variable spans of the prose only: code and tagged blocks stay verbatim in authored text. */
+interface Range {
+	start: number;
+	end: number;
+}
+
+/** Code and tagged blocks, merged and in order: authored text keeps them byte for byte. */
+function blockRanges(text: string): Range[] {
+	const ranges = [...text.matchAll(BLOCKS), ...text.matchAll(INLINE_CODE)]
+		.map((match) => ({ start: match.index ?? 0, end: (match.index ?? 0) + match[0].length }))
+		.sort((a, b) => a.start - b.start);
+	const merged: Range[] = [];
+	for (const range of ranges) {
+		const last = merged.at(-1);
+		if (last && range.start < last.end) last.end = Math.max(last.end, range.end);
+		else merged.push({ ...range });
+	}
+	return merged;
+}
+
 function proseSpans(text: string): Span[] {
-	const blocks = [...text.matchAll(BLOCKS), ...text.matchAll(INLINE_CODE)].map((match) => ({
-		start: match.index ?? 0,
-		end: (match.index ?? 0) + match[0].length,
-	}));
+	const blocks = blockRanges(text);
 	return variableSpans(text).filter(
 		(span) => !blocks.some((block) => span.start < block.end && block.start < span.end),
 	);
 }
 
-function withoutVariables(text: string): string {
-	return maskSpans(text, proseSpans(text))
+function tidyProse(text: string): string {
+	return text
 		.replace(/[ \t]+([.,;:!?])/g, "$1")
 		.replace(/[ \t]{2,}/g, " ")
-		.replace(/[ \t]+$/gm, "")
-		.trim();
+		.replace(/[ \t]+(?=\n)/g, "");
 }
+
+function withoutVariables(text: string): string {
+	const spans = proseSpans(text);
+	let out = "";
+	let at = 0;
+	for (const block of [...blockRanges(text), { start: text.length, end: text.length }]) {
+		const inside = spans
+			.filter((span) => span.start >= at && span.end <= block.start)
+			.map((span) => ({ ...span, start: span.start - at, end: span.end - at }));
+		out += tidyProse(maskSpans(text.slice(at, block.start), inside));
+		out += text.slice(block.start, block.end);
+		at = block.end;
+	}
+	return out.trim();
+}
+
+/** pi's own argument syntax, which a template would expand: such text cannot be saved losslessly. */
+const PI_PLACEHOLDER = /\$(?:\d|@|ARGUMENTS|\{)/;
 
 export function pickOf(text: string, instruction: Instruction): RepeatPick {
 	const plain = withoutVariables(text);
@@ -215,7 +247,8 @@ export function pickOf(text: string, instruction: Instruction): RepeatPick {
 		listItems >= 2 ||
 		sentencesOf(plain).length >= 2 ||
 		instruction.words.length >= PROCEDURE_WORDS ||
-		STEP_WORDING.test(plain)
+		STEP_WORDING.test(plain) ||
+		PI_PLACEHOLDER.test(text)
 	)
 		return "skill";
 	return "template";
@@ -264,7 +297,7 @@ export function draftsOf(text: string, instruction: Instruction): RepeatDrafts {
 		name: nameOf(instruction.words),
 		description,
 		skillBody,
-		templateBody: templateBodyOf(text, instruction.variables),
+		templateBody: PI_PLACEHOLDER.test(text) ? null : templateBodyOf(text, instruction.variables),
 		argumentHint,
 		rule: plain.replace(/\s+/g, " ").trim(),
 	};

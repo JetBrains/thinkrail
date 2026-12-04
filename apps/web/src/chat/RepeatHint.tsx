@@ -23,8 +23,10 @@ const PITCH: Record<RepeatPick, MessageKey> = {
 	rule: "chat.repeatHint.pitchRule",
 };
 
-export function repeatActions(pick: RepeatPick): RepeatPick[] {
-	return [pick, ...ORDER.filter((kind) => kind !== pick)];
+export function repeatActions(pick: RepeatPick, template = true): RepeatPick[] {
+	return [pick, ...ORDER.filter((kind) => kind !== pick)].filter(
+		(kind) => template || kind !== "template",
+	);
 }
 
 export type RepeatHintView =
@@ -95,7 +97,7 @@ export function RepeatHint({
 					<span className="text-text-muted">{t(PITCH[match.pick])}</span>
 				</p>
 				<div className="flex flex-wrap items-center gap-8">
-					{repeatActions(match.pick).map((kind, index) => (
+					{repeatActions(match.pick, match.drafts.templateBody !== null).map((kind, index) => (
 						<Button
 							key={kind}
 							variant={index === 0 ? "primary" : "outline"}

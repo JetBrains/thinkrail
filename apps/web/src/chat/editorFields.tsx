@@ -1,5 +1,5 @@
 import { cn } from "@thinkrail/ui/utils";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 
 export const INPUT_CLASS =
 	"w-full rounded-sm border border-control-border-default bg-control-bg px-12 py-8 tr-text-ui text-text-default transition-colors placeholder:text-text-muted focus-visible:focus-ring focus-visible:border-control-border-active disabled:bg-control-disabled-bg disabled:text-control-disabled-text";
@@ -67,4 +67,13 @@ export function ScopeOption({
 			{label}
 		</button>
 	);
+}
+
+/** Counts openings, so a save answering after its dialog was reopened leaves the new opening alone. */
+export function useOpenings(open: boolean) {
+	const openings = useRef(0);
+	useEffect(() => {
+		if (open) openings.current += 1;
+	}, [open]);
+	return openings;
 }

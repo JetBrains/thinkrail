@@ -59,6 +59,7 @@ test("the saved confirmation replaces the strip", () => {
 test("actions put the pick first and keep the rest in a fixed order", () => {
 	expect(repeatActions("rule")).toEqual(["rule", "skill", "template"]);
 	expect(repeatActions("template")).toEqual(["template", "skill", "rule"]);
+	expect(repeatActions("skill", false)).toEqual(["skill", "rule"]);
 });
 
 test("the saved command keeps the draft's variable parts as arguments", () => {
@@ -70,9 +71,9 @@ test("the saved command keeps the draft's variable parts as arguments", () => {
 	expect(savedCommand("rule", "x", ["y"])).toBeNull();
 });
 
-test("a skill file carries pi's frontmatter with a quoted description", () => {
+test("a skill file carries pi's frontmatter with a quoted name and description", () => {
 	expect(assembleSkill("review-pr", ' Review: "a" PR ', "Steps.\n")).toBe(
-		'---\nname: review-pr\ndescription: "Review: \\"a\\" PR"\n---\n\nSteps.\n',
+		'---\nname: "review-pr"\ndescription: "Review: \\"a\\" PR"\n---\n\nSteps.\n',
 	);
 });
 

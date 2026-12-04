@@ -2,7 +2,7 @@ import type { RepeatPick } from "@thinkrail/contracts";
 
 /** A SKILL.md: pi's frontmatter (`name`, `description`, JSON-quoted — always valid YAML) and the body. */
 export function assembleSkill(name: string, description: string, body: string): string {
-	return `---\nname: ${name}\ndescription: ${JSON.stringify(description.trim())}\n---\n\n${body.trim()}\n`;
+	return `---\nname: ${JSON.stringify(name)}\ndescription: ${JSON.stringify(description.trim())}\n---\n\n${body.trim()}\n`;
 }
 
 /** The command a saved skill or template runs as, with the draft's variable parts as its arguments. */

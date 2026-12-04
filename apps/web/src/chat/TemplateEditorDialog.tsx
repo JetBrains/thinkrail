@@ -19,7 +19,7 @@ import { useEffect, useState } from "react";
 import { assembleTemplate, stripFrontmatter } from "@/prompt";
 import { useAppStore } from "@/store";
 import { errorText, getTransport, wsErrorCode } from "@/transport";
-import { Field, INPUT_CLASS, ScopeOption, TargetPath } from "./editorFields";
+import { Field, INPUT_CLASS, ScopeOption, TargetPath, useOpenings } from "./editorFields";
 import { isNativeCommandName } from "./nativeCommands";
 import { joinPath } from "./repeatSaves";
 
@@ -71,6 +71,7 @@ export function TemplateEditorDialog({
 	const [body, setBody] = useState("");
 	const [error, setError] = useState<string | null>(null);
 	const [saving, setSaving] = useState(false);
+	const openings = useOpenings(open);
 
 	const editing = template != null;
 	const targetDir = scope === "project" ? targetDirs?.project : targetDirs?.global;
@@ -135,6 +136,8 @@ export function TemplateEditorDialog({
 		}
 		setSaving(true);
 		setError(null);
+		const opening = openings.current;
+		const current = () => opening === openings.current;
 		const persist = async () => {
 			const saved = await getTransport().request("template.save", {
 				...(workspaceId ? { workspaceId } : {}),
@@ -145,18 +148,21 @@ export function TemplateEditorDialog({
 				...(initial ? { create: true } : {}),
 			});
 			useAppStore.getState().bumpTemplatesVersion();
-			onOpenChange(false);
+			if (current()) onOpenChange(false);
 			onSaved?.({ name: finalName, scope, path: saved.filePath, reload: saved.reload ?? "none" });
 		};
 		await persist()
-			.catch((err: unknown) =>
+			.catch((err: unknown) => {
+				if (!current()) return;
 				setError(
 					wsErrorCode(err) === "TEMPLATE_EXISTS"
 						? t("chat.templateEditor.nameTaken", { name: finalName })
 						: errorText(err),
-				),
-			)
-			.finally(() => setSaving(false));
+				);
+			})
+			.finally(() => {
+				if (current()) setSaving(false);
+			});
 	};
 
 	return (

@@ -18,12 +18,16 @@ import {
 interface SaveOrigin {
 	draft: string;
 	scope: string;
+	sentSeq: number | undefined;
+	sent: boolean;
 	location: RepeatHintLocation;
 	variables: readonly string[];
 }
 
 const locationKey = (location: RepeatHintLocation) =>
-	`${location.sessionId ?? ""}|${location.workspaceId ?? ""}|${location.projectId ?? ""}`;
+	[location.sessionId, location.workspaceId, location.projectId, location.baseRef]
+		.map((part) => part ?? "")
+		.join("|");
 
 /** Whether typing `head` reaches pi: a name with a space splits, and native commands win. */
 function runsAsTyped(head: string): boolean {
@@ -87,7 +91,7 @@ export function RepeatHintSlot({
 	);
 	const templateDraft = useMemo(
 		() =>
-			drafts
+			drafts && drafts.templateBody !== null
 				? {
 						name: drafts.name,
 						description: drafts.description,
@@ -99,13 +103,21 @@ export function RepeatHintSlot({
 	);
 
 	const scope = locationKey(location);
-	const latest = useRef({ draft, sent: hint.sent, scope });
+	const sentSeq = lastSent?.seq;
+	const latest = useRef({ draft, scope, sentSeq });
 	useEffect(() => {
-		latest.current = { draft, sent: hint.sent, scope };
+		latest.current = { draft, scope, sentSeq };
 	});
-	const origin = useRef<SaveOrigin | null>(null);
+	const [origin, setOrigin] = useState<SaveOrigin | null>(null);
 	const openEditor = (kind: RepeatPick) => {
-		origin.current = { draft, scope, location, variables: match?.variables ?? [] };
+		setOrigin({
+			draft,
+			scope,
+			sentSeq,
+			sent: hint.sent,
+			location,
+			variables: match?.variables ?? [],
+		});
 		setEditing(kind);
 	};
 
@@ -124,27 +136,36 @@ export function RepeatHintSlot({
 		if (at.sessionId) return reload === "reloaded";
 		const projectId = at.projectId;
 		if (!projectId) return false;
+		const where = { projectId, ...(at.baseRef ? { baseRef: at.baseRef } : {}) };
 		const runs =
 			kind === "skill"
 				? getTransport()
-						.request("skill.list", { projectId })
+						.request("skill.list", where)
 						.then((commands) => commands.find((c) => c.name === `skill:${name}`)?.sourceInfo.path)
 				: getTransport()
-						.request("template.list", { projectId })
+						.request("template.list", where)
 						.then(({ templates }) => templates.find((info) => info.name === name)?.filePath);
 		return runs.then((found) => found === path).catch(() => false);
 	};
 
-	const finish = async (kind: RepeatPick, name: string, path: string, reload: AuthoringReload) => {
-		const from = origin.current;
-		if (!from) return;
+	const finish = async (
+		from: SaveOrigin,
+		kind: RepeatPick,
+		name: string,
+		path: string,
+		reload: AuthoringReload,
+	) => {
 		if (refreshes(reload)) onCommandsChanged?.();
 		const command = savedCommand(kind, name, from.variables);
 		const head = savedCommand(kind, name, []);
 		if (!command || !head) return;
 		const runs = await runsSavedFile(kind, name, path, reload, from.location);
 		const now = latest.current;
-		const untouched = now.draft === from.draft && now.scope === from.scope && !now.sent;
+		const untouched =
+			!from.sent &&
+			now.draft === from.draft &&
+			now.scope === from.scope &&
+			now.sentSeq === from.sentSeq;
 		if (runs && untouched) {
 			onUseCommand(command);
 			hint.saved(kind, t("chat.repeatHint.savedInComposer", { command: head }));
@@ -174,7 +195,9 @@ export function RepeatHintSlot({
 				loadError={targetsError}
 				{...(workspaceId ? { workspaceId } : {})}
 				{...(sessionId ? { sessionId } : {})}
-				onSaved={(saved) => void finish("skill", saved.name, saved.path, saved.reload)}
+				onSaved={(saved) => {
+					if (origin) void finish(origin, "skill", saved.name, saved.path, saved.reload);
+				}}
 			/>
 			<TemplateEditorDialog
 				open={editing === "template"}
@@ -183,7 +206,9 @@ export function RepeatHintSlot({
 				{...(templateDraft ? { initial: templateDraft } : {})}
 				{...(sessionId ? { sessionId } : {})}
 				{...(targets ? { targetDirs: targets.templates } : {})}
-				onSaved={(saved) => void finish("template", saved.name, saved.path, saved.reload)}
+				onSaved={(saved) => {
+					if (origin) void finish(origin, "template", saved.name, saved.path, saved.reload);
+				}}
 			/>
 			<RuleEditorDialog
 				open={editing === "rule"}

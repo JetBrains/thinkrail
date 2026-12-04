@@ -16,7 +16,7 @@ import {
 import { Textarea } from "@thinkrail/ui/textarea";
 import { useEffect, useState } from "react";
 import { errorText, getTransport, wsErrorCode } from "@/transport";
-import { Field, INPUT_CLASS, ScopeOption, TargetPath } from "./editorFields";
+import { Field, INPUT_CLASS, ScopeOption, TargetPath, useOpenings } from "./editorFields";
 import { assembleSkill, joinPath } from "./repeatSaves";
 
 export interface SkillDraft {
@@ -58,6 +58,7 @@ export function SkillEditorDialog({
 	const [body, setBody] = useState("");
 	const [error, setError] = useState<string | null>(null);
 	const [saving, setSaving] = useState(false);
+	const openings = useOpenings(open);
 
 	useEffect(() => {
 		if (!open) return;
@@ -84,6 +85,8 @@ export function SkillEditorDialog({
 		}
 		setSaving(true);
 		setError(null);
+		const opening = openings.current;
+		const current = () => opening === openings.current;
 		await getTransport()
 			.request("skill.create", {
 				...(workspaceId ? { workspaceId } : {}),
@@ -93,17 +96,20 @@ export function SkillEditorDialog({
 				content: assembleSkill(trimmedName, description, body),
 			})
 			.then((saved) => {
-				onOpenChange(false);
+				if (current()) onOpenChange(false);
 				onSaved({ name: trimmedName, ...saved });
 			})
-			.catch((err: unknown) =>
+			.catch((err: unknown) => {
+				if (!current()) return;
 				setError(
 					wsErrorCode(err) === "SKILL_EXISTS"
 						? t("chat.skillEditor.nameTaken", { name: trimmedName })
 						: errorText(err),
-				),
-			)
-			.finally(() => setSaving(false));
+				);
+			})
+			.finally(() => {
+				if (current()) setSaving(false);
+			});
 	};
 
 	return (

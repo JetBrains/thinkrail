@@ -274,3 +274,20 @@ test("a check answered while the history index is still building is retried unti
 	expect(hook.get()?.view).toEqual({ kind: "match", match: MATCH, sent: false });
 	await hook.unmount();
 });
+
+test("a sent-text check answered while the index builds is retried too", async () => {
+	let calls = 0;
+	const wire: RepeatHintWire = {
+		check: async () => {
+			calls += 1;
+			return calls < 2 ? { match: null, indexing: true } : { match: MATCH };
+		},
+		report: () => {},
+	};
+	const hook = mount("chat-k", wire);
+	await hook.render("", { text: TEXT, seq: 1 });
+	await wait(REPEAT_INDEXING_RETRY_MS + 200);
+	expect(calls).toBe(2);
+	expect(hook.get()?.view).toEqual({ kind: "match", match: MATCH, sent: true });
+	await hook.unmount();
+});

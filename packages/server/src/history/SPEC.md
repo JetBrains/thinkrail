@@ -113,7 +113,10 @@ to preserve).
     sentences, list items, step words, or ≥ 60 words; else `template`) and deterministic **drafts**
     (slug name under pi's skill-name rules, first-sentence description, skill body, template body
     with each variable as `$1…$n` plus `argument-hint`, rule text) — instant, no model call. Code and
-    tagged blocks stay verbatim in every draft: what matching ignores is neither a variable nor removed.
+    tagged blocks stay byte for byte in the skill body and the template body (prose cleanup runs only
+    between them): what matching ignores is neither a variable nor removed. A text that already holds
+    pi argument syntax (`$1`, `$@`, `$ARGUMENTS`, `${…}`) gets `templateBody: null` and the skill pick —
+    a template would expand it.
   Scope is every indexed session (habits are personal and cross-project); the handler, not this
   module, gates on the `repeatHints` setting and supplies muted fingerprints and covered bodies.
 - `testFixtures.ts` — test-only session-file builders (pinned by A5): `writeFixtureSession` writes a
