@@ -291,3 +291,14 @@ test("a sent-text check answered while the index builds is retried too", async (
 	expect(hook.get()?.view).toEqual({ kind: "match", match: MATCH, sent: true });
 	await hook.unmount();
 });
+
+test("the match names the text it was computed for while a newer draft waits for its check", async () => {
+	const { wire } = fakeWire();
+	const hook = mount("chat-l", wire);
+	await hook.render(TEXT);
+	await wait(REPEAT_CHECK_DELAY_MS + 50);
+	await hook.render(`${TEXT}2`);
+	expect(hook.get()?.match).toEqual(MATCH);
+	expect(hook.get()?.matchText).toBe(TEXT);
+	await hook.unmount();
+});

@@ -77,6 +77,8 @@ export function useRepeatHintEnabled(): boolean {
 export interface RepeatHintState {
 	view: RepeatHintView | null;
 	match: RepeatMatch | null;
+	/** The text `match` was computed for; the draft may have moved on since. */
+	matchText: string | null;
 	sent: boolean;
 	dismiss: () => void;
 	never: () => void;
@@ -240,6 +242,7 @@ export function useRepeatHint({
 	return {
 		view,
 		match: shown?.match ?? null,
+		matchText: shown?.text ?? null,
 		sent: shown?.sent ?? false,
 		dismiss,
 		never,

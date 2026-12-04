@@ -2177,7 +2177,8 @@ it delays or blocks a send, and a first-ever prompt cannot match (the rule needs
   the saved file: in a chat, the host's `reloaded` (it checks the command's file); in New Workspace (no
   session yet), the fresh `skill.list` / `template.list` of the project names the saved path. And only
   when the draft is still the one the editor opened on and was not sent: a save answering after the user
-  moved on never replaces a newer draft. The editor opening snapshots the draft, the location (with
+  moved on never replaces a newer draft. The editor opening snapshots the text the match was computed
+  for (`matchText`, not the live draft, so an edit the re-check has not answered yet keeps the draft), the location (with
   New Workspace's selected base ref), the send count and the variables into state, and each save's
   callback keeps its own snapshot, so opening another editor never changes an earlier save's origin; a
   save answering after its dialog was reopened neither closes nor edits the newer opening

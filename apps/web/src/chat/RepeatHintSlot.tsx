@@ -111,7 +111,7 @@ export function RepeatHintSlot({
 	const [origin, setOrigin] = useState<SaveOrigin | null>(null);
 	const openEditor = (kind: RepeatPick) => {
 		setOrigin({
-			draft,
+			draft: hint.matchText ?? draft,
 			scope,
 			sentSeq,
 			sent: hint.sent,

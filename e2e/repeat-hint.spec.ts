@@ -389,3 +389,21 @@ test("rule edits made before the targets arrive survive their arrival", async ({
 	);
 	await page.getByTestId("rule-cancel").click();
 });
+
+test("a save from a match the re-check has not caught up with keeps the edited draft", async ({
+	page,
+}) => {
+	await openWorkspaceChat(page);
+	seedRepeats((at) => `${PR_REVIEW} https://github.com/acme/app/pull/${600 + at}`);
+	await setRepeatHints(page, true);
+	const input = page.getByTestId("chat-input");
+	await input.fill(`${PR_REVIEW} https://github.com/acme/app/pull/1`);
+	await expect(page.getByTestId("repeat-hint")).toBeVisible();
+	const edited = `${PR_REVIEW} https://github.com/acme/app/pull/2`;
+	await input.fill(edited);
+	await page.getByTestId("repeat-hint-skill").click();
+	await page.getByTestId("skill-save").click();
+	await expect(page.getByTestId("skill-editor-dialog")).toBeHidden();
+	await expect(page.getByTestId("repeat-hint-saved")).toContainText("next time");
+	await expect(input).toHaveValue(edited);
+});
