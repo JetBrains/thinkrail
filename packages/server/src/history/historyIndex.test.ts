@@ -159,25 +159,28 @@ describe("HistoryIndex.search", () => {
 		expect(result.promptTotal).toBe(1);
 	});
 
-	test("(d) empty query returns recent prompts but zero messages", async () => {
-		writeFixtureSession(dir, {
-			id: "sess-a",
-			cwd: "/repo/a",
-			messages: [
-				{ role: "user", text: "hello there", timestamp: 1000 },
-				{ role: "assistant", text: "hi, how can I help", timestamp: 2000 },
-			],
-		});
+	test.each(["", " ", "\t\r\n", "\ufeff\u00a0"])(
+		"(d) empty or whitespace query %j returns recent prompts but zero messages",
+		async (query) => {
+			writeFixtureSession(dir, {
+				id: "sess-a",
+				cwd: "/repo/a",
+				messages: [
+					{ role: "user", text: "hello there", timestamp: 1000 },
+					{ role: "assistant", text: "hi, how can I help", timestamp: 2000 },
+				],
+			});
 
-		const index = new HistoryIndex(dir);
-		const result = await index.search({ query: "", filter: allowAll, labels: noLabels });
+			const index = new HistoryIndex(dir);
+			const result = await index.search({ query, filter: allowAll, labels: noLabels });
 
-		expect(result.messages).toEqual([]);
-		expect(result.messageTotal).toBe(0);
-		expect(result.prompts).toHaveLength(1);
-		expect(result.prompts[0]?.text).toBe("hello there");
-		expect(result.promptTotal).toBe(1);
-	});
+			expect(result.messages).toEqual([]);
+			expect(result.messageTotal).toBe(0);
+			expect(result.prompts).toHaveLength(1);
+			expect(result.prompts[0]?.text).toBe("hello there");
+			expect(result.promptTotal).toBe(1);
+		},
+	);
 
 	test("(e) totals are pre-cap counts, filtered per section — they exceed the returned page when limit is smaller", async () => {
 		writeFixtureSession(dir, {

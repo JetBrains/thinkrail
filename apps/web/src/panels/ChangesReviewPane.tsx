@@ -9,8 +9,9 @@ import {
 } from "@remixicon/react";
 import type { GitFileChange, GitStatus } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
-import { diffRendererCapabilities } from "@thinkrail/resource-renderers";
+import { DiffWrapToggle, diffRendererCapabilities } from "@thinkrail/resource-renderers";
 import { Button } from "@thinkrail/ui/button";
+import { DiffStatBadge } from "@thinkrail/ui/diff-stat-badge";
 import { useLocalKeys } from "@thinkrail/ui/local-keys";
 import { LoadingRegion } from "@thinkrail/ui/skeleton";
 import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
@@ -31,13 +32,13 @@ import { errorText, wsErrorCode } from "../transport";
 import { ChangesFileSection } from "./ChangesFileSection";
 import { ChangesReviewGuide, guideSteps } from "./ChangesReviewGuide";
 import { LARGE_SCOPE_FILES, scopeKey, scopeLabel, sectionCollapsedByDefault } from "./changesModel";
-import { DiffStatBadge } from "./DiffStatBadge";
 import { peekGitStatus, readGitStatus } from "./gitStatusCache";
 import { HeaderIconButton } from "./HeaderIconButton";
 import { focusWhenRevealed } from "./revealFocus";
 import { ownsReviewShortcut } from "./reviewShortcuts";
 import { SendAllReviewsButton } from "./SendReviewButton";
 import { createSectionContentCache } from "./sectionContentCache";
+import { useResponsiveDiffView } from "./useResponsiveDiffView";
 import { useReviewReveal } from "./useReviewReveal";
 import { useWorkspaceRead } from "./useWorkspaceRead";
 import { useWorkspaceTurns } from "./useWorkspaceTurns";
@@ -162,7 +163,7 @@ export function ChangesReviewPane({ tab }: { tab: ChangesTab }) {
 		[files],
 	);
 	const viewedCount = files.filter((change) => viewedSet.has(change.path)).length;
-	const view = mobile ? "inline" : (tab.view ?? "split");
+	const [viewRef, view] = useResponsiveDiffView(tab.view, mobile);
 	const rendererIds = useAppStore(
 		useShallow((state) => selectChangesTabRendererIds(state, workspaceId, tab.id)),
 	);
@@ -173,6 +174,7 @@ export function ChangesReviewPane({ tab }: { tab: ChangesTab }) {
 		return {
 			layout: capabilities.some((candidate) => candidate.layout),
 			whitespace: capabilities.some((candidate) => candidate.whitespace),
+			lineWrap: capabilities.some((candidate) => candidate.lineWrap),
 		};
 	}, [files, mobile, rendererIds, scope, workspaceId]);
 	const ignoreWhitespace = tab.ignoreWhitespace ?? false;
@@ -243,8 +245,15 @@ export function ChangesReviewPane({ tab }: { tab: ChangesTab }) {
 		},
 		[setCollapsed, tab.id, workspaceId],
 	);
-	const focusSectionHeader = (path: string) =>
-		focusWhenRevealed(() => {
+	const headerFocus = useRef<(() => void) | null>(null);
+	useEffect(() => () => headerFocus.current?.(), []);
+	const cancelHeaderFocus = () => {
+		headerFocus.current?.();
+		headerFocus.current = null;
+	};
+	const focusSectionHeader = (path: string) => {
+		cancelHeaderFocus();
+		headerFocus.current = focusWhenRevealed(() => {
 			const section = Array.from(
 				rootRef.current?.querySelectorAll<HTMLElement>('[data-testid="changes-section"]') ?? [],
 			).find((candidate) => candidate.dataset.path === path);
@@ -253,13 +262,16 @@ export function ChangesReviewPane({ tab }: { tab: ChangesTab }) {
 				section?.querySelector<HTMLElement>('[data-testid="changes-section-header"]')
 			);
 		});
+	};
 	const reveal = (path: string, commentId: string | undefined, focus: boolean) => {
+		cancelHeaderFocus();
 		focusNextCommentReveal(focus && commentId !== undefined);
 		requestReveal(workspaceId, tab.id, path, commentId);
 		if (focus && commentId === undefined) focusSectionHeader(path);
 	};
 	const goTo = (change: GitFileChange | undefined, focus: boolean) => {
 		if (!change) return;
+		cancelHeaderFocus();
 		if (layout === "stacked") reveal(change.path, undefined, focus);
 		else {
 			setActivePath(workspaceId, tab.id, change.path);
@@ -398,19 +410,24 @@ export function ChangesReviewPane({ tab }: { tab: ChangesTab }) {
 							icon={Pilcrow}
 						/>
 					) : null}
+					{controls.lineWrap ? <DiffWrapToggle /> : null}
 					{!mobile && controls.layout ? (
 						<>
 							<ToggleSegment
 								testid="changes-review-toggle-split"
 								label={t("changes.review.split")}
 								active={view === "split"}
-								onClick={() => setView(workspaceId, tab.id, "split")}
+								onClick={() => {
+									if (view !== "split") setView(workspaceId, tab.id, "split");
+								}}
 							/>
 							<ToggleSegment
 								testid="changes-review-toggle-inline"
 								label={t("changes.review.inline")}
 								active={view === "inline"}
-								onClick={() => setView(workspaceId, tab.id, "inline")}
+								onClick={() => {
+									if (view !== "inline") setView(workspaceId, tab.id, "inline");
+								}}
 							/>
 							<span className="mx-4 h-16 w-px bg-border-default" />
 						</>
@@ -503,13 +520,17 @@ export function ChangesReviewPane({ tab }: { tab: ChangesTab }) {
 									<ReviewKey label={keys.label("review.markViewed")} />
 								</Button>
 							</div>
-							<div data-focus-list={`changes-review:${tab.id}`} className="min-h-0 flex-1">
+							<div
+								ref={layout === "single" ? viewRef : undefined}
+								data-focus-list={`changes-review:${tab.id}`}
+								className="min-h-0 flex-1"
+							>
 								<ChangesFileSection
 									key={current.path}
 									workspaceId={workspaceId}
 									tabId={tab.id}
 									scope={scope}
-									tabView={tab.view}
+									view={view}
 									ignoreWhitespace={ignoreWhitespace}
 									section={tab.sections[current.path]}
 									keptList={tab.kept[current.path]}
@@ -541,6 +562,7 @@ export function ChangesReviewPane({ tab }: { tab: ChangesTab }) {
 								/>
 							) : null}
 							<div
+								ref={viewRef}
 								data-focus-list={`changes-review:${tab.id}`}
 								className="relative min-h-0 flex-1 bg-container-content-bg"
 							>
@@ -582,7 +604,7 @@ export function ChangesReviewPane({ tab }: { tab: ChangesTab }) {
 											workspaceId={workspaceId}
 											tabId={tab.id}
 											scope={scope}
-											tabView={tab.view}
+											view={view}
 											ignoreWhitespace={ignoreWhitespace}
 											section={tab.sections[change.path]}
 											keptList={tab.kept[change.path]}

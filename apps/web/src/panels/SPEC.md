@@ -35,7 +35,11 @@ treatment.
   `lib`'s `chatLabel` over the host's `SessionStateRecord.title` and the conversation's first prompt
   (`selectChatWorkspaceFirstPrompt`) — an unnamed chat reads as its first prompt, with `data-title-source`
   and the full first line as tooltip, else "Chat" — with the shared attention dot / running icon, the
-  active highlight, and a menu of Open in / Copy path / Reveal / Mark read / **Delete chat…** — the
+  active highlight, and a menu of Open in / Copy path / Reveal / the shell's chat actions / Mark read /
+  **Delete chat…** — the chat actions (`ProjectTree`'s `chatActions` prop, `lib`'s `ChatAction`, such as
+  an extension's *Open in Insights*, [[submodule-web-shell]] § Extension panels) are offered for the
+  conversation the row stands for (`selectChatWorkspaceSession`: its first chat with a session file), and
+  for none while it has none, always without a badge, its rows being chats without a project; the
   confirmation (`ChatDeleteDialog`, shared with the topbar's chat menu) names the folder's file count
   from `chat.inspect` ("…with 3 files move to the Trash"), is bound to the chat it was opened for and
   closes when that chat is removed, starts deleting elsewhere, or (topbar) stops being the active chat;
@@ -238,14 +242,48 @@ treatment.
   right default). Rows whose persisted expansion outlives this client's fetched lists
   (a fresh reload) fetch their missing `workspace.list` lazily; an already-fetched list is refreshed on
   an explicit expand gesture and by transport after a new welcome/reconnect generation, never refetched in
-  a loop. The active workspace must
+  a loop.
+  - **Loading.** Rows come from a list asked without diff stats (`includeDiffStats: false`), so they never
+    wait on per-row `git diff`; that list keeps the rows' known stats. A second, stats-bearing request then
+    sets or clears only `diffStats` (`mergeWorkspaceDiffStats`). The sidebar does not show them; the plan
+    header's `+/−` badge updates a moment later.
+  - **Failure.** A failed first load replaces the loading skeleton with one row: "Couldn't load workspaces"
+    and **Retry** (`workspace-list-error`). When the error has a message, hovering or focusing the text
+    shows it in a tooltip. The failure is local to `ProjectTree` and stops the lazy fetch for that project,
+    so a broken repository is not re-asked on every render. Retry, re-expanding the project and a new
+    connection generation clear it and ask again. There is no timer-based retry.
+
+  The active workspace must
   also stay visible: when `ProjectTree` mounts with an active workspace, or the active workspace's derived
   owning project changes or first becomes resolvable, it expands that parent project — this reveal applies
   *on top of* the persisted baseline (a persisted collapse never hides the active workspace). A manual collapse
   remains respected while the owning project is unchanged; ordinary `workspace.updated` snapshots and
   same-project workspace switches do not force it open again. Navigation restore is neutral: a reload
-  re-selects the routed project without touching expansion (the persisted state *is* the view). Workspace
-  creation expands its project
+  re-selects the routed project without touching expansion (the persisted state *is* the view).
+
+  **Section collapse is the same per-browser view state at a coarser grain**
+  (`store.collapsedPanelSections`, `PanelSectionId` `chats`/`projects`): the two top-level headers are
+  disclosure headers (chevron + a collapsed-only plain count; the `+` action stays available and never
+  toggles), persisted by `panels/panelSectionCollapse` — native stable preferences first, host-qualified
+  localStorage fallback, because the desktop host's port-0 origin changes every launch. A section never
+  hides the active workspace: activating a chat reveals Chats and activating a repo workspace reveals
+  Projects (a chat's `projectId` is the container, so the Projects reveal is gated on a non-chat active
+  workspace); `selectProject`'s reveal gesture expands Projects in the same atomic write, while a
+  project-home reload stays expansion-neutral. This visibility rule is deliberately coarser than
+  project-row expansion: a same-project workspace switch reveals the Projects section but still does not
+  force a collapsed project row open. The reveal applies on top of the persisted baseline, on mount as
+  well as on activation — a persisted collapse never hides the active workspace, so a remount with an
+  active workspace re-reveals its section; a manual collapse stays respected while the active destination
+  is unchanged and the rail is not remounted.
+
+  A collapsed section never hides a cue either. Its header rolls up the attention dot and the running icon
+  of the rows it holds, using the same selectors as a collapsed project row: any chat needing attention or
+  running for Chats, any project for Projects (`data-attention`, `data-running`). An expanded section
+  leaves them to its rows. Two gestures that land in Projects reveal it too: the settled notice's "Show",
+  and an active workspace creation, whose row is the active one until the workspace exists. The header
+  row is one button with the shelf toggle's hover background, so a click on its whitespace visibly toggles.
+
+  Workspace creation expands its project
   explicitly. Selecting or creating a workspace also selects its owning project, keeping project-home and
   active-workspace context coherent even when the create dialog's project picker targets another project.
   **Opening a project lands on that project's Welcome** — deliberately **no auto-enter** into any
@@ -304,7 +342,8 @@ treatment.
   the unknown-commit scope fallback) and feeds `ChangesPanel` and the **All** marks from it, so count, marks
   and the Changed list cannot disagree. Both `git.status` readers — `useGitStatus` and `ChangesReviewPane` —
   read through `gitStatusCache.readGitStatus`, which records each result keyed by *(workspace, scope, target
-  ref)*; the review tab starts from that entry, then refreshes it with its own read. That way, opening a scope
+  ref)*; reads of the same key share a pending request within the same connection generation and
+  workspace filesystem tick. The review tab starts from that entry, then requests a refresh. Opening a scope
   the panel has already read renders its sections on first paint, not after a skeleton round-trip. The cache
   is a bounded LRU (32 entries), a reply never overwrites one from a later request, a removed workspace's
   entries are dropped, and an `UNKNOWN_COMMIT` rejection forgets the entry, so a vanished scope is never
@@ -327,8 +366,14 @@ treatment.
   a focused row) opens its menu: **Open in browser** first for an HTML file from a host at
   `BROWSER_VIEW_PROTOCOL_VERSION` (v122; `OpenInBrowserMenuItem`, also in the Artifacts row menu after
   Reveal, and `OpenInBrowserButton` in the file tab's toolbar and, through `ResourceHost.OpenInBrowser`, in
-  every framed preview), then **Copy path** (absolute, through `joinWorkspacePath`) and **Copy relative
-  path** (worktree-relative). "Open in browser" opens the host's `/view/` URL with `window.open(…,
+  every framed preview), then the **OS reveal** (below), then **Copy path** (absolute, through
+  `fileTreeActions.copyWorkspacePath`, shared with the Artifacts and Specs menus) and **Copy relative
+  path** (worktree-relative). The **OS reveal** (`RevealMenuItems.RevealInFileManagerMenuItem`, shown from
+  a host at `FS_REVEAL_PROTOCOL_VERSION`, v134) calls `fs.reveal`, so the host's file manager opens the
+  entry's folder with the entry selected. Its label follows `hostPlatform` (*Reveal in Finder* / *Show in
+  Explorer* / *Reveal in file manager* on Linux or an unknown host) because the name tells the user which
+  app will open. A failure shows a toast. Like every host reveal, it happens on the host's machine, so a
+  remote browser does not see it. The Files, Artifacts and Specs menus share this one item. "Open in browser" opens the host's `/view/` URL with `window.open(…,
   "noopener,noreferrer")`: a new tab on the web, the system browser on the desktop
   ([[submodule-server-host]] serves it sandboxed, [[module-desktop]] routes it to the OS). A compacted folder copies its deepest path, matching its label, and copying
   neither opens nor selects the row. The row stays highlighted while its menu is open. From a host at
@@ -378,9 +423,10 @@ treatment.
   The `ChangesPanel` secondary toolbar paints **no surface of its own**: like the right-panel tab strip
   it shows the panel's `container-sidebar-bg`, so the two chrome rows read as one continuous surface. The **file-style tree row** (chevron/spacer
   lead, folder/file icon, truncated label, trailing slot; `min-w-0` so a row can shrink when it shares a
-  flex line with a trailing control) is the shared **`TreeRow`**, used by `FileTree`, `ChangesTree`
-  and the Artifacts tree so the trees stay identical; its optional `icon` replaces the file glyph (the
-  Artifacts tree's type icons). `TreeRow`'s optional `onWarm` reports
+  flex line with a trailing control) is the shared **`TreeRow`** (`@thinkrail/ui/tree-row`; it moved to
+  [[module-ui]] with `DiffStatBadge` and `folderChains` when the session-insights heat tree became their
+  second consumer), used by `FileTree`, `ChangesTree` and the Artifacts tree so the trees stay identical;
+  its optional `icon` replaces the file glyph (the Artifacts tree's type icons). `TreeRow`'s optional `onWarm` reports
   `hover` (pointer enter) or `focus`. `FileTree` file rows warm at once on focus and through
   `warmOnHover` on hover, which keeps one pending row and fires after the pointer rests 150 ms, so a
   sweep across the tree loads nothing. A warm preloads the code view
@@ -394,7 +440,8 @@ treatment.
   one child and that child is another directory, and the compact row expands/collapses the deepest
   directory as one unit. `ChangesTree` evaluates this against the changed-file tree; `FileTree` resolves
   only visible compact runs through its existing client-side directory reads, so the wire remains a plain
-  immediate-directory listing. The **`+N −M` diff-count badge** is the shared **`DiffStatBadge`**, used
+  immediate-directory listing (the run logic is `@thinkrail/ui/folder-chains`). The **`+N −M` diff-count
+  badge** is the shared **`DiffStatBadge`** (`@thinkrail/ui/diff-stat-badge`), used
   only inside Changes: the flat list's file rows, the tree's file rows, and a tree folder's aggregate only
   while it is collapsed (an expanded folder's children already show those counts).
   `ChangesTree`'s tree build + `+/−` aggregation + shared status glyphs live in the pure
@@ -440,11 +487,11 @@ the Welcome banner while no project is shown, the hero reads **"You're set"** ov
 otherwise** — the marketing paragraph was removed as unread; the screen is heading → banners →
 **one-to-three cards** (icon top-left,
 label + explainer bottom-left; the primary is a filled-primary card carrying the stable `welcome-cta`
-hook, others quiet `welcome-action`s). Welcome is **the mode fork**: with a project shown it always pairs
+hook, others quiet `welcome-action`s), plus — when no project is shown and `canStartProjectlessChat` is true — the quiet `WelcomeGuideLinks` help line underneath the cards. Welcome is **the mode fork**: with a project shown it always pairs
 **"Start building"** (isolated worktree) with **"Work in project folder"** (the Default workspace) so the
 two working modes are a visible choice, not a hidden default. The cards by state: **no projects** →
-**"Start a new project"** (primary, `welcome-cta`) + **"Open project"** — or "Open project" alone as the
-primary against a host below `ONBOARDING_PROTOCOL_VERSION`; **project + `hasSpecs`** → **"Start building"** (primary) + "Work in
+**"Start a new project"** (primary, `welcome-cta`) + **"Open project"** (or "Open project" alone as the
+primary against a host below `ONBOARDING_PROTOCOL_VERSION`) + **"Chat without a project"** (when `canStartProjectlessChat` is true), with `WelcomeGuideLinks` beneath; **project + `hasSpecs`** → **"Start building"** (primary) + "Work in
 project folder"; **project + no specs** → a spec-first **"Set up project"** (primary) + "Start building"
 + "Work in project folder". **"Open project" appears only in the no-projects state** — where, with
 "Start a new project", it's the only possible action; once a project is shown, opening another is the projects-rail **"+"** (the same
@@ -542,7 +589,8 @@ because a power user there may be adding a second provider.
 
 **Starting from nothing.** "Start a new project" opens **`CreateProjectDialog`** (driven by `useOpenProject`'s
 `startNewProject`, so the rail "+" and Welcome share it): a project name, its derived folder name, and a
-**Location** — the parent folder, default `~/thinkrail`, editable as a host path or picked with the native
+**Location** — the parent folder, prefilled from the store's `projectsFolder` (`AppConfig`, default
+`~/thinkrail`, which is also every older host's default here), editable as a host path or picked with the native
 directory picker — previewed as the final path, then `project.create` (folder + `git init` + initial commit
 + open; there is no "skip git" choice because a non-repo cannot be a project). A **Draft the
 specs with the agent** switch (default **on**) makes the caller (`startProjectSetupChat`) enter the new
@@ -555,8 +603,9 @@ failed list read toasts instead of rejecting. The "Set up project" card on an ex
 `NewWorkspaceDialog`. A failure stays inline in the dialog.
 
 **Cloning a repository.** `CloneProjectDialog`, opened by `useOpenProject` from either add-project menu,
-accepts a Git URL, an editable URL-derived folder name, a host parent path (default `~`, editable or chosen
-with Browse), and optional positive history depth (empty = full history). `project.cloneDestination`
+accepts a Git URL, an editable URL-derived folder name, a host parent path (prefilled by `defaultCloneParent`:
+the store's `projectsFolder` from `PROJECTS_FOLDER_PROTOCOL_VERSION`, else `~`, because an older host neither
+knows the setting nor creates a missing parent; editable or chosen with Browse), and optional positive history depth (empty = full history). `project.cloneDestination`
 provides the absolute path preview and rejects existing destinations; only a preview matching the current
 fields enables submission, and clone validates again before writing. The dialog uses host Git credentials,
 not GitHub login. During cloning fields are locked, status is announced, and Cancel requests
@@ -583,8 +632,8 @@ A non-empty list (or an unreadable one: the connection
 itself succeeded) moves the wizard to **done** with no Done button, as a screen change rather than a resize: the
 whole connect screen (title, options, Skip) fades out in place over 200 ms, then the done screen fades in — the
 "You're set" hero, one `ConnectedLine` ("Anthropic connected · Claude Fable 5 is the default model") and Welcome's
-own two cards (Start a new project / Open project, passed in as `projectCards` so their menus and dialogs stay
-Welcome's). Nothing animates height, so no list is clipped mid-collapse and the centered column only re-centers
+own cards (Start a new project / Open project / Chat without a project, passed in as `projectCards` so their menus and dialogs stay
+Welcome's) and the quiet guide-skill help line (`footer`, `WelcomeGuideLinks`: *"New to ThinkRail? Set it up with the agent · Ask the agent about ThinkRail"*, gated on `canStartProjectlessChat` — also shown beneath the cards on the regular no-project Welcome; each button auto-sends `/skill:configuring-thinkrail` or `/skill:about-thinkrail` in a new chat without a project via `setupPrompt`'s `startConfigureThinkrailChat` / `startAboutThinkrailChat`). Nothing animates height, so no list is clipped mid-collapse and the centered column only re-centers
 while it is invisible; under reduced motion the swap is instant. Reaching done persists
 `onboardingDismissed`; the wizard (and with it the hidden rail and held prompts) stays until a project opens. A still-empty
 refresh warns and offers **Check again**
@@ -630,9 +679,11 @@ resources stop loading, running subagents stop and open chats reload only when `
 pre-session half of the user's skill settings; the chat header opens the same dialog in workspace mode
 (with Reload).
 
-**`NewWorkspaceDialog`** is the start-working surface: **a target control** (a two-option segment — a
-native radio group, `fieldset` + sr-only `legend` over visually-hidden radio inputs, so assistive tech
-hears one mutually-exclusive choice — both always visible: the two-mode model in one glance) chooses **where** the work runs, and the header is
+**`NewWorkspaceDialog`** is the start-working surface: **a target control** (a segment of up to three
+options — a native radio group, `fieldset` + sr-only `legend` over visually-hidden radio inputs, so
+assistive tech hears one mutually-exclusive choice: **Isolated workspace** and **Project folder** when a
+repository project is open and **Chat without a project** where a chat can start — every available mode
+visible at once) chooses **where** the work runs, and the header is
 **mode-aware** so it always names the operation truthfully: **Isolated workspace** → title **“Create
 workspace”**, description **“A separate checkout on its own new branch. Files, chats, changes, and
 terminals stay scoped to it.”**; **Project folder** → title **“Work in project folder”**, description
@@ -683,13 +734,21 @@ a project picker, the prompt hero, and the reused
   runnable by the held model by asking the host for pi's clamp (**`model.clampThinking`**) rather than
   deciding locally, so an explicit switch and a refresh that shrank a model's set resolve the same way
   pi would. `model.default` needs no adjustment: the host already returns a self-consistent pair.
-  On open and project-picker changes, the dialog reads **`skill.list({projectId})`**; whenever a leading
-  slash token becomes active it also reads **`template.list({projectId})`**. It feeds both into the shared
-  `prompt` module, so Create Workspace and live chat use the same filtering, menu, keyboard navigation,
-  race-safe template pick, and Tab-through placeholder state machine. Skills come from the selected project's
-  **current checkout** plus personal/bundled sources; templates merge global + current-checkout project scope
-  with project precedence. Selecting a skill inserts `/skill:<name> `; selecting a template reads
-  `template.get({projectId, name})`, replaces the complete draft with its body, and activates its placeholders.
+  On open and on project-picker, target and base-branch changes, the dialog reads **`skill.list({projectId,
+  baseRef?})`**; whenever a leading slash token becomes active it also reads **`template.list({projectId,
+  baseRef?})`**. It feeds both into the shared `prompt` module, so Create Workspace and live chat use the same
+  filtering, menu, keyboard navigation, race-safe template pick, and Tab-through placeholder state machine.
+  In **New worktree** mode on a v135+ host (`REF_RESOURCE_PREVIEW_PROTOCOL_VERSION`) `baseRef` is the selected
+  base branch, so project skills and templates are the ones the created worktree will hold — a stale or
+  untracked checkout neither hides nor adds any; both reads repeat after that base's `git.prefetch` succeeds
+  (a moved tracking ref can bring new skills) and after a trust grant, through one refresh counter the
+  cancellation-safe effects depend on, so a late answer for a previous ref is dropped. Until the branch list
+  names that base (or fails), worktree mode reads nothing, so a pick can't start on the checkout catalog and
+  then be invalidated when the ref arrives. Work in project folder
+  and older hosts omit `baseRef` and preview the **current checkout**. Personal/bundled skills and global
+  templates join either way, project templates taking precedence. Selecting a skill inserts `/skill:<name> `;
+  selecting a template reads `template.get({projectId, baseRef?, name})` (the picker's context key includes
+  the ref), replaces the complete draft with its body, and activates its placeholders.
   Up/Down navigate, Enter/Tab select, Escape dismisses the menu; outside an open menu Tab/Shift+Tab cycle active
   template slots and Escape ends that session. Submission mirrors edited repeated slots and removes untouched
   markers before the finalized text becomes the first prompt. While a selected template body is loading,
@@ -697,8 +756,10 @@ a project picker, the prompt hero, and the reused
   invalidates an in-flight pick, so a response from the previous checkout cannot populate the next project's
   prompt. The first prompt is snapshotted before asynchronous workspace creation begins.
   Listing/get failures preserve the draft and degrade to whichever source remains available. Extension commands and `/compact` stay absent because no live
-  session exists. A caption under the prompt marks the catalog as **from the current checkout** (the created
-  worktree's session is authoritative if the selected base branch differs). When the selected project ships anything
+  session exists. A caption under the prompt names the catalog's source: **`from <baseRef>, the branch this
+  workspace starts from`** when `baseRef` travels, else **from the current checkout** (the created
+  workspace's session is authoritative). The trust notice below still counts the **current checkout's** gated resources
+  — a base branch that adds the repo's first gated skill is previewed without it until trust is granted. When the selected project ships anything
   still **untrusted** (the same `useProjectTrustSummary` + `deriveProjectTrustNotice` pair as the Welcome
   notice — counts and kinds, never names), a **trust notice** shows a *Trust project* button — the repo's
   skills and pi resources stay withheld until granted (`project.setTrust` from the same `trustGrantParams`,
@@ -716,16 +777,35 @@ a project picker, the prompt hero, and the reused
   `session.create({ workspaceId, model?, thinkingLevel? })` → fire-and-forget `prompt` with an optimistic user
   turn, as before. That legacy path shows only the dialog's own *Creating…* button state — the old sidebar
   pending-row counter was removed with the host-owned creations, a deliberate gap for the transition window
-  in which a newer web meets an older host. The prompt hero accepts **image paste/drop** through the shared `usePromptImages`
-  controller (same `imageAttachment` decode/downscale + chip surface as the chat `Composer`); submit is
+  in which a newer web meets an older host. The prompt hero accepts **any file** — the paperclip beside the model pill, paste and
+  drop — through the shared `usePromptImages` controller (same classification, image decode/downscale and
+  chip strip as the chat `Composer`, [[submodule-web-chat]]); with no worktree yet, Create first copies the
+  file attachments into the host data dir (`uploadPromptFiles(null, …)`; a failure toasts and keeps the
+  dialog, and files already copied keep their paths so the next Create skips them). That copy holds the
+  controller as the composer's send does (`holdForUpload`: the "Copying files…" chip, additions, paste and
+  drop refused), and Esc or the chip's × stops it, leaving the dialog as it was without a toast; the chips
+  stay locked (`PromptImageChips` `locked`: × and Delete inert) until Create settles, so the start carries
+  exactly the chips on screen. The file chips name
+  ThinkRail's attachments folder rather than the workspace, and the kick-off text lists their absolute paths; submit is
   **held while any image is still decoding**, and a start with **only images and no text** is a valid
   kick-off. An **empty prompt with no images still lands the user in a chat** — the host starts it without a
   prompt (folder mode: the same tail after entering Default). A **rejected** kick-off prompt (a bad model /
   missing API key) surfaces as an `error` turn, after the user's message, in the chat the handoff opens; a
   failed chat start toasts instead. `retryDraft` (Edit & retry) reopens the dialog prefilled with the failed
   creation's prompt, images, model + effort and base branch.
+  **Reviewing a pull request** has no mode of its own: typing `/skill:reviewing-a-pr ` in the prompt
+  (the skill declares a pull-request argument) opens the shared pull-request completion
+  (`chat/PullRequestCompletionMenu` over `chat/pullRequestCompletion`, [[submodule-web-chat]]) above the
+  prompt instead of the slash menu, with the dialog as the author dropdown's container. Picking one
+  inserts its link after the command, sets **From** to the PR's `baseRef` (prefetched as a picked remote
+  base is; a branch list that arrives later never replaces a base chosen for the same project) and says so next to the picker ("base of #N") until another base is chosen; the command and
+  the link are tinted through a backdrop behind the transparent textarea. The palette's **Review a pull
+  request…** row opens the dialog with the command seeded, so the list is already open. The workspace
+  is created like any other prompt — `workspace.startCreate` from the chosen base with the prompt as the
+  kickoff, the agent naming it.
   **`WorkspaceCreation.tsx`** renders a creation in the two places the user waits: `WorkspaceCreationRow`
-  under its project in `ProjectTree` (spinner + `Creating… N%` + a `<progress>` bar while running; failed:
+  under its project in `ProjectTree` — inside the live list right after the Default row(s), newest first,
+  i.e. exactly where its workspace lands, so the handoff never moves the row (spinner + `Creating… N%` + a `<progress>` bar while running; failed:
   `Couldn't create` in the error colour, interrupted: `Interrupted at N%` in the warning colour, the reason in a
   tooltip, with Retry, Edit & retry (failed only) and Dismiss/Discard; **a running creation has no
   actions** — there is no cancel), and `WorkspaceCreationView`, the shell's main pane for the selected creation
@@ -748,8 +828,8 @@ a project picker, the prompt hero, and the reused
   Updates). Integrations keeps section id `github`: today it is the GitHub CLI page
   and it is the home for further integrations. Below `md` the same list is a horizontal scrolling strip without group labels. The
   Feedback tab (`settings-nav-feedback`, “Share feedback”) belongs to that list at
-  every width, pinned to the rail's bottom at `md`+. There is no Artifacts section: its one switch, Smart
-  view, is a Layout group. The pure nav data — groups, protocol and
+  every width, pinned to the rail's bottom at `md`+. There is no Artifacts section (its one switch, Smart
+  view, moved to Layout and was later removed for the Artifacts view dropdown). The pure nav data — groups, protocol and
   injected-content gating, and resolving a requested section to an available one (a retired id opens where
   its settings moved — the store's `RETIRED_SETTINGS_SECTIONS`: `artifacts` → Layout, `line-width` → Text &
   fonts, `review` → Models; a gated one falls back to Appearance) — lives in `panels/settingsNav.ts`,
@@ -758,22 +838,25 @@ a project picker, the prompt hero, and the reused
   last shown (kept in memory, so a page load starts on Providers).
   **Nav keys.** The tabs are one `role=tablist` (`SettingsTabs`, key scope `settings.nav`) with a single
   roving tab stop; they keep `settings-nav-<id>` and `data-active`. Opening focuses the current tab. ↑/↓
-  (j/k) and Home/End **open** the section at once; → (l), Enter and Space enter its content on the setting
+  (j/k) and Home/End **open** the section at once; → (l), Enter and Space enter its content on the row
   focused there last — a per-section map the dialog keeps for the page's life, keyed by the resolved
-  section, so a retired id shares its successor's entry — else on its first; ← in the content comes back
+  section, so a retired id shares its successor's entry — else on its first; ← on a row comes back
   to the tab. Besides the arrow twins, only S and `/` act in the nav (they start a search), so F stays
   hint mode's. Each section mounts in its own keyed scroller, so it opens scrolled to the top. Inside the
-  content the kit's walk takes over ([[submodule-web-settingskit]], *The walk*).
+  content the kit's tree of rows takes over ([[submodule-web-settingskit]], *The model*, *The walk*): focus
+  rests on whole rows, ↑/↓ never change a value, Enter or Space enters a row's control (or presses its
+  button), → walks the row's buttons, Esc comes back to the row.
   **Search over individual settings.** The field above the tabs searches `panels/settingsCatalog.ts`, one
   declarative entry per setting (id, section, label and description keys, keywords, and protocol / `when`
   gates over `useSettingsCatalogContext`: the protocol, an active workspace, the host platform, and the
   states without which a row does not render at all — a signed-in provider, voice files on disk, a launched
   survey), kept to the sections the nav shows (`availableSettings`), plus the `searchEntries` shell
-  injects (one per shortcut, [[submodule-web-shell]]). `settingsSearch.ts` ranks them with contracts' tiered matcher over label, description, section name and
+  injects (one per shortcut, [[submodule-web-shell]]) and the dialog's own entries for each installed
+  extension and the settings it declares (`installedExtensionSearchEntries`, from the store's catalog). `settingsSearch.ts` ranks them with contracts' tiered matcher over label, description, section name and
   keywords. While a query is active its results replace the content pane: a listbox whose options name
   their section and highlight the matched ranges (`components/highlightRanges`); ↓ enters it from the field,
-  ↑/↓ (j/k) and Home/End walk it, ↑ on the first returns to the field, ← goes to the tabs, Enter or → jumps
-  (Enter in the field jumps to the first), and Esc clears the query back in the field. **The catalog is the
+  ↑/↓ (j/k) and Home/End walk it, ↑ on the first returns to the field, ← goes to the tabs, Enter, Space or →
+  jumps (Enter in the field jumps to the first), and Esc clears the query back in the field. **The catalog is the
   one source of a setting's id and words:** rows take their label, description and `data-setting-id` from
   it (`settingProps`), the palette lists the same entries ([[submodule-web-shell]]), and e2e's drift check
   jumps to every entry ([[module-browser-e2e]]). Indexing the rendered DOM was rejected: only one section is mounted, and the palette
@@ -785,8 +868,9 @@ a project picker, the prompt hero, and the reused
   `openSettings(section, settingId)` leaves a target the dialog consumes once (`consumeSettingsTarget`, on
   open or while open) and jumps to the same way — the palette's setting rows and Voice's "Change…" use it.
   **Esc and closing.** One Esc is one step back: the focused element's own step first (a dirty draft
-  reverts, a pending choice cancels, a filter clears, a recording cancels), then the results after a jump,
-  then the section's tab, then close; in the search, Esc clears the query, then goes to the tab. The kit's
+  reverts, a filter clears, a recording cancels), then from a control or a button back to its row (a
+  pending choice cancels and returns in one step), then the results after a jump, then the section's tab,
+  then close; in the search, Esc clears the query, then goes to the tab. The kit's
   `holdSettingsEscape` keeps Radix from dismissing meanwhile (*Esc and Radix* there); on a tab, the Close
   button or the dialog itself Esc closes, and Radix returns focus to the opener. `Mod+,` toggles Settings
   and `close-item` (Mod+W) closes it at once from anywhere inside, a dirty field committing as on blur
@@ -797,9 +881,9 @@ a project picker, the prompt hero, and the reused
   the jump read. What knows which settings exist stays here: the catalog (above); `settingDefaults.ts`, every
   Reset against contracts' `DEFAULT_CONFIG` or the store's `CLIENT_PREFERENCE_DEFAULTS` (the four model
   fields clear with `null`), as `useConfigReset` / `useClientPreferenceReset` / `useLayoutLimitReset`; `saveSettings`, the one `settings.update` call that toasts its failure;
-  `SettingsFolder`, a data folder's row (`SettingsFolderRow`: the path as visible text, Copy path as its
-  stop and Open folder as a side; `useFolderActions` binds a `*.reveal` method) and its per-file issue
-  notices, shared by Language, Custom themes and Custom fonts. A control that needs the full width under
+  `SettingsFolder`, a data folder's row (`SettingsFolderRow`: the path as visible text, Copy path and Open
+  folder as its buttons after any link in its description; `useFolderActions` binds a `*.reveal` method)
+  and its per-file issue notices, shared by Language, Custom themes and Custom fonts. A control that needs the full width under
   its label (the theme lists, the interface language, the Windows shell) uses the kit's `SettingsRow
   layout="stacked"` (`"card"` for System mode's two theme lists). Every section keeps these rules:
   - **Shape:** a `SettingsPage` titled with its nav name over a one-line description, then groups of rows;
@@ -808,13 +892,15 @@ a project picker, the prompt hero, and the reused
   - **Reset:** every setting with a default shows Changed and Reset while it differs, and Delete on its row
     resets it. **Skills from other agents** has no Reset: hosts send `true` for a config that predates the
     key while `DEFAULT_CONFIG` says `false`, so a Reset would switch it off for users who never chose.
-  - **Cheap and expensive choices:** a cheap choice applies on each arrow (theme mode, the theme lists,
+  - **Cheap and expensive choices,** both entered with Enter (walking past a choice never applies it): a
+    cheap choice applies on each arrow inside it (theme mode, the theme lists,
     contrast, message order, composer size, scrollback, Markdown outline position, the context-window and
     cache-warming presets, a workspace's subagents); an expensive or disruptive one only moves a pending
     option marked "Press Enter to apply" and applies on Enter or Space (the UI and voice languages, which
-    download; the Windows shell; the settle period). A click applies at once either way.
+    download; the Windows shell; the settle period). Enter, or Esc keeping a cheap value, returns to the row.
+    A click applies at once either way.
   - **Deletions confirm through `ConfirmDialog`** (MCP servers, custom servers, templates, layout presets,
-    packages, voice files), from the row's Delete key and its button alike — never a `ConfirmPopover`,
+    packages, installed extensions, voice files), from the row's Delete key and its button alike — never a `ConfirmPopover`,
     never unasked; focus recovery then lands on the neighbouring row, else on the list's
     `data-focus-fallback` (the empty state's add button).
   - **Nothing is said only on hover:** what a `title=` tooltip or a "?" icon carried is visible text (the
@@ -826,6 +912,12 @@ a project picker, the prompt hero, and the reused
     offers Retry.
   - **Every tab stop has an explicit `tabIndex`,** and hint mode can label and press every control; nothing
     in Settings binds F.
+  - **Every focusable thing is a row or a row's part,** reachable with the arrows and Enter: a failed
+    load's Retry, a notice's action ("Add starter templates", Allow in browser), an empty state's actions
+    (each MCP preset is its own row), a group description's link (`descriptionRowId`: Language's
+    `en.json`) and Keyboard's Search by keys (the filter row's button). New custom markup uses
+    `SettingsLine`, `SettingsNotice rowId` or `useSettingsRowStop`; the kit's and e2e's drift checks catch
+    the rest.
 
   Popovers inside the dialog render into the dialog element (`SettingsDialogContainer`), because Radix's
   scroll lock cancels wheel and touch scrolling anywhere outside it (the Models pickers missed this, so
@@ -834,7 +926,7 @@ a project picker, the prompt hero, and the reused
   too (`fitContainer`; without that cap, arrow keys scrolled a narrow dialog sideways). A modal
   `DropdownMenu` holds its own scroll lock and may stay on `body`.
   Free-text and number settings and the font weight slider save through the kit's draft (`useSettingsDraft`):
-  no Save/Apply button, Enter or blur saves, Esc reverts only a dirty draft. Environment alone keeps an
+  no Save/Apply button, Enter or blur saves (Enter also returns to the row), Esc reverts only a dirty draft. Environment alone keeps an
   explicit Save (below). **`McpSettings`** is the **MCP servers** section (hidden below
   `MCP_PROTOCOL_VERSION`), a `SettingsPage`: one info `SettingsNotice` (`mcp-confirm-banner`: the host
   notice — servers run on the host and inherit its environment — and, in a workspace, the in-chat confirm
@@ -843,6 +935,9 @@ a project picker, the prompt hero, and the reused
   `mcp-add`, button `mcp-add`); then two groups, **User servers** (scope tag *All projects*,
   `mcp-user-servers`, list `mcp:user`) and **Project servers** (scope tag *This project*,
   `mcp-project-servers`, list `mcp:project`; the untrusted line, or "No servers in this repository's
+  MCP form fields associate their visible labels with the input or textarea; segmented choices
+  are named groups. The format/scope groups and raw JSON editor also have localized accessible
+  names.
   .pi/mcp.json…" when it lists none). In a workspace it reads `mcp.list` through
   `transport`'s `watchMcpWorkspace` — on mount, every welcome, a project-trust change, and with bounded
   backoff while a live chat still reports a server `starting`, because the host pushes no connected edge.
@@ -867,10 +962,10 @@ a project picker, the prompt hero, and the reused
   `data-focus-row` = `<scope>:<name>`). Its primary button (`mcp-server-details`, Enter) opens **Details**
   and holds the name, the HTTP/stdio and effective-exposure chips and the status dot + label + one reason
   line, all wrapping — no truncation and no hover-only title (stdio's "runs on host" is screen-reader text;
-  the page notice says it visibly). Its sides (→) are the secondary and primary status actions, the ⋯ menu
-  and the enable switch; Space on the primary toggles the switch, Shift+F10 opens the menu, and Delete asks
+  the page notice says it visibly). Its buttons (→) are the secondary and primary status actions and the ⋯
+  menu; Enter on the row opens Details, Space toggles the enable switch, Shift+F10 opens the menu, and Delete asks
   to **Remove** through `ConfirmDialog` (`mcp-remove-confirm`), after which focus recovery lands on the
-  neighbouring row's primary, else on the empty state's `mcp-empty-add` (fallback `mcp:user`) or the Add
+  neighbouring row, else on the empty state's `mcp-empty-add` (fallback `mcp:user`) or the Add
   button (fallback `mcp:project`). The exposure choice (`deferred | direct | hidden`; configured codemode
   reads "treated as deferred (codemode not available yet)") is a submenu of the ⋯ menu, which also always
   offers Details and Show log. A row has at most one primary and one secondary action — the status table `mcpRowView`
@@ -1005,7 +1100,7 @@ a project picker, the prompt hero, and the reused
   (the `canApiKey`-only rest, folded behind one "Providers with an API key" row that names five of them and
   offers **Show all N**, `providers-show-more`, which moves focus to the first listed row), the two
   provider lists' rows wrapping the shared `ProviderRow` — its additive `actions` prop puts the list's
-  primary/side markup on Sign in / API key, so `ConnectProviderOptions` keeps the plain row; then the "N
+  primary/button markup on Sign in / API key, so `ConnectProviderOptions` keeps the plain row; then the "N
   more configured outside the app" note. A failed status read with nothing loaded shows the error with a
   **Retry** (`providers-retry`). Every unconfigured provider is one row offering **Sign in** when `canOAuth` and **API key** when
   `canApiKey` — **both routes start `provider.loginStart`**
@@ -1015,7 +1110,7 @@ a project picker, the prompt hero, and the reused
   (v101, hidden below `CUSTOM_ENDPOINTS_PROTOCOL_VERSION`; re-read on `providerVersion`) — the **Custom
   servers** group: a `SettingsList` (`custom-servers`) whose row primary is the server itself (name, then
   the address and model count as visible wrapping text; Enter or a click edits, `custom-endpoints-edit`)
-  with **Remove** as a side (`custom-endpoints-remove`); Delete on a row asks through `ConfirmDialog`
+  with **Remove** as its button (`custom-endpoints-remove`); Delete on a row asks through `ConfirmDialog`
   (`custom-endpoints-remove-confirm`) like Remove does. **Add server** follows the list; with no server the
   group shows an empty state ("No custom servers yet." and the dialog's one-line description) whose Add
   server is the list's `data-focus-fallback`, so removing the last server lands there. A failed list shows
@@ -1025,7 +1120,11 @@ a project picker, the prompt hero, and the reused
   a host without the group, stays a generic row); hand-written `models.json` providers stay in Signed in
   with the outside-the-app note, not repeated here. The dialog is one form for a company gateway and a local server: name,
   address with local preset chips (Ollama, LM Studio, vLLM, llama.cpp — they only fill the address and an
-  empty or preset name; there is no server-kind choice), a password key field (blank keeps a saved key on
+  empty or preset name; there is no server-kind choice), an **API** choice between **Chat Completions**
+  (the default) and **Responses** from v138 (`CUSTOM_ENDPOINT_API_PROTOCOL_VERSION`) — an address typed or
+  pasted with a trailing `/responses` selects Responses, since the host trims that path and a Chat
+  Completions save would only fail at the first chat — with a one-line hint on when to pick it, and a password key
+  field (blank keeps a saved key on
   edit; an edit that changes the address's origin shows a warning and disables Save, since a different
   server is added as a new one; **Remove key** sends `apiKey: ""` and keeps Detect from reusing it), **Find models**
   (`customEndpoints.probe`, only on click — never on open, since gateways can list thousands), a manual
@@ -1052,7 +1151,10 @@ a project picker, the prompt hero, and the reused
   existing rows first with newly found ones appended; an unchanged saved address stays as written.
   Re-detecting drops a saved max output only when a context was saved and the server now reports a
   different one: that value may be derived from the old context, and the draft can't tell a derived
-  value from a hand-set one. The pure draft rules live in `customEndpointDraft`; probe failures render
+  value from a hand-set one. Re-detecting and presets keep the API choice. Older hosts hide the choice
+  and receive no `api` field; a Responses draft held across a host downgrade cannot save and asks for
+  a host update. An older host's missing listed API means Chat Completions. The pure draft rules live in
+  `customEndpointDraft`; probe failures render
   as localized inline status and host save errors render inline; and
   the **`JetBrainsAiCard`** — route Central-supported models through the user's JetBrains subscription while
   keeping ThinkRail's embedded PI — a state machine over the typed `JbcentralStatus` +
@@ -1077,9 +1179,10 @@ a project picker, the prompt hero, and the reused
   launched confirmation says so and names Refresh as the next step, since Connect is not on screen yet. The
   *reactive* guidance survives for the case the probe cannot see: credentials present, action refused
   anyway —, sign-in required (launch Central sign-in +
-  Retry), ready (Connect), configuring (a Central action or watched candidate rebuild is in flight),
-  connected (the current runtime for new work applied Central; Disconnect), load-failed (the last runtime or
-  boot-time plain fallback remains usable; Retry or Disconnect), and generic action error (Retry/Recheck).
+  Retry), ready (Connect), configuring (a Central action, or a watched candidate rebuild while no failure
+  is retained, is in flight), connected (the current runtime for new work applied Central; Disconnect),
+  load-failed (the last runtime or boot-time plain fallback remains usable; Retry or Disconnect, also while
+  an automatic retry runs), and generic action error (Retry/Recheck).
   There is no restart prompt, affected-chat list, blocked state, or recovery mode. Existing live chats may
   retain an older runtime—including Central after Disconnect—and the card says its state applies to new chats.
   Update/connect/disconnect state is host-authoritative and shared across clients; every mutation re-reads
@@ -1091,8 +1194,8 @@ a project picker, the prompt hero, and the reused
   (`useJetBrainsCentral`, shared with the connect surfaces' unchanged `JetBrainsAiCard`) renders as
   **`JetBrainsAiSettings`**, one **JetBrains AI** group: the Central status line with its action (Start
   proxy / Update / Connect / Disconnect / Sign in / Retry; Recheck joins them when Central is absent) as
-  one walk row (`jetbrains-central`; the first action is the row's stop, the rest and the inline copy
-  buttons its sides), then, from `JBCENTRAL_QUOTA_PROTOCOL_VERSION` and in every Central lifecycle state,
+  one walk row (`jetbrains-central`, the card itself; every action and inline copy button is its button,
+  in screen order), then, from `JBCENTRAL_QUOTA_PROTOCOL_VERSION` and in every Central lifecycle state,
   **Show quota in top bar** (switch, `jbcentral-quota-toggle`, default on) and **Quota refresh interval**
   (`SettingsNumberField`, whole `1–3600` seconds, default 30, disabled but kept while the quota is hidden,
   `jbcentral-quota-interval`), each with Changed/Reset to `DEFAULT_CONFIG`. Both wait for
@@ -1165,8 +1268,8 @@ a project picker, the prompt hero, and the reused
   sample in `.tr-code-editor` and a terminal sample in `.tr-code-block`), the **Line width** group (below;
   any protocol) and **Custom fonts**. Every row with a default carries the kit's Changed/Reset: a font
   resets its family (fallbacks kept), a fallback row clears its chips. Fallback chips are added through
-  the same picker, never typed (a free-text CSS stack proved unclear in review); in their row **Add** is
-  the stop and the chip removes are sides. Fonts and both line widths have this page of their own (user,
+  the same picker, never typed (a free-text CSS stack proved unclear in review); in their row the chip
+  removes and **Add** are its buttons, left to right, and Enter on the row with no chips opens Add. Fonts and both line widths have this page of their own (user,
   2026-11-17), which overturned the earlier choice of one page with the theme. The props-driven picker
   (`FontPicker.tsx`) groups Built-in / Custom / Installed, draws each name
   in its own face through `FamilyName` (typography's one token exception: picker rows, the trigger label,
@@ -1180,7 +1283,7 @@ a project picker, the prompt hero, and the reused
   converge on `settings.changed`; one role's choice saves at a time, and while it does its trigger,
   fallback **Add** and chip removes read `aria-disabled` and ignore presses. **Custom fonts**
   (`CustomFontsSettings.tsx`): the drop zone is the `custom-fonts` row — "No custom fonts yet." with the
-  accepted types while the folder is empty — whose stop is **Choose files…** (each file a `PUT
+  accepted types while the folder is empty — whose button is **Choose files…** (each file a `PUT
   /fonts/<name>` through `transport`'s `uploadUserFont`; outcomes land in one polite live region, and
   overlapping drops add to the same list; it only sets `aria-busy` while uploading), then the families as a
   list with Mono / In use badges, the **Fonts folder** row (`fonts-folder`, Copy path / Open folder,
@@ -1241,7 +1344,7 @@ a project picker, the prompt hero, and the reused
   primary applies it on Enter or a click, through one "Apply this layout?" confirm (`layout-apply-confirm`),
   and only with an active workspace; otherwise the group says "Open a workspace to apply a layout to its
   window." The row whose preset matches the live frame carries a visible **Current** tag and can't be
-  applied again — derived by comparing geometry, since no current layout is published. → reaches the sides
+  applied again — derived by comparing geometry, since no current layout is published. → reaches the buttons
   **Set default** (every preset but the stored default), **Rename** (inline; Enter saves, Esc cancels) and
   **Delete…** (custom only); Delete on a custom row, or Delete…, asks through `ConfirmDialog`
   (`layout-delete-confirm`). The effective default carries **Default** (**Fallback** when the stored default
@@ -1251,18 +1354,21 @@ a project picker, the prompt hero, and the reused
   (`layout-reset-default`) goes through the same confirm. **Advanced** (a `SettingsDisclosure`) holds the
   independent side and bottom group limits (1–32, each with Reset). Custom capture/rename/delete update the
   host-synchronized catalog and converge through `settings.changed`; the default and the limits are
-  window-local. **Artifacts** (from `ARTIFACT_ROLES_PROTOCOL_VERSION`, This computer) holds **Smart view**
-  (`artifacts-smart-toggle`), which was the retired Artifacts section's one switch; **Documents** (This
-  computer) holds the **Markdown outline position** (Left / Right, a cheap choice,
-  `markdown-outline-side-control`, moved from Appearance), applied at once with no host round trip. Each
-  has Reset to its client default. With an active workspace, Apply and Reset ask shell to replace this
+  window-local. **Documents** (This computer) holds the **Markdown outline position** (Left / Right, a
+  cheap choice, `markdown-outline-side-control`, moved from Appearance), applied at once with no host round
+  trip, with Reset to its client default. The **Smart view** switch that the retired Artifacts section
+  passed to Layout is gone: the Artifacts view dropdown remembers the choice and offers every view. With an active workspace, Apply and Reset ask shell to replace this
   window's frame and atomically preserve/reflow open
   resource identities in every retained workspace view; the optional **shell-owned injected Update section**
   (its page is [[submodule-web-updates]]'s; the Settings shell includes its row only when content is
   provided; `panels` neither discovers native nor host update capabilities. If a later welcome removes injected content while Updates is selected, Appearance
   is rendered and highlighted rather than leaving no active row);
   **`WorkspacesSettings`** (the **Workspaces** section, listed only at
-  `protocolVersion >= WORKSPACE_SETTLE_PROTOCOL_VERSION`) — one row, **Settle idle workspaces after**, an
+  `protocolVersion >= WORKSPACE_SETTLE_PROTOCOL_VERSION`) — **Projects folder** (from
+  `PROJECTS_FOLDER_PROTOCOL_VERSION`): a host-path text field (`useSettingsDraft`, committed on Enter/blur as
+  `settings.update { projectsFolder }`, a blank or relative draft refused inline, a padded one committed trimmed so the host's echo settles it, Reset to `~/thinkrail`) naming where the
+  New project and Clone repository dialogs start and where an agent's `open_project` clones; and
+  **Settle idle workspaces after**, an
   **expensive** choice of 1 / 3 / 7 (default) / 14 days / Never (a stray arrow must not settle workspaces),
   written as `settings.update { settleIdleDays }` (`null` for Never) and converging through
   `settings.changed`, with Reset to 7; a valid host-configured non-preset value selects no option rather
@@ -1296,7 +1402,7 @@ a project picker, the prompt hero, and the reused
     `nemo-speech` on PATH; focus returns to the Delete button on cancel and to the Voice input switch
     after deleting.
   The mic itself is not here: the page-level dictation layer ([[submodule-web-speech]]) shows it on
-  whichever text field has focus;
+  whichever text field has focus, and on every chat composer without focus;
   **`TerminalSettings`** — **Scrollback**, a cheap segmented choice (`store.terminalReplayKb`, five presets
   from Off to 1 MB; a valid non-preset host value selects none rather than a wrong preset;
   `settings.update { terminalReplayKb }`, applies to terminals opened from now on) and, on
@@ -1304,10 +1410,16 @@ a project picker, the prompt hero, and the reused
   (This computer) whose **Shell for new terminal tabs** is an **expensive** list (Auto / PowerShell 7
   (pwsh) / Windows PowerShell / Command Prompt, `settings.update { terminalWindowsShell }` — see
   `submodule-server-terminal`'s shell-selection decision for what each choice spawns): arrows move a
-  pending pick, Enter applies, a click applies at once; open tabs keep their shell. Both reset to their
-  defaults. The protocol gate keeps a newer independently shipped client from presenting
-  a setting an older host preserves but does not act on. The Windows-shell
-  half is split into a **props-driven** `WindowsShellSettings` component rather than reading the store
+  pending pick, Enter applies, a click applies at once; open tabs keep their shell. **Copy on select** is
+  a cheap switch in a **Selection** group (This computer), default off. It is a client-local preference
+  (the store's `terminalCopyOnSelect`, persisted by `shell`'s `terminalCopyOnSelectPreference` like other
+  client preferences), not host config: the clipboard it writes belongs to the device viewing the
+  terminal, so each browser or desktop window decides for itself, needs no protocol gate and works with
+  any host. It applies to already-open terminals. All three reset to their defaults. The protocol gate
+  keeps a newer independently shipped client from presenting the Windows shell setting an older host
+  preserves but does not act on.
+  The Windows-shell and selection groups are **props-driven** `WindowsShellSettings` and
+  `CopyOnSelectSettings` components rather than reading the store
   inline like the replay picker: zustand's React binding feeds `renderToStaticMarkup` its frozen
   `getInitialState()` snapshot (`useSyncExternalStore`'s `getServerSnapshot` argument), never a test's
   `setState`, so any settings section that must stay assertable under that render path takes its store
@@ -1319,7 +1431,7 @@ a project picker, the prompt hero, and the reused
   `template-new-global`, also its list's `data-focus-fallback`) over a `SettingsList` (`templates:project` /
   `templates:global`) whose rows (`data-testid="template-row"`) have the name and description, wrapping, as
   the primary (`template-edit`: Enter opens the editor), then **Open as file** (project rows only) and
-  **Delete** as sides. Delete — the key or the side — asks through `ConfirmDialog`
+  **Delete** as its buttons. Delete — the key or the button — asks through `ConfirmDialog`
   (`template-confirm-delete`) and then calls `template.delete`, and focus recovery lands on the
   neighbouring row, else the group's New. There are no per-row scope chips. Without an active workspace
   only Global templates shows, followed by the muted line "Project templates appear when a workspace is
@@ -1433,7 +1545,11 @@ a project picker, the prompt hero, and the reused
   below `AGENT_REVIEW_SETTING_PROTOCOL_VERSION` (v68), where a host could store the field while still
   registering the tool — and **Automatic fix cycle** (`review-autofix-toggle`, `review-autofix-row`, over
   `store.reviewAutoFix`) — off means a `request_changes` verdict records findings and waits (the host
-  gates its auto-fix cycle on it, see `submodule-server-todos`).
+  gates its auto-fix cycle on it, see `submodule-server-todos`). Below it, **Automatic fix rounds**
+  (`review-autofix-rounds-row`, `review-autofix-rounds-input`, over `store.reviewAutoFixRounds`) is a
+  1–10 number field with Reset that caps the fix-and-re-review rounds per step; it stays visible but
+  disabled while `reviewAutoFix` is off, and is hidden below `REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION`
+  (v137), whose host would reject the unknown key.
 
   At v76, **`ModelContextSettings`** adds the **GPT context window** group (the pi CLI / restart note as its
   description): **All GPT models**, one cheap Default / 1M / Custom choice over the rows the contracts'
@@ -1444,19 +1560,22 @@ a project picker, the prompt hero, and the reused
   Rows of a server the **Custom servers** group lists are left to that server's dialog: `ModelsSettings`
   passes the same `useCustomEndpoints` state, and the block stays on its loading line until that list
   answers, so rows never flash in and out (a failed list, or a host without the group, hides none); any
-  other `custom-*` provider — say a hand-written `openai-responses` one the dialog can't represent — keeps
+  other `custom-*` provider — say a hand-written one on an API the dialog can't represent — keeps
   its row, bounded by `modelContextWindowLimits` (the GPT range on a host older than
   `CUSTOM_MODEL_CONTEXT_PROTOCOL_VERSION`, which still enforces it), and never joins the shared choice.
   Provider rows show the model count and "N of M customized" / "All Default" and expand like the file tree;
   a model row (`context-limit-<provider>-<id>`) holds its own cheap choice, keyed on the explicit
-  `override` (Default = `null`, the catalog value pi reports), which claims ←/→ while the row has focus (the
-  edges fall through to the tree: ← to the provider, → to the row's sides), a Custom field (`…-input`, a
-  side; empty is neutral, a whole number in the row's range saves on Enter or blur, an outside value stays
+  `override` (Default = `null`, the catalog value pi reports), entered with Enter like every control — ←/→
+  on the row are the tree's (← to the provider, → to the row's Reset), so walking never changes a window;
+  inside the choice → past Custom moves into the Custom field (`…-input`; empty is neutral, a whole number in the row's range saves on Enter or blur, an outside value stays
   visible but never re-applies; the copy labels the range an app policy, not a verified provider limit)
   and Reset (`model.setContextWindow { contextWindow: null }`). ↑/↓/Home/End pressed on a control inside a
   tree row move to the neighbouring row, as on the row itself. Choices are never disabled while a write is
-  in flight — writes queue one after another, and the authoritative reply redraws; drafts are UI-local and
-  dropped when their authoritative override changes. Pi's shared configuration is authoritative — there is
+  in flight — writes queue one after another, and the authoritative reply redraws. Each control
+  (`useContextLimit`) sends a pick unless both the saved value and the latest value it requested already
+  match it (its Custom field's save and Reset are requests too), so a pick made before an earlier save
+  answers is never dropped; a UI-local Custom pick survives the replies to writes it requested before the
+  pick, and any other change of the authoritative override drops it and its draft. Pi's shared configuration is authoritative — there is
   no AppConfig field; reads follow catalog/provider invalidation and fence stale replies, and a failed read
   or write shows Retry. The props-driven `ModelContextControls` owns presentation and
   `useModelContextSettings` the reads and writes, shared with the custom server dialog; older hosts get
@@ -1488,13 +1607,21 @@ a project picker, the prompt hero, and the reused
   **`ExtensionsSettings`** (the **Extensions & skills** section in Agent, next to MCP servers and Prompt
   templates; nav `settings-nav-extensions`, listed only at
   `protocolVersion >= EXTENSION_CATALOG_PROTOCOL_VERSION`) is one `SettingsPage` of rows, not cards, in up
-  to five groups. Its description carries the page's only statement about chats — "Changes apply to open
+  to six groups. Its description carries the page's only statement about chats — "Changes apply to open
   chats when their current turn ends."; there is no dynamic notice about which chats are pending.
-  **Packages** is the **Install a pi package** row (`packages-install`, with **Browse the pi package
-  gallery** as a side). **Built into ThinkRail** is the host-registry catalog: `extension.list` each time the
-  section mounts (static per host process, so section-local state; a failure shows **Retry**), rendered by
-  the props-driven `ExtensionsCatalog` as one `SettingsRow` per entry — title, description and its tools as
-  visible text ("Tools: a, b", each `extension-tool-<tool>`) with a `@thinkrail/ui/switch`
+  **Install** (titled for its action: "Packages" did not cover the extensions it installs) is the
+  **Install an extension or pi package** row (`packages-install`, with two
+  buttons from `GalleryLinks`: **Browse ThinkRail extensions** (`extensions-gallery-link`, the website's
+  showcase, only when the host supports installed extensions) first, then **Browse the pi package
+  gallery**; the install dialog's form repeats both in that order). **Built into ThinkRail** is the host-registry catalog, read from the store's
+  `extensionCatalog` (`selectBuiltinExtensions`: every row of an older host, `kind: "builtin"` from v131) —
+  `transport`'s `refreshExtensionCatalog` re-lists on each mount and each welcome while the page is open, so
+  an older host or a page opened while disconnected still lands its rows, and a failure shows **Retry**,
+  which re-lists and shows its busy state until the reply lands (a failure that repeats would otherwise
+  look like a click that did nothing) — rendered by
+  the props-driven `ExtensionsCatalog` as one `SettingsRow` per entry — title (the web half's translated
+  `title` when it declares one, `extensions`' `webExtensionTitle`, else the host's), description and its
+  tools as visible text ("Tools: a, b", each `extension-tool-<tool>`) with a `@thinkrail/ui/switch`
   (`extension-toggle-<name>`) whose state is **`store.disabledExtensions`**, not the catalog's snapshot; a
   row switched off is Changed and its Reset turns it back on. A toggle writes the whole list through
   `settings.update { disabledExtensions }` and converges on the broadcast. Unknown names already in the list are carried through. Once the catalog has loaded, the group
@@ -1512,7 +1639,7 @@ a project picker, the prompt hero, and the reused
   `protocolVersion >= OTHER_AGENT_SKILLS_PROTOCOL_VERSION`) is **Skills from other agents**,
   `other-agent-skills-toggle`, over `store.otherAgentSkills`, writing `settings.update { otherAgentSkills }`,
   with no Reset (see the rules above); per-project choices made in the Skills dialog still win over it.
-  **Installed packages** and **pi built-in**
+  **Installed** and **pi built-in**
   (`PiPackagesSettings.tsx`, props-driven; every `packages.*` request and the row state live in the
   **`usePiPackages`** hook, `usePiPackages.ts`, so the page component only composes) exist only while
   `supportsPiPackages(protocolVersion)` holds — against an older host the page is the bundled group
@@ -1525,17 +1652,17 @@ a project picker, the prompt hero, and the reused
   workspace-change reads pass `force`, so the host rebuilds its catalog: an extension file dropped into a
   scanned folder by hand changes nothing the host watches, and a cached list would hide it for minutes. The update check
   is guarded the same way: a check started later (a workspace switch, a manual check, the re-check
-  after an update) wins, and only the latest clears "Checking…" or re-flags rows. **Installed packages**
-  opens with an **Updates** row (Check for updates; Update all as a side while the last check flagged rows;
-  that check's error as visible text) over one `SettingsList` (`packages`) of package rows then loose-file
-  rows. A **package row** (`PackageRow`, row id `<scope>:<source>`) has as its primary (Enter) the expand
-  control — name ·
+  after an update) wins, and only the latest clears "Checking…" or re-flags rows. **Installed**
+  opens with an **Updates** row (Check for updates; Update all as a button while the last check flagged rows;
+  that check's error as visible text) over one `SettingsList` (`packages`) of installed ThinkRail extension
+  rows, then package rows, then loose-file rows. A **package row** (`PackageRow`, row id `<scope>:<source>`) has as its primary (Enter) the expand
+  control — name · a **pi package** type tag ·
   kind / scope tags (`npm` / `git` / `local`, Global / Repository) · an **Update available** or **Not
   installed** tag · one provenance line (declared source · "<version> installed" · description) ·
   tool and `/command` chips of its extensions as a chat's loader last recorded them (a file no chat has
   loaded since it changed has none — the host never runs extension code to list; the install dialog
-  probes its new package once, so a fresh install shows chips at once) — with the **switch** and a ⋯ menu
-  (Update, Open folder, Remove…; Shift+F10) as sides; names, sources and paths wrap. Delete asks to remove
+  probes its new package once, so a fresh install shows chips at once) — with the **switch** (Space on the
+  row) and a ⋯ menu (Update, Open folder, Remove…; Shift+F10) as its buttons; names, sources and paths wrap. Delete asks to remove
   the package through `ConfirmDialog` (`package-remove-confirm`). A package missing on disk and a loose
   file have nothing to expand, so their primary opens the menu; a loose file has no uninstall, so Delete
   does nothing on it. A failed `packages.list` shows **Retry**. **pi built-in** is one row per built-in
@@ -1544,7 +1671,10 @@ a project picker, the prompt hero, and the reused
   control; it renders the host's `enabled` (closed over pi's package equivalence) and writes
   `settings.update { disabledPackages }` — on removes every key in the row's `switchKeys`, off adds its
   `identity` (`nextDisabledPackages`); an off row dims
-  its text and chips; a user declaration the repository shadows says so under its provenance line. There is no status column and no "installing" row. A declaration with no install
+  its text and chips; a user declaration the repository shadows says so under its provenance line, and a
+  row the host marks `supersededBy` says "Replaced by {extension} while it is on." there
+  (`package-superseded`, the extension named by its web `title` when it has one), so a package a
+  ThinkRail extension leaves out of chats never reads as merely enabled. There is no status column and no "installing" row. A declaration with no install
   on disk (`installedPath` absent) is a **Not installed** row: a warning tag, the source and one hint
   line ("pi retries when a chat starts; remove it if that keeps failing"), no switch, no expand, a menu
   with Remove only. The one row-level problem of an installed package is an extension that failed to
@@ -1576,7 +1706,10 @@ a project picker, the prompt hero, and the reused
   progress log, no Cancel — pi has none) → **Installed** (name · version · description, chips for every
   tool / command / skill / prompt it added, and one line: "Installed globally — new chats have it now;
   open chats pick it up when idle"; no switch here — the row in the list is the only state control) or
-  **Failed** (the host's message,
+  **Failed** (`installFailureText`: for `PACKAGE_NOT_FOUND`, `PACKAGE_REGISTRY_UNREACHABLE` and
+  `PACKAGE_INSTALL_FAILED` one plain sentence — npm found no such package or dependency / the registry
+  could not be reached / the install stopped with an error — with the host's raw text, npm's own output
+  included, behind a closed **Details** toggle; for any other code the host's message as it is;
   "Nothing was added to your settings" only for the codes the host raises before it writes
   (`installFailureOutcome`), "It may have been added anyway — check the list" for any other error, Back /
   Retry; a `RequestTimeoutError` instead says to check the list, since the install may still complete). A package that installs but contributes nothing loadable
@@ -1590,6 +1723,82 @@ a project picker, the prompt hero, and the reused
   offered only with an active workspace whose project is pi-trusted,
   with the reason shown otherwise, and the hints show the real settings paths from the catalog. Disabling
   never unregisters a tool renderer ([[submodule-web-extensions]]), so past transcripts still render.
+
+  **Installed ThinkRail extensions** (from `INSTALLED_EXTENSIONS_PROTOCOL_VERSION`, v131) are the first rows of
+  the **Installed** list (`PiPackagesGroup`'s `extensionRows`: each a list row id `extension:<source>`, its
+  markup and its Delete; they also keep showing, as the list alone, while `packages.list` loads or fails), from
+  `selectInstalledExtensions` in host order; every extension row carries a **ThinkRail extension** tag and every
+  pi package row a **pi package** tag, so each row is marked with its kind. **`InstalledExtensionRow`**
+  (`InstalledExtensionRow.tsx`, props-driven) is a list row like a loose file's: its primary (nothing to expand)
+  opens its ⋯ menu and shows title · kind tag · source tag (`npm` / `git` / `local`, read from the declaration) ·
+  **Update available** (from `extensions.checkUpdates`) · one provenance line (package name · source ·
+  "<version> installed" · description) · what it brings (tool-name chips and a **Chat cards** mark when the
+  host lists a `web` half); its **switch** (Space on the row; `extension-toggle-<name>`, the same
+  `disabledExtensions` key as a built-in, by package name), then as its buttons the menu (**Update** — always:
+  a folder source reloads in place — and **Remove…**; Shift+F10) and its declared boolean settings' switches,
+  nested underneath with the descriptor's own
+  `title` / `description` (shown as is, never locale keys; disabled while the extension is off;
+  `extension-setting-<name>-<key>`; no Reset — Delete on the row is its Remove). Delete asks to remove it
+  through `ConfirmDialog` (`installed-extension-remove-confirm`: removing drops it for every project, and past
+  calls show as plain rows — the follower unloads its web half). No switch disables itself while a request is
+  in flight (the writes converge on the broadcast); Update and Remove wait. States, each with no switch where
+  it cannot work: **failed** — a "Failed to load" tag and the host's error verbatim with a fix-or-remove hint,
+  nothing listed as running; **incompatible** — a tag and a notice saying "Needs a newer ThinkRail" or "Built
+  for an older ThinkRail" (`extensionApiFit` over the entry's `api`; an unreadable `api` reads as needing a
+  newer app), the host's reason and an update hint; and a **web half that failed in this window**
+  (`useWebExtensionLoads`) — a warning that its cards could not load here: its tools still run and their
+  calls show as plain rows, but a tool that waits for an answer cannot be answered in this window until the
+  cards load (interactivity comes from the renderer registration, which failed), so it says to reload the
+  window or choose Update; the switch is kept. One sentence for every extension: the row cannot tell which
+  tools are interactive without the web half that failed. **Search** finds them as the pi packages are found (the catalog's `installed-packages`, whose
+  keywords name ThinkRail extensions too) and, beyond the static catalog, each installed extension and each
+  setting it declares by its own words: `SettingsDialog` injects `installedExtensionSearchEntries`
+  (`settingsSearch.ts`) from the store's catalog, jumping to the row (`installed-extension-<name>`) or to the
+  setting (`extension-setting-<name>-<key>`, landing on its row). **`useInstalledExtensions`**
+  (`useInstalledExtensions.ts`) owns every `extensions.*` and switch/setting request of these rows, keyed
+  `extension\0<source>` for busy and inline errors (never a toast), runs the update check on mount and with the
+  **Updates** row's Check for updates (its count and Update all include flagged extensions), joins **Update
+  all** (sequential `extensions.update`), and re-lists the store catalog after each mutation; its requests
+  outwait the transport's default (ten minutes for a mutation, two for the update check), since an npm or
+  git reinstall outlasts it, and the host still finishes a run the page stopped waiting for; the
+  `extensions.changed` push does the same for changes made elsewhere (the agent skill editing
+  `extensions.json`). The page's one statement that changes reach open chats when their current turn ends
+  covers extensions too.
+
+  **The install dialog installs extensions too.** Its result step reads `PackageInstallResult`: the kind line
+  (`install-package-kind`) says whether a ThinkRail extension or a pi package landed — decided by
+  `installed`, the attached `extension` entry feeding only the chips — and an extension shows its title ·
+  version, tool chips, **Chat cards** and its declared settings, with "open chats pick it up when their
+  current turn ends". An extension is always global: when **This repository only** was chosen and the host
+  answers `EXTENSION_SCOPE_UNSUPPORTED`, the dialog moves to a `scopeUnsupported` step explaining that and
+  offering **Install globally** (one click, re-submitted at user scope) or Back. A `preset` (`InstallPreset`:
+  source, title, version, author, description) opens the dialog at a **confirm** step — the source, the
+  catalog metadata, the trust statement and Install, with no scope choice — read on mount, so the page
+  remounts the dialog (`key`) per opening.
+
+  **Browse** (`ExtensionBrowse.tsx`, props-driven; `useExtensionBrowse.ts` owns the request; catalog
+  `extension-browse`) is a group shown from `EXTENSION_BROWSE_PROTOCOL_VERSION` (v132), after Installed. The
+  host fetches the catalog (`extensions.browse`, [[submodule-server-extension-catalog]]); the browser never
+  contacts thinkrail.ai. The hook reads on mount and again, from the host's cache, whenever the store catalog
+  changes (so the **Installed** marks follow installs and removals); **Retry** forces a refetch; the latest read
+  wins. Its own 30 s request bound only catches a host that stopped answering: the host's fetch has a shorter
+  timeout of its own. The group's description states plainly that listings are automatic and unreviewed and that an extension
+  runs code on this machine and in the app. A search field row (Enter enters the field, ↓ leaves it for the
+  listings, Esc clears a query and then returns to the row) narrows by title, name,
+  description and author ("No extensions match …") over one `SettingsList` (`extension-browse`) of listing
+  rows — no preview image: an author-chosen image URL would expose every user's IP to its host, so Browse
+  never reads a listing's `image` and no catalog entry makes the app request another origin (pinned by
+  `e2e/extension-browse.spec.ts`). A row shows, as plain text: title, version, **Agent tools** /
+  **Chat cards** from `halves`, package name · author, description, and an **Installed** mark or an
+  incompatible mark (`extensionApiFit`) with its reason. It has no primary; its buttons, in the row's →
+  walk, are the npm and repository links and **Install**, which opens the install dialog's confirm step
+  with the listing's `npm:<name>` (absent when the listing cannot be installed). Rejected: a content-wide
+  primary that also opened the dialog (a second tab stop and click target for the same action as
+  Install), and Install as the primary (the walk keeps a primary out of → / ←, so the button would be
+  unreachable by arrows). An empty catalog is a row linking to the
+  authoring guide (`https://thinkrail.ai/docs/build-an-extension/`); an unreachable, offline or invalid
+  catalog — or a host that does not answer — is a notice row saying it cannot reach the catalog, that
+  installed extensions keep working, with Retry as its button, while the rest of the page is unaffected.
   **`EnvironmentSettings`** (the **Environment** section, nav `settings-nav-environment`, listed only at
   `protocolVersion >= HOST_ENVIRONMENT_PROTOCOL_VERSION`) edits the stored host environment
   ([[submodule-server-environment]]) as a `SettingsPage`: a **Pi configuration** group (scope tag *This
@@ -1601,7 +1810,7 @@ a project picker, the prompt hero, and the reused
   secrets — and keeps an explicit draft (Save / Discard, not per-field writes), since nothing applies before
   a restart. **Esc in a field reverts that one field** to the value the form last loaded or saved
   (`revertDraftField`; a new row's field reverts to empty) and is consumed only when it changed something,
-  so a second Esc steps back to the section list. The form is one `<fieldset disabled>` while a save is in flight, so a
+  so the next Esc returns to the variable's row and the one after it to the section list. The form is one `<fieldset disabled>` while a save is in flight, so a
   response can never overwrite edits made after it was sent, nor attach its issues to rows it never saw. Save sends
   the whole record through `environment.update`; `{ ok: false }` maps each issue back to its field or row
   (blank rows are dropped client-side first so server indexes line up). After a save,
@@ -1909,7 +2118,7 @@ own section. The kebab menu (`plan-menu`, a
   `allowCached: true`, while omission on focus preserves the wire's original force-fresh behavior for
   older clients, so a PR closed/merged on GitHub drops out of the chip, label, and stepper on that
   refetch instead of sticking until remount. Focus received while disconnected latches that fresh
-  intent and spends it on reconnect rather than falling back to a cache-eligible activation read. The
+  intent and spends it on reconnect rather than falling back to a cache-eligible activation read. A focus still re-reads the review fresh, but fetches origin at most once per five minutes per mount (`FOCUS_FETCH_COOLDOWN_MS`): a focus inside that window sends `skipFetch: true`, so a PR closed on GitHub still drops out while repeated window switches stop triggering an SSH authorization each time on an agent that confirms every use; an explicit refresh and a reconnect always fetch. The
   workspace's `fsChanged` tick re-reads with `allowCached: true` (`reload`): the host drops its cached
   answer on a `.git` meta nudge, so a PR opened or pushed from a terminal still surfaces, while a fresh
   read would `git fetch`, write `.git`, nudge again, and loop. Cache-eligible reads (activation,
@@ -2312,9 +2521,9 @@ own section. The kebab menu (`plan-menu`, a
   `SendReviewButton` take an optional chat session id: without it the host routes each file to its pinned
   review chat, creating one on its first send. Open tabs never supply an implicit override: a sidebar or
   file-pane send must not move an existing discussion into an unrelated chat, and Send all must preserve
-  per-file routing. With an explicit id — a file shown in a chat tool card, whose `ResourcePreview` reads
-  the chat's scope — that `sessionId` wins over the pinned chat, so feedback lands in the chat that showed
-  the file. This does not infer file authorship from turn snapshots, which cover the whole workspace's
+  per-file routing. Beside the file and batch send buttons, a reviewer can choose an open chat in
+  this workspace to receive those drafts together. Dismissing the menu sends nothing. A send from
+  a chat tool card keeps the card's own session as its explicit destination. This does not infer file authorship from turn snapshots, which cover the whole workspace's
   interval rather than exclusive writes. The shell's `AppResourceHost` exposes exactly these (bound per call) as the
   renderers' `FileReview` / `ReviewSend` host capabilities.
   A batch answers with EVERY session it touched (one per group), so a multi-file batch opens every chat
@@ -2461,7 +2670,9 @@ own section. The kebab menu (`plan-menu`, a
   duplicate root, preview pane, or graph canvas. `FileTree` shares the same file gesture model
   (preview/keep) but keeps its own directory behaviour — a whole-row click toggles dirs, no collision
   there. File and folder rows also carry the copy-path, Copy / Paste and Delete context menu described with
-  `FilesPanel`.
+  `FilesPanel`. A spec row's context menu (right-click, Context Menu key, Shift+F10) is read-only: the OS
+  reveal, **Reveal in Files** (`RevealInFilesMenuItem` → `fileTreeActions.revealInFilesPanel`, the same
+  jump the Artifacts menu uses), and the two Copy paths. The row stays highlighted while its menu is open.
 - **`ArtifactsPanel` is the Artifacts tool's body** — a reader of the host's artifact index
   ([[submodule-server-artifacts]]). Like specs, the `artifacts.list` snapshot lands in the store
   (`artifactsByWorkspace`) through **`useWorkspaceArtifacts`**, which the workbench calls for every
@@ -2471,14 +2682,27 @@ own section. The kebab menu (`plan-menu`, a
   tick per agent edit would re-list for nothing). The panel is two sections: **Artifacts**
   (files under `.thinkrail/context/`) and **Other agent files · ignored** (one row per ignored output,
   newest first, a folder lazily expandable through `fs.readDir`, with its file count), hidden by the
-  header's eye toggle. Artifacts shows as a **List**, a **Tree** or **Smart** (`List | Tree | Smart` segments
-  on the toolbar's right; `selectArtifactsView` resolves the per-client `artifactsView`: the user's explicit
-  choice, else Smart while the Settings switch `artifactsSmart` (on by default) is on and the host serves
-  roles (v124), else List; Smart is never offered otherwise). The toolbar (`ArtifactsToolbar`, which takes
-  the views it offers) stays one row at any sidebar width: when its content overflows it folds the
-  secondary actions (Collapse all, the ignored toggle, Paste) into a **More** menu, then the view segments
-  too, and unfolds once the width it needed is back (measured with a `ResizeObserver`, refolded from
-  scratch when the set of actions changes) — a fixed breakpoint cannot, because the actions come and go.
+  header's eye toggle. Artifacts shows as **Outputs**, **Smart**, a **List** or a **Tree**, picked from one
+  dropdown on the toolbar's right (four views outgrew segments); `selectArtifactsView` resolves the
+  per-client `artifactsView`: the user's explicit choice while it is offered, else Outputs while it is
+  offered (host v128 and the `outputs` extension not switched off, `selectArtifactOutputsOffered`), else
+  Smart (host v124), else List. A stored Outputs choice survives the extension being off and returns
+  with it. The toolbar (`ArtifactsToolbar`, which takes the views it offers) stays one row at any sidebar
+  width: when its content overflows it folds the secondary actions (Collapse all, the ignored toggle,
+  Paste) into a **More** menu — the dropdown itself never folds — and unfolds once the width it needed is
+  back (measured with a `ResizeObserver`, refolded from scratch when the actions or the current view
+  change) — a fixed breakpoint cannot, because the actions come and go.
+  **Outputs** answers *what did the agent hand me*, the literal shape of Claude's Outputs list: the live
+  artifacts the host flags `published` ([[module-ext-outputs]]), one flat list newest first, no folders,
+  counts or marks; a row is a 16px type icon, the display name and the type (`outputFileLabel`: a known
+  type drops its extension and reads `_` as a space, anything else keeps its name and reads "File"), the
+  folder appearing only when that name and type repeat (`artifactsModel.outputEntries`); the name is muted
+  until hovered or open. The heading "Outputs" is the panel's stronger section title, without a count.
+  Rows keep the shared menu, open gestures, inline rename, hover title (path and change time) and focus
+  markup; a deleted output leaves the list (List and Tree keep it with Restore). With none published it
+  reads "No outputs yet" and offers **Show all N files**, which switches to List; an extension panel's
+  *Open in Artifacts* (`artifactActions.revealArtifactsListing`) leaves Outputs for List the same way,
+  since what an extension writes is not published.
   List answers *what is
   new*: newest first, a two-line row — the name, then the folder inside the artifacts folder — or
   `Task spec · <status>` joined from the spec snapshot by path — and a chip naming the writing chat that
@@ -2498,8 +2722,9 @@ own section. The kebab menu (`plan-menu`, a
   that reshapes the chain keeps it open. Collapse all shows while a shown top-level folder is open. The
   exact change time is a file row's hover title in both views, and the file open in the center
   (`selectActiveFilePath`) is highlighted in both. A List row the host marks `deleted` reads "Deleted, not
-  by you" with Restore. **Smart** answers *what did the agent make for me*: `artifactsModel.smartGroups`
-  arranges the host's roles ([[submodule-server-artifacts]]) — results grouped by their folder, nested under
+  by you" with Restore. **Smart** answers *what did the agent make for me*, from the implicit signals too:
+  `artifactsModel.smartGroups` arranges the host's roles ([[submodule-server-artifacts]]) — published,
+  picked, shown or linked; an unmarked document is a working file — — results grouped by their folder, nested under
   the nearest folder that holds results itself (sibling groups with no common result folder share one
   for their top folder), collapsed and newest first, each group row reading "N results · M groups"; a
   working file folds under the nearest group as one soft-primary **"N working files"** chip (the chat
@@ -2528,11 +2753,11 @@ own section. The kebab menu (`plan-menu`, a
   (`artifactRowParts.ArtifactEntryMenu`, shared by both views): Mention in chat
   (pastes `@<path> ` into the attended chat's composer through `pasteIntoComposer` and focuses it, closing the chat's history overlay as `Mod+L` does — run once the row
 menu has closed, because a closing menu returns focus to its row; disabled
-  without one), Reveal in Files, Open ‹chat› for an attributed row (the chip's action), the two Copy paths,
+  without one), the OS reveal and Reveal in Files (both from `RevealMenuItems`), Open ‹chat› for an attributed row (the chip's action), the two Copy paths,
   Copy / Cut (the shared Files clipboard; a cut pastes
   through `fs.move`), Rename (inline, `fs.rename`), Restore for a deleted row, and Delete — `fs.delete` for a
   live file, `artifacts.discard` for a kept copy, both behind a confirmation. A Tree folder's menu is
-  Mention in chat (`@<folder>/ `), Reveal in Files, the two Copy paths, Copy / Cut, Paste here (with a
+  Mention in chat (`@<folder>/ `), the OS reveal, Reveal in Files, the two Copy paths, Copy / Cut, Paste here (with a
   clipboard) and Rename — no Delete or Restore: removing or restoring a folder of kept copies one
   request per file would mean hundreds of reconciles and trash calls, and a host batch was not worth it
   yet. Each section is its own sidebar
@@ -2720,7 +2945,14 @@ menu has closed, because a closing menu returns focus to its row; disabled
   toggle (stacked layout) or its header itself (single-file layout, `tabIndex=-1` and the section's
   `data-focus-row-primary`, so a diff cursor's Esc and focus recovery land there too; never the header's
   first control, which there is Revert file, so a following Enter or Space cannot revert), or the finding card
-  once `useReviewReveal` scrolls it into view (a draft's text, a sent card itself); the
+  once `useReviewReveal` scrolls it into view (a draft's text, a sent card itself). A header focus
+  retries frame by frame until its section mounts, and any newer step cancels the one still pending.
+  Otherwise a quick `N`, `N` let the reading step's late header focus take the finding's focus, leaving the
+  card on screen but focus on the previous file's collapse toggle. Until the reveal settles (the first
+  wheel, touch, pointer or key on the list), the finding also keeps its claim on focus. The virtualized list
+  can unmount the section for a frame when a scroll jump outruns its size cache, and focus leaves with it. If
+  focus then falls to the list itself (or nowhere), `revealComment` focuses the card again. Focus the user
+  moved elsewhere is left alone. The
   `Prev / Next`, guide and bottom-bar buttons keep focus, so they can be pressed again (the reveal reaches
   the renderer as a review focus with `moveFocus: false`: it scrolls to a finding without focusing it), and
   one that disables at the end hands focus to its nearest enabled sibling through the shell's recovery
@@ -2763,12 +2995,24 @@ menu has closed, because a closing menu returns focus to its row; disabled
   and shows the unplaced strip. Byte-only
   original sides use the response's resolved original oid with `/blob`; an absent side is explicit, never a
   bytes value with a fabricated URL. The fixed toolbar keeps path and per-file review send, then exposes ¶
-  whitespace, modified-side copy, and **Split | Inline** only when the selected renderer advertises the
+  whitespace, modified-side copy, **Wrap lines**, and **Split | Inline** only when the selected renderer advertises the
   corresponding capability. It renders one `view-toggle-<renderer suffix>` segment per candidate when the
   registry returns more than one. Renderer choice replaces the old markdown-only `rendered` state; layout
-  and whitespace remain independent diff state. The review tab's toolbar carries the same whitespace and
-  `Split | Inline` controls for every section at once — but, because that toggle is pane-level across every
-  section rather than per-renderer, they follow `DiffPane`'s capability gates collectively: each control
+  and whitespace remain independent diff state. **Wrap lines** reads and updates the client-local
+  `diffWrapLines` preference shared by source diffs, including file comparisons and resource previews; it
+  defaults off and does not change ordinary file views. The review tab's toolbar carries the same
+  whitespace, **Wrap lines** and layout. Until a user explicitly chooses Split or Inline, `useResponsiveDiffView` chooses from the
+  actual diff viewport width: about 40 code columns per side plus six columns per side for gutters,
+  measured in the current `tr-code-editor` font. It follows pane resizing and loaded font changes with a
+  four-column dead band on each side of that threshold, so a pane wobbling around it keeps its layout;
+  a newly mounted pane starts from the last automatic result instead of always rendering Inline first.
+  A review's guide does not count toward the diff viewport. The shared result feeds both the toolbar and
+  every review section, including One-file mode, and also drives individual git and file-comparison tabs.
+  Only a manual choice writes the tab's existing `view` — pressing the segment that is already active is
+  not a choice and leaves the tab automatic; automatic layout stays local and releases its observers after
+  that choice. Phone mode still uses Inline and preserves the desktop choice for return.
+  The review tab's **Wrap lines** and `Split | Inline` controls set every section at once. Because those toggles are pane-level
+  across every section rather than per-renderer, the controls follow `DiffPane`'s capability gates collectively: each control
   shows only when at least one file in the scope resolves (by path, through `diffRendererCapabilities`) to a
   renderer advertising it, so an all-Markdown/image/PDF/rich scope hides them instead of offering inert
   controls. The gate reads only the per-path renderer selections (`selectChangesTabRendererIds`), so draft
@@ -2851,7 +3095,9 @@ menu has closed, because a closing menu returns focus to its row; disabled
   convergence, and promote-by-keyboard/touch.
 - **Sidebar trees share one keyboard model (`treeNavigation.tsx`).** Files, Changes (both views), Specs,
   Chats, Projects and the Artifacts tool's two sections are each a `Tree` — a `div role=tree` with **one Tab stop** (roving tabindex) — whose
-  rows' focusable controls are `useTreeItem` treeitems (`aria-level`, `aria-expanded` on expandables,
+  rows' focusable controls are `useTreeItem` treeitems (`@thinkrail/ui/tree-item`, the item half `TreeRow`
+  needs in [[module-ui]]; it reads the roving cursor and search marks `Tree` provides through
+  `TreeItemScopeContext`) (`aria-level`, `aria-expanded` on expandables,
   `aria-current` for the selected row) under `li role=none`; the tree is a `div role=tree` and every
   list inside it is `role=none`, so the hierarchy is the explicit `aria-level` (VS Code's flat-tree
   markup) rather than nested `group`s, which Biome's semantic-element rules reject on lists. Chats and
@@ -2871,7 +3117,8 @@ menu has closed, because a closing menu returns focus to its row; disabled
     carries `data-focus-default`, so F6, `Mod+0` and `Mod+Shift+E/G` land on it ([[submodule-web-shell]]
     prefers the innermost default; its focusable test counts `tabIndex=-1` buttons, so without the marker
     landing took the first row). Of Chats and Projects only the tree holding the active workspace marks
-    its default (Projects when none is active); of the Artifacts tool's, Artifacts when it has rows, else
+    its default (Projects when none is active; with Projects collapsed there is no tree, and F6 and
+    `Mod+0` land on the first section header); of the Artifacts tool's, Artifacts when it has rows, else
     Other agent files.
   - **Keys** are the tree's own, not global chords: ↑/↓ and the arrow twins (`j`/`k` by default),
     Home/End; → / `l` expands, else enters the first child; ← / `h` collapses, else goes to the parent. The
@@ -3077,6 +3324,17 @@ menu has closed, because a closing menu returns focus to its row; disabled
   otherwise open inspect-element), so it never writes `^C`; xterm itself encodes Ctrl+letter only without
   Shift. Plain Ctrl+C stays xterm's SIGINT, and macOS keeps xterm's defaults. Ctrl+Shift+V needs no handler:
   xterm leaves it unencoded, so Chromium's paste-as-plain-text reaches xterm's own paste listener.
+- **Terminal copy on select.** The opt-in, client-local `terminalCopyOnSelect` preference copies a
+  non-empty xterm selection through `copyText`; off never copies automatically. `onSelectionChange` coalesces changes for 150 ms, and a left-button drag
+  cannot copy until mouseup (including outside the terminal), even if the user pauses during the drag.
+  The write reads the latest selection and preference, so clearing selection, switching off, losing
+  window focus or disposing the terminal cancels pending work. A right-click (xterm's
+  `rightClickSelectsWord`, on by default on macOS) selects a word for the context menu; that selection
+  never copies, so Paste from the menu still pastes what the user copied. A clipboard write the browser
+  refuses (an insecure origin, a denied permission) shows one error toast per terminal instead of failing
+  silently behind a switch that reads On. A settings change never recreates the
+  terminal or copies an old selection by itself. All listeners and pending work belong to the mounted
+  terminal. Selection only writes the clipboard; the existing copy chords and paste handling stay as above.
 - **Korean IME replacement bridge (WebKit).** WebKit — Safari and the desktop app's WKWebView — drives
   the macOS Korean input method without `composition*` events: a syllable's first jamo lands as an
   `insertText` input, every re-composition of it (`ㄱ`→`가`→`간`) as `insertReplacementText`, the next

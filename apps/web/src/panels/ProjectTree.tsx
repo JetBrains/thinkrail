@@ -26,6 +26,7 @@ import {
 	RiMore2Line as MoreVertical,
 	RiPencilLine as Pencil,
 	RiAddLine as Plus,
+	RiAlertLine,
 	RiCheckboxCircleLine,
 	RiFolderFill,
 	RiFolderLine,
@@ -37,7 +38,7 @@ import {
 } from "@remixicon/react";
 import type { EditorInfo, Project, Workspace, WorkspaceCreation } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
-import { IconButton } from "@thinkrail/ui/button";
+import { Button, IconButton } from "@thinkrail/ui/button";
 import {
 	ContextMenu,
 	ContextMenuContent,
@@ -57,12 +58,14 @@ import {
 	DropdownMenuTrigger,
 } from "@thinkrail/ui/dropdown-menu";
 import { LoadingRegion } from "@thinkrail/ui/skeleton";
+import { IconTooltip } from "@thinkrail/ui/tooltip";
+import { useTreeItem } from "@thinkrail/ui/tree-item";
 import { cn } from "@thinkrail/ui/utils";
 import { type MouseEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { AttentionDot } from "@/components/AttentionDot";
 import { RunningIcon } from "@/components/RunningIcon";
-import { copyText } from "@/lib";
+import { type ChatAction, copyText } from "@/lib";
 import { useNow } from "../components/useNow";
 import {
 	isChatWorkspace,
@@ -97,6 +100,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { ExistingWorktreeDialog } from "./ExistingWorktreeDialog";
 import { NewWorkspaceDialog } from "./NewWorkspaceDialog";
 import { RemoveWorkspaceDialog } from "./RemoveWorkspaceDialog";
+import { SectionHeader } from "./SectionHeader";
 import {
 	announceSettledShelf,
 	SETTLED_NOTICE_QUIET_MS,
@@ -109,7 +113,6 @@ import {
 	treeRowControlProps,
 	treeRowKey,
 	treeToggleProps,
-	useTreeItem,
 	useTreeKeys,
 } from "./treeNavigation";
 import { useOpenProject } from "./useOpenProject";
@@ -157,11 +160,17 @@ function groupCreationsByProject(
 	for (const creation of Object.values(creations)) {
 		grouped[creation.projectId] = [...(grouped[creation.projectId] ?? []), creation];
 	}
-	for (const list of Object.values(grouped)) list.sort((a, b) => a.startedAt - b.startedAt);
+	for (const list of Object.values(grouped)) list.sort((a, b) => b.startedAt - a.startedAt);
 	return grouped;
 }
 
-export function ProjectTree({ newWorkspaceShortcut }: { newWorkspaceShortcut: readonly string[] }) {
+export function ProjectTree({
+	newWorkspaceShortcut,
+	chatActions,
+}: {
+	newWorkspaceShortcut: readonly string[];
+	chatActions?: readonly ChatAction[] | undefined;
+}) {
 	const t = useT();
 	const projects = useAppStore(useShallow(selectRepoProjects));
 	const recentProjects = useAppStore((s) => s.recentProjects);
@@ -171,6 +180,7 @@ export function ProjectTree({ newWorkspaceShortcut }: { newWorkspaceShortcut: re
 	const activeCreationId = useAppStore((s) => s.activeCreationId);
 	const creationsByProject = groupCreationsByProject(workspaceCreations);
 	const activeWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
+	const projectsCollapsed = useAppStore((s) => s.collapsedPanelSections.projects === true);
 	const activeWorkspaceLiveLatch = useAppStore((s) => s.activeWorkspaceLiveLatch);
 	const protocolVersion = useAppStore((s) => s.protocolVersion);
 	const supportsCreate = useAppStore(selectSupportsOnboarding);
@@ -219,6 +229,14 @@ export function ProjectTree({ newWorkspaceShortcut }: { newWorkspaceShortcut: re
 	useEffect(() => {
 		if (activeProjectId) useAppStore.getState().expandProject(activeProjectId);
 	}, [activeProjectId]);
+	useEffect(() => {
+		if (activeIsChat) useAppStore.getState().expandPanelSection("chats");
+	}, [activeIsChat, activeWorkspaceId]);
+	useEffect(() => {
+		if ((activeProjectId && !activeIsChat) || activeCreationId) {
+			useAppStore.getState().expandPanelSection("projects");
+		}
+	}, [activeProjectId, activeWorkspaceId, activeIsChat, activeCreationId]);
 
 	const partitionState = {
 		workspaces,
@@ -250,21 +268,44 @@ export function ProjectTree({ newWorkspaceShortcut }: { newWorkspaceShortcut: re
 		return () => clearTimeout(timer);
 	}, [autoSettledKey]);
 
-	const loadWorkspaces = useCallback(async (projectId: string) => {
-		await loadProjectWorkspaces(projectId);
+	const connectionGeneration = useAppStore((s) => s.connectionGeneration);
+	const [listFailures, setListFailures] = useState<Readonly<Record<string, string>>>({});
+	const [failuresGeneration, setFailuresGeneration] = useState(connectionGeneration);
+	if (failuresGeneration !== connectionGeneration) {
+		setFailuresGeneration(connectionGeneration);
+		setListFailures({});
+	}
+	const clearListFailure = useCallback((projectId: string) => {
+		setListFailures((current) => {
+			if (!(projectId in current)) return current;
+			return Object.fromEntries(Object.entries(current).filter(([id]) => id !== projectId));
+		});
 	}, []);
+	const loadWorkspaces = useCallback(
+		(projectId: string): Promise<void> =>
+			loadProjectWorkspaces(projectId).then(
+				() => clearListFailure(projectId),
+				(error: unknown) => {
+					const cause = errorText(error, "");
+					setListFailures((current) => ({ ...current, [projectId]: cause }));
+					throw error;
+				},
+			),
+		[clearListFailure],
+	);
 
 	const pendingListLoadsRef = useRef(new Set<string>());
 	useEffect(() => {
 		for (const project of projects) {
 			if (!expandedProjectIds[project.id] || workspaces[project.id]) continue;
+			if (listFailures[project.id] !== undefined) continue;
 			if (pendingListLoadsRef.current.has(project.id)) continue;
 			pendingListLoadsRef.current.add(project.id);
 			void loadWorkspaces(project.id)
 				.catch(() => {})
 				.finally(() => pendingListLoadsRef.current.delete(project.id));
 		}
-	}, [projects, expandedProjectIds, workspaces, loadWorkspaces]);
+	}, [projects, expandedProjectIds, workspaces, listFailures, loadWorkspaces]);
 
 	const selectProject = async (projectId: string) => {
 		useAppStore.getState().selectProject(projectId, { reveal: true });
@@ -279,7 +320,9 @@ export function ProjectTree({ newWorkspaceShortcut }: { newWorkspaceShortcut: re
 		const store = useAppStore.getState();
 		const willExpand = !store.expandedProjectIds[projectId];
 		store.toggleProjectExpanded(projectId);
-		if (willExpand) void loadWorkspaces(projectId);
+		if (!willExpand) return;
+		clearListFailure(projectId);
+		void loadWorkspaces(projectId).catch(() => {});
 	};
 
 	const { openProject, pickAndOpen, enterHostPath, startNewProject, cloneRepository, dialogs } =
@@ -346,9 +389,20 @@ export function ProjectTree({ newWorkspaceShortcut }: { newWorkspaceShortcut: re
 
 	return (
 		<nav data-testid="project-tree" className="flex flex-col gap-4">
-			<ChatsSection />
-			<header className="flex h-panel-row items-center justify-between pr-4 pl-8">
-				<span className="tr-text-eyebrow text-text-muted">{t("panels.projectTree.title")}</span>
+			<ChatsSection chatActions={chatActions} />
+			<SectionHeader
+				title={t("panels.projectTree.title")}
+				collapsed={projectsCollapsed}
+				count={projects.length}
+				needsAttention={projects.some((project) =>
+					selectProjectNeedsAttention({ sessionStateByWorkspace }, project.id),
+				)}
+				isRunning={projects.some((project) =>
+					selectProjectIsRunning({ sessionStateByWorkspace }, project.id),
+				)}
+				onToggle={() => useAppStore.getState().togglePanelSection("projects")}
+				testId="projects-section"
+			>
 				<AddProjectMenu
 					recentProjects={recentProjects}
 					onOpen={() => void pickAndOpen()}
@@ -367,151 +421,170 @@ export function ProjectTree({ newWorkspaceShortcut }: { newWorkspaceShortcut: re
 						data-focus-fallback="projects"
 					/>
 				</AddProjectMenu>
-			</header>
+			</SectionHeader>
 
-			<p role="status" aria-live="polite" data-testid="project-move-status" className="sr-only">
-				{moveAnnouncement}
-			</p>
-			<DndContext
-				sensors={dragSensors}
-				collisionDetection={pointerWithin}
-				accessibility={{
-					announcements: QUIET_DRAG_ANNOUNCEMENTS,
-					screenReaderInstructions: { draggable: t("panels.projectTree.reorderInstructions") },
-				}}
-				onDragStart={({ active }) => setDraggingProjectId(String(active.id))}
-				onDragCancel={() => setDraggingProjectId(null)}
-				onDragEnd={dropProject}
-			>
-				<Tree
-					label={t("panels.projectTree.title")}
-					focusList="projects"
-					className="flex flex-col"
-					focusDefault={!activeIsChat}
-				>
-					{projects.map((project, index) => {
-						const isExpanded = expandedProjectIds[project.id] === true;
-						const list = workspaces[project.id];
-						const stateProjection = { sessionStateByWorkspace };
-						const previous = projects[index - 1];
-						const next = projects[index + 1];
-						return (
-							<li
-								key={project.id}
-								role="none"
-								data-testid="project-group"
-								data-focus-row={project.id}
-								data-dragging={draggingProjectId === project.id || undefined}
-								className="relative data-[dragging]:opacity-40"
-							>
-								<ProjectDropZone
-									projectId={project.id}
-									placement="before"
-									enabled={
-										draggingIndex >= 0 && index !== draggingIndex && index !== draggingIndex + 1
-									}
-								/>
-								<ProjectDropZone
-									projectId={project.id}
-									placement="after"
-									enabled={
-										draggingIndex >= 0 && index !== draggingIndex && index !== draggingIndex - 1
-									}
-								/>
-								<ProjectRow
-									project={project}
-									isSelected={selectedProjectId === project.id}
-									isExpanded={isExpanded}
-									needsAttention={
-										!isExpanded && selectProjectNeedsAttention(stateProjection, project.id)
-									}
-									isRunning={!isExpanded && selectProjectIsRunning(stateProjection, project.id)}
-									workspaceCount={(list ?? []).filter((w) => !isDefaultWorkspace(w)).length}
-									onToggle={() => toggleExpand(project.id)}
-									onSelect={() => void selectProject(project.id)}
-									canRename={canRenameProject(protocolVersion)}
-									onRename={(name) => renameProject(project, name)}
-									onClose={() => closeProject(project)}
-									onAddWorkspace={() => openWorkspaceDialog(project.id, false)}
-									onAddWorkspaceFromMenu={() => openWorkspaceDialog(project.id, true)}
-									onOpenExistingWorktree={() => openExistingWorktreeDialog(project.id)}
-									onRegisterNameButton={(element) => registerProjectNameButton(project.id, element)}
-									onRestoreFocus={() => focusProjectNameOrAdd(project.id)}
-									canMove={canMove}
-									newWorkspaceShortcut={newWorkspaceShortcut}
-									onMoveUp={
-										previous ? () => void move(project, previous.id, "before", true) : undefined
-									}
-									onMoveDown={next ? () => void move(project, next.id, "after", true) : undefined}
-								/>
-								{isExpanded && list === undefined && (
-									<LoadingRegion rows={2} className="py-4 pr-8 pl-16" />
-								)}
-								{isExpanded && list !== undefined && (
-									<SettledPartition
-										enabled={supportsSettling}
-										projectId={project.id}
-										partition={selectWorkspacePartition(partitionState, project.id, now)}
-										shelfExpanded={settledShelfExpanded[project.id] === true}
-										shelfShown={settledShelfShown[project.id] ?? SETTLED_SHELF_PAGE}
-										renderRow={(ws, settled) =>
-											workspaceCreations[ws.id] ? null : (
-												<WorkspaceRow
-													key={ws.id}
-													workspace={ws}
-													level={settled ? 3 : 2}
-													settled={settled}
-													now={now}
-													isActive={activeWorkspaceId === ws.id}
-													needsAttention={selectWorkspaceNeedsAttention(stateProjection, ws.id)}
-													isRunning={selectWorkspaceIsRunning(stateProjection, ws.id)}
-													canRename={canRenameWorkspace(protocolVersion, ws)}
-													canSettle={canSettleWorkspace(protocolVersion, ws)}
-													readAction={
-														supportsWorkspaceReadState(protocolVersion)
-															? selectWorkspaceReadAction(stateProjection, ws.id)
-															: null
-													}
-													editors={editors}
-													onSelect={() => selectWorkspace(ws)}
-													onOpenIn={(editor) => openWorkspaceIn(ws, editor)}
-													onCopyPath={() => void copyText(ws.worktreePath)}
-													onReveal={() => revealWorkspace(ws)}
-													onRename={(name) => renameWorkspace(ws, name)}
-													onSettle={() => settleWorkspace(ws.id)}
-													onKeepActive={() => unsettleWorkspace(ws.id)}
-													onMarkRead={() => markWorkspaceRead(ws.id)}
-													onMarkUnread={() => markWorkspaceUnread(ws.id)}
-												/>
-											)
-										}
+			{projectsCollapsed ? null : (
+				<>
+					<p role="status" aria-live="polite" data-testid="project-move-status" className="sr-only">
+						{moveAnnouncement}
+					</p>
+					<DndContext
+						sensors={dragSensors}
+						collisionDetection={pointerWithin}
+						accessibility={{
+							announcements: QUIET_DRAG_ANNOUNCEMENTS,
+							screenReaderInstructions: { draggable: t("panels.projectTree.reorderInstructions") },
+						}}
+						onDragStart={({ active }) => setDraggingProjectId(String(active.id))}
+						onDragCancel={() => setDraggingProjectId(null)}
+						onDragEnd={dropProject}
+					>
+						<Tree
+							label={t("panels.projectTree.title")}
+							focusList="projects"
+							className="flex flex-col"
+							focusDefault={!activeIsChat}
+						>
+							{projects.map((project, index) => {
+								const isExpanded = expandedProjectIds[project.id] === true;
+								const list = workspaces[project.id];
+								const stateProjection = { sessionStateByWorkspace };
+								const creationRows = creationsByProject[project.id]?.map((creation) => (
+									<WorkspaceCreationRow
+										key={creation.id}
+										creation={creation}
+										isActive={activeCreationId === creation.id}
+										onSelect={() => useAppStore.getState().selectCreation(creation.id)}
 									/>
-								)}
-								{isExpanded && (creationsByProject[project.id]?.length ?? 0) > 0 && (
-									<ul role="none" data-focus-list={`workspaces:${project.id}`}>
-										{creationsByProject[project.id]?.map((creation) => (
-											<WorkspaceCreationRow
-												key={creation.id}
-												creation={creation}
-												isActive={activeCreationId === creation.id}
-												onSelect={() => useAppStore.getState().selectCreation(creation.id)}
+								));
+								const previous = projects[index - 1];
+								const next = projects[index + 1];
+								return (
+									<li
+										key={project.id}
+										role="none"
+										data-testid="project-group"
+										data-focus-row={project.id}
+										data-dragging={draggingProjectId === project.id || undefined}
+										className="relative data-[dragging]:opacity-40"
+									>
+										<ProjectDropZone
+											projectId={project.id}
+											placement="before"
+											enabled={
+												draggingIndex >= 0 && index !== draggingIndex && index !== draggingIndex + 1
+											}
+										/>
+										<ProjectDropZone
+											projectId={project.id}
+											placement="after"
+											enabled={
+												draggingIndex >= 0 && index !== draggingIndex && index !== draggingIndex - 1
+											}
+										/>
+										<ProjectRow
+											project={project}
+											isSelected={selectedProjectId === project.id}
+											isExpanded={isExpanded}
+											needsAttention={
+												!isExpanded && selectProjectNeedsAttention(stateProjection, project.id)
+											}
+											isRunning={!isExpanded && selectProjectIsRunning(stateProjection, project.id)}
+											workspaceCount={(list ?? []).filter((w) => !isDefaultWorkspace(w)).length}
+											onToggle={() => toggleExpand(project.id)}
+											onSelect={() => void selectProject(project.id)}
+											canRename={canRenameProject(protocolVersion)}
+											onRename={(name) => renameProject(project, name)}
+											onClose={() => closeProject(project)}
+											onAddWorkspace={() => openWorkspaceDialog(project.id, false)}
+											onAddWorkspaceFromMenu={() => openWorkspaceDialog(project.id, true)}
+											onOpenExistingWorktree={() => openExistingWorktreeDialog(project.id)}
+											onRegisterNameButton={(element) =>
+												registerProjectNameButton(project.id, element)
+											}
+											onRestoreFocus={() => focusProjectNameOrAdd(project.id)}
+											canMove={canMove}
+											newWorkspaceShortcut={newWorkspaceShortcut}
+											onMoveUp={
+												previous ? () => void move(project, previous.id, "before", true) : undefined
+											}
+											onMoveDown={
+												next ? () => void move(project, next.id, "after", true) : undefined
+											}
+										/>
+										{isExpanded && list === undefined && (
+											<>
+												{listFailures[project.id] === undefined ? (
+													<LoadingRegion rows={2} className="py-4 pr-8 pl-16" />
+												) : (
+													<WorkspaceListFailure
+														cause={listFailures[project.id] ?? ""}
+														onRetry={() => clearListFailure(project.id)}
+													/>
+												)}
+												{creationRows ? (
+													<ul role="none" data-focus-list={`workspaces:${project.id}`}>
+														{creationRows}
+													</ul>
+												) : null}
+											</>
+										)}
+										{isExpanded && list !== undefined && (
+											<SettledPartition
+												enabled={supportsSettling}
+												projectId={project.id}
+												partition={selectWorkspacePartition(partitionState, project.id, now)}
+												shelfExpanded={settledShelfExpanded[project.id] === true}
+												shelfShown={settledShelfShown[project.id] ?? SETTLED_SHELF_PAGE}
+												creations={creationRows}
+												renderRow={(ws, settled) =>
+													workspaceCreations[ws.id] ? null : (
+														<WorkspaceRow
+															key={ws.id}
+															workspace={ws}
+															level={settled ? 3 : 2}
+															settled={settled}
+															now={now}
+															isActive={activeWorkspaceId === ws.id}
+															needsAttention={selectWorkspaceNeedsAttention(stateProjection, ws.id)}
+															isRunning={selectWorkspaceIsRunning(stateProjection, ws.id)}
+															canRename={canRenameWorkspace(protocolVersion, ws)}
+															canSettle={canSettleWorkspace(protocolVersion, ws)}
+															readAction={
+																supportsWorkspaceReadState(protocolVersion)
+																	? selectWorkspaceReadAction(stateProjection, ws.id)
+																	: null
+															}
+															editors={editors}
+															onSelect={() => selectWorkspace(ws)}
+															onOpenIn={(editor) => openWorkspaceIn(ws, editor)}
+															onCopyPath={() => void copyText(ws.worktreePath)}
+															onReveal={() => revealWorkspace(ws)}
+															onRename={(name) => renameWorkspace(ws, name)}
+															onSettle={() => settleWorkspace(ws.id)}
+															onKeepActive={() => unsettleWorkspace(ws.id)}
+															onMarkRead={() => markWorkspaceRead(ws.id)}
+															onMarkUnread={() => markWorkspaceUnread(ws.id)}
+														/>
+													)
+												}
 											/>
-										))}
-									</ul>
-								)}
-							</li>
-						);
-					})}
-				</Tree>
-				<DragOverlay dropAnimation={null}>
-					{draggingProject ? (
-						<div className="flex max-w-224 items-center gap-4 rounded-sm border border-primary bg-container-elevated-bg px-8 py-4 tr-text-ui text-text-default shadow-lg">
-							<RiFolderLine className="size-14 shrink-0 text-text-muted" />
-							<span className="truncate">{draggingProject.name}</span>
-						</div>
-					) : null}
-				</DragOverlay>
-			</DndContext>
+										)}
+									</li>
+								);
+							})}
+						</Tree>
+						<DragOverlay dropAnimation={null}>
+							{draggingProject ? (
+								<div className="flex max-w-224 items-center gap-4 rounded-sm border border-primary bg-container-elevated-bg px-8 py-4 tr-text-ui text-text-default shadow-lg">
+									<RiFolderLine className="size-14 shrink-0 text-text-muted" />
+									<span className="truncate">{draggingProject.name}</span>
+								</div>
+							) : null}
+						</DragOverlay>
+					</DndContext>
+				</>
+			)}
 
 			{dialogProjectId !== null ? (
 				<NewWorkspaceDialog
@@ -544,6 +617,44 @@ export function ProjectTree({ newWorkspaceShortcut }: { newWorkspaceShortcut: re
 
 			{dialogs}
 		</nav>
+	);
+}
+
+function WorkspaceListFailure({ cause, onRetry }: { cause: string; onRetry: () => void }) {
+	const t = useT();
+	const message = (
+		<span
+			data-testid="workspace-list-error-message"
+			tabIndex={cause ? 0 : undefined}
+			className="flex min-w-0 flex-1 items-center gap-4 rounded-xs focus-visible:focus-ring"
+		>
+			<RiAlertLine className="size-12 shrink-0 text-feedback-error" aria-hidden />
+			<span>{t("panels.projectTree.workspacesLoadFailed")}</span>
+		</span>
+	);
+	return (
+		<div
+			data-testid="workspace-list-error"
+			role="status"
+			className="flex min-w-0 items-center gap-8 py-4 pr-8 pl-16 tr-text-metadata text-text-muted"
+		>
+			{cause ? (
+				<IconTooltip label={cause} side="bottom" align="start">
+					{message}
+				</IconTooltip>
+			) : (
+				message
+			)}
+			<Button
+				variant="ghost"
+				size="s"
+				data-testid="workspace-list-retry"
+				className="shrink-0"
+				onClick={onRetry}
+			>
+				{t("common.retry")}
+			</Button>
+		</div>
 	);
 }
 
@@ -583,6 +694,7 @@ function SettledPartition({
 	partition,
 	shelfExpanded,
 	shelfShown,
+	creations,
 	renderRow,
 }: {
 	enabled: boolean;
@@ -590,9 +702,19 @@ function SettledPartition({
 	partition: ReturnType<typeof selectWorkspacePartition>;
 	shelfExpanded: boolean;
 	shelfShown: number;
+	creations: ReactNode;
 	renderRow: (workspace: Workspace, settled: SettledReason | null) => ReactNode;
 }) {
 	const t = useT();
+	const firstNonDefault = partition.live.findIndex((workspace) => !isDefaultWorkspace(workspace));
+	const defaultCount = firstNonDefault === -1 ? partition.live.length : firstNonDefault;
+	const liveRows = (
+		<>
+			{partition.live.slice(0, defaultCount).map((workspace) => renderRow(workspace, null))}
+			{creations}
+			{partition.live.slice(defaultCount).map((workspace) => renderRow(workspace, null))}
+		</>
+	);
 	const settledCount = partition.settled.length;
 	const shown = partition.settled.slice(0, shelfShown);
 	const remaining = settledCount - shown.length;
@@ -614,14 +736,14 @@ function SettledPartition({
 				data-focus-list={`workspaces:${projectId}`}
 				className="mt-2 flex flex-col gap-2 motion-safe:animate-reveal"
 			>
-				{partition.live.map((workspace) => renderRow(workspace, null))}
+				{liveRows}
 			</ul>
 		);
 	}
 	return (
 		<div className="mt-2 flex flex-col gap-2 motion-safe:animate-reveal">
 			<ul role="none" data-focus-list={`workspaces:${projectId}`} className="flex flex-col gap-2">
-				{partition.live.map((ws) => renderRow(ws, null))}
+				{liveRows}
 			</ul>
 			<div
 				data-testid="settled-shelf"

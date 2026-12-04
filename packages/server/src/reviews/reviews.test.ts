@@ -7,11 +7,13 @@ import {
 	readFileSync,
 	rmSync,
 	statSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ReviewChangedPayload, ReviewSnapshot, Workspace } from "@thinkrail/contracts";
+import { gitDiffFile } from "../git";
 import { saveWorkspaces } from "../persistence";
 import { setWorkspaceDiffBase } from "../workspaces";
 import { hashContent } from "./anchoring";
@@ -42,6 +44,7 @@ let dataDir: string;
 let worktree: string;
 let pushes: ReviewChangedPayload[];
 const WS_ID = "ws-review-test";
+const posix = test.skipIf(process.platform === "win32");
 
 function gitIn(cwd: string, args: string[]): void {
 	execFileSync("git", args, { cwd, stdio: "ignore" });
@@ -142,6 +145,185 @@ test("add fills contentHash + textQuote, publishes a full snapshot", async () =>
 	expect(comment.anchor?.selectors.some((s) => s.kind === "textQuote")).toBe(true);
 	expect(pushes.at(-1)?.comments).toHaveLength(1);
 	expect(pushes.at(-1)?.workspaceId).toBe(WS_ID);
+});
+
+posix.each([false, true])(
+	"Git symlink review capture keeps file-view and comparison bytes separate (reverse=%s)",
+	async (reverse) => {
+		writeFileSync(join(worktree, "old.txt"), "old target contents\n");
+		const targetContent = "new target contents\nsecond target line\n";
+		writeFileSync(join(worktree, "new.txt"), targetContent);
+		const link = join(worktree, "link.txt");
+		symlinkSync("old.txt", link);
+		gitIn(worktree, ["add", "old.txt", "new.txt", "link.txt"]);
+		gitIn(worktree, ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "add link"]);
+		rmSync(link);
+		symlinkSync("new.txt", link);
+		const scope = { kind: "uncommitted" } as const;
+		const diff = await gitDiffFile(WS_ID, "link.txt", scope);
+		expect(diff.original).toBe("old.txt");
+		expect(diff.modified).toBe("new.txt");
+		const input = {
+			workspaceId: WS_ID,
+			anchor: {
+				path: "link.txt",
+				side: "worktree" as const,
+				selectors: [{ kind: "lineRange" as const, startLine: 1, endLine: 1 }],
+			},
+			body: "check this content",
+		};
+		const diffComment = await addComment({ ...input, kind: "diff", scope });
+		const fileComment = await addComment({ ...input, kind: "inline" });
+		const comparisonComment = await addComment({ ...input, kind: "diff" });
+		expect(diff.meta.modified.hash).toBe(hashContent("new.txt"));
+		expect(diffComment.anchor?.contentHash).toBe(hashContent("new.txt"));
+		expect(diffComment.anchor?.scope).toEqual(scope);
+		expect(diffComment.anchor?.selectors).toContainEqual(
+			expect.objectContaining({ kind: "textQuote", exact: "new.txt" }),
+		);
+		for (const comment of [fileComment, comparisonComment]) {
+			expect(comment.anchor?.contentHash).toBe(hashContent(targetContent));
+			expect(comment.anchor?.scope).toBeUndefined();
+			expect(comment.anchor?.selectors).toContainEqual(
+				expect.objectContaining({ kind: "textQuote", exact: "new target contents" }),
+			);
+		}
+		const comments = [diffComment, fileComment, comparisonComment];
+		const pkg = await buildSendPackage(WS_ID, reverse ? comments.reverse() : comments);
+		const diffSection = pkg.split(`<comment id="${diffComment.id}"`)[1]?.split("</comment>")[0];
+		expect(diffSection).toContain("<fragment>\nnew.txt\n</fragment>");
+		expect(diffSection).toContain('<context lines="1-1">\nnew.txt\n</context>');
+		expect(diffSection).not.toContain("new target contents");
+		for (const comment of [fileComment, comparisonComment]) {
+			const section = pkg.split(`<comment id="${comment.id}"`)[1]?.split("</comment>")[0];
+			expect(section).toContain("<fragment>\nnew target contents\n</fragment>");
+			expect(section).toContain(`<context lines="1-3">\n${targetContent}\n</context>`);
+		}
+	},
+);
+
+posix("Git symlink review reanchoring tracks the link rather than its target", async () => {
+	const targetContent = "target line\n";
+	writeFileSync(join(worktree, "new.txt"), targetContent);
+	const link = join(worktree, "link.txt");
+	symlinkSync("new.txt", link);
+	const scope = { kind: "uncommitted" } as const;
+	const input = {
+		workspaceId: WS_ID,
+		anchor: {
+			path: "link.txt",
+			side: "worktree" as const,
+			selectors: [{ kind: "lineRange" as const, startLine: 1, endLine: 1 }],
+		},
+		body: "check this link",
+	};
+	const diffComment = await addComment({ ...input, kind: "diff", scope });
+	const wholeFile = await addComment({
+		...input,
+		kind: "file",
+		scope,
+		anchor: { ...input.anchor, selectors: [] },
+	});
+	const fileComment = await addComment({ ...input, kind: "inline" });
+	const comparisonComment = await addComment({ ...input, kind: "diff" });
+	expect(wholeFile.anchor?.scope).toEqual(scope);
+	expect(wholeFile.anchor?.contentHash).toBe(hashContent("new.txt"));
+
+	writeFileSync(join(worktree, "new.txt"), `header\n${targetContent}`);
+	let snapshot = await getReviewSnapshot(WS_ID);
+	for (const comment of [diffComment, wholeFile]) {
+		expect(snapshot.comments.find((c) => c.id === comment.id)).toMatchObject({
+			anchorState: "anchored",
+			anchor: { contentHash: hashContent("new.txt"), scope },
+		});
+	}
+	for (const comment of [fileComment, comparisonComment]) {
+		expect(snapshot.comments.find((c) => c.id === comment.id)).toMatchObject({
+			anchorState: "moved",
+			anchor: {
+				selectors: expect.arrayContaining([{ kind: "lineRange", startLine: 2, endLine: 2 }]),
+			},
+		});
+	}
+
+	rmSync(link);
+	symlinkSync("other.txt", link);
+	reanchorWorkspace(WS_ID);
+	snapshot = await getReviewSnapshot(WS_ID);
+	expect(snapshot.comments.find((c) => c.id === wholeFile.id)).toMatchObject({
+		anchorState: "moved",
+		anchor: { contentHash: hashContent("other.txt"), scope },
+	});
+	const outdated = snapshot.comments.find((c) => c.id === diffComment.id);
+	expect(outdated?.anchorState).toBe("outdated");
+	const pkg = await buildSendPackage(WS_ID, await sendableComments(WS_ID, [diffComment.id]));
+	expect(pkg).toContain("<fragment>\nnew.txt\n</fragment>");
+	expect(pkg).not.toContain("<context");
+
+	rmSync(link);
+	snapshot = await getReviewSnapshot(WS_ID);
+	for (const comment of [diffComment, wholeFile]) {
+		expect(snapshot.comments.find((c) => c.id === comment.id)?.anchorState).toBe("outdated");
+	}
+});
+
+posix.each(["missing.txt", ".", "link.txt", "external", "two\nlines", "résumé.txt"])(
+	"Git symlink review captures %s leaf without following it",
+	async (targetName) => {
+		const target = targetName === "external" ? join(dataDir, "outside.txt") : targetName;
+		writeFileSync(join(dataDir, "outside.txt"), "outside content must not be read\n");
+		symlinkSync(target, join(worktree, "link.txt"));
+		const scope = { kind: "uncommitted" } as const;
+		const diff = await gitDiffFile(WS_ID, "link.txt", scope);
+		const comment = await addComment({
+			workspaceId: WS_ID,
+			kind: "diff",
+			scope,
+			anchor: {
+				path: "link.txt",
+				side: "worktree",
+				selectors: [{ kind: "lineRange", startLine: 1, endLine: 1 }],
+			},
+			body: "check the link path",
+		});
+		expect(diff.modified).toBe(target);
+		expect(diff.meta.modified.hash).toBe(hashContent(target));
+		expect(comment.anchor?.contentHash).toBe(hashContent(target));
+		expect(comment.anchor?.selectors).toContainEqual(
+			expect.objectContaining({ kind: "textQuote", exact: target.split("\n")[0] }),
+		);
+		const pkg = await buildSendPackage(WS_ID, await sendableComments(WS_ID));
+		expect(pkg).toContain(
+			`<context lines="1-${target.split("\n").length}">\n${target}\n</context>`,
+		);
+		expect(pkg).not.toContain("outside content must not be read");
+	},
+);
+
+posix("Git symlink review rejects escaping parents and Git metadata", async () => {
+	writeFileSync(join(dataDir, "outside.txt"), "outside content must not be read\n");
+	symlinkSync(dataDir, join(worktree, "escape"));
+	symlinkSync(join(worktree, ".git"), join(worktree, "metadata"));
+	for (const path of ["escape/outside.txt", "metadata/config", ".git/config"]) {
+		const comment = await addComment({
+			workspaceId: WS_ID,
+			kind: "diff",
+			scope: { kind: "uncommitted" },
+			anchor: {
+				path,
+				side: "worktree",
+				selectors: [{ kind: "lineRange", startLine: 1, endLine: 1 }],
+			},
+			body: "unreadable path",
+		});
+		expect(comment.anchor?.contentHash).toBeUndefined();
+		expect(comment.anchor?.selectors.some((selector) => selector.kind === "textQuote")).toBe(false);
+	}
+	const comments = await sendableComments(WS_ID);
+	expect(comments.every((comment) => comment.anchorState === "outdated")).toBe(true);
+	const pkg = await buildSendPackage(WS_ID, comments);
+	expect(pkg).not.toContain("<context");
+	expect(pkg).not.toContain("<fragment");
 });
 
 test("get re-anchors against the worktree: edit above → moved, fragment gone → outdated", async () => {

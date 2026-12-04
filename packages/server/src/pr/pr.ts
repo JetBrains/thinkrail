@@ -11,6 +11,7 @@ import { CodedError } from "@thinkrail/shared/codedError";
 import {
 	forgetOpenBranchReview,
 	githubSlug,
+	gitlabProject,
 	providerFromRemoteUrl,
 	reviewNumber,
 	runProviderCommand,
@@ -22,6 +23,7 @@ import {
 	gitStatus,
 	isSafeRef,
 	listRemotes,
+	nonInteractiveGitEnv,
 	originUrls,
 	remoteNameOf,
 	remoteRefOid,
@@ -229,6 +231,7 @@ const PUSH_AUTH_PATTERNS = [
 	/could not read (username|password)/i,
 	/authentication failed/i,
 	/terminal prompts disabled/i,
+	/user interactivity has been disabled/i,
 	/host key verification failed/i,
 ];
 
@@ -242,19 +245,13 @@ export function pushGitEnv(
 ): Record<string, string | undefined> {
 	const keepSsh = hasSshCommandConfig || base.GIT_SSH_COMMAND || base.GIT_SSH;
 	const env: Record<string, string | undefined> = {
-		...base,
-		GIT_TERMINAL_PROMPT: "0",
+		...nonInteractiveGitEnv(base),
 		LC_MESSAGES: "C",
 		...(base.LC_ALL && !base.LC_CTYPE ? { LC_CTYPE: base.LC_ALL } : {}),
 		...(keepSsh ? {} : { GIT_SSH_COMMAND: "ssh -oBatchMode=yes" }),
 	};
 	delete env.LC_ALL;
 	return env;
-}
-
-export function gitlabProject(remoteUrl: string): string | null {
-	const match = /gitlab\.com[/:]((?:[^/\s]+\/)+[^/\s]+?)(?:\.git)?\/?$/.exec(remoteUrl.trim());
-	return match?.[1] ?? null;
 }
 
 function withBody(url: string, key: string, body: string): string {

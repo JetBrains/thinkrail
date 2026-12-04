@@ -8,6 +8,7 @@ import {
 	openTerminal,
 	openWorkspaceChat,
 	revealWorkbenchTool,
+	useLinuxKeyboard,
 	visibleTerminal,
 	visibleTerminalScreen,
 } from "./fixtures/app";
@@ -655,6 +656,7 @@ test("Ctrl+R from an active file tab switches to the chat and opens history sear
 });
 
 test("the Ctrl+R and Ctrl+S chords fire on a non-Latin keyboard layout", async ({ page }) => {
+	await useLinuxKeyboard(page);
 	await openWorkspaceChat(page);
 	seedExternalCwdSessions();
 

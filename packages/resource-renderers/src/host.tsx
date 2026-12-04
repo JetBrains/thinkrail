@@ -85,6 +85,8 @@ export type MarkdownOutlineSide = "left" | "right";
 export interface ResourcePreferences {
 	fileLineWidth: number;
 	fileLineWidthBounded: boolean;
+	diffWrapLines: boolean;
+	setDiffWrapLines: (wrap: boolean) => void;
 	markdownOutlineVisible: boolean | null;
 	setMarkdownOutlineVisible: (visible: boolean) => void;
 	markdownOutlineSide: MarkdownOutlineSide;
@@ -118,6 +120,10 @@ export function useResourcePreferences(): ResourcePreferences {
 
 export function useResourceScope(): ResourceScope | null {
 	return useContext(ResourceScopeContext);
+}
+
+export function useFocusHome(): boolean {
+	return useContext(ResourceEnvironmentContext)?.focusHome === true;
 }
 
 export function useResourceEnvironment(): ResourceEnvironment {

@@ -15,6 +15,7 @@ import { type LayoutAttention, tupleKey } from "../../lib";
 import {
 	AuxiliaryRail,
 	type AuxiliaryRailControlProps,
+	type AuxiliaryRailItem,
 	RAIL_ENTRY_BUTTON_CLASS,
 	RAIL_ICON,
 	railEntryButtonProps,
@@ -207,13 +208,13 @@ export function AuxiliaryRegionRail({
 	shared,
 	attention,
 	trailing,
-	footer,
+	items,
 }: {
 	region: LayoutAuxiliaryRegion;
 	shared: SharedGroupProps;
 	attention: LayoutAttention;
 	trailing?: ReactNode;
-	footer?: ((control: AuxiliaryRailControlProps) => ReactNode) | undefined;
+	items?: readonly AuxiliaryRailItem[] | undefined;
 }) {
 	const t = useT();
 	const keys = useLocalKeys("rails", LOCAL_KEY_DEFAULTS.rails);
@@ -279,7 +280,7 @@ export function AuxiliaryRegionRail({
 			<AuxiliaryRail
 				region={region}
 				entries={entries}
-				footer={footer}
+				items={items}
 				renderBoundary={renderBoundary}
 				trailing={
 					hiddenSideDrop ? (

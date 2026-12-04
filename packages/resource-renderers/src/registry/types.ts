@@ -138,6 +138,7 @@ export interface ResourceRenderer {
 		copy: boolean;
 		layout: boolean;
 		whitespace: boolean;
+		lineWrap?: boolean;
 		boundedDiff?: "always" | "large";
 		preload?: boolean;
 	};
@@ -159,4 +160,5 @@ export interface ResourceEnvironment {
 	compact?: boolean;
 	htmlViewport?: HtmlViewport;
 	frameFocus?: FrameFocus;
+	focusHome?: boolean;
 }

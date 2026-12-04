@@ -28,9 +28,16 @@ export function goToProjectHome(projectId: string): void {
 }
 
 export async function loadProjectWorkspaces(projectId: string): Promise<Workspace[]> {
-	const rows = await getTransport().request("workspace.list", { projectId });
+	const rows = await getTransport().request("workspace.list", {
+		projectId,
+		includeDiffStats: false,
+	});
 	const store = useAppStore.getState();
-	store.setWorkspaces(projectId, rows);
+	store.setWorkspaces(projectId, rows, { withoutStats: true });
+	void getTransport()
+		.request("workspace.list", { projectId })
+		.then((withStats) => useAppStore.getState().mergeWorkspaceDiffStats(projectId, withStats))
+		.catch(() => {});
 	if (store.selectedProjectId === projectId) {
 		for (const workspace of rows.slice(0, PREWARM_WORKSPACE_LIMIT)) {
 			void prewarmWorkspaceSkillLoad(workspace.id).catch(() => {});

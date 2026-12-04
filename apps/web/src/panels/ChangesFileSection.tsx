@@ -18,6 +18,7 @@ import {
 	rendererImplementationKey,
 } from "@thinkrail/resource-renderers";
 import { Button, IconButton } from "@thinkrail/ui/button";
+import { DiffStatBadge } from "@thinkrail/ui/diff-stat-badge";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -43,7 +44,6 @@ import {
 	stackedDiffBounded,
 	statusNameClass,
 } from "./changesModel";
-import { DiffStatBadge } from "./DiffStatBadge";
 import { DiffSurfaceBody, useDiffSurface } from "./DiffSurface";
 import { HeaderIconButton } from "./HeaderIconButton";
 import { openDiffInTab } from "./openTabs";
@@ -61,7 +61,7 @@ export const ChangesFileSection = memo(function ChangesFileSection({
 	workspaceId,
 	tabId,
 	scope,
-	tabView,
+	view,
 	ignoreWhitespace,
 	section,
 	keptList,
@@ -77,7 +77,7 @@ export const ChangesFileSection = memo(function ChangesFileSection({
 	workspaceId: string;
 	tabId: string;
 	scope: GitDiffScope;
-	tabView: DiffTabView | undefined;
+	view: DiffTabView;
 	ignoreWhitespace: boolean;
 	section: ChangesTabSection | undefined;
 	keptList: readonly string[] | undefined;
@@ -184,7 +184,7 @@ export const ChangesFileSection = memo(function ChangesFileSection({
 		reload,
 		triage,
 	});
-	const { renderer, candidates, implementationKey, mobile, hunkActions } = surface;
+	const { renderer, candidates, implementationKey, hunkActions } = surface;
 	const reviewDrafts = useMemo<ReviewDraftPersistence>(
 		() => ({
 			rendererId: renderer.id,
@@ -197,7 +197,6 @@ export const ChangesFileSection = memo(function ChangesFileSection({
 		}),
 		[path, renderer.id, tabId, updateReviewDraft, workspaceId],
 	);
-	const view = mobile ? "inline" : (tabView ?? "split");
 	const { dir, base } = splitPath(path);
 	const openAsTab = () => void openDiffInTab(workspaceId, scope, path, "keep");
 	const selectRenderer = (rendererId: string) =>

@@ -24,15 +24,17 @@ import {
 	DropdownMenuSubTrigger,
 	DropdownMenuTrigger,
 } from "@thinkrail/ui/dropdown-menu";
+import { useTreeItem } from "@thinkrail/ui/tree-item";
 import { cn } from "@thinkrail/ui/utils";
 import { type MouseEvent, useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { AttentionDot } from "@/components/AttentionDot";
 import { RunningIcon } from "@/components/RunningIcon";
-import { chatLabel, copyText } from "@/lib";
+import { type ChatAction, chatLabel, copyText } from "@/lib";
 import {
 	selectChatsContainer,
 	selectChatWorkspaceFirstPrompt,
+	selectChatWorkspaceSession,
 	selectChatWorkspaces,
 	selectChatWorkspaceTitle,
 	selectWorkspaceIsRunning,
@@ -50,12 +52,12 @@ import {
 	startProjectlessChat,
 	supportsChatContinuation,
 } from "./chatActions";
+import { SectionHeader } from "./SectionHeader";
 import {
 	focusTreeItemOnMenuClose,
 	Tree,
 	treeRowControlProps,
 	treeRowKey,
-	useTreeItem,
 	useTreeKeys,
 } from "./treeNavigation";
 import {
@@ -70,13 +72,20 @@ import {
 const HOVER_CONTROL_CLASS =
 	"shrink-0 opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100";
 
-export function ChatsSection() {
+const NO_CHAT_ACTIONS: readonly ChatAction[] = [];
+
+export function ChatsSection({
+	chatActions = NO_CHAT_ACTIONS,
+}: {
+	chatActions?: readonly ChatAction[] | undefined;
+}) {
 	const t = useT();
 	const container = useAppStore(selectChatsContainer);
 	const supported = useAppStore((s) => supportsProjectlessChats(s.protocolVersion));
 	const chats = useAppStore(useShallow(selectChatWorkspaces));
 	const loaded = useAppStore((s) => (container ? s.workspaces[container.id] !== undefined : false));
 	const activeWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
+	const collapsed = useAppStore((s) => s.collapsedPanelSections.chats === true);
 	const protocolVersion = useAppStore((s) => s.protocolVersion);
 	const sessionStateByWorkspace = useAppStore((s) => s.sessionStateByWorkspace);
 	const editors = useEditors();
@@ -99,8 +108,17 @@ export function ChatsSection() {
 
 	return (
 		<section data-testid="chats-section" className="flex flex-col gap-4">
-			<header className="flex h-panel-row items-center justify-between pr-4 pl-8">
-				<span className="tr-text-eyebrow text-text-muted">{t("panels.chats.title")}</span>
+			<SectionHeader
+				title={t("panels.chats.title")}
+				collapsed={collapsed}
+				count={chats.length}
+				needsAttention={chats.some((chat) =>
+					selectWorkspaceNeedsAttention(stateProjection, chat.id),
+				)}
+				isRunning={chats.some((chat) => selectWorkspaceIsRunning(stateProjection, chat.id))}
+				onToggle={() => useAppStore.getState().togglePanelSection("chats")}
+				testId="chats-section"
+			>
 				<IconButton
 					icon={Plus}
 					label={t("panels.chats.newChat")}
@@ -111,8 +129,8 @@ export function ChatsSection() {
 					disabled={starting}
 					onClick={newChat}
 				/>
-			</header>
-			{chats.length === 0 ? (
+			</SectionHeader>
+			{collapsed ? null : chats.length === 0 ? (
 				<p data-testid="chats-empty" className="px-8 pb-4 tr-text-metadata text-text-subtle">
 					{t("panels.chats.empty")}
 				</p>
@@ -137,6 +155,7 @@ export function ChatsSection() {
 									: null
 							}
 							editors={editors}
+							chatActions={chatActions}
 						/>
 					))}
 				</Tree>
@@ -153,6 +172,7 @@ function ChatRow({
 	isRunning,
 	readAction,
 	editors,
+	chatActions,
 }: {
 	workspace: Workspace;
 	title: string | null;
@@ -161,10 +181,12 @@ function ChatRow({
 	isRunning: boolean;
 	readAction: WorkspaceReadAction | null;
 	editors: EditorInfo[];
+	chatActions: readonly ChatAction[];
 }) {
 	const t = useT();
 	const treeKeys = useTreeKeys();
 	const firstPrompt = useAppStore((s) => selectChatWorkspaceFirstPrompt(s, workspace.id));
+	const sessionId = useAppStore((s) => selectChatWorkspaceSession(s, workspace.id));
 	const label = chatLabel(t, title, firstPrompt);
 	const [menuOpen, setMenuOpen] = useState(false);
 	const [confirming, setConfirming] = useState(false);
@@ -299,6 +321,19 @@ function ChatRow({
 									<FolderOpen />
 									{t("panels.projectTree.reveal")}
 								</DropdownMenuItem>
+								{sessionId
+									? chatActions.map(({ id, menuLabel, icon: Icon, run }) => (
+											<DropdownMenuItem
+												key={id}
+												data-testid="chat-row-action"
+												data-action={id}
+												onSelect={() => run({ workspaceId: workspace.id, sessionId })}
+											>
+												<Icon />
+												{menuLabel}
+											</DropdownMenuItem>
+										))
+									: null}
 								{readAction === "markRead" ? (
 									<DropdownMenuItem onSelect={() => markWorkspaceRead(workspace.id)}>
 										<MailOpen />

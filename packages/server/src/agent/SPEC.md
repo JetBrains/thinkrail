@@ -98,7 +98,8 @@ re-opened transcripts provider-valid.
     `refresh({ allowNetwork: false })` as `createAgentSessionServices` does (skipped otherwise: the strict
     pass's services call has just run it). Ids it registered are `extensionProviderIds`.
     Unlike the strict pass it never fails a candidate: a failed load or a rejected registration skips only
-    that item, and the pass, refresh included, is bounded by 10 s: a load still running then is abandoned
+    that item, and the pass, refresh included, is bounded by 10 s (`EXTENSION_LOAD_TIMEOUT_MS`, the installed
+    loader's bound too): a load still running then is abandoned
     and nothing it queued is applied, so a factory that hangs asynchronously cannot hold boot or a Central
     rebuild (a late completion only fills the abandoned loader's queue), and a refresh still running is no
     longer awaited (it only settles the runtime's snapshot). Its diagnostics are closed counts: no extension
@@ -259,12 +260,18 @@ re-opened transcripts provider-valid.
     reverting is a manual `models.json` edit.
   - `customEndpoints` — the settings adapter for the user's own OpenAI-compatible servers (a company
     gateway or a local llama.cpp / vLLM / sglang / Ollama / LM Studio server), again a `models.json` editor
-    and not a registry: each is a `custom-*` provider with `api: "openai-completions"`, served by pi like any
-    hand-written one, so the pi CLI sees the same models. Only `custom-*` entries are listed, edited or
-    removed; every other provider is left byte-for-byte alone. A saved address the form would refuse
+    and not a registry: each is a `custom-*` provider with `api: "openai-completions"` or
+    `"openai-responses"`, served by pi like any hand-written one, so the pi CLI sees the same models.
+    The form owns the provider-level API; an omitted draft API preserves the saved choice, or defaults
+    a new provider to Chat Completions. Other values are refused before writing. Manually configured
+    Responses providers are listed too. Switching APIs refuses a selected model whose explicit
+    `models[].api` would still route it differently, directing the user to `models.json`;
+    unchanged-API edits preserve those handwritten overrides. pi does not apply an `api` inside
+    `modelOverrides`, so that unmanaged field is preserved without blocking a switch. Only `custom-*`
+    entries are listed, edited or removed; every other provider is left byte-for-byte alone. A saved address the form would refuse
     (credentials, a query string, not http/https) is not listed either, so its secret never reaches a
     client; pi still serves it.
-    - **Probe without a server kind.** The base URL loses `/models` / `/chat/completions` / `/completions`
+    - **Probe without a server kind.** The base URL loses `/models` / `/chat/completions` / `/completions` / `/responses`
       suffixes and is refused with credentials or a query string. The host `GET`s `<base>/models` (5s) and,
       only on a 404 for a base without `/v1`, `<base>/v1/models` once (whose failure is reported unless it
       is also a 404). The only standard part of that
@@ -294,11 +301,13 @@ re-opened transcripts provider-valid.
       context the draft's value is kept, or omitted when there is none. A user window only widens a
       detected context and is not used without one, as pi-ai clamps each request to the window pi uses
       and fitting down would only lose a saved value (#1350). The fit runs only on Save, so a larger user
-      window never raises a value that fits. Cost is zero. A new provider
+      window never raises a value that fits. Cost is zero. A new Chat Completions provider
       gets conservative compat (`supportsStore: false`, `supportsDeveloperRole: false`, `maxTokensField:
       "max_tokens"`) because pi detects compat from the URL and would send OpenAI-only fields to an unknown
-      host; every OpenAI-compatible server accepts these. An edit keeps the provider's `compat` and every
-      field the form doesn't manage, and removes the managed fields (`maxTokens`, `reasoning`, `input`)
+      host; every Chat Completions-compatible server accepts these. A new Responses provider uses pi's
+      own API defaults. Switching to Chat Completions adds its defaults beneath any handwritten compat.
+      An edit otherwise keeps the provider's `compat` and every field the form doesn't manage, and
+      removes the managed fields (`maxTokens`, `reasoning`, `input`)
       from that model's `modelOverrides`, which pi would otherwise apply over the saved values. The
       context window is not one of them: `models[].contextWindow` holds only the detected value, which is
       what the listing reports, and `modelOverrides.<id>.contextWindow` is the user's own value, owned by
@@ -431,6 +440,29 @@ re-opened transcripts provider-valid.
     best-effort reader: an unreadable transcript or session directory is logged and left unbaselined
     instead of blocking host startup, while the later snapshot keeps failing until the file is repaired.
     Receipt writes are serialized and atomic.
+    Disk-only state reads reuse a bounded in-memory `diskSessionCache` projection, never an attached
+    `SessionManager` or a final `SessionState`. The existing strict header scan and pi listing still run
+    before each authoritative read. A snapshot keeps the title, first prompt, last branch activity and
+    `sessionState`'s minimal entries from the last user prompt onward (the whole branch when there is no
+    user prompt); older entries cannot affect the latest run or an unsuperseded interactive call. Known
+    message formats drop text, image bytes, tool arguments and result bodies, and an assistant message keeps
+    only its tool-call ids/names, stop reason and time — not its api, provider, model or usage, which the
+    derivation never reads (the full-branch and projected `sessionState.test.ts` runs pin that equivalence;
+    a derivation that starts reading another field must extend the projection). An unknown message role
+    retains its original entry under the same cache budget, preserving the previous reader's behavior.
+    Receipts, cancellation/completion
+    metadata and the enabled interactive-tool registry remain live inputs to every derivation.
+    The cache holds at most 2,048 snapshots and 8 Mi characters of serialized projection. It admits a
+    snapshot only while it fits and never evicts a valid one to make room: every state read scans the same
+    files in the same order, so recency eviction would throw out exactly the snapshot the next scan needs
+    and a working set over the budget would miss on every file. Past the budget, hits degrade to roughly
+    budget ÷ working set instead. Each read checks
+    the resolved path's device, inode, size, nanosecond modification/change times and mode; changed,
+    missing or unreadable files discard their entry. A parse that changes its own file (pi migration) or
+    overlaps an external write is returned for that read but never cached under an old stamp. Directory
+    discovery prunes deleted entries, trash/workspace removal forgets their snapshots, and disposal
+    clears the cache. This removes repeated `SessionManager.open`/branch projection work, not pi's
+    remaining per-scan listing cost or cold-start parsing.
     Sessions publish full state records on semantic change. Pending extension dialogs retain their
     full request so reconnecting clients can render and answer the exact blocker rather than seeing an
     unusable needs-input marker.
@@ -659,9 +691,14 @@ re-opened transcripts provider-valid.
     pi's own `emitError` sites omit it (`runner.js` message_end, `agent-session.js` command/`<runtime>`),
     and synthesising one there would record the *host's* stack — pointing the reader at
     `prepareSessionEntry` instead of the extension, which is the opposite of why the line exists.
-    **Members distinguish browser calls from terminal-only calls.** *Untranslatable* ones are inert no-ops and rightly so — they take a
-    TUI `Component` factory a web host cannot render (`setFooter`, `setHeader`, `setEditorComponent`,
-    `custom`, `setWidget`'s factory overload; the string-array overload **is** rendered).
+    **Members distinguish browser calls from terminal-only calls.** *Untranslatable* setters are inert
+    no-ops: they take a TUI `Component` factory a web host cannot render (`setFooter`, `setHeader`,
+    `setEditorComponent`, `setWidget`'s factory overload; the string-array overload **is** rendered).
+    `custom()` instead rejects with `CodedError("EXTENSION_UI_UNSUPPORTED")`, without invoking its factory
+    or registering a dialog. An extension can catch `error.code === "EXTENSION_UI_UNSUPPORTED"` and fall
+    back to `select`, `confirm`, `input` or `editor`; a supported dialog's user cancellation still resolves
+    its ordinary cancelled value. An uncaught rejection follows pi's existing extension error reporting,
+    not a fabricated cancellation. `ctx.mode` stays `"rpc"` and `ctx.hasUI` stays true.
     *Translatable* ones must behave: **`theme` is a real `Theme`** (`plainTextTheme`) whose every
     decorator returns its input unchanged. `setEditorText` and `pasteToEditor` publish fire-and-forget
     frames of their own kinds for that session's browser composer: a replacement (an empty string clears
@@ -805,11 +842,15 @@ re-opened transcripts provider-valid.
     the manager bullet above). Pure over pi's `SessionManager` (compaction-aware via
     `buildSessionContext`; idempotent; appends only missing results from the active tail batch) —
     unit-tested against `SessionManager.inMemory`, including failed-attempt and historical-gap replay.
-  - `artifactsGuard` — keeps the agent's output in the workspace for the Artifacts tool
+  - `artifactsGuard` — defaults the agent's output to the workspace for the Artifacts tool
     ([[submodule-server-artifacts]]): a `before_agent_start` system-prompt section (`thinkrail-artifacts`)
-    telling the agent to put every non-code output it produces under `.thinkrail/context/` and never to
-    delete or move files out of it, and asking softly that it link each result in its final message and
-    keep scratch work in a `_`-prefixed folder such as `_work/` (both feed the artifact roles: a linked
+    telling the agent to put non-code output under `.thinkrail/context/` by default, while honoring an
+    explicit user-selected persistent path or directory, including one outside the workspace. Such
+    results are linked at their actual paths in the final message; files outside the artifacts folder
+    cannot be published through `present_files` and need not be copied there just to appear in Outputs.
+    The rule still forbids deleting or moving files out of the artifacts folder, and asks that it link
+    each result in its final message and keep scratch work in a `_`-prefixed folder such as `_work/`
+    (both feed the artifact roles: a linked
     path is a result, a `_` folder holds working files), plus a `tool_call` hook that blocks a `write` that would **create a new
     file** in a temporary folder (`/tmp`, `/var/tmp`, `os.tmpdir()`, `$TMPDIR`/`$TEMP`/`$TMP`, real paths
     included) outside the session's own folder, with a reason naming the `.thinkrail/context/` path to use.
@@ -824,10 +865,11 @@ re-opened transcripts provider-valid.
   - `imageGuard` — the oversized-image guard: an inline extension (`oversizedImageGuard`, one of
     `buildResourceLoader`'s shared factories and the whole delegated-child base set) hooked on pi's
     **`context` event** (fired before every LLM
-    call, live sessions included). **Anthropic-family only**: the caps are Anthropic's model-level rules,
-    so the handler gates on the context's active model (`isAnthropicFamilyModel` — native
+    call, live sessions included). The existing byte, format and dimension rules are
+    **Anthropic-family only**: the handler gates those on the context's active model
+    (`isAnthropicFamilyModel` — native
     `anthropic`/`anthropic-messages`, or a Claude model id through Bedrock/Vertex/aggregators; unknown
-    model ⇒ no-op) and every other provider's image context passes through untouched. It sniffs each image block's pixel dimensions straight from the base64
+    model ⇒ no-op). It sniffs each image block's pixel dimensions straight from the base64
     header bytes (PNG/JPEG/GIF/WebP — no codec, never strips what it can't sniff; **bounded work per
     pass**: only a 256KiB decoded prefix is ever materialized — a JPEG whose SOF lies beyond it sniffs as
     unknown, not stripped — and each block is sniffed exactly once per pass) and replaces any block
@@ -850,8 +892,26 @@ re-opened transcripts provider-valid.
     has no image codec (the autoResize tradeoff above), so the guard transforms the **outgoing context
     only** — session file and transcript stay untouched, and a stuck chat recovers on its very next
     message. The count-aware cap also degrades a raw >2000px `read`-tool image to a note instead of a
-    brick once a session crosses 21 images. Pure core (`guardOversizedImages`, plus `imageDimensions` now
-    owned by `images`) unit-tested with hand-built header bytes.
+    brick once a session crosses 21 images.
+    Every model's declared positive integer `inputLimits.images.maxPerRequest` bounds the **number of
+    image occurrences** that survive the per-image rules (format, payload, 8000px). Missing or invalid
+    metadata falls back to a conservative 100-image budget (`ANTHROPIC_IMAGE_COUNT_FALLBACK`) only for
+    Anthropic-family models; other models without a declared count pass through, and an explicit larger
+    limit is honored, so a model declaring 600 images keeps that capacity. The count runs **before** the
+    request-wide rules (the >20-image 2000px cap and the 24MB budget), which then measure only what is
+    sent, so an untrimmed history never costs the newest images. Excess images are dropped oldest first
+    in steps of a fifth of the limit: the trim point moves once per step rather than once per new image,
+    so the rewritten prefix — and the provider's prompt cache — stays stable between steps, at the price
+    of sending up to a fifth fewer images than allowed. Dropped images become short text notes; all
+    existing text, message ordering and metadata remain intact. Count positions, not object identities:
+    the same image object can occur in both old and recent messages. This runs on every request,
+    including retries, without mutating the session or its append-only transcript. Known gap: a virtual
+    (router) model is gated on its own metadata, not on the model it routes to.
+    A custom endpoint can declare a lower count in its model's `models.json` `inputLimits` (or a
+    `modelOverrides` entry); an endpoint whose actual cap is lower than its declared cap must correct
+    that metadata. The fallback is a host protection budget, not a claim that every Anthropic endpoint
+    has the same provider limit. Pure rules are unit-tested; an in-process pi session probe verifies
+    repeated outgoing contexts are bounded while the stored transcript retains every image.
   - `skillCatalog` — the skill-listing budget (#1210): an inline extension in `buildResourceLoader`'s
     shared factories and the opt-in `childExtensionFactories` — never the tool-free base set, since it
     registers `skill_search` (pi-delegation decision #25), so a child gets it only with `extensions: true`
@@ -1012,12 +1072,42 @@ re-opened transcripts provider-valid.
     prompt section after pi-spec-graph wrote it (inline extensions load after path and bundled ones), and
     `childExtensionFactories(workspaceId)` leaves pi-spec-graph out of their delegated children. Only
     the tool is gated — the `startPlanReview` button path is a separate host seam. See `submodule-server-host-plan-review`.
+    **The registry is a runtime list** (`serverExtensions()` of [[submodule-server-extensions]]: the
+    built-ins, then installed ThinkRail extensions as they load). pi copies a loader's inline factories at
+    construction, so `buildResourceLoader` returns **one stable `ResourceLoader`** that delegates to an
+    inner pi loader and, at a reload that finds a different registry array than it was built with,
+    builds a fresh inner loader with the current factories (same inputs, same `cwd`) before reloading
+    it; the policy key is recorded on the stable outer loader. The host's `onChange` for installed
+    extensions calls `refreshInstalledExtensions()` (`bumpPackagesRevision` + `refreshExtensionTools`),
+    so every chat's loader is stale and rebuilds when its turn ends, exactly as a pi package change.
+    `enabledExtensionMissing`, owner lookup and skill roots read the same getter; skill roots are memoised
+    per registry entry. **Composition order — host-owned tools always win.** A parent's inline factories
+    are the bundled factories (bundled mode), the built-in registry extensions, the host's own factories
+    (`HOST_INLINE_FACTORIES`, headless-search policy through `skillCarryover`; `host` also hands the list to
+    `startInstalledExtensions`, so an installed extension's same-named tools are listed as shadowed), the caller's `extraFactories` (subagents, background
+    commands, the MCP host and its `mcp` / `tool-search` slots, usage policy, spec rule), and **then** the
+    installed extensions; pi gives a duplicate tool to its first registration, so an installed extension
+    never takes a host tool, and `preferRegistryTools` promotes built-ins only. A user's pi package and the
+    `builtin:` slots load before every inline factory, so they too beat an installed extension on a shared
+    name. Because pi drops a replaceable slot that another extension shares a name with, the installed
+    factories see a view of `pi` that silently refuses any tool, command or flag the host's slots
+    registered earlier in the same load (recorded per reload), so an installed `tool_search` or `/mcp`
+    never replaces the host's (registered in [[pi-compatibility]] § Registry tool precedence). The child
+    set keeps the same rule: `childExtensionFactories` ends with the built-in registry child factories, and
+    the installed ones go to `pi-delegation` apart, as `childInstalledExtensionFactories()`, which it loads
+    after a DAG resource's worker factories (and before its tool-less `dropCancelledPrompt`, which stays last),
+    so an installed child factory never shadows a host or DAG worker tool. A child loads no `builtin:` slot, so pi's first-registration
+    rule is the whole guard there. `piPackagesInstall` applies the kind rule ([[submodule-server-agent-packages]]
+    § Kind detection) and returns `{ installed: "package" | "extension", … }`. The pi runtime build forces
+    jiti's transform through the shared `withForcedJitiTransform`, serialized with installed-extension
+    loads because the env is process-wide.
     **Registry extensions** follow the same shape, keyed by extension name instead of workspace. A
     host-injected `setDisabledExtensionsResolver(() => ReadonlySet<string>)` (global — no `agent` →
     settings edge; a throwing resolver means nothing disabled) is read by `buildResourceLoader` at **every
     loader reload** (snapshotted beside project trust), so the gated registry factories skip a disabled
     extension and `extensionsOverride` omits its `<inline:…>` entry — new parents never load it — and by
-    `childExtensionFactories(workspaceId)` when a hidden child's loader runs. `refreshExtensionTools()`
+    `childExtensionFactories(workspaceId)` / `childInstalledExtensionFactories()` when a hidden child's
+    loader runs. `refreshExtensionTools()`
     updates live sessions: tools whose `sourceInfo.path` belongs to a disabled registry extension leave
     the active set (remembered per entry so re-enabling restores exactly the withheld tools, never ones
     that were inactive by default) idle-sync / streaming-deferred to `agent_settled`, latest policy wins, and
@@ -1081,7 +1171,18 @@ re-opened transcripts provider-valid.
     `isLoaderPolicyStale` is one more predicate of the reconciliation `applyExtensionTools` runs at
     registration, after every reload and on `refreshExtensionTools`, so a session prepared under an older
     policy or older setting values reloads when it registers (or once its turn ends) and a change
-    mid-reload re-reloads — the fan-out alone would miss both. A pending question keeps the arguments it
+    mid-reload re-reloads — the fan-out alone would miss both. The loader's `extensionsOverride` composes
+    `preferRegistryTools(omitSupersededPackages(omitDisabledRegistryExtensions(result, …, registry), …,
+    builtins), registry)`: only a built-in supersedes a package (the installed loader refuses the field).
+    It also compares the **superseded
+    packages** a loader's last load left out (`omitSupersededPackages`, recorded on the stable outer loader
+    with what that load found of the packages a built-in supersedes, `supersedablePackagesIn`) with what the current
+    switches would leave out of the same packages: switching a superseding extension reloads exactly the
+    chats that load such a package (a user's vanilla `@thinkrail/pi-session-insights`, whose `/insights`
+    then appears or goes), under the same end-of-turn rule, and no other chat. Keying the disabled set
+    itself into the policy was rejected: every toggle of any extension would reload every open chat.
+    `piPackagesCatalog` marks an installed package's row `supersededBy` (`supersedingExtension`) the same
+    way, after the shared catalog cache, so the row follows the switch without invalidating it. A pending question keeps the arguments it
     was asked with.
     The **`set_title`** tool (`titleTool.ts`) is how chats and workspaces get named: the main agent calls it
     with `chat_title?` / `workspace_name?` / `branch?` (English kebab slug). It is always registered and
@@ -1094,6 +1195,13 @@ re-opened transcripts provider-valid.
     name) or its workspace is still unnamed, a `before_agent_start` hook adds a state-specific
     **`pending-naming`** system-prompt section ("this chat has no title yet … call set_title with chat_title
     before your other tool calls … otherwise ignore this note"); with it the same real-task turn named 3 of 3.
+    A later model (Claude Opus 4.8, low effort) still skipped naming on a small edit in 3 of 7 runs. It read the
+    workflow text's "edits that change no behavior … proceed directly" as leave to skip the step ("This is a
+    simple task — no behavior change"). So the section now says that any request asking for work counts,
+    however small (a one-line edit, a quick question about the code, a command to run), that naming does
+    not depend on whether a workflow applies, and that only a greeting or a message with no task is exempt.
+    With that wording the same live scenario named 8 of 8 runs, with no narration preamble, and the published
+    workspace scenario named 2 of 2.
     The section and the guidelines name the fields still missing (`workspace_name` and `branch` while the
     workspace is unnamed) because "once" alone let a call name only the chat. Its wording is
     deliberately low-pressure: an earlier "first action … even when the answer is one sentence" made the model
@@ -1121,6 +1229,20 @@ re-opened transcripts provider-valid.
     side/separate/parallel-workspace cues, but only *suggest* splitting work the user did not ask to
     parallelize. Nothing else is built in by design: no waiting primitive (the agent decides how and whether
     to wait), no steering, stopping, archiving or merging of another workspace, and no cap or confirmation.
+    The **project tool** (`projectTools.ts`), **`open_project { repository }`**, is the step before
+    `start_workspace` when the repository is not an open project: always registered, top-level only, and
+    idempotent — a known project comes back as is, a host folder opens, a URL clones. It returns the
+    project (`OpenedProject`: id, name, slug, path, `outcome: open | opened | cloned`) and tells the agent
+    to pass the slug to `start_workspace`. It is a separate tool rather than a clone mode of
+    `start_workspace` so each call has one result and one failure (a combined call made retry ambiguous:
+    clone again, or only start?). The host seam `setProjectToolsHost({ plan, clone })` composes
+    `projects` + `git` + `settings` ([[submodule-server-host]]); the prompt stays here: between `plan` and
+    `clone` the tool asks **`selectForToolCall`** on its own call — anchored explicitly, with the repository
+    and destination as `toolInput`, because pi's `ctx.ui.confirm` anchors only while exactly one call runs
+    — with **Clone · Deny**. Deny, a dismissed prompt (a sent message cancels it) and Stop fail the call
+    with "nothing was cloned", so the agent does not go on to `start_workspace`. The two `partialResult`
+    stages (`approval`, `cloning`) carry `{ url, destination, notice }` for the card, and `notice` also
+    adds the default-folder sentence to the question.
     `readFinalAssistantTexts(workspaceId, cwd, sessionIds)` serves the status final messages. For a live
     entry it reads the entry's messages. Otherwise it lists the workspace's transcripts **once** and opens
     each match read-only, never through `attachDiskSession`, so a status check neither loads nor announces
@@ -1163,8 +1285,9 @@ re-opened transcripts provider-valid.
     Children opting into extensions
     (`extensions: true` in their definition) get the **curated child set**
     (`childExtensionFactories` in `extensions`, pi `InlineExtension`s): the headless-search policy +
-    `pi-spec-graph` + every registry extension's `childExtensions` (named inline, from
-    [[submodule-server-extensions]]; today `web-access`'s `pi-web-access`) — deliberately not the parent's
+    `pi-spec-graph` + every built-in registry extension's `childExtensions` (named inline, from
+    [[submodule-server-extensions]]; today `web-access`'s `pi-web-access`; installed extensions' child halves
+    come from `childInstalledExtensionFactories()`, loaded after a resource's factories) — deliberately not the parent's
     full set
     (rationale + the listed-children carve-out: core decision #25). **Every** child, opted in or not,
     also loads the core's base set (`childBaseExtensionFactories`, same decision): `oversizedImageGuard`,
@@ -1239,8 +1362,10 @@ re-opened transcripts provider-valid.
     `.agents/skills`, so capped filesystem batches carry truthful skill-change evidence without making
     `watch` depend on `agent`. The fixed project/personal alias roots are registered as candidate skill paths
     **whether or not they exist yet**, so a `loader.reload()` picks up one a branch switch / pull / clone
-    creates mid-session (plugin dirs are the set installed at construction — a plugin added later
-    needs a fresh session); classification still only counts dirs that actually exist. Still never arbitrary
+    creates mid-session. Every reload also re-reads the installed Claude plugin manifest before refreshing
+    the existing loader's skill paths, so newly installed plugins appear, upgraded install paths replace old
+    ones, and removed plugins disappear even when their cache folders remain on disk. Current admission
+    applies before these paths reach pi; classification still only counts dirs that actually exist. Still never arbitrary
     dot-directory scanning, plugin caches, commands, or nested downward discovery. Pi remains the parser:
     vendor-only macros/hooks/models/subagents/metadata are not emulated. First-name-wins precedence is
     Pi native/configured/shared → ThinkRail-bundled → personal aliases → project aliases, so a repo can
@@ -1266,7 +1391,7 @@ re-opened transcripts provider-valid.
     `on` beats a group disable). `skillsGate` filters + relabels in one `skillsOverride`; only `load` skills
     reach the system prompt / `/skill:` list. A **disabled registry extension's** skill roots
     (`extensionSkillRoots`: source roots in dev, the `extensions/<name>` folder of the staged root when
-    bundled) are left out of `additionalSkillPaths` itself — rebuilt in place from the disabled set
+    bundled, an installed extension's roots resolved from its own entry in every mode) are left out of `additionalSkillPaths` itself — rebuilt in place from the disabled set
     snapshotted at each reload — never filtered from pi's result: pi resolves same-name skills first-wins
     before any override runs, so dropping a winner afterwards would also lose the personal or project skill
     it shadowed. `listSkillCommands` (whose cache key includes the disabled set) and `listSkillCatalog`
@@ -1275,8 +1400,8 @@ re-opened transcripts provider-valid.
     The host resolves the context via the **`setSkillAdmissionResolver`** seam (keyed by `workspaceId`, fails
     closed); `buildResourceLoader` takes the resolver as a thunk and `skillsGate` re-resolves **both** the admission
     context (`getCtx`) **and** the live compatibility source set (fresh discovery) on every `loader.reload()`, so
-    `session.reloadResources` picks up a mid-session trust grant, skill/group toggle, **or a newly-appeared alias
-    dir** — and a late-appearing project alias is still classified + trust-gated, never slipping through as an
+    `session.reloadResources` picks up a mid-session trust grant, skill/group toggle, **a newly-appeared alias
+    dir or a changed plugin installation** — and a late-appearing project alias is still classified + trust-gated, never slipping through as an
     unclassified load. Personal and bundled resources are never trust-gated (only the enable/disable layer), and
     this gate is scoped to the compatibility aliases. pi-native project resources (`.pi/` settings, extensions,
     skills, prompts and themes, `SYSTEM.md`, ancestor `.agents/skills`) follow pi-level trust instead: pi gates
@@ -1294,9 +1419,12 @@ re-opened transcripts provider-valid.
       **lazily on first use** (never at module load: the resolve requires `node_modules`, which a
       compiled binary lacks). The workspace packages' `pi.skills` manifests aren't auto-discovered for
       file-path entries — their `skills/` dirs (`pi-spec-graph`, `pi-thinkrail-workflow`, `pi-todos`), the
-      host's own skills (`packages/server/skills`: ThinkRail-only guidance such as
-      `managing-mcp-servers`, which would be wrong under vanilla pi and so cannot live in a portable
-      package) plus the registry extensions' owner-resolved skill roots are wired via
+      host's own skills (`packages/server/skills`: ThinkRail-only guidance — `managing-mcp-servers`,
+      `making-thinkrail-extensions`, `about-thinkrail` with topic files under `reference/`, and
+      `configuring-thinkrail` which stays pure-shell and treats `$THINKRAIL_DATA_DIR/config.json` as
+      read-only because the running host caches it in memory — all of which would be wrong under vanilla
+      pi and so cannot live in a portable package; a skill folder may carry reference files and plain-Node
+      scripts, staged with it, never tests) plus the registry extensions' owner-resolved skill roots are wired via
       **`additionalSkillPaths`**; `build-support`'s `skillRoots` lists the same host root for both bundles.
       Registry extensions themselves are never path-loaded: they are the same named inline factories in
       both modes (one composition mode; `{ name, factory }` keeps `<inline:visualize>` in diagnostics).
@@ -1388,12 +1516,15 @@ re-opened transcripts provider-valid.
   and pure helpers (`createToolResponseWaiters`/`toolResponseSessionServices`/`assessRespondability`/
   `describeToolResponse`/`buildToolResponseMessage`/`awaitingToolCallId`); normalized-state operations
   (`listSessionStates`/`acknowledgeCompletion`/`markWorkspaceUnread`/`markWorkspaceRead`/`nudgeSession` +
-  publisher/project seams);
-  `repairDanglingToolCalls`; `liveParentContext` + `readChildTranscript` + `trashWorkspaceDelegation`
-  (the delegation embedding); the skill catalog helpers
+  publisher/project seams) and `sessionCompletionOf(sessionId)` (the persisted completion, `null` when none
+  or before the baseline — an in-memory read that, unlike `listSessionStates`, parses no transcript, for
+  the extension host services);
+  `repairDanglingToolCalls`; `liveParentContext` + `readChildTranscript` + `trashWorkspaceDelegation` +
+  `delegationRootDir()` (the delegation embedding); the skill catalog helpers
   `listSkillCommands(cwd, admission)` (filtered, pre-session autocomplete) / `listSkillCatalog(cwd, admission)`
   (unfiltered, the manager's `skills.state`) / `listProjectAliasSkillNames(cwd)` (present-alias count) /
-  `isProjectSkillPath(relativePath)` (watch-classification predicate) /
+  `isProjectSkillPath(relativePath)` (watch-classification predicate) / `PROJECT_SKILL_ROOTS` (the
+  repo-relative `.<alias>/skills` roots that predicate matches, the list the host's base-ref preview extracts) /
   `mayHoldProjectSkills(relativePath)` (the folders a project skill can sit in: an alias folder like
   `.claude` and its `skills/` tree without dot-folders, which pi never scans);
   `reloadSessionResources(sessionId)` (active-chat reload; throws while the reload gate is blocked) +
@@ -1483,24 +1614,27 @@ context-budget limitations and their upgrade checks live in [[pi-compatibility]]
 
 Pi owns provider retry; the host never adds one. Pi retries only errors that match its retryable
 patterns: "Anthropic stream ended before message_stop" does, "Could not parse Anthropic SSE event" does
-not. `patches/@earendil-works%2Fpi-ai@1.5.2.patch` (root `patchedDependencies`, upstream
-earendil-works/pi#10390, #564) fixes two defects in pi-ai's `anthropic-messages` SSE parser that end a
-turn with that parse error. The two fixes have different outcomes:
+not. `patches/@earendil-works%2Fpi-ai@1.6.1.patch` (root `patchedDependencies`, upstream
+earendil-works/pi#10390, #564) fixes the remaining defect in pi-ai's `anthropic-messages` SSE parser
+that ends a turn with that parse error:
 
-- **Split CRLF.** A `\r\n` after an `event:` line, split across two network chunks, read as two line
-  breaks. The blank line dispatched the event without its `data:` line, so a complete, valid CRLF stream
-  failed. A trailing `\r` now waits for the next chunk, and the stream succeeds. The final drain still
-  ends a line on a lone `\r`.
 - **Cut-off stream.** The event that a cut left without its blank line was dispatched with empty or
   partial data. It is now parsed strictly, never "repaired", and dropped when empty, unparsable or not an
   object, so the cut ends with a retryable truncation error such as "stream ended before message_stop".
   An unfinished event that does parse is still yielded, so a stream missing the final blank line after
-  `message_stop` still succeeds.
+  `message_stop` still succeeds. The patch tags every event `SseDecoder.end()` returns as unfinished,
+  in `anthropic-messages.js` only: the decoder's final flush cannot complete a terminated event, and
+  the other providers sharing `utils/sse.js` keep upstream behavior.
+
+**Post-mortem, split CRLF.** A `\r\n` after an `event:` line, split across two network chunks, read as
+two line breaks, so a complete, valid CRLF stream failed. The patch held a trailing `\r` until the next
+chunk; pi-ai 1.6.1's shared `SseDecoder` carries the pending CR itself, so that half of the patch was
+dropped and its guard case moved to the "behavior the patch keeps" group.
 
 A finished but malformed event keeps the non-retryable parse error. Observed failures carry an empty
 `data=` and only the `event:` line in `raw=`. A split CRLF always leaves that signature and a random cut
-rarely does, so the split CRLF is likely what users hit. Unconfirmed: whether api.anthropic.com or a
-proxy on the path sends CRLF. The guard test and removal gate live in [[pi-compatibility]].
+rarely does, so the split CRLF (now fixed upstream) was likely what users hit. Unconfirmed: whether
+api.anthropic.com or a proxy on the path sends CRLF. The guard test and removal gate live in [[pi-compatibility]].
 
 ## Billing warnings
 
@@ -2013,6 +2147,10 @@ the `/mcp` command stay pi's; ThinkRail owns what a multi-session GUI host owes 
   pre-session catalog maps only `resourceLoader.getSkills()` through the same skill→command helper and
   applies the **same project-trust gate**, so New Workspace preview and a real session cannot disagree
   except for the accepted base-branch/current-checkout timing difference.
+- That skill→command helper (`toSkillCommands`) also reads each skill's ThinkRail frontmatter key
+  `argument-completion` (pi ignores it) and sets `SlashCommandInfo.argumentCompletion` for a known
+  kind (`pull-request`); the read is cached per file and modification time, and an unknown kind or an
+  unreadable file simply omits it. Both catalogs therefore agree on which commands take a pull request.
 - Dialog promises honor abort/timeout and are settled (+ dismissed in the UI) on session disposal — a
   bridged `uiContext` call must never hang.
 - **Prompt-template `/name` expansion** — typed-through references like `/name args` in a prompt ride

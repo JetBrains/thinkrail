@@ -64,7 +64,7 @@ export function pendingNamingRule(chatUnnamed: boolean, workspaceUnnamed: boolea
 	];
 	const fieldList =
 		fields.length > 1 ? `${fields.slice(0, -1).join(", ")} and ${fields.at(-1)}` : fields[0];
-	return `Naming is still pending: ${missing.join(" and ")} yet. If this request has a concrete task, call set_title with ${fieldList} before your other tool calls (right after reading a linked PR, issue, or ticket, if any). Otherwise ignore this note.`;
+	return `Naming is still pending: ${missing.join(" and ")} yet. Any request that asks you to do something counts, however small (a one-line edit, a quick question about the code, a command to run), and naming does not depend on whether a workflow applies. For such a request, call set_title with ${fieldList} before your other tool calls (right after reading a linked PR, issue, or ticket, if any). Only a greeting or a message with no task yet is exempt; then ignore this note.`;
 }
 
 export function createSetTitleTool(): ToolDefinition<typeof SetTitleSchema, SetTitleParams> {

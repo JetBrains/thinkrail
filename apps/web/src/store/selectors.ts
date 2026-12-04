@@ -1,5 +1,6 @@
 import {
 	ANALYTICS_CONSENT_PROTOCOL_VERSION,
+	ARTIFACT_OUTPUTS_PROTOCOL_VERSION,
 	ARTIFACT_ROLES_PROTOCOL_VERSION,
 	ARTIFACTS_PROTOCOL_VERSION,
 	type BackgroundCommandSummary,
@@ -8,8 +9,11 @@ import {
 	CHATS_PROTOCOL_VERSION,
 	canMarkCompletionUnread,
 	DEFAULT_WORKSPACE_NAME,
+	EXTENSION_BROWSE_PROTOCOL_VERSION,
+	type ExtensionCatalogEntry,
 	firstPromptOfTexts,
 	type GitDiffScope,
+	INSTALLED_EXTENSIONS_PROTOCOL_VERSION,
 	isLiveResource,
 	isSessionWorking,
 	MCP_PROTOCOL_VERSION,
@@ -68,6 +72,7 @@ import type {
 	ClosedChat,
 	ComposerFocusRequest,
 	EditorTab,
+	ExtensionCatalogRead,
 	FilesTreeView,
 	MarkedUnread,
 	PendingMarkUnread,
@@ -193,6 +198,55 @@ export function selectOnboardingActive(
 ): boolean {
 	if (state.onboardingWizard === "shown") return !hasRepoProject(state.projects);
 	return state.onboardingWizard === "pending" && selectOnboardingEligible(state);
+}
+
+export function selectSupportsInstalledExtensions(state: ProtocolState): boolean {
+	return (
+		state.protocolVersion !== null && state.protocolVersion >= INSTALLED_EXTENSIONS_PROTOCOL_VERSION
+	);
+}
+
+export function selectSupportsExtensionBrowse(state: ProtocolState): boolean {
+	return (
+		state.protocolVersion !== null && state.protocolVersion >= EXTENSION_BROWSE_PROTOCOL_VERSION
+	);
+}
+
+export function selectBuiltinExtensions(catalog: ExtensionCatalogRead): ExtensionCatalogRead {
+	return Array.isArray(catalog) ? catalog.filter((entry) => entry.kind !== "installed") : catalog;
+}
+
+export function selectInstalledExtensions(catalog: ExtensionCatalogRead): ExtensionCatalogEntry[] {
+	return Array.isArray(catalog) ? catalog.filter((entry) => entry.kind === "installed") : [];
+}
+
+export interface InstalledWebHalf {
+	name: string;
+	url: string;
+	styles?: string;
+	shadowed?: string[];
+	serverTools?: string[];
+}
+
+export function selectInstalledWebHalves(
+	state: ProtocolState & { extensionCatalog: ExtensionCatalogRead },
+): InstalledWebHalf[] | null {
+	if (state.protocolVersion === null) return null;
+	if (!selectSupportsInstalledExtensions(state)) return [];
+	if (!Array.isArray(state.extensionCatalog)) return null;
+	return state.extensionCatalog.flatMap((entry) =>
+		entry.kind === "installed" && entry.web
+			? [
+					{
+						name: entry.name,
+						url: entry.web.url,
+						...(entry.web.styles ? { styles: entry.web.styles } : {}),
+						...(entry.web.shadowed?.length ? { shadowed: entry.web.shadowed } : {}),
+						...(entry.tools.length ? { serverTools: entry.tools } : {}),
+					},
+				]
+			: [],
+	);
 }
 
 export function selectSupportsMcp(state: ProtocolState): boolean {
@@ -402,6 +456,18 @@ export function selectSessionState(
 	return state.sessionStateByWorkspace[workspaceId]?.[sessionId]?.state ?? null;
 }
 
+function sessionNeedsAttention(state: SessionState | null): boolean {
+	return state !== null && (state.needsInput !== null || state.completionUnread);
+}
+
+export function selectSessionNeedsAttention(
+	state: SessionStateProjection,
+	workspaceId: string,
+	sessionId: string,
+): boolean {
+	return sessionNeedsAttention(selectSessionState(state, workspaceId, sessionId));
+}
+
 export type WorkspaceOrder = "created" | "recent";
 
 export function supportsWorkspaceSettling(protocolVersion: number | null): boolean {
@@ -548,8 +614,8 @@ export function selectWorkspaceNeedsAttention(
 	state: SessionStateProjection,
 	workspaceId: string,
 ): boolean {
-	return Object.values(state.sessionStateByWorkspace[workspaceId] ?? {}).some(
-		(record) => record.state.needsInput !== null || record.state.completionUnread,
+	return Object.values(state.sessionStateByWorkspace[workspaceId] ?? {}).some((record) =>
+		sessionNeedsAttention(record.state),
 	);
 }
 
@@ -628,9 +694,7 @@ export function selectProjectNeedsAttention(
 ): boolean {
 	return Object.values(state.sessionStateByWorkspace).some((records) =>
 		Object.values(records).some(
-			(record) =>
-				record.projectId === projectId &&
-				(record.state.needsInput !== null || record.state.completionUnread),
+			(record) => record.projectId === projectId && sessionNeedsAttention(record.state),
 		),
 	);
 }
@@ -761,6 +825,14 @@ export function selectLayoutTabPlaced(
 	tabId: string,
 ): boolean {
 	return selectLayoutTabPlacement(state, workspaceId, tabId) !== null;
+}
+
+export function selectPanelViewState(
+	state: { panelViewStatesByWorkspace: Record<string, Record<string, unknown>> },
+	workspaceId: string,
+	key: string,
+): unknown {
+	return state.panelViewStatesByWorkspace[workspaceId]?.[key];
 }
 
 export function selectAttentionCenterTab(
@@ -1259,18 +1331,62 @@ export function selectKnownChatTitle(
 	return closed.find((chat) => chat.sessionId === sessionId)?.title ?? null;
 }
 
+export function selectReportedFirstPrompt(
+	state: Pick<ChatFirstPromptState, "sessionStateByWorkspace" | "closedChatsByWorkspace">,
+	workspaceId: string,
+	sessionId: string,
+): string | undefined {
+	return (
+		state.sessionStateByWorkspace[workspaceId]?.[sessionId]?.firstPrompt ??
+		state.closedChatsByWorkspace[workspaceId]?.find((chat) => chat.sessionId === sessionId)
+			?.firstPrompt
+	);
+}
+
 export function selectChatFirstPrompt(
 	state: ChatFirstPromptState,
 	workspaceId: string,
 	sessionId: string,
 ): string | undefined {
-	const reported =
-		state.sessionStateByWorkspace[workspaceId]?.[sessionId]?.firstPrompt ??
-		state.closedChatsByWorkspace[workspaceId]?.find((chat) => chat.sessionId === sessionId)
-			?.firstPrompt;
+	const reported = selectReportedFirstPrompt(state, workspaceId, sessionId);
 	if (reported) return reported;
 	const runtime = state.sessions[sessionId];
 	return runtime ? firstPromptOfTexts(userTurnTexts(runtime.turns)) : undefined;
+}
+
+export function selectChatPersisted(
+	state: ChatFirstPromptState,
+	workspaceId: string,
+	sessionId: string,
+): boolean {
+	if (selectChatFirstPrompt(state, workspaceId, sessionId)) return true;
+	return (
+		state.sessions[sessionId]?.turns.some(
+			(turn) => turn.kind === "user" || turn.kind === "assistant",
+		) ?? false
+	);
+}
+
+export function selectPersistedChatTabs(
+	state: { tabsByWorkspace: Record<string, EditorTab[]> } & ChatFirstPromptState,
+	workspaceId: string,
+): string[] {
+	const sessions: string[] = [];
+	for (const tab of state.tabsByWorkspace[workspaceId] ?? []) {
+		if (tab.kind !== "chat" || sessions.includes(tab.sessionId)) continue;
+		if (selectChatPersisted(state, workspaceId, tab.sessionId)) sessions.push(tab.sessionId);
+	}
+	return sessions;
+}
+
+export function selectChatWorkspaceSession(
+	state: ChatFirstPromptState,
+	workspaceId: string,
+): string | null {
+	for (const sessionId of Object.keys(state.sessionStateByWorkspace[workspaceId] ?? {})) {
+		if (selectChatPersisted(state, workspaceId, sessionId)) return sessionId;
+	}
+	return null;
 }
 
 export function selectChatWorkspaceFirstPrompt(
@@ -1322,6 +1438,24 @@ export function selectChatTitle(
 	);
 }
 
+export function selectOpenChatTitles(
+	t: Translator,
+	state: { tabsByWorkspace: Record<string, EditorTab[]> } & ChatFirstPromptState,
+	workspaceId: string,
+): Record<string, string> {
+	const titles: Record<string, string> = {};
+	for (const tab of state.tabsByWorkspace[workspaceId] ?? []) {
+		if (tab.kind === "chat") {
+			titles[tab.sessionId] = chatDisplayName(
+				t,
+				tab.name,
+				selectChatFirstPrompt(state, workspaceId, tab.sessionId),
+			);
+		}
+	}
+	return titles;
+}
+
 export function selectCompactionTurnIds(
 	state: { sessions: Record<string, SessionRuntime> },
 	sessionId: string,
@@ -1341,21 +1475,42 @@ export function supportsArtifactRoles(protocolVersion: number | null): boolean {
 	return protocolVersion !== null && protocolVersion >= ARTIFACT_ROLES_PROTOCOL_VERSION;
 }
 
-export function selectArtifactsSmartOffered(state: {
-	artifactsSmart: boolean;
+const OUTPUTS_EXTENSION = "outputs";
+
+export function selectArtifactOutputsOffered(state: {
 	protocolVersion: number | null;
+	disabledExtensions: readonly string[];
 }): boolean {
-	return state.artifactsSmart && supportsArtifactRoles(state.protocolVersion);
+	return (
+		state.protocolVersion !== null &&
+		state.protocolVersion >= ARTIFACT_OUTPUTS_PROTOCOL_VERSION &&
+		!state.disabledExtensions.includes(OUTPUTS_EXTENSION)
+	);
 }
 
 export function selectArtifactsView(state: {
 	artifactsView: ArtifactsView | null;
-	artifactsSmart: boolean;
 	protocolVersion: number | null;
+	disabledExtensions: readonly string[];
 }): ArtifactsView {
-	const smart = selectArtifactsSmartOffered(state);
-	if (state.artifactsView === "smart") return smart ? "smart" : "list";
-	return state.artifactsView ?? (smart ? "smart" : "list");
+	const outputs = selectArtifactOutputsOffered(state);
+	const smart = supportsArtifactRoles(state.protocolVersion);
+	const fallback = outputs ? "outputs" : smart ? "smart" : "list";
+	const view = state.artifactsView ?? fallback;
+	if (view === "outputs") return outputs ? view : fallback;
+	if (view === "smart") return smart ? view : fallback;
+	return view;
+}
+
+export type ArtifactsRoundFilter = "published" | "results" | "all";
+
+export function selectArtifactsRoundFilter(state: {
+	artifactsView: ArtifactsView | null;
+	protocolVersion: number | null;
+	disabledExtensions: readonly string[];
+}): ArtifactsRoundFilter {
+	const view = selectArtifactsView(state);
+	return view === "outputs" ? "published" : view === "smart" ? "results" : "all";
 }
 
 export function supportsArtifacts(protocolVersion: number | null): boolean {

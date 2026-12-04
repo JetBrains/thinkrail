@@ -11,7 +11,7 @@ tags: [ui, resilience]
 
 The app's dependency-light shared React primitives: the error boundary that keeps one failed region from
 unmounting the root, project-custom icons, the binary attention dot and working-icon treatment used by
-feature panels (currently the Projects rail), the quiet-scroll frame, the keycap and match-highlight
+feature panels (currently the Projects rail), the count pill of a badged action, the quiet-scroll frame, the keycap and match-highlight
 vocabulary of the two search surfaces, and the shared loading-skeleton primitive. The shared shadcn primitives live in [[module-ui]] (`@thinkrail/ui/*`), not this module.
 
 ## Boundary
@@ -27,7 +27,8 @@ vocabulary of the two search surfaces, and the shared loading-skeleton primitive
     it with the boundary's untranslated `reportId` (never the displayed, translated `label`) to the one
     reporter installed via `setErrorBoundaryReporter` (wired by
     `main.tsx` to the transport's error reports; reporter failures are swallowed). The seam keeps this
-    module store/transport-free.
+    module store/transport-free. `reportBoundaryError(error, reportId)` is the same seam for a boundary
+    with its own fallback (chat's per-tool-renderer boundary).
 - **`CustomIcon.tsx`** — renders an SVG from `public/custom-icons/` as a themeable `currentColor` glyph
   via a CSS `mask-image` span (`.custom-icon*` classes in `index.css`), so a custom glyph sizes with
   `size-*` and colours with `text-*` exactly like a Remix icon. Names are a typed union
@@ -53,6 +54,12 @@ vocabulary of the two search surfaces, and the shared loading-skeleton primitive
 - **`AttentionDot.tsx`** — the store-free, static green/accent dot whose sole accessible label is “Needs
   attention.” It carries no reason, count, tooltip, motion, or clearing behavior; callers decide only whether
   it is present. It is the one marker for both needs-input and unread-result attention.
+- **`CountBadge.tsx`** — `CountBadge`, the small pill a badged action shows (an extension panel's count,
+  [[submodule-web-shell]] § Extension panels): `lib`'s `ActionBadge` count in the locale's digits, its
+  `tone` on the feedback tokens (error, warning, info), `aria-hidden` because the count alone means
+  nothing to assistive technology; the owner names itself with `badgedName(t, name, badge)` —
+  "Insights · 3 findings to look at", the name alone without a badge — for its accessible name and
+  tooltip. One pill for the rail icon, the chat header link and the chat menus, so they cannot drift.
 - **`KeyHint.tsx`** — `KeyHint` (`@thinkrail/ui/keycaps`' caps plus a short label, the label also its
   tooltip), the footer vocabulary the search palette and Find in Files share. The caps are the ui
   primitive so a tooltip can render a chord too; callers derive the labels with `commands`'
@@ -86,9 +93,10 @@ vocabulary of the two search surfaces, and the shared loading-skeleton primitive
   chunk. A failed load reaches the `ErrorBoundary` as with plain `lazy`; renders never retry it, only the
   next `preload()` does. Known limit: on a slow link, or when the revealing data is already in the store
   at mount, the first mount still takes the `lazy` path.
-- **Public surface:** `ErrorBoundary`, `isChunkLoadError` — imported directly via
+- **Public surface:** `ErrorBoundary`, `isChunkLoadError`, `setErrorBoundaryReporter`, `reportBoundaryError` — imported directly via
   `@/components/ErrorBoundary` (no barrel; the placeholders come from `@thinkrail/ui/skeleton`); `AttentionDot` via
-  `@/components/AttentionDot`; `RunningIcon` via `@/components/RunningIcon`; `CustomIcon`,
+  `@/components/AttentionDot`; `RunningIcon` via `@/components/RunningIcon`; `CountBadge`, `badgedName`
+  via `@/components/CountBadge`; `CustomIcon`,
   `CustomIconName` via `@/components/CustomIcon`; `QuietScrollArea`, `QuietScrollFrame`, and the
   `QuietScrollEdges` type via `@/components/QuietScrollArea`; `preloadedLazy` via
   `@/components/preloadedLazy`; `useNow()` via `@/components/useNow` (the
@@ -96,7 +104,7 @@ vocabulary of the two search surfaces, and the shared loading-skeleton primitive
   itself).
 - **Allowed deps:** React, `@remixicon/react`, `@thinkrail/ui/utils` (`cn`), `@thinkrail/ui/button` (the
   error fallback's Reload / Try again are shared buttons), `@thinkrail/locales` (UI strings), `lib` (`shallowEqualArrays` — the reset-keys comparison, shared
-  rather than re-stated), `constants` (`BRAND_MARK_SEGMENTS` — the monogram regions `RunningIcon` clips to,
+  rather than re-stated — and the `ActionBadge` type), `constants` (`BRAND_MARK_SEGMENTS` — the monogram regions `RunningIcon` clips to,
   shared with the shell logo rather than copied). Kept dependency-light on purpose, and both are leaves, so *any* region
   (shell, panels, `main.tsx`) can still wrap in it without creating a cycle.
 - **Forbidden:** `store`/`transport`/`panels`/`shell`/`chat`/`contracts`; `server`/`shared`/`pi`; inline

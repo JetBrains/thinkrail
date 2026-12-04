@@ -51,7 +51,7 @@ async function signOutEveryProvider(wire: E2eWire): Promise<void> {
 }
 
 async function openColdStart(page: Page, baseURL: string | undefined): Promise<void> {
-	await resetApp(page);
+	await resetApp();
 	const report = await withWire(baseURL, async (wire) => {
 		await expect
 			.poll(async () => (await wire.request("provider.status", {})).jbcentral.state, {
@@ -436,6 +436,9 @@ test("a provider connected through Settings during the intro is verified on reac
 	await wizard.getByTestId("onboarding-start").click();
 	await expect(wizard).toHaveAttribute("data-step", "done");
 	await expect(wizard.getByTestId("welcome-connected")).toContainText("E2E Key Provider connected");
+	await expect(wizard.getByTestId("welcome-guide-links")).toBeVisible();
+	await expect(wizard.getByTestId("welcome-setup-thinkrail")).toBeVisible();
+	await expect(wizard.getByTestId("welcome-about-thinkrail")).toBeVisible();
 });
 
 test("a provider connected and signed out again through Settings during the intro is not verified", {

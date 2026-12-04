@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { RiBarChartBoxLine } from "@remixicon/react";
 import { type NativePageZoomAction, PROTOCOL_VERSION, type Workspace } from "@thinkrail/contracts";
 import { currentTranslator } from "@thinkrail/locales/react";
+import type { RegisteredPanel } from "../extensions";
 import { type KeybindingId, keybindingShortcut, resolveKeybindings } from "../keybindings";
 import { availableSettings, type SettingsCatalogContext } from "../panels/settingsCatalog";
 import { settingsNavGroups } from "../panels/settingsNav";
@@ -79,6 +81,7 @@ function deps(overrides: Partial<PaletteCatalogDeps> = {}): PaletteCatalogDeps {
 		t: currentTranslator(),
 		contextProjectId: "p1",
 		canStartChat: false,
+		reviewAvailable: false,
 		activeWorkspace: workspace,
 		editors: [],
 		historyAvailable: false,
@@ -96,8 +99,10 @@ function deps(overrides: Partial<PaletteCatalogDeps> = {}): PaletteCatalogDeps {
 		settingsGroups: [],
 		settingEntries: [],
 		tabActions: [],
+		extensionPanels: [],
 		actions: {
 			newWorkspace: noop,
+			reviewPullRequest: noop,
 			newProjectlessChat: noop,
 			openDefaultWorkspace: noop,
 			openProject: noop,
@@ -108,7 +113,10 @@ function deps(overrides: Partial<PaletteCatalogDeps> = {}): PaletteCatalogDeps {
 			toggleLeft: noop,
 			toggleRight: noop,
 			toggleBottom: noop,
+			toggleAllPanels: noop,
 			showTool: noop,
+			openExtensionPanel: noop,
+			openExtensionPanelInProject: noop,
 			showFiles: noop,
 			focusRegion: noop,
 			focusComposer: noop,
@@ -126,6 +134,8 @@ function deps(overrides: Partial<PaletteCatalogDeps> = {}): PaletteCatalogDeps {
 			openIn: noop,
 			openSettings: noop,
 			openShortcuts: noop,
+			setupThinkrail: noop,
+			aboutThinkrail: noop,
 			runTabAction: noop,
 		},
 		...overrides,
@@ -174,6 +184,54 @@ describe("palette project and Settings commands", () => {
 		expect(row("workspace.openDefault", deps({ contextProjectId: null }))).toBeUndefined();
 	});
 
+	test("ThinkRail setup and about commands are offered only where a projectless chat can start and require being online", () => {
+		expect(row("help.setupThinkrail", deps())).toBeUndefined();
+		expect(row("help.aboutThinkrail", deps())).toBeUndefined();
+
+		let setupRan = 0;
+		let aboutRan = 0;
+		const catalog = deps({
+			canStartChat: true,
+			actions: {
+				...deps().actions,
+				setupThinkrail: () => (setupRan += 1),
+				aboutThinkrail: () => (aboutRan += 1),
+			},
+		});
+		const setup = row("help.setupThinkrail", catalog);
+		const about = row("help.aboutThinkrail", catalog);
+		expect(setup?.title).toBe("Set up ThinkRail with the agent");
+		expect(about?.title).toBe("Ask about ThinkRail");
+		expect(row("help.setupThinkrail", catalog, false)?.disabledReason).toBe(
+			currentTranslator()("search.palette.offlineReason"),
+		);
+		expect(row("help.aboutThinkrail", catalog, false)?.disabledReason).toBe(
+			currentTranslator()("search.palette.offlineReason"),
+		);
+		setup?.run?.();
+		about?.run?.();
+		expect(setupRan).toBe(1);
+		expect(aboutRan).toBe(1);
+	});
+
+	test("Review a pull request is offered only for a repository on a host that lists pull requests", () => {
+		expect(row("workspace.reviewPr", deps())).toBeUndefined();
+		expect(
+			row("workspace.reviewPr", deps({ reviewAvailable: true, contextProjectId: null })),
+		).toBeUndefined();
+		let opened = 0;
+		const review = row(
+			"workspace.reviewPr",
+			deps({
+				reviewAvailable: true,
+				actions: { ...deps().actions, reviewPullRequest: () => (opened += 1) },
+			}),
+		);
+		expect(review?.title).toBe("Review a pull request…");
+		review?.run?.();
+		expect(opened).toBe(1);
+	});
+
 	test("Find in files is offered only where it has a scope, with the chord it shares with the shell", () => {
 		expect(row("files.findInFiles", deps())).toBeUndefined();
 		expect(row("files.findInFiles", deps({ findInFilesAvailable: true }))?.shortcut).toEqual({
@@ -191,6 +249,17 @@ describe("palette project and Settings commands", () => {
 		});
 	});
 
+	test("Hide all panels runs the chord's action with its Mod+Shift+F12, only in a workspace", () => {
+		let toggled = 0;
+		const catalog = deps({ actions: { ...deps().actions, toggleAllPanels: () => (toggled += 1) } });
+		const hideAll = row("view.toggleAllPanels", catalog);
+		expect(hideAll?.title).toBe("Hide all panels");
+		expect(hideAll?.shortcut).toEqual({ key: "F12", mod: true, shift: true });
+		hideAll?.run?.();
+		expect(toggled).toBe(1);
+		expect(row("view.toggleAllPanels", deps({ activeWorkspace: null }))).toBeUndefined();
+	});
+
 	test("every chord-bound command shows its keybinding's shortcut", () => {
 		const bound: readonly KeybindingId[] = [
 			"workspace.new",
@@ -199,6 +268,7 @@ describe("palette project and Settings commands", () => {
 			"view.toggleLeft",
 			"view.toggleRight",
 			"view.toggleBottom",
+			"view.toggleAllPanels",
 			"view.changes",
 			"region.next",
 			"region.previous",
@@ -278,6 +348,121 @@ describe("palette focus commands", () => {
 		row("view.changes", catalog)?.run?.();
 		expect(shown).toEqual(["all", "changed"]);
 		expect(row("view.changes", deps({ changesAvailable: false }))).toBeUndefined();
+	});
+});
+
+describe("palette extension panel commands", () => {
+	const load = async () => ({ default: () => null });
+	const projectPanel: RegisteredPanel = {
+		extension: "insights",
+		panel: "sessions",
+		declaration: {
+			title: "settings.nav.extensions",
+			icon: RiBarChartBoxLine,
+			scopes: ["project"],
+			load,
+		},
+	};
+	const sessionPanel: RegisteredPanel = {
+		extension: "insights",
+		panel: "turn",
+		declaration: { title: "common.retry", icon: RiBarChartBoxLine, scopes: ["session"], load },
+	};
+
+	test("lists one command per project-scoped panel while a workspace is active, and opens it there", () => {
+		const opened: [string, RegisteredPanel][] = [];
+		const catalog = deps({
+			extensionPanels: [projectPanel, sessionPanel],
+			actions: {
+				...deps().actions,
+				openExtensionPanel: (workspaceId, panel) => opened.push([workspaceId, panel]),
+			},
+		});
+		const command = row("view.extension.insights.sessions", catalog);
+		expect(command).toMatchObject({
+			title: "Open Extensions & skills",
+			subtitle: "View",
+			icon: RiBarChartBoxLine,
+		});
+		expect(row("view.extension.insights.turn", catalog)).toBeUndefined();
+		command?.run?.();
+		expect(opened).toEqual([["w1", projectPanel]]);
+		expect(
+			row(
+				"view.extension.insights.sessions",
+				deps({ extensionPanels: [projectPanel], activeWorkspace: null, contextProjectId: null }),
+			),
+		).toBeUndefined();
+	});
+
+	test("on a project's Home, a panel command enters the project to open it there", () => {
+		const opened: [string, RegisteredPanel][] = [];
+		const home = deps({
+			extensionPanels: [projectPanel],
+			activeWorkspace: null,
+			contextProjectId: "p1",
+			actions: {
+				...deps().actions,
+				openExtensionPanel: () => {
+					throw new Error("no workspace is active");
+				},
+				openExtensionPanelInProject: (projectId, panel) => opened.push([projectId, panel]),
+			},
+		});
+		row("view.extension.insights.sessions", home)?.run?.();
+		expect(opened).toEqual([["p1", projectPanel]]);
+	});
+
+	test("a panel is also found by its translated keywords", () => {
+		const withKeywords: RegisteredPanel = {
+			...projectPanel,
+			declaration: { ...projectPanel.declaration, keywords: "sessionInsights.panel.keywords" },
+		};
+		const keywords = (panel: RegisteredPanel) =>
+			row("view.extension.insights.sessions", deps({ extensionPanels: [panel] }))?.keywords;
+		expect(keywords(withKeywords)).toContain(
+			"session insights analysis comparison cost tokens stats statistics usage spend session history findings",
+		);
+		expect(keywords(projectPanel)).toEqual(["panel", "extension", "insights", "sessions"]);
+	});
+
+	test("a panel with a rail command shows that command's current chord, rebound or not", () => {
+		const railed: RegisteredPanel = {
+			...projectPanel,
+			declaration: { ...projectPanel.declaration, rail: { command: "insights.open" } },
+		};
+		const extensions = [
+			{
+				extension: "insights",
+				enabled: true,
+				commands: [
+					{
+						id: "insights.open",
+						title: "common.retry" as const,
+						chords: [{ code: "KeyI", key: "I", ctrl: true, alt: true }],
+					},
+				],
+			},
+		];
+		const shortcut = (overrides: Record<string, readonly string[]>, platform: string) =>
+			row(
+				"view.extension.insights.sessions",
+				deps({
+					extensionPanels: [railed],
+					keybindings: resolveKeybindings({ platform, extensions, overrides }),
+				}),
+			)?.shortcut;
+		expect(shortcut({}, "Win32")).toMatchObject({ key: "I", ctrl: true, alt: true });
+		expect(shortcut({}, "MacIntel")).toMatchObject({ key: "I", ctrl: true, alt: true });
+		expect(shortcut({ "insights.open": ["Mod+Shift+KeyY"] }, "Win32")).toMatchObject({
+			key: "Y",
+			mod: true,
+			shift: true,
+		});
+		expect(shortcut({ "insights.open": [] }, "Win32")).toBeUndefined();
+		expect(
+			row("view.extension.insights.sessions", deps({ extensionPanels: [projectPanel] })),
+		).not.toHaveProperty("shortcut");
 	});
 });
 

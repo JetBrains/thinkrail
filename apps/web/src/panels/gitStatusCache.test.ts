@@ -4,14 +4,15 @@ import type { GitStatus } from "@thinkrail/contracts";
 type Reply = { resolve: (status: GitStatus) => void; reject: (error: unknown) => void };
 const replies: Reply[] = [];
 const actualTransport = await import("../transport");
+const transport = {
+	request: () =>
+		new Promise<GitStatus>((resolve, reject) => {
+			replies.push({ resolve, reject });
+		}),
+};
 mock.module("../transport", () => ({
 	...actualTransport,
-	getTransport: () => ({
-		request: () =>
-			new Promise<GitStatus>((resolve, reject) => {
-				replies.push({ resolve, reject });
-			}),
-	}),
+	getTransport: () => transport,
 }));
 
 const { RequestError } = actualTransport;
@@ -44,8 +45,24 @@ test("a vanished commit forgets its entry", async () => {
 	expect(peekGitStatus("ws-a", scope, "")).toBeNull();
 });
 
-test("an older reply that lands last does not overwrite a newer one", async () => {
+test("concurrent reads share one request until it settles", async () => {
+	const files = readGitStatus("ws-joined", branch, "main");
+	const review = readGitStatus("ws-joined", branch, "main");
+	const calls = replies.splice(0);
+	for (const call of calls) call.resolve(status("shared"));
+	expect(await Promise.all([files, review])).toEqual([status("shared"), status("shared")]);
+	expect(calls).toHaveLength(1);
+	expect(await read("ws-joined", branch, "main")).toEqual(status("ws-joined:main"));
+});
+
+test("an older tick's reply that lands last does not overwrite a newer one", async () => {
 	const older = readGitStatus("ws-order", branch, "main");
+	useAppStore.setState(({ fsChangesByWorkspace }) => ({
+		fsChangesByWorkspace: {
+			...fsChangesByWorkspace,
+			"ws-order": { tick: 1, paths: ["a.txt"], truncated: false },
+		},
+	}));
 	const newer = readGitStatus("ws-order", branch, "main");
 	const [first, second] = replies.splice(0, 2);
 	second?.resolve(status("newer"));

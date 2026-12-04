@@ -47,6 +47,20 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
 
 ## Boundary
 
+- **Owns:** **`previewRefPaths(project, ref, roots)`** — what a worktree cut from `ref` would hold at `roots`,
+  without creating one, for the New Workspace dialog's skill/template preview. The ref resolves exactly as
+  creation's start point does (a `<remote>/<branch>` through `refs/remotes/…`, never a same-named local
+  branch; unsafe refs are refused), and only roots that exist at the commit are extracted. Extraction goes
+  through a throwaway `GIT_INDEX_FILE` (`read-tree --prefix` per root + `checkout-index --prefix`), so the
+  repo's own index and working tree are never touched, into `<dataDir>/cache/ref-previews/<projectId>/<sha>`,
+  which is landed by atomic rename. It is keyed by commit, so it is immutable and a hit is free. The folder
+  keeps an empty `.git` marker so pi's ancestor `.agents/skills` walk stops at the preview root, just as it
+  stops at the project's git root. Concurrent requests for one commit share one extraction. A hit refreshes
+  the folder's mtime; per project the 4 most recently used previews survive, and older ones and orphaned
+  `.tmp-` staging folders are pruned only after 10 idle minutes, so a folder just handed to a reader is never
+  deleted under it. Any failure answers `null` (logged), and the caller falls back to the current checkout.
+  The root list is the caller's (host composes `agent`'s `PROJECT_SKILL_ROOTS` + `templates`'
+  `PROJECT_TEMPLATE_ROOT`), so this module never learns what a skill is.
 - **Owns:** `listExistingWorktrees(projectId)` (**async** — parses `git worktree list --porcelain -z` read
   through `gitAsync`, the same request-path-read rule `git/SPEC.md` states for `gitStatus`/`listCommits`:
   this is the Existing-Worktree dialog's populate call, so a slow/large registry must not freeze the host's
@@ -93,10 +107,12 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   have landed it while the fetch was in flight, and a create that would have succeeded must not lose that race;
   `Workspace.baseBranch` records **creation provenance** — the ref the worktree was cut from, which never
   moves afterwards (what the diff is measured *against* is the separate, re-pointable `diffBase`; see
-  `setWorkspaceDiffBase`); **branch name made unique
-  against refs, worktree dirs *and* the project's in-flight creations** — archiving leaves the branch behind and renaming frees a
-  branch name whose worktree directory stays occupied, so candidate names skip both, and a creation holds its
-  name from the first instant; allocation lists heads once (`for-each-ref`, compared case-insensitively — a
+  `setWorkspaceDiffBase`); **branch names skip existing refs, worktree dirs, paths owned in the registry,
+  and creation reservations.** Renaming frees the original branch name, but a registered workspace still
+  owns its path even when the directory is missing (#1529). Managed creation takes one registry snapshot
+  for allocation and applies the same ownership rule as the live creation guards: a workspace at the path,
+  or a project at or inside it. A creation reserves its branch name from the first instant. Allocation
+  lists heads once (`for-each-ref`, compared case-insensitively — a
   case-only twin is the same ref file on macOS/Windows) and stays synchronous so a name is reserved atomically
   (issue #1229: one `show-ref` per candidate blocked the event loop ~1 s at 100 `workspace-N` branches); path
   `dataDir/worktrees/<project-slug>/<branch>`; **seeds the per-workspace artifacts folder**
@@ -196,8 +212,25 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   the move is owed to that chat only, and
   the call returns `branchKept`: `"detached"` when `HEAD` is detached or unreadable (mid-rebase `-m` would
   corrupt the rebase's head-name), `"not-own"` when the worktree has a branch checked out outside ThinkRail.
+  An own branch with a configured upstream is kept as `"published"`, including when a narrow fetch
+  refspec or pruning leaves no tracking ref: the branch's `remote` and `merge` config still protect it.
+  Otherwise an exact same-name remote-tracking ref on a configured remote counts only when its tip is
+  the current branch tip or an ancestor of it. A fetched teammate branch or old squash branch with commits
+  outside that history does not prevent naming. This is conservative local evidence, not proof of who
+  pushed: a same-name ref at the shared base also counts, preserving a branch pushed before any own
+  commit. The same rule keeps a reused name when an old same-name remote branch was merged with a
+  merge commit and its tip remains in the new branch's history; if that remote branch has not been
+  deleted, the next push continues it. A branch pushed without an upstream and later rewritten or
+  advanced remotely cannot be identified reliably. No fetch or remote probe runs. In a partial clone (a promisor
+  configured) the ancestry read passes `--no-lazy-fetch`; an ordinary clone omits the flag, so a Git older
+  than 2.44, which rejects it, still reads the history there. An unsupported or failed read is unverified. Remote names containing `/` are supported; a remote branch
+  with a different path but the same basename does not count. A failed metadata read
+  keeps the branch as `"unverified"` while still setting the display name. Publication is final for naming:
+  it clears `branchNamePending` instead of leaving an automatic move owed after a later unpublish/prune.
+  An unverified read remains retryable by the same chat, like a detached or adopted branch.
   `renamed` locks only the display name: once `HEAD` is back on the own branch, a later call from the same
-  chat with `opts.branch` moves it. Every call that does not keep a branch clears `branchNamePending`, so a
+  chat with `opts.branch` moves it if its publication state is readable and it is still unpublished.
+  Every call that does not temporarily keep a branch clears `branchNamePending`, so a
   manual rename cancels the owed move; a later chat never inherits it (its task would give a different slug,
   and the branch may already back a PR). `branchNamePending` is the one persisted naming field besides
   `renamed`. Returns `{ workspace, branchKept? }`. The branch-moving path
@@ -408,7 +441,8 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   `setWorkspaceCreationHandoff`, `CreationHandoff`,
   `setWorkspaceCreationPublisher`, `WorkspaceCreationEvent`, `creationOwnsPath`, `listExistingWorktrees`,
   `openExistingWorktree`,
-  `listWorkspaces`, `listWorkspaceRecords`, `listAllWorkspaceRecords`, `resolveWorkspacePath`, `forgetWorkspace`,
+  `listWorkspaces`, `listWorkspaceRecords`, `listAllWorkspaceRecords`, `resolveWorkspacePath`, `previewRefPaths`,
+  `forgetWorkspace`,
   `reclaimWorktree`, `removeWorkspace`,
   `workspaceDiffStats`, `workspaceDiffKey`, `getWorkspace`, `renameWorkspace`, `syncWorkspaceBranch`, `branchMoveOwed`,
   `completeInitialTerminalReservation`, `ensureWorkspaceScratchDir`, `setWorkspacePublisher`,

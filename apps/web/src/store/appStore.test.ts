@@ -28,6 +28,8 @@ import {
 import {
 	captureCenterNavigation,
 	chatTabId,
+	type ExtensionTab,
+	editorSessionId,
 	type FileTab,
 	isCenterNavigationCurrent,
 	isFileComparison,
@@ -182,6 +184,7 @@ beforeEach(() => {
 		workspaces: {},
 		removedWorkspaceIds: {},
 		expandedProjectIds: {},
+		collapsedPanelSections: {},
 		selectedProjectId: null,
 		activeWorkspaceId: null,
 		workspaceSelectionHistory: [],
@@ -2766,6 +2769,32 @@ test("projects-rail expansion: gestures reveal, restore stays neutral, the chevr
 	expect(useAppStore.getState().expandedProjectIds).toEqual({});
 });
 
+test("panel-section collapse: the header toggles, reveal is idempotent, hydration seeds the mirror", () => {
+	const store = useAppStore.getState();
+
+	store.togglePanelSection("chats");
+	expect(useAppStore.getState().collapsedPanelSections).toEqual({ chats: true });
+	store.togglePanelSection("projects");
+	expect(useAppStore.getState().collapsedPanelSections).toEqual({ chats: true, projects: true });
+	store.togglePanelSection("chats");
+	expect(useAppStore.getState().collapsedPanelSections).toEqual({ projects: true });
+
+	const before = useAppStore.getState().collapsedPanelSections;
+	store.expandPanelSection("chats");
+	expect(useAppStore.getState().collapsedPanelSections).toBe(before);
+	store.expandPanelSection("projects");
+	expect(useAppStore.getState().collapsedPanelSections).toEqual({});
+
+	store.hydrateCollapsedPanelSections(["chats"]);
+	expect(useAppStore.getState().collapsedPanelSections).toEqual({ chats: true });
+
+	store.togglePanelSection("projects");
+	store.selectProject("p1");
+	expect(useAppStore.getState().collapsedPanelSections.projects).toBe(true);
+	store.selectProject("p1", { reveal: true });
+	expect(useAppStore.getState().collapsedPanelSections).toEqual({ chats: true });
+});
+
 test("hydrateExpandedProjects seeds the persisted mirror; the welcome snapshot prunes to the open rail", () => {
 	const p1 = project();
 	useAppStore.getState().hydrateExpandedProjects(["p1", "stale-closed-project"]);
@@ -3446,6 +3475,43 @@ test("updateWorkspace applies the pushed snapshot by id, keeping the computed di
 	expect(ws?.name).toBe("add-login-flow");
 	expect(ws?.renamed).toBe(true);
 	expect(ws?.diffStats).toEqual({ added: 3, removed: 1 });
+});
+
+test("a list asked without stats keeps each row's known diffStats; any other list replaces them", () => {
+	const { diffStats: _none, ...listed } = { ...pushedWorkspace(), diffStats: undefined };
+	const counted = { ...pushedWorkspace({ name: "old name" }), diffStats: { added: 3, removed: 1 } };
+	useAppStore.setState({ workspaces: { p1: [counted] } });
+	useAppStore.getState().setWorkspaces("p1", [listed], { withoutStats: true });
+	expect(useAppStore.getState().workspaces.p1?.[0]?.name).toBe("add-login-flow");
+	expect(useAppStore.getState().workspaces.p1?.[0]?.diffStats).toEqual({ added: 3, removed: 1 });
+
+	useAppStore.getState().setWorkspaces("p1", [listed]);
+	expect(useAppStore.getState().workspaces.p1?.[0]?.diffStats).toBeUndefined();
+});
+
+test("a stats reply sets or clears diffStats for the rows it returns and touches nothing else", () => {
+	const { diffStats: _none, ...omitted } = { ...pushedWorkspace(), diffStats: undefined };
+	const other = { ...pushedWorkspace({ id: "w-other" }), diffStats: { added: 9, removed: 9 } };
+	useAppStore.setState({
+		workspaces: { p1: [{ ...pushedWorkspace(), diffStats: { added: 3, removed: 1 } }, other] },
+	});
+	useAppStore
+		.getState()
+		.mergeWorkspaceDiffStats("p1", [
+			{ ...pushedWorkspace({ name: "stale name" }), diffStats: { added: 5, removed: 2 } },
+		]);
+	expect(useAppStore.getState().workspaces.p1?.[0]?.name).toBe("add-login-flow");
+	expect(useAppStore.getState().workspaces.p1?.[0]?.diffStats).toEqual({ added: 5, removed: 2 });
+
+	useAppStore.getState().mergeWorkspaceDiffStats("p1", [omitted]);
+	expect(useAppStore.getState().workspaces.p1?.[0]?.diffStats).toBeUndefined();
+	expect(useAppStore.getState().workspaces.p1?.[1]?.diffStats).toEqual({ added: 9, removed: 9 });
+
+	useAppStore.setState({ workspaces: {} });
+	useAppStore
+		.getState()
+		.mergeWorkspaceDiffStats("p1", [{ ...omitted, diffStats: { added: 1, removed: 0 } }]);
+	expect(useAppStore.getState().workspaces.p1).toBeUndefined();
 });
 
 test("updateWorkspace is a no-op for a project whose list was never fetched", () => {
@@ -5124,6 +5190,37 @@ test("chat, document, and plan tabs never enter the preview slot", () => {
 	expect(s.previewTabByWorkspace.ws1).toBe("ws1:a.ts");
 	expect(s.tabsByWorkspace.ws1).toHaveLength(5);
 	expect(s.layoutIntents.at(-1)).toMatchObject({ kind: "open", intent: "keep" });
+});
+
+test("an extension panel tab is a session-less keep, one per extension, panel and params", () => {
+	useAppStore.setState({ activeWorkspaceId: "ws1" });
+	const store = useAppStore.getState();
+	store.openTab(fileTab("ws1", "a.ts"), "preview");
+	const panel = (id: string, params: Record<string, string>): ExtensionTab => ({
+		kind: "extension",
+		id,
+		workspaceId: "ws1",
+		name: "",
+		extension: "insights",
+		panel: "sessions",
+		titleKey: "common.retry",
+		params,
+	});
+
+	store.openDoc(panel("first", { a: "1", b: "2" }));
+	store.openDoc(panel("second", { b: "2", a: "1" }));
+	store.openDoc(panel("third", { a: "other" }));
+
+	const s = useAppStore.getState();
+	expect(s.tabsByWorkspace.ws1?.map((tab) => tab.id)).toEqual(["ws1:a.ts", "first", "third"]);
+	expect(s.previewTabByWorkspace.ws1).toBe("ws1:a.ts");
+	expect(s.activeTabByWorkspace.ws1).toBe("third");
+	expect(s.layoutIntents.at(-2)).toMatchObject({
+		kind: "open",
+		intent: "keep",
+		tab: { id: "first", params: { b: "2", a: "1" } },
+	});
+	expect(editorSessionId(panel("first", {}))).toBeNull();
 });
 
 test("a keep on an already-open tab releases ITS workspace's slot, never the active one's", () => {

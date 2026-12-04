@@ -3,6 +3,7 @@ import type {
 	AppSurvey,
 	ChatContinuation,
 	ComposerGrowthLimit,
+	ExtensionCatalogEntry,
 	ExtUiRequest,
 	FontChoice,
 	GitDiffScope,
@@ -63,7 +64,10 @@ import {
 	isControlMessage,
 	isLineWidth,
 	isLocalePreference,
+	isProjectsFolder,
+	isPullRequestFilter,
 	isQuestionPanelHeight,
+	isReviewAutoFixRounds,
 	isSettleIdleDays,
 	isSubagentCompletionMessage,
 	isSubagentMaxConcurrent,
@@ -72,6 +76,7 @@ import {
 	type KeybindingOverrides,
 	normalizeFontSettings,
 	normalizeThemePreference,
+	type PullRequestFilter,
 	readToolResponseMessage,
 	sameModel,
 } from "@thinkrail/contracts";
@@ -157,6 +162,8 @@ import {
 	supportsWorkspaceSettling,
 } from "./selectors";
 
+export type ExtensionCatalogRead = ExtensionCatalogEntry[] | "loading" | "failed";
+
 export interface FileTab {
 	kind: "file";
 	id: string;
@@ -182,13 +189,14 @@ export interface FileClipboard {
 	cut?: true;
 }
 
-export type ArtifactsView = "list" | "tree" | "smart";
+export type ArtifactsView = "outputs" | "smart" | "list" | "tree";
+
+export type PanelSectionId = "chats" | "projects";
 
 export interface ArtifactsPreferences {
 	seen: Record<string, number>;
 	showIgnored: boolean;
 	view: ArtifactsView | null;
-	smart: boolean;
 	treeExpanded: Record<string, readonly string[]>;
 }
 export interface ChatTab {
@@ -282,7 +290,17 @@ export interface PlanTab {
 	name: string;
 	sessionId: string;
 }
-export type EditorTab = FileTab | ChatTab | DocTab | DiffTab | ChangesTab | PlanTab;
+export interface ExtensionTab {
+	kind: "extension";
+	id: string;
+	workspaceId: string;
+	name: string;
+	extension: string;
+	panel: string;
+	titleKey: string;
+	params: Readonly<Record<string, string>>;
+}
+export type EditorTab = FileTab | ChatTab | DocTab | DiffTab | ChangesTab | PlanTab | ExtensionTab;
 
 export function chatTabId(workspaceId: string, sessionId: string): string {
 	return tupleKey("chat", workspaceId, sessionId);
@@ -354,6 +372,9 @@ export interface LocalLayoutStatePayload {
 	documentsByWorkspace: Record<string, WorkspaceLayoutDocument>;
 	attentionByWorkspace: Record<string, LayoutAttention>;
 	preferences: LocalLayoutPreferences;
+	panelsToRestore?: readonly LayoutAuxiliaryRegion[];
+	/** Extension tabs' saved views by workspace and tab identity, restored with the layout. */
+	panelViewsByWorkspace?: Record<string, Record<string, unknown>>;
 }
 
 export interface CenterNavigationStamp {
@@ -376,12 +397,15 @@ export interface ComposerFocusRequest {
 	dismissHistory?: true;
 }
 
+export type TabOpenFocus = "content" | "none";
+
 export interface LayoutOpenOptions {
 	targetGroupId?: string;
 	activate?: boolean;
 	navigation?: CenterNavigationStamp | null;
 	countNavigation?: boolean;
 	claimPreview?: boolean;
+	focus?: TabOpenFocus;
 }
 
 export type LayoutIntent =
@@ -396,6 +420,7 @@ export type LayoutIntent =
 			claimPreview?: boolean;
 			navigation?: CenterNavigationStamp | null;
 			countNavigation?: boolean;
+			focus?: TabOpenFocus;
 	  }
 	| { id: string; kind: "close"; workspaceId: string; tabId: string }
 	| {
@@ -428,7 +453,9 @@ export type LayoutIntent =
 	| { id: string; kind: "close-terminal"; workspaceId: string; tabKey: string }
 	| { id: string; kind: "select-terminal"; workspaceId: string; tabKey: string }
 	| { id: string; kind: "toggle-side"; workspaceId: string; side: "left" | "right" }
-	| { id: string; kind: "toggle-bottom"; workspaceId: string };
+	| { id: string; kind: "toggle-bottom"; workspaceId: string }
+	| { id: string; kind: "toggle-all-panels"; workspaceId: string }
+	| { id: string; kind: "hide-all-panels"; workspaceId: string };
 export type LayoutIntentInput = LayoutIntent extends infer Intent
 	? Intent extends { id: string }
 		? Omit<Intent, "id">
@@ -472,13 +499,13 @@ export const RETIRED_SETTINGS_SECTIONS: Readonly<
 };
 
 export const CLIENT_PREFERENCE_DEFAULTS = {
-	artifactsSmart: true,
 	doubleShiftSearch: true,
 	markdownOutlineSide: "right",
+	terminalCopyOnSelect: false,
 } as const satisfies {
-	artifactsSmart: boolean;
 	doubleShiftSearch: boolean;
 	markdownOutlineSide: MarkdownOutlineSide;
+	terminalCopyOnSelect: boolean;
 };
 
 export interface CreationChatHandoff {
@@ -526,6 +553,10 @@ export interface ChatLocationRequest {
 	sessionId: string;
 	messageIndex: number;
 	anchorText: string;
+	/** Reveal this tool call's row; the message is the fallback when the chat does not show it. */
+	toolCallId?: string;
+	/** The message is the nearest shown ancestor of the requested entry; the chat says so. */
+	approximate?: boolean;
 	navigation?: CenterNavigationStamp | null;
 }
 
@@ -1123,6 +1154,7 @@ interface AppState {
 	/** The operations this client started: the one that follows the new chat when the host reports `started`. */
 	initiatedContinuations: Record<string, true>;
 	expandedProjectIds: Record<string, true>;
+	collapsedPanelSections: Record<string, true>;
 	workspaceSettlingSupported: boolean;
 	settledShelfExpanded: Record<string, true>;
 	settledShelfShown: Record<string, number>;
@@ -1141,6 +1173,8 @@ interface AppState {
 	layoutDocumentsByWorkspace: Record<string, WorkspaceLayoutDocument>;
 	layoutAttentionByWorkspace: Record<string, LayoutAttention>;
 	layoutProjectionEpoch: number;
+	/** The panes `view.toggleAllPanels` hid and brings back next; runtime only, never persisted. */
+	panelsToRestore: readonly LayoutAuxiliaryRegion[];
 	layoutIntents: LayoutIntent[];
 	tabsByWorkspace: Record<string, EditorTab[]>;
 	activeTabByWorkspace: Record<string, string | null>;
@@ -1173,6 +1207,7 @@ interface AppState {
 	templatesVersion: number;
 	/** Bumped on `packages.changed`; the Extensions page re-lists installed pi packages when it moves. */
 	packagesVersion: number;
+	extensionCatalog: ExtensionCatalogRead;
 	modelsRefreshing: boolean;
 	modelsFresh: boolean;
 	changesRequest: {
@@ -1195,7 +1230,6 @@ interface AppState {
 	artifactsSeenByWorkspace: Record<string, number>;
 	artifactsShowIgnored: boolean;
 	artifactsView: ArtifactsView | null;
-	artifactsSmart: boolean;
 	artifactsTreeExpandedByWorkspace: Record<string, readonly string[]>;
 	reviewsByWorkspace: Record<string, ReviewSnapshot>;
 	reviewFocusRequest: {
@@ -1231,9 +1265,11 @@ interface AppState {
 	disabledSubagents: string[];
 	subagentMaxConcurrent: number;
 	settleIdleDays: number | null;
+	projectsFolder: string;
 	jbcentralQuotaEnabled: boolean;
 	jbcentralQuotaRefreshSeconds: number;
 	terminalReplayKb: number;
+	terminalCopyOnSelect: boolean;
 	terminalWindowsShell: TerminalWindowsShell;
 	composerGrowthLimit: ComposerGrowthLimit;
 	questionPanelHeight: number;
@@ -1243,6 +1279,7 @@ interface AppState {
 	fileLineWidthBounded: boolean;
 	voiceInputEnabled: boolean;
 	chatMessageOrder: ChatMessageOrder;
+	diffWrapLines: boolean;
 	markdownOutlineVisible: boolean | null;
 	markdownOutlineSide: MarkdownOutlineSide;
 	defaultModel: WireModel | undefined;
@@ -1252,10 +1289,12 @@ interface AppState {
 	favoriteModels: WireModel[];
 	recentModels: WireModel[];
 	reviewAutoFix: boolean;
+	reviewAutoFixRounds: number;
 	agentReviewEnabled: boolean;
 	disabledExtensions: string[];
 	extensionSettings: ExtensionSettingValues;
 	keybindingOverrides: KeybindingOverrides;
+	pullRequestFilters: Record<string, PullRequestFilter>;
 	otherAgentSkills: boolean;
 	disabledPackages: string[];
 	locale: string;
@@ -1292,7 +1331,12 @@ interface AppState {
 	applyHostUpdate: (hostUpdate: HostUpdateNotice) => void;
 	installProjectSnapshot: (projects: Project[], recentProjects: Project[]) => void;
 	applyProjectUpdated: (project: Project) => void;
-	setWorkspaces: (projectId: string, workspaces: Workspace[]) => void;
+	setWorkspaces: (
+		projectId: string,
+		workspaces: Workspace[],
+		options?: { withoutStats?: boolean },
+	) => void;
+	mergeWorkspaceDiffStats: (projectId: string, workspaces: readonly Workspace[]) => void;
 	addWorkspace: (workspace: Workspace) => void;
 	updateWorkspace: (workspace: Workspace) => void;
 	removeWorkspace: (projectId: string, workspaceId: string) => void;
@@ -1306,6 +1350,9 @@ interface AppState {
 	showMoreSettled: (projectId: string, count: number) => void;
 	expandProject: (projectId: string) => void;
 	hydrateExpandedProjects: (projectIds: readonly string[]) => void;
+	togglePanelSection: (section: PanelSectionId) => void;
+	expandPanelSection: (section: PanelSectionId) => void;
+	hydrateCollapsedPanelSections: (sections: readonly PanelSectionId[]) => void;
 	selectMain: () => void;
 	activateWorkspace: (workspace: Pick<Workspace, "id" | "projectId">) => void;
 	activateWorkspaceFromRoute: (
@@ -1337,7 +1384,7 @@ interface AppState {
 		syncLayout?: boolean,
 		options?: LayoutOpenOptions,
 	) => void;
-	openDoc: (tab: DocTab | PlanTab) => void;
+	openDoc: (tab: DocTab | PlanTab | ExtensionTab) => void;
 	closeTab: (
 		id: string,
 		syncLayout?: boolean,
@@ -1443,6 +1490,11 @@ interface AppState {
 	setChangesLayout: (layout: ChangesLayout) => void;
 	diffScopeByWorkspace: Record<string, GitDiffScope>;
 	setDiffScope: (workspaceId: string, scope: GitDiffScope) => void;
+	/** Each extension tab's saved view, keyed by the tab's resource identity. */
+	panelViewStatesByWorkspace: Record<string, Record<string, unknown>>;
+	savePanelViewState: (workspaceId: string, key: string, state: unknown) => void;
+	/** Forgets a closed tab's view, whether or not the tab had a cache. */
+	dropPanelViewState: (workspaceId: string, key: string) => void;
 	noteFsChanged: (payload: WorkspaceFsChangedPayload) => void;
 	turnsByWorkspace: Record<string, TurnChangeSet[]>;
 	setWorkspaceTurns: (
@@ -1566,6 +1618,7 @@ interface AppState {
 	installProviderStatus: (version: number, report: ProviderStatusReport | null) => void;
 	bumpTemplatesVersion: () => void;
 	bumpPackagesVersion: () => void;
+	installExtensionCatalog: (catalog: ExtensionCatalogEntry[] | "failed") => void;
 	beginModelsRefresh: () => number;
 	finishModelsRefresh: (providerVersion: number, result: RefreshedModels | null) => void;
 	dropModelsFreshness: () => void;
@@ -1613,7 +1666,9 @@ interface AppState {
 	openShortcuts: () => void;
 	closeShortcuts: () => void;
 	setDoubleShiftSearch: (enabled: boolean) => void;
+	setTerminalCopyOnSelect: (enabled: boolean) => void;
 	setChatMessageOrder: (order: ChatMessageOrder) => void;
+	setDiffWrapLines: (wrap: boolean) => void;
 	setMarkdownOutlineVisible: (visible: boolean) => void;
 	setMarkdownOutlineSide: (side: MarkdownOutlineSide) => void;
 	applyConfig: (config: AppConfig) => void;
@@ -1633,7 +1688,6 @@ interface AppState {
 	markArtifactsSeen: (workspaceId: string, watermark: number) => void;
 	setArtifactsShowIgnored: (show: boolean) => void;
 	setArtifactsView: (view: ArtifactsView) => void;
-	setArtifactsSmart: (enabled: boolean) => void;
 	setArtifactsTreeExpanded: (
 		workspaceId: string,
 		paths: readonly string[],
@@ -1688,6 +1742,9 @@ function configPatch(config: AppConfig) {
 		settleIdleDays: isSettleIdleDays(config.settleIdleDays)
 			? config.settleIdleDays
 			: DEFAULT_CONFIG.settleIdleDays,
+		projectsFolder: isProjectsFolder(config.projectsFolder)
+			? config.projectsFolder
+			: DEFAULT_CONFIG.projectsFolder,
 		jbcentralQuotaEnabled: config.jbcentralQuotaEnabled ?? DEFAULT_CONFIG.jbcentralQuotaEnabled,
 		jbcentralQuotaRefreshSeconds:
 			config.jbcentralQuotaRefreshSeconds ?? DEFAULT_CONFIG.jbcentralQuotaRefreshSeconds,
@@ -1725,6 +1782,9 @@ function configPatch(config: AppConfig) {
 		favoriteModels: config.favoriteModels ?? DEFAULT_CONFIG.favoriteModels,
 		recentModels: config.recentModels ?? DEFAULT_CONFIG.recentModels,
 		reviewAutoFix: config.reviewAutoFix ?? DEFAULT_CONFIG.reviewAutoFix,
+		reviewAutoFixRounds: isReviewAutoFixRounds(config.reviewAutoFixRounds)
+			? config.reviewAutoFixRounds
+			: DEFAULT_CONFIG.reviewAutoFixRounds,
 		agentReviewEnabled: config.agentReviewEnabled ?? DEFAULT_CONFIG.agentReviewEnabled,
 		disabledExtensions: Array.isArray(config.disabledExtensions)
 			? config.disabledExtensions
@@ -1739,6 +1799,11 @@ function configPatch(config: AppConfig) {
 			!Array.isArray(config.keybindings)
 				? config.keybindings
 				: DEFAULT_CONFIG.keybindings,
+		pullRequestFilters: Object.fromEntries(
+			Object.entries(config.pullRequestFilters ?? {}).filter((entry) =>
+				isPullRequestFilter(entry[1]),
+			),
+		),
 		otherAgentSkills: typeof config.otherAgentSkills === "boolean" ? config.otherAgentSkills : true,
 		disabledPackages: Array.isArray(config.disabledPackages)
 			? config.disabledPackages
@@ -1916,6 +1981,29 @@ function omitKey<T>(record: Record<string, T>, key: string): Record<string, T> {
 	return rest;
 }
 
+function hydratedPanelViews(
+	current: AppState["panelViewStatesByWorkspace"],
+	restored: Record<string, Record<string, unknown>>,
+): AppState["panelViewStatesByWorkspace"] {
+	const next = { ...current };
+	for (const [workspaceId, views] of Object.entries(restored)) {
+		next[workspaceId] = { ...views, ...current[workspaceId] };
+	}
+	return next;
+}
+
+function withoutPanelViewStates(
+	states: AppState["panelViewStatesByWorkspace"],
+	workspaceId: string,
+	drop: (key: string) => boolean,
+): AppState["panelViewStatesByWorkspace"] {
+	const current = states[workspaceId];
+	if (!current) return states;
+	const kept = Object.entries(current).filter(([key]) => !drop(key));
+	if (kept.length === Object.keys(current).length) return states;
+	return { ...states, [workspaceId]: Object.fromEntries(kept) };
+}
+
 function appendLayoutIntent(intents: LayoutIntent[], input: LayoutIntentInput): LayoutIntent[] {
 	return [...intents, { ...input, id: randomId("layout-intent") }];
 }
@@ -1927,6 +2015,7 @@ function layoutOpenIntentFields(options: LayoutOpenOptions) {
 		...(Object.hasOwn(options, "navigation") ? { navigation: options.navigation } : {}),
 		...(options.countNavigation !== undefined ? { countNavigation: options.countNavigation } : {}),
 		...(options.claimPreview ? { claimPreview: true } : {}),
+		...(options.focus ? { focus: options.focus } : {}),
 	};
 }
 
@@ -2559,6 +2648,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	chatContinuations: {},
 	initiatedContinuations: {},
 	expandedProjectIds: nullProto<Record<string, true>>(),
+	collapsedPanelSections: nullProto<Record<string, true>>(),
 	workspaceSettlingSupported: false,
 	settledShelfExpanded: nullProto<Record<string, true>>(),
 	settledShelfShown: nullProto<Record<string, number>>(),
@@ -2576,6 +2666,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	layoutDocumentsByWorkspace: {},
 	layoutAttentionByWorkspace: {},
 	layoutProjectionEpoch: 0,
+	panelsToRestore: [],
 	layoutIntents: [],
 	tabsByWorkspace: {},
 	activeTabByWorkspace: {},
@@ -2607,6 +2698,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	providerStatus: { version: -1, report: null, failed: false },
 	templatesVersion: 0,
 	packagesVersion: 0,
+	extensionCatalog: "loading",
 	modelsRefreshing: false,
 	modelsFresh: false,
 	changesRequest: null,
@@ -2617,7 +2709,6 @@ export const useAppStore = create<AppState>((set, get) => ({
 	artifactsSeenByWorkspace: {},
 	artifactsShowIgnored: true,
 	artifactsView: null,
-	artifactsSmart: CLIENT_PREFERENCE_DEFAULTS.artifactsSmart,
 	artifactsTreeExpandedByWorkspace: {},
 	reviewsByWorkspace: {},
 	reviewFocusRequest: null,
@@ -2627,6 +2718,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	filesTreeByWorkspace: {},
 	changesLayout: "stacked",
 	diffScopeByWorkspace: {},
+	panelViewStatesByWorkspace: {},
 	chatLocationRequest: null,
 	historyOpenRequest: null,
 	fsChangesByWorkspace: {},
@@ -2657,9 +2749,11 @@ export const useAppStore = create<AppState>((set, get) => ({
 	disabledSubagents: DEFAULT_CONFIG.disabledSubagents,
 	subagentMaxConcurrent: DEFAULT_CONFIG.subagentMaxConcurrent,
 	settleIdleDays: DEFAULT_CONFIG.settleIdleDays,
+	projectsFolder: DEFAULT_CONFIG.projectsFolder,
 	jbcentralQuotaEnabled: DEFAULT_CONFIG.jbcentralQuotaEnabled,
 	jbcentralQuotaRefreshSeconds: DEFAULT_CONFIG.jbcentralQuotaRefreshSeconds,
 	terminalReplayKb: DEFAULT_CONFIG.terminalReplayKb,
+	terminalCopyOnSelect: CLIENT_PREFERENCE_DEFAULTS.terminalCopyOnSelect,
 	terminalWindowsShell: DEFAULT_CONFIG.terminalWindowsShell,
 	composerGrowthLimit: DEFAULT_CONFIG.composerGrowthLimit,
 	questionPanelHeight: DEFAULT_CONFIG.questionPanelHeight,
@@ -2669,6 +2763,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	fileLineWidthBounded: DEFAULT_CONFIG.fileLineWidthBounded,
 	voiceInputEnabled: DEFAULT_CONFIG.voiceInputEnabled,
 	chatMessageOrder: "oldest-first",
+	diffWrapLines: false,
 	markdownOutlineVisible: null,
 	markdownOutlineSide: CLIENT_PREFERENCE_DEFAULTS.markdownOutlineSide,
 	customLayoutPresets: DEFAULT_CONFIG.customLayoutPresets,
@@ -2679,10 +2774,12 @@ export const useAppStore = create<AppState>((set, get) => ({
 	favoriteModels: DEFAULT_CONFIG.favoriteModels,
 	recentModels: DEFAULT_CONFIG.recentModels,
 	reviewAutoFix: DEFAULT_CONFIG.reviewAutoFix,
+	reviewAutoFixRounds: DEFAULT_CONFIG.reviewAutoFixRounds,
 	agentReviewEnabled: DEFAULT_CONFIG.agentReviewEnabled,
 	disabledExtensions: DEFAULT_CONFIG.disabledExtensions,
 	extensionSettings: DEFAULT_CONFIG.extensionSettings,
 	keybindingOverrides: DEFAULT_CONFIG.keybindings,
+	pullRequestFilters: DEFAULT_CONFIG.pullRequestFilters,
 	otherAgentSkills: DEFAULT_CONFIG.otherAgentSkills,
 	disabledPackages: DEFAULT_CONFIG.disabledPackages,
 	locale: DEFAULT_CONFIG.locale,
@@ -2901,6 +2998,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 				...pruneExpandedProjects(state, openProjects),
 				welcomeGeneration: state.welcomeGeneration + 1,
 				providerStatusVersion: state.providerStatusVersion + 1,
+				...(state.welcomeProtocolVersion === protocolVersion
+					? {}
+					: { extensionCatalog: "loading" as const }),
 			};
 		}),
 	applyHostUpdate: (hostUpdate) => set({ hostUpdate }),
@@ -2927,13 +3027,41 @@ export const useAppStore = create<AppState>((set, get) => ({
 				...pruneExpandedProjects(state, projects),
 			};
 		}),
-	setWorkspaces: (projectId, workspaces) =>
-		set((s) => ({
-			workspaces: {
-				...s.workspaces,
-				[projectId]: workspaces.filter((workspace) => !s.removedWorkspaceIds[workspace.id]),
-			},
-		})),
+	setWorkspaces: (projectId, workspaces, options) =>
+		set((s) => {
+			const held = new Map(s.workspaces[projectId]?.map((workspace) => [workspace.id, workspace]));
+			const listed = workspaces.filter((workspace) => !s.removedWorkspaceIds[workspace.id]);
+			return {
+				workspaces: {
+					...s.workspaces,
+					[projectId]: options?.withoutStats
+						? listed.map((workspace) => {
+								const diffStats = held.get(workspace.id)?.diffStats;
+								return diffStats ? { ...workspace, diffStats } : workspace;
+							})
+						: listed,
+				},
+			};
+		}),
+	mergeWorkspaceDiffStats: (projectId, workspaces) =>
+		set((s) => {
+			const list = s.workspaces[projectId];
+			if (!list) return {};
+			const replied = new Map(workspaces.map((workspace) => [workspace.id, workspace.diffStats]));
+			if (!list.some((workspace) => replied.has(workspace.id))) return {};
+			return {
+				workspaces: {
+					...s.workspaces,
+					[projectId]: list.map((workspace) => {
+						if (!replied.has(workspace.id)) return workspace;
+						const diffStats = replied.get(workspace.id);
+						if (diffStats) return { ...workspace, diffStats };
+						const { diffStats: _omitted, ...rest } = workspace;
+						return rest;
+					}),
+				},
+			};
+		}),
 	addWorkspace: (workspace) =>
 		set((s) => {
 			if (s.removedWorkspaceIds[workspace.id]) return {};
@@ -3015,6 +3143,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 					workspaceId,
 				),
 				diffScopeByWorkspace: omitKey(state.diffScopeByWorkspace, workspaceId),
+				panelViewStatesByWorkspace: omitKey(state.panelViewStatesByWorkspace, workspaceId),
 				filesTreeByWorkspace: omitKey(state.filesTreeByWorkspace, workspaceId),
 				fileClipboard:
 					state.fileClipboard?.workspaceId === workspaceId ? null : state.fileClipboard,
@@ -3052,7 +3181,12 @@ export const useAppStore = create<AppState>((set, get) => ({
 			activeWorkspaceId: null,
 			activeCreationId: null,
 			...(opts?.reveal
-				? { expandedProjectIds: withExpandedProject(state.expandedProjectIds, selectedProjectId) }
+				? {
+						expandedProjectIds: withExpandedProject(state.expandedProjectIds, selectedProjectId),
+						collapsedPanelSections: state.collapsedPanelSections.projects
+							? omitKey(state.collapsedPanelSections, "projects")
+							: state.collapsedPanelSections,
+					}
 				: {}),
 		})),
 	toggleProjectExpanded: (projectId) =>
@@ -3085,6 +3219,24 @@ export const useAppStore = create<AppState>((set, get) => ({
 	hydrateExpandedProjects: (projectIds) =>
 		set(() => ({
 			expandedProjectIds: Object.fromEntries(projectIds.map((id) => [id, true as const])),
+		})),
+	togglePanelSection: (section) =>
+		set((state) => ({
+			collapsedPanelSections: state.collapsedPanelSections[section]
+				? omitKey(state.collapsedPanelSections, section)
+				: { ...state.collapsedPanelSections, [section]: true as const },
+		})),
+	expandPanelSection: (section) =>
+		set((state) =>
+			state.collapsedPanelSections[section]
+				? { collapsedPanelSections: omitKey(state.collapsedPanelSections, section) }
+				: {},
+		),
+	hydrateCollapsedPanelSections: (sections) =>
+		set(() => ({
+			collapsedPanelSections: Object.fromEntries(
+				sections.map((section) => [section, true as const]),
+			),
 		})),
 	selectMain: () =>
 		set({
@@ -3157,6 +3309,14 @@ export const useAppStore = create<AppState>((set, get) => ({
 						layoutAttentionByWorkspace: payload.attentionByWorkspace,
 						localLayoutPreferences: payload.preferences,
 						layoutStateReady: true,
+						...(payload.panelViewsByWorkspace
+							? {
+									panelViewStatesByWorkspace: hydratedPanelViews(
+										state.panelViewStatesByWorkspace,
+										payload.panelViewsByWorkspace,
+									),
+								}
+							: {}),
 					},
 		);
 	},
@@ -3168,6 +3328,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 			layoutAttentionByWorkspace: payload.attentionByWorkspace,
 			localLayoutPreferences: payload.preferences,
 			layoutProjectionEpoch: state.layoutProjectionEpoch + (invalidateProjection ? 1 : 0),
+			panelsToRestore: payload.panelsToRestore ?? state.panelsToRestore,
 		}));
 	},
 	setLocalLayoutPreferences: (preferences) => set({ localLayoutPreferences: preferences }),
@@ -3367,9 +3528,20 @@ export const useAppStore = create<AppState>((set, get) => ({
 		set((s) => {
 			const wsId = workspaceId ?? s.activeWorkspaceId;
 			if (!wsId || s.removedWorkspaceIds[wsId]) return {};
+			const closed = (s.tabsByWorkspace[wsId] ?? []).find((t) => t.id === id);
 			const tabs = (s.tabsByWorkspace[wsId] ?? []).filter((t) => t.id !== id);
 			const wasActive = s.activeTabByWorkspace[wsId] === id;
+			const viewKey = closed?.kind === "extension" ? editorResourceIdentity(closed) : null;
 			return {
+				...(viewKey !== null
+					? {
+							panelViewStatesByWorkspace: withoutPanelViewStates(
+								s.panelViewStatesByWorkspace,
+								wsId,
+								(key) => key === viewKey,
+							),
+						}
+					: {}),
 				...(syncLayout
 					? {
 							layoutIntents: appendLayoutIntent(s.layoutIntents, {
@@ -3654,6 +3826,30 @@ export const useAppStore = create<AppState>((set, get) => ({
 				? {}
 				: { diffScopeByWorkspace: { ...s.diffScopeByWorkspace, [workspaceId]: scope } },
 		),
+	savePanelViewState: (workspaceId, key, state) =>
+		set((s) => {
+			if (s.removedWorkspaceIds[workspaceId]) return {};
+			if (selectLayoutIdentityPlacement(s, workspaceId, key) === null) return {};
+			const current = s.panelViewStatesByWorkspace[workspaceId] ?? {};
+			if (state === undefined && current[key] === undefined) return {};
+			return {
+				panelViewStatesByWorkspace: {
+					...s.panelViewStatesByWorkspace,
+					[workspaceId]: state === undefined ? omitKey(current, key) : { ...current, [key]: state },
+				},
+			};
+		}),
+	dropPanelViewState: (workspaceId, key) =>
+		set((s) => {
+			const panelViewStatesByWorkspace = withoutPanelViewStates(
+				s.panelViewStatesByWorkspace,
+				workspaceId,
+				(candidate) => candidate === key,
+			);
+			return panelViewStatesByWorkspace === s.panelViewStatesByWorkspace
+				? {}
+				: { panelViewStatesByWorkspace };
+		}),
 	setWorkspaceTurns: (workspaceId, turns, baseline, connectionGeneration) =>
 		set((s) => {
 			if (s.removedWorkspaceIds[workspaceId] || !isConnectedGeneration(s, connectionGeneration)) {
@@ -4765,6 +4961,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 		),
 	bumpTemplatesVersion: () => set((s) => ({ templatesVersion: s.templatesVersion + 1 })),
 	bumpPackagesVersion: () => set((s) => ({ packagesVersion: s.packagesVersion + 1 })),
+	installExtensionCatalog: (extensionCatalog) => set({ extensionCatalog }),
 	beginModelsRefresh: () => {
 		const providerVersion = get().providerVersion;
 		set({ modelsRefreshing: true });
@@ -4935,8 +5132,13 @@ export const useAppStore = create<AppState>((set, get) => ({
 	closeSurveyWindow: () => set({ surveyWindowOpen: false }),
 	setInAppSurvey: (survey) => set({ inAppSurvey: survey }),
 	setChatMessageOrder: (chatMessageOrder) => set({ chatMessageOrder }),
+	setDiffWrapLines: (diffWrapLines) => set({ diffWrapLines }),
 	setMarkdownOutlineVisible: (markdownOutlineVisible) => set({ markdownOutlineVisible }),
 	setMarkdownOutlineSide: (markdownOutlineSide) => set({ markdownOutlineSide }),
+	setTerminalCopyOnSelect: (terminalCopyOnSelect) =>
+		set((state) =>
+			state.terminalCopyOnSelect === terminalCopyOnSelect ? state : { terminalCopyOnSelect },
+		),
 	applyConfig: (config) => set(configPatch(config)),
 	requestToolView: (workspaceId, tool) =>
 		set((state) =>
@@ -5101,7 +5303,6 @@ export const useAppStore = create<AppState>((set, get) => ({
 		),
 	setArtifactsShowIgnored: (artifactsShowIgnored) => set({ artifactsShowIgnored }),
 	setArtifactsView: (artifactsView) => set({ artifactsView }),
-	setArtifactsSmart: (artifactsSmart) => set({ artifactsSmart }),
 	setArtifactsTreeExpanded: (workspaceId, paths, expanded) =>
 		set((s) => {
 			if (s.removedWorkspaceIds[workspaceId]) return {};
@@ -5127,12 +5328,11 @@ export const useAppStore = create<AppState>((set, get) => ({
 					}
 				: {},
 		),
-	hydrateArtifactsPreferences: ({ seen, showIgnored, view, smart, treeExpanded }) =>
+	hydrateArtifactsPreferences: ({ seen, showIgnored, view, treeExpanded }) =>
 		set((s) => ({
 			artifactsSeenByWorkspace: { ...seen, ...s.artifactsSeenByWorkspace },
 			artifactsShowIgnored: showIgnored,
 			artifactsView: view,
-			artifactsSmart: smart,
 			artifactsTreeExpandedByWorkspace: {
 				...treeExpanded,
 				...s.artifactsTreeExpandedByWorkspace,

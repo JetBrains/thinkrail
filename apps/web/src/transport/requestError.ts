@@ -14,7 +14,7 @@ export function wsErrorCode(err: unknown): WsErrorCode | undefined {
 	return err instanceof RequestError ? err.code : undefined;
 }
 
-/** The host did not answer within the request's `timeoutMs`; the request may still complete there. */
+/** The host did not answer within the request's `timeoutMs`; a sent request may still complete there. */
 export class RequestTimeoutError extends Error {
 	constructor(message: string) {
 		super(message);

@@ -36,7 +36,7 @@ One barrel, `@thinkrail/resource-renderers` (`src/index.ts`):
   `diffRendererCapabilities` returns, from a path alone (before content loads), the capabilities of the
   diff renderer it would resolve to — inferring the text/binary split from the path's MIME so known image
   and PDF paths resolve to their layout-less renderers; MIME inference itself stays module-internal. A pane
-  uses it to hide scope-wide layout and whitespace controls no file can use;
+  uses it to hide scope-wide layout, whitespace and line-wrap controls no file can use;
 - the host seam — `ResourceHostProvider`, `ResourcePreferencesProvider`, `ResourceEnvironmentProvider`,
   `ResourceScopeProvider`, `useOptionalResourceHost`, `useResourceScope` and the `ResourceHost`,
   `ResourcePreferences`, `ResourceScope`, `ResourceFileReviewProps`, `ResourceReviewSendProps`,
@@ -75,6 +75,11 @@ One barrel, `@thinkrail/resource-renderers` (`src/index.ts`):
   stop; nothing without a host and a workspace scope. It is the one
   framed preview of visualize's file card and the questionnaire's previews ([[module-ext-visualize]],
   [[module-ext-ask-user-question]]) — lifted from visualize when the second consumer arrived;
+- **`outputFileLabel(path)`** (`OutputFileLabel`: `{ name, type }`) and **`outputFileIcon(path)`** — how a
+  published file reads in a list: a known type (MD, HTML, PDF, SVG, the common images, CSV, JSON) drops
+  its extension, reads `_` as a space and names its type; anything else keeps its whole name and has no
+  type (the caller shows "File", `resources.outputFile.type`). Here because both the Artifacts Outputs
+  rows and the outputs extension's chat cards ([[module-ext-outputs]]) draw it;
 - **`ResourceReveal`** and **`SOURCE_RENDERER_ID`** (`thinkrail/code`) — the open-at-a-line contract: a
   text view that receives `ResourceViewProps.reveal` (`{ line, column?, length?, tick }`) scrolls that line
   into view and marks it (the Pierre file view through its virtualizer's `revealLine`, retried over a few
@@ -99,15 +104,20 @@ One barrel, `@thinkrail/resource-renderers` (`src/index.ts`):
   - **`usePreloadResourceView()`** — a stable `(resource) => void` that resolves the view renderer for the
     environment's phone class, loads its implementation and runs the module's optional `warm`; it needs both
     providers;
-  - the lazy `RendererView` mount and **`GuardedRendererDiff`**, the one diff mount: the expensive-diff notice
+  - the lazy `RendererView` mount (its `focusHome` makes the view its tab's focus home, *Reading keys*)
+    and **`GuardedRendererDiff`**, the one diff mount: the expensive-diff notice
     (`diff-too-large` / **Show diff anyway**, per mount, with a caller action slot) until opted in, then the
     lazy diff renderer, virtualized above `VIRTUALIZED_DIFF_LINES` of the caller's `lineCount`
     (`surfaceLineCount`);
   - **`RendererToggles`** — the renderer candidate segments, plus Split/Inline when the caller passes a diff
     `layout`, the renderer supports layout and the viewport is not phone-class (one rule, so a phone never
     shows a layout the diff refuses and a single-file view never shows diff layout);
+  - **`DiffWrapToggle`** — the shared, labelled **Wrap lines** pressed-state button for source-diff
+    toolbars; it reads and updates the client reading preference through `ResourcePreferencesProvider`;
   - `UnplacedReviewStrip`, `ReviewThreadCard`, `ReviewDraftContext`/`ReviewDraftPersistence`,
     `createAskAgentRequest`, and `focusReviewCard` (a card's keyboard landing, for the app's own reveals);
+- **`FRAME_INPUT_EVENT`** and **`FrameInputDetail`** — the event an interactive HTML frame dispatches for
+  its document's trusted wheel and scroll-key input (*Input provenance for the embedding page*);
 - **`REVIEW_SURFACE_COMMANDS`** and **`REVIEW_SURFACE_SCOPE`** (`review.surface`) — the review surfaces'
   rebindable local keys (*Keyboard review surfaces*), which the app adds to its resolved local key sets;
 - `useScrollViewState` — the one scroll view-state hook (restores a saved offset once the content is tall
@@ -159,7 +169,17 @@ link and image in open previews and notebook cells. The reader's line-width pref
 (`fileLineWidth` / `fileLineWidthBounded`) arrives separately through `ResourcePreferencesProvider`;
 `MonacoEditor` reads those fields. The Markdown preview reads the outline's `markdownOutlineVisible`
 (`null` until the reader chooses) / `setMarkdownOutlineVisible` and `markdownOutlineSide` from the same
-value; the host persists them. A preference object identity change re-renders both consumers. The phone class arrives the same way
+value; the host persists them. Source diffs and `DiffWrapToggle` read `diffWrapLines` /
+`setDiffWrapLines` from that value: false by default, remembered by the host client, independent of ordinary
+file line-width settings. Toggling it keeps the reader's place: a non-virtualized source diff remembers its
+first visible line (by Pierre's `data-line-index`, searched in every code column and kept with its column, so
+an insertion in Split anchors on its own row rather than the next left-side context) while its scroll owner
+scrolls — the diff itself when it scrolls, else the nearest scrolling ancestor such as the stacked review's
+list, where only the section crossing the list's top edge anchors — and scrolls that line back to the same
+offset once the new layout has settled. It waits until the diff's height has held for two frames (a
+virtualized list measures the grown item asynchronously, and a scroll written before that is clamped to the
+stale height) and corrects for up to 30 frames until the line holds still, stopping at the first wheel,
+touch, pointer or key on the owner; a virtualized diff relies on Pierre's own scroll fix. A preference object identity change re-renders the consumers. The phone class arrives the same way
 through `ResourceEnvironmentProvider` (the registry's `ResourceEnvironment`, `{ mobile }`); only
 `ResourcePreview` reads it — panes resolve with their own viewport reading — so a viewport flip re-renders
 only the previews that must re-resolve their renderer. A subtree that belongs to one workspace and chat
@@ -271,7 +291,8 @@ and diff panes. Selection is metadata-driven: matching renderers are filtered by
 ranked, and followed by the required text or byte fallback. MIME matching uses the same extension-derived
 fallback as resource description when host MIME metadata is absent. The resulting ordered list is both
 dispatch policy and the pane's view-toggle grammar. Renderer capabilities also state whether the selected
-surface supports copying its modified source, split/unified layout, and ignore-whitespace recomputation; the
+surface supports copying its modified source, split/unified layout, ignore-whitespace recomputation, and
+optional `lineWrap` for source-diff wrapping; the
 pane exposes only those applicable controls. `preload` marks a view worth loading before its first mount
 (only the code view sets it). `boundedDiff: "always"` marks a diff renderer that manages its
 own viewport (virtualized table, paged PDF, sandboxed HTML frame) and therefore needs a bounded height;
@@ -354,7 +375,7 @@ recompute on every restart.
 ## Bundled renderers
 
 Bundled candidates are registered once by `registerBundledResourceRenderers()`: `thinkrail/code` renders
-every source diff with Pierre `FileDiff` and supports copy, layout, and whitespace controls;
+every source diff with Pierre `FileDiff` and supports copy, layout, whitespace, and line-wrap controls;
 `thinkrail/markdown` supplies `RenderedDiff`, and `thinkrail/binary` reports both sides' byte sizes. Rich
 renderers omit those controls, except CSV, JSON, and notebook diffs support modified-source copy.
 `thinkrail/lfs` claims the host's `application/vnd.git-lfs` text (a file that *is* a Git LFS pointer,
@@ -456,7 +477,9 @@ contain semicolons never reclassifies a comma file, while a locale export of `id
 and not one column; `.tsv` is always tab. A diff samples the modified side first and falls back to the
 original, so both sides parse with one delimiter. The view keeps the header fixed and virtualizes data rows with
 `react-virtuoso`. A selected cell or shift-extended rectangle emits the selected rows' raw-file
-`lineRange` plus `structural { scheme: "table-cell", ref: "<row>:<column>" }`, with header row zero; a
+`lineRange` plus `structural { scheme: "table-cell", ref: "<row>:<column>" }`, with header row zero.
+The selected source range is accumulated without a function argument per row, so a selection spanning
+hundreds of thousands of virtualized rows stays reviewable within the browser's argument limit; a
 missing cell, or a coordinate whose row no longer intersects the host-reanchored line range, is omitted
 from actual placement rather than guessed. The unified diff aligns complete raw-row keys with
 `diffArrays`, pairs equal-length remove/add runs as changed rows, and highlights only differing cells;
@@ -616,6 +639,13 @@ reach it over WebSocket would control the agent, so the property that matters is
   any page the user visits (Decision 7), no more (Chromium sends the request but refuses the document).
   WebKit also opens a bare TCP connection for a `preconnect` hint a script adds (no request); resource hints
   can leak a hostname through DNS.
+- **Input provenance for the embedding page.** The bridge posts `input` with a signed `deltaY` for every
+  trusted wheel and scroll key (arrows, Page, Home/End, Space outside editable controls). The frame accepts
+  it only from its own window with the document's token, as above, and re-dispatches it on the `<iframe>`
+  as the bubbling `FRAME_INPUT_EVENT` (`thinkrail:frame-input`, `FrameInputDetail`, exported). A page cannot
+  see input that lands in a frame, so the chat uses this to attribute a scroll the browser chains out of the
+  frame to the reader ([[submodule-web-chat]]). Synthetic events from mockup scripts are not trusted and
+  are never reported.
 - **Scroll sync without same-origin.** The bridge posts its offset on scroll and applies a posted `scrollTo`
   instantly, answering with the applied (possibly clamped) offset; the link's message endpoint accepts
   messages only from that frame's window and only finite numbers, writes optimistically so a pending answer
@@ -650,6 +680,14 @@ present side's hash, so a remount — a Stacked/One-file switch, or a section sc
 highlighted on its first frame instead of plain text followed by a colour pop. The phone code-file implementation is Pierre `File` with the same theme and
 review grammar; desktop files alone load Monaco.
 
+**Source-diff line wrapping is a client reading preference.** With `diffWrapLines` on, `PierreDiff`
+passes Pierre's native `overflow: "wrap"` option; otherwise it keeps `"scroll"`. Both split and unified
+layouts, including virtualized diffs and before/after previews, follow the same preference. Changing it
+updates the existing renderer in place, without reparsing the diff, replacing the scroll owner, or changing
+review anchors and source line numbers. Ordinary file views and rich-format diffs keep their own layouts.
+Non-compact before/after preview toolbars show **Wrap lines** only when their renderer advertises `lineWrap`;
+a single-file preview never shows it.
+
 **Without WebAssembly the Pierre surfaces show plain text.** `@pierre/highlights` is WebAssembly only,
 and Pierre paints nothing — not even its own plain-text pass — until a main-thread highlighter loads; it
 has no highlighter-free mode, and Shiki stays out of the build. `PierreProvider` therefore reports
@@ -660,6 +698,9 @@ or once `preloadHighlighter` for the `thinkrail` theme rejects, which latches fo
 same scroller. Review annotations, line selection, the line cursor and hunk toolbars need Pierre's rows
 and are absent in this mode. Each run of one kind is one text node rather than an element per line, so a 100k-line file
 stays a handful of nodes without a virtualizer, which the mirrored `PierreScroller` would have to feed.
+A wrapped source diff still uses one text node per run: it places each source line's `-`/`+` marker in that
+text before applying pre-wrapping and arbitrary-token breaking, so continuation rows cannot drift against a
+separate marker column. Unwrapped diffs and ordinary files retain their existing separate markers and text.
 
 **Pierre surfaces are virtualized.** Unvirtualized Pierre puts every line in the DOM (≈400k nodes for a
 100k-line file), which WebKit — the desktop shell's engine — cannot style or lay out, hanging the app.
@@ -734,7 +775,11 @@ until the main thread moves the content in the same frame it renders the window 
 never blanks. Pierre corrects the scroll position inside its rAF pass and `useScrollViewState`
 restores it from a ResizeObserver, both after that frame's scroll event, so the scroller's own
 `scrollTo` and `scrollTop` re-sync the transform synchronously; otherwise Pierre would measure rows
-against a stale offset. Natural-height stacked sections run the same structure without scrolling:
+against a stale offset. The scroller hands Pierre's virtualizer the content element to watch for size
+changes. Left to itself the virtualizer watches the scroller's first child, which is the cursor proxy
+once a diff takes review, so it kept the scroll height of a first render that came before the
+highlighter loaded and clamped every later scroll to the top: a large diff scrolled at once stayed
+blank below its first window. Natural-height stacked sections run the same structure without scrolling:
 the viewport's height is read back from the scroller after the sizer is set, so it never feeds the
 content's own height.
 
@@ -968,8 +1013,11 @@ Enter, the arrows, Shift+arrows, Home/End, PgUp/PgDn, Tab and Esc stay locked. M
   an input handler (the WebKit crash guard). In split view the host carries `review-cursor-<side>` and the
   static `unsafeCSS` cancels the selection paint on the other column — Pierre otherwise paints both columns
   of a selected row, and h/l would change nothing visible. A line moves into view with the
-  virtualizer's `revealLine(line, side, "nearest")` when virtualized, else by adjusting the nearest
-  scrolling ancestor directly (a row inside the mirrored scroller's transform would
+  virtualizer's `revealLine(line, side, "nearest")` when virtualized — which keeps the rendered row's own
+  height in view (Pierre's line position includes the annotation row beneath it, so a tall card would push the
+  line out) and never scrolls past the row's start — else by adjusting the nearest
+  scrolling ancestor directly, under the same rule: a row or card taller than the pane is aligned by its start,
+  not its end (a row inside the mirrored scroller's transform would
   confuse `scrollIntoView`). The gutter `+` is `tabIndex=-1`: Enter does its job.
 - **Focus return.** `ReviewComposer` takes Shift+Mod+Enter as Send now (Mod+Enter Save draft, Esc cancel,
   unchanged) and, when it closes with focus still inside it or lost, calls `onReturnFocus` — the diff
@@ -999,3 +1047,69 @@ Enter, the arrows, Shift+arrows, Home/End, PgUp/PgDn, Tab and Esc stay locked. M
 - **Monaco** Shift+Mod+M with an empty selection comments the caret line (`commentLines`): a second,
   keybinding-only action holds `!editorHasSelection`, so the context menu still offers commenting only on
   a selection.
+
+## Reading keys
+
+A file a reader opens in a tab reads from the keyboard (user, 2026-11-20). `RendererView`'s `focusHome`
+(only the app's file tab sets it) puts `ResourceEnvironment.focusHome` under the view; there, and only
+there, the views' scrollers become reading surfaces — embedded previews (chat cards, the palette, the
+questionnaire) keep their Tab order and never compete for a region's landing.
+
+- **One handler** (`support/readingSurface.ts`): `useReadingSurface({ label, sideways, toEdge })` returns
+  `role="document"`, its `aria-label`, `tabIndex=0`, `data-focus-default`, `data-key-scope="reader"` and a
+  key handler that acts only on the surface itself (an inner control keeps its keys) through
+  `@thinkrail/ui/reading` ([[module-ui]]): `readingCommand` (↑/↓ and the j/k twins a line of
+  `READING_LINE` 40 px, Space/PgDn and Shift+Space/PgUp a page of `readingPage` — the viewport less a
+  line — g/Home and Shift+G/End the ends, ←/→ and h/l sideways where `sideways`) applied by
+  `scrollReading`. Letters are the shared, rebindable twins (`arrows.*`, `reading.top`/`reading.bottom`)
+  matched through `useReaderKeys()` in scope `reader`, which the app resolves (it includes `arrows` and
+  `reading`, [[submodule-web-keybindings]]). The ring is `focus-visible:focus-ring-inset`. Used by JSON,
+  notebook, PDF (the pages scroller), CSV (on `TableVirtuoso`'s own scroller, which forwards the props, with
+  `sideways`) and the Markdown preview without review. A virtualized view passes `toEdge` for g/G: one
+  jump to `scrollHeight` uses the size estimate and stops short of rows taller than it, so CSV calls
+  `scrollToIndex` on its first row (start) or last row, which Virtuoso retries as it measures rows. The
+  last row aligns to the end plus a line, which the scroller clamps to its true bottom (Virtuoso's sum of
+  sub-pixel row heights lands a pixel or two above it).
+- **Markdown with review** keeps its block cursor proxy as the Tab stop (`CursorProxy`'s `focusDefault`
+  under a focus home) inside a `reader`-scoped scroller. Plain ↑/↓/j/k scroll before they step, as in the
+  chat transcript: a block taller than the rest of the view scrolls a line at a time until its far edge
+  shows (`scrollBeforeStep`), then the cursor moves to the next block, revealed minimally
+  (`stepRevealDelta`); a cursor block wholly off screen re-anchors to the first or last visible one. Page
+  keys scroll and keep the cursor while its block shows, else move it to the first visible block; g/G and
+  Home/End scroll to the ends with the cursor on the first or last block. Shift extends, Enter and
+  Shift+Mod+M comment and Esc clears a range exactly as before (*Keyboard review surfaces*).
+  A block's extent for all of this — the scroll, "shows", the reveal of a stepped-to or extended-to
+  block and the first visible block a fresh focus takes — is its own: `blockSpan`, i.e.
+  `ownReadingSpan` ([[module-ui]]), ends a parent at its first nested stop. A parent bullet's box holds
+  its whole sub-list, so measuring the box read the sub-list twice: j scrolled through it on the parent,
+  then stepped back up to its first child. Key precedence (`readingCursorKey` in
+  `support/cursorKeys.ts`): Enter, `review.surface.comment` and Esc keep the review actions first; an
+  exact `reader` match reads next; a shifted twin extends only when no reader key matches exactly. So
+  `reading.bottom` rebound to Shift+J goes to the end instead of extending (the rebind has no conflict,
+  because Shift-extension is a fallback, not a binding). The transcript and the other reading surfaces
+  have no Shift fallback, so an exact match already wins there.
+- **Read-only Monaco** (`MonacoEditor`, `readCode`): while the editor is read-only and its text has
+  focus (`hasTextFocus`, so the find widget and a focused hover keep every key), ↑/↓ and j/k scroll the
+  view one code line and move the caret with it (the caret moves first, then the scroll is set: Monaco's
+  cursor reveal would undo an earlier scroll). A caret off the completely visible rows (a wheel scrolled
+  away from it) first re-anchors to the start of the first of them going down, the last going up
+  (`support/codeReading.ts` `readingAnchor`, then `cursorMove` to the row's start), so the step and
+  Shift+Mod+M stay on the text in view. The check compares line and column against
+  `getVisibleRanges()`, so a caret on the scrolled-away rows of a long wrapped line is off too; a range
+  ending at a wrap column ends before it (that column starts the next, hidden row). Space/Shift+Space
+  scroll the view a `readingPage` from where it is (clamped to the file's ends), not from the caret:
+  Monaco's `cursorPageDown`/`Up` move the caret a page and only reveal it, so a wheel-scrolled view jumped
+  back to it. As in the Markdown preview, the caret stays while it shows, else moves to the start of the
+  first completely visible row (`readingAnchor` going down); the scroll is set again after that, since the
+  caret's reveal keeps sticky-scroll context lines above it. g/G and Home/End go to the file's ends
+  (`cursorTop`/`Bottom`), h/l move the caret like ←/→; PgUp/PgDn and ←/→ stay Monaco's. The press is
+  consumed before Monaco types it, so no "Cannot edit" message. The container carries `data-key-scope="reader"` and, while the read-only text
+  has focus, `data-text-entry="false"`: the app's text-entry rule then lets plain keys through (hint
+  mode's `F`), and its Esc ladder takes Esc back to the Files tree ([[submodule-web-shell]]). An editable
+  editor keeps typing every letter.
+- **HTML, images, SVG and LFS/binary cards** have no reading surface and no `data-focus-default`, so
+  a keyboard open lands on the tab button and F6 on the region's usual target. An HTML frame must never be
+  a landing: once focused it owns every key, and F6, Esc, Mod+Shift+E and the global chords die inside it
+  (the desktop has no native F6 either). Nor can a focusable wrapper read it: the single view's
+  `sandbox=""` frame has an opaque origin and no scroll bridge, so the host cannot scroll it.
+  The frame keeps its natural Tab stop (or `frameFocus`'s) and scrolls natively once entered.

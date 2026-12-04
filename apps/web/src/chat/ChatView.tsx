@@ -7,6 +7,7 @@ import {
 	sameModel,
 	type TemplateInfo,
 	type ThinkingLevel,
+	withAttachedFiles,
 } from "@thinkrail/contracts";
 import { t as translate, useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
@@ -29,12 +30,21 @@ import {
 } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useNow } from "@/components/useNow";
-import { type ParsedTemplate, templateToSlashCommand, useTemplateCommandPicker } from "@/prompt";
+import type { ChatAction } from "@/lib";
+import {
+	type ParsedTemplate,
+	slashArgument,
+	templateToSlashCommand,
+	useTemplateCommandPicker,
+} from "@/prompt";
 import {
 	EMPTY_RUNTIME,
+	isChatWorkspace,
+	type PromptFile,
 	SettingsSection,
 	selectCanRenameChat,
 	selectCatalogModel,
+	selectChatPersisted,
 	selectCompactionTurnIds,
 	selectComposerFocusRequested,
 	selectPickerModels,
@@ -47,7 +57,17 @@ import {
 	useAppStore,
 	workspaceName,
 } from "@/store";
-import { errorText, getTransport, hostUrl, watchMcpWorkspace, wsErrorCode } from "@/transport";
+import {
+	attachmentFailureText,
+	errorText,
+	getTransport,
+	hostUrl,
+	supportsChatAttachments,
+	uploadPromptFiles,
+	watchMcpWorkspace,
+	wsErrorCode,
+} from "@/transport";
+import { withRestoredDraft } from "./attachments";
 import type { ResultTarget } from "./ChatActions";
 import { ChatHeader } from "./ChatHeader";
 import { ChatMediaContext } from "./ChatImage";
@@ -56,13 +76,14 @@ import {
 	Composer,
 	type ComposerHandle,
 	type ComposerSubmitDisposition,
+	type ComposerUpload,
 	type MentionCandidate,
 	type SubmitBehavior,
 } from "./Composer";
 import { deriveComposerSuggestions } from "./composerSuggestions";
 import { DEFAULT_DOCK_FOLD, type DockFold, dockCollapsed, withDockCollapsed } from "./dockFold";
 import { ExtraUsageNotice } from "./ExtraUsageNotice";
-import { mentionLookup } from "./fileTargets";
+import { mentionLookup, type OpenChatFile } from "./fileTargets";
 import { HistoryOverlay } from "./HistoryOverlay";
 import { awaitingToolCallIdOf } from "./interactionState";
 import { McpServerDetail } from "./McpServerDetail";
@@ -75,6 +96,8 @@ import {
 	prepareNameChatCommand,
 } from "./nativeCommands";
 import type { PromptImagesOwner } from "./promptImages";
+import { isPullRequestArgumentComplete } from "./pullRequestArguments";
+import { usePullRequestCompletion } from "./pullRequestCompletion";
 import { QueueStrip } from "./QueueStrip";
 import { deriveRecentPrompts } from "./recentPrompts";
 import {
@@ -88,8 +111,9 @@ import {
 } from "./resources";
 import { SkillsDialog } from "./SkillsDialog";
 import { SubagentTranscriptDialog, SubagentTranscriptPane } from "./SubagentTranscriptDialog";
-import { SuggestionChips } from "./SuggestionChips";
+import { SuggestionChips, type SuggestionShortcut } from "./SuggestionChips";
 import { TemplateEditorDialog } from "./TemplateEditorDialog";
+import { useToolRegistry } from "./toolRegistry";
 import { useChatResources, useCommandLog } from "./useChatResources";
 import { useModelCatalog } from "./useModelCatalog";
 import { useModelPreferences } from "./useModelPreferences";
@@ -107,16 +131,22 @@ function renderSubagentModel({ model, thinkingLevel }: SubagentResourceSummary) 
 
 const FOCUS_CLAIM = "[data-focus-claim]";
 
+const NO_CHAT_ACTIONS: readonly ChatAction[] = [];
+
 export default function ChatView({
 	sessionId,
 	workspaceId,
 	onOpenFile,
 	landingChord,
+	suggestionShortcuts,
+	chatActions = NO_CHAT_ACTIONS,
 }: {
 	sessionId: string;
 	workspaceId: string;
-	onOpenFile?: ((path: string) => void) | undefined;
+	onOpenFile?: OpenChatFile | undefined;
 	landingChord: string;
+	suggestionShortcuts: readonly SuggestionShortcut[];
+	chatActions?: readonly ChatAction[];
 }) {
 	const t = useT();
 	const sessionExists = useAppStore((s) => s.sessions[sessionId] !== undefined);
@@ -129,6 +159,7 @@ export default function ChatView({
 	const imageDraft = useAppStore(
 		(s) => s.sessions[sessionId]?.promptImages ?? EMPTY_RUNTIME.promptImages,
 	);
+	const acceptsFiles = useAppStore((s) => supportsChatAttachments(s.protocolVersion));
 	const imageOwner = useMemo<PromptImagesOwner>(
 		() => ({
 			state: imageDraft,
@@ -139,8 +170,11 @@ export default function ChatView({
 		[imageDraft, sessionId],
 	);
 	const queue = useAppStore((s) => s.sessions[sessionId]?.queue ?? EMPTY_RUNTIME.queue);
+	const toolRegistry = useToolRegistry();
 	const suggestions = useAppStore(
-		useShallow((s) => deriveComposerSuggestions(s.sessions[sessionId], s.disabledExtensions)),
+		useShallow((s) =>
+			deriveComposerSuggestions(s.sessions[sessionId], s.disabledExtensions, toolRegistry),
+		),
 	);
 	const sessionModel = useAppStore((s) => s.sessions[sessionId]?.model ?? null);
 	const thinkingLevel = useAppStore(
@@ -196,8 +230,25 @@ export default function ChatView({
 				.flat()
 				.find((w) => w.id === workspaceId)?.projectId,
 	);
+	const repositoryProjectId = useAppStore((s) => {
+		const workspace = selectWorkspaceById(s, workspaceId);
+		return workspace && !isChatWorkspace(workspace) ? workspace.projectId : null;
+	});
 	const [skillsOpen, setSkillsOpen] = useState(false);
 	const skillsStale = useAppStore((s) => selectSkillsStale(s, workspaceId, sessionId));
+	const persisted = useAppStore((s) => selectChatPersisted(s, workspaceId, sessionId));
+	const headerLinks = useMemo(
+		() =>
+			persisted
+				? chatActions.map(({ id, label, run, badge }) => ({
+						id,
+						label,
+						onOpen: () => run({ workspaceId, sessionId }),
+						badge,
+					}))
+				: [],
+		[chatActions, persisted, sessionId, workspaceId],
+	);
 	const workspaceRoot = useAppStore(
 		(s) => selectWorkspaceById(s, workspaceId)?.worktreePath ?? undefined,
 	);
@@ -462,6 +513,15 @@ export default function ChatView({
 		};
 	}, [slashActive, workspaceId]);
 
+	const prArgument = slashArgument(draft, commands);
+	const pullRequests = usePullRequestCompletion(
+		repositoryProjectId,
+		prArgument?.command.argumentCompletion === "pull-request" &&
+			!isPullRequestArgumentComplete(prArgument.query)
+			? prArgument.query
+			: null,
+	);
+
 	const mergedCommands = useMemo(
 		() =>
 			mergeNativeChatCommands(
@@ -580,11 +640,11 @@ export default function ChatView({
 			.then(() => refreshStats());
 	};
 
+	const readDraft = () => useAppStore.getState().sessions[sessionId]?.draft ?? "";
+
 	const restoreTextToDraft = (text: string) => {
 		if (!text.trim()) return;
-		const current = useAppStore.getState().sessions[sessionId]?.draft ?? "";
-		const combined = [text, current].filter((t) => t.trim()).join("\n\n");
-		useAppStore.getState().setChatDraft(sessionId, combined);
+		useAppStore.getState().setChatDraft(sessionId, withRestoredDraft(text, readDraft()));
 		composerRef.current?.refocus();
 	};
 
@@ -662,31 +722,7 @@ export default function ChatView({
 			});
 	};
 
-	const onSubmit = (
-		text: string,
-		attachments: ChatAttachment[],
-		behavior: SubmitBehavior,
-	): ComposerSubmitDisposition => {
-		const nativeCommand = parseNativeChatCommand(text, canRenameChat);
-		if (nativeCommand?.kind === "compact") {
-			const submissionError = compactSubmissionError(
-				attachments.length > 0,
-				queue.hasImages === true,
-			);
-			if (submissionError) return { accepted: false, reason: submissionError };
-			performCompact(nativeCommand.instructions);
-			return { accepted: true };
-		}
-		if (nativeCommand?.kind === "name") {
-			const prepared = prepareNameChatCommand(nativeCommand.title, attachments.length > 0);
-			if ("reason" in prepared) return { accepted: false, reason: prepared.reason };
-			performRename(prepared.title);
-			return { accepted: true };
-		}
-		if (behavior !== "interrupt") {
-			performSend(text, attachments, behavior);
-			return { accepted: true };
-		}
+	const abortThenSend = (text: string, attachments: ChatAttachment[]) => {
 		getTransport()
 			.request("session.abort", { sessionId })
 			.then(() => performSend(text, attachments, "send"))
@@ -694,6 +730,62 @@ export default function ChatView({
 				useAppStore.getState().appendErrorTurn(sessionId, errorText(err));
 				restoreTextToDraft(text);
 			});
+	};
+
+	const sendWithFiles = (
+		text: string,
+		attachments: ChatAttachment[],
+		behavior: SubmitBehavior,
+		files: PromptFile[],
+		upload: ComposerUpload,
+	): Promise<ComposerSubmitDisposition> =>
+		uploadPromptFiles(workspaceId, files, upload).then(
+			(paths): ComposerSubmitDisposition => {
+				const full = withAttachedFiles(text, paths);
+				if (behavior === "interrupt") abortThenSend(full, attachments);
+				else performSend(full, attachments, behavior);
+				return { accepted: true };
+			},
+			(error: unknown): ComposerSubmitDisposition => ({
+				accepted: false,
+				reason: attachmentFailureText(error),
+			}),
+		);
+
+	const onSubmit = (
+		text: string,
+		attachments: ChatAttachment[],
+		behavior: SubmitBehavior,
+		files: PromptFile[],
+		upload: ComposerUpload,
+	): ComposerSubmitDisposition | Promise<ComposerSubmitDisposition> => {
+		const nativeCommand = parseNativeChatCommand(text, canRenameChat);
+		if (nativeCommand?.kind === "compact") {
+			const submissionError = compactSubmissionError(
+				attachments.length > 0,
+				queue.hasImages === true,
+				files.length > 0,
+			);
+			if (submissionError) return { accepted: false, reason: submissionError };
+			performCompact(nativeCommand.instructions);
+			return { accepted: true };
+		}
+		if (nativeCommand?.kind === "name") {
+			const prepared = prepareNameChatCommand(
+				nativeCommand.title,
+				attachments.length > 0,
+				files.length > 0,
+			);
+			if ("reason" in prepared) return { accepted: false, reason: prepared.reason };
+			performRename(prepared.title);
+			return { accepted: true };
+		}
+		if (files.length > 0) return sendWithFiles(text, attachments, behavior, files, upload);
+		if (behavior !== "interrupt") {
+			performSend(text, attachments, behavior);
+			return { accepted: true };
+		}
+		abortThenSend(text, attachments);
 		return { accepted: true };
 	};
 
@@ -790,12 +882,13 @@ export default function ChatView({
 		else composerRef.current?.openHistory();
 	}, [historyOpenRequest, sessionId, historyOverlayOpen, cycleScope]);
 
+	const composerHeld = imageDraft.upload !== null;
 	useLayoutEffect(() => {
 		const composer = composerRef.current;
-		if (!composerEdit || !composer) return;
+		if (!composerEdit || !composer || composerHeld) return;
 		composer.applyEdit(composerEdit.kind, composerEdit.text);
 		useAppStore.getState().consumeComposerEdit(sessionId, composerEdit.id);
-	}, [composerEdit, sessionId]);
+	}, [composerEdit, sessionId, composerHeld]);
 
 	const mayClaimFocus = useCallback(
 		(toolCallId: string) =>
@@ -897,6 +990,7 @@ export default function ChatView({
 					}
 					stats={stats}
 					statusEntries={Object.entries(extUiStatus)}
+					links={headerLinks}
 					skillsStale={skillsStale}
 					{...(projectId ? { onOpenSkills: () => setSkillsOpen(true) } : {})}
 				/>
@@ -1030,10 +1124,12 @@ export default function ChatView({
 				/>
 			) : null}
 			<SuggestionChips
+				sessionId={sessionId}
 				suggestions={suggestions}
 				onSend={sendSuggestion}
 				onEdit={editSuggestion}
-				shortcutScope={chatRoot}
+				shortcuts={suggestionShortcuts}
+				chatRoot={chatRoot}
 			/>
 			<div className="relative shrink-0">
 				<HistoryOverlay
@@ -1058,7 +1154,10 @@ export default function ChatView({
 					ref={composerRef}
 					value={draft}
 					onChange={(v) => useAppStore.getState().setChatDraft(sessionId, v)}
+					readDraft={readDraft}
 					imageOwner={imageOwner}
+					acceptsFiles={acceptsFiles}
+					onAttachmentNotice={toast.info}
 					isStreaming={isStreaming}
 					awaitingResponse={awaitingResponse}
 					growthLimit={composerGrowthLimit}
@@ -1085,6 +1184,8 @@ export default function ChatView({
 					onPickTemplate={onPickTemplate}
 					onManageTemplates={onManageTemplates}
 					templatesEmpty={templatesEmpty}
+					pullRequests={pullRequests}
+					pullRequestNotice={t("chat.prCompletion.busyWorkspace")}
 				/>
 			</div>
 			<TemplateEditorDialog

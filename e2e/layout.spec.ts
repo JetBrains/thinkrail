@@ -193,6 +193,11 @@ test("overflow uses directional fades without changing tab-strip geometry", asyn
 		)
 		.toBe("none");
 	await expect(strip).toHaveCSS("height", "28px");
+	await strip.getByRole("button", { name: "Search open tabs", exact: true }).click();
+	await expect(
+		page.getByRole("combobox", { name: "Find an open tab…", exact: true }),
+	).toBeVisible();
+	await page.keyboard.press("Escape");
 	const listHeight = await height(tablist);
 	await expect.poll(() => height(strip.getByRole("tab").first())).toBeCloseTo(listHeight, 1);
 
@@ -1076,7 +1081,7 @@ test("custom presets synchronize while defaults and group limits remain window-l
 	await expect(peer.getByRole("textbox", { name: "Maximum side groups" })).toHaveValue("6");
 
 	const confirm = page.getByTestId("confirm-dialog");
-	await custom.getByTestId("layout-preset-apply").focus();
+	await custom.focus();
 	await page.keyboard.press("Delete");
 	await expect(confirm).toContainText("Delete My renamed workbench?");
 	await confirm.getByRole("button", { name: "Cancel" }).click();

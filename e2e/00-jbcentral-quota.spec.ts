@@ -72,7 +72,18 @@ test("provider settings control quota polling and validate the shared interval",
 	await expect(interval).toBeDisabled();
 	await expect(interval).toHaveValue("1");
 	await expect(quota(page)).toHaveCount(0);
-	const disabledCount = centralInvocationCount("quota --json");
+	let disabledCount = centralInvocationCount("quota --json");
+	await expect
+		.poll(
+			async () => {
+				const settled = disabledCount;
+				await page.waitForTimeout(1_300);
+				disabledCount = centralInvocationCount("quota --json");
+				return disabledCount === settled;
+			},
+			{ timeout: 15_000, intervals: [0] },
+		)
+		.toBe(true);
 	await page.waitForTimeout(1_300);
 	expect(centralInvocationCount("quota --json")).toBe(disabledCount);
 

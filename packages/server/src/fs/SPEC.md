@@ -25,8 +25,11 @@ classification every content read in the host shares. Agent and review writes ar
   separators on every OS — the same form git status and watch events use — so a browser can match a
   listed node to a changed path (Windows' `relative()` would otherwise yield `src\auth`). (`.thinkrail/` is **not** hidden — it is shown like any
   other dir, so future host-managed content there stays visible; its ephemeral `context/` is kept out of
-  git, not out of the tree.) `readFile` answers **`{ content, meta }`**: a file is read as bytes and
-  decoded only when it is text; with `{ maxBytes }` it opens the file once and reads it in 64 KiB chunks,
+  git, not out of the tree.) `readFile` answers **`{ content, meta }`**: it opens once, checks that the
+  descriptor is a regular file, and refuses other entry types with `CodedError("RESOURCE_UNAVAILABLE")` before
+  reading. POSIX opens are nonblocking so a FIFO cannot stall the host waiting for a writer;
+  contained symlinks to regular files remain readable. Bytes are decoded only when they are text;
+  with `{ maxBytes }` it reads the same descriptor in 64 KiB chunks,
   at most `maxBytes + 1` bytes in all, refusing a larger file with `CodedError("FILE_TOO_LARGE")` before
   classifying — whatever the file grows to meanwhile, and without allocating the cap up front (`maxBytes`
   must be a non-negative integer), so `content` is `""` for a byte-only resource and the client fetches

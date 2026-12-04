@@ -120,9 +120,12 @@ The platform decision behind it is [[architecture]] decision #19; the rules belo
   from this module's own reads. That is what keeps a stale tab from clobbering the agent's work, and it
   is why the expectation hashes are mandatory rather than advisory.
 - **A failed original read is never absence.** `git.readBlobBytesAtAsync` returns `null` only for Git's
-  explicit path-absent diagnostic and throws every other failure, matching `git.diffFile`. That
-  distinction is load-bearing because an absent original is exactly the input that makes a whole-file
-  revert trash the worktree file.
+  explicit path-absent diagnostic and throws every other failure. That includes a tree, which
+  `git.diffFile` shows as an empty side. That distinction is load-bearing because an absent original is
+  exactly the input that makes a whole-file revert trash the worktree file.
+- **A side that is a directory is unsupported.** The original's Git mode is read before its bytes, so a
+  tree original is unsupported (`UNSUPPORTED_CHANGE`, like a symlink or gitlink), and so is a worktree
+  directory that replaced the file. Revert never reports these as a raw `EISDIR` or Git error.
 - **Serialization is the host's job** (`withChangeLock`, a chain per workspace, separate from the review
   lock — see [[submodule-server-host]]). This module assumes it is not re-entered for one workspace; it
   does not assume the agent is idle.

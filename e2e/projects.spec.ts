@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { PROJECT_ORDER_PROTOCOL_VERSION } from "@thinkrail/contracts";
@@ -361,7 +361,7 @@ test("manual path from the rail supersedes a picker started from Welcome", async
 test("opening a non-git folder offers to initialise a repo, then opens it end-to-end", async ({
 	page,
 }) => {
-	await stagePlainFolder(page);
+	await stagePlainFolder();
 	await page.goto("/");
 	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
 
@@ -684,4 +684,109 @@ test("project context actions stay compact and close/reopen is lossless across c
 	await expect(worktreeRows(page).filter({ hasText: workspace.name })).toBeVisible();
 
 	await openAppFresh(page);
+});
+
+function fixtureProjectId(): string {
+	const projects = JSON.parse(readFileSync(join(E2E_DATA_DIR, "projects.json"), "utf8")) as {
+		id: string;
+		path: string;
+	}[];
+	const project = projects.find((candidate) => candidate.path.endsWith("sample-project"));
+	if (!project) throw new Error("the fixture project is not persisted");
+	return project.id;
+}
+
+async function routeWorkspaceLists(
+	page: Page,
+	answer: (params: { projectId?: string; includeDiffStats?: boolean }) => "pass" | "fail" | "hold",
+) {
+	const held: (() => void)[] = [];
+	const sockets: { close: () => Promise<void> }[] = [];
+	await page.routeWebSocket(/\/ws(?:\?|$)/, (browserSocket) => {
+		const serverSocket = browserSocket.connectToServer();
+		sockets.push(browserSocket);
+		browserSocket.onMessage((message) => {
+			const frame = parseWsFrame(message);
+			const params = (frame?.params ?? {}) as { projectId?: string; includeDiffStats?: boolean };
+			const verdict = frame?.method === "workspace.list" ? answer(params) : "pass";
+			if (verdict === "fail") {
+				browserSocket.send(
+					JSON.stringify({ id: frame?.id, ok: false, error: "git worktree list failed" }),
+				);
+			} else if (verdict === "hold") {
+				held.push(() => serverSocket.send(message));
+			} else serverSocket.send(message);
+		});
+		serverSocket.onMessage((message) => browserSocket.send(message));
+	});
+	return {
+		release: () => {
+			for (const send of held.splice(0)) send();
+		},
+		dropSocket: async () => {
+			for (const socket of sockets.splice(0)) await socket.close();
+		},
+	};
+}
+
+test("a project whose workspace list fails says so with Retry and its cause, and Retry, re-expanding or a reconnect load it", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	const projectId = fixtureProjectId();
+	let failures = 0;
+	let requests = 0;
+	const route = await routeWorkspaceLists(page, (params) => {
+		if (params.projectId !== projectId || params.includeDiffStats !== false) return "pass";
+		requests += 1;
+		if (failures === 0) return "pass";
+		failures -= 1;
+		return "fail";
+	});
+	const failure = page.getByTestId("workspace-list-error");
+	const reloadFailing = async () => {
+		failures = 1;
+		await page.reload();
+		await expect(failure).toBeVisible();
+		await expect(defaultWorkspaceRow(page)).toHaveCount(0);
+	};
+
+	await reloadFailing();
+	await expect(failure).toContainText("Couldn't load workspaces");
+	await failure.getByTestId("workspace-list-error-message").hover();
+	await expect(page.getByRole("tooltip")).toContainText("git worktree list failed");
+	const settled = requests;
+	await page.waitForTimeout(500);
+	expect(requests).toBe(settled);
+	await failure.getByTestId("workspace-list-retry").click();
+	await expect(defaultWorkspaceRow(page)).toBeVisible();
+	await expect(failure).toHaveCount(0);
+
+	await reloadFailing();
+	const expand = page.getByTestId("project-expand").first();
+	await expand.click();
+	await expect(failure).toHaveCount(0);
+	await expand.click();
+	await expect(defaultWorkspaceRow(page)).toBeVisible();
+
+	await reloadFailing();
+	await route.dropSocket();
+	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+	await expect(defaultWorkspaceRow(page)).toBeVisible();
+	await expect(failure).toHaveCount(0);
+});
+
+test("a project's workspace rows appear without waiting for their diff stats", async ({ page }) => {
+	await openFixtureProject(page);
+	const projectId = fixtureProjectId();
+	let statsRequests = 0;
+	const route = await routeWorkspaceLists(page, (params) => {
+		if (params.projectId !== projectId || params.includeDiffStats === false) return "pass";
+		statsRequests += 1;
+		return "hold";
+	});
+	await page.reload();
+	await expect(defaultWorkspaceRow(page)).toBeVisible();
+	await expect.poll(() => statsRequests).toBeGreaterThan(0);
+	route.release();
 });

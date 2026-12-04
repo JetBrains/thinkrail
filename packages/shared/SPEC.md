@@ -38,6 +38,7 @@ paste into the folder, and extensions
   through `WorkspaceFiles.ensureArtifactsDir` before saving — so recreating a folder someone cleaned never
   leaves files git would stage;
   `@thinkrail/shared/codedError` → `CodedError` + `errorCodeOf()`;
+  `@thinkrail/shared/packageInstallError` → `packageInstallError()`;
   `@thinkrail/shared/stripAnsi` → `stripAnsi()`, `plainText()`;
   `@thinkrail/shared/toolHomes` → `toolHomeEnv(home)`, the environment that points every agent tool's
   config home (Claude Code, Codex, Gemini, Copilot, Kimi, Grok) under one sandbox home and clears the
@@ -167,6 +168,13 @@ paste into the folder, and extensions
   to pattern-match. It lives here because both ends of the seam need it and neither may import the other:
   the module that knows the failure throws it (today `server/src/git`, for a vanished commit scope) and the
   host's request handler reads it onto `WsResponse.errorCode`.
+- **/packageInstallError** — `packageInstallError(error)`: a failed package install as a `CodedError`
+  whose message is pi's text unchanged. npm's `E404` / "is not in this registry" in the captured output
+  is `PACKAGE_NOT_FOUND`; a network failure (`ENOTFOUND`, `EAI_AGAIN`, `ECONNREFUSED`, `ECONNRESET`,
+  `ETIMEDOUT`, `ENETUNREACH`, `EHOSTUNREACH`, "request to … failed") is `PACKAGE_REGISTRY_UNREACHABLE`;
+  anything else is `PACKAGE_INSTALL_FAILED`. It lives here because pi's install (`server/src/agent`) and
+  the installed-extension runtime (`server/src/extensions/installed`, which may not import `agent`) both
+  install packages.
 - **/removeTree** — `removeTree(path, options?)`: delete a tree that a child process ran from, and keep
   trying while the failure is one a short wait can resolve (`EBUSY`, `EMFILE`, `ENFILE`, `ENOTEMPTY`,
   `EPERM`, `EACCES`) — ten attempts with a linear 100 ms backoff by default. It exists because Windows
@@ -220,9 +228,12 @@ paste into the folder, and extensions
 
   **Quota is a structured, numeric-only read.** `readJbcentralQuota()` resolves the same absolute executable
   and runs only `quota --json` with bounded stdout and a deadline. It parses JSON internally and admits only
-  finite `tariffQuota.available` / `tariffQuota.maximum` values (numeric strings or numbers) as recurring
-  `remaining` / `total`; all other fields are ignored. Invalid JSON/shape/amount, timeout, oversized output,
-  launch failure, or non-zero exit becomes a closed reason. There is no text-output fallback and no cache or
+  finite `tariff_quota.available` / `tariff_quota.maximum` values (numeric strings or numbers) as recurring
+  `remaining` / `total`; all other fields are ignored. The keys are Central's real snake_case output
+  (verified against 2.10.0); a camelCase `tariffQuota` is rejected, not a fallback — fixtures invented that
+  shape once and hid that every real read failed, so test fixtures must mirror captured CLI output.
+  Invalid JSON/shape/amount, timeout, oversized output, launch failure, or non-zero exit becomes a closed
+  reason. There is no text-output fallback and no cache or
   polling here. Raw output plus account, plan, used, top-up, refill, and diagnostic data are discarded and
   never returned, logged, or persisted.
 
@@ -246,7 +257,7 @@ paste into the folder, and extensions
   appeared, or a deeper directory that now exists, while the watch was being moved emits no event for it, so
   the watcher invalidates or re-arms deeper right away instead of leaving it to the poll (a late poll hit
   re-ran the runtime rebuild after a first Connect had already settled). It never opens or fingerprints the
-  generated file. The caller debounces events and rechecks existence through the ordinary inspection API.
+  generated file. The caller coalesces events and rechecks existence through the ordinary inspection API.
 
   **A directory event is not an artifact event.** `fs.watch` is per-directory, and the re-arm above means the
   watched directory is routinely an *ancestor* — when the artifact directory has not been created, the

@@ -8,6 +8,7 @@ import {
 	E2E_CENTRAL_STATE,
 	E2E_DATA_DIR,
 	E2E_EDITOR_LOG,
+	E2E_EXTENSION_CATALOG_URL,
 	E2E_FAKE_BIN_DIR,
 	E2E_HOME_DIR,
 	E2E_INSTALLED_FONTS,
@@ -26,6 +27,7 @@ export function artifactHostEnvironment(cacheDir: string): Record<string, string
 		XDG_CACHE_HOME: cacheDir,
 		THINKRAIL_PICK_DIR: E2E_PICK_DIR_POINTER,
 		THINKRAIL_INSTALLED_FONTS: E2E_INSTALLED_FONTS,
+		THINKRAIL_EXTENSION_CATALOG_URL: E2E_EXTENSION_CATALOG_URL,
 		THINKRAIL_SPEECH_MANIFEST: E2E_SPEECH_MANIFEST,
 		THINKRAIL_GH_OFFLINE: "1",
 		...toolHomeEnv(E2E_HOME_DIR),
@@ -57,7 +59,11 @@ export function artifactPlaywrightConfig(
 		retries: process.env.CI ? 1 : 0,
 		timeout: 30_000,
 		reporter: process.env.CI
-			? [["github"], ["html", { open: "never", outputFolder: `../playwright-report-${name}` }]]
+			? [
+					["github"],
+					["html", { open: "never", outputFolder: `../playwright-report-${name}` }],
+					["./flakyReporter.ts", { outputFolder: `../playwright-report-${name}` }],
+				]
 			: "list",
 		outputDir: `../test-results-${name}`,
 		...(managedFixtures

@@ -7,6 +7,7 @@ import {
 	openSettingsSection,
 	openWorkspaceChat,
 	revealWorkbenchTool,
+	useLinuxKeyboard,
 } from "./fixtures/app";
 import { E2E_PI_AGENT_DIR } from "./fixtures/paths";
 import { seedExternalCwdSessions } from "./fixtures/sessions";
@@ -123,7 +124,7 @@ test.describe("templates management", () => {
 		await confirm.getByRole("button", { name: "Cancel" }).click();
 		await expect(confirm).toBeHidden();
 		await expect(row).toHaveCount(1);
-		await row.getByTestId("template-edit").focus();
+		await row.focus();
 		await page.keyboard.press("Delete");
 		await expect(confirm).toBeVisible();
 		await page.getByTestId("template-confirm-delete").click();
@@ -255,6 +256,7 @@ test.describe("templates management", () => {
 	test("history overlay: save-as-template opens the shared editor prefilled with the selected prompt", async ({
 		page,
 	}) => {
+		await useLinuxKeyboard(page);
 		await openWorkspaceChat(page);
 		seedExternalCwdSessions();
 

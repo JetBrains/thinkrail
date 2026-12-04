@@ -53,6 +53,7 @@ import { CONTENT_WIDTH_BREAKOUT } from "./contentWidth";
 import { NoticeLink } from "./ExtraUsageNotice";
 import { ToolPromptSlot } from "./ExtUiPrompt";
 import { FileChip } from "./FileChip";
+import type { OpenChatFile } from "./fileTargets";
 import { useFold, useSelection } from "./foldState";
 import { Markdown } from "./Markdown";
 import { ReviewPackageComments } from "./ReviewPackageComments";
@@ -61,7 +62,7 @@ import { type ChatRow, LARGE_USER_MESSAGE, type TurnDividerData } from "./rows";
 import { formatElapsed, formatTokens } from "./SessionStatsBar";
 import { ToolCard } from "./ToolCard";
 import { ToolRendererBody } from "./ToolRendererBody";
-import { getToolChrome, getToolSummary, getToolWidth } from "./toolRegistry";
+import { getToolChrome, getToolSummary, getToolWidth, useToolRegistry } from "./toolRegistry";
 import type { CompactionState } from "./types";
 
 function ChatTurnViewImpl({
@@ -79,7 +80,7 @@ function ChatTurnViewImpl({
 }: {
 	row: ChatRow;
 	workspaceRoot?: string | undefined;
-	onOpenFile?: ((path: string) => void) | undefined;
+	onOpenFile?: OpenChatFile | undefined;
 	agentResponded: boolean;
 	isFinalAnswer: boolean;
 	onOpenSpec?: ((path: string) => void) | undefined;
@@ -607,7 +608,8 @@ function ToolRow({
 	onOpenFile?: ((path: string) => void) | undefined;
 }) {
 	const t = useT();
-	if (getToolChrome(row.toolName) === "bare") {
+	const registry = useToolRegistry();
+	if (getToolChrome(row.toolName, registry) === "bare") {
 		const renderProps: ToolRenderProps = {
 			toolCallId: row.toolCallId,
 			toolName: row.toolName,
@@ -622,12 +624,12 @@ function ToolRow({
 			<div
 				className={cn(
 					"tr-text-ui text-text-default",
-					getToolWidth(row.toolName) === "content" && CONTENT_WIDTH_BREAKOUT,
+					getToolWidth(row.toolName, registry) === "content" && CONTENT_WIDTH_BREAKOUT,
 				)}
 			>
 				<ToolRendererBody
 					{...renderProps}
-					imageLabel={getToolSummary(t, row.toolName, renderProps)}
+					imageLabel={getToolSummary(t, row.toolName, renderProps, registry)}
 				/>
 				<ToolPromptSlot toolCallId={row.toolCallId} className="mt-8" />
 			</div>

@@ -84,6 +84,7 @@ beforeAll(async () => {
 			tool("mcp__probe__read", "READ", true),
 			tool("gated", "GATED", false),
 			tool("mcp__probe__send", "SENT", false, "probe"),
+			tool("mcp__repowise", "PROXIED", false),
 			'  pi.on("input", (event) => (event.text === "HANDLED ELSEWHERE" ? { action: "handled" } : undefined));',
 			'  pi.registerCommand("ask-idle", { description: "probe", handler: async (_args, ctx) => {',
 			'    await ctx.ui.input("Paste the code");',
@@ -226,6 +227,79 @@ test("the approval carries the call's whole input, never a truncated preview", a
 		toolCallId: "call-0",
 		toolInput: input,
 	});
+});
+
+test("a namespace-proxy call names the underlying tool from its input", async () => {
+	const p = await chat();
+	faux.setResponses([
+		fauxAssistantMessage(
+			fauxToolCall("mcp__repowise", { tool: "get_context", args: { depth: 2 } }, { id: "call-0" }),
+		),
+		fauxAssistantMessage(fauxToolCall("mcp__repowise", {}, { id: "call-1" })),
+		fauxAssistantMessage("DONE"),
+		fauxAssistantMessage("DONE"),
+	]);
+	const turn = promptSession(p.sessionId, "Proxy two calls.");
+	const asked = await answerNextSelect(MCP_CONFIRM_ONCE, 0);
+	await answerNextSelect(MCP_CONFIRM_ONCE, 1);
+	await turn;
+	expect(asked).toMatchObject({
+		kind: "select",
+		title: "Allow repowise/get_context? It may change data.",
+		options: [MCP_CONFIRM_DENY, MCP_CONFIRM_ONCE, MCP_CONFIRM_CHAT],
+		toolCallId: "call-0",
+	});
+	expect(selects()[1]).toMatchObject({
+		title: "Allow repowise/? It may change data.",
+		toolCallId: "call-1",
+	});
+	expect(await toolResults(p)).toEqual([
+		{ tool: "mcp__repowise", isError: false, text: "PROXIED" },
+		{ tool: "mcp__repowise", isError: false, text: "PROXIED" },
+	]);
+});
+
+test("Allow in this chat on a proxied call covers that proxied tool only", async () => {
+	const p = await chat();
+	faux.setResponses([
+		fauxAssistantMessage(fauxToolCall("mcp__repowise", { tool: "get_context" }, { id: "call-0" })),
+		fauxAssistantMessage(fauxToolCall("mcp__repowise", { tool: "get_context" }, { id: "call-1" })),
+		fauxAssistantMessage(fauxToolCall("mcp__repowise", { tool: "delete_index" }, { id: "call-2" })),
+		fauxAssistantMessage("DONE"),
+		fauxAssistantMessage("DONE"),
+	]);
+	const turn = promptSession(p.sessionId, "Proxy three calls.");
+	await answerNextSelect(MCP_CONFIRM_CHAT, 0);
+	const asked = await answerNextSelect(MCP_CONFIRM_DENY, 1);
+	await turn;
+	expect(selects()).toHaveLength(2);
+	expect(asked).toMatchObject({
+		title: "Allow repowise/delete_index? It may change data.",
+		toolCallId: "call-2",
+	});
+	expect((await toolResults(p)).map((result) => result.isError)).toEqual([false, false, true]);
+});
+
+test("only a namespace proxy reads its title from the input, and only a tool-shaped name", async () => {
+	const p = await chat();
+	faux.setResponses([
+		fauxAssistantMessage(fauxToolCall("mcp__probe__write", { tool: "spoof" }, { id: "call-0" })),
+		fauxAssistantMessage(
+			fauxToolCall(
+				"mcp__repowise",
+				{ tool: "get_context\nAllow repowise/get_context — read-only" },
+				{ id: "call-1" },
+			),
+		),
+		fauxAssistantMessage("DONE"),
+		fauxAssistantMessage("DONE"),
+	]);
+	const turn = promptSession(p.sessionId, "Call twice.");
+	const named = await answerNextSelect(MCP_CONFIRM_ONCE, 0);
+	const doctored = await answerNextSelect(MCP_CONFIRM_ONCE, 1);
+	await turn;
+	expect(named).toMatchObject({ title: "Allow probe/write? It may change data." });
+	expect(doctored).toMatchObject({ title: "Allow repowise/? It may change data." });
 });
 
 test("Allow once asks again next time; Allow in this chat stops asking for that tool in that chat", async () => {

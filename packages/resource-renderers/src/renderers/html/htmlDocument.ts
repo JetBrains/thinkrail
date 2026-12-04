@@ -109,7 +109,15 @@ const source = ${JSON.stringify(SCROLL_BRIDGE_SOURCE)};
 const token = ${JSON.stringify(token)};
 const scroller = () => document.scrollingElement || document.documentElement;
 const post = (kind) => host.postMessage({ source, kind, token, top: scroller().scrollTop, left: scroller().scrollLeft }, "*");
+const input = (deltaY) => host.postMessage({ source, kind: "input", token, deltaY }, "*");
+const steps = { ArrowUp: -1, PageUp: -1, Home: -1, ArrowDown: 1, PageDown: 1, End: 1 };
 addEventListener("scroll", () => post("scroll"), { passive: true });
+addEventListener("wheel", (event) => { if (event.isTrusted && event.deltaY) input(event.deltaY); }, { capture: true, passive: true });
+addEventListener("keydown", (event) => {
+if (!event.isTrusted || (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]"))) return;
+const step = event.key === " " ? (event.shiftKey ? -1 : 1) : steps[event.key];
+if (step) input(step);
+}, true);
 addEventListener("load", () => post("loaded"));
 addEventListener("pagehide", () => post("left"));
 addEventListener("message", (event) => {

@@ -16,7 +16,7 @@ const END_NOTE_HEIGHT = 48;
 const HANDOFF_MAX_FRAMES = 30;
 const USER_SCROLL_EVENTS = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
 
-type SettleTarget = { path: string; commentId?: string; focus?: boolean };
+type SettleTarget = { path: string; commentId?: string; focus?: boolean; focusPlaced?: boolean };
 
 interface ReviewRevealInput {
 	workspaceId: string;
@@ -135,9 +135,17 @@ export function useReviewReveal({
 		);
 		if (!card) return false;
 		card.scrollIntoView({ block: "center" });
-		if (settling.current?.focus) {
-			settling.current = { ...settling.current, focus: false };
-			focusReviewCard(card);
+		const pending = settling.current;
+		if (pending?.focus) {
+			const active = document.activeElement;
+			const dropped =
+				active === null || active === document.body || active === scroller || !active.isConnected;
+			if (card.contains(active)) {
+				if (!pending.focusPlaced) settling.current = { ...pending, focusPlaced: true };
+			} else if (!pending.focusPlaced || dropped) {
+				settling.current = { ...pending, focusPlaced: true };
+				focusReviewCard(card);
+			}
 		}
 		return true;
 	}, []);

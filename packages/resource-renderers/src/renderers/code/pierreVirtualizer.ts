@@ -13,6 +13,7 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
+import { diffLineRow } from "./diffLineRow";
 
 type ConnectedInstance = Parameters<Virtualizer["connect"]>[1];
 
@@ -86,11 +87,16 @@ export class PierreVirtualizer extends Virtualizer {
 		} else {
 			const lineHeight = this.metrics?.lineHeight ?? 0;
 			const margin = lineHeight * NEAREST_MARGIN_LINES;
-			const bottom = top + lineHeight + margin;
+			const shadow = connected.container.shadowRoot;
+			const row = shadow ? diffLineRow(shadow, lineNumber, side ?? "additions") : null;
+			const bottom = top + (row?.getBoundingClientRect().height || lineHeight) + margin;
 			if (top - margin < root.scrollTop) {
 				this.scrollTo({ top: top - margin, behavior: "instant" });
 			} else if (bottom > root.scrollTop + root.clientHeight) {
-				this.scrollTo({ top: bottom - root.clientHeight, behavior: "instant" });
+				this.scrollTo({
+					top: Math.min(bottom - root.clientHeight, top - margin),
+					behavior: "instant",
+				});
 			}
 		}
 		return top >= root.scrollTop && top < root.scrollTop + root.clientHeight;
@@ -107,9 +113,18 @@ function codeLineHeight(): number {
 	return Number.parseFloat(height) || DEFAULT_VIRTUAL_FILE_METRICS.lineHeight;
 }
 
+export type AttachPierreScroller<T extends HTMLElement> = (
+	node: T | null,
+	content?: HTMLElement,
+) => void;
+
 export function usePierreVirtualizer<T extends HTMLElement>(
 	attachScroller: RefCallback<T>,
-): { virtualizer: PierreVirtualizer; metrics: VirtualFileMetrics; attach: RefCallback<T> } {
+): {
+	virtualizer: PierreVirtualizer;
+	metrics: VirtualFileMetrics;
+	attach: AttachPierreScroller<T>;
+} {
 	const [virtualizer] = useState(() => new PierreVirtualizer({ overscrollSize: OVERSCROLL_SIZE }));
 	const lineHeight = useSyncExternalStore(onFontsChange, codeLineHeight);
 	const metrics = useMemo<VirtualFileMetrics>(
@@ -117,9 +132,9 @@ export function usePierreVirtualizer<T extends HTMLElement>(
 		[lineHeight],
 	);
 	useEffect(() => virtualizer.setMetrics(metrics), [virtualizer, metrics]);
-	const attach = useCallback<RefCallback<T>>(
-		(node) => {
-			if (node) virtualizer.setup(node);
+	const attach = useCallback<AttachPierreScroller<T>>(
+		(node, content) => {
+			if (node) virtualizer.setup(node, content);
 			else virtualizer.cleanUp();
 			attachScroller(node);
 		},
