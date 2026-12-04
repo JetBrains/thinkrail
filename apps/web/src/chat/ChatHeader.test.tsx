@@ -31,8 +31,8 @@ test("the header's links sit after the usage figures, before Resources, only whe
 	expect([...order].sort((a, b) => a - b)).toEqual(order);
 });
 
-test("a link with a badge shows its count before the arrow and says it in its name and tooltip", () => {
-	const badge = { count: 3, tone: "warning", label: "3 findings to look at" } as const;
+test("a link with a badge shows its count as a footnote before the arrow and says it in its name and tooltip", () => {
+	const badge = { count: 3, label: "3 findings to look at" } as const;
 	const html = renderToStaticMarkup(
 		<TooltipProvider>
 			<ChatHeader
@@ -49,7 +49,7 @@ test("a link with a badge shows its count before the arrow and says it in its na
 		html.match(new RegExp(`<button[^>]*data-action="${id}"[^>]*>`))?.[0];
 	expect(opening("insights.hub")).toContain('aria-label="Insights · 3 findings to look at"');
 	expect(html).toMatch(
-		/>Insights<span[^>]*data-state="closed"[^>]*><span aria-hidden="true" data-testid="chat-header-link-badge" data-tone="warning" data-count="3"[^>]*>3<\/span><\/span><svg/,
+		/>Insights<\/span><span[^>]*data-state="closed"[^>]*><span aria-hidden="true" data-testid="chat-header-link-badge" data-count="3"[^>]*>3<\/span><\/span><\/span><svg/,
 	);
 	expect(opening("other.panel")).not.toMatch(/aria-label|data-state/);
 	expect(html.match(/chat-header-link-badge/g)).toHaveLength(1);

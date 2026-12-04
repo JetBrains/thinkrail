@@ -134,9 +134,7 @@ export function AuxiliaryRailActionButton({
 				>
 					<Icon aria-hidden className={RAIL_ICON} />
 					{badge ? (
-						<span className="pointer-events-none absolute -top-4 -right-4 flex rounded-full bg-container-header-bg">
-							{badge}
-						</span>
+						<span className="pointer-events-none absolute -top-2 -right-2 flex">{badge}</span>
 					) : null}
 				</button>
 			</IconTooltip>

@@ -1,12 +1,6 @@
 import type { MessageKey } from "@thinkrail/locales";
 import type { Translator } from "@thinkrail/locales/react";
-import {
-	type ActionBadge,
-	copyText,
-	joinWorkspacePath,
-	type LayoutAttention,
-	readLayoutSelection,
-} from "../../lib";
+import { copyText, joinWorkspacePath, type LayoutAttention, readLayoutSelection } from "../../lib";
 import {
 	type CenterSplitDirection,
 	type ChatFirstPrompts,
@@ -73,7 +67,6 @@ export interface TabAction {
 	readonly unavailable?: { readonly label: string; readonly reason?: string };
 	readonly destructive?: true;
 	readonly testId?: string;
-	readonly badge?: ActionBadge;
 	readonly effect: TabActionEffect;
 }
 
@@ -81,7 +74,6 @@ export interface ChatTabAction {
 	readonly id: string;
 	readonly label: string;
 	readonly run: () => void;
-	readonly badge?: ActionBadge | undefined;
 }
 
 export type ChatTabActions = Readonly<Record<string, readonly ChatTabAction[]>>;
@@ -248,7 +240,6 @@ function primaryActions(t: Translator, context: TabActionContext): TabAction[] {
 				surface: "both",
 				label: action.label,
 				testId: "tab-chat-action",
-				...(action.badge ? { badge: action.badge } : {}),
 				effect: { kind: "run", run: action.run },
 			});
 		}

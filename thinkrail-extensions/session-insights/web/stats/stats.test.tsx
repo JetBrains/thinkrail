@@ -195,18 +195,15 @@ describe("findings", () => {
 		);
 	});
 
-	test("the Insights badge counts the findings not hidden, in the most severe colour, with a summary", () => {
+	test("the Insights badge counts the findings not hidden as a quiet footnote, with a summary", () => {
 		const result = findingsResult([never, failing, hidden, finding({ id: "i", severity: "info" })]);
 		const tally = tallyFindings(result);
 		expect(tally).toEqual({ error: 1, warning: 1, info: 1, total: 3 });
 		const badge = html(<FindingsBadge tally={tally} testId="badge" tooltip />);
-		expect(badge).toContain('data-testid="badge" data-severity="error"');
+		expect(badge).toMatch(/data-testid="badge" class="[^"]*tr-text-caption text-text-subtle/);
+		expect(badge).not.toMatch(/feedback|border|data-severity/);
 		expect(badge).toContain('<span aria-hidden="true">3</span>');
 		expect(badge).toContain("3 findings · 1 error, 1 warning, 1 info");
-		const warnings = tallyFindings(findingsResult([never, { ...failing, severity: "info" }]));
-		expect(html(<FindingsBadge tally={warnings} testId="badge" />)).toContain(
-			'data-severity="warning"',
-		);
 		expect(
 			html(<FindingsBadge tally={tallyFindings(findingsResult([never]))} testId="badge" />),
 		).toContain("1 finding · 1 warning");

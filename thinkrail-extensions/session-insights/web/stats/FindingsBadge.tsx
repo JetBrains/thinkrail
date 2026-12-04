@@ -1,7 +1,5 @@
 import { localeOf, type Translator, useT } from "@thinkrail/locales/react";
 import { IconTooltip } from "@thinkrail/ui/tooltip";
-import { cn } from "@thinkrail/ui/utils";
-import { SEVERITY_PILL } from "../copy";
 import { formatCount } from "../format";
 import type { FindingsTally } from "./useFindings";
 
@@ -20,7 +18,7 @@ export function findingsSummary(t: Translator, tally: FindingsTally): string {
 	});
 }
 
-/** The count of findings not hidden, in the colour of the most severe; nothing at zero. */
+/** The count of findings not hidden as a footnote after its owner's name; nothing at zero. */
 export function FindingsBadge({
 	tally,
 	testId,
@@ -32,16 +30,11 @@ export function FindingsBadge({
 }) {
 	const t = useT();
 	if (tally.total === 0) return null;
-	const severity = tally.error > 0 ? "error" : tally.warning > 0 ? "warning" : "info";
 	const summary = findingsSummary(t, tally);
 	const badge = (
 		<span
 			data-testid={testId}
-			data-severity={severity}
-			className={cn(
-				"rounded-full border px-4 tr-text-caption tabular-nums",
-				SEVERITY_PILL[severity],
-			)}
+			className="shrink-0 -translate-y-2 pl-2 tr-text-caption text-text-subtle tabular-nums"
 		>
 			<span aria-hidden="true">{formatCount(localeOf(t), tally.total)}</span>
 			<span className="sr-only">{summary}</span>

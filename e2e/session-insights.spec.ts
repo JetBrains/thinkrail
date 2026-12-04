@@ -283,7 +283,6 @@ async function setInsightsEnabled(page: Page, enabled: boolean): Promise<void> {
 
 interface FindingsCountAnswer {
 	count: number;
-	tone: string;
 	remembered: boolean;
 	at: number | null;
 }
@@ -1021,7 +1020,7 @@ function findingsToLookAt(count: number): string {
 	return `${count} finding${count === 1 ? "" : "s"} to look at`;
 }
 
-test("the project's findings count shows on the rail icon, the chat link and its tab menu once the hub has read the project, drops at once on Hide, outlasts a reload and a restart of Insights, and never shows for a chat without a project", async ({
+test("the project's findings count shows as a quiet footnote on the rail icon and the chat link once the hub has read the project, drops at once on Hide, outlasts a reload and a restart of Insights, and never shows for a chat without a project", async ({
 	page,
 }) => {
 	const wire = await routeInsightsWire(page);
@@ -1056,15 +1055,12 @@ test("the project's findings count shows on the rail icon, the chat link and its
 	await expect(navCount).toHaveText(/^\d+$/);
 	const total = Number(await navCount.textContent());
 	expect(total).toBeGreaterThan(1);
-	const tone = await navBadge.getAttribute("data-severity");
 	await expect(railPill).toHaveText(String(total));
-	await expect(railPill).toHaveAttribute("data-tone", tone ?? "");
 	await expect(icon).toHaveAccessibleName(`Insights · ${findingsToLookAt(total)}`);
 	await shot(page.getByTestId("left-layout-rail"), BADGE_SHOTS, "rail");
 
 	await chatTab.click();
 	await expect(linkPill).toHaveText(String(total));
-	await expect(linkPill).toHaveAttribute("data-tone", tone ?? "");
 	await expect(link).toHaveText(`Insights${total}`);
 	await expect(link).toHaveAccessibleName(`Insights · ${findingsToLookAt(total)}`);
 	await link.getByTestId("chat-header-link-badge").hover();
@@ -1072,9 +1068,8 @@ test("the project's findings count shows on the rail icon, the chat link and its
 	await shot(page.getByTestId("chat-toolbar"), BADGE_SHOTS, "chat-header");
 	await chatTab.click({ button: "right" });
 	const action = page.getByTestId("tab-chat-action");
-	await expect(action.getByTestId("tab-chat-action-badge")).toHaveText(String(total));
-	await expect(action).toHaveText(`Open in Insights${total}`);
-	await expect(action).toHaveAccessibleName(`Open in Insights · ${findingsToLookAt(total)}`);
+	await expect(action).toHaveText("Open in Insights");
+	await expect(action).toHaveAccessibleName("Open in Insights");
 	await shot(page, BADGE_SHOTS, "tab-menu");
 	await page.keyboard.press("Escape");
 	await expect(action).toHaveCount(0);

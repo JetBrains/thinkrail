@@ -219,8 +219,10 @@ export function HubNav({
 								className={itemClass(current)}
 							>
 								<Icon aria-hidden className="size-14 shrink-0" />
-								<span className="min-w-0 flex-1 truncate">{t(item.label)}</span>
-								{item.id === "findings" ? findingsBadge : null}
+								<span className="flex min-w-0 flex-1 items-start">
+									<span className="min-w-0 truncate">{t(item.label)}</span>
+									{item.id === "findings" ? findingsBadge : null}
+								</span>
 							</button>
 						</li>
 					);

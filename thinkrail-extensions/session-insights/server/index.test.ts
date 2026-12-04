@@ -1291,7 +1291,6 @@ describe("statistics", () => {
 		expect(warm).toMatchObject({
 			apiVersion: API_VERSION,
 			count: visible.length,
-			tone: "info",
 			remembered: false,
 		});
 		const reads = fake.sessionsRootReads;
