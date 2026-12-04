@@ -119,7 +119,8 @@ to preserve).
     with each variable as `$1…$n` plus `argument-hint`, rule text) — instant, no model call. The
     trailing run of variables is cut from the prose drafts (it is the command's argument); a variable in
     the middle keeps its kind label (`<file>`, `<url>`) in the description and skill body, and its value
-    in the rule, which takes no arguments. Code and
+    in the rule, which takes no arguments. Nothing else in the prose is rewritten: only the blank
+    rewrite the pick uses tidies the spacing a removed variable leaves. Code and
     tagged blocks stay byte for byte in the skill body and the template body (prose cleanup runs only
     between them): what matching ignores is neither a variable nor removed. A text that already holds
     pi argument syntax (`$1`, `$@`, `$ARGUMENTS`, `${…}`) gets `templateBody: null` and the skill pick —

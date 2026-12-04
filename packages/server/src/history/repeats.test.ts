@@ -338,3 +338,20 @@ describe("variables in the middle of a draft", () => {
 		expect(drafts.description).toBe("We need to review carefully PR.");
 	});
 });
+
+describe("drafts leave the rest of the prose as written", () => {
+	test("a dot-leading word or path keeps its space, and nested list indentation survives", () => {
+		for (const text of [
+			"Never commit the .env file to the repository, always use the example file instead",
+			"Always run ./scripts/check.sh before you commit anything to the main branch",
+		]) {
+			const drafts = draftsOf(text, instructionOf(text));
+			expect(drafts.rule).toBe(text);
+			expect(drafts.skillBody).not.toContain("the.env");
+			expect(drafts.skillBody).not.toContain("run./");
+		}
+		const list =
+			"Release checklist for every tag we ship:\n- bump the version\n    - in package.json too\n- update the changelog";
+		expect(draftsOf(list, instructionOf(list)).skillBody).toContain("\n    - in <file> too");
+	});
+});

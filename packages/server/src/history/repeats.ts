@@ -300,9 +300,10 @@ const TAIL = /^[\s.,;:!?)\]"'`]*$/;
 /**
  * Rewrites the prose variables outside code and tagged blocks, which stay byte for byte. The trailing
  * run of variables (and the punctuation between them) is cut — they are the command's arguments; a
- * variable in the middle of the text becomes `middle(span)`, so the sentence stays whole.
+ * variable in the middle of the text becomes `middle(span)`, so the sentence stays whole. Only a
+ * blank rewrite (`gaps`) tidies the spacing it leaves; a label or value rewrite changes nothing else.
  */
-function rewriteVariables(full: string, middle: (span: Span) => string): string {
+function rewriteVariables(full: string, middle: (span: Span) => string, gaps = false): string {
 	const all = proseSpans(full);
 	let cut = full.length;
 	let rest = "";
@@ -326,7 +327,8 @@ function rewriteVariables(full: string, middle: (span: Span) => string): string 
 			segment += `${text.slice(from, span.start)}${middle(span)}`;
 			from = span.end;
 		}
-		out += tidyProse(segment + text.slice(from, block.start));
+		const prose = segment + text.slice(from, block.start);
+		out += gaps ? tidyProse(prose) : prose;
 		out += text.slice(block.start, block.end);
 		at = block.end;
 	}
@@ -334,7 +336,7 @@ function rewriteVariables(full: string, middle: (span: Span) => string): string 
 }
 
 function withoutVariables(text: string): string {
-	return rewriteVariables(text, () => " ");
+	return rewriteVariables(text, () => " ", true);
 }
 
 const PI_PLACEHOLDER = /\$(?:\d|@|ARGUMENTS|\{)/;
