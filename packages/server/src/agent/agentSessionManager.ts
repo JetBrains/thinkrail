@@ -1631,7 +1631,7 @@ async function createParentSessionInternal(
 				[
 					subagents.extension,
 					createBackgroundCommandsExtension({ service: commands }),
-					resourceInterruptionExtension(sessionId, () =>
+					resourceInterruptionExtension(() =>
 						interruptedSessionResources(workspaceId, sessionId, commands),
 					),
 					...mcpHost.extensions,

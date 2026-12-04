@@ -1,9 +1,26 @@
 import type { ExtensionFactory, SessionEntry } from "@earendil-works/pi-coding-agent";
-import { isControlMessage, type ResourceRecord, resourceRecordId } from "@thinkrail/contracts";
+import {
+	CHAT_HANDOFF_CUSTOM_TYPE,
+	CONTINUE_IN_WORKSPACE_REQUEST_CUSTOM_TYPE,
+	isControlMessage,
+	type ResourceRecord,
+	resourceRecordId,
+	TODO_REVIEW_FIX_CUSTOM_TYPE,
+	TOOL_RESPONSE_CUSTOM_TYPE,
+} from "@thinkrail/contracts";
 
 const RESOURCE_INTERRUPTION_MESSAGE = "thinkrail/resource-interruptions";
 const MAX_RECORDS = 20;
 const MAX_CHARS = 12_000;
+const FOOTER_RESERVE = 200;
+const MAX_NAME = 200;
+const MAX_COMMAND = 500;
+const USER_ACTION_MESSAGES = new Set([
+	TOOL_RESPONSE_CUSTOM_TYPE,
+	CHAT_HANDOFF_CUSTOM_TYPE,
+	CONTINUE_IN_WORKSPACE_REQUEST_CUSTOM_TYPE,
+	TODO_REVIEW_FIX_CUSTOM_TYPE,
+]);
 const PREAMBLE =
 	"Host resource status for this chat: the runs listed below were interrupted when their host or chat session ended. " +
 	"This notice reports their status even if earlier start acknowledgements are absent from the visible conversation. " +
@@ -42,9 +59,9 @@ function describe(record: ResourceRecord): string {
 		return JSON.stringify({
 			kind: record.kind,
 			id: summary.id,
-			name: summary.name.slice(0, 200),
-			command: summary.command.slice(0, 500),
-			...(summary.command.length > 500 ? { commandTruncated: true } : {}),
+			name: summary.name.slice(0, MAX_NAME),
+			command: summary.command.slice(0, MAX_COMMAND),
+			...(summary.command.length > MAX_COMMAND ? { commandTruncated: true } : {}),
 			startedAt: timestamp(summary.startedAt),
 		});
 	}
@@ -53,10 +70,10 @@ function describe(record: ResourceRecord): string {
 		id: record.summary.childSessionId,
 		name:
 			typeof record.summary.roleName === "string"
-				? record.summary.roleName.slice(0, 200)
+				? record.summary.roleName.slice(0, MAX_NAME)
 				: undefined,
-		task: record.summary.task.slice(0, 500),
-		...(record.summary.task.length > 500 ? { taskTruncated: true } : {}),
+		task: record.summary.task.slice(0, MAX_COMMAND),
+		...(record.summary.task.length > MAX_COMMAND ? { taskTruncated: true } : {}),
 		createdAt: timestamp(record.summary.createdAt),
 	});
 }
@@ -68,7 +85,11 @@ function interruptionNotice(entries: readonly SessionEntry[], records: readonly 
 	let content = PREAMBLE;
 	for (const record of pending) {
 		const line = `${describe(record)}\n`;
-		if (resourceIds.length === MAX_RECORDS || content.length + line.length > MAX_CHARS - 200) break;
+		if (
+			resourceIds.length === MAX_RECORDS ||
+			content.length + line.length > MAX_CHARS - FOOTER_RESERVE
+		)
+			break;
 		content += line;
 		resourceIds.push(identity(record));
 	}
@@ -85,13 +106,15 @@ function interruptionNotice(entries: readonly SessionEntry[], records: readonly 
 }
 
 export function resourceInterruptionExtension(
-	sessionId: string,
 	readInterrupted: () => readonly ResourceRecord[],
 ): ExtensionFactory {
 	return (pi) => {
 		pi.on("before_agent_start", (event, ctx) => {
-			if (event.messageType !== "user" || isControlMessage(event.prompt)) return;
-			if (ctx.sessionManager.getSessionId() !== sessionId) return;
+			const userStarted =
+				event.messageType === "user"
+					? !isControlMessage(event.prompt)
+					: USER_ACTION_MESSAGES.has(event.message.customType);
+			if (!userStarted) return;
 			const message = interruptionNotice(ctx.sessionManager.getBranch(), readInterrupted());
 			return message ? { message } : undefined;
 		});

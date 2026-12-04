@@ -1780,15 +1780,19 @@ A run already cancelled when teardown lands keeps its own provenance and reads S
 (`"user"`) as well as a foreground child the parent's own Stop cancelled through its tool signal, which
 carries no reason (an AIR review finding on PR #1004: inferring teardown from a missing reason mislabelled
 exactly that run). A user or tool stop that merely settles during teardown stays Stopped.
-Interrupted commands and detached subagents are reported to the parent on its next prompt-started run
+Interrupted commands and detached subagents are reported to the parent on its next run the user started
 (#1000, 2026-11, replacing the earlier user-only rule; it still never wakes the parent). A parent-only
 `resourceInterruptions` extension uses the skill hint's path: `before_agent_start`'s `message`, a
 persisted hidden `thinkrail/resource-interruptions` custom message right after the prompt, so every
 later request carries it once, where the model first saw it. It never starts a turn, restores a handle
-or restarts work; opening a restored chat costs nothing. Runs a custom message starts (an extension's
-`triggerTurn`, a tool response, a host message), TODO control prompts, handled slash commands and a
-prompt refused in preflight leave it pending, and so does a steer or follow-up delivered inside such a
-run, because pi raises `before_agent_start` only for a run a prompt starts; the next prompt carries it.
+or restarts work; opening a restored chat costs nothing. A user-started run is a prompt or an idle custom
+message the user's own action sent: a tool response (answering a restart-repaired question is how a chat
+continues after Install & Restart), a chat handoff, a continue-in-workspace request or a TODO review fix.
+Completion deliveries (an extension's `triggerTurn`), TODO control prompts, handled slash commands and a
+prompt refused in preflight leave it pending, and so does a steer or follow-up delivered inside a run,
+because pi raises `before_agent_start` only when a run starts; the next user-started run carries it. A
+command line or task is cut to 500 characters, a name to 200, and a notice holds at most 20 rows in
+12,000 characters.
 Rejected: adding it through `context` and persisting a `turn_end` boundary draft (the first PR #1110
 design), which stored the notice after the first turn's tool results rather than where the model read
 it, kept the pending notice in host memory, and relied on the boundary chain pi drops whole on any

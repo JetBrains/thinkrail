@@ -9,6 +9,7 @@ import {
 	fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
 import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
+import { CHAT_HANDOFF_CUSTOM_TYPE } from "@thinkrail/contracts";
 import { recordResource, resourceHistoryRoot } from "../resourceHistory";
 import {
 	abortSession,
@@ -21,6 +22,7 @@ import {
 	promptSession,
 	reloadSessionResources,
 	removeSession,
+	sendHostMessageToSession,
 	setSessionManagerFactory,
 	setSessionPublisher,
 	setSkillAdmissionResolver,
@@ -558,6 +560,32 @@ test("an automatic custom-message turn does not consume a pending interruption n
 	expect(await noticeMessages(p)).toEqual([]);
 	faux.setResponses([fauxAssistantMessage("USER RESPONSE")]);
 	await promptSession(p.sessionId, "Continue as requested.");
+	expect(await noticeMessages(p)).toHaveLength(1);
+	await removeSession(p.sessionId);
+});
+
+test("a run the user's own action starts through a host message carries the pending notice", async () => {
+	const p = await parent();
+	command(p, "handoff-pending");
+	let seen = "";
+	faux.setResponses([
+		(context) => {
+			seen = JSON.stringify(context.messages);
+			return fauxAssistantMessage("HANDOFF RESPONSE");
+		},
+	]);
+	const settled = nextSettle(p.sessionId);
+	await sendHostMessageToSession(
+		p.sessionId,
+		CHAT_HANDOFF_CUSTOM_TYPE,
+		"Continue the handed-off work.",
+		{
+			handoff: true,
+		},
+	);
+	await settled;
+	expect(seen).toContain("Continue the handed-off work.");
+	expect(seen).toContain("bun run handoff-pending");
 	expect(await noticeMessages(p)).toHaveLength(1);
 	await removeSession(p.sessionId);
 });

@@ -147,4 +147,5 @@ if (mode === "start") {
 	await settleSessionsForShutdown();
 	disposeAllSessions();
 	configurePiRuntime(null);
+	process.exit(0);
 }
