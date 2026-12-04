@@ -1563,7 +1563,6 @@
 	"panels.reveal.fileManager": "Показать в файловом менеджере",
 	"panels.reveal.files": "Показать в Files",
 	"panels.reveal.finder": "Показать в Finder",
-	"panels.reveal.offline": "Переподключитесь, чтобы показать этот элемент",
 	"panels.reviewCommenting.deleteFailed": "Не удалось удалить черновик",
 	"panels.reviewCommenting.hostTooOld": "Эта версия хоста старше интерфейса проверки: она не сохранит комментарий к области или ячейке. Обновите хост или оставьте комментарий к исходному коду.",
 	"panels.reviewCommenting.saveFailed": "Не удалось сохранить комментарий",
