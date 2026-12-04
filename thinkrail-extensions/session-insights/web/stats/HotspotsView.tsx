@@ -5,8 +5,6 @@ import {
 	RiExternalLinkLine,
 	RiFilter3Line,
 	RiFlowChart,
-	RiListUnordered,
-	RiNodeTree,
 } from "@remixicon/react";
 import { localeOf, type Translator, useT } from "@thinkrail/locales/react";
 import type {
@@ -16,7 +14,7 @@ import type {
 	SessionRef,
 	StatsHotspotsResult,
 } from "@thinkrail/pi-session-insights/core";
-import { Button, IconButton } from "@thinkrail/ui/button";
+import { Button } from "@thinkrail/ui/button";
 import { LoadingRegion } from "@thinkrail/ui/skeleton";
 import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
 import { cn } from "@thinkrail/ui/utils";
@@ -26,7 +24,6 @@ import { formatCount, formatDay } from "../format";
 import { ShareBar } from "../ShareBar";
 import { ACTION_LABEL, ACTION_RULE, ACTION_SIGNAL, ACTION_STEPS, SORT_LABEL } from "./copy";
 import { Fig } from "./Fig";
-import { fileKey, HeatTree } from "./HeatTree";
 
 const SORTS: readonly HotspotSort[] = ["touches", "changes", "sessions"];
 const ACTIONS: readonly HotspotAction[] = [
@@ -56,8 +53,10 @@ const ACTION_TONE = {
 
 export type ShowSessions = (label: string, ids: readonly string[]) => void;
 
-/** The ranked list, or the heat tree of the same files. */
-export type HotspotsLayout = "list" | "tree";
+/** A hotspot's identity across projects: the same path in two projects is two files. */
+export function fileKey(file: Pick<HotspotFile, "projectId" | "path">): string {
+	return `${file.projectId ?? ""}\u0000${file.path}`;
+}
 
 function split(path: string): { dir: string; name: string } {
 	const at = path.lastIndexOf("/");
@@ -354,17 +353,12 @@ function HotspotRow({
 	);
 }
 
-/**
- * File hotspots across sessions: a ranked list with one rule-based action per file and its "why", or
- * the heat tree of the same files. Workspace-relative paths only.
- */
+/** File hotspots across sessions: a ranked list with one rule-based action per file and its "why". */
 export function HotspotsView({
 	result,
 	busy = false,
 	sort,
 	onSort,
-	view,
-	onView,
 	onShowSessions,
 	onOpenSession,
 	onOpenFile,
@@ -374,8 +368,6 @@ export function HotspotsView({
 	busy?: boolean;
 	sort: HotspotSort;
 	onSort: (sort: HotspotSort) => void;
-	view: HotspotsLayout;
-	onView: (view: HotspotsLayout) => void;
 	onShowSessions: ShowSessions;
 	onOpenSession: (session: SessionRef, eventId: string | null) => void;
 	onOpenFile: (workspaceId: string, path: string) => void;
@@ -430,29 +422,6 @@ export function HotspotsView({
 							/>
 						))}
 					</fieldset>
-					<fieldset
-						aria-label={t("sessionInsights.hotspots.viewLabel")}
-						className="flex items-center gap-2 border-border-default border-l pl-4"
-					>
-						<IconButton
-							icon={RiListUnordered}
-							size="s"
-							label={t("sessionInsights.hotspots.list")}
-							data-testid="hotspots-view-list"
-							aria-pressed={view === "list"}
-							selected={view === "list"}
-							onClick={() => onView("list")}
-						/>
-						<IconButton
-							icon={RiNodeTree}
-							size="s"
-							label={t("sessionInsights.hotspots.tree")}
-							data-testid="hotspots-view-tree"
-							aria-pressed={view === "tree"}
-							selected={view === "tree"}
-							onClick={() => onView("tree")}
-						/>
-					</fieldset>
 				</span>
 			</div>
 			{busy ? (
@@ -466,14 +435,6 @@ export function HotspotsView({
 				<p data-testid="hotspots-empty" className="p-16 text-center tr-text-ui text-text-muted">
 					{t("sessionInsights.hotspots.empty")}
 				</p>
-			) : view === "tree" ? (
-				<HeatTree
-					result={result}
-					projectNames={names}
-					selected={open}
-					onSelect={(file) => setOpen(fileKey(file))}
-					detail={detail}
-				/>
 			) : (
 				<>
 					<div className="flex flex-wrap items-center gap-4 px-12 py-4">

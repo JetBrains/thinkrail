@@ -43,7 +43,7 @@ import {
 } from "../../stats/copy";
 import { Fig } from "../../stats/Fig";
 import { findingCopy, SeverityCount } from "../../stats/FindingsView";
-import { fileKey } from "../../stats/HeatTree";
+import { fileKey } from "../../stats/HotspotsView";
 import { dayLabel, valueText } from "../../stats/UsageChart";
 import type { ProjectLink } from "./ProjectOverview";
 

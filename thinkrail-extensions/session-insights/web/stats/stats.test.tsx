@@ -20,7 +20,6 @@ import { DEFAULT_STATS_VIEW } from "../viewState";
 import { hideFinding, loadFindings, loadHotspots, loadUsage, stillReading } from "./api";
 import { FindingsBadge } from "./FindingsBadge";
 import { FindingsView } from "./FindingsView";
-import { HeatTree, heatTree } from "./HeatTree";
 import { HotspotDetail, HotspotsView } from "./HotspotsView";
 import { StatsView } from "./StatsView";
 import { UsageView } from "./UsageView";
@@ -522,8 +521,6 @@ describe("hotspots", () => {
 				result={hotspotsResult()}
 				sort="touches"
 				onSort={noop}
-				view="list"
-				onView={noop}
 				onShowSessions={noop}
 				onOpenSession={noop}
 				onOpenFile={noop}
@@ -567,29 +564,6 @@ describe("hotspots", () => {
 			/>,
 		);
 		expect(closed).toMatch(/data-testid="hotspot-open-file"[^>]*disabled=""/);
-	});
-
-	test("the heat tree nests files under folders, compacts single-folder runs and badges rework", () => {
-		const result = hotspotsResult();
-		const [root] = heatTree(result);
-		expect(root?.children.map((node) => [node.kind, node.path])).toEqual([
-			["dir", "src"],
-			["file", "README.md"],
-		]);
-		const markup = html(
-			<HeatTree
-				result={result}
-				projectNames={new Map([["p1", "Alpha"]])}
-				selected={null}
-				onSelect={noop}
-				detail={() => null}
-			/>,
-		);
-		expect(markup).toContain('data-path="src/parser"');
-		expect(markup).toContain(">src/parser<");
-		expect(markup).toContain('data-testid="heat-rework"');
-		expect(markup).toContain("⟳10");
-		expect(markup).toContain("+30");
 	});
 });
 

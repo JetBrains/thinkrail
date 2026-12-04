@@ -40,7 +40,6 @@ import {
 	seedStatsSessions,
 	seedTimelineSessions,
 	seedWorkspaceSession,
-	TIMELINE_DAY,
 	TIMELINE_SESSIONS,
 } from "./fixtures/sessions";
 import { E2eWire } from "./fixtures/wire";
@@ -1323,9 +1322,7 @@ test("a failed call folded into a repeat shows for a jump to it and for the Erro
 	await expect(failing).toHaveCount(0);
 });
 
-test("turn cards, the actor timeline and the day view read one session's turns and a day's sessions", async ({
-	page,
-}) => {
+test("turn cards and the actor timeline read one session's turns", async ({ page }) => {
 	await page.setViewportSize({ width: 1920, height: 1080 });
 	await openFixtureProject(page);
 	const workspace = await defaultWorkspace();
@@ -1390,27 +1387,6 @@ test("turn cards, the actor timeline and the day view read one session's turns a
 	await timeline.getByTestId("timeline-axis-steps").click();
 	await expect(timeline.getByTestId("timeline-gap-label")).toHaveCount(0);
 	await shot(page, "session-insights/s4", "timeline-steps");
-
-	await showProject(panel, "sessions");
-	await panel.getByTestId("hub-sessions-days").click();
-	await expect(panel.getByTestId("hub-sessions-days")).toHaveAttribute("aria-pressed", "true");
-	const day = panel.getByTestId("day-view");
-	await expect(day).toHaveAttribute("data-day", TIMELINE_DAY.key);
-	const dayRows = day.getByTestId("day-row");
-	await expect(dayRows).toHaveCount(2);
-	await expect(dayRows.nth(0)).toHaveAttribute("data-session-id", TIMELINE_SESSIONS.busy.id);
-	await expect(day.getByTestId("day-title")).toContainText("2 sessions");
-	await expect(day.getByTestId("day-canvas")).toBeVisible();
-	await shot(page, "session-insights/s4", "day");
-
-	await day
-		.locator(`[data-testid="day-row"][data-session-id="${TIMELINE_SESSIONS.docs.id}"]`)
-		.click();
-	const opened = await expectShown(panel, TIMELINE_SESSIONS.docs.id);
-	await expect(opened.getByTestId("session-insights-session-title")).toHaveText(
-		TIMELINE_SESSIONS.docs.title,
-	);
-	await expect(panel.getByTestId("hub-nav-session")).toHaveCount(2);
 });
 
 test("subagent waves, the plan and skill bands, and errors as recovery chains explain one session", async ({
@@ -1774,18 +1750,6 @@ test("statistics find a failing command and unused skills, chart usage by day an
 	);
 	await expect(detail.getByTestId("hotspot-open-file")).toBeEnabled();
 	await shot(panel, "session-insights/s7", "hotspots");
-	await hotspots.getByTestId("hotspots-view-tree").click();
-	const tree = hotspots.getByTestId("heat-tree");
-	const parserRow = tree.locator('[data-testid="heat-file"][data-path="src/parser.ts"]');
-	await expect(parserRow.getByTestId("heat-rework")).toContainText("⟳10");
-	await expect(tree.locator('[data-testid="heat-dir"][data-path="src"]')).toBeVisible();
-	await parserRow.click();
-	await expect(tree.getByTestId("hotspot-detail")).toHaveAttribute("data-path", "src/parser.ts");
-	await shot(panel, "session-insights/s7", "heat-tree");
-
-	await panel.getByTestId("session-insights-scope-all").click();
-	await expect(tree.getByTestId("heat-project")).toHaveCount(2);
-	await shot(panel, "session-insights/s7", "heat-tree-all-projects");
 
 	await showProject(panel, "findings");
 	const link = findings
@@ -2159,7 +2123,7 @@ const PROJECT_VIEWS = [
 	["ab", "A/B"],
 ] as const;
 
-test("the hub's navigation lists the project's views with What to do's badge and List | By day, and keeps its place across a tab switch and a reload", async ({
+test("the hub's navigation lists the project's views with What to do's badge, and keeps its place across a tab switch and a reload", async ({
 	page,
 }) => {
 	await page.setViewportSize({ width: 1920, height: 1080 });
@@ -2181,16 +2145,6 @@ test("the hub's navigation lists the project's views with What to do's badge and
 	await expect(nav.getByTestId("hub-nav-close-sessions")).toHaveCount(0);
 	await expect(nav.getByTestId("hub-nav-close-comparisons")).toHaveCount(0);
 
-	await expect(panel.getByTestId("hub-sessions-list")).toHaveAttribute("aria-pressed", "true");
-	await panel.getByTestId("hub-sessions-days").click();
-	await expect(panel.getByTestId("hub-sessions-days")).toHaveAttribute("aria-pressed", "true");
-	await expect(panel.getByTestId("day-view")).toBeVisible();
-	await expect(panel.getByTestId("session-insights-table")).toHaveCount(0);
-	await showProject(panel, "usage");
-	await expect(panel.getByTestId("hub-sessions-days")).toHaveCount(0);
-	await showProject(panel, "sessions");
-	await expect(panel.getByTestId("day-view")).toBeVisible();
-	await panel.getByTestId("hub-sessions-list").click();
 	await expect(panel.getByTestId("session-insights-table")).toBeVisible();
 
 	const badge = nav.getByTestId("hub-nav-findings").getByTestId("hub-findings-badge");

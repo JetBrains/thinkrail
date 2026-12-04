@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { PanelHost } from "@thinkrail/extension-api/web";
 import type { SessionTraceResult, TraceEvent } from "@thinkrail/pi-session-insights/core";
-import { loadDay } from "../day/api";
 import { SOURCES, sessionRow } from "../fixtures.test";
 import { llm, T0, turn } from "../trace/events.test";
 import {
@@ -150,7 +149,7 @@ describe("loadTrace", () => {
 		);
 	});
 
-	test("the timeline and the day ask their queries and refuse another payload version", async () => {
+	test("the timeline asks its query and refuses another payload version", async () => {
 		const timeline = host(() => ({
 			apiVersion: 12,
 			found: false,
@@ -161,25 +160,9 @@ describe("loadTrace", () => {
 			found: false,
 		});
 		expect(timeline.calls).toEqual([{ method: "session.timeline", params: { sessionId: "s1" } }]);
-		const day = host(() => ({
-			apiVersion: 12,
-			days: [],
-			sessions: [],
-			hours: [],
-			sources: SOURCES,
-		}));
-		await loadDay(day.host, { kind: "all" }, null, new AbortController().signal);
-		await loadDay(day.host, { kind: "all" }, "2026-11-03", new AbortController().signal);
-		expect(day.calls.map((call) => call.params)).toEqual([
-			{ scope: { kind: "all" } },
-			{ scope: { kind: "all" }, day: "2026-11-03" },
-		]);
 		const skewed = host(() => ({ apiVersion: 2, found: true, timeline: null, sources: SOURCES }));
 		await expect(
 			loadTimeline(skewed.host, "s1", new AbortController().signal),
-		).rejects.toBeInstanceOf(VersionSkew);
-		await expect(
-			loadDay(skewed.host, { kind: "all" }, null, new AbortController().signal),
 		).rejects.toBeInstanceOf(VersionSkew);
 	});
 });
