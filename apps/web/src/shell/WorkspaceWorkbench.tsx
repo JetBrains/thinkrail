@@ -46,7 +46,7 @@ import { revealInFileManager } from "../panels/fileTreeActions";
 import { startChatInTab } from "../panels/openChat";
 import { fileComparisonTab, openFileAtLine, openFileInTab } from "../panels/openTabs";
 import { ProjectTree } from "../panels/ProjectTree";
-import { useFileManagerRevealAction } from "../panels/RevealMenuItems";
+import { useFileManagerReveal } from "../panels/RevealMenuItems";
 import { ReviewPanel, selectActiveReviewedPath } from "../panels/ReviewPanel";
 import { reviewFlagForPaths, reviewFlags, tabReviewPaths } from "../panels/reviewModel";
 import { SpecsPanel } from "../panels/SpecsPanel";
@@ -402,16 +402,22 @@ function suggestionShortcuts(keybindings: ResolvedKeybindings): SuggestionShortc
 }
 
 export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
-	const { label, unavailableReason } = useFileManagerRevealAction();
-	const fileReveal = useMemo(
-		() => ({
-			label,
-			unavailableReason,
-			run: (path: string) => revealInFileManager(workspaceId, path),
-		}),
-		[label, unavailableReason, workspaceId],
-	);
 	const t = useT();
+	const reveal = useFileManagerReveal();
+	const revealLabel = t(reveal.label);
+	const revealOffline = reveal.state === "offline" ? t("panels.reveal.offline") : undefined;
+	const revealHidden = reveal.state === "unsupported";
+	const fileReveal = useMemo(
+		() =>
+			revealHidden
+				? undefined
+				: {
+						label: revealLabel,
+						unavailableReason: revealOffline,
+						run: (path: string) => revealInFileManager(workspaceId, path),
+					},
+		[revealHidden, revealLabel, revealOffline, workspaceId],
+	);
 	const status = useAppStore((state) => state.status);
 	const connectionGeneration = useAppStore((state) => state.connectionGeneration);
 	const canRenameChat = useAppStore(selectCanRenameChat);
@@ -1058,7 +1064,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 				leftRailItems={railItems}
 				renderTabBody={renderTabBody}
 				renderTabAdornment={renderTabAdornment}
-				fileReveal={fileReveal}
+				{...(fileReveal ? { fileReveal } : {})}
 				renderToolBody={renderToolBody}
 				renderEmptyCenter={renderEmptyCenter}
 				renderCenterActions={renderCenterActions}

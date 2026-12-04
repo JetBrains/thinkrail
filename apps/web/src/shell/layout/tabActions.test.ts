@@ -170,7 +170,7 @@ describe("tabActions", () => {
 		const document = documentWith({ center: { kind: "group", id: "center-a", tabs: targets } });
 		for (const tab of targets) {
 			const action = actionsFor(document, tab, { fileReveal }).find(
-				(item) => item.id === "tab.revealFile",
+				(item) => item.id === "tab.revealInFileManager",
 			);
 			expect(action).toMatchObject({ surface: "both", label: fileReveal.label });
 			if (!action) throw new Error("no file reveal action");
@@ -188,11 +188,11 @@ describe("tabActions", () => {
 		expect(
 			actionsFor(document, file("a2"), {
 				fileReveal: { ...fileReveal, unavailableReason: "Host is offline" },
-			}).find((action) => action.id === "tab.revealFile")?.unavailable?.reason,
+			}).find((action) => action.id === "tab.revealInFileManager")?.unavailable?.reason,
 		).toBe("Host is offline");
 		expect(
 			actionsFor(documentWith(), terminal, { fileReveal }).map((action) => action.id),
-		).not.toContain("tab.revealFile");
+		).not.toContain("tab.revealInFileManager");
 	});
 
 	test("a singleton tool gets no center-only commands and is never closed as a tab", () => {

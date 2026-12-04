@@ -97,7 +97,7 @@ async function openRevealCommand(page: Page) {
 	await pressPlatformShortcut(page, "k");
 	await expect(page.getByTestId("search-palette")).toBeVisible();
 	await page.getByTestId("search-input").fill(">reveal");
-	return page.locator('[data-testid="search-row"][data-item-id="command:tab.revealFile"]');
+	return page.locator('[data-testid="search-row"][data-item-id="command:tab.revealInFileManager"]');
 }
 
 test("Files reveal targets the clicked file, folder and deepest compact folder without opening them", async ({
@@ -264,7 +264,9 @@ for (const [hostPlatform, label] of [
 	});
 }
 
-test("old hosts and disconnected menus cannot queue reveal for reconnect", async ({ page }) => {
+test("old hosts hide reveal, and a disconnected menu cannot queue it for reconnect", async ({
+	page,
+}) => {
 	const wire = await observeRevealWire(page, {
 		protocolVersion: FS_REVEAL_PROTOCOL_VERSION - 1,
 	});
@@ -273,7 +275,8 @@ test("old hosts and disconnected menus cannot queue reveal for reconnect", async
 	await row.dblclick();
 	const tab = page.getByTestId("editor-tab").filter({ hasText: "README.md" });
 	await tab.click({ button: "right" });
-	await expect(page.getByTestId("file-reveal")).toHaveAttribute("aria-disabled", "true");
+	await expect(page.getByTestId("tab-copy-path")).toBeVisible();
+	await expect(page.getByTestId("file-reveal")).toHaveCount(0);
 	await page.keyboard.press("Escape");
 	await expect(tab).toHaveAttribute("data-active", "true");
 	const reveal = await openRevealCommand(page);

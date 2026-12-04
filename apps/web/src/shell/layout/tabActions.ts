@@ -340,7 +340,7 @@ function fileActions(
 	if (fileReveal) {
 		const { label, unavailableReason } = fileReveal;
 		actions.push({
-			id: "tab.revealFile",
+			id: "tab.revealInFileManager",
 			section: "copy",
 			surface: "both",
 			label,

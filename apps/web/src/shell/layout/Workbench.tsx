@@ -820,7 +820,7 @@ export function Workbench({
 					) {
 						return;
 					}
-					if (action.id !== "tab.revealFile") tabSelectionEpoch.current += 1;
+					tabSelectionEpoch.current += 1;
 					performTabAction(action, {
 						apply,
 						select: (keep) => {

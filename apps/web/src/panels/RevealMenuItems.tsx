@@ -3,7 +3,7 @@ import type { HostPlatform } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
 import { ContextMenuItem } from "@thinkrail/ui/context-menu";
-import { useAppStore } from "../store";
+import { selectHostReachable, useAppStore } from "../store";
 import { revealInFileManager, revealInFilesPanel, supportsFsReveal } from "./fileTreeActions";
 
 interface RevealMenuItemProps {
@@ -18,27 +18,25 @@ export function revealInFileManagerLabel(platform: HostPlatform | null): Message
 	return "panels.reveal.fileManager";
 }
 
-export function useFileManagerRevealAction() {
-	const t = useT();
+export type FileManagerReveal = "ready" | "offline" | "unsupported";
+
+export function useFileManagerReveal(): { label: MessageKey; state: FileManagerReveal } {
+	const reachable = useAppStore(selectHostReachable);
 	const supported = useAppStore((s) => supportsFsReveal(s.protocolVersion));
-	const status = useAppStore((s) => s.status);
-	const labelKey = useAppStore((s) => revealInFileManagerLabel(s.hostPlatform));
-	const unavailableReason =
-		status !== "connected"
-			? t("panels.reveal.offline")
-			: supported
-				? undefined
-				: t("panels.reveal.unsupportedHost");
-	return { label: t(labelKey), unavailableReason };
+	const label = useAppStore((s) => revealInFileManagerLabel(s.hostPlatform));
+	return { label, state: !reachable ? "offline" : supported ? "ready" : "unsupported" };
 }
 
 export function RevealInFileManagerMenuItem({ workspaceId, path, testId }: RevealMenuItemProps) {
 	const t = useT();
-	const supported = useAppStore((s) => supportsFsReveal(s.protocolVersion));
-	const label = useAppStore((s) => revealInFileManagerLabel(s.hostPlatform));
-	if (!supported) return null;
+	const { label, state } = useFileManagerReveal();
+	if (state === "unsupported") return null;
 	return (
-		<ContextMenuItem data-testid={testId} onSelect={() => revealInFileManager(workspaceId, path)}>
+		<ContextMenuItem
+			data-testid={testId}
+			disabled={state === "offline"}
+			onSelect={() => revealInFileManager(workspaceId, path)}
+		>
 			<RiFolderOpenLine />
 			{t(label)}
 		</ContextMenuItem>

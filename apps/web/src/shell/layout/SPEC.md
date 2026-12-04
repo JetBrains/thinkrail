@@ -297,8 +297,8 @@ preview, the four splits) and auxiliary terminals carry no splits. File and diff
 and **Copy relative path** in a separate group; other kinds omit them. The same group offers the
 shell-injected **Reveal in Finder / Show in Explorer / Reveal in file manager** action. It identifies
 the clicked file or diff tab's current worktree path without selecting or keeping it. The menu stays
-text-only, and unsupported or disconnected hosts show the action disabled with a reason. The shell
-injects its label, availability and path callback; layout imports no store or transport. Copying
+text-only. The shell injects its label, availability reason and path callback, and omits it for a host
+that predates it; layout imports no store or transport. Copying
 identifies the clicked tab and does not select or keep it. The shell injects the workspace worktree path so the layout can join
 it with the tab's file path without importing store or transport. A chat tab adds, right after *Rename
 chat*, each action the shell injects for its session (`chatActions`, by session id: a label, a bound
@@ -314,7 +314,7 @@ command the tab's context menu shows — with its stable id, label, menu section
 label/reason where it applies but cannot run now — and its effect (a lazily computed `model.ts` result,
 or a select / rename / focus-group / copy / hide / reveal / close request that `performTabAction` hands
 to injected handlers, or an injected action's own `run`). The OS reveal uses that `run` effect and
-appears in both the menu and the Active tab palette. It leaves the tab-selection epoch untouched.
+appears in both the menu and the Active tab palette.
 The context menu renders from it (sections become separators; computed only when
 the menu opens); the shell's palette lists from it through the provider below. Neither keeps an inline
 availability rule, so they cannot drift. Each action names its `surface`: *Focus tab*, the in-strip

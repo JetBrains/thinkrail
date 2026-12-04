@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, lstatSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { delimiter, dirname, win32 } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -155,7 +155,7 @@ export function revealInFileManager(
 		platform === "darwin"
 			? ["open", worktreePath]
 			: platform === "win32"
-				? ["explorer", win32.normalize(worktreePath)]
+				? ["explorer", `"${win32.normalize(worktreePath)}"`]
 				: ["xdg-open", worktreePath];
 	launchFileManager(cmd, spawn, platform);
 }
@@ -171,10 +171,7 @@ export function revealItemInFileManager(
 	spawn: SpawnFn = defaultSpawn,
 	platform: NodeJS.Platform = process.platform,
 ): void {
-	if (!existsSync(path)) throw new Error(`Not found: ${path}`);
-	if (platform === "win32" && path.includes('"')) {
-		throw new Error("File manager item path contains a double quote");
-	}
+	if (!lstatSync(path, { throwIfNoEntry: false })) throw new Error(`Not found: ${path}`);
 	const cmd =
 		platform === "darwin"
 			? ["open", "-R", path]
@@ -188,19 +185,15 @@ export function revealItemInFileManager(
 						pathToFileURL(path).href.replaceAll(",", "%2C"),
 						dirname(path),
 					];
-	launchFileManager(cmd, spawn, platform, {
-		...(platform === "win32" ? { windowsVerbatimArguments: true } : {}),
-	});
+	launchFileManager(cmd, spawn, platform);
 }
 
-function launchFileManager(
-	cmd: string[],
-	spawn: SpawnFn,
-	platform: NodeJS.Platform,
-	options: Parameters<SpawnFn>[1] = {},
-): void {
+function launchFileManager(cmd: string[], spawn: SpawnFn, platform: NodeJS.Platform): void {
 	try {
-		spawn(cmd, { windowsHide: false, ...options });
+		spawn(cmd, {
+			windowsHide: false,
+			...(platform === "win32" ? { windowsVerbatimArguments: true } : {}),
+		});
 	} catch {
 		throw new Error(`No file manager launcher available on this host (${platform}).`);
 	}

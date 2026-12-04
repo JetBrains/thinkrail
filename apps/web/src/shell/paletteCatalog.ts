@@ -645,7 +645,7 @@ const HIDE_ICONS = {
 } as const;
 
 function tabActionIcon({ id, effect, section }: TabAction): RemixiconComponentType {
-	if (id === "tab.revealFile") return RiFolderOpenLine;
+	if (id === "tab.revealInFileManager") return RiFolderOpenLine;
 	switch (effect.kind) {
 		case "close":
 			return RiCloseLine;
@@ -675,10 +675,10 @@ function tabCommands(deps: PaletteCatalogDeps): Command[] {
 				group: "tab",
 				icon: tabActionIcon(action),
 				keywords:
-					action.id === "tab.revealFile"
-						? ["tab", "file", "finder", "explorer", "file manager"]
+					action.id === "tab.revealInFileManager"
+						? ["tab", "file", "reveal", "show", "finder", "explorer", "file manager"]
 						: ["tab", "editor", "group", "pane"],
-				...(action.id === "tab.revealFile" ? { mutates: true } : {}),
+				...(action.id === "tab.revealInFileManager" ? { mutates: true } : {}),
 				...(isKeybindingId(action.id) ? shortcutOf(deps, action.id) : {}),
 				run: () => actions.runTabAction(action.id),
 			}),

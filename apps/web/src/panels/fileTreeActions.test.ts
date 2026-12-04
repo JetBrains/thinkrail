@@ -42,18 +42,27 @@ test("copy, paste and delete stay hidden until the host serves them", () => {
 });
 
 test("reveal rechecks the live host before requesting and reports failures", async () => {
-	const { status, protocolVersion } = useAppStore.getState();
+	const { status, protocolVersion, welcomeGeneration } = useAppStore.getState();
 	try {
 		for (const connection of [
-			{ status: "disconnected", protocolVersion: FS_REVEAL_PROTOCOL_VERSION },
-			{ status: "connected", protocolVersion: null },
-			{ status: "connected", protocolVersion: FS_REVEAL_PROTOCOL_VERSION - 1 },
+			{ status: "disconnected", protocolVersion: FS_REVEAL_PROTOCOL_VERSION, welcomeGeneration: 1 },
+			{ status: "connected", protocolVersion: FS_REVEAL_PROTOCOL_VERSION, welcomeGeneration: 0 },
+			{ status: "connected", protocolVersion: null, welcomeGeneration: 1 },
+			{
+				status: "connected",
+				protocolVersion: FS_REVEAL_PROTOCOL_VERSION - 1,
+				welcomeGeneration: 1,
+			},
 		] as const) {
 			useAppStore.setState(connection);
 			revealInFileManager("w1", "src/app");
 		}
 		expect(requests).toEqual([]);
-		useAppStore.setState({ status: "connected", protocolVersion: FS_REVEAL_PROTOCOL_VERSION });
+		useAppStore.setState({
+			status: "connected",
+			protocolVersion: FS_REVEAL_PROTOCOL_VERSION,
+			welcomeGeneration: 1,
+		});
 		answer = () => Promise.reject(new Error("The selected item no longer exists"));
 		revealInFileManager("w1", "src/app");
 		await Promise.resolve();
@@ -65,7 +74,7 @@ test("reveal rechecks the live host before requesting and reports failures", asy
 			message: "The selected item no longer exists",
 		});
 	} finally {
-		useAppStore.setState({ status, protocolVersion });
+		useAppStore.setState({ status, protocolVersion, welcomeGeneration });
 	}
 });
 

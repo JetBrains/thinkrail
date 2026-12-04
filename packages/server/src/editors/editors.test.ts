@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, win32 } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -168,7 +168,7 @@ describe("pathWhich", () => {
 
 describe("revealInFileManager", () => {
 	const dir = mkdtempSync(join(tmpdir(), "thinkrail-reveal-"));
-	const revealCalls: { cmd: string[]; options: { windowsHide?: boolean } | undefined }[] = [];
+	const revealCalls: { cmd: string[]; options: Parameters<SpawnFn>[1] }[] = [];
 	const recordingReveal: SpawnFn = (cmd, options) => {
 		revealCalls.push({ cmd, options });
 	};
@@ -180,10 +180,17 @@ describe("revealInFileManager", () => {
 		expect(revealCalls.map((call) => call.cmd)).toEqual([["open", dir]]);
 	});
 
-	test("Windows: explorer, given backslash separators it can parse", () => {
+	test("Windows: explorer gets a quoted backslash path verbatim, so a comma stays in it", () => {
+		const comma = join(dir, "client,2026");
+		mkdirSync(comma);
 		revealCalls.length = 0;
-		revealInFileManager(dir.replaceAll("\\", "/"), recordingReveal, "win32");
-		expect(revealCalls.map((call) => call.cmd)).toEqual([["explorer", win32.normalize(dir)]]);
+		revealInFileManager(comma.replaceAll("\\", "/"), recordingReveal, "win32");
+		expect(revealCalls).toEqual([
+			{
+				cmd: ["explorer", `"${win32.normalize(comma)}"`],
+				options: { windowsHide: false, windowsVerbatimArguments: true },
+			},
+		]);
 		expect(revealCalls[0]?.cmd[1]).not.toContain("/");
 	});
 
@@ -197,7 +204,10 @@ describe("revealInFileManager", () => {
 		for (const platform of ["darwin", "win32", "linux"] as const) {
 			revealCalls.length = 0;
 			revealInFileManager(dir, recordingReveal, platform);
-			expect(revealCalls[0]?.options).toEqual({ windowsHide: false });
+			expect(revealCalls[0]?.options).toEqual({
+				windowsHide: false,
+				...(platform === "win32" ? { windowsVerbatimArguments: true } : {}),
+			});
 		}
 	});
 
@@ -254,13 +264,13 @@ describe("revealItemInFileManager", () => {
 	});
 
 	test.skipIf(process.platform === "win32")(
-		"refuses embedded quotes before forming a verbatim Windows argument",
+		"a dangling link the Files tree lists is revealed, not reported missing",
 		() => {
-			const quoted = join(dir, 'report"draft.md');
-			writeFileSync(quoted, "report");
+			const link = join(dir, "dangling-link");
+			symlinkSync(join(dir, "gone-target"), link);
 			calls.length = 0;
-			expect(() => revealItemInFileManager(quoted, recording, "win32")).toThrow(/double quote/);
-			expect(calls).toEqual([]);
+			revealItemInFileManager(link, recording, "darwin");
+			expect(calls.map((call) => call.cmd)).toEqual([["open", "-R", link]]);
 		},
 	);
 
