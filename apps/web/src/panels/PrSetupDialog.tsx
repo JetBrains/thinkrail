@@ -17,14 +17,50 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@thinkrail/ui/dialog";
+import { Textarea } from "@thinkrail/ui/textarea";
 import { useState } from "react";
 import { copyText } from "@/lib";
 
 export type PrSetupState =
 	| { kind: "push-auth"; detail: string }
-	| { kind: "gh"; problem: GhSetupProblem; compareUrl?: string };
+	| { kind: "gh"; problem: GhSetupProblem; compareUrl?: string; omittedBody?: string }
+	| { kind: "compare-body"; compareUrl: string; omittedBody: string };
 
 const CopiedIcon = withIconClass(Check, "text-feedback-success");
+
+export function DescriptionBox({ body }: { body: string }) {
+	const t = useT();
+	const [copied, setCopied] = useState(false);
+	const copy = async () => {
+		if (await copyText(body)) {
+			setCopied(true);
+			setTimeout(() => setCopied(false), 1_500);
+		}
+	};
+	return (
+		<div className="flex min-h-0 flex-col gap-8">
+			<Textarea
+				readOnly
+				value={body}
+				data-testid="open-pr-omitted-body"
+				rows={10}
+				className="min-h-160 flex-1 resize-y tr-code-text"
+			/>
+			<div className="flex justify-end">
+				<Button
+					variant="outline"
+					size="m"
+					iconLeft={copied ? CopiedIcon : Copy}
+					tooltip={t("panels.prSetup.copyDescription")}
+					data-testid="open-pr-omitted-body-copy"
+					onClick={() => void copy()}
+				>
+					{t(copied ? "common.copied" : "panels.prSetup.copyDescription")}
+				</Button>
+			</div>
+		</div>
+	);
+}
 
 function CommandRow({ command, onRun }: { command: string; onRun: (command: string) => void }) {
 	const t = useT();
@@ -132,6 +168,8 @@ export function PrSetupDialog({
 }) {
 	const t = useT();
 	const installHint = state?.kind === "gh" ? ghInstallHint(state.problem, platform) : null;
+	const handoff = state?.kind === "gh" || state?.kind === "compare-body" ? state : null;
+	const keepsBody = handoff?.omittedBody !== undefined;
 	return (
 		<Dialog open={state !== null} onOpenChange={(open) => !open && onClose()}>
 			<DialogContent
@@ -175,28 +213,44 @@ export function PrSetupDialog({
 								<CommandRow key={command} command={command} onRun={onRun} />
 							))}
 						</div>
-						{state.compareUrl ? (
+						{state.omittedBody === undefined ? null : (
+							<>
+								<p className="tr-text-ui text-text-muted">{t("panels.prSetup.bodyDescription")}</p>
+								<DescriptionBox body={state.omittedBody} />
+							</>
+						)}
+						{state.compareUrl && state.omittedBody === undefined ? (
 							<p className="tr-text-ui text-text-muted">{t("panels.prSetup.compareHint")}</p>
 						) : null}
 					</>
+				) : state?.kind === "compare-body" ? (
+					<>
+						<DialogHeader>
+							<DialogTitle>{t("panels.prSetup.bodyTitle")}</DialogTitle>
+							<DialogDescription>{t("panels.prSetup.bodyDescription")}</DialogDescription>
+						</DialogHeader>
+						<DescriptionBox body={state.omittedBody} />
+					</>
 				) : null}
 				<DialogFooter>
-					{state?.kind === "gh" && state.compareUrl ? (
+					{handoff?.compareUrl ? (
 						<a
 							data-testid="open-pr-setup-compare"
-							href={state.compareUrl}
+							href={handoff.compareUrl}
 							target="_blank"
 							rel="noopener noreferrer"
-							onClick={onCompareOpen}
+							onClick={keepsBody ? undefined : onCompareOpen}
 							className={buttonVariants({ variant: "outline", size: "l" })}
 						>
 							<ExternalLink aria-hidden />
 							{t("panels.prSetup.openCompare")}
 						</a>
 					) : null}
-					<Button iconLeft={RefreshCw} data-testid="open-pr-setup-retry" onClick={onRetry}>
-						{t("panels.prSetup.tryAgain")}
-					</Button>
+					{state?.kind === "compare-body" ? null : (
+						<Button iconLeft={RefreshCw} data-testid="open-pr-setup-retry" onClick={onRetry}>
+							{t("panels.prSetup.tryAgain")}
+						</Button>
+					)}
 				</DialogFooter>
 			</DialogContent>
 		</Dialog>

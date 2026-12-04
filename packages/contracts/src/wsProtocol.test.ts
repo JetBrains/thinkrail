@@ -74,6 +74,7 @@ import {
 	PI_PACKAGES_PROTOCOL_VERSION,
 	PLAN_REVIEW_SUBAGENT_PROTOCOL_VERSION,
 	PLAN_SUMMARY_GENERATION_PROTOCOL_VERSION,
+	PR_COMPARE_BODY_PROTOCOL_VERSION,
 	PROJECT_ORDER_PROTOCOL_VERSION,
 	PROJECT_RENAME_PROTOCOL_VERSION,
 	PROJECT_TEMPLATE_PREVIEW_PROTOCOL_VERSION,
@@ -356,6 +357,11 @@ test("the browser view route is pinned to v122", () => {
 	expect(BROWSER_VIEW_PROTOCOL_VERSION).toBe(122);
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(BROWSER_VIEW_PROTOCOL_VERSION);
 	expect(WORKSPACE_VIEW_ROUTE).toBe("/view/");
+});
+
+test("the compare hand-off carries an omitted body from v139", () => {
+	expect(PR_COMPARE_BODY_PROTOCOL_VERSION).toBe(139);
+	expect(PROTOCOL_VERSION).toBe(139);
 });
 
 test("background workspace creation is pinned to v104", () => {
@@ -656,7 +662,7 @@ test("custom server models take a targeted context window from v116, outside the
 
 test("custom server API selection is gated independently from the original endpoint editor", () => {
 	expect(CUSTOM_ENDPOINT_API_PROTOCOL_VERSION).toBe(138);
-	expect(PROTOCOL_VERSION).toBe(138);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(138);
 	expect(CUSTOM_ENDPOINT_API_PROTOCOL_VERSION).toBeGreaterThan(
 		REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION,
 	);
