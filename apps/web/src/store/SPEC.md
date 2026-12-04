@@ -134,6 +134,10 @@ roster's catalog reads ([[submodule-web-panels]]).
   mirror (host-qualified key, best-effort writes, untrusted reads) and subscribes to changes.
   **Projects needs-input projection.** Only the needs-input record for the displayed center chat of the active workspace may light a workspace, project, or project-group marker. The selector uses the authoritative last-focused center group, whose rendered selection falls back to its first tab when the stored selection is missing or stale, and `selectChatAttended` obscuration/history rules; it never falls back to another chat tab. Hiding or closing that placement changes no host pending state, so reopening the same question restores its marker. Working and settling remain all-session projections.
 
+  **`collapsedPanelSections: Record<string, true>`** is the Projects panel's two top-level sections
+  (`PanelSectionId`: `"chats"` | `"projects"`) collapsed, with `togglePanelSection(section)`,
+  `expandPanelSection(section)`, and `hydrateCollapsedPanelSections(sections)` owning the view state.
+
   **Settled shelf.** `selectors.ts` owns **`selectWorkspacePartition(state, projectId, now)`** — the one
   derivation of a project's rows into `live` and `settled` (each settled row carrying its reason:
   `override`, `review merged|closed`, or `idle since`), consumed by the rail, the topbar's *Switch to*

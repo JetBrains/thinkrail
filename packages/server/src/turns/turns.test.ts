@@ -341,6 +341,55 @@ test("a run that changes nothing records no turn", async () => {
 	expect(existsSync(join(dataDir, "turns.json"))).toBe(false);
 });
 
+function writeFinderMetadata(): void {
+	mkdirSync(join(repo, "src"), { recursive: true });
+	writeFileSync(join(repo, ".DS_Store"), "finder\n");
+	writeFileSync(join(repo, "src/.DS_Store"), "finder\n");
+}
+
+test("a run that only creates untracked .DS_Store files records no turn", async () => {
+	const tracker = new TurnTracker(resolve);
+	await tracker.observe("s1", start);
+	writeFinderMetadata();
+	await tracker.observe("s1", settle);
+	expect(listTurns("w1")).toEqual([]);
+});
+
+test("untracked .DS_Store files are left out of a turn's change set and diff scope", async () => {
+	const tracker = new TurnTracker(resolve);
+	await tracker.observe("s1", start);
+	writeFileSync(join(repo, "README.md"), "# repo\n\nedited\n");
+	writeFinderMetadata();
+	writeFileSync(join(repo, "src/.DS_Store.backup"), "kept\n");
+	await tracker.observe("s1", settle);
+
+	const [turn] = listTurns("w1");
+	if (!turn) throw new Error("expected a turn");
+	const expected = ["README.md", "src/.DS_Store.backup"];
+	expect(turn.changes.map((change) => change.path).sort()).toEqual(expected);
+	const status = await gitStatus("w1", turnScope(turn));
+	expect(status.changes.map((change) => change.path).sort()).toEqual(expected);
+});
+
+test("tracked and staged .DS_Store edits during a run stay in its change set", async () => {
+	writeFileSync(join(repo, ".DS_Store"), "before\n");
+	git(repo, "add", "-f", ".DS_Store");
+	git(repo, "commit", "-m", "track finder metadata");
+	const tracker = new TurnTracker(resolve);
+	await tracker.observe("s1", start);
+	writeFileSync(join(repo, ".DS_Store"), "after\n");
+	mkdirSync(join(repo, "src"));
+	writeFileSync(join(repo, "src/.DS_Store"), "staged\n");
+	git(repo, "add", "-f", "src/.DS_Store");
+	await tracker.observe("s1", settle);
+
+	const [turn] = listTurns("w1");
+	expect(turn?.changes.map((change) => `${change.status}:${change.path}`).sort()).toEqual([
+		"added:src/.DS_Store",
+		"modified:.DS_Store",
+	]);
+});
+
 test("a settle without a matching start, or a session the host cannot place, is ignored", async () => {
 	const tracker = new TurnTracker(() => null);
 	await tracker.observe("s1", start);

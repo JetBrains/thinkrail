@@ -203,7 +203,7 @@ an update, a create, or an ambiguous create result.
 - `onBaseBranch` is the one "the branch is its own base" check, shared with `host`'s
   `workspace.branchStatus` and its review lookups, which never run on the base branch for any kind.
 - **Allowed deps:** `workspaces` (workspace record, `syncWorkspaceBranch`), `git` (exec + status), `todos` (`listTodos` for
-  the body), `branch-review` (provider detection, `githubSlug`, existing-PR lookup, the fresh open-review
+  the body), `branch-review` (provider detection, `githubSlug`, `gitlabProject`, existing-PR lookup, the fresh open-review
   check before a remote deletion, the shared command runner, `forgetOpenBranchReview`),
   `github` (`ghSetupProblem` — the named compare-fallback reason); `contracts` types;
   `shared/codedError` (`PUSH_AUTH_FAILED`).

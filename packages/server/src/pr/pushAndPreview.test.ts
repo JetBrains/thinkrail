@@ -2,11 +2,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { gitlabProject } from "../branch-review";
 import { commitsAheadOf, setSyncGitTimeoutForTests } from "../git";
 import {
 	discoverTemplates,
 	gitlabNewMrUrl,
-	gitlabProject,
 	openPr,
 	prDraftInput,
 	previewPr,
@@ -337,6 +337,19 @@ describe("openPr picks the forge from where the branch is pushed", () => {
 		expect(result.action).toBe("compare");
 		expect(result.compareUrl).toStartWith("https://gitlab.com/acme/widgets/-/merge_requests/new?");
 		expect(sh(remote, "rev-parse", "refs/heads/feature")).toBe(sh(repo, "rev-parse", "HEAD"));
+	});
+
+	test.each([
+		"ssh://git@gitlab.com:22/acme/widgets.git",
+		"https://gitlab.com:443/acme/widgets.git",
+		"https://GitLab.com/acme/widgets.git",
+	])("a GitLab origin spelled %s ends on that project's new-MR page", async (origin) => {
+		sh(repo, "remote", "set-url", "origin", origin);
+		sh(repo, "config", `url.${remote}.pushInsteadOf`, origin);
+		const result = await openPr({ workspaceId: "w1", body: "Body" });
+		expect(result.action).toBe("compare");
+		const url = new URL(result.compareUrl ?? "");
+		expect(url.origin + url.pathname).toBe("https://gitlab.com/acme/widgets/-/merge_requests/new");
 	});
 });
 

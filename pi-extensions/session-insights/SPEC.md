@@ -246,7 +246,8 @@ post-export secret check, redaction, and the provenance of every figure it repor
   no cache after it (`SummaryCache.save(document, signal)` checks before its write and its rename, so an
   aborted save leaves the previous file), never revalidates and reports no error for the abort; the digest
   store records no build that ends after it, drops its digests and queue and answers every waiter; a
-  trace build answers `null` and keeps nothing; search cancels every job and answers `superseded`. The
+  trace build answers `null` and keeps nothing; per-session trace search answers `null` even with a
+  cached trace; cross-session search cancels every job and answers `superseded`. The
   writes take one too and reject with its reason, writing nothing more: a `JsonStore` update (labels,
   hidden findings, the remembered tallies) checks before its write and its rename, the previous document
   kept; an export

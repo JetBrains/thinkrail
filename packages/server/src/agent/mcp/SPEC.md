@@ -152,7 +152,15 @@ without bypassing approvals or treating an occupied name as absent.
   through `policy().toolGrants` on every call (`grantedMcpTools`): a grant counts only while its `target`
   — SHA-256 of the effective entry's `command` + `args`, or `url`, as written — still matches, so env,
   header or exposure edits keep it and a new command or URL asks again. Tools are keyed by pi's tool name,
-  the only name the guard sees (pi's `ToolInfo` carries no raw MCP tool name). Grants live in the project
+  the only name the guard sees (pi's `ToolInfo` carries no raw MCP tool name).
+  - **Namespace proxies.** An adapter such as pi-mcp-adapter may register a single `mcp__<server>` tool
+    with no tool part and no `namespace`, taking `{ tool, args }` as input. pi's own MCP tools always carry
+    a namespace. For such a proxy call, the title names the target from `input.tool`, but only when that
+    value is a tool-shaped name (letters, digits, `_`, `.`, `-`, at most 128). Any other value shows an empty
+    target, so model-written text never reaches the heading.
+  - **What "Allow in this chat" covers.** For a proxy it covers that proxy and target pair, never the whole
+    server, matching what the dialog named. A proxy carries no `readOnlyHint` and no namespace, so it is
+    always asked and never offered Always allow. Grants live in the project
   record, never in `.pi/mcp.json`, which a repository could ship pre-granted. Its `extensions` also carry the engine (`engine.ts`) with the session's `loadConfig`
   (`loadHostMcpConfig` over `getAgentDir()`, the session `cwd`, `ctx.isProjectTrusted()` and the injected
   project policy). The host extension is an always-loaded inline factory, so its factory starts every load:

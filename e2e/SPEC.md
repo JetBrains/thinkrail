@@ -1118,8 +1118,9 @@ on every page change and after a remount while the transcript and page stay put,
 (option, last tab, card, single question) focusing Submit or asking for a choice, a rebound `d` and a Discuss rebound onto a Mod chord
 (over the host wire), a Russian-layout `d` and the card's Settings → Keyboard section; `fixtures/ask.ts` seeds the pending questions for the three card specs.
 These four specs, `settings-keyboard.spec.ts` (Settings' tab stops and its Esc hold, which overrides
-`defaultPrevented` for Radix alone), `settings-search.spec.ts` and `settings-tree.spec.ts` (the keys-only
-reachability walk) also run in a **`webkit` Playwright project**: the macOS desktop
+`defaultPrevented` for Radix alone), `settings-search.spec.ts`, `settings-tree.spec.ts` (the keys-only
+reachability walk) and `panel-sections.spec.ts` (Tab reaches the Projects panel's section headers) also
+run in a **`webkit` Playwright project**: the macOS desktop
 is the system WKWebView, whose Tab skips buttons without an explicit `tabindex` (the regression this lane
 exists for). CI installs WebKit with the system libraries it links, not its media plugins (`.github/SPEC.md`);
 Linux WebKit may not reproduce the macOS Tab rule,

@@ -116,6 +116,8 @@ function worktreeState(abs: string, path: string): FileState {
 	}
 	if (stat.isSymbolicLink())
 		unsupported(path, "is a symbolic link, which change mutations do not support.");
+	if (stat.isDirectory())
+		unsupported(path, "is a directory, which change mutations do not support.");
 	return { bytes: readFileSync(abs), mode: stat.mode & 0o777 };
 }
 
@@ -204,14 +206,17 @@ async function originalSide(params: RevertChangeParams): Promise<FileState> {
 		);
 	}
 	if (!range.resolvedOriginalOid) return { bytes: null, mode: null };
-	const [bytes, gitMode] = await Promise.all([
-		readBlobBytesAtAsync(ws.worktreePath, range.resolvedOriginalOid, params.path),
-		readPathModeAtAsync(ws.worktreePath, range.resolvedOriginalOid, params.path),
-	]);
+	const gitMode = await readPathModeAtAsync(
+		ws.worktreePath,
+		range.resolvedOriginalOid,
+		params.path,
+	);
+	const mode = permissionsForGitMode(params.path, gitMode);
+	const bytes = await readBlobBytesAtAsync(ws.worktreePath, range.resolvedOriginalOid, params.path);
 	if ((bytes === null) !== (gitMode === null)) {
 		throw new Error(`Could not read a consistent original side for ${params.path}`);
 	}
-	return { bytes, mode: permissionsForGitMode(params.path, gitMode) };
+	return { bytes, mode };
 }
 
 function assertSameView(
