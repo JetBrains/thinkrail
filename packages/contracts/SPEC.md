@@ -37,9 +37,13 @@ the palette ranks with — kept here so host-side search can rank with the same 
   `CONTINUATION_UNKNOWN` (`chat.continuationStatus` for an operation the host neither holds nor linked —
   a restart lost it mid-flight; the card offers Retry), `CONTINUATION_IN_FLIGHT` (`chat.continue` for
   another project while the chat is already being continued — the first gesture is never silently
-  joined by a different choice), `TEXT_SEARCH_TIMEOUT` / `TEXT_SEARCH_FAILED` (a text search git could not
+  joined by a different choice), `COPY_TOO_LARGE` (a Files tree folder paste with more entries than the host copies — nothing was written; the client words it), `ENTRY_CHANGED` (an entry a Files tree paste or a trash claim was acting on was replaced, moved out of the worktree or turned into a link mid-operation — the host stopped instead of following it; a paste keeps what it already wrote, a delete or a whole-file revert left the entry in place; the client words it), `TEXT_SEARCH_TIMEOUT` / `TEXT_SEARCH_FAILED` (a text search git could not
   finish in its budget, or could not run — the host's logged classifier; the client only sees the search
-  end `failed`), `RESOURCE_UNAVAILABLE`, and `SUBAGENT_TRANSCRIPT_NOT_FOUND` — the latter is
+  end `failed`), `SERVER_FALLBACK_NOT_USED` / `SERVER_FALLBACK_STILL_ON`
+  (`session.disableServerFallback`, v126 `SERVER_FALLBACK_PROTOCOL_VERSION`: the chat has no failed
+  request, or the failed request's model declares no Anthropic server-side fallback, so there is nothing
+  to turn off and a plain retry is the answer; or pi did not apply the written override — e.g. it
+  rejected `models.json` — so a retry would fail the same way), `RESOURCE_UNAVAILABLE`, and `SUBAGENT_TRANSCRIPT_NOT_FOUND` — the latter is
   `subagent.getTranscript`'s **permanent** miss, the
   signal that stops the transcript dialog's polling. A known child whose first transcript file is not
   written yet instead returns empty messages with its current status, so a live run remains pollable;
@@ -54,8 +58,10 @@ the palette ranks with — kept here so host-side search can rank with the same 
   the four `feedback.survey.submit` refusals `SURVEY_INVALID`, `SURVEY_UNAVAILABLE`, `SURVEY_CHANGED` and
   `SURVEY_NOT_SENT`, and `fonts.installed`'s `INSTALLED_FONTS_UNAVAILABLE`: the host's OS font service could
   not be read, a failure analytics tells apart from a lost connection while the font picker offers Retry for
-  either; and the closed `SPEECH_ERROR_CODES` (§ Voice input), each naming a voice state the UI words
-  differently), so a client can react to one specific failure
+  either; the two `extension.query` refusals **`EXTENSION_DISABLED`** (the user switched the extension
+  off — its panel shows the off placeholder) and **`UNKNOWN_EXTENSION_QUERY`** (no such extension or method
+  on this host, or a malformed request); and the closed `SPEECH_ERROR_CODES` (§ Voice input), each naming
+  a voice state the UI words differently), so a client can react to one specific failure
   instead of pattern-matching an error message. A failure earns a code only when a client behaves differently
   for it or Error Tracking must tell it apart (it never sees `message`). Two codes exist for the latter:
   **`REQUEST_REPLAY_OVERFLOW`** — the host's replay namespace for this page is full
@@ -64,13 +70,19 @@ the palette ranks with — kept here so host-side search can rank with the same 
   code, so it needs no protocol bump. One code is named by the client and never sent by the host:
   **`FRAME_TOO_LARGE`**, a request refused before sending because its frame exceeds `WS_MAX_FRAME_BYTES`
   (below) — the composer hands that prompt back to its draft instead of losing it.
+  **`EXTENSION_UI_UNSUPPORTED`** is also used locally: the host's in-process extension UI rejects
+  `custom()` with this code so an extension can choose a supported dialog instead of treating absent
+  terminal UI as user cancellation. It adds no WS method, payload or capability; an uncaught extension
+  error still follows pi's existing notification path.
   Everything else stays a plain `error` string. Expected method-specific outcomes remain typed method
   results rather than generic WS failures; no current-layout protocol exists.
 - **Public surface (`index.ts`):** `export type *` of `piProtocol` + `domain` + `nativeClient`
   (`NativeUpdateState` / `NativeUpdateBridge`, `NativeWindowState` / `NativeWindowControlsBridge`,
   `NativeQuitHint` / `NativeCommand` / `NativeShortcutsBridge`, and
-  `NativeNotificationInput` / `NativeNotificationBridge`, and `NativeMenuBridge` (translated native menu
-  labels), the optional shell-local desktop capabilities);
+  `NativeNotificationInput` / `NativeNotificationBridge`, `NativePageZoomAction` / `NativePageZoomBridge`,
+  `NativeClipboardContent` / `NativeClipboardFile` / `NativeClipboardBridge`, and `NativeMenuBridge`
+  (translated native menu labels), the optional shell-local desktop capabilities); `attachments` (§ Chat
+  attachments);
   `QUIT_CONFIRMATION` + **`createQuitConfirmation`** + `QuitConfirmationDependencies` from `quitConfirmation`;
   **`matchFields`** + `parseMatchTerms` + `foldMatchText` + `MATCH_TIER` and the `Match*` types from
   `match` (the one search matcher: fixed tiers exact > prefix > word start/camel hump/acronym > substring >
@@ -113,8 +125,16 @@ the palette ranks with — kept here so host-side search can rank with the same 
   `InstalledFontsResult`, served by `fonts.list` /
   `fonts.installed` from `FONTS_PROTOCOL_VERSION`, v102, with `USER_FONTS_ROUTE`, `USER_FONT_UPLOAD_HEADER` and
   `USER_FONT_EXTENSIONS` naming the host's `/fonts/` route and its upload guard,
+  **`WORKSPACE_VIEW_ROUTE`** (`/view/`) naming the host's browser view of a workspace file, served from
+  **`BROWSER_VIEW_PROTOCOL_VERSION`** (v122; the UI offers "Open in browser" only from it, and the desktop
+  routes same-origin URLs under it to the OS),
   `THEME_MODES`, `isThemeMode`, `isSystemThemePair`, `normalizeThemePreference`,
   `parsePiPackageInput` (§ pi packages),
+  **`isValidTemplateName(name)`** (the one prompt-template name rule — the host's traversal gate in
+  [[submodule-server-templates]] and the web template editor's inline check call this same function) +
+  **`isWindowsDeviceName(name)`** (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9` and the
+  `¹²³` variants, any case, alone or before spaces or an extension, as Windows 10 reads `NUL .md` as `NUL`;
+  also the clone destination's device-name check),
   `JBCENTRAL_QUOTA_REFRESH_SECONDS`, `isJbcentralQuotaRefreshSeconds`, `isJbcentralConnected`,
   `SESSION_RENAME_PROTOCOL_VERSION`, `SESSION_TITLE_MAX_LENGTH`, `normalizeSessionTitle`,
   `FIRST_PROMPT_MAX_LENGTH` + **`firstPromptHead(text)`** + **`firstPromptOfTexts(texts)`** +
@@ -126,6 +146,11 @@ the palette ranks with — kept here so host-side search can rank with the same 
   no text has no head and the next user text is tried — a prompt that merely starts with `<Button>` keeps
   its head; only the first 800 units of a line are normalized —
   host and client call the same functions over their user texts so the label never jumps),
+  **`isKeybindingChord(value)`** + `isKeybindingOverrides` + `isModifierKeyCode` + `KEYBINDING_MODIFIERS`
+  (`keybindingChord`: the one chord shape — modifiers in the order `Mod`, `Ctrl`, `Alt`, `Shift`, each at
+  most once, then a `KeyboardEvent.code` that is not a modifier key, joined by `+`, e.g. `Mod+Alt+KeyS`;
+  the host validates `AppConfig.keybindings` with it and the web's grammar parses with it), the types
+  `KeybindingOverrides` / `KeybindingModifier`,
   `LINE_WIDTH_COLUMNS` + **`isLineWidth(value)`** (the shared 40–240 integer contract for synchronized
   chat/file wrap columns), `MAX_HISTORY_LIMIT`, `MAX_HISTORY_QUERY_LENGTH`, `TODO_NUDGE_PREFIX` +
   **`isControlMessage(text)`** (the one shared reading of that marker — the client hides such sends on
@@ -152,7 +177,9 @@ the palette ranks with — kept here so host-side search can rank with the same 
   native menu commands, and offer `quit()` for a client that confirms the quit gesture itself;
   `NativeNotificationInput` and `NativeNotificationBridge` carry `show({ title, subtitle?, body,
   silent? })` (fire-and-forget OS notification, no callback or id) and an optional `isWindowFocused()`
-  that reports OS-level window focus (true even when DevTools has renderer focus). The
+  that reports OS-level window focus (true even when DevTools has renderer focus);
+  `NativePageZoomAction` and `NativePageZoomBridge` carry `request("in" | "out" | "reset")`, a
+  fire-and-forget step of the native page zoom. The
   same web bundle discovers these capabilities without importing a native SDK. An optional
   `HostUpdateNotice` carries a closed CLI-host update lifecycle; protocol-gated `host.update` is an empty
   request that can start only the launcher's pre-bound updater. The browser never supplies a command, path,
@@ -161,6 +188,36 @@ the palette ranks with — kept here so host-side search can rank with the same 
   `@earendil-works/pi-coding-agent` (pulls `node:fs`); the pi-ai **provider / API subpaths**
   (`/providers/*`, `/api/*`, `/bedrock-provider`, … — they statically load the Node provider SDKs); and
   importing `server` / `shared` / `web`.
+
+## Subagent catalog (v127)
+
+`SUBAGENT_CATALOG_PROTOCOL_VERSION` (127) gates `subagent.list`, `subagent.setEnabled` and writes of
+`AppConfig.disabledSubagents` (default `[]`); the client checks it. `subagent.list({ workspaceId? })`
+returns `SubagentCatalogEntry[]` — `name`, `description`, `source` (`builtin` | `personal` | `project`),
+optional `model` and `thinking`, disabled entries included, never a prompt body or path; it takes no cwd
+([[submodule-server-host]] derives project admission). `subagent.setEnabled({ name, enabled })` returns
+`Ack` and changes only that name ([[submodule-server-settings]]); the result converges through
+`settings.changed`, with no new channel. Enforcement: [[module-pi-subagents]].
+
+## Chat attachments (v129)
+
+`CHAT_ATTACHMENTS_PROTOCOL_VERSION` (129) gates the host's attachment doors ([[submodule-server-host]]); the
+client checks it and turns a file on an older host into an error chip. `attachments.ts` holds the shared
+pieces: `CHAT_ATTACHMENTS_ROUTE` (`/attachments/`), `CHAT_ATTACHMENT_WORKSPACE_PARAM`,
+`CHAT_ATTACHMENT_UPLOAD_HEADER`, `CHAT_ATTACHMENT_MAX_BYTES` (100 MB per file), the closed
+`ChatAttachmentErrorCode`s and the `ChatAttachmentResult` both doors answer (`isChatAttachmentResult`
+guards the HTTP body); `attachments.copyLocal({ workspaceId?, path })` is the socket door for a local path.
+**`withAttachedFiles(prompt, files)`** is the one "Attached files:" trailer, shared by `start_workspace` and
+the composer so the agent reads one format. **`attachmentImageType({ name, type })`** is the one image
+classifier: a raster image by MIME type, else by extension (png, jpg/jpeg, gif, webp, bmp, heic/heif, avif,
+tif/tiff), answers the type it goes to the model as, SVG and everything else `null` (a file the agent reads
+from disk); the composer and the desktop's clipboard read share it, so a format the webview cannot convert
+(HEIC…) ends on the image error chip on every path and is never copied to the workspace. **`copiedFilePaths(text, { barePaths })`** reads what a file manager put on
+the clipboard as text — local `file://` URIs one per line, GNOME's copied-files `copy`/`cut` line (and
+Nautilus 3.30–3.38's `x-special/nautilus-clipboard` header) allowed before them — or answers `null`. Bare
+absolute paths count only with `barePaths`, for the text of a clipboard that also offers a file target
+(GTK 4 file managers put paths there); copied as plain text they stay text, since whoever copies a path
+usually wants the path. The desktop's clipboard read and the web's decision to consult it use this one rule.
 
 ## Contents
 
@@ -192,9 +249,25 @@ the palette ranks with — kept here so host-side search can rank with the same 
     `session_info_changed` / `thinking_level_changed` / host-projected `entry_appended { entryType }`
     members, plus `bash_execution_update` — mirrored
     for union fidelity only; the host never calls `executeBash`, so the UI never receives it).
-    Every message an event carries (`message_*`, `turn_end`, `agent_end.messages`) is typed as
-    **`WireAgentMessage`** — `TranscriptMessage` plus the `WireBranchSummary` / `WireBashExecution`
-    mirrors — never pi-agent-core's `AgentMessage`. That type is `Message` plus whatever
+    Every message an event carries (`message_*`, `turn_end` with its `toolResults`, `agent_end.messages`) is
+    typed as **`WireAgentMessage`** — `TranscriptMessage` plus the `WireBranchSummary` / `WireBashExecution`
+    mirrors — never pi-agent-core's `AgentMessage`.
+    **Image blocks travel as `WireImage`** (#1180, `IMAGE_REFS_PROTOCOL_VERSION` v120). `WireImage` is a union:
+    - `RefImage` (`{type:"image", mimeType, ref, width?, height?}`) is what the host sends in every host→page
+      payload. Its `ref` is a host-relative path under **`IMAGES_ROUTE`** (`/images/`), fetched over HTTP
+      ([[submodule-server-images]]).
+    - pi's inline `ImageContent` is the other member. It covers the page's optimistic echo and a page talking to
+      an older host.
+
+    `WireUserMessage` / `WireToolResultMessage` and `WireCustomMessage.content` carry `WireImage`; with
+    `AssistantMessage` they form **`WireMessage`**, the base of `TranscriptMessage`. A consumer must narrow
+    (`"ref" in image`) before it reads `data`, so a forgotten consumer fails to compile instead of rendering an
+    empty `data:` URL. The union is not a projection guarantee: the host's wire tests prove no `data` leaves it.
+    Opaque tool fields (`result`, `partialResult`, `args`) stay `any`, and page parsing of them stays
+    defensive. Page→host shapes (`session.prompt` / `steer` / `followUp` / `nudge` images) and the
+    composer-restore replies keep inline `ImageContent`.
+    There is no gating, by the user's decision: an older page against this host is unsupported until it
+    reloads. That type is `Message` plus whatever
     `CustomAgentMessages` augmentation the compilation happens to include: pi-coding-agent adds the
     custom roles only in Node builds, and pi-agent-core itself no longer adds them, so the same
     `PiEvent` would otherwise mean two different unions on the server and in the browser (where the
@@ -208,17 +281,41 @@ the palette ranks with — kept here so host-side search can rank with the same 
     casting pi's richer object wholesale, and wire data remains untrusted, so the reducer guards the field
     shapes rather than assuming them;
   - **`SessionEventPayload`** (`{ sessionId, event: PiEvent }`) — the `pi.event` push frame.
+    - **Two events are full snapshots.** A `message_update` whose `assistantMessageEvent` carries
+      `partial` holds the whole response so far; that includes `text_end`, `thinking_end` and
+      `toolcall_end`. A `tool_execution_update` holds the whole `partialResult` for its
+      `(sessionId, toolCallId)`.
+    - **A backpressured connection may get only the newest unsent snapshot** per assistant message or
+      tool call. That snapshot is still delivered once the backpressure clears, even if the producer
+      emits nothing more. Consumers render these events from the snapshot, never by accumulating the
+      nested deltas, and never by requiring every content-boundary event.
+    - **Ordering.** No other Pi event is conflated. A held snapshot is delivered before any later
+      non-snapshot Pi event, `session.state` or `pi.extensionUi` of the same session.
+    - **Discarding.** Session deletion and connection teardown discard held snapshots.
+    - **What reopens this contract.** A delta-only representation, or a consumer that needs every
+      event, must revisit it.
   - the cheap-win mirrors (declared in the Node-only `pi-coding-agent`): **`SessionStats`** + **`ContextUsage`**
     (tokens/cost/context bar — display only) and **`SlashCommandInfo`** + **`SlashCommandSourceInfo`** (the
     command autocomplete rows, returned by live `session.getCommands`, skill-only pre-session `skill.list`,
-    and mapped prompt-template listings), and **`SkillCatalogEntry`** + **`SkillDecision`** (`load`/`untrusted`/`pending-ack`/
+    and mapped prompt-template listings; the additive optional `argumentCompletion` (v133, today only
+    `"pull-request"`) is ThinkRail's, not pi's: the host reads a skill's `argument-completion`
+    frontmatter key so a prompt can offer the argument — an older host omits it and prompts send the
+    command as typed), and **`SkillCatalogEntry`** + **`SkillDecision`** (`load`/`untrusted`/`pending-ack`/
     `disabled`) — the workspace Skills manager's `skills.state` rows; the additive optional `manualOnly`
     marks pi's `disable-model-invocation` skills, which pi never lists in the prompt (an older host omits it).
-  - **`ExtensionCatalogEntry`** (`{ name, title, description?, enabled, tools, hasChildExtensions, settings? }`) — one
+  - **`ExtensionCatalogEntry`** (`{ name, title, description?, enabled, tools, hasParentExtensions?, hasChildExtensions, settings?, apiVersion? }`) — one
     host-registry ThinkRail extension as `extension.list` reports it; `name` is the identity the
-    `AppConfig.disabledExtensions` list keys on, `tools` the names its parent factories register, and
+    `AppConfig.disabledExtensions` list keys on, `tools` the names its parent factories register,
+    `hasParentExtensions` (absent below `EXTENSION_QUERY_PROTOCOL_VERSION`) whether its descriptor
+    composes any parent factory at all — so an empty `tools` reads as "queries only by design" rather than
+    "its factories failed to load" ([[module-artifact-tests]]' smoke relies on it),
     `settings` (`ExtensionSettingDescriptor[]`, `{ key, default: boolean }`, absent below
-    `EXTENSION_SETTINGS_PROTOCOL_VERSION` = v105) the boolean settings the extension declares.
+    `EXTENSION_SETTINGS_PROTOCOL_VERSION` = v105) the boolean settings the extension declares, and
+    `apiVersion` (absent when undeclared, and below `EXTENSION_QUERY_PROTOCOL_VERSION` = v130) the version
+    of the payloads its server half answers through `extension.query`. Neither query methods nor panels are
+    in the catalog: the extension's own halves agree on the methods, and the web registry is the panels' one
+    authority. From `INSTALLED_EXTENSIONS_PROTOCOL_VERSION` (v131) an entry also says its `kind` and, for an
+    installed one, its install state (§ Installed extensions).
     `ASK_DISCUSS_PROTOCOL_VERSION` (v105) is the host version that renders `ask_user_question`
     `kind: "discuss"` answers; the card withholds Discuss below it.
   - **`SessionSummary`** — a chat session as the host reports it for hydration (read side); `live`
@@ -241,7 +338,7 @@ the palette ranks with — kept here so host-side search can rank with the same 
     **`QueuedMessageContent`** shapes, which return each drained message's text and optional images exactly
     once so the composer can restore complete content without making ordinary queue broadcasts heavy.
     `session.getMessages` returns `{ summary, messages }` (the transcript is
-    **`TranscriptMessage[]`** — the pi-canonical `Message` union widened with **`WireCustomMessage`**, a
+    **`TranscriptMessage[]`** — the wire `WireMessage` union widened with **`WireCustomMessage`**, a
     type-only mirror of pi-coding-agent's Node-only `CustomMessage`, so extension-injected messages like
     the ask replies cross the wire, and with **`WireCompactionSummary`** (mirror of the Node-only
     `CompactionSummaryMessage`: `summary`/`tokensBefore`/`timestamp`), the resolved-context record of a
@@ -273,7 +370,10 @@ the palette ranks with — kept here so host-side search can rank with the same 
     it into the session, and an older host simply omits it (the client shows its generic label).
   - the **extension-UI frames** **`ExtUiRequest`** / **`ExtUiResponse`** — our wire shape for pi's in-process
     `uiContext` calls (`select`/`confirm`/`input`/`editor` round-trip; `notify`/`setStatus`/`setWidget`/
-    `setTitle`/`dismiss` are fire-and-forget), carried on the `pi.extensionUi` channel. One member is
+    `setTitle`/`setEditorText`/`pasteToEditor`/`dismiss` are fire-and-forget), carried on the
+    `pi.extensionUi` channel. `setEditorText` and `pasteToEditor` (`EXTENSION_EDITOR_TEXT_PROTOCOL_VERSION`,
+    v115) carry `text` for the addressed session's composer: the first replaces the draft (an empty string
+    clears it), the second inserts like a paste. Older clients ignore the unknown kinds. One member is
     host-authored, not pi's: `notice` (v99) carries a closed `ProviderWarning` code for a session, such
     as the Anthropic extra-usage warning. It has no text, so the client localizes it, and older clients
     ignore the unknown kind. A round-trip
@@ -321,7 +421,10 @@ the palette ranks with — kept here so host-side search can rank with the same 
     [[submodule-web-chat]].
 - **domain.ts** — app entities: `Project` (git repo + unique `slug` + optional **`closed: true`** — the
   persisted open-rail membership bit; absence means open for backward compatibility, and closing never
-  changes the project's id or deletes its workspace associations — plus the skill-trust fields **`trusted`**
+  changes the project's id or deletes its workspace associations — plus optional **`rank`**, the host-owned
+  place among the open projects (highest first; absent reads as `lastOpened`, so a pre-v117 record or host
+  keeps the newest-opened order). The pure **`projectRank`** / **`compareProjectRank`** (id breaks ties)
+  are the one ordering, so the host's `project.list` and every client's rail agree — plus the skill-trust fields **`trusted`**
   (the per-project grant), **`acknowledgedSkills`** (re-confirm-new — which committed aliases are OK'd) and
   **`disabledSkills`** / **`disabledGroups`** (project-baseline per-skill and per-group off — a group is a
   plugin, a source tier, or the special `@plugins`) plus **`enabledGroups`** (per-group on against the host
@@ -364,7 +467,7 @@ the palette ranks with — kept here so host-side search can rank with the same 
   together with **`workspace.settle`** / **`workspace.unsettle`** (`{ id }` — Default rejected server-side;
   the response is the updated record and the `workspace.updated` push converges every client). Settling
   never touches disk; `workspace.remove` stays the unguarded teardown. **`SETTLED_REMOVAL_PROTOCOL_VERSION`**
-  (v115) adds **`workspace.removalCheck { ids }`** → `WorkspaceRemovalCheck[]` (uncommitted files and
+  (v143) adds **`workspace.removalCheck { ids }`** → `WorkspaceRemovalCheck[]` (uncommitted files and
   unpushed commits per row, `null` when git could not answer) and **`workspace.removeSettled { id,
   lastActiveAt? }`** → `SettledRemovalResult` (`{ removed: true }` or `{ removed: false, reason:
   "changed" | "running" | "unsafe" }`), the host-rechecked removal behind the long-settled review),
@@ -386,7 +489,46 @@ the palette ranks with — kept here so host-side search can rank with the same 
   Pull request segments derive their next action from, independent of whether a review exists),
   **`ExistingWorktreeCandidate`** (a `workspace.listExisting` row: absolute `path` + `branch`, or a
   `detached` row the chooser disables),
+  **`WorkspacePathMatch`** (a `workspace.resolvePath` answer: `workspaceId`, `projectId`, and a POSIX
+  `relativePath` contained in that workspace),
   `FileNode` (file-tree node; worktree-relative `/` path, `gitignored` set by the host when git ignores it),
+  the Files tree's two mutations from **`FS_MUTATIONS_PROTOCOL_VERSION`** (v118): `fs.copy`
+  (`{ sourceWorkspaceId, sourcePath, destinationWorkspaceId, destinationDirectory }` → `{ path }`, a file,
+  folder or symlink copied — never moved, even across workspaces — under a collision-free ` copy` / ` copy N`
+  name, refused with `COPY_TOO_LARGE` for a folder past the host's entry bound, stopped with
+  `ENTRY_CHANGED` when an entry changes under it) and `fs.delete` (`{ workspaceId, path }` → ack, a move to
+  the OS trash, `ENTRY_CHANGED` when the entry changed while it was claimed); a client hides both from
+  older hosts, and from **`ARTIFACTS_PROTOCOL_VERSION`** (v121) two more: `fs.rename` (`{ workspaceId, path,
+  name }` → `{ path }`, in place, refused with `ENTRY_EXISTS` when another entry holds the name) and
+  `fs.move` (`fs.copy`'s params → `{ path }`, the Cut-and-Paste move, same or another workspace, refused
+  with `ENTRY_EXISTS` instead of renaming, for a folder into itself, and with `MOVE_ACROSS_DEVICES` when
+  source and destination are on different file systems), and from **`FS_REVEAL_PROTOCOL_VERSION`** (v134)
+  `fs.reveal` (`{ workspaceId, path }` → ack: the host's OS file manager opens with that worktree entry
+  selected — on the host's machine, which a remote browser does not see; a client hides the action from
+  older hosts), and from **`FS_OPEN_EXTERNALLY_PROTOCOL_VERSION`** (v140) `fs.openExternally`
+  (`{ workspaceId, path }` → ack: the host's default application for that worktree file opens it in place,
+  again on the host's machine; a client hides the action from older hosts),
+  the **Artifacts** tool's wire from the same version: `artifacts.list` (`{ workspaceId }` →
+  **`WorkspaceArtifactsSnapshot`**: `dir` (the artifacts folder, `.thinkrail/context`; agents write mockups to
+  its **`WORKSPACE_MOCKUP_DIR`**, `.thinkrail/context/mockups`, the one name the host's mockup check and the
+  browser UI's interactive-HTML glob share), `artifacts`
+  (**`WorkspaceArtifact`**: worktree-relative `path`, `state: "live" | "deleted"` — deleted means gone from
+  disk but restorable from the host's kept copy — `size`, `changedAt` (for a deleted row, when the host saw
+  it gone, so a new deletion of the same path carries a new value), `firstSeenAt`, the writing chat's
+  optional `sessionId`, and from **`ARTIFACT_ROLES_PROTOCOL_VERSION`** (v124) the host's **`role`**
+  (`ArtifactRole`: `"result" | "working"`), its **`reason`** (`ArtifactRoleReason`: `published`, `picked`,
+  `shown`, `linked` for a result; `working-folder`, `script`, `data`, `unshown` for a working file; a
+  v124–v127 host also sent `document`, which v128 dropped), from **`ARTIFACT_OUTPUTS_PROTOCOL_VERSION`**
+  (v128) the flag **`published: true`** on what the agent published (`present_files`), whatever its
+  reason, and **`rounds`** (`ArtifactRound[]`: the chat rounds, `{ sessionId, startedAt }`, that created or
+  changed it, oldest first and bounded; `startedAt` is the round's prompt timestamp, or the run start for a
+  run no prompt opened) — absent from an older host, so a client that needs them checks the
+  version rather than reading absence as "working") and `outputs` (**`WorkspaceIgnoredOutput`** rows — an ignored file or folder an
+  agent run produced, with its live `files` count and `filesTruncated` — or `null` where there is no git),
+  `artifacts.restore` / `artifacts.discard` (`{ workspaceId, path }` → ack; a deleted row only, otherwise
+  `ARTIFACT_UNKNOWN`; restore refuses a path that exists again with `ENTRY_EXISTS`; discard sends the kept
+  copy to the OS trash), and the pathless **`workspace.artifactsChanged`** nudge
+  (**`WorkspaceArtifactsChangedPayload`**: `{ workspaceId }`) — clients re-list,
   **`ResourceMeta`** (what a resource's bytes *are*, host-decided and pinned by
   `RESOURCE_META_PROTOCOL_VERSION` = v75: sha-256 `hash` + `byteLength`, both `null` when the resource is
   absent; `text` = valid UTF-8, BOM-aware, and not claimed by a recognized binary magic number (an ASCII
@@ -445,7 +587,8 @@ the palette ranks with — kept here so host-side search can rank with the same 
   substantiate. No proxy port, PID, URL, status text, or diagnostics cross the wire. Only
   parseable safe versions, closed probe/failure reasons, and the current action appear where relevant.
   `configuring` covers both a reviewed CLI action and the coalesced candidate rebuild for the newest watched
-  artifact state; `configured` means the **current runtime for new work** applied that artifact.
+  artifact state, except that automatic rebuilds after a candidate failure keep `load-failed` until one
+  applies; `configured` means the **current runtime for new work** applied that artifact.
   `load-failed.configured` says whether the latest observed global state requested Central, so the client can
   offer the closed Retry/Disconnect actions without receiving an artifact path. Historical live sessions may
   retain an older runtime and are deliberately outside this status. **`JbcentralInstall`**
@@ -472,8 +615,10 @@ the palette ranks with — kept here so host-side search can rank with the same 
   **`ComposerGrowthLimit`** (`"compact" | "roomy" | "half-chat"`) is the closed, server-synced composer
   height preference: 6 visual lines, 10 visual lines, or 50% of the mounted chat panel respectively;
   `"half-chat"` is the default, and the web owns translating these semantic ids into geometry;
-  **`LINE_WIDTH_COLUMNS`** owns the shared `{ min: 40, max: 240, default: 120 }` integer contract for
-  the independently bounded chat/file visual wrap columns; **`isLineWidth`** is the one validator consumed
+  **`LINE_WIDTH_COLUMNS`** owns the shared 40–240 integer contract for the independently bounded
+  chat/file visual wrap columns, with a per-**`LineWidthKind`** (`"chat" | "file"`) default of 80 / 120 —
+  chat is a reading measure, files keep a code-width column; the wire still carries both values, so a
+  default change needs no protocol bump; **`isLineWidth`** is the one validator consumed
   on both sides of the wire;
   **`SUBAGENT_SETTINGS_PROTOCOL_VERSION`** pins the global/workspace controls to their v57 wire
   introduction so a later web client hides them against an older host without comparing against the moving
@@ -488,14 +633,15 @@ the palette ranks with — kept here so host-side search can rank with the same 
   **`AppConfig`** (`{ theme, themeMode, systemThemePair?, analyticsEnabled, analyticsConsentConfirmed, terminalReplayKb,
   terminalWindowsShell, composerGrowthLimit, questionPanelHeight, chatLineWidth, fileLineWidth, chatLineWidthBounded,
   fileLineWidthBounded, voiceInputEnabled, customLayoutPresets, defaultModel?, defaultEffort?, reviewModel?, reviewEffort?,
-  favoriteModels, recentModels, reviewAutoFix, agentReviewEnabled, subagentsEnabled, subagentMaxConcurrent,
+  favoriteModels, recentModels, reviewAutoFix, reviewAutoFixRounds, agentReviewEnabled, subagentsEnabled, subagentMaxConcurrent,
   jbcentralQuotaEnabled, jbcentralQuotaRefreshSeconds, disabledExtensions, extensionSettings, otherAgentSkills,
-  onboardingDismissed, interfaceFont, codeFont, codeFontSize, codeLigatures, fontWeightOffset }` — an extensible
+  onboardingDismissed, interfaceFont, codeFont, codeFontSize, codeLigatures, fontWeightOffset, keybindings,
+  pullRequestFilters }` — an extensible
   bag; the five font fields join at v102 and normalize together through `normalizeFontSettings` (host load, web
   store, fonts runtime); the line-width fields join the wire at protocol v61, `terminalWindowsShell` at v62, and
   `voiceInputEnabled` (default `true`) with voice input at v107, and `questionPanelHeight`
   (**`QUESTION_PANEL_PROTOCOL_VERSION`** = v114; whole percents `QUESTION_PANEL_HEIGHT_PERCENT` 40–100,
-  default 60, `isQuestionPanelHeight`) caps the chat's interaction dock; a client of an older host hides
+  default 70 since 2026-11-17, `isQuestionPanelHeight`) caps the chat's interaction dock; a client of an older host hides
   the setting and uses the default. `onboardingDismissed` (v94, default `false`)
   records that the user finished or skipped the cold-start onboarding wizard, so it never returns.
   `otherAgentSkills` (**`OTHER_AGENT_SKILLS_PROTOCOL_VERSION`** = v108, default `false`) is the host-wide
@@ -518,7 +664,11 @@ the palette ranks with — kept here so host-side search can rank with the same 
   `submodule-server-terminal`'s shell-selection decision for what each value spawns.
   **`PROJECT_TEMPLATE_PREVIEW_PROTOCOL_VERSION`** pins v63's additive project-located `template.list` /
   `template.get` reads, allowing Create Workspace to preview global plus current-checkout project templates
-  without sending host paths; older hosts retain a global-only fallback. `themeMode` defaults to `"fixed"`
+  without sending host paths; older hosts retain a global-only fallback.
+  **`REF_RESOURCE_PREVIEW_PROTOCOL_VERSION`** (v135) adds an optional **`baseRef`** beside `projectId` on
+  those reads and on `skill.list`: the host answers from the project's resources as they are at that ref (what
+  a worktree cut from it will hold) instead of the current checkout, and falls back to the checkout when the
+  ref does not resolve. The dialog sends it only on a v135+ host; an older host would ignore it. `themeMode` defaults to `"fixed"`
   and no pair, preserving both legacy configs
   and the explicit Dark default; `subagentsEnabled` is the host-wide subagent default (`true` for current
   behavior), overridden only by `Workspace.subagentsOverride`; `subagentMaxConcurrent` (whole number in
@@ -527,16 +677,34 @@ the palette ranks with — kept here so host-side search can rank with the same 
   spawns queue — overridden only by `Workspace.subagentMaxConcurrentOverride`; **`settleIdleDays`** (default `7`, `null` = never; on the wire
   from `WORKSPACE_SETTLE_PROTOCOL_VERSION` = v78) is the idle window after which a quiet workspace settles
   into its project's shelf — a host-wide number because "how long is quiet" is a habit, not a project fact;
-  **`settledRemovalDays`** (default `null` = never, 1–365, `isSettledRemovalDays`; v115) is how long a row
-  stays settled before the client suggests reviewing it for removal — opt-in because removal deletes chats; `agentReviewEnabled` (default `false`, on the
+  **`settledRemovalDays`** (default `null` = never, 1–365, `isSettledRemovalDays`; v143) is how long a row
+  stays settled before the client suggests reviewing it for removal — opt-in because removal deletes chats;
+  **`projectsFolder`** (default **`DEFAULT_PROJECTS_FOLDER`** = `~/thinkrail`, `isProjectsFolder`: at most 4096
+  characters without NUL that, trimmed, is rooted — `~`, `~/…`, `/…`, a drive `C:\…` or a UNC `\\…` — so
+  every consumer can resolve it; stored trimmed; on the wire from
+  **`PROJECTS_FOLDER_PROTOCOL_VERSION`** = v136) is the host folder new projects, dialog clones and agent
+  clones start in — a malformed update is refused with **`PROJECTS_FOLDER_INVALID`** — and
+  **`projectsFolderNoticeShown`** (default `false`) is the host-owned marker that the first agent clone told the
+  user about it: like `recentModels` it is absent from `AppConfigUpdate` (the agent's `open_project`, which
+  refuses a host folder that is not a repository with **`PROJECT_NOT_REPOSITORY`**, sets it); `agentReviewEnabled` (default `false`, on the
   wire from `AGENT_REVIEW_SETTING_PROTOCOL_VERSION` = v68) gates the worker's in-session `request_review`
-  tool and applies live to open sessions — the Review button is independent (see [[submodule-server-host-plan-review]]); `disabledExtensions` (default `[]`, on the wire
+  tool and applies live to open sessions — the Review button is independent (see [[submodule-server-host-plan-review]]); `reviewAutoFixRounds`
+  (whole number in **`REVIEW_AUTO_FIX_ROUNDS`** = 1–10, default 3, validated by `isReviewAutoFixRounds`; on the wire from
+  **`REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION`** = v137) caps how many automatic fix rounds one plan step gets while
+  `reviewAutoFix` is on — a client of an older host hides the row, since that host rejects the unknown key; `disabledExtensions` (default `[]`, on the wire
   from `EXTENSION_CATALOG_PROTOCOL_VERSION` = v82) names the host-registry extensions the user switched off —
   unknown names are kept and ignored, and the host applies it to new and open sessions (see
   [[submodule-server-extensions]]); `extensionSettings` (`ExtensionSettingValues`, default `{}`, on the wire from
   `EXTENSION_SETTINGS_PROTOCOL_VERSION` = v105) maps extension name → setting key → boolean for the settings
   an `ExtensionCatalogEntry` declares — an absent key means the descriptor's `default`, and
-  `settings.update { extensionSettings }` merges per key; `customLayoutPresets` is the bounded
+  `settings.update { extensionSettings }` merges per key; `pullRequestFilters` (default `{}`, from v133)
+  maps a project id to the pull-request completion's last `PullRequestFilter` (`isPullRequestFilter`
+  validates one; `DEFAULT_PULL_REQUEST_FILTER` is all open including drafts), and
+  `settings.update { pullRequestFilters }` merges per project, `null` forgetting one; `keybindings` (`KeybindingOverrides`, default `{}`,
+  on the wire from **`KEYBINDINGS_PROTOCOL_VERSION`** = v123) maps a command id — the app's or a web
+  extension's — to the user's chords, replacing its defaults (`[]` unbinds, an absent id keeps them); an
+  update replaces the whole map, unknown ids are kept, and a malformed value is refused with
+  **`KEYBINDINGS_INVALID`** (a client bug Error Tracking tells apart); `customLayoutPresets` is the bounded
   resource-free catalog and is the **only** layout value synchronized by the host; current/default preset
   and group limits are web-local); `analyticsEnabled` is the additional-data preference and host gate,
   default `false`, while `analyticsConsentConfirmed` defaults `false` and records completion of the initial
@@ -677,7 +845,7 @@ the palette ranks with — kept here so host-side search can rank with the same 
   **layout preset DTO** — portable **`LayoutPreset`**, the bounded resource-free frame grammar synchronized
   in `AppConfig.customLayoutPresets`: center topology, left/right/bottom group geometry, visibility/folds,
   bottom alignment, and singleton tools (`plan`, the TODO List, is accepted from
-  `LAYOUT_PLAN_PRESET_PROTOCOL_VERSION` = v94), but no workspace, file, diff, chat, document, terminal, preview,
+  `LAYOUT_PLAN_PRESET_PROTOCOL_VERSION` = v94, `artifacts` from `ARTIFACTS_PROTOCOL_VERSION` = v121), but no workspace, file, diff, chat, document, terminal, preview,
   attention, or current/default-selection identity. Every current-layout type—including the projected
   `WorkspaceLayoutDocument`, `WorkbenchFrame`, and `WorkspaceViewState`—is web-local and deliberately absent
   from contracts. There is no current-layout method or push channel.
@@ -693,7 +861,15 @@ the palette ranks with — kept here so host-side search can rank with the same 
   focused in-app item, and `open-settings`, open Settings unless a modal is open), and its one action `quit()` asks the host for an ordinary coordinated quit. The
   notification bridge exposes `show({ title, subtitle?, body, silent? })` (fire-and-forget OS notification,
   no callback or id) and an optional `isWindowFocused()` that reports OS-level window focus — true even
-  when DevTools has renderer focus, unlike `document.hasFocus()`. A browser
+  when DevTools has renderer focus, unlike `document.hasFocus()`. The deep-link bridge pushes
+  `NativeOpenFileRequest` (`file`, `line`, optional `column`) from an OS `thinkrail://` URL; it is a
+  desktop-only subscription seam, not host-wire state. The page-zoom bridge's one action
+  `request(action)` asks the native side to step (`in` / `out`) or reset its page zoom; it returns nothing
+  and the web keeps no zoom state. `NativePageZoomAction` is the one definition of the actions; the
+  desktop's zoom chords send the same ones. The clipboard bridge's one action `read()` answers what the
+  system clipboard holds when the webview hid it from a paste: an image (its MIME type and bytes), the files
+  a file manager copied (path, name, size, and an image file's bytes while they fit the read's budget),
+  `oversized` (an image past that budget), `unreadable`, or nothing. A browser
   connection has none of these bridges and renders none of their affordances.
 - **quitConfirmation.ts** — the single home of the quit-confirmation gesture shared by the desktop main
   process (macOS Cmd+Q, key state polled through CoreGraphics) and the web shell (Linux Ctrl+Q, key state
@@ -713,7 +889,10 @@ the palette ranks with — kept here so host-side search can rank with the same 
   closed without deleting associated state), **`project.rename`** (`{ id, name }` → the updated `Project`;
   changes only the display `name` — path, slug, and id stay — and broadcasts the full `project.updated`;
   `PROJECT_RENAME_PROTOCOL_VERSION` pins its v85 introduction so a newer client omits the action against
-  an older host), **`project.inspect`** (classify a path) + **`project.init`**
+  an older host), **`project.move`** (`{ id, targetId, placement: "before" | "after" }` → the moved
+  `Project`; places one open repository project next to another — never the Chats container — and
+  broadcasts each record whose `rank` changed; `PROJECT_ORDER_PROTOCOL_VERSION` pins its v117
+  introduction), **`project.inspect`** (classify a path) + **`project.init`**
   (`git init` + commit, then open) + **`project.create`** (`{ parentPath, name, displayName? }` → the opened
   `Project`: make the folder `name` under `parentPath`, creating missing parents, then the same bootstrap as
   init, and name the project `displayName` — what the user typed — when it differs from the folder;
@@ -758,16 +937,21 @@ the palette ranks with — kept here so host-side search can rank with the same 
   **`ModelContextSetting[]`** — the eligible OpenAI models' `provider`/`id`/`name`, pi's effective
   `contextWindow`, and the explicit models.json `override` or `null` for pi's default. The mutation takes
   `{target: "available" | {provider,id}, contextWindow: number | null}`: `null` removes the override;
-  a number must satisfy **`isModelContextWindow`** within **`MODEL_CONTEXT_WINDOW_LIMITS`**
-  (272,000–1,000,000), the app's editing policy rather than a verified provider capacity, enforced on
-  both sides. External values outside it are read without clamping, and the `available` target covers
-  only settings **`isSharedModelContextTarget`** accepts (no override, or one inside the range): an
-  override the app could not have written is changed only by naming its `{provider,id}`. Saves emit the
+  a number must satisfy **`isModelContextWindow`** within the target's
+  **`modelContextWindowLimits(provider)`** — **`MODEL_CONTEXT_WINDOW_LIMITS`** (272,000–1,000,000) for
+  `available` and every provider but a custom server's — the app's editing policy rather than a verified
+  provider capacity, enforced on both sides. From **`CUSTOM_MODEL_CONTEXT_PROTOCOL_VERSION`** (v116) the
+  list also carries every available `custom-*` provider model (`isCustomEndpointId`), editable only by a
+  targeted save within **`CUSTOM_MODEL_CONTEXT_WINDOW_LIMITS`** (1,024–10,000,000: a guard against typos,
+  wide enough for any served window); an older host refuses that target as ineligible. External values
+  outside a range are read without clamping, and the `available` target covers only settings
+  **`isSharedModelContextTarget`** accepts (not a custom server's, and no override or one inside the
+  range): an override the app could not have written is changed only by naming its `{provider,id}`. Saves emit the
   existing `provider.changed` invalidation; no AppConfig state or raw configuration crosses the wire) /
   **`cacheWarming.get`** / **`cacheWarming.set`** (v111, `CACHE_WARMING_SETTINGS_PROTOCOL_VERSION`; both
   return a **`CacheWarmingSetting`** — pi's `cacheWarming` mode, one of **`CACHE_WARMING_MODES`** `off` /
   `streaming` / `idle` tested by `isCacheWarmingMode`, and `source`: `user` when pi's global `settings.json`
-  names it, `default` when the host's own default applies. The mutation takes `{mode}`; a write pi's
+  names it, `default` when the host's own default, **`DEFAULT_CACHE_WARMING_MODE`** (`streaming`), applies. The mutation takes `{mode}`; a write pi's
   settings loader would silently skip fails with **`CACHE_WARMING_WRITE_FAILED`**. The value lives only in
   pi's file; no AppConfig field mirrors it) /
   **`customEndpoints.list`** / **`customEndpoints.probe`** / **`customEndpoints.save`** /
@@ -776,14 +960,20 @@ the palette ranks with — kept here so host-side search can rank with the same 
   tested by `isCustomEndpointId`). A `CustomEndpointModel` carries only what a server reported —
   `contextWindow` / `maxTokens` / `reasoning` / `vision` / `chatTemplateThinking` are `null` when it did
   not say (distinct from an explicit `false`, so a re-detect can clear a capability), and a `tools` hint is
-  never saved. `chatTemplateThinking` is additive on the wire: a draft without it is read as `null`, so an
+  never saved. A listed `contextWindow` is the detected one; a window the user set is a
+  `model.contextSettings` override and never travels in a draft. `chatTemplateThinking` is additive on the wire: a draft without it is read as `null`, so an
   older client never changes a saved thinking format. Probing takes `{baseUrl, apiKey? | endpointId?}` (an `endpointId` without `apiKey` reuses
   that endpoint's saved key host-side, only for its unchanged address) and returns either the normalized
   `baseUrl` with the models, or a closed `CustomEndpointProbeFailure` (`invalid-url`, `unauthorized`,
   `timeout`, `unreachable`, `not-openai` with an optional HTTP `status`, `no-models`) so the client
   localizes it. Saves take a `CustomEndpointDraft` (absent `id` = add; absent `apiKey` = keep, `""` =
-  clear). Every list/save/remove returns `CustomEndpoint[]` (`id`, `name`, `baseUrl`, `hasApiKey` rather
-  than the key, models); a save or removal that changes `models.json` emits `provider.changed`) /
+  clear). From v138 (`CUSTOM_ENDPOINT_API_PROTOCOL_VERSION`), `CustomEndpointApi` is the closed choice
+  `openai-completions` / `openai-responses`: a draft's optional `api` selects the provider API; omission
+  preserves an existing API or defaults a new server to Chat Completions. Every list/save/remove returns
+  `CustomEndpoint[]` (`id`, `name`, `baseUrl`, `api`, `hasApiKey` rather than the key, models); `api` is
+  optional only because older hosts omit it, meaning Chat Completions. Clients connected to an older
+  host omit the field and cannot select Responses. A save or removal that changes `models.json` emits
+  `provider.changed`) /
   **`model.clampThinking`** (pi's
   `clampThinkingLevel` for a `{model, level}` pair — the pre-session picker's effort adjustment, so no
   client re-derives pi's policy) / **`provider.status`**
@@ -822,6 +1012,10 @@ the palette ranks with — kept here so host-side search can rank with the same 
   **`workspace.listExisting`** (the selected project's unattached Git worktrees, with detached rows
   disabled by status) / **`workspace.openExisting`** (revalidate + register one branch-backed checkout as
   `kind: "external"`, emitting the ordinary `workspace.created`, without mutating Git or disk) /
+  **`workspace.resolvePath`** (`{ path }` → `WorkspacePathMatch | null`, v119,
+  **`WORKSPACE_PATH_RESOLVE_PROTOCOL_VERSION`**: the open workspace that holds an absolute native path, matched
+  on real paths so a symlinked or `/tmp`-style spelling of either side still matches; `null` outside every
+  open workspace and for `..`, `.git` or a root itself — [[submodule-server-workspaces]]) /
   **`workspace.rename`** (`{ id, name }` → the locked updated `Workspace`; managed worktrees only;
   changes the display name while preserving the Git branch + cwd, and broadcasts the ordinary full-snapshot
   `workspace.updated`; `WORKSPACE_RENAME_PROTOCOL_VERSION` pins its v55 introduction so a newer client with
@@ -846,11 +1040,25 @@ the palette ranks with — kept here so host-side search can rank with the same 
   queued it (merge queue / auto-merge), in which case the branch is never deleted; a merge that landed while
   the branch deletion failed is a success with the reason), and **`workspace.deleteRemoteBranch`** (`{ workspaceId,
   branch }` → `Ack`; `PUSH_AUTH_FAILED` as for a push) /
+  the v133 **pull-request reads** (`PULL_REQUEST_REVIEW_PROTOCOL_VERSION`, gating the prompts'
+  pull-request completion so a newer client sends the command as typed against an older host):
+  **`pr.list`** (`{ projectId, filter: { scope: "review-requested" | "mine" | "all", drafts, author? },
+  query?, cursor? }` → `PullRequestPage { pullRequests, nextCursor?, unavailable? }` — one page of the
+  project's open GitHub pull requests matching the filter and the typed words, most recently updated
+  first, each a `PullRequestSummary` with `baseRef` already resolved on the local remote and
+  `reviewRequested` for the signed-in `gh` user, **without `size`**; when it cannot list, an empty page
+  with the reason — `missing` / `unauthenticated` (the `GhSetupProblem` pair), `not-github`, or
+  `failed`), **`pr.authors`** (`{ projectId, cursor? }` → `PullRequestAuthorPage { authors, nextCursor? }`,
+  the logins of the open pull requests' authors, 100 pull requests a page, each login once per page —
+  the client merges pages; an empty page when it cannot read), **`pr.sizes`** (`{ projectId, numbers }` → `PullRequestSizeEntry[]`, the diff stats of the
+  rows on screen, leaving out any it could not read) and **`pr.get`** (`{ projectId, number }` →
+  `PullRequestSummary | null` with `size`, in any state, `null` when it does not exist or cannot be
+  read; `reviewRequested` is always `false` there) /
   **`project.setTrust`** (persist a project's trust grant → the updated `Project`; gates its committed
   cross-agent skill aliases; `resources: true` also grants pi-level resource trust, see Project trust) /
   **`skill.list`** (a pre-session, skill-only `SlashCommandInfo[]` preview for a `projectId`, resolved from
-  that project's current checkout with its **project-scoped aliases gated by trust**; the eventual worktree
-  session is authoritative) / the **Skills-manager set** — **`project.aliasSkills`** (present committed alias
+  that project's current checkout — or, with v135's optional `baseRef`, its resources at that ref — with its
+  **project-scoped aliases gated by trust**; the eventual worktree session is authoritative) / the **Skills-manager set** — **`project.aliasSkills`** (present committed alias
   names, for the presence-gated notice's count) / **`project.acknowledgeSkills`** (confirm skills that
   appeared after trust) / **`project.setSkillEnabled`** (project baseline) / **`project.setGroupEnabled`**
   (turn a plugin / source tier / `@plugins` on/off at the baseline) / **`workspace.setSkillOverride`**
@@ -888,7 +1096,13 @@ the palette ranks with — kept here so host-side search can rank with the same 
   frames to the workspaces whose diff base that ref is, so their git-derived reads re-converge) / **`skills.state`** (`SkillCatalogEntry[]` — full catalog +
   per-skill `decision` + `group` — for a `workspaceId`) / **`extension.list`** (`ExtensionCatalogEntry[]`,
   no params — the host registry joined with `disabledExtensions`; v82, **`EXTENSION_CATALOG_PROTOCOL_VERSION`**;
-  there is no write method — the Settings switch writes `settings.update { disabledExtensions }`) / **`packages.*`**
+  the Settings switch writes `settings.update { disabledExtensions }`; installed extensions add
+  `extensions.*`, § Installed extensions) /
+  **`extension.query`** (`ExtensionQueryParams` `{ extension, method, params? }` → `unknown`; v130,
+  **`EXTENSION_QUERY_PROTOCOL_VERSION`**: one query of a host-registry extension's server half (reads, and
+  writes only to the extension's own data folder or the workspace's Artifacts).
+  The payload is the extension's own, versioned by its catalog `apiVersion` rather than by the protocol,
+  and the extension validates `params`; refusals are `EXTENSION_DISABLED` / `UNKNOWN_EXTENSION_QUERY`) / **`packages.*`**
   (installed pi packages; v99, § pi packages below) / **`project.skills`** (the same, project-scoped, for
   the pre-session manager) / **`session.reloadResources`** (re-scan skills + rebuild the system prompt for one
   running session; rejected while streaming) /
@@ -989,7 +1203,7 @@ the palette ranks with — kept here so host-side search can rank with the same 
   the browser / **`host.updateAvailable`** — the backward-compatible full CLI-update snapshot: initially
   published when a launcher finds a newer release, then replaced as a v70 host-run moves through
   running/succeeded/failed; absent on discovery failure/no-update / **`project.updated`** — the
-  full persisted `Project` snapshot after open/reopen/close, including `closed` membership, so every client
+  full persisted `Project` snapshot after open/reopen/close/rename/move, including `closed` membership and `rank`, so every client
   atomically converges its rail + Recents without optimistic removal / `pi.event` / `pi.extensionUi` /
   **`session.created`** (the initial `SessionSummary`, broadcast when a new host-owned session registers so
   other frontends can list it in history without opening local placement) / **`session.deleted`** (workspace +
@@ -1118,7 +1332,10 @@ plain-text diagnostic excerpt and truncation flag, and the same optional `delive
 subagent completion (`wake` | `run` | `appended` — how the result reached the agent; absent in
 transcripts written before it, which keep the old round rules). The guards do not validate it; the
 shared `completionDelivery(details)` reader returns the marker or `undefined`, so an unknown value
-reads as absent everywhere. The conversation may render that historical notice,
+reads as absent everywhere. **`opensChatRound(message)`** is the message-level twin of the chat's
+turn-level `opensRound` ([[submodule-web-chat]]): a user prompt other than a control message, a
+`todo-review-fix`, a continuation request, a handoff, or a completion not delivered as `run`. The host
+uses it to cut artifact round markers where the chat cuts rounds; a web test pins the two together. The conversation may render that historical notice,
 but must never infer current resource authority from it; logs and controls still use scoped reads.
 
 Every read/control validates workspace membership and parent lineage, not merely a syntactically
@@ -1168,6 +1385,20 @@ contracts only.
 - Every request names its target: `workspaceId` for configuration (project scope = that workspace's
   `.pi/mcp.json`; `user` = the global file), plus `sessionId` for per-session actions (`reconnect`,
   `setSessionOverride`, `readOutput`). The host has no notion of an "active workspace".
+- **User-level servers without a workspace** (`MCP_USER_SERVERS_PROTOCOL_VERSION`, 125). `mcp.list`,
+  `mcp.login`, `mcp.logout`, `mcp.testConnection` and `mcp.readLog` take `workspaceId` optionally;
+  `add` / `update` / `remove` take it optionally only at `scope: "user"` (`McpScopeTarget`), and the host
+  refuses project scope without one (`MCP_CONFIG_INVALID`). Without a workspace the list holds the user
+  servers alone with `statuses: []`, the global file's `configErrors`, and `handledElsewhere` from pi's
+  global settings only (no chat is consulted); mutations reconcile every workspace's live chats; probes
+  run against the global file with no project policy, and their `provider.login` pushes carry a
+  `LoginPush.target` (`McpLoginTarget`, whose `workspaceId` is optional) that names no workspace.
+  **`mcp.setUserServer { name, expectedFingerprint, enabled?, exposure? }`** is the no-workspace switch: it merges only those keys into the user entry of
+  the global `mcp.json` (pi's writer semantics — `enabled: true` is removed as the default; exposure is
+  `deferred` / `direct` / `hidden`), so it applies to every project without its own override and to the
+  pi CLI, refused like `update` when the entry no longer has the rendered fingerprint. Inside a workspace
+  the switch stays `setProjectOverride`, a record write; the global file is never written by a toggle
+  there.
 - `mcp.list` returns the configured `McpServerSummary` set (scope, defining file, the `fingerprint` of the
   defining file's entry as rendered, masked endpoint, configured and effective exposure, enablement,
   project override, repo-approval state, pi-equivalent config error — one per named entry, an entry that
@@ -1192,7 +1423,7 @@ contracts only.
   (`{ tool, label }`: grants still valid for the effective entry, listed on that row only) and
   `mcp.revokeToolGrant { workspaceId, name, tool }`, a record-only mutation like `setProjectOverride`.
   An older host never lists grants, so a client needs no gate to hide the revoke.
-- Mutations (`add`, `update`, `remove`, `setProjectOverride`, `approve`, `shareWithRepo`, `revokeToolGrant`) re-check that
+- Mutations (`add`, `update`, `remove`, `setUserServer`, `setProjectOverride`, `approve`, `shareWithRepo`, `revokeToolGrant`) re-check that
   ownership and the current project policy in the same synchronous step as the write and fail with `MCP_HANDLED_ELSEWHERE` where
   `mcp.list` would set `handledElsewhere`, so a stale client cannot write while another manager owns MCP; they return the fresh
   list without waiting for the open chats to reload; `mcp.status` pushes report each reload, so the returned
@@ -1238,7 +1469,7 @@ contracts only.
   `details.thinkrail` that lets cards render identically live, after reload and on another client.
   `mcp.readOutput` serves a result's recorded `fullOutputPath` only and reports `expired` when the temp
   file is gone.
-- `mcp.readLog { workspaceId, name }` returns `McpServerLog`: the server's latest lines (at most 200, oldest
+- `mcp.readLog { workspaceId?, name }` returns `McpServerLog`: the server's latest lines (at most 200, oldest
   first) from pi's shared `mcp.log` and its rotated copy — the `notifications/message` log messages servers
   send pi, attributed by each entry's `[<server>]` head — masked like `detail`; `text` is empty when the
   server logged nothing there. It needs no session: pi keeps one log per agent directory.
@@ -1297,7 +1528,11 @@ and what it loaded, never pi's own types.
   (the host's effective state: `false` when any of `switchKeys` is in `disabledPackages`; a client
   renders it as is, never recomputes it), `shadowed` (a user declaration pi leaves aside because the
   repository declares the same identity outright; a repository `autoload: false` override is a delta
-  over the user install, so its resources land on the user row and nothing is shadowed), and
+  over the user install, so its resources land on the user row and nothing is shadowed), `supersededBy`
+  (`{ name, title }` of the ThinkRail extension, on now, whose `supersedesPackages` names this installed
+  package — host sessions leave its extensions out, so the row says it is replaced rather than showing a
+  package that never loads as merely enabled; absent otherwise and before v130; a switch of that
+  extension re-lists through `packages.changed`), and
   `resources: PiPackageResource[]` — every extension, skill and prompt file (themes are terminal-only and
   never listed) with pi's `enabled` (read-only here: a resource inside a package is switched with its
   package), pi's `pi config` display name, and for an extension some loader has recorded the `tools`
@@ -1319,14 +1554,75 @@ and what it loaded, never pi's own types.
   (opens the install folder or a loose file's folder; the path must be in the current catalog). The
   package switch is `settings.update { disabledPackages }`, converging on `settings.changed` like the
   extension switches. **`packages.changed`** (no payload) tells an open page to re-list after an outside
-  edit, a chat load that installed something, or an update.
+  edit, a chat load that installed something, an update, or a package or extension switch.
 - Error codes: `PACKAGE_SOURCE_INVALID` (also an unsupported `type` / `scope`, validated at the boundary),
   `PACKAGE_OFFLINE` (npm/git only; local installs work offline), `PACKAGE_UNTRUSTED`, `PACKAGE_UNKNOWN`,
-  `PACKAGE_INSTALL_FAILED`, `PACKAGE_REMOVE_FAILED`, `PACKAGE_UPDATE_FAILED`,
+  `PACKAGE_INSTALL_FAILED` (with its two named causes, `PACKAGE_NOT_FOUND` — npm found no such package
+  or dependency — and `PACKAGE_REGISTRY_UNREACHABLE`; all three carry pi's text, npm's output included),
+  `PACKAGE_REMOVE_FAILED`, `PACKAGE_UPDATE_FAILED`,
   `PACKAGE_SETTINGS_WRITE_FAILED`, and `PACKAGE_INSTALLED_UNLISTED` — the declaration was persisted but
   the host could not produce the row; of the install codes only `PACKAGE_SOURCE_INVALID`,
-  `PACKAGE_OFFLINE`, `PACKAGE_UNTRUSTED`, `PACKAGE_INSTALL_FAILED` and `PACKAGE_SETTINGS_WRITE_FAILED`
-  are raised before anything is written, and a client may claim "nothing was added" only for those.
+  `PACKAGE_OFFLINE`, `PACKAGE_UNTRUSTED`, the three install-failure codes and `PACKAGE_SETTINGS_WRITE_FAILED`
+  are raised before anything is written, and a client may claim "nothing was added" only for those. A
+  client that does not know a newer code shows the message and makes no such claim.
+
+## Installed extensions
+
+`INSTALLED_EXTENSIONS_PROTOCOL_VERSION` (131) gates what the host adds for extensions authored outside
+the repository ([[module-thinkrail-extensions]] § Installed extensions): the extra `extension.list`
+fields, the `extensions.*` methods, the `extensions.changed` channel and `packages.install`'s `installed`
+kind. Below it a client sees installed extensions as ordinary `extension.list` rows; built-in rows mean
+what they always did.
+
+- **`ExtensionCatalogEntry`** gains `kind` (`builtin` | `installed`; absent from an older host, read as
+  built in). An installed entry adds `source` (the declaration in `extensions.json`, exactly as written —
+  the target of the methods below), `version`, `state` (`InstalledExtensionState`: `loaded` — also a
+  web-only extension; `failed` — install or load error, a duplicate name; `incompatible` — the manifest's
+  `api` is not this host's major or is a newer minor), `error` (the reason, the host's or pi's text) and
+  `web` (`ExtensionWebHalf`, `{ url, styles?, shadowed? }`: host-relative URLs, only when the extension is
+  loaded, compatible and has a web half, whether switched on or off; `shadowed` names the tools its server
+  half registers that the host keeps, which the client never draws with this web half's renderers). `name` is the npm package name — the key of
+  `disabledExtensions` and `extensionSettings` as for a built-in; `title` is the manifest's, else the
+  name; `description` the package's. An installed entry's `settings` carry the extension's own `title` /
+  `description` (`ExtensionSettingDescriptor`), which a client shows instead of locale keys.
+- **Web half route:** `GET /extensions/<encodeURIComponent(name)>/<token>/<manifest path>`
+  (`EXTENSION_ASSETS_ROUTE`, a value export, is the `/extensions/` prefix) — the token
+  changes with the files, so the response is immutable; a client uses the URLs as given.
+- **`packages.install`** returns `PackageInstallResult`: the pi package row with `installed: "package"`,
+  or for a package whose `package.json` carries a `thinkrail` manifest `installed: "extension"`, the
+  `extension` entry, and the same fields shaped as a user-scope row with no resources (so an older
+  client's dialog still names what landed). Like a package, a confirmed extension install turns it on:
+  its `name` leaves `disabledExtensions` (its `extensionSettings` values are kept). The host fetches and
+  inspects first and declares last, so for an extension `PACKAGE_SOURCE_INVALID`, `PACKAGE_OFFLINE`,
+  `PACKAGE_INSTALL_FAILED`, **`EXTENSION_SCOPE_UNSUPPORTED`** (an extension asked for at repository
+  scope) and **`EXTENSIONS_FILE_INVALID`** are all raised before `extensions.json` is written.
+- **`extensions.remove { source }`** (drops the declaration; the host-owned install folder goes at the
+  next host start; a folder source's own folder is never touched) / **`extensions.update { source }`** (a fresh install of the
+  source in a new folder, or a re-load in place for a folder source; the old install stays when the new
+  one fails) / **`extensions.checkUpdates { force? }`** (the npm and git `{ source }`s with a newer
+  version, cached briefly unless `force`) — each resolves `Ack` / the list once the host reconciled.
+  Codes: **`EXTENSION_UNKNOWN`** (no such declaration), **`EXTENSIONS_FILE_INVALID`** (`extensions.json`
+  does not parse, so the host will not rewrite it), and the package codes `PACKAGE_SOURCE_INVALID`,
+  `PACKAGE_OFFLINE`, `PACKAGE_INSTALL_FAILED`, `PACKAGE_UPDATE_FAILED` for the install pipeline both share.
+- **`extensions.changed`** (no payload) follows every reconcile that changed what `extension.list`
+  reports; a client re-lists.
+
+### Community catalog (Browse)
+
+`EXTENSION_BROWSE_PROTOCOL_VERSION` (132) adds the in-app Browse read and one field:
+
+- **`extensions.browse { force? }` → `ExtensionBrowseResult`** (`{ generatedAt, extensions:
+  ExtensionBrowseEntry[] }`): the website's `catalog.json` ([[module-thinkrail-extensions]] § Catalog) as the
+  host fetched and validated it ([[submodule-server-extension-catalog]]), each `ExtensionListing` (`name`,
+  `version`, `title?`, `description`, `author?`, `api`, `halves` ⊆ `server`/`web`, `install`
+  = `npm:<name>`, `npm`, `repository?`, `publishedAt`) plus **`installed`** — an installed extension already
+  has that name. A listing carries no image: the host ignores a catalog entry's `image`
+  ([[submodule-server-extension-catalog]]), so no author-chosen URL reaches a client. The host caches the file for minutes; `force` refetches. Codes: **`EXTENSION_CATALOG_OFFLINE`**
+  (`PI_OFFLINE`), **`EXTENSION_CATALOG_UNREACHABLE`** (network, timeout, HTTP status) and
+  **`EXTENSION_CATALOG_INVALID`** (not the expected shape). `api` is passed through uninterpreted; the client
+  decides whether this app can load it.
+- An installed **`ExtensionCatalogEntry`** also carries **`api`** (the manifest's, when it was read), so a
+  client can say whether an `incompatible` extension needs a newer ThinkRail or was built for an older one.
 
 ## Voice input
 

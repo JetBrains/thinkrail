@@ -163,8 +163,9 @@ watched — and answers at once — `{ seq }` or
   pathspecs, and a record under one is dropped too), so both searches see one file set. Git folds only
   ASCII case under C, so a case-insensitive query with a non-ASCII cased letter is sent as an extended
   regex spelling out each letter's case variants (`(ä|Ä)(p|P)…` — its lower and upper forms, closed once
-  more, so the Kelvin sign also asks for `k` and `K`; rarer fold partners such as a final `ς` for `σ` are not
-  asked of git); every other query is a fixed string.
+  more, so the Kelvin sign also asks for `k` and `K`, with `ẞ` added explicitly for `ß` because uppercasing
+  `ß` yields `SS`; rarer fold partners such as a final `ς` for `σ` are not asked of git); every other query
+  is a fixed string.
   Records are `path NUL line NUL text LF`: the path and line number end at a NUL (a path may hold a
   newline), the text at the newline, CRLF trimmed; a record is capped at `TEXT_SEARCH_BUDGET.recordBytes`
   (`fileBytes` plus framing — any longer line belongs to a file the size limit drops).

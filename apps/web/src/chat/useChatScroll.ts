@@ -1,3 +1,5 @@
+import { FRAME_INPUT_EVENT, type FrameInputDetail } from "@thinkrail/resource-renderers";
+import { readingPage } from "@thinkrail/ui/reading";
 import {
 	type PointerEventHandler,
 	type RefCallback,
@@ -56,9 +58,12 @@ export interface ChatScroll {
 	scrollButtonLabel: "Follow response" | "Latest" | null;
 	scrollMoving: boolean;
 	scrollToLatest: () => void;
+	scrollPage: (direction: -1 | 1) => void;
+	keyboardScrollBy: (delta: number) => void;
 	armImmediateTurn: () => void;
 	cancelImmediateTurn: (streaming: boolean) => void;
 	cancelAutomaticReveal: () => void;
+	leaveFollow: () => void;
 	revealElement: (target: HTMLElement, options: ChatRevealOptions) => void;
 	revealRow: (
 		rowId: string,
@@ -79,6 +84,10 @@ const NATIVE_SCROLL_INTENT_MS = 500;
 const VIRTUOSO_PLACEMENT_WINDOW_MS = 1_300;
 const ROW_MATERIALIZATION_FRAMES = 90;
 const ROW_ALIGNMENT_STABILITY_FRAMES = 4;
+
+const TRANSCRIPT_FOCUS_TARGETS = "[data-transcript-item], [data-transcript-feed]";
+const SCRIPTLESS_FRAME = 'iframe[sandbox]:not([sandbox~="allow-scripts"])';
+const HOVERED_SCRIPTLESS_FRAME = `${SCRIPTLESS_FRAME}:hover`;
 
 const KEYBOARD_SCROLL_KEYS = new Set([
 	" ",
@@ -120,11 +129,11 @@ function survivesInternalClipping(
 }
 
 function isInteractiveTarget(target: EventTarget | null): boolean {
-	return (
-		target instanceof Element &&
-		target.closest("a, button, input, textarea, select, [contenteditable=true], [tabindex]") !==
-			null
+	if (!(target instanceof Element)) return false;
+	const control = target.closest(
+		"a, button, input, textarea, select, [contenteditable=true], [tabindex]",
 	);
+	return control !== null && !control.matches(TRANSCRIPT_FOCUS_TARGETS);
 }
 
 function latestEdge(messageOrder: ChatMessageOrder): ReadingBandLatestEdge {
@@ -169,6 +178,12 @@ function descendantConsumesWheel(event: WheelEvent, scroller: HTMLElement): bool
 		current = current.parentElement;
 	}
 	return false;
+}
+
+function scriptlessFrameInput(scroller: HTMLElement): boolean {
+	const active = document.activeElement;
+	if (active?.matches(SCRIPTLESS_FRAME) && scroller.contains(active)) return true;
+	return scroller.querySelector(HOVERED_SCRIPTLESS_FRAME) !== null;
 }
 
 function mountedChatRow(scroller: HTMLElement, rowId: string): HTMLElement | null {
@@ -473,16 +488,14 @@ export function useChatScroll(
 
 	const pauseForNativeInput = useCallback(
 		(pauseState: "stationary" | "pending" = "stationary") => {
-			resumeNativeMotion();
 			const resume = controller.interruptForNativeInput(pauseState);
 			nativeResume.current = resume;
 			return resume;
 		},
-		[controller, resumeNativeMotion],
+		[controller],
 	);
 
-	const clearReturnIntent = useCallback(() => {
-		resumeNativeMotion();
+	const clearIntent = useCallback(() => {
 		returnIntentUntil.current = 0;
 		pointerIntentUntil.current = 0;
 		keyboardIntentUntil.current = 0;
@@ -495,7 +508,12 @@ export function useChatScroll(
 		touchMovingTowardLatest.current = null;
 		if (touchSettleTimer.current !== null) window.clearTimeout(touchSettleTimer.current);
 		touchSettleTimer.current = null;
-	}, [resumeNativeMotion]);
+	}, []);
+
+	const clearReturnIntent = useCallback(() => {
+		resumeNativeMotion();
+		clearIntent();
+	}, [clearIntent, resumeNativeMotion]);
 
 	const cancelRowReveal = useCallback((notify = true) => {
 		rowRevealGeneration.current += 1;
@@ -533,6 +551,7 @@ export function useChatScroll(
 	);
 
 	const readerLeft = useCallback(() => {
+		nativeResume.current = null;
 		clearReturnIntent();
 		programmaticScrollTop.current = null;
 		cancelRowReveal();
@@ -926,15 +945,17 @@ export function useChatScroll(
 			const keyboardMoving = keyboardIntentUntil.current > now;
 			const wheelMoving = wheelIntentUntil.current > now;
 			const wheelReturning = returnIntentUntil.current > now;
+			const clamped = reachedLatestEdge(scrollerElement, "bottom");
 			if (
 				scrollApiOnly ||
 				(!touchMomentum.current &&
 					!pointerMoving &&
 					!keyboardMoving &&
 					!wheelMoving &&
-					!wheelReturning)
+					!wheelReturning &&
+					(clamped || !scriptlessFrameInput(scrollerElement)))
 			) {
-				if (!reachedLatestEdge(scrollerElement, "bottom")) checkGuard();
+				if (!clamped) checkGuard();
 				return;
 			}
 			const movedTowardLatest = edge === "bottom" ? readerDelta > 0 : readerDelta < 0;
@@ -1079,6 +1100,10 @@ export function useChatScroll(
 
 	const cancelAutomaticReveal = useCallback(() => controller.cancelReveal(), [controller]);
 
+	const leaveFollow = useCallback(() => {
+		if (controller.getSnapshot().following) readerLeft();
+	}, [controller, readerLeft]);
+
 	const revealElement = useCallback(
 		(target: HTMLElement, options: ChatRevealOptions) => {
 			const scroller = scrollerRef.current;
@@ -1206,9 +1231,12 @@ export function useChatScroll(
 
 	const onPointerDown = useCallback<PointerEventHandler>(
 		(event) => {
-			clearReturnIntent();
-			programmaticScrollTop.current = null;
 			const scroller = scrollerRef.current;
+			const pausing =
+				scroller !== null && (event.pointerType === "touch" || event.target === scroller);
+			if (pausing) clearIntent();
+			else clearReturnIntent();
+			programmaticScrollTop.current = null;
 			const scrollTop = scroller ? boundedScrollTop(scroller) : 0;
 			interactionStartScrollTop.current = scrollTop;
 			previousTouchScrollTop.current = scrollTop;
@@ -1216,14 +1244,12 @@ export function useChatScroll(
 			activePointerId.current = event.pointerId;
 			activePointerType.current = event.pointerType;
 			pointerMayContinueScroll.current = event.pointerType !== "touch" && event.target === scroller;
-			if (scroller && (event.pointerType === "touch" || event.target === scroller)) {
-				pauseForNativeInput();
-			}
+			if (pausing) pauseForNativeInput();
 			touchPointerActive.current = event.pointerType === "touch";
 			touchMomentum.current = event.pointerType === "touch";
 			touchMovingTowardLatest.current = null;
 		},
-		[clearReturnIntent, pauseForNativeInput],
+		[clearIntent, clearReturnIntent, pauseForNativeInput],
 	);
 
 	const finishPointerInteraction = useCallback(
@@ -1290,6 +1316,17 @@ export function useChatScroll(
 
 	useEffect(() => {
 		if (!scrollerElement) return;
+		const armWheelIntent = (deltaY: number) => {
+			pointerIntentUntil.current = 0;
+			keyboardIntentUntil.current = 0;
+			programmaticScrollTop.current = null;
+			const movesTowardLatest = edge === "bottom" ? deltaY > 0 : deltaY < 0;
+			const intentUntil = performance.now() + 1_000;
+			wheelIntentUntil.current = intentUntil;
+			returnIntentUntil.current = movesTowardLatest ? intentUntil : 0;
+			pauseForNativeInput("pending");
+			scheduleTouchSettle(1_000);
+		};
 		const onWheel = (event: WheelEvent) => {
 			if (event.deltaY === 0) return;
 			if (!canScrollBy(scrollerElement, event.deltaY)) {
@@ -1299,19 +1336,55 @@ export function useChatScroll(
 				}
 				return;
 			}
-			pointerIntentUntil.current = 0;
-			keyboardIntentUntil.current = 0;
-			programmaticScrollTop.current = null;
-			const movesTowardLatest = edge === "bottom" ? event.deltaY > 0 : event.deltaY < 0;
-			const intentUntil = performance.now() + 1_000;
-			wheelIntentUntil.current = intentUntil;
-			returnIntentUntil.current = movesTowardLatest ? intentUntil : 0;
-			pauseForNativeInput("pending");
-			scheduleTouchSettle(1_000);
+			armWheelIntent(event.deltaY);
+		};
+		const onFrameInput = (event: Event) => {
+			const deltaY = (event as CustomEvent<FrameInputDetail>).detail?.deltaY;
+			if (typeof deltaY === "number" && canScrollBy(scrollerElement, deltaY))
+				armWheelIntent(deltaY);
 		};
 		scrollerElement.addEventListener("wheel", onWheel, { capture: true, passive: false });
-		return () => scrollerElement.removeEventListener("wheel", onWheel, { capture: true });
+		scrollerElement.addEventListener(FRAME_INPUT_EVENT, onFrameInput);
+		return () => {
+			scrollerElement.removeEventListener("wheel", onWheel, { capture: true });
+			scrollerElement.removeEventListener(FRAME_INPUT_EVENT, onFrameInput);
+		};
 	}, [edge, pauseForNativeInput, rearmDetachedReaderAtEdge, scheduleTouchSettle, scrollerElement]);
+
+	const keyboardScroll = useCallback(
+		(key: string, shiftKey: boolean): "latest" | "native" | "none" => {
+			const movesTowardTop =
+				key === "ArrowUp" || key === "PageUp" || key === "Home" || (key === " " && shiftKey);
+			const movesTowardBottom =
+				key === "ArrowDown" || key === "PageDown" || key === "End" || (key === " " && !shiftKey);
+			const movesTowardLatest = edge === "top" ? movesTowardTop : movesTowardBottom;
+			const movesTowardHistory = edge === "top" ? movesTowardBottom : movesTowardTop;
+			if (!movesTowardLatest && !movesTowardHistory) return "none";
+			if (
+				movesTowardLatest &&
+				((edge === "top" && key === "Home") || (edge === "bottom" && key === "End"))
+			) {
+				scrollToLatest();
+				return "latest";
+			}
+			const scroller = scrollerRef.current;
+			const deltaY = movesTowardTop ? -1 : 1;
+			if (!scroller) return "none";
+			if (!canScrollBy(scroller, deltaY)) {
+				if (movesTowardLatest) rearmDetachedReaderAtEdge();
+				return "none";
+			}
+			pointerIntentUntil.current = 0;
+			wheelIntentUntil.current = 0;
+			programmaticScrollTop.current = null;
+			keyboardIntentUntil.current = performance.now() + NATIVE_SCROLL_INTENT_MS;
+			returnIntentUntil.current = movesTowardHistory ? 0 : keyboardIntentUntil.current;
+			pauseForNativeInput("pending");
+			scheduleTouchSettle(NATIVE_SCROLL_INTENT_MS);
+			return "native";
+		},
+		[edge, pauseForNativeInput, rearmDetachedReaderAtEdge, scheduleTouchSettle, scrollToLatest],
+	);
 
 	const onKeyDown = useCallback(
 		(event: KeyboardEvent) => {
@@ -1327,43 +1400,27 @@ export function useChatScroll(
 				return;
 			}
 			if (interactive || !KEYBOARD_SCROLL_KEYS.has(event.key)) return;
-			const movesTowardTop =
-				event.key === "ArrowUp" ||
-				event.key === "PageUp" ||
-				event.key === "Home" ||
-				(event.key === " " && event.shiftKey);
-			const movesTowardBottom =
-				event.key === "ArrowDown" ||
-				event.key === "PageDown" ||
-				event.key === "End" ||
-				(event.key === " " && !event.shiftKey);
-			const movesTowardLatest = edge === "top" ? movesTowardTop : movesTowardBottom;
-			const movesTowardHistory = edge === "top" ? movesTowardBottom : movesTowardTop;
-			if (!movesTowardLatest && !movesTowardHistory) return;
-			if (
-				movesTowardLatest &&
-				((edge === "top" && event.key === "Home") || (edge === "bottom" && event.key === "End"))
-			) {
-				event.preventDefault();
-				scrollToLatest();
-				return;
-			}
-			const scroller = scrollerRef.current;
-			const deltaY = movesTowardTop ? -1 : 1;
-			if (!scroller) return;
-			if (!canScrollBy(scroller, deltaY)) {
-				if (movesTowardLatest) rearmDetachedReaderAtEdge();
-				return;
-			}
-			pointerIntentUntil.current = 0;
-			wheelIntentUntil.current = 0;
-			programmaticScrollTop.current = null;
-			keyboardIntentUntil.current = performance.now() + NATIVE_SCROLL_INTENT_MS;
-			returnIntentUntil.current = movesTowardHistory ? 0 : keyboardIntentUntil.current;
-			pauseForNativeInput("pending");
-			scheduleTouchSettle(NATIVE_SCROLL_INTENT_MS);
+			if (keyboardScroll(event.key, event.shiftKey) === "latest") event.preventDefault();
 		},
-		[edge, pauseForNativeInput, rearmDetachedReaderAtEdge, scheduleTouchSettle, scrollToLatest],
+		[keyboardScroll, pauseForNativeInput, scheduleTouchSettle],
+	);
+
+	const keyboardScrollBy = useCallback(
+		(delta: number) => {
+			const scroller = scrollerRef.current;
+			if (!scroller || Math.abs(delta) < 0.5) return;
+			if (keyboardScroll(delta < 0 ? "ArrowUp" : "ArrowDown", false) !== "native") return;
+			scroller.scrollTop = boundedScrollTop(scroller) + delta;
+		},
+		[keyboardScroll],
+	);
+
+	const scrollPage = useCallback(
+		(direction: -1 | 1) => {
+			const scroller = scrollerRef.current;
+			if (scroller) keyboardScrollBy(direction * readingPage(scroller.clientHeight));
+		},
+		[keyboardScrollBy],
 	);
 
 	useEffect(() => {
@@ -1384,9 +1441,12 @@ export function useChatScroll(
 		scrollButtonLabel: snapshot.buttonLabel,
 		scrollMoving: snapshot.moving,
 		scrollToLatest,
+		scrollPage,
+		keyboardScrollBy,
 		armImmediateTurn,
 		cancelImmediateTurn,
 		cancelAutomaticReveal,
+		leaveFollow,
 		revealElement,
 		revealRow,
 		prepareFoldChange,

@@ -2,9 +2,11 @@ import { RiFullscreenLine as Fullscreen, RiArrowRightUpLine as OpenTab } from "@
 import { useT } from "@thinkrail/locales/react";
 import { IconButton } from "@thinkrail/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@thinkrail/ui/dialog";
+import { ToolbarRoving } from "@thinkrail/ui/toolbar";
 import { cn } from "@thinkrail/ui/utils";
 import { useState } from "react";
 import { useOptionalResourceHost, useResourceScope } from "../host";
+import type { FrameFocus } from "../registry";
 import { ResourcePreview, type ResourcePreviewLayout } from "./ResourcePreview";
 
 export interface FramedResourcePreviewProps {
@@ -13,7 +15,9 @@ export interface FramedResourcePreviewProps {
 	title: string;
 	frameClassName: string;
 	compact?: boolean | undefined;
+	frameFocus?: FrameFocus | undefined;
 	testIdPrefix: string;
+	onFullscreen?: (() => void) | undefined;
 }
 
 export function FramedResourcePreview({
@@ -22,7 +26,9 @@ export function FramedResourcePreview({
 	title,
 	frameClassName,
 	compact,
+	frameFocus,
 	testIdPrefix,
+	onFullscreen,
 }: FramedResourcePreviewProps) {
 	const t = useT();
 	const host = useOptionalResourceHost();
@@ -58,6 +64,7 @@ export function FramedResourcePreview({
 			<ResourcePreview
 				{...shared}
 				compact={compact}
+				frameFocus={frameFocus}
 				className={cn("rounded-sm border border-border-default", frameClassName)}
 				actions={
 					<>
@@ -67,7 +74,7 @@ export function FramedResourcePreview({
 							label={t("viewer.preview.fullScreen")}
 							data-testid={`${testIdPrefix}-fullscreen`}
 							tabIndex={0}
-							onClick={() => setFullscreen(true)}
+							onClick={onFullscreen ?? (() => setFullscreen(true))}
 						/>
 					</>
 				}
@@ -81,14 +88,16 @@ export function FramedResourcePreview({
 						<DialogTitle>{title}</DialogTitle>
 					</DialogHeader>
 					{fullscreen ? (
-						<ResourcePreview
-							{...shared}
-							compact={false}
-							layout={layout}
-							onLayout={setLayout}
-							className="min-h-0 flex-1 rounded-sm border border-border-default"
-							actions={openTabAction}
-						/>
+						<ToolbarRoving value>
+							<ResourcePreview
+								{...shared}
+								compact={false}
+								layout={layout}
+								onLayout={setLayout}
+								className="min-h-0 flex-1 rounded-sm border border-border-default"
+								actions={openTabAction}
+							/>
+						</ToolbarRoving>
 					) : null}
 				</DialogContent>
 			</Dialog>

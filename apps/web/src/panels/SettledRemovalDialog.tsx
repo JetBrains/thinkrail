@@ -9,6 +9,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@thinkrail/ui/dialog";
+import { Switch } from "@thinkrail/ui/switch";
 import { useEffect, useState } from "react";
 import {
 	type SettledRow,
@@ -17,7 +18,6 @@ import {
 	workspaceName,
 } from "../store";
 import { getTransport } from "../transport";
-import { SettingsSwitch } from "./SettingsSwitch";
 import { removeSettledWorkspaces } from "./workspaceActions";
 
 export type RemovalFlag = "checking" | "dirty" | "unpushed" | "unchecked";
@@ -123,11 +123,11 @@ function SettledRemovalReview({ projectId }: { projectId: string | null }) {
 										</span>
 									</span>
 									{flag === null ? (
-										<SettingsSwitch
+										<Switch
 											checked={!excluded.has(workspace.id)}
 											label={t("panels.settledRemoval.include", { name })}
 											testId="settled-removal-include"
-											onChange={(include) => toggle(workspace.id, include)}
+											onCheckedChange={(include) => toggle(workspace.id, include)}
 										/>
 									) : (
 										<span

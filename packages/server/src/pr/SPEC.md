@@ -94,12 +94,14 @@ pushes nothing rather than opening a PR for another branch with this one's title
    the same host. Push failure → throws with git's stderr;
    a stderr matching the non-interactive-auth signatures (`Permission denied (publickey)`,
    `could not read Username/Password`, `Authentication failed`, `terminal prompts disabled`,
-   `Host key verification failed` — `isPushAuthFailure`) throws `CodedError("PUSH_AUTH_FAILED")`
+   `Host key verification failed`, GCM's `user interactivity has been disabled` — `isPushAuthFailure`) throws `CodedError("PUSH_AUTH_FAILED")`
    instead: the host pushes without a terminal, so git's credential prompts can never appear, and
    the client answers with setup guidance rather than a raw-stderr toast.
 2. Always pushes `--set-upstream origin <branch>` first — the branch is workspace-owned, so a plain
    push is correct; re-invocations push follow-up commits to the SAME branch (never a second PR).
-   The push runs with a **non-interactive env** (`pushGitEnv`): `GIT_TERMINAL_PROMPT=0`;
+   The push runs with a **non-interactive env** (`pushGitEnv`), layered through
+   `git.nonInteractiveGitEnv`: `GIT_TERMINAL_PROMPT=0` and `GCM_INTERACTIVE=never` prevent terminal and
+   Git Credential Manager GUI prompts while allowing cached credentials;
    **`LC_MESSAGES=C` with `LC_ALL` demoted to `LC_CTYPE`** (dropped, its value preserved as
    `LC_CTYPE` when none was set) so git's stderr stays English for the PUSH_AUTH_FAILED patterns on
    any host locale — while hooks and helpers spawned by the push keep their character encoding
@@ -111,7 +113,7 @@ pushes nothing rather than opening a PR for another branch with this one's title
    for a key passphrase on `/dev/tty` and hang the whole call until the client times out — batch
    mode turns that hang into the immediate `Permission denied` the classification is built for.
 3. GitLab.com origin → `action: "compare"` with GitLab's prefilled new-MR page (`gitlabNewMrUrl`: source,
-   target, title, description capped like the GitHub compare body) — no `glab` mutation this iteration. Any
+   target, title, and the description under the same URL budget as the GitHub compare body) — no `glab` mutation this iteration. Any
    other origin (incl. local/bare test remotes) → `action: "pushed"` — the honest floor.
 4. GitHub origin: every `gh` call carries `--repo <slug>`, the push URL's repository — gh would otherwise
    resolve the repository from the remote's fetch URL, so a split origin would look up, edit, or create the
@@ -135,16 +137,23 @@ pushes nothing rather than opening a PR for another branch with this one's title
    list` again): if the PR exists server-side despite the error, it is returned as `created` —
    never the compare fallback, which would invite a duplicate.
 5. `gh` missing/unauthenticated/failed, or `THINKRAIL_GH_OFFLINE=1` (the e2e seam shared with the
-   `github` module) → `action: "compare"` + a prefilled `quick_pull` compare URL (title + body,
-   body capped at 4k for URL-length safety) — the zero-auth fallback the client opens in a browser.
+   `github` module) → `action: "compare"` + a prefilled `quick_pull` compare URL (title, plus the body
+   when the encoded URL stays within 4,000 characters: a CJK character encodes to 9, and github.com
+   fails a request whose URL and cookies together pass about 7,000 bytes) — the zero-auth fallback the
+   client opens in a browser. **A body is carried whole or not at all** (`CompareUrl` in `pr.ts`): cutting
+   it to the longest prefix that fits would return a URL whose description looks complete but stops
+   mid-sentence, and no client that opens it can tell. A body that does not fit comes back as
+   **`omittedBody`** on the result and the client shows it in `PrSetupDialog` to copy — the server never
+   writes a marker into the description to say it was shortened.
    When `github`'s `ghSetupProblem()` can name why (`missing` / `unauthenticated`), the result
    carries it as **`ghProblem`** so the client shows setup guidance instead of a bare compare
    hand-off. The probe runs **only after the gh flow actually failed** (never on the happy path —
    `gh auth status` is a network round-trip, and a gh that *works* but reports oddly, e.g. a stale
    second-host token, must never get its one-click path skipped) and it is **async with an 8s
    kill** — the in-process host shares one event loop, a synchronous probe would freeze every
-   session. A probe that finds gh installed + authed (a transient flow failure) and the offline
-   seam stay unnamed — the silent compare fallback remains.
+   session. A probe that finds gh installed + authed (a transient flow failure) or can't confirm it
+   (`unverified`, e.g. no network; see `github/SPEC.md`) and the offline seam stay unnamed — the
+   silent compare fallback remains.
 6. Every result carries `dirtyFiles` (uncommitted-change count) so the client can warn that those
    won't be in the PR. Dirty state never blocks. The server-side `openPr` result also carries the exact
    refreshed `branch` used for push/gh/compare; the host CASes the review snapshot against that branch and
@@ -199,7 +208,7 @@ an update, a create, or an ambiguous create result.
 - `onBaseBranch` is the one "the branch is its own base" check, shared with `host`'s
   `workspace.branchStatus` and its review lookups, which never run on the base branch for any kind.
 - **Allowed deps:** `workspaces` (workspace record, `syncWorkspaceBranch`), `git` (exec + status), `todos` (`listTodos` for
-  the body), `branch-review` (provider detection, `githubSlug`, existing-PR lookup, the fresh open-review
+  the body), `branch-review` (provider detection, `githubSlug`, `gitlabProject`, existing-PR lookup, the fresh open-review
   check before a remote deletion, the shared command runner, `forgetOpenBranchReview`),
   `github` (`ghSetupProblem` — the named compare-fallback reason); `contracts` types;
   `shared/codedError` (`PUSH_AUTH_FAILED`).

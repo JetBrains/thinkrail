@@ -17,12 +17,14 @@ import { Button } from "@thinkrail/ui/button";
 import { type ResolvedFont, resolveFont, watchFont } from "@thinkrail/ui/fonts";
 import { onThemeSwap } from "@thinkrail/ui/theme";
 import { type QuietScrollEdges, QuietScrollFrame } from "@/components/QuietScrollArea";
-import { cssColorToHex } from "@/lib";
-import { SettingsSection, useAppStore } from "../store";
+import { copyText, cssColorToHex, platformFamily } from "@/lib";
+import { SettingsSection, toast, useAppStore } from "../store";
 import { errorText, getTransport } from "../transport";
 import { createPtySizeSync, runAfterTerminalRelayout } from "./ptySizeSync";
 import { stripAnsiDim, terminalContrastFloor } from "./terminalContrast";
+import { createTerminalCopyOnSelect } from "./terminalCopyOnSelect";
 import { createTerminalImeBridge } from "./terminalImeBridge";
+import { terminalKeyDecision } from "./terminalKeys";
 import { createTerminalPrebindBuffer } from "./terminalPrebindBuffer";
 
 const RESIZE_DEBOUNCE_MS = 60;
@@ -31,17 +33,6 @@ const RELAYOUT_TIMEOUT_MS = 4000;
 
 function sendTerminalWrite(send: Promise<unknown>): void {
 	void send.catch(() => {});
-}
-
-const IME_SENTINEL_KEYCODE = 229;
-
-// xterm #6065: an active IME reports keyCode 229, so xterm's chord table drops Ctrl+<letter>/Escape — see panels/SPEC.md.
-function imeControlBytes(event: KeyboardEvent): string | null {
-	if (event.altKey || event.metaKey) return null;
-	if (event.code === "Escape") return "\x1b";
-	if (!event.ctrlKey) return null;
-	const letter = /^Key([A-Z])$/.exec(event.code)?.[1];
-	return letter ? String.fromCharCode(letter.charCodeAt(0) - 64) : null;
 }
 
 function cssVar(name: string): string | undefined {
@@ -161,6 +152,24 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 		tryLoad(() => term.loadAddon(webFonts));
 		termRef.current = term;
 		term.open(host);
+		const selectionCopy = createTerminalCopyOnSelect({
+			getSelection: () => term.getSelection(),
+			enabled: () => useAppStore.getState().terminalCopyOnSelect,
+			copy: copyText,
+			onCopyFailed: () => toast.error(t("settings.terminal.copyOnSelect.copyFailed")),
+		});
+		const onSelectionChange = term.onSelectionChange(selectionCopy.selectionChanged);
+		const onSelectionStart = (event: MouseEvent) => {
+			if (event.button === 0) selectionCopy.startSelection();
+			else if (event.button === 2) selectionCopy.openContextMenu();
+		};
+		const onSelectionEnd = (event: MouseEvent) => {
+			if (event.button === 0) selectionCopy.endSelection();
+		};
+		host.addEventListener("mousedown", onSelectionStart, true);
+		host.addEventListener("contextmenu", selectionCopy.openContextMenu, true);
+		document.addEventListener("mouseup", onSelectionEnd, true);
+		window.addEventListener("blur", selectionCopy.cancel);
 		// WebKit feeds the macOS Korean IME to xterm as insertText + insertReplacementText (upstream #5704) — see panels/SPEC.md.
 		const imeBridge = createTerminalImeBridge((data) => term.input(data, true));
 		const onImeInput = (event: Event): void => {
@@ -193,12 +202,16 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 		updateScrollEdges();
 
 		term.attachCustomKeyEventHandler((event) => {
-			if (event.type !== "keydown" || event.keyCode !== IME_SENTINEL_KEYCODE) return true;
-			if (event.isComposing) return true;
-			const bytes = imeControlBytes(event);
-			if (bytes === null) return true;
-			const id = serverIdRef.current;
-			if (id) sendTerminalWrite(getTransport().request("terminal.write", { id, data: bytes }));
+			const decision = terminalKeyDecision(event, platformFamily(), term.hasSelection());
+			if (decision === null) return true;
+			if (typeof decision === "object") {
+				const id = serverIdRef.current;
+				const data = decision.write;
+				if (id) sendTerminalWrite(getTransport().request("terminal.write", { id, data }));
+				return false;
+			}
+			event.preventDefault();
+			if (decision === "copy") void copyText(term.getSelection());
 			return false;
 		});
 
@@ -396,6 +409,12 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 			resizeObserver.disconnect();
 			stopThemeWatch();
 			stopFontsWatch();
+			selectionCopy.dispose();
+			onSelectionChange.dispose();
+			host.removeEventListener("mousedown", onSelectionStart, true);
+			host.removeEventListener("contextmenu", selectionCopy.openContextMenu, true);
+			document.removeEventListener("mouseup", onSelectionEnd, true);
+			window.removeEventListener("blur", selectionCopy.cancel);
 			onData.dispose();
 			onViewportScroll.dispose();
 			onBufferWrite.dispose();
@@ -446,7 +465,7 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 				inert={failureMessage !== null && !ready}
 				className="absolute inset-12"
 			>
-				<div ref={hostRef} className="absolute inset-0" />
+				<div ref={hostRef} data-focus-default className="absolute inset-0" />
 			</QuietScrollFrame>
 			{detached ? (
 				<div

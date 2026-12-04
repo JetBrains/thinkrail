@@ -35,6 +35,7 @@ export interface SubagentsExtensionOptions {
 	delegationRoot?: string;
 	scope?: string;
 	isEnabled?: () => boolean;
+	isAgentEnabled?: (name: string) => boolean;
 	canDeliverCompletion?: () => boolean;
 }
 
@@ -211,6 +212,8 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 		const delegationRoot = options.delegationRoot ?? defaultDelegationRoot();
 		const scope = options.scope ?? DEFAULT_SCOPE;
 		const isEnabled = () => !closed && (options.isEnabled?.() ?? true);
+		const isAgentEnabled = (name: string) => options.isAgentEnabled?.(name) ?? true;
+		const agentDisabled = (name: string) => `Subagent "${name}" is disabled.`;
 		const erroredRunDetails = new Map<string, DelegationRunDetails>();
 		pi.on("tool_result", (event) => {
 			const details = erroredRunDetails.get(event.toolCallId);
@@ -278,7 +281,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 		}
 
 		function registerAgentTool(sessionCtx: ExtensionContext): void {
-			const definitions = discoverFor(sessionCtx);
+			const definitions = discoverFor(sessionCtx).filter((d) => isAgentEnabled(d.name));
 			const known = agentListLines(definitions);
 
 			pi.registerTool({
@@ -295,9 +298,11 @@ get_subagent_result only to check a run's status or re-read a finished report. L
 run on your own model. Set model only to choose another available model for an unpinned agent; a
 definition's pinned model always wins, ignoring the invocation model and its suffix. A model
 reference with no whole-reference match may end in
-:<thinking> (${THINKING_LEVELS.join(", ")}). Whole-reference matches keep their meaning;
-ambiguous references fail rather than being reinterpreted. Explicit definition thinking overrides
-a suffix; without either, thinking inherits the parent. Pi clamps thinking to model capabilities.
+:<thinking> (${THINKING_LEVELS.join(", ")}). Whole-reference matches keep their meaning.
+An informal name such as "opus" or "anthropic/sonnet 4.5" resolves to the newest model of the one
+family it names; a name matching several providers, families or sizes fails and lists the
+candidates as provider/id, so retry with one of them or ask the user. Explicit
+definition thinking overrides a suffix; without either, thinking inherits the parent. Pi clamps thinking to model capabilities.
 Subagents cannot call MCP tools (mcp__*, tool_search, the MCP resource tools): call those yourself and put what the
 subagent needs in the task.
 
@@ -313,7 +318,7 @@ ${known}`,
 					model: Type.Optional(
 						Type.String({
 							description:
-								'Leave out to use the parent model. Otherwise an available model for an unpinned agent: "provider/id" or "provider/id:thinking" (a bare id or unique id prefix also works). Whole-reference matches win; a definition pin ignores this value, and definition thinking overrides a suffix.',
+								'Leave out to use the parent model. Otherwise an available model for an unpinned agent: "provider/id" or "provider/id:thinking" (a bare id, id prefix or informal name like "opus" also works). Whole-reference matches win; a definition pin ignores this value, and definition thinking overrides a suffix.',
 						}),
 					),
 					run_in_background: Type.Optional(
@@ -324,6 +329,9 @@ ${known}`,
 				}),
 				async execute(toolCallId, params, signal, onUpdate, ctx) {
 					if (!isEnabled()) throw new Error("Subagents are disabled in this session.");
+					if (!isAgentEnabled(params.subagent_type)) {
+						throw new Error(agentDisabled(params.subagent_type));
+					}
 					const definition = definitions.find((d) => d.name === params.subagent_type);
 					if (!definition) {
 						throw new Error(
@@ -348,15 +356,24 @@ ${known}`,
 						session: mapping.session,
 					});
 
-					if (!isEnabled()) {
+					const enabled = isEnabled();
+					if (!enabled || !isAgentEnabled(definition.name)) {
 						await child.dispose();
-						throw new Error("Subagents are disabled in this session.");
+						throw new Error(
+							enabled ? agentDisabled(definition.name) : "Subagents are disabled in this session.",
+						);
 					}
 
+					let dequeued = false;
 					const run = child.runQueued(params.task, {
 						...(mapping.maxTurns !== undefined ? { maxTurns: mapping.maxTurns } : {}),
 						...(!params.run_in_background && signal !== undefined ? { signal } : {}),
 						onUpdate: (details) => {
+							if (!dequeued) {
+								dequeued = true;
+								if (!isAgentEnabled(definition.name))
+									void child.abort(agentDisabled(definition.name)).catch(() => {});
+							}
 							onUpdate?.({ content: [{ type: "text", text: details.status }], details });
 						},
 					});
@@ -385,6 +402,9 @@ ${known}`,
 					}
 
 					const outcome = await run;
+					if (outcome.details.abortReason === agentDisabled(definition.name)) {
+						throw new Error(agentDisabled(definition.name));
+					}
 					if (outcome.status === "error") {
 						erroredRunDetails.set(toolCallId, outcome.details);
 						throw new Error(

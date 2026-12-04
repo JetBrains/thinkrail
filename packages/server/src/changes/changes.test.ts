@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
+import * as fs from "node:fs";
 import {
 	chmodSync,
 	existsSync,
@@ -6,6 +7,7 @@ import {
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
+	renameSync,
 	rmSync,
 	statSync,
 	symlinkSync,
@@ -133,6 +135,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	mock.restore();
 	setTrashImplementationForTests(undefined);
 	rmSync(dataDir, { recursive: true, force: true });
 	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
@@ -392,6 +395,31 @@ test("symbolic links on either side are unsupported", async () => {
 	).rejects.toMatchObject({ code: "UNSUPPORTED_CHANGE" });
 });
 
+test("a file replaced by a directory, or a directory by a file, is an unsupported revert", async () => {
+	rmSync(join(repo, "a.ts"));
+	mkdirSync(join(repo, "a.ts"));
+	write("a.ts/inner.ts", "inner\n");
+	await expect(
+		revert(
+			"a.ts",
+			{ kind: "file" },
+			{ originalHash: hash("one\ntwo\nthree\n"), modifiedHash: null },
+		),
+	).rejects.toMatchObject({ code: "UNSUPPORTED_CHANGE" });
+	expect(text("a.ts/inner.ts")).toBe("inner\n");
+
+	rmSync(join(repo, "a.ts"), { recursive: true });
+	mkdirSync(join(repo, "dir"));
+	write("dir/x.ts", "x\n");
+	commitAll("add a directory");
+	rmSync(join(repo, "dir"), { recursive: true });
+	write("dir", "now a file\n");
+	await expect(
+		revert("dir", { kind: "file" }, { originalHash: null, modifiedHash: hash("now a file\n") }),
+	).rejects.toMatchObject({ code: "UNSUPPORTED_CHANGE" });
+	expect(text("dir")).toBe("now a file\n");
+});
+
 test("a whole-file revert of an added or untracked file moves it to the trash", async () => {
 	write("untracked.txt", "fresh\n");
 	const untracked = await revert(
@@ -420,6 +448,37 @@ test("a whole-file revert of an added or untracked file moves it to the trash", 
 	expect(trashed).toHaveLength(2);
 	expect(trashed[0]).toBe(untrackedClaim);
 	expectTrashClaim(trashed[1]);
+});
+
+test("a whole-file revert whose folder turns into an outside link mid-claim trashes nothing outside", async () => {
+	const outside = join(dataDir, "outside");
+	const folder = join(repo, "pkg");
+	mkdirSync(outside);
+	mkdirSync(folder);
+	writeFileSync(join(outside, "fresh.txt"), "fresh\n");
+	write("pkg/fresh.txt", "fresh\n");
+	const realpath = fs.realpathSync;
+	let swapped = false;
+	spyOn(fs, "realpathSync").mockImplementation(((...args: Parameters<typeof fs.realpathSync>) => {
+		const result = realpath(...args);
+		if (!swapped && args[0] === folder) {
+			swapped = true;
+			renameSync(folder, `${folder}-moved`);
+			symlinkSync(outside, folder);
+		}
+		return result;
+	}) as typeof fs.realpathSync);
+
+	await expect(
+		revert(
+			"pkg/fresh.txt",
+			{ kind: "file" },
+			{ originalHash: null, modifiedHash: hash("fresh\n") },
+		),
+	).rejects.toMatchObject({ code: "ENTRY_CHANGED" });
+	expect(trashed).toEqual([]);
+	expect(readdirSync(outside)).toEqual(["fresh.txt"]);
+	expect(readFileSync(join(repo, "pkg-moved", "fresh.txt"), "utf8")).toBe("fresh\n");
 });
 
 test("a write landing while revert trashes its claim survives and the receipt restores prior bytes", async () => {

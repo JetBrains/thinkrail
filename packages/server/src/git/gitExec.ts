@@ -70,8 +70,10 @@ export function setSyncGitTimeoutForTests(timeoutMs: number | undefined): void {
 	syncTimeoutMs = timeoutMs ?? SYNC_TIMEOUT_MS;
 }
 
-export function nonInteractiveGitEnv(): Record<string, string | undefined> {
-	return { ...process.env, GIT_TERMINAL_PROMPT: "0" };
+export function nonInteractiveGitEnv(
+	base: Record<string, string | undefined> = process.env,
+): Record<string, string | undefined> {
+	return { ...base, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never" };
 }
 
 function syncDeadline(timeoutMs: number | null | undefined) {
@@ -198,7 +200,7 @@ function executionDiagnostics(run: {
 export async function gitAsync(
 	cwd: string,
 	args: string[],
-	opts: GitAsyncOptions & { raw?: boolean } = {},
+	opts: GitAsyncOptions & { raw?: boolean; stdin?: Blob } = {},
 ): Promise<GitResult> {
 	const run = await runBounded(["git", "-C", cwd, ...args], {
 		timeoutMs: opts.timeoutMs ?? NETWORK_TIMEOUT_MS,
@@ -206,6 +208,7 @@ export async function gitAsync(
 		...(opts.signal ? { signal: opts.signal } : {}),
 		...(opts.idleTimeoutMs !== undefined ? { idleTimeoutMs: opts.idleTimeoutMs } : {}),
 		...(opts.onStderr ? { onStderr: opts.onStderr } : {}),
+		...(opts.stdin ? { stdin: opts.stdin } : {}),
 	});
 	if (opts.redactStderr) run.err = opts.redactStderr(run.err);
 	if (run.timedOut) {

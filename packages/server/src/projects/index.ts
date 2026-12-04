@@ -3,6 +3,7 @@ export {
 	cloneProject,
 	inspectCloneDestination,
 	startProjectClone,
+	validateCloneUrl,
 } from "./clone";
 export {
 	acknowledgeProjectSkills,
@@ -16,9 +17,11 @@ export {
 	inspectProjectPath,
 	listProjects,
 	listRecentProjects,
+	moveProject,
 	openProject,
 	refreshRecentProjectFolders,
 	renameProject,
+	resolveProjectPath,
 	revokeProjectMcpTool,
 	setPiTrustSeed,
 	setProjectGroupEnabled,

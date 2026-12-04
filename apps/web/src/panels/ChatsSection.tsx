@@ -24,15 +24,17 @@ import {
 	DropdownMenuSubTrigger,
 	DropdownMenuTrigger,
 } from "@thinkrail/ui/dropdown-menu";
+import { useTreeItem } from "@thinkrail/ui/tree-item";
 import { cn } from "@thinkrail/ui/utils";
-import { type MouseEvent, useEffect, useState } from "react";
+import { type MouseEvent, useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { AttentionDot } from "@/components/AttentionDot";
 import { RunningIcon } from "@/components/RunningIcon";
-import { chatLabel, copyText } from "@/lib";
+import { type ChatAction, chatLabel, copyText } from "@/lib";
 import {
 	selectChatsContainer,
 	selectChatWorkspaceFirstPrompt,
+	selectChatWorkspaceSession,
 	selectChatWorkspaces,
 	selectChatWorkspaceTitle,
 	selectWorkspaceIsRunning,
@@ -50,6 +52,14 @@ import {
 	startProjectlessChat,
 	supportsChatContinuation,
 } from "./chatActions";
+import { SectionHeader } from "./SectionHeader";
+import {
+	focusTreeItemOnMenuClose,
+	Tree,
+	treeRowControlProps,
+	treeRowKey,
+	useTreeKeys,
+} from "./treeNavigation";
 import {
 	loadProjectWorkspaces,
 	markWorkspaceRead,
@@ -62,13 +72,20 @@ import {
 const HOVER_CONTROL_CLASS =
 	"shrink-0 opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100";
 
-export function ChatsSection() {
+const NO_CHAT_ACTIONS: readonly ChatAction[] = [];
+
+export function ChatsSection({
+	chatActions = NO_CHAT_ACTIONS,
+}: {
+	chatActions?: readonly ChatAction[] | undefined;
+}) {
 	const t = useT();
 	const container = useAppStore(selectChatsContainer);
 	const supported = useAppStore((s) => supportsProjectlessChats(s.protocolVersion));
 	const chats = useAppStore(useShallow(selectChatWorkspaces));
 	const loaded = useAppStore((s) => (container ? s.workspaces[container.id] !== undefined : false));
 	const activeWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
+	const collapsed = useAppStore((s) => s.collapsedPanelSections.chats === true);
 	const protocolVersion = useAppStore((s) => s.protocolVersion);
 	const sessionStateByWorkspace = useAppStore((s) => s.sessionStateByWorkspace);
 	const editors = useEditors();
@@ -91,24 +108,39 @@ export function ChatsSection() {
 
 	return (
 		<section data-testid="chats-section" className="flex flex-col gap-4">
-			<header className="flex h-panel-row items-center justify-between pr-4 pl-8">
-				<span className="tr-text-eyebrow text-text-muted">{t("panels.chats.title")}</span>
+			<SectionHeader
+				title={t("panels.chats.title")}
+				collapsed={collapsed}
+				count={chats.length}
+				needsAttention={chats.some((chat) =>
+					selectWorkspaceNeedsAttention(stateProjection, chat.id),
+				)}
+				isRunning={chats.some((chat) => selectWorkspaceIsRunning(stateProjection, chat.id))}
+				onToggle={() => useAppStore.getState().togglePanelSection("chats")}
+				testId="chats-section"
+			>
 				<IconButton
 					icon={Plus}
 					label={t("panels.chats.newChat")}
 					variant="ghost"
 					size="s"
 					data-testid="add-chat"
+					data-focus-fallback="chats"
 					disabled={starting}
 					onClick={newChat}
 				/>
-			</header>
-			{chats.length === 0 ? (
+			</SectionHeader>
+			{collapsed ? null : chats.length === 0 ? (
 				<p data-testid="chats-empty" className="px-8 pb-4 tr-text-metadata text-text-subtle">
 					{t("panels.chats.empty")}
 				</p>
 			) : (
-				<ul className="flex flex-col">
+				<Tree
+					label={t("panels.chats.title")}
+					focusList="chats"
+					className="flex flex-col"
+					focusDefault={chats.some((chat) => chat.id === activeWorkspaceId)}
+				>
 					{chats.map((chat) => (
 						<ChatRow
 							key={chat.id}
@@ -123,9 +155,10 @@ export function ChatsSection() {
 									: null
 							}
 							editors={editors}
+							chatActions={chatActions}
 						/>
 					))}
-				</ul>
+				</Tree>
 			)}
 		</section>
 	);
@@ -139,6 +172,7 @@ function ChatRow({
 	isRunning,
 	readAction,
 	editors,
+	chatActions,
 }: {
 	workspace: Workspace;
 	title: string | null;
@@ -147,9 +181,12 @@ function ChatRow({
 	isRunning: boolean;
 	readAction: WorkspaceReadAction | null;
 	editors: EditorInfo[];
+	chatActions: readonly ChatAction[];
 }) {
 	const t = useT();
+	const treeKeys = useTreeKeys();
 	const firstPrompt = useAppStore((s) => selectChatWorkspaceFirstPrompt(s, workspace.id));
+	const sessionId = useAppStore((s) => selectChatWorkspaceSession(s, workspace.id));
 	const label = chatLabel(t, title, firstPrompt);
 	const [menuOpen, setMenuOpen] = useState(false);
 	const [confirming, setConfirming] = useState(false);
@@ -167,27 +204,43 @@ function ChatRow({
 		event.preventDefault();
 		setMenuOpen(true);
 	};
+	const rowRef = useRef<HTMLDivElement>(null);
+	const treeItem = useTreeItem(workspace.id, { level: 1, label: label.text, selected: isActive });
 	return (
-		<li>
-			<fieldset
-				aria-label={label.text}
+		<li role="none">
+			<div
+				ref={rowRef}
+				role="none"
 				data-testid="chat-item"
 				data-row
+				data-focus-row={workspace.id}
 				data-active={isActive}
 				data-attention={needsAttention || undefined}
 				data-running={isRunning || undefined}
 				data-deletion-pending={pending || undefined}
 				onContextMenu={openMenuFromContext}
 				className={cn(
-					"group relative flex min-h-panel-row min-w-0 items-center gap-8 rounded-sm border-0 py-2 pr-4 pl-8 transition-colors",
+					"group relative flex min-h-panel-row min-w-0 items-center gap-8 rounded-sm py-2 pr-4 pl-8 transition-colors",
 					isActive || menuOpen ? "bg-control-bg-selected" : "hover:bg-control-bg-hovered",
 				)}
 			>
 				<button
 					type="button"
-					disabled={pending}
-					onClick={() => useAppStore.getState().activateWorkspace(workspace)}
-					className="flex min-w-0 flex-1 items-center gap-4 text-left"
+					{...treeItem}
+					data-focus-row-primary
+					aria-disabled={pending || undefined}
+					onClick={() => {
+						if (!pending) useAppStore.getState().activateWorkspace(workspace);
+					}}
+					onKeyDown={(event) => {
+						const key = treeRowKey(event.nativeEvent, treeKeys);
+						if (key === "menu") setMenuOpen(true);
+						else if (key === "delete" && pending) void deleteProjectlessChat(workspace.id);
+						else if (key === "delete") setConfirming(true);
+						else return;
+						event.preventDefault();
+					}}
+					className="flex min-w-0 flex-1 items-center gap-4 text-left focus-visible:focus-ring-inset"
 				>
 					{isRunning ? (
 						<RunningIcon className={cn("size-14", isActive ? "text-primary" : "text-text-muted")} />
@@ -231,10 +284,15 @@ function ChatRow({
 							variant="ghost"
 							size="s"
 							data-testid="chat-menu"
+							{...treeRowControlProps}
 							className={HOVER_CONTROL_CLASS}
 						/>
 					</DropdownMenuTrigger>
-					<DropdownMenuContent align="end" data-testid="chat-actions">
+					<DropdownMenuContent
+						align="end"
+						data-testid="chat-actions"
+						onCloseAutoFocus={(event) => focusTreeItemOnMenuClose(event, rowRef.current)}
+					>
 						{pending ? null : (
 							<>
 								{editors.length > 0 && (
@@ -263,6 +321,19 @@ function ChatRow({
 									<FolderOpen />
 									{t("panels.projectTree.reveal")}
 								</DropdownMenuItem>
+								{sessionId
+									? chatActions.map(({ id, menuLabel, icon: Icon, run }) => (
+											<DropdownMenuItem
+												key={id}
+												data-testid="chat-row-action"
+												data-action={id}
+												onSelect={() => run({ workspaceId: workspace.id, sessionId })}
+											>
+												<Icon />
+												{menuLabel}
+											</DropdownMenuItem>
+										))
+									: null}
 								{readAction === "markRead" ? (
 									<DropdownMenuItem onSelect={() => markWorkspaceRead(workspace.id)}>
 										<MailOpen />
@@ -303,7 +374,7 @@ function ChatRow({
 						</DropdownMenuItem>
 					</DropdownMenuContent>
 				</DropdownMenu>
-			</fieldset>
+			</div>
 			<ChatDeleteDialog
 				workspaceId={confirming ? workspace.id : null}
 				name={label.text}

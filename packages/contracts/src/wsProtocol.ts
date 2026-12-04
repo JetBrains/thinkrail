@@ -1,3 +1,4 @@
+import type { ChatAttachmentResult } from "./attachments";
 import type {
 	AppConfig,
 	AppConfigUpdate,
@@ -13,7 +14,9 @@ import type {
 	DiffStats,
 	EditorInfo,
 	ExistingWorktreeCandidate,
+	ExtensionBrowseResult,
 	ExtensionCatalogEntry,
+	ExtensionQueryParams,
 	FileNode,
 	GitCommit,
 	GitDiffScope,
@@ -42,9 +45,9 @@ import type {
 	MergePrResult,
 	OpenBranchReview,
 	OpenPrResult,
+	PackageInstallResult,
 	PiPackageResourceType,
 	PiPackageScope,
-	PiPackageSummary,
 	PiPackagesCatalog,
 	PrBodySource,
 	Project,
@@ -53,6 +56,11 @@ import type {
 	ProviderStatusReport,
 	ProviderWarning,
 	PrPreview,
+	PullRequestAuthorPage,
+	PullRequestFilter,
+	PullRequestPage,
+	PullRequestSizeEntry,
+	PullRequestSummary,
 	ResourceHistoryCursor,
 	ResourceHistoryPage,
 	ResourceKind,
@@ -73,6 +81,7 @@ import type {
 	SessionStateRecord,
 	SettledRemovalResult,
 	SpecGraphSnapshot,
+	SubagentCatalogEntry,
 	SubagentCompletionDetails,
 	SubagentOverride,
 	SurveyInvitationResponse,
@@ -87,9 +96,11 @@ import type {
 	UserFontsSnapshot,
 	UserThemesSnapshot,
 	Workspace,
+	WorkspaceArtifactsSnapshot,
+	WorkspacePathMatch,
 	WorkspaceRemovalCheck,
 } from "./domain";
-import { isDelegationRunDetails } from "./domain";
+import { isControlMessage, isDelegationRunDetails } from "./domain";
 import type {
 	ExtUiResponse,
 	ImageContent,
@@ -139,12 +150,39 @@ export interface TerminalTabsPush {
 }
 
 export type TemplateReadLocation =
-	| { workspaceId: string; projectId?: never }
-	| { projectId: string; workspaceId?: never }
-	| { workspaceId?: never; projectId?: never };
+	| { workspaceId: string; projectId?: never; baseRef?: never }
+	| { projectId: string; workspaceId?: never; baseRef?: string }
+	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 115;
-export const SETTLED_REMOVAL_PROTOCOL_VERSION = 115;
+export const PROTOCOL_VERSION = 143;
+export const SETTLED_REMOVAL_PROTOCOL_VERSION = 143;
+export const FS_OPEN_EXTERNALLY_PROTOCOL_VERSION = 140;
+export const PR_COMPARE_BODY_PROTOCOL_VERSION = 139;
+export const CUSTOM_ENDPOINT_API_PROTOCOL_VERSION = 138;
+export const REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION = 137;
+export const PROJECTS_FOLDER_PROTOCOL_VERSION = 136;
+export const REF_RESOURCE_PREVIEW_PROTOCOL_VERSION = 135;
+export const FS_REVEAL_PROTOCOL_VERSION = 134;
+export const PULL_REQUEST_REVIEW_PROTOCOL_VERSION = 133;
+export const EXTENSION_BROWSE_PROTOCOL_VERSION = 132;
+export const INSTALLED_EXTENSIONS_PROTOCOL_VERSION = 131;
+export const EXTENSION_QUERY_PROTOCOL_VERSION = 130;
+export const CHAT_ATTACHMENTS_PROTOCOL_VERSION = 129;
+export const ARTIFACT_OUTPUTS_PROTOCOL_VERSION = 128;
+export const SUBAGENT_CATALOG_PROTOCOL_VERSION = 127;
+export const SERVER_FALLBACK_PROTOCOL_VERSION = 126;
+export const MCP_USER_SERVERS_PROTOCOL_VERSION = 125;
+export const ARTIFACT_ROLES_PROTOCOL_VERSION = 124;
+export const KEYBINDINGS_PROTOCOL_VERSION = 123;
+export const BROWSER_VIEW_PROTOCOL_VERSION = 122;
+export const ARTIFACTS_PROTOCOL_VERSION = 121;
+export const IMAGE_REFS_PROTOCOL_VERSION = 120;
+export const IMAGES_ROUTE = "/images/";
+export const WORKSPACE_PATH_RESOLVE_PROTOCOL_VERSION = 119;
+export const FS_MUTATIONS_PROTOCOL_VERSION = 118;
+export const EXTENSION_EDITOR_TEXT_PROTOCOL_VERSION = 115;
+export const CUSTOM_MODEL_CONTEXT_PROTOCOL_VERSION = 116;
+export const PROJECT_ORDER_PROTOCOL_VERSION = 117;
 export const QUESTION_PANEL_PROTOCOL_VERSION = 114;
 export const SPEC_SECTIONS_PROTOCOL_VERSION = 113;
 export const TEXT_SEARCH_PROTOCOL_VERSION = 112;
@@ -388,6 +426,7 @@ export const WS_METHODS = {
 	projectList: "project.list",
 	projectClose: "project.close",
 	projectRename: "project.rename",
+	projectMove: "project.move",
 	projectInspect: "project.inspect",
 	projectInit: "project.init",
 	projectCreate: "project.create",
@@ -410,6 +449,7 @@ export const WS_METHODS = {
 	workspaceRename: "workspace.rename",
 	workspaceListExisting: "workspace.listExisting",
 	workspaceOpenExisting: "workspace.openExisting",
+	workspaceResolvePath: "workspace.resolvePath",
 	workspaceList: "workspace.list",
 	workspaceOpenReview: "workspace.openReview",
 	workspaceBranchStatus: "workspace.branchStatus",
@@ -446,8 +486,21 @@ export const WS_METHODS = {
 	prReady: "pr.ready",
 	prMerge: "pr.merge",
 	prReopen: "pr.reopen",
+	prList: "pr.list",
+	prGet: "pr.get",
+	prSizes: "pr.sizes",
+	prAuthors: "pr.authors",
 	fsReadDir: "fs.readDir",
 	fsReadFile: "fs.readFile",
+	fsCopy: "fs.copy",
+	fsDelete: "fs.delete",
+	fsRename: "fs.rename",
+	fsMove: "fs.move",
+	fsReveal: "fs.reveal",
+	fsOpenExternally: "fs.openExternally",
+	artifactsList: "artifacts.list",
+	artifactsRestore: "artifacts.restore",
+	artifactsDiscard: "artifacts.discard",
 	specGraph: "spec.graph",
 	todoList: "todo.list",
 	todoAdd: "todo.add",
@@ -474,6 +527,7 @@ export const WS_METHODS = {
 	skillList: "skill.list",
 	skillsState: "skills.state",
 	extensionList: "extension.list",
+	extensionQuery: "extension.query",
 	packagesList: "packages.list",
 	packagesInstall: "packages.install",
 	packagesRemove: "packages.remove",
@@ -481,11 +535,16 @@ export const WS_METHODS = {
 	packagesCheckUpdates: "packages.checkUpdates",
 	packagesSetResourceEnabled: "packages.setResourceEnabled",
 	packagesReveal: "packages.reveal",
+	extensionsRemove: "extensions.remove",
+	extensionsUpdate: "extensions.update",
+	extensionsCheckUpdates: "extensions.checkUpdates",
+	extensionsBrowse: "extensions.browse",
 	localesList: "locales.list",
 	localesReveal: "locales.reveal",
 	themesList: "themes.list",
 	themesReveal: "themes.reveal",
 	fontsList: "fonts.list",
+	attachmentsCopyLocal: "attachments.copyLocal",
 	fontsInstalled: "fonts.installed",
 	fontsReveal: "fonts.reveal",
 	speechInstall: "speech.install",
@@ -502,6 +561,7 @@ export const WS_METHODS = {
 	sessionDelete: "session.delete",
 	sessionRename: "session.rename",
 	sessionSetModel: "session.setModel",
+	sessionDisableServerFallback: "session.disableServerFallback",
 	sessionSetThinkingLevel: "session.setThinkingLevel",
 	sessionCompact: "session.compact",
 	sessionGetStats: "session.getStats",
@@ -516,6 +576,8 @@ export const WS_METHODS = {
 	sessionNudge: "session.nudge",
 	sessionActivityList: "session.activityList",
 	sessionGetMessages: "session.getMessages",
+	subagentList: "subagent.list",
+	subagentSetEnabled: "subagent.setEnabled",
 	subagentGetTranscript: "subagent.getTranscript",
 	sessionResources: "session.resources",
 	sessionResourceHistory: "session.resourceHistory",
@@ -581,6 +643,7 @@ export const WS_METHODS = {
 	mcpApprove: "mcp.approve",
 	mcpRevokeToolGrant: "mcp.revokeToolGrant",
 	mcpShareWithRepo: "mcp.shareWithRepo",
+	mcpSetUserServer: "mcp.setUserServer",
 	mcpLogin: "mcp.login",
 	mcpLogout: "mcp.logout",
 	mcpTestConnection: "mcp.testConnection",
@@ -608,6 +671,7 @@ export const WS_CHANNELS = {
 	workspaceUpdated: "workspace.updated",
 	workspaceRemoved: "workspace.removed",
 	workspaceFsChanged: "workspace.fsChanged",
+	workspaceArtifactsChanged: "workspace.artifactsChanged",
 	workspaceCreationChanged: "workspace.creationChanged",
 	workspaceCreationRemoved: "workspace.creationRemoved",
 	chatContinuation: "chat.continuation",
@@ -623,6 +687,7 @@ export const WS_CHANNELS = {
 	localesChanged: "locales.changed",
 	themesChanged: "themes.changed",
 	packagesChanged: "packages.changed",
+	extensionsChanged: "extensions.changed",
 	fontsChanged: "fonts.changed",
 	speechChanged: "speech.changed",
 } as const;
@@ -749,6 +814,36 @@ export function isBackgroundCommandCompletionMessage(
 	return !!d.output && typeof d.output.text === "string" && typeof d.output.truncated === "boolean";
 }
 
+function plainText(content: unknown): string {
+	if (typeof content === "string") return content;
+	if (!Array.isArray(content)) return "";
+	return content
+		.map((block: unknown) =>
+			block &&
+			typeof block === "object" &&
+			"type" in block &&
+			block.type === "text" &&
+			"text" in block &&
+			typeof block.text === "string"
+				? block.text
+				: "",
+		)
+		.join("");
+}
+
+export function opensChatRound(message: unknown): boolean {
+	if (!message || typeof message !== "object") return false;
+	const { role, content } = message as { role?: unknown; content?: unknown };
+	if (role === "user") return !isControlMessage(plainText(content));
+	if (isBackgroundCommandCompletionMessage(message) || isSubagentCompletionMessage(message))
+		return completionDelivery(message.details) !== "run";
+	return (
+		isTodoReviewFixMessage(message) ||
+		isContinueInWorkspaceRequestMessage(message) ||
+		isChatHandoffMessage(message)
+	);
+}
+
 export function customMessageText(content: WireCustomMessage["content"]): string {
 	if (typeof content === "string") return content;
 	return content
@@ -787,14 +882,23 @@ export interface ModelDefault {
 	thinkingLevel: ThinkingLevel;
 }
 
-export const MODEL_CONTEXT_WINDOW_LIMITS = { min: 272_000, max: 1_000_000 } as const;
+export interface ModelContextWindowLimits {
+	readonly min: number;
+	readonly max: number;
+}
 
-export function isModelContextWindow(value: unknown): value is number {
+export const MODEL_CONTEXT_WINDOW_LIMITS = { min: 272_000, max: 1_000_000 } as const;
+export const CUSTOM_MODEL_CONTEXT_WINDOW_LIMITS = { min: 1_024, max: 10_000_000 } as const;
+
+export function isModelContextWindow(
+	value: unknown,
+	limits: ModelContextWindowLimits = MODEL_CONTEXT_WINDOW_LIMITS,
+): value is number {
 	return (
 		typeof value === "number" &&
 		Number.isSafeInteger(value) &&
-		value >= MODEL_CONTEXT_WINDOW_LIMITS.min &&
-		value <= MODEL_CONTEXT_WINDOW_LIMITS.max
+		value >= limits.min &&
+		value <= limits.max
 	);
 }
 
@@ -808,6 +912,9 @@ export interface ModelContextSetting
 /** Pi's `cacheWarming` setting: `off`, `streaming` (only while a run is active) or `idle` (also between runs). */
 export const CACHE_WARMING_MODES = ["off", "streaming", "idle"] as const;
 export type CacheWarmingMode = (typeof CACHE_WARMING_MODES)[number];
+
+/** ThinkRail's mode while pi's `settings.json` names none. */
+export const DEFAULT_CACHE_WARMING_MODE: CacheWarmingMode = "streaming";
 
 export function isCacheWarmingMode(value: unknown): value is CacheWarmingMode {
 	return typeof value === "string" && (CACHE_WARMING_MODES as readonly string[]).includes(value);
@@ -825,6 +932,8 @@ export const CUSTOM_ENDPOINT_ID_PREFIX = "custom-";
 export function isCustomEndpointId(id: string): boolean {
 	return id.startsWith(CUSTOM_ENDPOINT_ID_PREFIX);
 }
+
+export type CustomEndpointApi = "openai-completions" | "openai-responses";
 
 /** What the server reported about a model; `null` means it did not say, so pi's default applies. */
 export interface CustomEndpointModel {
@@ -844,6 +953,8 @@ export interface CustomEndpoint {
 	id: string;
 	name: string;
 	baseUrl: string;
+	/** Absent on hosts before v133, which only manage Chat Completions. */
+	api?: CustomEndpointApi;
 	hasApiKey: boolean;
 	models: CustomEndpointModel[];
 }
@@ -872,15 +983,26 @@ export interface CustomEndpointDraft {
 	id?: string;
 	name: string;
 	baseUrl: string;
+	/** Omitted to keep the saved API, or use Chat Completions for a new server. */
+	api?: CustomEndpointApi;
 	/** Omitted to keep the saved key; an empty string removes it. */
 	apiKey?: string;
 	models: CustomEndpointModel[];
 }
 
+export function modelContextWindowLimits(provider: string): ModelContextWindowLimits {
+	return isCustomEndpointId(provider)
+		? CUSTOM_MODEL_CONTEXT_WINDOW_LIMITS
+		: MODEL_CONTEXT_WINDOW_LIMITS;
+}
+
 export function isSharedModelContextTarget(
-	setting: Pick<ModelContextSetting, "override">,
+	setting: Pick<ModelContextSetting, "provider" | "override">,
 ): boolean {
-	return setting.override === null || isModelContextWindow(setting.override);
+	return (
+		!isCustomEndpointId(setting.provider) &&
+		(setting.override === null || isModelContextWindow(setting.override))
+	);
 }
 
 /**
@@ -892,11 +1014,23 @@ export interface McpRenderedTarget {
 	expectedFingerprint: string;
 }
 
+/**
+ * Whose configuration a request edits: a workspace's (its `.pi/mcp.json` at project scope, the global
+ * `mcp.json` at user scope), or with no workspace the global file alone.
+ */
+export type McpScopeTarget =
+	| { workspaceId: string; scope: McpServerScope }
+	| { workspaceId?: never; scope: "user" };
+
 export interface WsMethodMap {
 	"project.open": { params: { path: string }; result: Project };
 	"project.list": { params: Record<string, never>; result: Project[] };
 	"project.close": { params: { id: string }; result: Ack };
 	"project.rename": { params: { id: string; name: string }; result: Project };
+	"project.move": {
+		params: { id: string; targetId: string; placement: "before" | "after" };
+		result: Project;
+	};
 	"project.inspect": { params: { path: string }; result: ProjectPathStatus };
 	"project.init": { params: { path: string }; result: Project };
 	"project.create": {
@@ -952,6 +1086,7 @@ export interface WsMethodMap {
 		params: { projectId: string; path: string };
 		result: Workspace;
 	};
+	"workspace.resolvePath": { params: { path: string }; result: WorkspacePathMatch | null };
 	"workspace.list": {
 		params: { projectId: string; includeDiffStats?: boolean };
 		result: Workspace[];
@@ -1050,6 +1185,19 @@ export interface WsMethodMap {
 		params: { workspaceId: string; branch: string; number: number };
 		result: Ack;
 	};
+	"pr.list": {
+		params: { projectId: string; filter: PullRequestFilter; query?: string; cursor?: string };
+		result: PullRequestPage;
+	};
+	"pr.get": { params: { projectId: string; number: number }; result: PullRequestSummary | null };
+	"pr.authors": {
+		params: { projectId: string; cursor?: string };
+		result: PullRequestAuthorPage;
+	};
+	"pr.sizes": {
+		params: { projectId: string; numbers: number[] };
+		result: PullRequestSizeEntry[];
+	};
 	"pr.open": {
 		params: {
 			workspaceId: string;
@@ -1068,6 +1216,34 @@ export interface WsMethodMap {
 		params: { workspaceId: string; path: string; maxBytes?: number };
 		result: { content: string; meta: ResourceMeta };
 	};
+	"fs.copy": {
+		params: {
+			sourceWorkspaceId: string;
+			sourcePath: string;
+			destinationWorkspaceId: string;
+			destinationDirectory: string;
+		};
+		result: { path: string };
+	};
+	"fs.delete": { params: { workspaceId: string; path: string }; result: Ack };
+	"fs.rename": {
+		params: { workspaceId: string; path: string; name: string };
+		result: { path: string };
+	};
+	"fs.move": {
+		params: {
+			sourceWorkspaceId: string;
+			sourcePath: string;
+			destinationWorkspaceId: string;
+			destinationDirectory: string;
+		};
+		result: { path: string };
+	};
+	"fs.reveal": { params: { workspaceId: string; path: string }; result: Ack };
+	"fs.openExternally": { params: { workspaceId: string; path: string }; result: Ack };
+	"artifacts.list": { params: { workspaceId: string }; result: WorkspaceArtifactsSnapshot };
+	"artifacts.restore": { params: { workspaceId: string; path: string }; result: Ack };
+	"artifacts.discard": { params: { workspaceId: string; path: string }; result: Ack };
 	"spec.graph": { params: { workspaceId: string }; result: SpecGraphSnapshot };
 	"todo.list": {
 		params: { workspaceId: string; sessionId: string; opened?: "page" | "rail" };
@@ -1157,13 +1333,14 @@ export interface WsMethodMap {
 		result: { closed: boolean; busy: boolean };
 	};
 	"dialog.selectDirectory": { params: Record<string, never>; result: { path: string | null } };
-	"skill.list": { params: { projectId: string }; result: SlashCommandInfo[] };
+	"skill.list": { params: { projectId: string; baseRef?: string }; result: SlashCommandInfo[] };
 	"skills.state": { params: { workspaceId: string }; result: SkillCatalogEntry[] };
 	"extension.list": { params: Record<string, never>; result: ExtensionCatalogEntry[] };
+	"extension.query": { params: ExtensionQueryParams; result: unknown };
 	"packages.list": { params: { workspaceId?: string; force?: boolean }; result: PiPackagesCatalog };
 	"packages.install": {
 		params: { source: string; scope: PiPackageScope; workspaceId?: string };
-		result: PiPackageSummary;
+		result: PackageInstallResult;
 	};
 	"packages.remove": {
 		params: { source: string; scope: PiPackageScope; workspaceId?: string };
@@ -1188,11 +1365,19 @@ export interface WsMethodMap {
 		result: Ack;
 	};
 	"packages.reveal": { params: { path: string; workspaceId?: string }; result: Ack };
+	"extensions.remove": { params: { source: string }; result: Ack };
+	"extensions.update": { params: { source: string }; result: Ack };
+	"extensions.checkUpdates": { params: { force?: boolean }; result: { source: string }[] };
+	"extensions.browse": { params: { force?: boolean }; result: ExtensionBrowseResult };
 	"locales.list": { params: Record<string, never>; result: LocalLocalesSnapshot };
 	"locales.reveal": { params: Record<string, never>; result: Ack };
 	"themes.list": { params: Record<string, never>; result: UserThemesSnapshot };
 	"themes.reveal": { params: Record<string, never>; result: Ack };
 	"fonts.list": { params: Record<string, never>; result: UserFontsSnapshot };
+	"attachments.copyLocal": {
+		params: { workspaceId?: string; path: string };
+		result: ChatAttachmentResult;
+	};
 	"fonts.installed": { params: Record<string, never>; result: InstalledFontsResult };
 	"fonts.reveal": { params: Record<string, never>; result: Ack };
 	"speech.install": { params: { model: SpeechModel }; result: Ack };
@@ -1233,6 +1418,7 @@ export interface WsMethodMap {
 		result: Ack;
 	};
 	"session.setModel": { params: { sessionId: string; model: WireModel }; result: Ack };
+	"session.disableServerFallback": { params: { sessionId: string }; result: WireModel };
 	"session.setThinkingLevel": { params: { sessionId: string; level: ThinkingLevel }; result: Ack };
 	"session.compact": { params: { sessionId: string; instructions?: string }; result: Ack };
 	"session.getStats": { params: { sessionId: string }; result: SessionStats };
@@ -1291,6 +1477,14 @@ export interface WsMethodMap {
 	"subagent.stopAll": {
 		params: { workspaceId: string; parentSessionId: string };
 		result: Ack & { targeted: number };
+	};
+	"subagent.setEnabled": {
+		params: { name: string; enabled: boolean };
+		result: Ack;
+	};
+	"subagent.list": {
+		params: { workspaceId?: string };
+		result: SubagentCatalogEntry[];
 	};
 	"subagent.getTranscript": {
 		params: { workspaceId: string; parentSessionId: string; childSessionId: string };
@@ -1427,22 +1621,26 @@ export interface WsMethodMap {
 		params: { workspaceId?: string; scope: TemplateScope; name: string };
 		result: Ack;
 	};
-	"mcp.list": { params: { workspaceId: string }; result: McpListResult };
+	"mcp.list": { params: { workspaceId?: string }; result: McpListResult };
 	"mcp.add": {
-		params: {
-			workspaceId: string;
-			scope: McpServerScope;
-			name: string;
-			entry: McpServerEntryInput;
-		};
+		params: McpScopeTarget & { name: string; entry: McpServerEntryInput };
 		result: McpListResult;
 	};
 	"mcp.update": {
-		params: { workspaceId: string; name: string; entry: McpServerEntryInput } & McpRenderedTarget;
+		params: McpScopeTarget & McpRenderedTarget & { name: string; entry: McpServerEntryInput };
 		result: McpListResult;
 	};
 	"mcp.remove": {
-		params: { workspaceId: string; name: string } & McpRenderedTarget;
+		params: McpScopeTarget & McpRenderedTarget & { name: string };
+		result: McpListResult;
+	};
+	"mcp.setUserServer": {
+		params: {
+			name: string;
+			expectedFingerprint: string;
+			enabled?: boolean;
+			exposure?: Exclude<McpExposure, "codemode">;
+		};
 		result: McpListResult;
 	};
 	"mcp.setProjectOverride": {
@@ -1467,10 +1665,10 @@ export interface WsMethodMap {
 		result: McpListResult;
 	};
 	"mcp.shareWithRepo": { params: { workspaceId: string; name: string }; result: McpListResult };
-	"mcp.login": { params: { workspaceId: string; name: string }; result: { loginId: string } };
-	"mcp.logout": { params: { workspaceId: string; name: string }; result: Ack };
+	"mcp.login": { params: { workspaceId?: string; name: string }; result: { loginId: string } };
+	"mcp.logout": { params: { workspaceId?: string; name: string }; result: Ack };
 	"mcp.testConnection": {
-		params: { workspaceId: string; name: string };
+		params: { workspaceId?: string; name: string };
 		result: { loginId: string };
 	};
 	"mcp.reconnect": {
@@ -1481,7 +1679,7 @@ export interface WsMethodMap {
 		params: { workspaceId: string; sessionId: string; toolCallId: string };
 		result: McpReadOutputResult;
 	};
-	"mcp.readLog": { params: { workspaceId: string; name: string }; result: McpServerLog };
+	"mcp.readLog": { params: { workspaceId?: string; name: string }; result: McpServerLog };
 }
 
 /** Payload of the `mcp.status` channel: one per-session snapshot per publish. */
@@ -1542,10 +1740,19 @@ export type WsErrorCode =
 	| "PACKAGE_UNTRUSTED"
 	| "PACKAGE_UNKNOWN"
 	| "PACKAGE_INSTALL_FAILED"
+	| "PACKAGE_NOT_FOUND"
+	| "PACKAGE_REGISTRY_UNREACHABLE"
 	| "PACKAGE_INSTALLED_UNLISTED"
 	| "PACKAGE_REMOVE_FAILED"
 	| "PACKAGE_UPDATE_FAILED"
 	| "PACKAGE_SETTINGS_WRITE_FAILED"
+	| "EXTENSION_SCOPE_UNSUPPORTED"
+	| "EXTENSION_UI_UNSUPPORTED"
+	| "EXTENSION_UNKNOWN"
+	| "EXTENSIONS_FILE_INVALID"
+	| "EXTENSION_CATALOG_OFFLINE"
+	| "EXTENSION_CATALOG_UNREACHABLE"
+	| "EXTENSION_CATALOG_INVALID"
 	| "CACHE_WARMING_WRITE_FAILED"
 	| "REQUEST_REPLAY_OVERFLOW"
 	| "INSTALLED_FONTS_UNAVAILABLE"
@@ -1555,6 +1762,11 @@ export type WsErrorCode =
 	| "WORKTREE_CHECKOUT_STALLED"
 	| "WORKSPACE_PATH_TAKEN"
 	| "FILE_TOO_LARGE"
+	| "COPY_TOO_LARGE"
+	| "ENTRY_CHANGED"
+	| "ENTRY_EXISTS"
+	| "MOVE_ACROSS_DEVICES"
+	| "ARTIFACT_UNKNOWN"
 	| "CHATS_CONTAINER"
 	| "CHAT_WORKSPACE"
 	| "CHATS_STORE_UNAVAILABLE"
@@ -1567,6 +1779,13 @@ export type WsErrorCode =
 	| "TEXT_SEARCH_TIMEOUT"
 	| "TEXT_SEARCH_FAILED"
 	| "FRAME_TOO_LARGE"
+	| "KEYBINDINGS_INVALID"
+	| "PROJECTS_FOLDER_INVALID"
+	| "PROJECT_NOT_REPOSITORY"
+	| "SERVER_FALLBACK_NOT_USED"
+	| "SERVER_FALLBACK_STILL_ON"
+	| "EXTENSION_DISABLED"
+	| "UNKNOWN_EXTENSION_QUERY"
 	| SpeechErrorCode;
 
 export interface WsResponse {

@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import type { SessionStateRecord, Workspace } from "@thinkrail/contracts";
+import {
+	SETTLED_REMOVAL_PROTOCOL_VERSION,
+	type SessionStateRecord,
+	type Workspace,
+} from "@thinkrail/contracts";
 import { currentTranslator } from "@thinkrail/locales/react";
 import { useAppStore } from "./appStore";
 import {
@@ -314,7 +318,12 @@ test("removal candidates are rows settled for at least settledRemovalDays, by wh
 	};
 	const ids = (settledRemovalDays: number | null) =>
 		selectSettledRemovalCandidates(
-			{ ...base, workspaces, settledRemovalDays, protocolVersion: 115 },
+			{
+				...base,
+				workspaces,
+				settledRemovalDays,
+				protocolVersion: SETTLED_REMOVAL_PROTOCOL_VERSION,
+			},
 			NOW,
 		).map((row) => row.workspace.id);
 	expect(ids(null)).toEqual([]);
@@ -322,7 +331,12 @@ test("removal candidates are rows settled for at least settledRemovalDays, by wh
 	expect(ids(60)).toEqual([]);
 	expect(
 		selectSettledRemovalCandidates(
-			{ ...base, workspaces, settledRemovalDays: 30, protocolVersion: 106 },
+			{
+				...base,
+				workspaces,
+				settledRemovalDays: 30,
+				protocolVersion: SETTLED_REMOVAL_PROTOCOL_VERSION - 1,
+			},
 			NOW,
 		),
 	).toEqual([]);

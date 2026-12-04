@@ -27,9 +27,10 @@ ourselves and never surface a credential value over the wire.
     config/auth availability refreshes with network disabled, so an external PI login becomes visible.
     Central is not inferred from model URLs: status combines `shared/jbcentral`'s executable/version/artifact
     postconditions and closed auth/proxy observations with the synchronizer's latest desired/applied generation.
-    Watcher drift schedules a rebuild; status is `configuring` until the newest candidate applies and
-    `load-failed` when it cannot apply. The cross-module bounded-exit obligation and the drain's known
-    starvation risk are owned by [[central-integration]] (Invariants).
+    Watcher drift schedules a rebuild; status is `configuring` until the newest candidate applies or the
+    bounded drain reports `load-failed`. Automatic retries retain that failure until a candidate applies;
+    an explicit rebuild request starts a new `configuring` attempt. The cross-module bounded-exit
+    obligation is owned by [[central-integration]] (Invariants).
 
     **The auth/proxy observation is cached, refreshed off the read path, and never polled.** A settled
     `supported` reading serves the cached result immediately and, past `JBCENTRAL_STATUS_TTL_MS`, starts one
@@ -47,9 +48,12 @@ ourselves and never surface a credential value over the wire.
     fixture data; the kind/detail mapping itself is `agent`'s `describeProviderAuth`, shared with the
     catalog's per-model `WireModel.auth` projection so a provider row and a picker row never disagree. Its runtime reads are restricted to the generation's provider-id allowlist captured before
     the opaque Central extension loads (after invariant host registrations), plus any `custom-*` provider the
-    runtime knows now that is not opaque (`statusProviderIds`), so a custom server saved after the
-    generation started counts as connected without a host restart: providers Central *introduces*
-    never become rows or cross the wire. A built-in Central *replaces* (`anthropic`, `openai`, `google-vertex`
+    runtime knows now that is not opaque, plus the generation's `extensionProviderIds` that are not opaque
+    (`statusProviderIds`), so a custom server saved after the generation started counts as connected without
+    a host restart, and a provider a user's pi extension registered is an ordinary row (named by that
+    extension) that counts as a model source for onboarding (#1351): providers Central *introduces*
+    never become rows or cross the wire, and an id that is both Central and a user extension's stays
+    Central. A built-in Central *replaces* (`anthropic`, `openai`, `google-vertex`
     in the real artifact) stays a row — the user must be able to see which providers reach them through
     JetBrains AI — and is reported as `kind: "central"` with no `detail`, decided purely by the id's membership
     in the generation's `opaqueProviderIds`; its `name` is the generation's pre-extension display name (pi
@@ -138,7 +142,10 @@ ourselves and never surface a credential value over the wire.
       or serialized onto the wire.
   - `jbcentral` — the in-app **JetBrains AI** native flow. It composes `shared/jbcentral`'s host-local adapter
     and artifact watcher with `agent`'s candidate-generation seam; it never reaches manager internals. Host boot
-    starts the watcher and requests one initial generation before model work. A reviewed configured artifact is
+    starts the watcher and requests one initial generation before model work. The artifact path is configured as
+    the session-extension exclusion before that first generation; agent's Central-exclusion invariant
+    ([[submodule-server-agent]]) then keeps it out of every chat, catalog and user-extension load, so it never
+    yields an `extensionProviderIds` entry. A reviewed configured artifact is
     passed as an opaque extension path; absent or unsupported configuration produces a plain runtime. If the
     Central candidate fails at initial boot, auth records `load-failed` and asks agent for a plain runtime so
     the UI and unrelated providers remain usable; failure of that plain runtime still fails startup.
@@ -167,15 +174,24 @@ ourselves and never surface a credential value over the wire.
     never persist. The caller supplies the settings-derived age, so auth does
     not import the settings sibling.
 
-    Watcher events are debounced/coalesced and each rebuild re-inspects the latest version + artifact
-    postcondition. A monotonic request sequence prevents an older candidate from activating after a newer
-    file event. On success, auth activates the candidate for provider/model reads and future sessions, clears
+    Watcher events coalesce for 75 ms from the first unsettled request; later events cannot postpone that
+    deadline. Each rebuild re-inspects the latest version + artifact postcondition. A monotonic request
+    sequence prevents an older candidate from activating after a newer file event. One unsettled batch
+    allows at most three candidate preparations: if the last candidate is also superseded, auth fails the
+    latest requested sequence and its waiters with `candidate-failed`, retaining the current runtime, then
+    schedules a fresh bounded batch so a quiet tail can recover without another file event. A stable candidate
+    that fails to load does not schedule itself again. This bounds retries independently of event rate without
+    activating stale candidates or preparing concurrently.
+    On success, auth activates the candidate for provider/model reads and future sessions, clears
     `load-failed`, and publishes model/provider invalidation. Existing live sessions deliberately retain the
     runtime they were created with—including a Central-backed session after global Disconnect—until that
     session is disposed or the host restarts. They are never drained or reattached.
 
     A candidate failure retains the current runtime and reports `load-failed`; it never seals unrelated model
-    actions. Retry, a later file event, or Disconnect requests another rebuild. One process-wide single-flight
+    actions. Retry, a later file event, or Disconnect requests another rebuild. Automatic retries preserve
+    the visible failure until activation, while an explicit rebuild request clears it. A failed status's
+    `configured` field still follows the current inspection so Retry chooses the current artifact
+    postcondition, including during an automatic retry. One process-wide single-flight
     serializes CLI actions, while candidate requests coalesce to the newest observed artifact state. Status and
     action results use only the closed contracts taxonomy—never child output, extension contents, diagnostics,
     proxy data, raw models, or arbitrary thrown messages.

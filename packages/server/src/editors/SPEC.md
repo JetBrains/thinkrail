@@ -28,8 +28,24 @@ worktree in the host's file manager — the workspace row's "Open in" menu.
   (Linux desktop default) — fire-and-forget, so `explorer`'s well-known nonzero-on-success exit is never
   inspected. Because that exit can't signal failure, it throws up front when the folder is missing (so the
   client's failure toast fires instead of Explorer falling back to Documents), hands `explorer` a
-  backslash-normalized path (it also opens Documents for a forward-slash path), and launches with
-  `windowsHide: false` — `explorer` applies the hide flag to the folder window it opens.
+  backslash-normalized path (it also opens Documents for a forward-slash path) quoted and passed verbatim
+  (`windowsVerbatimArguments`; libuv quotes only arguments with a space, so `explorer` split a bare path at
+  a comma and opened Documents), and launches with `windowsHide: false` — `explorer` applies the hide flag
+  to the folder window it opens.
+  `revealItemInFileManager(path)` opens the containing folder with the entry (file or folder) **selected**:
+  `open -R` (macOS); `explorer /select,"<path>"` (Windows — the backslash-normalized path is explicitly
+  quoted and passed verbatim so Explorer treats commas as part of the path; a Windows name cannot hold
+  `"`); on Linux one detached `sh -c` asks the session's
+  `org.freedesktop.FileManager1.ShowItems` (Nautilus, Dolphin, Nemo, …) through `dbus-send --print-reply`
+  and `exec`s `xdg-open <parent>` when no file manager answers — still fire-and-forget, with commas in the
+  file URI percent-encoded because `dbus-send` splits `array:string:` on them. Same up-front throw for a
+  missing entry, checked with `lstat` so a dangling link the Files tree lists is still revealed, and the same
+  visible-window launch.
+  `openWithDefaultApp(path)` hands a file to the OS's default application for its type, in place:
+  `open` (macOS), `explorer "<file>"` (Windows, which launches the file's association; quoted and verbatim like
+  the folder launch), `xdg-open` (Linux). It is the file sibling of the two reveal functions: same up-front
+  throw for a missing file, same visible-window launch. What actually opens depends on the user's
+  associations, so it never promises a particular application.
 - **Vim is `kind: "terminal"`, not launched here.** It has no GUI window of its own — spawning it detached
   with no attached TTY would just print "Warning: Output is not to a terminal" and exit. The **client**
   handles that case itself: open/focus the clicked workspace's embedded terminal and run `vim .` there
@@ -55,11 +71,13 @@ worktree in the host's file manager — the workspace row's "Open in" menu.
   running the tests or actually spawning a process. `revealInFileManager` also takes an optional
   `platform` (default `process.platform`), the same testable-parameter pattern `dialog`'s `pickersFor`
   uses, so its darwin/win32/linux branches are each asserted directly rather than only on whichever OS
-  runs the test.
-- **Public surface (barrel):** `listAvailableEditors`, `openEditor`, `revealInFileManager`, `WhichFn`,
-  `SpawnFn`.
+  runs the test; `revealItemInFileManager` and `openWithDefaultApp` take the same `spawn` and `platform`
+  seams.
+- **Public surface (barrel):** `listAvailableEditors`, `openEditor`, `openWithDefaultApp`, `revealInFileManager`,
+  `revealItemInFileManager`, `WhichFn`, `SpawnFn`.
 - **Allowed deps:** `Bun.which`, `node:fs/promises` (`readdir`), `@thinkrail/shared/spawn` (`spawnDetached`),
-  `node:fs` (`existsSync`), `node:path` (`win32.normalize`), `process.env`/`process.platform`,
+  `node:fs` (`existsSync`, `lstatSync`), `node:path` (`win32.normalize`, `dirname`), `node:url` (`pathToFileURL`),
+  `process.env`/`process.platform`,
   `contracts` (the `EditorInfo` wire type).
 - **Forbidden:** `host`; sibling features (`workspaces` resolves `worktreePath` before calling in — this
   module never looks up a workspace itself).

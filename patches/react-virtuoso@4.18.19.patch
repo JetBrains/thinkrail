@@ -1,0 +1,60 @@
+diff --git a/dist/index.mjs b/dist/index.mjs
+index 39f4d5de4bce8a6fabc2824328b6d8dbd20f1b70..6feaa79d5642b50816f8127ac96ca1e073fa56b3 100644
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -1351,9 +1351,9 @@ const ce = "up", ne = "down", Uo = "none", Ko = {
+         { changed: !1, jump: 0, scrollHeight: 0, scrollTop: 0 }
+       ),
+       V((a) => a.changed),
+-      k((a) => a.jump)
++      k((a) => ({ jump: a.jump }))
+     ),
+-    0
++    { jump: 0 }
+   );
+   z(
+     S(
+@@ -2120,26 +2120,39 @@ function ro(t) {
+   let e = !1, n;
+   return (() => (e || (e = !0, n = t()), n));
+ }
++function visibleItemShift(previous, current, viewTop, viewBottom) {
++  const first = previous.findIndex((item) => item.offset >= viewTop);
++  const anchor = first >= 0 && previous[first].offset < viewBottom ? first : (first < 0 ? previous.length : first) - 1;
++  for (let index = Math.max(0, anchor); index < previous.length; index++) {
++    const before = previous[index];
++    if (index > anchor && before.offset >= viewBottom) break;
++    const after = current.find((item) => item.index === before.index);
++    if (after) return after.offset - before.offset;
++  }
++  return null;
++}
+ const rr = ro(() => /iP(ad|od|hone)/i.test(navigator.userAgent) && /WebKit/i.test(navigator.userAgent)), sr = Y(
+   ([
+-    { deviation: t, deviationCommitted: e, scrollBy: n, scrollingInProgress: o, scrollTop: r },
++    { deviation: t, deviationCommitted: e, fixedHeaderHeight: fixedHeaderHeightState, headerHeight: headerHeightState, scrollBy: n, scrollingInProgress: o, scrollTop: r, statefulScrollTop: scrollTopState, viewportHeight: viewportHeightStream },
+     { isAtBottom: s, isScrolling: i, lastJumpDueToItemResize: l, scrollDirection: u },
+     { listState: d },
+     { beforeUnshiftWith: f, gap: x, shiftWithOffset: h, sizes: m },
+     { log: v },
+     { recalcInProgress: R }
+   ]) => {
++    const viewportHeightState = gt(viewportHeightStream, 0);
++    const viewTop = () => tt(scrollTopState) - tt(t) - tt(headerHeightState) - tt(fixedHeaderHeightState);
+     const g = yt(
+       S(
+         d,
+         $(l),
+         Ht(
+-          ([, I, w, B], [{ bottom: N, items: c, offsetBottom: p, totalCount: b }, O]) => {
++          ([, I, w, B, J], [{ bottom: N, items: c, offsetBottom: p, totalCount: b }, O]) => {
+             const L = N + p;
+             let F = 0;
+-            return w === b && I.length > 0 && c.length > 0 && (c[0].originalIndex === 0 && I[0].originalIndex === 0 || (F = L - B, F !== 0 && (F += O))), [F, c, b, L];
++            return w === b && I.length > 0 && c.length > 0 && (c[0].originalIndex === 0 && I[0].originalIndex === 0 || (F = L - B, F !== 0 && (F = visibleItemShift(I, c, viewTop(), viewTop() + tt(viewportHeightState)) ?? F, O !== J && (F += O.jump, J = O)))), [F, c, b, L, J];
+           },
+-          [0, [], 0, 0]
++          [0, [], 0, 0, null]
+         ),
+         V(([I]) => I !== 0),
+         $(r, u, o, s, v, R),

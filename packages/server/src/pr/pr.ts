@@ -11,6 +11,7 @@ import { CodedError } from "@thinkrail/shared/codedError";
 import {
 	forgetOpenBranchReview,
 	githubSlug,
+	gitlabProject,
 	providerFromRemoteUrl,
 	reviewNumber,
 	runProviderCommand,
@@ -22,6 +23,7 @@ import {
 	gitStatus,
 	isSafeRef,
 	listRemotes,
+	nonInteractiveGitEnv,
 	originUrls,
 	remoteNameOf,
 	remoteRefOid,
@@ -31,7 +33,7 @@ import { generateTodoSummary, listTodos } from "../todos";
 import { getWorkspace, syncWorkspaceBranch } from "../workspaces";
 import { flatItems, renderPrBody } from "./prBody";
 
-const COMPARE_BODY_LIMIT = 4_000;
+const COMPARE_URL_LIMIT = 4_000;
 
 export type PrCommandRunner = (
 	cwd: string,
@@ -229,6 +231,7 @@ const PUSH_AUTH_PATTERNS = [
 	/could not read (username|password)/i,
 	/authentication failed/i,
 	/terminal prompts disabled/i,
+	/user interactivity has been disabled/i,
 	/host key verification failed/i,
 ];
 
@@ -242,8 +245,7 @@ export function pushGitEnv(
 ): Record<string, string | undefined> {
 	const keepSsh = hasSshCommandConfig || base.GIT_SSH_COMMAND || base.GIT_SSH;
 	const env: Record<string, string | undefined> = {
-		...base,
-		GIT_TERMINAL_PROMPT: "0",
+		...nonInteractiveGitEnv(base),
 		LC_MESSAGES: "C",
 		...(base.LC_ALL && !base.LC_CTYPE ? { LC_CTYPE: base.LC_ALL } : {}),
 		...(keepSsh ? {} : { GIT_SSH_COMMAND: "ssh -oBatchMode=yes" }),
@@ -252,9 +254,16 @@ export function pushGitEnv(
 	return env;
 }
 
-export function gitlabProject(remoteUrl: string): string | null {
-	const match = /gitlab\.com[/:]((?:[^/\s]+\/)+[^/\s]+?)(?:\.git)?\/?$/.exec(remoteUrl.trim());
-	return match?.[1] ?? null;
+export interface CompareUrl {
+	url: string;
+	omittedBody?: string;
+}
+
+function withBody(url: string, key: string, body: string): CompareUrl {
+	if (!body) return { url };
+	const full = `${url}&${new URLSearchParams({ [key]: body })}`;
+	if (full.length <= COMPARE_URL_LIMIT) return { url: full };
+	return { url, omittedBody: body };
 }
 
 export function gitlabNewMrUrl(
@@ -263,14 +272,17 @@ export function gitlabNewMrUrl(
 	branch: string,
 	title: string,
 	body: string,
-): string {
+): CompareUrl {
 	const query = new URLSearchParams({
 		"merge_request[source_branch]": branch,
 		"merge_request[target_branch]": baseRef(baseBranch),
 		"merge_request[title]": title,
 	});
-	if (body) query.set("merge_request[description]", body.slice(0, COMPARE_BODY_LIMIT));
-	return `https://gitlab.com/${project}/-/merge_requests/new?${query}`;
+	return withBody(
+		`https://gitlab.com/${project}/-/merge_requests/new?${query}`,
+		"merge_request[description]",
+		body,
+	);
 }
 
 export function baseRef(baseBranch: string): string {
@@ -286,17 +298,27 @@ export function onBaseBranch(
 	return remote !== null && ws.baseBranch === `${remote}/${ws.branch}`;
 }
 
+function compareHandoff(value: CompareUrl): Pick<OpenPrResult, "compareUrl" | "omittedBody"> {
+	return {
+		compareUrl: value.url,
+		...(value.omittedBody === undefined ? {} : { omittedBody: value.omittedBody }),
+	};
+}
+
 export function compareQuickPullUrl(
 	slug: string,
 	baseBranch: string,
 	branch: string,
 	title: string,
 	body: string,
-): string {
+): CompareUrl {
 	const base = baseRef(baseBranch);
 	const query = new URLSearchParams({ quick_pull: "1", title });
-	if (body) query.set("body", body.slice(0, COMPARE_BODY_LIMIT));
-	return `https://github.com/${slug}/compare/${encodeURIComponent(base)}...${encodeURIComponent(branch)}?${query}`;
+	return withBody(
+		`https://github.com/${slug}/compare/${encodeURIComponent(base)}...${encodeURIComponent(branch)}?${query}`,
+		"body",
+		body,
+	);
 }
 
 export async function ghPrFlow(
@@ -509,7 +531,7 @@ export async function openPr(
 		return {
 			action: "compare",
 			branch: ws.branch,
-			compareUrl: gitlabNewMrUrl(gitlab, ws.baseBranch, ws.branch, title, await prBody()),
+			...compareHandoff(gitlabNewMrUrl(gitlab, ws.baseBranch, ws.branch, title, await prBody())),
 			dirtyFiles,
 		};
 	}
@@ -538,7 +560,7 @@ export async function openPr(
 	return {
 		action: "compare",
 		branch: ws.branch,
-		compareUrl: compareQuickPullUrl(slug, ws.baseBranch, ws.branch, title, body),
+		...compareHandoff(compareQuickPullUrl(slug, ws.baseBranch, ws.branch, title, body)),
 		...(problem ? { ghProblem: problem } : {}),
 		dirtyFiles,
 	};

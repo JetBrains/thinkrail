@@ -1,3 +1,4 @@
+import type { KeybindingOverrides } from "./keybindingChord";
 import type { MatchTier } from "./match";
 import type { SessionState, ThinkingLevel, WireModel } from "./piProtocol";
 
@@ -64,6 +65,8 @@ export interface Project {
 	path: string;
 	slug: string;
 	lastOpened: number;
+	/** Open projects list highest rank first; absent reads as `lastOpened`. */
+	rank?: number;
 	/** The one built-in container of chats without a project: not a repository, never git, never closed. */
 	kind?: "chats";
 	closed?: true;
@@ -84,6 +87,17 @@ export interface Project {
 	mcpOverrides?: Record<string, McpProjectOverride>;
 	/** "Always allow" MCP tools per server name (never written to `.pi/mcp.json`). */
 	mcpToolGrants?: Record<string, McpToolGrant>;
+}
+
+export function projectRank(project: Pick<Project, "rank" | "lastOpened">): number {
+	return project.rank ?? project.lastOpened;
+}
+
+export function compareProjectRank(
+	a: Pick<Project, "id" | "rank" | "lastOpened">,
+	b: Pick<Project, "id" | "rank" | "lastOpened">,
+): number {
+	return projectRank(b) - projectRank(a) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
 /** Tools (pi tool names) granted while the server keeps the command + args or URL hashed as `target`. */
@@ -138,7 +152,7 @@ export interface Workspace {
 	baseBranch: string;
 	diffBase?: string;
 	renamed?: boolean;
-	/** Session id of the chat whose `set_title` named the workspace but kept its branch; only that chat may still move it. */
+	/** Session id of the chat whose `set_title` temporarily kept its branch; published branches never owe a move. */
 	branchNamePending?: string;
 	initialTerminalPending?: true;
 	diffStats?: DiffStats;
@@ -240,6 +254,84 @@ export interface MergePrResult {
 
 export type GhSetupProblem = "missing" | "unauthenticated";
 
+export type PullRequestState = "open" | "merged" | "closed";
+
+/** v133: a pull request's diff stats; `pr.list` rows come without them and `pr.sizes` fills them in. */
+export interface PullRequestSize {
+	additions: number;
+	deletions: number;
+	changedFiles: number;
+}
+
+/** v133 `pr.list` / `pr.get`: a GitHub pull request of a project's repository, as the user's `gh` reads it. */
+export interface PullRequestSummary {
+	number: number;
+	title: string;
+	/** The author's login; empty when GitHub reports none (a deleted account). */
+	author: string;
+	state: PullRequestState;
+	draft: boolean;
+	headRefName: string;
+	baseRefName: string;
+	/** The base on the local remote that hosts the PR (`origin/main`), ready to pass as a workspace `baseRef`. */
+	baseRef: string;
+	url: string;
+	/** Present from `pr.get`; a `pr.list` row leaves it out (see `pr.sizes`). */
+	size?: PullRequestSize;
+	/** ISO-8601 time of the PR's last update. */
+	updatedAt: string;
+	/** The signed-in `gh` user is a requested reviewer. */
+	reviewRequested: boolean;
+}
+
+/** Which open pull requests `pr.list` searches: requested from the signed-in user, authored by them, or all. */
+export type PullRequestScope = "review-requested" | "mine" | "all";
+
+export interface PullRequestFilter {
+	scope: PullRequestScope;
+	/** Include draft pull requests. */
+	drafts: boolean;
+	/** Only this author's pull requests (a GitHub login). */
+	author?: string;
+}
+
+export const DEFAULT_PULL_REQUEST_FILTER: PullRequestFilter = { scope: "all", drafts: true };
+
+const PULL_REQUEST_SCOPES: readonly string[] = ["review-requested", "mine", "all"];
+
+export function isPullRequestFilter(value: unknown): value is PullRequestFilter {
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+	const filter = value as Record<string, unknown>;
+	return (
+		typeof filter.scope === "string" &&
+		PULL_REQUEST_SCOPES.includes(filter.scope) &&
+		typeof filter.drafts === "boolean" &&
+		(filter.author === undefined ||
+			(typeof filter.author === "string" && filter.author.trim().length > 0))
+	);
+}
+
+/** Why `pr.list` could not list: `gh` absent, signed out, a repository with no GitHub remote, or any other failure. */
+export type PullRequestListProblem = GhSetupProblem | "not-github" | "failed";
+
+export interface PullRequestPage {
+	/** One page of matching open pull requests, most recently updated first; empty when `unavailable` is set. */
+	pullRequests: PullRequestSummary[];
+	/** Pass back as `cursor` for the next page; absent on the last page. */
+	nextCursor?: string;
+	unavailable?: PullRequestListProblem;
+}
+
+export interface PullRequestSizeEntry extends PullRequestSize {
+	number: number;
+}
+
+export interface PullRequestAuthorPage {
+	/** Logins of open pull requests' authors on this page, each once, in GitHub's order. */
+	authors: string[];
+	nextCursor?: string;
+}
+
 export interface PrDraft {
 	title: string;
 	body: string;
@@ -283,6 +375,8 @@ export interface OpenPrResult {
 	review?: OpenBranchReview;
 	url?: string;
 	compareUrl?: string;
+	/** `compare` only: the description that did not fit the review page link (`PR_COMPARE_BODY_PROTOCOL_VERSION`). */
+	omittedBody?: string;
 	/** `updated` only: whether the `gh pr edit --body` refresh actually succeeded. */
 	bodyRefreshed?: boolean;
 	/** `compare` only: why the direct gh path was unavailable, when the host could tell. */
@@ -293,6 +387,13 @@ export interface OpenPrResult {
 export type ExistingWorktreeCandidate =
 	| { path: string; branch: string; status: "available" }
 	| { path: string; status: "detached" };
+
+/** The open workspace holding an absolute path, matched on real paths; `relativePath` is POSIX and contained. */
+export interface WorkspacePathMatch {
+	workspaceId: string;
+	projectId: string;
+	relativePath: string;
+}
 
 export interface EditorInfo {
 	id: string;
@@ -310,6 +411,64 @@ export interface WorkspaceFsChangedPayload {
 }
 
 export type FileKind = "file" | "dir";
+
+export type WorkspaceArtifactState = "live" | "deleted";
+
+export type ArtifactRole = "result" | "working";
+
+export type ArtifactRoleReason =
+	| "published"
+	| "picked"
+	| "shown"
+	| "linked"
+	| "working-folder"
+	| "script"
+	| "data"
+	| "unshown";
+
+export interface ArtifactRound {
+	sessionId: string;
+	startedAt: number;
+}
+
+export interface WorkspaceArtifact {
+	path: string;
+	state: WorkspaceArtifactState;
+	size: number;
+	changedAt: number;
+	firstSeenAt: number;
+	sessionId?: string;
+	role?: ArtifactRole;
+	reason?: ArtifactRoleReason;
+	published?: true;
+	rounds?: ArtifactRound[];
+}
+
+export interface WorkspaceIgnoredOutput {
+	path: string;
+	kind: FileKind;
+	files: number;
+	filesTruncated: boolean;
+	changedAt: number;
+	sessionId?: string;
+}
+
+/** Where agents write HTML mockups; a browser UI runs their scripts (sandboxed, no network). */
+export const WORKSPACE_MOCKUP_DIR = ".thinkrail/context/mockups";
+
+/** The host route that serves a workspace file for a browser tab (sandboxed, see the host spec). */
+export const WORKSPACE_VIEW_ROUTE = "/view/";
+
+export interface WorkspaceArtifactsSnapshot {
+	workspaceId: string;
+	dir: string;
+	artifacts: WorkspaceArtifact[];
+	outputs: WorkspaceIgnoredOutput[] | null;
+}
+
+export interface WorkspaceArtifactsChangedPayload {
+	workspaceId: string;
+}
 
 export interface FileNode {
 	path: string;
@@ -968,6 +1127,11 @@ export interface PiPackageSummary {
 	enabled: boolean;
 	/** `true` for a user declaration pi leaves aside because the repository declares the same identity. */
 	shadowed?: boolean;
+	/**
+	 * The ThinkRail extension, on now, that replaces this installed package (its `supersedesPackages`):
+	 * host sessions leave the package's extensions out. Absent otherwise, and before v130.
+	 */
+	supersededBy?: { name: string; title: string };
 	resources: PiPackageResource[];
 }
 
@@ -1204,12 +1368,19 @@ export type LoginFrame =
 	| { kind: "success" }
 	| { kind: "error"; message: string };
 
+/** The server an MCP sign-in is for and the workspace it started in; none when no workspace was open. */
+export interface McpLoginTarget {
+	kind: "mcp";
+	workspaceId?: string;
+	serverName: string;
+}
+
 export interface LoginPush {
 	loginId: string;
 	providerId: string;
 	frame: LoginFrame;
 	/** Present for MCP server sign-ins; such pushes reach only the connection that started the login. */
-	target?: { kind: "mcp"; workspaceId: string; serverName: string };
+	target?: McpLoginTarget;
 }
 
 export interface LoginReply {
@@ -1221,6 +1392,8 @@ export interface GithubAuthStatus {
 	connected: boolean;
 	login?: string;
 	scopes?: string[];
+	/** gh couldn't confirm its github.com account (e.g. no network): not a sign-out. */
+	unverified?: true;
 }
 
 export interface HostEnvironmentVar {
@@ -1364,7 +1537,7 @@ export function isFontWeightOffset(value: unknown): value is number {
 	);
 }
 
-export type LayoutToolId = "projects" | "specs" | "files" | "review" | "plan";
+export type LayoutToolId = "projects" | "specs" | "files" | "review" | "plan" | "artifacts";
 
 export type LayoutBottomAlignment = "center" | "center-left" | "center-right" | "full";
 
@@ -1423,7 +1596,7 @@ export function isComposerGrowthLimit(value: unknown): value is ComposerGrowthLi
 	return COMPOSER_GROWTH_LIMITS.some((limit) => limit === value);
 }
 
-export const QUESTION_PANEL_HEIGHT_PERCENT = { min: 40, max: 100, default: 60 } as const;
+export const QUESTION_PANEL_HEIGHT_PERCENT = { min: 40, max: 100, default: 70 } as const;
 
 export function isQuestionPanelHeight(value: unknown): value is number {
 	return (
@@ -1434,7 +1607,13 @@ export function isQuestionPanelHeight(value: unknown): value is number {
 	);
 }
 
-export const LINE_WIDTH_COLUMNS = { min: 40, max: 240, default: 120 } as const;
+export type LineWidthKind = "chat" | "file";
+
+export const LINE_WIDTH_COLUMNS = {
+	min: 40,
+	max: 240,
+	default: { chat: 80, file: 120 } satisfies Record<LineWidthKind, number>,
+} as const;
 
 export function isLineWidth(value: unknown): value is number {
 	return (
@@ -1443,6 +1622,14 @@ export function isLineWidth(value: unknown): value is number {
 		value >= LINE_WIDTH_COLUMNS.min &&
 		value <= LINE_WIDTH_COLUMNS.max
 	);
+}
+
+export interface SubagentCatalogEntry {
+	name: string;
+	description: string;
+	source: "builtin" | "personal" | "project";
+	model?: string;
+	thinking?: ThinkingLevel;
 }
 
 export interface AppConfig extends ThemePreference {
@@ -1475,6 +1662,8 @@ export interface AppConfig extends ThemePreference {
 	recentModels: WireModel[];
 	/** When false, a `request_changes` verdict records findings and waits — no automated fix cycle. */
 	reviewAutoFix: boolean;
+	/** How many automatic fix rounds (findings sent → fix re-reviewed) one step gets while `reviewAutoFix` is on. */
+	reviewAutoFixRounds: number;
 	/** When false, the worker's in-session `request_review` tool is withheld; the Review button still works. */
 	agentReviewEnabled: boolean;
 	subagentsEnabled: boolean;
@@ -1488,6 +1677,12 @@ export interface AppConfig extends ThemePreference {
 	settleIdleDays: number | null;
 	/** Days a workspace stays settled before the app suggests removing it; `null` = never suggest. */
 	settledRemovalDays: number | null;
+	/** Host folder new projects and clones go into by default; `~` is the host user's home. */
+	projectsFolder: string;
+	/** The first agent clone told the user about the projects folder; host-maintained, never client-written. */
+	projectsFolderNoticeShown: boolean;
+	/** Agent definition names switched off globally; unknown names are retained. */
+	disabledSubagents: string[];
 	disabledExtensions: string[];
 	/** Values of settings bundled extensions declare, by extension name then setting key. */
 	extensionSettings: ExtensionSettingValues;
@@ -1509,6 +1704,10 @@ export interface AppConfig extends ThemePreference {
 	codeLigatures: boolean;
 	/** Shifts every text weight but the brand face's together. */
 	fontWeightOffset: number;
+	/** The user's chords by command id, replacing its defaults; `[]` unbinds it, an absent id keeps them. */
+	keybindings: KeybindingOverrides;
+	/** v133: the pull-request completion's last filter, by project id. */
+	pullRequestFilters: Record<string, PullRequestFilter>;
 }
 
 export type ExtensionSettingValues = Record<string, Record<string, boolean>>;
@@ -1516,6 +1715,19 @@ export type ExtensionSettingValues = Record<string, Record<string, boolean>>;
 export interface ExtensionSettingDescriptor {
 	key: string;
 	default: boolean;
+	title?: string;
+	description?: string;
+}
+
+/** Absent from a host below `INSTALLED_EXTENSIONS_PROTOCOL_VERSION`, where every entry is built in. */
+export type ExtensionKind = "builtin" | "installed";
+
+export type InstalledExtensionState = "loaded" | "failed" | "incompatible";
+
+export interface ExtensionWebHalf {
+	url: string;
+	styles?: string;
+	shadowed?: string[];
 }
 
 export interface ExtensionCatalogEntry {
@@ -1524,9 +1736,60 @@ export interface ExtensionCatalogEntry {
 	description?: string;
 	enabled: boolean;
 	tools: string[];
+	/** Whether the descriptor composes parent factories (`extensions` or `sessionExtensions`); absent before `EXTENSION_QUERY_PROTOCOL_VERSION`. */
+	hasParentExtensions?: boolean;
 	hasChildExtensions: boolean;
 	/** Absent before `EXTENSION_SETTINGS_PROTOCOL_VERSION`. */
 	settings?: ExtensionSettingDescriptor[];
+	/** The server half's payload version for its `extension.query` methods; absent when undeclared or before `EXTENSION_QUERY_PROTOCOL_VERSION`. */
+	apiVersion?: number;
+	kind?: ExtensionKind;
+	source?: string;
+	version?: string;
+	state?: InstalledExtensionState;
+	error?: string;
+	web?: ExtensionWebHalf;
+	/** Installed only, from `EXTENSION_BROWSE_PROTOCOL_VERSION`: the manifest's `api`, when it was read. */
+	api?: string;
+}
+
+export interface ExtensionQueryParams {
+	/** An `ExtensionCatalogEntry.name`. */
+	extension: string;
+	/** A query method that entry's server half declares. */
+	method: string;
+	/** The extension's own payload, validated by the extension. */
+	params?: unknown;
+}
+
+export type ExtensionHalf = "server" | "web";
+
+export interface ExtensionListing {
+	name: string;
+	version: string;
+	title?: string;
+	description: string;
+	author?: string;
+	api: string;
+	halves: ExtensionHalf[];
+	install: string;
+	npm: string;
+	repository?: string;
+	publishedAt: string;
+}
+
+export interface ExtensionBrowseEntry extends ExtensionListing {
+	installed: boolean;
+}
+
+export interface ExtensionBrowseResult {
+	generatedAt: string;
+	extensions: ExtensionBrowseEntry[];
+}
+
+export interface PackageInstallResult extends PiPackageSummary {
+	installed?: "package" | "extension";
+	extension?: ExtensionCatalogEntry;
 }
 
 /** How many recently chosen models the host remembers. */
@@ -1552,9 +1815,17 @@ export function isSkillGroupEnabled(
 export type AppConfigUpdate = Partial<
 	Omit<
 		AppConfig,
-		"defaultModel" | "defaultEffort" | "reviewModel" | "reviewEffort" | "recentModels"
+		| "defaultModel"
+		| "defaultEffort"
+		| "reviewModel"
+		| "reviewEffort"
+		| "recentModels"
+		| "pullRequestFilters"
+		| "projectsFolderNoticeShown"
 	>
 > & {
+	/** Merged per project; `null` forgets a project's filter. */
+	pullRequestFilters?: Record<string, PullRequestFilter | null>;
 	defaultModel?: WireModel | null;
 	defaultEffort?: ThinkingLevel | null;
 	reviewModel?: WireModel | null;
@@ -1635,6 +1906,20 @@ export function isTerminalWindowsShell(value: unknown): value is TerminalWindows
 }
 
 export const SETTLE_IDLE_DAYS = { min: 1, max: 365, default: 7 } as const;
+
+export const DEFAULT_PROJECTS_FOLDER = "~/thinkrail";
+export const PROJECTS_FOLDER_MAX_LENGTH = 4096;
+
+const PROJECTS_FOLDER_ROOTED = /^(?:~(?:$|[\\/])|\/|[A-Za-z]:[\\/]|\\\\)/;
+
+export function isProjectsFolder(value: unknown): value is string {
+	return (
+		typeof value === "string" &&
+		value.length <= PROJECTS_FOLDER_MAX_LENGTH &&
+		!value.includes("\0") &&
+		PROJECTS_FOLDER_ROOTED.test(value.trim())
+	);
+}
 
 export function isSettleIdleDays(value: unknown): value is number | null {
 	return (
@@ -1828,12 +2113,26 @@ export interface InstalledFontsResult {
 
 /** Serves (`GET`) and accepts (`PUT`) user font files by base name. */
 export const USER_FONTS_ROUTE = "/fonts/";
+
+/** The host route that serves an installed extension's web half (§ Installed extensions). */
+export const EXTENSION_ASSETS_ROUTE = "/extensions/";
 /** Required on `PUT` uploads: a non-simple header forces a CORS preflight the host never answers. */
 export const USER_FONT_UPLOAD_HEADER = {
 	name: "X-ThinkRail-Request",
 	value: "font-upload",
 } as const;
 export const USER_FONT_EXTENSIONS = [".ttf", ".otf", ".woff", ".woff2"] as const;
+
+export const REVIEW_AUTO_FIX_ROUNDS = { min: 1, max: 10, default: 3 } as const;
+
+export function isReviewAutoFixRounds(value: unknown): value is number {
+	return (
+		typeof value === "number" &&
+		Number.isInteger(value) &&
+		value >= REVIEW_AUTO_FIX_ROUNDS.min &&
+		value <= REVIEW_AUTO_FIX_ROUNDS.max
+	);
+}
 
 export const SUBAGENT_MAX_CONCURRENT = { min: 1, max: 16, default: 4 } as const;
 
@@ -1867,8 +2166,8 @@ export const DEFAULT_CONFIG: AppConfig = {
 	terminalWindowsShell: "auto",
 	composerGrowthLimit: "half-chat",
 	questionPanelHeight: QUESTION_PANEL_HEIGHT_PERCENT.default,
-	chatLineWidth: LINE_WIDTH_COLUMNS.default,
-	fileLineWidth: LINE_WIDTH_COLUMNS.default,
+	chatLineWidth: LINE_WIDTH_COLUMNS.default.chat,
+	fileLineWidth: LINE_WIDTH_COLUMNS.default.file,
 	chatLineWidthBounded: true,
 	fileLineWidthBounded: true,
 	voiceInputEnabled: true,
@@ -1876,6 +2175,7 @@ export const DEFAULT_CONFIG: AppConfig = {
 	favoriteModels: [],
 	recentModels: [],
 	reviewAutoFix: false,
+	reviewAutoFixRounds: REVIEW_AUTO_FIX_ROUNDS.default,
 	agentReviewEnabled: false,
 	subagentsEnabled: true,
 	subagentMaxConcurrent: SUBAGENT_MAX_CONCURRENT.default,
@@ -1883,6 +2183,9 @@ export const DEFAULT_CONFIG: AppConfig = {
 	jbcentralQuotaRefreshSeconds: JBCENTRAL_QUOTA_REFRESH_SECONDS.default,
 	settleIdleDays: SETTLE_IDLE_DAYS.default,
 	settledRemovalDays: null,
+	projectsFolder: DEFAULT_PROJECTS_FOLDER,
+	projectsFolderNoticeShown: false,
+	disabledSubagents: [],
 	disabledExtensions: [],
 	extensionSettings: {},
 	otherAgentSkills: false,
@@ -1894,6 +2197,8 @@ export const DEFAULT_CONFIG: AppConfig = {
 	codeFontSize: CODE_FONT_SIZE.default,
 	codeLigatures: false,
 	fontWeightOffset: FONT_WEIGHT_OFFSET.default,
+	keybindings: {},
+	pullRequestFilters: {},
 };
 
 export type FontSettings = Pick<
@@ -2155,6 +2460,24 @@ export interface TemplateInfo {
 
 export interface Template extends TemplateInfo {
 	content: string;
+}
+
+const WINDOWS_DEVICE_NAME = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)/i;
+
+export function isWindowsDeviceName(name: string): boolean {
+	return WINDOWS_DEVICE_NAME.test(name);
+}
+
+export function isValidTemplateName(name: string): boolean {
+	if (name.length === 0) return false;
+	if (name.startsWith(".")) return false;
+	return (
+		!name.includes("/") &&
+		!name.includes("\\") &&
+		!name.includes("\0") &&
+		!name.includes(":") &&
+		!isWindowsDeviceName(name)
+	);
 }
 
 export type ReviewCommentKind = "inline" | "diff" | "file" | "review";

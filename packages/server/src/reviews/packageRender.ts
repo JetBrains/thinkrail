@@ -42,7 +42,7 @@ export interface PackageInput {
 	branch: string;
 	baseBranch: string;
 	comments: ReviewComment[];
-	readFile: (path: string) => string | null;
+	readFile: (path: string, comment: ReviewComment) => string | null;
 	readBase: (ref: string, path: string) => string | null;
 }
 
@@ -127,7 +127,7 @@ function renderComment(comment: ReviewComment, input: PackageInput): string {
 				? anchor.baseRef
 					? input.readBase(anchor.baseRef, anchor.path)
 					: null
-				: input.readFile(anchor.path);
+				: input.readFile(anchor.path, comment);
 		if (content !== null) {
 			const from = Math.max(1, range.startLine - CONTEXT_LINES);
 			const to = Math.min(content.split("\n").length, range.endLine + CONTEXT_LINES);

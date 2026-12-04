@@ -12,10 +12,15 @@ import type {
 	WsChannel,
 } from "@thinkrail/contracts";
 import {
+	ARTIFACTS_PROTOCOL_VERSION,
+	CHAT_ATTACHMENTS_ROUTE,
 	CONTINUATION_PROTOCOL_VERSION,
+	EXTENSION_ASSETS_ROUTE,
 	FEEDBACK_SURVEY_PROTOCOL_VERSION,
 	FONTS_PROTOCOL_VERSION,
 	GITHUB_STAR_PROTOCOL_VERSION,
+	IMAGES_ROUTE,
+	INSTALLED_EXTENSIONS_PROTOCOL_VERSION,
 	LOCALES_PROTOCOL_VERSION,
 	MCP_PROTOCOL_VERSION,
 	PI_PACKAGES_PROTOCOL_VERSION,
@@ -26,10 +31,12 @@ import {
 	USER_FONTS_ROUTE,
 	USER_THEMES_PROTOCOL_VERSION,
 	WORKSPACE_CREATION_PROTOCOL_VERSION,
+	WORKSPACE_VIEW_ROUTE,
 	WS_CHANNELS,
 	WS_MAX_FRAME_BYTES,
 } from "@thinkrail/contracts";
 import { errorCodeOf } from "@thinkrail/shared/codedError";
+import { WORKSPACE_CONTEXT_DIR } from "@thinkrail/shared/paths";
 import {
 	admissionContextFor,
 	bumpPackageSwitchGeneration,
@@ -38,12 +45,16 @@ import {
 	disposeAllSessions,
 	getSessionAttribution,
 	getSessionWorkspaceId,
+	HOST_BUILTIN_EXTENSION_NAMES,
+	HOST_INLINE_FACTORIES,
 	handlePiSettingsFileChanged,
 	handleProjectPiSettingsChanged,
 	initializeSessionStates,
 	isProjectSkillPath,
 	liveSessionIdsOf,
+	mayHoldProjectSkills,
 	mcpPolicyOf,
+	piNpmCommand,
 	piTrustsProjectPath,
 	primeProjectPiSettings,
 	primeUserPiSettings,
@@ -51,9 +62,11 @@ import {
 	reconcileMcpSessions,
 	refreshAgentReviewTool,
 	refreshExtensionTools,
+	refreshInstalledExtensions,
 	refreshSkillAdmission,
 	refreshSubagentConcurrency,
 	refreshSubagentTools,
+	sessionImageSource,
 	setAgentReviewEnabledResolver,
 	setContinueToolHost,
 	setDisabledExtensionsResolver,
@@ -67,6 +80,7 @@ import {
 	setModelListingPublisher,
 	setModelsFilePublisher,
 	setPiPackagesPublisher,
+	setProjectToolsHost,
 	setRequestReviewHandler,
 	setReviewCommentHandler,
 	setSessionCreatedPublisher,
@@ -78,6 +92,7 @@ import {
 	setSkillAdmissionResolver,
 	setSpecsEnabledResolver,
 	setSubagentConcurrencyResolver,
+	setSubagentEnabledResolver,
 	setSubagentsEnabledResolver,
 	setTitleToolHost,
 	settleCredentialWritesForShutdown,
@@ -95,8 +110,13 @@ import {
 	track,
 } from "../analytics";
 import {
+	checkArtifactFiles,
+	noteArtifactPathsChanged,
+	observeArtifactSessionEvent,
+	setArtifactsPublisher,
+} from "../artifacts";
+import {
 	cancelAllLogins,
-	initializeJbcentralRuntime,
 	setJbcentralAppliedPublisher,
 	setJbcentralChangedPublisher,
 	setLoginPublisher,
@@ -104,6 +124,12 @@ import {
 	stopJbcentralRuntime,
 } from "../auth";
 import { forgetOpenBranchReview } from "../branch-review";
+import {
+	artifactTools,
+	installedExtensions,
+	setArtifactFileCheck,
+	startInstalledExtensions,
+} from "../extensions";
 import {
 	configureSurveySource,
 	redeliverInvitation,
@@ -113,9 +139,11 @@ import {
 	setGithubStarPublisher,
 } from "../feedback";
 import { watchUserFonts } from "../fonts";
+import { ignoredPaths } from "../git";
+import { forgetImageSession, resetImages, serveImage, setImageSource } from "../images";
 import { watchLocalLocales } from "../locales";
 import { logger, observeLoggedErrors } from "../log";
-import { loadWorkspaces } from "../persistence";
+import { dataDir, loadWorkspaces } from "../persistence";
 import {
 	getProjects,
 	grantProjectMcpTool,
@@ -151,6 +179,8 @@ import { watchUserThemes } from "../themes";
 import { isTodoToolEnd, maybeAttachChangeArtifacts } from "../todos";
 import { setTurnPublisher, TurnTracker } from "../turns";
 import {
+	ensureWatch,
+	setIgnoredPathsResolver,
 	setRepoMetaPublisher,
 	setSkillPathClassifier,
 	setWatchPublisher,
@@ -177,18 +207,31 @@ import {
 	syncWorkspaceBranch,
 	type WorkspaceLifecycleEvent,
 } from "../workspaces";
+import { AbandonmentReporter } from "./abandonmentReporter";
+import { createArtifactEventMapper } from "./artifactEvents";
+import { serveChatAttachments } from "./attachments";
 import { seesChats } from "./chats";
 import { continueToolHost, observeContinuation, setContinuationPublisher } from "./continuations";
-import { BLOB_PREFIX, FILES_PREFIX, serveBlob, serveWorktreeFile } from "./fileRoutes";
+import { serveExtensionAsset } from "./extensionRoutes";
+import {
+	BLOB_PREFIX,
+	FILES_PREFIX,
+	serveBlob,
+	serveWorktreeFile,
+	serveWorktreeView,
+} from "./fileRoutes";
 import { serveUserFonts } from "./fontRoutes";
 import { setFsNudgePublisher } from "./fsNudge";
 import { applyGitCeiling } from "./gitCeiling";
 import {
 	handleRequest,
+	releaseDisabledExtensionQueries,
 	requestErrorReport,
 	requestMethodDiagnostic,
 	workspaceCreationHandoff,
 } from "./handlers";
+import { HeldSnapshots, terminalsMayResume } from "./heldSnapshots";
+import { initializeHostRuntime } from "./hostRuntime";
 import { provisionInitialTerminal } from "./initialTerminal";
 import { trackLoginOutcome } from "./loginAnalytics";
 import {
@@ -199,8 +242,8 @@ import {
 	observeCurrentSetup,
 	setupObservation,
 } from "./productAnalytics";
+import { projectToolsHost } from "./projectTools";
 import {
-	AbandonmentReportBudget,
 	heaviestReplayMethod,
 	type ReplayLoad,
 	RequestAbandonedError,
@@ -217,8 +260,10 @@ import { hostSearch, setSearchTextPublisher } from "./search";
 import {
 	REVIEW_REFRESH_INTERVAL_MS,
 	refreshOpenProjectReviews,
+	refreshReviewAfterAgentSettled,
 	stampSessionActivity,
 } from "./settledLifecycle";
+import { type SlowConsumerError, sendOrQuarantine, settleSlowConsumer } from "./socketSend";
 import { resolveSubagentMaxConcurrent, resolveSubagentsEnabled } from "./subagentPolicy";
 import { taskObservation } from "./taskAnalytics";
 import {
@@ -260,6 +305,7 @@ export interface CreateServerOptions {
 		check(): Promise<HostUpdateNotice | null>;
 		run(): Promise<void>;
 	};
+	outboundBufferLimitBytes?: number;
 }
 
 export interface RunningServer {
@@ -275,14 +321,27 @@ interface SocketData {
 	/** Present only on a `/speech` socket, which bypasses the JSON request wire entirely. */
 	speech?: SpeechRelay;
 	speechSocket?: true;
+	slowSince?: number;
+	held?: HeldSnapshots;
 }
 
 const CLIENT_REPLAY_RETENTION_MS = 60_000;
+const WS_OUTBOUND_BUFFER_LIMIT_BYTES = 256 * 1024 * 1024;
 const RECENT_FOLDER_CHECK_BUDGET_MS = 250;
 
 const log = logger("host");
 
 const isRequestId = (id: unknown): id is string => typeof id === "string";
+
+const artifactSessionEvent = createArtifactEventMapper(() => {
+	const disabled = new Set(getConfig().disabledExtensions);
+	return artifactTools((name) => disabled.has(name));
+});
+
+const onScratchDirPath = (path: string) =>
+	path === WORKSPACE_CONTEXT_DIR ||
+	WORKSPACE_CONTEXT_DIR.startsWith(`${path}/`) ||
+	path.startsWith(`${WORKSPACE_CONTEXT_DIR}/`);
 
 function formatReplayLoad(load: ReplayLoad): string {
 	const occupancy = ({ pending, settled, abandoned }: ReplayLoad[string]) =>
@@ -296,11 +355,8 @@ function formatReplayLoad(load: ReplayLoad): string {
 		.join(", ");
 }
 
-function countMethods(methods: readonly string[]): string {
-	const counts = new Map<string, number>();
-	for (const method of methods) counts.set(method, (counts.get(method) ?? 0) + 1);
-	return [...counts].map(([method, count]) => `${method} ×${count}`).join(", ");
-}
+const warnSlowConsumer = (message: string, error: SlowConsumerError): void =>
+	log.warn(message, error);
 
 function clientProtocolVersion(value: string | null): number {
 	const parsed = Number(value);
@@ -321,12 +377,13 @@ function sameHostUpdateRelease(
 
 export async function createServer(options: CreateServerOptions = {}): Promise<RunningServer> {
 	applyGitCeiling();
+	process.env.THINKRAIL_DATA_DIR = dataDir();
 	try {
 		ensureChatsContainer();
 	} catch (error) {
 		log.warn(`chats without a project are unavailable: ${String(error)}`);
 	}
-	await initializeJbcentralRuntime();
+	await initializeHostRuntime();
 	getConfig();
 	setPiTrustSeed(piTrustsProjectPath);
 	const {
@@ -337,6 +394,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		appVersion,
 		analytics,
 		hostUpdate,
+		outboundBufferLimitBytes = WS_OUTBOUND_BUFFER_LIMIT_BYTES,
 	} = options;
 
 	setSessionProjectResolver((workspaceId) => {
@@ -354,18 +412,13 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		})),
 	);
 
+	setImageSource(sessionImageSource);
 	const sockets = new Map<string, Bun.ServerWebSocket<SocketData>>();
 	const reapTimers = new Map<string, ReturnType<typeof setTimeout>>();
 	const requestReplays = new RequestReplayCache<string>();
-	const abandonmentReports = new AbandonmentReportBudget();
-	const reportAbandoned = (methods: readonly string[]): void => {
-		if (methods.length === 0) return;
-		log.warn(`requests abandoned before their handlers settled: ${countMethods(methods)}`);
-		for (const method of new Set(methods)) {
-			if (abandonmentReports.admit(method))
-				reportError(new RequestAbandonedError(), requestErrorReport(method));
-		}
-	};
+	const abandonmentReports = new AbandonmentReporter(log, (method) =>
+		reportError(new RequestAbandonedError(), requestErrorReport(method)),
+	);
 	const terminalBackpressured = new Set<string>();
 	let hostUpdateNotice: HostUpdateNotice | undefined;
 	let hostUpdateTimer: ReturnType<typeof setInterval> | undefined;
@@ -429,6 +482,11 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			if (url.pathname === "/health") {
 				return new Response("ok");
 			}
+			if (url.pathname.startsWith(IMAGES_ROUTE)) {
+				return req.method === "GET" || req.method === "HEAD"
+					? serveImage(url.pathname)
+					: new Response("method not allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
+			}
 			if (url.pathname.startsWith(FILES_PREFIX)) {
 				return serveWorktreeFile(url.pathname, url.searchParams.get("maxBytes"));
 			}
@@ -438,6 +496,15 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			if (url.pathname.startsWith(USER_FONTS_ROUTE)) {
 				return serveUserFonts(req, url.pathname);
 			}
+			if (url.pathname.startsWith(EXTENSION_ASSETS_ROUTE)) {
+				return serveExtensionAsset(req, url.pathname);
+			}
+			if (url.pathname.startsWith(CHAT_ATTACHMENTS_ROUTE)) {
+				return serveChatAttachments(req, url);
+			}
+			if (url.pathname.startsWith(WORKSPACE_VIEW_ROUTE)) {
+				return serveWorktreeView(req.method, url);
+			}
 			if (staticDir) {
 				return serveStatic(url.pathname, staticDir);
 			}
@@ -445,6 +512,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		},
 		websocket: {
 			maxPayloadLength: WS_MAX_FRAME_BYTES,
+			backpressureLimit: outboundBufferLimitBytes,
 			open(ws) {
 				if (ws.data.speechSocket) {
 					ws.data.speech = createSpeechRelay(ws);
@@ -452,6 +520,12 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				}
 				const replaced = sockets.get(ws.data.clientKey);
 				sockets.set(ws.data.clientKey, ws);
+				ws.data.held = new HeldSnapshots({
+					quarantined: () => ws.data.slowSince !== undefined,
+					getBufferedAmount: () => ws.getBufferedAmount(),
+					send: (frame) =>
+						sendOrQuarantine(ws, frame, `${WS_CHANNELS.piEvent} push`, warnSlowConsumer),
+				});
 				if (replaced && replaced !== ws) replaced.close();
 				terminalBackpressured.delete(ws.data.clientKey);
 				const pendingReap = reapTimers.get(ws.data.clientKey);
@@ -473,6 +547,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				ws.subscribe(WS_CHANNELS.workspaceUpdated);
 				ws.subscribe(WS_CHANNELS.workspaceRemoved);
 				ws.subscribe(WS_CHANNELS.workspaceFsChanged);
+				ws.subscribe(WS_CHANNELS.workspaceArtifactsChanged);
 				if (ws.data.protocolVersion >= WORKSPACE_CREATION_PROTOCOL_VERSION) {
 					ws.subscribe(WS_CHANNELS.workspaceCreationChanged);
 					ws.subscribe(WS_CHANNELS.workspaceCreationRemoved);
@@ -491,6 +566,8 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 					ws.subscribe(WS_CHANNELS.themesChanged);
 				if (ws.data.protocolVersion >= PI_PACKAGES_PROTOCOL_VERSION)
 					ws.subscribe(WS_CHANNELS.packagesChanged);
+				if (ws.data.protocolVersion >= INSTALLED_EXTENSIONS_PROTOCOL_VERSION)
+					ws.subscribe(WS_CHANNELS.extensionsChanged);
 				if (ws.data.protocolVersion >= FONTS_PROTOCOL_VERSION)
 					ws.subscribe(WS_CHANNELS.fontsChanged);
 				const speech = ws.data.protocolVersion >= SPEECH_PROTOCOL_VERSION;
@@ -544,13 +621,15 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				}
 				if (typeof req !== "object" || req === null) return;
 				if ("ack" in req && Array.isArray(req.ack)) {
-					reportAbandoned(
+					abandonmentReports.record(
 						requestReplays.acknowledge(ws.data.clientKey, req.ack.filter(isRequestId)),
 					);
 					return;
 				}
 				if ("resume" in req && Array.isArray(req.resume)) {
-					reportAbandoned(requestReplays.retain(ws.data.clientKey, req.resume.filter(isRequestId)));
+					abandonmentReports.record(
+						requestReplays.retain(ws.data.clientKey, req.resume.filter(isRequestId)),
+					);
 					return;
 				}
 				if (
@@ -598,7 +677,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 						},
 						methodDiagnostic,
 					);
-					if (ws.send(response) === 0) ws.close();
+					sendOrQuarantine(ws, response, `${methodDiagnostic} reply`, warnSlowConsumer);
 				} catch (err) {
 					const error = err instanceof Error ? err.message : String(err);
 					if (err instanceof RequestReplayOverflowError && err.load) {
@@ -612,12 +691,14 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 						error,
 						...(code ? { errorCode: code } : {}),
 					});
-					if (ws.send(reply) === 0) ws.close();
+					sendOrQuarantine(ws, reply, `${methodDiagnostic} reply`, warnSlowConsumer);
 				}
 			},
 			drain(ws) {
 				if (ws.data.speechSocket) return;
+				if (settleSlowConsumer(ws) !== "healthy") return;
 				if (sockets.get(ws.data.clientKey) !== ws) return;
+				if (!terminalsMayResume(ws.data.held?.drain())) return;
 				terminalBackpressured.delete(ws.data.clientKey);
 				resumeClientTerminals(ws.data.clientKey);
 			},
@@ -626,6 +707,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 					ws.data.speech?.close();
 					return;
 				}
+				ws.data.held?.clear();
 				const { clientKey } = ws.data;
 				if (stopping) return;
 				if (sockets.get(clientKey) === ws) {
@@ -640,6 +722,10 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	});
 
 	const backpressureReconciler = setInterval(() => {
+		for (const socket of sockets.values()) {
+			if (settleSlowConsumer(socket) === "healthy") socket.data.held?.drain();
+			else socket.data.held?.clear();
+		}
 		const drained = drainedClientKeys(terminalBackpressured, (clientKey) =>
 			sockets.get(clientKey)?.getBufferedAmount(),
 		);
@@ -652,13 +738,54 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		}
 	}, BACKPRESSURE_RECONCILE_MS);
 
+	type PushSocket = Bun.ServerWebSocket<SocketData>;
+	const fanOut = (
+		channel: string,
+		admits: (socket: PushSocket) => boolean,
+		deliver: (socket: PushSocket) => void,
+	): void => {
+		for (const socket of sockets.values()) {
+			if (socket.isSubscribed(channel) && admits(socket)) deliver(socket);
+		}
+	};
+
+	const pushTo =
+		(channel: string, frame: string, afterSession?: string) =>
+		(socket: PushSocket): void => {
+			if (afterSession !== undefined && socket.data.held?.barrier(afterSession) === false) return;
+			sendOrQuarantine(socket, frame, `${channel} push`, warnSlowConsumer);
+		};
+
+	const admitsScope = (scope: {
+		workspaceId?: string;
+		projectId?: string;
+		belowProtocol?: number;
+	}): ((socket: PushSocket) => boolean) => {
+		const aboutChats =
+			(scope.workspaceId !== undefined && isChatWorkspaceId(scope.workspaceId)) ||
+			(scope.projectId !== undefined && isChatsContainerId(scope.projectId));
+		const floor = scope.belowProtocol ?? 0;
+		return ({ data: { protocolVersion } }) =>
+			protocolVersion >= floor && (!aboutChats || seesChats(protocolVersion));
+	};
+
+	const publishScoped = (
+		channel: string,
+		data: unknown,
+		scope: { workspaceId?: string; projectId?: string; belowProtocol?: number } = {},
+		afterSession?: string,
+	) => {
+		fanOut(
+			channel,
+			admitsScope(scope),
+			pushTo(channel, JSON.stringify({ channel, data }), afterSession),
+		);
+	};
+
 	const publishHostUpdate = (notice: HostUpdateNotice): void => {
 		if (!hostUpdateActive) return;
 		hostUpdateNotice = notice;
-		server.publish(
-			WS_CHANNELS.hostUpdateAvailable,
-			JSON.stringify({ channel: WS_CHANNELS.hostUpdateAvailable, data: notice }),
-		);
+		publishScoped(WS_CHANNELS.hostUpdateAvailable, notice);
 	};
 
 	const clearHostUpdateTimer = (): void => {
@@ -720,7 +847,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	setTerminalPublisher((clientKey, channel, data) => {
 		if (terminalBackpressured.has(clientKey)) return "unavailable";
 		const ws = sockets.get(clientKey);
-		if (!ws) return "unavailable";
+		if (!ws || ws.data.slowSince !== undefined) return "unavailable";
 		try {
 			const delivery = terminalDeliveryForSendStatus(ws.send(JSON.stringify({ channel, data })));
 			if (delivery !== "delivered") terminalBackpressured.add(clientKey);
@@ -735,22 +862,25 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	setSearchTextPublisher((clientKey, batch) => {
 		const ws = sockets.get(clientKey);
 		if (!ws || ws.data.protocolVersion < TEXT_SEARCH_PROTOCOL_VERSION) return;
-		try {
-			ws.send(JSON.stringify({ channel: WS_CHANNELS.searchTextResults, data: batch }));
-		} catch {
-			ws.close();
-		}
+		sendOrQuarantine(
+			ws,
+			JSON.stringify({ channel: WS_CHANNELS.searchTextResults, data: batch }),
+			`${WS_CHANNELS.searchTextResults} push`,
+			warnSlowConsumer,
+		);
 	});
 
 	setFeedbackPublisher((clientKey) => {
 		const ws = sockets.get(clientKey);
 		if (!ws || ws.data.protocolVersion < FEEDBACK_SURVEY_PROTOCOL_VERSION) return false;
-		try {
-			return ws.send(JSON.stringify({ channel: WS_CHANNELS.feedbackInterview, data: {} })) !== 0;
-		} catch {
-			ws.close();
-			return false;
-		}
+		return (
+			sendOrQuarantine(
+				ws,
+				JSON.stringify({ channel: WS_CHANNELS.feedbackInterview, data: {} }),
+				`${WS_CHANNELS.feedbackInterview} push`,
+				warnSlowConsumer,
+			) !== "dropped"
+		);
 	});
 
 	const githubStarSocket = (clientKey: string) => {
@@ -762,14 +892,14 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		ask: (clientKey, ask) => {
 			const ws = githubStarSocket(clientKey);
 			if (!ws) return false;
-			try {
-				return (
-					ws.send(JSON.stringify({ channel: WS_CHANNELS.feedbackGithubStar, data: ask })) !== 0
-				);
-			} catch {
-				ws.close();
-				return false;
-			}
+			return (
+				sendOrQuarantine(
+					ws,
+					JSON.stringify({ channel: WS_CHANNELS.feedbackGithubStar, data: ask }),
+					`${WS_CHANNELS.feedbackGithubStar} push`,
+					warnSlowConsumer,
+				) !== "dropped"
+			);
 		},
 	});
 
@@ -795,6 +925,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		grantProjectMcpTool(getWorkspace(workspaceId).projectId, server, target, tool);
 	});
 
+	setSubagentEnabledResolver((name) => !getConfig().disabledSubagents.includes(name));
 	setSubagentsEnabledResolver((workspaceId) => {
 		try {
 			return resolveSubagentsEnabled(getConfig().subagentsEnabled, getWorkspace(workspaceId));
@@ -818,35 +949,8 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	setSpecsEnabledResolver((workspaceId) => !isChatWorkspaceId(workspaceId));
 
 	setDisabledExtensionsResolver(() => new Set(getConfig().disabledExtensions));
+	setArtifactFileCheck(checkArtifactFiles);
 	setExtensionSettingsResolver(() => getConfig().extensionSettings ?? {});
-	setDisabledPackagesResolver(() => new Set(getConfig().disabledPackages));
-
-	/**
-	 * A push about a chat without a project, or its container, reaches only sockets that know the
-	 * kind; everything else broadcasts. One sender for every id-carrying channel.
-	 */
-	const publishScoped = (
-		channel: string,
-		data: unknown,
-		scope: { workspaceId?: string; projectId?: string; belowProtocol?: number },
-	) => {
-		const frame = JSON.stringify({ channel, data });
-		const aboutChats =
-			(scope.workspaceId !== undefined && isChatWorkspaceId(scope.workspaceId)) ||
-			(scope.projectId !== undefined && isChatsContainerId(scope.projectId));
-		const floor = scope.belowProtocol ?? 0;
-		if (floor === 0 && !aboutChats) {
-			server.publish(channel, frame);
-			return;
-		}
-		for (const socket of sockets.values()) {
-			if (socket.data.protocolVersion < floor) continue;
-			if (aboutChats && !seesChats(socket.data.protocolVersion)) continue;
-			try {
-				socket.send(frame);
-			} catch {}
-		}
-	};
 
 	setProjectPublisher((project) => {
 		const capture = additionalCapture();
@@ -879,8 +983,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			event.kind === "changed"
 				? WS_CHANNELS.workspaceCreationChanged
 				: WS_CHANNELS.workspaceCreationRemoved;
-		const data = event.kind === "changed" ? event.creation : event.removed;
-		server.publish(channel, JSON.stringify({ channel, data }));
+		publishScoped(channel, event.kind === "changed" ? event.creation : event.removed);
 	});
 
 	const publishWorkspaceEvent = (event: WorkspaceLifecycleEvent) => {
@@ -908,6 +1011,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	const publishFsChanged = (payload: WorkspaceFsChangedPayload) => {
 		publishScoped(WS_CHANNELS.workspaceFsChanged, payload, { workspaceId: payload.workspaceId });
 		reanchorWorkspace(payload.workspaceId);
+		noteArtifactPathsChanged(payload.workspaceId, payload.paths, payload.truncated);
 		const changedRoot = loadWorkspaces().find((w) => w.id === payload.workspaceId)?.worktreePath;
 		if (changedRoot) hostSearch().invalidateRoot(changedRoot);
 		if (
@@ -930,27 +1034,32 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	};
 	primeUserPiSettings();
 	for (const workspace of listAllWorkspaceRecords()) primeProjectPiSettings(workspace.worktreePath);
-	setPiPackagesPublisher(() =>
-		server.publish(
-			WS_CHANNELS.packagesChanged,
-			JSON.stringify({ channel: WS_CHANNELS.packagesChanged, data: {} }),
-		),
-	);
+	setPiPackagesPublisher(() => publishScoped(WS_CHANNELS.packagesChanged, {}));
 	const stopUserMcpWatch = watchUserMcpConfig({ onSettingsChanged: handlePiSettingsFileChanged });
-	const nudge = (channel: WsChannel) => () =>
-		server.publish(channel, JSON.stringify({ channel, data: {} }));
+	const stopInstalledExtensions = startInstalledExtensions({
+		dataDir: dataDir(),
+		npmCommand: piNpmCommand,
+		hostExtensionNames: HOST_BUILTIN_EXTENSION_NAMES,
+		hostToolFactories: HOST_INLINE_FACTORIES,
+		onChange: () => {
+			refreshInstalledExtensions();
+			publishScoped(WS_CHANNELS.extensionsChanged, {});
+		},
+	});
+	const nudge = (channel: WsChannel) => () => publishScoped(channel, {});
 	const stopLocalesWatch = watchLocalLocales({ onChange: nudge(WS_CHANNELS.localesChanged) });
 	const stopThemesWatch = watchUserThemes({ onChange: nudge(WS_CHANNELS.themesChanged) });
 	const stopFontsWatch = watchUserFonts({ onChange: nudge(WS_CHANNELS.fontsChanged) });
-	setSpeechPublisher((status) =>
-		server.publish(
-			WS_CHANNELS.speechChanged,
-			JSON.stringify({ channel: WS_CHANNELS.speechChanged, data: status }),
-		),
-	);
+	setSpeechPublisher((status) => publishScoped(WS_CHANNELS.speechChanged, status));
 	void initSpeech().catch((err) => log.warn("voice input state could not be read", err));
 	setWatchPublisher(publishFsChanged);
 	setSkillPathClassifier(isProjectSkillPath);
+	setIgnoredPathsResolver((worktreePath, paths) =>
+		ignoredPaths(
+			worktreePath,
+			paths.filter((path) => !mayHoldProjectSkills(path) && !onScratchDirPath(path)),
+		),
+	);
 	setFsNudgePublisher(publishFsChanged);
 
 	setWatchStartedPublisher(seedWorkspaceHead);
@@ -963,19 +1072,10 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	});
 
 	setReviewPublisher((payload) => {
-		server.publish(
-			WS_CHANNELS.reviewChanged,
-			JSON.stringify({
-				channel: WS_CHANNELS.reviewChanged,
-				data: markClientStale(payload, payload.workspaceId),
-			}),
-		);
+		publishScoped(WS_CHANNELS.reviewChanged, markClientStale(payload, payload.workspaceId));
 	});
 	setReviewFailedPublisher((payload) => {
-		server.publish(
-			WS_CHANNELS.reviewFailed,
-			JSON.stringify({ channel: WS_CHANNELS.reviewFailed, data: payload }),
-		);
+		publishScoped(WS_CHANNELS.reviewFailed, payload);
 	});
 	setReviewCommentHandler((sessionId, commentId, note) => {
 		const capture = additionalCapture();
@@ -993,13 +1093,11 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		}),
 	);
 	setWorkspaceToolsHost(workspaceToolsHost);
+	setProjectToolsHost(projectToolsHost);
 	reconcilePendingReviewsOnBoot();
 
 	setSettingsPublisher((config, appliedUpdate) => {
-		server.publish(
-			WS_CHANNELS.settingsChanged,
-			JSON.stringify({ channel: WS_CHANNELS.settingsChanged, data: config }),
-		);
+		publishScoped(WS_CHANNELS.settingsChanged, config);
 		if (applyAdditionalAnalyticsSettings(config, appliedUpdate)) {
 			setupObservation.clear();
 			runObservation.clear();
@@ -1017,6 +1115,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		if (appliedUpdate.subagentMaxConcurrent !== undefined) refreshSubagentConcurrency();
 		if (appliedUpdate.agentReviewEnabled !== undefined) refreshAgentReviewTool();
 		if (appliedUpdate.disabledPackages !== undefined) bumpPackageSwitchGeneration();
+		if (appliedUpdate.disabledExtensions !== undefined) releaseDisabledExtensionQueries();
 		if (
 			appliedUpdate.disabledExtensions !== undefined ||
 			appliedUpdate.extensionSettings !== undefined ||
@@ -1024,7 +1123,12 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		) {
 			refreshExtensionTools();
 		}
-		if (appliedUpdate.disabledPackages !== undefined) publishPiPackagesChanged();
+		if (
+			appliedUpdate.disabledPackages !== undefined ||
+			appliedUpdate.disabledExtensions !== undefined
+		) {
+			publishPiPackagesChanged();
+		}
 		if (appliedUpdate.otherAgentSkills !== undefined) void refreshSkillAdmission();
 	});
 
@@ -1034,21 +1138,31 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 
 	setSessionStatePublisher((record: SessionStateRecord) => {
 		stampSessionActivity(record);
-		publishScoped(WS_CHANNELS.sessionState, record, { workspaceId: record.workspaceId });
+		publishScoped(
+			WS_CHANNELS.sessionState,
+			record,
+			{ workspaceId: record.workspaceId },
+			record.sessionId,
+		);
 	});
 
 	setSessionDeletedPublisher((payload: SessionDeletedPayload) => {
+		forgetImageSession(payload.sessionId);
 		runObservation.forget(payload.sessionId);
 		taskObservation.forget(payload.sessionId);
+		for (const socket of sockets.values()) socket.data.held?.forgetSession(payload.sessionId);
 		publishScoped(WS_CHANNELS.sessionDeleted, payload, { workspaceId: payload.workspaceId });
 	});
 
 	setMcpLoginPublisher((push, ownerClientKey) => {
 		const ws = sockets.get(ownerClientKey);
 		if (!ws) return;
-		try {
-			ws.send(JSON.stringify({ channel: WS_CHANNELS.providerLogin, data: push }));
-		} catch {}
+		sendOrQuarantine(
+			ws,
+			JSON.stringify({ channel: WS_CHANNELS.providerLogin, data: push }),
+			`${WS_CHANNELS.providerLogin} push`,
+			warnSlowConsumer,
+		);
 	});
 
 	setMcpStatusPublisher((snapshot) => {
@@ -1073,14 +1187,37 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	setTurnPublisher((turn) => {
 		publishScoped(WS_CHANNELS.turnChanged, turn, { workspaceId: turn.workspaceId });
 	});
+	setArtifactsPublisher((workspaceId) => {
+		publishScoped(
+			WS_CHANNELS.workspaceArtifactsChanged,
+			{ workspaceId },
+			{ workspaceId, belowProtocol: ARTIFACTS_PROTOCOL_VERSION },
+		);
+	});
 	setSessionPublisher((payload, workspaceId) => {
 		runObservation.observe(payload.sessionId, payload.event);
 		observeContinuation(payload.sessionId, payload.event);
 		void turnTracker.observe(payload.sessionId, payload.event);
+		if (payload.event.type === "agent_settled") {
+			void refreshReviewAfterAgentSettled(workspaceId).catch((error) =>
+				log.warn("settled review refresh failed", error),
+			);
+		}
+		const artifactEvent = artifactSessionEvent(payload.sessionId, payload.event);
+		if (artifactEvent) {
+			if (artifactEvent.type === "agent_start") void ensureWatch(workspaceId, { prewarm: true });
+			void observeArtifactSessionEvent(workspaceId, payload.sessionId, artifactEvent).catch(
+				(error) => log.warn("artifacts observation failed", error),
+			);
+		}
 		if (payload.event.type === "tool_execution_start") {
 			taskObservation.toolStarted(workspaceId, payload.sessionId, payload.event);
 		}
-		publishScoped(WS_CHANNELS.piEvent, payload, { workspaceId });
+		const frame = JSON.stringify({ channel: WS_CHANNELS.piEvent, data: payload });
+		fanOut(WS_CHANNELS.piEvent, admitsScope({ workspaceId }), (socket) => {
+			if (socket.data.held) socket.data.held.deliver(payload, frame);
+			else pushTo(WS_CHANNELS.piEvent, frame)(socket);
+		});
 		if (isTodoToolEnd(payload.event)) {
 			const observeCompletion = taskObservation.toolFinished(payload.sessionId, payload.event);
 			if (isChatWorkspaceId(workspaceId)) void observeCompletion();
@@ -1093,33 +1230,26 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	});
 
 	setExtUiPublisher((request, audience) => {
-		const frame = JSON.stringify({ channel: WS_CHANNELS.piExtensionUi, data: request });
 		const workspaceId = getSessionAttribution(request.sessionId);
 		const aboutChat = workspaceId !== undefined && isChatWorkspaceId(workspaceId);
-		if (!audience && !aboutChat) {
-			server.publish(WS_CHANNELS.piExtensionUi, frame);
-			return;
-		}
-		for (const ws of sockets.values()) {
-			if (audience && ws.data.protocolVersion >= audience.belowProtocol) continue;
-			if (aboutChat && !seesChats(ws.data.protocolVersion)) continue;
-			try {
-				ws.send(frame);
-			} catch {}
-		}
+		fanOut(
+			WS_CHANNELS.piExtensionUi,
+			({ data: { protocolVersion } }) =>
+				(!audience || protocolVersion < audience.belowProtocol) &&
+				(!aboutChat || seesChats(protocolVersion)),
+			pushTo(
+				WS_CHANNELS.piExtensionUi,
+				JSON.stringify({ channel: WS_CHANNELS.piExtensionUi, data: request }),
+				request.sessionId,
+			),
+		);
 	});
 
 	const publishProviderChanged = () => {
-		server.publish(
-			WS_CHANNELS.providerChanged,
-			JSON.stringify({ channel: WS_CHANNELS.providerChanged, data: {} }),
-		);
+		publishScoped(WS_CHANNELS.providerChanged, {});
 	};
 	setLoginPublisher((push, generation) => {
-		server.publish(
-			WS_CHANNELS.providerLogin,
-			JSON.stringify({ channel: WS_CHANNELS.providerLogin, data: push }),
-		);
+		publishScoped(WS_CHANNELS.providerLogin, push);
 		if (push.frame.kind === "success" && !push.target) publishProviderChanged();
 		trackLoginOutcome(push, generation);
 	});
@@ -1138,6 +1268,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	initializeAnalytics({
 		...(appVersion ? { appVersion } : {}),
 		...(analytics ?? {}),
+		foreignFrameRoots: () => installedExtensions()?.codeRoots() ?? [join(dataDir(), "extensions")],
 		additionalEnabled: initialAdditionalAnalyticsEnabled(initialConfig),
 	});
 	configureSurveySource(surveyEndpoint());
@@ -1162,6 +1293,8 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		if (stopping) return;
 		stopping = true;
 		clearInterval(reviewRefreshTimer);
+		clearInterval(abandonmentSummaryTimer);
+		abandonmentReports.flush();
 		setupObservation.clear();
 		runObservation.reset();
 		taskObservation.clear();
@@ -1173,6 +1306,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		stopJbcentralRuntime();
 		stopAllWatches();
 		stopUserMcpWatch();
+		stopInstalledExtensions();
 		stopLocalesWatch();
 		stopThemesWatch();
 		stopFontsWatch();
@@ -1215,6 +1349,9 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		if (config.analyticsEnabled && config.analyticsConsentConfirmed) startAttributionClaim();
 	};
 
+	const abandonmentSummaryTimer = setInterval(() => abandonmentReports.flush(), 60_000);
+	abandonmentSummaryTimer.unref?.();
+
 	return {
 		get port() {
 			return server.port ?? port;
@@ -1226,6 +1363,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 }
 
 function restoreSeamDefaults(): void {
+	resetImages();
 	setPiTrustSeed(null);
 	setSessionProjectResolver(() => null);
 	setTerminalPublisher(() => "unavailable");
@@ -1236,6 +1374,7 @@ function restoreSeamDefaults(): void {
 	setSkillAdmissionResolver(null);
 	setMcpPolicyResolver(null);
 	setMcpToolGrantWriter(() => {});
+	setSubagentEnabledResolver(null);
 	setSubagentsEnabledResolver(null);
 	setSubagentConcurrencyResolver(null);
 	setAgentReviewEnabledResolver(null);
@@ -1252,6 +1391,7 @@ function restoreSeamDefaults(): void {
 	setSpeechPublisher(null);
 	setWatchPublisher(null);
 	setSkillPathClassifier(null);
+	setIgnoredPathsResolver(null);
 	setFsNudgePublisher(null);
 	setWatchStartedPublisher(null);
 	setRepoMetaPublisher(null);
@@ -1260,6 +1400,7 @@ function restoreSeamDefaults(): void {
 	setReviewCommentHandler(null);
 	setRequestReviewHandler(null);
 	setTitleToolHost(null);
+	setProjectToolsHost(null);
 	setSettingsPublisher(null);
 	setSessionCreatedPublisher(() => {});
 	setSessionStatePublisher(() => {});
@@ -1268,6 +1409,7 @@ function restoreSeamDefaults(): void {
 	setMcpStatusPublisher(() => {});
 	setSessionResourcesPublisher(() => {});
 	setTurnPublisher(() => {});
+	setArtifactsPublisher(null);
 	setSessionPublisher(() => {});
 	setExtUiPublisher(() => {});
 	setLoginPublisher(() => {});

@@ -4,10 +4,22 @@ import { join, resolve } from "node:path";
 
 export type CompatibilitySkillProvider = "claude" | "codex" | "github-copilot" | "gemini";
 
-const PROJECT_SKILL_PATH = /^\.(claude|github|gemini|pi|agents)\/skills(?:\/|$)/;
+const PROJECT_SKILL_DIRS = ["claude", "github", "gemini", "pi", "agents"] as const;
+const PROJECT_SKILL_ALIASES = PROJECT_SKILL_DIRS.join("|");
+export const PROJECT_SKILL_ROOTS: readonly string[] = PROJECT_SKILL_DIRS.map(
+	(dir) => `.${dir}/skills`,
+);
+const PROJECT_SKILL_PATH = new RegExp(`^\\.(${PROJECT_SKILL_ALIASES})/skills(?:/|$)`);
+const PROJECT_SKILL_FOLDER = new RegExp(
+	`^\\.(${PROJECT_SKILL_ALIASES})(?:/skills(?:/[^./][^/]*)*)?$`,
+);
 
 export function isProjectSkillPath(relativePath: string): boolean {
 	return PROJECT_SKILL_PATH.test(relativePath.replaceAll("\\", "/"));
+}
+
+export function mayHoldProjectSkills(relativePath: string): boolean {
+	return PROJECT_SKILL_FOLDER.test(relativePath.replaceAll("\\", "/"));
 }
 
 export interface CompatibilitySkillSource {

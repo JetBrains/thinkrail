@@ -12,13 +12,12 @@ import {
 } from "@thinkrail/ui/dialog";
 import { Switch } from "@thinkrail/ui/switch";
 import { useState } from "react";
+import { useAppStore } from "@/store";
 import { errorText, getTransport } from "@/transport";
-
-export const DEFAULT_PROJECT_PARENT = "~/thinkrail";
 
 const PICK_TIMEOUT_MS = 30 * 60_000;
 const FIELD_CLASS =
-	"w-full min-w-0 rounded-sm border border-control-border-default bg-control-bg px-12 py-8 tr-text-ui text-text-default outline-none transition-colors placeholder:text-text-muted focus-visible:border-control-border-active";
+	"w-full min-w-0 rounded-sm border border-control-border-default bg-control-bg px-12 py-8 tr-text-ui text-text-default transition-colors placeholder:text-text-muted focus-visible:border-control-border-active focus-visible:focus-ring";
 
 export function projectFolderName(name: string): string {
 	return name
@@ -42,7 +41,7 @@ export function CreateProjectDialog({
 }) {
 	const t = useT();
 	const [name, setName] = useState("");
-	const [parent, setParent] = useState(DEFAULT_PROJECT_PARENT);
+	const [parent, setParent] = useState(() => useAppStore.getState().projectsFolder);
 	const [setup, setSetup] = useState(true);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);

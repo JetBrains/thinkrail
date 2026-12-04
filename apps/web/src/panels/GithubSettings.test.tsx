@@ -67,6 +67,25 @@ test("a rejection keeps the last answer and marks the check failed", () => {
 	expect(answered).toEqual({ status: { connected: false }, failed: false, pending: null });
 });
 
+test("an unverified answer is a failed check, not a sign-out", () => {
+	const unverified = { connected: false, unverified: true } as const;
+	const known = { status: { connected: true, login: "octo" }, failed: false, pending: null };
+	expect(
+		githubProbe(githubProbe(known, { type: "start", id: 1 }), {
+			type: "answer",
+			id: 1,
+			status: unverified,
+		}),
+	).toEqual({ ...known, failed: true });
+
+	const first = githubProbe(
+		githubProbe({ status: null, failed: false, pending: null }, { type: "start", id: 1 }),
+		{ type: "answer", id: 1, status: unverified },
+	);
+	expect(first).toEqual({ status: null, failed: true, pending: null });
+	expect(view({ status: first.status, failed: first.failed })).not.toContain(notConnected);
+});
+
 test("only the latest request settles the probe", () => {
 	let probe = githubProbe({ status: null, failed: false, pending: null }, { type: "start", id: 1 });
 	probe = githubProbe(probe, { type: "start", id: 2 });
@@ -81,4 +100,19 @@ test("only the latest request settles the probe", () => {
 		status: { connected: false },
 	});
 	expect(stillChecking.pending).toBe(3);
+});
+
+test("the CLI status is one Settings row: visible state and instruction, Refresh as its stop", () => {
+	const markup = view({ status: { connected: false } });
+	expect(markup).toContain('data-setting-row="github-cli"');
+	expect(markup).toContain(`>${EN["settings.github.cli"]}</span>`);
+	expect(markup).toContain(String(EN["settings.github.title"]));
+	expect(markup).toContain('<code class="tr-code-text">gh auth login</code>');
+	expect(markup).toMatch(/<button[^>]*tabindex="0"[^>]*data-testid="settings-gh-refresh"/);
+	expect(markup).toMatch(/<button[^>]*data-size="m"[^>]*data-testid="settings-gh-refresh"/);
+	expect(markup).not.toContain(" title=");
+
+	const connected = view({ status: { connected: true, login: "octo" } });
+	expect(connected).toContain(String(EN["settings.github.connected"]));
+	expect(connected).toMatch(/data-setting-control=""[\s\S]*settings-gh-refresh/);
 });

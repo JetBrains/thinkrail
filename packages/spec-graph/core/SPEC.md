@@ -102,8 +102,18 @@ does on retrieval benchmarks.
   pays a root's first build in one turn (a corpus of tens of megabytes would hold it for seconds).
 - **Benchmark.** `core/bench/` holds a frozen copy of 15 real specs (`*.md.txt`, so no indexer sees a
   duplicate id) and 20 questions written without the engine in view; the test gates on ≥ 16 with the
-  expected section in the top 3. Five paraphrase misses are recorded but not gated. `bun
+  expected section in the top 3. Five paraphrase misses are recorded but not gated. It gates ranking, not
+  speed: about 0.7 s on a developer machine, up to 5.5 s on a loaded CI runner, so its bound is 30 s. `bun
   core/bench/live.ts [root]` prints the same report over a live tree and never fails.
+
+## Finished task-specs
+
+A task-spec is never deleted when its work lands: workflows mark it `status: done` and leave the file
+where it is (a ThinkRail host shows it in its Artifacts tool). So that finished designs do not compete
+with live ones, `matchesFilters` drops a task-spec whose status is `done` — grep and section search, the
+agent's and the host palette's alike — unless the caller filters for `type: "task-spec"`, and
+`graphSlice` never walks into one unless it is the slice's root. Lookups by id (`spec_get`) and
+validation still see every spec.
 
 ## Invariants
 

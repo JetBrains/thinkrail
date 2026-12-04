@@ -1,7 +1,7 @@
 import type { GitFileChange } from "@thinkrail/contracts";
+import { DiffStatBadge } from "@thinkrail/ui/diff-stat-badge";
 import { statusLetter } from "../chat/planView";
 import { statusNameClass } from "./changesModel";
-import { DiffStatBadge } from "./DiffStatBadge";
 
 function FileStatusLetter({ status }: { status: GitFileChange["status"] }) {
 	return (
@@ -19,7 +19,7 @@ export function FileRow({ file, onOpen }: { file: GitFileChange; onOpen: () => v
 				data-testid="plan-file-row"
 				onClick={onOpen}
 				title={file.path}
-				className="flex min-h-8 w-full min-w-0 items-center gap-8 rounded-sm px-4 py-4 text-left hover:bg-control-bg-hovered"
+				className="flex min-h-8 w-full min-w-0 items-center gap-8 rounded-sm px-4 py-4 text-left hover:bg-control-bg-hovered focus-visible:focus-ring-inset"
 			>
 				<FileStatusLetter status={file.status} />
 				<span

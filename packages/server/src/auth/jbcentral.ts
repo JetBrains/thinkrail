@@ -27,7 +27,8 @@ import {
 	preparePiRuntimeGeneration,
 } from "../agent";
 
-const REBUILD_DEBOUNCE_MS = 75;
+const REBUILD_COALESCE_MS = 75;
+const MAX_REBUILD_ATTEMPTS = 3;
 
 const STATUS_TTL_MS = JBCENTRAL_STATUS_TTL_MS;
 
@@ -217,41 +218,46 @@ function scheduleRebuildDrain(): void {
 }
 
 async function runRebuildDrain(): Promise<void> {
+	let attempts = 0;
 	while (!stopped && settledSequence < requestedSequence) {
 		const delay = rebuildDeadline - Date.now();
 		if (delay > 0) await new Promise<void>((resolve) => setTimeout(resolve, delay));
 		if (stopped) return;
 
 		const sequence = requestedSequence;
-		const action = latestRequestAction;
 		const inspection = await inspectJbcentral();
 		const configured = inspectionConfigured(inspection);
 		const prepared = await preparePiRuntimeGeneration(configured ? [inspection.extensionPath] : []);
 
 		if (stopped) return;
-		if (sequence !== requestedSequence) continue;
+		attempts += 1;
+		const superseded = sequence !== requestedSequence;
+		if (superseded && attempts < MAX_REBUILD_ATTEMPTS) continue;
 
-		settledSequence = sequence;
-		if (prepared.outcome === "prepared") {
+		settledSequence = requestedSequence;
+		if (!superseded && prepared.outcome === "prepared") {
 			activatePiRuntimeGeneration(prepared.generation);
 			appliedConfigured = configured;
 			loadFailure = null;
 			latestRequestAction = undefined;
-			settleRebuildWaiters(sequence, { outcome: "applied", configured });
+			settleRebuildWaiters(settledSequence, { outcome: "applied", configured });
 		} else {
+			const action = latestRequestAction;
 			loadFailure = {
 				state: "load-failed",
 				configured,
 				reason: "candidate-failed",
 				...(action ? { action } : {}),
 			};
-			settleRebuildWaiters(sequence, {
+			settleRebuildWaiters(settledSequence, {
 				outcome: "failed",
 				reason: "candidate-failed",
 				configured,
 			});
 		}
 		publishChanged();
+		if (superseded) void requestRuntimeRebuild();
+		return;
 	}
 }
 
@@ -274,14 +280,11 @@ function requestRuntimeRebuild(action?: JbcentralAction): Promise<RebuildResult>
 			configured: appliedConfigured,
 		});
 	}
+	const pending = settledSequence < requestedSequence;
 	const sequence = ++requestedSequence;
 	latestRequestAction = action;
-	loadFailure = null;
-	rebuildDeadline = Date.now() + REBUILD_DEBOUNCE_MS;
-	if (rebuildTimer) {
-		clearTimeout(rebuildTimer);
-		rebuildTimer = null;
-	}
+	if (action) loadFailure = null;
+	if (!pending) rebuildDeadline = Date.now() + REBUILD_COALESCE_MS;
 	publishChanged();
 	scheduleRebuildDrain();
 	return waitForRebuild(sequence);
@@ -347,15 +350,20 @@ export function stopJbcentralRuntime(): void {
 
 export async function getJbcentralStatus(): Promise<JbcentralStatus> {
 	await initializeJbcentralRuntime();
-	if (transientAction || settledSequence < requestedSequence) return configuringStatus();
-
-	const inspection = await inspectJbcentral();
-	const configured = inspectionConfigured(inspection);
-	if (loadFailure) {
-		if (configured === loadFailure.configured) return loadFailure;
-		void requestRuntimeRebuild();
+	if (transientAction || (!loadFailure && settledSequence < requestedSequence)) {
 		return configuringStatus();
 	}
+
+	const inspection = await inspectJbcentral();
+	if (transientAction) return configuringStatus();
+	const configured = inspectionConfigured(inspection);
+	if (loadFailure) {
+		if (configured !== loadFailure.configured && settledSequence === requestedSequence) {
+			void requestRuntimeRebuild();
+		}
+		return { ...loadFailure, configured };
+	}
+	if (settledSequence < requestedSequence) return configuringStatus();
 	if (configured !== appliedConfigured) {
 		void requestRuntimeRebuild();
 		return configuringStatus();

@@ -6,10 +6,13 @@ import {
 	getToolChrome,
 	getToolRenderer,
 	getToolSummary,
+	getToolWidth,
 	isDockedTool,
 	registerToolRenderer,
 	registerToolRendererPrefix,
+	removeInstalledToolRenderers,
 	resolveProminence,
+	setInstalledToolRenderers,
 } from "./toolRegistry";
 
 const props = (args: Record<string, unknown>): ToolRenderProps => ({
@@ -60,6 +63,16 @@ describe("toolRegistry chrome", () => {
 	it("honors a registered 'bare' chrome (renderer owns its frame)", () => {
 		registerToolRenderer("bare-chrome-tool", () => null, { chrome: "bare" });
 		expect(getToolChrome("bare-chrome-tool")).toBe("bare");
+	});
+});
+
+describe("toolRegistry width", () => {
+	it("keeps a renderer in the chat column unless it opts into content width", () => {
+		registerToolRenderer("column-tool", () => null);
+		registerToolRenderer("content-tool", () => null, { width: "content" });
+		expect(getToolWidth("column-tool")).toBe("column");
+		expect(getToolWidth("never-registered-width")).toBe("column");
+		expect(getToolWidth("content-tool")).toBe("content");
 	});
 });
 
@@ -158,6 +171,23 @@ describe("prefix registrations (one resolver for every registry read)", () => {
 	it("never lets an empty prefix capture every tool", () => {
 		registerToolRendererPrefix("", () => null);
 		expect(getToolRenderer("some-unregistered-tool")).toBe(DefaultToolRenderer);
+	});
+
+	it("gives an app prefix's tools to an installed card only when its server half does not register them", () => {
+		const installed = () => null;
+		setInstalledToolRenderers(
+			"installed-ext",
+			{
+				pfx__served: { renderer: installed },
+				pfx__elsewhere: { renderer: installed },
+				own_tool: { renderer: installed },
+			},
+			["pfx__served", "own_tool"],
+		);
+		expect(getToolRenderer("pfx__served")).toBe(prefixRenderer);
+		expect(getToolRenderer("pfx__elsewhere")).toBe(installed);
+		expect(getToolRenderer("own_tool")).toBe(installed);
+		removeInstalledToolRenderers("installed-ext");
 	});
 });
 

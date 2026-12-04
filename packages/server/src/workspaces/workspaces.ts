@@ -1,13 +1,5 @@
 import { randomUUID } from "node:crypto";
-import {
-	existsSync,
-	lstatSync,
-	mkdirSync,
-	readdirSync,
-	rmdirSync,
-	statSync,
-	writeFileSync,
-} from "node:fs";
+import { existsSync, readdirSync, rmdirSync, statSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import {
@@ -21,8 +13,8 @@ import {
 	type Workspace,
 	type WorkspaceRemovalCheck,
 } from "@thinkrail/contracts";
+import { seedArtifactsDir } from "@thinkrail/shared/artifactsDir";
 import { CodedError } from "@thinkrail/shared/codedError";
-import { WORKSPACE_CONTEXT_DIR } from "@thinkrail/shared/paths";
 import {
 	assertSafeRef,
 	canonicalPath,
@@ -36,6 +28,7 @@ import {
 	headShaAt,
 	isSafeRef,
 	originUrls,
+	remoteTrackingRef,
 	resolveDefaultBranch,
 	resolveDiffRange,
 	SLOW_GIT_TIMEOUT_MS,
@@ -100,30 +93,46 @@ function toDisplayName(raw: string): string | null {
 	return name.length > 0 ? name : null;
 }
 
-function branchExists(repoPath: string, branch: string): boolean {
-	return git(repoPath, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`], {
-		action: "check the branch name",
-	}).ok;
-}
-
-function nameTaken(project: Project, candidate: string): boolean {
-	return (
-		creationBranchReserved(project.id, candidate) ||
-		branchExists(project.path, candidate) ||
-		existsSync(managedWorktreePath(project, candidate))
+function existingHeads(project: Project): Set<string> {
+	const result = git(
+		project.path,
+		["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads/"],
+		{
+			action: "list the project's branches",
+		},
 	);
+	const heads = new Set<string>();
+	if (result.ok) {
+		for (const name of result.out.split("\n")) {
+			if (name !== "") heads.add(name.toLowerCase());
+		}
+	}
+	return heads;
 }
 
-function uniqueBranch(project: Project, base: string): string {
-	if (!nameTaken(project, base)) return base;
+function nameTakenFor(project: Project, pathOwned?: (path: string) => boolean) {
+	const heads = existingHeads(project);
+	return (candidate: string): boolean => {
+		if (heads.has(candidate.toLowerCase())) return true;
+		const path = managedWorktreePath(project, candidate);
+		return (
+			existsSync(path) ||
+			pathOwned?.(path) === true ||
+			creationBranchReserved(project.id, candidate)
+		);
+	};
+}
+
+function uniqueBranch(base: string, nameTaken: (candidate: string) => boolean): string {
+	if (!nameTaken(base)) return base;
 	let n = 2;
-	while (nameTaken(project, `${base}-${n}`)) n += 1;
+	while (nameTaken(`${base}-${n}`)) n += 1;
 	return `${base}-${n}`;
 }
 
-function nextAutoBranch(project: Project): string {
+function nextAutoBranch(nameTaken: (candidate: string) => boolean): string {
 	let n = 1;
-	while (nameTaken(project, `workspace-${n}`)) n += 1;
+	while (nameTaken(`workspace-${n}`)) n += 1;
 	return `workspace-${n}`;
 }
 
@@ -281,9 +290,10 @@ export function planManagedWorkspace(
 ): ManagedWorkspacePlan {
 	const project = openProjectById(projectId);
 	const displayName = name ? toDisplayName(name) : null;
+	const nameTaken = nameTakenFor(project, snapshotManagedPathOwnership());
 	const branch = displayName
-		? uniqueBranch(project, toBranch(displayName))
-		: nextAutoBranch(project);
+		? uniqueBranch(toBranch(displayName), nameTaken)
+		: nextAutoBranch(nameTaken);
 	const base = baseRef?.trim();
 	let baseBranch: string;
 	if (base) baseBranch = base;
@@ -304,15 +314,30 @@ export function planManagedWorkspace(
 	};
 }
 
+function projectInsideManagedPath(path: string, projectPath: string): boolean {
+	const rel = relative(path, projectPath);
+	return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+}
+
+function snapshotManagedPathOwnership() {
+	const worktreePaths = new Set(
+		loadWorkspaces().map(({ worktreePath }) => canonicalPath(worktreePath)),
+	);
+	const projectPaths = loadProjects().map(({ path }) => canonicalPath(path));
+	return (path: string): boolean => {
+		const wanted = canonicalPath(path);
+		return (
+			worktreePaths.has(wanted) ||
+			projectPaths.some((projectPath) => projectInsideManagedPath(wanted, projectPath))
+		);
+	};
+}
+
 export function managedPathOwned(path: string): boolean {
 	const wanted = canonicalPath(path);
-	const within = (candidate: string) => {
-		const rel = relative(wanted, canonicalPath(candidate));
-		return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
-	};
 	return (
-		loadWorkspaces().some((workspace) => canonicalPath(workspace.worktreePath) === wanted) ||
-		loadProjects().some((project) => within(project.path))
+		loadWorkspaces().some(({ worktreePath }) => canonicalPath(worktreePath) === wanted) ||
+		loadProjects().some((project) => projectInsideManagedPath(wanted, canonicalPath(project.path)))
 	);
 }
 
@@ -352,21 +377,7 @@ export function registerManagedWorkspace(
 export function ensureWorkspaceScratchDir(ws: Workspace): void {
 	if (!statSync(ws.worktreePath, { throwIfNoEntry: false })?.isDirectory())
 		throw new Error(`Workspace directory is missing: ${ws.worktreePath}`);
-	let dir = ws.worktreePath;
-	for (const part of WORKSPACE_CONTEXT_DIR.split("/")) {
-		dir = join(dir, part);
-		const entry = lstatSync(dir, { throwIfNoEntry: false });
-		if (!entry) mkdirSync(dir);
-		else if (!entry.isDirectory())
-			throw new Error(`Refusing to seed the scratch dir: not a real directory: ${dir}`);
-	}
-	const gitignore = join(dir, ".gitignore");
-	if (lstatSync(gitignore, { throwIfNoEntry: false })) return;
-	try {
-		writeFileSync(gitignore, "*\n", { flag: "wx" });
-	} catch (err) {
-		if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
-	}
+	seedArtifactsDir(ws.worktreePath);
 }
 
 function ensureDefaultWorkspace(project: Project): Workspace {
@@ -499,7 +510,68 @@ export function branchMoveOwed(
 function keptBranchReason(workspace: Workspace, live: string | null) {
 	if (live === null) return "detached" as const;
 	if (!onOwnBranch(workspace)) return "not-own" as const;
+	const localRef = `refs/heads/${workspace.branch}`;
+	const refs = git(
+		workspace.worktreePath,
+		[
+			"for-each-ref",
+			"--format=%(refname)%09%(upstream)%09%(symref)%09%(objectname)",
+			localRef,
+			"refs/remotes",
+		],
+		{ onTimeout: "return" },
+	);
+	if (!refs.ok) return "unverified" as const;
+	const rows = refs.out.split("\n").map((line) => line.split("\t"));
+	const local = rows.find(([ref]) => ref === localRef);
+	if (!local?.[3]) return "unverified" as const;
+	if (local[1]) return "published" as const;
+	const remote = git(
+		workspace.worktreePath,
+		["config", "--get", "--default", "", `branch.${workspace.branch}.remote`],
+		{ onTimeout: "return" },
+	);
+	if (!remote.ok) return "unverified" as const;
+	if (remote.out) {
+		const merge = git(
+			workspace.worktreePath,
+			["config", "--get", "--default", "", `branch.${workspace.branch}.merge`],
+			{ onTimeout: "return" },
+		);
+		if (!merge.ok) return "unverified" as const;
+		if (merge.out) return "published" as const;
+	}
+	const remotes = git(workspace.worktreePath, ["remote"], { onTimeout: "return" });
+	if (!remotes.ok) return "unverified" as const;
+	const remoteNames = remotes.out.split("\n").filter(Boolean);
+	const publishedRefs = new Set(
+		remoteNames.map((remote) => remoteTrackingRef(`${remote}/${workspace.branch}`, remoteNames)),
+	);
+	for (const [ref, _upstream, symref, oid] of rows) {
+		if (!ref || symref || !publishedRefs.has(ref)) continue;
+		if (!oid) return "unverified" as const;
+		if (oid === local[3]) return "published" as const;
+		const contained = historyContains(workspace.worktreePath, local[3], oid);
+		if (contained === null) return "unverified" as const;
+		if (contained) return "published" as const;
+	}
 	return undefined;
+}
+
+function historyContains(worktreePath: string, tip: string, commit: string): boolean | null {
+	const promisors = git(
+		worktreePath,
+		["config", "--get-regexp", "^(extensions\\.partialclone|remote\\..*\\.promisor)$"],
+		{ onTimeout: "return" },
+	);
+	if (!promisors.ok && (promisors.err || promisors.failure)) return null;
+	const noLazyFetch = promisors.ok && promisors.out ? ["--no-lazy-fetch"] : [];
+	const unseen = git(
+		worktreePath,
+		[...noLazyFetch, "rev-list", "--max-count=1", commit, "--not", tip, "--"],
+		{ onTimeout: "return" },
+	);
+	return unseen.ok ? !unseen.out : null;
 }
 
 export function renameWorkspace(
@@ -524,7 +596,8 @@ export function renameWorkspace(
 	const movable = requested !== undefined && branchMoveOwed(ws, opts.by);
 	const branchKept = movable ? keptBranchReason(ws, live) : undefined;
 	const wanted = movable && !branchKept ? branchSlug(requested) : "";
-	const branch = !wanted || wanted === ws.branch ? ws.branch : uniqueBranch(project, wanted);
+	const branch =
+		!wanted || wanted === ws.branch ? ws.branch : uniqueBranch(wanted, nameTakenFor(project));
 	const branchChanged = branch !== ws.branch;
 	if (branchChanged) {
 		const moved = git(project.path, ["branch", "-m", ws.branch, branch], { timeoutMs: null });
@@ -551,7 +624,7 @@ export function renameWorkspace(
 	if (branchChanged) delete target.review;
 	target.branch = branch;
 	target.renamed = true;
-	if (branchKept && opts.by) target.branchNamePending = opts.by;
+	if (branchKept && branchKept !== "published" && opts.by) target.branchNamePending = opts.by;
 	else delete target.branchNamePending;
 	saveWorkspaces(all);
 	emit({ kind: "updated", workspace: target });
@@ -823,7 +896,7 @@ export async function stageWorktreeRemoval(ws: Workspace): Promise<StagedWorktre
 	if (ws.kind === "external") {
 		return { restore: async () => true, discard: async () => true };
 	}
-	if (ws.kind === "default") return null;
+	if (ws.kind === "default" || isChatWorkspace(ws)) return null;
 	const project = loadProjects().find((p) => p.id === ws.projectId);
 	if (!project || resolve(ws.worktreePath) === resolve(project.path)) return null;
 	const staged = `${ws.worktreePath}.removing-${randomUUID()}`;

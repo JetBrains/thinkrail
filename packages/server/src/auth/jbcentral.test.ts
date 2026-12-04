@@ -6,10 +6,11 @@ import {
 	mkdtempSync,
 	readFileSync,
 	rmSync,
+	watch,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import { JBCENTRAL_STATUS_TTL_MS } from "@thinkrail/shared/jbcentral";
@@ -18,11 +19,19 @@ import {
 	configurePiRuntimeFactory,
 	createSession,
 	disposeAllSessions,
+	getPiRuntimeGeneration,
 	getSessionMessages,
 	listAvailableModels,
+	refreshInstalledExtensions,
 	setSessionManagerFactory,
 	usePiRuntime,
 } from "../agent";
+import {
+	fixtureProviderExtensionRuns,
+	fixtureProviderExtensionSource,
+} from "../agent/packages/testFixtures";
+import { installedExtensions, serverExtensions, startInstalledExtensions } from "../extensions";
+import { writeExtension } from "../extensions/installed/testFixtures";
 import { resetConfigCache } from "../settings";
 import {
 	connectJbcentral,
@@ -38,7 +47,7 @@ import {
 } from "./jbcentral";
 import { getProviderStatus } from "./providerStatus";
 
-function syntheticExtension(modelId: string): string {
+function syntheticExtension(modelId: string, { fails = false }: { fails?: boolean } = {}): string {
 	return `
 const model = {
   id: ${JSON.stringify(modelId)},
@@ -50,6 +59,7 @@ const model = {
   maxTokens: 4096,
 };
 export default function syntheticCentralExtension(pi) {
+  globalThis.__thinkrailCentralArtifactRuns = (globalThis.__thinkrailCentralArtifactRuns ?? 0) + 1;
   pi.registerProvider("anthropic", {
     baseUrl: "https://synthetic-central.invalid/anthropic",
     apiKey: "synthetic-proxy-key",
@@ -61,8 +71,15 @@ export default function syntheticCentralExtension(pi) {
     apiKey: "synthetic-test-key",
     models: [{ ...model, api: "openai-completions" }],
   });
+  ${fails ? 'throw new Error("synthetic-private-artifact-diagnostic");' : ""}
 }
 `;
+}
+
+function centralArtifactRuns(): number {
+	return (
+		(globalThis as { __thinkrailCentralArtifactRuns?: number }).__thinkrailCentralArtifactRuns ?? 0
+	);
 }
 
 const fakeCentral = `#!/bin/sh
@@ -106,9 +123,9 @@ case "$1" in
     if [ -f "$THINKRAIL_CENTRAL_TEST_CONTROL/quota-invalid" ]; then
       printf '{"diagnostic":"synthetic-sensitive-quota-output"}\\n'
     elif [ "$quota_alt" = "1" ]; then
-      printf '{"email":"hidden@example.test","tariffQuota":{"available":"18.50","maximum":"20.00"},"topUpQuota":{"available":"99.00"},"diagnostic":"synthetic-sensitive-quota-output"}\\n'
+      printf '{"email":"hidden@example.test","tariff_quota":{"available":"18.50","maximum":"20.00"},"top_up_quota":{"available":"99.00"},"diagnostic":"synthetic-sensitive-quota-output"}\\n'
     else
-      printf '{"email":"hidden@example.test","tariffQuota":{"available":"19.92","maximum":"20.00"},"topUpQuota":{"available":"99.00"},"diagnostic":"synthetic-sensitive-quota-output"}\\n'
+      printf '{"email":"hidden@example.test","tariff_quota":{"available":"19.92","maximum":"20.00"},"top_up_quota":{"available":"99.00"},"diagnostic":"synthetic-sensitive-quota-output"}\\n'
     fi
     ;;
   add)
@@ -478,6 +495,155 @@ describe("watched native Central runtime", () => {
 		expect(await usePiRuntime((runtime) => runtime === stale)).toBe(false);
 	});
 
+	test("starts a rebuild while artifact invalidations continue without a quiet window", async () => {
+		const candidate = await emptyRuntime();
+		const release = Promise.withResolvers<void>();
+		let started = false;
+		let writes = 0;
+		configurePiRuntimeFactory(async () => {
+			started = true;
+			await release.promise;
+			return candidate;
+		});
+		const write = () => {
+			writes += 1;
+			writeFileSync(artifactPath, syntheticExtension(`changing-${writes}`));
+		};
+		const timer = setInterval(write, 10);
+		try {
+			write();
+			await waitFor(() => started);
+			expect(writes).toBeGreaterThan(1);
+			expect((await getJbcentralStatus()).state).toBe("configuring");
+		} finally {
+			clearInterval(timer);
+			release.resolve();
+			await resetJbcentralStateForTests();
+		}
+	});
+
+	test("settles a continuously superseded rebuild and recovers without activating stale candidates", async () => {
+		const current = await getPiRuntimeGeneration();
+		const stale = await emptyRuntime();
+		const newest = await emptyRuntime();
+		const activation = spyOn(await import("../agent"), "activatePiRuntimeGeneration");
+		const releaseRecovery = Promise.withResolvers<void>();
+		let invalidations = 0;
+		let attempts = 0;
+		let preparing = 0;
+		let maxPreparing = 0;
+		const retryStates: string[] = [];
+		let stopping = false;
+		let recoveryStarted = false;
+		setJbcentralChangedPublisher(() => {
+			invalidations += 1;
+		});
+		configurePiRuntimeFactory(async () => {
+			attempts += 1;
+			preparing += 1;
+			maxPreparing = Math.max(maxPreparing, preparing);
+			try {
+				if (attempts <= 6) {
+					if (attempts > 3) retryStates.push((await getJbcentralStatus()).state);
+					const before = invalidations;
+					writeFileSync(artifactPath, syntheticExtension(`superseded-${attempts}`));
+					await waitFor(() => stopping || invalidations > before);
+					return stale;
+				}
+				if (!recoveryStarted) {
+					recoveryStarted = true;
+					await releaseRecovery.promise;
+					return stale;
+				}
+				return newest;
+			} finally {
+				preparing -= 1;
+			}
+		});
+
+		try {
+			const request = disconnectJbcentral();
+			let result: Awaited<typeof request> | undefined;
+			void request.then((value) => {
+				result = value;
+			});
+			await waitFor(() => result !== undefined);
+			expect(result).toEqual({ outcome: "failed", reason: "candidate-failed" });
+			expect(attempts).toBe(3);
+			expect(await getPiRuntimeGeneration()).toBe(current);
+			expect(activation).not.toHaveBeenCalled();
+			expect(await getJbcentralStatus()).toMatchObject({
+				state: "load-failed",
+				configured: true,
+			});
+
+			await waitFor(() => recoveryStarted);
+			expect(attempts).toBe(7);
+			expect(retryStates).toEqual(["load-failed", "load-failed", "load-failed"]);
+			expect(await getJbcentralStatus()).toMatchObject({
+				state: "load-failed",
+				configured: true,
+			});
+			const beforeRemoval = invalidations;
+			rmSync(artifactPath);
+			await waitFor(() => invalidations > beforeRemoval);
+			expect(await getJbcentralStatus()).toMatchObject({
+				state: "load-failed",
+				configured: false,
+			});
+			expect(activation).not.toHaveBeenCalled();
+
+			releaseRecovery.resolve();
+			await pollStatus("supported");
+			const generation = await getPiRuntimeGeneration();
+			expect(generation.runtime).toBe(newest);
+			expect(generation.additionalExtensionPaths).toEqual([]);
+			expect(activation).toHaveBeenCalled();
+			for (const [activated] of activation.mock.calls) {
+				expect(activated.runtime).toBe(newest);
+				expect(activated.additionalExtensionPaths).toEqual([]);
+			}
+			expect(maxPreparing).toBe(1);
+		} finally {
+			stopping = true;
+			releaseRecovery.resolve();
+			await resetJbcentralStateForTests();
+			activation.mockRestore();
+		}
+	});
+	test("an explicit retry replaces load-failed with configuring until its candidate settles", async () => {
+		configurePiRuntimeFactory(async () => {
+			throw new Error("synthetic-private-plain-runtime-diagnostic");
+		});
+		expect(await disconnectJbcentral()).toEqual({
+			outcome: "failed",
+			reason: "candidate-failed",
+		});
+		expect((await getJbcentralStatus()).state).toBe("load-failed");
+
+		const candidate = await emptyRuntime();
+		const release = Promise.withResolvers<void>();
+		let started = false;
+		configurePiRuntimeFactory(async () => {
+			started = true;
+			await release.promise;
+			return candidate;
+		});
+		try {
+			const retry = disconnectJbcentral();
+			await waitFor(() => started);
+			expect(await getJbcentralStatus()).toEqual({
+				state: "configuring",
+				action: "disconnect",
+			});
+			release.resolve();
+			expect(await retry).toEqual({ outcome: "applied" });
+			expect((await getJbcentralStatus()).state).toBe("supported");
+		} finally {
+			release.resolve();
+			await resetJbcentralStateForTests();
+		}
+	});
 	test("retains the current runtime on candidate failure and Disconnect repairs it", async () => {
 		const current = await usePiRuntime((runtime) => runtime);
 		configurePiRuntimeFactory(async () => {
@@ -717,5 +883,124 @@ describe("watched native Central runtime", () => {
 		const failed = await connectJbcentral();
 		expect(failed).toEqual({ outcome: "failed", reason: "central-action-failed" });
 		expect(JSON.stringify(failed)).not.toContain("synthetic-sensitive-child-output");
+	});
+});
+
+describe("user extensions beside the Central artifact", () => {
+	async function reboot(): Promise<void> {
+		await resetJbcentralStateForTests();
+		configurePiRuntime(null);
+		await initializeJbcentralRuntime();
+	}
+
+	// macOS FSEvents can deliver a write made just before a watch is armed to that watch.
+	async function writeArtifactSettled(source: string): Promise<void> {
+		const seen = Promise.withResolvers<void>();
+		const probe = watch(dirname(artifactPath), (_event, entry) => {
+			if (entry === basename(artifactPath)) seen.resolve();
+		});
+		try {
+			writeFileSync(artifactPath, source);
+			await seen.promise;
+		} finally {
+			probe.close();
+		}
+	}
+
+	function expectNoCentralLeak(report: Awaited<ReturnType<typeof getProviderStatus>>): void {
+		expect(report.providers.map((provider) => provider.id)).not.toContain("central-test");
+		expect(JSON.stringify(report)).not.toContain("synthetic-sensitive-provider-name");
+		expect(JSON.stringify(report)).not.toContain("synthetic-central.invalid");
+	}
+
+	test("a provider registered by a user extension is a provider.status row from boot", async () => {
+		mkdirSync(join(agentDir, "extensions"), { recursive: true });
+		writeFileSync(
+			join(agentDir, "extensions", "status-provider.ts"),
+			fixtureProviderExtensionSource("status-ext"),
+		);
+		await reboot();
+		expect((await getProviderStatus()).providers).toContainEqual(
+			expect.objectContaining({ id: "status-ext", name: "status-ext name", configured: true }),
+		);
+	});
+
+	test("a leftover artifact in the standard agent dir never loads while the CLI is absent", async () => {
+		process.env.PI_CODING_AGENT_DIR = dirname(dirname(artifactPath));
+		process.env.PATH = "";
+		await writeArtifactSettled(syntheticExtension("leftover-model"));
+		const runs = centralArtifactRuns();
+		await reboot();
+		expect(await getJbcentralStatus()).toEqual({ state: "absent" });
+		expect(centralArtifactRuns()).toBe(runs);
+		expect((await listAvailableModels()).map((model) => model.id)).not.toContain("leftover-model");
+		expectNoCentralLeak(await getProviderStatus());
+	});
+
+	test("a configured artifact in the standard agent dir runs once per generation, only as Central", async () => {
+		process.env.PI_CODING_AGENT_DIR = dirname(dirname(artifactPath));
+		await writeArtifactSettled(syntheticExtension("central-model"));
+		const runs = centralArtifactRuns();
+		await reboot();
+		expect((await getJbcentralStatus()).state).toBe("configured");
+		expect(centralArtifactRuns()).toBe(runs + 1);
+		const report = await getProviderStatus();
+		expect(report.providers.find((provider) => provider.id === "anthropic")?.kind).toBe("central");
+		expectNoCentralLeak(report);
+	});
+
+	test("installed extensions loading at host start run neither the artifact nor a user extension again", async () => {
+		process.env.PI_CODING_AGENT_DIR = dirname(dirname(artifactPath));
+		writeFileSync(
+			join(dirname(artifactPath), "user-provider.ts"),
+			fixtureProviderExtensionSource("beside-central"),
+		);
+		await writeArtifactSettled(syntheticExtension("central-model"));
+		await reboot();
+		const generation = await getPiRuntimeGeneration();
+		const centralRuns = centralArtifactRuns();
+		const userRuns = fixtureProviderExtensionRuns("beside-central");
+		expect(userRuns).toBeGreaterThan(0);
+		const dataDir = join(root, "data");
+		mkdirSync(dataDir, { recursive: true });
+		let changes = 0;
+		const start = async (): Promise<() => void> => {
+			const stop = startInstalledExtensions({
+				dataDir,
+				onChange: () => {
+					changes += 1;
+					refreshInstalledExtensions();
+				},
+			});
+			await installedExtensions()?.reconcile();
+			return stop;
+		};
+
+		(await start())();
+		expect(changes).toBe(0);
+
+		const folder = writeExtension(join(root, "installed-ext"), { name: "installed-ext" });
+		writeFileSync(join(dataDir, "extensions.json"), JSON.stringify({ extensions: [folder] }));
+		const stop = await start();
+		try {
+			expect(serverExtensions().map((entry) => entry.extension.name)).toContain("installed-ext");
+			expect(changes).toBe(1);
+		} finally {
+			stop();
+		}
+		expect(await getPiRuntimeGeneration()).toBe(generation);
+		expect(centralArtifactRuns()).toBe(centralRuns);
+		expect(fixtureProviderExtensionRuns("beside-central")).toBe(userRuns);
+	});
+
+	test("the plain boot fallback never re-runs a failed artifact as a user extension", async () => {
+		process.env.PI_CODING_AGENT_DIR = dirname(dirname(artifactPath));
+		await writeArtifactSettled(syntheticExtension("failed-model", { fails: true }));
+		const runs = centralArtifactRuns();
+		await reboot();
+		expect(await getJbcentralStatus()).toMatchObject({ state: "load-failed", configured: true });
+		expect(centralArtifactRuns()).toBe(runs + 1);
+		expect((await listAvailableModels()).map((model) => model.id)).not.toContain("failed-model");
+		expectNoCentralLeak(await getProviderStatus());
 	});
 });

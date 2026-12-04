@@ -9,7 +9,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
-import { expect } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import type { SessionSummary, Workspace } from "@thinkrail/contracts";
 import { removeTree } from "@thinkrail/shared/removeTree";
 import {
@@ -37,6 +37,23 @@ import { E2eWire } from "./wire";
 
 export const PHONE_VIEWPORT = { width: 390, height: 780 } as const;
 
+/** Gives the context's pages the Linux keyboard platform CI reports, for a test of Ctrl/Alt chords or their labels. */
+export async function useLinuxKeyboard(page: Page): Promise<void> {
+	await page.context().addInitScript(() => {
+		Object.defineProperty(Navigator.prototype, "platform", { get: () => "Linux x86_64" });
+	});
+}
+
+/** A chord's keys as the page's platform writes them, e.g. ⌃⌥I on Apple and Ctrl Alt I elsewhere. */
+export async function keysPattern(
+	page: Page,
+	apple: readonly string[],
+	other: readonly string[],
+): Promise<RegExp> {
+	const mac = await page.evaluate(() => /Mac|iPhone|iPad|iPod/.test(navigator.platform ?? ""));
+	return new RegExp((mac ? apple : other).join("\\s*"));
+}
+
 export async function pressPlatformShortcut(page: Page, key: string): Promise<void> {
 	const apple = await page.evaluate(() => /Mac|iPhone|iPad|iPod/.test(navigator.platform ?? ""));
 	await page.keyboard.press(`${apple ? "Meta" : "Control"}+${key}`);
@@ -59,6 +76,7 @@ function resetState(): void {
 	rmSync(join(E2E_DATA_DIR, "projects.json"), { force: true });
 	rmSync(join(E2E_DATA_DIR, "turns.json"), { force: true });
 	removeTree(join(E2E_DATA_DIR, "reviews"));
+	removeTree(join(E2E_DATA_DIR, "artifacts"));
 	removeTree(join(E2E_DATA_DIR, "resource-history"));
 	removeTree(join(E2E_DATA_DIR, "worktrees"));
 	removeTree(join(E2E_PI_AGENT_DIR, "sessions"));
@@ -117,8 +135,21 @@ function resetState(): void {
 
 	rmSync(join(E2E_DATA_DIR, "workspaces.json"), { force: true });
 	resetChats();
+	resetInstalledExtensions();
 
 	writeFileSync(E2E_PICK_DIR_POINTER, E2E_FIXTURE_REPO);
+}
+
+function resetInstalledExtensions(): void {
+	const file = join(E2E_DATA_DIR, "extensions.json");
+	let declared: unknown = [];
+	try {
+		declared = JSON.parse(readFileSync(file, "utf8")).extensions ?? [];
+	} catch {
+		return;
+	}
+	if (Array.isArray(declared) && declared.length === 0) return;
+	writeFileSync(file, `${JSON.stringify({ extensions: [] }, null, 2)}\n`);
 }
 
 function resetChats(): void {
@@ -138,8 +169,8 @@ function resetChats(): void {
 	renameSync(staged, file);
 }
 
-export async function stagePlainFolder(page: Page): Promise<string> {
-	await disposeLiveSessions(page);
+export async function stagePlainFolder(): Promise<string> {
+	await disposeLiveWork();
 	resetState();
 	rmSync(E2E_PLAIN_DIR, { recursive: true, force: true });
 	mkdirSync(E2E_PLAIN_DIR, { recursive: true });
@@ -156,12 +187,12 @@ export function loadPersistedWorkspaces(): Workspace[] {
 	}
 }
 
-async function disposeLiveSessions(page: Page): Promise<void> {
+async function disposeLiveWork(): Promise<void> {
 	const workspaces = loadPersistedWorkspaces();
 	if (workspaces.length === 0) return;
-	const health = await page.request.get("/health");
-	const hostUrl = new URL(health.url());
-	await health.dispose();
+	const { baseURL } = test.info().project.use;
+	if (!baseURL) throw new Error("The fixture reset needs the project's host baseURL");
+	const hostUrl = new URL(baseURL);
 	const port = Number(hostUrl.port) || (hostUrl.protocol === "https:" ? 443 : 80);
 	const wire = await E2eWire.connect(port);
 	try {
@@ -176,11 +207,23 @@ async function disposeLiveSessions(page: Page): Promise<void> {
 					await wire.request("session.dispose", { sessionId: session.sessionId }, 30_000);
 				}
 			}
+			const { tabs } = await wire.request("terminal.list", { workspaceId: workspace.id }, 30_000);
+			for (const tab of tabs) {
+				await wire.request(
+					"terminal.close",
+					{ workspaceId: workspace.id, tabKey: tab.tabKey, force: true },
+					30_000,
+				);
+			}
 		}
 	} finally {
 		wire.close();
 	}
 }
+
+const SLOW_HOST_STEP_MS = 15_000;
+const SHELL_PROMPT_END = /[$%#>]\s*$/;
+const SHELL_PROMPT_WAIT_MS = 3_000;
 
 export async function createWorkspaceViaDialog(page: Page): Promise<Workspace> {
 	const before = new Set(loadPersistedWorkspaces().map((w) => w.id));
@@ -190,20 +233,22 @@ export async function createWorkspaceViaDialog(page: Page): Promise<Workspace> {
 		await expect(dialog).toBeVisible({ timeout: 5_000 });
 	}).toPass({ timeout: 30_000 });
 	await page.getByTestId("create-workspace").click();
-	await expect(dialog).toBeHidden();
-	await expect(page.locator('[data-testid="editor-tab"][data-kind="chat"]').first()).toBeVisible();
+	await expect(dialog).toBeHidden({ timeout: SLOW_HOST_STEP_MS });
+	await expect(page.locator('[data-testid="editor-tab"][data-kind="chat"]').first()).toBeVisible({
+		timeout: SLOW_HOST_STEP_MS,
+	});
 	const created = loadPersistedWorkspaces().find((w) => !before.has(w.id) && w.kind !== "default");
 	if (!created) throw new Error("Workspace was not persisted after creation");
 	return created;
 }
 
-export async function resetApp(page: Page): Promise<void> {
-	await disposeLiveSessions(page);
+export async function resetApp(): Promise<void> {
+	await disposeLiveWork();
 	resetState();
 }
 
 export async function openAppFresh(page: Page): Promise<void> {
-	await resetApp(page);
+	await resetApp();
 	await page.goto("/");
 	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
 }
@@ -212,9 +257,11 @@ export async function openFixtureProject(page: Page): Promise<void> {
 	await openAppFresh(page);
 	await page.getByTestId("add-project-menu").click();
 	await page.getByTestId("menu-open-project").click();
-	await expect(page.getByTestId("project-item").first()).toBeVisible();
+	await expect(page.getByTestId("project-item").first()).toBeVisible({
+		timeout: SLOW_HOST_STEP_MS,
+	});
 	await expect(page.getByTestId("welcome")).toBeVisible();
-	await expect(defaultWorkspaceRow(page)).toBeVisible();
+	await expect(defaultWorkspaceRow(page)).toBeVisible({ timeout: SLOW_HOST_STEP_MS });
 }
 
 export async function enterDefaultWorkspace(page: Page): Promise<void> {
@@ -223,16 +270,18 @@ export async function enterDefaultWorkspace(page: Page): Promise<void> {
 	await expect(page.getByTestId("center-tabs")).toBeVisible();
 }
 
-// Use this helper when a pane must be visible; rail controls toggle on each click. "files" means Files in All mode, "changes" Files in Changed mode.
+// Use this helper when a pane must be visible; rail controls toggle on each click, and the app may reveal a tool itself between the read and the click. "files" means Files in All mode, "changes" Files in Changed mode.
 export async function revealWorkbenchTool(
 	page: Page,
-	tool: "projects" | "specs" | "files" | "changes" | "review" | "plan",
+	tool: "projects" | "specs" | "files" | "changes" | "review" | "plan" | "artifacts",
 ): Promise<void> {
 	const railTool = tool === "changes" ? "files" : tool;
 	const control = page.getByTestId(`tool-rail-${railTool}`);
 	await expect(control).toBeVisible();
-	if ((await control.getAttribute("aria-pressed")) !== "true") await control.click();
-	await expect(control).toHaveAttribute("aria-pressed", "true");
+	await expect(async () => {
+		if ((await control.getAttribute("aria-pressed")) !== "true") await control.click();
+		await expect(control).toHaveAttribute("aria-pressed", "true", { timeout: 2_000 });
+	}).toPass();
 	if (railTool !== "files") return;
 	const mode = page.getByTestId(tool === "changes" ? "files-mode-changed" : "files-mode-all");
 	if ((await mode.getAttribute("aria-pressed")) !== "true") await mode.click();
@@ -321,7 +370,7 @@ export async function openWorkspaceChat(page: Page): Promise<Workspace> {
 		if ((await worktreeRows(page).count()) === 0) {
 			workspace = await createWorkspaceViaDialog(page);
 		}
-		await worktreeRows(page).first().getByRole("button").first().click();
+		await worktreeRows(page).first().getByRole("treeitem").click();
 		await expect(activeWorktreeRow(page)).toHaveCount(1, {
 			timeout: 5_000,
 		});
@@ -373,6 +422,27 @@ export async function expandActivityStep(page: Page, tool: string): Promise<Loca
 		await expect(step).toHaveAttribute("data-expanded", "true");
 	}
 	return step;
+}
+
+export function settingsDialog(page: Page): Locator {
+	return page.getByTestId("settings-dialog");
+}
+
+export async function openSettingsSection(page: Page, section: string): Promise<Locator> {
+	const dialog = settingsDialog(page);
+	if (!(await dialog.isVisible())) await page.getByTestId("open-settings").click();
+	const tab = page.getByTestId(`settings-nav-${section}`);
+	await tab.click();
+	await expect(tab).toHaveAttribute("data-active", "true");
+	return dialog;
+}
+
+/** Closes Settings with its Close button: Esc steps back through the field and section list first. */
+export async function closeSettings(page: Page): Promise<void> {
+	const dialog = settingsDialog(page);
+	if (!(await dialog.isVisible())) return;
+	await dialog.getByRole("button", { name: "Close", exact: true }).click();
+	await expect(dialog).toBeHidden();
 }
 
 /** Opens an `aria-expanded` disclosure (a Settings theme list, layout Advanced, …) unless it is already open. */
@@ -435,7 +505,25 @@ export async function openTerminal(page: Page): Promise<void> {
 	await waitTerminalReady(page);
 }
 
+export async function waitShellPrompt(page: Page): Promise<void> {
+	await expect
+		.poll(
+			() =>
+				visibleTerminalScreen(page).evaluate(
+					(rows) =>
+						[...rows.children]
+							.map((row) => row.textContent ?? "")
+							.filter((text) => text.trim() !== "")
+							.at(-1) ?? "",
+				),
+			{ timeout: SHELL_PROMPT_WAIT_MS },
+		)
+		.toMatch(SHELL_PROMPT_END)
+		.catch(() => {});
+}
+
 export async function runInTerminal(page: Page, command: string): Promise<void> {
+	await waitShellPrompt(page);
 	await visibleTerminal(page).locator(".xterm-helper-textarea").focus();
 	await page.keyboard.type(command);
 	await page.keyboard.press("Enter");

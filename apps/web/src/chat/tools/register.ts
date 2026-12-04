@@ -3,6 +3,7 @@ import { projectRelativePath } from "@/lib";
 import { registerToolRenderer } from "../toolRegistry";
 import { BashCard } from "./BashCard";
 import { EditCard } from "./EditCard";
+import { OpenProjectCard, openProjectSummary } from "./OpenProjectCard";
 import { ReadCard } from "./ReadCard";
 import { RequestReviewCard, requestReviewSummary } from "./RequestReviewCard";
 import { ResolveCommentCard } from "./ResolveCommentCard";
@@ -13,15 +14,21 @@ import "./subagent/register";
 import "./web/register";
 import { WriteCard } from "./WriteCard";
 
-registerToolRenderer("bash", BashCard, { summary: ({ args }) => strArg(args, "command") });
+registerToolRenderer("bash", BashCard, {
+	summary: ({ args }) => strArg(args, "command"),
+	width: "content",
+});
 registerToolRenderer("read", ReadCard, {
 	summary: ({ args, workspaceRoot }) => projectRelativePath(strArg(args, "path"), workspaceRoot),
+	width: "content",
 });
 registerToolRenderer("edit", EditCard, {
 	summary: ({ args, workspaceRoot }) => projectRelativePath(strArg(args, "path"), workspaceRoot),
+	width: "content",
 });
 registerToolRenderer("write", WriteCard, {
 	summary: ({ args, workspaceRoot }) => projectRelativePath(strArg(args, "path"), workspaceRoot),
+	width: "content",
 });
 
 for (const toolName of [
@@ -43,6 +50,12 @@ registerToolRenderer("resolve_comment", ResolveCommentCard, {
 
 registerToolRenderer("request_review", RequestReviewCard, {
 	summary: requestReviewSummary,
+	prominence: "primary",
+	defaultExpanded: true,
+});
+
+registerToolRenderer("open_project", OpenProjectCard, {
+	summary: openProjectSummary,
 	prominence: "primary",
 	defaultExpanded: true,
 });

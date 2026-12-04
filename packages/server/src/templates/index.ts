@@ -1,8 +1,8 @@
 export {
 	deleteTemplate,
 	getTemplate,
-	isValidTemplateName,
 	listTemplates,
+	PROJECT_TEMPLATE_ROOT,
 	saveTemplate,
 	type TemplateDirs,
 	templateDirs,

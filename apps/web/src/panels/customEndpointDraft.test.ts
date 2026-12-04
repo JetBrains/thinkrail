@@ -11,6 +11,7 @@ import {
 	mergeProbe,
 	newEndpointDraft,
 	probeTarget,
+	withBaseUrl,
 } from "./customEndpointDraft";
 
 function model(id: string, patch: Partial<CustomEndpointModel> = {}): CustomEndpointModel {
@@ -84,6 +85,24 @@ test("re-detecting keeps saved facts the server doesn't report and refreshes the
 	expect(smaller.models[0]).toMatchObject({ contextWindow: 4_096, maxTokens: null });
 });
 
+test("re-detecting keeps a saved max output unless a different context replaces the saved one", () => {
+	const redetect = (before: CustomEndpointModel, reported: CustomEndpointModel) =>
+		mergeProbe(editEndpointDraft({ ...saved, models: [before] }), {
+			ok: true,
+			baseUrl: saved.baseUrl,
+			models: [reported],
+		}).models[0];
+	const handSet = model("a", { contextWindow: 131_072, maxTokens: 32_000 });
+	expect(redetect(handSet, model("a", { contextWindow: 131_072 }))?.maxTokens).toBe(32_000);
+	expect(redetect(handSet, model("a", { contextWindow: 262_144 }))?.maxTokens).toBeNull();
+	expect(
+		redetect(handSet, model("a", { contextWindow: 131_072, maxTokens: 8_000 }))?.maxTokens,
+	).toBe(8_000);
+	expect(
+		redetect(model("a", { maxTokens: 32_000 }), model("a", { contextWindow: 131_072 })),
+	).toMatchObject({ contextWindow: 131_072, maxTokens: 32_000 });
+});
+
 test("re-detecting keeps existing rows in place and appends newly found models", () => {
 	const merged = mergeProbe(editEndpointDraft(saved), {
 		ok: true,
@@ -125,11 +144,33 @@ test("save sends selected models, keeps a saved key unless replaced or removed",
 		id: "custom-gw",
 		name: "Gateway",
 		baseUrl: "https://gw.example/v1",
+		api: "openai-completions",
 		models: [model("a", { contextWindow: 8_000, maxTokens: 2_000 })],
 	});
 	expect(draftParams({ ...draft, apiKey: " sk-new " }).apiKey).toBe("sk-new");
 	expect(draftParams({ ...draft, removeKey: true }).apiKey).toBe("");
 	expect(draftParams(newEndpointDraft()).apiKey).toBe("");
+});
+
+test("new and older-host drafts default to Chat Completions while Responses survives editing and detection", () => {
+	expect(newEndpointDraft().api).toBe("openai-completions");
+	expect(editEndpointDraft(saved).api).toBe("openai-completions");
+	const draft = editEndpointDraft({ ...saved, api: "openai-responses" });
+	expect(draftParams(draft).api).toBe("openai-responses");
+	expect(mergeProbe(draft, { ok: true, baseUrl: saved.baseUrl, models: [model("a")] }).api).toBe(
+		"openai-responses",
+	);
+	expect(applyPreset(draft, LOCAL_SERVER_PRESETS[0]).api).toBe("openai-responses");
+});
+
+test("older hosts receive the legacy payload and cannot save a Responses draft", () => {
+	const legacy = editEndpointDraft(saved);
+	expect(canSave(legacy, false)).toBe(true);
+	expect(draftParams(legacy, false)).not.toHaveProperty("api");
+	const responses = editEndpointDraft({ ...saved, api: "openai-responses" });
+	expect(canSave(responses, false)).toBe(false);
+	expect(canSave(responses, true)).toBe(true);
+	expect(draftParams(responses, true).api).toBe("openai-responses");
 });
 
 test("manual ids are trimmed, deduplicated and selected; saving needs a name, address and a model", () => {
@@ -188,4 +229,15 @@ test("a re-detect keeps a chat-template thinking fact the server stopped reporti
 	expect(merged.models[0]).toMatchObject({ chatTemplateThinking: true, contextWindow: 16_384 });
 	expect(draftParams(merged).models[0]?.chatTemplateThinking).toBe(true);
 	expect(addManualModel(merged, "new").models.at(-1)?.chatTemplateThinking).toBeNull();
+});
+
+test("an address ending in /responses picks the Responses API only where the host can save it", () => {
+	const draft = newEndpointDraft();
+	for (const url of ["https://gw.example/v1/responses", "https://gw.example/v1/responses/ "]) {
+		expect(withBaseUrl(draft, url).api).toBe("openai-responses");
+	}
+	expect(withBaseUrl(draft, "https://gw.example/v1").api).toBe(draft.api);
+	expect(withBaseUrl(draft, "https://gw.example/v1/responses", false).api).toBe(draft.api);
+	const responses = withBaseUrl(draft, "https://gw.example/v1/responses");
+	expect(withBaseUrl(responses, "https://gw.example/v1").api).toBe("openai-responses");
 });

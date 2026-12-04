@@ -29,7 +29,7 @@ batches high-frequency Pi events without allowing later wire messages to overtak
   the socket on it, taking every open request along, and replay would resend it on every reconnect — #671;
   a frame at most a third of the cap in UTF-16 code units is never encoded to measure it), the two frames that are this side's half of that bargain — **`{ ack: [id] }` receipts**
   (every response read is acknowledged, batched on a microtask; until one arrives the host must assume the reply
-  died with the socket and keep it replayable; a request whose own deadline fires while connected is acknowledged
+  died with the socket and keep it replayable; a sent request whose own deadline fires while connected is acknowledged
   too, which tells the host to abandon it rather than hold its slot for a reply nobody awaits — offline, the next
   `resume` already omits it, so nothing is queued during an outage) and the **`{ resume: [ids] }` reconciliation** sent on every
   (re)connect *before* the replays (the complete still-unresolved set, so the host releases everything else).
@@ -40,7 +40,11 @@ batches high-frequency Pi events without allowing later wire messages to overtak
   exit/detach + session-creation/deletion + `provider.changed` invalidation + addressed `feedback.interview`, `feedback.githubStar`
   and `search.textResults` channels, plus scoped `session.resourcesChanged` invalidations and per-session `mcp.status` snapshots, are never cached or replayed to late
   subscribers. Resource metadata hydration belongs to the mounted chat integration, not replayed
-  invalidation payloads. Reconnect/backoff;
+  invalidation payloads. **Reconnect backoff** (`reconnectDelay`) starts at 0.5 s, doubles to a 10 s cap,
+  and resets only after a connection that stayed open for 5 s. Resetting on every successful open let a
+  socket that the host closed seconds after each welcome reconnect at 0.5 s for hours: that was the >16 MiB
+  reply loop the host SPEC's outbound-limit bullet records. Any future loop of that shape now degrades to one
+  attempt per 10 s, while a stable connection that drops still retries at once;
   `inferUrl` defaults to
   same-origin; **`httpBase()`** derives the host's HTTP origin
   from the WS `url` — for building host HTTP URLs like the `/files/<workspaceId>/<path>` worktree-file
@@ -116,7 +120,7 @@ batches high-frequency Pi events without allowing later wire messages to overtak
   string / a timeout / a thrown non-Error) into a short, display-ready line for an error turn/notice);
   `requestError.ts` (**`RequestError`** + **`wsErrorCode(err)`** — a rejection that carries the host's named
   `WsResponse.errorCode`. A coded response rejects with a `RequestError`, a request that outlives its
-  `timeoutMs` with a **`RequestTimeoutError`** (the host may still finish it — a long install dialog says
+  `timeoutMs` with a **`RequestTimeoutError`** (a sent request may still finish on the host — a long install dialog says
   "check the list" rather than "nothing happened"), a frame over the cap with a `RequestError` coded
   `FRAME_TOO_LARGE` that this side names itself, and an unnamed host error with a plain `Error`, so *having*
   a code is exactly how a caller tells "this specific failure" from "the read failed"); `skillLoad.ts` (the one app-integration coordinator for session
@@ -152,6 +156,13 @@ batches high-frequency Pi events without allowing later wire messages to overtak
   connection and deletion fences. A new connection starts independently of an older generation's tail,
   workspaces do not block one another, and failed requests reject their callers without poisoning the queue
   or preventing a retry. This queue is transient transport coordination, not a second state owner.
+  A request without a workspace never takes this path (it rejects unsent): the user-level servers a host at
+  `MCP_USER_SERVERS_PROTOCOL_VERSION` manages with no workspace open (**`supportsUserMcp`**) go through
+  **`requestUserMcpList(method, params)`** — `mcp.list`, user-scope `add` / `update` / `remove` and
+  `mcp.setUserServer`, typed to carry no `workspaceId` — serialized on its own tail by the same rules and
+  connection fence, but returning the result to its caller only: it never installs into
+  `mcpByWorkspace`, whose projections are per-workspace chat status a user list must not leak into, and
+  never waits on or blocks a workspace's tail.
   **`watchMcpWorkspace(workspaceId, onRead?)`** reads once and then re-reads with bounded backoff
   (1 → 13 s, six attempts per streak) only while a live chat of that workspace still reports a server
   `starting`. The host's `mcpSessions.capture` continues after its caller times out and eventually publishes
@@ -174,11 +185,13 @@ The browser never scrubs or holds a vendor client: the host is the only sanitize
 
 - **Public surface (barrel):** `initTransport`, `getTransport`, `prewarmWorkspaceSkillLoad`, the three
   skill-load-safe session request wrappers, `errorText`, `RequestError`, `RequestTimeoutError`, `wsErrorCode`, `requestMcpList`,
-  `watchMcpWorkspace`, `ConnectionStatus`,
+  `requestUserMcpList` + `UserMcpListMethod`, `supportsUserMcp` (v125), `watchMcpWorkspace`, `ConnectionStatus`,
   `TransportOptions`, `runHostUpdate`, `supportsHostUpdateRun`, `supportsPlanReview`,
   `supportsPlanSummaryGeneration`, `supportsChangeMutations`, `supportsRichAnchors`, `supportsTurnChanges`,
-  `supportsUserThemes`, `supportsFonts`, `supportsExtensionSettings`, `supportsSpeech`, `openSpeechSocket`,
-  `hostUrl`, `uploadUserFont`, `supportsToolResponses`, `respondToTool`,
+  `supportsUserThemes`, `supportsFonts`, `supportsExtensionSettings`, `supportsKeybindings`,
+  `updateKeybindings`, `supportsExtensionQuery`, `supportsSpeech`, `openSpeechSocket`,
+  `hostUrl`, `uploadUserFont`, `supportsChatAttachments`, `uploadPromptFiles`, `attachmentFailureText`,
+  `supportsToolResponses`, `respondToTool`,
   `supportsTextSearch` (v112 — Find in Files asks `search.text` and listens on `search.textResults` only of a
   host that serves them; against an older host the palette hides the command and the window opened by the
   chord says the host needs an update),
@@ -189,11 +202,34 @@ The browser never scrubs or holds a vendor client: the host is the only sanitize
   and `supportsHostUpdateRun` lets `Shell` inject it only for protocol v70+; `supportsUserThemes` (v92) is
   exported because `Shell` must drop user themes (cached or from an earlier host) once a host that cannot
   serve theme files has welcomed it; `supportsFonts` (v102) gates the same way for the font settings and the
-  custom-font snapshot (`fonts.list`, refreshed on every welcome and `fonts.changed`), and `uploadUserFont`
-  is the one binary upload — a `PUT` of the raw file to the host's `/fonts/` route with the upload guard
-  header, answered by that file's `UserFontFile` entry — while `hostUrl` resolves a host-relative path
-  (custom face URLs) against the endpoint; `supportsExtensionSettings` (v105) lets `ExtensionsSettings`
-  offer per-extension setting switches only to a host that stores `extensionSettings`. `openSpeechSocket()`
+  custom-font snapshot (`fonts.list`, refreshed on every welcome and `fonts.changed`). There are two binary
+  uploads, each a `PUT` of the raw file under its route's guard header ([[submodule-server-host]]):
+  `uploadUserFont` to `/fonts/`, answered by that file's `UserFontFile` entry, and
+  `uploadPromptFiles(workspaceId | null, files, { signal?, onCopied? })`, which hands a prompt's file
+  attachments to the host in order (`CHAT_ATTACHMENTS_PROTOCOL_VERSION`, v129, gated by
+  `supportsChatAttachments`): picked bytes to `/attachments/`, a pasted local path through
+  `attachments.copyLocal`. It reports each written path through `onCopied`, reuses a file's `copied` path
+  instead of sending it again (a retry after a partial failure makes no `name-2.ext`), stops between files
+  and aborts the `fetch` on `signal`. A socket request can't be withdrawn, so on `signal` the
+  `copyLocal` wait ends at once while the host's copy runs on: its late answer still reports the path
+  (and a blob answer read before the abort reports too), and a retry of that file meanwhile joins the
+  running copy (keyed by workspace and file id) instead of starting another. It answers the paths or throws `AttachmentUploadError` — a host
+  refusal code, a non-JSON answer's HTTP status, an unreachable host or a failed socket request — which
+  `attachmentFailureText` words from the catalog, always naming the file — while `hostUrl` resolves a host-relative path
+  (custom face URLs, and chat image references through `chat`'s `ChatMediaContext`) against the endpoint; `supportsExtensionSettings` (v105) lets `ExtensionsSettings`
+  offer per-extension setting switches only to a host that stores `extensionSettings`;
+  `supportsKeybindings` (`KEYBINDINGS_PROTOCOL_VERSION`, v123) gates the user's keybindings both ways —
+  `shell` ignores stored overrides below it — and `updateKeybindings(map)` is the one write: it resolves
+  `false` without sending to an older host (which would reject the unknown key), else sends the whole map as
+  one `settings.update { keybindings }` and resolves `true` once accepted, the store converging on the
+  `settings.changed` broadcast (no optimistic write); a host refusal rejects (`KEYBINDINGS_INVALID`); `supportsExtensionQuery` (v130) lets the shell's extension
+  panel body show its placeholder, and its `PanelHost` refuse a query locally, against a host without
+  `extension.query`.
+  `refreshExtensionCatalog(connectionGeneration?)` is the one `extension.list` path: every welcome from a
+  host at `INSTALLED_EXTENSIONS_PROTOCOL_VERSION` (v131) or newer, every `extensions.changed` push, and each
+  mount of the Extensions page (any host from v82, as before) call it; the latest request wins and only a
+  response for the current connection generation installs the store's `extensionCatalog` (a failure
+  installs `failed`). An older host is never asked at welcome, so its traffic is unchanged. `openSpeechSocket()`
   opens the dictation side socket (`/speech?protocol=`) on the same endpoint for [[submodule-web-speech]].
   It carries binary audio and never a request. `server.welcome`'s `speech` seed and every `speech.changed`
   push install the store's `speech` status whole; `supportsSpeech` (v107) gates the same way.
@@ -233,6 +269,24 @@ The browser never scrubs or holds a vendor client: the host is the only sanitize
 
 ## Get right
 
+- **Bound admission without blocking control replies.** A transport sends at most 256 ordinary
+  unresolved requests and 32 control requests at once, below the host's 512 live replay entries. Stop,
+  terminal input/resize/close, provider login replies/cancellation, clone and speech-install
+  cancellation, and tool/dialog replies use the separate control window. They may pass queued reads
+  the transport lists explicitly — project, session and workspace snapshots, transcripts, git reads,
+  and worktree file and directory reads, the methods a refresh burst consists of. Any other unsent method forms a FIFO barrier for later work until it is
+  sent or expires; unknown methods are barriers too. In particular, cancellation must not overtake
+  clone initiation, and Stop must not overtake a follow-up or steering request that could restart work.
+  A full control window also preserves that ordering for later ordinary requests.
+  A reply or deadline releases the local slot, and its
+  receipt is sent before replacement work. The original caller deadline includes queue time: an
+  unsent request that expires is removed without execution or a receipt. Admission checks the original
+  monotonic deadline even when its timer callback is delayed. Reconnect first removes expired unsent
+  work, reconciles the remaining unresolved set, replays admitted frames under their original IDs,
+  then admits queued work within the same windows. Receipts and reconciliation themselves never need
+  an admission slot.
+  The host's retention, deduplication, and 2048 tracked-entry ceiling remain authoritative: repeatedly
+  abandoned handlers can still reach that ceiling, and admission is not a cancellation mechanism.
 - **`DEFAULT_TIMEOUT_MS` is the ceiling a host-side budget has to fit under, and nothing enforces it.**
   The server bounds network `git` at 55s precisely so its own error — naming the ref, carrying git's
   stderr — wins the race against the causeless `request "…" timed out` this side raises at 60s (issue #209;

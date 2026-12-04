@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, onTestFinished, test } from "bun:test";
+import { afterEach, beforeEach, expect, onTestFinished, spyOn, test } from "bun:test";
 import {
 	chmodSync,
 	existsSync,
@@ -6,6 +6,7 @@ import {
 	mkdtempSync,
 	readFileSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,17 +17,25 @@ import { createFauxCore, fauxAssistantMessage } from "@earendil-works/pi-ai/prov
 import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import type {
 	AppConfig,
+	OpenPrResult,
 	Project,
+	SlashCommandInfo,
+	SubagentCatalogEntry,
 	Template,
 	TemplateInfo,
 	WireModel,
 	Workspace,
+	WorkspaceArtifactsSnapshot,
 	WorkspaceCreation,
 	WorkspaceCreationRemoved,
+	WorkspaceFsChangedPayload,
+	WorkspacePathMatch,
 	WorkspaceWatchReadyResult,
 } from "@thinkrail/contracts";
 import {
 	BRANCH_STATUS_PROTOCOL_VERSION,
+	INITIAL_TERMINAL_TAB_KEY,
+	PR_COMPARE_BODY_PROTOCOL_VERSION,
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
 	WS_METHODS,
 } from "@thinkrail/contracts";
@@ -38,6 +47,8 @@ import {
 	setSessionManagerFactory,
 } from "../agent";
 import { initializeAnalytics, resetAnalyticsForTests, shutdownAnalytics } from "../analytics";
+import { reconcileArtifacts } from "../artifacts";
+import { serverExtensions } from "../extensions";
 import {
 	configureSurveySource,
 	recordAcceptedMessage,
@@ -47,9 +58,11 @@ import {
 } from "../feedback";
 import { defaultSessionDirFor, writeFixtureSession } from "../history/testFixtures";
 import { addComment, getReviewSnapshot } from "../reviews";
-import { resetConfigCache } from "../settings";
+import { getConfig, resetConfigCache, setSettingsPublisher, updateConfig } from "../settings";
+import { listTerminals } from "../terminal";
 import { todoReviewRecord } from "../todos";
-import { stopAllWatches } from "../watch";
+import { setTrashImplementationForTests } from "../trash";
+import { setWatchPublisher, stopAllWatches } from "../watch";
 import {
 	awaitWorkspaceCreation,
 	getWorkspace,
@@ -61,6 +74,7 @@ import {
 import {
 	handleRequest,
 	openReviewForClient,
+	releaseDisabledExtensionQueries,
 	requestMethodDiagnostic,
 	shouldRefreshOpenReview,
 	workspaceCreationHandoff,
@@ -147,6 +161,8 @@ beforeEach(() => {
 
 afterEach(() => {
 	stopAllWatches();
+	setWatchPublisher(null);
+	setTrashImplementationForTests(undefined);
 	resetConfigCache();
 	resetFeedbackForTests();
 	resetSurveyForTests();
@@ -161,6 +177,245 @@ afterEach(() => {
 test("every contract method has a registered handler", () => {
 	const unregistered = Object.values(WS_METHODS).filter((m) => requestMethodDiagnostic(m) !== m);
 	expect(unregistered).toEqual([]);
+});
+
+test("file mutation handlers invalidate watcher-ignored paths after success", async () => {
+	const directory = join(repo, "node_modules", "demo");
+	mkdirSync(directory, { recursive: true });
+	writeFileSync(join(directory, "source.txt"), "content");
+	writeFileSync(
+		join(dataDir, "workspaces.json"),
+		JSON.stringify([
+			{
+				id: "w1",
+				projectId: "p1",
+				name: "Default",
+				worktreePath: repo,
+				createdAt: 1,
+			},
+		]),
+	);
+	const frames: WorkspaceFsChangedPayload[] = [];
+	setWatchPublisher((payload) => frames.push(payload));
+	setTrashImplementationForTests(async (input) => {
+		if (typeof input !== "string") throw new Error("expected one path");
+		rmSync(input, { recursive: true });
+	});
+
+	expect(
+		await handleRequest(
+			"fs.copy",
+			{
+				sourceWorkspaceId: "w1",
+				sourcePath: "node_modules/demo/source.txt",
+				destinationWorkspaceId: "w1",
+				destinationDirectory: "node_modules/demo",
+			},
+			CTX,
+		),
+	).toEqual({ path: "node_modules/demo/source copy.txt" });
+	expect(
+		await handleRequest(
+			"fs.delete",
+			{ workspaceId: "w1", path: "node_modules/demo/source copy.txt" },
+			CTX,
+		),
+	).toEqual({ ok: true });
+	expect(
+		await handleRequest("fs.delete", { workspaceId: "w1", path: "node_modules/demo" }, CTX),
+	).toEqual({ ok: true });
+	expect(frames.filter((frame) => frame.paths.length > 0)).toEqual([
+		{
+			workspaceId: "w1",
+			paths: ["node_modules/demo/source copy.txt"],
+			truncated: false,
+			skillChange: "unknown",
+		},
+		{
+			workspaceId: "w1",
+			paths: ["node_modules/demo/source copy.txt"],
+			truncated: false,
+			skillChange: "unknown",
+		},
+		{ workspaceId: "w1", paths: ["node_modules/demo"], truncated: false, skillChange: "unknown" },
+	]);
+	expect(existsSync(directory)).toBe(false);
+});
+
+test("fs.reveal refuses entries outside the worktree or missing from it", async () => {
+	writeFileSync(
+		join(dataDir, "workspaces.json"),
+		JSON.stringify([{ id: "wa", projectId: "p1", name: "a", worktreePath: repo, createdAt: 1 }]),
+	);
+	await expect(
+		handleRequest("fs.reveal", { workspaceId: "wa", path: "../outside.md" }, CTX),
+	).rejects.toThrow(/escapes the worktree/);
+	await expect(
+		handleRequest("fs.reveal", { workspaceId: "wa", path: ".thinkrail/context/gone.md" }, CTX),
+	).rejects.toThrow(/Not found/);
+});
+
+test("fs.openExternally refuses entries outside the worktree or missing from it", async () => {
+	writeFileSync(
+		join(dataDir, "workspaces.json"),
+		JSON.stringify([{ id: "wa", projectId: "p1", name: "a", worktreePath: repo, createdAt: 1 }]),
+	);
+	await expect(
+		handleRequest("fs.openExternally", { workspaceId: "wa", path: "../outside.md" }, CTX),
+	).rejects.toThrow(/escapes the worktree/);
+	await expect(
+		handleRequest(
+			"fs.openExternally",
+			{ workspaceId: "wa", path: ".thinkrail/context/gone.md" },
+			CTX,
+		),
+	).rejects.toThrow(/Not found/);
+});
+
+test.skipIf(process.platform === "win32")(
+	"fs.openExternally refuses a leaf symlink that leads out of the worktree or into .git",
+	async () => {
+		writeFileSync(
+			join(dataDir, "workspaces.json"),
+			JSON.stringify([{ id: "wa", projectId: "p1", name: "a", worktreePath: repo, createdAt: 1 }]),
+		);
+		const link = join(repo, "sheet.xlsx");
+		const outside = join(dataDir, "outside.xlsx");
+		writeFileSync(outside, "outside");
+		const launches: string[] = [];
+		const editors = await import("../editors");
+		const open = spyOn(editors, "openWithDefaultApp").mockImplementation((path: string) => {
+			launches.push(path);
+		});
+		onTestFinished(() => {
+			open.mockRestore();
+			rmSync(link, { force: true });
+		});
+
+		symlinkSync(outside, link);
+		await expect(
+			handleRequest("fs.openExternally", { workspaceId: "wa", path: "sheet.xlsx" }, CTX),
+		).rejects.toThrow(/escapes the worktree/);
+
+		rmSync(link);
+		symlinkSync(join(repo, ".git", "config"), link);
+		await expect(
+			handleRequest("fs.openExternally", { workspaceId: "wa", path: "sheet.xlsx" }, CTX),
+		).rejects.toThrow(/\.git directory is not readable/);
+
+		expect(launches).toEqual([]);
+	},
+);
+
+test("user file mutations keep the artifact index honest", async () => {
+	const context = join(repo, ".thinkrail", "context");
+	mkdirSync(join(context, "mockups"), { recursive: true });
+	writeFileSync(join(context, "a.md"), "a");
+	writeFileSync(join(context, "b.md"), "b");
+	writeFileSync(join(context, "c.md"), "c");
+	writeFileSync(
+		join(dataDir, "workspaces.json"),
+		JSON.stringify([{ id: "wa", projectId: "p1", name: "a", worktreePath: repo, createdAt: 1 }]),
+	);
+	setTrashImplementationForTests(async (input) => {
+		if (typeof input !== "string") throw new Error("expected one path");
+		reconcileArtifacts("wa");
+		rmSync(input, { recursive: true });
+	});
+	const list = async () =>
+		(
+			(await handleRequest(
+				"artifacts.list",
+				{ workspaceId: "wa" },
+				CTX,
+			)) as WorkspaceArtifactsSnapshot
+		).artifacts
+			.map((artifact) => `${artifact.state} ${artifact.path}`)
+			.sort();
+	expect(await list()).toEqual([
+		"live .thinkrail/context/a.md",
+		"live .thinkrail/context/b.md",
+		"live .thinkrail/context/c.md",
+	]);
+
+	await handleRequest("fs.delete", { workspaceId: "wa", path: ".thinkrail/context/a.md" }, CTX);
+	expect(
+		await handleRequest(
+			"fs.rename",
+			{ workspaceId: "wa", path: ".thinkrail/context/b.md", name: "renamed.md" },
+			CTX,
+		),
+	).toEqual({ path: ".thinkrail/context/renamed.md" });
+	expect(
+		await handleRequest(
+			"fs.move",
+			{
+				sourceWorkspaceId: "wa",
+				sourcePath: ".thinkrail/context/c.md",
+				destinationWorkspaceId: "wa",
+				destinationDirectory: ".",
+			},
+			CTX,
+		),
+	).toEqual({ path: "c.md" });
+	expect(await list()).toEqual(["live .thinkrail/context/renamed.md"]);
+
+	rmSync(join(context, "renamed.md"));
+	expect(await list()).toEqual(["deleted .thinkrail/context/renamed.md"]);
+	await handleRequest(
+		"artifacts.restore",
+		{ workspaceId: "wa", path: ".thinkrail/context/renamed.md" },
+		CTX,
+	);
+	expect(readFileSync(join(context, "renamed.md"), "utf8")).toBe("b");
+	rmSync(join(context, "renamed.md"));
+	await list();
+	await handleRequest(
+		"artifacts.discard",
+		{ workspaceId: "wa", path: ".thinkrail/context/renamed.md" },
+		CTX,
+	);
+	expect(await list()).toEqual([]);
+});
+
+test("a paste into the artifacts folder seeds it first when it does not exist yet", async () => {
+	writeFileSync(join(repo, "notes.md"), "notes\n");
+	writeFileSync(join(repo, "todo.md"), "todo\n");
+	writeFileSync(
+		join(dataDir, "workspaces.json"),
+		JSON.stringify([{ id: "wa", projectId: "p1", name: "a", worktreePath: repo, createdAt: 1 }]),
+	);
+	expect(existsSync(join(repo, ".thinkrail"))).toBe(false);
+	expect(
+		await handleRequest(
+			"fs.copy",
+			{
+				sourceWorkspaceId: "wa",
+				sourcePath: "notes.md",
+				destinationWorkspaceId: "wa",
+				destinationDirectory: ".thinkrail/context",
+			},
+			CTX,
+		),
+	).toEqual({ path: ".thinkrail/context/notes.md" });
+	expect(readFileSync(join(repo, ".thinkrail", "context", ".gitignore"), "utf8")).toBe("*\n");
+	rmSync(join(repo, ".thinkrail"), { recursive: true });
+	expect(
+		await handleRequest(
+			"fs.move",
+			{
+				sourceWorkspaceId: "wa",
+				sourcePath: "todo.md",
+				destinationWorkspaceId: "wa",
+				destinationDirectory: ".thinkrail/context",
+			},
+			CTX,
+		),
+	).toEqual({ path: ".thinkrail/context/todo.md" });
+	expect(readFileSync(join(repo, ".thinkrail", "context", ".gitignore"), "utf8")).toBe("*\n");
+	expect(gitText(repo, "status", "--porcelain", "--untracked-files=all")).not.toContain(
+		".thinkrail",
+	);
 });
 
 test("clone handlers resolve the destination and return an opened local project", async () => {
@@ -214,6 +469,53 @@ test("starting a PR mutation reactivates a parked workspace before any network a
 	const after = rows.find((row) => row.id === workspace.id);
 	expect(after?.settledOverride).toBeUndefined();
 	expect(after?.lastActiveAt ?? 0).toBeGreaterThanOrEqual(workspace.lastActiveAt ?? 0);
+});
+
+test.each([
+	["github.com", "body"],
+	["gitlab.com", "merge_request[description]"],
+])("pr.open preserves the compare body across client versions on %s", async (forge, bodyKey) => {
+	const workspace = (await handleRequest(
+		"workspace.create",
+		{ projectId: "p1", name: "Compare work" },
+		CTX,
+	)) as Workspace;
+	const remote = join(dataDir, "origin.git");
+	const origin = `https://${forge}/acme/widgets.git`;
+	git(dataDir, "init", "--bare", remote);
+	git(repo, "remote", "add", "origin", origin);
+	git(repo, "config", `url.${remote}.pushInsteadOf`, origin);
+	git(repo, "config", "protocol.https.allow", "never");
+	const savedOffline = process.env.THINKRAIL_GH_OFFLINE;
+	process.env.THINKRAIL_GH_OFFLINE = "1";
+	onTestFinished(() => {
+		if (savedOffline === undefined) delete process.env.THINKRAIL_GH_OFFLINE;
+		else process.env.THINKRAIL_GH_OFFLINE = savedOffline;
+	});
+
+	const short = "完整描述";
+	const long = "完整描述😀".repeat(600);
+	const oldClient = { ...CTX, protocolVersion: PR_COMPARE_BODY_PROTOCOL_VERSION - 1 };
+	const newClient = { ...CTX, protocolVersion: PR_COMPARE_BODY_PROTOCOL_VERSION };
+	const input = { workspaceId: workspace.id, title: "Title" };
+	await expect(handleRequest("pr.open", { ...input, body: long }, oldClient)).rejects.toThrow(
+		/branch was pushed.*review page was not opened.*Copy or save your description before reloading/,
+	);
+	expect(gitText(remote, "rev-parse", `refs/heads/${workspace.branch}`)).toBe(
+		gitText(workspace.worktreePath, "rev-parse", "HEAD"),
+	);
+	for (const ctx of [oldClient, newClient]) {
+		const result = (await handleRequest("pr.open", { ...input, body: short }, ctx)) as OpenPrResult;
+		expect(result.action).toBe("compare");
+		expect(new URL(result.compareUrl ?? "").searchParams.get(bodyKey)).toBe(short);
+		expect(result.omittedBody).toBeUndefined();
+	}
+	for (const ctx of [newClient, CTX]) {
+		const result = (await handleRequest("pr.open", { ...input, body: long }, ctx)) as OpenPrResult;
+		expect(result.action).toBe("compare");
+		expect(new URL(result.compareUrl ?? "").searchParams.has(bodyKey)).toBe(false);
+		expect(result.omittedBody).toBe(long);
+	}
 });
 
 test("branch status reports a review-free branch, and workspace.push publishes it", async () => {
@@ -562,6 +864,59 @@ test("template reads resolve a project's current checkout and reject ambiguous l
 	}
 });
 
+test("skill and template previews read the selected base branch instead of the checkout", async () => {
+	writeFileSync(
+		join(dataDir, "projects.json"),
+		JSON.stringify([
+			{
+				id: "p1",
+				name: "repo",
+				path: repo,
+				slug: "repo",
+				lastOpened: 1,
+				trusted: true,
+				piResourceTrust: "granted",
+			},
+		]),
+	);
+	git(repo, "switch", "-c", "next");
+	mkdirSync(join(repo, ".agents", "skills", "upgrade"), { recursive: true });
+	writeFileSync(
+		join(repo, ".agents", "skills", "upgrade", "SKILL.md"),
+		"---\nname: upgrade\ndescription: Upgrade a core dependency.\n---\nBody\n",
+	);
+	mkdirSync(join(repo, ".pi", "prompts"), { recursive: true });
+	writeFileSync(join(repo, ".pi", "prompts", "kickoff.md"), "branch body");
+	git(repo, "add", "-A");
+	git(repo, "commit", "-m", "resources");
+	git(repo, "switch", "main");
+
+	const names = (commands: unknown) => (commands as SlashCommandInfo[]).map((c) => c.name);
+	expect(names(await handleRequest("skill.list", { projectId: "p1" }, CTX))).not.toContain(
+		"skill:upgrade",
+	);
+	expect(
+		names(await handleRequest("skill.list", { projectId: "p1", baseRef: "next" }, CTX)),
+	).toContain("skill:upgrade");
+	const listed = (await handleRequest(
+		"template.list",
+		{ projectId: "p1", baseRef: "next" },
+		CTX,
+	)) as { templates: TemplateInfo[] };
+	expect(listed.templates).toContainEqual(
+		expect.objectContaining({ name: "kickoff", scope: "project" }),
+	);
+	const template = (await handleRequest(
+		"template.get",
+		{ projectId: "p1", baseRef: "next", name: "kickoff" },
+		CTX,
+	)) as Template;
+	expect(template.content).toBe("branch body");
+	expect(
+		names(await handleRequest("skill.list", { projectId: "p1", baseRef: "gone" }, CTX)),
+	).not.toContain("skill:upgrade");
+});
+
 test("a background create hands the finished workspace a terminal and the held chat", async () => {
 	const cleanup = await setupDefaultModelRuntime();
 	setSessionManagerFactory((cwd) => SessionManager.inMemory(cwd, { id: "kickoff-chat" }));
@@ -674,7 +1029,9 @@ test("extension.list reflects disabledExtensions written through settings.update
 			description: expect.any(String),
 			enabled: true,
 			tools: ["visualize"],
+			hasParentExtensions: true,
 			hasChildExtensions: false,
+			kind: "builtin",
 		},
 		{
 			name: "ask-user-question",
@@ -682,16 +1039,52 @@ test("extension.list reflects disabledExtensions written through settings.update
 			description: expect.any(String),
 			enabled: true,
 			tools: ["ask_user_question"],
+			hasParentExtensions: true,
 			hasChildExtensions: false,
 			settings: [{ key: "richPreviews", default: true }],
+			kind: "builtin",
 		},
 		{
 			name: "web-access",
 			title: "Web access",
 			description: expect.any(String),
 			enabled: true,
-			tools: ["web_search", "fetch_content", "get_search_content"],
+			tools: ["web_search", "source_check", "fetch_content", "get_search_content", "web_enable"],
+			hasParentExtensions: true,
 			hasChildExtensions: true,
+			kind: "builtin",
+		},
+		{
+			name: "next-steps",
+			title: "Next-step suggestions",
+			description: expect.any(String),
+			enabled: true,
+			tools: ["suggest_next_steps"],
+			hasParentExtensions: true,
+			hasChildExtensions: false,
+			kind: "builtin",
+		},
+		{
+			name: "outputs",
+			title: "Outputs",
+			description: expect.any(String),
+			enabled: true,
+			tools: ["present_files"],
+			hasParentExtensions: true,
+			hasChildExtensions: false,
+			kind: "builtin",
+		},
+		{
+			name: "session-insights",
+			title: "Insights",
+			description: expect.any(String),
+			enabled: true,
+			tools: [],
+			hasParentExtensions: false,
+			hasChildExtensions: false,
+			apiVersion: serverExtensions().find((entry) => entry.extension.name === "session-insights")
+				?.extension.apiVersion,
+			kind: "builtin",
 		},
 	]);
 	await handleRequest(
@@ -703,13 +1096,116 @@ test("extension.list reflects disabledExtensions written through settings.update
 		{ name: "visualize", enabled: false },
 		{ name: "ask-user-question", enabled: true },
 		{ name: "web-access", enabled: false },
+		{ name: "next-steps", enabled: true },
+		{ name: "outputs", enabled: true },
+		{ name: "session-insights", enabled: true },
 	]);
 	await handleRequest("settings.update", { config: { disabledExtensions: [] } }, CTX);
 	expect(await handleRequest("extension.list", {}, CTX)).toMatchObject([
 		{ name: "visualize", enabled: true },
 		{ name: "ask-user-question", enabled: true },
 		{ name: "web-access", enabled: true },
+		{ name: "next-steps", enabled: true },
+		{ name: "outputs", enabled: true },
+		{ name: "session-insights", enabled: true },
 	]);
+});
+
+test("extension.query refuses unknown queries and a switched-off extension with their codes", async () => {
+	await expect(
+		handleRequest("extension.query", { extension: "retired", method: "rows" }, CTX),
+	).rejects.toMatchObject({ code: "UNKNOWN_EXTENSION_QUERY" });
+	await expect(
+		handleRequest("extension.query", { extension: "visualize", method: "rows" }, CTX),
+	).rejects.toMatchObject({ code: "UNKNOWN_EXTENSION_QUERY" });
+	await expect(
+		handleRequest("extension.query", { method: "rows" } as never, CTX),
+	).rejects.toMatchObject({ code: "UNKNOWN_EXTENSION_QUERY" });
+	await handleRequest("settings.update", { config: { disabledExtensions: ["visualize"] } }, CTX);
+	await expect(
+		handleRequest("extension.query", { extension: "visualize", method: "rows" }, CTX),
+	).rejects.toMatchObject({ code: "EXTENSION_DISABLED" });
+	await handleRequest("settings.update", { config: { disabledExtensions: [] } }, CTX);
+	await expect(
+		handleRequest("extension.query", { extension: "visualize", method: "rows" }, CTX),
+	).rejects.toMatchObject({ code: "UNKNOWN_EXTENSION_QUERY" });
+});
+
+test("extension.query answers session insights' sessions.list over the host's sessions, and refuses it while off", async () => {
+	writeFileSync(
+		join(dataDir, "workspaces.json"),
+		JSON.stringify([
+			{ id: "w1", projectId: "p1", name: "Default", worktreePath: repo, createdAt: 1 },
+		]),
+	);
+	const agentDir = process.env.PI_CODING_AGENT_DIR ?? join(dataDir, "pi");
+	const at = Date.parse("2026-11-01T10:00:00.000Z");
+	const fixture = writeFixtureSession(defaultSessionDirFor(agentDir, repo), {
+		cwd: repo,
+		name: "Insights fixture",
+		messages: [
+			{ role: "user", text: "List the sessions", timestamp: at },
+			{ role: "assistant", text: "Done.", timestamp: at + 60_000 },
+		],
+	});
+	const request = {
+		extension: "session-insights",
+		method: "sessions.list",
+		params: { scope: { kind: "project", projectId: "p1" } },
+	};
+	type ListAnswer = {
+		apiVersion: number;
+		state: { phase: string };
+		projects: unknown[];
+		rows: {
+			sessionId: string;
+			workspaceId: string | null;
+			workspaceState: string;
+			title: string | null;
+			live: boolean;
+		}[];
+	};
+	let answer: ListAnswer | undefined;
+	const deadline = Date.now() + 10_000;
+	while (Date.now() < deadline) {
+		answer = (await handleRequest("extension.query", request, CTX)) as ListAnswer;
+		if (answer.state.phase === "ready" && answer.rows.length > 0) break;
+		await Bun.sleep(100);
+	}
+	expect(answer?.apiVersion).toBe(
+		serverExtensions().find((entry) => entry.extension.name === "session-insights")?.extension
+			.apiVersion ?? -1,
+	);
+	expect(answer?.projects).toEqual([{ id: "p1", name: "repo", kind: "repository" }]);
+	expect(answer?.rows).toMatchObject([
+		{
+			sessionId: fixture.id,
+			workspaceId: "w1",
+			workspaceState: "open",
+			title: "Insights fixture",
+			live: false,
+		},
+	]);
+	await expect(
+		handleRequest("extension.query", { ...request, params: { scope: { kind: "nope" } } }, CTX),
+	).rejects.toThrow("Invalid sessions.list params");
+	await handleRequest(
+		"settings.update",
+		{ config: { disabledExtensions: ["session-insights"] } },
+		CTX,
+	);
+	await expect(handleRequest("extension.query", request, CTX)).rejects.toMatchObject({
+		code: "EXTENSION_DISABLED",
+	});
+	releaseDisabledExtensionQueries();
+	await handleRequest("settings.update", { config: { disabledExtensions: [] } }, CTX);
+	let rebuilt: ListAnswer | undefined;
+	while (Date.now() < deadline + 10_000) {
+		rebuilt = (await handleRequest("extension.query", request, CTX)) as ListAnswer;
+		if (rebuilt.state.phase === "ready" && rebuilt.rows.length > 0) break;
+		await Bun.sleep(100);
+	}
+	expect(rebuilt?.rows.map((row) => row.sessionId)).toEqual([fixture.id]);
 });
 
 test("disabled JetBrains quota returns hidden through its handler", async () => {
@@ -1433,6 +1929,20 @@ test.skipIf(process.platform === "win32")(
 	},
 );
 
+test("a path resolved into a Default it had to ensure gets the Default's first terminal", async () => {
+	const match = (await handleRequest(
+		"workspace.resolvePath",
+		{ path: join(repo, "README.md") },
+		CTX,
+	)) as WorkspacePathMatch;
+	expect(match).toMatchObject({ projectId: "p1", relativePath: "README.md" });
+	expect(getWorkspace(match.workspaceId)).toMatchObject({ kind: "default" });
+	expect(getWorkspace(match.workspaceId).initialTerminalPending).toBeUndefined();
+	expect(listTerminals(match.workspaceId)).toEqual([
+		{ tabKey: INITIAL_TERMINAL_TAB_KEY, title: "Terminal 1" },
+	]);
+});
+
 test("workspace mutation handlers reject the Default before any side effect", async () => {
 	const rows = (await handleRequest("workspace.list", { projectId: "p1" }, CTX)) as Workspace[];
 	const def = rows[0];
@@ -1565,5 +2075,120 @@ test("resource handlers scope every read/control to a registered workspace and a
 		else process.env.PI_CODING_AGENT_DIR = priorAgentDir;
 		if (priorOffline === undefined) delete process.env.PI_OFFLINE;
 		else process.env.PI_OFFLINE = priorOffline;
+	}
+});
+
+test("subagent.list admits only pi-resource-trusted workspace metadata and never arbitrary cwd", async () => {
+	const define = (dir: string, name: string, extra = "") => {
+		mkdirSync(dir, { recursive: true });
+		writeFileSync(
+			join(dir, `${name}.md`),
+			`---\nname: ${name}\ndescription: ${name} description\n${extra}---\nSECRET PROMPT`,
+		);
+	};
+	define(
+		join(dataDir, "pi", "agents"),
+		"personal-role",
+		"model: provider/pinned\nthinking: high\n",
+	);
+	define(join(repo, ".pi", "agents"), "project-role");
+	define(join(repo, ".agents", "agents"), "other-project-role");
+	define(join(repo, ".pi", "agents"), "scout");
+	define(join(repo, ".pi", "agents"), "personal-role");
+	writeFileSync(
+		join(dataDir, "workspaces.json"),
+		JSON.stringify([
+			{ id: "w1", projectId: "p1", name: "Default", worktreePath: repo, createdAt: 1 },
+		]),
+	);
+	const list = (params: unknown = {}) =>
+		handleRequest("subagent.list", params, CTX) as Promise<SubagentCatalogEntry[]>;
+	const personal: SubagentCatalogEntry = {
+		name: "personal-role",
+		description: "personal-role description",
+		source: "personal",
+		model: "provider/pinned",
+		thinking: "high",
+	};
+	expect(await list()).toContainEqual(personal);
+	expect((await list({ cwd: repo })).some((entry) => entry.source === "project")).toBe(false);
+	expect((await list({ workspaceId: "w1" })).some((entry) => entry.source === "project")).toBe(
+		false,
+	);
+	await handleRequest("project.setTrust", { id: "p1", trusted: true }, CTX);
+	expect((await list({ workspaceId: "w1" })).some((entry) => entry.source === "project")).toBe(
+		false,
+	);
+	await handleRequest("project.setTrust", { id: "p1", trusted: true, resources: true }, CTX);
+	const trusted = await list({ workspaceId: "w1", cwd: "/not-used" });
+	expect((await list()).some((entry) => entry.source === "project")).toBe(false);
+	expect(trusted).toContainEqual(personal);
+	expect(trusted.find((entry) => entry.name === "scout")?.source).toBe("builtin");
+	expect(
+		trusted
+			.filter((entry) => entry.source === "project")
+			.map((entry) => entry.name)
+			.sort(),
+	).toEqual(["other-project-role", "project-role"]);
+	for (const entry of trusted) {
+		expect(
+			Object.keys(entry).every((key) =>
+				["name", "description", "source", "model", "thinking"].includes(key),
+			),
+		).toBe(true);
+	}
+	expect(JSON.stringify(trusted)).not.toContain("SECRET PROMPT");
+	await handleRequest(
+		"settings.update",
+		{ config: { disabledSubagents: ["project-role", "missing", "project-role"] } },
+		CTX,
+	);
+	expect(await list({ workspaceId: "w1" })).toEqual(trusted);
+	await handleRequest("project.setTrust", { id: "p1", trusted: false }, CTX);
+	expect((await list({ workspaceId: "w1" })).some((entry) => entry.source === "project")).toBe(
+		false,
+	);
+	await expect(list({ workspaceId: "unknown" })).rejects.toThrow("Unknown workspace");
+});
+
+test("subagent.setEnabled retains unknown names and rejects malformed payloads without mutation or publication", async () => {
+	updateConfig({ disabledSubagents: ["temporarily-missing"] });
+	await handleRequest("subagent.setEnabled", { name: "unlisted-role", enabled: false }, CTX);
+	expect(getConfig().disabledSubagents).toEqual(["temporarily-missing", "unlisted-role"]);
+	const before = getConfig();
+	const stored = readFileSync(join(dataDir, "config.json"), "utf8");
+	const published: AppConfig[] = [];
+	setSettingsPublisher((config) => published.push(config));
+	try {
+		for (const params of [
+			undefined,
+			null,
+			[],
+			"scout",
+			false,
+			1,
+			{},
+			{ enabled: false },
+			{ name: "scout" },
+			{ name: "", enabled: false },
+			{ name: " \t", enabled: true },
+			{ name: null, enabled: false },
+			{ name: 1, enabled: false },
+			{ name: ["scout"], enabled: false },
+			{ name: {}, enabled: false },
+			{ name: "scout", enabled: "false" },
+			{ name: "scout", enabled: 0 },
+			{ name: "scout", enabled: null },
+			{ name: "scout", enabled: [] },
+			{ name: "scout", enabled: {} },
+			{ cwd: repo, disabledSubagents: ["scout"] },
+		]) {
+			await expect(handleRequest("subagent.setEnabled", params, CTX)).rejects.toThrow();
+		}
+		expect(getConfig()).toBe(before);
+		expect(readFileSync(join(dataDir, "config.json"), "utf8")).toBe(stored);
+		expect(published).toEqual([]);
+	} finally {
+		setSettingsPublisher(null);
 	}
 });

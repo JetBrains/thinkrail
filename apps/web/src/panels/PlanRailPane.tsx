@@ -2,6 +2,7 @@ import { useT } from "@thinkrail/locales/react";
 import { useEffect } from "react";
 import { hostSessionGlance, sessionGlance } from "../chat/planView";
 import { TodoAddRow, TodoRows } from "../chat/TodoList";
+import { useToolRegistry } from "../chat/toolRegistry";
 import { useChatTodos } from "../chat/useChatTodos";
 import { useAppStore } from "../store";
 import { getTransport } from "../transport";
@@ -20,10 +21,11 @@ export default function PlanRailPane({
 			.request("todo.list", { workspaceId, sessionId, opened: "rail" })
 			.catch(() => {});
 	}, [workspaceId, sessionId]);
+	const toolRegistry = useToolRegistry();
 	const glance = useAppStore((s) => {
 		const runtime = s.sessions[sessionId];
 		if (!runtime) return "waiting" as const;
-		return hostSessionGlance(runtime.hostState, sessionGlance(runtime));
+		return hostSessionGlance(runtime.hostState, sessionGlance(runtime, toolRegistry));
 	});
 
 	if (plan.data === null) {
@@ -48,7 +50,7 @@ export default function PlanRailPane({
 			<div className="shrink-0 border-border-muted border-b">
 				<TodoAddRow onAdd={(title) => plan.add(title, "rail")} onOpenPlan={plan.openPlan} />
 			</div>
-			<div className="min-h-0 flex-1 overflow-auto p-4">
+			<div data-focus-list="todos" className="min-h-0 flex-1 overflow-auto p-4">
 				{empty ? (
 					<p className="px-4 py-4 text-text-muted tr-text-metadata">{t("plan.rail.empty")}</p>
 				) : (

@@ -6,11 +6,12 @@ import { chatDisplayName, copyText } from "../lib";
 import { canStartProjectlessChat, startProjectlessChat } from "../panels/chatActions";
 import { enterDefaultWorkspace } from "../panels/defaultWorkspace";
 import { startChatInTab } from "../panels/openChat";
-import { openFileInTab } from "../panels/openTabs";
+import { KEYBOARD_OPEN, openFileInTab } from "../panels/openTabs";
+import { availableSettings, useSettingsCatalogContext } from "../panels/settingsCatalog";
 import { settingsNavGroups } from "../panels/settingsNav";
+import { startAboutThinkrailChat, startConfigureThinkrailChat } from "../panels/setupPrompt";
 import {
 	canSettleWorkspace,
-	goToProjectHome,
 	markWorkspaceRead,
 	markWorkspaceUnread,
 	openWorkspaceIn,
@@ -20,7 +21,6 @@ import {
 	useEditors,
 } from "../panels/workspaceActions";
 import {
-	buildWorkItems,
 	commandItems,
 	type PaletteAsk,
 	type PaletteHost,
@@ -55,15 +55,28 @@ import {
 	useAppStore,
 	workspaceName,
 } from "../store";
-import { errorText, getTransport, supportsTextSearch } from "../transport";
+import { errorText, supportsPullRequestReview, supportsTextSearch } from "../transport";
 import {
+	focusCenterGroup,
+	focusChatComposer,
+	focusProjects,
+	focusTerminal,
 	openChatHistory,
+	showFiles,
+	toggleAllPanels,
 	toggleBottomPanel,
 	toggleLeftSide,
 	toggleRightSide,
 } from "./chordActions";
+import {
+	openExtensionPanel,
+	openExtensionPanelInProject,
+	useOpenableExtensionPanels,
+} from "./extensionPanelHost";
+import { useResolvedKeybindings } from "./keybindingState";
+import { collectCenterGroups } from "./layout";
+import { readNativePageZoomBridge } from "./nativePageZoom";
 import { type HostHitTargets, openHostHit } from "./openHostHit";
-import { createPaletteBackfill } from "./paletteBackfill";
 import {
 	buildCommands,
 	buildSettingsItems,
@@ -71,27 +84,23 @@ import {
 	type PaletteCatalogDeps,
 } from "./paletteCatalog";
 import { paletteNavigator } from "./paletteNavigation";
-import { readSettingsShortcutLabel } from "./useAppShortcuts";
+import { focusAdjacentRegion } from "./regions";
+import { hasNativeShortcuts } from "./useAppShortcuts";
+import { activeTabActions, runActiveTabAction } from "./workbenchCommands";
+import { paletteWorkItems, watchWorkspaceBackfill } from "./workItemsSource";
 
 const LOCAL_SCOPES: readonly SearchScope[] = ["all", "work", "commands"];
 const HOST_SCOPES: readonly SearchScope[] = ["all", "work", "files", "specs", "commands"];
 const CHAT_SCOPES: readonly SearchScope[] = ["all", "work", "files", "commands"];
-const BACKFILL_CONCURRENCY = 4;
-
-const paletteBackfill = createPaletteBackfill({
-	listWorkspaces: (projectId) =>
-		getTransport().request("workspace.list", { projectId, includeDiffStats: false }),
-	concurrency: BACKFILL_CONCURRENCY,
-});
-
 function useWorkspaceBackfill(): void {
-	useEffect(() => paletteBackfill.watch(), []);
+	useEffect(watchWorkspaceBackfill, []);
 }
 
 const hostHitTargets: HostHitTargets = {
 	navigateToWorkspace: paletteNavigator.navigateToWorkspace,
 	loadWorkspaceRow: paletteNavigator.loadWorkspaceRow,
-	openFile: (workspaceId, path) => openFileInTab(workspaceId, path, "keep"),
+	openFile: (workspaceId, path) =>
+		openFileInTab(workspaceId, path, "keep", undefined, KEYBOARD_OPEN),
 	openSpec: (workspaceId, path, line) =>
 		useAppStore.getState().requestSpecView(workspaceId, path, line),
 	openChatLocation: (location) => useAppStore.getState().requestChatLocation(location),
@@ -112,6 +121,7 @@ export async function askTheAgent(
 
 export interface SearchPaletteOptions {
 	readonly openNewWorkspace: (projectId: string | null, initialPrompt?: string) => boolean;
+	readonly openReviewPullRequest: () => boolean;
 	readonly toggleProjectsHome: () => void;
 	readonly pickAndOpenProject: () => Promise<void>;
 	readonly enterHostPath: () => void;
@@ -155,8 +165,17 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 		() => settingsNavGroups(protocolVersion, options.hasUpdateSettings),
 		[protocolVersion, options.hasUpdateSettings],
 	);
+	const catalogContext = useSettingsCatalogContext();
+	const settingEntries = useMemo(
+		() => availableSettings(settingsGroups, catalogContext),
+		[settingsGroups, catalogContext],
+	);
 	const editors = useEditors();
-	const [nativeShortcuts] = useState(() => readSettingsShortcutLabel() !== null);
+	const [nativeShortcuts] = useState(hasNativeShortcuts);
+	const keybindings = useResolvedKeybindings();
+	const [pageZoom] = useState(readNativePageZoomBridge);
+	const [tabActions] = useState(activeTabActions);
+	const openablePanels = useOpenableExtensionPanels();
 
 	const online = useAppStore(selectHostReachable);
 	const hostSearch = useAppStore(selectHostSearchAvailable);
@@ -165,7 +184,7 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 		const names = new Map(
 			projects.map((project) => [
 				project.id,
-				isChatsContainer(project) ? t("panels.chats.title") : project.name,
+				isChatsContainer(project) ? t("search.item.noProject") : project.name,
 			]),
 		);
 		const workspaceNames = new Map<string, string>();
@@ -233,23 +252,33 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 
 	const binding = useMemo(() => {
 		const store = () => useAppStore.getState();
+		const activeLayout = activeWorkspaceId ? layoutDocumentsByWorkspace[activeWorkspaceId] : null;
 		const deps: PaletteCatalogDeps = {
 			t,
 			contextProjectId: contextRepoProject?.id ?? null,
 			canStartChat,
+			reviewAvailable: supportsPullRequestReview(protocolVersion),
 			activeWorkspace,
 			editors,
 			historyAvailable: historySessionId !== null,
 			canCreateProject: selectSupportsOnboarding({ protocolVersion }),
 			nativeShortcuts,
+			keybindings,
+			pageZoom,
 			findInFilesAvailable: supportsTextSearch(protocolVersion) && textSearchScoped,
+			changesAvailable: activeWorkspace !== null && !isChatWorkspace(activeWorkspace),
+			centerGroupCount: activeLayout ? collectCenterGroups(activeLayout.center).length : 0,
 			readAction,
 			canSettle: activeWorkspace !== null && canSettleWorkspace(protocolVersion, activeWorkspace),
 			settled,
 			settleBlocked,
 			settingsGroups,
+			settingEntries,
+			tabActions,
+			extensionPanels: openablePanels,
 			actions: {
 				newWorkspace: options.openNewWorkspace,
+				reviewPullRequest: () => void options.openReviewPullRequest(),
 				newProjectlessChat: () => void startProjectlessChat(),
 				openDefaultWorkspace: (projectId) =>
 					void enterDefaultWorkspace(projectId, paletteNavigator.beginPick()),
@@ -261,7 +290,17 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 				toggleLeft: () => toggleLeftSide(options.toggleProjectsHome),
 				toggleRight: toggleRightSide,
 				toggleBottom: toggleBottomPanel,
+				toggleAllPanels,
 				showTool: (workspaceId, tool) => store().requestToolView(workspaceId, tool),
+				openExtensionPanel,
+				openExtensionPanelInProject: (projectId, panel) =>
+					void openExtensionPanelInProject(projectId, panel),
+				showFiles,
+				focusRegion: focusAdjacentRegion,
+				focusComposer: focusChatComposer,
+				focusProjects: () => focusProjects(options.toggleProjectsHome),
+				focusTerminal,
+				focusGroup: focusCenterGroup,
 				openHistory: openChatHistory,
 				findInFiles: openFindInFiles,
 				markRead: markWorkspaceRead,
@@ -271,10 +310,15 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 				reveal: revealWorkspace,
 				copyPath: (workspace) => void copyText(workspace.worktreePath),
 				openIn: openWorkspaceIn,
-				openSettings: (section?: SettingsSection) => store().openSettings(section),
+				openSettings: (section?: SettingsSection, settingId?: string) =>
+					store().openSettings(section, settingId),
+				openShortcuts: () => store().openShortcuts(),
+				setupThinkrail: () => void startConfigureThinkrailChat(),
+				aboutThinkrail: () => void startAboutThinkrailChat(),
+				runTabAction: runActiveTabAction,
 			},
 		};
-		const workItems = buildWorkItems({
+		const workItems = paletteWorkItems({
 			t,
 			state: {
 				projects,
@@ -287,14 +331,6 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 			contextProjectId: contextProject?.id ?? null,
 			firstPrompts,
 			transcriptPreviews: hostSearch,
-			navigateToProject: (projectId) => {
-				paletteNavigator.beginPick();
-				goToProjectHome(projectId);
-			},
-			navigateToWorkspace: (workspace, sessionId) =>
-				void paletteNavigator.navigateToWorkspace(workspace, sessionId).then((opened) => {
-					if (opened) store().requestComposerFocus(workspace.id, sessionId);
-				}),
 		});
 		const rootItems: PaletteItem[] = [
 			...commandItems(t, buildCommands(deps), online),
@@ -311,6 +347,7 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 		t,
 		online,
 		settingsGroups,
+		settingEntries,
 		activeWorkspace,
 		historySessionId,
 		readAction,
@@ -318,6 +355,10 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 		settled,
 		settleBlocked,
 		nativeShortcuts,
+		keybindings,
+		pageZoom,
+		tabActions,
+		openablePanels,
 		options,
 		contextProject,
 		contextRepoProject,

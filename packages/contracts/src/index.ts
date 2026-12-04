@@ -1,3 +1,15 @@
+export type * from "./attachments";
+export {
+	attachmentImageType,
+	CHAT_ATTACHMENT_ERROR_CODES,
+	CHAT_ATTACHMENT_MAX_BYTES,
+	CHAT_ATTACHMENT_UPLOAD_HEADER,
+	CHAT_ATTACHMENT_WORKSPACE_PARAM,
+	CHAT_ATTACHMENTS_ROUTE,
+	copiedFilePaths,
+	isChatAttachmentResult,
+	withAttachedFiles,
+} from "./attachments";
 export type * from "./domain";
 export {
 	ACCEPTED_IMAGE_TYPES,
@@ -5,9 +17,13 @@ export {
 	CODE_FONT_SIZE,
 	COMPOSER_GROWTH_LIMITS,
 	clampToCodePoints,
+	compareProjectRank,
 	compareResourceHistory,
 	DEFAULT_CONFIG,
+	DEFAULT_PROJECTS_FOLDER,
+	DEFAULT_PULL_REQUEST_FILTER,
 	DEFAULT_WORKSPACE_NAME,
+	EXTENSION_ASSETS_ROUTE,
 	FIRST_PROMPT_MAX_LENGTH,
 	FONT_FALLBACKS_MAX,
 	FONT_FAMILY_NAME_MAX_LENGTH,
@@ -34,8 +50,11 @@ export {
 	isLiveResource,
 	isLocalePreference,
 	isPlanReviewResult,
+	isProjectsFolder,
+	isPullRequestFilter,
 	isQuestionPanelHeight,
 	isRetriedAttempt,
+	isReviewAutoFixRounds,
 	isSettledRemovalDays,
 	isSettleIdleDays,
 	isSkillGroupEnabled,
@@ -44,6 +63,8 @@ export {
 	isTerminalWindowsShell,
 	isThemeMode,
 	isUserFontFile,
+	isValidTemplateName,
+	isWindowsDeviceName,
 	JBCENTRAL_QUOTA_REFRESH_SECONDS,
 	LINE_WIDTH_COLUMNS,
 	MAX_HISTORY_LIMIT,
@@ -55,12 +76,15 @@ export {
 	normalizeThemePreference,
 	OTHER_AGENT_SKILL_GROUPS,
 	PLAN_REVIEW_VERDICTS,
+	PROJECTS_FOLDER_MAX_LENGTH,
 	parsePiPackageInput,
+	projectRank,
 	QUESTION_PANEL_HEIGHT_PERCENT,
 	RECENT_MODELS_LIMIT,
 	REQUEST_IMAGE_BASE64_BUDGET,
 	RESOURCE_HISTORY_MAX_PAGE_LIMIT,
 	RESOURCE_HISTORY_PAGE_LIMIT,
+	REVIEW_AUTO_FIX_ROUNDS,
 	REVIEW_READING_ORDER_LIMIT,
 	resourceHistoryCursor,
 	resourceOutcome,
@@ -84,7 +108,16 @@ export {
 	USER_FONT_EXTENSIONS,
 	USER_FONT_UPLOAD_HEADER,
 	USER_FONTS_ROUTE,
+	WORKSPACE_MOCKUP_DIR,
+	WORKSPACE_VIEW_ROUTE,
 } from "./domain";
+export type { KeybindingModifier, KeybindingOverrides } from "./keybindingChord";
+export {
+	isKeybindingChord,
+	isKeybindingOverrides,
+	isModifierKeyCode,
+	KEYBINDING_MODIFIERS,
+} from "./keybindingChord";
 export type {
 	ContentMatch,
 	FieldMatch,
@@ -109,6 +142,7 @@ export type * from "./piProtocol";
 export {
 	assistantToolCallsAreExecutable,
 	canMarkCompletionUnread,
+	isRefImage,
 	isSessionWorking,
 	isTranscriptMessageRole,
 	sameModel,
