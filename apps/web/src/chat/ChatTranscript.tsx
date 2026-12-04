@@ -59,6 +59,7 @@ import { estimateChatRowHeights } from "./rowHeightEstimates";
 import {
 	type ChatRow,
 	deriveRows,
+	liveRoundStartMs,
 	projectRows,
 	rowsHaveToolCall,
 	sessionRoundArtifacts,
@@ -377,10 +378,14 @@ const ChatTranscript = forwardRef<
 		[chronologicalRows, isStreaming, toolRegistry],
 	);
 
-	const currentStreamStatus = useMemo<StreamStatus | null>(
-		() => (isStreaming ? streamStatus(turns, currentAssistantId) : null),
-		[turns, isStreaming, currentAssistantId],
-	);
+	const currentStreamStatus = useMemo<StreamStatus | null>(() => {
+		if (!isStreaming) return null;
+		const startedAt = liveRoundStartMs(turns);
+		return {
+			...streamStatus(turns, currentAssistantId),
+			...(startedAt !== null ? { startedAt } : {}),
+		};
+		}, [turns, isStreaming, currentAssistantId]);
 
 	const latestDividerRowId = useMemo(
 		() => chronologicalRows.findLast((candidate) => candidate.kind === "divider")?.id ?? null,
