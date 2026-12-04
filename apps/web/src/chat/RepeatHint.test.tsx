@@ -97,3 +97,9 @@ test("the local precheck keeps URLs, slash commands and nudges off the wire", ()
 	expect(mayRepeat("continue")).toBe(false);
 	expect(mayRepeat("We need to review carefully PR. Check it, name the chat.")).toBe(true);
 });
+
+test("the local precheck counts words in scripts written without spaces", () => {
+	expect(mayRepeat("请仔细审查这个拉取请求，检查测试和规范文档，并报告你发现的每一个问题")).toBe(
+		true,
+	);
+});

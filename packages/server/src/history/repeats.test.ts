@@ -355,3 +355,42 @@ describe("drafts leave the rest of the prose as written", () => {
 		expect(draftsOf(list, instructionOf(list)).skillBody).toContain("\n    - in <file> too");
 	});
 });
+
+describe("scripts and paths beyond English on POSIX", () => {
+	test("a Chinese or Japanese instruction is split into words and matches", () => {
+		for (const base of [
+			"请仔细审查这个拉取请求，检查测试和规范文档，并报告你发现的每一个问题",
+			"このプルリクエストを丁寧にレビューして、テストと仕様書を確認し、見つけた問題をすべて報告してください",
+		]) {
+			const text = `${base} https://x.dev/pull/9`;
+			expect(instructionOf(text).eligible).toBe(true);
+			const sessions = Array.from({ length: 4 }, (_, at) =>
+				session(`cjk${at}`, [`${base} https://x.dev/pull/${at}`], T0 + at * DAY),
+			);
+			expect(find(text, sessions)).not.toBeNull();
+		}
+	});
+
+	test("a Windows path, drive or UNC share is one variable", () => {
+		for (const path of [
+			"packages\\shared\\lib\\codedError.ts",
+			"C:\\work\\repo9\\src\\module9\\handler9.ts",
+			"\\\\server\\share\\docs\\spec",
+		]) {
+			const text = `Read ${path} and explain what it does, then list its callers`;
+			expect(instructionOf(text).variables).toEqual([path]);
+		}
+		const text =
+			"Read packages\\shared\\lib\\codedError.ts and explain what it does, then list its callers";
+		const sessions = Array.from({ length: 4 }, (_, at) =>
+			session(
+				`win${at}`,
+				[
+					`Read packages\\app${at}\\src\\file${at}.ts and explain what it does, then list its callers`,
+				],
+				T0 + at * DAY,
+			),
+		);
+		expect(find(text, sessions)).not.toBeNull();
+	});
+});

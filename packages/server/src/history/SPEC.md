@@ -84,8 +84,10 @@ to preserve).
 - `repeats.ts` — the **repeat hint**'s detector (`history.repeat`): does a composer draft repeat an
   instruction the user already sent in other sessions? Pure functions over `sessions()`'s user entries,
   no IO, no text kept beyond the call:
-  - `instructionOf(text)` splits a prompt into its **instruction** (lower-case letter words) and its
-    **variables** (URLs, paths, file names, `#n` numbers — in order, deduped), after dropping fenced /
+  - `instructionOf(text)` splits a prompt into its **instruction** (lower-case letter words; a run in
+    a script written without spaces — Han, Hiragana, Katakana — is split with `Intl.Segmenter`, and the
+    composer's precheck counts it the same way) and its **variables** (URLs, paths and file names with
+    `/` or `\` separators, a drive or UNC prefix included, and `#n` numbers — in order, deduped), after dropping fenced /
     inline code and tagged blocks. A `/command`, or fewer than `REPEAT_MIN_WORDS` (8) instruction words,
     is ineligible — a bare URL, a path, `continue` or `try again` never fires (the corpus's most
     repeated "prompts" are exactly those). So is any text over `REPEAT_MAX_TEXT_LENGTH` (4,000 chars,

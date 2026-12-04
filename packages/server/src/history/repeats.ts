@@ -32,12 +32,14 @@ const OPEN_TAG = /<([A-Za-z][\w-]*)(?:\s[^<>\n]{0,200})?>/g;
 const CLOSE_TAG = /<\/([A-Za-z][\w-]*)>/g;
 const FILE_EXT =
 	"ts|tsx|js|jsx|mjs|cjs|json|jsonl|md|mdx|py|rs|go|java|kt|swift|rb|php|c|h|cpp|hpp|cs|css|scss|html|vue|svelte|yml|yaml|toml|txt|sh|sql|lock|log|png|jpg|jpeg|gif|svg|pdf|csv|xml";
+const SEP = String.raw`[\/\\]`;
+const SEGMENT = String.raw`[\w.@-]`;
 const VARIABLE = new RegExp(
 	[
-		"(?<url>\\b[a-z][a-z0-9+.-]*:\\/\\/[^\\s<>\"'`]+)",
-		`(?<file>(?<![\\w@/])[\\w.@-]+(?:\\/[\\w.@-]+)*\\.(?:${FILE_EXT})\\b)`,
-		"(?<path>(?<![\\w@])(?:~|\\.{1,2})?\\/[\\w.@-]+(?:\\/[\\w.@-]*)*|(?<![\\w@/])[\\w.@-]+(?:\\/[\\w.@-]+){2,}\\/?)",
-		"(?<number>#\\d+\\b)",
+		String.raw`(?<url>\b[a-z][a-z0-9+.-]*:\/\/[^\s<>"'\`]+)`,
+		String.raw`(?<file>(?<![\w@/\\])(?:[a-z]:${SEP}|\\\\)?${SEGMENT}+(?:${SEP}${SEGMENT}+)*\.(?:${FILE_EXT})\b)`,
+		String.raw`(?<path>(?<![\w@])(?:~|\.{1,2}|[a-z]:|\\)?${SEP}${SEGMENT}+(?:${SEP}${SEGMENT}*)*|(?<![\w@/\\])${SEGMENT}+(?:${SEP}${SEGMENT}+){2,}${SEP}?)`,
+		String.raw`(?<number>#\d+\b)`,
 	].join("|"),
 	"gi",
 );
@@ -161,8 +163,20 @@ function maskSpans(text: string, spans: readonly Span[]): string {
 	return out + text.slice(at);
 }
 
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+const segmenter = new Intl.Segmenter(undefined, { granularity: "word" });
+
+/** Letter words; a run in a script written without spaces (Chinese, Japanese) is split into words. */
 function wordsOf(text: string): string[] {
-	return (text.toLowerCase().match(WORD) ?? []).map((word) => word.replace(/['’-]+$/, ""));
+	const words: string[] = [];
+	for (const run of text.toLowerCase().match(WORD) ?? []) {
+		if (!UNSPACED.test(run)) {
+			words.push(run.replace(/['’-]+$/, ""));
+			continue;
+		}
+		for (const part of segmenter.segment(run)) if (part.isWordLike) words.push(part.segment);
+	}
+	return words;
 }
 
 const TOO_LONG: Instruction = { eligible: false, words: [], variables: [], kinds: [] };

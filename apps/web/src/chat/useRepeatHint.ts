@@ -43,8 +43,16 @@ export function mayRepeat(text: string): boolean {
 	const trimmed = text.trim();
 	if (!trimmed || trimmed.startsWith("/") || trimmed.length > REPEAT_MAX_TEXT_LENGTH) return false;
 	const prose = trimmed.replace(/\S*[/\\]\S*/g, " ");
-	return (prose.match(/\p{L}{2,}/gu)?.length ?? 0) >= PRECHECK_WORDS;
+	let words = 0;
+	for (const run of prose.match(/\p{L}{2,}/gu) ?? []) {
+		if (!UNSPACED.test(run)) words += 1;
+		else for (const part of segmenter.segment(run)) if (part.isWordLike) words += 1;
+	}
+	return words >= PRECHECK_WORDS;
 }
+
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+const segmenter = new Intl.Segmenter(undefined, { granularity: "word" });
 
 const shownOnce = new Set<string>();
 const dismissedBy = new Map<string, Set<string>>();
