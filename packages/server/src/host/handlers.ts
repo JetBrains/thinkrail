@@ -150,6 +150,7 @@ import { selectDirectory } from "../dialog";
 import {
 	listAvailableEditors,
 	openEditor,
+	openWithDefaultApp,
 	revealInFileManager,
 	revealItemInFileManager,
 } from "../editors";
