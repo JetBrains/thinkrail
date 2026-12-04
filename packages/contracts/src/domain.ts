@@ -1686,7 +1686,7 @@ export interface AppConfig extends ThemePreference {
 	extensionSettings: ExtensionSettingValues;
 	/** Load skills from other agents' user directories and Claude plugins in projects that do not decide for themselves. */
 	otherAgentSkills: boolean;
-	/** v139: offer to save a prompt the user keeps repeating as a skill, template or rule. */
+	/** v140: offer to save a prompt the user keeps repeating as a skill, template or rule. */
 	repeatHints: boolean;
 	/** pi package identities (`PiPackageSummary.identity`) switched off host-wide; pi has no such setting. */
 	disabledPackages: string[];
