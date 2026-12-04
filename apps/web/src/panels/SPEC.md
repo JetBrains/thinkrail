@@ -3359,6 +3359,23 @@ menu has closed, because a closing menu returns focus to its row; disabled
   silently behind a switch that reads On. A settings change never recreates the
   terminal or copies an old selection by itself. All listeners and pending work belong to the mounted
   terminal. Selection only writes the clipboard; the existing copy chords and paste handling stay as above.
+- **Terminal URLs.** `TerminalInstance` registers `terminalLinks.createTerminalLinkProvider` with xterm's
+  core link API (no addon): hovering an http(s) URL the terminal printed underlines it with a pointer
+  cursor and sets the terminal's `title` to the modifier hint, and **Cmd+click** (Apple) / **Ctrl+click**
+  (elsewhere, `hasPlatformModifier`) opens it through `window.open(…, "noopener,noreferrer")` — the desktop
+  shell sends that to the system browser. Only a primary-button click with no selection opens: a plain
+  click stays a selection click, and a Mod+drag inside one URL selects (and, with copy on select, copies)
+  without opening. OSC 8 hyperlinks get the same gate through xterm's `linkHandler` (xterm keeps them to
+  http(s)) instead of xterm's default confirm-then-open, and their hint names the real target, because the
+  visible text of such a link can differ from where it goes. The provider reads the hovered row's
+  logical line (`readLogicalLine`: up to 32 soft-wrapped rows above and 32 below it, each UTF-16 unit mapped
+  back to its cell, wide-character spacers skipped, and the empty cell xterm leaves at the end of a row when
+  a wide character wraps not read as a space), so a URL wrapped across rows is one link offered from each
+  row it covers. A URL that touches the edge of a window the row limit clipped is not offered, so a prefix of
+  a longer URL never becomes a link. `parseTerminalUrls` is pure: a URL ends at whitespace, ASCII quotes and angle brackets, CJK
+  punctuation (`、。，．：；！？`) or a full-width bracket; trailing punctuation and unbalanced closing
+  brackets are trimmed in one pass, so a long run of closers stays linear. It reads no paths, so it needs
+  nothing from the host.
 - **Korean IME replacement bridge (WebKit).** WebKit — Safari and the desktop app's WKWebView — drives
   the macOS Korean input method without `composition*` events: a syllable's first jamo lands as an
   `insertText` input, every re-composition of it (`ㄱ`→`가`→`간`) as `insertReplacementText`, the next
