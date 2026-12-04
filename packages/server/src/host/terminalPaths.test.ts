@@ -1,10 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, win32 } from "node:path";
 import { MAX_TERMINAL_PATH_CANDIDATES, MAX_TERMINAL_PATH_LENGTH } from "@thinkrail/contracts";
 import { listWorkspaceRecords } from "../workspaces";
-import { locateTerminalPaths, resolveTerminalPaths } from "./terminalPaths";
+import {
+	locateTerminalPaths,
+	reachesForeignNetworkRoot,
+	resolveTerminalPaths,
+} from "./terminalPaths";
 
 let dataDir: string;
 let root: string;
@@ -204,6 +208,25 @@ symlinkTest("a symlink is followed only while its target stays in the workspace"
 			"elsewhere/only-there.ts",
 		]),
 	).toEqual([found("file", "src/auth/login.ts"), none, none, none, none]);
+});
+
+describe("reachesForeignNetworkRoot", () => {
+	test("a UNC path printed in a Windows terminal is never resolved, unless the worktree lives on that share", () => {
+		const local = "C:\\work\\repo";
+		for (const printed of ["\\\\evil.example\\share\\x", "//evil.example/share/x"]) {
+			expect(reachesForeignNetworkRoot(win32.resolve(printed), local, win32.parse)).toBe(true);
+		}
+		expect(
+			reachesForeignNetworkRoot(win32.resolve("C:\\work\\repo\\a.ts"), local, win32.parse),
+		).toBe(false);
+		const onShare = "\\\\fs\\team\\repo";
+		expect(reachesForeignNetworkRoot("\\\\FS\\team\\repo\\a.ts", onShare, win32.parse)).toBe(false);
+		expect(reachesForeignNetworkRoot("\\\\fs\\other\\a.ts", onShare, win32.parse)).toBe(true);
+	});
+
+	test("POSIX paths have no network root", () => {
+		expect(reachesForeignNetworkRoot("//evil.example/share/x", "/work/repo")).toBe(false);
+	});
 });
 
 describe("resolveTerminalPaths", () => {

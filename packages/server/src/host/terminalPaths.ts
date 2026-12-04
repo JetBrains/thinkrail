@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve, sep } from "node:path";
+import { isAbsolute, join, type ParsedPath, parse, resolve, sep } from "node:path";
 import {
 	MAX_TERMINAL_PATH_CANDIDATES,
 	MAX_TERMINAL_PATH_LENGTH,
@@ -39,6 +39,20 @@ function expandHome(path: string, home: string): string {
 	return path;
 }
 
+function networkRoot(path: string, parsePath: (path: string) => ParsedPath): string | null {
+	const { root } = parsePath(path);
+	return /^[\\/]{2}/.test(root) ? root.toLowerCase() : null;
+}
+
+export function reachesForeignNetworkRoot(
+	path: string,
+	worktreeRoot: string,
+	parsePath: (path: string) => ParsedPath = parse,
+): boolean {
+	const unc = networkRoot(path, parsePath);
+	return unc !== null && unc !== networkRoot(worktreeRoot, parsePath);
+}
+
 export async function locateTerminalPaths(
 	scope: TerminalPathScope,
 	candidates: readonly string[],
@@ -51,7 +65,9 @@ export async function locateTerminalPaths(
 		: await scope.cwds().catch((): readonly string[] => []);
 	const bases = [...new Set([...cwds.filter((base) => isAbsolute(base)), root])];
 	const attempts = expanded.map((path) =>
-		isAbsolute(path) ? [resolve(path)] : bases.map((base) => resolve(base, path)),
+		(isAbsolute(path) ? [resolve(path)] : bases.map((base) => resolve(base, path))).filter(
+			(attempt) => !reachesForeignNetworkRoot(attempt, root),
+		),
 	);
 	const tried = [...new Set(attempts.flat())];
 	const owners = await matchWorkspacePaths(tried);

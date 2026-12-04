@@ -1092,7 +1092,10 @@ enabled/confirmed choice before entering analytics attribution.
   the caller does not hold. `locateTerminalPaths`
   expands a leading `~` / `~/` to the host's home, and only when some candidate is still relative runs the
   lazy `cwds()` probe (a failing probe leaves the root; relative answers are ignored); the bases are those
-  directories then the worktree root. Every absolute path a candidate could mean goes through `workspaces`'
+  directories then the worktree root. A path on a network root (a UNC `\\server\share` or `//server/share` on
+  a Windows host) is dropped before any filesystem call unless the worktree itself lives on that share:
+  candidates are printed text sent on a mere hover, and resolving a UNC path makes Windows contact that server
+  and authenticate as the user. Every other absolute path a candidate could mean goes through `workspaces`'
   `matchWorkspacePaths` in one batch — the same ownership rule as `workspace.resolvePath`, so realpaths,
   case folding, `.git` and the root itself are decided once for both — and a match counts only when the
   terminal's own workspace owns it: a path in another workspace, a project opened inside the worktree
