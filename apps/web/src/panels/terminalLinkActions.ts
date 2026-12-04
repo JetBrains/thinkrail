@@ -1,5 +1,5 @@
-import { TERMINAL_LINKS_PROTOCOL_VERSION, type TerminalPathTarget } from "@thinkrail/contracts";
-import { useAppStore } from "../store";
+import type { TerminalPathTarget } from "@thinkrail/contracts";
+import { supportsTerminalLinks, useAppStore } from "../store";
 import { getTransport } from "../transport";
 import { openFileAtLine, openFileInTab } from "./openTabs";
 import type { TerminalLinkTarget } from "./terminalLinks";
@@ -8,12 +8,7 @@ export function resolveTerminalPaths(
 	id: string | null,
 	candidates: string[],
 ): Promise<TerminalPathTarget[]> {
-	const { protocolVersion } = useAppStore.getState();
-	if (
-		id === null ||
-		protocolVersion === null ||
-		protocolVersion < TERMINAL_LINKS_PROTOCOL_VERSION
-	) {
+	if (id === null || !supportsTerminalLinks(useAppStore.getState().protocolVersion)) {
 		return Promise.resolve([]);
 	}
 	return getTransport()

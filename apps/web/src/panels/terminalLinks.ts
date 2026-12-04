@@ -207,6 +207,10 @@ export function createTerminalLinkProvider(options: TerminalLinkProviderOptions)
 				}),
 			).then((answered) => {
 				if (ask !== latestAsk) return;
+				if (readLogicalLine(options.buffer(), row)?.text !== line.text) {
+					callback(undefined);
+					return;
+				}
 				const links = nonOverlapping(answered.flat()).map(({ link, range, target }) =>
 					toLink(line.text.slice(link.start, link.end), range, target),
 				);

@@ -366,13 +366,15 @@ treatment.
   the folder and its ancestors, reveals the Files tool and leaves a one-shot `filesRevealRequest`, which All
   consumes into the same reveal target and which also skips the scroll restore when it is pending at mount.
   A folder row takes it once its compact chain is read, when the folder is any path that chain stands for
-  (`folderChains.folderRevealPaths`): a compact row is keyed by its deepest folder, so revealing `assets`
+  (`@thinkrail/ui/folder-chains`' `folderRevealPaths`): a compact row is keyed by its deepest folder, so revealing `assets`
   where the row reads `assets/icons` expands every folder the row stands for, not just `assets`. Every
   request — the active file's or a folder's — becomes a fresh `RevealTarget` object, so asking for the same
   path again re-reveals it even if the last one was never taken. A target the tree cannot show is dropped
-  rather than left to fire on some later load: the root listing or a loaded folder row on its way that
-  reaches no entry for it (`folderChains.listingMissesReveal` / `folderRevealMissed` — a deleted file, a
-  filtered `.git`), or a failed read of a folder on its way, clears it. It never
+  rather than left to fire on some later load: when the root listing or a loaded folder row on its way
+  reaches no entry for it (`listingMissesReveal` / `folderRevealMissed` — a deleted file, a filtered `.git`
+  or `node_modules`), that listing is read once more and the target is cleared only if the fresh listing
+  still misses it, so an entry created inside the watch debounce, or under a folder Linux gives no watcher,
+  is still shown; a failed read of a folder on its way, or of the root on that second read, clears it. It never
   touches `seenActivePath`, so the active file's own reveal is unaffected. Clicks still open
   the editor. Right-clicking a file or folder row (a touch long-press, or the Context Menu key / Shift+F10 on
   a focused row) opens its menu: for a file, **Open in tab** first (the double-click result,
@@ -3422,7 +3424,9 @@ menu has closed, because a closing menu returns focus to its row; disabled
   failed request answers "no" for that window. Only confirmed paths become links; where candidates
   overlap (a quoted path with spaces also yields the tokens inside it) the **longest confirmed one wins**.
   Each `provideLinks` call supersedes the previous one, and an earlier call whose request resolves late is
-  dropped rather than answered, because xterm lets a late reply land on the row now under the mouse.
+  dropped rather than answered, because xterm lets a late reply land on the row now under the mouse; a reply
+  whose row no longer shows the text it was asked about (a `\r` progress line, `clear`, the alternate screen)
+  answers no links, so a stale link never opens the old file.
   xterm asks only when the pointer reaches a new cell and remembers the last cell across a `mouseleave`, so a
   pointer that leaves and comes back onto exactly that cell sees no link until it moves one cell (the e2e
   helpers approach a link from its neighbouring cell for this reason). The

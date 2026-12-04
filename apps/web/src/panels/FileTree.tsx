@@ -92,23 +92,31 @@ export function FileTree({
 	const setPathsExpanded: SetPathsExpanded = (paths, next) =>
 		useAppStore.getState().setFilesTreeExpanded(workspaceId, paths, next);
 
-	useWorkspaceRead(
+	const { revealTarget, onRevealed } = focus;
+	const reloadedFor = useRef<RevealTarget | null>(null);
+	const { reload } = useWorkspaceRead(
 		workspaceId,
 		(id) => getTransport().request("fs.readDir", { workspaceId: id, path: "." }),
 		{
 			onResult: (result) => setNodes(result),
-			onFailure: () => setNodes((prev) => prev ?? []),
+			onFailure: () => {
+				setNodes((prev) => prev ?? []);
+				if (revealTarget && reloadedFor.current === revealTarget) onRevealed();
+			},
 			onSwitch: () => setNodes(null),
 		},
 	);
 
 	const loading = nodes === null;
 	useEffect(() => (loading ? holdEditorWarm() : undefined), [loading]);
-	const { onRevealed } = focus;
-	const rootMissed = nodes !== null && listingMissesReveal(nodes, focus.revealTarget?.path ?? null);
 	useEffect(() => {
-		if (rootMissed) onRevealed();
-	}, [rootMissed, onRevealed]);
+		if (nodes === null || !revealTarget || !listingMissesReveal(nodes, revealTarget.path)) return;
+		if (reloadedFor.current === revealTarget) onRevealed();
+		else {
+			reloadedFor.current = revealTarget;
+			reload();
+		}
+	}, [nodes, revealTarget, onRevealed, reload]);
 
 	if (nodes === null) return <LoadingRegion rows={8} className="px-4 py-4" />;
 	if (nodes.length === 0) return <EmptyTree workspaceId={workspaceId} />;
@@ -272,11 +280,16 @@ function FileNodeRow({
 	const ignored = (directory?.deepest ?? node).gitignored === true;
 	const revealPath = focus.revealTarget?.path ?? null;
 	const revealedFolder = directory ? folderRevealPaths(directory, revealPath) : null;
-	const missedReveal = directory ? folderRevealMissed(directory, revealPath) : false;
-	const { onRevealed } = focus;
+	const { revealTarget, onRevealed } = focus;
+	const reloadedFor = useRef<RevealTarget | null>(null);
 	useEffect(() => {
-		if (missedReveal) onRevealed();
-	}, [missedReveal, onRevealed]);
+		if (!directory || !revealTarget || !folderRevealMissed(directory, revealTarget.path)) return;
+		if (reloadedFor.current === revealTarget) onRevealed();
+		else {
+			reloadedFor.current = revealTarget;
+			reload();
+		}
+	}, [directory, revealTarget, onRevealed, reload]);
 	const revealRow =
 		revealedFolder || (!isDir && revealPath === node.path)
 			? (row: HTMLButtonElement | null) => {

@@ -291,4 +291,25 @@ describe("createTerminalLinkProvider", () => {
 		await Bun.sleep(0);
 		expect(answers).toEqual(["second"]);
 	});
+
+	test("a reply for a row whose text changed meanwhile answers no links", async () => {
+		const rows = [row("src/a.ts:3")];
+		const h = harness(rows, (candidate) => exists(candidate));
+		let release: () => void = () => {};
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		h.setResolve(async (candidates) => {
+			await gate;
+			return candidates.map((candidate) => exists(candidate));
+		});
+		const links = h.linksAt(1);
+		rows[0] = row("building 42%");
+		release();
+		expect(await links).toBeUndefined();
+		h.setResolve((candidates) => Promise.resolve(candidates.map((candidate) => exists(candidate))));
+		rows[0] = row("src/a.ts:3");
+		h.advance(5_000);
+		expect((await h.linksAt(1))?.map((link) => link.text)).toEqual(["src/a.ts:3"]);
+	});
 });

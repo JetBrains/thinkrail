@@ -259,6 +259,7 @@ unixTest("the system table finds a real child's directory before its shell's", a
 		cwd: base,
 		stdout: "ignore",
 		stderr: "ignore",
+		detached: true,
 	});
 	try {
 		const deadline = Date.now() + 5_000;
@@ -270,7 +271,7 @@ unixTest("the system table finds a real child's directory before its shell's", a
 		}
 		expect(cwds).toEqual([sub, base]);
 	} finally {
-		shell.kill();
+		process.kill(-shell.pid, "SIGKILL");
 		rmSync(base, { recursive: true, force: true });
 	}
 });

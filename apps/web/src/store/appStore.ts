@@ -1955,9 +1955,10 @@ function withPathMembership(
 	return list.filter((path) => !removed.has(path));
 }
 
-function revealChangedFilesPatch(
+function revealFilesPatch(
 	state: Pick<AppState, "layoutIntents">,
 	workspaceId: string,
+	filesMode: FilesMode,
 ): Pick<AppState, "layoutIntents" | "filesMode"> {
 	return {
 		layoutIntents: appendLayoutIntent(state.layoutIntents, {
@@ -1965,7 +1966,7 @@ function revealChangedFilesPatch(
 			workspaceId,
 			tool: "files",
 		}),
-		filesMode: "changed",
+		filesMode,
 	};
 }
 
@@ -3815,13 +3816,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 					const expanded = withPathMembership(view.expanded, [...ancestorPaths(path), path], true);
 					return expanded === view.expanded ? view : { ...view, expanded };
 				}),
-				filesMode: "all",
+				...revealFilesPatch(s, workspaceId, "all"),
 				filesRevealRequest: { workspaceId, path },
-				layoutIntents: appendLayoutIntent(s.layoutIntents, {
-					kind: "reveal-tool",
-					workspaceId,
-					tool: "files",
-				}),
 			};
 		}),
 	clearFilesRevealRequest: () => set({ filesRevealRequest: null }),
@@ -5184,7 +5180,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 			if (s.removedWorkspaceIds[workspaceId]) return {};
 			const advanced = advanceCenterNavigation(s, workspaceId);
 			return {
-				...revealChangedFilesPatch(s, workspaceId),
+				...revealFilesPatch(s, workspaceId, "changed"),
 				changesRequest: {
 					workspaceId,
 					path,
@@ -5198,7 +5194,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 			};
 		}),
 	revealChanges: (workspaceId) =>
-		set((s) => (s.removedWorkspaceIds[workspaceId] ? {} : revealChangedFilesPatch(s, workspaceId))),
+		set((s) =>
+			s.removedWorkspaceIds[workspaceId] ? {} : revealFilesPatch(s, workspaceId, "changed"),
+		),
 	clearChangesRequest: () => set({ changesRequest: null }),
 	requestChatLocation: (req) =>
 		set((state) => {

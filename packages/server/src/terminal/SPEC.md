@@ -191,8 +191,9 @@ identities. A tab's shell outlives every client that looks at it; each frontend 
   child at each level, bounded to 16 levels and to pids not yet visited. `terminalCwds(id, caller).cwds()` answers
   `[foreground cwd, shell cwd]`, deduplicated, absent entries dropped; the worktree root is the caller's last
   resort. The cwd is sampled at hover time, not when the line was printed, so output of a program that has
-  since exited resolves from the shell's directory. **Windows has no process-table lookup**: `cwds()` answers
-  nothing there, so a relative path resolves against the worktree root only.
+  since exited resolves from the shell's directory. **Windows has no process-table lookup** (no cheap,
+  argv-only cwd query for another process): `cwds()` answers nothing there, so a relative path resolves
+  against the worktree root only.
 - **The link probe never blocks the event loop.** It runs on every hover over a new row (no modifier needed)
   and the host loop also streams every agent session, so — unlike busy-close below — it is asynchronous and
   shares only the `/proc` path, pid check and pid-list parser with `shellBusy.ts`, never its synchronous
@@ -204,8 +205,7 @@ identities. A tab's shell outlives every client that looks at it; each frontend 
   (`/usr/bin:/bin:/usr/sbin:/sbin:/run/current-system/sw/bin`), spawned with only that `PATH`, and killed after
   1 s; a timed-out, missing or failed tool answers nothing, which leaves the worktree root. Measured on a
   macOS host before this rule: 70–80 ms of synchronous stall per miss for an idle shell, ~270 ms four levels
-  deep, ~390 ms six deep. Windows answers no directories (no cheap, argv-only cwd query for another
-  process), so links there resolve from the worktree root only.
+  deep, ~390 ms six deep.
 - **One probe per shell at a time, answers kept ~1 s after it settles.** The cache holds the in-flight
   promise per shell pid, so concurrent hovers share one probe; the window starts when the probe settles,
   so a slow probe is never duplicated, and a failed one answers no directories. A stale second at worst
