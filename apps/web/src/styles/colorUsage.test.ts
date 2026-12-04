@@ -204,8 +204,10 @@ describe("colour at a call site", () => {
 	});
 
 	it("uses disabled colour roles instead of component opacity", () => {
-		const bad = TS_FILES.filter((f) => rel(f) !== "panels/SettingsSwitch.tsx").flatMap((f) =>
-			[...code(f).matchAll(/\bdisabled:opacity-[\w[.-]+/g)].map((m) => `${rel(f)}: ${m[0]}`),
+		const bad = TS_FILES.flatMap((f) =>
+			[...code(f).matchAll(/\bdisabled[\w[\]=&:-]*:!?opacity-(?!100\b)[\w[.-]+/g)].map(
+				(m) => `${rel(f)}: ${m[0]}`,
+			),
 		);
 		expect(bad).toEqual([]);
 	});

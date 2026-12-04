@@ -195,7 +195,9 @@ unit-tested on a fake DOM (`settingsFakeDom.test.ts`, which also parses static m
   cancels it on Esc or leaving the group. Enter or Space applies the focused option and returns to the row;
   Esc with a pending pick cancels it and returns. `onPendingChange` reports the pending option (or `null`)
   so a row can describe it. A click — so a hint-mode press — applies at once. `useSettingsChoice` holds
-  this state and key handler apart from the markup, so tests drive it headless.
+  this state and key handler apart from the markup, so tests drive it headless. A disabled option takes the
+  disabled roles for the whole option — its hint, description and selected check inherit
+  `control-disabled-text`, a card also takes the disabled border and fill — and never paints a hover fill.
 - **`SettingsSlider`** is a native range over `SettingsRangeTrack`; it steps on ←/→ itself so the walk
   sees only the edges, and commits on key-up, pointer-up and blur.
 - **`SettingsNumberField`** is `type=text inputMode=numeric` over `useSettingsDraft`, so ↑/↓ walk instead of
