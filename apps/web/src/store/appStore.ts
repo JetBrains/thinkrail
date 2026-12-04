@@ -1891,6 +1891,7 @@ function workspaceActivationPatch(
 		| "settleIdleDays"
 		| "activeWorkspaceId"
 		| "activeWorkspaceLiveLatch"
+		| "collapsedPanelSections"
 	>,
 	workspace: Pick<Workspace, "id" | "projectId">,
 ):
@@ -1901,6 +1902,7 @@ function workspaceActivationPatch(
 			| "activeCreationId"
 			| "workspaceSelectionHistory"
 			| "activeWorkspaceLiveLatch"
+			| "collapsedPanelSections"
 	  >
 	| Record<string, never> {
 	if (refusesEntry(state, workspace.id)) return {};
@@ -1920,6 +1922,11 @@ function workspaceActivationPatch(
 		activeCreationId: null,
 		activeWorkspaceLiveLatch,
 		workspaceSelectionHistory: withWorkspaceSelected(state.workspaceSelectionHistory, workspace.id),
+		collapsedPanelSections:
+			state.workspaces[workspace.projectId]?.find((w) => w.id === workspace.id)?.kind === "chat" &&
+			state.collapsedPanelSections.chats
+				? omitKey(state.collapsedPanelSections, "chats")
+				: state.collapsedPanelSections,
 	};
 }
 
