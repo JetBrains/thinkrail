@@ -219,9 +219,9 @@ absolute paths count only with `barePaths`, for the text of a clipboard that als
 (GTK 4 file managers put paths there); copied as plain text they stay text, since whoever copies a path
 usually wants the path. The desktop's clipboard read and the web's decision to consult it use this one rule.
 
-## Repeat hint (v138)
+## Repeat hint (v139)
 
-`REPEAT_HINT_PROTOCOL_VERSION` (138) gates the repeat hint; the client shows neither the hint nor its
+`REPEAT_HINT_PROTOCOL_VERSION` (139) gates the repeat hint; the client shows neither the hint nor its
 Settings row against an older host. **`AppConfig.repeatHints`** (default `false`) switches it on.
 - **`history.repeat({ text, sessionId?, workspaceId? | projectId? })` → `{ match: RepeatMatch | null }`** —
   `null` when the setting is off or nothing repeats ([[submodule-server-history]] owns the rule);
