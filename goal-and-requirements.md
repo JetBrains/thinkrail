@@ -121,7 +121,7 @@ What ThinkRail does, at product level; the linked spec owns the detail.
 - **Insights** (session insights) — a local, on-demand breakdown of past sessions per project, in one
   tab per workspace that holds the project's views, the sessions the user opened (from the list, a
   finding, a search hit or a chat) and their comparisons, kept across reloads, landing on a project
-  overview of cards, with the count of findings to look at on its rail icon and chat links: a list with
+  overview of cards, with the count of findings to look at on its rail icon and a chat's Insights link: a list with
   pi-recorded tokens/cost, tool calls, errors, subagents and outcomes, every number with its origin, and
   per session an overview, a trace of its turns, model and tool calls on a shared timeline with redacted
   call details and a jump into the chat, each call's context and cache with a read-only diff of

@@ -46,14 +46,14 @@ const BYS: readonly SliceBy[] = ["model", "period", "project", "label", "filter"
 const LIST = 6;
 
 const VERDICT_TONE = {
-	none: "border-transparent text-text-subtle",
-	better: "border-feedback-success-muted bg-feedback-success-subtle text-feedback-success",
-	worse: "border-feedback-error-muted bg-feedback-error-subtle text-feedback-error",
-	higher: "border-feedback-info-muted bg-feedback-info-subtle text-feedback-info",
-	lower: "border-feedback-info-muted bg-feedback-info-subtle text-feedback-info",
-	same: "border-transparent bg-control-bg text-text-muted",
-	noData: "border-border-default border-dashed text-text-subtle",
-	tooFew: "border-border-default border-dashed text-text-subtle",
+	none: "text-text-subtle",
+	better: "text-text-default",
+	worse: "text-text-default",
+	higher: "text-text-default",
+	lower: "text-text-default",
+	same: "text-text-subtle",
+	noData: "text-text-subtle",
+	tooFew: "text-text-subtle",
 } as const satisfies Record<CompareVerdict, string>;
 
 const INTERVAL_TONE = {
@@ -64,17 +64,14 @@ const INTERVAL_TONE = {
 	same: { stroke: "stroke-text-subtle", fill: "fill-text-subtle" },
 } as const;
 
-/** A compared metric's verdict: B better or worse, higher or lower, or grey when not distinguishable. */
+/** A compared metric's verdict as quiet text: B better or worse, higher or lower, or grey when not distinguishable. */
 export function VerdictPill({ verdict, testId }: { verdict: CompareVerdict; testId: string }) {
 	const t = useT();
 	return (
 		<span
 			data-testid={testId}
 			data-verdict={verdict}
-			className={cn(
-				"inline-flex max-w-full rounded-full border px-8 tr-text-metadata",
-				VERDICT_TONE[verdict],
-			)}
+			className={cn("inline-flex max-w-full tr-text-metadata", VERDICT_TONE[verdict])}
 		>
 			<span className="truncate">{t(VERDICT_LABEL[verdict])}</span>
 		</span>
@@ -273,11 +270,11 @@ function OptionPicker({
 							data-key={option.key}
 						>
 							<span className="min-w-0 flex-1 truncate">{label(option)}</span>
-							<span className="ml-12 tr-text-caption text-text-subtle">
+							<span className="ml-12 tr-text-metadata text-text-subtle">
 								{t("sessionInsights.slices.n", { n: formatCount(locale, option.sessions) })}
 							</span>
 							{other ? (
-								<span className={cn("ml-4 tr-text-caption", SIDE_TONE[side === "a" ? "b" : "a"])}>
+								<span className={cn("ml-4 tr-text-metadata", SIDE_TONE[side === "a" ? "b" : "a"])}>
 									{side === "a" ? "B" : "A"}
 								</span>
 							) : null}
@@ -534,7 +531,10 @@ function SessionList({
 	return (
 		<div className="flex min-w-0 flex-col gap-2">
 			<span
-				className={cn("truncate tr-text-caption", side === "a" ? "text-series-1" : "text-series-6")}
+				className={cn(
+					"truncate tr-text-metadata",
+					side === "a" ? "text-series-1" : "text-series-6",
+				)}
 			>
 				{label}
 			</span>
@@ -564,7 +564,7 @@ function SessionList({
 				})}
 			</ul>
 			{sample.sessions.length > LIST ? (
-				<span className="tr-text-caption text-text-subtle">
+				<span className="tr-text-metadata text-text-subtle">
 					{t("sessionInsights.slices.moreSessions", { count: sample.sessions.length - LIST })}
 				</span>
 			) : null}
@@ -799,7 +799,7 @@ export function CompareView({
 								<col className="w-176" />
 							</colgroup>
 							<thead className="bg-control-bg">
-								<tr className="tr-text-caption text-text-subtle">
+								<tr className="tr-text-metadata text-text-subtle">
 									<th scope="col" className="px-12 py-4 text-left font-normal">
 										{t("sessionInsights.slices.column.metric")}
 									</th>
@@ -876,7 +876,7 @@ export function CompareView({
 													>
 														{label}
 													</button>
-													<span className="flex min-w-0 items-center gap-6 tr-text-caption text-text-subtle">
+													<span className="flex min-w-0 items-center gap-6 tr-text-metadata text-text-subtle">
 														<span className="truncate">{t(COMPARE_STAT_LABEL[metric.stat])}</span>
 														<button
 															type="button"
@@ -952,12 +952,7 @@ export function CompareView({
 								})}
 							</span>
 							{compare.confounds.map((confound) => (
-								<span
-									key={confound.kind}
-									data-testid="compare-confound"
-									data-kind={confound.kind}
-									className="text-feedback-warning"
-								>
+								<span key={confound.kind} data-testid="compare-confound" data-kind={confound.kind}>
 									{confoundText(t, locale, confound, compare.by)}
 								</span>
 							))}

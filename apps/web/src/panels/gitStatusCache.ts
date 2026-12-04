@@ -1,5 +1,5 @@
 import type { GitDiffScope, GitStatus } from "@thinkrail/contracts";
-import { useAppStore } from "../store";
+import { selectWorkspaceTick, useAppStore } from "../store";
 import { getTransport, wsErrorCode } from "../transport";
 import { scopeKey } from "./changesModel";
 
@@ -12,6 +12,7 @@ interface Entry {
 }
 
 const entries = new Map<string, Entry>();
+const pending = new Map<string, { version: string; promise: Promise<GitStatus> }>();
 let requests = 0;
 let watchingRemovals = false;
 
@@ -64,13 +65,31 @@ export async function readGitStatus(
 	targetRef: string,
 ): Promise<GitStatus> {
 	const key = cacheKey(workspaceId, scope, targetRef);
+	const state = useAppStore.getState();
+	const version = `${state.connectionGeneration}:${selectWorkspaceTick(state, workspaceId)}`;
+	const inFlight = pending.get(key);
+	if (inFlight?.version === version) return inFlight.promise;
 	const requested = ++requests;
-	try {
-		const status = await getTransport().request("git.status", { workspaceId, scope });
-		remember(key, { workspaceId, status, requested });
-		return status;
-	} catch (error) {
-		if (wsErrorCode(error) === "UNKNOWN_COMMIT") entries.delete(key);
-		throw error;
-	}
+	const promise = getTransport()
+		.request("git.status", { workspaceId, scope })
+		.then(
+			(status) => {
+				remember(key, { workspaceId, status, requested });
+				return status;
+			},
+			(error: unknown) => {
+				if (
+					wsErrorCode(error) === "UNKNOWN_COMMIT" &&
+					(entries.get(key)?.requested ?? 0) <= requested
+				) {
+					entries.delete(key);
+				}
+				throw error;
+			},
+		)
+		.finally(() => {
+			if (pending.get(key)?.promise === promise) pending.delete(key);
+		});
+	pending.set(key, { version, promise });
+	return promise;
 }

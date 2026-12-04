@@ -20,7 +20,6 @@ import type {
 	ServerExtension,
 } from "@thinkrail/extension-api/server";
 import type {
-	DayTimelineResult,
 	ErrorDetailResult,
 	EventAnchorResult,
 	EventGetResult,
@@ -395,7 +394,6 @@ describe("session-insights server descriptor", () => {
 			"event.anchor",
 			"trace.search",
 			"session.timeline",
-			"day.timeline",
 			"session.analysis",
 			"error.detail",
 			"session.subagents",
@@ -1007,12 +1005,6 @@ describe("subagents, plan and errors", () => {
 	});
 });
 
-function localDayOf(ms: number): string {
-	const date = new Date(ms);
-	const pad = (value: number) => String(value).padStart(2, "0");
-	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
 describe("timelines", () => {
 	test("session.timeline gives turn cards, lanes and counters with the host's context window", async () => {
 		const asked: string[] = [];
@@ -1054,39 +1046,6 @@ describe("timelines", () => {
 		).toBeNull();
 		await expect(Promise.resolve(timeline({ id: "priced" }))).rejects.toThrow(
 			"Invalid session.timeline params",
-		);
-	});
-
-	test("day.timeline lists a scope's sessions of one host-local day, the latest by default", async () => {
-		const fake = fakeHost("day");
-		seed(fake);
-		await ready(fake);
-		const day = query(fake.host, "day.timeline");
-		const latest = (await day({ scope: { kind: "all" } })) as DayTimelineResult;
-		const starts: Record<string, number> = {
-			priced: START,
-			bridge: START + 3_600_000,
-			gone: START - 3_600_000,
-			orphan: START - 7_200_000,
-		};
-		const days = [...new Set(Object.values(starts).map(localDayOf))].sort();
-		expect(latest.apiVersion).toBe(API_VERSION);
-		expect(latest.days).toEqual(days);
-		expect(latest.day).toBe(days.at(-1) ?? null);
-		const expected = Object.entries(starts)
-			.filter(([, start]) => localDayOf(start) === latest.day)
-			.sort(([, a], [, b]) => a - b)
-			.map(([id]) => id);
-		expect(latest.sessions.map((row) => row.sessionId)).toEqual(expected);
-		expect(latest.sessions.find((row) => row.sessionId === "priced")?.turns).toHaveLength(1);
-		const project = (await day({
-			scope: { kind: "project", projectId: "p2" },
-			day: localDayOf(START + 3_600_000),
-		})) as DayTimelineResult;
-		expect(project.sessions.map((row) => row.sessionId)).toEqual(["bridge"]);
-		expect(project.totals?.cost.origin).toBe("notRecorded");
-		await expect(Promise.resolve(day({ scope: { kind: "all" }, day: "soon" }))).rejects.toThrow(
-			"Invalid day.timeline params",
 		);
 	});
 });
@@ -1332,7 +1291,6 @@ describe("statistics", () => {
 		expect(warm).toMatchObject({
 			apiVersion: API_VERSION,
 			count: visible.length,
-			tone: "info",
 			remembered: false,
 		});
 		const reads = fake.sessionsRootReads;

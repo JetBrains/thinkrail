@@ -161,14 +161,9 @@ function QueryBar({
 					data-testid="insights-search-chip"
 					data-key={filter.key}
 					data-value={filter.value}
-					className={cn(
-						"inline-flex min-w-0 max-w-320 items-center gap-2 rounded-sm border py-0 pl-4 tr-code-text-small",
-						filter.key === "error"
-							? "border-feedback-error-muted bg-feedback-error-subtle"
-							: "border-border-default bg-control-bg",
-					)}
+					className="inline-flex min-w-0 max-w-320 items-center gap-2 rounded-sm border border-border-default bg-control-bg py-0 pl-4 tr-code-text-small"
 				>
-					<span className="shrink-0 text-primary">{`${filter.key}:`}</span>
+					<span className="shrink-0 text-text-muted">{`${filter.key}:`}</span>
 					<span className="min-w-0 truncate text-text-default">{filter.value}</span>
 					<IconButton
 						icon={RiCloseLine}
@@ -190,10 +185,7 @@ function QueryBar({
 				</span>
 			))}
 			{parsed && parsed.unknown.length > 0 ? (
-				<span
-					data-testid="insights-search-unknown"
-					className="tr-text-metadata text-feedback-warning"
-				>
+				<span data-testid="insights-search-unknown" className="tr-text-metadata text-text-muted">
 					{t("sessionInsights.search.unknown", {
 						keys: parsed.unknown.map((item) => `${item.key}:`).join(", "),
 					})}
@@ -230,7 +222,7 @@ function Hints({
 					data-key={key}
 					title={t(FILTER_LABEL[key])}
 					onClick={() => onKey(key)}
-					className="rounded-sm border border-border-default px-4 tr-code-text-small text-primary hover:bg-control-bg-hovered focus-visible:focus-ring"
+					className="rounded-sm border border-border-default px-4 tr-code-text-small text-text-muted hover:bg-control-bg-hovered focus-visible:focus-ring"
 				>
 					{`${key}:`}
 				</button>
@@ -275,7 +267,7 @@ function FacetList({
 			data-key={filter}
 			className="flex min-w-0 flex-col gap-2"
 		>
-			<legend className="pb-2 tr-text-eyebrow text-text-subtle">{title}</legend>
+			<legend className="pb-2 tr-text-metadata text-text-subtle">{title}</legend>
 			{facet.values.map((item) => {
 				const checked = hasFilter(state.parsed, filter, item.value) !== null;
 				return (
@@ -363,7 +355,7 @@ function Facets({
 				data-key="error"
 				className="flex flex-col gap-2"
 			>
-				<legend className="pb-2 tr-text-eyebrow text-text-subtle">
+				<legend className="pb-2 tr-text-metadata text-text-subtle">
 					{t("sessionInsights.search.facet.error")}
 				</legend>
 				{errors.map(([value, n]) => (

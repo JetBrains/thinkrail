@@ -14,7 +14,7 @@ import { Button, IconButton } from "@thinkrail/ui/button";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { cn } from "@thinkrail/ui/utils";
 import { type FocusEvent, type KeyboardEvent, type ReactNode, useState } from "react";
-import { isBadged, OUTCOME_LABEL, OUTCOME_TONE, sessionName } from "./copy";
+import { isBadged, OUTCOME_LABEL, sessionName } from "./copy";
 import {
 	FIGURE_X,
 	FigureBadge,
@@ -392,17 +392,10 @@ function SessionLine({
 							</span>
 							{target ? <span className="sr-only">{t("sessionInsights.openChat")}</span> : null}
 							{row.live ? (
-								<Pill testId="session-insights-live" className="border-primary-muted text-primary">
-									{t("sessionInsights.badge.live")}
-								</Pill>
+								<Pill testId="session-insights-live">{t("sessionInsights.badge.live")}</Pill>
 							) : null}
 							{row.workspaceState === "removed" ? (
-								<Pill
-									testId="session-insights-removed"
-									className="border-border-default text-text-subtle"
-								>
-									{t("sessionInsights.badge.removed")}
-								</Pill>
+								<Pill testId="session-insights-removed">{t("sessionInsights.badge.removed")}</Pill>
 							) : null}
 						</span>
 						{context ? <SecondLine>{context}</SecondLine> : null}
@@ -529,7 +522,7 @@ function SessionLine({
 				]}
 				sources={sources}
 				cell={figure(5)}
-				className={errors ? "text-feedback-error" : "text-text-subtle"}
+				className={errors ? "text-text-default" : "text-text-subtle"}
 			>
 				<FigureValue
 					text={
@@ -567,9 +560,7 @@ function SessionLine({
 			</FigureCell>
 			<td data-testid="session-insights-outcome" className="overflow-hidden px-8 py-4 align-top">
 				{row.outcome ? (
-					<Pill testId="session-insights-outcome-badge" className={OUTCOME_TONE[row.outcome]}>
-						{t(OUTCOME_LABEL[row.outcome])}
-					</Pill>
+					<Pill testId="session-insights-outcome-badge">{t(OUTCOME_LABEL[row.outcome])}</Pill>
 				) : (
 					<span className="tr-text-metadata text-text-subtle">{NONE}</span>
 				)}

@@ -3,7 +3,6 @@ import type { ScopeKind } from "./load";
 import { DEFAULT_SORT, type Sort, type SortKey } from "./rows";
 import type { SessionPick } from "./selection";
 import type { SliceChoice } from "./stats/api";
-import type { HotspotsLayout } from "./stats/HotspotsView";
 import type { SequenceView } from "./stats/SequencesView";
 import type { UsageBy, UsageMetric } from "./stats/UsageChart";
 import type { UsageTab } from "./stats/UsageTables";
@@ -20,7 +19,6 @@ export interface UsageOptions {
 
 export interface StatsViewState {
 	hotspotSort: HotspotSort;
-	hotspotLayout: HotspotsLayout;
 	usage: UsageOptions;
 	sequences: SequenceView;
 	slices: SliceChoice;
@@ -34,8 +32,6 @@ export interface SavedFilter {
 
 /** What the list keeps across remounts: the hub saves it with its own place (`PanelHost.viewState`). */
 export interface ListViewState {
-	/** Sessions shows the day view rather than the table. */
-	byDay: boolean;
 	/** The search results are shown in place of the project view. */
 	results: boolean;
 	search: string;
@@ -51,14 +47,12 @@ export interface ListViewState {
 
 export const DEFAULT_STATS_VIEW: StatsViewState = {
 	hotspotSort: "touches",
-	hotspotLayout: "list",
 	usage: { metric: null, by: "model", withOutside: true, tab: "models" },
 	sequences: "matrix",
 	slices: { by: "model", a: null, b: null },
 };
 
 export const DEFAULT_LIST_VIEW: ListViewState = {
-	byDay: false,
 	results: false,
 	search: "",
 	scope: "project",
@@ -84,7 +78,6 @@ const SORT_KEYS: Members<SortKey> = {
 };
 const DIRECTIONS: Members<Sort["direction"]> = { asc: true, desc: true };
 const HOTSPOT_SORTS: Members<HotspotSort> = { touches: true, changes: true, sessions: true };
-const LAYOUTS: Members<HotspotsLayout> = { list: true, tree: true };
 const METRICS: Members<UsageMetric> = { cost: true, tokens: true };
 const BYS: Members<UsageBy> = { model: true, project: true };
 const USAGE_TABS: Members<UsageTab> = {
@@ -185,7 +178,6 @@ function readStats(value: unknown): StatsViewState {
 	if (!isRecord(value)) return fallback;
 	return {
 		hotspotSort: member(HOTSPOT_SORTS, value.hotspotSort, fallback.hotspotSort),
-		hotspotLayout: member(LAYOUTS, value.hotspotLayout, fallback.hotspotLayout),
 		usage: readUsage(value.usage),
 		sequences: member(SEQUENCE_VIEWS, value.sequences, fallback.sequences),
 		slices: readSlices(value.slices),
@@ -198,7 +190,6 @@ export function readListViewState(value: unknown): ListViewState {
 	if (!isRecord(value)) return fallback;
 	const search = text(value.search, "");
 	return {
-		byDay: typeof value.byDay === "boolean" ? value.byDay : fallback.byDay,
 		results: value.results === true && search.trim() !== "",
 		search,
 		scope: member(SCOPES, value.scope, fallback.scope),

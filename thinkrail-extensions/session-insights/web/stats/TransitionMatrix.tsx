@@ -123,13 +123,13 @@ function CellDetail({
 						data-testid={`sequence-kpi-${kpi.key}`}
 						className="flex min-w-0 flex-col rounded-sm border border-border-muted px-8 py-4"
 					>
-						<dt className="truncate tr-text-caption text-text-subtle">{kpi.label}</dt>
+						<dt className="truncate tr-text-metadata text-text-subtle">{kpi.label}</dt>
 						<dd className="truncate tr-text-ui text-text-default tabular-nums">{kpi.value}</dd>
 					</div>
 				))}
 			</dl>
 			<div className="flex min-w-0 flex-col gap-4">
-				<span className="tr-text-caption text-text-subtle">
+				<span className="tr-text-metadata text-text-subtle">
 					{t("sessionInsights.sequences.whereNext", { source })}
 				</span>
 				<ShareBar
@@ -153,7 +153,7 @@ function CellDetail({
 				</span>
 			</div>
 			<div className="flex min-w-0 flex-col gap-2">
-				<span className="tr-text-caption text-text-subtle">
+				<span className="tr-text-metadata text-text-subtle">
 					{t("sessionInsights.sequences.whereMost")}
 				</span>
 				<ul data-testid="sequence-sessions" className="flex min-w-0 flex-col">
@@ -201,7 +201,7 @@ function CellDetail({
 			</div>
 			{cell.example && exampleSession ? (
 				<div className="flex min-w-0 flex-col gap-2">
-					<span className="truncate tr-text-caption text-text-subtle">
+					<span className="truncate tr-text-metadata text-text-subtle">
 						{t("sessionInsights.sequences.example", { session: sessionName(t, exampleSession) })}
 					</span>
 					<ol
@@ -233,7 +233,7 @@ function CellDetail({
 									) : step.missing ? (
 										<span
 											data-testid="sequence-example-no-result"
-											className="shrink-0 tr-text-caption text-text-muted"
+											className="shrink-0 tr-text-metadata text-text-muted"
 										>
 											{t("sessionInsights.trace.noResult")}
 										</span>
@@ -337,7 +337,7 @@ export function TransitionMatrix({
 							<tr>
 								<th
 									scope="col"
-									className="truncate text-left font-normal tr-text-caption text-text-subtle"
+									className="truncate text-left font-normal tr-text-metadata text-text-subtle"
 								>
 									{t("sessionInsights.sequences.corner")}
 								</th>
@@ -354,7 +354,10 @@ export function TransitionMatrix({
 										</span>
 									</th>
 								))}
-								<th scope="col" className="text-right font-normal tr-text-caption text-text-subtle">
+								<th
+									scope="col"
+									className="text-right font-normal tr-text-metadata text-text-subtle"
+								>
 									{t("sessionInsights.sequences.sum")}
 								</th>
 							</tr>
@@ -435,7 +438,7 @@ export function TransitionMatrix({
 																	: formatTokens(locale, cell.count)}
 															</span>
 														)}
-														<span className="tr-text-caption">
+														<span className="tr-text-metadata">
 															{mode === "share"
 																? formatTokens(locale, cell.count)
 																: dim

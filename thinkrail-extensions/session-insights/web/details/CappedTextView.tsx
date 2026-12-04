@@ -13,7 +13,7 @@ function Omitted({ chars, lines }: { chars: number; lines: number }) {
 	return (
 		<span
 			data-testid="capped-omitted"
-			className="my-2 flex items-center gap-4 border-border-default border-y border-dashed py-2 tr-text-caption text-text-subtle"
+			className="my-2 flex items-center gap-4 border-border-default border-y border-dashed py-2 tr-text-metadata text-text-subtle"
 		>
 			<RiScissorsCutLine aria-hidden className="size-12 shrink-0" />
 			{t("sessionInsights.details.omitted", {
@@ -75,8 +75,8 @@ export function CappedTextView({
 			)}
 		>
 			<div className="flex min-w-0 items-center gap-8 border-border-default border-b px-8 py-2">
-				<span className="tr-text-eyebrow text-text-muted">{label}</span>
-				<span className="tr-text-caption text-text-subtle tabular-nums">
+				<span className="tr-text-metadata text-text-muted">{label}</span>
+				<span className="tr-text-metadata text-text-subtle tabular-nums">
 					{t("sessionInsights.details.chars", {
 						count: value.chars,
 						n: formatCount(locale, value.chars),
@@ -92,7 +92,7 @@ export function CappedTextView({
 			</div>
 			<span
 				role="status"
-				className={copy === "failed" ? "px-8 pt-4 tr-text-caption text-feedback-error" : "sr-only"}
+				className={copy === "failed" ? "px-8 pt-4 tr-text-metadata text-feedback-error" : "sr-only"}
 			>
 				{copy === "failed"
 					? t("sessionInsights.json.copyFailed")
@@ -101,7 +101,7 @@ export function CappedTextView({
 						: null}
 			</span>
 			{cut ? (
-				<p data-testid="capped-notice" className="px-8 pt-4 tr-text-caption text-text-subtle">
+				<p data-testid="capped-notice" className="px-8 pt-4 tr-text-metadata text-text-subtle">
 					{t("sessionInsights.details.cutNotice", {
 						shown: formatCount(locale, text.length),
 						chars: formatCount(locale, value.chars),

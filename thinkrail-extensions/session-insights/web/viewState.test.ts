@@ -11,7 +11,6 @@ const PICK = {
 };
 
 const SAVED: ListViewState = {
-	byDay: true,
 	results: true,
 	search: "tool:bash",
 	scope: "all",
@@ -22,7 +21,6 @@ const SAVED: ListViewState = {
 	picks: [PICK],
 	stats: {
 		hotspotSort: "changes",
-		hotspotLayout: "tree",
 		usage: { metric: "tokens", by: "project", withOutside: false, tab: "skills" },
 		sequences: "errors",
 		slices: { by: "label", a: "good", b: "" },
@@ -37,13 +35,11 @@ describe("the list's saved view", () => {
 	test("nothing saved, or not an object, is today's view", () => {
 		for (const value of [undefined, null, 3, "insights", []])
 			expect(readListViewState(value)).toEqual(DEFAULT_LIST_VIEW);
-		expect(DEFAULT_LIST_VIEW.byDay).toBe(false);
 	});
 
 	test("a field of the wrong shape falls back alone; the others stay", () => {
 		const read = readListViewState({
 			...SAVED,
-			byDay: "yes",
 			scope: 7,
 			sort: { key: "price", direction: "asc" },
 			toggled: ["project:p2", 4],
@@ -55,7 +51,6 @@ describe("the list's saved view", () => {
 				slices: { by: "colour", a: 3, b: "x" },
 			},
 		});
-		expect(read.byDay).toBe(false);
 		expect(read.scope).toBe("project");
 		expect(read.sort).toEqual({ key: "start", direction: "asc" });
 		expect(read.toggled).toEqual(["project:p2"]);
@@ -65,7 +60,6 @@ describe("the list's saved view", () => {
 			PICK,
 			{ sessionId: "s2", title: null, firstPrompt: null, start: null, calls: null, labels: [] },
 		]);
-		expect(read.stats.hotspotLayout).toBe("tree");
 		expect(read.stats.usage).toEqual({
 			metric: null,
 			by: "project",

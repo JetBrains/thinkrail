@@ -3,6 +3,7 @@ export {
 	findBranchReviewOutcome,
 	forgetOpenBranchReview,
 	githubSlug,
+	gitlabProject,
 	providerFromRemoteUrl,
 	reviewNumber,
 	runProviderCommand,

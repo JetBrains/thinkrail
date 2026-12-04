@@ -291,7 +291,7 @@ export const TIMELINE_SESSIONS = {
 } as const;
 
 /** Local noon-side times of one fixed day, so both sessions share a host-local day in any time zone. */
-export const TIMELINE_DAY = { year: 2024, month: 10, date: 12, key: "2024-11-12" } as const;
+const TIMELINE_DAY = { year: 2024, month: 10, date: 12 } as const;
 
 function timelineAt(hour: number, seconds = 0): number {
 	return (

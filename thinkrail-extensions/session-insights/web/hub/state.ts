@@ -257,7 +257,6 @@ export function hubReducer(state: HubState, action: HubAction): HubState {
 				...routeTo(state, { kind: "project", view: "sessions" }),
 				list: {
 					...state.list,
-					byDay: false,
 					results: false,
 					label: null,
 					filter: { label: action.label, ids: [...action.ids] },

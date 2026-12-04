@@ -4,6 +4,7 @@ import { localeOf, useT } from "@thinkrail/locales/react";
 import type { ContextCall, Origin, SessionContext } from "@thinkrail/pi-session-insights/core";
 import { Button } from "@thinkrail/ui/button";
 import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
+import { Toolbar } from "@thinkrail/ui/toolbar";
 import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { cn } from "@thinkrail/ui/utils";
 import { useState } from "react";
@@ -36,7 +37,7 @@ export function CauseChips({ call }: { call: ContextCall }) {
 			<span
 				data-testid="context-cause"
 				data-cause="unexplained"
-				className="rounded-sm border border-border-default border-dashed px-4 tr-text-caption text-text-subtle"
+				className="rounded-sm border border-border-default border-dashed px-4 tr-text-metadata text-text-subtle"
 			>
 				{t("sessionInsights.context.cause.unexplained")}
 			</span>
@@ -48,14 +49,7 @@ export function CauseChips({ call }: { call: ContextCall }) {
 					key={cause}
 					data-testid="context-cause"
 					data-cause={cause}
-					className={cn(
-						"rounded-sm border px-4 tr-text-caption",
-						cause === "pause"
-							? "border-feedback-warning-muted text-feedback-warning"
-							: cause === "compaction"
-								? "border-series-7 text-series-7"
-								: "border-border-default text-text-muted",
-					)}
+					className="tr-text-metadata text-text-muted"
 				>
 					{causeText(t, cause, call.gapMs)}
 				</span>
@@ -87,7 +81,7 @@ function Waffle({ call, window }: { call: ContextCall; window: number | null }) 
 	while (squares.length < 100) squares.push({ key: `free:${squares.length}`, category: null });
 	return (
 		<div className="flex flex-col gap-4">
-			<span className="tr-text-caption text-text-subtle">
+			<span className="tr-text-metadata text-text-subtle">
 				{base === window
 					? t("sessionInsights.context.waffleWindow")
 					: t("sessionInsights.context.waffleContext")}
@@ -122,7 +116,7 @@ function Grew({ call }: { call: ContextCall }) {
 	const locale = localeOf(t);
 	if (!call.delta)
 		return (
-			<span className="tr-text-caption text-text-muted">
+			<span className="tr-text-metadata text-text-muted">
 				{t("sessionInsights.context.firstCall")}
 			</span>
 		);
@@ -133,7 +127,9 @@ function Grew({ call }: { call: ContextCall }) {
 	return (
 		<ul data-testid="context-grew" className="flex flex-col gap-2">
 			{rows.length === 0 ? (
-				<li className="tr-text-caption text-text-muted">{t("sessionInsights.context.noGrowth")}</li>
+				<li className="tr-text-metadata text-text-muted">
+					{t("sessionInsights.context.noGrowth")}
+				</li>
 			) : null}
 			{rows.map((row) => (
 				<li key={row.category} className="flex items-center gap-6 tr-text-metadata">
@@ -141,12 +137,7 @@ function Grew({ call }: { call: ContextCall }) {
 					<span className="min-w-0 flex-1 truncate text-text-muted">
 						{t(CATEGORY_LABEL[row.category])}
 					</span>
-					<span
-						className={cn(
-							"tabular-nums",
-							row.value < 0 ? "text-feedback-success" : "text-text-default",
-						)}
-					>
+					<span className="text-text-default tabular-nums">
 						{`${row.value < 0 ? "−" : "+"}≈${formatTokens(locale, Math.abs(row.value))}`}
 					</span>
 				</li>
@@ -202,7 +193,7 @@ function CallCard({
 					{t("sessionInsights.context.callTitle", { n: call.n, model: call.model ?? "—" })}
 				</span>
 				{call.turn !== null ? (
-					<span className="shrink-0 tr-text-caption text-text-subtle">
+					<span className="shrink-0 tr-text-metadata text-text-subtle">
 						{t("sessionInsights.trace.turn", { n: call.turn })}
 					</span>
 				) : null}
@@ -218,10 +209,10 @@ function CallCard({
 			{call.miss ? (
 				<div
 					data-testid="context-call-miss"
-					className="flex flex-col gap-4 rounded-md border border-feedback-error-muted p-6"
+					className="flex flex-col gap-4 rounded-md border border-border-default p-6"
 				>
-					<span className="flex items-center gap-4 tr-text-metadata text-feedback-error">
-						<RiErrorWarningLine aria-hidden className="size-14 shrink-0" />
+					<span className="flex items-center gap-4 tr-text-metadata text-text-default">
+						<RiErrorWarningLine aria-hidden className="size-14 shrink-0 text-feedback-error" />
 						{t("sessionInsights.context.missTitle")}
 						<FigureBadge origin="approximated" />
 					</span>
@@ -233,7 +224,7 @@ function CallCard({
 			<div className="flex flex-wrap items-start gap-16">
 				<Waffle call={call} window={limit?.value ?? null} />
 				<div className="flex min-w-160 flex-1 flex-col gap-4">
-					<span className="flex items-center gap-4 tr-text-caption text-text-subtle">
+					<span className="flex items-center gap-4 tr-text-metadata text-text-subtle">
 						{t("sessionInsights.context.grewTitle")}
 						<IconTooltip
 							label={
@@ -299,13 +290,13 @@ function MissesTable({
 			<span className="flex items-center gap-6 tr-text-metadata text-text-default">
 				<RiErrorWarningLine aria-hidden className="size-14 shrink-0 text-feedback-error" />
 				{t("sessionInsights.context.missesTitle")}
-				<span className="tr-text-caption text-text-subtle">
+				<span className="tr-text-metadata text-text-subtle">
 					{t("sessionInsights.context.missesHeuristic")}
 				</span>
 			</span>
 			<table data-testid="context-misses" className="w-full table-fixed tr-text-metadata">
 				<thead>
-					<tr className="text-left tr-text-caption text-text-subtle">
+					<tr className="text-left tr-text-metadata text-text-subtle">
 						<th className="w-64 py-2 font-normal">{t("sessionInsights.context.column.call")}</th>
 						<th className="w-80 py-2 font-normal">{t("sessionInsights.context.column.when")}</th>
 						<th className="w-80 py-2 text-right font-normal">
@@ -370,7 +361,7 @@ function ChartLegend() {
 	return (
 		<div
 			data-testid="context-legend"
-			className="flex flex-wrap items-center gap-x-12 gap-y-4 tr-text-caption text-text-muted"
+			className="flex flex-wrap items-center gap-x-12 gap-y-4 tr-text-metadata text-text-muted"
 		>
 			{CATEGORIES.map((category) => (
 				<Swatch key={category} className={CATEGORY_SWATCH[category]}>
@@ -468,8 +459,7 @@ export function ContextView({
 		);
 	return (
 		<div data-testid="context-view" className="flex h-full min-h-0 flex-col">
-			<div
-				role="toolbar"
+			<Toolbar
 				aria-label={t("sessionInsights.context.toolbar")}
 				className="flex shrink-0 flex-wrap items-center gap-8 border-border-default border-b px-12 py-4"
 			>
@@ -490,7 +480,7 @@ export function ContextView({
 						onClick={() => setMode("diff")}
 					/>
 				</fieldset>
-				<span className="ml-auto tr-text-caption text-text-subtle">
+				<span className="ml-auto tr-text-metadata text-text-subtle">
 					{[
 						t("sessionInsights.context.countCalls", {
 							count: data.calls.length,
@@ -506,7 +496,7 @@ export function ContextView({
 						}),
 					].join(" · ")}
 				</span>
-			</div>
+			</Toolbar>
 			{mode === "diff" && call ? (
 				<RequestDiffView
 					host={host}
@@ -630,9 +620,7 @@ export function ContextView({
 						<FigureBadge origin="approximated" />
 						{t("sessionInsights.context.estimateNote")}
 						{data.calls.some((item) => item.unpersisted) ? (
-							<span className="text-feedback-warning">
-								{t("sessionInsights.context.unpersisted")}
-							</span>
+							<span>{t("sessionInsights.context.unpersisted")}</span>
 						) : null}
 					</span>
 					<ContextChart sessionId={sessionId} data={data} selected={selected} onSelect={select} />

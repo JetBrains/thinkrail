@@ -28,14 +28,20 @@ function HeaderLink({ link }: { link: ChatHeaderLink }) {
 			data-action={link.id}
 			aria-label={badge ? name : undefined}
 			onClick={link.onOpen}
-			className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-sm text-primary tr-text-metadata underline-offset-2 hover:underline focus-visible:focus-ring"
+			className="group flex shrink-0 items-center gap-2 whitespace-nowrap rounded-sm text-primary tr-text-metadata focus-visible:focus-ring"
 		>
-			{link.label}
-			{badge ? (
-				<IconTooltip label={name} wrapTrigger>
-					<CountBadge badge={badge} testId="chat-header-link-badge" className="ml-2" />
-				</IconTooltip>
-			) : null}
+			<span className="flex items-start">
+				<span className="underline-offset-2 group-hover:underline">{link.label}</span>
+				{badge ? (
+					<IconTooltip label={name} wrapTrigger>
+						<CountBadge
+							badge={badge}
+							testId="chat-header-link-badge"
+							className="-translate-y-2 pl-2"
+						/>
+					</IconTooltip>
+				) : null}
+			</span>
 			<RiArrowRightUpLine aria-hidden className="size-14 shrink-0" />
 		</button>
 	);

@@ -22,28 +22,14 @@ export interface FigureView {
 
 export type Sources = Readonly<Record<MetricId, readonly string[]>>;
 
-const PILL = "inline-flex shrink-0 items-center rounded-full border px-4 tr-text-caption";
+const PILL = "inline-flex shrink-0 items-center tr-text-metadata text-text-subtle";
 
 export const FIGURE_X = "px-8 @max-[1152px]:px-4";
 
-const BADGE_TONE = {
-	approximated: "border-feedback-warning-muted text-feedback-warning",
-	partiallyRecorded: "border-feedback-warning-muted text-feedback-warning",
-	notRecorded: "border-border-default text-text-subtle",
-	notMeasured: "border-border-default text-text-subtle",
-} as const satisfies Record<BadgedOrigin, string>;
-
-export function Pill({
-	className,
-	testId,
-	children,
-}: {
-	className: string;
-	testId: string;
-	children: ReactNode;
-}) {
+/** A status word beside a figure or a name: quiet text, never a coloured pill. */
+export function Pill({ testId, children }: { testId: string; children: ReactNode }) {
 	return (
-		<span data-testid={testId} className={cn(PILL, className)}>
+		<span data-testid={testId} className={PILL}>
 			{children}
 		</span>
 	);
@@ -62,7 +48,7 @@ export function FigureBadge({
 			data-testid={legend ? "session-insights-legend-badge" : "session-insights-badge"}
 			data-origin={origin}
 			aria-hidden={legend ? true : undefined}
-			className={cn(PILL, BADGE_TONE[origin])}
+			className={PILL}
 		>
 			<span aria-hidden="true">{t(BADGE_TEXT[origin])}</span>
 			{legend ? null : <span className="sr-only">{t(ORIGIN_LABEL[origin])}</span>}

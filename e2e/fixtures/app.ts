@@ -239,7 +239,7 @@ export async function createWorkspaceViaDialog(page: Page): Promise<Workspace> {
 		await expect(dialog).toBeVisible({ timeout: 5_000 });
 	}).toPass({ timeout: 30_000 });
 	await page.getByTestId("create-workspace").click();
-	await expect(dialog).toBeHidden();
+	await expect(dialog).toBeHidden({ timeout: SLOW_HOST_STEP_MS });
 	await expect(page.locator('[data-testid="editor-tab"][data-kind="chat"]').first()).toBeVisible({
 		timeout: SLOW_HOST_STEP_MS,
 	});

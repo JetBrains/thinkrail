@@ -51,6 +51,18 @@ describe("assistantFileTarget", () => {
 			path: "docs/Report.md",
 			line: 7,
 		});
+		expect(assistantFileTarget("src/example.py:10:5", "/repo")).toEqual({
+			path: "src/example.py",
+			line: 10,
+		});
+		expect(assistantFileTarget("/repo/src/example.py:10:5", "/repo")).toEqual({
+			path: "src/example.py",
+			line: 10,
+		});
+		expect(assistantFileTarget("c:/repo/docs/Report.md:7:2", "C:/Repo")).toEqual({
+			path: "docs/Report.md",
+			line: 7,
+		});
 		expect(assistantFileTarget("src/report%3A10", "/repo")).toEqual({ path: "src/report:10" });
 		expect(assistantFileTarget("src/report:notes.md", "/repo")).toEqual({
 			path: "src/report:notes.md",
@@ -67,6 +79,7 @@ test("assistant URL transforms preserve anchor-shaped Windows paths and file loc
 	expect(assistantUrlTransform("C:/repo/image.png", "src", { tagName: "img" })).toBe("");
 	expect(assistantUrlTransform("C:/repo/style.css", "href", { tagName: "link" })).toBe("");
 	expect(assistantUrlTransform("README.md:10", "href", anchor)).toBe("README.md:10");
+	expect(assistantUrlTransform("README.md:10:5", "href", anchor)).toBe("README.md:10:5");
 	expect(assistantUrlTransform("README.md:10", "src", { tagName: "img" })).toBe("");
 	expect(assistantUrlTransform("javascript:alert(1)", "href", anchor)).toBe("");
 	expect(assistantUrlTransform("https://example.com/report", "href", anchor)).toBe(
@@ -81,6 +94,20 @@ test("assistant Markdown renders a repo-root file location as a workspace button
 
 	expect(html).toContain('data-testid="chat-file-link"');
 	expect(html).toContain('data-path="README.md"');
+});
+
+test("assistant Markdown treats a path:line:column citation as the file and line", () => {
+	const html = renderToStaticMarkup(
+		<AssistantMarkdown
+			text="[line](src/example.py:10:5)"
+			workspaceRoot="/repo"
+			onOpenFile={() => {}}
+		/>,
+	);
+
+	expect(html).toContain('data-testid="chat-file-link"');
+	expect(html).toContain('data-path="src/example.py"');
+	expect(html).not.toContain('data-path="src/example.py:10"');
 });
 
 test("assistant Markdown distinguishes workspace files from ordinary anchors", () => {

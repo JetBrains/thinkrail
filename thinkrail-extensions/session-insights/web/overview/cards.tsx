@@ -39,6 +39,7 @@ import {
 	formatSpan,
 	formatTokens,
 } from "../format";
+import { InfoHint } from "../InfoHint";
 import { drawActivityStrip } from "../subagents/draw";
 import { PLAN_STATUS_LABEL } from "../trace/bandCopy";
 import { useCanvasLook } from "../trace/look";
@@ -348,7 +349,7 @@ function PlanRow({
 			<span className="sr-only">{t(PLAN_STATUS_LABEL[step.status])}</span>
 			<span className="min-w-0 truncate text-text-default">{step.title}</span>
 			{failures > 0 ? (
-				<span className="shrink-0 text-feedback-error">
+				<span className="shrink-0 text-text-muted">
 					{t("sessionInsights.overview.failures", {
 						count: failures,
 						n: formatCount(locale, failures),
@@ -440,7 +441,7 @@ export function HappenedCard({ cards, sources, onOpen }: CardProps) {
 							view("plan", plan.total, exact(plan.total)),
 						]}
 						sources={sources}
-						className="tr-text-caption text-text-subtle"
+						className="tr-text-metadata text-text-subtle"
 					>
 						{t("sessionInsights.overview.plan.title", {
 							done: formatCount(locale, plan.done.value ?? 0),
@@ -593,7 +594,7 @@ export function CostCard({ cards, sources, onOpen }: CardProps) {
 	const { cost } = cards;
 	const total = valueText(locale, cost, cost.total.value ?? 0);
 	const count = (figure: Figure) => figure.value ?? 0;
-	const chips: { key: string; figure: FigureView; text: string; tone?: "warning" | "error" }[] = [];
+	const chips: { key: string; figure: FigureView; text: string }[] = [];
 	if (cost.cacheShare.value !== null)
 		chips.push({
 			key: "read",
@@ -609,7 +610,6 @@ export function CostCard({ cards, sources, onOpen }: CardProps) {
 			count: count(cost.rewrites),
 			n: formatCount(locale, count(cost.rewrites)),
 		}),
-		...(count(cost.rewrites) > 0 ? { tone: "error" as const } : {}),
 	});
 	chips.push({
 		key: "compactions",
@@ -627,7 +627,6 @@ export function CostCard({ cards, sources, onOpen }: CardProps) {
 				count: cost.highContext.value,
 				n: formatCount(locale, cost.highContext.value),
 			}),
-			...(cost.highContext.value > 0 ? { tone: "warning" as const } : {}),
 		});
 	return (
 		<Card
@@ -660,27 +659,18 @@ export function CostCard({ cards, sources, onOpen }: CardProps) {
 			<p
 				data-testid="overview-diagnosis"
 				data-kind={cost.diagnosis.kind}
-				className="tr-text-ui text-text-default"
+				className="flex items-start gap-4 tr-text-ui text-text-default"
 			>
-				{diagnosisText(t, locale, cost)}
+				<span>{diagnosisText(t, locale, cost)}</span>
+				<InfoHint testId="overview-cost-note" text={t("sessionInsights.overview.cost.note")} />
 			</p>
-			<span className="tr-text-metadata text-text-subtle">
-				{t("sessionInsights.overview.cost.note")}
-			</span>
 			<ul data-testid="overview-cost-chips" className="flex flex-wrap gap-4">
 				{chips.map((chip) => (
 					<li key={chip.key}>
 						<FigureText
 							figures={[chip.figure]}
 							sources={sources}
-							className={cn(
-								"rounded-full border px-8 py-2 tr-text-metadata",
-								chip.tone === "warning"
-									? "border-feedback-warning-muted text-feedback-warning"
-									: chip.tone === "error"
-										? "border-feedback-error-muted text-feedback-error"
-										: "border-border-default text-text-muted",
-							)}
+							className="rounded-full border border-border-default px-8 py-2 tr-text-metadata text-text-muted"
 						>
 							{chip.text}
 						</FigureText>
@@ -727,11 +717,7 @@ export function ErrorsCard({ cards, sources, onOpen }: CardProps) {
 							n: formatCount(locale, errors.failures.value ?? 0),
 						})}
 						{" · "}
-						<span
-							className={
-								(errors.recovered.value ?? 0) > 0 ? "text-feedback-success" : "text-feedback-error"
-							}
-						>
+						<span>
 							{(errors.recovered.value ?? 0) > 0
 								? t("sessionInsights.overview.errors.recoveredIn", {
 										count: errors.recovered.value ?? 0,
@@ -771,21 +757,17 @@ export function ErrorsCard({ cards, sources, onOpen }: CardProps) {
 											data-missing={attempt.missing ? "true" : undefined}
 											title={attempt.label}
 											className={cn(
-												"inline-flex items-center gap-2 rounded-sm border px-4 tr-code-text-small",
-												attempt.missing
-													? "border-border-default border-dashed text-text-muted"
-													: attempt.failed
-														? "border-feedback-error-muted text-feedback-error"
-														: "border-feedback-success-muted text-feedback-success",
+												"inline-flex items-center gap-2 rounded-sm border border-border-default px-4 tr-code-text-small",
+												attempt.missing ? "border-dashed text-text-muted" : "text-text-default",
 											)}
 										>
 											{`#${at + 1} ${attempt.name ?? ""}`}
 											{attempt.missing ? (
 												<span>{t("sessionInsights.trace.noResult")}</span>
 											) : attempt.failed ? (
-												<RiCloseLine aria-hidden className="size-12" />
+												<RiCloseLine aria-hidden className="size-12 text-feedback-error" />
 											) : (
-												<RiCheckLine aria-hidden className="size-12" />
+												<RiCheckLine aria-hidden className="size-12 text-feedback-success" />
 											)}
 										</span>
 									</span>
@@ -911,7 +893,6 @@ export function ContextCard({ cards, sources, onOpen }: CardProps) {
 								view("cacheMisses", context.misses, formatCount(locale, context.misses.value ?? 0)),
 							]}
 							sources={sources}
-							className={cn((context.misses.value ?? 0) > 0 && "text-feedback-warning")}
 						>
 							{formatCount(locale, context.misses.value ?? 0)}
 						</FigureText>
@@ -994,7 +975,7 @@ export function FilesCard({ cards, sources, onOpen }: CardProps) {
 							</>
 						) : null}
 						{totals.failed > 0 ? (
-							<span className="text-feedback-error">
+							<span>
 								{" · "}
 								{t("sessionInsights.overview.files.failed", {
 									count: totals.failed,
@@ -1028,7 +1009,7 @@ export function FilesCard({ cards, sources, onOpen }: CardProps) {
 												</span>
 											) : null}
 											{row.rework ? (
-												<span className="tr-text-caption text-feedback-error">
+												<span className="tr-text-metadata text-text-muted">
 													{t("sessionInsights.overview.files.reworkMark")}
 												</span>
 											) : null}
@@ -1116,7 +1097,7 @@ export function SubagentsCard({ cards, sources, onOpen }: CardProps) {
 						))}
 					</span>
 					{overview.failed > 0 ? (
-						<span className="tr-text-metadata text-feedback-error">
+						<span className="tr-text-metadata text-text-default">
 							{t("sessionInsights.overview.subagents.failed", {
 								count: overview.failed,
 								n: formatCount(locale, overview.failed),

@@ -246,7 +246,8 @@ post-export secret check, redaction, and the provenance of every figure it repor
   no cache after it (`SummaryCache.save(document, signal)` checks before its write and its rename, so an
   aborted save leaves the previous file), never revalidates and reports no error for the abort; the digest
   store records no build that ends after it, drops its digests and queue and answers every waiter; a
-  trace build answers `null` and keeps nothing; search cancels every job and answers `superseded`. The
+  trace build answers `null` and keeps nothing; per-session trace search answers `null` even with a
+  cached trace; cross-session search cancels every job and answers `superseded`. The
   writes take one too and reject with its reason, writing nothing more: a `JsonStore` update (labels,
   hidden findings, the remembered tallies) checks before its write and its rename, the previous document
   kept; an export
@@ -473,7 +474,7 @@ post-export secret check, redaction, and the provenance of every figure it repor
   workspace-relative with `/` separators (a Windows session keeps each file's first spelling, so `src\A.ts`
   and `C:\repo\src\a.ts` are one file) and is openable; a `..` that leaves the folder and anything else is
   outside, redacted and never opened. Every view keys files this way (the matrix, `file.detail`, the
-  digests' touches and their `node_modules` and hidden-folder rules, hotspots and the heat tree, search's
+  digests' touches and their `node_modules` and hidden-folder rules, hotspots and their folders, search's
   `file:` facet, the findings), so a session reads the same on any host. Lines come from an edit's
   `details.patch` (else its numbered `diff`) and a write's content, of the calls that succeeded (a call
   without a result touched nothing: *A call without a result never ran*). Columns are turns, or plan
@@ -522,7 +523,8 @@ post-export secret check, redaction, and the provenance of every figure it repor
   rework → write the plan upfront; a notes file changed in ≥ 3 sessions → template; ≥ 10 changes in a
   session → split the task; changed in ≥ 3 sessions → describe it in AGENTS.md; ≥ 70 % reads in ≥ 4
   sessions → describe the file upfront; rework → review the edits. The top `HOTSPOT_FILES` by the chosen
-  sort are sent with every folder of theirs summed over them (the heat tree).
+  sort are sent with every folder of theirs summed over them (for a folder view; ThinkRail's Insights
+  dropped its heat tree and draws none).
 - **Findings are fixed rules over the digests** (`FINDING_RULES`, decision 12 of the task spec for the
   first and the outlier thresholds). Skills: listed in a persisted list yet loaded in no session of the
   scope (with the entries' per-request tokens; loads inside subagent transcripts are not seen), loaded in

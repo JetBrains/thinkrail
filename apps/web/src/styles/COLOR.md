@@ -95,11 +95,12 @@ or ANSI entry as `syntax.<key>` / `ansi.<key>` (`scripts/colors.ts` maps them to
   share hues with `feedback-info` / `feedback-warning`, so a chart never encodes success or failure with a
   series; failures use `feedback-error`.
 - Call sites: `thinkrail-extensions/session-insights/web` — `trace/TraceTree.tsx` (`text-series-n` icons,
-  `bg-series-n` legend swatches), `details/JsonViewer.tsx` (JSON value types), the turn cards' badges
-  (`text-series-6`, plan steps `text-series-7`, skills `text-series-5`), subagent roles (`trace/roles.ts`
+  `bg-series-n` legend swatches), `details/JsonViewer.tsx` (JSON value types), the turn cards' badge icons
+  (subagents `text-series-6`, plan steps `text-series-7`, skills `text-series-5`; their words stay muted
+  text — Insights colours marks, never words or counts, [[module-ext-session-insights]] § Decisions), subagent roles (`trace/roles.ts`
   hashes a role onto a series for its text, icon and lane), the SVG share bars of the errors section and
   the subagent tab (`fill-series-n` beside `fill-feedback-success` / `fill-feedback-error`), and the
-  canvases of the trace, the turn strips, the timeline, the day view and the subagent waves
+  canvases of the trace, the turn strips, the timeline and the subagent waves
   (`trace/palette.ts` reads `--series-n` and `--ramp-n`). The timeline's who-blocks band reuses series by
   actor (you `primary`, model `series-3`, tool `series-4`, subagent `series-6`, background `series-2`);
   its legend names them. Plan bands use `series-7` (planning), skills `series-5` (workflow) or `series-1`.
@@ -114,8 +115,8 @@ or ANSI entry as `syntax.<key>` / `ansi.<key>` (`scripts/colors.ts` maps them to
   `feedback-error`. The statistics' usage chart stacks models by rank onto `series-3`, `-1`, `-5`, `-2`,
   `-7`, `-4` (projects onto `-1` … `-7`), the rest `series-8`, pi's subagent mirror `series-6` and other
   usage `text-subtle`, with spend outside pi's total as a dashed `series-6` outline and change markers in
-  `feedback-warning`; the hotspot list's read · edit · write bar and the heat tree reuse the files matrix's
-  roles (touch bar `series-1`, changes `text-series-2`, rework `feedback-error`); a finding's Wilson bar is
+  `feedback-warning`; the hotspot list's read · edit · write bar reuses the files matrix's
+  roles (reads `series-5`, edits `series-2`, writes `series-4`); a finding's Wilson bar is
   `feedback-error` with the rule's threshold in `feedback-warning`.
 - The statistics' action sequences colour activities by family: searches and web `series-1`, reads
   `series-5`, edits `series-2`, every shell run (tests, builds, linters, git, other) `series-4`, plans
@@ -128,8 +129,8 @@ or ANSI entry as `syntax.<key>` / `ansi.<key>` (`scripts/colors.ts` maps them to
   `feedback-error` (another failure on `feedback-error-muted`), the other states on their family's series
   and outcomes `feedback-success` / `feedback-info` / `feedback-warning` / `text-subtle` (recovered, later,
   never, ended) — outcomes, so the feedback roles are the meaning. Slice and session comparisons mark side A
-  `series-1` and side B `series-6`; verdict pills use the feedback roles (better success, worse error,
-  higher / lower info).
+  `series-1` and side B `series-6`; verdicts are plain text (distinguishable ones `text-default`, the rest
+  `text-subtle`), never a feedback-coloured pill.
 
 ## Focus ring
 

@@ -56,7 +56,12 @@ One barrel, `@thinkrail/resource-renderers` (`src/index.ts`):
   `ResourceEnvironment.compact`, and reset by an explicit `compact={false}`) drops the renderer toggles,
   Send review, the HTML notice with its viewport presets and the Markdown outline — the chrome a small
   embedded frame cannot afford; the views themselves are unchanged, and a compact preview given neither
-  `leading` nor `actions` draws no toolbar at all rather than an empty row. `reviewable={false}` skips the
+  `leading` nor `actions` draws no toolbar at all rather than an empty row. Header controls use
+  `@thinkrail/ui/toolbar` for one Tab stop and arrow/Home/End navigation, including injected actions;
+  text fields and portalled menus retain their native key handling. A host that owns ←/→ around a
+  compact preview (the questionnaire's previews and compare panes) wraps it in `ToolbarRoving` `false`
+  ([[module-ui]]), which keeps that toolbar plain, every control its own Tab stop; a context rather than
+  a prop, so the SDK's mirrored preview props stay as they are. `reviewable={false}` skips the
   host's review surfaces — no commenting, no unplaced strip — for a surface whose purpose is looking, not
   reviewing (the questionnaire's compare overlay). `htmlViewport` (carried the same way as
   `ResourceEnvironment.htmlViewport`) fixes the preview width of every HTML view and diff beneath it and
@@ -71,8 +76,9 @@ One barrel, `@thinkrail/resource-renderers` (`src/index.ts`):
   for the 2-up headings and captions, the rest ignore them;
 - **`FramedResourcePreview`** — `ResourcePreview` in a caller-sized frame with **Open in tab** (the file, or
   the comparison for a diff) and **Full screen** (a dialog with the full chrome, sharing renderer and view
-  state; an `onFullscreen` handler replaces that dialog with the caller's own), every action an explicit tab
-  stop; nothing without a host and a workspace scope. It is the one
+  state; an `onFullscreen` handler replaces that dialog with the caller's own), with actions keyboard-reachable
+  through the shared toolbar — the dialog restores `ToolbarRoving`, so its full chrome roves whatever the
+  frame's host set; nothing without a host and a workspace scope. It is the one
   framed preview of visualize's file card and the questionnaire's previews ([[module-ext-visualize]],
   [[module-ext-ask-user-question]]) — lifted from visualize when the second consumer arrived;
 - **`outputFileLabel(path)`** (`OutputFileLabel`: `{ name, type }`) and **`outputFileIcon(path)`** — how a
@@ -163,6 +169,10 @@ A host wraps renderers in `ResourceHostProvider` with one static `ResourceHost` 
   single file (never a before/after) just before the caller's `actions`, so every framed preview, compare
   pane and palette preview gets it. The host decides which files qualify and whether its own host can serve
   them (ThinkRail: HTML/XHTML, from `BROWSER_VIEW_PROTOCOL_VERSION`), and how to open them.
+- `FileActions?` (the same `{ workspaceId, path }` props) — the binary viewer's host actions, rendered before
+  its **Download a copy** link. ThinkRail renders **Open externally** (`fs.openExternally`, the host's default
+  application, in place) and the platform-named OS reveal (`fs.reveal`), each hidden from a host that predates
+  it. Both act on the host's desktop, which a remote browser does not see, so the download stays.
 Build the value once (the app does at module scope). Its functions are memo inputs: `documentComponents`
 defines its link and image components per call, so a new `bytesUrl`/`openFile` identity would remount every
 link and image in open previews and notebook cells. The reader's line-width preference

@@ -15,7 +15,7 @@ import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
 import { cn } from "@thinkrail/ui/utils";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import { Virtuoso } from "react-virtuoso";
-import { OUTCOME_LABEL, OUTCOME_TONE, sessionName } from "../copy";
+import { OUTCOME_LABEL, sessionName } from "../copy";
 import { Pill } from "../FigureCell";
 import {
 	formatCost,
@@ -76,7 +76,7 @@ function SidePill({ side }: { side: Side }) {
 		<span
 			aria-hidden
 			className={cn(
-				"inline-flex size-16 shrink-0 items-center justify-center rounded-sm border tr-text-caption",
+				"inline-flex size-16 shrink-0 items-center justify-center rounded-sm border tr-text-metadata",
 				SIDE_BORDER[side],
 				SIDE_TEXT[side],
 			)}
@@ -134,9 +134,7 @@ function SessionCard({
 					{sessionName(t, session)}
 				</h2>
 				{session.outcome ? (
-					<Pill testId="compare-card-outcome" className={OUTCOME_TONE[session.outcome]}>
-						{t(OUTCOME_LABEL[session.outcome])}
-					</Pill>
+					<Pill testId="compare-card-outcome">{t(OUTCOME_LABEL[session.outcome])}</Pill>
 				) : null}
 			</div>
 			<div className="flex min-w-0 flex-wrap items-center gap-x-12 gap-y-2 text-text-muted">
@@ -160,7 +158,7 @@ function SessionCard({
 					session.toolCalls.value === null ? null : formatCount(locale, session.toolCalls.value),
 				)}
 				{session.toolErrors.value ? (
-					<span className="text-feedback-error">
+					<span className="text-text-default">
 						{figure(
 							"compare-card-errors",
 							"toolErrors",
@@ -365,7 +363,7 @@ function StepCell({
 				{step.label}
 			</span>
 			{step.failed ? (
-				<span className="shrink-0 rounded-sm border border-feedback-error-muted px-4 tr-text-caption text-feedback-error">
+				<span className="shrink-0 tr-text-metadata text-text-muted">
 					{t("sessionInsights.compare.failed")}
 				</span>
 			) : null}
