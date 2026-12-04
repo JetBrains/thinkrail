@@ -17,7 +17,6 @@ import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import type {
 	AppConfig,
 	ExtensionCatalogEntry,
-	OpenPrResult,
 	Project,
 	ProjectGroupRemove,
 	ProjectGroupStatus,
@@ -37,7 +36,6 @@ import type {
 import {
 	BRANCH_STATUS_PROTOCOL_VERSION,
 	INITIAL_TERMINAL_TAB_KEY,
-	PR_COMPARE_BODY_PROTOCOL_VERSION,
 	PROJECT_GROUP_HOME_PROTOCOL_VERSION,
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
 	WS_METHODS,
