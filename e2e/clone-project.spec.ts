@@ -231,6 +231,40 @@ test("an invalid repository URL fails and can be corrected and retried in the sa
 	expect(gitText(destination, "rev-parse", "--is-shallow-repository").trim()).toBe("false");
 });
 
+test("the host's clone refusals are worded in the interface language", async ({
+	page,
+	baseURL,
+}) => {
+	if (!baseURL) throw new Error("The locale switch needs the isolated host URL");
+	const fixture = seedRepository(root);
+	const taken = join(fixture.parent, "taken");
+	mkdirSync(taken);
+	const wire = await E2eWire.connect(Number(new URL(baseURL).port));
+	try {
+		await wire.request("settings.update", { config: { locale: "ru" } });
+		const dialog = await openCloneDialog(page);
+		await expect(page.locator("html")).toHaveAttribute("lang", "ru");
+		await dialog.getByTestId("clone-project-parent").fill(fixture.parent);
+		await dialog.getByTestId("clone-project-url").fill("not a repository URL");
+		await dialog.getByTestId("clone-project-name").fill("taken");
+		await expect(dialog.getByTestId("clone-project-destination-error")).toHaveText(
+			`Папка назначения уже существует: ${taken}`,
+		);
+		await dialog.getByTestId("clone-project-name").fill("localized-error");
+		await expect(dialog.getByTestId("clone-project-path")).toHaveText(
+			join(fixture.parent, "localized-error"),
+		);
+		await dialog.getByTestId("clone-project-submit").click();
+		await expect(dialog.getByTestId("clone-project-error")).toHaveText(
+			"Укажите корректный URL Git-репозитория.",
+		);
+		expect(existsSync(join(fixture.parent, "localized-error"))).toBe(false);
+	} finally {
+		await wire.request("settings.update", { config: { locale: "system" } });
+		wire.close();
+	}
+});
+
 test("the parent picker and manual name wait for the host destination reply before submission", async ({
 	page,
 }) => {

@@ -1778,12 +1778,40 @@ export type WsErrorCode =
 	| "UNKNOWN_EXTENSION_QUERY"
 	| SpeechErrorCode;
 
+export type WsErrorDetail = { reason: string; params?: Record<string, string | number> };
+
+export interface WsErrorReasons {
+	PROJECT_CLONE_INVALID:
+		| "url-required"
+		| "url-invalid"
+		| "url-local-path"
+		| "url-protocol"
+		| "url-credentials"
+		| "url-path-missing"
+		| "url-file-remote"
+		| "parent-required"
+		| "parent-not-folder"
+		| "name-required"
+		| "name-invalid"
+		| "destination-exists"
+		| "depth-invalid"
+		| "operation-invalid"
+		| "operation-running";
+	PROJECT_CLONE_FAILED: "parent-create-failed" | "destination-changed";
+	NOT_GIT: "not-repository";
+}
+
+export type WsErrorDetailFor<C extends WsErrorCode> = C extends keyof WsErrorReasons
+	? WsErrorDetail & { reason: WsErrorReasons[C] }
+	: never;
+
 export interface WsResponse {
 	id: string;
 	ok: boolean;
 	result?: unknown;
 	error?: string;
 	errorCode?: WsErrorCode;
+	errorDetail?: WsErrorDetail;
 }
 
 export interface WsPush {

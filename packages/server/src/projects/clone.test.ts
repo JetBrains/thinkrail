@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Project } from "@thinkrail/contracts";
+import { errorDetailOf } from "@thinkrail/shared/codedError";
 import {
 	cancelProjectClone,
 	cloneProject,
@@ -109,10 +110,13 @@ test("rejects existing empty folders, files and symlinks without changing them",
 	writeFileSync(join(root, "file"), "keep");
 	symlinkSync(source, join(root, "link"), process.platform === "win32" ? "junction" : "dir");
 	for (const name of ["empty", "file", "link"]) {
-		await expect(cloneProject({ url, parentPath: root, name })).rejects.toThrow(
-			"Destination already exists",
-		);
-		expect(existsSync(join(root, name))).toBe(true);
+		const path = join(root, name);
+		await expect(cloneProject({ url, parentPath: root, name })).rejects.toMatchObject({
+			code: "PROJECT_CLONE_INVALID",
+			message: `Destination already exists: ${path}`,
+			detail: { reason: "destination-exists", params: { path } },
+		});
+		expect(existsSync(path)).toBe(true);
 	}
 	expect(readFileSync(join(root, "file"), "utf8")).toBe("keep");
 });
@@ -164,6 +168,33 @@ test("rejects helpers, options and credential-bearing URLs before writing", asyn
 	expect(getProjects()).toEqual([]);
 });
 
+test.each([
+	["x".repeat(8193), "url-required", "Enter a Git repository URL."],
+	["   ", "url-invalid", "Enter a valid Git repository URL."],
+	["C:repo", "url-local-path", "Use a file URL for a local repository."],
+	["ftp://host/repo", "url-protocol", "Use an HTTP(S), SSH, Git or file repository URL."],
+	[
+		"https://token@host/repo",
+		"url-credentials",
+		"Use a URL without credentials, query parameters or fragments. Configure credentials in Git on the host.",
+	],
+	["https://host/", "url-path-missing", "The URL must include a repository path."],
+	["file://remote/repo", "url-file-remote", "A file URL must refer to a local repository."],
+])(
+	"a rejected URL names its reason beside the unchanged English message (%#)",
+	async (badUrl, reason, message) => {
+		let failure: unknown;
+		try {
+			await cloneProject({ url: badUrl, parentPath: root, name: "invalid" });
+		} catch (error) {
+			failure = error;
+		}
+		expect(failure).toMatchObject({ code: "PROJECT_CLONE_INVALID", message });
+		expect(errorDetailOf(failure)).toEqual({ reason });
+		expect(existsSync(join(root, "invalid"))).toBe(false);
+	},
+);
+
 test("failed clone cleans its reservation and never registers a project", async () => {
 	await expect(
 		cloneProject({
@@ -171,7 +202,11 @@ test("failed clone cleans its reservation and never registers a project", async 
 			parentPath: root,
 			name: "failed",
 		}),
-	).rejects.toThrow("Git clone failed");
+	).rejects.toMatchObject({
+		code: "PROJECT_CLONE_FAILED",
+		message: expect.stringMatching(/^Git clone failed: /),
+		detail: undefined,
+	});
 	expect(existsSync(join(root, "failed"))).toBe(false);
 	expect(getProjects()).toEqual([]);
 });

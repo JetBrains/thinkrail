@@ -159,6 +159,9 @@ while the request is active. Cancellation is owner-scoped and idempotent, and th
 reports cancellation only after cleanup. Socket reconnect uses host request replay, not a new operation.
 Git diagnostics are redacted before truncation: user-configured URL rewrites can introduce credentials,
 and truncating first can separate a secret suffix from the URL prefix needed to recognize it.
+Every host-worded clone refusal carries its `WsErrorReasons` reason (and the embedded path as `params`)
+beside the unchanged English message, as does `openProject`'s `NOT_GIT`, so the client words it in its
+language ([[module-contracts]]); Git's own clone failure and the cleanup failure carry none.
 
 - **Public surface (barrel):** `cloneProject`, `validateCloneUrl`, `inspectCloneDestination`, `startProjectClone`, `cancelProjectClone`, `openProject`, `listProjects`, `listRecentProjects`,
   `assertOutsideChatsRoot`,
