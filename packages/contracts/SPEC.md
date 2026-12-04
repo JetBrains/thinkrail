@@ -219,6 +219,40 @@ absolute paths count only with `barePaths`, for the text of a clipboard that als
 (GTK 4 file managers put paths there); copied as plain text they stay text, since whoever copies a path
 usually wants the path. The desktop's clipboard read and the web's decision to consult it use this one rule.
 
+## Repeat hint (v141)
+
+`REPEAT_HINT_PROTOCOL_VERSION` (141) gates the repeat hint, and **`REPEAT_MAX_TEXT_LENGTH`** (4,000)
+bounds the text it looks at — longer texts are skipped unparsed by the host and never sent by the client; the client shows neither the hint nor its
+Settings row against an older host. **`AppConfig.repeatHints`** (default `false`) switches it on.
+- **`history.repeat({ text, sessionId?, workspaceId? | projectId? })` → `{ match: RepeatMatch | null }`** —
+  `null` when the setting is off or nothing repeats ([[submodule-server-history]] owns the rule);
+  `indexing: true` beside a `null` means the history index was still building, so the client retries. A
+  **`RepeatMatch`** carries `fingerprint` (an opaque hash, never text), `sessions` (other sessions),
+  `since` (ms), `pick` (**`RepeatPick`**: `skill` | `template` | `rule`), `variables` (the draft's
+  variable parts, in order — the saved command's arguments) and **`RepeatDrafts`** (`name`,
+  `description`, `skillBody`, `templateBody` — `null` when the text already holds pi argument syntax —,
+  `argumentHint`, `rule`).
+- **`authoring.targets({ workspaceId? })` → `AuthoringTargets`** — absolute skill roots
+  (`personal`, `project?`), template dirs (`global`, `project?`) and rule files (**`RuleTarget`**: `path`,
+  `exists`, `tail` — the last lines, for the append preview; `path` is the context file pi actually
+  loads from that directory, an `AGENTS.override.md` included — [[submodule-server-authoring]]).
+  `project` entries come only with the `workspaceId` of a project worktree (a chat without a project has
+  none: its folder is private and trashed with it): a project-scope save writes into that worktree,
+  so the New workspace dialog (a `projectId`, no worktree yet) offers personal targets only.
+- **`skill.create({ workspaceId?, sessionId?, scope, name, content })` → `{ path, reload }`** and
+  **`rule.append({ workspaceId?, sessionId?, scope, text })` → `{ path, reload }`**, with
+  **`AuthoringScope`** = `personal` | `project` and `reload` = `reloaded` | `deferred` | `none` |
+  `unavailable` (the chat's resource reload; `none` without a `sessionId` or when it failed;
+  `unavailable` when it reloaded but the saved command does not run the saved file there — a
+  same-named skill or template wins, or the project's resources are untrusted). **`isValidSkillName`** is pi's skill-name rule,
+  shared so the editor checks what the host enforces. `template.save` gains the same optional
+  `sessionId`, and its `Template` result then carries the same `reload`; its optional `create` refuses
+  an existing template of that scope and name with **`TEMPLATE_EXISTS`** (an existing skill is always
+  **`SKILL_EXISTS`**).
+- **`repeatHint.report({ action, fingerprint? })` → `Ack`** — **`RepeatHintAction`** = `shown` | `skill` |
+  `template` | `rule` | `dismissed` | `never`; `never` (with the fingerprint) is remembered host-side,
+  every action is one allow-listed analytics event ([[submodule-server-analytics]]).
+
 ## Contents
 
 - **piProtocol.ts** — `import type` re-exports from the pi package roots (type-only → erased at build):

@@ -1,4 +1,10 @@
-import { isValidTemplateName, type TemplateInfo, type TemplateScope } from "@thinkrail/contracts";
+import {
+	type AuthoringReload,
+	type AuthoringTargets,
+	isValidTemplateName,
+	type TemplateInfo,
+	type TemplateScope,
+} from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import {
@@ -9,15 +15,27 @@ import {
 	DialogTitle,
 } from "@thinkrail/ui/dialog";
 import { Textarea } from "@thinkrail/ui/textarea";
-import { cn } from "@thinkrail/ui/utils";
-import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { assembleTemplate, stripFrontmatter } from "@/prompt";
 import { useAppStore } from "@/store";
-import { errorText, getTransport } from "@/transport";
+import { errorText, getTransport, wsErrorCode } from "@/transport";
+import { Field, INPUT_CLASS, ScopeOption, TargetPath, useOpenings } from "./editorFields";
+import { isNativeCommandName } from "./nativeCommands";
+import { joinPath } from "./repeatSaves";
 
-const INPUT_CLASS =
-	"w-full rounded-sm border border-control-border-default bg-control-bg px-12 py-8 tr-text-ui text-text-default transition-colors placeholder:text-text-muted focus-visible:focus-ring focus-visible:border-control-border-active disabled:bg-control-disabled-bg disabled:text-control-disabled-text";
+export interface TemplateDraft {
+	name: string;
+	description: string;
+	argumentHint: string;
+	body: string;
+}
+
+export interface SavedTemplate {
+	name: string;
+	scope: TemplateScope;
+	path: string;
+	reload: AuthoringReload;
+}
 
 export function TemplateEditorDialog({
 	open,
@@ -26,6 +44,10 @@ export function TemplateEditorDialog({
 	template,
 	initialScope = "global",
 	initialBody = "",
+	initial,
+	sessionId,
+	targetDirs,
+	onSaved,
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
@@ -33,6 +55,13 @@ export function TemplateEditorDialog({
 	template?: TemplateInfo | null;
 	initialScope?: TemplateScope;
 	initialBody?: string;
+	/** A prefilled new template (the repeat hint's draft); `initialBody` alone is the history save. */
+	initial?: TemplateDraft;
+	/** The chat whose resources reload after the save, so the new command expands there. */
+	sessionId?: string;
+	/** When given, the dialog shows the file the save will write. */
+	targetDirs?: AuthoringTargets["templates"];
+	onSaved?: (saved: SavedTemplate) => void;
 }) {
 	const t = useT();
 	const [name, setName] = useState("");
@@ -42,8 +71,10 @@ export function TemplateEditorDialog({
 	const [body, setBody] = useState("");
 	const [error, setError] = useState<string | null>(null);
 	const [saving, setSaving] = useState(false);
+	const openings = useOpenings(open);
 
 	const editing = template != null;
+	const targetDir = scope === "project" ? targetDirs?.project : targetDirs?.global;
 
 	const [loading, setLoading] = useState(false);
 	useEffect(() => {
@@ -79,14 +110,14 @@ export function TemplateEditorDialog({
 				cancelled = true;
 			};
 		}
-		setName("");
+		setName(initial?.name ?? "");
 		setScope(initialScope);
-		setDescription("");
-		setArgumentHint("");
-		setBody(initialBody);
+		setDescription(initial?.description ?? "");
+		setArgumentHint(initial?.argumentHint ?? "");
+		setBody(initial?.body ?? initialBody);
 		setLoading(false);
 		return undefined;
-	}, [open, template, initialScope, initialBody, workspaceId]);
+	}, [open, template, initialScope, initialBody, initial, workspaceId]);
 
 	const save = async () => {
 		if (saving) return;
@@ -95,25 +126,46 @@ export function TemplateEditorDialog({
 			setError(t("chat.templateEditor.invalidName"));
 			return;
 		}
-		if (scope === "project" && !workspaceId) {
+		if (initial && (/\s/.test(finalName) || isNativeCommandName(finalName))) {
+			setError(t("chat.templateEditor.nameNotCommand"));
+			return;
+		}
+		if (
+			scope === "project" &&
+			(!workspaceId || (targetDirs !== undefined && !targetDirs.project))
+		) {
 			setError(t("chat.templateEditor.projectNeedsWorkspace"));
 			return;
 		}
 		setSaving(true);
 		setError(null);
+		const opening = openings.current;
+		const current = () => opening === openings.current;
 		const persist = async () => {
-			await getTransport().request("template.save", {
+			const saved = await getTransport().request("template.save", {
 				...(workspaceId ? { workspaceId } : {}),
+				...(sessionId ? { sessionId } : {}),
 				scope,
 				name: finalName,
 				content: assembleTemplate(description, argumentHint, body),
+				...(initial ? { create: true } : {}),
 			});
 			useAppStore.getState().bumpTemplatesVersion();
-			onOpenChange(false);
+			if (current()) onOpenChange(false);
+			onSaved?.({ name: finalName, scope, path: saved.filePath, reload: saved.reload ?? "none" });
 		};
 		await persist()
-			.catch((err: unknown) => setError(errorText(err)))
-			.finally(() => setSaving(false));
+			.catch((err: unknown) => {
+				if (!current()) return;
+				setError(
+					wsErrorCode(err) === "TEMPLATE_EXISTS"
+						? t("chat.templateEditor.nameTaken", { name: finalName })
+						: errorText(err),
+				);
+			})
+			.finally(() => {
+				if (current()) setSaving(false);
+			});
 	};
 
 	return (
@@ -157,7 +209,9 @@ export function TemplateEditorDialog({
 								id="project"
 								label={t("chat.templateEditor.scopeProject")}
 								active={scope === "project"}
-								disabled={editing || !workspaceId}
+								disabled={
+									editing || !workspaceId || (targetDirs !== undefined && !targetDirs.project)
+								}
 								onSelect={() => setScope("project")}
 							/>
 						</div>
@@ -165,6 +219,13 @@ export function TemplateEditorDialog({
 							<p className="text-text-muted tr-text-metadata">
 								{t("chat.templateEditor.projectScopeHint")}
 							</p>
+						) : null}
+						{targetDir && !editing ? (
+							<TargetPath
+								label={t("chat.repeatHint.writesTo")}
+								path={joinPath(targetDir, `${name.trim() || "…"}.md`)}
+								testId="template-target-path"
+							/>
 						) : null}
 					</div>
 
@@ -235,49 +296,5 @@ export function TemplateEditorDialog({
 				</DialogFooter>
 			</DialogContent>
 		</Dialog>
-	);
-}
-
-function Field({ id, label, children }: { id: string; label: string; children: ReactNode }) {
-	return (
-		<div className="flex flex-col gap-4 tr-text-ui">
-			<label htmlFor={id} className="tr-text-emphasis text-text-default">
-				{label}
-			</label>
-			{children}
-		</div>
-	);
-}
-
-function ScopeOption({
-	id,
-	label,
-	active,
-	disabled,
-	onSelect,
-}: {
-	id: TemplateScope;
-	label: string;
-	active: boolean;
-	disabled: boolean;
-	onSelect: () => void;
-}) {
-	return (
-		<button
-			type="button"
-			aria-pressed={active}
-			data-testid={`template-scope-${id}`}
-			data-active={active}
-			disabled={disabled}
-			onClick={onSelect}
-			className={cn(
-				"flex-1 rounded-sm border px-12 py-8 text-left tr-text-ui transition-colors focus-visible:focus-ring disabled:cursor-not-allowed disabled:bg-control-disabled-bg disabled:text-control-disabled-text",
-				active
-					? "border-primary-muted bg-clip-padding bg-primary-subtle text-text-default"
-					: "border-border-default text-text-muted hover:bg-control-bg-hovered hover:text-text-default",
-			)}
-		>
-			{label}
-		</button>
 	);
 }

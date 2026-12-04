@@ -99,6 +99,7 @@ import type { PromptImagesOwner } from "./promptImages";
 import { isPullRequestArgumentComplete } from "./pullRequestArguments";
 import { usePullRequestCompletion } from "./pullRequestCompletion";
 import { QueueStrip } from "./QueueStrip";
+import { RepeatHintSlot } from "./RepeatHintSlot";
 import { deriveRecentPrompts } from "./recentPrompts";
 import {
 	CommandLogView,
@@ -117,6 +118,7 @@ import { useToolRegistry } from "./toolRegistry";
 import { useChatResources, useCommandLog } from "./useChatResources";
 import { useModelCatalog } from "./useModelCatalog";
 import { useModelPreferences } from "./useModelPreferences";
+import type { SentPrompt } from "./useRepeatHint";
 import { useSessionStats } from "./useSessionStats";
 import "./tools/register";
 import type { ChatAttachment } from "./types";
@@ -490,12 +492,15 @@ export default function ChatView({
 		return () => useAppStore.getState().setChatObscured(sessionId, false);
 	}, [historyState.open, sessionId]);
 
-	useEffect(() => {
+	const refreshCommands = useCallback(() => {
 		getTransport()
 			.request("session.getCommands", { sessionId })
 			.then((c) => useAppStore.getState().setCommands(sessionId, c))
 			.catch(() => {});
 	}, [sessionId]);
+	useEffect(() => refreshCommands(), [refreshCommands]);
+	const [lastSent, setLastSent] = useState<SentPrompt | null>(null);
+	const repeatLocation = useMemo(() => ({ sessionId, workspaceId }), [sessionId, workspaceId]);
 
 	useEffect(() => {
 		if (!slashActive) return;
@@ -780,7 +785,13 @@ export default function ChatView({
 			performRename(prepared.title);
 			return { accepted: true };
 		}
-		if (files.length > 0) return sendWithFiles(text, attachments, behavior, files, upload);
+		const noteSent = () => setLastSent((previous) => ({ text, seq: (previous?.seq ?? 0) + 1 }));
+		if (files.length > 0)
+			return sendWithFiles(text, attachments, behavior, files, upload).then((disposition) => {
+				if (disposition.accepted) noteSent();
+				return disposition;
+			});
+		noteSent();
 		if (behavior !== "interrupt") {
 			performSend(text, attachments, behavior);
 			return { accepted: true };
@@ -1123,6 +1134,17 @@ export default function ChatView({
 					disabling={disablingNotice}
 				/>
 			) : null}
+			<RepeatHintSlot
+				draft={draft}
+				location={repeatLocation}
+				lastSent={lastSent}
+				className="mx-12 mb-8 shrink-0"
+				onUseCommand={(command) => {
+					useAppStore.getState().setChatDraft(sessionId, command);
+					composerRef.current?.refocus();
+				}}
+				onCommandsChanged={refreshCommands}
+			/>
 			<SuggestionChips
 				sessionId={sessionId}
 				suggestions={suggestions}

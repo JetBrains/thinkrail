@@ -715,7 +715,12 @@ the prompt (used by "Set up project" to say what the seeded skill command does).
 base-branch trigger reads **“From
 {base}”**, not an unexplained ref. An optional **`initialPrompt`** seeds the prompt hero (still editable;
 empty by default); while the prompt is non-empty (worktree mode), a secondary hint says ThinkRail will name the workspace
-and branch from the request. The rest stays compact: the base-branch combobox (`git.listBranches`,
+and branch from the request. Below the prompt, `chat/RepeatHintSlot` offers the **repeat hint**
+(`apps/web/src/chat/SPEC.md` *Repeat hint*) for the prompt being drafted: `{ projectId }` of the
+selected repository (nothing for a chat), no session, so a save offers personal targets only — a
+project file would land in the main checkout, not in the worktree about to be created — never needs a
+reload, puts the command into the prompt, and refreshes the dialog's `skill.list`. The dialog closes
+on create, so there is no after-send hint here. The rest stays compact: the base-branch combobox (`git.listBranches`,
 degrading to local branches offline; a Refresh re-lists; `origin/HEAD` is filtered so no stray `origin`),
 a project picker, the prompt hero, and the reused
   `chat/ModelEffortPicker` in **pre-session** mode. It opens **following the host default**: the pill reads
@@ -1316,7 +1321,9 @@ a project picker, the prompt hero, and the reused
   first, the compatibility default / Newest first), **Composer size**, a cheap segmented choice over the
   composer-growth limit (Compact / Roomy / Half chat), and **Question panel height**
   (`QuestionPanelHeightControl`, a 40–100 `SettingsNumberField` over `questionPanelHeight`, hidden below
-  `QUESTION_PANEL_PROTOCOL_VERSION`); each resets to its default. It exposes no scroll-follow controls: streaming follow is
+  `QUESTION_PANEL_PROTOCOL_VERSION`), and **Suggest saving repeated prompts** (a `Switch` over
+  `repeatHints`, **off by default** while the repeat hint is being tried out, hidden below
+  `REPEAT_HINT_PROTOCOL_VERSION`; see `apps/web/src/chat/SPEC.md` *Repeat hint*); each resets to its default. It exposes no scroll-follow controls: streaming follow is
   fixed (see `apps/web/src/chat/SPEC.md`). Message order applies immediately and persists only in this
   client through the chat preference seam: browsers use current-host-qualified keys, while a native shell
   may inject its stable backend-profile/window adapter. Another browser, native window, or host is unaffected. Composer growth

@@ -64,6 +64,7 @@ bounded browser-derived strings, never resource identities or arbitrary product 
 | `review_comment_sent` | One event **per comment** delivered to the agent (the value moment), with `outdated` (`yes`/`no`); per-comment so added→sent→resolved is a countable funnel, and `outdated` is the re-anchoring quality signal. Delivery, not proof the agent acted usefully. |
 | `review_comment_resolved` | A comment's terminal outcome, by `actor` (`user`/`agent`) and `outcome` (`resolved`/`dismissed`); the human update and the agent `resolve_comment` tool, not draft deletes or Clear. An agent `resolved` is the agent's claim, never proof the concern was fixed. |
 | `pr_action_finished` | Outcome/category; created PRs remain distinct from updates, pushes and compare-page handoffs; `source` = `plan_page` when driven from the plan page's PR stage, else `other`. |
+| `repeat_hint` | The repeat hint's funnel, by closed `action` (`shown` / `skill` / `template` / `rule` / `dismissed` / `never`), off the web's `repeatHint.report` — `shown` once per chat and text, a save action only after the file was written. Never the prompt, its fingerprint, a name or a path. |
 | `acquisition_linked` | One successful browser-claim redemption, carrying the transient journey/bridge ids and normalized first/last acquisition fields. |
 
 `survey sent` stays outside both unions: it is the user's explicit submission, not usage telemetry.

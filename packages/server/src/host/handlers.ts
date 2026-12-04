@@ -364,6 +364,14 @@ import {
 	observeSetupRead,
 	providerAvailability,
 } from "./productAnalytics";
+import {
+	appendRuleFor,
+	authoringTargetsFor,
+	checkRepeat,
+	createSkillFor,
+	reloadAfterSave,
+	reportRepeatHint,
+} from "./repeatHint";
 import { startPlanReview } from "./requestReview";
 import { withChangeLock, withReviewLock } from "./reviewLock";
 import { runObservation } from "./runAnalytics";
@@ -505,6 +513,22 @@ async function resolveTemplateReadDirs(params: TemplateReadLocation) {
 	if (workspaceId !== undefined) return templateDirs(getWorkspace(workspaceId).worktreePath);
 	if (projectId === undefined) return templateDirs();
 	return templateDirs(await projectPreviewCwd(knownProject(projectId), params.baseRef));
+}
+
+/** A chat without a project has no project to save into: its folder is private and trashed with it. */
+function authoringCwd(
+	location: { workspaceId?: string; projectId?: string },
+	saving = false,
+): { cwd?: string } {
+	if (location.workspaceId !== undefined && location.projectId !== undefined) {
+		throw new Error("Pass either workspaceId or projectId, not both");
+	}
+	if (location.workspaceId !== undefined) {
+		const workspace = getWorkspace(location.workspaceId);
+		return saving && isChatWorkspace(workspace) ? {} : { cwd: workspace.worktreePath };
+	}
+	if (location.projectId !== undefined) return { cwd: knownProject(location.projectId).path };
+	return {};
 }
 
 function fireReviewPrompt(
@@ -1759,6 +1783,33 @@ const handlers: WsHandlers = {
 		});
 	},
 
+	"history.repeat": (p) =>
+		checkRepeat({
+			text: p.text,
+			...(p.sessionId ? { sessionId: p.sessionId } : {}),
+			...authoringCwd(p),
+		}),
+	"repeatHint.report": (p) => {
+		reportRepeatHint(p.action, p.fingerprint);
+		return { ok: true } as const;
+	},
+	"authoring.targets": (p) => authoringTargetsFor(authoringCwd(p, true).cwd),
+	"skill.create": (p) =>
+		createSkillFor({
+			scope: p.scope,
+			name: p.name,
+			content: p.content,
+			...authoringCwd(p, true),
+			...(p.sessionId ? { sessionId: p.sessionId } : {}),
+		}),
+	"rule.append": (p) =>
+		appendRuleFor({
+			scope: p.scope,
+			text: p.text,
+			...authoringCwd(p, true),
+			...(p.sessionId ? { sessionId: p.sessionId } : {}),
+		}),
+
 	"search.query": (p, ctx) => hostSearch().query(p, { chats: seesChats(ctx.protocolVersion) }),
 	"search.text": (p, ctx) =>
 		hostSearch().text(ctx.clientKey, p, (batch) => publishSearchText(ctx.clientKey, batch)),
@@ -1848,9 +1899,12 @@ const handlers: WsHandlers = {
 		templates: listTemplates(await resolveTemplateReadDirs(params)),
 	}),
 	"template.get": async (p) => getTemplate(await resolveTemplateReadDirs(p), p.name, p.scope),
-	"template.save": (p) => {
+	"template.save": async (p) => {
 		const dirs = templateDirs(p.workspaceId ? getWorkspace(p.workspaceId).worktreePath : undefined);
-		return saveTemplate(dirs, p.scope, p.name, p.content);
+		const template = saveTemplate(dirs, p.scope, p.name, p.content, { create: p.create === true });
+		if (!p.sessionId) return template;
+		const expect = { command: template.name, path: template.filePath };
+		return { ...template, reload: await reloadAfterSave(p.sessionId, expect) };
 	},
 	"template.delete": (p) => {
 		const dirs = templateDirs(p.workspaceId ? getWorkspace(p.workspaceId).worktreePath : undefined);
