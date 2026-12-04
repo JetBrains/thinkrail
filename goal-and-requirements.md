@@ -111,7 +111,9 @@ What ThinkRail does, at product level; the linked spec owns the detail.
   ([[module-ext-hint-mode]]); sidebar trees search their rows on `S`.
 - **Chats** — concurrent `pi` sessions per workspace, each with its own model, pi-reported token/cost,
   steering and follow-ups mid-run, skill and prompt-template autocomplete, and history search
-  ([[submodule-web-chat]], [[submodule-server-agent]]).
+  ([[submodule-web-chat]], [[submodule-server-agent]]); an opt-in, never-blocking hint offers to save a
+  prompt the user keeps sending across sessions as a skill, a template or an `AGENTS.md` rule
+  ([[submodule-server-history]], [[submodule-server-authoring]]).
 - **Insights** (session insights) — a local, on-demand breakdown of past sessions per project, in one
   tab per workspace that holds the project's views, the sessions the user opened (from the list, a
   finding, a search hit or a chat) and their comparisons, kept across reloads, landing on a project

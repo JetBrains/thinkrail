@@ -19,6 +19,7 @@ import {
 	type TemplateInfo,
 	type TemplateScope,
 } from "@thinkrail/contracts";
+import { CodedError } from "@thinkrail/shared/codedError";
 
 export interface TemplateDirs {
 	globalDir: string;
@@ -171,6 +172,7 @@ export function saveTemplate(
 	scope: TemplateScope,
 	name: string,
 	content: string,
+	options: { create?: boolean } = {},
 ): Template {
 	if (!isValidTemplateName(name)) throw new Error(`invalid template name: ${JSON.stringify(name)}`);
 	const size = Buffer.byteLength(content, "utf-8");
@@ -190,8 +192,18 @@ export function saveTemplate(
 	if (existing && !existing.isFile()) {
 		throw new Error(`refusing to write through a non-regular file: ${name}.md`);
 	}
+	if (existing && options.create) {
+		throw new CodedError("TEMPLATE_EXISTS", `a template named "${name}" already exists`);
+	}
 	mkdirSync(dir, { recursive: true });
-	writeFileSync(filePath, content, "utf-8");
+	try {
+		writeFileSync(filePath, content, { encoding: "utf-8", flag: options.create ? "wx" : "w" });
+	} catch (error) {
+		if (options.create && (error as NodeJS.ErrnoException).code === "EEXIST") {
+			throw new CodedError("TEMPLATE_EXISTS", `a template named "${name}" already exists`);
+		}
+		throw error;
+	}
 	const template = readTemplateFile(dir, scope, name);
 	if (!template) throw new Error(`failed to save template: ${name}`);
 	return template;

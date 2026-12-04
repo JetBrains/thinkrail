@@ -1688,6 +1688,8 @@ export interface AppConfig extends ThemePreference {
 	extensionSettings: ExtensionSettingValues;
 	/** Load skills from other agents' user directories and Claude plugins in projects that do not decide for themselves. */
 	otherAgentSkills: boolean;
+	/** v141: offer to save a prompt the user keeps repeating as a skill, template or rule. */
+	repeatHints: boolean;
 	/** pi package identities (`PiPackageSummary.identity`) switched off host-wide; pi has no such setting. */
 	disabledPackages: string[];
 	/** UI language: `"system"` (follow the browser) or a BCP-47 tag; an unavailable tag renders English. */
@@ -2189,6 +2191,7 @@ export const DEFAULT_CONFIG: AppConfig = {
 	disabledExtensions: [],
 	extensionSettings: {},
 	otherAgentSkills: false,
+	repeatHints: false,
 	disabledPackages: [],
 	locale: SYSTEM_LOCALE_PREFERENCE,
 	onboardingDismissed: false,
@@ -2478,6 +2481,74 @@ export function isValidTemplateName(name: string): boolean {
 		!name.includes(":") &&
 		!isWindowsDeviceName(name)
 	);
+}
+
+export type RepeatPick = "skill" | "template" | "rule";
+
+export interface RepeatDrafts {
+	name: string;
+	description: string;
+	skillBody: string;
+	/** `null` when the text already holds pi argument syntax (`$1`, `$@`, `${…}`) a template would expand. */
+	templateBody: string | null;
+	argumentHint: string;
+	rule: string;
+}
+
+export interface RepeatMatch {
+	/** An opaque hash of the instruction; never its text. */
+	fingerprint: string;
+	/** Other sessions that sent it. */
+	sessions: number;
+	since: number;
+	pick: RepeatPick;
+	/** The draft's variable parts in order: the saved command's arguments. */
+	variables: string[];
+	drafts: RepeatDrafts;
+}
+
+export type AuthoringScope = "personal" | "project";
+
+export interface RuleTarget {
+	path: string;
+	exists: boolean;
+	/** The file's last lines, for the append preview. */
+	tail: string[];
+}
+
+export interface AuthoringTargets {
+	skills: { personal: string; project?: string };
+	templates: { global: string; project?: string };
+	rules: { personal: RuleTarget; project?: RuleTarget };
+}
+
+/** `unavailable`: reloaded, but the saved command does not run the saved file there (shadowed, untrusted). */
+export type AuthoringReload = "reloaded" | "deferred" | "none" | "unavailable";
+
+export interface AuthoredFile {
+	path: string;
+	reload: AuthoringReload;
+}
+
+export type RepeatHintAction = "shown" | "skill" | "template" | "rule" | "dismissed" | "never";
+
+export const REPEAT_HINT_ACTIONS: readonly RepeatHintAction[] = [
+	"shown",
+	"skill",
+	"template",
+	"rule",
+	"dismissed",
+	"never",
+];
+
+export const SKILL_NAME_MAX_LENGTH = 64;
+
+/** Longer texts are pasted material, never a repeat-hint instruction; the check skips them unparsed. */
+export const REPEAT_MAX_TEXT_LENGTH = 4_000;
+
+/** Pi's skill-name rule (lower-case letters, digits, single inner hyphens, at most 64 chars). */
+export function isValidSkillName(name: string): boolean {
+	return name.length <= SKILL_NAME_MAX_LENGTH && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name);
 }
 
 export type ReviewCommentKind = "inline" | "diff" | "file" | "review";

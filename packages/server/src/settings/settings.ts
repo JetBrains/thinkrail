@@ -80,6 +80,7 @@ const ACCEPTED_UPDATE_KEYS = {
 	disabledExtensions: true,
 	extensionSettings: true,
 	otherAgentSkills: true,
+	repeatHints: true,
 	disabledPackages: true,
 	locale: true,
 	onboardingDismissed: true,
@@ -263,6 +264,7 @@ export function updateConfig(partial: AppConfigUpdate): AppConfig {
 		["onboardingDismissed", runtimeUpdate.onboardingDismissed],
 		["codeLigatures", runtimeUpdate.codeLigatures],
 		["otherAgentSkills", runtimeUpdate.otherAgentSkills],
+		["repeatHints", runtimeUpdate.repeatHints],
 	] as const) {
 		if (value !== undefined && typeof value !== "boolean") {
 			throw new Error(`${name} must be a boolean`);

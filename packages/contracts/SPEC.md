@@ -80,6 +80,16 @@ the palette ranks with — kept here so host-side search can rank with the same 
   error still follows pi's existing notification path.
   Everything else stays a plain `error` string. Expected method-specific outcomes remain typed method
   results rather than generic WS failures; no current-layout protocol exists.
+  **`WsResponse.errorDetail`** (`WsErrorDetail`: a kebab-case `reason` plus optional string/number
+  `params`) sits beside `errorCode` so a client can word a host failure in its own language; `error`
+  keeps the host's English as the fallback. It exists only for host-owned validation the user fixes by
+  changing input, never adds a `WsErrorCode`, and `WsErrorReasons` closes the reasons per code
+  (`WsErrorDetailFor<C>` is what `CodedError` accepts): today every `PROJECT_CLONE_INVALID` and the
+  host-worded `PROJECT_CLONE_FAILED` messages of `projects/clone.ts`, and `NOT_GIT`'s `not-repository`.
+  Raw Git, agent, tool and provider text is never given a reason and shows verbatim (the
+  `PROJECT_CLONE_FAILED` "Git clone failed: …" carries none). Params are display data and never reach
+  analytics. The field is optional both ways — an older client ignores it and an older host never sends
+  it — so it needs no protocol bump.
 - **Public surface (`index.ts`):** `export type *` of `piProtocol` + `domain` + `nativeClient`
   (`NativeUpdateState` / `NativeUpdateBridge`, `NativeWindowState` / `NativeWindowControlsBridge`,
   `NativeQuitHint` / `NativeCommand` / `NativeShortcutsBridge`, and
@@ -222,6 +232,40 @@ Nautilus 3.30–3.38's `x-special/nautilus-clipboard` header) allowed before the
 absolute paths count only with `barePaths`, for the text of a clipboard that also offers a file target
 (GTK 4 file managers put paths there); copied as plain text they stay text, since whoever copies a path
 usually wants the path. The desktop's clipboard read and the web's decision to consult it use this one rule.
+
+## Repeat hint (v141)
+
+`REPEAT_HINT_PROTOCOL_VERSION` (141) gates the repeat hint, and **`REPEAT_MAX_TEXT_LENGTH`** (4,000)
+bounds the text it looks at — longer texts are skipped unparsed by the host and never sent by the client; the client shows neither the hint nor its
+Settings row against an older host. **`AppConfig.repeatHints`** (default `false`) switches it on.
+- **`history.repeat({ text, sessionId?, workspaceId? | projectId? })` → `{ match: RepeatMatch | null }`** —
+  `null` when the setting is off or nothing repeats ([[submodule-server-history]] owns the rule);
+  `indexing: true` beside a `null` means the history index was still building, so the client retries. A
+  **`RepeatMatch`** carries `fingerprint` (an opaque hash, never text), `sessions` (other sessions),
+  `since` (ms), `pick` (**`RepeatPick`**: `skill` | `template` | `rule`), `variables` (the draft's
+  variable parts, in order — the saved command's arguments) and **`RepeatDrafts`** (`name`,
+  `description`, `skillBody`, `templateBody` — `null` when the text already holds pi argument syntax —,
+  `argumentHint`, `rule`).
+- **`authoring.targets({ workspaceId? })` → `AuthoringTargets`** — absolute skill roots
+  (`personal`, `project?`), template dirs (`global`, `project?`) and rule files (**`RuleTarget`**: `path`,
+  `exists`, `tail` — the last lines, for the append preview; `path` is the context file pi actually
+  loads from that directory, an `AGENTS.override.md` included — [[submodule-server-authoring]]).
+  `project` entries come only with the `workspaceId` of a project worktree (a chat without a project has
+  none: its folder is private and trashed with it): a project-scope save writes into that worktree,
+  so the New workspace dialog (a `projectId`, no worktree yet) offers personal targets only.
+- **`skill.create({ workspaceId?, sessionId?, scope, name, content })` → `{ path, reload }`** and
+  **`rule.append({ workspaceId?, sessionId?, scope, text })` → `{ path, reload }`**, with
+  **`AuthoringScope`** = `personal` | `project` and `reload` = `reloaded` | `deferred` | `none` |
+  `unavailable` (the chat's resource reload; `none` without a `sessionId` or when it failed;
+  `unavailable` when it reloaded but the saved command does not run the saved file there — a
+  same-named skill or template wins, or the project's resources are untrusted). **`isValidSkillName`** is pi's skill-name rule,
+  shared so the editor checks what the host enforces. `template.save` gains the same optional
+  `sessionId`, and its `Template` result then carries the same `reload`; its optional `create` refuses
+  an existing template of that scope and name with **`TEMPLATE_EXISTS`** (an existing skill is always
+  **`SKILL_EXISTS`**).
+- **`repeatHint.report({ action, fingerprint? })` → `Ack`** — **`RepeatHintAction`** = `shown` | `skill` |
+  `template` | `rule` | `dismissed` | `never`; `never` (with the fingerprint) is remembered host-side,
+  every action is one allow-listed analytics event ([[submodule-server-analytics]]).
 
 ## Contents
 
@@ -471,7 +515,7 @@ usually wants the path. The desktop's clipboard read and the web's decision to c
   together with **`workspace.settle`** / **`workspace.unsettle`** (`{ id }` — Default rejected server-side;
   the response is the updated record and the `workspace.updated` push converges every client). Settling
   never touches disk; `workspace.remove` stays the unguarded teardown. **`SETTLED_REMOVAL_PROTOCOL_VERSION`**
-  (v143) adds **`workspace.removalCheck { ids }`** → `WorkspaceRemovalCheck[]` (uncommitted files and
+  (v144) adds **`workspace.removalCheck { ids }`** → `WorkspaceRemovalCheck[]` (uncommitted files and
   unpushed commits per row, `null` when git could not answer) and **`workspace.removeSettled { id,
   lastActiveAt? }`** → `SettledRemovalResult` (`{ removed: true }` or `{ removed: false, reason:
   "changed" | "running" | "unsafe" }`), the host-rechecked removal behind the long-settled review),
@@ -681,7 +725,7 @@ usually wants the path. The desktop's clipboard read and the web's decision to c
   spawns queue — overridden only by `Workspace.subagentMaxConcurrentOverride`; **`settleIdleDays`** (default `7`, `null` = never; on the wire
   from `WORKSPACE_SETTLE_PROTOCOL_VERSION` = v78) is the idle window after which a quiet workspace settles
   into its project's shelf — a host-wide number because "how long is quiet" is a habit, not a project fact;
-  **`settledRemovalDays`** (default `null` = never, 1–365, `isSettledRemovalDays`; v143) is how long a row
+  **`settledRemovalDays`** (default `null` = never, 1–365, `isSettledRemovalDays`; v144) is how long a row
   stays settled before the client suggests reviewing it for removal — opt-in because removal deletes chats;
   **`projectsFolder`** (default **`DEFAULT_PROJECTS_FOLDER`** = `~/thinkrail`, `isProjectsFolder`: at most 4096
   characters without NUL that, trimmed, is rooted — `~`, `~/…`, `/…`, a drive `C:\…` or a UNC `\\…` — so

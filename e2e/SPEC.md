@@ -161,10 +161,27 @@ advertised host version hides the choice and receives the legacy save payload.
 
 `clone-project.spec.ts` clones disposable local `file:` repositories through the Welcome and rail menus,
 checking shallow/full history, project-home adoption without an agent, destination collision protection,
-URL correction, the parent picker, preview gating and old-host hiding. Cancellation UI coverage holds a
+URL correction, the host's destination and URL refusals worded in the interface language (Russian), the
+parent picker, preview gating and old-host hiding. Cancellation UI coverage holds a
 wire reply to prove that an ack does not unlock the form before cleanup completes; real process teardown
 and cleanup are exercised separately by the projects and subprocess unit tests. No production Git
 credentials or remote repositories are used.
+
+## Repeat hint
+
+`repeat-hint.spec.ts` seeds three pi sessions under other cwds (one a day, so the hint's ≥ 2-day rule
+holds) and drives the real host: the Settings switch is off by default and turns the hint on; a bare
+URL draft shows nothing; the PR-review text gets the skill pick, its editor shows the exact sandboxed
+`~/.agents/skills/<name>/SKILL.md`, and the saved file is asserted byte for byte; the template save puts
+the URL into `$1`; a rule-like text appends to the personal `AGENTS.md` (the worktree's stays untouched);
+"Don't suggest" persists hashes only; a paste sent at once still shows the after-send hint; the New
+workspace dialog offers personal targets only and puts the command into its prompt. In the chat the
+command reaches the composer only after the idle session reloaded, so the skill and template tests
+assert it there — a reload that failed would leave the composer untouched. A routed socket that fails
+`authoring.targets` proves the skill and rule editors name the failure instead of only disabling Save.
+Each test removes the skills, templates, `AGENTS.md` and
+`repeat-hints.json` it may have written and switches the setting back off. Its PNGs under
+`e2e/screenshots/repeat-hint/` are review evidence.
 
 ## Chat resource controls
 

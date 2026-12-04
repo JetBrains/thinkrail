@@ -1412,7 +1412,8 @@ re-opened transcripts provider-valid.
     every load (MCP servers › Trust).
     `listSkillCommands(cwd, admission)` reuses the same gated inputs through a short-lived skills-only
     `DefaultResourceLoader` (no model/session/transcript, no extension factories) for pre-workspace
-    autocomplete, cached briefly per `(cwd, admission)`; **`listSkillCatalog(cwd, admission)`** is the Skills
+    autocomplete, cached briefly per `(cwd, admission)` (`invalidateSkillCommandCache` drops it when the
+    host has just written a skill, so the next list sees it); **`listSkillCatalog(cwd, admission)`** is the Skills
     manager's unfiltered variant (every discovered skill + its `group` + `decision`) — driven with a workspace
     (via `skills.state`) or a project (via `project.skills`, current checkout, no overrides) — and
     **`listProjectAliasSkillNames`** is the notice's present-alias count. The full session loader supports

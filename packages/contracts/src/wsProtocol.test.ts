@@ -87,6 +87,7 @@ import {
 	PULL_REQUEST_REVIEW_PROTOCOL_VERSION,
 	QUESTION_PANEL_PROTOCOL_VERSION,
 	REF_RESOURCE_PREVIEW_PROTOCOL_VERSION,
+	REPEAT_HINT_PROTOCOL_VERSION,
 	RESOURCE_HISTORY_PROTOCOL_VERSION,
 	RESOURCE_META_PROTOCOL_VERSION,
 	REVIEW_ACTIONS_PROTOCOL_VERSION,
@@ -120,6 +121,9 @@ import {
 	WS_CHANNELS,
 	WS_METHODS,
 	type WsErrorCode,
+	type WsErrorDetailFor,
+	type WsErrorReasons,
+	type WsResponse,
 } from "./wsProtocol";
 
 test("retired workspace activity keeps only its empty snapshot compatibility method", () => {
@@ -454,9 +458,9 @@ test("opening a worktree file in its default application is pinned to v140", () 
 	expect(WS_METHODS.fsOpenExternally).toBe("fs.openExternally");
 });
 
-test("settled workspace removal is pinned to v143", () => {
-	expect(PROTOCOL_VERSION).toBe(143);
-	expect(SETTLED_REMOVAL_PROTOCOL_VERSION).toBe(143);
+test("settled workspace removal is pinned to v144", () => {
+	expect(PROTOCOL_VERSION).toBe(144);
+	expect(SETTLED_REMOVAL_PROTOCOL_VERSION).toBe(144);
 	expect(WS_METHODS.workspaceRemovalCheck).toBe("workspace.removalCheck");
 	expect(WS_METHODS.workspaceRemoveSettled).toBe("workspace.removeSettled");
 	expect(DEFAULT_CONFIG.settledRemovalDays).toBeNull();
@@ -465,6 +469,16 @@ test("settled workspace removal is pinned to v143", () => {
 	expect(isSettledRemovalDays(0)).toBe(false);
 	expect(isSettledRemovalDays(366)).toBe(false);
 	expect(isSettledRemovalDays(1.5)).toBe(false);
+});
+
+test("the repeat hint is pinned to v141", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(141);
+	expect(REPEAT_HINT_PROTOCOL_VERSION).toBe(141);
+	expect(WS_METHODS.historyRepeat).toBe("history.repeat");
+	expect(WS_METHODS.skillCreate).toBe("skill.create");
+	expect(WS_METHODS.ruleAppend).toBe("rule.append");
+	expect(WS_METHODS.authoringTargets).toBe("authoring.targets");
+	expect(WS_METHODS.repeatHintReport).toBe("repeatHint.report");
 });
 
 test("the community catalog is pinned to v132", () => {
@@ -919,4 +933,21 @@ test("subagent catalog and per-name preference start at protocol 127", () => {
 	expect(SUBAGENT_CATALOG_PROTOCOL_VERSION).toBe(127);
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(SUBAGENT_CATALOG_PROTOCOL_VERSION);
 	expect(DEFAULT_CONFIG.disabledSubagents).toEqual([]);
+});
+
+test("a host error detail is an optional reason keyed by an existing code, not a new code", () => {
+	const reasonsNameWireCodes: keyof WsErrorReasons extends WsErrorCode ? true : false = true;
+	const detail: WsErrorDetailFor<"NOT_GIT"> = {
+		reason: "not-repository",
+		params: { path: "/repo" },
+	};
+	const reply: WsResponse = {
+		id: "r1",
+		ok: false,
+		error: "Not a git repository: /repo",
+		errorCode: "NOT_GIT",
+		errorDetail: detail,
+	};
+	expect(reasonsNameWireCodes).toBe(true);
+	expect(reply.errorDetail).toEqual({ reason: "not-repository", params: { path: "/repo" } });
 });

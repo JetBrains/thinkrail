@@ -81,6 +81,54 @@ to preserve).
   Every prompt hit now also carries its kept-newest occurrence's `messageIndex`/`anchorText` —
   the same two fields `MessageHit` always had — making the prompt row itself jumpable. Both fields are
   optional on `PromptHit` (absent only when the host predates this feature).
+- `repeats.ts` — the **repeat hint**'s detector (`history.repeat`): does a composer draft repeat an
+  instruction the user already sent in other sessions? Pure functions over `sessions()`'s user entries,
+  no IO, no text kept beyond the call:
+  - `instructionOf(text)` splits a prompt into its **instruction** (lower-case letter words; a run in
+    a script written without spaces — Han, Hiragana, Katakana — is split with `Intl.Segmenter`, and the
+    composer's precheck counts it the same way) and its **variables** (URLs, paths and file names with
+    `/` or `\` separators, a drive or UNC prefix included, and `#n` numbers — in order, deduped), after dropping fenced /
+    inline code and tagged blocks. A `/command`, or fewer than `REPEAT_MIN_WORDS` (8) instruction words,
+    is ineligible — a bare URL, a path, `continue` or `try again` never fires (the corpus's most
+    repeated "prompts" are exactly those). So is any text over `REPEAT_MAX_TEXT_LENGTH` (4,000 chars,
+    contracts — the composer's precheck uses it too), before any parsing: a pasted log is no instruction,
+    and the check runs on the shared host. Block detection is linear (`tagRanges` pairs each opening tag
+    with the next closing tag of its name in one pass), and covered bodies are parsed once per body text
+    (a small LRU), not on every check.
+  - Similarity is Jaccard ≥ `REPEAT_SIMILARITY` (0.6) over 3-word shingles of the instruction words —
+    the measure session-insights' `repeatedInstruction` rule uses, reimplemented here (the server may
+    not import that pi package, and its MinHash clustering over redacted digests is batch-shaped);
+    shingle sets are cached per indexed entry (`WeakMap`, so a re-parsed file drops its cache).
+    Whole prompts are compared, not sentences: the prompt is the unit the hint saves.
+  - `findRepeat` fires only for **≥ 3 other sessions on ≥ 2 distinct local days** (same-day
+    duplicates are one task started in parallel workspaces, not a habit), and never when the text
+    is similar to a **muted** one or mostly contained in a supplied **covered** body (an existing
+    template or skill — pi persists a template's expansion, so its own uses would otherwise count;
+    containment, not Jaccard, because a saved body adds its own lines). Replayed over one
+    developer's 1611 prompts in send order: without covered bodies 21 sends fire (18 the motivating
+    PR-review instruction, 2 a prompt ThinkRail itself sends from a button, 1 an existing template's
+    expansion); with that user's 15 templates and skills covered, 2 (the button prompt). A warm
+    check over the whole corpus takes well under a millisecond.
+  - **Muted** entries (`MutedRepeat`, from `mutedRepeatOf`) are the fingerprint plus the sorted
+    FNV hashes of the 3-word shingles — never words — so "Don't suggest" also silences a
+    near-verbatim edit of the same text; the host persists them and adds one after every save from
+    the hint.
+  - The result carries a `fingerprint` (FNV-1a of the instruction words — an opaque name for one
+    wording), the count and first date, the **pick** (`rule` when there is no
+    variable and the wording is a standing rule; `skill` when it reads as a procedure — several
+    sentences, list items, step words, or ≥ 60 words; else `template`) and deterministic **drafts**
+    (slug name under pi's skill-name rules, first-sentence description, skill body, template body
+    with each variable as `$1…$n` plus `argument-hint`, rule text) — instant, no model call. The
+    trailing run of variables is cut from the prose drafts (it is the command's argument); a variable in
+    the middle keeps its kind label (`<file>`, `<url>`) in the description and skill body, and its value
+    in the rule, which takes no arguments. Nothing else in the prose is rewritten: only the blank
+    rewrite the pick uses tidies the spacing a removed variable leaves. Code and
+    tagged blocks stay byte for byte in the skill body and the template body (prose cleanup runs only
+    between them): what matching ignores is neither a variable nor removed. A text that already holds
+    pi argument syntax (`$1`, `$@`, `$ARGUMENTS`, `${…}`) gets `templateBody: null` and the skill pick —
+    a template would expand it.
+  Scope is every indexed session (habits are personal and cross-project); the handler, not this
+  module, gates on the `repeatHints` setting and supplies muted fingerprints and covered bodies.
 - `testFixtures.ts` — test-only session-file builders (pinned by A5): `writeFixtureSession` writes a
   minimal but real pi-shaped JSONL, one flat file per session, that `historyIndex` tests, the e2e fixture
   seeder, and its own format-pinning test (`testFixtures.test.ts`) drive against; `defaultSessionDirFor`
@@ -135,7 +183,7 @@ Verified against the installed `dist/core/session-manager.{js,d.ts}`. Re-verify 
   build budget for a cold build **or** a warm revalidation, and a `state` (`cold` / `refreshing` /
   `ready`, **`HistoryState`**) instead of the prompt-recall `indexing` flag; the `search` module matches entries with the shared content matcher, so no second
   parse of the corpus exists (prompt recall keeps its own `matchesTerms` / `makeSnippet`).
-- **Public surface (`index.ts`):** `HistoryIndex` (+ `HistorySession`), `getHistoryIndex()`, `clampLimit`, `extractSession`, `locateEntry` (+ `EntryLocation`: an entry's `messageIndex` and anchor text in the display projection `extractSession` indexes, or its nearest shown ancestor's with `exact: false`, plus the `toolCallId` a text-less one shows — a tool result's call, a tool-call-only assistant message's first — since an empty anchor locates nothing, for extension chat jumps through `host`'s `messageAnchor`), `displayTranscriptMessages`, types. **No test helpers** — `writeFixtureSession`/`defaultSessionDirFor`/`delegationSessionDirFor`
+- **Public surface (`index.ts`):** `HistoryIndex` (+ `HistorySession`), `getHistoryIndex()`, `clampLimit`, `extractSession`, `findRepeat` (+ `instructionOf`, `mutedRepeatOf` / `MutedRepeat`, `REPEAT_*` thresholds), `locateEntry` (+ `EntryLocation`: an entry's `messageIndex` and anchor text in the display projection `extractSession` indexes, or its nearest shown ancestor's with `exact: false`, plus the `toolCallId` a text-less one shows — a tool result's call, a tool-call-only assistant message's first — since an empty anchor locates nothing, for extension chat jumps through `host`'s `messageAnchor`), `displayTranscriptMessages`, types. **No test helpers** — `writeFixtureSession`/`defaultSessionDirFor`/`delegationSessionDirFor`
   are disk-writing test-only builders and must not enter the runtime module graph; they're reachable only
   through the server package's dedicated **`@thinkrail/server/history-test-fixtures`** subpath export
   (package.json), the sanctioned test boundary — same pattern as `@thinkrail/server/agent`. In-package

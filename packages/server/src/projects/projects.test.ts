@@ -150,6 +150,23 @@ test("openProject still reopens a closed project whose own Default workspace hol
 	expect(listProjects().map((p) => p.id)).toEqual([project.id]);
 });
 
+test("openProject refuses a plain folder with the not-a-repository reason and its path", () => {
+	const plain = join(dataDir, "plain");
+	mkdirSync(plain);
+	let failure: unknown;
+	try {
+		openProject(plain);
+	} catch (error) {
+		failure = error;
+	}
+	expect(failure).toMatchObject({
+		code: "NOT_GIT",
+		message: `Not a git repository: ${plain}`,
+		detail: { reason: "not-repository", params: { path: plain } },
+	});
+	expect(listProjects()).toHaveLength(0);
+});
+
 test("inspectProjectPath: a path that doesn't exist is `missing`", () => {
 	expect(inspectProjectPath(join(dataDir, "nope"))).toEqual({ kind: "missing" });
 });
