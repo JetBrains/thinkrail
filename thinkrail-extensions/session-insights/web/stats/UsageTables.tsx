@@ -574,7 +574,7 @@ function skillColumns(
 					{row.neverLoaded ? (
 						<span
 							data-testid="usage-never-loaded"
-							className="shrink-0 rounded-full border border-feedback-warning-muted px-4 tr-text-caption text-feedback-warning"
+							className="shrink-0 tr-text-metadata text-text-subtle"
 						>
 							{t("sessionInsights.usage.neverLoaded")}
 						</span>
@@ -591,7 +591,7 @@ function skillColumns(
 				row.listedSessions > 0 ? (
 					formatCount(locale, row.listedSessions)
 				) : (
-					<span className="text-feedback-warning">{t("sessionInsights.usage.notListed")}</span>
+					<span className="text-text-subtle">{t("sessionInsights.usage.notListed")}</span>
 				),
 		},
 		{

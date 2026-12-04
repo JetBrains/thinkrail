@@ -1,12 +1,15 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import {
 	createWorkspaceViaDialog,
 	openFixtureProject,
 	revealWorkbenchTool,
 	worktreeRows,
 } from "./fixtures/app";
+
+const fileRow = (page: Page, name: string) =>
+	page.getByTestId("file-node").filter({ hasText: new RegExp(`^${name}[MAUR]?$`) });
 
 test("shows files and compacts single-directory runs in the Files tree", async ({ page }) => {
 	await openFixtureProject(page);
@@ -45,9 +48,7 @@ test("Files tree rows copy and paste files and folders, then delete them to the 
 	writeFileSync(join(root, "pkg", "b.txt"), "b\n");
 	await revealWorkbenchTool(page, "files");
 
-	const row = (name: string) =>
-		page.getByTestId("file-node").filter({ hasText: new RegExp(`^${name}[MAUR]?$`) });
-	const readme = row("README.md");
+	const readme = fileRow(page, "README.md");
 	await expect(readme).toBeVisible();
 
 	await readme.click({ button: "right" });
@@ -58,42 +59,69 @@ test("Files tree rows copy and paste files and folders, then delete them to the 
 
 	await readme.click({ button: "right" });
 	await page.getByTestId("file-tree-paste").click();
-	await expect(row("README copy.md")).toBeVisible();
+	await expect(fileRow(page, "README copy.md")).toBeVisible();
 	await readme.click({ button: "right" });
 	await page.getByTestId("file-tree-paste").click();
-	await expect(row("README copy 2.md")).toBeVisible();
+	await expect(fileRow(page, "README copy 2.md")).toBeVisible();
 	expect(readFileSync(join(root, "README copy 2.md"), "utf8")).toBe(
 		readFileSync(join(root, "README.md"), "utf8"),
 	);
 
-	await row("pkg").click({ button: "right" });
+	await fileRow(page, "pkg").click({ button: "right" });
 	await page.getByTestId("file-tree-copy").click();
 	await readme.click({ button: "right" });
 	await page.getByTestId("file-tree-paste").click();
-	await expect(row("pkg copy")).toBeVisible();
+	await expect(fileRow(page, "pkg copy")).toBeVisible();
 	expect(readFileSync(join(root, "pkg copy", "b.txt"), "utf8")).toBe("b\n");
 
-	await row("README copy.md").focus();
+	await fileRow(page, "README copy.md").focus();
 	await page.keyboard.press("Shift+F10");
 	await page.getByTestId("file-tree-delete").click();
 	const confirm = page.getByTestId("confirm-dialog");
 	await expect(confirm).toContainText("Delete README copy.md?");
 	await expect(confirm).toContainText("README copy.md will be moved to the trash.");
 	await page.getByRole("button", { name: "Cancel" }).click();
-	await expect(row("README copy.md")).toBeVisible();
+	await expect(fileRow(page, "README copy.md")).toBeVisible();
 
-	await row("README copy.md").click({ button: "right" });
+	await fileRow(page, "README copy.md").click({ button: "right" });
 	await page.getByTestId("file-tree-delete").click();
 	await page.getByTestId("file-tree-delete-confirm").click();
-	await expect(row("README copy.md")).toHaveCount(0);
+	await expect(fileRow(page, "README copy.md")).toHaveCount(0);
 	expect(existsSync(join(root, "README copy.md"))).toBe(false);
 
-	await row("pkg copy").click({ button: "right" });
+	await fileRow(page, "pkg copy").click({ button: "right" });
 	await page.getByTestId("file-tree-delete").click();
 	await page.getByTestId("file-tree-delete-confirm").click();
-	await expect(row("pkg copy")).toHaveCount(0);
+	await expect(fileRow(page, "pkg copy")).toHaveCount(0);
 	expect(existsSync(join(root, "pkg copy"))).toBe(false);
 	expect(readFileSync(join(root, "pkg", "a.txt"), "utf8")).toBe("a\n");
+});
+
+test("Open in tab on a Files tree row keeps the file open instead of previewing it", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	const workspace = await createWorkspaceViaDialog(page);
+	mkdirSync(join(workspace.worktreePath, "pkg"));
+	writeFileSync(join(workspace.worktreePath, "pkg", "a.txt"), "a\n");
+	await revealWorkbenchTool(page, "files");
+
+	const fileTab = (name: string) =>
+		page.locator('[data-testid="editor-tab"][data-kind="file"]').filter({ hasText: name });
+
+	await fileRow(page, "README.md").click({ button: "right" });
+	await page.getByTestId("file-tree-open-in-tab").click();
+	await expect(fileTab("README.md")).toHaveAttribute("data-active", "true");
+	await expect(fileTab("README.md")).toHaveAttribute("data-preview", "false");
+
+	await fileRow(page, "pkg").click();
+	await fileRow(page, "a.txt").click();
+	await expect(fileTab("a.txt")).toHaveAttribute("data-preview", "true");
+	await expect(fileTab("README.md")).toHaveCount(1);
+
+	await fileRow(page, "pkg").click({ button: "right" });
+	await expect(page.getByTestId("file-tree-actions")).toBeVisible();
+	await expect(page.getByTestId("file-tree-open-in-tab")).toHaveCount(0);
 });
 
 test("a copied file pastes into another workspace, including an empty tree", async ({ page }) => {

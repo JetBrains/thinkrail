@@ -1,12 +1,6 @@
 import type { MessageKey } from "@thinkrail/locales";
 import type { Translator } from "@thinkrail/locales/react";
-import {
-	type ActionBadge,
-	copyText,
-	joinWorkspacePath,
-	type LayoutAttention,
-	readLayoutSelection,
-} from "../../lib";
+import { copyText, joinWorkspacePath, type LayoutAttention, readLayoutSelection } from "../../lib";
 import {
 	type CenterSplitDirection,
 	type ChatFirstPrompts,
@@ -73,7 +67,6 @@ export interface TabAction {
 	readonly unavailable?: { readonly label: string; readonly reason?: string };
 	readonly destructive?: true;
 	readonly testId?: string;
-	readonly badge?: ActionBadge;
 	readonly effect: TabActionEffect;
 }
 
@@ -81,10 +74,15 @@ export interface ChatTabAction {
 	readonly id: string;
 	readonly label: string;
 	readonly run: () => void;
-	readonly badge?: ActionBadge | undefined;
 }
 
 export type ChatTabActions = Readonly<Record<string, readonly ChatTabAction[]>>;
+
+export interface FileTabReveal {
+	readonly label: string;
+	readonly unavailableReason?: string | undefined;
+	readonly run: (path: string) => void;
+}
 
 export interface TabActionContext {
 	readonly document: WorkspaceLayoutDocument;
@@ -100,6 +98,7 @@ export interface TabActionContext {
 	readonly worktreePath: string;
 	readonly chatFirstPrompts?: ChatFirstPrompts | undefined;
 	readonly chatActions?: ChatTabActions | undefined;
+	readonly fileReveal?: FileTabReveal | undefined;
 }
 
 export interface TabActionHandlers {
@@ -248,7 +247,6 @@ function primaryActions(t: Translator, context: TabActionContext): TabAction[] {
 				surface: "both",
 				label: action.label,
 				testId: "tab-chat-action",
-				...(action.badge ? { badge: action.badge } : {}),
 				effect: { kind: "run", run: action.run },
 			});
 		}
@@ -307,9 +305,12 @@ function primaryActions(t: Translator, context: TabActionContext): TabAction[] {
 	return actions;
 }
 
-function copyActions(t: Translator, { tab, worktreePath }: TabActionContext): TabAction[] {
+function fileActions(
+	t: Translator,
+	{ tab, worktreePath, fileReveal }: TabActionContext,
+): TabAction[] {
 	if (tab.kind !== "file" && tab.kind !== "diff") return [];
-	return [
+	const actions: TabAction[] = [
 		{
 			id: "tab.copyPath",
 			section: "copy",
@@ -327,6 +328,21 @@ function copyActions(t: Translator, { tab, worktreePath }: TabActionContext): Ta
 			effect: { kind: "copy", text: tab.path },
 		},
 	];
+	if (fileReveal) {
+		const { label, unavailableReason } = fileReveal;
+		actions.push({
+			id: "tab.revealInFileManager",
+			section: "copy",
+			surface: "both",
+			label,
+			testId: "file-reveal",
+			...(unavailableReason !== undefined
+				? { unavailable: { label, reason: unavailableReason } }
+				: {}),
+			effect: { kind: "run", run: () => fileReveal.run(tab.path) },
+		});
+	}
+	return actions;
 }
 
 function splitActions(t: Translator, context: TabActionContext): TabAction[] {
@@ -513,7 +529,7 @@ function groupActions(t: Translator, context: TabActionContext): TabAction[] {
 export function tabActions(t: Translator, context: TabActionContext): TabAction[] {
 	return [
 		...primaryActions(t, context),
-		...copyActions(t, context),
+		...fileActions(t, context),
 		...splitActions(t, context),
 		...moveActions(t, context),
 		...newGroupActions(t, context),

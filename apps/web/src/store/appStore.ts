@@ -3232,7 +3232,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 						collapsedPanelSections: state.collapsedPanelSections.projects
 							? omitKey(state.collapsedPanelSections, "projects")
 							: state.collapsedPanelSections,
-				  }
+					}
 				: {}),
 		})),
 	toggleProjectExpanded: (projectId) =>

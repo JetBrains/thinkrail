@@ -302,7 +302,7 @@ export function LabelFilter({
 								data-label={entry.label}
 							>
 								<span className="min-w-0 flex-1 truncate">{entry.label}</span>
-								<span className="ml-12 tr-text-caption text-text-subtle">
+								<span className="ml-12 tr-text-metadata text-text-subtle">
 									{formatCount(locale, entry.sessions)}
 								</span>
 							</DropdownMenuRadioItem>

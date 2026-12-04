@@ -192,12 +192,9 @@ export interface PanelChatAction {
 	intent?: (chat: PanelChatTarget) => unknown;
 }
 
-export type PanelBadgeTone = "error" | "warning" | "info";
-
-/** What a badge query answers (other fields are ignored): the count, shown unless 0, in `tone`. */
+/** What a badge query answers (other fields are ignored): the count, shown unless 0. */
 export interface PanelBadgeValue {
 	count: number;
-	tone: PanelBadgeTone;
 }
 
 /**

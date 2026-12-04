@@ -1161,3 +1161,11 @@ A file the host rewrites in place (pi's `settings.json`) is read once, after the
 reply settles: a read overlapping the rewrite returns the old bytes followed by the new file's tail, and
 `expect.poll` rethrows that parse error instead of polling again. When no UI state marks the write, the poll
 parses through a helper that treats a torn read as "not yet".
+
+
+
+
+
+## File reveal actions
+
+`reveal-file-actions.spec.ts` exercises OS reveal from Files rows, file/diff tab menus and the Active tab palette through the existing `fs.reveal` contract. Its socket observer acknowledges the request without launching a file manager. It checks clicked versus active paths, compact folders, keyboard menus, preview retention, host-platform labels, old hosts, reconnect gating and error feedback.

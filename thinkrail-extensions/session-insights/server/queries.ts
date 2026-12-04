@@ -7,7 +7,6 @@ import {
 	AlignmentCache,
 	type BuiltTrace,
 	buildContextView,
-	buildDayTimeline,
 	buildErrorDetail,
 	buildFileDetail,
 	buildFindingsCount,
@@ -32,8 +31,6 @@ import {
 	childTranscriptsOf,
 	chromeTraceOutput,
 	composeOverview,
-	DAY_TIMELINE_QUERY,
-	DayRowCache,
 	DigestStore,
 	digestInStages,
 	ERROR_DETAIL_QUERY,
@@ -77,7 +74,6 @@ import {
 	type ProjectOverviewResult,
 	parseAlignParams,
 	parseCompareParams,
-	parseDayTimelineParams,
 	parseErrorDetailParams,
 	parseEventParams,
 	parseExportFixtureParams,
@@ -164,7 +160,6 @@ export function sessionInsightsQueries(
 ): Readonly<Record<string, ExtensionQuery>> {
 	let index: SessionIndex | undefined;
 	let traces: TraceStore | undefined;
-	let dayRows: DayRowCache | undefined;
 	let activity: SubagentActivityCache | undefined;
 	let digests: DigestStore | undefined;
 	let store: JsonStore | undefined;
@@ -177,7 +172,6 @@ export function sessionInsightsQueries(
 		() => {
 			index = undefined;
 			traces = undefined;
-			dayRows = undefined;
 			activity = undefined;
 			digests = undefined;
 			store = undefined;
@@ -361,22 +355,6 @@ export function sessionInsightsQueries(
 				: null,
 			sources: METRIC_SOURCES,
 		};
-	};
-
-	const day: ExtensionQuery = async (params) => {
-		const parsed = parseDayTimelineParams(params);
-		const sessions = sessionIndex();
-		const state = await sessions.ensureFresh(FRESH_BUDGET_MS);
-		dayRows ??= new DayRowCache();
-		return buildDayTimeline(
-			{
-				...listInput(sessions, host.sessionScope(parsed.scope)),
-				rows: dayRows,
-				trace: (file) => traceStore().trace(file),
-			},
-			state,
-			parsed,
-		);
 	};
 
 	const analysis: ExtensionQuery = async (params): Promise<SessionAnalysisResult> => {
@@ -882,7 +860,6 @@ export function sessionInsightsQueries(
 		[EVENT_ANCHOR_QUERY]: anchor,
 		[TRACE_SEARCH_QUERY]: search,
 		[SESSION_TIMELINE_QUERY]: timeline,
-		[DAY_TIMELINE_QUERY]: day,
 		[SESSION_ANALYSIS_QUERY]: analysis,
 		[ERROR_DETAIL_QUERY]: errorDetail,
 		[SESSION_SUBAGENTS_QUERY]: subagents,

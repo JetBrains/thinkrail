@@ -86,10 +86,12 @@ import {
 	selectAutoSettledCounts,
 	selectForegroundNeedsInput,
 	selectProjectIsRunning,
+	selectProjectNeedsAttention,
 	selectRepoProjects,
 	selectSupportsOnboarding,
 	selectSupportsProjectGroupHome,
 	selectWorkspaceIsRunning,
+	selectWorkspaceNeedsAttention,
 	selectWorkspacePartition,
 	selectWorkspaceReadAction,
 	settledReasonLabel,
@@ -110,6 +112,7 @@ import { NewWorkspaceDialog } from "./NewWorkspaceDialog";
 import { ProjectGroupStartDialog } from "./ProjectGroupStartDialog";
 import { groupMemberLabel, groupNodeKey, projectRailEntries } from "./projectGroups";
 import { RemoveWorkspaceDialog } from "./RemoveWorkspaceDialog";
+import { SectionHeader } from "./SectionHeader";
 import {
 	announceSettledShelf,
 	SETTLED_NOTICE_QUIET_MS,
@@ -450,7 +453,7 @@ export function ProjectTree({
 						: {})}
 					isSelected={selectedProjectId === project.id}
 					isExpanded={isExpanded}
-					needsAttention={!isExpanded && foregroundNeedsInput?.projectId === project.id}
+					needsAttention={!isExpanded && selectProjectNeedsAttention(stateProjection, project.id)}
 					isRunning={!isExpanded && selectProjectIsRunning(stateProjection, project.id)}
 					workspaceCount={(list ?? []).filter((w) => !isDefaultWorkspace(w)).length}
 					onToggle={() => toggleExpand(project.id)}
@@ -502,7 +505,7 @@ export function ProjectTree({
 									settled={settled}
 									now={now}
 									isActive={activeWorkspaceId === ws.id}
-									needsAttention={foregroundNeedsInput?.workspaceId === ws.id}
+									needsAttention={selectWorkspaceNeedsAttention(stateProjection, ws.id)}
 									isRunning={selectWorkspaceIsRunning(stateProjection, ws.id)}
 									canRename={canRenameWorkspace(protocolVersion, ws)}
 									canSettle={canSettleWorkspace(protocolVersion, ws)}
@@ -594,104 +597,104 @@ export function ProjectTree({
 
 			{projectsCollapsed ? null : (
 				<>
-			<p role="status" aria-live="polite" data-testid="project-move-status" className="sr-only">
-				{moveAnnouncement}
-			</p>
-			<DndContext
-				sensors={dragSensors}
-				collisionDetection={pointerWithin}
-				accessibility={{
-					announcements: QUIET_DRAG_ANNOUNCEMENTS,
-					screenReaderInstructions: { draggable: t("panels.projectTree.reorderInstructions") },
-				}}
-				onDragStart={({ active }) => setDraggingProjectId(String(active.id))}
-				onDragCancel={() => setDraggingProjectId(null)}
-				onDragEnd={dropProject}
-			>
-				<Tree
-					label={t("panels.projectTree.title")}
-					focusList="projects"
-					className="flex flex-col"
-					focusDefault={!activeIsChat}
-				>
-					{projectRailEntries(projects).map((entry) =>
-						entry.kind === "project" ? (
-							renderProject(entry.project)
-						) : (
-							<li key={`group:${entry.id}`} data-testid="project-group" data-group={entry.id}>
-								<GroupHeader
-									name={entry.name}
-									root={entry.root}
-									collapsed={collapsedRailNodes[groupNodeKey(entry.id)] === true}
-									isActive={
-										activeGroupId === entry.id ||
-										(workspaces[entry.id] ?? []).some((ws) => ws.id === activeWorkspaceId)
-									}
-									needsAttention={
-										collapsedRailNodes[groupNodeKey(entry.id)] === true &&
-										anyNeedsAttention(entry.projects)
-									}
-									onToggle={() => useAppStore.getState().toggleRailNode(groupNodeKey(entry.id))}
-									onStart={() => {
-										if (
-											(useAppStore.getState().protocolVersion ?? 0) >=
-											GROUP_WORKSPACE_PROTOCOL_VERSION
-										)
-											void openGroupWorkspace(entry.id, "chat").catch((error) =>
-												toast.error(errorText(error)),
-											);
-										else setGroupStartId(entry.id);
-									}}
-									{...(supportsGroupHome
-										? {
-												onOpen: () => {
-													if ((protocolVersion ?? 0) >= GROUP_WORKSPACE_PROTOCOL_VERSION)
-														void openGroupWorkspace(entry.id, "default").catch((error) =>
-															toast.error(errorText(error)),
-														);
-													else useAppStore.getState().selectProjectGroup(entry.id);
-												},
-												onOverview: () => useAppStore.getState().selectProjectGroup(entry.id),
+					<p role="status" aria-live="polite" data-testid="project-move-status" className="sr-only">
+						{moveAnnouncement}
+					</p>
+					<DndContext
+						sensors={dragSensors}
+						collisionDetection={pointerWithin}
+						accessibility={{
+							announcements: QUIET_DRAG_ANNOUNCEMENTS,
+							screenReaderInstructions: { draggable: t("panels.projectTree.reorderInstructions") },
+						}}
+						onDragStart={({ active }) => setDraggingProjectId(String(active.id))}
+						onDragCancel={() => setDraggingProjectId(null)}
+						onDragEnd={dropProject}
+					>
+						<Tree
+							label={t("panels.projectTree.title")}
+							focusList="projects"
+							className="flex flex-col"
+							focusDefault={!activeIsChat}
+						>
+							{projectRailEntries(projects).map((entry) =>
+								entry.kind === "project" ? (
+									renderProject(entry.project)
+								) : (
+									<li key={`group:${entry.id}`} data-testid="project-group" data-group={entry.id}>
+										<GroupHeader
+											name={entry.name}
+											root={entry.root}
+											collapsed={collapsedRailNodes[groupNodeKey(entry.id)] === true}
+											isActive={
+												activeGroupId === entry.id ||
+												(workspaces[entry.id] ?? []).some((ws) => ws.id === activeWorkspaceId)
 											}
-										: {})}
-								/>
-								{collapsedRailNodes[groupNodeKey(entry.id)] === true ? null : (
-									<ul
-										className="flex flex-col pl-16"
-										aria-label={t("panels.projectTree.group", { name: entry.name })}
-									>
-										{(protocolVersion ?? 0) >= GROUP_WORKSPACE_PROTOCOL_VERSION && (
-											<GroupDefaultRow
-												groupId={entry.id}
-												active={(workspaces[entry.id] ?? []).some(
-													(ws) => ws.kind === "group" && ws.id === activeWorkspaceId,
-												)}
-												needsAttention={foregroundNeedsInput?.projectId === entry.id}
-												onOpen={() =>
-													void openGroupWorkspace(entry.id, "default").catch((error) =>
+											needsAttention={
+												collapsedRailNodes[groupNodeKey(entry.id)] === true &&
+												anyNeedsAttention(entry.projects)
+											}
+											onToggle={() => useAppStore.getState().toggleRailNode(groupNodeKey(entry.id))}
+											onStart={() => {
+												if (
+													(useAppStore.getState().protocolVersion ?? 0) >=
+													GROUP_WORKSPACE_PROTOCOL_VERSION
+												)
+													void openGroupWorkspace(entry.id, "chat").catch((error) =>
 														toast.error(errorText(error)),
-													)
-												}
-											/>
+													);
+												else setGroupStartId(entry.id);
+											}}
+											{...(supportsGroupHome
+												? {
+														onOpen: () => {
+															if ((protocolVersion ?? 0) >= GROUP_WORKSPACE_PROTOCOL_VERSION)
+																void openGroupWorkspace(entry.id, "default").catch((error) =>
+																	toast.error(errorText(error)),
+																);
+															else useAppStore.getState().selectProjectGroup(entry.id);
+														},
+														onOverview: () => useAppStore.getState().selectProjectGroup(entry.id),
+													}
+												: {})}
+										/>
+										{collapsedRailNodes[groupNodeKey(entry.id)] === true ? null : (
+											<ul
+												className="flex flex-col pl-16"
+												aria-label={t("panels.projectTree.group", { name: entry.name })}
+											>
+												{(protocolVersion ?? 0) >= GROUP_WORKSPACE_PROTOCOL_VERSION && (
+													<GroupDefaultRow
+														groupId={entry.id}
+														active={(workspaces[entry.id] ?? []).some(
+															(ws) => ws.kind === "group" && ws.id === activeWorkspaceId,
+														)}
+														needsAttention={foregroundNeedsInput?.projectId === entry.id}
+														onOpen={() =>
+															void openGroupWorkspace(entry.id, "default").catch((error) =>
+																toast.error(errorText(error)),
+															)
+														}
+													/>
+												)}
+												{entry.projects.map((member) =>
+													renderProject(member, { path: member.projectGroup?.path ?? "" }),
+												)}
+											</ul>
 										)}
-										{entry.projects.map((member) =>
-											renderProject(member, { path: member.projectGroup?.path ?? "" }),
-										)}
-									</ul>
-								)}
-							</li>
-						),
-					)}
-				</Tree>
-				<DragOverlay dropAnimation={null}>
-					{draggingProject ? (
-						<div className="flex max-w-224 items-center gap-4 rounded-sm border border-primary bg-container-elevated-bg px-8 py-4 tr-text-ui text-text-default shadow-lg">
-							<RiFolderLine className="size-14 shrink-0 text-text-muted" />
-							<span className="truncate">{draggingProject.name}</span>
-						</div>
-					) : null}
-				</DragOverlay>
-			</DndContext>
+									</li>
+								),
+							)}
+						</Tree>
+						<DragOverlay dropAnimation={null}>
+							{draggingProject ? (
+								<div className="flex max-w-224 items-center gap-4 rounded-sm border border-primary bg-container-elevated-bg px-8 py-4 tr-text-ui text-text-default shadow-lg">
+									<RiFolderLine className="size-14 shrink-0 text-text-muted" />
+									<span className="truncate">{draggingProject.name}</span>
+								</div>
+							) : null}
+						</DragOverlay>
+					</DndContext>
 				</>
 			)}
 

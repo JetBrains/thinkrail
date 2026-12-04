@@ -123,7 +123,7 @@ function Markers({
 						x={label.x}
 						y={FIRST_LABEL_Y + label.row * LABEL_ROW}
 						textAnchor={label.anchor}
-						className={`${cliff ? "fill-series-7" : "fill-series-3"} tr-text-caption`}
+						className={`${cliff ? "fill-series-7" : "fill-series-3"} tr-text-metadata`}
 					>
 						{label.text}
 					</text>

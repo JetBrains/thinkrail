@@ -66,35 +66,32 @@ function harness() {
 const target = (projectId: string, panel = hub) => ({ panel, projectId });
 
 describe("a badge's answer", () => {
-	test("is a non-negative whole count and a known tone; extra fields are ignored, anything else is none", () => {
+	test("is a non-negative whole count; extra fields such as a tone are ignored, anything else is none", () => {
 		expect(parseBadgeValue({ count: 3, tone: "warning", tally: {}, remembered: true })).toEqual({
 			count: 3,
-			tone: "warning",
 		});
-		expect(parseBadgeValue({ count: 0, tone: "info" })).toEqual({ count: 0, tone: "info" });
+		expect(parseBadgeValue({ count: 0 })).toEqual({ count: 0 });
 		for (const malformed of [
 			null,
 			"3",
-			{ count: "3", tone: "error" },
-			{ count: -1, tone: "error" },
-			{ count: 1.5, tone: "error" },
-			{ count: Number.POSITIVE_INFINITY, tone: "error" },
-			{ count: 2, tone: "critical" },
-			{ count: 2 },
+			{ count: "3" },
+			{ count: -1 },
+			{ count: 1.5 },
+			{ count: Number.POSITIVE_INFINITY },
+			{ tone: "error" },
 		])
 			expect(parseBadgeValue(malformed)).toBeNull();
 	});
 
 	test("shows only above zero, said with the panel's plural label", () => {
-		expect(actionBadge(t, hub, { count: 3, tone: "error" })).toEqual({
+		expect(actionBadge(t, hub, { count: 3 })).toEqual({
 			count: 3,
-			tone: "error",
 			label: "3 findings to look at",
 		});
-		expect(actionBadge(t, hub, { count: 1, tone: "info" })?.label).toBe("1 finding to look at");
-		expect(actionBadge(t, hub, { count: 0, tone: "info" })).toBeUndefined();
+		expect(actionBadge(t, hub, { count: 1 })?.label).toBe("1 finding to look at");
+		expect(actionBadge(t, hub, { count: 0 })).toBeUndefined();
 		expect(actionBadge(t, hub, null)).toBeUndefined();
-		expect(actionBadge(t, plain, { count: 3, tone: "error" })).toBeUndefined();
+		expect(actionBadge(t, plain, { count: 3 })).toBeUndefined();
 	});
 });
 
@@ -153,9 +150,9 @@ describe("the badge store", () => {
 			["insights", { projectId: "p2" }],
 			["other", { projectId: "p1" }],
 		]);
-		await answer(0, { count: 4, tone: "error" });
+		await answer(0, { count: 4 });
 		const [shown] = badges.snapshot([target("p1")]);
-		expect(shown).toEqual({ count: 4, tone: "error" });
+		expect(shown).toEqual({ count: 4 });
 		expect(badges.snapshot([target("p1")])[0]).toBe(shown);
 		stopRail();
 		stopHeader();
@@ -171,11 +168,11 @@ describe("the badge store", () => {
 		badges.subscribe([target("p2")], () => {
 			two += 1;
 		});
-		await answer(0, { count: 2, tone: "warning" });
+		await answer(0, { count: 2 });
 		expect([one, two]).toEqual([1, 0]);
 		const before = badges.snapshot([target("p1"), target("p2")]);
 		world.handlers?.ask();
-		await answer(2, { count: 2, tone: "warning", at: 5 });
+		await answer(2, { count: 2, at: 5 });
 		expect([one, two]).toEqual([1, 0]);
 		expect(badges.snapshot([target("p1"), target("p2")])).toBe(before);
 	});
@@ -189,7 +186,7 @@ describe("the badge store", () => {
 		expect(world.stopped).toBe(0);
 		second();
 		expect(world.stopped).toBe(1);
-		asks[0]?.resolve({ count: 1, tone: "info" });
+		asks[0]?.resolve({ count: 1 });
 		await Promise.resolve();
 		badges.subscribe([target("p1")], () => {});
 		expect(asks).toHaveLength(2);
@@ -202,7 +199,7 @@ describe("the badge store", () => {
 		badges.subscribe([target("p2")], () => {})();
 		world.handlers?.ask();
 		expect(asks).toHaveLength(2);
-		await answer(0, { count: 1, tone: "info" });
+		await answer(0, { count: 1 });
 		world.handlers?.ask();
 		expect(asks.map(({ params }) => params.params)).toEqual([
 			{ projectId: "p1" },
@@ -217,9 +214,9 @@ describe("the badge store", () => {
 		badges.subscribe([target("p1"), target("p1", other)], () => {});
 		badges.refresh("insights");
 		expect(asks.map(({ params }) => params.extension)).toEqual(["insights", "other", "insights"]);
-		await answer(2, { count: 1, tone: "info" });
-		await answer(0, { count: 9, tone: "error" });
-		expect(badges.snapshot([target("p1")])).toEqual([{ count: 1, tone: "info" }]);
+		await answer(2, { count: 1 });
+		await answer(0, { count: 9 });
+		expect(badges.snapshot([target("p1")])).toEqual([{ count: 1 }]);
 	});
 
 	test("asks nothing while the page is hidden, the host is not connected or the panel is not openable", async () => {
@@ -244,9 +241,9 @@ describe("the badge store", () => {
 	test("a refused or malformed answer shows none, and the next ask tries again", async () => {
 		const { asks, badges, world, answer } = harness();
 		badges.subscribe([target("p1")], () => {});
-		await answer(0, { count: 3, tone: "error" });
+		await answer(0, { count: 3 });
 		world.handlers?.ask();
-		await answer(1, { count: "3", tone: "error" });
+		await answer(1, { count: "3" });
 		expect(badges.snapshot([target("p1")])).toEqual([null]);
 		world.handlers?.ask();
 		asks[2]?.reject(new Error("UNKNOWN_EXTENSION_QUERY"));
@@ -254,8 +251,8 @@ describe("the badge store", () => {
 		await Promise.resolve();
 		expect(badges.snapshot([target("p1")])).toEqual([null]);
 		world.handlers?.ask();
-		await answer(3, { count: 2, tone: "warning" });
-		expect(badges.snapshot([target("p1")])).toEqual([{ count: 2, tone: "warning" }]);
+		await answer(3, { count: 2 });
+		expect(badges.snapshot([target("p1")])).toEqual([{ count: 2 }]);
 	});
 
 	test("a new connection drops what the last one answered and ignores its late answers", async () => {
@@ -264,16 +261,16 @@ describe("the badge store", () => {
 		badges.subscribe([target("p1")], () => {
 			told += 1;
 		});
-		await answer(0, { count: 3, tone: "error" });
+		await answer(0, { count: 3 });
 		world.handlers?.ask();
 		world.generation = 2;
 		world.handlers?.reconnect();
 		expect(told).toBe(2);
 		expect(badges.snapshot([target("p1")])).toEqual([null]);
 		expect(asks).toHaveLength(3);
-		await answer(1, { count: 7, tone: "error" });
+		await answer(1, { count: 7 });
 		expect(badges.snapshot([target("p1")])).toEqual([null]);
-		await answer(2, { count: 1, tone: "info" });
-		expect(badges.snapshot([target("p1")])).toEqual([{ count: 1, tone: "info" }]);
+		await answer(2, { count: 1 });
+		expect(badges.snapshot([target("p1")])).toEqual([{ count: 1 }]);
 	});
 });

@@ -226,7 +226,8 @@ describe("the overview's cards", () => {
 		expect(words).toContain("choosing-a-workflow");
 		expect(words).toContain("Why it cost $0.27");
 		expect(words).toContain("No single cause stands out: 19 calls at a median $0.01.");
-		expect(words).toContain("A template over measured figures.");
+		expect(words).not.toContain("A template over measured figures.");
+		expect(markup).toContain('aria-label="A template over measured figures."');
 		expect(words).toContain("cache read 96%");
 		expect(words).toContain("0 cache rewrites");
 		expect(words).toContain("0 compactions");

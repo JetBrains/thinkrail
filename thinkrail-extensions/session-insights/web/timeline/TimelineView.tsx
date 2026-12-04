@@ -299,7 +299,7 @@ function Summary({ timeline, sources }: { timeline: SessionTimeline; sources: So
 	return (
 		<div
 			data-testid="timeline-summary"
-			className="flex shrink-0 flex-wrap items-center gap-x-16 gap-y-4 border-border-default border-b px-12 py-4 tr-text-caption text-text-muted"
+			className="flex shrink-0 flex-wrap items-center gap-x-16 gap-y-4 border-border-default border-b px-12 py-4 tr-text-metadata text-text-muted"
 		>
 			<IconTooltip
 				label={
@@ -424,7 +424,7 @@ function GapLabels({
 						data-cause={gap.cause}
 						transform={`translate(${(x0 + x1) / 2 + 4} ${height - 4}) rotate(-90)`}
 						className={cn(
-							"tr-text-caption",
+							"tr-text-metadata",
 							gap.cause === "user" ? "fill-primary" : "fill-text-muted",
 						)}
 					>

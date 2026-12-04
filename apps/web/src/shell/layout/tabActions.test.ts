@@ -160,6 +160,41 @@ describe("tabActions", () => {
 		});
 	});
 
+	test("file and diff reveal share the target path across menu and palette without selecting", () => {
+		const calls: string[] = [];
+		const fileReveal = { label: "Reveal in Finder", run: (path: string) => calls.push(path) };
+		const targets: LayoutCenterTab[] = [
+			file("a2"),
+			{ kind: "diff", id: "diff", name: "change", path: "src/changed.ts", before: "old" },
+		];
+		const document = documentWith({ center: { kind: "group", id: "center-a", tabs: targets } });
+		for (const tab of targets) {
+			const action = actionsFor(document, tab, { fileReveal }).find(
+				(item) => item.id === "tab.revealInFileManager",
+			);
+			expect(action).toMatchObject({ surface: "both", label: fileReveal.label });
+			if (!action) throw new Error("no file reveal action");
+			performTabAction(action, {
+				apply: () => calls.push("apply"),
+				select: () => calls.push("select"),
+				rename: () => calls.push("rename"),
+				focusGroup: () => calls.push("focus"),
+				hide: () => calls.push("hide"),
+				revealTool: () => calls.push("tool"),
+				close: () => calls.push("close"),
+			});
+		}
+		expect(calls).toEqual(["src/a2", "src/changed.ts"]);
+		expect(
+			actionsFor(document, file("a2"), {
+				fileReveal: { ...fileReveal, unavailableReason: "Host is offline" },
+			}).find((action) => action.id === "tab.revealInFileManager")?.unavailable?.reason,
+		).toBe("Host is offline");
+		expect(
+			actionsFor(documentWith(), terminal, { fileReveal }).map((action) => action.id),
+		).not.toContain("tab.revealInFileManager");
+	});
+
 	test("a singleton tool gets no center-only commands and is never closed as a tab", () => {
 		const actions = actionsFor(documentWith(), toolTab("projects"));
 		const all = actions.map((action) => action.id);
@@ -333,25 +368,5 @@ describe("tabActions", () => {
 			close: () => {},
 		});
 		expect(runs).toEqual(["s1"]);
-	});
-
-	test("a chat action keeps the badge the shell resolved for its chat, and one without has none", () => {
-		const chat: LayoutCenterTab = { kind: "chat", id: "chat", name: "", sessionId: "s1" };
-		const document = documentWith({ center: { kind: "group", id: "center-a", tabs: [chat] } });
-		const badge = { count: 3, tone: "warning", label: "3 findings to look at" } as const;
-		const chatActions = {
-			s1: [
-				{ id: "insights.hub", label: "Open in Insights", run: () => {}, badge },
-				{ id: "other.panel", label: "Open in Other", run: () => {} },
-			],
-		};
-		const offered = actionsFor(document, chat, { chatActions }).filter(
-			(action) => action.testId === "tab-chat-action",
-		);
-		expect(offered.map((action) => [action.label, action.badge])).toEqual([
-			["Open in Insights", badge],
-			["Open in Other", undefined],
-		]);
-		expect(offered[1]).not.toHaveProperty("badge");
 	});
 });

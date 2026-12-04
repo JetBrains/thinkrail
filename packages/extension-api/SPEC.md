@@ -20,7 +20,7 @@ The host retains registration, lifecycle and ordering; `define*` helpers preserv
   `ToolProminence`, `ToolWidth`, `ComposerSuggestionsReader`, `ToolRegistrationOptions`, `ToolInteraction`,
   `ToolInteractionState`, `ToolPlacement`, `WebExtension`, `GlobalOverlayProps`, `ExtensionCommand`,
   `ExtensionChord`, `ExtensionShortcut`, `ExtensionShortcutKey`, `defineWebExtension`, the panel contract
-  (`PanelDeclaration`, `PanelChatAction`, `PanelRail`, `PanelBadge`, `PanelBadgeValue`, `PanelBadgeTone`,
+  (`PanelDeclaration`, `PanelChatAction`, `PanelRail`, `PanelBadge`, `PanelBadgeValue`,
   `PanelProps`, `PanelHost`,
   `PanelChatTarget`, `PanelChatAnchor`, `PanelToolCall`, `PanelHostScope`, `PanelScope`), and the pure argument/result readers from `toolHelpers` and
   `toolResultContent`.
@@ -157,12 +157,13 @@ The host retains registration, lifecycle and ordering; `define*` helpers preserv
     cheatsheet's extension section, on the icon's tooltip and on the panel's palette row like any command.
     A separate shortcut shape was rejected: the command already carries the title, the chords and the
     prefix rule.
-  - `badge` (`PanelBadge`: `query`, `label`) — a count on the panel's rail icon and chat action, for the
-    project each would open it in (none for a chat without a project). The host asks `query` of the
-    extension's own server half with `{ projectId }` — when it first shows, on window focus, every minute
-    while the page is visible and on `refreshBadge` — and reads a `PanelBadgeValue` (`count`, and a `tone`,
-    `PanelBadgeTone`: `error` | `warning` | `info`), ignoring other fields; a malformed answer or a count
-    of 0 shows none. `label` is a plural key taking `{{count}}` ("3 findings to look at"), said after the
+  - `badge` (`PanelBadge`: `query`, `label`) — a count on the panel's rail icon and the chat header's
+    link, for the project each would open it in (none for a chat without a project), drawn as a quiet
+    footnote after the name. The host asks `query` of the extension's own server half with `{ projectId }`
+    — when it first shows, on window focus, every minute while the page is visible and on `refreshBadge` —
+    and reads a `PanelBadgeValue` (`count`), ignoring other fields; a malformed answer or a count of 0
+    shows none. There is no tone: a severity colour was dropped (2026-12-04) because a coloured count on
+    every entry point read as an alarm ([[module-ext-session-insights]] § Decisions). `label` is a plural key taking `{{count}}` ("3 findings to look at"), said after the
     entry point's name and in its tooltip. The query must be cheap: it runs without the panel open, on a
     timer. *Rejected:* a web-half callback computing the value, since the shell would run extension code
     outside a panel, and a server push, which needs a new protocol; a declared query keeps the count a

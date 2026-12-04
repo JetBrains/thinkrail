@@ -1,5 +1,4 @@
 import {
-	type FindingSeverity,
 	type FindingsCountParams,
 	type FindingsCountResult,
 	type FindingsTally,
@@ -33,11 +32,6 @@ export function parseFindingsCountParams(value: unknown): FindingsCountParams {
 			return { projectId };
 	}
 	throw new Error("Invalid findings.count params");
-}
-
-/** The most severe severity present; `info` at zero. */
-function toneOf(tally: FindingsTally): FindingSeverity {
-	return tally.error > 0 ? "error" : tally.warning > 0 ? "warning" : "info";
 }
 
 /**
@@ -78,7 +72,6 @@ function answer(tally: FindingsTally, remembered: boolean, at: number | null): F
 	return {
 		apiVersion: SESSION_INSIGHTS_API_VERSION,
 		count: tally.total,
-		tone: toneOf(tally),
 		tally,
 		remembered,
 		at,

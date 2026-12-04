@@ -147,7 +147,7 @@ export function UsageChart({
 	return (
 		<figure data-testid="usage-chart" data-days={days.length} className="flex flex-col gap-4">
 			<div className="grid grid-cols-[4rem_minmax(0,1fr)] gap-x-4">
-				<div className="flex h-160 flex-col justify-between text-right tr-text-caption text-text-subtle tabular-nums">
+				<div className="flex h-160 flex-col justify-between text-right tr-text-metadata text-text-subtle tabular-nums">
 					<span>{valueText(locale, metric, max)}</span>
 					<span>{valueText(locale, metric, max / 2)}</span>
 					<span>{valueText(locale, metric, 0)}</span>
@@ -233,7 +233,7 @@ export function UsageChart({
 									dx={4}
 									y={12 + index * 12}
 									textAnchor={at / n > 0.6 ? "end" : "start"}
-									className="fill-feedback-warning tr-text-caption"
+									className="fill-feedback-warning tr-text-metadata"
 								>
 									{t(MARKER_LABEL[marker.kind], {
 										day: dayLabel(locale, marker.day),
@@ -252,7 +252,7 @@ export function UsageChart({
 							x={percent(at)}
 							y={12}
 							textAnchor={at === 0 ? "start" : at === n - 1 ? "end" : "middle"}
-							className="fill-text-subtle tr-text-caption"
+							className="fill-text-subtle tr-text-metadata"
 						>
 							{dayLabel(locale, day)}
 						</text>

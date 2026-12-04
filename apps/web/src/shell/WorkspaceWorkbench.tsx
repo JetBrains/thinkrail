@@ -45,10 +45,12 @@ import { ArtifactsPanel } from "../panels/ArtifactsPanel";
 import { DiffPane } from "../panels/DiffPane";
 import { FilePane } from "../panels/FilePane";
 import { FilesPanel } from "../panels/FilesPanel";
+import { revealInFileManager } from "../panels/fileTreeActions";
 import { openIssueSession } from "../panels/issueSession";
 import { startChatInTab } from "../panels/openChat";
 import { fileComparisonTab, openFileAtLine, openFileInTab } from "../panels/openTabs";
 import { ProjectTree } from "../panels/ProjectTree";
+import { useFileManagerReveal } from "../panels/RevealMenuItems";
 import { ReviewPanel, selectActiveReviewedPath } from "../panels/ReviewPanel";
 import { reviewFlagForPaths, reviewFlags, tabReviewPaths } from "../panels/reviewModel";
 import { SpecsPanel } from "../panels/SpecsPanel";
@@ -409,6 +411,21 @@ function suggestionShortcuts(keybindings: ResolvedKeybindings): SuggestionShortc
 
 export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 	const t = useT();
+	const reveal = useFileManagerReveal();
+	const revealLabel = t(reveal.label);
+	const revealOffline = reveal.state === "offline" ? t("panels.reveal.offline") : undefined;
+	const revealHidden = reveal.state === "unsupported";
+	const fileReveal = useMemo(
+		() =>
+			revealHidden
+				? undefined
+				: {
+						label: revealLabel,
+						unavailableReason: revealOffline,
+						run: (path: string) => revealInFileManager(workspaceId, path),
+					},
+		[revealHidden, revealLabel, revealOffline, workspaceId],
+	);
 	const status = useAppStore((state) => state.status);
 	const connectionGeneration = useAppStore((state) => state.connectionGeneration);
 	const canRenameChat = useAppStore(selectCanRenameChat);
@@ -463,8 +480,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 	const landingChord = keybindingLabel(keybindings, "region.next");
 	const chipShortcuts = useMemo(() => suggestionShortcuts(keybindings), [keybindings]);
 	const chatActions = useChatActions();
-	const badgedChatActions = useBadgedChatActions(workspaceId, chatActions);
-	const chatTabActions = useChatTabActions(workspaceId, badgedChatActions);
+	const chatTabActions = useChatTabActions(workspaceId, chatActions);
 	const railItems = useLeftRailItems();
 	const requestRenameChat = useCallback(
 		(sessionId: string, titleInput: string, currentTitle: string) => {
@@ -1101,6 +1117,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 				leftRailItems={railItems}
 				renderTabBody={renderTabBody}
 				renderTabAdornment={renderTabAdornment}
+				{...(fileReveal ? { fileReveal } : {})}
 				renderToolBody={renderToolBody}
 				renderEmptyCenter={renderContextEmptyCenter}
 				renderCenterActions={renderCenterActions}

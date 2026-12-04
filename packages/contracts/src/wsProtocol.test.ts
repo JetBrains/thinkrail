@@ -100,6 +100,7 @@ import {
 	PI_PACKAGES_PROTOCOL_VERSION,
 	PLAN_REVIEW_SUBAGENT_PROTOCOL_VERSION,
 	PLAN_SUMMARY_GENERATION_PROTOCOL_VERSION,
+	PR_COMPARE_BODY_PROTOCOL_VERSION,
 	PROJECT_GROUP_HOME_PROTOCOL_VERSION,
 	PROJECT_GROUPS_PROTOCOL_VERSION,
 	PROJECT_ORDER_PROTOCOL_VERSION,
@@ -608,6 +609,11 @@ test("background workspace creation is pinned to v111", () => {
 	expect(WS_METHODS.workspaceDismissCreation).toBe("workspace.dismissCreation");
 	expect(WS_CHANNELS.workspaceCreationChanged).toBe("workspace.creationChanged");
 	expect(WS_CHANNELS.workspaceCreationRemoved).toBe("workspace.creationRemoved");
+});
+
+test("the compare hand-off carries an omitted body from v139", () => {
+	expect(PR_COMPARE_BODY_PROTOCOL_VERSION).toBe(139);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(PR_COMPARE_BODY_PROTOCOL_VERSION);
 });
 
 test("user theme files are pinned to v92", () => {

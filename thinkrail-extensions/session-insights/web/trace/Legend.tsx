@@ -65,7 +65,7 @@ export function Legend({
 	return (
 		<div
 			data-testid={testId}
-			className="flex shrink-0 flex-wrap items-center gap-x-12 gap-y-2 border-border-default border-t px-12 py-4 tr-text-caption text-text-muted"
+			className="flex shrink-0 flex-wrap items-center gap-x-12 gap-y-2 border-border-default border-t px-12 py-4 tr-text-metadata text-text-muted"
 		>
 			{calls ? (
 				<Swatch className={SERIES_SWATCH[LLM_SERIES]}>

@@ -10,10 +10,11 @@ tags: [ui, resilience]
 ## Responsibility
 
 The app's dependency-light shared React primitives: the error boundary that keeps one failed region from
-unmounting the root, project-custom icons, attention and working dots and the shared working brand
-badge for the Projects rail, the count pill of a badged action, the quiet-scroll frame, the keycap and
-match-highlight vocabulary of the two search surfaces, and the shared loading-skeleton primitive. The
-shared shadcn primitives live in [[module-ui]] (`@thinkrail/ui/*`), not this module.
+unmounting the root, project-custom icons, the attention dot and working dot/icon treatment used by
+feature panels, the shared working brand badge for the Projects rail, the count pill of a badged action,
+the quiet-scroll frame, the keycap and match-highlight vocabulary of the two search surfaces, and the
+shared loading-skeleton primitive. Shared shadcn primitives live in [[module-ui]] (`@thinkrail/ui/*`),
+not this module.
 
 ## Boundary
 

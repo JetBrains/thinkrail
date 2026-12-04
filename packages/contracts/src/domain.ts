@@ -525,6 +525,8 @@ export interface OpenPrResult {
 	review?: OpenBranchReview;
 	url?: string;
 	compareUrl?: string;
+	/** `compare` only: the description that did not fit the review page link (`PR_COMPARE_BODY_PROTOCOL_VERSION`). */
+	omittedBody?: string;
 	/** `updated` only: whether the `gh pr edit --body` refresh actually succeeded. */
 	bodyRefreshed?: boolean;
 	/** `compare` only: why the direct gh path was unavailable, when the host could tell. */
@@ -1542,6 +1544,8 @@ export interface GithubAuthStatus {
 	connected: boolean;
 	login?: string;
 	scopes?: string[];
+	/** gh couldn't confirm its github.com account (e.g. no network): not a sign-out. */
+	unverified?: true;
 }
 
 export interface GitlabAuthStatus {

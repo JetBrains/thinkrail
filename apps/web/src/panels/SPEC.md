@@ -387,17 +387,25 @@ treatment.
   reveals only if the active file differs from the persisted `seenActivePath`, and then skips the scroll
   restore so the two cannot fight. Auto-reveal never switches the side tab or the mode. Clicks still open
   the editor. Right-clicking a file or folder row (a touch long-press, or the Context Menu key / Shift+F10 on
-  a focused row) opens its menu: **Open in browser** first for an HTML file from a host at
+  a focused row) opens its menu: for a file, **Open in tab** first (the double-click result,
+  `openFileInTab(…, "keep")`: a kept tab that the next single-click preview does not replace), then **Open in
+  browser** for an HTML file from a host at
   `BROWSER_VIEW_PROTOCOL_VERSION` (v122; `OpenInBrowserMenuItem`, also in the Artifacts row menu after
   Reveal, and `OpenInBrowserButton` in the file tab's toolbar and, through `ResourceHost.OpenInBrowser`, in
-  every framed preview), then the **OS reveal** (below), then **Copy path** (absolute, through
+  every framed preview), then the **OS reveal** (below); folders get neither open item, since they expand
+  in place. A separator follows that group, then **Copy path** (absolute, through
   `fileTreeActions.copyWorkspacePath`, shared with the Artifacts and Specs menus) and **Copy relative
   path** (worktree-relative). The **OS reveal** (`RevealMenuItems.RevealInFileManagerMenuItem`, shown from
   a host at `FS_REVEAL_PROTOCOL_VERSION`, v152) calls `fs.reveal`, so the host's file manager opens the
   entry's folder with the entry selected. Its label follows `hostPlatform` (*Reveal in Finder* / *Show in
   Explorer* / *Reveal in file manager* on Linux or an unknown host) because the name tells the user which
   app will open. A failure shows a toast. Like every host reveal, it happens on the host's machine, so a
-  remote browser does not see it. The Files, Artifacts and Specs menus share this one item. "Open in browser" opens the host's `/view/` URL with `window.open(…,
+  remote browser does not see it. The Files, Artifacts and Specs menus share this one item.
+  `useFileManagerReveal` is its one availability rule, shared with the shell's file/diff tab action: hidden
+  on a host that predates v134, disabled while the host is unreachable (`selectHostReachable`, so also
+  between a reconnect and its welcome; the tab action says so), and the same platform label. The shared
+  request helper rechecks both before sending, so a stale menu cannot queue a reveal for reconnect.
+  "Open in browser" opens the host's `/view/` URL with `window.open(…,
   "noopener,noreferrer")`: a new tab on the web, the system browser on the desktop
   ([[submodule-server-host]] serves it sandboxed, [[module-desktop]] routes it to the OS). A compacted folder copies its deepest path, matching its label, and copying
   neither opens nor selects the row. The row stays highlighted while its menu is open. From a host at
@@ -1336,9 +1344,9 @@ a project picker, the prompt hero, and the reused
   offered in both states and stays enabled while busy (`aria-busy`, clicks ignored), as Providers' Refresh
   does, because disabling the focused button dropped focus and the next Esc closed Settings. Only an answered
   probe is a status, and only the latest request's: reopening the section shows the last answer while it
-  re-probes, and a failed request never reads as signed out — it keeps the answer, or with none shows a
-  could-not-check notice. Before any answer the block is a skeleton; `data-connected` exists only once
-  gh has answered);
+  re-probes, and a failed request or an `unverified` answer (gh couldn't confirm its account) never
+  reads as signed out — it keeps the answer, or with none shows a could-not-check notice. Before any
+  answer the block is a skeleton; `data-connected` exists only once gh has answered);
   **`LanguageSettings`** (gated by `LOCALES_PROTOCOL_VERSION`; a store-integrating container over the
   props-driven `LanguagePage`, whose derivations come from [[submodule-web-i18n]]): the **Interface
   language** is an **expensive** list choice — arrows only move a pending pick, Enter or Space applies it,
@@ -2270,7 +2278,17 @@ own section. The kebab menu (`plan-menu`, a
   generation, so a refresh that times out cannot wipe the cached answer that arrived while it ran. The
   URL is kept across refetches while the review number matches. A `compare` result opens the prefilled
   GitHub
-  compare page (`window.open`); every outcome toasts, uncommitted files get a separate info toast.
+  compare page (`window.open`); every outcome toasts, uncommitted files get a separate info toast. A
+  `compare` result that carries **`omittedBody`** means the description did not fit the URL: the runner
+  opens `PrSetupDialog` instead of the tab (`compare-body`, or the `gh` variant carrying the same body) so
+  the full text sits in a selectable box with a copy button — no auto-open, no claim that the form is
+  prefilled. The copy button is a convenience: it reports "copied" only from `copyText`'s own answer, so a
+  plain-HTTP remote client or a denied permission leaves the text on screen, per `lib/SPEC.md`. When the
+  `gh` setup dialog shows the omitted body, it does not also show the prefill hint. With an omitted body
+  the in-dialog link opens the page but leaves the dialog open and keeps `lastSubmit`, so the text stays
+  copyable after the page opens and Open PR again restores the edits; X or Esc closes it. An older browser
+  that receives the host's compatibility error keeps its edits through the ordinary submit-error
+  path; reloading is not a draft save.
   The `pr.open` request runs with a **180s timeout** (push + gh mutation can outlast the transport's
   60s default) and the header button wears a spinner while any PR work is in flight — the
   **Pushing…** label only during the actual submit (a preview fetch is not a push, and its failure

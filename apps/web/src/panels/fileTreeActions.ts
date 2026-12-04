@@ -1,7 +1,13 @@
 import { FS_MUTATIONS_PROTOCOL_VERSION, FS_REVEAL_PROTOCOL_VERSION } from "@thinkrail/contracts";
 import { t } from "@thinkrail/locales/react";
 import { copyText, fileName, joinWorkspacePath } from "../lib";
-import { type FileClipboard, selectWorkspaceById, toast, useAppStore } from "../store";
+import {
+	type FileClipboard,
+	selectHostReachable,
+	selectWorkspaceById,
+	toast,
+	useAppStore,
+} from "../store";
 import { errorText, getTransport, wsErrorCode } from "../transport";
 
 export function supportsFileMutations(protocolVersion: number | null): boolean {
@@ -25,6 +31,8 @@ export function revealInFilesPanel(workspaceId: string, path: string): void {
 }
 
 export function revealInFileManager(workspaceId: string, path: string): void {
+	const state = useAppStore.getState();
+	if (!selectHostReachable(state) || !supportsFsReveal(state.protocolVersion)) return;
 	void getTransport()
 		.request("fs.reveal", { workspaceId, path })
 		.catch((error) => toast.error(errorText(error), t("panels.reveal.failed")));
