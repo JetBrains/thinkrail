@@ -58,6 +58,13 @@ reports into one normal result. It also merges shard failure ids into Playwright
 so `--last-failed` remains a valid serial repair loop. No-agent coverage is identical whether the count
 is one or many.
 
+On CI, Playwright retries a failed test once, and a test that passes on that retry counts as flaky. The
+HTML report is uploaded when a job fails and also when any test was flaky. `flakyReporter.ts` runs after
+the HTML reporter, from the merged lane report and from the source, binary and desktop configs, and writes
+`FLAKY.txt` (the flaky tests' titles) into the report folder. The upload step keys on that file. So a flake
+that the retry hid still leaves its failed attempt's error context and the retry's trace, instead of
+nothing.
+
 The automatic count is half the available CPU parallelism, clamped to 1–8. Developers may explicitly
 select 1–16 lanes; `e2e:serial` is the stable debugging fallback. A focused invocation carrying Playwright
 arguments defaults to one lane unless its shard count is explicit, so an iteration on one spec stays cheap.
@@ -179,6 +186,15 @@ single expansion, stale reply rejection, empty closed issues, failure/retry, ref
 v113 compatibility floor. It does not access a real tracker or execute an agent; host unit fixtures
 cover binding and protocol validation. Its ordinary project-open fixture still requires Git to be
 available in the hermetic host environment.
+
+## Custom model servers
+
+`settings-custom-endpoints.spec.ts` uses a disposable loopback OpenAI-compatible server, including
+Chat Completions and Responses streams. It covers detection, saved API selection, a real pi request
+through each API, editing and removal. The Responses case also checks that re-opening the dialog keeps
+the selected API, preserves a handwritten `input: ["text", "image"]` declaration, and sends a real
+attachment as Responses `input_image` content; no external provider tokens are spent. An older
+advertised host version hides the choice and receives the legacy save payload.
 
 ## Repository cloning
 
@@ -783,8 +799,10 @@ sample, `extension-examples/palette`, never npm or thinkrail.ai.
   empties `extensions.json`), asks the agent for a `color_palette` call and asserts the rendered swatches.
 
 **Voice input** (`voice-input.spec.ts`) never reaches NVIDIA's servers or a microphone.
-- Every host gets `THINKRAIL_SPEECH_MANIFEST` pointing at the lane's `speech-fixture/manifest.json`, which
-  global setup writes (`fixtures/speech.ts`):
+- Every host gets `THINKRAIL_SPEECH_MANIFEST` pointing at a run-specific manifest in the lane's
+  `speech-fixture/` directory, which global setup writes (`fixtures/speech.ts`). The runner creates
+  `THINKRAIL_E2E_SPEECH_RUN_ID` once and its child processes inherit it, so config, global setup and
+  workers agree on the file while each lane keeps its own directory:
   - The runtime archive is a `file://` tar.gz holding a `nemo-speech` shell wrapper that runs the repo's
     `packages/server/src/speech/fakeNemoSpeech.ts` under the runner's bun. Every 160 ms of audio becomes
     the next word of a scripted sentence.
@@ -793,8 +811,10 @@ sample, `extension-examples/palette`, never npm or thinkrail.ai.
     (base + 6), a few bytes at a time, so an install can be caught and cancelled.
 - Chromium runs with `--use-fake-ui-for-media-stream --use-fake-device-for-media-stream`, so the fake
   device's tone streams real PCM frames.
-- The host boots before the manifest exists (see below) and logs one unreadable-manifest warning. The
-  spec's `beforeAll` runs `speech.remove`, which re-reads it.
+- The host boots before this run's manifest exists (see below) and logs one unreadable-manifest
+  warning. Its first speech request then reads the seeded manifest. A run never reuses the previous
+  run's manifest name: after an interrupted run, caching that old manifest before global setup
+  regenerates the archive would compare the new bytes against the old length and checksum.
 - The spec is serial and skipped on Windows, where the wrapper is a POSIX shell script.
 - `voice-field-writers.spec.ts` bundles `apps/web/src/speech/field.ts` through
   `fixtures/speechFieldsEntry.ts` (with `bun build --format=iife`) into a bare page, and drives the
@@ -817,6 +837,29 @@ sample, `extension-examples/palette`, never npm or thinkrail.ai.
 Playwright starts the host (`webServer`) before `globalSetup`, so global setup clears the lane's data dir
 while a live host writes its logs there; it removes the dir with `removeTree`, which retries the resulting
 `ENOTEMPTY` instead of failing the lane.
+
+`terminals.spec.ts` selects real shell output with the mouse and reads Chromium's clipboard after
+mouseup. Copy-on-select stays off by default; enabling it through Settings (a client-local preference, so
+the test resets it through the row's Reset) applies to the already-open terminal without remounting it. A held drag outlasts the 150 ms settling interval without changing the
+clipboard, then writes exactly the selected text on release; the off case keeps the prior clipboard.
+These probes preserve the existing explicit copy/paste chord and SIGINT coverage and make no agent calls.
+
+Terminal specs run the runner's real shell, which may drop input typed before its line editor is up: zsh
+discards typeahead while it starts and after an interrupt. `runInTerminal` therefore waits until the screen's
+last non-empty row ends in a prompt character (`$`, `%`, `#` or `>`, `waitShellPrompt`), so a command is
+not sent into a starting or interrupted shell. The wait is bounded (3 s) and then types anyway. A screen
+can legitimately show no prompt: the attach-replay spec drops the socket, and bash's first prompt goes
+with it. Such a shell is long ready by then.
+
+The shared fixtures wait on slow host steps for longer than Playwright's 5 s default. `openFixtureProject`
+waits for the project row and the default workspace row, and `createWorkspaceViaDialog` for the new chat tab,
+up to 15 s each (`SLOW_HOST_STEP_MS`). Opening a project creates the default workspace with synchronous git
+calls and fsync'd saves before `workspace.list` answers with per-row diff stats, and a new workspace's chat
+tab waits for the worktree checkout and the pi session start. On a loaded CI runner, where WebKit specs run
+last in each lane, those replies passed 5 s often enough to be the suite's most common flake. They arrive;
+nothing is lost. `revealWorkbenchTool` repeats its read-then-click until the rail control reads pressed,
+because the app may reveal a tool itself between the read and the click (Review once the active diff gains
+its first comment, 250 ms after the last click), and the stale click would then hide it again.
 
 Every concurrent lane derives a distinct data dir, HOME, pi-agent dir, fixture repository, binary cache,
 desktop cache/state plus ready/control files, Playwright transform cache, restart artifacts,
@@ -865,7 +908,7 @@ lands in the sandbox and a new detection source is pinned everywhere at once.
   `e2e/fixtures/git.ts` is the one place specs shell out to `git` (`git`, `gitQuiet`, `gitText`, `gitAs`,
   `commitFile`); `gitAs`/`commitFile` pin a throwaway e2e identity so a seeded commit's authorship never
   depends on the developer machine's real git config. `e2e/fixtures/pierre.ts` is the one place specs
-  touch `@pierre/diffs`' DOM and worker (`pierreLines`, `pierreLineNumber`, `selectPierreLine`,
+  touch `@pierre/diffs`' DOM and worker (`pierreLines`, `pierreLineNumber`, `pierreLineLayout`, `selectPierreLine`,
   `pierreCollapsedContext`, `pierreDeletionsSide`, `holdPierreWorkers`): a Pierre release that renames
   `data-line`, `data-column-number`, `data-unmodified-lines` or `data-deletions` is a one-file repair, and no spec
   encodes how a line is selected. A probe that reveals a line inside a Pierre surface holds the worker script
@@ -876,7 +919,9 @@ lands in the sandbox and a new detection source is pinned everywhere at once.
   resize and hide the auxiliary stacks.
   `e2e/no-webassembly.spec.ts` launches Chromium with `--js-flags=--jitless`, which removes
   `WebAssembly` from the page and its workers alike, and pins that a diff, a phone-class code file, Monaco
-  and a chat fence still show their source as plain text.
+  and a chat fence still show their source as plain text. Source-diff wrapping probes cover the native Pierre
+  layout in split and unified views, persistence across reload and the Changes scope toolbar, capability
+  gating for rich renderers, and the WASM-free fallback's preserved source markers and bounded DOM.
 - **Consumes:** the built web artifact, the host's public boot/wire behavior, sanctioned server test-fixture
   exports, the desktop's clipboard reader (`apps/desktop/src/nativeClipboard.ts`, with a fake helper spawner), CLI binary, the locator, ready-document poller and `within` deadline from [[module-artifact-tests]], shared
   retrying teardown helper, git, Chromium, and Playwright. Standalone native/installer smoke and shared
@@ -1009,6 +1054,14 @@ Agent naming (`agent-naming.live.spec.ts`) covers the first name/branch move and
 guard: push an unnamed workspace to a disposable local bare remote, let the real agent name it, and
 assert the tool's kept-branch verdict, persisted label, live sidebar and unchanged upstream. No external
 Git remote is contacted; the agent phase still requires the ordinary live-provider qualification.
+The adaptive-layout cases in `changes-review.spec.ts` and `visualize.spec.ts` keep the displayed
+source diff and its Split/Inline control aligned across narrow and wide panes, a code-size change,
+Stacked/One-file review switches, and remounts of individual git and two-file comparison tabs. A manual
+choice remains local to its tab; another tab continues adapting. Their screenshots are review evidence.
+Cases that assert split-side anchors, cursor rows or both long-line columns explicitly choose Split
+before interacting with those columns. The large-rewrite case chooses Inline and scrolls across its
+equal-sized deletion and addition blocks to verify the first added line enters the viewport while
+the diff stays virtualized; it retains the expensive-diff notice and explicit Show anyway step.
 `environment-settings.spec.ts` drives Settings →
 Environment through rejected and accepted saves and a reload; the host was launched with
 `PI_CODING_AGENT_DIR`, so it also proves the launch value stays in use and is reported as set at launch. It
@@ -1090,7 +1143,11 @@ for the Virtuoso compensation patch ([[submodule-web-chat]]). A second case disp
 while pinned. In Chromium it scrolls nothing, standing in for a notch that WebKit's async scrolling lost
 to a pin write. A real notch 400 ms later must then move the content by exactly its delta and detach,
 without the pin catching up first. WebKit performs a default scroll for an untrusted wheel, so this case
-cannot model the loss there.
+cannot model the loss there. Frame cases wheel over a visualize HTML mockup until the frame's own scroll
+is exhausted, in both its interactive view (provenance from the bridge) and its static view (provenance
+from hover). The chained notches must then detach the following reader and move the transcript up. A
+mockup whose script keeps moving focus to a far input must leave the reader following, its view never
+moving back.
 Before handoff, every app-affecting change runs the complete `bun run e2e` no-agent gate. Artifact-only
 regressions remain covered by `e2e:binary`, `e2e:desktop`, and their shared host probe: a synthetic
 opaque external extension loads with no `pi` executable on `PATH` for default and custom

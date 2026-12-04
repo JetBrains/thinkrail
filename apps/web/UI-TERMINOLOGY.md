@@ -178,7 +178,7 @@ Tab-body components:
 | File Pane | `panels/FilePane.tsx` → `FilePane` | `FileTab` | Registry-dispatched file viewer; richer formats get renderer toggles |
 | — Code File | `resource-renderers/support/MonacoEditor.tsx` / `resource-renderers/renderers/code/PierreFile.tsx` (lazy) | — | Read-only Monaco source on desktop, Pierre source on phones |
 | — Markdown Preview | `resource-renderers/support/MarkdownPreview.tsx` → `MarkdownPreview` (lazy) | — | Rendered markdown (document skin) |
-| Diff Pane | `panels/DiffPane.tsx` → `DiffPane` | `DiffTab` | File diff; Split\|Inline or Source\|Rendered toggle |
+| Diff Pane | `panels/DiffPane.tsx` → `DiffPane` | `DiffTab` | File diff; Wrap lines, Split\|Inline or Source\|Rendered toggle |
 | — Source Diff | `resource-renderers/renderers/code/PierreDiff.tsx` (lazy) | — | Read-only Pierre split/unified source diff with review and hunk actions |
 | — Rendered Diff | `resource-renderers/support/RenderedDiff.tsx` → `RenderedDiff` (lazy) | — | Rich markdown diff (`<ins>`/`<del>`) |
 | Changes Review Pane | `panels/ChangesReviewPane.tsx` → `ChangesReviewPane` | `ChangesTab` | Every changed file of one scope as sections; **Stacked** \| **One file** modes (its own section below) |
@@ -366,6 +366,7 @@ Files tool is its navigator.
 | — Collapse / Expand All | `HeaderIconButton` | `changes-review-collapse-all` / `changes-review-expand-all` | Every section at once (Stacked only) |
 | — Review Guide Toggle | `HeaderIconButton` | `changes-review-guide-toggle` | Show / hide the Review Guide |
 | — Whitespace Toggle | `HeaderIconButton` (¶) | `changes-review-toggle-whitespace` | Hide whitespace changes |
+| — Wrap Lines Toggle | `DiffWrapToggle` | `diff-toggle-wrap` | Wraps long source lines in every code section; client-local, shown only when a section's renderer can wrap |
 | — Diff View Toggle | `ToggleSegment` | `changes-review-toggle-split` / `changes-review-toggle-inline` | Split \| Inline (desktop only) |
 | — Layout Toggle | `ToggleSegment` | `changes-review-layout-stacked` / `changes-review-layout-single` | Stacked \| One file |
 | File Section | `ChangesFileSection` | `changes-section` (`data-path`, `data-status`, `data-collapsed`, `data-viewed`) | One changed file: header + lazily read diff body, dispatched like the Diff Pane |

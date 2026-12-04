@@ -266,7 +266,18 @@ treatment.
   right default). Rows whose persisted expansion outlives this client's fetched lists
   (a fresh reload) fetch their missing `workspace.list` lazily; an already-fetched list is refreshed on
   an explicit expand gesture and by transport after a new welcome/reconnect generation, never refetched in
-  a loop. The active workspace must
+  a loop.
+  - **Loading.** Rows come from a list asked without diff stats (`includeDiffStats: false`), so they never
+    wait on per-row `git diff`; that list keeps the rows' known stats. A second, stats-bearing request then
+    sets or clears only `diffStats` (`mergeWorkspaceDiffStats`). The sidebar does not show them; the plan
+    header's `+/−` badge updates a moment later.
+  - **Failure.** A failed first load replaces the loading skeleton with one row: "Couldn't load workspaces"
+    and **Retry** (`workspace-list-error`). When the error has a message, hovering or focusing the text
+    shows it in a tooltip. The failure is local to `ProjectTree` and stops the lazy fetch for that project,
+    so a broken repository is not re-asked on every render. Retry, re-expanding the project and a new
+    connection generation clear it and ask again. There is no timer-based retry.
+
+  The active workspace must
   also stay visible: when `ProjectTree` mounts with an active workspace, or the active workspace's derived
   owning project changes or first becomes resolvable, it expands that parent project — this reveal applies
   *on top of* the persisted baseline (a persisted collapse never hides the active workspace). A manual collapse
@@ -1215,7 +1226,11 @@ a project picker, the prompt hero, and the reused
   a host without the group, stays a generic row); hand-written `models.json` providers stay in Signed in
   with the outside-the-app note, not repeated here. The dialog is one form for a company gateway and a local server: name,
   address with local preset chips (Ollama, LM Studio, vLLM, llama.cpp — they only fill the address and an
-  empty or preset name; there is no server-kind choice), a password key field (blank keeps a saved key on
+  empty or preset name; there is no server-kind choice), an **API** choice between **Chat Completions**
+  (the default) and **Responses** from v154 (`CUSTOM_ENDPOINT_API_PROTOCOL_VERSION`) — an address typed or
+  pasted with a trailing `/responses` selects Responses, since the host trims that path and a Chat
+  Completions save would only fail at the first chat — with a one-line hint on when to pick it, and a password key
+  field (blank keeps a saved key on
   edit; an edit that changes the address's origin shows a warning and disables Save, since a different
   server is added as a new one; **Remove key** sends `apiKey: ""` and keeps Detect from reusing it), **Find models**
   (`customEndpoints.probe`, only on click — never on open, since gateways can list thousands), a manual
@@ -1242,7 +1257,10 @@ a project picker, the prompt hero, and the reused
   existing rows first with newly found ones appended; an unchanged saved address stays as written.
   Re-detecting drops a saved max output only when a context was saved and the server now reports a
   different one: that value may be derived from the old context, and the draft can't tell a derived
-  value from a hand-set one. The pure draft rules live in `customEndpointDraft`; probe failures render
+  value from a hand-set one. Re-detecting and presets keep the API choice. Older hosts hide the choice
+  and receive no `api` field; a Responses draft held across a host downgrade cannot save and asks for
+  a host update. An older host's missing listed API means Chat Completions. The pure draft rules live in
+  `customEndpointDraft`; probe failures render
   as localized inline status and host save errors render inline; and
   the **`JetBrainsAiCard`** — route Central-supported models through the user's JetBrains subscription while
   keeping ThinkRail's embedded PI — a state machine over the typed `JbcentralStatus` +
@@ -1498,10 +1516,16 @@ a project picker, the prompt hero, and the reused
   (This computer) whose **Shell for new terminal tabs** is an **expensive** list (Auto / PowerShell 7
   (pwsh) / Windows PowerShell / Command Prompt, `settings.update { terminalWindowsShell }` — see
   `submodule-server-terminal`'s shell-selection decision for what each choice spawns): arrows move a
-  pending pick, Enter applies, a click applies at once; open tabs keep their shell. Both reset to their
-  defaults. The protocol gate keeps a newer independently shipped client from presenting
-  a setting an older host preserves but does not act on. The Windows-shell
-  half is split into a **props-driven** `WindowsShellSettings` component rather than reading the store
+  pending pick, Enter applies, a click applies at once; open tabs keep their shell. **Copy on select** is
+  a cheap switch in a **Selection** group (This computer), default off. It is a client-local preference
+  (the store's `terminalCopyOnSelect`, persisted by `shell`'s `terminalCopyOnSelectPreference` like other
+  client preferences), not host config: the clipboard it writes belongs to the device viewing the
+  terminal, so each browser or desktop window decides for itself, needs no protocol gate and works with
+  any host. It applies to already-open terminals. All three reset to their defaults. The protocol gate
+  keeps a newer independently shipped client from presenting the Windows shell setting an older host
+  preserves but does not act on.
+  The Windows-shell and selection groups are **props-driven** `WindowsShellSettings` and
+  `CopyOnSelectSettings` components rather than reading the store
   inline like the replay picker: zustand's React binding feeds `renderToStaticMarkup` its frozen
   `getInitialState()` snapshot (`useSyncExternalStore`'s `getServerSnapshot` argument), never a test's
   `setState`, so any settings section that must stay assertable under that render path takes its store
@@ -1642,7 +1666,7 @@ a project picker, the prompt hero, and the reused
   Rows of a server the **Custom servers** group lists are left to that server's dialog: `ModelsSettings`
   passes the same `useCustomEndpoints` state, and the block stays on its loading line until that list
   answers, so rows never flash in and out (a failed list, or a host without the group, hides none); any
-  other `custom-*` provider — say a hand-written `openai-responses` one the dialog can't represent — keeps
+  other `custom-*` provider — say a hand-written one on an API the dialog can't represent — keeps
   its row, bounded by `modelContextWindowLimits` (the GPT range on a host older than
   `CUSTOM_MODEL_CONTEXT_PROTOCOL_VERSION`, which still enforces it), and never joins the shared choice.
   Provider rows show the model count and "N of M customized" / "All Default" and expand like the file tree;
@@ -3034,7 +3058,14 @@ menu has closed, because a closing menu returns focus to its row; disabled
   toggle (stacked layout) or its header itself (single-file layout, `tabIndex=-1` and the section's
   `data-focus-row-primary`, so a diff cursor's Esc and focus recovery land there too; never the header's
   first control, which there is Revert file, so a following Enter or Space cannot revert), or the finding card
-  once `useReviewReveal` scrolls it into view (a draft's text, a sent card itself); the
+  once `useReviewReveal` scrolls it into view (a draft's text, a sent card itself). A header focus
+  retries frame by frame until its section mounts, and any newer step cancels the one still pending.
+  Otherwise a quick `N`, `N` let the reading step's late header focus take the finding's focus, leaving the
+  card on screen but focus on the previous file's collapse toggle. Until the reveal settles (the first
+  wheel, touch, pointer or key on the list), the finding also keeps its claim on focus. The virtualized list
+  can unmount the section for a frame when a scroll jump outruns its size cache, and focus leaves with it. If
+  focus then falls to the list itself (or nowhere), `revealComment` focuses the card again. Focus the user
+  moved elsewhere is left alone. The
   `Prev / Next`, guide and bottom-bar buttons keep focus, so they can be pressed again (the reveal reaches
   the renderer as a review focus with `moveFocus: false`: it scrolls to a finding without focusing it), and
   one that disables at the end hands focus to its nearest enabled sibling through the shell's recovery
@@ -3077,12 +3108,24 @@ menu has closed, because a closing menu returns focus to its row; disabled
   and shows the unplaced strip. Byte-only
   original sides use the response's resolved original oid with `/blob`; an absent side is explicit, never a
   bytes value with a fabricated URL. The fixed toolbar keeps path and per-file review send, then exposes ¶
-  whitespace, modified-side copy, and **Split | Inline** only when the selected renderer advertises the
+  whitespace, modified-side copy, **Wrap lines**, and **Split | Inline** only when the selected renderer advertises the
   corresponding capability. It renders one `view-toggle-<renderer suffix>` segment per candidate when the
   registry returns more than one. Renderer choice replaces the old markdown-only `rendered` state; layout
-  and whitespace remain independent diff state. The review tab's toolbar carries the same whitespace and
-  `Split | Inline` controls for every section at once — but, because that toggle is pane-level across every
-  section rather than per-renderer, they follow `DiffPane`'s capability gates collectively: each control
+  and whitespace remain independent diff state. **Wrap lines** reads and updates the client-local
+  `diffWrapLines` preference shared by source diffs, including file comparisons and resource previews; it
+  defaults off and does not change ordinary file views. The review tab's toolbar carries the same
+  whitespace, **Wrap lines** and layout. Until a user explicitly chooses Split or Inline, `useResponsiveDiffView` chooses from the
+  actual diff viewport width: about 40 code columns per side plus six columns per side for gutters,
+  measured in the current `tr-code-editor` font. It follows pane resizing and loaded font changes with a
+  four-column dead band on each side of that threshold, so a pane wobbling around it keeps its layout;
+  a newly mounted pane starts from the last automatic result instead of always rendering Inline first.
+  A review's guide does not count toward the diff viewport. The shared result feeds both the toolbar and
+  every review section, including One-file mode, and also drives individual git and file-comparison tabs.
+  Only a manual choice writes the tab's existing `view` — pressing the segment that is already active is
+  not a choice and leaves the tab automatic; automatic layout stays local and releases its observers after
+  that choice. Phone mode still uses Inline and preserves the desktop choice for return.
+  The review tab's **Wrap lines** and `Split | Inline` controls set every section at once. Because those toggles are pane-level
+  across every section rather than per-renderer, the controls follow `DiffPane`'s capability gates collectively: each control
   shows only when at least one file in the scope resolves (by path, through `diffRendererCapabilities`) to a
   renderer advertising it, so an all-Markdown/image/PDF/rich scope hides them instead of offering inert
   controls. The gate reads only the per-path renderer selections (`selectChangesTabRendererIds`), so draft
@@ -3393,6 +3436,17 @@ menu has closed, because a closing menu returns focus to its row; disabled
   otherwise open inspect-element), so it never writes `^C`; xterm itself encodes Ctrl+letter only without
   Shift. Plain Ctrl+C stays xterm's SIGINT, and macOS keeps xterm's defaults. Ctrl+Shift+V needs no handler:
   xterm leaves it unencoded, so Chromium's paste-as-plain-text reaches xterm's own paste listener.
+- **Terminal copy on select.** The opt-in, client-local `terminalCopyOnSelect` preference copies a
+  non-empty xterm selection through `copyText`; off never copies automatically. `onSelectionChange` coalesces changes for 150 ms, and a left-button drag
+  cannot copy until mouseup (including outside the terminal), even if the user pauses during the drag.
+  The write reads the latest selection and preference, so clearing selection, switching off, losing
+  window focus or disposing the terminal cancels pending work. A right-click (xterm's
+  `rightClickSelectsWord`, on by default on macOS) selects a word for the context menu; that selection
+  never copies, so Paste from the menu still pastes what the user copied. A clipboard write the browser
+  refuses (an insecure origin, a denied permission) shows one error toast per terminal instead of failing
+  silently behind a switch that reads On. A settings change never recreates the
+  terminal or copies an old selection by itself. All listeners and pending work belong to the mounted
+  terminal. Selection only writes the clipboard; the existing copy chords and paste handling stay as above.
 - **Korean IME replacement bridge (WebKit).** WebKit — Safari and the desktop app's WKWebView — drives
   the macOS Korean input method without `composition*` events: a syllable's first jamo lands as an
   `insertText` input, every re-composition of it (`ㄱ`→`가`→`간`) as `insertReplacementText`, the next

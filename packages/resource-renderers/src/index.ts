@@ -60,10 +60,12 @@ export {
 } from "./renderers/register";
 export { ReviewDraftContext, type ReviewDraftPersistence } from "./renderers/reviewDraftState";
 export { REVIEW_SURFACE_COMMANDS, REVIEW_SURFACE_SCOPE } from "./support/cursorKeys";
+export { DiffWrapToggle } from "./support/DiffWrapToggle";
 export {
 	FramedResourcePreview,
 	type FramedResourcePreviewProps,
 } from "./support/FramedResourcePreview";
+export { FRAME_INPUT_EVENT, type FrameInputDetail } from "./support/frameInput";
 export { GuardedRendererDiff } from "./support/GuardedRendererDiff";
 export { surfaceLineCount, VIRTUALIZED_DIFF_LINES } from "./support/largeDiff";
 export { type OutputFileLabel, outputFileIcon, outputFileLabel } from "./support/outputFile";

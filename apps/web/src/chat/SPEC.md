@@ -1071,6 +1071,22 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   native movement that interrupts an active alignment also detaches even when directed toward latest, unless
   that movement itself reaches the exact edge.
   Explicit text selection and user-invoked message/history, breadcrumb, or tool-page navigation also detach.
+  Wheel and key events inside a frame reach only the frame's document, so a scroll the browser chains out of
+  it carries no intent of its own; a visualize HTML mockup is one such frame. While a following reader
+  watched a stream, the on-screen guard restored that scroll and the pin kept writing, so the chat jumped
+  back on every notch and could not be scrolled up from over the frame. Two sources now give such input
+  provenance:
+  - A frame that runs scripts reports its trusted wheel and scroll-key input through its own bridge
+    (`FRAME_INPUT_EVENT`, [[module-resource-renderers]]). The transcript treats that report like a wheel
+    over itself.
+  - A frame that cannot run scripts (`iframe[sandbox]` without `allow-scripts`) counts when the pointer is
+    over it or it has focus. Then any transcript scroll no script made is reader movement, unless it lands
+    exactly on the latest edge (a clamp). The desktop window always shows mockups static, so there
+    this is the path that applies.
+
+  A scripted frame's hover or focus is never provenance: its own `focus()` scrolls the transcript, and
+  counting that detached a following reader with no input (review of #1600). A script-capable frame without
+  a bridge (none among the app's own frames) keeps the old behavior.
   Pointer provenance survives release long enough for native scrollbar-track animation, keyboard provenance
   covers focus-induced scrolling from interactive transcript controls, and both expire on scroll-end or a
   bounded timeout so later geometry cannot inherit them. Movement that script makes through the scroller's

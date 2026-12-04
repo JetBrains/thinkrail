@@ -184,7 +184,7 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 153;
+export const PROTOCOL_VERSION = 154;
 export const REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION = 153;
 export const MATRIX_PROTOCOL_VERSION = 143;
 export const MATRIX_PRIVATE_NETWORK_PROTOCOL_VERSION = 144;
@@ -236,6 +236,7 @@ export const EXTENSION_QUERY_PROTOCOL_VERSION = 145;
 export const PULL_REQUEST_REVIEW_PROTOCOL_VERSION = 151;
 export const REF_RESOURCE_PREVIEW_PROTOCOL_VERSION = 152;
 export const FS_REVEAL_PROTOCOL_VERSION = 152;
+export const CUSTOM_ENDPOINT_API_PROTOCOL_VERSION = 154;
 export const PROJECTS_FOLDER_PROTOCOL_VERSION = 136;
 export const BROWSER_VIEW_PROTOCOL_VERSION = 122;
 export const WORKSPACE_VIEW_ROUTE = "/view/";
@@ -1021,6 +1022,8 @@ export function isCustomEndpointId(id: string): boolean {
 	return id.startsWith(CUSTOM_ENDPOINT_ID_PREFIX);
 }
 
+export type CustomEndpointApi = "openai-completions" | "openai-responses";
+
 /** What the server reported about a model; `null` means it did not say, so pi's default applies. */
 export interface CustomEndpointModel {
 	id: string;
@@ -1036,6 +1039,7 @@ export interface CustomEndpointModel {
 
 /** An OpenAI-compatible `custom-*` provider in pi's `models.json`. The key itself never crosses the wire. */
 export interface CustomEndpoint {
+	api?: CustomEndpointApi;
 	id: string;
 	name: string;
 	baseUrl: string;
@@ -1063,6 +1067,7 @@ export type CustomEndpointProbe =
 	| { ok: false; reason: CustomEndpointProbeFailure; status?: number };
 
 export interface CustomEndpointDraft {
+	api?: CustomEndpointApi;
 	/** Present to replace an existing endpoint; absent to add a new one. */
 	id?: string;
 	name: string;

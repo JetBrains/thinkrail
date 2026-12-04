@@ -86,6 +86,12 @@ describe("the settings catalog", () => {
 });
 
 describe("availableSettings", () => {
+	test("copy on select appears in search on every platform and host version", () => {
+		for (const hostPlatform of ["darwin", "linux", "win32"] as const) {
+			expect(ids({ ...LATEST, hostPlatform })).toContain("terminal-copy-on-select");
+		}
+		expect(ids({ ...LATEST, protocolVersion: null })).toContain("terminal-copy-on-select");
+	});
 	test("a current host in a workspace offers every entry except other platforms' ones", () => {
 		const available = ids(LATEST);
 		expect(available).toContain("chat-model");

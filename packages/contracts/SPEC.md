@@ -1091,8 +1091,13 @@ usually wants the path. The desktop's clipboard read and the web's decision to c
   `baseUrl` with the models, or a closed `CustomEndpointProbeFailure` (`invalid-url`, `unauthorized`,
   `timeout`, `unreachable`, `not-openai` with an optional HTTP `status`, `no-models`) so the client
   localizes it. Saves take a `CustomEndpointDraft` (absent `id` = add; absent `apiKey` = keep, `""` =
-  clear). Every list/save/remove returns `CustomEndpoint[]` (`id`, `name`, `baseUrl`, `hasApiKey` rather
-  than the key, models); a save or removal that changes `models.json` emits `provider.changed`) /
+  clear). From v154 (`CUSTOM_ENDPOINT_API_PROTOCOL_VERSION`), `CustomEndpointApi` is the closed choice
+  `openai-completions` / `openai-responses`: a draft's optional `api` selects the provider API; omission
+  preserves an existing API or defaults a new server to Chat Completions. Every list/save/remove returns
+  `CustomEndpoint[]` (`id`, `name`, `baseUrl`, `api`, `hasApiKey` rather than the key, models); `api` is
+  optional only because older hosts omit it, meaning Chat Completions. Clients connected to an older
+  host omit the field and cannot select Responses. A save or removal that changes `models.json` emits
+  `provider.changed`) /
   **`model.clampThinking`** (pi's
   `clampThinkingLevel` for a `{model, level}` pair — the pre-session picker's effort adjustment, so no
   client re-derives pi's policy) / **`provider.status`**
@@ -1835,7 +1840,7 @@ shell panels need `domain` + `wsProtocol`; the `pi` types + `PiEvent` are the wi
 
 ## Current protocol and additive feature floors
 
-`PROTOCOL_VERSION = 153`. Host search uses `SEARCH_PROTOCOL_VERSION = 116` and local dictation uses
+`PROTOCOL_VERSION = 154`. Host search uses `SEARCH_PROTOCOL_VERSION = 116` and local dictation uses
 `SPEECH_PROTOCOL_VERSION = 117`; these fresh floors avoid advertising either feature on older fork
 hosts (through v115). Project groups use `PROJECT_GROUPS_PROTOCOL_VERSION = 125`, on-demand Issue joins v126 and the group home `PROJECT_GROUP_HOME_PROTOCOL_VERSION = 127` (below), allocated above upstream's v118–v124 floors. Issues content/detail/repositories retain their v113/v114/v115 floors.
 Background workspace creation is gated at
@@ -2035,3 +2040,5 @@ The UI, host selection/join guards and agent reference candidates use the same p
 repeat around asynchronous work. The existing project trust revocation clears both grants.
 
 Pull-request review reads and prompt argument completion use `PULL_REQUEST_REVIEW_PROTOCOL_VERSION = 151`, above the existing fork CIDR settings floor v150; upstream v133 is already the fork image-reference floor. Filesystem reveal uses v152; ref-based skill/template previews use v152.
+
+Custom endpoint API selection uses v154; upstream v138 already belongs to user-level MCP servers on fork hosts. Older fork hosts receive the legacy Chat Completions payload.

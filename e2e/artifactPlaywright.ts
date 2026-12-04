@@ -55,7 +55,11 @@ export function artifactPlaywrightConfig(
 		retries: process.env.CI ? 1 : 0,
 		timeout: 30_000,
 		reporter: process.env.CI
-			? [["github"], ["html", { open: "never", outputFolder: `../playwright-report-${name}` }]]
+			? [
+					["github"],
+					["html", { open: "never", outputFolder: `../playwright-report-${name}` }],
+					["./flakyReporter.ts", { outputFolder: `../playwright-report-${name}` }],
+				]
 			: "list",
 		outputDir: `../test-results-${name}`,
 		...(managedFixtures

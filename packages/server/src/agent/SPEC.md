@@ -278,12 +278,18 @@ recovery; they are not the default execution path when the direct capability is 
     reverting is a manual `models.json` edit.
   - `customEndpoints` — the settings adapter for the user's own OpenAI-compatible servers (a company
     gateway or a local llama.cpp / vLLM / sglang / Ollama / LM Studio server), again a `models.json` editor
-    and not a registry: each is a `custom-*` provider with `api: "openai-completions"`, served by pi like any
-    hand-written one, so the pi CLI sees the same models. Only `custom-*` entries are listed, edited or
-    removed; every other provider is left byte-for-byte alone. A saved address the form would refuse
+    and not a registry: each is a `custom-*` provider with `api: "openai-completions"` or
+    `"openai-responses"`, served by pi like any hand-written one, so the pi CLI sees the same models.
+    The form owns the provider-level API; an omitted draft API preserves the saved choice, or defaults
+    a new provider to Chat Completions. Other values are refused before writing. Manually configured
+    Responses providers are listed too. Switching APIs refuses a selected model whose explicit
+    `models[].api` would still route it differently, directing the user to `models.json`;
+    unchanged-API edits preserve those handwritten overrides. pi does not apply an `api` inside
+    `modelOverrides`, so that unmanaged field is preserved without blocking a switch. Only `custom-*`
+    entries are listed, edited or removed; every other provider is left byte-for-byte alone. A saved address the form would refuse
     (credentials, a query string, not http/https) is not listed either, so its secret never reaches a
     client; pi still serves it.
-    - **Probe without a server kind.** The base URL loses `/models` / `/chat/completions` / `/completions`
+    - **Probe without a server kind.** The base URL loses `/models` / `/chat/completions` / `/completions` / `/responses`
       suffixes and is refused with credentials or a query string. The host `GET`s `<base>/models` (5s) and,
       only on a 404 for a base without `/v1`, `<base>/v1/models` once (whose failure is reported unless it
       is also a 404). The only standard part of that
@@ -313,11 +319,13 @@ recovery; they are not the default execution path when the direct capability is 
       context the draft's value is kept, or omitted when there is none. A user window only widens a
       detected context and is not used without one, as pi-ai clamps each request to the window pi uses
       and fitting down would only lose a saved value (#1350). The fit runs only on Save, so a larger user
-      window never raises a value that fits. Cost is zero. A new provider
+      window never raises a value that fits. Cost is zero. A new Chat Completions provider
       gets conservative compat (`supportsStore: false`, `supportsDeveloperRole: false`, `maxTokensField:
       "max_tokens"`) because pi detects compat from the URL and would send OpenAI-only fields to an unknown
-      host; every OpenAI-compatible server accepts these. An edit keeps the provider's `compat` and every
-      field the form doesn't manage, and removes the managed fields (`maxTokens`, `reasoning`, `input`)
+      host; every Chat Completions-compatible server accepts these. A new Responses provider uses pi's
+      own API defaults. Switching to Chat Completions adds its defaults beneath any handwritten compat.
+      An edit otherwise keeps the provider's `compat` and every field the form doesn't manage, and
+      removes the managed fields (`maxTokens`, `reasoning`, `input`)
       from that model's `modelOverrides`, which pi would otherwise apply over the saved values. The
       context window is not one of them: `models[].contextWindow` holds only the detected value, which is
       what the listing reports, and `modelOverrides.<id>.contextWindow` is the user's own value, owned by
@@ -1224,6 +1232,13 @@ recovery; they are not the default execution path when the direct capability is 
     name) or its workspace is still unnamed, a `before_agent_start` hook adds a state-specific
     **`pending-naming`** system-prompt section ("this chat has no title yet … call set_title with chat_title
     before your other tool calls … otherwise ignore this note"); with it the same real-task turn named 3 of 3.
+    A later model (Claude Opus 4.8, low effort) still skipped naming on a small edit in 3 of 7 runs. It read the
+    workflow text's "edits that change no behavior … proceed directly" as leave to skip the step ("This is a
+    simple task — no behavior change"). So the section now says that any request asking for work counts,
+    however small (a one-line edit, a quick question about the code, a command to run), that naming does
+    not depend on whether a workflow applies, and that only a greeting or a message with no task is exempt.
+    With that wording the same live scenario named 8 of 8 runs, with no narration preamble, and the published
+    workspace scenario named 2 of 2.
     The section and the guidelines name the fields still missing (`workspace_name` and `branch` while the
     workspace is unnamed) because "once" alone let a call name only the chat. Its wording is
     deliberately low-pressure: an earlier "first action … even when the answer is one sentence" made the model
