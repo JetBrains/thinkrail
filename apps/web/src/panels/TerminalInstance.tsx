@@ -15,10 +15,9 @@ import "@xterm/xterm/css/xterm.css";
 import { i18n, useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import { type ResolvedFont, resolveFont, watchFont } from "@thinkrail/ui/fonts";
-import { hasPlatformModifier, isApplePlatform } from "@thinkrail/ui/keyboard";
 import { onThemeSwap } from "@thinkrail/ui/theme";
 import { type QuietScrollEdges, QuietScrollFrame } from "@/components/QuietScrollArea";
-import { copyText, cssColorToHex, platformFamily } from "@/lib";
+import { copyText, cssColorToHex, hasPlatformModifier, platformFamily } from "@/lib";
 import { SettingsSection, toast, useAppStore } from "../store";
 import { errorText, getTransport } from "../transport";
 import { createPtySizeSync, runAfterTerminalRelayout } from "./ptySizeSync";
@@ -104,7 +103,7 @@ function showLinkHint(element: HTMLElement | undefined, visible: boolean): void 
 		return;
 	}
 	element.title = i18n.t(
-		isApplePlatform()
+		platformFamily() === "apple"
 			? "panels.terminalInstance.linkHintApple"
 			: "panels.terminalInstance.linkHintOther",
 	);
@@ -185,11 +184,21 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 		host.addEventListener("contextmenu", selectionCopy.openContextMenu, true);
 		document.addEventListener("mouseup", onSelectionEnd, true);
 		window.addEventListener("blur", selectionCopy.cancel);
+		const opensLink = (event: MouseEvent) =>
+			event.button === 0 && hasPlatformModifier(event) && !term.hasSelection();
+		const openLink = (url: string) => window.open(url, "_blank", "noopener,noreferrer");
+		term.options.linkHandler = {
+			activate: (event, url) => {
+				if (opensLink(event)) openLink(url);
+			},
+			hover: () => showLinkHint(term.element, true),
+			leave: () => showLinkHint(term.element, false),
+		};
 		const linkProvider = term.registerLinkProvider(
 			createTerminalLinkProvider({
 				buffer: () => term.buffer.active,
-				open: (url) => window.open(url, "_blank", "noopener,noreferrer"),
-				isActivation: (event) => hasPlatformModifier(event),
+				open: openLink,
+				isActivation: opensLink,
 				showHint: (visible) => showLinkHint(term.element, visible),
 			}),
 		);

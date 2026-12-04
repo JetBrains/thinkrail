@@ -1121,7 +1121,6 @@ test("Mod+click opens a printed URL; a plain click does not", async ({ page }) =
 	});
 	const opened = () => page.evaluate(() => (window as unknown as { trOpened: string[] }).trOpened);
 
-	// printf assembles the URL so the echoed command line never shows it.
 	await runInTerminal(page, "printf 'TR_URL %s://%s/%s.\\n' https example.com docs");
 	const point = await terminalTextPoint(page, "https://example.com/docs");
 	await page.mouse.move(point.x, point.y);
@@ -1129,8 +1128,19 @@ test("Mod+click opens a printed URL; a plain click does not", async ({ page }) =
 	await expect(visibleTerminal(page).locator(".xterm")).toHaveAttribute("title", /click to open/);
 
 	await page.mouse.click(point.x, point.y);
+	expect(await opened()).toEqual([]);
 	await page.keyboard.down("ControlOrMeta");
 	await page.mouse.click(point.x, point.y);
 	await page.keyboard.up("ControlOrMeta");
 	await expect.poll(opened).toEqual(["https://example.com/docs"]);
+
+	const end = await terminalTextPoint(page, "/docs");
+	await page.keyboard.down("ControlOrMeta");
+	await page.mouse.move(point.x, point.y);
+	await page.mouse.down();
+	await page.mouse.move(end.x, end.y, { steps: 4 });
+	await page.mouse.up();
+	await page.keyboard.up("ControlOrMeta");
+	await expect(visibleTerminal(page).locator(".xterm-selection div").first()).toBeVisible();
+	expect(await opened()).toEqual(["https://example.com/docs"]);
 });

@@ -17,7 +17,6 @@ function row(text: string, isWrapped = false, cols = COLS): TerminalLineLike {
 		cells.push({ chars: char, width: wide ? 2 : 1 });
 		if (wide) cells.push({ chars: "", width: 0 });
 	}
-	// Cells never written read as empty, the way xterm reports them.
 	while (cells.length < cols) cells.push({ chars: "", width: 1 });
 	return {
 		isWrapped,
@@ -71,8 +70,17 @@ describe("parseTerminalUrls", () => {
 
 	test("a long run of closers is trimmed in linear time", () => {
 		const started = performance.now();
-		expect(urls(`https://example.com/a${")".repeat(20_000)}`)).toEqual(["https://example.com/a"]);
-		expect(performance.now() - started).toBeLessThan(200);
+		expect(urls(`https://example.com/a${")".repeat(200_000)}`)).toEqual(["https://example.com/a"]);
+		expect(performance.now() - started).toBeLessThan(3_000);
+	});
+
+	test("CJK punctuation and full-width brackets end a URL", () => {
+		expect(urls("详见https://x.dev/docs。")).toEqual(["https://x.dev/docs"]);
+		expect(urls("（https://x.dev）")).toEqual(["https://x.dev"]);
+		expect(urls("「https://x.dev/a」と【https://x.dev/b】、")).toEqual([
+			"https://x.dev/a",
+			"https://x.dev/b",
+		]);
 	});
 
 	test("brackets are kept only when balanced", () => {
@@ -122,8 +130,6 @@ describe("readLogicalLine", () => {
 	});
 
 	test("the empty cell xterm leaves before a wide character it wrapped is not a space", () => {
-		// 9 printed columns, then a wide character that no longer fits: xterm leaves column 10 empty
-		// and starts the next row with it.
 		const rows = [row("https://a", false, 10), row("日本/x", true, 10)];
 		const line = readLogicalLine(buffer(...rows), 0);
 		expect(line?.text).toBe("https://a日本/x");

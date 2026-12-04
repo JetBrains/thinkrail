@@ -43,13 +43,11 @@ export interface TerminalLinkProviderOptions {
 }
 
 const MAX_WRAPPED_ROWS = 32;
-const URL_PATTERN = /\bhttps?:\/\/[^\s<>"'`]+/g;
+const URL_PATTERN = /\bhttps?:\/\/[^\s<>"'`、。，．：；！？（）［］｛｝「」『』【】〈〉《》]+/g;
 const TRAILING_URL_PUNCTUATION = /[.,;:!?'"]$/;
-const CLOSERS: Record<string, string> = { ")": "(", "]": "[", "}": "{", ">": "<" };
+const CLOSERS: Record<string, string> = { ")": "(", "]": "[", "}": "{" };
 const OPENERS = new Set(Object.values(CLOSERS));
 
-// Trailing punctuation and unbalanced closers belong to the prose around a URL, not to it. Counts are
-// taken once and updated as characters come off, so a long run of closers stays linear.
 function trimUrl(url: string): string {
 	const brackets = new Map<string, number>();
 	for (const char of url) {
@@ -78,8 +76,6 @@ export function parseTerminalUrls(text: string): TerminalUrl[] {
 	return found;
 }
 
-// When a wide character no longer fits at the end of a row, xterm leaves that last cell empty and
-// starts the next (wrapped) row with the character. The empty cell is layout, not a printed space.
 function isWideWrapPadding(buffer: TerminalBufferLike, row: number): boolean {
 	const next = buffer.getLine(row + 1);
 	return next?.isWrapped === true && next.getCell(0)?.getWidth() === 2;
@@ -148,7 +144,6 @@ export function createTerminalLinkProvider(options: TerminalLinkProviderOptions)
 			const line = readLogicalLine(options.buffer(), row);
 			const links = (line ? parseTerminalUrls(line.text) : []).flatMap((link) => {
 				const range = line ? bufferRange(line, link) : null;
-				// xterm asks row by row; a wrapped URL is offered from each row it covers, once per row.
 				if (!range || range.start.y - 1 > row || range.end.y - 1 < row) return [];
 				return [toLink(link.url, range)];
 			});
