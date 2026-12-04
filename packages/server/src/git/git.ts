@@ -1,4 +1,5 @@
 import {
+	existsSync,
 	lstatSync,
 	readFileSync,
 	readlinkSync,
@@ -7,7 +8,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { lstat, open, readlink } from "node:fs/promises";
-import { isAbsolute, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import type {
 	BranchList,
 	GitCommit,
@@ -695,7 +696,7 @@ export function readWorktreeEntryBytes(workspaceId: string, path: string): Uint8
 	try {
 		const { abs } = resolveWorktreeEntry(workspaceId, path);
 		const entry = lstatSync(abs);
-		if (entry.isDirectory()) return null;
+		if (entry.isDirectory() && !existsSync(join(abs, ".git"))) return null;
 		return entry.isSymbolicLink()
 			? readlinkSync(abs, { encoding: "buffer" })
 			: readFileSync(resolveWorktreeFile(workspaceId, path));

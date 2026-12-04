@@ -171,6 +171,14 @@ test("gitDiffFile: a file and a directory can replace one another", async () => 
 	});
 });
 
+test("gitDiffFile: a submodule checkout in place of a file still fails rather than reading as absent", async () => {
+	seedWorkspace();
+	rmSync(join(repo, "README.md"));
+	mkdirSync(join(repo, "README.md"));
+	writeFileSync(join(repo, "README.md", ".git"), "gitdir: ../.git/modules/readme\n");
+	await expect(gitDiffFile("w1", "README.md", { kind: "uncommitted" })).rejects.toThrow();
+});
+
 test("gitDiffFile: untracked → empty original; deleted → empty modified", async () => {
 	seedWorkspace();
 	writeFileSync(join(repo, "new.txt"), "fresh\n");
