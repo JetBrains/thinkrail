@@ -191,6 +191,8 @@ export interface FileClipboard {
 
 export type ArtifactsView = "outputs" | "smart" | "list" | "tree";
 
+export type PanelSectionId = "chats" | "projects";
+
 export interface ArtifactsPreferences {
 	seen: Record<string, number>;
 	showIgnored: boolean;
@@ -1152,6 +1154,7 @@ interface AppState {
 	/** The operations this client started: the one that follows the new chat when the host reports `started`. */
 	initiatedContinuations: Record<string, true>;
 	expandedProjectIds: Record<string, true>;
+	collapsedPanelSections: Record<string, true>;
 	workspaceSettlingSupported: boolean;
 	settledShelfExpanded: Record<string, true>;
 	settledShelfShown: Record<string, number>;
@@ -1347,6 +1350,9 @@ interface AppState {
 	showMoreSettled: (projectId: string, count: number) => void;
 	expandProject: (projectId: string) => void;
 	hydrateExpandedProjects: (projectIds: readonly string[]) => void;
+	togglePanelSection: (section: PanelSectionId) => void;
+	expandPanelSection: (section: PanelSectionId) => void;
+	hydrateCollapsedPanelSections: (sections: readonly PanelSectionId[]) => void;
 	selectMain: () => void;
 	activateWorkspace: (workspace: Pick<Workspace, "id" | "projectId">) => void;
 	activateWorkspaceFromRoute: (
@@ -2642,6 +2648,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	chatContinuations: {},
 	initiatedContinuations: {},
 	expandedProjectIds: nullProto<Record<string, true>>(),
+	collapsedPanelSections: nullProto<Record<string, true>>(),
 	workspaceSettlingSupported: false,
 	settledShelfExpanded: nullProto<Record<string, true>>(),
 	settledShelfShown: nullProto<Record<string, number>>(),
@@ -3174,7 +3181,12 @@ export const useAppStore = create<AppState>((set, get) => ({
 			activeWorkspaceId: null,
 			activeCreationId: null,
 			...(opts?.reveal
-				? { expandedProjectIds: withExpandedProject(state.expandedProjectIds, selectedProjectId) }
+				? {
+						expandedProjectIds: withExpandedProject(state.expandedProjectIds, selectedProjectId),
+						collapsedPanelSections: state.collapsedPanelSections.projects
+							? omitKey(state.collapsedPanelSections, "projects")
+							: state.collapsedPanelSections,
+					}
 				: {}),
 		})),
 	toggleProjectExpanded: (projectId) =>
@@ -3207,6 +3219,24 @@ export const useAppStore = create<AppState>((set, get) => ({
 	hydrateExpandedProjects: (projectIds) =>
 		set(() => ({
 			expandedProjectIds: Object.fromEntries(projectIds.map((id) => [id, true as const])),
+		})),
+	togglePanelSection: (section) =>
+		set((state) => ({
+			collapsedPanelSections: state.collapsedPanelSections[section]
+				? omitKey(state.collapsedPanelSections, section)
+				: { ...state.collapsedPanelSections, [section]: true as const },
+		})),
+	expandPanelSection: (section) =>
+		set((state) =>
+			state.collapsedPanelSections[section]
+				? { collapsedPanelSections: omitKey(state.collapsedPanelSections, section) }
+				: {},
+		),
+	hydrateCollapsedPanelSections: (sections) =>
+		set(() => ({
+			collapsedPanelSections: Object.fromEntries(
+				sections.map((section) => [section, true as const]),
+			),
 		})),
 	selectMain: () =>
 		set({

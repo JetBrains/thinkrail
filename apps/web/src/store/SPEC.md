@@ -122,12 +122,20 @@ roster's catalog reads ([[submodule-web-panels]]).
   non-rail gestures) with **`toggleProjectExpanded(projectId)`** (the chevron), **`expandProject(projectId)`**
   (idempotent reveal: workspace creation / worktree attach / the active-workspace visibility rule), and
   `selectProject`'s **`{ reveal: true }`** option — the user-gesture variant that enters a project's home and
-  expands its row in one write (rail row click, Welcome-screen open adoption); navigation restore and the
+  expands its row and the Projects section in one write (rail row click, Welcome-screen open adoption); navigation restore and the
   workspace-removal fallback call it bare, staying expansion-neutral. Project-snapshot installs prune
   expansion to the open rail (a closed project's entry drops; identity-stable when unchanged).
   **`hydrateExpandedProjects(projectIds)`** seeds the set at boot from the `panels/projectExpansion`
   persistence module — the store itself still touches no storage: that module owns the localStorage
   mirror (host-qualified key, best-effort writes, untrusted reads) and subscribes to changes.
+  **`collapsedPanelSections: Record<string, true>`** is the Projects panel's two top-level sections
+  (`PanelSectionId`: `"chats"` | `"projects"`) collapsed — the same per-browser view-state rationale as
+  rail expansion, with **`togglePanelSection(section)`** (the section header), **`expandPanelSection(section)`**
+  (idempotent reveal: a gesture that navigates into a section never leaves its destination hidden), and
+  **`hydrateCollapsedPanelSections(sections)`** seeding at boot from the `panels/panelSectionCollapse`
+  persistence module. That module prefers the native stable-preference adapter under an unqualified key
+  and falls back to the host-qualified localStorage mirror: the desktop host binds port 0, so its
+  origin changes every launch and a raw localStorage mirror alone cannot survive a desktop restart.
   **Settled shelf.** `selectors.ts` owns **`selectWorkspacePartition(state, projectId, now)`** — the one
   derivation of a project's rows into `live` and `settled` (each settled row carrying its reason:
   `override`, `review merged|closed`, or `idle since`), consumed by the rail, the topbar's *Switch to*
