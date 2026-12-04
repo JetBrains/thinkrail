@@ -202,13 +202,12 @@ describe("the hub's project views", () => {
 
 	test("Show sessions lands on the table filtered to the server's sessions", () => {
 		const state = run(
-			{ type: "list", update: (list) => ({ ...list, byDay: true, label: "good" }) },
+			{ type: "list", update: (list) => ({ ...list, label: "good" }) },
 			{ type: "project", view: "hotspots" },
 			{ type: "showSessions", label: "src/a.ts", ids: ["s1", "s2"] },
 		);
 		expect(state.route).toEqual({ kind: "project", view: "sessions" });
 		expect(state.list).toMatchObject({
-			byDay: false,
 			results: false,
 			label: null,
 			filter: { label: "src/a.ts", ids: ["s1", "s2"] },
@@ -368,7 +367,7 @@ describe("the hub's saved state", () => {
 			open("s1", { eventId: "e1" }),
 			pair("s1", "s2"),
 			{ type: "comparisonView", a: "s1", b: "s2", differences: true },
-			{ type: "list", update: (list) => ({ ...list, byDay: true, scope: "all" }) },
+			{ type: "list", update: (list) => ({ ...list, scope: "all" }) },
 		);
 		const read = parseHubViewState(JSON.parse(JSON.stringify(savedHub(state))));
 		expect(read).toEqual({ ...state, request: null, seq: 0 });
@@ -518,7 +517,6 @@ describe("the hub panel", () => {
 		);
 		expect(nav(markup)).toContain('data-testid="session-insights-search"');
 		expect(nav(markup)).toContain("Sessions you open show here.");
-		expect(markup).not.toContain('data-testid="hub-sessions-list"');
 		expect(markup).toMatch(
 			/data-testid="hub-crumbs"[\s\S]*>Project<[\s\S]*aria-current="page"[^>]*>Overview</,
 		);
@@ -530,7 +528,6 @@ describe("the hub panel", () => {
 				params={{}}
 			/>,
 		);
-		expect(sessions).toContain('data-testid="hub-sessions-list" data-active="true"');
 		expect(sessions).toContain('data-testid="session-insights-loading"');
 	});
 
@@ -556,7 +553,7 @@ describe("the hub panel", () => {
 		expect(markup).not.toContain('data-testid="session-insights-refresh"');
 	});
 
-	test("a project view mounts only its own section; By day shows the day view", () => {
+	test("a project view mounts only its own section; Sessions saved as By day shows the table", () => {
 		const findings = html(
 			<HubPanel
 				host={host({ viewState: { route: { kind: "project", view: "findings" } } })}
@@ -565,7 +562,6 @@ describe("the hub panel", () => {
 		);
 		expect(findings).toContain('data-testid="stats-view" data-section="findings"');
 		expect(findings).not.toContain('data-testid="session-insights-list"');
-		expect(findings).not.toContain('data-testid="hub-sessions-list"');
 		const days = html(
 			<HubPanel
 				host={host({
@@ -574,8 +570,8 @@ describe("the hub panel", () => {
 				params={{}}
 			/>,
 		);
-		expect(days).toContain('data-testid="day-loading"');
-		expect(days).toContain('data-testid="hub-sessions-days" data-active="true"');
+		expect(days).toContain('data-testid="session-insights-list"');
+		expect(days).not.toContain("hub-sessions-days");
 	});
 
 	test("a comparison shows both sessions and offers Open in new tab", () => {

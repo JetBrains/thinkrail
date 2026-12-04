@@ -45,22 +45,14 @@ function useRequestDiff(host: PanelHost, sessionId: string, callId: string): Dif
 	return query.value.diff ? { kind: "ready", diff: query.value.diff } : { kind: "missing" };
 }
 
-const FLAG_TONE = {
-	system: "border border-series-1 text-series-1",
-	model: "border border-series-3 text-series-3",
-	pause: "bg-feedback-warning-subtle text-feedback-warning",
-	turn: "bg-primary-subtle text-primary",
-} as const;
+type FlagKind = "system" | "model" | "pause" | "turn";
 
-function Flag({ kind, label }: { kind: keyof typeof FLAG_TONE; label: string }) {
+function Flag({ kind, label }: { kind: FlagKind; label: string }) {
 	const t = useT();
 	return (
 		<span
 			title={label}
-			className={cn(
-				"inline-grid size-14 place-items-center rounded-sm tr-code-text-small",
-				FLAG_TONE[kind],
-			)}
+			className="inline-grid size-14 place-items-center tr-code-text-small text-text-muted"
 		>
 			{t(
 				kind === "system"
@@ -110,12 +102,7 @@ function RequestRow({
 			</span>
 			<span className="text-text-muted">{formatClock(locale, call.t, true)}</span>
 			<span className="text-text-muted">{formatTokens(locale, call.total)}</span>
-			<span
-				className={cn(
-					"text-right",
-					grew !== null && grew < 0 ? "text-feedback-success" : "text-text-default",
-				)}
-			>
+			<span className="text-right text-text-default">
 				{grew === null ? "" : `${grew < 0 ? "−" : "+"}${formatTokens(locale, Math.abs(grew))}`}
 			</span>
 			<ShareBar
@@ -144,23 +131,18 @@ function RequestRow({
 	);
 }
 
-function SideCard({ side, bad }: { side: RequestSide; bad: boolean }) {
+function SideCard({ side }: { side: RequestSide }) {
 	const t = useT();
 	const locale = localeOf(t);
 	return (
-		<div
-			className={cn(
-				"flex min-w-0 flex-1 flex-col rounded-md border px-8 py-4",
-				bad ? "border-feedback-error-muted" : "border-border-default",
-			)}
-		>
-			<span className="tr-text-caption text-text-subtle">
+		<div className="flex min-w-0 flex-1 flex-col rounded-md border border-border-default px-8 py-4">
+			<span className="tr-text-metadata text-text-subtle">
 				{`${t("sessionInsights.context.callShort", { n: side.n })} · ${formatClock(locale, side.t, true)}`}
 			</span>
 			<span className="tr-text-emphasis text-text-default tabular-nums">
 				{formatCount(locale, side.total)}
 			</span>
-			<span className="truncate tr-text-caption text-text-muted">
+			<span className="truncate tr-text-metadata text-text-muted">
 				{t("sessionInsights.request.sideCache", {
 					read: formatCount(locale, side.cacheRead),
 					write: formatCount(locale, side.cacheWrite),
@@ -309,7 +291,7 @@ function Messages({ diff }: { diff: RequestDiff }) {
 			<ul data-testid="request-messages" className="flex flex-col gap-2">
 				{rows.map((row) =>
 					row.kind === "gap" ? (
-						<li key={row.key} className="px-6 tr-text-caption text-text-subtle">
+						<li key={row.key} className="px-6 tr-text-metadata text-text-subtle">
 							{t("sessionInsights.request.unchanged", { count: row.n, n: row.n })}
 						</li>
 					) : (
@@ -370,12 +352,12 @@ function DiffBody({
 			</header>
 			{previous ? (
 				<div className="flex items-stretch gap-8">
-					<SideCard side={previous} bad={false} />
-					<span className="flex flex-col items-center justify-center tr-text-caption text-text-subtle">
+					<SideCard side={previous} />
+					<span className="flex flex-col items-center justify-center tr-text-metadata text-text-subtle">
 						<RiArrowRightLine aria-hidden className="size-16" />
 						{diff.gapMs === null ? "" : formatDuration(t, diff.gapMs)}
 					</span>
-					<SideCard side={current} bad={diff.miss} />
+					<SideCard side={current} />
 				</div>
 			) : (
 				<p className="tr-text-metadata text-text-muted">
@@ -393,7 +375,7 @@ function DiffBody({
 						{ key: "input", value: current.input, fill: CACHE_FILL.input },
 					]}
 				/>
-				<span className="tr-text-caption text-text-muted">
+				<span className="tr-text-metadata text-text-muted">
 					{t("sessionInsights.request.served", {
 						share: formatShare(locale, current.cacheRead, current.total) ?? "—",
 					})}
@@ -402,7 +384,7 @@ function DiffBody({
 			{diff.miss ? (
 				<div
 					data-testid="request-miss"
-					className="flex items-start gap-6 rounded-md border border-feedback-error-muted p-8 tr-text-metadata"
+					className="flex items-start gap-6 rounded-md border border-border-default p-8 tr-text-metadata"
 				>
 					<RiErrorWarningLine aria-hidden className="mt-2 size-14 shrink-0 text-feedback-error" />
 					<span className="text-text-default">
@@ -424,7 +406,7 @@ function DiffBody({
 				<section className="flex flex-col gap-4 rounded-md border border-border-default p-8">
 					<span className="tr-text-metadata text-text-default">
 						{t("sessionInsights.request.checksTitle")}
-						<span className="ml-6 tr-text-caption text-text-subtle">
+						<span className="ml-6 tr-text-metadata text-text-subtle">
 							{t("sessionInsights.request.checksNote")}
 						</span>
 					</span>
@@ -464,14 +446,14 @@ function DiffBody({
 			<section className="flex flex-col gap-4 rounded-md border border-border-default p-8">
 				<span className="tr-text-metadata text-text-default">
 					{t("sessionInsights.request.systemTitle")}
-					<span className="ml-6 tr-text-caption text-text-subtle">
+					<span className="ml-6 tr-text-metadata text-text-subtle">
 						{t("sessionInsights.request.systemNote", {
 							before: formatCount(locale, previous?.systemChars ?? 0),
 							after: formatCount(locale, current.systemChars),
 						})}
 					</span>
 				</span>
-				<span className="grid grid-cols-[minmax(0,1fr)_5rem_5rem_5rem] gap-6 px-6 tr-text-caption text-text-subtle">
+				<span className="grid grid-cols-[minmax(0,1fr)_5rem_5rem_5rem] gap-6 px-6 tr-text-metadata text-text-subtle">
 					<span>{t("sessionInsights.request.section")}</span>
 					<span className="text-right">
 						{previous ? t("sessionInsights.context.callShort", { n: previous.n }) : "—"}
@@ -487,7 +469,7 @@ function DiffBody({
 					))}
 				</ul>
 				{same > 0 ? (
-					<span className="px-6 tr-text-caption text-text-subtle">
+					<span className="px-6 tr-text-metadata text-text-subtle">
 						{t("sessionInsights.request.sameSections", { n: same })}
 					</span>
 				) : null}
@@ -525,7 +507,7 @@ function DiffBody({
 				</span>
 			</section>
 			<Messages diff={diff} />
-			<p className="tr-text-caption text-text-subtle">{t("sessionInsights.request.readOnly")}</p>
+			<p className="tr-text-metadata text-text-subtle">{t("sessionInsights.request.readOnly")}</p>
 		</div>
 	);
 }
@@ -578,7 +560,7 @@ export function RequestDiffView({
 		<ResizablePanelGroup direction="horizontal" className="min-h-0 flex-1">
 			<ResizablePanel defaultSize={34} minSize={22}>
 				<div className="flex h-full min-h-0 flex-col border-border-default border-r">
-					<div className="grid shrink-0 grid-cols-[3rem_4.5rem_3rem_3.5rem_minmax(1.5rem,1fr)_4rem] gap-6 border-border-default border-b px-8 py-2 tr-text-caption text-text-subtle">
+					<div className="grid shrink-0 grid-cols-[3rem_4.5rem_3rem_3.5rem_minmax(1.5rem,1fr)_4rem] gap-6 border-border-default border-b px-8 py-2 tr-text-metadata text-text-subtle">
 						<span>{t("sessionInsights.context.column.call")}</span>
 						<span>{t("sessionInsights.context.column.when")}</span>
 						<span>{t("sessionInsights.request.column.context")}</span>
@@ -611,7 +593,7 @@ export function RequestDiffView({
 							)}
 						/>
 					</div>
-					<p className="shrink-0 border-border-default border-t px-8 py-4 tr-text-caption text-text-subtle">
+					<p className="shrink-0 border-border-default border-t px-8 py-4 tr-text-metadata text-text-subtle">
 						{t("sessionInsights.request.flagsLegend")}
 					</p>
 				</div>

@@ -123,7 +123,7 @@ state: it is runtime-only store state that `layoutState` installs with the frame
 
 `AuxiliaryRail` is a props-driven toolbar, owning only roving DOM focus. Optional `items` — keyed, each
 an `AuxiliaryRailActionButton` with the rail-entry skin and an optional `badge` node the caller renders
-(an extension's count pill) pinned over the icon's top-right corner, pointer-transparent — render after the entries: one with
+(an extension's count footnote) pinned over the icon's top-right corner, pointer-transparent, without a backdrop — render after the entries: one with
 `placement: "top"` right after the last tool, behind a separator (the left rail's extension icons,
 [[submodule-web-shell]] § Extension panels), the rest pinned to the rail's far end (`rail-footer`: the
 keyboard-shortcuts icon). They join the roving order in that order after the last entry: arrows, Home and
@@ -298,9 +298,8 @@ and **Copy relative path** in a separate group; other kinds omit them. Copying i
 tab and does not select or keep it. The shell injects the workspace worktree path so the layout can join
 it with the tab's file path without importing store or transport. A chat tab adds, right after *Rename
 chat*, each action the shell injects for its session (`chatActions`, by session id: a label, a bound
-`run`, such as an extension's *Open in Insights*, and an optional `badge`, `lib`'s `ActionBadge`, carried
-as `TabAction.badge`: the item shows its `components` `CountBadge` and is named with it through
-`badgedName`); like rename, the layout never learns what it opens.
+`run`, such as an extension's *Open in Insights* — plain, without a count); like rename, the layout never
+learns what it opens.
 
 ## Tab actions
 

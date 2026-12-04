@@ -99,25 +99,11 @@ export const OUTCOME_LABEL = {
 	cancelled: "sessionInsights.outcome.cancelled",
 } as const satisfies Record<SessionOutcome, MessageKey>;
 
-export const OUTCOME_TONE = {
-	succeeded: "border-feedback-success-muted text-feedback-success",
-	failed: "border-feedback-error-muted text-feedback-error",
-	interrupted: "border-feedback-warning-muted text-feedback-warning",
-	cancelled: "border-feedback-warning-muted text-feedback-warning",
-} as const satisfies Record<SessionOutcome, string>;
-
 /** A finding's icon colour by its severity. */
 export const SEVERITY_TONE = {
 	error: "text-feedback-error",
 	warning: "text-feedback-warning",
 	info: "text-feedback-info",
-} as const satisfies Record<FindingSeverity, string>;
-
-/** A finding's pill (border and text) by its severity. */
-export const SEVERITY_PILL = {
-	error: "border-feedback-error-muted text-feedback-error",
-	warning: "border-feedback-warning-muted text-feedback-warning",
-	info: "border-feedback-info-muted text-feedback-info",
 } as const satisfies Record<FindingSeverity, string>;
 
 /** A session's name: its title, else its quoted first prompt, else "Untitled". */

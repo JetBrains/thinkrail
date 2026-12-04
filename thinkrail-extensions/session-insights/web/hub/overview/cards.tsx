@@ -22,7 +22,7 @@ import type {
 	SessionListRow,
 } from "@thinkrail/pi-session-insights/core";
 import { cn } from "@thinkrail/ui/utils";
-import { isBadged, OUTCOME_LABEL, OUTCOME_TONE, sessionName } from "../../copy";
+import { isBadged, OUTCOME_LABEL, sessionName } from "../../copy";
 import { type FigureView, Pill, type Sources } from "../../FigureCell";
 import {
 	formatCost,
@@ -42,8 +42,9 @@ import {
 	SEVERITY_LABEL,
 } from "../../stats/copy";
 import { Fig } from "../../stats/Fig";
-import { findingCopy, SeverityCount } from "../../stats/FindingsView";
-import { fileKey } from "../../stats/HeatTree";
+import { SeverityTally } from "../../stats/FindingsBadge";
+import { findingCopy } from "../../stats/FindingsView";
+import { fileKey } from "../../stats/HotspotsView";
 import { dayLabel, valueText } from "../../stats/UsageChart";
 import type { ProjectLink } from "./ProjectOverview";
 
@@ -54,7 +55,6 @@ interface CardProps {
 	onOpen: Open;
 }
 
-const SEVERITIES: readonly FindingSeverity[] = ["error", "warning", "info"];
 const W = 1000;
 const H = 40;
 const NONE = "—";
@@ -217,16 +217,9 @@ export function FindingsCard({ result, onOpen }: CardProps) {
 			title={t("sessionInsights.stats.section.findings")}
 			link={
 				<span className="flex shrink-0 items-center gap-8">
-					{findings
-						? SEVERITIES.filter((severity) => findings.tally[severity] > 0).map((severity) => (
-								<SeverityCount
-									key={severity}
-									severity={severity}
-									count={findings.tally[severity]}
-									testId={`project-overview-tally-${severity}`}
-								/>
-							))
-						: null}
+					{findings ? (
+						<SeverityTally tally={findings.tally} testId="project-overview-tally" />
+					) : null}
 					<SectionLink
 						link={{ to: "view", view: "findings" }}
 						onOpen={onOpen}
@@ -313,9 +306,7 @@ function SessionRow({
 					</span>
 					<span className="sr-only">{t("sessionInsights.openAnalysis")}</span>
 					{row.live ? (
-						<Pill testId="project-overview-live" className="border-primary-muted text-primary">
-							{t("sessionInsights.badge.live")}
-						</Pill>
+						<Pill testId="project-overview-live">{t("sessionInsights.badge.live")}</Pill>
 					) : null}
 				</span>
 				<span className="tr-text-metadata text-text-subtle tabular-nums">
@@ -331,9 +322,7 @@ function SessionRow({
 				className="text-text-muted"
 			/>
 			{row.outcome ? (
-				<Pill testId="project-overview-outcome" className={OUTCOME_TONE[row.outcome]}>
-					{t(OUTCOME_LABEL[row.outcome])}
-				</Pill>
+				<Pill testId="project-overview-outcome">{t(OUTCOME_LABEL[row.outcome])}</Pill>
 			) : (
 				<span className="tr-text-metadata text-text-subtle">{NONE}</span>
 			)}
@@ -614,10 +603,7 @@ function HotspotRow({ file, sources }: { file: HotspotFile; sources: Sources }) 
 					]}
 				/>
 				{file.reworkSessions > 0 ? (
-					<span
-						data-testid="project-overview-hotspot-rework"
-						className="rounded-full border border-feedback-error-muted px-4 text-feedback-error"
-					>
+					<span data-testid="project-overview-hotspot-rework" className="text-text-muted">
 						<span aria-hidden="true">
 							{t("sessionInsights.hotspots.tree.reworkBadge", { count: file.rework })}
 						</span>

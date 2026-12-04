@@ -248,8 +248,6 @@ export function StatsView({
 								busy={busy}
 								sort={sort}
 								onSort={(hotspotSort) => onView({ ...view, hotspotSort })}
-								view={view.hotspotLayout}
-								onView={(hotspotLayout) => onView({ ...view, hotspotLayout })}
 								onShowSessions={actions.onShowSessions}
 								onOpenSession={actions.onOpenSession}
 								onOpenFile={actions.onOpenFile}

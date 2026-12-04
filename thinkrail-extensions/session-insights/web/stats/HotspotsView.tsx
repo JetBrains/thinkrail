@@ -5,8 +5,6 @@ import {
 	RiExternalLinkLine,
 	RiFilter3Line,
 	RiFlowChart,
-	RiListUnordered,
-	RiNodeTree,
 } from "@remixicon/react";
 import { localeOf, type Translator, useT } from "@thinkrail/locales/react";
 import type {
@@ -16,17 +14,17 @@ import type {
 	SessionRef,
 	StatsHotspotsResult,
 } from "@thinkrail/pi-session-insights/core";
-import { Button, IconButton } from "@thinkrail/ui/button";
+import { Button } from "@thinkrail/ui/button";
 import { LoadingRegion } from "@thinkrail/ui/skeleton";
 import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
 import { cn } from "@thinkrail/ui/utils";
 import { Fragment, useState } from "react";
 import { sessionName } from "../copy";
 import { formatCount, formatDay } from "../format";
+import { InfoHint } from "../InfoHint";
 import { ShareBar } from "../ShareBar";
 import { ACTION_LABEL, ACTION_RULE, ACTION_SIGNAL, ACTION_STEPS, SORT_LABEL } from "./copy";
 import { Fig } from "./Fig";
-import { fileKey, HeatTree } from "./HeatTree";
 
 const SORTS: readonly HotspotSort[] = ["touches", "changes", "sessions"];
 const ACTIONS: readonly HotspotAction[] = [
@@ -42,22 +40,12 @@ const ACTIONS: readonly HotspotAction[] = [
 ];
 const PAGE = 40;
 
-const ACTION_TONE = {
-	spec: "border-feedback-info-muted bg-feedback-info-subtle text-feedback-info",
-	test: "border-feedback-error-muted bg-feedback-error-subtle text-feedback-error",
-	plan: "border-feedback-warning-muted bg-feedback-warning-subtle text-feedback-warning",
-	template: "border-border-default text-text-default",
-	split: "border-feedback-error-muted bg-feedback-error-subtle text-feedback-error",
-	hub: "border-primary-muted bg-primary-subtle text-text-default",
-	upfront: "border-primary-muted bg-primary-subtle text-text-default",
-	review: "border-border-default text-text-default",
-	none: "border-transparent text-text-muted",
-} as const satisfies Record<HotspotAction, string>;
-
 export type ShowSessions = (label: string, ids: readonly string[]) => void;
 
-/** The ranked list, or the heat tree of the same files. */
-export type HotspotsLayout = "list" | "tree";
+/** A hotspot's identity across projects: the same path in two projects is two files. */
+export function fileKey(file: Pick<HotspotFile, "projectId" | "path">): string {
+	return `${file.projectId ?? ""}\u0000${file.path}`;
+}
 
 function split(path: string): { dir: string; name: string } {
 	const at = path.lastIndexOf("/");
@@ -136,7 +124,7 @@ export function HotspotDetail({
 			className="grid grid-cols-1 gap-12 border-primary border-l-2 bg-control-bg px-12 py-8 @[48rem]:grid-cols-2"
 		>
 			<div className="flex min-w-0 flex-col gap-4">
-				<span className="tr-text-caption text-text-subtle">
+				<span className="tr-text-metadata text-text-subtle">
 					{t("sessionInsights.hotspots.why")}
 				</span>
 				<p className="tr-text-ui text-text-muted">
@@ -182,7 +170,7 @@ export function HotspotDetail({
 				</p>
 			</div>
 			<div className="flex min-w-0 flex-col gap-4">
-				<span className="tr-text-caption text-text-subtle">
+				<span className="tr-text-metadata text-text-subtle">
 					{t("sessionInsights.hotspots.whatToDo")}
 				</span>
 				{ACTION_STEPS[file.action].map((step) => (
@@ -194,9 +182,6 @@ export function HotspotDetail({
 						{t(step)}
 					</span>
 				))}
-				<span className="tr-text-metadata text-text-subtle">
-					{t("sessionInsights.findings.notApplied")}
-				</span>
 				<div className="flex flex-wrap gap-4">
 					{(top ?? latest) ? (
 						<Button
@@ -275,7 +260,9 @@ function HotspotRow({
 			data-rework={file.rework >= result.hotspots.reworkChanges}
 			className={cn("border-border-muted border-t", open && "bg-control-bg")}
 		>
-			<td className="px-8 py-2 text-right tr-text-caption text-text-subtle tabular-nums">{rank}</td>
+			<td className="px-8 py-2 text-right tr-text-metadata text-text-subtle tabular-nums">
+				{rank}
+			</td>
 			<td className="max-w-0 px-8 py-2">
 				<span className="flex min-w-0 flex-col">
 					<span className="truncate tr-code-text-small text-text-default">{name}</span>
@@ -338,8 +325,10 @@ function HotspotRow({
 					aria-expanded={open}
 					onClick={onToggle}
 					className={cn(
-						"flex w-full min-w-0 items-center gap-4 rounded-sm border px-6 py-2 text-left tr-text-metadata focus-visible:focus-ring",
-						ACTION_TONE[file.action],
+						"flex w-full min-w-0 items-center gap-4 rounded-sm border px-6 py-2 text-left tr-text-metadata hover:bg-control-bg-hovered focus-visible:focus-ring",
+						file.action === "none"
+							? "border-transparent text-text-muted"
+							: "border-border-default text-text-default",
 					)}
 				>
 					{open ? (
@@ -354,17 +343,12 @@ function HotspotRow({
 	);
 }
 
-/**
- * File hotspots across sessions: a ranked list with one rule-based action per file and its "why", or
- * the heat tree of the same files. Workspace-relative paths only.
- */
+/** File hotspots across sessions: a ranked list with one rule-based action per file and its "why". */
 export function HotspotsView({
 	result,
 	busy = false,
 	sort,
 	onSort,
-	view,
-	onView,
 	onShowSessions,
 	onOpenSession,
 	onOpenFile,
@@ -374,8 +358,6 @@ export function HotspotsView({
 	busy?: boolean;
 	sort: HotspotSort;
 	onSort: (sort: HotspotSort) => void;
-	view: HotspotsLayout;
-	onView: (view: HotspotsLayout) => void;
 	onShowSessions: ShowSessions;
 	onOpenSession: (session: SessionRef, eventId: string | null) => void;
 	onOpenFile: (workspaceId: string, path: string) => void;
@@ -418,6 +400,26 @@ export function HotspotsView({
 						}),
 					})}
 				</span>
+				<InfoHint
+					testId="hotspots-note"
+					text={[
+						t("sessionInsights.hotspots.rules", {
+							specSessions: hotspots.rules.specSessions,
+							templateSessions: hotspots.rules.templateSessions,
+							splitChanges: hotspots.rules.splitChanges,
+							hubSessions: hotspots.rules.hubSessions,
+							readShare: Math.round(hotspots.rules.readShare * 100),
+							readSessions: hotspots.rules.readSessions,
+							rework: hotspots.reworkChanges,
+						}),
+						t("sessionInsights.hotspots.hidden", {
+							count: hotspots.outside,
+							outside: formatCount(locale, hotspots.outside),
+							nodeModules: formatCount(locale, hotspots.nodeModules),
+						}),
+						t("sessionInsights.findings.notApplied"),
+					].join(" ")}
+				/>
 				<span className="ml-auto flex flex-wrap items-center gap-4">
 					<fieldset aria-label={t("sessionInsights.hotspots.sortLabel")} className="flex gap-2">
 						{SORTS.map((item) => (
@@ -429,29 +431,6 @@ export function HotspotsView({
 								onClick={() => onSort(item)}
 							/>
 						))}
-					</fieldset>
-					<fieldset
-						aria-label={t("sessionInsights.hotspots.viewLabel")}
-						className="flex items-center gap-2 border-border-default border-l pl-4"
-					>
-						<IconButton
-							icon={RiListUnordered}
-							size="s"
-							label={t("sessionInsights.hotspots.list")}
-							data-testid="hotspots-view-list"
-							aria-pressed={view === "list"}
-							selected={view === "list"}
-							onClick={() => onView("list")}
-						/>
-						<IconButton
-							icon={RiNodeTree}
-							size="s"
-							label={t("sessionInsights.hotspots.tree")}
-							data-testid="hotspots-view-tree"
-							aria-pressed={view === "tree"}
-							selected={view === "tree"}
-							onClick={() => onView("tree")}
-						/>
 					</fieldset>
 				</span>
 			</div>
@@ -466,14 +445,6 @@ export function HotspotsView({
 				<p data-testid="hotspots-empty" className="p-16 text-center tr-text-ui text-text-muted">
 					{t("sessionInsights.hotspots.empty")}
 				</p>
-			) : view === "tree" ? (
-				<HeatTree
-					result={result}
-					projectNames={names}
-					selected={open}
-					onSelect={(file) => setOpen(fileKey(file))}
-					detail={detail}
-				/>
 			) : (
 				<>
 					<div className="flex flex-wrap items-center gap-4 px-12 py-4">
@@ -512,7 +483,7 @@ export function HotspotsView({
 								<col className="w-208" />
 							</colgroup>
 							<thead className="bg-control-bg">
-								<tr className="whitespace-nowrap tr-text-caption text-text-subtle">
+								<tr className="whitespace-nowrap tr-text-metadata text-text-subtle">
 									<th scope="col" className="px-8 py-2 text-right">
 										{t("sessionInsights.hotspots.column.rank")}
 									</th>
@@ -572,22 +543,6 @@ export function HotspotsView({
 					) : null}
 				</>
 			)}
-			<p data-testid="hotspots-note" className="px-12 py-8 tr-text-metadata text-text-subtle">
-				{t("sessionInsights.hotspots.rules", {
-					specSessions: hotspots.rules.specSessions,
-					templateSessions: hotspots.rules.templateSessions,
-					splitChanges: hotspots.rules.splitChanges,
-					hubSessions: hotspots.rules.hubSessions,
-					readShare: Math.round(hotspots.rules.readShare * 100),
-					readSessions: hotspots.rules.readSessions,
-					rework: hotspots.reworkChanges,
-				})}{" "}
-				{t("sessionInsights.hotspots.hidden", {
-					count: hotspots.outside,
-					outside: formatCount(locale, hotspots.outside),
-					nodeModules: formatCount(locale, hotspots.nodeModules),
-				})}
-			</p>
 		</div>
 	);
 }

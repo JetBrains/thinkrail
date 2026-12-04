@@ -454,8 +454,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 	const landingChord = keybindingLabel(keybindings, "region.next");
 	const chipShortcuts = useMemo(() => suggestionShortcuts(keybindings), [keybindings]);
 	const chatActions = useChatActions();
-	const badgedChatActions = useBadgedChatActions(workspaceId, chatActions);
-	const chatTabActions = useChatTabActions(workspaceId, badgedChatActions);
+	const chatTabActions = useChatTabActions(workspaceId, chatActions);
 	const railItems = useLeftRailItems();
 	const requestRenameChat = useCallback(
 		(sessionId: string, titleInput: string, currentTitle: string) => {

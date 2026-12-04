@@ -57,7 +57,7 @@ function CutChip({ size }: { size: number | undefined }) {
 	return (
 		<span
 			data-testid="json-cut"
-			className="ml-4 inline-flex items-center gap-2 rounded-sm border border-border-default px-4 tr-text-caption text-text-subtle"
+			className="ml-4 inline-flex items-center gap-2 rounded-sm border border-border-default px-4 tr-text-metadata text-text-subtle"
 		>
 			<RiScissorsCutLine aria-hidden className="size-12" />
 			{t("sessionInsights.json.cut", { size: formatCount(locale, size) })}
@@ -166,7 +166,7 @@ function LongString({ value, depth, context }: { value: string; depth: number; c
 						setOpen(true);
 					}}
 					className={cn(
-						"ml-4 inline-flex items-center gap-2 rounded-sm border px-4 tr-text-caption focus-visible:focus-ring",
+						"ml-4 inline-flex items-center gap-2 rounded-sm border px-4 tr-text-metadata focus-visible:focus-ring",
 						asJson ? "border-primary-muted text-primary" : "border-border-default text-text-muted",
 					)}
 				>
@@ -204,7 +204,7 @@ function LongString({ value, depth, context }: { value: string; depth: number; c
 								<button
 									type="button"
 									onClick={() => setFull(true)}
-									className="mt-2 rounded-sm text-primary tr-text-caption hover:underline focus-visible:focus-ring"
+									className="mt-2 rounded-sm text-primary tr-text-metadata hover:underline focus-visible:focus-ring"
 								>
 									{t("sessionInsights.json.showAll", { chars: formatCount(locale, value.length) })}
 								</button>
@@ -324,7 +324,7 @@ function JsonNode({
 						<button
 							type="button"
 							onClick={() => setLimit(limit + CHILD_PAGE)}
-							className="ml-16 rounded-sm text-primary tr-text-caption hover:underline focus-visible:focus-ring"
+							className="ml-16 rounded-sm text-primary tr-text-metadata hover:underline focus-visible:focus-ring"
 						>
 							{t("sessionInsights.json.more", {
 								count: Math.min(CHILD_PAGE, entries.length - limit),
@@ -391,7 +391,7 @@ export function JsonViewer({
 			className="flex min-w-0 flex-col rounded-sm border border-border-default"
 		>
 			<div className="flex min-w-0 flex-wrap items-center gap-4 border-border-default border-b px-8 py-4">
-				<span className="tr-text-eyebrow text-text-muted">{label}</span>
+				<span className="tr-text-metadata text-text-muted">{label}</span>
 				<input
 					type="search"
 					value={query}
@@ -403,7 +403,7 @@ export function JsonViewer({
 				{query.trim() ? (
 					<span
 						data-testid="json-matches"
-						className="tr-text-caption text-text-subtle tabular-nums"
+						className="tr-text-metadata text-text-subtle tabular-nums"
 					>
 						{t("sessionInsights.json.matches", { count: matches, n: formatCount(locale, matches) })}
 					</span>

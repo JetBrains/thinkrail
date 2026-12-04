@@ -1,0 +1,26 @@
+import { RiInformationLine } from "@remixicon/react";
+import { IconButton } from "@thinkrail/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
+
+/** A view's rules or method, kept out of its body: an ⓘ that names it and opens it on a click or a tap. */
+export function InfoHint({ text, testId }: { text: string; testId: string }) {
+	return (
+		<Popover>
+			<PopoverTrigger asChild>
+				<IconButton
+					icon={RiInformationLine}
+					size="s"
+					label={text}
+					data-testid={testId}
+					aria-haspopup="dialog"
+				/>
+			</PopoverTrigger>
+			<PopoverContent
+				data-testid={`${testId}-text`}
+				className="max-w-320 px-8 py-6 tr-text-metadata text-text-default"
+			>
+				{text}
+			</PopoverContent>
+		</Popover>
+	);
+}

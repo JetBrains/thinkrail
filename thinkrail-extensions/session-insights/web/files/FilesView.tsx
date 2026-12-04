@@ -175,7 +175,7 @@ function Matrix({
 			<table data-testid="files-matrix" className="border-collapse tr-text-metadata">
 				<thead>
 					{files.columns === "steps" ? (
-						<tr className="tr-text-caption text-text-subtle">
+						<tr className="tr-text-metadata text-text-subtle">
 							<th className="sticky left-0 z-10 bg-container-workspace-bg px-8 text-left font-normal">
 								{t("sessionInsights.files.turnsToSteps")}
 							</th>
@@ -191,7 +191,7 @@ function Matrix({
 							<th colSpan={5} />
 						</tr>
 					) : null}
-					<tr className="border-border-default border-b tr-text-caption text-text-subtle">
+					<tr className="border-border-default border-b tr-text-metadata text-text-subtle">
 						<th className="sticky left-0 z-10 bg-container-workspace-bg px-8 text-left font-normal">
 							{t("sessionInsights.files.column.file")}
 						</th>
@@ -230,7 +230,6 @@ function Matrix({
 								data-rework={row.rework ? "true" : undefined}
 								className={cn(
 									"h-24 border-border-default border-b",
-									row.rework && "bg-feedback-error-subtle",
 									row.path === selected && "bg-control-bg-selected",
 								)}
 							>
@@ -249,9 +248,7 @@ function Matrix({
 										onClick={() => onSelect(row.path)}
 										className={cn(
 											"flex h-24 w-full min-w-0 items-center px-8 text-left hover:bg-control-bg-hovered focus-visible:focus-ring-inset",
-											row.path === selected
-												? "bg-control-bg-selected"
-												: row.rework && "bg-feedback-error-subtle",
+											row.path === selected && "bg-control-bg-selected",
 										)}
 									>
 										<PathLabel path={row.path} />
@@ -274,14 +271,14 @@ function Matrix({
 										{row.rework ? (
 											<span
 												data-testid="files-rework"
-												className="inline-flex items-center gap-2 rounded-sm bg-feedback-error-subtle px-4 tr-text-caption text-feedback-error tabular-nums"
+												className="inline-flex items-center gap-2 tr-text-metadata text-text-muted tabular-nums"
 											>
-												<RiRepeatLine aria-hidden className="size-12" />
+												<RiRepeatLine aria-hidden className="size-12 text-feedback-error" />
 												{t("sessionInsights.files.reworkTimes", { n: changes(row) })}
 											</span>
 										) : null}
 										{row.failed > 0 ? (
-											<span className="tr-text-caption text-feedback-error tabular-nums">
+											<span className="tr-text-metadata text-text-muted tabular-nums">
 												{t("sessionInsights.files.failedCount", { n: row.failed })}
 											</span>
 										) : null}
@@ -355,7 +352,7 @@ function DiffBlock({
 	const lines = diff.text.text.split("\n");
 	return (
 		<li data-testid="files-diff" data-op={diff.op} className="flex flex-col gap-2">
-			<span className="flex flex-wrap items-center gap-6 tr-text-caption text-text-muted">
+			<span className="flex flex-wrap items-center gap-6 tr-text-metadata text-text-muted">
 				<span className="text-text-default">
 					{t(
 						diff.op === "edit" ? "sessionInsights.files.op.edit" : "sessionInsights.files.op.write",
@@ -477,7 +474,7 @@ function Detail({
 				<RiFileEditLine aria-hidden className="size-16 shrink-0 text-text-muted" />
 				<PathLabel path={row.path} />
 				{row.rework ? (
-					<span className="rounded-full border border-feedback-error-muted px-6 tr-text-caption text-feedback-error">
+					<span className="tr-text-metadata text-text-subtle">
 						{t("sessionInsights.files.reworkBadge")}
 					</span>
 				) : null}
@@ -502,7 +499,7 @@ function Detail({
 					t("sessionInsights.files.writes", { count: row.writes, n: row.writes }),
 				].join(" · ")}
 				{row.failed > 0 ? (
-					<span className="text-feedback-error">
+					<span>
 						{t("sessionInsights.files.failedEdits", { count: row.failed, n: row.failed })}
 					</span>
 				) : null}
@@ -526,7 +523,7 @@ function Detail({
 					>
 						<span className="text-feedback-success">{`+${formatCount(locale, row.added)}`}</span>
 						<span className="text-feedback-error">{`−${formatCount(locale, row.removed)}`}</span>
-						<span className="rounded-full border border-border-default px-4 tr-text-caption text-text-subtle">
+						<span className="tr-text-metadata text-text-subtle">
 							{t("sessionInsights.files.fromToolCalls")}
 						</span>
 					</button>
@@ -573,12 +570,8 @@ function Detail({
 							data-missing={touch.missing ? "true" : undefined}
 							onClick={() => onShowInTrace(touch.eventId)}
 							className={cn(
-								"rounded-sm border px-4 tr-text-caption tabular-nums hover:bg-control-bg-hovered focus-visible:focus-ring",
-								touch.failed
-									? "border-feedback-error-muted text-feedback-error"
-									: touch.missing
-										? "border-border-default border-dashed text-text-subtle"
-										: "border-border-default text-text-muted",
+								"rounded-sm border border-border-default px-4 tr-text-metadata tabular-nums hover:bg-control-bg-hovered focus-visible:focus-ring",
+								touch.missing ? "border-dashed text-text-subtle" : "text-text-muted",
 							)}
 						>
 							{`${formatClock(locale, touch.t, false)} · ${t(
@@ -595,7 +588,7 @@ function Detail({
 				))}
 			</ul>
 			{detail.receipts.length > 0 ? (
-				<ul className="flex flex-col gap-2 tr-text-caption text-text-muted">
+				<ul className="flex flex-col gap-2 tr-text-metadata text-text-muted">
 					{detail.receipts.map((receipt) => (
 						<li key={receipt.startedAt}>
 							{t("sessionInsights.files.receiptRun", {
@@ -633,7 +626,7 @@ function Detail({
 				</ol>
 			)}
 			{detail.moreDiffs > 0 ? (
-				<span className="tr-text-caption text-text-subtle">
+				<span className="tr-text-metadata text-text-subtle">
 					{t("sessionInsights.files.moreDiffs", { n: detail.moreDiffs })}
 				</span>
 			) : null}
@@ -754,13 +747,13 @@ export function FilesView({
 					</Button>
 				) : null}
 				{files.hidden > 0 ? (
-					<span className="tr-text-caption text-text-subtle">
+					<span className="tr-text-metadata text-text-subtle">
 						{t("sessionInsights.files.hidden", { count: files.hidden, n: files.hidden })}
 					</span>
 				) : null}
 				<div
 					data-testid="files-legend"
-					className="flex flex-wrap items-center gap-x-12 gap-y-4 tr-text-caption text-text-muted"
+					className="flex flex-wrap items-center gap-x-12 gap-y-4 tr-text-metadata text-text-muted"
 				>
 					<span className="inline-flex items-center gap-4">
 						<span className="size-12 rounded-full border-2 border-series-5" />

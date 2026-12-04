@@ -197,7 +197,7 @@ export function SearchBox({
 								index === picked ? "bg-control-bg-selected text-text-default" : "text-text-muted",
 							)}
 						>
-							<span className="shrink-0 tr-code-text-small text-primary">{`${suggestion.key}:`}</span>
+							<span className="shrink-0 tr-code-text-small text-text-muted">{`${suggestion.key}:`}</span>
 							{suggestion.kind === "value" ? (
 								<>
 									<span
