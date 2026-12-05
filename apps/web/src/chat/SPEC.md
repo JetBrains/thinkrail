@@ -2415,9 +2415,13 @@ output tokens of its replies — `Running bash… (1m 25s · ↓ 3.2k tokens)`, 
 other is not there yet, `text-subtle`, `tabular-nums`, `aria-hidden` so the ticking never re-announces
 the live region. The time is the running form of the divider's “Done in 1m 25s” and uses the same
 parts: the nearest round opener (`liveRun` shares `turnDivider`'s opener lookup, and an opener with
-no timestamp shows no time rather than an older round's), the same client clock (the optimistic send
-time to the closer's `endedAt`), and `formatElapsed`, so the last value runs into the divider's
-without a jump. A run with no opener of its own — a TODO nudge or a late question answer, whose
+no timestamp shows no time rather than an older round's), the same ends — the opener message's
+`timestamp`, which the host stamps once pi echoes the prompt (after any pre-prompt compaction; queued,
+waking and hydrated openers are host-stamped too), read against the browser's clock, as the
+divider reads it against the closer's browser-stamped `endedAt` — and `formatElapsed`, so the last
+value runs into the divider's without a jump. Both are therefore off by any host–browser clock
+difference (none on the desktop app, where both run on one machine); correcting that would take a
+host-clock offset, not a rewritten opener timestamp, which `matchTurnReceipt` compares with host times. A run with no opener of its own — a TODO nudge or a late question answer, whose
 trigger never becomes a turn — would otherwise inherit the closed round's prompt, so once a round
 closer (a `system` turn with `endedAt`, or an `error` with a `failure`) follows that opener, the run
 counts from the runtime's `runStartedAt` (set on its first `agent_start`, kept across retries,
