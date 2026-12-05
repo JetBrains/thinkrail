@@ -597,9 +597,10 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   hunk as **line spans on both sides**, never a patch or a `@@` header: two client diff engines split
   hunks differently, and the client must never dictate bytes) and **`ChangeReceipt`** (the answer to a
   `change.*` call *and* its undo token: `kind` revert/undo, the `before`/`after` hash+length+mode identity with
-  `null` meaning absent, and optional `trashed` — the absolute same-directory temporary claim path the
-  trash helper received for a whole-file removal; the file consequently has that temporary name in the
-  OS trash),
+  `null` meaning absent, and optional `trashed` — for a whole-file removal, the absolute path the trash
+  helper received, `<dir>/.thinkrail-revert-<ulid>/<name>`: the file under its own name inside a claim
+  folder that is removed afterwards, so it keeps its name in the OS trash and `dirname(trashed)` no
+  longer exists),
   `Git*`/diff types — incl. **`GitDiffScope`** (what the Changes
   panel is diffing: `branch` → the workspace's work since diverging from its diff base (the range starts at
   their merge-base, never the base's tip) / `uncommitted` → worktree vs `HEAD` /

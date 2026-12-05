@@ -112,7 +112,7 @@ classification every content read in the host shares. Agent and review writes ar
   is still re-walked between the check and the act of one synchronous step. A process swapping a folder
   within those few consecutive syscalls can make the act land elsewhere, but the follow-up identity check
   refuses it: a delete puts the claim back (or, if the swap was already undone, leaves the stranger
-  under its hidden claim name, untrashed), and a copy stops before writing into anything it did not
+  inside its hidden claim folder under its own name, untrashed), and a copy stops before writing into anything it did not
   verify — at worst leaving one empty file, folder or link where the swapped path pointed, or one copied
   link carrying the text of the link the swap put in its source's place.
   **Content classification** (`content.ts`, pure, no dependency): `CONTENT_SNIFF_BYTES` names the shared
