@@ -119,7 +119,10 @@ dependency. This keeps test process drivers outside both launchers and the serve
    project the same panels differently; desktop docking does not define that projection. Detail:
    [[submodule-web-shell-layout]].
 6. **Workspaces are git worktrees.** project (git repo) → workspace (`git worktree` on its own
-   branch/cwd, under `~/.thinkrail/worktrees`) → {chats, files, terminals}. **Two deliberate
+   branch/cwd, under `~/.thinkrail/worktrees` or the folder the global worktree-directory setting names for
+   new ones, as `<root>/<project>/<branch>`; existing worktrees never move, and a root inside a managed
+   workspace or the Chats folder — whose removal deletes what is nested in it — or, when configured, inside
+   a project folder or an attached worktree is refused) → {chats, files, terminals}. **Two deliberate
    exceptions, both `kind`-marked on the wire and both *user-owned* — never renamed or reclaimed by
    ThinkRail:** every project carries exactly one built-in **Default workspace** (`kind: "default"`)
    whose cwd is the project folder itself (git's *main working tree*) — non-removable, non-renamable,
@@ -508,7 +511,10 @@ dependency. This keeps test process drivers outside both launchers and the serve
     wire; the web merges them over the bundled
     catalogs ([[submodule-web-i18n]]) with per-string fallback *local exact → bundled exact → bundled
     base → English*. The choice (`AppConfig.locale`, default `"system"`) follows the user like the
-    theme. Agent, tool, skill, prompt output and server error text are never translated. Stored and wire
+    theme. Agent, tool, skill, prompt output and server error text are never translated, with one narrow
+    exception: a host-owned validation error that carries a `reason` ([[module-contracts]]) is worded at
+    render from a key plus parameters, the wire still carrying the English message as the fallback,
+    while raw tool, Git, agent and provider output is never translated. Stored and wire
     data never carry translated text: defaults ThinkRail writes (untitled chats, default terminals, the
     host-named default workspace, chat round notices) are worded at render, so a switch re-words all of
     them, while names set by the user or the agent show verbatim. Theme manifests are the one other

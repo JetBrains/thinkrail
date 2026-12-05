@@ -21,7 +21,7 @@ they are *generators*: they use `node:fs` and `node:path`, which must never reac
 
 | File | Role |
 |---|---|
-| `typography.ts` | the library: load → validate → render CSS. The **only** place CSS custom-property names, semantic class names and prose root class names are derived — including the user-adjustable tokens the web `fonts` runtime overrides (`--tr-font-family-<id>` over its `-default`, `--tr-font-size-code` / `-dense`, `--tr-font-weight-offset`, `--tr-font-ligatures-<id>`). |
+| `typography.ts` | the library: load → validate → render CSS. The **only** place CSS custom-property names, semantic class names and prose root class names are derived — including the user-adjustable tokens the web `fonts` runtime overrides (`--tr-font-family-<id>` over its `-default`, `--tr-font-size-code` / `-dense`, `--tr-font-size-terminal`, `--tr-font-weight-offset`, `--tr-font-ligatures-<id>`). |
 | `generate-typography.ts` | CLI. Writes `src/styles/generated/typography.css` and `src/styles/generated/fonts.css` (the `@import`s for the self-hosted faces); `--check` fails instead of writing when a committed file is stale. |
 | `validate-typography.ts` | CLI. Validates `src/styles/typography.json` and prints a summary. The enforced gate. |
 | `colors.ts` | the library: load → validate → render. The **only** place a colour derivation (a palette alias or an alpha step) is written. A role's source is a `THEME_COLOR_KEYS` entry, or a manifest syntax / ANSI entry spelled `syntax.<key>` / `ansi.<key>` (read from `schema.ts`'s `SYNTAX_COLOR_KEYS` / `ANSI_COLOR_KEYS`, mapped to the runtime's `--code-*` / `--ansi-*` variables). |

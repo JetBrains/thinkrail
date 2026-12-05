@@ -2378,8 +2378,10 @@ Unknown custom messages retain their existing behavior.
   **`useTranscriptSync.ts`** authoritative read that converges an existing runtime. A
   **rejected** send (`prompt`/`steer`/`followUp`) lands in the chat via the store's `appendErrorTurn` —
   never swallowed and never given the settlement-only Try again affordance; *streaming* faults arrive as pi
-  events instead. A send the transport refused as **`FRAME_TOO_LARGE`** never left the page, so its text
-  and images also go back to the composer to be trimmed and resent.
+  events instead. A send the transport refused as **`FRAME_TOO_LARGE`** never left the page, and one the
+  host refused as **`WORKSPACE_REMOVING`** never reached the agent (a settled removal has the checkout
+  staged; the error turn says so in the user's language), so their text and images also go back to the
+  composer, to be trimmed, or resent once the removal is undone.
 
 ## Streaming model
 

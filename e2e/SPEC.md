@@ -161,10 +161,20 @@ advertised host version hides the choice and receives the legacy save payload.
 
 `clone-project.spec.ts` clones disposable local `file:` repositories through the Welcome and rail menus,
 checking shallow/full history, project-home adoption without an agent, destination collision protection,
-URL correction, the parent picker, preview gating and old-host hiding. Cancellation UI coverage holds a
+URL correction, the host's destination and URL refusals worded in the interface language (Russian), the
+parent picker, preview gating and old-host hiding. Cancellation UI coverage holds a
 wire reply to prove that an ack does not unlock the form before cleanup completes; real process teardown
 and cleanup are exercised separately by the projects and subprocess unit tests. No production Git
 credentials or remote repositories are used.
+
+## Worktree directory
+
+`workspaces.spec.ts` sets Settings → Workspaces → Worktree directory through **Browse…** (the
+`THINKRAIL_PICK_DIR` pointer names a disposable folder under the data dir, after a relative draft is refused
+inline), then checks that the next workspace's worktree is `<root>/sample-project/<branch>` while the one
+created before stays under `<dataDir>/worktrees`. Its `finally` clears the setting over the wire, removes the
+folder and prunes the fixture's worktree registry, since `config.json` survives the per-test reset. The
+nesting refusals and pinned cleanup root are unit-covered in the workspaces module.
 
 ## Repeat hint
 

@@ -10,7 +10,7 @@ depends-on: [module-contracts]
 ## Responsibility
 
 The server-synchronized app config: opaque fixed-theme selection, fixed/system mode and optional light/dark
-pair, additional-analytics preference and first-run dialog completion marker, host-owned new-chat model and
+pair, the optional root for newly created managed worktrees, additional-analytics preference and first-run dialog completion marker, host-owned new-chat model and
 effort defaults, terminal replay budget and Windows shell preference, chat composer growth preset, chat/file
 visual line widths plus independent pane bounds, bounded custom layout-preset catalog, JetBrains quota
 display/cadence, the host-wide subagent default, plan-review policy, the host-registry extensions the
@@ -38,6 +38,14 @@ interval (`1–3600`, default 30), because those values govern host process cade
 
 ## Boundary
 
+- `worktreeDirectory` — the optional root of future managed worktrees (`isWorktreeDirectory`, absolute on this
+  host's own platform; no `~`, because the value is a path the workspaces module joins directly), trimmed on
+  write, cleared with `null`. A malformed update rejects with `WORKTREE_DIRECTORY_INVALID`; a malformed stored
+  value is dropped, so the workspaces module uses its `<dataDir>/worktrees` default. Wire-gated by
+  `WORKTREE_DIRECTORY_PROTOCOL_VERSION` (v145). Settings only stores it: whether a root is usable (not inside a
+  managed workspace, a creation, a user's checkout or the Chats root) is decided per creation in
+  [[submodule-server-workspaces]], since projects and workspaces change after the setting is saved. Changing it
+  never moves existing worktrees.
 - `projectsFolder` — the default parent for new projects and clones (dialogs and agent `open_project`): a
   rooted host path (`isProjectsFolder`: absolute or `~`-relative — a relative value would save and then fail
   in every consumer — and absolute on this host's own platform, so `C:\code` or `~\code` is refused on
@@ -47,7 +55,8 @@ interval (`1–3600`, default 30), because those values govern host process cade
 - `settleIdleDays` — the Settled-shelf idle window: a positive integer number of days (clamped to 1…365) or
   `null` for never; default `7`. Validated like every other known field; a hand-edited non-number falls
   back to the default rather than disabling settling.
-- **Owns:** cached current `AppConfig`; `getConfig()`; `updateConfig(partial)` (reject a non-object or unknown key → merge → validate known fields → persist → publish the merged `AppConfig` and successful applied `AppConfigUpdate`); the font settings' shape (`interfaceFont` / `codeFont` through `isFontChoice`, `codeFontSize`, `codeLigatures`, `fontWeightOffset`), each normalized back to its own default on load — which family a choice names, and whether it renders, is the client's; line-width and resource-free custom-preset validation/normalization; custom-preset safety caps; `setSettingsPublisher`; and `resetConfigCache` for tests.
+- `settledRemovalDays` — days settled before the client suggests removal: 1…365 or `null` (default, never).
+- **Owns:** cached current `AppConfig`; `getConfig()`; `updateConfig(partial)` (reject a non-object or unknown key → merge → validate known fields → persist → publish the merged `AppConfig` and successful applied `AppConfigUpdate`); the font settings' shape (`interfaceFont` / `codeFont` through `isFontChoice`, `codeFontSize`, `terminalFontSize`, `codeLigatures`, `fontWeightOffset`), each normalized back to its own default on load — which family a choice names, and whether it renders, is the client's; line-width and resource-free custom-preset validation/normalization; custom-preset safety caps; `setSettingsPublisher`; and `resetConfigCache` for tests.
 - **Public surface (barrel):** `getConfig`, `updateConfig`, `setSubagentEnabled`, `noteRecentModel`, `markProjectsFolderNoticeShown`, `setSettingsPublisher`, `SettingsPublisher`, `resetConfigCache`, plus pure custom-preset normalization used by host startup after persistence load.
 - **Allowed deps:** `persistence` (`loadConfig`/`saveConfig`); `contracts` (`AppConfig`, `LayoutPreset`,
   `isTerminalWindowsShell`, `isKeybindingOverrides`); `shared` (`CodedError`).
@@ -63,6 +72,11 @@ interval (`1–3600`, default 30), because those values govern host process cade
 - `questionPanelHeight` defaults to 70 and accepts only whole percents from 40 through 100 (`isQuestionPanelHeight`); a malformed stored value falls back to the default and an invalid update rejects the complete mutation. The default was 60 until 2026-11-17, and since every save writes the whole config most users had 60 stored, so a stored 60 in a config saved before then (no `configVersion`, see [[submodule-server-persistence]]) loads as 70 once; any other stored value is kept, and a 60 chosen afterwards stays 60. A 60 deliberately chosen before the change is indistinguishable and also becomes 70 (accepted by the user).
 - `chatLineWidth` defaults to 80 and `fileLineWidth` to 120 (`LINE_WIDTH_COLUMNS.default`); both accept only finite integers from 40 through 240. Every settings write persists the whole config, so a stored width keeps its value across a default change — there is no migration; their `Bounded` switches independently default to `true`. A malformed stored field falls back without discarding valid siblings; any invalid supplied field rejects the complete mutation before cache, persistence, or broadcast changes.
 - `subagentsEnabled` defaults to `true` when absent so old config preserves current behavior; a present non-boolean update is rejected before cache, persistence, or broadcast changes. Settings owns only that global default; workspace override and effective-value resolution stay outside this module.
+- `terminalFontSize` (v143) is `null` — the terminal follows `codeFontSize` — or a whole size in
+  `TERMINAL_FONT_SIZE` (`isTerminalFontSize`); an update with any other value rejects the complete mutation,
+  `null` is stored as `null` (it is a value, not a wire-only clear), and an absent or malformed stored value loads
+  as `null`. `codeFontSize` keeps its meaning, so an older client, which never names the field, saves font
+  changes without touching a stored terminal size.
 - `onboardingDismissed` defaults to `false` when absent or malformed on disk; a present non-boolean update is rejected like the other boolean fields. Only the web onboarding wizard reads it.
 - `subagentMaxConcurrent` (per-chat concurrent subagents) defaults to 4 when absent or malformed on disk; a wire update outside `isSubagentMaxConcurrent` (whole 1–16) rejects the complete mutation — never clamped. Like `subagentsEnabled`, settings owns only the global value.
 - `disabledExtensions` lists host-registry extension `name`s the user switched off; absent means `[]` (every

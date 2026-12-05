@@ -18,7 +18,13 @@ import {
 	ContextMenuTrigger,
 	openContextMenuFromKeyboard,
 } from "@thinkrail/ui/context-menu";
-import { type ResolvedFolderChain, resolveFolderChain } from "@thinkrail/ui/folder-chains";
+import {
+	folderRevealMissed,
+	folderRevealPaths,
+	listingMissesReveal,
+	type ResolvedFolderChain,
+	resolveFolderChain,
+} from "@thinkrail/ui/folder-chains";
 import { LoadingRegion } from "@thinkrail/ui/skeleton";
 import { TreeRow } from "@thinkrail/ui/tree-row";
 import { type ReactElement, useEffect, useMemo, useRef, useState } from "react";
@@ -58,9 +64,13 @@ interface DeleteRequest {
 	open: boolean;
 }
 
+export interface RevealTarget {
+	path: string;
+}
+
 interface TreeFocus {
 	activePath: string | null;
-	revealTarget: string | null;
+	revealTarget: RevealTarget | null;
 	onRevealed: () => void;
 }
 
@@ -82,18 +92,31 @@ export function FileTree({
 	const setPathsExpanded: SetPathsExpanded = (paths, next) =>
 		useAppStore.getState().setFilesTreeExpanded(workspaceId, paths, next);
 
-	useWorkspaceRead(
+	const { revealTarget, onRevealed } = focus;
+	const reloadedFor = useRef<RevealTarget | null>(null);
+	const { reload } = useWorkspaceRead(
 		workspaceId,
 		(id) => getTransport().request("fs.readDir", { workspaceId: id, path: "." }),
 		{
 			onResult: (result) => setNodes(result),
-			onFailure: () => setNodes((prev) => prev ?? []),
+			onFailure: () => {
+				setNodes((prev) => prev ?? []);
+				if (revealTarget && reloadedFor.current === revealTarget) onRevealed();
+			},
 			onSwitch: () => setNodes(null),
 		},
 	);
 
 	const loading = nodes === null;
 	useEffect(() => (loading ? holdEditorWarm() : undefined), [loading]);
+	useEffect(() => {
+		if (nodes === null || !revealTarget || !listingMissesReveal(nodes, revealTarget.path)) return;
+		if (reloadedFor.current === revealTarget) onRevealed();
+		else {
+			reloadedFor.current = revealTarget;
+			reload();
+		}
+	}, [nodes, revealTarget, onRevealed, reload]);
 
 	if (nodes === null) return <LoadingRegion rows={8} className="px-4 py-4" />;
 	if (nodes.length === 0) return <EmptyTree workspaceId={workspaceId} />;
@@ -230,6 +253,9 @@ function FileNodeRow({
 				pendingExpand.current = false;
 				setPathsExpanded(result.paths, true);
 			},
+			onFailure: () => {
+				if (!listingMissesReveal([node], focus.revealTarget?.path ?? null)) focus.onRevealed();
+			},
 			onSwitch: () => {
 				pendingExpand.current = false;
 				setDirectory(null);
@@ -252,10 +278,26 @@ function FileNodeRow({
 	const fileStatus = isDir ? undefined : marks.files.get(node.path);
 	const dirChanged = isDir && marks.dirs.has(directory?.path ?? node.path);
 	const ignored = (directory?.deepest ?? node).gitignored === true;
+	const revealPath = focus.revealTarget?.path ?? null;
+	const revealedFolder = directory ? folderRevealPaths(directory, revealPath) : null;
+	const { revealTarget, onRevealed } = focus;
+	const reloadedFor = useRef<RevealTarget | null>(null);
+	useEffect(() => {
+		if (!directory || !revealTarget || !folderRevealMissed(directory, revealTarget.path)) return;
+		if (reloadedFor.current === revealTarget) onRevealed();
+		else {
+			reloadedFor.current = revealTarget;
+			reload();
+		}
+	}, [directory, revealTarget, onRevealed, reload]);
 	const revealRow =
-		!isDir && focus.revealTarget === node.path
+		revealedFolder || (!isDir && revealPath === node.path)
 			? (row: HTMLButtonElement | null) => {
 					if (!row) return;
+					if (revealedFolder && !expanded) {
+						setPathsExpanded(revealedFolder, true);
+						reload();
+					}
 					row.scrollIntoView({ block: "nearest" });
 					focus.onRevealed();
 				}

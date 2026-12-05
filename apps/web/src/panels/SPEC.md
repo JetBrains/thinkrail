@@ -174,8 +174,33 @@ treatment.
   burst, not its first row), an info toast reads *Moved N quiet workspaces to Settled*, names the rules,
   and offers **Show**, which expands those projects and their shelves. Without it, the first launch after
   an upgrade empties most of a long rail at once with no explanation. Nothing about settling touches
-  disk: the shelf is a list state, and each row's own *Remove* stays the only teardown — there is no bulk
-  removal yet, because a safe one needs a non-blocking, crash-safe host teardown first (#688). Why this
+  disk: the shelf is a list state. **Long-settled removal is opt-in and always reviewed** (#1264): with
+  `settledRemovalDays` set, `selectSettledRemovalCandidates` names rows settled that long;
+  `settledRemovalNotice` (its `useSettledRemovalNotice` runs in the shell, so a hidden Projects side still
+  hears it) raises a warning toast when a candidate it has never announced appears (host-qualified
+  localStorage keeps the union of announced ids, so rows hydrating in a different order never re-announce) with **Review**, and the shelf header shows *Review N* while any remain (a pointer duplicate under
+  `treeRowControlProps`). The keyboard reaches the same review from the Settled header's context menu
+  (right click, Shift+F10 or the Context Menu key, as on the other tree rows; its one item, *Review N to
+  remove*, exists only while candidates remain, and the menu opens the review once it has handed focus
+  back to the header, so closing the review returns there) and from the ⌘K palette's *Review settled
+  workspaces to remove* for the active workspace's project. Delete on the header opens nothing: on the
+  tree's other rows it deletes the focused row.
+  `SettledRemovalDialog` is mounted once by the shell, not by the tree: the workbench unmounts
+  `ProjectTree` while the Projects side is hidden or another tool holds its group, and the palette command
+  and the notice's **Review** must still open it then. It snapshots the candidates, asks
+  `workspace.removalCheck`, keeps every row with uncommitted changes, unpushed commits, a pull request it
+  can't check (*Can't check the pull request*: `gh` missing or signed out) or that is open, a checkout
+  holding submodules or locked (*Contains submodules or is locked*), or an unknown answer — each shown with its reason, not
+  selectable; such rows still count in the shelf's *Review N* and the notice, since the candidates are
+  the client's settled-age selection — lets the user untick the rest, and sends one `workspace.removeSettled`
+  per row with the `SETTLED_REMOVAL_TIMEOUT_MS` wait (the host SPEC derives it); the host rechecks each.
+  The toasts count what the host answered: *Removed N*, and *Kept N* for a refusal or an error reply. A
+  request that timed out was not answered and the host may still finish it, so it is never counted as kept:
+  an info toast says the removal could not be confirmed and points to the Settled shelf, which the host's
+  `workspace.removed` push keeps current either way. A dropped socket is not a separate case: the
+  transport resends the request on reconnect, so it ends in an answer or that timeout. Nothing is removed
+  without that confirmation, because removal deletes chats and untracked files. A free-form bulk *Remove
+  all settled* still waits on #688's crash-safe teardown. Why this
   shape (recorded once): an explicit-archive-only rail left
   the housekeeping to the user (48 rows on the author's machine), a pure recency fold had no way to say
   "done", and a hidden Archived tier made rows disappear without a visible home — the shelf keeps every
@@ -361,7 +386,21 @@ treatment.
   active file or diff tab (`selectActiveFilePath`) gets the selected row look, and when it changes while All
   is showing its folders expand (and stay expanded) and it scrolls `nearest` into view; on return All
   reveals only if the active file differs from the persisted `seenActivePath`, and then skips the scroll
-  restore so the two cannot fight. Auto-reveal never switches the side tab or the mode. Clicks still open
+  restore so the two cannot fight. Auto-reveal never switches the side tab or the mode. A **folder reveal**
+  is the explicit exception: `store.revealFolderInFiles` (a terminal folder link) switches to All, expands
+  the folder and its ancestors, reveals the Files tool and leaves a one-shot `filesRevealRequest`, which All
+  consumes into the same reveal target and which also skips the scroll restore when it is pending at mount.
+  A folder row takes it once its compact chain is read, when the folder is any path that chain stands for
+  (`@thinkrail/ui/folder-chains`' `folderRevealPaths`): a compact row is keyed by its deepest folder, so revealing `assets`
+  where the row reads `assets/icons` expands every folder the row stands for, not just `assets`. Every
+  request — the active file's or a folder's — becomes a fresh `RevealTarget` object, so asking for the same
+  path again re-reveals it even if the last one was never taken. A target the tree cannot show is dropped
+  rather than left to fire on some later load: when the root listing or a loaded folder row on its way
+  reaches no entry for it (`listingMissesReveal` / `folderRevealMissed` — a deleted file, a filtered `.git`
+  or `node_modules`), that listing is read once more and the target is cleared only if the fresh listing
+  still misses it, so an entry created inside the watch debounce, or under a folder Linux gives no watcher,
+  is still shown; a failed read of a folder on its way, or of the root on that second read, clears it. It never
+  touches `seenActivePath`, so the active file's own reveal is unaffected. Clicks still open
   the editor. Right-clicking a file or folder row (a touch long-press, or the Context Menu key / Shift+F10 on
   a focused row) opens its menu: for a file, **Open in tab** first (the double-click result,
   `openFileInTab(…, "keep")`: a kept tab that the next single-click preview does not replace), then **Open in
@@ -1282,9 +1321,12 @@ a project picker, the prompt hero, and the reused
   named family does not change between the range's ends on this device, a static face with only regular
   and bold, an info notice under it says so and points at variable fonts, and one that changes only one way
   says it moves in steps; Interface fallback fonts), a **Code** group (`CodeFontsGroup`: the Code font
-  picker, monospaced only; **Code size**, a 10–24 `SettingsNumberField`; **Ligatures**; Code fallback fonts;
-  then an inert preview on the chat canvas — a chat message in the chat prose system, buttons, an editor
-  sample in `.tr-code-editor` and a terminal sample in `.tr-code-block`), the **Line width** group (below;
+  picker, monospaced only; **Code size**, a 10–24 `SettingsNumberField`; **Terminal size**
+  (`TerminalSizeRow`, from `TERMINAL_FONT_SIZE_PROTOCOL_VERSION`), a 10–24 field whose empty value saves
+  `null` and follows the code size, shown as its placeholder — Reset empties it too; **Ligatures**; Code
+  fallback fonts; then an inert preview on the chat canvas — a chat message in the chat prose system,
+  buttons, an editor sample in `.tr-code-editor` and a terminal sample in `.tr-code-terminal` labelled with
+  the effective terminal size), the **Line width** group (below;
   any protocol) and **Custom fonts**. Every row with a default carries the kit's Changed/Reset: a font
   resets its family (fallbacks kept), a fallback row clears its chips. Fallback chips are added through
   the same picker, never typed (a free-text CSS stack proved unclear in review); in their row the chip
@@ -1388,7 +1430,15 @@ a project picker, the prompt hero, and the reused
   `protocolVersion >= WORKSPACE_SETTLE_PROTOCOL_VERSION`) — **Projects folder** (from
   `PROJECTS_FOLDER_PROTOCOL_VERSION`): a host-path text field (`useSettingsDraft`, committed on Enter/blur as
   `settings.update { projectsFolder }`, a blank or relative draft refused inline, a padded one committed trimmed so the host's echo settles it, Reset to `~/thinkrail`) naming where the
-  New project and Clone repository dialogs start and where an agent's `open_project` clones; and
+  New project and Clone repository dialogs start and where an agent's `open_project` clones;
+  **Worktree directory** (from `WORKTREE_DIRECTORY_PROTOCOL_VERSION`, below Projects folder): the same field
+  pattern over `settings.update { worktreeDirectory }` — a draft that is neither blank nor absolute
+  (`isWorktreeDirectory`) is refused inline, a blank one is committed as `null` (the `~/.thinkrail/worktrees`
+  default, which the placeholder shows), Reset clears it — plus **Browse…**, which opens the host's
+  `dialog.selectDirectory` (so the pick counts as a setup `directory_pick`, as the project dialogs' do; a
+  failed picker is a toast, and the field still takes a typed path) and commits the chosen folder. The host
+  refuses a root nested in a managed workspace, a project folder or the Chats root when a workspace is
+  created, not when the setting is saved, so the row's description says so up front; and
   **Settle idle workspaces after**, an
   **expensive** choice of 1 / 3 / 7 (default) / 14 days / Never (a stray arrow must not settle workspaces),
   written as `settings.update { settleIdleDays }` (`null` for Never) and converging through
@@ -1399,7 +1449,15 @@ a project picker, the prompt hero, and the reused
   errs toward keeping a paused workspace live (a Thursday's work on the shelf by Monday reads as loss, not
   tidying). The page description names the three things
   that count as activity and the three things that never settle, because the setting is only legible
-  together with those rules;
+  together with those rules. At `SETTLED_REMOVAL_PROTOCOL_VERSION`
+  **Suggest removing settled workspaces after** is a days field (`SettingsNumberField`, the contract's
+  `SETTLED_REMOVAL_DAYS` 1–365, a `days` unit while a value is saved) written as
+  `settings.update { settledRemovalDays }`; an empty field is Never (`onClear` saves `null`, the
+  placeholder reads *Never*), the default, and Reset clears back to it. It is a field, not a preset list
+  (decided in #1265's review); like every settings field it commits only on Enter or blur, so no stray
+  key changes it. Its row description says empty means
+  never and keeps the safety rules short (nothing removed without confirming; unfinished work always
+  kept; branches never deleted);
   **`VoiceSettings`** (from `SPEECH_PROTOCOL_VERSION`, in the Interface group after Language) shows the
   store's `speech` status ([[submodule-web-speech]]). An unsupported platform gets a warning notice and
   nothing else; the switch row renders even when the host could not read the voice state. Otherwise its
@@ -3252,8 +3310,9 @@ menu has closed, because a closing menu returns focus to its row; disabled
   preview/source field remains in the pane or tab. A tab's `reveal` (the store's `FileReveal`) is passed
   through to the mounted view as the renderer contract's `reveal`, so the code renderer scrolls to and marks
   that line, and the view's `onRevealHandled` clears it (`clearFileTabReveal`) so a later remount keeps the
-  reading position; `openTabs.ts`' **`openFileAtLine(workspaceId, path, at, intent)`** is Find in Files'
-  open-at-a-line entry (`↵` / `⌘↵`): the ordinary `openFileInTab` at the caller's intent, then
+  reading position; `openTabs.ts`' **`openFileAtLine(workspaceId, path, at, intent)`** is the one
+  open-at-a-line entry, used by Find in Files (`↵` / `⌘↵`) and the terminal's printed `file:line:col` links among
+  others: the ordinary `openFileInTab` at the caller's intent, then
   `revealFileTab` naming `SOURCE_RENDERER_ID`, so a Markdown or HTML file opens as source at the line
   rather than as its rendered document (a spec section opened through `specRequest`, below, names no
   renderer, so the rendered spec scrolls to its heading). An open that finds a read of the same file in flight joins it —
@@ -3295,7 +3354,7 @@ menu has closed, because a closing menu returns focus to its row; disabled
   the pane; on expiry the stale relayout is neutralized first (disposing the addon skips its re-measuring
   `fontFamily` toggle), so a font that finishes loading late cannot re-lay-out an already-attached terminal.
   A **font settings change** is the one later re-measure: through `@thinkrail/ui/fonts`' `watchFont` the
-  terminal resolves the generated `.tr-code-block` style (family, code size, weight), waits for that face to
+  terminal resolves the generated `.tr-code-terminal` style (family, terminal size, weight), waits for that face to
   load, sets the three options and re-fits, which resyncs the PTY grid. Only the latest change applies; one
   that leaves family, size and weight alone is skipped unless the custom face set changed (a replaced file
   keeps its family name but not its metrics), and a ligatures-only change never re-measures. Each apply sets
@@ -3338,6 +3397,10 @@ menu has closed, because a closing menu returns focus to its row; disabled
   side) rather than as padding on it — FitAddon derives cols/rows from that host's measured size, so
   padding would overcount the grid and clip the last row/column; insetting the box keeps the measured
   area equal to the visible content area.
+- **Refused terminal input.** A `terminal.write` the host refuses as `WORKSPACE_REMOVING` (the workspace's
+  settled removal has its checkout staged) prints one `[this workspace is being removed; input is paused]`
+  line until a write is accepted again; the bytes never reached the shell, so its own line editor still
+  holds what was typed before. Every other write failure stays silent, as before.
 - **IME control-chord rescue.** xterm 6.0.0 drops `Ctrl+<letter>` and `Escape` outright while a CJK
   input method is active (upstream #6065): its chord table switches on `keyCode`, and an active IME
   reports the sentinel 229 for every key, so nothing matches and *no byte is emitted* — a
@@ -3366,23 +3429,57 @@ menu has closed, because a closing menu returns focus to its row; disabled
   silently behind a switch that reads On. A settings change never recreates the
   terminal or copies an old selection by itself. All listeners and pending work belong to the mounted
   terminal. Selection only writes the clipboard; the existing copy chords and paste handling stay as above.
-- **Terminal URLs.** `TerminalInstance` registers `terminalLinks.createTerminalLinkProvider` with xterm's
-  core link API (no addon): hovering an http(s) URL the terminal printed underlines it with a pointer
-  cursor and sets the terminal's `title` to the modifier hint, and **Cmd+click** (Apple) / **Ctrl+click**
-  (elsewhere, `hasPlatformModifier`) opens it through `window.open(…, "noopener,noreferrer")` — the desktop
-  shell sends that to the system browser. Only a primary-button click with no selection opens: a plain
-  click stays a selection click, and a Mod+drag inside one URL selects (and, with copy on select, copies)
-  without opening. OSC 8 hyperlinks get the same gate through xterm's `linkHandler` (xterm keeps them to
-  http(s)) instead of xterm's default confirm-then-open, and their hint names the real target, because the
-  visible text of such a link can differ from where it goes. The provider reads the hovered row's
-  logical line (`readLogicalLine`: up to 32 soft-wrapped rows above and 32 below it, each UTF-16 unit mapped
-  back to its cell, wide-character spacers skipped, and the empty cell xterm leaves at the end of a row when
-  a wide character wraps not read as a space), so a URL wrapped across rows is one link offered from each
-  row it covers. A URL that touches the edge of a window the row limit clipped is not offered, so a prefix of
-  a longer URL never becomes a link. `parseTerminalUrls` is pure: a URL ends at whitespace, ASCII quotes and angle brackets, CJK
-  punctuation (`、。，．：；！？`) or a full-width bracket; trailing punctuation and unbalanced closing
-  brackets are trimmed in one pass, so a long run of closers stays linear. It reads no paths, so it needs
-  nothing from the host.
+- **Terminal links.** `TerminalInstance` registers `terminalLinks.createTerminalLinkProvider` with xterm's
+  core link API (no addon — `addon-web-links` only knows URLs): every http(s) URL the terminal printed, and
+  every printed path the host confirms — `src/a.ts:12:5`, `launcher.py:123`, a Python traceback frame, a
+  `file://` URL, a folder — is underlined with a pointer cursor on hover, and **Cmd+click** (Apple) /
+  **Ctrl+click** (elsewhere, `hasPlatformModifier`) opens it. Only a primary-button click with no selection
+  opens: a plain click stays a selection click (on macOS Ctrl+click stays the context click), and a Mod+drag
+  inside one link selects (and, with copy on select, copies) without opening. Hovering sets the terminal's
+  `title` to the modifier hint. OSC 8 hyperlinks get the same gate and hint through xterm's `linkHandler`
+  (xterm keeps them to http(s)), instead of xterm's default confirm-then-open, and their hint names the
+  real target, because the visible text of such a link can differ from where it goes.
+  `terminalLinkActions` does the opening: a URL goes to `window.open(…, "noopener,noreferrer")`, which the
+  desktop shell sends to the system browser; a file opens at the `keep` intent (a deliberate gesture, like a
+  double click) through **`openFileAtLine`** with the printed `{ line, column }` when a line was printed
+  (so a Markdown or HTML file opens as source at the line), else `openFileInTab`; a folder runs
+  `store.revealFolderInFiles`. Paths need a host at `TERMINAL_LINKS_PROTOCOL_VERSION` and a live PTY id —
+  `resolveTerminalPaths` sends nothing otherwise, so an older host links URLs only. The host answers only
+  the client the PTY is attached to. On a Windows host there is no process-table lookup, so a relative path
+  resolves against the worktree root only (not the shell's `cd`).
+  **Parsing** (`terminalLinkParse.parseTerminalLinks`, pure) over-collects and lets the host decide: any
+  http(s) URL; a `file://` URL (its path decoded segment by segment with `decodeURIComponent`, so `%23` and
+  `%3F` come back as `#` and `?`; a malformed escape is no link); Python's `File "x.py", line 12`; a quoted
+  string with whitespace that looks like a path; and any unquoted token with a letter and either a location
+  suffix (`:12`, `:12:5`, `(12,5)`, `: line 12, col 5`), an explicit prefix (`/`, `./`, `../`, `~/`, a drive
+  letter), a separator, or a final `.ext`. Unquoted spaces split paths (`my file.ts` is a path only when
+  quoted). Tokens and URLs stop at whitespace, quotes, CJK punctuation (`、。，．：；！？`) and full-width
+  brackets; tokens also at `()<>|;,:=*?!{}&`, arrows (U+2190–21FF) and box-drawing glyphs (U+2500–257F, so
+  a miette `╭─[src/a.ts:3:1]` frame yields its path); brackets stay, so
+  `app/[slug]/page.tsx` survives, but a token wrapped in or ending with unbalanced brackets loses them, and
+  trailing dots are sentence punctuation. URLs lose trailing `.,;:!?'"` and unbalanced closers in one
+  linear pass. URL and Python-frame spans are masked from the other scans. Line or column numbers of zero or
+  beyond ten million are dropped. Words like `and/or` become candidates and are simply not confirmed.
+  **The provider** reads the hovered row's logical line (`readLogicalLine`: up to 32 soft-wrapped rows
+  above and 32 below it, each UTF-16 unit mapped back to its cell, wide-character spacers skipped, and the empty cell xterm leaves
+  at the end of a row when a wide character wraps not read as a space), so a link wrapped across rows is one
+  link offered from each row it covers. A link that touches the edge of a window the row limit clipped is
+  not offered, so a prefix of a longer URL or path never becomes a link. URLs need no request. The line's unique path candidates (at most
+  `MAX_TERMINAL_PATH_CANDIDATES`, none longer than `MAX_TERMINAL_PATH_LENGTH`, which the host would reject
+  together with every valid path beside it) go to the host in **one `terminal.resolvePaths` request**;
+  answers, "no" included, are cached per candidate string for 2 s, so sweeping the mouse costs a request
+  per new line while a file created or a `cd` made a moment later is picked up on the next hover, and a
+  failed request answers "no" for that window. Only confirmed paths become links; where candidates
+  overlap (a quoted path with spaces also yields the tokens inside it) the **longest confirmed one wins**.
+  Each `provideLinks` call supersedes the previous one, and an earlier call whose request resolves late is
+  dropped rather than answered, because xterm lets a late reply land on the row now under the mouse; a reply
+  whose row no longer shows the text it was asked about (a `\r` progress line, `clear`, the alternate screen)
+  answers no links, so a stale link never opens the old file.
+  xterm asks only when the pointer reaches a new cell and remembers the last cell across a `mouseleave`, so a
+  pointer that leaves and comes back onto exactly that cell sees no link until it moves one cell (the e2e
+  helpers approach a link from its neighbouring cell for this reason). The
+  host resolves a relative path from the directory of the program that printed it and confirms only
+  entries its own workspace owns ([[submodule-server-terminal]], `host`'s terminal link lookup).
 - **Korean IME replacement bridge (WebKit).** WebKit — Safari and the desktop app's WKWebView — drives
   the macOS Korean input method without `composition*` events: a syllable's first jamo lands as an
   `insertText` input, every re-composition of it (`ㄱ`→`가`→`간`) as `insertReplacementText`, the next

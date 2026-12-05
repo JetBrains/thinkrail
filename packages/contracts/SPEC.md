@@ -34,6 +34,10 @@ the palette ranks with — kept here so host-side search can rank with the same 
   conversation asked of a chat — the client starts a new chat instead), **`CHAT_DELETING`** (a delete of
   this chat is running — wait for its `workspace.removed`, never start a sibling) and
   **`CHAT_DELETION_PENDING`** (a delete did not finish — offer Retry, nothing else),
+  **`WORKSPACE_REMOVING`** (a prompt, steer, follow-up or terminal write reached a workspace whose checkout
+  a `workspace.removeSettled` has staged — refused before dispatch, never queued, so the composer takes a
+  message back and a terminal says input is paused; input is accepted again if the removal restores the
+  checkout),
   `CONTINUATION_UNKNOWN` (`chat.continuationStatus` for an operation the host neither holds nor linked —
   a restart lost it mid-flight; the card offers Retry), `CONTINUATION_IN_FLIGHT` (`chat.continue` for
   another project while the chat is already being continued — the first gesture is never silently
@@ -76,6 +80,16 @@ the palette ranks with — kept here so host-side search can rank with the same 
   error still follows pi's existing notification path.
   Everything else stays a plain `error` string. Expected method-specific outcomes remain typed method
   results rather than generic WS failures; no current-layout protocol exists.
+  **`WsResponse.errorDetail`** (`WsErrorDetail`: a kebab-case `reason` plus optional string/number
+  `params`) sits beside `errorCode` so a client can word a host failure in its own language; `error`
+  keeps the host's English as the fallback. It exists only for host-owned validation the user fixes by
+  changing input, never adds a `WsErrorCode`, and `WsErrorReasons` closes the reasons per code
+  (`WsErrorDetailFor<C>` is what `CodedError` accepts): today every `PROJECT_CLONE_INVALID` and the
+  host-worded `PROJECT_CLONE_FAILED` messages of `projects/clone.ts`, and `NOT_GIT`'s `not-repository`.
+  Raw Git, agent, tool and provider text is never given a reason and shows verbatim (the
+  `PROJECT_CLONE_FAILED` "Git clone failed: …" carries none). Params are display data and never reach
+  analytics. The field is optional both ways — an older client ignores it and an older host never sends
+  it — so it needs no protocol bump.
 - **Public surface (`index.ts`):** `export type *` of `piProtocol` + `domain` + `nativeClient`
   (`NativeUpdateState` / `NativeUpdateBridge`, `NativeWindowState` / `NativeWindowControlsBridge`,
   `NativeQuitHint` / `NativeCommand` / `NativeShortcutsBridge`, and
@@ -117,9 +131,10 @@ the palette ranks with — kept here so host-side search can rank with the same 
   theme schema is owned by [[submodule-web-themes]]),
   the font settings — `FONT_ROLES`, `FontFamilyRef` (a bundled face named by its role, or a family name),
   `FontChoice` (family or `null` for the role's default, plus ≤ `FONT_FALLBACKS_MAX` distinct fallbacks),
-  `CODE_FONT_SIZE` (with the editor's `editorDelta`), `FONT_WEIGHT_OFFSET`, and the guards `isFontFamilyName`
+  `CODE_FONT_SIZE` (with the editor's `editorDelta`), `TERMINAL_FONT_SIZE`, `FONT_WEIGHT_OFFSET`, and the
+  guards `isFontFamilyName`
   (no CSS delimiters or control characters, ≤ `FONT_FAMILY_NAME_MAX_LENGTH`), `isFontFamilyRef`, `isFontRole`,
-  `isFontChoice`, `isCodeFontSize`, `isFontWeightOffset`, `fontFamilyRefKey`, `FontSettings` +
+  `isFontChoice`, `isCodeFontSize`, `isTerminalFontSize`, `isFontWeightOffset`, `fontFamilyRefKey`, `FontSettings` +
   `normalizeFontSettings`, and `hasControlCharacter` (shared with the host's font file-name rule) — and user font files as
   `UserFontsSnapshot` / `UserFontFile` (closed error codes, guarded by `isUserFontFile`) plus
   `InstalledFontsResult`, served by `fonts.list` /
@@ -500,7 +515,17 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   plus session state, never a wire field; **`WORKSPACE_SETTLE_PROTOCOL_VERSION`** (v78) pins the fields
   together with **`workspace.settle`** / **`workspace.unsettle`** (`{ id }` — Default rejected server-side;
   the response is the updated record and the `workspace.updated` push converges every client). Settling
-  never touches disk; `workspace.remove` stays the only teardown, one row at a time),
+  never touches disk; `workspace.remove` stays the unguarded teardown. **`SETTLED_REMOVAL_PROTOCOL_VERSION`**
+  (v144) adds **`workspace.removalCheck { ids }`** → `WorkspaceRemovalCheck[]` (per row, everything the
+  removal refuses on: uncommitted files `dirty` and unpushed commits `unpushed`, `reviewOpen` for an open
+  pull/merge request, and `movable`, `false` when git cannot move the checkout aside because it holds an
+  initialised submodule or is locked; each is `null` when the host could not answer, such as a review lookup with `gh`
+  missing or signed out) and **`workspace.removeSettled { id,
+  lastActiveAt? }`** → `SettledRemovalResult` (`{ removed: true }` or `{ removed: false, reason:
+  "changed" | "running" | "unsafe" }`), the host-rechecked removal behind the long-settled review, with
+  **`SLOW_GIT_TIMEOUT_MS`** (the host's deadline for one slow git step, which `server/git` re-exports) and
+  **`SETTLED_REMOVAL_TIMEOUT_MS`** (the client's wait for one `removeSettled`, derived from it — the host
+  SPEC owns the count)),
   **`OpenBranchReview`** (the review reference for the active branch: PR vs MR + number, plus an optional
   **`state`** — `"open" | "merged" | "closed"`, absent on a pre-v78 host and read as open — and
   **`changedAt`**, the ms time the provider merged or closed it; v88 adds lookup-only **`details`** for an
@@ -662,13 +687,19 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   is what lets a client tell "this host has no reviewer chat" from "this host is older" rather than inferring it;
   **`AppConfig`** (`{ theme, themeMode, systemThemePair?, analyticsEnabled, analyticsConsentConfirmed, terminalReplayKb,
   terminalWindowsShell, composerGrowthLimit, questionPanelHeight, chatLineWidth, fileLineWidth, chatLineWidthBounded,
-  fileLineWidthBounded, voiceInputEnabled, customLayoutPresets, defaultModel?, defaultEffort?, reviewModel?, reviewEffort?,
+  fileLineWidthBounded, voiceInputEnabled, customLayoutPresets, worktreeDirectory?, defaultModel?, defaultEffort?, reviewModel?, reviewEffort?,
   favoriteModels, recentModels, reviewAutoFix, reviewAutoFixRounds, agentReviewEnabled, subagentsEnabled, subagentMaxConcurrent,
   jbcentralQuotaEnabled, jbcentralQuotaRefreshSeconds, disabledExtensions, extensionSettings, otherAgentSkills,
-  onboardingDismissed, interfaceFont, codeFont, codeFontSize, codeLigatures, fontWeightOffset, keybindings,
-  pullRequestFilters }` — an extensible
+  onboardingDismissed, interfaceFont, codeFont, codeFontSize, terminalFontSize, codeLigatures, fontWeightOffset,
+  keybindings, pullRequestFilters }` — an extensible
   bag; the five font fields join at v102 and normalize together through `normalizeFontSettings` (host load, web
-  store, fonts runtime); the line-width fields join the wire at protocol v61, `terminalWindowsShell` at v62, and
+  store, fonts runtime). `codeFontSize` keeps its v102 meaning (code blocks and the terminal; the editor and diffs
+  render `editorDelta` smaller). **`terminalFontSize`** (**`TERMINAL_FONT_SIZE_PROTOCOL_VERSION`** = v143) is `null`
+  by default — the terminal follows the code size — or a whole number in `TERMINAL_FONT_SIZE` (10–24,
+  `isTerminalFontSize`); `normalizeFontSettings` reads anything else, or its absence, as `null`. It is purely
+  additive, so nothing migrates: an older client never sends it and its saves leave a stored value alone, an older
+  host keeps it as an unknown config key, and a client of an older host hides the row, since that host rejects the
+  unknown key. The line-width fields join the wire at protocol v61, `terminalWindowsShell` at v62, and
   `voiceInputEnabled` (default `true`) with voice input at v107, and `questionPanelHeight`
   (**`QUESTION_PANEL_PROTOCOL_VERSION`** = v114; whole percents `QUESTION_PANEL_HEIGHT_PERCENT` 40–100,
   default 70 since 2026-11-17, `isQuestionPanelHeight`) caps the chat's interaction dock; a client of an older host hides
@@ -707,6 +738,8 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   spawns queue — overridden only by `Workspace.subagentMaxConcurrentOverride`; **`settleIdleDays`** (default `7`, `null` = never; on the wire
   from `WORKSPACE_SETTLE_PROTOCOL_VERSION` = v78) is the idle window after which a quiet workspace settles
   into its project's shelf — a host-wide number because "how long is quiet" is a habit, not a project fact;
+  **`settledRemovalDays`** (default `null` = never, 1–365, `isSettledRemovalDays`; v144) is how long a row
+  stays settled before the client suggests reviewing it for removal — opt-in because removal deletes chats;
   **`projectsFolder`** (default **`DEFAULT_PROJECTS_FOLDER`** = `~/thinkrail`, `isProjectsFolder`: at most 4096
   characters without NUL that, trimmed, is rooted — `~`, `~/…`, `/…`, a drive `C:\…` or a UNC `\\…` — so
   every consumer can resolve it; stored trimmed; on the wire from
@@ -714,7 +747,12 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   clones start in — a malformed update is refused with **`PROJECTS_FOLDER_INVALID`** — and
   **`projectsFolderNoticeShown`** (default `false`) is the host-owned marker that the first agent clone told the
   user about it: like `recentModels` it is absent from `AppConfigUpdate` (the agent's `open_project`, which
-  refuses a host folder that is not a repository with **`PROJECT_NOT_REPOSITORY`**, sets it); `agentReviewEnabled` (default `false`, on the
+  refuses a host folder that is not a repository with **`PROJECT_NOT_REPOSITORY`**, sets it);
+  **`worktreeDirectory`** (optional; `isWorktreeDirectory`: the same length and NUL rules, but absolute only —
+  `/…`, `C:\…` or `\\…`, no `~`; stored trimmed; cleared with `null`; unset is `<dataDir>/worktrees`; on the
+  wire from **`WORKTREE_DIRECTORY_PROTOCOL_VERSION`** = v145, and a malformed update is refused with
+  **`WORKTREE_DIRECTORY_INVALID`**) is the root new managed worktrees go into as `<root>/<project slug>/<branch>`
+  — it never moves existing worktrees ([[submodule-server-workspaces]]); `agentReviewEnabled` (default `false`, on the
   wire from `AGENT_REVIEW_SETTING_PROTOCOL_VERSION` = v68) gates the worker's in-session `request_review`
   tool and applies live to open sessions — the Review button is independent (see [[submodule-server-host-plan-review]]); `reviewAutoFixRounds`
   (whole number in **`REVIEW_AUTO_FIX_ROUNDS`** = 1–10, default 3, validated by `isReviewAutoFixRounds`; on the wire from
@@ -954,7 +992,17 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   may place passively) / **`attach`** (idempotent get-or-create keyed by `(workspaceId, tabKey)`,
   returning `created` + the `replay` to repaint; the only way a PTY is born, and it replaced
   `create`+`alive`) / **`list`** (the host owns the tab list) / `write` / `resize` /
-  **`close`** (by `tabKey`, refusing a busy shell unless `force`) / `model.list` + **`model.refresh`** (awaits the host's
+  **`close`** (by `tabKey`, refusing a busy shell unless `force`) / **`resolvePaths`** (v142,
+  **`TERMINAL_LINKS_PROTOCOL_VERSION`**; the terminal's Mod+click link lookup: `{ id, candidates }` — the PTY id
+  plus at most **`MAX_TERMINAL_PATH_CANDIDATES`** (64) path strings of at most **`MAX_TERMINAL_PATH_LENGTH`**
+  (4096) each, exactly as printed minus any `:line:col` — answers `{ targets }`, one **`TerminalPathTarget`** per
+  candidate in order: `{ kind: "file" | "dir", relPath }` (worktree-relative, POSIX) for an entry that exists
+  in the PTY's own workspace, else `{ kind: null, relPath: null }`. Which workspace owns a path is the same
+  answer `workspace.resolvePath` gives, so a path inside another open workspace, under `.git`, outside every
+  workspace, or reached through an escaping symlink is never confirmed and the answer cannot probe the rest of
+  the disk; the lookup never creates or provisions a workspace. An unknown id, or a PTY attached to another client
+  (the attachment `write` and `resize` require), is the same error, and a malformed
+  candidate list is rejected before any candidate is looked up) / `model.list` + **`model.refresh`** (awaits the host's
   single-flighted catalog refresh and returns **`RefreshedModels`** — the post-refresh list plus
   **`complete`**, whether that pass settled inside the host's capped wait, since only a settled list is
   authoritative; `force` bypasses pi's 4h freshness throttle, so a user-initiated refresh actually fetches) /

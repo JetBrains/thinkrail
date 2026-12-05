@@ -152,7 +152,13 @@ roster's catalog reads ([[submodule-web-panels]]).
   it); the active workspace while **`activeWorkspaceLiveLatch`** holds is live; a `review.state` of
   `merged`/`closed` with a valid `changedAt` and no newer `lastActiveAt` settles (an incomplete settled
   snapshot stays live and refreshable); an open review keeps live;
-  otherwise idle longer than **`settleIdleDays`** (mirrored from `AppConfig`, `null` = never) settles. The caller picks the **`order`** (`WorkspaceOrder`): `"created"` (the default) reverses the host's
+  otherwise idle longer than **`settleIdleDays`** (mirrored from `AppConfig`, `null` = never) settles.
+  `settledSince` dates a settled row (override `settledAt`, review `changedAt`, idle `lastActiveAt +
+  settleIdleDays`), and `selectSettledRemovalCandidates` returns rows settled at least
+  **`settledRemovalDays`** (mirrored, `null` = never) and only on a host at
+  `SETTLED_REMOVAL_PROTOCOL_VERSION` (`supportsSettledRemoval`; a rolled-back host can still carry the
+  persisted setting); `settledRemovalReview` (`{ projectId | null } |
+  null`) is which review dialog is open. The caller picks the **`order`** (`WorkspaceOrder`): `"created"` (the default) reverses the host's
   list — its registry insertion order, oldest created first — so both lists run newest created first: the
   rail's order, where a new workspace lands on top and a row never jumps while you work; `"recent"` sorts
   newest `lastActiveAt` first (newest created breaks ties) for the topbar's switcher; the Default row stays
@@ -877,7 +883,12 @@ Files tree's remembered look per workspace: All-mode `expanded` folders, Changed
 folders (one set for every scope), `scroll` per view (`all` / `changedList` / `changedTree`, each tagged with
 the scope and compare target it belongs to, so another scope or target branch starts at the top), and `seenActivePath`. **`revealInFiles`** expands
 every ancestor of a path and records it as seen in one write, so the auto-reveal can tell on return whether
-the active file changed meanwhile; every write is idempotent (an unchanged view keeps its identity) and a
+the active file changed meanwhile; **`revealFolderInFiles(workspaceId, path)`** is the explicit folder
+reveal (a terminal folder link) in one write — `filesMode: "all"`, the folder and its ancestors expanded, a
+`reveal-tool` intent for **Files**, and the transient **`filesRevealRequest`** (`{ workspaceId, path }`,
+dropped with its workspace in `applyWorkspaceRemoved`, cleared by **`clearFilesRevealRequest`** once the tree
+has taken it, and dropped by a store subscription as soon as another workspace — or none — becomes active, so
+a request whose Files panel never mounted cannot fire later), leaving `seenActivePath` alone; every write is idempotent (an unchanged view keeps its identity) and a
 removed workspace's view is dropped in `applyWorkspaceRemoved`. Persistence lives outside the store, in
 `panels/filesTreeState`. **`fileClipboard`** (`setFileClipboard`) is the in-app clipboard Files and
 Artifacts share: one `{ workspaceId, path, cut? }`, where `cut` turns the next Paste into a move;

@@ -11,6 +11,7 @@ export const CLEARABLE_CONFIG_KEYS = [
 	"defaultEffort",
 	"reviewModel",
 	"reviewEffort",
+	"worktreeDirectory",
 ] as const;
 
 type ClearableConfigKey = (typeof CLEARABLE_CONFIG_KEYS)[number];
@@ -39,11 +40,13 @@ export type ValueConfigKey = Extract<
 	| "jbcentralQuotaEnabled"
 	| "jbcentralQuotaRefreshSeconds"
 	| "settleIdleDays"
+	| "settledRemovalDays"
 	| "projectsFolder"
 	| "locale"
 	| "interfaceFont"
 	| "codeFont"
 	| "codeFontSize"
+	| "terminalFontSize"
 	| "codeLigatures"
 	| "fontWeightOffset"
 >;
