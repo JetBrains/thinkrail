@@ -166,6 +166,40 @@ sentences wrap it («выполнить push», «после merge», «выпо
 term in Latin or give a Latin term an English plural («В этой branch нет commits», «Выполнить clone»,
 «worktrees»).
 
+## Polish terminology
+
+`pl.json` follows one glossary: git and GitHub terms stay Latin where Polish has no settled verb,
+established loanwords decline as Polish words («commity», «diffu», «promptów», «skilli»), and ThinkRail
+concepts stay Polish.
+
+| English | Polish |
+|---|---|
+| push, pull, fetch, merge, rebase, squash, cherry-pick, stash | a verb where Polish has one («wypchnij», «scal»), the Latin term inside IT prose («force push», «origin»); never «wypchać» |
+| commit (noun / verb), uncommitted | «commit» declined («1 commit», «3 commity», «5 commitów»), «zacommitować», «niezacommitowane» |
+| branch; worktree; workspace | «gałąź» (never «branch»); «drzewo robocze»; «obszar roboczy» |
+| pull request; diff | «pull request» Latin and declined («pull requestów»); «diff» declined («diffu») |
+| prompt / request | «prompt» (declined) / «żądanie» |
+| skill; subagent | «skill» (declined: «skille», «skilli»); «podagent» (declined: «podagenta», «podagenty», «podagentów») |
+| session; turn; step | «sesja»; «tura»; «krok» |
+| tool; tool call | «narzędzie»; «wywołanie narzędzia» |
+| token; context window; cache | «token» (declined); «okno kontekstu»; «pamięć podręczna» in prose, «cache» in a chip or column header |
+| trace; timeline; wave | «ślad»; «os czasu»; «fala» |
+| cost, spend; usage | «koszt»; «użycie» |
+| finding (review); hotspot; verdict | «uwaga» («Uwagi ({{count}})»); «gorący punkt»; «werdykt» |
+| latency; retries; error rate | «opóźnienie»; «ponowienia»; «odsetek błędów» |
+
+- Buttons and menu items are a bare imperative («Zapisz», «Anuluj», «Wypchnij»); a sentence wraps a
+  borrowed term rather than conjugating it («po scaleniu», «przed wypchnięciem»).
+- The user is addressed in the second person singular, never «Pan»/«Pani»: «Twoja wiadomość», «Twoje
+  zgłoszenia».
+- A quoted interface name or path inside prose takes Polish quotes („…”); a literal the user must type —
+  a command, flag, key, or a `{{placeholder}}`'s value — keeps its exact spelling and straight characters.
+- Counters carry all four forms Polish needs (`_one`, `_few`, `_many`, `_other`) instead of leaning on the
+  `_other` fallback: «1 plik», «3 pliki», «5 plików», «1,5 pliku».
+- The shipped catalog is the glossary's other half: new strings say «podagent» and «skill» because the
+  file already does (the older `chat.skills.*` strings still say «umiejętność» and move to «skill» when a
+  change touches them).
+
 ## Deferred
 
 Locale-aware number formats (token counts, cost and context percentages still use English separators),
