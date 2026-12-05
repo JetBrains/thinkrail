@@ -283,6 +283,7 @@ const ChatTranscript = forwardRef<
 				toolResults: rt.toolResults,
 				isStreaming: rt.isStreaming,
 				runStartedAt: rt.runStartedAt,
+				idleTurnCount: rt.idleTurnCount,
 				settlementTick: rt.settlementTick,
 				currentAssistantId: rt.currentAssistantId,
 				toolResponses: rt.toolResponses,
@@ -308,8 +309,15 @@ const ChatTranscript = forwardRef<
 	const specNodes = useAppStore((s) => s.specsByWorkspace[workspaceId]);
 	const isSpec = useMemo(() => specPathMatcher(specNodes ?? []), [specNodes]);
 
-	const { turns, toolResults, isStreaming, runStartedAt, settlementTick, currentAssistantId } =
-		runtime;
+	const {
+		turns,
+		toolResults,
+		isStreaming,
+		runStartedAt,
+		idleTurnCount,
+		settlementTick,
+		currentAssistantId,
+	} = runtime;
 
 	const workspaceTurns = useAppStore((state) => state.turnsByWorkspace[workspaceId]);
 	const agentTurns = useMemo(
@@ -382,13 +390,13 @@ const ChatTranscript = forwardRef<
 
 	const currentStreamStatus = useMemo<StreamStatus | null>(() => {
 		if (!isStreaming) return null;
-		const { startedAt, outputTokens } = liveRun(turns, runStartedAt);
+		const { startedAt, outputTokens } = liveRun(turns, runStartedAt, idleTurnCount);
 		return {
 			...streamStatus(turns, currentAssistantId),
 			...(startedAt !== null ? { startedAt } : {}),
 			outputTokens,
 		};
-	}, [turns, isStreaming, runStartedAt, currentAssistantId]);
+	}, [turns, isStreaming, runStartedAt, idleTurnCount, currentAssistantId]);
 
 	const latestDividerRowId = useMemo(
 		() => chronologicalRows.findLast((candidate) => candidate.kind === "divider")?.id ?? null,

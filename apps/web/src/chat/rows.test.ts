@@ -1168,8 +1168,11 @@ const failed = (id: string): ChatTurn =>
 	({ kind: "error", id, text: "boom", failure: "error" }) as ChatTurn;
 
 describe("liveRun", () => {
-	const start = (turns: ChatTurn[], runStartedAt: number | null = null) =>
-		liveRun(turns, runStartedAt).startedAt;
+	const start = (
+		turns: ChatTurn[],
+		runStartedAt: number | null = null,
+		idleTurnCount: number | null = null,
+	) => liveRun(turns, runStartedAt, idleTurnCount).startedAt;
 
 	test("the round starts at its opener's timestamp (the send time)", () => {
 		expect(start([user("u1", 5_000)], 4_000)).toBe(5_000);
@@ -1224,6 +1227,31 @@ describe("liveRun", () => {
 		expect(start(settled, null)).toBeNull();
 	});
 
+	test("a hydrated transcript has no success closers, so the idle boundary decides what belongs to the run", () => {
+		const hydrated = [user("u1", 1_000), withOutput(assistant("a1", [text("old")]), 900)];
+		const nudged = [...hydrated, withOutput(assistant("a2", [tc("t1", "todo")]), 300)];
+		expect(liveRun(hydrated, 7_200_000, 2)).toEqual({
+			startIndex: 2,
+			startedAt: 7_200_000,
+			outputTokens: 0,
+		});
+		expect(liveRun(nudged, 7_200_000, 2)).toEqual({
+			startIndex: 2,
+			startedAt: 7_200_000,
+			outputTokens: 300,
+		});
+		const sent = [
+			...hydrated,
+			user("u2", 7_100_000),
+			withOutput(assistant("a3", [text("new")]), 40),
+		];
+		expect(liveRun(sent, 7_100_200, 2)).toEqual({
+			startIndex: 2,
+			startedAt: 7_100_000,
+			outputTokens: 40,
+		});
+	});
+
 	test("a request error inside the run is not a round closer", () => {
 		const turns = [
 			user("u1", 1_000),
@@ -1242,9 +1270,22 @@ describe("liveRun", () => {
 			withOutput(assistant("a2", [tc("t1", "read")]), 1_200),
 			withOutput(assistant("a3", [text("draft")]), 2_000),
 		];
-		expect(liveRun(turns, 3_100)).toEqual({ startIndex: 3, startedAt: 3_000, outputTokens: 3_200 });
+		expect(liveRun(turns, 3_100, 3)).toEqual({
+			startIndex: 3,
+			startedAt: 3_000,
+			outputTokens: 3_200,
+		});
 		const nudged = [...turns.slice(0, 3), withOutput(assistant("a4", [text("todo")]), 450)];
-		expect(liveRun(nudged, 9_000)).toEqual({ startIndex: 3, startedAt: 9_000, outputTokens: 450 });
+		expect(liveRun(nudged, 9_000, 3)).toEqual({
+			startIndex: 3,
+			startedAt: 9_000,
+			outputTokens: 450,
+		});
+		expect(liveRun(nudged, 9_000, null)).toEqual({
+			startIndex: 3,
+			startedAt: 9_000,
+			outputTokens: 450,
+		});
 	});
 
 	test("a reply still streaming adds nothing, so a provider's placeholder output count never shows", () => {
@@ -1253,7 +1294,7 @@ describe("liveRun", () => {
 			withOutput(assistant("a1", [tc("t1", "read")]), 1_200),
 			withOutput(assistant("a2", [text("dra")], { streaming: true }), 1),
 		];
-		expect(liveRun(turns, 1_100).outputTokens).toBe(1_200);
-		expect(liveRun([user("u1", 1_000), turns[2] as ChatTurn], 1_100).outputTokens).toBe(0);
+		expect(liveRun(turns, 1_100, null).outputTokens).toBe(1_200);
+		expect(liveRun([user("u1", 1_000), turns[2] as ChatTurn], 1_100, null).outputTokens).toBe(0);
 	});
 });

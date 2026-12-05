@@ -317,7 +317,10 @@ roster's catalog reads ([[submodule-web-panels]]).
   `currentAssistantId` / `attemptAssistantId` (scopes overflow removal to the attempt actually observed) /
   `isStreaming` / **`runStartedAt`** (browser-local: when the current run's first `agent_start`
   arrived, kept across retries and cleared on `agent_settled` — the start of a run whose trigger never
-  becomes a turn, for `chat`'s live run time) / **`settlementTick`** (browser-local, monotonically incremented for every
+  becomes a turn, for `chat`'s live run time) / **`idleTurnCount`** (browser-local: the transcript
+  length when the chat was last idle — set on `agent_settled` and by hydration/reconcile while not
+  streaming, `null` when first read mid-run — so `chat` can tell the next run's turns from the closed
+  rounds before it) / **`settlementTick`** (browser-local, monotonically incremented for every
   `agent_settled`, so batched start+settle still exposes the completion edge to chat layout) / `model` /
   `thinkingLevel` / **`eventRevision`** (browser-local, incremented for every
   received Pi event; the compare-and-install fence for an authoritative transcript read) /

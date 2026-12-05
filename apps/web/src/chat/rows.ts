@@ -181,19 +181,15 @@ export interface LiveRun {
 	outputTokens: number;
 }
 
-export function liveRun(turns: readonly ChatTurn[], runStartedAt: number | null): LiveRun {
+export function liveRun(
+	turns: readonly ChatTurn[],
+	runStartedAt: number | null,
+	idleTurnCount: number | null,
+): LiveRun {
 	const openerIdx = roundOpenerIndex(turns, turns.length - 1);
-	const opener = turns[openerIdx];
-	let closerIdx = -1;
-	for (let i = turns.length - 1; i > openerIdx; i--) {
-		const turn = turns[i];
-		if (turn && closesRound(turn)) {
-			closerIdx = i;
-			break;
-		}
-	}
-	const opensRun = opener !== undefined && closerIdx === -1;
-	const startIndex = opensRun ? openerIdx : closerIdx + 1;
+	const runFrom = idleTurnCount ?? closedRoundEnd(turns, openerIdx);
+	const ownOpener = openerIdx >= runFrom ? turns[openerIdx] : undefined;
+	const startIndex = ownOpener ? openerIdx : runFrom;
 	let outputTokens = 0;
 	for (let i = startIndex; i < turns.length; i++) {
 		const turn = turns[i];
@@ -202,9 +198,17 @@ export function liveRun(turns: readonly ChatTurn[], runStartedAt: number | null)
 	}
 	return {
 		startIndex,
-		startedAt: opensRun ? roundStartMs(opener) : runStartedAt,
+		startedAt: ownOpener ? roundStartMs(ownOpener) : runStartedAt,
 		outputTokens,
 	};
+}
+
+function closedRoundEnd(turns: readonly ChatTurn[], openerIdx: number): number {
+	for (let i = turns.length - 1; i > openerIdx; i--) {
+		const turn = turns[i];
+		if (turn && closesRound(turn)) return i + 1;
+	}
+	return Math.max(openerIdx, 0);
 }
 
 export interface DividerArtifact {

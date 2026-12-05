@@ -2423,10 +2423,15 @@ divider reads it against the closer's browser-stamped `endedAt` — and `formatE
 value runs into the divider's without a jump. Both are therefore off by any host–browser clock
 difference (none on the desktop app, where both run on one machine); correcting that would take a
 host-clock offset, not a rewritten opener timestamp, which `matchTurnReceipt` compares with host times. A run with no opener of its own — a TODO nudge or a late question answer, whose
-trigger never becomes a turn — would otherwise inherit the closed round's prompt, so once a round
-closer (a `system` turn with `endedAt`, or an `error` with a `failure`) follows that opener, the run
-counts from the runtime's `runStartedAt` (set on its first `agent_start`, kept across retries,
-cleared on `agent_settled`; unknown after a reload, so no time) and its tokens from that closer on.
+trigger never becomes a turn — would otherwise inherit the closed round's prompt, so only an opener
+at or after the runtime's `idleTurnCount` (the transcript length when the chat was last idle:
+settled, or hydrated/reconciled while not streaming — a hydrated transcript has no success closers
+to tell rounds apart) is the run's own; without one the run counts from `runStartedAt` (set on its
+first `agent_start`, kept across retries, cleared on `agent_settled`) and its tokens from that
+boundary on. Only a chat first opened, or reconciled, in the middle of a run has no boundary; it
+falls back to a round closer (a `system` turn with `endedAt`, or an `error` with a `failure`)
+following the opener, so such a run without a prompt of its own can still read the previous
+round's prompt until turn timing moves to host-recorded data.
 Thinking, streaming, tool calls and retries all count, and only a new opener (a steer or the next
 queued prompt) restarts it, as it starts a new divider round. The time shows from the first rounded
 second and ticks exactly when that second changes (not on a free-running interval, which skips or
