@@ -44,6 +44,7 @@ export type ValueConfigKey = Extract<
 	| "interfaceFont"
 	| "codeFont"
 	| "codeFontSize"
+	| "terminalFontSize"
 	| "codeLigatures"
 	| "fontWeightOffset"
 >;

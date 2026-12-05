@@ -11,18 +11,18 @@ tags: [ui, typography]
 
 ## Responsibility
 
-Turns the host's font settings (`interfaceFont`, `codeFont`, `codeFontSize`, `codeLigatures`,
-`fontWeightOffset` — [[module-contracts]]) and the host's custom font files into the user-adjustable
-typography tokens on `:root`, and tells code surfaces when the result changed. It is the only writer of
-those tokens; the defaults themselves stay in `typography.json` ([[web-typography]]).
+Turns the host's font settings (`interfaceFont`, `codeFont`, `codeFontSize`, `terminalFontSize`,
+`codeLigatures`, `fontWeightOffset` — [[module-contracts]]) and the host's custom font files into the
+user-adjustable typography tokens on `:root`, and tells code surfaces when the result changed. It is the
+only writer of those tokens; the defaults themselves stay in `typography.json` ([[web-typography]]).
 
 ## Boundary
 
 - **Owns:** composing a role's stack from its choice; writing exactly the user tokens
-  (`--tr-font-family-{interface,code}`, `--tr-font-size-code`, `--tr-code-row-height`,
-  `--tr-font-weight-offset`, `--tr-font-ligatures-code`) on `document.documentElement`; the custom
-  `FontFace` registry; per-device probes (renders here? monospaced?); the versioned first-paint hint; the
-  weight preview used while the Settings slider drags.
+  (`--tr-font-family-{interface,code}`, `--tr-font-size-code`, `--tr-font-size-terminal`,
+  `--tr-code-row-height`, `--tr-font-weight-offset`, `--tr-font-ligatures-code`) on
+  `document.documentElement`; the custom `FontFace` registry; per-device probes (renders here?
+  monospaced?); the versioned first-paint hint; the weight preview used while the Settings slider drags.
 - **Public surface:** `index.ts` only — `initializeFonts`, `applyFontPreference`,
   `previewFontWeightOffset`, `installUserFonts`, `subscribeFontFaces` / `fontFacesRevision`,
   `bundledFaces`, `probeFont`, `weightResponse`, `textWeightRange`, `sharesHostFonts`, `writeFontsHint`,
@@ -39,9 +39,11 @@ those tokens; the defaults themselves stay in `typography.json` ([[web-typograph
 
 A default value is **removed**, never restated: a role at its bundled default with no fallbacks clears
 its family token so the generated `var(--tr-font-family-<role>-default)` applies, and the same holds for
-size, weight and ligatures. A chosen stack is the chosen family, then the fallbacks, then the role's
-bundled stack; a fallback on the default face keeps the bundled face first, because the bundled stack ends
-in a generic family that would swallow anything after it. A bundled face chosen for the other role is
+size, weight and ligatures. A `null` terminal size likewise removes `--tr-font-size-terminal`, whose
+generated `var(--tr-font-size-code)` then makes the terminal follow the code size; a number writes it in px.
+A chosen stack is the chosen family, then the fallbacks, then the role's bundled stack; a fallback on the
+default face keeps the bundled face first, because the bundled stack ends in a generic family that would
+swallow anything after it. A bundled face chosen for the other role is
 referenced by that role's first bundled family.
 
 Application is atomic from consumers' view: every token is written first and the `data-fonts` revision on

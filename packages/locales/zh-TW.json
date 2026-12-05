@@ -1760,7 +1760,7 @@
 	"settings.appearance.fonts.preview.terminal": "終端機 · {{size}} px",
 	"settings.appearance.fonts.preview.title": "重構設定對話框",
 	"settings.appearance.fonts.removeFallback": "移除 {{family}}",
-	"settings.appearance.fonts.sizeDescription": "用於終端機及程式碼區塊。編輯器與差異的字體會小 {{delta}} px。",
+	"settings.appearance.fonts.sizeDescription": "用於程式碼區塊，以及未單獨設定大小時的終端機。編輯器與差異的字體會小 {{delta}} px。",
 	"settings.appearance.fonts.sizeInput": "程式碼字體大小（像素）",
 	"settings.appearance.fonts.unavailable": "此裝置無法使用 {{family}}，因此改用 {{fallback}}。已保留你的選擇，字型可用時就會恢復。",
 	"settings.appearance.fonts.weight": "字重",

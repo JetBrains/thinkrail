@@ -1871,7 +1871,7 @@
 	"settings.appearance.fonts.preview.terminal": "Terminal · {{size}} px",
 	"settings.appearance.fonts.preview.title": "Refaktoryzacja okna ustawień",
 	"settings.appearance.fonts.removeFallback": "Usuń {{family}}",
-	"settings.appearance.fonts.sizeDescription": "Terminal i bloki kodu. Edytor i diffe pozostają o {{delta}} px mniejsze.",
+	"settings.appearance.fonts.sizeDescription": "Bloki kodu oraz terminal, jeśli nie ma własnego rozmiaru. Edytor i diffy pozostają o {{delta}} px mniejsze.",
 	"settings.appearance.fonts.sizeInput": "Rozmiar kodu w pikselach",
 	"settings.appearance.fonts.unavailable": "{{family}} nie jest dostępna na tym urządzeniu, więc używana jest {{fallback}}. Twój wybór zostanie zachowany i wróci, gdy czcionka będzie dostępna.",
 	"settings.appearance.fonts.weight": "Grubość tekstu",

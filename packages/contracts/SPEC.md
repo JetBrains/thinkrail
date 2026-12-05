@@ -127,9 +127,10 @@ the palette ranks with — kept here so host-side search can rank with the same 
   theme schema is owned by [[submodule-web-themes]]),
   the font settings — `FONT_ROLES`, `FontFamilyRef` (a bundled face named by its role, or a family name),
   `FontChoice` (family or `null` for the role's default, plus ≤ `FONT_FALLBACKS_MAX` distinct fallbacks),
-  `CODE_FONT_SIZE` (with the editor's `editorDelta`), `FONT_WEIGHT_OFFSET`, and the guards `isFontFamilyName`
+  `CODE_FONT_SIZE` (with the editor's `editorDelta`), `TERMINAL_FONT_SIZE`, `FONT_WEIGHT_OFFSET`, and the
+  guards `isFontFamilyName`
   (no CSS delimiters or control characters, ≤ `FONT_FAMILY_NAME_MAX_LENGTH`), `isFontFamilyRef`, `isFontRole`,
-  `isFontChoice`, `isCodeFontSize`, `isFontWeightOffset`, `fontFamilyRefKey`, `FontSettings` +
+  `isFontChoice`, `isCodeFontSize`, `isTerminalFontSize`, `isFontWeightOffset`, `fontFamilyRefKey`, `FontSettings` +
   `normalizeFontSettings`, and `hasControlCharacter` (shared with the host's font file-name rule) — and user font files as
   `UserFontsSnapshot` / `UserFontFile` (closed error codes, guarded by `isUserFontFile`) plus
   `InstalledFontsResult`, served by `fonts.list` /
@@ -675,10 +676,16 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   fileLineWidthBounded, voiceInputEnabled, customLayoutPresets, defaultModel?, defaultEffort?, reviewModel?, reviewEffort?,
   favoriteModels, recentModels, reviewAutoFix, reviewAutoFixRounds, agentReviewEnabled, subagentsEnabled, subagentMaxConcurrent,
   jbcentralQuotaEnabled, jbcentralQuotaRefreshSeconds, disabledExtensions, extensionSettings, otherAgentSkills,
-  onboardingDismissed, interfaceFont, codeFont, codeFontSize, codeLigatures, fontWeightOffset, keybindings,
-  pullRequestFilters }` — an extensible
+  onboardingDismissed, interfaceFont, codeFont, codeFontSize, terminalFontSize, codeLigatures, fontWeightOffset,
+  keybindings, pullRequestFilters }` — an extensible
   bag; the five font fields join at v102 and normalize together through `normalizeFontSettings` (host load, web
-  store, fonts runtime); the line-width fields join the wire at protocol v61, `terminalWindowsShell` at v62, and
+  store, fonts runtime). `codeFontSize` keeps its v102 meaning (code blocks and the terminal; the editor and diffs
+  render `editorDelta` smaller). **`terminalFontSize`** (**`TERMINAL_FONT_SIZE_PROTOCOL_VERSION`** = v143) is `null`
+  by default — the terminal follows the code size — or a whole number in `TERMINAL_FONT_SIZE` (10–24,
+  `isTerminalFontSize`); `normalizeFontSettings` reads anything else, or its absence, as `null`. It is purely
+  additive, so nothing migrates: an older client never sends it and its saves leave a stored value alone, an older
+  host keeps it as an unknown config key, and a client of an older host hides the row, since that host rejects the
+  unknown key. The line-width fields join the wire at protocol v61, `terminalWindowsShell` at v62, and
   `voiceInputEnabled` (default `true`) with voice input at v107, and `questionPanelHeight`
   (**`QUESTION_PANEL_PROTOCOL_VERSION`** = v114; whole percents `QUESTION_PANEL_HEIGHT_PERCENT` 40–100,
   default 70 since 2026-11-17, `isQuestionPanelHeight`) caps the chat's interaction dock; a client of an older host hides

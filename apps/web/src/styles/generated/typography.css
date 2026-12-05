@@ -1,15 +1,15 @@
 /*
  * GENERATED FILE — DO NOT EDIT.
  *
- * Source:    src/styles/typography.json (v3.3.0)
+ * Source:    src/styles/typography.json (v3.4.0)
  * Generator: scripts/generate-typography.ts  ·  regenerate: bun run typography:generate
  * Drift gate: bun run typography:check (fails when this file is stale)
  *
  * Contains every typography value the UI is allowed to use: primitive custom properties, the `<body>`
  * base, one class per semantic text style, and one prose system per markdown surface.
  *
- * The user-adjustable tokens (the selectable families, code size, weight offset, code ligatures) hold
- * their DEFAULTS here; only the web `fonts` module overrides them, on `:root`.
+ * The user-adjustable tokens (the selectable families, code and terminal sizes, weight offset, code
+ * ligatures) hold their DEFAULTS here; only the web `fonts` module overrides them, on `:root`.
  *
  * Two cascade layers, both deliberate. The `<body>` base sits in `@layer base` (after Tailwind's
  * preflight, so it wins there) which means ANY semantic class outranks it. The classes sit in
@@ -51,9 +51,10 @@
 	--tr-font-size-s24: 24px;
 	--tr-font-size-s44: 44px;
 
-	/* Code size — the dense size (editor, diffs) keeps its distance below it */
+	/* Code size — the dense size (editor, diffs) keeps its distance below it; the terminal follows it */
 	--tr-font-size-code: var(--tr-font-size-s13);
 	--tr-font-size-code-dense: calc(var(--tr-font-size-code) - 2px);
+	--tr-font-size-terminal: var(--tr-font-size-code);
 
 	/* Line heights (unitless) */
 	--tr-line-height-compact: 1.25;
@@ -286,6 +287,16 @@
 	font-size: var(--tr-font-size-code-dense);
 	font-weight: var(--tr-font-weight-regular);
 	line-height: var(--tr-line-height-default);
+	letter-spacing: var(--tr-letter-spacing-normal);
+	text-transform: none;
+	font-style: normal;
+	font-variant-ligatures: var(--tr-font-ligatures-code);
+}
+.tr-code-terminal {
+	font-family: var(--tr-font-family-code);
+	font-size: var(--tr-font-size-terminal);
+	font-weight: var(--tr-font-weight-regular);
+	line-height: var(--tr-line-height-relaxed);
 	letter-spacing: var(--tr-letter-spacing-normal);
 	text-transform: none;
 	font-style: normal;

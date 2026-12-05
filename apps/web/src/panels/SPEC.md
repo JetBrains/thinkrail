@@ -1296,9 +1296,12 @@ a project picker, the prompt hero, and the reused
   named family does not change between the range's ends on this device, a static face with only regular
   and bold, an info notice under it says so and points at variable fonts, and one that changes only one way
   says it moves in steps; Interface fallback fonts), a **Code** group (`CodeFontsGroup`: the Code font
-  picker, monospaced only; **Code size**, a 10–24 `SettingsNumberField`; **Ligatures**; Code fallback fonts;
-  then an inert preview on the chat canvas — a chat message in the chat prose system, buttons, an editor
-  sample in `.tr-code-editor` and a terminal sample in `.tr-code-block`), the **Line width** group (below;
+  picker, monospaced only; **Code size**, a 10–24 `SettingsNumberField`; **Terminal size**
+  (`TerminalSizeRow`, from `TERMINAL_FONT_SIZE_PROTOCOL_VERSION`), a 10–24 field whose empty value saves
+  `null` and follows the code size, shown as its placeholder — Reset empties it too; **Ligatures**; Code
+  fallback fonts; then an inert preview on the chat canvas — a chat message in the chat prose system,
+  buttons, an editor sample in `.tr-code-editor` and a terminal sample in `.tr-code-terminal` labelled with
+  the effective terminal size), the **Line width** group (below;
   any protocol) and **Custom fonts**. Every row with a default carries the kit's Changed/Reset: a font
   resets its family (fallbacks kept), a fallback row clears its chips. Fallback chips are added through
   the same picker, never typed (a free-text CSS stack proved unclear in review); in their row the chip
@@ -3310,7 +3313,7 @@ menu has closed, because a closing menu returns focus to its row; disabled
   the pane; on expiry the stale relayout is neutralized first (disposing the addon skips its re-measuring
   `fontFamily` toggle), so a font that finishes loading late cannot re-lay-out an already-attached terminal.
   A **font settings change** is the one later re-measure: through `@thinkrail/ui/fonts`' `watchFont` the
-  terminal resolves the generated `.tr-code-block` style (family, code size, weight), waits for that face to
+  terminal resolves the generated `.tr-code-terminal` style (family, terminal size, weight), waits for that face to
   load, sets the three options and re-fits, which resyncs the PTY grid. Only the latest change applies; one
   that leaves family, size and weight alone is skipped unless the custom face set changed (a replaced file
   keeps its family name but not its metrics), and a ligatures-only change never re-measures. Each apply sets

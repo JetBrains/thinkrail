@@ -3,6 +3,8 @@ import {
 	FONT_WEIGHT_OFFSET,
 	type FontChoice,
 	type FontRole,
+	TERMINAL_FONT_SIZE,
+	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
 import { T, useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
@@ -61,7 +63,13 @@ const FALLBACK_ENTRIES = {
 	code: SETTING.codeFallbacks,
 } as const;
 
-export function FontPreview({ codeFontSize }: { codeFontSize: number }) {
+export function FontPreview({
+	codeFontSize,
+	terminalFontSize,
+}: {
+	codeFontSize: number;
+	terminalFontSize: number | null;
+}) {
 	const t = useT();
 	return (
 		<div
@@ -114,9 +122,11 @@ export function FontPreview({ codeFontSize }: { codeFontSize: number }) {
 				</div>
 				<div className="flex min-w-0 flex-col gap-4">
 					<span className="text-text-subtle tr-text-eyebrow">
-						{t("settings.appearance.fonts.preview.terminal", { size: codeFontSize })}
+						{t("settings.appearance.fonts.preview.terminal", {
+							size: terminalFontSize ?? codeFontSize,
+						})}
 					</span>
-					<pre className="tr-code-block m-0 overflow-x-auto rounded-sm bg-container-terminal-bg p-8 text-text-default">
+					<pre className="tr-code-terminal m-0 overflow-x-auto rounded-sm bg-container-terminal-bg p-8 text-text-default">
 						{TERMINAL_SAMPLE.join("\n")}
 					</pre>
 				</div>
@@ -429,11 +439,46 @@ export function InterfaceFontsGroup() {
 	);
 }
 
+export function TerminalSizeRow() {
+	const t = useT();
+	const supported = useAppStore(
+		(state) =>
+			state.protocolVersion !== null &&
+			state.protocolVersion >= TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
+	);
+	const codeFontSize = useAppStore((state) => state.codeFontSize);
+	const terminalFontSize = useAppStore((state) => state.terminalFontSize);
+	const reset = useConfigReset("terminalFontSize", "settings.appearance.fonts.changeFailed");
+	if (!supported) return null;
+	const failure = t("settings.appearance.fonts.changeFailed");
+	return (
+		<SettingsRow
+			{...settingProps(t, SETTING.terminalSize)}
+			testId="font-terminal-size"
+			control={
+				<SettingsNumberField
+					label={t("settings.appearance.fonts.terminalSizeInput")}
+					value={terminalFontSize}
+					min={TERMINAL_FONT_SIZE.min}
+					max={TERMINAL_FONT_SIZE.max}
+					placeholder={String(codeFontSize)}
+					unit={t("settings.appearance.fonts.sizeUnit")}
+					testId="font-terminal-size-input"
+					onCommit={(size) => saveSettings({ terminalFontSize: size }, failure)}
+					onClear={() => saveSettings({ terminalFontSize: null }, failure)}
+				/>
+			}
+			reset={reset}
+		/>
+	);
+}
+
 export function CodeFontsGroup() {
 	const t = useT();
 	const catalog = useFontCatalog();
 	const font = useFontChoice("code");
 	const codeFontSize = useAppStore((state) => state.codeFontSize);
+	const terminalFontSize = useAppStore((state) => state.terminalFontSize);
 	const codeLigatures = useAppStore((state) => state.codeLigatures);
 	const sizeReset = useConfigReset("codeFontSize", "settings.appearance.fonts.changeFailed");
 	const ligaturesReset = useConfigReset("codeLigatures", "settings.appearance.fonts.changeFailed");
@@ -460,6 +505,7 @@ export function CodeFontsGroup() {
 				}
 				reset={sizeReset}
 			/>
+			<TerminalSizeRow />
 			<SettingsRow
 				{...settingProps(t, SETTING.ligatures)}
 				testId="font-ligatures-row"
@@ -476,7 +522,7 @@ export function CodeFontsGroup() {
 			/>
 			<FallbackRow catalog={catalog} font={font} />
 			<div className="py-12">
-				<FontPreview codeFontSize={codeFontSize} />
+				<FontPreview codeFontSize={codeFontSize} terminalFontSize={terminalFontSize} />
 			</div>
 		</SettingsGroup>
 	);
