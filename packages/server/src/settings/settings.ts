@@ -18,9 +18,11 @@ import {
 	isPullRequestFilter,
 	isQuestionPanelHeight,
 	isReviewAutoFixRounds,
+	isSettledRemovalDays,
 	isSettleIdleDays,
 	isSubagentMaxConcurrent,
 	isSystemThemePair,
+	isTerminalFontSize,
 	isTerminalWindowsShell,
 	isThemeMode,
 	isWorktreeDirectory,
@@ -31,6 +33,7 @@ import {
 	RECENT_MODELS_LIMIT,
 	REVIEW_AUTO_FIX_ROUNDS,
 	sameModel,
+	TERMINAL_FONT_SIZE,
 	type WireModel,
 } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
@@ -75,6 +78,7 @@ const ACCEPTED_UPDATE_KEYS = {
 	jbcentralQuotaRefreshSeconds: true,
 	settleIdleDays: true,
 	worktreeDirectory: true,
+	settledRemovalDays: true,
 	projectsFolder: true,
 	disabledSubagents: true,
 	disabledExtensions: true,
@@ -87,6 +91,7 @@ const ACCEPTED_UPDATE_KEYS = {
 	interfaceFont: true,
 	codeFont: true,
 	codeFontSize: true,
+	terminalFontSize: true,
 	codeLigatures: true,
 	fontWeightOffset: true,
 	keybindings: true,
@@ -288,6 +293,15 @@ export function updateConfig(partial: AppConfigUpdate): AppConfig {
 		);
 	}
 	if (
+		runtimeUpdate.terminalFontSize !== undefined &&
+		runtimeUpdate.terminalFontSize !== null &&
+		!isTerminalFontSize(runtimeUpdate.terminalFontSize)
+	) {
+		throw new Error(
+			`terminalFontSize must be a whole number from ${TERMINAL_FONT_SIZE.min} to ${TERMINAL_FONT_SIZE.max}, or null`,
+		);
+	}
+	if (
 		runtimeUpdate.fontWeightOffset !== undefined &&
 		!isFontWeightOffset(runtimeUpdate.fontWeightOffset)
 	) {
@@ -408,6 +422,12 @@ export function updateConfig(partial: AppConfigUpdate): AppConfig {
 			"WORKTREE_DIRECTORY_INVALID",
 			"worktreeDirectory must be an absolute host folder or null",
 		);
+	}
+	if (
+		runtimeUpdate.settledRemovalDays !== undefined &&
+		!isSettledRemovalDays(runtimeUpdate.settledRemovalDays)
+	) {
+		throw new Error("settledRemovalDays must be a whole number of days from 1 to 365, or null");
 	}
 	if (
 		runtimeUpdate.projectsFolder !== undefined &&

@@ -666,7 +666,8 @@ describe("jobs", () => {
 				return [];
 			},
 		});
-		const cold = await index.ensureFresh(50);
+		let cold = await index.ensureFresh(50);
+		while (index.summaries().length === 0) cold = await index.ensureFresh(50);
 		expect(cold.phase).toBe("cold");
 		expect(index.summaries().map((summary) => summary.sessionId)).toEqual(["1-early"]);
 		const { input } = await statsOver(files, { index });

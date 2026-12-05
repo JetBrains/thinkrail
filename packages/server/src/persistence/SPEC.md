@@ -95,6 +95,10 @@ saved a config gets the new default.
 
 Config validation normalizes `disabledSubagents` like `disabledExtensions`: absent/non-array → `[]`, malformed entries dropped, non-blank names deduped, unknown names retained.
 
+The font fields normalize through the contracts' `normalizeFontSettings`, each to its own default; an absent or
+malformed `terminalFontSize` loads as `null` (follow the code size). That field is additive, so no config
+version step: an older host that loads a newer config keeps it as an unknown extension field and saves it back.
+
 Config validation normalizes the closed theme mode plus complete opaque system pair, the closed
 composer-growth preference, the closed Windows terminal-shell preference (invalid/absent →
 `DEFAULT_CONFIG.terminalWindowsShell`), the question panel height (whole `40–100` percent), chat/file line

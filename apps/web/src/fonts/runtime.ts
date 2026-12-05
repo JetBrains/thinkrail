@@ -19,6 +19,7 @@ const FAMILY_TOKEN: Record<FontRole, string> = {
 	code: "--tr-font-family-code",
 };
 const CODE_SIZE_TOKEN = "--tr-font-size-code";
+const TERMINAL_SIZE_TOKEN = "--tr-font-size-terminal";
 const CODE_ROW_TOKEN = "--tr-code-row-height";
 const WEIGHT_OFFSET_TOKEN = "--tr-font-weight-offset";
 const LIGATURES_TOKEN = "--tr-font-ligatures-code";
@@ -64,6 +65,7 @@ function revisionOf(root: HTMLElement): string {
 	const tokens = [
 		...FONT_ROLES.map((role) => FAMILY_TOKEN[role]),
 		CODE_SIZE_TOKEN,
+		TERMINAL_SIZE_TOKEN,
 		WEIGHT_OFFSET_TOKEN,
 		LIGATURES_TOKEN,
 	].map((token) => root.style.getPropertyValue(token));
@@ -93,6 +95,11 @@ export function applyFontPreference(preference: FontPreference): void {
 	const sized = preference.codeFontSize !== DEFAULT_FONT_PREFERENCE.codeFontSize;
 	write(root, CODE_SIZE_TOKEN, sized ? `${preference.codeFontSize}px` : null);
 	write(root, CODE_ROW_TOKEN, sized ? `${denseCodeRowHeight(root)}px` : null);
+	write(
+		root,
+		TERMINAL_SIZE_TOKEN,
+		preference.terminalFontSize === null ? null : `${preference.terminalFontSize}px`,
+	);
 	write(
 		root,
 		WEIGHT_OFFSET_TOKEN,

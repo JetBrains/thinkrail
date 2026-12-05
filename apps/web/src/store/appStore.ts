@@ -68,6 +68,7 @@ import {
 	isPullRequestFilter,
 	isQuestionPanelHeight,
 	isReviewAutoFixRounds,
+	isSettledRemovalDays,
 	isSettleIdleDays,
 	isSubagentCompletionMessage,
 	isSubagentMaxConcurrent,
@@ -1159,6 +1160,8 @@ interface AppState {
 	workspaceSettlingSupported: boolean;
 	settledShelfExpanded: Record<string, true>;
 	settledShelfShown: Record<string, number>;
+	/** The open settled-removal review: one project's candidates, or every loaded project's (`null`). */
+	settledRemovalReview: { projectId: string | null } | null;
 	selectedProjectId: string | null;
 	activeWorkspaceId: string | null;
 	/** The active workspace counts as live while this holds, whatever the idle window says. */
@@ -1225,6 +1228,7 @@ interface AppState {
 		line?: number;
 		navigation: CenterNavigationStamp | null;
 	} | null;
+	filesRevealRequest: { workspaceId: string; path: string } | null;
 	specsByWorkspace: Record<string, SpecGraphNode[]>;
 	artifactsByWorkspace: Record<string, WorkspaceArtifactsSnapshot>;
 	artifactsTickByWorkspace: Record<string, number>;
@@ -1267,6 +1271,7 @@ interface AppState {
 	subagentMaxConcurrent: number;
 	settleIdleDays: number | null;
 	worktreeDirectory: string | undefined;
+	settledRemovalDays: number | null;
 	projectsFolder: string;
 	jbcentralQuotaEnabled: boolean;
 	jbcentralQuotaRefreshSeconds: number;
@@ -1308,6 +1313,7 @@ interface AppState {
 	interfaceFont: FontChoice;
 	codeFont: FontChoice;
 	codeFontSize: number;
+	terminalFontSize: number | null;
 	codeLigatures: boolean;
 	fontWeightOffset: number;
 	userFonts: UserFontsSnapshot | null;
@@ -1351,6 +1357,7 @@ interface AppState {
 	toggleProjectExpanded: (projectId: string) => void;
 	toggleSettledShelf: (projectId: string, expanded?: boolean) => void;
 	showMoreSettled: (projectId: string, count: number) => void;
+	setSettledRemovalReview: (review: { projectId: string | null } | null) => void;
 	expandProject: (projectId: string) => void;
 	hydrateExpandedProjects: (projectIds: readonly string[]) => void;
 	togglePanelSection: (section: PanelSectionId) => void;
@@ -1478,6 +1485,8 @@ interface AppState {
 	setFilesTreeExpanded: (workspaceId: string, paths: readonly string[], expanded: boolean) => void;
 	collapseAllFiles: (workspaceId: string) => void;
 	revealInFiles: (workspaceId: string, path: string) => void;
+	revealFolderInFiles: (workspaceId: string, path: string) => void;
+	clearFilesRevealRequest: () => void;
 	setChangedTreeCollapsed: (
 		workspaceId: string,
 		paths: readonly string[],
@@ -1748,6 +1757,9 @@ function configPatch(config: AppConfig) {
 		worktreeDirectory: isWorktreeDirectory(config.worktreeDirectory)
 			? config.worktreeDirectory
 			: undefined,
+		settledRemovalDays: isSettledRemovalDays(config.settledRemovalDays)
+			? config.settledRemovalDays
+			: DEFAULT_CONFIG.settledRemovalDays,
 		projectsFolder: isProjectsFolder(config.projectsFolder)
 			? config.projectsFolder
 			: DEFAULT_CONFIG.projectsFolder,
@@ -1957,9 +1969,10 @@ function withPathMembership(
 	return list.filter((path) => !removed.has(path));
 }
 
-function revealChangedFilesPatch(
+function revealFilesPatch(
 	state: Pick<AppState, "layoutIntents">,
 	workspaceId: string,
+	filesMode: FilesMode,
 ): Pick<AppState, "layoutIntents" | "filesMode"> {
 	return {
 		layoutIntents: appendLayoutIntent(state.layoutIntents, {
@@ -1967,7 +1980,7 @@ function revealChangedFilesPatch(
 			workspaceId,
 			tool: "files",
 		}),
-		filesMode: "changed",
+		filesMode,
 	};
 }
 
@@ -2659,6 +2672,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	workspaceSettlingSupported: false,
 	settledShelfExpanded: nullProto<Record<string, true>>(),
 	settledShelfShown: nullProto<Record<string, number>>(),
+	settledRemovalReview: null,
 	selectedProjectId: null,
 	activeWorkspaceId: null,
 	activeWorkspaceLiveLatch: false,
@@ -2710,6 +2724,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	modelsFresh: false,
 	changesRequest: null,
 	specRequest: null,
+	filesRevealRequest: null,
 	specsByWorkspace: {},
 	artifactsByWorkspace: {},
 	artifactsTickByWorkspace: {},
@@ -2757,6 +2772,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	subagentMaxConcurrent: DEFAULT_CONFIG.subagentMaxConcurrent,
 	settleIdleDays: DEFAULT_CONFIG.settleIdleDays,
 	worktreeDirectory: undefined,
+	settledRemovalDays: DEFAULT_CONFIG.settledRemovalDays,
 	projectsFolder: DEFAULT_CONFIG.projectsFolder,
 	jbcentralQuotaEnabled: DEFAULT_CONFIG.jbcentralQuotaEnabled,
 	jbcentralQuotaRefreshSeconds: DEFAULT_CONFIG.jbcentralQuotaRefreshSeconds,
@@ -2799,6 +2815,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	interfaceFont: DEFAULT_CONFIG.interfaceFont,
 	codeFont: DEFAULT_CONFIG.codeFont,
 	codeFontSize: DEFAULT_CONFIG.codeFontSize,
+	terminalFontSize: DEFAULT_CONFIG.terminalFontSize,
 	codeLigatures: DEFAULT_CONFIG.codeLigatures,
 	fontWeightOffset: DEFAULT_CONFIG.fontWeightOffset,
 	userFonts: null,
@@ -3160,6 +3177,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 				changesRequest:
 					state.changesRequest?.workspaceId === workspaceId ? null : state.changesRequest,
 				specRequest: state.specRequest?.workspaceId === workspaceId ? null : state.specRequest,
+				filesRevealRequest:
+					state.filesRevealRequest?.workspaceId === workspaceId ? null : state.filesRevealRequest,
 				chatLocationRequest:
 					state.chatLocationRequest?.workspaceId === workspaceId ? null : state.chatLocationRequest,
 				routeChatTarget:
@@ -3225,6 +3244,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 			if (shown === (state.settledShelfShown[projectId] ?? SETTLED_SHELF_PAGE)) return {};
 			return { settledShelfShown: { ...state.settledShelfShown, [projectId]: shown } };
 		}),
+	setSettledRemovalReview: (review) => set(() => ({ settledRemovalReview: review })),
 	hydrateExpandedProjects: (projectIds) =>
 		set(() => ({
 			expandedProjectIds: Object.fromEntries(projectIds.map((id) => [id, true as const])),
@@ -3807,6 +3827,19 @@ export const useAppStore = create<AppState>((set, get) => ({
 					: { ...view, expanded, seenActivePath: path };
 			}),
 		),
+	revealFolderInFiles: (workspaceId, path) =>
+		set((s) => {
+			if (s.removedWorkspaceIds[workspaceId]) return {};
+			return {
+				...patchFilesTreeView(s, workspaceId, (view) => {
+					const expanded = withPathMembership(view.expanded, [...ancestorPaths(path), path], true);
+					return expanded === view.expanded ? view : { ...view, expanded };
+				}),
+				...revealFilesPatch(s, workspaceId, "all"),
+				filesRevealRequest: { workspaceId, path },
+			};
+		}),
+	clearFilesRevealRequest: () => set({ filesRevealRequest: null }),
 	collapseAllFiles: (workspaceId) =>
 		set((s) =>
 			patchFilesTreeView(s, workspaceId, (view) =>
@@ -5166,7 +5199,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 			if (s.removedWorkspaceIds[workspaceId]) return {};
 			const advanced = advanceCenterNavigation(s, workspaceId);
 			return {
-				...revealChangedFilesPatch(s, workspaceId),
+				...revealFilesPatch(s, workspaceId, "changed"),
 				changesRequest: {
 					workspaceId,
 					path,
@@ -5180,7 +5213,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 			};
 		}),
 	revealChanges: (workspaceId) =>
-		set((s) => (s.removedWorkspaceIds[workspaceId] ? {} : revealChangedFilesPatch(s, workspaceId))),
+		set((s) =>
+			s.removedWorkspaceIds[workspaceId] ? {} : revealFilesPatch(s, workspaceId, "changed"),
+		),
 	clearChangesRequest: () => set({ changesRequest: null }),
 	requestChatLocation: (req) =>
 		set((state) => {
@@ -5404,6 +5439,17 @@ export const useAppStore = create<AppState>((set, get) => ({
 			s.toasts.some((t) => t.id === id) ? { toasts: s.toasts.filter((t) => t.id !== id) } : {},
 		),
 }));
+
+useAppStore.subscribe((state, previous) => {
+	const request = state.filesRevealRequest;
+	if (
+		request !== null &&
+		state.activeWorkspaceId !== previous.activeWorkspaceId &&
+		request.workspaceId !== state.activeWorkspaceId
+	) {
+		state.clearFilesRevealRequest();
+	}
+});
 
 useAppStore.subscribe((state) => {
 	const unattended =

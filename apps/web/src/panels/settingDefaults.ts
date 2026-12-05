@@ -40,11 +40,13 @@ export type ValueConfigKey = Extract<
 	| "jbcentralQuotaEnabled"
 	| "jbcentralQuotaRefreshSeconds"
 	| "settleIdleDays"
+	| "settledRemovalDays"
 	| "projectsFolder"
 	| "locale"
 	| "interfaceFont"
 	| "codeFont"
 	| "codeFontSize"
+	| "terminalFontSize"
 	| "codeLigatures"
 	| "fontWeightOffset"
 >;

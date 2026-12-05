@@ -41,6 +41,7 @@ test("the hint keeps only the custom files the preference names", () => {
 		...DEFAULT_FONT_PREFERENCE,
 		codeFont: { family: { name: "Fira Code" }, fallbacks: [{ name: "Meslo" }] },
 		codeFontSize: 15,
+		terminalFontSize: 18,
 	};
 	writeFontsHint(preference, [
 		file("FiraCode.woff2", "Fira Code"),
@@ -51,6 +52,16 @@ test("the hint keeps only the custom files the preference names", () => {
 	const hint = readFontsHint();
 	expect(hint.preference).toEqual(preference);
 	expect(hint.files.map((entry) => entry.fileName)).toEqual(["FiraCode.woff2", "Meslo.ttf"]);
+});
+
+test("a hint written before the terminal had its own size reads as following the code size", () => {
+	const { terminalFontSize: _absent, ...older } = { ...DEFAULT_FONT_PREFERENCE, codeFontSize: 15 };
+	store.set("thinkrail-fonts", JSON.stringify({ version: 1, preference: older, files: [] }));
+	expect(readFontsHint().preference).toEqual({
+		...DEFAULT_FONT_PREFERENCE,
+		codeFontSize: 15,
+		terminalFontSize: null,
+	});
 });
 
 test("a stored face missing its weight is dropped instead of reaching FontFace at boot", () => {

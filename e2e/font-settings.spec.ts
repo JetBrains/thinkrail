@@ -3,12 +3,15 @@ import { join } from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { type AppConfigUpdate, DEFAULT_CONFIG, normalizeFontSettings } from "@thinkrail/contracts";
 import {
+	closeSettings,
 	createWorkspaceViaDialog,
 	hideAuxiliaryWorkbench,
 	openFixtureProject,
 	openSettingsSection,
 	PHONE_VIEWPORT,
 	revealWorkbenchTool,
+	visibleTerminalScreen,
+	waitTerminalReady,
 } from "./fixtures/app";
 import { fixtureFont } from "./fixtures/fonts";
 import { E2E_DATA_DIR, E2E_INSTALLED_FONTS } from "./fixtures/paths";
@@ -28,6 +31,7 @@ const FONT_TOKENS = [
 	"--tr-font-family-interface",
 	"--tr-font-family-code",
 	"--tr-font-size-code",
+	"--tr-font-size-terminal",
 	"--tr-font-weight-offset",
 	"--tr-font-ligatures-code",
 ];
@@ -39,6 +43,21 @@ async function openFonts(page: Page): Promise<Locator> {
 	const dialog = await openSettingsSection(page, "text");
 	await expect(dialog.getByTestId("font-interface-trigger")).toBeVisible();
 	return dialog;
+}
+
+const terminalFontSize = (page: Page) =>
+	visibleTerminalScreen(page).evaluate((rows) => getComputedStyle(rows).fontSize);
+const terminalGrid = (page: Page) =>
+	visibleTerminalScreen(page).evaluate((rows) => {
+		const rowHeight = rows.firstElementChild?.getBoundingClientRect().height ?? 0;
+		const pane = rows.closest(".xterm")?.parentElement?.clientHeight ?? 0;
+		return { rowHeight, fits: rowHeight > 0 && rows.childElementCount * rowHeight <= pane + 1 };
+	});
+
+async function openWorkspaceTerminal(page: Page): Promise<void> {
+	await openFixtureProject(page);
+	await createWorkspaceViaDialog(page);
+	await waitTerminalReady(page);
 }
 
 async function connect(page: Page): Promise<void> {
@@ -267,4 +286,77 @@ test("a code size change re-measures an open Pierre file and keeps the comment b
 	await updateHostSettings(baseURL, { codeFontSize: 18 });
 	await expect.poll(rowHeight).toBeGreaterThan(before);
 	await expect(input).toHaveValue("Kept across a font change.");
+});
+
+test("the terminal follows the code size by default and takes a size of its own that survives a reload", async ({
+	page,
+}) => {
+	await openWorkspaceTerminal(page);
+	await expect.poll(() => terminalFontSize(page)).toBe("13px");
+	expect(await rootToken(page, "--tr-font-size-terminal")).toBe("");
+	const atCodeSize = await terminalGrid(page);
+	expect(atCodeSize.fits).toBe(true);
+
+	const dialog = await openFonts(page);
+	const preview = dialog.getByTestId("font-preview");
+	const size = dialog.getByTestId("font-terminal-size-input");
+	await expect(size).toHaveValue("");
+	await expect(size).toHaveAttribute("placeholder", "13");
+	await expect(dialog.getByTestId("settings-reset-terminal-font-size")).toHaveCount(0);
+	await size.fill("25");
+	await expect(size).toHaveAttribute("aria-invalid", "true");
+	await size.fill("18");
+	await size.press("Enter");
+	await expect.poll(() => rootToken(page, "--tr-font-size-terminal")).toBe("18px");
+	await expect(preview.locator("pre.tr-code-terminal")).toHaveCSS("font-size", "18px");
+	await expect(preview.getByText("Terminal · 18 px")).toBeVisible();
+	await expect(preview.locator("pre.tr-code-block")).toHaveCSS("font-size", "13px");
+	await expect(preview.locator("pre.tr-code-editor")).toHaveCSS("font-size", "11px");
+	expect(await rootToken(page, "--tr-font-size-code")).toBe("");
+	await closeSettings(page);
+
+	await expect.poll(() => terminalFontSize(page)).toBe("18px");
+	await expect
+		.poll(async () => {
+			const grid = await terminalGrid(page);
+			return grid.fits && grid.rowHeight > atCodeSize.rowHeight;
+		})
+		.toBe(true);
+
+	await page.reload();
+	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+	await waitTerminalReady(page);
+	await expect.poll(() => rootToken(page, "--tr-font-size-terminal")).toBe("18px");
+	await expect.poll(() => terminalFontSize(page)).toBe("18px");
+	const reopened = await openFonts(page);
+	await expect(reopened.getByTestId("font-terminal-size-input")).toHaveValue("18");
+	await expect(reopened.getByTestId("font-code-size-input")).toHaveValue("13");
+	await expect(reopened.getByTestId("settings-reset-terminal-font-size")).toBeVisible();
+});
+
+test("clearing the terminal size makes the terminal follow the code size again", async ({
+	page,
+	baseURL,
+}) => {
+	await openWorkspaceTerminal(page);
+	await updateHostSettings(baseURL, { terminalFontSize: 18 });
+	await expect.poll(() => terminalFontSize(page)).toBe("18px");
+
+	const dialog = await openFonts(page);
+	const size = dialog.getByTestId("font-terminal-size-input");
+	await expect(size).toHaveValue("18");
+	await size.fill("");
+	await size.press("Enter");
+	await expect.poll(() => rootToken(page, "--tr-font-size-terminal")).toBe("");
+	await expect(size).toHaveValue("");
+	await expect.poll(() => terminalFontSize(page)).toBe("13px");
+
+	const code = dialog.getByTestId("font-code-size-input");
+	await code.fill("16");
+	await code.press("Enter");
+	await expect.poll(() => rootToken(page, "--tr-font-size-code")).toBe("16px");
+	await expect(size).toHaveAttribute("placeholder", "16");
+	await expect(dialog.getByTestId("font-preview").getByText("Terminal · 16 px")).toBeVisible();
+	await expect.poll(() => terminalFontSize(page)).toBe("16px");
+	expect(await rootToken(page, "--tr-font-size-terminal")).toBe("");
 });

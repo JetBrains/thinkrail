@@ -3,6 +3,7 @@ import {
 	DEFAULT_CONFIG,
 	DEFAULT_PROJECTS_FOLDER,
 	isProjectsFolder,
+	isSettledRemovalDays,
 	isSettleIdleDays,
 	isSubagentMaxConcurrent,
 	isWorktreeDirectory,
@@ -64,6 +65,8 @@ import {
 	JBCENTRAL_QUOTA_PROTOCOL_VERSION,
 	KEYBINDINGS_PROTOCOL_VERSION,
 	LOCALES_PROTOCOL_VERSION,
+	MAX_TERMINAL_PATH_CANDIDATES,
+	MAX_TERMINAL_PATH_LENGTH,
 	MCP_PROTOCOL_VERSION,
 	MCP_TOOL_GRANTS_PROTOCOL_VERSION,
 	MCP_USER_SERVERS_PROTOCOL_VERSION,
@@ -99,12 +102,15 @@ import {
 	SESSION_RENAME_PROTOCOL_VERSION,
 	SESSION_STATE_PROTOCOL_VERSION,
 	SESSION_TITLE_MAX_LENGTH,
+	SETTLED_REMOVAL_PROTOCOL_VERSION,
 	SPEC_SECTIONS_PROTOCOL_VERSION,
 	SPEECH_PROTOCOL_VERSION,
 	SUBAGENT_CATALOG_PROTOCOL_VERSION,
 	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
 	SUBAGENT_SETTINGS_PROTOCOL_VERSION,
 	SURVEY_TRANSLATIONS_PROTOCOL_VERSION,
+	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
+	TERMINAL_LINKS_PROTOCOL_VERSION,
 	TEXT_SEARCH_PROTOCOL_VERSION,
 	THEME_SYSTEM_PROTOCOL_VERSION,
 	TODO_REVIEW_FIX_CUSTOM_TYPE,
@@ -333,6 +339,14 @@ test("Files tree copy and delete are pinned to v118", () => {
 	expect(WS_METHODS.fsDelete).toBe("fs.delete");
 });
 
+test("terminal path links are pinned to v142", () => {
+	expect(TERMINAL_LINKS_PROTOCOL_VERSION).toBe(142);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(142);
+	expect(WS_METHODS.terminalResolvePaths).toBe("terminal.resolvePaths");
+	expect(MAX_TERMINAL_PATH_CANDIDATES).toBe(64);
+	expect(MAX_TERMINAL_PATH_LENGTH).toBe(4096);
+});
+
 test("chat file attachments are pinned to v129", () => {
 	expect(CHAT_ATTACHMENTS_PROTOCOL_VERSION).toBe(129);
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(CHAT_ATTACHMENTS_PROTOCOL_VERSION);
@@ -369,6 +383,12 @@ test("the browser view route is pinned to v122", () => {
 test("the compare hand-off carries an omitted body from v139", () => {
 	expect(PR_COMPARE_BODY_PROTOCOL_VERSION).toBe(139);
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(PR_COMPARE_BODY_PROTOCOL_VERSION);
+});
+
+test("the terminal's own font size is pinned to v143", () => {
+	expect(TERMINAL_FONT_SIZE_PROTOCOL_VERSION).toBe(143);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(143);
+	expect(DEFAULT_CONFIG.terminalFontSize).toBeNull();
 });
 
 test("background workspace creation is pinned to v104", () => {
@@ -453,9 +473,22 @@ test("the automatic review fix-rounds setting is pinned to v137", () => {
 });
 
 test("opening a worktree file in its default application is pinned to v140", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(140);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(FS_OPEN_EXTERNALLY_PROTOCOL_VERSION);
 	expect(FS_OPEN_EXTERNALLY_PROTOCOL_VERSION).toBe(140);
 	expect(WS_METHODS.fsOpenExternally).toBe("fs.openExternally");
+});
+
+test("settled workspace removal is pinned to v144", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(144);
+	expect(SETTLED_REMOVAL_PROTOCOL_VERSION).toBe(144);
+	expect(WS_METHODS.workspaceRemovalCheck).toBe("workspace.removalCheck");
+	expect(WS_METHODS.workspaceRemoveSettled).toBe("workspace.removeSettled");
+	expect(DEFAULT_CONFIG.settledRemovalDays).toBeNull();
+	expect(isSettledRemovalDays(null)).toBe(true);
+	for (const preset of [14, 30, 90, 365]) expect(isSettledRemovalDays(preset)).toBe(true);
+	expect(isSettledRemovalDays(0)).toBe(false);
+	expect(isSettledRemovalDays(366)).toBe(false);
+	expect(isSettledRemovalDays(1.5)).toBe(false);
 });
 
 test("the repeat hint is pinned to v141", () => {

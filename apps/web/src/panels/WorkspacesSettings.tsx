@@ -2,6 +2,8 @@ import {
 	isProjectsFolder,
 	isWorktreeDirectory,
 	PROJECTS_FOLDER_PROTOCOL_VERSION,
+	SETTLED_REMOVAL_DAYS,
+	SETTLED_REMOVAL_PROTOCOL_VERSION,
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
 	WORKTREE_DIRECTORY_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
@@ -14,6 +16,7 @@ import {
 	SETTINGS_INPUT,
 	SETTINGS_ROWS,
 	SettingsChoice,
+	SettingsNumberField,
 	SettingsPage,
 	type SettingsReset,
 	SettingsRow,
@@ -83,9 +86,17 @@ export interface WorktreeDirectoryField {
 
 const PICK_TIMEOUT_MS = 30 * 60_000;
 
+export interface SettledRemovalField {
+	value: number | null;
+	reset: SettingsReset;
+	onCommit: (days: number) => Promise<boolean>;
+	onClear: () => Promise<boolean>;
+}
+
 export function WorkspacesSettings() {
 	const t = useT();
 	const settleIdleDays = useAppStore((s) => s.settleIdleDays);
+	const settledRemovalDays = useAppStore((s) => s.settledRemovalDays);
 	const projectsFolder = useAppStore((s) => s.projectsFolder);
 	const worktreeDirectory = useAppStore((s) => s.worktreeDirectory);
 	const protocolVersion = useAppStore((s) => s.protocolVersion);
@@ -98,6 +109,12 @@ export function WorkspacesSettings() {
 		"worktreeDirectory",
 		"settings.workspaces.worktreeDirectory.changeFailed",
 	);
+	const removalReset = useConfigReset(
+		"settledRemovalDays",
+		"settings.workspaces.removal.changeFailed",
+	);
+	const removalSupported =
+		protocolVersion !== null && protocolVersion >= SETTLED_REMOVAL_PROTOCOL_VERSION;
 	const folderSupported =
 		protocolVersion !== null && protocolVersion >= PROJECTS_FOLDER_PROTOCOL_VERSION;
 	const directorySupported =
@@ -109,12 +126,25 @@ export function WorkspacesSettings() {
 		void saveSettings({ settleIdleDays: next }, t("settings.workspaces.changeFailed"));
 	};
 
+	const saveRemoval = (days: number | null) =>
+		saveSettings({ settledRemovalDays: days }, t("settings.workspaces.removal.changeFailed"));
+
 	return (
 		<WorkspacesSettingsView
 			settleIdleDays={settleIdleDays}
 			supported={protocolVersion !== null && protocolVersion >= WORKSPACE_SETTLE_PROTOCOL_VERSION}
 			reset={reset}
 			onSelect={select}
+			settledRemoval={
+				removalSupported
+					? {
+							value: settledRemovalDays,
+							reset: removalReset,
+							onCommit: saveRemoval,
+							onClear: () => saveRemoval(null),
+						}
+					: null
+			}
 			projectsFolder={
 				folderSupported
 					? {
@@ -153,6 +183,31 @@ export function WorkspacesSettings() {
 									),
 						}
 					: null
+			}
+		/>
+	);
+}
+
+export function SettledRemovalRow({ value, reset, onCommit, onClear }: SettledRemovalField) {
+	const t = useT();
+	return (
+		<SettingsRow
+			{...settingProps(t, SETTING.settledRemoval)}
+			reset={reset}
+			control={
+				<SettingsNumberField
+					label={t("settings.workspaces.removal.daysInput")}
+					value={value}
+					min={SETTLED_REMOVAL_DAYS.min}
+					max={SETTLED_REMOVAL_DAYS.max}
+					placeholder={t("settings.workspaces.idle.neverLabel")}
+					unit={
+						value === null ? undefined : t("settings.workspaces.removal.daysUnit", { count: value })
+					}
+					testId="settled-removal-input"
+					onCommit={onCommit}
+					onClear={onClear}
+				/>
 			}
 		/>
 	);
@@ -259,6 +314,7 @@ export function WorkspacesSettingsView({
 	supported,
 	reset,
 	onSelect,
+	settledRemoval,
 	projectsFolder,
 	worktreeDirectory,
 }: {
@@ -266,6 +322,7 @@ export function WorkspacesSettingsView({
 	supported: boolean;
 	reset: SettingsReset;
 	onSelect: (choice: IdleChoice) => void;
+	settledRemoval: SettledRemovalField | null;
 	projectsFolder: ProjectsFolderField | null;
 	worktreeDirectory: WorktreeDirectoryField | null;
 }) {
@@ -306,6 +363,7 @@ export function WorkspacesSettingsView({
 						/>
 					}
 				/>
+				{settledRemoval ? <SettledRemovalRow {...settledRemoval} /> : null}
 				{projectsFolder ? <ProjectsFolderRow {...projectsFolder} /> : null}
 				{worktreeDirectory ? <WorktreeDirectoryRow {...worktreeDirectory} /> : null}
 			</div>

@@ -47,6 +47,13 @@ describe("config defaults", () => {
 		expect(isConfigDefault("settleIdleDays", null)).toBe(false);
 	});
 
+	test("the terminal size resets to null, which follows the code size", () => {
+		expect(configResetPatch("terminalFontSize")).toEqual({ terminalFontSize: null });
+		expect(isConfigDefault("terminalFontSize", null)).toBe(true);
+		expect(isConfigDefault("terminalFontSize", DEFAULT_CONFIG.codeFontSize)).toBe(false);
+		expect(isConfigDefault("terminalFontSize", 18)).toBe(false);
+	});
+
 	test("the theme resets as the fixed/dark pair", () => {
 		expect(THEME_RESET_PATCH).toEqual({ themeMode: "fixed", theme: "dark" });
 	});

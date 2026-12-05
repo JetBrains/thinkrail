@@ -85,6 +85,7 @@ import type {
 	SearchQueryResult,
 	SessionResources,
 	SessionStateRecord,
+	SettledRemovalResult,
 	SpecGraphSnapshot,
 	SubagentCatalogEntry,
 	SubagentCompletionDetails,
@@ -103,6 +104,7 @@ import type {
 	Workspace,
 	WorkspaceArtifactsSnapshot,
 	WorkspacePathMatch,
+	WorkspaceRemovalCheck,
 } from "./domain";
 import { isControlMessage, isDelegationRunDetails } from "./domain";
 import type {
@@ -158,6 +160,13 @@ export type AuthoringLocation =
 	| { projectId: string; workspaceId?: never }
 	| { workspaceId?: never; projectId?: never };
 
+export const MAX_TERMINAL_PATH_CANDIDATES = 64;
+export const MAX_TERMINAL_PATH_LENGTH = 4096;
+
+export type TerminalPathTarget =
+	| { kind: "file" | "dir"; relPath: string }
+	| { kind: null; relPath: null };
+
 export type TemplateReadLocation =
 	| { workspaceId: string; projectId?: never; baseRef?: never }
 	| { projectId: string; workspaceId?: never; baseRef?: string }
@@ -165,6 +174,9 @@ export type TemplateReadLocation =
 
 export const PROTOCOL_VERSION = 145;
 export const WORKTREE_DIRECTORY_PROTOCOL_VERSION = 145;
+export const SETTLED_REMOVAL_PROTOCOL_VERSION = 144;
+export const TERMINAL_FONT_SIZE_PROTOCOL_VERSION = 143;
+export const TERMINAL_LINKS_PROTOCOL_VERSION = 142;
 export const REPEAT_HINT_PROTOCOL_VERSION = 141;
 export const FS_OPEN_EXTERNALLY_PROTOCOL_VERSION = 140;
 export const PR_COMPARE_BODY_PROTOCOL_VERSION = 139;
@@ -478,6 +490,8 @@ export const WS_METHODS = {
 	chatContinuationStatus: "chat.continuationStatus",
 	workspaceSettle: "workspace.settle",
 	workspaceUnsettle: "workspace.unsettle",
+	workspaceRemovalCheck: "workspace.removalCheck",
+	workspaceRemoveSettled: "workspace.removeSettled",
 	workspaceMarkUnread: "workspace.markUnread",
 	workspaceMarkRead: "workspace.markRead",
 	workspaceWatchReady: "workspace.watchReady",
@@ -531,6 +545,7 @@ export const WS_METHODS = {
 	terminalWrite: "terminal.write",
 	terminalResize: "terminal.resize",
 	terminalClose: "terminal.close",
+	terminalResolvePaths: "terminal.resolvePaths",
 	dialogSelectDirectory: "dialog.selectDirectory",
 	skillList: "skill.list",
 	skillsState: "skills.state",
@@ -1148,6 +1163,11 @@ export interface WsMethodMap {
 	"workspace.setDiffBase": { params: { id: string; ref: string | null }; result: Workspace };
 	"workspace.settle": { params: { id: string }; result: Workspace };
 	"workspace.unsettle": { params: { id: string }; result: Workspace };
+	"workspace.removalCheck": { params: { ids: string[] }; result: WorkspaceRemovalCheck[] };
+	"workspace.removeSettled": {
+		params: { id: string; lastActiveAt?: number };
+		result: SettledRemovalResult;
+	};
 	"workspace.markUnread": { params: { id: string }; result: { record: SessionStateRecord | null } };
 	"workspace.markRead": { params: { id: string }; result: { records: SessionStateRecord[] } };
 	"workspace.watchReady": {
@@ -1339,6 +1359,10 @@ export interface WsMethodMap {
 	"terminal.close": {
 		params: { workspaceId: string; tabKey: string; force?: boolean };
 		result: { closed: boolean; busy: boolean };
+	};
+	"terminal.resolvePaths": {
+		params: { id: string; candidates: string[] };
+		result: { targets: TerminalPathTarget[] };
 	};
 	"dialog.selectDirectory": { params: Record<string, never>; result: { path: string | null } };
 	"skill.list": { params: { projectId: string; baseRef?: string }; result: SlashCommandInfo[] };
@@ -1793,6 +1817,7 @@ export type WsErrorCode =
 	| "WORKTREE_CHECKOUT_FAILED"
 	| "WORKTREE_CHECKOUT_STALLED"
 	| "WORKSPACE_PATH_TAKEN"
+	| "WORKSPACE_REMOVING"
 	| "FILE_TOO_LARGE"
 	| "COPY_TOO_LARGE"
 	| "ENTRY_CHANGED"

@@ -21,6 +21,11 @@ import {
 	type TerminalDeliveryResult,
 } from "./outputBatcher";
 import { createOutputRecorder, type OutputRecorder } from "./outputRecorder";
+import {
+	createWorkingDirectoryCache,
+	processWorkingDirectories,
+	systemProcessTable,
+} from "./processCwd";
 import { terminalPtyEnv } from "./ptyEnv";
 import { nudgePtyRedraw, type PtyGrid, resizePtyIfChanged } from "./ptyGrid";
 import { terminalShell, terminalShellArgs, terminalShellStartFailure } from "./shellArgs";
@@ -85,6 +90,12 @@ const completions = createTerminalCompletionQueue((clientKey, channel, data) =>
 );
 
 const DEFAULT_PTY_SIZE = { cols: 80, rows: 24 } as const;
+const CWD_CACHE_MS = 1_000;
+
+const workingDirectories = createWorkingDirectoryCache({
+	ttlMs: CWD_CACHE_MS,
+	lookup: (pid) => processWorkingDirectories(pid, systemProcessTable()),
+});
 
 function replayBudgetChars(): number {
 	const configured = loadConfig().terminalReplayKb;
@@ -306,6 +317,16 @@ export function attachTerminal(
 	return { id, created: true, ...(replay ? { replay } : {}) };
 }
 
+export function terminalCwds(
+	id: string,
+	caller: string,
+): { workspaceId: string; cwds: () => Promise<string[]> } | null {
+	const entry = attachedEntry(id, caller);
+	if (!entry) return null;
+	const { pid } = entry.pty;
+	return { workspaceId: entry.workspaceId, cwds: () => workingDirectories(pid) };
+}
+
 export function listTerminals(workspaceId: string): TerminalTabInfo[] {
 	return tabsFor(workspaceId).map(({ tabKey, title }) => ({ tabKey, title }));
 }
@@ -322,13 +343,19 @@ function announceDisplaced(id: string, caller: string): void {
 	pushToClient(caller, WS_CHANNELS.terminalDetached, push);
 }
 
-export function writeTerminal(id: string, data: string, caller: string): string | null {
+export function writeTerminal(
+	id: string,
+	data: string,
+	caller: string,
+	admit?: (workspaceId: string) => void,
+): string | null {
 	assertTerminalData(data);
 	const entry = attachedEntry(id, caller);
 	if (!entry) {
 		announceDisplaced(id, caller);
 		return null;
 	}
+	admit?.(entry.workspaceId);
 	entry.pty.write(data);
 	return entry.workspaceId;
 }

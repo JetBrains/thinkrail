@@ -320,7 +320,35 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   defense-in-depth, any record whose `worktreePath` resolves to the project folder** — the rm-fallback must
   never see the user's repo or an attached checkout, however a corrupt/hand-edited record got there), and
   `removeWorkspace(id)` (the awaited composition of the two, kept for callers/tests that want the whole
-  archive in one call).
+  archive in one call), and **`checkWorkspaceRemoval(ids)`** (async, four rows at a time: uncommitted
+  files from `git status --porcelain`, untracked included (`null` when any index entry is assume-unchanged or
+  skip-worktree, since those hide tracked edits from both status and `worktree remove`), and commits not on the push target — `null`
+  unless HEAD is attached to the recorded branch (detached commits would be unreachable once the worktree
+  and its reflog go) —
+  `countPushDivergence`, else commits on no remote-tracking ref, `0` only when no remote is configured; for
+  an origin whose push URL differs from its fetch URL, `countPushTargetDivergence` against the push target
+  alone, `null` while that target lacks the branch or its tip is unavailable (a fetch-side ref or the local
+  base's ancestry never clears a commit: a base cut from an unpushed local `main` contains the same
+  unpublished commits as the branch); and `movable`, `false` when `git worktree move` would refuse the
+  checkout for holding a submodule or being locked (`git worktree lock`, its `locked` file under the
+  worktree's git dir) — git's own preconditions, read without moving anything: a `modules`
+  directory under the worktree's git dir (`rev-parse --git-path modules`), or a gitlink in the index whose
+  checkout has a `.git` (git also checks that this `.git` resolves, so the test errs toward keeping); an
+  uninitialised gitlink moves fine, and an external checkout is never moved, so it is always `true`. One
+  `ls-files --stage -v` read feeds both the index-flag and gitlink tests. Any git failure or unknown id is
+  `null`, which callers treat as unsafe, never clean), and
+  **`stageWorktreeRemoval(ws)`** (`git worktree move` to a sibling path, returning `restore()` — move back,
+  checkout intact — and `discard()` — plain `git worktree remove`, so nothing is forced and there is no `rm`
+  fallback; `discard` is `false` only while git still lists the staged checkout as live, not prunable (a refusal, such as a dirty
+  checkout, deletes nothing; an unreadable list counts as one), and `true` once git has unregistered it, even
+  when a file it could not unlink stopped the delete partway: that checkout cannot be moved back, so the
+  leftover path is logged instead. `null` for Default, a record pointing at
+  the project folder, or a failed move; an external workspace's checkout is never ours to delete, so its
+  stage is a no-op). One per-workspace staging entry, raised synchronously before the first await, is both
+  the path reservation (`listExistingWorktrees` hides the staged paths and `openExistingWorktree` rejects
+  them) and the host's **removal fence**: **`assertWorkspaceAcceptsInput(id)`** throws `WORKSPACE_REMOVING`
+  while it stands. A failed move or a successful `restore()` drops it; a successful `discard()` keeps it,
+  because the archive follows, and `forgetWorkspace` drops it with the record. `restore()` refuses (`false`, checkout left at the staged path and logged) when the original path was recreated non-empty, since `git worktree move` would otherwise nest the checkout inside it).
 - **Default workspace (`kind: "default"`):** exactly one per project. `listWorkspaces` **ensures** it
   — find-or-create by `projectId`+`kind` (id a plain `randomUUID`; the `kind` field is the marker,
   never an id convention), **collapsing duplicates** defensively if out-of-band state churn ever
@@ -377,7 +405,9 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   `changedAt`). Every observation also advances an in-memory high-water mark: if work lands while the
   stored review is still open and a later refresh first reveals that it had already merged, the review
   writer flushes that coalesced stamp in the same save, so learning the merge cannot put newer work on the
-  shelf; `backfillWorkspaceActivity(id, at)` — sets the stamp only when the record has none and touches
+  shelf. `observedWorkspaceActivity(id)` reads that mark (`undefined` before any stamp this host lifetime),
+  so a caller can tell a stamp the review writer later flushes from work that arrived after it looked;
+  `backfillWorkspaceActivity(id, at)` — sets the stamp only when the record has none and touches
   no override (the upgrade path for records that predate the field); `recordWorkspaceHead(id)` — reads the
   record once (an out-of-band `workspaces.json` rewrite between two reads must not turn a removed
   workspace into a throw) and the worktree's `HEAD` sha and calls `recordWorkspaceActivity` when it differs from the last sha observed in
@@ -443,6 +473,14 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   `{ workspaceId, projectId, relativePath }` with a POSIX `relativePath` under the real root, or `null` for a
   non-absolute path, any `..` segment (never followed), a path into `.git`, a root itself, or no containing
   open workspace. It reads no file and grants nothing: opening stays `fs.readFile`'s containment check.
+  **`matchWorkspacePaths(paths)`** is the side-effect-free batch core both answers share: per path, in order,
+  `{ project, workspace, relativePath }` (a `WorkspacePathOwner`; `workspace` is `null` for an open
+  repository project whose Default was never ensured) or `null` under the same rules. A batch lists the
+  candidates, `realpath`s each root and probes each root's case folding once, however many paths it holds.
+  It never ensures, creates or provisions anything; `resolveWorkspacePath` is the one caller that ensures the
+  Default it won. The terminal's link lookup (`terminal.resolvePaths`, composed by `host`) runs every path a
+  printed candidate could mean through it and keeps only answers owned by the terminal's own workspace, so a
+  deep link and a terminal link can never disagree about which workspace a path belongs to.
 - **Lifecycle events:** every membership mutation — `createWorkspace` (`created`), `renameWorkspace`
   (`updated`, the agent's `set_title` included since it goes through it), `forgetWorkspace`
   (`removed`) — emits a `WorkspaceLifecycleEvent` through an **injected publisher** (`setWorkspacePublisher`,
@@ -462,13 +500,16 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   `setWorkspaceCreationPublisher`, `WorkspaceCreationEvent`, `creationOwnsPath`, `listExistingWorktrees`,
   `openExistingWorktree`,
   `listWorkspaces`, `listWorkspaceRecords`, `listAllWorkspaceRecords`, `resolveWorkspacePath`, `previewRefPaths`,
-  `forgetWorkspace`,
-  `reclaimWorktree`, `removeWorkspace`,
+  `matchWorkspacePaths`, `WorkspacePathOwner`, `forgetWorkspace`,
+  `reclaimWorktree`, `removeWorkspace`, `checkWorkspaceRemoval`, `stageWorktreeRemoval`,
+  `assertWorkspaceAcceptsInput`,
   `workspaceDiffStats`, `workspaceDiffKey`, `getWorkspace`, `renameWorkspace`, `syncWorkspaceBranch`, `branchMoveOwed`,
   `completeInitialTerminalReservation`, `ensureWorkspaceScratchDir`, `setWorkspacePublisher`,
   `WorkspaceLifecycleEvent`, `setWorkspaceDiffBase`, `setWorkspaceSkillOverride`,
-  `setWorkspaceSubagentsOverride`, `setWorkspaceSubagentMaxConcurrent`, `recordWorkspaceActivity`, `backfillWorkspaceActivity`,
-  `recordWorkspaceHead`, `seedWorkspaceHead`, `settleWorkspace`, `unsettleWorkspace`, `setWorkspaceReview`, `managedWorktreeRoots`, `setWorktreeDirectoryResolver`,
+  `setWorkspaceSubagentsOverride`, `setWorkspaceSubagentMaxConcurrent`, `recordWorkspaceActivity`,
+  `observedWorkspaceActivity`, `backfillWorkspaceActivity`,
+  `recordWorkspaceHead`, `seedWorkspaceHead`, `settleWorkspace`, `unsettleWorkspace`, `setWorkspaceReview`,
+  `managedWorktreeRoots`, `setWorktreeDirectoryResolver`,
   `chatsRoot`, `isUnderChatsRoot`, `isChatsContainer`, `isChatWorkspace`,
   `isChatsContainerId`, `isChatWorkspaceId`, `resetChatIdCache`, `ensureChatsContainer`,
   `createChatRecord`, `chatWorkspaces`, `getChatWorkspace`, `markChatDeletionPending`,

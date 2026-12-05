@@ -14,11 +14,14 @@ import { tmpdir } from "node:os";
 import { basename, delimiter, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Workspace } from "@thinkrail/contracts";
+import { errorCodeOf } from "@thinkrail/shared/codedError";
 import { WORKSPACE_CONTEXT_DIR } from "@thinkrail/shared/paths";
 import { setSyncGitTimeoutForTests } from "../git";
 import { createWorkspace } from "./creations";
 import {
+	assertWorkspaceAcceptsInput,
 	backfillWorkspaceActivity,
+	checkWorkspaceRemoval,
 	completeInitialTerminalReservation,
 	ensureWorkspaceScratchDir,
 	forgetWorkspace,
@@ -39,6 +42,7 @@ import {
 	setWorkspaceSubagentMaxConcurrent,
 	setWorkspaceSubagentsOverride,
 	setWorktreeDirectoryResolver,
+	stageWorktreeRemoval,
 	syncWorkspaceBranch,
 	unsettleWorkspace,
 	type WorkspaceLifecycleEvent,
@@ -1297,6 +1301,80 @@ test("forgetWorkspace drops the record + returns it, but leaves the worktree for
 	expect(registeredWorktrees(repo)).not.toContain(ws.worktreePath);
 
 	expect(forgetWorkspace(ws.id)).toBeNull();
+});
+
+test("stageWorktreeRemoval moves the checkout aside intact; restore returns it, discard removes it keeping the branch", async () => {
+	const ws = await createWorkspace("p1");
+	writeFileSync(join(ws.worktreePath, "draft.txt"), "draft\n");
+	const staged = await stageWorktreeRemoval(ws);
+	if (!staged) throw new Error("expected a staged removal");
+	expect(existsSync(ws.worktreePath)).toBe(false);
+	expect(await staged.discard()).toBe(false);
+	expect(await staged.restore()).toBe(true);
+	expect(readFileSync(join(ws.worktreePath, "draft.txt"), "utf8")).toBe("draft\n");
+
+	const again = await stageWorktreeRemoval(ws);
+	if (!again) throw new Error("expected a staged removal");
+	mkdirSync(ws.worktreePath);
+	writeFileSync(join(ws.worktreePath, "recreated.txt"), "x\n");
+	expect(await again.restore()).toBe(false);
+	rmSync(ws.worktreePath, { recursive: true });
+	expect(await again.restore()).toBe(true);
+
+	rmSync(join(ws.worktreePath, "draft.txt"));
+	const clean = await stageWorktreeRemoval(ws);
+	if (!clean) throw new Error("expected a staged removal");
+	expect(await clean.discard()).toBe(true);
+	expect(existsSync(ws.worktreePath)).toBe(false);
+	expect(gitOut(repo, "show-ref", "--verify", `refs/heads/${ws.branch}`)).not.toBe("");
+});
+
+test("a staged removal fences the workspace's input until a restore or the record is dropped", async () => {
+	const ws = await createWorkspace("p1");
+	const fenced = () => {
+		try {
+			assertWorkspaceAcceptsInput(ws.id);
+			return null;
+		} catch (error) {
+			return errorCodeOf(error) ?? "uncoded";
+		}
+	};
+	expect(fenced()).toBeNull();
+	const staging = stageWorktreeRemoval(ws);
+	expect(fenced()).toBe("WORKSPACE_REMOVING");
+	const staged = await staging;
+	if (!staged) throw new Error("expected a staged removal");
+	expect(await staged.restore()).toBe(true);
+	expect(fenced()).toBeNull();
+
+	const again = await stageWorktreeRemoval(ws);
+	if (!again) throw new Error("expected a staged removal");
+	expect(await again.discard()).toBe(true);
+	expect(fenced()).toBe("WORKSPACE_REMOVING");
+	forgetWorkspace(ws.id);
+	expect(fenced()).toBeNull();
+});
+
+test("removal counts against the split push target only: unknown until it has the branch, then what it lacks", async () => {
+	const ws = await createWorkspace("p1");
+	writeFileSync(join(ws.worktreePath, "work.txt"), "work\n");
+	git(ws.worktreePath, "add", "-A");
+	git(ws.worktreePath, "commit", "-m", "work");
+	const fetchRemote = join(dataDir, "fetch.git");
+	const pushRemote = join(dataDir, "push.git");
+	git(dataDir, "init", "--bare", fetchRemote);
+	git(dataDir, "init", "--bare", pushRemote);
+	git(repo, "remote", "add", "origin", fetchRemote);
+	git(ws.worktreePath, "push", "origin", ws.branch);
+	git(repo, "config", "remote.origin.pushurl", pushRemote);
+	expect(await checkWorkspaceRemoval([ws.id])).toEqual([
+		{ id: ws.id, dirty: 0, unpushed: null, movable: true },
+	]);
+
+	git(ws.worktreePath, "push", pushRemote, `HEAD~1:refs/heads/${ws.branch}`);
+	expect(await checkWorkspaceRemoval([ws.id])).toEqual([
+		{ id: ws.id, dirty: 0, unpushed: 1, movable: true },
+	]);
 });
 
 test.skipIf(process.platform === "win32").each([false, true])(

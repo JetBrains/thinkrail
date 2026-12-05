@@ -39,10 +39,16 @@ export {
 	WorkspaceCreationStopped,
 } from "./creations";
 export { previewRefPaths } from "./refPreview";
-export { resolveWorkspacePath } from "./resolvePath";
 export {
+	matchWorkspacePaths,
+	resolveWorkspacePath,
+	type WorkspacePathOwner,
+} from "./resolvePath";
+export {
+	assertWorkspaceAcceptsInput,
 	backfillWorkspaceActivity,
 	branchMoveOwed,
+	checkWorkspaceRemoval,
 	completeInitialTerminalReservation,
 	ensureWorkspaceScratchDir,
 	forgetWorkspace,
@@ -52,6 +58,7 @@ export {
 	listWorkspaceRecords,
 	listWorkspaces,
 	managedWorktreeRoots,
+	observedWorkspaceActivity,
 	openExistingWorktree,
 	reclaimWorktree,
 	recordWorkspaceActivity,
@@ -67,6 +74,7 @@ export {
 	setWorkspaceSubagentMaxConcurrent,
 	setWorkspaceSubagentsOverride,
 	setWorktreeDirectoryResolver,
+	stageWorktreeRemoval,
 	syncWorkspaceBranch,
 	unsettleWorkspace,
 	type WorkspaceLifecycleEvent,

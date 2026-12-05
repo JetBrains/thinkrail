@@ -19,22 +19,19 @@ import { onThemeSwap } from "@thinkrail/ui/theme";
 import { type QuietScrollEdges, QuietScrollFrame } from "@/components/QuietScrollArea";
 import { copyText, cssColorToHex, hasPlatformModifier, platformFamily } from "@/lib";
 import { SettingsSection, toast, useAppStore } from "../store";
-import { errorText, getTransport } from "../transport";
+import { errorText, getTransport, wsErrorCode } from "../transport";
 import { createPtySizeSync, runAfterTerminalRelayout } from "./ptySizeSync";
 import { stripAnsiDim, terminalContrastFloor } from "./terminalContrast";
 import { createTerminalCopyOnSelect } from "./terminalCopyOnSelect";
 import { createTerminalImeBridge } from "./terminalImeBridge";
 import { terminalKeyDecision } from "./terminalKeys";
+import { openTerminalLink, resolveTerminalPaths } from "./terminalLinkActions";
 import { createTerminalLinkProvider } from "./terminalLinks";
 import { createTerminalPrebindBuffer } from "./terminalPrebindBuffer";
 
 const RESIZE_DEBOUNCE_MS = 60;
 
 const RELAYOUT_TIMEOUT_MS = 4000;
-
-function sendTerminalWrite(send: Promise<unknown>): void {
-	void send.catch(() => {});
-}
 
 function cssVar(name: string): string | undefined {
 	return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || undefined;
@@ -151,7 +148,7 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 		const focusedTab =
 			initialFocusTarget instanceof Element ? initialFocusTarget.closest('[role="tab"]') : null;
 		const initialFocusRequestsTerminal = focusedTab?.parentElement?.dataset.kind === "terminal";
-		const font = resolveFont("tr-code-block");
+		const font = resolveFont("tr-code-terminal");
 		const term = new XTerm({
 			allowProposedApi: true,
 			cursorBlink: true,
@@ -173,6 +170,21 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 		tryLoad(() => term.loadAddon(webFonts));
 		termRef.current = term;
 		term.open(host);
+		let removalNoticed = false;
+		const sendTerminalWrite = (id: string, data: string): void => {
+			void getTransport()
+				.request("terminal.write", { id, data })
+				.then(
+					() => {
+						removalNoticed = false;
+					},
+					(error: unknown) => {
+						if (removalNoticed || wsErrorCode(error) !== "WORKSPACE_REMOVING") return;
+						removalNoticed = true;
+						term.write(`\r\n${i18n.t("panels.terminalInstance.workspaceRemoving")}\r\n`);
+					},
+				);
+		};
 		const selectionCopy = createTerminalCopyOnSelect({
 			getSelection: () => term.getSelection(),
 			enabled: () => useAppStore.getState().terminalCopyOnSelect,
@@ -193,10 +205,9 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 		window.addEventListener("blur", selectionCopy.cancel);
 		const opensLink = (event: MouseEvent) =>
 			event.button === 0 && hasPlatformModifier(event) && !term.hasSelection();
-		const openLink = (url: string) => window.open(url, "_blank", "noopener,noreferrer");
 		term.options.linkHandler = {
 			activate: (event, url) => {
-				if (opensLink(event)) openLink(url);
+				if (opensLink(event)) openTerminalLink(workspaceId, { kind: "url", url });
 			},
 			hover: (_event, url) => showLinkHint(term.element, true, url),
 			leave: () => showLinkHint(term.element, false),
@@ -204,7 +215,8 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 		const linkProvider = term.registerLinkProvider(
 			createTerminalLinkProvider({
 				buffer: () => term.buffer.active,
-				open: openLink,
+				resolve: (candidates) => resolveTerminalPaths(serverIdRef.current, candidates),
+				open: (target) => openTerminalLink(workspaceId, target),
 				isActivation: opensLink,
 				showHint: (visible) => showLinkHint(term.element, visible),
 			}),
@@ -246,7 +258,7 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 			if (typeof decision === "object") {
 				const id = serverIdRef.current;
 				const data = decision.write;
-				if (id) sendTerminalWrite(getTransport().request("terminal.write", { id, data }));
+				if (id) sendTerminalWrite(id, data);
 				return false;
 			}
 			event.preventDefault();
@@ -292,7 +304,7 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 		});
 		const onData = term.onData((data) => {
 			const id = serverIdRef.current;
-			if (id) sendTerminalWrite(getTransport().request("terminal.write", { id, data }));
+			if (id) sendTerminalWrite(id, data);
 		});
 
 		let attachGeneration = 0;
@@ -374,12 +386,7 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 						if (buffered.exit) handleExit(buffered.exit);
 						applyFit();
 						if (created && serverIdRef.current === id && initialCommandRef.current) {
-							sendTerminalWrite(
-								getTransport().request("terminal.write", {
-									id,
-									data: `${initialCommandRef.current}\r`,
-								}),
-							);
+							sendTerminalWrite(id, `${initialCommandRef.current}\r`);
 							initialCommandRef.current = undefined;
 							useAppStore.getState().consumeTerminalInitialCommand(workspaceId, tabKey);
 						}
@@ -409,7 +416,7 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 			() => webFonts.relayout(),
 			() => {
 				if (disposed) return;
-				const latest = resolveFont("tr-code-block");
+				const latest = resolveFont("tr-code-terminal");
 				const { fontFamily, fontSize, fontWeight } = term.options;
 				if (
 					fontFamily !== latest.family ||
@@ -433,7 +440,7 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 			term.options.theme = readTheme();
 			term.options.minimumContrastRatio = contrastFloor();
 		});
-		const stopFontsWatch = watchFont("tr-code-block", ["family", "size", "weight"], (next) => {
+		const stopFontsWatch = watchFont("tr-code-terminal", ["family", "size", "weight"], (next) => {
 			if (disposed) return;
 			applyFont(next);
 			applyFit();

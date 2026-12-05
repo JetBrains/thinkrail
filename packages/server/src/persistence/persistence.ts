@@ -28,6 +28,7 @@ import {
 	isPullRequestFilter,
 	isQuestionPanelHeight,
 	isReviewAutoFixRounds,
+	isSettledRemovalDays,
 	isSettleIdleDays,
 	isSubagentMaxConcurrent,
 	isTerminalWindowsShell,
@@ -814,6 +815,9 @@ export function loadConfig(): AppConfig {
 		...(isWorktreeDirectory(value.worktreeDirectory)
 			? { worktreeDirectory: value.worktreeDirectory.trim() }
 			: {}),
+		settledRemovalDays: isSettledRemovalDays(value.settledRemovalDays)
+			? value.settledRemovalDays
+			: DEFAULT_CONFIG.settledRemovalDays,
 		projectsFolder: isProjectsFolder(value.projectsFolder)
 			? value.projectsFolder.trim()
 			: DEFAULT_CONFIG.projectsFolder,
