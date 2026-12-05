@@ -70,15 +70,15 @@ function hash(content: string | Uint8Array | null): string | null {
 
 function expectTrashClaim(path: string | undefined): string {
 	if (path === undefined) throw new Error("missing trash claim");
-	expect(dirname(path)).toBe(repo);
-	expect(basename(path)).toMatch(/^\.thinkrail-revert-[0-7][0-9A-HJKMNP-TV-Z]{25}$/);
+	expect(dirname(dirname(path))).toBe(repo);
+	expect(basename(dirname(path))).toMatch(/^\.thinkrail-revert-[0-7][0-9A-HJKMNP-TV-Z]{25}$/);
 	return path;
 }
 
-function recoveryFiles(): string[] {
+function recoveryFiles(leaf: string): string[] {
 	return readdirSync(repo)
 		.filter((name) => /^\.thinkrail-recovery-[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(name))
-		.map((name) => join(repo, name));
+		.map((name) => join(repo, name, leaf));
 }
 
 function revert(
@@ -432,6 +432,7 @@ test("a whole-file revert of an added or untracked file moves it to the trash", 
 	);
 	expect(existsSync(join(repo, "untracked.txt"))).toBe(false);
 	const untrackedClaim = expectTrashClaim(untracked.trashed);
+	expect(basename(untrackedClaim)).toBe("untracked.txt");
 	expect(untracked.after).toEqual({ hash: null, byteLength: null, mode: null });
 
 	write("added.txt", "staged\n");
@@ -447,7 +448,7 @@ test("a whole-file revert of an added or untracked file moves it to the trash", 
 	expect(existsSync(join(repo, "added.txt"))).toBe(false);
 	expect(trashed).toHaveLength(2);
 	expect(trashed[0]).toBe(untrackedClaim);
-	expectTrashClaim(trashed[1]);
+	expect(basename(expectTrashClaim(trashed[1]))).toBe("added.txt");
 });
 
 test("a whole-file revert whose folder turns into an outside link mid-claim trashes nothing outside", async () => {
@@ -549,7 +550,7 @@ test("a failed revert trash preserves its claim without overwriting a concurrent
 		() => null,
 		(error: unknown) => error,
 	);
-	const [recovery] = recoveryFiles();
+	const [recovery] = recoveryFiles("failed-race.txt");
 	if (!recovery) throw new Error("missing recovery file");
 
 	expect(text("failed-race.txt")).toBe("agent recreation\n");
@@ -591,7 +592,7 @@ test("a failed undo trash preserves its claim without overwriting a concurrent r
 		() => null,
 		(error: unknown) => error,
 	);
-	const [recovery] = recoveryFiles();
+	const [recovery] = recoveryFiles("a.ts");
 	if (!recovery) throw new Error("missing recovery file");
 
 	expect(text("a.ts")).toBe("agent recreation\n");

@@ -73,10 +73,11 @@ classification every content read in the host shares. Agent and review writes ar
   leaves the partial copy in place and throws — this module never hard-deletes, not even its own output.
   It answers the copy's worktree-relative path plus every path it wrote, for the host's invalidation.
   **`deleteWorktreeEntry(workspaceId, path)`** moves a file, folder or symlink to the OS trash through
-  `trash.claimAndTrashFile` — the same claim-then-trash path `changes` uses: renamed to a hidden
-  `.thinkrail-delete-<uuid>` sibling (`DELETE_CLAIM_PREFIX`, from `@thinkrail/shared/paths`) before the awaited trash move, so a path the agent recreates
-  meanwhile is never the object trashed, and restored (or preserved as `.thinkrail-recovery-<uuid>`) when
-  the trash fails. The leaf is not followed, so deleting a symlink removes the link, never its target;
+  `trash.claimAndTrashFile` — the same claim-then-trash path `changes` uses: moved, under its own
+  name, into a fresh hidden `.thinkrail-delete-<uuid>` sibling folder (`DELETE_CLAIM_PREFIX`, from
+  `@thinkrail/shared/paths`) before the awaited trash move, so a path the agent recreates meanwhile is
+  never the object trashed while the OS trash still shows the original name and extension, and restored
+  (or preserved inside `.thinkrail-recovery-<uuid>`) when the trash fails. The leaf is not followed, so deleting a symlink removes the link, never its target;
   `.git`, escapes and the worktree root are refused. It reports whether the entry was a folder, whose
   unlisted contents the host's invalidation must treat as unknown.
   **`renameWorktreeEntry(workspaceId, path, name)`** renames an entry in its folder (no `/`, `\`, NUL,
@@ -111,7 +112,7 @@ classification every content read in the host shares. Agent and review writes ar
   is still re-walked between the check and the act of one synchronous step. A process swapping a folder
   within those few consecutive syscalls can make the act land elsewhere, but the follow-up identity check
   refuses it: a delete puts the claim back (or, if the swap was already undone, leaves the stranger
-  under its hidden claim name, untrashed), and a copy stops before writing into anything it did not
+  inside its hidden claim folder under its own name, untrashed), and a copy stops before writing into anything it did not
   verify — at worst leaving one empty file, folder or link where the swapped path pointed, or one copied
   link carrying the text of the link the swap put in its source's place.
   **Content classification** (`content.ts`, pure, no dependency): `CONTENT_SNIFF_BYTES` names the shared

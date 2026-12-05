@@ -199,14 +199,18 @@ test("copies are refused outside the worktrees, into .git, of the root, and into
 
 test("deleteWorktreeEntry trashes a claimed file or folder, and only the link of a symlink", async () => {
 	symlinkSync(join(outside, "secret.txt"), join(root, "link"));
+	writeFileSync(join(root, "quarterly report.md"), "report");
+	expect(await deleteWorktreeEntry("w1", "quarterly report.md")).toEqual({
+		path: "quarterly report.md",
+		directory: false,
+	});
 	expect(await deleteWorktreeEntry("w1", "src/note.bin")).toEqual({
 		path: "src/note.bin",
 		directory: false,
 	});
 	expect(await deleteWorktreeEntry("w1", "link")).toEqual({ path: "link", directory: false });
 	expect(await deleteWorktreeEntry("w1", "./src")).toEqual({ path: "src", directory: true });
-	expect(trashed.every((name) => /^\.thinkrail-delete-[0-9a-f-]{36}$/.test(name))).toBe(true);
-	expect(trashed).toHaveLength(3);
+	expect(trashed).toEqual(["quarterly report.md", "note.bin", "link", "src"]);
 	expect(readdirSync(root)).toEqual([]);
 	expect(readFileSync(join(outside, "secret.txt"), "utf8")).toBe("secret");
 });

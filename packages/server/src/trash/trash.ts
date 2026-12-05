@@ -4,13 +4,15 @@ import { execFile } from "node:child_process";
 import {
 	linkSync,
 	lstatSync,
+	mkdirSync,
 	readlinkSync,
 	realpathSync,
 	renameSync,
+	rmdirSync,
 	rmSync,
 	symlinkSync,
 } from "node:fs";
-import { dirname } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import processMountinfo from "@stroncium/procfs/lib/parsers/processMountinfo.js";
 import procfsParsers from "@stroncium/procfs/lib/parsers.js";
@@ -89,12 +91,12 @@ function restoreClaim(claim: string, path: string): void {
 	rmSync(claim, { force: true });
 }
 
-function assertClaimed(claim: string, expected: ClaimedEntry): void {
+function assertClaimed(claim: string, folder: string, expected: ClaimedEntry): void {
 	const claimed = lstatSync(claim, { bigint: true });
 	if (
 		claimed.dev !== expected.dev ||
 		claimed.ino !== expected.ino ||
-		realpathSync(dirname(claim)) !== expected.parent
+		realpathSync(dirname(claim)) !== join(expected.parent, basename(folder))
 	) {
 		throw new CodedError(
 			"ENTRY_CHANGED",
@@ -103,23 +105,43 @@ function assertClaimed(claim: string, expected: ClaimedEntry): void {
 	}
 }
 
+function removeClaimFolder(folder: string): void {
+	try {
+		rmdirSync(folder);
+	} catch {
+		return;
+	}
+}
+
 export async function claimAndTrashFile(
 	path: string,
-	claim: string,
+	folder: string,
 	recovery: string,
 	expected: ClaimedEntry,
-): Promise<void> {
-	renameSync(path, claim);
+): Promise<string> {
+	mkdirSync(folder, { mode: 0o700 });
+	const claim = join(folder, basename(path));
 	try {
-		assertClaimed(claim, expected);
-		await trashFile(claim);
+		renameSync(path, claim);
 	} catch (error) {
-		try {
-			restoreClaim(claim, path);
-		} catch {
-			renameSync(claim, recovery);
-			throw recoveryError(error, recovery);
-		}
+		removeClaimFolder(folder);
 		throw error;
 	}
+	try {
+		assertClaimed(claim, folder, expected);
+		await trashFile(claim);
+	} catch (error) {
+		if (lstatSync(claim, { throwIfNoEntry: false })) {
+			try {
+				restoreClaim(claim, path);
+			} catch {
+				renameSync(folder, recovery);
+				throw recoveryError(error, join(recovery, basename(path)));
+			}
+		}
+		removeClaimFolder(folder);
+		throw error;
+	}
+	removeClaimFolder(folder);
+	return claim;
 }
