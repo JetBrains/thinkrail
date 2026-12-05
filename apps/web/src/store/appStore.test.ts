@@ -2813,7 +2813,7 @@ test("workspace activation reveals Projects, and chat activation also reveals Ch
 		collapsedPanelSections: { chats: true, projects: true },
 	});
 	useAppStore.getState().activateWorkspace(chat);
-	expect(useAppStore.getState().collapsedPanelSections).toEqual({});
+	expect(useAppStore.getState().collapsedPanelSections).toEqual({ projects: true });
 });
 
 test("hydrateExpandedProjects seeds the persisted mirror; the welcome snapshot prunes to the open rail", () => {

@@ -1908,7 +1908,7 @@ function workspaceActivationPatch(
 	if (refusesEntry(state, workspace.id)) return {};
 	const record = state.workspaces[workspace.projectId]?.find((w) => w.id === workspace.id);
 	let collapsedPanelSections = state.collapsedPanelSections;
-	if (collapsedPanelSections.projects) {
+	if (record?.kind !== "chat" && collapsedPanelSections.projects) {
 		collapsedPanelSections = omitKey(collapsedPanelSections, "projects");
 	}
 	if (record?.kind === "chat" && collapsedPanelSections.chats) {

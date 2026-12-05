@@ -133,8 +133,9 @@ roster's catalog reads ([[submodule-web-panels]]).
   persistence module — the store itself still touches no storage: that module owns the localStorage
   mirror (host-qualified key, best-effort writes, untrusted reads) and subscribes to changes.
   **`collapsedPanelSections`** holds the Chats and Projects section headers; navigation into a
-  workspace, including route activation, reveals Projects, and entering a projectless chat also
-  reveals Chats; bare project selection leaves section state unchanged.
+  non-chat workspace, including route activation, reveals Projects, and entering a projectless chat
+  reveals Chats while preserving Projects' independent collapse state. Bare project selection leaves
+  section state unchanged.
   **Projects needs-input projection.** Only the needs-input record for the displayed center chat of the active workspace may light a workspace, project, or project-group marker. The selector uses the authoritative last-focused center group, whose rendered selection falls back to its first tab when the stored selection is missing or stale, and `selectChatAttended` obscuration/history rules; it never falls back to another chat tab. Hiding or closing that placement changes no host pending state, so reopening the same question restores its marker. Working and settling remain all-session projections.
 
   **Settled shelf.** `selectors.ts` owns **`selectWorkspacePartition(state, projectId, now)`** — the one
