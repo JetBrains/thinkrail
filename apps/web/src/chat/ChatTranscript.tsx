@@ -59,6 +59,7 @@ import { estimateChatRowHeights } from "./rowHeightEstimates";
 import {
 	type ChatRow,
 	deriveRows,
+	liveRunStartMs,
 	projectRows,
 	rowsHaveToolCall,
 	sessionRoundArtifacts,
@@ -281,6 +282,8 @@ const ChatTranscript = forwardRef<
 				turns: rt.turns,
 				toolResults: rt.toolResults,
 				isStreaming: rt.isStreaming,
+				runStartedAt: rt.runStartedAt,
+				idleTurnCount: rt.idleTurnCount,
 				settlementTick: rt.settlementTick,
 				currentAssistantId: rt.currentAssistantId,
 				toolResponses: rt.toolResponses,
@@ -306,7 +309,15 @@ const ChatTranscript = forwardRef<
 	const specNodes = useAppStore((s) => s.specsByWorkspace[workspaceId]);
 	const isSpec = useMemo(() => specPathMatcher(specNodes ?? []), [specNodes]);
 
-	const { turns, toolResults, isStreaming, settlementTick, currentAssistantId } = runtime;
+	const {
+		turns,
+		toolResults,
+		isStreaming,
+		runStartedAt,
+		idleTurnCount,
+		settlementTick,
+		currentAssistantId,
+	} = runtime;
 
 	const workspaceTurns = useAppStore((state) => state.turnsByWorkspace[workspaceId]);
 	const agentTurns = useMemo(
@@ -377,10 +388,14 @@ const ChatTranscript = forwardRef<
 		[chronologicalRows, isStreaming, toolRegistry],
 	);
 
-	const currentStreamStatus = useMemo<StreamStatus | null>(
-		() => (isStreaming ? streamStatus(turns, currentAssistantId) : null),
-		[turns, isStreaming, currentAssistantId],
-	);
+	const currentStreamStatus = useMemo<StreamStatus | null>(() => {
+		if (!isStreaming) return null;
+		const startedAt = liveRunStartMs(turns, runStartedAt, idleTurnCount);
+		return {
+			...streamStatus(turns, currentAssistantId),
+			...(startedAt !== null ? { startedAt } : {}),
+		};
+	}, [turns, isStreaming, runStartedAt, idleTurnCount, currentAssistantId]);
 
 	const latestDividerRowId = useMemo(
 		() => chronologicalRows.findLast((candidate) => candidate.kind === "divider")?.id ?? null,

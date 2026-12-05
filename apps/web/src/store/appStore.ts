@@ -592,6 +592,8 @@ export interface SessionRuntime {
 	currentAssistantId: string | null;
 	attemptAssistantId: string | null;
 	isStreaming: boolean;
+	runStartedAt: number | null;
+	idleTurnCount: number | null;
 	settlementTick: number;
 	statsRefreshTick: number;
 	queue: SessionQueueState;
@@ -628,6 +630,8 @@ function newRuntime(
 		currentAssistantId: null,
 		attemptAssistantId: null,
 		isStreaming: false,
+		runStartedAt: null,
+		idleTurnCount: null,
 		settlementTick: 0,
 		statsRefreshTick: 0,
 		queue: EMPTY_QUEUE,
@@ -788,6 +792,7 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 				...rt,
 				turns: consumeFailureRecoveries(rt.turns),
 				isStreaming: true,
+				runStartedAt: rt.isStreaming && rt.runStartedAt !== null ? rt.runStartedAt : Date.now(),
 				attemptAssistantId: null,
 			};
 		case "queue_update":
@@ -982,15 +987,18 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 						recovery: "try-again",
 					}
 				: { kind: "system", id: randomUuid(), endedAt: Date.now() };
+			const turns = insertRoundCloser(
+				clearCompactionResuming(clearTurnStreaming(rt.turns)).filter(
+					(turn) => turn.kind !== "retry",
+				),
+				closer,
+			);
 			return {
 				...rt,
-				turns: insertRoundCloser(
-					clearCompactionResuming(clearTurnStreaming(rt.turns)).filter(
-						(turn) => turn.kind !== "retry",
-					),
-					closer,
-				),
+				turns,
 				isStreaming: false,
+				runStartedAt: null,
+				idleTurnCount: turns.length,
 				settlementTick: rt.settlementTick + 1,
 				currentAssistantId: null,
 				attemptAssistantId: null,
@@ -4770,6 +4778,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 				toolResults: hydrated.toolResults,
 				toolResponses: hydrated.toolResponses,
 				isStreaming: summary.isStreaming,
+				idleTurnCount: summary.isStreaming ? null : hydrated.turns.length,
 				hostState:
 					summary.state ??
 					s.sessionStateByWorkspace[summary.workspaceId]?.[summary.sessionId]?.state ??
@@ -4857,14 +4866,17 @@ export const useAppStore = create<AppState>((set, get) => ({
 			}
 			const { turnIdByMessageIndex: _previousMessageIndex, ...preserved } = current;
 			void _previousMessageIndex;
+			const turns = reconcileCompactionTurns(current.turns, hydrated.turns, summary.isStreaming);
 			const runtime: SessionRuntime = {
 				...preserved,
-				turns: reconcileCompactionTurns(current.turns, hydrated.turns, summary.isStreaming),
+				turns,
 				toolResults: hydrated.toolResults,
 				toolResponses: hydrated.toolResponses,
 				currentAssistantId: null,
 				attemptAssistantId: null,
 				isStreaming: summary.isStreaming,
+				runStartedAt: summary.isStreaming ? current.runStartedAt : null,
+				idleTurnCount: summary.isStreaming ? null : turns.length,
 				queue: summary.queue ?? EMPTY_QUEUE,
 				model: summary.model,
 				thinkingLevel: summary.thinkingLevel,

@@ -7,6 +7,7 @@ import type {
 import {
 	type ChatRow,
 	deriveRows,
+	liveRunStartMs,
 	matchTurnReceipt,
 	projectRows,
 	sessionRoundArtifacts,
@@ -1155,5 +1156,92 @@ describe("background results follow how they reached the agent", () => {
 		expect(row.details.output.text.endsWith("FAIL")).toBe(true);
 		expect(row.details.output.text.split("\n").length).toBeLessThanOrEqual(40);
 		expect(row.details.output.truncated).toBe(true);
+	});
+});
+
+const failed = (id: string): ChatTurn =>
+	({ kind: "error", id, text: "boom", failure: "error" }) as ChatTurn;
+
+describe("liveRunStartMs", () => {
+	const start = (
+		turns: ChatTurn[],
+		runStartedAt: number | null = null,
+		idleTurnCount: number | null = null,
+	) => liveRunStartMs(turns, runStartedAt, idleTurnCount);
+
+	test("the round starts at its opener's timestamp (the send time)", () => {
+		expect(start([user("u1", 5_000)], 4_000)).toBe(5_000);
+	});
+
+	test("the latest opener wins, so a follow-up sent mid-run restarts the clock", () => {
+		const turns = [user("u1", 1_000), assistant("a1", [text("working")]), user("u2", 9_000)];
+		expect(start(turns)).toBe(9_000);
+	});
+
+	test("tool calls and phase changes inside the round do not move the start", () => {
+		const turns = [
+			user("u1", 1_000),
+			assistant("a1", [think("hmm")]),
+			assistant("a2", [tc("t1", "read")]),
+			assistant("a3", [text("draft")]),
+		];
+		expect(start(turns)).toBe(1_000);
+	});
+
+	test("an opener without a timestamp shows no start, never an older round's, as its divider does", () => {
+		const turns = [
+			user("u1", 1_000),
+			assistant("a1", [text("first")]),
+			done("s1", 2_000),
+			user("u2", Number.NaN),
+			assistant("a2", [text("second")]),
+		];
+		expect(start(turns, 8_000, 3)).toBeNull();
+		expect(turnDivider([...turns, done("s2", 9_000)], 5)?.elapsedMs).toBeNull();
+	});
+
+	test("the live start is the start the round's divider times from", () => {
+		const turns = [
+			user("u1", 1_000),
+			assistant("a1", [text("first")]),
+			done("s1", 2_000),
+			user("u2", 4_000),
+			assistant("a2", [tc("t1", "read")]),
+		];
+		expect(start(turns, 4_200, 3)).toBe(4_000);
+		expect(turnDivider([...turns, done("s2", 9_000)], 5)?.elapsedMs).toBe(9_000 - 4_000);
+	});
+
+	test("a run with no opener of its own (a TODO nudge, a late question answer) starts when the run did, not at the closed round's prompt", () => {
+		const settled = [user("u1", 1_000), assistant("a1", [text("done")]), done("s1", 2_000)];
+		const nudged = [...settled, assistant("a2", [tc("t1", "todo")])];
+		expect(start(settled, 7_200_000, 3)).toBe(7_200_000);
+		expect(start(nudged, 7_200_000, 3)).toBe(7_200_000);
+		expect(start([], 3_000, 0)).toBe(3_000);
+	});
+
+	test("a hydrated transcript has no success closers, so the idle boundary decides what belongs to the run", () => {
+		const hydrated = [user("u1", 1_000), assistant("a1", [text("old")])];
+		expect(start(hydrated, 7_200_000, 2)).toBe(7_200_000);
+		expect(start([...hydrated, assistant("a2", [tc("t1", "todo")])], 7_200_000, 2)).toBe(7_200_000);
+		expect(start([...hydrated, user("u2", 7_100_000)], 7_100_200, 2)).toBe(7_100_000);
+	});
+
+	test("a chat first read mid-run has no boundary and falls back to a round closer after the opener", () => {
+		const settled = [user("u1", 1_000), assistant("a1", [text("done")]), done("s1", 2_000)];
+		expect(start([...settled, assistant("a2", [text("x")])], 7_200_000, null)).toBe(7_200_000);
+		const afterFailure = [user("u1", 1_000), assistant("a1", [text("x")]), failed("e1")];
+		expect(start(afterFailure, 5_000, null)).toBe(5_000);
+		expect(start([user("u1", 1_000), assistant("a1", [text("x")])], null, null)).toBe(1_000);
+		expect(start(settled, null, null)).toBeNull();
+	});
+
+	test("a request error inside the run is not a round closer", () => {
+		const turns = [
+			user("u1", 1_000),
+			assistant("a1", [text("working")]),
+			{ kind: "error", id: "e1", text: "steer failed" } as ChatTurn,
+		];
+		expect(start(turns, 1_300, null)).toBe(1_000);
 	});
 });

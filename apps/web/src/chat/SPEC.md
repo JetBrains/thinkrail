@@ -2410,7 +2410,31 @@ ever flagged). The session remains live across attempt-level `agent_end` events.
 is a **single footer** (`StreamIndicator`: the shared `RunningIcon` brand badge, decorative here, + a phase
 label from the pure `streamStatus` deriver — `working` → `thinking` → `running-tool` → `writing`, plus `compacting` while the transcript's
 trailing turn is a running compaction) — not a per-turn cursor — so it can't
-duplicate and it fills the post-send gap. Outside the streaming window (a manual compact, or the
+duplicate and it fills the post-send gap. After the label, CLI-style brackets carry the live run's time —
+`Running bash… (1m 25s)` — `text-subtle`, `tabular-nums`, `aria-hidden` so the ticking never
+re-announces the live region. Token counts stay out of it: usage is what the host reports from pi,
+never summed from message content here. The time is the running form of the divider's “Done in 1m 25s” and uses the same
+parts: the nearest round opener (`liveRunStartMs` shares `turnDivider`'s opener lookup, and an opener with
+no timestamp shows no time rather than an older round's), the same ends — the opener message's
+`timestamp`, which the host stamps once pi echoes the prompt (after any pre-prompt compaction; queued,
+waking and hydrated openers are host-stamped too), read against the browser's clock, as the
+divider reads it against the closer's browser-stamped `endedAt` — and `formatElapsed`, so the last
+value runs into the divider's without a jump. Both are therefore off by any host–browser clock
+difference (none on the desktop app, where both run on one machine); correcting that would take a
+host-clock offset, not a rewritten opener timestamp, which `matchTurnReceipt` compares with host times. A run with no opener of its own — a TODO nudge or a late question answer, whose
+trigger never becomes a turn — would otherwise inherit the closed round's prompt, so only an opener
+at or after the runtime's `idleTurnCount` (the transcript length when the chat was last idle:
+settled, or hydrated/reconciled while not streaming — a hydrated transcript has no success closers
+to tell rounds apart) is the run's own; without one the run counts from `runStartedAt` (set on its
+first `agent_start`, kept across retries, cleared on `agent_settled`). Only a chat first opened, or reconciled, in the middle of a run has no boundary; it
+falls back to a round closer (a `system` turn with `endedAt`, or an `error` with a `failure`)
+following the opener, so such a run without a prompt of its own can still read the previous
+round's prompt until turn timing moves to host-recorded data.
+Thinking, streaming, tool calls and retries all count, and only a new opener (a steer or the next
+queued prompt) restarts it, as it starts a new divider round. The time shows from the first rounded
+second and ticks exactly when that second changes (not on a free-running interval, which skips or
+repeats a second). The counter is per chat because each transcript derives its own run, and it
+vanishes with the footer when the run settles, is cancelled or fails. Outside the streaming window (a manual compact, or the
 pre-prompt compaction pi runs inside `prompt()` before `agent_start`) the footer is absent by design —
 the running `CompactionNotice` row itself carries the spinner, so the beat is never dead air. The trailing Activity fold's live ticker is a *status* line (spinner,
 like a running card header), not a second loader. `data-testid="stream-indicator"` + `data-phase` make

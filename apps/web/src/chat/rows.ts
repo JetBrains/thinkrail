@@ -162,6 +162,38 @@ function roundStartMs(turn: ChatTurn): number | null {
 	return typeof at === "number" && Number.isFinite(at) ? at : null;
 }
 
+function roundOpenerIndex(turns: readonly ChatTurn[], endIndex: number): number {
+	for (let i = endIndex; i >= 0; i--) {
+		const turn = turns[i];
+		if (turn && opensRound(turn)) return i;
+	}
+	return -1;
+}
+
+function closesRound(turn: ChatTurn): boolean {
+	if (turn.kind === "system") return turn.endedAt !== undefined;
+	return turn.kind === "error" && turn.failure !== undefined;
+}
+
+export function liveRunStartMs(
+	turns: readonly ChatTurn[],
+	runStartedAt: number | null,
+	idleTurnCount: number | null,
+): number | null {
+	const openerIdx = roundOpenerIndex(turns, turns.length - 1);
+	const runFrom = idleTurnCount ?? closedRoundEnd(turns, openerIdx);
+	const ownOpener = openerIdx >= runFrom ? turns[openerIdx] : undefined;
+	return ownOpener ? roundStartMs(ownOpener) : runStartedAt;
+}
+
+function closedRoundEnd(turns: readonly ChatTurn[], openerIdx: number): number {
+	for (let i = turns.length - 1; i > openerIdx; i--) {
+		const turn = turns[i];
+		if (turn && closesRound(turn)) return i + 1;
+	}
+	return Math.max(openerIdx, 0);
+}
+
 export interface DividerArtifact {
 	path: string;
 	label: string;
@@ -403,14 +435,7 @@ export function turnDivider(
 	toolResults: Readonly<Record<string, ToolResultState>> = {},
 	registry: ToolRegistry = currentToolRegistry(),
 ): TurnDividerData | null {
-	let openerIdx = -1;
-	for (let i = endIndex; i >= 0; i--) {
-		const turn = turns[i];
-		if (turn && opensRound(turn)) {
-			openerIdx = i;
-			break;
-		}
-	}
+	const openerIdx = roundOpenerIndex(turns, endIndex);
 	const opener = turns[openerIdx];
 	if (!opener) return null;
 
