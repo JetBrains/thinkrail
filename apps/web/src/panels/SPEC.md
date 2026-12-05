@@ -188,8 +188,11 @@ treatment.
   `SettledRemovalDialog` is mounted once by the shell, not by the tree: the workbench unmounts
   `ProjectTree` while the Projects side is hidden or another tool holds its group, and the palette command
   and the notice's **Review** must still open it then. It snapshots the candidates, asks
-  `workspace.removalCheck`, keeps every row with uncommitted changes, unpushed commits, or an unknown
-  answer (shown, not selectable), lets the user untick the rest, and sends one `workspace.removeSettled`
+  `workspace.removalCheck`, keeps every row with uncommitted changes, unpushed commits, a pull request it
+  can't check (*Can't check the pull request*: `gh` missing or signed out) or that is open, a checkout
+  holding submodules or locked (*Contains submodules or is locked*), or an unknown answer — each shown with its reason, not
+  selectable; such rows still count in the shelf's *Review N* and the notice, since the candidates are
+  the client's settled-age selection — lets the user untick the rest, and sends one `workspace.removeSettled`
   per row with the `SETTLED_REMOVAL_TIMEOUT_MS` wait (the host SPEC derives it); the host rechecks each.
   The toasts count what the host answered: *Removed N*, and *Kept N* for a refusal or an error reply. A
   request that timed out was not answered and the host may still finish it, so it is never counted as kept:

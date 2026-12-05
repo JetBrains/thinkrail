@@ -384,7 +384,9 @@ import { runObservation } from "./runAnalytics";
 import { hostSearch, publishSearchText } from "./search";
 import { trailingSingleFlight } from "./sessionStateList";
 import {
+	checkSettledRemoval,
 	findWorkspaceReviewOutcome,
+	reviewOpen,
 	scheduleLifecyclePass,
 	stampTerminalActivity,
 } from "./settledLifecycle";
@@ -464,14 +466,13 @@ function removeSettledWorkspace(
 		if (changed(ws, seenActiveAt ?? 0)) return { removed: false, reason: "changed" };
 		if (hasBusySession(id)) return { removed: false, reason: "running" };
 		const review = await findWorkspaceReviewOutcome(ws, { fresh: true });
-		if (!review.reliable) return { removed: false, reason: "unsafe" };
+		const open = reviewOpen(review);
+		if (open === null) return { removed: false, reason: "unsafe" };
 		setWorkspaceReview(id, review.value, ws.branch);
-		if (review.value && (review.value.state ?? "open") === "open") {
-			return { removed: false, reason: "changed" };
-		}
+		if (open) return { removed: false, reason: "changed" };
 		await settleChangeArtifacts(id);
 		const [check] = await checkWorkspaceRemoval([id]);
-		if (check?.dirty !== 0 || check.unpushed !== 0) {
+		if (check?.dirty !== 0 || check.unpushed !== 0 || check.movable !== true) {
 			return { removed: false, reason: "unsafe" };
 		}
 		const latest = current();
@@ -1005,7 +1006,7 @@ const handlers: WsHandlers = {
 		archiveWorkspace(params.id);
 		return { ok: true } as const;
 	},
-	"workspace.removalCheck": (params) => checkWorkspaceRemoval(params.ids),
+	"workspace.removalCheck": (params) => checkSettledRemoval(params.ids),
 	"workspace.removeSettled": (params) => removeSettledWorkspace(params.id, params.lastActiveAt),
 	"workspace.diffStats": (params) => workspaceDiffStats(params.id),
 	"chat.create": (params) => createChat(params),

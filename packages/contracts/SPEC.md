@@ -516,8 +516,11 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   together with **`workspace.settle`** / **`workspace.unsettle`** (`{ id }` — Default rejected server-side;
   the response is the updated record and the `workspace.updated` push converges every client). Settling
   never touches disk; `workspace.remove` stays the unguarded teardown. **`SETTLED_REMOVAL_PROTOCOL_VERSION`**
-  (v144) adds **`workspace.removalCheck { ids }`** → `WorkspaceRemovalCheck[]` (uncommitted files and
-  unpushed commits per row, `null` when git could not answer) and **`workspace.removeSettled { id,
+  (v144) adds **`workspace.removalCheck { ids }`** → `WorkspaceRemovalCheck[]` (per row, everything the
+  removal refuses on: uncommitted files `dirty` and unpushed commits `unpushed`, `reviewOpen` for an open
+  pull/merge request, and `movable`, `false` when git cannot move the checkout aside because it holds an
+  initialised submodule or is locked; each is `null` when the host could not answer, such as a review lookup with `gh`
+  missing or signed out) and **`workspace.removeSettled { id,
   lastActiveAt? }`** → `SettledRemovalResult` (`{ removed: true }` or `{ removed: false, reason:
   "changed" | "running" | "unsafe" }`), the host-rechecked removal behind the long-settled review, with
   **`SLOW_GIT_TIMEOUT_MS`** (the host's deadline for one slow git step, which `server/git` re-exports) and

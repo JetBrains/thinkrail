@@ -139,6 +139,19 @@ function gitText(cwd: string, ...args: string[]): string {
 	return new TextDecoder().decode(result.stdout).trim();
 }
 
+function withFakeGh(script: string): void {
+	const bin = join(dataDir, "bin");
+	mkdirSync(bin, { recursive: true });
+	writeFileSync(join(bin, "gh"), `#!/bin/sh\n${script}\n`);
+	chmodSync(join(bin, "gh"), 0o755);
+	const savedPath = process.env.PATH;
+	process.env.PATH = `${bin}${delimiter}${savedPath ?? ""}`;
+	onTestFinished(() => {
+		if (savedPath === undefined) delete process.env.PATH;
+		else process.env.PATH = savedPath;
+	});
+}
+
 beforeEach(() => {
 	dataDir = mkdtempSync(join(tmpdir(), "trpi-handlers-test-"));
 	process.env.THINKRAIL_DATA_DIR = dataDir;
@@ -1832,9 +1845,9 @@ test("removeSettled removes a clean quiet workspace and keeps one with new work"
 	expect(
 		await handleRequest("workspace.removalCheck", { ids: [clean.id, dirty.id, "gone"] }, CTX),
 	).toEqual([
-		{ id: clean.id, dirty: 0, unpushed: 0 },
-		{ id: dirty.id, dirty: 1, unpushed: 0 },
-		{ id: "gone", dirty: null, unpushed: null },
+		{ id: clean.id, dirty: 0, unpushed: 0, reviewOpen: false, movable: true },
+		{ id: dirty.id, dirty: 1, unpushed: 0, reviewOpen: false, movable: true },
+		{ id: "gone", dirty: null, unpushed: null, reviewOpen: null, movable: null },
 	]);
 
 	expect(
@@ -1930,7 +1943,7 @@ test("removeSettled keeps a branch whose commits only the local base has when th
 	expect(gitText(ws.worktreePath, "rev-list", "--count", "HEAD", "--not", "--remotes")).toBe("1");
 
 	expect(await handleRequest("workspace.removalCheck", { ids: [ws.id] }, CTX)).toEqual([
-		{ id: ws.id, dirty: 0, unpushed: null },
+		{ id: ws.id, dirty: 0, unpushed: null, reviewOpen: false, movable: true },
 	]);
 	expect(
 		await handleRequest("workspace.removeSettled", { id: ws.id, lastActiveAt: Date.now() }, CTX),
@@ -1939,7 +1952,7 @@ test("removeSettled keeps a branch whose commits only the local base has when th
 
 	git(ws.worktreePath, "push", "-q", pushRemote, `HEAD:refs/heads/${ws.branch}`);
 	expect(await handleRequest("workspace.removalCheck", { ids: [ws.id] }, CTX)).toEqual([
-		{ id: ws.id, dirty: 0, unpushed: 0 },
+		{ id: ws.id, dirty: 0, unpushed: 0, reviewOpen: false, movable: true },
 	]);
 });
 
@@ -1955,7 +1968,7 @@ test("removeSettled keeps a worktree with edits hidden by index flags", async ()
 	writeFileSync(join(ws.worktreePath, tracked), "hidden edit\n");
 
 	expect(await handleRequest("workspace.removalCheck", { ids: [ws.id] }, CTX)).toEqual([
-		{ id: ws.id, dirty: null, unpushed: 0 },
+		{ id: ws.id, dirty: null, unpushed: 0, reviewOpen: false, movable: true },
 	]);
 	expect(
 		await handleRequest("workspace.removeSettled", { id: ws.id, lastActiveAt: Date.now() }, CTX),
@@ -1984,12 +1997,87 @@ test("removeSettled keeps a worktree whose HEAD left its branch", async () => {
 	);
 
 	expect(await handleRequest("workspace.removalCheck", { ids: [ws.id] }, CTX)).toEqual([
-		{ id: ws.id, dirty: 0, unpushed: null },
+		{ id: ws.id, dirty: 0, unpushed: null, reviewOpen: false, movable: true },
 	]);
 	expect(
 		await handleRequest("workspace.removeSettled", { id: ws.id, lastActiveAt: Date.now() }, CTX),
 	).toEqual({ removed: false, reason: "unsafe" });
 	expect(existsSync(ws.worktreePath)).toBe(true);
+});
+
+test.skipIf(process.platform === "win32").each([
+	{
+		gh: "signed out",
+		script: 'echo "To get started with GitHub CLI, please run:  gh auth login" >&2\nexit 4',
+		reviewOpen: null,
+		reason: "unsafe",
+	},
+	{
+		gh: "open",
+		script: `echo '[{"number":7,"state":"OPEN"}]'`,
+		reviewOpen: true,
+		reason: "changed",
+	},
+])("removalCheck names the pull request lookup removeSettled refuses on (gh $gh)", async (row) => {
+	const ws = (await handleRequest(
+		"workspace.create",
+		{ projectId: "p1", name: `Review ${row.gh}` },
+		CTX,
+	)) as Workspace;
+	git(repo, "remote", "add", "origin", "https://github.com/fake-owner/fake-repo.git");
+	git(repo, "update-ref", `refs/remotes/origin/${ws.branch}`, ws.branch);
+	withFakeGh(row.script);
+
+	expect(await handleRequest("workspace.removalCheck", { ids: [ws.id] }, CTX)).toEqual([
+		{ id: ws.id, dirty: 0, unpushed: 0, reviewOpen: row.reviewOpen, movable: true },
+	]);
+	expect(
+		await handleRequest("workspace.removeSettled", { id: ws.id, lastActiveAt: Date.now() }, CTX),
+	).toEqual({ removed: false, reason: row.reason });
+	expect(existsSync(ws.worktreePath)).toBe(true);
+});
+
+test("removalCheck names a checkout with an initialised submodule, which removeSettled refuses", async () => {
+	const sub = join(dataDir, "sub");
+	mkdirSync(sub);
+	git(sub, "init", "-q", "-b", "main");
+	git(sub, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "s");
+	git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, "vendor/sub");
+	git(repo, "commit", "-qm", "add sub");
+	const ws = (await handleRequest(
+		"workspace.create",
+		{ projectId: "p1", name: "With submodule" },
+		CTX,
+	)) as Workspace;
+	expect(await handleRequest("workspace.removalCheck", { ids: [ws.id] }, CTX)).toEqual([
+		{ id: ws.id, dirty: 0, unpushed: 0, reviewOpen: false, movable: true },
+	]);
+
+	git(ws.worktreePath, "-c", "protocol.file.allow=always", "submodule", "update", "-q", "--init");
+	expect(await handleRequest("workspace.removalCheck", { ids: [ws.id] }, CTX)).toEqual([
+		{ id: ws.id, dirty: 0, unpushed: 0, reviewOpen: false, movable: false },
+	]);
+	expect(
+		await handleRequest("workspace.removeSettled", { id: ws.id, lastActiveAt: Date.now() }, CTX),
+	).toEqual({ removed: false, reason: "unsafe" });
+	expect(existsSync(join(ws.worktreePath, "vendor", "sub", ".git"))).toBe(true);
+});
+
+test("removalCheck names a locked worktree, which removeSettled refuses", async () => {
+	const ws = (await handleRequest(
+		"workspace.create",
+		{ projectId: "p1", name: "Locked worktree" },
+		CTX,
+	)) as Workspace;
+	git(repo, "worktree", "lock", ws.worktreePath);
+	expect(await handleRequest("workspace.removalCheck", { ids: [ws.id] }, CTX)).toEqual([
+		{ id: ws.id, dirty: 0, unpushed: 0, reviewOpen: false, movable: false },
+	]);
+	expect(
+		await handleRequest("workspace.removeSettled", { id: ws.id, lastActiveAt: Date.now() }, CTX),
+	).toEqual({ removed: false, reason: "unsafe" });
+	expect(existsSync(ws.worktreePath)).toBe(true);
+	git(repo, "worktree", "unlock", ws.worktreePath);
 });
 
 test.skipIf(process.platform === "win32")(

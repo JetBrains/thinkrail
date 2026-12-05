@@ -1957,11 +1957,16 @@ export function isSettledRemovalDays(value: unknown): value is number | null {
 	);
 }
 
-/** Uncommitted files and unpushed commits in a worktree; `null` = git could not answer (unsafe). */
+/**
+ * What would keep a settled workspace: uncommitted files, unpushed commits, an open review, and a
+ * checkout git cannot move aside (it holds an initialised submodule); `null` = no answer (unsafe).
+ */
 export interface WorkspaceRemovalCheck {
 	id: string;
 	dirty: number | null;
 	unpushed: number | null;
+	reviewOpen: boolean | null;
+	movable: boolean | null;
 }
 
 /** Why the host kept a settled workspace the user asked to remove. */

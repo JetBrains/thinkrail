@@ -309,8 +309,14 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   an origin whose push URL differs from its fetch URL, `countPushTargetDivergence` against the push target
   alone, `null` while that target lacks the branch or its tip is unavailable (a fetch-side ref or the local
   base's ancestry never clears a commit: a base cut from an unpushed local `main` contains the same
-  unpublished commits as the branch); any git failure or unknown id is `null`, which callers treat as
-  unsafe, never clean), and
+  unpublished commits as the branch); and `movable`, `false` when `git worktree move` would refuse the
+  checkout for holding a submodule or being locked (`git worktree lock`, its `locked` file under the
+  worktree's git dir) — git's own preconditions, read without moving anything: a `modules`
+  directory under the worktree's git dir (`rev-parse --git-path modules`), or a gitlink in the index whose
+  checkout has a `.git` (git also checks that this `.git` resolves, so the test errs toward keeping); an
+  uninitialised gitlink moves fine, and an external checkout is never moved, so it is always `true`. One
+  `ls-files --stage -v` read feeds both the index-flag and gitlink tests. Any git failure or unknown id is
+  `null`, which callers treat as unsafe, never clean), and
   **`stageWorktreeRemoval(ws)`** (`git worktree move` to a sibling path, returning `restore()` — move back,
   checkout intact — and `discard()` — plain `git worktree remove`, so nothing is forced and there is no `rm`
   fallback; `discard` is `false` only while git still lists the staged checkout as live, not prunable (a refusal, such as a dirty

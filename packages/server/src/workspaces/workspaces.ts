@@ -975,18 +975,52 @@ function nulFieldCount(output: string): number {
 	return output.split("\0").filter((field) => field.length > 0).length;
 }
 
-async function uncommittedFiles(ws: Workspace): Promise<number | null> {
-	const [status, flags] = await Promise.all([
+type WorktreeRemovalCheck = Omit<WorkspaceRemovalCheck, "reviewOpen">;
+
+async function indexEntries(ws: Workspace): Promise<string[] | null> {
+	const listed = await gitAsync(ws.worktreePath, ["ls-files", "--stage", "-v", "-z"], {
+		raw: true,
+	});
+	return listed.ok ? listed.out.split("\0").filter((entry) => entry.length > 0) : null;
+}
+
+async function uncommittedFiles(
+	ws: Workspace,
+	index: Promise<string[] | null>,
+): Promise<number | null> {
+	const [status, entries] = await Promise.all([
 		gitAsync(
 			ws.worktreePath,
 			["status", "--porcelain=v1", "-z", "--untracked-files=normal", "--no-renames"],
 			{ raw: true },
 		),
-		gitAsync(ws.worktreePath, ["ls-files", "-v", "-z"], { raw: true }),
+		index,
 	]);
-	if (!status.ok || !flags.ok) return null;
-	const hidesEdits = flags.out.split("\0").some((entry) => /^[a-zS]/.test(entry));
+	if (!status.ok || !entries) return null;
+	const hidesEdits = entries.some((entry) => /^[a-zS]/.test(entry));
 	return hidesEdits ? null : nulFieldCount(status.out);
+}
+
+async function movableCheckout(
+	ws: Workspace,
+	index: Promise<string[] | null>,
+): Promise<boolean | null> {
+	if (ws.kind === "external") return true;
+	const [modules, locked, entries] = await Promise.all([
+		gitAsync(ws.worktreePath, ["rev-parse", "--git-path", "modules"]),
+		gitAsync(ws.worktreePath, ["rev-parse", "--git-path", "locked"]),
+		index,
+	]);
+	if (!modules.ok || !locked.ok || !entries) return null;
+	if (statSync(resolve(ws.worktreePath, modules.out), { throwIfNoEntry: false })?.isDirectory()) {
+		return false;
+	}
+	if (existsSync(resolve(ws.worktreePath, locked.out))) return false;
+	return !entries.some(
+		(entry) =>
+			entry.split(" ", 2)[1] === "160000" &&
+			existsSync(join(ws.worktreePath, entry.slice(entry.indexOf("\t") + 1), ".git")),
+	);
 }
 
 async function unpushedCommits(ws: Workspace): Promise<number | null> {
@@ -1017,21 +1051,25 @@ async function unpushedCommits(ws: Workspace): Promise<number | null> {
 	return Number.isSafeInteger(parsed) ? parsed : null;
 }
 
-export async function checkWorkspaceRemoval(ids: string[]): Promise<WorkspaceRemovalCheck[]> {
+export async function checkWorkspaceRemoval(ids: string[]): Promise<WorktreeRemovalCheck[]> {
 	const byId = new Map(loadWorkspaces().map((workspace) => [workspace.id, workspace]));
-	const results: WorkspaceRemovalCheck[] = new Array(ids.length);
+	const results: WorktreeRemovalCheck[] = new Array(ids.length);
 	const queue = ids.map((id, index) => ({ id, index }));
 	await Promise.all(
 		Array.from({ length: Math.min(REMOVAL_CHECK_CONCURRENCY, queue.length) }, async () => {
 			for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
 				const ws = byId.get(next.id);
-				const [dirty, unpushed] = ws
-					? await Promise.all([
-							uncommittedFiles(ws).catch(() => null),
-							unpushedCommits(ws).catch(() => null),
-						])
-					: [null, null];
-				results[next.index] = { id: next.id, dirty, unpushed };
+				if (!ws) {
+					results[next.index] = { id: next.id, dirty: null, unpushed: null, movable: null };
+					continue;
+				}
+				const index = indexEntries(ws);
+				const [dirty, unpushed, movable] = await Promise.all([
+					uncommittedFiles(ws, index).catch(() => null),
+					unpushedCommits(ws).catch(() => null),
+					movableCheckout(ws, index).catch(() => null),
+				]);
+				results[next.index] = { id: next.id, dirty, unpushed, movable };
 			}
 		}),
 	);

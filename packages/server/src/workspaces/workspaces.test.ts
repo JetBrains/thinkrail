@@ -1264,10 +1264,14 @@ test("removal counts against the split push target only: unknown until it has th
 	git(repo, "remote", "add", "origin", fetchRemote);
 	git(ws.worktreePath, "push", "origin", ws.branch);
 	git(repo, "config", "remote.origin.pushurl", pushRemote);
-	expect(await checkWorkspaceRemoval([ws.id])).toEqual([{ id: ws.id, dirty: 0, unpushed: null }]);
+	expect(await checkWorkspaceRemoval([ws.id])).toEqual([
+		{ id: ws.id, dirty: 0, unpushed: null, movable: true },
+	]);
 
 	git(ws.worktreePath, "push", pushRemote, `HEAD~1:refs/heads/${ws.branch}`);
-	expect(await checkWorkspaceRemoval([ws.id])).toEqual([{ id: ws.id, dirty: 0, unpushed: 1 }]);
+	expect(await checkWorkspaceRemoval([ws.id])).toEqual([
+		{ id: ws.id, dirty: 0, unpushed: 1, movable: true },
+	]);
 });
 
 test.skipIf(process.platform === "win32").each([false, true])(

@@ -1125,8 +1125,14 @@ enabled/confirmed choice before entering analytics attribution.
   taken synchronously on entry, because the review write below flushes a coalesced stamp the client could
   never have seen, and a stamp on a settled row is never coalesced, so new work still reaches the first
   read), a session there is busy
-  (`hasBusySession`, `running`), a fresh review lookup is unreliable or open, or `checkWorkspaceRemoval`
-  reports any uncommitted file, unpushed commit, or unknown count (`unsafe`); it re-reads the record
+  (`hasBusySession`, `running`), a fresh review lookup is open (`changed`) or unreliable, or
+  `checkWorkspaceRemoval` reports any uncommitted file, unpushed commit, a checkout git cannot move, or an
+  unknown answer (`unsafe`). **`workspace.removalCheck { ids }`** (`checkSettledRemoval`) reports those
+  same facts, so the review never offers a row the removal will keep: `checkWorkspaceRemoval`'s, plus
+  `reviewOpen` from the same `reviewOpen(outcome)` the removal refuses on (`null` when `gh`/`glab` is
+  missing or signed out, or the lookup failed). It is read-only — it never records the review, since that
+  write flushes a coalesced stamp the client's `lastActiveAt` predates — and accepts the module's 60 s
+  cached answer, a few lookups at a time; the removal itself looks up fresh. The removal re-reads the record
   after the awaits, then moves the checkout aside intact with **`stageWorktreeRemoval`** (`git worktree move`,
   atomic and reversible) and takes the final activity decision *before* deleting anything. If the record
   was pinned or worked in, or a session turned busy, it moves the checkout back (nothing is rebuilt, so

@@ -20,20 +20,32 @@ import {
 import { getTransport } from "../transport";
 import { removeSettledWorkspaces } from "./workspaceActions";
 
-export type RemovalFlag = "checking" | "dirty" | "unpushed" | "unchecked";
+export type RemovalFlag =
+	| "checking"
+	| "dirty"
+	| "unpushed"
+	| "unchecked"
+	| "reviewUnchecked"
+	| "reviewOpen"
+	| "submodules";
 
 type Checks =
 	| { kind: "checking" }
 	| { kind: "failed" }
 	| { kind: "ready"; byId: Map<string, WorkspaceRemovalCheck> };
 
-/** Only a complete answer clears a row; a missing or `null` count is unsafe, never clean. */
+/** Only a complete answer clears a row; a missing or `null` answer is unsafe, never clean. */
 export function removalFlag(checks: Checks, id: string): RemovalFlag | null {
 	if (checks.kind === "checking") return "checking";
 	const check = checks.kind === "ready" ? checks.byId.get(id) : undefined;
-	if (!check || check.dirty === null || check.unpushed === null) return "unchecked";
+	if (!check || check.dirty === null || check.unpushed === null || check.movable === null) {
+		return "unchecked";
+	}
 	if (check.dirty > 0) return "dirty";
 	if (check.unpushed > 0) return "unpushed";
+	if (check.reviewOpen === null) return "reviewUnchecked";
+	if (check.reviewOpen) return "reviewOpen";
+	if (!check.movable) return "submodules";
 	return null;
 }
 
@@ -84,6 +96,9 @@ function SettledRemovalReview({ projectId }: { projectId: string | null }) {
 		dirty: t("panels.settledRemoval.dirty"),
 		unpushed: t("panels.settledRemoval.unpushed"),
 		unchecked: t("panels.settledRemoval.unchecked"),
+		reviewUnchecked: t("panels.settledRemoval.reviewUnchecked"),
+		reviewOpen: t("panels.settledRemoval.reviewOpen"),
+		submodules: t("panels.settledRemoval.submodules"),
 	};
 
 	return (
