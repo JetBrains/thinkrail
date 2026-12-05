@@ -14,7 +14,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import {
 	type ClaimedEntry,
 	claimAndTrashFile,
@@ -62,9 +62,42 @@ test("claimAndTrashFile trashes the claim, so a recreated path is never the obje
 	});
 	try {
 		await claimAndTrashFile(path, join(dir, ".claim"), join(dir, ".recovery"), validated(path));
-		expect(trashed).toEqual([join(dir, ".claim")]);
+		expect(trashed).toEqual([join(dir, ".claim", "notes.txt")]);
 		expect(readFileSync(path, "utf8")).toBe("recreated");
 		expect(readdirSync(dir)).toEqual(["notes.txt"]);
+	} finally {
+		setTrashImplementationForTests(undefined);
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("claimAndTrashFile hands the trash the entry under its own name and leaves no claim folder", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "trpi-claim-"));
+	writeFileSync(join(dir, "quarterly report.md"), "report");
+	mkdirSync(join(dir, "assets.d"));
+	symlinkSync("quarterly report.md", join(dir, "report link.md"));
+	const trashed: string[] = [];
+	setTrashImplementationForTests(async (input) => {
+		trashed.push(String(input));
+		rmSync(String(input), { recursive: true });
+	});
+	try {
+		for (const name of ["report link.md", "quarterly report.md", "assets.d"]) {
+			const path = join(dir, name);
+			const claimed = await claimAndTrashFile(
+				path,
+				join(dir, `.claim-${name}`),
+				join(dir, ".recovery"),
+				validated(path),
+			);
+			expect(claimed).toBe(join(dir, `.claim-${name}`, name));
+		}
+		expect(trashed.map((path) => basename(path))).toEqual([
+			"report link.md",
+			"quarterly report.md",
+			"assets.d",
+		]);
+		expect(readdirSync(dir)).toEqual([]);
 	} finally {
 		setTrashImplementationForTests(undefined);
 		rmSync(dir, { recursive: true, force: true });
@@ -120,13 +153,14 @@ test("claimAndTrashFile preserves the claim when a concurrent recreation wins", 
 			recovery,
 			validated(path),
 		).catch((error: unknown) => error);
-		expect((failure as Error).message).toContain(recovery);
-		expect(existsSync(recovery)).toBe(true);
+		expect((failure as Error).message).toContain(join(recovery, name));
+		expect(existsSync(join(recovery, name))).toBe(true);
 		expect(existsSync(join(dir, ".claim"))).toBe(false);
 	}
 	setTrashImplementationForTests(undefined);
 	expect(readFileSync(join(dir, "file.txt"), "utf8")).toBe("recreated");
-	expect(readFileSync(join(dir, ".recovery-file.txt"), "utf8")).toBe("claimed");
+	expect(readFileSync(join(dir, ".recovery-file.txt", "file.txt"), "utf8")).toBe("claimed");
+	expect(readdirSync(join(dir, ".recovery-folder"))).toEqual(["folder"]);
 	expect(readdirSync(join(dir, "folder"))).toEqual(["new.txt"]);
 	rmSync(dir, { recursive: true, force: true });
 });

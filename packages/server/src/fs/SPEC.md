@@ -73,10 +73,11 @@ classification every content read in the host shares. Agent and review writes ar
   leaves the partial copy in place and throws — this module never hard-deletes, not even its own output.
   It answers the copy's worktree-relative path plus every path it wrote, for the host's invalidation.
   **`deleteWorktreeEntry(workspaceId, path)`** moves a file, folder or symlink to the OS trash through
-  `trash.claimAndTrashFile` — the same claim-then-trash path `changes` uses: renamed to a hidden
-  `.thinkrail-delete-<uuid>` sibling (`DELETE_CLAIM_PREFIX`, from `@thinkrail/shared/paths`) before the awaited trash move, so a path the agent recreates
-  meanwhile is never the object trashed, and restored (or preserved as `.thinkrail-recovery-<uuid>`) when
-  the trash fails. The leaf is not followed, so deleting a symlink removes the link, never its target;
+  `trash.claimAndTrashFile` — the same claim-then-trash path `changes` uses: moved, under its own
+  name, into a fresh hidden `.thinkrail-delete-<uuid>` sibling folder (`DELETE_CLAIM_PREFIX`, from
+  `@thinkrail/shared/paths`) before the awaited trash move, so a path the agent recreates meanwhile is
+  never the object trashed while the OS trash still shows the original name and extension, and restored
+  (or preserved inside `.thinkrail-recovery-<uuid>`) when the trash fails. The leaf is not followed, so deleting a symlink removes the link, never its target;
   `.git`, escapes and the worktree root are refused. It reports whether the entry was a folder, whose
   unlisted contents the host's invalidation must treat as unknown.
   **`renameWorktreeEntry(workspaceId, path, name)`** renames an entry in its folder (no `/`, `\`, NUL,

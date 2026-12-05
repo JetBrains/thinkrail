@@ -148,11 +148,10 @@ function writeAtomic(abs: string, state: FileState): void {
 }
 
 async function trashWorktreeFile(abs: string, parent: string): Promise<string> {
-	const claimed = join(dirname(abs), `.thinkrail-revert-${receiptId()}`);
+	const folder = join(dirname(abs), `.thinkrail-revert-${receiptId()}`);
 	const recovery = join(dirname(abs), `.thinkrail-recovery-${receiptId()}`);
 	const { dev, ino } = lstatSync(abs, { bigint: true });
-	await claimAndTrashFile(abs, claimed, recovery, { parent, dev, ino });
-	return claimed;
+	return claimAndTrashFile(abs, folder, recovery, { parent, dev, ino });
 }
 
 function record(change: {
