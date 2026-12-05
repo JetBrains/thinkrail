@@ -192,6 +192,10 @@ concepts stay Polish.
 | tool; tool call | «narzędzie»; «wywołanie narzędzia» |
 | token; context window; cache | «token» (declined); «okno kontekstu»; «pamięć podręczna» in prose, «cache» in a chip or column header |
 | trace; timeline; wave | «ślad»; «oś czasu»; «fala» |
+| cache miss; cache read / write | «chybienie cache»; «odczyt z cache» / «zapis do cache» — «cache» stays Latin in a chip, a column header and a compound, and «pamięć podręczna» is for prose |
+| confidence interval; bootstrap | «przedział» («95-procentowy przedział Wilsona», «przedział bootstrapowy»), never «interwał»; «bootstrap» stays Latin |
+| transcript | «transkrypcja» (declined: «transkrypcji», «transkrypcją»), never «transkrypt» |
+| diff (plural) | «diffy» («diffów» in the genitive), never «diffe» |
 | cost, spend; usage | «koszt»; «użycie» |
 | finding (review); hotspot; verdict | «uwaga» («Uwagi ({{count}})»); «gorący punkt»; «werdykt» |
 | latency; retries; error rate | «opóźnienie»; «ponowienia»; «odsetek błędów» |
