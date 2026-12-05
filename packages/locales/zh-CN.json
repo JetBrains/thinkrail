@@ -1294,6 +1294,8 @@
 	"panels.settledRemoval.reviewShelf_other": "查看 {{count}} 个",
 	"panels.settledRemoval.title": "移除长期停留的工作区",
 	"panels.settledRemoval.unchecked": "无法检查 · 保留",
+	"panels.settledRemoval.unconfirmed_one": "无法确认 {{count}} 个工作区是否已移除。请查看「已停留」架。",
+	"panels.settledRemoval.unconfirmed_other": "无法确认 {{count}} 个工作区是否已移除。请查看「已停留」架。",
 	"panels.settledRemoval.unpushed": "有未推送的提交 · 保留",
 	"panels.ship.askFailed": "无法询问 agent",
 	"panels.ship.confirmDelete.confirm": "删除远程分支",

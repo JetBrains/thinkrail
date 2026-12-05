@@ -176,7 +176,8 @@ treatment.
   an upgrade empties most of a long rail at once with no explanation. Nothing about settling touches
   disk: the shelf is a list state. **Long-settled removal is opt-in and always reviewed** (#1264): with
   `settledRemovalDays` set, `selectSettledRemovalCandidates` names rows settled that long;
-  `settledRemovalNotice` raises a warning toast when a candidate it has never announced appears (host-qualified
+  `settledRemovalNotice` (its `useSettledRemovalNotice` runs in the shell, so a hidden Projects side still
+  hears it) raises a warning toast when a candidate it has never announced appears (host-qualified
   localStorage keeps the union of announced ids, so rows hydrating in a different order never re-announce) with **Review**, and the shelf header shows *Review N* while any remain (a pointer duplicate under
   `treeRowControlProps`). The keyboard reaches the same review from the Settled header's context menu
   (right click, Shift+F10 or the Context Menu key, as on the other tree rows; its one item, *Review N to
@@ -184,9 +185,17 @@ treatment.
   back to the header, so closing the review returns there) and from the ⌘K palette's *Review settled
   workspaces to remove* for the active workspace's project. Delete on the header opens nothing: on the
   tree's other rows it deletes the focused row.
-  `SettledRemovalDialog` snapshots the candidates, asks `workspace.removalCheck`, keeps every row with
-  uncommitted changes, unpushed commits, or an unknown answer (shown, not selectable), lets the user untick
-  the rest, and sends one `workspace.removeSettled` per row; the host rechecks each. Nothing is removed
+  `SettledRemovalDialog` is mounted once by the shell, not by the tree: the workbench unmounts
+  `ProjectTree` while the Projects side is hidden or another tool holds its group, and the palette command
+  and the notice's **Review** must still open it then. It snapshots the candidates, asks
+  `workspace.removalCheck`, keeps every row with uncommitted changes, unpushed commits, or an unknown
+  answer (shown, not selectable), lets the user untick the rest, and sends one `workspace.removeSettled`
+  per row with the `SETTLED_REMOVAL_TIMEOUT_MS` wait (the host SPEC derives it); the host rechecks each.
+  The toasts count what the host answered: *Removed N*, and *Kept N* for a refusal or an error reply. A
+  request that timed out was not answered and the host may still finish it, so it is never counted as kept:
+  an info toast says the removal could not be confirmed and points to the Settled shelf, which the host's
+  `workspace.removed` push keeps current either way. A dropped socket is not a separate case: the
+  transport resends the request on reconnect, so it ends in an answer or that timeout. Nothing is removed
   without that confirmation, because removal deletes chats and untracked files. A free-form bulk *Remove
   all settled* still waits on #688's crash-safe teardown. Why this
   shape (recorded once): an explicit-archive-only rail left

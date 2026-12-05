@@ -1519,6 +1519,8 @@
 	"panels.settledRemoval.reviewShelf_other": "Review {{count}}",
 	"panels.settledRemoval.title": "Remove long-settled workspaces",
 	"panels.settledRemoval.unchecked": "Couldn't check · kept",
+	"panels.settledRemoval.unconfirmed_one": "Couldn't confirm the removal of {{count}} workspace. Check the Settled shelf.",
+	"panels.settledRemoval.unconfirmed_other": "Couldn't confirm the removal of {{count}} workspaces. Check the Settled shelf.",
 	"panels.settledRemoval.unpushed": "Unpushed commits · kept",
 	"panels.ship.askFailed": "Couldn't ask the agent",
 	"panels.ship.confirmDelete.confirm": "Delete remote branch",

@@ -26,7 +26,6 @@ import {
 	gitAsync,
 	headBranchAt,
 	headShaAt,
-	isSafeRef,
 	originUrls,
 	remoteTrackingRef,
 	resolveDefaultBranch,
@@ -988,21 +987,7 @@ async function unpushedCommits(ws: Workspace): Promise<number | null> {
 		const target = await countPushTargetDivergence(ws.worktreePath, ws.branch, origin.push).catch(
 			() => null,
 		);
-		if (!target) return null;
-		if (!target.published) {
-			if (!isSafeRef(ws.baseBranch)) return null;
-			const counted = await gitAsync(ws.worktreePath, [
-				"rev-list",
-				"--count",
-				"--end-of-options",
-				`${ws.baseBranch}..HEAD`,
-				"--",
-			]);
-			if (!counted.ok) return null;
-			const parsed = Number.parseInt(counted.out, 10);
-			return Number.isSafeInteger(parsed) ? parsed : null;
-		}
-		return target.ahead ?? null;
+		return target?.published ? (target.ahead ?? null) : null;
 	}
 	const divergence = await countPushDivergence(ws.worktreePath, ws.branch);
 	if (divergence) return divergence.ahead;

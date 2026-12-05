@@ -102,8 +102,6 @@ import { ExistingWorktreeDialog } from "./ExistingWorktreeDialog";
 import { NewWorkspaceDialog } from "./NewWorkspaceDialog";
 import { RemoveWorkspaceDialog } from "./RemoveWorkspaceDialog";
 import { SectionHeader } from "./SectionHeader";
-import { SettledRemovalDialog } from "./SettledRemovalDialog";
-import { announceSettledRemovals, SETTLED_REMOVAL_NOTICE_QUIET_MS } from "./settledRemovalNotice";
 import {
 	announceSettledShelf,
 	SETTLED_NOTICE_QUIET_MS,
@@ -276,12 +274,6 @@ export function ProjectTree({
 		{ ...partitionState, settledRemovalDays, protocolVersion },
 		now,
 	);
-	const removalKey = removalCandidates.map((row) => row.workspace.id).join(",");
-	useEffect(() => {
-		if (removalKey === "") return;
-		const timer = setTimeout(announceSettledRemovals, SETTLED_REMOVAL_NOTICE_QUIET_MS);
-		return () => clearTimeout(timer);
-	}, [removalKey]);
 
 	const connectionGeneration = useAppStore((s) => s.connectionGeneration);
 	const [listFailures, setListFailures] = useState<Readonly<Record<string, string>>>({});
@@ -635,7 +627,6 @@ export function ProjectTree({
 			) : null}
 
 			{dialogs}
-			<SettledRemovalDialog />
 		</nav>
 	);
 }

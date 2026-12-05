@@ -1959,6 +1959,12 @@ export type SettledRemovalResult =
 	| { removed: true }
 	| { removed: false; reason: SettledRemovalRefusal };
 
+/** The host's deadline for one slow git step, such as moving or deleting a worktree. */
+export const SLOW_GIT_TIMEOUT_MS = 5 * 60_000;
+
+/** The client's wait for one `workspace.removeSettled`: its checks plus up to three slow git steps. */
+export const SETTLED_REMOVAL_TIMEOUT_MS = 4 * SLOW_GIT_TIMEOUT_MS;
+
 export const SYSTEM_LOCALE_PREFERENCE = "system";
 
 export function isLocalePreference(value: unknown): value is string {

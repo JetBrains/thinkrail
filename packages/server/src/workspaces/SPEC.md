@@ -305,8 +305,12 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   skip-worktree, since those hide tracked edits from both status and `worktree remove`), and commits not on the push target — `null`
   unless HEAD is attached to the recorded branch (detached commits would be unreachable once the worktree
   and its reflog go) —
-  `countPushDivergence`, else commits on no remote-tracking ref, `0` only when no remote is configured; any git
-  failure or unknown id is `null`, which callers treat as unsafe, never clean), and
+  `countPushDivergence`, else commits on no remote-tracking ref, `0` only when no remote is configured; for
+  an origin whose push URL differs from its fetch URL, `countPushTargetDivergence` against the push target
+  alone, `null` while that target lacks the branch or its tip is unavailable (a fetch-side ref or the local
+  base's ancestry never clears a commit: a base cut from an unpushed local `main` contains the same
+  unpublished commits as the branch); any git failure or unknown id is `null`, which callers treat as
+  unsafe, never clean), and
   **`stageWorktreeRemoval(ws)`** (`git worktree move` to a sibling path, returning `restore()` — move back,
   checkout intact — and `discard()` — plain `git worktree remove`, so nothing is forced and there is no `rm`
   fallback; `discard` is `false` when git refuses a dirty checkout. `null` for Default, a record pointing at

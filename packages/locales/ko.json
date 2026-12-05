@@ -1233,6 +1233,7 @@
 	"panels.settledRemoval.reviewShelf_other": "{{count}}개 검토",
 	"panels.settledRemoval.title": "오래 정리된 작업 공간 제거",
 	"panels.settledRemoval.unchecked": "확인할 수 없음 · 유지",
+	"panels.settledRemoval.unconfirmed_other": "작업 공간 {{count}}개의 제거 여부를 확인하지 못했습니다. 정리됨 목록을 확인하세요.",
 	"panels.settledRemoval.unpushed": "푸시하지 않은 커밋 · 유지",
 	"panels.ship.askFailed": "에이전트에게 요청할 수 없습니다",
 	"panels.ship.confirmDelete.confirm": "원격 브랜치 삭제",

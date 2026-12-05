@@ -518,7 +518,10 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   (v144) adds **`workspace.removalCheck { ids }`** → `WorkspaceRemovalCheck[]` (uncommitted files and
   unpushed commits per row, `null` when git could not answer) and **`workspace.removeSettled { id,
   lastActiveAt? }`** → `SettledRemovalResult` (`{ removed: true }` or `{ removed: false, reason:
-  "changed" | "running" | "unsafe" }`), the host-rechecked removal behind the long-settled review),
+  "changed" | "running" | "unsafe" }`), the host-rechecked removal behind the long-settled review, with
+  **`SLOW_GIT_TIMEOUT_MS`** (the host's deadline for one slow git step, which `server/git` re-exports) and
+  **`SETTLED_REMOVAL_TIMEOUT_MS`** (the client's wait for one `removeSettled`, derived from it — the host
+  SPEC owns the count)),
   **`OpenBranchReview`** (the review reference for the active branch: PR vs MR + number, plus an optional
   **`state`** — `"open" | "merged" | "closed"`, absent on a pre-v78 host and read as open — and
   **`changedAt`**, the ms time the provider merged or closed it; v88 adds lookup-only **`details`** for an

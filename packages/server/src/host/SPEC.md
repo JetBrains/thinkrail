@@ -1122,8 +1122,11 @@ enabled/confirmed choice before entering analytics attribution.
   the move; a refused input stamps no activity, so it cannot by itself cancel the removal the user
   confirmed, and nothing accepted is torn down with the checkout. A restore lifts it; a restore git
   refuses leaves it up (the checkout is not at its path) until the row is removed or the host restarts.
-  One row per request so a long review
-  never outlives the client's request timeout. Known limit: an external git process that detaches HEAD
+  One row per request, and the client waits **`SETTLED_REMOVAL_TIMEOUT_MS`** (contracts) for each: four
+  times `SLOW_GIT_TIMEOUT_MS`, three for the awaited worktree steps (the staging move, the delete, and a
+  move back after a refusal) and one for the checks before them (each of their git steps stops at the 55 s
+  network deadline, the review lookup's at 8 s). The default 60 s wait read a removal the host went on to
+  finish as refused. Known limit: an external git process that detaches HEAD
   and commits between the final check and git's removal of a clean worktree is not caught (closing it would
   mean holding `HEAD.lock`, which a crash would leave behind). A stop between the two leaves a record without a worktree,
   never a deleted record with work on disk. Starting `pr.open` itself stamps activity before its first

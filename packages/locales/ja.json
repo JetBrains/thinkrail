@@ -1158,6 +1158,7 @@
 	"panels.settledRemoval.reviewShelf_other": "{{count}} 件を確認",
 	"panels.settledRemoval.title": "長期間整理済みのワークスペースを削除",
 	"panels.settledRemoval.unchecked": "確認できません · 保持",
+	"panels.settledRemoval.unconfirmed_other": "{{count}} 件のワークスペースを削除できたか確認できませんでした。「整理済み」シェルフを確認してください。",
 	"panels.settledRemoval.unpushed": "未プッシュのコミット · 保持",
 	"panels.ship.askFailed": "エージェントに依頼できませんでした",
 	"panels.ship.confirmDelete.confirm": "リモートブランチを削除",

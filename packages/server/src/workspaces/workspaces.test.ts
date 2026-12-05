@@ -1252,7 +1252,7 @@ test("a staged removal fences the workspace's input until a restore or the recor
 	expect(fenced()).toBeNull();
 });
 
-test("removal counts commits the split push target lacks even when the fetch remote has them", async () => {
+test("removal counts against the split push target only: unknown until it has the branch, then what it lacks", async () => {
 	const ws = await createWorkspace("p1");
 	writeFileSync(join(ws.worktreePath, "work.txt"), "work\n");
 	git(ws.worktreePath, "add", "-A");
@@ -1264,26 +1264,10 @@ test("removal counts commits the split push target lacks even when the fetch rem
 	git(repo, "remote", "add", "origin", fetchRemote);
 	git(ws.worktreePath, "push", "origin", ws.branch);
 	git(repo, "config", "remote.origin.pushurl", pushRemote);
-	const [check] = await checkWorkspaceRemoval([ws.id]);
-	expect(check?.unpushed).toBe(1);
-});
+	expect(await checkWorkspaceRemoval([ws.id])).toEqual([{ id: ws.id, dirty: 0, unpushed: null }]);
 
-test("removal fails closed when a split push target lacks the branch and the base no longer resolves", async () => {
-	git(repo, "branch", "feature/base");
-	const ws = await createWorkspace("p1", undefined, "feature/base");
-	writeFileSync(join(ws.worktreePath, "work.txt"), "work\n");
-	git(ws.worktreePath, "add", "-A");
-	git(ws.worktreePath, "commit", "-m", "work");
-	const fetchRemote = join(dataDir, "fetch.git");
-	const pushRemote = join(dataDir, "push.git");
-	git(dataDir, "init", "--bare", fetchRemote);
-	git(dataDir, "init", "--bare", pushRemote);
-	git(repo, "remote", "add", "origin", fetchRemote);
-	git(ws.worktreePath, "push", "origin", ws.branch);
-	git(repo, "config", "remote.origin.pushurl", pushRemote);
-	git(repo, "branch", "-D", "feature/base");
-	const [check] = await checkWorkspaceRemoval([ws.id]);
-	expect(check?.unpushed).toBeNull();
+	git(ws.worktreePath, "push", pushRemote, `HEAD~1:refs/heads/${ws.branch}`);
+	expect(await checkWorkspaceRemoval([ws.id])).toEqual([{ id: ws.id, dirty: 0, unpushed: 1 }]);
 });
 
 test.skipIf(process.platform === "win32").each([false, true])(

@@ -1802,6 +1802,39 @@ test.each([true, false])(
 	},
 );
 
+test("removeSettled keeps a branch whose commits only the local base has when the push target lacks it", async () => {
+	const fetchRemote = join(dataDir, "fetch.git");
+	const pushRemote = join(dataDir, "push.git");
+	git(dataDir, "init", "--bare", "-q", fetchRemote);
+	git(dataDir, "init", "--bare", "-q", pushRemote);
+	git(repo, "remote", "add", "origin", fetchRemote);
+	git(repo, "push", "-q", "origin", "main");
+	git(repo, "config", "remote.origin.pushurl", pushRemote);
+	writeFileSync(join(repo, "unpublished.txt"), "local\n");
+	git(repo, "add", "-A");
+	git(repo, "commit", "-qm", "unpublished");
+	const ws = (await handleRequest(
+		"workspace.create",
+		{ projectId: "p1", name: "From local main" },
+		CTX,
+	)) as Workspace;
+	expect(ws.baseBranch).toBe("main");
+	expect(gitText(ws.worktreePath, "rev-list", "--count", "HEAD", "--not", "--remotes")).toBe("1");
+
+	expect(await handleRequest("workspace.removalCheck", { ids: [ws.id] }, CTX)).toEqual([
+		{ id: ws.id, dirty: 0, unpushed: null },
+	]);
+	expect(
+		await handleRequest("workspace.removeSettled", { id: ws.id, lastActiveAt: Date.now() }, CTX),
+	).toEqual({ removed: false, reason: "unsafe" });
+	expect(existsSync(ws.worktreePath)).toBe(true);
+
+	git(ws.worktreePath, "push", "-q", pushRemote, `HEAD:refs/heads/${ws.branch}`);
+	expect(await handleRequest("workspace.removalCheck", { ids: [ws.id] }, CTX)).toEqual([
+		{ id: ws.id, dirty: 0, unpushed: 0 },
+	]);
+});
+
 test("removeSettled keeps a worktree with edits hidden by index flags", async () => {
 	const ws = (await handleRequest(
 		"workspace.create",

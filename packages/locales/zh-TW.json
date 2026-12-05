@@ -1200,6 +1200,8 @@
 	"panels.settledRemoval.reviewShelf_other": "檢視 {{count}} 個",
 	"panels.settledRemoval.title": "移除長期擱置的工作區",
 	"panels.settledRemoval.unchecked": "無法檢查 · 保留",
+	"panels.settledRemoval.unconfirmed_one": "無法確認 {{count}} 個工作區是否已移除。請查看「已擱置」區。",
+	"panels.settledRemoval.unconfirmed_other": "無法確認 {{count}} 個工作區是否已移除。請查看「已擱置」區。",
 	"panels.settledRemoval.unpushed": "有未推送的提交 · 保留",
 	"panels.ship.askFailed": "無法向代理程式提出要求",
 	"panels.ship.confirmDelete.confirm": "刪除遠端分支",

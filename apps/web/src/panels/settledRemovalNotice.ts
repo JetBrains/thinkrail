@@ -1,4 +1,6 @@
 import { t } from "@thinkrail/locales/react";
+import { useEffect } from "react";
+import { useNow } from "../components/useNow";
 import { STORAGE_PREFIX } from "../constants/branding";
 import { selectSettledRemovalCandidates, useAppStore } from "../store";
 import { getTransport } from "../transport";
@@ -41,4 +43,18 @@ export function announceSettledRemovals(): void {
 			onClick: () => useAppStore.getState().setSettledRemovalReview({ projectId: null }),
 		},
 	});
+}
+
+export function useSettledRemovalNotice(): void {
+	const now = useNow();
+	const key = useAppStore((state) =>
+		selectSettledRemovalCandidates(state, now)
+			.map((row) => row.workspace.id)
+			.join(","),
+	);
+	useEffect(() => {
+		if (key === "") return;
+		const timer = setTimeout(announceSettledRemovals, SETTLED_REMOVAL_NOTICE_QUIET_MS);
+		return () => clearTimeout(timer);
+	}, [key]);
 }

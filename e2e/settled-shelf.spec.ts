@@ -11,6 +11,7 @@ import {
 	createWorkspaceViaDialog,
 	openFixtureProject,
 	openSettingsSection,
+	pressPlatformShortcut,
 	worktreeRows,
 } from "./fixtures/app";
 import { E2E_DATA_DIR } from "./fixtures/paths";
@@ -290,5 +291,21 @@ test("long-settled workspaces are suggested for removal, reviewed, and only clea
 	await page.keyboard.press("Escape");
 	await expect(dialog).toBeHidden();
 	await expect(toggle).toBeFocused();
+
+	await pressPlatformShortcut(page, "b");
+	await expect(page.getByTestId("left-layout-rail")).toBeVisible();
+	await expect(shelf).toHaveCount(0);
+	await pressPlatformShortcut(page, "k");
+	const palette = page.getByTestId("search-palette");
+	await expect(palette).toBeVisible();
+	await page.getByTestId("search-input").fill("Review settled workspaces to remove");
+	await palette.locator('[data-item-id="command:workspace.reviewSettledRemoval"]').click();
+	await expect(dialog).toBeVisible();
+	await expect(rows).toHaveCount(1);
+	await page.keyboard.press("Escape");
+	await expect(dialog).toBeHidden();
+	await pressPlatformShortcut(page, "b");
+	await expect(shelf).toBeVisible();
+	await expect(dialog).toBeHidden();
 	await setSettledRemovalDays(baseURL, null);
 });
