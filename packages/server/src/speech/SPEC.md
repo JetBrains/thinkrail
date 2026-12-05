@@ -103,7 +103,10 @@ never quarantined. Where MDM or Defender blocks them anyway, the engine reports 
     per-launch `--api-key`, so a browser page can't use the loopback port (WebSockets skip CORS). The
     key is on the command line, so it doesn't hide the port from a local process that can read `ps`;
     that process already runs as a user on the host;
-  - `--no-ui --asr-model <gguf>`.
+  - `--no-ui --asr-model <file>` with `cwd` set to the model's directory. `nemo-speech.exe` receives
+    narrow ANSI `argv` on Windows and decodes it as UTF-8 inside `gguf_init_from_file`, so passing the
+    full path breaks under non-ASCII user profiles; running in the model directory lets Windows pass the
+    directory via UTF-16 while `--asr-model` carries only the ASCII manifest filename.
   - It is ready once `GET /v1/models` answers with the key, within 120 s, which covers model load. An
     exit or timeout first becomes `engine: failed` / `SPEECH_ENGINE_FAILED`, with the last 500 bytes of
     stderr logged. The next dictation retries.

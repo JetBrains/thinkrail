@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { CodedError } from "@thinkrail/shared/codedError";
 import { findFreePort } from "@thinkrail/shared/freePort";
 import { logger } from "../log";
@@ -50,6 +50,32 @@ async function waitReady(
 	throw engineFailed(`the speech engine did not become ready: ${child.stderrTail().slice(-500)}`);
 }
 
+/** Runs from the model directory with a relative file name so Windows ANSI argv avoids non-ASCII paths. */
+export function engineLaunch(
+	inputs: Pick<EngineInputs, "bin" | "modelPath">,
+	port: number,
+	apiKey: string,
+): { argv: string[]; cwd: string } {
+	const modelPath = resolve(inputs.modelPath);
+	const bin = /[\\/]/.test(inputs.bin) ? resolve(inputs.bin) : inputs.bin;
+	return {
+		argv: [
+			bin,
+			"serve",
+			"--host",
+			HOST,
+			"--port",
+			String(port),
+			"--api-key",
+			apiKey,
+			"--no-ui",
+			"--asr-model",
+			basename(modelPath),
+		],
+		cwd: dirname(modelPath),
+	};
+}
+
 class EngineRun {
 	readonly controller = new AbortController();
 	child: Supervised | null = null;
@@ -70,22 +96,8 @@ class EngineRun {
 		const port = await findFreePort(0, HOST, 0);
 		if (signal.aborted) throw engineFailed("the speech engine start was cancelled");
 		const apiKey = randomUUID();
-		const child = spawnSupervised(
-			[
-				inputs.bin,
-				"serve",
-				"--host",
-				HOST,
-				"--port",
-				String(port),
-				"--api-key",
-				apiKey,
-				"--no-ui",
-				"--asr-model",
-				inputs.modelPath,
-			],
-			{ exitWithParent: true },
-		);
+		const launch = engineLaunch(inputs, port, apiKey);
+		const child = spawnSupervised(launch.argv, { cwd: launch.cwd, exitWithParent: true });
 		this.child = child;
 		recordWindowsEngine(child.pid);
 		try {
