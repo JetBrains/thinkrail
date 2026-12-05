@@ -13,12 +13,15 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import {
+	AMBIENT_PI_CREDENTIAL_ENV_NAMES,
+	stripAmbientPiCredentials,
+} from "@thinkrail/shared/ambientCredentials";
+import {
 	assertCentralPlaywrightRunner,
 	CENTRAL_PLAYWRIGHT_RUNNER_AUTH_ENV,
 	createAgentRunPlan,
 	WEB_BUILD_READY_ENV,
 } from "./agentRunPlan";
-import { AMBIENT_PI_CREDENTIAL_ENV_NAMES, stripAmbientPiCredentials } from "./ambientCredentials";
 import {
 	CENTRAL_STUB_READ_ONLY_ENV,
 	DEFAULT_E2E_MODEL,

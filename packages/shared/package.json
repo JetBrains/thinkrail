@@ -17,7 +17,8 @@
 		"./stripAnsi": "./src/stripAnsi.ts",
 		"./removeTree": "./src/removeTree.ts",
 		"./spawn": "./src/spawn.ts",
-		"./toolHomes": "./src/toolHomes.ts"
+		"./toolHomes": "./src/toolHomes.ts",
+		"./ambientCredentials": "./src/ambientCredentials.ts"
 	},
 	"scripts": {
 		"typecheck": "tsc --noEmit",
