@@ -2410,12 +2410,18 @@ ever flagged). The session remains live across attempt-level `agent_end` events.
 is a **single footer** (`StreamIndicator`: the shared `RunningIcon` brand badge, decorative here, + a phase
 label from the pure `streamStatus` deriver — `working` → `thinking` → `running-tool` → `writing`, plus `compacting` while the transcript's
 trailing turn is a running compaction) — not a per-turn cursor — so it can't
-duplicate and it fills the post-send gap. Next to the label it carries a live elapsed counter
-(`Elapsed 1m 23s`, ticking every second from the live round's opener timestamp — the send time —
-so the initial wait, thinking, streaming and tool calls all count and a tool switch never resets
-it; `aria-hidden`, so the ticking never re-announces the live region). The counter is per chat
-because each transcript derives its own round start, and it vanishes with the footer when the
-run settles, is cancelled or fails. Outside the streaming window (a manual compact, or the
+duplicate and it fills the post-send gap. Next to the label it carries the round's live time as
+bare `· 1m 23s` — the running form of the divider's “Done in 1m 23s”, so it uses the same parts: the
+nearest round opener (`liveRoundStartMs` shares `turnDivider`'s opener lookup, and an opener with no
+timestamp shows no time rather than an older round's), the same client clock (the optimistic send
+time to the closer's `endedAt`), and `formatElapsed`, so the last value runs into the divider's
+without a jump. Thinking, streaming, tool calls and retries all count, and only a new opener (a
+steer or the next queued prompt) restarts it, as it starts a new divider round. It shows from the
+first rounded second, ticks exactly when that second changes (not on a free-running interval,
+which skips or repeats a second), uses `tabular-nums` so the line doesn't jitter, and is
+`aria-hidden`, so the ticking never re-announces the live region; it needs no string of its own.
+The counter is per chat because each transcript derives its own round start, and it vanishes with
+the footer when the run settles, is cancelled or fails. Outside the streaming window (a manual compact, or the
 pre-prompt compaction pi runs inside `prompt()` before `agent_start`) the footer is absent by design —
 the running `CompactionNotice` row itself carries the spinner, so the beat is never dead air. The trailing Activity fold's live ticker is a *status* line (spinner,
 like a running card header), not a second loader. `data-testid="stream-indicator"` + `data-phase` make

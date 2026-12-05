@@ -1,8 +1,16 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { currentTranslator } from "@thinkrail/locales/react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { phaseLabel, StreamIndicator, StreamStatusSlot, streamStatus } from "./StreamIndicator";
+import { formatElapsed } from "./SessionStatsBar";
+import {
+	elapsedText,
+	nextElapsedTickMs,
+	phaseLabel,
+	StreamIndicator,
+	StreamStatusSlot,
+	streamStatus,
+} from "./StreamIndicator";
 import type { ChatTurn } from "./types";
 
 type Block =
@@ -113,9 +121,8 @@ test("phaseLabel names every phase (and falls back to a generic tool label)", ()
 	expect(phaseLabel(t, { phase: "compacting" })).toBe("Compacting context…");
 });
 
-test("the indicator shows a live elapsed counter from the round start", () => {
-	const realNow = Date.now;
-	Date.now = () => 83_000;
+test("the indicator shows the round's time as bare localized text, hidden from assistive tech", () => {
+	const now = spyOn(Date, "now").mockReturnValue(83_000);
 	try {
 		const html = renderToStaticMarkup(
 			createElement(StreamIndicator, {
@@ -123,14 +130,15 @@ test("the indicator shows a live elapsed counter from the round start", () => {
 			}),
 		);
 		expect(html).toContain("Running read…");
-		expect(html).toContain('data-testid="stream-elapsed"');
-		expect(html).toContain("Elapsed 1m 23s");
+		expect(html).toMatch(
+			/data-testid="stream-elapsed" aria-hidden="true"[^>]*tabular-nums[^>]*><span>·<\/span><span>1m 23s<\/span>/,
+		);
 	} finally {
-		Date.now = realNow;
+		now.mockRestore();
 	}
 });
 
-test("no round start means no elapsed counter (the phase label still renders)", () => {
+test("no round start means no time (the phase label still renders)", () => {
 	const html = renderToStaticMarkup(
 		createElement(StreamIndicator, { status: { phase: "working" } }),
 	);
@@ -138,16 +146,30 @@ test("no round start means no elapsed counter (the phase label still renders)", 
 	expect(html).not.toContain('data-testid="stream-elapsed"');
 });
 
-test("the ticking counter is hidden from assistive tech so the live region stays quiet", () => {
-	const realNow = Date.now;
-	Date.now = () => 5_000;
-	try {
-		const html = renderToStaticMarkup(
-			createElement(StreamIndicator, { status: { phase: "thinking", startedAt: 0 } }),
-		);
-		expect(html).toContain('data-testid="stream-elapsed" aria-hidden="true"');
-		expect(html).toContain("Elapsed 5s");
-	} finally {
-		Date.now = realNow;
+test("the time reads like the round's divider and appears from the first rounded second", () => {
+	const t = currentTranslator();
+	expect(elapsedText(t, null, 10_000)).toBeNull();
+	expect(elapsedText(t, 10_000, 10_000)).toBeNull();
+	expect(elapsedText(t, 10_000, 10_499)).toBeNull();
+	expect(elapsedText(t, 10_000, 10_500)).toBe("1s");
+	expect(elapsedText(t, 10_000, 9_000)).toBeNull();
+	expect(elapsedText(t, 0, 83_000)).toBe(formatElapsed(t, 83_000));
+	expect(elapsedText(t, 0, 3_725_000)).toBe("62m 5s");
+});
+
+test("each tick lands when the rounded second changes, so no second is skipped or shown twice", () => {
+	expect(nextElapsedTickMs(0, 0)).toBe(500);
+	expect(nextElapsedTickMs(0, 499)).toBe(1);
+	expect(nextElapsedTickMs(0, 500)).toBe(1_000);
+	expect(nextElapsedTickMs(0, 1_200)).toBe(300);
+	expect(nextElapsedTickMs(5_000, 3_000)).toBe(500);
+	const t = currentTranslator();
+	let now = 0;
+	const shown: string[] = [];
+	for (let tick = 0; tick < 5; tick += 1) {
+		now += nextElapsedTickMs(0, now);
+		shown.push(elapsedText(t, 0, now) ?? "");
 	}
+	expect(shown).toEqual(["1s", "2s", "3s", "4s", "5s"]);
+	expect(now).toBe(4_500);
 });

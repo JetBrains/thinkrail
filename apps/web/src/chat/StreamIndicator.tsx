@@ -11,7 +11,6 @@ export type StreamPhase = "working" | "thinking" | "running-tool" | "writing" | 
 export interface StreamStatus {
 	phase: StreamPhase;
 	toolName?: string;
-	/** Epoch ms the live round started (its opener's timestamp — the send time). */
 	startedAt?: number;
 }
 
@@ -50,21 +49,42 @@ export function phaseLabel(t: Translator, { phase, toolName }: StreamStatus): st
 	}
 }
 
-function useNowTicking(active: boolean): number {
-	const [now, setNow] = useState(() => Date.now());
+const ELAPSED_VISIBLE_MS = 500;
+
+export function nextElapsedTickMs(startedAt: number, now: number): number {
+	return 1000 - ((((now - startedAt + 500) % 1000) + 1000) % 1000);
+}
+
+export function elapsedText(t: Translator, startedAt: number | null, now: number): string | null {
+	if (startedAt === null || now - startedAt < ELAPSED_VISIBLE_MS) return null;
+	return formatElapsed(t, now - startedAt);
+}
+
+function useElapsedClock(startedAt: number | null): number {
+	const [now, setNow] = useState(Date.now);
 	useEffect(() => {
-		if (!active) return;
-		const id = setInterval(() => setNow(Date.now()), 1000);
-		return () => clearInterval(id);
-	}, [active]);
+		if (startedAt === null) return;
+		let timer: ReturnType<typeof setTimeout>;
+		const schedule = (from: number) => {
+			timer = setTimeout(
+				() => {
+					const current = Date.now();
+					setNow(current);
+					schedule(current);
+				},
+				nextElapsedTickMs(startedAt, from),
+			);
+		};
+		schedule(Date.now());
+		return () => clearTimeout(timer);
+	}, [startedAt]);
 	return now;
 }
 
 export function StreamIndicator({ status }: { status: StreamStatus }) {
 	const t = useT();
 	const startedAt = status.startedAt ?? null;
-	const now = useNowTicking(startedAt !== null);
-	const elapsed = startedAt === null ? null : formatElapsed(t, Math.max(0, now - startedAt));
+	const elapsed = elapsedText(t, startedAt, useElapsedClock(startedAt));
 	return (
 		<div
 			data-testid="stream-indicator"
@@ -81,10 +101,10 @@ export function StreamIndicator({ status }: { status: StreamStatus }) {
 				<span
 					data-testid="stream-elapsed"
 					aria-hidden="true"
-					className="flex shrink-0 items-center gap-8 whitespace-nowrap"
+					className="flex shrink-0 items-center gap-8 whitespace-nowrap tabular-nums"
 				>
 					<span>·</span>
-					<span>{t("chat.stream.elapsed", { time: elapsed })}</span>
+					<span>{elapsed}</span>
 				</span>
 			) : null}
 		</div>

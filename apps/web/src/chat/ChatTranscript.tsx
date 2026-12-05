@@ -385,7 +385,7 @@ const ChatTranscript = forwardRef<
 			...streamStatus(turns, currentAssistantId),
 			...(startedAt !== null ? { startedAt } : {}),
 		};
-		}, [turns, isStreaming, currentAssistantId]);
+	}, [turns, isStreaming, currentAssistantId]);
 
 	const latestDividerRowId = useMemo(
 		() => chronologicalRows.findLast((candidate) => candidate.kind === "divider")?.id ?? null,

@@ -1183,4 +1183,29 @@ describe("liveRoundStartMs", () => {
 		expect(liveRoundStartMs([assistant("a1", [text("x")])])).toBeNull();
 		expect(liveRoundStartMs([])).toBeNull();
 	});
+
+	test("an opener without a timestamp shows no start, never an older round's, as its divider does", () => {
+		const turns = [
+			user("u1", 1_000),
+			assistant("a1", [text("first")]),
+			done("s1", 2_000),
+			user("u2", Number.NaN),
+			assistant("a2", [text("second")]),
+		];
+		expect(liveRoundStartMs(turns)).toBeNull();
+		expect(turnDivider([...turns, done("s2", 9_000)], 5)?.elapsedMs).toBeNull();
+	});
+
+	test("the live start is the start the round's divider times from", () => {
+		const turns = [
+			user("u1", 1_000),
+			assistant("a1", [text("first")]),
+			done("s1", 2_000),
+			user("u2", 4_000),
+			assistant("a2", [tc("t1", "read")]),
+		];
+		const start = liveRoundStartMs(turns);
+		expect(start).toBe(4_000);
+		expect(turnDivider([...turns, done("s2", 9_000)], 5)?.elapsedMs).toBe(9_000 - (start ?? 0));
+	});
 });
