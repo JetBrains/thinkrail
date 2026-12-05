@@ -49,7 +49,7 @@ import {
 	isChatWorkspace,
 } from "./chats";
 import { creationBranchReserved, creationRecords, repointCreationBases } from "./creationRecords";
-import { gitWorktreeEntries } from "./worktreeRegistry";
+import { gitWorktreeEntries, samePath } from "./worktreeRegistry";
 
 const log = logger("workspaces");
 
@@ -737,6 +737,10 @@ export function recordWorkspaceActivity(id: string, at: number = Date.now()): Wo
 	return ws;
 }
 
+export function observedWorkspaceActivity(id: string): number | undefined {
+	return observedActivityAt.get(id);
+}
+
 export function backfillWorkspaceActivity(id: string, at: number): Workspace | null {
 	const all = loadWorkspaces();
 	const ws = all.find((workspace) => workspace.id === id);
@@ -954,7 +958,13 @@ export async function stageWorktreeRemoval(ws: Workspace): Promise<StagedWorktre
 			const removed = await gitAsync(project.path, ["worktree", "remove", staged], {
 				timeoutMs: SLOW_GIT_TIMEOUT_MS,
 			});
-			return removed.ok;
+			if (removed.ok) return true;
+			const entries = await gitWorktreeEntries(project.path).catch(() => null);
+			if (!entries || entries.some((entry) => !entry.prunable && samePath(entry.path, staged))) {
+				return false;
+			}
+			log.warn(`worktree for ${ws.id} was unregistered but left files at ${staged}`);
+			return true;
 		},
 	};
 }

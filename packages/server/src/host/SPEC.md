@@ -1120,7 +1120,11 @@ enabled/confirmed choice before entering analytics attribution.
   `workspace.unsettle` are thin handlers over the module; settling never touches disk.
   **`workspace.removeSettled { id, lastActiveAt }`** is the guarded form of the same teardown, for the
   long-settled review (#1264): under `withChangeLock(id)` it keeps the row (`{ removed: false, reason }`)
-  when the user pinned it or worked in it since the client looked (`changed`), a session there is busy
+  when the user pinned it or worked in it since the client looked (`changed`: the first read against the
+  client's `lastActiveAt`, every later read against the larger of that and `observedWorkspaceActivity`
+  taken synchronously on entry, because the review write below flushes a coalesced stamp the client could
+  never have seen, and a stamp on a settled row is never coalesced, so new work still reaches the first
+  read), a session there is busy
   (`hasBusySession`, `running`), a fresh review lookup is unreliable or open, or `checkWorkspaceRemoval`
   reports any uncommitted file, unpushed commit, or unknown count (`unsafe`); it re-reads the record
   after the awaits, then moves the checkout aside intact with **`stageWorktreeRemoval`** (`git worktree move`,
@@ -1129,7 +1133,10 @@ enabled/confirmed choice before entering analytics attribution.
   edits made meanwhile survive) and keeps the row (`changed` / `running`). Otherwise it deletes the staged
   checkout with plain `git worktree remove` (never `--force`, no `rm` fallback); if git refuses because a
   file turned dirty, it moves the checkout back and keeps the row (`unsafe`); only once git has deleted it
-  does it archive, without a second reclaim. `workspace.unsettle` runs under the same `withChangeLock(id)`, so a pin arriving during the delete waits and then fails on the removed row instead of being silently dropped.
+  does it archive, without a second reclaim. A delete git began but could not finish (a file it could not
+  unlink; the registration is already gone, so there is nothing to move back) archives the row like a
+  `workspace.remove` whose reclaim failed, with the leftover path logged, and answers removed: keeping it
+  would point the row at a missing checkout and answer `unsafe` on every retry. `workspace.unsettle` runs under the same `withChangeLock(id)`, so a pin arriving during the delete waits and then fails on the removed row instead of being silently dropped.
   **The removal fence.** From the moment the checkout is staged until the row is archived or the
   checkout is moved back, `session.prompt` / `session.steer` / `session.followUp` (`sendUserMessage`,
   keyed by the session's workspace) and `terminal.write` (`writeTerminal`'s `admit`, before the PTY sees a

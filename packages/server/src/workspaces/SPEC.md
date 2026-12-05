@@ -313,7 +313,10 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   unsafe, never clean), and
   **`stageWorktreeRemoval(ws)`** (`git worktree move` to a sibling path, returning `restore()` — move back,
   checkout intact — and `discard()` — plain `git worktree remove`, so nothing is forced and there is no `rm`
-  fallback; `discard` is `false` when git refuses a dirty checkout. `null` for Default, a record pointing at
+  fallback; `discard` is `false` only while git still lists the staged checkout as live, not prunable (a refusal, such as a dirty
+  checkout, deletes nothing; an unreadable list counts as one), and `true` once git has unregistered it, even
+  when a file it could not unlink stopped the delete partway: that checkout cannot be moved back, so the
+  leftover path is logged instead. `null` for Default, a record pointing at
   the project folder, or a failed move; an external workspace's checkout is never ours to delete, so its
   stage is a no-op). One per-workspace staging entry, raised synchronously before the first await, is both
   the path reservation (`listExistingWorktrees` hides the staged paths and `openExistingWorktree` rejects
@@ -376,7 +379,9 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   `changedAt`). Every observation also advances an in-memory high-water mark: if work lands while the
   stored review is still open and a later refresh first reveals that it had already merged, the review
   writer flushes that coalesced stamp in the same save, so learning the merge cannot put newer work on the
-  shelf; `backfillWorkspaceActivity(id, at)` — sets the stamp only when the record has none and touches
+  shelf. `observedWorkspaceActivity(id)` reads that mark (`undefined` before any stamp this host lifetime),
+  so a caller can tell a stamp the review writer later flushes from work that arrived after it looked;
+  `backfillWorkspaceActivity(id, at)` — sets the stamp only when the record has none and touches
   no override (the upgrade path for records that predate the field); `recordWorkspaceHead(id)` — reads the
   record once (an out-of-band `workspaces.json` rewrite between two reads must not turn a removed
   workspace into a throw) and the worktree's `HEAD` sha and calls `recordWorkspaceActivity` when it differs from the last sha observed in
@@ -475,7 +480,8 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   `workspaceDiffStats`, `workspaceDiffKey`, `getWorkspace`, `renameWorkspace`, `syncWorkspaceBranch`, `branchMoveOwed`,
   `completeInitialTerminalReservation`, `ensureWorkspaceScratchDir`, `setWorkspacePublisher`,
   `WorkspaceLifecycleEvent`, `setWorkspaceDiffBase`, `setWorkspaceSkillOverride`,
-  `setWorkspaceSubagentsOverride`, `setWorkspaceSubagentMaxConcurrent`, `recordWorkspaceActivity`, `backfillWorkspaceActivity`,
+  `setWorkspaceSubagentsOverride`, `setWorkspaceSubagentMaxConcurrent`, `recordWorkspaceActivity`,
+  `observedWorkspaceActivity`, `backfillWorkspaceActivity`,
   `recordWorkspaceHead`, `seedWorkspaceHead`, `settleWorkspace`, `unsettleWorkspace`, `setWorkspaceReview`,
   `chatsRoot`, `isUnderChatsRoot`, `isChatsContainer`, `isChatWorkspace`,
   `isChatsContainerId`, `isChatWorkspaceId`, `resetChatIdCache`, `ensureChatsContainer`,

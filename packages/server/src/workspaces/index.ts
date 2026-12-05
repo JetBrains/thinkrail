@@ -57,6 +57,7 @@ export {
 	listExistingWorktrees,
 	listWorkspaceRecords,
 	listWorkspaces,
+	observedWorkspaceActivity,
 	openExistingWorktree,
 	reclaimWorktree,
 	recordWorkspaceActivity,

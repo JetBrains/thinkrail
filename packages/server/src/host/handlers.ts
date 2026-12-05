@@ -283,6 +283,7 @@ import {
 	listWorkspaceCreations,
 	listWorkspaceRecords,
 	listWorkspaces,
+	observedWorkspaceActivity,
 	openExistingWorktree,
 	previewRefPaths,
 	reclaimWorktree,
@@ -452,14 +453,15 @@ function removeSettledWorkspace(
 	id: string,
 	seenActiveAt: number | undefined,
 ): Promise<SettledRemovalResult> {
+	const known = Math.max(seenActiveAt ?? 0, observedWorkspaceActivity(id) ?? 0);
 	return withChangeLock(id, async (): Promise<SettledRemovalResult> => {
 		const current = () => listAllWorkspaceRecords().find((workspace) => workspace.id === id);
 		const ws = current();
 		if (!ws) return { removed: true };
 		if (ws.kind === "default" || isChatWorkspace(ws)) return { removed: false, reason: "unsafe" };
-		const changed = (record: Workspace) =>
-			record.settledOverride === "active" || (record.lastActiveAt ?? 0) > (seenActiveAt ?? 0);
-		if (changed(ws)) return { removed: false, reason: "changed" };
+		const changed = (record: Workspace, seen = known) =>
+			record.settledOverride === "active" || (record.lastActiveAt ?? 0) > seen;
+		if (changed(ws, seenActiveAt ?? 0)) return { removed: false, reason: "changed" };
 		if (hasBusySession(id)) return { removed: false, reason: "running" };
 		const review = await findWorkspaceReviewOutcome(ws, { fresh: true });
 		if (!review.reliable) return { removed: false, reason: "unsafe" };

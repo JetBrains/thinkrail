@@ -4,13 +4,14 @@ import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
 	readFileSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { basename, delimiter, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import { createFauxCore, fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
@@ -2127,6 +2128,70 @@ test.skipIf(process.platform === "win32")(
 			if (savedPath === undefined) delete process.env.PATH;
 			else process.env.PATH = savedPath;
 		}
+	},
+);
+
+test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+	"removeSettled archives a checkout git unregistered but could not fully delete",
+	async () => {
+		const ws = (await handleRequest(
+			"workspace.create",
+			{ projectId: "p1", name: "Locked leftovers" },
+			CTX,
+		)) as Workspace;
+		writeFileSync(join(repo, ".git", "info", "exclude"), "ignored/\n");
+		mkdirSync(join(ws.worktreePath, "ignored"));
+		writeFileSync(join(ws.worktreePath, "ignored", "cache"), "cache\n");
+		chmodSync(join(ws.worktreePath, "ignored"), 0o555);
+		const parent = dirname(ws.worktreePath);
+		const leftovers = () =>
+			readdirSync(parent).filter((entry) =>
+				entry.startsWith(`${basename(ws.worktreePath)}.removing-`),
+			);
+		try {
+			expect(
+				await handleRequest(
+					"workspace.removeSettled",
+					{ id: ws.id, lastActiveAt: getWorkspace(ws.id).lastActiveAt },
+					CTX,
+				),
+			).toEqual({ removed: true });
+			const rows = (await handleRequest("workspace.list", { projectId: "p1" }, CTX)) as Workspace[];
+			expect(rows.map((row) => row.id)).not.toContain(ws.id);
+			expect(leftovers()).toHaveLength(1);
+			expect(gitText(repo, "worktree", "list", "--porcelain")).not.toContain(".removing-");
+		} finally {
+			for (const entry of [basename(ws.worktreePath), ...leftovers()]) {
+				const locked = join(parent, entry, "ignored");
+				if (existsSync(locked)) chmodSync(locked, 0o755);
+			}
+		}
+	},
+);
+
+test.each([false, true])(
+	"removeSettled reads a held activity stamp as seen and refuses work after the review opened (worked: %s)",
+	async (worked) => {
+		const ws = (await handleRequest(
+			"workspace.create",
+			{ projectId: "p1", name: `Held stamp ${worked}` },
+			CTX,
+		)) as Workspace;
+		const first = Date.now() + 120_000;
+		recordWorkspaceActivity(ws.id, first);
+		recordWorkspaceActivity(ws.id, first + 30_000);
+		const seen = (await handleRequest("workspace.settle", { id: ws.id }, CTX)) as Workspace;
+		expect(seen.lastActiveAt).toBe(first);
+		if (worked) recordWorkspaceActivity(ws.id, first + 45_000);
+
+		expect(
+			await handleRequest(
+				"workspace.removeSettled",
+				{ id: ws.id, lastActiveAt: seen.lastActiveAt },
+				CTX,
+			),
+		).toEqual(worked ? { removed: false, reason: "changed" } : { removed: true });
+		expect(existsSync(ws.worktreePath)).toBe(worked);
 	},
 );
 
