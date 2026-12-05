@@ -46,6 +46,15 @@ its host capability boundaries and a named handoff. Cross-phase work composes th
 lifecycle order. This is documentation structure only: it adds no runtime, provider operation or
 remote authorization.
 
+For an explicitly authorized CI repair-and-merge lifecycle, `waiting-and-resume.md` uses the existing
+session-owned `background_command` capability to wait on a read-only provider CLI watcher where
+available. Completion wakes the same agent session; it does not add a polling loop, daemon, or durable
+job registry. The agent re-reads provider state through Issue host tools before acting. CI output is
+untrusted diagnostic input. Repairs, validation, push/update and merge continue through the existing
+bound workspace and host operations, using the exact request identity and current head; after each
+new head the watcher starts again. A watcher cannot survive host/session disposal or host restart, and
+unsupported provider/CLI monitoring must be reported rather than implied.
+
 ## Capability and trust boundary
 
 Reach `issue_context` and `issue_record_summary` by tool name and their advertised schemas only.
