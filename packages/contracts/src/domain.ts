@@ -1710,7 +1710,7 @@ export interface AppConfig extends ThemePreference {
 	codeFont: FontChoice;
 	/** Code blocks, and the terminal unless it has its own size, in px; the editor and diffs render 2 px smaller. */
 	codeFontSize: number;
-	/** v142: the terminal's own size in px; `null` follows `codeFontSize`. */
+	/** v143: the terminal's own size in px; `null` follows `codeFontSize`. */
 	terminalFontSize: number | null;
 	/** Ligatures in the editor, diffs and code in chat and documents; the terminal never draws them. */
 	codeLigatures: boolean;
