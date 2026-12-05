@@ -6,18 +6,17 @@ import {
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
-	realpathSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { observeLoggedErrors } from "../log";
 import {
-	engineLaunch,
 	ensureEngine,
 	forgetEngineRecord,
 	holdEngine,
+	prepareWindowsModelPath,
 	reapEngineRecords,
 	resetEngineForTests,
 	setEngineIdleMsForTests,
@@ -188,62 +187,46 @@ test("each host keeps its own engine record and reaps only those whose host is g
 	}
 });
 
-test("engineLaunch runs in the model directory with a relative filename for non-ASCII paths", () => {
-	const nonAsciiDir = join(dir, "Герман", ".thinkrail", "speech", "models");
-	const modelPath = join(nonAsciiDir, "nemotron-3.5-asr-streaming-0.6b.q8_0.gguf");
-	const launch = engineLaunch({ bin, modelPath }, 18080, "test-key");
-	expect(launch.cwd).toBe(resolve(nonAsciiDir));
-	expect(launch.argv).toEqual([
-		resolve(bin),
-		"serve",
-		"--host",
-		"127.0.0.1",
-		"--port",
-		"18080",
-		"--api-key",
-		"test-key",
-		"--no-ui",
-		"--asr-model",
-		"nemotron-3.5-asr-streaming-0.6b.q8_0.gguf",
-	]);
-
-	const relativeBin = join(".", "runtime", "nemo-speech");
-	expect(engineLaunch({ bin: relativeBin, modelPath }, 18080, "test-key").argv[0]).toBe(
-		resolve(relativeBin),
-	);
-	expect(engineLaunch({ bin: "nemo-speech", modelPath }, 18080, "test-key").argv[0]).toBe(
-		"nemo-speech",
-	);
+test("prepareWindowsModelPath passes ASCII and non-Windows paths through untouched", () => {
+	const ascii = join(dir, "models", "multi.gguf");
+	const nonAscii = join(dir, "Герман", ".thinkrail", "speech", "models", "multi.gguf");
+	expect(prepareWindowsModelPath(ascii, { platform: "win32" }).path).toBe(ascii);
+	expect(prepareWindowsModelPath(nonAscii, { platform: "linux" }).path).toBe(nonAscii);
 });
 
-test.skipIf(!posix)(
-	"ensureEngine spawns from a non-ASCII model directory with only the model filename",
-	async () => {
-		const nonAsciiModels = join(dir, "Герман", "models");
-		mkdirSync(nonAsciiModels, { recursive: true });
-		const modelPath = join(nonAsciiModels, "multi.gguf");
-		const recordPath = join(dir, "launch-record.json");
-		const probeBin = join(dir, "nemo-speech-probe");
-		writeFileSync(
-			probeBin,
-			`#!/bin/sh\n"${process.execPath}" -e 'require("node:fs").writeFileSync(process.argv[1], JSON.stringify({ cwd: process.cwd(), args: process.argv.slice(2) }))' -- "${recordPath}" "$@"\nexec "${process.execPath}" "${join(import.meta.dir, "fakeNemoSpeech.ts")}" "$@"\n`,
-		);
-		chmodSync(probeBin, 0o755);
+test("prepareWindowsModelPath uses an ASCII 8.3 short path when available", () => {
+	const nonAscii = join(dir, "Герман", ".thinkrail", "speech", "models", "multi.gguf");
+	const short = "C:\\Users\\119F~1\\THINKR~1\\speech\\models\\MULTI~1.GGU";
+	const prepared = prepareWindowsModelPath(nonAscii, {
+		platform: "win32",
+		shortPath: () => short,
+		aliasBases: [],
+	});
+	expect(prepared.path).toBe(short);
+	prepared.cleanup();
+});
 
-		await ensureEngine({
-			bin: probeBin,
-			modelPath,
-			language: "auto",
-			model: "multilingual",
-		});
+test("prepareWindowsModelPath falls back to an ASCII directory junction and cleans only the link", () => {
+	const modelsDir = join(dir, "Герман", ".thinkrail", "speech", "models");
+	mkdirSync(modelsDir, { recursive: true });
+	const modelPath = join(modelsDir, "nemotron-3.5-asr-streaming-0.6b.q8_0.gguf");
+	writeFileSync(modelPath, "GGUF-BODY");
+	const asciiBase = mkdtempSync(join(dir, "ascii-base-"));
+	const nonAsciiBase = join(dir, "Герман", "Temp");
 
-		const recorded = JSON.parse(readFileSync(recordPath, "utf8")) as {
-			cwd: string;
-			args: string[];
-		};
-		expect(realpathSync(recorded.cwd)).toBe(realpathSync(nonAsciiModels));
-		const flagIndex = recorded.args.indexOf("--asr-model");
-		expect(flagIndex).toBeGreaterThan(-1);
-		expect(recorded.args[flagIndex + 1]).toBe("multi.gguf");
-	},
-);
+	const prepared = prepareWindowsModelPath(modelPath, {
+		platform: "win32",
+		shortPath: (p) => p,
+		aliasBases: [nonAsciiBase, asciiBase],
+	});
+
+	expect(prepared.path).not.toBe(modelPath);
+	expect([...prepared.path].every((ch) => ch.charCodeAt(0) <= 0x7f)).toBe(true);
+	expect(readFileSync(prepared.path, "utf8")).toBe("GGUF-BODY");
+
+	const aliasDir = dirname(prepared.path);
+	prepared.cleanup();
+	prepared.cleanup();
+	expect(existsSync(aliasDir)).toBe(false);
+	expect(readFileSync(modelPath, "utf8")).toBe("GGUF-BODY");
+});

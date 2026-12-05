@@ -1,6 +1,17 @@
+import { dlopen, FFIType, ptr } from "bun:ffi";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import {
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	rmdirSync,
+	rmSync,
+	symlinkSync,
+	unlinkSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
 import { CodedError } from "@thinkrail/shared/codedError";
 import { findFreePort } from "@thinkrail/shared/freePort";
 import { logger } from "../log";
@@ -50,36 +61,110 @@ async function waitReady(
 	throw engineFailed(`the speech engine did not become ready: ${child.stderrTail().slice(-500)}`);
 }
 
-/** Runs from the model directory with a relative file name so Windows ANSI argv avoids non-ASCII paths. */
-export function engineLaunch(
-	inputs: Pick<EngineInputs, "bin" | "modelPath">,
-	port: number,
-	apiKey: string,
-): { argv: string[]; cwd: string } {
-	const modelPath = resolve(inputs.modelPath);
-	const bin = /[\\/]/.test(inputs.bin) ? resolve(inputs.bin) : inputs.bin;
-	return {
-		argv: [
-			bin,
-			"serve",
-			"--host",
-			HOST,
-			"--port",
-			String(port),
-			"--api-key",
-			apiKey,
-			"--no-ui",
-			"--asr-model",
-			basename(modelPath),
-		],
-		cwd: dirname(modelPath),
-	};
+export interface PreparedModelPath {
+	path: string;
+	cleanup: () => void;
+}
+
+const NOOP = () => {};
+
+function isAsciiPath(path: string): boolean {
+	for (let i = 0; i < path.length; i += 1) {
+		if (path.charCodeAt(i) > 0x7f) return false;
+	}
+	return true;
+}
+
+function windowsShortPath(path: string): string | null {
+	if (process.platform !== "win32") return null;
+	try {
+		const kernel = dlopen("kernel32.dll", {
+			GetShortPathNameW: {
+				args: [FFIType.ptr, FFIType.ptr, FFIType.u32],
+				returns: FFIType.u32,
+			},
+		});
+		try {
+			const input = Buffer.from(`${path}\0`, "utf16le");
+			const needed = kernel.symbols.GetShortPathNameW(ptr(input), null, 0);
+			if (needed === 0) return null;
+			const out = Buffer.alloc(needed * 2);
+			const written = kernel.symbols.GetShortPathNameW(ptr(input), ptr(out), needed);
+			if (written === 0 || written >= needed) return null;
+			return out.subarray(0, written * 2).toString("utf16le");
+		} finally {
+			kernel.close();
+		}
+	} catch {
+		return null;
+	}
+}
+
+function removeDirectoryAlias(aliasDir: string, platform: NodeJS.Platform): void {
+	try {
+		if (platform === "win32") rmdirSync(aliasDir);
+		else unlinkSync(aliasDir);
+	} catch {}
+}
+
+/**
+ * Returns an ASCII-only absolute path for `nemo-speech.exe` on Windows when `modelPath` has
+ * non-ASCII characters (8.3 short path first, otherwise a per-launch directory junction).
+ * Exported with seams so unit tests exercise every branch on all platforms.
+ */
+export function prepareWindowsModelPath(
+	modelPath: string,
+	deps: {
+		platform?: NodeJS.Platform;
+		shortPath?: (path: string) => string | null;
+		aliasBases?: readonly (string | undefined)[];
+	} = {},
+): PreparedModelPath {
+	const platform = deps.platform ?? process.platform;
+	if (platform !== "win32" || isAsciiPath(modelPath)) {
+		return { path: modelPath, cleanup: NOOP };
+	}
+	const shortPath = deps.shortPath ?? windowsShortPath;
+	const short = shortPath(modelPath);
+	if (short && isAsciiPath(short)) {
+		return { path: short, cleanup: NOOP };
+	}
+	const file = basename(modelPath);
+	if (!isAsciiPath(file)) {
+		return { path: modelPath, cleanup: NOOP };
+	}
+	const rawBases = deps.aliasBases ?? [tmpdir(), process.env.ProgramData, process.env.PUBLIC];
+	const linkType = process.platform === "win32" ? "junction" : "dir";
+	for (const candidate of rawBases) {
+		if (!candidate) continue;
+		const asciiBase = isAsciiPath(candidate) ? candidate : shortPath(candidate);
+		if (!asciiBase || !isAsciiPath(asciiBase)) continue;
+		const aliasDir = join(asciiBase, `thinkrail-speech-${process.pid}-${randomUUID()}`);
+		const aliased = join(aliasDir, file);
+		if (!isAsciiPath(aliased)) continue;
+		try {
+			symlinkSync(dirname(modelPath), aliasDir, linkType);
+			let cleaned = false;
+			return {
+				path: aliased,
+				cleanup: () => {
+					if (cleaned) return;
+					cleaned = true;
+					removeDirectoryAlias(aliasDir, process.platform);
+				},
+			};
+		} catch {
+			removeDirectoryAlias(aliasDir, process.platform);
+		}
+	}
+	return { path: modelPath, cleanup: NOOP };
 }
 
 class EngineRun {
 	readonly controller = new AbortController();
 	child: Supervised | null = null;
 	endpoint: EngineEndpoint | null = null;
+	private cleanupModelAlias: () => void = NOOP;
 	readonly ready: Promise<EngineEndpoint>;
 	readonly key: string;
 
@@ -96,14 +181,35 @@ class EngineRun {
 		const port = await findFreePort(0, HOST, 0);
 		if (signal.aborted) throw engineFailed("the speech engine start was cancelled");
 		const apiKey = randomUUID();
-		const launch = engineLaunch(inputs, port, apiKey);
-		const child = spawnSupervised(launch.argv, { cwd: launch.cwd, exitWithParent: true });
+		const prepared = prepareWindowsModelPath(inputs.modelPath);
+		this.cleanupModelAlias = prepared.cleanup;
+		if (signal.aborted) {
+			this.cleanupModelAlias();
+			throw engineFailed("the speech engine start was cancelled");
+		}
+		const child = spawnSupervised(
+			[
+				inputs.bin,
+				"serve",
+				"--host",
+				HOST,
+				"--port",
+				String(port),
+				"--api-key",
+				apiKey,
+				"--no-ui",
+				"--asr-model",
+				prepared.path,
+			],
+			{ exitWithParent: true },
+		);
 		this.child = child;
 		recordWindowsEngine(child.pid);
 		try {
 			await waitReady(child, port, apiKey, signal);
 		} catch (err) {
 			await child.stop();
+			this.cleanupModelAlias();
 			throw err;
 		}
 		this.endpoint = {
@@ -111,6 +217,7 @@ class EngineRun {
 			apiKey,
 		};
 		void child.exited.then((code) => {
+			this.cleanupModelAlias();
 			if (current !== this) return;
 			current = null;
 			log.warn(
@@ -126,6 +233,7 @@ class EngineRun {
 	async shutdown(): Promise<void> {
 		this.controller.abort();
 		await this.child?.stop();
+		this.cleanupModelAlias();
 		await this.ready.catch(() => {});
 	}
 }

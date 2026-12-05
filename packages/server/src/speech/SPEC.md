@@ -40,7 +40,8 @@ never quarantined. Where MDM or Defender blocks them anyway, the engine reports 
   bounded; the engine is supervised), `log`, `@thinkrail/contracts`, `@thinkrail/shared/codedError` and
   `/freePort`.
 - **Forbidden:**
-  - Deleting anything outside `<dataDir>/speech/`, which includes a PATH install.
+  - Deleting anything outside `<dataDir>/speech/`, which includes a PATH install (except removing a
+    per-launch Windows directory junction that the engine created to alias a non-ASCII model path).
   - Logging, persisting or reporting transcripts or audio.
   - Fetching anything not in the manifest.
 
@@ -103,10 +104,13 @@ never quarantined. Where MDM or Defender blocks them anyway, the engine reports 
     per-launch `--api-key`, so a browser page can't use the loopback port (WebSockets skip CORS). The
     key is on the command line, so it doesn't hide the port from a local process that can read `ps`;
     that process already runs as a user on the host;
-  - `--no-ui --asr-model <file>` with `cwd` set to the model's directory. `nemo-speech.exe` receives
-    narrow ANSI `argv` on Windows and decodes it as UTF-8 inside `gguf_init_from_file`, so passing the
-    full path breaks under non-ASCII user profiles; running in the model directory lets Windows pass the
-    directory via UTF-16 while `--asr-model` carries only the ASCII manifest filename.
+  - `--no-ui --asr-model <gguf>`. On Windows, `nemo-speech.exe` 0.3.0 resolves `--asr-model` via
+    `fs::absolute(...).string()` (system ANSI code page) before `gguf_init_from_file` decodes those bytes
+    as UTF-8, so any non-ASCII segment in the absolute path fails to open. When `modelPath` contains
+    non-ASCII characters on Windows, the engine first asks `GetShortPathNameW` for an ASCII 8.3 short
+    path and, if the volume does not provide one, creates a per-launch directory junction to the model's
+    directory under an ASCII base (`tmpdir()` / short `tmpdir()`, `ProgramData`, or `PUBLIC`) and removes
+    only that junction when the engine stops or exits.
   - It is ready once `GET /v1/models` answers with the key, within 120 s, which covers model load. An
     exit or timeout first becomes `engine: failed` / `SPEECH_ENGINE_FAILED`, with the last 500 bytes of
     stderr logged. The next dictation retries.
