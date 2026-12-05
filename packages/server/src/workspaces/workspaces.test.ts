@@ -41,6 +41,7 @@ import {
 	setWorkspaceReview,
 	setWorkspaceSubagentMaxConcurrent,
 	setWorkspaceSubagentsOverride,
+	setWorktreeDirectoryResolver,
 	stageWorktreeRemoval,
 	syncWorkspaceBranch,
 	unsettleWorkspace,
@@ -106,9 +107,111 @@ beforeEach(() => {
 
 afterEach(() => {
 	setWorkspacePublisher(null);
+	setWorktreeDirectoryResolver(null);
 	rmSync(dataDir, { recursive: true, force: true });
 	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
 	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+});
+
+test("a configured worktree directory takes new managed worktrees as <root>/<slug>/<branch>", async () => {
+	const root = join(dataDir, "nearby");
+	setWorktreeDirectoryResolver(() => root);
+	const ws = await createWorkspace("p1");
+	expect(ws.worktreePath).toBe(join(root, "repo", ws.branch));
+	expect(existsSync(join(ws.worktreePath, "README.md"))).toBe(true);
+	expect(existsSync(join(dataDir, "worktrees"))).toBe(false);
+});
+
+test("an empty or non-absolute worktree directory falls back to the data-dir default", async () => {
+	const values = [undefined, "", "  ", "relative/worktrees"];
+	for (const [index, value] of values.entries()) {
+		setWorktreeDirectoryResolver(() => value);
+		const ws = await createWorkspace("p1");
+		expect(ws.worktreePath).toBe(join(dataDir, "worktrees", "repo", `workspace-${index + 1}`));
+	}
+	expect(existsSync(join(dataDir, "relative"))).toBe(false);
+});
+
+test("changing the worktree directory never moves or deletes existing worktrees", async () => {
+	const first = join(dataDir, "first");
+	const second = join(dataDir, "second");
+	setWorktreeDirectoryResolver(() => first);
+	const a = await createWorkspace("p1");
+	writeFileSync(join(a.worktreePath, "work.txt"), "uncommitted\n");
+	setWorktreeDirectoryResolver(() => second);
+	const b = await createWorkspace("p1");
+	setWorktreeDirectoryResolver(null);
+	const c = await createWorkspace("p1");
+
+	expect([a, b, c].map((ws) => ws.worktreePath)).toEqual([
+		join(first, "repo", "workspace-1"),
+		join(second, "repo", "workspace-2"),
+		join(dataDir, "worktrees", "repo", "workspace-3"),
+	]);
+	expect((await worktrees()).map((ws) => ws.worktreePath).sort()).toEqual(
+		[a, b, c].map((ws) => ws.worktreePath).sort(),
+	);
+	await removeWorkspace(b.id);
+	expect(existsSync(b.worktreePath)).toBe(false);
+	expect(readFileSync(join(a.worktreePath, "work.txt"), "utf8")).toBe("uncommitted\n");
+	expect(existsSync(join(c.worktreePath, "README.md"))).toBe(true);
+});
+
+test("a worktree directory inside a managed workspace is refused before anything is created", async () => {
+	const first = await createWorkspace("p1");
+	for (const root of [first.worktreePath, join(first.worktreePath, "nested")]) {
+		setWorktreeDirectoryResolver(() => root);
+		await expect(createWorkspace("p1")).rejects.toMatchObject({
+			code: "WORKSPACE_PATH_TAKEN",
+			message: expect.stringContaining("already open in ThinkRail"),
+		});
+	}
+	expect(existsSync(join(first.worktreePath, "repo"))).toBe(false);
+	expect(existsSync(join(first.worktreePath, "nested"))).toBe(false);
+	expect(registeredWorktrees(repo)).toEqual([realpathSync.native(repo), first.worktreePath]);
+	expect((await worktrees()).map((ws) => ws.id)).toEqual([first.id]);
+});
+
+test("a worktree directory inside a user's checkout is refused", async () => {
+	const external = join(dataDir, "attached");
+	git(repo, "worktree", "add", external, "-b", "feature/attached", "main");
+	await openExistingWorktree("p1", external);
+	for (const root of [repo, join(repo, ".worktrees"), dataDir, join(external, "worktrees")]) {
+		setWorktreeDirectoryResolver(() => root);
+		await expect(createWorkspace("p1")).rejects.toMatchObject({ code: "WORKSPACE_PATH_TAKEN" });
+	}
+	expect(existsSync(join(repo, "repo"))).toBe(false);
+	expect(existsSync(join(repo, ".worktrees"))).toBe(false);
+	expect(existsSync(join(external, "worktrees"))).toBe(false);
+	expect(await worktrees()).toHaveLength(1);
+});
+
+test.skipIf(!canSymlink)(
+	"a worktree directory reached through a symlink is checked at its real location",
+	async () => {
+		const first = await createWorkspace("p1");
+		const alias = join(dataDir, "alias");
+		symlinkSync(first.worktreePath, alias);
+		setWorktreeDirectoryResolver(() => join(alias, "worktrees"));
+		await expect(createWorkspace("p1")).rejects.toMatchObject({ code: "WORKSPACE_PATH_TAKEN" });
+		expect(existsSync(join(first.worktreePath, "worktrees"))).toBe(false);
+	},
+);
+
+test("the default worktree root stays usable inside a user's checkout, such as a home-folder repo", async () => {
+	git(dataDir, "init", "-b", "main");
+	writeFileSync(
+		join(dataDir, "projects.json"),
+		JSON.stringify([
+			{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 },
+			{ id: "p0", name: "home", path: dataDir, slug: "home", lastOpened: 0 },
+		]),
+	);
+	for (const configured of [undefined, join(dataDir, "worktrees")]) {
+		setWorktreeDirectoryResolver(() => configured);
+		const ws = await createWorkspace("p1");
+		expect(ws.worktreePath.startsWith(join(dataDir, "worktrees", "repo"))).toBe(true);
+	}
 });
 
 test("createWorkspace cuts a fresh branch from baseRef and records it as the base", async () => {

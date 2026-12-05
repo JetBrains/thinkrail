@@ -1685,6 +1685,8 @@ export interface AppConfig extends ThemePreference {
 	terminalWindowsShell: TerminalWindowsShell;
 	/** Idle days after which a quiet workspace settles onto its project's shelf; `null` = never. */
 	settleIdleDays: number | null;
+	/** Absolute host folder new managed worktrees go into as `<root>/<project slug>/<branch>`; unset is `<dataDir>/worktrees`. */
+	worktreeDirectory?: string;
 	/** Days a workspace stays settled before the app suggests removing it; `null` = never suggest. */
 	settledRemovalDays: number | null;
 	/** Host folder new projects and clones go into by default; `~` is the host user's home. */
@@ -1834,10 +1836,12 @@ export type AppConfigUpdate = Partial<
 		| "reviewModel"
 		| "reviewEffort"
 		| "recentModels"
+		| "worktreeDirectory"
 		| "pullRequestFilters"
 		| "projectsFolderNoticeShown"
 	>
 > & {
+	worktreeDirectory?: string | null;
 	/** Merged per project; `null` forgets a project's filter. */
 	pullRequestFilters?: Record<string, PullRequestFilter | null>;
 	defaultModel?: WireModel | null;
@@ -1925,14 +1929,23 @@ export const DEFAULT_PROJECTS_FOLDER = "~/thinkrail";
 export const PROJECTS_FOLDER_MAX_LENGTH = 4096;
 
 const PROJECTS_FOLDER_ROOTED = /^(?:~(?:$|[\\/])|\/|[A-Za-z]:[\\/]|\\\\)/;
+const WORKTREE_DIRECTORY_ABSOLUTE = /^(?:\/|[A-Za-z]:[\\/]|\\\\)/;
 
-export function isProjectsFolder(value: unknown): value is string {
+function isHostFolder(value: unknown, rooted: RegExp): value is string {
 	return (
 		typeof value === "string" &&
 		value.length <= PROJECTS_FOLDER_MAX_LENGTH &&
 		!value.includes("\0") &&
-		PROJECTS_FOLDER_ROOTED.test(value.trim())
+		rooted.test(value.trim())
 	);
+}
+
+export function isProjectsFolder(value: unknown): value is string {
+	return isHostFolder(value, PROJECTS_FOLDER_ROOTED);
+}
+
+export function isWorktreeDirectory(value: unknown): value is string {
+	return isHostFolder(value, WORKTREE_DIRECTORY_ABSOLUTE);
 }
 
 export function isSettleIdleDays(value: unknown): value is number | null {

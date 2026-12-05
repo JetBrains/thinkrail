@@ -46,6 +46,7 @@ import {
 	listWorkspaceRecords,
 	openExistingWorktree,
 	renameWorkspace,
+	setWorktreeDirectoryResolver,
 } from "./workspaces";
 
 const posix = test.skipIf(process.platform === "win32");
@@ -119,10 +120,92 @@ afterEach(async () => {
 	await stopWorkspaceCreations();
 	setWorkspaceCreationPublisher(null);
 	setWorkspaceCreationHandoff(null);
+	setWorktreeDirectoryResolver(null);
 	setCheckoutStallForTests(undefined);
 	rmSync(dataDir, { recursive: true, force: true });
 	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
 	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+});
+
+function creationRecordsOnDisk(): { id: string; worktreePath: string; managedRoot: string }[] {
+	return JSON.parse(readFileSync(join(dataDir, "workspace-creations.json"), "utf8"));
+}
+
+test("a worktree directory in the reserved Chats root is refused before any record exists", async () => {
+	const chats = join(dataDir, "chats");
+	mkdirSync(chats, { recursive: true });
+	for (const root of [chats, join(chats, "worktrees")]) {
+		setWorktreeDirectoryResolver(() => root);
+		await expect(createWorkspace("p1")).rejects.toMatchObject({
+			code: "CHATS_CONTAINER",
+			message: expect.stringContaining("cannot be used for a managed workspace"),
+		});
+	}
+	expect(listWorkspaceCreations()).toEqual([]);
+	expect(existsSync(join(chats, "repo"))).toBe(false);
+});
+
+posix("a worktree directory inside an in-flight creation is refused", async () => {
+	hook("sleep 1");
+	const first = startWorkspaceCreation("p1");
+	setWorktreeDirectoryResolver(() => join(dataDir, "worktrees", "repo", "workspace-1"));
+	expect(() => startWorkspaceCreation("p1")).toThrow("already open in ThinkRail");
+	expect(listWorkspaceCreations().map((creation) => creation.id)).toEqual([first.id]);
+	await awaitWorkspaceCreation(first.id);
+});
+
+posix(
+	"a creation keeps the worktree directory it was planned with and cleans up only there",
+	async () => {
+		hook("exit 1");
+		const planned = join(dataDir, "planned");
+		const later = join(dataDir, "later");
+		setWorktreeDirectoryResolver(() => planned);
+		const creation = startWorkspaceCreation("p1");
+		setWorktreeDirectoryResolver(() => later);
+		expect(creationRecordsOnDisk()[0]).toMatchObject({
+			worktreePath: join(planned, "repo", "workspace-1"),
+			managedRoot: planned,
+		});
+
+		await expect(awaitWorkspaceCreation(creation.id)).rejects.toThrow("post-checkout hook failed");
+		expect(listWorkspaceCreations()[0]?.failure).toMatchObject({ cleanedUp: true });
+		expect(existsSync(join(planned, "repo", "workspace-1"))).toBe(false);
+		expect(existsSync(later)).toBe(false);
+		expect(registered()).toEqual([realpathSync.native(repo)]);
+	},
+);
+
+posix.each([
+	["under the default root but outside its pinned one", ["worktrees", "repo", "workspace-1"]],
+	["deeper than <root>/<slug>/<branch>", ["planned", "repo", "workspace-1", "x"]],
+	["at the slug folder", ["planned", "repo"]],
+] as const)("a leftover folder %s is never deleted by cleanup", async (_label, segments) => {
+	const root = join(dataDir, "planned");
+	const path = join(dataDir, ...segments);
+	mkdirSync(path, { recursive: true });
+	writeFileSync(join(path, "precious.txt"), "keep\n");
+	writeFileSync(
+		join(dataDir, "workspace-creations.json"),
+		JSON.stringify([
+			{
+				id: "c1",
+				projectId: "p1",
+				name: "workspace-1",
+				branch: "workspace-1",
+				worktreePath: path,
+				managedRoot: root,
+				baseBranch: "main",
+				baseOid: gitOut(repo, "rev-parse", "HEAD"),
+				state: "interrupted",
+				phase: "checking-out",
+				startedAt: 1,
+			},
+		]),
+	);
+	await dismissWorkspaceCreation("c1");
+	expect(readFileSync(join(path, "precious.txt"), "utf8")).toBe("keep\n");
+	expect(listWorkspaceCreations()).toEqual([]);
 });
 
 posix("a slow checkout never blocks the host's event loop (#874)", async () => {

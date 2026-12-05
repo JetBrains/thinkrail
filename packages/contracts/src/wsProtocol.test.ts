@@ -6,6 +6,7 @@ import {
 	isSettledRemovalDays,
 	isSettleIdleDays,
 	isSubagentMaxConcurrent,
+	isWorktreeDirectory,
 	RECENT_MODELS_LIMIT,
 	type ReviewFixDetails,
 	SEARCH_KINDS,
@@ -122,6 +123,7 @@ import {
 	WORKSPACE_PATH_RESOLVE_PROTOCOL_VERSION,
 	WORKSPACE_READ_STATE_PROTOCOL_VERSION,
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
+	WORKTREE_DIRECTORY_PROTOCOL_VERSION,
 	WS_CHANNELS,
 	WS_METHODS,
 	type WsErrorCode,
@@ -477,7 +479,7 @@ test("opening a worktree file in its default application is pinned to v140", () 
 });
 
 test("settled workspace removal is pinned to v144", () => {
-	expect(PROTOCOL_VERSION).toBe(144);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(144);
 	expect(SETTLED_REMOVAL_PROTOCOL_VERSION).toBe(144);
 	expect(WS_METHODS.workspaceRemovalCheck).toBe("workspace.removalCheck");
 	expect(WS_METHODS.workspaceRemoveSettled).toBe("workspace.removeSettled");
@@ -497,6 +499,25 @@ test("the repeat hint is pinned to v141", () => {
 	expect(WS_METHODS.ruleAppend).toBe("rule.append");
 	expect(WS_METHODS.authoringTargets).toBe("authoring.targets");
 	expect(WS_METHODS.repeatHintReport).toBe("repeatHint.report");
+});
+
+test("the worktree directory setting is pinned to v145", () => {
+	expect(PROTOCOL_VERSION).toBe(145);
+	expect(WORKTREE_DIRECTORY_PROTOCOL_VERSION).toBe(145);
+	expect(DEFAULT_CONFIG.worktreeDirectory).toBeUndefined();
+	for (const absolute of [
+		"/srv/worktrees",
+		" /srv/worktrees ",
+		"C:\\wt",
+		"D:/wt",
+		"\\\\host\\share",
+	]) {
+		expect(isWorktreeDirectory(absolute)).toBe(true);
+	}
+	for (const other of ["", "  ", "wt", "./wt", "../wt", "~/wt", "~", "C:wt", "/a\0b", 42]) {
+		expect(isWorktreeDirectory(other)).toBe(false);
+	}
+	expect(isWorktreeDirectory(`/${"x".repeat(4096)}`)).toBe(false);
 });
 
 test("the community catalog is pinned to v132", () => {

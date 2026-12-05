@@ -74,6 +74,7 @@ import {
 	isSubagentMaxConcurrent,
 	isTerminalWindowsShell,
 	isTodoReviewFixMessage,
+	isWorktreeDirectory,
 	type KeybindingOverrides,
 	normalizeFontSettings,
 	normalizeThemePreference,
@@ -1269,6 +1270,7 @@ interface AppState {
 	disabledSubagents: string[];
 	subagentMaxConcurrent: number;
 	settleIdleDays: number | null;
+	worktreeDirectory: string | undefined;
 	settledRemovalDays: number | null;
 	projectsFolder: string;
 	jbcentralQuotaEnabled: boolean;
@@ -1752,6 +1754,9 @@ function configPatch(config: AppConfig) {
 		settleIdleDays: isSettleIdleDays(config.settleIdleDays)
 			? config.settleIdleDays
 			: DEFAULT_CONFIG.settleIdleDays,
+		worktreeDirectory: isWorktreeDirectory(config.worktreeDirectory)
+			? config.worktreeDirectory
+			: undefined,
 		settledRemovalDays: isSettledRemovalDays(config.settledRemovalDays)
 			? config.settledRemovalDays
 			: DEFAULT_CONFIG.settledRemovalDays,
@@ -2766,6 +2771,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	disabledSubagents: DEFAULT_CONFIG.disabledSubagents,
 	subagentMaxConcurrent: DEFAULT_CONFIG.subagentMaxConcurrent,
 	settleIdleDays: DEFAULT_CONFIG.settleIdleDays,
+	worktreeDirectory: undefined,
 	settledRemovalDays: DEFAULT_CONFIG.settledRemovalDays,
 	projectsFolder: DEFAULT_CONFIG.projectsFolder,
 	jbcentralQuotaEnabled: DEFAULT_CONFIG.jbcentralQuotaEnabled,

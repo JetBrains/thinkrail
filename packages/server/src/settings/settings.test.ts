@@ -1198,6 +1198,35 @@ test("stored favorites and recents survive reload while malformed ones fall back
 	expect(getConfig().favoriteModels.map((m) => m.id)).toEqual(["ok"]);
 });
 
+test("the worktree directory is unset by default, takes a trimmed absolute folder, and clears with null", () => {
+	for (const stored of ["", "  ", "relative/worktrees", "~/worktrees", 7]) {
+		writeFileSync(join(dataDir, "config.json"), JSON.stringify({ worktreeDirectory: stored }));
+		resetConfigCache();
+		expect(getConfig().worktreeDirectory).toBeUndefined();
+	}
+
+	const before = getConfig();
+	for (const invalid of ["", " ", "../worktrees", "~/worktrees", 7 as unknown as string]) {
+		expect(() => updateConfig({ worktreeDirectory: invalid })).toThrow(
+			"worktreeDirectory must be an absolute host folder or null",
+		);
+	}
+	if (process.platform !== "win32") {
+		expect(() => updateConfig({ worktreeDirectory: "C:\\worktrees" })).toThrow(
+			"worktreeDirectory must be",
+		);
+	}
+	expect(getConfig()).toEqual(before);
+
+	const directory = join(dataDir, "nearby-worktrees");
+	expect(updateConfig({ worktreeDirectory: ` ${directory} ` }).worktreeDirectory).toBe(directory);
+	resetConfigCache();
+	expect(getConfig().worktreeDirectory).toBe(directory);
+	expect(updateConfig({ worktreeDirectory: null }).worktreeDirectory).toBeUndefined();
+	resetConfigCache();
+	expect(getConfig().worktreeDirectory).toBeUndefined();
+});
+
 test("the settle idle window defaults to 7 days, accepts null for never, and rejects fractions", () => {
 	expect(DEFAULT_CONFIG.settleIdleDays).toBe(7);
 	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ settleIdleDays: "soon" }));

@@ -10,8 +10,9 @@ tags: [public-surface-checked]
 
 ## Responsibility
 
-A workspace is a `git worktree` on its own branch under the data dir — the anchor for files/git/terminals/
-chats. Its **display `name` is decoupled from its git `branch`**: `name` is a human-readable label
+A workspace is a `git worktree` on its own branch under the **managed-worktree root** — the anchor for files/git/terminals/
+chats. The root is `<dataDir>/worktrees` unless the `worktreeDirectory` setting names another one for future
+creations; existing worktrees never move. Its **display `name` is decoupled from its git `branch`**: `name` is a human-readable label
 (Title Case, spaces) and `branch` is a kebab slug derived from it — they were once held equal, and still
 coincide for the auto `workspace-N` placeholder, but a named workspace carries both distinctly.
 
@@ -61,6 +62,21 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   deleted under it. Any failure answers `null` (logged), and the caller falls back to the current checkout.
   The root list is the caller's (host composes `agent`'s `PROJECT_SKILL_ROOTS` + `templates`'
   `PROJECT_TEMPLATE_ROOT`), so this module never learns what a skill is.
+- **Worktree root.** The host injects `getConfig().worktreeDirectory` through `setWorktreeDirectoryResolver`
+  (settings is not this module's dependency); an unset, blank or non-absolute value is `<dataDir>/worktrees`.
+  Planning reads the root **once** and the creation record pins it, so a setting changed mid-creation affects
+  only the next one, and Retry reuses the planned path. `managedWorktreeRoots()` is the default root plus the
+  configured one, for consumers that place a cwd by root (host's extension session scope); a root configured
+  earlier and changed since is not remembered. Because cleanup and removal delete folders under a root, a
+  root is refused (`WORKSPACE_PATH_TAKEN`, or `CHATS_CONTAINER` for the Chats root) when `<root>/<slug>` lies
+  in the reserved Chats root, inside a managed workspace (removal reclaims its folder, taking the nested
+  checkouts with it), inside another creation's folder, or — for a **configured** root — inside a user's
+  checkout: a project folder or an attached worktree. That last refusal keeps new checkouts out of folders
+  the user works in, where they would show up as untracked content and could be deleted with it; it does not
+  apply to the data-dir default, which a home-folder repository may legitimately contain. The checks run at
+  planning, before any record exists, and again at `prepare` against the pinned root, so a retried or
+  persisted creation is held to them before any Git or filesystem mutation. Paths are compared through
+  their nearest existing ancestor's real path, so a symlinked spelling of a root does not escape the rules.
 - **Owns:** `listExistingWorktrees(projectId)` (**async** — parses `git worktree list --porcelain -z` read
   through `gitAsync`, the same request-path-read rule `git/SPEC.md` states for `gitStatus`/`listCommits`:
   this is the Existing-Worktree dialog's populate call, so a slow/large registry must not freeze the host's
@@ -110,12 +126,13 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   `setWorkspaceDiffBase`); **branch names skip existing refs, worktree dirs, paths owned in the registry,
   and creation reservations.** Renaming frees the original branch name, but a registered workspace still
   owns its path even when the directory is missing (#1529). Managed creation takes one registry snapshot
-  for allocation and applies the same ownership rule as the live creation guards: a workspace at the path,
-  or a project at or inside it. A creation reserves its branch name from the first instant. Allocation
+  for allocation and applies the same per-path rule as the live creation guards (a path is **claimed** when
+  it is or contains a workspace, a project or another creation's folder), and checks the root's
+  `<root>/<slug>` folder once against the nesting rule below. A creation reserves its branch name from the first instant. Allocation
   lists heads once (`for-each-ref`, compared case-insensitively — a
   case-only twin is the same ref file on macOS/Windows) and stays synchronous so a name is reserved atomically
   (issue #1229: one `show-ref` per candidate blocked the event loop ~1 s at 100 `workspace-N` branches); path
-  `dataDir/worktrees/<project-slug>/<branch>`; **seeds the per-workspace artifacts folder**
+  `<managed-worktree-root>/<project-slug>/<branch>` (**Worktree root** below); **seeds the per-workspace artifacts folder**
   (`WORKSPACE_CONTEXT_DIR`, with a self-ignoring `*` `.gitignore` — zero git footprint) in the
   new worktree, the home for temp docs and agent outputs ([[submodule-server-artifacts]]) that stay out of git yet remain
   scannable by the spec tools (the path convention lives in `@thinkrail/shared/paths`; see
@@ -130,8 +147,10 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   `worktree add` of a large monorepo froze the host's only event loop for the whole checkout and outlived the
   client's 60s request): `startWorkspaceCreation(projectId, { name?, baseRef?, kickoff?, origin? })` plans the
   branch and path synchronously, persists a record in `workspace-creations.json` (`state: running`, `phase:
-  preparing`, the full kickoff incl. images, and a host-only `origin: "agent"` for an agent's `start_workspace`,
-  which never reaches the wire view) and returns its `WorkspaceCreation` view before any git runs. The job then
+  preparing`, the full kickoff incl. images, the root it was planned under as a host-only `managedRoot` — a
+  record from before the field is read as `<dataDir>/worktrees`, the only root that existed — and a host-only
+  `origin: "agent"` for an agent's `start_workspace`, neither of which reaches the wire view) and returns its
+  `WorkspaceCreation` view before any git runs. The job then
   (1) fetches a missing remote base, resolves the OID, and runs `worktree add --no-checkout` through `gitAsync`
   (no file writes, so it is quick), (2) moves to `phase: checking-out` and runs `git checkout --progress
   --no-recurse-submodules -f <branch> --` in the new worktree — the split exists because git reports checkout
@@ -164,12 +183,13 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   fails the create untouched, and a failed `worktree add` compare-and-deletes only the branch it may have
   made and drops the marker. With the marker, cleanup runs `worktree remove --force --force` (it also clears a
   missing or locked registration), removes a leftover directory (async, only once git no longer lists it and
-  only under `dataDir/worktrees`), then `update-ref -d refs/heads/<branch> <baseOid>`, which refuses a branch
+  only when it is exactly `<managedRoot>/<slug>/<branch>` of the record's own pinned root — never under a root
+  configured since, never the slug folder or deeper, never in the Chats root), then `update-ref -d refs/heads/<branch> <baseOid>`, which refuses a branch
   that moved. It reports whether nothing of ours remains (`clean`) and whether it removed anything; the record
   keeps `failed` with `cleanedUp: true` only when both hold, and keeps its marker — so Retry and Dismiss clean
   up again — whenever anything is left.
-  **Cleanup never touches a folder ThinkRail has open** (`managedPathOwned`: a workspace at that path or a
-  project at or inside it), re-checked after every await before each destructive step, and the host's
+  **Cleanup never touches a folder ThinkRail has open** (`managedPathOwned`: the path is claimed, or lies inside
+  a managed workspace or another creation), re-checked after every await before each destructive step, and the host's
   project-open door refuses a folder a creation still owns (`creationOwnsPath`), so nothing can adopt it
   mid-cleanup; a branch checked out in another worktree is left alone. **Host restart:** graceful shutdown
   aborts running jobs (`stopWorkspaceCreations`) and `interruptWorkspaceCreations` marks every leftover
@@ -206,7 +226,7 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   `branchMoveOwed(workspace, opts.by)` (not `renamed`, or `branchNamePending` equals the caller's
   `opts.by`) and only on the workspace's **own branch**: the branch the worktree was created on,
   derived as `basename(worktreePath)`. That is exact because the worktree dir is
-  `<dataDir>/worktrees/<slug>/<creation branch>` and never moves, ThinkRail branch names never contain `/`,
+  `<managed-worktree-root>/<slug>/<creation branch>` and never moves, ThinkRail branch names never contain `/`,
   and the only branch move gives a branch other than the basename. Otherwise the name is still set,
   `renamed: true` is still set, `branchNamePending = opts.by` (the naming chat's session id) records that
   the move is owed to that chat only, and
@@ -489,6 +509,7 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   `setWorkspaceSubagentsOverride`, `setWorkspaceSubagentMaxConcurrent`, `recordWorkspaceActivity`,
   `observedWorkspaceActivity`, `backfillWorkspaceActivity`,
   `recordWorkspaceHead`, `seedWorkspaceHead`, `settleWorkspace`, `unsettleWorkspace`, `setWorkspaceReview`,
+  `managedWorktreeRoots`, `setWorktreeDirectoryResolver`,
   `chatsRoot`, `isUnderChatsRoot`, `isChatsContainer`, `isChatWorkspace`,
   `isChatsContainerId`, `isChatWorkspaceId`, `resetChatIdCache`, `ensureChatsContainer`,
   `createChatRecord`, `chatWorkspaces`, `getChatWorkspace`, `markChatDeletionPending`,

@@ -23,6 +23,7 @@ import {
 	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
 	USER_THEMES_PROTOCOL_VERSION,
 	WINDOWS_SHELL_SETTINGS_PROTOCOL_VERSION,
+	WORKTREE_DIRECTORY_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import type { Translator } from "@thinkrail/locales/react";
@@ -634,6 +635,14 @@ export const SETTING = {
 		description: "settings.workspaces.projectsFolder.description",
 		keywords: ["clone", "new project", "directory", "path", "location"],
 		requiresProtocolVersion: PROJECTS_FOLDER_PROTOCOL_VERSION,
+	},
+	worktreeDirectory: {
+		id: "worktree-directory",
+		section: SettingsSection.Workspaces,
+		label: "settings.workspaces.worktreeDirectory.label",
+		description: "settings.workspaces.worktreeDirectory.description",
+		keywords: ["worktree", "directory", "folder", "path", "location", "checkout"],
+		requiresProtocolVersion: WORKTREE_DIRECTORY_PROTOCOL_VERSION,
 	},
 	githubCli: {
 		id: "github-cli",

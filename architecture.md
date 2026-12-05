@@ -119,7 +119,10 @@ dependency. This keeps test process drivers outside both launchers and the serve
    project the same panels differently; desktop docking does not define that projection. Detail:
    [[submodule-web-shell-layout]].
 6. **Workspaces are git worktrees.** project (git repo) → workspace (`git worktree` on its own
-   branch/cwd, under `~/.thinkrail/worktrees`) → {chats, files, terminals}. **Two deliberate
+   branch/cwd, under `~/.thinkrail/worktrees` or the folder the global worktree-directory setting names for
+   new ones, as `<root>/<project>/<branch>`; existing worktrees never move, and a root inside a managed
+   workspace or the Chats folder — whose removal deletes what is nested in it — or, when configured, inside
+   a project folder or an attached worktree is refused) → {chats, files, terminals}. **Two deliberate
    exceptions, both `kind`-marked on the wire and both *user-owned* — never renamed or reclaimed by
    ThinkRail:** every project carries exactly one built-in **Default workspace** (`kind: "default"`)
    whose cwd is the project folder itself (git's *main working tree*) — non-removable, non-renamable,

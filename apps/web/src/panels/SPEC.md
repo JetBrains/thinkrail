@@ -1430,7 +1430,15 @@ a project picker, the prompt hero, and the reused
   `protocolVersion >= WORKSPACE_SETTLE_PROTOCOL_VERSION`) — **Projects folder** (from
   `PROJECTS_FOLDER_PROTOCOL_VERSION`): a host-path text field (`useSettingsDraft`, committed on Enter/blur as
   `settings.update { projectsFolder }`, a blank or relative draft refused inline, a padded one committed trimmed so the host's echo settles it, Reset to `~/thinkrail`) naming where the
-  New project and Clone repository dialogs start and where an agent's `open_project` clones; and
+  New project and Clone repository dialogs start and where an agent's `open_project` clones;
+  **Worktree directory** (from `WORKTREE_DIRECTORY_PROTOCOL_VERSION`, below Projects folder): the same field
+  pattern over `settings.update { worktreeDirectory }` — a draft that is neither blank nor absolute
+  (`isWorktreeDirectory`) is refused inline, a blank one is committed as `null` (the `~/.thinkrail/worktrees`
+  default, which the placeholder shows), Reset clears it — plus **Browse…**, which opens the host's
+  `dialog.selectDirectory` (so the pick counts as a setup `directory_pick`, as the project dialogs' do; a
+  failed picker is a toast, and the field still takes a typed path) and commits the chosen folder. The host
+  refuses a root nested in a managed workspace, a project folder or the Chats root when a workspace is
+  created, not when the setting is saved, so the row's description says so up front; and
   **Settle idle workspaces after**, an
   **expensive** choice of 1 / 3 / 7 (default) / 14 days / Never (a stray arrow must not settle workspaces),
   written as `settings.update { settleIdleDays }` (`null` for Never) and converging through

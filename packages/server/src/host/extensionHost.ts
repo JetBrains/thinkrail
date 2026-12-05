@@ -28,7 +28,7 @@ import { logger } from "../log";
 import { dataDir } from "../persistence";
 import { listProjects } from "../projects";
 import { listTurns } from "../turns";
-import { listAllWorkspaceRecords, listWorkspaceRecords } from "../workspaces";
+import { listAllWorkspaceRecords, listWorkspaceRecords, managedWorktreeRoots } from "../workspaces";
 import { historyHiddenCwd } from "./chats";
 import { buildHistoryScope } from "./historyScope";
 
@@ -68,10 +68,10 @@ function sessionScope(scope: HistoryScope): ExtensionSessionView {
 	const bySlug = new Map(
 		projects.filter((project) => project.kind !== "chats").map((p) => [p.slug, p]),
 	);
-	const worktreesRoot = join(dataDir(), "worktrees");
+	const worktreeRoots = managedWorktreeRoots();
 
-	const removed = (cwd: string): ExtensionSessionPlacement | null => {
-		const rel = strictlyInside(worktreesRoot, cwd);
+	const removedUnder = (root: string, cwd: string): ExtensionSessionPlacement | null => {
+		const rel = strictlyInside(root, cwd);
 		if (rel === null) return null;
 		const [slug = "", ...folder] = rel.split(sep);
 		const project = bySlug.get(slug);
@@ -83,6 +83,13 @@ function sessionScope(scope: HistoryScope): ExtensionSessionView {
 			workspaceName: folder.join("/"),
 			workspace: "removed",
 		};
+	};
+	const removed = (cwd: string): ExtensionSessionPlacement | null => {
+		for (const root of worktreeRoots) {
+			const placement = removedUnder(root, cwd);
+			if (placement) return placement;
+		}
+		return null;
 	};
 
 	const inScope = (projectId: string | null) =>
