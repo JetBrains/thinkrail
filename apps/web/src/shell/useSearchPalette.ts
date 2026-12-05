@@ -45,6 +45,7 @@ import {
 	selectHostReachable,
 	selectHostSearchAvailable,
 	selectRecordFirstPrompts,
+	selectSettledRemovalCandidates,
 	selectSupportsOnboarding,
 	selectWorkspaceById,
 	selectWorkspaceReadAction,
@@ -159,6 +160,12 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 	const settleBlocked = useAppStore(
 		(s) => s.activeWorkspaceId !== null && selectWorkspaceSettleBlocked(s, s.activeWorkspaceId),
 	);
+	const settledRemovalReviewable = useAppStore((s) => {
+		const projectId = selectActiveWorkspace(s)?.projectId;
+		return selectSettledRemovalCandidates(s, now).some(
+			(row) => row.workspace.projectId === projectId,
+		);
+	});
 	useWorkspaceBackfill();
 	const firstPrompts = useAppStore(useShallow(selectRecordFirstPrompts));
 	const settingsGroups = useMemo(
@@ -272,6 +279,7 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 			canSettle: activeWorkspace !== null && canSettleWorkspace(protocolVersion, activeWorkspace),
 			settled,
 			settleBlocked,
+			settledRemovalReviewable,
 			settingsGroups,
 			settingEntries,
 			tabActions,
@@ -307,6 +315,7 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 				markUnread: markWorkspaceUnread,
 				settle: settleWorkspace,
 				unsettle: unsettleWorkspace,
+				reviewSettledRemoval: (projectId) => store().setSettledRemovalReview({ projectId }),
 				reveal: revealWorkspace,
 				copyPath: (workspace) => void copyText(workspace.worktreePath),
 				openIn: openWorkspaceIn,
@@ -354,6 +363,7 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 		protocolVersion,
 		settled,
 		settleBlocked,
+		settledRemovalReviewable,
 		nativeShortcuts,
 		keybindings,
 		pageZoom,

@@ -6,6 +6,7 @@ import type {
 	ReviewComment,
 	ReviewFixDetails,
 	ReviewSendResult,
+	SettledRemovalResult,
 	TemplateReadLocation,
 	ThinkingLevel,
 	WireModel,
@@ -42,6 +43,7 @@ import {
 	getSessionResources,
 	getSessionStats,
 	getSessionWorkspaceId,
+	hasBusySession,
 	hasSession,
 	isHostResourceId,
 	isMcpLoginId,
@@ -264,8 +266,10 @@ import { ensureWatch, notifyWorkspacePathsChanged, stopWatch } from "../watch";
 import {
 	assertNotChatsContainer,
 	assertNotChatWorkspace,
+	assertWorkspaceAcceptsInput,
 	awaitWorkspaceCreation,
 	type CreationHandoff,
+	checkWorkspaceRemoval,
 	createWorkspace,
 	dismissWorkspaceCreation,
 	forgetWorkspace,
@@ -279,6 +283,7 @@ import {
 	listWorkspaceCreations,
 	listWorkspaceRecords,
 	listWorkspaces,
+	observedWorkspaceActivity,
 	openExistingWorktree,
 	previewRefPaths,
 	reclaimWorktree,
@@ -292,6 +297,7 @@ import {
 	setWorkspaceSkillOverride,
 	setWorkspaceSubagentMaxConcurrent,
 	setWorkspaceSubagentsOverride,
+	stageWorktreeRemoval,
 	startWorkspaceCreation,
 	unsettleWorkspace,
 	workspaceDiffStats,
@@ -378,7 +384,9 @@ import { runObservation } from "./runAnalytics";
 import { hostSearch, publishSearchText } from "./search";
 import { trailingSingleFlight } from "./sessionStateList";
 import {
+	checkSettledRemoval,
 	findWorkspaceReviewOutcome,
+	reviewOpen,
 	scheduleLifecyclePass,
 	stampTerminalActivity,
 } from "./settledLifecycle";
@@ -419,14 +427,78 @@ type WsHandler<M extends WsMethodName> = (
 
 type WsHandlers = { [M in WsMethodName]: WsHandler<M> };
 
-async function archiveTeardown(ws: Workspace): Promise<void> {
+async function archiveTeardown(ws: Workspace, reclaim: boolean): Promise<void> {
 	try {
 		await removeWorkspaceSessions(ws.id, ws.worktreePath);
 		await settleChangeArtifacts(ws.id);
-		await reclaimWorktree(ws);
+		if (reclaim) await reclaimWorktree(ws);
 	} catch {
 		log.warn(`workspace archive teardown failed for ${ws.id}`);
 	}
+}
+
+function archiveWorkspace(id: string, reclaim = true): void {
+	const ws = forgetWorkspace(id);
+	if (!ws) return;
+	evictSpecIndex(ws.id);
+	evictSpecRoot(ws.worktreePath);
+	removeWorkspaceReviews(ws.id);
+	forgetWorkspaceChanges(ws.id);
+	forgetWorkspaceTurns(ws.id);
+	removeWorkspaceArtifacts(ws.id);
+	stopWatch(ws.id);
+	closeWorkspaceTerminals(ws.id);
+	void archiveTeardown(ws, reclaim);
+}
+
+function removeSettledWorkspace(
+	id: string,
+	seenActiveAt: number | undefined,
+): Promise<SettledRemovalResult> {
+	const known = Math.max(seenActiveAt ?? 0, observedWorkspaceActivity(id) ?? 0);
+	return withChangeLock(id, async (): Promise<SettledRemovalResult> => {
+		const current = () => listAllWorkspaceRecords().find((workspace) => workspace.id === id);
+		const ws = current();
+		if (!ws) return { removed: true };
+		if (ws.kind === "default" || isChatWorkspace(ws)) return { removed: false, reason: "unsafe" };
+		const changed = (record: Workspace, seen = known) =>
+			record.settledOverride === "active" || (record.lastActiveAt ?? 0) > seen;
+		if (changed(ws, seenActiveAt ?? 0)) return { removed: false, reason: "changed" };
+		if (hasBusySession(id)) return { removed: false, reason: "running" };
+		const review = await findWorkspaceReviewOutcome(ws, { fresh: true });
+		const open = reviewOpen(review);
+		if (open === null) return { removed: false, reason: "unsafe" };
+		setWorkspaceReview(id, review.value, ws.branch);
+		if (open) return { removed: false, reason: "changed" };
+		await settleChangeArtifacts(id);
+		const [check] = await checkWorkspaceRemoval([id]);
+		if (check?.dirty !== 0 || check.unpushed !== 0 || check.movable !== true) {
+			return { removed: false, reason: "unsafe" };
+		}
+		const latest = current();
+		if (!latest) return { removed: true };
+		if (latest.branch !== ws.branch || changed(latest))
+			return { removed: false, reason: "changed" };
+		if (hasBusySession(id)) return { removed: false, reason: "running" };
+		const staged = await stageWorktreeRemoval(latest);
+		if (!staged) return { removed: false, reason: "unsafe" };
+		const after = current();
+		const busy = hasBusySession(id);
+		if (after && (busy || changed(after))) {
+			if (!(await staged.restore())) {
+				log.warn(`worktree was not restored after a cancelled removal of ${id}`);
+			}
+			return { removed: false, reason: busy ? "running" : "changed" };
+		}
+		if (!(await staged.discard())) {
+			if (!(await staged.restore())) {
+				log.warn(`worktree was not restored after a refused removal of ${id}`);
+			}
+			return { removed: false, reason: "unsafe" };
+		}
+		archiveWorkspace(id, false);
+		return { removed: true };
+	});
 }
 
 async function sendUserMessage(
@@ -436,6 +508,8 @@ async function sendUserMessage(
 	clientKey: string,
 	operation: () => Promise<void>,
 ): Promise<{ ok: true }> {
+	const workspaceId = getSessionWorkspaceId(sessionId);
+	if (workspaceId !== undefined) assertWorkspaceAcceptsInput(workspaceId);
 	const control = isControlMessage(text);
 	const provider = control ? undefined : sessionProviderAnalytics(sessionId);
 	await ackSend(runObservation.send(sessionId, control ? "internal" : "user", operation));
@@ -920,7 +994,8 @@ const handlers: WsHandlers = {
 		return { ok: true } as const;
 	},
 	"workspace.settle": (params) => settleWorkspace(params.id),
-	"workspace.unsettle": (params) => unsettleWorkspace(params.id),
+	"workspace.unsettle": (params) =>
+		withChangeLock(params.id, async () => unsettleWorkspace(params.id)),
 	"workspace.markUnread": async (params) => ({
 		record: await markWorkspaceUnread(sessionStateWorkspace(getWorkspace(params.id))),
 	}),
@@ -928,21 +1003,11 @@ const handlers: WsHandlers = {
 		records: await markWorkspaceRead(sessionStateWorkspace(getWorkspace(params.id))),
 	}),
 	"workspace.remove": (params) => {
-		const id = params.id;
-		const ws = forgetWorkspace(id);
-		if (ws) {
-			evictSpecIndex(ws.id);
-			evictSpecRoot(ws.worktreePath);
-			removeWorkspaceReviews(ws.id);
-			forgetWorkspaceChanges(ws.id);
-			forgetWorkspaceTurns(ws.id);
-			removeWorkspaceArtifacts(ws.id);
-			stopWatch(ws.id);
-			closeWorkspaceTerminals(ws.id);
-			void archiveTeardown(ws);
-		}
+		archiveWorkspace(params.id);
 		return { ok: true } as const;
 	},
+	"workspace.removalCheck": (params) => checkSettledRemoval(params.ids),
+	"workspace.removeSettled": (params) => removeSettledWorkspace(params.id, params.lastActiveAt),
 	"workspace.diffStats": (params) => workspaceDiffStats(params.id),
 	"chat.create": (params) => createChat(params),
 	"chat.delete": async (params) => {
@@ -1300,7 +1365,7 @@ const handlers: WsHandlers = {
 		tabs: listTerminals(params.workspaceId),
 	}),
 	"terminal.write": (p, ctx) => {
-		const workspaceId = writeTerminal(p.id, p.data, ctx.clientKey);
+		const workspaceId = writeTerminal(p.id, p.data, ctx.clientKey, assertWorkspaceAcceptsInput);
 		stampTerminalActivity(workspaceId, p.data);
 		return { ok: true } as const;
 	},

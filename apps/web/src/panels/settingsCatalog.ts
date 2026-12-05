@@ -17,6 +17,7 @@ import {
 	QUESTION_PANEL_PROTOCOL_VERSION,
 	REPEAT_HINT_PROTOCOL_VERSION,
 	REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION,
+	SETTLED_REMOVAL_PROTOCOL_VERSION,
 	SUBAGENT_CATALOG_PROTOCOL_VERSION,
 	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
 	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
@@ -617,6 +618,14 @@ export const SETTING = {
 		label: "settings.workspaces.title",
 		description: "settings.workspaces.description",
 		keywords: ["idle", "settled", "shelf"],
+	},
+	settledRemoval: {
+		id: "settled-removal",
+		section: SettingsSection.Workspaces,
+		label: "settings.workspaces.removal.title",
+		description: "settings.workspaces.removal.description",
+		keywords: ["remove", "delete", "clean up", "settled", "worktree"],
+		requiresProtocolVersion: SETTLED_REMOVAL_PROTOCOL_VERSION,
 	},
 	projectsFolder: {
 		id: "projects-folder",

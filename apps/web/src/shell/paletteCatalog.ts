@@ -101,6 +101,7 @@ export interface PaletteCatalogDeps {
 	readonly canSettle: boolean;
 	readonly settled: boolean;
 	readonly settleBlocked: boolean;
+	readonly settledRemovalReviewable: boolean;
 	readonly settingsGroups: readonly SettingsNavGroup[];
 	readonly settingEntries: readonly SettingEntry[];
 	readonly tabActions: readonly TabAction[];
@@ -137,6 +138,7 @@ export interface PaletteCatalogActions {
 	readonly markUnread: (workspaceId: string) => void;
 	readonly settle: (workspaceId: string) => void;
 	readonly unsettle: (workspaceId: string) => void;
+	readonly reviewSettledRemoval: (projectId: string) => void;
 	readonly reveal: (workspace: Workspace) => void;
 	readonly copyPath: (workspace: Workspace) => void;
 	readonly openIn: (workspace: Workspace, editor: EditorInfo) => void;
@@ -593,6 +595,16 @@ function workspaceCommands(deps: PaletteCatalogDeps): Command[] {
 						run: () => actions.settle(workspaceId),
 					},
 		);
+	}
+	if (deps.settledRemovalReviewable) {
+		commands.push({
+			id: "workspace.reviewSettledRemoval",
+			title: t("commands.workspace.reviewSettledRemoval"),
+			group: "workspace",
+			icon: RiDeleteBinLine,
+			keywords: ["remove", "delete", "clean up", "settled", "shelf", "worktree"],
+			run: () => actions.reviewSettledRemoval(activeWorkspace.projectId),
+		});
 	}
 	commands.push(
 		{

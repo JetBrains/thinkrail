@@ -34,6 +34,10 @@ the palette ranks with — kept here so host-side search can rank with the same 
   conversation asked of a chat — the client starts a new chat instead), **`CHAT_DELETING`** (a delete of
   this chat is running — wait for its `workspace.removed`, never start a sibling) and
   **`CHAT_DELETION_PENDING`** (a delete did not finish — offer Retry, nothing else),
+  **`WORKSPACE_REMOVING`** (a prompt, steer, follow-up or terminal write reached a workspace whose checkout
+  a `workspace.removeSettled` has staged — refused before dispatch, never queued, so the composer takes a
+  message back and a terminal says input is paused; input is accepted again if the removal restores the
+  checkout),
   `CONTINUATION_UNKNOWN` (`chat.continuationStatus` for an operation the host neither holds nor linked —
   a restart lost it mid-flight; the card offers Retry), `CONTINUATION_IN_FLIGHT` (`chat.continue` for
   another project while the chat is already being continued — the first gesture is never silently
@@ -511,7 +515,17 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   plus session state, never a wire field; **`WORKSPACE_SETTLE_PROTOCOL_VERSION`** (v78) pins the fields
   together with **`workspace.settle`** / **`workspace.unsettle`** (`{ id }` — Default rejected server-side;
   the response is the updated record and the `workspace.updated` push converges every client). Settling
-  never touches disk; `workspace.remove` stays the only teardown, one row at a time),
+  never touches disk; `workspace.remove` stays the unguarded teardown. **`SETTLED_REMOVAL_PROTOCOL_VERSION`**
+  (v144) adds **`workspace.removalCheck { ids }`** → `WorkspaceRemovalCheck[]` (per row, everything the
+  removal refuses on: uncommitted files `dirty` and unpushed commits `unpushed`, `reviewOpen` for an open
+  pull/merge request, and `movable`, `false` when git cannot move the checkout aside because it holds an
+  initialised submodule or is locked; each is `null` when the host could not answer, such as a review lookup with `gh`
+  missing or signed out) and **`workspace.removeSettled { id,
+  lastActiveAt? }`** → `SettledRemovalResult` (`{ removed: true }` or `{ removed: false, reason:
+  "changed" | "running" | "unsafe" }`), the host-rechecked removal behind the long-settled review, with
+  **`SLOW_GIT_TIMEOUT_MS`** (the host's deadline for one slow git step, which `server/git` re-exports) and
+  **`SETTLED_REMOVAL_TIMEOUT_MS`** (the client's wait for one `removeSettled`, derived from it — the host
+  SPEC owns the count)),
   **`OpenBranchReview`** (the review reference for the active branch: PR vs MR + number, plus an optional
   **`state`** — `"open" | "merged" | "closed"`, absent on a pre-v78 host and read as open — and
   **`changedAt`**, the ms time the provider merged or closed it; v88 adds lookup-only **`details`** for an
@@ -724,6 +738,8 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   spawns queue — overridden only by `Workspace.subagentMaxConcurrentOverride`; **`settleIdleDays`** (default `7`, `null` = never; on the wire
   from `WORKSPACE_SETTLE_PROTOCOL_VERSION` = v78) is the idle window after which a quiet workspace settles
   into its project's shelf — a host-wide number because "how long is quiet" is a habit, not a project fact;
+  **`settledRemovalDays`** (default `null` = never, 1–365, `isSettledRemovalDays`; v144) is how long a row
+  stays settled before the client suggests reviewing it for removal — opt-in because removal deletes chats;
   **`projectsFolder`** (default **`DEFAULT_PROJECTS_FOLDER`** = `~/thinkrail`, `isProjectsFolder`: at most 4096
   characters without NUL that, trimmed, is rooted — `~`, `~/…`, `/…`, a drive `C:\…` or a UNC `\\…` — so
   every consumer can resolve it; stored trimmed; on the wire from

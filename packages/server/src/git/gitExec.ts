@@ -1,13 +1,15 @@
 import { accessSync, constants } from "node:fs";
 import { resolve } from "node:path";
+import { SLOW_GIT_TIMEOUT_MS } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
 import { spawnSyncCaptured, spawnSyncCapturedBytes } from "@thinkrail/shared/spawn";
 import { type BoundedStream, runBounded, streamBounded } from "../subprocess";
 
+export { SLOW_GIT_TIMEOUT_MS };
+
 const NETWORK_TIMEOUT_MS = 55_000;
 const SYNC_TIMEOUT_MS = 10_000;
 let syncTimeoutMs = SYNC_TIMEOUT_MS;
-export const SLOW_GIT_TIMEOUT_MS = 5 * 60_000;
 
 export function indexWriteTimeoutFor(platform: NodeJS.Platform) {
 	return platform === "win32" ? null : SLOW_GIT_TIMEOUT_MS;

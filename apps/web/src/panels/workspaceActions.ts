@@ -3,6 +3,7 @@ import {
 	PROJECT_ORDER_PROTOCOL_VERSION,
 	PROJECT_RENAME_PROTOCOL_VERSION,
 	type Project,
+	SETTLED_REMOVAL_TIMEOUT_MS,
 	WORKSPACE_RENAME_PROTOCOL_VERSION,
 	type Workspace,
 } from "@thinkrail/contracts";
@@ -18,7 +19,12 @@ import {
 	useState,
 } from "react";
 import { supportsWorkspaceSettling, toast, useAppStore } from "../store";
-import { errorText, getTransport, prewarmWorkspaceSkillLoad } from "../transport";
+import {
+	errorText,
+	getTransport,
+	prewarmWorkspaceSkillLoad,
+	RequestTimeoutError,
+} from "../transport";
 
 const PREWARM_WORKSPACE_LIMIT = 8;
 
@@ -282,6 +288,37 @@ export function removeWorkspace(workspaceId: string): void {
 	void getTransport()
 		.request("workspace.remove", { id: workspaceId })
 		.catch((err) => toast.error(errorText(err, t("panels.workspaceActions.removeFailed"))));
+}
+
+/** One guarded request per row, so a long list never outlives a request timeout; the host rechecks each. */
+export async function removeSettledWorkspaces(
+	workspaces: readonly Pick<Workspace, "id" | "lastActiveAt">[],
+): Promise<{ removed: number; kept: number; unconfirmed: number }> {
+	const counts = { removed: 0, kept: 0, unconfirmed: 0 };
+	for (const workspace of workspaces) {
+		const outcome = await getTransport()
+			.request(
+				"workspace.removeSettled",
+				{
+					id: workspace.id,
+					...(workspace.lastActiveAt === undefined ? {} : { lastActiveAt: workspace.lastActiveAt }),
+				},
+				{ timeoutMs: SETTLED_REMOVAL_TIMEOUT_MS },
+			)
+			.then(
+				(result) => (result.removed ? "removed" : "kept"),
+				(err: unknown) => (err instanceof RequestTimeoutError ? "unconfirmed" : "kept"),
+			);
+		counts[outcome] += 1;
+	}
+	if (counts.removed > 0) {
+		toast.success(t("panels.settledRemoval.removed", { count: counts.removed }));
+	}
+	if (counts.kept > 0) toast.warning(t("panels.settledRemoval.kept", { count: counts.kept }));
+	if (counts.unconfirmed > 0) {
+		toast.info(t("panels.settledRemoval.unconfirmed", { count: counts.unconfirmed }));
+	}
+	return counts;
 }
 
 export function openWorkspaceIn(workspace: Workspace, editor: EditorInfo): void {

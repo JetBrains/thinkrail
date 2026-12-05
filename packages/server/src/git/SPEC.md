@@ -422,7 +422,8 @@ additions remain visible; the host never rewrites the user's repository or globa
   `snapshotWorktree`, `ignoredPaths`.
 - **Allowed deps:** `persistence` (workspace + project lookup), `log`; `fs` (`resourceMeta`/`decodeText` —
   the one content classification, so a diff side's metadata cannot disagree with `fs.readFile`'s);
-  `contracts` (`Git*`/`BranchList`/`ResourceMeta` types);
+  `contracts` (`Git*`/`BranchList`/`ResourceMeta` types, and `SLOW_GIT_TIMEOUT_MS`, defined there so a client can
+  outwait it and re-exported here);
   `subprocess` (`runBounded`, the bounded child behind both async runners);
   `@thinkrail/shared/codedError` (naming a failure for the wire); `@thinkrail/shared/spawn`
   (`spawnSyncCaptured` / `spawnSyncCapturedBytes`, the sync runners with `windowsHide`).

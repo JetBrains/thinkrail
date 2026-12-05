@@ -1,14 +1,15 @@
 import { statSync } from "node:fs";
 import { join } from "node:path";
-import type { SessionStateRecord, Workspace } from "@thinkrail/contracts";
+import type { SessionStateRecord, Workspace, WorkspaceRemovalCheck } from "@thinkrail/contracts";
 import { listSessions } from "../agent";
-import { findBranchReviewOutcome } from "../branch-review";
+import { type BranchReviewOutcome, findBranchReviewOutcome } from "../branch-review";
 import { logger } from "../log";
 import { onBaseBranch } from "../pr";
 import { listProjects } from "../projects";
 import { getConfig } from "../settings";
 import {
 	backfillWorkspaceActivity,
+	checkWorkspaceRemoval,
 	isChatsContainer,
 	isChatsContainerId,
 	isChatWorkspace,
@@ -124,6 +125,27 @@ export async function findWorkspaceReviewOutcome(
 ) {
 	if (onBaseBranch(workspace)) return { reliable: true, value: null };
 	return findBranchReviewOutcome(workspace.worktreePath, workspace.branch, opts);
+}
+
+/** The removal's review fact: `true` keeps the row, `null` = the provider could not answer. */
+export function reviewOpen(outcome: BranchReviewOutcome): boolean | null {
+	if (!outcome.reliable) return null;
+	return outcome.value !== null && (outcome.value.state ?? "open") === "open";
+}
+
+export async function checkSettledRemoval(ids: string[]): Promise<WorkspaceRemovalCheck[]> {
+	const records = new Map(listAllWorkspaceRecords().map((row) => [row.id, row]));
+	const open = new Map<string, boolean | null>();
+	const [checks] = await Promise.all([
+		checkWorkspaceRemoval(ids),
+		forEachBounded(ids, REVIEW_REFRESH_CONCURRENCY, async (id) => {
+			const row = records.get(id);
+			if (!row) return;
+			const outcome = await findWorkspaceReviewOutcome(row, { fresh: false }).catch(() => null);
+			open.set(id, outcome ? reviewOpen(outcome) : null);
+		}),
+	]);
+	return checks.map((check) => ({ ...check, reviewOpen: open.get(check.id) ?? null }));
 }
 
 async function refreshReview(row: Workspace, fresh: boolean): Promise<void> {

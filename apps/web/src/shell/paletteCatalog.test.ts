@@ -96,6 +96,7 @@ function deps(overrides: Partial<PaletteCatalogDeps> = {}): PaletteCatalogDeps {
 		canSettle: true,
 		settled: false,
 		settleBlocked: false,
+		settledRemovalReviewable: false,
 		settingsGroups: [],
 		settingEntries: [],
 		tabActions: [],
@@ -129,6 +130,7 @@ function deps(overrides: Partial<PaletteCatalogDeps> = {}): PaletteCatalogDeps {
 			markUnread: noop,
 			settle: noop,
 			unsettle: noop,
+			reviewSettledRemoval: noop,
 			reveal: noop,
 			copyPath: noop,
 			openIn: noop,
@@ -510,6 +512,35 @@ describe("palette Settle availability", () => {
 			currentTranslator()("search.palette.offlineReason"),
 		);
 		expect(row("workspace.settle", deps({ canSettle: false }))).toBeUndefined();
+	});
+});
+
+describe("palette settled-removal review", () => {
+	test("opens the review for the active workspace's project while it has candidates, offline too, and is left out otherwise", () => {
+		expect(row("workspace.reviewSettledRemoval", deps())).toBeUndefined();
+		expect(
+			row(
+				"workspace.reviewSettledRemoval",
+				deps({ settledRemovalReviewable: true, activeWorkspace: null }),
+			),
+		).toBeUndefined();
+		const reviewed: string[] = [];
+		const review = row(
+			"workspace.reviewSettledRemoval",
+			deps({
+				settledRemovalReviewable: true,
+				actions: {
+					...deps().actions,
+					reviewSettledRemoval: (projectId) => reviewed.push(projectId),
+				},
+			}),
+			false,
+		);
+		expect(review?.title).toBe("Review settled workspaces to remove");
+		expect(review?.subtitle).toBe("Workspace");
+		expect(review?.disabledReason).toBeUndefined();
+		review?.run?.();
+		expect(reviewed).toEqual(["p1"]);
 	});
 });
 

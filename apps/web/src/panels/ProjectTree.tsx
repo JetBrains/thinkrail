@@ -80,6 +80,7 @@ import {
 	selectProjectIsRunning,
 	selectProjectNeedsAttention,
 	selectRepoProjects,
+	selectSettledRemovalCandidates,
 	selectSupportsOnboarding,
 	selectWorkspaceIsRunning,
 	selectWorkspaceNeedsAttention,
@@ -187,6 +188,7 @@ export function ProjectTree({
 	const supportsSettling = useAppStore((s) => s.workspaceSettlingSupported);
 	const sessionStateByWorkspace = useAppStore((s) => s.sessionStateByWorkspace);
 	const settleIdleDays = useAppStore((s) => s.settleIdleDays);
+	const settledRemovalDays = useAppStore((s) => s.settledRemovalDays);
 	const settledShelfExpanded = useAppStore((s) => s.settledShelfExpanded);
 	const settledShelfShown = useAppStore((s) => s.settledShelfShown);
 	const now = useNow();
@@ -267,6 +269,11 @@ export function ProjectTree({
 		const timer = setTimeout(announceSettledShelf, SETTLED_NOTICE_QUIET_MS);
 		return () => clearTimeout(timer);
 	}, [autoSettledKey]);
+
+	const removalCandidates = selectSettledRemovalCandidates(
+		{ ...partitionState, settledRemovalDays, protocolVersion },
+		now,
+	);
 
 	const connectionGeneration = useAppStore((s) => s.connectionGeneration);
 	const [listFailures, setListFailures] = useState<Readonly<Record<string, string>>>({});
@@ -537,6 +544,10 @@ export function ProjectTree({
 												shelfExpanded={settledShelfExpanded[project.id] === true}
 												shelfShown={settledShelfShown[project.id] ?? SETTLED_SHELF_PAGE}
 												creations={creationRows}
+												removableCount={
+													removalCandidates.filter((row) => row.workspace.projectId === project.id)
+														.length
+												}
 												renderRow={(ws, settled) =>
 													workspaceCreations[ws.id] ? null : (
 														<WorkspaceRow
@@ -695,6 +706,7 @@ function SettledPartition({
 	shelfExpanded,
 	shelfShown,
 	creations,
+	removableCount,
 	renderRow,
 }: {
 	enabled: boolean;
@@ -703,6 +715,7 @@ function SettledPartition({
 	shelfExpanded: boolean;
 	shelfShown: number;
 	creations: ReactNode;
+	removableCount: number;
 	renderRow: (workspace: Workspace, settled: SettledReason | null) => ReactNode;
 }) {
 	const t = useT();
@@ -729,6 +742,8 @@ function SettledPartition({
 		toggles: true,
 	});
 	const moreItem = useTreeItem(`settled-more:${projectId}`, { level: 3, label: moreLabel });
+	const reviewRemoval = () => useAppStore.getState().setSettledRemovalReview({ projectId });
+	const reviewOnMenuCloseRef = useRef(false);
 	if (!enabled) {
 		return (
 			<ul
@@ -745,29 +760,69 @@ function SettledPartition({
 			<ul role="none" data-focus-list={`workspaces:${projectId}`} className="flex flex-col gap-2">
 				{liveRows}
 			</ul>
-			<div
-				data-testid="settled-shelf"
-				data-count={settledCount}
-				data-expanded={shelfExpanded}
-				className="flex h-panel-row min-w-0 items-center gap-4 rounded-sm pr-4 pl-12 text-text-subtle tr-text-metadata hover:bg-control-bg-hovered"
-			>
-				<button
-					type="button"
-					{...shelfItem}
-					data-testid="settled-shelf-toggle"
-					data-focus-fallback={`settled:${projectId}`}
-					onClick={() => useAppStore.getState().toggleSettledShelf(projectId)}
-					className="-mx-4 -my-2 flex min-w-0 flex-1 items-center gap-4 rounded-sm px-4 py-2 text-left focus-visible:focus-ring-inset"
+			<ContextMenu>
+				<ContextMenuTrigger
+					asChild
+					disabled={removableCount === 0}
+					onKeyDown={openContextMenuFromKeyboard}
 				>
-					{shelfExpanded ? (
-						<ChevronDown className="size-14 shrink-0" />
-					) : (
-						<ChevronRight className="size-14 shrink-0" />
-					)}
-					<RiCheckboxCircleLine className="size-14 shrink-0" />
-					<span className="truncate">{shelfLabel}</span>
-				</button>
-			</div>
+					<div
+						data-testid="settled-shelf"
+						data-count={settledCount}
+						data-expanded={shelfExpanded}
+						className="flex h-panel-row min-w-0 items-center gap-4 rounded-sm pr-4 pl-12 text-text-subtle tr-text-metadata hover:bg-control-bg-hovered data-[state=open]:bg-control-bg-selected"
+					>
+						<button
+							type="button"
+							{...shelfItem}
+							data-testid="settled-shelf-toggle"
+							data-focus-fallback={`settled:${projectId}`}
+							onClick={() => useAppStore.getState().toggleSettledShelf(projectId)}
+							className="-mx-4 -my-2 flex min-w-0 flex-1 items-center gap-4 rounded-sm px-4 py-2 text-left focus-visible:focus-ring-inset"
+						>
+							{shelfExpanded ? (
+								<ChevronDown className="size-14 shrink-0" />
+							) : (
+								<ChevronRight className="size-14 shrink-0" />
+							)}
+							<RiCheckboxCircleLine className="size-14 shrink-0" />
+							<span className="truncate">{shelfLabel}</span>
+						</button>
+						{removableCount > 0 ? (
+							<button
+								type="button"
+								{...treeRowControlProps}
+								data-testid="settled-shelf-review-removal"
+								title={t("panels.settledRemoval.reviewShelfLabel", { count: removableCount })}
+								onClick={reviewRemoval}
+								className="shrink-0 rounded-sm px-4 text-feedback-warning hover:underline"
+							>
+								{t("panels.settledRemoval.reviewShelf", { count: removableCount })}
+							</button>
+						) : null}
+					</div>
+				</ContextMenuTrigger>
+				<ContextMenuContent
+					data-testid="settled-shelf-actions"
+					onCloseAutoFocus={() => {
+						if (!reviewOnMenuCloseRef.current) return;
+						reviewOnMenuCloseRef.current = false;
+						reviewRemoval();
+					}}
+				>
+					{removableCount > 0 ? (
+						<ContextMenuItem
+							data-testid="settled-shelf-menu-review-removal"
+							onSelect={() => {
+								reviewOnMenuCloseRef.current = true;
+							}}
+						>
+							<Trash2 />
+							{t("panels.settledRemoval.reviewMenu", { count: removableCount })}
+						</ContextMenuItem>
+					) : null}
+				</ContextMenuContent>
+			</ContextMenu>
 			{shelfExpanded ? (
 				<ul
 					role="none"

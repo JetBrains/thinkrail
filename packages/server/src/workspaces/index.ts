@@ -45,8 +45,10 @@ export {
 	type WorkspacePathOwner,
 } from "./resolvePath";
 export {
+	assertWorkspaceAcceptsInput,
 	backfillWorkspaceActivity,
 	branchMoveOwed,
+	checkWorkspaceRemoval,
 	completeInitialTerminalReservation,
 	ensureWorkspaceScratchDir,
 	forgetWorkspace,
@@ -55,6 +57,7 @@ export {
 	listExistingWorktrees,
 	listWorkspaceRecords,
 	listWorkspaces,
+	observedWorkspaceActivity,
 	openExistingWorktree,
 	reclaimWorktree,
 	recordWorkspaceActivity,
@@ -69,6 +72,7 @@ export {
 	setWorkspaceSkillOverride,
 	setWorkspaceSubagentMaxConcurrent,
 	setWorkspaceSubagentsOverride,
+	stageWorktreeRemoval,
 	syncWorkspaceBranch,
 	unsettleWorkspace,
 	type WorkspaceLifecycleEvent,

@@ -716,10 +716,17 @@ export default function ChatView({
 		getTransport()
 			.request(method, params)
 			.catch((err) => {
-				useAppStore.getState().appendErrorTurn(sessionId, errorText(err));
-				const tooLarge = wsErrorCode(err) === "FRAME_TOO_LARGE";
-				if (queued || tooLarge) restoreTextToDraft(text);
-				if (tooLarge) composerRef.current?.restoreAttachments(attachments);
+				const code = wsErrorCode(err);
+				const removing = code === "WORKSPACE_REMOVING";
+				useAppStore
+					.getState()
+					.appendErrorTurn(
+						sessionId,
+						removing ? translate("chat.view.workspaceRemoving") : errorText(err),
+					);
+				const unsent = removing || code === "FRAME_TOO_LARGE";
+				if (queued || unsent) restoreTextToDraft(text);
+				if (unsent) composerRef.current?.restoreAttachments(attachments);
 				if (!queued) {
 					const streaming = useAppStore.getState().sessions[sessionId]?.isStreaming ?? false;
 					transcriptRef.current?.cancelImmediateTurn(streaming);

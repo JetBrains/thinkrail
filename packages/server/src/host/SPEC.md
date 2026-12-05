@@ -1117,8 +1117,51 @@ enabled/confirmed choice before entering analytics attribution.
   callback calls `recordWorkspaceHead`, with `watch`'s watch-started nudge wired to `seedWorkspaceHead` so
   first admission seeds and watcher recreation detects a HEAD move made while unwatched. Reading a result, selecting a workspace, or opening
   files never stamps — "looking is not working" is the user-visible rule. `workspace.settle` /
-  `workspace.unsettle` are thin handlers over the module; settling never touches disk, and
-  `workspace.remove` stays the only teardown. Starting `pr.open` itself stamps activity before its first
+  `workspace.unsettle` are thin handlers over the module; settling never touches disk.
+  **`workspace.removeSettled { id, lastActiveAt }`** is the guarded form of the same teardown, for the
+  long-settled review (#1264): under `withChangeLock(id)` it keeps the row (`{ removed: false, reason }`)
+  when the user pinned it or worked in it since the client looked (`changed`: the first read against the
+  client's `lastActiveAt`, every later read against the larger of that and `observedWorkspaceActivity`
+  taken synchronously on entry, because the review write below flushes a coalesced stamp the client could
+  never have seen, and a stamp on a settled row is never coalesced, so new work still reaches the first
+  read), a session there is busy
+  (`hasBusySession`, `running`), a fresh review lookup is open (`changed`) or unreliable, or
+  `checkWorkspaceRemoval` reports any uncommitted file, unpushed commit, a checkout git cannot move, or an
+  unknown answer (`unsafe`). **`workspace.removalCheck { ids }`** (`checkSettledRemoval`) reports those
+  same facts, so the review never offers a row the removal will keep: `checkWorkspaceRemoval`'s, plus
+  `reviewOpen` from the same `reviewOpen(outcome)` the removal refuses on (`null` when `gh`/`glab` is
+  missing or signed out, or the lookup failed). It is read-only — it never records the review, since that
+  write flushes a coalesced stamp the client's `lastActiveAt` predates — and accepts the module's 60 s
+  cached answer, a few lookups at a time; the removal itself looks up fresh. The removal re-reads the record
+  after the awaits, then moves the checkout aside intact with **`stageWorktreeRemoval`** (`git worktree move`,
+  atomic and reversible) and takes the final activity decision *before* deleting anything. If the record
+  was pinned or worked in, or a session turned busy, it moves the checkout back (nothing is rebuilt, so
+  edits made meanwhile survive) and keeps the row (`changed` / `running`). Otherwise it deletes the staged
+  checkout with plain `git worktree remove` (never `--force`, no `rm` fallback); if git refuses because a
+  file turned dirty, it moves the checkout back and keeps the row (`unsafe`); only once git has deleted it
+  does it archive, without a second reclaim. A delete git began but could not finish (a file it could not
+  unlink; the registration is already gone, so there is nothing to move back) archives the row like a
+  `workspace.remove` whose reclaim failed, with the leftover path logged, and answers removed: keeping it
+  would point the row at a missing checkout and answer `unsafe` on every retry. `workspace.unsettle` runs under the same `withChangeLock(id)`, so a pin arriving during the delete waits and then fails on the removed row instead of being silently dropped.
+  **The removal fence.** From the moment the checkout is staged until the row is archived or the
+  checkout is moved back, `session.prompt` / `session.steer` / `session.followUp` (`sendUserMessage`,
+  keyed by the session's workspace) and `terminal.write` (`writeTerminal`'s `admit`, before the PTY sees a
+  byte) refuse with **`WORKSPACE_REMOVING`** through the workspaces module's
+  `assertWorkspaceAcceptsInput` — the staging reservation itself, not a second lock: `withChangeLock`
+  only serializes (a revert or an artifact move holds it too, and a prompt must not queue behind those)
+  and `withUserRemoval` tracks artifact paths, so neither can say "this checkout is being deleted". The
+  fence goes up synchronously after the last busy check, so no input is admitted between that check and
+  the move; a refused input stamps no activity, so it cannot by itself cancel the removal the user
+  confirmed, and nothing accepted is torn down with the checkout. A restore lifts it; a restore git
+  refuses leaves it up (the checkout is not at its path) until the row is removed or the host restarts.
+  One row per request, and the client waits **`SETTLED_REMOVAL_TIMEOUT_MS`** (contracts) for each: four
+  times `SLOW_GIT_TIMEOUT_MS`, three for the awaited worktree steps (the staging move, the delete, and a
+  move back after a refusal) and one for the checks before them (each of their git steps stops at the 55 s
+  network deadline, the review lookup's at 8 s). The default 60 s wait read a removal the host went on to
+  finish as refused. Known limit: an external git process that detaches HEAD
+  and commits between the final check and git's removal of a clean worktree is not caught (closing it would
+  mean holding `HEAD.lock`, which a crash would leave behind). A stop between the two leaves a record without a worktree,
+  never a deleted record with work on disk. Starting `pr.open` itself stamps activity before its first
   await (opening a PR is work, so it reactivates a parked row) and persists any returned PR against the
   exact post-dirty-read branch reported by `openPr` (then strips that host-only context from the wire), so
   an external checkout switch during the mutation can neither drop nor misattach the created PR; accepting

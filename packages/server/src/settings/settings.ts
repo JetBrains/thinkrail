@@ -18,6 +18,7 @@ import {
 	isPullRequestFilter,
 	isQuestionPanelHeight,
 	isReviewAutoFixRounds,
+	isSettledRemovalDays,
 	isSettleIdleDays,
 	isSubagentMaxConcurrent,
 	isSystemThemePair,
@@ -75,6 +76,7 @@ const ACCEPTED_UPDATE_KEYS = {
 	jbcentralQuotaEnabled: true,
 	jbcentralQuotaRefreshSeconds: true,
 	settleIdleDays: true,
+	settledRemovalDays: true,
 	projectsFolder: true,
 	disabledSubagents: true,
 	disabledExtensions: true,
@@ -403,6 +405,12 @@ export function updateConfig(partial: AppConfigUpdate): AppConfig {
 		!isSettleIdleDays(runtimeUpdate.settleIdleDays)
 	) {
 		throw new Error("settleIdleDays must be a whole number of days from 1 to 365, or null");
+	}
+	if (
+		runtimeUpdate.settledRemovalDays !== undefined &&
+		!isSettledRemovalDays(runtimeUpdate.settledRemovalDays)
+	) {
+		throw new Error("settledRemovalDays must be a whole number of days from 1 to 365, or null");
 	}
 	if (
 		runtimeUpdate.projectsFolder !== undefined &&

@@ -3,6 +3,7 @@ import {
 	DEFAULT_CONFIG,
 	DEFAULT_PROJECTS_FOLDER,
 	isProjectsFolder,
+	isSettledRemovalDays,
 	isSettleIdleDays,
 	isSubagentMaxConcurrent,
 	RECENT_MODELS_LIMIT,
@@ -100,6 +101,7 @@ import {
 	SESSION_RENAME_PROTOCOL_VERSION,
 	SESSION_STATE_PROTOCOL_VERSION,
 	SESSION_TITLE_MAX_LENGTH,
+	SETTLED_REMOVAL_PROTOCOL_VERSION,
 	SPEC_SECTIONS_PROTOCOL_VERSION,
 	SPEECH_PROTOCOL_VERSION,
 	SUBAGENT_CATALOG_PROTOCOL_VERSION,
@@ -383,7 +385,7 @@ test("the compare hand-off carries an omitted body from v139", () => {
 
 test("the terminal's own font size is pinned to v143", () => {
 	expect(TERMINAL_FONT_SIZE_PROTOCOL_VERSION).toBe(143);
-	expect(PROTOCOL_VERSION).toBe(143);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(143);
 	expect(DEFAULT_CONFIG.terminalFontSize).toBeNull();
 });
 
@@ -469,9 +471,22 @@ test("the automatic review fix-rounds setting is pinned to v137", () => {
 });
 
 test("opening a worktree file in its default application is pinned to v140", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(140);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(FS_OPEN_EXTERNALLY_PROTOCOL_VERSION);
 	expect(FS_OPEN_EXTERNALLY_PROTOCOL_VERSION).toBe(140);
 	expect(WS_METHODS.fsOpenExternally).toBe("fs.openExternally");
+});
+
+test("settled workspace removal is pinned to v144", () => {
+	expect(PROTOCOL_VERSION).toBe(144);
+	expect(SETTLED_REMOVAL_PROTOCOL_VERSION).toBe(144);
+	expect(WS_METHODS.workspaceRemovalCheck).toBe("workspace.removalCheck");
+	expect(WS_METHODS.workspaceRemoveSettled).toBe("workspace.removeSettled");
+	expect(DEFAULT_CONFIG.settledRemovalDays).toBeNull();
+	expect(isSettledRemovalDays(null)).toBe(true);
+	for (const preset of [14, 30, 90, 365]) expect(isSettledRemovalDays(preset)).toBe(true);
+	expect(isSettledRemovalDays(0)).toBe(false);
+	expect(isSettledRemovalDays(366)).toBe(false);
+	expect(isSettledRemovalDays(1.5)).toBe(false);
 });
 
 test("the repeat hint is pinned to v141", () => {
