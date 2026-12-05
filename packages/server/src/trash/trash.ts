@@ -131,11 +131,13 @@ export async function claimAndTrashFile(
 		assertClaimed(claim, folder, expected);
 		await trashFile(claim);
 	} catch (error) {
-		try {
-			restoreClaim(claim, path);
-		} catch {
-			renameSync(folder, recovery);
-			throw recoveryError(error, join(recovery, basename(path)));
+		if (lstatSync(claim, { throwIfNoEntry: false })) {
+			try {
+				restoreClaim(claim, path);
+			} catch {
+				renameSync(folder, recovery);
+				throw recoveryError(error, join(recovery, basename(path)));
+			}
 		}
 		removeClaimFolder(folder);
 		throw error;

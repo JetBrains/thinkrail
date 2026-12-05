@@ -165,6 +165,28 @@ test("claimAndTrashFile preserves the claim when a concurrent recreation wins", 
 	rmSync(dir, { recursive: true, force: true });
 });
 
+test("claimAndTrashFile leaves no empty claim or recovery folder when the trash took the entry but reported a failure", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "trpi-claim-"));
+	const bin = mkdtempSync(join(tmpdir(), "trpi-bin-"));
+	const path = join(dir, "report.md");
+	writeFileSync(path, "draft");
+	setTrashImplementationForTests(async (input) => {
+		renameSync(String(input), join(bin, basename(String(input))));
+		throw new Error("trash helper exited with code 1");
+	});
+	try {
+		await expect(
+			claimAndTrashFile(path, join(dir, ".claim"), join(dir, ".recovery"), validated(path)),
+		).rejects.toThrow(/^trash helper exited with code 1$/);
+		expect(readdirSync(dir)).toEqual([]);
+		expect(readFileSync(join(bin, "report.md"), "utf8")).toBe("draft");
+	} finally {
+		setTrashImplementationForTests(undefined);
+		rmSync(dir, { recursive: true, force: true });
+		rmSync(bin, { recursive: true, force: true });
+	}
+});
+
 test("claimAndTrashFile puts back an entry it was not asked to trash and trashes nothing", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "trpi-claim-"));
 	const path = join(dir, "notes.txt");

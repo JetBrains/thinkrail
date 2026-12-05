@@ -38,7 +38,9 @@ compiled artifact. The one way anything in the host destroys a user's file.
   restores the claim without overwriting — a hard link for a file, a recreated link for a symlink, a
   `rename` for a folder (which only replaces an *empty* folder) — and, if a concurrent recreation still
   wins, renames the claim folder to `recovery` (so the entry keeps its name at `<recovery>/<name>`) and
-  names that path in the thrown error. Callers choose the folder names (`changes` keeps its ULID receipt
+  names that path in the thrown error. A failure reported after the entry already left the claim (a
+  helper that moved it and still exited non-zero) has nothing to restore or preserve: the empty claim
+  folder is removed and the original error is thrown, never a recovery path that holds nothing. Callers choose the folder names (`changes` keeps its ULID receipt
   names, `fs` uses a UUID).
 - **Public surface (barrel):** `trashFile`, `claimAndTrashFile`, `ClaimedEntry`, `setBundledTrashHelpers`,
   `setTrashImplementationForTests`, `TrashImplementation`, `BundledTrashHelpers`.
