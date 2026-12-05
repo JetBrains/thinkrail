@@ -1,0 +1,78 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
+import { BUNDLED_LOCALES, EN } from "./index";
+
+const PLURAL_FORM = /_(?:zero|one|two|few|many|other)$/;
+const BASELINE = new URL("../coverage-baseline.json", import.meta.url);
+const REGENERATE = "UPDATE_LOCALES_BASELINE";
+const REGENERATE_COMMAND = `${REGENERATE}=1 bun test packages/locales/src`;
+
+const englishKeys = [...new Set(Object.keys(EN).map(bare))].sort();
+
+function bare(key: string): string {
+	return key.replace(PLURAL_FORM, "");
+}
+
+async function untranslated(tag: string): Promise<string[]> {
+	const catalog: Record<string, unknown> = await Bun.file(
+		new URL(`../${tag}.json`, import.meta.url),
+	).json();
+	const translated = new Set(Object.keys(catalog).map(bare));
+	return englishKeys.filter((key) => !translated.has(key));
+}
+
+const catalogs = await Promise.all(
+	BUNDLED_LOCALES.filter((tag) => tag !== "en").map(
+		async (tag) => [tag, await untranslated(tag)] as const,
+	),
+);
+
+if (process.env[REGENERATE] === "1") {
+	writeFileSync(BASELINE, `${JSON.stringify(Object.fromEntries(catalogs), null, "\t")}\n`);
+	console.log(`${REGENERATE}=1 rewrote ${BASELINE.pathname}`);
+}
+
+const baseline: Record<string, string[]> = JSON.parse(readFileSync(BASELINE, "utf8"));
+
+function listing(tag: string, keys: string[], reason: string): string {
+	const shown = keys.slice(0, 10).map((key) => `  ${key}`);
+	if (keys.length > shown.length) shown.push(`  … +${keys.length - shown.length} more`);
+	return `${tag}: ${keys.length} key${keys.length === 1 ? "" : "s"} ${reason}\n${shown.join("\n")}\nRun ${REGENERATE_COMMAND} to record today's gap.`;
+}
+
+describe("bundled catalogs cover en.json", () => {
+	test("a key missing from a bundled catalog is translated, or listed in coverage-baseline.json", () => {
+		const failures: string[] = [];
+		for (const [tag, missing] of catalogs) {
+			const recorded = new Set(baseline[tag] ?? []);
+			const grew = missing.filter((key) => !recorded.has(key));
+			if (grew.length)
+				failures.push(listing(tag, grew, "missing and not in coverage-baseline.json"));
+		}
+		expect(failures).toEqual([]);
+	});
+
+	test("the baseline only shrinks: a translated key is gone from coverage-baseline.json", () => {
+		const failures: string[] = [];
+		for (const [tag, missing] of catalogs) {
+			const untranslatedNow = new Set(missing);
+			const stale = (baseline[tag] ?? []).filter((key) => !untranslatedNow.has(key));
+			if (stale.length) {
+				failures.push(
+					listing(tag, stale, "translated in the catalog but still in coverage-baseline.json"),
+				);
+			}
+		}
+		expect(failures).toEqual([]);
+	});
+
+	test("coverage-baseline.json names exactly the bundled catalogs, each sorted", () => {
+		expect(Object.keys(baseline).sort()).toEqual(
+			BUNDLED_LOCALES.filter((tag) => tag !== "en").sort(),
+		);
+		const unsorted = Object.entries(baseline)
+			.filter(([, keys]) => keys.join("\n") !== [...keys].sort().join("\n"))
+			.map(([tag]) => tag);
+		expect(unsorted).toEqual([]);
+	});
+});

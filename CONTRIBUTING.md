@@ -139,10 +139,13 @@ ThinkRail's interface strings live in one file,
 
 To ship a translation built-in for everyone, open a pull request that adds it as
 `packages/locales/<code>.json`, adds a `TRANSLATIONS` entry
-`"<code>": new URL("../<code>.json", import.meta.url)` in `packages/locales/src/index.ts`, and adds the
-language to the built-in list in `README.md` — nothing else needs to change. It may be partial;
-`bun run test` checks it against `en.json` (keys, placeholders, markup, plural forms). Agent replies,
-tool output, skills, and prompts are not part of the interface and are not translated.
+`"<code>": new URL("../<code>.json", import.meta.url)` in `packages/locales/src/index.ts`, adds the
+language to the built-in list in `README.md`, and records its gap in `packages/locales/coverage-baseline.json`
+with `UPDATE_LOCALES_BASELINE=1 bun test packages/locales/src`. It may be partial: `bun run test` checks it
+against `en.json` (keys, placeholders, markup, plural forms), and the baseline lists what it does not
+translate yet — a key missing from it, or a baseline entry left behind after translating one, fails the
+gate in CI and in the pre-commit hook. Agent replies, tool output, skills, and prompts are not part of the
+interface and are not translated.
 
 ## Submitting changes
 

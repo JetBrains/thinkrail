@@ -107,18 +107,24 @@ so the files diff cleanly.
 
 - English output is the contract tests pin: a catalog edit that changes English wording is a product
   change, reviewed like one. Plural pairs carry real English singulars (`"1 group"`, never `"1 groups"`).
-- **A bundled translation is partial by design and guarded by a test, not at runtime.** A string it lacks
-  renders English through the chain, so it can ship incomplete and fill in later. The Russian catalog
-  covers all four CLDR categories for its plural families but not every key — the search palette's and
-  its command and keyboard strings are deliberately English for now, and a few newer strings lag; a new
-  key lands in `en.json` first and is translated in Russian in the same change unless its feature is left
-  English on purpose. The loader validates a downloaded body with `validateCatalog`, which
-  rejects a non-object, and `completePlurals` runs only on local files, so a catalog test requires every bundled translation to pass `validateCatalog`
-  with nothing dropped, to hold only sorted `en.json` keys — plus a plural form for a category English
-  lacks when the language needs one — and to carry every plural form its language needs. Changing an
-  English string's placeholders or markup, or removing a key, therefore fails in the same change, and
-  that change updates or deletes the translation (deleting falls back to English). A rewording that
-  changes the meaning deletes the translation too, rather than leaving it stale.
+- **A bundled translation renders it at runtime; a coverage ratchet gates it in the repository.** A string
+  a catalog lacks renders English through the chain, so a downloaded per-user file may be partial — but a
+  *bundled* catalog may not grow a gap. `coverage-baseline.json` lists, per bundled catalog, the `en.json`
+  keys it does not translate yet (a key counts as translated when any plural form of it is present), and a
+  test fails when a key is missing and not listed — the catalog gained a gap — or when a listed key is now
+  translated, or no longer in `en.json` — the baseline may only shrink, so a translation deletes its lines
+  in the same change. `UPDATE_LOCALES_BASELINE=1 bun test packages/locales/src` rewrites the file; the test
+  prints that command when it fails. `pl` is at zero, so the gate is already strict for Polish; `ru`,
+  `es`, `ja`, `ko`, `zh-CN` and `zh-TW` still carry the gaps they had when the ratchet landed, and a new
+  `en.json` key lands translated in all of them or has its gap listed there in the same change.
+- **Every catalog is checked against English, not at runtime.** The loader validates a downloaded body with
+  `validateCatalog`, which rejects a non-object, and `completePlurals` runs only on local files, so a
+  catalog test requires every bundled translation to pass `validateCatalog` with nothing dropped, to hold
+  only sorted `en.json` keys — plus a plural form for a category English lacks when the language needs one
+  — and to carry every plural form its language needs. Changing an English string's placeholders or
+  markup, or removing a key, therefore fails in the same change, and that change updates or deletes the
+  translation (deleting falls back to English). A rewording that changes the meaning deletes the
+  translation too, rather than leaving it stale.
 - **Only English is in the startup bundle.** Each translation is a JSON asset (`new URL(…,
   import.meta.url)`) fetched on demand, so a user downloads only the one they pick. Never `import()` it:
   Chromium caches a failed module import per URL, so a failed chunk could not retry without a reload. Never
