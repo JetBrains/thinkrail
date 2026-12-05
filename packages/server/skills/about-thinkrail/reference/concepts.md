@@ -28,7 +28,9 @@ visual workbench. There is no second agent runtime and no `pi` CLI subprocess:
   existing git worktrees or explicitly open the **Default workspace** (the project folder itself).
 - **Settled workspaces:** finished or dormant workspaces move to the Settled shelf when their PR
   merges/closes or after a quiet period (configurable in **Settings › Workspaces**), and wake back
-  up whenever you work in them again.
+  up whenever you work in them again. Optionally, after a set number of days settled, ThinkRail
+  suggests removing them: **Review settled workspaces to remove** (the Settled header's menu or ⌘K)
+  removes only clean, pushed ones and keeps the rest with the reason.
 - **Workspaces from chat:** ask the agent to do something "in a side workspace" (or run independent
   tasks in parallel) and it can open/clone a repository (cloning requires your approval), create
   workspaces with their own chats, and check their progress, diffs, and PRs.
