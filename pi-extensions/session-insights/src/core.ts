@@ -2276,8 +2276,6 @@ export interface FindingsCountResult {
 	apiVersion: number;
 	/** `tally.total`: the visible findings. */
 	count: number;
-	/** The most severe present; `info` at zero. */
-	tone: FindingSeverity;
 	tally: FindingsTally;
 	remembered: boolean;
 	at: number | null;

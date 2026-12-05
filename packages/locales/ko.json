@@ -2701,6 +2701,7 @@
 	"viewer.binary.absent": "없음",
 	"viewer.binary.bytes_other": "{{size}}바이트",
 	"viewer.binary.differ": "바이너리 파일이 다릅니다",
+	"viewer.binary.downloadCopy": "사본 다운로드",
 	"viewer.binary.modified": "수정됨: {{size}}",
 	"viewer.binary.openExternally": "외부에서 열기",
 	"viewer.binary.original": "원본: {{size}}",

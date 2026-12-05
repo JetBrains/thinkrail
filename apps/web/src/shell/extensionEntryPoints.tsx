@@ -86,11 +86,10 @@ export function useChatTabActions(
 		return Object.fromEntries(
 			sessions.map((sessionId) => [
 				sessionId,
-				actions.map(({ id, menuLabel, run, badge }) => ({
+				actions.map(({ id, menuLabel, run }) => ({
 					id,
 					label: menuLabel,
 					run: () => run({ workspaceId, sessionId }),
-					badge,
 				})),
 			]),
 		);

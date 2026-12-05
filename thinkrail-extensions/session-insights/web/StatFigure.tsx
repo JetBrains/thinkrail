@@ -1,5 +1,4 @@
 import { IconTooltip } from "@thinkrail/ui/tooltip";
-import { cn } from "@thinkrail/ui/utils";
 import type { ReactNode } from "react";
 import { isBadged } from "./copy";
 import { FigureBadge, FigureDetails, type FigureView, type Sources } from "./FigureCell";
@@ -11,7 +10,6 @@ export function StatFigure({
 	sources,
 	testId,
 	sub,
-	tone,
 	children,
 }: {
 	label: string;
@@ -19,23 +17,15 @@ export function StatFigure({
 	sources: Sources;
 	testId: string;
 	sub?: ReactNode;
-	tone?: "warning" | "error";
 	children: ReactNode;
 }) {
 	const origin = figures[0]?.origin;
 	return (
 		<div
 			data-testid={testId}
-			className={cn(
-				"flex min-w-0 flex-col rounded-md border px-8 py-4",
-				tone === "warning"
-					? "border-feedback-warning-muted"
-					: tone === "error"
-						? "border-feedback-error-muted"
-						: "border-border-default",
-			)}
+			className="flex min-w-0 flex-col rounded-md border border-border-default px-8 py-4"
 		>
-			<span className="truncate tr-text-caption text-text-subtle">{label}</span>
+			<span className="truncate tr-text-metadata text-text-subtle">{label}</span>
 			<IconTooltip label={<FigureDetails figures={figures} sources={sources} />} align="start">
 				<button
 					type="button"

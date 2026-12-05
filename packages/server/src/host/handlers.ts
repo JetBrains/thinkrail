@@ -35,6 +35,7 @@ import {
 	isControlMessage,
 	isRepositoryWorkspace,
 	isSpeechModel,
+	PR_COMPARE_BODY_PROTOCOL_VERSION,
 	PROJECT_GROUP_HOME_PROTOCOL_VERSION,
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
@@ -149,6 +150,7 @@ import { selectDirectory } from "../dialog";
 import {
 	listAvailableEditors,
 	openEditor,
+	openWithDefaultApp,
 	revealInFileManager,
 	revealItemInFileManager,
 } from "../editors";
@@ -1250,9 +1252,22 @@ const handlers: WsHandlers = {
 		await reopenPr(p);
 		return { ok: true } as const;
 	},
-	"pr.open": async (p) => {
+	"pr.open": async (p, ctx) => {
 		recordWorkspaceActivity(p.workspaceId);
-		const { branch, ...result } = await observePrAction(() => openPr(p), p.source ?? "other");
+		const { branch, ...result } = await observePrAction(async () => {
+			const opened = await openPr(p);
+			if (
+				opened.action === "compare" &&
+				opened.omittedBody !== undefined &&
+				ctx.protocolVersion !== undefined &&
+				ctx.protocolVersion < PR_COMPARE_BODY_PROTOCOL_VERSION
+			) {
+				throw new Error(
+					"Your branch was pushed, but the review page was not opened: the description is too long for the link and this client cannot show it separately. Copy or save your description before reloading ThinkRail, then try again.",
+				);
+			}
+			return opened;
+		}, p.source ?? "other");
 		if (result.review) {
 			setWorkspaceReview(
 				p.workspaceId,
@@ -1359,6 +1374,10 @@ const handlers: WsHandlers = {
 	"fs.reveal": (p) => {
 		revealItemInFileManager(resolveWorktreeEntry(p.workspaceId, p.path).abs);
 		return { ok: true };
+	},
+	"fs.openExternally": async (p) => {
+		await openWithDefaultApp(resolveWorktreeEntry(p.workspaceId, p.path).abs);
+		return { ok: true } as const;
 	},
 	"artifacts.list": (p) => {
 		void ensureWatch(p.workspaceId);

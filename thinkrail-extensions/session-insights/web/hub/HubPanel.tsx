@@ -11,7 +11,6 @@ import { Button, IconButton } from "@thinkrail/ui/button";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { useLocalKeys } from "@thinkrail/ui/local-keys";
 import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
-import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
 import { cn } from "@thinkrail/ui/utils";
 import {
 	Fragment,
@@ -24,7 +23,6 @@ import {
 } from "react";
 import { ComparisonView } from "../compare/ComparePanel";
 import { sessionName } from "../copy";
-import { DayView } from "../day/DayView";
 import { PANEL_COMMANDS, PANEL_KEYS, PANEL_SCOPE } from "../keys";
 import { useLabels } from "../labels/api";
 import { LabelsButton } from "../labels/LabelsEditor";
@@ -384,41 +382,15 @@ export default function HubPanel({ host }: PanelProps) {
 	);
 	const sessionsShown = route.kind === "project" && route.view === "sessions" && !results;
 	const tools: ReactNode = sessionsShown ? (
-		<span className="flex min-w-0 items-center gap-8">
-			<fieldset
-				aria-label={t("sessionInsights.hub.layout")}
-				className="flex shrink-0 items-center gap-2"
-			>
-				<ToggleSegment
-					testid="hub-sessions-list"
-					label={t("sessionInsights.hub.list")}
-					active={!view.byDay}
-					onClick={() =>
-						dispatch({ type: "list", update: (current) => ({ ...current, byDay: false }) })
-					}
-				/>
-				<ToggleSegment
-					testid="hub-sessions-days"
-					label={t("sessionInsights.hub.byDay")}
-					active={view.byDay}
-					onClick={() =>
-						dispatch({
-							type: "list",
-							update: (current) => ({ ...current, byDay: true, label: null, filter: null }),
-						})
-					}
-				/>
-			</fieldset>
-			{labels && !view.byDay ? (
-				<LabelFilter
-					vocabulary={labels.vocabulary}
-					value={view.label}
-					onChange={(label) =>
-						dispatch({ type: "list", update: (current) => ({ ...current, filter: null, label }) })
-					}
-				/>
-			) : null}
-		</span>
+		labels ? (
+			<LabelFilter
+				vocabulary={labels.vocabulary}
+				value={view.label}
+				onChange={(label) =>
+					dispatch({ type: "list", update: (current) => ({ ...current, filter: null, label }) })
+				}
+			/>
+		) : null
 	) : comparison ? (
 		<Button
 			variant="outline"
@@ -509,14 +481,6 @@ export default function HubPanel({ host }: PanelProps) {
 			view={view.stats}
 			onView={(stats) => dispatch({ type: "list", update: (current) => ({ ...current, stats }) })}
 			actions={actions}
-		/>
-	) : view.byDay ? (
-		<DayView
-			host={host}
-			scopeKind={scopeKind}
-			attempt={attempt}
-			indexed={indexed}
-			onOpen={(day) => links.session({ sessionId: day.sessionId, name: sessionName(t, day) })}
 		/>
 	) : (
 		<SessionsBody

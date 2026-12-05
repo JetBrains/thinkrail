@@ -266,19 +266,19 @@ describe("the rail", () => {
 					<ExtensionRailAction
 						panel={sessions}
 						control={{ tabIndex: 0, onFocus: () => {} }}
-						badge={actionBadge(t, sessions, { count, tone: "error" })}
+						badge={actionBadge(t, sessions, { count })}
 					/>
 				</TooltipProvider>,
 			);
 		const badged = render(3);
 		expect(badged).toContain('aria-label="Insights · 3 findings to look at"');
 		expect(badged).toMatch(
-			/<span class="pointer-events-none absolute -top-4 -right-4[^"]*"><span aria-hidden="true" data-testid="extension-rail-badge" data-tone="error" data-count="3"[^>]*>3<\/span><\/span><\/button>/,
+			/<span class="pointer-events-none absolute -top-2 -right-2 flex"><span aria-hidden="true" data-testid="extension-rail-badge" data-count="3"[^>]*>3<\/span><\/span><\/button>/,
 		);
 		const none = render(0);
 		expect(none).toContain('aria-label="Insights"');
 		expect(none).not.toContain("extension-rail-badge");
-		expect(none).not.toContain("absolute -top-4 -right-4");
+		expect(none).not.toContain("absolute -top-2 -right-2");
 	});
 
 	test("its chord opens the shipped panel only while an entry point may offer it", () => {

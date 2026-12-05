@@ -237,6 +237,8 @@ export const PULL_REQUEST_REVIEW_PROTOCOL_VERSION = 151;
 export const REF_RESOURCE_PREVIEW_PROTOCOL_VERSION = 152;
 export const FS_REVEAL_PROTOCOL_VERSION = 152;
 export const CUSTOM_ENDPOINT_API_PROTOCOL_VERSION = 154;
+export const FS_OPEN_EXTERNALLY_PROTOCOL_VERSION = 140;
+export const PR_COMPARE_BODY_PROTOCOL_VERSION = 139;
 export const PROJECTS_FOLDER_PROTOCOL_VERSION = 136;
 export const BROWSER_VIEW_PROTOCOL_VERSION = 122;
 export const WORKSPACE_VIEW_ROUTE = "/view/";
@@ -586,6 +588,7 @@ export const WS_METHODS = {
 	fsRename: "fs.rename",
 	fsMove: "fs.move",
 	fsReveal: "fs.reveal",
+	fsOpenExternally: "fs.openExternally",
 	artifactsList: "artifacts.list",
 	artifactsRestore: "artifacts.restore",
 	artifactsDiscard: "artifacts.discard",
@@ -1381,6 +1384,7 @@ export interface WsMethodMap {
 		result: { path: string };
 	};
 	"fs.reveal": { params: { workspaceId: string; path: string }; result: Ack };
+	"fs.openExternally": { params: { workspaceId: string; path: string }; result: Ack };
 	"artifacts.list": { params: { workspaceId: string }; result: WorkspaceArtifactsSnapshot };
 	"artifacts.restore": { params: { workspaceId: string; path: string }; result: Ack };
 	"artifacts.discard": { params: { workspaceId: string; path: string }; result: Ack };

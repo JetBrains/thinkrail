@@ -9,12 +9,12 @@ import { localeOf, type Translator, useT } from "@thinkrail/locales/react";
 import type { CostMoment, CostSpike, SessionCost } from "@thinkrail/pi-session-insights/core";
 import { Button } from "@thinkrail/ui/button";
 import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
-import { cn } from "@thinkrail/ui/utils";
 import { useEffect, useMemo, useState } from "react";
 import { type ChartLabel, placeLabels, textMeasure } from "../chartLabels";
 import { causeText } from "../context/causes";
 import { FigureBadge, type Sources } from "../FigureCell";
 import { formatClock, formatCount, formatShare, formatTokens } from "../format";
+import { InfoHint } from "../InfoHint";
 import { ShareBar } from "../ShareBar";
 import { StatFigure } from "../StatFigure";
 import { useCanvasLook } from "../trace/look";
@@ -48,7 +48,7 @@ function Evidence({ cost }: { cost: SessionCost }) {
 	const t = useT();
 	const locale = localeOf(t);
 	const d = cost.diagnosis;
-	const chips: { key: string; text: string; tone?: "warning" | "error" }[] = [];
+	const chips: { key: string; text: string }[] = [];
 	if (d.calls > 0)
 		chips.push({
 			key: "read",
@@ -74,7 +74,6 @@ function Evidence({ cost }: { cost: SessionCost }) {
 	if (high && only)
 		chips.push({
 			key: "high",
-			tone: "warning",
 			text:
 				others.length === 0
 					? t("sessionInsights.cost.chip.high", {
@@ -100,7 +99,6 @@ function Evidence({ cost }: { cost: SessionCost }) {
 	if (d.rewrites)
 		chips.push({
 			key: "rewrites",
-			tone: "error",
 			text: t("sessionInsights.cost.chip.rewrites", {
 				count: d.rewrites.calls,
 				calls: formatCount(locale, d.rewrites.calls),
@@ -108,19 +106,13 @@ function Evidence({ cost }: { cost: SessionCost }) {
 			}),
 		});
 	return (
-		<ul data-testid="cost-evidence" className="flex flex-wrap gap-4">
-			{chips.map((chip) => (
-				<li
-					key={chip.key}
-					className={cn(
-						"rounded-full border px-8 py-2 tr-text-metadata",
-						chip.tone === "warning"
-							? "border-feedback-warning-muted text-feedback-warning"
-							: chip.tone === "error"
-								? "border-feedback-error-muted text-feedback-error"
-								: "border-border-default text-text-muted",
-					)}
-				>
+		<ul
+			data-testid="cost-evidence"
+			className="flex flex-wrap gap-x-6 tr-text-metadata text-text-muted tabular-nums"
+		>
+			{chips.map((chip, at) => (
+				<li key={chip.key}>
+					{at > 0 ? "· " : null}
 					{chip.text}
 				</li>
 			))}
@@ -185,7 +177,7 @@ function CostChart({ cost }: { cost: SessionCost }) {
 	return (
 		<figure data-testid="cost-chart" className="flex flex-col gap-4">
 			<div className="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-x-4">
-				<div className="flex h-96 flex-col justify-between py-2 text-right tr-text-caption text-text-subtle tabular-nums">
+				<div className="flex h-96 flex-col justify-between py-2 text-right tr-text-metadata text-text-subtle tabular-nums">
 					<span>{valueText(locale, cost, cap)}</span>
 					<span>{valueText(locale, cost, 0)}</span>
 				</div>
@@ -259,7 +251,7 @@ function CostChart({ cost }: { cost: SessionCost }) {
 									key={moment.rank}
 									x={percent(first)}
 									y={12}
-									className="fill-primary tr-text-caption"
+									className="fill-primary tr-text-metadata"
 								>
 									{moment.rank}
 								</text>
@@ -272,7 +264,7 @@ function CostChart({ cost }: { cost: SessionCost }) {
 								x={percent(at)}
 								y={24}
 								textAnchor="middle"
-								className="fill-feedback-error tr-text-caption"
+								className="fill-feedback-error tr-text-metadata"
 							>
 								{valueText(locale, cost, value(call))}
 							</text>
@@ -285,7 +277,7 @@ function CostChart({ cost }: { cost: SessionCost }) {
 								x={label.x}
 								y={COMPACTION_Y + label.row * COMPACTION_ROW}
 								textAnchor={label.anchor}
-								className="fill-series-7 tr-text-caption"
+								className="fill-series-7 tr-text-metadata"
 							>
 								{label.text}
 							</text>
@@ -293,12 +285,12 @@ function CostChart({ cost }: { cost: SessionCost }) {
 					</svg>
 				</div>
 				<span />
-				<span className="flex justify-between tr-text-caption text-text-subtle tabular-nums">
+				<span className="flex justify-between tr-text-metadata text-text-subtle tabular-nums">
 					<span>{t("sessionInsights.context.callShort", { n: 1 })}</span>
 					<span>{t("sessionInsights.context.callShort", { n: cost.calls.length })}</span>
 				</span>
 			</div>
-			<figcaption className="flex flex-wrap items-center gap-x-12 gap-y-4 tr-text-caption text-text-muted">
+			<figcaption className="flex flex-wrap items-center gap-x-12 gap-y-4 tr-text-metadata text-text-muted">
 				<span className="inline-flex items-center gap-4">
 					<span className="size-8 rounded-sm bg-series-3" />
 					{t(
@@ -357,7 +349,7 @@ function MomentRow({
 			data-rank={moment.rank}
 			className="grid grid-cols-[1.5rem_9rem_minmax(0,1fr)_auto] items-center gap-8 border-border-default border-b px-8 py-4"
 		>
-			<span className="grid size-20 place-items-center rounded-full border border-primary-muted tr-text-caption text-primary tabular-nums">
+			<span className="grid size-20 place-items-center tr-text-metadata text-text-subtle tabular-nums">
 				{moment.rank}
 			</span>
 			<span className="grid grid-cols-[4rem_minmax(0,1fr)_2.5rem] items-center gap-4">
@@ -365,7 +357,7 @@ function MomentRow({
 					{valueText(locale, cost, value)}
 				</span>
 				<ShareBar total={maxValue} parts={[{ key: "value", value, fill: "fill-series-3" }]} />
-				<span className="text-right tr-text-caption text-text-muted tabular-nums">
+				<span className="text-right tr-text-metadata text-text-muted tabular-nums">
 					{formatShare(locale, moment.share, 1) ?? ""}
 				</span>
 			</span>
@@ -373,7 +365,7 @@ function MomentRow({
 				<span className="flex min-w-0 items-center gap-6 tr-text-metadata text-text-default">
 					<span className="truncate">{momentTitle(t, moment)}</span>
 					{moment.phase ? (
-						<span className="shrink-0 rounded-sm border border-series-7 px-4 tr-text-caption text-series-7">
+						<span className="shrink-0 tr-text-metadata text-text-subtle">
 							{t(
 								moment.phase === "beforeCompaction"
 									? "sessionInsights.cost.beforeCompaction"
@@ -402,7 +394,7 @@ function MomentRow({
 						type="button"
 						data-testid="cost-moment-call"
 						onClick={() => moment.topCall && onOpen(moment.topCall.id)}
-						className="inline-flex items-center gap-4 rounded-sm tr-text-caption text-text-default hover:underline focus-visible:focus-ring"
+						className="inline-flex items-center gap-4 rounded-sm tr-text-metadata text-text-default hover:underline focus-visible:focus-ring"
 					>
 						<RiSparkling2Line aria-hidden className="size-12 shrink-0 text-series-3" />
 						{t("sessionInsights.cost.openCall", {
@@ -420,7 +412,7 @@ function MomentRow({
 						type="button"
 						data-testid="cost-moment-prompt"
 						onClick={() => moment.turnId && onOpen(moment.turnId)}
-						className="inline-flex items-center gap-4 rounded-sm tr-text-caption text-primary hover:underline focus-visible:focus-ring"
+						className="inline-flex items-center gap-4 rounded-sm tr-text-metadata text-primary hover:underline focus-visible:focus-ring"
 					>
 						<RiUser3Line aria-hidden className="size-12 shrink-0" />
 						{t("sessionInsights.cost.openPrompt", { n: moment.turnN })}
@@ -448,7 +440,7 @@ function SpikeRow({
 			data-testid="cost-spike"
 			className="grid grid-cols-[5rem_minmax(0,1fr)_auto] items-center gap-8 border-border-default border-b px-8 py-4"
 		>
-			<span className="tr-text-ui text-feedback-error tabular-nums">
+			<span className="tr-text-ui text-text-default tabular-nums">
 				{valueText(locale, cost, cost.headline === "tokens" ? spike.tokens : spike.cost)}
 			</span>
 			<span className="flex min-w-0 flex-col">
@@ -524,10 +516,8 @@ export function CostView({
 				>
 					<RiLightbulbLine aria-hidden className="mt-2 size-16 shrink-0 text-feedback-warning" />
 					<span>{diagnosisText(t, locale, cost)}</span>
+					<InfoHint testId="cost-diagnosis-note" text={t("sessionInsights.cost.diagnosisNote")} />
 				</p>
-				<span className="tr-text-metadata text-text-subtle">
-					{t("sessionInsights.cost.diagnosisNote")}
-				</span>
 				<div className="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-8">
 					<StatFigure
 						testId="cost-total"
@@ -586,7 +576,7 @@ export function CostView({
 						<RiBarChartBoxLine aria-hidden className="size-16 shrink-0" />
 						{t("sessionInsights.cost.momentsTitle")}
 					</span>
-					<span className="tr-text-caption text-text-subtle">
+					<span className="tr-text-metadata text-text-subtle">
 						{t("sessionInsights.cost.momentsNote")}
 					</span>
 					<fieldset aria-label={t("sessionInsights.cost.order")} className="ml-auto flex gap-4">
@@ -624,7 +614,7 @@ export function CostView({
 					</ol>
 				)}
 				{cost.rest.moments > 0 ? (
-					<span className="px-8 tr-text-caption text-text-subtle">
+					<span className="px-8 tr-text-metadata text-text-subtle">
 						{t("sessionInsights.cost.rest", {
 							count: cost.rest.moments,
 							n: cost.rest.moments,
@@ -638,7 +628,7 @@ export function CostView({
 					<header className="flex items-center gap-6 tr-text-emphasis text-text-default">
 						<RiFireLine aria-hidden className="size-16 shrink-0 text-feedback-error" />
 						{t("sessionInsights.cost.spikesTitle")}
-						<span className="tr-text-caption text-text-subtle">
+						<span className="tr-text-metadata text-text-subtle">
 							{t("sessionInsights.cost.spikesNote")}
 						</span>
 					</header>

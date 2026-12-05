@@ -47,13 +47,11 @@ const OUTCOME_LABEL = {
 
 const RECOVERED: ReadonlySet<ChainOutcome> = new Set(["recovered", "sameModel", "afterSwitch"]);
 
-/** A chain's tone: recovered, unfinished (its last retry never ran: neither recovered nor failed), or not recovered. */
-function outcomeTone(outcome: ChainOutcome): { border: string; text: string } {
-	if (RECOVERED.has(outcome))
-		return { border: "border-l-feedback-success", text: "text-feedback-success" };
-	if (outcome === "unfinished")
-		return { border: "border-l-border-default", text: "text-text-muted" };
-	return { border: "border-l-feedback-error", text: "text-feedback-error" };
+/** A chain's edge: recovered, unfinished (its last retry never ran: neither recovered nor failed), or not recovered. */
+function outcomeEdge(outcome: ChainOutcome): string {
+	if (RECOVERED.has(outcome)) return "border-l-feedback-success";
+	if (outcome === "unfinished") return "border-l-border-default";
+	return "border-l-feedback-error";
 }
 
 /** A tool call without a recorded result: it never ran. */
@@ -139,12 +137,8 @@ function AttemptChip({ model, id, n }: { model: TraceModel; id: string; n: numbe
 			data-testid="errors-attempt-chip"
 			data-missing={missing ? "true" : undefined}
 			className={cn(
-				"inline-flex min-w-0 max-w-240 items-center gap-4 rounded-sm border px-6 py-2 tr-text-caption",
-				missing
-					? "border-border-default border-dashed text-text-muted"
-					: event.error
-						? "border-feedback-error-muted text-feedback-error"
-						: "border-feedback-success-muted text-feedback-success",
+				"inline-flex min-w-0 max-w-240 items-center gap-4 rounded-sm border border-border-default px-6 py-2 tr-text-metadata",
+				missing ? "border-dashed text-text-muted" : "text-text-default",
 			)}
 		>
 			<Icon aria-hidden className={cn("size-12 shrink-0", eventTone(event))} />
@@ -155,7 +149,9 @@ function AttemptChip({ model, id, n }: { model: TraceModel; id: string; n: numbe
 			{missing ? (
 				<span>{t("sessionInsights.trace.noResult")}</span>
 			) : (
-				<span aria-hidden>{event.error ? "✕" : "✓"}</span>
+				<span aria-hidden className={event.error ? "text-feedback-error" : "text-feedback-success"}>
+					{event.error ? "✕" : "✓"}
+				</span>
 			)}
 		</span>
 	);
@@ -174,7 +170,7 @@ function ChainCard({
 }) {
 	const t = useT();
 	const locale = localeOf(t);
-	const tone = outcomeTone(chain.outcome);
+	const edge = outcomeEdge(chain.outcome);
 	return (
 		<li>
 			<button
@@ -186,7 +182,7 @@ function ChainCard({
 				onClick={onOpen}
 				className={cn(
 					"flex w-full min-w-0 flex-col gap-4 rounded-md border border-l-2 px-8 py-6 text-left focus-visible:focus-ring",
-					tone.border,
+					edge,
 					active
 						? "border-primary-muted bg-control-bg-selected"
 						: "border-border-default hover:bg-control-bg-hovered",
@@ -198,7 +194,7 @@ function ChainCard({
 					<span className="min-w-0 flex-1 truncate tr-code-text-small text-text-muted">
 						{chain.line}
 					</span>
-					<span className={cn("shrink-0 tr-text-caption", tone.text)}>
+					<span className="shrink-0 tr-text-metadata text-text-muted">
 						{outcomeText(t, locale, chain)}
 					</span>
 				</span>
@@ -206,7 +202,7 @@ function ChainCard({
 					{chain.attempts.map((id, at) => (
 						<span key={id} className="inline-flex min-w-0 items-center gap-4">
 							{at > 0 ? (
-								<span className="inline-flex items-center gap-2 tr-text-caption text-text-subtle">
+								<span className="inline-flex items-center gap-2 tr-text-metadata text-text-subtle">
 									{(chain.between[at - 1]?.length ?? 0) > 0 ? (
 										<span className="rounded-sm border border-border-default border-dashed px-4">
 											{t("sessionInsights.errors.between", {
@@ -222,7 +218,7 @@ function ChainCard({
 						</span>
 					))}
 					{chain.kind === "model" && chain.prompts > 0 ? (
-						<span className="tr-text-caption text-text-subtle">
+						<span className="tr-text-metadata text-text-subtle">
 							{t("sessionInsights.errors.prompts", {
 								count: chain.prompts,
 								n: formatCount(locale, chain.prompts),
@@ -299,13 +295,13 @@ function ChainDetail({
 								aria-label={t("sessionInsights.errors.cluster")}
 								className="flex flex-col gap-4"
 							>
-								<span className="tr-text-eyebrow text-text-muted">
+								<span className="tr-text-metadata text-text-muted">
 									{t("sessionInsights.errors.cluster")}
 								</span>
 								<code className="rounded-sm border border-border-default bg-container-elevated-bg px-6 py-4 tr-code-text-small text-text-default">
 									{state.detail.cluster.key}
 								</code>
-								<span className="tr-text-caption text-text-subtle">
+								<span className="tr-text-metadata text-text-subtle">
 									{t("sessionInsights.errors.clusterCount", {
 										count: state.detail.cluster.ids.length,
 										n: formatCount(locale, state.detail.cluster.ids.length),
@@ -347,7 +343,7 @@ function ChainDetail({
 												data-testid="errors-between"
 												className="flex flex-col gap-2 rounded-sm border border-border-default border-dashed px-8 py-4"
 											>
-												<span className="tr-text-eyebrow text-text-muted">
+												<span className="tr-text-metadata text-text-muted">
 													{t("sessionInsights.errors.betweenTitle")}
 												</span>
 												{attempt.between.map((step) => (
@@ -363,7 +359,7 @@ function ChainDetail({
 															{step.label}
 														</span>
 														{step.failed ? (
-															<span className="shrink-0 text-feedback-error">
+															<span className="shrink-0 text-text-default">
 																{t("sessionInsights.trace.failed")}
 															</span>
 														) : step.missing ? (
@@ -380,7 +376,7 @@ function ChainDetail({
 												data-testid="errors-diff"
 												className="flex flex-col gap-2 rounded-sm border border-border-default px-8 py-4"
 											>
-												<span className="tr-text-eyebrow text-text-muted">
+												<span className="tr-text-metadata text-text-muted">
 													{t("sessionInsights.errors.diffTitle", { n: at })}
 												</span>
 												<p className="whitespace-pre-wrap break-all tr-code-text-small text-text-muted">
@@ -403,26 +399,15 @@ function ChainDetail({
 										) : null}
 										<div
 											className={cn(
-												"flex flex-col gap-4 rounded-md border px-8 py-6",
-												attempt.missing
-													? "border-border-default border-dashed"
-													: attempt.failed
-														? "border-feedback-error-muted"
-														: "border-feedback-success-muted",
+												"flex flex-col gap-4 rounded-md border border-border-default px-8 py-6",
+												attempt.missing && "border-dashed",
 											)}
 										>
 											<span className="flex min-w-0 flex-wrap items-center gap-6 tr-text-metadata">
 												<span className="tabular-nums text-text-default">#{at + 1}</span>
 												<span
 													data-testid="errors-attempt-outcome"
-													className={cn(
-														"rounded-sm px-4 tr-text-caption",
-														attempt.missing
-															? "bg-container-header-bg text-text-muted"
-															: attempt.failed
-																? "bg-feedback-error-subtle text-feedback-error"
-																: "bg-feedback-success-subtle text-feedback-success",
-													)}
+													className="tr-text-metadata text-text-muted"
 												>
 													{t(
 														attempt.missing
@@ -447,7 +432,7 @@ function ChainDetail({
 													</span>
 												) : null}
 												{event ? (
-													<span className="ml-auto shrink-0 tr-text-caption text-text-subtle">
+													<span className="ml-auto shrink-0 tr-text-metadata text-text-subtle">
 														{eventTitle(t, event)}
 													</span>
 												) : null}
@@ -552,45 +537,36 @@ export function ErrorsView({
 								{t("sessionInsights.errors.question")}
 							</span>
 						</div>
-						<div
-							data-testid="errors-chips"
-							className="flex flex-wrap items-center gap-4 tr-text-caption"
-						>
-							<span className="rounded-full border border-feedback-error-muted px-6 text-feedback-error">
-								{t("sessionInsights.errors.toolErrors", {
+						<p data-testid="errors-chips" className="tr-text-metadata text-text-muted tabular-nums">
+							{[
+								t("sessionInsights.errors.toolErrors", {
 									n: formatCount(locale, analysis.toolFailures),
-								})}
-							</span>
-							<span className="rounded-full border border-border-default px-6 text-text-muted">
-								{t("sessionInsights.errors.modelErrors", {
+								}),
+								t("sessionInsights.errors.modelErrors", {
 									n: formatCount(locale, models.failures),
-								})}
-							</span>
-							<span className="rounded-full border border-border-default px-6 text-text-muted">
-								{t("sessionInsights.errors.clusters", {
+								}),
+								t("sessionInsights.errors.clusters", {
 									n: formatCount(locale, analysis.clusters.length),
-								})}
-							</span>
-							<span className="rounded-full border border-feedback-warning-muted px-6 text-feedback-warning">
-								{t("sessionInsights.errors.retries", {
+								}),
+								t("sessionInsights.errors.retries", {
 									n: formatCount(locale, retried.filter((chain) => chain.kind === "tool").length),
 									ok: formatCount(locale, recoveredChains),
-								})}
-							</span>
-							<span className="rounded-full border border-feedback-warning-muted px-6 text-feedback-warning">
-								{t("sessionInsights.errors.repeats", {
+								}),
+								t("sessionInsights.errors.repeats", {
 									n: formatCount(locale, analysis.repeats.length),
-								})}
-							</span>
-						</div>
+								}),
+							].join(" · ")}
+						</p>
 
 						<section
 							data-testid="errors-recovery"
 							aria-label={t("sessionInsights.errors.recoveryTitle")}
 							className="flex flex-col rounded-md border border-border-default"
 						>
-							<div className="flex flex-wrap items-center gap-8 border-border-default border-b px-8 py-4 tr-text-caption text-text-muted">
-								<span className="tr-text-eyebrow">{t("sessionInsights.errors.recoveryTitle")}</span>
+							<div className="flex flex-wrap items-center gap-8 border-border-default border-b px-8 py-4 tr-text-metadata text-text-muted">
+								<span className="tr-text-metadata">
+									{t("sessionInsights.errors.recoveryTitle")}
+								</span>
 								<span className="inline-flex items-center gap-4">
 									<span className="size-8 rounded-sm bg-feedback-success" />
 									{t("sessionInsights.errors.legend.recovered")}
@@ -685,7 +661,7 @@ export function ErrorsView({
 								aria-label={t("sessionInsights.errors.chainsTitle")}
 								className="flex flex-col gap-6"
 							>
-								<span className="tr-text-eyebrow text-text-muted">
+								<span className="tr-text-metadata text-text-muted">
 									{t("sessionInsights.errors.chainsTitle")}
 								</span>
 								<ul className="flex flex-col gap-6">
@@ -737,7 +713,7 @@ export function ErrorsView({
 								aria-label={t("sessionInsights.errors.repeatsTitle")}
 								className="flex flex-col gap-6"
 							>
-								<span className="tr-text-eyebrow text-text-muted">
+								<span className="tr-text-metadata text-text-muted">
 									{t("sessionInsights.errors.repeatsTitle")}
 								</span>
 								<ul className="flex flex-col gap-4">
@@ -764,7 +740,7 @@ export function ErrorsView({
 													aria-hidden
 													className="size-14 shrink-0 text-feedback-warning"
 												/>
-												<span className="shrink-0 rounded-sm bg-feedback-warning-subtle px-4 text-feedback-warning tabular-nums">
+												<span className="shrink-0 text-text-muted tabular-nums">
 													×{formatCount(locale, group.ids.length)}
 												</span>
 												<span className="shrink-0 tr-code-text-small text-text-default">
@@ -774,8 +750,11 @@ export function ErrorsView({
 													{group.label}
 												</span>
 												{group.errors > 0 ? (
-													<span className="ml-auto shrink-0 inline-flex items-center gap-2 text-feedback-error">
-														<RiErrorWarningLine aria-hidden className="size-12" />
+													<span className="ml-auto shrink-0 inline-flex items-center gap-2 text-text-default">
+														<RiErrorWarningLine
+															aria-hidden
+															className="size-12 text-feedback-error"
+														/>
 														{formatCount(locale, group.errors)}
 													</span>
 												) : null}

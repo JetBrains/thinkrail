@@ -68,7 +68,7 @@ client of that contract ([[module-extension-api]]) and is deletable without a co
   `@thinkrail/pi-ask-user-question/core`; a value import of the pi package stays forbidden in browser code,
   so the result guard `readAskUserQuestionResult` and the answer model in `web/state.ts` are the card's own),
   `@thinkrail/ui` (`attention-line`, `button`, `dialog`, `dropdown-menu`, `focus`, `keyboard`, `keycaps`,
-  `local-keys`, `textarea`, `utils`),
+  `local-keys`, `textarea`, `toolbar`, `utils`),
   `@thinkrail/resource-renderers` (`useOptionalResourceHost` for the host's Markdown — mermaid included —,
   `FramedResourcePreview` + `useResourceScope` for file previews, and `ResourcePreview` + `HtmlViewportSwitch`
   for the compare overlay), `@thinkrail/locales` (types) and `/react`, React and Remix Icon. It never imports
@@ -182,16 +182,24 @@ Registered `"bare"`: the card owns its full-width frame and never folds. Behavio
   covers `i`; should the desktop refuse to focus a sandboxed frame, `i` is hidden there. `c` on a row with a preview opens the compare
   overlay on it. Each file gets its own frame (keyed by its path), so one
   option's scroll offset or renderer never carries over to the next. Keys from inside a preview region or
-  its portaled dialog never page or skip the questionnaire. Without a resource host a
+  its portaled dialog never page or skip the questionnaire. The frame's compact toolbar is the one
+  `@thinkrail/ui/toolbar` exception here (wrapped in `ToolbarRoving` `false`): Open in tab and Full screen stay two
+  explicit Tab stops like every control of the card, and ←/→ on them stay as inert as any key in the
+  preview region rather than becoming a second arrow model inside the card's; the Full screen dialog
+  keeps the full chrome's roving toolbar. Without a resource host a
   file preview degrades to its path and an Open file link; the plan page provides the session's resource
   scope and `onOpenFile` so previews render there as in chat. A picked file preview is echoed as its path.
   The 240 px fold, the 380 px pane and the 8-line field cap are unconfirmed starting values.
+- The compare item strip uses `@thinkrail/ui/toolbar` for one Tab stop and arrow/Home/End focus
+  navigation without changing the displayed item; activation remains Enter/Space or click. A pane's file
+  toolbar (its title, Open in browser, Choose) does not rove (`ToolbarRoving` `false`), so ←/→ pressed
+  there still reach the body and flip.
 - **Compare overlay** (`compareModel.ts`, `CompareOverlay.tsx`). A near-full-window dialog for comparing a
   single-select question's alternatives, HTML mockups above all, where the 380 px pane shows one at a time
   and comparison was from memory. Its items are **Current** (the question's own preview, never choosable)
   then every option, an option without a preview saying so as in the card. It opens in **One at a time** on
   the item whose button opened it; **Side by side** puts Current (else the recommended, else the first
-  option) on the left and that item on the right — strip clicks and ←/→ change the right side, the left has
+  option) on the left and that item on the right — strip activation and body ←/→ change the right side, the left has
   its own menu and a swap, and choosing a side already shown swaps rather than showing one item twice;
   **All** shows every item (at most five), a pane title opening it alone. Two files of one visual kind (HTML,
   raster image, SVG; neither itself a diff) pair through the type's comparison renderer with its option
@@ -210,7 +218,7 @@ Registered `"bare"`: the card owns its full-width frame and never folds. Behavio
   an All pane title — which removes the control it was pressed on — moves focus to the body, and the dialog hands focus it
   receives itself to the body too: Radix's own recovery parks it on the first tab stop or the dialog, where
   Enter would press the wrong control or the keys would stop. Keys: ←/→ flip (wrapping), 1–9 jump, Esc closes; keys owned by a
-  slider, a field or a menu, and anything typed inside a frame, stay there. The dialog is portaled, so its
+  slider, a field, a menu or the item strip (its roving arrows), and anything typed inside a frame, stay there. The dialog is portaled, so its
   keys never reach the card's handler (`contains` fails), exactly like the one-file dialog. Its open state is
   the page's own: a dock remount closes it. From the **receipt**, a pair whose question had option previews
   offers **Compare**, which opens the same overlay read-only on the chosen option. Rejected: turning the
@@ -284,7 +292,7 @@ Registered `"bare"`: the card owns its full-width frame and never folds. Behavio
   A **failed send undoes the hand-off with the latch**: the form comes back interactive, and since the
   one-shot claim is long spent and could neither re-focus nor re-announce, the card takes focus back itself
   rather than reappearing with the keyboard parked in the composer and nothing to say it had returned.
-- **Every control is an explicit tab stop.** The macOS desktop is the system WKWebView, where Tab skips a
+- **Every control has an explicit tabindex.** The macOS desktop is the system WKWebView, where Tab skips a
   `<button>` without a `tabindex` and a click does not focus it: Add note, Skip and Next/Submit were
   unreachable and arrows after a click went to the page, while Chromium hid both (post-mortem: no
   browser-level keyboard coverage existed). So every control of the card and receipt carries `tabIndex`

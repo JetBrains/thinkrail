@@ -32,9 +32,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function parseBadgeValue(value: unknown): BadgeRead {
 	if (!isRecord(value)) return null;
-	const { count, tone } = value;
-	if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) return null;
-	return tone === "error" || tone === "warning" || tone === "info" ? { count, tone } : null;
+	const { count } = value;
+	return typeof count === "number" && Number.isSafeInteger(count) && count >= 0 ? { count } : null;
 }
 
 export function chatActionId(panel: RegisteredPanel): string {
@@ -61,7 +60,7 @@ export function actionBadge(
 ): ActionBadge | undefined {
 	const badge = panel.declaration.badge;
 	if (!badge || !value || value.count === 0) return undefined;
-	return { count: value.count, tone: value.tone, label: t(badge.label, { count: value.count }) };
+	return { count: value.count, label: t(badge.label, { count: value.count }) };
 }
 
 export interface BadgeSchedule {
@@ -93,7 +92,7 @@ interface Entry {
 }
 
 function sameRead(a: BadgeRead, b: BadgeRead): boolean {
-	return a === b || (a !== null && b !== null && a.count === b.count && a.tone === b.tone);
+	return a === b || (a !== null && b !== null && a.count === b.count);
 }
 
 export function createExtensionBadges(deps: ExtensionBadgeDeps): ExtensionBadges {

@@ -130,7 +130,9 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   worktree-relative links in assistant prose open the target in ThinkRail through `ChatTurnView`'s existing
   workspace-file callback. A positive `:line` suffix on a file-shaped destination, such as
   `src/example.py:10` or `README.md:10`, opens the same preview and reveals the one-based line in source view.
-  Encode a literal trailing colon as `%3A` in a filename such as `src/report%3A10`.
+  An optional `:column` after the line, such as `src/example.py:10:5`, is accepted so the first number
+  stays the line; the column is ignored today. Encode a literal trailing colon as `%3A` in a filename
+  such as `src/report%3A10`.
   The path is validated separately from the line. Absolute paths are accepted only inside the active worktree,
   while URL schemes, protocol-relative URLs, fragments, and unsafe/outside paths retain ordinary safe
   new-tab anchor behavior. Percent-encoded file paths are decoded once before validation, so encoded
@@ -1282,7 +1284,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   repository. Rows: waiting for your review first, then the rest; the active row (and Show more) scrolls into view as
   the keys move it. The filter row (scope Waiting for me
   / Mine / All open, Drafts, Author) is a toolbar: Tab from the prompt enters it,
-  ←/→ move, Tab or Escape returns. The Author list holds everyone with an open pull request
+  ←/→ and Home/End move (`@thinkrail/ui/toolbar`'s `handleToolbarKeyDown`; it keeps no roving Tab stop of
+  its own, because Tab and Escape leave the whole menu), Tab or Escape returns. The Author list holds everyone with an open pull request
   (`pr.authors`, 100 pull requests a page, most recently active first), not only the loaded rows' authors: it
   opens on a name search ranked like the slash menu, ↑/↓ walk the search and the names, scrolling to its
   end loads the next page, and it keeps loading while a search shows fewer than 30 names; the loaded authors start over each time the
@@ -1451,9 +1454,10 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   them as its `chatActions` prop (`lib`'s `ChatAction`, [[submodule-web-shell]] § Extension panels) and
   shows them once the chat has a session file (the store's `selectChatPersisted`), so chat never reads
   the extension registry. An action carrying a `badge` (resolved by the shell) shows its count as a
-  `components` `CountBadge` pill between label and arrow: the link's accessible name reads
-  "<label> · <badge label>" ("Insights · 3 findings to look at", `badgedName`) and the pill's own tooltip
-  says the same. The tooltip sits on the pill, not the button, so a badge appearing or going away never
+  `components` `CountBadge` footnote — superscript right after the label, before the arrow, outside the
+  label's hover underline: the link's accessible name reads "<label> · <badge label>" ("Insights · 3
+  findings to look at", `badgedName`) and the footnote's own tooltip says the same. The tooltip sits on
+  the footnote, not the button, so a badge appearing or going away never
   remounts the focused link; without a badge it is the plain link. Every action opens a tab; nothing shows beside the chat inside its tab (user
   decision 2026-11-30, [[module-ext-session-insights]] § Decisions). Its **Skills** button is the presentational **`SkillsButton`**
   primitive — a `BookOpen` pill, badged when a skill dir changed on disk — also shared with

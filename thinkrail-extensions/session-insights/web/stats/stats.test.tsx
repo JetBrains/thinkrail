@@ -20,7 +20,6 @@ import { DEFAULT_STATS_VIEW } from "../viewState";
 import { hideFinding, loadFindings, loadHotspots, loadUsage, stillReading } from "./api";
 import { FindingsBadge } from "./FindingsBadge";
 import { FindingsView } from "./FindingsView";
-import { HeatTree, heatTree } from "./HeatTree";
 import { HotspotDetail, HotspotsView } from "./HotspotsView";
 import { StatsView } from "./StatsView";
 import { UsageView } from "./UsageView";
@@ -188,7 +187,7 @@ describe("findings", () => {
 		expect(markup).toContain("in 3 of 4 failures");
 		expect(markup).toContain('data-op="added"');
 		expect(markup).toContain("Fix the parser ×3");
-		expect(markup).toContain("Nothing is applied automatically.");
+		expect(markup.match(/applied automatically/gi)).toHaveLength(1);
 		expect(markup).not.toContain("Done without verification");
 		expect(markup).toContain("Hidden: 1");
 		expect(markup.indexOf('data-group="skills"')).toBeLessThan(
@@ -196,18 +195,15 @@ describe("findings", () => {
 		);
 	});
 
-	test("the Insights badge counts the findings not hidden, in the most severe colour, with a summary", () => {
+	test("the Insights badge counts the findings not hidden as a quiet footnote, with a summary", () => {
 		const result = findingsResult([never, failing, hidden, finding({ id: "i", severity: "info" })]);
 		const tally = tallyFindings(result);
 		expect(tally).toEqual({ error: 1, warning: 1, info: 1, total: 3 });
 		const badge = html(<FindingsBadge tally={tally} testId="badge" tooltip />);
-		expect(badge).toContain('data-testid="badge" data-severity="error"');
+		expect(badge).toMatch(/data-testid="badge" class="[^"]*tr-text-caption text-text-subtle/);
+		expect(badge).not.toMatch(/feedback|border|data-severity/);
 		expect(badge).toContain('<span aria-hidden="true">3</span>');
 		expect(badge).toContain("3 findings · 1 error, 1 warning, 1 info");
-		const warnings = tallyFindings(findingsResult([never, { ...failing, severity: "info" }]));
-		expect(html(<FindingsBadge tally={warnings} testId="badge" />)).toContain(
-			'data-severity="warning"',
-		);
 		expect(
 			html(<FindingsBadge tally={tallyFindings(findingsResult([never]))} testId="badge" />),
 		).toContain("1 finding · 1 warning");
@@ -516,14 +512,12 @@ function hotspotsResult(): StatsHotspotsResult {
 }
 
 describe("hotspots", () => {
-	test("the ranked list gives each file one action and the rules are written below", () => {
+	test("the ranked list gives each file one action and its rules sit behind the info hint", () => {
 		const markup = html(
 			<HotspotsView
 				result={hotspotsResult()}
 				sort="touches"
 				onSort={noop}
-				view="list"
-				onView={noop}
 				onShowSessions={noop}
 				onOpenSession={noop}
 				onOpenFile={noop}
@@ -567,29 +561,6 @@ describe("hotspots", () => {
 			/>,
 		);
 		expect(closed).toMatch(/data-testid="hotspot-open-file"[^>]*disabled=""/);
-	});
-
-	test("the heat tree nests files under folders, compacts single-folder runs and badges rework", () => {
-		const result = hotspotsResult();
-		const [root] = heatTree(result);
-		expect(root?.children.map((node) => [node.kind, node.path])).toEqual([
-			["dir", "src"],
-			["file", "README.md"],
-		]);
-		const markup = html(
-			<HeatTree
-				result={result}
-				projectNames={new Map([["p1", "Alpha"]])}
-				selected={null}
-				onSelect={noop}
-				detail={() => null}
-			/>,
-		);
-		expect(markup).toContain('data-path="src/parser"');
-		expect(markup).toContain(">src/parser<");
-		expect(markup).toContain('data-testid="heat-rework"');
-		expect(markup).toContain("⟳10");
-		expect(markup).toContain("+30");
 	});
 });
 

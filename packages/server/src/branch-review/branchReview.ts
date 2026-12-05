@@ -84,17 +84,25 @@ export async function detectReviewProvider(
 	return (await detectReviewProviderResult(cwd, branch)).provider;
 }
 
+function remotePath(url: string): string {
+	try {
+		const parsed = new URL(url);
+		if (parsed.hostname) return parsed.pathname;
+	} catch {}
+	return /^(?:[^@/:\s]+@)?[^/:\s]+:(.*)$/.exec(url)?.[1] ?? "";
+}
+
 export function githubSlug(remoteUrl: string): string | null {
 	const url = remoteUrl.trim();
 	if (providerFromRemoteUrl(url) !== "github") return null;
-	let path: string | undefined;
-	try {
-		const parsed = new URL(url);
-		if (parsed.hostname) path = parsed.pathname;
-	} catch {}
-	path ??= /^(?:[^@/:\s]+@)?[^/:\s]+:(.*)$/.exec(url)?.[1];
-	const match = /^\/*([^/\s]+)\/([^/\s]+?)(?:\.git)?\/*$/.exec(path ?? "");
+	const match = /^\/*([^/\s]+)\/([^/\s]+?)(?:\.git)?\/*$/.exec(remotePath(url));
 	return match ? `${match[1]}/${match[2]}` : null;
+}
+
+export function gitlabProject(remoteUrl: string): string | null {
+	const url = remoteUrl.trim();
+	if (providerFromRemoteUrl(url) !== "gitlab") return null;
+	return /^\/*((?:[^/\s]+\/)+[^/\s]+?)(?:\.git)?\/*$/.exec(remotePath(url))?.[1] ?? null;
 }
 
 export function providerFromRemoteUrl(remoteUrl: string): ReviewProvider | null {

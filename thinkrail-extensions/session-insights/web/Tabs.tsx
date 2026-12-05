@@ -5,8 +5,6 @@ export interface TabItem<T extends string> {
 	id: T;
 	label: ReactNode;
 	testId?: string;
-	/** Classes for this tab alone (a failing call's Result tab). */
-	className?: string | false | undefined;
 }
 
 /** The tab a key moves to: ←/→ wrap around, Home and End reach the ends; `null` for any other key. */
@@ -83,7 +81,6 @@ export function Tabs<T extends string>({
 						tab.id === value
 							? "border-primary text-text-default"
 							: "border-transparent text-text-muted hover:text-text-default",
-						tab.className,
 					)}
 				>
 					{tab.label}

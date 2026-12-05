@@ -323,7 +323,8 @@ binding does.
 - **Feature handlers keep their matching** (the table never dispatches feature keys): each element
   handler matches its local keys through `useLocalKeys`, so the listed and the handled key cannot drift;
   the palette's zoom and Settings shortcuts read `DESKTOP_KEYS`. Locked keys stay literal in their
-  handler and are display entries only (hint mode's in-mode keys, Monaco's own `Shift+Mod+M`).
+  handler and are display entries only (hint mode's in-mode keys, Monaco's own `Shift+Mod+M`, the
+  header toolbars' ←/→ and Home/End under Panels, `toolbars.move`).
 - **Review surface keys.** The diff line cursor, the Markdown block cursor, the region frame, the swipe
   divider, the review composer and draft cards live in `@thinkrail/resource-renderers`, which cannot
   import the app, so the package declares its rebindable keys (`REVIEW_SURFACE_COMMANDS`) and matches them

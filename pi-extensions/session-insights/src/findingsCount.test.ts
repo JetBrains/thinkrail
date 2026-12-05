@@ -54,7 +54,6 @@ describe("findings.count", () => {
 		expect(await buildFindingsCount({ ...input, store }, P1)).toEqual({
 			apiVersion: 12,
 			count: 0,
-			tone: "info",
 			tally: { total: 0, error: 0, warning: 0, info: 0 },
 			remembered: false,
 			at: null,
@@ -79,7 +78,6 @@ describe("findings.count", () => {
 		expect(counted).toEqual({
 			apiVersion: 12,
 			count: 6,
-			tone: "error",
 			tally: ALPHA_TALLY,
 			remembered: true,
 			at: T0,
@@ -121,7 +119,7 @@ describe("findings.count", () => {
 		await buildFindingsList({ ...input, store }, input.index.state());
 		const built = builds();
 		const counted = await buildFindingsCount({ ...input, store, now: () => T0 + 5 }, P1);
-		expect(counted).toMatchObject({ count: 6, tone: "error", remembered: false, at: T0 + 5 });
+		expect(counted).toMatchObject({ count: 6, remembered: false, at: T0 + 5 });
 		expect(builds()).toBe(built);
 		expect((await store.read(FINDINGS_TALLY, parseTallies)).projects).toEqual([
 			{ projectId: "p1", ...ALPHA_TALLY, at: T0 + 5 },

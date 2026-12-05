@@ -78,6 +78,7 @@ export interface ResourceHost {
 	FileReview: ComponentType<ResourceFileReviewProps>;
 	ReviewSend: ComponentType<ResourceReviewSendProps>;
 	OpenInBrowser?: ComponentType<ResourceOpenInBrowserProps>;
+	FileActions?: ComponentType<ResourceOpenInBrowserProps>;
 }
 
 export type MarkdownOutlineSide = "left" | "right";

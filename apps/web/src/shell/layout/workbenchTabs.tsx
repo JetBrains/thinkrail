@@ -24,7 +24,6 @@ import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { cn } from "@thinkrail/ui/utils";
 import { Fragment, memo, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { badgedName, CountBadge } from "../../components/CountBadge";
 import { LOCAL_KEY_DEFAULTS } from "../../keybindings";
 import { chatLabel, DOUBLE_CLICK_SETTLE_MS, type LayoutAttention, tupleKey } from "../../lib";
 import {
@@ -121,6 +120,7 @@ export interface TabStripProps {
 	registerChatRename?: RegisterChatRename | undefined;
 	chatFirstPrompts?: WorkbenchProps["chatFirstPrompts"];
 	chatActions?: WorkbenchProps["chatActions"];
+	fileReveal?: WorkbenchProps["fileReveal"];
 	canFocusAdjacentGroup: boolean;
 	renderTabAdornment: WorkbenchProps["renderTabAdornment"];
 	splitGeometry?: CenterSplitGeometry;
@@ -156,6 +156,7 @@ export const TabStrip = memo(function TabStrip({
 	registerChatRename,
 	chatFirstPrompts,
 	chatActions,
+	fileReveal,
 	canFocusAdjacentGroup,
 	renderTabAdornment,
 	splitGeometry,
@@ -269,6 +270,7 @@ export const TabStrip = memo(function TabStrip({
 							registerChatRename={registerChatRename}
 							{...(chatFirstPrompts ? { chatFirstPrompts } : {})}
 							{...(chatActions ? { chatActions } : {})}
+							{...(fileReveal ? { fileReveal } : {})}
 							canFocusAdjacentGroup={canFocusAdjacentGroup}
 							renderTabAdornment={renderTabAdornment}
 							worktreePath={worktreePath}
@@ -425,6 +427,7 @@ export interface WorkbenchTabProps {
 	registerChatRename?: RegisterChatRename | undefined;
 	chatFirstPrompts?: WorkbenchProps["chatFirstPrompts"];
 	chatActions?: WorkbenchProps["chatActions"];
+	fileReveal?: WorkbenchProps["fileReveal"];
 	canFocusAdjacentGroup: boolean;
 	renderTabAdornment: WorkbenchProps["renderTabAdornment"];
 	worktreePath: string;
@@ -458,6 +461,7 @@ export const WorkbenchTab = memo(function WorkbenchTab({
 	registerChatRename,
 	chatFirstPrompts,
 	chatActions,
+	fileReveal,
 	canFocusAdjacentGroup,
 	renderTabAdornment,
 	worktreePath,
@@ -766,6 +770,7 @@ export const WorkbenchTab = memo(function WorkbenchTab({
 						worktreePath,
 						chatFirstPrompts,
 						chatActions,
+						fileReveal,
 					}}
 					handlers={{
 						apply: onApply,
@@ -804,14 +809,10 @@ function TabMenuItems({
 				disabled={action.unavailable !== undefined}
 				title={action.unavailable?.reason}
 				data-testid={action.testId}
-				aria-label={action.badge ? badgedName(t, action.label, action.badge) : undefined}
 				onSelect={() => performTabAction(action, handlers)}
 				className={action.destructive ? "text-feedback-error focus:text-feedback-error" : undefined}
 			>
 				{action.unavailable?.label ?? action.label}
-				{action.badge ? (
-					<CountBadge badge={action.badge} testId="tab-chat-action-badge" className="ml-auto" />
-				) : null}
 			</ContextMenuItem>
 		</Fragment>
 	));

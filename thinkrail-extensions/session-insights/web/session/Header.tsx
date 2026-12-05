@@ -20,7 +20,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { cn } from "@thinkrail/ui/utils";
 import { Fragment, type ReactNode, useRef, useState } from "react";
-import { isBadged, OUTCOME_LABEL, OUTCOME_TONE, sessionName } from "../copy";
+import { isBadged, OUTCOME_LABEL, sessionName } from "../copy";
 import { chatTargetOf } from "../details/DetailsPanel";
 import {
 	EXPORT_KINDS,
@@ -219,9 +219,7 @@ function FigureChip({ figure, sources }: { figure: HeaderFigure; sources: Source
 function OutcomeChip({ session }: { session: SessionOverview }) {
 	const t = useT();
 	return session.outcome ? (
-		<Pill testId="session-insights-session-outcome" className={OUTCOME_TONE[session.outcome]}>
-			{t(OUTCOME_LABEL[session.outcome])}
-		</Pill>
+		<Pill testId="session-insights-session-outcome">{t(OUTCOME_LABEL[session.outcome])}</Pill>
 	) : null;
 }
 
@@ -327,14 +325,10 @@ function Crumb({ session }: { session: SessionOverview }) {
 				{text}
 			</span>
 			{session.live ? (
-				<Pill testId="session-insights-live" className="border-primary-muted text-primary">
-					{t("sessionInsights.badge.live")}
-				</Pill>
+				<Pill testId="session-insights-live">{t("sessionInsights.badge.live")}</Pill>
 			) : null}
 			{session.workspaceState === "removed" ? (
-				<Pill testId="session-insights-removed" className="border-border-default text-text-subtle">
-					{t("sessionInsights.badge.removed")}
-				</Pill>
+				<Pill testId="session-insights-removed">{t("sessionInsights.badge.removed")}</Pill>
 			) : null}
 		</span>
 	);

@@ -105,7 +105,7 @@ ThinkRail ships built-in workflow skills invoked automatically or via `/skill:<n
 **Insights** («Разбор») is one tab per workspace. Open it from the chart icon after the tools at the
 top of the left rail (`⌃⌥I` / `Ctrl+Alt+I`), from the command palette, or via **Insights** next to a
 chat's token/cost line (or **Open in Insights** in a chat's menus), which opens that chat's session in
-it. Its left navigation holds the project views (Sessions with List | By day, What to do findings such
+it. Its left navigation holds the project views (Sessions, What to do findings such
 as unused skills or failing commands, Usage & cost, file Hotspots, Patterns, A/B slice comparisons, and
 event search), the sessions you opened (overview, timeline/trace, subagents, errors, context & cache,
 cost, files) and two-session comparisons; opening one never adds a tab, and **Open in new tab** moves

@@ -5,6 +5,11 @@ import { gitAsync, nonInteractiveGitEnv } from "./gitExec";
 
 const SNAPSHOT_TIMEOUT_MS = 20_000;
 
+const STAGE_PASSES = [
+	["add", "-u", "--ignore-errors", "--", "."],
+	["add", "-A", "--ignore-errors", "--", ".", ":(exclude,glob)**/.DS_Store"],
+];
+
 export async function snapshotWorktree(worktreePath: string): Promise<string | null> {
 	const indexOut = await gitAsync(worktreePath, ["rev-parse", "--git-path", "index"], {
 		timeoutMs: SNAPSHOT_TIMEOUT_MS,
@@ -18,11 +23,10 @@ export async function snapshotWorktree(worktreePath: string): Promise<string | n
 			copyFileSync(indexPath, scratchIndex);
 		} catch {}
 		const env = { ...nonInteractiveGitEnv(), GIT_INDEX_FILE: scratchIndex };
-		const added = await gitAsync(worktreePath, ["add", "-A", "--ignore-errors", "--", "."], {
-			env,
-			timeoutMs: SNAPSHOT_TIMEOUT_MS,
-		});
-		if (!added.ok && (added.failure || /^fatal:/m.test(added.err))) return null;
+		for (const args of STAGE_PASSES) {
+			const added = await gitAsync(worktreePath, args, { env, timeoutMs: SNAPSHOT_TIMEOUT_MS });
+			if (!added.ok && (added.failure || /^fatal:/m.test(added.err))) return null;
+		}
 		const tree = await gitAsync(worktreePath, ["write-tree"], {
 			env,
 			timeoutMs: SNAPSHOT_TIMEOUT_MS,
