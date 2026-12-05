@@ -1,6 +1,6 @@
 # 05 — Draft delivery
 
-Entry: exact repository, source/target branches, commit, validation evidence and applicable delivery authorization are known. Save push/request state and receipt; route to `ready-and-merge.md` only when separately authorized.
+Entry: exact repository, source/target branches, commit, validation evidence and applicable delivery authorization are known. Save push/request state and receipt; route to `ready-and-merge.md` only when separately authorized. If the user explicitly authorized CI repair through merge, route each pushed head through `waiting-and-resume.md` and repeat delivery after a repair.
 
 ## Trigger and entry state
 
@@ -12,7 +12,7 @@ Use for a requested Draft PR/MR push/create/update. A stage label or stage-repor
 2. Check for the same active request and verify repository, source and target identity before reuse.
 3. Run the requested delivery through advertised `issue_run_operation` without another questionnaire; use legacy fallback in `SKILL.md` only if unavailable.
 4. Push only the authorized exact commit, non-force by default; create a Draft request or update the matching active request, never a duplicate.
-5. Read back request identity, target and head SHA; report creation/update and CI state separately.
+5. Read back request identity, target and head SHA; report creation/update and CI state separately. For an explicitly authorized repair-and-merge lifecycle, start a fresh managed CI watcher for this head and return to `waiting-and-resume.md`; each repair is a new commit and a new exact-head delivery through the host.
 
 ## Host capabilities
 
