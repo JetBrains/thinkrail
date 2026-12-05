@@ -2410,12 +2410,11 @@ ever flagged). The session remains live across attempt-level `agent_end` events.
 is a **single footer** (`StreamIndicator`: the shared `RunningIcon` brand badge, decorative here, + a phase
 label from the pure `streamStatus` deriver — `working` → `thinking` → `running-tool` → `writing`, plus `compacting` while the transcript's
 trailing turn is a running compaction) — not a per-turn cursor — so it can't
-duplicate and it fills the post-send gap. After the label, CLI-style brackets carry the live run's time and the
-output tokens of its finished replies (a streaming reply's `usage.output` is a provider placeholder
-until it ends, so it is left out) — `Running bash… (1m 25s · ↓ 3.2k tokens)`, either part alone when the
-other is not there yet, `text-subtle`, `tabular-nums`, `aria-hidden` so the ticking never re-announces
-the live region. The time is the running form of the divider's “Done in 1m 25s” and uses the same
-parts: the nearest round opener (`liveRun` shares `turnDivider`'s opener lookup, and an opener with
+duplicate and it fills the post-send gap. After the label, CLI-style brackets carry the live run's time —
+`Running bash… (1m 25s)` — `text-subtle`, `tabular-nums`, `aria-hidden` so the ticking never
+re-announces the live region. Token counts stay out of it: usage is what the host reports from pi,
+never summed from message content here. The time is the running form of the divider's “Done in 1m 25s” and uses the same
+parts: the nearest round opener (`liveRunStartMs` shares `turnDivider`'s opener lookup, and an opener with
 no timestamp shows no time rather than an older round's), the same ends — the opener message's
 `timestamp`, which the host stamps once pi echoes the prompt (after any pre-prompt compaction; queued,
 waking and hydrated openers are host-stamped too), read against the browser's clock, as the
@@ -2427,8 +2426,7 @@ trigger never becomes a turn — would otherwise inherit the closed round's prom
 at or after the runtime's `idleTurnCount` (the transcript length when the chat was last idle:
 settled, or hydrated/reconciled while not streaming — a hydrated transcript has no success closers
 to tell rounds apart) is the run's own; without one the run counts from `runStartedAt` (set on its
-first `agent_start`, kept across retries, cleared on `agent_settled`) and its tokens from that
-boundary on. Only a chat first opened, or reconciled, in the middle of a run has no boundary; it
+first `agent_start`, kept across retries, cleared on `agent_settled`). Only a chat first opened, or reconciled, in the middle of a run has no boundary; it
 falls back to a round closer (a `system` turn with `endedAt`, or an `error` with a `failure`)
 following the opener, so such a run without a prompt of its own can still read the previous
 round's prompt until turn timing moves to host-recorded data.

@@ -175,32 +175,15 @@ function closesRound(turn: ChatTurn): boolean {
 	return turn.kind === "error" && turn.failure !== undefined;
 }
 
-export interface LiveRun {
-	startIndex: number;
-	startedAt: number | null;
-	outputTokens: number;
-}
-
-export function liveRun(
+export function liveRunStartMs(
 	turns: readonly ChatTurn[],
 	runStartedAt: number | null,
 	idleTurnCount: number | null,
-): LiveRun {
+): number | null {
 	const openerIdx = roundOpenerIndex(turns, turns.length - 1);
 	const runFrom = idleTurnCount ?? closedRoundEnd(turns, openerIdx);
 	const ownOpener = openerIdx >= runFrom ? turns[openerIdx] : undefined;
-	const startIndex = ownOpener ? openerIdx : runFrom;
-	let outputTokens = 0;
-	for (let i = startIndex; i < turns.length; i++) {
-		const turn = turns[i];
-		if (turn?.kind === "assistant" && !turn.streaming)
-			outputTokens += turn.message.usage?.output ?? 0;
-	}
-	return {
-		startIndex,
-		startedAt: ownOpener ? roundStartMs(ownOpener) : runStartedAt,
-		outputTokens,
-	};
+	return ownOpener ? roundStartMs(ownOpener) : runStartedAt;
 }
 
 function closedRoundEnd(turns: readonly ChatTurn[], openerIdx: number): number {

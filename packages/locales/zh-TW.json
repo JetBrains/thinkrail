@@ -377,7 +377,6 @@
 	"chat.skills.trustProject": "信任專案",
 	"chat.stats.contextUsed": "已使用的上下文視窗",
 	"chat.stats.usageLegend": "累計用量，包含子代理程式：↑ 輸入 · ↓ 輸出 · R 快取讀取 · W 快取寫入",
-	"chat.stream.outputTokens": "↓ {{tokens}} token",
 	"chat.stream.runningAnyTool": "正在執行工具…",
 	"chat.stream.runningTool": "正在執行 {{tool}}…",
 	"chat.stream.writing": "撰寫中…",

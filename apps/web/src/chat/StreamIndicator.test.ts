@@ -123,32 +123,26 @@ test("phaseLabel names every phase (and falls back to a generic tool label)", ()
 
 const indicator = (status: Parameters<typeof StreamIndicator>[0]["status"]) =>
 	renderToStaticMarkup(createElement(StreamIndicator, { status }));
-const meta = (html: string) =>
-	html.match(/<span data-testid="stream-meta" aria-hidden="true"[^>]*>(.*?)<\/span>/)?.[1] ?? null;
+const brackets = (html: string) =>
+	html.match(/<span data-testid="stream-elapsed" aria-hidden="true"[^>]*>(.*?)<\/span>/)?.[1] ??
+	null;
 
-test("the indicator puts the run's time and output tokens in brackets after the phase, hidden from assistive tech", () => {
+test("the indicator puts the run's time in subtle brackets after the phase, hidden from assistive tech", () => {
 	const now = spyOn(Date, "now").mockReturnValue(83_000);
 	try {
-		const html = indicator({
-			phase: "running-tool",
-			toolName: "read",
-			startedAt: 0,
-			outputTokens: 3_200,
-		});
+		const html = indicator({ phase: "running-tool", toolName: "read", startedAt: 0 });
 		expect(html).toContain("Running read…");
-		expect(meta(html)).toBe("(1m 23s · ↓ 3.2k tokens)");
-		expect(html).toMatch(/data-testid="stream-meta" aria-hidden="true"[^>]*tabular-nums/);
-		expect(meta(indicator({ phase: "thinking", startedAt: 0 }))).toBe("(1m 23s)");
-		expect(meta(indicator({ phase: "writing", outputTokens: 12 }))).toBe("(↓ 12 tokens)");
+		expect(brackets(html)).toBe("(1m 23s)");
+		expect(html).toMatch(/data-testid="stream-elapsed" aria-hidden="true"[^>]*tabular-nums/);
 	} finally {
 		now.mockRestore();
 	}
 });
 
-test("no time and no tokens yet means no brackets (the phase label still renders)", () => {
-	const html = indicator({ phase: "working", outputTokens: 0 });
+test("no run start means no brackets (the phase label still renders)", () => {
+	const html = indicator({ phase: "working" });
 	expect(html).toContain("Working…");
-	expect(html).not.toContain('data-testid="stream-meta"');
+	expect(html).not.toContain('data-testid="stream-elapsed"');
 });
 
 test("the time reads like the round's divider and appears from the first rounded second", () => {

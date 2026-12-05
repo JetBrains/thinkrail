@@ -7,7 +7,7 @@ import type {
 import {
 	type ChatRow,
 	deriveRows,
-	liveRun,
+	liveRunStartMs,
 	matchTurnReceipt,
 	projectRows,
 	sessionRoundArtifacts,
@@ -1159,20 +1159,15 @@ describe("background results follow how they reached the agent", () => {
 	});
 });
 
-const withOutput = (turn: ChatTurn, output: number): ChatTurn =>
-	turn.kind === "assistant"
-		? ({ ...turn, message: { ...turn.message, usage: { output } } } as unknown as ChatTurn)
-		: turn;
-
 const failed = (id: string): ChatTurn =>
 	({ kind: "error", id, text: "boom", failure: "error" }) as ChatTurn;
 
-describe("liveRun", () => {
+describe("liveRunStartMs", () => {
 	const start = (
 		turns: ChatTurn[],
 		runStartedAt: number | null = null,
 		idleTurnCount: number | null = null,
-	) => liveRun(turns, runStartedAt, idleTurnCount).startedAt;
+	) => liveRunStartMs(turns, runStartedAt, idleTurnCount);
 
 	test("the round starts at its opener's timestamp (the send time)", () => {
 		expect(start([user("u1", 5_000)], 4_000)).toBe(5_000);
@@ -1201,7 +1196,7 @@ describe("liveRun", () => {
 			user("u2", Number.NaN),
 			assistant("a2", [text("second")]),
 		];
-		expect(start(turns, 8_000)).toBeNull();
+		expect(start(turns, 8_000, 3)).toBeNull();
 		expect(turnDivider([...turns, done("s2", 9_000)], 5)?.elapsedMs).toBeNull();
 	});
 
@@ -1213,43 +1208,32 @@ describe("liveRun", () => {
 			user("u2", 4_000),
 			assistant("a2", [tc("t1", "read")]),
 		];
-		expect(start(turns, 4_200)).toBe(4_000);
+		expect(start(turns, 4_200, 3)).toBe(4_000);
 		expect(turnDivider([...turns, done("s2", 9_000)], 5)?.elapsedMs).toBe(9_000 - 4_000);
 	});
 
 	test("a run with no opener of its own (a TODO nudge, a late question answer) starts when the run did, not at the closed round's prompt", () => {
 		const settled = [user("u1", 1_000), assistant("a1", [text("done")]), done("s1", 2_000)];
-		expect(start(settled, 7_200_000)).toBe(7_200_000);
-		expect(start([...settled, assistant("a2", [tc("t1", "todo")])], 7_200_000)).toBe(7_200_000);
-		const afterFailure = [user("u1", 1_000), assistant("a1", [text("x")]), failed("e1")];
-		expect(start(afterFailure, 5_000)).toBe(5_000);
-		expect(start([], 3_000)).toBe(3_000);
-		expect(start(settled, null)).toBeNull();
+		const nudged = [...settled, assistant("a2", [tc("t1", "todo")])];
+		expect(start(settled, 7_200_000, 3)).toBe(7_200_000);
+		expect(start(nudged, 7_200_000, 3)).toBe(7_200_000);
+		expect(start([], 3_000, 0)).toBe(3_000);
 	});
 
 	test("a hydrated transcript has no success closers, so the idle boundary decides what belongs to the run", () => {
-		const hydrated = [user("u1", 1_000), withOutput(assistant("a1", [text("old")]), 900)];
-		const nudged = [...hydrated, withOutput(assistant("a2", [tc("t1", "todo")]), 300)];
-		expect(liveRun(hydrated, 7_200_000, 2)).toEqual({
-			startIndex: 2,
-			startedAt: 7_200_000,
-			outputTokens: 0,
-		});
-		expect(liveRun(nudged, 7_200_000, 2)).toEqual({
-			startIndex: 2,
-			startedAt: 7_200_000,
-			outputTokens: 300,
-		});
-		const sent = [
-			...hydrated,
-			user("u2", 7_100_000),
-			withOutput(assistant("a3", [text("new")]), 40),
-		];
-		expect(liveRun(sent, 7_100_200, 2)).toEqual({
-			startIndex: 2,
-			startedAt: 7_100_000,
-			outputTokens: 40,
-		});
+		const hydrated = [user("u1", 1_000), assistant("a1", [text("old")])];
+		expect(start(hydrated, 7_200_000, 2)).toBe(7_200_000);
+		expect(start([...hydrated, assistant("a2", [tc("t1", "todo")])], 7_200_000, 2)).toBe(7_200_000);
+		expect(start([...hydrated, user("u2", 7_100_000)], 7_100_200, 2)).toBe(7_100_000);
+	});
+
+	test("a chat first read mid-run has no boundary and falls back to a round closer after the opener", () => {
+		const settled = [user("u1", 1_000), assistant("a1", [text("done")]), done("s1", 2_000)];
+		expect(start([...settled, assistant("a2", [text("x")])], 7_200_000, null)).toBe(7_200_000);
+		const afterFailure = [user("u1", 1_000), assistant("a1", [text("x")]), failed("e1")];
+		expect(start(afterFailure, 5_000, null)).toBe(5_000);
+		expect(start([user("u1", 1_000), assistant("a1", [text("x")])], null, null)).toBe(1_000);
+		expect(start(settled, null, null)).toBeNull();
 	});
 
 	test("a request error inside the run is not a round closer", () => {
@@ -1258,43 +1242,6 @@ describe("liveRun", () => {
 			assistant("a1", [text("working")]),
 			{ kind: "error", id: "e1", text: "steer failed" } as ChatTurn,
 		];
-		expect(start(turns, 1_300)).toBe(1_000);
-	});
-
-	test("output tokens add up the live run's replies only", () => {
-		const turns = [
-			user("u1", 1_000),
-			withOutput(assistant("a1", [text("old")]), 900),
-			done("s1", 2_000),
-			user("u2", 3_000),
-			withOutput(assistant("a2", [tc("t1", "read")]), 1_200),
-			withOutput(assistant("a3", [text("draft")]), 2_000),
-		];
-		expect(liveRun(turns, 3_100, 3)).toEqual({
-			startIndex: 3,
-			startedAt: 3_000,
-			outputTokens: 3_200,
-		});
-		const nudged = [...turns.slice(0, 3), withOutput(assistant("a4", [text("todo")]), 450)];
-		expect(liveRun(nudged, 9_000, 3)).toEqual({
-			startIndex: 3,
-			startedAt: 9_000,
-			outputTokens: 450,
-		});
-		expect(liveRun(nudged, 9_000, null)).toEqual({
-			startIndex: 3,
-			startedAt: 9_000,
-			outputTokens: 450,
-		});
-	});
-
-	test("a reply still streaming adds nothing, so a provider's placeholder output count never shows", () => {
-		const turns = [
-			user("u1", 1_000),
-			withOutput(assistant("a1", [tc("t1", "read")]), 1_200),
-			withOutput(assistant("a2", [text("dra")], { streaming: true }), 1),
-		];
-		expect(liveRun(turns, 1_100, null).outputTokens).toBe(1_200);
-		expect(liveRun([user("u1", 1_000), turns[2] as ChatTurn], 1_100, null).outputTokens).toBe(0);
+		expect(start(turns, 1_300, null)).toBe(1_000);
 	});
 });

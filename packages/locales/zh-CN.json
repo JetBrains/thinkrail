@@ -388,7 +388,6 @@
 	"chat.skills.trustProject": "信任项目",
 	"chat.stats.contextUsed": "已用上下文窗口",
 	"chat.stats.usageLegend": "累计用量：↑ 输入 · ↓ 输出 · R 缓存读 · W 缓存写",
-	"chat.stream.outputTokens": "↓ {{tokens}} 个 token",
 	"chat.stream.runningAnyTool": "正在运行工具…",
 	"chat.stream.runningTool": "正在运行 {{tool}}…",
 	"chat.stream.writing": "写入中…",

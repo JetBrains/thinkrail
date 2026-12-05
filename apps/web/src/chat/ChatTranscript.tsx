@@ -59,7 +59,7 @@ import { estimateChatRowHeights } from "./rowHeightEstimates";
 import {
 	type ChatRow,
 	deriveRows,
-	liveRun,
+	liveRunStartMs,
 	projectRows,
 	rowsHaveToolCall,
 	sessionRoundArtifacts,
@@ -390,11 +390,10 @@ const ChatTranscript = forwardRef<
 
 	const currentStreamStatus = useMemo<StreamStatus | null>(() => {
 		if (!isStreaming) return null;
-		const { startedAt, outputTokens } = liveRun(turns, runStartedAt, idleTurnCount);
+		const startedAt = liveRunStartMs(turns, runStartedAt, idleTurnCount);
 		return {
 			...streamStatus(turns, currentAssistantId),
 			...(startedAt !== null ? { startedAt } : {}),
-			outputTokens,
 		};
 	}, [turns, isStreaming, runStartedAt, idleTurnCount, currentAssistantId]);
 

@@ -368,7 +368,6 @@
 	"chat.skills.trustProject": "프로젝트 신뢰",
 	"chat.stats.contextUsed": "사용된 컨텍스트 창",
 	"chat.stats.usageLegend": "하위 에이전트를 포함한 누적 사용량: ↑ 입력 · ↓ 출력 · R 캐시 읽기 · W 캐시 쓰기",
-	"chat.stream.outputTokens": "↓ {{tokens}} 토큰",
 	"chat.stream.runningAnyTool": "도구 실행 중…",
 	"chat.stream.runningTool": "{{tool}} 실행 중…",
 	"chat.stream.writing": "작성 중…",

@@ -63,7 +63,7 @@ test("command logs and Stop stay scoped through parent Stop, view closure, reloa
 	await expect(trigger).toHaveAccessibleName("Resources, 1 active");
 	await expect(
 		page.locator('[data-testid="stream-indicator"][data-phase="running-tool"]'),
-	).toHaveText("Running bash…", { timeout: 120_000 });
+	).toContainText("Running bash…", { timeout: 120_000 });
 	const parentId = await currentParentId(page);
 	await expect(page.getByTestId("resources-dock")).toBeVisible();
 	const inspector = await openResources(page);
