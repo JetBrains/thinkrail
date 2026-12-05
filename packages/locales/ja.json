@@ -1748,7 +1748,7 @@
 	"settings.appearance.fonts.preview.terminal": "ターミナル · {{size}} px",
 	"settings.appearance.fonts.preview.title": "設定ダイアログをリファクタリング",
 	"settings.appearance.fonts.removeFallback": "{{family}} を削除",
-	"settings.appearance.fonts.sizeDescription": "ターミナルとコードブロックのサイズ。エディターと差分は {{delta}} px 小さくなります。",
+	"settings.appearance.fonts.sizeDescription": "コードブロックと、独自のサイズがない場合のターミナル。エディターと差分は {{delta}} px 小さくなります。",
 	"settings.appearance.fonts.sizeInput": "コードサイズ (ピクセル)",
 	"settings.appearance.fonts.unavailable": "{{family}} はこのデバイスで利用できないため、{{fallback}} が使用されます。選択は保持され、フォントが利用可能になると復帰します。",
 	"settings.appearance.fonts.weight": "テキストの太さ",

@@ -39,6 +39,7 @@ import {
 	type SpecGraphNode,
 	type SubagentResourceSummary,
 	sameModel,
+	TERMINAL_LINKS_PROTOCOL_VERSION,
 	tallyResources,
 	type WireModel,
 	WORKSPACE_READ_STATE_PROTOCOL_VERSION,
@@ -1503,6 +1504,10 @@ export function selectCompactionTurnIds(
 			.filter((turn) => turn.kind === "compaction")
 			.map((turn) => turn.id),
 	);
+}
+
+export function supportsTerminalLinks(protocolVersion: number | null): boolean {
+	return protocolVersion !== null && protocolVersion >= TERMINAL_LINKS_PROTOCOL_VERSION;
 }
 
 export function supportsBrowserView(protocolVersion: number | null): boolean {

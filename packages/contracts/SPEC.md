@@ -131,9 +131,10 @@ the palette ranks with — kept here so host-side search can rank with the same 
   theme schema is owned by [[submodule-web-themes]]),
   the font settings — `FONT_ROLES`, `FontFamilyRef` (a bundled face named by its role, or a family name),
   `FontChoice` (family or `null` for the role's default, plus ≤ `FONT_FALLBACKS_MAX` distinct fallbacks),
-  `CODE_FONT_SIZE` (with the editor's `editorDelta`), `FONT_WEIGHT_OFFSET`, and the guards `isFontFamilyName`
+  `CODE_FONT_SIZE` (with the editor's `editorDelta`), `TERMINAL_FONT_SIZE`, `FONT_WEIGHT_OFFSET`, and the
+  guards `isFontFamilyName`
   (no CSS delimiters or control characters, ≤ `FONT_FAMILY_NAME_MAX_LENGTH`), `isFontFamilyRef`, `isFontRole`,
-  `isFontChoice`, `isCodeFontSize`, `isFontWeightOffset`, `fontFamilyRefKey`, `FontSettings` +
+  `isFontChoice`, `isCodeFontSize`, `isTerminalFontSize`, `isFontWeightOffset`, `fontFamilyRefKey`, `FontSettings` +
   `normalizeFontSettings`, and `hasControlCharacter` (shared with the host's font file-name rule) — and user font files as
   `UserFontsSnapshot` / `UserFontFile` (closed error codes, guarded by `isUserFontFile`) plus
   `InstalledFontsResult`, served by `fonts.list` /
@@ -686,10 +687,16 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   fileLineWidthBounded, voiceInputEnabled, customLayoutPresets, defaultModel?, defaultEffort?, reviewModel?, reviewEffort?,
   favoriteModels, recentModels, reviewAutoFix, reviewAutoFixRounds, agentReviewEnabled, subagentsEnabled, subagentMaxConcurrent,
   jbcentralQuotaEnabled, jbcentralQuotaRefreshSeconds, disabledExtensions, extensionSettings, otherAgentSkills,
-  onboardingDismissed, interfaceFont, codeFont, codeFontSize, codeLigatures, fontWeightOffset, keybindings,
-  pullRequestFilters }` — an extensible
+  onboardingDismissed, interfaceFont, codeFont, codeFontSize, terminalFontSize, codeLigatures, fontWeightOffset,
+  keybindings, pullRequestFilters }` — an extensible
   bag; the five font fields join at v102 and normalize together through `normalizeFontSettings` (host load, web
-  store, fonts runtime); the line-width fields join the wire at protocol v61, `terminalWindowsShell` at v62, and
+  store, fonts runtime). `codeFontSize` keeps its v102 meaning (code blocks and the terminal; the editor and diffs
+  render `editorDelta` smaller). **`terminalFontSize`** (**`TERMINAL_FONT_SIZE_PROTOCOL_VERSION`** = v143) is `null`
+  by default — the terminal follows the code size — or a whole number in `TERMINAL_FONT_SIZE` (10–24,
+  `isTerminalFontSize`); `normalizeFontSettings` reads anything else, or its absence, as `null`. It is purely
+  additive, so nothing migrates: an older client never sends it and its saves leave a stored value alone, an older
+  host keeps it as an unknown config key, and a client of an older host hides the row, since that host rejects the
+  unknown key. The line-width fields join the wire at protocol v61, `terminalWindowsShell` at v62, and
   `voiceInputEnabled` (default `true`) with voice input at v107, and `questionPanelHeight`
   (**`QUESTION_PANEL_PROTOCOL_VERSION`** = v114; whole percents `QUESTION_PANEL_HEIGHT_PERCENT` 40–100,
   default 70 since 2026-11-17, `isQuestionPanelHeight`) caps the chat's interaction dock; a client of an older host hides
@@ -977,7 +984,17 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   may place passively) / **`attach`** (idempotent get-or-create keyed by `(workspaceId, tabKey)`,
   returning `created` + the `replay` to repaint; the only way a PTY is born, and it replaced
   `create`+`alive`) / **`list`** (the host owns the tab list) / `write` / `resize` /
-  **`close`** (by `tabKey`, refusing a busy shell unless `force`) / `model.list` + **`model.refresh`** (awaits the host's
+  **`close`** (by `tabKey`, refusing a busy shell unless `force`) / **`resolvePaths`** (v142,
+  **`TERMINAL_LINKS_PROTOCOL_VERSION`**; the terminal's Mod+click link lookup: `{ id, candidates }` — the PTY id
+  plus at most **`MAX_TERMINAL_PATH_CANDIDATES`** (64) path strings of at most **`MAX_TERMINAL_PATH_LENGTH`**
+  (4096) each, exactly as printed minus any `:line:col` — answers `{ targets }`, one **`TerminalPathTarget`** per
+  candidate in order: `{ kind: "file" | "dir", relPath }` (worktree-relative, POSIX) for an entry that exists
+  in the PTY's own workspace, else `{ kind: null, relPath: null }`. Which workspace owns a path is the same
+  answer `workspace.resolvePath` gives, so a path inside another open workspace, under `.git`, outside every
+  workspace, or reached through an escaping symlink is never confirmed and the answer cannot probe the rest of
+  the disk; the lookup never creates or provisions a workspace. An unknown id, or a PTY attached to another client
+  (the attachment `write` and `resize` require), is the same error, and a malformed
+  candidate list is rejected before any candidate is looked up) / `model.list` + **`model.refresh`** (awaits the host's
   single-flighted catalog refresh and returns **`RefreshedModels`** — the post-refresh list plus
   **`complete`**, whether that pass settled inside the host's capped wait, since only a settled list is
   authoritative; `force` bypasses pi's 4h freshness throttle, so a user-initiated refresh actually fetches) /

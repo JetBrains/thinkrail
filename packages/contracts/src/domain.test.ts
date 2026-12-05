@@ -24,6 +24,7 @@ import {
 	isPlanReviewResult,
 	isQuestionPanelHeight,
 	isRetriedAttempt,
+	isTerminalFontSize,
 	isValidTemplateName,
 	isWindowsDeviceName,
 	JBCENTRAL_QUOTA_REFRESH_SECONDS,
@@ -36,6 +37,7 @@ import {
 	resourceHistoryCursor,
 	resourceOutcome,
 	resourceTallyTotal,
+	TERMINAL_FONT_SIZE,
 	TODO_NUDGE_PREFIX,
 	tallyResources,
 } from "./domain";
@@ -589,6 +591,7 @@ describe("font settings", () => {
 			interfaceFont: { family: { builtin: "code" as const }, fallbacks: [] },
 			codeFont: { family: { name: "Fira Code" }, fallbacks: [{ name: "MesloLGS NF" }] },
 			codeFontSize: 15,
+			terminalFontSize: 18,
 			codeLigatures: true,
 			fontWeightOffset: -30,
 		};
@@ -598,6 +601,7 @@ describe("font settings", () => {
 				interfaceFont: { family: "Inter" },
 				codeFont: settings.codeFont,
 				codeFontSize: 99,
+				terminalFontSize: 99,
 				codeLigatures: "yes",
 				fontWeightOffset: 15,
 			}),
@@ -615,6 +619,23 @@ describe("font settings", () => {
 		expect(isFontWeightOffset(130)).toBe(true);
 		expect(isFontWeightOffset(15)).toBe(false);
 		expect(isFontWeightOffset(140)).toBe(false);
+	});
+
+	test("the terminal size is a bounded integer or null, and anything else follows the code size", () => {
+		expect(isTerminalFontSize(TERMINAL_FONT_SIZE.min)).toBe(true);
+		expect(isTerminalFontSize(TERMINAL_FONT_SIZE.max)).toBe(true);
+		expect(isTerminalFontSize(null)).toBe(false);
+		expect(DEFAULT_CONFIG.terminalFontSize).toBeNull();
+		const { terminalFontSize: _absent, ...older } = DEFAULT_CONFIG;
+		expect(normalizeFontSettings(older).terminalFontSize).toBeNull();
+		expect(normalizeFontSettings({ terminalFontSize: 18 }).terminalFontSize).toBe(18);
+		for (const value of [null, 9, 25, 13.5, "18", Number.NaN, {}]) {
+			expect(normalizeFontSettings({ terminalFontSize: value }).terminalFontSize).toBeNull();
+		}
+		expect(normalizeFontSettings({ codeFontSize: 15, terminalFontSize: 25 })).toMatchObject({
+			codeFontSize: 15,
+			terminalFontSize: null,
+		});
 	});
 });
 

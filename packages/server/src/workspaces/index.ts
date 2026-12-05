@@ -39,7 +39,11 @@ export {
 	WorkspaceCreationStopped,
 } from "./creations";
 export { previewRefPaths } from "./refPreview";
-export { resolveWorkspacePath } from "./resolvePath";
+export {
+	matchWorkspacePaths,
+	resolveWorkspacePath,
+	type WorkspacePathOwner,
+} from "./resolvePath";
 export {
 	assertWorkspaceAcceptsInput,
 	backfillWorkspaceActivity,

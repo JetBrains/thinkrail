@@ -160,6 +160,13 @@ export type AuthoringLocation =
 	| { projectId: string; workspaceId?: never }
 	| { workspaceId?: never; projectId?: never };
 
+export const MAX_TERMINAL_PATH_CANDIDATES = 64;
+export const MAX_TERMINAL_PATH_LENGTH = 4096;
+
+export type TerminalPathTarget =
+	| { kind: "file" | "dir"; relPath: string }
+	| { kind: null; relPath: null };
+
 export type TemplateReadLocation =
 	| { workspaceId: string; projectId?: never; baseRef?: never }
 	| { projectId: string; workspaceId?: never; baseRef?: string }
@@ -167,6 +174,8 @@ export type TemplateReadLocation =
 
 export const PROTOCOL_VERSION = 144;
 export const SETTLED_REMOVAL_PROTOCOL_VERSION = 144;
+export const TERMINAL_FONT_SIZE_PROTOCOL_VERSION = 143;
+export const TERMINAL_LINKS_PROTOCOL_VERSION = 142;
 export const REPEAT_HINT_PROTOCOL_VERSION = 141;
 export const FS_OPEN_EXTERNALLY_PROTOCOL_VERSION = 140;
 export const PR_COMPARE_BODY_PROTOCOL_VERSION = 139;
@@ -535,6 +544,7 @@ export const WS_METHODS = {
 	terminalWrite: "terminal.write",
 	terminalResize: "terminal.resize",
 	terminalClose: "terminal.close",
+	terminalResolvePaths: "terminal.resolvePaths",
 	dialogSelectDirectory: "dialog.selectDirectory",
 	skillList: "skill.list",
 	skillsState: "skills.state",
@@ -1348,6 +1358,10 @@ export interface WsMethodMap {
 	"terminal.close": {
 		params: { workspaceId: string; tabKey: string; force?: boolean };
 		result: { closed: boolean; busy: boolean };
+	};
+	"terminal.resolvePaths": {
+		params: { id: string; candidates: string[] };
+		result: { targets: TerminalPathTarget[] };
 	};
 	"dialog.selectDirectory": { params: Record<string, never>; result: { path: string | null } };
 	"skill.list": { params: { projectId: string; baseRef?: string }; result: SlashCommandInfo[] };
