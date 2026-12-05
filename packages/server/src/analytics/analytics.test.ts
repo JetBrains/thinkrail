@@ -161,6 +161,7 @@ const ADDITIONAL_EVENTS = {
 	},
 	plan_opened: { name: "plan_opened", params: { surface: "page" } },
 	plan_item_added: { name: "plan_item_added", params: { surface: "chat" } },
+	repeat_hint: { name: "repeat_hint", params: { action: "skill" } },
 	review_comment_added: {
 		name: "review_comment_added",
 		params: { author: "user", kind: "inline" },
@@ -206,6 +207,7 @@ const EXPECTED_KEYS: Record<AnalyticsEvent["name"], string[]> = {
 	task_completed: [...ENV_KEYS, "change_evidence", "verification_recorded"],
 	plan_opened: [...ENV_KEYS, "surface"],
 	plan_item_added: [...ENV_KEYS, "surface"],
+	repeat_hint: [...ENV_KEYS, "action"],
 	review_comment_added: [...ENV_KEYS, "author", "kind"],
 	review_comment_sent: [...ENV_KEYS, "outdated"],
 	review_comment_resolved: [...ENV_KEYS, "actor", "outcome"],

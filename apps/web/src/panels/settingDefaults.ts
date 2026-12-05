@@ -33,6 +33,7 @@ export type ValueConfigKey = Extract<
 	| "reviewAutoFix"
 	| "reviewAutoFixRounds"
 	| "agentReviewEnabled"
+	| "repeatHints"
 	| "subagentsEnabled"
 	| "subagentMaxConcurrent"
 	| "jbcentralQuotaEnabled"
@@ -44,6 +45,7 @@ export type ValueConfigKey = Extract<
 	| "interfaceFont"
 	| "codeFont"
 	| "codeFontSize"
+	| "terminalFontSize"
 	| "codeLigatures"
 	| "fontWeightOffset"
 >;

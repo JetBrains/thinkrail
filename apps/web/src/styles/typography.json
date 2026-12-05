@@ -1,7 +1,7 @@
 {
 	"$schema": "./typography.schema.json",
 	"metadata": {
-		"version": "3.3.0",
+		"version": "3.4.0",
 		"cssVarPrefix": "tr",
 		"classPrefix": "tr"
 	},
@@ -310,6 +310,15 @@
 				"fontSize": "codeDense",
 				"fontWeight": "regular",
 				"lineHeight": "default",
+				"letterSpacing": "normal",
+				"textTransform": "none",
+				"fontStyle": "normal"
+			},
+			"terminal": {
+				"fontFamily": "code",
+				"fontSize": "terminal",
+				"fontWeight": "regular",
+				"lineHeight": "relaxed",
 				"letterSpacing": "normal",
 				"textTransform": "none",
 				"fontStyle": "normal"

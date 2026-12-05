@@ -17,7 +17,7 @@ export function BashCard({ args, result, status }: ToolRenderProps) {
 				<span className="ml-8 text-text-muted">{command}</span>
 			</div>
 			<pre
-				className={`overflow-auto px-8 py-4 tr-code-text leading-relaxed ${isError ? "text-feedback-error" : "text-text-default"}`}
+				className={`overflow-auto px-8 py-4 tr-code-terminal leading-relaxed ${isError ? "text-feedback-error" : "text-text-default"}`}
 			>
 				{output || (status === "running" ? t("tools.bash.running") : t("tools.bash.noOutput"))}
 			</pre>

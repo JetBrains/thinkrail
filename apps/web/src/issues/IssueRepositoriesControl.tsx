@@ -192,7 +192,7 @@ export function IssueRepositoriesPanel({
 									if (!locked) onToggle(project.id);
 									else if (onJoin && !checked) run(project.id, () => onJoin(project.id));
 								}}
-								className="flex w-full items-center gap-6 rounded-sm px-4 py-4 text-left tr-text-ui text-text-default hover:bg-control-bg-hovered disabled:opacity-60"
+								className="flex w-full items-center gap-6 rounded-sm px-4 py-4 text-left tr-text-ui text-text-default hover:bg-control-bg-hovered disabled:text-control-disabled-text disabled:hover:bg-transparent disabled:[&_svg]:text-control-disabled-text disabled:[&_span]:text-control-disabled-text"
 							>
 								<Icon
 									className={`size-14 shrink-0 ${checked ? "text-primary" : "text-text-muted"}`}

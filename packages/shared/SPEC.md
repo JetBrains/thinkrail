@@ -37,7 +37,7 @@ bundled into `apps/web`. Exposed through explicit subpath exports, not a barrel.
 paste into the folder, and extensions
   through `WorkspaceFiles.ensureArtifactsDir` before saving — so recreating a folder someone cleaned never
   leaves files git would stage;
-  `@thinkrail/shared/codedError` → `CodedError` + `errorCodeOf()`;
+  `@thinkrail/shared/codedError` → `CodedError` + `errorCodeOf()` + `errorDetailOf()`;
   `@thinkrail/shared/packageInstallError` → `packageInstallError()`;
   `@thinkrail/shared/stripAnsi` → `stripAnsi()`, `plainText()`;
   `@thinkrail/shared/toolHomes` → `toolHomeEnv(home)`, the environment that points every agent tool's
@@ -170,11 +170,14 @@ paste into the folder, and extensions
   leaves OSC tails, `Bun.stripANSI` is missing under Node, and pi-tui's `stripTerminalSequences` keeps DCS
   strings. It lives here because `agent` and `history` both read session titles and neither may import the
   other.
-- **/codedError** — `CodedError(code, message)` + `errorCodeOf(err)`: an error carrying a wire
-  `WsErrorCode`, so a failure a client must react to *specifically* travels as a name rather than a string
-  to pattern-match. It lives here because both ends of the seam need it and neither may import the other:
-  the module that knows the failure throws it (today `server/src/git`, for a vanished commit scope) and the
-  host's request handler reads it onto `WsResponse.errorCode`.
+- **/codedError** — `CodedError(code, message, detail?)` + `errorCodeOf(err)` / `errorDetailOf(err)`: an
+  error carrying a wire `WsErrorCode`, so a failure a client must react to *specifically* travels as a name
+  rather than a string to pattern-match. The optional `detail` is the `WsErrorDetail` a client words in its
+  language ([[module-contracts]]); its type admits only a reason `WsErrorReasons` lists for that code, and
+  the message stays the English fallback. It lives here because both ends of the seam need it and neither
+  may import the other: the module that knows the failure throws it (today `server/src/git`, for a
+  vanished commit scope) and the host's request handler reads it onto `WsResponse.errorCode` /
+  `errorDetail`.
 - **/packageInstallError** — `packageInstallError(error)`: a failed package install as a `CodedError`
   whose message is pi's text unchanged. npm's `E404` / "is not in this registry" in the captured output
   is `PACKAGE_NOT_FOUND`; a network failure (`ENOTFOUND`, `EAI_AGAIN`, `ECONNREFUSED`, `ECONNRESET`,

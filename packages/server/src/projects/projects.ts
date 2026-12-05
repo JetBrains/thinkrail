@@ -154,7 +154,11 @@ function openResolvedProject(path: string, displayName?: string, ownBootstrap?: 
 	assertOutsideChatsRoot(path);
 	refuseWhileBootstrapping(path, ownBootstrap);
 	const root = gitToplevel(path);
-	if (!root) throw new CodedError("NOT_GIT", `Not a git repository: ${path}`);
+	if (!root)
+		throw new CodedError("NOT_GIT", `Not a git repository: ${path}`, {
+			reason: "not-repository",
+			params: { path },
+		});
 	refuseWhileBootstrapping(root, ownBootstrap);
 
 	const projects = getProjects();

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { PROTOCOL_VERSION, WS_CHANNELS, WS_MAX_FRAME_BYTES } from "@thinkrail/contracts";
-import { RequestTimeoutError, wsErrorCode } from "./requestError";
+import { RequestTimeoutError, wsErrorCode, wsErrorDetail } from "./requestError";
 import { reconnectDelay, WsTransport } from "./transport";
 
 class TestWebSocket {
@@ -78,6 +78,45 @@ test("advertises the client protocol version in the WebSocket handshake", () => 
 	expect(socketUrl.searchParams.get("existing")).toBe("value");
 	expect(socketUrl.searchParams.get("protocol")).toBe(String(PROTOCOL_VERSION));
 	expect(socketUrl.searchParams.get("client")).toStartWith("client-");
+});
+
+test("a coded rejection keeps the host's reason, and an older host's reply simply has none", async () => {
+	const transport = new WsTransport({ url: "ws://localhost:24242/ws" });
+	transport.connect();
+	const socket = TestWebSocket.instances[0];
+	socket?.open();
+	const failure = (path: string) =>
+		transport.request("project.open", { path }).then(
+			() => undefined,
+			(err: unknown) => err,
+		);
+	const current = failure("/srv/plain");
+	const older = failure("/srv/old");
+	const [currentId, olderId] = requestsIn(socket?.sent ?? []).map((frame) => frame.id);
+	const detail = { reason: "not-repository", params: { path: "/srv/plain" } };
+	socket?.message(
+		JSON.stringify({
+			id: currentId,
+			ok: false,
+			error: "Not a git repository: /srv/plain",
+			errorCode: "NOT_GIT",
+			errorDetail: detail,
+		}),
+	);
+	socket?.message(
+		JSON.stringify({
+			id: olderId,
+			ok: false,
+			error: "Not a git repository: /srv/old",
+			errorCode: "NOT_GIT",
+		}),
+	);
+	const currentError = await current;
+	expect(currentError).toMatchObject({ message: "Not a git repository: /srv/plain" });
+	expect(wsErrorDetail(currentError)).toEqual(detail);
+	const olderError = await older;
+	expect(wsErrorCode(olderError)).toBe("NOT_GIT");
+	expect(wsErrorDetail(olderError)).toBeUndefined();
 });
 
 describe("WsTransport channel replay", () => {

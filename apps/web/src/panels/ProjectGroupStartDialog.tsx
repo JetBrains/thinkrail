@@ -328,7 +328,8 @@ export function ProjectGroupStartChoices({
 	onProjectFolder: () => void;
 }) {
 	const t = useT();
-	const disabledCard = "disabled:cursor-not-allowed disabled:opacity-60";
+	const disabledCard =
+		"disabled:cursor-not-allowed disabled:border-control-disabled-border disabled:[&_svg]:text-control-disabled-text disabled:[&_span]:text-control-disabled-text";
 	return (
 		<div className="flex flex-wrap justify-center gap-12">
 			<Card

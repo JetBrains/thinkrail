@@ -203,6 +203,16 @@ these structural guards do not grant trust or enable an RPC by themselves.
   error still follows pi's existing notification path.
   Everything else stays a plain `error` string. Expected method-specific outcomes remain typed method
   results rather than generic WS failures; no current-layout protocol exists.
+  **`WsResponse.errorDetail`** (`WsErrorDetail`: a kebab-case `reason` plus optional string/number
+  `params`) sits beside `errorCode` so a client can word a host failure in its own language; `error`
+  keeps the host's English as the fallback. It exists only for host-owned validation the user fixes by
+  changing input, never adds a `WsErrorCode`, and `WsErrorReasons` closes the reasons per code
+  (`WsErrorDetailFor<C>` is what `CodedError` accepts): today every `PROJECT_CLONE_INVALID` and the
+  host-worded `PROJECT_CLONE_FAILED` messages of `projects/clone.ts`, and `NOT_GIT`'s `not-repository`.
+  Raw Git, agent, tool and provider text is never given a reason and shows verbatim (the
+  `PROJECT_CLONE_FAILED` "Git clone failed: …" carries none). Params are display data and never reach
+  analytics. The field is optional both ways — an older client ignores it and an older host never sends
+  it — so it needs no protocol bump.
 - **Public surface (`index.ts`):** `export type *` of `piProtocol` + `domain` + `nativeClient`
   (`NativeUpdateState` / `NativeUpdateBridge`, `ForkUpdateState` / `ForkUpdateBridge`,
   `NativeWindowState` / `NativeWindowControlsBridge`,
@@ -245,9 +255,10 @@ these structural guards do not grant trust or enable an RPC by themselves.
   theme schema is owned by [[submodule-web-themes]]),
   the font settings — `FONT_ROLES`, `FontFamilyRef` (a bundled face named by its role, or a family name),
   `FontChoice` (family or `null` for the role's default, plus ≤ `FONT_FALLBACKS_MAX` distinct fallbacks),
-  `CODE_FONT_SIZE` (with the editor's `editorDelta`), `FONT_WEIGHT_OFFSET`, and the guards `isFontFamilyName`
+  `CODE_FONT_SIZE` (with the editor's `editorDelta`), `TERMINAL_FONT_SIZE`, `FONT_WEIGHT_OFFSET`, and the
+  guards `isFontFamilyName`
   (no CSS delimiters or control characters, ≤ `FONT_FAMILY_NAME_MAX_LENGTH`), `isFontFamilyRef`, `isFontRole`,
-  `isFontChoice`, `isCodeFontSize`, `isFontWeightOffset`, `fontFamilyRefKey`, `FontSettings` +
+  `isFontChoice`, `isCodeFontSize`, `isTerminalFontSize`, `isFontWeightOffset`, `fontFamilyRefKey`, `FontSettings` +
   `normalizeFontSettings`, and `hasControlCharacter` (shared with the host's font file-name rule) — and user font files as
   `UserFontsSnapshot` / `UserFontFile` (closed error codes, guarded by `isUserFontFile`) plus
   `InstalledFontsResult`, served by `fonts.list` /
@@ -349,6 +360,40 @@ Nautilus 3.30–3.38's `x-special/nautilus-clipboard` header) allowed before the
 absolute paths count only with `barePaths`, for the text of a clipboard that also offers a file target
 (GTK 4 file managers put paths there); copied as plain text they stay text, since whoever copies a path
 usually wants the path. The desktop's clipboard read and the web's decision to consult it use this one rule.
+
+## Repeat hint (v155)
+
+`REPEAT_HINT_PROTOCOL_VERSION` (141) gates the repeat hint, and **`REPEAT_MAX_TEXT_LENGTH`** (4,000)
+bounds the text it looks at — longer texts are skipped unparsed by the host and never sent by the client; the client shows neither the hint nor its
+Settings row against an older host. **`AppConfig.repeatHints`** (default `false`) switches it on.
+- **`history.repeat({ text, sessionId?, workspaceId? | projectId? })` → `{ match: RepeatMatch | null }`** —
+  `null` when the setting is off or nothing repeats ([[submodule-server-history]] owns the rule);
+  `indexing: true` beside a `null` means the history index was still building, so the client retries. A
+  **`RepeatMatch`** carries `fingerprint` (an opaque hash, never text), `sessions` (other sessions),
+  `since` (ms), `pick` (**`RepeatPick`**: `skill` | `template` | `rule`), `variables` (the draft's
+  variable parts, in order — the saved command's arguments) and **`RepeatDrafts`** (`name`,
+  `description`, `skillBody`, `templateBody` — `null` when the text already holds pi argument syntax —,
+  `argumentHint`, `rule`).
+- **`authoring.targets({ workspaceId? })` → `AuthoringTargets`** — absolute skill roots
+  (`personal`, `project?`), template dirs (`global`, `project?`) and rule files (**`RuleTarget`**: `path`,
+  `exists`, `tail` — the last lines, for the append preview; `path` is the context file pi actually
+  loads from that directory, an `AGENTS.override.md` included — [[submodule-server-authoring]]).
+  `project` entries come only with the `workspaceId` of a project worktree (a chat without a project has
+  none: its folder is private and trashed with it): a project-scope save writes into that worktree,
+  so the New workspace dialog (a `projectId`, no worktree yet) offers personal targets only.
+- **`skill.create({ workspaceId?, sessionId?, scope, name, content })` → `{ path, reload }`** and
+  **`rule.append({ workspaceId?, sessionId?, scope, text })` → `{ path, reload }`**, with
+  **`AuthoringScope`** = `personal` | `project` and `reload` = `reloaded` | `deferred` | `none` |
+  `unavailable` (the chat's resource reload; `none` without a `sessionId` or when it failed;
+  `unavailable` when it reloaded but the saved command does not run the saved file there — a
+  same-named skill or template wins, or the project's resources are untrusted). **`isValidSkillName`** is pi's skill-name rule,
+  shared so the editor checks what the host enforces. `template.save` gains the same optional
+  `sessionId`, and its `Template` result then carries the same `reload`; its optional `create` refuses
+  an existing template of that scope and name with **`TEMPLATE_EXISTS`** (an existing skill is always
+  **`SKILL_EXISTS`**).
+- **`repeatHint.report({ action, fingerprint? })` → `Ack`** — **`RepeatHintAction`** = `shown` | `skill` |
+  `template` | `rule` | `dismissed` | `never`; `never` (with the fingerprint) is remembered host-side,
+  every action is one allow-listed analytics event ([[submodule-server-analytics]]).
 
 ## Contents
 
@@ -762,13 +807,19 @@ usually wants the path. The desktop's clipboard read and the web's decision to c
   fileLineWidthBounded, voiceInputEnabled, customLayoutPresets, defaultModel?, defaultEffort?, reviewModel?, reviewEffort?,
   favoriteModels, recentModels, reviewAutoFix, reviewAutoFixRounds, agentReviewEnabled, subagentsEnabled, subagentMaxConcurrent,
   jbcentralQuotaEnabled, jbcentralQuotaRefreshSeconds, disabledExtensions, extensionSettings, otherAgentSkills,
-  onboardingDismissed, interfaceFont, codeFont, codeFontSize, codeLigatures, fontWeightOffset, keybindings,
-  pullRequestFilters }` — an extensible
+  onboardingDismissed, interfaceFont, codeFont, codeFontSize, terminalFontSize, codeLigatures, fontWeightOffset,
+  keybindings, pullRequestFilters }` — an extensible
   bag; the five font fields join at v102 and normalize together through `normalizeFontSettings` (host load, web
-  store, fonts runtime); the line-width fields join the wire at protocol v61, `terminalWindowsShell` at v62, and
+  store, fonts runtime). `codeFontSize` keeps its v102 meaning (code blocks and the terminal; the editor and diffs
+  render `editorDelta` smaller). **`terminalFontSize`** (**`TERMINAL_FONT_SIZE_PROTOCOL_VERSION`** = v157) is `null`
+  by default — the terminal follows the code size — or a whole number in `TERMINAL_FONT_SIZE` (10–24,
+  `isTerminalFontSize`); `normalizeFontSettings` reads anything else, or its absence, as `null`. It is purely
+  additive, so nothing migrates: an older client never sends it and its saves leave a stored value alone, an older
+  host keeps it as an unknown config key, and a client of an older host hides the row, since that host rejects the
+  unknown key. The line-width fields join the wire at protocol v61, `terminalWindowsShell` at v62, and
   `voiceInputEnabled` (default `true`) with voice input at v117, and `questionPanelHeight`
   (**`QUESTION_PANEL_PROTOCOL_VERSION`** = v124; whole percents `QUESTION_PANEL_HEIGHT_PERCENT` 40–100,
-  default 70, `isQuestionPanelHeight`) caps the chat's interaction dock; a client of an older host hides
+  default 70 since 2026-11-17, `isQuestionPanelHeight`) caps the chat's interaction dock; a client of an older host hides
   the setting and uses the default. `onboardingDismissed` (v94, default `false`)
   records that the user finished or skipped the cold-start onboarding wizard, so it never returns.
   `otherAgentSkills` (**`OTHER_AGENT_SKILLS_PROTOCOL_VERSION`** = v118, default `false`) is the host-wide
@@ -1052,7 +1103,17 @@ usually wants the path. The desktop's clipboard read and the web's decision to c
   may place passively) / **`attach`** (idempotent get-or-create keyed by `(workspaceId, tabKey)`,
   returning `created` + the `replay` to repaint; the only way a PTY is born, and it replaced
   `create`+`alive`) / **`list`** (the host owns the tab list) / `write` / `resize` /
-  **`close`** (by `tabKey`, refusing a busy shell unless `force`) / `model.list` + **`model.refresh`** (awaits the host's
+  **`close`** (by `tabKey`, refusing a busy shell unless `force`) / **`resolvePaths`** (v156,
+  **`TERMINAL_LINKS_PROTOCOL_VERSION`**; the terminal's Mod+click link lookup: `{ id, candidates }` — the PTY id
+  plus at most **`MAX_TERMINAL_PATH_CANDIDATES`** (64) path strings of at most **`MAX_TERMINAL_PATH_LENGTH`**
+  (4096) each, exactly as printed minus any `:line:col` — answers `{ targets }`, one **`TerminalPathTarget`** per
+  candidate in order: `{ kind: "file" | "dir", relPath }` (worktree-relative, POSIX) for an entry that exists
+  in the PTY's own workspace, else `{ kind: null, relPath: null }`. Which workspace owns a path is the same
+  answer `workspace.resolvePath` gives, so a path inside another open workspace, under `.git`, outside every
+  workspace, or reached through an escaping symlink is never confirmed and the answer cannot probe the rest of
+  the disk; the lookup never creates or provisions a workspace. An unknown id, or a PTY attached to another client
+  (the attachment `write` and `resize` require), is the same error, and a malformed
+  candidate list is rejected before any candidate is looked up) / `model.list` + **`model.refresh`** (awaits the host's
   single-flighted catalog refresh and returns **`RefreshedModels`** — the post-refresh list plus
   **`complete`**, whether that pass settled inside the host's capped wait, since only a settled list is
   authoritative; `force` bypasses pi's 4h freshness throttle, so a user-initiated refresh actually fetches) /
@@ -1842,7 +1903,7 @@ shell panels need `domain` + `wsProtocol`; the `pi` types + `PiEvent` are the wi
 
 ## Current protocol and additive feature floors
 
-`PROTOCOL_VERSION = 154`. Host search uses `SEARCH_PROTOCOL_VERSION = 116` and local dictation uses
+`PROTOCOL_VERSION = 157`. Host search uses `SEARCH_PROTOCOL_VERSION = 116` and local dictation uses
 `SPEECH_PROTOCOL_VERSION = 117`; these fresh floors avoid advertising either feature on older fork
 hosts (through v115). Project groups use `PROJECT_GROUPS_PROTOCOL_VERSION = 125`, on-demand Issue joins v126 and the group home `PROJECT_GROUP_HOME_PROTOCOL_VERSION = 127` (below), allocated above upstream's v118–v124 floors. Issues content/detail/repositories retain their v113/v114/v115 floors.
 Background workspace creation is gated at
@@ -2007,7 +2068,7 @@ from generic unavailability; it authorizes no retry and adds no wire method or p
 
 ## Fork/upstream protocol reconciliation
 
-The merged host advertises v152. Chat file attachments use v142 rather than upstream v129, which is already the fork custom-model-context floor. Existing fork floors v103–v117 remain unchanged; upstream additions
+The merged host advertises v157. Chat file attachments use v142 rather than upstream v129, which is already the fork custom-model-context floor. Existing fork floors v103–v117 remain unchanged; upstream additions
 are allocated fresh floors to avoid advertising support on an older fork host: other-agent skills v118,
 projectless chats v119, continuations v120, cache-warming settings v121, text search v122, spec sections
 v123 and question panel height v124. The fork's project groups (v125), on-demand Issue repository
@@ -2044,3 +2105,7 @@ repeat around asynchronous work. The existing project trust revocation clears bo
 Pull-request review reads and prompt argument completion use `PULL_REQUEST_REVIEW_PROTOCOL_VERSION = 151`, above the existing fork CIDR settings floor v150; upstream v133 is already the fork image-reference floor. Filesystem reveal uses v152; ref-based skill/template previews use v152.
 
 Custom endpoint API selection uses v154; upstream v138 already belongs to user-level MCP servers on fork hosts. Older fork hosts receive the legacy Chat Completions payload.
+
+The repeat hint uses v155, terminal path links v156 and independent terminal font sizing v157.
+These replace upstream floors v141?v143, already assigned to artifact outputs, attachments and Matrix
+on fork hosts. Existing fork capability floors remain unchanged.

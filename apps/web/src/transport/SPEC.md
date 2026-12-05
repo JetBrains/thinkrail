@@ -117,9 +117,14 @@ batches high-frequency Pi events without allowing later wire messages to overtak
   This dispatch barrier preserves cross-message order and the store's transcript-revision fence while still
   collapsing consecutive stream frames. All subscriptions happen once at init, never in component effects);
   `errorText.ts` (**`errorText(err, fallback?)`** — normalizes a rejected `request` (the host's error
-  string / a timeout / a thrown non-Error) into a short, display-ready line for an error turn/notice);
-  `requestError.ts` (**`RequestError`** + **`wsErrorCode(err)`** — a rejection that carries the host's named
-  `WsResponse.errorCode`. A coded response rejects with a `RequestError`, a request that outlives its
+  string / a timeout / a thrown non-Error) into a short, display-ready line for an error turn/notice. A
+  coded error whose `errorDetail` `(code, reason)` is in its static table renders `t(key, params)` in the
+  current language; anything else — an unknown reason, no detail, an uncoded error — keeps the host's
+  message. The table is typed from `WsErrorReasons`, so every reason the host can send needs a key, and its
+  literal keys keep `check:i18n`'s reference scan complete);
+  `requestError.ts` (**`RequestError`** + **`wsErrorCode(err)`** / module-internal `wsErrorDetail(err)` — a
+  rejection that carries the host's named `WsResponse.errorCode` and optional `errorDetail`. A coded
+  response rejects with a `RequestError`, a request that outlives its
   `timeoutMs` with a **`RequestTimeoutError`** (a sent request may still finish on the host — a long install dialog says
   "check the list" rather than "nothing happened"), a frame over the cap with a `RequestError` coded
   `FRAME_TOO_LARGE` that this side names itself, and an unnamed host error with a plain `Error`, so *having*

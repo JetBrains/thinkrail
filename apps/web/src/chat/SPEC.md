@@ -2140,6 +2140,61 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   glance-based prompt/follow-up plus hydration fallback only for older hosts; the compatibility path skips
   an awaiting question rather than waking the agent past its blocker.
 
+## Repeat hint
+
+A non-blocking strip above the composer (`RepeatHint.tsx`, props only) offering to save a prompt the user
+keeps sending — the host decides what repeats ([[submodule-server-history]]); off unless
+`AppConfig.repeatHints` is on and the host is at `REPEAT_HINT_PROTOCOL_VERSION`. **Never a gate:** nothing in
+it delays or blocks a send, and a first-ever prompt cannot match (the rule needs other sessions).
+- **When** (`useRepeatHint`): ½ s after the draft stops changing, a draft that passes the local precheck
+  (`mayRepeat`: not a `/command`, six letter-words once slash-bearing tokens such as URLs and paths are
+  removed — a cheap filter, the host's rule decides) is sent to `history.repeat`; only the newest answer
+  counts; an answer flagged `indexing` (the history index was still building) is retried every second,
+  up to 20 times, for the same draft — and for a sent text, until a later send, a location change,
+  disabling or unmount makes it obsolete. A match stays after its own text is sent (`lastSent`, same normalized text) and goes on act, ✕,
+  or the next send; a draft that stops matching drops a draft-time match, not a sent one. A send also
+  checks its own text, so a paste sent before the pause still gets the hint once. The send effect runs
+  before the draft effect: the composer clears the draft in the same render as the send, and is keyed
+  on the send alone (`useEffectEvent`), so a settings or location change never re-checks an old send.
+  Turning `repeatHints` off hides and drops any hint at once, a sent one included.
+- **Offer:** "You've sent this in N other sessions since <date>." plus the pick's pitch; the pick's button
+  is primary, the other two outcomes follow in the fixed order skill → template → rule, then "Don't suggest
+  for this text". ✕ hides that text for this chat (`dismissed`), "Don't suggest" mutes it host-side
+  (`never`); `shown` is reported once per chat and text. Reports carry only the action and the opaque
+  fingerprint.
+- **Saves** (`RepeatHintSlot`): each outcome opens an editor prefilled with the host's drafts and showing
+  the exact file (`authoring.targets`): `SkillEditorDialog` (name under pi's rule, All my projects /
+  This project, description, instructions; `skill.create`, never overwrites — `SKILL_EXISTS` asks for
+  another name), the shared
+  `TemplateEditorDialog` (`initial` draft, `targetDirs`, `sessionId`, `onSaved`; an `initial` save sends
+  `create`, so the host refuses an existing template with `TEMPLATE_EXISTS` instead of overwriting it —
+  the generated name could collide), `RuleEditorDialog`
+  (This project / Personal, the rule, the file's last lines and the appended line; `rule.append`). Project
+  targets exist only with a workspace. Every save sends the chat's `sessionId`, so the chat reloads its
+  resources; on `reloaded` `ChatView` refetches `session.getCommands`.
+- **After saving** before the send, the draft becomes the command with the draft's variable parts as its
+  arguments (`/skill:<name> <url>`, `/<template> <url>`, `savedCommand`) — only when the command runs
+  the saved file: in a chat, the host's `reloaded` (it checks the command's file); in New Workspace (no
+  session yet), the fresh `skill.list` / `template.list` of the project names the saved path. And only
+  when the draft is still the one the editor opened on and was not sent: a save answering after the user
+  moved on never replaces a newer draft. The editor opening snapshots the text the match was computed
+  for (`matchText`, not the live draft, so an edit the re-check has not answered yet keeps the draft), the location (with
+  New Workspace's selected base ref), the send count and the variables into state, and each save's
+  callback keeps its own snapshot, so opening another editor never changes an earlier save's origin; a
+  save answering after its dialog was reopened neither closes nor edits the newer opening
+  (`useOpenings`). The editors are prefilled from that snapshot's drafts, not the live match, and each
+  editor's close clears only its own `editing` value, so a late answer never empties or closes another
+  editor. A command
+  typed with a space in its name, or named like a native command (`compact`, `name`, `model`), never
+  reaches pi, so a hint-made template refuses such names up front and none of them replaces a draft.
+  Without a session or a project to check against, nothing replaces the draft; the New workspace
+  dialog checks against its scope project (the Chats container in chat mode) at the selected base ref.
+  A text that already holds pi argument syntax has no template draft (`templateBody: null`), so the
+  strip offers only skill and rule for it. `unavailable` keeps the draft and says another file wins or
+  the project is untrusted. After the send, or when the reload was
+  deferred, the composer is untouched and the confirmation names the command for next time. A rule never
+  changes the draft.
+
 ## Chat Resources
 
 [[submodule-web-chat-resources]] owns the three presentation surfaces — header trigger, composer
@@ -2281,7 +2336,9 @@ Unknown custom messages retain their existing behavior.
   store-free `projectTrust.ts`), **`pullRequestCompletion.ts`** (`usePullRequestCompletion`: the pages,
   sizes, lookups and remembered filter behind a `/<command> <argument>` that takes a pull request — used by
   `ChatView` and `panels`' New Workspace prompt; its pure parsing lives in the store-free
-  `pullRequestArguments.ts`), `TemplateEditorDialog.tsx`,
+  `pullRequestArguments.ts`), `TemplateEditorDialog.tsx`, **`RepeatHintSlot.tsx`** + **`useRepeatHint.ts`** +
+  **`SkillEditorDialog.tsx`** / **`RuleEditorDialog.tsx`** (the repeat hint and its saves — see *Repeat hint*;
+  `ChatView` and `panels`' New Workspace prompt mount the slot),
   `SubagentTranscriptDialog.tsx`, **`useModelPreferences.ts`** (pinned / recents / default pair:
   the store read plus the `settings.update` writes every picker mount shares), and **`modelVisibility.ts`**
   (the hidden-models persistence seam `main.tsx` starts once: hydrates `store.hiddenModels` and writes it

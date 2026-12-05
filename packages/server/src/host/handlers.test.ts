@@ -37,6 +37,7 @@ import {
 	BRANCH_STATUS_PROTOCOL_VERSION,
 	INITIAL_TERMINAL_TAB_KEY,
 	PROJECT_GROUP_HOME_PROTOCOL_VERSION,
+	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
 	WS_METHODS,
 } from "@thinkrail/contracts";
@@ -60,7 +61,7 @@ import {
 import { defaultSessionDirFor, writeFixtureSession } from "../history/testFixtures";
 import { addComment, getReviewSnapshot } from "../reviews";
 import { getConfig, resetConfigCache, setSettingsPublisher, updateConfig } from "../settings";
-import { listTerminals } from "../terminal";
+import { listTerminals, resetTerminalState } from "../terminal";
 import { todoReviewRecord } from "../todos";
 import { setTrashImplementationForTests } from "../trash";
 import { setWatchPublisher, stopAllWatches } from "../watch";
@@ -178,6 +179,91 @@ test("every contract method has a registered handler", () => {
 	const unregistered = Object.values(WS_METHODS).filter((m) => requestMethodDiagnostic(m) !== m);
 	expect(unregistered).toEqual([]);
 });
+
+test.skipIf(process.platform === "win32")(
+	"terminal.resolvePaths names only existing entries the terminal's workspace owns",
+	async () => {
+		const shellEnv = [
+			"HOME",
+			"ZDOTDIR",
+			"XDG_CONFIG_HOME",
+			"XDG_DATA_HOME",
+			"HISTFILE",
+			"HISTSIZE",
+		];
+		const savedShellEnv = shellEnv.map((name) => [name, process.env[name]] as const);
+		Object.assign(process.env, {
+			HOME: dataDir,
+			ZDOTDIR: dataDir,
+			XDG_CONFIG_HOME: dataDir,
+			XDG_DATA_HOME: dataDir,
+			HISTFILE: join(dataDir, ".test_history"),
+			HISTSIZE: "0",
+		});
+		writeFileSync(join(dataDir, ".zshenv"), "");
+		mkdirSync(join(repo, "src"));
+		writeFileSync(join(repo, "src", "a.ts"), "export {};\n");
+		writeFileSync(join(dataDir, "secret.txt"), "secret\n");
+		writeFileSync(
+			join(dataDir, "workspaces.json"),
+			JSON.stringify([{ id: "w1", projectId: "p1", name: "w1", worktreePath: repo, createdAt: 1 }]),
+		);
+		try {
+			const { id } = (await handleRequest(
+				"terminal.attach",
+				{ workspaceId: "w1", tabKey: "links" },
+				CTX,
+			)) as { id: string };
+			expect(
+				await handleRequest(
+					"terminal.resolvePaths",
+					{
+						id,
+						candidates: [
+							"src/a.ts",
+							"./src",
+							"../secret.txt",
+							join(dataDir, "secret.txt"),
+							"nope.ts",
+						],
+					},
+					CTX,
+				),
+			).toEqual({
+				targets: [
+					{ kind: "file", relPath: "src/a.ts" },
+					{ kind: "dir", relPath: "src" },
+					{ kind: null, relPath: null },
+					{ kind: null, relPath: null },
+					{ kind: null, relPath: null },
+				],
+			});
+			await expect(
+				handleRequest(
+					"terminal.resolvePaths",
+					{ id: "never-attached", candidates: ["src/a.ts"] },
+					CTX,
+				),
+			).rejects.toThrow("Unknown terminal");
+			await expect(
+				handleRequest(
+					"terminal.resolvePaths",
+					{ id, candidates: ["src/a.ts"] },
+					{ clientKey: "another-client" },
+				),
+			).rejects.toThrow("Unknown terminal");
+			await expect(
+				handleRequest("terminal.resolvePaths", { id, candidates: [""] }, CTX),
+			).rejects.toThrow("Invalid path candidates");
+		} finally {
+			resetTerminalState();
+			for (const [name, value] of savedShellEnv) {
+				if (value === undefined) delete process.env[name];
+				else process.env[name] = value;
+			}
+		}
+	},
+);
 
 test("file mutation handlers invalidate watcher-ignored paths after success", async () => {
 	const directory = join(repo, "node_modules", "demo");
@@ -960,6 +1046,27 @@ test("CIDR extension settings require v150 and their catalog descriptor is hidde
 	expect((update as AppConfig).extensionSettings["web-access"]?.allowRanges).toEqual([
 		"10.0.0.0/8",
 	]);
+});
+
+test("settings.update keeps the terminal size through an older client's font saves", async () => {
+	const current = { ...CTX, protocolVersion: TERMINAL_FONT_SIZE_PROTOCOL_VERSION };
+	const older = { ...CTX, protocolVersion: TERMINAL_FONT_SIZE_PROTOCOL_VERSION - 1 };
+	await handleRequest("settings.update", { config: { terminalFontSize: 18 } }, current);
+	const config = (await handleRequest(
+		"settings.update",
+		{ config: { codeFontSize: 16, codeLigatures: true } },
+		older,
+	)) as AppConfig;
+	expect(config).toMatchObject({ codeFontSize: 16, terminalFontSize: 18, codeLigatures: true });
+	await expect(
+		handleRequest("settings.update", { config: { terminalFontSize: 30 } }, current),
+	).rejects.toThrow("terminalFontSize must be a whole number from 10 to 24, or null");
+	const cleared = (await handleRequest(
+		"settings.update",
+		{ config: { terminalFontSize: null } },
+		current,
+	)) as AppConfig;
+	expect(cleared).toMatchObject({ codeFontSize: 16, terminalFontSize: null });
 });
 
 test("extension.list reflects disabledExtensions written through settings.update", async () => {

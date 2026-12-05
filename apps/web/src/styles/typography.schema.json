@@ -124,7 +124,7 @@
 			"$ref": "#/definitions/ref"
 		},
 		"codeSize": {
-			"description": "The default code size (`--tr-font-size-code`), a `fontSizes` id. A style names it as `\"fontSize\": \"code\"`; the user's code size overrides it at runtime.",
+			"description": "The default code size (`--tr-font-size-code`), a `fontSizes` id. A style names it as `\"fontSize\": \"code\"`; the user's code size overrides it at runtime. The terminal size (`--tr-font-size-terminal`, a style's `\"fontSize\": \"terminal\"`) follows it until the user sets the terminal's own size.",
 			"type": "object",
 			"additionalProperties": false,
 			"required": ["fontSize"],
@@ -219,7 +219,7 @@
 					"$ref": "#/definitions/tokenId"
 				},
 				"fontSize": {
-					"description": "A `fontSizes` id, or `code` / `codeDense` — the user-adjustable code sizes (`codeSize`, `codeRow`).",
+					"description": "A `fontSizes` id, or `code` / `codeDense` / `terminal` — the user-adjustable code sizes (`codeSize`, `codeRow`; `terminal` follows `codeSize`).",
 					"$ref": "#/definitions/tokenId"
 				},
 				"fontWeight": {

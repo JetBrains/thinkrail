@@ -827,6 +827,11 @@ function admissionCacheKey(cwd: string, ctx: SkillAdmissionContext): string {
 const SKILL_LIST_TTL_MS = 5_000;
 const skillListCache = new Map<string, { at: number; value: SlashCommandInfo[] }>();
 
+/** Forget the pre-session skill lists: a skill file was just written. */
+export function invalidateSkillCommandCache(): void {
+	skillListCache.clear();
+}
+
 export async function listSkillCommands(
 	cwd: string,
 	admission: SkillAdmissionContext,

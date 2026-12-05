@@ -16,9 +16,11 @@ import {
 	PI_PACKAGES_PROTOCOL_VERSION,
 	PROJECTS_FOLDER_PROTOCOL_VERSION,
 	QUESTION_PANEL_PROTOCOL_VERSION,
+	REPEAT_HINT_PROTOCOL_VERSION,
 	REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION,
 	SUBAGENT_CATALOG_PROTOCOL_VERSION,
 	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
+	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
 	USER_THEMES_PROTOCOL_VERSION,
 	WINDOWS_SHELL_SETTINGS_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
@@ -395,6 +397,14 @@ export const SETTING = {
 		keywords: ["font size", "pixels"],
 		requiresProtocolVersion: FONTS_PROTOCOL_VERSION,
 	},
+	terminalSize: {
+		id: "terminal-font-size",
+		section: SettingsSection.Text,
+		label: "settings.catalog.terminalSize.label",
+		description: "settings.appearance.fonts.terminalSizeDescription",
+		keywords: ["font size", "pixels", "xterm"],
+		requiresProtocolVersion: TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
+	},
 	ligatures: {
 		id: "ligatures",
 		section: SettingsSection.Text,
@@ -467,6 +477,14 @@ export const SETTING = {
 		label: "settings.chat.composerSize",
 		description: "settings.chat.composerSizeDescription",
 		keywords: ["message box", "height"],
+	},
+	repeatHints: {
+		id: "repeat-hints",
+		section: SettingsSection.Chat,
+		label: "settings.chat.repeatHints",
+		description: "settings.chat.repeatHintsDescription",
+		keywords: ["skill", "template", "AGENTS.md", "repeated", "prompt"],
+		requiresProtocolVersion: REPEAT_HINT_PROTOCOL_VERSION,
 	},
 	questionPanelHeight: {
 		id: "question-panel-height",

@@ -56,7 +56,7 @@ export function BackgroundCommandResult({
 								: t("chat.backgroundCommand.outputAtCompletion")}
 						</div>
 						{details.output.text ? (
-							<pre className="whitespace-pre-wrap break-words px-8 py-4 tr-code-text text-text-default">
+							<pre className="whitespace-pre-wrap break-words px-8 py-4 tr-code-terminal text-text-default">
 								{details.output.text}
 							</pre>
 						) : (

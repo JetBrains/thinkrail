@@ -210,6 +210,25 @@ seeded by shared's `seedArtifactsDir`; it and `attachments/` must be real direct
 below the worktree root is `unwritable`) whose real path stays inside the worktree. A workspace write
 nudges `fsChanged`. Nothing cleans the folder: sent messages keep naming its files, and Artifacts shows them.
 
+## Repeat hint
+
+A chat without a project (`isChatWorkspace`) resolves to no save location: `authoring.targets`,
+`skill.create` and `rule.append` offer and accept personal targets only there. `repeatHint.ts` composes the hint's leaves ([[submodule-server-history]], [[submodule-server-authoring]],
+[[submodule-server-templates]]); the handlers resolve `workspaceId` → worktree or `projectId` → the
+project's checkout first. `history.repeat` answers `null` while `repeatHints` is off; otherwise it reads
+the index's `sessions()` (all of them), the muted entries (`repeat-hints.json`) and, as covered bodies,
+every template (global + that location) and every pi-native skill, then `findRepeat`. A match's hashed
+shingles stay in a small in-memory map keyed by fingerprint, so `repeatHint.report` can mute a text by
+similarity while only the fingerprint crosses the wire; `never` and the three saves mute (a host restart
+between match and report degrades to the exact fingerprint). Each report is one `repeat_hint` event.
+`skill.create`, `rule.append` and `template.save` with a `sessionId` end with agent's
+`requestSessionReload`, so the saved command expands in that chat (`deferred` while it works). A
+`reloaded` is then checked: the chat's `skill:<name>` / `<template>` command must point at the written
+file (real paths compared), else `unavailable` — pi drops an untrusted project's skills and resolves a
+name collision to another file, so a reload alone proves nothing. The
+file is written first, so a reload that throws (a closed or unknown chat) is logged and answered as
+`none`, never as a failed save — a retry would otherwise hit "already exists".
+
 ## Boundary
 
 - **Owns:** `server.ts` (async `createServer` first asks auth to start Central artifact watching and publish
@@ -919,7 +938,8 @@ nudges `fsChanged`. Nothing cleans the folder: sent messages keep naming its fil
   because the watcher never reports `node_modules` or an unwatched gitignored folder. The named failures travel as `WsResponse.errorCode`
   (`STALE_VIEW`/`SCOPE_IMMUTABLE`/`RANGE_INVALID`/`RECEIPT_UNKNOWN`/`UNSUPPORTED_CHANGE`) through the same `CodedError`
   mapping `UNKNOWN_COMMIT` uses — the dispatch names no codes of its own, so a code added in `contracts`
-  and thrown by a feature reaches the client with no host-side allowlist to update.
+  and thrown by a feature reaches the client with no host-side allowlist to update. The same reply copies a
+  `CodedError`'s `detail` onto `WsResponse.errorDetail`.
 - **Review state is host-composed and serialized per workspace** (`reviewLock.ts`): `review.send*` is
   `reviews` (drafts + package) plus `agent` (session) plus `reviews` again (mark sent + link) — a
   check-then-mark straddling an `await createSession(…)`, the review layer's only non-atomic gap.
@@ -1236,6 +1256,25 @@ enabled/confirmed choice before entering analytics attribution.
   routes, `fonts`' `fontFileKind`/`saveUserFont` for `/fonts/`, `extensions`' `resolveExtensionAsset`
   for `/extensions/`); Bun/Node.
 - **Forbidden:** being imported by any feature module; importing `web`/`cli`/`desktop`.
+
+- **Terminal link lookup is composed here (`terminalPaths.ts`).** The `terminal.resolvePaths` handler only
+  delegates. `resolveTerminalPaths` validates the wire's candidate list first (an array of at most
+  `MAX_TERMINAL_PATH_CANDIDATES` non-empty strings of at most `MAX_TERMINAL_PATH_LENGTH`), then asks
+  `terminal`'s `terminalCwds(id, ctx.clientKey)` for the PTY's workspace — an unknown id and a terminal
+  attached to another client are the same "Unknown terminal" error, so the lookup is no oracle for terminals
+  the caller does not hold. `locateTerminalPaths`
+  expands a leading `~` / `~/` to the host's home, and only when some candidate is still relative runs the
+  lazy `cwds()` probe (a failing probe leaves the root; relative answers are ignored); the bases are those
+  directories then the worktree root. A path on a network root (a UNC `\\server\share` or `//server/share` on
+  a Windows host) is dropped before any filesystem call unless the worktree itself lives on that share:
+  candidates are printed text sent on a mere hover, and resolving a UNC path makes Windows contact that server
+  and authenticate as the user. Every other absolute path a candidate could mean goes through `workspaces`'
+  `matchWorkspacePaths` in one batch — the same ownership rule as `workspace.resolvePath`, so realpaths,
+  case folding, `.git` and the root itself are decided once for both — and a match counts only when the
+  terminal's own workspace owns it: a path in another workspace, a project opened inside the worktree
+  included, is out of scope rather than opened in the wrong one. `fs`' `worktreeEntryKind` then confirms it
+  exists under the root and says file or folder; the first base where it exists wins. Nothing here ensures,
+  creates or provisions a workspace. None of the three features imports another.
 
 - **Settled-lifecycle wiring (`settledLifecycle.ts`).** The host is where the three activity sources meet the
   `workspaces` writers: the normalized session-state publisher stamps `recordWorkspaceActivity(record.workspaceId)`

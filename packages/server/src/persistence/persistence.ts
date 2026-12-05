@@ -625,6 +625,32 @@ export function saveWorkspaceCreations(creations: WorkspaceCreationRecord[]): vo
 	writeJsonAtomic("workspace-creations.json", creations);
 }
 
+export interface PersistedMutedRepeat {
+	fingerprint: string;
+	shingles: number[];
+}
+
+export const REPEAT_HINT_MUTED_LIMIT = 500;
+
+function isMutedRepeat(value: unknown): value is PersistedMutedRepeat {
+	if (!isRecord(value)) return false;
+	const { fingerprint, shingles } = value as Record<string, unknown>;
+	return (
+		typeof fingerprint === "string" &&
+		Array.isArray(shingles) &&
+		shingles.every((hash) => typeof hash === "number" && Number.isInteger(hash))
+	);
+}
+
+export function loadRepeatHintMuted(): PersistedMutedRepeat[] {
+	const raw = readJson<{ muted?: unknown }>("repeat-hints.json", {}, isRecord);
+	return Array.isArray(raw.muted) ? raw.muted.filter(isMutedRepeat) : [];
+}
+
+export function saveRepeatHintMuted(muted: readonly PersistedMutedRepeat[]): void {
+	writeJsonAtomic("repeat-hints.json", { muted: muted.slice(-REPEAT_HINT_MUTED_LIMIT) });
+}
+
 export interface PersistedTerminalTab {
 	tabKey: string;
 	title: string;
@@ -804,6 +830,8 @@ export function loadConfig(): AppConfig {
 		disabledExtensions: storedNameList(value.disabledExtensions),
 		extensionSettings: storedExtensionSettings(value.extensionSettings),
 		otherAgentSkills: typeof value.otherAgentSkills === "boolean" ? value.otherAgentSkills : true,
+		repeatHints:
+			typeof value.repeatHints === "boolean" ? value.repeatHints : DEFAULT_CONFIG.repeatHints,
 		disabledPackages: storedNameList(value.disabledPackages),
 		locale: isLocalePreference(value.locale) ? value.locale : DEFAULT_CONFIG.locale,
 		onboardingDismissed: value.onboardingDismissed === true,

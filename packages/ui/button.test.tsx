@@ -161,6 +161,58 @@ test("selected is a persistent attribute, and an open Radix trigger counts as se
 
 describe("a tooltip still explains a disabled button", () => {
 	const wrapped = (markup: string) => /^<span class="flex"[^>]*><button/.test(markup);
+	const description = (markup: string) => /aria-description="([^"]*)"/.exec(markup)?.[1];
+
+	test("a disabled or loading button names its tooltip as its accessible description", () => {
+		expect(
+			description(
+				render(
+					<Button tooltip="Sign in first" disabled>
+						Open PR
+					</Button>,
+				),
+			),
+		).toBe("Sign in first");
+		expect(
+			description(
+				render(
+					<Button tooltip="Pushing the branch" loading>
+						Open PR
+					</Button>,
+				),
+			),
+		).toBe("Pushing the branch");
+		expect(
+			description(
+				render(<IconButton icon={RiAddLine} label="Add" tooltip="No workspace" disabled />),
+			),
+		).toBe("No workspace");
+	});
+
+	test("no description when enabled, when it repeats the label, or over the caller's own", () => {
+		expect(description(render(<Button tooltip="Sign in first">Open PR</Button>))).toBeUndefined();
+		expect(
+			description(
+				render(
+					<Button tooltip="Open PR" disabled>
+						Open PR
+					</Button>,
+				),
+			),
+		).toBeUndefined();
+		expect(
+			description(render(<IconButton icon={RiAddLine} label="Add" disabled />)),
+		).toBeUndefined();
+		expect(
+			description(
+				render(
+					<Button tooltip="Sign in first" aria-description="Needs GitHub" disabled>
+						Open PR
+					</Button>,
+				),
+			),
+		).toBe("Needs GitHub");
+	});
 
 	test("a disabled IconButton moves its tooltip trigger to the wrapper span", () => {
 		expect(wrapped(render(<IconButton icon={RiAddLine} label="Next page" disabled />))).toBe(true);

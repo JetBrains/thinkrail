@@ -117,7 +117,9 @@ What ThinkRail does, at product level; the linked spec owns the detail.
   ([[module-ext-hint-mode]]); sidebar trees search their rows on `S`.
 - **Chats** — concurrent `pi` sessions per workspace, each with its own model, pi-reported token/cost,
   steering and follow-ups mid-run, skill and prompt-template autocomplete, and history search
-  ([[submodule-web-chat]], [[submodule-server-agent]]).
+  ([[submodule-web-chat]], [[submodule-server-agent]]); an opt-in, never-blocking hint offers to save a
+  prompt the user keeps sending across sessions as a skill, a template or an `AGENTS.md` rule
+  ([[submodule-server-history]], [[submodule-server-authoring]]).
 - **Insights** (session insights) — a local, on-demand breakdown of past sessions per project, in one
   tab per workspace that holds the project's views, the sessions the user opened (from the list, a
   finding, a search hit or a chat) and their comparisons, kept across reloads, landing on a project
@@ -222,9 +224,9 @@ What ThinkRail does, at product level; the linked spec owns the detail.
   colours in `~/.thinkrail/themes`, live on save ([[submodule-web-themes]]).
 - **Fonts** — the interface and code fonts are the user's choice among the bundled faces, the fonts
   installed on the host machine, and font files added in Settings (kept in `~/.thinkrail/fonts`), with
-  fallback fonts, a code size, code ligatures and one text-weight knob; one choice per host, applied at
-  once in every window, and a font missing on a device falls back to the bundled face with a warning
-  ([[submodule-web-fonts]], [[submodule-server-fonts]]).
+  fallback fonts, a code size (the terminal's own size optional), code ligatures and one text-weight knob;
+  one choice per host, applied at once in every window, and a font missing on a device falls back to the
+  bundled face with a warning ([[submodule-web-fonts]], [[submodule-server-fonts]]).
 - **Brand** — ThinkRail green accent (bright on dark themes, deepened on light ones so it clears AA on
   both), a Darcula-family dark background, Orbitron for the brand display role, Geist and JetBrains Mono
   as the default UI and code faces ([[submodule-web-themes]], [[web-typography]]).

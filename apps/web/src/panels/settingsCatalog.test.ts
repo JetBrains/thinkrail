@@ -3,6 +3,7 @@ import {
 	FONTS_PROTOCOL_VERSION,
 	MCP_USER_SERVERS_PROTOCOL_VERSION,
 	PROTOCOL_VERSION,
+	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
 	WINDOWS_SHELL_SETTINGS_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
 import { EN } from "@thinkrail/locales";
@@ -111,6 +112,13 @@ describe("availableSettings", () => {
 		expect(none).not.toContain("chat-model");
 		expect(none).not.toContain("software-updates");
 		expect(none).toContain("feedback-discord");
+	});
+
+	test("the terminal font size is offered only by a host that stores it, beside the code size", () => {
+		expect(ids(LATEST)).toEqual(expect.arrayContaining(["code-size", "terminal-font-size"]));
+		const older = ids({ ...LATEST, protocolVersion: TERMINAL_FONT_SIZE_PROTOCOL_VERSION - 1 });
+		expect(older).toContain("code-size");
+		expect(older).not.toContain("terminal-font-size");
 	});
 
 	test("entries about a workspace's own things need one open", () => {

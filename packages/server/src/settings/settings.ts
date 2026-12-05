@@ -21,6 +21,7 @@ import {
 	isSettleIdleDays,
 	isSubagentMaxConcurrent,
 	isSystemThemePair,
+	isTerminalFontSize,
 	isTerminalWindowsShell,
 	isThemeMode,
 	isValidCidrRange,
@@ -31,6 +32,7 @@ import {
 	RECENT_MODELS_LIMIT,
 	REVIEW_AUTO_FIX_ROUNDS,
 	sameModel,
+	TERMINAL_FONT_SIZE,
 	type WireModel,
 } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
@@ -80,12 +82,14 @@ const ACCEPTED_UPDATE_KEYS = {
 	disabledExtensions: true,
 	extensionSettings: true,
 	otherAgentSkills: true,
+	repeatHints: true,
 	disabledPackages: true,
 	locale: true,
 	onboardingDismissed: true,
 	interfaceFont: true,
 	codeFont: true,
 	codeFontSize: true,
+	terminalFontSize: true,
 	codeLigatures: true,
 	fontWeightOffset: true,
 	keybindings: true,
@@ -267,6 +271,7 @@ export function updateConfig(partial: AppConfigUpdate): AppConfig {
 		["codeLigatures", runtimeUpdate.codeLigatures],
 		["otherAgentSkills", runtimeUpdate.otherAgentSkills],
 		["createWorktreesFromRemote", runtimeUpdate.createWorktreesFromRemote],
+		["repeatHints", runtimeUpdate.repeatHints],
 	] as const) {
 		if (value !== undefined && typeof value !== "boolean") {
 			throw new Error(`${name} must be a boolean`);
@@ -283,6 +288,15 @@ export function updateConfig(partial: AppConfigUpdate): AppConfig {
 	if (runtimeUpdate.codeFontSize !== undefined && !isCodeFontSize(runtimeUpdate.codeFontSize)) {
 		throw new Error(
 			`codeFontSize must be a whole number from ${CODE_FONT_SIZE.min} to ${CODE_FONT_SIZE.max}`,
+		);
+	}
+	if (
+		runtimeUpdate.terminalFontSize !== undefined &&
+		runtimeUpdate.terminalFontSize !== null &&
+		!isTerminalFontSize(runtimeUpdate.terminalFontSize)
+	) {
+		throw new Error(
+			`terminalFontSize must be a whole number from ${TERMINAL_FONT_SIZE.min} to ${TERMINAL_FONT_SIZE.max}, or null`,
 		);
 	}
 	if (
