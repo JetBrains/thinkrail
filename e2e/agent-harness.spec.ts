@@ -12,13 +12,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
+import { AMBIENT_PI_CREDENTIAL_ENV_NAMES } from "@thinkrail/shared/ambientCredentials";
 import {
 	assertCentralPlaywrightRunner,
 	CENTRAL_PLAYWRIGHT_RUNNER_AUTH_ENV,
 	createAgentRunPlan,
 	WEB_BUILD_READY_ENV,
 } from "./agentRunPlan";
-import { AMBIENT_PI_CREDENTIAL_ENV_NAMES, stripAmbientPiCredentials } from "./ambientCredentials";
 import {
 	CENTRAL_STUB_READ_ONLY_ENV,
 	DEFAULT_E2E_MODEL,
@@ -112,16 +112,6 @@ test("credential denylist covers every environment name in pi-ai's pinned discov
 	const denied = new Set<string>(AMBIENT_PI_CREDENTIAL_ENV_NAMES);
 	expect(discoveredNames.size).toBeGreaterThan(0);
 	for (const name of discoveredNames) expect(denied.has(name)).toBe(true);
-});
-
-test("ambient credential removal is case-insensitive", () => {
-	const env: NodeJS.ProcessEnv = {
-		aNtHrOpIc_ApI_kEy: "secret",
-		AwS_pRoFiLe: "developer",
-		UNRELATED_E2E_ENV: "preserved",
-	};
-	expect(stripAmbientPiCredentials(env)).toBe(env);
-	expect(env).toEqual({ UNRELATED_E2E_ENV: "preserved" });
 });
 
 test("Central Playwright execution requires the public runner authorization and skip-build", () => {

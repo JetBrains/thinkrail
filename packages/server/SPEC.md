@@ -236,7 +236,11 @@ and calls `refreshExtensionTools()` after an applied update that contains `disab
   `HOME` at a fresh temp dir, removed after the run, and clears `CLAUDE_CONFIG_DIR` / `CODEX_HOME` /
   `GEMINI_CLI_HOME` / `PI_CODING_AGENT_DIR` (turbo passes the last one through). Portable
   skill aliases and pi's `~/.agents/skills` otherwise imported the machine's real libraries, so the skill
-  catalog budget and its hint made results depend on whoever ran the suite.
+  catalog budget and its hint made results depend on whoever ran the suite. It also strips PI's ambient
+  provider credentials (`@thinkrail/shared/ambientCredentials`, the e2e runner's list): an exported
+  `ANTHROPIC_API_KEY` otherwise made the host see a configured provider, changing default models and
+  thinking levels and timing suites out on model-catalog refresh (#1615). `test/isolatedHome.test.ts`
+  guards it.
 
 ## Later
 

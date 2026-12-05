@@ -13,9 +13,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 import type { Workspace } from "@thinkrail/contracts";
+import { stripAmbientPiCredentials } from "@thinkrail/shared/ambientCredentials";
 import { jbcentralExtensionPath } from "@thinkrail/shared/jbcentral";
 import { toolHomeEnv } from "@thinkrail/shared/toolHomes";
-import { stripAmbientPiCredentials } from "./ambientCredentials";
 import { E2E_BASE_CONFIG } from "./fixtures/analyticsConsent";
 import { activeWorktreeRow } from "./fixtures/app";
 import {

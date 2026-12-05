@@ -1,4 +1,4 @@
-import { stripAmbientPiCredentials } from "./ambientCredentials";
+import { stripAmbientPiCredentials } from "@thinkrail/shared/ambientCredentials";
 import { isRealCentralE2e, REAL_CENTRAL_E2E_ENV } from "./fixtures/centralAgent";
 import { PLAYWRIGHT_CONFIG } from "./processRunner";
 

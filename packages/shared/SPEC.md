@@ -44,6 +44,10 @@ paste into the folder, and extensions
   config home (Claude Code, Codex, Gemini, Copilot, Kimi, Grok) under one sandbox home and clears the
   overrides that would reach outside it — the single list every hermetic host spawner (e2e, workflow
   harness, artifact probes) applies, so a new detection source cannot leak the developer's real sign-ins;
+  `@thinkrail/shared/ambientCredentials` → `AMBIENT_PI_CREDENTIAL_ENV_NAMES` + `stripAmbientPiCredentials(env)`,
+  PI's complete ambient provider/cloud credential environment surface (names matched case-insensitively) —
+  the single list both the provider-backed e2e runner and the server unit-test preload strip, so neither
+  sees a developer's exported keys;
   `@thinkrail/shared/removeTree` → `removeTree()`, the retrying recursive remove every teardown of a tree
   a child process ran from goes through;
   `@thinkrail/shared/spawn` → `spawnSyncCaptured()` + `spawnSyncCapturedBytes()` + `spawnDetached()`, the
