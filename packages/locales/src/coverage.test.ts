@@ -27,8 +27,24 @@ const catalogs = await Promise.all(
 	),
 );
 
+// Read before regeneration: a catalog already recorded at zero defines what "complete" means.
+const recordedBefore = JSON.parse(readFileSync(BASELINE, "utf8")) as Record<string, string[]>;
+
+/** A catalog the baseline records at zero is complete: its new gaps must be translated, not recorded. */
+function complete(tag: string): boolean {
+	const keys = recordedBefore[tag];
+	return keys !== undefined && keys.length === 0;
+}
+
 if (process.env[REGENERATE] === "1") {
-	writeFileSync(BASELINE, `${JSON.stringify(Object.fromEntries(catalogs), null, "\t")}\n`);
+	const next: Record<string, string[]> = {};
+	for (const [tag, missing] of catalogs) {
+		next[tag] = complete(tag) ? [] : missing;
+		if (complete(tag) && missing.length) {
+			console.log(`${REGENERATE}=1 kept ${tag} at zero: translate ${missing.join(", ")}`);
+		}
+	}
+	writeFileSync(BASELINE, `${JSON.stringify(next, null, "\t")}\n`);
 	console.log(`${REGENERATE}=1 rewrote ${BASELINE.pathname}`);
 }
 
@@ -37,15 +53,18 @@ const baseline: Record<string, string[]> = JSON.parse(readFileSync(BASELINE, "ut
 function listing(tag: string, keys: string[], reason: string): string {
 	const shown = keys.slice(0, 10).map((key) => `  ${key}`);
 	if (keys.length > shown.length) shown.push(`  … +${keys.length - shown.length} more`);
-	return `${tag}: ${keys.length} key${keys.length === 1 ? "" : "s"} ${reason}\n${shown.join("\n")}\nRun ${REGENERATE_COMMAND} to record today's gap.`;
+	const next = complete(tag)
+		? "Translate them: this catalog is complete, so the baseline stays at zero."
+		: `Run ${REGENERATE_COMMAND} to record today's gap.`;
+	return `${tag}: ${keys.length} key${keys.length === 1 ? "" : "s"} ${reason}\n${shown.join("\n")}\n${next}`;
 }
 
 describe("bundled catalogs cover en.json", () => {
 	test("a key missing from a bundled catalog is translated, or listed in coverage-baseline.json", () => {
 		const failures: string[] = [];
 		for (const [tag, missing] of catalogs) {
-			const recorded = new Set(baseline[tag] ?? []);
-			const grew = missing.filter((key) => !recorded.has(key));
+			const allowed = new Set(baseline[tag] ?? []);
+			const grew = missing.filter((key) => !allowed.has(key));
 			if (grew.length)
 				failures.push(listing(tag, grew, "missing and not in coverage-baseline.json"));
 		}

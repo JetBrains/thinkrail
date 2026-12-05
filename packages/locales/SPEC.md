@@ -113,10 +113,12 @@ so the files diff cleanly.
   keys it does not translate yet (a key counts as translated when any plural form of it is present), and a
   test fails when a key is missing and not listed — the catalog gained a gap — or when a listed key is now
   translated, or no longer in `en.json` — the baseline may only shrink, so a translation deletes its lines
-  in the same change. `UPDATE_LOCALES_BASELINE=1 bun test packages/locales/src` rewrites the file; the test
-  prints that command when it fails. `pl` is at zero, so the gate is already strict for Polish; `ru`,
-  `es`, `ja`, `ko`, `zh-CN` and `zh-TW` still carry the gaps they had when the ratchet landed, and a new
-  `en.json` key lands translated in all of them or has its gap listed there in the same change.
+  in the same change. `UPDATE_LOCALES_BASELINE=1 bun test packages/locales/src` rewrites the file, except
+  that a catalog the file records at zero stays at zero: the regeneration keeps its empty list, so a new
+  gap there is translated rather than recorded, and the failure says so instead of printing the command.
+  `pl` is at zero, so the gate is strict for Polish; `ru`, `es`, `ja`, `ko`, `zh-CN` and `zh-TW` still
+  carry the gaps they had when the ratchet landed, and a new `en.json` key lands translated in all of them
+  or has its gap listed there in the same change.
 - **Every catalog is checked against English, not at runtime.** The loader validates a downloaded body with
   `validateCatalog`, which rejects a non-object, and `completePlurals` runs only on local files, so a
   catalog test requires every bundled translation to pass `validateCatalog` with nothing dropped, to hold
@@ -185,11 +187,11 @@ concepts stay Polish.
 | branch; worktree; workspace | «gałąź» (never «branch»); «drzewo robocze»; «obszar roboczy» |
 | pull request; diff | «pull request» Latin and declined («pull requestów»); «diff» declined («diffu») |
 | prompt / request | «prompt» (declined) / «żądanie» |
-| skill; subagent | «skill» (declined: «skille», «skilli»); «podagent» (declined: «podagenta», «podagenty», «podagentów») |
+| skill; subagent | «skill» (declined: «skille», «skilli»); «podagent» (declined: «podagenta», «podagenty», «podagentów») — the nominative plural is non-personal «podagenty», so a sentence agrees with it («podagenty wydały», never «podagenci wydali») |
 | session; turn; step | «sesja»; «tura»; «krok» |
 | tool; tool call | «narzędzie»; «wywołanie narzędzia» |
 | token; context window; cache | «token» (declined); «okno kontekstu»; «pamięć podręczna» in prose, «cache» in a chip or column header |
-| trace; timeline; wave | «ślad»; «os czasu»; «fala» |
+| trace; timeline; wave | «ślad»; «oś czasu»; «fala» |
 | cost, spend; usage | «koszt»; «użycie» |
 | finding (review); hotspot; verdict | «uwaga» («Uwagi ({{count}})»); «gorący punkt»; «werdykt» |
 | latency; retries; error rate | «opóźnienie»; «ponowienia»; «odsetek błędów» |
