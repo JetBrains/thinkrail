@@ -479,6 +479,7 @@
 	"chat.skills.trustProject": "Доверять проекту",
 	"chat.stats.contextUsed": "Использовано контекстное окно",
 	"chat.stats.usageLegend": "Накопленное использование, включая субагентов: ↑ ввод · ↓ вывод · R чтение кэша · W запись в кэш",
+	"chat.stream.outputTokens": "↓ {{tokens}} токенов",
 	"chat.stream.runningAnyTool": "Запуск инструмента…",
 	"chat.stream.runningTool": "Запуск {{tool}}…",
 	"chat.stream.writing": "Запись…",

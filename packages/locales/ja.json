@@ -363,6 +363,7 @@
 	"chat.skills.trustProject": "プロジェクトを信頼",
 	"chat.stats.contextUsed": "コンテキストウィンドウ使用量",
 	"chat.stats.usageLegend": "累計使用量: ↑ 入力 · ↓ 出力 · R キャッシュ読み取り · W キャッシュ書き込み",
+	"chat.stream.outputTokens": "↓ {{tokens}} トークン",
 	"chat.stream.runningAnyTool": "ツールを実行中…",
 	"chat.stream.runningTool": "{{tool}}を実行中…",
 	"chat.stream.writing": "書き込み中…",

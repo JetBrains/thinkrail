@@ -592,6 +592,7 @@ export interface SessionRuntime {
 	currentAssistantId: string | null;
 	attemptAssistantId: string | null;
 	isStreaming: boolean;
+	runStartedAt: number | null;
 	settlementTick: number;
 	statsRefreshTick: number;
 	queue: SessionQueueState;
@@ -628,6 +629,7 @@ function newRuntime(
 		currentAssistantId: null,
 		attemptAssistantId: null,
 		isStreaming: false,
+		runStartedAt: null,
 		settlementTick: 0,
 		statsRefreshTick: 0,
 		queue: EMPTY_QUEUE,
@@ -788,6 +790,7 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 				...rt,
 				turns: consumeFailureRecoveries(rt.turns),
 				isStreaming: true,
+				runStartedAt: rt.isStreaming && rt.runStartedAt !== null ? rt.runStartedAt : Date.now(),
 				attemptAssistantId: null,
 			};
 		case "queue_update":
@@ -991,6 +994,7 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 					closer,
 				),
 				isStreaming: false,
+				runStartedAt: null,
 				settlementTick: rt.settlementTick + 1,
 				currentAssistantId: null,
 				attemptAssistantId: null,
@@ -4865,6 +4869,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 				currentAssistantId: null,
 				attemptAssistantId: null,
 				isStreaming: summary.isStreaming,
+				runStartedAt: summary.isStreaming ? current.runStartedAt : null,
 				queue: summary.queue ?? EMPTY_QUEUE,
 				model: summary.model,
 				thinkingLevel: summary.thinkingLevel,

@@ -1,7 +1,7 @@
 import { type Translator, useT } from "@thinkrail/locales/react";
 import { useEffect, useState } from "react";
 import { RunningIcon } from "@/components/RunningIcon";
-import { formatElapsed } from "./SessionStatsBar";
+import { formatElapsed, formatTokens } from "./SessionStatsBar";
 import type { ChatTurn } from "./types";
 
 export const CHAT_STATUS_SLOT_HEIGHT = 40;
@@ -12,6 +12,7 @@ export interface StreamStatus {
 	phase: StreamPhase;
 	toolName?: string;
 	startedAt?: number;
+	outputTokens?: number;
 }
 
 export function streamStatus(turns: ChatTurn[], currentAssistantId: string | null): StreamStatus {
@@ -85,6 +86,10 @@ export function StreamIndicator({ status }: { status: StreamStatus }) {
 	const t = useT();
 	const startedAt = status.startedAt ?? null;
 	const elapsed = elapsedText(t, startedAt, useElapsedClock(startedAt));
+	const tokens = status.outputTokens
+		? t("chat.stream.outputTokens", { tokens: formatTokens(status.outputTokens) })
+		: null;
+	const meta = [elapsed, tokens].filter((part) => part !== null).join(" · ");
 	return (
 		<div
 			data-testid="stream-indicator"
@@ -97,14 +102,13 @@ export function StreamIndicator({ status }: { status: StreamStatus }) {
 				<RunningIcon className="size-16 text-primary" />
 			</span>
 			<span className="min-w-0 truncate">{phaseLabel(t, status)}</span>
-			{elapsed ? (
+			{meta ? (
 				<span
-					data-testid="stream-elapsed"
+					data-testid="stream-meta"
 					aria-hidden="true"
-					className="flex shrink-0 items-center gap-8 whitespace-nowrap tabular-nums"
+					className="shrink-0 whitespace-nowrap text-text-subtle tabular-nums"
 				>
-					<span>·</span>
-					<span>{elapsed}</span>
+					({meta})
 				</span>
 			) : null}
 		</div>

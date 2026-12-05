@@ -170,9 +170,40 @@ function roundOpenerIndex(turns: readonly ChatTurn[], endIndex: number): number 
 	return -1;
 }
 
-export function liveRoundStartMs(turns: readonly ChatTurn[]): number | null {
-	const opener = turns[roundOpenerIndex(turns, turns.length - 1)];
-	return opener ? roundStartMs(opener) : null;
+function closesRound(turn: ChatTurn): boolean {
+	if (turn.kind === "system") return turn.endedAt !== undefined;
+	return turn.kind === "error" && turn.failure !== undefined;
+}
+
+export interface LiveRun {
+	startIndex: number;
+	startedAt: number | null;
+	outputTokens: number;
+}
+
+export function liveRun(turns: readonly ChatTurn[], runStartedAt: number | null): LiveRun {
+	const openerIdx = roundOpenerIndex(turns, turns.length - 1);
+	const opener = turns[openerIdx];
+	let closerIdx = -1;
+	for (let i = turns.length - 1; i > openerIdx; i--) {
+		const turn = turns[i];
+		if (turn && closesRound(turn)) {
+			closerIdx = i;
+			break;
+		}
+	}
+	const opensRun = opener !== undefined && closerIdx === -1;
+	const startIndex = opensRun ? openerIdx : closerIdx + 1;
+	let outputTokens = 0;
+	for (let i = startIndex; i < turns.length; i++) {
+		const turn = turns[i];
+		if (turn?.kind === "assistant") outputTokens += turn.message.usage?.output ?? 0;
+	}
+	return {
+		startIndex,
+		startedAt: opensRun ? roundStartMs(opener) : runStartedAt,
+		outputTokens,
+	};
 }
 
 export interface DividerArtifact {

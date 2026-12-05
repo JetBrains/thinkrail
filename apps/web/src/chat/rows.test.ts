@@ -7,7 +7,7 @@ import type {
 import {
 	type ChatRow,
 	deriveRows,
-	liveRoundStartMs,
+	liveRun,
 	matchTurnReceipt,
 	projectRows,
 	sessionRoundArtifacts,
@@ -1159,14 +1159,25 @@ describe("background results follow how they reached the agent", () => {
 	});
 });
 
-describe("liveRoundStartMs", () => {
+const withOutput = (turn: ChatTurn, output: number): ChatTurn =>
+	turn.kind === "assistant"
+		? ({ ...turn, message: { ...turn.message, usage: { output } } } as unknown as ChatTurn)
+		: turn;
+
+const failed = (id: string): ChatTurn =>
+	({ kind: "error", id, text: "boom", failure: "error" }) as ChatTurn;
+
+describe("liveRun", () => {
+	const start = (turns: ChatTurn[], runStartedAt: number | null = null) =>
+		liveRun(turns, runStartedAt).startedAt;
+
 	test("the round starts at its opener's timestamp (the send time)", () => {
-		expect(liveRoundStartMs([user("u1", 5_000)])).toBe(5_000);
+		expect(start([user("u1", 5_000)], 4_000)).toBe(5_000);
 	});
 
 	test("the latest opener wins, so a follow-up sent mid-run restarts the clock", () => {
 		const turns = [user("u1", 1_000), assistant("a1", [text("working")]), user("u2", 9_000)];
-		expect(liveRoundStartMs(turns)).toBe(9_000);
+		expect(start(turns)).toBe(9_000);
 	});
 
 	test("tool calls and phase changes inside the round do not move the start", () => {
@@ -1176,12 +1187,7 @@ describe("liveRoundStartMs", () => {
 			assistant("a2", [tc("t1", "read")]),
 			assistant("a3", [text("draft")]),
 		];
-		expect(liveRoundStartMs(turns)).toBe(1_000);
-	});
-
-	test("no opener means no start", () => {
-		expect(liveRoundStartMs([assistant("a1", [text("x")])])).toBeNull();
-		expect(liveRoundStartMs([])).toBeNull();
+		expect(start(turns)).toBe(1_000);
 	});
 
 	test("an opener without a timestamp shows no start, never an older round's, as its divider does", () => {
@@ -1192,7 +1198,7 @@ describe("liveRoundStartMs", () => {
 			user("u2", Number.NaN),
 			assistant("a2", [text("second")]),
 		];
-		expect(liveRoundStartMs(turns)).toBeNull();
+		expect(start(turns, 8_000)).toBeNull();
 		expect(turnDivider([...turns, done("s2", 9_000)], 5)?.elapsedMs).toBeNull();
 	});
 
@@ -1204,8 +1210,40 @@ describe("liveRoundStartMs", () => {
 			user("u2", 4_000),
 			assistant("a2", [tc("t1", "read")]),
 		];
-		const start = liveRoundStartMs(turns);
-		expect(start).toBe(4_000);
-		expect(turnDivider([...turns, done("s2", 9_000)], 5)?.elapsedMs).toBe(9_000 - (start ?? 0));
+		expect(start(turns, 4_200)).toBe(4_000);
+		expect(turnDivider([...turns, done("s2", 9_000)], 5)?.elapsedMs).toBe(9_000 - 4_000);
+	});
+
+	test("a run with no opener of its own (a TODO nudge, a late question answer) starts when the run did, not at the closed round's prompt", () => {
+		const settled = [user("u1", 1_000), assistant("a1", [text("done")]), done("s1", 2_000)];
+		expect(start(settled, 7_200_000)).toBe(7_200_000);
+		expect(start([...settled, assistant("a2", [tc("t1", "todo")])], 7_200_000)).toBe(7_200_000);
+		const afterFailure = [user("u1", 1_000), assistant("a1", [text("x")]), failed("e1")];
+		expect(start(afterFailure, 5_000)).toBe(5_000);
+		expect(start([], 3_000)).toBe(3_000);
+		expect(start(settled, null)).toBeNull();
+	});
+
+	test("a request error inside the run is not a round closer", () => {
+		const turns = [
+			user("u1", 1_000),
+			assistant("a1", [text("working")]),
+			{ kind: "error", id: "e1", text: "steer failed" } as ChatTurn,
+		];
+		expect(start(turns, 1_300)).toBe(1_000);
+	});
+
+	test("output tokens add up the live run's replies only", () => {
+		const turns = [
+			user("u1", 1_000),
+			withOutput(assistant("a1", [text("old")]), 900),
+			done("s1", 2_000),
+			user("u2", 3_000),
+			withOutput(assistant("a2", [tc("t1", "read")]), 1_200),
+			withOutput(assistant("a3", [text("draft")]), 2_000),
+		];
+		expect(liveRun(turns, 3_100)).toEqual({ startIndex: 3, startedAt: 3_000, outputTokens: 3_200 });
+		const nudged = [...turns.slice(0, 3), withOutput(assistant("a4", [text("todo")]), 450)];
+		expect(liveRun(nudged, 9_000)).toEqual({ startIndex: 3, startedAt: 9_000, outputTokens: 450 });
 	});
 });

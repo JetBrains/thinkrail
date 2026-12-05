@@ -407,6 +407,7 @@
 	"chat.skills.trustProject": "Confiar en el proyecto",
 	"chat.stats.contextUsed": "Ventana de contexto usada",
 	"chat.stats.usageLegend": "Uso acumulado: ↑ entrada · ↓ salida · R lectura de caché · W escritura de caché",
+	"chat.stream.outputTokens": "↓ {{tokens}} tokens",
 	"chat.stream.runningAnyTool": "Ejecutando herramienta…",
 	"chat.stream.runningTool": "Ejecutando {{tool}}…",
 	"chat.stream.writing": "Escribiendo…",

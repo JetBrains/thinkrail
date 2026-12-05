@@ -419,6 +419,7 @@
 	"chat.skills.trustProject": "Zaufaj projektowi",
 	"chat.stats.contextUsed": "Wykorzystane okno kontekstu",
 	"chat.stats.usageLegend": "Użycie skumulowane, w tym podagenci: ↑ wejście · ↓ wyjście · R odczyt z cache · W zapis do cache",
+	"chat.stream.outputTokens": "↓ {{tokens}} tokenów",
 	"chat.stream.runningAnyTool": "Uruchamianie narzędzia…",
 	"chat.stream.runningTool": "Uruchamianie {{tool}}…",
 	"chat.stream.writing": "Pisanie…",

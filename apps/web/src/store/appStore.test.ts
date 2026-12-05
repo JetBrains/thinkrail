@@ -1,4 +1,4 @@
-import { beforeEach, expect, test } from "bun:test";
+import { beforeEach, expect, spyOn, test } from "bun:test";
 import {
 	type AppConfig,
 	DEFAULT_CONFIG,
@@ -287,6 +287,31 @@ test("pi events route to the right session runtime; chats stay independent", () 
 	expect(rt("a").turns.some((t) => t.kind === "system" && t.text === undefined)).toBe(true);
 	expect(rt("b").isStreaming).toBe(true);
 	expect(rt("b").turns).toHaveLength(0);
+});
+
+test("a run remembers when it started across retries and forgets it once it settles", () => {
+	const store = useAppStore.getState();
+	store.openChatSession("ws1", "a", null, "medium");
+	const now = spyOn(Date, "now").mockReturnValue(10_000);
+	try {
+		expect(rt("a").runStartedAt).toBeNull();
+		store.handlePiEvent(agentStart, "a");
+		expect(rt("a").runStartedAt).toBe(10_000);
+		now.mockReturnValue(15_000);
+		store.handlePiEvent(
+			{ type: "agent_end", willRetry: true, messages: [] } as unknown as PiEvent,
+			"a",
+		);
+		store.handlePiEvent(agentStart, "a");
+		expect(rt("a").runStartedAt).toBe(10_000);
+		store.handlePiEvent(agentSettled(), "a");
+		expect(rt("a").runStartedAt).toBeNull();
+		now.mockReturnValue(20_000);
+		store.handlePiEvent(agentStart, "a");
+		expect(rt("a").runStartedAt).toBe(20_000);
+	} finally {
+		now.mockRestore();
+	}
 });
 
 test("an ordered Pi-event batch commits once while preserving every session revision", () => {
