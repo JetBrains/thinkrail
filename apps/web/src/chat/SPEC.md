@@ -2411,7 +2411,8 @@ is a **single footer** (`StreamIndicator`: the shared `RunningIcon` brand badge,
 label from the pure `streamStatus` deriver — `working` → `thinking` → `running-tool` → `writing`, plus `compacting` while the transcript's
 trailing turn is a running compaction) — not a per-turn cursor — so it can't
 duplicate and it fills the post-send gap. After the label, CLI-style brackets carry the live run's time and the
-output tokens of its replies — `Running bash… (1m 25s · ↓ 3.2k tokens)`, either part alone when the
+output tokens of its finished replies (a streaming reply's `usage.output` is a provider placeholder
+until it ends, so it is left out) — `Running bash… (1m 25s · ↓ 3.2k tokens)`, either part alone when the
 other is not there yet, `text-subtle`, `tabular-nums`, `aria-hidden` so the ticking never re-announces
 the live region. The time is the running form of the divider's “Done in 1m 25s” and uses the same
 parts: the nearest round opener (`liveRun` shares `turnDivider`'s opener lookup, and an opener with

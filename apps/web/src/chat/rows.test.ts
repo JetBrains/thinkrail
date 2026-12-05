@@ -1246,4 +1246,14 @@ describe("liveRun", () => {
 		const nudged = [...turns.slice(0, 3), withOutput(assistant("a4", [text("todo")]), 450)];
 		expect(liveRun(nudged, 9_000)).toEqual({ startIndex: 3, startedAt: 9_000, outputTokens: 450 });
 	});
+
+	test("a reply still streaming adds nothing, so a provider's placeholder output count never shows", () => {
+		const turns = [
+			user("u1", 1_000),
+			withOutput(assistant("a1", [tc("t1", "read")]), 1_200),
+			withOutput(assistant("a2", [text("dra")], { streaming: true }), 1),
+		];
+		expect(liveRun(turns, 1_100).outputTokens).toBe(1_200);
+		expect(liveRun([user("u1", 1_000), turns[2] as ChatTurn], 1_100).outputTokens).toBe(0);
+	});
 });

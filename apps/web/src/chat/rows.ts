@@ -197,7 +197,8 @@ export function liveRun(turns: readonly ChatTurn[], runStartedAt: number | null)
 	let outputTokens = 0;
 	for (let i = startIndex; i < turns.length; i++) {
 		const turn = turns[i];
-		if (turn?.kind === "assistant") outputTokens += turn.message.usage?.output ?? 0;
+		if (turn?.kind === "assistant" && !turn.streaming)
+			outputTokens += turn.message.usage?.output ?? 0;
 	}
 	return {
 		startIndex,
