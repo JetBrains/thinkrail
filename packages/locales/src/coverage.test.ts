@@ -36,7 +36,7 @@ function complete(tag: string): boolean {
 	return keys !== undefined && keys.length === 0;
 }
 
-/** The shape Biome prints: an array that fits on one line stays on one line. */
+/** The shape Biome prints: an array that fits on one line stays on one line. A tab is two columns. */
 function serialize(record: Record<string, string[]>): string {
 	const tags = Object.keys(record);
 	const lines = ["{"];
@@ -44,7 +44,8 @@ function serialize(record: Record<string, string[]>): string {
 		const keys = record[tag] ?? [];
 		const comma = index === tags.length - 1 ? "" : ",";
 		const oneLine = `\t"${tag}": [${keys.map((key) => JSON.stringify(key)).join(", ")}]${comma}`;
-		if (oneLine.length <= 100) {
+		const width = [...oneLine].reduce((total, char) => total + (char === "\t" ? 2 : 1), 0);
+		if (width <= 100) {
 			lines.push(oneLine);
 			continue;
 		}
