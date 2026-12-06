@@ -3,9 +3,11 @@ import {
 	constants,
 	type Dirent,
 	fstatSync,
+	lstatSync,
 	openSync,
 	readdirSync,
 	readFileSync,
+	readlinkSync,
 	readSync,
 	realpathSync,
 	statSync,
@@ -35,12 +37,50 @@ function isGitMetadataPath(root: string, candidate: string): boolean {
 	return relative(root, candidate).split(sep).includes(".git");
 }
 
-export function isWorktreeContent(realRoot: string, real: string): boolean {
-	return isContained(realRoot, real) && !isGitMetadataPath(realRoot, real);
+const SPELLING_DIFFERS_FROM_DISK = process.platform === "win32";
+
+function isGitAliasPath(realRoot: string, real: string): boolean {
+	if (!SPELLING_DIFFERS_FROM_DISK) return false;
+	try {
+		return isGitMetadataPath(realpathSync.native(realRoot), realpathSync.native(real));
+	} catch {
+		return false;
+	}
 }
 
-function containedRealPath(root: string, abs: string): string {
-	const realRoot = realpathSync(root);
+function isLink(abs: string): boolean {
+	try {
+		readlinkSync(abs);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+function isGitAliasLeaf(realRoot: string, abs: string): boolean {
+	if (isLink(abs)) {
+		const git = lstatSync(join(dirname(abs), ".git"), { bigint: true, throwIfNoEntry: false });
+		const entry = lstatSync(abs, { bigint: true, throwIfNoEntry: false });
+		return !!git && !!entry && git.dev === entry.dev && git.ino === entry.ino;
+	}
+	try {
+		return SPELLING_DIFFERS_FROM_DISK
+			? isGitAliasPath(realRoot, abs)
+			: isGitMetadataPath(realRoot, realpathSync(abs));
+	} catch {
+		return false;
+	}
+}
+
+export function isWorktreeContent(realRoot: string, real: string): boolean {
+	return (
+		isContained(realRoot, real) &&
+		!isGitMetadataPath(realRoot, real) &&
+		!isGitAliasPath(realRoot, real)
+	);
+}
+
+function containedRealPath(realRoot: string, abs: string): string {
 	const missing: string[] = [];
 	let cursor = abs;
 	while (true) {
@@ -58,7 +98,9 @@ function containedRealPath(root: string, abs: string): string {
 			continue;
 		}
 		if (!isContained(realRoot, real)) throw new Error("Path escapes the worktree");
-		if (isGitMetadataPath(realRoot, real)) throw new Error("The .git directory is not readable");
+		if (isGitMetadataPath(realRoot, real) || isGitAliasPath(realRoot, real)) {
+			throw new Error("The .git directory is not readable");
+		}
 		return join(real, ...missing);
 	}
 }
@@ -71,7 +113,12 @@ function resolveUnderRoot(
 	const abs = resolve(root, path);
 	if (!isContained(resolve(root), abs)) throw new Error("Path escapes the worktree");
 	if (isGitMetadataPath(resolve(root), abs)) throw new Error("The .git directory is not readable");
-	return { abs, real: containedRealPath(root, followLeaf ? abs : dirname(abs)) };
+	const realRoot = realpathSync(root);
+	const real = containedRealPath(realRoot, followLeaf ? abs : dirname(abs));
+	if (!followLeaf && isGitAliasLeaf(realRoot, abs)) {
+		throw new Error("The .git directory is not readable");
+	}
+	return { abs, real };
 }
 
 export function resolveInWorktree(

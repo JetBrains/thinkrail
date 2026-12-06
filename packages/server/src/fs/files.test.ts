@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import {
 	readableFileSize,
 	readDir,
 	readFile,
+	resolveInWorktree,
 	workspaceRelativePath,
 	worktreeEntryKind,
 } from "./files";
@@ -219,3 +220,73 @@ symlinkTest("worktreeEntryKind follows a symlink only while its target stays ins
 	expect(worktreeEntryKind(root, "escape/secret.txt")).toBeNull();
 	expect(worktreeEntryKind(root, "leak.txt")).toBeNull();
 });
+
+const refused = (run: () => unknown) =>
+	expect(Promise.resolve().then(run)).rejects.toThrow("The .git directory is not readable");
+
+const caseInsensitiveTmp = (() => {
+	const probe = mkdtempSync(join(tmpdir(), "trpi-fs-case-"));
+	try {
+		mkdirSync(join(probe, "a"));
+		return existsSync(join(probe, "A"));
+	} finally {
+		rmSync(probe, { recursive: true, force: true });
+	}
+})();
+
+const notReadable = "The .git directory is not readable";
+
+test.skipIf(!caseInsensitiveTmp)(
+	"aliases of a .git folder are refused like .git itself, followed or as the entry acted on",
+	async () => {
+		mkdirSync(join(root, ".git"));
+		writeFileSync(join(root, ".git", "config"), "[core]\n");
+		const aliases = [".GIT", ".Git", "GIT~1"].filter((name) => existsSync(join(root, name)));
+		expect(aliases).toContain(".GIT");
+		for (const name of aliases) {
+			await refused(() => readFile("w1", `${name}/config`));
+			expect(() => resolveInWorktree("w1", name, true)).toThrow(notReadable);
+			expect(() => resolveInWorktree("w1", name, false)).toThrow(notReadable);
+		}
+		expect(() => resolveInWorktree("w1", "git~2", false)).not.toThrow();
+	},
+);
+
+test.skipIf(!caseInsensitiveTmp)(
+	"an alias of a worktree's .git file is refused as the entry acted on",
+	() => {
+		writeFileSync(join(root, ".git"), "gitdir: /elsewhere/.git/worktrees/w1\n");
+		for (const name of [".GIT", ".Git"]) {
+			expect(() => resolveInWorktree("w1", name, false)).toThrow(notReadable);
+		}
+	},
+);
+
+symlinkTest("a .git symlink is refused by name, wherever it points", async () => {
+	mkdirSync(join(root, ".repo", "x.git"), { recursive: true });
+	writeFileSync(join(root, ".repo", "x.git", "config"), "[core]\n");
+	symlinkSync(join(root, ".repo", "x.git"), join(root, ".git"));
+	await refused(() => readFile("w1", ".git/config"));
+	await refused(() => readDir("w1", ".git"));
+});
+
+symlinkTest(
+	"a link whose target sits under .git is validated as an entry, not by its target",
+	() => {
+		mkdirSync(join(root, ".git", "annex"), { recursive: true });
+		writeFileSync(join(root, ".git", "annex", "obj"), "data");
+		symlinkSync(join(root, ".git", "annex", "obj"), join(root, "pointer"));
+		expect(() => resolveInWorktree("w1", "pointer", false)).not.toThrow();
+	},
+);
+
+test.skipIf(!caseInsensitiveTmp || process.platform === "win32")(
+	"an alias of a .git symlink is refused as the entry acted on",
+	() => {
+		mkdirSync(join(root, ".repo", "x.git"), { recursive: true });
+		symlinkSync(join(root, ".repo", "x.git"), join(root, ".git"));
+		expect(() => resolveInWorktree("w1", ".GIT", false)).toThrow(notReadable);
+		symlinkSync(join(root, "src"), join(root, "srcalias"));
+		expect(() => resolveInWorktree("w1", "srcalias", false)).not.toThrow();
+	},
+);
