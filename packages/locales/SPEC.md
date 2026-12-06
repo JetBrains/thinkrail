@@ -107,18 +107,11 @@ so the files diff cleanly.
 
 - English output is the contract tests pin: a catalog edit that changes English wording is a product
   change, reviewed like one. Plural pairs carry real English singulars (`"1 group"`, never `"1 groups"`).
-- **A bundled translation renders it at runtime; a coverage ratchet gates it in the repository.** A string
-  a catalog lacks renders English through the chain, so a downloaded per-user file may be partial — but a
-  *bundled* catalog may not grow a gap. `coverage-baseline.json` lists, per bundled catalog, the `en.json`
-  keys it does not translate yet (a key counts as translated when any plural form of it is present), and a
-  test fails when a key is missing and not listed — the catalog gained a gap — or when a listed key is now
-  translated, or no longer in `en.json` — the baseline may only shrink, so a translation deletes its lines
-  in the same change. `UPDATE_LOCALES_BASELINE=1 bun test packages/locales/src` rewrites the file, except
-  that a catalog the file records at zero stays at zero: the regeneration keeps its empty list, so a new
-  gap there is translated rather than recorded, and the failure says so instead of printing the command.
-  `pl` is at zero, so the gate is strict for Polish; `ru`, `es`, `ja`, `ko`, `zh-CN` and `zh-TW` still
-  carry the gaps they had when the ratchet landed, and a new `en.json` key lands translated in all of them
-  or has its gap listed there in the same change.
+- **Only English is required; a bundled translation is partial by design.** A string a catalog lacks
+  renders English through the chain, so a catalog can ship incomplete and fill in later, and no test fails
+  because a translation is missing. A change that adds or rewords a key lands it in `en.json` and should
+  translate it into every bundled catalog it can in the same change — no language is singled out; one it
+  leaves out shows English until a later change fills it.
 - **Every catalog is checked against English, not at runtime.** The loader validates a downloaded body with
   `validateCatalog`, which rejects a non-object, and `completePlurals` runs only on local files, so a
   catalog test requires every bundled translation to pass `validateCatalog` with nothing dropped, to hold

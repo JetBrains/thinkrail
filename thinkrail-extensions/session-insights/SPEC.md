@@ -153,7 +153,8 @@ extension, like the palette row.
 - Malformed params of any query reject with the core parser's plain error before the index is touched;
   the web half only sends what it builds, so this is a broken-client path, not a coded refusal.
 - Rows address sessions by `sessionId`; no request names a file path.
-- UI text is `sessionInsights.*` keys in `en.json` and `ru.json` in the same change, plus
+- UI text is `sessionInsights.*` keys in `en.json` (translated into the bundled catalogs per
+  [[module-locales]]'s rule: only English is required), plus
   `settings.extensions.session-insights.description` for Settings, whose row takes the web half's
   `title` (`sessionInsights.panel.title`) like its keyboard area and cheatsheet section. Origin and
   metric copy is looked up
