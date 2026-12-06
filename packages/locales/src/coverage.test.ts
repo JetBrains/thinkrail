@@ -36,6 +36,28 @@ function complete(tag: string): boolean {
 	return keys !== undefined && keys.length === 0;
 }
 
+/** The shape Biome prints: an array that fits on one line stays on one line. */
+function serialize(record: Record<string, string[]>): string {
+	const tags = Object.keys(record);
+	const lines = ["{"];
+	for (const [index, tag] of tags.entries()) {
+		const keys = record[tag] ?? [];
+		const comma = index === tags.length - 1 ? "" : ",";
+		const oneLine = `\t"${tag}": [${keys.map((key) => JSON.stringify(key)).join(", ")}]${comma}`;
+		if (oneLine.length <= 100) {
+			lines.push(oneLine);
+			continue;
+		}
+		lines.push(`\t"${tag}": [`);
+		for (const [keyIndex, key] of keys.entries()) {
+			lines.push(`\t\t${JSON.stringify(key)}${keyIndex === keys.length - 1 ? "" : ","}`);
+		}
+		lines.push(`\t]${comma}`);
+	}
+	lines.push("}");
+	return `${lines.join("\n")}\n`;
+}
+
 if (process.env[REGENERATE] === "1") {
 	const next: Record<string, string[]> = {};
 	for (const [tag, missing] of catalogs) {
@@ -44,7 +66,7 @@ if (process.env[REGENERATE] === "1") {
 			console.log(`${REGENERATE}=1 kept ${tag} at zero: translate ${missing.join(", ")}`);
 		}
 	}
-	writeFileSync(BASELINE, `${JSON.stringify(next, null, "\t")}\n`);
+	writeFileSync(BASELINE, serialize(next));
 	console.log(`${REGENERATE}=1 rewrote ${BASELINE.pathname}`);
 }
 

@@ -207,10 +207,14 @@ concepts stay Polish.
 - A quoted interface name or path inside prose takes Polish quotes („…”); a literal the user must type —
   a command, flag, key, or a `{{placeholder}}`'s value — keeps its exact spelling and straight characters.
 - Counters carry all four forms Polish needs (`_one`, `_few`, `_many`, `_other`) instead of leaning on the
-  `_other` fallback: «1 plik», «3 pliki», «5 plików», «1,5 pliku».
-- The shipped catalog is the glossary's other half: new strings say «podagent» and «skill» because the
-  file already does (the older `chat.skills.*` strings still say «umiejętność» and move to «skill» when a
-  change touches them).
+  `_other` fallback: «1 plik», «3 pliki», «5 plików», «1,5 pliku». A number that arrives already formatted,
+  with no plural family to decline it, names what it counts instead of inflecting after it («nieudane:
+  {{n}}», «{{tokens}} tok.», «łącznie znaków: {{chars}}»); a `{{placeholder}}` that receives a label — an
+  activity, a setting, a renderer or an extension title — arrives in the nominative, so the sentence quotes
+  it („{{name}}”) rather than governing it with a preposition or a verb.
+- The shipped catalog is the glossary's other half: it says «podagent» and «skill» throughout, so a new
+  string does too — `skill` is the term for an agent skill (never «umiejętność»), and Settings → Extensions
+  labels the same resources with it as the Settings package rows.
 
 ## Deferred
 
