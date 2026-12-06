@@ -133,6 +133,7 @@ function AssistantLink({
 	const target = assistantFileTarget(href, workspaceRoot);
 	if (!target || !onOpenFile) {
 		const safeHref = href === undefined ? undefined : defaultUrlTransform(href);
+		if (!safeHref) return <span>{children}</span>;
 		return (
 			<a href={safeHref} target="_blank" rel="noopener noreferrer">
 				{children}

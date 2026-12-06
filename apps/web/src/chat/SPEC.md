@@ -145,8 +145,10 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   in an agent-written path a backslash is a separator (architecture Decision 22). It reads the source from the
   parse's own file, because `BlockMarkdown` parses each block separately and positions are block-local. Repo
   Markdown in the file viewer keeps CommonMark semantics, matching GitHub's rendering.
-  Every other value delegates to react-markdown's default sanitizer, and a rejected Windows path
-  is re-sanitized before fallback anchor rendering. The generic `Markdown` primitive remains props-driven and
+  Every other value delegates to react-markdown's default sanitizer. A destination that sanitizer
+  rejects — an outside-workspace Windows path, a `file:` URI, or an unsafe scheme — renders as
+  non-navigating text rather than a fallback anchor, because the sanitized-away `href` would otherwise
+  resolve to the app origin. The generic `Markdown` primitive remains props-driven and
   receives this behavior only as an `a` component override at the assistant-turn integration edge;
   accepted workspace targets render as button controls without a raw browser `href`, so alternate native
   anchor activation cannot escape into the SPA fallback. That override keeps a stable component identity
