@@ -1,6 +1,7 @@
 import { dlopen, FFIType, ptr } from "bun:ffi";
 import { randomUUID } from "node:crypto";
 import {
+	lstatSync,
 	mkdirSync,
 	readdirSync,
 	readFileSync,
@@ -67,6 +68,12 @@ export interface PreparedModelPath {
 }
 
 const NOOP = () => {};
+const MODEL_ALIAS_PREFIX = "thinkrail-speech-";
+const MODEL_ALIAS_RE = /^thinkrail-speech-(\d+)-[0-9a-f-]+$/;
+
+function defaultAliasBases(): readonly (string | undefined)[] {
+	return [tmpdir(), process.env.ProgramData, process.env.PUBLIC];
+}
 
 function isAsciiPath(path: string): boolean {
 	for (let i = 0; i < path.length; i += 1) {
@@ -133,13 +140,13 @@ export function prepareWindowsModelPath(
 	if (!isAsciiPath(file)) {
 		return { path: modelPath, cleanup: NOOP };
 	}
-	const rawBases = deps.aliasBases ?? [tmpdir(), process.env.ProgramData, process.env.PUBLIC];
+	const rawBases = deps.aliasBases ?? defaultAliasBases();
 	const linkType = process.platform === "win32" ? "junction" : "dir";
 	for (const candidate of rawBases) {
 		if (!candidate) continue;
 		const asciiBase = isAsciiPath(candidate) ? candidate : shortPath(candidate);
 		if (!asciiBase || !isAsciiPath(asciiBase)) continue;
-		const aliasDir = join(asciiBase, `thinkrail-speech-${process.pid}-${randomUUID()}`);
+		const aliasDir = join(asciiBase, `${MODEL_ALIAS_PREFIX}${process.pid}-${randomUUID()}`);
 		const aliased = join(aliasDir, file);
 		if (!isAsciiPath(aliased)) continue;
 		try {
@@ -181,7 +188,7 @@ class EngineRun {
 		const port = await findFreePort(0, HOST, 0);
 		if (signal.aborted) throw engineFailed("the speech engine start was cancelled");
 		const apiKey = randomUUID();
-		const prepared = prepareWindowsModelPath(inputs.modelPath);
+		const prepared = prepareModelPath(inputs.modelPath);
 		this.cleanupModelAlias = prepared.cleanup;
 		if (signal.aborted) {
 			this.cleanupModelAlias();
@@ -208,8 +215,9 @@ class EngineRun {
 		try {
 			await waitReady(child, port, apiKey, signal);
 		} catch (err) {
-			await child.stop();
+			const stopping = child.stop();
 			this.cleanupModelAlias();
+			await stopping;
 			throw err;
 		}
 		this.endpoint = {
@@ -229,11 +237,16 @@ class EngineRun {
 		return this.endpoint;
 	}
 
-	/** Kills synchronously on POSIX (the group signal precedes the first await), then waits for exit. */
+	/**
+	 * Kills synchronously on POSIX (the group signal precedes the first await) and removes any
+	 * per-launch model directory alias synchronously before waiting for exit, so `void stopEngine()`
+	 * right before `process.exit()` still cleans up.
+	 */
 	async shutdown(): Promise<void> {
 		this.controller.abort();
-		await this.child?.stop();
+		const stopping = this.child?.stop();
 		this.cleanupModelAlias();
+		await stopping;
 		await this.ready.catch(() => {});
 	}
 }
@@ -309,14 +322,61 @@ async function stopWindowsEngine(pid: number): Promise<void> {
 	log.info("stopped a speech engine left by a previous run");
 }
 
+/**
+ * Removes stale per-launch model directory aliases whose host pid is gone; a live host's alias
+ * and any non-symlink entry are left alone. This host's own pid counts as gone at boot (pid reuse).
+ */
+export function reapModelAliases(
+	deps: {
+		aliasBases?: readonly (string | undefined)[];
+		shortPath?: (path: string) => string | null;
+		isAlive?: (pid: number) => boolean;
+		currentPid?: number;
+	} = {},
+): void {
+	const shortPath = deps.shortPath ?? windowsShortPath;
+	const isAlive = deps.isAlive ?? processAlive;
+	const currentPid = deps.currentPid ?? process.pid;
+	const seen = new Set<string>();
+	for (const candidate of deps.aliasBases ?? defaultAliasBases()) {
+		if (!candidate) continue;
+		const asciiBase = isAsciiPath(candidate) ? candidate : shortPath(candidate);
+		if (!asciiBase || !isAsciiPath(asciiBase) || seen.has(asciiBase)) continue;
+		seen.add(asciiBase);
+		let names: string[];
+		try {
+			names = readdirSync(asciiBase);
+		} catch {
+			continue;
+		}
+		for (const name of names) {
+			const match = MODEL_ALIAS_RE.exec(name);
+			if (!match) continue;
+			const owner = Number(match[1]);
+			if (!Number.isSafeInteger(owner) || owner <= 0) continue;
+			if (owner !== currentPid && isAlive(owner)) continue;
+			const aliasDir = join(asciiBase, name);
+			try {
+				if (!lstatSync(aliasDir).isSymbolicLink()) continue;
+			} catch {
+				continue;
+			}
+			removeDirectoryAlias(aliasDir, process.platform);
+		}
+	}
+}
+
 export async function reapOrphanEngine(): Promise<void> {
-	if (process.platform === "win32") await reapEngineRecords(stopWindowsEngine);
+	if (process.platform !== "win32") return;
+	await reapEngineRecords(stopWindowsEngine);
+	reapModelAliases();
 }
 
 let current: EngineRun | null = null;
 let holds = 0;
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
 let idleMs = ENGINE_IDLE_MS;
+let prepareModelPath: (modelPath: string) => PreparedModelPath = prepareWindowsModelPath;
 
 function clearIdle(): void {
 	if (idleTimer) clearTimeout(idleTimer);
@@ -399,7 +459,14 @@ export function enginePidForTests(): number | null {
 	return current?.child?.pid ?? null;
 }
 
+export function setPrepareModelPathForTests(
+	fn: ((modelPath: string) => PreparedModelPath) | null,
+): void {
+	prepareModelPath = fn ?? prepareWindowsModelPath;
+}
+
 export function resetEngineForTests(): void {
 	holds = 0;
 	idleMs = ENGINE_IDLE_MS;
+	prepareModelPath = prepareWindowsModelPath;
 }

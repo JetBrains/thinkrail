@@ -108,9 +108,11 @@ never quarantined. Where MDM or Defender blocks them anyway, the engine reports 
     `fs::absolute(...).string()` (system ANSI code page) before `gguf_init_from_file` decodes those bytes
     as UTF-8, so any non-ASCII segment in the absolute path fails to open. When `modelPath` contains
     non-ASCII characters on Windows, the engine first asks `GetShortPathNameW` for an ASCII 8.3 short
-    path and, if the volume does not provide one, creates a per-launch directory junction to the model's
-    directory under an ASCII base (`tmpdir()` / short `tmpdir()`, `ProgramData`, or `PUBLIC`) and removes
-    only that junction when the engine stops or exits.
+    path and, if the volume does not provide one, creates a per-launch directory junction
+    (`thinkrail-speech-<host pid>-<uuid>`) to the model's directory under an ASCII base (`tmpdir()` /
+    short `tmpdir()`, `ProgramData`, or `PUBLIC`). `shutdown()` removes only that junction synchronously
+    before awaiting child exit (so `void stopEngine()` right before `process.exit` still cleans it up),
+    and `child.exited` also removes it on unexpected exit.
   - It is ready once `GET /v1/models` answers with the key, within 120 s, which covers model load. An
     exit or timeout first becomes `engine: failed` / `SPEECH_ENGINE_FAILED`, with the last 500 bytes of
     stderr logged. The next dictation retries.
@@ -129,7 +131,9 @@ never quarantined. Where MDM or Defender blocks them anyway, the engine reports 
     `<dataDir>/speech/engines/<host pid>.pid`, and removes only that file on a normal stop.
   - The next `initSpeech` reaps every record whose host is gone, and leaves a live host's record alone.
     A desktop app and a CLI sharing the data dir therefore never kill, or forget, each other's engine.
-    The engine is checked by image name (`nemo-speech.exe`) through `tasklist`.
+    The engine is checked by image name (`nemo-speech.exe`) through `tasklist`. Alongside that sweep,
+    `reapOrphanEngine()` removes any stale `thinkrail-speech-<host pid>-<uuid>` model directory junctions
+    whose host pid is gone (leaving live hosts' aliases and non-symlink entries untouched).
   - One shared `engine.pid` was rejected: a second host's launch overwrote the first one's record, and
     either host's normal stop deleted it, so a later crash of the first left its engine running for good.
   - The record and reap logic is platform-neutral and unit-tested everywhere; only the call sites and
