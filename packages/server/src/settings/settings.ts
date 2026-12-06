@@ -6,10 +6,12 @@ import {
 	COMPOSER_GROWTH_LIMITS,
 	type ExtensionSettingValues,
 	FONT_WEIGHT_OFFSET,
+	INTERFACE_FONT_SCALE,
 	isCodeFontSize,
 	isComposerGrowthLimit,
 	isFontChoice,
 	isFontWeightOffset,
+	isInterfaceFontScale,
 	isJbcentralQuotaRefreshSeconds,
 	isKeybindingOverrides,
 	isLineWidth,
@@ -92,6 +94,7 @@ const ACCEPTED_UPDATE_KEYS = {
 	codeFont: true,
 	codeFontSize: true,
 	terminalFontSize: true,
+	interfaceFontScale: true,
 	codeLigatures: true,
 	fontWeightOffset: true,
 	keybindings: true,
@@ -299,6 +302,14 @@ export function updateConfig(partial: AppConfigUpdate): AppConfig {
 	) {
 		throw new Error(
 			`terminalFontSize must be a whole number from ${TERMINAL_FONT_SIZE.min} to ${TERMINAL_FONT_SIZE.max}, or null`,
+		);
+	}
+	if (
+		runtimeUpdate.interfaceFontScale !== undefined &&
+		!isInterfaceFontScale(runtimeUpdate.interfaceFontScale)
+	) {
+		throw new Error(
+			`interfaceFontScale must be a whole percent from ${INTERFACE_FONT_SCALE.min} to ${INTERFACE_FONT_SCALE.max}`,
 		);
 	}
 	if (

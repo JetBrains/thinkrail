@@ -56,7 +56,7 @@ interval (`1–3600`, default 30), because those values govern host process cade
   `null` for never; default `7`. Validated like every other known field; a hand-edited non-number falls
   back to the default rather than disabling settling.
 - `settledRemovalDays` — days settled before the client suggests removal: 1…365 or `null` (default, never).
-- **Owns:** cached current `AppConfig`; `getConfig()`; `updateConfig(partial)` (reject a non-object or unknown key → merge → validate known fields → persist → publish the merged `AppConfig` and successful applied `AppConfigUpdate`); the font settings' shape (`interfaceFont` / `codeFont` through `isFontChoice`, `codeFontSize`, `terminalFontSize`, `codeLigatures`, `fontWeightOffset`), each normalized back to its own default on load — which family a choice names, and whether it renders, is the client's; line-width and resource-free custom-preset validation/normalization; custom-preset safety caps; `setSettingsPublisher`; and `resetConfigCache` for tests.
+- **Owns:** cached current `AppConfig`; `getConfig()`; `updateConfig(partial)` (reject a non-object or unknown key → merge → validate known fields → persist → publish the merged `AppConfig` and successful applied `AppConfigUpdate`); the font settings' shape (`interfaceFont` / `codeFont` through `isFontChoice`, `codeFontSize`, `terminalFontSize`, `interfaceFontScale`, `codeLigatures`, `fontWeightOffset`), each normalized back to its own default on load — which family a choice names, and whether it renders, is the client's; line-width and resource-free custom-preset validation/normalization; custom-preset safety caps; `setSettingsPublisher`; and `resetConfigCache` for tests.
 - **Public surface (barrel):** `getConfig`, `updateConfig`, `setSubagentEnabled`, `noteRecentModel`, `markProjectsFolderNoticeShown`, `setSettingsPublisher`, `SettingsPublisher`, `resetConfigCache`, plus pure custom-preset normalization used by host startup after persistence load.
 - **Allowed deps:** `persistence` (`loadConfig`/`saveConfig`); `contracts` (`AppConfig`, `LayoutPreset`,
   `isTerminalWindowsShell`, `isKeybindingOverrides`); `shared` (`CodedError`).
@@ -77,6 +77,11 @@ interval (`1–3600`, default 30), because those values govern host process cade
   `null` is stored as `null` (it is a value, not a wire-only clear), and an absent or malformed stored value loads
   as `null`. `codeFontSize` keeps its meaning, so an older client, which never names the field, saves font
   changes without touching a stored terminal size.
+- `interfaceFontScale` (v146) is a whole percent in `INTERFACE_FONT_SCALE` (85–130, default 100)
+  scaling every interface text style; an update with any other value (non-integer, out of range or a
+  non-number) rejects the complete mutation, and an absent or malformed stored value loads as the
+  default. It is additive like the terminal size: an older client never names it and leaves a stored
+  scale alone.
 - `onboardingDismissed` defaults to `false` when absent or malformed on disk; a present non-boolean update is rejected like the other boolean fields. Only the web onboarding wizard reads it.
 - `subagentMaxConcurrent` (per-chat concurrent subagents) defaults to 4 when absent or malformed on disk; a wire update outside `isSubagentMaxConcurrent` (whole 1–16) rejects the complete mutation — never clamped. Like `subagentsEnabled`, settings owns only the global value.
 - `disabledExtensions` lists host-registry extension `name`s the user switched off; absent means `[]` (every

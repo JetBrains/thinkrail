@@ -20,6 +20,7 @@ const FAMILY_TOKEN: Record<FontRole, string> = {
 };
 const CODE_SIZE_TOKEN = "--tr-font-size-code";
 const TERMINAL_SIZE_TOKEN = "--tr-font-size-terminal";
+const UI_SCALE_TOKEN = "--tr-font-size-ui-scale";
 const CODE_ROW_TOKEN = "--tr-code-row-height";
 const WEIGHT_OFFSET_TOKEN = "--tr-font-weight-offset";
 const LIGATURES_TOKEN = "--tr-font-ligatures-code";
@@ -61,11 +62,20 @@ function denseCodeRowHeight(root: HTMLElement): number {
 	return Math.round(size * lineHeight);
 }
 
+function writeUiScale(root: HTMLElement, percent: number): void {
+	write(
+		root,
+		UI_SCALE_TOKEN,
+		percent === DEFAULT_FONT_PREFERENCE.interfaceFontScale ? null : String(percent / 100),
+	);
+}
+
 function revisionOf(root: HTMLElement): string {
 	const tokens = [
 		...FONT_ROLES.map((role) => FAMILY_TOKEN[role]),
 		CODE_SIZE_TOKEN,
 		TERMINAL_SIZE_TOKEN,
+		UI_SCALE_TOKEN,
 		WEIGHT_OFFSET_TOKEN,
 		LIGATURES_TOKEN,
 	].map((token) => root.style.getPropertyValue(token));
@@ -100,6 +110,7 @@ export function applyFontPreference(preference: FontPreference): void {
 		TERMINAL_SIZE_TOKEN,
 		preference.terminalFontSize === null ? null : `${preference.terminalFontSize}px`,
 	);
+	writeUiScale(root, preference.interfaceFontScale);
 	write(
 		root,
 		WEIGHT_OFFSET_TOKEN,

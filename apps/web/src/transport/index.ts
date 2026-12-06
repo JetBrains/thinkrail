@@ -41,6 +41,7 @@ export {
 	supportsExtensionSettings,
 	supportsFonts,
 	supportsHostUpdateRun,
+	supportsInterfaceFontScale,
 	supportsKeybindings,
 	supportsPiPackages,
 	supportsPlanReview,

@@ -35,6 +35,7 @@ import {
 	FONTS_PROTOCOL_VERSION,
 	HOST_UPDATE_RUN_PROTOCOL_VERSION,
 	INSTALLED_EXTENSIONS_PROTOCOL_VERSION,
+	INTERFACE_FONT_SCALE_PROTOCOL_VERSION,
 	KEYBINDINGS_PROTOCOL_VERSION,
 	LOCALES_PROTOCOL_VERSION,
 	PI_PACKAGES_PROTOCOL_VERSION,
@@ -103,6 +104,10 @@ export function supportsPiPackages(protocolVersion: number | null): boolean {
 
 export function supportsFonts(protocolVersion: number | null): boolean {
 	return protocolVersion !== null && protocolVersion >= FONTS_PROTOCOL_VERSION;
+}
+
+export function supportsInterfaceFontScale(protocolVersion: number | null): boolean {
+	return protocolVersion !== null && protocolVersion >= INTERFACE_FONT_SCALE_PROTOCOL_VERSION;
 }
 
 export function supportsSpeech(protocolVersion: number | null): boolean {

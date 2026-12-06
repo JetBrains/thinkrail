@@ -22,6 +22,7 @@ import {
 	resolveFamily,
 	resolveStyle,
 	styleClassName,
+	usesCodeSize,
 	validate,
 } from "../../scripts/typography";
 
@@ -542,6 +543,24 @@ describe("user-adjustable tokens", () => {
 		expect(ruleBody(".tr-code-terminal")).toContain("font-size: var(--tr-font-size-terminal);");
 	});
 
+	it("multiplies every interface size by the interface scale and leaves the code sizes alone", () => {
+		expect(rootDeclaration("--tr-font-size-ui-scale")).toBe("1");
+		const base = /@layer base \{\s*body \{([^}]*)\}/.exec(GENERATED)?.[1] ?? "";
+		expect(base).toContain(
+			"font-size: calc(var(--tr-font-size-s14) * var(--tr-font-size-ui-scale));",
+		);
+		for (const { id, group, name, prose, style } of allStyles(typography)) {
+			const selector = prose
+				? `.${proseRootClassName(typography, group)}${PROSE_SELECTORS[name]}`
+				: `.${styleClassName(typography, group, name)}`;
+			const body = ruleBody(selector);
+			if (usesCodeSize(style))
+				expect(body, `${id} follows the code size`).not.toContain("var(--tr-font-size-ui-scale)");
+			else
+				expect(body, `${id} follows the interface scale`).toContain("var(--tr-font-size-ui-scale)");
+		}
+	});
+
 	it("turns ligatures off by default on every code style, and touches no other style", () => {
 		expect(rootDeclaration("--tr-font-ligatures-code")).toBe("none");
 		for (const { id, group, name, prose } of allStyles(typography)) {
@@ -565,6 +584,9 @@ describe("user-adjustable tokens", () => {
 		);
 		expect(DEFAULT_CONFIG.fontWeightOffset).toBe(
 			Number(rootDeclaration("--tr-font-weight-offset")),
+		);
+		expect(DEFAULT_CONFIG.interfaceFontScale).toBe(
+			Number(rootDeclaration("--tr-font-size-ui-scale")) * 100,
 		);
 		expect<number>(CODE_FONT_SIZE.editorDelta).toBe(
 			(fontSizePx(typography, "code") as number) - (fontSizePx(typography, "codeDense") as number),

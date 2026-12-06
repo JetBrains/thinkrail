@@ -268,6 +268,7 @@ typography value; the font picker's preview rows are the one [permitted exceptio
 | `--tr-font-family-code` | `var(--tr-font-family-code-default)` (`userSelectable`) | every code style, Monaco, xterm, Pierre, mermaid, preflight |
 | `--tr-font-size-code` | `var(--tr-font-size-s13)` (`codeSize`) | fenced code in both prose systems (`code.block`, `code.document`), and through `--tr-font-size-terminal` the terminal |
 | `--tr-font-size-terminal` | `var(--tr-font-size-code)` (follows `codeSize`) | `code.terminal`: xterm, chat bash output and background command logs; written only for the user's own terminal size |
+| `--tr-font-size-ui-scale` | `1` (`INTERFACE_FONT_SCALE.default` = 100%) | every style **not** sized by the code setting: the interface and brand styles, the `<body>` base, both prose systems, inline code and the OTP input |
 | `--tr-font-weight-offset` | `0` | every weight primitive but `fontWeightOffset.exclude` (`brand`): `calc(<base> + offset)` |
 | `--tr-font-ligatures-code` | `none` (`fontFamilies.code.ligatures`) | `font-variant-ligatures` of every style on the code family; Pierre via `.pierre-code-surface` |
 | `--tr-code-row-height` | `14px` (`codeRow`, pre-rounded) | Pierre's rows and virtualizer; the runtime rewrites it, rounded in JS, with the code size |
@@ -281,20 +282,32 @@ A style names the code sizes as `"fontSize": "code"` / `"codeDense"` / `"termina
 and `<family>Default`, and keeps the dense size below the code size. A JS reader gets the dense token
 unresolved (`calc(13px - 2px)`), so it resolves it through an element's computed `font-size`.
 
+The generator applies the interface scale by **what a style is sized by**, not by a list of style ids:
+a style whose `fontSize` names one of the three code sizes is emitted as `var(…)`, every other style as
+`calc(var(…) * var(--tr-font-size-ui-scale))`. Inline code is therefore scaled on purpose — it stays
+proportionate to the surrounding text — while code blocks, documents, the editor, diffs and the terminal
+remain on the code size. The scale is unitless; the runtime writes the user's percent divided by 100, so
+the default writes nothing and `calc()` at `1` resolves to the same pixel value as before.
+
 - **Code size split.** Blocks and the terminal take the code size; Monaco and Pierre stay 2px smaller;
   the terminal can also take a size of its own (`terminalFontSize`), and `code.terminal` equals
   `code.block` but for that size, so at the defaults chat terminal output stays the 13px it was as
   `code.text`;
-  inline code — `code.text` (13px) in prose and UI, `code.textSmall` (11px) — keeps its fixed size, so it
-  stays in proportion with the text around it.
+  inline code — `code.text` (13px) in prose and UI, `code.textSmall` (11px) — scales with the interface
+  (see below), so it stays in proportion with the text around it.
+- **Interface scale.** `interfaceFontScale` (a whole percent from 85 to 130, default 100) multiplies every style
+  the code setting does not size — menus, chat, documents, headings, badges and the brand hero alike, so
+  the type scale keeps its proportions. It is text-only: spacing, icons and fixed row heights stay put,
+  which is why the page zoom (`Mod+=` / `Mod+-` / `Mod+0`) remains the whole-interface control.
 - **Ligatures default off** for every code surface (chat and document code blocks used to draw
   JetBrains Mono's); the setting turns them on. xterm never draws them.
-- **Brand is fixed.** The `brand` family is not selectable and spells its interface fallback faces
-  literally, and its weight is excluded from the offset, so no user setting reaches the wordmark or hero.
-- **Host defaults mirror the JSON.** `DEFAULT_CONFIG`'s `codeFontSize`, `codeLigatures` and
-  `fontWeightOffset`, and the contracts' `CODE_FONT_SIZE.editorDelta`, equal these defaults, and its
-  `terminalFontSize` is `null`, the generated follow-the-code-size default (the runtime writes nothing at a
-  default); `typography.test.ts` pins them.
+- **Brand is fixed as a face and a weight.** The `brand` family is not selectable and spells its
+  interface fallback faces literally, and its weight is excluded from the offset; only the interface
+  scale reaches the hero.
+- **Host defaults mirror the JSON.** `DEFAULT_CONFIG`'s `codeFontSize`, `codeLigatures`,
+  `interfaceFontScale` and `fontWeightOffset`, and the contracts' `CODE_FONT_SIZE.editorDelta`, equal
+  these defaults, and its `terminalFontSize` is `null`, the generated follow-the-code-size default (the
+  runtime writes nothing at a default); `typography.test.ts` pins them.
 
 ## Mono policy
 

@@ -3,6 +3,8 @@ import {
 	FONT_WEIGHT_OFFSET,
 	type FontChoice,
 	type FontRole,
+	INTERFACE_FONT_SCALE,
+	INTERFACE_FONT_SCALE_PROTOCOL_VERSION,
 	TERMINAL_FONT_SIZE,
 	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
@@ -390,6 +392,37 @@ function WeightRow({
 	);
 }
 
+export function InterfaceSizeRow() {
+	const t = useT();
+	const supported = useAppStore(
+		(state) =>
+			state.protocolVersion !== null &&
+			state.protocolVersion >= INTERFACE_FONT_SCALE_PROTOCOL_VERSION,
+	);
+	const scale = useAppStore((state) => state.interfaceFontScale);
+	const reset = useConfigReset("interfaceFontScale", "settings.appearance.fonts.changeFailed");
+	const failure = t("settings.appearance.fonts.changeFailed");
+	if (!supported) return null;
+	return (
+		<SettingsRow
+			{...settingProps(t, SETTING.interfaceSize)}
+			testId="font-interface-size"
+			control={
+				<SettingsNumberField
+					label={t("settings.appearance.fonts.interfaceSizeInput")}
+					value={scale}
+					min={INTERFACE_FONT_SCALE.min}
+					max={INTERFACE_FONT_SCALE.max}
+					unit={t("settings.appearance.fonts.percentUnit")}
+					testId="font-interface-size-input"
+					onCommit={(percent) => saveSettings({ interfaceFontScale: percent }, failure)}
+				/>
+			}
+			reset={reset}
+		/>
+	);
+}
+
 export function InterfaceFontsGroup() {
 	const t = useT();
 	const catalog = useFontCatalog();
@@ -427,6 +460,7 @@ export function InterfaceFontsGroup() {
 			testId="font-interface-group"
 		>
 			<FontRow catalog={catalog} font={font} />
+			<InterfaceSizeRow />
 			<WeightRow
 				value={fontWeightOffset}
 				hints={weightHints}

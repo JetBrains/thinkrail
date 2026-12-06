@@ -1314,6 +1314,7 @@ test("font settings default to the bundled faces, round-trip, and normalize a ma
 		interfaceFont: { family: null, fallbacks: [] },
 		codeFont: { family: null, fallbacks: [] },
 		codeFontSize: 13,
+		interfaceFontScale: 100,
 		codeLigatures: false,
 		fontWeightOffset: 0,
 	});
@@ -1322,6 +1323,7 @@ test("font settings default to the bundled faces, round-trip, and normalize a ma
 		interfaceFont: { family: { builtin: "code" }, fallbacks: [] },
 		codeFont,
 		codeFontSize: 15,
+		interfaceFontScale: 103,
 		codeLigatures: true,
 		fontWeightOffset: 40,
 	});
@@ -1331,6 +1333,7 @@ test("font settings default to the bundled faces, round-trip, and normalize a ma
 		interfaceFont: { family: { builtin: "code" }, fallbacks: [] },
 		codeFont,
 		codeFontSize: 15,
+		interfaceFontScale: 103,
 		codeLigatures: true,
 		fontWeightOffset: 40,
 	});
@@ -1341,6 +1344,7 @@ test("font settings default to the bundled faces, round-trip, and normalize a ma
 			interfaceFont: { family: "Inter" },
 			codeFont: { family: { name: "Fira Code" }, fallbacks: "Meslo" },
 			codeFontSize: 40,
+			interfaceFontScale: 84,
 			codeLigatures: "yes",
 			fontWeightOffset: 15,
 		}),
@@ -1350,6 +1354,7 @@ test("font settings default to the bundled faces, round-trip, and normalize a ma
 		interfaceFont: DEFAULT_CONFIG.interfaceFont,
 		codeFont: DEFAULT_CONFIG.codeFont,
 		codeFontSize: DEFAULT_CONFIG.codeFontSize,
+		interfaceFontScale: DEFAULT_CONFIG.interfaceFontScale,
 		codeLigatures: DEFAULT_CONFIG.codeLigatures,
 		fontWeightOffset: DEFAULT_CONFIG.fontWeightOffset,
 	});
@@ -1370,6 +1375,10 @@ test("invalid font updates are rejected before persistence or broadcast", () => 
 		[{ terminalFontSize: 25 }, "terminalFontSize must be a whole number from 10 to 24, or null"],
 		[{ terminalFontSize: 13.5 }, "terminalFontSize must be a whole number from 10 to 24, or null"],
 		[{ terminalFontSize: "18" }, "terminalFontSize must be a whole number from 10 to 24, or null"],
+		[{ interfaceFontScale: 84 }, "interfaceFontScale must be a whole percent from 85 to 130"],
+		[{ interfaceFontScale: 135 }, "interfaceFontScale must be a whole percent from 85 to 130"],
+		[{ interfaceFontScale: 110.5 }, "interfaceFontScale must be a whole percent from 85 to 130"],
+		[{ interfaceFontScale: "110" }, "interfaceFontScale must be a whole percent from 85 to 130"],
 		[{ fontWeightOffset: 25 }, "fontWeightOffset must be a multiple of 10 from -70 to 130"],
 		[{ codeLigatures: "on" }, "codeLigatures must be a boolean"],
 	] as const) {

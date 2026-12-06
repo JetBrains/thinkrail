@@ -1322,6 +1322,7 @@ interface AppState {
 	codeFont: FontChoice;
 	codeFontSize: number;
 	terminalFontSize: number | null;
+	interfaceFontScale: number;
 	codeLigatures: boolean;
 	fontWeightOffset: number;
 	userFonts: UserFontsSnapshot | null;
@@ -2824,6 +2825,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	codeFont: DEFAULT_CONFIG.codeFont,
 	codeFontSize: DEFAULT_CONFIG.codeFontSize,
 	terminalFontSize: DEFAULT_CONFIG.terminalFontSize,
+	interfaceFontScale: DEFAULT_CONFIG.interfaceFontScale,
 	codeLigatures: DEFAULT_CONFIG.codeLigatures,
 	fontWeightOffset: DEFAULT_CONFIG.fontWeightOffset,
 	userFonts: null,

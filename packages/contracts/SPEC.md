@@ -691,7 +691,8 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   fileLineWidthBounded, voiceInputEnabled, customLayoutPresets, worktreeDirectory?, defaultModel?, defaultEffort?, reviewModel?, reviewEffort?,
   favoriteModels, recentModels, reviewAutoFix, reviewAutoFixRounds, agentReviewEnabled, subagentsEnabled, subagentMaxConcurrent,
   jbcentralQuotaEnabled, jbcentralQuotaRefreshSeconds, disabledExtensions, extensionSettings, otherAgentSkills,
-  onboardingDismissed, interfaceFont, codeFont, codeFontSize, terminalFontSize, codeLigatures, fontWeightOffset,
+  onboardingDismissed, interfaceFont, codeFont, codeFontSize, terminalFontSize, interfaceFontScale,
+  codeLigatures, fontWeightOffset,
   keybindings, pullRequestFilters }` — an extensible
   bag; the five font fields join at v102 and normalize together through `normalizeFontSettings` (host load, web
   store, fonts runtime). `codeFontSize` keeps its v102 meaning (code blocks and the terminal; the editor and diffs
@@ -700,7 +701,11 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   `isTerminalFontSize`); `normalizeFontSettings` reads anything else, or its absence, as `null`. It is purely
   additive, so nothing migrates: an older client never sends it and its saves leave a stored value alone, an older
   host keeps it as an unknown config key, and a client of an older host hides the row, since that host rejects the
-  unknown key. The line-width fields join the wire at protocol v61, `terminalWindowsShell` at v62, and
+  unknown key. **`interfaceFontScale`** (**`INTERFACE_FONT_SCALE_PROTOCOL_VERSION`** = v146) is a whole percent in
+  `INTERFACE_FONT_SCALE` (85–130, default 100) that scales every interface text style while the code
+  surfaces keep their size; `isInterfaceFontScale` rejects anything else and `normalizeFontSettings` reads a
+  malformed value, or its absence, as the default. It is additive in the same way: an older client's saves leave a
+  stored value alone, and a client of an older host hides the row. The line-width fields join the wire at protocol v61, `terminalWindowsShell` at v62, and
   `voiceInputEnabled` (default `true`) with voice input at v107, and `questionPanelHeight`
   (**`QUESTION_PANEL_PROTOCOL_VERSION`** = v114; whole percents `QUESTION_PANEL_HEIGHT_PERCENT` 40–100,
   default 70 since 2026-11-17, `isQuestionPanelHeight`) caps the chat's interaction dock; a client of an older host hides

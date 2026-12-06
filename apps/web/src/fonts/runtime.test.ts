@@ -54,6 +54,21 @@ test("a terminal size of its own is written as a token, and null removes it to f
 	expect(root.dataset.fonts).toBe(followsCode);
 });
 
+test("the interface scale is written as a factor, removed at the default, and moves the revision", () => {
+	applyFontPreference(DEFAULT_FONT_PREFERENCE);
+	const base = root.dataset.fonts;
+	expect(DEFAULT_FONT_PREFERENCE.interfaceFontScale).toBe(100);
+	expect(tokens.has("--tr-font-size-ui-scale")).toBe(false);
+
+	applyFontPreference({ ...DEFAULT_FONT_PREFERENCE, interfaceFontScale: 110 });
+	expect(tokens.get("--tr-font-size-ui-scale")).toBe("1.1");
+	expect(root.dataset.fonts).not.toBe(base);
+
+	applyFontPreference(DEFAULT_FONT_PREFERENCE);
+	expect(tokens.has("--tr-font-size-ui-scale")).toBe(false);
+	expect(root.dataset.fonts).toBe(base);
+});
+
 test("a code size change leaves a terminal that follows it without a token of its own", () => {
 	applyFontPreference({ ...DEFAULT_FONT_PREFERENCE, codeFontSize: 16 });
 	expect(tokens.get("--tr-font-size-code")).toBe("16px");

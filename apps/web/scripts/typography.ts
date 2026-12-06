@@ -499,8 +499,9 @@ const HEADER = (version: string) => `/*
  * Contains every typography value the UI is allowed to use: primitive custom properties, the \`<body>\`
  * base, one class per semantic text style, and one prose system per markdown surface.
  *
- * The user-adjustable tokens (the selectable families, code and terminal sizes, weight offset, code
- * ligatures) hold their DEFAULTS here; only the web \`fonts\` module overrides them, on \`:root\`.
+ * The user-adjustable tokens (the selectable families, code and terminal sizes, the interface scale,
+ * weight offset, code ligatures) hold their DEFAULTS here; only the web \`fonts\` module overrides
+ * them, on \`:root\`. The interface scale multiplies every style the code setting does not size.
  *
  * Two cascade layers, both deliberate. The \`<body>\` base sits in \`@layer base\` (after Tailwind's
  * preflight, so it wins there) which means ANY semantic class outranks it. The classes sit in
@@ -510,10 +511,26 @@ const HEADER = (version: string) => `/*
  * layer and silently win instead.
  */\n`;
 
+const UI_SCALE = "ui-scale";
+
+/** A style sized by the code setting instead of the interface scale. */
+export function usesCodeSize(style: Style): boolean {
+	return (
+		style.fontSize === CODE_SIZE ||
+		style.fontSize === CODE_SIZE_DENSE ||
+		style.fontSize === TERMINAL_SIZE
+	);
+}
+
 function declarations(t: Typography, style: Style, indent = "\t"): string {
+	const size = cssVarName(t, "font-size", style.fontSize);
 	const lines = [
 		`font-family: var(${cssVarName(t, "font-family", style.fontFamily)});`,
-		`font-size: var(${cssVarName(t, "font-size", style.fontSize)});`,
+		`font-size: ${
+			usesCodeSize(style)
+				? `var(${size})`
+				: `calc(var(${size}) * var(${cssVarName(t, "font-size", UI_SCALE)}))`
+		};`,
 		`font-weight: var(${cssVarName(t, "font-weight", style.fontWeight)});`,
 		`line-height: var(${cssVarName(t, "line-height", style.lineHeight)});`,
 		`letter-spacing: var(${cssVarName(t, "letter-spacing", style.letterSpacing)});`,
@@ -584,6 +601,10 @@ export function renderCss(t: Typography): string {
 		`\t${cssVarName(t, "font-size", CODE_SIZE_DENSE)}: calc(var(${code}) - ${codeDenseDelta(t)}px);`,
 	);
 	out.push(`\t${cssVarName(t, "font-size", TERMINAL_SIZE)}: var(${code});`);
+	out.push(
+		"\n\t/* Interface scale — every style not sized by the code setting multiplies its size by this */",
+	);
+	out.push(`\t${cssVarName(t, "font-size", UI_SCALE)}: 1;`);
 	out.push("\n\t/* Line heights (unitless) */");
 	for (const [id, v] of Object.entries(t.lineHeights))
 		out.push(`\t${cssVarName(t, "line-height", id)}: ${v};`);

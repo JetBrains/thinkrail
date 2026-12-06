@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
 	FONTS_PROTOCOL_VERSION,
+	INTERFACE_FONT_SCALE_PROTOCOL_VERSION,
 	MCP_USER_SERVERS_PROTOCOL_VERSION,
 	PROTOCOL_VERSION,
 	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
@@ -119,6 +120,13 @@ describe("availableSettings", () => {
 		const older = ids({ ...LATEST, protocolVersion: TERMINAL_FONT_SIZE_PROTOCOL_VERSION - 1 });
 		expect(older).toContain("code-size");
 		expect(older).not.toContain("terminal-font-size");
+	});
+
+	test("the interface text size is offered only at the protocol version that stores the scale", () => {
+		expect(ids(LATEST)).toEqual(expect.arrayContaining(["interface-font", "interface-font-size"]));
+		const older = ids({ ...LATEST, protocolVersion: INTERFACE_FONT_SCALE_PROTOCOL_VERSION - 1 });
+		expect(older).toContain("interface-font");
+		expect(older).not.toContain("interface-font-size");
 	});
 
 	test("entries about a workspace's own things need one open", () => {

@@ -7,6 +7,7 @@ import {
 	EXTENSION_SETTINGS_PROTOCOL_VERSION,
 	FONTS_PROTOCOL_VERSION,
 	type HostPlatform,
+	INTERFACE_FONT_SCALE_PROTOCOL_VERSION,
 	isCustomEndpointId,
 	JBCENTRAL_QUOTA_PROTOCOL_VERSION,
 	KEYBINDINGS_PROTOCOL_VERSION,
@@ -374,6 +375,14 @@ export const SETTING = {
 		description: "settings.appearance.fonts.weightDescription",
 		keywords: ["bold", "font"],
 		requiresProtocolVersion: FONTS_PROTOCOL_VERSION,
+	},
+	interfaceSize: {
+		id: "interface-font-size",
+		section: SettingsSection.Text,
+		label: "settings.catalog.interfaceSize.label",
+		description: "settings.appearance.fonts.interfaceSizeDescription",
+		keywords: ["font size", "scale", "interface", "accessibility"],
+		requiresProtocolVersion: INTERFACE_FONT_SCALE_PROTOCOL_VERSION,
 	},
 	codeFont: {
 		id: "code-font",

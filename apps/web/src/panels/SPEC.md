@@ -1316,7 +1316,9 @@ a project picker, the prompt hero, and the reused
   catalog and issues through `onThemesChange`, so a dropped file appears in the lists without reopening.
   **`TextFontsSettings`** (**Text & fonts**) composes, from `FONTS_PROTOCOL_VERSION`
   ([[submodule-web-fonts]] applies what they save), an **Interface** group (`InterfaceFontsGroup`: the
-  Interface font picker; **Text weight**, a cheap `SettingsSlider` −70…+130 in steps of 10 that shifts code
+  Interface font picker; **Interface text size** (`InterfaceSizeRow`, from
+  `INTERFACE_FONT_SCALE_PROTOCOL_VERSION`), an 85–130 `SettingsNumberField` in percent, saved on
+  Enter or blur; **Text weight**, a cheap `SettingsSlider` −70…+130 in steps of 10 that shifts code
   weights too, previewed through the fonts runtime while it moves and saved once on release — when a chosen
   named family does not change between the range's ends on this device, a static face with only regular
   and bold, an info notice under it says so and points at variable fonts, and one that changes only one way

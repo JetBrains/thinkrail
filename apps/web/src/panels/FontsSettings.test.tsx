@@ -2,6 +2,7 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import {
 	type AppConfigUpdate,
 	DEFAULT_CONFIG,
+	INTERFACE_FONT_SCALE_PROTOCOL_VERSION,
 	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
 import { act, type ComponentProps, isValidElement, type ReactNode } from "react";
@@ -10,7 +11,7 @@ import type { SettingsNumberField, SettingsRow } from "@/settingsKit";
 import { useAppStore } from "@/store";
 import * as transport from "@/transport";
 import { findProps, headlessReact } from "../settingsKit/settingsFakeDom.test";
-import { FontPreview, TerminalSizeRow } from "./FontsSettings";
+import { FontPreview, InterfaceSizeRow, TerminalSizeRow } from "./FontsSettings";
 
 type RowProps = ComponentProps<typeof SettingsRow>;
 type FieldProps = ComponentProps<typeof SettingsNumberField>;
@@ -65,6 +66,35 @@ function captureSaves(): AppConfigUpdate[] {
 test("the terminal size row is hidden from a host that does not store it", () => {
 	expect(renderRow({ protocolVersion: TERMINAL_FONT_SIZE_PROTOCOL_VERSION - 1 })).toBe("");
 	expect(renderRow({ protocolVersion: null })).toBe("");
+});
+
+const renderInterfaceSizeRow = (patch: Partial<typeof serverState>) => {
+	Object.assign(serverState, patch);
+	return renderToStaticMarkup(<InterfaceSizeRow />);
+};
+
+test("the interface size row is hidden from a host that does not store the scale", () => {
+	expect(
+		renderInterfaceSizeRow({ protocolVersion: INTERFACE_FONT_SCALE_PROTOCOL_VERSION - 1 }),
+	).toBe("");
+	expect(renderInterfaceSizeRow({ protocolVersion: null })).toBe("");
+});
+
+test("the interface size row takes a whole percent and resets only when changed", () => {
+	const html = renderInterfaceSizeRow({
+		protocolVersion: INTERFACE_FONT_SCALE_PROTOCOL_VERSION,
+		interfaceFontScale: 110,
+	});
+	const input = tag(html, "font-interface-size-input");
+	expect(input).toContain('value="110"');
+	expect(input).toContain('inputMode="numeric"');
+	expect(input).toContain('aria-label="Interface text size in percent"');
+	expect(html).toContain(">%<");
+	expect(tag(html, "settings-reset-interface-font-size")).toContain("data-setting-reset");
+
+	const atDefault = renderInterfaceSizeRow({ interfaceFontScale: 100 });
+	expect(tag(atDefault, "font-interface-size-input")).toContain('value="100"');
+	expect(atDefault).not.toContain('data-testid="settings-reset-interface-font-size"');
 });
 
 test("an empty terminal size shows the code size it follows and offers no reset", () => {

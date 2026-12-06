@@ -1468,6 +1468,8 @@ export const FONT_FALLBACKS_MAX = 8;
 /** `editorDelta`: the editor and diffs render this many px below the code size. */
 export const CODE_FONT_SIZE = { min: 10, max: 24, default: 13, editorDelta: 2 } as const;
 export const TERMINAL_FONT_SIZE = { min: 10, max: 24 } as const;
+/** Whole percent of the interface type scale; the code surfaces keep their own size. */
+export const INTERFACE_FONT_SCALE = { min: 85, max: 130, default: 100 } as const;
 export const FONT_WEIGHT_OFFSET = { min: -70, max: 130, step: 10, default: 0 } as const;
 
 const FONT_NAME_DELIMITERS = /["\\;{}]/;
@@ -1534,6 +1536,15 @@ export function isTerminalFontSize(value: unknown): value is number {
 		Number.isInteger(value) &&
 		value >= TERMINAL_FONT_SIZE.min &&
 		value <= TERMINAL_FONT_SIZE.max
+	);
+}
+
+export function isInterfaceFontScale(value: unknown): value is number {
+	return (
+		typeof value === "number" &&
+		Number.isInteger(value) &&
+		value >= INTERFACE_FONT_SCALE.min &&
+		value <= INTERFACE_FONT_SCALE.max
 	);
 }
 
@@ -1716,6 +1727,8 @@ export interface AppConfig extends ThemePreference {
 	codeFontSize: number;
 	/** v143: the terminal's own size in px; `null` follows `codeFontSize`. */
 	terminalFontSize: number | null;
+	/** v146: scales every interface text style in percent; the code surfaces keep their own size. */
+	interfaceFontScale: number;
 	/** Ligatures in the editor, diffs and code in chat and documents; the terminal never draws them. */
 	codeLigatures: boolean;
 	/** Shifts every text weight but the brand face's together. */
@@ -2235,6 +2248,7 @@ export const DEFAULT_CONFIG: AppConfig = {
 	codeFont: { family: null, fallbacks: [] },
 	codeFontSize: CODE_FONT_SIZE.default,
 	terminalFontSize: null,
+	interfaceFontScale: INTERFACE_FONT_SCALE.default,
 	codeLigatures: false,
 	fontWeightOffset: FONT_WEIGHT_OFFSET.default,
 	keybindings: {},
@@ -2247,6 +2261,7 @@ export type FontSettings = Pick<
 	| "codeFont"
 	| "codeFontSize"
 	| "terminalFontSize"
+	| "interfaceFontScale"
 	| "codeLigatures"
 	| "fontWeightOffset"
 >;
@@ -2258,6 +2273,7 @@ export function normalizeFontSettings(value: unknown): FontSettings {
 	const codeFont = Reflect.get(record, "codeFont");
 	const codeFontSize = Reflect.get(record, "codeFontSize");
 	const terminalFontSize = Reflect.get(record, "terminalFontSize");
+	const interfaceFontScale = Reflect.get(record, "interfaceFontScale");
 	const codeLigatures = Reflect.get(record, "codeLigatures");
 	const fontWeightOffset = Reflect.get(record, "fontWeightOffset");
 	return {
@@ -2267,6 +2283,9 @@ export function normalizeFontSettings(value: unknown): FontSettings {
 		terminalFontSize: isTerminalFontSize(terminalFontSize)
 			? terminalFontSize
 			: DEFAULT_CONFIG.terminalFontSize,
+		interfaceFontScale: isInterfaceFontScale(interfaceFontScale)
+			? interfaceFontScale
+			: DEFAULT_CONFIG.interfaceFontScale,
 		codeLigatures:
 			typeof codeLigatures === "boolean" ? codeLigatures : DEFAULT_CONFIG.codeLigatures,
 		fontWeightOffset: isFontWeightOffset(fontWeightOffset)

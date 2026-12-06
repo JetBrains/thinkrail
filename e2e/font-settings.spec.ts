@@ -32,6 +32,7 @@ const FONT_TOKENS = [
 	"--tr-font-family-code",
 	"--tr-font-size-code",
 	"--tr-font-size-terminal",
+	"--tr-font-size-ui-scale",
 	"--tr-font-weight-offset",
 	"--tr-font-ligatures-code",
 ];
@@ -118,6 +119,27 @@ test("font settings write the typography tokens, reach every window, and survive
 	await expect.poll(() => rootToken(page, "--tr-font-weight-offset")).toBe("20");
 	await expect.poll(() => rootToken(other, "--tr-font-weight-offset")).toBe("20");
 
+	const interfaceSize = dialog.getByTestId("font-interface-size-input");
+	await interfaceSize.fill("140");
+	await expect(interfaceSize).toHaveAttribute("aria-invalid", "true");
+	await expect(dialog.getByText("Use 85–130")).toBeVisible();
+	await interfaceSize.fill("110");
+	await interfaceSize.press("Enter");
+	await expect(interfaceSize).toHaveValue("110");
+	await expect.poll(() => rootToken(page, "--tr-font-size-ui-scale")).toBe("1.1");
+	await expect.poll(() => rootToken(other, "--tr-font-size-ui-scale")).toBe("1.1");
+	await expect
+		.poll(() =>
+			preview
+				.locator(".tr-prose-chat p")
+				.first()
+				.evaluate(
+					(element) => Math.round(Number.parseFloat(getComputedStyle(element).fontSize) * 10) / 10,
+				),
+		)
+		.toBe(15.4);
+	await expect(preview.locator("pre").first()).toHaveCSS("font-size", "15px");
+
 	await dialog.getByTestId("font-interface-trigger").click();
 	await expect(
 		page.getByRole("combobox", { name: "Search, or type any font name", exact: true }),
@@ -154,7 +176,7 @@ test("font settings write the typography tokens, reach every window, and survive
 	const resets = reopened
 		.getByTestId("settings-text")
 		.getByRole("button", { name: /^Reset .+ to default$/ });
-	await expect(resets).toHaveCount(5);
+	await expect(resets).toHaveCount(6);
 	while ((await resets.count()) > 0) {
 		const before = await resets.count();
 		await resets.first().click();

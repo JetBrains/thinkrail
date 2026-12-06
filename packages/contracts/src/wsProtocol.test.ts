@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
 	DEFAULT_CONFIG,
 	DEFAULT_PROJECTS_FOLDER,
+	INTERFACE_FONT_SCALE,
 	isProjectsFolder,
 	isSettledRemovalDays,
 	isSettleIdleDays,
@@ -55,6 +56,7 @@ import {
 	HOST_ENVIRONMENT_PROTOCOL_VERSION,
 	HOST_UPDATE_RUN_PROTOCOL_VERSION,
 	INSTALLED_EXTENSIONS_PROTOCOL_VERSION,
+	INTERFACE_FONT_SCALE_PROTOCOL_VERSION,
 	isBackgroundCommandCompletionMessage,
 	isCacheWarmingMode,
 	isCustomEndpointId,
@@ -391,6 +393,12 @@ test("the terminal's own font size is pinned to v143", () => {
 	expect(DEFAULT_CONFIG.terminalFontSize).toBeNull();
 });
 
+test("the interface font scale is pinned to v146", () => {
+	expect(INTERFACE_FONT_SCALE_PROTOCOL_VERSION).toBe(146);
+	expect(PROTOCOL_VERSION).toBe(146);
+	expect(DEFAULT_CONFIG.interfaceFontScale).toBe(INTERFACE_FONT_SCALE.default);
+});
+
 test("background workspace creation is pinned to v104", () => {
 	expect(WORKSPACE_CREATION_PROTOCOL_VERSION).toBe(104);
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(WORKSPACE_CREATION_PROTOCOL_VERSION);
@@ -502,7 +510,7 @@ test("the repeat hint is pinned to v141", () => {
 });
 
 test("the worktree directory setting is pinned to v145", () => {
-	expect(PROTOCOL_VERSION).toBe(145);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(145);
 	expect(WORKTREE_DIRECTORY_PROTOCOL_VERSION).toBe(145);
 	expect(DEFAULT_CONFIG.worktreeDirectory).toBeUndefined();
 	for (const absolute of [

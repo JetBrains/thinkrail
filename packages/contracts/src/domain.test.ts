@@ -11,12 +11,14 @@ import {
 	firstPromptOfTexts,
 	hasControlCharacter,
 	IMAGE_MAX_BASE64_BYTES,
+	INTERFACE_FONT_SCALE,
 	interruptedResource,
 	isCodeFontSize,
 	isDelegationRunDetails,
 	isFontChoice,
 	isFontFamilyRef,
 	isFontWeightOffset,
+	isInterfaceFontScale,
 	isJbcentralConnected,
 	isJbcentralQuotaRefreshSeconds,
 	isLiveResource,
@@ -592,6 +594,7 @@ describe("font settings", () => {
 			codeFont: { family: { name: "Fira Code" }, fallbacks: [{ name: "MesloLGS NF" }] },
 			codeFontSize: 15,
 			terminalFontSize: 18,
+			interfaceFontScale: 110,
 			codeLigatures: true,
 			fontWeightOffset: -30,
 		};
@@ -602,6 +605,7 @@ describe("font settings", () => {
 				codeFont: settings.codeFont,
 				codeFontSize: 99,
 				terminalFontSize: 99,
+				interfaceFontScale: 84,
 				codeLigatures: "yes",
 				fontWeightOffset: 15,
 			}),
@@ -619,6 +623,16 @@ describe("font settings", () => {
 		expect(isFontWeightOffset(130)).toBe(true);
 		expect(isFontWeightOffset(15)).toBe(false);
 		expect(isFontWeightOffset(140)).toBe(false);
+	});
+
+	test("the interface scale is a whole percent inside the range", () => {
+		expect(isInterfaceFontScale(INTERFACE_FONT_SCALE.default)).toBe(true);
+		expect(isInterfaceFontScale(INTERFACE_FONT_SCALE.min)).toBe(true);
+		expect(isInterfaceFontScale(INTERFACE_FONT_SCALE.max)).toBe(true);
+		expect(isInterfaceFontScale(INTERFACE_FONT_SCALE.min - 1)).toBe(false);
+		expect(isInterfaceFontScale(INTERFACE_FONT_SCALE.max + 1)).toBe(false);
+		expect(isInterfaceFontScale(103)).toBe(true);
+		expect(isInterfaceFontScale(110.5)).toBe(false);
 	});
 
 	test("the terminal size is a bounded integer or null, and anything else follows the code size", () => {

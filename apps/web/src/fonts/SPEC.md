@@ -12,20 +12,23 @@ tags: [ui, typography]
 ## Responsibility
 
 Turns the host's font settings (`interfaceFont`, `codeFont`, `codeFontSize`, `terminalFontSize`,
-`codeLigatures`, `fontWeightOffset` — [[module-contracts]]) and the host's custom font files into the
-user-adjustable typography tokens on `:root`, and tells code surfaces when the result changed. It is the
-only writer of those tokens; the defaults themselves stay in `typography.json` ([[web-typography]]).
+`interfaceFontScale`, `codeLigatures`, `fontWeightOffset` — [[module-contracts]]) and the host's custom
+font files into the user-adjustable typography tokens on `:root`, and tells code surfaces when the result
+changed. It is the only writer of those tokens; the defaults themselves stay in `typography.json`
+([[web-typography]]).
 
 ## Boundary
 
 - **Owns:** composing a role's stack from its choice; writing exactly the user tokens
   (`--tr-font-family-{interface,code}`, `--tr-font-size-code`, `--tr-font-size-terminal`,
-  `--tr-code-row-height`, `--tr-font-weight-offset`, `--tr-font-ligatures-code`) on
-  `document.documentElement`; the custom `FontFace` registry; per-device probes (renders here?
-  monospaced?); the versioned first-paint hint; the weight preview used while the Settings slider drags.
+  `--tr-font-size-ui-scale`, `--tr-code-row-height`, `--tr-font-weight-offset`,
+  `--tr-font-ligatures-code`) on `document.documentElement`; the custom `FontFace` registry; per-device
+  probes (renders here? monospaced?); the versioned first-paint hint; the weight preview used while the
+  Settings slider drags.
 - **Public surface:** `index.ts` only — `initializeFonts`, `applyFontPreference`,
-  `previewFontWeightOffset`, `installUserFonts`, `subscribeFontFaces` / `fontFacesRevision`,
-  `bundledFaces`, `probeFont`, `weightResponse`, `textWeightRange`, `sharesHostFonts`, `writeFontsHint`,
+  `previewFontWeightOffset`, `installUserFonts`, `subscribeFontFaces` /
+  `fontFacesRevision`, `bundledFaces`, `probeFont`, `weightResponse`, `textWeightRange`, `sharesHostFonts`,
+  `writeFontsHint`,
   `DEFAULT_FONT_PREFERENCE`, `previewStack`, `refFamily` / `roleFamily` (a ref, or no choice, to its
   family name), `namedFamilies` (every named family a set of choices uses), and the `FontProbe` / `WeightResponse` /
   `BundledFaces` types. The preference is the contracts' `FontSettings`, normalized by
@@ -41,6 +44,9 @@ A default value is **removed**, never restated: a role at its bundled default wi
 its family token so the generated `var(--tr-font-family-<role>-default)` applies, and the same holds for
 size, weight and ligatures. A `null` terminal size likewise removes `--tr-font-size-terminal`, whose
 generated `var(--tr-font-size-code)` then makes the terminal follow the code size; a number writes it in px.
+A 100% interface scale removes `--tr-font-size-ui-scale`, whose generated `1` leaves every non-code style
+at its primitive size; any other percent writes the factor (`110` → `1.1`), and the generated `calc()`
+multiplies only the styles the code setting does not size.
 A chosen stack is the chosen family, then the fallbacks, then the role's bundled stack; a fallback on the
 default face keeps the bundled face first, because the bundled stack ends in a generic family that would
 swallow anything after it. A bundled face chosen for the other role is
