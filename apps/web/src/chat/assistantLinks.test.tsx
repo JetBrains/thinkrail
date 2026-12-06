@@ -126,9 +126,10 @@ test("assistant Markdown distinguishes workspace files from ordinary anchors", (
 	expect(html).toContain('<button type="button" data-testid="chat-file-link"');
 	expect(html).toContain('data-path=".thinkrail/context/manual report.md"');
 	expect(html).not.toContain('href=".thinkrail/context/manual%20report.md"');
-	expect(html.match(/target="_blank"/g)).toHaveLength(2);
+	expect(html.match(/target="_blank"/g)).toHaveLength(1);
 	expect(html).toContain('href="https://example.com/report"');
-	expect(html).toContain('href="../report.md"');
+	expect(html).not.toContain('href="../report.md"');
+	expect(html).toContain(">outside</span>");
 });
 
 test("assistant Markdown keeps a written path's backslashes in every block and link form", () => {
@@ -201,34 +202,50 @@ test("assistant Markdown opens contained Windows paths without exposing unsafe U
 	expect(html).not.toContain('href="javascript:alert(1)"');
 });
 
-test("a destination the sanitizer rejects renders as text, never as an empty href", () => {
-	const html = renderToStaticMarkup(
-		<AssistantMarkdown
-			text={[
+test("a destination that would resolve against the app's own origin renders as text", () => {
+	const cases = [
+		{
+			root: "C:/repo",
+			links: [
 				"[global rules](<C:/Users/Example/.agents/rules/acceptance.md>)",
-				"[outside](D:/other/report.md)",
 				"[file](file:///C:/repo/notes.md)",
 				"[unsafe](javascript:alert(1))",
-			].join("\n\n")}
-			workspaceRoot="C:/repo"
-			onOpenFile={() => {}}
-		/>,
-	);
-
-	expect(html).not.toContain("<a ");
-	expect(html).not.toContain('href=""');
-	expect(html).not.toContain("javascript:");
-	for (const text of ["global rules", "outside", "file", "unsafe"]) {
-		expect(html).toContain(`>${text}</span>`);
+			],
+		},
+		{
+			root: "/repo",
+			links: [
+				"[sibling](../sibling/x.md)",
+				"[sibling backslash](..\\sibling\\x.md)",
+				"[posix rules](/Users/me/.agents/rules/acceptance.md)",
+			],
+		},
+	];
+	for (const { root, links } of cases) {
+		const html = renderToStaticMarkup(
+			<AssistantMarkdown
+				text={[...links, "[site](https://example.com)", "[top](#top)"].join("\n\n")}
+				workspaceRoot={root}
+				onOpenFile={() => {}}
+			/>,
+		);
+		expect(html).not.toContain('href=""');
+		expect(html).not.toContain("javascript:");
+		expect(html.match(/<a /g)).toHaveLength(2);
+		expect(html).toContain('href="https://example.com"');
+		expect(html).toContain('href="#top"');
+		for (const link of links) {
+			expect(html).toContain(`>${/^\[([^\]]+)\]/.exec(link)?.[1]}</span>`);
+		}
 	}
 });
 
-test("a workspace file link without a file opener stays readable text", () => {
+test("without a file opener a workspace link is text, never an app-origin anchor", () => {
 	const html = renderToStaticMarkup(
-		<AssistantMarkdown text="[readme](README.md:3)" workspaceRoot="/repo" />,
+		<AssistantMarkdown text={"[line](README.md:3)\n\n[readme](README.md)"} workspaceRoot="/repo" />,
 	);
 
 	expect(html).not.toContain("<a ");
-	expect(html).not.toContain('href=""');
-	expect(html).toContain("readme");
+	expect(html).toContain(">line</span>");
+	expect(html).toContain(">readme</span>");
 });

@@ -215,15 +215,11 @@ test("assistant Markdown opens safe relative files without navigating the browse
 		"target",
 		"_blank",
 	);
-	await expect(message.getByRole("link", { name: "Outside workspace" })).toHaveAttribute(
-		"target",
-		"_blank",
-	);
-	await expect(message.getByRole("link", { name: "Global rules" })).toHaveCount(0);
+	for (const name of ["Outside workspace", "Global rules"]) {
+		await expect(message.getByRole("link", { name })).toHaveCount(0);
+		await expect(message.getByText(name, { exact: true })).toBeVisible();
+	}
 	await expect(message.locator('a[href=""]')).toHaveCount(0);
-	const before = page.url();
-	await message.getByText("Global rules").click();
-	await expect(page).toHaveURL(before);
 
 	await clickTranscriptControl(local);
 	const fileTab = page.locator('[data-testid="editor-tab"][data-kind="file"]');

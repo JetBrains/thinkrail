@@ -804,7 +804,8 @@ content's own height.
   wrong file; the slot is the slot, whatever
   the open came from — an **in-doc `#` link**
   scrolls the preview (headings carry slug ids from the in-repo `remarkHeadingIds` transform), an
-  **external** link opens a new tab, and a **relative image** rewrites to the host **`/files/…`** route
+  **external** link opens a new tab, a link whose `href` the sanitizer emptied (`javascript:`, `file:`)
+  is plain text rather than an anchor that would reload the app, and a **relative image** rewrites to the host **`/files/…`** route
   (through `resourcePane.resourceBytesUrl`, injected into `documentComponents` so the markdown layer never
   reaches for the transport itself). A cross-file link's `#fragment` is not yet followed (opens the
   file only).

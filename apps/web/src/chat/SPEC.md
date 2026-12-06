@@ -133,9 +133,10 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   An optional `:column` after the line, such as `src/example.py:10:5`, is accepted so the first number
   stays the line; the column is ignored today. Encode a literal trailing colon as `%3A` in a filename
   such as `src/report%3A10`.
-  The path is validated separately from the line. Absolute paths are accepted only inside the active worktree,
-  while URL schemes, protocol-relative URLs, fragments, and unsafe/outside paths retain ordinary safe
-  new-tab anchor behavior. Percent-encoded file paths are decoded once before validation, so encoded
+  The path is validated separately from the line. Absolute paths are accepted only inside the active worktree;
+  a destination that is not an opened file keeps anchor behavior only when it can leave the app — a URL
+  scheme the sanitizer accepts or a protocol-relative URL (new tab), or a fragment — and otherwise renders
+  as text (below). Percent-encoded file paths are decoded once before validation, so encoded
   separators and traversal cannot bypass containment. A narrow assistant-only URL transform preserves
   recognized Windows drive-letter anchor paths, including Markdown's percent-encoded backslash form, until
   validation; drive-rooted containment compares case-insensitively while preserving the linked path's casing.
@@ -146,10 +147,14 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   parse's own file, because `BlockMarkdown` parses each block separately and positions are block-local. Repo
   Markdown in the file viewer keeps CommonMark semantics, matching GitHub's rendering.
   Every other value delegates to react-markdown's default sanitizer. A destination that sanitizer
-  rejects — an outside-workspace Windows path, a `file:` URI, or an unsafe scheme — renders as
-  non-navigating text rather than a fallback anchor, because the sanitized-away `href` would otherwise
-  resolve to the app origin. The generic `Markdown` primitive remains props-driven and
-  receives this behavior only as an `a` component override at the assistant-turn integration edge;
+  rejects — an outside-workspace Windows path, a `file:` URI, or an unsafe scheme — and one it keeps but
+  that has no scheme — an outside relative path (`../x.md`, `..\x.md`), a POSIX absolute path outside the
+  worktree, or any file link when no opener is wired — render as non-navigating text, because such an
+  `href` resolves against the app's own origin and the host answers every unknown path with the app, so
+  the link would open ThinkRail itself (#1621). The generic `Markdown` primitive's `Anchor` applies the
+  same rule to every link it renders — subagent output, background and web results, plan and TODO
+  summaries — and the assistant fallback renders through it rather than a copy. The generic `Markdown` primitive remains props-driven and
+  receives the workspace-file opening only as an `a` component override at the assistant-turn integration edge;
   accepted workspace targets render as button controls without a raw browser `href`, so alternate native
   anchor activation cannot escape into the SPA fallback. That override keeps a stable component identity
   while its workspace inputs are unchanged: workbench focus can rerender a chat row between pointer-down and
