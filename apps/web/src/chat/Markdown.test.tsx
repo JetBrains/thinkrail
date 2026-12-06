@@ -22,6 +22,26 @@ function expectPrefixParity(text: string, step: number) {
 	expectParity(text);
 }
 
+test("generic Markdown links that would resolve against the app origin render as text", () => {
+	const html = renderToStaticMarkup(
+		<Markdown
+			text={[
+				"[report](C:/repo/src/foo.ts)",
+				"[sibling](../x.md)",
+				"[posix](/Users/me/notes.md)",
+				"[unsafe](javascript:alert(1))",
+				"[site](https://example.com)",
+				"[top](#top)",
+			].join("\n\n")}
+		/>,
+	);
+	expect(html).not.toContain('href=""');
+	expect(html.match(/<a /g)).toHaveLength(2);
+	for (const label of ["report", "sibling", "posix", "unsafe"]) {
+		expect(html).toContain(`>${label}</span>`);
+	}
+});
+
 describe("BlockMarkdown", () => {
 	for (const [name, fixture] of Object.entries(MARKDOWN_EDGE_FIXTURES)) {
 		test(`renders like Markdown for every prefix: ${name}`, () => {
