@@ -51,9 +51,7 @@ classification every content read in the host shares. Agent and review writes ar
   workspace lookup: `"file"` or `"dir"` for what the path names after following its contained symlink chain,
   `null` for anything `readFile`/`readDir` would refuse (an escape, `.git`) or that is missing or neither — the
   terminal's link lookup (`terminal.resolvePaths`, composed by `host`) asks it whether a printed path its
-  workspace owns exists. This module owns the path safety; its callers own the streaming and the writing. **`workspaceRelativePath(root, path)`** is the one
-
-  The `.git` segment is refused in the path as given and again in the symlink-resolved path, the latter also by on-disk spelling (`.GIT`, `GIT~1`), so NTFS aliases are refused too. An unfollowed leaf link is validated as an entry, not by its target.
+  workspace owns exists. This module owns the path safety; its callers own the streaming and the writing. The `.git` segment is refused in the path as given and again in the symlink-resolved path, the latter also by on-disk spelling (`.GIT`, `GIT~1`), so NTFS aliases are refused too. An unfollowed leaf link is validated as an entry, not by its target. **`workspaceRelativePath(root, path)`** is the one
   conversion from a native or absolute path to the wire's worktree-relative POSIX form (architecture
   Decision 22): resolved against the root, `null` when outside (a name such as `..env` is inside), `""` for
   the root itself. `reviews` normalizes anchors through it. It keeps host
