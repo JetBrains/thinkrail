@@ -3,6 +3,7 @@ import {
 	constants,
 	type Dirent,
 	fstatSync,
+	lstatSync,
 	openSync,
 	readdirSync,
 	readFileSync,
@@ -36,10 +37,10 @@ function isGitMetadataPath(root: string, candidate: string): boolean {
 	return relative(root, candidate).split(sep).includes(".git");
 }
 
-// NTFS reaches one directory through other spellings (.GIT, GIT~1). For a path that is already
-// symlink-resolved, compare the on-disk spelling too; a link is never judged by its target.
+const SPELLING_DIFFERS_FROM_DISK = process.platform === "win32";
+
 function isGitAliasPath(realRoot: string, real: string): boolean {
-	if (typeof realpathSync.native !== "function") return false;
+	if (!SPELLING_DIFFERS_FROM_DISK) return false;
 	try {
 		return isGitMetadataPath(realpathSync.native(realRoot), realpathSync.native(real));
 	} catch {
@@ -47,13 +48,27 @@ function isGitAliasPath(realRoot: string, real: string): boolean {
 	}
 }
 
-// An unfollowed leaf is validated as an entry: only a non-link can be a .git alias.
-function isNonLinkGitAlias(root: string, abs: string): boolean {
+function isLink(abs: string): boolean {
 	try {
 		readlinkSync(abs);
-		return false;
+		return true;
 	} catch {
-		return isGitAliasPath(realpathSync(root), abs);
+		return false;
+	}
+}
+
+function isGitAliasLeaf(realRoot: string, abs: string): boolean {
+	if (isLink(abs)) {
+		const git = lstatSync(join(dirname(abs), ".git"), { bigint: true, throwIfNoEntry: false });
+		const entry = lstatSync(abs, { bigint: true, throwIfNoEntry: false });
+		return !!git && !!entry && git.dev === entry.dev && git.ino === entry.ino;
+	}
+	try {
+		return SPELLING_DIFFERS_FROM_DISK
+			? isGitAliasPath(realRoot, abs)
+			: isGitMetadataPath(realRoot, realpathSync(abs));
+	} catch {
+		return false;
 	}
 }
 
@@ -65,8 +80,7 @@ export function isWorktreeContent(realRoot: string, real: string): boolean {
 	);
 }
 
-function containedRealPath(root: string, abs: string): string {
-	const realRoot = realpathSync(root);
+function containedRealPath(realRoot: string, abs: string): string {
 	const missing: string[] = [];
 	let cursor = abs;
 	while (true) {
@@ -99,8 +113,9 @@ function resolveUnderRoot(
 	const abs = resolve(root, path);
 	if (!isContained(resolve(root), abs)) throw new Error("Path escapes the worktree");
 	if (isGitMetadataPath(resolve(root), abs)) throw new Error("The .git directory is not readable");
-	const real = containedRealPath(root, followLeaf ? abs : dirname(abs));
-	if (!followLeaf && isNonLinkGitAlias(root, abs)) {
+	const realRoot = realpathSync(root);
+	const real = containedRealPath(realRoot, followLeaf ? abs : dirname(abs));
+	if (!followLeaf && isGitAliasLeaf(realRoot, abs)) {
 		throw new Error("The .git directory is not readable");
 	}
 	return { abs, real };

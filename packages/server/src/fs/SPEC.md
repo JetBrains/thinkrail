@@ -51,7 +51,14 @@ classification every content read in the host shares. Agent and review writes ar
   workspace lookup: `"file"` or `"dir"` for what the path names after following its contained symlink chain,
   `null` for anything `readFile`/`readDir` would refuse (an escape, `.git`) or that is missing or neither — the
   terminal's link lookup (`terminal.resolvePaths`, composed by `host`) asks it whether a printed path its
-  workspace owns exists. This module owns the path safety; its callers own the streaming and the writing. The `.git` segment is refused in the path as given and again in the symlink-resolved path, the latter also by on-disk spelling (`.GIT`, `GIT~1`), so NTFS aliases are refused too. An unfollowed leaf link is validated as an entry, not by its target. **`workspaceRelativePath(root, path)`** is the one
+  workspace owns exists. This module owns the path safety; its callers own the streaming and the writing. The `.git` segment is refused in the path as given and again in the symlink-resolved path. On
+  Windows the latter is also compared by on-disk spelling (`realpathSync.native`), because Bun's Windows
+  `realpathSync` keeps the spelling it was given, so NTFS aliases (`.GIT`, `GIT~1`) are refused; elsewhere
+  `realpathSync` already returns the on-disk spelling, so a case-insensitive volume (APFS) is covered by the
+  segment check alone. An unfollowed leaf (delete, rename, move, copy, `changes` writes) is validated as an
+  entry, never by its target: a non-link leaf by its on-disk spelling, a link leaf by being the very entry
+  its folder's `.git` names (same `dev`/`ino`), so a `.git` that is itself a link cannot be renamed or
+  trashed through an alias either. A leaf that cannot be resolved (it does not exist yet) is not an alias. **`workspaceRelativePath(root, path)`** is the one
   conversion from a native or absolute path to the wire's worktree-relative POSIX form (architecture
   Decision 22): resolved against the root, `null` when outside (a name such as `..env` is inside), `""` for
   the root itself. `reviews` normalizes anchors through it. It keeps host
