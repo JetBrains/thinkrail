@@ -50,6 +50,8 @@ classification every content read in the host shares. Agent and review writes ar
   that fails. **`worktreeEntryKind(root, path)`** is the same gate as an existence probe, also without a
   workspace lookup: `"file"` or `"dir"` for what the path names after following its contained symlink chain,
   `null` for anything `readFile`/`readDir` would refuse (an escape, `.git`) or that is missing or neither — the
+
+The `.git` guard judges the entry itself, never what a link points at: it refuses the `.git` segment of the path as given and, once a path is symlink-resolved, again by its on-disk spelling, so NTFS aliases (`.GIT`, `GIT~1`) are refused too. An unfollowed leaf link is validated as an entry, not by its target.
   terminal's link lookup (`terminal.resolvePaths`, composed by `host`) asks it whether a printed path its
   workspace owns exists. This module owns the path safety; its callers own the streaming and the writing. **`workspaceRelativePath(root, path)`** is the one
   conversion from a native or absolute path to the wire's worktree-relative POSIX form (architecture

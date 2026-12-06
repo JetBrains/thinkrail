@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import {
 	readableFileSize,
 	readDir,
 	readFile,
+	resolveInWorktree,
 	workspaceRelativePath,
 	worktreeEntryKind,
 } from "./files";
@@ -218,4 +219,35 @@ symlinkTest("worktreeEntryKind follows a symlink only while its target stays ins
 	expect(worktreeEntryKind(root, "escape")).toBeNull();
 	expect(worktreeEntryKind(root, "escape/secret.txt")).toBeNull();
 	expect(worktreeEntryKind(root, "leak.txt")).toBeNull();
+});
+
+const refused = (run: () => unknown) =>
+	expect(Promise.resolve().then(run)).rejects.toThrow("The .git directory is not readable");
+
+test.skipIf(process.platform !== "win32")(
+	"NTFS aliases of .git are refused like .git itself",
+	async () => {
+		mkdirSync(join(root, ".git"));
+		writeFileSync(join(root, ".git", "config"), "[core]\n");
+		const aliases = [".GIT", ".Git", "GIT~1"].filter((name) => existsSync(join(root, name)));
+		expect(aliases).toContain(".GIT");
+		for (const name of aliases) await refused(() => readFile("w1", `${name}/config`));
+	},
+);
+
+const posix = test.skipIf(process.platform === "win32");
+
+posix("a .git symlink is refused by name, wherever it points", async () => {
+	mkdirSync(join(root, ".repo", "x.git"), { recursive: true });
+	writeFileSync(join(root, ".repo", "x.git", "config"), "[core]\n");
+	symlinkSync(join(root, ".repo", "x.git"), join(root, ".git"));
+	await refused(() => readFile("w1", ".git/config"));
+	await refused(() => readDir("w1", ".git"));
+});
+
+posix("a link whose target sits under .git is validated as an entry, not by its target", () => {
+	mkdirSync(join(root, ".git", "annex"), { recursive: true });
+	writeFileSync(join(root, ".git", "annex", "obj"), "data");
+	symlinkSync(join(root, ".git", "annex", "obj"), join(root, "pointer"));
+	expect(() => resolveInWorktree("w1", "pointer", false)).not.toThrow();
 });
