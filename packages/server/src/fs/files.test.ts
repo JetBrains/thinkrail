@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import {
@@ -218,4 +218,16 @@ symlinkTest("worktreeEntryKind follows a symlink only while its target stays ins
 	expect(worktreeEntryKind(root, "escape")).toBeNull();
 	expect(worktreeEntryKind(root, "escape/secret.txt")).toBeNull();
 	expect(worktreeEntryKind(root, "leak.txt")).toBeNull();
+});
+
+test.skipIf(process.platform !== "win32")("NTFS aliases of .git are refused like .git itself", async () => {
+	mkdirSync(join(root, ".git"));
+	writeFileSync(join(root, ".git", "config"), "[core]\n");
+	const aliases = [".GIT", ".Git", "GIT~1"].filter((name) => existsSync(join(root, name)));
+	expect(aliases).toContain(".GIT");
+	for (const name of aliases) {
+		await expect(Promise.resolve().then(() => readFile("w1", `${name}/config`))).rejects.toThrow(
+			"The .git directory is not readable",
+		);
+	}
 });

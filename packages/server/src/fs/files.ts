@@ -31,8 +31,17 @@ export function workspaceRelativePath(root: string, path: string): string | null
 	return isContained(base, abs) ? posixRelative(base, abs) : null;
 }
 
+// Resolve NTFS aliases (.GIT, GIT~1) to the on-disk spelling so the .git guard sees the real name.
+function canonicalPath(path: string): string {
+	try {
+		return typeof realpathSync.native === "function" ? realpathSync.native(path) : path;
+	} catch {
+		return path;
+	}
+}
+
 function isGitMetadataPath(root: string, candidate: string): boolean {
-	return relative(root, candidate).split(sep).includes(".git");
+	return relative(canonicalPath(root), canonicalPath(candidate)).split(sep).includes(".git");
 }
 
 export function isWorktreeContent(realRoot: string, real: string): boolean {
