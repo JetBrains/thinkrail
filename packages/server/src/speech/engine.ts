@@ -1,6 +1,18 @@
+import { dlopen, FFIType, ptr } from "bun:ffi";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+	lstatSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	rmdirSync,
+	rmSync,
+	symlinkSync,
+	unlinkSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
 import { CodedError } from "@thinkrail/shared/codedError";
 import { findFreePort } from "@thinkrail/shared/freePort";
 import { logger } from "../log";
@@ -50,10 +62,116 @@ async function waitReady(
 	throw engineFailed(`the speech engine did not become ready: ${child.stderrTail().slice(-500)}`);
 }
 
+export interface PreparedModelPath {
+	path: string;
+	cleanup: () => void;
+}
+
+const NOOP = () => {};
+const MODEL_ALIAS_PREFIX = "thinkrail-speech-";
+const MODEL_ALIAS_RE = /^thinkrail-speech-(\d+)-[0-9a-f-]+$/;
+
+function defaultAliasBases(): readonly (string | undefined)[] {
+	return [tmpdir(), process.env.ProgramData, process.env.PUBLIC];
+}
+
+function isAsciiPath(path: string): boolean {
+	for (let i = 0; i < path.length; i += 1) {
+		if (path.charCodeAt(i) > 0x7f) return false;
+	}
+	return true;
+}
+
+function windowsShortPath(path: string): string | null {
+	if (process.platform !== "win32") return null;
+	try {
+		const kernel = dlopen("kernel32.dll", {
+			GetShortPathNameW: {
+				args: [FFIType.ptr, FFIType.ptr, FFIType.u32],
+				returns: FFIType.u32,
+			},
+		});
+		try {
+			const input = Buffer.from(`${path}\0`, "utf16le");
+			const needed = kernel.symbols.GetShortPathNameW(ptr(input), null, 0);
+			if (needed === 0) return null;
+			const out = Buffer.alloc(needed * 2);
+			const written = kernel.symbols.GetShortPathNameW(ptr(input), ptr(out), needed);
+			if (written === 0 || written >= needed) return null;
+			return out.subarray(0, written * 2).toString("utf16le");
+		} finally {
+			kernel.close();
+		}
+	} catch {
+		return null;
+	}
+}
+
+function removeDirectoryAlias(aliasDir: string, platform: NodeJS.Platform): void {
+	try {
+		if (platform === "win32") rmdirSync(aliasDir);
+		else unlinkSync(aliasDir);
+	} catch {}
+}
+
+/**
+ * Returns an ASCII-only absolute path for `nemo-speech.exe` on Windows when `modelPath` has
+ * non-ASCII characters (8.3 short path first, otherwise a per-launch directory junction).
+ * Exported with seams so unit tests exercise every branch on all platforms.
+ */
+export function prepareWindowsModelPath(
+	modelPath: string,
+	deps: {
+		platform?: NodeJS.Platform;
+		shortPath?: (path: string) => string | null;
+		aliasBases?: readonly (string | undefined)[];
+	} = {},
+): PreparedModelPath {
+	const platform = deps.platform ?? process.platform;
+	if (platform !== "win32" || isAsciiPath(modelPath)) {
+		return { path: modelPath, cleanup: NOOP };
+	}
+	const shortPath = deps.shortPath ?? windowsShortPath;
+	const short = shortPath(modelPath);
+	if (short && isAsciiPath(short)) {
+		return { path: short, cleanup: NOOP };
+	}
+	const file = basename(modelPath);
+	if (!isAsciiPath(file)) {
+		return { path: modelPath, cleanup: NOOP };
+	}
+	const rawBases = deps.aliasBases ?? defaultAliasBases();
+	const linkType = process.platform === "win32" ? "junction" : "dir";
+	for (const candidate of rawBases) {
+		if (!candidate) continue;
+		const asciiBase = isAsciiPath(candidate) ? candidate : shortPath(candidate);
+		if (!asciiBase || !isAsciiPath(asciiBase)) continue;
+		const aliasDir = join(asciiBase, `${MODEL_ALIAS_PREFIX}${process.pid}-${randomUUID()}`);
+		const aliased = join(aliasDir, file);
+		if (!isAsciiPath(aliased)) continue;
+		try {
+			symlinkSync(dirname(modelPath), aliasDir, linkType);
+			let cleaned = false;
+			return {
+				path: aliased,
+				cleanup: () => {
+					if (cleaned) return;
+					cleaned = true;
+					removeDirectoryAlias(aliasDir, process.platform);
+				},
+			};
+		} catch {
+			removeDirectoryAlias(aliasDir, process.platform);
+		}
+	}
+	return { path: modelPath, cleanup: NOOP };
+}
+
 class EngineRun {
 	readonly controller = new AbortController();
 	child: Supervised | null = null;
 	endpoint: EngineEndpoint | null = null;
+	private cleanupModelAlias: () => void = NOOP;
 	readonly ready: Promise<EngineEndpoint>;
 	readonly key: string;
 
@@ -70,6 +188,12 @@ class EngineRun {
 		const port = await findFreePort(0, HOST, 0);
 		if (signal.aborted) throw engineFailed("the speech engine start was cancelled");
 		const apiKey = randomUUID();
+		const prepared = prepareModelPath(inputs.modelPath);
+		this.cleanupModelAlias = prepared.cleanup;
+		if (signal.aborted) {
+			this.cleanupModelAlias();
+			throw engineFailed("the speech engine start was cancelled");
+		}
 		const child = spawnSupervised(
 			[
 				inputs.bin,
@@ -82,7 +206,7 @@ class EngineRun {
 				apiKey,
 				"--no-ui",
 				"--asr-model",
-				inputs.modelPath,
+				prepared.path,
 			],
 			{ exitWithParent: true },
 		);
@@ -91,7 +215,9 @@ class EngineRun {
 		try {
 			await waitReady(child, port, apiKey, signal);
 		} catch (err) {
-			await child.stop();
+			const stopping = child.stop();
+			this.cleanupModelAlias();
+			await stopping;
 			throw err;
 		}
 		this.endpoint = {
@@ -99,6 +225,7 @@ class EngineRun {
 			apiKey,
 		};
 		void child.exited.then((code) => {
+			this.cleanupModelAlias();
 			if (current !== this) return;
 			current = null;
 			log.warn(
@@ -110,10 +237,16 @@ class EngineRun {
 		return this.endpoint;
 	}
 
-	/** Kills synchronously on POSIX (the group signal precedes the first await), then waits for exit. */
+	/**
+	 * Kills synchronously on POSIX (the group signal precedes the first await) and removes any
+	 * per-launch model directory alias synchronously before waiting for exit, so `void stopEngine()`
+	 * right before `process.exit()` still cleans up.
+	 */
 	async shutdown(): Promise<void> {
 		this.controller.abort();
-		await this.child?.stop();
+		const stopping = this.child?.stop();
+		this.cleanupModelAlias();
+		await stopping;
 		await this.ready.catch(() => {});
 	}
 }
@@ -189,14 +322,61 @@ async function stopWindowsEngine(pid: number): Promise<void> {
 	log.info("stopped a speech engine left by a previous run");
 }
 
+/**
+ * Removes stale per-launch model directory aliases whose host pid is gone; a live host's alias
+ * and any non-symlink entry are left alone. This host's own pid counts as gone at boot (pid reuse).
+ */
+export function reapModelAliases(
+	deps: {
+		aliasBases?: readonly (string | undefined)[];
+		shortPath?: (path: string) => string | null;
+		isAlive?: (pid: number) => boolean;
+		currentPid?: number;
+	} = {},
+): void {
+	const shortPath = deps.shortPath ?? windowsShortPath;
+	const isAlive = deps.isAlive ?? processAlive;
+	const currentPid = deps.currentPid ?? process.pid;
+	const seen = new Set<string>();
+	for (const candidate of deps.aliasBases ?? defaultAliasBases()) {
+		if (!candidate) continue;
+		const asciiBase = isAsciiPath(candidate) ? candidate : shortPath(candidate);
+		if (!asciiBase || !isAsciiPath(asciiBase) || seen.has(asciiBase)) continue;
+		seen.add(asciiBase);
+		let names: string[];
+		try {
+			names = readdirSync(asciiBase);
+		} catch {
+			continue;
+		}
+		for (const name of names) {
+			const match = MODEL_ALIAS_RE.exec(name);
+			if (!match) continue;
+			const owner = Number(match[1]);
+			if (!Number.isSafeInteger(owner) || owner <= 0) continue;
+			if (owner !== currentPid && isAlive(owner)) continue;
+			const aliasDir = join(asciiBase, name);
+			try {
+				if (!lstatSync(aliasDir).isSymbolicLink()) continue;
+			} catch {
+				continue;
+			}
+			removeDirectoryAlias(aliasDir, process.platform);
+		}
+	}
+}
+
 export async function reapOrphanEngine(): Promise<void> {
-	if (process.platform === "win32") await reapEngineRecords(stopWindowsEngine);
+	if (process.platform !== "win32") return;
+	await reapEngineRecords(stopWindowsEngine);
+	reapModelAliases();
 }
 
 let current: EngineRun | null = null;
 let holds = 0;
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
 let idleMs = ENGINE_IDLE_MS;
+let prepareModelPath: (modelPath: string) => PreparedModelPath = prepareWindowsModelPath;
 
 function clearIdle(): void {
 	if (idleTimer) clearTimeout(idleTimer);
@@ -279,7 +459,14 @@ export function enginePidForTests(): number | null {
 	return current?.child?.pid ?? null;
 }
 
+export function setPrepareModelPathForTests(
+	fn: ((modelPath: string) => PreparedModelPath) | null,
+): void {
+	prepareModelPath = fn ?? prepareWindowsModelPath;
+}
+
 export function resetEngineForTests(): void {
 	holds = 0;
 	idleMs = ENGINE_IDLE_MS;
+	prepareModelPath = prepareWindowsModelPath;
 }
