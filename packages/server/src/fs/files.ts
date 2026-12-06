@@ -6,6 +6,7 @@ import {
 	openSync,
 	readdirSync,
 	readFileSync,
+	readlinkSync,
 	readSync,
 	realpathSync,
 	statSync,
@@ -31,21 +32,37 @@ export function workspaceRelativePath(root: string, path: string): string | null
 	return isContained(base, abs) ? posixRelative(base, abs) : null;
 }
 
-// Resolve NTFS aliases (.GIT, GIT~1) to the on-disk spelling so the .git guard sees the real name.
-function canonicalPath(path: string): string {
+function isGitMetadataPath(root: string, candidate: string): boolean {
+	return relative(root, candidate).split(sep).includes(".git");
+}
+
+// NTFS reaches one directory through other spellings (.GIT, GIT~1). For a path that is already
+// symlink-resolved, compare the on-disk spelling too; a link is never judged by its target.
+function isGitAliasPath(realRoot: string, real: string): boolean {
+	if (typeof realpathSync.native !== "function") return false;
 	try {
-		return typeof realpathSync.native === "function" ? realpathSync.native(path) : path;
+		return isGitMetadataPath(realpathSync.native(realRoot), realpathSync.native(real));
 	} catch {
-		return path;
+		return false;
 	}
 }
 
-function isGitMetadataPath(root: string, candidate: string): boolean {
-	return relative(canonicalPath(root), canonicalPath(candidate)).split(sep).includes(".git");
+// An unfollowed leaf is validated as an entry: only a non-link can be a .git alias.
+function isNonLinkGitAlias(root: string, abs: string): boolean {
+	try {
+		readlinkSync(abs);
+		return false;
+	} catch {
+		return isGitAliasPath(realpathSync(root), abs);
+	}
 }
 
 export function isWorktreeContent(realRoot: string, real: string): boolean {
-	return isContained(realRoot, real) && !isGitMetadataPath(realRoot, real);
+	return (
+		isContained(realRoot, real) &&
+		!isGitMetadataPath(realRoot, real) &&
+		!isGitAliasPath(realRoot, real)
+	);
 }
 
 function containedRealPath(root: string, abs: string): string {
@@ -67,7 +84,9 @@ function containedRealPath(root: string, abs: string): string {
 			continue;
 		}
 		if (!isContained(realRoot, real)) throw new Error("Path escapes the worktree");
-		if (isGitMetadataPath(realRoot, real)) throw new Error("The .git directory is not readable");
+		if (isGitMetadataPath(realRoot, real) || isGitAliasPath(realRoot, real)) {
+			throw new Error("The .git directory is not readable");
+		}
 		return join(real, ...missing);
 	}
 }
@@ -80,7 +99,11 @@ function resolveUnderRoot(
 	const abs = resolve(root, path);
 	if (!isContained(resolve(root), abs)) throw new Error("Path escapes the worktree");
 	if (isGitMetadataPath(resolve(root), abs)) throw new Error("The .git directory is not readable");
-	return { abs, real: containedRealPath(root, followLeaf ? abs : dirname(abs)) };
+	const real = containedRealPath(root, followLeaf ? abs : dirname(abs));
+	if (!followLeaf && isNonLinkGitAlias(root, abs)) {
+		throw new Error("The .git directory is not readable");
+	}
+	return { abs, real };
 }
 
 export function resolveInWorktree(
