@@ -200,3 +200,35 @@ test("assistant Markdown opens contained Windows paths without exposing unsafe U
 	expect(html).not.toContain('href="D:/other/report.md"');
 	expect(html).not.toContain('href="javascript:alert(1)"');
 });
+
+test("a destination the sanitizer rejects renders as text, never as an empty href", () => {
+	const html = renderToStaticMarkup(
+		<AssistantMarkdown
+			text={[
+				"[global rules](<C:/Users/Example/.agents/rules/acceptance.md>)",
+				"[outside](D:/other/report.md)",
+				"[file](file:///C:/repo/notes.md)",
+				"[unsafe](javascript:alert(1))",
+			].join("\n\n")}
+			workspaceRoot="C:/repo"
+			onOpenFile={() => {}}
+		/>,
+	);
+
+	expect(html).not.toContain("<a ");
+	expect(html).not.toContain('href=""');
+	expect(html).not.toContain("javascript:");
+	for (const text of ["global rules", "outside", "file", "unsafe"]) {
+		expect(html).toContain(`>${text}</span>`);
+	}
+});
+
+test("a workspace file link without a file opener stays readable text", () => {
+	const html = renderToStaticMarkup(
+		<AssistantMarkdown text="[readme](README.md:3)" workspaceRoot="/repo" />,
+	);
+
+	expect(html).not.toContain("<a ");
+	expect(html).not.toContain('href=""');
+	expect(html).toContain("readme");
+});

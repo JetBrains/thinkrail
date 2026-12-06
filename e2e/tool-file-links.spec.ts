@@ -194,6 +194,7 @@ test("assistant Markdown opens safe relative files without navigating the browse
 					"[Open README](README.md)",
 					"[Open docs](https://example.com/docs)",
 					"[Outside workspace](../outside.md)",
+					"[Global rules](<C:/Users/Example/.agents/rules/acceptance.md>)",
 				].join("\n\n"),
 				timestamp: BASE_TS + 1_000,
 			},
@@ -218,6 +219,11 @@ test("assistant Markdown opens safe relative files without navigating the browse
 		"target",
 		"_blank",
 	);
+	await expect(message.getByRole("link", { name: "Global rules" })).toHaveCount(0);
+	await expect(message.locator('a[href=""]')).toHaveCount(0);
+	const before = page.url();
+	await message.getByText("Global rules").click();
+	await expect(page).toHaveURL(before);
 
 	await clickTranscriptControl(local);
 	const fileTab = page.locator('[data-testid="editor-tab"][data-kind="file"]');
