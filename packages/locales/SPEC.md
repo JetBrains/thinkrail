@@ -199,6 +199,8 @@ concepts stay Polish.
 | cost, spend; usage | «koszt»; «użycie» |
 | finding (review); hotspot; verdict | «uwaga» («Uwagi ({{count}})»); «gorący punkt»; «werdykt» |
 | latency; retries; error rate | «opóźnienie»; «ponowienia»; «odsetek błędów» |
+| line; row | «linia» for a line of text («linie diffu», «Linie», «od linii 12»); «wiersz» for a table row («Wybierz wiersz») and in the set phrases «szerokość wiersza», «Zawijaj wiersze» |
+| pi (the agent runtime) | neuter, as the shipped strings have it: «pi zapisało», «pi odrzuciło», «tak, jak zapisało go pi» — never «pi zapisał» |
 
 - Buttons and menu items are a bare imperative («Zapisz», «Anuluj», «Wypchnij»); a sentence wraps a
   borrowed term rather than conjugating it («po scaleniu», «przed wypchnięciem»).
