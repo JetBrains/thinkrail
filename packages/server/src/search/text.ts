@@ -136,6 +136,7 @@ interface GrepRecord {
 	text: string;
 }
 
+const UTF8 = new TextDecoder("utf-8", { ignoreBOM: true });
 const NEWLINE = 0x0a;
 const NUL = 0x00;
 
@@ -151,7 +152,6 @@ function concat(parts: readonly Uint8Array[], bytes: number): Uint8Array {
 
 /** A path may hold a newline: only the text field of `path NUL line NUL text` ends at LF. */
 export async function* grepRecords(chunks: AsyncIterable<Uint8Array>): AsyncGenerator<GrepRecord> {
-	const decoder = new TextDecoder();
 	let field = 0;
 	let parts: Uint8Array[] = [];
 	let partBytes = 0;
@@ -160,7 +160,7 @@ export async function* grepRecords(chunks: AsyncIterable<Uint8Array>): AsyncGene
 	let path = "";
 	let line = 0;
 	const take = (): string => {
-		const value = decoder.decode(concat(parts, partBytes));
+		const value = UTF8.decode(concat(parts, partBytes));
 		parts = [];
 		partBytes = 0;
 		return value;
@@ -236,7 +236,7 @@ async function* walkedRecords(
 		const bytes = await shownBytes(join(root, path), isText);
 		if (bytes === null) continue;
 		let line = 0;
-		for (const raw of new TextDecoder().decode(bytes).split("\n")) {
+		for (const raw of UTF8.decode(bytes).split("\n")) {
 			line += 1;
 			const text = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
 			if (matchRanges(text, query).length > 0) yield { path, line, text };
