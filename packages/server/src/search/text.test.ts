@@ -183,6 +183,24 @@ describe("searchText", () => {
 		}
 	});
 
+	test("a file's own BOM is not a column: line 1 matches as Monaco shows it, in a repository and a chat folder", async () => {
+		const repo = mkdtempSync(join(tmpdir(), "thinkrail-text-bom-"));
+		try {
+			Bun.spawnSync(["git", "-C", repo, "init", "-q", "-b", "main"]);
+			writeFileSync(join(repo, "bom.cs"), "\uFEFFneedle on line one\n\uFEFFneedle\n");
+			const expected: TextSearchMatch[] = [
+				{ line: 1, column: 1, length: 6, text: "needle on line one", ranges: [[0, 6]] },
+				{ line: 2, column: 2, length: 6, text: "\uFEFFneedle", ranges: [[1, 7]] },
+			];
+			for (const git of [true, false]) {
+				const { files } = await collect({ ...root, root: repo, git }, query("needle"));
+				expect(files.get("bom.cs")).toEqual(expected);
+			}
+		} finally {
+			rmSync(repo, { recursive: true, force: true });
+		}
+	});
+
 	test("the line limit stops the search and says so", async () => {
 		const { files, done } = await collect(root, query("repeat"));
 		expect(done).toEqual({ reason: "limit", files: 1, lines: TEXT_SEARCH_LIMITS.lines });

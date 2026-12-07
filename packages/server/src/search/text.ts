@@ -272,10 +272,12 @@ export async function searchText(
 	};
 	const take = (record: GrepRecord): boolean => {
 		if (isHiddenFromSearch(record.path)) return false;
-		const ranges = matchRanges(record.text, query);
+		const text =
+			record.line === 1 && record.text.startsWith("\uFEFF") ? record.text.slice(1) : record.text;
+		const ranges = matchRanges(text, query);
 		if (ranges.length === 0) return false;
 		const [first] = ranges;
-		const cut = cutLine(record.text, ranges);
+		const cut = cutLine(text, ranges);
 		let target = batch[batch.length - 1];
 		if (target?.path !== record.path) {
 			target = { path: record.path, matches: [] };
