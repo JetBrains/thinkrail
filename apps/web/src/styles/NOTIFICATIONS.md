@@ -18,7 +18,8 @@ module.
 ## Raising a toast
 
 Use the store helpers: `toast.info|success|warning|error(message, title?)` from `@/store`. Use `pushToast`
-when you need an `action` (`{ label, onClick }`) or a custom `durationMs`. Error toasts stay until
+when you need an `action` (`{ label, onClick }`), a custom `durationMs`, or a `slot` whose next toast replaces
+the previous one instead of stacking. Error toasts stay until
 dismissed. Every other toast auto-dismisses.
 
 ## Surface

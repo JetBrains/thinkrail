@@ -4494,6 +4494,19 @@ test("pushToast coalesces an identical live actionless toast", () => {
 	expect(useAppStore.getState().toasts).toHaveLength(3);
 });
 
+test("a toast in a slot replaces the slot's live toast under a fresh id and leaves others", () => {
+	const store = useAppStore.getState();
+	const action = { label: "Reset", onClick: () => {} };
+	const other = store.pushToast({ variant: "info", message: "fyi" });
+	const first = store.pushToast({ variant: "info", message: "Zoom 90%", action, slot: "zoom" });
+	const second = store.pushToast({ variant: "info", message: "Zoom 80%", action, slot: "zoom" });
+	expect(second).not.toBe(first);
+	expect(useAppStore.getState().toasts).toMatchObject([
+		{ id: other, message: "fyi" },
+		{ id: second, message: "Zoom 80%", slot: "zoom" },
+	]);
+});
+
 test("actionable toasts retain their inverse and never coalesce", () => {
 	const store = useAppStore.getState();
 	let calls = 0;

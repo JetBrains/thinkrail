@@ -12,7 +12,8 @@ import {
 } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { type Translator, useT } from "@thinkrail/locales/react";
-import { useRef, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
+import { readNativePageZoomBridge } from "@/lib";
 import {
 	SettingsChoice,
 	type SettingsChoiceOption,
@@ -36,6 +37,7 @@ import {
 } from "@/themes";
 import { errorText, getTransport } from "@/transport";
 import { CustomThemesGroup } from "./CustomThemesSettings";
+import { InterfaceZoomGroup } from "./InterfaceZoomSettings";
 import { useFolderActions } from "./SettingsFolder";
 import { THEME_RESET_PATCH } from "./settingDefaults";
 import { SETTING, settingProps } from "./settingsCatalog";
@@ -300,6 +302,7 @@ export function AppearanceSettings() {
 	const userThemeIssues = useSyncExternalStore(onThemesChange, getUserThemeIssues);
 	const themesFolderActions = useFolderActions("themes.reveal");
 	const writer = useRef<ThemeWriter>({ busy: false, queued: null });
+	const [pageZoom] = useState(readNativePageZoomBridge);
 
 	const view = themeView({
 		theme,
@@ -463,6 +466,7 @@ export function AppearanceSettings() {
 					}}
 				/>
 			</SettingsGroup>
+			<InterfaceZoomGroup bridge={pageZoom} />
 			<CustomThemesGroup
 				snapshot={userThemes}
 				issues={userThemeIssues}

@@ -18,9 +18,9 @@ import {
 import { installExternalLinkRouting } from "./externalNavigation";
 import {
 	createPageZoomBridge,
+	createPageZoomWheel,
 	handlePageZoomShortcut,
 	installPageZoomGestures,
-	type PageZoomAction,
 } from "./pageZoom";
 import {
 	INITIAL_DESKTOP_PREFERENCES_GLOBAL,
@@ -59,6 +59,9 @@ window.addEventListener("focus", () => {
 	nativeWindowFocused = true;
 });
 const shortcuts = createShortcutsBridge(() => rpc.request.quitApp());
+const pageZoom = createPageZoomBridge((action, source) => {
+	electroview.rpc?.send.pageZoomRequested({ action, source });
+});
 const rpc = Electroview.defineRPC<DesktopRpc>({
 	maxRequestTime: 5000,
 	handlers: {
@@ -83,17 +86,22 @@ const rpc = Electroview.defineRPC<DesktopRpc>({
 			},
 			quitHintChanged: ({ hint }) => shortcuts.emitQuitHint(hint),
 			nativeCommand: ({ command }) => shortcuts.emitCommand(command),
+			pageZoomChanged: ({ zoom, source }) => pageZoom.publish(zoom, source),
 		},
 	},
 });
 const electroview = new Electrobun.Electroview({ rpc });
 installTitleBarDoubleClick(window, () => electroview.rpc?.send.titleBarDoubleClick());
 installExternalLinkRouting(window);
-const requestPageZoom = (action: PageZoomAction) => {
-	electroview.rpc?.send.pageZoomRequested({ action });
-};
 window.addEventListener("keydown", (event) =>
-	handlePageZoomShortcut(event, navigator.platform, requestPageZoom),
+	handlePageZoomShortcut(event, navigator.platform, (action) =>
+		pageZoom.bridge.request(action, "shortcut"),
+	),
+);
+window.addEventListener(
+	"wheel",
+	createPageZoomWheel(navigator.platform, (action) => pageZoom.bridge.request(action, "wheel")),
+	{ passive: false },
 );
 installPageZoomGestures(window, navigator.platform, (gesture) => {
 	electroview.rpc?.send.pageZoomGestureRequested(gesture);
@@ -149,7 +157,7 @@ Object.defineProperty(globals, "__THINKRAIL_NATIVE_NOTIFICATIONS__", {
 	enumerable: false,
 });
 Object.defineProperty(globals, "__THINKRAIL_NATIVE_PAGE_ZOOM__", {
-	value: createPageZoomBridge(requestPageZoom),
+	value: pageZoom.bridge,
 	writable: false,
 	configurable: false,
 	enumerable: false,

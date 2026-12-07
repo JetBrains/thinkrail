@@ -27,7 +27,8 @@ Open Settings with `⌘,` / `Ctrl+,` (desktop), the gear button, or the command 
   app restart; host-wide).
 
 ### Interface
-- **Settings › Appearance** — themes, light/dark/system mode.
+- **Settings › Appearance** — themes, light/dark/system mode, and (desktop app only) interface zoom,
+  remembered between launches on this computer.
 - **Settings › Text & fonts** — interface and code fonts, fallbacks, size, ligatures, weight,
   chat/code line widths.
 - **Settings › Chat** — message order, composer box growth limit, and question panel height.

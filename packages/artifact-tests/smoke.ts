@@ -219,6 +219,26 @@ async function verifyWindowControls(
 	await runPhase("window-controls-restore", ["toggleMaximize", "toggleMaximize"], false);
 }
 
+const RESTORED_PAGE_ZOOM = 0.8;
+
+async function verifyPageZoomRestore(
+	probePath: string,
+	exited: Promise<number>,
+	exitError: (code: number) => Error,
+): Promise<void> {
+	const probe = () => readSettledJson(probePath) as { zoom?: unknown } | undefined;
+	await pollUntil(() => typeof probe()?.zoom === "number", {
+		timeoutMs: 15_000,
+		what: "native page zoom restore",
+		exited,
+		exitError,
+	});
+	const zoom = probe()?.zoom;
+	if (typeof zoom !== "number" || Math.abs(zoom - RESTORED_PAGE_ZOOM) > 0.001) {
+		throw new Error(`native page zoom restored ${JSON.stringify(zoom)}, not ${RESTORED_PAGE_ZOOM}`);
+	}
+}
+
 function copyApplication(launcher: string): string {
 	const bundleRoot =
 		process.platform === "darwin"
@@ -258,6 +278,7 @@ async function launchDesktop(
 	const navigationProbePath = join(root, `${id}-${label}.navigation.json`);
 	const titleBarProbePath = join(root, `${id}-${label}.title-bar.json`);
 	const windowControlsProbePath = join(root, `${id}-${label}.window-controls.json`);
+	const pageZoomProbePath = join(root, `${id}-${label}.page-zoom.json`);
 	const userDataPath = join(root, `${id}-${label}-user-data`);
 	const restoredRoute = mode === "ui" ? "#/v1/projects/desktop-smoke" : undefined;
 	const navigationProbeServer = mode === "ui" ? startNavigationProbeServer() : undefined;
@@ -266,6 +287,10 @@ async function launchDesktop(
 		writeFileSync(
 			join(userDataPath, "routes.json"),
 			JSON.stringify({ version: 1, routes: { "local:main": restoredRoute } }),
+		);
+		writeFileSync(
+			join(userDataPath, "page-zoom.json"),
+			JSON.stringify({ version: 1, zoom: RESTORED_PAGE_ZOOM }),
 		);
 	}
 	const appEnv = hostEnvironment(
@@ -278,6 +303,7 @@ async function launchDesktop(
 				? { THINKRAIL_DESKTOP_E2E_HOST: "1" }
 				: {
 						THINKRAIL_DESKTOP_NAVIGATION_PROBE_FILE: navigationProbePath,
+						THINKRAIL_DESKTOP_PAGE_ZOOM_PROBE_FILE: pageZoomProbePath,
 						...(navigationProbeServer
 							? { THINKRAIL_DESKTOP_NAVIGATION_PROBE_ORIGIN: navigationProbeServer.origin }
 							: {}),
@@ -293,6 +319,7 @@ async function launchDesktop(
 			"THINKRAIL_DESKTOP_E2E_HOST",
 			"THINKRAIL_DESKTOP_NAVIGATION_PROBE_FILE",
 			"THINKRAIL_DESKTOP_NAVIGATION_PROBE_ORIGIN",
+			"THINKRAIL_DESKTOP_PAGE_ZOOM_PROBE_FILE",
 			"THINKRAIL_DESKTOP_TITLE_BAR_PROBE_FILE",
 			"THINKRAIL_DESKTOP_WINDOW_CONTROLS_PROBE_FILE",
 		],
@@ -353,6 +380,7 @@ async function launchDesktop(
 					exitError: exitedEarly,
 				},
 			);
+			await verifyPageZoomRestore(pageZoomProbePath, proc.exited, exitedEarly);
 			if (process.platform === "darwin") {
 				await verifyTitleBarDoubleClick(controlPath, titleBarProbePath, proc.exited, exitedEarly);
 			}

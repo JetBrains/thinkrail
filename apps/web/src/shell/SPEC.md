@@ -670,12 +670,21 @@ Quit confirmation runs the shared contracts `createQuitConfirmation` rule in bot
 
 `close-item` is never a window close. While Settings is the top layer or holds focus, it closes Settings at once from anywhere inside it (`closesSettings`; user, 2026-11-17) rather than stepping its Esc ladder ([[submodule-web-panels]]): it blurs the focused element first, so a dirty field commits as on blur, then calls `closeSettings`. Otherwise, if a dismissible layer is open (modal or open Radix dialog/alertdialog/menu anywhere; a chat history overlay only inside the DOM-focused group, or anywhere when no group has focus; selectors and the xterm test shared with `useGlobalHotkeys` in `shortcutLayers.ts`), the hook dispatches `Escape` to the focused element so each layer keeps its own Escape semantics. The Escape is synthetic (untrusted), so each dismissible layer must catch Escape at document/window level or on an ancestor of focus and must not filter on `isTrusted`; Radix `DismissableLayer` (document capture) and `HistoryOverlay` (window capture) do, and e2e `close-quit-shortcuts` guards it. Otherwise it runs the active tab's `tab.close` through `workbenchCommands.ts` (`closeActiveItem`, shared with `Mod+Alt+W`; the provider is registered by the mounted workbench, so no render cascade and no stale request), and the workbench closes the selected tab of the region tracker's group, else of the last-focused center group, through the same `onRequestClose` path as the tab X (terminal confirmation included). Singleton tools, folded groups, and whole regions are never closed; nothing closable is a no-op. With no active workspace only the layer step applies. Each chord has one owner: a chord in the command table is never also bound in `useGlobalHotkeys` (the keybinding table only *shows* `Mod+W`, as a display-only chord of `tab.close`), and a chord the host forwards natively is never in the table for that platform.
 
-**Page zoom.** `nativePageZoom.ts` reads the optional `NativePageZoomBridge` (`__THINKRAIL_NATIVE_PAGE_ZOOM__`,
-[[module-contracts]]; desktop only) once per palette mount. Where it exists the palette lists `view.zoomIn` /
+**Page zoom.** `lib`'s `readNativePageZoomBridge` reads the optional `NativePageZoomBridge`
+(`__THINKRAIL_NATIVE_PAGE_ZOOM__`, [[module-contracts]]; desktop only) once per palette mount. Where it exists the palette lists `view.zoomIn` /
 `view.zoomOut` / `view.zoomReset` (Zoom in / Zoom out / Reset zoom), each calling `request("in" | "out" |
-"reset")`; a browser has no rows. Their shortcuts `Mod+=`, `Mod+-` and `Mod+Numpad0` (key cap `Num 0`, the
+"reset", "palette")`; a browser has no rows. Their shortcuts `Mod+=`, `Mod+-` and `Mod+Numpad0` (key cap `Num 0`, the
 Windows key name) are display-only — the desktop preload owns those chords ([[module-desktop]], *Native page zoom*), so they are in no web table, like
-the native menu's `Mod+,` on the Settings row. The web keeps no zoom state.
+the native menu's `Mod+,` on the Settings row. The web keeps no zoom state: the bridge's `current()` and
+`subscribe` are the only source, and Settings → Appearance reads them for its Interface zoom row
+([[submodule-web-panels]]).
+
+`pageZoomToast.ts` (`installPageZoomToast`, installed once from `Shell`) subscribes to the bridge and, for a
+zoom whose source is `shortcut`, `wheel` (Ctrl+wheel off macOS), `gesture` (a finished pinch) or `palette` (`toastsPageZoom`), raises an info
+toast "Zoom 90%" for 2 s with a Reset action that calls `request("reset", "settings")`. The toast takes the
+store's `page-zoom` slot, so a new step replaces the previous toast instead of stacking. A `settings` change
+is already visible in its row and a `restore` happens on load, so neither is toasted; a browser has no bridge
+and installs nothing.
 
 ## Esc leaves a text field
 
