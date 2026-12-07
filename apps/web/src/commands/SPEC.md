@@ -55,7 +55,7 @@ not reproduce.
 | `workspace.openDefault` Work in project folder | `panels/defaultWorkspace.enterDefaultWorkspace` | context repository | yes |
 | `chat.new` New chat | `panels/openChat.startChatInTab` | active workspace, online | yes |
 | `project.open` Open project… | `panels/useOpenProject.pickAndOpen` (dialogs mounted by shell) | online | yes |
-| `project.openPath` Open a project by path… | `panels/useOpenProject.enterHostPath` | online | yes |
+| `project.openPath` Open project by path… | `panels/useOpenProject.enterHostPath` | online | yes |
 | `project.create` Start a new project… | `panels/useOpenProject.startNewProject` (`CreateProjectDialog`; a setup intent starts the setup chat) | a host serving `project.create` (v94), online | yes |
 | Reopen a recent project | `AddProjectMenu` recents | a recent path | Row UI |
 | `chat.history` Search chat history (`Ctrl+R`) | `shell/chordActions.openChatHistory` | a chat tab | yes |

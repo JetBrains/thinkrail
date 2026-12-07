@@ -1077,7 +1077,7 @@
 	"outputs.summary_one": "Опубликован {{count}} файл",
 	"outputs.summary_other": "Опубликовано {{count}} файла",
 	"panels.addProject.clone": "Клонировать репозиторий…",
-	"panels.addProject.enterHostPath": "Введите путь к папке…",
+	"panels.addProject.enterHostPath": "Ввести путь к папке…",
 	"panels.addProject.open": "Открыть проект",
 	"panels.addProject.recents": "Недавние",
 	"panels.addProject.startNew": "Создать проект…",

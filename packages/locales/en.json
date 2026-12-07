@@ -620,7 +620,7 @@
 	"commands.help.setupThinkrail": "Set up ThinkRail with the agent",
 	"commands.project.create": "Start a new project…",
 	"commands.project.open": "Open project…",
-	"commands.project.openPath": "Open a project by path…",
+	"commands.project.openPath": "Open project by path…",
 	"commands.settings.open": "Open Settings",
 	"commands.shortcuts.open": "Keyboard shortcuts",
 	"commands.tab.close": "Close tab",
