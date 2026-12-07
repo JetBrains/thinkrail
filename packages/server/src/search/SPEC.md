@@ -176,8 +176,9 @@ watched — and answers at once — `{ seq }` or
   text check rejects (below), and checks each line with the same matcher.
 - **Only what the file view shows:** a match is kept only in a file the injected `isText` — `fs`'s own
   `classifyBytes` (strict UTF-8, no NUL in the first 8 KiB, no binary magic), the rule `fs.readFile` uses
-  before it returns source — accepts, so every hit opens at its line; git's `-I` alone would keep a
-  Latin-1 file whose content the editor gets back empty. A repository's matching file is read once per
+  before it returns source — accepts, so every hit opens at its line. Git greps with `--text`, never `-I`:
+  `-I` trusts Git's binary verdict, which a `-diff` attribute forces on readable UTF-8 (issue #1630), and
+  would still keep a Latin-1 file whose content the editor gets back empty. A repository's matching file is read once per
   search for it (with the `fileBytes` check), a chat folder's file is classified as it is read.
 - **Query:** a plain substring clamped to `TEXT_SEARCH_LIMITS.maxQuery`; under `minQuery` characters or
   without a root the search completes empty without spawning or reading. Smart-case is the client's: the
