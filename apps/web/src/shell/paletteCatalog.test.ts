@@ -154,7 +154,7 @@ describe("palette project and Settings commands", () => {
 	test("Start a new project appears only on a host that serves project.create; a host path is always offered", () => {
 		expect(row("project.create", deps())?.title).toBe("Start a new project…");
 		expect(row("project.create", deps({ canCreateProject: false }))).toBeUndefined();
-		expect(row("project.openPath", deps())?.title).toBe("Open a path on the host…");
+		expect(row("project.openPath", deps())?.title).toBe("Open project by path…");
 	});
 
 	test("Settings shows the native shortcut only where the native menu owns one", () => {
