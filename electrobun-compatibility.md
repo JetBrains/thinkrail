@@ -18,10 +18,82 @@ what would let us delete the adaptation. The installed versions come only from `
 
 ## Last re-check
 
-Electrobun 2.0.5 / Hutch 0.28.2, when this registry was created. Hutch `main` at
-[`e044ccf`](https://github.com/blackboardsh/hutch/blob/e044ccf1d700e26a40aa9d11f9fa8698fc4a0e09/src/electrobun.zig#L3238)
-(paired with Electrobun 2.0.7-beta.7) still archives the Linux installer's staging root; no other gate
-was re-verified then.
+Electrobun 2.0.8 / Hutch 0.31.0 (from 2.0.5 / 0.28.2), every entry, against the installed macOS arm64 SDK
+(`~/.hutch/releases/electrobun/2.0.8/macos-arm64/`) and the tagged sources: Electrobun
+[`3a618ef`](https://github.com/blackboardsh/electrobun/tree/3a618ef823e6d7755326b8783ca5b9e14b94a209/package) and Hutch [`647ba2d`](https://github.com/blackboardsh/hutch/tree/647ba2d311c28b5d785cbb68aec56c62bd32e595/src). Only the macOS
+packaged smoke was run; Windows and Linux outcomes are what the source shows.
+
+**Gates met, workaround removed** (see *Removed*): Windows `hiddenInset` frame controls, macOS title-bar
+double-click, explicit navigation rules, preload link-click routing, desktop `exactOptionalPropertyTypes`.
+
+**Removed on source evidence, packaged check still pending:**
+
+- *Windows frame.* The Windows smoke's window-controls probe proves the HTML button's RPC and the
+  `maximized` state only. On a packaged Windows build, check that a maximized window leaves the taskbar
+  visible, Alt+Space opens the system menu, and a header double-click maximizes.
+- *macOS title-bar double-click.* No real pointer input was sent. On a packaged macOS build, double-click
+  the header (it follows *System Settings › Desktop & Dock › Double-click a window's title bar*) and the
+  action cluster (nothing happens).
+- *Link-click routing on Windows and Linux.* The `desktop-windows` and `desktop-shard` smoke jobs run the
+  `_blank` probe.
+
+**Changed:** *preload new-window routing* is narrowed to `window.open` (below).
+
+**Gate met in source, removal pending:** System32-first `PATH` (below).
+
+**Retained**, with the evidence:
+
+- *History API route reporting*: `package/src/preload/events.ts` is unchanged since 2.0.5; it reports
+  `popstate` and `hashchange` only.
+- *Preload passed as source text*: the Linux wrapper still injects the preload string as code
+  ([`addPreloadScriptToWebView`](https://github.com/blackboardsh/electrobun/blob/3a618ef823e6d7755326b8783ca5b9e14b94a209/package/src/native/linux/nativeWrapper.cpp#L3469-L3471)), where
+  the macOS wrapper reads a `views://` preload from disk.
+- *Linux window shown after attach*: still `gtk_widget_show_all` + `gtk_window_present` before the webview
+  is attached, no `gtk_widget_grab_focus`, and no focus call on `BrowserView` (#142 open).
+- *Linux DMA-BUF renderer* and *Linux paste and drop of files*: depend on the system WebKitGTK and GPU
+  stack, not on Electrobun; not re-run.
+- *Menu commands and Command-Q*: `applicationMenuClicked` still carries `id`, `action` and `data` only.
+- *Linux clipboard reads*: `clipboardReadImage` and `clipboardAvailableFormats` still `dispatch_sync_main`
+  into `gtk_clipboard_wait_*`, and `proc/native.ts` keeps its "We should free it" note.
+- *Static agent mockups*: first half met in source on every renderer, second half not. macOS checks
+  `frameInfo.isMainFrame` (2.0.6), and WebKitGTK requires a per-view token handed to the top document
+  only (2.0.7). On WebView2 the bridges are host objects registered with
+  [`AddHostObjectToScript`](https://github.com/blackboardsh/electrobun/blob/3a618ef823e6d7755326b8783ca5b9e14b94a209/package/src/native/win/nativeWrapper.cpp#L3960-L3962), which
+  [WebView2 documents](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2) as applying "only to the top-level document and not to frames"; Electrobun
+  registers nothing per frame (no `ICoreWebView2Frame`, no `FrameCreated` handler) and no
+  `WebMessageReceived` handler, so a subframe's `chrome.webview.postMessage` reaches nothing. No scripted
+  subframe probe was run against a packaged Windows build. The internal dispatcher still runs
+  `webviewTagExecuteJavascript` in any view id it is given, with no check that the caller owns it.
+- *Windows identity*: Hutch writes no VERSIONINFO, `setWindowIcon` is still a stub on Windows and nothing
+  sends `WM_SETICON`, and no AppUserModelID is set (#514 open).
+- *Async shutdown* and *resumed `applyUpdate()`*: the updater moved into the native core (2.0.7), but the
+  apply still asks the synchronous `before-quit` handlers once and a veto cancels it without arming the
+  helper ([`approveApply`](https://github.com/blackboardsh/electrobun/blob/3a618ef823e6d7755326b8783ca5b9e14b94a209/package/src/core/updater.zig#L175-L187)).
+- *Cold-launch `open-url`*: the URL handler emits straight into the event emitter; nothing buffers.
+- *Leaving the bundle directory*: `Paths.ts`, `BuildConfig.ts` and `Utils.ts` still read
+  `../Resources/*` against cwd, and the launcher still starts the main process with cwd in the bundle.
+  The native updater now finds its directories from the executable path, with cwd as the fallback.
+- *Child Bun processes in `preBuild`*: Hutch runs hooks under Bun by default, but
+  [`useCottontailScripts`](https://github.com/blackboardsh/hutch/blob/647ba2d311c28b5d785cbb68aec56c62bd32e595/src/runtime_resolver.zig#L286-L296)
+  still switches them to Cottontail on `HUTCH_RUNTIME=cottontail`, `DASH_COTTONTAIL`, `COTTONTAIL_BINARY`
+  or `DASH_USE_LOCAL_COTTONTAIL`.
+- *Desktop `noImplicitReturns`*: `api/browser/index.ts(178)` and `api/sdks/main/proc/native.ts(3462)` fail
+  it (#590 open).
+- *Untyped `build.bun`*: `ElectrobunConfig` types `entrypoint` and bundler options there, not `version`.
+- *Linux tarball repack*: still
+  [`tar -czf … -C staging .`](https://github.com/blackboardsh/hutch/blob/647ba2d311c28b5d785cbb68aec56c62bd32e595/src/electrobun.zig#L3807-L3808) (hutch#7 open).
+- *Retried toolchain download*: Hutch retries the core download three times, but the npm bootstrap's own
+  download of Hutch (`bin/resolve-hutch.cjs`) does not retry.
+- *macOS signing*: the default bundle is still self-extracting, with metadata written after `postBuild`.
+- *Linux desktop relaunch*: a CI-log gate; not re-checked here.
+
+**Accepted gaps:** all five native identity gaps are still present. Notification-click callbacks now exist
+on macOS (`notification-clicked`, 2.0.8); the desktop does not use them yet.
+
+**Upstream defaults decided by the user on this upgrade:** the update download shows no percentage and no
+preparing step (accepted; the controller's percent path stays dormant), macOS delivers the first click in an
+inactive window to the page (accepted; no switch exists), and macOS banners while the app is active are
+turned off again (`showWhenFocused: false`).
 
 ## Upgrade contract
 
@@ -36,28 +108,21 @@ stays the list of what it re-checks.
 
 ## Window and shell
 
-- **Windows `hiddenInset` frame controls.** Owner [[module-desktop]], `windowsFrame.ts`. **Removal
-  gate:** [electrobun#558](https://github.com/blackboardsh/electrobun/issues/558) ships the system-menu,
-  minimize and maximize style bits. Verify `windowsFrame.test.ts` and the Windows desktop smoke.
-- **macOS title-bar double-click.** Owner [[module-desktop]], `titleBarDoubleClick.ts` plus preload
-  listener and handler. **Removal gate:** the framework handles drag-region double-clicks
-  ([electrobun#561](https://github.com/blackboardsh/electrobun/issues/561)); remove all three parts or
-  the window toggles twice. Until then, re-check the mirrored app-region property name. Verify `titleBarDoubleClick.test.ts` and the macOS title-bar probe.
-- **Explicit navigation rules.** Owner [[module-desktop]], `externalNavigation.ts`. **Removal gate:**
-  the documented `navigationRules` constructor option reaches native code. Verify
-  `externalNavigation.test.ts` and the artifact navigation smoke.
-- **Preload new-window routing.** Owner [[module-desktop]], `externalNavigation.ts`, `preload.ts`.
-  **Removal gate:** every renderer reports and cancels `_blank` / `window.open` new-window requests
-  (WebKitGTK `NEW_WINDOW_ACTION`; WebView2,
-  [electrobun#569](https://github.com/blackboardsh/electrobun/issues/569)). Verify the artifact smoke's
-  link, `_blank` and `window.open` probes.
+- **Preload `window.open` routing.** Owner [[module-desktop]], `externalNavigation.ts`, `preload.ts`.
+  WebKitGTK sends `window.open` to its `create` signal, which Electrobun 2.0.8 does not connect (it handles
+  [`decide-policy`](https://github.com/blackboardsh/electrobun/blob/3a618ef823e6d7755326b8783ca5b9e14b94a209/package/src/native/linux/nativeWrapper.cpp#L3641-L3654) only), so a script-opened
+  external URL is dropped without a report. The preload therefore turns `window.open` of an external URL
+  into a same-window navigation, which the rules cancel and report. It does so on every platform, so
+  script opens keep one path and the preload has no platform branch. **Removal gate:** WebKitGTK reports
+  `window.open` requests, as WebKit on macOS (`createWebViewWithConfiguration`) and WebView2
+  (`NewWindowRequested`) do in 2.0.8. Verify the artifact smoke's `window.open` probe on Linux.
 - **History API route reporting.** Owner [[module-desktop]], `preload.ts`. **Removal gate:** native
   navigation events observe `pushState` / `replaceState` and hash navigation. Verify route persistence.
 - **Preload passed as source text.** Owner [[module-desktop]], `index.ts`. **Removal gate:** a
   `views://` preload URL loads as a script on Linux (Electrobun 1.18.1 injected it as code). Verify the
   Linux packaged preload smoke.
 - **Linux main window shown after its webview attaches.** Owner [[module-desktop]], `webviewFocus.ts`.
-  Electrobun 2.0.5 shows the window (`gtk_widget_show_all` + `gtk_window_present`) before attaching the
+  Electrobun (2.0.5 through 2.0.8) shows the window (`gtk_widget_show_all` + `gtk_window_present`) before attaching the
   WebKitWebView and has no `gtk_widget_grab_focus`. On a real display (WebKitGTK 2.52.6, i3, 2026-11-20)
   the window opened with `document.hasFocus()=false` and the first ↓ never reached the page, while
   MiniBrowser on the same host got every key. Created hidden and shown after attach, it opened with
@@ -91,7 +156,7 @@ stays the list of what it re-checks.
   drop notice. Verify with a file-manager copy and a screenshot paste into the composer on the packaged
   Linux app.
 - **Electrobun's Linux clipboard reads block the host and leak.** Owner [[module-desktop]]
-  (`nativeClipboard.ts`, *Native clipboard*). In 2.0.5 `Utils.clipboardAvailableFormats/ReadText/ReadImage`
+  (`nativeClipboard.ts`, *Native clipboard*). In 2.0.8 `Utils.clipboardAvailableFormats/ReadText/ReadImage`
   are synchronous FFI calls that `dispatch_sync_main` onto GTK while the Bun thread, which runs the
   in-process host, waits — up to GTK's ~30 s selection timeout per wait when the clipboard owner hangs;
   `clipboardReadImage` decodes and re-encodes the image inside that wait, returns a `malloc`'d PNG that
@@ -104,10 +169,15 @@ stays the list of what it re-checks.
   `api/sdks/main/proc/native.ts` (`clipboardReadImage`'s "We should free it" note) and its native wrapper.
 - **Static agent mockups inside the desktop window.** Owner [[module-resource-renderers]] (the
   interactive-HTML rule), `apps/web/src/shell/nativeBridges.ts` + `AppResourceHost.tsx`. Electrobun 2.0.5
-  registers its WebKit message handlers (`bunBridge`, `internalBridge`) for every frame, and the internal RPC
+  registered its WebKit message handlers (`bunBridge`, `internalBridge`) for every frame, and the internal RPC
   dispatcher runs `webviewTagExecuteJavascript` in a view id the caller supplies, so any script in a subframe
-  — even an opaque `sandbox="allow-scripts"` one — reaches native code and the trusted page; the web app
-  therefore registers no interactive-HTML globs when its page has a native message bridge. **Removal gate:**
+  — even an opaque `sandbox="allow-scripts"` one — reached native code and the trusted page; the web app
+  therefore registers no interactive-HTML globs when its page has a native message bridge. Since 2.0.6
+  (macOS) and 2.0.7 (WebKitGTK) the WebKit handlers answer only the main frame, and WebView2's
+  `AddHostObjectToScript` scopes the bridges to the top-level document by its documented contract. The
+  dispatcher is unchanged in 2.0.8, so the rule stays: frame scoping is the only barrier, and one renderer
+  regression would hand a mockup the trusted page. On Windows, the presence of `chrome.webview` in a
+  subframe is not bridge access; probe `chrome.webview.hostObjects.internalBridge` instead. **Removal gate:**
   native message handlers answer only the main frame and the internal dispatcher rejects target views its
   caller does not own, on WebKit (macOS, Linux) and WebView2. Verify `nativeBridges.test.ts` and a scripted
   subframe probe against the packaged app.
@@ -130,7 +200,8 @@ stays the list of what it re-checks.
   `updates/quitCoordinator.ts`. **Removal gate:** `before-quit` awaits an asynchronous handler. Verify
   `quitCoordinator.test.ts` and the startup/quit smoke.
 - **Resumed `applyUpdate()` after the quit veto.** Owner [[submodule-desktop-updates]],
-  `quitCoordinator.ts`. **Removal gate:** the first `applyUpdate()` arms its replacement helper despite
+  `quitCoordinator.ts`. The native updater asks the `before-quit` handlers for approval and a veto cancels
+  the apply. **Removal gate:** the first `applyUpdate()` arms its replacement helper despite
   the `before-quit` veto. Verify `quitCoordinator.test.ts`, `installJourney.test.ts` and updater
   qualification.
 - **Cold-launch `open-url` listener before the SDK.** Owner [[module-desktop]], `entry.ts`,
@@ -141,7 +212,8 @@ stays the list of what it re-checks.
   `buildConfig.test.ts` (entry order), `deepLinkBootstrap.test.ts` and a cold launch from a
   `thinkrail://` link.
 - **Leaving the bundle directory at startup.** Owner [[module-desktop]], `index.ts`. **Removal gates:**
-  the read-before-`chdir` ordering goes once Electrobun resolves resources from the executable path;
+  the read-before-`chdir` ordering goes once Electrobun resolves resources from the executable path
+  (2.0.8 does so for the updater only, not for `PATHS`, `BuildConfig` or `Utils.paths`);
   the `chdir` goes once its launcher starts the main process outside the replaceable bundle. Verify a
   Windows update with long-lived children.
 
@@ -150,14 +222,15 @@ stays the list of what it re-checks.
 - **Desktop `noImplicitReturns` off.** Owner [[module-desktop]], `apps/desktop/tsconfig.json`.
   **Removal gate:** an Electrobun release ships
   [electrobun#590](https://github.com/blackboardsh/electrobun/pull/590). Verify desktop typecheck.
-- **Desktop `exactOptionalPropertyTypes` off.** Owner [[module-desktop]], `apps/desktop/tsconfig.json`.
-  **Removal gate:** the imported SDK `.ts` sources type-check under it
-  ([electrobun#516](https://github.com/blackboardsh/electrobun/issues/516)). Verify desktop typecheck.
 - **Untyped `build.bun` block.** Owner [[module-desktop]], `electrobun.config.ts`. **Removal gate:**
-  `ElectrobunConfig` types `build.bun`. Verify `buildConfig.test.ts`.
-- **Child Bun processes in `preBuild`.** Owner [[module-desktop]], `preBuild.ts`. **Gate met** (Hutch
-  0.28.2 runs hooks under Bun, not Cottontail); removal is pending, not required. Verify the desktop
-  build and artifact smoke.
+  `ElectrobunConfig` types `build.bun.version`. Verify `buildConfig.test.ts`.
+- **Child Bun processes in `preBuild`.** Owner [[module-desktop]], `preBuild.ts`. Hutch has run hooks
+  under Bun by default since 0.28.2, but an environment that sets `HUTCH_RUNTIME=cottontail`,
+  `DASH_COTTONTAIL`, `COTTONTAIL_BINARY` or `DASH_USE_LOCAL_COTTONTAIL` still runs them under Cottontail,
+  which cannot evaluate the pi graph the build-support manifest loads. The child Bun processes keep the
+  hook correct under either runtime. **Removal gate:** Hutch runs hooks under Bun unconditionally, or the
+  build path pins `HUTCH_RUNTIME=bun` for every `electrobun` invocation. Verify the desktop build and
+  artifact smoke.
 
 ## CI and release
 
@@ -168,14 +241,20 @@ stays the list of what it re-checks.
   `tar --numeric-owner -tvzf` on the raw `apps/desktop/artifacts` tarball, then delete the repack. The
   `releaseArtifacts.test.ts` no-`./`/root-owner assertion stays as the contract.
 - **System32-first `PATH` on Windows packaging.** Owner [[module-ci-release]], `build-binary`.
-  **Removal gate:** Hutch invokes Windows bsdtar by absolute path. Verify `releaseArtifacts.test.ts`
-  ("System32 tar ahead of Git tar") and Windows packaging.
+  **Removal gate:** Hutch invokes Windows bsdtar by absolute path. **Gate met in source:** Hutch 0.31.0
+  resolves [`%SystemRoot%\System32\tar.exe`](https://github.com/blackboardsh/hutch/blob/647ba2d311c28b5d785cbb68aec56c62bd32e595/src/toolchain_store.zig#L610-L620) for every tar it
+  runs, and so does the npm bootstrap. Removal is pending a Windows channel packaging run without the
+  `PATH` prefix: only the private release matrix packages a channel build on Windows, so PR CI cannot
+  confirm it. Verify `releaseArtifacts.test.ts` ("System32 tar ahead of Git tar") and Windows packaging.
 - **Retried toolchain download.** Owner [[module-ci-release]], `.github/scripts/prepare-electrobun.sh`.
-  **Removal gate:** `electrobun prepare` retries dropped release downloads itself. Verify
+  **Removal gate:** `electrobun prepare` retries dropped release downloads itself, including the npm
+  bootstrap's download of Hutch. Verify
   `releaseArtifacts.test.ts` (retry assertion).
 - **macOS signing from the expanded `.app.tar.zst`.** Owner [[module-ci-release]], `build-binary`.
   **Removal gate:** Hutch writes final version metadata before `postBuild` and exposes the uncompressed
-  app before `postWrap`. Verify the private signing qualification.
+  app before `postWrap`. Hutch 0.31.0's opt-in `build.mac.bundleMode: "expanded"` runs `postWrap` on the
+  real app and ships it without the self-extractor; adopting it is a release-pipeline decision, not part
+  of an Electrobun bump. Verify the private signing qualification.
 - **One relaunch of a Linux desktop that never gets ready.** Owner [[module-browser-e2e]], `e2e/run-desktop.ts`.
   Under Xvfb the native wrapper's first `XOpenDisplay` (global-shortcut thread) once never returned:
   no `GlobalShortcut: X11 display opened`, `GlobalShortcut event loop failed to initialize` after 1 s,
@@ -188,17 +267,39 @@ stays the list of what it re-checks.
 
 ## Removed
 
+- **Windows `hiddenInset` frame controls** (`windowsFrame.ts`). Electrobun 2.0.8 creates the window with
+  [`WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX`](https://github.com/blackboardsh/electrobun/blob/3a618ef823e6d7755326b8783ca5b9e14b94a209/package/src/native/win/nativeWrapper.cpp#L13377-L13384)
+  and clips a maximized window to the work area (electrobun#558). Source evidence; the packaged check is
+  listed under *Last re-check*.
+- **macOS title-bar double-click** (`titleBarDoubleClick.ts`, its preload listener, RPC message and smoke
+  probe). Electrobun 2.0.8 applies `AppleActionOnDoubleClick` to drag-region double-clicks
+  ([`window_input.h`](https://github.com/blackboardsh/electrobun/blob/3a618ef823e6d7755326b8783ca5b9e14b94a209/package/src/native/macos/window_input.h#L28-L52), electrobun#561). Source
+  evidence; the packaged check is listed under *Last re-check*. The old probe dispatched a synthetic DOM
+  `dblclick`, which does not reach the native action, so it could not stay as the contract.
+- **Explicit navigation rules** (`webview.setNavigationRules` after window creation). The `navigationRules`
+  constructor option reaches native code in 2.0.8, before the first load
+  ([`createWebview`](https://github.com/blackboardsh/electrobun/blob/3a618ef823e6d7755326b8783ca5b9e14b94a209/package/src/sdks/main/proc/native.ts#L2016-L2055)). `externalNavigation.test.ts`
+  and the artifact navigation smoke stay as the contract.
+- **Preload link-click routing** (the click and auxclick half of `installExternalLinkRouting`). Electrobun
+  2.0.8 reports and cancels `_blank` link navigations on WebKitGTK
+  ([`NEW_WINDOW_ACTION`](https://github.com/blackboardsh/electrobun/blob/3a618ef823e6d7755326b8783ca5b9e14b94a209/package/src/native/linux/nativeWrapper.cpp#L3644-L3654)) and new-window
+  requests on WebView2
+  ([`NewWindowRequested`](https://github.com/blackboardsh/electrobun/blob/3a618ef823e6d7755326b8783ca5b9e14b94a209/package/src/native/win/nativeWrapper.cpp#L7960-L7980)). The artifact smoke's
+  link and `_blank` probes stay as the contract on all three platforms.
+- **Desktop `exactOptionalPropertyTypes` off.** The 2.0.8 SDK sources type-check under it (electrobun#516).
 - **Windows preload socket-port stripping** (Electrobun 2.0.1 bound a shared fixed port). Gone in 2.0.5,
   which binds `SO_EXCLUSIVEADDRUSE` and injects the bound port ([[module-desktop]]).
 
 ## Not temporary workarounds
 
 No custom SDK resolver, metadata validator or command runner; the web-owned title bar; Linux without an
-application menu; unsupported DevTools focus and notification-click callbacks; and `thinkrail://` links
+application menu; unsupported DevTools focus; native notifications without a click action (Electrobun 2.0.8
+has click callbacks on macOS only, and the desktop does not use them); no macOS banner while ThinkRail is the
+active app (`showWhenFocused: false`, against 2.0.8's default); and `thinkrail://` links
 only on macOS (`app.urlSchemes` registers nothing on Windows or Linux) are deliberate choices or accepted
 gaps in [[module-desktop]]. An Electrobun upgrade does not remove them silently.
 
-These native identity gaps, present in Electrobun 2.0.5 / Hutch 0.28.2, are accepted rather than
+These native identity gaps, present in Electrobun 2.0.8 / Hutch 0.31.0, are accepted rather than
 worked around; an upgrade that closes one drops it from this list:
 
 - **Linux window icon.** Electrobun resolves its automatic window icon, `Resources/appIcon.png`,

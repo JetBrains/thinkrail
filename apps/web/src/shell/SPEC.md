@@ -99,8 +99,8 @@ After `main.tsx`'s synchronous first-paint apply, Shell is the sole mounted them
 
 `AppResourceHost` registers the bundled resource renderers once, at import, with interactive-HTML globs for
 `WORKSPACE_MOCKUP_DIR` — and none when `hasNativeMessageBridge(globalThis)` finds an Electrobun or WebView2
-message bridge on the page, because those answer every frame and a mockup script could reach native code
-([[module-resource-renderers]], [[electrobun-compatibility]]). The check runs after the desktop preload,
+message bridge on the page, because a mockup script that reached one could run code in the trusted page
+([[module-resource-renderers]] and [[electrobun-compatibility]] record how each renderer scopes its bridges and why the rule stays). The check runs after the desktop preload,
 which installs the bridges before any page script. It also supplies the store's source-diff wrapping
 preference and setter to `ResourcePreferencesProvider`. `main.tsx` initializes `diffWrapPreference` before
 rendering: only the stored literal `true` enables wrapping; absent, malformed or inaccessible storage leaves

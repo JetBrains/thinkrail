@@ -72,7 +72,7 @@ ThinkRail 会读取已有的 pi 配置（`~/.pi/agent`）。如需切换配置�
 
 ## 更新
 
-- **桌面应用**：带有有效更新源标识的正式版和 nightly 安装包会在后台检查更新。在 **Settings → Updates** 中依次选择下载、准备更新和 **Install & Restart**。只有选择安装并重启后才会应用更新。
+- **桌面应用**：带有有效更新源标识的正式版和 nightly 安装包会在后台检查更新。在 **Settings → Updates** 中依次选择下载和 **Install & Restart**。只有选择安装并重启后才会应用更新。
 - **命令行启动器**：可以执行 `thinkrail update`。更新成功后需要手动重启正在运行的服务。
 - **从源码运行**：通过 Git 更新代码并重新构建。`thinkrail update` 安装的是已发布的可执行文件，不会更新源码工作目录。
 
