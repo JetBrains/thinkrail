@@ -96,7 +96,8 @@ the palette ranks with — kept here so host-side search can rank with the same 
 - **Public surface (`index.ts`):** `export type *` of `piProtocol` + `domain` + `nativeClient`
   (`NativeUpdateState` / `NativeUpdateBridge`, `NativeWindowState` / `NativeWindowControlsBridge`,
   `NativeQuitHint` / `NativeCommand` / `NativeShortcutsBridge`, and
-  `NativeNotificationInput` / `NativeNotificationBridge`, `NativePageZoomAction` / `NativePageZoomBridge`,
+  `NativeNotificationInput` / `NativeNotificationBridge`, `NativePageZoomAction` /
+  `NativePageZoomRequestSource` / `NativePageZoomSource` / `NativePageZoomBridge`,
   `NativeClipboardContent` / `NativeClipboardFile` / `NativeClipboardBridge`, and `NativeMenuBridge`
   (translated native menu labels), the optional shell-local desktop capabilities); `attachments` (§ Chat
   attachments);
@@ -196,8 +197,9 @@ the palette ranks with — kept here so host-side search can rank with the same 
   `NativeNotificationInput` and `NativeNotificationBridge` carry `show({ title, subtitle?, body,
   silent? })` (fire-and-forget OS notification, no callback or id) and an optional `isWindowFocused()`
   that reports OS-level window focus (true even when DevTools has renderer focus);
-  `NativePageZoomAction` and `NativePageZoomBridge` carry `request("in" | "out" | "reset")`, a
-  fire-and-forget step of the native page zoom. The
+  `NativePageZoomAction` and `NativePageZoomBridge` carry `request("in" | "out" | "reset", source?)`, a
+  fire-and-forget step of the native page zoom, plus `current()` and `subscribe` for the zoom the native
+  side applied. The
   same web bundle discovers these capabilities without importing a native SDK. An optional
   `HostUpdateNotice` carries a closed CLI-host update lifecycle; protocol-gated `host.update` is an empty
   request that can start only the launcher's pre-bound updater. The browser never supplies a command, path,
@@ -933,9 +935,13 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   no callback or id) and an optional `isWindowFocused()` that reports OS-level window focus — true even
   when DevTools has renderer focus, unlike `document.hasFocus()`. The deep-link bridge pushes
   `NativeOpenFileRequest` (`file`, `line`, optional `column`) from an OS `thinkrail://` URL; it is a
-  desktop-only subscription seam, not host-wire state. The page-zoom bridge's one action
-  `request(action)` asks the native side to step (`in` / `out`) or reset its page zoom; it returns nothing
-  and the web keeps no zoom state. `NativePageZoomAction` is the one definition of the actions; the
+  desktop-only subscription seam, not host-wire state. The page-zoom bridge's action
+  `request(action, source?)` asks the native side to step (`in` / `out`) or reset its page zoom and returns
+  nothing; `source` (`NativePageZoomRequestSource`: `shortcut` / `palette` / `settings`) says who asked.
+  `current()` is the last zoom the native side reported (`null` before the first report) and
+  `subscribe(listener)` reports each zoom it applies with its `NativePageZoomSource` (a request source,
+  `gesture` for a finished pinch, or `restore` for the remembered zoom re-applied on load). The web keeps no
+  zoom state of its own: it reads these. `NativePageZoomAction` is the one definition of the actions; the
   desktop's zoom chords send the same ones. The clipboard bridge's one action `read()` answers what the
   system clipboard holds when the webview hid it from a paste: an image (its MIME type and bytes), the files
   a file manager copied (path, name, size, and an image file's bytes while they fit the read's budget),

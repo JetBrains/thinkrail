@@ -53,6 +53,10 @@ not this module; the theme-aware highlighter remains app-local.
   browser-reported platform but accept an explicit platform string so non-browser callers and
   tests never inherit a host runtime's synthetic `navigator` accidentally; the label optionally renders the
   Alt variant — `⌥⌘N` / `Ctrl+Alt+N` — so shortcut chrome never composes modifier glyphs itself), and
+  **`readNativePageZoomBridge()`** / **`getNativePageZoomBridge()`** (the optional desktop
+  `NativePageZoomBridge` global, accepted only with its `request`, `current` and `subscribe` functions —
+  `shell`'s palette and zoom toast and `panels`' Appearance row and settings catalog all need it, and
+  `panels` may not import `shell`), and
   **`copyText()`**
   (clipboard write reporting whether it landed — one place for the *degradation*: an insecure context
   (plain-http remote access) or a denied permission has no clipboard, and every caller's answer is the same
@@ -153,7 +157,7 @@ not this module; the theme-aware highlighter remains app-local.
   boundary at 48 UTF-16 units with `…` — never inside a surrogate pair — as `source: "prompt"` with the full
   head as `tooltip`; else `chatName`'s generic label as `source: "default"`; every surface that shows a chat
   title renders one `chatLabel`, so trimming, the `data-title-source` marker and the tooltip agree and the
-  agent's or user's title replaces the label everywhere at once), `platformShortcutLabel`, `hasPlatformModifier`, `platformFamily`, `copyText`, `randomId`, `randomUuid`,
+  agent's or user's title replaces the label everywhere at once), `platformShortcutLabel`, `hasPlatformModifier`, `platformFamily`, `readNativePageZoomBridge`, `getNativePageZoomBridge`, `copyText`, `randomId`, `randomUuid`,
   `MCP_STATE_KEY`, `mcpStateLabel`, `mcpStateTone`, `mcpStatusLabel`, `mcpToolCountLabel`, `isMcpAttentionState`,
   `isMcpActiveState`, the `McpStateTone` type,
   `DOUBLE_CLICK_SETTLE_MS`, `firstClickOnly`, `doubleClickPendingMs`, `tupleKey`, `parseTupleKey`, `layoutResourceIdentity`,
@@ -168,7 +172,7 @@ not this module; the theme-aware highlighter remains app-local.
 - **Allowed deps:** React (the viewport subscription hook only); `@thinkrail/locales` (the relative-time,
   compact-age and MCP state labels, resolved in the active locale at call time, and the bundled `EN`
   catalog `isMessageKey` checks against);
-  `@thinkrail/contracts` (types only for canonical messages, `McpServerState`, and the `GitDiffScope` the
+  `@thinkrail/contracts` (types only for canonical messages, `McpServerState`, `NativePageZoomBridge`, and the `GitDiffScope` the
   default tab names read; the layout-resource identity input is a local structural type); `@pierre/highlights` (the per-file highlighting modules only — never reachable
   through the barrel).
 - **Forbidden:** every app-internal module — this is a leaf.

@@ -22,6 +22,7 @@ interface ThemeOption {
 async function openAppearance(page: Page): Promise<Locator> {
 	const dialog = await openSettingsSection(page, "appearance");
 	await expect(dialog.getByTestId("theme-mode-control")).toBeVisible();
+	await expect(dialog.getByTestId("interface-zoom")).toHaveCount(0);
 	return dialog;
 }
 

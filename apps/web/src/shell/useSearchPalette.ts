@@ -2,7 +2,7 @@ import { t as globalT, useT } from "@thinkrail/locales/react";
 import { useEffect, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { openFindInFiles } from "../findInFiles";
-import { chatDisplayName, copyText } from "../lib";
+import { chatDisplayName, copyText, readNativePageZoomBridge } from "../lib";
 import { canStartProjectlessChat, startProjectlessChat } from "../panels/chatActions";
 import { enterDefaultWorkspace } from "../panels/defaultWorkspace";
 import { startChatInTab } from "../panels/openChat";
@@ -76,7 +76,6 @@ import {
 } from "./extensionPanelHost";
 import { useResolvedKeybindings } from "./keybindingState";
 import { collectCenterGroups } from "./layout";
-import { readNativePageZoomBridge } from "./nativePageZoom";
 import { type HostHitTargets, openHostHit } from "./openHostHit";
 import {
 	buildCommands,

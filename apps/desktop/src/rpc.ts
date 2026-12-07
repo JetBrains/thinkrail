@@ -7,7 +7,12 @@ import type {
 	NativeUpdateState,
 	NativeWindowState,
 } from "@thinkrail/contracts";
-import type { PageZoomAction, PageZoomGesture } from "./pageZoom";
+import type {
+	PageZoomAction,
+	PageZoomGesture,
+	PageZoomRequestSource,
+	PageZoomSource,
+} from "./pageZoom";
 import type { WindowChromeGeometry } from "./windowChrome";
 
 export type DesktopRpc = {
@@ -31,7 +36,7 @@ export type DesktopRpc = {
 			preferenceWrite: { key: string; value: string };
 			preferenceRemove: { key: string };
 			titleBarDoubleClick: undefined;
-			pageZoomRequested: { action: PageZoomAction };
+			pageZoomRequested: { action: PageZoomAction; source: PageZoomRequestSource };
 			pageZoomGestureRequested: PageZoomGesture;
 			menuLabelsChanged: { labels: Record<string, string> };
 		};
@@ -46,6 +51,7 @@ export type DesktopRpc = {
 			windowFocusChanged: { focused: boolean };
 			quitHintChanged: { hint: NativeQuitHint };
 			nativeCommand: { command: NativeCommand };
+			pageZoomChanged: { zoom: number; source: PageZoomSource };
 		};
 	};
 };

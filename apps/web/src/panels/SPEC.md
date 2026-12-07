@@ -909,7 +909,7 @@ a project picker, the prompt hero, and the reused
   declarative entry per setting (id, section, label and description keys, keywords, and protocol / `when`
   gates over `useSettingsCatalogContext`: the protocol, an active workspace, the host platform, and the
   states without which a row does not render at all — a signed-in provider, voice files on disk, a launched
-  survey), kept to the sections the nav shows (`availableSettings`), plus the `searchEntries` shell
+  survey, the desktop page-zoom bridge), kept to the sections the nav shows (`availableSettings`), plus the `searchEntries` shell
   injects (one per shortcut, [[submodule-web-shell]]) and the dialog's own entries for each installed
   extension and the settings it declares (`installedExtensionSearchEntries`, from the store's catalog). `settingsSearch.ts` ranks them with contracts' tiered matcher over label, description, section name and
   keywords. While a query is active its results replace the content pane: a listbox whose options name
@@ -1281,7 +1281,7 @@ a project picker, the prompt hero, and the reused
   versions, `main` otherwise) as its description, the **Language files folder** row (Copy path / Open
   folder, `locales.reveal`, offered in every client like workspace reveal — a remote browser uses the path)
   and a **How to contribute** link to CONTRIBUTING's Translations section;
-  **`AppearanceSettings`** holds only themes. **Theme mode** is a cheap segmented choice, **System / Light
+  **`AppearanceSettings`** holds the themes and, on the desktop only, the interface zoom. **Theme mode** is a cheap segmented choice, **System / Light
   / Dark**, System only from `THEME_SYSTEM_PROTOCOL_VERSION` (older hosts keep fixed-only behavior). Light
   or Dark shows **one always-open list of that mode's themes** (`theme-list-light|dark`, options
   `theme-option-<id>`); System shows **the Light theme and Dark theme lists side by side** as two cards, like
@@ -1315,6 +1315,20 @@ a project picker, the prompt hero, and the reused
   as the description of the **Theme files folder** row (`theme-folder`; Copy path / Open folder,
   `themes.reveal`) and one warning notice per unusable file (`themes`' issue list). The page reads the
   catalog and issues through `onThemesChange`, so a dropped file appears in the lists without reopening.
+  Between the theme and Custom themes groups, a **Zoom** group (`InterfaceZoomSettings.tsx`, scope tag *This computer*, "Only this desktop
+  app. Browsers have their own zoom.") renders only where `lib`'s `readNativePageZoomBridge` finds the desktop
+  `NativePageZoomBridge` ([[module-desktop]], *Native page zoom*), so a browser shows neither the group nor
+  its catalog entry (`interface-zoom`, gated by the catalog context's `pageZoom`). Its one row,
+  **Interface zoom** (`InterfaceZoomRow`, variant A of the approved mockup), shows the native zoom as
+  `Math.round(zoom * 100)%` in tabular figures — an in-between pinch value such as 87% as is — between `−`
+  and `+` buttons that step like the chords (`request("out" | "in", "settings")`), and its description names
+  the chords as keycaps (`DESKTOP_KEYS` through `chordCaps`) and says the value is remembered. The value is
+  `useSyncExternalStore` over the bridge's `subscribe` and `current()`, never a copy in the store; the row
+  renders nothing until the bridge has reported a zoom. Reset (`request("reset", "settings")`) is always
+  shown and disabled at 100% rather than hidden like the kit's Changed/Reset pair, as the mockup decided; it
+  carries `data-setting-reset`, so Delete on the row resets, and it moves focus to the row before resetting,
+  so focus survives it disabling itself. The zoom is not an `AppConfig` value or a client preference, so it
+  has no entry in `settingDefaults`.
   **`TextFontsSettings`** (**Text & fonts**) composes, from `FONTS_PROTOCOL_VERSION`
   ([[submodule-web-fonts]] applies what they save), an **Interface** group (`InterfaceFontsGroup`: the
   Interface font picker; **Text weight**, a cheap `SettingsSlider` −70…+130 in steps of 10 that shifts code

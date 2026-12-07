@@ -89,6 +89,10 @@ rail in macOS browsers where `⌘?` opens the browser Help menu) and rebound in 
 - **Themes** (**Settings › Appearance**): built-in dark, light, minimal, and high-contrast themes
   (follow system or pick fixed). Create custom themes by saving a `*.theme.json` copy into
   `~/.thinkrail/themes` (live-reloaded on save).
+- **Interface zoom** (desktop app only, **Settings › Appearance**): scales the whole interface from 50%
+  to 200% with `−` / `+` and Reset, the same zoom as `Mod+=` / `Mod+-` / `Mod+0` (numpad), the macOS
+  trackpad pinch and the palette's Zoom commands; a brief toast shows the new value, and the app reopens
+  at the last zoom.
 - **Fonts** (**Settings › Text & fonts**): choose bundled Geist & JetBrains Mono, system fonts, or
   font files in `~/.thinkrail/fonts`; adjust code size, terminal font size (empty follows the code
   size), ligatures, text weight, and chat/code line widths.

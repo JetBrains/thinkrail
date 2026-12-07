@@ -36,7 +36,8 @@ import {
 	readNativeLabels,
 	writeNativeLabels,
 } from "./nativeLabels";
-import { createPageZoomGestureHandler, nextPageZoom } from "./pageZoom";
+import { createPageZoomGestureHandler, nextPageZoom, type PageZoomSource } from "./pageZoom";
+import { PageZoomStore } from "./pageZoomStore";
 import {
 	injectInitialDesktopPreferences,
 	readDesktopPreferenceRemove,
@@ -329,6 +330,9 @@ async function start(): Promise<void> {
 	const origin = `http://127.0.0.1:${host.port}`;
 	const routes = new RouteStore(join(userData, "routes.json"));
 	const preferences = new PreferenceStore(join(userData, "preferences.json"));
+	const pageZoom = new PageZoomStore(join(userData, "page-zoom.json"), (error) =>
+		desktopError("page_zoom", "could not save the page zoom", error),
+	);
 	const initialRoute = routes.read(BACKEND_PROFILE_ID, WINDOW_ID);
 	const initialPreferences = preferences.read(BACKEND_PROFILE_ID, WINDOW_ID);
 	const titleBarProbePath = neutral
@@ -352,10 +356,22 @@ async function start(): Promise<void> {
 		if (update.state) windowControlsProbe.state = update.state;
 		writeReady(windowControlsProbePath, windowControlsProbe);
 	};
+	const pageZoomProbePath = neutral
+		? undefined
+		: process.env.THINKRAIL_DESKTOP_PAGE_ZOOM_PROBE_FILE;
 	let mainWindow: BrowserWindow;
+	const commitPageZoom = (zoom: number, source: PageZoomSource) => {
+		pageZoom.write(zoom);
+		rpc.send.pageZoomChanged({ zoom, source });
+	};
+	const applyPageZoom = (zoom: number, source: PageZoomSource) => {
+		mainWindow.setPageZoom(zoom);
+		commitPageZoom(zoom, source);
+	};
 	const handlePageZoomGesture = createPageZoomGestureHandler({
 		getPageZoom: () => mainWindow.getPageZoom(),
 		setPageZoom: (zoom) => mainWindow.setPageZoom(zoom),
+		settle: (zoom) => commitPageZoom(zoom, "gesture"),
 	});
 	let handleTitleBarDoubleClick: () => Promise<void> = async () => {};
 	const rpc = BrowserView.defineRPC<DesktopRpc>({
@@ -419,8 +435,8 @@ async function start(): Promise<void> {
 					}
 					void handleTitleBarDoubleClick();
 				},
-				pageZoomRequested: ({ action }) => {
-					mainWindow.setPageZoom(nextPageZoom(mainWindow.getPageZoom(), action));
+				pageZoomRequested: ({ action, source }) => {
+					applyPageZoom(nextPageZoom(mainWindow.getPageZoom(), action), source);
 				},
 				pageZoomGestureRequested: handlePageZoomGesture,
 				menuLabelsChanged: ({ labels }) => {
@@ -511,6 +527,19 @@ async function start(): Promise<void> {
 				}
 			}
 		}
+		mainWindow.webview.on("dom-ready", () => {
+			applyPageZoom(pageZoom.read(), "restore");
+			if (pageZoomProbePath) writeReady(pageZoomProbePath, { zoom: mainWindow.getPageZoom() });
+		});
+		let mainWindowOpen = true;
+		const savePageZoom = () => {
+			if (mainWindowOpen) pageZoom.write(mainWindow.getPageZoom());
+		};
+		mainWindow.on("will-close", savePageZoom);
+		mainWindow.on("close", () => {
+			mainWindowOpen = false;
+		});
+		Electrobun.events.on("before-quit", savePageZoom);
 		installWindowChromeGeometry(
 			mainWindow,
 			() => windowChromeGeometry(windowChrome, mainWindow.isFullScreen()),

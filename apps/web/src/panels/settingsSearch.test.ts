@@ -19,6 +19,7 @@ const LATEST: SettingsCatalogContext = {
 	signedInProviders: true,
 	voiceFiles: true,
 	survey: true,
+	pageZoom: true,
 };
 
 const groups = (hasUpdates = true, protocolVersion: number | null = PROTOCOL_VERSION) =>

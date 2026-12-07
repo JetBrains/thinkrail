@@ -108,8 +108,14 @@ export interface NativeShortcutsBridge {
 
 export type NativePageZoomAction = "in" | "out" | "reset";
 
+export type NativePageZoomRequestSource = "shortcut" | "palette" | "settings";
+
+export type NativePageZoomSource = NativePageZoomRequestSource | "gesture" | "restore";
+
 export interface NativePageZoomBridge {
-	request(action: NativePageZoomAction): void;
+	request(action: NativePageZoomAction, source?: NativePageZoomRequestSource): void;
+	current(): number | null;
+	subscribe(listener: (zoom: number, source: NativePageZoomSource) => void): () => void;
 }
 
 /** A local file a file manager put on the clipboard; `image` carries an image file's bytes (base64) within the read's budget. */

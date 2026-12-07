@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { RiBarChartBoxLine } from "@remixicon/react";
-import { type NativePageZoomAction, PROTOCOL_VERSION, type Workspace } from "@thinkrail/contracts";
+import {
+	type NativePageZoomAction,
+	type NativePageZoomBridge,
+	PROTOCOL_VERSION,
+	type Workspace,
+} from "@thinkrail/contracts";
 import { currentTranslator } from "@thinkrail/locales/react";
 import type { RegisteredPanel } from "../extensions";
 import { type KeybindingId, keybindingShortcut, resolveKeybindings } from "../keybindings";
@@ -471,9 +476,15 @@ describe("palette extension panel commands", () => {
 describe("palette page zoom commands", () => {
 	const zoomRows = ["view.zoomIn", "view.zoomOut", "view.zoomReset"] as const;
 
+	const bridge = (request: NativePageZoomBridge["request"]): NativePageZoomBridge => ({
+		request,
+		current: () => 1,
+		subscribe: () => noop,
+	});
+
 	test("are offered only where the desktop exposes the page zoom bridge", () => {
 		for (const id of zoomRows) expect(row(id, deps())).toBeUndefined();
-		const catalog = deps({ pageZoom: { request: noop }, activeWorkspace: null });
+		const catalog = deps({ pageZoom: bridge(noop), activeWorkspace: null });
 		expect(zoomRows.map((id) => row(id, catalog)?.title)).toEqual([
 			"Zoom in",
 			"Zoom out",
@@ -481,16 +492,24 @@ describe("palette page zoom commands", () => {
 		]);
 	});
 
-	test("show the preload's chords and run the matching request", () => {
-		const requested: NativePageZoomAction[] = [];
-		const catalog = deps({ pageZoom: { request: (action) => requested.push(action) } });
+	test("show the preload's chords and run the matching request as the palette", () => {
+		const requested: [NativePageZoomAction, string | undefined][] = [];
+		const catalog = deps({
+			pageZoom: bridge((action, source) => {
+				requested.push([action, source]);
+			}),
+		});
 		expect(zoomRows.map((id) => row(id, catalog)?.shortcut)).toEqual([
 			{ key: "=", mod: true },
 			{ key: "-", mod: true },
 			{ key: "Num 0", mod: true },
 		]);
 		for (const id of zoomRows) row(id, catalog)?.run?.();
-		expect(requested).toEqual(["in", "out", "reset"]);
+		expect(requested).toEqual([
+			["in", "palette"],
+			["out", "palette"],
+			["reset", "palette"],
+		]);
 	});
 });
 
@@ -583,6 +602,7 @@ describe("palette Settings rows", () => {
 		signedInProviders: true,
 		voiceFiles: true,
 		survey: true,
+		pageZoom: true,
 	};
 	const settingsRows = (overrides: Partial<SettingsCatalogContext>, opened: unknown[][] = []) =>
 		buildSettingsItems(

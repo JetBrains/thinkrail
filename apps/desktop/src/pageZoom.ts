@@ -1,6 +1,13 @@
-import type { NativePageZoomAction, NativePageZoomBridge } from "@thinkrail/contracts";
+import type {
+	NativePageZoomAction,
+	NativePageZoomBridge,
+	NativePageZoomRequestSource,
+	NativePageZoomSource,
+} from "@thinkrail/contracts";
 
 export type PageZoomAction = NativePageZoomAction;
+export type PageZoomRequestSource = NativePageZoomRequestSource;
+export type PageZoomSource = NativePageZoomSource;
 
 export type PageZoomGesture =
 	| { phase: "start" }
@@ -29,6 +36,10 @@ const PAGE_ZOOM_FACTORS = [
 ] as const;
 const PAGE_ZOOM_TOLERANCE = 0.001;
 
+export function clampPageZoom(zoom: number): number {
+	return Math.min(PAGE_ZOOM_MAX, Math.max(PAGE_ZOOM_MIN, zoom));
+}
+
 function pageZoomActionForShortcut(
 	event: PageZoomShortcutEvent,
 	platform: string,
@@ -55,9 +66,27 @@ export function handlePageZoomShortcut(
 }
 
 export function createPageZoomBridge(
-	request: (action: PageZoomAction) => void,
-): NativePageZoomBridge {
-	return Object.freeze({ request });
+	request: (action: PageZoomAction, source: PageZoomRequestSource) => void,
+): { bridge: NativePageZoomBridge; publish(zoom: number, source: PageZoomSource): void } {
+	let current: number | null = null;
+	const listeners = new Set<(zoom: number, source: PageZoomSource) => void>();
+	return {
+		bridge: Object.freeze({
+			request: (action: PageZoomAction, source: PageZoomRequestSource = "palette") =>
+				request(action, source),
+			current: () => current,
+			subscribe: (listener: (zoom: number, source: PageZoomSource) => void) => {
+				listeners.add(listener);
+				return () => {
+					listeners.delete(listener);
+				};
+			},
+		}),
+		publish: (zoom, source) => {
+			current = zoom;
+			for (const listener of listeners) listener(zoom, source);
+		},
+	};
 }
 
 export function installPageZoomGestures(
@@ -103,24 +132,31 @@ export function installPageZoomGestures(
 export function createPageZoomGestureHandler(port: {
 	getPageZoom(): number;
 	setPageZoom(zoom: number): void;
+	settle(zoom: number): void;
 }): (gesture: PageZoomGesture) => void {
 	let start: number | null = null;
+	let last: number | null = null;
 	return (gesture) => {
 		if (gesture.phase === "start") {
 			start = port.getPageZoom();
+			last = null;
 			return;
 		}
 		if (gesture.phase === "end") {
+			if (last !== null) port.settle(last);
 			start = null;
+			last = null;
 			return;
 		}
-		if (start !== null) port.setPageZoom(pageZoomForGesture(start, gesture.scale));
+		if (start === null) return;
+		last = pageZoomForGesture(start, gesture.scale);
+		port.setPageZoom(last);
 	};
 }
 
 export function pageZoomForGesture(start: number, scale: number): number {
 	if (!Number.isFinite(scale) || scale <= 0) return start;
-	return Math.min(PAGE_ZOOM_MAX, Math.max(PAGE_ZOOM_MIN, start * scale));
+	return clampPageZoom(start * scale);
 }
 
 export function nextPageZoom(current: number, action: PageZoomAction): number {

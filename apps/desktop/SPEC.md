@@ -22,6 +22,7 @@ engine architecture.
 - **Owns:** Electrobun configuration and lifecycle; native window policy, including the per-platform
   title-bar treatment and the window-chrome geometry it publishes to the web client; local `bootHost()` startup;
   packaged resource staging; the PI-compatible server-runtime bundle; desktop route preload/persistence;
+  the remembered native page zoom (*Native page zoom*);
   a bounded generic client-preference adapter under stable backend-profile/window identity; and the
   opt-in live-window test seam. Standalone artifact harnesses belong to [[module-artifact-tests]].
 - **Public surface:** the packaged desktop application and its installers. No test-helper library is
@@ -132,7 +133,7 @@ byte-identical JS for a different checkout path (the generated entry's absolute 
 existing chunk id with different content. `preBuild` also refuses to stage web `.map` files.
 
 Handled native-shell failures that carry an error (keyboard state, title-bar double-click, update
-listener/lifecycle/journal, native-label writes, leaving the bundle working directory, Windows frame restore,
+listener/lifecycle/journal, native-label and page-zoom writes, leaving the bundle working directory, Windows frame restore,
 Windows window icon, Windows taskbar identity, startup) go through `errorReporting.ts`'s
 `desktopError(scope, message, error)`:
 the `[desktop] …` console line stays, and once the host has booted the error is forwarded to
@@ -251,13 +252,37 @@ yields gestures claimed by page content and forwards validated scales; the main 
 at gesture start and applies each absolute scale against that baseline, bounded to 50%–200%, so updates never
 compound or introduce a second zoom owner. The web app owns no duplicate shortcut, gesture, or zoom state.
 
+**Remembered zoom.** The main process is the only zoom owner and remembers its value per installation in
+`<userData>/page-zoom.json`, a versioned `{ version: 1, zoom }` document (`pageZoomStore.ts`), written to a
+`.partial` file and renamed over the old one, as the update journal does. Reads are bounded like
+`routes.json`'s: a missing, oversized, unreadable, wrong-version or non-finite value reads as 100%, and every
+value is clamped to 50%–200% (`clampPageZoom`, beside the step factors in `pageZoom.ts`). An unchanged value is
+not rewritten, and a failed write is reported (`page_zoom`) while the in-memory value stays current. Zoom is
+per device, so it is neither a host `AppConfig` field nor a key of the web's client-preference map (the web
+would become a second owner); no wire protocol changes.
+- **Restore.** The store is read before the main window opens; every main-window `dom-ready` applies its
+  value with `setPageZoom`, so a reload keeps it whether or not the native zoom survives reload by itself.
+- **Save and push.** Every zoom the main process applies — a chord, a palette or Settings request, the pinch
+  at gesture end (intermediate pinch scales are applied but neither saved nor pushed), and the `dom-ready`
+  restore — is saved and pushed to the webview as `pageZoomChanged { zoom, source }`, the source being
+  `shortcut`, `palette`, `settings`, `gesture` or `restore`.
+- **Zoom changed outside the handlers** (WebView2's Ctrl+wheel) is saved from `getPageZoom()` on the main
+  window's `will-close` and on `before-quit` while the window is still open. `will-close` covers the last
+  window closing, whose quit runs only after Electrobun has removed the webview; after `close` the getter
+  would read Electrobun's 100% fallback, so nothing is saved from it.
+- The neutral e2e host window restores, saves and pushes nothing.
+
 The web app claims the main-row `Mod+0` (focus Projects, [[submodule-web-keybindings]]) in its capture
 phase, so the preload yields it and reset stays on `Mod+Numpad0`: the numpad key types `0` for the preload's
 `key` match and is not the web's `Digit0`. The preload also exposes the frozen non-enumerable
-`__THINKRAIL_NATIVE_PAGE_ZOOM__` `NativePageZoomBridge` ([[module-contracts]]) on every desktop platform:
-`request("in" | "out" | "reset")` sends the same `pageZoomRequested` message as the chords. The web palette's
-Zoom in / Zoom out / Reset zoom rows ([[submodule-web-shell]]) call it, so a keyboard without a numpad can
-still reset zoom; they display `Mod+=`, `Mod+-` and `Mod+Numpad0` and bind nothing.
+`__THINKRAIL_NATIVE_PAGE_ZOOM__` `NativePageZoomBridge` ([[module-contracts]]) on every desktop platform
+(`createPageZoomBridge`): `request("in" | "out" | "reset", source)` sends the same `pageZoomRequested`
+message as the chords, which send source `shortcut` (an omitted source reads as `palette`); `current()` is the
+last pushed zoom (`null` before the first push) and `subscribe` fans each `pageZoomChanged` out with its
+source. The web palette's Zoom in / Zoom out / Reset zoom rows ([[submodule-web-shell]]) call it with
+`palette`, so a keyboard without a numpad can still reset zoom; they display `Mod+=`, `Mod+-` and
+`Mod+Numpad0` and bind nothing. Settings → Appearance's Interface zoom row ([[submodule-web-panels]]) steps and
+resets through it with `settings`, and the shell toasts the `shortcut`, `gesture` and `palette` pushes.
 
 ## Native clipboard (Linux paste)
 
@@ -520,7 +545,8 @@ forwarded; counting receipt as well as handling lets the second phase detect a f
 click that the single-flight handler would drop. With a window-controls probe file,
 `window-controls-maximize` / `window-controls-restore` click the HTML caption button once it carries the
 expected label, and the launcher records every window-control request it handles plus the last published
-`NativeWindowState`. These hooks need the live window; their standalone
+`NativeWindowState`. With a page-zoom probe file (`THINKRAIL_DESKTOP_PAGE_ZOOM_PROBE_FILE`) the launcher
+writes `{ zoom }` read back from `getPageZoom()` after each `dom-ready` restore. These hooks need the live window; their standalone
 drivers and assertions live in the test package, which product code never imports.
 
 ## Build and release

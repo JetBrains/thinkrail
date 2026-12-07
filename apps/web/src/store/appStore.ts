@@ -530,6 +530,7 @@ export interface Toast {
 	title?: string;
 	durationMs?: number;
 	action?: { label: string; onClick: () => void };
+	slot?: string;
 }
 
 const MAX_TOASTS = 5;
@@ -5434,7 +5435,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 		if (twin) return twin.id;
 		const id = randomUuid();
 		set((s) => {
-			const next = [...s.toasts, { ...toast, id }];
+			const kept =
+				toast.slot === undefined ? s.toasts : s.toasts.filter((t) => t.slot !== toast.slot);
+			const next = [...kept, { ...toast, id }];
 			let actionlessToDrop = Math.max(0, next.length - MAX_TOASTS);
 			return {
 				toasts: next.filter((candidate) => {
