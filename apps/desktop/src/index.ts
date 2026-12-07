@@ -36,6 +36,7 @@ import {
 	readNativeLabels,
 	writeNativeLabels,
 } from "./nativeLabels";
+import { nativeNotificationOptions } from "./nativeNotification";
 import { createPageZoomGestureHandler, nextPageZoom, type PageZoomSource } from "./pageZoom";
 import { PageZoomStore } from "./pageZoomStore";
 import {
@@ -371,12 +372,7 @@ async function start(): Promise<void> {
 					return undefined;
 				},
 				showNotification: (input): undefined => {
-					Utils.showNotification({
-						title: input.title,
-						body: input.body,
-						...(input.subtitle === undefined ? {} : { subtitle: input.subtitle }),
-						...(input.silent === undefined ? {} : { silent: input.silent }),
-					});
+					Utils.showNotification(nativeNotificationOptions(input));
 				},
 				readClipboard: () =>
 					readNativeClipboard({
