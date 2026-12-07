@@ -118,8 +118,13 @@ never quarantined. Where MDM or Defender blocks them anyway, the engine reports 
   - **Otherwise a junction inside an owner-only parent.** The engine tries each ASCII base in turn:
     `tmpdir()` or its short path, then `%ProgramData%`, then `%PUBLIC%`.
     1. It creates `thinkrail-speech-<host pid>-<uuid>\` with an exclusive `mkdir`.
-    2. It restricts that parent with `icacls /inheritance:r /grant:r *<SID>:(OI)(CI)F`, the SID taken
-       from `whoami /user`. Both run from `System32` through `@thinkrail/shared/spawn`, bounded at 5 s.
+    2. It restricts that parent with `icacls <parent> /L /inheritance:r /grant:r *<SID>:(OI)(CI)F`. The
+       SID comes from `whoami /user`, resolved once per process before any folder exists, so nothing is
+       spawned between `mkdir` and `icacls`. `/L` makes `icacls` act on the folder entry itself: if
+       another user turned the fresh, still-inheriting folder into a junction in that gap, the ACL lands
+       on the link rather than rewriting the DACL of whatever it points to, and a parent that is
+       already a link is refused before `icacls` runs. Both tools run from `System32` through
+       `@thinkrail/shared/spawn`, bounded at 5 s.
     3. Only then does it create the junction `model\` to the model's directory inside it.
 
     The engine gets `<parent>\model\<file>`. A base whose `mkdir`, ACL or junction fails is cleaned up

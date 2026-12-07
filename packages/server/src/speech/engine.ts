@@ -132,14 +132,22 @@ function system32(exe: string): string {
 	return join(process.env.SystemRoot ?? "C:\\Windows", "System32", exe);
 }
 
-function restrictToCurrentUser(dir: string): boolean {
+let currentUserSid: string | null | undefined;
+
+function currentUserSidOnce(): string | null {
+	if (currentUserSid !== undefined) return currentUserSid;
 	const who = spawnSyncCaptured([system32("whoami.exe"), "/user", "/fo", "csv", "/nh"], {
 		timeoutMs: ACL_TIMEOUT_MS,
 	});
-	const sid = who.exitCode === 0 ? /"(S-1-[\d-]+)"/.exec(who.stdout)?.[1] : undefined;
-	if (!sid) return false;
+	currentUserSid = (who.exitCode === 0 && /"(S-1-[\d-]+)"/.exec(who.stdout)?.[1]) || null;
+	return currentUserSid;
+}
+
+function restrictToCurrentUser(dir: string): boolean {
+	const sid = currentUserSidOnce();
+	if (!sid || lstatSync(dir).isSymbolicLink()) return false;
 	const acl = spawnSyncCaptured(
-		[system32("icacls.exe"), dir, "/inheritance:r", "/grant:r", `*${sid}:(OI)(CI)F`],
+		[system32("icacls.exe"), dir, "/L", "/inheritance:r", "/grant:r", `*${sid}:(OI)(CI)F`],
 		{ timeoutMs: ACL_TIMEOUT_MS },
 	);
 	return acl.exitCode === 0;
@@ -196,7 +204,7 @@ export function prepareWindowsModelPath(
 	if (short && isAsciiPath(short)) return { path: short, cleanup: NOOP };
 	const file = basename(modelPath);
 	const restrictToOwner = deps.restrictToOwner ?? restrictToCurrentUser;
-	if (isAsciiPath(file)) {
+	if (isAsciiPath(file) && (deps.restrictToOwner || currentUserSidOnce())) {
 		for (const base of asciiAliasBases(deps)) {
 			const parent = join(base, `${MODEL_ALIAS_PREFIX}${process.pid}-${randomUUID()}`);
 			const link = createModelAlias(parent, dirname(modelPath), restrictToOwner);
