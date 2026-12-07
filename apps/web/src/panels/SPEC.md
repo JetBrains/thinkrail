@@ -327,9 +327,10 @@ treatment.
   spare; a Windows bootstrap has no host deadline, so one that outlasts the wait reports a timeout while the
   host finishes and publishes the project. The native picker remains the local fast path and keeps its raised
   timeout because it waits on a human; if the host cannot present it, the rejection instead opens an
-  **Open project from host path** dialog carrying the reason and an autofocused path field. The dialog says
-  the path belongs to the computer running ThinkRail, accepts a host-absolute path or `~` / `~/…`, and
-  submits through this same open/inspect/init flow. **Enter host path…** is also always present beside Open
+  **Open project by path** dialog carrying the reason and an autofocused path field. The dialog says the
+  path belongs to the computer running ThinkRail and `~/` refers to the home folder of the account
+  running ThinkRail. It accepts a host-absolute path or `~` / `~/…` and submits through this same
+  open/inspect/init flow. **Enter folder path…** is also always present beside Open
   project in `AddProjectMenu`: a remote client cannot tell whether a successful native picker opened on an
   unseen host display, so recovery cannot be failure-only. Every open gesture starts one client-wide
   last-intent generation shared by both mounted `useOpenProject` instances. The flow rechecks that generation
