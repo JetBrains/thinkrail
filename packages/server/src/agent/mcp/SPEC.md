@@ -28,12 +28,15 @@ and `dist/extensions/mcp/config.js` (MIT). The rules that matter for safety are 
 construction and pinned by `config.test.ts`, which runs the same fixtures through pi's installed loader
 (reached by its dist path, since the package `exports` map hides it) and ours: server-name charset,
 exposure values and the `codemode-deferred` alias, `toolExposure` shape, `type: "sse"` rejection,
-URL/`headers`/`args`/`env`/`cwd` typing, OAuth (`callbackUrl` loopback-only, `callbackPort`
+`protocol` (`"auto"` or `"2026-07-28"`), URL/`headers`/`args`/`env`/`cwd` typing, OAuth (`callbackUrl`
+loopback-only, `callbackPort`
 consistency, CIMD constraints, `authServerMetadataUrl`), `auth.provider` only with https or loopback and
 **never in the project file**, project override entries (`enabled` / `exposure` / `toolExposure` only, on
 an existing global server, reported merged with `scope: "global"` and an `override` path), and the
-`-`/`_` namespace clash. Re-verify on every pi bump; a parity failure is a port bug, never a reason to
-relax a rule. One leading UTF-8 BOM is ignored consistently by the loader, writers, and raw-entry
+`-`/`_` namespace clash. The checks run in pi's order (shared fields, then the transport's, then
+exposures, then `auth`), so an entry with several mistakes reports the error pi reports. Re-verify on
+every pi bump; a parity failure is a port bug, never a reason to relax a rule. One leading UTF-8 BOM is
+ignored consistently by the loader, writers, and raw-entry
 occupancy/fingerprint reads. A successful edit writes ordinary JSON without the BOM; a refused edit or
 removal of an absent name preserves the original bytes. This keeps Windows-authored files editable
 without bypassing approvals or treating an occupied name as absent.

@@ -154,6 +154,7 @@ export function entryContext(entry: Record<string, unknown>): EntryContext | nul
 				case "toolResult":
 					return { kind: "item", vector: vectorOf("results", contentChars(message.content)) };
 				case "bashExecution": {
+					if (message.excludeFromContext) return null;
 					const command = typeof message.command === "string" ? message.command.length : 0;
 					const output = typeof message.output === "string" ? message.output.length : 0;
 					return { kind: "item", vector: vectorOf("user", command + output) };

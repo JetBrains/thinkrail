@@ -1,10 +1,11 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
+import { convertToLlm, estimateTokens, parseSessionEntries } from "@earendil-works/pi-coding-agent";
 import { cached, TranscriptBuilder, tempDir, writeSession } from "../test/builders.ts";
 import { LARGE_TEST_MS, withinBudget } from "../test/perf.ts";
 import { buildContextView } from "./context.ts";
 import { CONTEXT_CATEGORIES, type ContextCall, type MissCause } from "./core.ts";
-import { ContextLedger, emptyVector, scaleToTotal } from "./ledger.ts";
+import { ContextLedger, emptyVector, entryContext, scaleToTotal } from "./ledger.ts";
 import { createRedactor } from "./redact.ts";
 import { buildRequestDiff } from "./requestDiff.ts";
 import { TraceStore } from "./traceStore.ts";
@@ -185,6 +186,54 @@ describe("composition", () => {
 			contextEdits: 2,
 			sections: ["preamble"],
 		});
+	});
+
+	test("a !! shell command, which pi keeps out of the request, is in neither the ledger nor the diff", async () => {
+		const builder = new TranscriptBuilder({ id: "local-shell", start: T0 });
+		const shell = (command: string, excludeFromContext?: unknown) =>
+			builder.entry({
+				type: "message",
+				message: {
+					role: "bashExecution",
+					command,
+					output: "o".repeat(4_000),
+					exitCode: 0,
+					cancelled: false,
+					truncated: false,
+					timestamp: T0,
+					...(excludeFromContext === undefined ? {} : { excludeFromContext }),
+				},
+			});
+		builder.user("start");
+		builder.assistant({ text: "Ready.", usage: cached({ input: 100 }, 0.01) });
+		shell("git status");
+		shell("git stash list", true);
+		shell("git diff", false);
+		shell("git log", "true");
+		shell("git show", 1);
+		shell("git branch", 0);
+		builder.user("go on");
+		const call = builder.assistant({ text: "Done.", usage: cached({ input: 1_200 }, 0.01) });
+		const file = writeSession(root, "local-shell", builder);
+
+		const sent: string[] = [];
+		for (const entry of parseSessionEntries(readFileSync(file, "utf8"))) {
+			if (entry.type !== "message" || entry.message.role !== "bashExecution") continue;
+			const tokens = estimateTokens(entry.message);
+			const counted = entryContext(entry as unknown as Record<string, unknown>);
+			const ours = counted?.kind === "item" ? Math.ceil(counted.vector[at("user")] ?? 0) : 0;
+			expect(ours).toBe(tokens);
+			expect(counted === null).toBe(convertToLlm([entry.message]).length === 0);
+			if (tokens > 0) sent.push(entry.message.command);
+		}
+		expect(sent).toEqual(["git status", "git diff", "git branch"]);
+
+		const store = new TraceStore({ sliceMs: 1000, redactor: createRedactor() });
+		const trace = await store.trace(file);
+		if (!trace) throw new Error("no trace");
+		const diff = await buildRequestDiff(store, file, trace, call);
+		const shells = diff?.messages.filter((message) => message.role === "bashExecution");
+		expect(shells?.map((message) => message.label)).toEqual(sent);
 	});
 
 	test("largest-remainder scaling sums exactly and is stable", () => {

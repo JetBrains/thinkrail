@@ -94,7 +94,7 @@ test("a proxy's advertised listing hides catalog models it does not serve, match
 	);
 	const anthropic = serveListing(
 		"/v1/models",
-		["claude-opus-4-8", "claude-sonnet-4-5-20250929"],
+		["claude-opus-4-8", "claude-haiku-4-5-20251001"],
 		(request) =>
 			request.headers.get("x-api-key") === "wire-proxy" &&
 			request.headers.get("anthropic-version") !== null,
@@ -118,9 +118,9 @@ test("a proxy's advertised listing hides catalog models it does not serve, match
 		"gpt-6-sol",
 	]);
 	expect(modelIds(runtime, "anthropic").sort()).toEqual([
+		"claude-haiku-4-5",
+		"claude-haiku-4-5-20251001",
 		"claude-opus-4-8",
-		"claude-sonnet-4-5",
-		"claude-sonnet-4-5-20250929",
 	]);
 	expect(await refreshModelListings(runtime, new Set(["openai", "anthropic"]))).toBe(false);
 	expect(

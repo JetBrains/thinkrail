@@ -14,6 +14,7 @@ import type { McpProjectOverride, McpToolGrant, Project } from "@thinkrail/contr
 
 const SERVER_NAME = /^[A-Za-z0-9_-]+$/;
 const MCP_EXPOSURES: readonly McpExposure[] = ["codemode", "deferred", "direct", "hidden"];
+const MCP_STATELESS_PROTOCOL = "2026-07-28";
 const MCP_EXPOSURE_ALIASES: Record<string, McpExposure> = { "codemode-deferred": "codemode" };
 const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
 const OVERRIDE_KEYS = ["enabled", "exposure", "toolExposure"] as const;
@@ -140,79 +141,100 @@ function resolveExposureAliases(value: Record<string, unknown>): Record<string, 
 	return resolved;
 }
 
+function checkExposures(value: Record<string, unknown>): string | undefined {
+	const { exposure, toolExposure } = value;
+	const exposures = MCP_EXPOSURES.map((entry) => `"${entry}"`).join(", ");
+	if (exposure !== undefined && !isExposure(exposure)) {
+		return `exposure must be one of ${exposures}`;
+	}
+	if (toolExposure !== undefined) {
+		if (!isRecord(toolExposure)) return "toolExposure must map tool names to exposures";
+		for (const [tool, entry] of Object.entries(toolExposure)) {
+			if (!isExposure(entry)) return `toolExposure "${tool}" must be one of ${exposures}`;
+		}
+	}
+	return undefined;
+}
+
+function checkAuth(auth: unknown, url: string): string | undefined {
+	if (auth === undefined) return undefined;
+	if (!isRecord(auth) || typeof auth.provider !== "string" || !auth.provider) {
+		return "auth.provider must be a provider name";
+	}
+	const parsed = new URL(url);
+	if (parsed.protocol !== "https:" && !LOOPBACK_HOSTS.includes(parsed.hostname)) {
+		return "auth requires an https URL, or http on localhost, 127.0.0.1, or [::1]";
+	}
+	return undefined;
+}
+
+function checkBaseFields(value: Record<string, unknown>): string | undefined {
+	const { enabled, timeout, description, protocol } = value;
+	if (enabled !== undefined && typeof enabled !== "boolean") return "enabled must be a boolean";
+	if (protocol !== undefined && protocol !== "auto" && protocol !== MCP_STATELESS_PROTOCOL) {
+		return `protocol must be "auto" or "${MCP_STATELESS_PROTOCOL}"`;
+	}
+	if (description !== undefined && typeof description !== "string") {
+		return "description must be a string";
+	}
+	if (timeout !== undefined && (typeof timeout !== "number" || !(timeout > 0))) {
+		return "timeout must be a positive number of seconds";
+	}
+	return undefined;
+}
+
+function checkHttpFields(value: Record<string, unknown>, url: string): string | undefined {
+	if (!URL.canParse(url) || !/^https?:$/.test(new URL(url).protocol)) {
+		return "url must be an http or https URL";
+	}
+	if (value.headers !== undefined && !isStringRecord(value.headers)) {
+		return "headers must map names to strings";
+	}
+	return validateOAuth(value.oauth);
+}
+
+function checkStdioFields(value: Record<string, unknown>): string | undefined {
+	const { args, env, cwd } = value;
+	if (
+		args !== undefined &&
+		!(Array.isArray(args) && args.every((arg) => typeof arg === "string"))
+	) {
+		return "args must be an array of strings";
+	}
+	if (env !== undefined && !isStringRecord(env)) return "env must map names to strings";
+	if (cwd !== undefined && typeof cwd !== "string") return "cwd must be a string";
+	return undefined;
+}
+
 export function validateMcpServerConfig(name: string, raw: unknown): McpServerConfig | string {
 	if (!SERVER_NAME.test(name))
 		return `invalid server name "${name}" (use letters, digits, "_" and "-")`;
 	if (!isRecord(raw)) return `server "${name}" must be an object`;
 	const value = resolveExposureAliases(raw);
-	const { type, exposure, enabled, timeout, toolExposure, description } = value;
-	const exposures = MCP_EXPOSURES.map((entry) => `"${entry}"`).join(", ");
-	if (exposure !== undefined && !isExposure(exposure)) {
-		return `server "${name}": exposure must be one of ${exposures}`;
-	}
-	if (toolExposure !== undefined) {
-		if (!isRecord(toolExposure))
-			return `server "${name}": toolExposure must map tool names to exposures`;
-		for (const [tool, entry] of Object.entries(toolExposure)) {
-			if (!isExposure(entry))
-				return `server "${name}": toolExposure "${tool}" must be one of ${exposures}`;
-		}
-	}
-	if (enabled !== undefined && typeof enabled !== "boolean") {
-		return `server "${name}": enabled must be a boolean`;
-	}
-	if (description !== undefined && typeof description !== "string") {
-		return `server "${name}": description must be a string`;
-	}
-	if (timeout !== undefined && (typeof timeout !== "number" || !(timeout > 0))) {
-		return `server "${name}": timeout must be a positive number of seconds`;
-	}
+	const invalid = (error: string) => `server "${name}": ${error}`;
+	const baseError = checkBaseFields(value);
+	if (baseError) return invalid(baseError);
+	const { type, url, command } = value;
 	if (type === "sse") {
-		return `server "${name}": legacy SSE transport is not supported; use the streamable HTTP URL`;
+		return invalid("legacy SSE transport is not supported; use the streamable HTTP URL");
 	}
+	let authError: string | undefined;
 	if (
-		typeof value.url === "string" &&
+		typeof url === "string" &&
 		(type === undefined || type === "http" || type === "streamable-http")
 	) {
-		if (!URL.canParse(value.url) || !/^https?:$/.test(new URL(value.url).protocol)) {
-			return `server "${name}": url must be an http or https URL`;
-		}
-		if (value.headers !== undefined && !isStringRecord(value.headers)) {
-			return `server "${name}": headers must map names to strings`;
-		}
-		const oauthError = validateOAuth(value.oauth);
-		if (oauthError) return `server "${name}": ${oauthError}`;
-		if (value.auth !== undefined) {
-			if (
-				!isRecord(value.auth) ||
-				typeof value.auth.provider !== "string" ||
-				!value.auth.provider
-			) {
-				return `server "${name}": auth.provider must be a provider name`;
-			}
-			const url = new URL(value.url);
-			if (url.protocol !== "https:" && !LOOPBACK_HOSTS.includes(url.hostname)) {
-				return `server "${name}": auth requires an https URL, or http on localhost, 127.0.0.1, or [::1]`;
-			}
-		}
-		return value as unknown as McpServerConfig;
+		const error = checkHttpFields(value, url);
+		if (error) return invalid(error);
+		authError = checkAuth(value.auth, url);
+	} else if (typeof command === "string" && (type === undefined || type === "stdio")) {
+		const error = checkStdioFields(value);
+		if (error) return invalid(error);
+	} else {
+		return `server "${name}" needs either "command" (stdio) or "url" (streamable HTTP)`;
 	}
-	if (typeof value.command === "string" && (type === undefined || type === "stdio")) {
-		if (
-			value.args !== undefined &&
-			!(Array.isArray(value.args) && value.args.every((arg) => typeof arg === "string"))
-		) {
-			return `server "${name}": args must be an array of strings`;
-		}
-		if (value.env !== undefined && !isStringRecord(value.env)) {
-			return `server "${name}": env must map names to strings`;
-		}
-		if (value.cwd !== undefined && typeof value.cwd !== "string") {
-			return `server "${name}": cwd must be a string`;
-		}
-		return value as unknown as McpServerConfig;
-	}
-	return `server "${name}" needs either "command" (stdio) or "url" (streamable HTTP)`;
+	const error = checkExposures(value) ?? authError;
+	if (error) return invalid(error);
+	return value as unknown as McpServerConfig;
 }
 
 export interface McpConfigFileEntry {
