@@ -331,9 +331,10 @@ describe("firstPromptHead", () => {
 	});
 
 	test("a /skill: command with only trailing whitespace reads as the skill name", () => {
-		expect(firstPromptHead("/skill:setting-up-a-project\n")).toBe("/skill:setting-up-a-project");
-		expect(firstPromptHead("/skill:setting-up-a-project \n\t ")).toBe("/skill:setting-up-a-project");
-		expect(firstPromptHead("/skill:setting-up-a-project\n\n")).toBe("/skill:setting-up-a-project");
+		for (const text of ["/skill:x\n", "/skill:x \n\t ", "/skill:x\n\n"]) {
+			expect(firstPromptHead(text)).toBe("/skill:x");
+		}
+		expect(firstPromptHead("/skill:x\n\n  build this")).toBe("build this");
 	});
 
 	test("firstPromptOfTexts skips control messages and texts without a head", () => {
