@@ -57,10 +57,6 @@ import {
 	splashMessage,
 } from "./splash";
 import {
-	createTitleBarDoubleClickHandler,
-	type TitleBarDoubleClickResult,
-} from "./titleBarDoubleClick";
-import {
 	createElectrobunQuitCoordinator,
 	createElectrobunUpdateController,
 	readPendingInstallVersion,
@@ -76,7 +72,6 @@ import {
 	windowChromeGeometry,
 	windowChromePreloadSeed,
 } from "./windowChrome";
-import { loadWindowsFrameApi, restoreWindowsFrameControls } from "./windowsFrame";
 import {
 	desktopAppUserModelId,
 	loadWindowsShellApi,
@@ -93,34 +88,6 @@ type BeforeQuitEvent = ReturnType<typeof Electrobun.events.events.app.beforeQuit
 
 const BACKEND_PROFILE_ID = "local";
 const WINDOW_ID = "main";
-const TITLE_BAR_PROBE_TARGETS: Record<string, string[]> = {
-	"title-bar-double-click": ["topbar"],
-	"title-bar-double-click-no-drag": ["topbar-actions", "topbar"],
-};
-function titleBarProbeScript(testIds: string[]): string {
-	return `(() => {
-	const ids = ${JSON.stringify(testIds)};
-	const deadline = Date.now() + 15000;
-	const fire = (element) =>
-		element.dispatchEvent(
-			new MouseEvent("dblclick", { bubbles: true, cancelable: true, button: 0, detail: 2 }),
-		);
-	const poll = () => {
-		const header = document.querySelector('[data-testid="topbar"]');
-		const elements = ids.map((id) => document.querySelector('[data-testid="' + id + '"]'));
-		if (
-			header &&
-			elements.every((element) => element) &&
-			getComputedStyle(header).getPropertyValue("--electrobun-app-region").trim() === "drag"
-		) {
-			elements.forEach((element) => fire(element));
-		} else if (Date.now() < deadline) {
-			setTimeout(poll, 50);
-		}
-	};
-	poll();
-})();`;
-}
 function linkProbeScript(url: string, target: string): string {
 	return `(() => {
 	const link = document.createElement("a");
@@ -335,14 +302,6 @@ async function start(): Promise<void> {
 	);
 	const initialRoute = routes.read(BACKEND_PROFILE_ID, WINDOW_ID);
 	const initialPreferences = preferences.read(BACKEND_PROFILE_ID, WINDOW_ID);
-	const titleBarProbePath = neutral
-		? undefined
-		: process.env.THINKRAIL_DESKTOP_TITLE_BAR_PROBE_FILE;
-	const titleBarProbe: {
-		received: number;
-		handled: number;
-		result: TitleBarDoubleClickResult | null;
-	} = { received: 0, handled: 0, result: null };
 	const windowControlsProbePath = neutral
 		? undefined
 		: process.env.THINKRAIL_DESKTOP_WINDOW_CONTROLS_PROBE_FILE;
@@ -373,7 +332,6 @@ async function start(): Promise<void> {
 		setPageZoom: (zoom) => mainWindow.setPageZoom(zoom),
 		settle: (zoom) => commitPageZoom(zoom, "gesture"),
 	});
-	let handleTitleBarDoubleClick: () => Promise<void> = async () => {};
 	const rpc = BrowserView.defineRPC<DesktopRpc>({
 		maxRequestTime: 5000,
 		handlers: {
@@ -428,13 +386,6 @@ async function start(): Promise<void> {
 					}),
 			},
 			messages: {
-				titleBarDoubleClick: () => {
-					if (titleBarProbePath) {
-						titleBarProbe.received += 1;
-						writeReady(titleBarProbePath, titleBarProbe);
-					}
-					void handleTitleBarDoubleClick();
-				},
 				pageZoomRequested: ({ action, source }) => {
 					applyPageZoom(nextPageZoom(mainWindow.getPageZoom(), action), source);
 				},
@@ -493,6 +444,7 @@ async function start(): Promise<void> {
 			...(neutral
 				? {}
 				: {
+						navigationRules: JSON.stringify(windowNavigationRules(origin)),
 						titleBarStyle: windowChrome.titleBarStyle,
 						...(windowChrome.trafficLightOffset
 							? { trafficLightOffset: windowChrome.trafficLightOffset }
@@ -503,30 +455,6 @@ async function start(): Promise<void> {
 	);
 	setWindowsWindowIcon(mainWindow);
 	if (!neutral) {
-		mainWindow.webview.setNavigationRules(windowNavigationRules(origin));
-		handleTitleBarDoubleClick = createTitleBarDoubleClickHandler({
-			enabled: windowChrome.titleBarDoubleClick,
-			window: mainWindow,
-			...(titleBarProbePath
-				? {
-						onHandled: (result) => {
-							titleBarProbe.handled += 1;
-							titleBarProbe.result = result;
-							writeReady(titleBarProbePath, titleBarProbe);
-						},
-					}
-				: {}),
-		});
-		if (windowChrome.restoreFrameControls) {
-			const handle = mainWindow.ptr;
-			if (handle) {
-				try {
-					restoreWindowsFrameControls(handle, loadWindowsFrameApi());
-				} catch (error) {
-					desktopError("windows_frame", "could not restore the Windows frame controls", error);
-				}
-			}
-		}
 		let pageZoomRestored = false;
 		mainWindow.webview.on("dom-ready", () => {
 			applyPageZoom(pageZoom.read(), "restore");
@@ -646,11 +574,10 @@ async function start(): Promise<void> {
 	const controlPath = process.env.THINKRAIL_DESKTOP_CONTROL_FILE;
 	if (controlPath) {
 		const navigationProbeCommands = new Set<string>();
-		const titleBarProbeCommands = new Set<string>();
 		const windowControlsProbeCommands = new Set<string>();
 		const poll = setInterval(() => {
 			if (!existsSync(controlPath)) return;
-			if (navigationProbePath || titleBarProbePath || windowControlsProbePath) {
+			if (navigationProbePath || windowControlsProbePath) {
 				const command = readFileSync(controlPath, "utf8");
 				const navigationProbeScript =
 					navigationProbeOrigin && Object.hasOwn(NAVIGATION_PROBE_SCRIPTS, command)
@@ -661,14 +588,6 @@ async function start(): Promise<void> {
 					mainWindow.webview.executeJavascript(
 						navigationProbeScript(`${navigationProbeOrigin}/${command}`),
 					);
-				}
-				const titleBarTargets =
-					titleBarProbePath && Object.hasOwn(TITLE_BAR_PROBE_TARGETS, command)
-						? TITLE_BAR_PROBE_TARGETS[command]
-						: undefined;
-				if (titleBarTargets && !titleBarProbeCommands.has(command)) {
-					titleBarProbeCommands.add(command);
-					mainWindow.webview.executeJavascript(titleBarProbeScript(titleBarTargets));
 				}
 				const windowControlsTarget =
 					windowControlsProbePath && Object.hasOwn(WINDOW_CONTROLS_PROBE_TARGETS, command)
