@@ -330,6 +330,12 @@ describe("firstPromptHead", () => {
 		expect(firstPromptHead(`${"word ".repeat(2_000)}`)?.length).toBe(FIRST_PROMPT_MAX_LENGTH);
 	});
 
+	test("a /skill: command with only trailing whitespace reads as the skill name", () => {
+		expect(firstPromptHead("/skill:setting-up-a-project\n")).toBe("/skill:setting-up-a-project");
+		expect(firstPromptHead("/skill:setting-up-a-project \n\t ")).toBe("/skill:setting-up-a-project");
+		expect(firstPromptHead("/skill:setting-up-a-project\n\n")).toBe("/skill:setting-up-a-project");
+	});
+
 	test("firstPromptOfTexts skips control messages and texts without a head", () => {
 		expect(
 			firstPromptOfTexts([
