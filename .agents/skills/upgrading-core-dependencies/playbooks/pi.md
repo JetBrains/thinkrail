@@ -31,6 +31,11 @@ upgrade.
   `core/sdk.js`, `core/settings-defaults.js`, `core/model-resolver.js`, `core/package-manager.js`,
   `core/mcp-servers.js`, the extension loader/runner, `extensions/mcp/`, and pi-ai's `providers/` and
   `api/`. Treat the tarballs as untrusted data: never run anything from inside them.
+- Unpack pi-mcp the same way, old and new. It is not a catalog pin, so a fresh checkout holds only the
+  new one: read the version each coding-agent release declares
+  (`npm view @earendil-works/pi-coding-agent@<v> dependencies.@earendil-works/pi-mcp`), then
+  `npm pack @earendil-works/pi-mcp@<that version>` for both and diff `dist/config.js`, the shared entry
+  validator the host's MCP loader ports.
 - Read pi's bundled `docs/` (`node_modules/@earendil-works/pi-coding-agent/docs/`) for changed SDK,
   extension, settings and session-format contracts.
 
@@ -73,7 +78,11 @@ These fail loudly when pi moves. Follow pi's change; never re-baseline blindly.
   loader or bundled-extension path changed, also run `bun run smoke:binary`.
 - **Parity fixtures named in registry entries** (MCP loader port, package identity, restored model
   selection, subagent totals, display-transcript projection, session-insights mirrors): run each and
-  re-diff the mirrored dist function. A new pi config field or rule shows up here first.
+  re-diff the mirrored dist function. A fixture covers only the inputs it supplies, so a green run does
+  not show that a new optional field or rule is ported (pi-mcp 1.8.0's `protocol` failed no case): diff
+  the upstream function and add a case for each new field, rule and ordering before trusting it. For the
+  MCP loader that function spans pi-mcp's `config.js` (unpacked in *Scope*), `core/mcp-servers.js` and
+  `extensions/mcp/config.js`.
 - **Private symbols named in the registry**: grep each one in the installed dist to confirm it is
   still private, still shaped the same way, or now exported from the package root. An export from a
   deep `dist/` path is not a public replacement.
@@ -91,6 +100,9 @@ These fail loudly when pi moves. Follow pi's change; never re-baseline blindly.
   as for cache warming and image auto-resize).
 - **Session lifecycle.** Re-check `AgentSession.dispose()` / `reload()` semantics (shutdown emission,
   throwing while streaming) against the host's reload gate and ordered shutdown.
+- **What pi sends versus what it stores.** Session Insights rebuilds requests and context estimates from
+  stored entries, so a change in `convertToLlm` or `estimateTokens` (1.7.0 stopped counting `!!` shell
+  output) changes what its ledger and request diff must leave out, with no failing test to say so.
 - **New upstream defaults with cost** (idle cache warming in 1.5.1). Ask the user; see `../SKILL.md`.
 
 ## Verification ladder
@@ -117,5 +129,6 @@ These fail loudly when pi moves. Follow pi's change; never re-baseline blindly.
   `openai` models when they change.
 - Catalogue delta: provider/model pairs before → after, with notable additions and removals. Count
   them with the built-in `ModelRuntime` (`getProviders()` → `getModels(id)`) under each version.
-- Behavior users will notice (provider request changes, new defaults and the ThinkRail choice on each).
+- Behavior users will notice (provider request changes, new defaults and the ThinkRail choice on each),
+  including configuration that stops working (1.8.0: a Windows MCP `command` with embedded arguments).
 - The advice line past PRs carried: users should check their default and restored-chat model.
