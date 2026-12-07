@@ -1846,6 +1846,7 @@ export type WsErrorCode =
 	| "SERVER_FALLBACK_STILL_ON"
 	| "EXTENSION_DISABLED"
 	| "UNKNOWN_EXTENSION_QUERY"
+	| "SPEECH_MODEL_ALIAS_FAILED"
 	| SpeechErrorCode;
 
 export type WsErrorDetail = { reason: string; params?: Record<string, string | number> };
