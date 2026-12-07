@@ -5,6 +5,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useHighlightedCode } from "@/lib/highlightCode";
 import { CONTENT_WIDTH_BREAKOUT } from "./contentWidth";
+import { hasUriScheme } from "./fileTargets";
 import { HighlightedHtml } from "./HighlightedHtml";
 import { createMarkdownSplitter } from "./markdownBlocks";
 
@@ -113,7 +114,12 @@ function WidePre({ children }: { children?: ReactNode }) {
 	return <pre className={CONTENT_WIDTH_BREAKOUT}>{children}</pre>;
 }
 
-function Anchor({ href, children }: { href?: string | undefined; children?: ReactNode }) {
+function navigableHref(href: string | undefined): href is string {
+	return !!href && (hasUriScheme(href) || href.startsWith("//") || href.startsWith("#"));
+}
+
+export function Anchor({ href, children }: { href?: string | undefined; children?: ReactNode }) {
+	if (!navigableHref(href)) return <span>{children}</span>;
 	return (
 		<a href={href} target="_blank" rel="noopener noreferrer">
 			{children}

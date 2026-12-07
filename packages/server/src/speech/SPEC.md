@@ -37,10 +37,11 @@ never quarantined. Where MDM or Defender blocks them anyway, the engine reports 
   `speechStatus`, `setSpeechPublisher`, `stopEngine`, `createSpeechRelay`, `SpeechRelay`,
   `SpeechClientSocket`.
 - **Allowed deps:** `persistence` (`dataDir`), `subprocess` (the PATH probe and archive unpacking run
-  bounded; the engine is supervised), `log`, `@thinkrail/contracts`, `@thinkrail/shared/codedError` and
-  `/freePort`.
+  bounded; the engine is supervised), `log`, `@thinkrail/contracts`, `@thinkrail/shared/codedError`,
+  and `/freePort`.
 - **Forbidden:**
-  - Deleting anything outside `<dataDir>/speech/`, which includes a PATH install.
+  - Deleting anything outside `<dataDir>/speech/`, which includes a PATH install. The one exception is
+    a Windows model alias the engine created (§ Engine): the hard-link name it added, never the model.
   - Logging, persisting or reporting transcripts or audio.
   - Fetching anything not in the manifest.
 
@@ -103,10 +104,43 @@ never quarantined. Where MDM or Defender blocks them anyway, the engine reports 
     per-launch `--api-key`, so a browser page can't use the loopback port (WebSockets skip CORS). The
     key is on the command line, so it doesn't hide the port from a local process that can read `ps`;
     that process already runs as a user on the host;
-  - `--no-ui --asr-model <gguf>`.
+  - `--no-ui --asr-model <gguf>`, an ASCII alias of the model on Windows (below).
   - It is ready once `GET /v1/models` answers with the key, within 120 s, which covers model load. An
     exit or timeout first becomes `engine: failed` / `SPEECH_ENGINE_FAILED`, with the last 500 bytes of
     stderr logged. The next dictation retries.
+- **Non-ASCII model path (Windows).** `nemo-speech.exe` 0.3.0 turns `--asr-model` into an ANSI
+  code-page string (`fs::absolute(...).string()`), and `gguf_init_from_file` reads those bytes as UTF-8.
+  A model under `C:\Users\Герман\…` therefore fails to open (#1545), and a relative name with `cwd`
+  fails the same way. When `modelPath` has a non-ASCII character, `prepareWindowsModelPath` gives the
+  engine an ASCII path instead:
+  - **8.3 short path first.** `GetShortPathNameW` (through `bun:ffi`) is used as-is when it is all
+    ASCII. It leaves nothing on disk.
+  - **Otherwise a hard link to the model file.** The engine tries each ASCII base in turn — `tmpdir()`
+    or its short path, then `%ProgramData%`, then `%PUBLIC%` — and adds a second name for the model
+    file there, `thinkrail-speech-<host pid>-<uuid><ext>` (`linkSync`, which fails if the name exists).
+    The engine gets that path; a base where the link can't be made (missing, another volume, a file
+    system without hard links) is skipped.
+  - **Why a hard link.** A profile folder with no 8.3 name also holds `%TEMP%`, so in practice the alias
+    lands in `ProgramData` or `PUBLIC`, where every user of the machine may create entries. A link to the
+    model's folder (a junction) there could be re-pointed by another local user at a GGUF of their own
+    before the engine opens it, and locking the folder down raced too: `icacls /L`, needed so a swapped
+    folder isn't followed, copies the inherited ACEs instead of removing them (seen on Windows CI). A hard
+    link has nothing to redirect: it is the model file itself, whose security descriptor (owner-only,
+    inherited from the profile) every name shares, and the shared folder's inherited ACE grants no delete,
+    so no one else can remove or replace the name. The cost is that it works only on the model's own
+    volume; a data dir on another disk gets no alias.
+  - **No alias at all.** When no base works, or the file name itself is non-ASCII, the raw path is
+    passed. The launch logs `SPEECH_MODEL_ALIAS_FAILED` once, a host-only code ([[module-contracts]]),
+    so Error Tracking tells it apart from #1545's bare `SPEECH_ENGINE_FAILED`. Neither message carries
+    the path.
+  - **Cleanup** unlinks only that name, and only when it is a plain file — never a folder, a link, or
+    the model. The engine may still hold the file open while it is being killed, so a name it keeps
+    busy can survive a quit; the next boot's sweep removes it. `shutdown()` cleans up
+    synchronously before awaiting the child, so `void stopEngine()` just before `process.exit` still
+    cleans up. A failed start and an unexpected exit clean up as well.
+  - `engine.windows.test.ts`, part of `test:windows-paths`, runs the hard link, cleanup, the reaper and
+    `GetShortPathNameW` for real on Windows. The branching is unit-tested everywhere
+    through seams.
 - **Reuse.** A launch is claimed synchronously, before any await, so concurrent dictations share one
   engine. The same runtime and model reuse it; different inputs (a model switch) shut the previous
   launch down first.
@@ -123,6 +157,11 @@ never quarantined. Where MDM or Defender blocks them anyway, the engine reports 
   - The next `initSpeech` reaps every record whose host is gone, and leaves a live host's record alone.
     A desktop app and a CLI sharing the data dir therefore never kill, or forget, each other's engine.
     The engine is checked by image name (`nemo-speech.exe`) through `tasklist`.
+  - The same boot also removes every model alias whose host is gone, by the same stale-owner rule as
+    the records, and leaves a live host's alias alone. It unlinks only a plain file with the alias name.
+  - That alias sweep runs before the records' first await. `initSpeech` is not awaited, so a dictation
+    can start while `tasklist` runs. Its alias, named for this host's own pid, would otherwise read as a
+    reused-pid leftover and be deleted under the starting engine.
   - One shared `engine.pid` was rejected: a second host's launch overwrote the first one's record, and
     either host's normal stop deleted it, so a later crash of the first left its engine running for good.
   - The record and reap logic is platform-neutral and unit-tested everywhere; only the call sites and

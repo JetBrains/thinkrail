@@ -67,6 +67,20 @@ test("active content and handlers never survive: script, iframe, style, event at
 	expect(html).toContain("styled");
 });
 
+test("a link the sanitizer emptied is text, never an anchor that reopens the app", () => {
+	const html = render(
+		[
+			"[unsafe](javascript:alert(1))",
+			"[file](file:///etc/passwd)",
+			"[site](https://example.com)",
+		].join("\n\n"),
+	);
+	expect(html).not.toContain('href=""');
+	expect(html).not.toMatch(/<a(?![^>]*href="https:\/\/example\.com")/);
+	expect(html).toContain(">unsafe</span>");
+	expect(html).toContain(">file</span>");
+});
+
 test("srcset candidates are parsed like a browser does and only web or worktree URLs survive", () => {
 	const html = render(
 		'<picture><source srcset="../img/a.png 1x,../img/b.png 2x, javascript:alert(1) 3x, data:image/png;base64,AAAA 4x, https://cdn.example/c.png 5x"><img src="javascript:alert(1)"></picture>',

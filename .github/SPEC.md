@@ -143,8 +143,9 @@ runs the desktop `postBuild` branding over Hutch's output ([[module-desktop]]). 
 branding defect first failed in the nightly release build. Its path gate (`bun run test:windows-paths`) runs
 the suites that pin architecture Decision 22 on the one host where git prints `C:/…`, node prints `C:\…`,
 and `\` is not a file-name character: stored directories, chat lifecycle in Default and external workspaces,
-POSIX wire paths, git object names, picker roots, and `install.ps1`'s PATH check. A suite joins the gate only
-once it passes on Windows. A test whose premise NTFS cannot hold, such as a `:` in a ref name or an
+POSIX wire paths, git object names, picker roots, and `install.ps1`'s PATH check. It also runs the speech
+engine's alias for a non-ASCII model path (a real hard link and the 8.3 lookup), which only
+Windows has ([[submodule-server-speech]]). A suite joins the gate only once it passes on Windows. A test whose premise NTFS cannot hold, such as a `:` in a ref name or an
 unprivileged symlink, is skipped there and stays covered on Linux. The gate runs with a 30 s per-test budget
 instead of Bun's 5 s default: each git spawn costs ~40 ms there (the workspace suite runs about 14× slower
 than on Linux, one passing test reached 4.2 s), and a runner stall such as on-access scanning of a fresh
