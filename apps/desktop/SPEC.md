@@ -269,7 +269,9 @@ would become a second owner); no wire protocol changes.
 - **Zoom changed outside the handlers** (WebView2's Ctrl+wheel) is saved from `getPageZoom()` on the main
   window's `will-close` and on `before-quit` while the window is still open. `will-close` covers the last
   window closing, whose quit runs only after Electrobun has removed the webview; after `close` the getter
-  would read Electrobun's 100% fallback, so nothing is saved from it.
+  would read Electrobun's 100% fallback, so nothing is saved from it. Nothing is saved from it before the
+  first `dom-ready` restore either: until then the webview reports its default 100%, so closing or quitting
+  during load would overwrite the remembered zoom.
 - The neutral e2e host window restores, saves and pushes nothing.
 
 The web app claims the main-row `Mod+0` (focus Projects, [[submodule-web-keybindings]]) in its capture

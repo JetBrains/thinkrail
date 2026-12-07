@@ -527,13 +527,15 @@ async function start(): Promise<void> {
 				}
 			}
 		}
+		let pageZoomRestored = false;
 		mainWindow.webview.on("dom-ready", () => {
 			applyPageZoom(pageZoom.read(), "restore");
+			pageZoomRestored = true;
 			if (pageZoomProbePath) writeReady(pageZoomProbePath, { zoom: mainWindow.getPageZoom() });
 		});
 		let mainWindowOpen = true;
 		const savePageZoom = () => {
-			if (mainWindowOpen) pageZoom.write(mainWindow.getPageZoom());
+			if (mainWindowOpen && pageZoomRestored) pageZoom.write(mainWindow.getPageZoom());
 		};
 		mainWindow.on("will-close", savePageZoom);
 		mainWindow.on("close", () => {
