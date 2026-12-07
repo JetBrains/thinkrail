@@ -304,30 +304,44 @@ function wheel(
 	};
 }
 
-test("Ctrl+wheel off Apple platforms zooms one step per notch and claims the wheel", () => {
+test("every notch-sized Ctrl+wheel event is exactly one step, whatever size the engine reports", () => {
 	const actions: string[] = [];
 	const onWheel = createPageZoomWheel("Win32", (action) => actions.push(action));
-	const up = wheel(-100);
+	const up = wheel(-120);
 	onWheel(up.event);
-	onWheel(wheel(100).event);
-	onWheel(wheel(3, { deltaMode: 1 }).event);
-	expect(actions).toEqual(["in", "out"]);
 	expect(up.prevented()).toBe(true);
-	onWheel(wheel(4, { deltaMode: 1 }).event);
-	expect(actions).toEqual(["in", "out", "out"]);
+	for (const notch of [71, -71, 71, -125, -125, -125, -125, -54, 80, 150, -300]) {
+		onWheel(wheel(notch).event);
+	}
+	onWheel(wheel(3, { deltaMode: 1 }).event);
+	expect(actions).toEqual([
+		"in",
+		"out",
+		"in",
+		"out",
+		"in",
+		"in",
+		"in",
+		"in",
+		"in",
+		"out",
+		"out",
+		"in",
+	]);
 });
 
-test("small Ctrl+wheel deltas add up to a step and a reversal starts over", () => {
+test("small Ctrl+wheel deltas add up to one step and a reversal starts over", () => {
 	const actions: string[] = [];
 	const onWheel = createPageZoomWheel("Linux x86_64", (action) => actions.push(action));
 	for (let i = 0; i < 3; i += 1) onWheel(wheel(-30).event);
 	expect(actions).toEqual([]);
-	onWheel(wheel(60).event);
+	onWheel(wheel(30).event);
+	onWheel(wheel(40).event);
 	expect(actions).toEqual([]);
 	onWheel(wheel(40).event);
 	expect(actions).toEqual(["out"]);
-	onWheel(wheel(-250).event);
-	expect(actions).toEqual(["out", "in", "in"]);
+	onWheel(wheel(-30).event);
+	expect(actions).toEqual(["out"]);
 });
 
 test("a wheel without Ctrl, with another modifier, already claimed, or on macOS is left alone", () => {

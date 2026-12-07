@@ -53,6 +53,7 @@ function pageZoomActionForShortcut(
 	return event.key === "0" ? "reset" : null;
 }
 
+const WHEEL_NOTCH_PX = 50;
 const WHEEL_STEP_PX = 100;
 const WHEEL_LINE_PX = 16;
 
@@ -77,12 +78,16 @@ export function createPageZoomWheel(
 					? event.deltaY * WHEEL_STEP_PX
 					: event.deltaY;
 		if (delta === 0) return;
+		if (Math.abs(delta) >= WHEEL_NOTCH_PX) {
+			pending = 0;
+			request(delta < 0 ? "in" : "out");
+			return;
+		}
 		if (Math.sign(delta) !== Math.sign(pending)) pending = 0;
 		pending += delta;
-		while (Math.abs(pending) >= WHEEL_STEP_PX) {
-			request(pending < 0 ? "in" : "out");
-			pending -= Math.sign(pending) * WHEEL_STEP_PX;
-		}
+		if (Math.abs(pending) < WHEEL_STEP_PX) return;
+		request(pending < 0 ? "in" : "out");
+		pending = 0;
 	};
 }
 

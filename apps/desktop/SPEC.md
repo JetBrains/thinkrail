@@ -249,11 +249,14 @@ shortcuts cannot desync it.
 
 Off Apple platforms the preload also claims Ctrl+wheel (`createPageZoomWheel`, a non-passive window
 listener that yields a wheel a page handler already claimed, such as the Mermaid fullscreen view or the
-Session Insights chart): pixel, line or page deltas are converted to pixels and accumulate, and every 100 px
-in one direction sends one `in`/`out` step with source `wheel` — a mouse notch is one step, and a precision
-touchpad pinch, which arrives as many small Ctrl+wheel deltas, steps smoothly; a reversal starts over. So
-WebView2's and WebKitGTK's native Ctrl+wheel zoom never runs, and a wheel zoom is applied, remembered and
-shown like any other. macOS has no Ctrl+wheel zoom (its pinch is handled below).
+Session Insights chart) and sends one `in`/`out` step with source `wheel`. Pixel, line or page deltas are
+converted to pixels. Neither engine reports a notch as a fixed size — WebKitGTK reports about view
+height^(2/3) px (54 px at 400 px tall, 84 at 780), Chromium/WebView2 120 px divided by the current zoom — so
+any single event of 50 px or more is exactly one step, and only smaller (precision-touchpad) deltas
+accumulate, one step per 100 px in one direction; a reversal starts over and a step clears what was pending,
+so no notch is swallowed or doubled. WebView2 zooms natively on Ctrl+wheel, which the claim replaces so
+the zoom is applied, remembered and shown like any other; WebKitGTK has no such zoom (Ctrl+wheel used to
+scroll the page there). macOS has no Ctrl+wheel zoom (its pinch is handled below).
 
 On macOS, WebKit's two-finger pinch lifecycle drives that same native page zoom continuously. The preload
 yields gestures claimed by page content and forwards validated scales; the main process captures native zoom
