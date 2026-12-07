@@ -37,11 +37,11 @@ never quarantined. Where MDM or Defender blocks them anyway, the engine reports 
   `speechStatus`, `setSpeechPublisher`, `stopEngine`, `createSpeechRelay`, `SpeechRelay`,
   `SpeechClientSocket`.
 - **Allowed deps:** `persistence` (`dataDir`), `subprocess` (the PATH probe and archive unpacking run
-  bounded; the engine is supervised), `log`, `@thinkrail/contracts`, `@thinkrail/shared/codedError` and
-  `/freePort`.
+  bounded; the engine is supervised), `log`, `@thinkrail/contracts`, `@thinkrail/shared/codedError`,
+  `/freePort` and `/spawn` (the Windows model alias's `whoami` and `icacls`).
 - **Forbidden:**
-  - Deleting anything outside `<dataDir>/speech/`, which includes a PATH install (except removing a
-    per-launch Windows directory junction that the engine created to alias a non-ASCII model path).
+  - Deleting anything outside `<dataDir>/speech/`, which includes a PATH install. The one exception is
+    a Windows model alias the engine created (§ Engine): its junction and that junction's empty parent.
   - Logging, persisting or reporting transcripts or audio.
   - Fetching anything not in the manifest.
 
@@ -104,18 +104,52 @@ never quarantined. Where MDM or Defender blocks them anyway, the engine reports 
     per-launch `--api-key`, so a browser page can't use the loopback port (WebSockets skip CORS). The
     key is on the command line, so it doesn't hide the port from a local process that can read `ps`;
     that process already runs as a user on the host;
-  - `--no-ui --asr-model <gguf>`. On Windows, `nemo-speech.exe` 0.3.0 resolves `--asr-model` via
-    `fs::absolute(...).string()` (system ANSI code page) before `gguf_init_from_file` decodes those bytes
-    as UTF-8, so any non-ASCII segment in the absolute path fails to open. When `modelPath` contains
-    non-ASCII characters on Windows, the engine first asks `GetShortPathNameW` for an ASCII 8.3 short
-    path and, if the volume does not provide one, creates a per-launch directory junction
-    (`thinkrail-speech-<host pid>-<uuid>`) to the model's directory under an ASCII base (`tmpdir()` /
-    short `tmpdir()`, `ProgramData`, or `PUBLIC`). `shutdown()` removes only that junction synchronously
-    before awaiting child exit (so `void stopEngine()` right before `process.exit` still cleans it up),
-    and `child.exited` also removes it on unexpected exit.
+  - `--no-ui --asr-model <gguf>`, an ASCII alias of the model on Windows (below).
   - It is ready once `GET /v1/models` answers with the key, within 120 s, which covers model load. An
     exit or timeout first becomes `engine: failed` / `SPEECH_ENGINE_FAILED`, with the last 500 bytes of
     stderr logged. The next dictation retries.
+- **Non-ASCII model path (Windows).** `nemo-speech.exe` 0.3.0 turns `--asr-model` into an ANSI
+  code-page string (`fs::absolute(...).string()`), and `gguf_init_from_file` reads those bytes as UTF-8.
+  A model under `C:\Users\Герман\…` therefore fails to open (#1545), and a relative name with `cwd`
+  fails the same way. When `modelPath` has a non-ASCII character, `prepareWindowsModelPath` gives the
+  engine an ASCII path instead:
+  - **8.3 short path first.** `GetShortPathNameW` (through `bun:ffi`) is used as-is when it is all
+    ASCII. It leaves nothing on disk.
+  - **Otherwise a junction inside an owner-only parent.** The engine tries each ASCII base in turn:
+    `tmpdir()` or its short path, then `%ProgramData%`, then `%PUBLIC%`.
+    1. It creates `thinkrail-speech-<host pid>-<uuid>\` with an exclusive `mkdir`.
+    2. It restricts that parent with `icacls /inheritance:r /grant:r *<SID>:(OI)(CI)F`, the SID taken
+       from `whoami /user`. Both run from `System32` through `@thinkrail/shared/spawn`, bounded at 5 s.
+    3. Only then does it create the junction `model\` to the model's directory inside it.
+
+    The engine gets `<parent>\model\<file>`. A base whose `mkdir`, ACL or junction fails is cleaned up
+    and skipped.
+  - **Why the parent.** A profile folder with no 8.3 name also holds `%TEMP%`, so in practice the
+    alias lands in `ProgramData` or `PUBLIC`. Every new folder there inherits an ACE giving
+    `BUILTIN\Users` write-data and write-attributes. That is enough for another local user to re-point
+    a junction (`FSCTL_SET_REPARSE_POINT`) at a GGUF of their own before the engine opens it, and the
+    user's engine would then parse that file. Reading through the junction was never the risk, because
+    the target's own ACL still applies. The protected parent names only the current user, and the junction
+    inherits that. SYSTEM is not granted, because the engine runs as the user.
+  - **Handles opened before `icacls`.** Node can't create a folder with a security descriptor, so
+    until `icacls` returns the fresh parent carries the inherited ACL, and a handle another user opens
+    in that window keeps its rights. Such a handle cannot delete or replace the junction created
+    afterwards (it inherits the owner-only ACL, and the parent's inherited ACE grants no delete-child);
+    its one lever is turning the still-empty parent itself into a reparse point. So after creating the
+    junction the engine checks that the parent is still a plain folder (not a link) and otherwise removes
+    its own junction, leaves the foreign link alone, and tries the next base. Once the junction exists the
+    parent is no longer empty, and an empty-only reparse point can no longer be set on it.
+  - **No alias at all.** When no base works, or the file name itself is non-ASCII, the raw path is
+    passed. The launch logs `SPEECH_MODEL_ALIAS_FAILED` once, a host-only code ([[module-contracts]]),
+    so Error Tracking tells it apart from #1545's bare `SPEECH_ENGINE_FAILED`. Neither message carries
+    the path.
+  - **Cleanup** removes the junction, then the empty parent, and never recurses. Only the link itself
+    is unlinked, and nothing is touched inside a parent that is itself a link. `shutdown()` cleans up
+    synchronously before awaiting the child, so `void stopEngine()` just before `process.exit` still
+    cleans up. A failed start and an unexpected exit clean up as well.
+  - `engine.windows.test.ts`, part of `test:windows-paths`, runs the junction, the ACL, cleanup, the
+    reaper and `GetShortPathNameW` for real on Windows. The branching is unit-tested everywhere
+    through seams.
 - **Reuse.** A launch is claimed synchronously, before any await, so concurrent dictations share one
   engine. The same runtime and model reuse it; different inputs (a model switch) shut the previous
   launch down first.
@@ -131,9 +165,13 @@ never quarantined. Where MDM or Defender blocks them anyway, the engine reports 
     `<dataDir>/speech/engines/<host pid>.pid`, and removes only that file on a normal stop.
   - The next `initSpeech` reaps every record whose host is gone, and leaves a live host's record alone.
     A desktop app and a CLI sharing the data dir therefore never kill, or forget, each other's engine.
-    The engine is checked by image name (`nemo-speech.exe`) through `tasklist`. Alongside that sweep,
-    `reapOrphanEngine()` removes any stale `thinkrail-speech-<host pid>-<uuid>` model directory junctions
-    whose host pid is gone (leaving live hosts' aliases and non-symlink entries untouched).
+    The engine is checked by image name (`nemo-speech.exe`) through `tasklist`.
+  - The same boot also removes every model alias whose host is gone, by the same stale-owner rule as
+    the records, and leaves a live host's alias alone. It removes a parent only when that parent is a
+    real folder, and inside it only the `model` link.
+  - That alias sweep runs before the records' first await. `initSpeech` is not awaited, so a dictation
+    can start while `tasklist` runs. Its alias, named for this host's own pid, would otherwise read as a
+    reused-pid leftover and be deleted under the starting engine.
   - One shared `engine.pid` was rejected: a second host's launch overwrote the first one's record, and
     either host's normal stop deleted it, so a later crash of the first left its engine running for good.
   - The record and reap logic is platform-neutral and unit-tested everywhere; only the call sites and

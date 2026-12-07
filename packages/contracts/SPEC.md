@@ -71,8 +71,11 @@ the palette ranks with — kept here so host-side search can rank with the same 
   **`REQUEST_REPLAY_OVERFLOW`** — the host's replay namespace for this page is full
   ([[submodule-server-host]]), and the page treats it as an ordinary retryable failure — and **`GIT_TIMEOUT`**
   — a sync git killed at its deadline ([[submodule-server-git]]); an older client wraps it like any unknown
-  code, so it needs no protocol bump. One code is named by the client and never sent by the host:
-  **`FRAME_TOO_LARGE`**, a request refused before sending because its frame exceeds `WS_MAX_FRAME_BYTES`
+  code, so it needs no protocol bump. One code is only ever logged by the host, never sent:
+  **`SPEECH_MODEL_ALIAS_FAILED`**, no ASCII alias could be made for a non-ASCII Windows speech model path
+  ([[submodule-server-speech]]), which Error Tracking must tell apart from the engine failure that follows.
+  It stays out of the closed `SPEECH_ERROR_CODES`, which the UI words. One code is named by the client
+  and never sent by the host: **`FRAME_TOO_LARGE`**, a request refused before sending because its frame exceeds `WS_MAX_FRAME_BYTES`
   (below) — the composer hands that prompt back to its draft instead of losing it.
   **`EXTENSION_UI_UNSUPPORTED`** is also used locally: the host's in-process extension UI rejects
   `custom()` with this code so an extension can choose a supported dialog instead of treating absent
