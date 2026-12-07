@@ -155,7 +155,7 @@ watched — and answers at once — `{ seq }` or
 `{ seq, superseded }` for a `seq` older than the client's latest; the matches follow on the addressed
 `search.textResults` push through the `emit` the host hands in (one socket, never a broadcast).
 
-- **Engine (a repository):** one `git -c grep.column=false -c grep.fullName=false grep --no-color -n -z -I
+- **Engine (a repository):** one `git -c grep.column=false -c grep.fullName=false grep --no-color -n -z --text
   --fixed-strings [-i] [-w] --untracked --exclude-standard -- . <exclusions>` process per search in the root,
   streamed through `gitAsyncStream` under `LC_ALL=C`. The `-c` overrides keep a user's git config from
   reshaping the output (an extra column field, top-level-relative paths); the exclusions are the palette's
