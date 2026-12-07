@@ -85,6 +85,9 @@ only without Alt/Ctrl/⌘ (the arrows without Shift too), so `Alt+↓` bound to 
 
 - A superseded search must never repaint the list: the `seq` gate lives in `applyTextSearchBatch`, not in
   the dialog.
+- Clearing (a blank or too-short query) drops the active `seq` too, so the search it replaced cannot set
+  `searching`, `failed`, results or a selection once its batches or rejection arrive late. A rejection
+  forgets the request key only when `failTextSearch` accepted it, so a stale one never clears a newer key.
 - The results belong to the context they were asked for: results from another workspace are hidden (not
   cleared) when the context changes, and the same query re-runs there.
 - Opening a match closes the window first, so the file tab receives focus and the reveal is seen.
