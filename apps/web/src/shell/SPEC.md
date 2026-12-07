@@ -680,7 +680,7 @@ the native menu's `Mod+,` on the Settings row. The web keeps no zoom state: the 
 ([[submodule-web-panels]]).
 
 `pageZoomToast.ts` (`installPageZoomToast`, installed once from `Shell`) subscribes to the bridge and, for a
-zoom whose source is `shortcut`, `gesture` (a finished pinch) or `palette` (`toastsPageZoom`), raises an info
+zoom whose source is `shortcut`, `wheel` (Ctrl+wheel off macOS), `gesture` (a finished pinch) or `palette` (`toastsPageZoom`), raises an info
 toast "Zoom 90%" for 2 s with a Reset action that calls `request("reset", "settings")`. The toast takes the
 store's `page-zoom` slot, so a new step replaces the previous toast instead of stacking. A `settings` change
 is already visible in its row and a `restore` happens on load, so neither is toasted; a browser has no bridge

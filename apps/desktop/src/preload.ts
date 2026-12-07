@@ -16,7 +16,12 @@ import {
 	needsNativeClipboard,
 } from "./clipboardBridge";
 import { installExternalLinkRouting } from "./externalNavigation";
-import { createPageZoomBridge, handlePageZoomShortcut, installPageZoomGestures } from "./pageZoom";
+import {
+	createPageZoomBridge,
+	createPageZoomWheel,
+	handlePageZoomShortcut,
+	installPageZoomGestures,
+} from "./pageZoom";
 import {
 	INITIAL_DESKTOP_PREFERENCES_GLOBAL,
 	isDesktopPreferenceKey,
@@ -92,6 +97,11 @@ window.addEventListener("keydown", (event) =>
 	handlePageZoomShortcut(event, navigator.platform, (action) =>
 		pageZoom.bridge.request(action, "shortcut"),
 	),
+);
+window.addEventListener(
+	"wheel",
+	createPageZoomWheel(navigator.platform, (action) => pageZoom.bridge.request(action, "wheel")),
+	{ passive: false },
 );
 installPageZoomGestures(window, navigator.platform, (gesture) => {
 	electroview.rpc?.send.pageZoomGestureRequested(gesture);

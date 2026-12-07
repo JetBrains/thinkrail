@@ -7,6 +7,7 @@ const PAGE_ZOOM_TOAST_SLOT = "page-zoom";
 const PAGE_ZOOM_TOAST_MS = 2_000;
 const TOASTED_SOURCES: ReadonlySet<NativePageZoomSource> = new Set([
 	"shortcut",
+	"wheel",
 	"gesture",
 	"palette",
 ]);

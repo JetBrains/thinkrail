@@ -108,9 +108,9 @@ export interface NativeShortcutsBridge {
 
 export type NativePageZoomAction = "in" | "out" | "reset";
 
-export type NativePageZoomRequestSource = "shortcut" | "palette" | "settings";
+export type NativePageZoomRequestSource = "shortcut" | "wheel" | "palette" | "settings";
 
-export type NativePageZoomSource = NativePageZoomRequestSource | "gesture" | "restore";
+export type NativePageZoomSource = NativePageZoomRequestSource | "wheel" | "gesture" | "restore";
 
 export interface NativePageZoomBridge {
 	request(action: NativePageZoomAction, source?: NativePageZoomRequestSource): void;

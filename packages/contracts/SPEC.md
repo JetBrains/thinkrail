@@ -937,7 +937,7 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   `NativeOpenFileRequest` (`file`, `line`, optional `column`) from an OS `thinkrail://` URL; it is a
   desktop-only subscription seam, not host-wire state. The page-zoom bridge's action
   `request(action, source?)` asks the native side to step (`in` / `out`) or reset its page zoom and returns
-  nothing; `source` (`NativePageZoomRequestSource`: `shortcut` / `palette` / `settings`) says who asked.
+  nothing; `source` (`NativePageZoomRequestSource`: `shortcut` / `wheel` / `palette` / `settings`) says who asked.
   `current()` is the last zoom the native side reported (`null` before the first report) and
   `subscribe(listener)` reports each zoom it applies with its `NativePageZoomSource` (a request source,
   `gesture` for a finished pinch, or `restore` for the remembered zoom re-applied on load). The web keeps no

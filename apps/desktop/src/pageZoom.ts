@@ -53,6 +53,39 @@ function pageZoomActionForShortcut(
 	return event.key === "0" ? "reset" : null;
 }
 
+const WHEEL_STEP_PX = 100;
+const WHEEL_LINE_PX = 16;
+
+type PageZoomWheelEvent = Readonly<
+	Pick<WheelEvent, "altKey" | "ctrlKey" | "defaultPrevented" | "deltaMode" | "deltaY" | "metaKey">
+> &
+	Pick<WheelEvent, "preventDefault">;
+
+export function createPageZoomWheel(
+	platform: string,
+	request: (action: "in" | "out") => void,
+): (event: PageZoomWheelEvent) => void {
+	if (APPLE_PLATFORM.test(platform)) return () => {};
+	let pending = 0;
+	return (event) => {
+		if (event.defaultPrevented || !event.ctrlKey || event.metaKey || event.altKey) return;
+		event.preventDefault();
+		const delta =
+			event.deltaMode === 1
+				? event.deltaY * WHEEL_LINE_PX
+				: event.deltaMode === 2
+					? event.deltaY * WHEEL_STEP_PX
+					: event.deltaY;
+		if (delta === 0) return;
+		if (Math.sign(delta) !== Math.sign(pending)) pending = 0;
+		pending += delta;
+		while (Math.abs(pending) >= WHEEL_STEP_PX) {
+			request(pending < 0 ? "in" : "out");
+			pending -= Math.sign(pending) * WHEEL_STEP_PX;
+		}
+	};
+}
+
 export function handlePageZoomShortcut(
 	event: PageZoomShortcutEvent,
 	platform: string,

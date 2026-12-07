@@ -3,6 +3,7 @@ import {
 	clampPageZoom,
 	createPageZoomBridge,
 	createPageZoomGestureHandler,
+	createPageZoomWheel,
 	handlePageZoomShortcut,
 	installPageZoomGestures,
 	nextPageZoom,
@@ -274,4 +275,75 @@ test("resets and clamps page zoom", () => {
 	expect(nextPageZoom(2, "in")).toBe(2);
 	expect(nextPageZoom(0.5, "out")).toBe(0.5);
 	expect(nextPageZoom(3, "in")).toBe(3);
+});
+
+function wheel(
+	deltaY: number,
+	init: Partial<{
+		ctrlKey: boolean;
+		metaKey: boolean;
+		altKey: boolean;
+		deltaMode: number;
+		defaultPrevented: boolean;
+	}> = {},
+) {
+	let prevented = false;
+	return {
+		event: {
+			ctrlKey: init.ctrlKey ?? true,
+			metaKey: init.metaKey ?? false,
+			altKey: init.altKey ?? false,
+			deltaMode: init.deltaMode ?? 0,
+			deltaY,
+			defaultPrevented: init.defaultPrevented ?? false,
+			preventDefault: () => {
+				prevented = true;
+			},
+		},
+		prevented: () => prevented,
+	};
+}
+
+test("Ctrl+wheel off Apple platforms zooms one step per notch and claims the wheel", () => {
+	const actions: string[] = [];
+	const onWheel = createPageZoomWheel("Win32", (action) => actions.push(action));
+	const up = wheel(-100);
+	onWheel(up.event);
+	onWheel(wheel(100).event);
+	onWheel(wheel(3, { deltaMode: 1 }).event);
+	expect(actions).toEqual(["in", "out"]);
+	expect(up.prevented()).toBe(true);
+	onWheel(wheel(4, { deltaMode: 1 }).event);
+	expect(actions).toEqual(["in", "out", "out"]);
+});
+
+test("small Ctrl+wheel deltas add up to a step and a reversal starts over", () => {
+	const actions: string[] = [];
+	const onWheel = createPageZoomWheel("Linux x86_64", (action) => actions.push(action));
+	for (let i = 0; i < 3; i += 1) onWheel(wheel(-30).event);
+	expect(actions).toEqual([]);
+	onWheel(wheel(60).event);
+	expect(actions).toEqual([]);
+	onWheel(wheel(40).event);
+	expect(actions).toEqual(["out"]);
+	onWheel(wheel(-250).event);
+	expect(actions).toEqual(["out", "in", "in"]);
+});
+
+test("a wheel without Ctrl, with another modifier, already claimed, or on macOS is left alone", () => {
+	const actions: string[] = [];
+	const onWheel = createPageZoomWheel("Win32", (action) => actions.push(action));
+	for (const event of [
+		wheel(-100, { ctrlKey: false }),
+		wheel(-100, { metaKey: true }),
+		wheel(-100, { altKey: true }),
+		wheel(-100, { defaultPrevented: true }),
+	]) {
+		onWheel(event.event);
+		expect(event.prevented()).toBe(false);
+	}
+	const mac = wheel(-100);
+	createPageZoomWheel("MacIntel", (action) => actions.push(action))(mac.event);
+	expect(mac.prevented()).toBe(false);
+	expect(actions).toEqual([]);
 });

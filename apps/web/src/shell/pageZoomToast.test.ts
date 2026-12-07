@@ -37,6 +37,7 @@ function fakeBridge() {
 
 test("only keyboard, pinch and palette zooms are toasted", () => {
 	expect(toastsPageZoom("shortcut")).toBe(true);
+	expect(toastsPageZoom("wheel")).toBe(true);
 	expect(toastsPageZoom("gesture")).toBe(true);
 	expect(toastsPageZoom("palette")).toBe(true);
 	expect(toastsPageZoom("settings")).toBe(false);

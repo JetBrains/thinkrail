@@ -245,7 +245,15 @@ page handlers and yields any chord a handler already claimed with `preventDefaul
 chords end on these keys), then sends a typed one-way request to the main process. A handler that only stops
 propagation also keeps the chord, so zoom is inert while such an input has focus. The main process steps from
 the webview's current native zoom to the adjacent bounded browser-style factor, so zoom changed outside the
-shortcuts (WebView2's Ctrl+wheel) cannot desync it.
+shortcuts cannot desync it.
+
+Off Apple platforms the preload also claims Ctrl+wheel (`createPageZoomWheel`, a non-passive window
+listener that yields a wheel a page handler already claimed, such as the Mermaid fullscreen view or the
+Session Insights chart): pixel, line or page deltas are converted to pixels and accumulate, and every 100 px
+in one direction sends one `in`/`out` step with source `wheel` — a mouse notch is one step, and a precision
+touchpad pinch, which arrives as many small Ctrl+wheel deltas, steps smoothly; a reversal starts over. So
+WebView2's and WebKitGTK's native Ctrl+wheel zoom never runs, and a wheel zoom is applied, remembered and
+shown like any other. macOS has no Ctrl+wheel zoom (its pinch is handled below).
 
 On macOS, WebKit's two-finger pinch lifecycle drives that same native page zoom continuously. The preload
 yields gestures claimed by page content and forwards validated scales; the main process captures native zoom
@@ -265,8 +273,8 @@ would become a second owner); no wire protocol changes.
 - **Save and push.** Every zoom the main process applies — a chord, a palette or Settings request, the pinch
   at gesture end (intermediate pinch scales are applied but neither saved nor pushed), and the `dom-ready`
   restore — is saved and pushed to the webview as `pageZoomChanged { zoom, source }`, the source being
-  `shortcut`, `palette`, `settings`, `gesture` or `restore`.
-- **Zoom changed outside the handlers** (WebView2's Ctrl+wheel) is saved from `getPageZoom()` on the main
+  `shortcut`, `wheel`, `palette`, `settings`, `gesture` or `restore`.
+- **Zoom changed outside the handlers** (any native zoom path the preload does not claim) is saved from `getPageZoom()` on the main
   window's `will-close` and on `before-quit` while the window is still open. `will-close` covers the last
   window closing, whose quit runs only after Electrobun has removed the webview; after `close` the getter
   would read Electrobun's 100% fallback, so nothing is saved from it. Nothing is saved from it before the
@@ -284,7 +292,7 @@ last pushed zoom (`null` before the first push) and `subscribe` fans each `pageZ
 source. The web palette's Zoom in / Zoom out / Reset zoom rows ([[submodule-web-shell]]) call it with
 `palette`, so a keyboard without a numpad can still reset zoom; they display `Mod+=`, `Mod+-` and
 `Mod+Numpad0` and bind nothing. Settings → Appearance's Interface zoom row ([[submodule-web-panels]]) steps and
-resets through it with `settings`, and the shell toasts the `shortcut`, `gesture` and `palette` pushes.
+resets through it with `settings`, and the shell toasts the `shortcut`, `wheel`, `gesture` and `palette` pushes.
 
 ## Native clipboard (Linux paste)
 
