@@ -12,8 +12,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
-import { spawnSyncCaptured } from "@thinkrail/shared/spawn";
+import { dirname, join } from "node:path";
 import { prepareWindowsModelPath, reapModelAliases, windowsShortPath } from "./engine";
 
 const windows = process.platform === "win32";
@@ -42,22 +41,9 @@ function withFixture(run: (fixture: Fixture) => void | Promise<void>): () => Pro
 }
 
 const isAscii = (path: string) => [...path].every((ch) => ch.charCodeAt(0) <= 0x7f);
-const system32 = (exe: string) => join(process.env.SystemRoot ?? "C:\\Windows", "System32", exe);
 
-function junctionAlias(modelPath: string, base: string) {
+function linkAlias(modelPath: string, base: string) {
 	return prepareWindowsModelPath(modelPath, { shortPath: () => null, aliasBases: [base] });
-}
-
-function aclEntries(path: string): string[] {
-	const out = spawnSyncCaptured([system32("icacls.exe"), path]).stdout;
-	const [first = "", ...rest] = out.split(/\r?\n/);
-	expect(first.startsWith(path)).toBe(true);
-	const entries = [first.slice(path.length).trim()];
-	for (const line of rest) {
-		if (!/^\s+\S/.test(line)) break;
-		entries.push(line.trim());
-	}
-	return entries.map((entry) => entry.toLowerCase());
 }
 
 test.skipIf(!windows)(
@@ -73,32 +59,28 @@ test.skipIf(!windows)(
 );
 
 test.skipIf(!windows)(
-	"the fallback is a real junction inside a parent only the current user can open",
+	"the fallback is a real hard link to the model file, never a link that could be redirected",
 	withFixture(({ base, modelPath }) => {
-		const prepared = junctionAlias(modelPath, base);
-		const link = dirname(prepared.path);
-		const parent = dirname(link);
-		expect(dirname(parent)).toBe(base);
+		const prepared = linkAlias(modelPath, base);
+		expect(dirname(prepared.path)).toBe(base);
 		expect(isAscii(prepared.path)).toBe(true);
-		expect(lstatSync(link).isSymbolicLink()).toBe(true);
+		const alias = lstatSync(prepared.path, { bigint: true });
+		const model = lstatSync(modelPath, { bigint: true });
+		expect(alias.isFile()).toBe(true);
+		expect(alias.isSymbolicLink()).toBe(false);
+		expect([alias.dev, alias.ino, alias.nlink]).toEqual([model.dev, model.ino, 2n]);
 		expect(readFileSync(prepared.path, "utf8")).toBe("GGUF-BODY");
-		const user = spawnSyncCaptured([system32("whoami.exe")])
-			.stdout.trim()
-			.toLowerCase();
-		expect(aclEntries(parent)).toEqual([`${user}:(oi)(ci)(f)`]);
 		prepared.cleanup();
 	}),
 );
 
 test.skipIf(!windows)(
-	"cleanup removes the junction and its parent but never the model",
+	"cleanup removes the alias name and never the model",
 	withFixture(({ base, modelPath }) => {
-		const prepared = junctionAlias(modelPath, base);
-		const link = dirname(prepared.path);
+		const prepared = linkAlias(modelPath, base);
 		prepared.cleanup();
-		expect(existsSync(link)).toBe(false);
-		expect(existsSync(dirname(link))).toBe(false);
-		expect(readdirSync(dirname(modelPath))).toEqual([basename(modelPath)]);
+		expect(readdirSync(base)).toEqual([]);
+		expect(lstatSync(modelPath).nlink).toBe(1);
 		expect(readFileSync(modelPath, "utf8")).toBe("GGUF-BODY");
 	}),
 );
@@ -109,12 +91,9 @@ test.skipIf(!windows)(
 		const exited = Bun.spawn([process.execPath, "-e", ""]);
 		await exited.exited;
 		const ownedBy = (pid: number) => {
-			const parent = dirname(dirname(junctionAlias(modelPath, base).path));
-			const renamed = parent.replace(
-				`thinkrail-speech-${process.pid}-`,
-				`thinkrail-speech-${pid}-`,
-			);
-			renameSync(parent, renamed);
+			const alias = linkAlias(modelPath, base).path;
+			const renamed = alias.replace(`thinkrail-speech-${process.pid}-`, `thinkrail-speech-${pid}-`);
+			renameSync(alias, renamed);
 			return renamed;
 		};
 		const dead = ownedBy(exited.pid);
@@ -123,8 +102,8 @@ test.skipIf(!windows)(
 		reapModelAliases({ aliasBases: [base] });
 
 		expect(existsSync(dead)).toBe(false);
-		expect(readFileSync(join(live, "model", basename(modelPath)), "utf8")).toBe("GGUF-BODY");
-		expect(readdirSync(dirname(modelPath))).toEqual([basename(modelPath)]);
+		expect(readFileSync(live, "utf8")).toBe("GGUF-BODY");
+		expect(readFileSync(modelPath, "utf8")).toBe("GGUF-BODY");
 	}),
 );
 

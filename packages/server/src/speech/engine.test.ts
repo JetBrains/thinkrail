@@ -8,7 +8,6 @@ import {
 	readdirSync,
 	readFileSync,
 	renameSync,
-	rmdirSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
@@ -223,145 +222,91 @@ function nonAsciiModel(name: string): string {
 
 const isAscii = (path: string) => [...path].every((ch) => ch.charCodeAt(0) <= 0x7f);
 
-test("prepareWindowsModelPath links the model directory inside a parent restricted before it holds anything", () => {
-	const modelPath = nonAsciiModel("models-link");
-	const asciiBase = mkdtempSync(join(dir, "ascii-base-"));
-	const restricted: Array<{ dir: string; entries: string[] }> = [];
+const ALIAS_NAME = /^thinkrail-speech-\d+-[0-9a-f-]{36}\.gguf$/;
 
-	const prepared = prepareWindowsModelPath(modelPath, {
+function linkAlias(modelPath: string, aliasBases: readonly string[]) {
+	return prepareWindowsModelPath(modelPath, {
 		platform: "win32",
 		shortPath: () => null,
-		aliasBases: [join(dir, "Герман", "Temp"), asciiBase],
-		restrictToOwner: (parent) => {
-			restricted.push({ dir: parent, entries: readdirSync(parent) });
-			return true;
-		},
+		aliasBases,
 	});
+}
+
+test("prepareWindowsModelPath hands the engine an ASCII hard link to the model file", () => {
+	const modelPath = nonAsciiModel("models-link");
+	const asciiBase = mkdtempSync(join(dir, "ascii-base-"));
+
+	const prepared = linkAlias(modelPath, [join(dir, "Герман", "Temp"), asciiBase]);
 
 	expect(isAscii(prepared.path)).toBe(true);
+	expect(dirname(prepared.path)).toBe(asciiBase);
+	expect(basename(prepared.path)).toMatch(ALIAS_NAME);
+	expect(basename(prepared.path)).toContain(`-${process.pid}-`);
+	const alias = lstatSync(prepared.path, { bigint: true });
+	const model = lstatSync(modelPath, { bigint: true });
+	expect(alias.isFile()).toBe(true);
+	expect([alias.dev, alias.ino]).toEqual([model.dev, model.ino]);
 	expect(readFileSync(prepared.path, "utf8")).toBe("GGUF-BODY");
-	const link = dirname(prepared.path);
-	const parent = dirname(link);
-	expect(dirname(parent)).toBe(asciiBase);
-	expect(lstatSync(link).isSymbolicLink()).toBe(true);
-	expect(lstatSync(parent).isDirectory()).toBe(true);
-	expect(restricted).toEqual([{ dir: parent, entries: [] }]);
 
 	prepared.cleanup();
 	prepared.cleanup();
-	expect(existsSync(link)).toBe(false);
-	expect(existsSync(parent)).toBe(false);
 	expect(readdirSync(asciiBase)).toEqual([]);
 	expect(readFileSync(modelPath, "utf8")).toBe("GGUF-BODY");
 });
 
-test("a base whose parent can't be restricted is skipped and left clean", () => {
-	const modelPath = nonAsciiModel("models-acl");
-	const refused = mkdtempSync(join(dir, "refused-base-"));
+test("a base where the link can't be made is skipped", () => {
+	const modelPath = nonAsciiModel("models-skip");
 	const accepted = mkdtempSync(join(dir, "accepted-base-"));
 
-	const prepared = prepareWindowsModelPath(modelPath, {
-		platform: "win32",
-		shortPath: () => null,
-		aliasBases: [refused, accepted],
-		restrictToOwner: (parent) => dirname(parent) === accepted,
-	});
+	const prepared = linkAlias(modelPath, [join(dir, "missing-base"), accepted]);
 
-	expect(dirname(dirname(dirname(prepared.path)))).toBe(accepted);
-	expect(readdirSync(refused)).toEqual([]);
+	expect(dirname(prepared.path)).toBe(accepted);
 	prepared.cleanup();
 	expect(readdirSync(accepted)).toEqual([]);
-});
-
-test("a parent turned into a link before the junction exists is abandoned, the foreign folder kept", () => {
-	const modelPath = nonAsciiModel("models-swap");
-	const base = mkdtempSync(join(dir, "swap-base-"));
-	const foreign = mkdtempSync(join(dir, "foreign-"));
-	writeFileSync(join(foreign, "keep.txt"), "theirs");
-	const fallback = mkdtempSync(join(dir, "fallback-base-"));
-
-	const prepared = prepareWindowsModelPath(modelPath, {
-		platform: "win32",
-		shortPath: () => null,
-		aliasBases: [base, fallback],
-		restrictToOwner: (parent) => {
-			if (dirname(parent) !== base) return true;
-			rmdirSync(parent);
-			symlinkSync(foreign, parent, "dir");
-			return true;
-		},
-	});
-
-	expect(dirname(dirname(dirname(prepared.path)))).toBe(fallback);
-	expect(readdirSync(foreign)).toEqual(["keep.txt"]);
-	prepared.cleanup();
-	expect(readdirSync(fallback)).toEqual([]);
 });
 
 test("with no ASCII alias the raw path is kept and reported once by its own code", () => {
 	const seen = reported();
 	const modelPath = nonAsciiModel("models-none");
-	const refused = mkdtempSync(join(dir, "refused-only-"));
 
-	const prepared = prepareWindowsModelPath(modelPath, {
-		platform: "win32",
-		shortPath: () => null,
-		aliasBases: [refused, join(dir, "missing-base")],
-		restrictToOwner: () => false,
-	});
+	const prepared = linkAlias(modelPath, [join(dir, "missing-base")]);
 
 	expect(prepared.path).toBe(modelPath);
-	expect(readdirSync(refused)).toEqual([]);
 	expect(seen).toEqual([{ scope: "speech", code: "SPEECH_MODEL_ALIAS_FAILED" }]);
 });
 
-test("reapModelAliases removes stale hosts' aliases without following a link or emptying a real directory", async () => {
+test("reapModelAliases unlinks stale hosts' aliases and nothing else", async () => {
 	const modelPath = nonAsciiModel("models-reap");
-	const modelsDir = dirname(modelPath);
 	const base = mkdtempSync(join(dir, "reap-base-"));
 	const exited = Bun.spawn([process.execPath, "-e", ""]);
 	await exited.exited;
-	const name = (pid: number, n: number) =>
-		join(base, `thinkrail-speech-${pid}-00000000-0000-0000-0000-00000000000${n}`);
 	const aliasOwnedBy = (pid: number) => {
-		const prepared = prepareWindowsModelPath(modelPath, {
-			platform: "win32",
-			shortPath: () => null,
-			aliasBases: [base],
-			restrictToOwner: () => true,
-		});
-		const parent = dirname(dirname(prepared.path));
-		const renamed = parent.replace(`thinkrail-speech-${process.pid}-`, `thinkrail-speech-${pid}-`);
-		renameSync(parent, renamed);
+		const alias = linkAlias(modelPath, [base]).path;
+		const renamed = alias.replace(`thinkrail-speech-${process.pid}-`, `thinkrail-speech-${pid}-`);
+		renameSync(alias, renamed);
 		return renamed;
 	};
+	const named = (pid: number, n: number) =>
+		join(base, `thinkrail-speech-${pid}-00000000-0000-0000-0000-00000000000${n}.gguf`);
 
 	const dead = aliasOwnedBy(exited.pid);
 	const reusedOwn = aliasOwnedBy(process.pid);
 	const live = aliasOwnedBy(process.ppid);
-	const emptyDead = name(exited.pid, 1);
-	mkdirSync(emptyDead);
-	const decoy = mkdtempSync(join(dir, "decoy-"));
-	symlinkSync(modelsDir, join(decoy, "model"));
-	const linkedParent = name(exited.pid, 2);
-	symlinkSync(decoy, linkedParent);
-	const realContent = name(exited.pid, 3);
-	mkdirSync(join(realContent, "model"), { recursive: true });
-	writeFileSync(join(realContent, "model", "keep.txt"), "KEEP");
-	const unrelated = join(base, "other-link");
-	symlinkSync(modelsDir, unrelated);
+	const deadDirectory = named(exited.pid, 1);
+	mkdirSync(join(deadDirectory, "inside"), { recursive: true });
+	const deadLink = named(exited.pid, 2);
+	symlinkSync(modelPath, deadLink);
+	const unrelated = join(base, "notes.gguf");
+	writeFileSync(unrelated, "KEEP");
 
 	reapModelAliases({ aliasBases: [base, base] });
 
 	expect(existsSync(dead)).toBe(false);
 	expect(existsSync(reusedOwn)).toBe(false);
-	expect(existsSync(emptyDead)).toBe(false);
-	expect(readFileSync(join(live, "model", basename(modelPath)), "utf8")).toBe("GGUF-BODY");
-	expect(lstatSync(linkedParent).isSymbolicLink()).toBe(true);
-	expect(lstatSync(join(decoy, "model")).isSymbolicLink()).toBe(true);
-	expect(readFileSync(join(realContent, "model", "keep.txt"), "utf8")).toBe("KEEP");
-	expect(lstatSync(unrelated).isSymbolicLink()).toBe(true);
-	expect(readdirSync(modelsDir)).toEqual([basename(modelPath)]);
+	expect(readFileSync(live, "utf8")).toBe("GGUF-BODY");
+	expect(existsSync(join(deadDirectory, "inside"))).toBe(true);
+	expect(lstatSync(deadLink).isSymbolicLink()).toBe(true);
+	expect(readFileSync(unrelated, "utf8")).toBe("KEEP");
 	expect(readFileSync(modelPath, "utf8")).toBe("GGUF-BODY");
 });
 
@@ -389,12 +334,7 @@ test("an alias made while the engine records are still being reaped survives the
 			},
 		});
 		expect(stopped).toEqual([111]);
-		const prepared = prepareWindowsModelPath(modelPath, {
-			platform: "win32",
-			shortPath: () => null,
-			aliasBases: [base],
-			restrictToOwner: () => true,
-		});
+		const prepared = linkAlias(modelPath, [base]);
 		finishStop();
 		await reaping;
 

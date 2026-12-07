@@ -38,10 +38,10 @@ never quarantined. Where MDM or Defender blocks them anyway, the engine reports 
   `SpeechClientSocket`.
 - **Allowed deps:** `persistence` (`dataDir`), `subprocess` (the PATH probe and archive unpacking run
   bounded; the engine is supervised), `log`, `@thinkrail/contracts`, `@thinkrail/shared/codedError`,
-  `/freePort` and `/spawn` (the Windows model alias's `whoami` and `icacls`).
+  and `/freePort`.
 - **Forbidden:**
   - Deleting anything outside `<dataDir>/speech/`, which includes a PATH install. The one exception is
-    a Windows model alias the engine created (§ Engine): its junction and that junction's empty parent.
+    a Windows model alias the engine created (§ Engine): the hard-link name it added, never the model.
   - Logging, persisting or reporting transcripts or audio.
   - Fetching anything not in the manifest.
 
@@ -115,45 +115,31 @@ never quarantined. Where MDM or Defender blocks them anyway, the engine reports 
   engine an ASCII path instead:
   - **8.3 short path first.** `GetShortPathNameW` (through `bun:ffi`) is used as-is when it is all
     ASCII. It leaves nothing on disk.
-  - **Otherwise a junction inside an owner-only parent.** The engine tries each ASCII base in turn:
-    `tmpdir()` or its short path, then `%ProgramData%`, then `%PUBLIC%`.
-    1. It creates `thinkrail-speech-<host pid>-<uuid>\` with an exclusive `mkdir`.
-    2. It restricts that parent with `icacls <parent> /L /inheritance:r /grant:r *<SID>:(OI)(CI)F`. The
-       SID comes from `whoami /user`, resolved once per process before any folder exists, so nothing is
-       spawned between `mkdir` and `icacls`. `/L` makes `icacls` act on the folder entry itself: if
-       another user turned the fresh, still-inheriting folder into a junction in that gap, the ACL lands
-       on the link rather than rewriting the DACL of whatever it points to, and a parent that is
-       already a link is refused before `icacls` runs. Both tools run from `System32` through
-       `@thinkrail/shared/spawn`, bounded at 5 s.
-    3. Only then does it create the junction `model\` to the model's directory inside it.
-
-    The engine gets `<parent>\model\<file>`. A base whose `mkdir`, ACL or junction fails is cleaned up
-    and skipped.
-  - **Why the parent.** A profile folder with no 8.3 name also holds `%TEMP%`, so in practice the
-    alias lands in `ProgramData` or `PUBLIC`. Every new folder there inherits an ACE giving
-    `BUILTIN\Users` write-data and write-attributes. That is enough for another local user to re-point
-    a junction (`FSCTL_SET_REPARSE_POINT`) at a GGUF of their own before the engine opens it, and the
-    user's engine would then parse that file. Reading through the junction was never the risk, because
-    the target's own ACL still applies. The protected parent names only the current user, and the junction
-    inherits that. SYSTEM is not granted, because the engine runs as the user.
-  - **Handles opened before `icacls`.** Node can't create a folder with a security descriptor, so
-    until `icacls` returns the fresh parent carries the inherited ACL, and a handle another user opens
-    in that window keeps its rights. Such a handle cannot delete or replace the junction created
-    afterwards (it inherits the owner-only ACL, and the parent's inherited ACE grants no delete-child);
-    its one lever is turning the still-empty parent itself into a reparse point. So after creating the
-    junction the engine checks that the parent is still a plain folder (not a link) and otherwise removes
-    its own junction, leaves the foreign link alone, and tries the next base. Once the junction exists the
-    parent is no longer empty, and an empty-only reparse point can no longer be set on it.
+  - **Otherwise a hard link to the model file.** The engine tries each ASCII base in turn — `tmpdir()`
+    or its short path, then `%ProgramData%`, then `%PUBLIC%` — and adds a second name for the model
+    file there, `thinkrail-speech-<host pid>-<uuid><ext>` (`linkSync`, which fails if the name exists).
+    The engine gets that path; a base where the link can't be made (missing, another volume, a file
+    system without hard links) is skipped.
+  - **Why a hard link.** A profile folder with no 8.3 name also holds `%TEMP%`, so in practice the alias
+    lands in `ProgramData` or `PUBLIC`, where every user of the machine may create entries. A link to the
+    model's folder (a junction) there could be re-pointed by another local user at a GGUF of their own
+    before the engine opens it, and locking the folder down raced too: `icacls /L`, needed so a swapped
+    folder isn't followed, copies the inherited ACEs instead of removing them (seen on Windows CI). A hard
+    link has nothing to redirect: it is the model file itself, whose security descriptor (owner-only,
+    inherited from the profile) every name shares, and the shared folder's inherited ACE grants no delete,
+    so no one else can remove or replace the name. The cost is that it works only on the model's own
+    volume; a data dir on another disk gets no alias.
   - **No alias at all.** When no base works, or the file name itself is non-ASCII, the raw path is
     passed. The launch logs `SPEECH_MODEL_ALIAS_FAILED` once, a host-only code ([[module-contracts]]),
     so Error Tracking tells it apart from #1545's bare `SPEECH_ENGINE_FAILED`. Neither message carries
     the path.
-  - **Cleanup** removes the junction, then the empty parent, and never recurses. Only the link itself
-    is unlinked, and nothing is touched inside a parent that is itself a link. `shutdown()` cleans up
+  - **Cleanup** unlinks only that name, and only when it is a plain file — never a folder, a link, or
+    the model. The engine may still hold the file open while it is being killed, so a name it keeps
+    busy can survive a quit; the next boot's sweep removes it. `shutdown()` cleans up
     synchronously before awaiting the child, so `void stopEngine()` just before `process.exit` still
     cleans up. A failed start and an unexpected exit clean up as well.
-  - `engine.windows.test.ts`, part of `test:windows-paths`, runs the junction, the ACL, cleanup, the
-    reaper and `GetShortPathNameW` for real on Windows. The branching is unit-tested everywhere
+  - `engine.windows.test.ts`, part of `test:windows-paths`, runs the hard link, cleanup, the reaper and
+    `GetShortPathNameW` for real on Windows. The branching is unit-tested everywhere
     through seams.
 - **Reuse.** A launch is claimed synchronously, before any await, so concurrent dictations share one
   engine. The same runtime and model reuse it; different inputs (a model switch) shut the previous
@@ -172,8 +158,7 @@ never quarantined. Where MDM or Defender blocks them anyway, the engine reports 
     A desktop app and a CLI sharing the data dir therefore never kill, or forget, each other's engine.
     The engine is checked by image name (`nemo-speech.exe`) through `tasklist`.
   - The same boot also removes every model alias whose host is gone, by the same stale-owner rule as
-    the records, and leaves a live host's alias alone. It removes a parent only when that parent is a
-    real folder, and inside it only the `model` link.
+    the records, and leaves a live host's alias alone. It unlinks only a plain file with the alias name.
   - That alias sweep runs before the records' first await. `initSpeech` is not awaited, so a dictation
     can start while `tasklist` runs. Its alias, named for this host's own pid, would otherwise read as a
     reused-pid leftover and be deleted under the starting engine.

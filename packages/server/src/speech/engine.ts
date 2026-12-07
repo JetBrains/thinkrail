@@ -1,21 +1,19 @@
 import { dlopen, FFIType, ptr } from "bun:ffi";
 import { randomUUID } from "node:crypto";
 import {
+	linkSync,
 	lstatSync,
 	mkdirSync,
 	readdirSync,
 	readFileSync,
-	rmdirSync,
 	rmSync,
-	symlinkSync,
 	unlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { extname, join } from "node:path";
 import { CodedError } from "@thinkrail/shared/codedError";
 import { findFreePort } from "@thinkrail/shared/freePort";
-import { spawnSyncCaptured } from "@thinkrail/shared/spawn";
 import { logger } from "../log";
 import { runBounded, type Supervised, spawnSupervised } from "../subprocess";
 import type { EngineInputs } from "./install";
@@ -72,14 +70,12 @@ export interface ModelAliasDeps {
 	platform?: NodeJS.Platform;
 	shortPath?: (path: string) => string | null;
 	aliasBases?: readonly (string | undefined)[];
-	restrictToOwner?: (dir: string) => boolean;
 }
 
 const NOOP = () => {};
 const MODEL_ALIAS_PREFIX = "thinkrail-speech-";
-const MODEL_ALIAS_RE = /^thinkrail-speech-(\d+)-[0-9a-f-]+$/;
-const MODEL_ALIAS_LINK = "model";
-const ACL_TIMEOUT_MS = 5_000;
+const MODEL_ALIAS_RE =
+	/^thinkrail-speech-(\d+)-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(\.[A-Za-z0-9]+)?$/;
 
 function isAsciiPath(path: string): boolean {
 	for (let i = 0; i < path.length; i += 1) {
@@ -128,69 +124,10 @@ function asciiAliasBases(deps: Pick<ModelAliasDeps, "aliasBases" | "shortPath">)
 	return [...bases];
 }
 
-function system32(exe: string): string {
-	return join(process.env.SystemRoot ?? "C:\\Windows", "System32", exe);
-}
-
-let currentUserSid: string | null | undefined;
-
-function currentUserSidOnce(): string | null {
-	if (currentUserSid !== undefined) return currentUserSid;
-	const who = spawnSyncCaptured([system32("whoami.exe"), "/user", "/fo", "csv", "/nh"], {
-		timeoutMs: ACL_TIMEOUT_MS,
-	});
-	currentUserSid = (who.exitCode === 0 && /"(S-1-[\d-]+)"/.exec(who.stdout)?.[1]) || null;
-	return currentUserSid;
-}
-
-function restrictToCurrentUser(dir: string): boolean {
-	const sid = currentUserSidOnce();
-	if (!sid || lstatSync(dir).isSymbolicLink()) return false;
-	const acl = spawnSyncCaptured(
-		[system32("icacls.exe"), dir, "/L", "/inheritance:r", "/grant:r", `*${sid}:(OI)(CI)F`],
-		{ timeoutMs: ACL_TIMEOUT_MS },
-	);
-	return acl.exitCode === 0;
-}
-
-function removeLink(link: string): void {
+function removeModelAlias(alias: string): void {
 	try {
-		rmdirSync(link);
-	} catch {
-		unlinkSync(link);
-	}
-}
-
-function removeModelAlias(parent: string): void {
-	try {
-		if (!lstatSync(parent).isDirectory()) return;
-		const link = join(parent, MODEL_ALIAS_LINK);
-		if (lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()) removeLink(link);
-		rmdirSync(parent);
+		if (lstatSync(alias).isFile()) unlinkSync(alias);
 	} catch {}
-}
-
-function createModelAlias(
-	parent: string,
-	target: string,
-	restrictToOwner: (dir: string) => boolean,
-): string | null {
-	try {
-		mkdirSync(parent);
-	} catch {
-		return null;
-	}
-	const link = join(parent, MODEL_ALIAS_LINK);
-	try {
-		if (restrictToOwner(parent)) {
-			symlinkSync(target, link, "junction");
-			if (!lstatSync(parent).isSymbolicLink()) return link;
-			removeLink(link);
-			return null;
-		}
-	} catch {}
-	removeModelAlias(parent);
-	return null;
 }
 
 export function prepareWindowsModelPath(
@@ -202,13 +139,14 @@ export function prepareWindowsModelPath(
 	}
 	const short = (deps.shortPath ?? windowsShortPath)(modelPath);
 	if (short && isAsciiPath(short)) return { path: short, cleanup: NOOP };
-	const file = basename(modelPath);
-	const restrictToOwner = deps.restrictToOwner ?? restrictToCurrentUser;
-	if (isAsciiPath(file) && (deps.restrictToOwner || currentUserSidOnce())) {
+	const extension = extname(modelPath);
+	if (isAsciiPath(extension)) {
 		for (const base of asciiAliasBases(deps)) {
-			const parent = join(base, `${MODEL_ALIAS_PREFIX}${process.pid}-${randomUUID()}`);
-			const link = createModelAlias(parent, dirname(modelPath), restrictToOwner);
-			if (link) return { path: join(link, file), cleanup: () => removeModelAlias(parent) };
+			const alias = join(base, `${MODEL_ALIAS_PREFIX}${process.pid}-${randomUUID()}${extension}`);
+			try {
+				linkSync(modelPath, alias);
+				return { path: alias, cleanup: () => removeModelAlias(alias) };
+			} catch {}
 		}
 	}
 	log.warn(
