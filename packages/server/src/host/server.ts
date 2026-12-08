@@ -1045,6 +1045,13 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	setPiPackagesPublisher(() => publishScoped(WS_CHANNELS.packagesChanged, {}));
 	const stopUserMcpWatch = watchUserMcpConfig({ onSettingsChanged: handlePiSettingsFileChanged });
 	configureInstalledExtensionFactories(installedExtensionFactories);
+	const refreshInstalledProviders = (): void => {
+		void refreshInstalledExtensionProviders()
+			.then((applied) => {
+				if (applied) publishScoped(WS_CHANNELS.providerChanged, {});
+			})
+			.catch((error) => log.warn("installed extension providers could not be refreshed", error));
+	};
 	const stopInstalledExtensions = startInstalledExtensions({
 		dataDir: dataDir(),
 		npmCommand: piNpmCommand,
@@ -1052,11 +1059,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		hostToolFactories: HOST_INLINE_FACTORIES,
 		onChange: () => {
 			releaseDisabledExtensionQueries();
-			void refreshInstalledExtensionProviders()
-				.then((applied) => {
-					if (applied) publishScoped(WS_CHANNELS.providerChanged, {});
-				})
-				.catch((error) => log.warn("installed extension providers could not be refreshed", error));
+			refreshInstalledProviders();
 			refreshInstalledExtensions();
 			publishPiPackagesChanged();
 			publishScoped(WS_CHANNELS.extensionsChanged, {});
@@ -1131,7 +1134,10 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		if (appliedUpdate.subagentMaxConcurrent !== undefined) refreshSubagentConcurrency();
 		if (appliedUpdate.agentReviewEnabled !== undefined) refreshAgentReviewTool();
 		if (appliedUpdate.disabledPackages !== undefined) bumpPackageSwitchGeneration();
-		if (appliedUpdate.disabledExtensions !== undefined) releaseDisabledExtensionQueries();
+		if (appliedUpdate.disabledExtensions !== undefined) {
+			releaseDisabledExtensionQueries();
+			refreshInstalledProviders();
+		}
 		if (
 			appliedUpdate.disabledExtensions !== undefined ||
 			appliedUpdate.extensionSettings !== undefined ||

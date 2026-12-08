@@ -127,7 +127,8 @@ re-opened transcripts provider-valid.
     its registrations until the next generation or restart, since that hook only adds; that hook replays
     providers and native providers only, because a virtual model's route binds the session that registered
     it and a chat's loader owns those; a package switched off after preparation keeps its registrations
-    until then.
+    until then, and one switched on after preparation reaches the runtime through the same hook, which the
+    settings publisher re-runs when `disabledExtensions` changes.
     An installed half whose factory needs a bound session `ctx` while loading raises and is skipped: the
     pass has no runner, only queued registrations.
 
