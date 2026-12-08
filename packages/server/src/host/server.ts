@@ -1052,9 +1052,11 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		hostToolFactories: HOST_INLINE_FACTORIES,
 		onChange: () => {
 			releaseDisabledExtensionQueries();
-			void refreshInstalledExtensionProviders().catch((error) =>
-				log.warn("installed extension providers could not be refreshed", error),
-			);
+			void refreshInstalledExtensionProviders()
+				.then((applied) => {
+					if (applied) publishScoped(WS_CHANNELS.providerChanged, {});
+				})
+				.catch((error) => log.warn("installed extension providers could not be refreshed", error));
 			refreshInstalledExtensions();
 			publishPiPackagesChanged();
 			publishScoped(WS_CHANNELS.extensionsChanged, {});
