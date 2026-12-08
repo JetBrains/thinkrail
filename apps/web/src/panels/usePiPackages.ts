@@ -47,17 +47,20 @@ export function nextDisabledPackages(
 	return enabled ? without : [...without, target.identity];
 }
 
-/** Every `packages.*` request of the Extensions page; list and check results apply only when still current. */
+/** Every `packages.*` request of the Extensions page (and the MCP page's built-ins); list and check results apply only when still current. */
 export function usePiPackages({
 	enabled,
 	workspaceId,
 	packagesVersion,
 	disabledPackages,
+	updateCheck = true,
 }: {
 	enabled: boolean;
 	workspaceId: string | undefined;
 	packagesVersion: number;
 	disabledPackages: readonly string[];
+	/** Off for a page that only reads the catalog (the MCP page's built-ins): the check spawns npm/git per package. */
+	updateCheck?: boolean;
 }): PiPackagesController {
 	const t = useT();
 	const [catalog, setCatalog] = useState<PiPackagesCatalog | "loading" | "failed">("loading");
@@ -148,9 +151,9 @@ export function usePiPackages({
 	);
 
 	useEffect(() => {
-		if (!enabled) return;
+		if (!enabled || !updateCheck) return;
 		void checkUpdates();
-	}, [checkUpdates, enabled]);
+	}, [checkUpdates, enabled, updateCheck]);
 
 	const markBusy = (keys: readonly string[], on: boolean) =>
 		setBusy((current) => {

@@ -1147,7 +1147,17 @@ a project picker, the prompt hero, and the reused
   probes and `mcp.readLog` without `workspaceId`; the sign-in dialog shows a login whose target names no
   workspace); Share with repo, Review & approve and per-chat actions are absent; the save line reads "Saved
   — applies to every project that doesn't override it, and to the pi CLI." An older host keeps "Open a
-  workspace to manage its MCP servers" (`McpNoWorkspace`). **`ProvidersSettings`** (the in-app
+  workspace to manage its MCP servers" (`McpNoWorkspace`). Every variant ends with **Engine features**
+  (`McpEngineGroup` → `PiBuiltinsGroup`, `PiBuiltinsGroup.tsx`; catalog `pi-builtins`, only while
+  `supportsPiPackages(protocolVersion)` holds): one row per pi built-in the host runs (MCP client, Tool
+  search) with a switch each, written as `±builtin:<name>` through `packages.setResourceEnabled` in the
+  **scope the catalog reports** (a repository entry overrides the user file in pi, so flipping a
+  project-decided row writes `.pi/settings.json`); a row switched off is Changed and its Reset turns it back
+  on (on is the recommended state); the group's description names the settings file that decides, once,
+  and no row shows its `builtin:<name>` key. It reads `packages.list` through `usePiPackages` with
+  `updateCheck: false` (the MCP page never spawns the per-package update check) and renders nothing while
+  that list loads or fails. It lived on the Extensions page as "pi built-in" until it moved next to the
+  servers it controls (user, 2026-12-08: not an extension anyone shops for). **`ProvidersSettings`** (the in-app
   provider-auth surface) is a `SettingsPage` ("Providers", the intro line with the in-page **Refresh**,
   `providers-refresh`, as a walk row) over these groups in order: **Signed in** — a `SettingsList`
   (`providers:signed-in`) of every configured provider; a row with `canLogout` offers **Sign out** as its
@@ -1701,7 +1711,7 @@ a project picker, the prompt hero, and the reused
   **`ExtensionsSettings`** (the **Extensions & skills** section in Agent, next to MCP servers and Prompt
   templates; nav `settings-nav-extensions`, listed only at
   `protocolVersion >= EXTENSION_CATALOG_PROTOCOL_VERSION`) is one `SettingsPage` of rows, not cards, in up
-  to six groups. Its description carries the page's only statement about chats — "Changes apply to open
+  to five groups. Its description carries the page's only statement about chats — "Changes apply to open
   chats when their current turn ends."; there is no dynamic notice about which chats are pending.
   **Install** (titled for its action: "Packages" did not cover the extensions it installs) is the
   **Install an extension or pi package** row (`packages-install`, with two
@@ -1733,7 +1743,7 @@ a project picker, the prompt hero, and the reused
   `protocolVersion >= OTHER_AGENT_SKILLS_PROTOCOL_VERSION`) is **Skills from other agents**,
   `other-agent-skills-toggle`, over `store.otherAgentSkills`, writing `settings.update { otherAgentSkills }`,
   with no Reset (see the rules above); per-project choices made in the Skills dialog still win over it.
-  **Installed** and **pi built-in**
+  **Installed**
   (`PiPackagesSettings.tsx`, props-driven; every `packages.*` request and the row state live in the
   **`usePiPackages`** hook, `usePiPackages.ts`, so the page component only composes) exist only while
   `supportsPiPackages(protocolVersion)` holds — against an older host the page is the bundled group
@@ -1759,8 +1769,7 @@ a project picker, the prompt hero, and the reused
   row) and a ⋯ menu (Update, Open folder, Remove…; Shift+F10) as its buttons; names, sources and paths wrap. Delete asks to remove
   the package through `ConfirmDialog` (`package-remove-confirm`). A package missing on disk and a loose
   file have nothing to expand, so their primary opens the menu; a loose file has no uninstall, so Delete
-  does nothing on it. A failed `packages.list` shows **Retry**. **pi built-in** is one row per built-in
-  with its `builtin:<name>` key as visible text. The group's one-line description says the switch affects ThinkRail chats only (the pi CLI
+  does nothing on it. A failed `packages.list` shows **Retry**. The group's one-line description says the switch affects ThinkRail chats only (the pi CLI
   still loads the package — `disabledPackages` is a ThinkRail setting). The switch is the only state
   control; it renders the host's `enabled` (closed over pi's package equivalence) and writes
   `settings.update { disabledPackages }` — on removes every key in the row's `switchKeys`, off adds its
@@ -1778,10 +1787,8 @@ a project picker, the prompt hero, and the reused
   an API, see [[submodule-server-agent-packages]]) plus Open folder and Remove…; themes are never shown. A **loose file** row (`LooseRow`:
   `<agentDir>/extensions/*`, `.pi/extensions/*`, explicit `extensions[]` entries) is the file name with a
   `local file` tag, its path, chips, a switch and Open folder — no Update or Remove, since ThinkRail did
-  not install it. **pi built-in** lists the two built-ins the host runs (MCP client, Tool search) with a
-  switch each, written as `±builtin:<name>` in the **scope the catalog reports** (a repository entry
-  overrides the user file in pi, so flipping a project-decided row writes `.pi/settings.json`); the
-  group's description names the settings file that decides. Every
+  not install it. pi's built-ins are not on this page: the MCP servers page's **Engine features** lists
+  them. Every
   row action — switch, resource toggle, Update, Open folder, Remove — carries `{ source, scope,
   workspaceId? }` and a `rowKey` the page keys busy and error state on (an error renders inline on the
   row, never a toast; the bundled group's switch keeps its older toast); Remove goes through
