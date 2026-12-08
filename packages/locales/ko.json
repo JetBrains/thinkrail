@@ -1983,7 +1983,6 @@
 	"settings.extensions.empty": "이 호스트에 등록된 ThinkRail 확장이 없습니다.",
 	"settings.extensions.enable": "{{title}} 사용",
 	"settings.extensions.group.bundled": "ThinkRail 기본 제공",
-	"settings.extensions.group.skills": "스킬",
 	"settings.extensions.install": "패키지 설치…",
 	"settings.extensions.loadFailed": "이 호스트에서 확장을 불러올 수 없습니다.",
 	"settings.extensions.next-steps.description": "에이전트가 턴을 마치면 작성기 위에 클릭 한 번으로 보낼 수 있는 다음 메시지를 제안합니다.",
