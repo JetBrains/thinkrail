@@ -79,7 +79,7 @@ function conversation(): AgentMessage[] {
 			role: "assistant",
 			content: [
 				{ type: "thinking", thinking: "Let me read." },
-				{ type: "toolCall", id: "c1", name: "read", arguments: { path: "src/big.ts" } },
+				{ type: "toolCall", id: "c1", name: "read", arguments: { path: "/repo/src/big.ts" } },
 				{ type: "toolCall", id: "c2", name: "bash", arguments: { command: "rg   foo\n  --json" } },
 			],
 			timestamp: 3,
@@ -111,6 +111,7 @@ function conversation(): AgentMessage[] {
 function input(overrides: Partial<ContextBreakdownInput> = {}): ContextBreakdownInput {
 	return {
 		sessionId: "s1",
+		cwd: "/repo",
 		messages: conversation(),
 		usage: { tokens: 50_000, contextWindow: 200_000, percent: 25 },
 		model: MODEL,
@@ -157,8 +158,8 @@ describe("buildContextBreakdown", () => {
 			"a&b",
 		]);
 		expect(category(breakdown, "projectContext").items.map((item) => item.label)).toEqual([
-			"/repo/AGENTS.md",
-			"/repo/sub/AGENTS.md",
+			"AGENTS.md",
+			"sub/AGENTS.md",
 		]);
 		expect(category(breakdown, "toolResults").count).toBe(2);
 		expect(category(breakdown, "assistant").count).toBe(2);
@@ -281,7 +282,7 @@ describe("buildContextBreakdown", () => {
 					systemPrompt: "p".repeat(4000),
 					tools: [{ name: "read", description: "Read", parameters: { type: "object" } }],
 					skills: [skill],
-					contextFiles: [{ path: "/repo/AGENTS.md", content: "c".repeat(400) }],
+					contextFiles: [{ path: "/elsewhere/AGENTS.md", content: "c".repeat(400) }],
 				}),
 			}),
 		);
@@ -289,7 +290,10 @@ describe("buildContextBreakdown", () => {
 		expect(category(breakdown, "tools").items.map((item) => item.label)).toEqual(["read"]);
 		expect(category(breakdown, "skills").items.map((item) => item.label)).toEqual(["only-skill"]);
 		expect(category(breakdown, "projectContext").items).toEqual([
-			{ label: "/repo/AGENTS.md", tokens: Math.ceil(("/repo/AGENTS.md".length + 400) / 4) },
+			{
+				label: "/elsewhere/AGENTS.md",
+				tokens: Math.ceil(("/elsewhere/AGENTS.md".length + 400) / 4),
+			},
 		]);
 		expect(category(breakdown, "system").tokens).toBeGreaterThan(0);
 		expect(category(breakdown, "system").tokens).toBeLessThan(1000);

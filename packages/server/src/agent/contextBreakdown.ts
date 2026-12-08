@@ -1,4 +1,5 @@
-import { getCurrentSystemMessage, type TextContent } from "@earendil-works/pi-ai";
+import { homedir } from "node:os";
+import { getCurrentSystemMessage, type JsonObject, type TextContent } from "@earendil-works/pi-ai";
 import {
 	type AgentSession,
 	estimateTokens,
@@ -57,6 +58,7 @@ export interface ContextBaseline {
 
 export interface ContextBreakdownInput {
 	sessionId: string;
+	cwd: string;
 	messages: readonly AgentMessage[];
 	usage: ContextUsage | undefined;
 	model: { provider: string; id: string; name: string } | null;
@@ -68,6 +70,15 @@ interface Tally {
 	raw: number;
 	count: number;
 	items: Map<string, number>;
+}
+
+function displayPath(path: string, cwd: string): string {
+	const root = cwd.replace(/[\\/]+$/, "");
+	if (root && (path.startsWith(`${root}/`) || path.startsWith(`${root}\\`)))
+		return path.slice(root.length + 1);
+	const home = homedir();
+	if (home && path.startsWith(`${home}/`)) return `~${path.slice(home.length)}`;
+	return path;
 }
 
 function tokensOf(chars: number): number {
@@ -128,12 +139,12 @@ function tallySkillsSection(tally: Tally, section: string): void {
 	);
 }
 
-function tallyProjectSection(tally: Tally, section: string): void {
+function tallyProjectSection(tally: Tally, section: string, cwd: string): void {
 	tallyBlocks(
 		tally,
 		section,
 		/<project_instructions path="([^"]*)">[\s\S]*?<\/project_instructions>/g,
-		(match) => match[1] ?? "",
+		(match) => displayPath(match[1] ?? "", cwd),
 	);
 }
 
@@ -162,6 +173,7 @@ function textOf(content: string | TextContent[]): string {
 function tallySystemFromTranscript(
 	tallies: Record<ContextCategoryId, Tally>,
 	messages: readonly AgentMessage[],
+	cwd: string,
 ): boolean {
 	const system = getCurrentSystemMessage(messages);
 	if (!system) return false;
@@ -177,13 +189,17 @@ function tallySystemFromTranscript(
 		if (!section) continue;
 		if (name === "tools") tallyToolsSection(tallies.tools, section, names);
 		else if (name === "skills") tallySkillsSection(tallies.skills, section);
-		else if (name === "project_context") tallyProjectSection(tallies.projectContext, section);
+		else if (name === "project_context") tallyProjectSection(tallies.projectContext, section, cwd);
 		else add(tallies.system, tokensOf(section.length));
 	}
 	return true;
 }
 
-function tallyBaseline(tallies: Record<ContextCategoryId, Tally>, baseline: ContextBaseline): void {
+function tallyBaseline(
+	tallies: Record<ContextCategoryId, Tally>,
+	baseline: ContextBaseline,
+	cwd: string,
+): void {
 	tallyToolDeclarations(tallies.tools, baseline.tools);
 	let carved = 0;
 	for (const skill of baseline.skills) {
@@ -196,18 +212,16 @@ function tallyBaseline(tallies: Record<ContextCategoryId, Tally>, baseline: Cont
 	for (const file of baseline.contextFiles) {
 		const chars = file.path.length + file.content.length;
 		carved += chars;
-		add(tallies.projectContext, tokensOf(chars), file.path);
+		add(tallies.projectContext, tokensOf(chars), displayPath(file.path, cwd));
 		tallies.projectContext.count += 1;
 	}
 	add(tallies.system, tokensOf(Math.max(0, baseline.systemPrompt.length - carved)));
 }
 
-function argumentLabel(args: unknown): string | null {
-	if (!args || typeof args !== "object") return null;
-	const record = args as Record<string, unknown>;
+function argumentLabel(args: JsonObject, cwd: string): string | null {
 	for (const key of TOOL_ARGUMENT_KEYS) {
-		const value = record[key];
-		if (typeof value === "string" && value.trim()) return value.trim();
+		const value = args[key];
+		if (typeof value === "string" && value.trim()) return displayPath(value.trim(), cwd);
 	}
 	return null;
 }
@@ -225,6 +239,7 @@ interface ToolResultEntry {
 function tallyMessages(
 	tallies: Record<ContextCategoryId, Tally>,
 	messages: readonly AgentMessage[],
+	cwd: string,
 ): ToolResultEntry[] {
 	const callLabels = new Map<string, string>();
 	const results: ToolResultEntry[] = [];
@@ -235,7 +250,7 @@ function tallyMessages(
 			case "assistant": {
 				for (const block of message.content) {
 					if (block.type !== "toolCall") continue;
-					const argument = argumentLabel(block.arguments);
+					const argument = argumentLabel(block.arguments, cwd);
 					callLabels.set(block.id, oneLine(argument ? `${block.name} ${argument}` : block.name));
 				}
 				add(tallies.assistant, estimateTokens(message));
@@ -303,9 +318,9 @@ function scaledItems(
 
 export function buildContextBreakdown(input: ContextBreakdownInput): ContextBreakdown {
 	const tallies = emptyTallies();
-	const sent = tallySystemFromTranscript(tallies, input.messages);
-	if (!sent) tallyBaseline(tallies, input.baseline());
-	const toolResults = tallyMessages(tallies, input.messages);
+	const sent = tallySystemFromTranscript(tallies, input.messages, input.cwd);
+	if (!sent) tallyBaseline(tallies, input.baseline(), input.cwd);
+	const toolResults = tallyMessages(tallies, input.messages, input.cwd);
 
 	const raws = CATEGORY_ORDER.map((id) => tallies[id].raw);
 	const estimated = raws.reduce((acc, value) => acc + value, 0);
@@ -356,6 +371,7 @@ export function contextBreakdownOf(sessionId: string, session: AgentSession): Co
 	const { enabled, reserveTokens } = session.settingsManager.getCompactionSettings(model);
 	return buildContextBreakdown({
 		sessionId,
+		cwd: session.sessionManager.getCwd(),
 		messages: session.sessionManager.buildSessionProjection().messages,
 		usage: session.getContextUsage(),
 		model: model ? { provider: model.provider, id: model.id, name: model.name } : null,
