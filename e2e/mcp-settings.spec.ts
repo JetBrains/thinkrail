@@ -559,3 +559,35 @@ test("with no workspace open, user servers are listed, added, switched off for e
 		rmSync(USER_CONFIG, { force: true });
 	}
 });
+
+test("switching pi's MCP client off and back on from Engine features updates the page without reopening it", async ({
+	page,
+}) => {
+	writeFileSync(
+		USER_CONFIG,
+		JSON.stringify({ mcpServers: { "user-alpha": { command: BUN, args: [STDIO_SERVER] } } }),
+	);
+	try {
+		await openAppFresh(page);
+		await openMcpSettings(page);
+		const settings = page.getByTestId("settings-mcp");
+		const add = settings.getByTestId("mcp-add");
+		const engine = settings.getByTestId("settings-builtins");
+		const mcpSwitch = engine.getByTestId("builtin-toggle-mcp");
+		await expect(add).toBeEnabled();
+		await expect(mcpSwitch).toHaveAttribute("data-active", "true");
+
+		await mcpSwitch.click();
+		await expect(mcpSwitch).toHaveAttribute("data-active", "false", { timeout: 15_000 });
+		await expect(settings.getByTestId("mcp-handled-elsewhere")).toBeVisible();
+		await expect(add).toBeDisabled();
+
+		await engine.getByRole("button", { name: "Reset MCP client to default" }).click();
+		await expect(mcpSwitch).toHaveAttribute("data-active", "true", { timeout: 15_000 });
+		await expect(settings.getByTestId("mcp-handled-elsewhere")).toHaveCount(0);
+		await expect(add).toBeEnabled();
+		await closeSettings(page);
+	} finally {
+		rmSync(USER_CONFIG, { force: true });
+	}
+});

@@ -28,7 +28,7 @@ test("built-ins render as engine features with plain copy, a switch each and a r
 	expect(markup).toContain('data-testid="builtin-toggle-mcp" data-active="false"');
 	expect(markup).toContain('data-testid="builtin-toggle-tool-search" data-active="true"');
 	expect(markup).toContain('data-testid="package-action-error"');
-	expect(markup).toContain(USER_SETTINGS);
+	expect(markup).toContain(`Saved in ${USER_SETTINGS}.`);
 	expect(markup).not.toContain("builtin:mcp</code>");
 	expect(markup).not.toContain("±builtin");
 });
@@ -49,7 +49,7 @@ test("a built-in switched off reads as Changed and offers Reset; one left on doe
 	expect(markup).not.toContain('aria-label="Reset Tool search to default"');
 });
 
-test("a repository entry that decides a built-in names the repository's settings file", () => {
+test("a repository entry that decides every built-in names only the repository's settings file", () => {
 	const markup = renderToStaticMarkup(
 		<PiBuiltinsGroup
 			builtins={[{ name: "mcp", enabled: false, scope: "project" }]}
@@ -60,8 +60,31 @@ test("a repository entry that decides a built-in names the repository's settings
 			onToggle={noop}
 		/>,
 	);
-	expect(markup).toContain("/repo/.pi/settings.json");
+	expect(markup).toContain("Saved in /repo/.pi/settings.json.");
 	expect(markup).not.toContain(USER_SETTINGS);
+	expect(markup).toContain('data-testid="builtin-scope-mcp"');
+});
+
+test("mixed scopes mark the repository row and name each settings file once", () => {
+	const markup = renderToStaticMarkup(
+		<PiBuiltinsGroup
+			builtins={[
+				{ name: "mcp", enabled: false, scope: "project" },
+				{ name: "tool-search", enabled: true, scope: "user" },
+			]}
+			settingsPath={USER_SETTINGS}
+			projectSettingsPath="/repo/.pi/settings.json"
+			busy={none}
+			errors={noErrors}
+			onToggle={noop}
+		/>,
+	);
+	expect(markup).toContain(
+		`Rows marked Repository are saved in /repo/.pi/settings.json and apply to this repository only; the others are saved in ${USER_SETTINGS}.`,
+	);
+	expect(markup).toContain('data-testid="builtin-scope-mcp"');
+	expect(markup).not.toContain('data-testid="builtin-scope-tool-search"');
+	expect(markup.split(USER_SETTINGS)).toHaveLength(2);
 });
 
 test("no built-ins, no group", () => {

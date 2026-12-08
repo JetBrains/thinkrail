@@ -30,7 +30,8 @@ export interface PiPackagesController {
 	onAction: (action: PiPackageAction) => void;
 	updateAll: () => void;
 	checkUpdates: () => void;
-	toggleBuiltin: (builtin: PiBuiltinExtension, enabled: boolean) => void;
+	/** Settles once the write and the catalog re-read are done, failed or not (an error shows on the row). */
+	toggleBuiltin: (builtin: PiBuiltinExtension, enabled: boolean) => Promise<void>;
 	cancelRemove: () => void;
 	removeNow: () => void;
 	install: (request: { source: string; scope: PiPackageScope }) => Promise<PackageInstallResult>;
@@ -258,8 +259,8 @@ export function usePiPackages({
 			void updatePackages(catalog.packages.filter((summary) => updates.has(piPackageKey(summary))));
 		},
 		checkUpdates: () => void checkUpdates(true),
-		toggleBuiltin: (builtin, enabled) => {
-			void run(
+		toggleBuiltin: (builtin, enabled) =>
+			run(
 				[`builtin:${builtin.name}`],
 				() =>
 					getTransport().request("packages.setResourceEnabled", {
@@ -270,8 +271,7 @@ export function usePiPackages({
 						...scoped,
 					}),
 				"settings.packages.actionFailed",
-			);
-		},
+			).then(() => {}),
 		cancelRemove: () => setRemoveTarget(null),
 		removeNow: () => {
 			const target = removeTarget;

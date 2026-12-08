@@ -124,7 +124,8 @@ machine.
   & skills** ("Skills from other agents"). Large catalogs stay inside a small prompt budget while
   the agent discovers unlisted skills via `skill_search`.
 - **`pi` packages:** install npm, git, or local `pi` packages (user-wide or per-repo) and toggle
-  individual extensions, skills, prompts, or `pi` built-ins in **Settings › Extensions & skills**.
+  individual extensions, skills, or prompts in **Settings › Extensions & skills**; `pi`'s built-in
+  MCP client and tool search are under **Settings › MCP servers** (Engine features).
 - **ThinkRail extensions:** add agent tools, skills, boolean settings, and custom chat cards.
   Install from **Settings › Extensions & skills** (Browse community catalog or paste npm/git/local
   source), or ask the agent to build and install one (`making-thinkrail-extensions`).
