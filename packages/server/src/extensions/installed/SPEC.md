@@ -234,6 +234,8 @@ A folder source is never copied: it loads from where it is, and nothing under it
   listening and without waiting for a chat; a generation prepared later (a Central rebuild) loads it at
   creation. Either way it survives restarts, merges its id into the generation's `extensionProviderIds`
   for `provider.status`, and the host publishes `provider.changed` when the late pass applied anything.
+  Switching an extension on after start re-runs that late pass from the settings publisher, so its provider
+  joins without a chat; switching one off keeps its registrations, like removal.
   The catalog pass registers no virtual model: a virtual model's route binds the session that registered it,
   so a chat's loader owns one.
   Accepted gaps: it only adds, so removing an extension leaves its registrations on the active runtime

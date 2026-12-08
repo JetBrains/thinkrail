@@ -610,7 +610,8 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   `extensions.changed`, subscribed from `INSTALLED_EXTENSIONS_PROTOCOL_VERSION`. The first generation is
   prepared before this runtime starts (`initializeHostRuntime`), so an installed half's provider joins
   through that late pass after the first reconcile, not in the boot generation; a Central rebuild loads it
-  with the generation. `packages.install` returns `PackageInstallResult`: for an
+  with the generation. The settings publisher re-runs that late pass when `disabledExtensions` changes, so a
+  provider whose extension is switched on joins without a chat. `packages.install` returns `PackageInstallResult`: for an
   extension (the agent façade's kind rule) it drops the name from `disabledExtensions` and answers a
   user-scope row shaped for older clients plus the extension's catalog entry; `host/extensions.ts` answers
   `extensions.remove` / `extensions.update` / `extensions.checkUpdates` against the runtime by `source`,
