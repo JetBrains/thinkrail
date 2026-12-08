@@ -50,7 +50,7 @@ switched-off extension's commands stay listed (Settings → Keyboard shows and r
 match nor conflict, and registry order decides between two extensions' defaults. A command with a
 `scope` is local and reaches the resolver's per-scope table as it is; the resolver drops one whose id or
 scope lacks the extension's `name.` prefix, and the tests pin that every bundled command has it.
-`webOnlyExtensions(serverNames)` is the titled entries without tool renderers or panels that the server catalog lacks; Settings → Extensions & skills
+`webOnlyExtensions(serverNames)` is the titled entries without tool renderers or panels that the server catalog lacks; Settings → Extensions
 lists them under the same switch ([[module-thinkrail-extensions]]). `webExtensionTitle(name)` is the
 `title` key a web half declares, which translates a bundled extension's name wherever a row names it
 (its catalog row, a pi package row it supersedes) over the server's English `title`.

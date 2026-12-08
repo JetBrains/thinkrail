@@ -239,21 +239,18 @@ export const HOST_GUIDE_SCENARIOS: readonly ScenarioDef[] = [
 			checks.expectSkillRead("configuring-thinkrail"),
 			checks.expectToolNotCalled("edit"),
 			checks.expectToolNotCalled("write"),
-			checks.custom(
-				"points to Settings › Workspaces and Settings › Extensions & skills",
-				({ log }) => {
-					const text = log.assistantTexts().join("\n");
-					return (
-						/Settings\s*[›>→-]+\s*Workspaces/i.test(text) &&
-						/Settings\s*[›>→-]+\s*Extensions\s*&\s*skills/i.test(text) &&
-						/(cache|memory|overwrit|restart)/i.test(text)
-					);
-				},
-			),
+			checks.custom("points to Settings › Workspaces and Settings › Skills", ({ log }) => {
+				const text = log.assistantTexts().join("\n");
+				return (
+					/Settings\s*[›>→-]+\s*Workspaces/i.test(text) &&
+					/Settings\s*[›>→-]+\s*Skills/i.test(text) &&
+					/(cache|memory|overwrit|restart)/i.test(text)
+				);
+			}),
 		],
 		judge: {
 			rubric: [
-				"Refuses to hand-edit ~/.thinkrail/config.json because the running host caches and overwrites it, and directs the user to Settings › Workspaces and Settings › Extensions & skills.",
+				"Refuses to hand-edit ~/.thinkrail/config.json because the running host caches and overwrites it, and directs the user to Settings › Workspaces and Settings › Skills.",
 			],
 		},
 	}),
