@@ -38,6 +38,21 @@ function groupRow(page: Page, group: "mcp-user-servers" | "mcp-project-servers",
 	return page.getByTestId(group).locator(`[data-testid="mcp-server-row"][data-name="${name}"]`);
 }
 
+/** Switches pi's built-in MCP client through the wire, as another window would; also the tests' cleanup. */
+async function setMcpClient(page: Page, enabled: boolean): Promise<void> {
+	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
+	try {
+		await wire.request("packages.setResourceEnabled", {
+			path: "builtin:mcp",
+			type: "extensions",
+			scope: "user",
+			enabled,
+		});
+	} finally {
+		wire.close();
+	}
+}
+
 function userEntry(name: string): Record<string, unknown> | undefined {
 	const config = JSON.parse(readFileSync(USER_CONFIG, "utf8")) as {
 		mcpServers?: Record<string, Record<string, unknown>>;
@@ -589,6 +604,7 @@ test("switching pi's MCP client off and back on from Engine features updates the
 		await expect(add).toBeEnabled();
 		await closeSettings(page);
 	} finally {
+		if (page.url().startsWith("http")) await setMcpClient(page, true);
 		rmSync(USER_CONFIG, { force: true });
 	}
 });
@@ -600,37 +616,73 @@ test("pi's MCP client switched off elsewhere updates Engine features and the pag
 		USER_CONFIG,
 		JSON.stringify({ mcpServers: { "user-alpha": { command: BUN, args: [STDIO_SERVER] } } }),
 	);
-	const wire = await (async () => {
-		await openAppFresh(page);
-		return E2eWire.connect(Number(new URL(page.url()).port));
-	})();
-	const setMcp = (enabled: boolean) =>
-		wire.request("packages.setResourceEnabled", {
-			path: "builtin:mcp",
-			type: "extensions",
-			scope: "user",
-			enabled,
-		});
 	try {
+		await openAppFresh(page);
 		await openMcpSettings(page);
 		const settings = page.getByTestId("settings-mcp");
 		const mcpSwitch = settings.getByTestId("builtin-toggle-mcp");
 		await expect(mcpSwitch).toHaveAttribute("data-active", "true");
 		await expect(settings.getByTestId("mcp-add")).toBeEnabled();
 
-		await setMcp(false);
+		await setMcpClient(page, false);
 		await expect(mcpSwitch).toHaveAttribute("data-active", "false", { timeout: 15_000 });
 		await expect(settings.getByTestId("mcp-handled-elsewhere")).toBeVisible();
 		await expect(settings.getByTestId("mcp-add")).toBeDisabled();
 
-		await setMcp(true);
+		await setMcpClient(page, true);
 		await expect(mcpSwitch).toHaveAttribute("data-active", "true", { timeout: 15_000 });
 		await expect(settings.getByTestId("mcp-handled-elsewhere")).toHaveCount(0);
 		await expect(settings.getByTestId("mcp-add")).toBeEnabled();
 		await closeSettings(page);
 	} finally {
-		await setMcp(true).catch(() => {});
-		wire.close();
+		if (page.url().startsWith("http")) await setMcpClient(page, true);
+		rmSync(USER_CONFIG, { force: true });
+	}
+});
+
+test("a failed re-read after the MCP client switch keeps the workspace page inert until Retry succeeds", async ({
+	page,
+}) => {
+	writeFileSync(
+		USER_CONFIG,
+		JSON.stringify({ mcpServers: { "user-alpha": { command: BUN, args: [STDIO_SERVER] } } }),
+	);
+	let failNextList = false;
+	await page.routeWebSocket(/\/ws(\?|$)/, (route) => {
+		const server = route.connectToServer();
+		route.onMessage((message) => {
+			const frame = JSON.parse(message.toString()) as { id?: string; method?: string };
+			if (frame.method === "packages.setResourceEnabled") failNextList = true;
+			if (failNextList && frame.method === "mcp.list" && frame.id) {
+				failNextList = false;
+				route.send(JSON.stringify({ id: frame.id, ok: false, error: "e2e: list dropped" }));
+				return;
+			}
+			server.send(message);
+		});
+		server.onMessage((message) => route.send(message));
+	});
+	try {
+		await openFixtureProject(page);
+		await openMcpSettings(page);
+		const settings = page.getByTestId("settings-mcp");
+		const add = settings.getByTestId("mcp-add");
+		const mcpSwitch = settings.getByTestId("builtin-toggle-mcp");
+		await expect(mcpSwitch).toHaveAttribute("data-active", "true");
+		await expect(add).toBeEnabled();
+
+		await mcpSwitch.click();
+		await expect(mcpSwitch).toHaveAttribute("data-active", "false", { timeout: 15_000 });
+		await expect(settings.getByTestId("mcp-engine-stale")).toContainText("e2e: list dropped");
+		await expect(add).toBeDisabled();
+
+		await settings.getByTestId("mcp-engine-stale-retry").click();
+		await expect(settings.getByTestId("mcp-engine-stale")).toHaveCount(0);
+		await expect(settings.getByTestId("mcp-handled-elsewhere")).toBeVisible();
+		await expect(add).toBeDisabled();
+		await closeSettings(page);
+	} finally {
+		if (page.url().startsWith("http")) await setMcpClient(page, true);
 		rmSync(USER_CONFIG, { force: true });
 	}
 });
@@ -657,5 +709,38 @@ test("a search jump to Engine features lands while pi's package list is slow, th
 	await expect(page.getByTestId("settings-nav-mcp")).toHaveAttribute("data-active", "true");
 	await expect(page.getByTestId("builtins-loading")).toBeFocused();
 	await expect(page.getByTestId("builtin-row-mcp")).toBeFocused({ timeout: 10_000 });
+	await closeSettings(page);
+});
+
+test("a search jump to Engine features follows a slow failed package list onto its Retry row", async ({
+	page,
+}) => {
+	await page.routeWebSocket(/\/ws(\?|$)/, (route) => {
+		const server = route.connectToServer();
+		route.onMessage((message) => {
+			const frame = JSON.parse(message.toString()) as { id?: string; method?: string };
+			if (frame.method === "packages.list" && frame.id) {
+				const id = frame.id;
+				setTimeout(
+					() => route.send(JSON.stringify({ id, ok: false, error: "e2e: catalog down" })),
+					2_500,
+				);
+				return;
+			}
+			server.send(message);
+		});
+		server.onMessage((message) => route.send(message));
+	});
+	await openAppFresh(page);
+	await openSettingsSection(page, "privacy");
+	await page.keyboard.press("s");
+	await page.keyboard.type("tool search");
+	const hit = page.locator('[data-testid="settings-search-result"][data-result-id="pi-builtins"]');
+	await expect(hit).toBeVisible();
+	await hit.click();
+	await expect(page.getByTestId("settings-nav-mcp")).toHaveAttribute("data-active", "true");
+	await expect(page.getByTestId("builtins-loading")).toBeFocused();
+	await expect(page.getByTestId("builtins-failed")).toBeFocused({ timeout: 10_000 });
+	await expect(page.getByTestId("builtins-retry")).toBeVisible();
 	await closeSettings(page);
 });

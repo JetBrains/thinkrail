@@ -1117,6 +1117,7 @@
 	"mcp.settings.addServer": "Dodaj serwer",
 	"mcp.settings.confirmBanner": "ThinkRail pyta na czacie przed wywołaniami MCP, które mogą zmienić dane. Zawsze zezwalaj oznacza zaufanie narzędziu we wszystkich czatach tego projektu; te narzędzia są wymienione na jego serwerze poniżej.",
 	"mcp.settings.enableInProjectFailed": "Dodano, ale nie udało się potwierdzić włączenia dla tego projektu; użyj jego przełącznika, aby ponowić. {{error}}",
+	"mcp.settings.engineStale": "Nie udało się ponownie odczytać serwerów po zmianie przełącznika klienta MCP: {{error}}. Dopóki się to nie uda, tej strony nie można zmieniać.",
 	"mcp.settings.intro": "Narzędzia z serwerów Model Context Protocol dla czatów w {{project}}. Serwery użytkownika dotyczą każdego projektu; serwery projektu znajdują się w .pi/mcp.json tego repozytorium.",
 	"mcp.settings.introNoWorkspace": "Narzędzia z serwerów Model Context Protocol dla Twoich czatów. Serwery użytkownika dotyczą każdego projektu; serwery projektu znajdują się w .pi/mcp.json repozytorium.",
 	"mcp.settings.introThisProject": "Narzędzia z serwerów Model Context Protocol dla czatów w tym projekcie. Serwery użytkownika dotyczą każdego projektu; serwery projektu znajdują się w .pi/mcp.json tego repozytorium.",

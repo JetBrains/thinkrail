@@ -1023,6 +1023,7 @@
 	"mcp.settings.addServer": "Add server",
 	"mcp.settings.confirmBanner": "ThinkRail asks in the chat before MCP calls that may change data. Always allow trusts a tool in every chat of this project; those tools are listed on their server below.",
 	"mcp.settings.enableInProjectFailed": "Added, couldn't confirm enabling for this project; use its switch to retry. {{error}}",
+	"mcp.settings.engineStale": "Couldn't re-read the servers after the MCP client switch changed: {{error}}. Until it succeeds this page can't be changed.",
 	"mcp.settings.intro": "Tools from Model Context Protocol servers for chats in {{project}}. User servers apply to every project; project servers live in this repository's .pi/mcp.json.",
 	"mcp.settings.introNoWorkspace": "Tools from Model Context Protocol servers for your chats. User servers apply to every project; project servers live in a repository's .pi/mcp.json.",
 	"mcp.settings.introThisProject": "Tools from Model Context Protocol servers for chats in this project. User servers apply to every project; project servers live in this repository's .pi/mcp.json.",

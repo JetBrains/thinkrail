@@ -1163,7 +1163,9 @@ a project picker, the prompt hero, and the reused
   shows the group with an inline error and **Retry** (`builtins-failed`). Whenever the catalog's effective
   MCP client switch changes — a click here, another window or the agent (`packages.changed`) — the page
   re-reads `mcp.list` with `fresh: true` (`ops.reread`, which never shares a read already in flight), since
-  that switch decides whether the page is read-only (`handledElsewhere`). It lived on the Extensions page as "pi built-in" until it moved next to the
+  that switch decides whether the page is read-only (`handledElsewhere`). Until that read lands the page's
+  controls are inert (`EngineSync`), and a failed one shows `mcp-engine-stale` with the error and **Retry**
+  rather than leaving the pre-switch list editable. It lived on the Extensions page as "pi built-in" until it moved next to the
   servers it controls (user, 2026-12-08: not an extension anyone shops for). **`ProvidersSettings`** (the in-app
   provider-auth surface) is a `SettingsPage` ("Providers", the intro line with the in-page **Refresh**,
   `providers-refresh`, as a walk row) over these groups in order: **Signed in** — a `SettingsList`

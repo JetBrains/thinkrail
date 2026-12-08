@@ -854,6 +854,7 @@
 	"mcp.settings.addServer": "서버 추가",
 	"mcp.settings.confirmBanner": "ThinkRail은 데이터를 변경할 수 있는 MCP 호출 전에 채팅에서 확인을 요청합니다. 항상 허용을 선택하면 이 프로젝트의 모든 채팅에서 해당 도구를 신뢰하며, 이러한 도구는 아래 해당 서버에 나열됩니다.",
 	"mcp.settings.enableInProjectFailed": "추가했지만 이 프로젝트에서 사용 설정되었는지 확인할 수 없습니다. 스위치를 사용해 다시 시도하세요. {{error}}",
+	"mcp.settings.engineStale": "MCP 클라이언트 스위치가 바뀐 뒤 서버를 다시 읽지 못했습니다: {{error}}. 성공할 때까지 이 페이지는 변경할 수 없습니다.",
 	"mcp.settings.intro": "{{project}}의 채팅에서 사용할 Model Context Protocol 서버의 도구입니다. 사용자 서버는 모든 프로젝트에 적용되고, 프로젝트 서버는 이 저장소의 .pi/mcp.json에 있습니다.",
 	"mcp.settings.introThisProject": "이 프로젝트의 채팅에서 사용할 Model Context Protocol 서버의 도구입니다. 사용자 서버는 모든 프로젝트에 적용되고, 프로젝트 서버는 이 저장소의 .pi/mcp.json에 있습니다.",
 	"mcp.settings.loading": "MCP 서버를 불러오는 중",

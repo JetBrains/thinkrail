@@ -852,6 +852,9 @@ function McpUserSettings() {
 	);
 }
 
+/** The list re-read after pi's MCP client switch changed: until it lands the page's controls are inert. */
+type EngineSync = { state: "reading" } | { state: "failed"; error: string };
+
 type AddRequest = { tier: "form" | "json"; preset?: McpPreset; key: number };
 
 export function McpServersPanel({
@@ -895,6 +898,7 @@ export function McpServersPanel({
 	const [removing, setRemoving] = useState<McpServerRow | null>(null);
 	const [menuFor, setMenuFor] = useState<string | null>(null);
 	const [log, setLog] = useState<{ key: string; read: McpLogRead } | null>(null);
+	const [engineSync, setEngineSync] = useState<EngineSync | null>(null);
 
 	useEffect(() => {
 		if (trusted) return;
@@ -904,7 +908,7 @@ export function McpServersPanel({
 	}, [trusted]);
 
 	const handledElsewhere = projection?.handledElsewhere ?? null;
-	const readOnly = !connected || handledElsewhere !== null;
+	const readOnly = !connected || handledElsewhere !== null || engineSync !== null;
 	const servers = projection?.servers ?? null;
 	const configErrors = projection?.configErrors ?? [];
 	const mcpLogin = mcpLoginFor(activeLogin, workspaceId);
@@ -1156,7 +1160,13 @@ export function McpServersPanel({
 		</SettingsList>
 	);
 
-	const rereadAfterEngineChange = () => void ops.reread().catch(() => {});
+	const rereadAfterEngineChange = () => {
+		setEngineSync({ state: "reading" });
+		ops.reread().then(
+			() => setEngineSync(null),
+			(error: unknown) => setEngineSync({ state: "failed", error: errorText(error) }),
+		);
+	};
 	const detailRow = rows.find((row) => row.key === details);
 	const logRow = log ? rows.find((row) => row.key === log.key) : undefined;
 	const userLabel = t("settings.catalog.mcpUserServers.label");
@@ -1176,6 +1186,26 @@ export function McpServersPanel({
 			>
 				<div className="flex flex-col gap-12">
 					<McpConfirmBanner inProject={inProject} />
+					{engineSync?.state === "failed" ? (
+						<SettingsNotice
+							variant="error"
+							rowId="mcp-engine-stale"
+							testId="mcp-engine-stale"
+							action={
+								<Button
+									variant="outline"
+									size="s"
+									tabIndex={0}
+									data-testid="mcp-engine-stale-retry"
+									onClick={rereadAfterEngineChange}
+								>
+									{t("common.retry")}
+								</Button>
+							}
+						>
+							{t("mcp.settings.engineStale", { error: engineSync.error })}
+						</SettingsNotice>
+					) : null}
 					{handledElsewhere ? (
 						<SettingsNotice variant="warning" testId="mcp-handled-elsewhere">
 							{mcpHandledElsewhereText(t, handledElsewhere.by)}
