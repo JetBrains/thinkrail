@@ -1634,11 +1634,15 @@ pi itself uses (`estimateTokens`) and scales the categories to pi's total by lar
   request will carry: `skillCatalog`'s budgeted listing when that applies, else pi's. Pi's full listing is
   still what gets carved out of `session.systemPrompt`.
 - **Buffer and free space.** The auto-compact buffer is pi's `reserveTokens`, clamped to the room that is
-  left. Free space is what remains.
+  left. Like pi, the host resolves the reserve, and the skills budget, for the *selected* model, and takes
+  only the window from the routed one. Free space is what remains.
 - **Labels.** Paths in labels are relative to the chat's cwd, else `~`-relative, so the browser never
   reasons about paths.
 
-It computes on demand only, since the pane pulls while it is mounted; nothing is pushed per event. The
+It computes on demand only, since the pane pulls while it is mounted; nothing is pushed per event. Known
+limitation (#1642): host-initiated loadout changes before the first prompt (Settings tool toggles, the
+per-chat MCP switch, skill admission and trust reloads) publish no signal the web's stats tick counts. A
+new chat's baseline therefore stays stale until the next tick; the fix is one host-owned signal. The
 section formats it parses are a pi-sensitive seam ([[pi-compatibility]]).
 
 ## Provider stream framing

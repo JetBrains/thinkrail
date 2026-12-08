@@ -1,7 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { formatSkillsForPrompt, type Skill } from "@earendil-works/pi-coding-agent";
+import {
+	type AgentSession,
+	formatSkillsForPrompt,
+	type Skill,
+} from "@earendil-works/pi-coding-agent";
 import type { AgentMessage, ContextBreakdown, ContextCategoryId } from "@thinkrail/contracts";
-import { buildContextBreakdown, type ContextBreakdownInput } from "./contextBreakdown";
+import {
+	buildContextBreakdown,
+	type ContextBreakdownInput,
+	contextBreakdownOf,
+} from "./contextBreakdown";
 import { SKILL_CARRYOVER_CUSTOM_TYPE } from "./skillCarryover";
 
 const MODEL = { provider: "anthropic", id: "claude-x", name: "Claude X" };
@@ -330,5 +338,31 @@ describe("buildContextBreakdown", () => {
 		expect(listed.count).toBe(1);
 		expect(listed.tokens).toBeLessThan(Math.ceil(listing.length / 4) / 2);
 		expect(category(breakdown, "system").tokens).toBe(Math.ceil("preamble".length / 4));
+	});
+});
+
+describe("contextBreakdownOf", () => {
+	test("resolves the auto-compact reserve for the selected model, as pi does, and names the routed one", () => {
+		const selected = { provider: "virtual", id: "auto", name: "Auto" };
+		const physical = { provider: "probe", id: "physical", name: "Physical" };
+		const session = {
+			model: selected,
+			routedModel: { model: physical },
+			settingsManager: {
+				getCompactionSettings: (model: { id: string }) => ({
+					enabled: true,
+					reserveTokens: model.id === "physical" ? 40_000 : 16_384,
+					keepRecentTokens: 20_000,
+				}),
+			},
+			sessionManager: {
+				getCwd: () => "/repo",
+				buildSessionProjection: () => ({ messages: conversation() }),
+			},
+			getContextUsage: () => ({ tokens: 50_000, contextWindow: 100_000, percent: 50 }),
+		} as unknown as AgentSession;
+		const breakdown = contextBreakdownOf("s1", session);
+		expect(breakdown.model).toEqual(physical);
+		expect(breakdown.autoCompact).toEqual({ reserveTokens: 16_384, thresholdTokens: 83_616 });
 	});
 });

@@ -362,8 +362,9 @@ export function buildContextBreakdown(input: ContextBreakdownInput): ContextBrea
 }
 
 export function contextBreakdownOf(sessionId: string, session: AgentSession): ContextBreakdown {
-	const model = session.routedModel?.model ?? session.model;
-	const { enabled, reserveTokens } = session.settingsManager.getCompactionSettings(model);
+	const selected = session.model;
+	const model = session.routedModel?.model ?? selected;
+	const { enabled, reserveTokens } = session.settingsManager.getCompactionSettings(selected);
 	return buildContextBreakdown({
 		sessionId,
 		cwd: session.sessionManager.getCwd(),
@@ -377,7 +378,7 @@ export function contextBreakdownOf(sessionId: string, session: AgentSession): Co
 			const skillsListing = formatSkillsForPrompt([...skills]);
 			const budgeted =
 				active.has("read") && active.has(SKILL_SEARCH_TOOL)
-					? budgetedSkillsSection(skills, catalogBudgetChars(model))
+					? budgetedSkillsSection(skills, catalogBudgetChars(selected))
 					: undefined;
 			return {
 				systemPrompt: session.systemPrompt,
