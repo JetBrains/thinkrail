@@ -381,7 +381,9 @@ roster's catalog reads ([[submodule-web-panels]]).
   Manual-command transport rejection uses one atomic store mutation: given the compaction-turn ids observed
   before the request, append a failed compaction turn only if none of the current ids is new. Thus a Pi failure
   already represented by `compaction_end` is never duplicated, while rejection before lifecycle begins is
-  still visible on the same compaction surface.
+  still visible on the same compaction surface. `selectCompactionBlocker` says why a manual compaction
+  should not start now — no runtime, a trailing `running` compaction turn, or the agent working (`isStreaming`
+  or host `isSessionWorking`) — for surfaces that offer it as a button rather than a command.
   **`auto_retry_start` mirrors pi's live-context surgery**: pi's `_prepareRetry` trims the failed
   attempt's assistant message from the live context before re-running the turn (the retry re-streams it
   as a new message) while *keeping it in the session file*, so the reducer drops the superseded failed

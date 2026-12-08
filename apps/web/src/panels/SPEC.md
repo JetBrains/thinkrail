@@ -1962,6 +1962,25 @@ a project picker, the prompt hero, and the reused
   queue manipulation lives on the rail. The agent still manages its own removal through pi-todos'
   `todo_remove` tool, which bypasses the host guard.
 
+  **Context is a right-rail tool** (user decision 2026-12-08, after Claude Code's live context view).
+  `toolBodies.context` renders the lazy **`ContextRailPane`** for the same chat the TODO rail picks
+  (`selectRailPlanSessionId`; `context-rail-empty` without one) and answers "what fills this chat's
+  context window right now". `useContextBreakdown` reads the host's `session.getContextBreakdown`
+  ([[submodule-server-agent]]) only while the pane is mounted, again on the chat's `statsRefreshTick` — the
+  invalidation the header's figures already follow, so it moves with every message and tool result — and on
+  re-sync or reconnect, coalescing bursts. It is local state rather than a store slice because nothing else
+  reads it, and it keeps the last answer on screen while the next loads. The pane only presents host
+  figures (`chat/SPEC.md`: the web never derives context usage): the used/window headline (`≈` and an
+  "exact after the next response" line when the host's total is an estimate), an SVG bar with the
+  auto-compact threshold marked, a 100-cell waffle (one cell per percent, allotted by largest remainder —
+  layout, not a figure), and a legend whose Tools / Skills / Project context / Tool results rows expand
+  into their items (tool results: the ten largest). A host older than `CONTEXT_BREAKDOWN_PROTOCOL_VERSION`
+  gets a "needs a newer host" notice. The footer's **Compact now** runs `chat/compaction`'s `compactChat`
+  — the same request and failure turn as `/compact` — and is disabled while `selectCompactionBlocker`
+  reports the agent working or a compaction running, or before the chat is persisted. The shell hands in
+  the extensions' `ChatAction`s (Insights' *Open in Insights*), shown for persisted chats like the chat
+  header's links. Category colours mirror Insights' context chart (`styles/COLOR.md`).
+
   Center-tab Plan renders the session's TODO plan document-scale,
   **status-grouped** (`planSections`): a single **`Now` block** (`plan-now-executing`) holds the
   current work — the active group(s)/loose items followed by the pending ones (no separate To-do

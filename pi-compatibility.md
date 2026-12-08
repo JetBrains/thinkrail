@@ -159,6 +159,14 @@ too. **Removal gate:** a public Pi way to keep host-withheld tools apart from th
 neither Pi's restore nor an extension reading the transcript sees them as removals. Run the manager's
 restart and toggle-reload regressions on upgrades.
 
+- **Context breakdown parsing** — [[submodule-server-agent]], `agent/contextBreakdown.ts`.
+  Pi reports only a context total, so the host itemizes pi's prompt sections from their rendered text:
+  `- name:` lines in `tools`, `<skill><name>` blocks in `skills` (pi's `formatSkillsForPrompt`), and
+  `<project_instructions path="…">` blocks in `project_context`. If a format drifts, those items vanish but
+  their tokens stay in the category total.
+  **Removal gate:** pi reports the context split itself, or exports `buildSystemPromptSections` and per-item
+  sizes. On upgrades, re-diff `system-prompt.js`'s section rendering and run
+  `agent/contextBreakdown.test.ts` plus `host/contextBreakdownWiring.test.ts`.
 - **Anthropic extra-usage warning parity** — [[submodule-server-agent]], `agent/anthropicExtraUsage.ts`.
   Pi's warning exists only in interactive mode (`maybeWarnAboutAnthropicSubscriptionAuth`), and its
   `sk-ant-oat` predicate and warning text are module-private. So the host mirrors the trigger: it uses

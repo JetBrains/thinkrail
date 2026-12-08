@@ -509,7 +509,7 @@ re-opened transcripts provider-valid.
     (pinned by the idle-fallback unit test) —
     `setModel` / `setThinkingLevel` / **manual `compact` guarded per session** (a second overlapping request
     is rejected before Pi can overwrite its one compaction controller; an active Pi compaction also blocks
-    entry) / `getSessionStats` (+ contextUsage) / `getSessionCommands` /
+    entry) / `getSessionStats` (+ contextUsage) / `getContextBreakdown` (*Context breakdown*) / `getSessionCommands` /
     `listAvailableModels` / `listSettledModels` (the same snapshot without starting a refresh) / **`clampThinkingForModel`** (pi's `clampThinkingLevel` for a `{model, level}`
     pair — `model.clampThinking`; the host uses it so defaults and live-session effort changes follow Pi).
     Earlier, #394 showed ThinkRail's `available[0]` differed from Pi's pick and hit a proxy 400. ThinkRail
@@ -1613,6 +1613,31 @@ measure model-facing content, not the serialized transcript or SDK context objec
 Pi owns aggregate budgeting, compaction and recovery; bounded tool output does not guarantee
 whole-request admission. The host adds no compaction overrides or retry loop. Known upstream
 context-budget limitations and their upgrade checks live in [[pi-compatibility]].
+
+## Context breakdown
+
+`contextBreakdown.ts` answers `session.getContextBreakdown`: what fills a live chat's context window, for
+the Context tool ([[submodule-web-panels]]). The total is pi's own `getContextUsage()`, so the breakdown and
+the header's bar never disagree. Pi reports no split, so the host estimates one. It uses the chars/4 measure
+pi itself uses (`estimateTokens`) and scales the categories to pi's total by largest remainder.
+
+- **System prompt.** It is replayed from the transcript's system messages (`getCurrentSystemMessage`). That
+  holds what the model actually received, including ThinkRail's per-run sections, which the session's
+  `systemPrompt` outside a run does not. The `tools`, `skills` and `project_context` sections and the tool
+  schemas get their own categories. Their items are read from the sections' own text (`- name:` lines,
+  `<skill>` and `<project_instructions>` blocks). Every other section counts as System prompt.
+- **Messages.** Each role goes to one category. The skill carry-over goes to Skills, compaction and branch
+  summaries to Summary, and `!!` bash runs are left out.
+- **Before the first prompt** the transcript has no system message and pi reports nothing yet. The
+  breakdown is then a baseline estimated from the session's resources, marked not `exact`. So is any
+  answer while pi's total is `null` after a compaction.
+- **Buffer and free space.** The auto-compact buffer is pi's `reserveTokens`, clamped to the room that is
+  left. Free space is what remains.
+- **Labels.** Paths in labels are relative to the chat's cwd, else `~`-relative, so the browser never
+  reasons about paths.
+
+It computes on demand only, since the pane pulls while it is mounted; nothing is pushed per event. The
+section formats it parses are a pi-sensitive seam ([[pi-compatibility]]).
 
 ## Provider stream framing
 

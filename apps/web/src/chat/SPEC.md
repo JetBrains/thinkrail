@@ -1563,6 +1563,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   collapse to one read, and a response superseded by a newer session revision, host generation, or unmount
   is ignored. Text deltas do not trigger reads because Pi itself cannot finalize new usage until the message
   boundary; transient read failure keeps the last good snapshot rather than replacing it with guessed state.
+  The context figure (`▰▰▱ 31%/200k`) is a button when the chat passes `onOpenContext`: `ChatView` asks the
+  layout to reveal the **Context** tool (`requestToolView`), whose breakdown of that window — by system
+  prompt, tools, skills, project context and messages — the host computes too ([[submodule-web-panels]]).
 - **Adaptive composer geometry** (`Composer`) — an idle draft that fits one visual line renders as a
   shared two-tier shell: a full-width, one-visual-line message row above a stable action footer. The
   model · effort pill is the footer's one left-hand trigger; History and Send remain explicit on the right. A wrap, explicit
@@ -1802,7 +1805,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   persistence, and lifecycle. The request snapshots
   existing compaction-turn ids, and a rejected clear/compact asks the store to append a failed compaction row
   only when no new lifecycle turn appeared, so Pi's emitted failure and a pre-lifecycle wire failure share one
-  surface without duplicating. Existing live/hydrated compaction rendering is unchanged. When a
+  surface without duplicating. That request and failure path is `compaction.ts`'s `compactChat` (the queue
+  drain is its `prepare` step), shared with the Context tool's *Compact now*, which offers it only while the
+  chat is idle and so has no queue to drain. Existing live/hydrated compaction rendering is unchanged. When a
   `template.list` response comes back **empty**,
   `SlashCommandMenu` renders a `footer` nudge (`data-testid="slash-templates-empty"`) that
   deep-links to Settings → Prompt templates via `ChatView`'s `onManageTemplates` — the discoverability half of
