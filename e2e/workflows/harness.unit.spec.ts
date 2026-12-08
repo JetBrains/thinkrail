@@ -26,6 +26,7 @@ import {
 	unmaskFixtureMarkdown,
 	watchSignals,
 } from "./harness";
+import { namesSettingsSection } from "./hostGuideScenarios";
 
 const SKILLS = "/repo/packages/pi-thinkrail-workflow/skills";
 
@@ -267,4 +268,16 @@ test("checks: skill ordering, tool discipline, files, spec frontmatter", () => {
 		{ log, cwd },
 	);
 	expect(failing.every((r) => !r.pass)).toBe(true);
+});
+
+test("a Settings breadcrumb names a section only when it ends there", () => {
+	expect(namesSettingsSection("Open Settings › Skills and turn it on.", "Skills")).toBe(true);
+	expect(
+		namesSettingsSection("Go to **Settings → Skills** (Skills from other agents).", "Skills"),
+	).toBe(true);
+	expect(namesSettingsSection("Settings > Skills > Skills from other agents", "Skills")).toBe(true);
+	expect(namesSettingsSection("Open Settings › Skills & MCP servers.", "Skills")).toBe(false);
+	expect(namesSettingsSection("Open Settings › Skills and MCP servers.", "Skills")).toBe(false);
+	expect(namesSettingsSection("Open Settings › Skillset.", "Skills")).toBe(false);
+	expect(namesSettingsSection("Open Settings › Extensions & skills.", "Skills")).toBe(false);
 });
