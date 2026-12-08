@@ -56,8 +56,10 @@ process values, removes stale Pi session/model markers, and injects only this la
 Because Pi's `getShellEnv` is not public, managed-bin PATH parity uses public `getAgentDir()` plus
 `bin`, preserving an existing entry and the environment's PATH-key casing. Tests compare the complete
 environment against the public native bash definition; no production code uses that definition or its
-unbounded temporary-output accumulator. An optional second factory argument, `createOperations`, is
-an executor-construction seam for external-boundary tests, defaulting to Pi's public local executor.
+unbounded temporary-output accumulator. An optional second factory argument carries two seams for
+external-boundary tests: `createOperations`, the executor construction, defaulting to Pi's public local
+executor, and `createDescendantSweep`, the Windows descendant sweep described below, which defaults to
+the real one with the default executor and to none with an injected one.
 
 **Stopped means ended, on Windows too.** Pi ends a command by killing the shell's process tree, which
 on Windows is `taskkill /F /T` and follows live parent links only. Under Git Bash (MSYS) a process that
@@ -71,27 +73,34 @@ and sweeps for it:
 - **When.** At the stop request itself and a quarter of a second after the command's own timeout
   (two chained timers, since the longest accepted timeout is already the largest timer), not after
   pi's executor settles: pi keeps reading while a survivor writes to the inherited output pipes, so a
-  noisy survivor would hold settlement, and a sweep that waited for it, forever. Because that first
-  sweep can precede the launch (pi checks the working directory before it spawns), it repeats every
-  half second while the execution has not settled, four more times at most, and one last sweep runs
-  once it has; settlement waits for that one, so `stopped` is not reported while tagged processes are
-  still being ended. A failed execution gets the last sweep alone. If the timeout sweep itself ends the
-  shell before pi's timer does, the command still reports `timeout:<seconds>`. A command that exits on
-  its own is not swept: what it left running is its own business, as before.
-- **How.** The same shell lists the Windows pids of the MSYS processes whose `/proc/<pid>/environ`
-  holds the tag, using shell builtins only and pi's own `env` transport for the script, so neither
-  PATH nor Windows argument quoting matters. The scanner takes no startup file, shell option or
-  exported function from its environment (`BASH_ENV`, `ENV`, `SHELLOPTS`, `BASHOPTS`, `BASH_FUNC_*`),
-  and only its own prefixed, newline-terminated records count as pids, so neither startup output, a
-  replaced builtin nor a record cut off mid-number can name a process to kill; a final record says the
-  scan finished. `taskkill /F /T` then ends each listed process with its live children.
-- **Bounds.** Within one sweep, a pass that finds nothing and finished ends it; otherwise it repeats,
-  three passes and four seconds at most. A scan gets at most a second and a half and always leaves a
-  second to end what it found, so a scan cut short still kills what it had listed and is never read as
-  "nothing left".
+  noisy survivor would hold settlement, and a sweep that waited for it, forever. That first sweep can
+  precede the launch, because pi checks the working directory before it spawns and only then arms its
+  own timeout, and the package cannot see pi's launch. So the sweep repeats while the execution has
+  not settled: every half second four times, then every two seconds, for about a minute in all. One
+  last sweep runs once the execution has settled, and settlement waits for it. A failed execution gets
+  that last sweep alone. If the timeout sweep itself ends the shell before pi's timer does, the command
+  still reports `timeout:<seconds>`. A command that exits on its own is not swept: what it left running
+  is its own business, as before.
+- **How.** The same shell, started with `--norc`, lists the Windows pids of the MSYS processes whose
+  `/proc/<pid>/environ` holds the tag, using shell builtins only and pi's own `env` transport for the
+  script, so neither PATH nor Windows argument quoting matters. The scanner takes no startup file,
+  shell option or exported function from its surroundings (`--norc`, because Git for Windows' bash
+  sources `.bashrc` for SSH sessions; `BASH_ENV`, `ENV`, `SHELLOPTS`, `BASHOPTS` and `BASH_FUNC_*`
+  dropped from its environment), and only its own prefixed, newline-terminated records count as pids.
+  So neither startup output, a replaced builtin nor a record cut off mid-number can name a process to
+  kill; a final record says the scan finished. `taskkill /F /T` then ends each listed process with its
+  live children.
+- **Bounds and verdict.** One sweep alternates scan and kill for five seconds at most. A scan gets at
+  most a second and a half and always leaves a second to end what it found, so a scan cut short still
+  kills what it had listed. The sweep is clean only when a scan that finished listed nothing; running
+  out of time, a scan that never finished or a kill that left its targets alive is not clean.
+- **What the user sees.** `stopped` means the last sweep was clean. Otherwise the command ends as
+  `error` with "Stopped, but some of its processes may still be running" (after a timeout or failure,
+  the original message with that clause appended), and is reported like any failed command, because a
+  server still holding its port is something the agent and the user need to know.
 
-Other platforms, WSL's bash (`stdin` transport), other shells and an injected `createOperations` are
-untouched. A native Windows process whose every MSYS ancestor is gone is not reachable this way and
+Other platforms, WSL's bash (`stdin` transport), other shells and an injected `createOperations`
+without an injected sweep are untouched. A native Windows process whose every MSYS ancestor is gone is not reachable this way and
 stays an upstream limit, as does pi's own `bash` tool, which this package does not run.
 
 The shell command itself stays foreground; backgrounding means the tool does not await its outcome.
@@ -204,7 +213,8 @@ lifecycle changes, not every byte of output; output is read separately while ins
 
 Exercise admission and eviction, bounded multibyte output, natural/nonzero/null exits, launch errors,
 per-job stop isolation, parent-abort independence, duplicate stop, a stopped and a timed-out command
-whose descendant outlived its parent and keeps writing output, notification/reload races and
+whose descendant outlived its parent and keeps writing output, the sweep's triggers, verdict and
+scanner hygiene through the injected seam and its pure parts, notification/reload races and
 bounded disposal, plus delivery: next-step delivery within one run, one run per idle batch, an idle
 wake within the completion's own tick, one run for completions landing inside `agent_settled`, a read
 finished output never pushed again while a host read never claims, and no wake after a parent stop. Integration checks use real local commands and Pi's public executor; provider-driven

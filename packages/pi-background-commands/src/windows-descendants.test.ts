@@ -8,6 +8,7 @@ import {
 	parseScan,
 	repeatedSweep,
 	scanEnvironment,
+	scannerArgs,
 } from "./windows-descendants";
 
 const posix = test.skipIf(process.platform === "win32");
@@ -65,39 +66,72 @@ posix("the scan lists exactly the processes whose environment holds the tag", ()
 	}
 });
 
+posix("the scanner reads no startup file, even where bash sources one for SSH sessions", () => {
+	const root = mkdtempSync(join(tmpdir(), "descendant-scan-ssh-"));
+	try {
+		mkdirSync(join(root, "proc"));
+		writeFileSync(join(root, ".bashrc"), `echo ${RECORD}777\nexit 0\n`);
+		const script = descendantScan(join(root, "proc"));
+		expect(scannerArgs(["-c", script])).toEqual(["--norc", "-c", script]);
+		const ran = Bun.spawnSync(["bash", ...scannerArgs(["-c", script])], {
+			env: scanEnvironment(
+				{ PATH: process.env.PATH, HOME: root, SSH_CLIENT: "192.0.2.1 50000 22" },
+				"abc",
+			),
+		});
+		expect(parseScan(ran.stdout.toString())).toEqual({ pids: [], complete: true });
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
 test("a sweep repeats while the execution runs and ends with one more after it settled", async () => {
 	let runs = 0;
 	let running = true;
-	const sweep = repeatedSweep(
-		async () => {
-			runs++;
-			if (runs === 3) running = false;
-		},
-		5,
-		10,
-	);
+	const sweep = repeatedSweep(async () => {
+		runs++;
+		if (runs === 3) running = false;
+		return runs > 3;
+	}, Array<number>(10).fill(5));
 	sweep.start(() => running);
 	sweep.start(() => true);
-	await sweep.finish();
+	expect(await sweep.finish()).toBe(true);
 	expect(runs).toBe(4);
 
 	let bounded = 0;
-	const stuck = repeatedSweep(
-		async () => {
-			bounded++;
-		},
-		1,
-		2,
-	);
+	const stuck = repeatedSweep(async () => {
+		bounded++;
+		return false;
+	}, [1, 1]);
 	stuck.start(() => true);
-	await stuck.finish();
+	expect(await stuck.finish()).toBe(false);
 	expect(bounded).toBe(4);
 
 	let unstarted = 0;
-	await repeatedSweep(async () => {
+	const last = repeatedSweep(async () => {
 		unstarted++;
-	}).finish();
+		return true;
+	});
+	expect(await last.finish()).toBe(true);
 	expect(unstarted).toBe(1);
+});
+
+test("a launch delayed past the first sweeps is still swept once it exists", async () => {
+	let launched = false;
+	let running = true;
+	const seen: boolean[] = [];
+	const sweep = repeatedSweep(async () => {
+		seen.push(launched);
+		if (launched) running = false;
+		return !launched;
+	}, Array<number>(20).fill(5));
+	sweep.start(() => running);
+	await Bun.sleep(30);
+	launched = true;
+	await Bun.sleep(30);
+	expect(seen.slice(0, 3)).toEqual([false, false, false]);
+	expect(seen.at(-1)).toBe(true);
+	expect(running).toBe(false);
 });
 
 test("the timeout trigger waits out the longest accepted timeout instead of firing at once", async () => {

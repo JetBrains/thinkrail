@@ -96,6 +96,96 @@ test("a timeout ends such a descendant too and still reports the timeout", async
 	}
 }, 30_000);
 
+function sweptFixture(ended = true) {
+	const executor = controlledOperations();
+	const sweep = {
+		starts: 0,
+		finishes: 0,
+		running: undefined as (() => boolean) | undefined,
+		release: () => {},
+	};
+	const service = createBackgroundCommands(
+		{ sessionId: "swept-session", getContext: () => ({ cwd: process.cwd() }) },
+		{
+			createOperations: executor.createOperations,
+			createDescendantSweep: () => ({
+				env: { PI_BACKGROUND_COMMAND_TAG: "tag" },
+				start(running) {
+					sweep.starts++;
+					sweep.running = running;
+				},
+				finish() {
+					sweep.finishes++;
+					return new Promise<boolean>((resolve) => {
+						sweep.release = () => resolve(ended);
+					});
+				},
+			}),
+		},
+	);
+	return { executor, service, sweep };
+}
+
+test("a stop sweeps at once, keeps sweeping until the executor settles, and waits for the last sweep", async () => {
+	const { executor, service, sweep } = sweptFixture();
+	const command = service.start({ command: "serve" });
+	expect(executor.call().options.env?.PI_BACKGROUND_COMMAND_TAG).toBe("tag");
+	expect(sweep.starts).toBe(0);
+	command.stop();
+	expect(sweep.starts).toBe(1);
+	expect(sweep.running?.()).toBe(true);
+	executor.call().reject(new Error("aborted"));
+	await waitFor(() => sweep.finishes === 1);
+	expect(sweep.running?.()).toBe(false);
+	expect(command.snapshot.status).toBe("stopping");
+	sweep.release();
+	await waitFor(() => command.snapshot.status === "stopped");
+	expect(command.snapshot.errorMessage).toBeUndefined();
+	await service.dispose();
+});
+
+test("cleanup that could not be verified is reported, never called stopped", async () => {
+	const { executor, service, sweep } = sweptFixture(false);
+	const stopped = service.start({ command: "serve" });
+	stopped.stop();
+	executor.call().reject(new Error("aborted"));
+	await waitFor(() => sweep.finishes === 1);
+	sweep.release();
+	await waitFor(() => stopped.snapshot.finishedAt !== undefined);
+	expect(stopped.snapshot).toMatchObject({
+		status: "error",
+		errorMessage: "Stopped, but some of its processes may still be running",
+	});
+	const failed = service.start({ command: "serve" });
+	executor.call(1).reject(new Error("boom"));
+	await waitFor(() => sweep.finishes === 2);
+	sweep.release();
+	await waitFor(() => failed.snapshot.finishedAt !== undefined);
+	expect(failed.snapshot).toMatchObject({
+		status: "error",
+		errorMessage: "boom; some of its processes may still be running",
+	});
+	await service.dispose();
+});
+
+test("a timeout sweeps after the executor's own deadline and keeps its label; a command that ends first is never swept", async () => {
+	const { executor, service, sweep } = sweptFixture();
+	const quick = service.start({ command: "quick", timeout: 0.05 });
+	executor.call().resolve({ exitCode: 0 });
+	await waitFor(() => quick.snapshot.status === "completed");
+	const slow = service.start({ command: "slow", timeout: 0.05 });
+	await Bun.sleep(150);
+	expect(sweep.starts).toBe(0);
+	await waitFor(() => sweep.starts === 1, 2000);
+	executor.call(1).resolve({ exitCode: 1 });
+	await waitFor(() => sweep.finishes === 1);
+	sweep.release();
+	await waitFor(() => slow.snapshot.finishedAt !== undefined);
+	expect(slow.snapshot).toMatchObject({ status: "error", errorMessage: "timeout:0.05" });
+	expect(sweep.finishes).toBe(1);
+	await service.dispose();
+});
+
 test("admission counts stopping work, rejects invalid inputs, and never queues a ninth command", async () => {
 	const { executor, service } = fixture();
 	for (const input of [

@@ -7,13 +7,15 @@ const TAG = "PI_BACKGROUND_COMMAND_TAG";
 const WANTED = "PI_BACKGROUND_COMMAND_SWEEP";
 const RECORD = "pi-background-command-descendant:";
 const SCANNED = `${RECORD}scanned`;
-const PASSES = 3;
-const BUDGET_MS = 4000;
+const BUDGET_MS = 5000;
 const SCAN_MS = 1500;
+const SHORTEST_SCAN_MS = 250;
 const KILL_MS = 1000;
 const MAX_TIMER_MS = 2 ** 31 - 1;
-const RETRIES = 4;
-const RETRY_MS = 500;
+const RETRY_DELAYS_MS: readonly number[] = [
+	...Array<number>(4).fill(500),
+	...Array<number>(28).fill(2000),
+];
 const SHELL_INPUT = /^(BASH_ENV|ENV|SHELLOPTS|BASHOPTS|(__)?BASH_FUNC.*)$/i;
 
 export function descendantScan(root = "/proc"): string {
@@ -52,7 +54,7 @@ export function parseScan(output: string): { pids: string[]; complete: boolean }
 
 export interface RepeatedSweep {
 	start(running: () => boolean): void;
-	finish(): Promise<void>;
+	finish(): Promise<boolean>;
 }
 
 export interface DescendantSweep extends RepeatedSweep {
@@ -60,28 +62,31 @@ export interface DescendantSweep extends RepeatedSweep {
 }
 
 export function repeatedSweep(
-	run: () => Promise<void>,
-	retryMs = RETRY_MS,
-	retries = RETRIES,
+	run: () => Promise<boolean>,
+	retryDelaysMs: readonly number[] = RETRY_DELAYS_MS,
 ): RepeatedSweep {
 	let loop: Promise<void> | undefined;
 	return {
 		start(running) {
 			loop ??= (async () => {
-				for (let attempt = 0; attempt <= retries && running(); attempt++) {
-					if (attempt > 0) {
-						await new Promise((resolve) => setTimeout(resolve, retryMs));
-						if (!running()) return;
-					}
+				await run();
+				for (const delay of retryDelaysMs) {
+					if (!running()) return;
+					await new Promise((resolve) => setTimeout(resolve, delay));
+					if (!running()) return;
 					await run();
 				}
 			})();
 		},
 		async finish() {
 			await loop;
-			await run();
+			return run();
 		},
 	};
+}
+
+export function scannerArgs(shellArgs: readonly string[]): string[] {
+	return ["--norc", ...shellArgs];
 }
 
 export function afterDelay(delayMs: number, extraMs: number, run: () => void): () => void {
@@ -129,29 +134,32 @@ function collect(
 	});
 }
 
-export function windowsDescendantSweep(shellPath: string | undefined): DescendantSweep | undefined {
+export function windowsDescendantSweep(options: {
+	shellPath?: string;
+}): DescendantSweep | undefined {
 	if (process.platform !== "win32") return undefined;
 	let shell: ReturnType<typeof getShellConfig>;
 	try {
-		shell = getShellConfig(shellPath);
+		shell = getShellConfig(options.shellPath);
 	} catch {
 		return undefined;
 	}
 	if (shell.commandTransport !== "env") return undefined;
 	const value = randomUUID();
 	const taskkill = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe");
+	const args = scannerArgs(shell.args);
 	const run = async () => {
 		const deadline = Date.now() + BUDGET_MS;
 		const scanEnv = {
 			...scanEnvironment(process.env, value),
 			[SHELL_COMMAND_ENV_VAR]: descendantScan(),
 		};
-		for (let pass = 0; pass < PASSES; pass++) {
+		for (;;) {
 			const scanMs = Math.min(SCAN_MS, deadline - Date.now() - KILL_MS);
-			if (scanMs <= 0) return;
-			const scan = parseScan(await collect(shell.shell, shell.args, scanEnv, scanMs));
+			if (scanMs < SHORTEST_SCAN_MS) return false;
+			const scan = parseScan(await collect(shell.shell, args, scanEnv, scanMs));
 			if (scan.pids.length === 0) {
-				if (scan.complete) return;
+				if (scan.complete) return true;
 				continue;
 			}
 			await collect(

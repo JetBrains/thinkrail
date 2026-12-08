@@ -13,9 +13,11 @@ import type {
 	BackgroundCommandsBinding,
 	BackgroundCommandsOptions,
 } from "./types";
-import { afterDelay, type DescendantSweep, windowsDescendantSweep } from "./windows-descendants";
+import { afterDelay, windowsDescendantSweep } from "./windows-descendants";
 
 const TIMEOUT_SWEEP_DELAY_MS = 250;
+const SURVIVORS = "some of its processes may still be running";
+const STOPPED_SURVIVORS = `Stopped, but ${SURVIVORS}`;
 
 function validateStart(input: BackgroundCommandStart): void {
 	if (!input.command.trim() || Buffer.byteLength(input.command, "utf8") > 64 * 1024) {
@@ -38,6 +40,9 @@ export function createBackgroundCommands(
 ): BackgroundCommands {
 	const sessionId = binding.sessionId;
 	if (!sessionId) throw new Error("A session identity is required");
+	const createSweep =
+		options.createDescendantSweep ??
+		(options.createOperations ? () => undefined : windowsDescendantSweep);
 	const records = new Map<
 		string,
 		{
@@ -150,7 +155,7 @@ export function createBackgroundCommands(
 			records.set(id, record);
 			changed();
 			const execute = async () => {
-				let sweep: DescendantSweep | undefined;
+				let sweep: ReturnType<typeof createSweep>;
 				let running = true;
 				let timedOut = false;
 				let cancelTimeoutSweep = () => {};
@@ -162,7 +167,7 @@ export function createBackgroundCommands(
 					const operations = (options.createOperations ?? createLocalBashOperations)(
 						context.shellPath ? { shellPath: context.shellPath } : {},
 					);
-					sweep = options.createOperations ? undefined : windowsDescendantSweep(context.shellPath);
+					sweep = createSweep(context.shellPath ? { shellPath: context.shellPath } : {});
 					if (sweep) {
 						controller.signal.addEventListener("abort", sweepNow, { once: true });
 						if (timeout !== undefined) {
@@ -198,10 +203,13 @@ export function createBackgroundCommands(
 					}
 				} catch (error) {
 					running = false;
-					if (sweep) await sweep.finish();
-					snapshot = controller.signal.aborted
-						? { ...snapshot, status: "stopped" }
-						: { ...snapshot, status: "error", errorMessage: boundedError(error) };
+					const ended = sweep ? await sweep.finish() : true;
+					const failure = controller.signal.aborted ? [] : [boundedError(error)];
+					if (!ended) failure.push(controller.signal.aborted ? STOPPED_SURVIVORS : SURVIVORS);
+					snapshot =
+						failure.length === 0
+							? { ...snapshot, status: "stopped" }
+							: { ...snapshot, status: "error", errorMessage: failure.join("; ") };
 				}
 				running = false;
 				cancelTimeoutSweep();
