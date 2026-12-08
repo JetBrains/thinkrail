@@ -226,11 +226,15 @@ A folder source is never copied: it loads from where it is, and nothing under it
   host's ES modules, and the identity guard, which checks the shim's imports, does not see it. Write
   the entry as an ES module (`.ts`, `.mts`, `.mjs` or an ES-module `.js`), as the SDK's sample does.
 
-- **An installed extension's providers are not in the boot catalog.** The agent's startup user-extension
-  pass ([[submodule-server-agent]], #1351) loads pi's resolved user extensions only; an installed
-  extension's server half is a registry inline factory, like a built-in's, and loads after host start. A
-  provider it registers reaches the shared runtime only when a chat's loader runs it, so `model.list`, a
-  new chat's default model and `provider.status` miss it until then and after every restart.
+- **An installed extension's providers join the boot catalog through the agent's startup pass.** The
+  server half's registry factories are loaded in-process by that pass ([[submodule-server-agent]],
+  `extensionFactories`), and the provider, native-provider and virtual-model registrations they queue are
+  applied to the shared runtime before `model.list` answers, exactly as a user extension's are. A reconcile
+  after start re-runs the installed half against the active runtime through
+  `refreshInstalledExtensionProviders`, so a newly installed extension's providers appear without waiting
+  for a chat, and merges their ids into the generation's `extensionProviderIds` for `provider.status`.
+  Accepted gaps: it only adds, so removing an extension leaves its registrations for the rest of the
+  process; a factory that needs a bound session `ctx` while loading raises and is skipped.
 
 ## Boundary
 

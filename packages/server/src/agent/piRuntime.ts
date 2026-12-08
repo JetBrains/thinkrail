@@ -3,6 +3,7 @@ import {
 	DefaultPackageManager,
 	DefaultResourceLoader,
 	getAgentDir,
+	type InlineExtension,
 	type LoadExtensionsResult,
 	ModelRuntime,
 } from "@earendil-works/pi-coding-agent";
@@ -114,6 +115,13 @@ export function configurePiRuntimeSessionExtensionExclusions(paths: readonly str
 	configuredSessionExtensionExclusions = [...new Set(paths)];
 }
 
+let installedExtensionFactorySource: () => InlineExtension[] = () => [];
+
+/** Supplies installed extensions' server halves to the catalog passes. */
+export function configureInstalledExtensionFactories(source?: () => InlineExtension[]): void {
+	installedExtensionFactorySource = source ?? (() => []);
+}
+
 async function createRuntimeOfflineByDefault(): Promise<ModelRuntime> {
 	const prior = process.env.PI_OFFLINE;
 	process.env.PI_OFFLINE = "1";
@@ -180,9 +188,19 @@ async function createRuntimeWithExtensions(
 				]
 			: [],
 	);
-	const extensionProviderIds = await registerUserExtensionProviders(runtime, [
-		...additionalExtensionPaths,
-		...excludedSessionExtensionPaths,
+	const deadline = Date.now() + EXTENSION_LOAD_TIMEOUT_MS;
+	const userProviders = await registerUserExtensionProviders(
+		runtime,
+		[...additionalExtensionPaths, ...excludedSessionExtensionPaths],
+		deadline,
+	);
+	const installedProviders = await registerInstalledExtensionProviders(runtime, deadline);
+	if (userProviders.applied + installedProviders.applied > 0) {
+		await refreshProviderCatalog(runtime, deadline);
+	}
+	const extensionProviderIds = new Set([
+		...userProviders.registered,
+		...installedProviders.registered,
 	]);
 	return {
 		runtime,
@@ -240,25 +258,18 @@ async function loadUserExtensions(excludedPaths: readonly string[]): Promise<Loa
 	return loader.getExtensions();
 }
 
-async function registerUserExtensionProviders(
+interface ExtensionProviderPass {
+	readonly applied: number;
+	readonly registered: ReadonlySet<string>;
+}
+
+const NO_EXTENSION_PROVIDERS: ExtensionProviderPass = { applied: 0, registered: new Set() };
+
+function applyPendingProviderRegistrations(
 	runtime: ModelRuntime,
-	excludedPaths: readonly string[],
-): Promise<ReadonlySet<string>> {
-	const deadline = Date.now() + EXTENSION_LOAD_TIMEOUT_MS;
-	let loaded: LoadExtensionsResult | undefined;
-	try {
-		loaded = await settleWithin(loadUserExtensions(excludedPaths), EXTENSION_LOAD_TIMEOUT_MS);
-	} catch (error) {
-		log.warn("user extensions could not be loaded for the model catalog", error);
-		return new Set();
-	}
-	if (!loaded) {
-		log.warn(
-			`user extension loading exceeded ${EXTENSION_LOAD_TIMEOUT_MS}ms; their providers join the catalog when a chat loads them`,
-		);
-		return new Set();
-	}
-	let failures = loaded.errors.length;
+	loaded: LoadExtensionsResult,
+): { applied: number; failures: number; registered: ReadonlySet<string> } {
+	let failures = 0;
 	let applied = 0;
 	const registered = new Set<string>();
 	const register = (apply: () => void, providerId?: string): void => {
@@ -279,23 +290,102 @@ async function registerUserExtensionProviders(
 	for (const { definition } of loaded.runtime.pendingVirtualModelRegistrations) {
 		register(() => runtime.registerVirtualModel(definition));
 	}
-	if (failures > 0) {
+	return { applied, failures, registered };
+}
+
+async function refreshProviderCatalog(runtime: ModelRuntime, deadline: number): Promise<void> {
+	try {
+		const refreshed = await settleWithin(
+			runtime.refresh({ allowNetwork: false }).then(() => true),
+			Math.max(0, deadline - Date.now()),
+		);
+		if (!refreshed) log.warn("extension provider catalog refresh exceeded the deadline");
+	} catch {
+		log.warn("extension provider catalog refresh failed");
+	}
+}
+
+async function registerUserExtensionProviders(
+	runtime: ModelRuntime,
+	excludedPaths: readonly string[],
+	deadline: number,
+): Promise<ExtensionProviderPass> {
+	let loaded: LoadExtensionsResult | undefined;
+	try {
+		loaded = await settleWithin(
+			loadUserExtensions(excludedPaths),
+			Math.max(0, deadline - Date.now()),
+		);
+	} catch (error) {
+		log.warn("user extensions could not be loaded for the model catalog", error);
+		return NO_EXTENSION_PROVIDERS;
+	}
+	if (!loaded) {
 		log.warn(
-			`user extensions: ${failures} load or registration failure(s) skipped for the model catalog`,
+			`user extension loading exceeded ${EXTENSION_LOAD_TIMEOUT_MS}ms; their providers join the catalog when a chat loads them`,
+		);
+		return NO_EXTENSION_PROVIDERS;
+	}
+	const { applied, failures, registered } = applyPendingProviderRegistrations(runtime, loaded);
+	const total = loaded.errors.length + failures;
+	if (total > 0) {
+		log.warn(
+			`user extensions: ${total} load or registration failure(s) skipped for the model catalog`,
 		);
 	}
-	if (applied > 0) {
-		try {
-			const refreshed = await settleWithin(
-				runtime.refresh({ allowNetwork: false }).then(() => true),
-				Math.max(0, deadline - Date.now()),
-			);
-			if (!refreshed) log.warn("user extension catalog refresh exceeded the startup deadline");
-		} catch {
-			log.warn("user extension catalog refresh failed");
-		}
+	return { applied, registered };
+}
+
+async function loadInstalledServerHalves(
+	factories: readonly InlineExtension[],
+): Promise<LoadExtensionsResult> {
+	const agentDir = getAgentDir();
+	const loader = new DefaultResourceLoader({
+		cwd: agentDir,
+		agentDir,
+		settingsManager: createPiSettings(agentDir, agentDir, {
+			projectTrusted: false,
+			packages: "none",
+		}),
+		noExtensions: true,
+		extensionFactories: [...factories],
+		noSkills: true,
+		noPromptTemplates: true,
+		noThemes: true,
+		noContextFiles: true,
+	});
+	await loader.reload();
+	return loader.getExtensions();
+}
+
+async function registerInstalledExtensionProviders(
+	runtime: ModelRuntime,
+	deadline: number,
+): Promise<ExtensionProviderPass> {
+	const factories = installedExtensionFactorySource();
+	if (factories.length === 0) return NO_EXTENSION_PROVIDERS;
+	const timeout = Math.max(0, deadline - Date.now());
+	let loaded: LoadExtensionsResult | undefined;
+	try {
+		loaded = await settleWithin(loadInstalledServerHalves(factories), timeout);
+	} catch (error) {
+		log.warn("installed extensions could not be loaded for the model catalog", error);
+		return NO_EXTENSION_PROVIDERS;
 	}
-	return registered;
+	if (!loaded) {
+		log.warn(
+			`installed extension loading exceeded ${timeout}ms; their providers join the catalog when a chat loads the extension`,
+		);
+		return NO_EXTENSION_PROVIDERS;
+	}
+	const { applied, failures, registered } = applyPendingProviderRegistrations(runtime, loaded);
+	const total = loaded.errors.length + failures;
+	if (total > 0) {
+		log.warn(
+			`installed extensions: ${total} load or registration failure(s) skipped for the model catalog`,
+		);
+	}
+	return { applied, registered };
 }
 
 async function createGeneration(paths: readonly string[]): Promise<PiRuntimeGeneration> {
@@ -354,6 +444,37 @@ export function activatePiRuntimeGeneration(generation: PiRuntimeGeneration): vo
 	configuredExtensionPaths = generation.additionalExtensionPaths;
 	configuredSessionExtensionExclusions = generation.excludedSessionExtensionPaths;
 	activeGeneration = Promise.resolve(generation);
+}
+
+let installedProviderChain: Promise<void> = Promise.resolve();
+
+async function applyInstalledExtensionProviders(): Promise<void> {
+	// A swap drops this pass's registrations; retry once against the generation that replaced it.
+	for (let attempt = 0; attempt < 2; attempt += 1) {
+		const active = activeGeneration;
+		const generation = await active?.catch(() => undefined);
+		if (!generation) return;
+		const pass = await registerInstalledExtensionProviders(
+			generation.runtime,
+			Date.now() + EXTENSION_LOAD_TIMEOUT_MS,
+		);
+		if (pass.applied === 0) return;
+		await refreshProviderCatalog(generation.runtime, Date.now() + EXTENSION_LOAD_TIMEOUT_MS);
+		if (activeGeneration !== active) continue;
+		activeGeneration = Promise.resolve({
+			...generation,
+			extensionProviderIds: new Set([...generation.extensionProviderIds, ...pass.registered]),
+		});
+		return;
+	}
+	log.warn("installed extension providers were dropped while the runtime generation kept changing");
+}
+
+/** Adds providers installed server halves registered since the catalog was built. */
+export function refreshInstalledExtensionProviders(): Promise<void> {
+	const pass = installedProviderChain.then(applyInstalledExtensionProviders);
+	installedProviderChain = pass.catch(() => undefined);
+	return pass;
 }
 
 export type AvailableModelsRuntime = ModelAvailabilityRuntime;

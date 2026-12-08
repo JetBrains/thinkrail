@@ -96,7 +96,11 @@ re-opened transcripts provider-valid.
     it can neither install nor load a switched-off package), applies their queued provider, native-provider
     and virtual-model registrations to the candidate runtime and, when any applied, awaits pi's offline
     `refresh({ allowNetwork: false })` as `createAgentSessionServices` does (skipped otherwise: the strict
-    pass's services call has just run it). Ids it registered are `extensionProviderIds`.
+    pass's services call has just run it). Installed ThinkRail extensions' server halves join the same pass:
+    their registry inline factories are handed to that loader as `extensionFactories` (they are not files),
+    so `model.list`, a new chat's default model and `provider.status` see their providers at boot instead of
+    only after a chat loads them. Both sets share the pass's 10 s deadline. Ids either set registered are
+    `extensionProviderIds`.
     Unlike the strict pass it never fails a candidate: a failed load or a rejected registration skips only
     that item, and the pass, refresh included, is bounded by 10 s (`EXTENSION_LOAD_TIMEOUT_MS`, the installed
     loader's bound too): a load still running then is abandoned
@@ -113,8 +117,12 @@ re-opened transcripts provider-valid.
     project-local extensions are never loaded by the pass, so they reach the runtime only through a chat's
     load, as before, and never join `extensionProviderIds` (`provider.status` does not list a provider only
     they register); a user package installed after preparation reaches the runtime only through a chat's
-    load until the next generation's pass registers it; a package switched off after preparation keeps its
-    registrations until then.
+    load until the next generation's pass registers it; an installed half installed after preparation
+    reaches it through `refreshInstalledExtensionProviders` on the reconcile hook, and one removed after
+    preparation keeps its registrations until the next generation or restart, since that hook only adds; a
+    package switched off after preparation keeps its registrations until then.
+    An installed half whose factory needs a bound session `ctx` while loading raises and is skipped: the
+    pass has no runner, only queued registrations.
 
     **Central exclusion** (invariant). The generation's session-exclusion paths — the Central artifact
     path, which auth configures before the first generation — are dropped **before anything loads or
@@ -1506,8 +1514,10 @@ re-opened transcripts provider-valid.
 - **Public surface (barrel):** the manager operations (incl. `respondToTool` +
   `settleSessionsForShutdown`) + `CreateSessionInput`/`CreateSessionResult` + `SessionEventPayload`;
   the runtime-generation facade (`usePiRuntime`, candidate prepare/activate, current generation id, and the
-  closed `load-failed` outcome—no manager internals) plus `configurePiRuntime`/factory test seams and the
-  pre-bootstrap `configurePiRuntimeGenerationInitializer` composition seam; `listModelContextSettings` /
+  closed `load-failed` outcome—no manager internals) plus `configurePiRuntime`/factory test seams, the
+  pre-bootstrap `configurePiRuntimeGenerationInitializer` composition seam, and
+  `configureInstalledExtensionFactories`, which supplies the installed server halves the catalog pass
+  loads; `listModelContextSettings` /
   `setModelContextWindow` (the `modelContext` adapter); `disableSessionServerFallback` (the `serverFallback` repair); `readCacheWarmingSetting` / `writeCacheWarmingMode`
   (the `cacheWarming` adapter); `listCustomEndpoints` / `probeCustomEndpoint` /
   `saveCustomEndpoint` / `removeCustomEndpoint` (the `customEndpoints` adapter); `setModelsFilePublisher`
