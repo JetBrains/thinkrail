@@ -53,6 +53,7 @@ export function ChatHeader({
 	links = NO_LINKS,
 	resources,
 	onOpenSkills,
+	onOpenContext,
 	skillsStale,
 }: {
 	stats: SessionStats | null;
@@ -60,6 +61,7 @@ export function ChatHeader({
 	links?: readonly ChatHeaderLink[];
 	resources?: ReactNode;
 	onOpenSkills?: () => void;
+	onOpenContext?: () => void;
 	skillsStale?: boolean;
 }) {
 	return (
@@ -74,7 +76,7 @@ export function ChatHeader({
 						{text}
 					</span>
 				))}
-				<SessionStatsBar stats={stats} />
+				<SessionStatsBar stats={stats} onOpenContext={onOpenContext} />
 				{links.map((link) => (
 					<HeaderLink key={link.id} link={link} />
 				))}

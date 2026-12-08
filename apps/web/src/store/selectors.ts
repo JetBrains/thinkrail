@@ -1495,6 +1495,19 @@ export function selectOpenChatTitles(
 	return titles;
 }
 
+export function selectCompactionBlocker(
+	state: { sessions: Record<string, SessionRuntime> },
+	sessionId: string,
+): "missing" | "compacting" | "working" | null {
+	const runtime = state.sessions[sessionId];
+	if (!runtime) return "missing";
+	const last = runtime.turns.at(-1);
+	if (last?.kind === "compaction" && last.status === "running") return "compacting";
+	if (runtime.isStreaming || (runtime.hostState && isSessionWorking(runtime.hostState)))
+		return "working";
+	return null;
+}
+
 export function selectCompactionTurnIds(
 	state: { sessions: Record<string, SessionRuntime> },
 	sessionId: string,

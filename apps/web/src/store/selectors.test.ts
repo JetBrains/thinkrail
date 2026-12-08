@@ -39,6 +39,7 @@ import {
 	selectChatTitle,
 	selectChatWorkspaceFirstPrompt,
 	selectChatWorkspaceSession,
+	selectCompactionBlocker,
 	selectCompletionMarkedUnread,
 	selectContextProject,
 	selectContextRepoProject,
@@ -1173,4 +1174,31 @@ describe("the Artifacts view", () => {
 		);
 		expect(selectArtifactsRoundFilter(at(ARTIFACT_OUTPUTS_PROTOCOL_VERSION, "list"))).toBe("all");
 	});
+});
+
+test("a manual compaction waits for the agent and for a compaction already running", () => {
+	const idle = {
+		execution: "idle",
+		runId: null,
+		needsInput: null,
+		completion: null,
+		completionUnread: false,
+		queuedCount: 0,
+		backgroundWork: false,
+	} as const;
+	const state = (runtime: Partial<typeof EMPTY_RUNTIME>) => ({
+		sessions: { s1: { ...EMPTY_RUNTIME, ...runtime } },
+	});
+	expect(selectCompactionBlocker({ sessions: {} }, "s1")).toBe("missing");
+	expect(selectCompactionBlocker(state({ hostState: idle }), "s1")).toBeNull();
+	expect(selectCompactionBlocker(state({ isStreaming: true }), "s1")).toBe("working");
+	expect(
+		selectCompactionBlocker(state({ hostState: { ...idle, backgroundWork: true } }), "s1"),
+	).toBe("working");
+	expect(
+		selectCompactionBlocker(
+			state({ turns: [{ kind: "compaction", id: "c1", status: "running" }] }),
+			"s1",
+		),
+	).toBe("compacting");
 });

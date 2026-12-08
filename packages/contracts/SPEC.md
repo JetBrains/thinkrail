@@ -349,7 +349,13 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
     - **What reopens this contract.** A delta-only representation, or a consumer that needs every
       event, must revisit it.
   - the cheap-win mirrors (declared in the Node-only `pi-coding-agent`): **`SessionStats`** + **`ContextUsage`**
-    (tokens/cost/context bar — display only) and **`SlashCommandInfo`** + **`SlashCommandSourceInfo`** (the
+    (tokens/cost/context bar — display only); beside them ThinkRail's own **`ContextBreakdown`** (from
+    **`CONTEXT_BREAKDOWN_PROTOCOL_VERSION`** = v146, `session.getContextBreakdown`): a live chat's context by
+    **`ContextCategoryId`** (`system`, `tools`, `skills`, `projectContext`, `user`, `assistant`, `toolResults`,
+    `summary`), each with tokens, a count and its items (`{ label, tokens }`, the largest first), plus the
+    model, `contextWindow` (null when unknown), `usedTokens`, whether that total is pi's (`exact`), the
+    auto-compact reserve and threshold, and the free and buffer tokens the categories leave — display only,
+    computed by [[submodule-server-agent]]; and **`SlashCommandInfo`** + **`SlashCommandSourceInfo`** (the
     command autocomplete rows, returned by live `session.getCommands`, skill-only pre-session `skill.list`,
     and mapped prompt-template listings; the additive optional `argumentCompletion` (v133, today only
     `"pull-request"`) is ThinkRail's, not pi's: the host reads a skill's `argument-completion`
@@ -917,7 +923,8 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   **layout preset DTO** — portable **`LayoutPreset`**, the bounded resource-free frame grammar synchronized
   in `AppConfig.customLayoutPresets`: center topology, left/right/bottom group geometry, visibility/folds,
   bottom alignment, and singleton tools (`plan`, the TODO List, is accepted from
-  `LAYOUT_PLAN_PRESET_PROTOCOL_VERSION` = v94, `artifacts` from `ARTIFACTS_PROTOCOL_VERSION` = v121), but no workspace, file, diff, chat, document, terminal, preview,
+  `LAYOUT_PLAN_PRESET_PROTOCOL_VERSION` = v94, `artifacts` from `ARTIFACTS_PROTOCOL_VERSION` = v121, `context`
+  from `CONTEXT_BREAKDOWN_PROTOCOL_VERSION` = v146), but no workspace, file, diff, chat, document, terminal, preview,
   attention, or current/default-selection identity. Every current-layout type—including the projected
   `WorkspaceLayoutDocument`, `WorkbenchFrame`, and `WorkspaceViewState`—is web-local and deliberately absent
   from contracts. There is no current-layout method or push channel.

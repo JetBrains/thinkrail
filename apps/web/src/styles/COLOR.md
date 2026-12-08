@@ -106,7 +106,9 @@ or ANSI entry as `syntax.<key>` / `ansi.<key>` (`scripts/colors.ts` maps them to
   its legend names them. Plan bands use `series-7` (planning), skills `series-5` (workflow) or `series-1`.
   The context chart maps a request's categories onto series (`context/look.ts`: tools `series-8`, system
   `series-1`, skills `series-5`, summaries `series-7`, your messages `primary`, replies `series-3`, tool
-  results `series-6`, thinking `series-2`; its waffle and legend as `bg-*`) and its cache split — the
+  results `series-6`, thinking `series-2`; its waffle and legend as `bg-*`; the host's Context tool,
+  `apps/web/src/panels/contextPaneModel.ts`, mirrors it and adds project context `series-2`, free space
+  `control-bg` and the auto-compact reserve `feedback-warning-muted`) and its cache split — the
   strip, its own *Cache* legend group and the request diff's share bars (`fill-ramp-n`) — onto the
   sequential ramp (read `ramp-4`, written `ramp-2`, uncached `ramp-1`): a share, not a verdict, so
   `feedback-error` marks only misses; the cache-read level is a dashed `text-default` line and each model's

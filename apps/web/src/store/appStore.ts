@@ -1646,6 +1646,7 @@ interface AppState {
 	setCurrentModel: (sessionId: string, model: WireModel) => void;
 	setThinkingLevel: (sessionId: string, level: ThinkingLevel) => void;
 	setStats: (sessionId: string, stats: SessionStats) => void;
+	invalidateSessionStats: (sessionId: string) => void;
 	setCommands: (sessionId: string, commands: SlashCommandInfo[]) => void;
 	setChatDraft: (sessionId: string, text: string) => void;
 	consumeComposerEdit: (sessionId: string, editId: string) => void;
@@ -3953,10 +3954,15 @@ export const useAppStore = create<AppState>((set, get) => ({
 		}),
 	markSkillsSynced: (sessionId, syncedTick) =>
 		set((s) => {
-			if (!s.sessions[sessionId]) return {};
+			const runtime = s.sessions[sessionId];
+			if (!runtime) return {};
 			const synced = Math.max(s.skillsSyncedTickBySession[sessionId] ?? 0, syncedTick);
 			return {
 				skillsSyncedTickBySession: { ...s.skillsSyncedTickBySession, [sessionId]: synced },
+				sessions: {
+					...s.sessions,
+					[sessionId]: { ...runtime, statsRefreshTick: runtime.statsRefreshTick + 1 },
+				},
 			};
 		}),
 	updateFileTabContent: (workspaceId, id, content, meta, tick) =>
@@ -5038,6 +5044,10 @@ export const useAppStore = create<AppState>((set, get) => ({
 	setThinkingLevel: (sessionId, level) =>
 		set((s) => withRuntime(s, sessionId, (rt) => ({ ...rt, thinkingLevel: level }))),
 	setStats: (sessionId, stats) => set((s) => withRuntime(s, sessionId, (rt) => ({ ...rt, stats }))),
+	invalidateSessionStats: (sessionId) =>
+		set((s) =>
+			withRuntime(s, sessionId, (rt) => ({ ...rt, statsRefreshTick: rt.statsRefreshTick + 1 })),
+		),
 	setCommands: (sessionId, commands) =>
 		set((s) => withRuntime(s, sessionId, (rt) => ({ ...rt, commands }))),
 	setChatDraft: (sessionId, draft) =>

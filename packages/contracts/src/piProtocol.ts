@@ -190,6 +190,40 @@ export interface SessionStats {
 	contextUsage?: ContextUsage;
 }
 
+export type ContextCategoryId =
+	| "system"
+	| "tools"
+	| "skills"
+	| "projectContext"
+	| "user"
+	| "assistant"
+	| "toolResults"
+	| "summary";
+
+export interface ContextBreakdownItem {
+	label: string;
+	tokens: number;
+}
+
+export interface ContextBreakdownCategory {
+	id: ContextCategoryId;
+	tokens: number;
+	count: number;
+	items: ContextBreakdownItem[];
+}
+
+export interface ContextBreakdown {
+	sessionId: string;
+	model: { provider: string; id: string; name: string } | null;
+	contextWindow: number | null;
+	usedTokens: number;
+	exact: boolean;
+	autoCompact: { reserveTokens: number; thresholdTokens: number } | null;
+	freeTokens: number | null;
+	bufferTokens: number | null;
+	categories: ContextBreakdownCategory[];
+}
+
 export type QueueLane = "steering" | "followUp";
 
 export interface SessionQueueState {

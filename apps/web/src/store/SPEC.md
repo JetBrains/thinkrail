@@ -381,7 +381,9 @@ roster's catalog reads ([[submodule-web-panels]]).
   Manual-command transport rejection uses one atomic store mutation: given the compaction-turn ids observed
   before the request, append a failed compaction turn only if none of the current ids is new. Thus a Pi failure
   already represented by `compaction_end` is never duplicated, while rejection before lifecycle begins is
-  still visible on the same compaction surface.
+  still visible on the same compaction surface. `selectCompactionBlocker` says why a manual compaction
+  should not start now — no runtime, a trailing `running` compaction turn, or the agent working (`isStreaming`
+  or host `isSessionWorking`) — for surfaces that offer it as a button rather than a command.
   **`auto_retry_start` mirrors pi's live-context surgery**: pi's `_prepareRetry` trims the failed
   attempt's assistant message from the live context before re-running the turn (the retry re-streams it
   as a new message) while *keeping it in the session file*, so the reducer drops the superseded failed
@@ -486,7 +488,9 @@ roster's catalog reads ([[submodule-web-panels]]).
   only while the returned summary is still streaming. The
   pure **`reduceSessionEvent`** folds a `PiEvent` into a runtime. Every `message_end`, `compaction_end`,
   `agent_settled`, and `entry_appended` of a spend- or context-bearing entry (`usage`, `compaction`,
-  `branch_summary`, `context_edit`) also advances `statsRefreshTick`, even when that event changes no rendered turn, so a
+  `branch_summary`, `context_edit`) also advances `statsRefreshTick` — as do `invalidateSessionStats` once Pi
+  accepts a model switch and `markSkillsSynced` once a resource reload settles, neither of which any event marks
+  — even when that event changes no rendered turn, so a
   finalized Pi usage/context boundary cannot be lost behind presentation filtering or a batched
   `isStreaming` false→false endpoint. **`handlePiEvents` folds an ordered batch in one atomic store write
   while incrementing each affected runtime's revision once per event, even for a UI-ignored event**, because
