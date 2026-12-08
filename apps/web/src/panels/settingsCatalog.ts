@@ -270,7 +270,7 @@ export const SETTING = {
 	},
 	otherAgentSkills: {
 		id: "other-agent-skills",
-		section: SettingsSection.Extensions,
+		section: SettingsSection.Skills,
 		label: "settings.extensions.otherAgentSkills",
 		description: "settings.extensions.otherAgentSkillsDescription",
 		keywords: ["skills", "claude", "codex", "gemini", "copilot"],

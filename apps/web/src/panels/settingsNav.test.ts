@@ -4,6 +4,7 @@ import {
 	DEFAULT_MODEL_PROTOCOL_VERSION,
 	EXTENSION_CATALOG_PROTOCOL_VERSION,
 	MCP_PROTOCOL_VERSION,
+	OTHER_AGENT_SKILLS_PROTOCOL_VERSION,
 	SUBAGENT_SETTINGS_PROTOCOL_VERSION,
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
@@ -28,6 +29,7 @@ const GATED = [
 	SettingsSection.Subagents,
 	SettingsSection.Mcp,
 	SettingsSection.Extensions,
+	SettingsSection.Skills,
 	SettingsSection.Workspaces,
 ];
 
@@ -82,6 +84,7 @@ describe("settingsNavGroups", () => {
 				SettingsSection.Providers,
 				SettingsSection.Subagents,
 				SettingsSection.Extensions,
+				SettingsSection.Skills,
 				SettingsSection.Mcp,
 				SettingsSection.Templates,
 				SettingsSection.Environment,
@@ -105,6 +108,7 @@ describe("settingsNavGroups", () => {
 			],
 		]);
 		expect(t(groups[0]?.sections[3]?.label ?? "settings.nav.models")).toBe("Extensions & skills");
+		expect(t(groups[0]?.sections[4]?.label ?? "settings.nav.models")).toBe("Skills");
 		expect(t(groups[1]?.sections[1]?.label ?? "settings.nav.models")).toBe("Text & fonts");
 	});
 
@@ -124,6 +128,7 @@ describe("settingsNavGroups", () => {
 			[SettingsSection.Subagents, SUBAGENT_SETTINGS_PROTOCOL_VERSION],
 			[SettingsSection.Mcp, MCP_PROTOCOL_VERSION],
 			[SettingsSection.Extensions, EXTENSION_CATALOG_PROTOCOL_VERSION],
+			[SettingsSection.Skills, OTHER_AGENT_SKILLS_PROTOCOL_VERSION],
 			[SettingsSection.Workspaces, WORKSPACE_SETTLE_PROTOCOL_VERSION],
 		] as const;
 		for (const [id, version] of gates) {
