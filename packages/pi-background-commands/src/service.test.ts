@@ -1,4 +1,7 @@
 import { expect, test } from "bun:test";
+import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { type BackgroundCommandCompletion, createBackgroundCommands } from "../index";
 import { controlledOperations, waitFor } from "./test-support";
 
@@ -32,6 +35,38 @@ test("a real command acknowledges running, streams output, and settles successfu
 		await service.dispose();
 	}
 });
+
+test("stopping a command ends a descendant whose parent process has already exited", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "background-descendant-"));
+	const heartbeat = join(dir, "heartbeat");
+	const beats = () => (existsSync(heartbeat) ? statSync(heartbeat).size : 0);
+	const service = createBackgroundCommands({
+		sessionId: "descendant-session",
+		getContext: () => ({ cwd: dir }),
+	});
+	try {
+		const command = service.start({
+			command: `sh -c 'while :; do printf . >> "${heartbeat}"; sleep 0.1; done' & wait`,
+		});
+		await waitFor(() => beats() > 0, 5000);
+		command.stop();
+		await waitFor(() => command.snapshot.status === "stopped", 10_000);
+		const deadline = Date.now() + 10_000;
+		let seen = beats();
+		let quietSince = Date.now();
+		while (Date.now() - quietSince < 1500) {
+			if (Date.now() > deadline) throw new Error("Descendant outlived the stop");
+			await Bun.sleep(50);
+			if (beats() !== seen) {
+				seen = beats();
+				quietSince = Date.now();
+			}
+		}
+	} finally {
+		await service.dispose();
+		rmSync(dir, { recursive: true, force: true });
+	}
+}, 30_000);
 
 test("admission counts stopping work, rejects invalid inputs, and never queues a ninth command", async () => {
 	const { executor, service } = fixture();

@@ -27,7 +27,8 @@ restart/rerun, daemon discovery, or arbitrary-process management.
   `BackgroundCommandStart`, `BackgroundCommandStatus`, `BackgroundCommands`,
   `BackgroundCommandsBinding`, `BackgroundCommandsOptions`.
 - **Allowed deps:** public package-root Pi SDK APIs and `typebox` as peers; Node standard libraries.
-  Execution delegates to Pi's exported `createLocalBashOperations`, not a copied spawn runner.
+  Execution delegates to Pi's exported `createLocalBashOperations`, not a copied spawn runner; the
+  Windows descendant sweep spawns only its scanner and `taskkill`.
 - **Forbidden:** ThinkRail packages, web/TUI widget ownership, Pi private imports, delegation
   ownership, workspace PTYs, and generic resource-provider/plugin machinery. Wire DTOs are mirrored
   in contracts, never imported from or re-exported through this package.
@@ -57,6 +58,23 @@ Because Pi's `getShellEnv` is not public, managed-bin PATH parity uses public `g
 environment against the public native bash definition; no production code uses that definition or its
 unbounded temporary-output accumulator. An optional second factory argument, `createOperations`, is
 an executor-construction seam for external-boundary tests, defaulting to Pi's public local executor.
+
+**Stopped means ended, on Windows too.** Pi ends a command by killing the shell's process tree, which
+on Windows is `taskkill /F /T` and follows live parent links only. Under Git Bash (MSYS) a process that
+bash forks and then execs keeps a parent that has already exited, and since pi 1.8.0 passes the command
+through `eval` that is every external command, so a stopped `npm run dev` kept running
+([[pi-compatibility]], upstream earendil-works/pi#9129). Where pi's shell config uses the `env`
+command transport on Windows (its marker for such a bash), the default local executor therefore tags
+the launch with a `PI_BACKGROUND_COMMAND_TAG=<random>` environment entry, which descendants inherit,
+and after a cancelled, timed-out or failed execution sweeps for it: the same shell lists the Windows
+pids of the MSYS processes whose `/proc/<pid>/environ` holds the tag (shell builtins only, the script
+passed through pi's own `env` transport), and `taskkill /F /T` ends each with its live children. The
+sweep repeats until a pass finds none, three passes and three seconds at most, and settlement waits
+for it, so `stopped` is not reported while tagged processes are still being ended. A command that
+exits on its own is not swept: what it left running is its own business, as before. Other platforms,
+WSL's bash (`stdin` transport), other shells and an injected `createOperations` are untouched. A
+native Windows process whose every MSYS ancestor is gone is not reachable this way and stays an
+upstream limit, as does pi's own `bash` tool, which this package does not run.
 
 The shell command itself stays foreground; backgrounding means the tool does not await its outcome.
 Each command owns an AbortController independent of the parent turn. Pi supplies output callbacks,

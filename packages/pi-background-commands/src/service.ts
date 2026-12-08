@@ -13,6 +13,7 @@ import type {
 	BackgroundCommandsBinding,
 	BackgroundCommandsOptions,
 } from "./types";
+import { type DescendantSweep, windowsDescendantSweep } from "./windows-descendants";
 
 function validateStart(input: BackgroundCommandStart): void {
 	if (!input.command.trim() || Buffer.byteLength(input.command, "utf8") > 64 * 1024) {
@@ -147,6 +148,7 @@ export function createBackgroundCommands(
 			records.set(id, record);
 			changed();
 			const execute = async () => {
+				let sweep: DescendantSweep | undefined;
 				try {
 					controller.signal.throwIfAborted();
 					const context = binding.getContext();
@@ -154,11 +156,12 @@ export function createBackgroundCommands(
 					const operations = (options.createOperations ?? createLocalBashOperations)(
 						context.shellPath ? { shellPath: context.shellPath } : {},
 					);
+					sweep = options.createOperations ? undefined : windowsDescendantSweep(context.shellPath);
 					const resolvedCommand = context.commandPrefix
 						? `${context.commandPrefix}\n${command}`
 						: command;
 					const { exitCode } = await operations.exec(resolvedCommand, context.cwd, {
-						env: shellEnvironment(sessionId, context),
+						env: { ...shellEnvironment(sessionId, context), ...sweep?.env },
 						onData: (data) => output.append(data),
 						signal: controller.signal,
 						...(timeout === undefined ? {} : { timeout }),
@@ -178,6 +181,7 @@ export function createBackgroundCommands(
 						};
 					}
 				} catch (error) {
+					if (sweep) await sweep.run();
 					snapshot = controller.signal.aborted
 						? { ...snapshot, status: "stopped" }
 						: { ...snapshot, status: "error", errorMessage: boundedError(error) };
