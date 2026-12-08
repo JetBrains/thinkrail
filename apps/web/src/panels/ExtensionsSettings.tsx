@@ -42,7 +42,7 @@ import {
 	installedExtensionRowId,
 } from "./InstalledExtensionRow";
 import { InstallPackageDialog, type InstallPreset } from "./InstallPackageDialog";
-import { GalleryLinks, PiBuiltinsGroup, PiPackagesGroup } from "./PiPackagesSettings";
+import { GalleryLinks, PiPackagesGroup } from "./PiPackagesSettings";
 import { saveSettings } from "./saveSettings";
 import { SETTING, settingProps } from "./settingsCatalog";
 import { useExtensionBrowse } from "./useExtensionBrowse";
@@ -460,16 +460,6 @@ export function ExtensionsSettings() {
 						}
 					/>
 				</SettingsGroup>
-			) : null}
-			{packagesSupported && loaded ? (
-				<PiBuiltinsGroup
-					builtins={loaded.builtins}
-					settingsPath={settingsPath}
-					projectSettingsPath={projectSettingsPath}
-					busy={packages.busy}
-					errors={packages.errors}
-					onToggle={packages.toggleBuiltin}
-				/>
 			) : null}
 			{packagesSupported ? (
 				<>

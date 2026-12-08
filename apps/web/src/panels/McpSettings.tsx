@@ -106,6 +106,7 @@ import {
 	mcpUserServerWrite,
 } from "./mcpServerView";
 import { startChatInTab } from "./openChat";
+import { McpEngineGroup } from "./PiBuiltinsGroup";
 import { SETTING, settingProps } from "./settingsCatalog";
 import { useUserMcpList } from "./useUserMcpList";
 
@@ -800,6 +801,7 @@ export function McpNoWorkspace() {
 			<p data-testid="mcp-no-workspace" className="text-text-muted tr-text-ui">
 				{t("mcp.settings.noWorkspace")}
 			</p>
+			<McpEngineGroup />
 		</SettingsPage>
 	);
 }
@@ -1305,6 +1307,7 @@ export function McpServersPanel({
 						)}
 					</SettingsGroup>
 				) : null}
+				<McpEngineGroup />
 			</SettingsPage>
 			{adding ? (
 				<McpAddDialog

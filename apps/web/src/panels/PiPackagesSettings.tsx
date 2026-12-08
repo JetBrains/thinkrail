@@ -4,7 +4,6 @@ import {
 	RiMore2Line as MoreVertical,
 } from "@remixicon/react";
 import type {
-	PiBuiltinExtension,
 	PiLooseExtension,
 	PiPackageResource,
 	PiPackageResourceType,
@@ -75,17 +74,6 @@ const RESOURCE_LABEL: Record<PiPackageResourceType, MessageKey> = {
 	skills: "settings.packages.resources.skills",
 	prompts: "settings.packages.resources.prompts",
 };
-const BUILTIN_COPY: Record<string, { title: MessageKey; description: MessageKey }> = {
-	mcp: {
-		title: "settings.packages.builtin.mcp.title",
-		description: "settings.packages.builtin.mcp.description",
-	},
-	"tool-search": {
-		title: "settings.packages.builtin.tool-search.title",
-		description: "settings.packages.builtin.tool-search.description",
-	},
-};
-
 /** The tool and `/command` names one loaded extension registered. */
 export function resourceChips(resource: { tools?: string[]; commands?: string[] }): string[] {
 	return [...(resource.tools ?? []), ...(resource.commands ?? []).map((command) => `/${command}`)];
@@ -839,81 +827,4 @@ export function GalleryLinks({ extensions }: { extensions: boolean }) {
 			{link.label} ↗
 		</a>
 	));
-}
-
-function builtinTitle(t: Translator, name: string): string {
-	const copy = BUILTIN_COPY[name];
-	return copy ? t(copy.title) : name;
-}
-
-export function PiBuiltinsGroup({
-	builtins,
-	settingsPath,
-	projectSettingsPath,
-	busy,
-	errors,
-	onToggle,
-}: {
-	builtins: readonly PiBuiltinExtension[];
-	settingsPath: string;
-	/** Named instead of `settingsPath` when a repository entry decides a built-in. */
-	projectSettingsPath?: string | undefined;
-	busy: ReadonlySet<string>;
-	errors: ReadonlyMap<string, string>;
-	onToggle: (builtin: PiBuiltinExtension, enabled: boolean) => void;
-}) {
-	const t = useT();
-	if (builtins.length === 0) return null;
-	return (
-		<SettingsGroup
-			testId="settings-builtins"
-			title={t("settings.extensions.group.builtin")}
-			description={
-				<span className="wrap-anywhere">
-					{t("settings.extensions.group.builtinDescription", {
-						path: builtins.some((b) => b.scope === "project")
-							? (projectSettingsPath ?? settingsPath)
-							: settingsPath,
-					})}
-				</span>
-			}
-		>
-			<div data-setting-id={SETTING.piBuiltins.id} className="flex flex-col">
-				{builtins.map((builtin) => {
-					const copy = BUILTIN_COPY[builtin.name];
-					const key = `builtin:${builtin.name}`;
-					const error = errors.get(key);
-					return (
-						<SettingsRow
-							key={builtin.name}
-							rowId={key}
-							testId={`builtin-row-${builtin.name}`}
-							label={builtinTitle(t, builtin.name)}
-							description={
-								<span className="flex flex-col gap-2">
-									{copy ? <span>{t(copy.description)}</span> : null}
-									<code className="tr-code-text-small text-text-subtle">{key}</code>
-									{error ? (
-										<SettingsNotice variant="error" testId="package-action-error" className="mt-4">
-											{error}
-										</SettingsNotice>
-									) : null}
-								</span>
-							}
-							control={
-								<Switch
-									checked={builtin.enabled}
-									label={t("settings.packages.enable", { name: builtinTitle(t, builtin.name) })}
-									testId={`builtin-toggle-${builtin.name}`}
-									tabIndex={0}
-									disabled={busy.has(key)}
-									onCheckedChange={(enabled) => onToggle(builtin, enabled)}
-								/>
-							}
-						/>
-					);
-				})}
-			</div>
-		</SettingsGroup>
-	);
 }

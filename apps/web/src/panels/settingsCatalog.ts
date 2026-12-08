@@ -278,10 +278,11 @@ export const SETTING = {
 	},
 	piBuiltins: {
 		id: "pi-builtins",
-		section: SettingsSection.Extensions,
-		label: "settings.extensions.group.builtin",
+		section: SettingsSection.Mcp,
+		label: "settings.mcpEngine.title",
 		description: "settings.catalog.piBuiltins.description",
-		keywords: ["mcp client", "tool search"],
+		keywords: ["mcp client", "tool search", "pi built-in", "builtin"],
+		requiresProtocolVersion: PI_PACKAGES_PROTOCOL_VERSION,
 	},
 	mcpAdd: {
 		id: "mcp-add",
