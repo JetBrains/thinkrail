@@ -3,7 +3,6 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-	afterDelay,
 	descendantScan,
 	parseScan,
 	repeatedSweep,
@@ -85,7 +84,7 @@ posix("the scanner reads no startup file, even where bash sources one for SSH se
 	}
 });
 
-test("a sweep repeats while the execution runs and ends with one more after it settled", async () => {
+test("a sweep repeats while the execution runs, ends with one more after it settled, and can start again once its retries ran out", async () => {
 	let runs = 0;
 	let running = true;
 	const sweep = repeatedSweep(async () => {
@@ -106,6 +105,10 @@ test("a sweep repeats while the execution runs and ends with one more after it s
 	stuck.start(() => true);
 	expect(await stuck.finish()).toBe(false);
 	expect(bounded).toBe(4);
+
+	stuck.start(() => true);
+	expect(await stuck.finish()).toBe(false);
+	expect(bounded).toBe(8);
 
 	let unstarted = 0;
 	const last = repeatedSweep(async () => {
@@ -132,21 +135,4 @@ test("a launch delayed past the first sweeps is still swept once it exists", asy
 	expect(seen.slice(0, 3)).toEqual([false, false, false]);
 	expect(seen.at(-1)).toBe(true);
 	expect(running).toBe(false);
-});
-
-test("the timeout trigger waits out the longest accepted timeout instead of firing at once", async () => {
-	let fired = 0;
-	const cancelLongest = afterDelay(2147483.647 * 1000, 250, () => {
-		fired++;
-	});
-	const cancelled = afterDelay(5, 5, () => {
-		fired += 10;
-	});
-	cancelled();
-	afterDelay(5, 5, () => {
-		fired += 100;
-	});
-	await Bun.sleep(60);
-	cancelLongest();
-	expect(fired).toBe(100);
 });

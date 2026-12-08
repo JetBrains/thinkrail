@@ -13,9 +13,9 @@ import type {
 	BackgroundCommandsBinding,
 	BackgroundCommandsOptions,
 } from "./types";
-import { afterDelay, windowsDescendantSweep } from "./windows-descendants";
+import { windowsDescendantSweep } from "./windows-descendants";
 
-const TIMEOUT_SWEEP_DELAY_MS = 250;
+const MAX_TIMER_MS = 2 ** 31 - 1;
 const SURVIVORS = "some of its processes may still be running";
 const STOPPED_SURVIVORS = `Stopped, but ${SURVIVORS}`;
 
@@ -157,9 +157,11 @@ export function createBackgroundCommands(
 			const execute = async () => {
 				let sweep: ReturnType<typeof createSweep>;
 				let running = true;
-				let timedOut = false;
-				let cancelTimeoutSweep = () => {};
+				let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+				const expiry = new AbortController();
+				const timedOut = () => expiry.signal.aborted && !controller.signal.aborted;
 				const sweepNow = () => sweep?.start(() => running);
+				let signal = controller.signal;
 				try {
 					controller.signal.throwIfAborted();
 					const context = binding.getContext();
@@ -169,13 +171,14 @@ export function createBackgroundCommands(
 					);
 					sweep = createSweep(context.shellPath ? { shellPath: context.shellPath } : {});
 					if (sweep) {
-						controller.signal.addEventListener("abort", sweepNow, { once: true });
 						if (timeout !== undefined) {
-							cancelTimeoutSweep = afterDelay(timeout * 1000, TIMEOUT_SWEEP_DELAY_MS, () => {
-								timedOut = true;
-								sweepNow();
-							});
+							signal = AbortSignal.any([controller.signal, expiry.signal]);
+							expiryTimer = setTimeout(
+								() => expiry.abort(),
+								Math.min(timeout * 1000, MAX_TIMER_MS),
+							);
 						}
+						signal.addEventListener("abort", sweepNow, { once: true });
 					}
 					const resolvedCommand = context.commandPrefix
 						? `${context.commandPrefix}\n${command}`
@@ -183,10 +186,10 @@ export function createBackgroundCommands(
 					const { exitCode } = await operations.exec(resolvedCommand, context.cwd, {
 						env: { ...shellEnvironment(sessionId, context), ...sweep?.env },
 						onData: (data) => output.append(data),
-						signal: controller.signal,
-						...(timeout === undefined ? {} : { timeout }),
+						signal,
+						...(timeout === undefined || sweep ? {} : { timeout }),
 					});
-					if (timedOut && !controller.signal.aborted) throw new Error(`timeout:${timeout}`);
+					if (timedOut()) throw new Error("aborted");
 					snapshot = {
 						...snapshot,
 						exitCode,
@@ -204,7 +207,9 @@ export function createBackgroundCommands(
 				} catch (error) {
 					running = false;
 					const ended = sweep ? await sweep.finish() : true;
-					const failure = controller.signal.aborted ? [] : [boundedError(error)];
+					const failure = controller.signal.aborted
+						? []
+						: [timedOut() ? `timeout:${timeout}` : boundedError(error)];
 					if (!ended) failure.push(controller.signal.aborted ? STOPPED_SURVIVORS : SURVIVORS);
 					snapshot =
 						failure.length === 0
@@ -212,8 +217,8 @@ export function createBackgroundCommands(
 							: { ...snapshot, status: "error", errorMessage: failure.join("; ") };
 				}
 				running = false;
-				cancelTimeoutSweep();
-				controller.signal.removeEventListener("abort", sweepNow);
+				clearTimeout(expiryTimer);
+				signal.removeEventListener("abort", sweepNow);
 				output.finish();
 				snapshot = { ...snapshot, finishedAt: Date.now() };
 				record.pending = !disposed;

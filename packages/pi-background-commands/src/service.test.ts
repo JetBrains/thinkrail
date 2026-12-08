@@ -74,7 +74,7 @@ test("stopping a command ends a descendant that outlived its parent and keeps wr
 		await orphan.quiet();
 	} finally {
 		await service.dispose();
-		rmSync(orphan.dir, { recursive: true, force: true });
+		await removeDirectory(orphan.dir);
 	}
 }, 30_000);
 
@@ -92,9 +92,21 @@ test("a timeout ends such a descendant too and still reports the timeout", async
 		await orphan.quiet();
 	} finally {
 		await service.dispose();
-		rmSync(orphan.dir, { recursive: true, force: true });
+		await removeDirectory(orphan.dir);
 	}
 }, 30_000);
+
+async function removeDirectory(dir: string): Promise<void> {
+	for (let attempt = 0; ; attempt++) {
+		try {
+			rmSync(dir, { recursive: true, force: true });
+			return;
+		} catch (error) {
+			if (attempt === 20) throw error;
+			await Bun.sleep(250);
+		}
+	}
+}
 
 function sweptFixture(ended = true) {
 	const executor = controlledOperations();
@@ -168,21 +180,30 @@ test("cleanup that could not be verified is reported, never called stopped", asy
 	await service.dispose();
 });
 
-test("a timeout sweeps after the executor's own deadline and keeps its label; a command that ends first is never swept", async () => {
+test("with a sweep the timeout is the service's own: it aborts the executor, sweeps and keeps the timeout label", async () => {
 	const { executor, service, sweep } = sweptFixture();
 	const quick = service.start({ command: "quick", timeout: 0.05 });
+	expect(executor.call().options.timeout).toBeUndefined();
 	executor.call().resolve({ exitCode: 0 });
 	await waitFor(() => quick.snapshot.status === "completed");
+	const longest = service.start({ command: "longest", timeout: 2147483.647 });
 	const slow = service.start({ command: "slow", timeout: 0.05 });
-	await Bun.sleep(150);
-	expect(sweep.starts).toBe(0);
+	expect(executor.call(2).options.signal?.aborted).toBe(false);
 	await waitFor(() => sweep.starts === 1, 2000);
-	executor.call(1).resolve({ exitCode: 1 });
+	expect(executor.call(2).options.signal?.aborted).toBe(true);
+	expect(executor.call(1).options.signal?.aborted).toBe(false);
+	executor.call(2).reject(new Error("aborted"));
 	await waitFor(() => sweep.finishes === 1);
 	sweep.release();
 	await waitFor(() => slow.snapshot.finishedAt !== undefined);
 	expect(slow.snapshot).toMatchObject({ status: "error", errorMessage: "timeout:0.05" });
-	expect(sweep.finishes).toBe(1);
+	expect(quick.snapshot.status).toBe("completed");
+	longest.stop();
+	expect(sweep.starts).toBe(2);
+	executor.call(1).reject(new Error("aborted"));
+	await waitFor(() => sweep.finishes === 2);
+	sweep.release();
+	await waitFor(() => longest.snapshot.status === "stopped");
 	await service.dispose();
 });
 

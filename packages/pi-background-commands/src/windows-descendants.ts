@@ -11,7 +11,6 @@ const BUDGET_MS = 5000;
 const SCAN_MS = 1500;
 const SHORTEST_SCAN_MS = 250;
 const KILL_MS = 1000;
-const MAX_TIMER_MS = 2 ** 31 - 1;
 const RETRY_DELAYS_MS: readonly number[] = [
 	...Array<number>(4).fill(500),
 	...Array<number>(28).fill(2000),
@@ -76,7 +75,9 @@ export function repeatedSweep(
 					if (!running()) return;
 					await run();
 				}
-			})();
+			})().finally(() => {
+				loop = undefined;
+			});
 		},
 		async finish() {
 			await loop;
@@ -87,16 +88,6 @@ export function repeatedSweep(
 
 export function scannerArgs(shellArgs: readonly string[]): string[] {
 	return ["--norc", ...shellArgs];
-}
-
-export function afterDelay(delayMs: number, extraMs: number, run: () => void): () => void {
-	let timer = setTimeout(
-		() => {
-			timer = setTimeout(run, extraMs);
-		},
-		Math.min(delayMs, MAX_TIMER_MS),
-	);
-	return () => clearTimeout(timer);
 }
 
 function collect(

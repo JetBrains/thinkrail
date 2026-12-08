@@ -70,17 +70,18 @@ command transport on Windows (its marker for such a bash), the default local exe
 the launch with a `PI_BACKGROUND_COMMAND_TAG=<random>` environment entry, which descendants inherit,
 and sweeps for it:
 
-- **When.** At the stop request itself and a quarter of a second after the command's own timeout
-  (two chained timers, since the longest accepted timeout is already the largest timer), not after
-  pi's executor settles: pi keeps reading while a survivor writes to the inherited output pipes, so a
-  noisy survivor would hold settlement, and a sweep that waited for it, forever. That first sweep can
-  precede the launch, because pi checks the working directory before it spawns and only then arms its
-  own timeout, and the package cannot see pi's launch. So the sweep repeats while the execution has
-  not settled: every half second four times, then every two seconds, for about a minute in all. One
-  last sweep runs once the execution has settled, and settlement waits for it. A failed execution gets
-  that last sweep alone. If the timeout sweep itself ends the shell before pi's timer does, the command
-  still reports `timeout:<seconds>`. A command that exits on its own is not swept: what it left running
-  is its own business, as before.
+- **When.** At the stop request itself and when the command's timeout expires, not after pi's
+  executor settles: pi keeps reading while a survivor writes to the inherited output pipes, so a noisy
+  survivor would hold settlement, and a sweep that waited for it, forever. To sweep exactly when the
+  timeout expires, the package keeps that clock itself on this path: it does not hand the timeout to
+  pi, whose own clock starts only after its working-directory check and spawn, which the package
+  cannot observe. It aborts the executor when the time is up and reports `timeout:<seconds>`, pi's
+  wording, so the timeout runs from the hand-off to the executor and a command is called timed out
+  only when the package ended it. A sweep can still precede the launch (a stop during that check), so
+  it repeats while the execution has not settled: every half second four times, then every two
+  seconds, for about a minute in all; a later stop starts a fresh round. One last sweep runs once the
+  execution has settled, and settlement waits for it. A failed execution gets that last sweep alone. A
+  command that exits on its own is not swept: what it left running is its own business, as before.
 - **How.** The same shell, started with `--norc`, lists the Windows pids of the MSYS processes whose
   `/proc/<pid>/environ` holds the tag, using shell builtins only and pi's own `env` transport for the
   script, so neither PATH nor Windows argument quoting matters. The scanner takes no startup file,
@@ -122,7 +123,8 @@ Command states are `running`, `stopping`, `completed`, `error`, and `stopped`. O
 settlement establishes a terminal state: exit zero is completed, a nonzero exit or unsignalled null
 exit is error, and a requested cancellation is stopped after settlement. A stop request alone is
 not proof the process exited. Error text is bounded to 4 KiB, and failed launch remains inspectable.
-Timeouts are executor errors (natural failure notifications), not user-stop requests.
+Timeouts are executor errors (natural failure notifications), not user-stop requests; where the
+Windows descendant sweep applies the package raises the same error itself (see above).
 
 A session admits at most eight active commands and retains its newest twenty terminal records;
 excess starts fail explicitly rather than queue. Active/stopping work is never evicted. Display
