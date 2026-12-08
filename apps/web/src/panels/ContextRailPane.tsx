@@ -1,11 +1,19 @@
-import { RiArrowDownSLine, RiArrowRightSLine, RiRefreshLine } from "@remixicon/react";
+import {
+	RiArrowDownSLine,
+	RiArrowRightSLine,
+	RiCollapseDiagonalLine,
+	RiRefreshLine,
+} from "@remixicon/react";
 import type { ContextBreakdown, ContextBreakdownItem } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import { LoadingRegion } from "@thinkrail/ui/skeleton";
 import { cn } from "@thinkrail/ui/utils";
 import { type ReactNode, useState } from "react";
+import { compactChat } from "../chat/compaction";
 import { formatTokens } from "../chat/SessionStatsBar";
+import type { ChatAction } from "../lib";
+import { selectChatPersisted, selectCompactionBlocker, useAppStore } from "../store";
 import {
 	barSegments,
 	CELL_LOOK,
@@ -17,18 +25,7 @@ import {
 } from "./contextPaneModel";
 import { useContextBreakdown } from "./useContextBreakdown";
 
-const TOOL_RESULT_ITEMS_SHOWN = 10;
-
-function Notice({ testId, children }: { testId: string; children: ReactNode }) {
-	return (
-		<div
-			data-testid={testId}
-			className="flex h-full items-center justify-center p-16 text-center text-text-subtle tr-text-ui"
-		>
-			{children}
-		</div>
-	);
-}
+const NO_ACTIONS: readonly ChatAction[] = [];
 
 function ContextBar({ breakdown }: { breakdown: ContextBreakdown }) {
 	const t = useT();
@@ -80,15 +77,18 @@ function ContextBar({ breakdown }: { breakdown: ContextBreakdown }) {
 
 function Waffle({ breakdown }: { breakdown: ContextBreakdown }) {
 	const t = useT();
-	const { whole } = contextParts(breakdown);
 	const cells = waffleSquares(breakdown);
 	return (
 		<div
 			data-testid="context-waffle"
 			role="img"
-			aria-label={t("panels.context.waffleLabel", {
-				share: formatShare(breakdown.usedTokens, whole),
-			})}
+			aria-label={
+				breakdown.contextWindow !== null
+					? t("panels.context.waffleLabel", {
+							share: formatShare(breakdown.usedTokens, breakdown.contextWindow),
+						})
+					: t("panels.context.waffleLabelNoWindow")
+			}
 			className="grid grid-cols-20 gap-2"
 		>
 			{cells.map(({ cell, key }) => (
@@ -271,7 +271,7 @@ export function ContextBreakdownView({
 								count={category.count}
 								items={category.items}
 								more={
-									category.id === "toolResults" && category.count > TOOL_RESULT_ITEMS_SHOWN
+									category.id === "toolResults" && category.count > category.items.length
 										? t("panels.context.heaviest", {
 												shown: category.items.length,
 												count: category.count,
@@ -294,13 +294,76 @@ export function ContextBreakdownView({
 	);
 }
 
-export default function ContextRailPane({ sessionId }: { workspaceId: string; sessionId: string }) {
+function ContextActions({
+	workspaceId,
+	sessionId,
+	chatActions,
+}: {
+	workspaceId: string;
+	sessionId: string;
+	chatActions: readonly ChatAction[];
+}) {
+	const t = useT();
+	const blocker = useAppStore((state) => selectCompactionBlocker(state, sessionId));
+	const persisted = useAppStore((state) => selectChatPersisted(state, workspaceId, sessionId));
+	const disabled = blocker !== null || !persisted;
+	return (
+		<div data-testid="context-actions" className="flex flex-wrap items-center gap-8">
+			<Button
+				variant="outline"
+				size="m"
+				iconLeft={RiCollapseDiagonalLine}
+				data-testid="context-compact"
+				data-blocker={blocker ?? undefined}
+				loading={blocker === "compacting"}
+				disabled={disabled}
+				tooltip={
+					blocker === "working" ? t("panels.context.compactBusy") : t("panels.context.compactHint")
+				}
+				wrapTrigger={disabled}
+				onClick={() => compactChat(sessionId)}
+			>
+				{blocker === "compacting" ? t("panels.context.compacting") : t("panels.context.compact")}
+			</Button>
+			{persisted
+				? chatActions.map((action) => (
+						<Button
+							key={action.id}
+							variant="ghost"
+							size="m"
+							iconLeft={action.icon}
+							data-testid="context-chat-action"
+							data-action={action.id}
+							onClick={() => action.run({ workspaceId, sessionId })}
+						>
+							{action.label}
+						</Button>
+					))
+				: null}
+		</div>
+	);
+}
+
+export default function ContextRailPane({
+	workspaceId,
+	sessionId,
+	chatActions = NO_ACTIONS,
+}: {
+	workspaceId: string;
+	sessionId: string;
+	chatActions?: readonly ChatAction[];
+}) {
 	const t = useT();
 	const state = useContextBreakdown(sessionId);
 	switch (state.kind) {
 		case "unsupported":
 			return (
-				<Notice testId="context-rail-unsupported">{t("panels.context.needsNewerHost")}</Notice>
+				<div
+					data-testid="context-rail-unsupported"
+					className="flex h-full items-center justify-center p-16 text-center text-text-subtle tr-text-ui"
+				>
+					{t("panels.context.needsNewerHost")}
+				</div>
 			);
 		case "loading":
 			return <LoadingRegion rows={6} className="p-16" testId="context-rail-loading" />;
@@ -318,6 +381,17 @@ export default function ContextRailPane({ sessionId }: { workspaceId: string; se
 				</div>
 			);
 		case "ready":
-			return <ContextBreakdownView breakdown={state.breakdown} />;
+			return (
+				<ContextBreakdownView
+					breakdown={state.breakdown}
+					footer={
+						<ContextActions
+							workspaceId={workspaceId}
+							sessionId={sessionId}
+							chatActions={chatActions}
+						/>
+					}
+				/>
+			);
 	}
 }

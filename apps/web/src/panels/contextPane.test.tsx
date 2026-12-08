@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ContextBreakdown, ContextCategoryId } from "@thinkrail/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
+import { SessionStatsBar } from "../chat/SessionStatsBar";
 import { ContextBreakdownView } from "./ContextRailPane";
 import { formatShare, WAFFLE_CELLS, waffleCells } from "./contextPaneModel";
 
@@ -149,5 +150,27 @@ describe("ContextBreakdownView", () => {
 		expect(markup).toMatch(/data-cell="tools"[^>]*><button type="button" aria-expanded="false"/);
 		expect(markup).toMatch(/data-cell="system"[^>]*><div/);
 		expect(markup).toContain('data-cell="summary"');
+	});
+});
+
+describe("the chat header's context figure", () => {
+	const stats = {
+		sessionId: "s1",
+		totalMessages: 2,
+		tokens: { input: 1_000, output: 200, cacheRead: 0, cacheWrite: 0, total: 1_200 },
+		cost: 0.01,
+		contextUsage: { tokens: 62_000, contextWindow: 200_000, percent: 31 },
+	};
+
+	test("opens the Context tool when the chat offers it", () => {
+		const markup = renderToStaticMarkup(<SessionStatsBar stats={stats} onOpenContext={() => {}} />);
+		expect(markup).toMatch(/<button type="button" data-testid="session-stats-context"/);
+		expect(markup).toContain("31.0%/200k");
+	});
+
+	test("stays plain text without it", () => {
+		const markup = renderToStaticMarkup(<SessionStatsBar stats={stats} />);
+		expect(markup).not.toContain("session-stats-context");
+		expect(markup).toContain("31.0%/200k");
 	});
 });

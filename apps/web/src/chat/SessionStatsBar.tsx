@@ -47,7 +47,13 @@ export function contextPart(usage: ContextUsage): { bar: string; text: string } 
 	};
 }
 
-export function SessionStatsBar({ stats }: { stats: SessionStats | null }) {
+export function SessionStatsBar({
+	stats,
+	onOpenContext,
+}: {
+	stats: SessionStats | null;
+	onOpenContext?: (() => void) | undefined;
+}) {
 	const t = useT();
 	if (!stats) return null;
 	const parts = usageParts(stats);
@@ -67,15 +73,29 @@ export function SessionStatsBar({ stats }: { stats: SessionStats | null }) {
 				</span>
 			))}
 			{context ? (
-				<span
-					className="flex items-center gap-4 whitespace-nowrap"
-					title={t("chat.stats.contextUsed")}
-				>
+				<span className="flex items-center gap-4 whitespace-nowrap">
 					{parts.length > 0 ? <span aria-hidden="true">·</span> : null}
-					<span aria-hidden="true" className="text-primary">
-						{context.bar}
-					</span>
-					{context.text}
+					{onOpenContext ? (
+						<button
+							type="button"
+							data-testid="session-stats-context"
+							title={t("chat.stats.openContext")}
+							onClick={onOpenContext}
+							className="flex items-center gap-4 rounded-sm hover:text-text-default focus-visible:focus-ring"
+						>
+							<span aria-hidden="true" className="text-primary">
+								{context.bar}
+							</span>
+							{context.text}
+						</button>
+					) : (
+						<span className="flex items-center gap-4" title={t("chat.stats.contextUsed")}>
+							<span aria-hidden="true" className="text-primary">
+								{context.bar}
+							</span>
+							{context.text}
+						</span>
+					)}
 				</span>
 			) : null}
 		</div>

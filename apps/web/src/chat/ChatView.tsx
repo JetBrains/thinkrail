@@ -45,7 +45,6 @@ import {
 	selectCanRenameChat,
 	selectCatalogModel,
 	selectChatPersisted,
-	selectCompactionTurnIds,
 	selectComposerFocusRequested,
 	selectPickerModels,
 	selectQuestionMayClaimFocus,
@@ -80,6 +79,7 @@ import {
 	type MentionCandidate,
 	type SubmitBehavior,
 } from "./Composer";
+import { compactChat } from "./compaction";
 import { deriveComposerSuggestions } from "./composerSuggestions";
 import { DEFAULT_DOCK_FOLD, type DockFold, dockCollapsed, withDockCollapsed } from "./dockFold";
 import { ExtraUsageNotice } from "./ExtraUsageNotice";
@@ -673,21 +673,10 @@ export default function ChatView({
 		restoreQueueContentToDraft(content);
 	};
 
-	const performCompact = (instructions?: string) => {
-		const observedTurnIds = selectCompactionTurnIds(useAppStore.getState(), sessionId);
-		void drainQueueToDraft()
-			.then(() =>
-				getTransport().request("session.compact", {
-					sessionId,
-					...(instructions ? { instructions } : {}),
-				}),
-			)
-			.catch((err) =>
-				useAppStore
-					.getState()
-					.appendCompactionFailureUnlessObserved(sessionId, observedTurnIds, errorText(err)),
-			);
-	};
+	const openContext = () => useAppStore.getState().requestToolView(workspaceId, "context");
+
+	const performCompact = (instructions?: string) =>
+		compactChat(sessionId, { instructions, prepare: drainQueueToDraft });
 
 	const performRename = (title: string) => {
 		void getTransport()
@@ -1009,6 +998,7 @@ export default function ChatView({
 					stats={stats}
 					statusEntries={Object.entries(extUiStatus)}
 					links={headerLinks}
+					onOpenContext={openContext}
 					skillsStale={skillsStale}
 					{...(projectId ? { onOpenSkills: () => setSkillsOpen(true) } : {})}
 				/>

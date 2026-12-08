@@ -851,7 +851,11 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 			),
 			context: railPlanSessionId ? (
 				<Suspense fallback={null}>
-					<ContextRailPane workspaceId={workspaceId} sessionId={railPlanSessionId} />
+					<ContextRailPane
+						workspaceId={workspaceId}
+						sessionId={railPlanSessionId}
+						chatActions={chatActions}
+					/>
 				</Suspense>
 			) : (
 				<div

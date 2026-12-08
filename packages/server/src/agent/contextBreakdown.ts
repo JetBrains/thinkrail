@@ -201,14 +201,9 @@ function tallyBaseline(
 	cwd: string,
 ): void {
 	tallyToolDeclarations(tallies.tools, baseline.tools);
-	let carved = 0;
-	for (const skill of baseline.skills) {
-		const chars = formatSkillsForPrompt([skill]).length;
-		if (chars === 0) continue;
-		carved += chars;
-		add(tallies.skills, tokensOf(chars), skill.name);
-		tallies.skills.count += 1;
-	}
+	const skills = formatSkillsForPrompt([...baseline.skills]);
+	tallySkillsSection(tallies.skills, skills);
+	let carved = skills.length;
 	for (const file of baseline.contextFiles) {
 		const chars = file.path.length + file.content.length;
 		carved += chars;

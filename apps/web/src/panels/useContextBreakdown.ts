@@ -17,7 +17,6 @@ interface Reading {
 	failed: boolean;
 }
 
-/** The host's breakdown of a chat's context, re-read whenever the chat's usage figures may have changed. */
 export function useContextBreakdown(sessionId: string): ContextBreakdownState {
 	const supported = useAppStore(
 		(state) => (state.protocolVersion ?? 0) >= CONTEXT_BREAKDOWN_PROTOCOL_VERSION,

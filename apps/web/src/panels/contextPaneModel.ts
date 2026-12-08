@@ -53,7 +53,6 @@ export interface ContextPart {
 	tokens: number;
 }
 
-/** The window's parts in drawing order; the whole is the window, or the context when it is larger or unknown. */
 export function contextParts(breakdown: ContextBreakdown): { parts: ContextPart[]; whole: number } {
 	const parts: ContextPart[] = breakdown.categories.map((category) => ({
 		cell: category.id,
@@ -67,7 +66,6 @@ export function contextParts(breakdown: ContextBreakdown): { parts: ContextPart[
 	return { parts, whole };
 }
 
-/** One cell per percent of the whole, allotted by largest remainder so the cells always number 100. */
 export function waffleCells(breakdown: ContextBreakdown): ContextCell[] {
 	const { parts, whole } = contextParts(breakdown);
 	const exact = parts.map((part) => (part.tokens / Math.max(1, whole)) * WAFFLE_CELLS);
@@ -98,7 +96,6 @@ export interface BarSegment {
 	width: number;
 }
 
-/** The bar's segments as percents of the whole, laid end to end. */
 export function barSegments(breakdown: ContextBreakdown): BarSegment[] {
 	const { parts, whole } = contextParts(breakdown);
 	const base = Math.max(1, whole);
@@ -113,7 +110,6 @@ export function barSegments(breakdown: ContextBreakdown): BarSegment[] {
 	return segments;
 }
 
-/** Where the auto-compact threshold falls on the bar, as a percent of the whole. */
 export function thresholdPosition(breakdown: ContextBreakdown): number | null {
 	const threshold = breakdown.autoCompact?.thresholdTokens ?? null;
 	if (threshold === null || breakdown.contextWindow === null) return null;
