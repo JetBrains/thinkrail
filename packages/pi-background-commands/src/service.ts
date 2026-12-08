@@ -13,7 +13,7 @@ import type {
 	BackgroundCommandsBinding,
 	BackgroundCommandsOptions,
 } from "./types";
-import { type DescendantSweep, windowsDescendantSweep } from "./windows-descendants";
+import { afterDelay, type DescendantSweep, windowsDescendantSweep } from "./windows-descendants";
 
 const TIMEOUT_SWEEP_DELAY_MS = 250;
 
@@ -151,12 +151,10 @@ export function createBackgroundCommands(
 			changed();
 			const execute = async () => {
 				let sweep: DescendantSweep | undefined;
-				let sweeping: Promise<void> | undefined;
-				let sweepTimer: ReturnType<typeof setTimeout> | undefined;
-				const startSweep = () => {
-					sweeping ??= sweep?.run();
-					return sweeping;
-				};
+				let running = true;
+				let timedOut = false;
+				let cancelTimeoutSweep = () => {};
+				const sweepNow = () => sweep?.start(() => running);
 				try {
 					controller.signal.throwIfAborted();
 					const context = binding.getContext();
@@ -166,9 +164,12 @@ export function createBackgroundCommands(
 					);
 					sweep = options.createOperations ? undefined : windowsDescendantSweep(context.shellPath);
 					if (sweep) {
-						controller.signal.addEventListener("abort", startSweep, { once: true });
+						controller.signal.addEventListener("abort", sweepNow, { once: true });
 						if (timeout !== undefined) {
-							sweepTimer = setTimeout(startSweep, timeout * 1000 + TIMEOUT_SWEEP_DELAY_MS);
+							cancelTimeoutSweep = afterDelay(timeout * 1000, TIMEOUT_SWEEP_DELAY_MS, () => {
+								timedOut = true;
+								sweepNow();
+							});
 						}
 					}
 					const resolvedCommand = context.commandPrefix
@@ -180,6 +181,7 @@ export function createBackgroundCommands(
 						signal: controller.signal,
 						...(timeout === undefined ? {} : { timeout }),
 					});
+					if (timedOut && !controller.signal.aborted) throw new Error(`timeout:${timeout}`);
 					snapshot = {
 						...snapshot,
 						exitCode,
@@ -195,13 +197,15 @@ export function createBackgroundCommands(
 						};
 					}
 				} catch (error) {
-					if (sweep) await startSweep();
+					running = false;
+					if (sweep) await sweep.finish();
 					snapshot = controller.signal.aborted
 						? { ...snapshot, status: "stopped" }
 						: { ...snapshot, status: "error", errorMessage: boundedError(error) };
 				}
-				clearTimeout(sweepTimer);
-				controller.signal.removeEventListener("abort", startSweep);
+				running = false;
+				cancelTimeoutSweep();
+				controller.signal.removeEventListener("abort", sweepNow);
 				output.finish();
 				snapshot = { ...snapshot, finishedAt: Date.now() };
 				record.pending = !disposed;

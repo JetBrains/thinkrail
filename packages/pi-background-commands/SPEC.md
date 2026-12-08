@@ -68,20 +68,27 @@ command transport on Windows (its marker for such a bash), the default local exe
 the launch with a `PI_BACKGROUND_COMMAND_TAG=<random>` environment entry, which descendants inherit,
 and sweeps for it:
 
-- **When.** At the stop request itself, a quarter of a second after the command's own timeout, and
-  after an execution that failed. Not after pi's executor settles: pi keeps reading while a survivor
-  writes to the inherited output pipes, so a noisy survivor would hold settlement, and the sweep with
-  it, forever. One sweep per command; settlement waits for it, so `stopped` is not reported while
-  tagged processes are still being ended. A command that exits on its own is not swept: what it left
-  running is its own business, as before.
+- **When.** At the stop request itself and a quarter of a second after the command's own timeout
+  (two chained timers, since the longest accepted timeout is already the largest timer), not after
+  pi's executor settles: pi keeps reading while a survivor writes to the inherited output pipes, so a
+  noisy survivor would hold settlement, and a sweep that waited for it, forever. Because that first
+  sweep can precede the launch (pi checks the working directory before it spawns), it repeats every
+  half second while the execution has not settled, four more times at most, and one last sweep runs
+  once it has; settlement waits for that one, so `stopped` is not reported while tagged processes are
+  still being ended. A failed execution gets the last sweep alone. If the timeout sweep itself ends the
+  shell before pi's timer does, the command still reports `timeout:<seconds>`. A command that exits on
+  its own is not swept: what it left running is its own business, as before.
 - **How.** The same shell lists the Windows pids of the MSYS processes whose `/proc/<pid>/environ`
   holds the tag, using shell builtins only and pi's own `env` transport for the script, so neither
-  PATH nor Windows argument quoting matters. The scanner runs without `BASH_ENV` / `ENV`, and only its
-  own prefixed records count as pids, so startup output can never name a process to kill; a final
-  record says the scan finished. `taskkill /F /T` then ends each listed process with its live children.
-- **Bounds.** A pass that finds nothing and finished ends the sweep; otherwise it repeats, three passes
-  and four seconds at most. A scan gets at most a second and a half and always leaves a second to end
-  what it found, so a scan cut short still kills what it had listed and is never read as "nothing left".
+  PATH nor Windows argument quoting matters. The scanner takes no startup file, shell option or
+  exported function from its environment (`BASH_ENV`, `ENV`, `SHELLOPTS`, `BASHOPTS`, `BASH_FUNC_*`),
+  and only its own prefixed, newline-terminated records count as pids, so neither startup output, a
+  replaced builtin nor a record cut off mid-number can name a process to kill; a final record says the
+  scan finished. `taskkill /F /T` then ends each listed process with its live children.
+- **Bounds.** Within one sweep, a pass that finds nothing and finished ends it; otherwise it repeats,
+  three passes and four seconds at most. A scan gets at most a second and a half and always leaves a
+  second to end what it found, so a scan cut short still kills what it had listed and is never read as
+  "nothing left".
 
 Other platforms, WSL's bash (`stdin` transport), other shells and an injected `createOperations` are
 untouched. A native Windows process whose every MSYS ancestor is gone is not reachable this way and

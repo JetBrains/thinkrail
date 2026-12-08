@@ -85,7 +85,8 @@ test("a timeout ends such a descendant too and still reports the timeout", async
 		getContext: () => ({ cwd: orphan.dir }),
 	});
 	try {
-		const command = service.start({ command: orphan.command, timeout: 1 });
+		const command = service.start({ command: orphan.command, timeout: 3 });
+		await waitFor(() => orphan.beats() > 0, 2500);
 		await waitFor(() => command.snapshot.status === "error", 10_000);
 		expect(command.snapshot.errorMessage).toContain("timeout");
 		await orphan.quiet();

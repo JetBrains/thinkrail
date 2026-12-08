@@ -11,7 +11,10 @@ const PASSES = 3;
 const BUDGET_MS = 4000;
 const SCAN_MS = 1500;
 const KILL_MS = 1000;
-const STARTUP_HOOKS = new Set(["BASH_ENV", "ENV"]);
+const MAX_TIMER_MS = 2 ** 31 - 1;
+const RETRIES = 4;
+const RETRY_MS = 500;
+const SHELL_INPUT = /^(BASH_ENV|ENV|SHELLOPTS|BASHOPTS|(__)?BASH_FUNC.*)$/i;
 
 export function descendantScan(root = "/proc"): string {
 	return `for p in ${root}/[0-9]*; do
@@ -30,15 +33,13 @@ export function scanEnvironment(
 	tagValue: string,
 ): Record<string, string | undefined> {
 	return {
-		...Object.fromEntries(
-			Object.entries(env).filter(([key]) => !STARTUP_HOOKS.has(key.toUpperCase())),
-		),
+		...Object.fromEntries(Object.entries(env).filter(([key]) => !SHELL_INPUT.test(key))),
 		[WANTED]: `${TAG}=${tagValue}`,
 	};
 }
 
 export function parseScan(output: string): { pids: string[]; complete: boolean } {
-	const lines = output.split(/\r?\n/);
+	const lines = output.split(/\r?\n/).slice(0, -1);
 	return {
 		pids: lines.flatMap((line) =>
 			line.startsWith(RECORD) && /^\d+$/.test(line.slice(RECORD.length))
@@ -49,9 +50,48 @@ export function parseScan(output: string): { pids: string[]; complete: boolean }
 	};
 }
 
-export interface DescendantSweep {
+export interface RepeatedSweep {
+	start(running: () => boolean): void;
+	finish(): Promise<void>;
+}
+
+export interface DescendantSweep extends RepeatedSweep {
 	env: Record<string, string>;
-	run(): Promise<void>;
+}
+
+export function repeatedSweep(
+	run: () => Promise<void>,
+	retryMs = RETRY_MS,
+	retries = RETRIES,
+): RepeatedSweep {
+	let loop: Promise<void> | undefined;
+	return {
+		start(running) {
+			loop ??= (async () => {
+				for (let attempt = 0; attempt <= retries && running(); attempt++) {
+					if (attempt > 0) {
+						await new Promise((resolve) => setTimeout(resolve, retryMs));
+						if (!running()) return;
+					}
+					await run();
+				}
+			})();
+		},
+		async finish() {
+			await loop;
+			await run();
+		},
+	};
+}
+
+export function afterDelay(delayMs: number, extraMs: number, run: () => void): () => void {
+	let timer = setTimeout(
+		() => {
+			timer = setTimeout(run, extraMs);
+		},
+		Math.min(delayMs, MAX_TIMER_MS),
+	);
+	return () => clearTimeout(timer);
 }
 
 function collect(
@@ -100,29 +140,27 @@ export function windowsDescendantSweep(shellPath: string | undefined): Descendan
 	if (shell.commandTransport !== "env") return undefined;
 	const value = randomUUID();
 	const taskkill = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe");
-	return {
-		env: { [TAG]: value },
-		async run() {
-			const deadline = Date.now() + BUDGET_MS;
-			const scanEnv = {
-				...scanEnvironment(process.env, value),
-				[SHELL_COMMAND_ENV_VAR]: descendantScan(),
-			};
-			for (let pass = 0; pass < PASSES; pass++) {
-				const scanMs = Math.min(SCAN_MS, deadline - Date.now() - KILL_MS);
-				if (scanMs <= 0) return;
-				const scan = parseScan(await collect(shell.shell, shell.args, scanEnv, scanMs));
-				if (scan.pids.length === 0) {
-					if (scan.complete) return;
-					continue;
-				}
-				await collect(
-					taskkill,
-					["/F", "/T", ...scan.pids.flatMap((pid) => ["/PID", pid])],
-					process.env,
-					KILL_MS,
-				);
+	const run = async () => {
+		const deadline = Date.now() + BUDGET_MS;
+		const scanEnv = {
+			...scanEnvironment(process.env, value),
+			[SHELL_COMMAND_ENV_VAR]: descendantScan(),
+		};
+		for (let pass = 0; pass < PASSES; pass++) {
+			const scanMs = Math.min(SCAN_MS, deadline - Date.now() - KILL_MS);
+			if (scanMs <= 0) return;
+			const scan = parseScan(await collect(shell.shell, shell.args, scanEnv, scanMs));
+			if (scan.pids.length === 0) {
+				if (scan.complete) return;
+				continue;
 			}
-		},
+			await collect(
+				taskkill,
+				["/F", "/T", ...scan.pids.flatMap((pid) => ["/PID", pid])],
+				process.env,
+				KILL_MS,
+			);
+		}
 	};
+	return { env: { [TAG]: value }, ...repeatedSweep(run) };
 }
