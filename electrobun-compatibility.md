@@ -36,10 +36,14 @@ double-click, explicit navigation rules, preload link-click routing, desktop `ex
   action cluster (nothing happens).
 - *Link-click routing on Windows and Linux.* The `desktop-windows` and `desktop-shard` smoke jobs run the
   `_blank` probe.
-- *macOS banners while active.* `showWhenFocused: false` is type-checked against the SDK and its native
-  handler presents nothing without the flag, but no banner was observed. On a packaged macOS build, let a
-  session finish in the background: ThinkRail frontmost with its window minimized shows no banner, another
-  app frontmost shows one.
+- *macOS banners while active.* **Not verified on a packaged build.** In source, only an explicit
+  `showWhenFocused: false` suppresses foreground presentation: the SDK turns an omitted option into `true`
+  (`api/sdks/main/core/notificationOptions.ts`, `options.showWhenFocused ?? true`), and the native handler
+  presents a banner whenever the stored flag is true
+  ([`willPresentNotification`](https://github.com/blackboardsh/electrobun/blob/3a618ef823e6d7755326b8783ca5b9e14b94a209/package/src/native/macos/notifications.h#L152-L162)). Dropping the
+  explicit `false` therefore brings active-app banners back. The option is type-checked against the SDK's
+  `NotificationOptions`. To verify, on a packaged macOS build let a session finish in the background:
+  ThinkRail frontmost with its window minimized shows no banner, another app frontmost shows one.
 
 **Changed:** *preload new-window routing* is narrowed to `window.open` (below).
 

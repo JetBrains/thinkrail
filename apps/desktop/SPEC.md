@@ -244,7 +244,8 @@ not subscribe, so the native notification carries no click action on any platfor
 
 **Focus is checked twice on macOS, at two moments.** The web decides at dispatch: it sends nothing while the
 window holds OS focus. macOS decides again at presentation: `nativeNotification.ts` passes
-`showWhenFocused: false`, so the OS drops a banner that arrives while ThinkRail is the active app. The second
+an explicit `showWhenFocused: false`, which tells macOS to drop a banner that arrives while ThinkRail is the
+active app (omitting the option means `true`). The second
 check covers a user who clicks back into the window between dispatch and presentation, and it also means an
 active app with an unfocused window (minimized, say) shows no banner. That is what Electrobun 2.0.5 did
 without being asked; 2.0.8 made presenting while active its default (`showWhenFocused: true`), and keeping
@@ -253,7 +254,8 @@ the old behaviour was an explicit product decision on the 2.0.8 upgrade. Two thi
 typecheck fails if a release renames or drops the option; `nativeNotification.test.ts` pins the value the
 launcher sends. Neither shows what macOS does with it, so every Electrobun bump repeats one check on a
 packaged macOS build: with a session finishing in the background, ThinkRail frontmost with its window
-minimized shows no banner, and another app frontmost shows one.
+minimized shows no banner, and another app frontmost shows one. That check was not run on the 2.0.8
+upgrade; the behaviour there rests on the source ([[electrobun-compatibility]]).
 
 Each chord has exactly one owner: a native menu accelerator (forwarded as a `NativeCommand`) or web
 keydown, never both, because the webview still receives keydown for accelerator chords. Native owns chords
