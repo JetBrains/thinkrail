@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
@@ -52,7 +52,7 @@ function tokensOf(breakdown: ContextBreakdown, id: ContextCategoryId): number {
 	return breakdown.categories.find((category) => category.id === id)?.tokens ?? -1;
 }
 
-test("session.getContextBreakdown reads a live session before and after its first response", async () => {
+async function startSession(): Promise<string> {
 	const model = {
 		id: "context-breakdown",
 		name: "Context breakdown",
@@ -99,6 +99,19 @@ test("session.getContextBreakdown reads a live session before and after its firs
 		workspaceId: "workspace",
 		model: toWireModel(provider.getModel()),
 	});
+	return sessionId;
+}
+
+function breakdownOf(sessionId: string): Promise<ContextBreakdown> {
+	return handleRequest(
+		"session.getContextBreakdown",
+		{ sessionId },
+		{ clientKey: "client" },
+	) as Promise<ContextBreakdown>;
+}
+
+test("session.getContextBreakdown reads a live session before and after its first response", async () => {
+	const sessionId = await startSession();
 	const context = { clientKey: "client" };
 
 	const before = (await handleRequest(
@@ -136,4 +149,29 @@ test("session.getContextBreakdown reads a live session before and after its firs
 	const tools = after.categories.find((category) => category.id === "tools");
 	expect(tools?.items.map((item) => item.label)).toContain("read");
 	expect(after.freeTokens).not.toBeNull();
+});
+
+test("a new chat's baseline lists the skills its first request carries once the listing exceeds its budget", async () => {
+	for (let index = 0; index < 150; index++) {
+		const folder = join(directory, "pi", "skills", `skill-${index}`);
+		mkdirSync(folder, { recursive: true });
+		writeFileSync(
+			join(folder, "SKILL.md"),
+			`---\nname: skill-${index}\ndescription: ${"Use when a task needs this particular capability. ".repeat(4)}\n---\n\nBody.\n`,
+		);
+	}
+	const sessionId = await startSession();
+	const skillsOf = (breakdown: ContextBreakdown) =>
+		breakdown.categories.find((category) => category.id === "skills");
+
+	const before = skillsOf(await breakdownOf(sessionId));
+	await handleRequest("session.prompt", { sessionId, text: "Hello" }, { clientKey: "client" });
+	const after = skillsOf(await breakdownOf(sessionId));
+
+	expect(after?.count ?? 0).toBeGreaterThan(0);
+	expect(after?.count ?? 0).toBeLessThan(150);
+	expect(before?.count).toBe(after?.count);
+	expect(before?.items.map((item) => item.label).sort()).toEqual(
+		after?.items.map((item) => item.label).sort(),
+	);
 });

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Skill } from "@earendil-works/pi-coding-agent";
+import { formatSkillsForPrompt, type Skill } from "@earendil-works/pi-coding-agent";
 import type { AgentMessage, ContextBreakdown, ContextCategoryId } from "@thinkrail/contracts";
 import { buildContextBreakdown, type ContextBreakdownInput } from "./contextBreakdown";
 import { SKILL_CARRYOVER_CUSTOM_TYPE } from "./skillCarryover";
@@ -281,7 +281,8 @@ describe("buildContextBreakdown", () => {
 				baseline: () => ({
 					systemPrompt: "p".repeat(4000),
 					tools: [{ name: "read", description: "Read", parameters: { type: "object" } }],
-					skills: [skill],
+					skillsListing: formatSkillsForPrompt([skill]),
+					skillsSection: formatSkillsForPrompt([skill]),
 					contextFiles: [{ path: "/elsewhere/AGENTS.md", content: "c".repeat(400) }],
 				}),
 			}),
@@ -298,5 +299,36 @@ describe("buildContextBreakdown", () => {
 		expect(category(breakdown, "system").tokens).toBeGreaterThan(0);
 		expect(category(breakdown, "system").tokens).toBeLessThan(1000);
 		expect(breakdown.usedTokens).toBe(sum(breakdown));
+	});
+
+	test("counts the skills section the first request will carry, carving pi's full listing out of the prompt", () => {
+		const skills = ["kept", "dropped-a", "dropped-b"].map(
+			(name) =>
+				({
+					name,
+					description: "d".repeat(2000),
+					filePath: `/s/${name}/SKILL.md`,
+				}) as Skill,
+		);
+		const listing = formatSkillsForPrompt(skills);
+		const section = `${formatSkillsForPrompt(skills.slice(0, 1)).trim()}\nOnly 1 of 3 skills are listed here.`;
+		const breakdown = buildContextBreakdown(
+			input({
+				messages: [],
+				usage: { tokens: null, contextWindow: 100_000, percent: null },
+				baseline: () => ({
+					systemPrompt: `preamble${listing}`,
+					tools: [],
+					skillsListing: listing,
+					skillsSection: section,
+					contextFiles: [],
+				}),
+			}),
+		);
+		const listed = category(breakdown, "skills");
+		expect(listed.items.map((item) => item.label)).toEqual(["kept"]);
+		expect(listed.count).toBe(1);
+		expect(listed.tokens).toBeLessThan(Math.ceil(listing.length / 4) / 2);
+		expect(category(breakdown, "system").tokens).toBe(Math.ceil("preamble".length / 4));
 	});
 });

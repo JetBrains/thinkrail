@@ -4,7 +4,6 @@ import {
 	type AgentSession,
 	estimateTokens,
 	formatSkillsForPrompt,
-	type Skill,
 } from "@earendil-works/pi-coding-agent";
 import type {
 	AgentMessage,
@@ -15,6 +14,7 @@ import type {
 	ContextUsage,
 } from "@thinkrail/contracts";
 import { SKILL_CARRYOVER_CUSTOM_TYPE } from "./skillCarryover";
+import { budgetedSkillsSection, catalogBudgetChars, SKILL_SEARCH_TOOL } from "./skillCatalog";
 
 const CHARS_PER_TOKEN = 4;
 const TOOL_RESULT_ITEMS = 10;
@@ -52,7 +52,8 @@ export interface ContextToolDeclaration {
 export interface ContextBaseline {
 	systemPrompt: string;
 	tools: readonly ContextToolDeclaration[];
-	skills: readonly Skill[];
+	skillsListing: string;
+	skillsSection: string;
 	contextFiles: readonly { path: string; content: string }[];
 }
 
@@ -201,9 +202,8 @@ function tallyBaseline(
 	cwd: string,
 ): void {
 	tallyToolDeclarations(tallies.tools, baseline.tools);
-	const skills = formatSkillsForPrompt([...baseline.skills]);
-	tallySkillsSection(tallies.skills, skills);
-	let carved = skills.length;
+	tallySkillsSection(tallies.skills, baseline.skillsSection);
+	let carved = baseline.skillsListing.length;
 	for (const file of baseline.contextFiles) {
 		const chars = file.path.length + file.content.length;
 		carved += chars;
@@ -373,13 +373,20 @@ export function contextBreakdownOf(sessionId: string, session: AgentSession): Co
 		compaction: { enabled, reserveTokens },
 		baseline: () => {
 			const active = new Set(session.getActiveToolNames());
+			const skills = session.resourceLoader.getSkills().skills;
+			const skillsListing = formatSkillsForPrompt([...skills]);
+			const budgeted =
+				active.has("read") && active.has(SKILL_SEARCH_TOOL)
+					? budgetedSkillsSection(skills, catalogBudgetChars(model))
+					: undefined;
 			return {
 				systemPrompt: session.systemPrompt,
 				tools: session
 					.getAllTools()
 					.filter((tool) => active.has(tool.name))
 					.map(({ name, description, parameters }) => ({ name, description, parameters })),
-				skills: session.resourceLoader.getSkills().skills,
+				skillsListing,
+				skillsSection: budgeted?.text ?? skillsListing,
 				contextFiles: session.resourceLoader.getAgentsFiles().agentsFiles,
 			};
 		},

@@ -1630,7 +1630,9 @@ pi itself uses (`estimateTokens`) and scales the categories to pi's total by lar
   summaries to Summary, and `!!` bash runs are left out.
 - **Before the first prompt** the transcript has no system message and pi reports nothing yet. The
   breakdown is then a baseline estimated from the session's resources, marked not `exact`. So is any
-  answer while pi's total is `null` after a compaction.
+  answer while pi's total is `null` after a compaction. The baseline's Skills are the section the first
+  request will carry: `skillCatalog`'s budgeted listing when that applies, else pi's. Pi's full listing is
+  still what gets carved out of `session.systemPrompt`.
 - **Buffer and free space.** The auto-compact buffer is pi's `reserveTokens`, clamped to the room that is
   left. Free space is what remains.
 - **Labels.** Paths in labels are relative to the chat's cwd, else `~`-relative, so the browser never

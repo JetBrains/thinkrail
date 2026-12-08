@@ -2343,6 +2343,8 @@ Unknown custom messages retain their existing behavior.
   **`dockFold.ts`** (the Resources dock's fold state), **`McpServerDetail.tsx`** /
   **`mcpServerCalls.ts`** (an MCP server's detail body and the chat's calls to it),
   **`useSessionStats.ts`** (generation/revision-fenced authoritative telemetry reads),
+  **`compaction.ts`** (`compactChat`: the manual-compaction request and failure path `/compact` shares with
+  `panels`' Context pane),
   **`useTranscriptSync.ts`** (successful-compaction + connection-generation canonical transcript
   reconciliation), `SkillsDialog.tsx`, **`useProjectTrustSummary.ts`** (the trust-summary read the Skills
   dialog shares with `panels/ProjectTrustNotice` and New Workspace; its pure derivation and copy live in the
