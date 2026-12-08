@@ -36,35 +36,62 @@ test("a real command acknowledges running, streams output, and settles successfu
 	}
 });
 
-test("stopping a command ends a descendant whose parent process has already exited", async () => {
+function noisyOrphan() {
 	const dir = mkdtempSync(join(tmpdir(), "background-descendant-"));
 	const heartbeat = join(dir, "heartbeat");
 	const beats = () => (existsSync(heartbeat) ? statSync(heartbeat).size : 0);
+	return {
+		dir,
+		beats,
+		command: `sh -c 'while :; do echo beat; printf . >> "${heartbeat}"; sleep 0.05; done' & wait`,
+		async quiet() {
+			const deadline = Date.now() + 10_000;
+			let seen = beats();
+			let quietSince = Date.now();
+			while (Date.now() - quietSince < 1500) {
+				if (Date.now() > deadline) throw new Error("Descendant outlived its command");
+				await Bun.sleep(50);
+				if (beats() !== seen) {
+					seen = beats();
+					quietSince = Date.now();
+				}
+			}
+		},
+	};
+}
+
+test("stopping a command ends a descendant that outlived its parent and keeps writing output", async () => {
+	const orphan = noisyOrphan();
 	const service = createBackgroundCommands({
 		sessionId: "descendant-session",
-		getContext: () => ({ cwd: dir }),
+		getContext: () => ({ cwd: orphan.dir }),
 	});
 	try {
-		const command = service.start({
-			command: `sh -c 'while :; do printf . >> "${heartbeat}"; sleep 0.1; done' & wait`,
-		});
-		await waitFor(() => beats() > 0, 5000);
+		const command = service.start({ command: orphan.command });
+		await waitFor(() => orphan.beats() > 0, 5000);
 		command.stop();
 		await waitFor(() => command.snapshot.status === "stopped", 10_000);
-		const deadline = Date.now() + 10_000;
-		let seen = beats();
-		let quietSince = Date.now();
-		while (Date.now() - quietSince < 1500) {
-			if (Date.now() > deadline) throw new Error("Descendant outlived the stop");
-			await Bun.sleep(50);
-			if (beats() !== seen) {
-				seen = beats();
-				quietSince = Date.now();
-			}
-		}
+		await orphan.quiet();
 	} finally {
 		await service.dispose();
-		rmSync(dir, { recursive: true, force: true });
+		rmSync(orphan.dir, { recursive: true, force: true });
+	}
+}, 30_000);
+
+test("a timeout ends such a descendant too and still reports the timeout", async () => {
+	const orphan = noisyOrphan();
+	const service = createBackgroundCommands({
+		sessionId: "descendant-timeout-session",
+		getContext: () => ({ cwd: orphan.dir }),
+	});
+	try {
+		const command = service.start({ command: orphan.command, timeout: 1 });
+		await waitFor(() => command.snapshot.status === "error", 10_000);
+		expect(command.snapshot.errorMessage).toContain("timeout");
+		await orphan.quiet();
+	} finally {
+		await service.dispose();
+		rmSync(orphan.dir, { recursive: true, force: true });
 	}
 }, 30_000);
 

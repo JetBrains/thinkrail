@@ -66,15 +66,26 @@ through `eval` that is every external command, so a stopped `npm run dev` kept r
 ([[pi-compatibility]], upstream earendil-works/pi#9129). Where pi's shell config uses the `env`
 command transport on Windows (its marker for such a bash), the default local executor therefore tags
 the launch with a `PI_BACKGROUND_COMMAND_TAG=<random>` environment entry, which descendants inherit,
-and after a cancelled, timed-out or failed execution sweeps for it: the same shell lists the Windows
-pids of the MSYS processes whose `/proc/<pid>/environ` holds the tag (shell builtins only, the script
-passed through pi's own `env` transport), and `taskkill /F /T` ends each with its live children. The
-sweep repeats until a pass finds none, three passes and three seconds at most, and settlement waits
-for it, so `stopped` is not reported while tagged processes are still being ended. A command that
-exits on its own is not swept: what it left running is its own business, as before. Other platforms,
-WSL's bash (`stdin` transport), other shells and an injected `createOperations` are untouched. A
-native Windows process whose every MSYS ancestor is gone is not reachable this way and stays an
-upstream limit, as does pi's own `bash` tool, which this package does not run.
+and sweeps for it:
+
+- **When.** At the stop request itself, a quarter of a second after the command's own timeout, and
+  after an execution that failed. Not after pi's executor settles: pi keeps reading while a survivor
+  writes to the inherited output pipes, so a noisy survivor would hold settlement, and the sweep with
+  it, forever. One sweep per command; settlement waits for it, so `stopped` is not reported while
+  tagged processes are still being ended. A command that exits on its own is not swept: what it left
+  running is its own business, as before.
+- **How.** The same shell lists the Windows pids of the MSYS processes whose `/proc/<pid>/environ`
+  holds the tag, using shell builtins only and pi's own `env` transport for the script, so neither
+  PATH nor Windows argument quoting matters. The scanner runs without `BASH_ENV` / `ENV`, and only its
+  own prefixed records count as pids, so startup output can never name a process to kill; a final
+  record says the scan finished. `taskkill /F /T` then ends each listed process with its live children.
+- **Bounds.** A pass that finds nothing and finished ends the sweep; otherwise it repeats, three passes
+  and four seconds at most. A scan gets at most a second and a half and always leaves a second to end
+  what it found, so a scan cut short still kills what it had listed and is never read as "nothing left".
+
+Other platforms, WSL's bash (`stdin` transport), other shells and an injected `createOperations` are
+untouched. A native Windows process whose every MSYS ancestor is gone is not reachable this way and
+stays an upstream limit, as does pi's own `bash` tool, which this package does not run.
 
 The shell command itself stays foreground; backgrounding means the tool does not await its outcome.
 Each command owns an AbortController independent of the parent turn. Pi supplies output callbacks,
@@ -185,7 +196,8 @@ lifecycle changes, not every byte of output; output is read separately while ins
 ## Verification obligations
 
 Exercise admission and eviction, bounded multibyte output, natural/nonzero/null exits, launch errors,
-per-job stop isolation, parent-abort independence, duplicate stop, notification/reload races and
+per-job stop isolation, parent-abort independence, duplicate stop, a stopped and a timed-out command
+whose descendant outlived its parent and keeps writing output, notification/reload races and
 bounded disposal, plus delivery: next-step delivery within one run, one run per idle batch, an idle
 wake within the completion's own tick, one run for completions landing inside `agent_settled`, a read
 finished output never pushed again while a host read never claims, and no wake after a parent stop. Integration checks use real local commands and Pi's public executor; provider-driven

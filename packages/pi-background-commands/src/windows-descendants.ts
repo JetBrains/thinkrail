@@ -5,17 +5,49 @@ import { getShellConfig, SHELL_COMMAND_ENV_VAR } from "@earendil-works/pi-coding
 
 const TAG = "PI_BACKGROUND_COMMAND_TAG";
 const WANTED = "PI_BACKGROUND_COMMAND_SWEEP";
+const RECORD = "pi-background-command-descendant:";
+const SCANNED = `${RECORD}scanned`;
 const PASSES = 3;
-const BUDGET_MS = 3000;
+const BUDGET_MS = 4000;
+const SCAN_MS = 1500;
+const KILL_MS = 1000;
+const STARTUP_HOOKS = new Set(["BASH_ENV", "ENV"]);
 
-const SCAN = `for p in /proc/[0-9]*; do
-	while IFS= read -r -d '' entry; do
+export function descendantScan(root = "/proc"): string {
+	return `for p in ${root}/[0-9]*; do
+	while IFS= read -r -d '' entry || [ -n "$entry" ]; do
 		if [ "$entry" = "$${WANTED}" ]; then
-			read -r winpid < "$p/winpid" && echo "$winpid"
+			read -r winpid < "$p/winpid" && echo "${RECORD}$winpid"
 			break
 		fi
 	done 2>/dev/null < "$p/environ"
-done`;
+done
+echo "${SCANNED}"`;
+}
+
+export function scanEnvironment(
+	env: NodeJS.ProcessEnv,
+	tagValue: string,
+): Record<string, string | undefined> {
+	return {
+		...Object.fromEntries(
+			Object.entries(env).filter(([key]) => !STARTUP_HOOKS.has(key.toUpperCase())),
+		),
+		[WANTED]: `${TAG}=${tagValue}`,
+	};
+}
+
+export function parseScan(output: string): { pids: string[]; complete: boolean } {
+	const lines = output.split(/\r?\n/);
+	return {
+		pids: lines.flatMap((line) =>
+			line.startsWith(RECORD) && /^\d+$/.test(line.slice(RECORD.length))
+				? [line.slice(RECORD.length)]
+				: [],
+		),
+		complete: lines.includes(SCANNED),
+	};
+}
 
 export interface DescendantSweep {
 	env: Record<string, string>;
@@ -26,24 +58,33 @@ function collect(
 	file: string,
 	args: readonly string[],
 	env: NodeJS.ProcessEnv,
-	signal: AbortSignal,
+	budgetMs: number,
 ): Promise<string> {
 	return new Promise((resolve) => {
 		let output = "";
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const finish = () => {
+			clearTimeout(timer);
+			resolve(output);
+		};
 		try {
 			const child = spawn(file, args, {
 				env,
-				signal,
 				stdio: ["ignore", "pipe", "ignore"],
 				windowsHide: true,
 			});
 			child.stdout?.setEncoding("utf8").on("data", (chunk: string) => {
 				output += chunk;
 			});
-			child.once("error", () => resolve(""));
-			child.once("close", () => resolve(output));
+			child.once("error", finish);
+			child.once("close", finish);
+			timer = setTimeout(() => {
+				child.kill();
+				child.stdout?.destroy();
+				finish();
+			}, budgetMs);
 		} catch {
-			resolve("");
+			finish();
 		}
 	});
 }
@@ -62,21 +103,24 @@ export function windowsDescendantSweep(shellPath: string | undefined): Descendan
 	return {
 		env: { [TAG]: value },
 		async run() {
-			const signal = AbortSignal.timeout(BUDGET_MS);
+			const deadline = Date.now() + BUDGET_MS;
 			const scanEnv = {
-				...process.env,
-				[SHELL_COMMAND_ENV_VAR]: SCAN,
-				[WANTED]: `${TAG}=${value}`,
+				...scanEnvironment(process.env, value),
+				[SHELL_COMMAND_ENV_VAR]: descendantScan(),
 			};
-			for (let pass = 0; pass < PASSES && !signal.aborted; pass++) {
-				const listed = await collect(shell.shell, shell.args, scanEnv, signal);
-				const pids = listed.split(/\s+/).filter((pid) => /^\d+$/.test(pid));
-				if (pids.length === 0) return;
+			for (let pass = 0; pass < PASSES; pass++) {
+				const scanMs = Math.min(SCAN_MS, deadline - Date.now() - KILL_MS);
+				if (scanMs <= 0) return;
+				const scan = parseScan(await collect(shell.shell, shell.args, scanEnv, scanMs));
+				if (scan.pids.length === 0) {
+					if (scan.complete) return;
+					continue;
+				}
 				await collect(
 					taskkill,
-					["/F", "/T", ...pids.flatMap((pid) => ["/PID", pid])],
+					["/F", "/T", ...scan.pids.flatMap((pid) => ["/PID", pid])],
 					process.env,
-					signal,
+					KILL_MS,
 				);
 			}
 		},

@@ -15,6 +15,8 @@ import type {
 } from "./types";
 import { type DescendantSweep, windowsDescendantSweep } from "./windows-descendants";
 
+const TIMEOUT_SWEEP_DELAY_MS = 250;
+
 function validateStart(input: BackgroundCommandStart): void {
 	if (!input.command.trim() || Buffer.byteLength(input.command, "utf8") > 64 * 1024) {
 		throw new Error("Command must be nonempty and at most 64 KiB");
@@ -149,6 +151,12 @@ export function createBackgroundCommands(
 			changed();
 			const execute = async () => {
 				let sweep: DescendantSweep | undefined;
+				let sweeping: Promise<void> | undefined;
+				let sweepTimer: ReturnType<typeof setTimeout> | undefined;
+				const startSweep = () => {
+					sweeping ??= sweep?.run();
+					return sweeping;
+				};
 				try {
 					controller.signal.throwIfAborted();
 					const context = binding.getContext();
@@ -157,6 +165,12 @@ export function createBackgroundCommands(
 						context.shellPath ? { shellPath: context.shellPath } : {},
 					);
 					sweep = options.createOperations ? undefined : windowsDescendantSweep(context.shellPath);
+					if (sweep) {
+						controller.signal.addEventListener("abort", startSweep, { once: true });
+						if (timeout !== undefined) {
+							sweepTimer = setTimeout(startSweep, timeout * 1000 + TIMEOUT_SWEEP_DELAY_MS);
+						}
+					}
 					const resolvedCommand = context.commandPrefix
 						? `${context.commandPrefix}\n${command}`
 						: command;
@@ -181,11 +195,13 @@ export function createBackgroundCommands(
 						};
 					}
 				} catch (error) {
-					if (sweep) await sweep.run();
+					if (sweep) await startSweep();
 					snapshot = controller.signal.aborted
 						? { ...snapshot, status: "stopped" }
 						: { ...snapshot, status: "error", errorMessage: boundedError(error) };
 				}
+				clearTimeout(sweepTimer);
+				controller.signal.removeEventListener("abort", startSweep);
 				output.finish();
 				snapshot = { ...snapshot, finishedAt: Date.now() };
 				record.pending = !disposed;
