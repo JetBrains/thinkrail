@@ -1,8 +1,11 @@
 import type { PiBuiltinExtension } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { type Translator, useT } from "@thinkrail/locales/react";
+import { Button } from "@thinkrail/ui/button";
 import { Switch } from "@thinkrail/ui/switch";
-import { SettingsGroup, SettingsNotice, SettingsRow } from "@/settingsKit";
+import { cn } from "@thinkrail/ui/utils";
+import { useState } from "react";
+import { SETTINGS_TAG, SettingsGroup, SettingsNotice, SettingsRow } from "@/settingsKit";
 import { selectActiveRepoWorkspaceId, useAppStore } from "@/store";
 import { supportsPiPackages } from "@/transport";
 import { SETTING } from "./settingsCatalog";
@@ -24,6 +27,27 @@ function builtinTitle(t: Translator, name: string): string {
 	return copy ? t(copy.title) : name;
 }
 
+/** Names each settings file that decides a row once: the user file, the repository's, or both. */
+function savedInText(
+	t: Translator,
+	builtins: readonly PiBuiltinExtension[],
+	settingsPath: string,
+	projectSettingsPath: string | undefined,
+): string {
+	const project =
+		projectSettingsPath !== undefined && builtins.some((builtin) => builtin.scope === "project");
+	const user = builtins.some((builtin) => builtin.scope === "user");
+	if (project && user) {
+		return t("settings.mcpEngine.savedInBoth", {
+			path: settingsPath,
+			projectPath: projectSettingsPath,
+		});
+	}
+	return t("settings.mcpEngine.savedIn", {
+		path: project ? projectSettingsPath : settingsPath,
+	});
+}
+
 export function PiBuiltinsGroup({
 	builtins,
 	settingsPath,
@@ -34,7 +58,7 @@ export function PiBuiltinsGroup({
 }: {
 	builtins: readonly PiBuiltinExtension[];
 	settingsPath: string;
-	/** Named instead of `settingsPath` when a repository entry decides a built-in. */
+	/** Where a row a repository entry decides is written. */
 	projectSettingsPath?: string | undefined;
 	busy: ReadonlySet<string>;
 	errors: ReadonlyMap<string, string>;
@@ -48,11 +72,8 @@ export function PiBuiltinsGroup({
 			title={t("settings.mcpEngine.title")}
 			description={
 				<span className="wrap-anywhere">
-					{t("settings.mcpEngine.description", {
-						path: builtins.some((b) => b.scope === "project")
-							? (projectSettingsPath ?? settingsPath)
-							: settingsPath,
-					})}
+					{t("settings.mcpEngine.description")}{" "}
+					{savedInText(t, builtins, settingsPath, projectSettingsPath)}
 				</span>
 			}
 		>
@@ -69,20 +90,24 @@ export function PiBuiltinsGroup({
 							testId={`builtin-row-${builtin.name}`}
 							label={title}
 							description={
-								copy || error ? (
-									<span className="flex flex-col gap-2">
-										{copy ? <span>{t(copy.description)}</span> : null}
-										{error ? (
-											<SettingsNotice
-												variant="error"
-												testId="package-action-error"
-												className="mt-4"
+								<span className="flex flex-col gap-2">
+									{builtin.scope === "project" ? (
+										<span>
+											<span
+												data-testid={`builtin-scope-${builtin.name}`}
+												className={cn(SETTINGS_TAG, "text-text-muted")}
 											>
-												{error}
-											</SettingsNotice>
-										) : null}
-									</span>
-								) : undefined
+												{t("settings.packages.scope.project")}
+											</span>
+										</span>
+									) : null}
+									{copy ? <span>{t(copy.description)}</span> : null}
+									{error ? (
+										<SettingsNotice variant="error" testId="package-action-error" className="mt-4">
+											{error}
+										</SettingsNotice>
+									) : null}
+								</span>
 							}
 							control={
 								<Switch
@@ -107,22 +132,54 @@ export function PiBuiltinsGroup({
 	);
 }
 
-/** The MCP servers page's group of pi's built-in MCP client and tool search, read through `packages.list`. */
-export function McpEngineGroup() {
+/**
+ * The MCP servers page's group of pi's built-in MCP client and tool search, read through `packages.list`.
+ * `onChanged` runs after a switch settles, so the page re-reads `mcp.list` (the MCP client's switch
+ * decides whether that page is read-only).
+ */
+export function McpEngineGroup({ onChanged }: { onChanged?: (() => void) | undefined }) {
+	const t = useT();
 	const protocolVersion = useAppStore((state) => state.protocolVersion);
 	const packagesVersion = useAppStore((state) => state.packagesVersion);
 	const disabledPackages = useAppStore((state) => state.disabledPackages);
 	const workspaceId = useAppStore(selectActiveRepoWorkspaceId);
+	const [attempt, setAttempt] = useState(0);
 	const enabled = supportsPiPackages(protocolVersion);
 	const packages = usePiPackages({
 		enabled,
 		workspaceId,
-		packagesVersion,
+		packagesVersion: packagesVersion + attempt,
 		disabledPackages,
 		updateCheck: false,
 	});
 	const { catalog } = packages;
-	if (!enabled || catalog === "loading" || catalog === "failed") return null;
+	if (!enabled || catalog === "loading") return null;
+	if (catalog === "failed") {
+		return (
+			<SettingsGroup testId="settings-builtins" title={t("settings.mcpEngine.title")}>
+				<div data-setting-id={SETTING.piBuiltins.id}>
+					<SettingsNotice
+						variant="error"
+						rowId="builtins-failed"
+						testId="builtins-failed"
+						action={
+							<Button
+								variant="outline"
+								size="s"
+								tabIndex={0}
+								data-testid="builtins-retry"
+								onClick={() => setAttempt((value) => value + 1)}
+							>
+								{t("common.retry")}
+							</Button>
+						}
+					>
+						{t("settings.mcpEngine.loadFailed")}
+					</SettingsNotice>
+				</div>
+			</SettingsGroup>
+		);
+	}
 	return (
 		<PiBuiltinsGroup
 			builtins={catalog.builtins}
@@ -130,7 +187,7 @@ export function McpEngineGroup() {
 			projectSettingsPath={catalog.projectSettingsPath}
 			busy={packages.busy}
 			errors={packages.errors}
-			onToggle={packages.toggleBuiltin}
+			onToggle={(builtin, on) => void packages.toggleBuiltin(builtin, on).then(onChanged)}
 		/>
 	);
 }

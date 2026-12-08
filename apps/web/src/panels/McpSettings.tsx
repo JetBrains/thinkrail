@@ -1307,7 +1307,7 @@ export function McpServersPanel({
 						)}
 					</SettingsGroup>
 				) : null}
-				<McpEngineGroup />
+				<McpEngineGroup onChanged={() => void ops.reread().catch(() => {})} />
 			</SettingsPage>
 			{adding ? (
 				<McpAddDialog

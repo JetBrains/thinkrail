@@ -1153,10 +1153,14 @@ a project picker, the prompt hero, and the reused
   search) with a switch each, written as `±builtin:<name>` through `packages.setResourceEnabled` in the
   **scope the catalog reports** (a repository entry overrides the user file in pi, so flipping a
   project-decided row writes `.pi/settings.json`); a row switched off is Changed and its Reset turns it back
-  on (on is the recommended state); the group's description names the settings file that decides, once,
-  and no row shows its `builtin:<name>` key. It reads `packages.list` through `usePiPackages` with
-  `updateCheck: false` (the MCP page never spawns the per-package update check) and renders nothing while
-  that list loads or fails. It lived on the Extensions page as "pi built-in" until it moved next to the
+  on (on is the recommended state); a row a repository entry decides carries a **Repository** tag, and the
+  group's description names each settings file that decides once (the user file, the repository's, or
+  both: "Rows marked Repository are saved in … ; the others in …"); no row shows its `builtin:<name>` key.
+  It reads `packages.list` through `usePiPackages` with `updateCheck: false` (the MCP page never spawns
+  the per-package update check), renders nothing while that list loads, and a failed read shows the group
+  with an inline error and **Retry** (`builtins-failed`), so a search jump to `pi-builtins` still lands.
+  After a switch settles the page re-reads `mcp.list` (`ops.reread`), since the MCP client's switch
+  decides whether the page is read-only (`handledElsewhere`). It lived on the Extensions page as "pi built-in" until it moved next to the
   servers it controls (user, 2026-12-08: not an extension anyone shops for). **`ProvidersSettings`** (the in-app
   provider-auth surface) is a `SettingsPage` ("Providers", the intro line with the in-page **Refresh**,
   `providers-refresh`, as a walk row) over these groups in order: **Signed in** — a `SettingsList`
