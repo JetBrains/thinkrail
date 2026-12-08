@@ -26,7 +26,7 @@ packaged smoke was run; Windows and Linux outcomes are what the source shows.
 **Gates met, workaround removed** (see *Removed*): Windows `hiddenInset` frame controls, macOS title-bar
 double-click, explicit navigation rules, preload link-click routing, desktop `exactOptionalPropertyTypes`.
 
-**Removed on source evidence, packaged check still pending:**
+**Source evidence only, packaged check still pending:**
 
 - *Windows frame.* The Windows smoke's window-controls probe proves the HTML button's RPC and the
   `maximized` state only. On a packaged Windows build, check that a maximized window leaves the taskbar
@@ -36,6 +36,10 @@ double-click, explicit navigation rules, preload link-click routing, desktop `ex
   action cluster (nothing happens).
 - *Link-click routing on Windows and Linux.* The `desktop-windows` and `desktop-shard` smoke jobs run the
   `_blank` probe.
+- *macOS banners while active.* `showWhenFocused: false` is type-checked against the SDK and its native
+  handler presents nothing without the flag, but no banner was observed. On a packaged macOS build, let a
+  session finish in the background: ThinkRail frontmost with its window minimized shows no banner, another
+  app frontmost shows one.
 
 **Changed:** *preload new-window routing* is narrowed to `window.open` (below).
 
