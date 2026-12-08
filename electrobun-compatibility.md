@@ -87,6 +87,9 @@ double-click, explicit navigation rules, preload link-click routing, desktop `ex
 - *macOS signing*: the default bundle is still self-extracting, with metadata written after `postBuild`.
 - *Linux desktop relaunch*: a CI-log gate; not re-checked here.
 
+**Added:** *updater configuration failure is survivable* (below). `getLocalInfo()` now throws when the
+native updater cannot be configured, which the Windows desktop smoke hit on the upgrade PR.
+
 **Accepted gaps:** all five native identity gaps are still present. Notification-click callbacks now exist
 on macOS (`notification-clicked`, 2.0.8); the desktop does not use them yet.
 
@@ -199,6 +202,16 @@ stays the list of what it re-checks.
 - **Async shutdown behind the synchronous `before-quit`.** Owner [[module-desktop]],
   `updates/quitCoordinator.ts`. **Removal gate:** `before-quit` awaits an asynchronous handler. Verify
   `quitCoordinator.test.ts` and the startup/quit smoke.
+- **Updater configuration failure is survivable and names its cause.** Owner
+  [[submodule-desktop-updates]], `electrobunAdapter.ts`. Since 2.0.7 `Updater.getLocalInfo()` configures the
+  native updater and throws a cause-free error when the core refuses
+  ([`loadConfigForRuntime`](https://github.com/blackboardsh/electrobun/blob/3a618ef823e6d7755326b8783ca5b9e14b94a209/package/src/core/updater_protocol.zig#L752-L819)): an install outside
+  `<data root>/<identifier>/<channel>/app`, a data root reached through a symlink, a missing home, an invalid
+  feed URL. The adapter catches it, disables updates for the run and reads the reason from the core's private
+  `electrobun_core_last_error` symbol. **Removal gates:** the fallback goes when `getLocalInfo()` returns
+  local metadata without configuring the updater, or cannot fail for a runnable app; the FFI read goes when
+  the SDK's error carries the core's reason. Until then, re-check the symbol's name and signature on every
+  bump. Verify `startup.test.ts` (the broken-updater case) and a launch with `HOME` unset.
 - **Resumed `applyUpdate()` after the quit veto.** Owner [[submodule-desktop-updates]],
   `quitCoordinator.ts`. The native updater asks the `before-quit` handlers for approval and a veto cancels
   the apply. **Removal gate:** the first `applyUpdate()` arms its replacement helper despite

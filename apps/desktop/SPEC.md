@@ -64,7 +64,13 @@ another.
    status subscription in one continuation. Only then does it `chdir` to the user's home, on every
    platform and before the server import, so every later child starts outside the bundle. That covers
    host-owned spawns, in-process extensions, MCP servers and editors alike. A failed `chdir` is logged and
-   startup continues. An update-metadata failure here precedes host acquisition and quits directly.
+   startup continues. An update-metadata failure here is not fatal either: Electrobun 2.0.8's
+   `getLocalInfo()` configures the native updater and throws when that fails, for reasons that have nothing
+   to do with whether the app can run (an install outside the per-user data root, a home directory reached
+   through a symlink, a missing `HOME`). Startup reports it and continues with updates disabled
+   ([[submodule-desktop-updates]]). Post-mortem: in 2.0.5 that call only read `version.json`, so startup
+   treated its failure as fatal; left as it was, the 2.0.8 bump turned every such install into "ThinkRail
+   failed to start", and the Windows desktop smoke caught it on the upgrade PR.
    Unless the neutral or hidden artifact modes are set, startup then opens a small, centered, frameless
    splash.
    - It reads "Starting ThinkRail…", or "Finishing update to X…" when the update journal is pending,

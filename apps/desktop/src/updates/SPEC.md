@@ -21,17 +21,31 @@ operation, while the controller keeps only the cross-operation sequencing needed
 - **Public surface:** Electrobun update-controller and quit-coordinator construction, plus
   `readPendingInstallVersion` for the startup splash, are exported only through `index.ts`. The pure
   controller, enablement policy, journal store, dependency shapes, and lifecycle implementation stay internal.
-- **Allowed deps:** the type-only native update contract from `@thinkrail/contracts`, `electrobun/main` in the
-  SDK adapter, and injected clocks/randomness/lifecycle callbacks in the pure controller.
+- **Allowed deps:** the type-only native update contract from `@thinkrail/contracts`, `electrobun/main` and
+  one read-only Bun FFI call into Electrobun's core library in the SDK adapter, and injected
+  clocks/randomness/lifecycle callbacks in the pure controller.
 - **Forbidden:** web or server imports; renderer-selected feed URLs; host wire methods; release publication,
   signing, or authentication; draft persistence; shutdown ownership; a second SDK subscription.
 
 Only packaged supported stable/canary builds whose release metadata supplies a nonempty HTTPS updater base URL
 enable the production adapter. Electrobun's native updater is stricter than that check: the base must be an
 HTTPS directory URL with no credentials, query or fragment (it appends
-`/<channel>-<platform>-<arch>-update.json?<nonce>` itself), so a query-signed base would pass enablement and
-fail every check with `InvalidUpdateUrl`. HTTPS redirects are followed, including to another host, which is
-how GitHub release assets are served; a redirect to plain HTTP is refused. Packaged metadata is the sole feed authority; renderer input and a duplicate
+`/<channel>-<platform>-<arch>-update.json?<nonce>` itself), so a query-signed base would pass enablement
+and be rejected when the updater is configured (`InvalidUpdateUrl`), which disables updates as described
+next. HTTPS redirects are followed, including to another host, which is how GitHub release assets are
+served; a redirect to plain HTTP is refused.
+
+**An updater that cannot be configured disables updates; it never stops startup.** Electrobun 2.0.8's
+`Updater.getLocalInfo()` configures the native updater on first use and throws when that fails. The core
+rejects more than a broken bundle: a stable or canary build on Windows or Linux whose install directory is
+not `<data root>/<identifier>/<channel>/app` (`UnmanagedUpdateDirectory`), which includes a data root
+reached through a symlink, because the core compares the symlink-resolved executable path with the
+environment's unresolved `LOCALAPPDATA` / `XDG_DATA_HOME` / `HOME`; a missing home (`UpdateHomeUnavailable`);
+an invalid feed URL. The adapter catches the rejection, reports it under the `updates` scope and builds a
+disabled controller from the launcher's own version and channel, so the app runs and Settings shows no
+update section. The SDK's error carries no cause, so the adapter reads the core's
+`electrobun_core_last_error` through Bun FFI for the console line; that private symbol is a mirror tracked
+in [[electrobun-compatibility]]. Such an install stops updating until it is reinstalled in place. Packaged metadata is the sole feed authority; renderer input and a duplicate
 application feed constant are forbidden. Development and ordinary artifact seams remain disabled. Tests inject an
 updater dependency into the controller rather than altering production feed selection.
 
