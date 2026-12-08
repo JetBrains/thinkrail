@@ -107,7 +107,7 @@ describe("settingsNavGroups", () => {
 				SettingsSection.Updates,
 			],
 		]);
-		expect(t(groups[0]?.sections[3]?.label ?? "settings.nav.models")).toBe("Extensions & skills");
+		expect(t(groups[0]?.sections[3]?.label ?? "settings.nav.models")).toBe("Extensions");
 		expect(t(groups[0]?.sections[4]?.label ?? "settings.nav.models")).toBe("Skills");
 		expect(t(groups[1]?.sections[1]?.label ?? "settings.nav.models")).toBe("Text & fonts");
 	});

@@ -80,7 +80,7 @@ rail in macOS browsers where `⌘?` opens the browser Help menu) and rebound in 
   sides, `Shift` extends), press `Enter` to leave a review comment.
 - **Hint mode:** press `F` outside a text field (or `Mod+;` anywhere) to label every clickable
   control; type the label to click it (`Shift` on the last letter focuses only). `Esc` leaves text
-  fields. Toggle hint mode off in **Settings › Extensions & skills**.
+  fields. Toggle hint mode off in **Settings › Extensions**.
 - **Settings keyboard control:** arrows navigate sections and settings, `Enter` edits, `Space`
   toggles switches, `Delete` resets to default, `S` or `/` searches all settings.
 
