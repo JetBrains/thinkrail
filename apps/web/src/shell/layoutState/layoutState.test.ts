@@ -236,6 +236,7 @@ describe("frontend-local layout state", () => {
 			toolTab("files"),
 			toolTab("artifacts"),
 			toolTab("plan"),
+			toolTab("context"),
 			toolTab("review"),
 		]);
 		expect(first.bottom).toMatchObject({ visible: true, groups: [{ tabs: [] }] });

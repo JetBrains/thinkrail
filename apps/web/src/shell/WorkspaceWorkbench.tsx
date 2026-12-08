@@ -150,6 +150,7 @@ const ChangesReviewPane = lazy(() =>
 	import("../panels/ChangesReviewPane").then((module) => ({ default: module.ChangesReviewPane })),
 );
 const PlanRailPane = lazy(() => import("../panels/PlanRailPane"));
+const ContextRailPane = lazy(() => import("../panels/ContextRailPane"));
 
 const NO_EDITOR_TABS: EditorTab[] = [];
 
@@ -846,6 +847,18 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 					className="flex h-full items-center justify-center p-16 text-text-subtle tr-text-ui"
 				>
 					{t("shell.workbench.planRailEmpty")}
+				</div>
+			),
+			context: railPlanSessionId ? (
+				<Suspense fallback={null}>
+					<ContextRailPane workspaceId={workspaceId} sessionId={railPlanSessionId} />
+				</Suspense>
+			) : (
+				<div
+					data-testid="context-rail-empty"
+					className="flex h-full items-center justify-center p-16 text-text-subtle tr-text-ui"
+				>
+					{t("shell.workbench.contextRailEmpty")}
 				</div>
 			),
 		};
