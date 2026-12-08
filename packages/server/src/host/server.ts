@@ -43,6 +43,7 @@ import {
 	bumpPackageSwitchGeneration,
 	cancelAllMcpProbes,
 	cancelMcpProbesOwnedBy,
+	configureInstalledExtensionFactories,
 	disposeAllSessions,
 	getSessionAttribution,
 	getSessionWorkspaceId,
@@ -51,6 +52,7 @@ import {
 	handlePiSettingsFileChanged,
 	handleProjectPiSettingsChanged,
 	initializeSessionStates,
+	installedExtensionFactories,
 	isProjectSkillPath,
 	liveSessionIdsOf,
 	mayHoldProjectSkills,
@@ -63,6 +65,7 @@ import {
 	reconcileMcpSessions,
 	refreshAgentReviewTool,
 	refreshExtensionTools,
+	refreshInstalledExtensionProviders,
 	refreshInstalledExtensions,
 	refreshSkillAdmission,
 	refreshSubagentConcurrency,
@@ -1041,6 +1044,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	for (const workspace of listAllWorkspaceRecords()) primeProjectPiSettings(workspace.worktreePath);
 	setPiPackagesPublisher(() => publishScoped(WS_CHANNELS.packagesChanged, {}));
 	const stopUserMcpWatch = watchUserMcpConfig({ onSettingsChanged: handlePiSettingsFileChanged });
+	configureInstalledExtensionFactories(installedExtensionFactories);
 	const stopInstalledExtensions = startInstalledExtensions({
 		dataDir: dataDir(),
 		npmCommand: piNpmCommand,
@@ -1048,6 +1052,9 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		hostToolFactories: HOST_INLINE_FACTORIES,
 		onChange: () => {
 			releaseDisabledExtensionQueries();
+			void refreshInstalledExtensionProviders().catch((error) =>
+				log.warn("installed extension providers could not be refreshed", error),
+			);
 			refreshInstalledExtensions();
 			publishPiPackagesChanged();
 			publishScoped(WS_CHANNELS.extensionsChanged, {});
