@@ -1,12 +1,47 @@
 import { checks, defineScenario, type ScenarioDef, signals } from "./harness";
 
-/** A breadcrumb that ends at the named section: `Settings › Skills`, never `Settings › Skills & MCP servers`. */
+const CRUMB_SEPARATOR = /^\s*(?:[›>→]|->|\s-\s)/;
+const CRUMB_END = /^(?:$|[\s]*[.,;:!?)\]"'”’(—–\n])/;
+/** Words that may follow a section's name in prose without making it a longer, different label. */
+const CRUMB_CONTINUATIONS = new Set([
+	"page",
+	"section",
+	"tab",
+	"panel",
+	"to",
+	"then",
+	"in",
+	"on",
+	"under",
+	"where",
+	"which",
+	"lets",
+	"has",
+	"is",
+]);
+
+/** Whether the text after a section's name keeps that name whole: `Settings › Skills.`, `› Skills › …`, `› Skills and turn it on`. */
+function endsAtSection(rest: string): boolean {
+	if (CRUMB_SEPARATOR.test(rest) || CRUMB_END.test(rest)) return true;
+	const words = /^\s+([\p{L}\p{N}&+]+)(?:\s+([\p{L}\p{N}]+))?/u.exec(rest);
+	if (!words) return false;
+	const [, first = "", second = ""] = words;
+	if (first === "and" || first === "or") return second !== "" && second === second.toLowerCase();
+	return CRUMB_CONTINUATIONS.has(first);
+}
+
+/**
+ * A breadcrumb that ends at the named section — `Settings › Skills`, `Settings › **Skills** › …` — never a
+ * longer label that does not exist: `Skills & MCP servers`, `Skills from other agents`, `Skillset`.
+ */
 export function namesSettingsSection(text: string, section: string): boolean {
+	const plain = text.replace(/[*_`]/g, "");
 	const escaped = section.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-	return new RegExp(
-		`Settings\\s*[›>→-]+\\s*\\**${escaped}\\**(?![\\p{L}\\p{N}]|\\s*&|\\s+and\\s+MCP\\b)`,
-		"iu",
-	).test(text);
+	const crumb = new RegExp(`Settings\\s*(?:[›>→]|->|-)\\s*${escaped}`, "giu");
+	for (const match of plain.matchAll(crumb)) {
+		if (endsAtSection(plain.slice(match.index + match[0].length))) return true;
+	}
+	return false;
 }
 
 function bashCommands(calls: ReadonlyArray<{ args: Record<string, unknown> }>): string[] {
