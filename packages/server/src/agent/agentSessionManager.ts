@@ -22,6 +22,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type {
 	AgentSettlement,
+	ContextBreakdown,
 	ImageContent,
 	Model,
 	QueuedMessageContent,
@@ -97,6 +98,7 @@ import {
 	interruptedSessionResources,
 	publishSessionResourcesChanged,
 } from "./chatResources";
+import { contextBreakdownOf } from "./contextBreakdown";
 import {
 	disposeSessionChildren,
 	hasLiveSessionChildren,
@@ -2934,6 +2936,10 @@ export function getSessionStats(sessionId: string): SessionStats {
 		cost: stats.cost,
 		...(contextUsage ? { contextUsage } : {}),
 	};
+}
+
+export function getContextBreakdown(sessionId: string): ContextBreakdown {
+	return contextBreakdownOf(sessionId, mustGet(sessionId));
 }
 
 function reconcileSubagentUsageInBackground(workspaceId: string, sessionId: string): void {

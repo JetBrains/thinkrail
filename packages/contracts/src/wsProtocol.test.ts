@@ -30,6 +30,7 @@ import {
 	CHAT_RESOURCES_PROTOCOL_VERSION,
 	CHATS_PROTOCOL_VERSION,
 	CLIENT_ERROR_REPORT_PROTOCOL_VERSION,
+	CONTEXT_BREAKDOWN_PROTOCOL_VERSION,
 	CONTEXT_WINDOW_SETTINGS_PROTOCOL_VERSION,
 	CONTINUATION_PROTOCOL_VERSION,
 	CUSTOM_ENDPOINT_API_PROTOCOL_VERSION,
@@ -502,7 +503,7 @@ test("the repeat hint is pinned to v141", () => {
 });
 
 test("the worktree directory setting is pinned to v145", () => {
-	expect(PROTOCOL_VERSION).toBe(145);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(145);
 	expect(WORKTREE_DIRECTORY_PROTOCOL_VERSION).toBe(145);
 	expect(DEFAULT_CONFIG.worktreeDirectory).toBeUndefined();
 	for (const absolute of [
@@ -989,4 +990,10 @@ test("a host error detail is an optional reason keyed by an existing code, not a
 	};
 	expect(reasonsNameWireCodes).toBe(true);
 	expect(reply.errorDetail).toEqual({ reason: "not-repository", params: { path: "/repo" } });
+});
+
+test("the context breakdown is pinned to v146", () => {
+	expect(PROTOCOL_VERSION).toBe(146);
+	expect(CONTEXT_BREAKDOWN_PROTOCOL_VERSION).toBe(146);
+	expect(WS_METHODS.sessionGetContextBreakdown).toBe("session.getContextBreakdown");
 });
