@@ -1557,7 +1557,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   `usage` entries after each response of a running subagent and at its run's end, so the toolbar moves
   while a subagent works instead of jumping when it finishes. The mounted chat refreshes on mount/reconnect, after each finalized message, compaction,
   settlement, and appended spend- or context-bearing entry (`usage` from subagent runs or cache warming,
-  `compaction`, `branch_summary`, `context_edit`), and after Pi accepts a model change. A reconnect read may race a restarted host before
+  `compaction`, `branch_summary`, `context_edit`), and after Pi accepts a model change (`ChatView` calls the store's
+  `invalidateSessionStats`, so every reader of the tick — the header and the Context tool — re-reads on it). A reconnect read may race a restarted host before
   transcript sync has reattached the persisted session, so that sync edge retriggers the read. Consecutive
   Pi events batched into one store commit
   collapse to one read, and a response superseded by a newer session revision, host generation, or unmount

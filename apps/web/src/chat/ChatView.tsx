@@ -264,7 +264,7 @@ export default function ChatView({
 	}, [t, workspaces]);
 
 	const currentModel = selectCatalogModel(models, sessionModel) ?? sessionModel;
-	const refreshStats = useSessionStats({
+	useSessionStats({
 		sessionId,
 		statsRefreshTick,
 		syncedConnectionGeneration,
@@ -642,7 +642,7 @@ export default function ChatView({
 					);
 				},
 			)
-			.then(() => refreshStats());
+			.then(() => useAppStore.getState().invalidateSessionStats(sessionId));
 	};
 
 	const readDraft = () => useAppStore.getState().sessions[sessionId]?.draft ?? "";
