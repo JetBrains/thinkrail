@@ -2062,7 +2062,6 @@
 	"settings.extensions.empty": "此 host 上没有注册任何 ThinkRail 扩展。",
 	"settings.extensions.enable": "启用 {{title}}",
 	"settings.extensions.group.bundled": "ThinkRail 内置",
-	"settings.extensions.group.skills": "Skill",
 	"settings.extensions.install": "安装包…",
 	"settings.extensions.loadFailed": "无法从此 host 加载扩展。",
 	"settings.extensions.next-steps.description": "让 agent 在完成一轮后，在输入框上方提供可一键发送的下一条消息。",
