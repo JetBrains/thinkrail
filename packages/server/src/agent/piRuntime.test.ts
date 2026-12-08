@@ -18,7 +18,11 @@ import {
 	startInstalledExtensions,
 } from "../extensions";
 import { observeLoggedErrors } from "../log";
-import { buildResourceLoader, installedExtensionFactories } from "./extensions";
+import {
+	buildResourceLoader,
+	installedExtensionFactories,
+	setDisabledExtensionsResolver,
+} from "./extensions";
 import { packageSourceIdentity, setDisabledPackagesResolver } from "./packages";
 import {
 	fixtureProviderExtensionRuns,
@@ -520,6 +524,30 @@ test("providers from a half installed after startup join the active catalog", as
 			expect(generation.runtime.getRegisteredProviderIds()).toContain("late-ext");
 			expect((await getPiRuntimeGeneration()).extensionProviderIds.has("late-ext")).toBe(true);
 		} finally {
+			stop();
+		}
+	});
+});
+
+test("switching an installed extension on re-runs the late pass", async () => {
+	await inAgentDir(async ({ root }) => {
+		const source = writeInstalledHalf(root, "switch-ext");
+		let disabled = new Set(["switch-ext"]);
+		setDisabledExtensionsResolver(() => disabled);
+		configureInstalledExtensionFactories(installedExtensionFactories);
+		const { stop } = installedExtensionsFor(root, [source]);
+		try {
+			await installedExtensions()?.reconcile();
+			const generation = await preparedGeneration();
+			activatePiRuntimeGeneration(generation);
+			expect(generation.runtime.getRegisteredProviderIds()).not.toContain("switch-ext");
+			expect(await refreshInstalledExtensionProviders()).toBe(false);
+			disabled = new Set();
+			expect(await refreshInstalledExtensionProviders()).toBe(true);
+			expect(generation.runtime.getRegisteredProviderIds()).toContain("switch-ext");
+			expect((await getPiRuntimeGeneration()).extensionProviderIds.has("switch-ext")).toBe(true);
+		} finally {
+			setDisabledExtensionsResolver(null);
 			stop();
 		}
 	});
