@@ -1974,8 +1974,10 @@ a project picker, the prompt hero, and the reused
   "exact after the next response" line when the host's total is an estimate), an SVG bar with the
   auto-compact threshold marked, a 100-cell waffle (one cell per percent, allotted by largest remainder —
   layout, not a figure), and a legend whose Tools / Skills / Project context / Tool results rows expand
-  into their items (tool results: the ten largest). A host older than `CONTEXT_BREAKDOWN_PROTOCOL_VERSION`
-  gets a "needs a newer host" notice. The footer's **Compact now** runs `chat/compaction`'s `compactChat`
+  into their items (tool results: the ten largest). A host known to be older than
+  `CONTEXT_BREAKDOWN_PROTOCOL_VERSION` gets a "needs a newer host" notice; an unknown version (between
+  sockets, before the next welcome) is not an old host, so the last answer stays while requests wait for it.
+  Item rows are keyed by position, since tool-result labels repeat (a file read twice, a rerun command). The footer's **Compact now** runs `chat/compaction`'s `compactChat`
   — the same request and failure turn as `/compact` — and is disabled while `selectCompactionBlocker`
   reports the agent working or a compaction running, or before the chat is persisted. The shell hands in
   the extensions' `ChatAction`s (Insights' *Open in Insights*), shown for persisted chats like the chat

@@ -11,22 +11,36 @@ export type ContextBreakdownState =
 	| { kind: "failed"; retry: () => void }
 	| { kind: "ready"; breakdown: ContextBreakdown };
 
-interface Reading {
+export interface ContextBreakdownReading {
 	sessionId: string;
 	breakdown: ContextBreakdown | null;
 	failed: boolean;
 }
 
+export function contextBreakdownState(
+	protocolVersion: number | null,
+	sessionId: string,
+	reading: ContextBreakdownReading | null,
+	retry: () => void,
+): ContextBreakdownState {
+	if (protocolVersion !== null && protocolVersion < CONTEXT_BREAKDOWN_PROTOCOL_VERSION)
+		return { kind: "unsupported" };
+	const mine = reading?.sessionId === sessionId ? reading : null;
+	if (mine?.breakdown) return { kind: "ready", breakdown: mine.breakdown };
+	if (mine?.failed) return { kind: "failed", retry };
+	return { kind: "loading" };
+}
+
 export function useContextBreakdown(sessionId: string): ContextBreakdownState {
-	const supported = useAppStore(
-		(state) => (state.protocolVersion ?? 0) >= CONTEXT_BREAKDOWN_PROTOCOL_VERSION,
-	);
+	const protocolVersion = useAppStore((state) => state.protocolVersion);
+	const supported =
+		protocolVersion !== null && protocolVersion >= CONTEXT_BREAKDOWN_PROTOCOL_VERSION;
 	const connected = useAppStore((state) => state.status === "connected");
 	const connectionGeneration = useAppStore((state) => state.connectionGeneration);
 	const refreshTick = useAppStore((state) => state.sessions[sessionId]?.statsRefreshTick ?? 0);
 	const synced = useAppStore((state) => state.sessions[sessionId]?.syncedConnectionGeneration ?? 0);
 	const [retries, setRetries] = useState(0);
-	const [reading, setReading] = useState<Reading | null>(null);
+	const [reading, setReading] = useState<ContextBreakdownReading | null>(null);
 
 	useEffect(() => {
 		if (!supported || !connected) return;
@@ -53,9 +67,7 @@ export function useContextBreakdown(sessionId: string): ContextBreakdownState {
 		};
 	}, [connected, connectionGeneration, refreshTick, retries, sessionId, supported, synced]);
 
-	if (!supported) return { kind: "unsupported" };
-	const mine = reading?.sessionId === sessionId ? reading : null;
-	if (mine?.breakdown) return { kind: "ready", breakdown: mine.breakdown };
-	if (mine?.failed) return { kind: "failed", retry: () => setRetries((count) => count + 1) };
-	return { kind: "loading" };
+	return contextBreakdownState(protocolVersion, sessionId, reading, () =>
+		setRetries((count) => count + 1),
+	);
 }

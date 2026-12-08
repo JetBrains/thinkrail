@@ -113,7 +113,7 @@ function Figures({ tokens, whole }: { tokens: number; whole: number }) {
 	);
 }
 
-function ItemList({
+export function ItemList({
 	items,
 	more,
 	testId,
@@ -124,11 +124,8 @@ function ItemList({
 }) {
 	return (
 		<ul data-testid={testId} className="flex flex-col pb-4 pl-24">
-			{items.map((item) => (
-				<li
-					key={item.label}
-					className="flex items-center gap-8 py-2 tr-text-metadata text-text-muted"
-				>
+			{items.map((item, index) => (
+				<li key={index} className="flex items-center gap-8 py-2 tr-text-metadata text-text-muted">
 					<span title={item.label} className="min-w-0 flex-1 truncate">
 						{item.label}
 					</span>
