@@ -20,8 +20,9 @@ The installed version comes only from the root dependency catalog, not a second 
 Pi 1.8.0 was checked against the installed dist (1.6.1 → 1.7.0 → 1.8.0; every private symbol re-grepped,
 `agent-session.js`, `agent-session-services.js`, the extension loader and runner, `session-manager.js`,
 `settings-manager.js`, `model-resolver.js`, `mcp-servers.js`, the MCP extension, pi-mcp's `config.js`, the
-bash tool, compaction and pi-ai's providers diffed). **No gate is met and no adaptation was added**; four
-mirrors followed pi. Byte-identical in 1.8.0: `resource-loader.js`, `package-manager.js`, `model-runtime.js`,
+bash tool, compaction and pi-ai's providers diffed). **No gate is met**; four mirrors followed pi and
+**one adaptation was added**, the Windows descendant sweep for background commands. Byte-identical in
+1.8.0: `resource-loader.js`, `package-manager.js`, `model-runtime.js`,
 `cache-warmer.js`, `source-info.js`, `utils/paths.js`, `tools/path-utils.js`, `tools/edit.d.ts`,
 `prompt-templates.js`, `system-prompt.js` and pi-ai's `providers/openai.js`, `api/anthropic-messages.js`,
 `utils/sse.js` and `utils/transcript.js`. The package root gains only `SHELL_COMMAND_ENV_VAR`, the
@@ -82,8 +83,14 @@ mirrors followed pi. Byte-identical in 1.8.0: `resource-loader.js`, `package-man
   the identity pi gives every session now always carries it; pi-ai's `utils/identity.js`, unchanged, turns
   it into default headers only for OpenRouter, NVIDIA NIM and OpenCode targets and into none elsewhere
   (configured headers and a `before_provider_headers` handler still apply on top). In 1.8.0
-  `getShellConfig()` returns `commandTransport: "env"` for Git Bash on Windows; the host does not call it,
-  and `pi-background-commands` runs through `createLocalBashOperations`, which follows it.
+  `getShellConfig()` returns `commandTransport: "env"` for Git Bash on Windows and the runner `eval`s
+  the command. The host spawns nothing from it, and `pi-background-commands` runs through
+  `createLocalBashOperations`, which follows it, but the `eval` costs tree termination: bash now forks
+  every external command, the fork's exec leaves the real process with a parent that has exited, and
+  pi's `taskkill /F /T` follows live parents only. `Binary smoke (windows)` failed on exactly that
+  (`pi-background-commands`, "standalone shutdown kills owned process trees silently"), twice in a row,
+  where it had passed on 1.6.1. The new *Windows descendant sweep* entry restores it for background
+  commands; pi's own `bash` tool keeps the gap (see that entry).
 - Neither pi-ai release adds a credential variable (the e2e denylist is unchanged). pi-ai 1.7.0 adds the
   `pi-image` API (Radius image generation, codemode only), the optional `Usage.imageOutput` and
   `cost.imageOutput`, and a `supportsReasoningReplay` compat flag. pi-ai 1.8.0 renames OpenRouter's
@@ -107,9 +114,11 @@ mirrors followed pi. Byte-identical in 1.8.0: `resource-loader.js`, `package-man
   and advise users to check their default and restored-chat model; unavailable models follow the existing
   selection rules in [[submodule-server-agent]]. They must also tell Windows users whose `mcp.json` has
   arguments inside `command` to keep only the executable there and move the rest to `args`, or that
-  server stops starting (`README.md` says so beside the MCP setup); and say that attribution to
+  server stops starting (`README.md` says so beside the MCP setup); say that attribution to
   OpenRouter, NVIDIA NIM and OpenCode can no longer be switched off through pi's removed telemetry
-  setting (`README.md`'s privacy section separates these headers from ThinkRail's own analytics switch).
+  setting (`README.md`'s privacy section separates these headers from ThinkRail's own analytics switch);
+  and say that on Windows with Git Bash, stopping the agent's own shell command, or its timeout, can
+  leave that command running, while stopped background commands are ended.
 
 ## Upgrade contract
 
@@ -601,6 +610,27 @@ restart and toggle-reload regressions on upgrades.
   `agent_settled` (the parent still reads idle, and each deferred request starts its own run); drop
   that hold once pi coalesces deferred wakes or reports the pending run. Run the `pi-subagents` and
   `pi-background-commands` suites and `agent/chatResources.test.ts`.
+- **Windows descendant sweep** — [[module-pi-background-commands]], `src/windows-descendants.ts`, wired
+  in `service.ts`. On Windows pi ends a command with `taskkill /F /T` on the shell, which cannot reach
+  a process whose parent has exited; under Git Bash that is every process bash forked and then exec'd
+  (upstream [#9129](https://github.com/earendil-works/pi/issues/9129), open). Pi 1.6.1 ran
+  `bash -c <command>`, so a single command replaced bash and stayed reachable; pi 1.8.0's `env`
+  transport `eval`s the command, so every external command is forked and a stopped `npm run dev` kept
+  running. (The mechanism is read from the Windows CI results, bash's behavior and the upstream reports;
+  no Windows machine was at hand to watch the processes.) For the commands it starts with pi's default
+  local executor, the package tags the launch environment and, at a stop, after a timeout or after a failed execution, has the same shell list the
+  tagged MSYS processes from `/proc/<pid>/environ` and ends each with `taskkill /F /T`; the module spec
+  owns the triggers, bounds and scanner hygiene. It applies only where `getShellConfig()` reports the
+  `env` transport on Windows. **Not covered, and an accepted gap:** pi's own `bash` tool, which the host
+  does not run and cannot wrap short of replacing the tool, so on Windows a Stop or a timeout can leave
+  the agent's command running; and a native process whose every MSYS ancestor is gone. **Removal
+  gate:** pi ends descendants whose parent has exited (a job object, or an equivalent) for commands run
+  through `createLocalBashOperations`, or stops forking the command. Verify on Windows, not by
+  reading the changelog: delete the sweep and run `bun test packages/pi-background-commands` in the
+  `Binary smoke (windows)` job; "standalone shutdown kills owned process trees silently" and the two
+  descendant cases in `service.test.ts` must pass without it. On every bump re-check that the runner
+  in `utils/shell.js` still reads the command from `SHELL_COMMAND_ENV_VAR` (the scanner travels the
+  same way) and that `killProcessTree` is still `taskkill /F /T`.
 - **Skill catalog budget** — [[submodule-server-agent]], `skillCatalog.ts`. Pi's
   `formatSkillsForPrompt` lists every admitted skill with its full description and no cap, so a machine
   with other agents' skills put 1,395 skills (~165K tokens) in every request (#1210). A host
