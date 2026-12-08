@@ -4708,6 +4708,7 @@
 	"settings.lineWidth.unit": "симв.",
 	"settings.mcpEngine.description": "Встроены в движок pi, который поставляется с ThinkRail. Оставьте их включёнными, если нет причины выключать.",
 	"settings.mcpEngine.loadFailed": "Не удалось прочитать функции движка с этого хоста.",
+	"settings.mcpEngine.loading": "Чтение функций движка…",
 	"settings.mcpEngine.savedIn": "Сохраняется в {{path}}.",
 	"settings.mcpEngine.savedInBoth": "Строки с пометкой «Репозиторий» сохраняются в {{projectPath}} и действуют только в этом репозитории; остальные — в {{path}}.",
 	"settings.mcpEngine.title": "Функции движка",

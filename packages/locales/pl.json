@@ -4855,6 +4855,7 @@
 	"settings.lineWidth.unit": "zn.",
 	"settings.mcpEngine.description": "Wbudowane w silnik pi dostarczany z ThinkRail. Zostaw je włączone, chyba że musisz je wyłączyć.",
 	"settings.mcpEngine.loadFailed": "Nie udało się odczytać funkcji silnika z tego hosta.",
+	"settings.mcpEngine.loading": "Odczytywanie funkcji silnika…",
 	"settings.mcpEngine.savedIn": "Zapisywane w {{path}}.",
 	"settings.mcpEngine.savedInBoth": "Wiersze oznaczone jako Repozytorium są zapisywane w {{projectPath}} i dotyczą tylko tego repozytorium; pozostałe w {{path}}.",
 	"settings.mcpEngine.title": "Funkcje silnika",

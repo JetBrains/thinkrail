@@ -1157,10 +1157,13 @@ a project picker, the prompt hero, and the reused
   group's description names each settings file that decides once (the user file, the repository's, or
   both: "Rows marked Repository are saved in … ; the others in …"); no row shows its `builtin:<name>` key.
   It reads `packages.list` through `usePiPackages` with `updateCheck: false` (the MCP page never spawns
-  the per-package update check), renders nothing while that list loads, and a failed read shows the group
-  with an inline error and **Retry** (`builtins-failed`), so a search jump to `pi-builtins` still lands.
-  After a switch settles the page re-reads `mcp.list` (`ops.reread`), since the MCP client's switch
-  decides whether the page is read-only (`handledElsewhere`). It lived on the Extensions page as "pi built-in" until it moved next to the
+  the per-package update check). While that list loads the group holds one focusable `pi-builtins` row
+  ("Reading the engine features…", `builtins-loading`), so a search jump lands however slow the read is,
+  and if that row had focus when the list arrives, focus moves onto the group's first row; a failed read
+  shows the group with an inline error and **Retry** (`builtins-failed`). Whenever the catalog's effective
+  MCP client switch changes — a click here, another window or the agent (`packages.changed`) — the page
+  re-reads `mcp.list` with `fresh: true` (`ops.reread`, which never shares a read already in flight), since
+  that switch decides whether the page is read-only (`handledElsewhere`). It lived on the Extensions page as "pi built-in" until it moved next to the
   servers it controls (user, 2026-12-08: not an extension anyone shops for). **`ProvidersSettings`** (the in-app
   provider-auth surface) is a `SettingsPage` ("Providers", the intro line with the in-page **Refresh**,
   `providers-refresh`, as a walk row) over these groups in order: **Signed in** — a `SettingsList`

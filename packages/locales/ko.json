@@ -2088,6 +2088,7 @@
 	"settings.lineWidth.label": "줄 너비",
 	"settings.mcpEngine.description": "ThinkRail에 포함된 pi 엔진에 내장되어 있습니다. 끌 필요가 없다면 켜 두세요.",
 	"settings.mcpEngine.loadFailed": "이 호스트에서 엔진 기능을 읽을 수 없습니다.",
+	"settings.mcpEngine.loading": "엔진 기능을 읽는 중…",
 	"settings.mcpEngine.savedIn": "{{path}}에 저장됩니다.",
 	"settings.mcpEngine.savedInBoth": "저장소로 표시된 행은 {{projectPath}}에 저장되며 이 저장소에만 적용됩니다. 나머지는 {{path}}에 저장됩니다.",
 	"settings.mcpEngine.title": "엔진 기능",

@@ -1988,6 +1988,7 @@
 	"settings.lineWidth.label": "行幅",
 	"settings.mcpEngine.description": "ThinkRail 同梱の pi エンジンに組み込まれています。必要がなければオンのままにしてください。",
 	"settings.mcpEngine.loadFailed": "このホストからエンジン機能を読み込めませんでした。",
+	"settings.mcpEngine.loading": "エンジン機能を読み込んでいます…",
 	"settings.mcpEngine.savedIn": "{{path}} に保存されます。",
 	"settings.mcpEngine.savedInBoth": "「リポジトリ」と表示された行は {{projectPath}} に保存され、このリポジトリにのみ適用されます。それ以外は {{path}} に保存されます。",
 	"settings.mcpEngine.title": "エンジン機能",

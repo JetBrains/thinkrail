@@ -2167,6 +2167,7 @@
 	"settings.lineWidth.label": "行宽",
 	"settings.mcpEngine.description": "内置于 ThinkRail 附带的 pi 引擎中。除非需要关闭，否则请保持开启。",
 	"settings.mcpEngine.loadFailed": "无法从此主机读取引擎功能。",
+	"settings.mcpEngine.loading": "正在读取引擎功能…",
 	"settings.mcpEngine.savedIn": "保存在 {{path}}。",
 	"settings.mcpEngine.savedInBoth": "标记为“仓库”的行保存在 {{projectPath}}，仅对此仓库生效；其余保存在 {{path}}。",
 	"settings.mcpEngine.title": "引擎功能",
