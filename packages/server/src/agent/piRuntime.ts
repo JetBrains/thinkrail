@@ -194,7 +194,9 @@ async function createRuntimeWithExtensions(
 		[...additionalExtensionPaths, ...excludedSessionExtensionPaths],
 		deadline,
 	);
-	const installedProviders = await registerInstalledExtensionProviders(runtime, deadline);
+	const installedProviders = await registerInstalledExtensionProviders(runtime, deadline, {
+		virtualModels: false,
+	});
 	if (userProviders.applied + installedProviders.applied > 0) {
 		await refreshProviderCatalog(runtime, deadline);
 	}
@@ -456,33 +458,37 @@ export function activatePiRuntimeGeneration(generation: PiRuntimeGeneration): vo
 
 let installedProviderChain: Promise<void> = Promise.resolve();
 
-async function applyInstalledExtensionProviders(): Promise<void> {
+async function applyInstalledExtensionProviders(): Promise<boolean> {
 	// A swap drops this pass's registrations; retry once against the generation that replaced it.
 	for (let attempt = 0; attempt < 2; attempt += 1) {
 		const active = activeGeneration;
 		const generation = await active?.catch(() => undefined);
-		if (!generation) return;
+		if (!generation) return false;
 		const deadline = Date.now() + EXTENSION_LOAD_TIMEOUT_MS;
 		// A virtual model's route binds the loader's session ctx, so only a chat's loader may register one.
 		const pass = await registerInstalledExtensionProviders(generation.runtime, deadline, {
 			virtualModels: false,
 		});
-		if (pass.applied === 0) return;
+		if (pass.applied === 0) return false;
 		await refreshProviderCatalog(generation.runtime, deadline);
 		if (activeGeneration !== active) continue;
 		activeGeneration = Promise.resolve({
 			...generation,
 			extensionProviderIds: new Set([...generation.extensionProviderIds, ...pass.registered]),
 		});
-		return;
+		return true;
 	}
 	log.warn("installed extension providers were dropped while the runtime generation kept changing");
+	return false;
 }
 
-/** Adds providers installed server halves registered since the catalog was built. */
-export function refreshInstalledExtensionProviders(): Promise<void> {
+/** Adds providers installed server halves registered since the catalog was built; answers whether it did. */
+export function refreshInstalledExtensionProviders(): Promise<boolean> {
 	const pass = installedProviderChain.then(applyInstalledExtensionProviders);
-	installedProviderChain = pass.catch(() => undefined);
+	installedProviderChain = pass.then(
+		() => undefined,
+		() => undefined,
+	);
 	return pass;
 }
 

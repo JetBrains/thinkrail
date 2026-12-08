@@ -226,15 +226,16 @@ A folder source is never copied: it loads from where it is, and nothing under it
   host's ES modules, and the identity guard, which checks the shim's imports, does not see it. Write
   the entry as an ES module (`.ts`, `.mts`, `.mjs` or an ES-module `.js`), as the SDK's sample does.
 
-- **An installed extension's providers join the boot catalog through the agent's startup pass.** The
-  server half's registry factories are loaded in-process by that pass ([[submodule-server-agent]],
-  `extensionFactories`), and the provider, native-provider and virtual-model registrations they queue are
-  applied to the shared runtime before `model.list` answers, exactly as a user extension's are. A reconcile
-  after start re-runs the installed half against the active runtime through
-  `refreshInstalledExtensionProviders`, so a newly installed extension's providers appear without waiting
-  for a chat, and merges their ids into the generation's `extensionProviderIds` for `provider.status`.
-  That late pass applies providers and native providers only: a virtual model's route binds the session
-  that registered it, so a chat's loader owns one.
+- **An installed extension's providers reach the shared catalog without a chat.** The agent's startup
+  pass can load the server half's registry factories ([[submodule-server-agent]], `extensionFactories`)
+  and applies the provider and native-provider registrations they queue to the candidate runtime. A host
+  prepares its first generation before the installed registry starts, so there the provider normally joins
+  through `refreshInstalledExtensionProviders` on the first reconcile, shortly after the server starts
+  listening and without waiting for a chat; a generation prepared later (a Central rebuild) loads it at
+  creation. Either way it survives restarts, merges its id into the generation's `extensionProviderIds`
+  for `provider.status`, and the host publishes `provider.changed` when the late pass applied anything.
+  The catalog pass registers no virtual model: a virtual model's route binds the session that registered it,
+  so a chat's loader owns one.
   Accepted gaps: it only adds, so removing an extension leaves its registrations on the active runtime
   until the next generation or restart; a factory that needs a bound session `ctx` while loading raises
   and is skipped.

@@ -96,11 +96,15 @@ re-opened transcripts provider-valid.
     it can neither install nor load a switched-off package), applies their queued provider, native-provider
     and virtual-model registrations to the candidate runtime and, when any applied, awaits pi's offline
     `refresh({ allowNetwork: false })` as `createAgentSessionServices` does (skipped otherwise: the strict
-    pass's services call has just run it). Installed ThinkRail extensions' server halves join the same pass:
-    their registry inline factories are handed to that loader as `extensionFactories` (they are not files),
-    so `model.list`, a new chat's default model and `provider.status` see their providers at boot instead of
-    only after a chat loads them. Both sets share the pass's 10 s deadline. Ids either set registered are
-    `extensionProviderIds`.
+    pass's services call has just run it). Installed ThinkRail extensions' server halves join the same pass
+    when the registry already holds them: their registry inline factories are handed to that loader as
+    `extensionFactories` (they are not files), and the provider and native-provider registrations they
+    queue apply to the candidate runtime. Both sets share the pass's 10 s deadline. Ids either set
+    registered are `extensionProviderIds`. The pass registers no virtual model: a chat's loader owns those
+    (below). The host prepares its first generation before it wires the factory source and starts the
+    installed registry, so there installed providers normally arrive through
+    `refreshInstalledExtensionProviders` on the first reconcile, shortly after the server listens; a
+    generation prepared later (a Central rebuild) loads them here.
     Unlike the strict pass it never fails a candidate: a failed load or a rejected registration skips only
     that item, and the pass, refresh included, is bounded by 10 s (`EXTENSION_LOAD_TIMEOUT_MS`, the installed
     loader's bound too): a load still running then is abandoned
@@ -118,11 +122,12 @@ re-opened transcripts provider-valid.
     load, as before, and never join `extensionProviderIds` (`provider.status` does not list a provider only
     they register); a user package installed after preparation reaches the runtime only through a chat's
     load until the next generation's pass registers it; an installed half installed after preparation
-    reaches it through `refreshInstalledExtensionProviders` on the reconcile hook, and one removed after
-    preparation keeps its registrations until the next generation or restart, since that hook only adds;
-    that hook re-applies providers and native providers only, because a virtual model's route binds the
-    session that registered it and a chat's loader owns those; a package switched off after preparation
-    keeps its registrations until then.
+    reaches it through `refreshInstalledExtensionProviders` on the reconcile hook (which answers whether it
+    applied anything so the host can publish `provider.changed`), and one removed after preparation keeps
+    its registrations until the next generation or restart, since that hook only adds; that hook replays
+    providers and native providers only, because a virtual model's route binds the session that registered
+    it and a chat's loader owns those; a package switched off after preparation keeps its registrations
+    until then.
     An installed half whose factory needs a bound session `ctx` while loading raises and is skipped: the
     pass has no runner, only queued registrations.
 

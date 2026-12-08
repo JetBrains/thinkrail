@@ -366,7 +366,7 @@ function installedExtensionsFor(root: string, sources: readonly string[] = []) {
 
 test("providers registered by installed server halves join the shared catalog at startup", async () => {
 	await inAgentDir(async ({ root }) => {
-		const source = writeInstalledHalf(root, "installed-ext");
+		const source = writeInstalledHalf(root, "installed-ext", { virtualModel: true });
 		configureInstalledExtensionFactories(installedExtensionFactories);
 		const { stop } = installedExtensionsFor(root, [source]);
 		try {
@@ -476,6 +476,29 @@ test("a generation swap during a late refresh re-applies providers to the new ge
 			delete hooks.__thinkrailInstalledGate;
 			delete hooks.__thinkrailInstalledGateStarted;
 			delete hooks.__thinkrailInstalledGateOpen;
+			stop();
+		}
+	});
+});
+
+test("a generation prepared before the installed registry is up gets providers from the reconcile hook", async () => {
+	await inAgentDir(async ({ root }) => {
+		const source = writeInstalledHalf(root, "late-boot-ext", { virtualModel: true });
+		// The host prepares the first generation before it wires the seam and starts the registry.
+		const generation = await preparedGeneration();
+		activatePiRuntimeGeneration(generation);
+		expect(generation.runtime.getRegisteredProviderIds()).not.toContain("late-boot-ext");
+		configureInstalledExtensionFactories(installedExtensionFactories);
+		const { stop } = installedExtensionsFor(root, [source]);
+		try {
+			await installedExtensions()?.reconcile();
+			expect(await refreshInstalledExtensionProviders()).toBe(true);
+			expect(generation.runtime.getRegisteredProviderIds()).toContain("late-boot-ext");
+			expect((await getPiRuntimeGeneration()).extensionProviderIds.has("late-boot-ext")).toBe(true);
+			expect(generation.runtime.getModels("late-boot-ext").map((model) => model.id)).toEqual([
+				"late-boot-ext-model",
+			]);
+		} finally {
 			stop();
 		}
 	});
