@@ -13,7 +13,7 @@ const SKILL = "e2e-other-agent-widget";
 const skillDir = join(E2E_HOME_DIR, ".claude", "skills", SKILL);
 
 async function setOtherAgentSkills(page: Page, enabled: boolean): Promise<void> {
-	await openSettingsSection(page, "extensions");
+	await openSettingsSection(page, "skills");
 	const toggle = page.getByTestId("other-agent-skills-toggle");
 	if ((await toggle.getAttribute("data-active")) !== String(enabled)) await toggle.click();
 	await expect(toggle).toHaveAttribute("data-active", String(enabled));

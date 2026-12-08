@@ -1715,7 +1715,7 @@ a project picker, the prompt hero, and the reused
   **`ExtensionsSettings`** (the **Extensions & skills** section in Agent, next to MCP servers and Prompt
   templates; nav `settings-nav-extensions`, listed only at
   `protocolVersion >= EXTENSION_CATALOG_PROTOCOL_VERSION`) is one `SettingsPage` of rows, not cards, in up
-  to five groups. Its description carries the page's only statement about chats — "Changes apply to open
+  to four groups. Its description carries the page's only statement about chats — "Changes apply to open
   chats when their current turn ends."; there is no dynamic notice about which chats are pending.
   **Install** (titled for its action: "Packages" did not cover the extensions it installs) is the
   **Install an extension or pi package** row (`packages-install`, with two
@@ -1743,10 +1743,8 @@ a project picker, the prompt hero, and the reused
   `MessageKey` map — a setting without copy is not shown), valued from **`store.extensionSettings`** else the
   declared default, disabled while the extension is off, and written one key at a time through
   `settings.update { extensionSettings: { name: { key: value } } }` (the host merges); they appear only
-  while `supportsExtensionSettings(protocolVersion)` holds. **Skills** (only at
-  `protocolVersion >= OTHER_AGENT_SKILLS_PROTOCOL_VERSION`) is **Skills from other agents**,
-  `other-agent-skills-toggle`, over `store.otherAgentSkills`, writing `settings.update { otherAgentSkills }`,
-  with no Reset (see the rules above); per-project choices made in the Skills dialog still win over it.
+  while `supportsExtensionSettings(protocolVersion)` holds. Skills from other agents is not on this page:
+  it is the **Skills** section's (below).
   **Installed**
   (`PiPackagesSettings.tsx`, props-driven; every `packages.*` request and the row state live in the
   **`usePiPackages`** hook, `usePiPackages.ts`, so the page component only composes) exist only while
@@ -1904,6 +1902,12 @@ a project picker, the prompt hero, and the reused
   authoring guide (`https://thinkrail.ai/docs/build-an-extension/`); an unreachable, offline or invalid
   catalog — or a host that does not answer — is a notice row saying it cannot reach the catalog, that
   installed extensions keep working, with Retry as its button, while the rest of the page is unaffected.
+  **`SkillsSettings`** (the **Skills** section in Agent, right after Extensions; nav `settings-nav-skills`,
+  listed only at `protocolVersion >= OTHER_AGENT_SKILLS_PROTOCOL_VERSION`) holds the app-wide skill defaults:
+  today the one **Skills from other agents** row (`other-agent-skills-toggle`, catalog `other-agent-skills`)
+  over `store.otherAgentSkills`, writing `settings.update { otherAgentSkills }`, with no Reset (see the rules
+  above). Its description says that a project's own choices in a chat's Skills dialog win over it. It moved
+  off the Extensions page (user, 2026-12-08: not an extension, so nobody looked for it there).
   **`EnvironmentSettings`** (the **Environment** section, nav `settings-nav-environment`, listed only at
   `protocolVersion >= HOST_ENVIRONMENT_PROTOCOL_VERSION`) edits the stored host environment
   ([[submodule-server-environment]]) as a `SettingsPage`: a **Pi configuration** group (scope tag *This
@@ -1924,7 +1928,7 @@ a project picker, the prompt hero, and the reused
   live in `panels/environmentDraft.ts`; the props-driven `EnvironmentForm` is what tests render. No folder
   picker: `dialog.selectDirectory` is the project-setup picker and records setup analytics.
   `ProvidersSettings`/`McpSettings`/`AppearanceSettings`/`LineWidthControl`/`ChatSettings`/`SubagentsSettings`/`TemplatesSettings`/
-  `WorkspacesSettings`/`PrivacySettings`/`ModelsSettings`/`FeedbackSettings`/`ExtensionsSettings`/`EnvironmentSettings`, the onboarding
+  `WorkspacesSettings`/`PrivacySettings`/`ModelsSettings`/`FeedbackSettings`/`ExtensionsSettings`/`SkillsSettings`/`EnvironmentSettings`, the onboarding
   `ConnectProviderDialog`/`CreateProjectDialog`/`OnboardingWizard`, and the app-wide **`SurveyInvitationDialog`** /
   **`SurveyWindow`** are the panels-owned **integration pieces** (store + transport).
   `SettingsDialog` receives the Layout and Keyboard sections, the optional Updates section and the

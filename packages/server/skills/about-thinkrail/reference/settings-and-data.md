@@ -17,8 +17,10 @@ Open Settings with `⌘,` / `Ctrl+,` (desktop), the gear button, or the command 
   policies, per-role enable switches, delegation defaults, and concurrency limits.
 - **Settings › Extensions & skills** — built-in ThinkRail extensions (e.g. hint mode, web access,
   Insights), community ThinkRail extensions (Browse or install by npm/git/folder), `pi`
-  packages (user or repo scope), and **Skills from other agents** (Claude Code,
-  Codex, Copilot, Gemini, Claude plugins).
+  packages (user or repo scope).
+- **Settings › Skills** — **Skills from other agents** (Claude Code, Codex, Copilot, Gemini, Claude
+  plugins) for every project that hasn't chosen for itself; per-project choices live in a chat's
+  Skills dialog.
 - **Settings › MCP servers** — user-level (`~/.pi/agent/mcp.json`) and repo-level (`.pi/mcp.json`)
   MCP servers, presets, GitHub recipe, OAuth sign-in, repo-server approvals, and **Engine features**
   (`pi`'s built-in MCP client and tool search switches).

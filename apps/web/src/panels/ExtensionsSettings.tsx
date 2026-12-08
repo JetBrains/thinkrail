@@ -1,8 +1,7 @@
-import {
-	type ExtensionCatalogEntry,
-	type ExtensionSettingDescriptor,
-	type ExtensionSettingValues,
-	OTHER_AGENT_SKILLS_PROTOCOL_VERSION,
+import type {
+	ExtensionCatalogEntry,
+	ExtensionSettingDescriptor,
+	ExtensionSettingValues,
 } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { type Translator, useT } from "@thinkrail/locales/react";
@@ -43,7 +42,6 @@ import {
 } from "./InstalledExtensionRow";
 import { InstallPackageDialog, type InstallPreset } from "./InstallPackageDialog";
 import { GalleryLinks, PiPackagesGroup } from "./PiPackagesSettings";
-import { saveSettings } from "./saveSettings";
 import { SETTING, settingProps } from "./settingsCatalog";
 import { useExtensionBrowse } from "./useExtensionBrowse";
 import { useInstalledExtensions } from "./useInstalledExtensions";
@@ -268,7 +266,6 @@ export function ExtensionsSettings() {
 	const disabled = useAppStore((state) => state.disabledExtensions);
 	const extensionSettings = useAppStore((state) => state.extensionSettings);
 	const disabledPackages = useAppStore((state) => state.disabledPackages);
-	const otherAgentSkills = useAppStore((state) => state.otherAgentSkills);
 	const packagesVersion = useAppStore((state) => state.packagesVersion);
 	const protocolVersion = useAppStore((state) => state.protocolVersion);
 	const workspaceId = useAppStore(selectActiveRepoWorkspaceId);
@@ -436,30 +433,6 @@ export function ExtensionsSettings() {
 						})
 					}
 				/>
-			) : null}
-			{protocolVersion !== null && protocolVersion >= OTHER_AGENT_SKILLS_PROTOCOL_VERSION ? (
-				<SettingsGroup
-					testId="settings-other-agent-skills"
-					title={t("settings.extensions.group.skills")}
-				>
-					<SettingsRow
-						{...settingProps(t, SETTING.otherAgentSkills)}
-						control={
-							<Switch
-								checked={otherAgentSkills}
-								label={t("settings.extensions.otherAgentSkills")}
-								testId="other-agent-skills-toggle"
-								tabIndex={0}
-								onCheckedChange={(enabled) =>
-									void saveSettings(
-										{ otherAgentSkills: enabled },
-										t("settings.extensions.otherAgentSkillsFailed"),
-									)
-								}
-							/>
-						}
-					/>
-				</SettingsGroup>
 			) : null}
 			{packagesSupported ? (
 				<>
