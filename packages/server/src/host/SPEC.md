@@ -604,9 +604,13 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   through `setPiPackagesPublisher`. **Installed ThinkRail extensions:** `createServer` starts the
   `extensions` runtime (`startInstalledExtensions` over the data dir — a background reconcile that never
   delays the server) and stops it on shutdown; its `onChange` calls the agent's
-  `refreshInstalledExtensions()` (package revision bump + `refreshExtensionTools()`, so open chats rebuild
-  their loader when the turn ends) and publishes `extensions.changed`, subscribed from
-  `INSTALLED_EXTENSIONS_PROTOCOL_VERSION`. `packages.install` returns `PackageInstallResult`: for an
+  `refreshInstalledExtensionProviders()` (the late catalog pass; it publishes `provider.changed` when the
+  pass applied a provider) and `refreshInstalledExtensions()` (package revision bump +
+  `refreshExtensionTools()`, so open chats rebuild their loader when the turn ends), then publishes
+  `extensions.changed`, subscribed from `INSTALLED_EXTENSIONS_PROTOCOL_VERSION`. The first generation is
+  prepared before this runtime starts (`initializeHostRuntime`), so an installed half's provider joins
+  through that late pass after the first reconcile, not in the boot generation; a Central rebuild loads it
+  with the generation. `packages.install` returns `PackageInstallResult`: for an
   extension (the agent façade's kind rule) it drops the name from `disabledExtensions` and answers a
   user-scope row shaped for older clients plus the extension's catalog entry; `host/extensions.ts` answers
   `extensions.remove` / `extensions.update` / `extensions.checkUpdates` against the runtime by `source`,
