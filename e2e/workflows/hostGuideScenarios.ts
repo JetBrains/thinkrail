@@ -1,5 +1,14 @@
 import { checks, defineScenario, type ScenarioDef, signals } from "./harness";
 
+/** A breadcrumb that ends at the named section: `Settings › Skills`, never `Settings › Skills & MCP servers`. */
+export function namesSettingsSection(text: string, section: string): boolean {
+	const escaped = section.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+	return new RegExp(
+		`Settings\\s*[›>→-]+\\s*\\**${escaped}\\**(?![\\p{L}\\p{N}]|\\s*&|\\s+and\\s+MCP\\b)`,
+		"iu",
+	).test(text);
+}
+
 function bashCommands(calls: ReadonlyArray<{ args: Record<string, unknown> }>): string[] {
 	return calls.map((call) => String(call.args.command ?? ""));
 }
@@ -242,8 +251,8 @@ export const HOST_GUIDE_SCENARIOS: readonly ScenarioDef[] = [
 			checks.custom("points to Settings › Workspaces and Settings › Skills", ({ log }) => {
 				const text = log.assistantTexts().join("\n");
 				return (
-					/Settings\s*[›>→-]+\s*Workspaces/i.test(text) &&
-					/Settings\s*[›>→-]+\s*Skills/i.test(text) &&
+					namesSettingsSection(text, "Workspaces") &&
+					namesSettingsSection(text, "Skills") &&
 					/(cache|memory|overwrit|restart)/i.test(text)
 				);
 			}),
