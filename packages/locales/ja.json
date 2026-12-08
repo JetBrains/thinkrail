@@ -809,6 +809,7 @@
 	"mcp.settings.addServer": "サーバーを追加",
 	"mcp.settings.confirmBanner": "ThinkRail は、データを変更する可能性のある MCP 呼び出しの前にチャットで確認します。「常に許可」を選ぶと、このプロジェクトのすべてのチャットでそのツールを信頼します。該当するツールは下の各サーバーに表示されます。",
 	"mcp.settings.enableInProjectFailed": "追加しましたが、このプロジェクトでの有効化を確認できませんでした。スイッチで再試行してください。{{error}}",
+	"mcp.settings.engineStale": "MCP クライアントの切り替え後にサーバーを再読み込みできませんでした: {{error}}。成功するまでこのページは変更できません。",
 	"mcp.settings.intro": "{{project}} のチャット用の Model Context Protocol サーバーのツールです。ユーザーサーバーはすべてのプロジェクトに適用され、プロジェクトサーバーはこのリポジトリの .pi/mcp.json に置かれます。",
 	"mcp.settings.introThisProject": "このプロジェクトのチャット用の Model Context Protocol サーバーのツールです。ユーザーサーバーはすべてのプロジェクトに適用され、プロジェクトサーバーはこのリポジトリの .pi/mcp.json に置かれます。",
 	"mcp.settings.loading": "MCP サーバーを読み込み中",
