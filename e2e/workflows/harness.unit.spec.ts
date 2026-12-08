@@ -271,13 +271,30 @@ test("checks: skill ordering, tool discipline, files, spec frontmatter", () => {
 });
 
 test("a Settings breadcrumb names a section only when it ends there", () => {
-	expect(namesSettingsSection("Open Settings › Skills and turn it on.", "Skills")).toBe(true);
-	expect(
-		namesSettingsSection("Go to **Settings → Skills** (Skills from other agents).", "Skills"),
-	).toBe(true);
-	expect(namesSettingsSection("Settings > Skills > Skills from other agents", "Skills")).toBe(true);
-	expect(namesSettingsSection("Open Settings › Skills & MCP servers.", "Skills")).toBe(false);
-	expect(namesSettingsSection("Open Settings › Skills and MCP servers.", "Skills")).toBe(false);
-	expect(namesSettingsSection("Open Settings › Skillset.", "Skills")).toBe(false);
-	expect(namesSettingsSection("Open Settings › Extensions & skills.", "Skills")).toBe(false);
+	const names = (text: string) => namesSettingsSection(text, "Skills");
+	for (const text of [
+		"Open Settings › Skills and turn it on.",
+		"Go to **Settings → Skills** (Skills from other agents).",
+		"Settings > Skills > Skills from other agents",
+		"Settings › **Skills** › **Skills from other agents**",
+		"Turn it on in Settings → Skills",
+		"Settings › Skills page, then the switch",
+		"Settings › `Skills`: Skills from other agents",
+	]) {
+		expect(names(text), text).toBe(true);
+	}
+	for (const text of [
+		"Open Settings › Skills & MCP servers.",
+		"Open Settings › **Skills** & MCP servers.",
+		"Open Settings › Skills and MCP servers.",
+		"Open Settings › Skills from other agents.",
+		"Open Settings › **Skills from other agents**.",
+		"Open Settings › Skillset.",
+		"Open Settings › Extensions & skills.",
+	]) {
+		expect(names(text), text).toBe(false);
+	}
+	expect(namesSettingsSection("Settings › Workspaces to change the folder", "Workspaces")).toBe(
+		true,
+	);
 });
