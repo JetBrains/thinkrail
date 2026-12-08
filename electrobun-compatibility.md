@@ -211,7 +211,12 @@ stays the list of what it re-checks.
   `electrobun_core_last_error` symbol. **Removal gates:** the fallback goes when `getLocalInfo()` returns
   local metadata without configuring the updater, or cannot fail for a runnable app; the FFI read goes when
   the SDK's error carries the core's reason. Until then, re-check the symbol's name and signature on every
-  bump. Verify `startup.test.ts` (the broken-updater case) and a launch with `HOME` unset.
+  bump. Verify `startup.test.ts` (the broken-updater case) and a launch with `HOME` unset. The Windows
+  desktop smoke always takes this path: its copy of the app runs from the runner's 8.3 temp path
+  (`C:\Users\RUNNER~1\…`) and the core answers `UpdaterRuntimePathMismatch`, because the directory the SDK
+  derives from `process.execPath` does not match the core's own executable directory. So that job proves
+  the fallback, never a configured updater; whether an installed Windows build configures is part of
+  updater qualification.
 - **Resumed `applyUpdate()` after the quit veto.** Owner [[submodule-desktop-updates]],
   `quitCoordinator.ts`. The native updater asks the `before-quit` handlers for approval and a veto cancels
   the apply. **Removal gate:** the first `applyUpdate()` arms its replacement helper despite
