@@ -278,6 +278,22 @@ describe("MCP list request ordering", () => {
 		expectInstalled(updated);
 	});
 
+	test("a fresh read queues behind a pending read instead of sharing its older result", async () => {
+		const pending = read();
+		const fresh = requestMcpList("mcp.list", { workspaceId }, { fresh: true });
+		expect(fresh).not.toBe(pending);
+		expect(read()).toBe(fresh);
+		expect(transport.requests).toHaveLength(1);
+		const old = listResult("old");
+		transport.at(0).resolve(old);
+		expect(await pending).toBe(old);
+		expect(transport.requests.map((request) => request.method)).toEqual(["mcp.list", "mcp.list"]);
+		const after = listResult("after");
+		transport.at(1).resolve(after);
+		expect(await fresh).toBe(after);
+		expectInstalled(after);
+	});
+
 	test("mutations are serialized and never coalesced, even with identical parameters", async () => {
 		const first = remove();
 		const second = remove();

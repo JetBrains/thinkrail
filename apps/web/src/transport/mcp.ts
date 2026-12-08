@@ -41,10 +41,11 @@ function enqueueList<K extends string>(
 	connectionGeneration: number,
 	method: ListTail["method"],
 	dispatch: () => Promise<McpListResult>,
+	fresh: boolean,
 ): Promise<McpListResult> {
 	const tail = tails.get(key);
 	const pending = tail?.connectionGeneration === connectionGeneration ? tail : undefined;
-	if (method === "mcp.list" && pending?.method === "mcp.list") return pending.request;
+	if (method === "mcp.list" && !fresh && pending?.method === "mcp.list") return pending.request;
 	const request = (pending ? pending.request.then(dispatch, dispatch) : dispatch()).finally(() => {
 		if (tails.get(key)?.request === request) tails.delete(key);
 	});
@@ -52,9 +53,15 @@ function enqueueList<K extends string>(
 	return request;
 }
 
+/** `fresh` reads after a write made elsewhere (a pi settings switch): it queues behind a pending read instead of sharing it. */
+export interface McpListOptions {
+	fresh?: boolean;
+}
+
 export function requestMcpList<M extends McpListMethod>(
 	method: M,
 	params: WsParams<M>,
+	options: McpListOptions = {},
 ): Promise<McpListResult> {
 	const scope =
 		params.workspaceId === undefined
@@ -62,14 +69,21 @@ export function requestMcpList<M extends McpListMethod>(
 			: selectMcpRead(useAppStore.getState(), params.workspaceId);
 	if (!scope) return Promise.reject(new Error(t("app.transport.mcpUnavailable")));
 	const { workspaceId, connectionGeneration } = scope;
-	return enqueueList(listTails, workspaceId, connectionGeneration, method, async () => {
-		const read = selectMcpRead(useAppStore.getState(), workspaceId);
-		if (!read || read.connectionGeneration !== connectionGeneration)
-			throw new Error(t("app.transport.mcpUnavailable"));
-		const result = await getTransport().request(method, params);
-		useAppStore.getState().installMcpList(read, result);
-		return result;
-	});
+	return enqueueList(
+		listTails,
+		workspaceId,
+		connectionGeneration,
+		method,
+		async () => {
+			const read = selectMcpRead(useAppStore.getState(), workspaceId);
+			if (!read || read.connectionGeneration !== connectionGeneration)
+				throw new Error(t("app.transport.mcpUnavailable"));
+			const result = await getTransport().request(method, params);
+			useAppStore.getState().installMcpList(read, result);
+			return result;
+		},
+		options.fresh === true,
+	);
 }
 
 export function supportsUserMcp(protocolVersion: number | null): boolean {
@@ -84,15 +98,23 @@ function userMcpGeneration(): number | null {
 export function requestUserMcpList<M extends UserMcpListMethod>(
 	method: M,
 	params: WsParams<M> & { workspaceId?: never },
+	options: McpListOptions = {},
 ): Promise<McpListResult> {
 	const connectionGeneration = userMcpGeneration();
 	if (connectionGeneration === null)
 		return Promise.reject(new Error(t("app.transport.mcpUnavailable")));
-	return enqueueList(userListTails, "user", connectionGeneration, method, async () => {
-		if (userMcpGeneration() !== connectionGeneration)
-			throw new Error(t("app.transport.mcpUnavailable"));
-		return getTransport().request(method, params);
-	});
+	return enqueueList(
+		userListTails,
+		"user",
+		connectionGeneration,
+		method,
+		async () => {
+			if (userMcpGeneration() !== connectionGeneration)
+				throw new Error(t("app.transport.mcpUnavailable"));
+			return getTransport().request(method, params);
+		},
+		options.fresh === true,
+	);
 }
 
 export interface McpWatchDeps {

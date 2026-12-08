@@ -2156,6 +2156,7 @@
 	"settings.lineWidth.label": "Ancho de línea",
 	"settings.mcpEngine.description": "Integradas en el motor de pi que trae ThinkRail. Déjalas activadas salvo que necesites desactivarlas.",
 	"settings.mcpEngine.loadFailed": "No se pudieron leer las funciones del motor desde este host.",
+	"settings.mcpEngine.loading": "Leyendo las funciones del motor…",
 	"settings.mcpEngine.savedIn": "Se guarda en {{path}}.",
 	"settings.mcpEngine.savedInBoth": "Las filas marcadas como Repositorio se guardan en {{projectPath}} y solo afectan a este repositorio; las demás se guardan en {{path}}.",
 	"settings.mcpEngine.title": "Funciones del motor",

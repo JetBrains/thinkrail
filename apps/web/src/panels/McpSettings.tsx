@@ -226,6 +226,7 @@ function writeSetting(
 /** What a list of MCP servers reads and writes through: a workspace's projection, or the user servers alone. */
 interface McpOps {
 	readonly workspaceId: string | undefined;
+	/** A fresh read, queued behind a pending one: it follows a write the list itself did not make. */
 	reread: () => Promise<McpListResult>;
 	add: (scope: McpServerScope, name: string, entry: McpServerEntryInput) => Promise<McpListResult>;
 	remove: (summary: McpServerSummary) => Promise<McpListResult>;
@@ -237,7 +238,7 @@ interface McpOps {
 function workspaceOps(workspaceId: string): McpOps {
 	return {
 		workspaceId,
-		reread: () => requestMcpList("mcp.list", { workspaceId }),
+		reread: () => requestMcpList("mcp.list", { workspaceId }, { fresh: true }),
 		add: (scope, name, entry) => requestMcpList("mcp.add", { workspaceId, scope, name, entry }),
 		remove: (summary) =>
 			refreshOnFailure(workspaceId, () =>
@@ -258,7 +259,7 @@ export function userOps(
 ): McpOps {
 	return {
 		workspaceId: undefined,
-		reread: () => write(() => requestUserMcpList("mcp.list", {})),
+		reread: () => write(() => requestUserMcpList("mcp.list", {}, { fresh: true })),
 		add: (_scope, name, entry) =>
 			write(() => requestUserMcpList("mcp.add", { scope: "user", name, entry })),
 		remove: (summary) =>
@@ -1155,6 +1156,7 @@ export function McpServersPanel({
 		</SettingsList>
 	);
 
+	const rereadAfterEngineChange = () => void ops.reread().catch(() => {});
 	const detailRow = rows.find((row) => row.key === details);
 	const logRow = log ? rows.find((row) => row.key === log.key) : undefined;
 	const userLabel = t("settings.catalog.mcpUserServers.label");
@@ -1307,7 +1309,7 @@ export function McpServersPanel({
 						)}
 					</SettingsGroup>
 				) : null}
-				<McpEngineGroup onChanged={() => void ops.reread().catch(() => {})} />
+				<McpEngineGroup onMcpChanged={rereadAfterEngineChange} />
 			</SettingsPage>
 			{adding ? (
 				<McpAddDialog

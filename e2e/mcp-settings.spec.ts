@@ -15,6 +15,7 @@ import { resolveBunExecutable } from "./fixtures/executables";
 import { E2E_FIXTURE_REPO, E2E_PI_AGENT_DIR } from "./fixtures/paths";
 import { shot } from "./fixtures/screenshots";
 import { seedWorkspaceSession } from "./fixtures/sessions";
+import { E2eWire } from "./fixtures/wire";
 
 const BUN = resolveBunExecutable();
 const STDIO_SERVER = fileURLToPath(
@@ -590,4 +591,71 @@ test("switching pi's MCP client off and back on from Engine features updates the
 	} finally {
 		rmSync(USER_CONFIG, { force: true });
 	}
+});
+
+test("pi's MCP client switched off elsewhere updates Engine features and the page's controls here", async ({
+	page,
+}) => {
+	writeFileSync(
+		USER_CONFIG,
+		JSON.stringify({ mcpServers: { "user-alpha": { command: BUN, args: [STDIO_SERVER] } } }),
+	);
+	const wire = await (async () => {
+		await openAppFresh(page);
+		return E2eWire.connect(Number(new URL(page.url()).port));
+	})();
+	const setMcp = (enabled: boolean) =>
+		wire.request("packages.setResourceEnabled", {
+			path: "builtin:mcp",
+			type: "extensions",
+			scope: "user",
+			enabled,
+		});
+	try {
+		await openMcpSettings(page);
+		const settings = page.getByTestId("settings-mcp");
+		const mcpSwitch = settings.getByTestId("builtin-toggle-mcp");
+		await expect(mcpSwitch).toHaveAttribute("data-active", "true");
+		await expect(settings.getByTestId("mcp-add")).toBeEnabled();
+
+		await setMcp(false);
+		await expect(mcpSwitch).toHaveAttribute("data-active", "false", { timeout: 15_000 });
+		await expect(settings.getByTestId("mcp-handled-elsewhere")).toBeVisible();
+		await expect(settings.getByTestId("mcp-add")).toBeDisabled();
+
+		await setMcp(true);
+		await expect(mcpSwitch).toHaveAttribute("data-active", "true", { timeout: 15_000 });
+		await expect(settings.getByTestId("mcp-handled-elsewhere")).toHaveCount(0);
+		await expect(settings.getByTestId("mcp-add")).toBeEnabled();
+		await closeSettings(page);
+	} finally {
+		await setMcp(true).catch(() => {});
+		wire.close();
+		rmSync(USER_CONFIG, { force: true });
+	}
+});
+
+test("a search jump to Engine features lands while pi's package list is slow, then moves onto its first row", async ({
+	page,
+}) => {
+	await page.routeWebSocket(/\/ws(\?|$)/, (route) => {
+		const server = route.connectToServer();
+		route.onMessage((message) => {
+			if (message.toString().includes('"packages.list"')) {
+				setTimeout(() => server.send(message), 2_500);
+			} else server.send(message);
+		});
+		server.onMessage((message) => route.send(message));
+	});
+	await openAppFresh(page);
+	await openSettingsSection(page, "privacy");
+	await page.keyboard.press("s");
+	await page.keyboard.type("tool search");
+	const hit = page.locator('[data-testid="settings-search-result"][data-result-id="pi-builtins"]');
+	await expect(hit).toBeVisible();
+	await hit.click();
+	await expect(page.getByTestId("settings-nav-mcp")).toHaveAttribute("data-active", "true");
+	await expect(page.getByTestId("builtins-loading")).toBeFocused();
+	await expect(page.getByTestId("builtin-row-mcp")).toBeFocused({ timeout: 10_000 });
+	await closeSettings(page);
 });

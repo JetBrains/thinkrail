@@ -4,8 +4,15 @@ import { type Translator, useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import { Switch } from "@thinkrail/ui/switch";
 import { cn } from "@thinkrail/ui/utils";
-import { useState } from "react";
-import { SETTINGS_TAG, SettingsGroup, SettingsNotice, SettingsRow } from "@/settingsKit";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+	focusSettingRow,
+	SETTINGS_TAG,
+	SettingsGroup,
+	SettingsLine,
+	SettingsNotice,
+	SettingsRow,
+} from "@/settingsKit";
 import { selectActiveRepoWorkspaceId, useAppStore } from "@/store";
 import { supportsPiPackages } from "@/transport";
 import { SETTING } from "./settingsCatalog";
@@ -132,12 +139,30 @@ export function PiBuiltinsGroup({
 	);
 }
 
+/** A focusable `pi-builtins` landing while `packages.list` is read, so a search jump never times out on it. */
+function EngineLoadingRow({ onLeaveFocused }: { onLeaveFocused: () => void }) {
+	const t = useT();
+	useLayoutEffect(
+		() => () => {
+			if (document.activeElement?.closest(`[data-setting-row="${LOADING_ROW}"]`)) onLeaveFocused();
+		},
+		[onLeaveFocused],
+	);
+	return (
+		<SettingsLine rowId={LOADING_ROW} settingId={SETTING.piBuiltins.id} testId="builtins-loading">
+			<p className="py-8 text-text-muted tr-text-metadata">{t("settings.mcpEngine.loading")}</p>
+		</SettingsLine>
+	);
+}
+
+const LOADING_ROW = "builtins-loading";
+
 /**
  * The MCP servers page's group of pi's built-in MCP client and tool search, read through `packages.list`.
- * `onChanged` runs after a switch settles, so the page re-reads `mcp.list` (the MCP client's switch
- * decides whether that page is read-only).
+ * `onMcpChanged` runs whenever the effective MCP client switch changes in that catalog — a click here,
+ * another window, the agent — so the page re-reads `mcp.list`, which decides whether it is read-only.
  */
-export function McpEngineGroup({ onChanged }: { onChanged?: (() => void) | undefined }) {
+export function McpEngineGroup({ onMcpChanged }: { onMcpChanged?: (() => void) | undefined }) {
 	const t = useT();
 	const protocolVersion = useAppStore((state) => state.protocolVersion);
 	const packagesVersion = useAppStore((state) => state.packagesVersion);
@@ -153,7 +178,37 @@ export function McpEngineGroup({ onChanged }: { onChanged?: (() => void) | undef
 		updateCheck: false,
 	});
 	const { catalog } = packages;
-	if (!enabled || catalog === "loading") return null;
+	const mcpOn =
+		catalog === "loading" || catalog === "failed"
+			? undefined
+			: catalog.builtins.find((builtin) => builtin.name === "mcp")?.enabled;
+	const seenMcpOn = useRef<boolean | undefined>(undefined);
+	useEffect(() => {
+		if (mcpOn === undefined) return;
+		const previous = seenMcpOn.current;
+		seenMcpOn.current = mcpOn;
+		if (previous !== undefined && previous !== mcpOn) onMcpChanged?.();
+	}, [mcpOn, onMcpChanged]);
+	const carryFocus = useRef(false);
+	const onLeaveFocused = useCallback(() => {
+		carryFocus.current = true;
+	}, []);
+	useEffect(() => {
+		if (catalog === "loading" || !carryFocus.current) return;
+		carryFocus.current = false;
+		const landing = document.querySelector<HTMLElement>(
+			`[data-setting-id="${SETTING.piBuiltins.id}"]`,
+		);
+		if (landing) focusSettingRow(landing, null);
+	}, [catalog]);
+	if (!enabled) return null;
+	if (catalog === "loading") {
+		return (
+			<SettingsGroup testId="settings-builtins" title={t("settings.mcpEngine.title")}>
+				<EngineLoadingRow onLeaveFocused={onLeaveFocused} />
+			</SettingsGroup>
+		);
+	}
 	if (catalog === "failed") {
 		return (
 			<SettingsGroup testId="settings-builtins" title={t("settings.mcpEngine.title")}>
@@ -187,7 +242,7 @@ export function McpEngineGroup({ onChanged }: { onChanged?: (() => void) | undef
 			projectSettingsPath={catalog.projectSettingsPath}
 			busy={packages.busy}
 			errors={packages.errors}
-			onToggle={(builtin, on) => void packages.toggleBuiltin(builtin, on).then(onChanged)}
+			onToggle={packages.toggleBuiltin}
 		/>
 	);
 }

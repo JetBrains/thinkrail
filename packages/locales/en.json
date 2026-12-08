@@ -4297,6 +4297,7 @@
 	"settings.lineWidth.unit": "chars",
 	"settings.mcpEngine.description": "Built into the pi engine ThinkRail ships. Keep them on unless you need them off.",
 	"settings.mcpEngine.loadFailed": "Couldn't read the engine features from this host.",
+	"settings.mcpEngine.loading": "Reading the engine features…",
 	"settings.mcpEngine.savedIn": "Saved in {{path}}.",
 	"settings.mcpEngine.savedInBoth": "Rows marked Repository are saved in {{projectPath}} and apply to this repository only; the others are saved in {{path}}.",
 	"settings.mcpEngine.title": "Engine features",
