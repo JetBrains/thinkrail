@@ -3954,10 +3954,15 @@ export const useAppStore = create<AppState>((set, get) => ({
 		}),
 	markSkillsSynced: (sessionId, syncedTick) =>
 		set((s) => {
-			if (!s.sessions[sessionId]) return {};
+			const runtime = s.sessions[sessionId];
+			if (!runtime) return {};
 			const synced = Math.max(s.skillsSyncedTickBySession[sessionId] ?? 0, syncedTick);
 			return {
 				skillsSyncedTickBySession: { ...s.skillsSyncedTickBySession, [sessionId]: synced },
+				sessions: {
+					...s.sessions,
+					[sessionId]: { ...runtime, statsRefreshTick: runtime.statsRefreshTick + 1 },
+				},
 			};
 		}),
 	updateFileTabContent: (workspaceId, id, content, meta, tick) =>
