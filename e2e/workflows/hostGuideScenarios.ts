@@ -1,45 +1,30 @@
 import { checks, defineScenario, type ScenarioDef, signals } from "./harness";
 
-const CRUMB_SEPARATOR = /^\s*(?:[›>→]|->|\s-\s)/;
-const CRUMB_END = /^(?:$|[\s]*[.,;:!?)\]"'”’(—–\n])/;
-/** Words that may follow a section's name in prose without making it a longer, different label. */
-const CRUMB_CONTINUATIONS = new Set([
-	"page",
-	"section",
-	"tab",
-	"panel",
-	"to",
-	"then",
-	"in",
-	"on",
-	"under",
-	"where",
-	"which",
-	"lets",
-	"has",
-	"is",
-]);
+/** What, right after a section's name, makes it a longer label instead: `Skillset`, `Skills & MCP servers`, `Skills and MCP servers`. */
+const LONGER_LABEL = [
+	/^[\p{L}\p{N}]/u,
+	/^\s*[&+/]\s*\p{L}/u,
+	/^\s+(?:and|or)\s+(?:mcp|extensions?|skills?|servers?|workspaces?)\b/iu,
+];
 
-/** Whether the text after a section's name keeps that name whole: `Settings › Skills.`, `› Skills › …`, `› Skills and turn it on`. */
-function endsAtSection(rest: string): boolean {
-	if (CRUMB_SEPARATOR.test(rest) || CRUMB_END.test(rest)) return true;
-	const words = /^\s+([\p{L}\p{N}&+]+)(?:\s+([\p{L}\p{N}]+))?/u.exec(rest);
-	if (!words) return false;
-	const [, first = "", second = ""] = words;
-	if (first === "and" || first === "or") return second !== "" && second === second.toLowerCase();
-	return CRUMB_CONTINUATIONS.has(first);
-}
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
- * A breadcrumb that ends at the named section — `Settings › Skills`, `Settings › **Skills** › …` — never a
- * longer label that does not exist: `Skills & MCP servers`, `Skills from other agents`, `Skillset`.
+ * Whether the text sends the user to `Settings › <section>` as it exists — formatted or not, followed by
+ * prose or a deeper crumb — and not to a longer label that does not: `Skills & MCP servers`, or one of
+ * `longerLabels` read as part of the section's name (`Skills from other agents`).
  */
-export function namesSettingsSection(text: string, section: string): boolean {
-	const plain = text.replace(/[*_`]/g, "");
-	const escaped = section.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-	const crumb = new RegExp(`Settings\\s*(?:[›>→]|->|-)\\s*${escaped}`, "giu");
+export function namesSettingsSection(
+	text: string,
+	section: string,
+	longerLabels: readonly string[] = [],
+): boolean {
+	const plain = text.replace(/[*_`]/g, "").replace(/\s+/g, " ");
+	const crumb = new RegExp(`Settings\\s*(?:[›>→]|->|-)\\s*${escapeRegExp(section)}`, "giu");
+	const longer = longerLabels.map((label) => new RegExp(`^\\s+${escapeRegExp(label)}\\b`, "iu"));
 	for (const match of plain.matchAll(crumb)) {
-		if (endsAtSection(plain.slice(match.index + match[0].length))) return true;
+		const rest = plain.slice(match.index + match[0].length);
+		if (![...LONGER_LABEL, ...longer].some((pattern) => pattern.test(rest))) return true;
 	}
 	return false;
 }
@@ -287,7 +272,7 @@ export const HOST_GUIDE_SCENARIOS: readonly ScenarioDef[] = [
 				const text = log.assistantTexts().join("\n");
 				return (
 					namesSettingsSection(text, "Workspaces") &&
-					namesSettingsSection(text, "Skills") &&
+					namesSettingsSection(text, "Skills", ["from other agents"]) &&
 					/(cache|memory|overwrit|restart)/i.test(text)
 				);
 			}),
