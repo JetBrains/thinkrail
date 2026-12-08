@@ -11,7 +11,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ModelsRefreshOptions, ModelsRefreshResult } from "@earendil-works/pi-ai";
 import { SettingsManager } from "@earendil-works/pi-coding-agent";
-import { InstalledExtensions, installedExtensions, startInstalledExtensions } from "../extensions";
+import {
+	EXTENSION_LOAD_TIMEOUT_MS,
+	InstalledExtensions,
+	installedExtensions,
+	startInstalledExtensions,
+} from "../extensions";
 import { observeLoggedErrors } from "../log";
 import { buildResourceLoader, installedExtensionFactories } from "./extensions";
 import { packageSourceIdentity, setDisabledPackagesResolver } from "./packages";
@@ -284,7 +289,13 @@ function writeInstalledHalf(
 		fail = false,
 		sessionAtLoad = false,
 		gate = false,
-	}: { fail?: boolean; sessionAtLoad?: boolean; gate?: boolean } = {},
+		virtualModel = false,
+	}: {
+		fail?: boolean;
+		sessionAtLoad?: boolean;
+		gate?: boolean;
+		virtualModel?: boolean;
+	} = {},
 ): string {
 	const folder = join(root, name);
 	mkdirSync(join(folder, "server"), { recursive: true });
@@ -315,6 +326,12 @@ function writeInstalledHalf(
 		],
 	};
 	const register = `pi.registerProvider(${JSON.stringify(name)}, ${JSON.stringify(provider)})`;
+	const registerVirtualModel = `pi.registerVirtualModel({
+		provider: ${JSON.stringify(name)},
+		id: ${JSON.stringify(`${name}-virtual`)},
+		name: ${JSON.stringify(`${name} virtual`)},
+		route: () => ({ model: null, thinkingLevel: "off" }),
+	})`;
 	// The gate fixture tells the real loader from the Settings catalog's inert API: only the loader
 	// throws from getSettings() while a factory runs.
 	const factories = fail
@@ -324,13 +341,15 @@ function writeInstalledHalf(
 				let real = false;
 				try { pi.getSettings(); } catch { real = true; }
 				if (!real) return;
-				globalThis.__thinkrailInstalledGateStarted = true;
+				globalThis.__thinkrailInstalledGateStarted?.();
 				await globalThis.__thinkrailInstalledGate;
 				${register};
 			})]`
 			: sessionAtLoad
 				? `[(pi) => { ${register}; pi.getSettings(); }]`
-				: `[(pi) => ${register}]`;
+				: virtualModel
+					? `[(pi) => { ${register}; ${registerVirtualModel}; }]`
+					: `[(pi) => ${register}]`;
 	writeFileSync(
 		join(folder, "server", "index.ts"),
 		`export default { name: ${JSON.stringify(name)}, extensions: ${factories} };\n`,
@@ -415,7 +434,7 @@ test("a half that needs the session while loading is skipped, and the others sti
 test("a generation swap during a late refresh re-applies providers to the new generation", async () => {
 	const hooks = globalThis as typeof globalThis & {
 		__thinkrailInstalledGate?: Promise<void>;
-		__thinkrailInstalledGateStarted?: boolean;
+		__thinkrailInstalledGateStarted?: () => void;
 		__thinkrailInstalledGateOpen?: () => void;
 	};
 	await inAgentDir(async ({ root }) => {
@@ -426,18 +445,23 @@ test("a generation swap during a late refresh re-applies providers to the new ge
 			const first = await preparedGeneration();
 			activatePiRuntimeGeneration(first);
 			const source = writeInstalledHalf(root, "gated-ext", { gate: true });
-			delete hooks.__thinkrailInstalledGateStarted;
-			const gateStarted = () => Boolean(hooks.__thinkrailInstalledGateStarted);
+			let signalStarted = () => {};
+			const started = new Promise<void>((resolve) => {
+				signalStarted = resolve;
+			});
+			hooks.__thinkrailInstalledGateStarted = signalStarted;
 			hooks.__thinkrailInstalledGate = new Promise((resolve) => {
 				hooks.__thinkrailInstalledGateOpen = resolve;
 			});
 			writeFileSync(join(dataDir, "extensions.json"), JSON.stringify({ extensions: [source] }));
 			await installedExtensions()?.reconcile();
 			const refreshing = refreshInstalledExtensionProviders();
-			for (let i = 0; i < 200 && !gateStarted(); i += 1) {
-				await Bun.sleep(10);
-			}
-			expect(gateStarted()).toBe(true);
+			await Promise.race([
+				started,
+				Bun.sleep(EXTENSION_LOAD_TIMEOUT_MS + 5_000).then(() => {
+					throw new Error("the gated installed half never started loading");
+				}),
+			]);
 			// The new generation boots before the swap completes, so it misses the half; the retry adds it.
 			configureInstalledExtensionFactories(() => []);
 			const second = await preparedGeneration();
@@ -472,6 +496,31 @@ test("providers from a half installed after startup join the active catalog", as
 			await refreshInstalledExtensionProviders();
 			expect(generation.runtime.getRegisteredProviderIds()).toContain("late-ext");
 			expect((await getPiRuntimeGeneration()).extensionProviderIds.has("late-ext")).toBe(true);
+		} finally {
+			stop();
+		}
+	});
+});
+
+test("a late refresh leaves virtual models to the chat that registers them", async () => {
+	await inAgentDir(async ({ root }) => {
+		configureInstalledExtensionFactories(installedExtensionFactories);
+		const { dataDir, stop } = installedExtensionsFor(root);
+		try {
+			await installedExtensions()?.reconcile();
+			const generation = await preparedGeneration();
+			activatePiRuntimeGeneration(generation);
+			const source = writeInstalledHalf(root, "virtual-ext", { virtualModel: true });
+			writeFileSync(join(dataDir, "extensions.json"), JSON.stringify({ extensions: [source] }));
+			await installedExtensions()?.reconcile();
+			const registerVirtualModel = spyOn(generation.runtime, "registerVirtualModel");
+			try {
+				await refreshInstalledExtensionProviders();
+				expect(generation.runtime.getRegisteredProviderIds()).toContain("virtual-ext");
+				expect(registerVirtualModel).not.toHaveBeenCalled();
+			} finally {
+				registerVirtualModel.mockRestore();
+			}
 		} finally {
 			stop();
 		}

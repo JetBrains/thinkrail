@@ -268,6 +268,7 @@ const NO_EXTENSION_PROVIDERS: ExtensionProviderPass = { applied: 0, registered: 
 function applyPendingProviderRegistrations(
 	runtime: ModelRuntime,
 	loaded: LoadExtensionsResult,
+	{ virtualModels = true }: { virtualModels?: boolean } = {},
 ): { applied: number; failures: number; registered: ReadonlySet<string> } {
 	let failures = 0;
 	let applied = 0;
@@ -287,8 +288,10 @@ function applyPendingProviderRegistrations(
 	for (const { provider } of loaded.runtime.pendingNativeProviderRegistrations) {
 		register(() => runtime.registerNativeProvider(provider), provider.id);
 	}
-	for (const { definition } of loaded.runtime.pendingVirtualModelRegistrations) {
-		register(() => runtime.registerVirtualModel(definition));
+	if (virtualModels) {
+		for (const { definition } of loaded.runtime.pendingVirtualModelRegistrations) {
+			register(() => runtime.registerVirtualModel(definition));
+		}
 	}
 	return { applied, failures, registered };
 }
@@ -361,6 +364,7 @@ async function loadInstalledServerHalves(
 async function registerInstalledExtensionProviders(
 	runtime: ModelRuntime,
 	deadline: number,
+	options?: { virtualModels?: boolean },
 ): Promise<ExtensionProviderPass> {
 	const factories = installedExtensionFactorySource();
 	if (factories.length === 0) return NO_EXTENSION_PROVIDERS;
@@ -374,11 +378,15 @@ async function registerInstalledExtensionProviders(
 	}
 	if (!loaded) {
 		log.warn(
-			`installed extension loading exceeded ${timeout}ms; their providers join the catalog when a chat loads the extension`,
+			`installed extension loading ran out of the ${EXTENSION_LOAD_TIMEOUT_MS}ms catalog deadline; their providers join the catalog when a chat loads the extension`,
 		);
 		return NO_EXTENSION_PROVIDERS;
 	}
-	const { applied, failures, registered } = applyPendingProviderRegistrations(runtime, loaded);
+	const { applied, failures, registered } = applyPendingProviderRegistrations(
+		runtime,
+		loaded,
+		options,
+	);
 	const total = loaded.errors.length + failures;
 	if (total > 0) {
 		log.warn(
@@ -454,12 +462,13 @@ async function applyInstalledExtensionProviders(): Promise<void> {
 		const active = activeGeneration;
 		const generation = await active?.catch(() => undefined);
 		if (!generation) return;
-		const pass = await registerInstalledExtensionProviders(
-			generation.runtime,
-			Date.now() + EXTENSION_LOAD_TIMEOUT_MS,
-		);
+		const deadline = Date.now() + EXTENSION_LOAD_TIMEOUT_MS;
+		// A virtual model's route binds the loader's session ctx, so only a chat's loader may register one.
+		const pass = await registerInstalledExtensionProviders(generation.runtime, deadline, {
+			virtualModels: false,
+		});
 		if (pass.applied === 0) return;
-		await refreshProviderCatalog(generation.runtime, Date.now() + EXTENSION_LOAD_TIMEOUT_MS);
+		await refreshProviderCatalog(generation.runtime, deadline);
 		if (activeGeneration !== active) continue;
 		activeGeneration = Promise.resolve({
 			...generation,

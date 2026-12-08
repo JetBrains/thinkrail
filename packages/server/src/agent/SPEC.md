@@ -119,8 +119,10 @@ re-opened transcripts provider-valid.
     they register); a user package installed after preparation reaches the runtime only through a chat's
     load until the next generation's pass registers it; an installed half installed after preparation
     reaches it through `refreshInstalledExtensionProviders` on the reconcile hook, and one removed after
-    preparation keeps its registrations until the next generation or restart, since that hook only adds; a
-    package switched off after preparation keeps its registrations until then.
+    preparation keeps its registrations until the next generation or restart, since that hook only adds;
+    that hook re-applies providers and native providers only, because a virtual model's route binds the
+    session that registered it and a chat's loader owns those; a package switched off after preparation
+    keeps its registrations until then.
     An installed half whose factory needs a bound session `ctx` while loading raises and is skipped: the
     pass has no runner, only queued registrations.
 
@@ -1515,9 +1517,10 @@ re-opened transcripts provider-valid.
   `settleSessionsForShutdown`) + `CreateSessionInput`/`CreateSessionResult` + `SessionEventPayload`;
   the runtime-generation facade (`usePiRuntime`, candidate prepare/activate, current generation id, and the
   closed `load-failed` outcome—no manager internals) plus `configurePiRuntime`/factory test seams, the
-  pre-bootstrap `configurePiRuntimeGenerationInitializer` composition seam, and
-  `configureInstalledExtensionFactories`, which supplies the installed server halves the catalog pass
-  loads; `listModelContextSettings` /
+  pre-bootstrap `configurePiRuntimeGenerationInitializer` composition seam,
+  `configureInstalledExtensionFactories` with `installedExtensionFactories` (the installed server halves
+  the catalog pass loads), and `refreshInstalledExtensionProviders` (the reconcile hook's late pass);
+  `listModelContextSettings` /
   `setModelContextWindow` (the `modelContext` adapter); `disableSessionServerFallback` (the `serverFallback` repair); `readCacheWarmingSetting` / `writeCacheWarmingMode`
   (the `cacheWarming` adapter); `listCustomEndpoints` / `probeCustomEndpoint` /
   `saveCustomEndpoint` / `removeCustomEndpoint` (the `customEndpoints` adapter); `setModelsFilePublisher`

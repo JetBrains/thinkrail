@@ -233,8 +233,11 @@ A folder source is never copied: it loads from where it is, and nothing under it
   after start re-runs the installed half against the active runtime through
   `refreshInstalledExtensionProviders`, so a newly installed extension's providers appear without waiting
   for a chat, and merges their ids into the generation's `extensionProviderIds` for `provider.status`.
-  Accepted gaps: it only adds, so removing an extension leaves its registrations for the rest of the
-  process; a factory that needs a bound session `ctx` while loading raises and is skipped.
+  That late pass applies providers and native providers only: a virtual model's route binds the session
+  that registered it, so a chat's loader owns one.
+  Accepted gaps: it only adds, so removing an extension leaves its registrations on the active runtime
+  until the next generation or restart; a factory that needs a bound session `ctx` while loading raises
+  and is skipped.
 
 ## Boundary
 
