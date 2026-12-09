@@ -992,6 +992,24 @@ test("a foreground error outcome surfaces as a tool error carrying the reason", 
 	await service.disposeChildrenOf(parent.sessionId);
 });
 
+test("a fallback run that fails still names the substitution", async () => {
+	fauxA.setResponses([
+		fauxAssistantMessage(
+			fauxToolCall("Agent", { subagent_type: "scout", task: "Fail.", model: "fauxa/missing" }),
+		),
+		fauxAssistantMessage("partial", { stopReason: "error", errorMessage: "boom" }),
+		fauxAssistantMessage("PARENT_SAW_FALLBACK_ERROR"),
+	]);
+
+	await parent.prompt("Send a doomed scout on a stale model.");
+
+	const text = lastToolResultText();
+	expect(text).toContain('Model "fauxa/missing" is not available in this session');
+	expect(text).toContain("failed: boom");
+	expect(transcript()).toContain("PARENT_SAW_FALLBACK_ERROR");
+	await service.disposeChildrenOf(parent.sessionId);
+});
+
 test("max_turns flows from the definition into the run: the cap steers the wrap-up", async () => {
 	fauxA.setResponses([
 		fauxAssistantMessage(fauxToolCall("Agent", { subagent_type: "capped", task: "Loop." })),

@@ -350,6 +350,10 @@ ${known}`,
 						...(params.model !== undefined ? { model: params.model } : {}),
 					});
 					const fallback = mapping.modelFallback;
+					const fallbackNote =
+						fallback === undefined
+							? ""
+							: `Model "${fallback.requested}" is not available in this session; ran on the parent's model instead.\n\n`;
 					const child = await service.createChild({
 						parent: ctx.sessionManager.getSessionId(),
 						visibility: "hidden",
@@ -418,19 +422,14 @@ ${known}`,
 					if (outcome.status === "error") {
 						erroredRunDetails.set(toolCallId, outcome.details);
 						throw new Error(
-							`Subagent "${definition.name}" (${child.sessionId}) failed: ${boundedText(outcome)}`,
+							`${fallbackNote}Subagent "${definition.name}" (${child.sessionId}) failed: ${boundedText(outcome)}`,
 						);
 					}
 					return {
 						content: [
 							{
 								type: "text",
-								text: boundedText(
-									outcome,
-									fallback === undefined
-										? ""
-										: `Model "${fallback.requested}" is not available in this session; ran on the parent's model instead.\n\n`,
-								),
+								text: boundedText(outcome, fallbackNote),
 							},
 						],
 						details: outcome.details,
