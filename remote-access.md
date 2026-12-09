@@ -55,7 +55,9 @@ browser's Claim and Join pages check the key that answers against it before they
 runs the relay role with a Let's Encrypt certificate and prints its URL — whose fragment is the relay's
 key — its fingerprint and a one-time pairing token; a host behind NAT pairs with `serve --relay-url …
 --relay-token …` or Settings → People & devices → Remote access and keeps one channel to the relay,
-which remembers paired host keys and admits no other. Over that link the relay opens a `client` stream
+which remembers paired host keys and admits no other; *Unpair from relay* there has the relay forget the
+host over that same link, and `thinkrail relay --install` makes the relay a user service as `serve --install`
+does. Over that link the relay opens a `client` stream
 for each installed client at `wss://<relay>/c/<hostId>` — the client's own channel to the host, passed
 through as ciphertext — and an `http` stream for each browser request or socket on the host's own relay
 port, where the relay terminates TLS and the host serves cookies as for direct https (Decision 6). It

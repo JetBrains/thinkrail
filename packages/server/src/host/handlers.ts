@@ -915,6 +915,7 @@ const handlers: WsHandlers = {
 	"access.setTailscale": accessWire.setTailscale,
 	"access.relayLink": accessWire.relayLink,
 	"access.relayUnlink": accessWire.relayUnlink,
+	"access.relayUnpair": accessWire.relayUnpair,
 	"access.revokeGrant": accessWire.revokeGrant,
 	"presence.update": clientViewWire.presence,
 	"client.subscribe": clientViewWire.subscribe,

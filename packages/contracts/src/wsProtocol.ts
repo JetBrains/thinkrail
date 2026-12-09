@@ -187,7 +187,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 153;
+export const PROTOCOL_VERSION = 154;
+export const RELAY_UNPAIR_PROTOCOL_VERSION = 154;
 export const SHARE_PROTOCOL_VERSION = 153;
 export const PUSH_PROTOCOL_VERSION = 152;
 export const RELAY_PROTOCOL_VERSION = 151;
@@ -725,6 +726,7 @@ export const WS_METHODS = {
 	accessSetTailscale: "access.setTailscale",
 	accessRelayLink: "access.relayLink",
 	accessRelayUnlink: "access.relayUnlink",
+	accessRelayUnpair: "access.relayUnpair",
 	accessRevokeGrant: "access.revokeGrant",
 	presenceUpdate: "presence.update",
 	clientSubscribe: "client.subscribe",
@@ -1814,6 +1816,7 @@ export interface WsMethodMap {
 	"access.setTailscale": { params: AccessTailscaleParams; result: Ack };
 	"access.relayLink": { params: AccessRelayLinkParams; result: Ack };
 	"access.relayUnlink": { params: Record<string, never>; result: Ack };
+	"access.relayUnpair": { params: Record<string, never>; result: Ack };
 	"access.revokeGrant": { params: AccessRevokeGrantParams; result: Ack };
 	"presence.update": { params: PresenceUpdateParams; result: Ack };
 	"client.subscribe": { params: ClientSubscribeParams; result: Ack };
@@ -1857,6 +1860,7 @@ export type WsErrorCode =
 	| "ACCESS_DENIED"
 	| "ACCESS_UNKNOWN"
 	| "RELAY_URL_INVALID"
+	| "RELAY_UNPAIR_FAILED"
 	| "UNKNOWN_COMMIT"
 	| "PUSH_AUTH_FAILED"
 	| "NOT_GIT"
