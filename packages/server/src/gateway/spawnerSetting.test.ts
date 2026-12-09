@@ -1,15 +1,16 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { GatewaySpawnerSetting } from "@thinkrail/contracts";
 import { errorCodeOf } from "@thinkrail/shared/codedError";
 import { CONTAINER_HOME, type CommandRunner, osUserForPerson } from "../spawner";
 import {
 	CONTAINER_SOCKET_ROOT,
-	type GatewaySpawnerSetting,
 	gatewaySpawner,
 	OS_USER_LAYOUT,
 	readSpawnerSetting,
+	writeSpawnerSetting,
 } from "./spawnerSetting";
 
 const root = mkdtempSync(join(tmpdir(), "thinkrail-spawner-setting-"));
@@ -46,6 +47,13 @@ describe("the gateway's Spawner setting", () => {
 		expect(
 			readSpawnerSetting(dirWith(JSON.stringify({ ...CONTAINER, network: "thinkrail-hosts" }))),
 		).toEqual({ ...CONTAINER, network: "thinkrail-hosts" });
+	});
+
+	test("is kept 0600 for the next start once chosen", () => {
+		const dir = dirWith(null);
+		writeSpawnerSetting(dir, { ...CONTAINER, network: "tr-hosts" });
+		expect(readSpawnerSetting(dir)).toEqual({ ...CONTAINER, network: "tr-hosts" });
+		expect(statSync(join(dir, "spawner.json")).mode & 0o777).toBe(0o600);
 	});
 
 	test("refuses a setting it cannot read, so the gateway does not start on a guess", async () => {

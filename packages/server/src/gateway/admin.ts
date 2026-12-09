@@ -5,6 +5,7 @@ import {
 	type GatewayApiResult,
 	type GatewayApiRoute,
 	type GatewayErrorCode,
+	type GatewaySpawnerSetting,
 	type GatewayState,
 	isGatewayProviderKind,
 } from "@thinkrail/contracts";
@@ -20,6 +21,7 @@ import {
 	removePerson,
 } from "../people";
 import type { PersonHosts } from "./hosts";
+import { parseSpawnerSetting } from "./spawnerSetting";
 import { GatewayInputError, type GatewayStore } from "./store";
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -39,6 +41,12 @@ export interface AdminApiOptions {
 	readonly publicUrls: readonly string[];
 	/** A person was removed: their proxied connections end now. */
 	readonly onRemoved: (personId: string) => void;
+	/** The Spawner setting new hosts start under, and switching it; null when the backend is fixed. */
+	readonly spawner: {
+		setting(): GatewaySpawnerSetting | undefined;
+		/** Builds the setting's backend (an invalid one throws `SPAWNER_INVALID_SPEC`), keeps it and uses it for new hosts. */
+		choose(setting: GatewaySpawnerSetting): void;
+	} | null;
 }
 
 class RequestError extends Error {
@@ -105,6 +113,13 @@ const PARSERS: { readonly [R in GatewayApiRoute]: (body: Body) => GatewayApiPara
 		if (typeof body.enabled !== "boolean") throw new RequestError("invalid-request");
 		return { personId: id(body.personId), enabled: body.enabled };
 	},
+	spawner: (body) => {
+		try {
+			return parseSpawnerSetting(body);
+		} catch {
+			throw new RequestError("invalid-request");
+		}
+	},
 };
 
 const isRoute = (route: string): route is GatewayApiRoute => Object.hasOwn(PARSERS, route);
@@ -136,16 +151,18 @@ function codeOf(error: unknown): GatewayErrorCode | null {
 
 /** `/gateway/api/*`: the admin surface's state and actions, from the gateway origin, for a principal holding the gateway's admin. */
 export function createAdminApi(options: AdminApiOptions) {
-	const { people, store, hosts, publicUrls, onRemoved } = options;
+	const { people, store, hosts, publicUrls, onRemoved, spawner } = options;
 
 	const state = async (): Promise<GatewayState> => {
 		const access = accessState(people(), publicUrls);
+		const setting = spawner?.setting();
 		return {
 			access,
 			hosts: await Promise.all(access.people.map((person) => hosts.statusOf(person.id))),
 			revoked: store.revokedPeople(),
 			providers: store.providers(),
 			usage: store.usage(),
+			...(setting ? { spawner: setting } : {}),
 		};
 	};
 
@@ -201,6 +218,17 @@ export function createAdminApi(options: AdminApiOptions) {
 		"model-access": async ({ personId, enabled }) => {
 			store.setModelAccess(known(personId), enabled);
 			await hosts.pushModels(personId);
+			return state();
+		},
+		spawner: async (setting) => {
+			if (!spawner) throw new RequestError("invalid-request");
+			try {
+				spawner.choose(setting);
+			} catch (error) {
+				if (errorCodeOf(error) === "SPAWNER_INVALID_SPEC")
+					throw new RequestError("invalid-request");
+				throw error;
+			}
 			return state();
 		},
 	};

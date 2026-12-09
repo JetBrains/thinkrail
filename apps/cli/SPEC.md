@@ -162,9 +162,12 @@ like `serve` (`parseGatewayArgs` reuses `parseServeArgs` and `servePlan`): local
 each, as their own origins on the same certificate (open them in the firewall; behind a proxy, the proxy
 serves each as itself), `--llm-port` (24241) is the loopback model proxy people's hosts call, and
 `--binary` the thinkrail executable their hosts run (the running binary when compiled, required from
-source). It refuses to run unless it is root (the gateway's SPEC § Runtime says why), prints the startup
-mark (`gateway ready`), `thinkrail gateway → <origin>/gateway/`, the fingerprint, public URLs and host-port
-range, and, while nobody administers it, the claim link `<origin>/gateway/claim#k=<token>&fp=<fingerprint>`
+source). `--spawner os-user|container` (with `--container-image <ref>`, and `--container-engine
+docker|podman` (docker) and `--container-network <name>`, which need it) replaces the stored Spawner setting
+for this and every later start, once its backend builds (a refused one exits 1); without it the stored one
+counts. It refuses to run unless it is root (the gateway's SPEC § Runtime says why), prints the startup
+mark (`gateway ready`), `thinkrail gateway → <origin>/gateway/`, the fingerprint, public URLs, host-port
+range and spawner, and, while nobody administers it, the claim link `<origin>/gateway/claim#k=<token>&fp=<fingerprint>`
 with a terminal QR. `--socket`, `--install`, `--gateway-secret-file` and the `--relay*` flags are `serve`'s
 only.
 

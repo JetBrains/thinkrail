@@ -56,7 +56,7 @@ import {
 	type RelayedSocket,
 	SocketRelay,
 } from "./proxy";
-import { OS_USER_LAYOUT } from "./spawnerSetting";
+import { OS_USER_LAYOUT, type SpawnerChoice, writeSpawnerSetting } from "./spawnerSetting";
 import { GatewayStore } from "./store";
 
 const log = logger("gateway");
@@ -89,6 +89,8 @@ export interface GatewayOptions {
 	readonly personDataDir?: (osUser: string) => string;
 	/** Each person's host socket, by OS user: in their runtime directory by default. */
 	readonly personSocket?: (osUser: string) => string;
+	/** The Spawner setting `spawner` was built from, which the admin page shows and switches; absent, the backend is fixed. */
+	readonly spawnerChoice?: SpawnerChoice;
 }
 
 export interface RunningGateway {
@@ -99,6 +101,8 @@ export interface RunningGateway {
 	readonly linkFingerprint: string;
 	/** The claim token while nobody administers the gateway yet, for the launcher's claim link. */
 	readonly claimToken: { readonly token: string; readonly expiresAt: number } | null;
+	/** The kind of backend new hosts start under (`os-user`, `container`). */
+	readonly spawner: string;
 	stop(): void;
 }
 
@@ -204,11 +208,13 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 	const passedHosts = [...allowedHostsFromEnv(), ...publicNames];
 	let llmPort = options.llmPort;
 	const hosts = new PersonHosts({
-		spawner,
+		backend: {
+			spawner,
+			personDataDir: options.personDataDir ?? OS_USER_LAYOUT.personDataDir,
+			personSocket: options.personSocket ?? OS_USER_LAYOUT.personSocket,
+		},
 		store,
 		people,
-		dataDirFor: options.personDataDir ?? OS_USER_LAYOUT.personDataDir,
-		socketFor: options.personSocket ?? OS_USER_LAYOUT.personSocket,
 		env: passedHosts.length > 0 ? { [ALLOWED_HOSTS_ENV]: passedHosts.join(",") } : {},
 		modelOrigin: (backend) => modelOriginFor(backend),
 	});
@@ -219,12 +225,25 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 		publicUrls: () => publicUrls,
 		state: people,
 	});
+	const choice = options.spawnerChoice;
+	let spawnerSetting = choice?.setting;
 	const admin = createAdminApi({
 		people,
 		store,
 		hosts,
 		publicUrls,
 		onRemoved: (personId) => relay.closeFor(personId),
+		spawner: choice
+			? {
+					setting: () => spawnerSetting,
+					choose: (setting) => {
+						const backend = choice.build(setting);
+						writeSpawnerSetting(dir, setting);
+						hosts.use(backend);
+						spawnerSetting = setting;
+					},
+				}
+			: null,
 	});
 	const modelProxy = createModelProxy({ store, people });
 	const guard = createRequestGuard({ bindHost: hostname, allowedHosts: passedHosts });
@@ -468,6 +487,9 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 		linkFingerprint: state.identity.linkFingerprint,
 		get claimToken() {
 			return liveClaimToken(state);
+		},
+		get spawner() {
+			return spawnerSetting?.kind ?? spawner.kind;
 		},
 		stop() {
 			relay.closeAll();

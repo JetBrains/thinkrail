@@ -72,7 +72,20 @@ export interface GatewayHost {
 	personId: string;
 	status: GatewayHostStatus | null;
 	error?: GatewayHostError;
+	/** The backend running this host, while this gateway started it; it keeps that one until restarted. */
+	spawner?: GatewaySpawnerKind;
 }
+
+/** How the gateway runs each person's host: under their own OS user, or in their own container. */
+export const GATEWAY_SPAWNER_KINDS = ["os-user", "container"] as const;
+export type GatewaySpawnerKind = (typeof GATEWAY_SPAWNER_KINDS)[number];
+export const GATEWAY_CONTAINER_ENGINES = ["docker", "podman"] as const;
+export type GatewayContainerEngine = (typeof GATEWAY_CONTAINER_ENGINES)[number];
+
+/** The gateway's Spawner setting (`spawner.json`), for hosts it starts from now on. */
+export type GatewaySpawnerSetting =
+	| { kind: "os-user" }
+	| { kind: "container"; engine: GatewayContainerEngine; image: string; network?: string };
 
 /** What one person spent through one shared provider, as the provider's responses reported it. */
 export interface GatewayUsage {
@@ -94,6 +107,8 @@ export interface GatewayState {
 	revoked: string[];
 	providers: GatewayProvider[];
 	usage: GatewayUsage[];
+	/** The Spawner setting new hosts start under; absent when this gateway's backend is fixed. */
+	spawner?: GatewaySpawnerSetting;
 }
 
 export type GatewayHostAction = "start" | "stop" | "restart";
@@ -143,6 +158,7 @@ export interface GatewayApiParams {
 	provider: GatewayProviderDraft;
 	"remove-provider": { providerId: string };
 	"model-access": { personId: string; enabled: boolean };
+	spawner: GatewaySpawnerSetting;
 }
 
 export type GatewayApiRoute = keyof GatewayApiParams;
