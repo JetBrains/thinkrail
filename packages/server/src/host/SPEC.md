@@ -210,6 +210,9 @@ pair, so all listeners serve the same handlers.
   Bun 1.4.5), so `onChange` stops the old listener without closing its connections (`stop(false)`: open
   sockets and keep-alive requests finish on it) and binds a new one on the same port in the same tick;
   drained old listeners are dropped at the next swap. `stop` stops the manager and every listener.
+- **One certified port:** `certifiedServer` is the main listener's half that serves a started manager's
+  current certificate on one port and rebinds it on every renewal; the gateway serves each person's port
+  with it on its own manager ([[submodule-server-gateway]] § Origins).
 - **Behind a proxy:** with `behindProxy` (`serve --behind-proxy`, bound to 127.0.0.1) `forwarded.ts`
   rebuilds the request URL from `X-Forwarded-Proto` / `X-Forwarded-Host` (first value) and the rate-limit
   address from `X-Forwarded-For` (last value), only when the peer is loopback. Everything that reads the
@@ -1432,8 +1435,9 @@ enabled/confirmed choice before entering analytics attribution.
 
 - **Public surface (barrel):** `createServer`, `CreateServerOptions`, `RunningServer`, `HostRelayOptions`,
   `bootHost`, `BootHostOptions`, `BootedHost`, `bootRelay`, `BootRelayOptions`, `BuildKind`, `ownerUrl`,
-  `claimUrl`, `reportDesktopError`, `listen`, `HostTls`, `createRequestGuard`, `refusalResponse`,
-  `allowedHostsFromEnv`, `ALLOWED_HOSTS_ENV`, `forwardedRequest`, `createAccessRoutes`, `cookieValue`.
+  `claimUrl`, `reportDesktopError`, `listen`, `certifiedServer`, `HostTls`, `createRequestGuard`,
+  `refusalResponse`, `allowedHostsFromEnv`, `ALLOWED_HOSTS_ENV`, `forwardedRequest`, `createAccessRoutes`,
+  `cookieValue`.
 - The names from `listen` on are the HTTP layer the gateway reuses ([[submodule-server-gateway]]);
   `createAccessRoutes`' `state` option serves another people state than the host's.
 - **Allowed deps:** `tls` (the certificate manager `bootHost` builds and `listeners.ts` serves); `relay`

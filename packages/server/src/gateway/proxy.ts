@@ -13,6 +13,9 @@ export const GATEWAY_COOKIES = {
 } as const;
 const GATEWAY_COOKIE_PREFIX = "tr_gateway_";
 
+/** The session cookie of a person's host origin on `port`; no other port reads it. */
+export const hostCookieName = (port: number): string => `${GATEWAY_COOKIE_PREFIX}host_${port}`;
+
 const HOP_BY_HOP = new Set([
 	"connection",
 	"keep-alive",

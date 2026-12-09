@@ -84,7 +84,7 @@ internals**. The edges between them are owned here (see the dependency graph), n
 | `people` | the host's Ed25519 identity and its bound X25519 channel key, the owner token, people with their devices and host grants (`<dataDir>/access/`) | [people/SPEC.md](src/people/SPEC.md) |
 | `tailscale` | tailnet identity next to `tailscaled`: the LocalAPI client (status, WhoIs), `tailscale serve` header trust from loopback, tailnet peer addresses, cached detection | [tailscale/SPEC.md](src/tailscale/SPEC.md) |
 | `spawner` | one host per person under their own OS user: the `HostSpawner` contract and the Linux OS-user backend, for the gateway | [spawner/SPEC.md](src/spawner/SPEC.md) |
-| `gateway` | the team server (`thinkrail gateway`): its own people, one host per person through the spawner, routing to each person's host over its socket with a signed principal, the admin API, and the model proxy for admin-shared keys (`<dataDir>/gateway/`) | [gateway/SPEC.md](src/gateway/SPEC.md) |
+| `gateway` | the team server (`thinkrail gateway`): its own people, one host per person through the spawner, each on a port (origin) of its own, routing to it over its socket with a signed principal, the admin API, and the model proxy for admin-shared keys (`<dataDir>/gateway/`) | [gateway/SPEC.md](src/gateway/SPEC.md) |
 | `relay` | the relay role (a home host reachable through its owner's server: host links, installed clients' channels as opaque streams, browser https per host port, limits) and a host's link to its relay (`<dataDir>/relay/`) | [relay/SPEC.md](src/relay/SPEC.md) |
 | `push` | standard Web Push to a device's installed PWA: the host's VAPID key, RFC 8291 encryption, the send, the push-service allow-list, the device → subscription store (`<dataDir>/push/`) and the session-state triggers | [push/SPEC.md](src/push/SPEC.md) |
 | `tls` | built-in ACME (Let's Encrypt) certificates for a host browsers reach: the RFC 8555 client, CSR, renewal manager (`<dataDir>/tls/`) and public-address detection | [tls/SPEC.md](src/tls/SPEC.md) |
@@ -197,9 +197,10 @@ the host from env via `bootHost` for dev/e2e; `src/devRelay.ts` boots a relay wi
   the `@thinkrail/channel` package (and its link subpath's `reconnectDelay`). It never imports `host` or
   `tls`: `host` hands it a `listen` that serves its ports with the certificate
 - `push` → `persistence` (`dataDir`), `contracts` (session state types); it never logs: `host` decides who a push reaches and what it says, and logs what failed
-- `gateway` → `host` (its HTTP layer only: `listen`, the request guard, `forwardedRequest`,
-  `createAccessRoutes`, `cookieValue`), `people` (its own people state and flows, the link and
-  signed-principal codec), `spawner`, `tls`, `access` (`hasHostAccess`), `log`, `persistence` (`dataDir`);
+- `gateway` → `host` (its HTTP layer only: `listen`, `certifiedServer`, the request guard,
+  `forwardedRequest`, `createAccessRoutes`, `cookieValue`), `people` (its own people state and flows, the
+  link and signed-principal codec), `spawner`, `tls`, `access` (`hasHostAccess`, `ANONYMOUS`), `log`,
+  `persistence` (`dataDir`);
   nothing imports it but the package barrel. `host` reaches the gateway's other half through `people`
   (verifying the signed principal) and `agent` (`setGatewayModels`), never `gateway` itself
 - `persistence`, `dialog`, `history`, `templates`, `authoring`, `subprocess`, `trash`, `images`, `access`, `spawner` → (leaves; `access` takes its `ResourceLocator` from `host`; `spawner` takes every side effect injected)

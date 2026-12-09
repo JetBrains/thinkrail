@@ -68,6 +68,7 @@ const render = (state: GatewayState, inviteLink: string | null = null) =>
 			error={null}
 			act={() => {}}
 			invite={() => {}}
+			openWorkspace={() => {}}
 		/>,
 	);
 

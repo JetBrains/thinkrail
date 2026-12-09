@@ -21,8 +21,13 @@ web build it ships, and it never shares asset URLs with a person's host, which o
 `main.tsx` applies the theme and font hints, points `access` at the gateway (`setAccessEndpoint`:
 `/gateway/access/`, `/gateway/claim`, `/gateway/join`, home `/gateway/`) and runs `bootAccess`
 ([[submodule-web-access]]): the Claim, Join and Locked pages and the device-key sign-in are the host's, with
-a device key kept under the gateway's own `hostId`. A signed-in person who is no admin goes on to `/` — their
-own host, which the gateway routes them to; the admin gets the surface.
+a device key kept under the gateway's own `hostId`. A signed-in person who is no admin goes straight on to
+their own host (`GatewayOpenHost`, with words if that fails); the admin gets the surface.
+
+**Opening a host** (`openMyHost`): each person's host runs in its own origin, a port of the gateway
+([[submodule-server-gateway]] § Origins), and this origin's cookies never count there. The page asks
+`POST /gateway/handoff` for that origin and a one-time token, then submits a hidden form posting the token
+to `<origin>/gateway/sign-in`, which signs that origin in and lands on its `/`.
 
 ## Surface
 
@@ -40,7 +45,7 @@ own host, which the gateway routes them to; the admin gets the surface.
   open a form whose API-key field is a write-only password input — empty on edit keeps the stored key, and
   nothing ever fills it back. The base URL follows the kind until the admin edits it.
 - **Usage:** per person and provider, requests and input / output / cache-read tokens, newest first.
-- "Open my workspace" goes to `/`.
+- "Open my workspace" opens the admin's own host the same way (`openWorkspace`).
 
 ## Boundary
 

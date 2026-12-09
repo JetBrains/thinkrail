@@ -155,12 +155,15 @@ the next pairing) and prints it with that URL.
 `src/gateway.ts` runs the gateway role ([[submodule-server-gateway]]) through `bootGateway`. It listens
 like `serve` (`parseGatewayArgs` reuses `parseServeArgs` and `servePlan`): local on `127.0.0.1:24240`,
 `--public` on 443 with a Let's Encrypt certificate (`--ip` / `--domain`, `THINKRAIL_ACME_DIRECTORY`), or
-`--behind-proxy [--domain]`; `--llm-port` (24241) is the loopback model proxy people's hosts call, and
+`--behind-proxy [--domain]`; `--host-ports <a>-<b>` (8443–8942) are the ports people's hosts get one
+each, as their own origins on the same certificate (open them in the firewall; behind a proxy, the proxy
+serves each as itself), `--llm-port` (24241) is the loopback model proxy people's hosts call, and
 `--binary` the thinkrail executable their hosts run (the running binary when compiled, required from
 source). It refuses to run unless it is root (the gateway's SPEC § Runtime says why), prints the startup
-mark (`gateway ready`), `thinkrail gateway → <origin>/gateway/`, the fingerprint and public URLs, and, while
-nobody administers it, the claim link `<origin>/gateway/claim#k=<token>&fp=<fingerprint>` with a terminal QR. `--socket`,
-`--install`, `--gateway-secret-file` and the `--relay*` flags are `serve`'s only.
+mark (`gateway ready`), `thinkrail gateway → <origin>/gateway/`, the fingerprint, public URLs and host-port
+range, and, while nobody administers it, the claim link `<origin>/gateway/claim#k=<token>&fp=<fingerprint>`
+with a terminal QR. `--socket`, `--install`, `--gateway-secret-file` and the `--relay*` flags are `serve`'s
+only.
 
 ## Claim link (`thinkrail claim-link`)
 

@@ -788,6 +788,7 @@
 	"gateway.models.restore": "Restore shared models",
 	"gateway.models.revoke": "Revoke shared models",
 	"gateway.models.revoked": "Shared models revoked",
+	"gateway.openFailed": "Your workspace could not be opened. Try again, or ask your admin.",
 	"gateway.openWorkspace": "Open my workspace",
 	"gateway.people.admin": "Admin",
 	"gateway.people.remove": "Remove",

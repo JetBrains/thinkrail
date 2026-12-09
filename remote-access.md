@@ -100,19 +100,25 @@ gateway** ([[submodule-server-gateway]], [[submodule-web-gateway]], [[module-cli
 `thinkrail gateway`, run as root on Linux with systemd, has its own people — the claimer is its admin,
 others join by invite and an approved code through the same flows — and starts one host per person
 through the OS-user spawner ([[submodule-server-spawner]]) as `serve --socket … --gateway-secret-file …`.
-It routes each signed-in person's https and WebSocket traffic to their own host's unix socket with an
-HMAC-signed principal (method, target, person, time; 60 s skew, single-use nonces) that the host trusts
-on that socket only and never over TCP; there the person is the owner ([[submodule-server-host]]
-§ Gateway). Admin-shared API-key providers (Anthropic Messages, OpenAI-compatible) sit behind a loopback
+Each person's host gets its own origin: a port of the gateway's from `--host-ports` (8443–8942), kept
+for good, on the same certificate; the gateway's own port keeps claim, join, sessions, the admin API and
+page. Signing in there hands the person to their host origin with a one-time token (60 s, single-use,
+posted from the gateway origin), which sets an `HttpOnly` cookie named by that port: a port-bound alias of
+the gateway session that ends with it. A person's port routes only to that person's host, only for that
+person's own session, and the admin API accepts only the gateway origin (`Origin`, `Sec-Fetch-Site`, the
+access request header). It routes the person's https and WebSocket traffic to their own host's unix
+socket with an HMAC-signed principal (method, target, person, time; 60 s skew, single-use nonces) that the
+host trusts on that socket only and never over TCP; there the person is the owner
+([[submodule-server-host]] § Gateway). Admin-shared API-key providers (Anthropic Messages, OpenAI-compatible) sit behind a loopback
 model proxy (`/llm/<provider>/…`): each person's host gets `gateway-*` pi providers pointing at it with a
 per-person token the admin can revoke, the real key never enters a host, usage is recorded per person
 from the provider's responses, and personal subscriptions and keys keep working beside them. The admin
 page (`/gateway/`, a second web entry) shows people, approvals, invites, each person's host
-(start / stop / restart), shared providers with write-only keys, and usage. Reaching another person's
-host through the gateway is not wired yet: the gateway refuses everyone but a port's owner, so Share on a
-gateway person's host reaches only people who reach it otherwise ([[submodule-server-gateway]] § Open).
-The other routes are decided but not built. Everything else below moves into the owning module specs as
-it lands.
+(start / stop / restart), shared providers with write-only keys, and usage; each person's host is served
+on a port (origin) of its own. Reaching another person's host through the gateway is not wired yet: the
+gateway refuses everyone but a port's owner, so Share on a gateway person's host reaches only people who
+reach it otherwise ([[submodule-server-gateway]] § Open). The other routes are decided but not built.
+Everything else below moves into the owning module specs as it lands.
 
 ## Decisions
 
@@ -151,7 +157,10 @@ it lands.
 7. **Each host's surface runs in its own origin.** A window is a small trusted shell (the tree across
    hosts, attention, switching, pairing) that never runs host-supplied code; each host's workbench, with
    its extensions, runs in that host's own origin and store. "A window follows a host" switches surfaces
-   and keeps the others alive.
+   and keeps the others alive. A node that serves several hosts to browsers gives each its own port on one
+   certificate — the relay per paired host, the gateway per person, with its own surface on a port of its
+   own — and, since a browser shares a name's cookies across ports, every port reads only its own cookie,
+   sessions cross ports only by a one-time token, and node-level APIs accept only their own `Origin`.
 8. **Certificates are automatic.** A node a browser reaches gets a Let's Encrypt certificate itself (for its
    public IP, or a domain when given), or sits behind the user's own reverse proxy. Nodes only installed
    clients reach need none.
@@ -172,3 +181,6 @@ it lands.
 - **Service-Worker-virtualised byte routes in the browser** — not transparent (sandboxed previews are not
   SW clients; a suspended PWA page loses its channel).
 - **A multi-tenant host** — no security boundary while the agent has a shell.
+- **One gateway origin for its admin surface and every person's host** (as first built) — host-supplied
+  code, an extension's web half included, ran beside the gateway session and could call the admin API with
+  an admin's cookie, or later act as a visiting guest on that guest's own host.

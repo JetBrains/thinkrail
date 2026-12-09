@@ -9,14 +9,18 @@ import {
 	type AccessJoinResult,
 	type AccessWhoami,
 	claimTranscript,
+	GATEWAY_HANDOFF_ROUTE,
+	GATEWAY_HOST_SIGN_IN_PATH,
 	GATEWAY_MODELS_ROUTE,
 	GATEWAY_PRINCIPAL_HEADER,
+	type GatewayHandoff,
 	type GatewayInviteResult,
 	type GatewayModelsPush,
 	type GatewayState,
 	joinTranscript,
 	sessionTranscript,
 } from "@thinkrail/contracts";
+import { findFreePort } from "@thinkrail/shared/freePort";
 import type { Server } from "bun";
 import { GatewayVerifier, readGatewayLink, tokenIdOf, tokenMac } from "../people";
 import { type HostSpawner, osUserForPerson, type PersonHostSpec } from "../spawner";
@@ -160,11 +164,13 @@ function fakeProvider() {
 	return { calls, origin: `http://127.0.0.1:${server.port}`, stop: () => server.stop(true) };
 }
 
-/** A browser-like device: an Ed25519 key and the gateway session it signs in to. */
+/** A browser-like device: an Ed25519 key, the gateway session it signs in to, and its host origin's session. */
 class Device {
 	readonly publicKey: string;
 	readonly #privateKey: KeyObject;
 	cookie = "";
+	hostOrigin = "";
+	hostCookie = "";
 
 	constructor() {
 		const pair = generateKeyPairSync("ed25519");
@@ -218,12 +224,46 @@ const state = async (): Promise<GatewayState> =>
 		await fetch(`${origin}/gateway/api/state`, { headers: { Cookie: admin.cookie } })
 	).json()) as GatewayState;
 
+async function handoff(device: Device): Promise<GatewayHandoff> {
+	const answer = await accessPost(GATEWAY_HANDOFF_ROUTE, {}, device.cookie);
+	expect(answer.status).toBe(200);
+	return (await answer.json()) as GatewayHandoff;
+}
+
+/** The form post the gateway page makes on the person's host origin, from the gateway origin. */
+const signInAt = (hostOrigin: string, token: string, from = origin, cookie = "") =>
+	fetch(`${hostOrigin}${GATEWAY_HOST_SIGN_IN_PATH}`, {
+		method: "POST",
+		redirect: "manual",
+		headers: {
+			"Content-Type": "application/x-www-form-urlencoded",
+			Origin: from,
+			...(cookie ? { Cookie: cookie } : {}),
+		},
+		body: new URLSearchParams({ token }).toString(),
+	});
+
+/** Signing in on the gateway origin, then on the person's own host origin through a handoff. */
+async function openHost(device: Device): Promise<void> {
+	const { origin: hostOrigin, token } = await handoff(device);
+	const signedIn = await signInAt(hostOrigin, token);
+	expect(signedIn.status).toBe(303);
+	expect(signedIn.headers.get("location")).toBe("/");
+	device.hostOrigin = hostOrigin;
+	device.hostCookie = (signedIn.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+}
+
 const asPerson = (device: Device, path: string, init: RequestInit = {}) =>
-	fetch(`${origin}${path}`, {
+	fetch(`${device.hostOrigin}${path}`, {
 		redirect: "manual",
 		...init,
-		headers: { Cookie: device.cookie, ...(init.headers as Record<string, string> | undefined) },
+		headers: {
+			Cookie: device.hostCookie,
+			...(init.headers as Record<string, string> | undefined),
+		},
 	});
+
+const portOf = (hostOrigin: string): number => Number(new URL(hostOrigin).port);
 
 /** Bun's client, which takes headers; the DOM lib in scope types only the browser's. */
 const ClientWebSocket = WebSocket as unknown as new (
@@ -237,12 +277,14 @@ beforeAll(async () => {
 		join(staticDir, "gateway", "gateway.html"),
 		"<!doctype html><title>gateway</title>",
 	);
+	const first = await findFreePort(41_000 + Math.floor(Math.random() * 10_000), "127.0.0.1");
 	gateway = await createGateway({
 		port: 0,
 		hostname: "127.0.0.1",
 		spawner: spawned.spawner,
 		dir: join(root, "gateway"),
 		llmPort: 0,
+		hostPorts: { first, last: first + 7 },
 		staticDir,
 	});
 	origin = `http://127.0.0.1:${gateway.port}`;
@@ -289,7 +331,7 @@ describe("people on the gateway", () => {
 		const invite: AccessInviteCreated = body.invite;
 		const joinChallenge = await challenge();
 		const inviteId = tokenIdOf(invite.token);
-		const joined = await accessPost("/access/join", {
+		const joined = await accessPost("/gateway/access/join", {
 			inviteId,
 			challenge: joinChallenge,
 			devicePublicKey: dana.publicKey,
@@ -320,19 +362,137 @@ describe("people on the gateway", () => {
 		).toBe(403);
 	});
 
-	test("nobody signed in reaches only the gateway's own pages and access routes", async () => {
+	test("the gateway origin serves only the gateway: its page, access routes, admin API and handoff", async () => {
 		const page = await fetch(`${origin}/`, {
 			redirect: "manual",
-			headers: { Accept: "text/html" },
+			headers: { Accept: "text/html", Cookie: admin.cookie },
 		});
 		expect(page.status).toBe(302);
 		expect(page.headers.get("location")).toBe("/gateway/");
-		expect((await fetch(`${origin}/gateway/`)).status).toBe(200);
-		expect((await fetch(`${origin}/ws`)).status).toBe(401);
-		const anonymous = (await (await fetch(`${origin}/access/whoami`)).json()) as AccessWhoami;
+		const own = await fetch(`${origin}/gateway/`);
+		expect(own.status).toBe(200);
+		expect(own.headers.get("content-security-policy")).toBe("frame-ancestors 'none'");
+		expect((await fetch(`${origin}/files/x`, { headers: { Cookie: admin.cookie } })).status).toBe(
+			404,
+		);
+		expect((await fetch(`${origin}/ws`, { headers: { Cookie: admin.cookie } })).status).toBe(404);
+		expect((await fetch(`${origin}/gateway/api/state`)).status).toBe(403);
+		expect((await accessPost(GATEWAY_HANDOFF_ROUTE, {})).status).toBe(403);
+	});
+});
+
+describe("each person's host origin", () => {
+	test("signing in hands the person off to their own port, which keeps its own session cookie", async () => {
+		await openHost(admin);
+		await openHost(dana);
+		expect(portOf(admin.hostOrigin)).not.toBe(gateway.port);
+		expect(portOf(dana.hostOrigin)).not.toBe(portOf(admin.hostOrigin));
+		expect(dana.hostCookie).toStartWith(`tr_gateway_host_${portOf(dana.hostOrigin)}=`);
+		const again = await handoff(dana);
+		expect(again.origin).toBe(dana.hostOrigin);
+	});
+
+	test("the handoff token works once, only on its own port, and only from the gateway origin", async () => {
+		const { origin: hostOrigin, token } = await handoff(dana);
+		expect((await signInAt(hostOrigin, token, hostOrigin)).status).toBe(403);
+		const fresh = await handoff(dana);
+		expect((await signInAt(admin.hostOrigin, fresh.token)).status).toBe(403);
+		expect((await signInAt(hostOrigin, fresh.token)).status).toBe(403);
+		const previous = dana.hostCookie;
+		const once = await handoff(dana);
+		const first = await signInAt(hostOrigin, once.token);
+		expect(first.status).toBe(303);
+		dana.hostCookie = (first.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+		expect((await signInAt(hostOrigin, once.token)).status).toBe(403);
+		expect((await asPerson(dana, "/x")).status).toBe(200);
+		expect((await fetch(`${hostOrigin}/x`, { headers: { Cookie: previous } })).status).toBe(401);
+		expect((await accessPost(GATEWAY_HANDOFF_ROUTE, {}, dana.cookie)).status).toBe(200);
+		const simple = await fetch(`${origin}${GATEWAY_HANDOFF_ROUTE}`, {
+			method: "POST",
+			headers: { Cookie: dana.cookie },
+		});
+		expect(simple.status).toBe(403);
+	});
+
+	test("person A's session cannot use person B's port", async () => {
+		const adaPort = portOf(admin.hostOrigin);
+		const danaPort = portOf(dana.hostOrigin);
+		const danaValue = dana.hostCookie.split("=")[1] ?? "";
+		const asDanaOnAda = await fetch(`${admin.hostOrigin}/files/x`, {
+			headers: { Cookie: `tr_gateway_host_${adaPort}=${danaValue}` },
+		});
+		expect(asDanaOnAda.status).toBe(401);
+		const withBoth = await fetch(`${admin.hostOrigin}/files/x`, {
+			headers: { Cookie: `${dana.hostCookie}; ${dana.cookie}` },
+		});
+		expect(withBoth.status).toBe(401);
+		const navigation = await fetch(`${admin.hostOrigin}/`, {
+			redirect: "manual",
+			headers: { Accept: "text/html", Cookie: `${dana.hostCookie}; ${dana.cookie}` },
+		});
+		expect(navigation.status).toBe(302);
+		expect(navigation.headers.get("location")).toBe(`${origin}/gateway/`);
+		const socket = new ClientWebSocket(`ws://127.0.0.1:${adaPort}/ws`, {
+			headers: { Cookie: `tr_gateway_host_${adaPort}=${danaValue}` },
+		});
+		const refused = await new Promise<boolean>((resolve) => {
+			socket.onopen = () => resolve(false);
+			socket.onerror = () => resolve(true);
+		});
+		expect(refused).toBe(true);
+		expect(((await (await asPerson(dana, "/x")).json()) as FakeHostAnswer).host).toBe(danaId);
+		expect(danaPort).not.toBe(adaPort);
+	});
+
+	test("without a session a host origin sends navigations to sign in on the gateway, and says who it is", async () => {
+		const anonymous = (await (
+			await fetch(`${dana.hostOrigin}/access/whoami`)
+		).json()) as AccessWhoami;
 		expect(anonymous.hostId).toBe(who.hostId);
 		expect(anonymous.principal.kind).toBe("anonymous");
-		expect((await fetch(`${origin}/gateway/api/state`)).status).toBe(403);
+		expect((await fetch(`${dana.hostOrigin}/ws`)).status).toBe(401);
+		expect(
+			(
+				await fetch(`${dana.hostOrigin}/gateway/api/state`, {
+					headers: { Cookie: dana.hostCookie },
+				})
+			).status,
+		).toBe(404);
+	});
+
+	test("the admin API refuses a call from a host origin, even with the admin's cookie", async () => {
+		const invites = (await state()).access.invites.length;
+		const fromHost = await fetch(`${origin}/gateway/api/state`, {
+			headers: { Cookie: admin.cookie, Origin: admin.hostOrigin },
+		});
+		expect(fromHost.status).toBe(403);
+		expect(((await fromHost.json()) as { error: string }).error).toBe("foreign-origin");
+		const noCors = await fetch(`${origin}/gateway/api/state`, {
+			headers: { Cookie: admin.cookie, "Sec-Fetch-Site": "same-site" },
+		});
+		expect(noCors.status).toBe(403);
+		const invite = await fetch(`${origin}/gateway/api/invite`, {
+			method: "POST",
+			headers: {
+				Cookie: admin.cookie,
+				Origin: admin.hostOrigin,
+				"Content-Type": "application/json",
+				[ACCESS_REQUEST_HEADER.name]: ACCESS_REQUEST_HEADER.value,
+			},
+			body: "{}",
+		});
+		expect(invite.status).toBe(403);
+		const simple = await fetch(`${origin}/gateway/api/invite`, {
+			method: "POST",
+			headers: { Cookie: admin.cookie, "Content-Type": "text/plain" },
+			body: "{}",
+		});
+		expect(((await simple.json()) as { error: string }).error).toBe("missing-header");
+		expect((await state()).access.invites.length).toBe(invites);
+		const fromGateway = await fetch(`${origin}/gateway/api/state`, {
+			headers: { Cookie: admin.cookie, Origin: origin, "Sec-Fetch-Site": "same-origin" },
+		});
+		expect(fromGateway.status).toBe(200);
 	});
 });
 
@@ -353,7 +513,7 @@ describe("routing to each person's own host", () => {
 
 	test("the gateway's own cookies never reach a host, and a host cannot set them", async () => {
 		const answer = await asPerson(dana, "/access/whoami", {
-			headers: { Cookie: `${dana.cookie}; host_cookie=1` },
+			headers: { Cookie: `${dana.hostCookie}; ${dana.cookie}; host_cookie=1` },
 		});
 		expect(((await answer.clone().json()) as FakeHostAnswer).cookie).toBe("host_cookie=1");
 		expect(answer.headers.getSetCookie()).toEqual(["host_cookie=1; Path=/"]);
@@ -369,8 +529,8 @@ describe("routing to each person's own host", () => {
 	});
 
 	test("a WebSocket is relayed to the person's host as that person", async () => {
-		const socket = new ClientWebSocket(`ws://127.0.0.1:${gateway.port}/ws?client=a`, {
-			headers: { Cookie: dana.cookie },
+		const socket = new ClientWebSocket(`ws://127.0.0.1:${portOf(dana.hostOrigin)}/ws?client=a`, {
+			headers: { Cookie: dana.hostCookie },
 		});
 		const messages: string[] = [];
 		socket.onmessage = (event) => messages.push(String(event.data));
@@ -512,8 +672,8 @@ describe("removing a person", () => {
 		const token =
 			spawned.pushes.filter((push) => push.owner === danaId).at(-1)?.body.providers[0]?.apiKey ??
 			"";
-		const socket = new ClientWebSocket(`ws://127.0.0.1:${gateway.port}/ws`, {
-			headers: { Cookie: dana.cookie },
+		const socket = new ClientWebSocket(`ws://127.0.0.1:${portOf(dana.hostOrigin)}/ws`, {
+			headers: { Cookie: dana.hostCookie },
 		});
 		await new Promise<void>((resolve) => {
 			socket.onopen = () => resolve();

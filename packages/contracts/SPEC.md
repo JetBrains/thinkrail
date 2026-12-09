@@ -83,7 +83,8 @@ table (§ Method access), kept here so a client can hide what its principal may 
   so its admin surface and Error Tracking tell them apart; no wire method returns them, the gateway's
   admin API carries them as a host's `error` (§ Gateway), beside **`GATEWAY_HOST_UNREACHABLE`** (a host
   that does not answer on its socket). **`GATEWAY_LINK_INVALID`** is a person's host refusing its
-  `--gateway-secret-file` at boot, only logged. One code is named by the client
+  `--gateway-secret-file` at boot and **`GATEWAY_PORTS_EXHAUSTED`** a gateway with no host port left to
+  hand out, both only logged. One code is named by the client
   and never sent by the host: **`FRAME_TOO_LARGE`**, a request refused before sending because its frame exceeds `WS_MAX_FRAME_BYTES`
   (below) — the composer hands that prompt back to its draft instead of losing it.
   **`EXTENSION_UI_UNSUPPORTED`** is also used locally: the host's in-process extension UI rejects
@@ -457,14 +458,17 @@ version, since the page and the gateway ship in one binary:
 
 - **Routes:** `GATEWAY_ROUTE` (`/gateway/`, the gateway's own namespace, never routed to a host) with
   `GATEWAY_ACCESS_ROUTE` (its `/access/*` flows), `GATEWAY_API_ROUTE` (the admin API),
-  `GATEWAY_CLAIM_PATH` / `GATEWAY_JOIN_PATH`; `GATEWAY_LLM_ROUTE` (`/llm/<provider>/…`, the model proxy);
+  `GATEWAY_CLAIM_PATH` / `GATEWAY_JOIN_PATH`; `GATEWAY_HANDOFF_ROUTE` (`/gateway/handoff`, on the gateway
+  origin: `GatewayHandoff { origin, token, expiresAt }` for the person's own host origin) and
+  `GATEWAY_HOST_SIGN_IN_PATH` (`/gateway/sign-in`, on that host origin: a form post whose
+  `GATEWAY_HANDOFF_TOKEN_FIELD` is the token); `GATEWAY_LLM_ROUTE` (`/llm/<provider>/…`, the model proxy);
   `GATEWAY_MODELS_ROUTE` (`/gateway/models`, on a person's host's socket) and `GATEWAY_PRINCIPAL_HEADER`.
 - **Admin API:** `GatewayState { access: AccessState, hosts: GatewayHost[], revoked, providers:
   GatewayProvider[], usage: GatewayUsage[] }` from `GET state`; `GatewayApiParams` names each `POST` route's
   body (`invite`, `cancel-invite`, `approve`, `deny`, `remove-person`, `host`, `provider`,
   `remove-provider`, `model-access`) and `GatewayApiResult` its answer (the new state; an invite also its
   `AccessInviteCreated`). A refusal is `{ error: GatewayErrorCode }` (`GATEWAY_ERROR_CODES`,
-  `isGatewayErrorCode`). A `GatewayProvider` never carries its key; `GatewayProviderDraft.apiKey` is
+  `isGatewayErrorCode`; `foreign-origin` is a call from any origin but the gateway's own). A `GatewayProvider` never carries its key; `GatewayProviderDraft.apiKey` is
   write-only. `GATEWAY_PROVIDER_KINDS` are `anthropic` and `openai-compatible` (`isGatewayProviderKind`).
 - **Models push:** `GatewayModelsPush { providers: GatewayModelsProvider[] }`, each `{ id, name, kind,
   baseUrl, apiKey, models }` with the proxy URL and the person's token; `gatewayModelsPushOf` validates an

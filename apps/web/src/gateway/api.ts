@@ -1,10 +1,14 @@
 import {
 	ACCESS_REQUEST_HEADER,
 	GATEWAY_API_ROUTE,
+	GATEWAY_HANDOFF_ROUTE,
+	GATEWAY_HANDOFF_TOKEN_FIELD,
+	GATEWAY_HOST_SIGN_IN_PATH,
 	type GatewayApiParams,
 	type GatewayApiResult,
 	type GatewayApiRoute,
 	type GatewayErrorCode,
+	type GatewayHandoff,
 	type GatewayState,
 	isGatewayErrorCode,
 } from "@thinkrail/contracts";
@@ -20,10 +24,10 @@ export class GatewayRequestError extends Error {
 	}
 }
 
-async function send<T>(route: string, init: RequestInit = {}): Promise<T> {
+async function send<T>(path: string, init: RequestInit = {}): Promise<T> {
 	let response: Response;
 	try {
-		response = await fetch(`${GATEWAY_API_ROUTE}${route}`, {
+		response = await fetch(path, {
 			credentials: "same-origin",
 			cache: "no-store",
 			...init,
@@ -44,14 +48,11 @@ async function send<T>(route: string, init: RequestInit = {}): Promise<T> {
 }
 
 export function fetchGatewayState(): Promise<GatewayState> {
-	return send<GatewayState>("state");
+	return send<GatewayState>(`${GATEWAY_API_ROUTE}state`);
 }
 
-export function postGateway<R extends GatewayApiRoute>(
-	route: R,
-	params: GatewayApiParams[R],
-): Promise<GatewayApiResult<R>> {
-	return send<GatewayApiResult<R>>(route, {
+const post = <T>(path: string, params: unknown): Promise<T> =>
+	send<T>(path, {
 		method: "POST",
 		headers: {
 			"Content-Type": "application/json",
@@ -59,4 +60,25 @@ export function postGateway<R extends GatewayApiRoute>(
 		},
 		body: JSON.stringify(params),
 	});
+
+export function postGateway<R extends GatewayApiRoute>(
+	route: R,
+	params: GatewayApiParams[R],
+): Promise<GatewayApiResult<R>> {
+	return post<GatewayApiResult<R>>(`${GATEWAY_API_ROUTE}${route}`, params);
+}
+
+/** Leaves for the person's own host origin, signed in there by a one-time token posted from this origin. */
+export async function openMyHost(): Promise<void> {
+	const { origin, token } = await post<GatewayHandoff>(GATEWAY_HANDOFF_ROUTE, {});
+	const form = document.createElement("form");
+	form.method = "POST";
+	form.action = `${origin}${GATEWAY_HOST_SIGN_IN_PATH}`;
+	const field = document.createElement("input");
+	field.type = "hidden";
+	field.name = GATEWAY_HANDOFF_TOKEN_FIELD;
+	field.value = token;
+	form.append(field);
+	document.body.append(form);
+	form.submit();
 }
