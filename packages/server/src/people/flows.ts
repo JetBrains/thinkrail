@@ -21,7 +21,7 @@ import { Challenges } from "./challenges";
 import { type HostIdentity, loadIdentity, verifySignature } from "./identity";
 import { type JoinRecord, Joins } from "./joins";
 import { OwnerToken } from "./ownerToken";
-import { Sessions } from "./sessions";
+import { OwnerSessions, Sessions } from "./sessions";
 import { type DeviceOf, PeopleStore, type StoredPerson } from "./store";
 import { ClaimTokens, type Invite, Invites, type LinkToken, verifyTokenMac } from "./tokens";
 import { ViewTokens } from "./viewTokens";
@@ -38,6 +38,7 @@ export interface PeopleState {
 	readonly invites: Invites;
 	readonly joins: Joins;
 	readonly sessions: Sessions;
+	readonly ownerSessions: OwnerSessions;
 	readonly viewTokens: ViewTokens;
 	readonly hostName: string;
 	readonly now: () => number;
@@ -60,6 +61,7 @@ export function createPeopleState(dir: string, options: PeopleStateOptions = {})
 		invites: new Invites(now),
 		joins: new Joins(now),
 		sessions: new Sessions(now),
+		ownerSessions: new OwnerSessions(),
 		viewTokens: new ViewTokens(),
 		hostName: options.hostName ?? hostname(),
 		now,
@@ -77,9 +79,10 @@ export class AccessFlowError extends Error {
 	}
 }
 
-/** The credentials one request carries; any matching owner token wins over a session. */
+/** The credentials one request carries; the owner token or an owner session wins over a device session. */
 export interface AccessCredentials {
 	readonly ownerTokens?: readonly (string | null | undefined)[];
+	readonly ownerSession?: string | null;
 	readonly session?: string | null;
 }
 
@@ -88,7 +91,10 @@ function personPrincipal(person: StoredPerson, deviceId: string): Principal {
 }
 
 export function principalFor(state: PeopleState, credentials: AccessCredentials): Principal {
-	if (credentials.ownerTokens?.some((token) => state.ownerToken.matches(token))) {
+	if (
+		credentials.ownerTokens?.some((token) => state.ownerToken.matches(token)) ||
+		state.ownerSessions.has(credentials.ownerSession)
+	) {
 		return LOCAL_OWNER;
 	}
 	if (!credentials.session) return ANONYMOUS;
@@ -341,6 +347,15 @@ export function denyJoin(state: PeopleState, joinId: string): void {
 	state.joins.decide(joinId, "denied");
 }
 
-export function signOut(state: PeopleState, session: string | null): void {
-	if (session) state.sessions.drop(session);
+/** `?owner=<token>`: a new owner session for a matching token, else null. */
+export function ownerSignIn(state: PeopleState, token: string): string | null {
+	return state.ownerToken.matches(token) ? state.ownerSessions.create() : null;
+}
+
+export function signOut(
+	state: PeopleState,
+	cookies: { readonly session: string | null; readonly ownerSession: string | null },
+): void {
+	if (cookies.session) state.sessions.drop(cookies.session);
+	if (cookies.ownerSession) state.ownerSessions.drop(cookies.ownerSession);
 }

@@ -683,11 +683,14 @@ caret line.
 **Every host is owned by the run's token.** `fixtures/paths.ts` creates `E2E_OWNER_TOKEN` once per runner
 process (`THINKRAIL_E2E_OWNER_TOKEN`, inherited by children like the speech run id) and every host — the
 source, binary, desktop and restart hosts — starts with it as `THINKRAIL_OWNER_TOKEN`
-(`fixtures/owner.ts`). The configs give every Playwright context the `tr_owner` cookie for their base URL
-through `use.storageState` (`ownerStorageState`), which also reaches `browser.newContext()` and API request
+(`fixtures/owner.ts`). Setup opens the host's `ownerUrl` as a launcher would (`writeOwnerStorageState`:
+`global-setup.ts` for the source and binary hosts, `run-desktop.ts` once the desktop host is up) and keeps
+the `tr_owner_<port>` owner-session cookie it sets in `E2E_OWNER_STORAGE_STATE`; the configs give every
+Playwright context that file through `use.storageState`, which also reaches `browser.newContext()` and API request
 contexts, so a page is the local owner without a spec doing anything; a spec that needs an anonymous
 browser passes `ANONYMOUS_STORAGE_STATE`. Raw wire clients pass `?owner=` (`fixtures/wire.ts`); sockets a
-page opens itself ride on its cookie.
+page opens itself ride on its cookie. The session lives only as long as that host process, so a spec that
+restarts its own host (`ask-restart.live.spec.ts`) opens `ownerUrl` again afterwards instead of reloading.
 
 The no-agent setup seeds a test-owned empty `models.json` and never reads or copies developer
 `auth.json` or `models.json`; provider scenarios use synthetic fixtures, and the separately authorized

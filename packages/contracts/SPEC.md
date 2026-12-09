@@ -309,8 +309,9 @@ or a path that is not in that method's params fails to compile.
   `AccessClaimRequest`, `AccessJoinRequest` → `AccessJoinResult`, `AccessJoinStatusRequest` →
   `AccessJoinStatusResult`, `AccessSignedIn`; every `POST` carries `ACCESS_REQUEST_HEADER`; a refusal is
   `AccessErrorBody` with a closed `AccessErrorCode` (`ACCESS_ERROR_CODES`, `isAccessErrorCode`). The names
-  the launchers and harness share: `OWNER_TOKEN_PARAM` (`owner`), `OWNER_COOKIE` (`tr_owner`),
-  `SESSION_COOKIE` (`tr_session`), `CLAIM_PATH` / `JOIN_PATH` and the fragment key `ACCESS_LINK_TOKEN_KEY`.
+  the launchers and harness share: `OWNER_TOKEN_PARAM` (`owner`), `accessCookieNames(port)` (the
+  owner-session and device-session cookies `tr_owner_<port>` / `tr_session_<port>` of the host listening
+  on `port`), `CLAIM_PATH` / `JOIN_PATH` and the fragment key `ACCESS_LINK_TOKEN_KEY`.
 - **Wire methods**, all host `admin` in `METHOD_POLICIES`: `access.state` → `AccessState { hostId,
   fingerprint, hostName, people: AccessPerson[], pending: PendingJoin[], invites: AccessInviteSummary[] }`;
   `access.invite` (`AccessInviteParams { role, forPersonId?, requireApproval? (default true), name?,

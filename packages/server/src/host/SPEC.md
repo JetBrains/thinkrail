@@ -77,27 +77,42 @@ Every connection carries a principal ([[submodule-server-access]]): `SocketData.
 and the principal an HTTP request is served for. `fetch` picks it once per request, before anything else
 (`accessAuth.ts` over [[submodule-server-people]]):
 
-- **Owner credentials.** `?owner=<token>`, the `tr_owner` cookie or `Authorization: Bearer <token>`
-  matching the owner token make the request `LOCAL_OWNER`. A non-socket `GET` carrying `?owner=` is
-  answered `302` to the same path and query without it (`Referrer-Policy: no-referrer`), and a valid token
-  becomes `tr_owner=<token>; HttpOnly; SameSite=Strict; Path=/; Max-Age=<400 days>` (`Secure` over https):
-  the launchers open their client with `?owner=` once and the token never stays in the address bar. The
-  `/ws` and `/speech` upgrades keep the query, so a raw socket client authenticates with it. Cookies ignore
-  ports, so two hosts on one hostname with different data dirs share the name and overwrite each other's
-  cookie; one data dir means one token, so launchers on one machine agree.
-- **Device sessions.** The `tr_session` cookie names a live session: the person principal with their
-  grants, `personId` and `deviceId`.
+- **Owner credentials.** `?owner=<token>` or `Authorization: Bearer <token>` matching the owner token,
+  or the `tr_owner_<port>` cookie naming a live owner session, make the request `LOCAL_OWNER`. A
+  non-socket `GET` carrying `?owner=` is answered `302` to the same path and query without it
+  (`Referrer-Policy: no-referrer`), and a valid token is **exchanged** for a new in-memory owner session
+  ([[submodule-server-people]]) set as `tr_owner_<port>=<session>; HttpOnly; SameSite=Strict; Path=/;
+  Max-Age=<400 days>` (`Secure` over https): the launchers open their client with `?owner=` once, and
+  neither the address bar nor any cookie ever holds the persistent token. The `/ws` and `/speech`
+  upgrades keep the query, so a raw socket client authenticates with it.
+- **Device sessions.** The `tr_session_<port>` cookie names a live session: the person principal with
+  their grants, `personId` and `deviceId`.
 - **Otherwise** the request is `ANONYMOUS`.
+- **Cookie names carry the port** the host listens on (`accessCookieNames(port)`, [[module-contracts]]),
+  not the request's `Host` (the Vite dev proxy and a TLS proxy present other ports). Cookies ignore ports,
+  so every host on one hostname receives every such cookie; each reads only its own name, so two hosts
+  never take or overwrite each other's sessions.
+- **Residual risk: other services on the same hostname.** A browser sends `127.0.0.1`'s cookies to every
+  port of `127.0.0.1`, so a local service on another port that the user browses — possibly another OS
+  user's — receives the owner or device session cookie and can replay it to this host. What bounds it:
+  the cookie is a session, not the owner token, so it dies with the host process, a token rotation
+  (owner sessions) or a revocation (device sessions), and sign-out drops it; and the launchers open
+  `127.0.0.1`, never `localhost`, so the `localhost:<port>` dev servers most tools print never see it.
+  Full isolation needs a hostname of its own per host (a `*.localhost` name per port); not done, because
+  WebKit's resolution of `*.localhost` is not guaranteed. The desktop webview loads only the host's own
+  origin and never navigates elsewhere ([[module-desktop]]), so desktop sessions are not exposed.
 
 Then:
 
 - **`/access/*`** (`accessRoutes.ts`) is public: `GET whoami` (`AccessWhoami`: host id, fingerprint, name,
   public key, protocol version, the request's principal summary), `GET challenge`, and `POST session`,
-  `claim`, `join`, `join-status`, `sign-out` (which drops the session and clears both cookies). JSON in
-  and out with `Cache-Control: no-store`; every `POST` must carry `X-ThinkRail-Request: access`
-  (`ACCESS_REQUEST_HEADER`, a non-simple header, the same CSRF rule as fonts and attachments) or is 403
-  `missing-header`. A refusal is `{ error: AccessErrorCode }` with 400 / 401 / 403 / 404 / 409 / 410 / 429.
-  A session or claim answer sets `tr_session` (`HttpOnly; SameSite=Strict; Path=/`, 14 days). An
+  `claim`, `join`, `join-status`, `sign-out` (which drops the device and owner sessions its cookies name
+  and clears both cookies). JSON in and out with `Cache-Control: no-store`; every `POST` must carry
+  `X-ThinkRail-Request: access` (`ACCESS_REQUEST_HEADER`, a non-simple header, the same CSRF rule as fonts
+  and attachments) or is 403 `missing-header`, and a `POST` (any method but `GET` / `HEAD`) whose
+  `Origin` is present but not its own `Host` is refused by the request guard first (§ Get right). A
+  refusal is `{ error: AccessErrorCode }` with 400 / 401 / 403 / 404 / 409 / 410 / 429. A session or
+  claim answer sets `tr_session_<port>` (`HttpOnly; SameSite=Strict; Path=/`, 14 days). An
   anonymous address gets 30 requests a minute (polling `join-status` is free) and 10 failed proofs
   (`invalid-proof`, `unknown-device`, `unknown-token`, `unknown-join`) a minute, after which the proof
   routes answer 429 until the window turns. A sign-in, a claim or a join calls `onChanged`, which publishes
@@ -128,8 +143,9 @@ Then:
   `getSessionWorkspaceId` (a loaded session → workspace), `terminalWorkspaceId`, `extUiSessionId` (a
   pending extension dialog → session).
 - **Boot and stop:** `createServer` mints a claim token while the host has no owner person (the claim
-  link `serve` prints); `stop` forgets the in-memory people state (sessions, challenges, links), as a
-  restart does. `RunningServer.ownerToken` / `BootedHost.ownerToken` hand the current token to the
+  link `serve` prints); `stop` forgets the in-memory people state (device and owner sessions, challenges,
+  links), as a restart does: a browser tab the CLI opened is signed out with it and signs in again from
+  the new printed link. `RunningServer.ownerToken` / `BootedHost.ownerToken` hand the current token to the
   launcher, and `ownerUrl(origin, token)` is the `?owner=` URL it opens its own client at.
 
 ## Boundary
@@ -1407,13 +1423,16 @@ enabled/confirmed choice before entering analytics attribution.
     `*.ts.net` is trusted by default: only Tailscale publishes those records, and `tailscale serve`
     forwards its MagicDNS `Host` even to a loopback-bound host. Dotless names (MagicDNS short names, LAN
     hosts) must be listed, because a hostile DNS search domain could rebind one.
-  - **`Origin`, upgrades only** (`/ws`, `/speech`). A present `Origin` must name the request's `Host`
+  - **`Origin`, upgrades and access writes** (`/ws`, `/speech`, and every `/access/*` request but `GET` /
+    `HEAD`, which signs in, claims, joins or signs out). A present `Origin` must name the request's `Host`
     (`host[:port]`, the `Host` default port read in the origin's scheme); `null` (an agent-written
     `/view/` page, a sandboxed frame) and every other origin are refused. The scheme is not compared: a
     TLS-terminating proxy (`tailscale serve` HTTPS) shows `https://` while the host sees HTTP, and only
     one server listens on a host:port. A missing `Origin` passes: Bun's and Node's `WebSocket` (the e2e
-    wire included) send none, and the threat is a browser. Plain HTTP routes need no Origin rule: writes
+    wire included) send none, and the threat is a browser. Other HTTP routes need no Origin rule: writes
     need a preflight the host never answers (next rule), and cross-origin reads stay opaque without CORS.
+    The access writes get one anyway, on top of their non-simple header (§ Access), because they mint
+    and drop the session cookies.
   - Same-origin clients pass unchanged: the Vite proxy keeps `Host` and `Origin` (`changeOrigin` off),
     desktop loads `http://127.0.0.1:<port>`, e2e pages load `http://localhost:<port>`.
   - A refusal warns through `logger("host")` with fixed text and a `RequestRefusedError`
@@ -1421,8 +1440,8 @@ enabled/confirmed choice before entering analytics attribution.
     page cannot flood the support logs; the refused name never enters the log (request-derived).
 - **An upload must carry its guard header, else 403:** a font `X-ThinkRail-Request: font-upload`
   (`USER_FONT_UPLOAD_HEADER`), a chat attachment `X-ThinkRail-Request: attachment-upload`
-  (`CHAT_ATTACHMENT_UPLOAD_HEADER`). The host has no auth and no CORS, and checks `Origin` only on socket
-  upgrades ([[architecture]] Decision 7). A cross-origin upload needs a CORS preflight — by the `PUT`
+  (`CHAT_ATTACHMENT_UPLOAD_HEADER`). The host sends no CORS, and checks `Origin` only on socket upgrades
+  and access writes ([[architecture]] Decision 7). A cross-origin upload needs a CORS preflight — by the `PUT`
   method, and by the non-simple header whatever the method — which both routes answer 405 with no `Access-Control-*` headers, so another
   website's write never leaves the browser; the same-origin client needs no preflight. Never add CORS
   headers to `/fonts/` or `/attachments/`, and keep the header check should either route ever accept a

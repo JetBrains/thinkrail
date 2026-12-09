@@ -17,11 +17,12 @@ export interface RequestGuardOptions {
 	allowedHosts: readonly string[];
 }
 
-export type RequestGuard = (headers: Headers, upgrade: boolean) => RequestRefusal | null;
+/** `checkOrigin`: a socket upgrade or a state-changing `/access/*` request, which must come from its own origin. */
+export type RequestGuard = (headers: Headers, checkOrigin: boolean) => RequestRefusal | null;
 
 const REFUSAL_LOG: Record<RequestRefusalCode, string> = {
 	HOST_NAME_NOT_ALLOWED: `refused a request for a host name outside ${ALLOWED_HOSTS_ENV}`,
-	HOST_FOREIGN_ORIGIN: "refused a WebSocket upgrade from another origin",
+	HOST_FOREIGN_ORIGIN: "refused a WebSocket upgrade or access request from another origin",
 };
 
 export class RequestRefusedError extends Error {
@@ -94,14 +95,14 @@ export function createRequestGuard({ bindHost, allowedHosts }: RequestGuardOptio
 		exact.has(hostname) ||
 		suffixes.some((suffix) => hostname === suffix.slice(1) || hostname.endsWith(suffix));
 
-	return (headers, upgrade) => {
+	return (headers, checkOrigin) => {
 		const host = headers.get("host");
 		if (host !== null) {
 			const hostname = hostnameOf(host);
 			if (hostname === null) return { code: "HOST_NAME_NOT_ALLOWED" };
 			if (!allows(hostname)) return { code: "HOST_NAME_NOT_ALLOWED", hostname };
 		}
-		const origin = upgrade ? headers.get("origin") : null;
+		const origin = checkOrigin ? headers.get("origin") : null;
 		if (origin !== null && !sameOrigin(origin, host)) return { code: "HOST_FOREIGN_ORIGIN" };
 		return null;
 	};
@@ -109,7 +110,7 @@ export function createRequestGuard({ bindHost, allowedHosts }: RequestGuardOptio
 
 function refusalText(refusal: RequestRefusal): string {
 	if (refusal.code === "HOST_FOREIGN_ORIGIN") {
-		return "ThinkRail refused this connection: it was opened by another website.";
+		return "ThinkRail refused this request: it was sent by another website.";
 	}
 	if (refusal.hostname === undefined) {
 		return "ThinkRail refused this request: its Host header is not a valid host name.";

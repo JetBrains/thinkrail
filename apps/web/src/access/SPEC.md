@@ -21,7 +21,7 @@ are [[submodule-server-people]]'s.
 1. A `/claim#k=<token>` or `/join#k=<token>` link is read and its fragment removed at once
    (`takeAccessLink`), so the token is kept neither in the address nor in history. A `?owner=<token>`
    (a launcher's URL served by the dev server, which the host never redirected) is moved onto the whoami
-   request, where the host turns it into the owner cookie, and removed from the address too.
+   request, where the host exchanges it for an owner-session cookie, and removed from the address too.
 2. `GET /access/whoami`. A host that does not answer it — down, or older than v147 — leaves the decision to
    the app's own connection.
 3. An anonymous page that holds a device key for the host's `hostId` signs in with it (challenge, the

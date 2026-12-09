@@ -112,8 +112,10 @@ another.
    `{ backendProfileId: "local", windowId: "main" }`. The window first loads
    `http://127.0.0.1:<port>/?owner=<token>` with the route fragment after it: the host's owner token
    (`DesktopHost.ownerToken`, [[submodule-server-host]] § Access) makes this webview the local owner, and
-   the host answers with a redirect that drops the parameter and sets the HttpOnly owner cookie, so the
-   token never stays in the address or the saved route. The route is appended to the fresh origin; the
+   the host answers with a redirect that drops the parameter and sets an HttpOnly owner-session cookie
+   (named by the port, in memory for the host's life), so the token never stays in the address, the saved
+   route or a cookie. The webview never navigates to another origin (external links go to the OS
+   browser), so no other local service ever receives that cookie. The route is appended to the fresh origin; the
    preference map is serialized as data and prepended to the preload source so the web client can hydrate
    before React mounts despite the changing port. Open one normal native `BrowserWindow` with the system
    renderer. On Linux it is created hidden and shown right after its constructor attaches the webview

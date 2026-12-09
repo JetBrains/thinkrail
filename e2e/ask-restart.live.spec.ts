@@ -28,7 +28,7 @@ import {
 } from "./fixtures/centralAgent";
 import { hermeticE2ePath, hermeticE2eShell, resolveBunExecutable } from "./fixtures/executables";
 import { gitQuiet } from "./fixtures/git";
-import { OWNER_TOKEN_HOST_ENV } from "./fixtures/owner";
+import { OWNER_TOKEN_HOST_ENV, ownerUrl } from "./fixtures/owner";
 import {
 	E2E_CENTRAL_BAD_EXTENSION_SOURCE,
 	E2E_CENTRAL_EXTENSION_SOURCE,
@@ -181,7 +181,7 @@ test("a pending questionnaire survives a host kill -9: reboot, reopen, answer, a
 	seedState();
 	await startHost();
 
-	await page.goto(BASE);
+	await page.goto(ownerUrl(BASE));
 	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
 	await page.getByTestId("add-project-menu").click();
 	await page.getByTestId("menu-open-project").click();
@@ -215,7 +215,7 @@ test("a pending questionnaire survives a host kill -9: reboot, reopen, answer, a
 		{ timeout: 30_000 },
 	);
 	await startHost();
-	await page.reload();
+	await page.goto(ownerUrl(BASE));
 	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
 
 	await expect(activeWorktreeRow(page)).toHaveCount(1, { timeout: 15_000 });

@@ -13,7 +13,7 @@ import {
 	hermeticE2eShell,
 	resolveBunExecutable,
 } from "./fixtures/executables";
-import { OWNER_TOKEN_HOST_ENV, ownerStorageState } from "./fixtures/owner";
+import { OWNER_TOKEN_HOST_ENV } from "./fixtures/owner";
 import {
 	E2E_CENTRAL_BAD_EXTENSION_SOURCE,
 	E2E_CENTRAL_EXTENSION_SOURCE,
@@ -25,6 +25,7 @@ import {
 	E2E_FAKE_BIN_DIR,
 	E2E_HOME_DIR,
 	E2E_INSTALLED_FONTS,
+	E2E_OWNER_STORAGE_STATE,
 	E2E_PI_AGENT_DIR,
 	E2E_PICK_DIR_POINTER,
 	E2E_PORT,
@@ -72,7 +73,7 @@ export default defineConfig({
 	globalTeardown: "./global-teardown.ts",
 	use: {
 		baseURL: `http://localhost:${PORT}`,
-		storageState: ownerStorageState(`http://localhost:${PORT}`),
+		storageState: E2E_OWNER_STORAGE_STATE,
 		trace: "on-first-retry",
 	},
 	projects: [

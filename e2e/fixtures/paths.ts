@@ -105,6 +105,9 @@ export const E2E_EXTENSION_FIXTURES_DIR = join(E2E_DATA_DIR, "extension-fixtures
 
 export const E2E_SPEECH_FIXTURE_DIR = join(E2E_DATA_DIR, "speech-fixture");
 
+/** The browser state every context starts with: the lane host's owner-session cookie, written at setup. */
+export const E2E_OWNER_STORAGE_STATE = join(E2E_DATA_DIR, "owner-storage-state.json");
+
 const ownerToken = process.env.THINKRAIL_E2E_OWNER_TOKEN || randomBytes(32).toString("base64url");
 process.env.THINKRAIL_E2E_OWNER_TOKEN = ownerToken;
 /** The owner token every host of this run starts with; child processes inherit it like the speech run id. */

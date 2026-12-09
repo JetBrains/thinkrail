@@ -18,6 +18,7 @@ import {
 	ACCESS_PROTOCOL_VERSION,
 	ACCESS_ROUTE,
 	ARTIFACTS_PROTOCOL_VERSION,
+	accessCookieNames,
 	CHAT_ATTACHMENTS_ROUTE,
 	CONTINUATION_PROTOCOL_VERSION,
 	EXTENSION_ASSETS_ROUTE,
@@ -510,22 +511,30 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		hostname: host,
 		async fetch(req, srv) {
 			const url = new URL(req.url);
+			const access = url.pathname.startsWith(ACCESS_ROUTE);
 			const refusal = guardRequest(
 				req.headers,
-				url.pathname === "/ws" || url.pathname === SPEECH_SOCKET_ROUTE,
+				url.pathname === "/ws" ||
+					url.pathname === SPEECH_SOCKET_ROUTE ||
+					(access && req.method !== "GET" && req.method !== "HEAD"),
 			);
 			if (refusal) {
 				warnRefusal(refusal.code);
 				return refusalResponse(refusal);
 			}
-			const redirect = ownerRedirect(req, url);
+			const cookies = accessCookieNames(srv.port ?? port);
+			const redirect = ownerRedirect(req, url, cookies);
 			if (redirect) return redirect;
 			const view = url.pathname.startsWith(WORKSPACE_VIEW_ROUTE) ? viewTokenOf(url.pathname) : null;
 			const principal = view
 				? viewPrincipal(peopleState(), view.token)
-				: requestPrincipal(req, url);
-			if (url.pathname.startsWith(ACCESS_ROUTE)) {
-				return accessRoutes.serve(req, url, srv.requestIP(req)?.address ?? "unknown", principal);
+				: requestPrincipal(req, url, cookies);
+			if (access) {
+				return accessRoutes.serve(req, url, {
+					address: srv.requestIP(req)?.address ?? "unknown",
+					principal,
+					cookies,
+				});
 			}
 			if (
 				principal.kind === "anonymous" &&

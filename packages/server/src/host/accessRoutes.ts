@@ -2,9 +2,7 @@ import {
 	ACCESS_REQUEST_HEADER,
 	ACCESS_ROUTE,
 	type AccessErrorCode,
-	OWNER_COOKIE,
 	PROTOCOL_VERSION,
-	SESSION_COOKIE,
 } from "@thinkrail/contracts";
 import type { Principal } from "../access";
 import {
@@ -20,7 +18,7 @@ import {
 	summaryOf,
 	whoami,
 } from "../people";
-import { cookieValue, credentialCookie } from "./accessAuth";
+import { type AccessCookieNames, cookieValue, credentialCookie } from "./accessAuth";
 import { RateWindow } from "./rateLimit";
 
 const MINUTE_MS = 60_000;
@@ -83,8 +81,15 @@ export interface AccessRoutesOptions {
 	readonly now?: () => number;
 }
 
+/** Who sent an `/access/*` request, and the cookie names of the host it reached. */
+export interface AccessRequest {
+	readonly address: string;
+	readonly principal: Principal;
+	readonly cookies: AccessCookieNames;
+}
+
 export interface AccessRoutes {
-	serve(req: Request, url: URL, address: string, principal: Principal): Promise<Response>;
+	serve(req: Request, url: URL, request: AccessRequest): Promise<Response>;
 }
 
 /** The `/access/*` HTTP routes: who am I, a challenge, and the sign-in, claim and join flows. */
@@ -92,39 +97,46 @@ export function createAccessRoutes({ onChanged, now }: AccessRoutesOptions): Acc
 	const requests = new RateWindow(REQUESTS_PER_MINUTE, MINUTE_MS, now);
 	const guesses = new RateWindow(FAILED_PROOFS_PER_MINUTE, MINUTE_MS, now);
 
-	const signedInReply = (url: URL, signed: SignedIn, body: unknown): Response =>
-		reply(body, 200, [
-			credentialCookie(url, SESSION_COOKIE, signed.session.value, SESSION_COOKIE_MAX_AGE_S),
-		]);
-
-	const post = async (req: Request, url: URL, route: string): Promise<Response> => {
+	const post = async (
+		req: Request,
+		url: URL,
+		route: string,
+		cookies: AccessCookieNames,
+	): Promise<Response> => {
+		const signedInReply = (signed: SignedIn, body: unknown): Response =>
+			reply(body, 200, [
+				credentialCookie(url, cookies.session, signed.session.value, SESSION_COOKIE_MAX_AGE_S),
+			]);
 		const state = peopleState();
 		const body = await readBody(req);
 		switch (route) {
 			case "session": {
 				const signed = signIn(state, body);
 				onChanged();
-				return signedInReply(url, signed, { principal: summaryOf(state, signed.principal) });
+				return signedInReply(signed, { principal: summaryOf(state, signed.principal) });
 			}
 			case "claim": {
 				const signed = claim(state, body);
 				onChanged();
-				return signedInReply(url, signed, { principal: summaryOf(state, signed.principal) });
+				return signedInReply(signed, { principal: summaryOf(state, signed.principal) });
 			}
 			case "join": {
 				const joined = join(state, body);
 				onChanged();
 				return joined.signedIn
-					? signedInReply(url, joined.signedIn, joined.result)
+					? signedInReply(joined.signedIn, joined.result)
 					: reply(joined.result);
 			}
 			case "join-status":
 				return reply(joinStatus(state, body));
 			case "sign-out":
-				signOut(state, cookieValue(req, SESSION_COOKIE));
+				signOut(state, {
+					session: cookieValue(req, cookies.session),
+					ownerSession: cookieValue(req, cookies.owner),
+				});
 				return reply({ principal: { kind: "anonymous", role: null } }, 200, [
-					credentialCookie(url, SESSION_COOKIE, "", 0),
-					credentialCookie(url, OWNER_COOKIE, "", 0),
+					credentialCookie(url, cookies.session, "", 0),
+					credentialCookie(url, cookies.owner, "", 0),
 				]);
 			default:
 				return refuse("invalid-request");
@@ -132,7 +144,7 @@ export function createAccessRoutes({ onChanged, now }: AccessRoutesOptions): Acc
 	};
 
 	return {
-		async serve(req, url, address, principal) {
+		async serve(req, url, { address, principal, cookies }) {
 			const route = url.pathname.slice(ACCESS_ROUTE.length);
 			const counted = principal.kind === "anonymous" && route !== "join-status";
 			if (counted && !requests.hit(address)) return refuse("rate-limited");
@@ -152,7 +164,7 @@ export function createAccessRoutes({ onChanged, now }: AccessRoutesOptions): Acc
 			}
 			if (PROOF_ROUTES.has(route) && guesses.exhausted(address)) return refuse("rate-limited");
 			try {
-				return await post(req, url, route);
+				return await post(req, url, route, cookies);
 			} catch (error) {
 				if (!(error instanceof AccessFlowError)) throw error;
 				if (GUESSES.has(error.code)) guesses.hit(address);

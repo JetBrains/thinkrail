@@ -1,15 +1,17 @@
 import {
-	OWNER_COOKIE,
+	type accessCookieNames,
 	OWNER_TOKEN_PARAM,
-	SESSION_COOKIE,
 	SPEECH_SOCKET_ROUTE,
 } from "@thinkrail/contracts";
 import type { Principal } from "../access";
-import { peopleState, principalFor } from "../people";
+import { ownerSignIn, peopleState, principalFor } from "../people";
 
-/** Browsers cap a cookie's lifetime at 400 days; the owner cookie lives that long unless rotated away. */
+/** Browsers cap a cookie's lifetime at 400 days; the owner session itself ends with the host process. */
 const OWNER_COOKIE_MAX_AGE_S = 400 * 24 * 60 * 60;
 const SOCKET_ROUTES: ReadonlySet<string> = new Set(["/ws", SPEECH_SOCKET_ROUTE]);
+
+/** The names of this host's credential cookies; another port's host never reads them. */
+export type AccessCookieNames = ReturnType<typeof accessCookieNames>;
 
 export function cookieValue(req: Request, name: string): string | null {
 	const header = req.headers.get("cookie");
@@ -41,20 +43,17 @@ export function credentialCookie(
 	return `${name}=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAgeSeconds}${isHttps(url) ? "; Secure" : ""}`;
 }
 
-/** Who the request acts as: an owner token (query, cookie or bearer), else a device session, else nobody. */
-export function requestPrincipal(req: Request, url: URL): Principal {
+/** Who the request acts as: the owner token (query or bearer) or an owner session, else a device session, else nobody. */
+export function requestPrincipal(req: Request, url: URL, cookies: AccessCookieNames): Principal {
 	return principalFor(peopleState(), {
-		ownerTokens: [
-			url.searchParams.get(OWNER_TOKEN_PARAM),
-			cookieValue(req, OWNER_COOKIE),
-			bearerToken(req),
-		],
-		session: cookieValue(req, SESSION_COOKIE),
+		ownerTokens: [url.searchParams.get(OWNER_TOKEN_PARAM), bearerToken(req)],
+		ownerSession: cookieValue(req, cookies.owner),
+		session: cookieValue(req, cookies.session),
 	});
 }
 
-/** Redirects a `?owner=<token>` page load to the same URL without it, setting the owner cookie. */
-export function ownerRedirect(req: Request, url: URL): Response | null {
+/** Redirects a `?owner=<token>` page load to the same URL without it, setting an owner-session cookie. */
+export function ownerRedirect(req: Request, url: URL, cookies: AccessCookieNames): Response | null {
 	if (req.method !== "GET" || SOCKET_ROUTES.has(url.pathname)) return null;
 	const token = url.searchParams.get(OWNER_TOKEN_PARAM);
 	if (token === null) return null;
@@ -65,10 +64,11 @@ export function ownerRedirect(req: Request, url: URL): Response | null {
 		"Cache-Control": "no-store",
 		"Referrer-Policy": "no-referrer",
 	});
-	if (peopleState().ownerToken.matches(token)) {
+	const session = ownerSignIn(peopleState(), token);
+	if (session !== null) {
 		headers.append(
 			"Set-Cookie",
-			credentialCookie(url, OWNER_COOKIE, token, OWNER_COOKIE_MAX_AGE_S),
+			credentialCookie(url, cookies.owner, session, OWNER_COOKIE_MAX_AGE_S),
 		);
 	}
 	return new Response(null, { status: 302, headers });

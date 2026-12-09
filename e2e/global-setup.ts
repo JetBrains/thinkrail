@@ -15,6 +15,7 @@ import {
 	writeE2eAgentSettings,
 } from "./fixtures/centralAgent";
 import { writeFakeGh, writeHermeticE2eShell } from "./fixtures/executables";
+import { writeOwnerStorageState } from "./fixtures/owner";
 import {
 	E2E_CENTRAL_BAD_EXTENSION_SOURCE,
 	E2E_CENTRAL_EXTENSION_SOURCE,
@@ -117,7 +118,8 @@ export default function globalSetup(config?: FullConfig): void | Promise<void> {
 	const baseURL = config?.projects[0]?.use.baseURL;
 	if (!centralMode) {
 		if (!baseURL) return undefined;
-		return E2eWire.connect(Number(new URL(baseURL).port))
+		return writeOwnerStorageState(baseURL)
+			.then(() => E2eWire.connect(Number(new URL(baseURL).port)))
 			.then(async (wire) => {
 				try {
 					await seedE2eDefaultModel(wire);
@@ -129,7 +131,8 @@ export default function globalSetup(config?: FullConfig): void | Promise<void> {
 			.then(() => seedAnalyticsConsent(baseURL, false, true))
 			.then(() => undefined);
 	}
-	return E2eWire.connect()
+	return (baseURL ? writeOwnerStorageState(baseURL) : Promise.resolve())
+		.then(() => E2eWire.connect())
 		.then(async (wire) => {
 			try {
 				await wire.request("settings.update", { config: E2E_BASE_CONFIG });
