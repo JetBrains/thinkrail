@@ -11,9 +11,9 @@ import {
 	itemSettings,
 	jumpView,
 	matchesExtensionQuery,
+	piPackageKey,
 	splitExtensions,
 } from "./extensionsModel";
-import { piPackageKey } from "./PiPackagesSettings";
 
 const t = currentTranslator();
 

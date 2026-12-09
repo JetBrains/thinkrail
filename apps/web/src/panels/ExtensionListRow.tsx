@@ -128,7 +128,7 @@ export function attentionSummary(t: Translator, item: ExtensionItem): string | n
 	}
 }
 
-const FIX_LABEL: Record<ExtensionFix, MessageKey> = {
+export const FIX_LABEL: Record<ExtensionFix, MessageKey> = {
 	update: "settings.packages.update",
 	reveal: "settings.packages.openFolder",
 	remove: "settings.packages.remove",

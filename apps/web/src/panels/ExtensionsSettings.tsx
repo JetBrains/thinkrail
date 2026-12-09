@@ -3,9 +3,10 @@ import { useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import { LoadingRegion } from "@thinkrail/ui/skeleton";
 import { cn } from "@thinkrail/ui/utils";
-import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useWebExtensionLoads, webExtensions, webOnlyExtensions } from "@/extensions";
 import {
+	focusSettingRow,
 	SETTINGS_ROW_FOCUS,
 	SETTINGS_ROW_INSET,
 	SettingsGroup,
@@ -45,11 +46,11 @@ import {
 	extensionItems,
 	installedExtensionKey,
 	jumpView,
+	piPackageKey,
 	splitExtensions,
 	type WebHalfInfo,
 } from "./extensionsModel";
 import { InstallPackageDialog, type InstallPreset } from "./InstallPackageDialog";
-import { piPackageKey } from "./PiPackagesSettings";
 import { SETTING } from "./settingsCatalog";
 import { useExtensionBrowse } from "./useExtensionBrowse";
 import { useInstalledExtensions } from "./useInstalledExtensions";
@@ -245,6 +246,19 @@ export function ExtensionsSettings() {
 
 	const toInstalled = () => setView({ tab: "installed" });
 	const detailItem = "detail" in view ? items.find((item) => item.key === view.detail) : undefined;
+	const detailGone = "detail" in view && detailItem === undefined;
+	const anchor = useRef<HTMLDivElement>(null);
+	const leaveGoneDetail = useEffectEvent(() => {
+		setView({ tab: "installed" });
+		const root = anchor.current?.closest<HTMLElement>("[data-settings-content]");
+		requestAnimationFrame(() => {
+			const active = document.activeElement;
+			if (root && (active === null || active === document.body)) focusSettingRow(root, null);
+		});
+	});
+	useEffect(() => {
+		if (detailGone) leaveGoneDetail();
+	}, [detailGone]);
 
 	const packagesFailed = (
 		<SettingsNotice
@@ -537,7 +551,9 @@ export function ExtensionsSettings() {
 
 	return (
 		<>
-			{body}
+			<div ref={anchor} className="contents">
+				{body}
+			</div>
 			{packagesSupported ? (
 				<>
 					<ConfirmDialog

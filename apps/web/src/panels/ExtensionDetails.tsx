@@ -27,7 +27,7 @@ import {
 	SettingsPage,
 	SettingsRow,
 } from "@/settingsKit";
-import { ExtensionTags, extensionToggleTestId } from "./ExtensionListRow";
+import { ExtensionTags, extensionToggleTestId, FIX_LABEL } from "./ExtensionListRow";
 import {
 	addLabel,
 	builtinSettingCopy,
@@ -91,7 +91,8 @@ function addNames(add: ExtensionAdd): readonly string[] {
 
 function AddsGroup({ item }: { item: ExtensionItem }) {
 	const t = useT();
-	const waiting = item.badge === "package" && item.summary.installedPath !== undefined;
+	const waiting =
+		item.badge === "package" && item.summary.enabled && item.summary.installedPath !== undefined;
 	if (item.adds.length === 0 && !waiting) return null;
 	return (
 		<SettingsGroup testId="extension-details-adds" title={t("settings.extensions.details.adds")}>
@@ -311,12 +312,6 @@ function attentionNotice(
 			};
 	}
 }
-
-const FIX_LABEL: Record<ExtensionFix, MessageKey> = {
-	update: "settings.packages.update",
-	reveal: "settings.packages.openFolder",
-	remove: "settings.packages.remove",
-};
 
 function supersedingTitle(t: Translator, by: NonNullable<PiPackageSummary["supersededBy"]>) {
 	const key = webExtensionTitle(by.name);

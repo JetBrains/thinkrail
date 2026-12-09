@@ -1763,7 +1763,7 @@ a project picker, the prompt hero, and the reused
     for a web-only entry. A row says it in plain words ("Adds 2 agent tools · chat cards"); tool ids are the
     details view's. A package's tools and commands are what a chat's loader last recorded (the host never
     runs extension code to list; a file no chat has loaded since it changed lists none, and the details view
-    says so). Built-ins' skills are not counted: the catalog does not list them (deferred).
+    of a package that is on says so). Built-ins' skills are not counted: the catalog does not list them (deferred).
   - **Attention**, most severe first: an installed extension that **failed** to load (fix: Update) or is
     **incompatible** (`extensionApiFit` over its `api`: "Needs a newer ThinkRail" / "Built for an older
     ThinkRail"; fix: Update); a package **not installed** (declared, no `installedPath`; fix: Remove…) or one
@@ -1831,7 +1831,8 @@ a project picker, the prompt hero, and the reused
   built-in), version ("Ships with the app"), source with its kind (`npm` / `git` / `local`), where it applies
   (All projects, or This repository for a repository declaration) and a package's folder — and the row of
   **Update / Open folder / Remove…** its kind allows, or "Built-in extensions can be switched off but not
-  removed." Names, sources and paths wrap. A row action's error renders inline in the view (and on the row),
+  removed." A details view whose item goes away (removed here or elsewhere) returns to the list, and when focus
+  fell out of the pane with it, focus lands on the list's first row. Names, sources and paths wrap. A row action's error renders inline in the view (and on the row),
   never a toast; a built-in's switch and setting keep their older toast.
 
   **Advanced** (`ExtensionsAdvanced.tsx`, `extensions-advanced`) holds only extension files added by hand —

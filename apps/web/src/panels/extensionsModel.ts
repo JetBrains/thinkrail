@@ -133,7 +133,8 @@ export function extensionSourceKind(source: string): ExtensionSourceKind {
 	return "local";
 }
 
-function piPackageKey(target: Pick<PiPackageSummary, "scope" | "source">): string {
+/** The key a package row's busy, error and update state hangs on: pi keys a declaration by scope and source. */
+export function piPackageKey(target: Pick<PiPackageSummary, "scope" | "source">): string {
 	return `${target.scope}\0${target.source}`;
 }
 
