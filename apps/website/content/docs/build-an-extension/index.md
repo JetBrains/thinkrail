@@ -10,7 +10,7 @@ This guide walks through a real extension, **Palette**: the npm package
 [`extension-examples/palette`](https://github.com/JetBrains/thinkrail/tree/main/extension-examples/palette)
 in the ThinkRail repository. It is published to npm and installable like any other extension: paste
 `npm:@thinkrail/example-extension-palette` into **Settings → Extensions → Add extension → Install from a
-link…**.
+link…** (an older ThinkRail without the Discover tab opens that dialog from **Add extension** itself).
 
 Palette gives the agent one tool, `color_palette`, which builds five colours from a base hex colour and
 a colour harmony. In chat, each call is shown as a card of swatches with copy buttons. One setting,

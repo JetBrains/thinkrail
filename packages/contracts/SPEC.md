@@ -1702,7 +1702,7 @@ what they always did.
 
 ### Community catalog (Browse)
 
-`EXTENSION_BROWSE_PROTOCOL_VERSION` (132) adds the in-app Browse read and one field:
+`EXTENSION_BROWSE_PROTOCOL_VERSION` (132) adds the in-app Discover tab's catalog read and one field:
 
 - **`extensions.browse { force? }` → `ExtensionBrowseResult`** (`{ generatedAt, extensions:
   ExtensionBrowseEntry[] }`): the website's `catalog.json` ([[module-thinkrail-extensions]] § Catalog) as the

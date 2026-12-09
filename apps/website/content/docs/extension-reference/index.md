@@ -276,7 +276,8 @@ another API major.
 
 ## Installing and loading
 
-**Sources.** `~/.thinkrail/extensions.json` accepts these sources, and so does **Install from a link…** (Settings → Extensions → Discover):
+**Sources.** `~/.thinkrail/extensions.json` accepts these sources, and so does **Install from a link…** (Settings → Extensions → Discover; **Add extension** on an older
+ThinkRail without Discover):
 
 - `npm:<name>`, optionally with a version, as `npm:<name>@<version>`;
 - a git repository, as `git:<host>/<path>` or an `https://`, `ssh://` or `git://` URL;
