@@ -807,11 +807,32 @@ function isSubagentTool(name: string): boolean {
 	return RECURSION_GUARD_TOOLS.some((toolName) => toolName === name);
 }
 
+function publishSessionLoadout(entry: Entry): void {
+	if (sessions.get(entry.session.sessionId) !== entry) return;
+	publish(
+		{ sessionId: entry.session.sessionId, event: { type: "session_loadout_changed" } },
+		entry.workspaceId,
+	);
+}
+
+function sameTools(a: readonly string[], b: readonly string[]): boolean {
+	return a.length === b.length && a.every((name, index) => name === b[index]);
+}
+
+function setActiveTools(entry: Entry, names: readonly string[]): void {
+	const before = entry.session.getActiveToolNames();
+	entry.session.setActiveToolsByName([...names]);
+	const after = entry.session.getActiveToolNames();
+	if (sameTools(before, after)) return;
+	publishSessionLoadout(entry);
+}
+
 function applySubagentTools(entry: Entry): void {
 	const withoutSubagents = entry.session
 		.getActiveToolNames()
 		.filter((name) => !isSubagentTool(name));
-	entry.session.setActiveToolsByName(
+	setActiveTools(
+		entry,
 		subagentsEnabled(entry.workspaceId)
 			? [...withoutSubagents, ...RECURSION_GUARD_TOOLS]
 			: withoutSubagents,
@@ -850,7 +871,8 @@ function applyReviewTool(entry: Entry): void {
 	const withoutReview = entry.session
 		.getActiveToolNames()
 		.filter((name) => name !== REQUEST_REVIEW_TOOL_NAME);
-	entry.session.setActiveToolsByName(
+	setActiveTools(
+		entry,
 		agentReviewEnabled(entry.workspaceId)
 			? [...withoutReview, REQUEST_REVIEW_TOOL_NAME]
 			: withoutReview,
@@ -870,7 +892,7 @@ function applySpecTools(entry: Entry): void {
 	if (specsEnabledFor(entry.workspaceId)) return;
 	const active = entry.session.getActiveToolNames();
 	const kept = active.filter((name) => !name.startsWith(SPEC_TOOL_PREFIX));
-	if (kept.length !== active.length) entry.session.setActiveToolsByName(kept);
+	if (kept.length !== active.length) setActiveTools(entry, kept);
 }
 
 function applyExtensionTools(entry: Entry, { allowReload = true } = {}): void {
@@ -893,7 +915,7 @@ function applyExtensionTools(entry: Entry, { allowReload = true } = {}): void {
 	}
 	const kept = active.filter((tool) => !isOff(tool));
 	if (kept.length !== active.length || restored.length > 0) {
-		session.setActiveToolsByName([...kept, ...restored]);
+		setActiveTools(entry, [...kept, ...restored]);
 	}
 	if (!allowReload || entry.reloadRunning) return;
 	if (
@@ -926,7 +948,7 @@ function activateRegistryTools(entry: Entry): void {
 			);
 		})
 		.map((tool) => tool.name);
-	if (inactive.length > 0) session.setActiveToolsByName([...active, ...inactive]);
+	if (inactive.length > 0) setActiveTools(entry, [...active, ...inactive]);
 }
 
 function enabledExtensionMissing(session: AgentSession, disabled: ReadonlySet<string>): boolean {
@@ -1132,6 +1154,7 @@ function runGatedReload(entry: Entry): Promise<void> {
 				entry.reloadPending = false;
 			} else {
 				entry.reloadRunning = null;
+				const toolsAfterReload = entry.session.getActiveToolNames();
 				applySubagentTools(entry);
 				applyReviewTool(entry);
 				applySpecTools(entry);
@@ -1143,6 +1166,8 @@ function runGatedReload(entry: Entry): Promise<void> {
 				entry.subagents.flushCompletions();
 				publishEntryState(entry);
 				if (reloaded) {
+					if (sameTools(toolsAfterReload, entry.session.getActiveToolNames()))
+						publishSessionLoadout(entry);
 					restartMcpStatus(entry.session.sessionId);
 					reconsiderPendingReload(entry);
 				}

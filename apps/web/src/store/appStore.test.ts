@@ -480,14 +480,17 @@ test("a settled model switch invalidates the chat's stats like a usage boundary,
 	expect(useAppStore.getState().sessions).toBe(sessions);
 });
 
-test("a settled resource reload invalidates the chat's stats together with marking its skills synced", () => {
+test("a settled reload invalidates stats by the host's loadout event, not by marking skills synced", () => {
 	const store = useAppStore.getState();
 	store.openChatSession("ws1", "a", null, "medium");
 	const before = rt("a").statsRefreshTick;
 	store.markSkillsSynced("a", 0);
+	expect(rt("a").statsRefreshTick).toBe(before);
+	store.handlePiEvent({ type: "session_loadout_changed" }, "a");
 	expect(rt("a").statsRefreshTick).toBe(before + 1);
 	const sessions = useAppStore.getState().sessions;
 	store.markSkillsSynced("missing", 0);
+	store.handlePiEvent({ type: "session_loadout_changed" }, "missing");
 	expect(useAppStore.getState().sessions).toBe(sessions);
 });
 

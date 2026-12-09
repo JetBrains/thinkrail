@@ -300,8 +300,8 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   - the local render union **`PiEvent`** — the real superset `AgentSessionEvent` lives in the Node-only
     `pi-coding-agent`, so it's **mirrored** here (the `agent_end.willRetry` + `agent_settled` /
     `queue_update` / `compaction_*` / `auto_retry_*` / `summarization_retry_*` /
-    `session_info_changed` / `thinking_level_changed` / host-projected `entry_appended { entryType }`
-    members, plus `bash_execution_update` — mirrored
+    `session_info_changed` / `session_loadout_changed` / `thinking_level_changed` / host-projected
+    `entry_appended { entryType }` members, plus `bash_execution_update` — mirrored
     for union fidelity only; the host never calls `executeBash`, so the UI never receives it).
     Every message an event carries (`message_*`, `turn_end` with its `toolResults`, `agent_end.messages`) is
     typed as **`WireAgentMessage`** — `TranscriptMessage` plus the `WireBranchSummary` / `WireBashExecution`
@@ -355,7 +355,10 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
     `summary`), each with tokens, a count and its items (`{ label, tokens }`, the largest first), plus the
     model, `contextWindow` (null when unknown), `usedTokens`, whether that total is pi's (`exact`), the
     auto-compact reserve and threshold, and the free and buffer tokens the categories leave — display only,
-    computed by [[submodule-server-agent]]; and **`SlashCommandInfo`** + **`SlashCommandSourceInfo`** (the
+    computed by [[submodule-server-agent]]; a host-initiated loadout change before the first prompt re-reads
+    it through the host's additive `session_loadout_changed` event, gated at
+    `SESSION_LOADOUT_PROTOCOL_VERSION` = v147 (older clients are not sent it); and
+    **`SlashCommandInfo`** + **`SlashCommandSourceInfo`** (the
     command autocomplete rows, returned by live `session.getCommands`, skill-only pre-session `skill.list`,
     and mapped prompt-template listings; the additive optional `argumentCompletion` (v133, today only
     `"pull-request"`) is ThinkRail's, not pi's: the host reads a skill's `argument-completion`
@@ -1782,7 +1785,8 @@ so an already-loaded old client clears retired markers after reconnect. No activ
   Node-only carries *what* it mirrors, never *which pi version it was last checked against*: those
   markers had to be hand-edited across several files on every bump and nothing verified them. A
   UI-relevant lifecycle member must be explicit here (especially the host-enriched `agent_settled`, and
-  `entry_appended`, which the host projects to `{ entryType }` so the UI can refresh stats);
+  `entry_appended`, which the host projects to `{ entryType }` so the UI can refresh stats, and the host's
+  own `session_loadout_changed`);
   UI-irrelevant session events may remain unmodelled and ignored. Re-audit a
   mirror when a bump's changelog touches it, not because a comment names a version.
 - **Type-only, from the package roots, always** (type-only imports are erased by

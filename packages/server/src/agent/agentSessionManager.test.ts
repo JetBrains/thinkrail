@@ -867,6 +867,38 @@ test("a disabled workspace creates chats without active subagent tools", async (
 	}
 });
 
+test("a host-side loadout change publishes one stats invalidation, and an unchanged loadout none", async () => {
+	const workspaceId = "ws-loadout-signal";
+	let enabled = true;
+	setSubagentsEnabledResolver((id) => id !== workspaceId || enabled);
+	let sessionId: string | undefined;
+	const published = () =>
+		(events.get(sessionId ?? "") ?? []).filter(
+			(event) => (event as { type?: string }).type === "session_loadout_changed",
+		).length;
+	try {
+		const session = await createSession({
+			cwd: tmpCwd("trpi-loadout-signal-"),
+			workspaceId,
+			model: toWireModel(fauxA.getModel()),
+		});
+		sessionId = session.sessionId;
+		const before = published();
+
+		enabled = false;
+		refreshSubagentTools(workspaceId);
+		expect(published()).toBe(before + 1);
+		refreshSubagentTools(workspaceId);
+		expect(published()).toBe(before + 1);
+
+		await reloadSessionResources(sessionId);
+		expect(published()).toBe(before + 2);
+	} finally {
+		setSubagentsEnabledResolver(() => true);
+		if (sessionId) await removeSession(sessionId);
+	}
+});
+
 test("session registration reconciles a policy change that lands after extension binding", async () => {
 	const workspaceId = "ws-subagents-bind-race";
 	let enabled = false;

@@ -1,9 +1,11 @@
 import { realpathSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import {
+	closeSettings,
 	enterDefaultWorkspace,
 	openFixtureProject,
 	openPersistedChat,
+	openSettingsSection,
 	revealWorkbenchTool,
 } from "./fixtures/app";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
@@ -69,6 +71,35 @@ test("the Context tool breaks down the active chat's context with its heaviest t
 	await expect(page.getByTestId("context-items-toolResults")).toContainText("read src/retry.ts");
 
 	await expect(page.getByTestId("context-compact")).toBeVisible();
+});
+
+test("a host-side tool toggle refreshes a new chat's Context baseline without a prompt", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	await enterDefaultWorkspace(page);
+	await page.getByTestId("new-chat").click();
+	await expect(page.getByTestId("chat-input")).toBeVisible();
+	await revealWorkbenchTool(page, "context");
+	const pane = page.getByTestId("context-rail-pane");
+	await expect(pane).toHaveAttribute("data-exact", "false");
+	const tools = contextRow(page, "tools");
+	await tools.getByRole("button").click();
+	const items = page.getByTestId("context-items-tools");
+	await expect(items).toContainText("Agent");
+	try {
+		await openSettingsSection(page, "subagents");
+		await page.getByTestId("subagents-workspace-off").click();
+		await closeSettings(page);
+		await expect(items).not.toContainText("Agent");
+	} finally {
+		if (!page.isClosed()) {
+			await openSettingsSection(page, "subagents");
+			const reset = page.getByTestId("settings-reset-subagents-workspace");
+			if ((await reset.count()) > 0) await reset.click();
+			await closeSettings(page);
+		}
+	}
 });
 
 test("without a chat the Context tool says so; a new chat shows its baseline as an estimate and cannot be compacted yet", async ({

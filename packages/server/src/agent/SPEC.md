@@ -1639,11 +1639,13 @@ pi itself uses (`estimateTokens`) and scales the categories to pi's total by lar
 - **Labels.** Paths in labels are relative to the chat's cwd, else `~`-relative, so the browser never
   reasons about paths.
 
-It computes on demand only, since the pane pulls while it is mounted; nothing is pushed per event. Known
-limitation (#1642): host-initiated loadout changes before the first prompt (Settings tool toggles, the
-per-chat MCP switch, skill admission and trust reloads) publish no signal the web's stats tick counts. A
-new chat's baseline therefore stays stale until the next tick; the fix is one host-owned signal. The
-section formats it parses are a pi-sensitive seam ([[pi-compatibility]]).
+It computes on demand only, since the pane pulls while it is mounted; nothing is pushed per event.
+Host-initiated loadout changes before the first prompt publish `session_loadout_changed` through the
+session event stream — a gated reload that succeeds, or an `apply*Tools` call that changes the active set
+(Settings tool toggles, the per-chat MCP switch, skill admission and trust reloads) — so a mounted pane's
+baseline re-reads without waiting for the first prompt. The event is gated at
+`SESSION_LOADOUT_PROTOCOL_VERSION`; older clients do not receive it. The section formats it parses are a
+pi-sensitive seam ([[pi-compatibility]]).
 
 ## Provider stream framing
 

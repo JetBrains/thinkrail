@@ -26,6 +26,7 @@ import {
 	MCP_PROTOCOL_VERSION,
 	PI_PACKAGES_PROTOCOL_VERSION,
 	PROTOCOL_VERSION,
+	SESSION_LOADOUT_PROTOCOL_VERSION,
 	SPEECH_PROTOCOL_VERSION,
 	SPEECH_SOCKET_ROUTE,
 	TEXT_SEARCH_PROTOCOL_VERSION,
@@ -1218,8 +1219,12 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		if (payload.event.type === "tool_execution_start") {
 			taskObservation.toolStarted(workspaceId, payload.sessionId, payload.event);
 		}
+		const gate =
+			payload.event.type === "session_loadout_changed"
+				? { belowProtocol: SESSION_LOADOUT_PROTOCOL_VERSION }
+				: {};
 		const frame = JSON.stringify({ channel: WS_CHANNELS.piEvent, data: payload });
-		fanOut(WS_CHANNELS.piEvent, admitsScope({ workspaceId }), (socket) => {
+		fanOut(WS_CHANNELS.piEvent, admitsScope({ workspaceId, ...gate }), (socket) => {
 			if (socket.data.held) socket.data.held.deliver(payload, frame);
 			else pushTo(WS_CHANNELS.piEvent, frame)(socket);
 		});

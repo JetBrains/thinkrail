@@ -1968,7 +1968,8 @@ a project picker, the prompt hero, and the reused
   context window right now". `useContextBreakdown` reads the host's `session.getContextBreakdown`
   ([[submodule-server-agent]]) only while the pane is mounted, again on the chat's `statsRefreshTick` — the
   invalidation the header's figures already follow, so it moves with every message, tool result, model
-  switch and resource reload (a new chat's baseline is its resources) — and on re-sync or reconnect,
+  switch, host loadout change and resource reload (a new chat's baseline is its resources) — and on re-sync
+  or reconnect,
   coalescing bursts. It is local state rather than a store slice because nothing else
   reads it, and it keeps the last answer on screen while the next loads. The pane only presents host
   figures (`chat/SPEC.md`: the web never derives context usage): the used/window headline (`≈` and an

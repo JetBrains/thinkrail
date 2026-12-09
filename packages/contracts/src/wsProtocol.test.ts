@@ -100,6 +100,7 @@ import {
 	readToolResponseMessage,
 	SEARCH_PROTOCOL_VERSION,
 	SERVER_FALLBACK_PROTOCOL_VERSION,
+	SESSION_LOADOUT_PROTOCOL_VERSION,
 	SESSION_RENAME_PROTOCOL_VERSION,
 	SESSION_STATE_PROTOCOL_VERSION,
 	SESSION_TITLE_MAX_LENGTH,
@@ -993,7 +994,12 @@ test("a host error detail is an optional reason keyed by an existing code, not a
 });
 
 test("the context breakdown is pinned to v146", () => {
-	expect(PROTOCOL_VERSION).toBe(146);
 	expect(CONTEXT_BREAKDOWN_PROTOCOL_VERSION).toBe(146);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(CONTEXT_BREAKDOWN_PROTOCOL_VERSION);
 	expect(WS_METHODS.sessionGetContextBreakdown).toBe("session.getContextBreakdown");
+});
+
+test("host-side loadout changes invalidate stats from v147", () => {
+	expect(SESSION_LOADOUT_PROTOCOL_VERSION).toBe(147);
+	expect(PROTOCOL_VERSION).toBe(SESSION_LOADOUT_PROTOCOL_VERSION);
 });

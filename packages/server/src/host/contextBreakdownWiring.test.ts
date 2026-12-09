@@ -10,9 +10,11 @@ import {
 	configurePiRuntime,
 	createSession,
 	disposeAllSessions,
+	refreshSubagentTools,
 	setSessionCreatedPublisher,
 	setSessionManagerFactory,
 	setSessionPublisher,
+	setSubagentsEnabledResolver,
 	toWireModel,
 } from "../agent";
 import { saveWorkspaces } from "../persistence";
@@ -149,6 +151,27 @@ test("session.getContextBreakdown reads a live session before and after its firs
 	const tools = after.categories.find((category) => category.id === "tools");
 	expect(tools?.items.map((item) => item.label)).toContain("read");
 	expect(after.freeTokens).not.toBeNull();
+});
+
+test("a host-side loadout change updates a new chat's pre-prompt baseline", async () => {
+	let enabled = true;
+	setSubagentsEnabledResolver((workspaceId) => workspaceId !== "workspace" || enabled);
+	try {
+		const sessionId = await startSession();
+		const toolsOf = (breakdown: ContextBreakdown) =>
+			breakdown.categories.find((category) => category.id === "tools");
+
+		const before = toolsOf(await breakdownOf(sessionId));
+		expect(before?.items.some((item) => item.label === "Agent")).toBe(true);
+
+		enabled = false;
+		refreshSubagentTools("workspace");
+		const after = toolsOf(await breakdownOf(sessionId));
+		expect(after?.items.some((item) => item.label === "Agent")).toBe(false);
+		expect(after?.count ?? 0).toBeLessThan(before?.count ?? 0);
+	} finally {
+		setSubagentsEnabledResolver(null);
+	}
 });
 
 test("a new chat's baseline lists the skills its first request carries once the listing exceeds its budget", async () => {

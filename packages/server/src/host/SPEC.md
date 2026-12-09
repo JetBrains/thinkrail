@@ -985,7 +985,9 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   `turn.changed`, `mcp.status`, `session.resourcesChanged`, `pi.event`) goes through one
   `publishScoped` sender that leaves out the sockets that cannot see a chat or container id —
   `pi.event` is scoped by the workspace the agent publishes beside each event, so a detached session's
-  disk-only rename is scoped like a live one's; `pi.extensionUi` for a chat session — live, or still starting
+  disk-only rename is scoped like a live one's, and its additive `session_loadout_changed` event ships only
+  to sockets at `SESSION_LOADOUT_PROTOCOL_VERSION` or newer; `pi.extensionUi` for a chat session — live,
+  or still starting
   (an extension's `session_start` notice, an MCP startup notice; `getSessionAttribution`) — goes only to
   sockets that both see chats and fall within the request's own audience (an MCP notice for clients below
   `MCP_PROTOCOL_VERSION` therefore reaches no socket for a chat); `recentProjects` never carries the

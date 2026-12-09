@@ -489,8 +489,9 @@ roster's catalog reads ([[submodule-web-panels]]).
   pure **`reduceSessionEvent`** folds a `PiEvent` into a runtime. Every `message_end`, `compaction_end`,
   `agent_settled`, and `entry_appended` of a spend- or context-bearing entry (`usage`, `compaction`,
   `branch_summary`, `context_edit`) also advances `statsRefreshTick` — as do `invalidateSessionStats` once Pi
-  accepts a model switch and `markSkillsSynced` once a resource reload settles, neither of which any event marks
-  — even when that event changes no rendered turn, so a
+  accepts a model switch and the host's `session_loadout_changed` after a gated reload or an `apply*Tools`
+  change; `markSkillsSynced` advances only the skills baseline — even when that event changes no rendered
+  turn, so a
   finalized Pi usage/context boundary cannot be lost behind presentation filtering or a batched
   `isStreaming` false→false endpoint. **`handlePiEvents` folds an ordered batch in one atomic store write
   while incrementing each affected runtime's revision once per event, even for a UI-ignored event**, because

@@ -782,6 +782,7 @@ function invalidatesSessionStats(event: PiEvent): boolean {
 		event.type === "message_end" ||
 		event.type === "compaction_end" ||
 		event.type === "agent_settled" ||
+		event.type === "session_loadout_changed" ||
 		(event.type === "entry_appended" && STATS_ENTRY_TYPES.has(event.entryType))
 	);
 }
@@ -3954,15 +3955,10 @@ export const useAppStore = create<AppState>((set, get) => ({
 		}),
 	markSkillsSynced: (sessionId, syncedTick) =>
 		set((s) => {
-			const runtime = s.sessions[sessionId];
-			if (!runtime) return {};
+			if (!s.sessions[sessionId]) return {};
 			const synced = Math.max(s.skillsSyncedTickBySession[sessionId] ?? 0, syncedTick);
 			return {
 				skillsSyncedTickBySession: { ...s.skillsSyncedTickBySession, [sessionId]: synced },
-				sessions: {
-					...s.sessions,
-					[sessionId]: { ...runtime, statsRefreshTick: runtime.statsRefreshTick + 1 },
-				},
 			};
 		}),
 	updateFileTabContent: (workspaceId, id, content, meta, tick) =>
