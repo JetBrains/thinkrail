@@ -22,9 +22,9 @@ unix socket only ([[submodule-server-host]] § Gateway).
 
 - **Public surface (barrel):** `createGateway`, `GatewayOptions`, `RunningGateway`, `bootGateway`,
   `BootGatewayOptions`, `gatewayClaimUrl`.
-- `createGateway` is the role itself (tests pass a fake spawner); `bootGateway` is the launcher's: logging,
-  the Spawner setting's backend over `runCommand` (§ State, `spawnerSetting.ts`), a stop on SIGINT /
-  SIGTERM; `gatewayClaimUrl` is
+- `createGateway` is the role itself (tests pass a fake spawner, and a `spawnerChoice` to switch it);
+  `bootGateway` is the launcher's: logging, the Spawner setting's backend over `runCommand` (§ State,
+  `spawnerSetting.ts`), a stop on SIGINT / SIGTERM; `gatewayClaimUrl` is
   `<origin>/gateway/claim#k=<token>&fp=<linkFingerprint>` (`RunningGateway.linkFingerprint`, so the claim
   page checks the key that answers, as on a host).
 - **Allowed deps:** `host` (its HTTP layer only: `listen` with https and renewal swaps, `certifiedServer`
@@ -48,8 +48,16 @@ gateway), written 0600 through a temporary file and a rename:
   and the gateway does not start). `gatewaySpawner` builds the backend through `createSpawner(kind, …)`
   ([[submodule-server-spawner]] § Choosing a backend) with the layout its specs need: the OS-user socket in
   the person's runtime directory and the data dir in their home (`OS_USER_LAYOUT`), or the container
-  socket under `/run/thinkrail-containers/<user>/` and the data dir under the container's home. The admin
-  writes it by hand for now: no admin page or CLI flag sets it yet.
+  socket under `/run/thinkrail-containers/<user>/` and the data dir under the container's home. It is set
+  by `thinkrail gateway --spawner …` ([[module-cli]] § Team gateway; `bootGateway({ spawnerSetting })` builds
+  it first and keeps it) or by the admin page's Spawner control (the admin API's `spawner`,
+  `GatewayOptions.spawnerChoice`): the new setting's backend is built first — one it refuses, an image it
+  cannot use, changes nothing (`invalid-request`) — then written and used for every host started from then
+  on. **Running hosts keep theirs until restarted:** `PersonHosts` remembers the backend and layout each
+  host it started runs under until it stops, so a stop, a restart or a lost socket reaches that host
+  through its own backend, and a restart starts it under the new one; `GatewayHost.spawner` names it.
+  A gateway restart knows only the stored setting, so the admin restarts everyone's hosts before switching
+  for good.
 - `access/` — the gateway's own people store, identity and owner token ([[submodule-server-people]]); its
   people are not any host's people. In-memory sessions, invites and joins end with the process, as on a
   host; a browser signs in again with its device key.
@@ -174,7 +182,8 @@ on the gateway would drift.
   person's relayed sockets close at once, their token is forgotten and their host stopped; their host
   sessions end with their gateway sessions, their port stays retired, and the OS account and files stay for
   the admin), `host` (`start` / `stop` / `restart` through the spawner), `provider`,
-  `remove-provider`, `model-access`. `GET state` asks `spawner.status` for every person; a spawner
+  `remove-provider`, `model-access`, `spawner` (§ State; `invalid-request` on a gateway whose backend is
+  fixed). `GET state` asks `spawner.status` for every person; a spawner
   failure is the host's `error` code. Refusals are `{ error: GatewayErrorCode }`.
 
 ## Model proxy

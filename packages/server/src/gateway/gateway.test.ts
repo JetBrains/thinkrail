@@ -17,6 +17,7 @@ import {
 	type GatewayHandoff,
 	type GatewayInviteResult,
 	type GatewayModelsPush,
+	type GatewaySpawnerSetting,
 	type GatewayState,
 	joinTranscript,
 	sessionTranscript,
@@ -24,8 +25,14 @@ import {
 import { findFreePort } from "@thinkrail/shared/freePort";
 import type { Server } from "bun";
 import { GatewayVerifier, readGatewayLink, tokenIdOf, tokenMac } from "../people";
-import { type HostSpawner, osUserForPerson, type PersonHostSpec } from "../spawner";
+import {
+	type CommandRunner,
+	type HostSpawner,
+	osUserForPerson,
+	type PersonHostSpec,
+} from "../spawner";
 import { createGateway, type RunningGateway } from "./gateway";
+import { gatewaySpawner, readSpawnerSetting } from "./spawnerSetting";
 
 const root = realpathSync.native(mkdtempSync(join(tmpdir(), "trpi-gateway-")));
 const staticDir = join(root, "web");
@@ -44,7 +51,7 @@ interface Push {
 }
 
 /** A spawner whose "hosts" are in-process servers on temp unix sockets that check the gateway's signature like a real one. */
-function fakeSpawner() {
+function fakeSpawner(kind = "os-user") {
 	const hosts = new Map<string, { server: Server<{ as: string; host: string }>; path: string }>();
 	const specs: PersonHostSpec[] = [];
 	const pushes: Push[] = [];
@@ -53,7 +60,7 @@ function fakeSpawner() {
 	const guestAsks: string[] = [];
 	let next = 0;
 	const spawner: HostSpawner = {
-		kind: "fake",
+		kind,
 		async ensure(spec) {
 			specs.push(spec);
 			const running = hosts.get(spec.personId);
@@ -214,6 +221,14 @@ class Device {
 }
 
 const spawned = fakeSpawner();
+const contained = fakeSpawner("container");
+const unsupported: CommandRunner = async () => ({ exitCode: 1, stdout: "", stderr: "" });
+
+/** Builds the real backend first, so a setting it refuses is refused here, then runs the stand-in of that kind. */
+const build = (setting: GatewaySpawnerSetting) => {
+	const real = gatewaySpawner(setting, "/opt/thinkrail/bin/thinkrail", unsupported);
+	return { ...real, spawner: setting.kind === "container" ? contained.spawner : spawned.spawner };
+};
 const provider = fakeProvider();
 let gateway: RunningGateway;
 let origin: string;
@@ -311,6 +326,7 @@ beforeAll(async () => {
 		llmPort: 0,
 		hostPorts: { first, last: first + 7 },
 		staticDir,
+		spawnerChoice: { setting: { kind: "os-user" }, build },
 	});
 	origin = `http://127.0.0.1:${gateway.port}`;
 	llm = `http://127.0.0.1:${gateway.llmPort}`;
@@ -337,6 +353,7 @@ beforeAll(async () => {
 afterAll(() => {
 	gateway.stop();
 	spawned.stopAll();
+	contained.stopAll();
 	provider.stop();
 	rmSync(root, { recursive: true, force: true });
 });
@@ -818,5 +835,55 @@ describe("removing a person", () => {
 				})
 			).status,
 		).toBe(401);
+	});
+});
+
+describe("the Spawner setting", () => {
+	const containers: GatewaySpawnerSetting = {
+		kind: "container",
+		engine: "docker",
+		image: "ghcr.io/jetbrains/thinkrail-host:1.2.3",
+	};
+
+	test("the admin switches it for newly started hosts; running hosts keep theirs until restarted", async () => {
+		expect((await state()).spawner).toEqual({ kind: "os-user" });
+		expect((await state()).hosts.find((host) => host.personId === adminId)).toMatchObject({
+			status: "running",
+			spawner: "os-user",
+		});
+		const switched = await adminApi("spawner", containers);
+		expect(switched.status).toBe(200);
+		expect(switched.body.spawner).toEqual(containers);
+		expect(readSpawnerSetting(join(root, "gateway"))).toEqual(containers);
+		expect(switched.body.hosts.find((host) => host.personId === adminId)?.spawner).toBe("os-user");
+		expect(spawned.running(adminId)).toBe(true);
+
+		const restarted = await adminApi("host", { personId: adminId, action: "restart" });
+		expect(restarted.body.hosts.find((host) => host.personId === adminId)).toMatchObject({
+			status: "running",
+			spawner: "container",
+		});
+		expect(spawned.running(adminId)).toBe(false);
+		expect(contained.running(adminId)).toBe(true);
+		expect(contained.specs.at(-1)).toMatchObject({
+			socketPath: `/run/thinkrail-containers/${osUserForPerson(adminId)}/host.sock`,
+			dataDir: "/home/thinkrail/.thinkrail",
+		});
+		expect(((await (await asPerson(admin, "/x")).json()) as FakeHostAnswer).as).toBe(adminId);
+	});
+
+	test("a setting its backend refuses changes nothing, and only the admin may change it", async () => {
+		const refused = await adminApi("spawner", { ...containers, image: "--privileged" });
+		expect(refused.status).toBe(400);
+		expect(((await adminApi("spawner", { kind: "vm" })).body as { error?: string }).error).toBe(
+			"invalid-request",
+		);
+		expect((await adminApi("spawner", { kind: "os-user" }, "")).status).toBe(403);
+		expect(readSpawnerSetting(join(root, "gateway"))).toEqual(containers);
+		expect((await state()).spawner).toEqual(containers);
+		const back = await adminApi("spawner", { kind: "os-user" });
+		expect(back.body.spawner).toEqual({ kind: "os-user" });
+		await adminApi("host", { personId: adminId, action: "stop" });
+		expect(contained.running(adminId)).toBe(false);
 	});
 });

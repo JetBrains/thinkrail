@@ -51,6 +51,9 @@ is not shared with them and offers their own workspace.
 - **Shared providers:** name, API kind, base URL, models (or every built-in model) and "Key saved"; Add / Edit
   open a form whose API-key field is a write-only password input — empty on edit keeps the stored key, and
   nothing ever fills it back. The base URL follows the kind until the admin edits it.
+- **Spawner** (only while `GatewayState.spawner` is present): what new hosts start under — OS users, or
+  containers of an engine, image and optional network — and Save once it changed; a person's row says
+  "Restart to use the new spawner" while their host still runs under another (`GatewayHost.spawner`).
 - **Usage:** per person and provider, requests and input / output / cache-read tokens, newest first.
 - "Open my workspace" opens the admin's own host the same way (`openWorkspace`).
 

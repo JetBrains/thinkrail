@@ -470,9 +470,12 @@ version, since the page and the gateway ship in one binary:
   `GATEWAY_GUEST_ROUTE` (`/gateway/guest` → `GatewayGuest { granted, invited }`), both on a person's host's
   socket, and `GATEWAY_PRINCIPAL_HEADER`.
 - **Admin API:** `GatewayState { access: AccessState, hosts: GatewayHost[], revoked, providers:
-  GatewayProvider[], usage: GatewayUsage[] }` from `GET state`; `GatewayApiParams` names each `POST` route's
+  GatewayProvider[], usage: GatewayUsage[], spawner? }` from `GET state` — `spawner` the
+  `GatewaySpawnerSetting` new hosts start under (`{ kind: "os-user" }` or `{ kind: "container", engine, image,
+  network? }`, kinds `GATEWAY_SPAWNER_KINDS`, engines `GATEWAY_CONTAINER_ENGINES`) and `GatewayHost.spawner`
+  the kind a running host was started under; `GatewayApiParams` names each `POST` route's
   body (`invite`, `cancel-invite`, `approve`, `deny`, `remove-person`, `host`, `provider`,
-  `remove-provider`, `model-access`) and `GatewayApiResult` its answer (the new state; an invite also its
+  `remove-provider`, `model-access`, `spawner`) and `GatewayApiResult` its answer (the new state; an invite also its
   `AccessInviteCreated`). A refusal is `{ error: GatewayErrorCode }` (`GATEWAY_ERROR_CODES`,
   `isGatewayErrorCode`; `foreign-origin` is a call from any origin but the gateway's own). A `GatewayProvider` never carries its key; `GatewayProviderDraft.apiKey` is
   write-only. `GATEWAY_PROVIDER_KINDS` are `anthropic` and `openai-compatible` (`isGatewayProviderKind`).

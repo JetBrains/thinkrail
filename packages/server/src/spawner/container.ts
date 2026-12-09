@@ -1,5 +1,6 @@
 import { isIP } from "node:net";
 import { basename, dirname } from "node:path";
+import type { GatewayContainerEngine } from "@thinkrail/contracts";
 import {
 	type CommandResult,
 	type CommandRunner,
@@ -17,7 +18,7 @@ import {
 } from "./osUser";
 import type { HostSpawner, PersonHostSpec, PersonHostStatus } from "./spawner";
 
-export type ContainerEngine = "docker" | "podman";
+export type ContainerEngine = GatewayContainerEngine;
 
 export interface ContainerSpawnerOptions {
 	engine: ContainerEngine;

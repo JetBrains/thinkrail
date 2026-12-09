@@ -128,3 +128,27 @@ test("a host origin's redirect names the port and path to open again; the link's
 	expect(hostDestination({ search: "?port=x", hash: "" })).toBeNull();
 	expect(hostDestination({ search: "", hash: "#k=token" })).toBeNull();
 });
+
+test("the Spawner setting shows what new hosts start under, and a host still on the old one says to restart it", () => {
+	expect(render(STATE)).not.toContain('data-testid="gateway-spawner"');
+	const markup = render({
+		...STATE,
+		spawner: { kind: "container", engine: "podman", image: "ghcr.io/x/thinkrail-host:1.2.3" },
+		hosts: [{ personId: "p_ada", status: "running", spawner: "os-user" }],
+	});
+	expect(markup).toContain('data-testid="gateway-spawner"');
+	expect(markup).toContain(
+		"Each person&#x27;s host runs in a Podman container of their own, from ghcr.io/x/thinkrail-host:1.2.3.",
+	);
+	expect(markup).toContain('data-testid="gateway-spawner-image"');
+	const [ada = ""] = markup.split('data-testid="gateway-person"').slice(1);
+	expect(ada).toContain("Restart to use the new spawner");
+	const users = render({
+		...STATE,
+		spawner: { kind: "os-user" },
+		hosts: [{ personId: "p_ada", status: "running", spawner: "os-user" }],
+	});
+	expect(users).toContain("Each person&#x27;s host runs under a Linux user of their own.");
+	expect(users).not.toContain("Restart to use the new spawner");
+	expect(users).not.toContain('data-testid="gateway-spawner-image"');
+});

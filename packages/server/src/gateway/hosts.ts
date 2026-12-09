@@ -12,7 +12,8 @@ import {
 import { CodedError, errorCodeOf } from "@thinkrail/shared/codedError";
 import { logger } from "../log";
 import { type GatewayLink, type PeopleState, signGatewayPrincipal } from "../people";
-import { type HostSpawner, osUserForPerson } from "../spawner";
+import { type HostSpawner, isSpawnerKind, osUserForPerson } from "../spawner";
+import type { GatewaySpawner } from "./spawnerSetting";
 import type { GatewayStore } from "./store";
 
 const log = logger("gateway");
@@ -25,13 +26,10 @@ const HOST_ERRORS: ReadonlySet<string> = new Set<GatewayHostError>([
 ]);
 
 export interface PersonHostsOptions {
-	readonly spawner: HostSpawner;
+	/** The backend new hosts start under, with where it keeps each person's socket and data directory. */
+	readonly backend: GatewaySpawner;
 	readonly store: GatewayStore;
 	readonly people: () => PeopleState;
-	/** Each person's host data directory, by their OS user. */
-	readonly dataDirFor: (osUser: string) => string;
-	/** Each person's host socket, by their OS user; where it lives is the spawner backend's. */
-	readonly socketFor: (osUser: string) => string;
 	/** Passed to every person's host (the gateway's public host names, so its request guard admits them). */
 	readonly env: Readonly<Record<string, string>>;
 	/** Where hosts of this spawner reach the model proxy: loopback, or a container network's host side it binds on first need. */
@@ -54,12 +52,30 @@ const hostErrorOf = (error: unknown): GatewayHostError => {
 /** One host per person through the spawner: started on first need, reached over its socket, told the shared models. */
 export class PersonHosts {
 	readonly #options: PersonHostsOptions;
+	#backend: GatewaySpawner;
+	readonly #startedBy = new Map<string, GatewaySpawner>();
 	readonly #ready = new Map<string, ReachedHost>();
 	readonly #starting = new Map<string, Promise<ReachedHost>>();
 	readonly #errors = new Map<string, GatewayHostError>();
 
 	constructor(options: PersonHostsOptions) {
 		this.#options = options;
+		this.#backend = options.backend;
+	}
+
+	/** New hosts start under `backend` from now on; running ones keep theirs until restarted. */
+	use(backend: GatewaySpawner): void {
+		this.#backend = backend;
+	}
+
+	#backendOf(personId: string): GatewaySpawner {
+		return this.#startedBy.get(personId) ?? this.#backend;
+	}
+
+	async #stop(personId: string): Promise<void> {
+		this.#ready.delete(personId);
+		await this.#backendOf(personId).spawner.stop(personId);
+		this.#startedBy.delete(personId);
 	}
 
 	#link(personId: string): { readonly link: GatewayLink; readonly path: string } {
@@ -71,20 +87,23 @@ export class PersonHosts {
 	async #start(personId: string): Promise<ReachedHost> {
 		const { link, path } = this.#link(personId);
 		const osUser = osUserForPerson(personId);
+		const backend = this.#backendOf(personId);
 		try {
-			const { spawner } = this.#options;
-			const { socketPath } = await spawner.ensure({
+			const { socketPath } = await backend.spawner.ensure({
 				personId,
 				osUser,
-				socketPath: this.#options.socketFor(osUser),
-				dataDir: this.#options.dataDirFor(osUser),
+				socketPath: backend.personSocket(osUser),
+				dataDir: backend.personDataDir(osUser),
 				gatewaySecretFile: path,
 				env: { ...this.#options.env },
 			});
-			const modelOrigin = await this.#options.modelOrigin(spawner).catch((error: unknown) => {
-				log.warn("the model proxy could not be served where this host reaches it", error);
-				return null;
-			});
+			this.#startedBy.set(personId, backend);
+			const modelOrigin = await this.#options
+				.modelOrigin(backend.spawner)
+				.catch((error: unknown) => {
+					log.warn("the model proxy could not be served where this host reaches it", error);
+					return null;
+				});
 			const reached = { socketPath, link, modelOrigin };
 			this.#ready.set(personId, reached);
 			this.#errors.delete(personId);
@@ -115,20 +134,27 @@ export class PersonHosts {
 
 	async statusOf(personId: string): Promise<GatewayHost> {
 		try {
-			const status = await this.#options.spawner.status(personId);
-			if (status !== "running") this.#ready.delete(personId);
+			const { spawner } = this.#backendOf(personId);
+			const status = await spawner.status(personId);
+			if (status !== "running") {
+				this.#ready.delete(personId);
+				this.#startedBy.delete(personId);
+			}
 			const error = this.#errors.get(personId);
-			return { personId, status, ...(error ? { error } : {}) };
+			const running = status === "running" && this.#startedBy.has(personId);
+			return {
+				personId,
+				status,
+				...(error ? { error } : {}),
+				...(running && isSpawnerKind(spawner.kind) ? { spawner: spawner.kind } : {}),
+			};
 		} catch (error) {
 			return { personId, status: null, error: hostErrorOf(error) };
 		}
 	}
 
 	async act(personId: string, action: GatewayHostAction): Promise<void> {
-		if (action !== "start") {
-			this.#ready.delete(personId);
-			await this.#options.spawner.stop(personId);
-		}
+		if (action !== "start") await this.#stop(personId);
 		if (action !== "stop") {
 			this.#ready.delete(personId);
 			await this.reach(personId);
@@ -137,11 +163,11 @@ export class PersonHosts {
 
 	/** Stops a removed person's host; their OS account and data stay for the admin to archive. */
 	async retire(personId: string): Promise<void> {
-		this.#ready.delete(personId);
 		this.#errors.delete(personId);
 		try {
-			await this.#options.spawner.stop(personId);
+			await this.#stop(personId);
 		} catch (error) {
+			this.#startedBy.delete(personId);
 			log.warn("a removed person's host could not be stopped", error);
 		}
 	}

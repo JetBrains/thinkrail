@@ -80,8 +80,8 @@ requests, knows people beyond their id, or reads a person's data.
 ## Choosing a backend
 
 The gateway's "Spawner: OS users / containers" setting (`<gatewayDir>/spawner.json`,
-[[submodule-server-gateway]] § State) stores one of `SPAWNER_KINDS` (`os-user`, `container`;
-`isSpawnerKind` guards a stored value) and the gateway builds the backend through
+[[submodule-server-gateway]] § State) stores one of `SPAWNER_KINDS` (`os-user`, `container`: contracts'
+`GATEWAY_SPAWNER_KINDS`, which the admin page shows; `isSpawnerKind` guards a stored value) and the gateway builds the backend through
 `createSpawner(kind, options)` with that backend's options; options that do not fit the kind are
 `SPAWNER_INVALID_SPEC`. The gateway builds the same `PersonHostSpec` shape for both, except where each
 backend's paths live: the OS-user socket under `runtimeDirFor(user)` and a data directory in the person's

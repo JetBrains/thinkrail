@@ -1,6 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import type { GatewaySpawnerSetting } from "@thinkrail/contracts";
 import { createGateway, type GatewayOptions, gatewayClaimUrl } from "@thinkrail/server";
 import { findFreePort } from "@thinkrail/shared/freePort";
 import { toolHomeEnv } from "@thinkrail/shared/toolHomes";
@@ -19,15 +20,18 @@ function signedPerson(header: string | null): string {
 	return Buffer.from(encoded, "base64url").toString("utf8");
 }
 
-function pageHosts(): Spawner {
+const pageHostSockets = { next: 0 };
+
+/** Stand-in hosts of one backend kind: a page naming its person and who the gateway signed for. */
+function pageHosts(kind: "os-user" | "container" = "os-user"): Spawner {
 	const hosts = new Map<string, { stop: () => void; path: string }>();
 	return {
-		kind: "e2e-pages",
+		kind,
 		async ensure(spec) {
 			const running = hosts.get(spec.personId);
 			if (running) return { socketPath: running.path };
 			const { name } = JSON.parse(readFileSync(spec.gatewaySecretFile, "utf8")) as { name: string };
-			const path = join(root, `host-${hosts.size}.sock`);
+			const path = join(root, `host-${pageHostSockets.next++}.sock`);
 			const server = Bun.serve({
 				unix: path,
 				fetch(req) {
@@ -105,6 +109,7 @@ function realHosts(): Spawner {
 }
 
 const people = join(root, "people");
+const pages = { "os-user": pageHosts("os-user"), container: pageHosts("container") };
 const first = await findFreePort(41_000 + Math.floor(Math.random() * 10_000), "127.0.0.1");
 const gateway = await createGateway({
 	port: 0,
@@ -113,8 +118,20 @@ const gateway = await createGateway({
 	hostPorts: { first, last: first + 3 },
 	dir: join(root, "gateway"),
 	staticDir,
-	spawner: mode === "hosts" ? realHosts() : pageHosts(),
+	spawner: mode === "hosts" ? realHosts() : pages["os-user"],
 	personDataDir: (osUser) => join(people, osUser, "data"),
+	...(mode === "hosts"
+		? {}
+		: {
+				spawnerChoice: {
+					setting: { kind: "os-user" as const },
+					build: (setting: GatewaySpawnerSetting) => ({
+						spawner: pages[setting.kind],
+						personSocket: (osUser: string) => join(people, osUser, "host.sock"),
+						personDataDir: (osUser: string) => join(people, osUser, "data"),
+					}),
+				},
+			}),
 });
 const origin = `http://127.0.0.1:${gateway.port}`;
 const claim = gateway.claimToken;

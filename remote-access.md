@@ -104,7 +104,8 @@ gateway** ([[submodule-server-gateway]], [[submodule-web-gateway]], [[module-cli
 `thinkrail gateway`, run as root on Linux with systemd, has its own people — the claimer is its admin,
 others join by invite and an approved code through the same flows — and starts one host per person
 through the OS-user spawner ([[submodule-server-spawner]]) as `serve --socket … --gateway-secret-file …`;
-its Spawner setting (`spawner.json`) can run each person's host in their own Docker/Podman container
+its Spawner setting (`spawner.json`, set by `--spawner …` or the admin page, for hosts started from then
+on) can run each person's host in their own Docker/Podman container
 instead (a host image at the gateway's release, a volume per person, the socket the only way in), whose
 hosts reach the model proxy on the container network's host-side address, never `0.0.0.0`
 ([[submodule-server-gateway]] § Model proxy).
