@@ -8,6 +8,7 @@ const roots: string[] = [];
 
 const modules = {
 	"packages/artifact-tests": "@thinkrail/artifact-tests",
+	"packages/channel": "@thinkrail/channel",
 	"packages/contracts": "@thinkrail/contracts",
 	"packages/shared": "@thinkrail/shared",
 	"packages/pi-delegation": "pi-delegation",
@@ -162,6 +163,30 @@ test("keeps artifact test infrastructure out of product code", () => {
 		'apps/desktop/src/testLeak.ts: import "@thinkrail/artifact-tests" creates forbidden apps/desktop -> packages/artifact-tests edge',
 		'packages/artifact-tests/src/webLeak.ts: import "@thinkrail/web" creates forbidden packages/artifact-tests -> apps/web edge',
 		'packages/server/src/testLeak.ts: import "@thinkrail/artifact-tests" creates forbidden packages/server -> packages/artifact-tests edge',
+	]);
+});
+
+test("keeps the end-to-end channel workspace-free and reachable only from installed clients and the host", () => {
+	const root = fixture();
+	write(root, "packages/channel/src/index.ts", 'import "@noble/curves/ed25519.js";');
+	write(
+		root,
+		"packages/server/src/channel.ts",
+		'import { acceptChannel } from "@thinkrail/channel";',
+	);
+	write(root, "apps/cli/src/attach.ts", 'import { connectChannel } from "@thinkrail/channel";');
+	write(root, "apps/desktop/src/hosts.ts", 'import { connectChannel } from "@thinkrail/channel";');
+	expect(moduleBoundaryViolations(root)).toEqual([]);
+
+	write(root, "packages/channel/src/leak.ts", 'import "@thinkrail/contracts";');
+	write(
+		root,
+		"apps/web/src/channel.ts",
+		'import type { SecureChannel } from "@thinkrail/channel";',
+	);
+	expect(moduleBoundaryViolations(root)).toEqual([
+		'apps/web/src/channel.ts: import "@thinkrail/channel" creates forbidden apps/web -> packages/channel edge',
+		'packages/channel/src/leak.ts: import "@thinkrail/contracts" creates forbidden packages/channel -> packages/contracts edge',
 	]);
 });
 

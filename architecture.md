@@ -38,6 +38,8 @@ apps/website    public landing + blog + docs + /extensions/ catalog + /vibecodin
 packages/website-analytics  dependency-free browser analytics policy for the public website
 packages/server createServer(): Bun.serve(HTTP+WS) + AgentSessionManager (in-process pi) ── depends on ─▶ packages/contracts, packages/locales, packages/shared, packages/pi-background-commands, packages/pi-delegation, packages/pi-subagents, packages/extension-api/server, packages/extension-api/installed (src/extensions/installed only), thinkrail-extensions/*/server
 packages/contracts  the wire (types plus tiny pure runtime)
+packages/channel    end-to-end Noise channel (IK/XX) + multiplexed streams for installed clients; pure TS ── depends on ─▶
+                    nothing in the workspace (@noble/*); may be used by packages/server, apps/cli, apps/desktop; never apps/web
 packages/locales    UI string catalogs (bundled en.json) + pure catalog rules; ./react holds the one i18next
                     instance ── depends on ─▶ nothing in the workspace (i18next, react-i18next)
 packages/shared     shellEnv (server-side only)
