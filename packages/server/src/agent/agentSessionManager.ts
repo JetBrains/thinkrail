@@ -1,10 +1,11 @@
-import { createReadStream, existsSync, rmSync, statSync, truncateSync } from "node:fs";
+import { createReadStream, existsSync, readdirSync, rmSync, statSync, truncateSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { clampThinkingLevel, getSupportedThinkingLevels, type Usage } from "@earendil-works/pi-ai";
 import {
 	type AgentSession,
+	type AgentSessionEvent,
 	type CreateAgentSessionOptions,
 	createAgentSession,
 	type ExtensionCommandContext,
@@ -24,7 +25,9 @@ import type {
 	AgentSettlement,
 	ContextBreakdown,
 	ImageContent,
+	MessageAuthor,
 	Model,
+	PiEvent,
 	QueuedMessageContent,
 	QueueLane,
 	RefreshedModels,
@@ -92,6 +95,14 @@ import {
 	type ExtraUsageSubject,
 	shouldWarnAnthropicExtraUsage,
 } from "./anthropicExtraUsage";
+import {
+	AUTHOR_ENTRY,
+	answerAuthorEntry,
+	attributeMessages,
+	chatAuthors,
+	messageAuthorEntry,
+	type SessionSender,
+} from "./attribution";
 import { applyCacheWarmingDefault } from "./cacheWarming";
 import {
 	archiveCommandHistory,
@@ -122,6 +133,12 @@ import {
 	toSkillCommands,
 	withoutSpecRule,
 } from "./extensions";
+import {
+	clearGuestDrivers,
+	forgetGuestChat,
+	noteGuestDriver,
+	ownerApprovedCall,
+} from "./guestPolicy";
 import {
 	createMcpSessionHost,
 	type McpProjectPolicy,
@@ -183,6 +200,7 @@ interface TrackedQueuedMessage {
 	id: number;
 	text: string;
 	images?: ImageContent[];
+	sender?: SessionSender;
 }
 
 interface PendingHostMessage {
@@ -231,6 +249,14 @@ interface Entry {
 	mcpHost: McpSessionHost;
 	extraUsageWarned: boolean;
 	unavailableSavedModel: SavedModelRef | undefined;
+	/** Senders of prompts handed to pi while idle, until their user message starts. */
+	promptSenders: SessionSender[];
+	/** Queued messages pi just took off a lane; the next user message is one of them. */
+	deliveredSenders: { text: string; sender: SessionSender }[];
+	/** Authors of the user messages this process saw start, for the live events about them. */
+	messageAuthors: WeakMap<object, MessageAuthor>;
+	/** Authors of answers to tool calls, for the live results that carry them. */
+	answerAuthors: Map<string, MessageAuthor>;
 }
 
 type SavedModelRef = Pick<WireModel, "provider" | "id">;
@@ -622,6 +648,11 @@ function stateRecordForEntry(entry: Entry): SessionStateRecord {
 	};
 }
 
+/** A live session's current state record. */
+export function sessionStateRecordOf(sessionId: string): SessionStateRecord {
+	return stateRecordForEntry(mustGetEntry(sessionId));
+}
+
 export function acknowledgeCompletion(
 	sessionId: string,
 	completionId: string,
@@ -661,8 +692,13 @@ export function nudgeSession(
 		return {
 			disposition: "queued",
 			send: async () => {
-				await queueSessionMessage(entry, "followUp", text, images, () =>
-					entry.session.followUp(text, images),
+				await queueSessionMessage(
+					entry,
+					"followUp",
+					text,
+					images,
+					() => entry.session.followUp(text, images),
+					undefined,
 				);
 			},
 		};
@@ -1333,6 +1369,10 @@ async function prepareSessionEntry(
 		mcpHost,
 		extraUsageWarned: false,
 		unavailableSavedModel: undefined,
+		promptSenders: [],
+		deliveredSenders: [],
+		messageAuthors: new WeakMap(),
+		answerAuthors: new Map(),
 	};
 	entry.commandHistory = archiveCommandHistory(
 		workspaceId,
@@ -1357,8 +1397,15 @@ async function prepareSessionEntry(
 			entry.hostMessages = entry.hostMessages.filter((message) => message.details !== details);
 		}
 		if (event.type === "queue_update") {
-			synchronizeQueuedLane(entry, "steering", event.steering);
-			synchronizeQueuedLane(entry, "followUp", event.followUp);
+			entry.deliveredSenders = [
+				...synchronizeQueuedLane(entry, "steering", event.steering),
+				...synchronizeQueuedLane(entry, "followUp", event.followUp),
+			].flatMap((message) =>
+				message.sender ? [{ text: message.text, sender: message.sender }] : [],
+			);
+		}
+		if (event.type === "message_start" && event.message.role === "user") {
+			attributeStartedMessage(entry, event.message);
 		}
 		if (event.type === "compaction_start") entry.piCompactionInProgress = true;
 		if (event.type === "compaction_end") {
@@ -1384,13 +1431,15 @@ async function prepareSessionEntry(
 					}
 				: null;
 		}
-		const baseEvent = projectSessionEvent(event, terminal, sessionId);
+		const baseEvent = withAuthors(entry, projectSessionEvent(event, terminal, sessionId), event);
 		const projected =
 			baseEvent.type === "queue_update" && hasQueuedImages(entry)
 				? { ...baseEvent, hasImages: true as const }
 				: baseEvent;
 		if (event.type === "agent_settled") {
 			entry.lastSettlement = terminal;
+			entry.promptSenders = [];
+			if (!entryIsWorking(entry)) clearGuestDrivers(sessionId);
 			try {
 				recordSettlement(entry, terminal);
 			} catch (error) {
@@ -1593,11 +1642,16 @@ async function createParentSessionInternal(
 		askForToolCall: (toolCallId, input, title, choices, signal) =>
 			selectForToolCall(
 				sessionId,
-				{ toolCallId, toolInput: projectImages(input, sessionId) as Record<string, unknown> },
+				{
+					toolCallId,
+					toolInput: projectImages(input, sessionId) as Record<string, unknown>,
+					answerAccess: "execute",
+				},
 				title,
 				choices,
 				signal ? { signal } : undefined,
 			),
+		allowedElsewhere: ownerApprovedCall,
 		grantTool: (server, target, tool) => {
 			try {
 				mcpToolGrantWriter(workspaceId, server, target, tool);
@@ -1756,6 +1810,20 @@ function defaultSessionDirectory(cwd: string): string {
 	const resolvedCwd = resolve(cwd);
 	const safePath = `--${resolvedCwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
 	return join(resolve(getAgentDir()), "sessions", safePath);
+}
+
+/** The ids of the sessions whose transcripts a workspace's pi session folder holds, by pi's file names. */
+export function diskSessionIds(cwd: string): string[] {
+	let names: string[];
+	try {
+		names = readdirSync(defaultSessionDirectory(cwd));
+	} catch {
+		return [];
+	}
+	return names.flatMap((name) => {
+		const match = /_([^_]+)\.jsonl$/.exec(name);
+		return match?.[1] ? [match[1]] : [];
+	});
 }
 
 function hasErrorCode(error: unknown, code: string): boolean {
@@ -2303,7 +2371,10 @@ async function getSessionMessagesInternal(
 	}
 	return {
 		summary: summaryOf(sessionId, entry),
-		messages: projectImages(transcriptMessages(entry.session), sessionId) as TranscriptMessage[],
+		messages: attributeMessages(
+			projectImages(transcriptMessages(entry.session), sessionId) as TranscriptMessage[],
+			chatAuthors(entry.session.sessionManager.getEntries()),
+		),
 	};
 }
 
@@ -2384,10 +2455,12 @@ export async function respondToTool(
 	sessionId: string,
 	toolCallId: string,
 	response: unknown,
+	sender?: SessionSender,
 ): Promise<void> {
 	const entry = mustGetEntry(sessionId);
 	const live = entry.toolResponseWaiters.respond(toolCallId, response);
 	if (live.handled) {
+		recordAnswer(entry, toolCallId, sender);
 		publishEntryState(entry);
 		await live.persisted;
 		return;
@@ -2399,6 +2472,7 @@ export async function respondToTool(
 		throw new Error(`${RESPONDABILITY_ERRORS.not_awaiting}: ${toolCallId}`);
 	}
 	const content = describeToolResponse(verdict.toolName, verdict.args, response, interactive);
+	recordAnswer(entry, toolCallId, sender);
 	const release = admitPreflight(entry);
 	try {
 		await entry.session.sendCustomMessage(buildToolResponseMessage(content, toolCallId, response), {
@@ -2409,14 +2483,19 @@ export async function respondToTool(
 	}
 }
 
-function synchronizeQueuedLane(entry: Entry, kind: QueueLane, texts: readonly string[]): void {
+/** Matches the host's tracked lane to pi's texts, returning the tracked messages pi no longer holds. */
+function synchronizeQueuedLane(
+	entry: Entry,
+	kind: QueueLane,
+	texts: readonly string[],
+): TrackedQueuedMessage[] {
 	const current = entry.queuedMessages[kind];
 	if (texts.length >= current.length) {
 		entry.queuedMessages[kind] = texts.map((text, index) => {
 			const tracked = current[index];
 			return tracked ? { ...tracked, text } : { id: entry.nextQueuedMessageId++, text };
 		});
-		return;
+		return [];
 	}
 
 	const reconciled: TrackedQueuedMessage[] = [];
@@ -2430,6 +2509,8 @@ function synchronizeQueuedLane(entry: Entry, kind: QueueLane, texts: readonly st
 		currentIndex--;
 	}
 	entry.queuedMessages[kind] = reconciled;
+	const kept = new Set(reconciled.map((message) => message.id));
+	return current.filter((message) => !kept.has(message.id));
 }
 
 function synchronizeQueueFromSession(entry: Entry): void {
@@ -2477,11 +2558,13 @@ async function queueSessionMessage<T>(
 	text: string,
 	images: ImageContent[] | undefined,
 	send: () => Promise<T>,
+	sender: SessionSender | undefined,
 ): Promise<T> {
 	const tracked: TrackedQueuedMessage = {
 		id: entry.nextQueuedMessageId++,
 		text,
 		...(images && images.length > 0 ? { images: [...images] } : {}),
+		...(sender ? { sender } : {}),
 	};
 	entry.queuedMessages[kind].push(tracked);
 	try {
@@ -2499,9 +2582,15 @@ async function steerEntry(
 	entry: Entry,
 	text: string,
 	images: ImageContent[] | undefined,
+	sender: SessionSender | undefined,
 ): Promise<void> {
-	const disposition = await queueSessionMessage(entry, "steering", text, images, () =>
-		entry.session.steer(text, images),
+	const disposition = await queueSessionMessage(
+		entry,
+		"steering",
+		text,
+		images,
+		() => entry.session.steer(text, images),
+		sender,
 	);
 	if (disposition !== "queued") return;
 	cancelExtUiForSession(entry.session.sessionId);
@@ -2512,20 +2601,139 @@ export async function promptSession(
 	sessionId: string,
 	text: string,
 	images?: ImageContent[],
-	opts: { onPreflight?: () => void } = {},
+	opts: { onPreflight?: () => void; sender?: SessionSender } = {},
 ): Promise<void> {
 	const entry = mustGetEntry(sessionId);
 	admitRun(entry);
+	noteSender(entry, opts.sender);
 	if (entry.session.isStreaming) {
-		await steerEntry(entry, text, images);
+		await steerEntry(entry, text, images, opts.sender);
 		return;
 	}
 	const release = admitPreflight(entry);
+	const pending = opts.sender ? trackPromptSender(entry, opts.sender) : null;
 	try {
 		await entry.session.prompt(text, answeringDialogs(entry, images, opts.onPreflight));
 	} finally {
+		pending?.();
 		release();
 	}
+}
+
+/** Holds a prompt's sender until its user message starts; the returned call drops it if it never did. */
+function trackPromptSender(entry: Entry, sender: SessionSender): () => void {
+	entry.promptSenders.push(sender);
+	return () => {
+		entry.promptSenders = entry.promptSenders.filter((candidate) => candidate !== sender);
+	};
+}
+
+function entryIsWorking(entry: Entry): boolean {
+	return (
+		entry.session.isStreaming ||
+		entry.session.pendingMessageCount > 0 ||
+		backgroundWorkActive(entry)
+	);
+}
+
+/**
+ * A send or answer was accepted: a guest's makes the chat's work follow them until it is idle again; a sender
+ * who may run commands, starting work in an idle chat, starts it without any guest.
+ */
+function noteSender(entry: Entry, sender: SessionSender | undefined): void {
+	if (!sender) return;
+	const { sessionId } = entry.session;
+	if (sender.guest && sender.author) {
+		noteGuestDriver(sessionId, { personId: sender.author.personId, name: sender.author.name });
+	} else if (!sender.guest && !entryIsWorking(entry)) {
+		clearGuestDrivers(sessionId);
+	}
+}
+
+function messageText(content: unknown): string {
+	if (typeof content === "string") return content;
+	if (!Array.isArray(content)) return "";
+	return content
+		.flatMap((part: unknown) =>
+			typeof part === "object" &&
+			part !== null &&
+			Reflect.get(part, "type") === "text" &&
+			typeof Reflect.get(part, "text") === "string"
+				? [Reflect.get(part, "text") as string]
+				: [],
+		)
+		.join("");
+}
+
+/**
+ * A user message started: its sender is the queued message pi just took off a lane, else the oldest idle
+ * prompt's. Its author entry is appended now, right before pi persists the message at its end.
+ */
+function attributeStartedMessage(entry: Entry, message: { content: unknown; timestamp: number }) {
+	const text = messageText(message.content);
+	const delivered = entry.deliveredSenders.findIndex((candidate) => candidate.text === text);
+	const sender =
+		delivered >= 0 ? entry.deliveredSenders[delivered]?.sender : entry.promptSenders.shift();
+	entry.deliveredSenders = [];
+	const author = sender?.author;
+	if (!author) return;
+	entry.messageAuthors.set(message, author);
+	try {
+		entry.session.sessionManager.appendCustomEntry(
+			AUTHOR_ENTRY,
+			messageAuthorEntry(author, message.timestamp),
+		);
+	} catch (error) {
+		log.warn("a message's author was not recorded", error);
+	}
+}
+
+/** Records who answered a tool call: in the chat, and for the live result that carries the answer. */
+function recordAnswer(entry: Entry, toolCallId: string, sender: SessionSender | undefined): void {
+	noteSender(entry, sender);
+	const author = sender?.author;
+	if (!author) return;
+	entry.answerAuthors.set(toolCallId, author);
+	try {
+		entry.session.sessionManager.appendCustomEntry(
+			AUTHOR_ENTRY,
+			answerAuthorEntry(author, toolCallId),
+		);
+	} catch (error) {
+		log.warn("an answer's author was not recorded", error);
+	}
+}
+
+/** The live event with its user message's `author` or its tool result's `answeredBy`. */
+function withAuthors(entry: Entry, projected: PiEvent, event: AgentSessionEvent): PiEvent {
+	if (
+		(projected.type !== "message_start" && projected.type !== "message_end") ||
+		(event.type !== "message_start" && event.type !== "message_end")
+	) {
+		return projected;
+	}
+	const { message } = projected;
+	if (message.role === "user") {
+		const author = entry.messageAuthors.get(event.message);
+		return author ? { ...projected, message: { ...message, author } } : projected;
+	}
+	if (message.role === "toolResult") {
+		const answeredBy = entry.answerAuthors.get(message.toolCallId);
+		return answeredBy ? { ...projected, message: { ...message, answeredBy } } : projected;
+	}
+	return projected;
+}
+
+/** A person answered the extension dialog `dialogId`: the answer is theirs, on its tool call when it has one. */
+export function noteDialogAnswer(
+	sessionId: string,
+	toolCallId: string | undefined,
+	sender: SessionSender,
+): void {
+	const entry = sessions.get(sessionId);
+	if (!entry) return;
+	if (toolCallId) recordAnswer(entry, toolCallId, sender);
+	else noteSender(entry, sender);
 }
 
 function answeringDialogs(
@@ -2546,18 +2754,21 @@ export async function steerSession(
 	sessionId: string,
 	text: string,
 	images?: ImageContent[],
+	sender?: SessionSender,
 ): Promise<void> {
 	const entry = mustGetEntry(sessionId);
 	admitRun(entry);
-	await steerEntry(entry, text, images);
+	noteSender(entry, sender);
+	await steerEntry(entry, text, images, sender);
 }
 
 export async function followUpSession(
 	sessionId: string,
 	text: string,
 	images?: ImageContent[],
+	sender?: SessionSender,
 ): Promise<void> {
-	await followUpEntry(mustGetEntry(sessionId), text, images, true);
+	await followUpEntry(mustGetEntry(sessionId), text, images, true, sender);
 }
 
 async function followUpEntry(
@@ -2565,22 +2776,31 @@ async function followUpEntry(
 	text: string,
 	images: ImageContent[] | undefined,
 	answersDialogs: boolean,
+	sender?: SessionSender,
 ): Promise<void> {
 	admitRun(entry);
+	noteSender(entry, sender);
 	if (entry.session.isStreaming) {
-		const disposition = await queueSessionMessage(entry, "followUp", text, images, () =>
-			entry.session.followUp(text, images),
+		const disposition = await queueSessionMessage(
+			entry,
+			"followUp",
+			text,
+			images,
+			() => entry.session.followUp(text, images),
+			sender,
 		);
 		if (answersDialogs && disposition === "queued") cancelExtUiForSession(entry.session.sessionId);
 		return;
 	}
 	const release = admitPreflight(entry);
+	const pending = sender ? trackPromptSender(entry, sender) : null;
 	try {
 		await entry.session.prompt(
 			text,
 			answersDialogs ? answeringDialogs(entry, images) : images ? { images } : undefined,
 		);
 	} finally {
+		pending?.();
 		release();
 	}
 }
@@ -2692,12 +2912,17 @@ function clearEntryQueue(entry: Entry, requireTextOnly = false): SessionQueueCon
 interface DrainedQueue {
 	content: SessionQueueContent;
 	followUpIds: number[];
+	senders: Record<QueueLane, (SessionSender | undefined)[]>;
 	hostMessages: PendingHostMessage[];
 }
 
 function drainEntryQueue(entry: Entry, requireTextOnly: boolean): DrainedQueue {
 	const content = queueContentOf(entry);
 	const followUpIds = entry.queuedMessages.followUp.map((message) => message.id);
+	const senders = {
+		steering: entry.queuedMessages.steering.map((message) => message.sender),
+		followUp: entry.queuedMessages.followUp.map((message) => message.sender),
+	};
 	if (requireTextOnly && hasQueuedImages(entry)) {
 		throw new Error("Cannot restore queued image messages as text");
 	}
@@ -2705,7 +2930,7 @@ function drainEntryQueue(entry: Entry, requireTextOnly: boolean): DrainedQueue {
 	const hostMessages = entry.hostMessages
 		.filter((message) => message.queued)
 		.sort((a, b) => a.id - b.id);
-	return { content, followUpIds, hostMessages };
+	return { content, followUpIds, senders, hostMessages };
 }
 
 function requeueHostMessage(entry: Entry, message: PendingHostMessage): void {
@@ -2733,20 +2958,29 @@ export async function removeQueuedSession(
 		const lane = [...drained.content[kind]];
 		const removed = index >= 0 && index < lane.length ? (lane.splice(index, 1)[0] ?? null) : null;
 		const keep = { ...drained.content, [kind]: lane };
-		const followUpIds =
-			kind === "followUp" && removed !== null
-				? drained.followUpIds.filter((_, position) => position !== index)
-				: drained.followUpIds;
-		for (const message of keep.steering) {
+		const unlessRemoved = <T>(lane: QueueLane, values: readonly T[]): T[] =>
+			kind === lane && removed !== null
+				? values.filter((_, position) => position !== index)
+				: [...values];
+		const followUpIds = unlessRemoved("followUp", drained.followUpIds);
+		const steeringSenders = unlessRemoved("steering", drained.senders.steering);
+		const followUpSenders = unlessRemoved("followUp", drained.senders.followUp);
+		for (const [position, message] of keep.steering.entries()) {
 			const images = message.images ? [...message.images] : undefined;
-			await queueSessionMessage(entry, "steering", message.text, images, () =>
-				session.steer(message.text, images),
+			await queueSessionMessage(
+				entry,
+				"steering",
+				message.text,
+				images,
+				() => session.steer(message.text, images),
+				steeringSenders[position],
 			);
 		}
 		const followUps = [
 			...keep.followUp.map((message, position) => ({
 				id: followUpIds[position] ?? Number.MAX_SAFE_INTEGER,
 				message,
+				sender: followUpSenders[position],
 			})),
 			...drained.hostMessages.map((host) => ({ id: host.id, host })),
 		].sort((a, b) => a.id - b.id);
@@ -2760,6 +2994,7 @@ export async function removeQueuedSession(
 				item.message.text,
 				item.message.images ? [...item.message.images] : undefined,
 				false,
+				item.sender,
 			);
 		}
 		if (!session.isStreaming && session.pendingMessageCount > 0) {
@@ -3502,5 +3737,6 @@ async function runDeleteTransaction(
 	} catch (error) {
 		log.warn(`session state metadata was not pruned for ${sessionId}`, error);
 	}
+	forgetGuestChat(sessionId);
 	publishDeleted({ workspaceId, sessionId });
 }

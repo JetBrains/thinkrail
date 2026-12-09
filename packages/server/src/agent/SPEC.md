@@ -1087,7 +1087,8 @@ re-opened transcripts provider-valid.
     `enabledExtensionMissing`, owner lookup and skill roots read the same getter; skill roots are memoised
     per registry entry. **Composition order — host-owned tools always win.** A parent's inline factories
     are the bundled factories (bundled mode), the built-in registry extensions, the host's own factories
-    (`HOST_INLINE_FACTORIES`, headless-search policy through `skillCarryover`; `host` also hands the list to
+    (`HOST_INLINE_FACTORIES`, guest tool policy first, so it gates before any later `tool_call` hook, then
+    headless-search policy through `skillCarryover`; `host` also hands the list to
     `startInstalledExtensions`, so an installed extension's same-named tools are listed as shadowed), the caller's `extraFactories` (subagents, background
     commands, the MCP host and its `mcp` / `tool-search` slots, usage policy, spec rule), and **then** the
     installed extensions; pi gives a duplicate tool to its first registration, so an installed extension
@@ -1294,7 +1295,8 @@ re-opened transcripts provider-valid.
     come from `childInstalledExtensionFactories()`, loaded after a resource's factories) — deliberately not the parent's
     full set
     (rationale + the listed-children carve-out: core decision #25). **Every** child, opted in or not,
-    also loads the core's base set (`childBaseExtensionFactories`, same decision): `oversizedImageGuard`,
+    also loads the core's base set (`childBaseExtensionFactories`, same decision): `guestToolPolicy`
+    (§ Shared chats: a child's calls follow its chat's guests), `oversizedImageGuard`,
     since a child's `read` returns raw images under the shared settings (see the `buildSessionSettings`
     bullet), `artifactsGuard`, since a child writes files like its parent, and `skillCarryover`, since
     children auto-compact under those settings too.
@@ -1603,6 +1605,50 @@ re-opened transcripts provider-valid.
 - **Forbidden:** `host`; sibling features other than `log`, `trash`, `history` (`displayTranscript` only), `images` and those narrow persistence surfaces (session
   worktree `cwd` remains an input, never a workspace-registry lookup); Central process/filesystem knowledge—the
   caller supplies only the desired opaque extension paths for a candidate.
+
+## Shared chats
+
+What a chat shared with other people ([[submodule-server-host]] § Share) needs from pi: who wrote what,
+and what a guest's message may make the agent do. The host hands every send and answer a
+`SessionSender { author?, guest }`; in-process callers pass none.
+
+- **Attribution** (`attribution.ts`). A person's message gets a pi custom entry **`thinkrail-author`**
+  `{ personId, name, deviceId?, device?, messageAt }` (it never reaches the model), appended when its user
+  message **starts** — just before pi persists the message at its end — with `messageAt` its pi
+  timestamp. Which send a starting message is: a queued one pi just took off a lane (`queue_update`
+  runs right before that message's `message_start`; the host's tracked lane entries carry the sender and
+  survive Remove-from-queue's re-queue), else the oldest idle prompt's. So a failed send leaves no entry,
+  and an entry names its message exactly. An answer — `respondToTool` once accepted, or an extension
+  dialog answered on a tool call — gets `{ …author, toolCallId }`. `getMessages` adds `author` to user
+  messages (by timestamp) and `answeredBy` to tool results (by call) from every entry of the chat
+  (`chatAuthors`, `attributeMessages`); live `message_start` / `message_end` events carry the same fields
+  from memory.
+- **Who drives the work** (`guestPolicy.ts`). A chat's **guest drivers** are the people, among those
+  whose messages or answers it accepted, who may not run commands there (`guest`). One is added when the
+  host accepts their send or answer — a prompt, a steer, a follow-up queued for later, an answer — so a
+  guest's steer makes the rest of a running turn theirs too, and a queued follow-up makes every call from
+  its acceptance on wait. They are cleared when the chat is idle again — settled with nothing queued and
+  no background work (`entryIsWorking`) — or when someone who may run commands starts work in an idle
+  chat. Background commands and subagents a guest's turn started keep the chat busy, so the turns their
+  results wake stay the guest's. A **delegated child** (subagent, DAG worker) follows the chat it works
+  for (`rootSessionOf`, up `pi-delegation`'s parents), and pi's nested calls (tool search) pass the same
+  `tool_call` hook.
+- **The guest tool policy** (`guestToolPolicy`, first of `HOST_INLINE_FACTORIES` and of the child base
+  set). While a chat has guest drivers not yet allowed in it, a call that may leave the chat waits for an
+  owner: `selectForToolCall` on the chat itself (a child's call docks there), `answerAccess: "admin"`,
+  `guestApproval { guests, tool }`, options `GUEST_APPROVAL_OPTIONS`. **What runs without asking**
+  (`guestCallNeedsOwner`): pi's file tools (`read`, `grep`, `find`, `ls`, `edit`, `write`) on a path inside
+  the session's folder (resolved as pi does, symlinks followed — `isInsideWorkspace`), ThinkRail's
+  chat-local tools (questions, title, plan, specs, subagents, next steps, outputs, visualize, reviews) and
+  `background_command` reads. **Everything else asks**: `bash`, a background command's start, MCP tools,
+  web tools, tools that reach other workspaces or projects, and installed extensions' tools. *Decision:*
+  the product rule names shell commands and writes outside the workspace; reads outside it ask too
+  (`~/.ssh` is the same exposure as `cat ~/.ssh`), and unknown tools ask because a new tool is unknown, not
+  safe. `once` allows the call, `guest` allows these guests in this chat until the chat is deleted or the
+  host restarts, and `deny`, a dismissal, an abort or a chat message (which cancels pending dialogs) block
+  it with a reason the agent reads. An owner-approved call skips MCP's own confirmation of the same call
+  (`allowedElsewhere`), so a guest never sees, or answers, a lasting MCP grant. *Limit:* a policy, not
+  isolation ([[remote-access]] Decision 1): an allowed command runs as the host's user.
 
 ## Tool output and context recovery
 

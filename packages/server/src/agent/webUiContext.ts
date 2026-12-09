@@ -69,6 +69,11 @@ export function extUiSessionId(id: string): string | undefined {
 	return pending.get(id)?.sessionId;
 }
 
+/** A pending extension dialog by id: what a reply needs to be checked against. */
+export function pendingExtUiRequest(id: string): DialogRequest | undefined {
+	return pending.get(id)?.request;
+}
+
 export function cancelExtUiForSession(sessionId: string): void {
 	for (const entry of [...pending.values()]) {
 		if (entry.sessionId === sessionId) entry.finish(null, true);
@@ -154,7 +159,10 @@ function bridgeDialog(
 
 export async function selectForToolCall(
 	sessionId: string,
-	call: { toolCallId: string; toolInput: Record<string, unknown> },
+	call: { toolCallId: string; toolInput: Record<string, unknown> } & Pick<
+		DialogRequest,
+		"answerAccess" | "guestApproval"
+	>,
 	title: string,
 	options: string[],
 	opts?: ExtensionUIDialogOptions,

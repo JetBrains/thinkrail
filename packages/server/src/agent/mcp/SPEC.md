@@ -130,10 +130,13 @@ without bypassing approvals or treating an occupied name as absent.
   shipped. `mcpPolicyOf(project)` reads that policy (approvals, overrides, tool grants) off a project
   record (absent fields read as empty); `mcpTargetOf` / `grantedMcpTools` / `mcpToolLabel` (the tool name
   without `mcp__<server>__`) back the tool grants.
-- `sessionHost.ts` — `createMcpSessionHost({ policy, onCommandSettled?, askForToolCall, grantTool })`,
+- `sessionHost.ts` — `createMcpSessionHost({ policy, onCommandSettled?, askForToolCall, grantTool, allowedElsewhere? })`,
   one per parent session (the manager keeps it on its entry; child sessions get none): a `tool_call`
   handler for every `mcp__*` call whose tool does not declare `readOnlyHint: true`. It skips the question
-  for a tool allowed in this chat or holding a valid project grant; otherwise it asks through the injected
+  for a tool allowed in this chat or holding a valid project grant, or for a call `allowedElsewhere` says
+  someone already allowed (the owner, approving it for a guest; [[submodule-server-agent]] § Shared chats);
+  otherwise it asks, as a dialog only a connection that may run commands in the chat answers
+  (`answerAccess: "execute"`), through the injected
   `askForToolCall` (the manager's `selectForToolCall`, so the dialog names `event.toolCallId`, renders
   on that call's card, and carries `event.input` as `toolInput` — the input as it reaches the guard, which
   the prompt lists in full; the title never embeds a preview) with **Deny · Allow once · Allow in this chat · Always allow**, in that order so a

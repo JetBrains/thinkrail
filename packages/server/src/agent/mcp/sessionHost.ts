@@ -48,6 +48,8 @@ export interface McpSessionHostOptions {
 	onCommandSettled?: (sessionId: string) => void;
 	askForToolCall: AskForToolCall;
 	grantTool: GrantMcpTool;
+	/** Whether someone allowed this exact call already (the owner, for a guest's request), so it is not asked again. */
+	allowedElsewhere?: (toolCallId: string) => boolean;
 }
 
 const ALWAYS_ALLOW_SCOPE =
@@ -91,6 +93,7 @@ export function createMcpSessionHost({
 	onCommandSettled,
 	askForToolCall,
 	grantTool,
+	allowedElsewhere,
 }: McpSessionHostOptions): McpSessionHost {
 	const allowedInChat = new Set<string>();
 	const disabledInChat = new Set<string>();
@@ -103,6 +106,7 @@ export function createMcpSessionHost({
 		ctx: ExtensionContext,
 	): Promise<ToolCallEventResult | undefined> => {
 		if (!event.toolName.startsWith(MCP_TOOL_PREFIX)) return undefined;
+		if (allowedElsewhere?.(event.toolCallId)) return undefined;
 		const tool = pi.getAllTools().find((candidate) => candidate.name === event.toolName);
 		const call = mcpCall(event, tool);
 		const chatKey = chatGrantKey(event, call);

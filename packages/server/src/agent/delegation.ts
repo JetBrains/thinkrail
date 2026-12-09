@@ -37,6 +37,7 @@ import {
 	childExtensionFactories,
 	childInstalledExtensionFactories,
 } from "./extensions";
+import { setGuestRootResolver } from "./guestPolicy";
 import { getPiRuntime } from "./piRuntime";
 import { isHostResourceId, isPiSessionId } from "./resourceIdentity";
 import {
@@ -96,9 +97,25 @@ export function reconcileSessionSubagentUsage(
 	});
 }
 
+/** The top-level chat a delegated child works for, following parents up; the session itself when it is no child. */
+export function rootSessionOf(sessionId: string): string {
+	let current = sessionId;
+	for (let depth = 0; depth < 16; depth++) {
+		let parent: string | undefined;
+		for (const service of services.values()) {
+			parent = service.findChild(current)?.record.parentSessionId;
+			if (parent !== undefined) break;
+		}
+		if (parent === undefined || parent === current) return current;
+		current = parent;
+	}
+	return current;
+}
+
 export function delegationServiceFor(workspaceId: string): DelegationService {
 	let service = services.get(workspaceId);
 	if (!service) {
+		setGuestRootResolver(rootSessionOf);
 		const maxConcurrentPerParent = concurrencyResolver?.(workspaceId);
 		const created = createDelegationService({
 			...(maxConcurrentPerParent === undefined ? {} : { maxConcurrentPerParent }),
