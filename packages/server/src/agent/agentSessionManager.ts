@@ -1,11 +1,12 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { createReadStream, existsSync, rmSync, statSync, truncateSync } from "node:fs";
+import { createReadStream, existsSync, readdirSync, rmSync, statSync, truncateSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { clampThinkingLevel, getSupportedThinkingLevels, type Usage } from "@earendil-works/pi-ai";
 import {
 	type AgentSession,
+	type AgentSessionEvent,
 	type CreateAgentSessionOptions,
 	createAgentSession,
 	type ExtensionCommandContext,
@@ -14,6 +15,7 @@ import {
 	type ExtensionUIContext,
 	getAgentDir,
 	type McpServerConfig,
+	type PromptOptions,
 	type RegisteredMcpServer,
 	type SessionEntry,
 	type SessionInfo,
@@ -24,7 +26,9 @@ import type {
 	AgentSettlement,
 	ContextBreakdown,
 	ImageContent,
+	MessageAuthor,
 	Model,
+	PiEvent,
 	QueuedMessageContent,
 	QueueLane,
 	RefreshedModels,
@@ -94,6 +98,14 @@ import {
 	type ExtraUsageSubject,
 	shouldWarnAnthropicExtraUsage,
 } from "./anthropicExtraUsage";
+import {
+	AUTHOR_ENTRY,
+	answerAuthorEntry,
+	attributeMessages,
+	chatAuthors,
+	messageAuthorEntry,
+	type SessionSender,
+} from "./attribution";
 import { applyCacheWarmingDefault } from "./cacheWarming";
 import {
 	archiveCommandHistory,
@@ -124,6 +136,12 @@ import {
 	toSkillCommands,
 	withoutSpecRule,
 } from "./extensions";
+import {
+	clearGuestDrivers,
+	forgetGuestChat,
+	noteGuestDriver,
+	ownerApprovedCall,
+} from "./guestPolicy";
 import {
 	createMcpSessionHost,
 	type McpProjectPolicy,
@@ -186,6 +204,7 @@ interface TrackedQueuedMessage {
 	id: number;
 	text: string;
 	images?: ImageContent[];
+	sender?: SessionSender | undefined;
 }
 
 export type StageInput = (mode?: "scope") => {
@@ -201,7 +220,11 @@ interface PreflightCallbacks {
 	onPreflightFailure?: (error: unknown) => void;
 }
 
-type SendOptions = PreflightCallbacks & { stage?: StageInput | undefined };
+type SendOptions = PreflightCallbacks & {
+	stage?: StageInput | undefined;
+	/** The person who sends it; absent for the host's own messages. */
+	sender?: SessionSender | undefined;
+};
 
 interface InputPreparation {
 	sessionId: string;
@@ -219,6 +242,7 @@ interface InputScope {
 const preparingInput = new AsyncLocalStorage<InputScope>();
 
 interface SettlementInput extends PreflightCallbacks {
+	sender?: SessionSender | undefined;
 	preparation?: InputPreparation;
 	supersedeToolCallId?: string;
 	stageInput?: StageInput | undefined;
@@ -298,6 +322,14 @@ interface Entry {
 	mcpHost: McpSessionHost;
 	extraUsageWarned: boolean;
 	unavailableModel: UnavailableModel | undefined;
+	/** Senders of prompts handed to pi while idle, until their user message starts. */
+	promptSenders: SessionSender[];
+	/** Queued messages pi took off a lane, until their user message starts. */
+	deliveredSenders: { text: string; sender: SessionSender }[];
+	/** Authors of the user messages this process saw start, for the live events about them. */
+	messageAuthors: WeakMap<object, MessageAuthor>;
+	/** Authors of answers to tool calls, for the live results that carry them. */
+	answerAuthors: Map<string, MessageAuthor>;
 }
 
 type SavedModelRef = Pick<WireModel, "provider" | "id">;
@@ -735,6 +767,11 @@ function stateRecordForEntry(entry: Entry): SessionStateRecord {
 		title: entryTitle(entry),
 		...entryFirstPrompt(entry),
 	};
+}
+
+/** A live session's current state record. */
+export function sessionStateRecordOf(sessionId: string): SessionStateRecord {
+	return stateRecordForEntry(mustGetEntry(sessionId));
 }
 
 export function acknowledgeCompletion(
@@ -1491,6 +1528,10 @@ async function prepareSessionEntry(
 		mcpHost,
 		extraUsageWarned: false,
 		unavailableModel: undefined,
+		promptSenders: [],
+		deliveredSenders: [],
+		messageAuthors: new WeakMap(),
+		answerAuthors: new Map(),
 	};
 	entry.commandHistory = archiveCommandHistory(
 		workspaceId,
@@ -1543,6 +1584,19 @@ async function prepareSessionEntry(
 			entry.commands.flushCompletions({ atTurnEnd: true });
 			entry.subagents.flushCompletions({ atTurnEnd: true });
 		}
+		if (event.type === "queue_update") {
+			for (const message of [
+				...synchronizeQueuedLane(entry, "steering", event.steering),
+				...synchronizeQueuedLane(entry, "followUp", event.followUp),
+			]) {
+				if (message.sender) {
+					entry.deliveredSenders.push({ text: message.text, sender: message.sender });
+				}
+			}
+		}
+		if (event.type === "message_start" && event.message.role === "user") {
+			attributeStartedMessage(entry, event.message);
+		}
 		if (event.type === "compaction_start") entry.piCompactionInProgress = true;
 		if (event.type === "compaction_end") {
 			entry.piCompactionInProgress = false;
@@ -1570,13 +1624,16 @@ async function prepareSessionEntry(
 					}
 				: null;
 		}
-		const baseEvent = projectSessionEvent(event, terminal, sessionId);
+		const baseEvent = withAuthors(entry, projectSessionEvent(event, terminal, sessionId), event);
 		const projected =
 			baseEvent.type === "queue_update" ? { ...baseEvent, ...queueStateOf(entry) } : baseEvent;
 		if (event.type === "agent_settled") {
 			entry.activeRunIdle = null;
 			scheduleSettlementInputs(entry);
 			entry.lastSettlement = terminal;
+			entry.promptSenders = [];
+			entry.deliveredSenders = [];
+			if (!entryIsWorking(entry)) clearGuestDrivers(sessionId);
 			try {
 				recordSettlement(entry, terminal);
 			} catch (error) {
@@ -1781,11 +1838,16 @@ async function createParentSessionInternal(
 		askForToolCall: (toolCallId, input, title, choices, signal) =>
 			selectForToolCall(
 				sessionId,
-				{ toolCallId, toolInput: projectImages(input, sessionId) as Record<string, unknown> },
+				{
+					toolCallId,
+					toolInput: projectImages(input, sessionId) as Record<string, unknown>,
+					answerAccess: "execute",
+				},
 				title,
 				choices,
 				signal ? { signal } : undefined,
 			),
+		allowedElsewhere: ownerApprovedCall,
 		grantTool: (server, target, tool) => {
 			try {
 				mcpToolGrantWriter(workspaceId, server, target, tool);
@@ -1953,6 +2015,20 @@ function defaultSessionDirectory(cwd: string): string {
 	const resolvedCwd = resolve(cwd);
 	const safePath = `--${resolvedCwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
 	return join(resolve(getAgentDir()), "sessions", safePath);
+}
+
+/** The ids of the sessions whose transcripts a workspace's pi session folder holds, by pi's file names. */
+export function diskSessionIds(cwd: string): string[] {
+	let names: string[];
+	try {
+		names = readdirSync(defaultSessionDirectory(cwd));
+	} catch {
+		return [];
+	}
+	return names.flatMap((name) => {
+		const match = /_([^_]+)\.jsonl$/.exec(name);
+		return match?.[1] ? [match[1]] : [];
+	});
 }
 
 function hasErrorCode(error: unknown, code: string): boolean {
@@ -2550,7 +2626,10 @@ async function getSessionMessagesInternal(
 	}
 	return {
 		summary: summaryOf(sessionId, entry),
-		messages: projectImages(transcriptMessages(entry.session), sessionId) as TranscriptMessage[],
+		messages: attributeMessages(
+			projectImages(transcriptMessages(entry.session), sessionId) as TranscriptMessage[],
+			chatAuthors(entry.session.sessionManager.getEntries()),
+		),
 	};
 }
 
@@ -2631,10 +2710,12 @@ export async function respondToTool(
 	sessionId: string,
 	toolCallId: string,
 	response: unknown,
+	sender?: SessionSender,
 ): Promise<void> {
 	const entry = mustGetEntry(sessionId);
 	const live = entry.toolResponseWaiters.respond(toolCallId, response);
 	if (live.handled) {
+		recordAnswer(entry, toolCallId, sender);
 		publishEntryState(entry);
 		await live.persisted;
 		return;
@@ -2650,12 +2731,14 @@ export async function respondToTool(
 		if (entry.reloadRunning) {
 			throw new Error("The chat is reloading its resources — try again in a moment.");
 		}
+		recordAnswer(entry, toolCallId, sender);
 		await entry.session.sendCustomMessage(buildToolResponseMessage(content, toolCallId, response), {
 			triggerTurn: false,
 		});
 		publishEntryState(entry);
 		return;
 	}
+	recordAnswer(entry, toolCallId, sender);
 	const release = admitPreflight(entry);
 	try {
 		await entry.session.sendCustomMessage(buildToolResponseMessage(content, toolCallId, response), {
@@ -2669,25 +2752,32 @@ export async function respondToTool(
 function trackQueueInput(
 	entry: Entry,
 	stageInput?: StageInput,
+	sender?: SessionSender,
 ): NonNullable<AgentSession["onQueueInput"]> {
 	return (kind, text, images) => {
 		entry.queuedMessages[kind].push({
 			id: entry.nextQueuedMessageId++,
 			text,
 			stageInput: stageInput ?? entry.queueExtension?.(),
+			sender,
 			...(images?.length ? { images: [...images] } : {}),
 		});
 	};
 }
 
-function synchronizeQueuedLane(entry: Entry, kind: QueueLane, texts: readonly string[]): void {
+/** Matches the host's tracked lane to pi's texts, returning the tracked messages pi no longer holds. */
+function synchronizeQueuedLane(
+	entry: Entry,
+	kind: QueueLane,
+	texts: readonly string[],
+): TrackedQueuedMessage[] {
 	const current = entry.queuedMessages[kind];
 	if (texts.length >= current.length) {
 		entry.queuedMessages[kind] = texts.map((text, index) => {
 			const tracked = current[index];
 			return tracked ? { ...tracked, text } : { id: entry.nextQueuedMessageId++, text };
 		});
-		return;
+		return [];
 	}
 
 	const reconciled: TrackedQueuedMessage[] = [];
@@ -2701,6 +2791,8 @@ function synchronizeQueuedLane(entry: Entry, kind: QueueLane, texts: readonly st
 		currentIndex--;
 	}
 	entry.queuedMessages[kind] = reconciled;
+	const kept = new Set(reconciled.map((message) => message.id));
+	return current.filter((message) => !kept.has(message.id));
 }
 
 function synchronizeQueueFromSession(entry: Entry): void {
@@ -2725,6 +2817,7 @@ function hasQueuedImages(entry: Entry): boolean {
 function queueContentOf(
 	entry: Entry,
 	stages: Map<QueuedMessageContent, StageInput>,
+	senders: Map<QueuedMessageContent, SessionSender>,
 ): Record<QueueLane, QueuedMessageContent[]> {
 	synchronizeQueueFromSession(entry);
 	const project = (message: TrackedQueuedMessage): QueuedMessageContent => {
@@ -2733,6 +2826,7 @@ function queueContentOf(
 			...(message.images?.length ? { images: [...message.images] } : {}),
 		};
 		if (message.stageInput) stages.set(content, message.stageInput);
+		if (message.sender) senders.set(content, message.sender);
 		return content;
 	};
 	return {
@@ -2864,6 +2958,7 @@ async function deferSettlementInput(
 		stage: onStage,
 		onPreflight,
 		onPreflightFailure,
+		sender,
 		mode = "composer",
 	}: SendOptions & { mode?: "composer" | "interrupt" | "nudge" } = {},
 ): Promise<void> {
@@ -2883,6 +2978,7 @@ async function deferSettlementInput(
 		...(onStage ? { stageInput: onStage, observation: onStage() } : {}),
 		...(onPreflight ? { onPreflight } : {}),
 		...(onPreflightFailure ? { onPreflightFailure } : {}),
+		sender,
 	};
 	if (mode === "interrupt") {
 		clearInterrupt(entry);
@@ -2973,6 +3069,7 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 			}
 			const { content, kind, release, stage } = next;
 			next.stage = "preparing";
+			noteSender(entry, next.sender, next);
 			const admitted = Promise.withResolvers<void>();
 			let claimed = false;
 			let queued = false;
@@ -2985,8 +3082,8 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 				admitted.resolve();
 			};
 			const submit = () =>
-				entry.session.prompt(content.text, {
-					onQueueInput: trackQueueInput(entry, next.stageInput),
+				promptAs(entry, next.sender, content.text, {
+					onQueueInput: trackQueueInput(entry, next.stageInput, next.sender),
 					...(content.images ? { images: [...content.images] } : {}),
 					claimInput: (text, images, command) => {
 						const position = entry.settlementInputs.indexOf(next);
@@ -3068,12 +3165,13 @@ async function queueNativeInput(
 	text: string,
 	images: ImageContent[] | undefined,
 	stage?: StageInput,
+	sender?: SessionSender,
 ) {
 	const release = admitPreflight(entry, true);
 	try {
 		const disposition = await runInputScope(entry, stage?.("scope"), () =>
 			entry.session[method](text, images, {
-				onQueueInput: trackQueueInput(entry, stage),
+				onQueueInput: trackQueueInput(entry, stage, sender),
 			}),
 		);
 		if (disposition === "handled") stage?.().finish(false);
@@ -3087,9 +3185,9 @@ async function steerEntry(
 	entry: Entry,
 	text: string,
 	images: ImageContent[] | undefined,
-	stage?: StageInput,
+	{ stage, sender }: SendOptions,
 ): Promise<void> {
-	const disposition = await queueNativeInput(entry, "steer", text, images, stage);
+	const disposition = await queueNativeInput(entry, "steer", text, images, stage, sender);
 	if (disposition !== "queued") return;
 	cancelExtUiForSession(entry.session.sessionId);
 	if (entry.toolResponseWaiters.supersede()) publishEntryState(entry);
@@ -3103,6 +3201,7 @@ export async function promptSession(
 ): Promise<void> {
 	const entry = mustGetEntry(sessionId);
 	admitRun(entry);
+	noteSender(entry, opts.sender);
 	if (entry.interruptPending && !entry.settlementInputs.length && !hasActiveRun(entry))
 		clearInterrupt(entry);
 	if (settlingRun(entry) || hasStagedPredecessor(entry, "steering")) {
@@ -3113,11 +3212,156 @@ export async function promptSession(
 		return;
 	}
 	if (entry.session.isStreaming) {
-		await steerEntry(entry, text, images, opts.stage);
+		await steerEntry(entry, text, images, opts);
 		opts.onPreflight?.();
 		return;
 	}
-	await submitIdlePrompt(entry, text, images, true, opts.stage, opts.onPreflight);
+	await submitIdlePrompt(entry, text, images, true, opts);
+}
+
+/** Holds a prompt's sender until its user message starts; the returned call drops it if it never did. */
+function trackPromptSender(entry: Entry, sender: SessionSender): () => void {
+	entry.promptSenders.push(sender);
+	return () => {
+		entry.promptSenders = entry.promptSenders.filter((candidate) => candidate !== sender);
+	};
+}
+
+/** Hands a prompt to pi; one that starts a run while the chat is idle is its sender's user message. */
+async function promptAs(
+	entry: Entry,
+	sender: SessionSender | undefined,
+	text: string,
+	options: PromptOptions,
+): Promise<void> {
+	const pending =
+		sender && !entry.session.isStreaming ? trackPromptSender(entry, sender) : undefined;
+	try {
+		await entry.session.prompt(text, {
+			...options,
+			preflightResult: (disposition) => {
+				if (disposition !== "started") pending?.();
+				options.preflightResult?.(disposition);
+			},
+		});
+	} finally {
+		pending?.();
+	}
+}
+
+function entryIsWorking(entry: Entry, delivering?: SettlementInput): boolean {
+	return (
+		hasActiveRun(entry) ||
+		entry.session.pendingMessageCount > 0 ||
+		entry.settlementInputs.some((input) => input !== delivering && eligibleForDelivery(input)) ||
+		backgroundWorkActive(entry)
+	);
+}
+
+/**
+ * A send or answer was accepted: a guest's makes the chat's work follow them until it is idle again; a sender
+ * who may run commands, starting work in an idle chat, starts it without any guest. A message the host held
+ * while the chat settled is noted again as it is `delivering`.
+ */
+function noteSender(
+	entry: Entry,
+	sender: SessionSender | undefined,
+	delivering?: SettlementInput,
+): void {
+	if (!sender) return;
+	const { sessionId } = entry.session;
+	if (sender.guest && sender.author) {
+		noteGuestDriver(sessionId, { personId: sender.author.personId, name: sender.author.name });
+	} else if (!sender.guest && !entryIsWorking(entry, delivering)) {
+		clearGuestDrivers(sessionId);
+	}
+}
+
+function messageText(content: unknown): string {
+	if (typeof content === "string") return content;
+	if (!Array.isArray(content)) return "";
+	return content
+		.flatMap((part: unknown) =>
+			typeof part === "object" &&
+			part !== null &&
+			Reflect.get(part, "type") === "text" &&
+			typeof Reflect.get(part, "text") === "string"
+				? [Reflect.get(part, "text") as string]
+				: [],
+		)
+		.join("");
+}
+
+/**
+ * A user message started: its sender is that of the queued message pi took off a lane, else the oldest idle
+ * prompt's. Its author entry is appended now, right before pi persists the message at its end.
+ */
+function attributeStartedMessage(entry: Entry, message: { content: unknown; timestamp: number }) {
+	const text = messageText(message.content);
+	const delivered = entry.deliveredSenders.findIndex((candidate) => candidate.text === text);
+	const sender =
+		delivered >= 0
+			? entry.deliveredSenders.splice(delivered, 1)[0]?.sender
+			: entry.promptSenders.shift();
+	const author = sender?.author;
+	if (!author) return;
+	entry.messageAuthors.set(message, author);
+	try {
+		entry.session.sessionManager.appendCustomEntry(
+			AUTHOR_ENTRY,
+			messageAuthorEntry(author, message.timestamp),
+		);
+	} catch (error) {
+		log.warn("a message's author was not recorded", error);
+	}
+}
+
+/** Records who answered a tool call: in the chat, and for the live result that carries the answer. */
+function recordAnswer(entry: Entry, toolCallId: string, sender: SessionSender | undefined): void {
+	noteSender(entry, sender);
+	const author = sender?.author;
+	if (!author) return;
+	entry.answerAuthors.set(toolCallId, author);
+	try {
+		entry.session.sessionManager.appendCustomEntry(
+			AUTHOR_ENTRY,
+			answerAuthorEntry(author, toolCallId),
+		);
+	} catch (error) {
+		log.warn("an answer's author was not recorded", error);
+	}
+}
+
+/** The live event with its user message's `author` or its tool result's `answeredBy`. */
+function withAuthors(entry: Entry, projected: PiEvent, event: AgentSessionEvent): PiEvent {
+	if (
+		(projected.type !== "message_start" && projected.type !== "message_end") ||
+		(event.type !== "message_start" && event.type !== "message_end")
+	) {
+		return projected;
+	}
+	const { message } = projected;
+	if (message.role === "user") {
+		const author = entry.messageAuthors.get(event.message);
+		return author ? { ...projected, message: { ...message, author } } : projected;
+	}
+	if (message.role === "toolResult") {
+		const answeredBy = entry.answerAuthors.get(message.toolCallId);
+		return answeredBy ? { ...projected, message: { ...message, answeredBy } } : projected;
+	}
+	return projected;
+}
+
+/** A person answered the extension dialog `dialogId`: the answer is theirs, on its tool call when it has one. */
+export function noteDialogAnswer(
+	sessionId: string,
+	toolCallId: string | undefined,
+	sender: SessionSender,
+): void {
+	const entry = sessions.get(sessionId);
+	if (!entry) return;
+	if (toolCallId) recordAnswer(entry, toolCallId, sender);
+	else noteSender(entry, sender);
 }
 
 async function submitIdlePrompt(
@@ -3125,14 +3369,13 @@ async function submitIdlePrompt(
 	text: string,
 	images: ImageContent[] | undefined,
 	answersDialogs: boolean,
-	stage?: StageInput,
-	onPreflight?: () => void,
+	{ stage, onPreflight, sender }: SendOptions,
 ): Promise<void> {
 	const release = admitPreflight(entry, true);
 	try {
 		await runInputScope(entry, stage?.("scope"), () =>
-			entry.session.prompt(text, {
-				onQueueInput: trackQueueInput(entry, stage),
+			promptAs(entry, sender, text, {
+				onQueueInput: trackQueueInput(entry, stage, sender),
 				...(images ? { images } : {}),
 				preflightResult: (disposition) => {
 					if (disposition === "handled") stage?.().finish(false);
@@ -3155,9 +3398,10 @@ export async function steerSession(
 ): Promise<void> {
 	const entry = mustGetEntry(sessionId);
 	admitRun(entry);
+	noteSender(entry, opts.sender);
 	if (settlingRun(entry) || hasStagedPredecessor(entry, "steering"))
 		return deferSettlementInput(entry, "steering", text, images, opts);
-	await steerEntry(entry, text, images, opts.stage);
+	await steerEntry(entry, text, images, opts);
 	opts.onPreflight?.();
 }
 
@@ -3178,16 +3422,24 @@ async function followUpEntry(
 	opts: SendOptions = {},
 ): Promise<void> {
 	admitRun(entry);
+	noteSender(entry, opts.sender);
 	if (settlingRun(entry) || hasStagedPredecessor(entry, "followUp"))
 		return deferSettlementInput(entry, "followUp", text, images, { ...opts, mode: source });
 	const answersDialogs = source === "composer";
 	if (entry.session.isStreaming) {
-		const disposition = await queueNativeInput(entry, "followUp", text, images, opts.stage);
+		const disposition = await queueNativeInput(
+			entry,
+			"followUp",
+			text,
+			images,
+			opts.stage,
+			opts.sender,
+		);
 		if (answersDialogs && disposition === "queued") cancelExtUiForSession(entry.session.sessionId);
 		opts.onPreflight?.();
 		return;
 	}
-	await submitIdlePrompt(entry, text, images, answersDialogs, opts.stage, opts.onPreflight);
+	await submitIdlePrompt(entry, text, images, answersDialogs, opts);
 }
 
 type HostSendOptions = Pick<SendOptions, "stage"> & {
@@ -3365,6 +3617,7 @@ function dropHostMessages(entry: Entry, messages: PendingHostMessage[]): void {
 
 interface DrainedQueue {
 	stages: Map<QueuedMessageContent, StageInput>;
+	senders: Map<QueuedMessageContent, SessionSender>;
 	content: SessionQueueContent;
 	ids: Record<QueueLane, number[]>;
 	extensions: QueuedExtension[];
@@ -3373,7 +3626,8 @@ interface DrainedQueue {
 
 function drainEntryQueue(entry: Entry, requireTextOnly: boolean, includeHeld = true): DrainedQueue {
 	const stages = new Map<QueuedMessageContent, StageInput>();
-	const content = queueContentOf(entry, stages);
+	const senders = new Map<QueuedMessageContent, SessionSender>();
+	const content = queueContentOf(entry, stages, senders);
 	const ids = {
 		steering: entry.queuedMessages.steering.map((m) => m.id),
 		followUp: entry.queuedMessages.followUp.map((m) => m.id),
@@ -3399,9 +3653,10 @@ function drainEntryQueue(entry: Entry, requireTextOnly: boolean, includeHeld = t
 		}
 	}
 	for (const item of extensions) item.stageInput?.().finish(false);
+	entry.queuedMessages = { steering: [], followUp: [] };
 	entry.session.clearQueue();
 	hostMessages.sort((a, b) => a.id - b.id);
-	return { content, ids, extensions, hostMessages, stages };
+	return { content, ids, extensions, hostMessages, stages, senders };
 }
 
 function hasHostReceiver(entry: Entry): boolean {
@@ -3452,7 +3707,7 @@ function requeueExtension(entry: Entry, item: QueuedExtension): void {
 
 async function requeueKeepers(
 	entry: Entry,
-	{ content, ids, extensions, hostMessages, stages }: DrainedQueue,
+	{ content, ids, extensions, hostMessages, stages, senders }: DrainedQueue,
 ): Promise<void> {
 	const blocked = settlementInputBlocked(entry);
 	const stage = !entry.session.isStreaming || blocked;
@@ -3466,19 +3721,21 @@ async function requeueKeepers(
 	const admissions: Promise<void>[] = [];
 	const submit = (kind: QueueLane, content: QueuedMessageContent) => {
 		const stageInput = stages.get(content);
+		const sender = senders.get(content);
 		if (stage) {
 			batch.push({
 				kind,
 				content,
 				stage: "prepared",
 				release: admitPreflight(entry, true),
+				sender,
 				...(stageInput ? { stageInput, observation: stageInput() } : {}),
 			});
 			return;
 		}
 		admissions.push(
-			entry.session.prompt(content.text, {
-				onQueueInput: trackQueueInput(entry, stageInput),
+			promptAs(entry, sender, content.text, {
+				onQueueInput: trackQueueInput(entry, stageInput, sender),
 				...(content.images ? { images: [...content.images] } : {}),
 				preparedInput: true,
 				streamingBehavior: kind === "steering" ? "steer" : "followUp",
@@ -4310,5 +4567,6 @@ async function runDeleteTransaction(
 	} catch (error) {
 		log.warn(`session state metadata was not pruned for ${sessionId}`, error);
 	}
+	forgetGuestChat(sessionId);
 	publishDeleted({ workspaceId, sessionId });
 }

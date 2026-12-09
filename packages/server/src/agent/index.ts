@@ -1,5 +1,6 @@
 export * from "./agentSessionManager";
 export { disableAnthropicExtraUsageWarning, globalProviderWarnings } from "./anthropicExtraUsage";
+export { AUTHOR_ENTRY, type SessionSender } from "./attribution";
 export { readCacheWarmingSetting, writeCacheWarmingMode } from "./cacheWarming";
 export {
 	getResourceHistoryPage,
@@ -46,6 +47,7 @@ export {
 	setExtensionSettingsResolver,
 	setSpecsEnabledResolver,
 } from "./extensions";
+export { guestCallNeedsOwner, guestDriversOf } from "./guestPolicy";
 export {
 	effectiveMcpServerConfig,
 	HOST_BUILTIN_EXTENSION_NAMES,
