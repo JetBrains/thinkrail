@@ -32,7 +32,7 @@ import {
 import { SkeletonRows } from "@thinkrail/ui/skeleton";
 import { Switch } from "@thinkrail/ui/switch";
 import { cn } from "@thinkrail/ui/utils";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { LoginDialog, type LoginState } from "@/auth";
 import { useNow } from "@/components/useNow";
 import type { McpStateTone } from "@/lib";
@@ -816,7 +816,7 @@ function McpWorkspaceSettings({ workspace }: { workspace: Workspace }) {
 	const trusted = project?.piResourceTrust === "granted";
 	const [readFailure, setReadFailure] = useState<string | null>(null);
 	const [readAttempt, setReadAttempt] = useState(0);
-	const [refreshing, setRefreshing] = useState(false);
+	const [confirmed, setConfirmed] = useState(false);
 	const [engineGeneration, setEngineGeneration] = useState(0);
 
 	useEffect(() => {
@@ -825,7 +825,7 @@ function McpWorkspaceSettings({ workspace }: { workspace: Workspace }) {
 			workspaceId,
 			(error) => {
 				setReadFailure(error === null ? null : errorText(error));
-				if (error === null) setRefreshing(false);
+				setConfirmed(error === null);
 			},
 			{ fresh: true },
 		);
@@ -837,12 +837,12 @@ function McpWorkspaceSettings({ workspace }: { workspace: Workspace }) {
 			workspace={workspace}
 			projectName={project?.name}
 			trusted={trusted}
-			projection={refreshing || readFailure !== null ? undefined : projection}
+			projection={confirmed && readFailure === null ? projection : undefined}
 			readFailure={readFailure}
 			onRetry={() => setReadAttempt((attempt) => attempt + 1)}
 			engineGeneration={engineGeneration}
 			onEngineChanged={() => {
-				setRefreshing(true);
+				setConfirmed(false);
 				setEngineGeneration((value) => value + 1);
 				setReadAttempt((attempt) => attempt + 1);
 			}}
@@ -940,6 +940,11 @@ export function McpServersPanel({
 	const handledElsewhere = projection?.handledElsewhere ?? null;
 	const readOnly = !connected || handledElsewhere !== null;
 	const servers = projection?.servers ?? null;
+	const writable = !readOnly && servers !== null;
+	const live = useRef({ engineGeneration, writable });
+	useEffect(() => {
+		live.current = { engineGeneration, writable };
+	}, [engineGeneration, writable]);
 	const configErrors = projection?.configErrors ?? [];
 	const mcpLogin = mcpLoginFor(activeLogin, workspaceId);
 	const userRows = rows.filter((row) => row.summary.scope === "user");
@@ -1052,18 +1057,24 @@ export function McpServersPanel({
 		useAppStore.getState().projects.find((p) => p.id === workspace.projectId)?.piResourceTrust ===
 			"granted";
 
+	/** A dialog opened after an awaited read only if the list it acts on is still the confirmed, writable one. */
+	const stillWritableSince = (generation: number) =>
+		live.current.writable && live.current.engineGeneration === generation;
+
 	const openEdit = async (row: McpServerRow) => {
-		if (row.summary.scope !== "project" || workspaceId === undefined) return;
+		if (row.summary.scope !== "project" || workspaceId === undefined || !writable) return;
+		const generation = engineGeneration;
 		const read = await settle(() => readProjectEntry(workspaceId, row.summary.name));
-		if (!projectTrustedNow()) return;
+		if (!projectTrustedNow() || !stillWritableSince(generation)) return;
 		if (read.ok) setEditing({ summary: row.summary, entry: read.value });
 		else setRowErrors((previous) => ({ ...previous, [row.key]: { text: read.error } }));
 	};
 
 	const openReview = async (row: McpServerRow) => {
-		if (workspaceId === undefined) return;
+		if (workspaceId === undefined || !writable) return;
+		const generation = engineGeneration;
 		const read = await settle(() => readProjectEntry(workspaceId, row.summary.name));
-		if (!projectTrustedNow()) return;
+		if (!projectTrustedNow() || !stillWritableSince(generation)) return;
 		setApproving({
 			summary: row.summary,
 			entry: read.ok ? read.value : null,
@@ -1151,8 +1162,10 @@ export function McpServersPanel({
 		setRemoving(row);
 	};
 
-	const openAdd = (tier: AddRequest["tier"], preset?: McpPreset) =>
+	const openAdd = (tier: AddRequest["tier"], preset?: McpPreset) => {
+		if (!writable) return;
 		setAdding({ tier, ...(preset ? { preset } : {}), key: Date.now() });
+	};
 
 	const renderRows = (list: readonly McpServerRow[]) =>
 		list.map((row) => (
