@@ -80,6 +80,7 @@ import {
 	type LayoutToolId,
 	Workbench,
 	type WorkbenchChromeShortcuts,
+	withoutHiddenTools,
 } from "./layout";
 import {
 	commitWorkspaceLayout,
@@ -250,7 +251,10 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 	const chatFirstPrompts = useAppStore(
 		useShallow((state) => selectUnnamedChatFirstPrompts(state, workspaceId)),
 	);
-	const rendered = document && attention ? { document, attention } : pendingProjection;
+	const rendered = useMemo(() => {
+		const projected = document && attention ? { document, attention } : pendingProjection;
+		return projected && { ...projected, document: withoutHiddenTools(projected.document) };
+	}, [attention, document, pendingProjection]);
 
 	const renderResourceBody = useCallback(
 		(tab: LayoutCenterTab | Extract<LayoutTab, { kind: "terminal" }>) => {

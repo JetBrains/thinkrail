@@ -1,6 +1,7 @@
 import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import {
+	ACCESS_LINK_FINGERPRINT_KEY,
 	ACCESS_LINK_TOKEN_KEY,
 	ACCESS_REQUEST_HEADER,
 	ACCESS_ROUTE,
@@ -95,7 +96,14 @@ const tokenIdOf = (token: string): string => bytesToBase64Url(sha256(encoder.enc
 const tokenMac = (token: string, devicePublicKey: string, challenge: string): string =>
 	bytesToBase64Url(hmac(sha256, encoder.encode(token), tokenMacInput(devicePublicKey, challenge)));
 
-function linkOf(options: PairOptions): { kind: "claim" | "join"; url: URL; token: string } {
+interface PairingLink {
+	readonly kind: "claim" | "join";
+	readonly url: URL;
+	readonly token: string;
+	readonly fingerprint: string;
+}
+
+function linkOf(options: PairOptions): PairingLink {
 	const kind = "claimUrl" in options ? "claim" : "join";
 	let url: URL;
 	try {
@@ -103,11 +111,13 @@ function linkOf(options: PairOptions): { kind: "claim" | "join"; url: URL; token
 	} catch {
 		throw new PairingError("invalid-link");
 	}
-	const token = new URLSearchParams(url.hash.replace(/^#/, "")).get(ACCESS_LINK_TOKEN_KEY);
-	if (url.pathname !== (kind === "claim" ? CLAIM_PATH : JOIN_PATH) || !token) {
+	const fragment = new URLSearchParams(url.hash.replace(/^#/, ""));
+	const token = fragment.get(ACCESS_LINK_TOKEN_KEY);
+	const fingerprint = fragment.get(ACCESS_LINK_FINGERPRINT_KEY);
+	if (url.pathname !== (kind === "claim" ? CLAIM_PATH : JOIN_PATH) || !token || !fingerprint) {
 		throw new PairingError("invalid-link");
 	}
-	return { kind, url, token };
+	return { kind, url, token, fingerprint };
 }
 
 class AccessApi {
@@ -170,9 +180,12 @@ function wait(ms: number, signal: AbortSignal | undefined): Promise<void> {
 
 /** Claims a host or joins one through an invite from a non-browser client; returns the keys to pin. */
 export async function pairDevice(options: PairOptions): Promise<PairedHost> {
-	const { kind, url, token } = linkOf(options);
+	const { kind, url, token, fingerprint } = linkOf(options);
 	const api = new AccessApi(url.origin, options.fetch ?? fetch, options.signal);
 	const who = await api.get<AccessWhoami>("whoami");
+	if (bytesToBase64Url(sha256(key(who.hostPublicKey))) !== fingerprint) {
+		throw new PairingError("identity_mismatch", "the host is not the one the link was made for");
+	}
 	if (
 		typeof who.channelPublicKey !== "string" ||
 		typeof who.channelBinding !== "string" ||

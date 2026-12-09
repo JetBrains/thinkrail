@@ -4,7 +4,7 @@ type: architecture-design
 title: Remote access — hosts, people and clients across machines
 status: draft
 parent: architecture
-references: [submodule-server-access, submodule-server-people, module-contracts, submodule-server-host, submodule-web-access, submodule-server-tailscale, submodule-server-spawner, submodule-server-tls, module-cli, module-channel, submodule-channel-link, submodule-server-relay, submodule-server-push, submodule-web-shell-mobile, submodule-web-notifications]
+references: [submodule-server-access, submodule-server-people, module-contracts, submodule-server-host, submodule-web-access, submodule-server-tailscale, submodule-server-spawner, submodule-server-tls, module-cli, module-channel, submodule-channel-link, submodule-server-relay, submodule-server-push, submodule-web-shell-mobile, submodule-web-notifications, module-desktop, submodule-desktop-hosts, submodule-web-host-shell, submodule-web-host-surface]
 tags: [architecture, remote]
 ---
 
@@ -43,7 +43,10 @@ streams through the same client lifecycle and request handler as its sockets, ne
 revocation closes the channel. An installed client pairs over HTTPS with the same claim or invite links
 (`pairDevice`), keeps a reconnecting channel to a pinned host (`openHostLink`), and serves the unchanged
 web app against it from a credential-guarded loopback entry point (`serveEntryPoint`); the endpoint
-admits 30 handshakes a minute per address. **The relay** ([[submodule-server-relay]],
+admits 30 handshakes a minute per address. **Links pin the
+host:** every claim and invite link carries the host key's SHA-256 (`#k=…&fp=…`), and `pairDevice` and the
+browser's Claim and Join pages check the key that answers against it before they sign or pin anything.
+**The relay** ([[submodule-server-relay]],
 [[submodule-server-host]] § Relay, [[module-cli]] § Relay): `thinkrail relay` (or `serve --public --relay`)
 runs the relay role with a Let's Encrypt certificate and prints its URL — whose fragment is the relay's
 key — its fingerprint and a one-time pairing token; a host behind NAT pairs with `serve --relay-url …
@@ -63,9 +66,22 @@ people whose grants read the chat and of the owner person, and only to the brows
 (an allow-list, so a paired device cannot aim the host's POST elsewhere); a paired device turns on *Push to
 this device* in Settings → Notifications. A chat's **Remote control** shows a QR and link that add a device
 to the owner person (approved by its code in the same dialog) and open that chat on it, lists the owner's
-devices, and *Open on my devices* pushes the chat to them. Scoped grants,
-the launchers' use of the link (key storage, the desktop's per-host surfaces) and the other routes are
-decided but not built; the spawner module ([[submodule-server-spawner]]) exists for the gateway
+devices, and *Open on my devices* pushes the chat to them.
+**One desktop window over several hosts** ([[module-desktop]] § Hosts and surfaces,
+[[submodule-desktop-hosts]], [[submodule-web-host-shell]], [[submodule-web-host-surface]]): the window
+is a trusted shell page of packaged code (the tree across hosts with their status and attention,
+switching, Add server) and every host's workbench is a surface in its own origin — the local host's own,
+each remote host's own `serveEntryPoint` port — shown as Electrobun's nested native webviews, a remote
+host's sandboxed; switching hosts keeps the other surfaces alive, and the native bridges follow the
+active surface. The desktop keeps each paired host and its device key (0600) in its own user data and
+shows `connecting`, `connected`, `unreachable`, `needs update` (with the host's `host.update`, or the
+desktop's own update check when it is the older side), `access revoked` or `identity changed`. Add server
+takes a claim or invite link, or an SSH host of `~/.ssh/config`: the desktop installs its own release
+there with `install.sh`, runs `thinkrail serve --install` on the server's loopback, reads the owner token
+over SSH, pairs as the owner through `POST /access/owner-link`, and keeps an `ssh -L` tunnel as the
+route. **A browser tab stays one host**: cross-site frames lose their cookies to third-party cookie
+rules, so a browser opens each host at its own address and only the desktop shows several. Scoped grants and the other routes are decided but not built; the spawner module
+([[submodule-server-spawner]]) exists for the gateway
 but nothing runs it yet. Everything else below moves into the owning module specs as it lands.
 
 ## Decisions

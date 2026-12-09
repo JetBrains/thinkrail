@@ -2,6 +2,7 @@ import { useT } from "@thinkrail/locales/react";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@thinkrail/ui/resizable";
 import { type ReactNode, useState } from "react";
 import { QuietScrollArea } from "../components/QuietScrollArea";
+import { isHostSurface } from "../hostSurface";
 import { ProjectTree } from "../panels/ProjectTree";
 import { WelcomePanel } from "../panels/WelcomePanel";
 import { selectOnboardingActive, useAppStore } from "../store";
@@ -48,6 +49,7 @@ export function ProjectHome({
 	} = projects;
 	const t = useT();
 	const onboarding = useAppStore(selectOnboardingActive);
+	const navigation = !onboarding && !isHostSurface();
 	const toggleShortcut = useKeybindingKeys("view.toggleLeft");
 	const [nativeShortcuts] = useState(hasNativeShortcuts);
 	const newWorkspaceShortcut = useKeybindingKeys("workspace.new", { browser: !nativeShortcuts });
@@ -70,7 +72,7 @@ export function ProjectHome({
 			data-onboarding={onboarding || undefined}
 			className="flex h-full min-h-0 min-w-0"
 		>
-			{onboarding ? null : (
+			{navigation ? (
 				<AuxiliaryRail
 					region="left"
 					entries={[entry]}
@@ -86,13 +88,13 @@ export function ProjectHome({
 					)}
 					items={railItems}
 				/>
-			)}
+			) : null}
 			<ResizablePanelGroup
 				direction="horizontal"
 				autoSaveId={PROJECT_HOME_AUTOSAVE_ID}
 				className="min-h-0 min-w-0 flex-1"
 			>
-				{onboarding ? null : (
+				{navigation ? (
 					<>
 						<ResizablePanel
 							ref={panelRef}
@@ -154,7 +156,7 @@ export function ProjectHome({
 							{...(collapsed ? { className: "hidden" } : {})}
 						/>
 					</>
-				)}
+				) : null}
 				<ResizablePanel
 					id="welcome"
 					order={2}

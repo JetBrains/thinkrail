@@ -641,6 +641,7 @@ function PeoplePage({ state }: { state: AccessState }) {
 				<InviteDialog
 					target={invite}
 					publicUrls={state.publicUrls}
+					linkFingerprint={state.linkFingerprint}
 					onClose={() => setInvite(null)}
 				/>
 			) : null}

@@ -407,10 +407,25 @@ function JoinPage({ who, link }: { who: AccessWhoami; link: AccessLink }) {
 	);
 }
 
+function WrongHostPage({ who }: { who: AccessWhoami }) {
+	const t = useT();
+	return (
+		<AccessFrame
+			testId="access-wrong-host"
+			icon={<RiAlertLine className="size-24" />}
+			title={t("access.wrongHost.title")}
+			description={t("access.wrongHost.description")}
+		>
+			<Fingerprint who={who} />
+		</AccessFrame>
+	);
+}
+
 /** The full-window page a browser sees before the app: Locked, or a claim or invite link it opened. */
 export function AccessScreen({ boot }: { boot: Exclude<AccessBoot, { kind: "app" }> }) {
 	if (boot.kind === "locked") return <LockedPage who={boot.who} />;
 	if (!hasDeviceCrypto()) return <InsecurePage />;
+	if (!boot.matches) return <WrongHostPage who={boot.who} />;
 	return boot.link.kind === "claim" ? (
 		<ClaimPage who={boot.who} link={boot.link} />
 	) : (

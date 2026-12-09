@@ -396,6 +396,8 @@ export interface RunningServer {
 	/** The current owner token, which the launcher hands its own client (`?owner=`). */
 	readonly ownerToken: string;
 	readonly fingerprint: string;
+	/** What the host's claim and invite links carry as `fp`. */
+	readonly linkFingerprint: string;
 	/** The claim token waiting to be used while the host has no owner, for the launcher's claim link. */
 	readonly claimToken: { readonly token: string; readonly expiresAt: number } | null;
 	/** The relay this host also serves (`serve --relay`), or null. */
@@ -1719,6 +1721,9 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		},
 		get fingerprint() {
 			return peopleState().identity.fingerprint;
+		},
+		get linkFingerprint() {
+			return peopleState().identity.linkFingerprint;
 		},
 		get claimToken() {
 			const live = liveClaimToken(peopleState());

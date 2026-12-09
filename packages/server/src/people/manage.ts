@@ -1,5 +1,6 @@
 import {
 	type AccessInviteCreated,
+	type AccessOwnerLink,
 	type AccessPerson,
 	type AccessState,
 	type AccessTailscaleSettings,
@@ -10,7 +11,7 @@ import {
 } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
 import { hostRoleOf, type Principal } from "../access";
-import { AccessFlowError, approveJoin, denyJoin, type PeopleState } from "./flows";
+import { AccessFlowError, approveJoin, denyJoin, mintClaimToken, type PeopleState } from "./flows";
 import { type StoredPerson, UnknownPersonError } from "./store";
 import { isTailnetKey, TAILNET_KEY_PREFIX, tailnetKey } from "./tailnet";
 
@@ -82,6 +83,7 @@ export function accessState(state: PeopleState, publicUrls: readonly string[]): 
 	return {
 		hostId: state.identity.hostId,
 		fingerprint: state.identity.fingerprint,
+		linkFingerprint: state.identity.linkFingerprint,
 		hostName: state.hostName,
 		publicUrls: [...publicUrls],
 		people: people.map((person) => personOf(state, person, owner.id)),
@@ -129,6 +131,26 @@ export function createInvite(state: PeopleState, params: unknown): AccessInviteC
 		...(typeof input.ttlMinutes === "number" ? { ttlMinutes: input.ttlMinutes } : {}),
 	});
 	return { inviteId: invite.id, token: invite.token, expiresAt: invite.expiresAt };
+}
+
+/** A link that pairs one more device as the owner person: a claim while the host has none, else an invite. */
+export function mintOwnerLink(state: PeopleState): AccessOwnerLink {
+	const linkFingerprint = state.identity.linkFingerprint;
+	const claimToken = mintClaimToken(state);
+	if (claimToken) {
+		return {
+			kind: "claim",
+			token: claimToken.token,
+			expiresAt: claimToken.expiresAt,
+			linkFingerprint,
+		};
+	}
+	const invite = state.invites.create({
+		role: "owner",
+		forPersonId: state.store.ownerPerson().id,
+		requireApproval: false,
+	});
+	return { kind: "join", token: invite.token, expiresAt: invite.expiresAt, linkFingerprint };
 }
 
 export function cancelInvite(state: PeopleState, inviteId: string): void {

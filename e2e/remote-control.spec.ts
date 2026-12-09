@@ -187,6 +187,7 @@ test("Remote control adds a device to the owner that lands on the chat, and Open
 		expect(url.search).toBe("");
 		const fragment = new URLSearchParams(url.hash.slice(1));
 		expect(fragment.get("k")).toBeTruthy();
+		expect(fragment.get("fp")).toMatch(/^[\w-]{43}$/);
 		expect(fragment.get("device")).toBe("1");
 		expect(fragment.get("to")).toBe(chatRoute);
 

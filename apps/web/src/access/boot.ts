@@ -1,4 +1,5 @@
 import {
+	ACCESS_LINK_FINGERPRINT_KEY,
 	ACCESS_LINK_TOKEN_KEY,
 	type AccessSignedIn,
 	type AccessWhoami,
@@ -8,13 +9,15 @@ import {
 	OWNER_TOKEN_PARAM,
 } from "@thinkrail/contracts";
 import { AccessRequestError, fetchChallenge, fetchWhoami, postAccess } from "./api";
-import { storedDeviceKey } from "./deviceKey";
-import { sessionRequest } from "./proofs";
+import { hasDeviceCrypto, storedDeviceKey } from "./deviceKey";
+import { keyFingerprintOf, sessionRequest } from "./proofs";
 
 /** What a claim or invite link carried in its fragment. */
 export interface AccessLink {
 	readonly kind: "claim" | "join";
 	readonly token: string;
+	/** The fingerprint of the host key the link was made on, or null when it names none. */
+	readonly fingerprint: string | null;
 	/** The invitee's name the owner typed, to start "Your name" with. */
 	readonly name?: string;
 	/** The invite adds a device to an existing person, who keeps their name. */
@@ -26,7 +29,13 @@ export interface AccessLink {
 /** Where the page goes once it knows who it is. */
 export type AccessBoot =
 	| { readonly kind: "app" }
-	| { readonly kind: "link"; readonly link: AccessLink; readonly who: AccessWhoami }
+	| {
+			readonly kind: "link";
+			readonly link: AccessLink;
+			readonly who: AccessWhoami;
+			/** Whether the host that answered is the one the link names. */
+			readonly matches: boolean;
+	  }
 	| { readonly kind: "locked"; readonly who: AccessWhoami };
 
 const LINK_NAME_KEY = "name";
@@ -46,19 +55,24 @@ export function takeAccessLink(location: Pick<Location, "pathname" | "hash">): A
 	return {
 		kind,
 		token,
+		fingerprint: fragment.get(ACCESS_LINK_FINGERPRINT_KEY),
 		...(name ? { name } : {}),
 		forPerson: fragment.get(LINK_DEVICE_KEY) === "1",
 		...(isAppRoute(route) ? { route } : {}),
 	};
 }
 
-/** The link a joining device opens: the token in the fragment, which never reaches the host. */
+/** The link a joining device opens: the token and the host's key fingerprint in the fragment, which never reaches the host. */
 export function inviteLink(
 	origin: string,
 	token: string,
+	linkFingerprint: string,
 	options: { name?: string; forPerson?: boolean; route?: string } = {},
 ): string {
-	const fragment = new URLSearchParams({ [ACCESS_LINK_TOKEN_KEY]: token });
+	const fragment = new URLSearchParams({
+		[ACCESS_LINK_TOKEN_KEY]: token,
+		[ACCESS_LINK_FINGERPRINT_KEY]: linkFingerprint,
+	});
 	if (options.name) fragment.set(LINK_NAME_KEY, options.name);
 	if (options.forPerson) fragment.set(LINK_DEVICE_KEY, "1");
 	if (isAppRoute(options.route)) fragment.set(LINK_ROUTE_KEY, options.route);
@@ -117,7 +131,11 @@ export async function bootAccess(): Promise<AccessBoot> {
 		if (link) history.replaceState(history.state, "", link.route ?? "/");
 		return { kind: "app" };
 	}
-	return link ? { kind: "link", link, who } : { kind: "locked", who };
+	if (!link) return { kind: "locked", who };
+	const matches =
+		!hasDeviceCrypto() ||
+		(link.fingerprint !== null && link.fingerprint === (await keyFingerprintOf(who.hostPublicKey)));
+	return { kind: "link", link, who, matches };
 }
 
 /** Called each time the app's connection drops: signs in again after a host restart, or locks the page. */

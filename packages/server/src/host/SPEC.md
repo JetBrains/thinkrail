@@ -124,8 +124,11 @@ Then:
   public key, the channel key and its binding (§ Channel), protocol version, the launcher's `publicUrls`,
   the request's principal summary, and a waiting tailnet login's `tailnet`), `GET challenge`, and `POST session`, `claim`, `join`, `join-status`, `sign-out` (which drops the device and
   owner sessions its cookies name and clears both cookies) and `claim-link` (host admin only, else a plain
-  403: a fresh claim token while the host has no owner person, `already-claimed` after; `thinkrail
-  claim-link` sends the owner token as a bearer). JSON in and out with `Cache-Control: no-store`; every
+  403: a fresh claim token while the host has no owner person, `already-claimed` after, with the
+  `linkFingerprint` its link carries; `thinkrail claim-link` sends the owner token as a bearer) and
+  `owner-link` (host admin only: `AccessOwnerLink`, a link that pairs one more device as the owner person —
+  the claim while there is none, else an invite for the owner person without approval — which the desktop's
+  SSH bootstrap mints with the owner token it read over SSH). JSON in and out with `Cache-Control: no-store`; every
   `POST` must carry `X-ThinkRail-Request: access` (`ACCESS_REQUEST_HEADER`, a non-simple header, the same
   CSRF rule as fonts and attachments) or is 403 `missing-header`, and a `POST` (any method but `GET` /
   `HEAD`) whose `Origin` is present but not its own `Host` is refused by the request guard first (§ Get
@@ -178,8 +181,9 @@ Then:
   `getSessionWorkspaceId` (a loaded session → workspace), `terminalWorkspaceId`, `extUiSessionId` (a
   pending extension dialog → session).
 - **Boot and stop:** `createServer` mints a claim token while the host has no owner person;
-  `RunningServer.claimToken` is that token while it is unused and unexpired, and `claimUrl(origin, token)`
-  the link `serve` prints (`/claim#k=<token>`). `stop` forgets the in-memory people state (device and
+  `RunningServer.claimToken` is that token while it is unused and unexpired, and `claimUrl(origin, token,
+  linkFingerprint)` the link `serve` prints (`/claim#k=<token>&fp=<RunningServer.linkFingerprint>`), also
+  on the relay's origin once a relay link opens. `stop` forgets the in-memory people state (device and
   owner sessions, challenges, links), as a restart does: a browser tab the CLI opened is signed out with it
   and signs in again from the new printed link. `RunningServer.ownerToken` / `BootedHost.ownerToken` hand
   the current token to the launcher, `ownerUrl(origin, token)` is the `?owner=` URL it opens its own client

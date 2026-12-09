@@ -20,6 +20,13 @@ async function signed(key: DeviceKey, transcript: Uint8Array<ArrayBuffer>): Prom
 	return bytesToBase64Url(new Uint8Array(signature));
 }
 
+/** base64url(SHA-256(raw key)): the host fingerprint a claim or invite link carries. */
+export async function keyFingerprintOf(publicKey: string): Promise<string | null> {
+	const raw = base64UrlToBytes(publicKey);
+	if (!raw) return null;
+	return bytesToBase64Url(new Uint8Array(await crypto.subtle.digest("SHA-256", raw)));
+}
+
 /** base64url(SHA-256(token)): the only form of a link token the host receives. */
 export async function tokenIdOf(token: string): Promise<string> {
 	return bytesToBase64Url(

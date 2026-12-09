@@ -58,8 +58,16 @@ export default defineConfig(({ mode }) => {
 			},
 		},
 		worker: { format: "es", plugins: () => [diffsStub()] },
-		build: profile
-			? { outDir: "dist-profile", minify: false }
-			: { outDir: "dist", ...(release ? { sourcemap: "hidden" as const } : {}) },
+		build: {
+			...(profile
+				? { outDir: "dist-profile", minify: false }
+				: { outDir: "dist", ...(release ? { sourcemap: "hidden" as const } : {}) }),
+			rollupOptions: {
+				input: {
+					main: fileURLToPath(new URL("./index.html", import.meta.url)),
+					shell: fileURLToPath(new URL("./shell.html", import.meta.url)),
+				},
+			},
+		},
 	};
 });

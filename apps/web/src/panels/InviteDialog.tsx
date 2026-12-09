@@ -180,10 +180,12 @@ export function LinkView({
 export function InviteDialog({
 	target,
 	publicUrls,
+	linkFingerprint,
 	onClose,
 }: {
 	target: InviteTarget;
 	publicUrls: readonly string[];
+	linkFingerprint: string;
 	onClose: () => void;
 }) {
 	const t = useT();
@@ -212,7 +214,7 @@ export function InviteDialog({
 			.then((invite: AccessInviteCreated) => {
 				setBusy(false);
 				setCreated({
-					link: inviteLink(linkOrigin(location.origin, publicUrls), invite.token, {
+					link: inviteLink(linkOrigin(location.origin, publicUrls), invite.token, linkFingerprint, {
 						...(inviteName && !forDevice ? { name: inviteName } : {}),
 						forPerson: forDevice,
 					}),

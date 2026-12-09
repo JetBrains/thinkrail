@@ -73,6 +73,16 @@ export function windowChromeGeometry(
 	return fullScreen ? NO_INSETS : policy.geometry;
 }
 
+/** The shell's share of the window chrome: the left column holds the macOS traffic lights. */
+export function shellChromeGeometry(geometry: WindowChromeGeometry): WindowChromeGeometry {
+	return { insetLeft: geometry.insetLeft, insetRight: 0 };
+}
+
+/** A surface's share: it fills the window's right side, where the Windows caption buttons are. */
+export function surfaceChromeGeometry(geometry: WindowChromeGeometry): WindowChromeGeometry {
+	return { insetLeft: 0, insetRight: geometry.insetRight };
+}
+
 export function windowChromePreloadSeed(policy: WindowChromePolicy): WindowChromePreloadSeed {
 	return {
 		...policy.geometry,

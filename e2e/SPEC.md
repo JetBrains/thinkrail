@@ -186,7 +186,7 @@ denies notifications and reaches no real push service, so the spec stands in for
   (RFC 8291) to assert what the device would show.
 
 The Remote control test opens a seeded chat as the owner, opens Remote control and checks the invite link
-(`/join`, no query, `device=1`, `to` = the chat's route) and its QR; a 393×852 touch context opens the
+(`/join`, no query, `fp`, `device=1`, `to` = the chat's route) and its QR; a 393×852 touch context opens the
 link anonymously, joins as "Test phone" without a name field, and the owner approves it by its code in the
 dialog; the phone lands on that chat in the mobile shell and the dialog lists it. The phone then subscribes
 over its own socket (an unknown push service is refused with `WEB_PUSH_ENDPOINT_REFUSED`), *Open on my
@@ -196,6 +196,22 @@ join over the wire, and empties the outbox. The session-state triggers (needs in
 throttling, recipients) are unit-covered in `packages/server` (`push/triggers.test.ts`,
 `host/push.test.ts`): the no-agent suite has no run that reaches needs-input or a completion live. Its shots
 under `e2e/screenshots/remote-control/` are review evidence only.
+
+## Desktop host shell
+
+`host-shell.spec.ts` covers [[module-desktop]] § Hosts and surfaces without Electrobun, because Playwright
+cannot drive nested native webviews. `fixtures/hostShellHarness.ts` runs the desktop's real `HostManager`
+([[submodule-desktop-hosts]]) beside the lane host: it starts a second host with `thinkrail serve` and
+pairs with it by the claim link that host prints (so its surface is a real channel, link and entry
+point), and saves one more host whose fake channel endpoint admits the device with an older release (a
+real `version_mismatch`). The test serves `shell.html` from the lane host and installs the two bridges
+the desktop's preloads would (`page.addInitScript`): the host-list bridge in the page, backed by the
+harness's HTTP API through `exposeFunction`, and in each surface frame a surface bridge whose messages
+are `postMessage`s, so the shell's and the surfaces' origin checks run for real. The lane host listens
+on `localhost`, so the harness names entry points by `localhost` too — frames share cookies only within
+one site. It asserts the tree lists every host with its status, the shell's `navigate` reaches the local
+surface, that surface hides Projects, switching to the second host and back keeps the local surface's
+terminal tab and the very same page, and the stale host shows "Needs update" with both releases.
 
 ## Custom model servers
 

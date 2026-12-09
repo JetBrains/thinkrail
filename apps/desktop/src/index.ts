@@ -1,14 +1,15 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type {
+	AccessWhoami,
 	NativeCommand,
 	NativeOpenFileRequest,
 	NativeQuitHint,
 	NativeWindowState,
 } from "@thinkrail/contracts";
-import { OWNER_TOKEN_PARAM } from "@thinkrail/contracts";
+import { OWNER_TOKEN_PARAM, PROTOCOL_VERSION } from "@thinkrail/contracts";
 import { resolveShellEnv } from "@thinkrail/shared/shellEnv";
 import { channel, posthogProjectKey, version } from "@thinkrail/shared/version";
 import Electrobun, {
@@ -28,7 +29,8 @@ import {
 import { attributionClaimOnFirstReadiness } from "./attributionReadiness";
 import { deliverDeepLinkWhenReady } from "./deepLinkBootstrap";
 import { desktopError, setDesktopErrorReporter } from "./errorReporting";
-import { installExternalNavigation, windowNavigationRules } from "./externalNavigation";
+import { installExternalNavigation } from "./externalNavigation";
+import { HostManager, LOCAL_HOST_ID } from "./hosts";
 import { createKeyStateReader } from "./keyState";
 import { readNativeClipboard } from "./nativeClipboard";
 import {
@@ -51,12 +53,15 @@ import { RouteStore } from "./routeStore";
 import type { DesktopRpc } from "./rpc";
 import { ptyLibraryName, runtimeTarget } from "./runtimeTarget";
 import type { DesktopServerRuntime } from "./serverRuntime";
+import type { ShellRpc } from "./shellRpc";
 import {
 	handOffStartupSplash,
 	openStartupSplash,
 	type StartupSplash,
 	splashMessage,
 } from "./splash";
+import { injectSurfaceSeed, SHELL_ORIGIN } from "./surfaceSeed";
+import { createSurfaces, type SurfaceView } from "./surfaces";
 import {
 	createTitleBarDoubleClickHandler,
 	type TitleBarDoubleClickResult,
@@ -74,6 +79,8 @@ import {
 	installWindowChromePublisher,
 	readNativeWindowState,
 	sameNativeWindowState,
+	shellChromeGeometry,
+	surfaceChromeGeometry,
 	windowChromeGeometry,
 	windowChromePreloadSeed,
 } from "./windowChrome";
@@ -94,6 +101,8 @@ type BeforeQuitEvent = ReturnType<typeof Electrobun.events.events.app.beforeQuit
 
 const BACKEND_PROFILE_ID = "local";
 const WINDOW_ID = "main";
+const SHELL_URL = `${SHELL_ORIGIN}/shell.html`;
+const SHELL_NAVIGATION_RULES = ["^*", `${SHELL_ORIGIN}/*`];
 const TITLE_BAR_PROBE_TARGETS: Record<string, string[]> = {
 	"title-bar-double-click": ["topbar"],
 	"title-bar-double-click-no-drag": ["topbar-actions", "topbar"],
@@ -335,7 +344,8 @@ async function start(): Promise<void> {
 		desktopError("page_zoom", "could not save the page zoom", error),
 	);
 	const initialRoute = routes.read(BACKEND_PROFILE_ID, WINDOW_ID);
-	const initialPreferences = preferences.read(BACKEND_PROFILE_ID, WINDOW_ID);
+	const localSurfaceUrl = `${origin}/?${OWNER_TOKEN_PARAM}=${encodeURIComponent(host.ownerToken)}${initialRoute}`;
+	const profileOf = (hostId: string) => (hostId === LOCAL_HOST_ID ? BACKEND_PROFILE_ID : hostId);
 	const titleBarProbePath = neutral
 		? undefined
 		: process.env.THINKRAIL_DESKTOP_TITLE_BAR_PROBE_FILE;
@@ -360,73 +370,267 @@ async function start(): Promise<void> {
 	const pageZoomProbePath = neutral
 		? undefined
 		: process.env.THINKRAIL_DESKTOP_PAGE_ZOOM_PROBE_FILE;
+	const navigationProbePath = neutral
+		? undefined
+		: process.env.THINKRAIL_DESKTOP_NAVIGATION_PROBE_FILE;
+	const navigationProbeOrigin = navigationProbePath
+		? process.env.THINKRAIL_DESKTOP_NAVIGATION_PROBE_ORIGIN
+		: undefined;
+	const navigationProbe = {
+		opened: [] as string[],
+		verdicts: [] as string[],
+		commits: [] as string[],
+	};
+	const windowChrome = desktopWindowChrome(process.platform);
 	let mainWindow: BrowserWindow;
-	const commitPageZoom = (zoom: number, source: PageZoomSource) => {
-		pageZoom.write(zoom);
-		rpc.send.pageZoomChanged({ zoom, source });
+	const shellGeometry = () =>
+		shellChromeGeometry(windowChromeGeometry(windowChrome, mainWindow.isFullScreen()));
+	const surfaceGeometry = () =>
+		surfaceChromeGeometry(windowChromeGeometry(windowChrome, mainWindow.isFullScreen()));
+	let handleTitleBarDoubleClick: () => Promise<void> = async () => {};
+	let windowFocused = true;
+	const localHost = await fetch(`${origin}/access/whoami`)
+		.then((response) => response.json() as Promise<AccessWhoami>)
+		.catch(() => null);
+	const hosts = new HostManager({
+		dir: join(userData, "hosts"),
+		release: { version, protocolVersion: PROTOCOL_VERSION },
+		local: {
+			hostId: localHost?.hostId ?? "",
+			name: localHost?.hostName ?? hostname(),
+			surfaceUrl: localSurfaceUrl,
+			surfaceOrigin: origin,
+		},
+		homeDir: homedir(),
+		deviceName: `ThinkRail on ${hostname()}`,
+		routeFor: (hostId) => routes.read(profileOf(hostId), WINDOW_ID),
+		updateClient: () => void updateController.checkForUpdates().catch(() => {}),
+		onError: (scope, error) => desktopError(scope, "a saved host could not be opened", error),
+	});
+	if (!neutral) await hosts.start();
+
+	const isActive = (hostId: string) => hosts.activeHostId === hostId;
+	const refuse = (): never => {
+		throw new Error("this host's surface may not use that native bridge");
 	};
 	const applyPageZoom = (zoom: number, source: PageZoomSource) => {
-		mainWindow.setPageZoom(zoom);
-		commitPageZoom(zoom, source);
+		pageZoom.write(zoom);
+		for (const surface of surfaces.all()) {
+			surface.view.setPageZoom(zoom);
+			surface.rpc.send.pageZoomChanged({ zoom, source });
+		}
 	};
+	let gestureView: SurfaceView | undefined;
 	const handlePageZoomGesture = createPageZoomGestureHandler({
-		getPageZoom: () => mainWindow.getPageZoom(),
-		setPageZoom: (zoom) => mainWindow.setPageZoom(zoom),
-		settle: (zoom) => commitPageZoom(zoom, "gesture"),
+		getPageZoom: () => gestureView?.getPageZoom() ?? pageZoom.read(),
+		setPageZoom: (zoom) => gestureView?.setPageZoom(zoom),
+		settle: (zoom) => applyPageZoom(zoom, "gesture"),
 	});
-	let handleTitleBarDoubleClick: () => Promise<void> = async () => {};
-	const rpc = BrowserView.defineRPC<DesktopRpc>({
-		maxRequestTime: 5000,
+	function createSurfaceRpc(hostId: string, view: SurfaceView) {
+		const local = hostId === LOCAL_HOST_ID;
+		const profile = profileOf(hostId);
+		const activeOnly = <T>(run: () => T): T => (isActive(hostId) ? run() : refuse());
+		const localOnly = <T>(run: () => T): T => (local ? run() : refuse());
+		return BrowserView.defineRPC<DesktopRpc>({
+			maxRequestTime: 5000,
+			handlers: {
+				requests: {
+					getUpdateState: () => localOnly(() => updateController.getState()),
+					getWindowState: (): NativeWindowState => readNativeWindowState(mainWindow),
+					minimizeWindow: () =>
+						activeOnly(() => {
+							recordWindowControlsProbe({ request: "minimize" });
+							mainWindow.minimize();
+							return undefined;
+						}),
+					toggleMaximizeWindow: () =>
+						activeOnly(() => {
+							recordWindowControlsProbe({ request: "toggleMaximize" });
+							if (mainWindow.isMaximized()) mainWindow.unmaximize();
+							else mainWindow.maximize();
+							return undefined;
+						}),
+					closeWindow: () =>
+						activeOnly(() => {
+							recordWindowControlsProbe({ request: "close" });
+							mainWindow.requestClose();
+							return undefined;
+						}),
+					quitApp: () =>
+						activeOnly(() => {
+							void quitCoordinator.quit();
+							return undefined;
+						}),
+					checkForUpdates: () =>
+						localOnly(async () => {
+							await updateController.checkForUpdates();
+							return undefined;
+						}),
+					downloadUpdate: () =>
+						localOnly(async () => {
+							await updateController.downloadUpdate();
+							return undefined;
+						}),
+					restartToUpdate: () =>
+						localOnly(async () => {
+							await updateController.restartToUpdate();
+							return undefined;
+						}),
+					dismissInstallResult: () =>
+						localOnly(async () => {
+							await updateController.dismissInstallResult();
+							return undefined;
+						}),
+					showNotification: (input): undefined => {
+						Utils.showNotification({
+							title: input.title,
+							body: input.body,
+							...(input.subtitle === undefined ? {} : { subtitle: input.subtitle }),
+							...(input.silent === undefined ? {} : { silent: input.silent }),
+						});
+					},
+					readClipboard: () =>
+						activeOnly(() =>
+							readNativeClipboard({
+								availableFormats: () => Utils.clipboardAvailableFormats(),
+								readImage: () => Utils.clipboardReadImage(),
+								readText: () => Utils.clipboardReadText(),
+							}),
+						),
+				},
+				messages: {
+					titleBarDoubleClick: () => {
+						if (!isActive(hostId)) return;
+						if (titleBarProbePath) {
+							titleBarProbe.received += 1;
+							writeReady(titleBarProbePath, titleBarProbe);
+						}
+						void handleTitleBarDoubleClick();
+					},
+					pageZoomRequested: ({ action, source }) => {
+						if (isActive(hostId)) applyPageZoom(nextPageZoom(view.getPageZoom(), action), source);
+					},
+					pageZoomGestureRequested: (gesture) => {
+						if (!isActive(hostId)) return;
+						gestureView = view;
+						handlePageZoomGesture(gesture);
+					},
+					menuLabelsChanged: ({ labels }) => {
+						if (!local) return;
+						const menuLabels = readMenuLabels(labels);
+						dialogLabels = readDialogLabels(labels);
+						if (!neutral) writeNativeLabels(nativeLabelsPath(), { ...menuLabels, ...dialogLabels });
+						if (applicationMenuInstalled) {
+							installDesktopApplicationMenu(ApplicationMenu, process.platform, menuLabels);
+						}
+					},
+					routeChanged: ({ hash }) => {
+						if (!neutral) routes.write(profile, WINDOW_ID, hash);
+					},
+					preferenceWrite: (payload) => {
+						if (neutral) return;
+						const preference = readDesktopPreferenceWrite(payload);
+						if (
+							preference &&
+							!preferences.write(profile, WINDOW_ID, preference.key, preference.value)
+						) {
+							console.error("[desktop] could not save a local preference");
+						}
+					},
+					preferenceRemove: (payload) => {
+						if (neutral) return;
+						const preference = readDesktopPreferenceRemove(payload);
+						if (preference && !preferences.remove(profile, WINDOW_ID, preference.key)) {
+							console.error("[desktop] could not remove a local preference");
+						}
+					},
+				},
+			},
+		});
+	}
+	type SurfaceRpc = ReturnType<typeof createSurfaceRpc>;
+
+	let localView: SurfaceView | undefined;
+	const surfaces = createSurfaces<SurfaceRpc>({
+		events: Electrobun.events,
+		shellViewId: () => mainWindow.webview.id,
+		hostFor: (surfaceOrigin) => {
+			const hostId = hosts.hostForOrigin(surfaceOrigin);
+			return hostId === undefined ? null : { hostId, local: hostId === LOCAL_HOST_ID };
+		},
+		createRpc: (binding, view) => createSurfaceRpc(binding.hostId, view),
+		activeHostId: () => hosts.activeHostId,
+		openExternal: (url) => {
+			if (!navigationProbePath) {
+				Utils.openExternal(url);
+				return;
+			}
+			navigationProbe.opened.push(url);
+			writeReady(navigationProbePath, navigationProbe);
+		},
+		onReady: (surface) => {
+			const zoom = pageZoom.read();
+			surface.view.setPageZoom(zoom);
+			surface.rpc.send.pageZoomChanged({ zoom, source: "restore" });
+			surface.rpc.send.windowChromeChanged(surfaceGeometry());
+			surface.rpc.send.windowFocusChanged({ focused: windowFocused });
+			if (windowChrome.windowControls) {
+				surface.rpc.send.windowStateChanged(readNativeWindowState(mainWindow));
+			}
+			if (surface.local) onLocalSurfaceReady(surface.view);
+		},
+	});
+	const activeSurface = () => surfaces.active();
+
+	const surfacePreloadSource = neutral
+		? null
+		: await Bun.file(join(PATHS.VIEWS_FOLDER, "preload", "index.js")).text();
+	const surfacePreload = (hostId: string): string | null => {
+		if (surfacePreloadSource === null) return null;
+		return injectSurfaceSeed(
+			injectInitialWindowChrome(
+				injectInitialDesktopPreferences(
+					surfacePreloadSource,
+					preferences.read(profileOf(hostId), WINDOW_ID),
+				),
+				{
+					...windowChromePreloadSeed(windowChrome),
+					...surfaceChromeGeometry(windowChrome.geometry),
+				},
+			),
+			{ shellOrigin: SHELL_ORIGIN, updates: hostId === LOCAL_HOST_ID },
+		);
+	};
+	const text = (value: unknown): value is string => typeof value === "string";
+	const shellRpc = BrowserView.defineRPC<ShellRpc>({
+		maxRequestTime: 15 * 60_000,
 		handlers: {
 			requests: {
-				getUpdateState: () => updateController.getState(),
-				getWindowState: (): NativeWindowState => readNativeWindowState(mainWindow),
-				minimizeWindow: (): undefined => {
-					recordWindowControlsProbe({ request: "minimize" });
-					mainWindow.minimize();
+				shellState: () => hosts.state(),
+				selectHost: ({ hostId }): undefined => {
+					if (text(hostId)) hosts.select(hostId);
 				},
-				toggleMaximizeWindow: (): undefined => {
-					recordWindowControlsProbe({ request: "toggleMaximize" });
-					if (mainWindow.isMaximized()) mainWindow.unmaximize();
-					else mainWindow.maximize();
+				addHostByLink: (input) =>
+					text(input.link) && text(input.deviceName)
+						? hosts.addByLink({
+								link: input.link,
+								deviceName: input.deviceName,
+								...(text(input.personName) ? { personName: input.personName } : {}),
+							})
+						: Promise.resolve({ ok: false, error: "invalid-link" }),
+				sshHosts: () => hosts.sshHosts(),
+				addHostBySsh: ({ alias }) =>
+					text(alias) ? hosts.addBySsh(alias) : Promise.resolve({ ok: false, error: "ssh-failed" }),
+				cancelAddHost: (): undefined => {
+					hosts.cancelAdd();
 				},
-				closeWindow: (): undefined => {
-					recordWindowControlsProbe({ request: "close" });
-					mainWindow.requestClose();
+				updateHost: ({ hostId }): undefined => {
+					if (text(hostId)) void hosts.update(hostId);
 				},
-				quitApp: (): undefined => {
-					void quitCoordinator.quit();
+				removeHost: ({ hostId }): undefined => {
+					if (text(hostId)) hosts.remove(hostId);
 				},
-				checkForUpdates: async () => {
-					await updateController.checkForUpdates();
-					return undefined;
-				},
-				downloadUpdate: async () => {
-					await updateController.downloadUpdate();
-					return undefined;
-				},
-				restartToUpdate: async () => {
-					await updateController.restartToUpdate();
-					return undefined;
-				},
-				dismissInstallResult: async () => {
-					await updateController.dismissInstallResult();
-					return undefined;
-				},
-				showNotification: (input): undefined => {
-					Utils.showNotification({
-						title: input.title,
-						body: input.body,
-						...(input.subtitle === undefined ? {} : { subtitle: input.subtitle }),
-						...(input.silent === undefined ? {} : { silent: input.silent }),
-					});
-				},
-				readClipboard: () =>
-					readNativeClipboard({
-						availableFormats: () => Utils.clipboardAvailableFormats(),
-						readImage: () => Utils.clipboardReadImage(),
-						readText: () => Utils.clipboardReadText(),
-					}),
+				surfacePreload: ({ hostId }) => (text(hostId) ? surfacePreload(hostId) : null),
 			},
 			messages: {
 				titleBarDoubleClick: () => {
@@ -436,61 +640,34 @@ async function start(): Promise<void> {
 					}
 					void handleTitleBarDoubleClick();
 				},
-				pageZoomRequested: ({ action, source }) => {
-					applyPageZoom(nextPageZoom(mainWindow.getPageZoom(), action), source);
-				},
-				pageZoomGestureRequested: handlePageZoomGesture,
-				menuLabelsChanged: ({ labels }) => {
-					const menuLabels = readMenuLabels(labels);
-					dialogLabels = readDialogLabels(labels);
-					if (!neutral) writeNativeLabels(nativeLabelsPath(), { ...menuLabels, ...dialogLabels });
-					if (applicationMenuInstalled) {
-						installDesktopApplicationMenu(ApplicationMenu, process.platform, menuLabels);
-					}
-				},
-				routeChanged: ({ hash }) => {
-					if (!neutral) routes.write(BACKEND_PROFILE_ID, WINDOW_ID, hash);
-				},
-				preferenceWrite: (payload) => {
-					if (neutral) return;
-					const preference = readDesktopPreferenceWrite(payload);
-					if (
-						preference &&
-						!preferences.write(BACKEND_PROFILE_ID, WINDOW_ID, preference.key, preference.value)
-					) {
-						console.error("[desktop] could not save a local preference");
-					}
-				},
-				preferenceRemove: (payload) => {
-					if (neutral) return;
-					const preference = readDesktopPreferenceRemove(payload);
-					if (preference && !preferences.remove(BACKEND_PROFILE_ID, WINDOW_ID, preference.key)) {
-						console.error("[desktop] could not remove a local preference");
-					}
-				},
 			},
 		},
 	});
-	const windowChrome = desktopWindowChrome(process.platform);
-	const preloadSource = neutral
+	const shellPreloadSource = neutral
 		? null
-		: await Bun.file(join(PATHS.VIEWS_FOLDER, "preload", "index.js")).text();
-	const preload =
-		preloadSource === null
+		: await Bun.file(join(PATHS.VIEWS_FOLDER, "shellPreload", "index.js")).text();
+	const shellPreload =
+		shellPreloadSource === null
 			? null
 			: injectInitialWindowChrome(
-					injectInitialDesktopPreferences(preloadSource, initialPreferences),
-					windowChromePreloadSeed(windowChrome),
+					injectInitialDesktopPreferences(
+						shellPreloadSource,
+						preferences.read(BACKEND_PROFILE_ID, WINDOW_ID),
+					),
+					{
+						...windowChromePreloadSeed(windowChrome),
+						...shellChromeGeometry(windowChrome.geometry),
+						windowControls: false,
+					},
 				);
 	mainWindow = createWindowWithWebviewFocus(
 		(options) => new BrowserWindow(options),
 		{
 			title: "ThinkRail",
-			url: neutral
-				? "about:blank"
-				: `${origin}/?${OWNER_TOKEN_PARAM}=${encodeURIComponent(host.ownerToken)}${initialRoute}`,
-			preload,
-			...(neutral ? {} : { rpc }),
+			url: neutral ? "about:blank" : SHELL_URL,
+			...(neutral ? {} : { viewsRoot: PATHS.VIEWS_FOLDER }),
+			preload: shellPreload,
+			...(neutral ? {} : { rpc: shellRpc }),
 			hidden: process.env.THINKRAIL_DESKTOP_HIDDEN === "1" || neutral,
 			frame: { width: 1440, height: 920 },
 			...(neutral
@@ -506,7 +683,9 @@ async function start(): Promise<void> {
 	);
 	setWindowsWindowIcon(mainWindow);
 	if (!neutral) {
-		mainWindow.webview.setNavigationRules(windowNavigationRules(origin));
+		BrowserView.on("created", (view) => surfaces.bind(view));
+		hosts.subscribe((state) => shellRpc.send.shellStateChanged(state));
+		mainWindow.webview.setNavigationRules(SHELL_NAVIGATION_RULES);
 		handleTitleBarDoubleClick = createTitleBarDoubleClickHandler({
 			enabled: windowChrome.titleBarDoubleClick,
 			window: mainWindow,
@@ -530,100 +709,86 @@ async function start(): Promise<void> {
 				}
 			}
 		}
-		let pageZoomRestored = false;
-		mainWindow.webview.on("dom-ready", () => {
-			applyPageZoom(pageZoom.read(), "restore");
-			pageZoomRestored = true;
-			if (pageZoomProbePath) writeReady(pageZoomProbePath, { zoom: mainWindow.getPageZoom() });
-		});
 		let mainWindowOpen = true;
 		const savePageZoom = () => {
-			if (mainWindowOpen && pageZoomRestored) pageZoom.write(mainWindow.getPageZoom());
+			const surface = activeSurface();
+			if (mainWindowOpen && surface) pageZoom.write(surface.view.getPageZoom());
 		};
 		mainWindow.on("will-close", savePageZoom);
 		mainWindow.on("close", () => {
 			mainWindowOpen = false;
+			hosts.stop();
 		});
 		Electrobun.events.on("before-quit", savePageZoom);
-		installWindowChromeGeometry(
-			mainWindow,
-			() => windowChromeGeometry(windowChrome, mainWindow.isFullScreen()),
-			(geometry) => rpc.send.windowChromeChanged(geometry),
-		);
+		installWindowChromeGeometry(mainWindow, shellGeometry, (geometry) => {
+			shellRpc.send.windowChromeChanged(geometry);
+			const forSurfaces = surfaceGeometry();
+			for (const surface of surfaces.all()) surface.rpc.send.windowChromeChanged(forSurfaces);
+		});
 		if (windowChrome.windowControls) {
 			installWindowChromePublisher(
 				mainWindow,
 				() => readNativeWindowState(mainWindow),
 				(state) => {
 					recordWindowControlsProbe({ state });
-					rpc.send.windowStateChanged(state);
+					for (const surface of surfaces.all()) surface.rpc.send.windowStateChanged(state);
 				},
 				sameNativeWindowState,
 			);
 		}
+		const removeShellNavigation = installExternalNavigation(
+			Electrobun.events,
+			mainWindow.webview.id,
+			SHELL_ORIGIN,
+			(url) => Utils.openExternal(url),
+		);
+		mainWindow.on("close", removeShellNavigation);
 	}
-	const navigationProbePath = neutral
-		? undefined
-		: process.env.THINKRAIL_DESKTOP_NAVIGATION_PROBE_FILE;
-	const navigationProbeOrigin = navigationProbePath
-		? process.env.THINKRAIL_DESKTOP_NAVIGATION_PROBE_ORIGIN
-		: undefined;
-	const navigationProbe = {
-		opened: [] as string[],
-		verdicts: [] as string[],
-		commits: [] as string[],
-	};
-	const removeNavigationListeners = installExternalNavigation(
-		Electrobun.events,
-		mainWindow.webview.id,
-		origin,
-		(url) => {
-			if (!navigationProbePath) {
-				Utils.openExternal(url);
-				return;
-			}
-			navigationProbe.opened.push(url);
-			writeReady(navigationProbePath, navigationProbe);
-		},
-	);
-	mainWindow.on("close", removeNavigationListeners);
-	if (navigationProbePath) {
+	const recordNavigation = (viewId: number) => {
+		if (!navigationProbePath) return;
 		const record = (into: string[]) => (event: { data: { detail: unknown } }) => {
 			into.push(String(event.data.detail).slice(0, 2_048));
 			writeReady(navigationProbePath, navigationProbe);
 		};
 		const probes = [
-			[`will-navigate-${mainWindow.webview.id}`, record(navigationProbe.verdicts)],
-			[`did-commit-navigation-${mainWindow.webview.id}`, record(navigationProbe.commits)],
+			[`will-navigate-${viewId}`, record(navigationProbe.verdicts)],
+			[`did-commit-navigation-${viewId}`, record(navigationProbe.commits)],
 		] as const;
 		for (const [name, listener] of probes) Electrobun.events.on(name, listener);
 		mainWindow.on("close", () => {
 			for (const [name, listener] of probes) Electrobun.events.off(name, listener);
 		});
-	}
+	};
 	const releaseStartupSplash = startupSplash
 		? handOffStartupSplash(startupSplash, mainWindow)
 		: undefined;
-	mainWindow.on("focus", () => rpc.send.windowFocusChanged({ focused: true }));
-	mainWindow.on("blur", () => rpc.send.windowFocusChanged({ focused: false }));
-	updateController.subscribe((state) => rpc.send.updateStateChanged(state));
+	const sendFocus = (focused: boolean) => {
+		windowFocused = focused;
+		for (const surface of surfaces.all()) surface.rpc.send.windowFocusChanged({ focused });
+	};
+	mainWindow.on("focus", () => sendFocus(true));
+	mainWindow.on("blur", () => sendFocus(false));
+	updateController.subscribe((state) =>
+		surfaces.get(LOCAL_HOST_ID)?.rpc.send.updateStateChanged(state),
+	);
 	menuTarget = {
-		hintVisible: () => !mainWindow.isMinimized(),
-		showHint: (hint) => rpc.send.quitHintChanged({ hint }),
-		command: (command) => rpc.send.nativeCommand({ command }),
+		hintVisible: () => !mainWindow.isMinimized() && activeSurface() !== undefined,
+		showHint: (hint) => activeSurface()?.rpc.send.quitHintChanged({ hint }),
+		command: (command) => activeSurface()?.rpc.send.nativeCommand({ command }),
 	};
 
 	const revealDeepLink = (request: NativeOpenFileRequest) => {
 		if (mainWindow.isMinimized()) mainWindow.unminimize();
 		mainWindow.show();
 		mainWindow.activate();
-		rpc.send.openFile(request);
+		hosts.select(LOCAL_HOST_ID);
+		surfaces.get(LOCAL_HOST_ID)?.rpc.send.openFile(request);
 	};
 	let ready = false;
 	const startAttributionClaim = attributionClaimOnFirstReadiness(() =>
 		host.server.startAttributionClaim(),
 	);
-	mainWindow.webview.on("dom-ready", () => {
+	const becomeReady = () => {
 		if (ready) return;
 		ready = true;
 		releaseStartupSplash?.();
@@ -644,7 +809,14 @@ async function start(): Promise<void> {
 			});
 		}
 		setTimeout(stampWindowsTaskbarShortcuts, 0);
-	});
+	};
+	function onLocalSurfaceReady(view: SurfaceView) {
+		if (!localView) recordNavigation(view.id);
+		localView = view;
+		if (pageZoomProbePath) writeReady(pageZoomProbePath, { zoom: view.getPageZoom() });
+		becomeReady();
+	}
+	if (neutral) mainWindow.webview.on("dom-ready", becomeReady);
 
 	const controlPath = process.env.THINKRAIL_DESKTOP_CONTROL_FILE;
 	if (controlPath) {
@@ -655,15 +827,15 @@ async function start(): Promise<void> {
 			if (!existsSync(controlPath)) return;
 			if (navigationProbePath || titleBarProbePath || windowControlsProbePath) {
 				const command = readFileSync(controlPath, "utf8");
+				const target = localView;
+				if (!target && command !== "stop") return;
 				const navigationProbeScript =
 					navigationProbeOrigin && Object.hasOwn(NAVIGATION_PROBE_SCRIPTS, command)
 						? NAVIGATION_PROBE_SCRIPTS[command]
 						: undefined;
 				if (navigationProbeScript && !navigationProbeCommands.has(command)) {
 					navigationProbeCommands.add(command);
-					mainWindow.webview.executeJavascript(
-						navigationProbeScript(`${navigationProbeOrigin}/${command}`),
-					);
+					target?.executeJavascript(navigationProbeScript(`${navigationProbeOrigin}/${command}`));
 				}
 				const titleBarTargets =
 					titleBarProbePath && Object.hasOwn(TITLE_BAR_PROBE_TARGETS, command)
@@ -671,7 +843,7 @@ async function start(): Promise<void> {
 						: undefined;
 				if (titleBarTargets && !titleBarProbeCommands.has(command)) {
 					titleBarProbeCommands.add(command);
-					mainWindow.webview.executeJavascript(titleBarProbeScript(titleBarTargets));
+					target?.executeJavascript(titleBarProbeScript(titleBarTargets));
 				}
 				const windowControlsTarget =
 					windowControlsProbePath && Object.hasOwn(WINDOW_CONTROLS_PROBE_TARGETS, command)
@@ -679,7 +851,7 @@ async function start(): Promise<void> {
 						: undefined;
 				if (windowControlsTarget && !windowControlsProbeCommands.has(command)) {
 					windowControlsProbeCommands.add(command);
-					mainWindow.webview.executeJavascript(windowControlsProbeScript(windowControlsTarget));
+					target?.executeJavascript(windowControlsProbeScript(windowControlsTarget));
 				}
 				if (command !== "stop") return;
 			}
