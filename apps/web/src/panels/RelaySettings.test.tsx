@@ -1,0 +1,45 @@
+import { expect, test } from "bun:test";
+import type { AccessRelayLink } from "@thinkrail/contracts";
+import { renderToStaticMarkup } from "react-dom/server";
+import { RelayPanel } from "./RelaySettings";
+
+const URL = "wss://203.0.113.5#11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo";
+
+const panel = (relay: AccessRelayLink | undefined) =>
+	renderToStaticMarkup(<RelayPanel relay={relay} onLink={() => {}} onUnlink={() => {}} />);
+
+const rowIds = (markup: string) =>
+	[...markup.matchAll(/data-setting-row="([^"]+)"/g)].map((match) => match[1]);
+
+const disabled = (markup: string, testId: string) =>
+	new RegExp(`<[^>]*data-testid="${testId}"[^>]*>`).exec(markup)?.[0].includes('disabled=""');
+
+test("without a relay the panel offers the URL and token form; Connect waits for a URL, Disconnect for a link", () => {
+	const markup = panel(undefined);
+	expect(markup).toContain('data-testid="access-relay-group"');
+	expect(markup).toContain("Make reachable through my relay");
+	expect(rowIds(markup)).toEqual(["relay-link", "relay-unlink"]);
+	expect(disabled(markup, "access-relay-connect")).toBe(true);
+	expect(disabled(markup, "access-relay-unlink")).toBe(true);
+});
+
+test("a connected relay shows where browsers and installed apps reach the host, and Disconnect", () => {
+	const markup = panel({
+		url: URL,
+		status: "connected",
+		browserUrl: "https://203.0.113.5:8443",
+		clientUrl: "wss://203.0.113.5/c/abcdefghijklmnop",
+	});
+	expect(markup).toContain("Reachable through the relay at https://203.0.113.5:8443");
+	expect(markup).toContain("Installed apps connect at wss://203.0.113.5/c/abcdefghijklmnop");
+	expect(markup).toContain('data-status="connected"');
+	expect(rowIds(markup)).toEqual(["relay-status", "relay-link", "relay-unlink"]);
+	expect(disabled(markup, "access-relay-unlink")).toBe(false);
+});
+
+test("a refused link says why and keeps its URL in the form for a fresh token", () => {
+	const markup = panel({ url: URL, status: "refused" });
+	expect(markup).toContain("The relay refused this host");
+	expect(rowIds(markup)).toEqual(["relay-status", "relay-link", "relay-unlink"]);
+	expect(markup).toContain(`value="${URL}"`);
+});
