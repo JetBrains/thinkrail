@@ -424,10 +424,15 @@ treatment.
   binary viewer's `ResourceHost.FileActions` (`FileHostActions`) offers the same reveal, under the same rule,
   as a button after **Open externally** (`fs.openExternally`, from `FS_OPEN_EXTERNALLY_PROTOCOL_VERSION`,
   v140; hidden from older hosts, disabled while the host is unreachable, failing with a toast).
-  "Open in browser" opens the host's `/view/` URL (`resourceViewUrl`, carrying the welcome's view token as
+  "Open in browser" opens the host's `/view/` URL (`resourceViewUrl`, carrying a view token as
   `/view/~<token>/…`, since the opened page sends no cookie) with `window.open(…,
   "noopener,noreferrer")`: a new tab on the web, the system browser on the desktop
-  ([[submodule-server-host]] serves it sandboxed, [[module-desktop]] routes it to the OS). A compacted folder copies its deepest path, matching its label, and copying
+  ([[submodule-server-host]] serves it sandboxed, [[module-desktop]] routes it to the OS). The token reads
+  only the page's folder for 15 minutes (`access.viewToken`, from v147): while a control offering it is
+  mounted, `useViewToken` holds one for that folder in `store.viewTokens` and asks again a minute before
+  it expires, so a click opens at once — `window.open` after a wire round trip would lose the user
+  gesture Safari needs; a click with none held asks first, and opens the plain `/view/` URL if that
+  fails. A compacted folder copies its deepest path, matching its label, and copying
   neither opens nor selects the row. The row stays highlighted while its menu is open. From a host at
   `FS_MUTATIONS_PROTOCOL_VERSION` (v118) the menu adds the tree's two mutations, both host-owned and
   watcher-refreshed, never patched into the rows (`fileTreeActions`): **Copy** puts the row's entry — file,

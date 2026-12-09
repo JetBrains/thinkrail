@@ -96,8 +96,9 @@ roster's catalog reads ([[submodule-web-panels]]).
   **`installWelcomeSnapshot(protocolVersion, projects, recentProjects,
   config?, hostPlatform?, hostUpdate?, hostAppVersion?, speech?, access?)`** installs protocol + both sorted project views + optional config,
   host platform, optional host-update lifecycle snapshot, the voice-input **`speech`** status (`null` from a
-  pre-v107 host), the connection's **`accessPrincipal`** and **`accessViewToken`** (`null` from a pre-v147 host) with
-  **`accessState`** reset to `null` — People & devices belongs to the principal and host of one connection,
+  pre-v107 host), the connection's **`accessPrincipal`** (`null` from a pre-v147 host) with
+  **`accessState`** reset to `null` and **`viewTokens`** (the `access.viewToken` answers the panels hold
+  by workspace and folder, `installViewToken`) to `{}` — People & devices belongs to the principal and host of one connection,
   so a new welcome never shows the previous one's — + navigation repair and then advances that readiness
   edge in one Zustand write; route validation and capability reads never observe a partial welcome.
   `installSpeechStatus` replaces `speech` whole on each `speech.changed` push. **`selectHostAdmin`** is

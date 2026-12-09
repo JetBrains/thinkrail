@@ -2,11 +2,10 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LOCAL_OWNER } from "../access";
 import { configurePiRuntime, configurePiRuntimeFactory } from "../agent";
 import { resetAnalyticsForTests } from "../analytics";
 import { resetJbcentralStateForTests } from "../auth";
-import { peopleState } from "../people";
+import { mintViewToken, peopleState, principalFor } from "../people";
 import { resetConfigCache } from "../settings";
 import {
 	BLOB_SIZE_LIMIT,
@@ -257,15 +256,22 @@ test("the host passes /files its maxBytes from the request URL", async () => {
 		expect(view.headers.get("Content-Security-Policy")).toBe(
 			viewPolicy(`http://127.0.0.1:${server.port}/view/w1/`),
 		);
-		const token = peopleState().viewTokens.tokenFor(LOCAL_OWNER);
+		const owner = principalFor(peopleState(), { ownerTokens: [server.ownerToken] });
+		const { token } = mintViewToken(peopleState(), owner, "w1", "page.html");
 		const tokenView = await fetch(`http://127.0.0.1:${server.port}/view/~${token}/w1/page.html`);
 		expect(tokenView.status).toBe(200);
 		expect(tokenView.headers.get("Content-Security-Policy")).toBe(
 			viewPolicy(`http://127.0.0.1:${server.port}/view/~${token}/w1/`),
 		);
-		expect((await fetch(`http://127.0.0.1:${server.port}/view/~nope/w1/page.html`)).status).toBe(
-			403,
-		);
+		const docs = mintViewToken(peopleState(), owner, "w1", "docs/index.html").token;
+		const viewBase = `http://127.0.0.1:${server.port}/view/~`;
+		const viewed = (path: string) =>
+			fetch(`${viewBase}${path}`).then((response) => response.status);
+		expect(await viewed(`${docs}/w1/docs/shot.png`)).toBe(200);
+		expect(await viewed(`${docs}/w1/page.html`)).toBe(403);
+		expect(await viewed(`${docs}/w1/docs%2F..%2Fpage.html`)).toBe(403);
+		expect(await viewed(`${docs}/w2/docs/shot.png`)).toBe(403);
+		expect(await viewed("nope/w1/page.html")).toBe(403);
 	} finally {
 		await server?.shutdown();
 		resetAnalyticsForTests();

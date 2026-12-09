@@ -1,6 +1,7 @@
 import type {
 	AccessPrincipalSummary,
 	AccessState,
+	AccessViewToken,
 	AppConfig,
 	AppSurvey,
 	ChatContinuation,
@@ -1162,8 +1163,9 @@ interface AppState {
 	hostUpdate: HostUpdateNotice | null;
 	/** Who this connection acts as, from its welcome; `null` from a host older than v147. */
 	accessPrincipal: AccessPrincipalSummary | null;
-	/** The token browser view URLs carry for this principal (`/view/~<token>/…`); `null` without one. */
-	accessViewToken: string | null;
+	/** View tokens (`/view/~<token>/…`) this client holds, by workspace and folder; reset by every welcome. */
+	viewTokens: Record<string, AccessViewToken>;
+	installViewToken: (key: string, token: AccessViewToken) => void;
 	/** People & devices, for a principal with host `admin`; reset by every welcome. */
 	accessState: AccessState | null;
 	installAccessState: (state: AccessState | null) => void;
@@ -2684,7 +2686,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 	hostAppVersion: null,
 	hostUpdate: null,
 	accessPrincipal: null,
-	accessViewToken: null,
+	viewTokens: {},
+	installViewToken: (key, token) =>
+		set((state) => ({ viewTokens: { ...state.viewTokens, [key]: token } })),
 	accessState: null,
 	installAccessState: (accessState) => set({ accessState }),
 	projects: [],
@@ -3047,7 +3051,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 				hostAppVersion: hostAppVersion ?? null,
 				speech: speech ?? null,
 				accessPrincipal: access?.principal ?? null,
-				accessViewToken: access?.viewToken ?? null,
+				viewTokens: {},
 				accessState: null,
 				...(config ? configPatch(config) : {}),
 				...reconcileProjectNavigation(state, openProjects),

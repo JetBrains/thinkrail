@@ -86,8 +86,18 @@ export interface AccessInviteCreated {
 /** `server.welcome.access`, from `ACCESS_PROTOCOL_VERSION`. */
 export interface ServerWelcomeAccess {
 	principal: AccessPrincipalSummary;
-	/** Names this principal in `/view/~<token>/<workspace>/<path>` URLs, which carry no cookie. */
-	viewToken?: string;
+}
+
+/** `access.viewToken`: reads one workspace folder for a cookie-less `/view/~<token>/…` page, briefly. */
+export interface AccessViewTokenParams {
+	workspaceId: string;
+	/** The page the client opens; the token reads its folder and everything below it. */
+	path: string;
+}
+
+export interface AccessViewToken {
+	token: string;
+	expiresAt: number;
 }
 
 /** The segment that starts a browser view URL's token: `/view/~<token>/<workspace>/<path>`. */

@@ -3,6 +3,8 @@ import type {
 	AccessInviteParams,
 	AccessRole,
 	AccessState,
+	AccessViewToken,
+	AccessViewTokenParams,
 	ServerWelcomeAccess,
 } from "./access";
 import type { ChatAttachmentResult } from "./attachments";
@@ -702,6 +704,7 @@ export const WS_METHODS = {
 	accessRevokeDevice: "access.revokeDevice",
 	accessRemovePerson: "access.removePerson",
 	accessRotateOwnerToken: "access.rotateOwnerToken",
+	accessViewToken: "access.viewToken",
 } as const;
 
 export const WS_CHANNELS = {
@@ -1774,6 +1777,7 @@ export interface WsMethodMap {
 	"access.removePerson": { params: { personId: string }; result: Ack };
 	/** The new token, so the client that rotated it can sign itself in again with `?owner=`. */
 	"access.rotateOwnerToken": { params: Record<string, never>; result: { token: string } };
+	"access.viewToken": { params: AccessViewTokenParams; result: AccessViewToken };
 }
 
 /** Payload of the `mcp.status` channel: one per-session snapshot per publish. */

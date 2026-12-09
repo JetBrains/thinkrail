@@ -6,6 +6,7 @@ export {
 	join,
 	joinStatus,
 	mintClaimToken,
+	mintViewToken,
 	ownerSignIn,
 	pendingJoinPolled,
 	principalFor,

@@ -23,6 +23,7 @@ import {
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
+import type { Principal } from "../access";
 import {
 	abortSession,
 	acknowledgeCompletion,
@@ -419,6 +420,8 @@ export interface RequestContext {
 	clientKey: string;
 	/** The socket's advertised protocol; absent for in-process callers, who speak the current one. */
 	protocolVersion?: number;
+	/** Who the socket acts as; absent for in-process callers. */
+	principal?: Principal;
 	runHostUpdate?: () => void;
 }
 
@@ -825,6 +828,7 @@ const handlers: WsHandlers = {
 	"access.revokeDevice": accessWire.revokeDevice,
 	"access.removePerson": accessWire.removePerson,
 	"access.rotateOwnerToken": accessWire.rotateOwnerToken,
+	"access.viewToken": accessWire.viewToken,
 	"project.open": (params) => observeSetupAction("project_open", () => openProject(params.path)),
 	"project.inspect": (params) => inspectProjectPath(params.path),
 	"project.init": (params) => observeSetupAction("project_init", () => initProject(params.path)),

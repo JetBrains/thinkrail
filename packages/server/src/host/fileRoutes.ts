@@ -142,6 +142,13 @@ export function viewTokenOf(pathname: string): { token: string; pathname: string
 	};
 }
 
+/** The workspace and decoded file a plain `/view/<workspace>/<path>` pathname names, or null. */
+export function viewTargetOf(pathname: string): { workspaceId: string; path: string } | null {
+	const parsed = head(pathname.slice(WORKSPACE_VIEW_ROUTE.length));
+	const path = parsed === null ? null : decoded(parsed.remainder);
+	return parsed === null || path === null ? null : { workspaceId: parsed.segment, path };
+}
+
 export async function serveWorktreeView(method: string, url: URL): Promise<Response> {
 	if (method !== "GET" && method !== "HEAD") {
 		return new Response("method not allowed", {

@@ -5,7 +5,6 @@ import type {
 	HostUpdateNotice,
 	MethodAccess,
 	ServerWelcome,
-	ServerWelcomeAccess,
 	SessionCreatedPayload,
 	SessionDeletedPayload,
 	SessionStateRecord,
@@ -157,7 +156,6 @@ import {
 	peopleState,
 	resetPeopleState,
 	summaryOf,
-	viewPrincipal,
 } from "../people";
 import { dataDir, loadWorkspaces } from "../persistence";
 import {
@@ -225,7 +223,7 @@ import {
 	type WorkspaceLifecycleEvent,
 } from "../workspaces";
 import { AbandonmentReporter } from "./abandonmentReporter";
-import { ownerRedirect, requestPrincipal } from "./accessAuth";
+import { ownerRedirect, requestPrincipal, viewTokenPrincipal } from "./accessAuth";
 import { refusedRoute, resourceLocator } from "./accessGate";
 import { createAccessRoutes } from "./accessRoutes";
 import { publishAccessChanged, setAccessWireHost } from "./accessWire";
@@ -241,7 +239,6 @@ import {
 	serveBlob,
 	serveWorktreeFile,
 	serveWorktreeView,
-	viewTokenOf,
 } from "./fileRoutes";
 import { serveUserFonts } from "./fontRoutes";
 import { setFsNudgePublisher } from "./fsNudge";
@@ -394,12 +391,6 @@ function failureReply(id: string, err: unknown): string {
 	} satisfies WsResponse);
 }
 
-function accessWelcome(principal: Principal): ServerWelcomeAccess {
-	const state = peopleState();
-	const viewToken = state.viewTokens.tokenFor(principal);
-	return { principal: summaryOf(state, principal), ...(viewToken ? { viewToken } : {}) };
-}
-
 const warnSlowConsumer = (message: string, error: SlowConsumerError): void =>
 	log.warn(message, error);
 
@@ -526,10 +517,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			const cookies = accessCookieNames(srv.port ?? port);
 			const redirect = ownerRedirect(req, url, cookies);
 			if (redirect) return redirect;
-			const view = url.pathname.startsWith(WORKSPACE_VIEW_ROUTE) ? viewTokenOf(url.pathname) : null;
-			const principal = view
-				? viewPrincipal(peopleState(), view.token)
-				: requestPrincipal(req, url, cookies);
+			const principal = viewTokenPrincipal(url) ?? requestPrincipal(req, url, cookies);
 			if (access) {
 				return accessRoutes.serve(req, url, {
 					address: srv.requestIP(req)?.address ?? "unknown",
@@ -678,7 +666,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 					projects: listProjects().filter((project) => chats || !isChatsContainer(project)),
 					recentProjects: listRecentProjects().filter((project) => !isChatsContainer(project)),
 					config: getConfig(),
-					access: accessWelcome(ws.data.principal),
+					access: { principal: summaryOf(peopleState(), ws.data.principal) },
 					...(speech ? { speech: speechStatus() } : {}),
 					...(appVersion ? { appVersion } : {}),
 					...(hostUpdateNotice ? { hostUpdate: hostUpdateNotice } : {}),
@@ -765,6 +753,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 								const result = await handleRequest(method, params, {
 									clientKey: ws.data.clientKey,
 									protocolVersion: ws.data.protocolVersion,
+									principal: ws.data.principal,
 									...(hostUpdate ? { runHostUpdate: requestHostUpdate } : {}),
 								});
 								return JSON.stringify({ id: requestId, ok: true, result });

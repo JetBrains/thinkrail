@@ -68,9 +68,15 @@ outcome, never reported to Error Tracking.
   into a cookie, so a cookie leaked to another service on the same hostname
   ([[submodule-server-host]] § Access, residual risk) stops working when the host restarts or the owner
   rotates the token, instead of granting the owner for as long as the token lives.
-- **View tokens** (`viewTokens.ts`): one random token per owner token or device, in memory, for the
-  `/view/~<token>/…` URLs a cookie-less page loads ([[submodule-server-host]]); `viewPrincipal` answers the
-  owner, the device's person, or `ANONYMOUS` once the device, its person or the owner token is gone.
+- **View tokens** (`viewTokens.ts`): `mintViewToken` (behind `access.viewToken`) mints a random token,
+  in memory, for the `/view/~<token>/…` URLs a cookie-less page loads ([[submodule-server-host]]), bound to
+  its holder (the owner token, or one device and its person), one workspace and the folder of the page
+  it was asked for (`viewFolderOf`: a page path that is relative and stays inside; the root for a
+  root-level page), for 15 minutes, at most 1024 live (the oldest dropped). `viewPrincipal(token,
+  workspaceId, path)` answers the owner or the device's current person principal when the token is live
+  and its folder holds that normalized path in that workspace, else `ANONYMOUS`; revoking the device,
+  removing the person or rotating the owner token drops the holder's tokens. So a page that leaks its
+  own token by navigation lends nothing but its folder, and only until the token expires.
 - **`principalFor(credentials)`**: any matching owner token or a live owner session → `LOCAL_OWNER`; else
   a live session whose device still exists → the person principal (and `touch`); else `ANONYMOUS`.
 - **Authentication generations.** The store keeps an in-memory counter per person, moved on by

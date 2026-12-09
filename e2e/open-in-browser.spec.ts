@@ -78,6 +78,9 @@ test("Open in browser opens a page with its own sheet and scripts, sandboxed awa
 		await expect(browserTab.locator("#styled")).toHaveCSS("color", "rgb(255, 0, 0)");
 		await expect(browserTab.locator("body")).toHaveAttribute("data-ran", "yes");
 		await expect(browserTab.locator("body")).toHaveAttribute("data-fetch", "blocked");
+		const [, , token, workspace] = new URL(browserTab.url()).pathname.split("/");
+		const outside = await app.request.get(`${host}/view/${token}/${workspace}/README.md`);
+		expect(outside.status()).toBe(403);
 		await browserTab.close();
 	} finally {
 		rmSync(join(E2E_FIXTURE_REPO, ".thinkrail"), { recursive: true, force: true });

@@ -2,9 +2,11 @@ import {
 	type accessCookieNames,
 	OWNER_TOKEN_PARAM,
 	SPEECH_SOCKET_ROUTE,
+	WORKSPACE_VIEW_ROUTE,
 } from "@thinkrail/contracts";
-import type { Principal } from "../access";
-import { ownerSignIn, peopleState, principalFor } from "../people";
+import { ANONYMOUS, type Principal } from "../access";
+import { ownerSignIn, peopleState, principalFor, viewPrincipal } from "../people";
+import { viewTargetOf, viewTokenOf } from "./fileRoutes";
 
 /** Browsers cap a cookie's lifetime at 400 days; the owner session itself ends with the host process. */
 const OWNER_COOKIE_MAX_AGE_S = 400 * 24 * 60 * 60;
@@ -50,6 +52,17 @@ export function requestPrincipal(req: Request, url: URL, cookies: AccessCookieNa
 		ownerSession: cookieValue(req, cookies.owner),
 		session: cookieValue(req, cookies.session),
 	});
+}
+
+/** Who a `/view/~<token>/…` request reads as (its token, never its cookies), or null for any other URL. */
+export function viewTokenPrincipal(url: URL): Principal | null {
+	if (!url.pathname.startsWith(WORKSPACE_VIEW_ROUTE)) return null;
+	const view = viewTokenOf(url.pathname);
+	if (!view) return null;
+	const target = viewTargetOf(view.pathname);
+	return target
+		? viewPrincipal(peopleState(), view.token, target.workspaceId, target.path)
+		: ANONYMOUS;
 }
 
 /** Redirects a `?owner=<token>` page load to the same URL without it, setting an owner-session cookie. */

@@ -6,6 +6,7 @@ import {
 	type AccessJoinResult,
 	type AccessJoinStatusResult,
 	type AccessPrincipalSummary,
+	type AccessViewToken,
 	type AccessWhoami,
 	base64UrlToBytes,
 	claimTranscript,
@@ -24,7 +25,7 @@ import { OwnerToken } from "./ownerToken";
 import { OwnerSessions, Sessions } from "./sessions";
 import { type DeviceOf, PeopleStore, type StoredPerson } from "./store";
 import { ClaimTokens, type Invite, Invites, type LinkToken, verifyTokenMac } from "./tokens";
-import { ViewTokens } from "./viewTokens";
+import { type ViewHolder, ViewTokens, viewFolderOf } from "./viewTokens";
 
 const ED25519_SIGNATURE_BYTES = 64;
 
@@ -62,7 +63,7 @@ export function createPeopleState(dir: string, options: PeopleStateOptions = {})
 		joins: new Joins(now),
 		sessions: new Sessions(now),
 		ownerSessions: new OwnerSessions(),
-		viewTokens: new ViewTokens(),
+		viewTokens: new ViewTokens(now),
 		hostName: options.hostName ?? hostname(),
 		now,
 	};
@@ -128,9 +129,35 @@ export function principalFor(state: PeopleState, credentials: AccessCredentials)
 	return personPrincipal(state, found.person, found.device.id);
 }
 
-/** Who a `/view/~<token>/…` URL reads as: the token's owner or device, or nobody once it is gone. */
-export function viewPrincipal(state: PeopleState, token: string): Principal {
-	const holder = state.viewTokens.holderOf(token);
+/** `access.viewToken`: lends the principal's read access to the folder of `path`, for a short while. */
+export function mintViewToken(
+	state: PeopleState,
+	principal: Principal,
+	workspaceId: string,
+	path: string,
+): AccessViewToken {
+	const holder: ViewHolder | null =
+		principal.kind === "owner"
+			? { owner: true }
+			: principal.personId !== undefined && principal.deviceId !== undefined
+				? { personId: principal.personId, deviceId: principal.deviceId }
+				: null;
+	if (holder === null) throw new Error("Only a signed-in principal can open a browser view.");
+	const folder = typeof path === "string" ? viewFolderOf(path) : null;
+	if (typeof workspaceId !== "string" || workspaceId === "" || folder === null) {
+		throw new Error("Invalid browser view path.");
+	}
+	return state.viewTokens.mint(holder, workspaceId, folder);
+}
+
+/** Who a `/view/~<token>/<workspace>/<path>` request reads as: its token's holder, if it covers that file. */
+export function viewPrincipal(
+	state: PeopleState,
+	token: string,
+	workspaceId: string,
+	path: string,
+): Principal {
+	const holder = state.viewTokens.holderFor(token, workspaceId, path);
 	if (!holder) return ANONYMOUS;
 	if ("owner" in holder) return ownerPrincipal(state);
 	const found = state.store.findDevice(holder.deviceId);

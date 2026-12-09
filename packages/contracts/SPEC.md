@@ -302,8 +302,7 @@ or a path that is not in that method's params fails to compile.
 
 - **Roles** `ACCESS_ROLES` (`viewer`, `prompter`, `full`, `owner`; `isAccessRole`), the principal summary
   `AccessPrincipalSummary { kind: "owner" | "person" | "anonymous", personId?, name?, role }` that
-  `server.welcome.access` (`ServerWelcomeAccess`, with the principal's `viewToken` for
-  `/view/~<token>/…` URLs — `VIEW_TOKEN_PREFIX`) and `GET /access/whoami` carry, and
+  `server.welcome.access` (`ServerWelcomeAccess`) and `GET /access/whoami` carry, and
   `normalizeAccessName` (one line, trimmed, at most `ACCESS_NAME_MAX_LENGTH`), shared by host and UI.
 - **HTTP** under `ACCESS_ROUTE` (`/access/`): `AccessWhoami`, `AccessChallenge`, `AccessSessionRequest`,
   `AccessClaimRequest`, `AccessJoinRequest` → `AccessJoinResult`, `AccessJoinStatusRequest` →
@@ -312,7 +311,11 @@ or a path that is not in that method's params fails to compile.
   the launchers and harness share: `OWNER_TOKEN_PARAM` (`owner`), `accessCookieNames(port)` (the
   owner-session and device-session cookies `tr_owner_<port>` / `tr_session_<port>` of the host listening
   on `port`), `CLAIM_PATH` / `JOIN_PATH` and the fragment key `ACCESS_LINK_TOKEN_KEY`.
-- **Wire methods**, all host `admin` in `METHOD_POLICIES`: `access.state` → `AccessState { hostId,
+- **`access.viewToken`** (`AccessViewTokenParams { workspaceId, path }` → `AccessViewToken { token,
+  expiresAt }`) is `read` on `workspaceId`, not admin: any principal that reads a workspace may lend that
+  read, briefly, to the folder of one page it opens at `/view/~<token>/<workspace>/<path>`
+  (`VIEW_TOKEN_PREFIX`), a URL that carries no cookie.
+- **Wire methods**, the rest all host `admin` in `METHOD_POLICIES`: `access.state` → `AccessState { hostId,
   fingerprint, hostName, people: AccessPerson[], pending: PendingJoin[], invites: AccessInviteSummary[] }`;
   `access.invite` (`AccessInviteParams { role, forPersonId?, requireApproval? (default true), name?,
   ttlMinutes? (default 10, at most 7 days) }`) → `AccessInviteCreated { inviteId, token, expiresAt }`, the
