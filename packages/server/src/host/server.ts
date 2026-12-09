@@ -38,6 +38,7 @@ import {
 } from "@thinkrail/contracts";
 import { errorCodeOf, errorDetailOf } from "@thinkrail/shared/codedError";
 import { WORKSPACE_CONTEXT_DIR } from "@thinkrail/shared/paths";
+import { authorize, LOCAL_OWNER, type Principal } from "../access";
 import {
 	admissionContextFor,
 	bumpPackageSwitchGeneration,
@@ -210,6 +211,7 @@ import {
 	type WorkspaceLifecycleEvent,
 } from "../workspaces";
 import { AbandonmentReporter } from "./abandonmentReporter";
+import { refusedRoute, resourceLocator } from "./accessGate";
 import { createArtifactEventMapper } from "./artifactEvents";
 import { serveChatAttachments } from "./attachments";
 import { seesChats } from "./chats";
@@ -326,6 +328,7 @@ export interface RunningServer {
 interface SocketData {
 	clientKey: string;
 	protocolVersion: number;
+	principal: Principal;
 	/** Present only on a `/speech` socket, which bypasses the JSON request wire entirely. */
 	speech?: SpeechRelay;
 	speechSocket?: true;
@@ -492,11 +495,13 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				warnRefusal(refusal.code);
 				return refusalResponse(refusal);
 			}
+			const refused = refusedRoute(LOCAL_OWNER, url, req.method);
+			if (refused) return refused;
 			if (url.pathname === "/ws") {
 				const clientKey = url.searchParams.get("client") ?? `anon-${randomUUID()}`;
 				const protocolVersion = clientProtocolVersion(url.searchParams.get("protocol"));
 				await refreshRecentProjectFolders(RECENT_FOLDER_CHECK_BUDGET_MS);
-				return srv.upgrade(req, { data: { clientKey, protocolVersion } })
+				return srv.upgrade(req, { data: { clientKey, protocolVersion, principal: LOCAL_OWNER } })
 					? undefined
 					: new Response("ws upgrade failed", { status: 400 });
 			}
@@ -506,7 +511,9 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 					return new Response("speech needs a newer client", { status: 400 });
 				}
 				const clientKey = url.searchParams.get("client") ?? `anon-${randomUUID()}`;
-				return srv.upgrade(req, { data: { clientKey, protocolVersion, speechSocket: true } })
+				return srv.upgrade(req, {
+					data: { clientKey, protocolVersion, principal: LOCAL_OWNER, speechSocket: true },
+				})
 					? undefined
 					: new Response("ws upgrade failed", { status: 400 });
 			}
@@ -680,6 +687,17 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 					.update(JSON.stringify([method, params, sessionId ?? null]))
 					.digest("hex");
 				log.debug(`ws ${methodDiagnostic}`);
+				try {
+					authorize(ws.data.principal, method, params, resourceLocator);
+				} catch (err) {
+					sendOrQuarantine(
+						ws,
+						failureReply(requestId, err),
+						`${methodDiagnostic} reply`,
+						warnSlowConsumer,
+					);
+					return;
+				}
 				try {
 					const response = await requestReplays.run(
 						ws.data.clientKey,
