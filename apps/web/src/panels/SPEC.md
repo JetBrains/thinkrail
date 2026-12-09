@@ -1575,7 +1575,12 @@ a project picker, the prompt hero, and the reused
   text, a warning without steps when the browser has no Notification API, and nothing once granted or on the OS
   channel — the visible, in-app acquisition path that does not depend on an
   out-of-focus event. The notification pipeline, suppression, and away-path permission preface live in
-  [[submodule-web-notifications]].
+  [[submodule-web-notifications]]. From `PUSH_PROTOCOL_VERSION` it adds **Push to this device** (setting
+  `web-push`): a switch over the notifications barrel's `webPushDevice` (`push.vapidKey` /
+  `push.subscribe` / `push.unsubscribe`), enabled only on a paired device (`accessPrincipal.kind ===
+  "person"`) in a browser `browserWebPush` finds push support in, its description saying why otherwise
+  (no HTTPS or Home Screen app, not a device, notifications blocked); while on, **Send a test** sends
+  `push.test` and toasts whether the push service took it.
   **`PrivacySettings`** manages the additional-data preference and
   confirmation together: one **Usage analytics** group with the **Share additional usage data** switch
   (Reset to `DEFAULT_CONFIG`'s off) over the report details as visible text; the event contract belongs to
@@ -1948,8 +1953,17 @@ a project picker, the prompt hero, and the reused
   one line saying plainly what it allows — Prompter and Full name the agent's and the shell's reach), *Ask
   me to approve* (on by default) and an expiry (10 minutes to 7 days); for a device of an existing person
   only approval and expiry. Its answer is the link (`access.inviteLink`) with Copy and a QR code
-  (`qrcode` 1.5.4, the version OLavrik's #1090 used). Every change goes through the wire; the push redraws
-  the section, and a failure is a toast.
+  (`qrcode` 1.5.4, the version OLavrik's #1090 used) — `LinkView`, which Remote control reuses. Every
+  change goes through the wire; the push redraws the section, and a failure is a toast.
+  **`RemoteControlDialog`** ([[remote-access]] Decision 2, mockup `share-a-my-devices`): `RemoteControlButton`,
+  which `shell` puts in a saved chat's header for a host admin, opens it. It mints an invite for the owner
+  person's own devices (`access.invite { role: "owner", forPersonId, requireApproval: true }`) and shows its
+  link — carrying `chatRoute` in the fragment (`inviteLink`'s `route`, [[submodule-web-access]]), so the
+  joining device opens this chat once signed in — with Copy and its QR code; the owner's joins waiting for
+  approval, with their codes, Approve and Deny; the owner person's devices with when each was added and last
+  seen; and, from `PUSH_PROTOCOL_VERSION`, **Open on my devices** (`push.openChat`), which says how many
+  devices took the push or that none has push on. Closing it cancels the invite if nobody used it, so the
+  link stops working with the dialog.
   `ProvidersSettings`/`McpSettings`/`AppearanceSettings`/`LineWidthControl`/`ChatSettings`/`SubagentsSettings`/`TemplatesSettings`/
   `WorkspacesSettings`/`PrivacySettings`/`ModelsSettings`/`FeedbackSettings`/`ExtensionsSettings`/`EnvironmentSettings`/`PeopleSettings`, the onboarding
   `ConnectProviderDialog`/`CreateProjectDialog`/`OnboardingWizard`, and the app-wide **`SurveyInvitationDialog`** /

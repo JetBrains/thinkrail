@@ -3,6 +3,7 @@ import {
 	type AccessSignedIn,
 	type AccessWhoami,
 	CLAIM_PATH,
+	isAppRoute,
 	JOIN_PATH,
 	OWNER_TOKEN_PARAM,
 } from "@thinkrail/contracts";
@@ -18,6 +19,8 @@ export interface AccessLink {
 	readonly name?: string;
 	/** The invite adds a device to an existing person, who keeps their name. */
 	readonly forPerson: boolean;
+	/** The app route to open once signed in (Remote control's chat), always one of the app's own. */
+	readonly route?: string;
 }
 
 /** Where the page goes once it knows who it is. */
@@ -28,6 +31,7 @@ export type AccessBoot =
 
 const LINK_NAME_KEY = "name";
 const LINK_DEVICE_KEY = "device";
+const LINK_ROUTE_KEY = "to";
 
 /** Reads a claim or join link's fragment and removes it from the address, so the token is not kept. */
 export function takeAccessLink(location: Pick<Location, "pathname" | "hash">): AccessLink | null {
@@ -38,11 +42,13 @@ export function takeAccessLink(location: Pick<Location, "pathname" | "hash">): A
 	const token = fragment.get(ACCESS_LINK_TOKEN_KEY);
 	if (!token) return null;
 	const name = fragment.get(LINK_NAME_KEY);
+	const route = fragment.get(LINK_ROUTE_KEY);
 	return {
 		kind,
 		token,
 		...(name ? { name } : {}),
 		forPerson: fragment.get(LINK_DEVICE_KEY) === "1",
+		...(isAppRoute(route) ? { route } : {}),
 	};
 }
 
@@ -50,11 +56,12 @@ export function takeAccessLink(location: Pick<Location, "pathname" | "hash">): A
 export function inviteLink(
 	origin: string,
 	token: string,
-	options: { name?: string; forPerson?: boolean } = {},
+	options: { name?: string; forPerson?: boolean; route?: string } = {},
 ): string {
 	const fragment = new URLSearchParams({ [ACCESS_LINK_TOKEN_KEY]: token });
 	if (options.name) fragment.set(LINK_NAME_KEY, options.name);
 	if (options.forPerson) fragment.set(LINK_DEVICE_KEY, "1");
+	if (isAppRoute(options.route)) fragment.set(LINK_ROUTE_KEY, options.route);
 	return `${origin}${JOIN_PATH}#${fragment.toString()}`;
 }
 
@@ -107,7 +114,7 @@ export async function bootAccess(): Promise<AccessBoot> {
 		return { kind: "app" };
 	}
 	if (who.principal.kind !== "anonymous") {
-		if (link) history.replaceState(history.state, "", "/");
+		if (link) history.replaceState(history.state, "", link.route ?? "/");
 		return { kind: "app" };
 	}
 	return link ? { kind: "link", link, who } : { kind: "locked", who };

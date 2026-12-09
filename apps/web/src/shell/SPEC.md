@@ -312,6 +312,8 @@ A chat tab whose session isn't in the local runtime cache yet renders the same c
 other restoring resource — never a manual "Retry" affordance up front, because `chatReconciliation`'s
 placement/catalog convergence already auto-hydrates it in the overwhelming majority of cases within a
 second or two, and a retry button shown immediately reads as "this failed" for what is normal loading.
+`ChatResourceBody` also hands `ChatView` the chat header's `headerAction`, the panels'
+`RemoteControlButton`, so the desktop and the phone both get Remote control.
 `ChatResourceBody` only swaps the skeleton for an explicit retry message once hydration has stayed
 stalled past a short grace window (`CHAT_RETRY_DELAY_MS`), so the retry affordance surfaces solely for the
 genuinely-stuck case it exists for.

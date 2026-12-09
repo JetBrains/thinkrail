@@ -52,6 +52,7 @@ export function ChatHeader({
 	statusEntries,
 	links = NO_LINKS,
 	resources,
+	action,
 	onOpenSkills,
 	onOpenContext,
 	skillsStale,
@@ -60,6 +61,7 @@ export function ChatHeader({
 	statusEntries: [string, string][];
 	links?: readonly ChatHeaderLink[];
 	resources?: ReactNode;
+	action?: ReactNode;
 	onOpenSkills?: () => void;
 	onOpenContext?: () => void;
 	skillsStale?: boolean;
@@ -82,6 +84,7 @@ export function ChatHeader({
 				))}
 			</div>
 			{resources}
+			{action}
 			{onOpenSkills ? (
 				<SkillsButton onOpen={onOpenSkills} testId="open-skills" stale={skillsStale ?? false} />
 			) : null}

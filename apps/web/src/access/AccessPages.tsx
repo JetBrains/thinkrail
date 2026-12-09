@@ -203,7 +203,7 @@ function ClaimPage({ who, link }: { who: AccessWhoami; link: AccessLink }) {
 		if (!person || !device || state.busy) return;
 		setState({ busy: true, error: null });
 		claimHost(who, link, { personName: person, deviceName: device })
-			.then(openApp)
+			.then(() => openApp(link.route))
 			.catch((error: unknown) => setState({ busy: false, error: accessErrorKey(error) }));
 	};
 
@@ -320,9 +320,9 @@ function JoinPage({ who, link }: { who: AccessWhoami; link: AccessLink }) {
 	useEffect(() => {
 		if (!approved) return;
 		signInAfterJoin(who)
-			.then(openApp)
+			.then(() => openApp(link.route))
 			.catch((error: unknown) => setPhase({ kind: "failed", error: accessErrorKey(error) }));
-	}, [approved, who]);
+	}, [approved, who, link.route]);
 
 	const submit = (event: FormEvent) => {
 		event.preventDefault();
@@ -330,7 +330,7 @@ function JoinPage({ who, link }: { who: AccessWhoami; link: AccessLink }) {
 		setPhase({ kind: "form", busy: true, error: null });
 		requestJoin(who, link, { ...(person ? { personName: person } : {}), deviceName: device })
 			.then((start) => {
-				if (start.status === "joined") openApp();
+				if (start.status === "joined") openApp(link.route);
 				else setPhase({ kind: "pending", joinId: start.joinId, code: start.code });
 			})
 			.catch((error: unknown) =>

@@ -10,6 +10,7 @@ import { type ChatAction, type LayoutAttention, layoutResourceIdentity } from ".
 import { DiffPane } from "../panels/DiffPane";
 import { FilePane } from "../panels/FilePane";
 import { fileComparisonTab } from "../panels/openTabs";
+import { RemoteControlButton } from "../panels/RemoteControlDialog";
 import { selectActiveReviewedPath } from "../panels/ReviewPanel";
 import {
 	createChangesTab,
@@ -197,6 +198,9 @@ export function ChatResourceBody({
 						landingChord={landingChord}
 						suggestionShortcuts={suggestionShortcuts}
 						chatActions={badgedActions}
+						headerAction={
+							<RemoteControlButton workspaceId={workspaceId} sessionId={tab.sessionId} />
+						}
 					/>
 				</Suspense>
 			</ErrorBoundary>
