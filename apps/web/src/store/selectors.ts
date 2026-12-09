@@ -269,11 +269,7 @@ const ROLE_ORDER: readonly AccessRole[] = ACCESS_ROLES;
 const higherRole = (a: AccessRole | null, b: AccessRole): AccessRole =>
 	a === null || ROLE_ORDER.indexOf(b) > ROLE_ORDER.indexOf(a) ? b : a;
 
-/**
- * The role this connection holds on one chat: its host role, or the highest live share on the chat, its
- * workspace or its project; `owner` on a host older than people or before any welcome named the
- * connection (the composer stays through a reconnect), `null` when nothing reaches it.
- */
+/** This connection's role on one chat: host role or a live share holding it; `owner` before people, `null` for none. */
 export function selectChatRole(
 	state: ProtocolState & {
 		accessPrincipal: AccessPrincipalSummary | null;

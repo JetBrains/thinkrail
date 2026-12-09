@@ -11,10 +11,7 @@ export interface SessionSender {
 	readonly guest: boolean;
 }
 
-/**
- * What `thinkrail-author` holds: the author, and what they authored — the user message created at
- * `messageAt` (pi's own timestamp of it), or the answer to the tool call `toolCallId`.
- */
+/** What `thinkrail-author` holds: the author and the user message (`messageAt`) or answer (`toolCallId`). */
 export interface AuthorEntryData extends MessageAuthor {
 	readonly messageAt?: number;
 	readonly toolCallId?: string;

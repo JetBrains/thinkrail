@@ -119,10 +119,7 @@ export function canAnswerDialog(
 	return canReach(principal, access, { kind: "session", id: request.sessionId }, resourceLocator);
 }
 
-/**
- * Refuses a reply to an extension dialog the principal may not answer, before the handler runs (the
- * method's policy only asks for write on the chat; dialog ids are sequential, so this is the guard).
- */
+/** Refuses, before dispatch, a reply to an extension dialog the principal may not answer. */
 export function authorizeDialogReply(principal: Principal, method: string, params: unknown): void {
 	if (method !== "session.extUiReply" || typeof params !== "object" || params === null) return;
 	const response: unknown = Reflect.get(params, "response");

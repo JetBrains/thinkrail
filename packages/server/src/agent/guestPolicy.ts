@@ -81,11 +81,7 @@ const CHAT_TOOLS = new Set([
 const CHAT_TOOL_PREFIXES = ["todo_", "spec_"];
 const FILE_TOOLS = new Set(["read", "grep", "find", "ls", "edit", "write"]);
 
-/**
- * Whether a tool call in a guest-driven turn must wait for the owner. Only what stays inside the chat runs
- * without asking: file tools on paths inside the session's folder, and ThinkRail's chat-local tools; every
- * other tool (shell commands, background commands, MCP, web, host tools, installed extensions) asks.
- */
+/** Whether a call in a guest-driven turn waits for the owner: anything but chat-local tools and files inside the chat. */
 export function guestCallNeedsOwner(
 	toolName: string,
 	input: Record<string, unknown>,
@@ -108,11 +104,7 @@ const blocked = (reason: string): ToolCallEventResult => ({ block: true, reason 
 const isApprovalOption = (value: unknown): value is GuestApprovalOption =>
 	(GUEST_APPROVAL_OPTIONS as readonly unknown[]).includes(value);
 
-/**
- * The guest tool policy: while a chat's work follows a guest's message, a call that leaves the chat waits
- * for an owner's answer (once, or for these guests in this chat). The question goes to the chat the call
- * works for — a delegated child's parent — and only connections with host admin see or answer it.
- */
+/** Holds a call that may leave the chat, while a guest drives its work, for an owner's answer (agent SPEC § Shared chats). */
 export const guestToolPolicy: ExtensionFactory = (pi) => {
 	pi.on("tool_call", async (event, ctx) => {
 		if (![...chats.values()].some((chat) => chat.drivers.size > 0)) return undefined;
