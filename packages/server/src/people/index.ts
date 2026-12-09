@@ -28,6 +28,7 @@ export {
 	cancelInvite,
 	createInvite,
 	denyPendingJoin,
+	mintOwnerLink,
 	type PersonDevices,
 	peopleDevices,
 	type Revoked,
