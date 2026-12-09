@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { LAUNCHD_LABEL, SERVICE_NAME, type ServiceInput, serviceDefinition } from "./service";
+import {
+	LAUNCHD_LABEL,
+	RELAY_LAUNCHD_LABEL,
+	RELAY_SERVICE_NAME,
+	SERVICE_NAME,
+	type ServiceInput,
+	serviceDefinition,
+} from "./service";
 
 const input = (overrides: Partial<ServiceInput>): ServiceInput => ({
 	platform: "linux",
@@ -65,6 +72,36 @@ describe("serviceDefinition", () => {
 			{ argv: ["launchctl", "bootout", `gui/501/${LAUNCHD_LABEL}`], optional: true },
 			{ argv: ["launchctl", "bootstrap", "gui/501", agent?.path ?? ""] },
 		]);
+	});
+
+	test("a relay is a service of its own beside a host's, on both platforms", () => {
+		const command = ["/home/dana/.local/bin/thinkrail", "relay", "--port", "443"];
+		const unit = serviceDefinition(input({ role: "relay", command }));
+		expect(unit?.role).toBe("relay");
+		expect(unit?.path).toBe(`/home/dana/.config/systemd/user/${RELAY_SERVICE_NAME}`);
+		expect(RELAY_SERVICE_NAME).not.toBe(SERVICE_NAME);
+		expect(unit?.content).toContain("Description=ThinkRail relay (thinkrail relay)\n");
+		expect(unit?.content).toContain("ExecStart=/home/dana/.local/bin/thinkrail relay --port 443\n");
+		expect(unit?.steps.at(-1)?.argv).toEqual([
+			"systemctl",
+			"--user",
+			"enable",
+			"--now",
+			RELAY_SERVICE_NAME,
+		]);
+		expect(unit?.notes.join("\n")).toContain(`journalctl --user -u ${RELAY_SERVICE_NAME}`);
+		const agent = serviceDefinition(
+			input({ role: "relay", command, platform: "darwin", uid: 501, home: "/Users/dana" }),
+		);
+		expect(agent?.path).toBe(`/Users/dana/Library/LaunchAgents/${RELAY_LAUNCHD_LABEL}.plist`);
+		expect(RELAY_LAUNCHD_LABEL).not.toBe(LAUNCHD_LABEL);
+		expect(agent?.content).toContain("/Users/dana/Library/Logs/thinkrail-relay.log");
+		expect(agent?.steps[0]?.argv).toEqual([
+			"launchctl",
+			"bootout",
+			`gui/501/${RELAY_LAUNCHD_LABEL}`,
+		]);
+		expect(serviceDefinition(input({}))?.role).toBe("serve");
 	});
 
 	test("no service elsewhere", () => {

@@ -369,8 +369,10 @@ or a path that is not in that method's params fails to compile.
   `AccessState.relay?` is `AccessRelayLink { url, status, browserUrl?, clientUrl? }` with
   `AccessRelayStatus` (`connecting`, `connected`, `retrying`, `refused`, `mismatch`);
   `access.relayLink` (`AccessRelayLinkParams { url, token? }`) → `Ack` replaces any link and
-  `access.relayUnlink` → `Ack` forgets it, both host `admin`. **`RELAY_URL_INVALID`** is the `WsErrorCode`
-  of a URL that is not a relay's. `parseRelayUrl` reads `wss://<relay>[:port]#<relay key>` (also
+  `access.relayUnlink` → `Ack` forgets it, both host `admin`; from **`RELAY_UNPAIR_PROTOCOL_VERSION`** (152)
+  `access.relayUnpair` → `Ack` (host `admin`) has the relay forget the host first, refused as
+  **`RELAY_UNPAIR_FAILED`** while the link is not open or the relay does not confirm.
+  **`RELAY_URL_INVALID`** is the `WsErrorCode` of a URL that is not a relay's. `parseRelayUrl` reads `wss://<relay>[:port]#<relay key>` (also
   `https://`, and `ws(s)://` / `http://` for a relay without TLS; no path, query or credentials; the
   fragment exactly one base64url Ed25519 key) into `RelayAddress { url, linkUrl, key }`, shared by host
   and UI. `RELAY_LINK_ROUTE` (`/relay/link`) is the host's link endpoint and `RELAY_CLIENT_ROUTE`

@@ -282,6 +282,8 @@ Options:
   --port <n>              Port for hosts' links and installed clients (default ${HTTPS_PORT}).
   --host-ports <a>-<b>    One port per paired host, for its browsers
                           (default ${RELAY_HOST_PORTS.first}-${RELAY_HOST_PORTS.last}).
+  --install               Install a user service that runs this relay with these
+                          options (systemd on Linux, launchd on macOS) and start it.
   --verbose               Debug-level logging.
   -h, --help              Show this help.
 
@@ -299,6 +301,7 @@ export interface RelayOptions {
 	port: number;
 	hostPorts: PortRange;
 	identifiers: ServeIdentifier[];
+	install: boolean;
 	verbose: boolean;
 	help: boolean;
 }
@@ -635,6 +638,7 @@ export function parseGatewayArgs(argv: readonly string[]): GatewayCliOptions {
 export function parseRelayArgs(argv: readonly string[]): RelayOptions {
 	let port: number | undefined;
 	let hostPorts: PortRange | undefined;
+	let install = false;
 	let verbose = false;
 	let help = false;
 	const identifiers: ServeIdentifier[] = [];
@@ -646,6 +650,7 @@ export function parseRelayArgs(argv: readonly string[]): RelayOptions {
 			return read.value;
 		};
 		if (arg === "--verbose") verbose = true;
+		else if (arg === "--install") install = true;
 		else if (arg === "-h" || arg === "--help") help = true;
 		else if (arg === "--port" || arg.startsWith("--port=")) {
 			const raw = value();
@@ -667,9 +672,25 @@ export function parseRelayArgs(argv: readonly string[]): RelayOptions {
 		port: port ?? HTTPS_PORT,
 		hostPorts: hostPorts ?? RELAY_HOST_PORTS,
 		identifiers,
+		install,
 		verbose,
 		help,
 	};
+}
+
+/** The same relay options as a command line, for a service that runs them. */
+export function relayArgv(options: RelayOptions): string[] {
+	return [
+		"relay",
+		...options.identifiers.flatMap((identifier) =>
+			identifier.type === "ip" ? ["--ip", identifier.value] : ["--domain", identifier.value],
+		),
+		"--port",
+		String(options.port),
+		"--host-ports",
+		`${options.hostPorts.first}-${options.hostPorts.last}`,
+		...(options.verbose ? ["--verbose"] : []),
+	];
 }
 
 export function parseClaimLinkArgs(argv: readonly string[]): {

@@ -614,7 +614,7 @@ function PeoplePage({ state }: { state: AccessState }) {
 					</SettingsGroup>
 				) : null}
 				{protocolVersion !== null && protocolVersion >= RELAY_PROTOCOL_VERSION ? (
-					<RelaySettings relay={state.relay} />
+					<RelaySettings relay={state.relay} protocolVersion={protocolVersion} />
 				) : null}
 				{protocolVersion !== null && protocolVersion >= TAILSCALE_PROTOCOL_VERSION ? (
 					<TailscaleSettings settings={state.tailscale} ownerLogins={owner?.tailnetLogins ?? []} />

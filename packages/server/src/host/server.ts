@@ -1277,6 +1277,10 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				relayHosting.link(url, token);
 			},
 			unlink: () => relayHosting?.unlink(),
+			unpair: async () => {
+				if (!relayHosting) throw new Error("The host is stopping.");
+				await relayHosting.unpair();
+			},
 		},
 		publish: () => {
 			const admins = admitsScope({ belowProtocol: ACCESS_PROTOCOL_VERSION, access: "admin" });
