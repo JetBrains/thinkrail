@@ -157,9 +157,14 @@ name prefilled and the fragment gone from the address, and gets a six-digit code
 row shows too; after Approve it loads the app as Olya, where `access.state` over its own socket answers
 `ACCESS_DENIED`, Settings has no People & devices, and it can start a chat without a project. Revoking her
 device from the owner's list closes her socket, her page locks itself, and a reload stays Locked. A third,
-anonymous context sees only the Locked page, with the fingerprint and no wire socket. `afterEach` removes
-every person but the owner and every open invite and waiting join over the wire, since `access/` survives
-the per-test reset. Its shots under `e2e/screenshots/access/` are review evidence only. The proofs, rate
+anonymous context sees only the Locked page, with the fingerprint and no wire socket. Tailscale mode runs
+behind `fakeTailscaleServe` (`fixtures/tailscaleServe.ts`), a loopback proxy standing in for `tailscale
+serve` that sets the identity headers on every request and WebSocket upgrade, as serve does: the owner
+turns on *Use Tailscale identity* and *Behind tailscale serve* with *Ask me*; an anonymous context opening
+the proxy's origin waits on "Waiting for approval" with its login while the owner's list shows the login
+with a Tailscale tag and no code; Approve opens the app as that person (no `access.state`), and turning the
+mode off locks the page again. `afterEach` turns the mode off and removes every person but the owner and
+every open invite and waiting join over the wire, since `access/` survives the per-test reset. Its shots under `e2e/screenshots/access/` are review evidence only. The proofs, rate
 limits, claim, CSRF header, redirect and admin-only push are unit-covered in `packages/server`.
 
 ## Custom model servers
