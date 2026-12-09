@@ -6,7 +6,6 @@ import { UsageMeter } from "./usage";
 
 const log = logger("gateway");
 
-/** Never forwarded upstream: hop-by-hop headers, the person's own credentials and anything naming the gateway. */
 const DROPPED_REQUEST_HEADERS = new Set([
 	"host",
 	"connection",
@@ -54,7 +53,6 @@ function tokenOf(headers: Headers): string | null {
 	return bearer?.[1] ?? null;
 }
 
-/** The upstream body, passed through untouched while its usage is read off it; recorded once it ends. */
 function metered(body: ReadableStream<Uint8Array>, meter: UsageMeter, done: () => void) {
 	const reader = body.getReader();
 	let recorded = false;

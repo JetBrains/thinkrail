@@ -62,7 +62,6 @@ function id(value: unknown): string {
 
 type Body = Record<string, unknown>;
 
-/** Each admin route's body, checked before it acts. */
 const PARSERS: { readonly [R in GatewayApiRoute]: (body: Body) => GatewayApiParams[R] } = {
 	invite: (body) => ({
 		admin: body.admin === true,

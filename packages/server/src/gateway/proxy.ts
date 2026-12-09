@@ -111,7 +111,6 @@ export interface RelayedSocket {
 	queue: Message[];
 }
 
-/** Close codes a server may send: a reason the browser can read, or "going away" for anything else. */
 const sendableCode = (code: number): number =>
 	code === 1000 || (code >= 3000 && code <= 4999) ? code : 1001;
 

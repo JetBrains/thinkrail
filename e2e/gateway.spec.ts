@@ -20,7 +20,6 @@ interface RunningGateway {
 	readonly dir: string;
 }
 
-/** A real gateway in its own Bun process, whose spawner serves each person a tiny stand-in host page. */
 async function startGateway(): Promise<RunningGateway> {
 	const dir = mkdtempSync(join(tmpdir(), "thinkrail-e2e-gateway-"));
 	const child = spawn(
