@@ -3,6 +3,7 @@ import type { Principal } from "../access";
 import type { SpeechRelay } from "../speech";
 import type { AccessCookieNames } from "./accessAuth";
 import type { ClientData, HostClient, SideConnection } from "./clientRegistry";
+import type { ListenerKind } from "./listeners";
 import type { RequestGuard } from "./requestGuard";
 import type { RequestPeer } from "./tailnetIdentity";
 
@@ -29,6 +30,8 @@ export interface Incoming {
 	/** The TCP peer, for Tailscale mode; none for a relayed request. */
 	readonly peer: RequestPeer | null;
 	readonly cookies: AccessCookieNames;
+	/** The listener it arrived on; only the unix socket may carry a gateway-signed principal, a relayed request none. */
+	readonly via?: ListenerKind;
 	/** Hands an upgrade over to its socket handler; false when the request is not one. */
 	upgrade(data: SocketData): boolean;
 }

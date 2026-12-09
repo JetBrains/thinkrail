@@ -10,6 +10,7 @@ import { AccessRequestError, fetchChallenge, postAccess } from "./api";
 import type { AccessLink } from "./boot";
 import { signInWithStoredKey } from "./boot";
 import { deviceKeyFor } from "./deviceKey";
+import { accessEndpoint } from "./endpoint";
 import { claimRequest, joinRequest } from "./proofs";
 
 export interface LinkNames {
@@ -83,7 +84,7 @@ export async function signInAfterJoin(who: AccessWhoami): Promise<void> {
 	if (!(await signInWithStoredKey(who))) throw new AccessRequestError("unknown-device");
 }
 
-/** Leaves the link page for the app, at the route the link named or the host's root, with the new session cookie. */
-export function openApp(route = "/"): void {
+/** Leaves the link page for the app, at the route the link named or home (the host's root, or the gateway's page), with the new session cookie. */
+export function openApp(route = accessEndpoint().home): void {
 	location.replace(route);
 }

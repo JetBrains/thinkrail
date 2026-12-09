@@ -44,13 +44,14 @@ logic lives in `packages/server`.
 ## Interface
 
 `bin` = `./src/index.ts` (bun runs the TS source directly). A leading `update`, `uninstall`, `serve`,
-`claim-link`, `relay` or `relay-token` positional is a **subcommand** (`thinkrail update [--channel stable|nightly]
+`claim-link`, `relay`, `relay-token` or `gateway` positional is a **subcommand** (`thinkrail update [--channel stable|nightly]
 [--version X.Y.Z|X.Y.Z-nightly.N|latest]`,
 `thinkrail uninstall [--remove-data|--keep-data] [-y]`, `thinkrail serve …`, `thinkrail claim-link
-[--url <origin>]`, `thinkrail relay …`, `thinkrail relay-token`) intercepted before the launch flags — see
-*Self-update* / *Uninstall* / *Headless host* / *Relay* below. The set lives in `args.ts` (`parseSubcommand`, `bootsHost`) because the compiled entry needs
-it too: only a launch and `serve` boot the host, so the others must not pay for (or, in `uninstall`'s
-case, re-create) the staged asset cache. Otherwise the launch args: `--port` (stable default 24242,
+[--url <origin>]`, `thinkrail relay …`, `thinkrail relay-token`, `thinkrail gateway …`) intercepted before the
+launch flags — see *Self-update* / *Uninstall* / *Headless host* / *Relay* / *Team gateway* below. The set
+lives in `args.ts` (`parseSubcommand`, `bootsHost`) because the compiled entry needs it too: only a launch,
+`serve` and `gateway` (which serves the web build's admin page) stage the assets, so the others must not
+pay for (or, in `uninstall`'s case, re-create) the staged asset cache. Otherwise the launch args: `--port` (stable default 24242,
 scans upward to the next free port on collision), `--host` (default `127.0.0.1`: Bun binds `localhost` to `::1` alone on macOS, which
 `127.0.0.1` would not reach), `--no-open`,
 `--no-analytics` (**per-run suppression of additional analytics only** — basic events remain on;
@@ -114,6 +115,10 @@ journald or a log file. Modes (`parseServeArgs`, `servePlan`, both pure):
   remembered link on every start. When the link opens, `serve` prints `through the relay → <browser
   URL>`, the installed clients' URL and, while the host has no owner, a claim link on the relay's
   origin; a refusal or a relay that is not the pinned one is said on stderr.
+- **`--gateway-secret-file <path>`** (needs `--socket`) makes it a team gateway's person host
+  ([[submodule-server-host]] § Gateway): the file's person is its owner from boot and the gateway's signed
+  principal counts on the socket only. The gateway's spawner runs it as `serve --port 0 --socket …
+  --gateway-secret-file …`; with `--port 0` the printed and recorded origin carries the port it got.
 - **`--install`** writes a user service that runs the same options (`serveArgv`, restating the parsed
   options with the absolute socket path) with `THINKRAIL_DATA_DIR` / `THINKRAIL_STATIC_DIR` /
   `THINKRAIL_ACME_DIRECTORY` passed through, and starts it (`src/service.ts`: pure `serviceDefinition`,
@@ -144,6 +149,21 @@ line and the Settings alternative. The token is printed like the claim link: it 
 with this relay, not access to anything. While it runs, `<dataDir>/relay.json` (`{ pid, url }`) names the
 relay; `thinkrail relay-token` mints the next token into `<dataDir>/relay/` (the running relay reads it on
 the next pairing) and prints it with that URL.
+
+## Team gateway (`thinkrail gateway`)
+
+`src/gateway.ts` runs the gateway role ([[submodule-server-gateway]]) through `bootGateway`. It listens
+like `serve` (`parseGatewayArgs` reuses `parseServeArgs` and `servePlan`): local on `127.0.0.1:24240`,
+`--public` on 443 with a Let's Encrypt certificate (`--ip` / `--domain`, `THINKRAIL_ACME_DIRECTORY`), or
+`--behind-proxy [--domain]`; `--host-ports <a>-<b>` (8443–8942) are the ports people's hosts get one
+each, as their own origins on the same certificate (open them in the firewall; behind a proxy, the proxy
+serves each as itself), `--llm-port` (24241) is the loopback model proxy people's hosts call, and
+`--binary` the thinkrail executable their hosts run (the running binary when compiled, required from
+source). It refuses to run unless it is root (the gateway's SPEC § Runtime says why), prints the startup
+mark (`gateway ready`), `thinkrail gateway → <origin>/gateway/`, the fingerprint, public URLs and host-port
+range, and, while nobody administers it, the claim link `<origin>/gateway/claim#k=<token>&fp=<fingerprint>`
+with a terminal QR. `--socket`, `--install`, `--gateway-secret-file` and the `--relay*` flags are `serve`'s
+only.
 
 ## Claim link (`thinkrail claim-link`)
 
@@ -419,9 +439,10 @@ and `trash`'s **native helper sidecars** (which macOS/Windows must execute from 
 ## Boundary
 
 - **Owns:** `src/args.ts` (pure `parseArgs(argv, env) → CliOptions` + `parseSubcommand` + `bootsHost` +
-  `USAGE`, and `serve` / `claim-link` / `relay`'s `parseServeArgs`, `publicUrlsOf`, `serveArgv`,
-  `parseClaimLinkArgs`, `parseRelayArgs` and usage), `src/serve.ts`, `src/service.ts`, `src/claimLink.ts` (with
-  `<dataDir>/serve.json`), `src/relay.ts` (with `<dataDir>/relay.json`), `src/qr.ts`,
+  `USAGE`, and `serve` / `claim-link` / `relay` / `gateway`'s `parseServeArgs`, `publicUrlsOf`, `serveArgv`,
+  `parseClaimLinkArgs`, `parseRelayArgs`, `parseGatewayArgs` and usage), `src/serve.ts`, `src/gateway.ts`,
+  `src/service.ts`, `src/claimLink.ts` (with `<dataDir>/serve.json`), `src/relay.ts` (with
+  `<dataDir>/relay.json`), `src/qr.ts`,
   `src/index.ts` (the run-from-source `bootstrap()`: shell env → server → browser open → signal handlers),
   and the binary build (`scripts/build-binary.ts`,
   `scripts/artifactName.ts` — exposed as `@thinkrail/cli/artifact` and the one place the artifact filename
@@ -438,7 +459,8 @@ and `trash`'s **native helper sidecars** (which macOS/Windows must execute from 
   integration remains a server/auth feature; the launcher has no Central subcommand or protocol implementation.
 - **Allowed deps:** `@thinkrail/server` (`bootHost`, `registerBundledRuntime`, build-support, `dataDir` — the
   uninstaller has to name the app state dir, and must name the *same* one the host uses —, `ownerUrl`,
-  `claimUrl`, `detectPublicIp`, `storedOwnerToken`, `bootRelay`, `mintPairingToken`), `qrcode` (the terminal QR),
+  `claimUrl`, `detectPublicIp`, `storedOwnerToken`, `bootRelay`, `mintPairingToken`, `bootGateway`,
+  `gatewayClaimUrl`), `qrcode` (the terminal QR),
   `@thinkrail/shared/startupMark` (the shared boot
   signature renderer) + `@thinkrail/shared/version` (the shared release identity) +
   `@thinkrail/shared/windowsIdentity` (the Windows file properties and ICO the build stamps), Bun/Node;

@@ -1,7 +1,9 @@
 export { HostChannelKey } from "./channelKey";
 export {
 	AccessFlowError,
+	attributeGateway,
 	claim,
+	createPeopleState,
 	devicePrincipal,
 	deviceSeen,
 	isCurrentPrincipal,
@@ -12,6 +14,7 @@ export {
 	mintClaimToken,
 	mintViewToken,
 	ownerSignIn,
+	type PeopleState,
 	pendingJoinPolled,
 	principalFor,
 	type SignedIn,
@@ -22,6 +25,16 @@ export {
 	viewPrincipal,
 	whoami,
 } from "./flows";
+export {
+	bindGatewayOwner,
+	encodeGatewayLink,
+	type GatewayLink,
+	GatewayVerifier,
+	newGatewaySecret,
+	parseGatewayLink,
+	readGatewayLink,
+	signGatewayPrincipal,
+} from "./gateway";
 export { fingerprintOf, type HostIdentity, hostIdOf, loadIdentity } from "./identity";
 export {
 	accessState,

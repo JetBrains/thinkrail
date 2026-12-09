@@ -210,6 +210,9 @@ pair, so all listeners serve the same handlers.
   Bun 1.4.5), so `onChange` stops the old listener without closing its connections (`stop(false)`: open
   sockets and keep-alive requests finish on it) and binds a new one on the same port in the same tick;
   drained old listeners are dropped at the next swap. `stop` stops the manager and every listener.
+- **One certified port:** `certifiedServer` is the main listener's half that serves a started manager's
+  current certificate on one port and rebinds it on every renewal; the gateway serves each person's port
+  with it on its own manager ([[submodule-server-gateway]] § Origins).
 - **Behind a proxy:** with `behindProxy` (`serve --behind-proxy`, bound to 127.0.0.1) `forwarded.ts`
   rebuilds the request URL from `X-Forwarded-Proto` / `X-Forwarded-Host` (first value) and the rate-limit
   address from `X-Forwarded-For` (last value), only when the peer is loopback. Everything that reads the
@@ -226,6 +229,27 @@ pair, so all listeners serve the same handlers.
 - **Unix socket:** `socket` adds a listener on that path for the same handlers, created under a 0177
   umask and chmod 0600 (a stale socket file is replaced; any other file refuses). Requests on it carry
   credentials like any other; it exists for a gateway that spawns hosts ([[remote-access]] Decision 3).
+  `fetch` learns which listener a request came on (`ListenerKind`, `tcp` | `socket`): only the socket may
+  carry a gateway-signed principal (§ Gateway).
+
+## Gateway
+
+A host a team gateway spawned ([[submodule-server-gateway]]) is booted with `createServer({ gateway })`
+(`bootHost({ gatewaySecretFile })`, `serve --gateway-secret-file`) and runs as one person's ordinary,
+single-owner host. `gatewayAccess.ts`:
+
+- **Owner from boot.** The link's person becomes the owner person at boot ([[submodule-server-people]]
+  § Gateway-spawned hosts), so no claim token is minted.
+- **Trust on the socket only.** A request on the unix listener carrying `x-thinkrail-gateway-principal`
+  is verified before anything else (after the request guard): a forged, stale or replayed one answers 401
+  and never falls back to cookies; a valid one is the request's principal (`attributeGateway`: the owner for
+  the link's person), re-resolved after the `/ws` folder refresh like any other. Without the header a socket
+  request authenticates as usual. The TCP listener never reads the header, valid or not: any local user can
+  reach loopback, and any process of the person (their agent) can read the link, so the socket's 0600
+  mode and the per-person secret are what bound it — the same reach the owner token already has.
+- **Models.** `PUT /gateway/models`, signed as the owner, on the socket only, writes the pushed shared
+  providers through `agent`'s `setGatewayModels` (204; 403 for another person, 400 for a malformed body,
+  bounded at 256 KiB). The gateway never routes a browser to it: it keeps `/gateway/*` for itself.
 
 ## Channel
 
@@ -1411,7 +1435,11 @@ enabled/confirmed choice before entering analytics attribution.
 
 - **Public surface (barrel):** `createServer`, `CreateServerOptions`, `RunningServer`, `HostRelayOptions`,
   `bootHost`, `BootHostOptions`, `BootedHost`, `bootRelay`, `BootRelayOptions`, `BuildKind`, `ownerUrl`,
-  `claimUrl`, `reportDesktopError`.
+  `claimUrl`, `reportDesktopError`, `listen`, `certifiedServer`, `HostTls`, `createRequestGuard`,
+  `refusalResponse`, `allowedHostsFromEnv`, `ALLOWED_HOSTS_ENV`, `forwardedRequest`, `createAccessRoutes`,
+  `cookieValue`.
+- The names from `listen` on are the HTTP layer the gateway reuses ([[submodule-server-gateway]]);
+  `createAccessRoutes`' `state` option serves another people state than the host's.
 - **Allowed deps:** `tls` (the certificate manager `bootHost` builds and `listeners.ts` serves); `relay`
   (the relay role it starts and the host's link, § Relay); `contracts` (`PROTOCOL_VERSION`, feature-introduction versions, `WS_CHANNELS`); `@thinkrail/channel`
   (`acceptChannel`, the stream conventions; § Channel); `shared` (`freePort`, `shellEnv` — for
@@ -1422,7 +1450,8 @@ enabled/confirmed choice before entering analytics attribution.
   `resolveWorktreeFile`/`resourceMeta` and `git`'s `readBlobStreamAtAsync` for the `/files` + `/blob`
   routes, `fonts`' `fontFileKind`/`saveUserFont` for `/fonts/`, `extensions`' `resolveExtensionAsset`
   for `/extensions/`); Bun/Node.
-- **Forbidden:** being imported by any feature module; importing `web`/`cli`/`desktop`.
+- **Forbidden:** being imported by any feature module (the gateway, another role's composition root, takes
+  only the HTTP layer above); importing `web`/`cli`/`desktop`.
 
 - **Terminal link lookup is composed here (`terminalPaths.ts`).** The `terminal.resolvePaths` handler only
   delegates. `resolveTerminalPaths` validates the wire's candidate list first (an array of at most

@@ -145,6 +145,38 @@ person's `tailscale:` identities.
 - View tokens work for a tailnet principal through its key; `viewPrincipal` answers it only while the mode
   is on and a person holds the key.
 
+## Gateway-spawned hosts
+
+`gateway.ts`, for a person's host that a team gateway started ([[submodule-server-gateway]]) and for the
+gateway that signs for it; `host` decides where the signature counts (its unix socket only,
+[[submodule-server-host]] § Gateway).
+
+- **Link** (`GatewayLink { personId, name, secret }`, `{ version: 1, … }` JSON): the file
+  `--gateway-secret-file` names, the gateway's person id the host runs for, their name, and 32 random bytes
+  (base64url) the gateway signs with. `readGatewayLink` refuses a missing or malformed file
+  (`CodedError("GATEWAY_LINK_INVALID")`); `encodeGatewayLink` / `parseGatewayLink` / `newGatewaySecret` are the
+  gateway's side.
+- **Signed principal** (`x-thinkrail-gateway-principal`): `v1.<base64url person id>.<ms>.<nonce>.<mac>`, the
+  MAC HMAC-SHA256 under the link's secret over `thinkrail/gateway-principal/v1`, the method, the request
+  target (path and query), the person id, the time and a 16-byte nonce, newline-joined
+  (`signGatewayPrincipal`). `GatewayVerifier.verify` answers the person id only for the right key, a time
+  within `GATEWAY_MAX_SKEW_MS` (60 s) of the host's clock either way, and a nonce it has not seen: nonces are
+  kept for twice the skew, at most 100 000 live, and a full set refuses rather than forgets one inside the
+  window. The MAC is compared in constant time.
+- **Attribution** (`attributeGateway(state, link, personId)`): the link's person is `LOCAL_OWNER` — the host
+  runs under their OS account, as its launcher would ([[remote-access]] Decision 3) — and
+  `bindGatewayOwner` creates the owner person under their name at boot, so such a host is never claimable.
+  Anyone else the gateway signs for is the person holding the identity `gateway:<their id>`
+  (`isGatewayKey`), with that key as `deviceId`, like a tailnet login, or `ANONYMOUS`. Share's invites bind
+  device keys only, so nothing grants such an identity yet, and the gateway refuses anyone but a port's
+  owner on that person's host origin ([[submodule-server-gateway]] § Origins, § Open), so only the owner
+  reaches the host this way. View tokens minted for a gateway key resolve through the same lookup.
+- On the gateway these flows run on its own origin only. A person's host origin there has no flow of its
+  own: its session is a port-bound alias the gateway keeps of a session these flows issued, resolved
+  through `principalFor` on every request, so it ends whenever that session does.
+- The 0600 file helpers (`writeSecretFile`, `readSecretFile`) and `createPeopleState(dir)` are on the barrel
+  for the gateway, which keeps its own people under its own directory with the same flows.
+
 ## Management
 
 `manage.ts` backs the `access.*` wire methods ([[module-contracts]] § Access): `accessState` (people with

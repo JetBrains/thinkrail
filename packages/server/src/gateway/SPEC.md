@@ -1,0 +1,197 @@
+---
+id: submodule-server-gateway
+type: submodule-design
+status: active
+title: gateway — the team server, one host per person, routing and the model proxy
+parent: module-server
+depends-on: [module-contracts]
+references: [remote-access, submodule-server-spawner, submodule-server-people, submodule-server-host, submodule-server-tls, submodule-server-agent, module-cli, submodule-web-gateway, submodule-web-access]
+tags: [remote, public-surface-checked]
+---
+
+## Responsibility
+
+The *gateway* role of [[remote-access]] Decision 5 (`thinkrail gateway`, [[module-cli]]): a team server
+where people sign in, each gets their own ThinkRail host under their own OS user ([[submodule-server-spawner]]),
+every request of theirs is routed to that host, and admin-shared provider keys stay on the gateway behind
+a model proxy. It never runs an agent, a workspace or any host feature itself: a person's host is an
+ordinary single-owner host ([[remote-access]] Decision 1) that trusts the gateway's signed principal on its
+unix socket only ([[submodule-server-host]] § Gateway).
+
+## Boundary
+
+- **Public surface (barrel):** `createGateway`, `GatewayOptions`, `RunningGateway`, `bootGateway`,
+  `BootGatewayOptions`, `gatewayClaimUrl`.
+- `createGateway` is the role itself (tests pass a fake spawner); `bootGateway` is the launcher's: logging,
+  the OS-user spawner over `runCommand`, a stop on SIGINT / SIGTERM; `gatewayClaimUrl` is
+  `<origin>/gateway/claim#k=<token>&fp=<linkFingerprint>` (`RunningGateway.linkFingerprint`, so the claim
+  page checks the key that answers, as on a host).
+- **Allowed deps:** `host` (its HTTP layer only: `listen` with https and renewal swaps, `certifiedServer`
+  for each person's port on the same certificate, the request guard, `forwardedRequest`,
+  `createAccessRoutes` over the gateway's own people state, `cookieValue`), `people` (the flows, the store,
+  `createPeopleState`, the link and signed-principal codec, the 0600 file helpers), `spawner`, `tls` (the
+  certificate manager for `--public`), `access` (`hasHostAccess`, `ANONYMOUS`), `log`,
+  `persistence` (`dataDir`), `@thinkrail/contracts` (the gateway wire, [[module-contracts]] § Gateway),
+  `@thinkrail/shared` (`CodedError`), Bun.
+- **Forbidden:** booting a host in its process (`createServer`, `agent`, any feature module), reading or
+  writing a person's data directory, and sending a shared key anywhere but its provider.
+
+## State
+
+Everything lives under the gateway's directory (`<dataDir>/gateway`, `/root/.thinkrail/gateway` for a root
+gateway), written 0600 through a temporary file and a rename:
+
+- `access/` — the gateway's own people store, identity and owner token ([[submodule-server-people]]); its
+  people are not any host's people. In-memory sessions, invites and joins end with the process, as on a
+  host; a browser signs in again with its device key.
+- `providers.json` — the shared providers `{ id, name, kind, baseUrl, models, apiKey, createdAt,
+  updatedAt }`. The key is write-only: no answer of the admin API, no push and no log carries it; an edit
+  without a key keeps the stored one. `id` is minted from the name (lowercase, dashes) and never changes.
+- `model-tokens.json` — one model-proxy token per person, `trg_` + 32 random bytes, issued on first need;
+  an admin revocation replaces it with `{ revokedAt }`, and restoring issues a new token, so a leaked old
+  one stays dead. Lookup is by SHA-256 of the token.
+- `usage.json` — per person and provider: requests, input, output, cache-read and cache-write tokens and
+  the last use, written at most every 2 s and on stop.
+- `host-ports.json` — each person's port from `--host-ports` (`{ version: 1, people: { <id>: port } }`):
+  the lowest the range never handed out, given on first need and kept for good. A removed person's port
+  is never given to anyone else, because the browser keeps that origin's storage (the workbench's local
+  state, an extension's) and would hand it to the next holder. An entry outside the configured range is
+  dropped; a range with no port left answers the handoff `host-failed` (`GATEWAY_PORTS_EXHAUSTED`, logged).
+- `links/<osUser>.json` — each person's gateway link `{ version: 1, personId, name, secret }`, created once:
+  the spawner installs a copy owned by the person beside their socket, which their host reads with
+  `--gateway-secret-file`. One secret per person, so a person who reads their own (their agent can) can
+  forge principals only to their own host.
+
+## Origins
+
+**Decision: one origin per person's host** ([[remote-access]] Decision 7). The gateway keeps its own port
+for itself — claim, join, sessions, the admin API and page — and serves each person's host on a port of its
+own on the same name, so code a host serves (its extensions' web halves) never runs in the gateway's
+origin or another person's. One IP or domain certificate covers every port (`certifiedServer` per port on
+the gateway's certificate manager, swapped on renewal like the main listener). *Why:* on one shared origin
+(as first built) a person's host UI, extensions included, ran beside the gateway session and could call
+the admin API with an admin's cookie, and once Share exists it could act as a visiting guest on that
+guest's own host. A browser shares cookies across a name's ports, so origins alone do not isolate: every
+port reads only its own cookie, sessions are bound to their port, and `Origin` is checked.
+
+- **Handoff.** Signing in happens on the gateway origin only. `POST /gateway/handoff` (the access request
+  header; the request guard checks `Origin` on every write there) by a signed-in person allocates their
+  port, binds its listener if needed (every handed-out port is bound at start, a retired one too, where
+  it only sends people to sign in) and answers `GatewayHandoff { origin, token, expiresAt }`: a token of
+  32 random bytes for that person's gateway session and that port, single-use and valid 60 s
+  (`HostSessions`, in memory). The gateway page form-posts it to `<host origin>/gateway/sign-in`
+  (`token=…`, at most 4 KiB), which refuses any `Origin` but the gateway's (its public origin for that name,
+  or the same name at the gateway's port) and uses the token up whatever happens. A good one sets
+  `tr_gateway_host_<port>` (`HttpOnly; SameSite=Strict; Path=/`, `Secure` on https, no `Max-Age`) and answers
+  303 to `/`; anything else is 403. Cookies never cross origins: no response on one port sets another's.
+- **Host sessions are aliases.** The cookie's value is a fresh random alias of the gateway session the
+  token was minted for, bound to its port. Every request on the port resolves the gateway session behind
+  it, so signing out on the gateway, a removed person, a revoked device and a gateway restart end it too.
+  Redeeming again for the same session and port replaces the previous alias (one browser, one cookie jar).
+- **A person's port** routes only to that person's host, and only for that person's own session: it reads
+  only its own cookie, an alias of another port is nobody, and a visitor who is not the port's owner is 403
+  (`reaches`). That one predicate is Share's seam, not wired yet (§ Open): a guest the owner granted would
+  reach the owner's port with a token minted for it, and the gateway would sign the guest's id, whom the
+  owner's host already sees as the `gateway:<id>` identity ([[submodule-server-people]] § Gateway-spawned
+  hosts). Without a session a
+  navigation goes to the gateway origin's `/gateway/` (which hands the person off again), `GET
+  /access/whoami` answers the gateway's anonymous whoami — so a host page whose session ended reloads into
+  that — and anything else is 401. `/gateway/*` there is the gateway's (`sign-in`; the rest 404), never a
+  host's, so `/gateway/models` stays socket-only.
+- **Forwarding.** HTTP is forwarded with `fetch({ unix })` to the host's socket (`PersonHosts.reach`:
+  `spawner.ensure` once, however many requests ask, then the known socket), bodies streamed both ways and
+  `decompress: false`; a WebSocket upgrade is accepted and relayed message by message to a Bun client over
+  `ws+unix://<socket>:<path>`. Each request and each relayed upgrade carries a fresh
+  `x-thinkrail-gateway-principal` for the visitor, method and target, replacing any the browser sent. The
+  gateway's cookies (`tr_gateway_*`) are taken out of `Cookie` and a host's `Set-Cookie` for them is
+  dropped, so a host never sees or plants a gateway session. A bodiless request that fails on the socket
+  forgets the host and ensures it once more; anything else answers 502, a start that fails 503.
+- **The gateway origin** serves `/gateway/` (the admin surface's page and assets from
+  `<staticDir>/gateway/`, [[submodule-web-gateway]], any unknown path answered with `gateway.html`, every
+  answer `frame-ancestors 'none'` and `X-Frame-Options: DENY` so a host page cannot frame it),
+  `/gateway/access/*` (the access routes of [[submodule-server-host]] § Access over the gateway's people,
+  session cookie `tr_gateway_session`), `/gateway/handoff` and `/gateway/api/*`. It routes nothing to a
+  host: another navigation goes to `/gateway/`, anything else is 404.
+- **The admin API accepts only the gateway origin:** an `Origin` other than the request's own, or a
+  `Sec-Fetch-Site` other than `same-origin` / `none`, is `foreign-origin` (403) before the admin check, and
+  a mutation also needs the access request header, which no simple cross-origin request can carry.
+- The request guard applies on every port as on a host: upgrades and writes must come from their own
+  origin (the sign-in post excepted, checked as above). Person hosts get the public host names in
+  `THINKRAIL_ALLOWED_HOSTS`, since the gateway forwards the browser's `Host` and `Origin` and the host checks
+  them again. The model proxy is on neither origin (below). Behind a reverse proxy, the proxy must serve
+  each host port as itself, and the gateway needs `--domain` to know its public origin.
+
+## People and hosts
+
+- The first claim makes the claimer the gateway's admin (the owner person, role `owner`); `thinkrail
+  gateway` prints the claim link while there is none. The admin invites people (`full`, or `owner` for
+  another admin) with approval required, and approves the code each joiner tells them.
+- A person's spec: `osUserForPerson(id)`, the socket `/run/thinkrail/<user>/host.sock`, the data dir
+  `/home/<user>/.thinkrail` (`personDataDir` replaces it), the link file, and the env above. After every
+  start the gateway pushes the person's models (below).
+- The admin API (the gateway origin only, `hasHostAccess(admin)`, `POST` with the access request header,
+  answers the whole `GatewayState`): `invite`, `cancel-invite`, `approve`, `deny`, `remove-person` (people's removal, then the
+  person's relayed sockets close at once, their token is forgotten and their host stopped; their host
+  sessions end with their gateway sessions, their port stays retired, and the OS account and files stay for
+  the admin), `host` (`start` / `stop` / `restart` through the spawner), `provider`,
+  `remove-provider`, `model-access`. `GET state` asks `spawner.status` for every person; a spawner
+  failure is the host's `error` code. Refusals are `{ error: GatewayErrorCode }`.
+
+## Model proxy
+
+`/llm/<provider>/<rest>` on `127.0.0.1:<llmPort>` (`--llm-port`, 24241). A person's host reaches it there
+because it runs on the same machine; the token, not the loopback, is the credential, since any local user
+can reach TCP loopback ([[remote-access]] Decision 3).
+
+- The token comes from `x-api-key` or `Authorization: Bearer`; an unknown or revoked token, or one whose
+  person is gone, is 401 and an unknown provider 404, before anything is sent upstream. Errors are shaped
+  `{ type: "error", error: { type, message } }`, which both SDKs surface.
+- Upstream is the provider's `baseUrl` plus `<rest>` and the query. The person's credentials, cookies,
+  hop-by-hop and forwarding headers and `Accept-Encoding` are dropped; the key is set as `x-api-key`
+  (Anthropic) or `Authorization: Bearer` (OpenAI-compatible). The body streams through untouched while
+  `UsageMeter` reads usage off it: SSE `data:` events or a JSON body, Anthropic Messages (`message_start`
+  then the cumulative `message_delta`), OpenAI Chat Completions (`usage` chunk) and Responses
+  (`response.completed`); later counts replace earlier ones. One request is recorded when the body ends
+  or is cancelled, with zero tokens when the provider reported none.
+- **The person's host side:** after each start, and for every running host when providers or a person's
+  access change, the gateway `PUT`s `/gateway/models` on the host's socket, signed as the host's own
+  person, with `{ providers: [{ id, name, kind, baseUrl: <proxy>/llm/<id>, apiKey: <token>, models }] }`
+  (empty while revoked); the host writes them as `gateway-<id>` pi providers ([[submodule-server-agent]]
+  `gatewayModels`). The real key never enters a person's host, and the person's own subscriptions, keys,
+  Central and custom endpoints keep working there beside the team's.
+
+## Runtime: root, for now
+
+The gateway runs as root: `thinkrail gateway` refuses otherwise. Provisioning (`useradd`, the runtime
+directories, `systemd-run`) needs root, and so does reaching a person's socket afterwards: it sits in
+`/run/thinkrail/<user>/`, mode 0700 and owned by the person, so only that person and root can open it. The
+commands run directly (`runCommand`, never a shell). The sudoers alternative in
+[[submodule-server-spawner]] § Privileges covers every provisioning command for a dedicated
+`thinkrail-gateway` user, but not that connect; a non-root gateway needs the person's runtime directory
+group-traversable by a gateway group (setgid) and the socket group-writable, which neither the spawner nor
+`serve` does yet. Until then, a root gateway is the supported deployment; only the per-person hosts, never
+the gateway, run people's agents.
+
+## Open
+
+**Share does not reach across the gateway yet** (decided at the stack's integration: wiring it is not one
+step). Share's scoped grants exist on every host ([[submodule-server-people]] § Invites), but on the
+gateway a person's port still serves only its owner, so another gateway person who opens a Share link into
+someone's host is sent to sign in on the gateway, which hands them to their own host. The guest's
+gateway session would reach the sharer's port only while the sharer's host holds a live grant for
+`gateway:<guest id>`, which takes four changes across modules:
+
+- **Handoff to another port.** `POST /gateway/handoff` names the destination port, and the redirect an
+  unknown visitor gets on a host origin carries the destination (and the invite fragment) through
+  `/gateway/` (this module, [[submodule-web-gateway]]).
+- **`reaches` asks the owner's host.** A visitor other than the owner reaches the port only while the
+  owner's host, asked over its socket as its owner, holds a live grant for `gateway:<visitor>`; the answer
+  is not cached past a revocation (this module, [[submodule-server-host]] § Gateway).
+- **Joining as the gateway identity.** A guest arrives signed but with no grant, so the join routes must
+  be reachable before one exists, and a Share invite redeemed by a gateway-signed request binds its grant
+  to `gateway:<visitor>` instead of a device key ([[submodule-server-people]] § Gateway-spawned hosts,
+  § Invites).
+- **The join page** takes that path when `whoami` says the request is gateway-signed, with no device key
+  ([[submodule-web-access]]).
+
+Until then the gateway's tests pin the refusal (person A's session cannot use person B's port).

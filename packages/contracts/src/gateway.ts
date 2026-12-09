@@ -1,0 +1,185 @@
+import type { AccessInviteCreated, AccessState } from "./access";
+
+/** The team server's own routes, on its own origin and kept from every person's host origin. */
+export const GATEWAY_ROUTE = "/gateway/";
+export const GATEWAY_ACCESS_ROUTE = "/gateway/access/";
+export const GATEWAY_API_ROUTE = "/gateway/api/";
+export const GATEWAY_CLAIM_PATH = "/gateway/claim";
+export const GATEWAY_JOIN_PATH = "/gateway/join";
+/** `POST` on the gateway origin by a signed-in person: a one-time token for their own host's origin. */
+export const GATEWAY_HANDOFF_ROUTE = "/gateway/handoff";
+/** A form `POST` on a person's host origin, from the gateway origin: redeems the handoff token. */
+export const GATEWAY_HOST_SIGN_IN_PATH = "/gateway/sign-in";
+/** The form field the handoff token rides in. */
+export const GATEWAY_HANDOFF_TOKEN_FIELD = "token";
+/** The model proxy: `/llm/<provider>/…` with a person's token, on the gateway's loopback listener. */
+export const GATEWAY_LLM_ROUTE = "/llm/";
+/** On a person's host's unix socket only: the gateway hands it the shared providers' pi entries. */
+export const GATEWAY_MODELS_ROUTE = "/gateway/models";
+/** The gateway-signed principal a person's host trusts on its unix socket, and nowhere else. */
+export const GATEWAY_PRINCIPAL_HEADER = "x-thinkrail-gateway-principal";
+/** The pi providers a person's host gets from the gateway: `gateway-<provider id>`. */
+export const GATEWAY_MODEL_PROVIDER_PREFIX = "gateway-";
+
+export const GATEWAY_PROVIDER_KINDS = ["anthropic", "openai-compatible"] as const;
+export type GatewayProviderKind = (typeof GATEWAY_PROVIDER_KINDS)[number];
+
+export function isGatewayProviderKind(value: unknown): value is GatewayProviderKind {
+	return typeof value === "string" && (GATEWAY_PROVIDER_KINDS as readonly string[]).includes(value);
+}
+
+/** An admin-shared API-key provider as the admin surface sees it: its key is never sent back. */
+export interface GatewayProvider {
+	id: string;
+	name: string;
+	kind: GatewayProviderKind;
+	/** The upstream API base the gateway forwards to, e.g. `https://api.anthropic.com`. */
+	baseUrl: string;
+	/** Model ids offered; empty takes the provider's built-in catalog (Anthropic). */
+	models: string[];
+	createdAt: number;
+	updatedAt: number;
+}
+
+/** Saving a provider: `apiKey` is required for a new one and replaces the stored key when given. */
+export interface GatewayProviderDraft {
+	id?: string;
+	name: string;
+	kind: GatewayProviderKind;
+	baseUrl: string;
+	apiKey?: string;
+	models: string[];
+}
+
+export type GatewayHostStatus = "running" | "stopped" | "missing";
+
+/** Why a person's host could not be reached or started, by the spawner's code. */
+export type GatewayHostError =
+	| "SPAWNER_UNSUPPORTED"
+	| "SPAWNER_INVALID_SPEC"
+	| "SPAWNER_COMMAND_FAILED"
+	| "SPAWNER_START_TIMEOUT"
+	| "GATEWAY_HOST_UNREACHABLE";
+
+export interface GatewayHost {
+	personId: string;
+	status: GatewayHostStatus | null;
+	error?: GatewayHostError;
+}
+
+/** What one person spent through one shared provider, as the provider's responses reported it. */
+export interface GatewayUsage {
+	personId: string;
+	providerId: string;
+	requests: number;
+	inputTokens: number;
+	outputTokens: number;
+	cacheReadTokens: number;
+	cacheWriteTokens: number;
+	lastUsedAt: number;
+}
+
+/** `GET /gateway/api/state`: everything the admin surface shows. */
+export interface GatewayState {
+	access: AccessState;
+	hosts: GatewayHost[];
+	/** Person ids whose model-proxy token the admin revoked. */
+	revoked: string[];
+	providers: GatewayProvider[];
+	usage: GatewayUsage[];
+}
+
+export type GatewayHostAction = "start" | "stop" | "restart";
+
+/** `POST /gateway/handoff`: the person's host origin, and the token that signs this browser in there once. */
+export interface GatewayHandoff {
+	origin: string;
+	token: string;
+	expiresAt: number;
+}
+
+/** Every admin `POST /gateway/api/<route>` and what it takes; each answers the new `GatewayState`. */
+export interface GatewayApiParams {
+	invite: { admin?: boolean; name?: string };
+	"cancel-invite": { inviteId: string };
+	approve: { joinId: string };
+	deny: { joinId: string };
+	"remove-person": { personId: string };
+	host: { personId: string; action: GatewayHostAction };
+	provider: GatewayProviderDraft;
+	"remove-provider": { providerId: string };
+	"model-access": { personId: string; enabled: boolean };
+}
+
+export type GatewayApiRoute = keyof GatewayApiParams;
+
+export interface GatewayInviteResult {
+	state: GatewayState;
+	invite: AccessInviteCreated;
+}
+
+export type GatewayApiResult<R extends GatewayApiRoute> = R extends "invite"
+	? GatewayInviteResult
+	: GatewayState;
+
+export const GATEWAY_ERROR_CODES = [
+	"invalid-request",
+	"missing-header",
+	"foreign-origin",
+	"forbidden",
+	"not-found",
+	"host-failed",
+] as const;
+export type GatewayErrorCode = (typeof GATEWAY_ERROR_CODES)[number];
+
+export function isGatewayErrorCode(value: unknown): value is GatewayErrorCode {
+	return typeof value === "string" && (GATEWAY_ERROR_CODES as readonly string[]).includes(value);
+}
+
+/** One shared provider as a person's host writes it into pi's models.json, keyed by the person's token. */
+export interface GatewayModelsProvider {
+	/** The provider's gateway id; the pi provider is `gateway-<id>`. */
+	id: string;
+	name: string;
+	kind: GatewayProviderKind;
+	/** The gateway's model proxy for this provider. */
+	baseUrl: string;
+	/** The person's model-proxy token, never the provider's key. */
+	apiKey: string;
+	models: string[];
+}
+
+/** `PUT /gateway/models` on a person's host: the complete set, replacing every `gateway-*` provider. */
+export interface GatewayModelsPush {
+	providers: GatewayModelsProvider[];
+}
+
+const MAX_PUSHED_PROVIDERS = 64;
+const MAX_PUSHED_MODELS = 500;
+const PROVIDER_ID = /^[a-z0-9][a-z0-9-]{0,47}$/;
+
+const isText = (value: unknown, max: number): value is string =>
+	typeof value === "string" && value.length > 0 && value.length <= max;
+
+/** A `GatewayModelsPush` from an untrusted body, or null when any part of it is malformed. */
+export function gatewayModelsPushOf(value: unknown): GatewayModelsPush | null {
+	if (typeof value !== "object" || value === null) return null;
+	const { providers } = value as { providers?: unknown };
+	if (!Array.isArray(providers) || providers.length > MAX_PUSHED_PROVIDERS) return null;
+	const parsed: GatewayModelsProvider[] = [];
+	for (const entry of providers) {
+		if (typeof entry !== "object" || entry === null) return null;
+		const { id, name, kind, baseUrl, apiKey, models } = entry as Record<string, unknown>;
+		if (typeof id !== "string" || !PROVIDER_ID.test(id)) return null;
+		if (!isText(name, 128) || !isGatewayProviderKind(kind) || !isText(apiKey, 512)) return null;
+		if (!isText(baseUrl, 2048) || !/^https?:\/\//.test(baseUrl)) return null;
+		if (!Array.isArray(models) || models.length > MAX_PUSHED_MODELS) return null;
+		if (!models.every((model) => isText(model, 256))) return null;
+		parsed.push({ id, name, kind, baseUrl, apiKey, models: models as string[] });
+	}
+	return { providers: parsed };
+}
+
+/** A shared provider's id as the gateway mints it: lowercase letters, digits and dashes. */
+export const isGatewayProviderId = (value: unknown): value is string =>
+	typeof value === "string" && PROVIDER_ID.test(value);

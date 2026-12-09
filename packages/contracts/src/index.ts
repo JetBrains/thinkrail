@@ -169,6 +169,27 @@ export {
 	WORKSPACE_MOCKUP_DIR,
 	WORKSPACE_VIEW_ROUTE,
 } from "./domain";
+export type * from "./gateway";
+export {
+	GATEWAY_ACCESS_ROUTE,
+	GATEWAY_API_ROUTE,
+	GATEWAY_CLAIM_PATH,
+	GATEWAY_ERROR_CODES,
+	GATEWAY_HANDOFF_ROUTE,
+	GATEWAY_HANDOFF_TOKEN_FIELD,
+	GATEWAY_HOST_SIGN_IN_PATH,
+	GATEWAY_JOIN_PATH,
+	GATEWAY_LLM_ROUTE,
+	GATEWAY_MODEL_PROVIDER_PREFIX,
+	GATEWAY_MODELS_ROUTE,
+	GATEWAY_PRINCIPAL_HEADER,
+	GATEWAY_PROVIDER_KINDS,
+	GATEWAY_ROUTE,
+	gatewayModelsPushOf,
+	isGatewayErrorCode,
+	isGatewayProviderId,
+	isGatewayProviderKind,
+} from "./gateway";
 export type * from "./hostShell";
 export {
 	HOST_SHELL_PROTOCOL,

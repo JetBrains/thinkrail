@@ -80,7 +80,11 @@ table (§ Method access), kept here so a client can hide what its principal may 
   as the error's own `reason`, not a `WsErrorDetail`, because the launcher words it, not a client. The four
   spawner codes **`SPAWNER_UNSUPPORTED`**, **`SPAWNER_INVALID_SPEC`**, **`SPAWNER_COMMAND_FAILED`** and
   **`SPAWNER_START_TIMEOUT`** say why a gateway could not run a person's host ([[submodule-server-spawner]])
-  so its admin surface and Error Tracking tell them apart; no wire method returns them yet. One code is named by the client
+  so its admin surface and Error Tracking tell them apart; no wire method returns them, the gateway's
+  admin API carries them as a host's `error` (§ Gateway), beside **`GATEWAY_HOST_UNREACHABLE`** (a host
+  that does not answer on its socket). **`GATEWAY_LINK_INVALID`** is a person's host refusing its
+  `--gateway-secret-file` at boot and **`GATEWAY_PORTS_EXHAUSTED`** a gateway with no host port left to
+  hand out, both only logged. One code is named by the client
   and never sent by the host: **`FRAME_TOO_LARGE`**, a request refused before sending because its frame exceeds `WS_MAX_FRAME_BYTES`
   (below) — the composer hands that prompt back to its draft instead of losing it.
   **`EXTENSION_UI_UNSUPPORTED`** is also used locally: the host's in-process extension UI rejects
@@ -445,6 +449,31 @@ host sees it, so it needs no protocol version.
   one from the shell's origin addressed `to` this surface. Both validate the message shape and drop
   anything else. A surface reaches the shell through `NativeSurfaceBridge`
   (`__THINKRAIL_NATIVE_SURFACE__`, `shellOrigin`, `post`, `subscribe`).
+
+## Gateway
+
+`gateway.ts` is what a team gateway, its admin page and a person's host agree on
+([[submodule-server-gateway]], [[submodule-web-gateway]]); plain HTTP, no wire method and no protocol
+version, since the page and the gateway ship in one binary:
+
+- **Routes:** `GATEWAY_ROUTE` (`/gateway/`, the gateway's own namespace, never routed to a host) with
+  `GATEWAY_ACCESS_ROUTE` (its `/access/*` flows), `GATEWAY_API_ROUTE` (the admin API),
+  `GATEWAY_CLAIM_PATH` / `GATEWAY_JOIN_PATH`; `GATEWAY_HANDOFF_ROUTE` (`/gateway/handoff`, on the gateway
+  origin: `GatewayHandoff { origin, token, expiresAt }` for the person's own host origin) and
+  `GATEWAY_HOST_SIGN_IN_PATH` (`/gateway/sign-in`, on that host origin: a form post whose
+  `GATEWAY_HANDOFF_TOKEN_FIELD` is the token); `GATEWAY_LLM_ROUTE` (`/llm/<provider>/…`, the model proxy);
+  `GATEWAY_MODELS_ROUTE` (`/gateway/models`, on a person's host's socket) and `GATEWAY_PRINCIPAL_HEADER`.
+- **Admin API:** `GatewayState { access: AccessState, hosts: GatewayHost[], revoked, providers:
+  GatewayProvider[], usage: GatewayUsage[] }` from `GET state`; `GatewayApiParams` names each `POST` route's
+  body (`invite`, `cancel-invite`, `approve`, `deny`, `remove-person`, `host`, `provider`,
+  `remove-provider`, `model-access`) and `GatewayApiResult` its answer (the new state; an invite also its
+  `AccessInviteCreated`). A refusal is `{ error: GatewayErrorCode }` (`GATEWAY_ERROR_CODES`,
+  `isGatewayErrorCode`; `foreign-origin` is a call from any origin but the gateway's own). A `GatewayProvider` never carries its key; `GatewayProviderDraft.apiKey` is
+  write-only. `GATEWAY_PROVIDER_KINDS` are `anthropic` and `openai-compatible` (`isGatewayProviderKind`).
+- **Models push:** `GatewayModelsPush { providers: GatewayModelsProvider[] }`, each `{ id, name, kind,
+  baseUrl, apiKey, models }` with the proxy URL and the person's token; `gatewayModelsPushOf` validates an
+  untrusted body (ids per `isGatewayProviderId`, at most 64 providers and 500 models each) and
+  `GATEWAY_MODEL_PROVIDER_PREFIX` (`gateway-`) is the pi provider id prefix a host writes them under.
 
 ## Channel
 

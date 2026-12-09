@@ -1,0 +1,190 @@
+import { GATEWAY_PRINCIPAL_HEADER } from "@thinkrail/contracts";
+import type { ServerWebSocket, WebSocketHandler } from "bun";
+import { logger } from "../log";
+import { signGatewayPrincipal } from "../people";
+import type { ReachedHost } from "./hosts";
+
+const log = logger("gateway");
+
+/** The gateway's own credential cookies: never forwarded to a host, never set by one. */
+export const GATEWAY_COOKIES = {
+	owner: "tr_gateway_owner",
+	session: "tr_gateway_session",
+} as const;
+const GATEWAY_COOKIE_PREFIX = "tr_gateway_";
+
+/** The session cookie of a person's host origin on `port`; no other port reads it. */
+export const hostCookieName = (port: number): string => `${GATEWAY_COOKIE_PREFIX}host_${port}`;
+
+const HOP_BY_HOP = new Set([
+	"connection",
+	"keep-alive",
+	"transfer-encoding",
+	"te",
+	"trailer",
+	"upgrade",
+	"proxy-authorization",
+	"proxy-connection",
+	GATEWAY_PRINCIPAL_HEADER,
+]);
+const WEBSOCKET_HANDSHAKE = /^sec-websocket-/;
+const MAX_QUEUED_MESSAGES = 256;
+
+/** The `Cookie` header without the gateway's own cookies, or null when nothing else is left. */
+export function withoutGatewayCookies(header: string | null): string | null {
+	if (!header) return null;
+	const kept = header
+		.split(";")
+		.map((part) => part.trim())
+		.filter((part) => part !== "" && !part.startsWith(GATEWAY_COOKIE_PREFIX));
+	return kept.length > 0 ? kept.join("; ") : null;
+}
+
+function upstreamHeaders(source: Headers, websocket: boolean): Headers {
+	const headers = new Headers();
+	for (const [name, value] of source) {
+		if (HOP_BY_HOP.has(name) || name === "cookie") continue;
+		if (websocket && WEBSOCKET_HANDSHAKE.test(name)) continue;
+		headers.set(name, value);
+	}
+	const cookie = withoutGatewayCookies(source.get("cookie"));
+	if (cookie) headers.set("cookie", cookie);
+	return headers;
+}
+
+function downstreamHeaders(source: Headers): Headers {
+	const headers = new Headers();
+	for (const [name, value] of source) {
+		if (HOP_BY_HOP.has(name) || name === "set-cookie") continue;
+		headers.set(name, value);
+	}
+	for (const cookie of source.getSetCookie()) {
+		if (!cookie.trimStart().startsWith(GATEWAY_COOKIE_PREFIX)) headers.append("set-cookie", cookie);
+	}
+	return headers;
+}
+
+const targetOf = (url: URL): string => `${url.pathname}${url.search}`;
+
+/** One HTTP request to the person's host over its socket, signed as `personId`; bodies stream both ways. */
+export async function proxyHttp(
+	req: Request,
+	url: URL,
+	host: ReachedHost,
+	personId: string,
+): Promise<Response> {
+	const target = targetOf(url);
+	const headers = upstreamHeaders(req.headers, false);
+	headers.set(
+		GATEWAY_PRINCIPAL_HEADER,
+		signGatewayPrincipal(host.link.secret, { method: req.method, path: target }, personId),
+	);
+	const hasBody = req.method !== "GET" && req.method !== "HEAD";
+	const answer = await fetch(`http://localhost${target}`, {
+		unix: host.socketPath,
+		method: req.method,
+		headers,
+		...(hasBody ? { body: req.body, duplex: "half" } : {}),
+		redirect: "manual",
+		decompress: false,
+		signal: req.signal,
+	});
+	return new Response(answer.body, {
+		status: answer.status,
+		statusText: answer.statusText,
+		headers: downstreamHeaders(answer.headers),
+	});
+}
+
+type Message = string | Uint8Array<ArrayBuffer>;
+
+/** Bun's client, which takes headers and `ws+unix://`; the DOM lib in scope types only the browser's. */
+const HostWebSocket = WebSocket as unknown as new (
+	url: string,
+	options: { headers: Record<string, string> },
+) => WebSocket;
+
+/** A browser WebSocket the gateway relays to the same route on the person's host. */
+export interface RelayedSocket {
+	readonly personId: string;
+	readonly host: ReachedHost;
+	readonly target: string;
+	readonly headers: Headers;
+	upstream?: WebSocket;
+	queue: Message[];
+}
+
+const sendableCode = (code: number): number =>
+	code === 1000 || (code >= 3000 && code <= 4999) ? code : 1001;
+
+/** Relays upgraded sockets and remembers them per person, so removing a person ends theirs at once. */
+export class SocketRelay {
+	readonly #open = new Map<string, Set<ServerWebSocket<RelayedSocket>>>();
+
+	data(req: Request, url: URL, host: ReachedHost, personId: string): RelayedSocket {
+		return {
+			personId,
+			host,
+			target: targetOf(url),
+			headers: upstreamHeaders(req.headers, true),
+			queue: [],
+		};
+	}
+
+	closeFor(personId: string): void {
+		for (const ws of this.#open.get(personId) ?? []) ws.close(1001, "removed");
+	}
+
+	closeAll(): void {
+		for (const sockets of this.#open.values()) for (const ws of sockets) ws.close(1001);
+	}
+
+	readonly handler: WebSocketHandler<RelayedSocket> = {
+		maxPayloadLength: 16 * 1024 * 1024,
+		backpressureLimit: 256 * 1024 * 1024,
+		open: (ws) => {
+			const { data } = ws;
+			const sockets = this.#open.get(data.personId) ?? new Set();
+			sockets.add(ws);
+			this.#open.set(data.personId, sockets);
+			const headers: Record<string, string> = Object.fromEntries(data.headers);
+			headers[GATEWAY_PRINCIPAL_HEADER] = signGatewayPrincipal(
+				data.host.link.secret,
+				{ method: "GET", path: data.target },
+				data.personId,
+			);
+			const upstream = new HostWebSocket(`ws+unix://${data.host.socketPath}:${data.target}`, {
+				headers,
+			});
+			upstream.binaryType = "arraybuffer";
+			data.upstream = upstream;
+			upstream.onopen = () => {
+				for (const message of data.queue) upstream.send(message);
+				data.queue = [];
+			};
+			upstream.onmessage = (event) => {
+				const frame = event.data as string | ArrayBuffer;
+				if (ws.send(frame) === 0) ws.close(1013, "slow consumer");
+			};
+			upstream.onclose = (event) => ws.close(sendableCode(event.code), event.reason);
+			upstream.onerror = () => {
+				log.debug("a relayed socket's host side failed");
+				ws.close(1011);
+			};
+		},
+		message: (ws, raw) => {
+			const { upstream, queue } = ws.data;
+			const message: Message = typeof raw === "string" ? raw : Uint8Array.from(raw);
+			if (upstream?.readyState === WebSocket.OPEN) upstream.send(message);
+			else if (queue.length < MAX_QUEUED_MESSAGES) queue.push(message);
+			else ws.close(1013, "host not ready");
+		},
+		close: (ws, code, reason) => {
+			this.#open.get(ws.data.personId)?.delete(ws);
+			const { upstream } = ws.data;
+			if (upstream && upstream.readyState <= WebSocket.OPEN) {
+				upstream.close(sendableCode(code), reason);
+			}
+		},
+	};
+}

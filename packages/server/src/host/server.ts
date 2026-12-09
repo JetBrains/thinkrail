@@ -27,6 +27,7 @@ import {
 	EXTENSION_ASSETS_ROUTE,
 	FEEDBACK_SURVEY_PROTOCOL_VERSION,
 	FONTS_PROTOCOL_VERSION,
+	GATEWAY_MODELS_ROUTE,
 	GITHUB_STAR_PROTOCOL_VERSION,
 	IMAGES_ROUTE,
 	INSTALLED_EXTENSIONS_PROTOCOL_VERSION,
@@ -162,6 +163,7 @@ import { forgetImageSession, resetImages, serveImage, setImageSource } from "../
 import { watchLocalLocales } from "../locales";
 import { logger, observeLoggedErrors } from "../log";
 import {
+	type GatewayLink,
 	isCurrentPrincipal,
 	liveClaimToken,
 	mintClaimToken,
@@ -245,7 +247,7 @@ import {
 	type WorkspaceLifecycleEvent,
 } from "../workspaces";
 import { AbandonmentReporter } from "./abandonmentReporter";
-import { ownerRedirect, requestAccess, viewTokenPrincipal } from "./accessAuth";
+import { ownerRedirect, type RequestAccess, requestAccess, viewTokenPrincipal } from "./accessAuth";
 import {
 	authorizeDialogReply,
 	canAnswerDialog,
@@ -290,6 +292,7 @@ import {
 import { serveUserFonts } from "./fontRoutes";
 import { forwardedRequest } from "./forwarded";
 import { setFsNudgePublisher } from "./fsNudge";
+import { createGatewayAccess } from "./gatewayAccess";
 import { applyGitCeiling } from "./gitCeiling";
 import {
 	handleRequest,
@@ -406,6 +409,8 @@ export interface CreateServerOptions {
 	relayConnect?: (url: string) => ChannelTransport;
 	/** Web Push delivery; the e2e harness injects a fake push service. */
 	push?: { fetch?: WebPushFetch; subject?: string };
+	/** A gateway-spawned host: trust this gateway's signed principal on the unix socket. */
+	gateway?: GatewayLink;
 }
 
 /** `createServer({ relay })`: where the relay role listens and what it lets each host spend. */
@@ -618,6 +623,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	const tailnetIdentifier = createTailnetIdentifier(options.tailscale ?? createLocalApi());
 	const tailnetAttribution = { identifier: tailnetIdentifier, onChanged: publishAccessChanged };
 	const sideConnections = new Set<SideConnection>();
+	const gatewayAccess = options.gateway ? createGatewayAccess(options.gateway) : null;
 	if (mintClaimToken(peopleState())) log.info("this host has no owner yet; a claim link is ready");
 
 	const handle = async (req: Request, url: URL, from: AccessRequest): Promise<Response> => {
@@ -905,18 +911,25 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			warnRefusal(refusal.code);
 			return refusalResponse(refusal);
 		}
+		const signed = gatewayAccess?.signedPerson(req, url, incoming.via);
+		if (signed === null) return new Response("unauthorized", { status: 401 });
+		if (gatewayAccess && signed !== undefined && url.pathname === GATEWAY_MODELS_ROUTE) {
+			return gatewayAccess.serveModels(req, signed);
+		}
 		if (url.pathname === CHANNEL_ROUTE) {
 			if (!channelHandshakes.hit(address)) return tooManyHandshakes();
 			return incoming.upgrade({ route: "channel" })
 				? undefined
 				: new Response("ws upgrade failed", { status: 400 });
 		}
+		const resolveAccess = async (): Promise<RequestAccess> =>
+			gatewayAccess && signed !== undefined
+				? { principal: gatewayAccess.principal(signed) }
+				: requestAccess(req, url, cookies, peer, tailnetAttribution);
 		const redirect = ownerRedirect(req, url, cookies);
 		if (redirect) return redirect;
 		const view = viewTokenPrincipal(url);
-		const resolved = view
-			? { principal: view }
-			: await requestAccess(req, url, cookies, peer, tailnetAttribution);
+		const resolved = view ? { principal: view } : await resolveAccess();
 		const { principal } = resolved;
 		if (url.pathname === "/ws" || url.pathname === SPEECH_SOCKET_ROUTE) {
 			if (principal.kind === "anonymous") {
@@ -927,13 +940,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		}
 		if (url.pathname === "/ws") {
 			await refreshRecentProjectFolders(RECENT_FOLDER_CHECK_BUDGET_MS);
-			const { principal: admitted } = await requestAccess(
-				req,
-				url,
-				cookies,
-				peer,
-				tailnetAttribution,
-			);
+			const { principal: admitted } = await resolveAccess();
 			if (admitted.kind === "anonymous") return new Response("unauthorized", { status: 401 });
 			return incoming.upgrade({ route: "wire", client: clientDataOf(url.searchParams, admitted) })
 				? undefined
@@ -956,7 +963,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		hostname: host,
 		...(tls ? { tls } : {}),
 		...(socket ? { socket } : {}),
-		fetch(req, srv) {
+		fetch(req, srv, via) {
 			const peer = srv.requestIP(req);
 			const { url, address, headers } = forwardedRequest(req, peer?.address, behindProxy);
 			return route({
@@ -967,6 +974,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				guard: guardRequest,
 				peer,
 				cookies: accessCookieNames(srv.port ?? port),
+				via,
 				upgrade: (data) => srv.upgrade(req, { data }),
 			});
 		},

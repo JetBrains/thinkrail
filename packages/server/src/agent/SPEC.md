@@ -339,6 +339,18 @@ re-opened transcripts provider-valid.
       one.
     - A save or removal that changes the file refreshes the runtime (best-effort; a refresh failure is
       logged, since the file is already written) and publishes `provider.changed`; a no-op does neither.
+  - `gatewayModels` — `setGatewayModels(push)`, the models.json writer for a team gateway's shared
+    providers ([[submodule-server-gateway]], [[submodule-server-host]] § Gateway): it replaces every
+    `gateway-<id>` provider with the pushed set and leaves every other provider byte-for-byte alone, so a
+    person's own subscriptions, keys and custom endpoints keep working beside the team's. Each entry's
+    `baseUrl` is the gateway's model proxy and its `apiKey` the person's proxy token, never the provider's
+    key. An `anthropic` provider is `anthropic-messages` with pi's built-in Anthropic catalog copied into
+    `models` (the listed ids only, when the admin listed some; `compat.allowedFallbackModels` dropped, it
+    names the built-in provider), because pi gives a new provider id no built-in models. An
+    `openai-compatible` one is `openai-completions` with the custom endpoints' compat and the listed ids,
+    each taking pi's built-in OpenAI metadata when it has that id. Copying the catalog drifts with pi
+    upgrades only until the next push, which every host start brings. Writes go through `modelsFile`
+    serialized, and a change refreshes the runtime and publishes `provider.changed` like a custom endpoint.
   - `agentSessionManager` — sessions keyed by `session.sessionId` (each `Entry` also tracks its
     `workspaceId`), `createSession({ cwd, workspaceId, model?, thinkingLevel? })` → `createAgentSession(...)`
     with a per-session `SessionManager` **and `buildSessionSettings(cwd, projectTrusted)`** (the user's
@@ -1513,7 +1525,8 @@ re-opened transcripts provider-valid.
   pre-bootstrap `configurePiRuntimeGenerationInitializer` composition seam; `listModelContextSettings` /
   `setModelContextWindow` (the `modelContext` adapter); `disableSessionServerFallback` (the `serverFallback` repair); `readCacheWarmingSetting` / `writeCacheWarmingMode`
   (the `cacheWarming` adapter); `listCustomEndpoints` / `probeCustomEndpoint` /
-  `saveCustomEndpoint` / `removeCustomEndpoint` (the `customEndpoints` adapter); `setModelsFilePublisher`
+  `saveCustomEndpoint` / `removeCustomEndpoint` (the `customEndpoints` adapter); `setGatewayModels` (the
+  `gatewayModels` adapter); `setModelsFilePublisher`
   (their shared `provider.changed` seam); `piLoginOptions` (pi login options
   carrying the lazily created installation device id, for `auth`);
   `completeOnce`/`pickModel` +
