@@ -23,14 +23,15 @@ unchanged in Bun and in browsers.
   stream multiplexing, flow control, liveness, and the HTTP-over-stream and messages-over-stream
   conventions.
 - **Public surface:** `acceptChannel`, `connectChannel`, `createChannelKeys`, `channelKeysFrom`,
-  `verifyBinding`, `ChannelError`, `wsTransport`, `memoryTransportPair`, `HTTP_STREAM_KIND`,
+  `verifyBinding`, `ChannelError`, `wsTransport`, `memoryTransportPair`, `ServerSocketTransport`,
+  `streamTransport`, `streamCloseCode`, `HTTP_STREAM_KIND`,
   `encodeHttpRequestHead`, `decodeHttpRequestHead`, `encodeHttpResponseHead`, `decodeHttpResponseHead`,
   `streamBody`, `type StreamBody`, `encodeStreamMessage`, `StreamMessageReader`, `writeStreamMessage`, `readStreamMessages`,
   `type StreamMessage`,
   `type AcceptOptions`, `type AdmitDecision`, `type ConnectOptions`, `type ChannelCloseEvent`,
   `type ChannelErrorCode`, `type ChannelKeys`, `type ChannelKeySource`, `type ChannelPeer`,
   `type ChannelStream`, `type ChannelTransport`, `type HttpHeaders`, `type HttpRequestHead`,
-  `type HttpResponseHead`, `type MemoryTransportOptions`, `type SecureChannel`.
+  `type HttpResponseHead`, `type MemoryTransportOptions`, `type SecureChannel`, `type ServerSocket`.
 - **Allowed deps:** `@noble/curves` (X25519, Ed25519), `@noble/ciphers` (ChaCha20-Poly1305),
   `@noble/hashes` (BLAKE2s, HMAC), all pinned in the root catalog; web-standard globals
   (`TextEncoder`, `WebSocket`, timers). Nothing in the workspace.
@@ -164,15 +165,25 @@ or a text message that is not UTF-8 — the codes a WebSocket closes with. `Stre
 `ChannelTransport` is an ordered, message-preserving byte pipe; handshake messages and frames are
 WebSocket binary messages. `wsTransport(socket)` adapts a browser/Bun client `WebSocket`
 (`binaryType = "arraybuffer"`), queues sends made while it connects, and narrows close codes to the
-ones a client may send (1000, 3000–4999). Hosts adapt their server socket to the same interface.
+ones a client may send (1000, 3000–4999). `ServerSocketTransport` adapts a server-side socket (Bun's
+`ServerWebSocket` shape, `ServerSocket`) whose handlers call `received` and `closed`; a text message is
+no channel traffic and closes it with 4400. Hosts and relays use it.
+
+`streamTransport(stream)` makes a channel stream another channel's transport, so a relay carries a
+client's channel to a host inside its own channel with the host ([[submodule-server-relay]]). Each
+transport message is one binary stream message (§ Messages over a stream); `close(code)` writes the
+code as a final text message (four digits, read back by `streamCloseCode`) and ends the stream. *Why
+not RESET:* a reset drops what the receiver has not read yet, so a refusal's code would overtake the
+encrypted `CLOSE` before it, while a message arrives after the data before it. The peer's END without
+a code closes with 1000, a RESET with its code.
 `memoryTransportPair({ latencyMs, bytesPerTick, tamper })` links two in-memory ends for tests. Delivery
 is always asynchronous and in order; `bytesPerTick` throttles each direction per scheduler tick and
 drives `bufferedAmount`; `tamper` may rewrite or drop a message.
 
 ## Deliberately not here
 
-- No routing or relaying: a relay forwards the transport's bytes and never sees a key. Reconnecting to
-  a host is the link subpath's, above any transport.
+- No routing or relaying: a relay forwards the transport's bytes (through `streamTransport` on the
+  host's side) and never sees a key. Reconnecting to a host is the link subpath's, above any transport.
 - No persistence or key storage: callers keep the identity key and the channel secret.
 - No resumption: a reconnect is a fresh handshake. Replay safety and delivery after a reconnect belong
   to the wire's resume/ack, not to the channel.
@@ -184,7 +195,8 @@ drives `bufferedAmount`; `tamper` may rewrite or drop a message.
 failures (wrong pinned key, forged bindings, a rotated static key, an XX answer to IK, prologue
 mismatch), refusal, handshake and ping timeouts, an IK replay, a flipped ciphertext byte, three 5 MiB
 streams through a 1 KiB-per-tick transport with the unread bound checked, transport backpressure,
-resets and closes, `bufferedAmount`, the HTTP heads, stream messages split at every size, and a real
-WebSocket. The Noise core is cross-checked against the
+resets and closes, `bufferedAmount`, the HTTP heads, stream messages split at every size, a real
+WebSocket, and a channel nested in another channel's stream (a round trip, an IK refusal's code, a
+close delivered after the data before it). The Noise core is cross-checked against the
 cacophony vectors for both patterns, embedded in `src/fixtures/cacophony-vectors.json` from
 cacophony commit `18b7348c`.
