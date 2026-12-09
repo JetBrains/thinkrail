@@ -1,11 +1,11 @@
-import { RiSearchLine } from "@remixicon/react";
+import { RiCheckLine, RiPuzzleLine, RiSearchLine } from "@remixicon/react";
 import type {
 	ExtensionBrowseEntry,
 	ExtensionBrowseResult,
 	WsErrorCode,
 } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
-import { useT } from "@thinkrail/locales/react";
+import { type Translator, useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { LoadingRegion } from "@thinkrail/ui/skeleton";
@@ -16,16 +16,16 @@ import {
 	SETTINGS_ROW_INSET,
 	SETTINGS_ROWS,
 	SETTINGS_TAG,
-	SettingsGroup,
 	SettingsLine,
 	SettingsList,
 	SettingsNotice,
 	useSettingsListRow,
 } from "@/settingsKit";
-import { CHIP_CLASS } from "./PiPackagesSettings";
 import { SETTING } from "./settingsCatalog";
 
 export const AUTHORING_GUIDE_URL = "https://thinkrail.ai/docs/build-an-extension/";
+export const EXTENSIONS_SHOWCASE_URL = "https://thinkrail.ai/extensions/";
+export const PI_GALLERY_URL = "https://pi.dev/packages";
 
 export type ExtensionBrowseRead =
 	| { status: "loading" }
@@ -90,7 +90,37 @@ export function matchesBrowseQuery(entry: ExtensionBrowseEntry, query: string): 
 	);
 }
 
+/** "Adds agent tools · chat cards" from a listing's halves, in the Installed list's words. */
+export function listingAddsLine(
+	t: Translator,
+	halves: readonly ExtensionBrowseEntry["halves"][number][],
+): string | null {
+	const listed = [
+		...(halves.includes("server") ? [t("settings.extensionBrowse.adds.tools")] : []),
+		...(halves.includes("web") ? [t("settings.extensions.adds.cards")] : []),
+	];
+	return listed.length > 0 ? t("settings.extensions.adds", { list: listed.join(" · ") }) : null;
+}
+
+/** "by Jane Doe · v1.2.0", or the version alone when the listing names no author. */
+export function listingByline(
+	t: Translator,
+	listing: { author?: string | undefined; version?: string | undefined },
+): string | null {
+	const version = listing.version
+		? t("settings.extensionBrowse.version", { version: listing.version })
+		: null;
+	const author = listing.author
+		? t("settings.extensionBrowse.byAuthor", { author: listing.author })
+		: null;
+	const parts = [author, version].filter((part): part is string => part !== null);
+	return parts.length > 0 ? parts.join(" · ") : null;
+}
+
 type SideProps = ReturnType<typeof useSettingsListRow>["sideProps"];
+
+const LINK_CLASS =
+	"tr-text-metadata text-primary underline underline-offset-2 focus-visible:focus-ring";
 
 function ExternalLink({
 	href,
@@ -111,7 +141,7 @@ function ExternalLink({
 			href={href}
 			target="_blank"
 			rel="noopener noreferrer"
-			className="tr-text-metadata text-primary underline underline-offset-2 focus-visible:focus-ring"
+			className={LINK_CLASS}
 		>
 			{label} ↗
 		</a>
@@ -129,46 +159,43 @@ export function ExtensionBrowseCard({
 	const { rowProps, sideProps } = useSettingsListRow(entry.name);
 	const title = entry.title ?? entry.name;
 	const fit = extensionApiFit(entry.api);
-	const installable = !entry.installed && fit === "compatible";
+	const incompatible = !entry.installed && fit !== "compatible";
+	const byline = listingByline(t, entry);
+	const adds = listingAddsLine(t, entry.halves);
 	return (
 		<li
 			{...rowProps}
 			data-testid="extension-browse-card"
 			data-name={entry.name}
 			className={cn(
-				"flex flex-wrap items-start gap-8 border-border-muted border-b py-6 last:border-b-0",
+				"flex items-start gap-12 border-border-muted border-b py-8 last:border-b-0",
 				SETTINGS_ROW_INSET,
 				SETTINGS_ROW_FOCUS,
 			)}
 		>
-			<div className="flex min-w-[12rem] flex-1 flex-col items-start gap-2 px-4 py-2">
-				<span className="flex min-w-0 max-w-full flex-wrap items-center gap-x-8 gap-y-4">
+			<span
+				aria-hidden
+				className="mt-2 flex size-32 shrink-0 items-center justify-center rounded-sm bg-control-bg text-text-muted"
+			>
+				<RiPuzzleLine className="size-16" />
+			</span>
+			<div className="flex min-w-[12rem] flex-1 flex-col items-start gap-2 py-2">
+				<span className="flex min-w-0 max-w-full flex-wrap items-baseline gap-x-8 gap-y-2">
 					<span className="wrap-anywhere tr-title-compact text-text-default">{title}</span>
-					<span className="tr-text-metadata text-text-muted">{entry.version}</span>
-					{entry.halves.includes("server") ? (
+					{byline ? (
 						<span
-							data-testid="extension-browse-tools"
-							className={cn("tr-text-metadata", CHIP_CLASS)}
+							data-testid="extension-browse-byline"
+							className="wrap-anywhere tr-text-metadata text-text-muted"
 						>
-							{t("settings.extensionBrowse.agentTools")}
+							{byline}
 						</span>
 					) : null}
-					{entry.halves.includes("web") ? (
-						<span
-							data-testid="extension-browse-cards"
-							className={cn("tr-text-metadata", CHIP_CLASS)}
-						>
-							{t("settings.installedExtensions.chatCards")}
-						</span>
-					) : null}
-					{entry.installed ? (
-						<span
-							data-testid="extension-browse-installed"
-							className={cn(SETTINGS_TAG, "text-text-muted")}
-						>
-							{t("settings.extensionBrowse.installed")}
-						</span>
-					) : fit === "compatible" ? null : (
+				</span>
+				{entry.description ? (
+					<span className="tr-text-ui text-text-default break-words">{entry.description}</span>
+				) : null}
+				{incompatible ? (
+					<span className="flex min-w-0 max-w-full flex-wrap items-center gap-x-8 gap-y-2">
 						<span
 							data-testid="extension-browse-incompatible"
 							className={cn(SETTINGS_TAG, "border-feedback-warning text-feedback-warning")}
@@ -177,22 +204,18 @@ export function ExtensionBrowseCard({
 								? t("settings.installedExtensions.incompatible.older")
 								: t("settings.installedExtensions.incompatible.newer")}
 						</span>
-					)}
-				</span>
-				<span className="wrap-anywhere tr-text-metadata text-text-muted">
-					{[entry.name, entry.author].filter(Boolean).join(" · ")}
-				</span>
-				{entry.description ? (
-					<span className="tr-text-ui text-text-default break-words">{entry.description}</span>
-				) : null}
-				{entry.installed || fit === "compatible" ? null : (
-					<span
-						data-testid="extension-browse-incompatible-hint"
-						className="wrap-anywhere tr-text-metadata text-text-muted"
-					>
-						{t("settings.extensionBrowse.incompatibleHint", { api: entry.api })}
+						<span
+							data-testid="extension-browse-incompatible-hint"
+							className="wrap-anywhere tr-text-metadata text-text-muted"
+						>
+							{t("settings.extensionBrowse.incompatibleHint", { api: entry.api })}
+						</span>
 					</span>
-				)}
+				) : adds ? (
+					<span data-testid="extension-browse-adds" className="tr-text-metadata text-text-muted">
+						{adds}
+					</span>
+				) : null}
 			</div>
 			<div className="ml-auto flex shrink-0 flex-wrap items-center gap-8 self-center">
 				<ExternalLink
@@ -209,20 +232,75 @@ export function ExtensionBrowseCard({
 						sideProps={sideProps}
 					/>
 				) : null}
-				{installable ? (
+				{entry.installed ? (
+					<span
+						data-testid="extension-browse-installed"
+						className="flex items-center gap-4 tr-text-ui text-text-default"
+					>
+						<RiCheckLine aria-hidden className="size-14 text-feedback-success" />
+						{t("settings.extensionBrowse.installed")}
+					</span>
+				) : (
 					<Button
-						variant="outline"
+						variant="soft-primary"
 						size="m"
 						{...sideProps}
 						aria-haspopup="dialog"
 						data-testid="extension-browse-install"
+						disabled={incompatible}
 						onClick={() => onInstall(entry)}
 					>
 						{t("settings.extensionBrowse.install")}
 					</Button>
-				) : null}
+				)}
 			</div>
 		</li>
+	);
+}
+
+/** Install from a link…, the two galleries and the authoring guide: reachable in every Discover state. */
+function DiscoverFooter({ onInstallFromLink }: { onInstallFromLink: () => void }) {
+	const t = useT();
+	return (
+		<SettingsLine
+			rowId="extension-browse-footer"
+			settingId={SETTING.installPackage.id}
+			testId="extension-browse-footer"
+			className="flex flex-wrap items-center justify-between gap-x-16 gap-y-8 py-8"
+		>
+			<span className="flex flex-wrap items-center gap-x-8 gap-y-4">
+				<span className="tr-text-metadata text-text-muted">
+					{t("settings.extensionBrowse.footer.prompt")}
+				</span>
+				<Button
+					variant="outline"
+					size="m"
+					tabIndex={0}
+					aria-haspopup="dialog"
+					data-testid="packages-install"
+					onClick={onInstallFromLink}
+				>
+					{t("settings.extensionBrowse.installFromLink")}
+				</Button>
+			</span>
+			<span className="flex flex-wrap items-center gap-x-12 gap-y-4">
+				<ExternalLink
+					href={EXTENSIONS_SHOWCASE_URL}
+					label={t("settings.extensionBrowse.showcase")}
+					testId="extensions-gallery-link"
+				/>
+				<ExternalLink
+					href={PI_GALLERY_URL}
+					label={t("settings.extensionBrowse.piGallery")}
+					testId="packages-gallery-link"
+				/>
+				<ExternalLink
+					href={AUTHORING_GUIDE_URL}
+					label={t("settings.extensionBrowse.buildYourOwn")}
+					testId="extension-browse-build"
+				/>
+			</span>
+		</SettingsLine>
 	);
 }
 
@@ -232,6 +310,7 @@ export interface ExtensionBrowseProps {
 	onQueryChange: (query: string) => void;
 	onRetry: () => void;
 	onInstall: (entry: ExtensionBrowseEntry) => void;
+	onInstallFromLink: () => void;
 }
 
 export function ExtensionBrowse({
@@ -240,20 +319,16 @@ export function ExtensionBrowse({
 	onQueryChange,
 	onRetry,
 	onInstall,
+	onInstallFromLink,
 }: ExtensionBrowseProps) {
 	const t = useT();
 	const entries = read.status === "loaded" ? read.result.extensions : [];
 	const shown = entries.filter((entry) => matchesBrowseQuery(entry, query));
 	return (
-		<SettingsGroup
-			testId="settings-extension-browse"
-			title={t("settings.extensionBrowse.title")}
-			description={
-				<span data-testid="extension-browse-trust">
-					{t("settings.extensionBrowse.description")}
-				</span>
-			}
-		>
+		<div data-testid="settings-extension-browse" className="flex flex-col gap-12">
+			<SettingsNotice variant="info" testId="extension-browse-trust">
+				<span className="break-words">{t("settings.extensionBrowse.description")}</span>
+			</SettingsNotice>
 			<div
 				data-setting-id={SETTING.extensionBrowse.id}
 				data-status={read.status}
@@ -261,36 +336,34 @@ export function ExtensionBrowse({
 			>
 				{read.status === "loading" ? <LoadingRegion rows={2} className="py-8" /> : null}
 				{read.status === "failed" ? (
-					<div className="py-8">
-						<SettingsNotice
-							variant="error"
-							rowId="extension-browse-failed"
-							testId="extension-browse-failed"
-							action={
-								<Button
-									variant="outline"
-									size="s"
-									tabIndex={0}
-									data-testid="extension-browse-retry"
-									onClick={onRetry}
-								>
-									{t("common.retry")}
-								</Button>
-							}
-						>
-							<span className="flex flex-col gap-2 break-words">
-								<span>
-									{t(
-										(read.code && FAILURE_COPY[read.code]) ??
-											"settings.extensionBrowse.failed.unreachable",
-									)}
-								</span>
-								<span className="text-text-muted">
-									{t("settings.extensionBrowse.failed.installedWork")}
-								</span>
+					<SettingsNotice
+						variant="error"
+						rowId="extension-browse-failed"
+						testId="extension-browse-failed"
+						action={
+							<Button
+								variant="outline"
+								size="s"
+								tabIndex={0}
+								data-testid="extension-browse-retry"
+								onClick={onRetry}
+							>
+								{t("common.retry")}
+							</Button>
+						}
+					>
+						<span className="flex flex-col gap-2 break-words">
+							<span>
+								{t(
+									(read.code && FAILURE_COPY[read.code]) ??
+										"settings.extensionBrowse.failed.unreachable",
+								)}
 							</span>
-						</SettingsNotice>
-					</div>
+							<span className="text-text-muted">
+								{t("settings.extensionBrowse.failed.installedWork")}
+							</span>
+						</span>
+					</SettingsNotice>
 				) : null}
 				{read.status === "loaded" && entries.length === 0 ? (
 					<SettingsLine
@@ -320,7 +393,7 @@ export function ExtensionBrowse({
 							<ExtensionSearchField
 								testId="extension-browse-search"
 								label={t("settings.extensionBrowse.searchLabel")}
-								placeholder={t("settings.extensionBrowse.searchPlaceholder")}
+								placeholder={t("settings.extensionBrowse.searchLabel")}
 								value={query}
 								onChange={onQueryChange}
 							/>
@@ -328,7 +401,7 @@ export function ExtensionBrowse({
 						{shown.length === 0 ? (
 							<p
 								data-testid="extension-browse-no-match"
-								className="py-8 tr-text-metadata text-text-muted"
+								className="px-8 py-8 tr-text-metadata text-text-muted"
 							>
 								{t("settings.extensionBrowse.noMatch", { query: query.trim() })}
 							</p>
@@ -347,6 +420,9 @@ export function ExtensionBrowse({
 					</>
 				) : null}
 			</div>
-		</SettingsGroup>
+			<div className="border-border-muted border-t pt-4">
+				<DiscoverFooter onInstallFromLink={onInstallFromLink} />
+			</div>
+		</div>
 	);
 }
