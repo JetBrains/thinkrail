@@ -4,7 +4,7 @@ type: submodule-design
 status: active
 title: push — Web Push to a device's installed PWA
 parent: module-server
-references: [remote-access]
+references: [remote-access, submodule-server-host, module-contracts]
 tags: [remote, public-surface-checked]
 ---
 
@@ -13,8 +13,8 @@ tags: [remote, public-surface-checked]
 The host's half of standard Web Push ([[remote-access]] Decision 10): it tells a phone's installed PWA
 that a chat needs input or finished. The push goes through the browser vendor's push service, is
 signed with the host's own VAPID key and is encrypted to the device. Everything is built on
-`node:crypto`. Nothing calls the module yet: the phone work adds the wire method that stores a
-subscription and the notifier that sends.
+`node:crypto`. `host` composes it ([[submodule-server-host]] § Web Push): the `push.*` wire methods, who
+a push goes to and what it says.
 
 ## Boundary
 
@@ -22,13 +22,16 @@ subscription and the notifier that sends.
   - the host's VAPID key pair (`<dataDir>/push/vapid.json`) and the RFC 8292 authorization;
   - RFC 8291 `aes128gcm` payload encryption;
   - the send to a push service;
-  - the device → subscription store (`<dataDir>/push/subscriptions.json`).
+  - the device → subscription store (`<dataDir>/push/subscriptions.json`);
+  - the allow-list of push services a subscription may name (`isKnownPushService`);
+  - when a chat's state is worth a push (`createPushTriggers`, § Triggers).
 - **Public surface (barrel):** `loadVapidKeys`, `VapidKeys`, `sendWebPush`, `SendWebPushOptions`,
   `WebPushResult`, `WebPushUrgency`, `WebPushFetch`, `MAX_WEB_PUSH_PLAINTEXT`,
   `createPushSubscriptionStore`, `PushSubscriptionStore`, `DeviceWebPushSubscription`,
-  `WebPushSubscription`, `parseWebPushSubscription`.
-- **Allowed deps:** `persistence` (only `dataDir`, for the default folder); `node:crypto`, `node:fs`,
-  `node:path`. The caller injects `fetch` and the clock.
+  `WebPushSubscription`, `parseWebPushSubscription`, `isKnownPushService`, `createPushTriggers`,
+  `PushTrigger`, `PushTriggers`.
+- **Allowed deps:** `persistence` (only `dataDir`, for the default folder); `@thinkrail/contracts`
+  (session state types); `node:crypto`, `node:fs`, `node:path`. The caller injects `fetch` and the clock.
 - **Forbidden:**
   - importing `host` or any feature module;
   - deciding who is notified or what a notification says, because the caller builds the payload;
@@ -114,7 +117,28 @@ that a push comes from the key the subscription was created with.
     - a 16-octet `auth`.
   - Extra fields such as `expirationTime` are dropped.
   - The wire method that will call it owns its refusal code, so this module adds no `WsErrorCode`.
-- **Endpoints are not allow-listed.** The only requirement is `https:`. Endpoints come from devices
-  the host already admitted. An allow-list of the known push services would stop a paired device
-  from aiming the host's blind POST at an arbitrary URL, but would refuse self-hosted push services.
-  The phone work decides.
+- **Endpoints are allow-listed.** `isKnownPushService` accepts an `https:` endpoint on the default port,
+  without credentials, whose host is exactly `web.push.apple.com`, `fcm.googleapis.com` or
+  `updates.push.services.mozilla.com`, or ends in `.notify.windows.com` (WNS). The host's send is a blind
+  POST to whatever a paired device subscribed with, so without the list a device could aim it at a
+  loopback or intranet address (SSRF). The cost is that a self-hosted push service is refused; no browser
+  ships one. The store keeps `https:` only (an older file stays readable); the wire door and the send
+  apply the list.
+
+## Triggers
+
+`createPushTriggers()` keeps, per chat, the last normalized session state ([[module-contracts]]
+§ Normalized session state) it was shown, and `observe(record)` answers a trigger on a rising edge:
+
+- **Needs input**: `needsInput` went from null to set. That starts an episode; every record until it is
+  null again (another question, a dialog after a tool call) belongs to the same episode, so a chat pushes
+  once per episode.
+- **Completed**: `completionUnread` lights for a completion id not yet handled (`cancelled` never does). A
+  completion seen read while no background work holds it is handled, so relighting it by hand (*Mark as
+  unread*) never pushes, while one held unread by background work pushes when that work ends.
+- **The first record of a chat primes** without a trigger, as the web notifications do, so a host that
+  starts, or a chat a client attaches, never pushes for what was already waiting.
+
+`stillDue(trigger)` says whether the chat is still in that episode or still shows that completion
+unread, so a caller that delays a push (to let a watching client read it first) can drop it; `titleOf`
+is the chat's last title (or first prompt); `forget` drops a deleted chat.
