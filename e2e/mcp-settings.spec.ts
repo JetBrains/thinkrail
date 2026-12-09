@@ -653,20 +653,28 @@ test("after the MCP client switch a workspace page shows no list until a fresh r
 		USER_CONFIG,
 		JSON.stringify({ mcpServers: { "user-alpha": { command: BUN, args: [STDIO_SERVER] } } }),
 	);
-	let dropLists = false;
+	let mode: "pass" | "drop" | "hold" = "pass";
 	const dropped: { workspaceId?: string }[] = [];
+	const held: string[] = [];
+	let toServer: ((message: string) => void) | undefined;
 	await page.routeWebSocket(/\/ws(\?|$)/, (route) => {
 		const server = route.connectToServer();
+		toServer = (message) => server.send(message);
 		route.onMessage((message) => {
-			const frame = JSON.parse(message.toString()) as {
+			const text = message.toString();
+			const frame = JSON.parse(text) as {
 				id?: string;
 				method?: string;
 				params?: { workspaceId?: string };
 			};
-			if (frame.method === "packages.setResourceEnabled") dropLists = true;
-			if (dropLists && frame.method === "mcp.list" && frame.id) {
+			if (frame.method === "packages.setResourceEnabled" && mode === "pass") mode = "drop";
+			if (frame.method === "mcp.list" && frame.id && mode === "drop") {
 				dropped.push(frame.params ?? {});
 				route.send(JSON.stringify({ id: frame.id, ok: false, error: "e2e: list dropped" }));
+				return;
+			}
+			if (frame.method === "mcp.list" && mode === "hold") {
+				held.push(text);
 				return;
 			}
 			server.send(message);
@@ -685,19 +693,22 @@ test("after the MCP client switch a workspace page shows no list until a fresh r
 		await mcpSwitch.click();
 		await expect(mcpSwitch).toHaveAttribute("data-active", "false", { timeout: 15_000 });
 		await expect(settings.getByTestId("mcp-error")).toContainText("e2e: list dropped");
+		await expect(settings.getByTestId("mcp-retry")).toBeVisible();
 		await expect(settings.getByTestId("mcp-add")).toHaveCount(0);
 		await expect(settings.getByTestId("mcp-server-row")).toHaveCount(0);
 		expect(dropped.length).toBeGreaterThan(0);
 		expect(dropped.every((params) => typeof params.workspaceId === "string")).toBe(true);
 
+		mode = "hold";
 		await openSettingsSection(page, "privacy");
 		await openMcpSettings(page);
-		await expect(settings.getByTestId("mcp-error")).toContainText("e2e: list dropped");
-		await expect(settings.getByTestId("mcp-add")).toHaveCount(0);
-
-		dropLists = false;
-		await settings.getByTestId("mcp-retry").click();
+		await expect.poll(() => held.length).toBeGreaterThan(0);
 		await expect(settings.getByTestId("mcp-error")).toHaveCount(0);
+		await expect(settings.getByTestId("mcp-add")).toHaveCount(0);
+		await expect(settings.getByTestId("mcp-server-row")).toHaveCount(0);
+
+		mode = "pass";
+		for (const message of held.splice(0)) toServer?.(message);
 		await expect(settings.getByTestId("mcp-handled-elsewhere")).toBeVisible();
 		await expect(settings.getByTestId("mcp-add")).toBeDisabled();
 		await closeSettings(page);
@@ -706,6 +717,61 @@ test("after the MCP client switch a workspace page shows no list until a fresh r
 			if (page.url().startsWith("http")) await setMcpClient(page, true);
 		} finally {
 			rmSync(USER_CONFIG, { force: true });
+		}
+	}
+});
+
+test("a Review read still in flight when pi's MCP client is switched off never opens Approve", async ({
+	page,
+}) => {
+	mkdirSync(PROJECT_CONFIG_DIR, { recursive: true });
+	writeFileSync(
+		join(PROJECT_CONFIG_DIR, "mcp.json"),
+		JSON.stringify({ mcpServers: { "repo-fixture": { command: BUN, args: [STDIO_SERVER] } } }),
+	);
+	let holdReads = false;
+	const held: string[] = [];
+	let toServer: ((message: string) => void) | undefined;
+	await page.routeWebSocket(/\/ws(\?|$)/, (route) => {
+		const server = route.connectToServer();
+		toServer = (message) => server.send(message);
+		route.onMessage((message) => {
+			const text = message.toString();
+			if (holdReads && text.includes('"fs.readFile"') && text.includes(".pi/mcp.json")) {
+				held.push(text);
+				return;
+			}
+			server.send(message);
+		});
+		server.onMessage((message) => route.send(message));
+	});
+	try {
+		await openFixtureProject(page);
+		const notice = page.getByTestId("project-trust-notice");
+		await notice.getByTestId("project-trust-button").click();
+		await expect(notice).toHaveAttribute("data-state", "trusted");
+		await enterDefaultWorkspace(page);
+		await openMcpSettings(page);
+		const settings = page.getByTestId("settings-mcp");
+		const row = serverRow(page, "repo-fixture");
+		await expect(row.getByTestId("mcp-server-action")).toBeEnabled({ timeout: 30_000 });
+
+		holdReads = true;
+		await row.getByTestId("mcp-server-action").click();
+		await expect.poll(() => held.length).toBe(1);
+		await setMcpClient(page, false);
+		await expect(settings.getByTestId("mcp-handled-elsewhere")).toBeVisible({ timeout: 15_000 });
+
+		holdReads = false;
+		for (const message of held.splice(0)) toServer?.(message);
+		await page.waitForTimeout(500);
+		await expect(page.getByTestId("mcp-approve-dialog")).toHaveCount(0);
+		await closeSettings(page);
+	} finally {
+		try {
+			if (page.url().startsWith("http")) await setMcpClient(page, true);
+		} finally {
+			rmSync(PROJECT_CONFIG_DIR, { recursive: true, force: true });
 		}
 	}
 });
