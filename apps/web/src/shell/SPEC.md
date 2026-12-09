@@ -225,7 +225,9 @@ or not — a tab restored from the layout has no cache —, and removing a works
 **Which panels an entry point offers is one rule**, `openableExtensionPanels` (`extensionPanelHost.ts`;
 `useOpenableExtensionPanels()` reads it from the store and the host's catalog): a panel is openable
 while its web registration declares it, its extension is not in `disabledExtensions`, the host answers
-`extension.query` (`supportsExtensionQuery`), and — once the catalog of this connection is read
+`extension.query` (`supportsExtensionQuery`) and would let this connection make it (`selectAllows`: a
+host-level `write`, so a viewer or a guest on one chat is offered no panel, chat action such as Insights,
+or badge, and reads no catalog), and — once the catalog of this connection is read
 (`useExtensionCatalog`, shared with the tab body) — the host lists the extension; while the catalog
 loads or failed, the protocol gate alone decides. A payload-version skew is not filtered: the panel's own
 update notice is the answer to it. Every entry point below reads this rule (a chord, at event time,
