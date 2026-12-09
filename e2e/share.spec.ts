@@ -69,11 +69,7 @@ interface Seam {
 	replies: { id: string; value: unknown }[];
 }
 
-/**
- * The extension-UI test seam (as `extension-dialogs.spec`): the no-agent suite runs no model, so no real
- * tool call ever reaches the guest tool policy. Its routing and gating are pinned by the server's
- * `host/share.test.ts`; here the owner's page is handed the approval request the host would send it.
- */
+/** The extension-UI test seam: hands the owner's page the guest approval a model's tool call would raise (e2e SPEC § Share). */
 async function routeApprovals(page: Page): Promise<Seam> {
 	let browser: WebSocketRoute | null = null;
 	const replies: Seam["replies"] = [];

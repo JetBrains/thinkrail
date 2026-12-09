@@ -37,10 +37,7 @@ function othersLook(sessionId: string): boolean {
 	return (state.presence[sessionId] ?? []).some((viewer) => viewer.id !== self);
 }
 
-/**
- * Tells the host the chat this client shows — the most recently mounted chat view — and, while
- * someone else looks at it, that its person is typing (`presence.update`).
- */
+/** Reports the chat this client shows (the newest chat view) and, while others look, typing (`presence.update`). */
 export function usePresenceReport(sessionId: string, draft: string): void {
 	const status = useAppStore((s) => s.status);
 	const connectionGeneration = useAppStore((s) => s.connectionGeneration);
@@ -104,10 +101,7 @@ export function useChatInterest(): void {
 	}, [status, connectionGeneration]);
 }
 
-/**
- * Names a chat this client shows, for `useChatInterest`. A chat it stops showing misses events from then
- * on, so its transcript is read again the next time it is shown.
- */
+/** Names a chat this client shows, for `useChatInterest`; one it stops showing re-reads its transcript later. */
 export function useShownChat(sessionId: string | null): void {
 	useEffect(() => {
 		if (sessionId === null) return;

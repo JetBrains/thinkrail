@@ -135,10 +135,7 @@ export function canReach(
 	);
 }
 
-/**
- * Whether the principal sees the resource in a catalog: it reaches it (`canReach`), or a live grant reaching
- * `access` sits inside it, so a person given one chat sees its workspace and project around it.
- */
+/** Whether a catalog shows the resource: the principal reaches it, or holds a live grant inside it. */
 export function canSee(
 	principal: Principal,
 	access: MethodAccess,

@@ -3258,11 +3258,7 @@ function entryIsWorking(entry: Entry, delivering?: SettlementInput): boolean {
 	);
 }
 
-/**
- * A send or answer was accepted: a guest's makes the chat's work follow them until it is idle again; a sender
- * who may run commands, starting work in an idle chat, starts it without any guest. A message the host held
- * while the chat settled is noted again as it is `delivering`.
- */
+/** A send or answer was accepted: a guest becomes a driver; someone who may run commands starts an idle chat afresh. */
 function noteSender(
 	entry: Entry,
 	sender: SessionSender | undefined,
@@ -3292,10 +3288,7 @@ function messageText(content: unknown): string {
 		.join("");
 }
 
-/**
- * A user message started: its sender is that of the queued message pi took off a lane, else the oldest idle
- * prompt's. Its author entry is appended now, right before pi persists the message at its end.
- */
+/** A user message started: its sender's author entry goes in right before pi persists the message. */
 function attributeStartedMessage(entry: Entry, message: { content: unknown; timestamp: number }) {
 	const text = messageText(message.content);
 	const delivered = entry.deliveredSenders.findIndex((candidate) => candidate.text === text);

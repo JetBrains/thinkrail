@@ -420,10 +420,7 @@ export interface Joined {
 	readonly signedIn?: SignedIn;
 }
 
-/**
- * `POST /access/join`: a device opened an invite; it waits for approval unless the invite needs none. A device
- * already on this host may open a share invite: the share's grant then goes to its person.
- */
+/** `POST /access/join`: a device opened an invite (a known device, a share); it waits for approval unless none is needed. */
 export function join(state: PeopleState, input: unknown): Joined {
 	const { body, proof } = proofOf(input);
 	const inviteId = keyField(body, "inviteId");
