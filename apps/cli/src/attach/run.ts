@@ -10,7 +10,7 @@ import { runningServe, type ServeRecord } from "../claimLink";
 import { ATTACH_USAGE, type AttachOptions, parseAttachArgs } from "./args";
 import { linkConnect, localConnect } from "./connect";
 import { createAttachController } from "./controller";
-import { LINK_FINGERPRINT_KEY, linkNames, pairWithLink } from "./pair";
+import { linkNames, pairWithLink } from "./pair";
 import { findHost, loadDevice, type PairedHostRecord, readHosts, saveHost } from "./store";
 import { startAttachTui } from "./tui";
 import { createWireClient, type WireConnect } from "./wire";
@@ -89,9 +89,6 @@ async function pairedRecord(
 	});
 	const record = saveHost(dir, paired, Date.now());
 	io.log(`Paired with ${paired.hostName} as "${record.name}" (fingerprint ${paired.fingerprint}).`);
-	if (!new URL(link).hash.includes(`${LINK_FINGERPRINT_KEY}=`)) {
-		io.log("Check that the host's terminal shows the same fingerprint.");
-	}
 	return record;
 }
 

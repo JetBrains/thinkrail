@@ -376,23 +376,30 @@ test("lists, attaches, prompts and answers a question on the local host as its o
 	expect(await exit).toBe(0);
 }, 60_000);
 
-test("a pairing link whose fingerprint is not the host's is refused before anything is sent", async () => {
+test("a pairing link without the host's fingerprint, or with another's, is refused before anything is sent", async () => {
 	const claim = server.claimToken;
 	if (!claim) throw new Error("the fresh host has an owner");
 	const errors: string[] = [];
 	const code = await runAttach(
-		["--pair", `${origin}/claim#k=${claim.token}&fp=0000+0000+0000+0000`, "--person", "Olya"],
+		["--pair", `${origin}/claim#k=${claim.token}&fp=${"A".repeat(43)}`, "--person", "Olya"],
 		{ interactive: false, log: () => {}, error: (line) => errors.push(line) },
 	);
 	expect(code).toBe(1);
-	expect(errors.join("\n")).toContain("the link names 0000 0000 0000 0000");
+	expect(errors.join("\n")).toContain("not the one the link was made for; nothing was sent");
+	const unpinned = await runAttach(["--pair", `${origin}/claim#k=${claim.token}`], {
+		interactive: false,
+		log: () => {},
+		error: (line) => errors.push(line),
+	});
+	expect(unpinned).toBe(1);
+	expect(errors.join("\n")).toContain("names its host's key");
 	expect(server.claimToken?.token).toBe(claim.token);
 });
 
 test("pairs through a claim link and attaches to the host over the channel", async () => {
 	const claim = server.claimToken;
 	if (!claim) throw new Error("the fresh host has an owner");
-	const fp = server.fingerprint.replaceAll(" ", "");
+	const fp = server.linkFingerprint;
 	const logs: string[] = [];
 	const terminal = new ScriptedTerminal();
 	const exit = runAttach(
