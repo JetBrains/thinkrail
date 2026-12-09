@@ -53,6 +53,49 @@ async function setMcpClient(page: Page, enabled: boolean): Promise<void> {
 	}
 }
 
+/** Routes the app's socket so a test can hold chosen requests and release them one by one. */
+async function holdRequests(
+	page: Page,
+	shouldHold: (frame: { method: string | undefined; text: string }) => boolean,
+) {
+	const held: { id: string; text: string }[] = [];
+	const delivered = new Set<string>();
+	let toServer: ((message: string) => void) | undefined;
+	await page.routeWebSocket(/\/ws(\?|$)/, (route) => {
+		const server = route.connectToServer();
+		toServer = (message) => server.send(message);
+		route.onMessage((message) => {
+			const text = message.toString();
+			const frame = JSON.parse(text) as { id?: string; method?: string };
+			if (frame.id && shouldHold({ method: frame.method, text })) {
+				held.push({ id: frame.id, text });
+				return;
+			}
+			server.send(message);
+		});
+		server.onMessage((message) => {
+			const reply = JSON.parse(message.toString()) as { id?: string };
+			route.send(message);
+			if (reply.id) delivered.add(reply.id);
+		});
+	});
+	return {
+		held,
+		/** Sends the held request, waits for its reply to reach the page and for the page to render it. */
+		async release(request: { id: string; text: string }) {
+			held.splice(held.indexOf(request), 1);
+			toServer?.(request.text);
+			await expect.poll(() => delivered.has(request.id), { timeout: 15_000 }).toBe(true);
+			await page.evaluate(
+				() =>
+					new Promise<void>((resolve) =>
+						requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+					),
+			);
+		},
+	};
+}
+
 function userEntry(name: string): Record<string, unknown> | undefined {
 	const config = JSON.parse(readFileSync(USER_CONFIG, "utf8")) as {
 		mcpServers?: Record<string, Record<string, unknown>>;
@@ -730,21 +773,10 @@ test("a Review read still in flight when pi's MCP client is switched off never o
 		JSON.stringify({ mcpServers: { "repo-fixture": { command: BUN, args: [STDIO_SERVER] } } }),
 	);
 	let holdReads = false;
-	const held: string[] = [];
-	let toServer: ((message: string) => void) | undefined;
-	await page.routeWebSocket(/\/ws(\?|$)/, (route) => {
-		const server = route.connectToServer();
-		toServer = (message) => server.send(message);
-		route.onMessage((message) => {
-			const text = message.toString();
-			if (holdReads && text.includes('"fs.readFile"') && text.includes(".pi/mcp.json")) {
-				held.push(text);
-				return;
-			}
-			server.send(message);
-		});
-		server.onMessage((message) => route.send(message));
-	});
+	const socket = await holdRequests(
+		page,
+		({ method, text }) => holdReads && method === "fs.readFile" && text.includes(".pi/mcp.json"),
+	);
 	try {
 		await openFixtureProject(page);
 		const notice = page.getByTestId("project-trust-notice");
@@ -758,13 +790,15 @@ test("a Review read still in flight when pi's MCP client is switched off never o
 
 		holdReads = true;
 		await row.getByTestId("mcp-server-action").click();
-		await expect.poll(() => held.length).toBe(1);
+		await expect.poll(() => socket.held.length).toBe(1);
+		holdReads = false;
 		await setMcpClient(page, false);
 		await expect(settings.getByTestId("mcp-handled-elsewhere")).toBeVisible({ timeout: 15_000 });
 
-		holdReads = false;
-		for (const message of held.splice(0)) toServer?.(message);
-		await page.waitForTimeout(500);
+		const [read] = socket.held;
+		if (!read) throw new Error("the Review read was not held");
+		await socket.release(read);
+		await expect(settings).toBeVisible();
 		await expect(page.getByTestId("mcp-approve-dialog")).toHaveCount(0);
 		await closeSettings(page);
 	} finally {
@@ -772,6 +806,57 @@ test("a Review read still in flight when pi's MCP client is switched off never o
 			if (page.url().startsWith("http")) await setMcpClient(page, true);
 		} finally {
 			rmSync(PROJECT_CONFIG_DIR, { recursive: true, force: true });
+		}
+	}
+});
+
+test("a list read that a MCP client switch overtook is never shown, even before the switch's first catalog", async ({
+	page,
+}) => {
+	writeFileSync(
+		USER_CONFIG,
+		JSON.stringify({ mcpServers: { "user-alpha": { command: BUN, args: [STDIO_SERVER] } } }),
+	);
+	let hold = false;
+	const socket = await holdRequests(
+		page,
+		({ method }) => hold && (method === "mcp.list" || method === "packages.list"),
+	);
+	try {
+		await openFixtureProject(page);
+		await enterDefaultWorkspace(page);
+		await openMcpSettings(page);
+		const settings = page.getByTestId("settings-mcp");
+		await expect(settings.getByTestId("mcp-add")).toBeEnabled();
+		await openSettingsSection(page, "privacy");
+
+		hold = true;
+		await openMcpSettings(page);
+		await expect
+			.poll(() => socket.held.filter((request) => request.text.includes('"mcp.list"')).length)
+			.toBeGreaterThan(0);
+		const stale = socket.held.find((request) => request.text.includes('"mcp.list"'));
+		if (!stale) throw new Error("the remount's list read was not held");
+		const catalogs = () =>
+			socket.held.filter((request) => request.text.includes('"packages.list"')).length;
+		const catalogsBefore = catalogs();
+		await setMcpClient(page, false);
+		await expect.poll(catalogs, { timeout: 15_000 }).toBeGreaterThan(catalogsBefore);
+
+		await socket.release(stale);
+		await expect(settings.getByTestId("mcp-add")).toHaveCount(0);
+		await expect(settings.getByTestId("mcp-server-row")).toHaveCount(0);
+
+		hold = false;
+		for (const request of [...socket.held]) await socket.release(request);
+		await expect(settings.getByTestId("mcp-handled-elsewhere")).toBeVisible({ timeout: 15_000 });
+		await expect(settings.getByTestId("mcp-add")).toBeDisabled();
+		await closeSettings(page);
+	} finally {
+		try {
+			if (page.url().startsWith("http")) await setMcpClient(page, true);
+		} finally {
+			rmSync(USER_CONFIG, { force: true });
 		}
 	}
 });
