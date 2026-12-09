@@ -168,6 +168,15 @@ export {
 	WORKSPACE_MOCKUP_DIR,
 	WORKSPACE_VIEW_ROUTE,
 } from "./domain";
+export type * from "./hostShell";
+export {
+	HOST_SHELL_PROTOCOL,
+	readShellEnvelope,
+	readSurfaceEnvelope,
+	SURFACE_OVERVIEW_LIMITS,
+	shellEnvelope,
+	surfaceEnvelope,
+} from "./hostShell";
 export type { KeybindingModifier, KeybindingOverrides } from "./keybindingChord";
 export {
 	isKeybindingChord,

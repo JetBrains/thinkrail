@@ -314,22 +314,26 @@ or a path that is not in that method's params fails to compile.
   the host at, first preferred, empty when only the page's own origin is known; and the channel key a
   pairing device pins: `channelPublicKey` and its `channelBinding`, § Channel), `AccessChallenge`,
   `AccessSessionRequest`, `AccessClaimRequest`, `AccessJoinRequest` → `AccessJoinResult`,
-  `AccessJoinStatusRequest` → `AccessJoinStatusResult`, `AccessSignedIn`, and `AccessClaimLink { token,
-  expiresAt }` (`POST claim-link`, host admin only); every `POST` carries `ACCESS_REQUEST_HEADER`; a refusal is
+  `AccessJoinStatusRequest` → `AccessJoinStatusResult`, `AccessSignedIn`, `AccessClaimLink { token,
+  expiresAt, linkFingerprint }` (`POST claim-link`, host admin only) and `AccessOwnerLink { kind: "claim" |
+  "join", token, expiresAt, linkFingerprint }` (`POST owner-link`, host admin only: a link that pairs one
+  more device as the owner person); every `POST` carries `ACCESS_REQUEST_HEADER`; a refusal is
   `AccessErrorBody` with a closed `AccessErrorCode` (`ACCESS_ERROR_CODES`, `isAccessErrorCode`). The names
   the launchers and harness share: `OWNER_TOKEN_PARAM` (`owner`), `accessCookieNames(port)` (the
   owner-session and device-session cookies `tr_owner_<port>` / `tr_session_<port>` of the host listening
-  on `port`), `CLAIM_PATH` / `JOIN_PATH` and the fragment key `ACCESS_LINK_TOKEN_KEY`.
+  on `port`), `CLAIM_PATH` / `JOIN_PATH` and the fragment keys `ACCESS_LINK_TOKEN_KEY` (`k`) and
+  `ACCESS_LINK_FINGERPRINT_KEY` (`fp`: base64url SHA-256 of the raw host key, which a client checks
+  against the host it reaches before it signs or pins anything).
 - **`access.viewToken`** (`AccessViewTokenParams { workspaceId, path }` → `AccessViewToken { token,
   expiresAt }`) is `read` on `workspaceId`, not admin: any principal that reads a workspace may lend that
   read, briefly, to the folder of one page it opens at `/view/~<token>/<workspace>/<path>`
   (`VIEW_TOKEN_PREFIX`), a URL that carries no cookie.
 - **Wire methods**, the rest all host `admin` in `METHOD_POLICIES`: `access.state` → `AccessState { hostId,
-  fingerprint, hostName, publicUrls, people: AccessPerson[], pending: PendingJoin[], invites:
+  fingerprint, linkFingerprint, hostName, publicUrls, people: AccessPerson[], pending: PendingJoin[], invites:
   AccessInviteSummary[] }`;
   `access.invite` (`AccessInviteParams { role, forPersonId?, requireApproval? (default true), name?,
   ttlMinutes? (default 10, at most 7 days) }`) → `AccessInviteCreated { inviteId, token, expiresAt }`, the
-  client building `<origin>/join#k=<token>` on a public URL; `access.cancelInvite`, `access.approveJoin`,
+  client building `<origin>/join#k=<token>&fp=<linkFingerprint>` on a public URL; `access.cancelInvite`, `access.approveJoin`,
   `access.denyJoin`, `access.renamePerson`, `access.renameDevice`, `access.setRole`,
   `access.revokeDevice`, `access.removePerson` → `Ack`; `access.rotateOwnerToken` → `{ token }`. The push
   channel **`access.changed`** carries `AccessState` to admin principals only. **`ACCESS_UNKNOWN`** is the
@@ -381,6 +385,29 @@ or a path that is not in that method's params fails to compile.
   ([[submodule-web-navigation]] § Route contract), which the host puts in a push and the web in a
   Remote control link; `isAppRoute` accepts only `/` or `/#/v1…` (no query, no second `#`, no
   whitespace, at most 2048 characters), so a route can never leave the app.
+
+## Host shell
+
+`hostShell.ts` is the desktop's contract between its trusted shell page, the Bun side and each host's
+surface ([[remote-access]] Decision 7, [[submodule-web-host-shell]], [[submodule-web-host-surface]]); no
+host sees it, so it needs no protocol version.
+
+- **Host list** (`ShellState { hosts, activeHostId, adding? }`): `ShellHost { hostId, name, kind: "local" |
+  "link" | "ssh", status, address, surfaceUrl?, surfaceOrigin?, mismatch?, updating?, updateFailed? }` with
+  `ShellHostStatus` (`connecting`, `connected`, `unreachable`, `needs-update`, `revoked`,
+  `identity-changed`) and `ShellHostMismatch { host, client, update: "host" | "client" }`; Add server's
+  `ShellLinkInput`, `ShellAdding { kind, step, code? }` and `ShellAddResult` with its closed `ShellAddError`.
+  The shell page reaches them through `NativeHostShellBridge` (`__THINKRAIL_NATIVE_HOST_SHELL__`).
+- **Surface ↔ shell** (`HOST_SHELL_PROTOCOL`): a surface sends `SurfaceEnvelope { protocol, from, message }`
+  with `overview` (`SurfaceOverview`: connection, repository projects with their known workspaces, each
+  with a `SurfaceAttention` of `none`, `running` or `attention`, and the active project and workspace,
+  bounded by `SURFACE_OVERVIEW_LIMITS`) or `route` (a `#/v1…` fragment); the shell sends `ShellEnvelope {
+  protocol, to, message }` with `navigate`. **Origins are checked both ways:** `readSurfaceEnvelope(data,
+  senderOrigin, expectedOrigin)` accepts only a message the transport attributes to the host's surface
+  origin and that names it as `from`; `readShellEnvelope(data, senderOrigin, shellOrigin, selfOrigin)` only
+  one from the shell's origin addressed `to` this surface. Both validate the message shape and drop
+  anything else. A surface reaches the shell through `NativeSurfaceBridge`
+  (`__THINKRAIL_NATIVE_SURFACE__`, `shellOrigin`, `post`, `subscribe`).
 
 ## Channel
 
