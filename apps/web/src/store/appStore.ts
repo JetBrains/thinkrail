@@ -535,6 +535,7 @@ export const SettingsSection = {
 	Artifacts: "artifacts",
 	Subagents: "subagents",
 	Text: "text",
+	People: "people",
 } as const;
 export type SettingsSection = (typeof SettingsSection)[keyof typeof SettingsSection];
 
