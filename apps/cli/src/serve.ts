@@ -1,5 +1,6 @@
 import { isAbsolute, resolve } from "node:path";
 import {
+	type BootedHost,
 	type BootHostOptions,
 	type BuildKind,
 	bootHost,
@@ -20,6 +21,7 @@ import {
 } from "./args";
 import { BINARY_SOURCE_MAP_BASE } from "./binarySourceMap";
 import { claimLinkText, removeServeRecord, writeServeRecord } from "./claimLink";
+import { keepRelayRecord, pairingText } from "./relay";
 import { installService, SERVICE_ENV_KEYS, serviceDefinition } from "./service";
 
 const ACME_DIRECTORY_ENV = "THINKRAIL_ACME_DIRECTORY";
@@ -145,6 +147,23 @@ export async function runServe(
 		...(options.mode === "proxy" ? { behindProxy: true } : {}),
 		...(socket ? { socket } : {}),
 		publicUrls: plan.publicUrls,
+		...(options.relay
+			? {
+					relay: {
+						publicHost: plan.identifiers[0]?.value ?? "",
+						port: options.relay.port,
+						hostPorts: options.relay.hostPorts,
+					},
+				}
+			: {}),
+		...(options.relayUrl
+			? {
+					relayLink: {
+						url: options.relayUrl,
+						...(options.relayToken ? { token: options.relayToken } : {}),
+					},
+				}
+			: {}),
 	});
 
 	writeServeRecord({
@@ -166,5 +185,42 @@ export async function runServe(
 			? await claimLinkText(claimUrl(origin, claim.token), claim.expiresAt)
 			: "This host has an owner; invite people from Settings → People & devices.",
 	);
+	if (server.relay) {
+		keepRelayRecord(server.relay.url);
+		console.log(`relay → ${server.relay.url}`);
+		console.log(`relay fingerprint: ${server.relay.fingerprint}`);
+		const { token, expiresAt } = server.relay.mintPairingToken();
+		console.log(pairingText(server.relay.url, token, expiresAt));
+	}
+	reportRelayLink(server);
 	return null;
+}
+
+/** Tells the terminal when the link to this host's relay opens or is refused, with a claim link through it. */
+function reportRelayLink(server: BootedHost["server"]): void {
+	let reported: string | undefined;
+	const report = (link: ReturnType<typeof server.relayLink>): void => {
+		if (!link || link.status === reported) return;
+		if (link.status === "connected" && link.browserUrl) {
+			reported = link.status;
+			console.log(`through the relay → ${link.browserUrl}`);
+			if (link.clientUrl) console.log(`installed clients → ${link.clientUrl}`);
+			const claim = server.claimToken;
+			if (claim) {
+				void claimLinkText(claimUrl(link.browserUrl, claim.token), claim.expiresAt).then((text) =>
+					console.log(text),
+				);
+			}
+		} else if (link.status === "refused") {
+			reported = link.status;
+			console.error(
+				"The relay refused this host: pass a fresh --relay-token (`thinkrail relay-token` on the relay).",
+			);
+		} else if (link.status === "mismatch") {
+			reported = link.status;
+			console.error("The relay is not the one its URL names: check the --relay-url.");
+		}
+	};
+	report(server.relayLink());
+	server.onRelayLink(report);
 }
