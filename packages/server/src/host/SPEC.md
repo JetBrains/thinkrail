@@ -117,8 +117,13 @@ Then:
   (`invalid-proof`, `unknown-device`, `unknown-token`, `unknown-join`) a minute, after which the proof
   routes answer 429 until the window turns. A sign-in, a claim or a join calls `onChanged`, which publishes
   `access.changed` (a sign-in moves the device's last seen).
-- **Socket admission:** an anonymous `/ws` or `/speech` upgrade is answered 401; the socket keeps the
-  principal it was admitted with for its whole life.
+- **Socket admission:** an anonymous `/ws` or `/speech` upgrade is answered 401. `/ws` awaits a bounded
+  recent-folder refresh before upgrading, so it resolves the principal **again after that await** (401
+  if it is gone by then): a device revoked, a person re-roled or an owner token rotated meanwhile is
+  refused or admitted with its new grants, never on what it held before. And `open()` closes at once,
+  without registering it, a socket whose principal is no longer current (`isCurrentPrincipal`,
+  [[submodule-server-people]]): a revocation between the upgrade and `open()` finds no registered client
+  to close. The socket then keeps the principal it was admitted with for its whole life.
 - **Wire:** each request is checked by `access.authorize(principal, method, params, resourceLocator)`
   before the replay cache and `handleRequest`; a refusal answers `ACCESS_DENIED` at once, is never cached,
   and is not reported to Error Tracking.

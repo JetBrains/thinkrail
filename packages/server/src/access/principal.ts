@@ -37,6 +37,11 @@ export interface Principal {
 	readonly personId?: string;
 	/** The device a session was signed in with; revoking it ends the connection. */
 	readonly deviceId?: string;
+	/**
+	 * The authentication generation it was resolved at: its person's, or the owner token's. A revocation,
+	 * removal, role change or rotation moves it on, and a connection still carrying the old one is closed.
+	 */
+	readonly generation?: number;
 }
 
 /** The holder of the host's owner token: the person behind the host's own launcher and OS account. */

@@ -152,6 +152,7 @@ import { watchLocalLocales } from "../locales";
 import { logger, observeLoggedErrors } from "../log";
 import {
 	accessState,
+	isCurrentPrincipal,
 	mintClaimToken,
 	peopleState,
 	resetPeopleState,
@@ -548,7 +549,9 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				const clientKey = url.searchParams.get("client") ?? `anon-${randomUUID()}`;
 				const protocolVersion = clientProtocolVersion(url.searchParams.get("protocol"));
 				await refreshRecentProjectFolders(RECENT_FOLDER_CHECK_BUDGET_MS);
-				return srv.upgrade(req, { data: { clientKey, protocolVersion, principal } })
+				const admitted = requestPrincipal(req, url, cookies);
+				if (admitted.kind === "anonymous") return new Response("unauthorized", { status: 401 });
+				return srv.upgrade(req, { data: { clientKey, protocolVersion, principal: admitted } })
 					? undefined
 					: new Response("ws upgrade failed", { status: 400 });
 			}
@@ -599,6 +602,10 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			maxPayloadLength: WS_MAX_FRAME_BYTES,
 			backpressureLimit: outboundBufferLimitBytes,
 			open(ws) {
+				if (!isCurrentPrincipal(peopleState(), ws.data.principal)) {
+					ws.close();
+					return;
+				}
 				if (ws.data.speechSocket) {
 					ws.data.speech = createSpeechRelay(ws);
 					speechSockets.add(ws);

@@ -14,6 +14,7 @@ const digest = (token: string): Buffer => createHash("sha256").update(token, "ut
 export class OwnerToken {
 	readonly #path: string;
 	#token: string;
+	#generation = 0;
 
 	constructor(dir: string, env: NodeJS.ProcessEnv = process.env) {
 		this.#path = join(dir, OWNER_TOKEN_FILE);
@@ -33,6 +34,11 @@ export class OwnerToken {
 		return this.#token;
 	}
 
+	/** Moves on with every rotation, so an owner principal resolved before one is known to be stale. */
+	get generation(): number {
+		return this.#generation;
+	}
+
 	/** Constant-time comparison; an absent candidate never matches. */
 	matches(candidate: string | null | undefined): boolean {
 		if (!candidate) return false;
@@ -44,6 +50,7 @@ export class OwnerToken {
 		const token = newToken();
 		writeSecretFile(this.#path, `${token}\n`);
 		this.#token = token;
+		this.#generation += 1;
 		return token;
 	}
 }

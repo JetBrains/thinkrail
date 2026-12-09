@@ -123,6 +123,7 @@ export class PeopleStore {
 	readonly #path: string;
 	readonly #now: () => number;
 	readonly #touched = new Map<string, number>();
+	readonly #generations = new Map<string, number>();
 	#cache: { signature: string; file: PeopleFile } | null = null;
 
 	constructor(dir: string, now: () => number = Date.now) {
@@ -173,6 +174,15 @@ export class PeopleStore {
 			...file,
 			people: file.people.map((person) => (person.id === id ? change(person) : person)),
 		});
+	}
+
+	/** The person's authentication generation, in memory: a revoke, a removal or a role change moves it on. */
+	generation(personId: string): number {
+		return this.#generations.get(personId) ?? 0;
+	}
+
+	#revoked(personId: string): void {
+		this.#generations.set(personId, this.generation(personId) + 1);
 	}
 
 	people(): readonly StoredPerson[] {
@@ -252,6 +262,7 @@ export class PeopleStore {
 			...person,
 			grants: [{ role, on: "host" }, ...person.grants.filter((grant) => grant.on !== "host")],
 		}));
+		this.#revoked(personId);
 	}
 
 	removePerson(personId: string): StoredPerson {
@@ -263,6 +274,7 @@ export class PeopleStore {
 			people: file.people.filter((candidate) => candidate.id !== personId),
 		}));
 		for (const device of person.devices) this.#touched.delete(device.id);
+		this.#revoked(personId);
 		return person;
 	}
 
@@ -274,6 +286,7 @@ export class PeopleStore {
 			devices: person.devices.filter((device) => device.id !== deviceId),
 		}));
 		this.#touched.delete(deviceId);
+		this.#revoked(found.person.id);
 		return found;
 	}
 

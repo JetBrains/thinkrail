@@ -1,6 +1,7 @@
 export {
 	AccessFlowError,
 	claim,
+	isCurrentPrincipal,
 	issueChallenge,
 	join,
 	joinStatus,

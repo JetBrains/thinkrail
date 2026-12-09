@@ -19,6 +19,7 @@ import {
 	claim,
 	createPeopleState,
 	denyJoin,
+	isCurrentPrincipal,
 	issueChallenge,
 	join,
 	joinStatus,
@@ -261,7 +262,10 @@ describe("join", () => {
 
 describe("principalFor", () => {
 	test("the owner token wins, a session names its person, anything else is anonymous", () => {
-		expect(principalFor(state, { ownerTokens: [null, state.ownerToken.value] })).toBe(LOCAL_OWNER);
+		expect(principalFor(state, { ownerTokens: [null, state.ownerToken.value] })).toEqual({
+			...LOCAL_OWNER,
+			generation: 0,
+		});
 		expect(principalFor(state, { ownerTokens: ["wrong"] }).kind).toBe("anonymous");
 		expect(principalFor(state, { session: "unknown" }).kind).toBe("anonymous");
 		expect(summaryOf(state, LOCAL_OWNER)).toEqual({ kind: "owner", role: "owner" });
@@ -282,5 +286,40 @@ describe("principalFor", () => {
 		});
 		state.store.revokeDevice(registered.id);
 		expect(principalFor(state, { session: session.value }).kind).toBe("anonymous");
+	});
+
+	test("a principal goes stale once its person is re-roled, revoked or removed, or the token rotates", () => {
+		const owner = principalFor(state, { ownerTokens: [state.ownerToken.value] });
+		const olya = state.store.addPerson({ name: "Olya", role: "full" });
+		const phone = state.store.addDevice(olya.id, {
+			name: "Phone",
+			publicKey: newDevice().publicKey,
+		});
+		const laptop = state.store.addDevice(olya.id, {
+			name: "Laptop",
+			publicKey: newDevice().publicKey,
+		});
+		const resolved = () =>
+			principalFor(state, { session: state.sessions.create(olya.id, laptop.id).value });
+		const before = resolved();
+		expect(isCurrentPrincipal(state, before)).toBe(true);
+		expect(isCurrentPrincipal(state, owner)).toBe(true);
+		expect(isCurrentPrincipal(state, principalFor(state, {}))).toBe(true);
+
+		state.store.setRole(olya.id, "viewer");
+		expect(isCurrentPrincipal(state, before)).toBe(false);
+		const reRoled = resolved();
+		expect(isCurrentPrincipal(state, reRoled)).toBe(true);
+		state.store.revokeDevice(phone.id);
+		expect(isCurrentPrincipal(state, reRoled)).toBe(false);
+		const afterRevoke = resolved();
+		state.store.removePerson(olya.id);
+		expect(isCurrentPrincipal(state, afterRevoke)).toBe(false);
+
+		state.ownerToken.rotate();
+		expect(isCurrentPrincipal(state, owner)).toBe(false);
+		expect(
+			isCurrentPrincipal(state, principalFor(state, { ownerTokens: [state.ownerToken.value] })),
+		).toBe(true);
 	});
 });

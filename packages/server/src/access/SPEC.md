@@ -19,12 +19,14 @@ authorization decision in the host: every wire request (by its method's `METHOD_
 Three kinds of principal reach the check. **`LOCAL_OWNER`** (`kind: "owner"`, one `owner` grant on the
 host) is the holder of the owner token. A **person** (`kind: "person"`) is a signed-in device: it carries
 the person's grants plus its `personId` and `deviceId`, by which revocation finds its connections.
-**`ANONYMOUS`** proved nothing and holds no grant. Which one a request is, `host` decides from its
+A resolved owner or person principal also carries the `generation` it was resolved at, which
+[[submodule-server-people]] moves on when it revokes, removes, re-roles or rotates. **`ANONYMOUS`**
+proved nothing and holds no grant. Which one a request is, `host` decides from its
 credentials through [[submodule-server-people]]; this module never sees a credential.
 
 ## Boundary
 
-- **Owns:** `Principal` (with optional `personId` / `deviceId`), `Grant`, `Role` (`ROLES` is contracts'
+- **Owns:** `Principal` (with optional `personId` / `deviceId` / `generation`), `Grant`, `Role` (`ROLES` is contracts'
   `ACCESS_ROLES`: `viewer` → `read`, `prompter` → `write`, `full` → `execute`, `owner` → `admin`;
   `ROLE_ACCESS`), `LOCAL_OWNER`, `ANONYMOUS`, `authorize`, `authorizeAccess`, `hostRoleOf` (the highest
   live host role, or null) and `hasHostAccess` (a host grant reaching a level — e.g. who receives an
