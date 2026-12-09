@@ -1,7 +1,7 @@
 import { isIP } from "node:net";
 
 export const ALLOWED_HOSTS_ENV = "THINKRAIL_ALLOWED_HOSTS";
-export const REFUSAL_WARNING_INTERVAL_MS = 60_000;
+const REFUSAL_WARNING_INTERVAL_MS = 60_000;
 
 const DEFAULT_ALLOWED_HOSTS = ["localhost", ".ts.net"];
 const HOST_HEADER = /^(?:\[[0-9a-f:.]+\]|[a-z0-9.-]+)(?::\d{1,5})?$/i;
