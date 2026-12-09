@@ -1,0 +1,118 @@
+import { afterEach, expect, test } from "bun:test";
+import { testIdentity } from "./fixtures/identity";
+import {
+	acceptChannel,
+	ChannelError,
+	connectChannel,
+	decodeHttpRequestHead,
+	decodeHttpResponseHead,
+	encodeHttpRequestHead,
+	encodeHttpResponseHead,
+	HTTP_STREAM_KIND,
+	type HttpRequestHead,
+	type HttpResponseHead,
+	memoryTransportPair,
+	type SecureChannel,
+} from "./index";
+
+const open: SecureChannel[] = [];
+
+afterEach(() => {
+	for (const channel of open.splice(0)) channel.close();
+});
+
+const request: HttpRequestHead = {
+	method: "GET",
+	path: "/api/files/raw?path=a%20b.png",
+	headers: [
+		["range", "bytes=0-99"],
+		["accept", "image/*"],
+		["accept", "*/*"],
+	],
+};
+
+const response: HttpResponseHead = {
+	status: 206,
+	headers: [
+		["content-type", "image/png"],
+		["content-range", "bytes 0-99/1000"],
+	],
+};
+
+test("request heads round-trip as compact JSON", () => {
+	const encoded = encodeHttpRequestHead(request);
+	expect(new TextDecoder().decode(encoded)).toBe(JSON.stringify(request));
+	expect(decodeHttpRequestHead(encoded)).toEqual(request);
+});
+
+test("response heads round-trip with the body that follows", () => {
+	const body = new Uint8Array([1, 2, 3]);
+	const encoded = encodeHttpResponseHead(response);
+	const joined = new Uint8Array([...encoded, ...body]);
+	expect(decodeHttpResponseHead(joined)).toEqual({ head: response, body });
+	for (let cut = 0; cut < encoded.length; cut++) {
+		expect(decodeHttpResponseHead(encoded.subarray(0, cut))).toBeUndefined();
+	}
+	expect(decodeHttpResponseHead(encoded)).toEqual({ head: response, body: new Uint8Array(0) });
+});
+
+test("malformed heads are protocol errors", () => {
+	const text = (value: string) => new TextEncoder().encode(value);
+	for (const bad of [
+		text("not json"),
+		text("[]"),
+		text('{"method":"GET","path":"/","headers":[["a"]]}'),
+		text('{"method":1,"path":"/","headers":[]}'),
+	]) {
+		expect(() => decodeHttpRequestHead(bad)).toThrow(ChannelError);
+	}
+	const json = text('{"status":"200","headers":[]}');
+	const head = new Uint8Array([0, 0, 0, json.length, ...json]);
+	expect(() => decodeHttpResponseHead(head)).toThrow(ChannelError);
+	expect(() => decodeHttpResponseHead(new Uint8Array([0xff, 0xff, 0xff, 0xff]))).toThrow(
+		ChannelError,
+	);
+});
+
+test("an HTTP exchange rides one stream", async () => {
+	const host = await testIdentity();
+	const device = await testIdentity();
+	const [a, b] = memoryTransportPair();
+	const [server, client] = await Promise.all([
+		acceptChannel({ transport: b, keys: host.keys, admit: async () => ({ ok: true }) }),
+		connectChannel({
+			transport: a,
+			keys: device.keys,
+			expect: {
+				signingPublicKey: host.keys.signingPublicKey,
+				staticPublicKey: host.keys.staticPublicKey,
+			},
+		}),
+	]);
+	open.push(client, server);
+	server.onStream((stream) => {
+		if (stream.kind !== HTTP_STREAM_KIND) return;
+		const head = decodeHttpRequestHead(stream.header);
+		let uploaded = 0;
+		stream.onData((chunk) => {
+			uploaded += chunk.length;
+		});
+		stream.onEnd(async () => {
+			await stream.write(encodeHttpResponseHead(response));
+			await stream.write(`${head.method} ${head.path} ${uploaded}`);
+			stream.end();
+		});
+	});
+	const stream = client.openStream(HTTP_STREAM_KIND, encodeHttpRequestHead(request));
+	let received = new Uint8Array(0);
+	const done = new Promise<void>((resolve) => stream.onEnd(resolve));
+	stream.onData((chunk) => {
+		received = new Uint8Array([...received, ...chunk]);
+	});
+	await stream.write(new Uint8Array(10));
+	stream.end();
+	await done;
+	const decoded = decodeHttpResponseHead(received);
+	expect(decoded?.head).toEqual(response);
+	expect(new TextDecoder().decode(decoded?.body)).toBe(`GET ${request.path} 10`);
+});

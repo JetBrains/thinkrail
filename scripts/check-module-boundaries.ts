@@ -22,6 +22,7 @@ const MODULE_RULES: readonly ModuleRule[] = [
 		root: "packages/artifact-tests",
 		allowed: ["apps/cli", "packages/server", "packages/shared"],
 	},
+	{ root: "packages/channel", allowed: [] },
 	{ root: "packages/contracts", allowed: [] },
 	{ root: "packages/shared", allowed: ["packages/contracts"] },
 	{ root: "packages/pi-delegation", allowed: [] },
@@ -31,6 +32,7 @@ const MODULE_RULES: readonly ModuleRule[] = [
 	{
 		root: "packages/server",
 		allowed: [
+			"packages/channel",
 			"packages/contracts",
 			"packages/locales",
 			"packages/shared",
@@ -53,10 +55,16 @@ const MODULE_RULES: readonly ModuleRule[] = [
 			"packages/resource-renderers",
 		],
 	},
-	{ root: "apps/cli", allowed: ["packages/server", "packages/shared"] },
+	{ root: "apps/cli", allowed: ["packages/channel", "packages/server", "packages/shared"] },
 	{
 		root: "apps/desktop",
-		allowed: ["packages/server", "packages/shared", "packages/contracts", "packages/locales"],
+		allowed: [
+			"packages/channel",
+			"packages/server",
+			"packages/shared",
+			"packages/contracts",
+			"packages/locales",
+		],
 	},
 ];
 
