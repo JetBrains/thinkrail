@@ -338,4 +338,10 @@ export const METHOD_POLICIES: {
 	"access.setTailscale": host("admin"),
 	"access.relayLink": host("admin"),
 	"access.relayUnlink": host("admin"),
+
+	"push.vapidKey": host("read"),
+	"push.subscribe": host("read"),
+	"push.unsubscribe": host("read"),
+	"push.test": host("read"),
+	"push.openChat": on("read", WORKSPACE_ID, SESSION_ID),
 };

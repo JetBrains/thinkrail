@@ -157,6 +157,7 @@ import {
 	isCurrentPrincipal,
 	liveClaimToken,
 	mintClaimToken,
+	peopleDevices,
 	peopleState,
 	resetPeopleState,
 	summaryOf,
@@ -173,6 +174,7 @@ import {
 	setProjectPathGuard,
 	setProjectPublisher,
 } from "../projects";
+import type { WebPushFetch } from "../push";
 import {
 	type PortRange,
 	type RelayAssignment,
@@ -236,7 +238,7 @@ import {
 } from "../workspaces";
 import { AbandonmentReporter } from "./abandonmentReporter";
 import { ownerRedirect, requestAccess, viewTokenPrincipal } from "./accessAuth";
-import { refusedRoute, resourceLocator } from "./accessGate";
+import { canReadSession, refusedRoute, resourceLocator } from "./accessGate";
 import { type AccessRequest, createAccessRoutes } from "./accessRoutes";
 import { currentAccessState, publishAccessChanged, setAccessWireHost } from "./accessWire";
 import { createArtifactEventMapper } from "./artifactEvents";
@@ -286,6 +288,7 @@ import {
 	setupObservation,
 } from "./productAnalytics";
 import { projectToolsHost } from "./projectTools";
+import { createPushHost, setPushHost, vapidSubject } from "./push";
 import { RateWindow } from "./rateLimit";
 import { createRelayHosting, type RelayHosting, RelayUrlError } from "./relayHost";
 import { type RelayedServing, serveRelayStream } from "./relayStreams";
@@ -375,6 +378,8 @@ export interface CreateServerOptions {
 	relayLink?: { readonly url: string; readonly token?: string };
 	/** How the link to a relay connects; a WebSocket by default (tests trust a self-signed relay). */
 	relayConnect?: (url: string) => ChannelTransport;
+	/** Web Push delivery; the e2e harness injects a fake push service. */
+	push?: { fetch?: WebPushFetch; subject?: string };
 }
 
 /** `createServer({ relay })`: where the relay role listens and what it lets each host spend. */
@@ -491,6 +496,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		behindProxy = false,
 		socket,
 		publicUrls = [],
+		push,
 	} = options;
 
 	setSessionProjectResolver((workspaceId) => {
@@ -1148,6 +1154,15 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		clearHostUpdateTimer();
 	};
 
+	const pushHost = createPushHost({
+		fetch: push?.fetch ?? fetch,
+		subject: push?.subject ?? vapidSubject(publicUrls),
+		people: () => peopleDevices(peopleState()),
+		canRead: canReadSession,
+		projectOf: (workspaceId) => getWorkspace(workspaceId).projectId,
+	});
+	setPushHost(pushHost);
+
 	setAccessWireHost({
 		tailscaleStatus: tailnetIdentifier.status,
 		get publicUrls() {
@@ -1474,6 +1489,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 
 	setSessionStatePublisher((record: SessionStateRecord) => {
 		stampSessionActivity(record);
+		pushHost.observe(record);
 		publishScoped(
 			WS_CHANNELS.sessionState,
 			record,
@@ -1484,6 +1500,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 
 	setSessionDeletedPublisher((payload: SessionDeletedPayload) => {
 		forgetImageSession(payload.sessionId);
+		pushHost.forget(payload.sessionId);
 		runObservation.forget(payload.sessionId);
 		taskObservation.forget(payload.sessionId);
 		for (const client of clients.all()) client.data.held?.forgetSession(payload.sessionId);
@@ -1721,6 +1738,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 
 function restoreSeamDefaults(): void {
 	setAccessWireHost(null);
+	setPushHost(null);
 	resetImages();
 	setPiTrustSeed(null);
 	setSessionProjectResolver(() => null);

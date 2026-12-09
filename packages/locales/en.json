@@ -1918,6 +1918,8 @@
 	"plan.unattributed.title": "Outside the plan",
 	"prompt.slashMenu.builtinSource": "Pi/built-in",
 	"prompt.slotHint.label": "slot {{index}}/{{count}} · ⇥ next · esc done",
+	"push.openChat.body": "Tap to continue this chat here.",
+	"push.test.body": "Push notifications from this host reach this device.",
 	"resources.action.stop": "Stop",
 	"resources.action.stopping": "Stopping…",
 	"resources.ago.hours": "{{hours}} h ago",

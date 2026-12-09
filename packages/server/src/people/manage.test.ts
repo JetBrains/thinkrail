@@ -13,6 +13,7 @@ import {
 	AccessTargetGoneError,
 	accessState,
 	createInvite,
+	peopleDevices,
 	removePerson,
 	revokeDevice,
 	rotateOwnerToken,
@@ -130,4 +131,27 @@ test("revoking a device or removing a person ends its sessions and the person's 
 	expect(viewPrincipal(state, ivanView, "w1", "index.html").kind).toBe("anonymous");
 	expect(accessState(state, []).invites).toEqual([]);
 	expect(() => removePerson(state, person.id)).toThrow(AccessTargetGoneError);
+});
+
+test("people's devices carry each person's grants, the owner flag and every device and tailnet key", () => {
+	const owner = state.store.ownerPerson();
+	const first = olya();
+	state.store.setIdentities(first.person.id, "tailscale:", ["tailscale:olya@example.com"]);
+	expect(peopleDevices(state)).toEqual([
+		{
+			principal: { id: owner.id, kind: "person", grants: owner.grants, personId: owner.id },
+			owner: true,
+			deviceIds: [],
+		},
+		{
+			principal: {
+				id: first.person.id,
+				kind: "person",
+				grants: [{ role: "prompter", on: "host" }],
+				personId: first.person.id,
+			},
+			owner: false,
+			deviceIds: [first.device.id, "tailscale:olya@example.com"],
+		},
+	]);
 });

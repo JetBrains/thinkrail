@@ -362,6 +362,26 @@ or a path that is not in that method's params fails to compile.
   bytes of its SHA-256), with `bytesToBase64Url` / `base64UrlToBytes` / `isAccessKey` (unpadded base64url
   of exactly `ACCESS_KEY_BYTES`).
 
+## Web Push (v150)
+
+`push.ts` is the wire of a device's Web Push ([[remote-access]] Decision 10, [[submodule-server-host]]
+§ Web Push), from **`PUSH_PROTOCOL_VERSION`** (150):
+
+- **Methods**, all `read`: `push.vapidKey` → `PushVapidKey { applicationServerKey }`; `push.subscribe`
+  (`PushSubscribeParams { subscription: WebPushSubscriptionJson }`, a browser's
+  `PushSubscription.toJSON()`) and `push.unsubscribe` → `Ack`, for the connection's own device;
+  `push.test` → `PushSent { sent }`; `push.openChat` (`PushOpenChatParams { workspaceId, sessionId }`, on
+  that session) → `PushSent`. The host-level ones name no resource, so a principal with only scoped
+  grants would be refused them; scoped grants revisit this.
+- **Refusals** (`WsErrorCode`): `WEB_PUSH_NO_DEVICE` (the connection is no device, e.g. the owner-token
+  holder), `WEB_PUSH_INVALID`, `WEB_PUSH_ENDPOINT_REFUSED` (not a known push service), and
+  `WEB_PUSH_NOT_SUBSCRIBED` (`push.test` from a device without a subscription).
+- **`PushPayload { title, body, route }`** is what a push carries, encrypted to the device. `chatRoute(projectId,
+  workspaceId, sessionId)` is a chat's route, `/` plus the navigation fragment
+  ([[submodule-web-navigation]] § Route contract), which the host puts in a push and the web in a
+  Remote control link; `isAppRoute` accepts only `/` or `/#/v1…` (no query, no second `#`, no
+  whitespace, at most 2048 characters), so a route can never leave the app.
+
 ## Channel
 
 `channel.ts` names what an installed client and a host agree on around `@thinkrail/channel`

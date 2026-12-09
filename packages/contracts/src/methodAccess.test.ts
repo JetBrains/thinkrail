@@ -96,6 +96,24 @@ describe("METHOD_POLICIES", () => {
 		for (const method of reads) expect([method, policyOf(method).access]).toEqual([method, "read"]);
 	});
 
+	test("lets any reader manage its own device's Web Push, and push a chat it reads", () => {
+		for (const method of [
+			"push.vapidKey",
+			"push.subscribe",
+			"push.unsubscribe",
+			"push.test",
+		] as const) {
+			expect([method, policyOf(method)]).toEqual([method, { access: "read" }]);
+		}
+		expect(policyOf("push.openChat")).toEqual({
+			access: "read",
+			on: [
+				["workspace", "workspaceId"],
+				["session", "sessionId"],
+			],
+		});
+	});
+
 	test("ties session calls to the session they act on", () => {
 		expect(policyOf("session.prompt").on).toEqual([["session", "sessionId"]]);
 		expect(policyOf("session.extUiReply").on).toEqual([["dialog", "response.id"]]);

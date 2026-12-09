@@ -137,6 +137,7 @@ import type {
 	WireCustomMessage,
 	WireModel,
 } from "./piProtocol";
+import type { PushOpenChatParams, PushSent, PushSubscribeParams, PushVapidKey } from "./push";
 import type { AccessRelayLinkParams } from "./relay";
 import type { SpeechErrorCode, SpeechModel, SpeechStatus } from "./speech";
 
@@ -185,7 +186,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 149;
+export const PROTOCOL_VERSION = 150;
+export const PUSH_PROTOCOL_VERSION = 150;
 export const RELAY_PROTOCOL_VERSION = 149;
 export const TAILSCALE_PROTOCOL_VERSION = 148;
 export const ACCESS_PROTOCOL_VERSION = 147;
@@ -714,6 +716,11 @@ export const WS_METHODS = {
 	accessSetTailscale: "access.setTailscale",
 	accessRelayLink: "access.relayLink",
 	accessRelayUnlink: "access.relayUnlink",
+	pushVapidKey: "push.vapidKey",
+	pushSubscribe: "push.subscribe",
+	pushUnsubscribe: "push.unsubscribe",
+	pushTest: "push.test",
+	pushOpenChat: "push.openChat",
 } as const;
 
 export const WS_CHANNELS = {
@@ -1791,6 +1798,11 @@ export interface WsMethodMap {
 	"access.setTailscale": { params: AccessTailscaleParams; result: Ack };
 	"access.relayLink": { params: AccessRelayLinkParams; result: Ack };
 	"access.relayUnlink": { params: Record<string, never>; result: Ack };
+	"push.vapidKey": { params: Record<string, never>; result: PushVapidKey };
+	"push.subscribe": { params: PushSubscribeParams; result: Ack };
+	"push.unsubscribe": { params: Record<string, never>; result: Ack };
+	"push.test": { params: Record<string, never>; result: PushSent };
+	"push.openChat": { params: PushOpenChatParams; result: PushSent };
 }
 
 /** Payload of the `mcp.status` channel: one per-session snapshot per publish. */
@@ -1910,6 +1922,10 @@ export type WsErrorCode =
 	| "SPAWNER_COMMAND_FAILED"
 	| "SPAWNER_START_TIMEOUT"
 	| "TLS_ACME_FAILED"
+	| "WEB_PUSH_NO_DEVICE"
+	| "WEB_PUSH_INVALID"
+	| "WEB_PUSH_ENDPOINT_REFUSED"
+	| "WEB_PUSH_NOT_SUBSCRIBED"
 	| SpeechErrorCode;
 
 export type WsErrorDetail = { reason: string; params?: Record<string, string | number> };
