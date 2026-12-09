@@ -10,12 +10,11 @@ import {
 const TAG = "PI_BACKGROUND_COMMAND_TAG";
 const WANTED = "PI_BACKGROUND_COMMAND_SWEEP";
 const RECORD = "pi-background-command-descendant:";
-const SCANNED = `${RECORD}scanned`;
-const BUDGET_MS = 5000;
+const SWEEP_MS = 5000;
 const SCAN_MS = 1500;
 const KILL_MS = 1000;
 const RETRY_MS = 1000;
-const RETRIES = 60;
+const ROUND_MS = 60_000;
 const MAX_TIMER_MS = 2 ** 31 - 1;
 const SHELL_INPUT = /^(BASH_ENV|ENV|SHELLOPTS|BASHOPTS|(__)?BASH_FUNC.*)$/i;
 
@@ -28,7 +27,7 @@ export function descendantScan(root = "/proc"): string {
 		fi
 	done 2>/dev/null < "$p/environ"
 done
-echo "${SCANNED}"`;
+echo "${RECORD}scanned"`;
 }
 
 export function scanEnvironment(
@@ -41,16 +40,53 @@ export function scanEnvironment(
 	};
 }
 
-export function parseScan(output: string): { pids: string[]; complete: boolean } {
-	const lines = output.split(/\r?\n/).slice(0, -1);
-	return {
-		pids: lines.flatMap((line) =>
-			line.startsWith(RECORD) && /^\d+$/.test(line.slice(RECORD.length))
-				? [line.slice(RECORD.length)]
-				: [],
-		),
-		complete: lines.includes(SCANNED),
+export function scannerArgs(shellArgs: readonly string[]): string[] {
+	return ["--norc", ...shellArgs];
+}
+
+export function scanRecords(onRecord: (record: string) => void): (chunk: string) => void {
+	let pending = "";
+	return (chunk) => {
+		const lines = (pending + chunk).split(/\r?\n/);
+		pending = lines.pop() ?? "";
+		for (const line of lines) {
+			const record = line.startsWith(RECORD) ? line.slice(RECORD.length) : "";
+			if (record === "scanned" || /^\d+$/.test(record)) onRecord(record);
+		}
 	};
+}
+
+function runProcess(
+	file: string,
+	args: readonly string[],
+	env: NodeJS.ProcessEnv,
+	budgetMs: number,
+	onOutput: (chunk: string) => void = () => {},
+): Promise<void> {
+	return new Promise((resolve) => {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const finish = () => {
+			clearTimeout(timer);
+			resolve();
+		};
+		try {
+			const child = spawn(file, args, {
+				env,
+				stdio: ["ignore", "pipe", "ignore"],
+				windowsHide: true,
+			});
+			child.stdout?.setEncoding("utf8").on("data", onOutput);
+			child.once("error", finish);
+			child.once("close", finish);
+			timer = setTimeout(() => {
+				child.kill();
+				child.stdout?.destroy();
+				finish();
+			}, budgetMs);
+		} catch {
+			finish();
+		}
+	});
 }
 
 export interface DescendantSweep {
@@ -62,16 +98,20 @@ export interface DescendantSweep {
 export function repeatedSweep(
 	run: () => Promise<void>,
 	retryMs = RETRY_MS,
-	retries = RETRIES,
+	roundMs = ROUND_MS,
 ): Pick<DescendantSweep, "start" | "finish"> {
+	const sweep = () => run().catch(() => {});
+	let deadline = 0;
 	let loop: Promise<void> | undefined;
 	return {
 		start(running) {
+			deadline = Date.now() + roundMs;
 			loop ??= (async () => {
-				await run();
-				for (let retry = 0; retry < retries && running(); retry++) {
+				for (;;) {
+					await sweep();
+					if (!running() || Date.now() >= deadline) return;
 					await new Promise((resolve) => setTimeout(resolve, retryMs));
-					if (running()) await run();
+					if (!running()) return;
 				}
 			})().finally(() => {
 				loop = undefined;
@@ -79,7 +119,7 @@ export function repeatedSweep(
 		},
 		async finish() {
 			await loop;
-			await run();
+			await sweep();
 		},
 	};
 }
@@ -131,45 +171,6 @@ export function sweptOperations(
 	};
 }
 
-export function scannerArgs(shellArgs: readonly string[]): string[] {
-	return ["--norc", ...shellArgs];
-}
-
-function collect(
-	file: string,
-	args: readonly string[],
-	env: NodeJS.ProcessEnv,
-	budgetMs: number,
-): Promise<string> {
-	return new Promise((resolve) => {
-		let output = "";
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		const finish = () => {
-			clearTimeout(timer);
-			resolve(output);
-		};
-		try {
-			const child = spawn(file, args, {
-				env,
-				stdio: ["ignore", "pipe", "ignore"],
-				windowsHide: true,
-			});
-			child.stdout?.setEncoding("utf8").on("data", (chunk: string) => {
-				output += chunk;
-			});
-			child.once("error", finish);
-			child.once("close", finish);
-			timer = setTimeout(() => {
-				child.kill();
-				child.stdout?.destroy();
-				finish();
-			}, budgetMs);
-		} catch {
-			finish();
-		}
-	});
-}
-
 export function windowsDescendantSweep(options: {
 	shellPath?: string;
 }): DescendantSweep | undefined {
@@ -185,23 +186,26 @@ export function windowsDescendantSweep(options: {
 	const taskkill = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe");
 	const args = scannerArgs(shell.args);
 	const run = async () => {
-		const deadline = Date.now() + BUDGET_MS;
+		const deadline = Date.now() + SWEEP_MS;
 		const scanEnv = {
 			...scanEnvironment(process.env, value),
 			[SHELL_COMMAND_ENV_VAR]: descendantScan(),
 		};
 		while (Date.now() < deadline) {
-			const scan = parseScan(await collect(shell.shell, args, scanEnv, SCAN_MS));
-			if (scan.pids.length === 0) {
-				if (scan.complete) return;
-				continue;
-			}
-			await collect(
-				taskkill,
-				["/F", "/T", ...scan.pids.flatMap((pid) => ["/PID", pid])],
-				process.env,
-				KILL_MS,
+			const kills: Promise<void>[] = [];
+			let scanned = false;
+			await runProcess(
+				shell.shell,
+				args,
+				scanEnv,
+				SCAN_MS,
+				scanRecords((record) => {
+					if (record === "scanned") scanned = true;
+					else kills.push(runProcess(taskkill, ["/F", "/T", "/PID", record], process.env, KILL_MS));
+				}),
 			);
+			await Promise.all(kills);
+			if (scanned && kills.length === 0) return;
 		}
 	};
 	return { env: { [TAG]: value }, ...repeatedSweep(run) };

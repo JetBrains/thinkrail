@@ -74,9 +74,11 @@ executor; the service itself is unchanged. The wrapper tags the launch with a
   wrapper keeps that clock itself: it does not hand the timeout to pi (whose clock starts after its
   working-directory check and spawn, which nothing outside pi can observe), aborts the executor when
   the time is up and throws `timeout:<seconds>`, pi's wording. A sweep can precede the launch, so it
-  repeats every second while the executor has not settled, for a minute at most; a later stop starts a
-  fresh round. One last sweep runs after the executor settled or failed, and the command settles after
-  it. A command that exits on its own is not swept: what it left running is its own business, as before.
+  repeats every second while the executor has not settled, for about a minute after the latest stop
+  or timeout; a trigger that arrives during a round extends it, one that arrives later starts a new
+  round. One last sweep runs after the executor settled or failed, and the command settles after it.
+  A sweep that fails is skipped, never fatal. A command that exits on its own is not swept: what it
+  left running is its own business, as before.
 - **How.** The same shell, started with `--norc`, lists the Windows pids of the MSYS processes whose
   `/proc/<pid>/environ` holds the tag, using shell builtins only and pi's own `env` transport for the
   script, so neither PATH nor Windows argument quoting matters. The scanner takes no startup file,
@@ -84,10 +86,14 @@ executor; the service itself is unchanged. The wrapper tags the launch with a
   sources `.bashrc` for SSH sessions; `BASH_ENV`, `ENV`, `SHELLOPTS`, `BASHOPTS` and `BASH_FUNC_*`
   dropped from its environment), and only its own prefixed, newline-terminated records count as pids,
   so neither startup output, a replaced builtin nor a record cut off mid-number can name a process to
-  kill. `taskkill /F /T` then ends each listed process with its live children. One sweep alternates
-  scan and kill until a scan that finished lists nothing, for about five seconds at most.
+  kill. Each record starts `taskkill /F /T` for that process and its live children as it arrives, not
+  after the scan, to keep the time between seeing a pid and ending it to one process start. One sweep
+  repeats scan and kill until a scan that finished lists nothing, for about five seconds at most.
 - **Limits.** The sweep is best effort and unverified: `stopped` still means pi's executor settled
-  after a stop, as everywhere else, not that every process was seen to end. A native Windows process
+  after a stop, as everywhere else, not that every process was seen to end. It ends processes by pid,
+  as pi's own kill does, so a pid that Windows reuses in the instant between listing and kill would
+  name another process; holding a process handle would close that, and needs native code. A native
+  Windows process
   whose every MSYS ancestor is gone is not reachable this way, and pi's own `bash` tool, which this
   package does not run, keeps the upstream gap. Other platforms, WSL's bash (`stdin` transport), other
   shells and an injected `createOperations` are untouched.
@@ -209,7 +215,10 @@ bounded disposal, plus delivery: next-step delivery within one run, one run per 
 wake within the completion's own tick, one run for completions landing inside `agent_settled`, a read
 finished output never pushed again while a host read never claims, and no wake after a parent stop. Integration checks use real local commands and Pi's public executor; provider-driven
 coverage verifies tool use and completion through a real Pi session. Windows CI runs the package
-suite natively, including the descendant marker used by shutdown/process-tree coverage; visible-console
+suite natively, including the descendant marker used by shutdown/process-tree coverage. The two
+descendant cases in `service.test.ts` loop on shell builtins only and stop on a marker file: a loop
+that forks (`sleep`) left its directory locked after the kill in two Windows runs (`EBUSY`, also after
+five seconds), which fits a child left suspended mid-fork but was not confirmed. Visible-console
 behavior still needs a native visual probe rather than a Unix-only claim. The package suite uses Bun
 tests, controlled executor settlement, real local shell commands, and Pi AgentSessions driven by the
 SDK's faux provider. Live-provider host E2E remains the embedder's acceptance check, distinct from

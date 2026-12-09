@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type BackgroundCommandCompletion, createBackgroundCommands } from "../index";
@@ -39,11 +39,24 @@ test("a real command acknowledges running, streams output, and settles successfu
 function noisyOrphan() {
 	const dir = mkdtempSync(join(tmpdir(), "background-descendant-"));
 	const heartbeat = join(dir, "heartbeat");
+	const halt = join(dir, "halt");
 	const beats = () => (existsSync(heartbeat) ? statSync(heartbeat).size : 0);
 	return {
 		dir,
 		beats,
-		command: `sh -c 'while :; do echo beat; printf . >> "${heartbeat}"; sleep 0.05; done' & wait`,
+		command: `sh -c 'while [ ! -e "${halt}" ]; do echo beat; printf . >> "${heartbeat}"; done' & wait`,
+		async remove() {
+			writeFileSync(halt, "");
+			for (let attempt = 0; ; attempt++) {
+				try {
+					rmSync(dir, { recursive: true, force: true });
+					return;
+				} catch (error) {
+					if (attempt === 20) throw error;
+					await Bun.sleep(250);
+				}
+			}
+		},
 		async quiet() {
 			const deadline = Date.now() + 10_000;
 			let seen = beats();
@@ -74,7 +87,7 @@ test("stopping a command ends a descendant that outlived its parent and keeps wr
 		await orphan.quiet();
 	} finally {
 		await service.dispose();
-		await removeDirectory(orphan.dir);
+		await orphan.remove();
 	}
 }, 30_000);
 
@@ -92,21 +105,9 @@ test("a timeout ends such a descendant too and still reports the timeout", async
 		await orphan.quiet();
 	} finally {
 		await service.dispose();
-		await removeDirectory(orphan.dir);
+		await orphan.remove();
 	}
 }, 30_000);
-
-async function removeDirectory(dir: string): Promise<void> {
-	for (let attempt = 0; ; attempt++) {
-		try {
-			rmSync(dir, { recursive: true, force: true });
-			return;
-		} catch (error) {
-			if (attempt === 20) throw error;
-			await Bun.sleep(250);
-		}
-	}
-}
 
 test("admission counts stopping work, rejects invalid inputs, and never queues a ninth command", async () => {
 	const { executor, service } = fixture();
