@@ -31,8 +31,11 @@ owns the stored facts a principal is built from and the flows that hand one out.
   current data dir's token without creating one, for a local command such as `thinkrail claim-link` that
   talks to the running host.
 - **People** (`people.json`, version 1): `{ ownerPersonId?, people: [{ id, name, createdAt, grants,
-  devices: [{ id, name, publicKey, createdAt, lastSeenAt? }], identities? }], tailscale? }`. Grants are
-  host-wide in this version: a person holds one `{ role, on: "host" }`, which `setRole` replaces.
+  devices: [{ id, name, publicKey, createdAt, lastSeenAt? }], identities? }], tailscale? }`. A person
+  holds at most one host grant `{ role, on: "host" }`, which `setRole` replaces, and any number of
+  **scoped grants** `{ role, on: { kind: "project" | "workspace" | "session", id }, expiresAt? }` from shares
+  (below); `addGrant` replaces a grant on the same resource, `removeGrant` ends one, and both move the
+  person's authentication generation on, so their connections reconnect with the grants they now hold.
   `identities` are keys that sign a person in without a device key — today only `tailscale:<login>` — and
   each is held by one person at most; `tailscale` is the Tailscale mode setting (below), defaults when
   absent or malformed. Both fields are optional, so the file stays version 1. The owner person is created as "Owner"
@@ -65,15 +68,23 @@ outcome, never reported to Error Tracking.
   desktop after an SSH bootstrap — pairs a device as the owner.
   `claim` is allowed only while no owner person exists; it creates the owner person (with the name the
   device gave) and its first device, and signs it in.
-- **Invites**: `{ id, token, role, forPersonId?, requireApproval (default true), name?, createdAt,
-  expiresAt }`, 10 minutes by default, at most 7 days, in memory only, single use. The link carries the
+- **Invites**: `{ id, token, role, forPersonId?, requireApproval (default true), name?, scope?,
+  grantExpiresAt?, createdAt, expiresAt }`, 10 minutes by default, at most 7 days, in memory only, single
+  use. An invite with a **scope** is a **share** ([[remote-access]] Decision 2): it grants its role (never
+  `owner`) on that project, workspace or chat only, until `grantExpiresAt` (`grantTtlMinutes` after the
+  invite was made; absent, without end), and no host grant. The host checks that the scope names
+  something it holds before it mints one. The link carries the
   token and the host's `linkFingerprint` in its fragment (`/join#k=<token>&fp=<fingerprint>`), so neither
   reaches a server log. `join` with approval adds a
   pending join (`joins.ts`) whose six-digit code comes from SHA-256 of the join handshake
   (`joinCodeInput`), which the joining page derives on its own, so both screens show the same digits;
   without approval it adds the device at once and signs it in. An invite for an existing person adds the
   device to them and keeps their grants; otherwise the person is created with the invite's role, named by
-  the device (or the invite's name).
+  the device (or the invite's name). A share's join creates the person with just the scoped grant; one for an
+  existing person adds the grant to them. A **device already on this host** may open a share (a guest
+  given a second chat): it is not refused as `device-registered`, no device is added, and approval (or the
+  invite without it) adds the share's grant to that device's person and signs the device in again.
+  A waiting share join carries its `scope`, so the Share dialog lists it beside its chat.
 - **Pending joins**: 10 minutes to decide; `approveJoin` adds the person and device, after which the
   waiting device signs in with its own key; `denyJoin` refuses. A decided or expired join still answers
   `join-status` for 10 more minutes.
@@ -94,6 +105,8 @@ outcome, never reported to Error Tracking.
   and its folder holds that normalized path in that workspace, else `ANONYMOUS`; revoking the device,
   removing the person or rotating the owner token drops the holder's tokens. So a page that leaks its
   own token by navigation lends nothing but its folder, and only until the token expires.
+- **`summaryOf(principal)`** also lists the principal's live scoped grants (`scopedGrantsOf`), so a client
+  knows which chats a guest may read or write.
 - **`principalFor(credentials)`**: any matching owner token or a live owner session → `LOCAL_OWNER`; else
   a live session whose device still exists → the person principal (and `touch`); else `ANONYMOUS`.
 - **Authentication generations.** The store keeps an in-memory counter per person, moved on by
@@ -135,10 +148,12 @@ person's `tailscale:` identities.
 ## Management
 
 `manage.ts` backs the `access.*` wire methods ([[module-contracts]] § Access): `accessState` (people with
-the owner person first — created on first need — their devices, the pending joins, the live invites, the
+the owner person first — created on first need — their devices and live scoped `grants`, the pending joins, the live invites, the
 public URLs the host hands it, as `whoami` takes them, and the `linkFingerprint` invite links carry),
 `createInvite`, `cancelInvite`, `approvePendingJoin` / `denyPendingJoin`, `renamePerson`, `renameDevice`,
-`setRole`, `revokeDevice`, `removePerson`, `rotateOwnerToken` (which drops every owner session) and
+`setRole`, `revokeGrant` (ends one scoped grant; a person left with no grant at all is removed, so a
+guest whose share is revoked is anonymous again, devices and sessions gone), `revokeDevice`,
+`removePerson`, `rotateOwnerToken` (which drops every owner session) and
 `setTailscale` (any of `enabled`, `newPeople`, `serve`, and `ownerLogins`, which replaces the owner person's
 tailnet logins and takes each from whoever held it; at most 32). `accessState` carries the setting, each
 person's `tailnetLogins` and the tailnet joins. Revoking a device drops its sessions;
