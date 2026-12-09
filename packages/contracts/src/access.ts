@@ -112,8 +112,12 @@ export const ACCESS_ROUTE = "/access/";
 /** The non-simple header every `POST /access/*` carries, so a cross-site form cannot send one. */
 export const ACCESS_REQUEST_HEADER = { name: "X-ThinkRail-Request", value: "access" } as const;
 export const OWNER_TOKEN_PARAM = "owner";
-export const OWNER_COOKIE = "tr_owner";
-export const SESSION_COOKIE = "tr_session";
+
+/** The owner-session and device-session cookies of the host listening on `port`; it reads only its own. */
+export function accessCookieNames(port: number): { owner: string; session: string } {
+	return { owner: `tr_owner_${port}`, session: `tr_session_${port}` };
+}
+
 export const CLAIM_PATH = "/claim";
 export const JOIN_PATH = "/join";
 /** The fragment key a claim or invite link carries its token in; a fragment never reaches the host. */

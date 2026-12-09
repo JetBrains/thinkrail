@@ -53,7 +53,7 @@ const isWhoami = (value: unknown): value is AccessWhoami =>
 	typeof (value as AccessWhoami).hostPublicKey === "string" &&
 	typeof (value as AccessWhoami).principal?.kind === "string";
 
-/** Who this page is to the host; an owner token from the page URL turns into the owner cookie on the way. */
+/** Who this page is to the host; an owner token from the page URL becomes an owner session on the way. */
 export async function fetchWhoami(ownerToken?: string): Promise<AccessWhoami> {
 	const query = ownerToken ? `?${OWNER_TOKEN_PARAM}=${encodeURIComponent(ownerToken)}` : "";
 	const who = await send<unknown>(`whoami${query}`);

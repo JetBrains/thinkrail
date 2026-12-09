@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	type AccessState,
+	accessCookieNames,
 	PROTOCOL_VERSION,
 	WS_CHANNELS,
 	type WsResponse,
@@ -103,7 +104,8 @@ function personSession(role: "prompter" | "owner", name: string) {
 		publicKey: Buffer.alloc(32, name.charCodeAt(0)).toString("base64url"),
 	});
 	const session = state.sessions.create(person.id, device.id);
-	return { person, device, cookie: { Cookie: `tr_session=${session.value}` } };
+	const cookie = accessCookieNames(server.port).session;
+	return { person, device, cookie: { Cookie: `${cookie}=${session.value}` } };
 }
 
 test("people are managed by admins only: pushes reach admins, and a revoke closes the device at once", async () => {

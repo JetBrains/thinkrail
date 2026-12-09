@@ -40,8 +40,11 @@ everything else below moves into the owning module specs as it lands.
    device, per-chat Remote control and Share are all grants. There are no cloud accounts.
 3. **Owner authority is a credential, never "it came from loopback".** On a multi-user machine any OS
    user can reach TCP loopback. The local owner is the holder of an owner token its own launcher hands to
-   its own client (built: the 0600 `<dataDir>/access/owner-token`, opened as `?owner=` and kept in an
-   HttpOnly cookie), or a peer-checked 0600 Unix socket (gateway-spawned hosts, local recovery; not built).
+   its own client (built: the 0600 `<dataDir>/access/owner-token`, opened as `?owner=` and exchanged for an
+   in-memory owner session in an HttpOnly cookie named by the host's port), or a peer-checked 0600 Unix
+   socket (gateway-spawned hosts, local recovery; not built). A browser shares a hostname's cookies across
+   its ports, so another local service the user browses on `127.0.0.1` sees that session until the host
+   restarts; see [[submodule-server-host]] § Access.
 4. **One authorization point.** Wire methods are classified by access level and the resources their params
    name; byte routes and side sockets are classified the same way; a request is checked before anything
    runs. Unknown methods need host `admin`.

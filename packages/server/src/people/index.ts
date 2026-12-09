@@ -5,6 +5,7 @@ export {
 	join,
 	joinStatus,
 	mintClaimToken,
+	ownerSignIn,
 	principalFor,
 	type SignedIn,
 	signIn,

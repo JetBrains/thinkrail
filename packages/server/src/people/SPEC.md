@@ -62,11 +62,17 @@ outcome, never reported to Error Tracking.
   `join-status` for 10 more minutes.
 - **Sessions** (`sessions.ts`): 32 random bytes per sign-in, 14 days, the expiry moved on by every use, at
   most 32 per device. In memory: a restart drops them and clients sign in again with their device key.
+- **Owner sessions** (`OwnerSessions`): what `ownerSignIn` exchanges a matching owner token for (the
+  launcher's `?owner=` link), 32 random bytes, at most 64 live (the oldest dropped), with no expiry of
+  their own: they end with the process, `rotateOwnerToken` or sign-out. The persistent token never goes
+  into a cookie, so a cookie leaked to another service on the same hostname
+  ([[submodule-server-host]] § Access, residual risk) stops working when the host restarts or the owner
+  rotates the token, instead of granting the owner for as long as the token lives.
 - **View tokens** (`viewTokens.ts`): one random token per owner token or device, in memory, for the
   `/view/~<token>/…` URLs a cookie-less page loads ([[submodule-server-host]]); `viewPrincipal` answers the
   owner, the device's person, or `ANONYMOUS` once the device, its person or the owner token is gone.
-- **`principalFor(credentials)`**: any matching owner token → `LOCAL_OWNER`; else a live session whose
-  device still exists → the person principal (and `touch`); else `ANONYMOUS`. `summaryOf` names the
+- **`principalFor(credentials)`**: any matching owner token or a live owner session → `LOCAL_OWNER`; else
+  a live session whose device still exists → the person principal (and `touch`); else `ANONYMOUS`. `summaryOf` names the
   owner-token holder by the owner person when one exists, without creating it.
 
 ## Management
@@ -74,7 +80,8 @@ outcome, never reported to Error Tracking.
 `manage.ts` backs the `access.*` wire methods ([[module-contracts]] § Access): `accessState` (people with
 the owner person first — created on first need — their devices, the pending joins and the live invites),
 `createInvite`, `cancelInvite`, `approvePendingJoin` / `denyPendingJoin`, `renamePerson`, `renameDevice`,
-`setRole`, `revokeDevice`, `removePerson` and `rotateOwnerToken`. Revoking a device drops its sessions;
+`setRole`, `revokeDevice`, `removePerson` and `rotateOwnerToken` (which drops every owner session).
+Revoking a device drops its sessions;
 removing a person drops theirs and forgets their invites and waiting joins. A change that ends something
 returns a `Revoked` (`{ deviceId }`, `{ personId }` — a role change too, since a connection carries the
 grants it was admitted with — or `{ ownerToken }`), by which `host` closes the live connections it carried.

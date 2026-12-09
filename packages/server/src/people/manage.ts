@@ -140,6 +140,7 @@ export function removePerson(state: PeopleState, personId: string): Revoked {
 
 /** A new owner token: every browser opened with the old one is signed out. */
 export function rotateOwnerToken(state: PeopleState): { token: string; revoked: Revoked } {
+	state.ownerSessions.clear();
 	state.viewTokens.dropOwner();
 	return { token: state.ownerToken.rotate(), revoked: { ownerToken: true } };
 }
