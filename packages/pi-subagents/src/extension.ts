@@ -65,15 +65,19 @@ function agentListLines(definitions: AgentDefinition[]): string {
 		.join("\n");
 }
 
-export function boundedText(run: {
-	status: RunStatus;
-	finalText?: string | undefined;
-	errorMessage?: string | undefined;
-}): string {
-	const text =
+export function boundedText(
+	run: {
+		status: RunStatus;
+		finalText?: string | undefined;
+		errorMessage?: string | undefined;
+	},
+	prefix = "",
+): string {
+	const text = `${prefix}${
 		run.status === "error"
 			? `${run.errorMessage ?? "unknown error"}${run.finalText ? `\n\n${run.finalText}` : ""}`
-			: (run.finalText ?? (run.status === "completed" ? "(no output)" : `Run ${run.status}.`));
+			: (run.finalText ?? (run.status === "completed" ? "(no output)" : `Run ${run.status}.`))
+	}`;
 	return text.length > MAX_RESULT_CHARS ? `${text.slice(0, MAX_RESULT_CHARS)}\n[truncated]` : text;
 }
 
@@ -296,7 +300,8 @@ is delivered to you automatically, before your next step while you work or as a 
 are idle. Do not poll get_subagent_result or sleep to wait; to wait, end your turn. Use
 get_subagent_result only to check a run's status or re-read a finished report. Leave model out to
 run on your own model. Set model only to choose another available model for an unpinned agent; a
-definition's pinned model always wins, ignoring the invocation model and its suffix. A model
+definition's pinned model always wins, ignoring the invocation model and its suffix. A model that is
+not available runs on the parent's model, and the report says so. A model
 reference with no whole-reference match may end in
 :<thinking> (${THINKING_LEVELS.join(", ")}). Whole-reference matches keep their meaning.
 An informal name such as "opus" or "anthropic/sonnet 4.5" resolves to the newest model of the one
@@ -318,7 +323,7 @@ ${known}`,
 					model: Type.Optional(
 						Type.String({
 							description:
-								'Leave out to use the parent model. Otherwise an available model for an unpinned agent: "provider/id" or "provider/id:thinking" (a bare id, id prefix or informal name like "opus" also works). Whole-reference matches win; a definition pin ignores this value, and definition thinking overrides a suffix.',
+								'Leave out to use the parent model. Otherwise an available model for an unpinned agent: "provider/id" or "provider/id:thinking" (a bare id, id prefix or informal name like "opus" also works). An unavailable model runs on the parent model instead. Whole-reference matches win; a definition pin ignores this value, and definition thinking overrides a suffix.',
 						}),
 					),
 					run_in_background: Type.Optional(
@@ -344,6 +349,7 @@ ${known}`,
 						availableModels: ctx.modelRegistry.getAvailable(),
 						...(params.model !== undefined ? { model: params.model } : {}),
 					});
+					const fallback = mapping.modelFallback;
 					const child = await service.createChild({
 						parent: ctx.sessionManager.getSessionId(),
 						visibility: "hidden",
@@ -394,7 +400,11 @@ ${known}`,
 							content: [
 								{
 									type: "text",
-									text: `Started "${definition.name}" in the background: ${child.sessionId}`,
+									text: `Started "${definition.name}" in the background: ${child.sessionId}${
+										fallback === undefined
+											? ""
+											: `\nModel "${fallback.requested}" is not available in this session; running on the parent's model instead.`
+									}`,
 								},
 							],
 							details,
@@ -412,7 +422,17 @@ ${known}`,
 						);
 					}
 					return {
-						content: [{ type: "text", text: boundedText(outcome) }],
+						content: [
+							{
+								type: "text",
+								text: boundedText(
+									outcome,
+									fallback === undefined
+										? ""
+										: `Model "${fallback.requested}" is not available in this session; ran on the parent's model instead.\n\n`,
+								),
+							},
+						],
 						details: outcome.details,
 					};
 				},

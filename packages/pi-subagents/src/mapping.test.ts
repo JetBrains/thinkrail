@@ -328,19 +328,19 @@ test("whole-reference ambiguity cannot be bypassed by resolving a suffix base", 
 	}
 });
 
-test("missing bases and unknown suffixes receive actionable diagnostics, not qualification hints", () => {
+test("missing pinned bases and unknown suffixes receive actionable diagnostics", () => {
 	const options = { cwd: "/tmp/x", availableModels: AVAILABLE };
-	expect(() => toSpawnMapping(definition(), { ...options, model: "openai/missing:xhigh" })).toThrow(
-		'Agent "scout" requests model "openai/missing:xhigh" (base "openai/missing"), which is not available in this session',
+	expect(() => toSpawnMapping(definition({ model: "openai/missing:xhigh" }), options)).toThrow(
+		'Agent "scout" pins model "openai/missing:xhigh" (base "openai/missing"), which is not available in this session',
 	);
 	for (const suffix of ["turbo", "", "XHIGH"]) {
 		expect(() =>
 			toSpawnMapping(definition(), { ...options, model: `openai/gpt-5:${suffix}` }),
 		).toThrow("thinking suffixes: off, minimal, low, medium, high, xhigh, max");
 	}
-	expect(() => toSpawnMapping(definition(), { ...options, model: "openai/missing" })).toThrow(
-		'Agent "scout" requests model "openai/missing", which is not available in this session',
-	);
+	const inherited = toSpawnMapping(definition(), { ...options, model: "openai/missing" });
+	expect(inherited.session.model).toBeUndefined();
+	expect(inherited.modelFallback).toEqual({ requested: "openai/missing" });
 });
 
 test.each(["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const)(
@@ -396,15 +396,21 @@ test("a suffix may follow a literal colon/slash ID, but is never recursively str
 	});
 	expect(mapping.session.model).toEqual(literal);
 	expect(mapping.session.thinkingLevel).toBe("xhigh");
-	for (const model of ["openai/gpt-5:low:xhigh", ":xhigh"]) {
-		expect(() =>
-			toSpawnMapping(definition(), {
-				cwd: "/tmp/x",
-				availableModels: [{ provider: "openai", id: "gpt-5" }],
-				model,
-			}),
-		).toThrow("not available");
-	}
+	const stripped = toSpawnMapping(definition(), {
+		cwd: "/tmp/x",
+		availableModels: [{ provider: "openai", id: "gpt-5" }],
+		model: "openai/gpt-5:low:xhigh",
+	});
+	expect(stripped.session.model).toBeUndefined();
+	expect(stripped.session.thinkingLevel).toBe("xhigh");
+	expect(stripped.modelFallback).toEqual({ requested: "openai/gpt-5:low:xhigh" });
+	expect(() =>
+		toSpawnMapping(definition(), {
+			cwd: "/tmp/x",
+			availableModels: [{ provider: "openai", id: "gpt-5" }],
+			model: ":xhigh",
+		}),
+	).toThrow("not available");
 });
 
 test("suffix bases retain exact matching, qualification and ambiguity safety", () => {
@@ -432,9 +438,13 @@ test("suffix bases retain exact matching, qualification and ambiguity safety", (
 		expect(mapping.session.thinkingLevel).toBe("xhigh");
 	}
 	for (const model of [" openai/gpt-5:xhigh", "openai/claude-opus-4-5:xhigh"]) {
-		expect(() =>
-			toSpawnMapping(definition(), { cwd: "/tmp/x", availableModels: AVAILABLE, model }),
-		).toThrow("not available");
+		const inherited = toSpawnMapping(definition(), {
+			cwd: "/tmp/x",
+			availableModels: AVAILABLE,
+			model,
+		});
+		expect(inherited.session.model).toBeUndefined();
+		expect(inherited.modelFallback).toEqual({ requested: model });
 	}
 });
 
@@ -486,16 +496,43 @@ test("an unpinned definition inherits the parent: no model/thinking/tools in the
 	expect(mapping.session.excludeTools).toEqual([...RECURSION_GUARD_TOOLS]);
 });
 
-test("an unavailable or ambiguous per-call model throws loud", () => {
-	for (const model of ["unobtanium", "claude-"]) {
-		expect(() =>
-			toSpawnMapping(definition(), {
-				cwd: "/tmp/x",
-				availableModels: AVAILABLE,
-				model,
-			}),
-		).toThrow(`requests model "${model}"`);
+test("an unavailable per-call model inherits the parent and records the fallback", () => {
+	for (const [availableModels, model] of [
+		[AVAILABLE, "unobtanium"],
+		[AVAILABLE, "provider/model:medium"],
+		[[], "anything"],
+	] as const) {
+		const mapping = toSpawnMapping(definition(), { cwd: "/tmp/x", availableModels, model });
+		expect(mapping.session.model).toBeUndefined();
+		expect(mapping.modelFallback).toEqual({ requested: model });
 	}
+	const suffix = toSpawnMapping(definition(), {
+		cwd: "/tmp/x",
+		availableModels: AVAILABLE,
+		model: "openai-codex/gpt-6-terra:medium",
+	});
+	expect(suffix.modelFallback).toEqual({ requested: "openai-codex/gpt-6-terra:medium" });
+	expect(suffix.session.thinkingLevel).toBe("medium");
+	expect(
+		toSpawnMapping(definition(), { cwd: "/tmp/x", availableModels: AVAILABLE }).modelFallback,
+	).toBeUndefined();
+	expect(
+		toSpawnMapping(definition(), {
+			cwd: "/tmp/x",
+			availableModels: AVAILABLE,
+			model: "openai/gpt-5",
+		}).modelFallback,
+	).toBeUndefined();
+});
+
+test("an ambiguous per-call model still throws loud", () => {
+	expect(() =>
+		toSpawnMapping(definition(), {
+			cwd: "/tmp/x",
+			availableModels: AVAILABLE,
+			model: "claude-",
+		}),
+	).toThrow('requests model "claude-"');
 });
 
 test("parent-model words in the call mean no invocation model, never a lookup", () => {
@@ -515,10 +552,21 @@ test("parent-model words in the call mean no invocation model, never a lookup", 
 	});
 	expect(pinned.session.model).toEqual({ provider: "openai", id: "gpt-5" });
 	for (const model of ["inherit:high", "provider/model"]) {
-		expect(() =>
-			toSpawnMapping(definition(), { cwd: "/tmp/x", availableModels: AVAILABLE, model }),
-		).toThrow(`requests model "${model}"`);
+		const mapping = toSpawnMapping(definition(), {
+			cwd: "/tmp/x",
+			availableModels: AVAILABLE,
+			model,
+		});
+		expect(mapping.session.model).toBeUndefined();
+		expect(mapping.modelFallback).toEqual({ requested: model });
 	}
+	expect(
+		toSpawnMapping(definition(), {
+			cwd: "/tmp/x",
+			availableModels: AVAILABLE,
+			model: "inherit:high",
+		}).session.thinkingLevel,
+	).toBe("high");
 });
 
 test("a blank model in the call means no invocation model, whatever the catalog holds", () => {
@@ -541,31 +589,26 @@ test("a blank model in the call means no invocation model, whatever the catalog 
 	expect(pinned.session.model).toEqual({ provider: "openai", id: "gpt-5" });
 });
 
-test("a missing per-call model lists the available refs and says how to use the parent's", () => {
-	expect(() =>
-		toSpawnMapping(definition({ name: "worker" }), {
-			cwd: "/tmp/x",
-			availableModels: AVAILABLE,
-			model: "provider/model",
-		}),
-	).toThrow(
-		'Agent "worker" requests model "provider/model", which is not available in this session. Available models: anthropic/claude-opus-4-5, anthropic/claude-haiku-4-5, openai/gpt-5. Leave model out to use the parent\'s model.',
-	);
+test("a missing pin lists the available refs; a missing invocation inherits instead", () => {
 	const many = Array.from({ length: 23 }, (_, i) => ({ provider: "p", id: `m${i}` }));
 	let message = "";
 	try {
-		toSpawnMapping(definition(), { cwd: "/tmp/x", availableModels: many, model: "nope" });
+		toSpawnMapping(definition({ model: "nope" }), { cwd: "/tmp/x", availableModels: many });
 	} catch (error) {
 		message = (error as Error).message;
 	}
 	expect(message).toContain("p/m19 (+3 more).");
 	expect(message).not.toContain("p/m20");
 	expect(() =>
-		toSpawnMapping(definition(), { cwd: "/tmp/x", availableModels: [], model: "nope" }),
-	).toThrow("No models are available in this session. Leave model out");
-	expect(() =>
-		toSpawnMapping(definition(), { cwd: "/tmp/x", availableModels: AVAILABLE, model: "claude-" }),
-	).not.toThrow("Available models");
+		toSpawnMapping(definition({ model: "nope" }), { cwd: "/tmp/x", availableModels: [] }),
+	).toThrow("No models are available in this session.");
+	const inherited = toSpawnMapping(definition({ name: "worker" }), {
+		cwd: "/tmp/x",
+		availableModels: AVAILABLE,
+		model: "provider/model",
+	});
+	expect(inherited.session.model).toBeUndefined();
+	expect(inherited.modelFallback).toEqual({ requested: "provider/model" });
 });
 
 test("an unavailable pin cannot fall back to a valid invocation model", () => {

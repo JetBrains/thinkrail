@@ -187,6 +187,8 @@ function availableModelsHint(available: readonly ModelRef[]): string {
 export interface SpawnMapping {
 	session: SessionOptions;
 	maxTurns?: number;
+	/** An unavailable invocation model the child does not run on: it inherits the parent's. */
+	modelFallback?: { requested: string };
 }
 
 export function toSpawnMapping(
@@ -198,6 +200,7 @@ export function toSpawnMapping(
 	},
 ): SpawnMapping {
 	let model: { provider: string; id: string } | undefined;
+	let modelFallback: { requested: string } | undefined;
 	let thinkingLevel = definition.thinking;
 	const invocationRef =
 		options.model === undefined ||
@@ -211,32 +214,42 @@ export function toSpawnMapping(
 		let match = matchModelRef(lookupRef, options.availableModels);
 		const colon = modelRef.lastIndexOf(":");
 		const suffix = modelRef.slice(colon + 1);
-		if ("reason" in match && match.reason === "missing" && colon > 0 && isThinkingLevel(suffix)) {
+		const suffixIsThinking = colon > 0 && isThinkingLevel(suffix);
+		if ("reason" in match && match.reason === "missing" && suffixIsThinking) {
 			lookupRef = modelRef.slice(0, colon);
 			match = matchModelRef(lookupRef, options.availableModels);
 			thinkingLevel ??= suffix;
 		}
 		if ("reason" in match) {
 			const selection = definition.model !== undefined ? "pins" : "requests";
-			const reason =
-				match.reason === "ambiguous"
-					? `is ambiguous — it matches ${listRefs(match.candidates)}. Retry with one of them as "provider/id"`
-					: "is not available in this session";
-			const base = lookupRef === modelRef ? "" : ` (base "${lookupRef}")`;
-			const hint =
-				match.reason === "missing" && colon >= 0 && !isThinkingLevel(suffix)
-					? `; supported thinking suffixes: ${THINKING_LEVELS.join(", ")}`
-					: "";
-			const omit = selection === "requests" ? " Leave model out to use the parent's model." : "";
-			const guidance =
-				match.reason === "missing"
-					? `.${availableModelsHint(options.availableModels)}${omit}`
-					: ".";
-			throw new Error(
-				`Agent "${definition.name}" ${selection} model "${modelRef}"${base}, which ${reason}${hint}${guidance}`,
-			);
+			// An unavailable invocation model inherits the parent; a pin or a malformed suffix fails loud.
+			if (
+				selection === "requests" &&
+				match.reason === "missing" &&
+				(colon < 0 || suffixIsThinking)
+			) {
+				modelFallback = { requested: modelRef };
+			} else {
+				const reason =
+					match.reason === "ambiguous"
+						? `is ambiguous — it matches ${listRefs(match.candidates)}. Retry with one of them as "provider/id"`
+						: "is not available in this session";
+				const base = lookupRef === modelRef ? "" : ` (base "${lookupRef}")`;
+				const hint =
+					match.reason === "missing" && colon >= 0 && !isThinkingLevel(suffix)
+						? `; supported thinking suffixes: ${THINKING_LEVELS.join(", ")}`
+						: "";
+				const omit = selection === "requests" ? " Leave model out to use the parent's model." : "";
+				const guidance =
+					match.reason === "missing"
+						? `.${availableModelsHint(options.availableModels)}${omit}`
+						: ".";
+				throw new Error(
+					`Agent "${definition.name}" ${selection} model "${modelRef}"${base}, which ${reason}${hint}${guidance}`,
+				);
+			}
 		}
-		model = match.model;
+		if ("model" in match) model = match.model;
 	}
 	return {
 		session: {
@@ -250,5 +263,6 @@ export function toSpawnMapping(
 			...(definition.extensions === true ? { extensions: true } : {}),
 		},
 		...(definition.maxTurns !== undefined ? { maxTurns: definition.maxTurns } : {}),
+		...(modelFallback !== undefined ? { modelFallback } : {}),
 	};
 }
