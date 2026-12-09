@@ -43,8 +43,9 @@ export function seedExternalCwdSessions(agentDir: string = E2E_PI_AGENT_DIR): vo
 export function seedWorkspaceSession(
 	worktreePath: string,
 	opts: Omit<Parameters<typeof writeFixtureSession>[1], "cwd">,
+	agentDir: string = E2E_PI_AGENT_DIR,
 ): { id: string; path: string } {
-	const dir = defaultSessionDirFor(E2E_PI_AGENT_DIR, worktreePath);
+	const dir = defaultSessionDirFor(agentDir, worktreePath);
 	return writeFixtureSession(dir, { ...opts, cwd: worktreePath });
 }
 

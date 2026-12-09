@@ -51,8 +51,8 @@ test("a handoff token is redeemed once, at its own port, before it expires", () 
 	expect(expiresAt).toBe(clock + HANDOFF_TTL_MS);
 	const alias = sessions.redeem(token, 8443);
 	expect(alias).not.toBeNull();
-	expect(sessions.personAt(alias, 8443)).toBe(personId);
-	expect(sessions.personAt(alias, 8444)).toBeNull();
+	expect(sessions.aliasAt(alias, 8443)?.personId ?? null).toBe(personId);
+	expect(sessions.aliasAt(alias, 8444)?.personId ?? null).toBeNull();
 	expect(sessions.redeem(token, 8443)).toBeNull();
 
 	const elsewhere = sessions.mint(session, 8443);
@@ -68,8 +68,8 @@ test("a handoff token is redeemed once, at its own port, before it expires", () 
 test("an alias lives as long as the gateway session it stands for", () => {
 	const alias = sessions.redeem(sessions.mint(session, 8443).token, 8443);
 	const newer = sessions.redeem(sessions.mint(session, 8443).token, 8443);
-	expect(sessions.personAt(alias, 8443)).toBeNull();
-	expect(sessions.personAt(newer, 8443)).toBe(personId);
+	expect(sessions.aliasAt(alias, 8443)?.personId ?? null).toBeNull();
+	expect(sessions.aliasAt(newer, 8443)?.personId ?? null).toBe(personId);
 
 	const { challenge } = issueChallenge(state);
 	const other = signIn(state, {
@@ -79,7 +79,7 @@ test("an alias lives as long as the gateway session it stands for", () => {
 	}).session.value;
 	const otherAlias = sessions.redeem(sessions.mint(other, 8443).token, 8443);
 	signOut(state, { session, ownerSession: null });
-	expect(sessions.personAt(newer, 8443)).toBeNull();
-	expect(sessions.personAt(otherAlias, 8443)).toBe(personId);
+	expect(sessions.aliasAt(newer, 8443)?.personId ?? null).toBeNull();
+	expect(sessions.aliasAt(otherAlias, 8443)?.personId ?? null).toBe(personId);
 	expect(sessions.redeem(sessions.mint(session, 8443).token, 8443)).toBeNull();
 });

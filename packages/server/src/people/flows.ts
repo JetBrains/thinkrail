@@ -13,6 +13,8 @@ import {
 	base64UrlToBytes,
 	bytesToBase64Url,
 	claimTranscript,
+	type GatewayGuest,
+	gatewayJoinTranscript,
 	isAccessKey,
 	joinCode,
 	joinCodeInput,
@@ -25,12 +27,19 @@ import { Challenges } from "./challenges";
 import { HostChannelKey } from "./channelKey";
 import { type GatewayLink, gatewayKey, gatewayKeyPrincipal, isGatewayKey } from "./gateway";
 import { type HostIdentity, loadIdentity, verifySignature } from "./identity";
-import { type DeviceJoinRecord, Joins } from "./joins";
+import { type DeviceJoinRecord, type GatewayJoinRecord, Joins } from "./joins";
 import { OwnerToken } from "./ownerToken";
 import { OwnerSessions, Sessions } from "./sessions";
 import { type DeviceOf, PeopleStore, type StoredPerson } from "./store";
 import { admitTailnet, isTailnetKey, tailnetKeyPrincipal } from "./tailnet";
-import { ClaimTokens, type Invite, Invites, type LinkToken, verifyTokenMac } from "./tokens";
+import {
+	ClaimTokens,
+	type Invite,
+	Invites,
+	type LinkToken,
+	verifyLinkMac,
+	verifyTokenMac,
+} from "./tokens";
 import { type ViewHolder, ViewTokens, viewFolderOf } from "./viewTokens";
 
 const ED25519_SIGNATURE_BYTES = 64;
@@ -227,12 +236,18 @@ export function summaryOf(state: PeopleState, principal: Principal): AccessPrinc
 	};
 }
 
+/** What whoami adds for an anonymous request: its tailnet login's wait, or that a gateway signed it. */
+export interface WhoamiExtras {
+	readonly tailnet?: AccessTailnetWait;
+	readonly gatewayGuest?: boolean;
+}
+
 export async function whoami(
 	state: PeopleState,
 	principal: Principal,
 	protocolVersion: number,
 	publicUrls: readonly string[],
-	tailnet?: AccessTailnetWait,
+	{ tailnet, gatewayGuest }: WhoamiExtras = {},
 ): Promise<AccessWhoami> {
 	const channel = await state.channelKey.keys();
 	return {
@@ -246,6 +261,7 @@ export async function whoami(
 		publicUrls: [...publicUrls],
 		principal: summaryOf(state, principal),
 		...(tailnet && principal.kind === "anonymous" ? { tailnet } : {}),
+		...(gatewayGuest && principal.kind === "anonymous" ? { gatewayGuest: true as const } : {}),
 	};
 }
 
@@ -389,7 +405,9 @@ type AdmittedJoin = Pick<
 	| "existingDeviceId"
 >;
 
-function shareGrant(join: AdmittedJoin): Grant | undefined {
+function shareGrant(
+	join: Pick<AdmittedJoin, "role" | "scope" | "grantExpiresAt">,
+): Grant | undefined {
 	if (!join.scope) return undefined;
 	return {
 		role: join.role,
@@ -481,6 +499,86 @@ export function join(state: PeopleState, input: unknown): Joined {
 	return { result: { status: "pending", joinId: pending.id, expiresAt: pending.expiresAt } };
 }
 
+type AdmittedGatewayJoin = Pick<
+	GatewayJoinRecord,
+	"key" | "personName" | "role" | "scope" | "grantExpiresAt"
+>;
+
+function admitGateway(state: PeopleState, join: AdmittedGatewayJoin): void {
+	const grant = shareGrant(join);
+	const existing = state.store.findByIdentity(join.key);
+	if (existing) {
+		if (!grant) throw new AccessFlowError("device-registered");
+		state.store.addGrant(existing.id, grant);
+		return;
+	}
+	state.store.addPerson({
+		name: join.personName,
+		role: join.role,
+		...(grant && grant.on !== "host" ? { on: grant.on } : {}),
+		...(grant?.expiresAt !== undefined ? { expiresAt: grant.expiresAt } : {}),
+		identities: [join.key],
+	});
+}
+
+/** `POST /access/gateway-join`, signed by the host's gateway for `personId`: the invite's grant goes to their `gateway:` key, after approval unless none is needed. */
+export function gatewayJoin(state: PeopleState, personId: string, input: unknown): Joined {
+	if (!isRecord(input)) throw new AccessFlowError("invalid-request");
+	const inviteId = keyField(input, "inviteId");
+	const challenge = keyField(input, "challenge");
+	const mac = field(input, "mac");
+	const invite: Invite = tokenOrRefuse(state.invites.find(inviteId));
+	if (!state.challenges.consume(challenge)) throw new AccessFlowError("invalid-proof");
+	const transcript = gatewayJoinTranscript(state.identity.publicKey, challenge, inviteId);
+	if (!verifyLinkMac(invite.token, transcript, mac)) throw new AccessFlowError("invalid-proof");
+	if (invite.forPersonId !== undefined || invite.role === "owner") {
+		throw new AccessFlowError("unknown-token");
+	}
+	const key = gatewayKey(personId);
+	const existing = state.store.findByIdentity(key);
+	if (existing && !invite.scope) throw new AccessFlowError("device-registered");
+	const personName =
+		existing?.name ?? normalizeAccessName(input.personName) ?? normalizeAccessName(invite.name);
+	if (!personName) throw new AccessFlowError("invalid-request");
+	state.invites.delete(inviteId);
+	const request: AdmittedGatewayJoin = {
+		key,
+		personName,
+		role: invite.role,
+		...(invite.scope ? { scope: invite.scope } : {}),
+		...(invite.grantExpiresAt !== undefined ? { grantExpiresAt: invite.grantExpiresAt } : {}),
+	};
+	if (!invite.requireApproval) {
+		admitGateway(state, request);
+		return {
+			result: { status: "joined", principal: summaryOf(state, gatewayKeyPrincipal(state, key)) },
+		};
+	}
+	const pending = state.joins.add({
+		kind: "gateway",
+		...request,
+		deviceName: "",
+		code: joinCode(createHash("sha256").update(transcript).digest()),
+	});
+	return { result: { status: "pending", joinId: pending.id, expiresAt: pending.expiresAt } };
+}
+
+/** What the host's gateway asks before it lets another of its people reach this host: a live grant of theirs here, or a live invite they opened. */
+export function gatewayGuestOf(
+	state: PeopleState,
+	personId: string,
+	inviteId: string | null,
+): GatewayGuest {
+	const person = state.store.findByIdentity(gatewayKey(personId));
+	const now = state.now();
+	const granted =
+		person?.grants.some((grant) => grant.expiresAt === undefined || grant.expiresAt > now) ?? false;
+	const invite = inviteId ? state.invites.find(inviteId) : "unknown";
+	const invited =
+		typeof invite === "object" && invite.forPersonId === undefined && invite.role !== "owner";
+	return { granted, invited };
+}
+
 /** The join a `join-status` body polls when it is well-formed and names a live pending join, else null. */
 export function pendingJoinPolled(state: PeopleState, input: unknown): string | null {
 	if (!isRecord(input) || typeof input.joinId !== "string") return null;
@@ -500,6 +598,7 @@ export function approveJoin(state: PeopleState, joinId: string): void {
 	const pending = state.joins.pendingJoin(joinId);
 	if (!pending) throw new AccessFlowError("unknown-join");
 	if (pending.kind === "device") admit(state, pending);
+	else if (pending.kind === "gateway") admitGateway(state, pending);
 	else admitTailnet(state, pending);
 	state.joins.decide(joinId, "approved");
 }

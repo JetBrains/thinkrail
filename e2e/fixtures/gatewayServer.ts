@@ -1,13 +1,18 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { type ChildProcess, spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { createGateway, type GatewayOptions, gatewayClaimUrl } from "@thinkrail/server";
 import { findFreePort } from "@thinkrail/shared/freePort";
+import { toolHomeEnv } from "@thinkrail/shared/toolHomes";
 
 type Spawner = GatewayOptions["spawner"];
 
 const PRINCIPAL_HEADER = "x-thinkrail-gateway-principal";
-const [root = "", staticDir = ""] = process.argv.slice(2);
-if (!root || !staticDir) throw new Error("usage: gatewayServer.ts <state dir> <web dist>");
+const HOST_START_MS = 60_000;
+const [root = "", staticDir = "", mode = "pages"] = process.argv.slice(2);
+if (!root || !staticDir) {
+	throw new Error("usage: gatewayServer.ts <state dir> <web dist> [pages|hosts]");
+}
 
 function signedPerson(header: string | null): string {
 	const encoded = header?.split(".")[1] ?? "";
@@ -46,6 +51,60 @@ function pageHosts(): Spawner {
 	};
 }
 
+/** Each person's real ThinkRail host, a child process on its socket with a data and agent dir of its own under `<root>/people/<user>/`. */
+const children = new Set<ChildProcess>();
+process.on("exit", () => {
+	for (const child of children) child.kill("SIGTERM");
+});
+
+function realHosts(): Spawner {
+	const hosts = new Map<string, { child: ChildProcess; socketPath: string }>();
+	return {
+		kind: "e2e-hosts",
+		async ensure(spec) {
+			const running = hosts.get(spec.personId);
+			if (running?.child.exitCode === null) return { socketPath: running.socketPath };
+			const home = dirname(spec.dataDir);
+			mkdirSync(home, { recursive: true });
+			const socketPath = join(root, `h${children.size}.sock`);
+			const child = spawn(
+				process.execPath,
+				[join(import.meta.dir, "gatewayHost.ts"), socketPath, spec.gatewaySecretFile, staticDir],
+				{
+					stdio: ["ignore", "ignore", "inherit"],
+					env: {
+						...process.env,
+						...toolHomeEnv(home),
+						...spec.env,
+						THINKRAIL_DATA_DIR: spec.dataDir,
+						PI_CODING_AGENT_DIR: join(home, "agent"),
+						PI_OFFLINE: "1",
+						THINKRAIL_GH_OFFLINE: "1",
+					},
+				},
+			);
+			children.add(child);
+			hosts.set(spec.personId, { child, socketPath });
+			const deadline = Date.now() + HOST_START_MS;
+			while (!existsSync(socketPath)) {
+				if (child.exitCode !== null || Date.now() > deadline) {
+					throw new Error(`the host for ${spec.personId} did not open its socket`);
+				}
+				await Bun.sleep(50);
+			}
+			return { socketPath };
+		},
+		async stop(personId) {
+			hosts.get(personId)?.child.kill("SIGTERM");
+			hosts.delete(personId);
+		},
+		async status(personId) {
+			return hosts.get(personId)?.child.exitCode === null ? "running" : "stopped";
+		},
+	};
+}
+
+const people = join(root, "people");
 const first = await findFreePort(41_000 + Math.floor(Math.random() * 10_000), "127.0.0.1");
 const gateway = await createGateway({
 	port: 0,
@@ -54,7 +113,8 @@ const gateway = await createGateway({
 	hostPorts: { first, last: first + 3 },
 	dir: join(root, "gateway"),
 	staticDir,
-	spawner: pageHosts(),
+	spawner: mode === "hosts" ? realHosts() : pageHosts(),
+	personDataDir: (osUser) => join(people, osUser, "data"),
 });
 const origin = `http://127.0.0.1:${gateway.port}`;
 const claim = gateway.claimToken;

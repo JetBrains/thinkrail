@@ -85,8 +85,9 @@ outcome, never reported to Error Tracking.
   given a second chat): it is not refused as `device-registered`, no device is added, and approval (or the
   invite without it) adds the share's grant to that device's person and signs the device in again.
   A waiting share join carries its `scope`, so the Share dialog lists it beside its chat.
-- **Pending joins**: 10 minutes to decide; `approveJoin` adds the person and device, after which the
-  waiting device signs in with its own key; `denyJoin` refuses. A decided or expired join still answers
+- **Pending joins**: 10 minutes to decide; `approveJoin` adds the person and device (a tailnet login, or a
+  gateway person's key, § Gateway-spawned hosts), after which the waiting device signs in with its own key;
+  `denyJoin` refuses. A decided or expired join still answers
   `join-status` for 10 more minutes.
 - **Sessions** (`sessions.ts`): 32 random bytes per sign-in, 14 days, the expiry moved on by every use, at
   most 32 per device. In memory: a restart drops them and clients sign in again with their device key.
@@ -167,10 +168,20 @@ gateway that signs for it; `host` decides where the signature counts (its unix s
   runs under their OS account, as its launcher would ([[remote-access]] Decision 3) — and
   `bindGatewayOwner` creates the owner person under their name at boot, so such a host is never claimable.
   Anyone else the gateway signs for is the person holding the identity `gateway:<their id>`
-  (`isGatewayKey`), with that key as `deviceId`, like a tailnet login, or `ANONYMOUS`. Share's invites bind
-  device keys only, so nothing grants such an identity yet, and the gateway refuses anyone but a port's
-  owner on that person's host origin ([[submodule-server-gateway]] § Origins, § Open), so only the owner
-  reaches the host this way. View tokens minted for a gateway key resolve through the same lookup.
+  (`isGatewayKey`), with that key as `deviceId`, like a tailnet login, or `ANONYMOUS`. View tokens minted
+  for a gateway key resolve through the same lookup.
+- **Joining as a gateway person** (`gatewayJoin(state, personId, body)`, behind `/access/gateway-join`,
+  which `host` serves only for a request its gateway signed for someone other than the owner): the body is
+  `{ inviteId, challenge, personName?, mac }`, the MAC HMAC-SHA256 keyed by the invite token over contracts'
+  `gatewayJoinTranscript(hostPub, challenge, inviteId)`, whose SHA-256 is also the six-digit code. No device
+  key: the gateway's signature says who it is, and the challenge is used up before the MAC is checked, as a
+  proof's. It takes a share or a host invite of role `viewer`, `prompter` or `full`, never one for an existing
+  person (`forPersonId`: the owner-device link) — those are `unknown-token`. The grant goes to the person
+  holding `gateway:<id>`, created with it (named by the body, else the invite) or, for a share, given it
+  (`device-registered` for a host invite they already hold); with approval it waits as a `gateway` join
+  carrying that key and code, which `approveJoin` admits the same way. `gatewayGuestOf(state, personId,
+  inviteId)` answers the gateway's question: `granted` while that person holds a live grant, `invited` while
+  the invite is live and one such a join may take.
 - On the gateway these flows run on its own origin only. A person's host origin there has no flow of its
   own: its session is a port-bound alias the gateway keeps of a session these flows issued, resolved
   through `principalFor` on every request, so it ends whenever that session does.

@@ -4,12 +4,18 @@ import {
 	ACCESS_ROUTE,
 	GATEWAY_ACCESS_ROUTE,
 	GATEWAY_API_ROUTE,
+	GATEWAY_HANDOFF_NEXT_FIELD,
 	GATEWAY_HANDOFF_ROUTE,
 	GATEWAY_HANDOFF_TOKEN_FIELD,
+	GATEWAY_HOST_PORT_PARAM,
 	GATEWAY_HOST_SIGN_IN_PATH,
 	GATEWAY_LLM_ROUTE,
+	GATEWAY_NEXT_PARAM,
 	GATEWAY_ROUTE,
 	type GatewayHandoff,
+	type GatewayHandoffRequest,
+	isAccessKey,
+	isGatewayNextPath,
 } from "@thinkrail/contracts";
 import type { Server } from "bun";
 import { ANONYMOUS, type Principal } from "../access";
@@ -146,14 +152,39 @@ function originAt(url: URL, port: number): string {
 	return origin.origin;
 }
 
-const reaches = (visitor: string, owner: string): boolean => visitor === owner;
-
-async function handoffTokenOf(req: Request): Promise<string | null> {
+async function boundedText(req: Request): Promise<string | null> {
 	const declared = Number(req.headers.get("content-length") ?? Number.NaN);
 	if (!(declared <= MAX_SIGN_IN_BODY_BYTES)) return null;
 	const raw = await req.text();
-	if (raw.length > MAX_SIGN_IN_BODY_BYTES) return null;
-	return new URLSearchParams(raw).get(GATEWAY_HANDOFF_TOKEN_FIELD);
+	return raw.length > MAX_SIGN_IN_BODY_BYTES ? null : raw;
+}
+
+async function signInFieldsOf(req: Request): Promise<{ token: string | null; next: string }> {
+	const fields = new URLSearchParams((await boundedText(req)) ?? "");
+	const next = fields.get(GATEWAY_HANDOFF_NEXT_FIELD);
+	return {
+		token: fields.get(GATEWAY_HANDOFF_TOKEN_FIELD),
+		next: isGatewayNextPath(next) ? next : "/",
+	};
+}
+
+async function handoffRequestOf(req: Request): Promise<GatewayHandoffRequest | null> {
+	const raw = await boundedText(req);
+	if (raw === null) return null;
+	let body: unknown;
+	try {
+		body = raw.trim() === "" ? {} : JSON.parse(raw);
+	} catch {
+		return null;
+	}
+	if (typeof body !== "object" || body === null) return null;
+	const { port, inviteId } = body as Record<string, unknown>;
+	if (port !== undefined && !Number.isInteger(port)) return null;
+	if (inviteId !== undefined && !isAccessKey(inviteId)) return null;
+	return {
+		...(typeof port === "number" ? { port } : {}),
+		...(typeof inviteId === "string" ? { inviteId } : {}),
+	};
 }
 
 /** The team server: its own people, one host per person through the spawner, routing, and the model proxy. */
@@ -254,7 +285,7 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 		if (req.headers.get("origin") !== gatewayOrigin(url)) {
 			return refusalResponse({ code: "HOST_FOREIGN_ORIGIN" });
 		}
-		const token = await handoffTokenOf(req);
+		const { token, next } = await signInFieldsOf(req);
 		const alias = token ? sessions.redeem(token, port) : null;
 		if (!alias) {
 			return text("This sign-in link was used or has expired. Open your workspace again.", 403);
@@ -263,7 +294,7 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 		return new Response(null, {
 			status: 303,
 			headers: {
-				Location: "/",
+				Location: next,
 				"Cache-Control": "no-store",
 				"Set-Cookie": `${hostCookieName(port)}=${alias}; HttpOnly; SameSite=Strict; Path=/${secure}`,
 			},
@@ -283,16 +314,33 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 		if (signingIn) return signIn(req, url, port);
 		if (url.pathname.startsWith(GATEWAY_ROUTE)) return text("not found", 404);
 		const owner = ports.personAt(port);
-		const visitor = sessions.personAt(cookieValue(req, hostCookieName(port)), port);
-		if (owner === undefined || visitor === null) {
+		const alias = sessions.aliasAt(cookieValue(req, hostCookieName(port)), port);
+		const toGateway = (): Response =>
+			redirect(
+				`${gatewayOrigin(url)}${GATEWAY_ROUTE}${
+					owner === undefined
+						? ""
+						: `?${new URLSearchParams({
+								[GATEWAY_HOST_PORT_PARAM]: String(port),
+								[GATEWAY_NEXT_PARAM]: `${url.pathname}${url.search}`,
+							})}`
+				}`,
+			);
+		if (owner === undefined || alias === null) {
 			if (url.pathname === WHOAMI_PATH && !isWrite(req)) {
 				return accessRoutes.serve(req, url, { principal: ANONYMOUS, address, cookies: null });
 			}
-			return navigates(req)
-				? redirect(`${gatewayOrigin(url)}${GATEWAY_ROUTE}`)
-				: text("unauthorized", 401);
+			return navigates(req) ? toGateway() : text("unauthorized", 401);
 		}
-		if (!reaches(visitor, owner)) return text("This host is not shared with you.", 403);
+		const visitor = alias.personId;
+		const joining = url.pathname.startsWith(ACCESS_ROUTE) && !isUpgrade(req);
+		if (visitor !== owner && !joining) {
+			const { granted, invited } = await hosts.guestOf(owner, visitor, alias.inviteId);
+			const reads = !isUpgrade(req) && !isWrite(req);
+			if (!granted && !(invited && reads)) {
+				return navigates(req) ? toGateway() : text("This host is not shared with you.", 403);
+			}
+		}
 		return proxied(req, url, srv, owner, visitor);
 	};
 
@@ -311,15 +359,39 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 		);
 	};
 
-	const handoff = (req: Request, url: URL, session: string | null, principal: Principal) => {
+	const guestPort = async (
+		port: number,
+		visitor: string,
+		inviteId: string | undefined,
+	): Promise<number | Response> => {
+		const owner = ports.personAt(port);
+		if (owner === undefined || !state.store.person(owner)) return gatewayRefusal("not-found");
+		const { granted, invited } = await hosts.guestOf(owner, visitor, inviteId);
+		return granted || invited ? port : gatewayRefusal("forbidden");
+	};
+
+	const handoff = async (
+		req: Request,
+		url: URL,
+		session: string | null,
+		principal: Principal,
+	): Promise<Response> => {
 		if (req.method !== "POST") return gatewayRefusal("invalid-request");
 		if (req.headers.get(ACCESS_REQUEST_HEADER.name) !== ACCESS_REQUEST_HEADER.value) {
 			return gatewayRefusal("missing-header");
 		}
 		if (!session || principal.personId === undefined) return gatewayRefusal("forbidden");
+		const asked = await handoffRequestOf(req);
+		if (!asked) return gatewayRefusal("invalid-request");
 		let hostPort: number;
 		try {
-			hostPort = ports.portOf(principal.personId);
+			const own = ports.portOf(principal.personId);
+			const chosen =
+				asked.port === undefined || asked.port === own
+					? own
+					: await guestPort(asked.port, principal.personId, asked.inviteId);
+			if (chosen instanceof Response) return chosen;
+			hostPort = chosen;
 			servePort(hostPort);
 		} catch (error) {
 			log.warn("a person's host origin could not be served", error);
@@ -327,7 +399,7 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 		}
 		const answer: GatewayHandoff = {
 			origin: originAt(url, hostPort),
-			...sessions.mint(session, hostPort),
+			...sessions.mint(session, hostPort, asked.inviteId),
 		};
 		return Response.json(answer, { headers: { "Cache-Control": "no-store" } });
 	};

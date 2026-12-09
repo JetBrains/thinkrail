@@ -178,9 +178,15 @@ cookie named by that port, from where the admin API's state cannot be read; open
 hands them back there — while the admin's list shows that host running. The admin's "Open my workspace"
 lands on a third origin, their own host's. A shared provider saved with a key shows
 "Key saved" and never the key, whose field is empty again on Edit; removing the person locks their page.
-Its shot under `e2e/screenshots/gateway/` is review evidence only. Routing, the handoff, port-bound
-sessions, the admin API's origin check, signatures, the model proxy and usage are unit-covered in
-`packages/server`.
+A second test runs its gateway with real person hosts (`gatewayServer.ts … hosts`: each a
+`fixtures/gatewayHost.ts` process, `bootHost` on a socket with `--gateway-secret-file`'s link, a data and
+agent dir of its own under the temp directory, onboarding dismissed over the wire): Ada shares one of two
+seeded chats on her host, Dana — another gateway person, signed in only on the gateway — opens the link,
+is carried through the gateway page to Ada's port, joins with no device key by the code Ada approves, sees
+only that chat as herself, and Ada's revocation sends her to "not shared" with the way back to her own
+host. Its shots under `e2e/screenshots/gateway/` are review evidence only. Routing, the handoff, port-bound
+sessions, the guest check, the admin API's origin check, signatures, the model proxy and usage are
+unit-covered in `packages/server`.
 
 ## Phone: Web Push and Remote control
 
