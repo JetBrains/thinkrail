@@ -72,6 +72,25 @@ name collision to another file, so a reload alone proves nothing. The
 file is written first, so a reload that throws (a closed or unknown chat) is logged and answered as
 `none`, never as a failed save — a retry would otherwise hit "already exists".
 
+## Access
+
+Every connection carries a principal ([[submodule-server-access]]): `SocketData.principal` for a socket,
+and the principal an HTTP request is served for. Today both are always `LOCAL_OWNER` — the wire stays
+unauthenticated (Decision 7) — and the two places that pick it are the only ones a transport with real
+authentication changes.
+
+- **Wire:** each request is checked by `access.authorize(principal, method, params, resourceLocator)`
+  before the replay cache and `handleRequest`; a refusal answers `ACCESS_DENIED` at once, is never cached,
+  and is not reported to Error Tracking.
+- **HTTP and side sockets:** `fetch` asks `refusedRoute` (`accessGate.ts`) first. `routeAccess.ts` names
+  what each route needs: `/files`, `/blob`, `/view` read the workspace in their path; `PUT /attachments`
+  writes its `?workspace=` (or the host); fonts are read host-wide and uploaded at `admin`; `/images` and
+  `/extensions` are host-wide reads; `/speech` is a host-wide write; the static app, `/health` and the
+  `/ws` upgrade are public (the wire is checked per request). A refusal is a plain 403.
+- **`resourceLocator`** places a resource from live state: `getWorkspace` (workspace → project),
+  `getSessionWorkspaceId` (a loaded session → workspace), `terminalWorkspaceId`, `extUiSessionId` (a
+  pending extension dialog → session).
+
 ## Boundary
 
 - **Owns:** `server.ts` (async `createServer` first asks auth to start Central artifact watching and publish
