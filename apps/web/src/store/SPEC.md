@@ -723,7 +723,7 @@ selector to hide its Projects rail and pane, so onboarding has the whole window.
   **`installExtensionCatalog`** from `transport`'s `refreshExtensionCatalog`. `installWelcomeSnapshot` resets it
   to `loading` only when the welcoming host's protocol differs from the previous welcome's, so a reconnect
   to the same host keeps the rows on screen until the new list lands. Its selectors:
-  `selectBuiltinExtensions` (the Built into ThinkRail group — every row of an older host, `kind: "builtin"`
+  `selectBuiltinExtensions` (the Extensions page's built-in items — every row of an older host, `kind: "builtin"`
   from v131), `selectInstalledExtensions` (installed rows in host order), `selectInstalledWebHalves` (the
   `{ name, url, styles?, shadowed?, serverTools? }` set (`serverTools` is the entry's `tools`, the names its server half registers) the page must have loaded — switched-off ones included — `null` while unknown,
   empty for a host older than v131), and the gates `selectSupportsInstalledExtensions` (v131) and

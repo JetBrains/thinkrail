@@ -15,9 +15,12 @@ Open Settings with `⌘,` / `Ctrl+,` (desktop), the gear button, or the command 
   vLLM, sglang, or llama.cpp, saved into `pi`'s `models.json` with a **Find models** probe).
 - **Settings › Subagents** — built-in, personal, and trusted project subagent roles with model
   policies, per-role enable switches, delegation defaults, and concurrency limits.
-- **Settings › Extensions** — built-in ThinkRail extensions (e.g. hint mode, web access,
-  Insights), community ThinkRail extensions (Browse or install by npm/git/folder), `pi`
-  packages (user or repo scope).
+- **Settings › Extensions** — an **Installed** tab listing built-in ThinkRail extensions (e.g.
+  hint mode, web access, Insights), community ThinkRail extensions and `pi` packages (user or repo
+  scope) in one list, problems and updates pinned under **Needs attention**, a details view per
+  extension (its settings, version, Update / Remove) and **Advanced** for hand-added extension
+  files; a **Discover** tab for the community catalog; **Add extension** installs by
+  npm/git/folder.
 - **Settings › Skills** — **Skills from other agents** (Claude Code, Codex, Copilot, Gemini, Claude
   plugins) for every project that hasn't chosen for itself; per-project choices live in a chat's
   Skills dialog.
