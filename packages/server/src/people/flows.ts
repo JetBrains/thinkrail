@@ -344,6 +344,12 @@ export function join(state: PeopleState, input: unknown): Joined {
 	return { result: { status: "pending", joinId: pending.id, expiresAt: pending.expiresAt } };
 }
 
+/** The join a `join-status` body polls when it is well-formed and names a live pending join, else null. */
+export function pendingJoinPolled(state: PeopleState, input: unknown): string | null {
+	if (!isRecord(input) || typeof input.joinId !== "string") return null;
+	return state.joins.status(input.joinId) === "pending" ? input.joinId : null;
+}
+
 /** `POST /access/join-status`: what became of a waiting join. */
 export function joinStatus(state: PeopleState, input: unknown): AccessJoinStatusResult {
 	if (!isRecord(input)) throw new AccessFlowError("invalid-request");

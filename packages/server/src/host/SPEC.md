@@ -111,11 +111,17 @@ Then:
   `X-ThinkRail-Request: access` (`ACCESS_REQUEST_HEADER`, a non-simple header, the same CSRF rule as fonts
   and attachments) or is 403 `missing-header`, and a `POST` (any method but `GET` / `HEAD`) whose
   `Origin` is present but not its own `Host` is refused by the request guard first (§ Get right). A
-  refusal is `{ error: AccessErrorCode }` with 400 / 401 / 403 / 404 / 409 / 410 / 429. A session or
-  claim answer sets `tr_session_<port>` (`HttpOnly; SameSite=Strict; Path=/`, 14 days). An
-  anonymous address gets 30 requests a minute (polling `join-status` is free) and 10 failed proofs
+  refusal is `{ error: AccessErrorCode }` with 400 / 401 / 403 / 404 / 409 / 410 / 413 / 429. A
+  session or claim answer sets `tr_session_<port>` (`HttpOnly; SameSite=Strict; Path=/`, 14 days). A
+  body is read chunk by chunk from `req.body` and cancelled the moment it passes 16 KiB (413
+  `too-large`), and refused before reading when `Content-Length` already says so: a chunked upload
+  declares nothing. An anonymous address gets 30 requests a minute and 10 failed proofs
   (`invalid-proof`, `unknown-device`, `unknown-token`, `unknown-join`) a minute, after which the proof
-  routes answer 429 until the window turns. A sign-in, a claim or a join calls `onChanged`, which publishes
+  routes answer 429 until the window turns. The only exemption is a **valid** `join-status` poll — a
+  well-formed body naming a live pending join — which spends its join's own budget instead (40 a
+  minute per join id; the page polls every 2 s), so a joiner behind a busy address still learns the
+  outcome. Every other poll (malformed, missing the header, an unknown or decided join) spends the
+  address's budget like any request, so polling cannot be used to probe or flood unmetered. A sign-in, a claim or a join calls `onChanged`, which publishes
   `access.changed` (a sign-in moves the device's last seen).
 - **Socket admission:** an anonymous `/ws` or `/speech` upgrade is answered 401. `/ws` awaits a bounded
   recent-folder refresh before upgrading, so it resolves the principal **again after that await** (401
