@@ -3,6 +3,8 @@ export interface PersonHostSpec {
 	osUser: string;
 	socketPath: string;
 	dataDir: string;
+	/** The gateway's own copy of the person's gateway link, installed beside the socket for the host to read. */
+	gatewaySecretFile: string;
 	env: Record<string, string>;
 }
 

@@ -47,6 +47,7 @@ export {
 	setExtensionSettingsResolver,
 	setSpecsEnabledResolver,
 } from "./extensions";
+export { setGatewayModels } from "./gatewayModels";
 export { guestCallNeedsOwner, guestDriversOf } from "./guestPolicy";
 export {
 	effectiveMcpServerConfig,
