@@ -107,6 +107,7 @@ import {
 	SESSION_STATE_PROTOCOL_VERSION,
 	SESSION_TITLE_MAX_LENGTH,
 	SETTLED_REMOVAL_PROTOCOL_VERSION,
+	SHARE_PROTOCOL_VERSION,
 	SPEC_SECTIONS_PROTOCOL_VERSION,
 	SPEECH_PROTOCOL_VERSION,
 	SUBAGENT_CATALOG_PROTOCOL_VERSION,
@@ -1002,8 +1003,9 @@ test("the context breakdown is pinned to v146", () => {
 	expect(WS_METHODS.sessionGetContextBreakdown).toBe("session.getContextBreakdown");
 });
 
-test("access is pinned to v147, Tailscale mode to v148, the relay link to v149 and Web Push to v150", () => {
-	expect(PROTOCOL_VERSION).toBe(150);
+test("access is pinned to v147, Tailscale mode to v148, the relay link to v149, Web Push to v150 and Share to v151", () => {
+	expect(PROTOCOL_VERSION).toBe(151);
+	expect(SHARE_PROTOCOL_VERSION).toBe(151);
 	expect(ACCESS_PROTOCOL_VERSION).toBe(147);
 	expect(TAILSCALE_PROTOCOL_VERSION).toBe(148);
 	expect(RELAY_PROTOCOL_VERSION).toBe(149);

@@ -41,6 +41,7 @@ import {
 import { type BundledTrashHelpers, setBundledTrashHelpers } from "../trash";
 import { artifactsGuard } from "./artifactsGuard";
 import { continueInWorkspaceExtension } from "./continueTool";
+import { guestToolPolicy } from "./guestPolicy";
 import { headlessSearchPolicy } from "./headlessSearch";
 import { oversizedImageGuard } from "./imageGuard";
 import {
@@ -468,7 +469,7 @@ export function withoutSpecRule(workspaceId: string): InlineExtension {
 }
 
 export function childBaseExtensionFactories(): InlineExtension[] {
-	return [oversizedImageGuard, artifactsGuard, skillCarryover];
+	return [guestToolPolicy, oversizedImageGuard, artifactsGuard, skillCarryover];
 }
 
 export function childExtensionFactories(workspaceId: string): InlineExtension[] {
@@ -599,6 +600,7 @@ function builtinSlotClaims(): {
 }
 
 export const HOST_INLINE_FACTORIES: readonly ExtensionFactory[] = [
+	guestToolPolicy,
 	headlessSearchPolicy,
 	reviewToolExtension,
 	requestReviewExtension,

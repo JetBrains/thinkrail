@@ -139,6 +139,7 @@ import type {
 } from "./piProtocol";
 import type { PushOpenChatParams, PushSent, PushSubscribeParams, PushVapidKey } from "./push";
 import type { AccessRelayLinkParams } from "./relay";
+import type { AccessRevokeGrantParams, ClientSubscribeParams, PresenceUpdateParams } from "./share";
 import type { SpeechErrorCode, SpeechModel, SpeechStatus } from "./speech";
 
 export interface TerminalDataPush {
@@ -186,7 +187,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 150;
+export const PROTOCOL_VERSION = 151;
+export const SHARE_PROTOCOL_VERSION = 151;
 export const PUSH_PROTOCOL_VERSION = 150;
 export const RELAY_PROTOCOL_VERSION = 149;
 export const TAILSCALE_PROTOCOL_VERSION = 148;
@@ -716,6 +718,9 @@ export const WS_METHODS = {
 	accessSetTailscale: "access.setTailscale",
 	accessRelayLink: "access.relayLink",
 	accessRelayUnlink: "access.relayUnlink",
+	accessRevokeGrant: "access.revokeGrant",
+	presenceUpdate: "presence.update",
+	clientSubscribe: "client.subscribe",
 	pushVapidKey: "push.vapidKey",
 	pushSubscribe: "push.subscribe",
 	pushUnsubscribe: "push.unsubscribe",
@@ -762,6 +767,7 @@ export const WS_CHANNELS = {
 	fontsChanged: "fonts.changed",
 	speechChanged: "speech.changed",
 	accessChanged: "access.changed",
+	presenceChanged: "presence.changed",
 } as const;
 
 type SameUnion<A extends B, B extends C, C = A> = A;
@@ -1798,6 +1804,9 @@ export interface WsMethodMap {
 	"access.setTailscale": { params: AccessTailscaleParams; result: Ack };
 	"access.relayLink": { params: AccessRelayLinkParams; result: Ack };
 	"access.relayUnlink": { params: Record<string, never>; result: Ack };
+	"access.revokeGrant": { params: AccessRevokeGrantParams; result: Ack };
+	"presence.update": { params: PresenceUpdateParams; result: Ack };
+	"client.subscribe": { params: ClientSubscribeParams; result: Ack };
 	"push.vapidKey": { params: Record<string, never>; result: PushVapidKey };
 	"push.subscribe": { params: PushSubscribeParams; result: Ack };
 	"push.unsubscribe": { params: Record<string, never>; result: Ack };

@@ -146,6 +146,11 @@ Center resources keep their existing strips. Rail activation changes only select
 the layout engine; New terminal remains the only creation action, and the layout owns its placement
 (into a terminal pane, or into a new pane below a tool pane) — the shell injects no side-menu actions. The
 workbench receives workspace identity explicitly to fence pending drag/focus work without remounting.
+Terminals follow `selectAllows(…, "terminal.attach", { workspaceId })` ([[submodule-web-store]]): a
+connection that may not attach one (a viewer or prompter, or a guest whose share is a chat) renders
+`withoutTerminals`, gets no `onNewTerminal`, center New terminal, palette command, `` Ctrl+` `` terminal or
+mobile Terminal chip, and reads no terminal catalog; "Open in" editors (`editor.list` and
+`workspace.openIn`) and a binary file's Open externally (`fs.openExternally`) follow the same selector.
 
 **Where focus goes on an open** (user, 2026-11-20; VS Code's rule). An open asks the layout to focus
 the opened tab's button by default. A keyboard open from a tree — Enter on a row (its click has
@@ -220,7 +225,9 @@ or not — a tab restored from the layout has no cache —, and removing a works
 **Which panels an entry point offers is one rule**, `openableExtensionPanels` (`extensionPanelHost.ts`;
 `useOpenableExtensionPanels()` reads it from the store and the host's catalog): a panel is openable
 while its web registration declares it, its extension is not in `disabledExtensions`, the host answers
-`extension.query` (`supportsExtensionQuery`), and — once the catalog of this connection is read
+`extension.query` (`supportsExtensionQuery`) and would let this connection make it (`selectAllows`: a
+host-level `write`, so a viewer or a guest on one chat is offered no panel, chat action such as Insights,
+or badge, and reads no catalog), and — once the catalog of this connection is read
 (`useExtensionCatalog`, shared with the tab body) — the host lists the extension; while the catalog
 loads or failed, the protocol gate alone decides. A payload-version skew is not filtered: the panel's own
 update notice is the answer to it. Every entry point below reads this rule (a chord, at event time,

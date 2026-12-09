@@ -88,6 +88,7 @@ function deps(overrides: Partial<PaletteCatalogDeps> = {}): PaletteCatalogDeps {
 		canStartChat: false,
 		reviewAvailable: false,
 		activeWorkspace: workspace,
+		terminalsAvailable: true,
 		editors: [],
 		historyAvailable: false,
 		findInFilesAvailable: false,
@@ -237,6 +238,11 @@ describe("palette project and Settings commands", () => {
 		expect(review?.title).toBe("Review a pull request…");
 		review?.run?.();
 		expect(opened).toBe(1);
+	});
+
+	test("New terminal is offered only where this connection may run one", () => {
+		expect(row("terminal.new", deps())).toBeDefined();
+		expect(row("terminal.new", deps({ terminalsAvailable: false }))).toBeUndefined();
 	});
 
 	test("Find in files is offered only where it has a scope, with the chord it shares with the shell", () => {

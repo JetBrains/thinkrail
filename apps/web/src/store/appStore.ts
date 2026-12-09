@@ -19,6 +19,8 @@ import type {
 	McpListResult,
 	McpStatusSnapshot,
 	PiEvent,
+	PresenceChanged,
+	PresenceViewer,
 	Project,
 	ProviderStatusReport,
 	ProviderWarning,
@@ -867,6 +869,21 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 			};
 		}
 		case "message_end": {
+			if (event.message.role === "toolResult" && event.message.answeredBy) {
+				const { toolCallId, answeredBy } = event.message;
+				const held = rt.toolResults[toolCallId];
+				return {
+					...rt,
+					toolResults: {
+						...rt.toolResults,
+						[toolCallId]: {
+							status: held?.status ?? (event.message.isError ? "error" : "done"),
+							raw: held?.raw ?? { content: event.message.content, details: event.message.details },
+							answeredBy,
+						},
+					},
+				};
+			}
 			const toolResponse = readToolResponseMessage(event.message);
 			if (toolResponse) {
 				const { toolCallId, response } = toolResponse;
@@ -972,14 +989,20 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 					[event.toolCallId]: { status: "running", raw: event.partialResult },
 				},
 			};
-		case "tool_execution_end":
+		case "tool_execution_end": {
+			const answeredBy = rt.toolResults[event.toolCallId]?.answeredBy;
 			return {
 				...rt,
 				toolResults: {
 					...rt.toolResults,
-					[event.toolCallId]: { status: event.isError ? "error" : "done", raw: event.result },
+					[event.toolCallId]: {
+						status: event.isError ? "error" : "done",
+						raw: event.result,
+						...(answeredBy ? { answeredBy } : {}),
+					},
 				},
 			};
+		}
 		case "agent_end":
 			return rt;
 		case "agent_settled": {
@@ -1169,6 +1192,9 @@ interface AppState {
 	/** People & devices, for a principal with host `admin`; reset by every welcome. */
 	accessState: AccessState | null;
 	installAccessState: (state: AccessState | null) => void;
+	/** Who looks at each chat and who types there (`presence.changed`), by session; reset by every welcome. */
+	presence: Record<string, PresenceViewer[]>;
+	applyPresence: (change: PresenceChanged) => void;
 	projects: Project[];
 	recentProjects: Project[];
 	workspaces: Record<string, Workspace[]>;
@@ -1629,6 +1655,8 @@ interface AppState {
 		syncedTick?: number,
 		options?: LayoutOpenOptions,
 	) => void;
+	/** The client stopped hearing these chats' events (`client.subscribe`): each re-reads its transcript when shown again. */
+	markTranscriptsStale: (sessionIds: readonly string[]) => void;
 	reconcileSession: (
 		summary: SessionSummary,
 		hydrated: HydratedRuntime,
@@ -2691,6 +2719,14 @@ export const useAppStore = create<AppState>((set, get) => ({
 		set((state) => ({ viewTokens: { ...state.viewTokens, [key]: token } })),
 	accessState: null,
 	installAccessState: (accessState) => set({ accessState }),
+	presence: {},
+	applyPresence: ({ sessionId, viewers }) =>
+		set((state) => {
+			if (viewers.length > 0) return { presence: { ...state.presence, [sessionId]: viewers } };
+			if (!(sessionId in state.presence)) return state;
+			const { [sessionId]: _gone, ...rest } = state.presence;
+			return { presence: rest };
+		}),
 	projects: [],
 	recentProjects: [],
 	workspaces: {},
@@ -3053,6 +3089,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 				accessPrincipal: access?.principal ?? null,
 				viewTokens: {},
 				accessState: null,
+				presence: {},
 				...(config ? configPatch(config) : {}),
 				...reconcileProjectNavigation(state, openProjects),
 				...pruneExpandedProjects(state, openProjects),
@@ -4882,6 +4919,17 @@ export const useAppStore = create<AppState>((set, get) => ({
 		});
 		replayExtUiOrphans(summary.sessionId, set, get);
 	},
+	markTranscriptsStale: (sessionIds) =>
+		set((s) => {
+			const stale = sessionIds.filter((sessionId) => s.sessions[sessionId] !== undefined);
+			if (stale.length === 0) return s;
+			const sessions = { ...s.sessions };
+			for (const sessionId of stale) {
+				const runtime = sessions[sessionId];
+				if (runtime) sessions[sessionId] = { ...runtime, syncedConnectionGeneration: 0 };
+			}
+			return { sessions };
+		}),
 	reconcileSession: (summary, hydrated, expectedEventRevision, connectionGeneration) => {
 		let applied = false;
 		set((s) => {

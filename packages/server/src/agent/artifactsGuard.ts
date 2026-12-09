@@ -53,6 +53,11 @@ function temporaryRoots(): string[] {
 	return [...roots];
 }
 
+/** Whether a tool's path argument names a place inside the session's folder, the way pi's tools read it. */
+export function isInsideWorkspace(path: string, cwd: string): boolean {
+	return inside(realish(cwd), realish(toolTarget(path, cwd)));
+}
+
 export function temporaryWriteTarget(path: string, cwd: string): string | null {
 	const target = toolTarget(path, cwd);
 	const real = realish(target);

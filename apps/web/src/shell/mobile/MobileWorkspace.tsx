@@ -5,6 +5,7 @@ import { Button } from "@thinkrail/ui/button";
 import { Toolbar } from "@thinkrail/ui/toolbar";
 import { Suspense, useCallback, useState } from "react";
 import type { SuggestionShortcut } from "../../chat/SuggestionChips";
+import { useShownChat } from "../../chat/sharedChatWire";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
 import { terminalName } from "../../lib";
 import { FilesPanel } from "../../panels/FilesPanel";
@@ -13,6 +14,7 @@ import { openChangesTab, openFileAtLine, openFileInTab } from "../../panels/open
 import { TerminalWorkbenchBody } from "../../panels/TerminalWorkbench";
 import {
 	isChatWorkspace,
+	selectAllows,
 	selectAttentionCenterTab,
 	selectChatTitle,
 	selectContextProject,
@@ -131,6 +133,12 @@ function MobileChips({
 		const workspace = selectWorkspaceById(state, workspaceId);
 		return workspace !== null && !isChatWorkspace(workspace);
 	});
+	const runsTerminals = useAppStore((state) =>
+		selectAllows(state, "terminal.attach", { workspaceId }),
+	);
+	const tools = runsTerminals
+		? (["files", "terminal", "plan"] as const)
+		: (["files", "plan"] as const);
 	const openChanges = () => {
 		const scope = selectDiffScope(useAppStore.getState(), workspaceId);
 		void openChangesTab(workspaceId, scope, {}, "keep");
@@ -146,7 +154,7 @@ function MobileChips({
 					{t("shell.mobile.chip.changes")}
 				</Button>
 			) : null}
-			{(["files", "terminal", "plan"] as const).map((tool) => (
+			{tools.map((tool) => (
 				<Button
 					key={tool}
 					variant="outline"
@@ -181,6 +189,7 @@ function MobileChatScreen({
 	});
 	const chatStarting = useAppStore((state) => (state.chatStartsByWorkspace[workspaceId] ?? 0) > 0);
 	const chatActions = useChatActions();
+	useShownChat(chat?.sessionId ?? null);
 	const openFile = useCallback(
 		(path: string, line?: number) => {
 			if (line === undefined) void openFileInTab(workspaceId, path, "preview");

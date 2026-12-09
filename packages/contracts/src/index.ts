@@ -25,6 +25,7 @@ export {
 	normalizeAccessName,
 	normalizeTailnetLogin,
 	OWNER_TOKEN_PARAM,
+	ROLE_METHOD_ACCESS,
 	sessionTranscript,
 	TAILNET_APPROVED_ROLE,
 	TAILNET_LOGIN_MAX_LENGTH,
@@ -233,6 +234,15 @@ export type * from "./relay";
 export { parseRelayUrl, RELAY_CLIENT_ROUTE, RELAY_LINK_ROUTE } from "./relay";
 export type { SearchFieldSource } from "./searchFields";
 export { searchHitFields } from "./searchFields";
+export type * from "./share";
+export {
+	ACCESS_SCOPE_KINDS,
+	GUEST_APPROVAL_OPTIONS,
+	isAccessScope,
+	PRESENCE_TYPING_MS,
+	SHARE_EXPIRY_MINUTES,
+	sameScope,
+} from "./share";
 export type * from "./speech";
 export {
 	isSpeechErrorCode,

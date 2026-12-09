@@ -2,6 +2,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import {
 	type AccessInviteSummary,
 	type AccessRole,
+	type AccessScope,
 	base64UrlToBytes,
 	INVITE_TTL_MINUTES,
 	tokenMacInput,
@@ -78,6 +79,9 @@ export interface Invite extends LinkToken {
 	readonly forPersonId?: string;
 	readonly requireApproval: boolean;
 	readonly name?: string;
+	/** A share: the role is granted on this scope only. */
+	readonly scope?: AccessScope;
+	readonly grantExpiresAt?: number;
 	readonly createdAt: number;
 }
 
@@ -87,6 +91,8 @@ export interface InviteInput {
 	readonly requireApproval?: boolean;
 	readonly name?: string;
 	readonly ttlMinutes?: number;
+	readonly scope?: AccessScope;
+	readonly grantTtlMinutes?: number;
 }
 
 function ttlMs(minutes: number | undefined): number {
@@ -95,6 +101,13 @@ function ttlMs(minutes: number | undefined): number {
 			? Math.min(minutes, INVITE_TTL_MINUTES.max)
 			: INVITE_TTL_MINUTES.default;
 	return Math.round(value * 60_000);
+}
+
+/** How long a share's access lasts, or undefined for no end. */
+function grantTtlMs(minutes: number | undefined): number | undefined {
+	return typeof minutes === "number" && Number.isFinite(minutes) && minutes > 0
+		? Math.round(minutes * 60_000)
+		: undefined;
 }
 
 /** The live invites, in memory only: a restart forgets every unused link. */
@@ -109,6 +122,7 @@ export class Invites {
 	create(input: InviteInput): Invite {
 		const token = newToken();
 		const now = this.#now();
+		const grantTtl = input.scope ? grantTtlMs(input.grantTtlMinutes) : undefined;
 		const invite: Invite = {
 			id: tokenIdOf(token),
 			token,
@@ -116,6 +130,8 @@ export class Invites {
 			...(input.forPersonId ? { forPersonId: input.forPersonId } : {}),
 			requireApproval: input.requireApproval ?? true,
 			...(input.name ? { name: input.name } : {}),
+			...(input.scope ? { scope: { kind: input.scope.kind, id: input.scope.id } } : {}),
+			...(grantTtl !== undefined ? { grantExpiresAt: now + grantTtl } : {}),
 			createdAt: now,
 			expiresAt: now + ttlMs(input.ttlMinutes),
 		};
@@ -156,6 +172,8 @@ export class Invites {
 				...(invite.forPersonId ? { forPersonId: invite.forPersonId } : {}),
 				requireApproval: invite.requireApproval,
 				...(invite.name ? { name: invite.name } : {}),
+				...(invite.scope ? { scope: invite.scope } : {}),
+				...(invite.grantExpiresAt !== undefined ? { grantExpiresAt: invite.grantExpiresAt } : {}),
 				createdAt: invite.createdAt,
 				expiresAt: invite.expiresAt,
 			});

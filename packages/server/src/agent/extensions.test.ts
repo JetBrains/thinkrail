@@ -56,6 +56,7 @@ import {
 	toSkillCommands,
 	withoutSpecRule,
 } from "./extensions";
+import { guestToolPolicy } from "./guestPolicy";
 import { headlessSearchPolicy } from "./headlessSearch";
 import { oversizedImageGuard } from "./imageGuard";
 import { createMcpEngine, HOST_BUILTIN_EXTENSION_NAMES } from "./mcp";
@@ -1457,8 +1458,9 @@ describe("registry extensions", () => {
 		}
 	});
 
-	it("guards every child's images, artifacts and compacted skills from the tool-free base set, and offers the skill catalog only to opted-in children", () => {
+	it("guards every child's guest calls, images, artifacts and compacted skills from the tool-free base set, and offers the skill catalog only to opted-in children", () => {
 		expect(childBaseExtensionFactories()).toEqual([
+			guestToolPolicy,
 			oversizedImageGuard,
 			artifactsGuard,
 			skillCarryover,

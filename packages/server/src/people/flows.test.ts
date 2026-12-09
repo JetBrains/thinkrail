@@ -264,6 +264,80 @@ describe("join", () => {
 	});
 });
 
+describe("share invites", () => {
+	test("a share grants its role on one chat only, until its expiry, and is no host role", () => {
+		const invite = state.invites.create({
+			role: "prompter",
+			requireApproval: false,
+			scope: { kind: "session", id: "s1" },
+			grantTtlMinutes: 60,
+		});
+		const joined = join(state, joinBody(newDevice(), invite.token, "Misha"));
+		expect(joined.result).toMatchObject({
+			status: "joined",
+			principal: {
+				name: "Misha",
+				role: null,
+				grants: [
+					{ role: "prompter", scope: { kind: "session", id: "s1" }, expiresAt: now + 3_600_000 },
+				],
+			},
+		});
+		const misha = state.store.people()[0];
+		expect(misha?.grants).toEqual([
+			{ role: "prompter", on: { kind: "session", id: "s1" }, expiresAt: now + 3_600_000 },
+		]);
+		now += 3_600_000;
+		expect(summaryOf(state, joined.signedIn?.principal ?? LOCAL_OWNER).grants).toBeUndefined();
+	});
+
+	test("a waiting share join names its scope, and approving it grants the scope", () => {
+		const invite = state.invites.create({ role: "viewer", scope: { kind: "workspace", id: "w1" } });
+		expect(state.invites.list()).toEqual([
+			expect.objectContaining({ scope: { kind: "workspace", id: "w1" } }),
+		]);
+		const device = newDevice();
+		const joined = join(state, joinBody(device, invite.token, "Olya"));
+		if (joined.result.status !== "pending") throw new Error("expected a pending join");
+		expect(state.joins.pending()).toEqual([
+			expect.objectContaining({ scope: { kind: "workspace", id: "w1" }, role: "viewer" }),
+		]);
+		approveJoin(state, joined.result.joinId);
+		expect(state.store.findDeviceByKey(device.publicKey)?.person.grants).toEqual([
+			{ role: "viewer", on: { kind: "workspace", id: "w1" } },
+		]);
+	});
+
+	test("a device already on the host that opens a share gets the grant on its own person", () => {
+		const person = state.store.addPerson({
+			name: "Ivan",
+			role: "viewer",
+			on: { kind: "session", id: "s1" },
+		});
+		const device = newDevice();
+		const registered = state.store.addDevice(person.id, {
+			name: "Phone",
+			publicKey: device.publicKey,
+		});
+		const before = state.store.generation(person.id);
+		const invite = state.invites.create({
+			role: "prompter",
+			requireApproval: false,
+			scope: { kind: "session", id: "s2" },
+		});
+		const joined = join(state, joinBody(device, invite.token, "Someone else"));
+		expect(joined.result).toMatchObject({ status: "joined", principal: { name: "Ivan" } });
+		expect(joined.signedIn?.principal.deviceId).toBe(registered.id);
+		expect(state.store.people()).toHaveLength(1);
+		expect(state.store.person(person.id)?.grants).toEqual([
+			{ role: "viewer", on: { kind: "session", id: "s1" } },
+			{ role: "prompter", on: { kind: "session", id: "s2" } },
+		]);
+		expect(state.store.person(person.id)?.devices).toHaveLength(1);
+		expect(state.store.generation(person.id)).toBeGreaterThan(before);
+	});
+});
+
 describe("principalFor", () => {
 	test("the owner token wins, a session names its person, anything else is anonymous", () => {
 		expect(principalFor(state, { ownerTokens: [null, state.ownerToken.value] })).toEqual({

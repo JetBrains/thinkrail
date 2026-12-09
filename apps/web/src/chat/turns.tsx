@@ -19,6 +19,7 @@ import type {
 	ChatHandoffDetails,
 	ContinueInWorkspaceRequestDetails,
 	GitDiffScope,
+	MessageAuthor,
 	ReviewFixDetails,
 	WireImage,
 	WireUserMessage,
@@ -60,6 +61,7 @@ import { ReviewPackageComments } from "./ReviewPackageComments";
 import { parseReviewPackage, reviewFixCommentsToItems, reviewPackageLabel } from "./reviewPackage";
 import { type ChatRow, LARGE_USER_MESSAGE, type TurnDividerData } from "./rows";
 import { formatElapsed, formatTokens } from "./SessionStatsBar";
+import { AnsweredBy, AuthorLine } from "./sharedChat";
 import { ToolCard } from "./ToolCard";
 import { ToolRendererBody } from "./ToolRendererBody";
 import { getToolChrome, getToolSummary, getToolWidth, useToolRegistry } from "./toolRegistry";
@@ -303,6 +305,7 @@ function UserTurn({
 				className={cn("flex justify-end", USER_SIDE_UNBOUNDED_CLAMP)}
 			>
 				<div className="flex w-full flex-col items-end gap-4">
+					<AuthorLine author={message.author} />
 					<SkillInvocationCard foldId={`${id}:skill`} invocation={skill} />
 					{skill.userMessage ? (
 						<div data-testid="skill-user-request" className={USER_BUBBLE}>
@@ -320,8 +323,9 @@ function UserTurn({
 			<div
 				data-testid="chat-message"
 				data-role="user"
-				className={cn("flex justify-end", USER_SIDE_UNBOUNDED_CLAMP)}
+				className={cn("flex flex-col items-end", USER_SIDE_UNBOUNDED_CLAMP)}
 			>
+				<AuthorLine author={message.author} />
 				<div className={USER_BUBBLE}>
 					{attachments.length > 0 ? (
 						<div className="flex flex-wrap gap-4 pb-4" data-testid="chat-message-images">
@@ -342,7 +346,13 @@ function UserTurn({
 	}
 
 	return (
-		<PlainUserTurn id={id} text={text} attachments={attachments} agentResponded={agentResponded} />
+		<PlainUserTurn
+			id={id}
+			text={text}
+			attachments={attachments}
+			agentResponded={agentResponded}
+			author={message.author}
+		/>
 	);
 }
 
@@ -351,11 +361,13 @@ function PlainUserTurn({
 	text,
 	attachments,
 	agentResponded,
+	author,
 }: {
 	id: string;
 	text: string;
 	attachments: ReturnType<typeof userAttachments>;
 	agentResponded: boolean;
+	author: MessageAuthor | undefined;
 }) {
 	const t = useT();
 	const large = text.length > LARGE_USER_MESSAGE;
@@ -364,6 +376,7 @@ function PlainUserTurn({
 	return (
 		<MessageWithCopy messageRole="user" side="right" getText={() => text}>
 			<div data-chat-fold-root className="flex w-fit max-w-[85%] flex-col items-end">
+				<AuthorLine author={author} />
 				<div className={cn(USER_BUBBLE_BASE, "pr-24")}>
 					{attachments.length > 0 ? (
 						<div className="flex flex-wrap gap-4 pb-4" data-testid="chat-message-images">
@@ -632,6 +645,7 @@ function ToolRow({
 					imageLabel={getToolSummary(t, row.toolName, renderProps, registry)}
 				/>
 				<ToolPromptSlot toolCallId={row.toolCallId} className="mt-8" />
+				<AnsweredBy author={row.tool?.answeredBy} className="mt-4" />
 			</div>
 		);
 	}

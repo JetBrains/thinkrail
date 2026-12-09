@@ -1,0 +1,85 @@
+import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { MessageAuthor, TranscriptMessage } from "@thinkrail/contracts";
+
+/** The pi custom entry that names who sent a message or answered a question; it never reaches the model. */
+export const AUTHOR_ENTRY = "thinkrail-author";
+
+/** A person's send or answer as the host hands it to a session. */
+export interface SessionSender {
+	readonly author?: MessageAuthor;
+	/** The sender may not run commands in the chat: the work that follows needs the owner for what leaves it. */
+	readonly guest: boolean;
+}
+
+/** What `thinkrail-author` holds: the author and the user message (`messageAt`) or answer (`toolCallId`). */
+export interface AuthorEntryData extends MessageAuthor {
+	readonly messageAt?: number;
+	readonly toolCallId?: string;
+}
+
+const isText = (value: unknown): value is string => typeof value === "string" && value !== "";
+
+function authorOf(data: unknown): (MessageAuthor & AuthorEntryData) | null {
+	if (typeof data !== "object" || data === null) return null;
+	const record = data as Record<string, unknown>;
+	if (!isText(record.personId) || typeof record.name !== "string") return null;
+	return {
+		personId: record.personId,
+		name: record.name,
+		...(isText(record.deviceId) ? { deviceId: record.deviceId } : {}),
+		...(isText(record.device) ? { device: record.device } : {}),
+		...(typeof record.messageAt === "number" ? { messageAt: record.messageAt } : {}),
+		...(isText(record.toolCallId) ? { toolCallId: record.toolCallId } : {}),
+	};
+}
+
+const authorOnly = ({ messageAt: _at, toolCallId: _call, ...author }: AuthorEntryData) =>
+	author satisfies MessageAuthor;
+
+/** The entry data that attributes a user message to `author`. */
+export function messageAuthorEntry(author: MessageAuthor, messageAt: number): AuthorEntryData {
+	return { ...author, messageAt };
+}
+
+/** The entry data that attributes the answer to `toolCallId` to `author`. */
+export function answerAuthorEntry(author: MessageAuthor, toolCallId: string): AuthorEntryData {
+	return { ...author, toolCallId };
+}
+
+export interface ChatAuthors {
+	readonly messages: ReadonlyMap<number, MessageAuthor>;
+	readonly answers: ReadonlyMap<string, MessageAuthor>;
+}
+
+/** Every author a chat's entries name, by user message timestamp and by answered tool call. */
+export function chatAuthors(entries: readonly SessionEntry[]): ChatAuthors {
+	const messages = new Map<number, MessageAuthor>();
+	const answers = new Map<string, MessageAuthor>();
+	for (const entry of entries) {
+		if (entry.type !== "custom" || entry.customType !== AUTHOR_ENTRY) continue;
+		const data = authorOf(entry.data);
+		if (!data) continue;
+		if (data.toolCallId !== undefined) answers.set(data.toolCallId, authorOnly(data));
+		else if (data.messageAt !== undefined) messages.set(data.messageAt, authorOnly(data));
+	}
+	return { messages, answers };
+}
+
+/** The transcript with `author` on the user messages and `answeredBy` on the tool results its entries name. */
+export function attributeMessages(
+	messages: readonly TranscriptMessage[],
+	authors: ChatAuthors,
+): TranscriptMessage[] {
+	if (authors.messages.size === 0 && authors.answers.size === 0) return [...messages];
+	return messages.map((message) => {
+		if (message.role === "user") {
+			const author = authors.messages.get(message.timestamp);
+			return author ? { ...message, author } : message;
+		}
+		if (message.role === "toolResult") {
+			const answeredBy = authors.answers.get(message.toolCallId);
+			return answeredBy ? { ...message, answeredBy } : message;
+		}
+		return message;
+	});
+}

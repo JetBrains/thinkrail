@@ -12,6 +12,7 @@ import { FilePane } from "../panels/FilePane";
 import { fileComparisonTab } from "../panels/openTabs";
 import { RemoteControlButton } from "../panels/RemoteControlDialog";
 import { selectActiveReviewedPath } from "../panels/ReviewPanel";
+import { ShareButton } from "../panels/ShareDialog";
 import {
 	createChangesTab,
 	type EditorTab,
@@ -199,7 +200,10 @@ export function ChatResourceBody({
 						suggestionShortcuts={suggestionShortcuts}
 						chatActions={badgedActions}
 						headerAction={
-							<RemoteControlButton workspaceId={workspaceId} sessionId={tab.sessionId} />
+							<>
+								<ShareButton workspaceId={workspaceId} sessionId={tab.sessionId} />
+								<RemoteControlButton workspaceId={workspaceId} sessionId={tab.sessionId} />
+							</>
 						}
 					/>
 				</Suspense>

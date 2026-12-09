@@ -1,10 +1,13 @@
 import {
 	ACCESS_PROTOCOL_VERSION,
 	type AccessPrincipalSummary,
+	type AccessResourceKind,
+	type AccessRole,
 	ANALYTICS_CONSENT_PROTOCOL_VERSION,
 	ARTIFACT_OUTPUTS_PROTOCOL_VERSION,
 	ARTIFACT_ROLES_PROTOCOL_VERSION,
 	ARTIFACTS_PROTOCOL_VERSION,
+	accessIncludes,
 	type BackgroundCommandSummary,
 	BROWSER_VIEW_PROTOCOL_VERSION,
 	CHAT_RESOURCES_PROTOCOL_VERSION,
@@ -20,6 +23,9 @@ import {
 	isSessionWorking,
 	MCP_PROTOCOL_VERSION,
 	type McpServerResourceSummary,
+	METHOD_POLICIES,
+	type MethodAccess,
+	type MethodPolicy,
 	MODEL_PICKER_PROTOCOL_VERSION,
 	ONBOARDING_PROTOCOL_VERSION,
 	PROJECT_CLONE_PROTOCOL_VERSION,
@@ -28,6 +34,7 @@ import {
 	RESOURCE_HISTORY_PROTOCOL_VERSION,
 	type ResourceKind,
 	type ResourceRecord,
+	ROLE_METHOD_ACCESS,
 	resourceTallyTotal,
 	SEARCH_PROTOCOL_VERSION,
 	SERVER_FALLBACK_PROTOCOL_VERSION,
@@ -48,6 +55,7 @@ import {
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
 	type Workspace,
 	type WorkspaceArtifactsSnapshot,
+	type WsMethodName,
 } from "@thinkrail/contracts";
 import type { Translator } from "@thinkrail/locales/react";
 import type { LoginState } from "../auth";
@@ -260,6 +268,121 @@ export function selectHostAdmin(
 	if (state.protocolVersion === null) return false;
 	if (state.protocolVersion < ACCESS_PROTOCOL_VERSION) return true;
 	return state.accessPrincipal?.role === "owner";
+}
+
+/** What an access check names: a chat in its workspace, a workspace, or (neither) the whole host. */
+export interface AccessTarget {
+	readonly workspaceId?: string;
+	readonly sessionId?: string;
+}
+
+type AccessScopeLevel = "project" | "workspace" | "session";
+
+const LEVEL_OF_RESOURCE: { readonly [K in AccessResourceKind]: AccessScopeLevel } = {
+	project: "project",
+	workspace: "workspace",
+	session: "session",
+	terminal: "workspace",
+	dialog: "session",
+};
+
+/** The scopes a grant may name to cover `level` of the target, the level itself first. */
+function coveringScopes(
+	state: { workspaces: Record<string, Workspace[]> },
+	target: AccessTarget,
+	level: AccessScopeLevel,
+): { kind: AccessScopeLevel; id: string }[] {
+	const projectId =
+		target.workspaceId === undefined
+			? undefined
+			: Object.values(state.workspaces)
+					.flat()
+					.find((workspace) => workspace.id === target.workspaceId)?.projectId;
+	const chain: [AccessScopeLevel, string | undefined][] = [
+		["session", target.sessionId],
+		["workspace", target.workspaceId],
+		["project", projectId],
+	];
+	const from = chain.findIndex(([kind]) => kind === level);
+	return chain.slice(from).flatMap(([kind, id]) => (id === undefined ? [] : [{ kind, id }]));
+}
+
+/**
+ * Whether the host would let this connection make `method` on `target`, by its `METHOD_POLICIES` entry
+ * and the welcome's principal, as `access.authorize` decides: a host role reaching the method's access,
+ * else a live share on the named resource or what holds it (any share, for a shared or catalog method
+ * that names none). `atLeast` raises the access the call needs (a dialog's `answerAccess`). Always true on
+ * a host older than people, or before a welcome named the connection.
+ */
+export function selectAllows(
+	state: ProtocolState & {
+		accessPrincipal: AccessPrincipalSummary | null;
+		workspaces: Record<string, Workspace[]>;
+	},
+	method: WsMethodName,
+	target: AccessTarget = {},
+	options: { atLeast?: MethodAccess; now?: number } = {},
+): boolean {
+	const principal = state.accessPrincipal;
+	if (
+		!principal ||
+		(state.protocolVersion !== null && state.protocolVersion < ACCESS_PROTOCOL_VERSION)
+	) {
+		return true;
+	}
+	const policy: MethodPolicy = METHOD_POLICIES[method];
+	const access =
+		options.atLeast && !accessIncludes(policy.access, options.atLeast)
+			? options.atLeast
+			: policy.access;
+	const reaches = (role: AccessRole) => accessIncludes(ROLE_METHOD_ACCESS[role], access);
+	if (principal.role && reaches(principal.role)) return true;
+	const now = options.now ?? Date.now();
+	const grants = (principal.grants ?? []).filter(
+		(grant) => (grant.expiresAt === undefined || grant.expiresAt > now) && reaches(grant.role),
+	);
+	const named = (policy.on ?? []).map(([kind]) => LEVEL_OF_RESOURCE[kind]);
+	const level = (["session", "workspace", "project"] as const).find(
+		(candidate) =>
+			named.includes(candidate) && coveringScopes(state, target, candidate)[0]?.kind === candidate,
+	);
+	if (level === undefined) return (policy.shared || policy.lists) === true && grants.length > 0;
+	const scopes = coveringScopes(state, target, level);
+	return grants.some((grant) =>
+		scopes.some((scope) => scope.kind === grant.scope.kind && scope.id === grant.scope.id),
+	);
+}
+
+/** Whether this connection may answer an extension dialog: as `session.extUiReply`, raised to its `answerAccess`, which `admin` asks of the host. */
+export function selectAnswersDialog(
+	state: Parameters<typeof selectAllows>[0],
+	request: { sessionId: string; answerAccess?: "execute" | "admin" },
+	workspaceId: string,
+	now?: number,
+): boolean {
+	const target =
+		request.answerAccess === "admin" ? {} : { workspaceId, sessionId: request.sessionId };
+	return selectAllows(state, "session.extUiReply", target, {
+		...(request.answerAccess ? { atLeast: request.answerAccess } : {}),
+		...(now === undefined ? {} : { now }),
+	});
+}
+
+/** Whether this connection holds only shares on chats, workspaces or projects, and no host role. */
+export function selectScopedGuest(state: {
+	accessPrincipal: AccessPrincipalSummary | null;
+}): boolean {
+	const principal = state.accessPrincipal;
+	return principal !== null && principal.kind === "person" && principal.role === null;
+}
+
+/** The id this connection's person is known by among a chat's authors and viewers, or null. */
+export function selectSelfPersonId(state: {
+	accessPrincipal: AccessPrincipalSummary | null;
+}): string | null {
+	const principal = state.accessPrincipal;
+	if (!principal) return null;
+	return principal.personId ?? (principal.kind === "owner" ? "owner" : null);
 }
 
 export function selectSupportsMcp(state: ProtocolState): boolean {

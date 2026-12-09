@@ -23,7 +23,7 @@ import {
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
-import type { Principal } from "../access";
+import { hasHostAccess, type Principal } from "../access";
 import {
 	abortSession,
 	acknowledgeCompletion,
@@ -61,9 +61,11 @@ import {
 	listSubagentCatalog,
 	markWorkspaceRead,
 	markWorkspaceUnread,
+	noteDialogAnswer,
 	notifyExtUi,
 	nudgeSession,
 	PROJECT_SKILL_ROOTS,
+	pendingExtUiRequest,
 	probeCustomEndpoint,
 	projectTrustSummary,
 	promptSession,
@@ -84,6 +86,7 @@ import {
 	respondToTool,
 	saveCustomEndpoint,
 	sendReviewFixToSession,
+	sessionStateRecordOf,
 	setModelContextWindow,
 	setSessionModel,
 	setSessionThinkingLevel,
@@ -304,7 +307,8 @@ import {
 	unsettleWorkspace,
 	workspaceDiffStats,
 } from "../workspaces";
-import { accessWire } from "./accessWire";
+import { notePlacement, reads, recordFor, sees, senderOf, stateFor } from "./accessGate";
+import { accessWire, authorOf } from "./accessWire";
 import { ackSend } from "./ackSend";
 import { copyLocalAttachment } from "./attachments";
 import { sessionProviderAnalytics } from "./authAnalytics";
@@ -360,6 +364,7 @@ import {
 	packagesUpdate,
 } from "./packages";
 import { planReviewRunning } from "./planReviewQueue";
+import { clientViewWire } from "./presence";
 import {
 	additionalCapture,
 	captureAdditional,
@@ -802,12 +807,22 @@ async function deliverToolResponse(
 	sessionId: string,
 	toolCallId: string,
 	response: unknown,
+	principal: Principal | undefined,
 ): Promise<Ack> {
 	if (!hasSession(sessionId)) throw new Error(`Unknown session: ${sessionId}`);
 	if (response === undefined) throw new Error("A tool response must carry a value");
-	await ackSend(respondToTool(sessionId, toolCallId, response));
+	const sender = senderOf(principal, sessionId, authorOf(principal));
+	await ackSend(respondToTool(sessionId, toolCallId, response, sender));
 	return { ok: true };
 }
+
+/** Unread belongs to the host's owner: only a principal with a host write grant reads a chat or marks it. */
+const keepsUnread = (principal: Principal | undefined): boolean =>
+	principal === undefined || hasHostAccess(principal, "write");
+
+/** Who sends this message: its author entry and whether the turn it drives needs the owner for commands. */
+const messageSender = (sessionId: string, principal: Principal | undefined) =>
+	senderOf(principal, sessionId, authorOf(principal));
 
 function invalidSurveyOnThrow<T>(build: () => T): T {
 	try {
@@ -834,6 +849,9 @@ const handlers: WsHandlers = {
 	"access.setTailscale": accessWire.setTailscale,
 	"access.relayLink": accessWire.relayLink,
 	"access.relayUnlink": accessWire.relayUnlink,
+	"access.revokeGrant": accessWire.revokeGrant,
+	"presence.update": clientViewWire.presence,
+	"client.subscribe": clientViewWire.subscribe,
 	"push.vapidKey": pushWire.vapidKey,
 	"push.subscribe": pushWire.subscribe,
 	"push.unsubscribe": pushWire.unsubscribe,
@@ -858,7 +876,9 @@ const handlers: WsHandlers = {
 		observeSetupRead(
 			() =>
 				listProjects().filter(
-					(project) => seesChats(ctx.protocolVersion) || !isChatsContainer(project),
+					(project) =>
+						(seesChats(ctx.protocolVersion) || !isChatsContainer(project)) &&
+						sees(ctx.principal, { kind: "project", id: project.id }),
 				),
 			(projects) => ({
 				project_present: projects.some((project) => !isChatsContainer(project)) ? "yes" : "no",
@@ -949,7 +969,9 @@ const handlers: WsHandlers = {
 		if (!seesChats(ctx.protocolVersion) && isChatsContainerId(p.projectId)) return [];
 		const rows = (
 			await listWorkspaces(p.projectId, { includeDiffStats: p.includeDiffStats ?? true })
-		).map((workspace) => ({ ...workspace, ...provisionInitialTerminal(workspace) }));
+		)
+			.filter((workspace) => sees(ctx.principal, { kind: "workspace", id: workspace.id }))
+			.map((workspace) => ({ ...workspace, ...provisionInitialTerminal(workspace) }));
 		void scheduleLifecyclePass(p.projectId).catch(() =>
 			log.warn(`settled lifecycle pass failed for project ${p.projectId}`),
 		);
@@ -1023,12 +1045,16 @@ const handlers: WsHandlers = {
 	"workspace.settle": (params) => settleWorkspace(params.id),
 	"workspace.unsettle": (params) =>
 		withChangeLock(params.id, async () => unsettleWorkspace(params.id)),
-	"workspace.markUnread": async (params) => ({
-		record: await markWorkspaceUnread(sessionStateWorkspace(getWorkspace(params.id))),
-	}),
-	"workspace.markRead": async (params) => ({
-		records: await markWorkspaceRead(sessionStateWorkspace(getWorkspace(params.id))),
-	}),
+	"workspace.markUnread": async (params, ctx) => {
+		if (!keepsUnread(ctx.principal)) return { record: null };
+		const record = await markWorkspaceUnread(sessionStateWorkspace(getWorkspace(params.id)));
+		return { record: record && recordFor(ctx.principal, record) };
+	},
+	"workspace.markRead": async (params, ctx) => {
+		if (!keepsUnread(ctx.principal)) return { records: [] };
+		const records = await markWorkspaceRead(sessionStateWorkspace(getWorkspace(params.id)));
+		return { records: records.map((record) => recordFor(ctx.principal, record)) };
+	},
 	"workspace.remove": (params) => {
 		archiveWorkspace(params.id);
 		return { ok: true } as const;
@@ -1536,18 +1562,21 @@ const handlers: WsHandlers = {
 		return startChatSession(ws, p, { pick: true });
 	},
 	"session.prompt": (p, ctx) => {
+		const sender = messageSender(p.sessionId, ctx.principal);
 		return sendUserMessage("prompt", p.sessionId, p.text, ctx.clientKey, () =>
-			promptSession(p.sessionId, p.text, p.images),
+			promptSession(p.sessionId, p.text, p.images, sender ? { sender } : {}),
 		);
 	},
 	"session.steer": (p, ctx) => {
+		const sender = messageSender(p.sessionId, ctx.principal);
 		return sendUserMessage("steer", p.sessionId, p.text, ctx.clientKey, () =>
-			steerSession(p.sessionId, p.text, p.images),
+			steerSession(p.sessionId, p.text, p.images, sender),
 		);
 	},
 	"session.followUp": (p, ctx) => {
+		const sender = messageSender(p.sessionId, ctx.principal);
 		return sendUserMessage("follow_up", p.sessionId, p.text, ctx.clientKey, () =>
-			followUpSession(p.sessionId, p.text, p.images),
+			followUpSession(p.sessionId, p.text, p.images, sender),
 		);
 	},
 	"session.clearQueue": (p) => {
@@ -1614,7 +1643,14 @@ const handlers: WsHandlers = {
 		if (!seesChats(ctx.protocolVersion) && isChatWorkspaceId(workspaceId)) {
 			throw new Error(`Unknown workspace: ${workspaceId}`);
 		}
-		const summaries = await listSessions(workspaceId, getWorkspace(workspaceId).worktreePath);
+		const summaries = (await listSessions(workspaceId, getWorkspace(workspaceId).worktreePath))
+			.filter((summary) => {
+				notePlacement(summary.sessionId, workspaceId);
+				return reads(ctx.principal, { kind: "session", id: summary.sessionId });
+			})
+			.map((summary) =>
+				summary.state ? { ...summary, state: stateFor(ctx.principal, summary.state) } : summary,
+			);
 		return summaries.map((summary) => {
 			try {
 				return {
@@ -1628,12 +1664,24 @@ const handlers: WsHandlers = {
 	},
 	"session.stateList": async (_params, ctx) => {
 		const records = await sharedSessionStateList();
-		return seesChats(ctx.protocolVersion)
-			? records
-			: records.filter((record) => !isChatWorkspaceId(record.workspaceId));
+		for (const record of records) notePlacement(record.sessionId, record.workspaceId);
+		return records
+			.filter(
+				(record) =>
+					(seesChats(ctx.protocolVersion) || !isChatWorkspaceId(record.workspaceId)) &&
+					reads(ctx.principal, { kind: "session", id: record.sessionId }),
+			)
+			.map((record) => recordFor(ctx.principal, record));
 	},
-	"session.acknowledgeCompletion": (p) => {
-		return acknowledgeCompletion(p.sessionId, p.completionId);
+	"session.acknowledgeCompletion": (p, ctx) => {
+		if (!keepsUnread(ctx.principal)) {
+			return {
+				acknowledged: false,
+				record: recordFor(ctx.principal, sessionStateRecordOf(p.sessionId)),
+			};
+		}
+		const acknowledged = acknowledgeCompletion(p.sessionId, p.completionId);
+		return { ...acknowledged, record: recordFor(ctx.principal, acknowledged.record) };
 	},
 	"session.nudge": async (p) => {
 		const workspace = getWorkspace(p.workspaceId);
@@ -1653,8 +1701,16 @@ const handlers: WsHandlers = {
 		return { disposition: nudge.disposition };
 	},
 	"session.activityList": () => [],
-	"session.getMessages": (p) => {
-		return getSessionMessages(p.sessionId, p.workspaceId, getWorkspace(p.workspaceId).worktreePath);
+	"session.getMessages": async (p, ctx) => {
+		const read = await getSessionMessages(
+			p.sessionId,
+			p.workspaceId,
+			getWorkspace(p.workspaceId).worktreePath,
+		);
+		const { state } = read.summary;
+		return state
+			? { ...read, summary: { ...read.summary, state: stateFor(ctx.principal, state) } }
+			: read;
 	},
 	"mcp.list": (params) => mcpList(params),
 	"mcp.add": (params) => mcpAdd(params),
@@ -1725,12 +1781,17 @@ const handlers: WsHandlers = {
 		);
 		return readChildTranscript(p.workspaceId, p.parentSessionId, p.childSessionId);
 	},
-	"session.extUiReply": (params) => {
+	"session.extUiReply": (params, ctx) => {
+		const request = pendingExtUiRequest(params.response.id);
+		const sender = request && messageSender(request.sessionId, ctx.principal);
+		if (request && sender) noteDialogAnswer(request.sessionId, request.toolCallId, sender);
 		resolveExtUi(params.response);
 		return { ok: true } as const;
 	},
-	"session.respondToTool": (p) => deliverToolResponse(p.sessionId, p.toolCallId, p.response),
-	"session.answerQuestion": (p) => deliverToolResponse(p.sessionId, p.toolCallId, p.result),
+	"session.respondToTool": (p, ctx) =>
+		deliverToolResponse(p.sessionId, p.toolCallId, p.response, ctx.principal),
+	"session.answerQuestion": (p, ctx) =>
+		deliverToolResponse(p.sessionId, p.toolCallId, p.result, ctx.principal),
 	"model.list": () =>
 		observeSetupRead(listAvailableModels, (models) => ({
 			model_available: models.length > 0 ? "yes" : "no",

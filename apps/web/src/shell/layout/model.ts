@@ -510,6 +510,21 @@ export function withoutHiddenTools(document: WorkspaceLayoutDocument): Workspace
 	return shown;
 }
 
+/** The document for a page that may not run terminals: every terminal tab gone, and a group that leaves empty. */
+export function withoutTerminals(document: WorkspaceLayoutDocument): WorkspaceLayoutDocument {
+	let shown = document;
+	for (const area of ["left", "right", "bottom"] as const) {
+		for (const group of document[area].groups) {
+			if (!group.tabs.some((tab) => tab.kind === "terminal")) continue;
+			for (const tab of group.tabs) {
+				if (tab.kind === "terminal") shown = removeTabEverywhere(shown, tab.id);
+			}
+			shown = withoutEmptyGroup(shown, area, group.id);
+		}
+	}
+	return shown;
+}
+
 export function unplacedTools(document: WorkspaceLayoutDocument): readonly LayoutToolId[] {
 	return LAYOUT_TOOLS.filter(
 		(tool) => !hiddenTools.has(tool) && findPlacedResource(document, toolTab(tool)) === null,

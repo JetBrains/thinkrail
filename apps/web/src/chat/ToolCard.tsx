@@ -9,6 +9,7 @@ import { cn } from "@thinkrail/ui/utils";
 import { CONTENT_WIDTH_BREAKOUT } from "./contentWidth";
 import { ToolPromptSlot } from "./ExtUiPrompt";
 import { useFold } from "./foldState";
+import { AnsweredBy } from "./sharedChat";
 import { ToolRendererBody } from "./ToolRendererBody";
 import { getToolSummary, getToolWidth, resolveProminence, useToolRegistry } from "./toolRegistry";
 import type { ToolResultState } from "./types";
@@ -102,6 +103,7 @@ export function ToolCard({
 				</div>
 			) : null}
 			<ToolPromptSlot toolCallId={toolCallId} className="mx-8 mb-8" />
+			<AnsweredBy author={tool?.answeredBy} className="mx-8 mb-4" />
 		</div>
 	);
 }

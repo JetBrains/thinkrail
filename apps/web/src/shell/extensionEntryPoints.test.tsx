@@ -56,6 +56,7 @@ const openable = (input: Partial<Parameters<typeof openableExtensionPanels>[0]> 
 	openableExtensionPanels({
 		disabled: [],
 		protocolVersion: EXTENSION_QUERY_PROTOCOL_VERSION,
+		queries: true,
 		catalog: "loading",
 		panels: PANELS,
 		...input,

@@ -197,6 +197,30 @@ throttling, recipients) are unit-covered in `packages/server` (`push/triggers.te
 `host/push.test.ts`): the no-agent suite has no run that reaches needs-input or a completion live. Its shots
 under `e2e/screenshots/remote-control/` are review evidence only.
 
+## Share
+
+`share.spec.ts` drives a shared chat ([[remote-access]] Decision 2, [[submodule-server-host]] § Share)
+through the real host and two browsers, tagged `@dev-seam`. The owner opens the fixture project and two
+projectless chats seeded on the `e2e-apikey` login fixture's model, and signs that provider in through
+Settings, so a guest's message is accepted by pi: its user message (and its `thinkrail-author` entry) is
+persisted, and the turn then fails, since the fixture never streams. The owner shares one chat as
+Prompter from its header (named, 1 day, approval on) and checks the link's `to` is the chat's route; an
+anonymous context joins through it, the owner approves its code in the Share dialog, and the guest lands on
+that chat. The guest's tree holds that one chat and no project, its own sockets list only that chat
+(`session.list`, `session.stateList`), and the owner's header shows her initial. While she types, the owner
+reads "Misha is typing…" until she sends; her message reaches the owner with "Misha · Misha's laptop", and
+her own view names no author.
+
+**No real tool call.** The no-agent suite runs no model, so nothing reaches the guest tool policy here.
+Its gating, owner-only routing (`pi.extensionUi`, `session.state`'s `awaitingOther`, the `extUiReply`
+refusal), steer and follow-up attribution and the command proceeding once allowed are pinned with a faux
+model in `packages/server/src/host/share.test.ts` and `agent/guestPolicy.test.ts`. The e2e hands the
+approval to the owner's page through the extension-UI test seam (as `extension-dialogs.spec`: the request
+on `pi.extensionUi`, `session.state` kept waiting on it), checks the card's words, the call's input and the
+three choices, that the guest's page shows none, and that *Allow once* replies `once`. Revoking the share in
+the dialog then locks the guest's page. `afterEach` removes every other person, invite and join and signs
+the provider out. Shots under `e2e/screenshots/share/` are review evidence only.
+
 ## Desktop host shell
 
 `host-shell.spec.ts` covers [[module-desktop]] § Hosts and surfaces without Electrobun, because Playwright
@@ -976,6 +1000,7 @@ lands in the sandbox and a new detection source is pinned everywhere at once.
   its chat, opens the Changes chip's review and goes back, survives a reload on the chat route, and finds the
   chat in the Inbox with its badge; a second test pins that the host serves the manifest (its icons as PNG),
   `/sw.js`, and that the worker registers and activates.
+  `e2e/share.spec.ts` is the shared-chat gate (§ Share).
   `e2e/remote-control.spec.ts` is the phone's Web Push and Remote control gate (§ Phone: Web Push and
   Remote control).
   `e2e/no-webassembly.spec.ts` launches Chromium with `--js-flags=--jitless`, which removes

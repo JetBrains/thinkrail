@@ -51,6 +51,7 @@ import {
 	isChatWorkspace,
 	isDefaultWorkspace,
 	isExternalWorkspace,
+	selectAllows,
 	selectArtifactsUnseen,
 	selectCanRenameChat,
 	selectChatWorkspaceFirstPrompt,
@@ -81,6 +82,7 @@ import {
 	Workbench,
 	type WorkbenchChromeShortcuts,
 	withoutHiddenTools,
+	withoutTerminals,
 } from "./layout";
 import {
 	commitWorkspaceLayout,
@@ -251,10 +253,15 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 	const chatFirstPrompts = useAppStore(
 		useShallow((state) => selectUnnamedChatFirstPrompts(state, workspaceId)),
 	);
+	const runsTerminals = useAppStore((state) =>
+		selectAllows(state, "terminal.attach", { workspaceId }),
+	);
 	const rendered = useMemo(() => {
 		const projected = document && attention ? { document, attention } : pendingProjection;
-		return projected && { ...projected, document: withoutHiddenTools(projected.document) };
-	}, [attention, document, pendingProjection]);
+		if (!projected) return null;
+		const shown = withoutHiddenTools(projected.document);
+		return { ...projected, document: runsTerminals ? shown : withoutTerminals(shown) };
+	}, [attention, document, pendingProjection, runsTerminals]);
 
 	const renderResourceBody = useCallback(
 		(tab: LayoutCenterTab | Extract<LayoutTab, { kind: "terminal" }>) => {
@@ -577,18 +584,20 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 					targetGroupId={groupId}
 					{...(canRenameChat ? { onRenameChat: requestRenameChat } : {})}
 				/>
-				<IconButton
-					variant="ghost"
-					size="m"
-					icon={SquareTerminal}
-					label={t("shell.workbench.newTerminal")}
-					data-testid="new-terminal"
-					onClick={() => useAppStore.getState().addTerminal(workspaceId, undefined, groupId)}
-					className="shrink-0 self-center"
-				/>
+				{runsTerminals ? (
+					<IconButton
+						variant="ghost"
+						size="m"
+						icon={SquareTerminal}
+						label={t("shell.workbench.newTerminal")}
+						data-testid="new-terminal"
+						onClick={() => useAppStore.getState().addTerminal(workspaceId, undefined, groupId)}
+						className="shrink-0 self-center"
+					/>
+				) : null}
 			</>
 		),
-		[canRenameChat, requestRenameChat, t, workspaceId],
+		[canRenameChat, requestRenameChat, runsTerminals, t, workspaceId],
 	);
 
 	if (!rendered) {
@@ -690,19 +699,22 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 						.catch(() => {});
 				}}
 				onNewChat={startChat}
-				onNewTerminal={(groupId, area, options) =>
-					useAppStore
-						.getState()
-						.addTerminal(
-							workspaceId,
-							undefined,
-							groupId,
-							area,
-							true,
-							undefined,
-							options?.newPaneBelow === true,
-						)
-				}
+				{...(runsTerminals
+					? {
+							onNewTerminal: (groupId, area, options) =>
+								useAppStore
+									.getState()
+									.addTerminal(
+										workspaceId,
+										undefined,
+										groupId,
+										area,
+										true,
+										undefined,
+										options?.newPaneBelow === true,
+									),
+						}
+					: {})}
 				onGestureCanceled={() => toast.info(t("shell.workbench.gestureCanceled"))}
 			/>
 			{terminalClose.confirmation}

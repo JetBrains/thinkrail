@@ -16,6 +16,7 @@ import {
 	peopleDevices,
 	removePerson,
 	revokeDevice,
+	revokeGrant,
 	rotateOwnerToken,
 	setRole,
 } from "./manage";
@@ -154,4 +155,57 @@ test("people's devices carry each person's grants, the owner flag and every devi
 			deviceIds: [first.device.id, "tailscale:olya@example.com"],
 		},
 	]);
+});
+
+test("a share invite carries its scope and the access expiry, and refuses an owner share or a bad scope", () => {
+	createInvite(state, {
+		role: "prompter",
+		scope: { kind: "session", id: "s1" },
+		grantTtlMinutes: 60,
+		ttlMinutes: 60,
+	});
+	expect(accessState(state, []).invites).toEqual([
+		expect.objectContaining({
+			role: "prompter",
+			scope: { kind: "session", id: "s1" },
+			grantExpiresAt: 5_000 + 3_600_000,
+			expiresAt: 5_000 + 3_600_000,
+		}),
+	]);
+	expect(() =>
+		createInvite(state, { role: "owner", scope: { kind: "session", id: "s1" } }),
+	).toThrow();
+	expect(() =>
+		createInvite(state, { role: "viewer", scope: { kind: "terminal", id: "t1" } }),
+	).toThrow();
+});
+
+test("revoking a share ends that grant and removes a person left with none", () => {
+	const misha = state.store.addPerson({
+		name: "Misha",
+		role: "prompter",
+		on: { kind: "session", id: "s1" },
+	});
+	state.store.addGrant(misha.id, { role: "viewer", on: { kind: "workspace", id: "w2" } });
+	const device = state.store.addDevice(misha.id, { name: "Phone", publicKey: "R".repeat(43) });
+	const session = state.sessions.create(misha.id, device.id).value;
+	expect(accessState(state, []).people.find((person) => person.id === misha.id)).toMatchObject({
+		role: null,
+		grants: [
+			{ role: "prompter", scope: { kind: "session", id: "s1" } },
+			{ role: "viewer", scope: { kind: "workspace", id: "w2" } },
+		],
+	});
+	expect(revokeGrant(state, misha.id, { kind: "session", id: "s1" })).toEqual({
+		personId: misha.id,
+	});
+	expect(state.store.person(misha.id)?.grants).toEqual([
+		{ role: "viewer", on: { kind: "workspace", id: "w2" } },
+	]);
+	expect(() => revokeGrant(state, misha.id, { kind: "session", id: "s1" })).toThrow(
+		AccessTargetGoneError,
+	);
+	revokeGrant(state, misha.id, { kind: "workspace", id: "w2" });
+	expect(state.store.person(misha.id)).toBeUndefined();
+	expect(principalFor(state, { session }).kind).toBe("anonymous");
 });

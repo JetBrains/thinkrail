@@ -5,13 +5,21 @@ import {
 	type AccessState,
 	type AccessTailscaleSettings,
 	isAccessRole,
+	isAccessScope,
 	isTailnetNewPeople,
 	normalizeAccessName,
 	normalizeTailnetLogin,
 } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
 import { hostRoleOf, type Principal } from "../access";
-import { AccessFlowError, approveJoin, denyJoin, mintClaimToken, type PeopleState } from "./flows";
+import {
+	AccessFlowError,
+	approveJoin,
+	denyJoin,
+	mintClaimToken,
+	type PeopleState,
+	scopedGrantsOf,
+} from "./flows";
 import { type StoredPerson, UnknownPersonError } from "./store";
 import { isTailnetKey, TAILNET_KEY_PREFIX, tailnetKey } from "./tailnet";
 
@@ -58,6 +66,7 @@ function tailnetLoginsOf(person: StoredPerson): string[] {
 
 function personOf(state: PeopleState, person: StoredPerson, ownerId: string): AccessPerson {
 	const tailnetLogins = tailnetLoginsOf(person);
+	const grants = scopedGrantsOf(person.grants, state.now());
 	return {
 		id: person.id,
 		name: person.name,
@@ -71,6 +80,7 @@ function personOf(state: PeopleState, person: StoredPerson, ownerId: string): Ac
 			...(device.lastSeenAt === undefined ? {} : { lastSeenAt: device.lastSeenAt }),
 		})),
 		...(tailnetLogins.length > 0 ? { tailnetLogins } : {}),
+		...(grants.length > 0 ? { grants } : {}),
 	};
 }
 
@@ -123,12 +133,19 @@ export function createInvite(state: PeopleState, params: unknown): AccessInviteC
 		throw new AccessTargetGoneError();
 	}
 	const inviteName = input.name === undefined || input.name === "" ? undefined : name(input.name);
+	if (input.scope !== undefined && !isAccessScope(input.scope)) throw new Error("Invalid share.");
+	const scope = isAccessScope(input.scope) ? input.scope : undefined;
+	if (scope && input.role === "owner") throw new Error("A share cannot make its person an owner.");
 	const invite = state.invites.create({
 		role: input.role,
 		...(forPersonId ? { forPersonId } : {}),
 		requireApproval: input.requireApproval !== false,
 		...(inviteName ? { name: inviteName } : {}),
 		...(typeof input.ttlMinutes === "number" ? { ttlMinutes: input.ttlMinutes } : {}),
+		...(scope ? { scope } : {}),
+		...(typeof input.grantTtlMinutes === "number"
+			? { grantTtlMinutes: input.grantTtlMinutes }
+			: {}),
 	});
 	return { inviteId: invite.id, token: invite.token, expiresAt: invite.expiresAt };
 }
@@ -179,6 +196,15 @@ export function renameDevice(state: PeopleState, deviceId: string, value: unknow
 export function setRole(state: PeopleState, personId: string, role: unknown): Revoked {
 	if (!isAccessRole(role)) throw new Error("Invalid role.");
 	gone(() => state.store.setRole(personId, role));
+	return { personId };
+}
+
+/** Ends the person's grant on one scope; a person who then holds no grant at all is removed. */
+export function revokeGrant(state: PeopleState, personId: string, scope: unknown): Revoked {
+	if (!isAccessScope(scope)) throw new Error("Invalid share.");
+	const left = gone(() => state.store.removeGrant(personId, scope));
+	if (left === false) throw new AccessTargetGoneError();
+	if (left === 0) return removePerson(state, personId);
 	return { personId };
 }
 
