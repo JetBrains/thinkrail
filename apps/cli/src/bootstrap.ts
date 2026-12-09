@@ -5,6 +5,7 @@ import { spawnDetached } from "@thinkrail/shared/spawn";
 import { printStartupMark } from "@thinkrail/shared/startupMark";
 import { channel, posthogProjectKey, version } from "@thinkrail/shared/version";
 import { type CliOptions, openOrigin, parseArgs, parseSubcommand, USAGE } from "./args";
+import { runAttach } from "./attach";
 import { openUiThenStartAttribution } from "./attributionReadiness";
 import { BINARY_SOURCE_MAP_BASE } from "./binarySourceMap";
 import { runClaimLink } from "./claimLink";
@@ -73,7 +74,9 @@ async function bootstrap(build: BuildKind): Promise<void> {
 					? await runUpdate(argv.slice(1), process.env, build)
 					: subcommand === "claim-link"
 						? await runClaimLink(argv.slice(1))
-						: await runUninstall(argv.slice(1), process.env);
+						: subcommand === "attach"
+							? await runAttach(argv.slice(1))
+							: await runUninstall(argv.slice(1), process.env);
 		process.exit(exitCode);
 	}
 

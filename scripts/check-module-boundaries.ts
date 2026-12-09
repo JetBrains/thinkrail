@@ -55,7 +55,10 @@ const MODULE_RULES: readonly ModuleRule[] = [
 			"packages/resource-renderers",
 		],
 	},
-	{ root: "apps/cli", allowed: ["packages/channel", "packages/server", "packages/shared"] },
+	{
+		root: "apps/cli",
+		allowed: ["packages/channel", "packages/contracts", "packages/server", "packages/shared"],
+	},
 	{
 		root: "apps/desktop",
 		allowed: [
