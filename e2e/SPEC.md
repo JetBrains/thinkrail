@@ -763,12 +763,13 @@ sample, `extension-examples/palette`, never npm or thinkrail.ai.
   extension with a throwing and a working card) are copied into the lane's `extension-fixtures/` per test.
   `fixtures/installedExtensions.ts` declares them by writing the lane's `extensions.json` — the agent
   skill's path — and polls `extension.list` until the host reconciled; the dialog specs use the real
-  Install package dialog. `resetState()` empties a non-empty `extensions.json`, and the specs' `afterEach`
+  install dialog, reached as a user does (`openInstallFromLink`: Add extension → Discover → **Install from
+  a link…**), and return to the Installed tab (`openInstalledTab`) to find the new row. `resetState()` empties a non-empty `extensions.json`, and the specs' `afterEach`
   also clears the palette's switch and setting, so no installed extension outlives its test.
 - **The catalog is a lane file.** Every host gets `THINKRAIL_EXTENSION_CATALOG_URL` = the lane's
   `extension-catalog.json` as a `file:` URL, read even though the suite's hosts run with `PI_OFFLINE`. A spec
   writes the file (or deletes it — the unreachable state) and forces one `extensions.browse` read, so the
-  host's cached copy matches before the page asks. Install from Browse confirms `npm:<name>` and, offline,
+  host's cached copy matches before the page asks. Install from Discover confirms `npm:<name>` and, offline,
   ends at the dialog's failure step; the install itself is proven by the folder specs.
 - **Live.** `extension-palette.live.spec.ts` (`@agent`) declares the sample before the chat exists (a reset
   empties `extensions.json`), asks the agent for a `color_palette` call and asserts the rendered swatches.

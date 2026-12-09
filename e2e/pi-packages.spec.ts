@@ -12,6 +12,8 @@ import {
 	openAdvanced,
 	openExtensionDetails,
 	openExtensionsSettings,
+	openInstalledTab,
+	openInstallFromLink,
 	packageRows,
 } from "./fixtures/extensionsPage";
 import { E2E_DATA_DIR, E2E_FIXTURE_REPO, E2E_PI_AGENT_DIR } from "./fixtures/paths";
@@ -73,9 +75,7 @@ test("a pi package installed from Settings reaches a chat, switches off and on, 
 		await expect(packageRows(page)).toHaveCount(0);
 		await expect(section.getByTestId("settings-builtins")).toHaveCount(0);
 
-		await section.getByTestId("packages-install").click();
-		const dialog = page.getByTestId("install-package-dialog");
-		await expect(dialog).toBeVisible();
+		const dialog = await openInstallFromLink(page);
 		await dialog
 			.getByTestId("install-package-source")
 			.fill("https://pi.dev/packages/@jals1212/pi-spaces");
@@ -90,9 +90,13 @@ test("a pi package installed from Settings reaches a chat, switches off and on, 
 		await expect(dialog.getByTestId("install-package-chips")).toContainText("fixture_hello");
 		await expect(dialog.getByTestId("install-package-chips")).toContainText("/fixture-hello");
 		await expect(dialog.getByTestId("install-package-chips")).toContainText("skill: triage");
-		await expect(dialog.getByTestId("install-package-applies")).toContainText("Installed globally");
+		await expect(dialog).toContainText("@e2e/pi-fixture-tools is ready");
+		await expect(dialog.getByTestId("install-package-applies")).toHaveText(
+			"Works in all your projects.",
+		);
 		await dialog.getByTestId("install-package-done").click();
 		await expect(dialog).toBeHidden();
+		await openInstalledTab(page);
 
 		const row = packageRows(page);
 		await expect(row).toHaveCount(1);
