@@ -92,7 +92,7 @@ export function reconnectDelay(
 	return Math.floor(random() * Math.min(max, initial * 2 ** attempt));
 }
 
-export function channelUrl(route: string): string {
+function channelUrl(route: string): string {
 	const url = new URL(route);
 	if (url.protocol === "http:" || url.protocol === "https:") {
 		url.protocol = url.protocol === "https:" ? "wss:" : "ws:";

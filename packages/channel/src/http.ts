@@ -90,10 +90,7 @@ export interface StreamBody {
 	fail(): void;
 }
 
-/**
- * Takes over the stream's DATA and END as a request or response body (after `first`, the bytes already
- * read past a head). The peer is credited only as the body is read; cancelling the body resets the stream.
- */
+/** Takes over the stream's DATA and END as a body (after `first`), crediting the peer as it is read. */
 export function streamBody(stream: ChannelStream, first?: Uint8Array): StreamBody {
 	let wake: (() => void) | undefined;
 	let done = false;

@@ -1,5 +1,4 @@
 export {
-	ENTRY_TOKEN_PARAM,
 	type EntryPoint,
 	type EntryPointOptions,
 	serveEntryPoint,

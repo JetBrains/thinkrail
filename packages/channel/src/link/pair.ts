@@ -168,10 +168,7 @@ function wait(ms: number, signal: AbortSignal | undefined): Promise<void> {
 	});
 }
 
-/**
- * Claims a fresh host or joins one through an invite, from a non-browser client, and returns the keys
- * to pin. A join that needs approval polls until the owner decides.
- */
+/** Claims a host or joins one through an invite from a non-browser client; returns the keys to pin. */
 export async function pairDevice(options: PairOptions): Promise<PairedHost> {
 	const { kind, url, token } = linkOf(options);
 	const api = new AccessApi(url.origin, options.fetch ?? fetch, options.signal);

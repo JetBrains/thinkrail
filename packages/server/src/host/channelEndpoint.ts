@@ -364,10 +364,7 @@ function serveStream(stream: ChannelStream, principal: Principal, serving: Chann
 	}
 }
 
-/**
- * Runs the responder's handshake on a `/channel` socket and serves its streams as the device it proves.
- * An unknown device is refused; a device of another release is told so inside the channel and closed.
- */
+/** Answers a `/channel` socket's handshake and serves its streams as the device it proves. */
 export async function serveChannel(
 	transport: ChannelTransport,
 	serving: ChannelServing,
