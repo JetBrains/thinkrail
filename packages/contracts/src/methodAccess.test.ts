@@ -66,6 +66,15 @@ describe("METHOD_POLICIES", () => {
 			expect([method, policyOf(method).access]).toEqual([method, "admin"]);
 	});
 
+	test("puts every people and device method at host admin", () => {
+		const access = (Object.keys(METHOD_POLICIES) as WsMethodName[]).filter((method) =>
+			method.startsWith("access."),
+		);
+		expect(access.length).toBeGreaterThan(0);
+		for (const method of access)
+			expect([method, policyOf(method)]).toEqual([method, { access: "admin" }]);
+	});
+
 	test("lets a chat be read without write access", () => {
 		const reads: WsMethodName[] = [
 			"session.getMessages",

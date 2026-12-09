@@ -3,6 +3,7 @@ import { join, normalize } from "node:path";
 import type {
 	HostPlatform,
 	HostUpdateNotice,
+	MethodAccess,
 	ServerWelcome,
 	SessionCreatedPayload,
 	SessionDeletedPayload,
@@ -13,6 +14,7 @@ import type {
 	WsResponse,
 } from "@thinkrail/contracts";
 import {
+	ACCESS_PROTOCOL_VERSION,
 	ACCESS_ROUTE,
 	ARTIFACTS_PROTOCOL_VERSION,
 	CHAT_ATTACHMENTS_ROUTE,
@@ -39,7 +41,7 @@ import {
 } from "@thinkrail/contracts";
 import { errorCodeOf, errorDetailOf } from "@thinkrail/shared/codedError";
 import { WORKSPACE_CONTEXT_DIR } from "@thinkrail/shared/paths";
-import { authorize } from "../access";
+import { authorize, hasHostAccess, type Principal } from "../access";
 import {
 	admissionContextFor,
 	bumpPackageSwitchGeneration,
@@ -146,7 +148,7 @@ import { ignoredPaths } from "../git";
 import { forgetImageSession, resetImages, serveImage, setImageSource } from "../images";
 import { watchLocalLocales } from "../locales";
 import { logger, observeLoggedErrors } from "../log";
-import { mintClaimToken, peopleState, resetPeopleState, summaryOf } from "../people";
+import { accessState, mintClaimToken, peopleState, resetPeopleState, summaryOf } from "../people";
 import { dataDir, loadWorkspaces } from "../persistence";
 import {
 	getProjects,
@@ -216,6 +218,7 @@ import { AbandonmentReporter } from "./abandonmentReporter";
 import { ownerRedirect, requestPrincipal } from "./accessAuth";
 import { refusedRoute, resourceLocator } from "./accessGate";
 import { createAccessRoutes } from "./accessRoutes";
+import { publishAccessChanged, setAccessWireHost } from "./accessWire";
 import { createArtifactEventMapper } from "./artifactEvents";
 import { serveChatAttachments } from "./attachments";
 import { seesChats } from "./chats";
@@ -483,7 +486,8 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 
 	const guardRequest = createRequestGuard({ bindHost: host, allowedHosts: allowedHostsFromEnv() });
 	const warnRefusal = throttledRefusalWarning((message, error) => log.warn(message, error));
-	const accessRoutes = createAccessRoutes({ onChanged: () => {} });
+	const accessRoutes = createAccessRoutes({ onChanged: publishAccessChanged });
+	const speechSockets = new Set<HostClient>();
 	if (mintClaimToken(peopleState())) log.info("this host has no owner yet; a claim link is ready");
 
 	const server = Bun.serve<SocketData, never>({
@@ -570,6 +574,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			open(ws) {
 				if (ws.data.speechSocket) {
 					ws.data.speech = createSpeechRelay(ws);
+					speechSockets.add(ws);
 					return;
 				}
 				const replaced = clients.attach(ws);
@@ -625,6 +630,8 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 					ws.subscribe(WS_CHANNELS.fontsChanged);
 				const speech = ws.data.protocolVersion >= SPEECH_PROTOCOL_VERSION;
 				if (speech) ws.subscribe(WS_CHANNELS.speechChanged);
+				if (ws.data.protocolVersion >= ACCESS_PROTOCOL_VERSION)
+					ws.subscribe(WS_CHANNELS.accessChanged);
 				const hostPlatform: HostPlatform =
 					process.platform === "darwin" || process.platform === "win32"
 						? process.platform
@@ -760,6 +767,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			close(ws) {
 				if (ws.data.speechSocket) {
 					ws.data.speech?.close();
+					speechSockets.delete(ws);
 					return;
 				}
 				ws.data.held?.clear();
@@ -809,23 +817,30 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			sendOrQuarantine(socket, frame, `${channel} push`, warnSlowConsumer);
 		};
 
-	const admitsScope = (scope: {
+	interface PublishScope {
 		workspaceId?: string;
 		projectId?: string;
 		belowProtocol?: number;
-	}): ((socket: HostClient) => boolean) => {
+		/** Only principals whose host grant reaches this level hear it. */
+		access?: MethodAccess;
+	}
+
+	const admitsScope = (scope: PublishScope): ((socket: HostClient) => boolean) => {
 		const aboutChats =
 			(scope.workspaceId !== undefined && isChatWorkspaceId(scope.workspaceId)) ||
 			(scope.projectId !== undefined && isChatsContainerId(scope.projectId));
 		const floor = scope.belowProtocol ?? 0;
-		return ({ data: { protocolVersion } }) =>
-			protocolVersion >= floor && (!aboutChats || seesChats(protocolVersion));
+		const { access } = scope;
+		return ({ data: { protocolVersion, principal } }) =>
+			protocolVersion >= floor &&
+			(!aboutChats || seesChats(protocolVersion)) &&
+			(access === undefined || hasHostAccess(principal, access));
 	};
 
 	const publishScoped = (
 		channel: string,
 		data: unknown,
-		scope: { workspaceId?: string; projectId?: string; belowProtocol?: number } = {},
+		scope: PublishScope = {},
 		afterSession?: string,
 	) => {
 		fanOut(
@@ -896,6 +911,22 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		hostUpdateActive = false;
 		clearHostUpdateTimer();
 	};
+
+	setAccessWireHost({
+		publish: () => {
+			const admins = admitsScope({ belowProtocol: ACCESS_PROTOCOL_VERSION, access: "admin" });
+			if (![...clients.all()].some(admins)) return;
+			publishScoped(WS_CHANNELS.accessChanged, accessState(peopleState()), {
+				belowProtocol: ACCESS_PROTOCOL_VERSION,
+				access: "admin",
+			});
+		},
+		close: (matches: (principal: Principal) => boolean) => {
+			for (const client of [...clients.all(), ...speechSockets]) {
+				if (matches(client.data.principal)) client.close();
+			}
+		},
+	});
 
 	setTerminalPublisher((clientKey, channel, data) => {
 		if (terminalBackpressured.has(clientKey)) return "unavailable";
@@ -1421,6 +1452,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 }
 
 function restoreSeamDefaults(): void {
+	setAccessWireHost(null);
 	resetImages();
 	setPiTrustSeed(null);
 	setSessionProjectResolver(() => null);

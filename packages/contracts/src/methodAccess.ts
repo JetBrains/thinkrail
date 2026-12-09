@@ -321,4 +321,16 @@ export const METHOD_POLICIES: {
 	"mcp.reconnect": on("write", WORKSPACE_ID, SESSION_ID),
 	"mcp.readOutput": on("read", WORKSPACE_ID, SESSION_ID),
 	"mcp.readLog": on("read", WORKSPACE_ID),
+
+	"access.state": host("admin"),
+	"access.invite": host("admin"),
+	"access.cancelInvite": host("admin"),
+	"access.approveJoin": host("admin"),
+	"access.denyJoin": host("admin"),
+	"access.renamePerson": host("admin"),
+	"access.renameDevice": host("admin"),
+	"access.setRole": host("admin"),
+	"access.revokeDevice": host("admin"),
+	"access.removePerson": host("admin"),
+	"access.rotateOwnerToken": host("admin"),
 };

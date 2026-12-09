@@ -310,6 +310,15 @@ or a path that is not in that method's params fails to compile.
   `AccessErrorBody` with a closed `AccessErrorCode` (`ACCESS_ERROR_CODES`, `isAccessErrorCode`). The names
   the launchers and harness share: `OWNER_TOKEN_PARAM` (`owner`), `OWNER_COOKIE` (`tr_owner`),
   `SESSION_COOKIE` (`tr_session`), `CLAIM_PATH` / `JOIN_PATH` and the fragment key `ACCESS_LINK_TOKEN_KEY`.
+- **Wire methods**, all host `admin` in `METHOD_POLICIES`: `access.state` → `AccessState { hostId,
+  fingerprint, hostName, people: AccessPerson[], pending: PendingJoin[], invites: AccessInviteSummary[] }`;
+  `access.invite` (`AccessInviteParams { role, forPersonId?, requireApproval? (default true), name?,
+  ttlMinutes? (default 10, at most 7 days) }`) → `AccessInviteCreated { inviteId, token, expiresAt }`, the
+  client building `<origin>/join#k=<token>`; `access.cancelInvite`, `access.approveJoin`,
+  `access.denyJoin`, `access.renamePerson`, `access.renameDevice`, `access.setRole`,
+  `access.revokeDevice`, `access.removePerson` → `Ack`; `access.rotateOwnerToken` → `{ token }`. The push
+  channel **`access.changed`** carries `AccessState` to admin principals only. **`ACCESS_UNKNOWN`** is the
+  `WsErrorCode` of a request naming a person, device, invite or join that is gone.
 - **Proof bytes**, so the host (`node:crypto`) and the browser (`crypto.subtle`) build them identically:
   `sessionTranscript`, `claimTranscript`, `joinTranscript` (`utf8("thinkrail/<purpose>/v1")` followed by
   the raw 32-byte host key, challenge and token id), `tokenMacInput` (`devicePub || challenge`, the

@@ -1,4 +1,10 @@
-import type { ServerWelcomeAccess } from "./access";
+import type {
+	AccessInviteCreated,
+	AccessInviteParams,
+	AccessRole,
+	AccessState,
+	ServerWelcomeAccess,
+} from "./access";
 import type { ChatAttachmentResult } from "./attachments";
 import type {
 	AppConfig,
@@ -685,6 +691,17 @@ export const WS_METHODS = {
 	mcpReconnect: "mcp.reconnect",
 	mcpReadOutput: "mcp.readOutput",
 	mcpReadLog: "mcp.readLog",
+	accessState: "access.state",
+	accessInvite: "access.invite",
+	accessCancelInvite: "access.cancelInvite",
+	accessApproveJoin: "access.approveJoin",
+	accessDenyJoin: "access.denyJoin",
+	accessRenamePerson: "access.renamePerson",
+	accessRenameDevice: "access.renameDevice",
+	accessSetRole: "access.setRole",
+	accessRevokeDevice: "access.revokeDevice",
+	accessRemovePerson: "access.removePerson",
+	accessRotateOwnerToken: "access.rotateOwnerToken",
 } as const;
 
 export const WS_CHANNELS = {
@@ -725,6 +742,7 @@ export const WS_CHANNELS = {
 	extensionsChanged: "extensions.changed",
 	fontsChanged: "fonts.changed",
 	speechChanged: "speech.changed",
+	accessChanged: "access.changed",
 } as const;
 
 type SameUnion<A extends B, B extends C, C = A> = A;
@@ -1744,6 +1762,18 @@ export interface WsMethodMap {
 		result: McpReadOutputResult;
 	};
 	"mcp.readLog": { params: { workspaceId?: string; name: string }; result: McpServerLog };
+	"access.state": { params: Record<string, never>; result: AccessState };
+	"access.invite": { params: AccessInviteParams; result: AccessInviteCreated };
+	"access.cancelInvite": { params: { inviteId: string }; result: Ack };
+	"access.approveJoin": { params: { joinId: string }; result: Ack };
+	"access.denyJoin": { params: { joinId: string }; result: Ack };
+	"access.renamePerson": { params: { personId: string; name: string }; result: Ack };
+	"access.renameDevice": { params: { deviceId: string; name: string }; result: Ack };
+	"access.setRole": { params: { personId: string; role: AccessRole }; result: Ack };
+	"access.revokeDevice": { params: { deviceId: string }; result: Ack };
+	"access.removePerson": { params: { personId: string }; result: Ack };
+	/** The new token, so the client that rotated it can sign itself in again with `?owner=`. */
+	"access.rotateOwnerToken": { params: Record<string, never>; result: { token: string } };
 }
 
 /** Payload of the `mcp.status` channel: one per-session snapshot per publish. */
@@ -1777,6 +1807,7 @@ export const WS_MAX_FRAME_BYTES = 16 * 1024 * 1024;
 
 export type WsErrorCode =
 	| "ACCESS_DENIED"
+	| "ACCESS_UNKNOWN"
 	| "UNKNOWN_COMMIT"
 	| "PUSH_AUTH_FAILED"
 	| "NOT_GIT"

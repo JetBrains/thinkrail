@@ -28,6 +28,21 @@ export {
 	verifySignature,
 } from "./identity";
 export { JOIN_TTL_MS } from "./joins";
+export {
+	AccessTargetGoneError,
+	accessState,
+	approvePendingJoin,
+	cancelInvite,
+	createInvite,
+	denyPendingJoin,
+	type Revoked,
+	removePerson,
+	renameDevice,
+	renamePerson,
+	revokeDevice,
+	rotateOwnerToken,
+	setRole,
+} from "./manage";
 export { OWNER_TOKEN_ENV, OwnerToken } from "./ownerToken";
 export { accessDir, peopleState, resetPeopleState } from "./service";
 export { SESSION_TTL_MS } from "./sessions";

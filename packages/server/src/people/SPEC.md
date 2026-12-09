@@ -66,13 +66,26 @@ outcome, never reported to Error Tracking.
   device still exists → the person principal (and `touch`); else `ANONYMOUS`. `summaryOf` names the
   owner-token holder by the owner person when one exists, without creating it.
 
+## Management
+
+`manage.ts` backs the `access.*` wire methods ([[module-contracts]] § Access): `accessState` (people with
+the owner person first — created on first need — their devices, the pending joins and the live invites),
+`createInvite`, `cancelInvite`, `approvePendingJoin` / `denyPendingJoin`, `renamePerson`, `renameDevice`,
+`setRole`, `revokeDevice`, `removePerson` and `rotateOwnerToken`. Revoking a device drops its sessions;
+removing a person drops theirs and forgets their invites and waiting joins. A change that ends something
+returns a `Revoked` (`{ deviceId }`, `{ personId }` — a role change too, since a connection carries the
+grants it was admitted with — or `{ ownerToken }`), by which `host` closes the live connections it carried.
+A request naming a person, device, invite or join that is gone throws `AccessTargetGoneError`
+(`CodedError("ACCESS_UNKNOWN")`): another owner changed it meanwhile.
+
 Ported in spirit from OLavrik's #1090 draft (`remote/identity.ts`, `remote/deviceRegistry.ts`): the key
 shape and the mtime-cached registry, without the Nostr derivation.
 
 ## Boundary
 
 - **Public surface:** the `index.ts` barrel.
-- **Allowed deps:** `access` (types), `persistence` (`dataDir`), `log`, `@thinkrail/contracts`,
-  `@thinkrail/shared`, `node:crypto`, `node:fs`.
+- **Allowed deps:** `access` (types, `ANONYMOUS` / `LOCAL_OWNER`, `hostRoleOf`), `persistence`
+  (`dataDir`), `log`, `@thinkrail/contracts`, `@thinkrail/shared` (`CodedError`), `node:crypto`,
+  `node:fs`, `node:os` (the host name).
 - **Forbidden:** transports, requests, sockets and the client registry (`host` owns them); deciding what a
   principal may do (`access`).
