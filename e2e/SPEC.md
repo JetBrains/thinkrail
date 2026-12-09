@@ -167,6 +167,36 @@ mode off locks the page again. `afterEach` turns the mode off and removes every 
 every open invite and waiting join over the wire, since `access/` survives the per-test reset. Its shots under `e2e/screenshots/access/` are review evidence only. The proofs, rate
 limits, claim, CSRF header, redirect and admin-only push are unit-covered in `packages/server`.
 
+## Phone: Web Push and Remote control
+
+`remote-control.spec.ts` drives [[remote-access]] Decision 10 through the real host. Headless Chromium
+denies notifications and reaches no real push service, so the spec stands in for both ends:
+
+- **The browser's push service** is CDP's `ServiceWorker.deliverPushMessage`, which hands the registered
+  `/sw.js` a real push event; the worker's `showNotification` is replaced (through Playwright's service
+  worker handle) by a recorder, since a denied permission would refuse it. The test pins the shown title,
+  body, tag and route, beside the manifest and worker being served, and Settings → Notifications saying the
+  owner-token page is no device that can get push.
+- **The host's push service** is the fake behind **`THINKRAIL_E2E_PUSH_OUTBOX`** (the `webServer` sets it
+  to `<data dir>/push-outbox`): `packages/server/src/dev.ts` hands `bootHost({ push: { fetch } })` a fetch
+  that writes each push (endpoint, headers, base64 body) as one JSON file there and answers 201. It is a
+  `dev.ts` seam, so the test is tagged `@dev-seam` and the artifact runners skip it.
+  `fixtures/webPush.ts` makes a device's receiver (a P-256 key and `auth` secret, an
+  `fcm.googleapis.com` endpoint so it passes the allow-list), reads the outbox and decrypts a push
+  (RFC 8291) to assert what the device would show.
+
+The Remote control test opens a seeded chat as the owner, opens Remote control and checks the invite link
+(`/join`, no query, `device=1`, `to` = the chat's route) and its QR; a 393×852 touch context opens the
+link anonymously, joins as "Test phone" without a name field, and the owner approves it by its code in the
+dialog; the phone lands on that chat in the mobile shell and the dialog lists it. The phone then subscribes
+over its own socket (an unknown push service is refused with `WEB_PUSH_ENDPOINT_REFUSED`), *Open on my
+devices* reports one device, and the one recorded push decrypts to `{ title: the chat, body, route: the
+chat route }`. `afterEach` revokes the owner person's devices and removes every other person, invite and
+join over the wire, and empties the outbox. The session-state triggers (needs input, completion, delay,
+throttling, recipients) are unit-covered in `packages/server` (`push/triggers.test.ts`,
+`host/push.test.ts`): the no-agent suite has no run that reaches needs-input or a completion live. Its shots
+under `e2e/screenshots/remote-control/` are review evidence only.
+
 ## Custom model servers
 
 `settings-custom-endpoints.spec.ts` uses a disposable loopback OpenAI-compatible server, including
@@ -930,6 +960,8 @@ lands in the sandbox and a new detection source is pinned everywhere at once.
   its chat, opens the Changes chip's review and goes back, survives a reload on the chat route, and finds the
   chat in the Inbox with its badge; a second test pins that the host serves the manifest (its icons as PNG),
   `/sw.js`, and that the worker registers and activates.
+  `e2e/remote-control.spec.ts` is the phone's Web Push and Remote control gate (§ Phone: Web Push and
+  Remote control).
   `e2e/no-webassembly.spec.ts` launches Chromium with `--js-flags=--jitless`, which removes
   `WebAssembly` from the page and its workers alike, and pins that a diff, a phone-class code file, Monaco
   and a chat fence still show their source as plain text. Source-diff wrapping probes cover the native Pierre
