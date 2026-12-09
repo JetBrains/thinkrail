@@ -6,6 +6,7 @@ import {
 	openOrigin,
 	parseArgs,
 	parseClaimLinkArgs,
+	parseRelayArgs,
 	parseServeArgs,
 	parseSubcommand,
 	publicUrlsOf,
@@ -30,6 +31,9 @@ describe("parseSubcommand", () => {
 	test("serve and a launch boot the host; the other subcommands only exit", () => {
 		expect(parseSubcommand(["serve", "--public"])).toBe("serve");
 		expect(parseSubcommand(["claim-link"])).toBe("claim-link");
+		expect(parseSubcommand(["relay"])).toBe("relay");
+		expect(parseSubcommand(["relay-token"])).toBe("relay-token");
+		expect(bootsHost(["relay"])).toBe(false);
 		expect(bootsHost([])).toBe(true);
 		expect(bootsHost(["serve"])).toBe(true);
 		expect(bootsHost(["claim-link"])).toBe(false);
@@ -44,11 +48,71 @@ describe("parseServeArgs", () => {
 			port: DEFAULT_PORT,
 			identifiers: [],
 			socket: undefined,
+			relay: undefined,
+			relayUrl: undefined,
+			relayToken: undefined,
 			install: false,
 			noAnalytics: false,
 			verbose: false,
 			help: false,
 		});
+	});
+
+	test("--relay serves the relay role beside a public host; --relay-url keeps a link to one", () => {
+		expect(parseServeArgs(["--public", "--relay"]).relay).toEqual({
+			port: 8443,
+			hostPorts: { first: 8444, last: 8543 },
+		});
+		expect(
+			parseServeArgs([
+				"--public",
+				"--relay",
+				"--relay-port=9443",
+				"--relay-host-ports",
+				"9000-9009",
+			]).relay,
+		).toEqual({ port: 9443, hostPorts: { first: 9000, last: 9009 } });
+		const url = "wss://203.0.113.5#11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo";
+		expect(parseServeArgs(["--relay-url", url, "--relay-token", "t0k"])).toMatchObject({
+			mode: "local",
+			relayUrl: url,
+			relayToken: "t0k",
+		});
+		expect(() => parseServeArgs(["--relay"])).toThrow("--relay needs --public");
+		expect(() => parseServeArgs(["--public", "--relay-port", "9443"])).toThrow("need --relay");
+		expect(() => parseServeArgs(["--public", "--relay", "--relay-host-ports", "9-1"])).toThrow(
+			"Invalid --relay-host-ports",
+		);
+		expect(() => parseServeArgs(["--relay-token", "t0k"])).toThrow("--relay-token needs");
+		expect(() => parseServeArgs(["--relay-url", "wss://203.0.113.5"])).toThrow(
+			"Invalid --relay-url",
+		);
+		expect(
+			serveArgv(parseServeArgs(["--relay-url", url, "--relay-token", "t0k"]), undefined),
+		).toEqual([
+			"serve",
+			"--port",
+			String(DEFAULT_PORT),
+			"--relay-url",
+			url,
+			"--relay-token",
+			"t0k",
+		]);
+		expect(
+			serveArgv(parseServeArgs(["--public", "--ip", "203.0.113.7", "--relay"]), undefined),
+		).toEqual([
+			"serve",
+			"--public",
+			"--ip",
+			"203.0.113.7",
+			"--port",
+			"443",
+			"--relay",
+			"--relay-port",
+			"8443",
+			"--relay-host-ports",
+			"8444-8543",
+		]);
 	});
 
 	test("--public defaults to 443 and collects --ip / --domain in order", () => {
@@ -142,6 +206,34 @@ describe("parseServeArgs", () => {
 			"--port",
 			String(DEFAULT_PORT),
 		]);
+	});
+});
+
+describe("parseRelayArgs", () => {
+	test("a relay on 443 with a port range for its hosts, certified for --ip / --domain", () => {
+		expect(parseRelayArgs([])).toEqual({
+			port: 443,
+			hostPorts: { first: 8443, last: 8542 },
+			identifiers: [],
+			verbose: false,
+			help: false,
+		});
+		expect(
+			parseRelayArgs(["--ip", "203.0.113.5", "--domain=Relay.Example.com", "--port", "8443"]),
+		).toMatchObject({
+			port: 8443,
+			identifiers: [
+				{ type: "ip", value: "203.0.113.5" },
+				{ type: "dns", value: "relay.example.com" },
+			],
+		});
+		expect(parseRelayArgs(["--host-ports", "9000-9099"]).hostPorts).toEqual({
+			first: 9000,
+			last: 9099,
+		});
+		expect(() => parseRelayArgs(["--host-ports", "9000"])).toThrow("Invalid --host-ports");
+		expect(() => parseRelayArgs(["--ip", "nope"])).toThrow("Invalid --ip");
+		expect(() => parseRelayArgs(["--public"])).toThrow("Unknown option");
 	});
 });
 
