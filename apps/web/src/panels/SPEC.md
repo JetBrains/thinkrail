@@ -1912,8 +1912,9 @@ a project picker, the prompt hero, and the reused
   - An empty catalog is a row linking to the authoring guide; an unreachable, offline or invalid catalog —
     or a host that does not answer — is a notice row saying it cannot reach the catalog, that installed
     extensions keep working, with Retry as its button, while the rest of the page is unaffected.
-  - A **footer** row (`extension-browse-footer`, catalog `install-package`), present in every state above
-    (a folder or a git URL installs offline too): "Have a link, an npm name or a folder?" **Install from a
+  - A **footer** row (`extension-browse-footer`, catalog `install-package`), present in every state above,
+    so installing by source never depends on the catalog (offline, a local folder still installs; npm and
+    git sources answer `PACKAGE_OFFLINE`): "Have a link, an npm name or a folder?" **Install from a
     link…** (`packages-install`, opens the install dialog at its source step), and visible links to **All
     ThinkRail extensions** (`https://thinkrail.ai/extensions/`), the **pi package gallery**
     (`https://pi.dev/packages`) — user, 2026-12-09: both websites must stay reachable — and **Build your
@@ -1925,8 +1926,10 @@ a project picker, the prompt hero, and the reused
   label opens a tooltip listing what can be pasted — gallery or npm link, `pi install` line, npm name, git
   URL, local folder — in place of a permanent hint; there is no trust warning in this step, the list's
   untrusted notice and pi's own trust prompt cover it), keeps the **pi package gallery** link in its footer
-  (plus the ThinkRail extensions website only against a host without Discover, `showcaseLink`, where the
-  footer above does not exist), then asks **Where should it work?** (a cheap kit `SettingsChoice`,
+  (plus the ThinkRail extensions website, `showcaseLink`, only where the footer above does not exist and
+  the host installs ThinkRail extensions — `INSTALLED_EXTENSIONS_PROTOCOL_VERSION` (v131) without
+  `EXTENSION_BROWSE_PROTOCOL_VERSION` (v132); an older host installs pi packages only, so it links pi's
+  gallery alone), then asks **Where should it work?** (a cheap kit `SettingsChoice`,
   `install-package-scope-user` / `-project`: **All my projects** / **Only <project>** — the active repo
   workspace's project name, "Only this project" without one; there is no per-workspace choice, a package is
   on wherever its declaration loads) → **Installing…** (indeterminate, no progress log, no Cancel — pi has

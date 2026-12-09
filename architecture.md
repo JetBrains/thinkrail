@@ -438,7 +438,7 @@ dependency. This keeps test process drivers outside both launchers and the serve
     link…** there), built with the published SDK ([[module-extension-sdk]], sample [[module-extension-examples]]),
     and written and installed by the agent through a bundled host skill. Contract:
     [[module-thinkrail-extensions]] § Installed extensions; runtimes [[submodule-server-extensions-installed]]
-    and [[submodule-web-extensions]]; Settings and Browse [[submodule-web-panels]]; catalog
+    and [[submodule-web-extensions]]; Settings and Discover [[submodule-web-panels]]; catalog
     [[module-website]] and [[submodule-server-extension-catalog]]. Runtime loading was first rejected
     until three answers existed; they are the React singleton — the app exposes its own React and a
     small UI set on one host object — eight specifiers, each holding only the export names of one

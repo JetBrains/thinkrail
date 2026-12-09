@@ -566,7 +566,7 @@ current desktop-first hierarchy rather than freezing obsolete CLI-only instructi
 ## Extensions page and catalog
 
 `/extensions/` showcases installable ThinkRail extensions, and the site publishes the catalog behind it
-— `https://thinkrail.ai/extensions/catalog.json`, the file the app's Browse also reads. The schema and the
+— `https://thinkrail.ai/extensions/catalog.json`, the file the app's Discover tab also reads. The schema and the
 listing rule (every npm package whose latest `package.json` carries the `thinkrail-extension` keyword
 and a valid manifest; nothing reviewed, hidden or marked) are owned by [[module-thinkrail-extensions]]
 § Installed extensions; this module owns how the file is built and shown.
@@ -635,7 +635,7 @@ and a valid manifest; nothing reviewed, hidden or marked) are owned by [[module-
   always states that listings are automatic, unreviewed and subject to delisting, and links the guide; an
   empty catalog shows an empty state inviting the first extension. The Files rail shows `README.md` (the
   page) and `catalog.json`. The page cannot know a visitor's ThinkRail version, so it does not mark
-  listings built for a newer extension API; the app's Browse does.
+  listings built for a newer extension API; the app's Discover tab does.
 - **First-party output checks never read catalog-supplied text; catalog text is validated by its own
   rules.** `validateBuild`'s text checks — the forbidden artifact markers (`lovable`, the Google Fonts
   hosts, …), the analytics-loader counts, the header install panel, the React-island ban, local-link
@@ -665,7 +665,7 @@ and a valid manifest; nothing reviewed, hidden or marked) are owned by [[module-
     a template change lets catalog text out of the region. Preview pages show it under the Sample data
     banner.
 - **No third-party images** (decision reversed on the #1433 review): an author-chosen image URL makes
-  every visitor's browser — and, in Browse, every app — request a host the author picks, exposing their
+  every visitor's browser — and, in Discover, every app — request a host the author picks, exposing their
   address. The catalog carries no `image` (`catalogErrors` rejects the field, so `validateBuild` fails a
   build that emits one), the page renders none, and `validateBuild` fails an extensions page with an
   `<img>` from another origin outside the catalog region and any `<img>` inside it. Rehosting images at build time was rejected: the site would serve

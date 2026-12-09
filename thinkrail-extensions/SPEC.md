@@ -383,7 +383,7 @@ minor and its own snapshot. It imports no pi value at runtime. The in-repo `exte
 
 **Catalog** — one file, `thinkrail.ai/extensions/catalog.json`, lists every npm package carrying the
 `thinkrail-extension` keyword whose latest `package.json` has a valid manifest. An extension distributed
-by git URL or folder installs but is not listed. The app's Browse reads this file; the website that
+by git URL or folder installs but is not listed. The app's Discover tab reads this file; the website that
 builds and publishes it ships separately.
 
 ```json
@@ -410,10 +410,10 @@ builds and publishes it ships separately.
 
 `title`, `author` and `repository` are optional. A listing shows which halves exist, not tool names:
 those live in code a catalog cannot run. **No preview images:** a manifest may carry `image`, but nothing
-fetches or shows it — an author-chosen URL would expose the address of every user who opened Browse —
-so the host accepts and ignores an `image` in the file. The app's Browse gets the file through the host,
+fetches or shows it — an author-chosen URL would expose the address of every user who opened Discover —
+so the host accepts and ignores an `image` in the file. The app's Discover tab gets the file through the host,
 never from the browser, and offers Install only for a listing whose `api` this app can load; an
-incompatible listing is marked and cannot be installed from Browse.
+incompatible listing is marked and cannot be installed from Discover.
 
 ## Members
 
