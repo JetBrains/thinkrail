@@ -20,6 +20,7 @@ import { initFilesTreePersistence } from "./panels/filesTreeState";
 import { initPanelSectionCollapsePersistence } from "./panels/panelSectionCollapse";
 import { initProjectExpansionPersistence } from "./panels/projectExpansion";
 import { initSearchPreferences } from "./search";
+import { registerServiceWorker } from "./serviceWorker";
 import { AppResourceHost } from "./shell/AppResourceHost";
 import { initArtifactsPersistence } from "./shell/artifactsPreference";
 import { installDeepLinks } from "./shell/deepLink";
@@ -93,6 +94,7 @@ function startApp(): void {
 	initArtifactsPersistence();
 	initNavigation();
 	installDeepLinks();
+	registerServiceWorker();
 	installExtensionHost();
 	registerWebExtensions();
 	const preferences = preferenceStorage(getStablePreferenceAdapter());

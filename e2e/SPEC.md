@@ -922,8 +922,14 @@ lands in the sandbox and a new detection source is pinned everywhere at once.
   (`holdPierreWorkers`) until the reveal is requested: a loaded runner lays the rows out only after the
   reveal, so the line must still come into view then. `e2e/phone-review.spec.ts` is the phone-class gate for the review
   surface — Pierre file rendering, unified-only diffs, tap-to-comment and inline placement at
-  `PHONE_VIEWPORT` — reached the way the desktop shell reaches a phone today: open at desktop width, then
-  resize and hide the auxiliary stacks.
+  `PHONE_VIEWPORT` — reached through the desktop shell: open at desktop width, then resize and hide the
+  auxiliary stacks. Its pages have a fine pointer, which keeps the desktop shell at any width.
+  `e2e/mobile-shell.spec.ts` is the gate for the mobile shell itself ([[submodule-web-shell-mobile]]): a
+  393×852 touch context (`hasTouch`, `isMobile`, so the coarse pointer selects it) opens the fixture project
+  from the Projects tree, seeds a waiting questionnaire and a changed file, taps the Default workspace into
+  its chat, opens the Changes chip's review and goes back, survives a reload on the chat route, and finds the
+  chat in the Inbox with its badge; a second test pins that the host serves the manifest (its icons as PNG),
+  `/sw.js`, and that the worker registers and activates.
   `e2e/no-webassembly.spec.ts` launches Chromium with `--js-flags=--jitless`, which removes
   `WebAssembly` from the page and its workers alike, and pins that a diff, a phone-class code file, Monaco
   and a chat fence still show their source as plain text. Source-diff wrapping probes cover the native Pierre

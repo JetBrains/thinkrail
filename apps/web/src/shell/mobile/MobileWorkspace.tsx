@@ -1,0 +1,394 @@
+import { RiChatNewLine, RiTerminalBoxLine } from "@remixicon/react";
+import type { MessageKey } from "@thinkrail/locales";
+import { useT } from "@thinkrail/locales/react";
+import { Button } from "@thinkrail/ui/button";
+import { Toolbar } from "@thinkrail/ui/toolbar";
+import { Suspense, useCallback, useState } from "react";
+import type { SuggestionShortcut } from "../../chat/SuggestionChips";
+import { ErrorBoundary } from "../../components/ErrorBoundary";
+import { terminalName } from "../../lib";
+import { FilesPanel } from "../../panels/FilesPanel";
+import { startChatInTab } from "../../panels/openChat";
+import { openChangesTab, openFileAtLine, openFileInTab } from "../../panels/openTabs";
+import { TerminalWorkbenchBody } from "../../panels/TerminalWorkbench";
+import {
+	isChatWorkspace,
+	selectAttentionCenterTab,
+	selectChatTitle,
+	selectContextProject,
+	selectDiffScope,
+	selectWorkspaceById,
+	selectWorkspaceChatTab,
+	type TerminalTab,
+	useAppStore,
+	workspaceName,
+} from "../../store";
+import { ExtensionPanelBody } from "../ExtensionPanelBody";
+import { useChatActions } from "../extensionEntryPoints";
+import { type LayoutCenterTab, layoutTabName } from "../layout";
+import {
+	ChatResourceBody,
+	EditorResourceBody,
+	MissingResource,
+	PlanPane,
+	useWorkspaceResources,
+} from "../workspaceResources";
+import { MobileEmpty, MobileScreenFrame } from "./MobileScreen";
+import {
+	type MobileChatTab,
+	type MobileTab,
+	type MobileTool,
+	type MobileToolState,
+	mobileBack,
+	mobileChatTab,
+	mobileStack,
+} from "./screens";
+import { runMobileBack } from "./transitions";
+
+const NO_SHORTCUTS: readonly SuggestionShortcut[] = [];
+const IGNORE_FOCUS = () => {};
+
+const TOOL_LABEL = {
+	files: "shell.mobile.chip.files",
+	terminal: "shell.mobile.chip.terminal",
+	plan: "shell.mobile.chip.plan",
+} as const satisfies Record<MobileTool, MessageKey>;
+
+function useLocation(workspaceId: string): string {
+	const t = useT();
+	const workspace = useAppStore((state) => selectWorkspaceById(state, workspaceId));
+	const project = useAppStore(selectContextProject);
+	if (!workspace) return "";
+	if (isChatWorkspace(workspace)) return t("panels.chats.title");
+	return t("shell.mobile.location", {
+		project: project?.name ?? "",
+		workspace: workspaceName(t, workspace),
+	});
+}
+
+/** The active workspace as stacked screens: its chat, an open tool over it, a selected resource on top. */
+export function MobileWorkspace({
+	workspaceId,
+	tab,
+	tool,
+	onTool,
+}: {
+	workspaceId: string;
+	tab: MobileTab;
+	tool: MobileToolState | null;
+	onTool: (tool: MobileToolState | null) => void;
+}) {
+	const { terminals } = useWorkspaceResources(workspaceId, IGNORE_FOCUS);
+	const document = useAppStore((state) => state.layoutDocumentsByWorkspace[workspaceId]);
+	const centerTab = useAppStore((state) => selectAttentionCenterTab(state, workspaceId));
+	const preferredSessionId = useAppStore(
+		(state) => selectWorkspaceChatTab(state, workspaceId)?.sessionId ?? null,
+	);
+	const chat = mobileChatTab(document, centerTab, preferredSessionId);
+	const stack = mobileStack({ tab, creationId: null, workspaceId, chat, centerTab, tool });
+	const top = stack.at(-1);
+	const back = () => runMobileBack(mobileBack(stack), () => onTool(null));
+	if (top?.kind === "resource") {
+		return (
+			<MobileResourceScreen
+				workspaceId={workspaceId}
+				tab={top.tab}
+				terminals={terminals}
+				onBack={back}
+			/>
+		);
+	}
+	if (top?.kind === "tool") {
+		return (
+			<MobileToolScreen
+				workspaceId={workspaceId}
+				tool={top.tool}
+				chat={chat}
+				terminals={terminals}
+				onBack={back}
+			/>
+		);
+	}
+	return (
+		<MobileChatScreen
+			workspaceId={workspaceId}
+			chat={chat}
+			onBack={back}
+			onTool={(next) => onTool({ workspaceId, tool: next })}
+		/>
+	);
+}
+
+function MobileChips({
+	workspaceId,
+	onTool,
+}: {
+	workspaceId: string;
+	onTool: (tool: MobileTool) => void;
+}) {
+	const t = useT();
+	const repository = useAppStore((state) => {
+		const workspace = selectWorkspaceById(state, workspaceId);
+		return workspace !== null && !isChatWorkspace(workspace);
+	});
+	const openChanges = () => {
+		const scope = selectDiffScope(useAppStore.getState(), workspaceId);
+		void openChangesTab(workspaceId, scope, {}, "keep");
+	};
+	return (
+		<Toolbar
+			aria-label={t("shell.mobile.chips")}
+			data-testid="mobile-chips"
+			className="flex shrink-0 gap-8 overflow-x-auto border-b border-border-default bg-container-header-bg px-8 py-8"
+		>
+			{repository ? (
+				<Button variant="outline" size="l" data-testid="mobile-chip-changes" onClick={openChanges}>
+					{t("shell.mobile.chip.changes")}
+				</Button>
+			) : null}
+			{(["files", "terminal", "plan"] as const).map((tool) => (
+				<Button
+					key={tool}
+					variant="outline"
+					size="l"
+					data-testid={`mobile-chip-${tool}`}
+					onClick={() => onTool(tool)}
+				>
+					{t(TOOL_LABEL[tool])}
+				</Button>
+			))}
+		</Toolbar>
+	);
+}
+
+function MobileChatScreen({
+	workspaceId,
+	chat,
+	onBack,
+	onTool,
+}: {
+	workspaceId: string;
+	chat: MobileChatTab | null;
+	onBack: () => void;
+	onTool: (tool: MobileTool) => void;
+}) {
+	const t = useT();
+	const location = useLocation(workspaceId);
+	const title = useAppStore((state) => {
+		if (chat) return selectChatTitle(t, state, workspaceId, chat.sessionId);
+		const workspace = selectWorkspaceById(state, workspaceId);
+		return workspace ? workspaceName(t, workspace) : "";
+	});
+	const chatStarting = useAppStore((state) => (state.chatStartsByWorkspace[workspaceId] ?? 0) > 0);
+	const chatActions = useChatActions();
+	const openFile = useCallback(
+		(path: string, line?: number) => {
+			if (line === undefined) void openFileInTab(workspaceId, path, "preview");
+			else void openFileAtLine(workspaceId, path, { line }, "preview");
+		},
+		[workspaceId],
+	);
+	return (
+		<MobileScreenFrame
+			screen="chat"
+			title={title}
+			subtitle={location}
+			onBack={onBack}
+			below={<MobileChips workspaceId={workspaceId} onTool={onTool} />}
+		>
+			{chat ? (
+				<ChatResourceBody
+					workspaceId={workspaceId}
+					tab={chat}
+					onOpenFile={openFile}
+					landingChord=""
+					suggestionShortcuts={NO_SHORTCUTS}
+					chatActions={chatActions}
+				/>
+			) : (
+				<MobileEmpty text={t("shell.mobile.noChat")}>
+					<Button
+						variant="outline"
+						size="l"
+						iconLeft={RiChatNewLine}
+						loading={chatStarting}
+						disabled={chatStarting}
+						data-testid="mobile-start-chat"
+						onClick={() => void startChatInTab(workspaceId)}
+					>
+						{chatStarting
+							? t("shell.workbench.ready.startingChat")
+							: t("shell.workbench.ready.newChat")}
+					</Button>
+				</MobileEmpty>
+			)}
+		</MobileScreenFrame>
+	);
+}
+
+function MobileToolScreen({
+	workspaceId,
+	tool,
+	chat,
+	terminals,
+	onBack,
+}: {
+	workspaceId: string;
+	tool: MobileTool;
+	chat: MobileChatTab | null;
+	terminals: readonly TerminalTab[];
+	onBack: () => void;
+}) {
+	const t = useT();
+	const location = useLocation(workspaceId);
+	return (
+		<MobileScreenFrame
+			screen="tool"
+			title={t(TOOL_LABEL[tool])}
+			subtitle={location}
+			onBack={onBack}
+		>
+			<ErrorBoundary
+				label={t("shell.workbench.panel.tool", { tool })}
+				reportId={`mobile_${tool}_tool`}
+				resetKeys={[workspaceId, tool]}
+			>
+				{tool === "files" ? (
+					<FilesPanel key={workspaceId} workspaceId={workspaceId} />
+				) : tool === "terminal" ? (
+					<MobileTerminal key={workspaceId} workspaceId={workspaceId} terminals={terminals} />
+				) : chat ? (
+					<Suspense fallback={<MissingResource kind="plan" />}>
+						<PlanPane workspaceId={workspaceId} sessionId={chat.sessionId} landingChord="" />
+					</Suspense>
+				) : (
+					<MobileEmpty text={t("shell.workbench.planRailEmpty")} />
+				)}
+			</ErrorBoundary>
+		</MobileScreenFrame>
+	);
+}
+
+function MobileTerminal({
+	workspaceId,
+	terminals,
+}: {
+	workspaceId: string;
+	terminals: readonly TerminalTab[];
+}) {
+	const t = useT();
+	const active = useAppStore((state) => state.activeTerminalByWorkspace[workspaceId] ?? null);
+	const [picked, setPicked] = useState<string | null>(null);
+	const shown =
+		terminals.find((terminal) => terminal.tabKey === picked) ??
+		terminals.find((terminal) => terminal.tabKey === active) ??
+		terminals[0];
+	const add = () =>
+		useAppStore.getState().addTerminal(workspaceId, undefined, undefined, undefined, false);
+	if (!shown) {
+		return (
+			<MobileEmpty text={t("shell.mobile.terminal.empty")}>
+				<Button
+					variant="outline"
+					size="l"
+					iconLeft={RiTerminalBoxLine}
+					data-testid="mobile-terminal-new"
+					onClick={add}
+				>
+					{t("shell.mobile.terminal.new")}
+				</Button>
+			</MobileEmpty>
+		);
+	}
+	return (
+		<>
+			{terminals.length > 1 ? (
+				<div className="flex shrink-0 gap-4 overflow-x-auto border-b border-border-default px-8 py-4">
+					{terminals.map((terminal) => (
+						<Button
+							key={terminal.tabKey}
+							variant="ghost"
+							size="m"
+							selected={terminal.tabKey === shown.tabKey}
+							onClick={() => setPicked(terminal.tabKey)}
+						>
+							{terminalName(t, terminal.title)}
+						</Button>
+					))}
+				</div>
+			) : null}
+			<div className="min-h-0 flex-1">
+				<TerminalWorkbenchBody key={shown.tabKey} tab={shown} onAdd={add} />
+			</div>
+		</>
+	);
+}
+
+function MobileResourceScreen({
+	workspaceId,
+	tab,
+	terminals,
+	onBack,
+}: {
+	workspaceId: string;
+	tab: LayoutCenterTab;
+	terminals: readonly TerminalTab[];
+	onBack: () => void;
+}) {
+	const t = useT();
+	const location = useLocation(workspaceId);
+	return (
+		<MobileScreenFrame
+			screen="resource"
+			title={layoutTabName(t, tab)}
+			subtitle={location}
+			onBack={onBack}
+		>
+			<MobileResourceBody workspaceId={workspaceId} tab={tab} terminals={terminals} />
+		</MobileScreenFrame>
+	);
+}
+
+function MobileResourceBody({
+	workspaceId,
+	tab,
+	terminals,
+}: {
+	workspaceId: string;
+	tab: LayoutCenterTab;
+	terminals: readonly TerminalTab[];
+}) {
+	const t = useT();
+	switch (tab.kind) {
+		case "file":
+		case "diff":
+		case "changes":
+			return <EditorResourceBody workspaceId={workspaceId} tab={tab} />;
+		case "extension":
+			return <ExtensionPanelBody workspaceId={workspaceId} tab={tab} />;
+		case "document":
+			return (
+				<ErrorBoundary
+					label={t("shell.workbench.panel.plan")}
+					reportId="plan"
+					resetKeys={[workspaceId, tab.id]}
+				>
+					<Suspense fallback={<MissingResource kind="plan" />}>
+						<PlanPane workspaceId={workspaceId} sessionId={tab.sourceId} landingChord="" />
+					</Suspense>
+				</ErrorBoundary>
+			);
+		case "terminal": {
+			const terminal = terminals.find((candidate) => candidate.tabKey === tab.tabKey);
+			const add = () =>
+				useAppStore.getState().addTerminal(workspaceId, undefined, undefined, undefined, false);
+			return terminal ? (
+				<TerminalWorkbenchBody tab={terminal} onAdd={add} />
+			) : (
+				<MissingResource kind="terminal" />
+			);
+		}
+		case "chat":
+			return null;
+	}
+}

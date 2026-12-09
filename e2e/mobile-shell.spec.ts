@@ -1,0 +1,139 @@
+import { realpathSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, type Page, test } from "@playwright/test";
+import type { AskUserQuestionArgs } from "@thinkrail/pi-ask-user-question/core";
+import { defaultWorkspaceRow, openAppFresh } from "./fixtures/app";
+import { E2E_FIXTURE_REPO } from "./fixtures/paths";
+import { seedWorkspaceSession } from "./fixtures/sessions";
+
+test.use({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true });
+
+const BASE_TS = 1_704_000_000_000;
+const CHAT = "phone rollout question";
+const EDIT = "a note edited from a phone";
+
+const QUESTION = {
+	questions: [
+		{
+			question: "Which rollout?",
+			header: "Rollout",
+			options: [
+				{ label: "Canary", description: "Start small" },
+				{ label: "All", description: "Ship everywhere" },
+			],
+		},
+	],
+} satisfies AskUserQuestionArgs;
+
+function seedWaitingChat(): { path: string } {
+	return seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+		name: CHAT,
+		messages: [
+			{ role: "user", text: "Ask me how to roll out.", timestamp: BASE_TS },
+			{
+				role: "assistant",
+				content: [
+					{
+						type: "toolCall",
+						id: "phone-question",
+						name: "ask_user_question",
+						arguments: QUESTION,
+					},
+				],
+				stopReason: "toolUse",
+				timestamp: BASE_TS + 1,
+			},
+		],
+	});
+}
+
+async function openFixtureProjectOnPhone(page: Page): Promise<void> {
+	await openAppFresh(page);
+	await expect(page.getByTestId("mobile-shell")).toBeVisible();
+	await expect(page.getByTestId("topbar")).toHaveCount(0);
+	await page.getByTestId("add-project-menu").tap();
+	await page.getByTestId("menu-open-project").tap();
+	await expect(defaultWorkspaceRow(page)).toBeVisible({ timeout: 15_000 });
+}
+
+test("a phone walks the projects tree into a chat, opens its changes and back, and lists the chat waiting in the inbox", async ({
+	page,
+}) => {
+	await openFixtureProjectOnPhone(page);
+	writeFileSync(join(E2E_FIXTURE_REPO, "notes.txt"), `${EDIT}\n`);
+	const session = seedWaitingChat();
+	try {
+		await page.reload();
+		await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+		const screen = page.getByTestId("mobile-screen");
+		const title = page.getByTestId("mobile-title");
+		await expect(screen).toHaveAttribute("data-screen", "projects");
+		await expect(
+			page.getByTestId("mobile-projects").getByTestId("project-item").first(),
+		).toContainText("sample-project");
+		const workspace = defaultWorkspaceRow(page);
+		await expect(workspace).toHaveAttribute("data-attention", "true");
+
+		await workspace.locator("[data-focus-row-primary]").tap();
+		await expect(screen).toHaveAttribute("data-screen", "chat");
+		await expect(title).toHaveText(CHAT);
+		await expect(page.getByTestId("ask-question-text").first()).toHaveText("Which rollout?");
+		await expect(page).toHaveURL(/#\/v1\/projects\/[^/]+\/workspaces\/[^/]+\/chats\/[^/]+$/);
+
+		await page.getByTestId("mobile-chip-changes").tap();
+		await expect(screen).toHaveAttribute("data-screen", "resource");
+		const review = page.getByTestId("changes-review");
+		await expect(review).toBeVisible();
+		await expect(review.getByText(EDIT).first()).toBeVisible({ timeout: 15_000 });
+
+		await page.getByTestId("mobile-back").tap();
+		await expect(screen).toHaveAttribute("data-screen", "chat");
+		await expect(title).toHaveText(CHAT);
+
+		await page.reload();
+		await expect(screen).toHaveAttribute("data-screen", "chat");
+		await expect(title).toHaveText(CHAT);
+
+		await page.getByTestId("mobile-tab-inbox").tap();
+		await expect(screen).toHaveAttribute("data-screen", "inbox");
+		const waiting = page.getByTestId("mobile-inbox-item").filter({ hasText: CHAT });
+		await expect(waiting).toHaveAttribute("data-attention", "needs-input");
+		await expect(page.getByTestId("mobile-inbox-count")).toHaveText("1");
+		await waiting.tap();
+		await expect(screen).toHaveAttribute("data-screen", "chat");
+		await expect(title).toHaveText(CHAT);
+
+		await page.getByTestId("mobile-back").tap();
+		await expect(screen).toHaveAttribute("data-screen", "inbox");
+	} finally {
+		rmSync(session.path, { force: true });
+	}
+});
+
+test("the host serves an installable app: a manifest from the Dark theme and an install-only service worker", async ({
+	page,
+}) => {
+	await openAppFresh(page);
+	await expect(page.locator('link[rel="manifest"]')).toHaveAttribute(
+		"href",
+		"/manifest.webmanifest",
+	);
+	const manifest = await page.request.get("/manifest.webmanifest");
+	expect(manifest.ok()).toBe(true);
+	expect(manifest.headers()["content-type"]).toContain("application/manifest+json");
+	const body = await manifest.json();
+	expect(body).toMatchObject({ name: "ThinkRail", display: "standalone" });
+	for (const icon of body.icons as { src: string }[]) {
+		const response = await page.request.get(icon.src);
+		expect(response.ok(), icon.src).toBe(true);
+		expect(response.headers()["content-type"]).toContain("image/png");
+	}
+	const worker = await page.request.get("/sw.js");
+	expect(worker.ok()).toBe(true);
+	expect(worker.headers()["content-type"]).toContain("javascript");
+	const scriptURL = await page.evaluate(async () => {
+		const registration = await navigator.serviceWorker.ready;
+		return registration.active?.scriptURL ?? "";
+	});
+	expect(new URL(scriptURL).pathname).toBe("/sw.js");
+});

@@ -24,6 +24,7 @@ the injected `PaletteStart`).
 
 - **Public surface:** `SearchPalette`, `SearchPaletteProps`, `PaletteHost`, `PaletteStart`, `PaletteAsk`,
   `initSearchPreferences`, `createDoubleShiftDetector`, `buildWorkItems`, `waitingItems`,
+  `attentionLabel`,
   `commandItems`, `SearchScope`, `PaletteItem`, `PaletteFile`, `recentWorkspaces`, `RecentWorkspaces`,
   `RecentSwitcher`, `RecentSwitcherProps`, `RECENT_SWITCHER_TEST_ID`.
 - **Allowed deps:** `contracts` (the shared matcher and the search DTOs), `commands`, `keybindings`

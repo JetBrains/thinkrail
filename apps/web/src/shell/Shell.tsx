@@ -4,7 +4,6 @@ import {
 	RiSearchLine,
 	RiSettings3Line as Settings,
 } from "@remixicon/react";
-import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
 import { IconButton } from "@thinkrail/ui/button";
 import { LocalKeymapProvider } from "@thinkrail/ui/local-keys";
@@ -12,12 +11,6 @@ import { useEffect, useState } from "react";
 import { useContinuations } from "../chat/continuations";
 import { REVIEW_PULL_REQUEST_PROMPT } from "../chat/pullRequestArguments";
 import { openFindInFiles } from "../findInFiles";
-import {
-	applyFontPreference,
-	DEFAULT_FONT_PREFERENCE,
-	installUserFonts,
-	writeFontsHint,
-} from "../fonts";
 import { NotificationPermissionPrompt, useAttentionNotifications } from "../notifications";
 import { AnalyticsConsentDialog } from "../panels/AnalyticsConsentDialog";
 import { canStartProjectlessChat } from "../panels/chatActions";
@@ -40,22 +33,7 @@ import {
 	selectOnboardingActive,
 	useAppStore,
 } from "../store";
-import {
-	applyThemePreference,
-	clearUserThemes,
-	installUserThemes,
-	onSystemAppearanceChange,
-	readThemeHint,
-	writeThemeHint,
-} from "../themes";
-import {
-	type ConnectionStatus,
-	hostUrl,
-	runHostUpdate,
-	supportsFonts,
-	supportsHostUpdateRun,
-	supportsUserThemes,
-} from "../transport";
+import { runHostUpdate, supportsHostUpdateRun } from "../transport";
 import { UpdateInstallSurfaces, UpdateReadyButton, UpdateSettings, useUpdates } from "../updates";
 import { AppShortcuts } from "./AppShortcuts";
 import { BrandLogo } from "./BrandLogo";
@@ -71,6 +49,7 @@ import {
 	toggleLeftSide,
 	toggleRightSide,
 } from "./chordActions";
+import { CONNECTION_STATUS_DOT, CONNECTION_STATUS_LABEL } from "./connectionStatus";
 import { ExtensionOverlays } from "./ExtensionOverlays";
 import { installEscapeLeavesField } from "./escapeLeavesField";
 import { FindInFilesHost } from "./FindInFilesHost";
@@ -81,6 +60,7 @@ import { useKeybindingLabel, useLocalKeymap } from "./keybindingState";
 import { LayoutSettings } from "./LayoutSettings";
 import { useLocalLayoutState } from "./layoutState";
 import { LocationBar } from "./locationBar";
+import { MobileShell, useMobileShell } from "./mobile";
 import { NativeWindowControls } from "./NativeWindowControls";
 import { PROJECT_HOME_PROJECTS_REGION_ID, ProjectHome } from "./ProjectHome";
 import { installPageZoomToast } from "./pageZoomToast";
@@ -92,25 +72,15 @@ import { hasNativeShortcuts, readSettingsShortcutLabel } from "./useAppShortcuts
 import { useCollapsibleRegion } from "./useCollapsibleRegion";
 import { useGlobalHotkeys } from "./useGlobalHotkeys";
 import { useNativeWindowControls } from "./useNativeWindowControls";
+import { useShellAppearance } from "./useShellAppearance";
 import { WorkspaceWorkbench } from "./WorkspaceWorkbench";
 import { runActiveTabAction } from "./workbenchCommands";
 
-const STATUS_LABEL = {
-	connected: "shell.connection.connected",
-	connecting: "shell.connection.connecting",
-	disconnected: "shell.connection.disconnected",
-} satisfies Record<ConnectionStatus, MessageKey>;
-
-const STATUS_DOT: Record<ConnectionStatus, string> = {
-	connected: "text-feedback-success",
-	connecting: "text-feedback-warning",
-	disconnected: "text-feedback-error",
-};
-
 export function Shell() {
+	const mobile = useMobileShell();
 	return (
 		<LocalKeymapProvider value={useLocalKeymap()}>
-			<ShellLayout />
+			{mobile ? <MobileShell /> : <ShellLayout />}
 		</LocalKeymapProvider>
 	);
 }
@@ -169,72 +139,8 @@ function ShellLayout() {
 	const newWorkspaceShortcut = useKeybindingLabel("workspace.new", { browser: !nativeShortcuts });
 	const shortcutEntries = useShortcutSearchEntries(nativeShortcuts);
 
-	const [themeHint] = useState(readThemeHint);
+	useShellAppearance();
 	const [settingsShortcut] = useState(readSettingsShortcutLabel);
-	const welcomeGeneration = useAppStore((s) => s.welcomeGeneration);
-	const theme = useAppStore((s) => s.theme);
-	const themeMode = useAppStore((s) => s.themeMode);
-	const systemThemePair = useAppStore((s) => s.systemThemePair);
-	const userThemes = useAppStore((s) => s.userThemes);
-	const userThemesUnsupported = welcomeGeneration > 0 && !supportsUserThemes(protocolVersion);
-	useEffect(() => {
-		if (userThemes) installUserThemes(userThemes.files);
-		else if (userThemesUnsupported) clearUserThemes();
-		const preference =
-			welcomeGeneration === 0
-				? themeHint
-				: { theme, themeMode, ...(systemThemePair ? { systemThemePair } : {}) };
-		const apply = () => applyThemePreference(preference);
-		apply();
-		if (welcomeGeneration > 0) writeThemeHint(preference);
-		return preference.themeMode === "system" ? onSystemAppearanceChange(apply) : undefined;
-	}, [
-		themeHint,
-		welcomeGeneration,
-		theme,
-		themeMode,
-		systemThemePair,
-		userThemes,
-		userThemesUnsupported,
-	]);
-	const interfaceFont = useAppStore((s) => s.interfaceFont);
-	const codeFont = useAppStore((s) => s.codeFont);
-	const codeFontSize = useAppStore((s) => s.codeFontSize);
-	const terminalFontSize = useAppStore((s) => s.terminalFontSize);
-	const codeLigatures = useAppStore((s) => s.codeLigatures);
-	const fontWeightOffset = useAppStore((s) => s.fontWeightOffset);
-	const userFonts = useAppStore((s) => s.userFonts);
-	const fontsSupported = supportsFonts(protocolVersion);
-	useEffect(() => {
-		if (welcomeGeneration === 0) return;
-		if (!fontsSupported) {
-			installUserFonts([]);
-			applyFontPreference(DEFAULT_FONT_PREFERENCE);
-			writeFontsHint(DEFAULT_FONT_PREFERENCE, []);
-			return;
-		}
-		const preference = {
-			interfaceFont,
-			codeFont,
-			codeFontSize,
-			terminalFontSize,
-			codeLigatures,
-			fontWeightOffset,
-		};
-		if (userFonts) installUserFonts(userFonts.files, hostUrl);
-		applyFontPreference(preference);
-		if (userFonts) writeFontsHint(preference, userFonts.files);
-	}, [
-		welcomeGeneration,
-		fontsSupported,
-		interfaceFont,
-		codeFont,
-		codeFontSize,
-		terminalFontSize,
-		codeLigatures,
-		fontWeightOffset,
-		userFonts,
-	]);
 	useEffect(installRegionTracker, []);
 	useEffect(installFocusRecovery, []);
 	useEffect(installEscapeLeavesField, []);
@@ -326,15 +232,15 @@ function ShellLayout() {
 						data-testid="connection-status"
 						data-status={status}
 						role="status"
-						aria-label={t(STATUS_LABEL[status])}
+						aria-label={t(CONNECTION_STATUS_LABEL[status])}
 						className="inline-flex items-center gap-8 tr-text-ui text-text-muted"
 					>
 						<StatusDot
 							aria-hidden="true"
-							className={`size-8 shrink-0 fill-current ${STATUS_DOT[status]}`}
+							className={`size-8 shrink-0 fill-current ${CONNECTION_STATUS_DOT[status]}`}
 						/>
 						<span aria-hidden="true" className="hidden sm:inline">
-							{t(STATUS_LABEL[status])}
+							{t(CONNECTION_STATUS_LABEL[status])}
 						</span>
 					</span>
 					<IconButton
