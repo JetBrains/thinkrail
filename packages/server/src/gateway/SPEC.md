@@ -33,7 +33,7 @@ unix socket only ([[submodule-server-host]] § Gateway).
   `createPeopleState`, the link and signed-principal codec, the 0600 file helpers), `spawner`, `tls` (the
   certificate manager for `--public`), `access` (`hasHostAccess`, `ANONYMOUS`), `log`,
   `persistence` (`dataDir`), `@thinkrail/contracts` (the gateway wire, [[module-contracts]] § Gateway),
-  `@thinkrail/shared` (`CodedError`), Bun.
+  `@thinkrail/shared` (`CodedError`), `node:net` (`isIP`), Bun.
 - **Forbidden:** booting a host in its process (`createServer`, `agent`, any feature module), reading or
   writing a person's data directory, and sending a shared key anywhere but its provider.
 
@@ -183,6 +183,16 @@ on the gateway would drift.
 because it runs on the same machine; the token, not the loopback, is the credential, since any local user
 can reach TCP loopback ([[remote-access]] Decision 3).
 
+- **Container hosts** do not share the machine's loopback. When a host's spawner answers `hostAddress`
+  (the container backend: its network's host-side gateway from `network inspect`,
+  [[submodule-server-spawner]] § Container backend), the proxy also listens on that one address and the same
+  port, bound on the first such host's start and kept until the gateway stops, and that host's models push
+  names `http://<address>:<llmPort>`. *Decision:* never `0.0.0.0` or `::` (refused even if the spawner said
+  so): the bridge's address reaches only this machine and its containers, and each person's token still
+  decides every request, so a container reaching another person's token is the only way in, as on
+  loopback. The host's firewall must let the container network reach that port. A spawner whose address
+  cannot be found or bound pushes no shared providers to its hosts (logged); their own keys keep working.
+
 - The token comes from `x-api-key` or `Authorization: Bearer`; an unknown or revoked token, or one whose
   person is gone, is 401 and an unknown provider 404, before anything is sent upstream. Errors are shaped
   `{ type: "error", error: { type, message } }`, which both SDKs surface.
@@ -196,7 +206,8 @@ can reach TCP loopback ([[remote-access]] Decision 3).
 - **The person's host side:** after each start, and for every running host when providers or a person's
   access change, the gateway `PUT`s `/gateway/models` on the host's socket, signed as the host's own
   person, with `{ providers: [{ id, name, kind, baseUrl: <proxy>/llm/<id>, apiKey: <token>, models }] }`
-  (empty while revoked); the host writes them as `gateway-<id>` pi providers ([[submodule-server-agent]]
+  (empty while revoked, or while the proxy is not served where that host reaches it); the host writes them
+  as `gateway-<id>` pi providers ([[submodule-server-agent]]
   `gatewayModels`). The real key never enters a person's host, and the person's own subscriptions, keys,
   Central and custom endpoints keep working there beside the team's.
 
@@ -211,10 +222,3 @@ commands run directly (`runCommand`, never a shell). The sudoers alternative in
 group-traversable by a gateway group (setgid) and the socket group-writable, which neither the spawner nor
 `serve` does yet. Until then, a root gateway is the supported deployment; only the per-person hosts, never
 the gateway, run people's agents.
-
-## Open
-
-**Containers cannot reach the model proxy yet.** It listens on the gateway machine's `127.0.0.1`, which a
-person's host in a container (the engine's NAT network) does not share, so shared providers reach only
-OS-user hosts; a container host keeps its person's own subscriptions and keys. Binding the proxy where a
-container network reaches it, and pushing that origin to container hosts, is the open step.

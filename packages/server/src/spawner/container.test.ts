@@ -6,6 +6,7 @@ import {
 	containerNameFor,
 	createContainerSpawner,
 	parseContainerState,
+	parseNetworkGateway,
 	volumeNameFor,
 } from "./container";
 import {
@@ -41,6 +42,8 @@ interface WorldOptions {
 	hostOpensSocket?: SpawnerFileStat | null;
 	containers?: Record<string, string>;
 	volumes?: string[];
+	/** `network inspect`'s answer per network name. */
+	networks?: Record<string, string>;
 	options?: Partial<ContainerSpawnerOptions>;
 }
 
@@ -74,6 +77,10 @@ function world(options: WorldOptions = {}) {
 		if (verb === "volume" && sub === "inspect") {
 			const name = argv.at(-1) ?? "";
 			return volumes.has(name) ? ok(`${name}\n`) : noSuch("volume");
+		}
+		if (verb === "network" && sub === "inspect") {
+			const answer = options.networks?.[argv.at(-1) ?? ""];
+			return answer === undefined ? noSuch("network") : ok(answer);
 		}
 		if (verb === "volume" && sub === "create") {
 			volumes.add(argv.at(-1) ?? "");
@@ -449,6 +456,56 @@ describe("status and stop", () => {
 			expect(await codeOf(spawner.status(PERSON))).toBe("SPAWNER_UNSUPPORTED");
 			expect(await codeOf(spawner.stop(PERSON))).toBe("SPAWNER_UNSUPPORTED");
 		}
+	});
+});
+
+describe("the host side of the container network", () => {
+	test("is the engine's own network's gateway, asked once with an argv format", async () => {
+		const { spawner, calls } = world({ networks: { bridge: "172.17.0.1 \n" } });
+		expect(await spawner.hostAddress?.()).toBe("172.17.0.1");
+		expect(await spawner.hostAddress?.()).toBe("172.17.0.1");
+		const inspects = calls.filter((argv) => argv[1] === "network");
+		expect(inspects).toEqual([
+			[
+				"docker",
+				"network",
+				"inspect",
+				"--format",
+				"{{range .IPAM.Config}}{{.Gateway}} {{end}}",
+				"bridge",
+			],
+		]);
+	});
+
+	test("podman's network, or the one the admin names, in that engine's format", async () => {
+		const podman = world({ engine: "podman", networks: { podman: "10.88.0.1 " } });
+		expect(await podman.spawner.hostAddress?.()).toBe("10.88.0.1");
+		expect(podman.calls.find((argv) => argv[1] === "network")?.slice(3, 5)).toEqual([
+			"--format",
+			"{{range .Subnets}}{{.Gateway}} {{end}}",
+		]);
+		const named = world({
+			networks: { "tr-hosts": "fd00::1 10.10.0.1 " },
+			options: { network: "tr-hosts" },
+		});
+		expect(await named.spawner.hostAddress?.()).toBe("10.10.0.1");
+	});
+
+	test("never an unspecified, link-local or missing address; a failure is asked again", async () => {
+		expect(parseNetworkGateway("fd00::1")).toBe("fd00::1");
+		for (const answer of ["", "0.0.0.0 ::", "fe80::1", "not-an-ip"]) {
+			expect(codeOfSync(() => parseNetworkGateway(answer))).toBe("SPAWNER_COMMAND_FAILED");
+		}
+		const networks: Record<string, string> = {};
+		const { spawner } = world({ networks });
+		expect(await codeOf(spawner.hostAddress?.() ?? Promise.resolve())).toBe(
+			"SPAWNER_COMMAND_FAILED",
+		);
+		networks.bridge = "172.18.0.1";
+		expect(await spawner.hostAddress?.()).toBe("172.18.0.1");
+		expect(
+			await codeOf(world({ platform: "darwin" }).spawner.hostAddress?.() ?? Promise.resolve()),
+		).toBe("SPAWNER_UNSUPPORTED");
 	});
 });
 

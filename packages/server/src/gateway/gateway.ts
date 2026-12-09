@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { join, normalize } from "node:path";
 import {
 	ACCESS_REQUEST_HEADER,
@@ -17,6 +18,7 @@ import {
 	isAccessKey,
 	isGatewayNextPath,
 } from "@thinkrail/contracts";
+import { CodedError } from "@thinkrail/shared/codedError";
 import type { Server } from "bun";
 import { ANONYMOUS, type Principal } from "../access";
 import {
@@ -61,6 +63,8 @@ const log = logger("gateway");
 const PAGE = "gateway.html";
 const MAX_SIGN_IN_BODY_BYTES = 4096;
 const WHOAMI_PATH = `${ACCESS_ROUTE}whoami`;
+const LOOPBACK = "127.0.0.1";
+const UNSPECIFIED_ADDRESSES: ReadonlySet<string> = new Set(["0.0.0.0", "::", "0:0:0:0:0:0:0:0"]);
 
 export interface GatewayOptions {
 	readonly port: number;
@@ -206,7 +210,7 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 		dataDirFor: options.personDataDir ?? OS_USER_LAYOUT.personDataDir,
 		socketFor: options.personSocket ?? OS_USER_LAYOUT.personSocket,
 		env: passedHosts.length > 0 ? { [ALLOWED_HOSTS_ENV]: passedHosts.join(",") } : {},
-		modelOrigin: () => `http://127.0.0.1:${llmPort}`,
+		modelOrigin: (backend) => modelOriginFor(backend),
 	});
 	const relay = new SocketRelay();
 	const sessions = new HostSessions(people);
@@ -226,18 +230,33 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 	const guard = createRequestGuard({ bindHost: hostname, allowedHosts: passedHosts });
 	if (mintClaimToken(state)) log.info("this gateway has no admin yet; a claim link is ready");
 
-	const llm = Bun.serve({
-		port: llmPort,
-		hostname: "127.0.0.1",
-		idleTimeout: 0,
-		fetch(req) {
-			const url = new URL(req.url);
-			return url.pathname.startsWith(GATEWAY_LLM_ROUTE)
-				? modelProxy(req, url)
-				: new Response("not found", { status: 404 });
-		},
-	});
+	const serveModels = (hostname: string) =>
+		Bun.serve({
+			port: llmPort,
+			hostname,
+			idleTimeout: 0,
+			fetch(req) {
+				const url = new URL(req.url);
+				return url.pathname.startsWith(GATEWAY_LLM_ROUTE)
+					? modelProxy(req, url)
+					: new Response("not found", { status: 404 });
+			},
+		});
+	const llm = serveModels(LOOPBACK);
 	llmPort = llm.port ?? llmPort;
+	const hostSideListeners = new Map<string, ReturnType<typeof serveModels>>();
+	const modelOriginFor = async (backend: HostSpawner): Promise<string> => {
+		if (!backend.hostAddress) return `http://${LOOPBACK}:${llmPort}`;
+		const address = await backend.hostAddress();
+		const family = isIP(address);
+		if (family === 0 || UNSPECIFIED_ADDRESSES.has(address)) {
+			throw new CodedError("SPAWNER_COMMAND_FAILED", "not an address the model proxy may bind");
+		}
+		if (address !== LOOPBACK && !hostSideListeners.has(address)) {
+			hostSideListeners.set(address, serveModels(address));
+		}
+		return `http://${family === 6 ? `[${address}]` : address}:${llmPort}`;
+	};
 	const ports = new HostPorts(dir, options.hostPorts, [
 		port,
 		llmPort,
@@ -455,6 +474,7 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 			for (const listener of personListeners.values()) listener.stop(true);
 			listeners.stop(true);
 			llm.stop(true);
+			for (const listener of hostSideListeners.values()) listener.stop(true);
 			store.flush();
 		},
 	};
