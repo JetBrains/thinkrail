@@ -231,8 +231,8 @@ server half composes, because a UI-only extension has none and the agent backend
 - Host runtime (`extensions.json`, install root, loader, status file, web-half URLs):
   [[submodule-server-extensions-installed]]; web runtime (shared modules, loader, tool registry):
   [[submodule-web-extensions]].
-- Settings → Extensions rows, the install dialog and Browse: [[submodule-web-panels]]; the catalog read
-  behind Browse: [[submodule-server-extension-catalog]].
+- Settings → Extensions rows, the install dialog and the Discover tab: [[submodule-web-panels]]; the
+  catalog read behind Discover: [[submodule-server-extension-catalog]].
 - The agent's `making-thinkrail-extensions` skill: [[submodule-server-extensions-installed]] § Decisions,
   "The agent's path in".
 
@@ -242,7 +242,7 @@ server half composes, because a UI-only extension has none and the agent backend
   and no isolation: the server half can already run anything on the machine, so a second gate adds a
   prompt, not protection. Scope is **global only** — a repository cannot bring an extension into a
   teammate's app.
-- **One install flow, one list.** The existing install dialog (Settings → Extensions → Add extension) and
+- **One install flow, one list.** The existing install dialog (Settings → Extensions → Discover → Install from a link…) and
   the one Installed list hold extensions and plain pi packages side by side; the fetched `package.json` decides the kind. A `thinkrail` manifest
   wins over a `pi` manifest in the same package: it is declared in ThinkRail's file, never in pi's
   settings, so its pi resources reach sessions only through its server half — one registration per tool.

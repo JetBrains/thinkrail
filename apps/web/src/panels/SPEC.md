@@ -1760,8 +1760,9 @@ a project picker, the prompt hero, and the reused
   organised by origin — built-in, ThinkRail extension, pi package, loose file — which made the user learn
   that taxonomy before finding anything). Its header is the title, one sentence — what extensions are and
   that changes reach open chats when their current turn ends; there is no dynamic notice about which chats
-  are pending — and the one **Add extension** button (`packages-install`, the header's action row, catalog
-  `install-package`), which opens the install dialog (below). Under it an underlined **Installed / Discover**
+  are pending — and the one **Add extension** button (`extensions-add`, the header's action row), which
+  selects the **Discover** tab (below); against a host without Discover it opens the install dialog itself
+  and carries catalog `install-package`. Under it an underlined **Installed / Discover**
   tab row (`SettingsTabs`, `extensions-tabs`; Installed carries a count) splits the two jobs; the page keeps
   a section-local view, `{ tab } | { detail: key } | { advanced: true }`, so a details view or Advanced is a
   `SettingsPage` sub-view with a ‹ Extensions back row ([[submodule-web-settingskit]], *Blocks*) and Esc on
@@ -1880,7 +1881,8 @@ a project picker, the prompt hero, and the reused
   built-ins are not on this page: the MCP servers page's **Engine features** lists them; Skills from other
   agents is the **Skills** section's (below).
 
-  **Discover tab** hosts the **Browse** group (below) unchanged.
+  **Discover tab** — community listings and **Install from a link…** — is described under **Discover**
+  below.
 
   **Requests.** Every `packages.*` request and the row state live in the **`usePiPackages`** hook
   (`usePiPackages.ts`), every `extensions.*` and switch/setting request of installed extensions in
@@ -1912,74 +1914,92 @@ a project picker, the prompt hero, and the reused
   `SettingsDisclosure` pattern): `installed-extension-<name>` (each installed extension, injected by
   `SettingsDialog` as `installedExtensionSearchEntries` from the store's catalog) and
   `extension-setting-<name>-<key>` (each setting it declares) open that details view first and land on it,
-  `rich-previews` opens Ask user question's details, `extension-browse` selects Discover, `extension-files`
+  `rich-previews` opens Ask user question's details, `extension-browse` and `install-package` select Discover (the latter landing on its footer), `extension-files`
   opens Advanced, and the list's own entries select Installed. A jump that arrives before its item has
   loaded applies when the item appears.
 
+  **Discover** (`ExtensionBrowse.tsx`, props-driven; `useExtensionBrowse.ts` owns the request; catalog
+  `extension-browse`) is the **Discover** tab, shown from `EXTENSION_BROWSE_PROTOCOL_VERSION` (v132); without
+  it the page has no tab row (user, 2026-12-08, direction A: Discover is where things are added, so the
+  header's **Add extension** selects it rather than opening a dialog). The host fetches the catalog
+  (`extensions.browse`, [[submodule-server-extension-catalog]]); the browser never contacts thinkrail.ai. The
+  hook reads on mount and again, from the host's cache, whenever the store catalog changes (so the
+  **Installed** marks follow installs and removals); **Retry** forces a refetch; the latest read wins. Its own
+  30 s request bound only catches a host that stopped answering: the host's fetch has a shorter timeout of
+  its own. From the top:
+  - **One safety note** (`extension-browse-trust`, an info notice, not a walk row): community extensions
+    aren't reviewed and each runs code on your computer — said once here instead of in every listing.
+  - A **search** row (`extension-browse-search`; Enter enters the field, ↓ leaves it for the listings, Esc
+    clears a query and then returns to the row) narrows by title, name, description and author ("No
+    extensions match …"), over one `SettingsList` (`extension-browse`) of listing rows in **one column**
+    (user, 2026-12-09: a two-column grid was rejected because ↑/↓ must keep walking rows as everywhere in
+    Settings).
+  - A **listing** shows, as plain text: a neutral icon tile (the community puzzle; colour stays for
+    problems), title, "by <author> · v<version>", description, and an "Adds agent tools · chat cards" line
+    from `halves` in the Installed list's words (a listing reports halves, not tool counts). Its buttons, in
+    the row's → walk, are npm ↗, Source ↗ (the repository) and **Install**, which opens the install dialog's
+    confirm step with the listing's `npm:<name>`; an installed listing shows an **✓ Installed** mark instead,
+    and an incompatible one (`extensionApiFit`) its tag and reason in place of the Adds line, with Install
+    **disabled**. A listing has no primary. Rejected: a content-wide primary that also opened the dialog (a
+    second tab stop and click target for the same action as Install), and Install as the primary (the walk
+    keeps a primary out of → / ←, so the button would be unreachable by arrows). No preview image: an
+    author-chosen image URL would expose every user's IP to its host, so Discover never reads a listing's
+    `image` and no catalog entry makes the app request another origin (pinned by
+    `e2e/extension-browse.spec.ts`).
+  - An empty catalog is a row linking to the authoring guide; an unreachable, offline or invalid catalog —
+    or a host that does not answer — is a notice row saying it cannot reach the catalog, that installed
+    extensions keep working, with Retry as its button, while the rest of the page is unaffected.
+  - A **footer** row (`extension-browse-footer`, catalog `install-package`), present in every state above
+    (a folder or a git URL installs offline too): "Have a link, an npm name or a folder?" **Install from a
+    link…** (`packages-install`, opens the install dialog at its source step), and visible links to **All
+    ThinkRail extensions** (`https://thinkrail.ai/extensions/`), the **pi package gallery**
+    (`https://pi.dev/packages`) — user, 2026-12-09: both websites must stay reachable — and **Build your
+    own** (the authoring guide).
+
   **Install dialog.** The **`InstallPackageDialog`** (`InstallPackageDialog.tsx`; its `InstallPackageBody` is
   props-driven so each step renders without a portal, `installStepHeader` supplies the Radix title per
-  step) is source (an info icon beside the label opens a tooltip listing what can be pasted — gallery
-  or npm link, `pi install` line, npm name, git URL, local folder — in place of a permanent hint; there
-  is no trust warning in the dialog, the list's untrusted notice and pi's own trust prompt cover it) → scope
-  (a cheap kit `SettingsChoice`, `install-package-scope-user` / `-project`: **Global** / **This repository
-  only**; there is no per-workspace choice, a
-  package is on wherever its declaration loads) → one confirm → **Installing…** (indeterminate, no
-  progress log, no Cancel — pi has none) → **Installed** (name · version · description, chips for every
-  tool / command / skill / prompt it added, and one line: "Installed globally — new chats have it now;
-  open chats pick it up when idle"; no switch here — the row in the list is the only state control) or
-  **Failed** (`installFailureText`: for `PACKAGE_NOT_FOUND`, `PACKAGE_REGISTRY_UNREACHABLE` and
-  `PACKAGE_INSTALL_FAILED` one plain sentence — npm found no such package or dependency / the registry
-  could not be reached / the install stopped with an error — with the host's raw text, npm's own output
-  included, behind a closed **Details** toggle; for any other code the host's message as it is;
-  "Nothing was added to your settings" only for the codes the host raises before it writes
-  (`installFailureOutcome`), "It may have been added anyway — check the list" for any other error, Back /
-  Retry; a `RequestTimeoutError` instead says to check the list, since the install may still complete). A package that installs but contributes nothing loadable
-  is a success with an empty chip list — it has a row, so it can be removed. The field is forgiving: `parsePiPackageInput`
-  ([[module-contracts]]) turns a pi.dev or npmjs.com package link, a pasted `pi install …` line and a
-  bare `@scope/name[@version]` into the `npm:` source pi accepts for the echo and the display name; a
-  pasted `-l` selects the repository scope when it is available. The request carries the raw text and
-  the host applies the same function (plus its folder-first rule for a bare name), so what the echo
-  says is what installs.
-  `describeSource` is a light client-side echo only — the host validates; **This repository only** is
-  offered only with an active workspace whose project is pi-trusted,
-  with the reason shown otherwise, and the hints show the real settings paths from the catalog. Disabling
-  never unregisters a tool renderer ([[submodule-web-extensions]]), so past transcripts still render.
+  step) speaks in the page's words. Its **source** step, "Install from a link" (an info icon beside the
+  label opens a tooltip listing what can be pasted — gallery or npm link, `pi install` line, npm name, git
+  URL, local folder — in place of a permanent hint; there is no trust warning in this step, the list's
+  untrusted notice and pi's own trust prompt cover it), keeps the **pi package gallery** link in its footer
+  (plus the ThinkRail extensions website only against a host without Discover, `showcaseLink`, where the
+  footer above does not exist), then asks **Where should it work?** (a cheap kit `SettingsChoice`,
+  `install-package-scope-user` / `-project`: **All my projects** / **Only <project>** — the active repo
+  workspace's project name, "Only this project" without one; there is no per-workspace choice, a package is
+  on wherever its declaration loads) → **Installing…** (indeterminate, no progress log, no Cancel — pi has
+  none) → **Done**, titled "<name> is ready" with "New chats have it now. Open chats get it after their
+  current reply." (the kind line, chips for every tool / command / skill / prompt it added, and for a
+  package one line: "Works in all your projects." / "Works only in <project>."; no switch here — the row
+  in the list is the only state control) or **Failed** (`installFailureText`: for `PACKAGE_NOT_FOUND`,
+  `PACKAGE_REGISTRY_UNREACHABLE` and `PACKAGE_INSTALL_FAILED` one plain sentence — npm found no such package
+  or dependency / the registry could not be reached / the install stopped with an error — with the host's
+  raw text, npm's own output included, behind a closed **Details** toggle; for any other code the host's
+  message as it is; "Nothing was added to your settings" only for the codes the host raises before it
+  writes (`installFailureOutcome`), "It may have been added anyway — check the list" for any other error,
+  Back / Retry; a `RequestTimeoutError` instead says to check the list, since the install may still
+  complete). A package that installs but contributes nothing loadable is a success with an empty chip
+  list — it has a row, so it can be removed. The field is forgiving: `parsePiPackageInput`
+  ([[module-contracts]]) turns a pi.dev or npmjs.com package link, a pasted `pi install …` line and a bare
+  `@scope/name[@version]` into the `npm:` source pi accepts for the echo and the display name; a pasted
+  `-l` selects the project scope when it is available. The request carries the raw text and the host
+  applies the same function (plus its folder-first rule for a bare name), so what the echo says is what
+  installs. `describeSource` is a light client-side echo only — the host validates; **Only <project>** is
+  offered only with an active workspace whose project is pi-trusted, with the reason shown otherwise, and
+  the hints show the real settings paths from the catalog. Disabling never unregisters a tool renderer
+  ([[submodule-web-extensions]]), so past transcripts still render. Installing leaves the page on the tab
+  it was opened from: Discover's listing turns **Installed**, and the new row is on the Installed tab.
 
   **The install dialog installs extensions too.** Its result step reads `PackageInstallResult`: the kind line
   (`install-package-kind`) says whether a ThinkRail extension or a pi package landed — decided by
-  `installed`, the attached `extension` entry feeding only the chips — and an extension shows its title ·
-  version, tool chips, **Chat cards** and its declared settings, with "open chats pick it up when their
-  current turn ends". An extension is always global: when **This repository only** was chosen and the host
-  answers `EXTENSION_SCOPE_UNSUPPORTED`, the dialog moves to a `scopeUnsupported` step explaining that and
-  offering **Install globally** (one click, re-submitted at user scope) or Back. A `preset` (`InstallPreset`:
-  source, title, version, author, description) opens the dialog at a **confirm** step — the source, the
-  catalog metadata, the trust statement and Install, with no scope choice — read on mount, so the page
-  remounts the dialog (`key`) per opening.
-
-  **Browse** (`ExtensionBrowse.tsx`, props-driven; `useExtensionBrowse.ts` owns the request; catalog
-  `extension-browse`) is the **Discover** tab's one group, shown from `EXTENSION_BROWSE_PROTOCOL_VERSION` (v132);
-  without it the page has no tab row. The
-  host fetches the catalog (`extensions.browse`, [[submodule-server-extension-catalog]]); the browser never
-  contacts thinkrail.ai. The hook reads on mount and again, from the host's cache, whenever the store catalog
-  changes (so the **Installed** marks follow installs and removals); **Retry** forces a refetch; the latest read
-  wins. Its own 30 s request bound only catches a host that stopped answering: the host's fetch has a shorter
-  timeout of its own. The group's description states plainly that listings are automatic and unreviewed and that an extension
-  runs code on this machine and in the app. A search field row (Enter enters the field, ↓ leaves it for the
-  listings, Esc clears a query and then returns to the row) narrows by title, name,
-  description and author ("No extensions match …") over one `SettingsList` (`extension-browse`) of listing
-  rows — no preview image: an author-chosen image URL would expose every user's IP to its host, so Browse
-  never reads a listing's `image` and no catalog entry makes the app request another origin (pinned by
-  `e2e/extension-browse.spec.ts`). A row shows, as plain text: title, version, **Agent tools** /
-  **Chat cards** from `halves`, package name · author, description, and an **Installed** mark or an
-  incompatible mark (`extensionApiFit`) with its reason. It has no primary; its buttons, in the row's →
-  walk, are the npm and repository links and **Install**, which opens the install dialog's confirm step
-  with the listing's `npm:<name>` (absent when the listing cannot be installed). Rejected: a content-wide
-  primary that also opened the dialog (a second tab stop and click target for the same action as
-  Install), and Install as the primary (the walk keeps a primary out of → / ←, so the button would be
-  unreachable by arrows). An empty catalog is a row linking to the
-  authoring guide (`https://thinkrail.ai/docs/build-an-extension/`); an unreachable, offline or invalid
-  catalog — or a host that does not answer — is a notice row saying it cannot reach the catalog, that
-  installed extensions keep working, with Retry as its button, while the rest of the page is unaffected.
+  `installed`, the attached `extension` entry feeding only the chips — and an extension shows its tool
+  chips, **Chat cards** and its declared settings. An extension is always global: when **Only <project>**
+  was chosen and the host answers `EXTENSION_SCOPE_UNSUPPORTED`, the dialog moves to a `scopeUnsupported`
+  step explaining that and offering **Install for all my projects** (one click, re-submitted at user scope)
+  or Back. A `preset` (`InstallPreset`: source, title, version, author, description, halves) opens the
+  dialog at a **confirm** step — "Install <title>?" with "by <author> · v<version>", the description, what
+  it adds in the same "Adds …" words as its listing, the source and the trust statement as a warning, then
+  Install, with no scope choice (a listing is a ThinkRail extension, always global) — read on mount, so the
+  page remounts the dialog (`key`) per opening.
   **`SkillsSettings`** (the **Skills** section in Agent, right after Extensions; nav `settings-nav-skills`,
   listed only at `protocolVersion >= OTHER_AGENT_SKILLS_PROTOCOL_VERSION`) holds the app-wide skill defaults:
   today the one **Skills from other agents** row (`other-agent-skills-toggle`, catalog `other-agent-skills`)

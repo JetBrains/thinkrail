@@ -2,7 +2,7 @@
 id: submodule-server-extension-catalog
 type: submodule-design
 status: active
-title: extension-catalog — the community catalog for in-app Browse
+title: extension-catalog — the community catalog for the in-app Discover tab
 parent: module-server
 depends-on: [module-contracts]
 references: [module-thinkrail-extensions, module-website]
@@ -11,7 +11,7 @@ references: [module-thinkrail-extensions, module-website]
 ## Responsibility
 
 Read the community extension catalog the website publishes (`catalog.json`, [[module-thinkrail-extensions]]
-§ Installed extensions → Catalog) for Settings → Extensions → Browse, validate it and hand it to the host's
+§ Installed extensions → Catalog) for Settings → Extensions → Discover, validate it and hand it to the host's
 `extensions.browse` with each listing marked when an installed extension already carries its name. The
 browser never talks to thinkrail.ai: the host fetches, so the app's origin, CSP and offline rules stay the
 host's.
@@ -37,11 +37,11 @@ host's.
   https URL, `publishedAt` a date, and, when present, non-empty `title`/`author` and an https
   `repository`. One bad listing rejects the file (`EXTENSION_CATALOG_INVALID`): it is our own build's
   output, so a bad shape means a broken publish, not a bad author. **Catalog images are dropped:** an
-  author-chosen image URL would make every Browse visitor's app fetch from a host the author picks,
+  author-chosen image URL would make every Discover visitor's app fetch from a host the author picks,
   exposing their IP, so a listing's `image` — whatever its value — is accepted and never passed on, and
   `ExtensionListing` has no image field. **Unknown fields are dropped, not
   rejected**, unlike the website's own build check: a field the site adds within `schema: 1` must not blank
-  Browse for every older app. `api` is not interpreted here; the web client applies the extension API rule
+  Discover for every older app. `api` is not interpreted here; the web client applies the extension API rule
   to it ([[submodule-web-extensions]]).
 - **Coded failures the UI tells apart:** `EXTENSION_CATALOG_OFFLINE` (`PI_OFFLINE` set — the same switch pi
   and the package installer honour), `EXTENSION_CATALOG_UNREACHABLE` (network error, the 8-second timeout,
@@ -49,7 +49,7 @@ host's.
   `EXTENSION_CATALOG_INVALID` (not JSON, over 5 MB, or the wrong shape). Messages are short and fixed; the
   response body is never logged or echoed.
 - **Cache:** one validated copy for five minutes; `force` refetches. Concurrent reads share one request; a
-  failure is never cached and drops the copy it was refreshing, so the next read asks again and Browse never
+  failure is never cached and drops the copy it was refreshing, so the next read asks again and Discover never
   shows a list the host just failed to confirm. The `installed` flag is computed per call from the
   names the host passes, so it is fresh even from a cached file.
 - **A `file:` override is read even under `PI_OFFLINE`**, because it is not a network request; that is how

@@ -9,7 +9,8 @@ This guide walks through a real extension, **Palette**: the npm package
 `@thinkrail/example-extension-palette`. Its source is in
 [`extension-examples/palette`](https://github.com/JetBrains/thinkrail/tree/main/extension-examples/palette)
 in the ThinkRail repository. It is published to npm and installable like any other extension: paste
-`npm:@thinkrail/example-extension-palette` into **Settings → Extensions → Add extension**.
+`npm:@thinkrail/example-extension-palette` into **Settings → Extensions → Add extension → Install from a
+link…**.
 
 Palette gives the agent one tool, `color_palette`, which builds five colours from a base hex colour and
 a colour harmony. In chat, each call is shown as a card of swatches with copy buttons. One setting,
@@ -513,11 +514,12 @@ The other options (`--entry`, `--css`, `--cwd`, `--no-minify`) are in the
 Install the folder you are working in before publishing anything:
 
 1. Run the build.
-2. In ThinkRail, open **Settings → Extensions → Add extension**, paste the absolute path of the
-   folder, for example `/Users/jane/code/palette`, keep **Global** selected and click
+2. In ThinkRail, open **Settings → Extensions**, choose **Add extension**, then **Install from a
+   link…** at the bottom of the Discover tab. Paste the absolute path of the folder, for example
+   `/Users/jane/code/palette`, keep **All my projects** under **Where should it work?** and click
    **Install palette**. An extension is always installed for you and is on in every project: if
-   **This repository only** is selected, the dialog says the extension installs for you only and
-   offers **Install globally**.
+   **Only** the current project is selected, the dialog says the extension installs for you only and
+   offers **Install for all my projects**.
 3. The extension appears in the **Installed** tab with its switch; open it to find its **Rate contrast**
    setting. Ask
    the agent for a triadic palette from `#3b82f6`.
@@ -569,7 +571,7 @@ own machine npm refuses it. Before publishing, check that:
 - the files the manifest names are in the package (`npm pack --dry-run` lists them);
 - pi and typebox are peer dependencies, not dependencies.
 
-Anyone can then install it by pasting `npm:` and the package name into **Add extension**, as
+Anyone can then install it by pasting `npm:` and the package name into **Install from a link…**, as
 `npm:@thinkrail/example-extension-palette` for the sample, or from the **Discover** tab once it is listed.
 
 ## Getting listed
@@ -584,12 +586,13 @@ extension installed from a git URL or a folder works the same once installed, bu
 listed.
 
 Users find a listed extension in two places. On the extensions page, each card's Copy button gives the
-`npm:<name>` source to paste into **Add extension**. In the app, **Settings → Extensions → Discover**
-lists the same catalog with a search, marks the extensions already installed, and has an **Install**
-button that opens the install dialog at a confirmation step for that package. A listing built for a newer extension API than
-the user's ThinkRail is marked **Needs a newer ThinkRail** and has no Install button until they update
-ThinkRail; one built for an older major is marked **Built for an older ThinkRail** and has none either
-([Versions](#versions)).
+`npm:<name>` source to paste into **Install from a link…**. In the app, **Settings → Extensions →
+Discover** lists the same catalog with a search, one listing per line — its title, author and version,
+description and what it adds ("Adds agent tools · chat cards") — marks the extensions already installed,
+and has an **Install** button that opens the install dialog at a confirmation step for that package. A
+listing built for a newer extension API than the user's ThinkRail is marked **Needs a newer ThinkRail**
+and its Install stays disabled until they update ThinkRail; one built for an older major is marked
+**Built for an older ThinkRail** and cannot be installed either ([Versions](#versions)).
 
 What a card on the extensions page shows, and where it comes from:
 
@@ -600,7 +603,7 @@ What a card on the extensions page shows, and where it comes from:
 | Description | the package `description`, shortened to 400 characters |
 | Author | the name in the package `author`, else its first npm maintainer |
 | Agent tools, Chat cards | whether the manifest has `server`, `web` |
-| `npm:<name>` and Copy | the package name, to paste into Add extension |
+| `npm:<name>` and Copy | the package name, to paste into Install from a link… |
 | npm and repository links | the npm page, and the package `repository` as an `https:` URL |
 
 A card names which halves exist, not the tools: those are declared in code the site does not run.
