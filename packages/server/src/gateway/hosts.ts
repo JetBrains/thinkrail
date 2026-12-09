@@ -34,14 +34,16 @@ export interface PersonHostsOptions {
 	readonly socketFor: (osUser: string) => string;
 	/** Passed to every person's host (the gateway's public host names, so its request guard admits them). */
 	readonly env: Readonly<Record<string, string>>;
-	/** The origin of the gateway's loopback model proxy, known once it listens. */
-	readonly modelOrigin: () => string;
+	/** Where hosts of this spawner reach the model proxy: loopback, or a container network's host side it binds on first need. */
+	readonly modelOrigin: (spawner: HostSpawner) => Promise<string>;
 }
 
 /** A person's host as the gateway reaches it: its socket and the key that signs who a request is from. */
 export interface ReachedHost {
 	readonly socketPath: string;
 	readonly link: GatewayLink;
+	/** The model proxy's origin as this host reaches it; null when it could not be served there. */
+	readonly modelOrigin: string | null;
 }
 
 const hostErrorOf = (error: unknown): GatewayHostError => {
@@ -70,7 +72,8 @@ export class PersonHosts {
 		const { link, path } = this.#link(personId);
 		const osUser = osUserForPerson(personId);
 		try {
-			const { socketPath } = await this.#options.spawner.ensure({
+			const { spawner } = this.#options;
+			const { socketPath } = await spawner.ensure({
 				personId,
 				osUser,
 				socketPath: this.#options.socketFor(osUser),
@@ -78,7 +81,11 @@ export class PersonHosts {
 				gatewaySecretFile: path,
 				env: { ...this.#options.env },
 			});
-			const reached = { socketPath, link };
+			const modelOrigin = await this.#options.modelOrigin(spawner).catch((error: unknown) => {
+				log.warn("the model proxy could not be served where this host reaches it", error);
+				return null;
+			});
+			const reached = { socketPath, link, modelOrigin };
 			this.#ready.set(personId, reached);
 			this.#errors.delete(personId);
 			await this.pushModels(personId);
@@ -143,19 +150,21 @@ export class PersonHosts {
 	async pushModels(personId: string): Promise<void> {
 		const reached = this.#ready.get(personId);
 		if (!reached) return;
-		const { store, modelOrigin } = this.#options;
+		const { store } = this.#options;
+		const { modelOrigin } = reached;
 		const token = store.tokenFor(personId);
 		const push: GatewayModelsPush = {
-			providers: token
-				? store.providers().map((provider) => ({
-						id: provider.id,
-						name: provider.name,
-						kind: provider.kind,
-						baseUrl: `${modelOrigin()}${GATEWAY_LLM_ROUTE}${provider.id}`,
-						apiKey: token,
-						models: provider.models,
-					}))
-				: [],
+			providers:
+				token && modelOrigin
+					? store.providers().map((provider) => ({
+							id: provider.id,
+							name: provider.name,
+							kind: provider.kind,
+							baseUrl: `${modelOrigin}${GATEWAY_LLM_ROUTE}${provider.id}`,
+							apiKey: token,
+							models: provider.models,
+						}))
+					: [],
 		};
 		const head = { method: "PUT", path: GATEWAY_MODELS_ROUTE };
 		try {

@@ -106,7 +106,8 @@ others join by invite and an approved code through the same flows — and starts
 through the OS-user spawner ([[submodule-server-spawner]]) as `serve --socket … --gateway-secret-file …`;
 its Spawner setting (`spawner.json`) can run each person's host in their own Docker/Podman container
 instead (a host image at the gateway's release, a volume per person, the socket the only way in), whose
-hosts do not reach the shared providers yet ([[submodule-server-gateway]] § Open).
+hosts reach the model proxy on the container network's host-side address, never `0.0.0.0`
+([[submodule-server-gateway]] § Model proxy).
 Each person's host gets its own origin: a port of the gateway's from `--host-ports` (8443–8942), kept
 for good, on the same certificate; the gateway's own port keeps claim, join, sessions, the admin API and
 page. Signing in there hands the person to their host origin with a one-time token (60 s, single-use,
