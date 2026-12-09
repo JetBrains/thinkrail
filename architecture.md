@@ -119,9 +119,9 @@ dependency. This keeps test process drivers outside both launchers and the serve
    bottom region. The frame's topology, singleton-tool placement, visibility, folds, geometry, and alignment
    remain unchanged when that window switches workspace; workspace-scoped resources and attention project
    into it from separate local views. Terminals may occupy center or auxiliary groups, with new workspaces
-   defaulting one terminal to bottom. Another window never rearranges this one. A future mobile shell may
-   project the same panels differently; desktop docking does not define that projection. Detail:
-   [[submodule-web-shell-layout]].
+   defaulting one terminal to bottom. Another window never rearranges this one. The mobile shell
+   ([[submodule-web-shell-mobile]]) projects the same panels, store and transport as stacked screens;
+   desktop docking does not define that projection. Detail: [[submodule-web-shell-layout]].
 6. **Workspaces are git worktrees.** project (git repo) → workspace (`git worktree` on its own
    branch/cwd, under `~/.thinkrail/worktrees` or the folder the global worktree-directory setting names for
    new ones, as `<root>/<project>/<branch>`; existing worktrees never move, and a root inside a managed
