@@ -1,0 +1,101 @@
+---
+id: submodule-cli-attach
+type: submodule-design
+status: draft
+title: attach — a terminal client for a host's chats
+parent: module-cli
+depends-on: [module-contracts, module-channel, submodule-channel-link]
+references: [remote-access, submodule-server-host, submodule-server-people, module-ext-ask-user-question]
+tags: [remote]
+---
+
+## Responsibility
+
+`thinkrail attach` drives a host's chats from a terminal ([[remote-access]]: one more client of the
+same host, over the same wire as the browser). It lists projects → workspaces → chats with their state,
+attaches to a chat — its transcript, a composer that prompts or steers, the `ask_user_question` card —
+and detaches on Ctrl+C while the chat keeps running on the host. It renders what the host reports and
+keeps no domain state of its own.
+
+## Boundary
+
+- **Public surface (`index.ts`):** `runAttach(argv, io?)`, `AttachIo`, `attachDir()`.
+- **Files:** `args.ts` (pure `parseAttachArgs`, `ATTACH_USAGE`), `store.ts` (device key and paired
+  hosts), `pair.ts` (pairing through a link, its names and refusals), `wire.ts` (the wire client),
+  `connect.ts` (the two connections), `model.ts` (pure state and reducers), `render.ts` (pure lines and
+  list items), `controller.ts` (the client without a terminal), `tui.ts` (the `@earendil-works/pi-tui`
+  binding), `run.ts` (the subcommand).
+- **Allowed deps:** `@thinkrail/contracts` (wire types, method and channel names, access constants),
+  `@thinkrail/channel` (stream framing) and `@thinkrail/channel/link` (`pairDevice`, `openHostLink`),
+  `@thinkrail/server`'s `dataDir` and `storedOwnerToken`, `@thinkrail/shared/version`,
+  `@earendil-works/pi-tui`, Bun and `node:` globals.
+- **Forbidden:** server internals; `@earendil-works/pi-coding-agent`; the ask-user-question packages (the
+  card reads the call's arguments and builds the answer shape from the wire, defensively); recomputing
+  what the host reports.
+
+## Connections
+
+- **Local** (no `<host>`): the data dir's owner token (`storedOwnerToken`) on `/ws?owner=`, at `--url`,
+  else the running `thinkrail serve` (`serve.json`; an https one by the name its certificate holds), else
+  `http://127.0.0.1:24242`. A `whoami` with the token as a bearer first proves the host is reachable and
+  takes this data dir's token, so a wrong port fails with a sentence, not a retry loop.
+- **Paired** (`<host>`: a name, host id, origin or host name from `hosts.json`): `openHostLink` with the
+  pins from pairing and the CLI's release, then one `wire` stream per connection, its head the `/ws`
+  path and query. The link reconnects the channel; a stopped link (refused or revoked, other keys, other
+  release) closes the wire for good, which ends the client with what to do and exit code 1.
+- **The wire client** speaks the web transport's protocol (`?client=` / `?protocol=`, id-correlated
+  requests, batched `{ ack }` for every reply, `{ resume }` then the replay of every unanswered request on
+  each welcome), so a request in flight across a reconnect is answered once. It reconnects with doubling
+  waits (0.5 s to 10 s) until a connection ends `final`.
+
+## Device and pairing
+
+- `<dataDir>/attach/device.json` (0600 in a 0700 directory, written atomically) holds the device's
+  Ed25519 key (PKCS#8) and the X25519 secret its channel key is rebuilt from (`channelKeysFrom`), made on
+  first use. `hosts.json` (0600) holds each paired host's origin, id, name, fingerprint, pins and a local
+  name (the host name's slug, numbered on a clash; re-pairing a host replaces its entry).
+- `--pair <link>` takes a claim or invite link and pairs through `pairDevice`. Every claim and invite link
+  carries the host key's fingerprint in its fragment (`fp`, base64url SHA-256 of the raw key,
+  [[module-contracts]] § Access), and `pairDevice` checks it against the `hostPublicKey` of the very
+  `whoami` the pins come from before the claim or join is posted: a link without `fp` is refused as no
+  pairing link, and a mismatch sends nothing. The display fingerprint is printed once paired.
+- Names: `--name` (default `CLI on <hostname>`), and the person's name from `--person`, else the invite's
+  `name`, else the OS user name — none for an invite that adds a device to an existing person
+  (`device=1`). A join that waits for approval prints the six-digit code. Without a terminal, pairing
+  ends after saving the host.
+
+## Screens and state
+
+`model.ts` is pure and owns every derivation; `render.ts` turns state into lines and list items; both are
+unit-tested without a terminal.
+
+- **Lists.** Projects (the welcome's open ones, `compareProjectRank`), a project's workspaces
+  (`workspace.list`), a workspace's chats (`session.list`, newest first, plus *New chat*). Each row shows
+  its most urgent chat state from `session.stateList` and `session.state` pushes: *needs input* (any
+  `needsInput`), *working* (`isSessionWorking`), *failed* (a failed completion), else *done* (with
+  *unread*). Titles fall back to the first prompt. A reply for a screen already left is dropped.
+- **Transcript.** `session.getMessages` hydrates the chat (and re-opens a disk-only one); until it
+  answers the chat's `pi.event`s are dropped and the composer is off. Then `message_end` appends each
+  transcript message and the streamed reply renders from each `message_update` snapshot, never from
+  deltas ([[module-contracts]] § `SessionEventPayload`). Shown: user prompts (control messages hidden),
+  assistant text, one dim line per tool call, failed tool results, displayed custom messages, a
+  compaction marker. Host text passes through `replaceControlCharacters`, so no escape sequence it holds
+  reaches the terminal.
+- **Composer.** Enter sends `session.steer` while the chat works, else `session.prompt`.
+- **Question card.** When the chat's `needsInput` is a `tool-response` whose call in the transcript is
+  `ask_user_question`, the card shows each question in turn: its options, *Other…* (type an answer; Esc
+  goes back to the options) and, for a multi-select question, ticks and *Done*. The last answer sends
+  `session.respondToTool` with `{ answers, cancelled: false }` in the tool's own shape (`option`,
+  `custom`, `multi`); a refusal reopens the card. The card closes when the host's state stops waiting.
+  Other interactive tools and extension dialogs show as *needs input* only.
+- **Keys.** Enter opens or sends, Esc goes back a level, Ctrl+C (or SIGTERM/SIGHUP) detaches: the wire
+  and the link close, the terminal is restored, and the host keeps running the chat.
+
+## Verification
+
+`attach.test.ts` runs a real `createServer` with a fake OpenAI-compatible model in `models.json` and
+drives the whole subcommand through a scripted terminal: the lists with their states, attaching, a
+prompt recorded in the session and its streamed reply, an `ask_user_question` answered by option and by
+Other (the model receives the answer), steering a working chat; a pairing link without `fp`, or whose
+`fp` is wrong, refused with the host still unclaimed; pairing through a claim link and attaching over the channel, then
+again by the saved name, until revoking the device ends both clients. `args`, `model`, `render`, `wire` and `pair` tests cover the pure parts.

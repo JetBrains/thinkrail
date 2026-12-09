@@ -4,7 +4,7 @@ type: architecture-design
 title: Remote access — hosts, people and clients across machines
 status: draft
 parent: architecture
-references: [submodule-server-access, submodule-server-people, submodule-server-agent, submodule-web-chat, module-contracts, submodule-server-host, submodule-web-access, submodule-server-tailscale, submodule-server-spawner, submodule-server-tls, module-cli, module-channel, submodule-channel-link, submodule-server-relay, submodule-server-push, submodule-web-shell-mobile, submodule-web-notifications, module-desktop, submodule-desktop-hosts, submodule-web-host-shell, submodule-web-host-surface, submodule-server-gateway, submodule-web-gateway]
+references: [submodule-server-access, submodule-server-people, submodule-server-agent, submodule-web-chat, module-contracts, submodule-server-host, submodule-web-access, submodule-server-tailscale, submodule-server-spawner, submodule-server-tls, module-cli, module-channel, submodule-channel-link, submodule-server-relay, submodule-server-push, submodule-web-shell-mobile, submodule-web-notifications, module-desktop, submodule-desktop-hosts, submodule-web-host-shell, submodule-web-host-surface, submodule-server-gateway, submodule-web-gateway, submodule-cli-attach]
 tags: [architecture, remote]
 ---
 
@@ -43,7 +43,11 @@ streams through the same client lifecycle and request handler as its sockets, ne
 revocation closes the channel. An installed client pairs over HTTPS with the same claim or invite links
 (`pairDevice`), keeps a reconnecting channel to a pinned host (`openHostLink`), and serves the unchanged
 web app against it from a credential-guarded loopback entry point (`serveEntryPoint`); the endpoint
-admits 30 handshakes a minute per address. **Links pin the
+admits 30 handshakes a minute per address. **A terminal client** ([[submodule-cli-attach]]): `thinkrail attach` lists a host's projects,
+workspaces and chats with their state and attaches to one — the transcript streaming in, a composer that
+prompts or steers, the `ask_user_question` card — either as the local owner (the data dir's owner token)
+or, paired once through a claim or invite link (the host's fingerprint checked first when the link carries
+it, the device key a 0600 file), over the channel. **Links pin the
 host:** every claim and invite link carries the host key's SHA-256 (`#k=…&fp=…`), and `pairDevice` and the
 browser's Claim and Join pages check the key that answers against it before they sign or pin anything.
 **The relay** ([[submodule-server-relay]],
@@ -148,8 +152,8 @@ Everything else below moves into the owning module specs as it lands.
 5. **One node binary, composable roles.** *host* (today's server), *relay* (forwards encrypted streams for
    hosts its owner paired with it, so a home Mac behind NAT is reachable through the user's own VPS), and
    *gateway* (a team server: identity, a spawner that starts one host per person under their own OS user
-   — containers later through the same interface —, routing, and a model proxy so an admin-shared API
-   key never enters a person's host). Host↔host links start as the relay role and grow into clusters.
+   or in a container of their own, through one interface, routing, and a model proxy so an admin-shared
+   API key never enters a person's host). Host↔host links start as the relay role and grow into clusters.
 6. **Trusted code distribution is separate from untrusted forwarding.** Installed clients (desktop, CLI,
    another host) talk to a host over an end-to-end channel: Noise over WebSocket, Ed25519 identities each
    binding a separate X25519 channel key, both pinned at pairing; it crosses any route — direct, Tailscale,
