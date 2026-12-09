@@ -813,11 +813,13 @@ function McpWorkspaceSettings({ workspace }: { workspace: Workspace }) {
 	const projection = useAppStore((s) => s.mcpByWorkspace[workspaceId]);
 	const connected = useAppStore((s) => s.status === "connected");
 	const welcome = useAppStore((s) => s.welcomeGeneration);
+	const packagesVersion = useAppStore((s) => s.packagesVersion);
 	const trusted = project?.piResourceTrust === "granted";
 	const [readFailure, setReadFailure] = useState<string | null>(null);
 	const [readAttempt, setReadAttempt] = useState(0);
-	const [confirmed, setConfirmed] = useState(false);
+	const [confirmedRead, setConfirmedRead] = useState<string | null>(null);
 	const [engineGeneration, setEngineGeneration] = useState(0);
+	const readKey = `${welcome}:${trusted}:${readAttempt}:${packagesVersion}`;
 
 	useEffect(() => {
 		if (!connected) return;
@@ -825,11 +827,11 @@ function McpWorkspaceSettings({ workspace }: { workspace: Workspace }) {
 			workspaceId,
 			(error) => {
 				setReadFailure(error === null ? null : errorText(error));
-				setConfirmed(error === null);
+				setConfirmedRead(error === null ? readKey : null);
 			},
 			{ fresh: true },
 		);
-	}, [workspaceId, connected, welcome, trusted, readAttempt]);
+	}, [workspaceId, connected, readKey]);
 
 	return (
 		<McpServersPanel
@@ -837,12 +839,11 @@ function McpWorkspaceSettings({ workspace }: { workspace: Workspace }) {
 			workspace={workspace}
 			projectName={project?.name}
 			trusted={trusted}
-			projection={confirmed && readFailure === null ? projection : undefined}
+			projection={confirmedRead === readKey && readFailure === null ? projection : undefined}
 			readFailure={readFailure}
 			onRetry={() => setReadAttempt((attempt) => attempt + 1)}
 			engineGeneration={engineGeneration}
 			onEngineChanged={() => {
-				setConfirmed(false);
 				setEngineGeneration((value) => value + 1);
 				setReadAttempt((attempt) => attempt + 1);
 			}}

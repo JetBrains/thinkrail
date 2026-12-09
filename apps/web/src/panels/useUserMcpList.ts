@@ -22,7 +22,8 @@ export function userMcpProjection(result: McpListResult): McpWorkspaceProjection
 }
 
 interface Held {
-	generation: number;
+	/** The read it answers; a list read before a newer key (a pi package or built-in change, a refresh) is not shown. */
+	key: string;
 	result: McpListResult;
 }
 
@@ -30,10 +31,11 @@ export function useUserMcpList(): UserMcpList {
 	const connected = useAppStore((s) => s.status === "connected");
 	const generation = useAppStore((s) => s.connectionGeneration);
 	const welcome = useAppStore((s) => s.welcomeGeneration);
+	const packagesVersion = useAppStore((s) => s.packagesVersion);
 	const [held, setHeld] = useState<Held | null>(null);
 	const [readFailure, setReadFailure] = useState<string | null>(null);
 	const [attempt, setAttempt] = useState(0);
-	const [refreshing, setRefreshing] = useState(false);
+	const key = `${generation}:${welcome}:${attempt}:${packagesVersion}`;
 
 	useEffect(() => {
 		if (!connected) return;
@@ -41,9 +43,8 @@ export function useUserMcpList(): UserMcpList {
 		requestUserMcpList("mcp.list", {}, { fresh: true }).then(
 			(result) => {
 				if (!current) return;
-				setHeld({ generation, result });
+				setHeld({ key, result });
 				setReadFailure(null);
-				setRefreshing(false);
 			},
 			(error: unknown) => {
 				if (current) setReadFailure(errorText(error));
@@ -52,37 +53,32 @@ export function useUserMcpList(): UserMcpList {
 		return () => {
 			current = false;
 		};
-	}, [connected, generation, welcome, attempt]);
+	}, [connected, key]);
 
 	const projection = useMemo(
 		() =>
-			held && held.generation === generation && !refreshing && readFailure === null
-				? userMcpProjection(held.result)
-				: undefined,
-		[held, generation, refreshing, readFailure],
+			held && held.key === key && readFailure === null ? userMcpProjection(held.result) : undefined,
+		[held, key, readFailure],
 	);
-	const install = (result: McpListResult) =>
-		setHeld({ generation: useAppStore.getState().connectionGeneration, result });
-	const refresh = () => {
-		setRefreshing(true);
-		setAttempt((value) => value + 1);
-	};
+	const refresh = () => setAttempt((value) => value + 1);
 
 	return {
 		projection,
 		readFailure,
 		retry: refresh,
 		refresh,
-		write: (work) =>
-			work().then(
+		write: (work) => {
+			const startedFor = key;
+			return work().then(
 				(result) => {
-					install(result);
+					setHeld({ key: startedFor, result });
 					return result;
 				},
 				(error: unknown) => {
 					refresh();
 					throw error;
 				},
-			),
+			);
+		},
 	};
 }
