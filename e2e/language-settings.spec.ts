@@ -4,11 +4,14 @@ import { expect, type Page, test } from "@playwright/test";
 import {
 	closeSettings,
 	enterDefaultWorkspace,
+	openAppFresh,
 	openFixtureProject,
 	openSettingsSection,
 	revealWorkbenchTool,
 } from "./fixtures/app";
-import { E2E_DATA_DIR } from "./fixtures/paths";
+import { git } from "./fixtures/git";
+import { E2E_DATA_DIR, E2E_FIXTURE_REPO } from "./fixtures/paths";
+import { shot } from "./fixtures/screenshots";
 
 const BUILT_IN_TRANSLATION = /\/assets\/[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*-[\w-]{8}\.json$/;
 
@@ -28,6 +31,15 @@ async function openLanguageSettings(page: Page) {
 	const section = page.getByTestId("settings-language");
 	await expect(section).toBeVisible();
 	return section;
+}
+
+async function selectRussian(page: Page) {
+	const section = await openLanguageSettings(page);
+	await section.getByTestId("language-ru").click();
+	await expect(page.locator("html")).toHaveAttribute("lang", "ru");
+	const dialog = page.getByTestId("settings-dialog");
+	await dialog.getByRole("button", { name: "Закрыть", exact: true }).click();
+	await expect(dialog).toBeHidden();
 }
 
 test.afterEach(async ({ page }) => {
@@ -204,4 +216,70 @@ test("switching language re-renders cached labels, markup strings and a mounted 
 	writeLocale("de.json", german("Dateiliste"));
 	await expect(filesTool).toHaveAccessibleName(/Dateiliste/);
 	await expect(page.getByTestId("center-tabs")).toBeVisible();
+});
+
+test("the projectless chat menu and model search use compact Russian copy", async ({ page }) => {
+	await openAppFresh(page);
+	await selectRussian(page);
+	await page.getByTestId("add-chat").click();
+	await expect(page.getByTestId("scope-context")).toHaveAttribute("data-context", "chat");
+	await page.getByTestId("scope-workspace").click();
+	const menu = page.getByTestId("scope-chat-menu");
+	await expect(menu).toBeVisible();
+	await shot(menu, "russian-localization", "chat-menu");
+	await expect.soft(menu.getByText("Чаты", { exact: true })).toBeVisible();
+	await expect.soft(menu.getByTestId("scope-chat-new")).toHaveText("Новый чат без проекта");
+	await expect
+		.soft(menu.getByTestId("scope-chat-continue"))
+		.toHaveText("Продолжить в рабочей области…");
+	await expect.soft(menu.getByTestId("scope-chat-delete")).toHaveText("Удалить чат…");
+	await page.keyboard.press("Escape");
+
+	await page.getByTestId("model-selector").last().click();
+	const search = page.locator("[cmdk-input]");
+	await expect(search).toBeFocused();
+	await shot(search.locator(".."), "russian-localization", "model-search");
+	await expect.soft(search).toHaveAttribute("placeholder", "Поиск моделей… (opus high)");
+	await page.keyboard.press("Escape");
+});
+
+test("long Russian labels stay clear of the setup icon and branch status", async ({ page }) => {
+	const specs = ["SPEC.md", join("module-a", "SPEC.md")];
+	for (const spec of specs) rmSync(join(E2E_FIXTURE_REPO, spec), { force: true });
+	try {
+		await openFixtureProject(page);
+		await expect(page.getByTestId("welcome-cta")).toContainText("Set up project");
+	} finally {
+		git(E2E_FIXTURE_REPO, "checkout", "--", ...specs);
+	}
+	await selectRussian(page);
+
+	const setup = page.getByTestId("welcome-cta");
+	const badge = setup.getByText("сначала спецификация", { exact: true });
+	await expect(badge).toBeVisible();
+	await shot(setup, "russian-localization", "welcome-card");
+	const [badgeBox, iconBox] = await Promise.all([
+		badge.boundingBox(),
+		setup.locator("svg").boundingBox(),
+	]);
+	if (!badgeBox || !iconBox) throw new Error("The setup badge and icon must be visible");
+	expect.soft(iconBox.x + iconBox.width).toBeLessThanOrEqual(badgeBox.x);
+
+	await page.getByTestId("welcome-action").filter({ hasText: "Открыть папку проекта" }).click();
+	await page.getByTestId("scope-branch-trigger").click();
+	const card = page.getByTestId("scope-branch-popover");
+	const summary = card.getByTestId("scope-remote-summary");
+	await expect(summary).toHaveText("Нет удалённого репозитория origin");
+	await shot(card, "russian-localization", "branch-card");
+	const captionRight = await card
+		.getByText("Удалённый репозиторий", { exact: true })
+		.evaluate((caption) => {
+			const text = document.createRange();
+			text.selectNodeContents(caption);
+			return text.getBoundingClientRect().right;
+		});
+	const summaryBox = await summary.boundingBox();
+	if (!summaryBox) throw new Error("The remote summary must be visible");
+	expect.soft(captionRight).toBeLessThanOrEqual(summaryBox.x);
+	await page.keyboard.press("Escape");
 });
