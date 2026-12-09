@@ -112,6 +112,24 @@ stays the list of what it re-checks.
   caller does not own, on WebKit (macOS, Linux) and WebView2. Verify `nativeBridges.test.ts` and a scripted
   subframe probe against the packaged app.
 
+- **Sandboxed remote host surfaces.** Owner [[module-desktop]] (§ Hosts and surfaces), `surfaces.ts`,
+  `surfaceSeed.ts`, preload. For the same two reasons as the static mockups below — message bridges in
+  every frame, and an internal dispatcher that runs `webviewTagExecuteJavascript` in any view id — a remote
+  host's `<electrobun-webview>` surface is `sandbox`ed, so no frame of it reaches native code or another
+  view. Its RPC therefore rides its view's `host-message` events one way and `executeJavascript` the other,
+  and it has no drag regions (its header cannot move the window). Verified on macOS 2026-12-09 with a probe
+  app on this Electrobun: a sandboxed nested view has neither bridge in any frame, still runs the custom
+  preload, and its host messages reach Bun and the host page attributed to it. **Removal gate:** the
+  internal dispatcher rejects target views its caller does not own and native handlers answer only the main
+  frame, on WebKit (macOS, Linux) and WebView2 — then remote surfaces may be full views with Electrobun's
+  RPC and drag regions, and the host-message transport goes. Verify a scripted subframe and a remote
+  surface calling `webviewTagExecuteJavascript` on the shell's view against the packaged app.
+- **The shell page's `viewsRoot`.** Owner [[module-desktop]], `index.ts`. Electrobun 2.0.5 resolves
+  `views://` against the process cwd, which startup leaves for the user's home (§ Leaving the bundle
+  directory), so the shell window passes `viewsRoot: PATHS.VIEWS_FOLDER`; without it `views://web/shell.html`
+  never loads (verified with the same probe app). **Removal gate:** `views://` resolves against the app
+  bundle whatever the cwd. Verify a packaged shell window with the option removed.
+
 ## Windows identity
 
 - **Executable icon groups and VERSIONINFO.** Owner [[module-desktop]], `postBuild.ts`,

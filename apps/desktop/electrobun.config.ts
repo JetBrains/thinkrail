@@ -23,7 +23,10 @@ export default {
 	build: {
 		mainProcess: "bun",
 		bun,
-		views: { preload: { entrypoint: "src/preload.ts", format: "iife" } },
+		views: {
+			preload: { entrypoint: "src/preload.ts", format: "iife" },
+			shellPreload: { entrypoint: "src/shellPreload.ts", format: "iife" },
+		},
 		copy: {
 			"../web/dist": "views/web",
 			".stage/runtime": "runtime",

@@ -4,18 +4,17 @@ type: module-design
 status: active
 title: Desktop launcher/client (Electrobun)
 parent: architecture
-depends-on: [module-server, module-contracts, module-shared]
+depends-on: [module-server, module-contracts, module-shared, module-channel]
 tags: [desktop, launcher, packaging]
-references: [submodule-web-navigation, module-artifact-tests, module-ci-release, submodule-web-shell, module-cli]
+references: [submodule-web-navigation, module-artifact-tests, module-ci-release, submodule-web-shell, module-cli, remote-access, submodule-desktop-hosts, submodule-web-host-shell, submodule-channel-link]
 ---
 
 ## Responsibility
 
-The native Electrobun launcher/client over the existing web UI and wire. The local-host profile embeds
-the server in the Electrobun Bun process, serves the packaged web artifact on one loopback origin, and
-opens that origin in a native system webview. `apps/cli` remains the sibling browser launcher and release
-rollback. A later shared-client profile may dial an existing host without introducing another UI, wire, or
-engine architecture.
+The native Electrobun launcher/client over the existing web UI and wire. It embeds the local host in the
+Electrobun Bun process, serves the packaged web artifact on one loopback origin, and shows it — beside any
+paired remote host — in one window: a trusted shell page with one surface per host (§ Hosts and
+surfaces). `apps/cli` remains the sibling browser launcher and release rollback.
 
 ## Boundary
 
@@ -27,7 +26,8 @@ engine architecture.
   opt-in live-window test seam. Standalone artifact harnesses belong to [[module-artifact-tests]].
 - **Public surface:** the packaged desktop application and its installers. No test-helper library is
   exported by the application package.
-- **Allowed deps:** `server` for the embedded host and build-support manifest; `shared`
+- **Allowed deps:** `server` for the embedded host and build-support manifest; `channel` (keys, and the
+  `link` subpath for remote hosts, from `hosts/` only); `shared`
   for release identity, its Windows file identity and the early `resolveShellEnv()` start; `contracts`
   for compatibility/native-bridge types and the shared `createQuitConfirmation` rule; the completed built
   web artifact; Electrobun `2.0.5` and its generated SDK; build-only `resedit` to close the Electrobun 2.0.5
@@ -36,11 +36,13 @@ engine architecture.
   agent/domain logic; importing web source at runtime; introducing a desktop-only wire or UI state model;
   storing one active location on the backend; or bundling CEF without a new acceptance failure that
   justifies it. Native shell, lifecycle, and packaging concerns are the only desktop-specific behavior.
+- **Sub-module:** `hosts/` ([[submodule-desktop-hosts]]) — the saved hosts, their links and entry points,
+  Add server; it may use `@thinkrail/channel` and `@thinkrail/channel/link` and never Electrobun.
 
 ## Profile and topology
 
-Only the local-host profile ships. One Electrobun Bun process owns the native shell and server on the
-same event loop; the accepted in-process crash trade-off is unchanged. The host binds loopback port `0`
+One Electrobun Bun process owns the native shell, the local host and every remote host's link and entry
+point on the same event loop; the accepted in-process crash trade-off is unchanged. The host binds loopback port `0`
 and its actual port forms the window origin. The packaged `web/dist`, `/ws`, `/files`, and SPA fallback
 therefore remain same-origin and the web client has no desktop branch. A dynamic loopback port is never
 persisted.
@@ -109,13 +111,14 @@ another.
    (`runtimeDir/..`, i.e. `Resources/app`) so error-report frames are rooted at the packaged app, and returns
    `reportDesktopError` as `DesktopHost.reportError`.
 5. Restore the valid route fragment and bounded client-preference map for
-   `{ backendProfileId: "local", windowId: "main" }`. The window first loads
+   `{ backendProfileId: "local", windowId: "main" }`. The window loads the shell page
+   (`views://web/shell.html`, § Hosts and surfaces); the local host's surface loads
    `http://127.0.0.1:<port>/?owner=<token>` with the route fragment after it: the host's owner token
    (`DesktopHost.ownerToken`, [[submodule-server-host]] § Access) makes this webview the local owner, and
    the host answers with a redirect that drops the parameter and sets an HttpOnly owner-session cookie
    (named by the port, in memory for the host's life), so the token never stays in the address, the saved
-   route or a cookie. The webview never navigates to another origin (external links go to the OS
-   browser), so no other local service ever receives that cookie. The route is appended to the fresh origin; the
+   route or a cookie. No surface navigates to another origin (external links go to the OS browser), so no
+   other local service ever receives that cookie. The route is appended to the fresh origin; the
    preference map is serialized as data and prepended to the preload source so the web client can hydrate
    before React mounts despite the changing port. Open one normal native `BrowserWindow` with the system
    renderer. On Linux it is created hidden and shown right after its constructor attaches the webview
@@ -155,6 +158,53 @@ a hidden host.
 Packaged resources remain physical and unpacked: web assets and skills are read through filesystem paths,
 the PTY uses FFI, trash helpers are executable sidecars, and the preload is read as source text. ASAR is
 not part of this design.
+
+## Hosts and surfaces
+
+The window is a trusted shell ([[submodule-web-host-shell]]) over one surface per host ([[remote-access]]
+Decision 7). The shell page is packaged code at `views://web/shell.html` with its own preload
+(`shellPreload.ts`) and RPC (`ShellRpc`: the host list, select, Add server, update, remove, a surface's
+preload); it never loads a host's code. `HostManager` ([[submodule-desktop-hosts]]) owns the hosts: the
+local host's surface is its own origin; each remote host has its own `serveEntryPoint` on a loopback port
+of its own, so its surface is an origin of its own too.
+
+**Embedding.** Surfaces are Electrobun's nested native webviews (`<electrobun-webview>` in the shell page),
+which the shell places over its main area and hides with `toggleHidden` — a hidden surface keeps running,
+so switching hosts keeps its tabs. Frames were rejected: Electrobun 2.0.5 answers its message bridges in
+every frame and its internal dispatcher runs `webviewTagExecuteJavascript` in any view id a caller names
+([[electrobun-compatibility]]), so a host's script in a frame would reach native code and the shell's own
+page. A *non-sandboxed* nested view has the same internal bridge, so a remote host's surface is created
+`sandbox`ed: verified on macOS (2026-12-09, a probe app on this Electrobun), a sandboxed view has no
+`bunBridge` or `internalBridge` in any frame, still runs the custom preload, and its
+`__electrobunSendToHost` messages arrive as that view's `host-message` events — attributed to the view
+by native code — both in Bun and on the shell's tag element. The local host's surface stays a full view
+(Electrobun's own RPC and drag regions): it is this machine's host, whose extensions already run in this
+process.
+
+**Binding.** `surfaces.ts` binds every view `BrowserView.on("created")` reports: a view the shell window did
+not make, one at an origin no host serves, or a remote host's view that is not sandboxed is removed at
+once. A bound view gets the window's navigation rules for its own origin, the external-link path (only
+the active surface opens the OS browser), and an RPC with the `DesktopRpc` handlers scoped to its host. A
+sandboxed view's RPC travels as `{ thinkrailRpc }` host-message events one way and `executeJavascript`
+into a hidden receiver the other (`surfaceSeed.ts`); the preload picks that transport when the page has no
+Electrobun bridge.
+
+**Native bridges in the active surface.** The surface preload is the old main-window preload, seeded per
+host (`__THINKRAIL_INITIAL_SURFACE__`, the host's preference map, the surface's share of the window chrome
+— no left inset, the Windows caption buttons' right inset). Menu commands, the quit hint and the Linux
+Ctrl+Q go to the active surface; window controls, clipboard reads, title-bar double-clicks and zoom requests
+are answered only from it. Zoom stays one remembered value per installation, applied to every surface.
+Notifications come from any surface, so a background host still raises attention. The desktop's own
+updater bridge and the native menu labels belong to the local surface only. Routes and preferences persist
+per host (`backendProfileId` is `local` or the host's id). Deep links open in the local surface and select
+it. A sandboxed surface has no drag regions: its header does not move the window (the shell's header
+does). The surface also gets `__THINKRAIL_NATIVE_SURFACE__` ([[submodule-web-host-surface]]): it posts
+envelopes as host-message events and receives the shell's through `executeJavascript`, named by the shell
+origin `views://web`.
+
+**Readiness and probes.** The startup splash, the ready file, deep-link delivery, the attribution claim and
+the update check start at the local surface's first `dom-ready`; the navigation, title-bar,
+window-controls and page-zoom probes run in the local surface's view. The neutral e2e window has no shell.
 
 ## Native application menu
 
@@ -430,7 +480,8 @@ dropped. This workaround exists only because Electrobun lacks the behavior, trac
 
 ## Navigation and window security
 
-The native window permits navigation only within its exact loopback origin. User-requested external URLs
+The shell window navigates only within `views://web/`; each surface only within its own exact loopback
+origin (the rules below, per surface view). User-requested external URLs
 open through the OS exactly once instead of replacing the app surface. Native navigation rules enforce
 confinement: navigation-event responses cannot cancel it. The launcher applies them with
 `webview.setNavigationRules` right after creating the window: block everything, then allow the origin,
