@@ -2,12 +2,14 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { controlledOperations, waitFor } from "./test-support";
 import {
 	descendantScan,
 	parseScan,
 	repeatedSweep,
 	scanEnvironment,
 	scannerArgs,
+	sweptOperations,
 } from "./windows-descendants";
 
 const posix = test.skipIf(process.platform === "win32");
@@ -87,47 +89,47 @@ posix("the scanner reads no startup file, even where bash sources one for SSH se
 test("a sweep repeats while the execution runs, ends with one more after it settled, and can start again once its retries ran out", async () => {
 	let runs = 0;
 	let running = true;
-	const sweep = repeatedSweep(async () => {
-		runs++;
-		if (runs === 3) running = false;
-		return runs > 3;
-	}, Array<number>(10).fill(5));
+	const sweep = repeatedSweep(
+		async () => {
+			runs++;
+			if (runs === 3) running = false;
+		},
+		5,
+		10,
+	);
 	sweep.start(() => running);
 	sweep.start(() => true);
-	expect(await sweep.finish()).toBe(true);
+	await sweep.finish();
 	expect(runs).toBe(4);
 
 	let bounded = 0;
-	const stuck = repeatedSweep(async () => {
-		bounded++;
-		return false;
-	}, [1, 1]);
+	const stuck = repeatedSweep(
+		async () => {
+			bounded++;
+		},
+		1,
+		2,
+	);
 	stuck.start(() => true);
-	expect(await stuck.finish()).toBe(false);
+	await stuck.finish();
 	expect(bounded).toBe(4);
-
 	stuck.start(() => true);
-	expect(await stuck.finish()).toBe(false);
+	await stuck.finish();
 	expect(bounded).toBe(8);
-
-	let unstarted = 0;
-	const last = repeatedSweep(async () => {
-		unstarted++;
-		return true;
-	});
-	expect(await last.finish()).toBe(true);
-	expect(unstarted).toBe(1);
 });
 
 test("a launch delayed past the first sweeps is still swept once it exists", async () => {
 	let launched = false;
 	let running = true;
 	const seen: boolean[] = [];
-	const sweep = repeatedSweep(async () => {
-		seen.push(launched);
-		if (launched) running = false;
-		return !launched;
-	}, Array<number>(20).fill(5));
+	const sweep = repeatedSweep(
+		async () => {
+			seen.push(launched);
+			if (launched) running = false;
+		},
+		5,
+		20,
+	);
 	sweep.start(() => running);
 	await Bun.sleep(30);
 	launched = true;
@@ -135,4 +137,116 @@ test("a launch delayed past the first sweeps is still swept once it exists", asy
 	expect(seen.slice(0, 3)).toEqual([false, false, false]);
 	expect(seen.at(-1)).toBe(true);
 	expect(running).toBe(false);
+});
+
+function swept() {
+	const executor = controlledOperations();
+	const sweep = {
+		starts: 0,
+		finishes: 0,
+		running: undefined as (() => boolean) | undefined,
+		finish: async () => {},
+	};
+	const operations = sweptOperations(executor.createOperations(), {
+		env: { PI_BACKGROUND_COMMAND_TAG: "tag" },
+		start(running) {
+			sweep.starts++;
+			sweep.running = running;
+		},
+		finish() {
+			sweep.finishes++;
+			return sweep.finish();
+		},
+	});
+	const run = (options: { timeout?: number; signal?: AbortSignal } = {}) => {
+		const settled = operations
+			.exec("serve", "/work", { onData: () => {}, env: { PATH: "/bin" }, ...options })
+			.then(
+				(result) => result,
+				(error: Error) => error.message,
+			);
+		return settled;
+	};
+	return { executor, sweep, run };
+}
+
+test("without a sweep the operations are pi's own", () => {
+	const operations = controlledOperations().createOperations();
+	expect(sweptOperations(operations, undefined)).toBe(operations);
+});
+
+test("a command that ends on its own is tagged but never swept", async () => {
+	const { executor, sweep, run } = swept();
+	const settled = run({ timeout: 0.05 });
+	expect(executor.call().options.env).toEqual({ PATH: "/bin", PI_BACKGROUND_COMMAND_TAG: "tag" });
+	expect(executor.call().options.timeout).toBeUndefined();
+	executor.call().resolve({ exitCode: 3 });
+	expect(await settled).toEqual({ exitCode: 3 });
+	await Bun.sleep(100);
+	expect(sweep.starts + sweep.finishes).toBe(0);
+});
+
+test("a stop sweeps at once, keeps sweeping until the executor settles, and waits for the last sweep", async () => {
+	const { executor, sweep, run } = swept();
+	const stop = new AbortController();
+	let release = () => {};
+	sweep.finish = () =>
+		new Promise((resolve) => {
+			release = resolve;
+		});
+	let outcome: unknown = "pending";
+	void run({ signal: stop.signal }).then((value) => {
+		outcome = value;
+	});
+	stop.abort();
+	expect(sweep.starts).toBe(1);
+	expect(executor.call().options.signal?.aborted).toBe(true);
+	expect(sweep.running?.()).toBe(true);
+	executor.call().reject(new Error("aborted"));
+	await waitFor(() => sweep.finishes === 1);
+	expect(sweep.running?.()).toBe(false);
+	expect(outcome).toBe("pending");
+	release();
+	await waitFor(() => outcome === "aborted");
+});
+
+test("the timeout is kept here: it aborts the executor, sweeps, and reports pi's timeout wording", async () => {
+	const { executor, sweep, run } = swept();
+	const settled = run({ timeout: 0.05 });
+	expect(executor.call().options.signal?.aborted).toBe(false);
+	await waitFor(() => sweep.starts === 1, 2000);
+	expect(executor.call().options.signal?.aborted).toBe(true);
+	executor.call().resolve({ exitCode: 1 });
+	expect(await settled).toBe("timeout:0.05");
+	expect(sweep.finishes).toBe(1);
+
+	const longest = run({ timeout: 2147483.647 });
+	await Bun.sleep(30);
+	expect(executor.call(1).options.signal?.aborted).toBe(false);
+	executor.call(1).resolve({ exitCode: 0 });
+	expect(await longest).toEqual({ exitCode: 0 });
+	expect(sweep.starts).toBe(1);
+});
+
+test("a failure before the deadline keeps its own error even when the last sweep outlasts the deadline", async () => {
+	const { executor, sweep, run } = swept();
+	sweep.finish = () => Bun.sleep(120);
+	const settled = run({ timeout: 0.05 });
+	executor.call().reject(new Error("Working directory does not exist"));
+	expect(await settled).toBe("Working directory does not exist");
+	expect(sweep.starts).toBe(0);
+	expect(sweep.finishes).toBe(1);
+});
+
+test("a stop after the timeout sweeps again, and a sweep that throws still lets the command settle", async () => {
+	const { executor, sweep, run } = swept();
+	const stop = new AbortController();
+	sweep.finish = () => Promise.reject(new Error("scanner failed"));
+	const settled = run({ timeout: 0.05, signal: stop.signal });
+	await waitFor(() => sweep.starts === 1, 2000);
+	stop.abort();
+	expect(sweep.starts).toBe(2);
+	executor.call().reject(new Error("aborted"));
+	expect(await settled).toBe("aborted");
+	expect(sweep.finishes).toBe(1);
 });

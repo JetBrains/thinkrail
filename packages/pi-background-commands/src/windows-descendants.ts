@@ -1,7 +1,11 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { getShellConfig, SHELL_COMMAND_ENV_VAR } from "@earendil-works/pi-coding-agent";
+import {
+	type BashOperations,
+	getShellConfig,
+	SHELL_COMMAND_ENV_VAR,
+} from "@earendil-works/pi-coding-agent";
 
 const TAG = "PI_BACKGROUND_COMMAND_TAG";
 const WANTED = "PI_BACKGROUND_COMMAND_SWEEP";
@@ -9,12 +13,10 @@ const RECORD = "pi-background-command-descendant:";
 const SCANNED = `${RECORD}scanned`;
 const BUDGET_MS = 5000;
 const SCAN_MS = 1500;
-const SHORTEST_SCAN_MS = 250;
 const KILL_MS = 1000;
-const RETRY_DELAYS_MS: readonly number[] = [
-	...Array<number>(4).fill(500),
-	...Array<number>(28).fill(2000),
-];
+const RETRY_MS = 1000;
+const RETRIES = 60;
+const MAX_TIMER_MS = 2 ** 31 - 1;
 const SHELL_INPUT = /^(BASH_ENV|ENV|SHELLOPTS|BASHOPTS|(__)?BASH_FUNC.*)$/i;
 
 export function descendantScan(root = "/proc"): string {
@@ -51,29 +53,25 @@ export function parseScan(output: string): { pids: string[]; complete: boolean }
 	};
 }
 
-export interface RepeatedSweep {
-	start(running: () => boolean): void;
-	finish(): Promise<boolean>;
-}
-
-export interface DescendantSweep extends RepeatedSweep {
+export interface DescendantSweep {
 	env: Record<string, string>;
+	start(running: () => boolean): void;
+	finish(): Promise<void>;
 }
 
 export function repeatedSweep(
-	run: () => Promise<boolean>,
-	retryDelaysMs: readonly number[] = RETRY_DELAYS_MS,
-): RepeatedSweep {
+	run: () => Promise<void>,
+	retryMs = RETRY_MS,
+	retries = RETRIES,
+): Pick<DescendantSweep, "start" | "finish"> {
 	let loop: Promise<void> | undefined;
 	return {
 		start(running) {
 			loop ??= (async () => {
 				await run();
-				for (const delay of retryDelaysMs) {
-					if (!running()) return;
-					await new Promise((resolve) => setTimeout(resolve, delay));
-					if (!running()) return;
-					await run();
+				for (let retry = 0; retry < retries && running(); retry++) {
+					await new Promise((resolve) => setTimeout(resolve, retryMs));
+					if (running()) await run();
 				}
 			})().finally(() => {
 				loop = undefined;
@@ -81,7 +79,54 @@ export function repeatedSweep(
 		},
 		async finish() {
 			await loop;
-			return run();
+			await run();
+		},
+	};
+}
+
+export function sweptOperations(
+	operations: BashOperations,
+	sweep: DescendantSweep | undefined,
+): BashOperations {
+	if (!sweep) return operations;
+	return {
+		async exec(command, cwd, { timeout, signal, env, onData }) {
+			let running = true;
+			let expired = false;
+			const expiry = new AbortController();
+			const sweepNow = () => sweep.start(() => running);
+			const timer =
+				timeout === undefined
+					? undefined
+					: setTimeout(
+							() => {
+								expired = true;
+								expiry.abort();
+								sweepNow();
+							},
+							Math.min(timeout * 1000, MAX_TIMER_MS),
+						);
+			signal?.addEventListener("abort", sweepNow, { once: true });
+			let outcome: { exitCode: number | null } | undefined;
+			let failure: unknown;
+			try {
+				outcome = await operations.exec(command, cwd, {
+					onData,
+					env: { ...(env ?? process.env), ...sweep.env },
+					signal: signal ? AbortSignal.any([signal, expiry.signal]) : expiry.signal,
+				});
+			} catch (error) {
+				failure = error;
+			}
+			clearTimeout(timer);
+			running = false;
+			signal?.removeEventListener("abort", sweepNow);
+			const stopped = signal?.aborted === true;
+			if (outcome && !expired && !stopped) return outcome;
+			await sweep.finish().catch(() => {});
+			if (expired && !stopped) throw new Error(`timeout:${timeout}`);
+			if (outcome) return outcome;
+			throw failure;
 		},
 	};
 }
@@ -145,12 +190,10 @@ export function windowsDescendantSweep(options: {
 			...scanEnvironment(process.env, value),
 			[SHELL_COMMAND_ENV_VAR]: descendantScan(),
 		};
-		for (;;) {
-			const scanMs = Math.min(SCAN_MS, deadline - Date.now() - KILL_MS);
-			if (scanMs < SHORTEST_SCAN_MS) return false;
-			const scan = parseScan(await collect(shell.shell, args, scanEnv, scanMs));
+		while (Date.now() < deadline) {
+			const scan = parseScan(await collect(shell.shell, args, scanEnv, SCAN_MS));
 			if (scan.pids.length === 0) {
-				if (scan.complete) return true;
+				if (scan.complete) return;
 				continue;
 			}
 			await collect(

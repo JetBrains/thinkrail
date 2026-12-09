@@ -26,13 +26,6 @@ export interface BackgroundCommandsBinding {
 
 export interface BackgroundCommandsOptions {
 	createOperations?(options: { shellPath?: string }): BashOperations;
-	createDescendantSweep?(options: { shellPath?: string }):
-		| {
-				env: Record<string, string>;
-				start(running: () => boolean): void;
-				finish(): Promise<boolean>;
-		  }
-		| undefined;
 }
 
 export interface BackgroundCommandSnapshot {

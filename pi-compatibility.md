@@ -610,19 +610,21 @@ restart and toggle-reload regressions on upgrades.
   `agent_settled` (the parent still reads idle, and each deferred request starts its own run); drop
   that hold once pi coalesces deferred wakes or reports the pending run. Run the `pi-subagents` and
   `pi-background-commands` suites and `agent/chatResources.test.ts`.
-- **Windows descendant sweep** — [[module-pi-background-commands]], `src/windows-descendants.ts`, wired
-  in `service.ts`. On Windows pi ends a command with `taskkill /F /T` on the shell, which cannot reach
-  a process whose parent has exited; under Git Bash that is every process bash forked and then exec'd
-  (upstream [#9129](https://github.com/earendil-works/pi/issues/9129), open). Pi 1.6.1 ran
-  `bash -c <command>`, so a single command replaced bash and stayed reachable; pi 1.8.0's `env`
-  transport `eval`s the command, so every external command is forked and a stopped `npm run dev` kept
-  running. (The mechanism is read from the Windows CI results, bash's behavior and the upstream reports;
-  no Windows machine was at hand to watch the processes.) For the commands it starts with pi's default
-  local executor, the package tags the launch environment and, at a stop, after a timeout or after a failed execution, has the same shell list the
-  tagged MSYS processes from `/proc/<pid>/environ` and ends each with `taskkill /F /T`; the module spec
-  owns the triggers, bounds and scanner hygiene. It applies only where `getShellConfig()` reports the
-  `env` transport on Windows. **Not covered, and an accepted gap:** pi's own `bash` tool, which the host
-  does not run and cannot wrap short of replacing the tool, so on Windows a Stop or a timeout can leave
+- **Windows descendant sweep** — [[module-pi-background-commands]], `src/windows-descendants.ts`, a
+  wrapper around pi's local executor. On Windows pi ends a command with `taskkill /F /T` on the shell,
+  which cannot reach a process whose parent has exited; under Git Bash that is every process bash
+  forked and then exec'd (upstream [#9129](https://github.com/earendil-works/pi/issues/9129), open). Pi
+  1.6.1 ran `bash -c <command>`, so a single command replaced bash and stayed reachable; pi 1.8.0's
+  `env` transport `eval`s the command, so every external command is forked and a stopped `npm run dev`
+  kept running. (The mechanism is read from the Windows CI results, bash's behavior and the upstream
+  reports; no Windows machine was at hand to watch the processes.) For the commands it starts with
+  pi's default local executor, the package tags the launch environment and, at a stop, at the timeout
+  or after a failed execution, has the same shell list the tagged MSYS processes from
+  `/proc/<pid>/environ` and ends each with `taskkill /F /T`. To sweep exactly at the timeout it keeps
+  that clock itself on this path instead of handing it to pi. The sweep is best effort and unverified;
+  the module spec owns its triggers, bounds and scanner hygiene. It applies only where
+  `getShellConfig()` reports the `env` transport on Windows. **Not covered, and an accepted gap:** pi's
+  own `bash` tool, which the host does not run and cannot wrap short of replacing the tool, so on Windows a Stop or a timeout can leave
   the agent's command running; and a native process whose every MSYS ancestor is gone. **Removal
   gate:** pi ends descendants whose parent has exited (a job object, or an equivalent) for commands run
   through `createLocalBashOperations`, or stops forking the command. Verify on Windows, not by

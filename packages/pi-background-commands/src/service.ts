@@ -13,11 +13,7 @@ import type {
 	BackgroundCommandsBinding,
 	BackgroundCommandsOptions,
 } from "./types";
-import { windowsDescendantSweep } from "./windows-descendants";
-
-const MAX_TIMER_MS = 2 ** 31 - 1;
-const SURVIVORS = "some of its processes may still be running";
-const STOPPED_SURVIVORS = `Stopped, but ${SURVIVORS}`;
+import { sweptOperations, windowsDescendantSweep } from "./windows-descendants";
 
 function validateStart(input: BackgroundCommandStart): void {
 	if (!input.command.trim() || Buffer.byteLength(input.command, "utf8") > 64 * 1024) {
@@ -40,9 +36,6 @@ export function createBackgroundCommands(
 ): BackgroundCommands {
 	const sessionId = binding.sessionId;
 	if (!sessionId) throw new Error("A session identity is required");
-	const createSweep =
-		options.createDescendantSweep ??
-		(options.createOperations ? () => undefined : windowsDescendantSweep);
 	const records = new Map<
 		string,
 		{
@@ -155,41 +148,23 @@ export function createBackgroundCommands(
 			records.set(id, record);
 			changed();
 			const execute = async () => {
-				let sweep: ReturnType<typeof createSweep>;
-				let running = true;
-				let expiryTimer: ReturnType<typeof setTimeout> | undefined;
-				const expiry = new AbortController();
-				const timedOut = () => expiry.signal.aborted && !controller.signal.aborted;
-				const sweepNow = () => sweep?.start(() => running);
-				let signal = controller.signal;
 				try {
 					controller.signal.throwIfAborted();
 					const context = binding.getContext();
 					controller.signal.throwIfAborted();
-					const operations = (options.createOperations ?? createLocalBashOperations)(
-						context.shellPath ? { shellPath: context.shellPath } : {},
-					);
-					sweep = createSweep(context.shellPath ? { shellPath: context.shellPath } : {});
-					if (sweep) {
-						if (timeout !== undefined) {
-							signal = AbortSignal.any([controller.signal, expiry.signal]);
-							expiryTimer = setTimeout(
-								() => expiry.abort(),
-								Math.min(timeout * 1000, MAX_TIMER_MS),
-							);
-						}
-						signal.addEventListener("abort", sweepNow, { once: true });
-					}
+					const shell = context.shellPath ? { shellPath: context.shellPath } : {};
+					const operations = options.createOperations
+						? options.createOperations(shell)
+						: sweptOperations(createLocalBashOperations(shell), windowsDescendantSweep(shell));
 					const resolvedCommand = context.commandPrefix
 						? `${context.commandPrefix}\n${command}`
 						: command;
 					const { exitCode } = await operations.exec(resolvedCommand, context.cwd, {
-						env: { ...shellEnvironment(sessionId, context), ...sweep?.env },
+						env: shellEnvironment(sessionId, context),
 						onData: (data) => output.append(data),
-						signal,
-						...(timeout === undefined || sweep ? {} : { timeout }),
+						signal: controller.signal,
+						...(timeout === undefined ? {} : { timeout }),
 					});
-					if (timedOut()) throw new Error("aborted");
 					snapshot = {
 						...snapshot,
 						exitCode,
@@ -205,20 +180,10 @@ export function createBackgroundCommands(
 						};
 					}
 				} catch (error) {
-					running = false;
-					const ended = sweep ? await sweep.finish() : true;
-					const failure = controller.signal.aborted
-						? []
-						: [timedOut() ? `timeout:${timeout}` : boundedError(error)];
-					if (!ended) failure.push(controller.signal.aborted ? STOPPED_SURVIVORS : SURVIVORS);
-					snapshot =
-						failure.length === 0
-							? { ...snapshot, status: "stopped" }
-							: { ...snapshot, status: "error", errorMessage: failure.join("; ") };
+					snapshot = controller.signal.aborted
+						? { ...snapshot, status: "stopped" }
+						: { ...snapshot, status: "error", errorMessage: boundedError(error) };
 				}
-				running = false;
-				clearTimeout(expiryTimer);
-				signal.removeEventListener("abort", sweepNow);
 				output.finish();
 				snapshot = { ...snapshot, finishedAt: Date.now() };
 				record.pending = !disposed;
