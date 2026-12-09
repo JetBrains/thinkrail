@@ -1,15 +1,22 @@
 import { join, normalize } from "node:path";
 import {
+	ACCESS_REQUEST_HEADER,
 	ACCESS_ROUTE,
 	GATEWAY_ACCESS_ROUTE,
 	GATEWAY_API_ROUTE,
+	GATEWAY_HANDOFF_ROUTE,
+	GATEWAY_HANDOFF_TOKEN_FIELD,
+	GATEWAY_HOST_SIGN_IN_PATH,
 	GATEWAY_LLM_ROUTE,
 	GATEWAY_ROUTE,
+	type GatewayHandoff,
 } from "@thinkrail/contracts";
 import type { Server } from "bun";
+import { ANONYMOUS, type Principal } from "../access";
 import {
 	ALLOWED_HOSTS_ENV,
 	allowedHostsFromEnv,
+	certifiedServer,
 	cookieValue,
 	createAccessRoutes,
 	createRequestGuard,
@@ -29,14 +36,24 @@ import {
 	createTlsStore,
 	LETS_ENCRYPT_DIRECTORY,
 } from "../tls";
-import { createAdminApi } from "./admin";
+import { createAdminApi, gatewayRefusal } from "./admin";
+import { HostSessions } from "./handoff";
 import { PersonHosts } from "./hosts";
 import { createModelProxy } from "./modelProxy";
-import { GATEWAY_COOKIES, proxyHttp, type RelayedSocket, SocketRelay } from "./proxy";
+import { HostPorts, type PortRange } from "./ports";
+import {
+	GATEWAY_COOKIES,
+	hostCookieName,
+	proxyHttp,
+	type RelayedSocket,
+	SocketRelay,
+} from "./proxy";
 import { GatewayStore } from "./store";
 
 const log = logger("gateway");
 const PAGE = "gateway.html";
+const MAX_SIGN_IN_BODY_BYTES = 4096;
+const WHOAMI_PATH = `${ACCESS_ROUTE}whoami`;
 
 export interface GatewayOptions {
 	readonly port: number;
@@ -53,6 +70,8 @@ export interface GatewayOptions {
 	readonly publicUrls?: readonly string[];
 	/** The loopback port of the model proxy every person's host calls; 0 picks a free one. */
 	readonly llmPort: number;
+	/** One port per person, kept for good: their host's own origin on the gateway's name. */
+	readonly hostPorts: PortRange;
 	/** The built web app; the admin surface is its `gateway/` entry. */
 	readonly staticDir?: string;
 	/** Each person's host data directory, by OS user: under their home by default. */
@@ -70,15 +89,20 @@ export interface RunningGateway {
 	stop(): void;
 }
 
+const PAGE_HEADERS = {
+	"Content-Security-Policy": "frame-ancestors 'none'",
+	"X-Frame-Options": "DENY",
+} as const;
+
 async function servePage(staticDir: string | undefined, pathname: string): Promise<Response> {
 	if (!staticDir) return new Response("not found", { status: 404 });
 	const root = join(staticDir, "gateway");
 	const safe = normalize(pathname.slice(GATEWAY_ROUTE.length)).replace(/^(\.\.(\/|\\|$))+/, "");
 	const file = Bun.file(join(root, safe || PAGE));
-	if (safe && (await file.exists())) return new Response(file);
+	if (safe && (await file.exists())) return new Response(file, { headers: PAGE_HEADERS });
 	const page = Bun.file(join(root, PAGE));
 	return (await page.exists())
-		? new Response(page, { headers: { "Cache-Control": "no-cache" } })
+		? new Response(page, { headers: { ...PAGE_HEADERS, "Cache-Control": "no-cache" } })
 		: new Response("not found", { status: 404 });
 }
 
@@ -102,8 +126,32 @@ const navigates = (req: Request): boolean =>
 	(req.headers.get("sec-fetch-mode") === "navigate" ||
 		(req.headers.get("accept") ?? "").includes("text/html"));
 
+const isUpgrade = (req: Request): boolean =>
+	req.headers.get("upgrade")?.toLowerCase() === "websocket";
+
+const isWrite = (req: Request): boolean => req.method !== "GET" && req.method !== "HEAD";
+
 const redirect = (location: string): Response =>
 	new Response(null, { status: 302, headers: { Location: location, "Cache-Control": "no-store" } });
+
+const text = (body: string, status: number): Response =>
+	new Response(body, { status, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+
+function originAt(url: URL, port: number): string {
+	const origin = new URL(url.origin);
+	origin.port = String(port);
+	return origin.origin;
+}
+
+const reaches = (visitor: string, owner: string): boolean => visitor === owner;
+
+async function handoffTokenOf(req: Request): Promise<string | null> {
+	const declared = Number(req.headers.get("content-length") ?? Number.NaN);
+	if (!(declared <= MAX_SIGN_IN_BODY_BYTES)) return null;
+	const raw = await req.text();
+	if (raw.length > MAX_SIGN_IN_BODY_BYTES) return null;
+	return new URLSearchParams(raw).get(GATEWAY_HANDOFF_TOKEN_FIELD);
+}
 
 /** The team server: its own people, one host per person through the spawner, routing, and the model proxy. */
 export async function createGateway(options: GatewayOptions): Promise<RunningGateway> {
@@ -114,6 +162,7 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 	const people = () => state;
 	const store = new GatewayStore(dir);
 	const publicNames = publicUrls.map((url) => new URL(url).hostname);
+	const publicOrigins = publicUrls.map((url) => new URL(url).origin);
 	const passedHosts = [...allowedHostsFromEnv(), ...publicNames];
 	let llmPort = options.llmPort;
 	const hosts = new PersonHosts({
@@ -125,6 +174,7 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 		modelOrigin: () => `http://127.0.0.1:${llmPort}`,
 	});
 	const relay = new SocketRelay();
+	const sessions = new HostSessions(people);
 	const accessRoutes = createAccessRoutes({
 		onChanged: () => {},
 		publicUrls: () => publicUrls,
@@ -153,37 +203,129 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 		},
 	});
 	llmPort = llm.port ?? llmPort;
+	const ports = new HostPorts(dir, options.hostPorts, [
+		port,
+		llmPort,
+		...(tls?.httpPort === undefined ? [] : [tls.httpPort]),
+	]);
+	let gatewayPort = port;
+
+	const gatewayOrigin = (url: URL): string =>
+		publicOrigins.find((origin) => new URL(origin).hostname === url.hostname) ??
+		originAt(url, gatewayPort);
 
 	const proxied = async (
 		req: Request,
 		url: URL,
 		srv: Server<RelayedSocket>,
-		personId: string,
+		owner: string,
+		visitor: string,
 	): Promise<Response | undefined> => {
 		for (let attempt = 0; ; attempt += 1) {
 			let host: Awaited<ReturnType<PersonHosts["reach"]>>;
 			try {
-				host = await hosts.reach(personId);
+				host = await hosts.reach(owner);
 			} catch {
-				return new Response("Your ThinkRail host could not be started. Ask your admin.", {
-					status: 503,
-				});
+				return text("Your ThinkRail host could not be started. Ask your admin.", 503);
 			}
-			if (req.headers.get("upgrade")?.toLowerCase() === "websocket") {
-				return srv.upgrade(req, { data: relay.data(req, url, host, personId) })
+			if (isUpgrade(req)) {
+				return srv.upgrade(req, { data: relay.data(req, url, host, visitor) })
 					? undefined
-					: new Response("ws upgrade failed", { status: 400 });
+					: text("ws upgrade failed", 400);
 			}
 			try {
-				return await proxyHttp(req, url, host, personId);
+				return await proxyHttp(req, url, host, visitor);
 			} catch (error) {
-				hosts.forget(personId);
+				hosts.forget(owner);
 				if (attempt > 0 || req.body !== null || req.signal.aborted) {
 					log.warn("a person's host did not answer on its socket", error);
-					return new Response("Your ThinkRail host is not answering.", { status: 502 });
+					return text("Your ThinkRail host is not answering.", 502);
 				}
 			}
 		}
+	};
+
+	const signIn = async (req: Request, url: URL, port: number): Promise<Response> => {
+		if (req.method !== "POST") return text("method not allowed", 405);
+		if (req.headers.get("origin") !== gatewayOrigin(url)) {
+			return refusalResponse({ code: "HOST_FOREIGN_ORIGIN" });
+		}
+		const token = await handoffTokenOf(req);
+		const alias = token ? sessions.redeem(token, port) : null;
+		if (!alias) {
+			return text("This sign-in link was used or has expired. Open your workspace again.", 403);
+		}
+		const secure = url.protocol === "https:" ? "; Secure" : "";
+		return new Response(null, {
+			status: 303,
+			headers: {
+				Location: "/",
+				"Cache-Control": "no-store",
+				"Set-Cookie": `${hostCookieName(port)}=${alias}; HttpOnly; SameSite=Strict; Path=/${secure}`,
+			},
+		});
+	};
+
+	const servePerson = async (
+		req: Request,
+		srv: Server<RelayedSocket>,
+		port: number,
+	): Promise<Response | undefined> => {
+		const peer = srv.requestIP(req);
+		const { url, address, headers } = forwardedRequest(req, peer?.address, behindProxy);
+		const signingIn = url.pathname === GATEWAY_HOST_SIGN_IN_PATH;
+		const refusal = guard(headers, !signingIn && (isUpgrade(req) || isWrite(req)));
+		if (refusal) return refusalResponse(refusal);
+		if (signingIn) return signIn(req, url, port);
+		if (url.pathname.startsWith(GATEWAY_ROUTE)) return text("not found", 404);
+		const owner = ports.personAt(port);
+		const visitor = sessions.personAt(cookieValue(req, hostCookieName(port)), port);
+		if (owner === undefined || visitor === null) {
+			if (url.pathname === WHOAMI_PATH && !isWrite(req)) {
+				return accessRoutes.serve(req, url, { principal: ANONYMOUS, address, cookies: null });
+			}
+			return navigates(req)
+				? redirect(`${gatewayOrigin(url)}${GATEWAY_ROUTE}`)
+				: text("unauthorized", 401);
+		}
+		if (!reaches(visitor, owner)) return text("This host is not shared with you.", 403);
+		return proxied(req, url, srv, owner, visitor);
+	};
+
+	const personListeners = new Map<number, ReturnType<typeof certifiedServer>>();
+	const servePort = (port: number): void => {
+		if (personListeners.has(port)) return;
+		personListeners.set(
+			port,
+			certifiedServer<RelayedSocket>({
+				port,
+				hostname,
+				certificates: tls?.certificates ?? null,
+				fetch: (req, srv) => servePerson(req, srv, port),
+				websocket: relay.handler,
+			}),
+		);
+	};
+
+	const handoff = (req: Request, url: URL, session: string | null, principal: Principal) => {
+		if (req.method !== "POST") return gatewayRefusal("invalid-request");
+		if (req.headers.get(ACCESS_REQUEST_HEADER.name) !== ACCESS_REQUEST_HEADER.value) {
+			return gatewayRefusal("missing-header");
+		}
+		if (!session || principal.personId === undefined) return gatewayRefusal("forbidden");
+		let hostPort: number;
+		try {
+			hostPort = ports.portOf(principal.personId);
+			servePort(hostPort);
+		} catch (error) {
+			log.warn("a person's host origin could not be served", error);
+			return gatewayRefusal("host-failed");
+		}
+		const answer: GatewayHandoff = {
+			origin: originAt(url, hostPort),
+			...sessions.mint(session, hostPort),
+		};
+		return Response.json(answer, { headers: { "Cache-Control": "no-store" } });
 	};
 
 	const listeners = await listen<RelayedSocket>({
@@ -193,36 +335,34 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 		async fetch(req, srv) {
 			const peer = srv.requestIP(req);
 			const { url, address, headers } = forwardedRequest(req, peer?.address, behindProxy);
-			const write = req.method !== "GET" && req.method !== "HEAD";
-			const upgrade = req.headers.get("upgrade")?.toLowerCase() === "websocket";
-			const own = url.pathname.startsWith(GATEWAY_ROUTE);
-			const refusal = guard(
-				headers,
-				upgrade || (write && (own || url.pathname.startsWith(ACCESS_ROUTE))),
-			);
+			const refusal = guard(headers, isUpgrade(req) || isWrite(req));
 			if (refusal) return refusalResponse(refusal);
 			if (url.pathname === "/gateway") return redirect(GATEWAY_ROUTE);
-			if (url.pathname.startsWith(GATEWAY_LLM_ROUTE)) {
-				return new Response("not found", { status: 404 });
-			}
-			const principal = principalFor(state, { session: cookieValue(req, GATEWAY_COOKIES.session) });
-			const from = { principal, address, cookies: GATEWAY_COOKIES };
+			const session = cookieValue(req, GATEWAY_COOKIES.session);
+			const principal = principalFor(state, { session });
 			if (url.pathname.startsWith(GATEWAY_ACCESS_ROUTE)) {
 				const route = url.pathname.slice(GATEWAY_ACCESS_ROUTE.length);
-				return accessRoutes.serve(req, new URL(`${ACCESS_ROUTE}${route}${url.search}`, url), from);
+				return accessRoutes.serve(req, new URL(`${ACCESS_ROUTE}${route}${url.search}`, url), {
+					principal,
+					address,
+					cookies: GATEWAY_COOKIES,
+				});
 			}
 			if (url.pathname.startsWith(GATEWAY_API_ROUTE)) return admin(req, url, principal);
-			if (own) return servePage(options.staticDir, url.pathname);
-			if (principal.personId === undefined) {
-				if (url.pathname.startsWith(ACCESS_ROUTE)) return accessRoutes.serve(req, url, from);
-				return navigates(req)
-					? redirect(GATEWAY_ROUTE)
-					: new Response("unauthorized", { status: 401 });
-			}
-			return proxied(req, url, srv, principal.personId);
+			if (url.pathname === GATEWAY_HANDOFF_ROUTE) return handoff(req, url, session, principal);
+			if (url.pathname.startsWith(GATEWAY_ROUTE)) return servePage(options.staticDir, url.pathname);
+			return navigates(req) ? redirect(GATEWAY_ROUTE) : text("not found", 404);
 		},
 		websocket: relay.handler,
 	});
+	gatewayPort = listeners.port ?? port;
+	for (const held of ports.all()) {
+		try {
+			servePort(held);
+		} catch (error) {
+			log.warn("a person's host port could not be bound", error);
+		}
+	}
 
 	return {
 		get port() {
@@ -236,6 +376,7 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 		},
 		stop() {
 			relay.closeAll();
+			for (const listener of personListeners.values()) listener.stop(true);
 			listeners.stop(true);
 			llm.stop(true);
 			store.flush();

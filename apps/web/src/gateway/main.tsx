@@ -12,7 +12,7 @@ import { AccessScreen, bootAccess, setAccessEndpoint } from "@/access";
 import { initializeFonts } from "@/fonts";
 import { useLocaleSync } from "@/i18n";
 import { applyThemePreference, initializeThemes, readThemeHint } from "@/themes";
-import { GatewayApp } from "./GatewayApp";
+import { GatewayApp, GatewayOpenHost } from "./GatewayApp";
 
 initializeThemes();
 applyThemePreference(readThemeHint());
@@ -42,7 +42,11 @@ if (boot.kind !== "app") {
 		</Page>,
 	);
 } else if (boot.who && boot.who.principal.role !== "owner") {
-	location.replace("/");
+	render(
+		<Page>
+			<GatewayOpenHost />
+		</Page>,
+	);
 } else {
 	render(
 		<Page>

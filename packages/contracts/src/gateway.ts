@@ -1,11 +1,17 @@
 import type { AccessInviteCreated, AccessState } from "./access";
 
-/** The team server's own routes; every other path goes to the signed-in person's own host. */
+/** The team server's own routes, on its own origin and kept from every person's host origin. */
 export const GATEWAY_ROUTE = "/gateway/";
 export const GATEWAY_ACCESS_ROUTE = "/gateway/access/";
 export const GATEWAY_API_ROUTE = "/gateway/api/";
 export const GATEWAY_CLAIM_PATH = "/gateway/claim";
 export const GATEWAY_JOIN_PATH = "/gateway/join";
+/** `POST` on the gateway origin by a signed-in person: a one-time token for their own host's origin. */
+export const GATEWAY_HANDOFF_ROUTE = "/gateway/handoff";
+/** A form `POST` on a person's host origin, from the gateway origin: redeems the handoff token. */
+export const GATEWAY_HOST_SIGN_IN_PATH = "/gateway/sign-in";
+/** The form field the handoff token rides in. */
+export const GATEWAY_HANDOFF_TOKEN_FIELD = "token";
 /** The model proxy: `/llm/<provider>/…` with a person's token, on the gateway's loopback listener. */
 export const GATEWAY_LLM_ROUTE = "/llm/";
 /** On a person's host's unix socket only: the gateway hands it the shared providers' pi entries. */
@@ -85,6 +91,13 @@ export interface GatewayState {
 
 export type GatewayHostAction = "start" | "stop" | "restart";
 
+/** `POST /gateway/handoff`: the person's host origin, and the token that signs this browser in there once. */
+export interface GatewayHandoff {
+	origin: string;
+	token: string;
+	expiresAt: number;
+}
+
 /** Every admin `POST /gateway/api/<route>` and what it takes; each answers the new `GatewayState`. */
 export interface GatewayApiParams {
 	invite: { admin?: boolean; name?: string };
@@ -112,6 +125,7 @@ export type GatewayApiResult<R extends GatewayApiRoute> = R extends "invite"
 export const GATEWAY_ERROR_CODES = [
 	"invalid-request",
 	"missing-header",
+	"foreign-origin",
 	"forbidden",
 	"not-found",
 	"host-failed",

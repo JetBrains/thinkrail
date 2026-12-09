@@ -58,7 +58,7 @@ test.afterAll(() => {
 	if (gateway) rmSync(gateway.dir, { recursive: true, force: true });
 });
 
-test("the claimer administers the gateway: approves a joiner by code, shares a write-only key, removes the person", async ({
+test("the claimer administers the gateway: approves a joiner by code, who lands on their host's own origin; shares a write-only key; removes the person", async ({
 	browser,
 }) => {
 	mkdirSync(SHOTS, { recursive: true });
@@ -92,6 +92,33 @@ test("the claimer administers the gateway: approves a joiner by code, shares a w
 			timeout: 15_000,
 		},
 	);
+	const hostOrigin = new URL(joiner.url()).origin;
+	expect(hostOrigin).not.toBe(gateway.origin);
+	const cookies = await joiner.context().cookies(hostOrigin);
+	expect(cookies.find((cookie) => cookie.name.startsWith("tr_gateway_host_"))).toMatchObject({
+		name: `tr_gateway_host_${new URL(hostOrigin).port}`,
+		httpOnly: true,
+		sameSite: "Strict",
+	});
+	const fromHost = await joiner.evaluate(
+		async (url) => (await fetch(url, { credentials: "include" }).catch(() => null))?.status ?? 0,
+		`${gateway.origin}/gateway/api/state`,
+	);
+	expect(fromHost).not.toBe(200);
+	await joiner.goto(`${gateway.origin}/gateway/`);
+	await expect(joiner.getByTestId("e2e-person-host")).toBeVisible({ timeout: 15_000 });
+	expect(new URL(joiner.url()).origin).toBe(hostOrigin);
+
+	const adminHost = await admin.context().newPage();
+	await adminHost.goto(`${gateway.origin}/gateway/`);
+	await adminHost.getByTestId("gateway-open-workspace").click();
+	await expect(adminHost.getByTestId("e2e-person-host")).toHaveText(
+		"Ada's host, opened by its owner",
+		{ timeout: 15_000 },
+	);
+	const adminOrigin = new URL(adminHost.url()).origin;
+	expect([gateway.origin, hostOrigin]).not.toContain(adminOrigin);
+	await adminHost.close();
 	await expect(admin.getByTestId("gateway-person").filter({ hasText: "Dana" })).toContainText(
 		"Host running",
 		{ timeout: 15_000 },

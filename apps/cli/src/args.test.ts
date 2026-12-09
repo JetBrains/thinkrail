@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
 	bootsHost,
+	DEFAULT_GATEWAY_HOST_PORTS,
 	DEFAULT_GATEWAY_PORT,
 	DEFAULT_HOST,
 	DEFAULT_LLM_PORT,
@@ -235,6 +236,7 @@ describe("a gateway's host and the gateway", () => {
 			mode: "local",
 			port: DEFAULT_GATEWAY_PORT,
 			identifiers: [],
+			hostPorts: DEFAULT_GATEWAY_HOST_PORTS,
 			llmPort: DEFAULT_LLM_PORT,
 			binary: undefined,
 			verbose: false,
@@ -246,6 +248,8 @@ describe("a gateway's host and the gateway", () => {
 				"--domain",
 				"team.example.com",
 				"--llm-port=9000",
+				"--host-ports",
+				"9443-9450",
 				"--binary",
 				"/opt/thinkrail/bin/thinkrail",
 			]),
@@ -253,6 +257,7 @@ describe("a gateway's host and the gateway", () => {
 			mode: "public",
 			port: 443,
 			identifiers: [{ type: "dns", value: "team.example.com" }],
+			hostPorts: { first: 9443, last: 9450 },
 			llmPort: 9000,
 			binary: "/opt/thinkrail/bin/thinkrail",
 		});
@@ -262,6 +267,8 @@ describe("a gateway's host and the gateway", () => {
 			["--install"],
 			["--binary", "thinkrail"],
 			["--llm-port", "x"],
+			["--host-ports", "9000"],
+			["--host-ports", "9010-9000"],
 		]) {
 			expect(() => parseGatewayArgs(argv)).toThrow();
 		}

@@ -173,10 +173,14 @@ built `dist/gateway/`. Its spawner is the one stand-in: each person's "host" is 
 of its own that names its person and whether the gateway's signed principal is that person (the signature
 itself is unit-covered). The claim link makes the first browser the admin; it creates an invite, a second
 anonymous context joins and shows a code, the admin approves the same code, and the joiner lands on their
-own host's page while the admin's list shows that host running. A shared provider saved with a key shows
+own host's page — on its own origin, a port other than the gateway's, with an `HttpOnly`, `Strict`
+cookie named by that port, from where the admin API's state cannot be read; opening `/gateway/` again
+hands them back there — while the admin's list shows that host running. The admin's "Open my workspace"
+lands on a third origin, their own host's. A shared provider saved with a key shows
 "Key saved" and never the key, whose field is empty again on Edit; removing the person locks their page.
-Its shot under `e2e/screenshots/gateway/` is review evidence only. Routing, signatures, the model proxy
-and usage are unit-covered in `packages/server`.
+Its shot under `e2e/screenshots/gateway/` is review evidence only. Routing, the handoff, port-bound
+sessions, the admin API's origin check, signatures, the model proxy and usage are unit-covered in
+`packages/server`.
 
 ## Phone: Web Push and Remote control
 

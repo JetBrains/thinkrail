@@ -3,7 +3,7 @@ export { cookieValue } from "./accessAuth";
 export { createAccessRoutes } from "./accessRoutes";
 export * from "./boot";
 export { forwardedRequest } from "./forwarded";
-export { type HostTls, listen } from "./listeners";
+export { certifiedServer, type HostTls, listen } from "./listeners";
 export {
 	ALLOWED_HOSTS_ENV,
 	allowedHostsFromEnv,

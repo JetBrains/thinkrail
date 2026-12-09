@@ -46,6 +46,7 @@ export async function runGateway(
 	const gateway = await bootGateway({
 		port: options.port,
 		hostname: plan.hostname,
+		hostPorts: options.hostPorts,
 		llmPort: options.llmPort,
 		staticDir: context.staticDir,
 		thinkrailBinary,
@@ -67,6 +68,9 @@ export async function runGateway(
 	console.log(`thinkrail gateway → ${origin}/gateway/`);
 	console.log(`fingerprint: ${gateway.fingerprint}`);
 	for (const url of plan.publicUrls) console.log(`public URL: ${url}`);
+	console.log(
+		`people's hosts: ports ${options.hostPorts.first}-${options.hostPorts.last}, one each; open them in your firewall`,
+	);
 	const claim = gateway.claimToken;
 	console.log(
 		claim

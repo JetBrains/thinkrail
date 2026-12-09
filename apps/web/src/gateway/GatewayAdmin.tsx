@@ -84,6 +84,8 @@ export interface GatewayAdminViewProps {
 	readonly error: MessageKey | null;
 	readonly act: GatewayAct;
 	readonly invite: (admin: boolean) => void;
+	/** Leaves for the admin's own host origin. */
+	readonly openWorkspace: () => void;
 }
 
 const modelsText = (models: readonly string[]): string => models.join(", ");
@@ -691,7 +693,14 @@ function UsageSection({ state }: { state: GatewayState }) {
 }
 
 /** The admin surface itself, props-driven: people, approvals, invites, hosts, shared providers and usage. */
-export function GatewayAdminView({ state, inviteLink, error, act, invite }: GatewayAdminViewProps) {
+export function GatewayAdminView({
+	state,
+	inviteLink,
+	error,
+	act,
+	invite,
+	openWorkspace,
+}: GatewayAdminViewProps) {
 	const t = useT();
 	return (
 		<main
@@ -711,7 +720,7 @@ export function GatewayAdminView({ state, inviteLink, error, act, invite }: Gate
 						variant="soft-primary"
 						size="l"
 						data-testid="gateway-open-workspace"
-						onClick={() => location.assign("/")}
+						onClick={openWorkspace}
 					>
 						{t("gateway.openWorkspace")}
 					</Button>

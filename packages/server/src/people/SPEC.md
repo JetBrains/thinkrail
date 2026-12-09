@@ -168,8 +168,12 @@ gateway that signs for it; `host` decides where the signature counts (its unix s
   `bindGatewayOwner` creates the owner person under their name at boot, so such a host is never claimable.
   Anyone else the gateway signs for is the person holding the identity `gateway:<their id>`
   (`isGatewayKey`), with that key as `deviceId`, like a tailnet login, or `ANONYMOUS`. Nothing grants such an
-  identity yet (Share will), so today only the owner reaches the host this way. View tokens minted for a
-  gateway key resolve through the same lookup.
+  identity yet (Share will), and the gateway refuses anyone but a port's owner on that person's host
+  origin until then ([[submodule-server-gateway]] § Origins), so today only the owner reaches the host this
+  way. View tokens minted for a gateway key resolve through the same lookup.
+- On the gateway these flows run on its own origin only. A person's host origin there has no flow of its
+  own: its session is a port-bound alias the gateway keeps of a session these flows issued, resolved
+  through `principalFor` on every request, so it ends whenever that session does.
 - The 0600 file helpers (`writeSecretFile`, `readSecretFile`) and `createPeopleState(dir)` are on the barrel
   for the gateway, which keeps its own people under its own directory with the same flows.
 

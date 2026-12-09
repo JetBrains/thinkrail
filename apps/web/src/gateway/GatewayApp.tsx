@@ -4,7 +4,7 @@ import { useT } from "@thinkrail/locales/react";
 import { SkeletonRows } from "@thinkrail/ui/skeleton";
 import { useEffect, useState } from "react";
 import { inviteLink } from "@/access";
-import { fetchGatewayState, GatewayRequestError, postGateway } from "./api";
+import { fetchGatewayState, GatewayRequestError, openMyHost, postGateway } from "./api";
 import { type GatewayAct, GatewayAdminView } from "./GatewayAdmin";
 
 const POLL_MS = 5_000;
@@ -62,6 +62,10 @@ export function GatewayApp() {
 			.then(setState)
 			.catch((err: unknown) => setError(gatewayErrorKey(err)));
 	};
+	const openWorkspace = () => {
+		setError(null);
+		openMyHost().catch(() => setError("gateway.openFailed"));
+	};
 	const invite = (admin: boolean) => {
 		setError(null);
 		postGateway("invite", { admin })
@@ -89,6 +93,38 @@ export function GatewayApp() {
 		);
 	}
 	return (
-		<GatewayAdminView state={state} inviteLink={link} error={error} act={act} invite={invite} />
+		<GatewayAdminView
+			state={state}
+			inviteLink={link}
+			error={error}
+			act={act}
+			invite={invite}
+			openWorkspace={openWorkspace}
+		/>
+	);
+}
+
+/** A signed-in person who is no admin: straight on to their own host's origin. */
+export function GatewayOpenHost() {
+	const t = useT();
+	const [failed, setFailed] = useState(false);
+
+	useEffect(() => {
+		openMyHost().catch(() => setFailed(true));
+	}, []);
+
+	return (
+		<main
+			data-testid="gateway-opening"
+			className="flex min-h-dvh flex-col items-center justify-center gap-12 bg-container-workspace-bg p-16"
+		>
+			{failed ? (
+				<p role="alert" className="tr-text-ui text-text-muted">
+					{t("gateway.openFailed")}
+				</p>
+			) : (
+				<SkeletonRows rows={4} />
+			)}
+		</main>
 	);
 }

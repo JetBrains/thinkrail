@@ -26,6 +26,7 @@ const MAX_BODY_BYTES = 64 * 1024;
 const STATUS: { readonly [C in GatewayErrorCode]: number } = {
 	"invalid-request": 400,
 	"missing-header": 403,
+	"foreign-origin": 403,
 	forbidden: 403,
 	"not-found": 404,
 	"host-failed": 502,
@@ -52,6 +53,16 @@ const reply = (body: unknown, status = 200): Response =>
 	Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
 const refuse = (code: GatewayErrorCode): Response => reply({ error: code }, STATUS[code]);
+
+/** A refused gateway request, `{ error }` with its status. */
+export const gatewayRefusal = refuse;
+
+function foreignOrigin(req: Request, url: URL): boolean {
+	const origin = req.headers.get("origin");
+	if (origin !== null && origin !== url.origin) return true;
+	const site = req.headers.get("sec-fetch-site");
+	return site !== null && site !== "same-origin" && site !== "none";
+}
 
 function id(value: unknown): string {
 	if (typeof value !== "string" || value === "" || value.length > 256) {
@@ -123,7 +134,7 @@ function codeOf(error: unknown): GatewayErrorCode | null {
 	return null;
 }
 
-/** `/gateway/api/*`: the admin surface's state and actions, for a principal holding the gateway's admin. */
+/** `/gateway/api/*`: the admin surface's state and actions, from the gateway origin, for a principal holding the gateway's admin. */
 export function createAdminApi(options: AdminApiOptions) {
 	const { people, store, hosts, publicUrls, onRemoved } = options;
 
@@ -198,6 +209,7 @@ export function createAdminApi(options: AdminApiOptions) {
 		handlers[route](PARSERS[route](body));
 
 	return async (req: Request, url: URL, principal: Principal): Promise<Response> => {
+		if (foreignOrigin(req, url)) return refuse("foreign-origin");
 		if (!hasHostAccess(principal, "admin")) return refuse("forbidden");
 		const route = url.pathname.slice(GATEWAY_API_ROUTE.length);
 		try {

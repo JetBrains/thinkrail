@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createGateway, type GatewayOptions, gatewayClaimUrl } from "@thinkrail/server";
+import { findFreePort } from "@thinkrail/shared/freePort";
 
 type Spawner = GatewayOptions["spawner"];
 
@@ -45,10 +46,12 @@ function pageHosts(): Spawner {
 	};
 }
 
+const first = await findFreePort(41_000 + Math.floor(Math.random() * 10_000), "127.0.0.1");
 const gateway = await createGateway({
 	port: 0,
 	hostname: "127.0.0.1",
 	llmPort: 0,
+	hostPorts: { first, last: first + 3 },
 	dir: join(root, "gateway"),
 	staticDir,
 	spawner: pageHosts(),

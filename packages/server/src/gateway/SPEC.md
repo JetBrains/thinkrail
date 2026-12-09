@@ -26,10 +26,11 @@ unix socket only ([[submodule-server-host]] § Gateway).
   the OS-user spawner over `runCommand`, a stop on SIGINT / SIGTERM; `gatewayClaimUrl` is
   `<origin>/gateway/claim#k=<token>&fp=<linkFingerprint>` (`RunningGateway.linkFingerprint`, so the claim
   page checks the key that answers, as on a host).
-- **Allowed deps:** `host` (its HTTP layer only: `listen` with https and renewal swaps, the request guard,
-  `forwardedRequest`, `createAccessRoutes` over the gateway's own people state, `cookieValue`), `people`
-  (the flows, the store, `createPeopleState`, the link and signed-principal codec, the 0600 file
-  helpers), `spawner`, `tls` (the certificate manager for `--public`), `access` (`hasHostAccess`), `log`,
+- **Allowed deps:** `host` (its HTTP layer only: `listen` with https and renewal swaps, `certifiedServer`
+  for each person's port on the same certificate, the request guard, `forwardedRequest`,
+  `createAccessRoutes` over the gateway's own people state, `cookieValue`), `people` (the flows, the store,
+  `createPeopleState`, the link and signed-principal codec, the 0600 file helpers), `spawner`, `tls` (the
+  certificate manager for `--public`), `access` (`hasHostAccess`, `ANONYMOUS`), `log`,
   `persistence` (`dataDir`), `@thinkrail/contracts` (the gateway wire, [[module-contracts]] § Gateway),
   `@thinkrail/shared` (`CodedError`), Bun.
 - **Forbidden:** booting a host in its process (`createServer`, `agent`, any feature module), reading or
@@ -51,44 +52,73 @@ gateway), written 0600 through a temporary file and a rename:
   one stays dead. Lookup is by SHA-256 of the token.
 - `usage.json` — per person and provider: requests, input, output, cache-read and cache-write tokens and
   the last use, written at most every 2 s and on stop.
+- `host-ports.json` — each person's port from `--host-ports` (`{ version: 1, people: { <id>: port } }`):
+  the lowest the range never handed out, given on first need and kept for good. A removed person's port
+  is never given to anyone else, because the browser keeps that origin's storage (the workbench's local
+  state, an extension's) and would hand it to the next holder. An entry outside the configured range is
+  dropped; a range with no port left answers the handoff `host-failed` (`GATEWAY_PORTS_EXHAUSTED`, logged).
 - `links/<osUser>.json` — each person's gateway link `{ version: 1, personId, name, secret }`, created once:
   the spawner installs a copy owned by the person beside their socket, which their host reads with
   `--gateway-secret-file`. One secret per person, so a person who reads their own (their agent can) can
   forge principals only to their own host.
 
-## Routing
+## Origins
 
-One https origin (or `--behind-proxy` on loopback) serves:
+**Decision: one origin per person's host** ([[remote-access]] Decision 7). The gateway keeps its own port
+for itself — claim, join, sessions, the admin API and page — and serves each person's host on a port of its
+own on the same name, so code a host serves (its extensions' web halves) never runs in the gateway's
+origin or another person's. One IP or domain certificate covers every port (`certifiedServer` per port on
+the gateway's certificate manager, swapped on renewal like the main listener). *Why:* on one shared origin
+(as first built) a person's host UI, extensions included, ran beside the gateway session and could call
+the admin API with an admin's cookie, and once Share exists it could act as a visiting guest on that
+guest's own host. A browser shares cookies across a name's ports, so origins alone do not isolate: every
+port reads only its own cookie, sessions are bound to their port, and `Origin` is checked.
 
-- `/gateway/` — the admin surface's page and assets from `<staticDir>/gateway/` ([[submodule-web-gateway]]),
-  any unknown path answered with `gateway.html`; `/gateway/access/*` — the access routes of
-  [[submodule-server-host]] § Access over the gateway's people (whoami, challenge, session, claim, join,
-  join-status, sign-out), with the session cookie `tr_gateway_session`; `/gateway/api/*` — the admin API.
-- Every other path, for a request whose `tr_gateway_session` names a person, goes to that person's own host
-  (`PersonHosts.reach`: `spawner.ensure` once, however many requests ask, then the known socket). HTTP is
-  forwarded with `fetch({ unix })`, bodies streamed both ways and `decompress: false`; a WebSocket upgrade
-  is accepted and relayed message by message to a Bun client over `ws+unix://<socket>:<path>`. Each request
-  and each relayed upgrade carries a fresh `x-thinkrail-gateway-principal` for its person, method and
-  target, replacing any the browser sent. The gateway's cookies (`tr_gateway_*`) are taken out of `Cookie`
-  and a host's `Set-Cookie` for them is dropped, so a host never sees or plants a gateway session. A
-  bodiless request that fails on the socket forgets the host and ensures it once more; anything else
-  answers 502, a start that fails 503.
-- With no session: `/access/*` is the gateway's own access routes too, so a host page left open across a
-  gateway restart signs in again with its stored device key and reconnects; a navigation goes to
-  `/gateway/`; anything else is 401.
-- `/llm/*` is 404 there: the model proxy listens on loopback only (below).
-- The request guard applies as on a host; upgrades and every write under `/gateway/` or `/access/` must
-  come from their own origin. Person hosts get the public host names in `THINKRAIL_ALLOWED_HOSTS`, since
-  the gateway forwards the browser's `Host` and `Origin` and the host checks them again.
-
-Only a person's own host is routed today. Reaching another person's host (Share, [[remote-access]]) is
-the host's side already — a person holding the `gateway:<id>` identity there is that gateway person — but
-needs a route and its own origin per host (Decision 7), which the gateway does not have yet.
-
-**Known limit — one origin.** The admin surface and every person's host share the gateway's origin, so
-code a person's host serves (its installed extensions' web halves) runs beside the gateway's session
-cookie; an admin's own host's extensions can therefore call the admin API as the admin. Agent-written
-`/view/` pages are sandboxed and cannot. Per-host origins close this with Share.
+- **Handoff.** Signing in happens on the gateway origin only. `POST /gateway/handoff` (the access request
+  header; the request guard checks `Origin` on every write there) by a signed-in person allocates their
+  port, binds its listener if needed (every handed-out port is bound at start, a retired one too, where
+  it only sends people to sign in) and answers `GatewayHandoff { origin, token, expiresAt }`: a token of
+  32 random bytes for that person's gateway session and that port, single-use and valid 60 s
+  (`HostSessions`, in memory). The gateway page form-posts it to `<host origin>/gateway/sign-in`
+  (`token=…`, at most 4 KiB), which refuses any `Origin` but the gateway's (its public origin for that name,
+  or the same name at the gateway's port) and uses the token up whatever happens. A good one sets
+  `tr_gateway_host_<port>` (`HttpOnly; SameSite=Strict; Path=/`, `Secure` on https, no `Max-Age`) and answers
+  303 to `/`; anything else is 403. Cookies never cross origins: no response on one port sets another's.
+- **Host sessions are aliases.** The cookie's value is a fresh random alias of the gateway session the
+  token was minted for, bound to its port. Every request on the port resolves the gateway session behind
+  it, so signing out on the gateway, a removed person, a revoked device and a gateway restart end it too.
+  Redeeming again for the same session and port replaces the previous alias (one browser, one cookie jar).
+- **A person's port** routes only to that person's host, and only for that person's own session: it reads
+  only its own cookie, an alias of another port is nobody, and a visitor who is not the port's owner is 403
+  (`reaches`). That one predicate is Share's seam: a guest the owner granted reaches the owner's port with
+  a token minted for it, and the gateway signs the guest's id, whom the owner's host already sees as the
+  `gateway:<id>` identity ([[submodule-server-people]] § Gateway-spawned hosts). Without a session a
+  navigation goes to the gateway origin's `/gateway/` (which hands the person off again), `GET
+  /access/whoami` answers the gateway's anonymous whoami — so a host page whose session ended reloads into
+  that — and anything else is 401. `/gateway/*` there is the gateway's (`sign-in`; the rest 404), never a
+  host's, so `/gateway/models` stays socket-only.
+- **Forwarding.** HTTP is forwarded with `fetch({ unix })` to the host's socket (`PersonHosts.reach`:
+  `spawner.ensure` once, however many requests ask, then the known socket), bodies streamed both ways and
+  `decompress: false`; a WebSocket upgrade is accepted and relayed message by message to a Bun client over
+  `ws+unix://<socket>:<path>`. Each request and each relayed upgrade carries a fresh
+  `x-thinkrail-gateway-principal` for the visitor, method and target, replacing any the browser sent. The
+  gateway's cookies (`tr_gateway_*`) are taken out of `Cookie` and a host's `Set-Cookie` for them is
+  dropped, so a host never sees or plants a gateway session. A bodiless request that fails on the socket
+  forgets the host and ensures it once more; anything else answers 502, a start that fails 503.
+- **The gateway origin** serves `/gateway/` (the admin surface's page and assets from
+  `<staticDir>/gateway/`, [[submodule-web-gateway]], any unknown path answered with `gateway.html`, every
+  answer `frame-ancestors 'none'` and `X-Frame-Options: DENY` so a host page cannot frame it),
+  `/gateway/access/*` (the access routes of [[submodule-server-host]] § Access over the gateway's people,
+  session cookie `tr_gateway_session`), `/gateway/handoff` and `/gateway/api/*`. It routes nothing to a
+  host: another navigation goes to `/gateway/`, anything else is 404.
+- **The admin API accepts only the gateway origin:** an `Origin` other than the request's own, or a
+  `Sec-Fetch-Site` other than `same-origin` / `none`, is `foreign-origin` (403) before the admin check, and
+  a mutation also needs the access request header, which no simple cross-origin request can carry.
+- The request guard applies on every port as on a host: upgrades and writes must come from their own
+  origin (the sign-in post excepted, checked as above). Person hosts get the public host names in
+  `THINKRAIL_ALLOWED_HOSTS`, since the gateway forwards the browser's `Host` and `Origin` and the host checks
+  them again. The model proxy is on neither origin (below). Behind a reverse proxy, the proxy must serve
+  each host port as itself, and the gateway needs `--domain` to know its public origin.
 
 ## People and hosts
 
@@ -98,10 +128,11 @@ cookie; an admin's own host's extensions can therefore call the admin API as the
 - A person's spec: `osUserForPerson(id)`, the socket `/run/thinkrail/<user>/host.sock`, the data dir
   `/home/<user>/.thinkrail` (`personDataDir` replaces it), the link file, and the env above. After every
   start the gateway pushes the person's models (below).
-- The admin API (`hasHostAccess(admin)`, `POST` with the access request header, answers the whole
-  `GatewayState`): `invite`, `cancel-invite`, `approve`, `deny`, `remove-person` (people's removal, then the
-  person's relayed sockets close at once, their token is forgotten and their host stopped; the OS account
-  and files stay for the admin), `host` (`start` / `stop` / `restart` through the spawner), `provider`,
+- The admin API (the gateway origin only, `hasHostAccess(admin)`, `POST` with the access request header,
+  answers the whole `GatewayState`): `invite`, `cancel-invite`, `approve`, `deny`, `remove-person` (people's removal, then the
+  person's relayed sockets close at once, their token is forgotten and their host stopped; their host
+  sessions end with their gateway sessions, their port stays retired, and the OS account and files stay for
+  the admin), `host` (`start` / `stop` / `restart` through the spawner), `provider`,
   `remove-provider`, `model-access`. `GET state` asks `spawner.status` for every person; a spawner
   failure is the host's `error` code. Refusals are `{ error: GatewayErrorCode }`.
 

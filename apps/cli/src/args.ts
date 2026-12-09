@@ -45,7 +45,7 @@ export const USAGE = `Usage: thinkrail [options] [project-dir]
                        [--port <n>] [--socket <path>] [--relay] [--relay-url <url> [--relay-token <t>]]
                        [--install]
        thinkrail gateway [--public [--ip <address>] [--domain <name>] | --behind-proxy [--domain <name>]]
-                         [--port <n>] [--llm-port <n>] [--binary <path>]
+                         [--port <n>] [--host-ports <a>-<b>] [--llm-port <n>] [--binary <path>]
        thinkrail claim-link [--url <origin>]
        thinkrail relay [--ip <address>] [--domain <name>] [--port <n>] [--host-ports <a>-<b>]
        thinkrail relay-token
@@ -476,11 +476,14 @@ const SERVE_ONLY_FLAGS = [
 	"--relay-token",
 ];
 export const DEFAULT_LLM_PORT = 24241;
+/** One port per person, for their host's own origin on the gateway's name. */
+export const DEFAULT_GATEWAY_HOST_PORTS = { first: 8443, last: 8942 } as const;
 
 export interface GatewayCliOptions {
 	mode: ServeMode;
 	port: number;
 	identifiers: ServeIdentifier[];
+	hostPorts: { first: number; last: number };
 	llmPort: number;
 	/** The thinkrail executable each person's host runs; the running binary when compiled. */
 	binary: string | undefined;
@@ -503,6 +506,9 @@ Options:
                      with --behind-proxy, the origin your proxy serves). Repeatable.
   --behind-proxy     Listen on 127.0.0.1 only, behind your own reverse proxy.
   --port <n>         Listen port (default ${HTTPS_PORT} with --public, else ${DEFAULT_GATEWAY_PORT}).
+  --host-ports <a>-<b>
+                     One port per person, their host's own origin, kept for good
+                     (default ${DEFAULT_GATEWAY_HOST_PORTS.first}-${DEFAULT_GATEWAY_HOST_PORTS.last}). Behind a proxy, forward each as itself.
   --llm-port <n>     Loopback port of the model proxy people's hosts call (default ${DEFAULT_LLM_PORT}).
   --binary <path>    The thinkrail executable people's hosts run (default: this binary).
   --verbose          Debug-level logging.
@@ -510,6 +516,7 @@ Options:
 
 export function parseGatewayArgs(argv: readonly string[]): GatewayCliOptions {
 	let llmPort = DEFAULT_LLM_PORT;
+	let hostPorts: { first: number; last: number } = { ...DEFAULT_GATEWAY_HOST_PORTS };
 	let binary: string | undefined;
 	let portGiven = false;
 	const rest: string[] = [];
@@ -525,6 +532,8 @@ export function parseGatewayArgs(argv: readonly string[]): GatewayCliOptions {
 			const parsed = parsePort(raw);
 			if (parsed === undefined) throw new Error(`Invalid --llm-port: ${raw}`);
 			llmPort = parsed;
+		} else if (arg === "--host-ports" || arg.startsWith("--host-ports=")) {
+			hostPorts = parsePortRange("--host-ports", value());
 		} else if (arg === "--binary" || arg.startsWith("--binary=")) {
 			binary = value();
 			if (!binary.startsWith("/")) throw new Error("Invalid --binary: it must be an absolute path");
@@ -540,6 +549,7 @@ export function parseGatewayArgs(argv: readonly string[]): GatewayCliOptions {
 		mode: listen.mode,
 		port: portGiven || listen.mode === "public" ? listen.port : DEFAULT_GATEWAY_PORT,
 		identifiers: listen.identifiers,
+		hostPorts,
 		llmPort,
 		binary,
 		verbose: listen.verbose,
