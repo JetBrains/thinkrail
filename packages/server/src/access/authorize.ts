@@ -7,7 +7,14 @@ import {
 	type WsMethodName,
 } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
-import { type AccessResource, type Grant, type Principal, ROLE_ACCESS } from "./principal";
+import {
+	type AccessResource,
+	type Grant,
+	type Principal,
+	ROLE_ACCESS,
+	ROLES,
+	type Role,
+} from "./principal";
 
 /** Where a resource lives, so a grant on a project or workspace covers what is inside it. */
 export interface ResourceLocator {
@@ -76,6 +83,26 @@ function ancestorsOf(
 		case "dialog":
 			return within("session", locator.sessionOfDialog(resource.id));
 	}
+}
+
+/** The highest role the principal holds on the whole host now, or null when it holds none. */
+export function hostRoleOf(principal: Principal, now: number = Date.now()): Role | null {
+	let best: Role | null = null;
+	for (const grant of principal.grants) {
+		if (grant.on !== "host" || (grant.expiresAt !== undefined && grant.expiresAt <= now)) continue;
+		if (best === null || ROLES.indexOf(grant.role) > ROLES.indexOf(best)) best = grant.role;
+	}
+	return best;
+}
+
+/** Whether a host grant lets the principal do anything at `access`, whatever it names. */
+export function hasHostAccess(
+	principal: Principal,
+	access: MethodAccess,
+	now: number = Date.now(),
+): boolean {
+	const role = hostRoleOf(principal, now);
+	return role !== null && accessIncludes(ROLE_ACCESS[role], access);
 }
 
 const sameResource = (a: AccessResource, b: AccessResource | "host"): boolean =>
