@@ -41,20 +41,22 @@ export const Card = forwardRef<HTMLButtonElement, CardProps>(function Card(
 			data-testid={cta ? "welcome-cta" : "welcome-action"}
 			{...rest}
 			className={cn(
-				"relative flex h-[150px] w-[220px] flex-col items-start justify-between rounded-sm border bg-clip-padding p-16 text-left transition-colors focus-visible:focus-ring",
+				"flex min-h-[150px] w-[220px] flex-col items-start justify-between gap-8 rounded-sm border bg-clip-padding p-16 text-left transition-colors focus-visible:focus-ring",
 				primary
 					? "border-primary-muted bg-primary-subtle hover:bg-primary-soft"
 					: "border-border-default bg-container-workspace-bg hover:border-primary-muted hover:bg-container-elevated-bg",
 				className,
 			)}
 		>
-			{tag ? (
-				<span className="absolute top-12 right-12 rounded-full border border-primary-muted bg-clip-padding bg-primary-subtle px-8 py-2 tr-text-label-pill text-primary">
-					{tag}
-				</span>
-			) : null}
-			<Icon className={cn("size-24", primary ? "text-primary" : "text-text-muted")} />
-			<span className="w-full">
+			<span className="flex w-full items-start justify-between gap-8">
+				<Icon className={cn("size-24 shrink-0", primary ? "text-primary" : "text-text-muted")} />
+				{tag ? (
+					<span className="min-w-0 wrap-anywhere rounded-full border border-primary-muted bg-clip-padding bg-primary-subtle px-8 py-2 text-center tr-text-label-pill text-primary">
+						{tag}
+					</span>
+				) : null}
+			</span>
+			<span className="w-full wrap-anywhere">
 				<span className="block tr-title-card text-text-default">{title}</span>
 				<span className="mt-2 block text-text-muted tr-text-metadata leading-snug">{subtitle}</span>
 			</span>

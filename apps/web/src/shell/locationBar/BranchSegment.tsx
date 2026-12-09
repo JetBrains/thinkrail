@@ -45,7 +45,7 @@ function Row({
 }) {
 	return (
 		<div className="flex min-h-28 items-center gap-8 px-12">
-			<span className="w-[88px] shrink-0 whitespace-nowrap text-text-subtle tr-text-metadata">
+			<span className="w-[88px] shrink-0 wrap-anywhere py-4 text-text-subtle tr-text-metadata">
 				{label}
 			</span>
 			<span className="flex min-w-0 flex-1 items-center gap-8 text-text-default tr-text-ui">
@@ -234,7 +234,7 @@ export function BranchSegment({
 							data-testid="scope-remote-summary"
 							className={cn(
 								summary.diverges ? "text-text-default" : "text-text-muted",
-								"truncate tr-text-ui",
+								"min-w-0 wrap-anywhere tr-text-ui",
 							)}
 						>
 							{summary.text}
