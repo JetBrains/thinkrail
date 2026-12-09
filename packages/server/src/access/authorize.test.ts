@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { AccessDeniedError, authorize, type ResourceLocator } from "./authorize";
+import {
+	AccessDeniedError,
+	authorize,
+	canReach,
+	canSee,
+	holdsGrant,
+	type ResourceLocator,
+} from "./authorize";
 import { type Grant, LOCAL_OWNER, type Principal } from "./principal";
 
 const locator: ResourceLocator = {
@@ -31,8 +38,31 @@ describe("authorize", () => {
 	test("refuses unknown methods and host-wide requests to a scoped principal", () => {
 		const viewer = person({ role: "viewer", on: { kind: "project", id: "p1" } });
 		expect(allowed(viewer, "no.such.method", {})).toBe(false);
-		expect(allowed(viewer, "project.list", {})).toBe(false);
-		expect(allowed(viewer, "session.stateList", {})).toBe(false);
+		expect(allowed(viewer, "settings.update", { config: {} })).toBe(false);
+		expect(allowed(viewer, "workspace.listCreations", {})).toBe(false);
+		expect(allowed(viewer, "provider.status", {})).toBe(false);
+	});
+
+	test("lets any granted principal call a catalog or a shared host read, but not a principal without a live grant", () => {
+		const viewer = person({ role: "viewer", on: { kind: "session", id: "s1" } });
+		for (const method of ["project.list", "session.stateList", "model.list", "themes.list"]) {
+			expect([method, allowed(viewer, method, {})]).toEqual([method, true]);
+		}
+		expect(allowed(viewer, "presence.update", { sessionId: null })).toBe(true);
+		expect(allowed(viewer, "presence.update", { sessionId: "s1" })).toBe(true);
+		expect(allowed(viewer, "presence.update", { sessionId: "s2" })).toBe(false);
+		const expired = person({ role: "viewer", on: { kind: "session", id: "s1" }, expiresAt: 10 });
+		expect(allowed(expired, "project.list", {}, 20)).toBe(false);
+		expect(allowed(person(), "model.list", {})).toBe(false);
+	});
+
+	test("lists a project's workspaces and a workspace's chats to whoever sees them", () => {
+		const chat = person({ role: "prompter", on: { kind: "session", id: "s1" } });
+		expect(allowed(chat, "workspace.list", { projectId: "p1" })).toBe(true);
+		expect(allowed(chat, "workspace.list", { projectId: "p2" })).toBe(false);
+		expect(allowed(chat, "session.list", { workspaceId: "w1" })).toBe(true);
+		expect(allowed(chat, "session.list", { workspaceId: "w2" })).toBe(false);
+		expect(allowed(chat, "fs.readDir", { workspaceId: "w1", path: "" })).toBe(false);
 	});
 
 	test("a viewer of one chat reads it and nothing else", () => {
@@ -117,5 +147,51 @@ describe("authorize", () => {
 		} catch (error) {
 			expect((error as AccessDeniedError).code).toBe("ACCESS_DENIED");
 		}
+	});
+});
+
+describe("catalog visibility", () => {
+	const scopes = [
+		{ kind: "session", id: "s1" },
+		{ kind: "workspace", id: "w1" },
+		{ kind: "project", id: "p1" },
+	] as const;
+	const roles = ["viewer", "prompter", "full"] as const;
+
+	for (const on of scopes) {
+		for (const role of roles) {
+			test(`a ${role} of ${on.kind} ${on.id} reaches what is inside it and sees what holds it`, () => {
+				const principal = person({ role, on });
+				const reached = (kind: "project" | "workspace" | "session", id: string) =>
+					canReach(principal, "read", { kind, id }, locator);
+				const seen = (kind: "project" | "workspace" | "session", id: string) =>
+					canSee(principal, "read", { kind, id }, locator);
+				expect(seen("project", "p1")).toBe(true);
+				expect(seen("workspace", "w1")).toBe(true);
+				expect(reached("session", "s1")).toBe(true);
+				expect(seen("project", "p2")).toBe(false);
+				expect(seen("workspace", "w3")).toBe(false);
+				expect(seen("session", "s3")).toBe(false);
+				expect(reached("workspace", "w1")).toBe(on.kind !== "session");
+				expect(reached("project", "p1")).toBe(on.kind === "project");
+				expect(seen("workspace", "w2")).toBe(on.kind === "project");
+				expect(seen("session", "s2")).toBe(on.kind === "project");
+				expect(canReach(principal, "write", { kind: "session", id: "s1" }, locator)).toBe(
+					role !== "viewer",
+				);
+				expect(canReach(principal, "execute", { kind: "session", id: "s1" }, locator)).toBe(
+					role === "full",
+				);
+			});
+		}
+	}
+
+	test("a host grant reaches and sees everything, an expired one nothing", () => {
+		const host = person({ role: "viewer", on: "host" });
+		expect(canReach(host, "read", { kind: "session", id: "s-not-loaded" }, locator)).toBe(true);
+		const expired = person({ role: "full", on: { kind: "project", id: "p1" }, expiresAt: 5 });
+		expect(canSee(expired, "read", { kind: "project", id: "p1" }, locator, 6)).toBe(false);
+		expect(holdsGrant(expired, "read", 4)).toBe(true);
+		expect(holdsGrant(expired, "read", 6)).toBe(false);
 	});
 });
