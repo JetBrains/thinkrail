@@ -438,8 +438,10 @@ Row/step ids are stable across streaming snapshots (the outer run's first atomic
 block's message-anchored index, and each tool's own id — pi appends, never reorders), so fold state survives
 re-derivation and virtualization: **every fold surface (outer activity groups, nested thinking groups, tool
 rows, `ToolCard`, the divider's multi-artifact chips) records manual toggles in the shared `foldState` cache**
-(`foldState.ts`, keyed by row/step id. Two hooks over that module: **`useFold`** for independent booleans,
-and **`useSelection`** for a single-choice group — the divider's chips, which store the *selected key* under
+(`foldState.ts`, keyed by row/step id. Three hooks over that module: **`useFold`** for independent booleans,
+**`useDetailFold`** for the detail surfaces — activity groups and steps, `ToolCard`, `Collapsible`,
+background and subagent results — seeded by `AppConfig.showStepDetails`, and **`useSelection`** for a
+single-choice group — the divider's chips, which store the *selected key* under
 `${rowId}:artifacts` rather than a boolean per side, so "only one list open" cannot be violated;
 the `AskUserQuestionCard` pattern, see [[module-ext-ask-user-question]]; deliberately
 never evicted — growth is bounded by manual toggles). A manual toggle always wins — over auto-expand

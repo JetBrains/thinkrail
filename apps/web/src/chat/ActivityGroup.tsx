@@ -14,7 +14,7 @@ import { firstNonBlankLine } from "@/lib";
 import type { ActivityBreadcrumbKind } from "./activityBreadcrumbs";
 import { CONTENT_WIDTH_BREAKOUT } from "./contentWidth";
 import { PendingExtUiContext, ToolPromptSlot } from "./ExtUiPrompt";
-import { useFold } from "./foldState";
+import { useDetailFold } from "./foldState";
 import type { ActivityStep, RoutineToolStep, ThinkingStep } from "./rows";
 import { ToolRendererBody } from "./ToolRendererBody";
 import { TranscriptItem } from "./TranscriptItem";
@@ -199,7 +199,7 @@ function GroupDisclosure({
 	awaiting: React.ReactNode;
 	children: React.ReactNode;
 }) {
-	const [expanded, toggle, toggleRef] = useFold(id);
+	const [expanded, toggle, toggleRef] = useDetailFold(id);
 	return (
 		<div
 			data-testid={testId}
@@ -375,7 +375,7 @@ function RoutineToolRow({
 	onOpenFile?: ((path: string) => void) | undefined;
 }) {
 	const t = useT();
-	const [expanded, toggle, toggleRef] = useFold(step.id);
+	const [expanded, toggle, toggleRef] = useDetailFold(step.id);
 	const status: ToolStatus = step.tool?.status ?? (step.dead ? "error" : "running");
 	const renderProps = toolRenderProps(step, workspaceRoot, onOpenFile);
 	const registry = useToolRegistry();

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { expandFolds, useFold } from "./foldState";
+import { expandFolds, StepDetailsProvider, useDetailFold, useFold } from "./foldState";
 
 type ReactGlobals = { IS_REACT_ACT_ENVIRONMENT?: boolean | undefined; window?: unknown };
 const globals = globalThis as ReactGlobals;
@@ -57,5 +57,35 @@ test("expanding folds opens a mounted fold and one that mounts later", async () 
 		),
 	);
 	expect(seen["fold-test:later"]).toBe(true);
+	await act(async () => root.unmount());
+});
+
+test("detail folds follow the step-details default while keeping their own fallback", async () => {
+	const seen: Record<string, boolean> = {};
+	function Fold({ id, fallback }: { id: string; fallback?: boolean }) {
+		const [expanded] = useDetailFold(id, fallback);
+		seen[id] = expanded;
+		return null;
+	}
+	const root = headlessRoot();
+	await act(async () =>
+		root.render(
+			<StepDetailsProvider defaultExpanded={false}>
+				<Fold id="fold-test:detail-off" />
+				<Fold id="fold-test:detail-fallback" fallback />
+			</StepDetailsProvider>,
+		),
+	);
+	expect(seen["fold-test:detail-off"]).toBe(false);
+	expect(seen["fold-test:detail-fallback"]).toBe(true);
+
+	await act(async () =>
+		root.render(
+			<StepDetailsProvider defaultExpanded>
+				<Fold id="fold-test:detail-on" />
+			</StepDetailsProvider>,
+		),
+	);
+	expect(seen["fold-test:detail-on"]).toBe(true);
 	await act(async () => root.unmount());
 });
