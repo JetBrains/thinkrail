@@ -1,10 +1,11 @@
+import { GATEWAY_SPAWNER_KINDS, type GatewaySpawnerKind } from "@thinkrail/contracts";
 import { type ContainerSpawnerOptions, createContainerSpawner } from "./container";
 import { createOsUserSpawner, type OsUserSpawnerOptions, refuse } from "./osUser";
 import type { HostSpawner } from "./spawner";
 
 /** The gateway's "Spawner" setting: OS users or containers. */
-export const SPAWNER_KINDS = ["os-user", "container"] as const;
-export type SpawnerKind = (typeof SPAWNER_KINDS)[number];
+export const SPAWNER_KINDS = GATEWAY_SPAWNER_KINDS;
+export type SpawnerKind = GatewaySpawnerKind;
 
 export function isSpawnerKind(value: unknown): value is SpawnerKind {
 	return typeof value === "string" && (SPAWNER_KINDS as readonly string[]).includes(value);

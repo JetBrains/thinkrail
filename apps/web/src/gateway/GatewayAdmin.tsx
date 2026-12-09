@@ -12,16 +12,23 @@ import type {
 	AccessPerson,
 	GatewayApiParams,
 	GatewayApiRoute,
+	GatewayContainerEngine,
 	GatewayHost,
 	GatewayHostAction,
 	GatewayHostError,
 	GatewayProvider,
 	GatewayProviderDraft,
 	GatewayProviderKind,
+	GatewaySpawnerKind,
+	GatewaySpawnerSetting,
 	GatewayState,
 	PendingJoin,
 } from "@thinkrail/contracts";
-import { GATEWAY_PROVIDER_KINDS } from "@thinkrail/contracts";
+import {
+	GATEWAY_CONTAINER_ENGINES,
+	GATEWAY_PROVIDER_KINDS,
+	GATEWAY_SPAWNER_KINDS,
+} from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { localeOf, type Translator, useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
@@ -68,6 +75,16 @@ const HOST_ERROR: { readonly [E in GatewayHostError]: MessageKey } = {
 	SPAWNER_COMMAND_FAILED: "gateway.hostError.commandFailed",
 	SPAWNER_START_TIMEOUT: "gateway.hostError.startTimeout",
 	GATEWAY_HOST_UNREACHABLE: "gateway.hostError.unreachable",
+};
+
+const SPAWNER_LABEL: { readonly [K in GatewaySpawnerKind]: MessageKey } = {
+	"os-user": "gateway.spawner.osUser",
+	container: "gateway.spawner.container",
+};
+
+const ENGINE_LABEL: { readonly [E in GatewayContainerEngine]: MessageKey } = {
+	docker: "gateway.spawner.docker",
+	podman: "gateway.spawner.podman",
 };
 
 /** The admin actions that answer with the new state; an invite also answers its link. */
@@ -156,12 +173,15 @@ function PersonRow({
 	person,
 	host,
 	revoked,
+	spawner,
 	act,
 	onRemove,
 }: {
 	person: AccessPerson;
 	host: GatewayHost | undefined;
 	revoked: boolean;
+	/** The kind new hosts start under, when the admin can switch it. */
+	spawner: GatewaySpawnerKind | undefined;
 	act: GatewayAct;
 	onRemove: (person: AccessPerson) => void;
 }) {
@@ -176,6 +196,9 @@ function PersonRow({
 					<span className="tr-title-compact text-text-default">{person.name}</span>
 					{person.role === "owner" ? <Tag>{t("gateway.people.admin")}</Tag> : null}
 					{revoked ? <Tag>{t("gateway.models.revoked")}</Tag> : null}
+					{host?.spawner && spawner && host.spawner !== spawner ? (
+						<Tag>{t("gateway.spawner.restartToSwitch")}</Tag>
+					) : null}
 				</span>
 				<span data-testid="gateway-host-status" className="tr-text-metadata text-text-muted">
 					{hostLabel(t, host)}
@@ -279,6 +302,7 @@ function PeopleSection({ state, act }: { state: GatewayState; act: GatewayAct })
 						person={person}
 						host={state.hosts.find((host) => host.personId === person.id)}
 						revoked={revoked.has(person.id)}
+						spawner={state.spawner?.kind}
 						act={act}
 						onRemove={setRemoving}
 					/>
@@ -555,6 +579,131 @@ function ProviderForm({
 	);
 }
 
+function spawnerSummary(t: Translator, setting: GatewaySpawnerSetting): string {
+	return setting.kind === "os-user"
+		? t("gateway.spawner.current.osUser")
+		: t("gateway.spawner.current.container", {
+				engine: t(ENGINE_LABEL[setting.engine]),
+				image: setting.image,
+			});
+}
+
+/** Which backend new hosts start under: OS users, or containers of an engine, image and network. */
+export function SpawnerSection({
+	setting,
+	act,
+}: {
+	setting: GatewaySpawnerSetting;
+	act: GatewayAct;
+}) {
+	const t = useT();
+	const ids = useId();
+	const [kind, setKind] = useState<GatewaySpawnerKind>(setting.kind);
+	const [engine, setEngine] = useState<GatewayContainerEngine>(
+		setting.kind === "container" ? setting.engine : "docker",
+	);
+	const [image, setImage] = useState(setting.kind === "container" ? setting.image : "");
+	const [network, setNetwork] = useState(
+		setting.kind === "container" ? (setting.network ?? "") : "",
+	);
+	const chosen: GatewaySpawnerSetting | null =
+		kind === "os-user"
+			? { kind }
+			: image.trim()
+				? {
+						kind,
+						engine,
+						image: image.trim(),
+						...(network.trim() ? { network: network.trim() } : {}),
+					}
+				: null;
+	const changed = chosen !== null && JSON.stringify(chosen) !== JSON.stringify(setting);
+	const submit = (event: FormEvent) => {
+		event.preventDefault();
+		if (chosen && changed) act("spawner", chosen);
+	};
+	return (
+		<Section
+			testId="gateway-spawner"
+			title={t("gateway.spawner.title")}
+			description={t("gateway.spawner.description")}
+		>
+			<p data-testid="gateway-spawner-current" className="tr-text-ui text-text-default">
+				{spawnerSummary(t, setting)}
+			</p>
+			<form className="flex flex-col gap-12" onSubmit={submit}>
+				<div className="flex gap-4">
+					{GATEWAY_SPAWNER_KINDS.map((option) => (
+						<ToggleSegment
+							key={option}
+							testid={`gateway-spawner-kind-${option}`}
+							label={t(SPAWNER_LABEL[option])}
+							active={kind === option}
+							onClick={() => setKind(option)}
+						/>
+					))}
+				</div>
+				{kind === "container" ? (
+					<>
+						<div className="flex flex-col gap-4">
+							<span className="tr-title-compact text-text-default">
+								{t("gateway.spawner.engine")}
+							</span>
+							<div className="flex gap-4">
+								{GATEWAY_CONTAINER_ENGINES.map((option) => (
+									<ToggleSegment
+										key={option}
+										testid={`gateway-spawner-engine-${option}`}
+										label={t(ENGINE_LABEL[option])}
+										active={engine === option}
+										onClick={() => setEngine(option)}
+									/>
+								))}
+							</div>
+						</div>
+						<label htmlFor={`${ids}-image`} className="flex flex-col gap-4">
+							<span className="tr-title-compact text-text-default">
+								{t("gateway.spawner.image")}
+							</span>
+							<input
+								id={`${ids}-image`}
+								data-testid="gateway-spawner-image"
+								autoComplete="off"
+								spellCheck={false}
+								value={image}
+								onChange={(event) => setImage(event.target.value)}
+								className={FIELD}
+							/>
+							<span className="tr-text-metadata text-text-muted">
+								{t("gateway.spawner.imageHint")}
+							</span>
+						</label>
+						<label htmlFor={`${ids}-network`} className="flex flex-col gap-4">
+							<span className="tr-title-compact text-text-default">
+								{t("gateway.spawner.network")}
+							</span>
+							<input
+								id={`${ids}-network`}
+								data-testid="gateway-spawner-network"
+								autoComplete="off"
+								spellCheck={false}
+								value={network}
+								onChange={(event) => setNetwork(event.target.value)}
+								className={FIELD}
+							/>
+						</label>
+					</>
+				) : null}
+				<div className="flex justify-end">
+					<Button type="submit" size="l" data-testid="gateway-spawner-save" disabled={!changed}>
+						{t("common.save")}
+					</Button>
+				</div>
+			</form>
+		</Section>
+	);
+}
+
 function ProvidersSection({
 	providers,
 	act,
@@ -744,6 +893,9 @@ export function GatewayAdminView({
 					act={act}
 					invite={invite}
 				/>
+				{state.spawner ? (
+					<SpawnerSection key={JSON.stringify(state.spawner)} setting={state.spawner} act={act} />
+				) : null}
 				<ProvidersSection providers={state.providers} act={act} />
 				<UsageSection state={state} />
 			</div>

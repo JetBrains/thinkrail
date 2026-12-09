@@ -58,6 +58,10 @@ Full-window, one centered card, owned UI primitives, every string from `en.json`
   the user agent), Claim. Success opens the app at `/`, or at the link's route (below).
 - **Join** — the same fields, without "Your name" when the link adds a device to an existing person
   (`&device=1` in its fragment; `&name=` starts "Your name" with the invitee's name the owner typed).
+  When whoami says `gatewayGuest` — a team gateway's person on another person's host, signed by the
+  gateway ([[submodule-server-gateway]] § Guests) — there is no "This device" and no device key: the page
+  posts `/access/gateway-join` (`gatewayJoinRequest`: the token's MAC over `gatewayJoinTranscript`, whose
+  hash is the code), and once approved it just opens the app, since the gateway's signature is the sign-in.
   Pending shows the code and polls `POST /access/join-status` every 2 s; approved signs in and opens the
   app — at the link's route when it carries one; denied, expired (or a host that forgot the join) say so.
 - **Wrong host** — "This link is for another host", the fingerprint of the host that answered; nothing was
@@ -83,7 +87,8 @@ known, else the first public URL — an owner on `localhost` or an SSH tunnel sh
 ## Boundary
 
 - **Public surface:** the `index.ts` barrel — `bootAccess`, `AccessBoot`, `inviteLink`, `linkOrigin`,
-  `watchAccess`, `AccessScreen`, `setAccessEndpoint`, `AccessEndpoint`.
+  `watchAccess`, `AccessScreen`, `setAccessEndpoint`, `AccessEndpoint`, and `tokenIdOf` (a link token's
+  SHA-256, which the gateway page sends as a Share link's `inviteId`).
 - **Allowed deps:** `contracts` (access wire and transcripts), `store` (the connection status the watch
   follows), `ui`, `@thinkrail/locales/react`, React, Remix Icon.
 - **Forbidden:** `transport` (the boot runs before the transport exists; `/access/*` is plain same-origin

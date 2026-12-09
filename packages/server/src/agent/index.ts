@@ -48,7 +48,12 @@ export {
 	setSpecsEnabledResolver,
 } from "./extensions";
 export { setGatewayModels } from "./gatewayModels";
-export { guestCallNeedsOwner, guestDriversOf } from "./guestPolicy";
+export {
+	type GuestApprovalStore,
+	guestCallNeedsOwner,
+	guestDriversOf,
+	setGuestApprovalStore,
+} from "./guestPolicy";
 export {
 	effectiveMcpServerConfig,
 	HOST_BUILTIN_EXTENSION_NAMES,

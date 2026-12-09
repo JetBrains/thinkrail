@@ -1,16 +1,24 @@
+import { isIP } from "node:net";
 import { join, normalize } from "node:path";
 import {
 	ACCESS_REQUEST_HEADER,
 	ACCESS_ROUTE,
 	GATEWAY_ACCESS_ROUTE,
 	GATEWAY_API_ROUTE,
+	GATEWAY_HANDOFF_NEXT_FIELD,
 	GATEWAY_HANDOFF_ROUTE,
 	GATEWAY_HANDOFF_TOKEN_FIELD,
+	GATEWAY_HOST_PORT_PARAM,
 	GATEWAY_HOST_SIGN_IN_PATH,
 	GATEWAY_LLM_ROUTE,
+	GATEWAY_NEXT_PARAM,
 	GATEWAY_ROUTE,
 	type GatewayHandoff,
+	type GatewayHandoffRequest,
+	isAccessKey,
+	isGatewayNextPath,
 } from "@thinkrail/contracts";
+import { CodedError } from "@thinkrail/shared/codedError";
 import type { Server } from "bun";
 import { ANONYMOUS, type Principal } from "../access";
 import {
@@ -48,13 +56,15 @@ import {
 	type RelayedSocket,
 	SocketRelay,
 } from "./proxy";
-import { OS_USER_LAYOUT } from "./spawnerSetting";
+import { OS_USER_LAYOUT, type SpawnerChoice, writeSpawnerSetting } from "./spawnerSetting";
 import { GatewayStore } from "./store";
 
 const log = logger("gateway");
 const PAGE = "gateway.html";
 const MAX_SIGN_IN_BODY_BYTES = 4096;
 const WHOAMI_PATH = `${ACCESS_ROUTE}whoami`;
+const LOOPBACK = "127.0.0.1";
+const UNSPECIFIED_ADDRESSES: ReadonlySet<string> = new Set(["0.0.0.0", "::", "0:0:0:0:0:0:0:0"]);
 
 export interface GatewayOptions {
 	readonly port: number;
@@ -79,6 +89,8 @@ export interface GatewayOptions {
 	readonly personDataDir?: (osUser: string) => string;
 	/** Each person's host socket, by OS user: in their runtime directory by default. */
 	readonly personSocket?: (osUser: string) => string;
+	/** The Spawner setting `spawner` was built from, which the admin page shows and switches; absent, the backend is fixed. */
+	readonly spawnerChoice?: SpawnerChoice;
 }
 
 export interface RunningGateway {
@@ -89,6 +101,8 @@ export interface RunningGateway {
 	readonly linkFingerprint: string;
 	/** The claim token while nobody administers the gateway yet, for the launcher's claim link. */
 	readonly claimToken: { readonly token: string; readonly expiresAt: number } | null;
+	/** The kind of backend new hosts start under (`os-user`, `container`). */
+	readonly spawner: string;
 	stop(): void;
 }
 
@@ -146,14 +160,39 @@ function originAt(url: URL, port: number): string {
 	return origin.origin;
 }
 
-const reaches = (visitor: string, owner: string): boolean => visitor === owner;
-
-async function handoffTokenOf(req: Request): Promise<string | null> {
+async function boundedText(req: Request): Promise<string | null> {
 	const declared = Number(req.headers.get("content-length") ?? Number.NaN);
 	if (!(declared <= MAX_SIGN_IN_BODY_BYTES)) return null;
 	const raw = await req.text();
-	if (raw.length > MAX_SIGN_IN_BODY_BYTES) return null;
-	return new URLSearchParams(raw).get(GATEWAY_HANDOFF_TOKEN_FIELD);
+	return raw.length > MAX_SIGN_IN_BODY_BYTES ? null : raw;
+}
+
+async function signInFieldsOf(req: Request): Promise<{ token: string | null; next: string }> {
+	const fields = new URLSearchParams((await boundedText(req)) ?? "");
+	const next = fields.get(GATEWAY_HANDOFF_NEXT_FIELD);
+	return {
+		token: fields.get(GATEWAY_HANDOFF_TOKEN_FIELD),
+		next: isGatewayNextPath(next) ? next : "/",
+	};
+}
+
+async function handoffRequestOf(req: Request): Promise<GatewayHandoffRequest | null> {
+	const raw = await boundedText(req);
+	if (raw === null) return null;
+	let body: unknown;
+	try {
+		body = raw.trim() === "" ? {} : JSON.parse(raw);
+	} catch {
+		return null;
+	}
+	if (typeof body !== "object" || body === null) return null;
+	const { port, inviteId } = body as Record<string, unknown>;
+	if (port !== undefined && !Number.isInteger(port)) return null;
+	if (inviteId !== undefined && !isAccessKey(inviteId)) return null;
+	return {
+		...(typeof port === "number" ? { port } : {}),
+		...(typeof inviteId === "string" ? { inviteId } : {}),
+	};
 }
 
 /** The team server: its own people, one host per person through the spawner, routing, and the model proxy. */
@@ -169,13 +208,15 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 	const passedHosts = [...allowedHostsFromEnv(), ...publicNames];
 	let llmPort = options.llmPort;
 	const hosts = new PersonHosts({
-		spawner,
+		backend: {
+			spawner,
+			personDataDir: options.personDataDir ?? OS_USER_LAYOUT.personDataDir,
+			personSocket: options.personSocket ?? OS_USER_LAYOUT.personSocket,
+		},
 		store,
 		people,
-		dataDirFor: options.personDataDir ?? OS_USER_LAYOUT.personDataDir,
-		socketFor: options.personSocket ?? OS_USER_LAYOUT.personSocket,
 		env: passedHosts.length > 0 ? { [ALLOWED_HOSTS_ENV]: passedHosts.join(",") } : {},
-		modelOrigin: () => `http://127.0.0.1:${llmPort}`,
+		modelOrigin: (backend) => modelOriginFor(backend),
 	});
 	const relay = new SocketRelay();
 	const sessions = new HostSessions(people);
@@ -184,29 +225,57 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 		publicUrls: () => publicUrls,
 		state: people,
 	});
+	const choice = options.spawnerChoice;
+	let spawnerSetting = choice?.setting;
 	const admin = createAdminApi({
 		people,
 		store,
 		hosts,
 		publicUrls,
 		onRemoved: (personId) => relay.closeFor(personId),
+		spawner: choice
+			? {
+					setting: () => spawnerSetting,
+					choose: (setting) => {
+						const backend = choice.build(setting);
+						writeSpawnerSetting(dir, setting);
+						hosts.use(backend);
+						spawnerSetting = setting;
+					},
+				}
+			: null,
 	});
 	const modelProxy = createModelProxy({ store, people });
 	const guard = createRequestGuard({ bindHost: hostname, allowedHosts: passedHosts });
 	if (mintClaimToken(state)) log.info("this gateway has no admin yet; a claim link is ready");
 
-	const llm = Bun.serve({
-		port: llmPort,
-		hostname: "127.0.0.1",
-		idleTimeout: 0,
-		fetch(req) {
-			const url = new URL(req.url);
-			return url.pathname.startsWith(GATEWAY_LLM_ROUTE)
-				? modelProxy(req, url)
-				: new Response("not found", { status: 404 });
-		},
-	});
+	const serveModels = (hostname: string) =>
+		Bun.serve({
+			port: llmPort,
+			hostname,
+			idleTimeout: 0,
+			fetch(req) {
+				const url = new URL(req.url);
+				return url.pathname.startsWith(GATEWAY_LLM_ROUTE)
+					? modelProxy(req, url)
+					: new Response("not found", { status: 404 });
+			},
+		});
+	const llm = serveModels(LOOPBACK);
 	llmPort = llm.port ?? llmPort;
+	const hostSideListeners = new Map<string, ReturnType<typeof serveModels>>();
+	const modelOriginFor = async (backend: HostSpawner): Promise<string> => {
+		if (!backend.hostAddress) return `http://${LOOPBACK}:${llmPort}`;
+		const address = await backend.hostAddress();
+		const family = isIP(address);
+		if (family === 0 || UNSPECIFIED_ADDRESSES.has(address)) {
+			throw new CodedError("SPAWNER_COMMAND_FAILED", "not an address the model proxy may bind");
+		}
+		if (address !== LOOPBACK && !hostSideListeners.has(address)) {
+			hostSideListeners.set(address, serveModels(address));
+		}
+		return `http://${family === 6 ? `[${address}]` : address}:${llmPort}`;
+	};
 	const ports = new HostPorts(dir, options.hostPorts, [
 		port,
 		llmPort,
@@ -254,7 +323,7 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 		if (req.headers.get("origin") !== gatewayOrigin(url)) {
 			return refusalResponse({ code: "HOST_FOREIGN_ORIGIN" });
 		}
-		const token = await handoffTokenOf(req);
+		const { token, next } = await signInFieldsOf(req);
 		const alias = token ? sessions.redeem(token, port) : null;
 		if (!alias) {
 			return text("This sign-in link was used or has expired. Open your workspace again.", 403);
@@ -263,7 +332,7 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 		return new Response(null, {
 			status: 303,
 			headers: {
-				Location: "/",
+				Location: next,
 				"Cache-Control": "no-store",
 				"Set-Cookie": `${hostCookieName(port)}=${alias}; HttpOnly; SameSite=Strict; Path=/${secure}`,
 			},
@@ -283,16 +352,33 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 		if (signingIn) return signIn(req, url, port);
 		if (url.pathname.startsWith(GATEWAY_ROUTE)) return text("not found", 404);
 		const owner = ports.personAt(port);
-		const visitor = sessions.personAt(cookieValue(req, hostCookieName(port)), port);
-		if (owner === undefined || visitor === null) {
+		const alias = sessions.aliasAt(cookieValue(req, hostCookieName(port)), port);
+		const toGateway = (): Response =>
+			redirect(
+				`${gatewayOrigin(url)}${GATEWAY_ROUTE}${
+					owner === undefined
+						? ""
+						: `?${new URLSearchParams({
+								[GATEWAY_HOST_PORT_PARAM]: String(port),
+								[GATEWAY_NEXT_PARAM]: `${url.pathname}${url.search}`,
+							})}`
+				}`,
+			);
+		if (owner === undefined || alias === null) {
 			if (url.pathname === WHOAMI_PATH && !isWrite(req)) {
 				return accessRoutes.serve(req, url, { principal: ANONYMOUS, address, cookies: null });
 			}
-			return navigates(req)
-				? redirect(`${gatewayOrigin(url)}${GATEWAY_ROUTE}`)
-				: text("unauthorized", 401);
+			return navigates(req) ? toGateway() : text("unauthorized", 401);
 		}
-		if (!reaches(visitor, owner)) return text("This host is not shared with you.", 403);
+		const visitor = alias.personId;
+		const joining = url.pathname.startsWith(ACCESS_ROUTE) && !isUpgrade(req);
+		if (visitor !== owner && !joining) {
+			const { granted, invited } = await hosts.guestOf(owner, visitor, alias.inviteId);
+			const reads = !isUpgrade(req) && !isWrite(req);
+			if (!granted && !(invited && reads)) {
+				return navigates(req) ? toGateway() : text("This host is not shared with you.", 403);
+			}
+		}
 		return proxied(req, url, srv, owner, visitor);
 	};
 
@@ -311,15 +397,39 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 		);
 	};
 
-	const handoff = (req: Request, url: URL, session: string | null, principal: Principal) => {
+	const guestPort = async (
+		port: number,
+		visitor: string,
+		inviteId: string | undefined,
+	): Promise<number | Response> => {
+		const owner = ports.personAt(port);
+		if (owner === undefined || !state.store.person(owner)) return gatewayRefusal("not-found");
+		const { granted, invited } = await hosts.guestOf(owner, visitor, inviteId);
+		return granted || invited ? port : gatewayRefusal("forbidden");
+	};
+
+	const handoff = async (
+		req: Request,
+		url: URL,
+		session: string | null,
+		principal: Principal,
+	): Promise<Response> => {
 		if (req.method !== "POST") return gatewayRefusal("invalid-request");
 		if (req.headers.get(ACCESS_REQUEST_HEADER.name) !== ACCESS_REQUEST_HEADER.value) {
 			return gatewayRefusal("missing-header");
 		}
 		if (!session || principal.personId === undefined) return gatewayRefusal("forbidden");
+		const asked = await handoffRequestOf(req);
+		if (!asked) return gatewayRefusal("invalid-request");
 		let hostPort: number;
 		try {
-			hostPort = ports.portOf(principal.personId);
+			const own = ports.portOf(principal.personId);
+			const chosen =
+				asked.port === undefined || asked.port === own
+					? own
+					: await guestPort(asked.port, principal.personId, asked.inviteId);
+			if (chosen instanceof Response) return chosen;
+			hostPort = chosen;
 			servePort(hostPort);
 		} catch (error) {
 			log.warn("a person's host origin could not be served", error);
@@ -327,7 +437,7 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 		}
 		const answer: GatewayHandoff = {
 			origin: originAt(url, hostPort),
-			...sessions.mint(session, hostPort),
+			...sessions.mint(session, hostPort, asked.inviteId),
 		};
 		return Response.json(answer, { headers: { "Cache-Control": "no-store" } });
 	};
@@ -378,11 +488,15 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 		get claimToken() {
 			return liveClaimToken(state);
 		},
+		get spawner() {
+			return spawnerSetting?.kind ?? spawner.kind;
+		},
 		stop() {
 			relay.closeAll();
 			for (const listener of personListeners.values()) listener.stop(true);
 			listeners.stop(true);
 			llm.stop(true);
+			for (const listener of hostSideListeners.values()) listener.stop(true);
 			store.flush();
 		},
 	};

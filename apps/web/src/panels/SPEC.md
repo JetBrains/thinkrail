@@ -1939,7 +1939,9 @@ a project picker, the prompt hero, and the reused
   (connecting, reachable at its browser URL with the installed apps' URL, retrying, refused, or not the relay
   the URL names), the form keeping the link's URL (a fresh token re-pairs, another URL switches relays), and
   *Stop using this relay* (`access.relayUnlink`, disabled without a link; both rows stay shown so search
-  reaches them); **Tailscale** (from `TAILSCALE_PROTOCOL_VERSION`,
+  reaches them), and, from `RELAY_UNPAIR_PROTOCOL_VERSION`, *Unpair from relay* (`access.relayUnpair`,
+  enabled only while the link is connected: the relay forgets the host and its port, so nobody edits its
+  `hosts.json`); **Tailscale** (from `TAILSCALE_PROTOCOL_VERSION`,
   `TailscaleSettings` over the props-driven `TailscalePanel`): what the host detects
   (`access.tailscaleStatus` on open — its tailnet name and tailnet, not running, or still looking), the *Use
   Tailscale identity* switch and, disabled while it is off (still shown, so search reaches each row), *New tailnet people* (Ask me, or Join as Viewer /

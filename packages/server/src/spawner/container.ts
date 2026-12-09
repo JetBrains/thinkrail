@@ -1,4 +1,6 @@
+import { isIP } from "node:net";
 import { basename, dirname } from "node:path";
+import type { GatewayContainerEngine } from "@thinkrail/contracts";
 import {
 	type CommandResult,
 	type CommandRunner,
@@ -16,7 +18,7 @@ import {
 } from "./osUser";
 import type { HostSpawner, PersonHostSpec, PersonHostStatus } from "./spawner";
 
-export type ContainerEngine = "docker" | "podman";
+export type ContainerEngine = GatewayContainerEngine;
 
 export interface ContainerSpawnerOptions {
 	engine: ContainerEngine;
@@ -74,6 +76,28 @@ const STOPPED_STATES: ReadonlySet<string> = new Set([
 ]);
 const SOCKET_POLL_MS = 100;
 const DEFAULTS = { cpus: 2, memoryMiB: 4096, pidsLimit: 1024, hostUid: CONTAINER_UID };
+
+const DEFAULT_NETWORK: { readonly [E in ContainerEngine]: string } = {
+	docker: "bridge",
+	podman: "podman",
+};
+const GATEWAY_FORMAT: { readonly [E in ContainerEngine]: string } = {
+	docker: "{{range .IPAM.Config}}{{.Gateway}} {{end}}",
+	podman: "{{range .Subnets}}{{.Gateway}} {{end}}",
+};
+const UNSPECIFIED: ReadonlySet<string> = new Set(["0.0.0.0", "::", "0:0:0:0:0:0:0:0"]);
+
+/** The host side of a container network from `network inspect`: its first IPv4 gateway, else an IPv6 one; never an unspecified or link-local address. */
+export function parseNetworkGateway(stdout: string): string {
+	const usable = stdout
+		.split(/\s+/)
+		.filter((value) => isIP(value) !== 0 && !UNSPECIFIED.has(value))
+		.filter((value) => !value.toLowerCase().startsWith("fe80:"));
+	const address = usable.find((value) => isIP(value) === 4) ?? usable[0];
+	return (
+		address ?? refuse("SPAWNER_COMMAND_FAILED", "the container network names no gateway address")
+	);
+}
 
 export const containerNameFor = (osUser: string): string => `thinkrail-host-${osUser}`;
 export const volumeNameFor = (osUser: string): string => `thinkrail-home-${osUser}`;
@@ -303,8 +327,21 @@ export function createContainerSpawner(options: ContainerSpawnerOptions): HostSp
 		return (await volumeExists(user)) ? "stopped" : "missing";
 	}
 
+	let address: Promise<string> | null = null;
+	async function hostAddress(): Promise<string> {
+		await requireSupport();
+		const network = options.network ?? DEFAULT_NETWORK[engine];
+		const argv = [engine, "network", "inspect", "--format", GATEWAY_FORMAT[engine], network];
+		address ??= must(argv).then((result) => parseNetworkGateway(result.stdout));
+		return address.catch((error: unknown) => {
+			address = null;
+			throw error;
+		});
+	}
+
 	return {
 		kind: "container",
+		hostAddress,
 		ensure: (spec) => serial(spec.personId, () => ensure(spec)),
 		stop: (personId) =>
 			serial(personId, async () => {

@@ -24,6 +24,14 @@ export function tokenMac(token: string, devicePublicKey: string, challenge: stri
 		.digest("base64url");
 }
 
+/** Whether `mac` is HMAC-SHA256 keyed by the token over `input`, compared in constant time. */
+export function verifyLinkMac(token: string, input: Uint8Array, mac: string): boolean {
+	const provided = base64UrlToBytes(mac);
+	if (!provided) return false;
+	const expected = createHmac("sha256", Buffer.from(token, "utf8")).update(input).digest();
+	return provided.length === expected.length && timingSafeEqual(provided, expected);
+}
+
 export function verifyTokenMac(
 	token: string,
 	devicePublicKey: string,

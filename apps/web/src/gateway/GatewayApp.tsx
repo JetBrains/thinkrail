@@ -1,10 +1,17 @@
 import type { GatewayState } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
+import { Button } from "@thinkrail/ui/button";
 import { SkeletonRows } from "@thinkrail/ui/skeleton";
 import { useEffect, useState } from "react";
 import { inviteLink } from "@/access";
-import { fetchGatewayState, GatewayRequestError, openMyHost, postGateway } from "./api";
+import {
+	fetchGatewayState,
+	GatewayRequestError,
+	type HostDestination,
+	openHost,
+	postGateway,
+} from "./api";
 import { type GatewayAct, GatewayAdminView } from "./GatewayAdmin";
 
 const POLL_MS = 5_000;
@@ -64,7 +71,7 @@ export function GatewayApp() {
 	};
 	const openWorkspace = () => {
 		setError(null);
-		openMyHost().catch(() => setError("gateway.openFailed"));
+		openHost().catch(() => setError("gateway.openFailed"));
 	};
 	const invite = (admin: boolean) => {
 		setError(null);
@@ -104,21 +111,43 @@ export function GatewayApp() {
 	);
 }
 
-/** A signed-in person who is no admin: straight on to their own host's origin. */
-export function GatewayOpenHost() {
+/** A signed-in person on their way to a host: their own (no admin), or the one a share link or an ended session named. */
+export function GatewayOpenHost({ destination = null }: { destination?: HostDestination | null }) {
 	const t = useT();
-	const [failed, setFailed] = useState(false);
+	const [failed, setFailed] = useState<"failed" | "not-shared" | null>(null);
 
 	useEffect(() => {
-		openMyHost().catch(() => setFailed(true));
-	}, []);
+		openHost(destination).catch((error: unknown) =>
+			setFailed(
+				destination && error instanceof GatewayRequestError && error.code === "forbidden"
+					? "not-shared"
+					: "failed",
+			),
+		);
+	}, [destination]);
 
 	return (
 		<main
 			data-testid="gateway-opening"
 			className="flex min-h-dvh flex-col items-center justify-center gap-12 bg-container-workspace-bg p-16"
 		>
-			{failed ? (
+			{failed === "not-shared" ? (
+				<div data-testid="gateway-not-shared" className="flex flex-col items-center gap-12">
+					<p role="alert" className="tr-text-ui text-text-muted">
+						{t("gateway.notShared")}
+					</p>
+					<Button
+						variant="outline"
+						data-testid="gateway-open-own"
+						onClick={() => {
+							setFailed(null);
+							openHost().catch(() => setFailed("failed"));
+						}}
+					>
+						{t("gateway.openWorkspace")}
+					</Button>
+				</div>
+			) : failed ? (
 				<p role="alert" className="tr-text-ui text-text-muted">
 					{t("gateway.openFailed")}
 				</p>

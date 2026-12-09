@@ -124,8 +124,9 @@ journald or a log file. Modes (`parseServeArgs`, `servePlan`, both pure):
   --gateway-secret-file …`; with `--port 0` the printed and recorded origin carries the port it got.
 - **`--install`** writes a user service that runs the same options (`serveArgv`, restating the parsed
   options with the absolute socket path) with `THINKRAIL_DATA_DIR` / `THINKRAIL_STATIC_DIR` /
-  `THINKRAIL_ACME_DIRECTORY` passed through, and starts it (`src/service.ts`: pure `serviceDefinition`,
-  then `installService`): a systemd user unit (`~/.config/systemd/user/thinkrail.service`, words escaped
+  `THINKRAIL_ACME_DIRECTORY` passed through, and starts it (`src/service.ts`: `installUserService`, over
+  the pure `serviceDefinition` of a role — `serve` here, `relay` for `thinkrail relay --install` — then
+  `installService`): a systemd user unit (`~/.config/systemd/user/thinkrail.service`, words escaped
   for systemd's `%`, `$` and quoting; `daemon-reload`, `enable --now`) on Linux, a launchd agent
   (`~/Library/LaunchAgents/ai.thinkrail.serve.plist`, `KeepAlive`; `bootout` then `bootstrap`) on macOS,
   nothing elsewhere. The relay flags are restated too, the one-time token included (the service's
@@ -143,8 +144,11 @@ for https, the identifier its certificate is checked against) and removes it on 
 installed clients reach the host through it end to end and browsers open the host at its own relay
 port. Options (`parseRelayArgs`, pure): `--ip` / `--domain` (certified, as `serve --public`; the
 detected public IP by default, and the command refuses behind NAT), `--port` (443: the hosts' links and
-installed clients), `--host-ports <a>-<b>` (8443–8542, one per paired host, kept across restarts) and
-`--verbose`; port 80 answers http-01 and redirects. It binds `::` for an IPv6 identifier, else
+installed clients), `--host-ports <a>-<b>` (8443–8542, one per paired host, kept across restarts),
+`--verbose`, and `--install`, which writes and starts a user service running the same options
+(`relayArgv`) exactly as `serve --install` does (`installUserService`), under names of its own
+(`thinkrail-relay.service`, `ai.thinkrail.relay`), so a host and a relay can both be services; its lowest
+port is the smallest of `--port`, 80 and the host ports; port 80 answers http-01 and redirects. It binds `::` for an IPv6 identifier, else
 `0.0.0.0`, and honours `THINKRAIL_ACME_DIRECTORY`. It prints `thinkrail relay → <relay URL>` (the
 fragment is the relay's key, which the host pins), `fingerprint: …`, each paired host's browser URL and
 `pairingText`: a one-time pairing token (an hour) with the exact `thinkrail serve --relay-url … --relay-token …`
@@ -162,9 +166,12 @@ like `serve` (`parseGatewayArgs` reuses `parseServeArgs` and `servePlan`): local
 each, as their own origins on the same certificate (open them in the firewall; behind a proxy, the proxy
 serves each as itself), `--llm-port` (24241) is the loopback model proxy people's hosts call, and
 `--binary` the thinkrail executable their hosts run (the running binary when compiled, required from
-source). It refuses to run unless it is root (the gateway's SPEC § Runtime says why), prints the startup
-mark (`gateway ready`), `thinkrail gateway → <origin>/gateway/`, the fingerprint, public URLs and host-port
-range, and, while nobody administers it, the claim link `<origin>/gateway/claim#k=<token>&fp=<fingerprint>`
+source). `--spawner os-user|container` (with `--container-image <ref>`, and `--container-engine
+docker|podman` (docker) and `--container-network <name>`, which need it) replaces the stored Spawner setting
+for this and every later start, once its backend builds (a refused one exits 1); without it the stored one
+counts. It refuses to run unless it is root (the gateway's SPEC § Runtime says why), prints the startup
+mark (`gateway ready`), `thinkrail gateway → <origin>/gateway/`, the fingerprint, public URLs, host-port
+range and spawner, and, while nobody administers it, the claim link `<origin>/gateway/claim#k=<token>&fp=<fingerprint>`
 with a terminal QR. `--socket`, `--install`, `--gateway-secret-file` and the `--relay*` flags are `serve`'s
 only.
 

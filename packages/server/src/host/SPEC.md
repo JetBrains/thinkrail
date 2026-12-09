@@ -250,6 +250,13 @@ single-owner host. `gatewayAccess.ts`:
 - **Models.** `PUT /gateway/models`, signed as the owner, on the socket only, writes the pushed shared
   providers through `agent`'s `setGatewayModels` (204; 403 for another person, 400 for a malformed body,
   bounded at 256 KiB). The gateway never routes a browser to it: it keeps `/gateway/*` for itself.
+- **Guests.** A request signed for another gateway person carries `gatewayGuest` (their gateway id) beside
+  its principal: whoami then says `gatewayGuest: true` while that principal is anonymous, and
+  `/access/gateway-join` redeems an invite for them ([[submodule-server-people]] § Gateway-spawned hosts).
+  `GET /gateway/guest?person=<id>[&invite=<id>]`, signed as the owner, on the socket only, answers
+  `GatewayGuest { granted, invited }` (`gatewayGuestOf`; 403 for anyone else): what the gateway asks before
+  every guest request and handoff ([[submodule-server-gateway]] § Guests). The host closes a guest's
+  connections on revocation as for any person, by their person id.
 
 ## Channel
 
@@ -308,7 +315,10 @@ Decision 5). `relayHost.ts` keeps the host's one link and `relayStreams.ts` serv
   (Settings) pairs with the relay at `url` and replaces any other link; the token travels in the
   handshake and only until the relay admits the host once. Once the link opened, `<dataDir>/relay/link.json`
   remembers the URL and the assignment, and the next start returns to it without a token;
-  `access.relayUnlink` forgets it (the relay keeps the host paired). The host's identity and channel key
+  `access.relayUnlink` forgets it (the relay keeps the host paired), and `access.relayUnpair` first asks the
+  relay over the open link to forget the host ([[submodule-server-relay]] § Identity and pairing), then
+  forgets the link the same way; without an open link, or when the relay does not confirm, it is
+  `RELAY_UNPAIR_FAILED` and nothing changes here. The host's identity and channel key
   are its people ones, so the relay pins the host by the same key its devices do. Each change of the
   link publishes `access.changed`; `access.state.relay` is `{ url, status, browserUrl?, clientUrl? }`
   (`connecting`, `connected`, `retrying`, `refused`, `mismatch`), and `RunningServer.relayLink()` /
@@ -396,6 +406,9 @@ Sharing one chat, workspace or project with another person ([[remote-access]] De
   `extUiReply` hand the agent a `SessionSender` (`senderOf`): the author (`authorOf`: the person, the
   device and its name; none for an owner-token holder before the host has an owner person) and `guest`,
   true when the principal does not reach `execute` on the chat ([[submodule-server-agent]] § Shared chats).
+- **Lasting approvals.** The host installs people's `guestApprovals` as the agent's `GuestApprovalStore`
+  (`setGuestApprovalStore`, reset on stop), so the owner's "allow for this guest in this chat" outlives a
+  restart and ends with the grant ([[submodule-server-people]]).
 - **Unread stays the owner's.** `session.acknowledgeCompletion` from a principal without a host write
   grant answers the current record unacknowledged: a guest reading a chat does not clear the owner's
   unread.

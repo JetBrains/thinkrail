@@ -27,6 +27,7 @@ import {
 	EXTENSION_ASSETS_ROUTE,
 	FEEDBACK_SURVEY_PROTOCOL_VERSION,
 	FONTS_PROTOCOL_VERSION,
+	GATEWAY_GUEST_ROUTE,
 	GATEWAY_MODELS_ROUTE,
 	GITHUB_STAR_PROTOCOL_VERSION,
 	IMAGES_ROUTE,
@@ -92,6 +93,7 @@ import {
 	setDisabledPackagesResolver,
 	setExtensionSettingsResolver,
 	setExtUiPublisher,
+	setGuestApprovalStore,
 	setMcpLoginPublisher,
 	setMcpPolicyResolver,
 	setMcpStatusPublisher,
@@ -666,6 +668,11 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	const presence = createPresence({
 		changed: (sessionId, viewers) => presenceChanged(sessionId, viewers),
 	});
+	setGuestApprovalStore({
+		has: (sessionId, personId) => peopleState().guestApprovals.has(sessionId, personId),
+		allow: (sessionId, personId) => peopleState().guestApprovals.allow(sessionId, personId),
+		forgetSession: (sessionId) => peopleState().guestApprovals.forgetSession(sessionId),
+	});
 	setClientViewHost({
 		presence: (clientKey, principal, sessionId, typing) =>
 			presence.update(clientKey, viewerOf(principal), sessionId, typing),
@@ -916,6 +923,9 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		if (gatewayAccess && signed !== undefined && url.pathname === GATEWAY_MODELS_ROUTE) {
 			return gatewayAccess.serveModels(req, signed);
 		}
+		if (gatewayAccess && signed !== undefined && url.pathname === GATEWAY_GUEST_ROUTE) {
+			return gatewayAccess.serveGuest(req, url, signed);
+		}
 		if (url.pathname === CHANNEL_ROUTE) {
 			if (!channelHandshakes.hit(address)) return tooManyHandshakes();
 			return incoming.upgrade({ route: "channel" })
@@ -924,7 +934,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		}
 		const resolveAccess = async (): Promise<RequestAccess> =>
 			gatewayAccess && signed !== undefined
-				? { principal: gatewayAccess.principal(signed) }
+				? gatewayAccess.access(signed)
 				: requestAccess(req, url, cookies, peer, tailnetAttribution);
 		const redirect = ownerRedirect(req, url, cookies);
 		if (redirect) return redirect;
@@ -1273,6 +1283,10 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				relayHosting.link(url, token);
 			},
 			unlink: () => relayHosting?.unlink(),
+			unpair: async () => {
+				if (!relayHosting) throw new Error("The host is stopping.");
+				await relayHosting.unpair();
+			},
 		},
 		publish: () => {
 			const admins = admitsScope({ belowProtocol: ACCESS_PROTOCOL_VERSION, access: "admin" });
@@ -1889,6 +1903,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 function restoreSeamDefaults(): void {
 	setAccessWireHost(null);
 	setClientViewHost(null);
+	setGuestApprovalStore(null);
 	setPushHost(null);
 	resetImages();
 	setPiTrustSeed(null);

@@ -14,6 +14,7 @@ import {
 	claimHost,
 	joinStatus,
 	openApp,
+	requestGatewayJoin,
 	requestJoin,
 	signInAfterJoin,
 } from "./linkFlows";
@@ -293,11 +294,12 @@ function joinPhaseCopy(phase: JoinPhase): { title: MessageKey; description: Mess
 
 function JoinPage({ who, link }: { who: AccessWhoami; link: AccessLink }) {
 	const t = useT();
+	const gateway = who.gatewayGuest === true;
 	const [personName, setPersonName] = useState(link.name ?? "");
 	const [deviceName, setDeviceName] = useState(() => deviceNameGuess(t, navigator.userAgent));
 	const [phase, setPhase] = useState<JoinPhase>({ kind: "form", busy: false, error: null });
 	const person = link.forPerson ? "" : normalizeAccessName(personName);
-	const device = normalizeAccessName(deviceName);
+	const device = gateway ? "" : normalizeAccessName(deviceName);
 	const pendingId = phase.kind === "pending" ? phase.joinId : null;
 
 	useEffect(() => {
@@ -319,16 +321,22 @@ function JoinPage({ who, link }: { who: AccessWhoami; link: AccessLink }) {
 	const approved = phase.kind === "approved";
 	useEffect(() => {
 		if (!approved) return;
-		signInAfterJoin(who)
+		(gateway ? Promise.resolve() : signInAfterJoin(who))
 			.then(() => openApp(link.route))
 			.catch((error: unknown) => setPhase({ kind: "failed", error: accessErrorKey(error) }));
-	}, [approved, who, link.route]);
+	}, [approved, gateway, who, link.route]);
 
 	const submit = (event: FormEvent) => {
 		event.preventDefault();
-		if (person === null || !device || (phase.kind === "form" && phase.busy)) return;
+		if (person === null || (!gateway && !device) || (phase.kind === "form" && phase.busy)) return;
 		setPhase({ kind: "form", busy: true, error: null });
-		requestJoin(who, link, { ...(person ? { personName: person } : {}), deviceName: device })
+		(gateway
+			? requestGatewayJoin(who, link, person || undefined)
+			: requestJoin(who, link, {
+					...(person ? { personName: person } : {}),
+					deviceName: device ?? "",
+				})
+		)
 			.then((start) => {
 				if (start.status === "joined") openApp(link.route);
 				else setPhase({ kind: "pending", joinId: start.joinId, code: start.code });
@@ -372,7 +380,11 @@ function JoinPage({ who, link }: { who: AccessWhoami; link: AccessLink }) {
 			icon={<RiShieldKeyholeLine className="size-24" />}
 			title={t("access.join.title")}
 			description={t(
-				link.forPerson ? "access.join.deviceDescription" : "access.join.personDescription",
+				gateway
+					? "access.join.gatewayDescription"
+					: link.forPerson
+						? "access.join.deviceDescription"
+						: "access.join.personDescription",
 			)}
 		>
 			<Fingerprint who={who} />
@@ -386,18 +398,20 @@ function JoinPage({ who, link }: { who: AccessWhoami; link: AccessLink }) {
 						autoFocus
 					/>
 				)}
-				<NameField
-					label={t("access.field.deviceName")}
-					value={deviceName}
-					onChange={setDeviceName}
-					testId="access-device-name"
-					autoFocus={link.forPerson}
-				/>
+				{gateway ? null : (
+					<NameField
+						label={t("access.field.deviceName")}
+						value={deviceName}
+						onChange={setDeviceName}
+						testId="access-device-name"
+						autoFocus={link.forPerson}
+					/>
+				)}
 				<ErrorLine message={phase.kind === "form" ? phase.error : null} />
 				<Button
 					type="submit"
 					data-testid="access-submit"
-					disabled={person === null || !device}
+					disabled={person === null || (!gateway && !device)}
 					loading={busy}
 				>
 					{t("access.join.submit")}

@@ -1,5 +1,9 @@
-import { GATEWAY_PRINCIPAL_HEADER, gatewayModelsPushOf } from "@thinkrail/contracts";
-import type { Principal } from "../access";
+import {
+	GATEWAY_PRINCIPAL_HEADER,
+	type GatewayGuest,
+	gatewayModelsPushOf,
+	isAccessKey,
+} from "@thinkrail/contracts";
 import { setGatewayModels } from "../agent";
 import { logger } from "../log";
 import {
@@ -7,8 +11,10 @@ import {
 	bindGatewayOwner,
 	type GatewayLink,
 	GatewayVerifier,
+	gatewayGuestOf,
 	peopleState,
 } from "../people";
+import type { RequestAccess } from "./accessAuth";
 import type { ListenerKind } from "./listeners";
 
 const log = logger("host");
@@ -18,8 +24,11 @@ const MAX_MODELS_BODY_BYTES = 256 * 1024;
 export interface GatewayAccess {
 	/** The signed person, `undefined` when the request carries no gateway principal or came over TCP, null when refused. */
 	signedPerson(req: Request, url: URL, via: ListenerKind | undefined): string | null | undefined;
-	principal(personId: string): Principal;
+	/** Who a signed request acts as: the owner for the link's person, else the holder of their `gateway:` key. */
+	access(personId: string): RequestAccess;
 	serveModels(req: Request, personId: string): Promise<Response>;
+	/** `GET /gateway/guest`, asked as the owner: whether another gateway person holds a grant here or opened a live invite. */
+	serveGuest(req: Request, url: URL, personId: string): Response;
 }
 
 const plain = (status: number, text: string): Response =>
@@ -35,7 +44,25 @@ export function createGatewayAccess(link: GatewayLink): GatewayAccess {
 			if (header === null) return undefined;
 			return verifier.verify(header, { method: req.method, path: `${url.pathname}${url.search}` });
 		},
-		principal: (personId) => attributeGateway(peopleState(), link, personId),
+		access: (personId) => ({
+			principal: attributeGateway(peopleState(), link, personId),
+			...(personId === link.personId ? {} : { gatewayGuest: personId }),
+		}),
+		serveGuest(req, url, personId) {
+			if (personId !== link.personId) return plain(403, "forbidden");
+			if (req.method !== "GET") return plain(405, "method not allowed");
+			const person = url.searchParams.get("person");
+			const invite = url.searchParams.get("invite");
+			if (!person || person.length > 256 || person === link.personId) {
+				return plain(400, "invalid request");
+			}
+			const answer: GatewayGuest = gatewayGuestOf(
+				peopleState(),
+				person,
+				invite && isAccessKey(invite) ? invite : null,
+			);
+			return Response.json(answer, { headers: { "Cache-Control": "no-store" } });
+		},
 		async serveModels(req, personId) {
 			if (personId !== link.personId) return plain(403, "forbidden");
 			if (req.method !== "PUT") return plain(405, "method not allowed");

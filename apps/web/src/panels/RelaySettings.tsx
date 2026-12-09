@@ -3,6 +3,7 @@ import {
 	type AccessRelayLinkParams,
 	type AccessRelayStatus,
 	parseRelayUrl,
+	RELAY_UNPAIR_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { t as translate, useT } from "@thinkrail/locales/react";
@@ -80,10 +81,12 @@ export interface RelayPanelProps {
 	readonly relay: AccessRelayLink | undefined;
 	readonly onLink: (params: AccessRelayLinkParams) => void;
 	readonly onUnlink: () => void;
+	/** Absent for a host older than `RELAY_UNPAIR_PROTOCOL_VERSION`, which cannot ask its relay. */
+	readonly onUnpair?: () => void;
 }
 
 /** People & devices → Remote access: the relay this host is reachable through, and how it stands. */
-export function RelayPanel({ relay, onLink, onUnlink }: RelayPanelProps) {
+export function RelayPanel({ relay, onLink, onUnlink, onUnpair }: RelayPanelProps) {
 	const t = useT();
 	return (
 		<SettingsGroup
@@ -130,6 +133,24 @@ export function RelayPanel({ relay, onLink, onUnlink }: RelayPanelProps) {
 					</Button>
 				}
 			/>
+			{onUnpair ? (
+				<SettingsRow
+					{...settingProps(t, SETTING.relayUnpair)}
+					sides={
+						<Button
+							variant="outline"
+							size="m"
+							tone="danger"
+							tabIndex={0}
+							data-testid="access-relay-unpair"
+							disabled={relay?.status !== "connected"}
+							onClick={onUnpair}
+						>
+							{t("settings.people.relay.unpair.button")}
+						</Button>
+					}
+				/>
+			) : null}
 		</SettingsGroup>
 	);
 }
@@ -141,8 +162,14 @@ function failed(err: unknown): void {
 	);
 }
 
-/** The relay panel over the wire: `access.relayLink` / `access.relayUnlink`; `access.changed` brings the status. */
-export function RelaySettings({ relay }: { relay: AccessRelayLink | undefined }) {
+/** The relay panel over the wire: `access.relayLink` / `access.relayUnlink` / `access.relayUnpair`; `access.changed` brings the status. */
+export function RelaySettings({
+	relay,
+	protocolVersion,
+}: {
+	relay: AccessRelayLink | undefined;
+	protocolVersion: number;
+}) {
 	return (
 		<RelayPanel
 			relay={relay}
@@ -152,6 +179,13 @@ export function RelaySettings({ relay }: { relay: AccessRelayLink | undefined })
 			onUnlink={() => {
 				getTransport().request("access.relayUnlink", {}).catch(failed);
 			}}
+			{...(protocolVersion >= RELAY_UNPAIR_PROTOCOL_VERSION
+				? {
+						onUnpair: () => {
+							getTransport().request("access.relayUnpair", {}).catch(failed);
+						},
+					}
+				: {})}
 		/>
 	);
 }

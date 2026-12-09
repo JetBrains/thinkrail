@@ -20,7 +20,8 @@ requests, knows people beyond their id, or reads a person's data.
 ## Boundary
 
 - **Owns:** `HostSpawner` (`kind`, idempotent `ensure(spec)` → `{ socketPath }`, `stop(personId)`,
-  `status(personId)` → `running | stopped | missing`), `PersonHostSpec` (`personId`, `osUser`,
+  `status(personId)` → `running | stopped | missing`, and the optional `hostAddress()` → the address on
+  this machine its hosts reach it at when they do not share its loopback), `PersonHostSpec` (`personId`, `osUser`,
   `socketPath`, `dataDir`, `gatewaySecretFile`, `env`), the OS-user backend (`createOsUserSpawner`), the
   container backend (`createContainerSpawner`) and its host image (`packages/server/spawner/Dockerfile`),
   the factory (`createSpawner`), the person → OS user derivation (`osUserForPerson`, also the container
@@ -31,7 +32,7 @@ requests, knows people beyond their id, or reads a person's data.
   `osUserForPerson`, `runtimeDirFor`, `createContainerSpawner`, `ContainerSpawnerOptions`,
   `ContainerEngine`, `CONTAINER_HOME`, `createSpawner`, `SPAWNER_KINDS`, `SpawnerKind`, `isSpawnerKind`.
 - **Allowed deps:** `@thinkrail/shared` (`CodedError`), `@thinkrail/contracts` (the codes), `node:crypto`,
-  `node:fs`, `node:path`. Every side effect is injected: `run(argv)` (the gateway supplies it, running as
+  `node:fs`, `node:net` (`isIP`), `node:path`. Every side effect is injected: `run(argv)` (the gateway supplies it, running as
   root; § Privileges), `fs`, `now`, `sleep`. A leaf: never `host`, `subprocess` or a feature module. Its
   one user is [[submodule-server-gateway]].
 - **Forbidden:** shell strings or interpolation of any kind, creating or chowning a person's data
@@ -79,8 +80,8 @@ requests, knows people beyond their id, or reads a person's data.
 ## Choosing a backend
 
 The gateway's "Spawner: OS users / containers" setting (`<gatewayDir>/spawner.json`,
-[[submodule-server-gateway]] § State) stores one of `SPAWNER_KINDS` (`os-user`, `container`;
-`isSpawnerKind` guards a stored value) and the gateway builds the backend through
+[[submodule-server-gateway]] § State) stores one of `SPAWNER_KINDS` (`os-user`, `container`: contracts'
+`GATEWAY_SPAWNER_KINDS`, which the admin page shows; `isSpawnerKind` guards a stored value) and the gateway builds the backend through
 `createSpawner(kind, options)` with that backend's options; options that do not fit the kind are
 `SPAWNER_INVALID_SPEC`. The gateway builds the same `PersonHostSpec` shape for both, except where each
 backend's paths live: the OS-user socket under `runtimeDirFor(user)` and a data directory in the person's
@@ -139,6 +140,12 @@ pidsLimit?, network?, hostUid?, userNamespace? })` runs each person's host in a 
   1000 (the subordinate range's start + 1000).
 - **`status`:** the container's state, else `stopped` when the volume exists, else `missing`. **`stop`**
   removes the container (`rm --force`) and keeps the volume.
+- **`hostAddress`:** the host side of the network the containers join — the engine's own (`bridge` for
+  Docker, `podman` for Podman) or the admin's `network` — from `<engine> network inspect --format …
+  <network>` (`{{range .IPAM.Config}}{{.Gateway}} {{end}}` / `{{range .Subnets}}{{.Gateway}} {{end}}`):
+  its first IPv4 gateway, else an IPv6 one, never an unspecified or link-local address
+  (`parseNetworkGateway`; none is `SPAWNER_COMMAND_FAILED`). Asked once per spawner and kept; a failure
+  is asked again. The gateway binds its model proxy there ([[submodule-server-gateway]] § Model proxy).
 - **The image** is `packages/server/spawner/Dockerfile`, built with `--build-arg THINKRAIL_VERSION=<the
   gateway's version>` (an exact `X.Y.Z` or `X.Y.Z-nightly.N`; `latest` is refused) and tagged with it, so
   a person's host always matches the gateway's release ([[remote-access]] Decision 9). On

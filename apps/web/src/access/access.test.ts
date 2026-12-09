@@ -3,6 +3,8 @@ import {
 	base64UrlToBytes,
 	bytesToBase64Url,
 	chatRoute,
+	gatewayJoinTranscript,
+	joinCode,
 	joinTranscript,
 	sessionTranscript,
 	tokenMacInput,
@@ -13,7 +15,13 @@ import { inviteLink, linkOrigin, takeAccessLink } from "./boot";
 import type { DeviceKey } from "./deviceKey";
 import { deviceNameGuess } from "./deviceName";
 import { accessErrorKey } from "./linkFlows";
-import { joinRequest, keyFingerprintOf, sessionRequest, tokenIdOf } from "./proofs";
+import {
+	gatewayJoinRequest,
+	joinRequest,
+	keyFingerprintOf,
+	sessionRequest,
+	tokenIdOf,
+} from "./proofs";
 
 const key32 = (fill: number) => bytesToBase64Url(new Uint8Array(32).fill(fill));
 
@@ -144,6 +152,28 @@ test("proofs sign the shared transcripts and MAC with the link token", async () 
 		),
 	).toBe(true);
 	expect(code).toMatch(/^\d{6}$/);
+});
+
+test("a gateway person's join carries no device key: the token MACs the gateway transcript, whose hash is the code", async () => {
+	const hostPublicKey = key32(3);
+	const challenge = key32(4);
+	const token = "share-token-for-the-test";
+	const { request, code } = await gatewayJoinRequest(hostPublicKey, challenge, token, "Dana");
+	expect(Object.keys(request).sort()).toEqual(["challenge", "inviteId", "mac", "personName"]);
+	expect(request.inviteId).toBe(await tokenIdOf(token));
+	const transcript = gatewayJoinTranscript(hostPublicKey, challenge, request.inviteId);
+	const macKey = await crypto.subtle.importKey(
+		"raw",
+		new TextEncoder().encode(token),
+		{ name: "HMAC", hash: "SHA-256" },
+		false,
+		["verify"],
+	);
+	expect(await crypto.subtle.verify("HMAC", macKey, bytes(request.mac), transcript)).toBe(true);
+	expect(code).toBe(joinCode(new Uint8Array(await crypto.subtle.digest("SHA-256", transcript))));
+	expect(
+		(await gatewayJoinRequest(hostPublicKey, challenge, token, undefined)).request,
+	).not.toHaveProperty("personName");
 });
 
 test("a device is named from its user agent, and refusals map to their words", () => {

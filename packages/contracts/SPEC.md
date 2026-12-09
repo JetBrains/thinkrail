@@ -328,7 +328,9 @@ or a path that is not in that method's params fails to compile.
   the host at, first preferred, empty when only the page's own origin is known; and the channel key a
   pairing device pins: `channelPublicKey` and its `channelBinding`, § Channel), `AccessChallenge`,
   `AccessSessionRequest`, `AccessClaimRequest`, `AccessJoinRequest` → `AccessJoinResult`,
-  `AccessJoinStatusRequest` → `AccessJoinStatusResult`, `AccessSignedIn`, `AccessClaimLink { token,
+  `AccessJoinStatusRequest` → `AccessJoinStatusResult`, `AccessGatewayJoinRequest` (`POST gateway-join`,
+  a team gateway's person joining without a device key, its MAC over `gatewayJoinTranscript`, which
+  `AccessWhoami.gatewayGuest` offers), `AccessSignedIn`, `AccessClaimLink { token,
   expiresAt, linkFingerprint }` (`POST claim-link`, host admin only) and `AccessOwnerLink { kind: "claim" |
   "join", token, expiresAt, linkFingerprint }` (`POST owner-link`, host admin only: a link that pairs one
   more device as the owner person); every `POST` carries `ACCESS_REQUEST_HEADER`; a refusal is
@@ -367,8 +369,10 @@ or a path that is not in that method's params fails to compile.
   `AccessState.relay?` is `AccessRelayLink { url, status, browserUrl?, clientUrl? }` with
   `AccessRelayStatus` (`connecting`, `connected`, `retrying`, `refused`, `mismatch`);
   `access.relayLink` (`AccessRelayLinkParams { url, token? }`) → `Ack` replaces any link and
-  `access.relayUnlink` → `Ack` forgets it, both host `admin`. **`RELAY_URL_INVALID`** is the `WsErrorCode`
-  of a URL that is not a relay's. `parseRelayUrl` reads `wss://<relay>[:port]#<relay key>` (also
+  `access.relayUnlink` → `Ack` forgets it, both host `admin`; from **`RELAY_UNPAIR_PROTOCOL_VERSION`** (152)
+  `access.relayUnpair` → `Ack` (host `admin`) has the relay forget the host first, refused as
+  **`RELAY_UNPAIR_FAILED`** while the link is not open or the relay does not confirm.
+  **`RELAY_URL_INVALID`** is the `WsErrorCode` of a URL that is not a relay's. `parseRelayUrl` reads `wss://<relay>[:port]#<relay key>` (also
   `https://`, and `ws(s)://` / `http://` for a relay without TLS; no path, query or credentials; the
   fragment exactly one base64url Ed25519 key) into `RelayAddress { url, linkUrl, key }`, shared by host
   and UI. `RELAY_LINK_ROUTE` (`/relay/link`) is the host's link endpoint and `RELAY_CLIENT_ROUTE`
@@ -459,14 +463,21 @@ version, since the page and the gateway ship in one binary:
 - **Routes:** `GATEWAY_ROUTE` (`/gateway/`, the gateway's own namespace, never routed to a host) with
   `GATEWAY_ACCESS_ROUTE` (its `/access/*` flows), `GATEWAY_API_ROUTE` (the admin API),
   `GATEWAY_CLAIM_PATH` / `GATEWAY_JOIN_PATH`; `GATEWAY_HANDOFF_ROUTE` (`/gateway/handoff`, on the gateway
-  origin: `GatewayHandoff { origin, token, expiresAt }` for the person's own host origin) and
-  `GATEWAY_HOST_SIGN_IN_PATH` (`/gateway/sign-in`, on that host origin: a form post whose
-  `GATEWAY_HANDOFF_TOKEN_FIELD` is the token); `GATEWAY_LLM_ROUTE` (`/llm/<provider>/…`, the model proxy);
-  `GATEWAY_MODELS_ROUTE` (`/gateway/models`, on a person's host's socket) and `GATEWAY_PRINCIPAL_HEADER`.
+  origin: `GatewayHandoffRequest { port?, inviteId? }` → `GatewayHandoff { origin, token, expiresAt }` for the
+  person's own host origin, or a guest's way to another's) and `GATEWAY_HOST_SIGN_IN_PATH`
+  (`/gateway/sign-in`, on that host origin: a form post whose `GATEWAY_HANDOFF_TOKEN_FIELD` is the token and
+  `GATEWAY_HANDOFF_NEXT_FIELD` the path to open, checked by `isGatewayNextPath`); `GATEWAY_HOST_PORT_PARAM` /
+  `GATEWAY_NEXT_PARAM`, the query a host origin's redirect to `/gateway/` names its port and path in;
+  `GATEWAY_LLM_ROUTE` (`/llm/<provider>/…`, the model proxy); `GATEWAY_MODELS_ROUTE` (`/gateway/models`) and
+  `GATEWAY_GUEST_ROUTE` (`/gateway/guest` → `GatewayGuest { granted, invited }`), both on a person's host's
+  socket, and `GATEWAY_PRINCIPAL_HEADER`.
 - **Admin API:** `GatewayState { access: AccessState, hosts: GatewayHost[], revoked, providers:
-  GatewayProvider[], usage: GatewayUsage[] }` from `GET state`; `GatewayApiParams` names each `POST` route's
+  GatewayProvider[], usage: GatewayUsage[], spawner? }` from `GET state` — `spawner` the
+  `GatewaySpawnerSetting` new hosts start under (`{ kind: "os-user" }` or `{ kind: "container", engine, image,
+  network? }`, kinds `GATEWAY_SPAWNER_KINDS`, engines `GATEWAY_CONTAINER_ENGINES`) and `GatewayHost.spawner`
+  the kind a running host was started under; `GatewayApiParams` names each `POST` route's
   body (`invite`, `cancel-invite`, `approve`, `deny`, `remove-person`, `host`, `provider`,
-  `remove-provider`, `model-access`) and `GatewayApiResult` its answer (the new state; an invite also its
+  `remove-provider`, `model-access`, `spawner`) and `GatewayApiResult` its answer (the new state; an invite also its
   `AccessInviteCreated`). A refusal is `{ error: GatewayErrorCode }` (`GATEWAY_ERROR_CODES`,
   `isGatewayErrorCode`; `foreign-origin` is a call from any origin but the gateway's own). A `GatewayProvider` never carries its key; `GatewayProviderDraft.apiKey` is
   write-only. `GATEWAY_PROVIDER_KINDS` are `anthropic` and `openai-compatible` (`isGatewayProviderKind`).

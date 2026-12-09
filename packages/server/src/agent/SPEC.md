@@ -1658,7 +1658,8 @@ and what a guest's message may make the agent do. The host hands every send and 
   the product rule names shell commands and writes outside the workspace; reads outside it ask too
   (`~/.ssh` is the same exposure as `cat ~/.ssh`), and unknown tools ask because a new tool is unknown, not
   safe. `once` allows the call, `guest` allows these guests in this chat until the chat is deleted or the
-  host restarts, and `deny`, a dismissal, an abort or a chat message (which cancels pending dialogs) block
+  grant they hold there ends (`GuestApprovalStore`, which `host` installs over people's 0600 file, so it
+  survives a restart; `setGuestApprovalStore(null)` keeps them in memory, as in tests), and `deny`, a dismissal, an abort or a chat message (which cancels pending dialogs) block
   it with a reason the agent reads. An owner-approved call skips MCP's own confirmation of the same call
   (`allowedElsewhere`), so a guest never sees, or answers, a lasting MCP grant. *Limit:* a policy, not
   isolation ([[remote-access]] Decision 1): an allowed command runs as the host's user.

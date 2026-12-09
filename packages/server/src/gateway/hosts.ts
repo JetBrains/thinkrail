@@ -1,7 +1,9 @@
 import {
+	GATEWAY_GUEST_ROUTE,
 	GATEWAY_LLM_ROUTE,
 	GATEWAY_MODELS_ROUTE,
 	GATEWAY_PRINCIPAL_HEADER,
+	type GatewayGuest,
 	type GatewayHost,
 	type GatewayHostAction,
 	type GatewayHostError,
@@ -10,7 +12,8 @@ import {
 import { CodedError, errorCodeOf } from "@thinkrail/shared/codedError";
 import { logger } from "../log";
 import { type GatewayLink, type PeopleState, signGatewayPrincipal } from "../people";
-import { type HostSpawner, osUserForPerson } from "../spawner";
+import { type HostSpawner, isSpawnerKind, osUserForPerson } from "../spawner";
+import type { GatewaySpawner } from "./spawnerSetting";
 import type { GatewayStore } from "./store";
 
 const log = logger("gateway");
@@ -23,23 +26,22 @@ const HOST_ERRORS: ReadonlySet<string> = new Set<GatewayHostError>([
 ]);
 
 export interface PersonHostsOptions {
-	readonly spawner: HostSpawner;
+	/** The backend new hosts start under, with where it keeps each person's socket and data directory. */
+	readonly backend: GatewaySpawner;
 	readonly store: GatewayStore;
 	readonly people: () => PeopleState;
-	/** Each person's host data directory, by their OS user. */
-	readonly dataDirFor: (osUser: string) => string;
-	/** Each person's host socket, by their OS user; where it lives is the spawner backend's. */
-	readonly socketFor: (osUser: string) => string;
 	/** Passed to every person's host (the gateway's public host names, so its request guard admits them). */
 	readonly env: Readonly<Record<string, string>>;
-	/** The origin of the gateway's loopback model proxy, known once it listens. */
-	readonly modelOrigin: () => string;
+	/** Where hosts of this spawner reach the model proxy: loopback, or a container network's host side it binds on first need. */
+	readonly modelOrigin: (spawner: HostSpawner) => Promise<string>;
 }
 
 /** A person's host as the gateway reaches it: its socket and the key that signs who a request is from. */
 export interface ReachedHost {
 	readonly socketPath: string;
 	readonly link: GatewayLink;
+	/** The model proxy's origin as this host reaches it; null when it could not be served there. */
+	readonly modelOrigin: string | null;
 }
 
 const hostErrorOf = (error: unknown): GatewayHostError => {
@@ -50,12 +52,30 @@ const hostErrorOf = (error: unknown): GatewayHostError => {
 /** One host per person through the spawner: started on first need, reached over its socket, told the shared models. */
 export class PersonHosts {
 	readonly #options: PersonHostsOptions;
+	#backend: GatewaySpawner;
+	readonly #startedBy = new Map<string, GatewaySpawner>();
 	readonly #ready = new Map<string, ReachedHost>();
 	readonly #starting = new Map<string, Promise<ReachedHost>>();
 	readonly #errors = new Map<string, GatewayHostError>();
 
 	constructor(options: PersonHostsOptions) {
 		this.#options = options;
+		this.#backend = options.backend;
+	}
+
+	/** New hosts start under `backend` from now on; running ones keep theirs until restarted. */
+	use(backend: GatewaySpawner): void {
+		this.#backend = backend;
+	}
+
+	#backendOf(personId: string): GatewaySpawner {
+		return this.#startedBy.get(personId) ?? this.#backend;
+	}
+
+	async #stop(personId: string): Promise<void> {
+		this.#ready.delete(personId);
+		await this.#backendOf(personId).spawner.stop(personId);
+		this.#startedBy.delete(personId);
 	}
 
 	#link(personId: string): { readonly link: GatewayLink; readonly path: string } {
@@ -67,16 +87,24 @@ export class PersonHosts {
 	async #start(personId: string): Promise<ReachedHost> {
 		const { link, path } = this.#link(personId);
 		const osUser = osUserForPerson(personId);
+		const backend = this.#backendOf(personId);
 		try {
-			const { socketPath } = await this.#options.spawner.ensure({
+			const { socketPath } = await backend.spawner.ensure({
 				personId,
 				osUser,
-				socketPath: this.#options.socketFor(osUser),
-				dataDir: this.#options.dataDirFor(osUser),
+				socketPath: backend.personSocket(osUser),
+				dataDir: backend.personDataDir(osUser),
 				gatewaySecretFile: path,
 				env: { ...this.#options.env },
 			});
-			const reached = { socketPath, link };
+			this.#startedBy.set(personId, backend);
+			const modelOrigin = await this.#options
+				.modelOrigin(backend.spawner)
+				.catch((error: unknown) => {
+					log.warn("the model proxy could not be served where this host reaches it", error);
+					return null;
+				});
+			const reached = { socketPath, link, modelOrigin };
 			this.#ready.set(personId, reached);
 			this.#errors.delete(personId);
 			await this.pushModels(personId);
@@ -106,20 +134,27 @@ export class PersonHosts {
 
 	async statusOf(personId: string): Promise<GatewayHost> {
 		try {
-			const status = await this.#options.spawner.status(personId);
-			if (status !== "running") this.#ready.delete(personId);
+			const { spawner } = this.#backendOf(personId);
+			const status = await spawner.status(personId);
+			if (status !== "running") {
+				this.#ready.delete(personId);
+				this.#startedBy.delete(personId);
+			}
 			const error = this.#errors.get(personId);
-			return { personId, status, ...(error ? { error } : {}) };
+			const running = status === "running" && this.#startedBy.has(personId);
+			return {
+				personId,
+				status,
+				...(error ? { error } : {}),
+				...(running && isSpawnerKind(spawner.kind) ? { spawner: spawner.kind } : {}),
+			};
 		} catch (error) {
 			return { personId, status: null, error: hostErrorOf(error) };
 		}
 	}
 
 	async act(personId: string, action: GatewayHostAction): Promise<void> {
-		if (action !== "start") {
-			this.#ready.delete(personId);
-			await this.#options.spawner.stop(personId);
-		}
+		if (action !== "start") await this.#stop(personId);
 		if (action !== "stop") {
 			this.#ready.delete(personId);
 			await this.reach(personId);
@@ -128,11 +163,11 @@ export class PersonHosts {
 
 	/** Stops a removed person's host; their OS account and data stay for the admin to archive. */
 	async retire(personId: string): Promise<void> {
-		this.#ready.delete(personId);
 		this.#errors.delete(personId);
 		try {
-			await this.#options.spawner.stop(personId);
+			await this.#stop(personId);
 		} catch (error) {
+			this.#startedBy.delete(personId);
 			log.warn("a removed person's host could not be stopped", error);
 		}
 	}
@@ -141,19 +176,21 @@ export class PersonHosts {
 	async pushModels(personId: string): Promise<void> {
 		const reached = this.#ready.get(personId);
 		if (!reached) return;
-		const { store, modelOrigin } = this.#options;
+		const { store } = this.#options;
+		const { modelOrigin } = reached;
 		const token = store.tokenFor(personId);
 		const push: GatewayModelsPush = {
-			providers: token
-				? store.providers().map((provider) => ({
-						id: provider.id,
-						name: provider.name,
-						kind: provider.kind,
-						baseUrl: `${modelOrigin()}${GATEWAY_LLM_ROUTE}${provider.id}`,
-						apiKey: token,
-						models: provider.models,
-					}))
-				: [],
+			providers:
+				token && modelOrigin
+					? store.providers().map((provider) => ({
+							id: provider.id,
+							name: provider.name,
+							kind: provider.kind,
+							baseUrl: `${modelOrigin}${GATEWAY_LLM_ROUTE}${provider.id}`,
+							apiKey: token,
+							models: provider.models,
+						}))
+					: [],
 		};
 		const head = { method: "PUT", path: GATEWAY_MODELS_ROUTE };
 		try {
@@ -169,6 +206,34 @@ export class PersonHosts {
 			if (!answer.ok) log.warn(`a person's host refused the shared models (${answer.status})`);
 		} catch (error) {
 			log.warn("a person's host could not be given the shared models", error);
+		}
+	}
+
+	/** Asks the owner's host, as its owner, whether `visitor` holds a live grant there or opened a live invite; never cached, so a revocation counts at once. */
+	async guestOf(owner: string, visitor: string, inviteId?: string): Promise<GatewayGuest> {
+		const refused: GatewayGuest = { granted: false, invited: false };
+		let reached: ReachedHost;
+		try {
+			reached = await this.reach(owner);
+		} catch {
+			return refused;
+		}
+		const query = new URLSearchParams({ person: visitor });
+		if (inviteId) query.set("invite", inviteId);
+		const head = { method: "GET", path: `${GATEWAY_GUEST_ROUTE}?${query}` };
+		try {
+			const answer = await fetch(`http://localhost${head.path}`, {
+				unix: reached.socketPath,
+				headers: {
+					[GATEWAY_PRINCIPAL_HEADER]: signGatewayPrincipal(reached.link.secret, head, owner),
+				},
+			});
+			if (!answer.ok) return refused;
+			const body = (await answer.json()) as Partial<GatewayGuest>;
+			return { granted: body.granted === true, invited: body.invited === true };
+		} catch (error) {
+			log.warn("a person's host could not be asked about a guest", error);
+			return refused;
 		}
 	}
 

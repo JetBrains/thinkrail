@@ -11,7 +11,7 @@ import type { AccessLink } from "./boot";
 import { signInWithStoredKey } from "./boot";
 import { deviceKeyFor } from "./deviceKey";
 import { accessEndpoint } from "./endpoint";
-import { claimRequest, joinRequest } from "./proofs";
+import { claimRequest, gatewayJoinRequest, joinRequest } from "./proofs";
 
 export interface LinkNames {
 	readonly personName?: string;
@@ -70,6 +70,25 @@ export async function requestJoin(
 	const { challenge } = await fetchChallenge();
 	const { request, code } = await joinRequest(key, who.hostPublicKey, challenge, link.token, names);
 	const result = await postAccess<AccessJoinResult>("join", request);
+	return result.status === "pending"
+		? { status: "pending", joinId: result.joinId, code }
+		: { status: "joined" };
+}
+
+/** A team gateway's person joining another person's host: the gateway's signature is who they are, so no device key is made. */
+export async function requestGatewayJoin(
+	who: AccessWhoami,
+	link: AccessLink,
+	personName: string | undefined,
+): Promise<JoinStart> {
+	const { challenge } = await fetchChallenge();
+	const { request, code } = await gatewayJoinRequest(
+		who.hostPublicKey,
+		challenge,
+		link.token,
+		personName,
+	);
+	const result = await postAccess<AccessJoinResult>("gateway-join", request);
 	return result.status === "pending"
 		? { status: "pending", joinId: result.joinId, code }
 		: { status: "joined" };

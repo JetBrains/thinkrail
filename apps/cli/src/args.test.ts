@@ -14,6 +14,7 @@ import {
 	parseServeArgs,
 	parseSubcommand,
 	publicUrlsOf,
+	relayArgv,
 	serveArgv,
 } from "./args";
 
@@ -239,6 +240,7 @@ describe("a gateway's host and the gateway", () => {
 			hostPorts: DEFAULT_GATEWAY_HOST_PORTS,
 			llmPort: DEFAULT_LLM_PORT,
 			binary: undefined,
+			spawner: undefined,
 			verbose: false,
 			help: false,
 		});
@@ -273,6 +275,34 @@ describe("a gateway's host and the gateway", () => {
 			expect(() => parseGatewayArgs(argv)).toThrow();
 		}
 	});
+
+	test("--spawner chooses how people's hosts run, with the container's engine, image and network", () => {
+		expect(parseGatewayArgs(["--spawner", "os-user"]).spawner).toEqual({ kind: "os-user" });
+		expect(
+			parseGatewayArgs(["--spawner=container", "--container-image", "ghcr.io/x/host:1.2.3"])
+				.spawner,
+		).toEqual({ kind: "container", engine: "docker", image: "ghcr.io/x/host:1.2.3" });
+		expect(
+			parseGatewayArgs([
+				"--spawner",
+				"container",
+				"--container-engine",
+				"podman",
+				"--container-image=host:1.2.3",
+				"--container-network",
+				"tr-hosts",
+			]).spawner,
+		).toEqual({ kind: "container", engine: "podman", image: "host:1.2.3", network: "tr-hosts" });
+		for (const argv of [
+			["--spawner", "vm"],
+			["--spawner", "container"],
+			["--container-image", "host:1.2.3"],
+			["--spawner", "os-user", "--container-engine", "docker"],
+			["--spawner", "container", "--container-image", "x", "--container-engine", "lxc"],
+		]) {
+			expect(() => parseGatewayArgs(argv)).toThrow();
+		}
+	});
 });
 
 describe("parseRelayArgs", () => {
@@ -281,6 +311,7 @@ describe("parseRelayArgs", () => {
 			port: 443,
 			hostPorts: { first: 8443, last: 8542 },
 			identifiers: [],
+			install: false,
 			verbose: false,
 			help: false,
 		});
@@ -300,6 +331,32 @@ describe("parseRelayArgs", () => {
 		expect(() => parseRelayArgs(["--host-ports", "9000"])).toThrow("Invalid --host-ports");
 		expect(() => parseRelayArgs(["--ip", "nope"])).toThrow("Invalid --ip");
 		expect(() => parseRelayArgs(["--public"])).toThrow("Unknown option");
+	});
+
+	test("--install restates the relay's options for the service, without itself", () => {
+		const options = parseRelayArgs([
+			"--install",
+			"--domain",
+			"relay.example.com",
+			"--ip=203.0.113.5",
+			"--host-ports",
+			"9000-9009",
+			"--verbose",
+		]);
+		expect(options.install).toBe(true);
+		expect(relayArgv(options)).toEqual([
+			"relay",
+			"--domain",
+			"relay.example.com",
+			"--ip",
+			"203.0.113.5",
+			"--port",
+			"443",
+			"--host-ports",
+			"9000-9009",
+			"--verbose",
+		]);
+		expect(parseRelayArgs(relayArgv(options).slice(1))).toEqual({ ...options, install: false });
 	});
 });
 

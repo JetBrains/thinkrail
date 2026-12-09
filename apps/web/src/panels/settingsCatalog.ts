@@ -17,6 +17,7 @@ import {
 	PUSH_PROTOCOL_VERSION,
 	QUESTION_PANEL_PROTOCOL_VERSION,
 	RELAY_PROTOCOL_VERSION,
+	RELAY_UNPAIR_PROTOCOL_VERSION,
 	REPEAT_HINT_PROTOCOL_VERSION,
 	REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION,
 	SETTLED_REMOVAL_PROTOCOL_VERSION,
@@ -781,6 +782,14 @@ export const SETTING = {
 		description: "settings.people.relay.unlink.description",
 		keywords: ["relay", "remote", "disconnect"],
 		requiresProtocolVersion: RELAY_PROTOCOL_VERSION,
+	},
+	relayUnpair: {
+		id: "relay-unpair",
+		section: SettingsSection.People,
+		label: "settings.people.relay.unpair.label",
+		description: "settings.people.relay.unpair.description",
+		keywords: ["relay", "remote", "unpair", "forget", "remove"],
+		requiresProtocolVersion: RELAY_UNPAIR_PROTOCOL_VERSION,
 	},
 	ownerToken: {
 		id: "owner-token",

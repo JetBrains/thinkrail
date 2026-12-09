@@ -5,7 +5,6 @@ import {
 	type BuildKind,
 	bootHost,
 	claimUrl,
-	dataDir,
 	detectPublicIp,
 } from "@thinkrail/server";
 import { printStartupMark } from "@thinkrail/shared/startupMark";
@@ -22,7 +21,7 @@ import {
 import { BINARY_SOURCE_MAP_BASE } from "./binarySourceMap";
 import { claimLinkText, removeServeRecord, writeServeRecord } from "./claimLink";
 import { keepRelayRecord, pairingText } from "./relay";
-import { installService, SERVICE_ENV_KEYS, serviceDefinition } from "./service";
+import { installUserService } from "./service";
 
 const ACME_DIRECTORY_ENV = "THINKRAIL_ACME_DIRECTORY";
 const CHALLENGE_PORT = 80;
@@ -74,27 +73,9 @@ export function servePlan(
 }
 
 function install(options: ServeOptions, socket: string | undefined, build: BuildKind): number {
-	const program = build === "binary" ? [process.execPath] : [process.execPath, Bun.main];
-	const env: Record<string, string> = {};
-	for (const key of SERVICE_ENV_KEYS) {
-		const value = process.env[key];
-		if (value?.trim()) env[key] = key === "THINKRAIL_DATA_DIR" ? dataDir() : value;
-	}
-	const definition = serviceDefinition({
-		platform: process.platform,
-		home: process.env.HOME ?? "",
-		xdgConfigHome: process.env.XDG_CONFIG_HOME,
-		uid: process.getuid?.() ?? 0,
-		user: process.env.USER ?? "$USER",
-		command: [...program, ...serveArgv(options, socket)],
-		env,
-		lowestPort: options.mode === "public" ? Math.min(options.port, CHALLENGE_PORT) : options.port,
-	});
-	if (!definition) {
-		console.error("--install supports Linux (systemd) and macOS (launchd).");
-		return 1;
-	}
-	return installService(definition);
+	const lowestPort =
+		options.mode === "public" ? Math.min(options.port, CHALLENGE_PORT) : options.port;
+	return installUserService("serve", build, serveArgv(options, socket), lowestPort);
 }
 
 /** `thinkrail serve`: returns an exit code, or null while the host keeps running. */

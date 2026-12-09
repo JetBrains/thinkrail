@@ -2,6 +2,9 @@ import { normalizeAccessName } from "@thinkrail/contracts";
 
 /** A relay stream carrying an installed client's own end-to-end channel to the host, as opaque bytes. */
 export const CLIENT_STREAM_KIND = "client";
+/** The one stream a host opens over its link: forget me. The relay answers by closing the link with `UNPAIRED_CLOSE_CODE`. */
+export const UNPAIR_STREAM_KIND = "unpair";
+export const UNPAIRED_CLOSE_CODE = 4410;
 /** The header a relayed request or client stream names its peer address in; the relay sets it alone. */
 export const RELAYED_FOR_HEADER = "x-forwarded-for";
 
