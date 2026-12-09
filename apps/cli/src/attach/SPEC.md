@@ -21,7 +21,7 @@ keeps no domain state of its own.
 
 - **Public surface (`index.ts`):** `runAttach(argv, io?)`, `AttachIo`, `attachDir()`.
 - **Files:** `args.ts` (pure `parseAttachArgs`, `ATTACH_USAGE`), `store.ts` (device key and paired
-  hosts), `pair.ts` (pairing with the link's fingerprint check), `wire.ts` (the wire client),
+  hosts), `pair.ts` (pairing through a link, its names and refusals), `wire.ts` (the wire client),
   `connect.ts` (the two connections), `model.ts` (pure state and reducers), `render.ts` (pure lines and
   list items), `controller.ts` (the client without a terminal), `tui.ts` (the `@earendil-works/pi-tui`
   binding), `run.ts` (the subcommand).
@@ -54,10 +54,11 @@ keeps no domain state of its own.
   Ed25519 key (PKCS#8) and the X25519 secret its channel key is rebuilt from (`channelKeysFrom`), made on
   first use. `hosts.json` (0600) holds each paired host's origin, id, name, fingerprint, pins and a local
   name (the host name's slug, numbered on a clash; re-pairing a host replaces its entry).
-- `--pair <link>` takes a claim or invite link and pairs through `pairDevice`. A link that carries the
-  host's fingerprint in its fragment (`fp`, spaces optional) is checked against SHA-256 of the
-  `hostPublicKey` of the very `whoami` the pins come from, before the claim or join is posted; a mismatch
-  sends nothing. Without `fp` the fingerprint is printed for the person to compare (trust on first use).
+- `--pair <link>` takes a claim or invite link and pairs through `pairDevice`. Every claim and invite link
+  carries the host key's fingerprint in its fragment (`fp`, base64url SHA-256 of the raw key,
+  [[module-contracts]] § Access), and `pairDevice` checks it against the `hostPublicKey` of the very
+  `whoami` the pins come from before the claim or join is posted: a link without `fp` is refused as no
+  pairing link, and a mismatch sends nothing. The display fingerprint is printed once paired.
 - Names: `--name` (default `CLI on <hostname>`), and the person's name from `--person`, else the invite's
   `name`, else the OS user name — none for an invite that adds a device to an existing person
   (`device=1`). A join that waits for approval prints the six-digit code. Without a terminal, pairing
@@ -95,6 +96,6 @@ unit-tested without a terminal.
 `attach.test.ts` runs a real `createServer` with a fake OpenAI-compatible model in `models.json` and
 drives the whole subcommand through a scripted terminal: the lists with their states, attaching, a
 prompt recorded in the session and its streamed reply, an `ask_user_question` answered by option and by
-Other (the model receives the answer), steering a working chat; a pairing link whose `fp` is wrong
-refused with the host still unclaimed; pairing through a claim link and attaching over the channel, then
+Other (the model receives the answer), steering a working chat; a pairing link without `fp`, or whose
+`fp` is wrong, refused with the host still unclaimed; pairing through a claim link and attaching over the channel, then
 again by the saved name, until revoking the device ends both clients. `args`, `model`, `render`, `wire` and `pair` tests cover the pure parts.
