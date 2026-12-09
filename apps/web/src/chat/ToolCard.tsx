@@ -8,7 +8,7 @@ import { useT } from "@thinkrail/locales/react";
 import { cn } from "@thinkrail/ui/utils";
 import { CONTENT_WIDTH_BREAKOUT } from "./contentWidth";
 import { ToolPromptSlot } from "./ExtUiPrompt";
-import { useFold } from "./foldState";
+import { useDetailFold } from "./foldState";
 import { ToolRendererBody } from "./ToolRendererBody";
 import { getToolSummary, getToolWidth, resolveProminence, useToolRegistry } from "./toolRegistry";
 import type { ToolResultState } from "./types";
@@ -51,7 +51,7 @@ export function ToolCard({
 
 	const autoExpand =
 		isError || (resolveProminence(toolName, registry).defaultExpanded && status === "done");
-	const [expanded, toggle, toggleRef] = useFold(toolCallId, autoExpand);
+	const [expanded, toggle, toggleRef] = useDetailFold(toolCallId, autoExpand);
 
 	return (
 		<div

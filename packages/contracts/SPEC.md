@@ -273,6 +273,12 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   `template` | `rule` | `dismissed` | `never`; `never` (with the fingerprint) is remembered host-side,
   every action is one allow-listed analytics event ([[submodule-server-analytics]]).
 
+## Step details (v147)
+
+`STEP_DETAILS_PROTOCOL_VERSION` (147) gates **`AppConfig.showStepDetails`** (default `false`). When on, the
+chat expands thinking steps, tool cards and tool output unless the user collapsed that node; a host below
+147 never sends the field, so the client hides the Settings row and keeps the current collapsed defaults.
+
 ## Contents
 
 - **piProtocol.ts** — `import type` re-exports from the pi package roots (type-only → erased at build):

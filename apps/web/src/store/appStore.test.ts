@@ -4656,6 +4656,15 @@ test("applyConfig installs the terminal's own font size, an older host's absence
 	expect(useAppStore.getState().terminalFontSize).toBeNull();
 });
 
+test("applyConfig installs showStepDetails, an older host's absence as off", () => {
+	const { showStepDetails: _absent, ...older } = { ...DEFAULT_CONFIG };
+	useAppStore.getState().applyConfig(older as AppConfig);
+	expect(useAppStore.getState().showStepDetails).toBe(false);
+
+	useAppStore.getState().applyConfig({ ...DEFAULT_CONFIG, showStepDetails: true });
+	expect(useAppStore.getState().showStepDetails).toBe(true);
+});
+
 test("applyConfig projects and validates the Windows terminal shell", () => {
 	useAppStore.getState().applyConfig({
 		...DEFAULT_CONFIG,

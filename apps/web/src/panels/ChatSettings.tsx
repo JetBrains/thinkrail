@@ -4,6 +4,7 @@ import {
 	QUESTION_PANEL_HEIGHT_PERCENT,
 	QUESTION_PANEL_PROTOCOL_VERSION,
 	REPEAT_HINT_PROTOCOL_VERSION,
+	STEP_DETAILS_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
@@ -86,9 +87,16 @@ export interface ChatPageProps {
 	onGrowthLimit: (limit: ComposerGrowthLimit) => void;
 	onPanelHeight: (height: number) => Promise<boolean>;
 	repeatHints?: RepeatHintsControl | undefined;
+	showStepDetails?: ShowStepDetailsControl | undefined;
 }
 
 export interface RepeatHintsControl {
+	enabled: boolean;
+	onChange: (enabled: boolean) => void;
+	reset: SettingsReset;
+}
+
+export interface ShowStepDetailsControl {
 	enabled: boolean;
 	onChange: (enabled: boolean) => void;
 	reset: SettingsReset;
@@ -103,6 +111,7 @@ export function ChatPage({
 	onGrowthLimit,
 	onPanelHeight,
 	repeatHints,
+	showStepDetails,
 }: ChatPageProps) {
 	const t = useT();
 	return (
@@ -172,6 +181,24 @@ export function ChatPage({
 						reset={repeatHints.reset}
 					/>
 				) : null}
+				{showStepDetails &&
+				protocolVersion !== null &&
+				protocolVersion >= STEP_DETAILS_PROTOCOL_VERSION ? (
+					<SettingsRow
+						{...settingProps(t, SETTING.showStepDetails)}
+						testId="show-step-details-row"
+						control={
+							<Switch
+								checked={showStepDetails.enabled}
+								label={t("settings.chat.showStepDetails")}
+								testId="show-step-details-toggle"
+								tabIndex={0}
+								onCheckedChange={showStepDetails.onChange}
+							/>
+						}
+						reset={showStepDetails.reset}
+					/>
+				) : null}
 			</SettingsGroup>
 		</SettingsPage>
 	);
@@ -186,6 +213,11 @@ export function ChatSettings() {
 	const setChatMessageOrder = useAppStore((state) => state.setChatMessageOrder);
 	const repeatHints = useAppStore((state) => state.repeatHints);
 	const repeatHintsReset = useConfigReset("repeatHints", "settings.chat.repeatHintsFailed");
+	const showStepDetails = useAppStore((state) => state.showStepDetails);
+	const showStepDetailsReset = useConfigReset(
+		"showStepDetails",
+		"settings.chat.showStepDetailsFailed",
+	);
 
 	return (
 		<ChatPage
@@ -208,6 +240,12 @@ export function ChatSettings() {
 				onChange: (enabled) =>
 					void saveSettings({ repeatHints: enabled }, t("settings.chat.repeatHintsFailed")),
 				reset: repeatHintsReset,
+			}}
+			showStepDetails={{
+				enabled: showStepDetails,
+				onChange: (enabled) =>
+					void saveSettings({ showStepDetails: enabled }, t("settings.chat.showStepDetailsFailed")),
+				reset: showStepDetailsReset,
 			}}
 		/>
 	);

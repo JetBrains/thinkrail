@@ -43,7 +43,7 @@ import type { ChatMessageOrder } from "./chatPreferences";
 import { refreshContinuation, requestContinuation } from "./continuations";
 import { PendingExtUiContext, PendingExtUiPrompt } from "./ExtUiPrompt";
 import { type OpenChatFile, workspaceFileTarget } from "./fileTargets";
-import { expandFolds, FoldGeometryProvider } from "./foldState";
+import { expandFolds, FoldGeometryProvider, StepDetailsProvider } from "./foldState";
 import {
 	awaitingToolCallIdOf,
 	deriveInteractionStates,
@@ -305,6 +305,7 @@ const ChatTranscript = forwardRef<
 		enabled: sessionExists,
 	});
 	const chatLineWidthBounded = useAppStore((state) => state.chatLineWidthBounded);
+	const showStepDetails = useAppStore((state) => state.showStepDetails);
 	const chatMessageOrder = useAppStore((state) => state.chatMessageOrder);
 	const specNodes = useAppStore((s) => s.specsByWorkspace[workspaceId]);
 	const isSpec = useMemo(() => specPathMatcher(specNodes ?? []), [specNodes]);
@@ -908,21 +909,25 @@ const ChatTranscript = forwardRef<
 													data-chat-row-index={index - firstItemIndex}
 													className={cn(measureClassName, "rounded-sm px-chat-gutter py-4")}
 												>
-													<ChatTurnView
-														row={row}
-														workspaceRoot={workspaceRoot}
-														onOpenFile={onOpenFile}
-														agentResponded={
-															messageActions.agentRespondedByUserId.get(row.id) ?? false
-														}
-														isFinalAnswer={messageActions.finalAnswerRowIds.has(row.id)}
-														onOpenSpec={onOpenSpec}
-														onOpenChange={onOpenChange}
-														onReveal={onReveal}
-														onReviewTurn={onReviewTurn}
-														onTryAgain={onTryAgain}
-														stillRunning={row.id === latestDividerRowId ? stillRunning : undefined}
-													/>
+													<StepDetailsProvider defaultExpanded={showStepDetails}>
+														<ChatTurnView
+															row={row}
+															workspaceRoot={workspaceRoot}
+															onOpenFile={onOpenFile}
+															agentResponded={
+																messageActions.agentRespondedByUserId.get(row.id) ?? false
+															}
+															isFinalAnswer={messageActions.finalAnswerRowIds.has(row.id)}
+															onOpenSpec={onOpenSpec}
+															onOpenChange={onOpenChange}
+															onReveal={onReveal}
+															onReviewTurn={onReviewTurn}
+															onTryAgain={onTryAgain}
+															stillRunning={
+																row.id === latestDividerRowId ? stillRunning : undefined
+															}
+														/>
+													</StepDetailsProvider>
 													{chatMessageOrder === "newest-first" &&
 													runwayActive &&
 													index === firstItemIndex ? (

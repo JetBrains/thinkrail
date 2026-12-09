@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import {
 	QUESTION_PANEL_PROTOCOL_VERSION,
 	REPEAT_HINT_PROTOCOL_VERSION,
+	STEP_DETAILS_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
@@ -91,4 +92,20 @@ test("the repeat-hint switch is offered only to a host at the repeat-hint protoc
 		/data-testid="repeat-hints-toggle"[^>]*aria-checked="false"|aria-checked="false"[^>]*data-testid="repeat-hints-toggle"/,
 	);
 	expect(current).toContain("Suggest saving repeated prompts");
+});
+
+test("the step-details switch is offered only at the step-details protocol, off by default", () => {
+	const showStepDetails = {
+		enabled: false,
+		onChange: () => {},
+		reset: { changed: false, onReset: () => {} },
+	};
+	const old = page({ protocolVersion: STEP_DETAILS_PROTOCOL_VERSION - 1, showStepDetails });
+	expect(old).not.toContain("show-step-details-toggle");
+	const current = page({ protocolVersion: STEP_DETAILS_PROTOCOL_VERSION, showStepDetails });
+	expect(rowIds(current)).toContain("show-step-details");
+	expect(current).toMatch(
+		/data-testid="show-step-details-toggle"[^>]*aria-checked="false"|aria-checked="false"[^>]*data-testid="show-step-details-toggle"/,
+	);
+	expect(current).toContain("Show step details by default");
 });
