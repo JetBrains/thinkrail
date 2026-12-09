@@ -11,7 +11,7 @@ const binary =
 if (!existsSync(binary)) {
 	throw new Error(`binary not found at ${binary} — run \`bun run build:binary\` first.`);
 }
-const origin = `http://localhost:${E2E_BINARY_PORT}`;
+const origin = `http://127.0.0.1:${E2E_BINARY_PORT}`;
 
 export default defineConfig({
 	...artifactPlaywrightConfig("binary", origin, true),

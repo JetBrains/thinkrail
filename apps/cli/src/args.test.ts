@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_HOST, DEFAULT_PORT, parseArgs, parseSubcommand } from "./args";
+import { DEFAULT_HOST, DEFAULT_PORT, openOrigin, parseArgs, parseSubcommand } from "./args";
 
 describe("parseSubcommand", () => {
 	test("only a leading, exact subcommand counts", () => {
@@ -14,6 +14,21 @@ describe("parseSubcommand", () => {
 	test("a launch is not a subcommand — the host boot path must stay reachable", () => {
 		expect(parseSubcommand(["/home/u/code/repo"])).toBeUndefined();
 		expect(parseSubcommand(["--version"])).toBeUndefined();
+	});
+});
+
+describe("openOrigin", () => {
+	test("a bind that serves 127.0.0.1 opens it, so the owner cookie stays off localhost dev servers", () => {
+		expect(DEFAULT_HOST).toBe("127.0.0.1");
+		for (const bind of ["127.0.0.1", "0.0.0.0", "::"]) {
+			expect(openOrigin(bind, 24242)).toBe("http://127.0.0.1:24242");
+		}
+	});
+
+	test("any other bind opens itself, an IPv6 literal in brackets", () => {
+		expect(openOrigin("localhost", 24242)).toBe("http://localhost:24242");
+		expect(openOrigin("::1", 24242)).toBe("http://[::1]:24242");
+		expect(openOrigin("box.lan", 8080)).toBe("http://box.lan:8080");
 	});
 });
 
