@@ -187,38 +187,3 @@ export function LooseRow({
 		</li>
 	);
 }
-
-export const EXTENSIONS_SHOWCASE_URL = "https://thinkrail.ai/extensions/";
-
-export function GalleryLinks({ extensions }: { extensions: boolean }) {
-	const t = useT();
-	const links = [
-		...(extensions
-			? [
-					{
-						testId: "extensions-gallery-link",
-						href: EXTENSIONS_SHOWCASE_URL,
-						label: t("settings.extensions.gallery"),
-					},
-				]
-			: []),
-		{
-			testId: "packages-gallery-link",
-			href: "https://pi.dev/packages",
-			label: t("settings.packages.gallery"),
-		},
-	];
-	return links.map((link) => (
-		<a
-			key={link.testId}
-			data-testid={link.testId}
-			href={link.href}
-			target="_blank"
-			rel="noopener noreferrer"
-			tabIndex={0}
-			className="tr-text-metadata text-primary underline underline-offset-2 focus-visible:focus-ring"
-		>
-			{link.label} ↗
-		</a>
-	));
-}
