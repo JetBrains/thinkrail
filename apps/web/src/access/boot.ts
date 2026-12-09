@@ -58,6 +58,11 @@ export function inviteLink(
 	return `${origin}${JOIN_PATH}#${fragment.toString()}`;
 }
 
+/** The origin a shared link opens: this page's when people reach the host there or nothing else is known, else its first public URL. */
+export function linkOrigin(pageOrigin: string, publicUrls: readonly string[]): string {
+	return publicUrls.includes(pageOrigin) ? pageOrigin : (publicUrls[0] ?? pageOrigin);
+}
+
 function takeOwnerToken(): string | undefined {
 	const url = new URL(location.href);
 	const token = url.searchParams.get(OWNER_TOKEN_PARAM);
