@@ -1,0 +1,117 @@
+import { expect, test } from "bun:test";
+import type { GatewayState } from "@thinkrail/contracts";
+import { renderToStaticMarkup } from "react-dom/server";
+import { GatewayRequestError } from "./api";
+import { GatewayAdminView, parseModels } from "./GatewayAdmin";
+import { gatewayErrorKey } from "./GatewayApp";
+
+const STATE: GatewayState = {
+	access: {
+		hostId: "gatewayhostid000",
+		fingerprint: "0000 1111 2222 3333",
+		linkFingerprint: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+		hostName: "team",
+		publicUrls: [],
+		people: [
+			{ id: "p_ada", name: "Ada", createdAt: 1, role: "owner", owner: true, devices: [] },
+			{ id: "p_dana", name: "Dana", createdAt: 2, role: "full", owner: false, devices: [] },
+		],
+		pending: [
+			{
+				id: "j1",
+				personName: "Lev",
+				deviceName: "Phone",
+				role: "full",
+				code: "123456",
+				createdAt: 3,
+				expiresAt: 4,
+			},
+		],
+		invites: [],
+		tailscale: { enabled: false, newPeople: "ask", serve: false },
+	},
+	hosts: [
+		{ personId: "p_ada", status: "running" },
+		{ personId: "p_dana", status: null, error: "SPAWNER_UNSUPPORTED" },
+	],
+	revoked: ["p_dana"],
+	providers: [
+		{
+			id: "team-anthropic",
+			name: "Team Anthropic",
+			kind: "anthropic",
+			baseUrl: "https://api.anthropic.com",
+			models: [],
+			createdAt: 1,
+			updatedAt: 1,
+		},
+	],
+	usage: [
+		{
+			personId: "p_dana",
+			providerId: "team-anthropic",
+			requests: 3,
+			inputTokens: 12345,
+			outputTokens: 678,
+			cacheReadTokens: 9,
+			cacheWriteTokens: 0,
+			lastUsedAt: 1_700_000_000_000,
+		},
+	],
+};
+
+const render = (state: GatewayState, inviteLink: string | null = null) =>
+	renderToStaticMarkup(
+		<GatewayAdminView
+			state={state}
+			inviteLink={inviteLink}
+			error={null}
+			act={() => {}}
+			invite={() => {}}
+		/>,
+	);
+
+test("people show their host, an admin tag and revoked models; the admin person cannot be removed", () => {
+	const markup = render(STATE);
+	const people = markup.split('data-testid="gateway-person"').slice(1);
+	expect(people).toHaveLength(2);
+	const [ada = "", dana = ""] = people;
+	expect(ada).toContain("Ada");
+	expect(ada).toContain("Admin");
+	expect(ada).toContain("Host running");
+	expect(ada).not.toContain("gateway-person-remove");
+	expect(dana).toContain("Host status unknown · per-person hosts need Linux with systemd");
+	expect(dana).toContain("Shared models revoked");
+	expect(dana).toContain("Restore shared models");
+	expect(dana).toContain("gateway-person-remove");
+});
+
+test("a waiting join shows its code; usage shows each person's counts; a shared key is never shown", () => {
+	const markup = render(STATE);
+	expect(markup).toMatch(/data-testid="gateway-join-code"[^>]*>123456</);
+	expect(markup).toContain("12,345");
+	expect(markup).toContain("Key saved");
+	expect(markup).toContain("Every built-in model");
+	expect(markup).not.toContain("gateway-provider-key");
+	expect(render({ ...STATE, access: { ...STATE.access, pending: [] } })).not.toContain(
+		"gateway-joins",
+	);
+});
+
+test("the invite link just created is shown once, read-only", () => {
+	const markup = render(STATE, "https://team.example/gateway/join#k=abc");
+	expect(markup).toContain('data-testid="gateway-invite-link"');
+	expect(markup).toContain("https://team.example/gateway/join#k=abc");
+	expect(render(STATE)).not.toContain("gateway-invite-link");
+});
+
+test("model ids are split on commas and spaces; refused actions get their own words", () => {
+	expect(parseModels(" gpt-4o, local-model\nother ,, ")).toEqual([
+		"gpt-4o",
+		"local-model",
+		"other",
+	]);
+	expect(gatewayErrorKey(new GatewayRequestError("host-failed"))).toBe("gateway.error.hostFailed");
+	expect(gatewayErrorKey(new GatewayRequestError("unreachable"))).toBe("gateway.error.unreachable");
+	expect(gatewayErrorKey(new Error("x"))).toBe("gateway.error.failed");
+});

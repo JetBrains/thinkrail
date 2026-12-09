@@ -16,7 +16,9 @@ event stream as a chat-centric, multi-session IDE shell.
 ## Boundary
 
 - **Owns:** the browser UI — client-local navigation and workbench state, transport client, store, panels, the responsive shell, branding tokens.
-- **Public surface:** the built static bundle (`dist/`) — a deployable artifact that dials a host.
+- **Public surface:** the built static bundle (`dist/`) — a deployable artifact that dials a host — and,
+  in `dist/gateway/` (`vite build --mode gateway`, base `/gateway/`, entry `gateway.html`), a team
+  gateway's admin page ([[submodule-web-gateway]]), built from the same sources and primitives.
 - **Allowed deps:** `@thinkrail/contracts` (types plus its small pure runtime: WS constants, versions,
   guards, `createQuitConfirmation`; see [[module-contracts]]), `@thinkrail/locales` (UI strings + the
   shared i18next instance; see [[module-locales]]), `@thinkrail/ui/*`, `@thinkrail/extension-api/web`
@@ -62,6 +64,7 @@ convention; their boundary is held by convention + spec. Sibling edges live here
 | `hostShell` | the desktop's trusted shell page (`shell.html`): the tree across hosts, switching, Add server, one surface per host | yes | [hostShell/SPEC.md](src/hostShell/SPEC.md) |
 | `hostSurface` | this app as one host's surface in that shell: its overview and route out, `navigate` in | yes | [hostSurface/SPEC.md](src/hostSurface/SPEC.md) |
 | `settingsKit` | every Settings building block (page, group, row with Changed/Reset, choice, slider, number field, disclosure, list row, draft) and the markup-driven keyboard walk, jump and flash | yes | [settingsKit/SPEC.md](src/settingsKit/SPEC.md) |
+| `gateway` | the team gateway's admin page, a second entry (`gateway.html`): sign-in through `access`, people, approvals, invites, each person's host, shared providers and usage | no (an entry) | [gateway/SPEC.md](src/gateway/SPEC.md) |
 
 Leaf utilities without their own spec: `serviceWorker.ts` (registers `/sw.js` in a secure context; a page that cannot run one — an insecure origin, a webview without worker support — stays a page, and a rejected registration is dropped, not reported, because it is expected there), `constants/` (branding — the product name, storage/event prefixes, and the one
 `BRAND_MARK_SEGMENTS` monogram regions, joined into the `BRAND_MARK_PATH` the shell logo fills and clipped to by the components' working badge), `clientPreferences.ts` (feature-neutral
@@ -220,6 +223,7 @@ change. `dist/` therefore has no profiler timers (`actualStartTime` is absent fr
 - `hostShell` → `contracts` (host-shell types and envelope checks), `ui`, `themes` (first-paint theme), `components` (`AttentionDot`, `RunningIcon`, `QuietScrollArea`), React, Remix Icon; it is its own page (`shell.html` → `hostShell/main.tsx`) and imports no `store`, `transport`, `shell`, `panels` or `extensions`, so it carries no host's code
 - `hostSurface` → `contracts`, `store` (the overview it reads); `main.tsx` starts it and hides the Projects tool in a surface (`shell/layout`'s `hideLayoutTools`), and `shell`'s `ProjectHome` reads `isHostSurface` to leave out its projects navigator
 - `access` → `contracts` (the access wire and proof transcripts), `store` (the connection status `watchAccess` follows), `ui`, React, Remix Icon; never `transport` — its `/access/*` calls are plain same-origin HTTP made before the transport exists; `main.tsx` composes it and `panels` (People & devices) builds invite links with its `inviteLink`
+- `gateway` → `access` (`setAccessEndpoint`, `bootAccess`, `AccessScreen`, `inviteLink`), `themes` + `fonts` (first paint, as `main.tsx`), `i18n` (`useLocaleSync`), `lib` (`copyText`), `contracts` (the gateway wire), `ui`, React, Remix Icon; never `transport`, `store` writes, `panels` or `shell` — it is its own composition root, and nothing imports it
 - **Any module may → `@thinkrail/locales/react`** (`useT`, `<T>`, `currentLocale`) for its UI text — the one cross-cutting edge besides `lib`; user-facing text is never a literal ([[architecture]] Decision 23)
 - `speech` → `transport` (`openSpeechSocket`, `speech.*` requests), `store` (the host's `speech` status), `contracts`, `ui`, `lib` (platform chord, modal and text-entry checks), React, Remix Icon; `main.tsx` mounts its `DictationLayer` once, which serves every text field on the page; `chat`'s composer imports only `DICTATION_EVENT`, and `panels` (Settings → Voice input) its labels
 - leaves (`clientPreferences`, `constants`, `utils`, `styles`) → none internal
