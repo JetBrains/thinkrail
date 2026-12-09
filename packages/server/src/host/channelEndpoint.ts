@@ -11,6 +11,8 @@ import {
 	type HttpRequestHead,
 	readStreamMessages,
 	type SecureChannel,
+	type StreamBody,
+	streamBody,
 	writeStreamMessage,
 } from "@thinkrail/channel";
 import {
@@ -52,7 +54,6 @@ const PROTOCOL_ERROR = 1002;
 const POLICY_VIOLATION = 1008;
 const FORBIDDEN = 4403;
 const TERMINATED = 1011;
-const REQUEST_BODY_HIGH_WATER = 256 * 1024;
 
 /** Request headers a channel never passes on: credentials (the channel is the principal) and hop-by-hop. */
 const DROPPED_REQUEST_HEADERS: ReadonlySet<string> = new Set([
@@ -285,54 +286,7 @@ function serveSpeech(stream: ChannelStream, principal: Principal, serving: Chann
 	readStreamMessages(stream, WS_MAX_FRAME_BYTES, (message) => relay.message(message));
 }
 
-interface RequestBody {
-	readonly stream: ReadableStream<Uint8Array>;
-	fail(): void;
-}
-
-/** The request's DATA as a body stream that credits the channel only as the handler reads. */
-function requestBody(stream: ChannelStream): RequestBody {
-	let wake: (() => void) | undefined;
-	let failed = false;
-	let fail: () => void = () => {};
-	const body = new ReadableStream<Uint8Array>(
-		{
-			start(controller) {
-				fail = () => {
-					failed = true;
-					try {
-						controller.error(new Error("the request stream was reset"));
-					} catch {}
-					wake?.();
-				};
-				stream.onData(async (chunk) => {
-					if (failed) return;
-					controller.enqueue(chunk);
-					if ((controller.desiredSize ?? 0) > 0) return;
-					await new Promise<void>((resolve) => {
-						wake = resolve;
-					});
-				});
-				stream.onEnd(() => {
-					if (!failed) controller.close();
-				});
-			},
-			pull() {
-				wake?.();
-				wake = undefined;
-			},
-			cancel() {
-				failed = true;
-				stream.reset(TERMINATED, "request body cancelled");
-				wake?.();
-			},
-		},
-		{ highWaterMark: REQUEST_BODY_HIGH_WATER, size: (chunk) => chunk?.byteLength ?? 0 },
-	);
-	return { stream: body, fail: () => fail() };
-}
-
-function requestOf(head: HttpRequestHead, body: RequestBody | null, signal: AbortSignal): Request {
+function requestOf(head: HttpRequestHead, body: StreamBody | null, signal: AbortSignal): Request {
 	const headers = new Headers();
 	for (const [name, value] of head.headers) {
 		if (!DROPPED_REQUEST_HEADERS.has(name.toLowerCase())) headers.append(name, value);
@@ -342,7 +296,7 @@ function requestOf(head: HttpRequestHead, body: RequestBody | null, signal: Abor
 		method: head.method,
 		headers,
 		signal,
-		...(body ? { body: body.stream } : {}),
+		...(body ? { body: body.body } : {}),
 	});
 }
 
@@ -359,7 +313,7 @@ async function serveHttp(
 		return;
 	}
 	const aborted = new AbortController();
-	const body = head.method === "GET" || head.method === "HEAD" ? null : requestBody(stream);
+	const body = head.method === "GET" || head.method === "HEAD" ? null : streamBody(stream);
 	if (!body) stream.onData(() => {});
 	stream.onReset(() => {
 		aborted.abort();

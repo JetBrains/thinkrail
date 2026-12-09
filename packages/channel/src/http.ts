@@ -1,7 +1,9 @@
 import { ByteWriter, fromUtf8, utf8 } from "./bytes";
+import type { ChannelStream } from "./channel";
 import { ChannelError } from "./errors";
 
 export const HTTP_STREAM_KIND = "http";
+const CANCELLED = 1011;
 const MAX_RESPONSE_HEAD = 1024 * 1024;
 
 export type HttpHeaders = [string, string][];
@@ -78,4 +80,59 @@ export function decodeHttpResponseHead(
 		head: { status, headers: headersOf(value.headers, "response") },
 		body: bytes.subarray(4 + length),
 	};
+}
+
+const BODY_HIGH_WATER = 256 * 1024;
+
+export interface StreamBody {
+	readonly body: ReadableStream<Uint8Array>;
+	/** Errors the body; for a stream that was reset, whose `onReset` the caller keeps. */
+	fail(): void;
+}
+
+/**
+ * Takes over the stream's DATA and END as a request or response body (after `first`, the bytes already
+ * read past a head). The peer is credited only as the body is read; cancelling the body resets the stream.
+ */
+export function streamBody(stream: ChannelStream, first?: Uint8Array): StreamBody {
+	let wake: (() => void) | undefined;
+	let done = false;
+	let fail: () => void = () => {};
+	const body = new ReadableStream<Uint8Array>(
+		{
+			start(controller) {
+				fail = () => {
+					if (done) return;
+					done = true;
+					controller.error(new ChannelError("closed", "the stream was reset"));
+					wake?.();
+				};
+				if (first !== undefined && first.length > 0) controller.enqueue(first);
+				stream.onData(async (chunk) => {
+					if (done) return;
+					controller.enqueue(chunk);
+					if ((controller.desiredSize ?? 0) > 0) return;
+					await new Promise<void>((resolve) => {
+						wake = resolve;
+					});
+				});
+				stream.onEnd(() => {
+					if (done) return;
+					done = true;
+					controller.close();
+				});
+			},
+			pull() {
+				wake?.();
+				wake = undefined;
+			},
+			cancel() {
+				done = true;
+				stream.reset(CANCELLED, "body cancelled");
+				wake?.();
+			},
+		},
+		{ highWaterMark: BODY_HIGH_WATER, size: (chunk) => chunk?.byteLength ?? 0 },
+	);
+	return { body, fail: () => fail() };
 }

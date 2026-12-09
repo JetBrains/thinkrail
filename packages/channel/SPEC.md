@@ -25,7 +25,7 @@ unchanged in Bun and in browsers.
 - **Public surface:** `acceptChannel`, `connectChannel`, `createChannelKeys`, `channelKeysFrom`,
   `verifyBinding`, `ChannelError`, `wsTransport`, `memoryTransportPair`, `HTTP_STREAM_KIND`,
   `encodeHttpRequestHead`, `decodeHttpRequestHead`, `encodeHttpResponseHead`, `decodeHttpResponseHead`,
-  `encodeStreamMessage`, `StreamMessageReader`, `writeStreamMessage`, `readStreamMessages`,
+  `streamBody`, `type StreamBody`, `encodeStreamMessage`, `StreamMessageReader`, `writeStreamMessage`, `readStreamMessages`,
   `type StreamMessage`,
   `type AcceptOptions`, `type AdmitDecision`, `type ConnectOptions`, `type ChannelCloseEvent`,
   `type ChannelErrorCode`, `type ChannelKeys`, `type ChannelKeySource`, `type ChannelPeer`,
@@ -34,6 +34,10 @@ unchanged in Bun and in browsers.
 - **Allowed deps:** `@noble/curves` (X25519, Ed25519), `@noble/ciphers` (ChaCha20-Poly1305),
   `@noble/hashes` (BLAKE2s, HMAC), all pinned in the root catalog; web-standard globals
   (`TextEncoder`, `WebSocket`, timers). Nothing in the workspace.
+- **Link subpath:** `@thinkrail/channel/link` ([[submodule-channel-link]]) is the Bun-only client half
+  — pairing, a reconnecting link to a paired host and the loopback entry point. It is the package's only
+  I/O and its only workspace edge (`@thinkrail/contracts`, for the host's access API); the root never
+  imports it.
 - **Consumers:** `packages/server`, `apps/cli` and `apps/desktop` may depend on it. `apps/web` must not:
   a browser trusts the node whose HTTPS origin serves its code, so it reaches hosts over HTTPS and never
   runs this channel ([[remote-access]] Decision 6). `scripts/check-module-boundaries.ts` enforces both.
@@ -137,7 +141,11 @@ A stream of kind `"http"` carries one request. Its OPEN header is the request he
 `{ method, path (incl. query), headers: [name, value][] }` as compact JSON utf8; the request body follows
 as `DATA`, then `END`. The response is `DATA`: a `u32` length-prefixed JSON head `{ status, headers }`,
 then the body, then `END`. `decodeHttpResponseHead` takes the bytes received so far and returns
-`undefined` until the head is complete; a head over 1 MiB or a malformed head is `protocol`. Ranges,
+`undefined` until the head is complete; a head over 1 MiB or a malformed head is `protocol`.
+`streamBody(stream, first?)` takes over a stream's DATA and END as a `ReadableStream` body (after
+`first`, the bytes read past a head): it credits the peer only as the body is read, cancelling it resets
+the stream, and `fail()` errors it for a reset whose `onReset` the caller keeps (the host aborts its
+request there too). Ranges,
 content types and caching are ordinary headers.
 
 ## Messages over a stream
@@ -163,7 +171,8 @@ drives `bufferedAmount`; `tamper` may rewrite or drop a message.
 
 ## Deliberately not here
 
-- No routing or relaying: a relay forwards the transport's bytes and never sees a key.
+- No routing or relaying: a relay forwards the transport's bytes and never sees a key. Reconnecting to
+  a host is the link subpath's, above any transport.
 - No persistence or key storage: callers keep the identity key and the channel secret.
 - No resumption: a reconnect is a fresh handshake. Replay safety and delivery after a reconnect belong
   to the wire's resume/ack, not to the channel.
