@@ -169,9 +169,10 @@ export function startMcpWorkspaceWatch(deps: McpWatchDeps): () => void {
 export function watchMcpWorkspace(
 	workspaceId: string,
 	onRead?: (error: unknown) => void,
+	options: McpListOptions = {},
 ): () => void {
 	return startMcpWorkspaceWatch({
-		read: () => requestMcpList("mcp.list", { workspaceId }),
+		read: () => requestMcpList("mcp.list", { workspaceId }, options),
 		starting: () => selectMcpWorkspaceStarting(useAppStore.getState(), workspaceId),
 		subscribe: (listener) => useAppStore.subscribe(listener),
 		setTimer: (run, ms) => setTimeout(run, ms),

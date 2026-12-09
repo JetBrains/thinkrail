@@ -1162,10 +1162,15 @@ a project picker, the prompt hero, and the reused
   and if that row had focus when the list arrives, focus moves onto the group's first row; a failed read
   shows the group with an inline error and **Retry** (`builtins-failed`). Whenever the catalog's effective
   MCP client switch changes — a click here, another window or the agent (`packages.changed`) — the page
-  re-reads `mcp.list` with `fresh: true` (`ops.reread`, which never shares a read already in flight), since
-  that switch decides whether the page is read-only (`handledElsewhere`). Until that read lands the page's
-  controls are inert (`EngineSync`), and a failed one shows `mcp-engine-stale` with the error and **Retry**
-  rather than leaving the pre-switch list editable. It lived on the Extensions page as "pi built-in" until it moved next to the
+  reloads its server list as Retry does, since that switch decides whether the page is read-only
+  (`handledElsewhere`): the owner (`McpWorkspaceSettings` / `useUserMcpList`) hides the list until a fresh
+  read (`fresh: true`, never sharing a read already in flight) succeeds, and bumps `engineGeneration`, which
+  closes every open mutation dialog (Add, Edit, Approve, Remove, the row menu). Either owner shows **no list**
+  — loading, or `mcp-error` with **Retry** — while its latest read is unconfirmed or failed, so a cached
+  projection is never editable after a failed read, also after leaving the section and coming back; only the
+  latest read settles it (an older watch is disposed, an older effect is discarded). Rejected: a separate
+  lock beside a still-rendered list (user, 2026-12-08: overlapping reads, open dialogs and re-mounts each
+  found a way around it). It lived on the Extensions page as "pi built-in" until it moved next to the
   servers it controls (user, 2026-12-08: not an extension anyone shops for). **`ProvidersSettings`** (the in-app
   provider-auth surface) is a `SettingsPage` ("Providers", the intro line with the in-page **Refresh**,
   `providers-refresh`, as a walk row) over these groups in order: **Signed in** — a `SettingsList`
