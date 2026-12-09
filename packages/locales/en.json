@@ -1,5 +1,5 @@
 {
-	"access.claim.description": "You become this host's owner. A claim link works once, for ten minutes.",
+	"access.claim.description": "You become this host's owner. Check that the fingerprint below matches the one in the host's terminal; a claim link works once, for ten minutes.",
 	"access.claim.submit": "Claim",
 	"access.claim.title": "Claim this ThinkRail host",
 	"access.denied": "You don't have access to do this",
@@ -14,7 +14,7 @@
 	"access.error.unreachable": "The host did not answer. Check your connection and try again.",
 	"access.field.deviceName": "This device",
 	"access.field.personName": "Your name",
-	"access.fingerprint.label": "Fingerprint of {{host}} — compare it with the one the owner sees",
+	"access.fingerprint.label": "Fingerprint of {{host}}",
 	"access.insecure.description": "A browser keeps its device key only on a secure page, and this address is plain http. Reach this host over HTTPS — a server running `thinkrail serve --public`, or Tailscale — and open the link there.",
 	"access.insecure.title": "This address needs HTTPS",
 	"access.join.approvedDescription": "Signing this device in…",
