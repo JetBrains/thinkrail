@@ -44,10 +44,10 @@ import {
 	isChatWorkspace,
 	type PromptFile,
 	SettingsSection,
+	selectAllows,
 	selectCanRenameChat,
 	selectCatalogModel,
 	selectChatPersisted,
-	selectChatRole,
 	selectComposerFocusRequested,
 	selectPickerModels,
 	selectQuestionMayClaimFocus,
@@ -174,7 +174,9 @@ export default function ChatView({
 		(s) => awaitingToolCallIdOf(s.sessions[sessionId]?.hostState ?? null) != null,
 	);
 	const draft = useAppStore((s) => s.sessions[sessionId]?.draft ?? "");
-	const chatRole = useAppStore((s) => selectChatRole(s, workspaceId, sessionId));
+	const mayPrompt = useAppStore((s) =>
+		selectAllows(s, "session.prompt", { workspaceId, sessionId }),
+	);
 	const selfPersonId = useAppStore(selectSelfPersonId);
 	const scopedGuest = useAppStore(selectScopedGuest);
 	const viewers = useAppStore(
@@ -1204,7 +1206,7 @@ export default function ChatView({
 				/>
 				<TypingLine viewers={viewers} />
 				{awaitingOther ? <AwaitingOtherLine /> : null}
-				{chatRole === null || chatRole === "viewer" ? (
+				{!mayPrompt ? (
 					<ViewOnlyNotice />
 				) : (
 					<Composer

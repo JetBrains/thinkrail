@@ -184,3 +184,22 @@ describe("keyboard seams", () => {
 		expect(claimed(renderDock("call-claim-idle", false))).toEqual([]);
 	});
 });
+
+describe("a read-only card", () => {
+	it("shows the questions without Skip or Submit when no interaction is handed to it", () => {
+		const html = renderToStaticMarkup(
+			<AskUserQuestionCard
+				toolCallId="call-read-only"
+				toolName="ask_user_question"
+				args={{ questions: [question(1, 2)] }}
+				result={undefined}
+				status="running"
+				streaming={false}
+			/>,
+		);
+		expect(html).toContain("Question 1?");
+		expect(html).not.toContain('data-testid="ask-skip"');
+		expect(html).not.toContain('data-testid="ask-submit"');
+		expect(render([question(1, 2)])).toContain('data-testid="ask-submit"');
+	});
+});

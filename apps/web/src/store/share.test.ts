@@ -2,62 +2,129 @@ import { describe, expect, test } from "bun:test";
 import {
 	ACCESS_PROTOCOL_VERSION,
 	type AccessPrincipalSummary,
+	type AccessRole,
 	PROTOCOL_VERSION,
 	type Workspace,
+	type WsMethodName,
 } from "@thinkrail/contracts";
 import { EMPTY_RUNTIME, reduceSessionEvent, useAppStore } from "./appStore";
-import { selectChatRole, selectScopedGuest, selectSelfPersonId } from "./selectors";
+import {
+	type AccessTarget,
+	selectAllows,
+	selectAnswersDialog,
+	selectScopedGuest,
+	selectSelfPersonId,
+} from "./selectors";
 
 const workspace = { id: "w1", projectId: "p1" } as Workspace;
+const CHAT = { workspaceId: "w1", sessionId: "s1" } as const;
 
-function chatRole(
+function allows(
 	principal: AccessPrincipalSummary | null,
+	method: WsMethodName,
+	target: AccessTarget = CHAT,
 	protocolVersion: number | null = PROTOCOL_VERSION,
 	now = 1_000,
 ) {
-	return selectChatRole(
+	return selectAllows(
 		{ protocolVersion, accessPrincipal: principal, workspaces: { p1: [workspace] } },
-		"w1",
-		"s1",
-		now,
+		method,
+		target,
+		{ now },
 	);
 }
 
-describe("a connection's role on a chat", () => {
-	test("is its host role, raised by any live share on the chat, its workspace or its project", () => {
-		const guest = (scope: { kind: "project" | "workspace" | "session"; id: string }) =>
-			chatRole({
-				kind: "person",
-				personId: "p_misha",
-				role: null,
-				grants: [{ role: "prompter", scope }],
-			});
-		expect(guest({ kind: "session", id: "s1" })).toBe("prompter");
-		expect(guest({ kind: "workspace", id: "w1" })).toBe("prompter");
-		expect(guest({ kind: "project", id: "p1" })).toBe("prompter");
-		expect(guest({ kind: "session", id: "s2" })).toBeNull();
-		expect(
-			chatRole({
-				kind: "person",
-				role: "viewer",
-				grants: [{ role: "full", scope: { kind: "session", id: "s1" } }],
-			}),
-		).toBe("full");
-		expect(
-			chatRole({
-				kind: "person",
-				role: null,
-				grants: [{ role: "full", scope: { kind: "session", id: "s1" }, expiresAt: 500 }],
-			}),
-		).toBeNull();
+const hostRole = (role: AccessRole): AccessPrincipalSummary => ({
+	kind: "person",
+	personId: "p_olya",
+	role,
+});
+const shared = (
+	role: AccessRole,
+	scope: { kind: "project" | "workspace" | "session"; id: string },
+	expiresAt?: number,
+): AccessPrincipalSummary => ({
+	kind: "person",
+	personId: "p_misha",
+	role: null,
+	grants: [{ role, scope, ...(expiresAt === undefined ? {} : { expiresAt }) }],
+});
+
+describe("what a connection may do, from METHOD_POLICIES and the welcome's principal", () => {
+	test("a host role reaches what its access level includes", () => {
+		expect(allows(hostRole("viewer"), "session.getMessages")).toBe(true);
+		expect(allows(hostRole("viewer"), "session.prompt")).toBe(false);
+		expect(allows(hostRole("viewer"), "session.respondToTool")).toBe(false);
+		expect(allows(hostRole("prompter"), "session.respondToTool")).toBe(true);
+		expect(allows(hostRole("prompter"), "terminal.attach", { workspaceId: "w1" })).toBe(false);
+		expect(allows(hostRole("full"), "terminal.attach", { workspaceId: "w1" })).toBe(true);
+		expect(allows(hostRole("full"), "access.state", {})).toBe(false);
+		expect(allows(hostRole("owner"), "access.state", {})).toBe(true);
 	});
 
-	test("is owner on a host older than people and before a welcome names the connection", () => {
-		expect(chatRole(null, ACCESS_PROTOCOL_VERSION - 1)).toBe("owner");
-		expect(chatRole(null, null)).toBe("owner");
-		expect(chatRole({ kind: "person", personId: "p", role: "viewer" }, null)).toBe("viewer");
+	test("a share on the chat, its workspace or its project reaches what the method names inside it", () => {
+		expect(allows(shared("prompter", { kind: "session", id: "s1" }), "session.prompt")).toBe(true);
+		expect(allows(shared("prompter", { kind: "workspace", id: "w1" }), "session.prompt")).toBe(
+			true,
+		);
+		expect(allows(shared("prompter", { kind: "project", id: "p1" }), "session.prompt")).toBe(true);
+		expect(allows(shared("prompter", { kind: "session", id: "s2" }), "session.prompt")).toBe(false);
+		expect(allows(shared("viewer", { kind: "session", id: "s1" }), "session.prompt")).toBe(false);
+		expect(
+			allows(shared("full", { kind: "session", id: "s1" }), "terminal.attach", {
+				workspaceId: "w1",
+			}),
+		).toBe(false);
+		expect(
+			allows(shared("full", { kind: "workspace", id: "w1" }), "terminal.attach", {
+				workspaceId: "w1",
+			}),
+		).toBe(true);
+		expect(allows(shared("full", { kind: "session", id: "s1" }, 500), "session.prompt")).toBe(
+			false,
+		);
 	});
 
+	test("a share reaches a shared method naming nothing, never a host-level one", () => {
+		const guest = shared("full", { kind: "session", id: "s1" });
+		expect(allows(guest, "model.list", {})).toBe(true);
+		expect(allows(guest, "extension.query", {})).toBe(false);
+		expect(allows(guest, "editor.list", {})).toBe(false);
+		expect(allows(hostRole("viewer"), "extension.query", {})).toBe(false);
+		expect(allows(hostRole("prompter"), "extension.query", {})).toBe(true);
+	});
+
+	test("allows everything on a host older than people and before a welcome names the connection", () => {
+		expect(allows(null, "access.state", {}, ACCESS_PROTOCOL_VERSION - 1)).toBe(true);
+		expect(allows(null, "terminal.attach", { workspaceId: "w1" }, null)).toBe(true);
+		expect(allows(hostRole("viewer"), "session.prompt", CHAT, ACCESS_PROTOCOL_VERSION - 1)).toBe(
+			true,
+		);
+		expect(allows(hostRole("viewer"), "session.prompt", CHAT, null)).toBe(false);
+	});
+
+	test("a dialog asks for its answerAccess on the chat, and admin of the host", () => {
+		const state = (principal: AccessPrincipalSummary) => ({
+			protocolVersion: PROTOCOL_VERSION,
+			accessPrincipal: principal,
+			workspaces: { p1: [workspace] },
+		});
+		const dialog = (answerAccess?: "execute" | "admin") => ({
+			sessionId: "s1",
+			...(answerAccess ? { answerAccess } : {}),
+		});
+		const answers = (principal: AccessPrincipalSummary, answerAccess?: "execute" | "admin") =>
+			selectAnswersDialog(state(principal), dialog(answerAccess), "w1", 1_000);
+		expect(answers(hostRole("viewer"))).toBe(false);
+		expect(answers(shared("prompter", { kind: "session", id: "s1" }))).toBe(true);
+		expect(answers(shared("prompter", { kind: "session", id: "s1" }), "execute")).toBe(false);
+		expect(answers(shared("full", { kind: "session", id: "s1" }), "execute")).toBe(true);
+		expect(answers(shared("owner", { kind: "session", id: "s1" }), "admin")).toBe(false);
+		expect(answers(hostRole("owner"), "admin")).toBe(true);
+	});
+});
+
+describe("who a connection is", () => {
 	test("names the guest and the self a shared chat's authors are compared with", () => {
 		const guest: AccessPrincipalSummary = { kind: "person", personId: "p_misha", role: null };
 		expect(selectScopedGuest({ accessPrincipal: guest })).toBe(true);

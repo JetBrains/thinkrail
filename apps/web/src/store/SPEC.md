@@ -104,9 +104,12 @@ roster's catalog reads ([[submodule-web-panels]]).
   `installSpeechStatus` replaces `speech` whole on each `speech.changed` push. **`selectHostAdmin`** is
   whether this connection may manage the host: an `owner` role, or any connection to a pre-v147 host.
   **`presence`** (by session, from `presence.changed` through `applyPresence`; an empty viewer list drops
-  the chat) is reset by every welcome too. **`selectChatRole`** is the connection's role on one chat (its
-  host role raised by any live share on the chat, its workspace or project; `owner` before v147),
-  **`selectScopedGuest`** a person with shares and no host role, **`selectSelfPersonId`** the id a chat's
+  the chat) is reset by every welcome too. **`selectAllows(state, method, target, { atLeast })`** is the one
+  answer to what the UI offers: whether the host would let this connection make `method` on a chat or
+  workspace (or the host, with no target), from the method's `METHOD_POLICIES` entry, `ROLE_METHOD_ACCESS`
+  and the welcome principal — its host role, else a live share on the named resource or what holds it (any
+  share for a shared or catalog method naming none); true before v147 or before a welcome names the
+  connection. `selectAnswersDialog` applies it to a dialog's `answerAccess`. **`selectScopedGuest`** a person with shares and no host role, **`selectSelfPersonId`** the id a chat's
   authors and viewers name this connection by. **`markTranscriptsStale`** resets chats' synced generation,
   so a chat whose events the client stopped hearing (`client.subscribe`) re-reads its transcript when
   shown.

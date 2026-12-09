@@ -85,7 +85,8 @@ client of that contract ([[module-extension-api]]) and is deletable without a co
   - composer and transcript hand-off (`focusComposer`, `focusTranscript`), and `landingChord`, the label of the
     key that lands on the question (F6 by default).
 
-  Without `interaction` the card is read-only.
+  Without `interaction` the card is read-only and offers no Skip or Submit — the chat withholds it from a
+  connection that may not answer ([[submodule-web-chat]] § Roles).
 - Its strings keep their historical `tools.ask.*` keys instead of an extension prefix. Users' local
   catalogs overlay by exact key, so renaming would silently turn their translations back into English.
 

@@ -763,9 +763,14 @@ A chat shared with other people ([[module-contracts]] § Share, [[submodule-serv
   when the draft empties; `usePresenceReport` in `sharedChatWire.ts`, re-sent after every reconnect).
   `ChatHeader`'s `people` slot shows the other viewers' initials (`ChatPeople`) before the shell's actions,
   and `TypingLine` ("Misha is typing…") sits above the composer.
-- **Roles.** `selectChatRole` is the connection's role on the chat (host role, raised by any live share on
-  the chat, its workspace or project). A viewer gets `ViewOnlyNotice` instead of the composer; a scoped guest
-  gets no Skills button (its catalog is host-wide).
+- **Roles.** What the chat offers follows `selectAllows` ([[submodule-web-store]]) — the method's
+  `METHOD_POLICIES` entry against the welcome's principal, as the host authorizes — never a role compared
+  by hand. Without `session.prompt` the composer is `ViewOnlyNotice`. Without `session.respondToTool`
+  `ChatTranscript` sets the interaction context's `answers: false` (the plan page's live card too), so
+  `useToolInteraction` hands no `interaction` (every interactive card read-only, without Skip or Submit)
+  and nothing docks; a pending dialog the connection may not answer (`selectAnswersDialog`: as
+  `session.extUiReply`, raised to its `answerAccess`, `admin` of the host) is never shown, though the
+  host already withholds it. A scoped guest gets no Skills button (its catalog is host-wide).
 - **The guest approval.** A select with `guestApproval` renders inside `ExtUiPrompt` (anchored on its call
   like any dialog, `data-approval="guest"`) with the web's own words: "Misha's request wants to run bash",
   a line saying it runs as the owner, the call's input, and **Allow once** · **Allow for Misha in this
