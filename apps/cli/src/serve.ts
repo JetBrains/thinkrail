@@ -42,7 +42,10 @@ export interface ServePlan {
 	localUrl: string;
 }
 
-export function servePlan(options: ServeOptions, detected: string | null): ServePlan {
+export function servePlan(
+	options: Pick<ServeOptions, "mode" | "port" | "identifiers">,
+	detected: string | null,
+): ServePlan {
 	if (options.mode === "public") {
 		const identifiers = options.identifiers.length
 			? options.identifiers
@@ -113,11 +116,17 @@ export async function runServe(
 		console.error(`\n${SERVE_USAGE}`);
 		return 1;
 	}
-	const socket =
-		options.socket === undefined || isAbsolute(options.socket)
-			? options.socket
-			: resolve(process.cwd(), options.socket);
-	if (options.install) return install(options, socket, context.build);
+	const absolute = (path: string | undefined): string | undefined =>
+		path === undefined || isAbsolute(path) ? path : resolve(process.cwd(), path);
+	const socket = absolute(options.socket);
+	const gatewaySecretFile = absolute(options.gatewaySecretFile);
+	if (options.install) {
+		return install(
+			{ ...options, ...(gatewaySecretFile ? { gatewaySecretFile } : {}) },
+			socket,
+			context.build,
+		);
+	}
 
 	const acmeDirectory = process.env[ACME_DIRECTORY_ENV]?.trim();
 	const { server } = await bootHost({
@@ -146,6 +155,7 @@ export async function runServe(
 			: {}),
 		...(options.mode === "proxy" ? { behindProxy: true } : {}),
 		...(socket ? { socket } : {}),
+		...(gatewaySecretFile ? { gatewaySecretFile } : {}),
 		publicUrls: plan.publicUrls,
 		...(options.relay
 			? {
@@ -166,14 +176,16 @@ export async function runServe(
 			: {}),
 	});
 
+	const localUrl =
+		options.port === 0 ? plan.localUrl.replace(/:0$/, `:${server.port}`) : plan.localUrl;
 	writeServeRecord({
 		pid: process.pid,
-		url: plan.localUrl,
+		url: localUrl,
 		...(plan.identifiers[0] ? { serverName: plan.identifiers[0].value } : {}),
 	});
 	process.on("exit", () => removeServeRecord(process.pid));
 
-	const origin = plan.publicUrls[0] ?? plan.localUrl;
+	const origin = plan.publicUrls[0] ?? localUrl;
 	printStartupMark({ status: "host ready", endpoint: origin });
 	console.log(`thinkrail serve → ${origin}`);
 	console.log(`fingerprint: ${server.fingerprint}`);
