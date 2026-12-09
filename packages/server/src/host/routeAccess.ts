@@ -14,17 +14,26 @@ import { BLOB_PREFIX, FILES_PREFIX, viewTokenOf } from "./fileRoutes";
 export interface RouteAccess {
 	readonly access: MethodAccess;
 	readonly resources: readonly AccessResource[];
+	/** Named no resource, any live grant at `access` admits it: the route reveals no project, workspace or chat. */
+	readonly shared?: true;
 }
 
-function workspaceSegment(pathname: string, prefix: string): AccessResource[] {
+function firstSegment(
+	pathname: string,
+	prefix: string,
+	kind: AccessResource["kind"],
+): AccessResource[] {
 	const segment = pathname.slice(prefix.length).split("/", 1)[0] ?? "";
 	try {
 		const id = decodeURIComponent(segment);
-		return id === "" ? [] : [{ kind: "workspace", id }];
+		return id === "" ? [] : [{ kind, id }];
 	} catch {
 		return [];
 	}
 }
+
+const workspaceSegment = (pathname: string, prefix: string): AccessResource[] =>
+	firstSegment(pathname, prefix, "workspace");
 
 const isRead = (method: string): boolean => method === "GET" || method === "HEAD";
 
@@ -50,10 +59,15 @@ export function routeAccess(url: URL, method: string): RouteAccess | null {
 			resources: workspaceId ? [{ kind: "workspace", id: workspaceId }] : [],
 		};
 	}
-	if (pathname.startsWith(USER_FONTS_ROUTE))
-		return { access: read ? "read" : "admin", resources: [] };
-	if (pathname.startsWith(IMAGES_ROUTE) || pathname.startsWith(EXTENSION_ASSETS_ROUTE)) {
-		return { access: "read", resources: [] };
+	if (pathname.startsWith(USER_FONTS_ROUTE)) {
+		return read
+			? { access: "read", resources: [], shared: true }
+			: { access: "admin", resources: [] };
 	}
+	if (pathname.startsWith(IMAGES_ROUTE)) {
+		return { access: "read", resources: firstSegment(pathname, IMAGES_ROUTE, "session") };
+	}
+	if (pathname.startsWith(EXTENSION_ASSETS_ROUTE))
+		return { access: "read", resources: [], shared: true };
 	return null;
 }

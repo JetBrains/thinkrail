@@ -1,15 +1,80 @@
+import type {
+	ExtUiRequest,
+	MessageAuthor,
+	MethodAccess,
+	SessionState,
+	SessionStateRecord,
+} from "@thinkrail/contracts";
 import {
 	AccessDeniedError,
+	type AccessResource,
 	authorizeAccess,
+	canReach,
+	canSee,
+	hasHostAccess,
+	holdsGrant,
 	type Principal,
 	type ResourceLocator,
 } from "../access";
-import { extUiSessionId, getSessionWorkspaceId } from "../agent";
+import {
+	diskSessionIds,
+	extUiSessionId,
+	getSessionWorkspaceId,
+	pendingExtUiRequest,
+	type SessionSender,
+} from "../agent";
 import { terminalWorkspaceId } from "../terminal";
-import { getWorkspace } from "../workspaces";
+import { getWorkspace, listAllWorkspaceRecords } from "../workspaces";
 import { routeAccess } from "./routeAccess";
 
-/** Places a resource in the host's live state, for grants scoped to a project or workspace. */
+const PLACEMENT_LIMIT = 4096;
+const LISTING_TTL_MS = 2_000;
+const placed = new Map<string, string>();
+const listings = new Map<string, { readonly ids: ReadonlySet<string>; readonly at: number }>();
+
+function remember(map: Map<string, string>, key: string, value: string): void {
+	map.delete(key);
+	map.set(key, value);
+	if (map.size <= PLACEMENT_LIMIT) return;
+	const oldest = map.keys().next().value;
+	if (oldest !== undefined) map.delete(oldest);
+}
+
+/** A workspace's session folder, read at most once per `LISTING_TTL_MS`, so unknown ids cost no extra reads. */
+function sessionsOnDisk(cwd: string): ReadonlySet<string> {
+	const now = Date.now();
+	const cached = listings.get(cwd);
+	if (cached && now - cached.at < LISTING_TTL_MS) return cached.ids;
+	const ids = new Set(diskSessionIds(cwd));
+	listings.set(cwd, { ids, at: now });
+	return ids;
+}
+
+/** The workspace of a session: the live one's, else the workspace whose folder holds its transcript. */
+function workspaceOfSession(sessionId: string): string | undefined {
+	const live = getSessionWorkspaceId(sessionId);
+	if (live !== undefined) return live;
+	const known = placed.get(sessionId);
+	if (known !== undefined) return known;
+	for (const workspace of listAllWorkspaceRecords()) {
+		if (!sessionsOnDisk(workspace.worktreePath).has(sessionId)) continue;
+		remember(placed, sessionId, workspace.id);
+		return workspace.id;
+	}
+	return undefined;
+}
+
+/** Remembers where a listed or published session lives, so placing it later reads no folder. */
+export function notePlacement(sessionId: string, workspaceId: string): void {
+	if (placed.get(sessionId) !== workspaceId) remember(placed, sessionId, workspaceId);
+}
+
+/** Forgets where a deleted session lived. */
+export function forgetSessionPlacement(sessionId: string): void {
+	placed.delete(sessionId);
+}
+
+/** Places a resource in the host's live state, for grants scoped to a project, workspace or chat. */
 export const resourceLocator: ResourceLocator = {
 	projectOfWorkspace: (workspaceId) => {
 		try {
@@ -18,20 +83,83 @@ export const resourceLocator: ResourceLocator = {
 			return undefined;
 		}
 	},
-	workspaceOfSession: getSessionWorkspaceId,
+	workspaceOfSession,
 	workspaceOfTerminal: terminalWorkspaceId,
 	sessionOfDialog: extUiSessionId,
 };
 
 /** Whether the principal's grants let it read the session, as a `read` request naming it is checked. */
 export function canReadSession(principal: Principal, sessionId: string): boolean {
-	try {
-		authorizeAccess(principal, "read", [{ kind: "session", id: sessionId }], resourceLocator);
-		return true;
-	} catch (error) {
-		if (error instanceof AccessDeniedError) return false;
-		throw error;
-	}
+	return canReach(principal, "read", { kind: "session", id: sessionId }, resourceLocator);
+}
+
+/** Whether the principal reads the resource (`principal` absent: an in-process caller, who reads anything). */
+export function reads(principal: Principal | undefined, resource: AccessResource): boolean {
+	return principal === undefined || canReach(principal, "read", resource, resourceLocator);
+}
+
+/** Whether a catalog shows the resource to the principal: it reads it, or holds a grant inside it. */
+export function sees(principal: Principal | undefined, resource: AccessResource): boolean {
+	return principal === undefined || canSee(principal, "read", resource, resourceLocator);
+}
+
+/** Whether the principal reads the whole host, so its catalogs need no filtering. */
+export function readsHost(principal: Principal | undefined): boolean {
+	return principal === undefined || hasHostAccess(principal, "read");
+}
+
+/** Whether the principal may see and answer the extension dialog: who may prompt, unless it asks for more. */
+export function canAnswerDialog(
+	principal: Principal | undefined,
+	request: Extract<ExtUiRequest, { kind: "select" | "confirm" | "input" | "editor" }>,
+): boolean {
+	if (principal === undefined) return true;
+	if (request.answerAccess === "admin") return hasHostAccess(principal, "admin");
+	const access: MethodAccess = request.answerAccess ?? "write";
+	return canReach(principal, access, { kind: "session", id: request.sessionId }, resourceLocator);
+}
+
+/**
+ * Refuses a reply to an extension dialog the principal may not answer, before the handler runs (the
+ * method's policy only asks for write on the chat; dialog ids are sequential, so this is the guard).
+ */
+export function authorizeDialogReply(principal: Principal, method: string, params: unknown): void {
+	if (method !== "session.extUiReply" || typeof params !== "object" || params === null) return;
+	const response: unknown = Reflect.get(params, "response");
+	const id = typeof response === "object" && response !== null ? Reflect.get(response, "id") : null;
+	const request = typeof id === "string" ? pendingExtUiRequest(id) : undefined;
+	if (request && !canAnswerDialog(principal, request)) throw new AccessDeniedError();
+}
+
+/** The chat state as the principal may see it: a dialog it may not answer shows only that the chat waits. */
+export function stateFor(principal: Principal | undefined, state: SessionState): SessionState {
+	const input = state.needsInput;
+	if (input?.kind !== "dialog" || canAnswerDialog(principal, input.request)) return state;
+	return { ...state, needsInput: null, awaitingOther: true };
+}
+
+export function recordFor(
+	principal: Principal | undefined,
+	record: SessionStateRecord,
+): SessionStateRecord {
+	const state = stateFor(principal, record.state);
+	return state === record.state ? record : { ...record, state };
+}
+
+/** Who sent a message or answer, for its `thinkrail-author` entry and the guest tool policy. */
+export function senderOf(
+	principal: Principal | undefined,
+	sessionId: string,
+	author: MessageAuthor | undefined,
+): SessionSender | undefined {
+	if (!principal) return undefined;
+	const guest = !canReach(
+		principal,
+		"execute",
+		{ kind: "session", id: sessionId },
+		resourceLocator,
+	);
+	return { ...(author ? { author } : {}), guest };
 }
 
 /** A 403 for an HTTP request or side socket the principal may not make, or `null` to serve it. */
@@ -39,7 +167,11 @@ export function refusedRoute(principal: Principal, url: URL, method: string): Re
 	const route = routeAccess(url, method);
 	if (!route) return null;
 	try {
-		authorizeAccess(principal, route.access, route.resources, resourceLocator);
+		if (route.shared && route.resources.length === 0) {
+			if (!holdsGrant(principal, route.access)) throw new AccessDeniedError();
+		} else {
+			authorizeAccess(principal, route.access, route.resources, resourceLocator);
+		}
 		return null;
 	} catch (error) {
 		if (!(error instanceof AccessDeniedError)) throw error;
