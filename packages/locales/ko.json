@@ -856,6 +856,7 @@
 	"mcp.settings.enableInProjectFailed": "추가했지만 이 프로젝트에서 사용 설정되었는지 확인할 수 없습니다. 스위치를 사용해 다시 시도하세요. {{error}}",
 	"mcp.settings.intro": "{{project}}의 채팅에서 사용할 Model Context Protocol 서버의 도구입니다. 사용자 서버는 모든 프로젝트에 적용되고, 프로젝트 서버는 이 저장소의 .pi/mcp.json에 있습니다.",
 	"mcp.settings.introThisProject": "이 프로젝트의 채팅에서 사용할 Model Context Protocol 서버의 도구입니다. 사용자 서버는 모든 프로젝트에 적용되고, 프로젝트 서버는 이 저장소의 .pi/mcp.json에 있습니다.",
+	"mcp.settings.listChanged": "이 창이 열려 있는 동안 서버 목록이 바뀌었습니다. 닫고 다시 시도하세요.",
 	"mcp.settings.loading": "MCP 서버를 불러오는 중",
 	"mcp.settings.noWorkspace": "MCP 서버를 관리하려면 작업 공간을 여세요.",
 	"mcp.settings.readFailed": "호스트에서 MCP 서버를 읽을 수 없습니다: {{error}}",

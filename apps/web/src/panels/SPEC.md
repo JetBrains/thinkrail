@@ -1164,16 +1164,20 @@ a project picker, the prompt hero, and the reused
   MCP client switch changes — a click here, another window or the agent (`packages.changed`) — the page
   reloads its server list as Retry does, since that switch decides whether the page is read-only
   (`handledElsewhere`): the owner (`McpWorkspaceSettings` / `useUserMcpList`) hides the list until a fresh
-  read (`fresh: true`, never sharing a read already in flight) succeeds, and bumps `engineGeneration`, which
-  closes every open mutation dialog (Add, Edit, Approve, Remove, the row menu); Edit and Review, which open
-  only after an awaited `fs.readFile`, are discarded when the generation changed or the list stopped being
+  read (`fresh: true`, never sharing a read already in flight) succeeds. Edit and Review, which open only
+  after an awaited `fs.readFile`, are discarded when the list key changed or the list stopped being
   writable meanwhile, and no mutation dialog opens on an unconfirmed or read-only list. Either owner shows
   **no list** — loading, or `mcp-error` with **Retry** — until a read of its own mount succeeds and while its
   latest read failed: the workspace page never renders the store's cached projection before its mount's
   first fresh read lands. A read counts only for the key it was issued under — welcome, trust, Retry and
   the store's `packagesVersion` (every `packages.changed`, so a built-in switched anywhere, even before this
   page's first catalog arrives) — so a reply that a switch overtook is never shown and a new read is issued;
-  the user list's held result carries the same key (a mutation's result keeps the key it started under), so a list is never editable after a failed read, also after leaving the section
+  the user list's held result carries the same key, and a write or probe whose key went stale meanwhile (a
+  Sign out that finishes after a switch and its fresh list) never replaces the held list: it re-reads under
+  the current key. The same `listKey` gates every mutation dialog: Add, Edit, Approve and Remove render only
+  while the key they opened under holds and the list is writable, close in a layout effect when it changes
+  — without waiting for pi's package catalog — and their submit refuses a stale key ("The server list
+  changed while this was open"), so a list is never editable after a failed read, also after leaving the section
   and coming back; only the latest read settles it (an older watch is disposed, an older effect is
   discarded). Rejected: a separate
   lock beside a still-rendered list (user, 2026-12-08: overlapping reads, open dialogs and re-mounts each

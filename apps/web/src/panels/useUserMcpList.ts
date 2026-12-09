@@ -1,9 +1,11 @@
 import type { McpListResult } from "@thinkrail/contracts";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type McpWorkspaceProjection, useAppStore } from "@/store";
 import { errorText, requestUserMcpList } from "@/transport";
 
 export interface UserMcpList {
+	/** The read the projection answers: connection, welcome, Retry and the pi packages state. */
+	key: string;
 	/** Absent while loading, after a failed read and while a `refresh` is reading: an unconfirmed list is never shown. */
 	projection: McpWorkspaceProjection | undefined;
 	readFailure: string | null;
@@ -36,6 +38,10 @@ export function useUserMcpList(): UserMcpList {
 	const [readFailure, setReadFailure] = useState<string | null>(null);
 	const [attempt, setAttempt] = useState(0);
 	const key = `${generation}:${welcome}:${attempt}:${packagesVersion}`;
+	const currentKey = useRef(key);
+	useLayoutEffect(() => {
+		currentKey.current = key;
+	}, [key]);
 
 	useEffect(() => {
 		if (!connected) return;
@@ -63,6 +69,7 @@ export function useUserMcpList(): UserMcpList {
 	const refresh = () => setAttempt((value) => value + 1);
 
 	return {
+		key,
 		projection,
 		readFailure,
 		retry: refresh,
@@ -71,7 +78,8 @@ export function useUserMcpList(): UserMcpList {
 			const startedFor = key;
 			return work().then(
 				(result) => {
-					setHeld({ key: startedFor, result });
+					if (startedFor === currentKey.current) setHeld({ key: startedFor, result });
+					else refresh();
 					return result;
 				},
 				(error: unknown) => {

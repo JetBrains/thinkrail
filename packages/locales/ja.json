@@ -811,6 +811,7 @@
 	"mcp.settings.enableInProjectFailed": "追加しましたが、このプロジェクトでの有効化を確認できませんでした。スイッチで再試行してください。{{error}}",
 	"mcp.settings.intro": "{{project}} のチャット用の Model Context Protocol サーバーのツールです。ユーザーサーバーはすべてのプロジェクトに適用され、プロジェクトサーバーはこのリポジトリの .pi/mcp.json に置かれます。",
 	"mcp.settings.introThisProject": "このプロジェクトのチャット用の Model Context Protocol サーバーのツールです。ユーザーサーバーはすべてのプロジェクトに適用され、プロジェクトサーバーはこのリポジトリの .pi/mcp.json に置かれます。",
+	"mcp.settings.listChanged": "開いている間にサーバー一覧が変わりました。閉じてからもう一度お試しください。",
 	"mcp.settings.loading": "MCP サーバーを読み込み中",
 	"mcp.settings.noWorkspace": "MCP サーバーを管理するにはワークスペースを開いてください。",
 	"mcp.settings.readFailed": "ホストから MCP サーバーを読み取れませんでした: {{error}}",

@@ -61,9 +61,18 @@ async function holdRequests(
 	const held: { id: string; text: string }[] = [];
 	const delivered = new Set<string>();
 	let toServer: ((message: string) => void) | undefined;
+	let toPage: ((message: string) => void) | undefined;
+	const rendered = () =>
+		page.evaluate(
+			() =>
+				new Promise<void>((resolve) =>
+					requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+				),
+		);
 	await page.routeWebSocket(/\/ws(\?|$)/, (route) => {
 		const server = route.connectToServer();
 		toServer = (message) => server.send(message);
+		toPage = (message) => route.send(message);
 		route.onMessage((message) => {
 			const text = message.toString();
 			const frame = JSON.parse(text) as { id?: string; method?: string };
@@ -86,12 +95,13 @@ async function holdRequests(
 			held.splice(held.indexOf(request), 1);
 			toServer?.(request.text);
 			await expect.poll(() => delivered.has(request.id), { timeout: 15_000 }).toBe(true);
-			await page.evaluate(
-				() =>
-					new Promise<void>((resolve) =>
-						requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-					),
-			);
+			await rendered();
+		},
+		/** Answers the held request in the host's place, then waits for the page to render it. */
+		async answer(request: { id: string; text: string }, reply: { ok: boolean; result?: unknown }) {
+			held.splice(held.indexOf(request), 1);
+			toPage?.(JSON.stringify({ id: request.id, ...reply }));
+			await rendered();
 		},
 	};
 }
@@ -949,4 +959,77 @@ test("a search jump to Engine features follows a slow failed package list onto i
 	await expect(page.getByTestId("builtins-failed")).toBeFocused({ timeout: 10_000 });
 	await expect(page.getByTestId("builtins-retry")).toBeVisible();
 	await closeSettings(page);
+});
+
+test("an open Add form closes on the MCP client switch before pi's package catalog answers", async ({
+	page,
+}) => {
+	writeFileSync(
+		USER_CONFIG,
+		JSON.stringify({ mcpServers: { "user-alpha": { command: BUN, args: [STDIO_SERVER] } } }),
+	);
+	let holdCatalog = false;
+	await holdRequests(page, ({ method }) => holdCatalog && method === "packages.list");
+	try {
+		await openAppFresh(page);
+		await openMcpSettings(page);
+		const settings = page.getByTestId("settings-mcp");
+		await expect(settings.getByTestId("builtin-toggle-mcp")).toHaveAttribute("data-active", "true");
+		await settings.getByTestId("mcp-add").click();
+		const dialog = page.getByTestId("mcp-add-dialog");
+		await expect(dialog).toBeVisible();
+
+		holdCatalog = true;
+		await setMcpClient(page, false);
+		await expect(dialog).toBeHidden({ timeout: 15_000 });
+		await expect(settings.getByTestId("mcp-handled-elsewhere")).toBeVisible({ timeout: 15_000 });
+		await expect(settings.getByTestId("mcp-add")).toBeDisabled();
+		await closeSettings(page);
+	} finally {
+		try {
+			if (page.url().startsWith("http")) await setMcpClient(page, true);
+		} finally {
+			rmSync(USER_CONFIG, { force: true });
+		}
+	}
+});
+
+test("a Sign out that finishes after the MCP client switch and its fresh list leaves that list shown", async ({
+	page,
+}) => {
+	writeFileSync(
+		USER_CONFIG,
+		JSON.stringify({ mcpServers: { "remote-oauth": { url: "http://127.0.0.1:9/mcp" } } }),
+	);
+	let holdLogout = false;
+	const socket = await holdRequests(page, ({ method }) => holdLogout && method === "mcp.logout");
+	try {
+		await openAppFresh(page);
+		await openMcpSettings(page);
+		const settings = page.getByTestId("settings-mcp");
+		const row = groupRow(page, "mcp-user-servers", "remote-oauth");
+		await expect(row).toBeVisible();
+
+		holdLogout = true;
+		await row.getByTestId("mcp-server-menu").click();
+		await page.getByTestId("mcp-menu-sign-out").click();
+		await expect.poll(() => socket.held.length).toBe(1);
+		holdLogout = false;
+
+		await setMcpClient(page, false);
+		await expect(settings.getByTestId("mcp-handled-elsewhere")).toBeVisible({ timeout: 15_000 });
+
+		const [logout] = socket.held;
+		if (!logout) throw new Error("the sign-out was not held");
+		await socket.answer(logout, { ok: true, result: { ok: true } });
+		await expect(settings.getByTestId("mcp-handled-elsewhere")).toBeVisible({ timeout: 15_000 });
+		await expect(row).toBeVisible();
+		await closeSettings(page);
+	} finally {
+		try {
+			if (page.url().startsWith("http")) await setMcpClient(page, true);
+		} finally {
+			rmSync(USER_CONFIG, { force: true });
+		}
+	}
 });
