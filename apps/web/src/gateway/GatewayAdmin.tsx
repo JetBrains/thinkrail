@@ -45,7 +45,6 @@ const ROW =
 const CELL = "px-8 py-4 text-left tr-text-ui text-text-default";
 const HEAD = "px-8 py-4 text-left tr-text-metadata text-text-muted";
 
-/** Where each provider kind's upstream lives unless the admin names another one. */
 const DEFAULT_BASE_URLS: { readonly [K in GatewayProviderKind]: string } = {
 	anthropic: "https://api.anthropic.com",
 	"openai-compatible": "https://api.openai.com/v1",
@@ -88,7 +87,6 @@ export interface GatewayAdminViewProps {
 	readonly invite: (admin: boolean) => void;
 }
 
-/** The models a provider entry offers, as one comma-separated field. */
 const modelsText = (models: readonly string[]): string => models.join(", ");
 
 export const parseModels = (text: string): string[] =>

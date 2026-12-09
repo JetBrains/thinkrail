@@ -8,13 +8,11 @@ const PRINCIPAL_HEADER = "x-thinkrail-gateway-principal";
 const [root = "", staticDir = ""] = process.argv.slice(2);
 if (!root || !staticDir) throw new Error("usage: gatewayServer.ts <state dir> <web dist>");
 
-/** The person a gateway-signed principal names (its second field); the gateway's own tests check the MAC. */
 function signedPerson(header: string | null): string {
 	const encoded = header?.split(".")[1] ?? "";
 	return Buffer.from(encoded, "base64url").toString("utf8");
 }
 
-/** Stand-in hosts for the OS-user spawner: one tiny page per person on a unix socket of its own. */
 function pageHosts(): Spawner {
 	const hosts = new Map<string, { stop: () => void; path: string }>();
 	return {
