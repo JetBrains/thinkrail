@@ -34,10 +34,10 @@ import {
 	isChatWorkspace,
 	type PromptFile,
 	SettingsSection,
+	selectAllows,
 	selectCanRenameChat,
 	selectCatalogModel,
 	selectChatPersisted,
-	selectChatRole,
 	selectComposerFocusRequested,
 	selectPickerModels,
 	selectPromptMayQueue,
@@ -176,7 +176,9 @@ export default function ChatView({
 	);
 	const draft = useAppStore((s) => s.sessions[sessionId]?.draft ?? "");
 	const composerCollapse = useAppStore((s) => s.composerCollapse);
-	const chatRole = useAppStore((s) => selectChatRole(s, workspaceId, sessionId));
+	const mayPrompt = useAppStore((s) =>
+		selectAllows(s, "session.prompt", { workspaceId, sessionId }),
+	);
 	const selfPersonId = useAppStore(selectSelfPersonId);
 	const scopedGuest = useAppStore(selectScopedGuest);
 	const viewers = useAppStore(
@@ -972,8 +974,7 @@ export default function ChatView({
 			onRemoveQueued={onRemoveQueued}
 		/>
 	);
-	const canPrompt = chatRole !== null && chatRole !== "viewer";
-	const composer = canPrompt ? (
+	const composer = mayPrompt ? (
 		<Composer
 			placement={composerAtTop ? "header" : "bottom"}
 			ref={composerRef}
@@ -1033,7 +1034,7 @@ export default function ChatView({
 			background={bubbles}
 		/>
 	) : null;
-	const viewOnly = canPrompt ? null : (
+	const viewOnly = mayPrompt ? null : (
 		<ViewOnlyNotice key="view-only" className={composerAtTop ? "mt-8" : "mb-12"}>
 			{liveActivity ? <LiveActivity status={liveActivity.status} /> : null}
 			{bubbles("island", composerAtTop)}

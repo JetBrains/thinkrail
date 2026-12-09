@@ -24,6 +24,8 @@ import { useShallow } from "zustand/react/shallow";
 import {
 	EMPTY_RUNTIME,
 	SettingsSection,
+	selectAllows,
+	selectAnswersDialog,
 	selectArtifactsRoundFilter,
 	selectChatAttended,
 	selectChatsContainer,
@@ -655,7 +657,13 @@ const ChatTranscript = forwardRef<
 		[workspaceId],
 	);
 
-	const pendingExtUiRequest = useAppStore((s) => s.sessions[sessionId]?.pendingExtUi ?? null);
+	const pendingExtUiRequest = useAppStore((s) => {
+		const request = s.sessions[sessionId]?.pendingExtUi ?? null;
+		return request && selectAnswersDialog(s, request, workspaceId) ? request : null;
+	});
+	const answersTools = useAppStore((s) =>
+		selectAllows(s, "session.respondToTool", { workspaceId, sessionId }),
+	);
 	const pendingExtUi = usePendingExtUi(pendingExtUiRequest, ({ id }, value) => {
 		useAppStore.getState().clearPendingExtUi(sessionId, id);
 		getTransport()
@@ -690,17 +698,26 @@ const ChatTranscript = forwardRef<
 	const awaitingToolCallId = awaitingToolCallIdOf(runtime.hostState);
 	const dockedCall = useMemo(
 		() =>
-			dockedInteraction(
-				latestPendingInteraction(
-					runtime.turns,
-					runtime.toolResults,
-					interactionStates,
-					toolRegistry,
-				),
-				awaitingToolCallId,
-				toolRegistry,
-			),
-		[runtime.turns, runtime.toolResults, interactionStates, awaitingToolCallId, toolRegistry],
+			answersTools
+				? dockedInteraction(
+						latestPendingInteraction(
+							runtime.turns,
+							runtime.toolResults,
+							interactionStates,
+							toolRegistry,
+						),
+						awaitingToolCallId,
+						toolRegistry,
+					)
+				: undefined,
+		[
+			answersTools,
+			runtime.turns,
+			runtime.toolResults,
+			interactionStates,
+			awaitingToolCallId,
+			toolRegistry,
+		],
 	);
 	const dockedToolCallId = dockedCall?.toolCallId;
 	const interactionContext = useMemo(
@@ -709,8 +726,9 @@ const ChatTranscript = forwardRef<
 			focusScope: interactionFocusScope,
 			awaitingToolCallId,
 			dockedToolCallId,
+			answers: answersTools,
 		}),
-		[interactionStates, interactionFocusScope, awaitingToolCallId, dockedToolCallId],
+		[interactionStates, interactionFocusScope, awaitingToolCallId, dockedToolCallId, answersTools],
 	);
 
 	const continuations = useAppStore((s) => s.chatContinuations);

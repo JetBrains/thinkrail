@@ -123,6 +123,8 @@ export interface InteractionContextValue {
 	focusScope: object;
 	awaitingToolCallId?: string | null | undefined;
 	dockedToolCallId?: string | undefined;
+	/** False when this connection may not answer the chat's calls (`session.respondToTool`): every card is read-only. */
+	answers?: boolean | undefined;
 }
 
 const LEGACY_QUESTION_PREFIX = "question:";
@@ -144,6 +146,10 @@ export function useInteractionAccepting(toolCallId: string): boolean {
 }
 
 export const InteractionStatesContext = createContext<InteractionContextValue | null>(null);
+
+export function useInteractionAnswers(): boolean {
+	return useContext(InteractionStatesContext)?.answers !== false;
+}
 
 export function useInteractionState(toolCallId: string): InteractionState | undefined {
 	return useContext(InteractionStatesContext)?.states[toolCallId];
