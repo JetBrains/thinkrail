@@ -10,6 +10,7 @@ import {
 	type AccessViewToken,
 	type AccessWhoami,
 	base64UrlToBytes,
+	bytesToBase64Url,
 	claimTranscript,
 	isAccessKey,
 	joinCode,
@@ -20,6 +21,7 @@ import {
 } from "@thinkrail/contracts";
 import { ANONYMOUS, hostRoleOf, LOCAL_OWNER, type Principal } from "../access";
 import { Challenges } from "./challenges";
+import { HostChannelKey } from "./channelKey";
 import { type HostIdentity, loadIdentity, verifySignature } from "./identity";
 import { type DeviceJoinRecord, Joins } from "./joins";
 import { OwnerToken } from "./ownerToken";
@@ -34,6 +36,7 @@ const ED25519_SIGNATURE_BYTES = 64;
 /** Everything the access flows read and change; one per host process and data dir. */
 export interface PeopleState {
 	readonly identity: HostIdentity;
+	readonly channelKey: HostChannelKey;
 	readonly store: PeopleStore;
 	readonly ownerToken: OwnerToken;
 	readonly challenges: Challenges;
@@ -55,8 +58,10 @@ export interface PeopleStateOptions {
 
 export function createPeopleState(dir: string, options: PeopleStateOptions = {}): PeopleState {
 	const now = options.now ?? Date.now;
+	const identity = loadIdentity(dir);
 	return {
-		identity: loadIdentity(dir),
+		identity,
+		channelKey: new HostChannelKey(dir, identity),
 		store: new PeopleStore(dir, now),
 		ownerToken: new OwnerToken(dir, options.env),
 		challenges: new Challenges(now),
@@ -167,6 +172,17 @@ export function viewPrincipal(
 	return found ? personPrincipal(state, found.person, found.device.id) : ANONYMOUS;
 }
 
+/** The principal a channel's device acts as, or null when the key belongs to no device on this host. */
+export function devicePrincipal(state: PeopleState, devicePublicKey: string): Principal | null {
+	const found = state.store.findDeviceByKey(devicePublicKey);
+	return found ? personPrincipal(state, found.person, found.device.id) : null;
+}
+
+/** A device reached the host over a live connection that proved nothing new (a channel). */
+export function deviceSeen(state: PeopleState, deviceId: string): void {
+	state.store.touch(deviceId);
+}
+
 export function summaryOf(state: PeopleState, principal: Principal): AccessPrincipalSummary {
 	if (principal.kind === "anonymous") return { kind: "anonymous", role: null };
 	const personId = principal.personId ?? state.store.ownerPersonId();
@@ -178,18 +194,21 @@ export function summaryOf(state: PeopleState, principal: Principal): AccessPrinc
 	};
 }
 
-export function whoami(
+export async function whoami(
 	state: PeopleState,
 	principal: Principal,
 	protocolVersion: number,
 	publicUrls: readonly string[],
 	tailnet?: AccessTailnetWait,
-): AccessWhoami {
+): Promise<AccessWhoami> {
+	const channel = await state.channelKey.keys();
 	return {
 		hostId: state.identity.hostId,
 		fingerprint: state.identity.fingerprint,
 		hostName: state.hostName,
 		hostPublicKey: state.identity.publicKey,
+		channelPublicKey: bytesToBase64Url(channel.staticPublicKey),
+		channelBinding: bytesToBase64Url(channel.binding),
 		protocolVersion,
 		publicUrls: [...publicUrls],
 		principal: summaryOf(state, principal),

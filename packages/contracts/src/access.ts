@@ -222,6 +222,10 @@ export interface AccessWhoami {
 	hostName: string;
 	/** The base64url raw Ed25519 public key every device proof is bound to. */
 	hostPublicKey: string;
+	/** The base64url raw X25519 static key of the host's end-to-end channel, pinned at pairing. */
+	channelPublicKey: string;
+	/** base64url Ed25519 signature by `hostPublicKey` binding `channelPublicKey` (`@thinkrail/channel`). */
+	channelBinding: string;
 	protocolVersion: number;
 	/** As `AccessState.publicUrls`. */
 	publicUrls: string[];

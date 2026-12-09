@@ -19,6 +19,7 @@
 		"@earendil-works/pi-coding-agent": "catalog:",
 		"@posthog/core": "1.60.1",
 		"@stroncium/procfs": "1.2.1",
+		"@thinkrail/channel": "workspace:*",
 		"@thinkrail/contracts": "workspace:*",
 		"@thinkrail/ext-ask-user-question": "workspace:*",
 		"@thinkrail/ext-next-steps": "workspace:*",
