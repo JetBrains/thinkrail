@@ -127,7 +127,8 @@ paste into the folder, and extensions
   Rendering is one synchronous write's worth of text: terminal-palette green + sparse bright signals +
   dim separators when ANSI is allowed, plain UTF-8 for `NO_COLOR`/`TERM=dumb`, and no mark at all for
   non-interactive stdout. The root dev runner calls it before spawning concurrent tasks (`starting`);
-  the source/compiled CLI calls it after `bootHost` resolves the actual URL (`host ready`). SVG/image
+  the source/compiled CLI calls it after `bootHost` resolves the actual URL (`host ready`), and
+  `thinkrail gateway` once its gateway listens (`gateway ready`). SVG/image
   conversion is never a runtime concern.
 - **/version** — the one permanent release-stamping seam. Source runs report `0.0.0-dev`; release CI
   overwrites this module in its throwaway checkout before building either artifact family so CLI

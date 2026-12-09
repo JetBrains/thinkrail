@@ -18,7 +18,15 @@ export interface CliOptions {
 
 export type ParseEnv = Record<string, string | undefined>;
 
-const SUBCOMMANDS = ["update", "uninstall", "serve", "claim-link", "relay", "relay-token"] as const;
+const SUBCOMMANDS = [
+	"update",
+	"uninstall",
+	"serve",
+	"claim-link",
+	"relay",
+	"relay-token",
+	"gateway",
+] as const;
 
 export type Subcommand = (typeof SUBCOMMANDS)[number];
 
@@ -29,13 +37,15 @@ export function parseSubcommand(argv: readonly string[]): Subcommand | undefined
 /** Whether this command line boots the host, so the compiled entry stages its assets first. */
 export function bootsHost(argv: readonly string[]): boolean {
 	const subcommand = parseSubcommand(argv);
-	return subcommand === undefined || subcommand === "serve";
+	return subcommand === undefined || subcommand === "serve" || subcommand === "gateway";
 }
 
 export const USAGE = `Usage: thinkrail [options] [project-dir]
        thinkrail serve [--public [--ip <address>] [--domain <name>] | --behind-proxy [--domain <name>]]
                        [--port <n>] [--socket <path>] [--relay] [--relay-url <url> [--relay-token <t>]]
                        [--install]
+       thinkrail gateway [--public [--ip <address>] [--domain <name>] | --behind-proxy [--domain <name>]]
+                         [--port <n>] [--llm-port <n>] [--binary <path>]
        thinkrail claim-link [--url <origin>]
        thinkrail relay [--ip <address>] [--domain <name>] [--port <n>] [--host-ports <a>-<b>]
        thinkrail relay-token
@@ -45,7 +55,8 @@ export const USAGE = `Usage: thinkrail [options] [project-dir]
 Boots the ThinkRail engine host in-process and opens the browser to the app.
 \`serve\` runs a headless host for other devices to reach; \`claim-link\` prints a new
 link that claims it. \`relay\` runs a relay on your own server, through which a host
-behind NAT is reachable; \`relay-token\` mints another token to pair a host with it. The \`update\` subcommand re-downloads + installs the latest build
+behind NAT is reachable; \`relay-token\` mints another token to pair a host with it;
+\`gateway\` runs a team server that starts one host per person. The \`update\` subcommand re-downloads + installs the latest build
 for your channel; \`uninstall\` removes ThinkRail from this machine (your app state,
 ~/.thinkrail or THINKRAIL_DATA_DIR, is kept unless you ask for it to go). Each takes \`--help\`.
 
@@ -174,6 +185,8 @@ export interface ServeOptions {
 	/** `--ip` / `--domain`, in order; with `--public` and none given, the detected public IP is used. */
 	identifiers: ServeIdentifier[];
 	socket: string | undefined;
+	/** A gateway-spawned host: the file naming its person and the key its gateway signs with. */
+	gatewaySecretFile: string | undefined;
 	/** `--relay`: also serve the relay role on these ports. */
 	relay: { port: number; hostPorts: PortRange } | undefined;
 	/** `--relay-url`: keep a link to this relay, pairing with `relayToken` the first time. */
@@ -214,6 +227,9 @@ Options:
   --relay-url <url>  Stay reachable through your relay (the wss://… URL \`thinkrail relay\`
                      printed); browsers and your devices reach this host through it.
   --relay-token <t>  The relay's one-time pairing token, needed the first time.
+  --gateway-secret-file <path>
+                     Run as a team gateway's host: trust the principal it signs with
+                     this file's key, on the unix socket only (needs --socket).
   --install          Install a user service (systemd on Linux, launchd on macOS)
                      that runs \`thinkrail serve\` with the same options.
   --no-analytics     Disable additional usage analytics this run.
@@ -306,6 +322,7 @@ export function parseServeArgs(argv: readonly string[]): ServeOptions {
 	let behindProxy = false;
 	let port: number | undefined;
 	let socket: string | undefined;
+	let gatewaySecretFile: string | undefined;
 	let install = false;
 	let noAnalytics = false;
 	let verbose = false;
@@ -357,7 +374,15 @@ export function parseServeArgs(argv: readonly string[]): ServeOptions {
 		} else if (arg === "--socket" || arg.startsWith("--socket=")) {
 			socket = value();
 			if (socket.trim() === "") throw new Error("Invalid --socket: value is empty");
+		} else if (arg === "--gateway-secret-file" || arg.startsWith("--gateway-secret-file=")) {
+			gatewaySecretFile = value();
+			if (gatewaySecretFile.trim() === "") {
+				throw new Error("Invalid --gateway-secret-file: value is empty");
+			}
 		} else throw new Error(`Unknown option: ${arg}`);
+	}
+	if (gatewaySecretFile !== undefined && socket === undefined) {
+		throw new Error("--gateway-secret-file needs --socket");
 	}
 
 	if (publicMode && behindProxy) throw new Error("--public and --behind-proxy exclude each other");
@@ -381,6 +406,7 @@ export function parseServeArgs(argv: readonly string[]): ServeOptions {
 		port: port ?? (mode === "public" ? HTTPS_PORT : DEFAULT_PORT),
 		identifiers,
 		socket,
+		gatewaySecretFile,
 		relay: relay
 			? {
 					port: relayPort ?? SERVE_RELAY_PORT,
@@ -431,9 +457,94 @@ export function serveArgv(options: ServeOptions, socketPath: string | undefined)
 			: []),
 		...(options.relayUrl ? ["--relay-url", options.relayUrl] : []),
 		...(options.relayToken ? ["--relay-token", options.relayToken] : []),
+		...(options.gatewaySecretFile ? ["--gateway-secret-file", options.gatewaySecretFile] : []),
 		...(options.noAnalytics ? ["--no-analytics"] : []),
 		...(options.verbose ? ["--verbose"] : []),
 	];
+}
+
+export const DEFAULT_GATEWAY_PORT = 24240;
+const SERVE_ONLY_FLAGS = [
+	"--socket",
+	"--install",
+	"--no-analytics",
+	"--gateway-secret-file",
+	"--relay",
+	"--relay-port",
+	"--relay-host-ports",
+	"--relay-url",
+	"--relay-token",
+];
+export const DEFAULT_LLM_PORT = 24241;
+
+export interface GatewayCliOptions {
+	mode: ServeMode;
+	port: number;
+	identifiers: ServeIdentifier[];
+	llmPort: number;
+	/** The thinkrail executable each person's host runs; the running binary when compiled. */
+	binary: string | undefined;
+	verbose: boolean;
+	help: boolean;
+}
+
+export const GATEWAY_USAGE = `Usage: thinkrail gateway [options]
+
+Runs a team server: people sign in to it, each gets their own ThinkRail host under
+their own OS user, and admin-shared provider keys stay on the gateway. It prints a
+claim link while nobody administers it; the claimer becomes its admin. Runs as root
+on Linux with systemd.
+
+Options:
+  --public           Listen on 443 with a Let's Encrypt certificate, plus 80 for
+                     its challenge and a redirect to https.
+  --ip <address>     The public IP address to certify (with --public; repeatable).
+  --domain <name>    A domain name pointing at this machine (with --public, certified;
+                     with --behind-proxy, the origin your proxy serves). Repeatable.
+  --behind-proxy     Listen on 127.0.0.1 only, behind your own reverse proxy.
+  --port <n>         Listen port (default ${HTTPS_PORT} with --public, else ${DEFAULT_GATEWAY_PORT}).
+  --llm-port <n>     Loopback port of the model proxy people's hosts call (default ${DEFAULT_LLM_PORT}).
+  --binary <path>    The thinkrail executable people's hosts run (default: this binary).
+  --verbose          Debug-level logging.
+  -h, --help         Show this help.`;
+
+export function parseGatewayArgs(argv: readonly string[]): GatewayCliOptions {
+	let llmPort = DEFAULT_LLM_PORT;
+	let binary: string | undefined;
+	let portGiven = false;
+	const rest: string[] = [];
+	for (let i = 0; i < argv.length; i += 1) {
+		const arg = argv[i] as string;
+		const value = (): string => {
+			const read = readFlagValue(arg, argv[i + 1]);
+			i += read.consumed - 1;
+			return read.value;
+		};
+		if (arg === "--llm-port" || arg.startsWith("--llm-port=")) {
+			const raw = value();
+			const parsed = parsePort(raw);
+			if (parsed === undefined) throw new Error(`Invalid --llm-port: ${raw}`);
+			llmPort = parsed;
+		} else if (arg === "--binary" || arg.startsWith("--binary=")) {
+			binary = value();
+			if (!binary.startsWith("/")) throw new Error("Invalid --binary: it must be an absolute path");
+		} else if (SERVE_ONLY_FLAGS.some((flag) => arg === flag || arg.startsWith(`${flag}=`))) {
+			throw new Error(`Unknown option: ${arg}`);
+		} else {
+			if (arg === "--port" || arg.startsWith("--port=")) portGiven = true;
+			rest.push(arg);
+		}
+	}
+	const listen = parseServeArgs(rest);
+	return {
+		mode: listen.mode,
+		port: portGiven || listen.mode === "public" ? listen.port : DEFAULT_GATEWAY_PORT,
+		identifiers: listen.identifiers,
+		llmPort,
+		binary,
+		verbose: listen.verbose,
+		help: listen.help,
+	};
 }
 
 export function parseRelayArgs(argv: readonly string[]): RelayOptions {

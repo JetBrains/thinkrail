@@ -35,7 +35,7 @@ interface Segment {
 	tone: Tone;
 }
 
-export type StartupMarkStatus = "starting" | "host ready";
+export type StartupMarkStatus = "starting" | "host ready" | "gateway ready";
 
 export interface RenderStartupMarkOptions {
 	status: StartupMarkStatus;
