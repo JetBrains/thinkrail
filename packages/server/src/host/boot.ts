@@ -1,4 +1,9 @@
-import { ACCESS_LINK_TOKEN_KEY, CLAIM_PATH, OWNER_TOKEN_PARAM } from "@thinkrail/contracts";
+import {
+	ACCESS_LINK_FINGERPRINT_KEY,
+	ACCESS_LINK_TOKEN_KEY,
+	CLAIM_PATH,
+	OWNER_TOKEN_PARAM,
+} from "@thinkrail/contracts";
 import { findFreePort } from "@thinkrail/shared/freePort";
 import { resolveShellEnv } from "@thinkrail/shared/shellEnv";
 import { reportError } from "../analytics";
@@ -88,6 +93,9 @@ function attachProcessSignals(server: RunningServer): RunningServer {
 		get fingerprint() {
 			return server.fingerprint;
 		},
+		get linkFingerprint() {
+			return server.linkFingerprint;
+		},
 		get claimToken() {
 			return server.claimToken;
 		},
@@ -140,9 +148,13 @@ export function ownerUrl(origin: string, ownerToken: string): string {
 	return `${origin}/?${OWNER_TOKEN_PARAM}=${encodeURIComponent(ownerToken)}`;
 }
 
-/** The link that claims a host without an owner: the token rides the fragment, which never reaches a server. */
-export function claimUrl(origin: string, claimToken: string): string {
-	return `${origin}${CLAIM_PATH}#${new URLSearchParams({ [ACCESS_LINK_TOKEN_KEY]: claimToken })}`;
+/** The link that claims a host without an owner: the token and the host's key fingerprint ride the fragment. */
+export function claimUrl(origin: string, claimToken: string, linkFingerprint: string): string {
+	const fragment = new URLSearchParams({
+		[ACCESS_LINK_TOKEN_KEY]: claimToken,
+		[ACCESS_LINK_FINGERPRINT_KEY]: linkFingerprint,
+	});
+	return `${origin}${CLAIM_PATH}#${fragment}`;
 }
 
 export interface BootRelayOptions {

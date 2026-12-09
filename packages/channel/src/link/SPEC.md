@@ -33,16 +33,17 @@ channel to it up, and serve the unchanged web app against it from loopback. The 
 ## Pairing
 
 `pairDevice({ claimUrl | joinUrl, deviceKey, names })` performs the claim or join a browser's Claim and
-Join pages perform ([[submodule-server-people]] § Flows), with the same proof bytes from contracts: it
-reads `whoami`, refuses a channel key whose binding does not verify under the host key
-(`identity_mismatch`), takes a challenge and posts the claim or join with the token's id and MAC. A join
+Join pages perform ([[submodule-server-people]] § Flows), with the same proof bytes from contracts. A link
+without its token or its host fingerprint (`#k=…&fp=…`) is `invalid-link`. It reads `whoami`, refuses a
+host whose key's SHA-256 (base64url) is not the link's `fp` and a channel key whose binding does not verify
+under that key (both `identity_mismatch`), and only then takes a challenge and posts the claim or join with the token's id and MAC. A join
 that waits for approval reports the six-digit code through `onPending` (computed locally, as the page
 does) and polls `join-status` until the owner decides (`denied` / `expired` are `PairingError` codes;
 the host's own refusals keep their `AccessErrorCode`). It keeps no cookie: the device's key is its
 credential on the channel. The result is the host's names, fingerprint and the **pins**
-`{ signingPublicKey, channelPublicKey }`. The pins are trust on first use: over a plain-HTTP route
-another node could answer `whoami`, so the fingerprint is what a person compares with the host's
-terminal.
+`{ signingPublicKey, channelPublicKey }`, pinned from the link rather than on first use: a node that
+answers `whoami` on a plain-HTTP route in the host's place cannot match the fingerprint the host put in
+its own link, so nothing is posted to it.
 
 ## The link
 
