@@ -218,7 +218,12 @@ export function AuxiliaryRegionRail({
 }) {
 	const t = useT();
 	const keys = useLocalKeys("rails", LOCAL_KEY_DEFAULTS.rails);
-	const entries = projectAuxiliaryRail(shared.document, attention, region);
+	const entries = projectAuxiliaryRail(
+		shared.document,
+		attention,
+		region,
+		shared.onNewTerminal !== undefined,
+	);
 	const groups = shared.document[region].groups;
 	const draggedAuxiliary =
 		shared.draggingTab?.kind === "tool" || shared.draggingTab?.kind === "terminal"

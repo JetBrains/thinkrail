@@ -92,7 +92,8 @@ export interface WorkbenchProps {
 	chatActions?: ChatTabActions;
 	fileReveal?: FileTabReveal;
 	onNewChat: (groupId: string) => void;
-	onNewTerminal: (
+	/** Absent: this page runs no terminals, so no rail, pane or menu offers one. */
+	onNewTerminal?: (
 		groupId: string,
 		area: "center" | LayoutAuxiliaryRegion,
 		options?: { newPaneBelow?: boolean },

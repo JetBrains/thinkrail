@@ -146,6 +146,11 @@ Center resources keep their existing strips. Rail activation changes only select
 the layout engine; New terminal remains the only creation action, and the layout owns its placement
 (into a terminal pane, or into a new pane below a tool pane) — the shell injects no side-menu actions. The
 workbench receives workspace identity explicitly to fence pending drag/focus work without remounting.
+Terminals follow `selectAllows(…, "terminal.attach", { workspaceId })` ([[submodule-web-store]]): a
+connection that may not attach one (a viewer or prompter, or a guest whose share is a chat) renders
+`withoutTerminals`, gets no `onNewTerminal`, center New terminal, palette command, `` Ctrl+` `` terminal or
+mobile Terminal chip, and reads no terminal catalog; "Open in" editors (`editor.list` and
+`workspace.openIn`) and a binary file's Open externally (`fs.openExternally`) follow the same selector.
 
 **Where focus goes on an open** (user, 2026-11-20; VS Code's rule). An open asks the layout to focus
 the opened tab's button by default. A keyboard open from a tree — Enter on a row (its click has
