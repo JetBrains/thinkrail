@@ -16,6 +16,7 @@ import { CONTENT_WIDTH_BREAKOUT } from "./contentWidth";
 import { PendingExtUiContext, ToolPromptSlot } from "./ExtUiPrompt";
 import { useFold } from "./foldState";
 import type { ActivityStep, RoutineToolStep, ThinkingStep } from "./rows";
+import { AnsweredBy } from "./sharedChat";
 import { ToolRendererBody } from "./ToolRendererBody";
 import { TranscriptItem } from "./TranscriptItem";
 import { getToolSummary, getToolWidth, type ToolRegistry, useToolRegistry } from "./toolRegistry";
@@ -423,6 +424,7 @@ function RoutineToolRow({
 				</div>
 			) : null}
 			<ToolPromptSlot toolCallId={step.toolCallId} className="my-4 ml-16" />
+			<AnsweredBy author={step.tool?.answeredBy} className="mb-4 ml-16" />
 		</div>
 	);
 }

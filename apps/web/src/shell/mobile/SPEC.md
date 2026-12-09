@@ -69,7 +69,10 @@ values:
 4. the attention center tab when it is **not** a chat — a file, diff, Changes review, plan document,
    extension panel or center terminal — rendered with the desktop's own resource bodies.
 
-Only the top screen mounts. The chat screen carries the chip row: Changes (`openChangesTab` at the
+Only the top screen mounts. The shell hears chat events only for the chat screen it shows
+(`client.subscribe`, through `chat`'s `useChatInterest` / `useShownChat`, [[submodule-web-chat]] § Shared
+chats): a phone on a host with many busy chats receives one chat's stream, and a chat it comes back to
+re-reads its transcript. The chat screen carries the chip row: Changes (`openChangesTab` at the
 workspace's diff scope, so the review lands as the center resource and its screen opens; absent for a
 chat without a project), Files, Terminal, Plan. A file tapped in Files or a file link in the chat
 becomes the center resource the same way, so it stands over the tool it came from.

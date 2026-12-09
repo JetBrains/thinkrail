@@ -5,6 +5,7 @@ import { Button } from "@thinkrail/ui/button";
 import { Toolbar } from "@thinkrail/ui/toolbar";
 import { Suspense, useCallback, useState } from "react";
 import type { SuggestionShortcut } from "../../chat/SuggestionChips";
+import { useShownChat } from "../../chat/sharedChatWire";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
 import { terminalName } from "../../lib";
 import { FilesPanel } from "../../panels/FilesPanel";
@@ -181,6 +182,7 @@ function MobileChatScreen({
 	});
 	const chatStarting = useAppStore((state) => (state.chatStartsByWorkspace[workspaceId] ?? 0) > 0);
 	const chatActions = useChatActions();
+	useShownChat(chat?.sessionId ?? null);
 	const openFile = useCallback(
 		(path: string, line?: number) => {
 			if (line === undefined) void openFileInTab(workspaceId, path, "preview");

@@ -65,21 +65,28 @@ export function expiryText(t: Translator, expiresAt: number, now: number): strin
 	).format(expiresAt);
 }
 
-function RoleChoice({
+/** Picks one of `roles`, each with its name and the line saying what it lets the person do. */
+export function RoleChoice({
 	role,
 	onChange,
+	roles = ACCESS_ROLES,
+	legend = "settings.people.inviteDialog.role",
+	hints,
+	testIdPrefix = "invite-role",
 }: {
 	role: AccessRole;
 	onChange: (role: AccessRole) => void;
+	roles?: readonly AccessRole[];
+	legend?: MessageKey;
+	hints?: Partial<Record<AccessRole, MessageKey>>;
+	testIdPrefix?: string;
 }) {
 	const t = useT();
 	const name = useId();
 	return (
 		<fieldset className="flex flex-col gap-4">
-			<legend className="pb-4 tr-title-compact text-text-default">
-				{t("settings.people.inviteDialog.role")}
-			</legend>
-			{ACCESS_ROLES.map((candidate) => (
+			<legend className="pb-4 tr-title-compact text-text-default">{t(legend)}</legend>
+			{roles.map((candidate) => (
 				<label
 					key={candidate}
 					className="flex cursor-pointer items-start gap-8 rounded-sm border border-border-muted px-12 py-8 transition-colors hover:bg-control-bg-hovered has-checked:border-primary-muted has-checked:bg-primary-subtle"
@@ -89,7 +96,7 @@ function RoleChoice({
 						name={name}
 						value={candidate}
 						checked={candidate === role}
-						data-testid={`invite-role-${candidate}`}
+						data-testid={`${testIdPrefix}-${candidate}`}
 						onChange={() => onChange(candidate)}
 						className="mt-4 shrink-0 focus-visible:focus-ring"
 					/>
@@ -97,7 +104,9 @@ function RoleChoice({
 						<span className="tr-title-compact text-text-default">
 							{t(ROLE_COPY[candidate].label)}
 						</span>
-						<span className="tr-text-metadata text-text-muted">{t(ROLE_COPY[candidate].hint)}</span>
+						<span className="tr-text-metadata text-text-muted">
+							{t(hints?.[candidate] ?? ROLE_COPY[candidate].hint)}
+						</span>
 					</span>
 				</label>
 			))}

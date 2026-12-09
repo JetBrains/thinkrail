@@ -1964,6 +1964,16 @@ a project picker, the prompt hero, and the reused
   seen; and, from `PUSH_PROTOCOL_VERSION`, **Open on my devices** (`push.openChat`), which says how many
   devices took the push or that none has push on. Closing it cancels the invite if nobody used it, so the
   link stops working with the dialog.
+  **`ShareDialog`** ([[remote-access]] Decision 2, mockup `share-b-people`): `ShareButton`, beside Remote
+  control in a saved chat's header for a host admin (v151+), opens it. A name (optional), the role
+  (`RoleChoice` over Viewer / Prompter / Full access with share-specific hints: a prompter's commands wait
+  for the owner, full access does not), when the access ends (1 hour, 1 day, 7 days, never) and *Approve each
+  person* (on by default) mint a share (`access.invite { scope: { kind: "session" }, grantTtlMinutes }`,
+  link lifetime the access's, at most 7 days) whose link opens this chat (`inviteLink`'s `route`). Below:
+  the share joins waiting for this chat with their codes, Approve and Deny, and **People with access** —
+  host-role people as "Owner · everything on this host" and every live share holding this chat, its
+  workspace or project, with its expiry and **Revoke** (`access.revokeGrant`). The link outlives the dialog:
+  it is meant to be sent.
   `ProvidersSettings`/`McpSettings`/`AppearanceSettings`/`LineWidthControl`/`ChatSettings`/`SubagentsSettings`/`TemplatesSettings`/
   `WorkspacesSettings`/`PrivacySettings`/`ModelsSettings`/`FeedbackSettings`/`ExtensionsSettings`/`EnvironmentSettings`/`PeopleSettings`, the onboarding
   `ConnectProviderDialog`/`CreateProjectDialog`/`OnboardingWizard`, and the app-wide **`SurveyInvitationDialog`** /

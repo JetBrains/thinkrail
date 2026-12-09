@@ -1,6 +1,8 @@
 import {
 	ACCESS_PROTOCOL_VERSION,
+	ACCESS_ROLES,
 	type AccessPrincipalSummary,
+	type AccessRole,
 	ANALYTICS_CONSENT_PROTOCOL_VERSION,
 	ARTIFACT_OUTPUTS_PROTOCOL_VERSION,
 	ARTIFACT_ROLES_PROTOCOL_VERSION,
@@ -260,6 +262,64 @@ export function selectHostAdmin(
 	if (state.protocolVersion === null) return false;
 	if (state.protocolVersion < ACCESS_PROTOCOL_VERSION) return true;
 	return state.accessPrincipal?.role === "owner";
+}
+
+const ROLE_ORDER: readonly AccessRole[] = ACCESS_ROLES;
+
+const higherRole = (a: AccessRole | null, b: AccessRole): AccessRole =>
+	a === null || ROLE_ORDER.indexOf(b) > ROLE_ORDER.indexOf(a) ? b : a;
+
+/**
+ * The role this connection holds on one chat: its host role, or the highest live share on the chat, its
+ * workspace or its project; `owner` on a host older than people or before any welcome named the
+ * connection (the composer stays through a reconnect), `null` when nothing reaches it.
+ */
+export function selectChatRole(
+	state: ProtocolState & {
+		accessPrincipal: AccessPrincipalSummary | null;
+		workspaces: Record<string, Workspace[]>;
+	},
+	workspaceId: string,
+	sessionId: string,
+	now: number = Date.now(),
+): AccessRole | null {
+	if (
+		!state.accessPrincipal ||
+		(state.protocolVersion !== null && state.protocolVersion < ACCESS_PROTOCOL_VERSION)
+	) {
+		return "owner";
+	}
+	let role = state.accessPrincipal.role;
+	const projectId = Object.values(state.workspaces)
+		.flat()
+		.find((workspace) => workspace.id === workspaceId)?.projectId;
+	for (const grant of state.accessPrincipal.grants ?? []) {
+		if (grant.expiresAt !== undefined && grant.expiresAt <= now) continue;
+		const { kind, id } = grant.scope;
+		const covers =
+			(kind === "session" && id === sessionId) ||
+			(kind === "workspace" && id === workspaceId) ||
+			(kind === "project" && id === projectId);
+		if (covers) role = higherRole(role, grant.role);
+	}
+	return role;
+}
+
+/** Whether this connection holds only shares on chats, workspaces or projects, and no host role. */
+export function selectScopedGuest(state: {
+	accessPrincipal: AccessPrincipalSummary | null;
+}): boolean {
+	const principal = state.accessPrincipal;
+	return principal !== null && principal.kind === "person" && principal.role === null;
+}
+
+/** The id this connection's person is known by among a chat's authors and viewers, or null. */
+export function selectSelfPersonId(state: {
+	accessPrincipal: AccessPrincipalSummary | null;
+}): string | null {
+	const principal = state.accessPrincipal;
+	if (!principal) return null;
+	return principal.personId ?? (principal.kind === "owner" ? "owner" : null);
 }
 
 export function selectSupportsMcp(state: ProtocolState): boolean {

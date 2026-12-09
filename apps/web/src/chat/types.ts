@@ -5,6 +5,7 @@ import type {
 	ContinueInWorkspaceRequestDetails,
 	ExtUiRequest,
 	ImageContent,
+	MessageAuthor,
 	ReviewFixDetails,
 	SubagentCompletionDetails,
 	WireUserMessage,
@@ -78,4 +79,6 @@ export interface CompactionState {
 export interface ToolResultState {
 	status: ToolStatus;
 	raw: unknown;
+	/** The person whose answer (to the call's question or dialog) the result carries, in a shared chat. */
+	answeredBy?: MessageAuthor;
 }

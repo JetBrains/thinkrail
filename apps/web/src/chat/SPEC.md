@@ -748,6 +748,33 @@ manual collapse survives. Any other request (no anchor, or one the transcript do
 both message orders. *Rejected:* keeping the modal for non-MCP extensions — every dialog had the same
 "strange popup" problem, and an anchored prompt shows exactly what is being approved.
 
+## Shared chats
+
+A chat shared with other people ([[module-contracts]] § Share, [[submodule-server-host]] § Share):
+
+- **Authors.** A user bubble whose message carries `author` shows `AuthorLine` — "Misha · Laptop" — above
+  it (`data-testid="message-author"`), unless the author is this connection's own person
+  (`ChatSelfContext`, provided by `ChatView` from `selectSelfPersonId`): everyone sees the others' names,
+  nobody their own. A tool result's `answeredBy` (kept on `ToolResultState` from the hydrated transcript
+  and the live `toolResult` message, across a later `tool_execution_end`) shows "Answered by Olya" under the
+  card, the routine step and the bare tool alike (`AnsweredBy`).
+- **Presence.** `ChatView` reports the chat it shows — the most recently mounted chat view — and, only while
+  someone else looks at it, typing from the draft (renewed every 3 s, stopped 4 s after the last keystroke or
+  when the draft empties; `usePresenceReport` in `sharedChatWire.ts`, re-sent after every reconnect).
+  `ChatHeader`'s `people` slot shows the other viewers' initials (`ChatPeople`) before the shell's actions,
+  and `TypingLine` ("Misha is typing…") sits above the composer.
+- **Roles.** `selectChatRole` is the connection's role on the chat (host role, raised by any live share on
+  the chat, its workspace or project). A viewer gets `ViewOnlyNotice` instead of the composer; a scoped guest
+  gets no Skills button (its catalog is host-wide).
+- **The guest approval.** A select with `guestApproval` renders inside `ExtUiPrompt` (anchored on its call
+  like any dialog, `data-approval="guest"`) with the web's own words: "Misha's request wants to run bash",
+  a line saying it runs as the owner, the call's input, and **Allow once** · **Allow for Misha in this
+  chat** · **Deny** (values `once` / `guest` / `deny`). Only an owner's client ever receives it; a guest's
+  chat shows `AwaitingOtherLine` while `hostState.awaitingOther` holds.
+- **Interest.** The mobile shell opts in (`useChatInterest`) and names the chat screen it shows
+  (`useShownChat`), so the phone gets `pi.event` only for that chat; a chat it stops showing is marked
+  stale (`markTranscriptsStale`) and re-reads its transcript when shown again.
+
 ## Interaction seams
 
 - **Transcript/shell split** — `ChatView` (the exported integration component) splits into a churn-isolated
@@ -1467,7 +1494,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   the footnote, not the button, so a badge appearing or going away never
   remounts the focused link; without a badge it is the plain link. Every action opens a tab; nothing shows beside the chat inside its tab (user
   decision 2026-11-30, [[module-ext-session-insights]] § Decisions). Before the Skills button sits the
-  shell's `headerAction` for a saved chat — opaque to chat: today the panels' *Remote control* button. Its **Skills** button is the presentational **`SkillsButton`**
+  shell's `headerAction` for a saved chat — opaque to chat: today the panels' *Share* and *Remote control*
+  buttons. Its **Skills** button is the presentational **`SkillsButton`**
   primitive — a `BookOpen` pill, badged when a skill dir changed on disk — also shared with
   `NewWorkspaceDialog` so the two triggers cannot drift), and **`SkillsDialog`** (the **Skills manager**: a catalog
   grouped by source with **sticky section headers** — the first-party **ThinkRail** and **Pi** groups lead

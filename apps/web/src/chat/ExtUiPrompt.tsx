@@ -1,4 +1,4 @@
-import { useT } from "@thinkrail/locales/react";
+import { type Translator, useT } from "@thinkrail/locales/react";
 import { AttentionLine } from "@thinkrail/ui/attention-line";
 import { Button } from "@thinkrail/ui/button";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
@@ -18,6 +18,13 @@ import { ToolArgList, toolArgEntries } from "./ToolArgList";
 import type { ExtUiDialogRequest } from "./types";
 
 export type ExtUiReply = (value: string | boolean | null) => void;
+
+function approvalLabel(t: Translator, option: string, guests: string): string {
+	if (option === "once") return t("share.approval.once");
+	if (option === "guest") return t("share.approval.guest", { guests });
+	if (option === "deny") return t("share.approval.deny");
+	return option;
+}
 
 const ACTIONS_ROW = "flex flex-wrap items-center gap-4 @max-md:flex-col @max-md:items-stretch";
 const OPTION_BUTTON = "max-w-full";
@@ -87,8 +94,13 @@ export function ExtUiPrompt({
 	const titleId = useId();
 	const hintId = useId();
 	const actions = useChatActions();
-	const [heading, ...details] = request.title.split("\n");
-	const detail = details.join("\n").trim();
+	const approval = request.kind === "select" ? request.guestApproval : undefined;
+	const guests = approval?.guests.join(", ") ?? "";
+	const [titleHeading, ...details] = request.title.split("\n");
+	const heading = approval
+		? t("share.approval.title", { guests, tool: approval.tool })
+		: titleHeading;
+	const detail = approval ? t("share.approval.hint") : details.join("\n").trim();
 	const anchored = request.toolCallId !== undefined;
 	const toolArgs = request.toolInput ? toolArgEntries(request.toolInput) : [];
 
@@ -113,6 +125,7 @@ export function ExtUiPrompt({
 				aria-describedby={hintId}
 				data-testid="ext-ui-prompt"
 				data-kind={request.kind}
+				data-approval={approval ? "guest" : undefined}
 				data-tool-call-id={request.toolCallId}
 				className="@container flex min-h-0 flex-col gap-8 rounded-sm border border-primary bg-container-elevated-bg p-8 tr-text-ui text-text-default ring-2 ring-primary-soft"
 			>
@@ -181,12 +194,14 @@ export function ExtUiPrompt({
 								<Button
 									key={option}
 									size="m"
-									variant="outline"
+									variant={approval && option === "once" ? "soft-primary" : "outline"}
+									{...(approval && option === "deny" ? { tone: "danger" as const } : {})}
 									data-testid="ext-ui-option"
+									data-option={option}
 									onClick={() => answer(option)}
 									className={WRAPPING_OPTION}
 								>
-									{option}
+									{approval ? approvalLabel(t, option, guests) : option}
 								</Button>
 							))}
 						</div>
