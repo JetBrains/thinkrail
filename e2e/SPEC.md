@@ -958,7 +958,7 @@ and the `Aa` / `W` toggles, the limit banner, the Project Home scope entering th
 palette command, double Shift staying inert over the window, the window staying inside a short and a
 narrow window (`expectDialogContained`), and the older-host notice with no `search.text` frame on the
 wire. Open-in-browser coverage (`open-in-browser.spec.ts`) writes a page and its sibling stylesheet into the
-fixture repository and pins the visualize card's action opening a new page at `/view/<workspace>/<path>` whose
+fixture repository and pins the visualize card's action opening a new page at `/view/~<token>/<workspace>/<path>` whose
 sibling sheet applies, whose inline script runs and whose `fetch` to the host is blocked, the Files tree menu
 offering it for an HTML file and not for Markdown, and the file tab's toolbar carrying it — for an `.xhtml`
 file too, whose single renderer would otherwise hide the toolbar. Visualize coverage

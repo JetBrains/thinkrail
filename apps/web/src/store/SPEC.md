@@ -94,9 +94,9 @@ roster's catalog reads ([[submodule-web-panels]]).
   palette keeps its host scopes and rows) beside **`selectHostReachable`** (connected and this
   connection's welcome — when a host search request may go out).
   **`installWelcomeSnapshot(protocolVersion, projects, recentProjects,
-  config?, hostPlatform?, hostUpdate?, hostAppVersion?, speech?, accessPrincipal?)`** installs protocol + both sorted project views + optional config,
+  config?, hostPlatform?, hostUpdate?, hostAppVersion?, speech?, access?)`** installs protocol + both sorted project views + optional config,
   host platform, optional host-update lifecycle snapshot, the voice-input **`speech`** status (`null` from a
-  pre-v107 host), the connection's **`accessPrincipal`** (`null` from a pre-v147 host) with
+  pre-v107 host), the connection's **`accessPrincipal`** and **`accessViewToken`** (`null` from a pre-v147 host) with
   **`accessState`** reset to `null` — People & devices belongs to the principal and host of one connection,
   so a new welcome never shows the previous one's — + navigation repair and then advances that readiness
   edge in one Zustand write; route validation and capability reads never observe a partial welcome.

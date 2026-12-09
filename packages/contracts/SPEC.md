@@ -302,7 +302,8 @@ or a path that is not in that method's params fails to compile.
 
 - **Roles** `ACCESS_ROLES` (`viewer`, `prompter`, `full`, `owner`; `isAccessRole`), the principal summary
   `AccessPrincipalSummary { kind: "owner" | "person" | "anonymous", personId?, name?, role }` that
-  `server.welcome.access` (`ServerWelcomeAccess`) and `GET /access/whoami` carry, and
+  `server.welcome.access` (`ServerWelcomeAccess`, with the principal's `viewToken` for
+  `/view/~<token>/…` URLs — `VIEW_TOKEN_PREFIX`) and `GET /access/whoami` carry, and
   `normalizeAccessName` (one line, trimmed, at most `ACCESS_NAME_MAX_LENGTH`), shared by host and UI.
 - **HTTP** under `ACCESS_ROUTE` (`/access/`): `AccessWhoami`, `AccessChallenge`, `AccessSessionRequest`,
   `AccessClaimRequest`, `AccessJoinRequest` → `AccessJoinResult`, `AccessJoinStatusRequest` →

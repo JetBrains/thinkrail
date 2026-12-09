@@ -2,13 +2,14 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createPeopleState, type PeopleState, principalFor } from "./flows";
+import { createPeopleState, type PeopleState, principalFor, viewPrincipal } from "./flows";
 import {
 	AccessTargetGoneError,
 	accessState,
 	createInvite,
 	removePerson,
 	revokeDevice,
+	rotateOwnerToken,
 	setRole,
 } from "./manage";
 
@@ -43,6 +44,16 @@ test("the state lists the owner person first, created on first need", () => {
 	]);
 });
 
+test("rotating the owner token drops the owner's view token", () => {
+	const token = state.viewTokens.tokenFor(
+		principalFor(state, { ownerTokens: [state.ownerToken.value] }),
+	);
+	if (!token) throw new Error("the owner has a view token");
+	expect(viewPrincipal(state, token).kind).toBe("owner");
+	rotateOwnerToken(state);
+	expect(viewPrincipal(state, token).kind).toBe("anonymous");
+});
+
 test("invites validate their role and person and expire after their minutes", () => {
 	expect(() => createInvite(state, { role: "admin" })).toThrow();
 	expect(() => createInvite(state, { role: "viewer", forPersonId: "p_none" })).toThrow(
@@ -59,8 +70,12 @@ test("invites validate their role and person and expire after their minutes", ()
 
 test("revoking a device or removing a person ends its sessions and the person's links", () => {
 	const first = olya();
+	const viewToken = state.viewTokens.tokenFor(principalFor(state, { session: first.session }));
+	if (!viewToken) throw new Error("a device has a view token");
+	expect(viewPrincipal(state, viewToken).personId).toBe(first.person.id);
 	expect(revokeDevice(state, first.device.id)).toEqual({ deviceId: first.device.id });
 	expect(principalFor(state, { session: first.session }).kind).toBe("anonymous");
+	expect(viewPrincipal(state, viewToken).kind).toBe("anonymous");
 
 	const person = state.store.addPerson({ name: "Ivan", role: "viewer" });
 	const device = state.store.addDevice(person.id, { name: "Laptop", publicKey: "R".repeat(43) });

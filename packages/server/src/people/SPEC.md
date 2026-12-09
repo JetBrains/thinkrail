@@ -62,6 +62,9 @@ outcome, never reported to Error Tracking.
   `join-status` for 10 more minutes.
 - **Sessions** (`sessions.ts`): 32 random bytes per sign-in, 14 days, the expiry moved on by every use, at
   most 32 per device. In memory: a restart drops them and clients sign in again with their device key.
+- **View tokens** (`viewTokens.ts`): one random token per owner token or device, in memory, for the
+  `/view/~<token>/…` URLs a cookie-less page loads ([[submodule-server-host]]); `viewPrincipal` answers the
+  owner, the device's person, or `ANONYMOUS` once the device, its person or the owner token is gone.
 - **`principalFor(credentials)`**: any matching owner token → `LOCAL_OWNER`; else a live session whose
   device still exists → the person principal (and `touch`); else `ANONYMOUS`. `summaryOf` names the
   owner-token holder by the owner person when one exists, without creating it.

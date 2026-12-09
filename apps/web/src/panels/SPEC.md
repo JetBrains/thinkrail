@@ -424,7 +424,8 @@ treatment.
   binary viewer's `ResourceHost.FileActions` (`FileHostActions`) offers the same reveal, under the same rule,
   as a button after **Open externally** (`fs.openExternally`, from `FS_OPEN_EXTERNALLY_PROTOCOL_VERSION`,
   v140; hidden from older hosts, disabled while the host is unreachable, failing with a toast).
-  "Open in browser" opens the host's `/view/` URL with `window.open(…,
+  "Open in browser" opens the host's `/view/` URL (`resourceViewUrl`, carrying the welcome's view token as
+  `/view/~<token>/…`, since the opened page sends no cookie) with `window.open(…,
   "noopener,noreferrer")`: a new tab on the web, the system browser on the desktop
   ([[submodule-server-host]] serves it sandboxed, [[module-desktop]] routes it to the OS). A compacted folder copies its deepest path, matching its label, and copying
   neither opens nor selects the row. The row stays highlighted while its menu is open. From a host at

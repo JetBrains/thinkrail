@@ -176,18 +176,25 @@ Then:
   else stores the body through `saveUserFont` and answers that file's entry as JSON: 200, 413 `too-large`
   (checked against `Content-Length` before reading and again while streaming), 409 `too-many`, 422
   `unsupported-collection`/`invalid-font`, or 500 `unreadable`; any other method is 405 with
-  `Allow: GET, PUT`, the **`GET /view/<workspace>/<path>`** route (`WORKSPACE_VIEW_ROUTE`, `serveWorktreeView`,
+  `Allow: GET, PUT`, the **`GET /view/[~<token>/]<workspace>/<path>`** route (`WORKSPACE_VIEW_ROUTE`, `serveWorktreeView`,
   GET/HEAD only, else 405) — a workspace file for a *browser tab* ("Open in browser"): the same worktree
   resolution as `/files/`, `no-store`, `nosniff`, a web type table for what a page loads (`.css`, `.js`/`.mjs`,
   `.json`, images, fonts, media; text types with `charset=utf-8`), and for HTML/XHTML/SVG `viewPolicy(base)`:
   `sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src 'none'`, script, style, image,
-  font, media, frame and base sources limited to `base` — the request origin plus `/view/<workspace>/`, so a
+  font, media, frame and base sources limited to `base` — the request origin plus `/view/[~<token>/]<workspace>/`, so a
   page loads only its own workspace's files — and `connect-src 'none'; worker-src 'none'; object-src 'none';
   form-action 'none'`. The page's scripts run (it is the user's own file, opened on purpose), but in an
   opaque origin that touches nothing of the app, and with no fetch or WebSocket they cannot reach the
-  host's unauthenticated wire (Decision 7); the request guard refuses its `Origin: null` socket as well.
-  Never add CORS headers to it: they would let any website read workspace files — any site can make an
-  opaque-origin document, so even `Access-Control-Allow-Origin: null` would. Known limitation that follows: what browsers fetch in CORS mode from the page's opaque origin — a
+  host's wire; the request guard refuses its `Origin: null` socket as well. **An opaque origin sends no
+  SameSite cookie**, and the desktop hands the page to the OS browser, which holds none: so the URL names
+  whose read access it uses. `~<token>` is the principal's view token (`server.welcome.access.viewToken`,
+  one per owner token or device, in memory; [[submodule-server-people]]), `fetch` resolves it
+  (`viewPrincipal`) instead of the request's cookies, and `routeAccess` still requires read on the
+  workspace; revoking the device or rotating the owner token drops it. A plain `/view/<workspace>/<path>`
+  keeps working for a cookie-bearing request, without its siblings. Never add CORS headers to it: they
+  would let any website read workspace files — any site can make an opaque-origin document, so even
+  `Access-Control-Allow-Origin: null` would. Known limitation that follows: what browsers fetch in CORS
+  mode from the page's opaque origin — a
   module script by `src` and `@font-face` files — does not load (classic scripts, inline modules,
   stylesheets, images and `data:` fonts do); lifting it needs an isolated preview origin, not CORS, the `fonts` poller's `fonts.changed` nudge reaching
   only sockets whose `?protocol=` is at least `FONTS_PROTOCOL_VERSION`; the **`/extensions/<name>/<token>/<file>`**

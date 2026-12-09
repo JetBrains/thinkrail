@@ -24,6 +24,7 @@ import { OwnerToken } from "./ownerToken";
 import { Sessions } from "./sessions";
 import { type DeviceOf, PeopleStore, type StoredPerson } from "./store";
 import { ClaimTokens, type Invite, Invites, type LinkToken, verifyTokenMac } from "./tokens";
+import { ViewTokens } from "./viewTokens";
 
 const ED25519_SIGNATURE_BYTES = 64;
 
@@ -37,6 +38,7 @@ export interface PeopleState {
 	readonly invites: Invites;
 	readonly joins: Joins;
 	readonly sessions: Sessions;
+	readonly viewTokens: ViewTokens;
 	readonly hostName: string;
 	readonly now: () => number;
 }
@@ -58,6 +60,7 @@ export function createPeopleState(dir: string, options: PeopleStateOptions = {})
 		invites: new Invites(now),
 		joins: new Joins(now),
 		sessions: new Sessions(now),
+		viewTokens: new ViewTokens(),
 		hostName: options.hostName ?? hostname(),
 		now,
 	};
@@ -98,6 +101,15 @@ export function principalFor(state: PeopleState, credentials: AccessCredentials)
 	}
 	state.store.touch(found.device.id);
 	return personPrincipal(found.person, found.device.id);
+}
+
+/** Who a `/view/~<token>/…` URL reads as: the token's owner or device, or nobody once it is gone. */
+export function viewPrincipal(state: PeopleState, token: string): Principal {
+	const holder = state.viewTokens.holderOf(token);
+	if (!holder) return ANONYMOUS;
+	if ("owner" in holder) return LOCAL_OWNER;
+	const found = state.store.findDevice(holder.deviceId);
+	return found ? personPrincipal(found.person, found.device.id) : ANONYMOUS;
 }
 
 export function summaryOf(state: PeopleState, principal: Principal): AccessPrincipalSummary {
