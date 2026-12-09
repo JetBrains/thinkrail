@@ -32,7 +32,7 @@ import { LOCAL_OWNER, type Principal } from "../access";
 import { configurePiRuntime, configurePiRuntimeFactory, setSessionManagerFactory } from "../agent";
 import { resetAnalyticsForTests } from "../analytics";
 import { resetJbcentralStateForTests } from "../auth";
-import { OWNER_TOKEN_ENV, peopleState } from "../people";
+import { createPeopleState, OWNER_TOKEN_ENV, peopleState, revokeGrant } from "../people";
 import { resetChatsStoreForTests } from "../persistence";
 import { resetConfigCache } from "../settings";
 import { setTrashImplementationForTests } from "../trash";
@@ -547,6 +547,11 @@ describe("a guest in a shared chat", () => {
 				);
 			expect(started?.event).toMatchObject({ message: { author: { name: "Misha" } } });
 			expect(await prompted).toMatchObject({ ok: true });
+
+			const restarted = () => createPeopleState(join(root, "data", "access"));
+			expect(restarted().guestApprovals.has(chatA.sessionId, share.person.id)).toBe(true);
+			revokeGrant(peopleState(), share.person.id, { kind: "session", id: chatA.sessionId });
+			expect(restarted().guestApprovals.has(chatA.sessionId, share.person.id)).toBe(false);
 		} finally {
 			host.close();
 			misha.close();

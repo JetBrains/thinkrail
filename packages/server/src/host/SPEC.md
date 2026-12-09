@@ -416,6 +416,9 @@ Sharing one chat, workspace or project with another person ([[remote-access]] De
 - **History search.** `history.search` answers, counts and pages only transcripts of chats the principal
   reads (the `session.list` rule), and refuses a scope that names anything but its own kind's id
   (`assertHistoryScope`): authorization checks the ids a request names, the search follows its `kind`.
+- **Lasting approvals.** The host installs people's `guestApprovals` as the agent's `GuestApprovalStore`
+  (`setGuestApprovalStore`, reset on stop), so the owner's "allow for this guest in this chat" outlives a
+  restart and ends with the grant ([[submodule-server-people]]).
 - **Unread stays the owner's.** `session.acknowledgeCompletion` from a principal without a host write
   grant answers the current record unacknowledged: a guest reading a chat does not clear the owner's
   unread. `workspace.settle` ignores such a principal's `observedUnread`, so a workspace with an unread

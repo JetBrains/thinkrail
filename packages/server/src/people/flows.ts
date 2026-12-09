@@ -26,6 +26,7 @@ import { ANONYMOUS, type Grant, hostRoleOf, LOCAL_OWNER, type Principal } from "
 import { Challenges } from "./challenges";
 import { HostChannelKey } from "./channelKey";
 import { type GatewayLink, gatewayKey, gatewayKeyPrincipal, isGatewayKey } from "./gateway";
+import { GuestApprovals } from "./guestApprovals";
 import { type HostIdentity, loadIdentity, verifySignature } from "./identity";
 import { type DeviceJoinRecord, type GatewayJoinRecord, Joins } from "./joins";
 import { OwnerToken } from "./ownerToken";
@@ -57,6 +58,7 @@ export interface PeopleState {
 	readonly sessions: Sessions;
 	readonly ownerSessions: OwnerSessions;
 	readonly viewTokens: ViewTokens;
+	readonly guestApprovals: GuestApprovals;
 	readonly hostName: string;
 	readonly now: () => number;
 }
@@ -82,6 +84,7 @@ export function createPeopleState(dir: string, options: PeopleStateOptions = {})
 		sessions: new Sessions(now),
 		ownerSessions: new OwnerSessions(),
 		viewTokens: new ViewTokens(now),
+		guestApprovals: new GuestApprovals(dir, now),
 		hostName: options.hostName ?? hostname(),
 		now,
 	};
@@ -416,6 +419,13 @@ function shareGrant(
 	};
 }
 
+function forgetApprovalsFor(state: PeopleState, personId: string, grant: Grant): void {
+	state.guestApprovals.forgetPerson(
+		personId,
+		grant.on !== "host" && grant.on.kind === "session" ? grant.on.id : undefined,
+	);
+}
+
 function admit(state: PeopleState, join: AdmittedJoin): DeviceOf {
 	const grant = shareGrant(join);
 	if (join.existingDeviceId !== undefined) {
@@ -424,13 +434,17 @@ function admit(state: PeopleState, join: AdmittedJoin): DeviceOf {
 			throw new AccessFlowError("unknown-token");
 		}
 		state.store.addGrant(found.person.id, grant);
+		forgetApprovalsFor(state, found.person.id, grant);
 		return state.store.findDevice(found.device.id) ?? found;
 	}
 	refuseRegistered(state, join.devicePublicKey);
 	const existing =
 		join.forPersonId === undefined ? undefined : state.store.person(join.forPersonId);
 	if (join.forPersonId !== undefined && !existing) throw new AccessFlowError("unknown-token");
-	if (existing && grant) state.store.addGrant(existing.id, grant);
+	if (existing && grant) {
+		state.store.addGrant(existing.id, grant);
+		forgetApprovalsFor(state, existing.id, grant);
+	}
 	const person =
 		existing ??
 		state.store.addPerson({
@@ -510,6 +524,7 @@ function admitGateway(state: PeopleState, join: AdmittedGatewayJoin): void {
 	if (existing) {
 		if (!grant) throw new AccessFlowError("device-registered");
 		state.store.addGrant(existing.id, grant);
+		forgetApprovalsFor(state, existing.id, grant);
 		return;
 	}
 	state.store.addPerson({
