@@ -13,6 +13,7 @@ import {
 	sessionTranscript,
 	WS_CHANNELS,
 } from "@thinkrail/contracts";
+import { ANONYMOUS } from "../access";
 import { configurePiRuntime } from "../agent";
 import { resetAnalyticsForTests } from "../analytics";
 import { resetJbcentralStateForTests } from "../auth";
@@ -25,6 +26,7 @@ import {
 	tokenMac,
 } from "../people";
 import { resetConfigCache } from "../settings";
+import { createAccessRoutes, MAX_ACCESS_BODY_BYTES } from "./accessRoutes";
 import { createServer, type RunningServer } from "./server";
 import { rawSocketClient, serverFrames, until } from "./testFixtures";
 
@@ -273,5 +275,81 @@ describe("device sessions", () => {
 		const signedOut = await post("/access/sign-out", {}, { Cookie: session });
 		expect(signedOut.status).toBe(200);
 		expect((await whoami({ Cookie: session })).principal.kind).toBe("anonymous");
+	});
+});
+
+describe("request limits", () => {
+	const accessRequest = (path: string, body: BodyInit, headers: Record<string, string> = {}) =>
+		new Request(`${origin}/access/${path}`, {
+			method: "POST",
+			headers: { [ACCESS_REQUEST_HEADER.name]: ACCESS_REQUEST_HEADER.value, ...headers },
+			body,
+		});
+
+	function routesAt(address: string) {
+		const routes = createAccessRoutes({ onChanged: () => {} });
+		return async (request: Request) => {
+			const response = await routes.serve(request, new URL(request.url), {
+				address,
+				principal: ANONYMOUS,
+				cookies: cookieNames,
+			});
+			return { status: response.status, body: (await response.json()) as unknown };
+		};
+	}
+
+	test("a body past 16 KiB is cut off while it streams, with or without Content-Length", async () => {
+		let pulled = 0;
+		const endless = new ReadableStream<Uint8Array>({
+			pull(controller) {
+				pulled += 1;
+				controller.enqueue(new Uint8Array(4096).fill(32));
+			},
+		});
+		const serve = routesAt("10.0.0.1");
+		expect(await serve(accessRequest("session", endless))).toEqual({
+			status: 413,
+			body: { error: "too-large" },
+		});
+		expect(pulled).toBeLessThan(MAX_ACCESS_BODY_BYTES / 4096 + 4);
+
+		const declared = await post("/access/session", { padding: "x".repeat(MAX_ACCESS_BODY_BYTES) });
+		expect(declared.status).toBe(413);
+		expect(await declared.json()).toEqual({ error: "too-large" });
+	});
+
+	test("malformed and unknown join polls spend the general budget; a live join's polls only their own", async () => {
+		const malformed = routesAt("10.0.0.2");
+		for (let attempt = 0; attempt < 30; attempt += 1) {
+			expect((await malformed(accessRequest("join-status", "not json"))).status).toBe(400);
+		}
+		expect(await malformed(accessRequest("join-status", "{}"))).toEqual({
+			status: 429,
+			body: { error: "rate-limited" },
+		});
+		expect(
+			(await malformed(accessRequest("join-status", "{}", { "X-ThinkRail-Request": "" }))).status,
+		).toBe(429);
+
+		const guessing = routesAt("10.0.0.3");
+		const unknown = () => accessRequest("join-status", JSON.stringify({ joinId: "nope" }));
+		for (let attempt = 0; attempt < 10; attempt += 1) {
+			expect((await guessing(unknown())).status).toBe(404);
+		}
+		expect((await guessing(unknown())).status).toBe(429);
+
+		const pending = peopleState().joins.add({
+			personName: "Pat",
+			deviceName: "Phone",
+			devicePublicKey: Buffer.alloc(32, 9).toString("base64url"),
+			role: "viewer",
+			code: "123456",
+		});
+		const live = () => accessRequest("join-status", JSON.stringify({ joinId: pending.id }));
+		for (let attempt = 0; attempt < 40; attempt += 1) {
+			expect(await malformed(live())).toEqual({ status: 200, body: { status: "pending" } });
+		}
+		expect((await malformed(live())).status).toBe(429);
+		expect((await routesAt("10.0.0.4")(live())).status).toBe(200);
 	});
 });

@@ -134,6 +134,7 @@ export const ACCESS_ERROR_CODES = [
 	"already-claimed",
 	"unknown-join",
 	"rate-limited",
+	"too-large",
 ] as const;
 export type AccessErrorCode = (typeof ACCESS_ERROR_CODES)[number];
 
