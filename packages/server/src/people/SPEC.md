@@ -44,6 +44,13 @@ owns the stored facts a principal is built from and the flows that hand one out.
   Reads are cached on the file's mtime, size and inode; a file that does not parse is set aside
   (`people.json.corrupt-<ms>`) and the host starts with no people.
 
+- **Guest approvals** (`guest-approvals.json`, `guestApprovals.ts`): the owner's "allow for this guest
+  in this chat" answers ([[submodule-server-agent]] § Shared chats) as `{ version: 1, approvals: [{ sessionId,
+  personId, at }] }`, read on first use, at most 4096 (the oldest dropped). *Why here:* they are part of what
+  a grant lets its person do, so they end with it: `revokeGrant` drops that chat's (a chat grant) or all of
+  the person's (a workspace or project grant), `removePerson` all of theirs, a share given anew starts
+  without them there, and a deleted chat forgets its own (`forgetSession`, through the agent's store).
+
 ## Flows
 
 `flows.ts` holds the flows as functions over one `PeopleState` (identity, store, owner token and the

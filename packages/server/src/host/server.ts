@@ -93,6 +93,7 @@ import {
 	setDisabledPackagesResolver,
 	setExtensionSettingsResolver,
 	setExtUiPublisher,
+	setGuestApprovalStore,
 	setMcpLoginPublisher,
 	setMcpPolicyResolver,
 	setMcpStatusPublisher,
@@ -666,6 +667,11 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	let presenceChanged: (sessionId: string, viewers: PresenceViewer[]) => void = () => {};
 	const presence = createPresence({
 		changed: (sessionId, viewers) => presenceChanged(sessionId, viewers),
+	});
+	setGuestApprovalStore({
+		has: (sessionId, personId) => peopleState().guestApprovals.has(sessionId, personId),
+		allow: (sessionId, personId) => peopleState().guestApprovals.allow(sessionId, personId),
+		forgetSession: (sessionId) => peopleState().guestApprovals.forgetSession(sessionId),
 	});
 	setClientViewHost({
 		presence: (clientKey, principal, sessionId, typing) =>
@@ -1897,6 +1903,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 function restoreSeamDefaults(): void {
 	setAccessWireHost(null);
 	setClientViewHost(null);
+	setGuestApprovalStore(null);
 	setPushHost(null);
 	resetImages();
 	setPiTrustSeed(null);

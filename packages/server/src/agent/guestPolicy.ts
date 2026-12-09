@@ -11,7 +11,33 @@ export interface GuestDriver {
 
 interface ChatGuests {
 	readonly drivers: Map<string, string>;
-	readonly allowed: Set<string>;
+}
+
+/** Where the owner's "allow for this guest in this chat" answers are kept; the host installs one that survives a restart. */
+export interface GuestApprovalStore {
+	has(sessionId: string, personId: string): boolean;
+	allow(sessionId: string, personId: string): void;
+	forgetSession(sessionId: string): void;
+}
+
+function memoryApprovals(): GuestApprovalStore {
+	const allowed = new Map<string, Set<string>>();
+	return {
+		has: (sessionId, personId) => allowed.get(sessionId)?.has(personId) ?? false,
+		allow: (sessionId, personId) => {
+			const people = allowed.get(sessionId) ?? new Set();
+			people.add(personId);
+			allowed.set(sessionId, people);
+		},
+		forgetSession: (sessionId) => allowed.delete(sessionId),
+	};
+}
+
+let approvals: GuestApprovalStore = memoryApprovals();
+
+/** Keeps the owner's lasting approvals in `store` (null: in memory, for this process only). */
+export function setGuestApprovalStore(store: GuestApprovalStore | null): void {
+	approvals = store ?? memoryApprovals();
 }
 
 const chats = new Map<string, ChatGuests>();
@@ -28,7 +54,7 @@ export function setGuestRootResolver(resolver: ((sessionId: string) => string) |
 function chatOf(sessionId: string): ChatGuests {
 	let chat = chats.get(sessionId);
 	if (!chat) {
-		chat = { drivers: new Map(), allowed: new Set() };
+		chat = { drivers: new Map() };
 		chats.set(sessionId, chat);
 	}
 	return chat;
@@ -48,9 +74,10 @@ export function guestDriversOf(sessionId: string): GuestDriver[] {
 	return [...(chats.get(sessionId)?.drivers ?? [])].map(([personId, name]) => ({ personId, name }));
 }
 
-/** Forgets a chat's guests and the owner's approvals for them (the chat closed or was deleted). */
+/** Forgets a chat's guests and the owner's approvals for them (the chat was deleted). */
 export function forgetGuestChat(sessionId: string): void {
 	chats.delete(sessionId);
+	approvals.forgetSession(sessionId);
 }
 
 /** Whether the owner approved this exact call for a guest, so a later confirmation of the same call is not asked again. */
@@ -112,7 +139,7 @@ export const guestToolPolicy: ExtensionFactory = (pi) => {
 		const chat = chats.get(root);
 		if (!chat || chat.drivers.size === 0) return undefined;
 		if (!guestCallNeedsOwner(event.toolName, event.input, ctx.cwd)) return undefined;
-		const waiting = [...chat.drivers].filter(([personId]) => !chat.allowed.has(personId));
+		const waiting = [...chat.drivers].filter(([personId]) => !approvals.has(root, personId));
 		if (waiting.length === 0) return undefined;
 		const guests = waiting.map(([, name]) => name);
 		const answer = await selectForToolCall(
@@ -128,7 +155,7 @@ export const guestToolPolicy: ExtensionFactory = (pi) => {
 			ctx.signal ? { signal: ctx.signal } : undefined,
 		);
 		if (isApprovalOption(answer) && answer !== "deny") {
-			if (answer === "guest") for (const [personId] of waiting) chat.allowed.add(personId);
+			if (answer === "guest") for (const [personId] of waiting) approvals.allow(root, personId);
 			rememberApproval(event.toolCallId);
 			return undefined;
 		}

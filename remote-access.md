@@ -100,7 +100,8 @@ follow-ups and answers leave a `thinkrail-author` entry in pi's session, which t
 first-answer-wins questions and dialogs show. While a prompter's message drives the chat's work — a steer,
 a queued follow-up, the subagents and background work it starts — anything the agent wants to do that may
 leave the chat (shell and background commands, MCP and web tools, reads or writes outside the workspace)
-waits for the owner's approval, once or for that guest in that chat; only owner clients get the question. A
+waits for the owner's approval, once or for that guest in that chat (kept across host restarts until that
+grant ends); only owner clients get the question. A
 phone hears `pi.event` only for the chat it shows (`client.subscribe`). **The team
 gateway** ([[submodule-server-gateway]], [[submodule-web-gateway]], [[module-cli]] § Team gateway):
 `thinkrail gateway`, run as root on Linux with systemd, has its own people — the claimer is its admin,

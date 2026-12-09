@@ -406,6 +406,9 @@ Sharing one chat, workspace or project with another person ([[remote-access]] De
   `extUiReply` hand the agent a `SessionSender` (`senderOf`): the author (`authorOf`: the person, the
   device and its name; none for an owner-token holder before the host has an owner person) and `guest`,
   true when the principal does not reach `execute` on the chat ([[submodule-server-agent]] § Shared chats).
+- **Lasting approvals.** The host installs people's `guestApprovals` as the agent's `GuestApprovalStore`
+  (`setGuestApprovalStore`, reset on stop), so the owner's "allow for this guest in this chat" outlives a
+  restart and ends with the grant ([[submodule-server-people]]).
 - **Unread stays the owner's.** `session.acknowledgeCompletion` from a principal without a host write
   grant answers the current record unacknowledged: a guest reading a chat does not clear the owner's
   unread.

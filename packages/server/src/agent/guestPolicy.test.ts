@@ -12,6 +12,7 @@ import {
 	guestToolPolicy,
 	noteGuestDriver,
 	ownerApprovedCall,
+	setGuestApprovalStore,
 	setGuestRootResolver,
 } from "./guestPolicy";
 import { resolveExtUi, setExtUiPublisher } from "./webUiContext";
@@ -30,6 +31,7 @@ afterEach(() => {
 	setExtUiPublisher(() => {});
 	setGuestRootResolver(null);
 	for (const id of ["chat", "other"]) forgetGuestChat(id);
+	setGuestApprovalStore(null);
 });
 
 describe("guestCallNeedsOwner", () => {
@@ -172,6 +174,41 @@ describe("guestToolPolicy", () => {
 		const request = await answer(asked, 1, "once");
 		expect(request).toMatchObject({ guestApproval: { guests: ["Olya"] } });
 		expect(await second).toBeUndefined();
+	});
+
+	test("a lasting approval lives in the installed store, so a restart keeps it, and a deleted chat forgets it", async () => {
+		const kept = new Set<string>();
+		const store = () => ({
+			has: (sessionId: string, personId: string) => kept.has(`${sessionId}/${personId}`),
+			allow: (sessionId: string, personId: string) => {
+				kept.add(`${sessionId}/${personId}`);
+			},
+			forgetSession: (sessionId: string) => {
+				for (const entry of kept) if (entry.startsWith(`${sessionId}/`)) kept.delete(entry);
+			},
+		});
+		setGuestApprovalStore(store());
+		const asked = owner();
+		const call = install();
+		noteGuestDriver("chat", { personId: "p1", name: "Misha" });
+		const first = call("chat", "c1", "ls");
+		await answer(asked, 0, "guest");
+		expect(await first).toBeUndefined();
+		expect([...kept]).toEqual(["chat/p1"]);
+
+		clearGuestDrivers("chat");
+		setGuestApprovalStore(null);
+		setGuestApprovalStore(store());
+		noteGuestDriver("chat", { personId: "p1", name: "Misha" });
+		expect(await call("chat", "c2", "ls")).toBeUndefined();
+		expect(asked).toHaveLength(1);
+
+		forgetGuestChat("chat");
+		expect(kept.size).toBe(0);
+		noteGuestDriver("chat", { personId: "p1", name: "Misha" });
+		const again = call("chat", "c3", "ls");
+		await answer(asked, 1, "once");
+		expect(await again).toBeUndefined();
 	});
 
 	test("a delegated child's call follows the chat it works for, and asks there", async () => {
