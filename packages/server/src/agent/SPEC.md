@@ -99,7 +99,9 @@ re-opened transcripts provider-valid.
     pass's services call has just run it). Installed ThinkRail extensions' server halves join the same pass
     when the registry already holds them: their registry inline factories are handed to that loader as
     `extensionFactories` (they are not files), and the provider and native-provider registrations they
-    queue apply to the candidate runtime. Both sets share the pass's 10 s deadline. Ids either set
+    queue apply to the candidate runtime. Each installed half loads through its own loader, side by side
+    with its siblings, so a half that never settles is skipped alone and the others still register; a
+    half's factories stay in one loader. Both sets share the pass's 10 s deadline. Ids either set
     registered are `extensionProviderIds`. The pass registers no virtual model: a chat's loader owns those
     (below). The host prepares its first generation before it wires the factory source and starts the
     installed registry, so there installed providers normally arrive through
