@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import {
 	closeSettings,
 	enterDefaultWorkspace,
@@ -8,6 +8,12 @@ import {
 	openPersistedChat,
 	openSettingsSection,
 } from "./fixtures/app";
+import {
+	openAdvanced,
+	openExtensionDetails,
+	openExtensionsSettings,
+	packageRows,
+} from "./fixtures/extensionsPage";
 import { E2E_DATA_DIR, E2E_FIXTURE_REPO, E2E_PI_AGENT_DIR } from "./fixtures/paths";
 import { piExtensionSource, writePiPackageFixture } from "./fixtures/piPackage";
 import { seedWorkspaceSession } from "./fixtures/sessions";
@@ -38,13 +44,6 @@ function clearPackageSettings(): void {
 	writeFileSync(SETTINGS_PATH, `${JSON.stringify(settings, null, 2)}\n`);
 }
 
-async function openExtensionsSettings(page: Page) {
-	await openSettingsSection(page, "extensions");
-	const section = page.getByTestId("settings-extensions");
-	await expect(section).toBeVisible();
-	return section;
-}
-
 test.beforeEach(() => {
 	writeFixturePackage();
 	clearPackageSettings();
@@ -70,8 +69,8 @@ test("a pi package installed from Settings reaches a chat, switches off and on, 
 	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
 	try {
 		const section = await openExtensionsSettings(page);
-		await expect(section.getByTestId("settings-packages")).toBeVisible();
-		await expect(section.getByTestId("packages-empty")).toBeVisible();
+		await expect(section.getByTestId("extensions-all")).toBeVisible();
+		await expect(packageRows(page)).toHaveCount(0);
 		await expect(section.getByTestId("settings-builtins")).toHaveCount(0);
 
 		await section.getByTestId("packages-install").click();
@@ -95,10 +94,13 @@ test("a pi package installed from Settings reaches a chat, switches off and on, 
 		await dialog.getByTestId("install-package-done").click();
 		await expect(dialog).toBeHidden();
 
-		const row = section.getByTestId("package-row");
+		const row = packageRows(page);
 		await expect(row).toHaveCount(1);
 		await expect(row).toContainText("@e2e/pi-fixture-tools");
-		await expect(row.getByTestId("package-chip-fixture_hello")).toBeVisible();
+		await expect(row.getByTestId("extension-badge")).toHaveText("pi package");
+		await expect(row.getByTestId("extension-adds")).toHaveText(
+			"Adds 1 agent tool · 1 command · 1 skill",
+		);
 		await expect(row.getByTestId("package-toggle")).toHaveAttribute("data-active", "true");
 		expect(readSettings().packages).toEqual([expect.stringContaining("pi-package-fixture")]);
 		await closeSettings(page);
@@ -127,7 +129,9 @@ test("a pi package installed from Settings reaches a chat, switches off and on, 
 		await expect(page.getByTestId("package-toggle")).toHaveAttribute("data-active", "true");
 		await expect.poll(commandNames, { timeout: 30_000 }).toContain("fixture-hello");
 
-		await page.getByTestId("package-expand").click();
+		const details = await openExtensionDetails(page, "@e2e/pi-fixture-tools");
+		await expect(details.getByTestId("extension-add-fixture_hello")).toBeVisible();
+		await expect(details.getByTestId("extension-add-/fixture-hello")).toBeVisible();
 		const resources = page.getByTestId("package-resources");
 		await expect(resources).toBeVisible();
 		await expect(resources.getByTestId("package-resource-hello.ts")).toBeVisible();
@@ -153,11 +157,11 @@ test("a pi package installed from Settings reaches a chat, switches off and on, 
 		await closeSettings(page);
 		await openExtensionsSettings(page);
 
-		await page.getByTestId("package-menu").click();
-		await page.getByTestId("package-menu-remove").click();
+		await openExtensionDetails(page, "@e2e/pi-fixture-tools");
+		await page.getByTestId("extension-action-remove").click();
 		await page.getByTestId("package-remove-confirm").click();
-		await expect(page.getByTestId("package-row")).toHaveCount(0, { timeout: 30_000 });
-		await expect(page.getByTestId("packages-empty")).toBeVisible();
+		await expect(page.getByTestId("settings-extensions")).toBeVisible({ timeout: 30_000 });
+		await expect(packageRows(page)).toHaveCount(0);
 		expect(readSettings().packages ?? []).toEqual([]);
 		await expect.poll(commandNames, { timeout: 30_000 }).not.toContain("fixture-hello");
 	} finally {
@@ -172,15 +176,17 @@ test("a hand-dropped extension file is listed as a local file with its tools and
 	mkdirSync(join(E2E_PI_AGENT_DIR, "extensions"), { recursive: true });
 	try {
 		await openFixtureProject(page);
+		await openExtensionsSettings(page);
 		await expect(
-			(await openExtensionsSettings(page)).getByTestId("loose-extension-row").filter({
+			(await openAdvanced(page)).getByTestId("loose-extension-row").filter({
 				hasText: "loose-e2e.ts",
 			}),
 		).toHaveCount(0);
 		await closeSettings(page);
 		writeFileSync(loose, piExtensionSource("loose_tool"));
-		const section = await openExtensionsSettings(page);
-		const row = section.getByTestId("loose-extension-row").filter({ hasText: "loose-e2e.ts" });
+		await openExtensionsSettings(page);
+		const advanced = await openAdvanced(page);
+		const row = advanced.getByTestId("loose-extension-row").filter({ hasText: "loose-e2e.ts" });
 		await expect(row).toHaveCount(1);
 		await expect(row.getByTestId("package-chip-loose_tool")).toHaveCount(0);
 		await closeSettings(page);
@@ -193,6 +199,7 @@ test("a hand-dropped extension file is listed as a local file with its tools and
 		await openPersistedChat(page, "loose file");
 		await expect(page.getByTestId("chat-toolbar")).toBeVisible();
 		await openExtensionsSettings(page);
+		await openAdvanced(page);
 		await expect(row.getByTestId("package-chip-loose_tool")).toBeVisible({ timeout: 30_000 });
 		await row.getByTestId("loose-extension-toggle").click();
 		await expect(row.getByTestId("loose-extension-toggle")).toHaveAttribute(
@@ -214,10 +221,12 @@ test("a package declared in settings but missing on disk is listed as Not instal
 	writeFileSync(SETTINGS_PATH, `${JSON.stringify(settings, null, 2)}\n`);
 	await openFixtureProject(page);
 	const section = await openExtensionsSettings(page);
-	const row = section.getByTestId("package-row");
+	const row = packageRows(page);
 	await expect(row).toHaveCount(1);
-	await expect(row).toHaveAttribute("data-installed", "false");
-	await expect(row.getByTestId("package-not-installed")).toBeVisible();
+	await expect(row).toHaveAttribute("data-attention", "notInstalled");
+	await expect(section.getByTestId("extensions-attention").locator(row)).toHaveCount(1);
+	await expect(row.getByTestId("extension-attention")).toHaveText("Not installed");
+	await expect(row.getByTestId("extension-fix")).toHaveText("Remove…");
 	await expect(row.getByTestId("package-toggle")).toHaveCount(0);
 	await row.focus();
 	await expect(row).toBeFocused();
@@ -226,6 +235,7 @@ test("a package declared in settings but missing on disk is listed as Not instal
 		page.getByRole("alertdialog", { name: /Remove @e2e\/never-published/ }),
 	).toBeVisible();
 	await page.getByTestId("package-remove-confirm").click();
-	await expect(section.getByTestId("packages-empty")).toBeVisible();
+	await expect(packageRows(page)).toHaveCount(0);
+	await expect(section.getByTestId("extensions-attention")).toHaveCount(0);
 	expect(readSettings().packages ?? []).toEqual([]);
 });

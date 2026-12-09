@@ -40,6 +40,48 @@ const FAILURE_COPY: Partial<Record<WsErrorCode, MessageKey>> = {
 const INPUT_CLASS =
 	"h-32 w-full rounded-sm border border-control-border-default bg-control-bg pr-8 pl-24 tr-text-ui text-text-default transition-colors placeholder:text-text-muted focus:border-control-border-active focus-visible:focus-ring";
 
+/** A search field row's input: Esc clears a query first and only then leaves for the row. */
+export function ExtensionSearchField({
+	testId,
+	label,
+	placeholder,
+	value,
+	onChange,
+}: {
+	testId: string;
+	label: string;
+	placeholder: string;
+	value: string;
+	onChange: (value: string) => void;
+}) {
+	return (
+		<div className="relative flex min-w-0 flex-1 items-center">
+			<RiSearchLine
+				aria-hidden
+				className="pointer-events-none absolute left-8 size-14 text-text-muted"
+			/>
+			<input
+				data-testid={testId}
+				type="text"
+				tabIndex={0}
+				aria-label={label}
+				className={INPUT_CLASS}
+				value={value}
+				placeholder={placeholder}
+				spellCheck={false}
+				autoComplete="off"
+				onChange={(event) => onChange(event.currentTarget.value)}
+				onKeyDown={(event) => {
+					if (event.key !== "Escape" || value === "") return;
+					if (isImeComposing(event.nativeEvent)) return;
+					event.preventDefault();
+					onChange("");
+				}}
+			/>
+		</div>
+	);
+}
+
 export function matchesBrowseQuery(entry: ExtensionBrowseEntry, query: string): boolean {
 	const needle = query.trim().toLowerCase();
 	if (!needle) return true;
@@ -275,30 +317,13 @@ export function ExtensionBrowse({
 							rowId="extension-browse-search"
 							className="border-border-muted border-b py-8"
 						>
-							<div className="relative flex items-center">
-								<RiSearchLine
-									aria-hidden
-									className="pointer-events-none absolute left-8 size-14 text-text-muted"
-								/>
-								<input
-									data-testid="extension-browse-search"
-									type="text"
-									tabIndex={0}
-									aria-label={t("settings.extensionBrowse.searchLabel")}
-									className={INPUT_CLASS}
-									value={query}
-									placeholder={t("settings.extensionBrowse.searchPlaceholder")}
-									spellCheck={false}
-									autoComplete="off"
-									onChange={(event) => onQueryChange(event.currentTarget.value)}
-									onKeyDown={(event) => {
-										if (event.key !== "Escape" || query === "") return;
-										if (isImeComposing(event.nativeEvent)) return;
-										event.preventDefault();
-										onQueryChange("");
-									}}
-								/>
-							</div>
+							<ExtensionSearchField
+								testId="extension-browse-search"
+								label={t("settings.extensionBrowse.searchLabel")}
+								placeholder={t("settings.extensionBrowse.searchPlaceholder")}
+								value={query}
+								onChange={onQueryChange}
+							/>
 						</SettingsLine>
 						{shown.length === 0 ? (
 							<p
