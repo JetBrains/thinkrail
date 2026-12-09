@@ -29,6 +29,43 @@ owns the stored facts a principal is built from and the flows that hand one out.
   Reads are cached on the file's mtime, size and inode; a file that does not parse is set aside
   (`people.json.corrupt-<ms>`) and the host starts with no people.
 
+## Flows
+
+`flows.ts` holds the flows as functions over one `PeopleState` (identity, store, owner token and the
+in-memory parts below, with an injected clock); `service.ts` keeps the process's state for the current data
+dir (`peopleState()`), and `resetPeopleState()` forgets the in-memory parts as a restart does. A refusal
+is an `AccessFlowError` with a closed `AccessErrorCode` ([[module-contracts]] § Access): an expected
+outcome, never reported to Error Tracking.
+
+- **Challenges** (`challenges.ts`): 32 random bytes, single use, 2 minutes, at most 1024 live (the oldest
+  is dropped). A proof uses its challenge up before its signature is checked, so neither a failed nor a
+  replayed proof can be retried with it.
+- **Proofs.** A device signs a domain-separated transcript with its Ed25519 key: `session`
+  (`"thinkrail/session/v1" || hostPub || challenge`), `claim` (`… || tokenId`) or `join` (`… || inviteId`),
+  all built by contracts so the browser builds the same bytes. A claim or join also sends an HMAC-SHA256
+  keyed by the link's token over `devicePub || challenge`: proof that the device read the link, while the
+  host only ever receives the token's id, `base64url(SHA-256(token))`. The scheme is #1090's
+  (`remote/pairing.ts`).
+- **Claim token** (`tokens.ts`): one at a time, 10 minutes, minted at boot while the host has no owner
+  person and re-minted on demand. `claim` is allowed only while no owner person exists; it creates the owner
+  person (with the name the device gave) and its first device, and signs it in.
+- **Invites**: `{ id, token, role, forPersonId?, requireApproval (default true), name?, createdAt,
+  expiresAt }`, 10 minutes by default, at most 7 days, in memory only, single use. The link carries the
+  token in its fragment (`/join#k=<token>`), so it never reaches a server log. `join` with approval adds a
+  pending join (`joins.ts`) whose six-digit code comes from SHA-256 of the join handshake
+  (`joinCodeInput`), which the joining page derives on its own, so both screens show the same digits;
+  without approval it adds the device at once and signs it in. An invite for an existing person adds the
+  device to them and keeps their grants; otherwise the person is created with the invite's role, named by
+  the device (or the invite's name).
+- **Pending joins**: 10 minutes to decide; `approveJoin` adds the person and device, after which the
+  waiting device signs in with its own key; `denyJoin` refuses. A decided or expired join still answers
+  `join-status` for 10 more minutes.
+- **Sessions** (`sessions.ts`): 32 random bytes per sign-in, 14 days, the expiry moved on by every use, at
+  most 32 per device. In memory: a restart drops them and clients sign in again with their device key.
+- **`principalFor(credentials)`**: any matching owner token → `LOCAL_OWNER`; else a live session whose
+  device still exists → the person principal (and `touch`); else `ANONYMOUS`. `summaryOf` names the
+  owner-token holder by the owner person when one exists, without creating it.
+
 Ported in spirit from OLavrik's #1090 draft (`remote/identity.ts`, `remote/deviceRegistry.ts`): the key
 shape and the mtime-cached registry, without the Nostr derivation.
 

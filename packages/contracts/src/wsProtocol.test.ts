@@ -15,6 +15,7 @@ import {
 	WORKSPACE_VIEW_ROUTE,
 } from "./domain";
 import {
+	ACCESS_PROTOCOL_VERSION,
 	AGENT_REVIEW_SETTING_PROTOCOL_VERSION,
 	ANALYTICS_CONSENT_PROTOCOL_VERSION,
 	ARTIFACT_OUTPUTS_PROTOCOL_VERSION,
@@ -993,7 +994,12 @@ test("a host error detail is an optional reason keyed by an existing code, not a
 });
 
 test("the context breakdown is pinned to v146", () => {
-	expect(PROTOCOL_VERSION).toBe(146);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(146);
 	expect(CONTEXT_BREAKDOWN_PROTOCOL_VERSION).toBe(146);
 	expect(WS_METHODS.sessionGetContextBreakdown).toBe("session.getContextBreakdown");
+});
+
+test("access is pinned to v147", () => {
+	expect(PROTOCOL_VERSION).toBe(147);
+	expect(ACCESS_PROTOCOL_VERSION).toBe(147);
 });

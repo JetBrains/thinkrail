@@ -13,6 +13,7 @@ import type {
 	WsResponse,
 } from "@thinkrail/contracts";
 import {
+	ACCESS_ROUTE,
 	ARTIFACTS_PROTOCOL_VERSION,
 	CHAT_ATTACHMENTS_ROUTE,
 	CONTINUATION_PROTOCOL_VERSION,
@@ -38,7 +39,7 @@ import {
 } from "@thinkrail/contracts";
 import { errorCodeOf, errorDetailOf } from "@thinkrail/shared/codedError";
 import { WORKSPACE_CONTEXT_DIR } from "@thinkrail/shared/paths";
-import { authorize, LOCAL_OWNER } from "../access";
+import { authorize } from "../access";
 import {
 	admissionContextFor,
 	bumpPackageSwitchGeneration,
@@ -145,6 +146,7 @@ import { ignoredPaths } from "../git";
 import { forgetImageSession, resetImages, serveImage, setImageSource } from "../images";
 import { watchLocalLocales } from "../locales";
 import { logger, observeLoggedErrors } from "../log";
+import { mintClaimToken, peopleState, resetPeopleState, summaryOf } from "../people";
 import { dataDir, loadWorkspaces } from "../persistence";
 import {
 	getProjects,
@@ -211,7 +213,9 @@ import {
 	type WorkspaceLifecycleEvent,
 } from "../workspaces";
 import { AbandonmentReporter } from "./abandonmentReporter";
+import { ownerRedirect, requestPrincipal } from "./accessAuth";
 import { refusedRoute, resourceLocator } from "./accessGate";
+import { createAccessRoutes } from "./accessRoutes";
 import { createArtifactEventMapper } from "./artifactEvents";
 import { serveChatAttachments } from "./attachments";
 import { seesChats } from "./chats";
@@ -321,6 +325,8 @@ export interface CreateServerOptions {
 
 export interface RunningServer {
 	readonly port: number;
+	/** The current owner token, which the launcher hands its own client (`?owner=`). */
+	readonly ownerToken: string;
 	startAttributionClaim: () => void;
 	stop: () => void;
 	shutdown: () => Promise<void>;
@@ -477,6 +483,8 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 
 	const guardRequest = createRequestGuard({ bindHost: host, allowedHosts: allowedHostsFromEnv() });
 	const warnRefusal = throttledRefusalWarning((message, error) => log.warn(message, error));
+	const accessRoutes = createAccessRoutes({ onChanged: () => {} });
+	if (mintClaimToken(peopleState())) log.info("this host has no owner yet; a claim link is ready");
 
 	const server = Bun.serve<SocketData, never>({
 		port,
@@ -491,13 +499,25 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				warnRefusal(refusal.code);
 				return refusalResponse(refusal);
 			}
-			const refused = refusedRoute(LOCAL_OWNER, url, req.method);
+			const redirect = ownerRedirect(req, url);
+			if (redirect) return redirect;
+			const principal = requestPrincipal(req, url);
+			if (url.pathname.startsWith(ACCESS_ROUTE)) {
+				return accessRoutes.serve(req, url, srv.requestIP(req)?.address ?? "unknown", principal);
+			}
+			if (
+				principal.kind === "anonymous" &&
+				(url.pathname === "/ws" || url.pathname === SPEECH_SOCKET_ROUTE)
+			) {
+				return new Response("unauthorized", { status: 401 });
+			}
+			const refused = refusedRoute(principal, url, req.method);
 			if (refused) return refused;
 			if (url.pathname === "/ws") {
 				const clientKey = url.searchParams.get("client") ?? `anon-${randomUUID()}`;
 				const protocolVersion = clientProtocolVersion(url.searchParams.get("protocol"));
 				await refreshRecentProjectFolders(RECENT_FOLDER_CHECK_BUDGET_MS);
-				return srv.upgrade(req, { data: { clientKey, protocolVersion, principal: LOCAL_OWNER } })
+				return srv.upgrade(req, { data: { clientKey, protocolVersion, principal } })
 					? undefined
 					: new Response("ws upgrade failed", { status: 400 });
 			}
@@ -508,7 +528,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				}
 				const clientKey = url.searchParams.get("client") ?? `anon-${randomUUID()}`;
 				return srv.upgrade(req, {
-					data: { clientKey, protocolVersion, principal: LOCAL_OWNER, speechSocket: true },
+					data: { clientKey, protocolVersion, principal, speechSocket: true },
 				})
 					? undefined
 					: new Response("ws upgrade failed", { status: 400 });
@@ -617,6 +637,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 					projects: listProjects().filter((project) => chats || !isChatsContainer(project)),
 					recentProjects: listRecentProjects().filter((project) => !isChatsContainer(project)),
 					config: getConfig(),
+					access: { principal: summaryOf(peopleState(), ws.data.principal) },
 					...(speech ? { speech: speechStatus() } : {}),
 					...(appVersion ? { appVersion } : {}),
 					...(hostUpdateNotice ? { hostUpdate: hostUpdateNotice } : {}),
@@ -1355,6 +1376,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		persistTerminalSessions();
 		closeAllTerminals();
 		restoreSeamDefaults();
+		resetPeopleState();
 		server.stop(true);
 	};
 	const shutdown = (): Promise<void> => {
@@ -1388,6 +1410,9 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	return {
 		get port() {
 			return server.port ?? port;
+		},
+		get ownerToken() {
+			return peopleState().ownerToken.value;
 		},
 		startAttributionClaim: startAttributionClaimWhenReady,
 		stop,

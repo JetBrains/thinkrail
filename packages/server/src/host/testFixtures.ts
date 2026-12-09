@@ -49,30 +49,47 @@ export async function until(
 	}
 }
 
-export async function stalledClient(
+/** A raw WebSocket upgrade with extra request headers (a cookie), its received bytes kept as they arrive. */
+export function rawSocketClient(
 	port: number,
-	clientKey: string,
-): Promise<{ socket: Socket; received: () => Buffer }> {
+	path: string,
+	headers: Readonly<Record<string, string>> = {},
+): { socket: Socket; received: () => Buffer } {
 	const chunks: Buffer[] = [];
 	const socket = connect(port, "127.0.0.1");
 	socket.on("data", (chunk: Buffer) => chunks.push(chunk));
 	socket.write(
 		[
-			`GET /ws?client=${clientKey}&protocol=${PROTOCOL_VERSION} HTTP/1.1`,
+			`GET ${path} HTTP/1.1`,
 			`Host: 127.0.0.1:${port}`,
 			"Upgrade: websocket",
 			"Connection: Upgrade",
 			`Sec-WebSocket-Key: ${randomBytes(16).toString("base64")}`,
 			"Sec-WebSocket-Version: 13",
+			...Object.entries(headers).map(([name, value]) => `${name}: ${value}`),
 			"",
 			"",
 		].join("\r\n"),
 	);
-	const received = () => Buffer.concat(chunks);
+	return { socket, received: () => Buffer.concat(chunks) };
+}
+
+export async function stalledClient(
+	port: number,
+	clientKey: string,
+	ownerToken: string,
+): Promise<{ socket: Socket; received: () => Buffer }> {
+	const client = rawSocketClient(
+		port,
+		`/ws?client=${clientKey}&protocol=${PROTOCOL_VERSION}&owner=${ownerToken}`,
+	);
 	await until(
-		() => serverFrames(received()).some((frame) => frame.text.includes(WS_CHANNELS.serverWelcome)),
+		() =>
+			serverFrames(client.received()).some((frame) =>
+				frame.text.includes(WS_CHANNELS.serverWelcome),
+			),
 		"the stalled client's welcome",
 	);
-	socket.pause();
-	return { socket, received };
+	client.socket.pause();
+	return client;
 }

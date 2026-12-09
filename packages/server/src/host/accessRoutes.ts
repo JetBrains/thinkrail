@@ -1,0 +1,162 @@
+import {
+	ACCESS_REQUEST_HEADER,
+	ACCESS_ROUTE,
+	type AccessErrorCode,
+	OWNER_COOKIE,
+	PROTOCOL_VERSION,
+	SESSION_COOKIE,
+} from "@thinkrail/contracts";
+import type { Principal } from "../access";
+import {
+	AccessFlowError,
+	claim,
+	issueChallenge,
+	join,
+	joinStatus,
+	peopleState,
+	type SignedIn,
+	signIn,
+	signOut,
+	summaryOf,
+	whoami,
+} from "../people";
+import { cookieValue, credentialCookie } from "./accessAuth";
+import { RateWindow } from "./rateLimit";
+
+const MINUTE_MS = 60_000;
+const REQUESTS_PER_MINUTE = 30;
+const FAILED_PROOFS_PER_MINUTE = 10;
+const MAX_BODY_BYTES = 16 * 1024;
+const SESSION_COOKIE_MAX_AGE_S = 14 * 24 * 60 * 60;
+
+const STATUS: { readonly [C in AccessErrorCode]: number } = {
+	"invalid-request": 400,
+	"missing-header": 403,
+	"invalid-proof": 401,
+	"unknown-device": 401,
+	"device-registered": 409,
+	"unknown-token": 404,
+	expired: 410,
+	"already-claimed": 409,
+	"unknown-join": 404,
+	"rate-limited": 429,
+};
+
+/** Refusals that may be someone guessing: they count against the address's failed-proof budget. */
+const GUESSES: ReadonlySet<AccessErrorCode> = new Set([
+	"invalid-proof",
+	"unknown-device",
+	"unknown-token",
+	"unknown-join",
+]);
+const PROOF_ROUTES: ReadonlySet<string> = new Set(["session", "claim", "join", "join-status"]);
+
+const JSON_HEADERS = {
+	"Content-Type": "application/json",
+	"Cache-Control": "no-store",
+	"X-Content-Type-Options": "nosniff",
+} as const;
+
+function reply(body: unknown, status = 200, cookies: readonly string[] = []): Response {
+	const headers = new Headers(JSON_HEADERS);
+	for (const cookie of cookies) headers.append("Set-Cookie", cookie);
+	return new Response(JSON.stringify(body), { status, headers });
+}
+
+const refuse = (code: AccessErrorCode): Response => reply({ error: code }, STATUS[code]);
+
+async function readBody(req: Request): Promise<unknown> {
+	const declared = Number(req.headers.get("content-length") ?? "0");
+	if (declared > MAX_BODY_BYTES) throw new AccessFlowError("invalid-request");
+	const text = await req.text();
+	if (text.length > MAX_BODY_BYTES) throw new AccessFlowError("invalid-request");
+	try {
+		return JSON.parse(text);
+	} catch {
+		throw new AccessFlowError("invalid-request");
+	}
+}
+
+export interface AccessRoutesOptions {
+	/** Called after a claim or a join changed who may connect or who is waiting. */
+	readonly onChanged: () => void;
+	readonly now?: () => number;
+}
+
+export interface AccessRoutes {
+	serve(req: Request, url: URL, address: string, principal: Principal): Promise<Response>;
+}
+
+/** The `/access/*` HTTP routes: who am I, a challenge, and the sign-in, claim and join flows. */
+export function createAccessRoutes({ onChanged, now }: AccessRoutesOptions): AccessRoutes {
+	const requests = new RateWindow(REQUESTS_PER_MINUTE, MINUTE_MS, now);
+	const guesses = new RateWindow(FAILED_PROOFS_PER_MINUTE, MINUTE_MS, now);
+
+	const signedInReply = (url: URL, signed: SignedIn, body: unknown): Response =>
+		reply(body, 200, [
+			credentialCookie(url, SESSION_COOKIE, signed.session.value, SESSION_COOKIE_MAX_AGE_S),
+		]);
+
+	const post = async (req: Request, url: URL, route: string): Promise<Response> => {
+		const state = peopleState();
+		const body = await readBody(req);
+		switch (route) {
+			case "session": {
+				const signed = signIn(state, body);
+				return signedInReply(url, signed, { principal: summaryOf(state, signed.principal) });
+			}
+			case "claim": {
+				const signed = claim(state, body);
+				onChanged();
+				return signedInReply(url, signed, { principal: summaryOf(state, signed.principal) });
+			}
+			case "join": {
+				const joined = join(state, body);
+				onChanged();
+				return joined.signedIn
+					? signedInReply(url, joined.signedIn, joined.result)
+					: reply(joined.result);
+			}
+			case "join-status":
+				return reply(joinStatus(state, body));
+			case "sign-out":
+				signOut(state, cookieValue(req, SESSION_COOKIE));
+				return reply({ principal: { kind: "anonymous", role: null } }, 200, [
+					credentialCookie(url, SESSION_COOKIE, "", 0),
+					credentialCookie(url, OWNER_COOKIE, "", 0),
+				]);
+			default:
+				return refuse("invalid-request");
+		}
+	};
+
+	return {
+		async serve(req, url, address, principal) {
+			const route = url.pathname.slice(ACCESS_ROUTE.length);
+			const counted = principal.kind === "anonymous" && route !== "join-status";
+			if (counted && !requests.hit(address)) return refuse("rate-limited");
+			if (req.method === "GET" || req.method === "HEAD") {
+				if (route === "whoami") return reply(whoami(peopleState(), principal, PROTOCOL_VERSION));
+				if (route === "challenge") return reply(issueChallenge(peopleState()));
+				return refuse("invalid-request");
+			}
+			if (req.method !== "POST") {
+				return new Response("method not allowed", {
+					status: 405,
+					headers: { Allow: "GET, HEAD, POST" },
+				});
+			}
+			if (req.headers.get(ACCESS_REQUEST_HEADER.name) !== ACCESS_REQUEST_HEADER.value) {
+				return refuse("missing-header");
+			}
+			if (PROOF_ROUTES.has(route) && guesses.exhausted(address)) return refuse("rate-limited");
+			try {
+				return await post(req, url, route);
+			} catch (error) {
+				if (!(error instanceof AccessFlowError)) throw error;
+				if (GUESSES.has(error.code)) guesses.hit(address);
+				return refuse(error.code);
+			}
+		},
+	};
+}

@@ -194,19 +194,25 @@ test("the host routes /fonts/ and nudges only sockets that speak the fonts proto
 	try {
 		server = await createServer({ port: 0, host: "127.0.0.1", analytics: { mute: true } });
 		const base = `127.0.0.1:${server.port}`;
+		const ownerToken = server.ownerToken;
+		const owner = { Authorization: `Bearer ${ownerToken}` };
 		const put = await fetch(`http://${base}/fonts/Wired.ttf`, {
 			method: "PUT",
-			headers: UPLOAD,
+			headers: { ...UPLOAD, ...owner },
 			body: buildTestFont("ttf", { family: "Wired" }),
 		});
 		expect(put.status).toBe(200);
-		const get = await fetch(`http://${base}/fonts/Wired.ttf`);
+		const get = await fetch(`http://${base}/fonts/Wired.ttf`, { headers: owner });
 		expect(get.headers.get("Content-Type")).toBe("font/ttf");
-		expect((await fetch(`http://${base}/fonts/Wired.ttf`, { method: "OPTIONS" })).status).toBe(405);
+		expect(
+			(await fetch(`http://${base}/fonts/Wired.ttf`, { method: "OPTIONS", headers: owner })).status,
+		).toBe(405);
 
 		const messages = new Map<number, unknown[]>();
 		const connect = async (protocol: number) => {
-			const socket = new WebSocket(`ws://${base}/ws?client=fonts-${protocol}&protocol=${protocol}`);
+			const socket = new WebSocket(
+				`ws://${base}/ws?client=fonts-${protocol}&protocol=${protocol}&owner=${ownerToken}`,
+			);
 			sockets.push(socket);
 			const received: unknown[] = [];
 			messages.set(protocol, received);

@@ -49,7 +49,7 @@ afterAll(async () => {
 
 test("a failed request carries the host's reason beside its code and English message", async () => {
 	const socket = new WebSocket(
-		`ws://127.0.0.1:${server.port}/ws?client=error-detail&protocol=${PROTOCOL_VERSION}`,
+		`ws://127.0.0.1:${server.port}/ws?client=error-detail&protocol=${PROTOCOL_VERSION}&owner=${server.ownerToken}`,
 	);
 	const replies = new Map<string, WsResponse>();
 	const welcomed = new Promise<void>((resolve) => {

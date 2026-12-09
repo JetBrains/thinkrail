@@ -295,6 +295,28 @@ or a path that is not in that method's params fails to compile.
 - **`ACCESS_DENIED`** is the `WsErrorCode` of a refused request.
 - `extension.query` is a host-level `write` until extensions declare their own query policies.
 
+## Access (v147)
+
+`access.ts` is the wire of who may connect ([[remote-access]], [[submodule-server-people]]), from
+**`ACCESS_PROTOCOL_VERSION`** (147):
+
+- **Roles** `ACCESS_ROLES` (`viewer`, `prompter`, `full`, `owner`; `isAccessRole`), the principal summary
+  `AccessPrincipalSummary { kind: "owner" | "person" | "anonymous", personId?, name?, role }` that
+  `server.welcome.access` (`ServerWelcomeAccess`) and `GET /access/whoami` carry, and
+  `normalizeAccessName` (one line, trimmed, at most `ACCESS_NAME_MAX_LENGTH`), shared by host and UI.
+- **HTTP** under `ACCESS_ROUTE` (`/access/`): `AccessWhoami`, `AccessChallenge`, `AccessSessionRequest`,
+  `AccessClaimRequest`, `AccessJoinRequest` → `AccessJoinResult`, `AccessJoinStatusRequest` →
+  `AccessJoinStatusResult`, `AccessSignedIn`; every `POST` carries `ACCESS_REQUEST_HEADER`; a refusal is
+  `AccessErrorBody` with a closed `AccessErrorCode` (`ACCESS_ERROR_CODES`, `isAccessErrorCode`). The names
+  the launchers and harness share: `OWNER_TOKEN_PARAM` (`owner`), `OWNER_COOKIE` (`tr_owner`),
+  `SESSION_COOKIE` (`tr_session`), `CLAIM_PATH` / `JOIN_PATH` and the fragment key `ACCESS_LINK_TOKEN_KEY`.
+- **Proof bytes**, so the host (`node:crypto`) and the browser (`crypto.subtle`) build them identically:
+  `sessionTranscript`, `claimTranscript`, `joinTranscript` (`utf8("thinkrail/<purpose>/v1")` followed by
+  the raw 32-byte host key, challenge and token id), `tokenMacInput` (`devicePub || challenge`, the
+  HMAC-SHA256 input keyed by the link token), `joinCodeInput` + `joinCode` (six digits from the first four
+  bytes of its SHA-256), with `bytesToBase64Url` / `base64UrlToBytes` / `isAccessKey` (unpadded base64url
+  of exactly `ACCESS_KEY_BYTES`).
+
 ## Contents
 
 - **piProtocol.ts** — `import type` re-exports from the pi package roots (type-only → erased at build):
