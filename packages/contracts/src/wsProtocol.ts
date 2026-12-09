@@ -137,6 +137,7 @@ import type {
 	WireCustomMessage,
 	WireModel,
 } from "./piProtocol";
+import type { AccessRelayLinkParams } from "./relay";
 import type { SpeechErrorCode, SpeechModel, SpeechStatus } from "./speech";
 
 export interface TerminalDataPush {
@@ -184,7 +185,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 150;
+export const PROTOCOL_VERSION = 151;
+export const RELAY_PROTOCOL_VERSION = 151;
 export const TAILSCALE_PROTOCOL_VERSION = 150;
 export const ACCESS_PROTOCOL_VERSION = 149;
 export const WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION = 148;
@@ -717,6 +719,8 @@ export const WS_METHODS = {
 	accessViewToken: "access.viewToken",
 	accessTailscaleStatus: "access.tailscaleStatus",
 	accessSetTailscale: "access.setTailscale",
+	accessRelayLink: "access.relayLink",
+	accessRelayUnlink: "access.relayUnlink",
 } as const;
 
 export const WS_CHANNELS = {
@@ -1795,6 +1799,8 @@ export interface WsMethodMap {
 	"access.viewToken": { params: AccessViewTokenParams; result: AccessViewToken };
 	"access.tailscaleStatus": { params: Record<string, never>; result: AccessTailscaleStatus };
 	"access.setTailscale": { params: AccessTailscaleParams; result: Ack };
+	"access.relayLink": { params: AccessRelayLinkParams; result: Ack };
+	"access.relayUnlink": { params: Record<string, never>; result: Ack };
 }
 
 /** Payload of the `mcp.status` channel: one per-session snapshot per publish. */
@@ -1829,6 +1835,7 @@ export const WS_MAX_FRAME_BYTES = 16 * 1024 * 1024;
 export type WsErrorCode =
 	| "ACCESS_DENIED"
 	| "ACCESS_UNKNOWN"
+	| "RELAY_URL_INVALID"
 	| "UNKNOWN_COMMIT"
 	| "PUSH_AUTH_FAILED"
 	| "NOT_GIT"
