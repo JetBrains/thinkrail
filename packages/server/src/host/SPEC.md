@@ -114,6 +114,15 @@ Then:
   `/extensions` are host-wide reads; `/speech` is a host-wide write; the static app, `/health`, `/access/*`
   and the `/ws` upgrade (past admission) are public (the wire is checked per request). A refusal is a
   plain 403.
+- **Wire:** the `access.*` methods (`accessWire.ts` over [[submodule-server-people]]'s management) are
+  host `admin` in `METHOD_POLICIES`. Every change publishes `access.changed` (the whole `AccessState`)
+  through `publishScoped`'s `access: "admin"` filter, so only connections whose principal holds host admin
+  hear it (and nothing is computed while none is open); sign-ins, claims and joins over HTTP publish it too.
+- **Revocation:** revoking a device, removing a person or changing their role closes every live client
+  (and `/speech` socket) whose `principal.deviceId` / `personId` matches, after the people state dropped
+  their sessions; a role change's connections reconnect on their session cookie with the new grants. A
+  rotated owner token closes every owner-token connection on the next tick, after the reply carrying the
+  new token has gone out, so the rotating client can sign itself in again with `?owner=`.
 - **`server.welcome.access`** carries the socket's `AccessPrincipalSummary` (`{ kind, personId?, name?,
   role }`; the owner-token holder is named by the owner person when one exists).
 - **`resourceLocator`** places a resource from live state: `getWorkspace` (workspace → project),

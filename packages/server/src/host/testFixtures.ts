@@ -93,3 +93,23 @@ export async function stalledClient(
 	client.socket.pause();
 	return client;
 }
+
+/** Sends one masked text frame, as a browser's WebSocket does, over a raw upgraded socket. */
+export function sendTextFrame(socket: Socket, text: string): void {
+	const payload = Buffer.from(text);
+	const length =
+		payload.length < 126
+			? Buffer.from([0x80 | payload.length])
+			: payload.length < 65_536
+				? Buffer.from([0x80 | 126, payload.length >> 8, payload.length & 0xff])
+				: Buffer.concat([Buffer.from([0x80 | 127]), bigLength(payload.length)]);
+	const mask = randomBytes(4);
+	const masked = Buffer.from(payload.map((byte, index) => byte ^ (mask[index % 4] ?? 0)));
+	socket.write(Buffer.concat([Buffer.from([0x81]), length, mask, masked]));
+}
+
+function bigLength(length: number): Buffer {
+	const buffer = Buffer.alloc(8);
+	buffer.writeBigUInt64BE(BigInt(length));
+	return buffer;
+}

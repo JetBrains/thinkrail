@@ -1,0 +1,89 @@
+import type { Ack, WsParams, WsResult } from "@thinkrail/contracts";
+import type { Principal } from "../access";
+import {
+	accessState,
+	approvePendingJoin,
+	cancelInvite,
+	createInvite,
+	denyPendingJoin,
+	peopleState,
+	type Revoked,
+	removePerson,
+	renameDevice,
+	renamePerson,
+	revokeDevice,
+	rotateOwnerToken,
+	setRole,
+} from "../people";
+
+/** What the wire needs from the server around a change: tell the admins, and end what it revoked. */
+export interface AccessWireHost {
+	publish(): void;
+	close(matches: (principal: Principal) => boolean): void;
+}
+
+let host: AccessWireHost | null = null;
+
+export function setAccessWireHost(next: AccessWireHost | null): void {
+	host = next;
+}
+
+/** `access.changed` to every admin connection. */
+export function publishAccessChanged(): void {
+	host?.publish();
+}
+
+function revokes(revoked: Revoked): (principal: Principal) => boolean {
+	if ("deviceId" in revoked) return (principal) => principal.deviceId === revoked.deviceId;
+	if ("personId" in revoked) return (principal) => principal.personId === revoked.personId;
+	return (principal) => principal.kind === "owner";
+}
+
+const OK: Ack = { ok: true };
+
+function changed(revoked?: Revoked): Ack {
+	publishAccessChanged();
+	if (revoked) host?.close(revokes(revoked));
+	return OK;
+}
+
+export const accessWire = {
+	state: (): WsResult<"access.state"> => accessState(peopleState()),
+	invite: (params: WsParams<"access.invite">): WsResult<"access.invite"> => {
+		const created = createInvite(peopleState(), params);
+		publishAccessChanged();
+		return created;
+	},
+	cancelInvite: (params: WsParams<"access.cancelInvite">): Ack => {
+		cancelInvite(peopleState(), params.inviteId);
+		return changed();
+	},
+	approveJoin: (params: WsParams<"access.approveJoin">): Ack => {
+		approvePendingJoin(peopleState(), params.joinId);
+		return changed();
+	},
+	denyJoin: (params: WsParams<"access.denyJoin">): Ack => {
+		denyPendingJoin(peopleState(), params.joinId);
+		return changed();
+	},
+	renamePerson: (params: WsParams<"access.renamePerson">): Ack => {
+		renamePerson(peopleState(), params.personId, params.name);
+		return changed();
+	},
+	renameDevice: (params: WsParams<"access.renameDevice">): Ack => {
+		renameDevice(peopleState(), params.deviceId, params.name);
+		return changed();
+	},
+	setRole: (params: WsParams<"access.setRole">): Ack =>
+		changed(setRole(peopleState(), params.personId, params.role)),
+	revokeDevice: (params: WsParams<"access.revokeDevice">): Ack =>
+		changed(revokeDevice(peopleState(), params.deviceId)),
+	removePerson: (params: WsParams<"access.removePerson">): Ack =>
+		changed(removePerson(peopleState(), params.personId)),
+	/** The owner connections close after this reply has gone out, so the rotating client still learns the token. */
+	rotateOwnerToken: (): WsResult<"access.rotateOwnerToken"> => {
+		const { token, revoked } = rotateOwnerToken(peopleState());
+		setTimeout(() => host?.close(revokes(revoked)), 0);
+		return { token };
+	},
+};
