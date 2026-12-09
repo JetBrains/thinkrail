@@ -127,6 +127,7 @@
 		"@biomejs/biome": "2.6.3",
 		"@earendil-works/pi-coding-agent": "catalog:",
 		"@thinkrail/artifact-tests": "workspace:*",
+		"@thinkrail/channel": "workspace:*",
 		"@thinkrail/contracts": "workspace:*",
 		"@thinkrail/pi-ask-user-question": "workspace:*",
 		"@thinkrail/server": "workspace:*",
