@@ -1,12 +1,12 @@
 import {
 	ACCESS_REQUEST_HEADER,
-	ACCESS_ROUTE,
 	type AccessChallenge,
 	type AccessErrorCode,
 	type AccessWhoami,
 	isAccessErrorCode,
 	OWNER_TOKEN_PARAM,
 } from "@thinkrail/contracts";
+import { accessEndpoint } from "./endpoint";
 
 /** A refused `/access/*` request, by the host's closed code; `unreachable` when no answer came. */
 export class AccessRequestError extends Error {
@@ -35,7 +35,7 @@ async function parsed<T>(response: Response): Promise<T> {
 async function send<T>(path: string, init: RequestInit = {}): Promise<T> {
 	let response: Response;
 	try {
-		response = await fetch(`${ACCESS_ROUTE}${path}`, {
+		response = await fetch(`${accessEndpoint().route}${path}`, {
 			credentials: "same-origin",
 			cache: "no-store",
 			...init,

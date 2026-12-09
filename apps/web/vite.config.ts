@@ -22,7 +22,8 @@ const webPort = envPort("THINKRAIL_WEB_PORT");
 export default defineConfig(({ mode }) => {
 	const profile = mode === "profile";
 	const unbundled = mode === "unbundled";
-	const release = profile || unbundled ? null : sourceMapRelease();
+	const gateway = mode === "gateway";
+	const release = profile || unbundled || gateway ? null : sourceMapRelease();
 	return {
 		plugins: [
 			diffsStub(),
@@ -67,18 +68,21 @@ export default defineConfig(({ mode }) => {
 			},
 		},
 		worker: { format: "es", plugins: () => [diffsStub()] },
-		build: {
-			...(profile
-				? { outDir: "dist-profile", minify: false }
-				: unbundled
-					? { outDir: "dist-unbundled" }
-					: { outDir: "dist", ...(release ? { sourcemap: "hidden" as const } : {}) }),
-			rollupOptions: {
-				input: {
-					main: fileURLToPath(new URL("./index.html", import.meta.url)),
-					shell: fileURLToPath(new URL("./shell.html", import.meta.url)),
+		...(gateway ? { base: "/gateway/" } : {}),
+		build: gateway
+			? { outDir: "dist/gateway", rollupOptions: { input: "gateway.html" } }
+			: {
+					...(profile
+						? { outDir: "dist-profile", minify: false }
+						: unbundled
+							? { outDir: "dist-unbundled" }
+							: { outDir: "dist", ...(release ? { sourcemap: "hidden" as const } : {}) }),
+					rollupOptions: {
+						input: {
+							main: fileURLToPath(new URL("./index.html", import.meta.url)),
+							shell: fileURLToPath(new URL("./shell.html", import.meta.url)),
+						},
+					},
 				},
-			},
-		},
 	};
 });

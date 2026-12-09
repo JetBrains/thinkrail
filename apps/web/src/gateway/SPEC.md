@@ -1,0 +1,51 @@
+---
+id: submodule-web-gateway
+type: submodule-design
+status: active
+title: gateway — the team gateway's admin page
+parent: module-web
+depends-on: [module-contracts, module-locales, module-ui]
+references: [submodule-server-gateway, submodule-web-access, remote-access]
+---
+
+## Responsibility
+
+The page a team gateway ([[submodule-server-gateway]]) serves at `/gateway/`: signing in to the gateway,
+and for its admin the surface that runs the team. It is a second Vite entry (`gateway.html`, `vite build
+--mode gateway` into `dist/gateway/` under base `/gateway/`), so it shares the app's sources, tokens,
+primitives and `en.json` keys (`gateway.*`) but none of the workbench; the gateway serves it from the same
+web build it ships, and it never shares asset URLs with a person's host, which owns `/` and `/assets/`.
+
+## Boot
+
+`main.tsx` applies the theme and font hints, points `access` at the gateway (`setAccessEndpoint`:
+`/gateway/access/`, `/gateway/claim`, `/gateway/join`, home `/gateway/`) and runs `bootAccess`
+([[submodule-web-access]]): the Claim, Join and Locked pages and the device-key sign-in are the host's, with
+a device key kept under the gateway's own `hostId`. A signed-in person who is no admin goes on to `/` — their
+own host, which the gateway routes them to; the admin gets the surface.
+
+## Surface
+
+`GatewayApp` loads `GET /gateway/api/state` at once and every 5 s, and every action answers the new state
+(`api.ts`, `POST` with the access request header); a refusal shows its closed code's words
+(`gatewayErrorKey`). `GatewayAdminView` is props-driven:
+
+- **Waiting for approval** (only while some join waits): name, device, the six-digit code, Approve / Deny.
+- **People:** name, an Admin tag, revoked models, the host's status from the spawner (with its error's
+  words), Start or Restart / Stop, Revoke / Restore shared models, and Remove with a confirmation (never for
+  the admin person).
+- **Invite:** Create invite link (optionally as an admin); the link (`inviteLink` on the page's origin, so
+  `/gateway/join#k=…`) is shown once with Copy, live invites with their expiry and Cancel.
+- **Shared providers:** name, API kind, base URL, models (or every built-in model) and "Key saved"; Add / Edit
+  open a form whose API-key field is a write-only password input — empty on edit keeps the stored key, and
+  nothing ever fills it back. The base URL follows the kind until the admin edits it.
+- **Usage:** per person and provider, requests and input / output / cache-read tokens, newest first.
+- "Open my workspace" goes to `/`.
+
+## Boundary
+
+- **Public surface:** none: an entry, imported by nothing.
+- **Allowed deps:** per [[module-web]]'s graph: `access`, `themes`, `fonts`, `i18n`, `lib`, `contracts`, `ui`,
+  `@thinkrail/locales/react`, React, Remix Icon.
+- **Forbidden:** `transport`, `store` writes, `panels`, `shell`, `chat`; a provider key in any state it
+  keeps.
