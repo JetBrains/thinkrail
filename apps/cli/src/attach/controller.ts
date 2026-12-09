@@ -1,0 +1,299 @@
+import type {
+	Project,
+	SessionEventPayload,
+	SessionStateRecord,
+	SessionSummary,
+	Workspace,
+} from "@thinkrail/contracts";
+import { WS_CHANNELS } from "@thinkrail/contracts";
+import {
+	type AnswerChoice,
+	type AttachState,
+	answerQuestion,
+	attachedSessionId,
+	attachedVerb,
+	EMPTY_TRANSCRIPT,
+	flowResult,
+	initialState,
+	type QuestionFlow,
+	type Screen,
+	setTyping,
+	startFlow,
+	syncFlow,
+	toggleTick,
+	withEvent,
+	withRecord,
+} from "./model";
+import type { WireClient } from "./wire";
+
+/** The attach client without its terminal: what the TUI shows and the gestures it can make. */
+export interface AttachController {
+	readonly state: AttachState;
+	subscribe(listener: (state: AttachState) => void): () => void;
+	openProject(projectId: string): Promise<void>;
+	openWorkspace(workspaceId: string): Promise<void>;
+	openChat(sessionId: string): Promise<void>;
+	newChat(): Promise<void>;
+	back(): void;
+	/** Prompts the attached chat, or steers it while it works; while typing an answer, answers. */
+	send(text: string): Promise<void>;
+	/** Answers the current question with an option (a multi-select question ticks it instead). */
+	chooseOption(index: number): Promise<void>;
+	/** Answers a multi-select question with the ticked options. */
+	finishTicked(): Promise<void>;
+	/** Starts or stops typing the current question's own answer. */
+	typeOther(typing: boolean): void;
+	close(): void;
+}
+
+const messageOf = (error: unknown): string =>
+	error instanceof Error ? error.message : String(error);
+
+const isRecord = (value: unknown): value is SessionStateRecord =>
+	typeof (value as SessionStateRecord | null)?.sessionId === "string" &&
+	typeof (value as SessionStateRecord).state === "object";
+
+const isProject = (value: unknown): value is Project =>
+	typeof (value as Project | null)?.id === "string" && typeof (value as Project).name === "string";
+
+export function createAttachController(wire: WireClient, host: string): AttachController {
+	let state = initialState(host);
+	let generation = 0;
+	const listeners = new Set<(state: AttachState) => void>();
+
+	const set = (next: AttachState): void => {
+		if (next === state) return;
+		state = next;
+		for (const listener of listeners) listener(state);
+	};
+
+	const fail = (error: unknown): void => set({ ...state, notice: messageOf(error) });
+
+	async function guarded<T>(work: Promise<T>, apply: (value: T) => AttachState): Promise<void> {
+		const asked = generation;
+		try {
+			const value = await work;
+			if (asked === generation) set(apply(value));
+		} catch (error) {
+			if (asked === generation) fail(error);
+		}
+	}
+
+	const go = (screen: Screen, extra: Partial<AttachState> = {}): void => {
+		generation += 1;
+		set({ ...state, screen, notice: null, ...extra });
+	};
+
+	const loadWorkspaces = (project: Project) =>
+		guarded(wire.request("workspace.list", { projectId: project.id }), (workspaces) => ({
+			...state,
+			workspaces,
+		}));
+
+	const loadChats = (workspace: Workspace) =>
+		guarded(wire.request("session.list", { workspaceId: workspace.id }), (chats) => ({
+			...state,
+			chats,
+		}));
+
+	function hydrate(summary: SessionSummary, messages: AttachState["transcript"]["messages"]) {
+		const screen = state.screen;
+		const next: AttachState = {
+			...state,
+			transcript: { messages, streaming: null },
+			hydrated: true,
+		};
+		if (!summary.state || screen.kind !== "chat") return syncFlow(next);
+		const known = state.states.get(summary.sessionId);
+		return withRecord(next, {
+			...known,
+			sessionId: summary.sessionId,
+			workspaceId: screen.workspace.id,
+			projectId: screen.project.id,
+			state: summary.state,
+		});
+	}
+
+	const loadChat = (workspaceId: string, sessionId: string) =>
+		guarded(wire.request("session.getMessages", { sessionId, workspaceId }), (reply) =>
+			hydrate(reply.summary, reply.messages),
+		);
+
+	async function refresh(): Promise<void> {
+		try {
+			const records = await wire.request("session.stateList", {});
+			set(syncFlow({ ...state, states: new Map(records.map((r) => [r.sessionId, r])) }));
+		} catch (error) {
+			fail(error);
+		}
+		const { screen } = state;
+		if (screen.kind === "workspaces") await loadWorkspaces(screen.project);
+		else if (screen.kind === "chats") await loadChats(screen.workspace);
+		else if (screen.kind === "chat") {
+			set({ ...state, transcript: EMPTY_TRANSCRIPT, hydrated: false });
+			await loadChat(screen.workspace.id, screen.sessionId);
+		}
+	}
+
+	wire.onStatus((status) => {
+		if (status.kind === "open") {
+			set({
+				...state,
+				connection: "open",
+				notice: null,
+				projects: status.welcome.projects.filter((project) => !project.closed),
+			});
+			void refresh();
+		} else if (status.kind === "closed") {
+			set({ ...state, connection: "closed", notice: status.final ? status.reason : null });
+		} else set({ ...state, connection: "connecting" });
+	});
+
+	wire.onPush((channel, data) => {
+		const { screen } = state;
+		if (channel === WS_CHANNELS.sessionState && isRecord(data)) set(withRecord(state, data));
+		else if (channel === WS_CHANNELS.projectUpdated && isProject(data)) {
+			const others = state.projects.filter((project) => project.id !== data.id);
+			set({ ...state, projects: data.closed ? others : [...others, data] });
+		} else if (channel === WS_CHANNELS.piEvent) {
+			const payload = data as SessionEventPayload;
+			if (typeof payload?.sessionId === "string" && payload.event) {
+				set(withEvent(state, payload.sessionId, payload.event));
+			}
+		} else if (
+			(channel === WS_CHANNELS.sessionCreated || channel === WS_CHANNELS.sessionDeleted) &&
+			screen.kind === "chats" &&
+			(data as { workspaceId?: unknown } | null)?.workspaceId === screen.workspace.id
+		) {
+			void loadChats(screen.workspace);
+		} else if (
+			(channel === WS_CHANNELS.workspaceCreated ||
+				channel === WS_CHANNELS.workspaceUpdated ||
+				channel === WS_CHANNELS.workspaceRemoved) &&
+			screen.kind === "workspaces" &&
+			(data as { projectId?: unknown } | null)?.projectId === screen.project.id
+		) {
+			void loadWorkspaces(screen.project);
+		}
+	});
+
+	const setFlow = (flow: QuestionFlow | null): void => set({ ...state, flow });
+
+	async function openChat(sessionId: string): Promise<void> {
+		const { screen } = state;
+		if (screen.kind !== "chats") return;
+		go(
+			{ kind: "chat", project: screen.project, workspace: screen.workspace, sessionId },
+			{ transcript: EMPTY_TRANSCRIPT, hydrated: false, flow: null },
+		);
+		await loadChat(screen.workspace.id, sessionId);
+	}
+
+	async function answer(choice: AnswerChoice): Promise<void> {
+		const sessionId = attachedSessionId(state);
+		if (!state.flow || !sessionId) return;
+		const flow = answerQuestion(state.flow, choice);
+		const result = flowResult(flow);
+		if (!result) {
+			setFlow(flow);
+			return;
+		}
+		setFlow({ ...flow, sent: true });
+		try {
+			await wire.request("session.respondToTool", {
+				sessionId,
+				toolCallId: flow.pending.toolCallId,
+				response: result,
+			});
+		} catch (error) {
+			if (state.flow?.pending.toolCallId === flow.pending.toolCallId) {
+				set({ ...state, flow: startFlow(flow.pending), notice: messageOf(error) });
+			}
+		}
+	}
+
+	return {
+		get state() {
+			return state;
+		},
+		subscribe(listener) {
+			listeners.add(listener);
+			return () => listeners.delete(listener);
+		},
+		async openProject(projectId) {
+			const project = state.projects.find((candidate) => candidate.id === projectId);
+			if (!project) return;
+			go({ kind: "workspaces", project }, { workspaces: [] });
+			await loadWorkspaces(project);
+		},
+		async openWorkspace(workspaceId) {
+			const { screen } = state;
+			const workspace = state.workspaces.find((candidate) => candidate.id === workspaceId);
+			if (screen.kind !== "workspaces" || !workspace) return;
+			go({ kind: "chats", project: screen.project, workspace }, { chats: [] });
+			await loadChats(workspace);
+		},
+		openChat,
+		async newChat() {
+			const { screen } = state;
+			if (screen.kind !== "chats") return;
+			const asked = generation;
+			try {
+				const { sessionId } = await wire.request("session.create", {
+					workspaceId: screen.workspace.id,
+				});
+				if (asked !== generation) return;
+				set({
+					...state,
+					chats: await wire.request("session.list", { workspaceId: screen.workspace.id }),
+				});
+				if (asked === generation) await openChat(sessionId);
+			} catch (error) {
+				if (asked === generation) fail(error);
+			}
+		},
+		back() {
+			const { screen } = state;
+			if (screen.kind === "chat") {
+				go(
+					{ kind: "chats", project: screen.project, workspace: screen.workspace },
+					{ transcript: EMPTY_TRANSCRIPT, hydrated: false, flow: null },
+				);
+				void loadChats(screen.workspace);
+			} else if (screen.kind === "chats") {
+				go({ kind: "workspaces", project: screen.project });
+				void loadWorkspaces(screen.project);
+			} else if (screen.kind === "workspaces") go({ kind: "projects" });
+		},
+		async send(text) {
+			const sessionId = attachedSessionId(state);
+			const message = text.trim();
+			if (!sessionId || !message || !state.hydrated) return;
+			if (state.flow?.typing) {
+				await answer({ kind: "other", text: message });
+				return;
+			}
+			const method = attachedVerb(state) === "steer" ? "session.steer" : "session.prompt";
+			try {
+				await wire.request(method, { sessionId, text: message });
+				set({ ...state, notice: null });
+			} catch (error) {
+				fail(error);
+			}
+		},
+		async chooseOption(index) {
+			const { flow } = state;
+			const question = flow?.pending.questions[flow.index];
+			if (!flow || !question) return;
+			if (question.multiSelect) setFlow(toggleTick(flow, index));
+			else await answer({ kind: "option", index });
+		},
+		finishTicked: () => answer({ kind: "ticked" }),
+		typeOther(typing) {
+			if (state.flow && !state.flow.sent) setFlow(setTyping(state.flow, typing));
+		},
+		close() {
+			wire.close();
+		},
+	};
+}

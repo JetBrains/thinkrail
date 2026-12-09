@@ -31,7 +31,7 @@ dials it over the network. Hosts, people and clients across machines follow [[re
   shippable as static assets independent of the host.
 
 ```
-apps/cli        browser host launcher: boot server + open browser ── depends on ─▶ packages/server
+apps/cli        browser host launcher: boot server + open browser; `attach` terminal client ── depends on ─▶ packages/server, packages/shared, packages/contracts, packages/channel
 apps/web        UI client (mobile-first)                           ── depends on ─▶ packages/contracts, packages/locales, packages/ui, packages/extension-api/web, packages/extension-api/installed (src/extensions only), packages/resource-renderers, thinkrail-extensions/*/web
 apps/desktop    Electrobun local-host launcher                     ── depends on ─▶ packages/server, packages/contracts, packages/shared, packages/locales
 apps/website    public landing + blog + docs + /extensions/ catalog + /vibecoding (Cloudflare Pages) ── depends on ─▶ packages/website-analytics

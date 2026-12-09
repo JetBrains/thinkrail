@@ -4,17 +4,18 @@ type: module-design
 status: active
 title: CLI host launcher
 parent: architecture
-depends-on: [module-server, module-shared]
+depends-on: [module-server, module-shared, module-contracts, module-channel]
 tags: [host]
-references: [module-artifact-tests, remote-access, submodule-server-host, submodule-server-relay]
+references: [module-artifact-tests, remote-access, submodule-server-host, submodule-server-relay, submodule-cli-attach]
 ---
 
 ## Responsibility
 
 The retained browser launcher and standalone rollback artifact: the `thinkrail` bin. It boots the engine
 host in-process and opens the browser UI at its URL, or, as `thinkrail serve`, runs it headless for other
-devices to reach ([[remote-access]]). It is a thin sibling of `apps/desktop`; all engine and process-boot
-logic lives in `packages/server`.
+devices to reach ([[remote-access]]); as `thinkrail attach` it is a terminal client of a host
+([[submodule-cli-attach]]). It is a thin sibling of `apps/desktop`; all engine and process-boot logic
+lives in `packages/server`.
 
 ## Flow
 
@@ -44,14 +45,16 @@ logic lives in `packages/server`.
 ## Interface
 
 `bin` = `./src/index.ts` (bun runs the TS source directly). A leading `update`, `uninstall`, `serve`,
-`claim-link`, `relay`, `relay-token` or `gateway` positional is a **subcommand** (`thinkrail update [--channel stable|nightly]
+`claim-link`, `relay`, `relay-token`, `gateway` or `attach` positional is a **subcommand** (`thinkrail update [--channel stable|nightly]
 [--version X.Y.Z|X.Y.Z-nightly.N|latest]`,
 `thinkrail uninstall [--remove-data|--keep-data] [-y]`, `thinkrail serve …`, `thinkrail claim-link
-[--url <origin>]`, `thinkrail relay …`, `thinkrail relay-token`, `thinkrail gateway …`) intercepted before the
-launch flags — see *Self-update* / *Uninstall* / *Headless host* / *Relay* / *Team gateway* below. The set
-lives in `args.ts` (`parseSubcommand`, `bootsHost`) because the compiled entry needs it too: only a launch,
-`serve` and `gateway` (which serves the web build's admin page) stage the assets, so the others must not
-pay for (or, in `uninstall`'s case, re-create) the staged asset cache. Otherwise the launch args: `--port` (stable default 24242,
+[--url <origin>]`, `thinkrail relay …`, `thinkrail relay-token`, `thinkrail gateway …`, `thinkrail attach [<host> |
+--pair <link> | --url <origin>]`) intercepted before the launch flags — see *Self-update* / *Uninstall* /
+*Headless host* / *Relay* / *Team gateway* below and [[submodule-cli-attach]]. The set lives in `args.ts`
+(`parseSubcommand`, `bootsHost`) because the compiled entry needs it too: only a launch, `serve` and
+`gateway` (which serves the web build's admin page) stage the assets, so the others must not pay for (or,
+in `uninstall`'s case, re-create) the staged asset cache. `attach` parses its own options
+(`src/attach/args.ts`). Otherwise the launch args: `--port` (stable default 24242,
 scans upward to the next free port on collision), `--host` (default `127.0.0.1`: Bun binds `localhost` to `::1` alone on macOS, which
 `127.0.0.1` would not reach), `--no-open`,
 `--no-analytics` (**per-run suppression of additional analytics only** — basic events remain on;
@@ -169,7 +172,7 @@ only.
 
 `src/claimLink.ts` asks the running host for a new claim token: `POST /access/claim-link` with the data
 dir's owner token as a bearer (`storedOwnerToken`) and the access request header (hand-rolled, like the
-smoke's frames, so `contracts` stays out). The host comes from `--url`, else `serve.json` while its pid
+smoke's frames). The host comes from `--url`, else `serve.json` while its pid
 lives; an https record is reached at loopback with TLS verified against `serverName`, so a host behind a
 1:1 NAT need not reach its own public address. The link's origin is the host's first public URL from
 `whoami`, else the origin asked; the link carries the token and the answer's `linkFingerprint` in its
@@ -441,8 +444,8 @@ and `trash`'s **native helper sidecars** (which macOS/Windows must execute from 
 - **Owns:** `src/args.ts` (pure `parseArgs(argv, env) → CliOptions` + `parseSubcommand` + `bootsHost` +
   `USAGE`, and `serve` / `claim-link` / `relay` / `gateway`'s `parseServeArgs`, `publicUrlsOf`, `serveArgv`,
   `parseClaimLinkArgs`, `parseRelayArgs`, `parseGatewayArgs` and usage), `src/serve.ts`, `src/gateway.ts`,
-  `src/service.ts`, `src/claimLink.ts` (with `<dataDir>/serve.json`), `src/relay.ts` (with
-  `<dataDir>/relay.json`), `src/qr.ts`,
+  `src/service.ts`, `src/claimLink.ts` (with `<dataDir>/serve.json` and `runningServe`), `src/relay.ts`
+  (with `<dataDir>/relay.json`), `src/qr.ts`, `src/attach/` ([[submodule-cli-attach]]),
   `src/index.ts` (the run-from-source `bootstrap()`: shell env → server → browser open → signal handlers),
   and the binary build (`scripts/build-binary.ts`,
   `scripts/artifactName.ts` — exposed as `@thinkrail/cli/artifact` and the one place the artifact filename
@@ -460,7 +463,9 @@ and `trash`'s **native helper sidecars** (which macOS/Windows must execute from 
 - **Allowed deps:** `@thinkrail/server` (`bootHost`, `registerBundledRuntime`, build-support, `dataDir` — the
   uninstaller has to name the app state dir, and must name the *same* one the host uses —, `ownerUrl`,
   `claimUrl`, `detectPublicIp`, `storedOwnerToken`, `bootRelay`, `mintPairingToken`, `bootGateway`,
-  `gatewayClaimUrl`), `qrcode` (the terminal QR),
+  `gatewayClaimUrl`), `qrcode` (the terminal QR); for `src/attach/` only, `@thinkrail/contracts` (the wire
+  it speaks), `@thinkrail/channel` and its `./link` (pairing and the link to a paired host) and
+  `@earendil-works/pi-tui` (its terminal UI);
   `@thinkrail/shared/startupMark` (the shared boot
   signature renderer) + `@thinkrail/shared/version` (the shared release identity) +
   `@thinkrail/shared/windowsIdentity` (the Windows file properties and ICO the build stamps), Bun/Node;
@@ -468,8 +473,8 @@ and `trash`'s **native helper sidecars** (which macOS/Windows must execute from 
   value-import the bundled extension packages' entries (resolved via the server package — build-time
   only, deleted after compile).
 - **Forbidden:** product feature/domain logic; reaching into the server's internals (use only its public
-  surface); importing the web, desktop, or `contracts` UI layers; `@earendil-works/pi-coding-agent`
-  directly; importing the artifact test workspace. Its smoke adapter and shared probes belong to
+  surface); importing the web or desktop layers; `@earendil-works/pi-coding-agent` directly; importing
+  the artifact test workspace. Its smoke adapter and shared probes belong to
   [[module-artifact-tests]]. An ordinary product feature must not need a CLI implementation.
 
 ## Get right
