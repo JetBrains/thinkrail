@@ -6,6 +6,7 @@ import {
 	type AccessJoinResult,
 	type AccessJoinStatusResult,
 	type AccessPrincipalSummary,
+	type AccessScopedGrant,
 	type AccessTailnetWait,
 	type AccessViewToken,
 	type AccessWhoami,
@@ -19,7 +20,7 @@ import {
 	normalizeAccessName,
 	sessionTranscript,
 } from "@thinkrail/contracts";
-import { ANONYMOUS, hostRoleOf, LOCAL_OWNER, type Principal } from "../access";
+import { ANONYMOUS, type Grant, hostRoleOf, LOCAL_OWNER, type Principal } from "../access";
 import { Challenges } from "./challenges";
 import { HostChannelKey } from "./channelKey";
 import { type HostIdentity, loadIdentity, verifySignature } from "./identity";
@@ -183,14 +184,33 @@ export function deviceSeen(state: PeopleState, deviceId: string): void {
 	state.store.touch(deviceId);
 }
 
+/** The live grants on one project, workspace or chat, as the wire shows them. */
+export function scopedGrantsOf(grants: readonly Grant[], now: number): AccessScopedGrant[] {
+	const scoped: AccessScopedGrant[] = [];
+	for (const grant of grants) {
+		if (grant.on === "host" || (grant.expiresAt !== undefined && grant.expiresAt <= now)) continue;
+		const { kind, id } = grant.on;
+		if (kind !== "project" && kind !== "workspace" && kind !== "session") continue;
+		scoped.push({
+			role: grant.role,
+			scope: { kind, id },
+			...(grant.expiresAt !== undefined ? { expiresAt: grant.expiresAt } : {}),
+		});
+	}
+	return scoped;
+}
+
 export function summaryOf(state: PeopleState, principal: Principal): AccessPrincipalSummary {
 	if (principal.kind === "anonymous") return { kind: "anonymous", role: null };
 	const personId = principal.personId ?? state.store.ownerPersonId();
 	const person = personId === undefined ? undefined : state.store.person(personId);
+	const now = state.now();
+	const grants = scopedGrantsOf(principal.grants, now);
 	return {
 		kind: principal.kind,
 		...(person ? { personId: person.id, name: person.name } : {}),
-		role: hostRoleOf(principal, state.now()),
+		role: hostRoleOf(principal, now),
+		...(grants.length > 0 ? { grants } : {}),
 	};
 }
 
@@ -344,18 +364,50 @@ function joinCodeOf(state: PeopleState, proof: DeviceProof, inviteId: string): s
 	return joinCode(createHash("sha256").update(input).digest());
 }
 
-function admit(
-	state: PeopleState,
-	join: Pick<
-		DeviceJoinRecord,
-		"forPersonId" | "personName" | "role" | "deviceName" | "devicePublicKey"
-	>,
-): DeviceOf {
+type AdmittedJoin = Pick<
+	DeviceJoinRecord,
+	| "forPersonId"
+	| "personName"
+	| "role"
+	| "deviceName"
+	| "devicePublicKey"
+	| "scope"
+	| "grantExpiresAt"
+	| "existingDeviceId"
+>;
+
+function shareGrant(join: AdmittedJoin): Grant | undefined {
+	if (!join.scope) return undefined;
+	return {
+		role: join.role,
+		on: join.scope,
+		...(join.grantExpiresAt !== undefined ? { expiresAt: join.grantExpiresAt } : {}),
+	};
+}
+
+function admit(state: PeopleState, join: AdmittedJoin): DeviceOf {
+	const grant = shareGrant(join);
+	if (join.existingDeviceId !== undefined) {
+		const found = state.store.findDevice(join.existingDeviceId);
+		if (!found || !grant || found.device.publicKey !== join.devicePublicKey) {
+			throw new AccessFlowError("unknown-token");
+		}
+		state.store.addGrant(found.person.id, grant);
+		return state.store.findDevice(found.device.id) ?? found;
+	}
 	refuseRegistered(state, join.devicePublicKey);
 	const existing =
 		join.forPersonId === undefined ? undefined : state.store.person(join.forPersonId);
 	if (join.forPersonId !== undefined && !existing) throw new AccessFlowError("unknown-token");
-	const person = existing ?? state.store.addPerson({ name: join.personName, role: join.role });
+	if (existing && grant) state.store.addGrant(existing.id, grant);
+	const person =
+		existing ??
+		state.store.addPerson({
+			name: join.personName,
+			role: join.role,
+			...(grant && grant.on !== "host" ? { on: grant.on } : {}),
+			...(grant?.expiresAt !== undefined ? { expiresAt: grant.expiresAt } : {}),
+		});
 	const device = state.store.addDevice(person.id, {
 		name: join.deviceName,
 		publicKey: join.devicePublicKey,
@@ -368,7 +420,10 @@ export interface Joined {
 	readonly signedIn?: SignedIn;
 }
 
-/** `POST /access/join`: a device opened an invite; it waits for approval unless the invite needs none. */
+/**
+ * `POST /access/join`: a device opened an invite; it waits for approval unless the invite needs none. A device
+ * already on this host may open a share invite: the share's grant then goes to its person.
+ */
 export function join(state: PeopleState, input: unknown): Joined {
 	const { body, proof } = proofOf(input);
 	const inviteId = keyField(body, "inviteId");
@@ -379,20 +434,27 @@ export function join(state: PeopleState, input: unknown): Joined {
 	if (!verifyTokenMac(invite.token, proof.devicePublicKey, proof.challenge, mac)) {
 		throw new AccessFlowError("invalid-proof");
 	}
-	refuseRegistered(state, proof.devicePublicKey);
+	const registered = invite.scope ? state.store.findDeviceByKey(proof.devicePublicKey) : undefined;
+	if (!registered) refuseRegistered(state, proof.devicePublicKey);
 	const person =
-		invite.forPersonId === undefined ? undefined : state.store.person(invite.forPersonId);
-	if (invite.forPersonId !== undefined && !person) throw new AccessFlowError("unknown-token");
+		registered?.person ??
+		(invite.forPersonId === undefined ? undefined : state.store.person(invite.forPersonId));
+	if (!registered && invite.forPersonId !== undefined && !person) {
+		throw new AccessFlowError("unknown-token");
+	}
 	const personName =
 		person?.name ?? normalizeAccessName(body.personName) ?? normalizeAccessName(invite.name);
 	if (!personName) throw new AccessFlowError("invalid-request");
 	state.invites.delete(inviteId);
 	const request = {
 		personName,
-		deviceName,
+		deviceName: registered?.device.name ?? deviceName,
 		devicePublicKey: proof.devicePublicKey,
-		...(invite.forPersonId ? { forPersonId: invite.forPersonId } : {}),
+		...(!registered && invite.forPersonId ? { forPersonId: invite.forPersonId } : {}),
+		...(registered ? { existingDeviceId: registered.device.id } : {}),
 		role: invite.role,
+		...(invite.scope ? { scope: invite.scope } : {}),
+		...(invite.grantExpiresAt !== undefined ? { grantExpiresAt: invite.grantExpiresAt } : {}),
 	};
 	if (!invite.requireApproval) {
 		const admitted = signedIn(state, admit(state, request));
