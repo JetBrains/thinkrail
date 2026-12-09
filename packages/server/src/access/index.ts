@@ -2,7 +2,10 @@ export {
 	AccessDeniedError,
 	authorize,
 	authorizeAccess,
+	canReach,
+	canSee,
 	hasHostAccess,
+	holdsGrant,
 	hostRoleOf,
 	type ResourceLocator,
 } from "./authorize";
