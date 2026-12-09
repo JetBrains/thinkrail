@@ -39,6 +39,7 @@ export interface OsUserSpawnerOptions {
 
 export const OS_USER_PATTERN = /^tr-[a-z0-9_-]{1,29}$/;
 const RUNTIME_ROOT = "/run/thinkrail";
+const GATEWAY_SECRET_NAME = "gateway-secret";
 export const SOCKET_TIMEOUT_MS = 15_000;
 
 const SOCKET_POLL_MS = 100;
@@ -80,6 +81,11 @@ export function runtimeDirFor(osUser: string): string {
 	return `${RUNTIME_ROOT}/${osUser}`;
 }
 
+/** Where the person's host reads its gateway link: their own 0600 copy in their runtime directory. */
+function gatewaySecretPathFor(osUser: string): string {
+	return `${runtimeDirFor(osUser)}/${GATEWAY_SECRET_NAME}`;
+}
+
 function unitFor(osUser: string): string {
 	return `thinkrail-host-${osUser}`;
 }
@@ -101,6 +107,9 @@ function validateSpec(spec: PersonHostSpec): void {
 	}
 	if (!isCanonicalAbsolute(spec.dataDir)) {
 		refuse("SPAWNER_INVALID_SPEC", "the data directory must be an absolute, normalized path");
+	}
+	if (!isCanonicalAbsolute(spec.gatewaySecretFile)) {
+		refuse("SPAWNER_INVALID_SPEC", "the gateway secret file must be an absolute, normalized path");
 	}
 	for (const [name, value] of Object.entries(spec.env)) {
 		if (!ENV_NAME.test(name) || name === DATA_DIR_ENV || /[\0\n]/.test(value)) {
@@ -208,8 +217,12 @@ export function createOsUserSpawner(options: OsUserSpawnerOptions): HostSpawner 
 			"--",
 			thinkrailBinary,
 			"serve",
+			"--port",
+			"0",
 			"--socket",
 			spec.socketPath,
+			"--gateway-secret-file",
+			gatewaySecretPathFor(spec.osUser),
 		]);
 	}
 
@@ -221,6 +234,17 @@ export function createOsUserSpawner(options: OsUserSpawnerOptions): HostSpawner 
 		if (uid === 0) refuse("SPAWNER_INVALID_SPEC", "the person's OS user resolves to uid 0");
 		await must(["install", "-d", "-m", "0755", RUNTIME_ROOT]);
 		await must(["install", "-d", "-m", "0700", "-o", user, "-g", user, runtimeDirFor(user)]);
+		await must([
+			"install",
+			"-m",
+			"0600",
+			"-o",
+			user,
+			"-g",
+			user,
+			spec.gatewaySecretFile,
+			gatewaySecretPathFor(user),
+		]);
 		if ((await unitState(user)) === "stopped") await start(spec);
 		if (!(await socketReady(spec.socketPath, uid))) {
 			await run(["systemctl", "stop", unitFor(user)]);

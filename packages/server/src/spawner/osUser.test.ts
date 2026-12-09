@@ -22,6 +22,7 @@ const PERSON = "person-olya";
 const USER = osUserForPerson(PERSON);
 const UNIT = `thinkrail-host-${USER}`;
 const SOCKET = `${runtimeDirFor(USER)}/host.sock`;
+const LINK = `/var/lib/thinkrail-gateway/links/${USER}.json`;
 
 const ok = (stdout = ""): CommandResult => ({ exitCode: 0, stdout, stderr: "" });
 
@@ -53,7 +54,7 @@ function world(options: WorldOptions = {}) {
 			if (options.systemdRun === false) return { exitCode: null, stdout: "", stderr: "" };
 			if (args[0] === "--version") return ok("systemd 255 (255.4-1)\n");
 			units.set(flag(argv, "unit"), "active");
-			const socket = argv.at(-1) ?? "";
+			const socket = argv[argv.indexOf("--socket") + 1] ?? "";
 			const opened = opens(users.get(flag(argv, "uid")) ?? -1);
 			if (opened) files.set(socket, opened);
 			return ok();
@@ -109,6 +110,7 @@ const spec = (overrides: Partial<PersonHostSpec> = {}): PersonHostSpec => ({
 	osUser: USER,
 	socketPath: SOCKET,
 	dataDir: `/home/${USER}/.thinkrail`,
+	gatewaySecretFile: LINK,
 	env: {},
 	...overrides,
 });
@@ -134,8 +136,24 @@ const startArgv = (env: string[] = []) => [
 	"--",
 	BINARY,
 	"serve",
+	"--port",
+	"0",
 	"--socket",
 	SOCKET,
+	"--gateway-secret-file",
+	`/run/thinkrail/${USER}/gateway-secret`,
+];
+
+const installLink = [
+	"install",
+	"-m",
+	"0600",
+	"-o",
+	USER,
+	"-g",
+	USER,
+	LINK,
+	`/run/thinkrail/${USER}/gateway-secret`,
 ];
 
 describe("osUserForPerson", () => {
@@ -164,6 +182,7 @@ describe("createOsUserSpawner", () => {
 			["getent", "passwd", USER],
 			["install", "-d", "-m", "0755", "/run/thinkrail"],
 			["install", "-d", "-m", "0700", "-o", USER, "-g", USER, `/run/thinkrail/${USER}`],
+			installLink,
 			["systemctl", "show", UNIT, "--property=ActiveState"],
 			startArgv(),
 		]);
@@ -180,6 +199,7 @@ describe("createOsUserSpawner", () => {
 			["getent", "passwd", USER],
 			["install", "-d", "-m", "0755", "/run/thinkrail"],
 			["install", "-d", "-m", "0700", "-o", USER, "-g", USER, `/run/thinkrail/${USER}`],
+			installLink,
 			["systemctl", "show", UNIT, "--property=ActiveState"],
 		]);
 	});
@@ -232,6 +252,7 @@ describe("createOsUserSpawner", () => {
 			{ socketPath: "host.sock" },
 			{ dataDir: "relative/data" },
 			{ dataDir: `/home/${USER}/../other` },
+			{ gatewaySecretFile: "links/olya.json" },
 			{ env: { "A=B": "x" } },
 			{ env: { THINKRAIL_DATA_DIR: "/elsewhere" } },
 			{ env: { OK: "line\nbreak" } },

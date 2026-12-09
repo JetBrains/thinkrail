@@ -9,6 +9,7 @@ import { resolveShellEnv } from "@thinkrail/shared/shellEnv";
 import { reportError } from "../analytics";
 import { applyHostEnvironment } from "../environment";
 import { initLogging, logger } from "../log";
+import { readGatewayLink } from "../people";
 import { type PortRange, type RunningRelay, relayDir, startRelay } from "../relay";
 import {
 	type CertificateIdentifier,
@@ -49,6 +50,8 @@ export interface BootHostOptions {
 	/** Keep a link to this relay (`serve --relay-url`). */
 	relayLink?: CreateServerOptions["relayLink"];
 	push?: CreateServerOptions["push"];
+	/** A gateway-spawned host (`serve --gateway-secret-file`): the file naming its person and gateway key. */
+	gatewaySecretFile?: string;
 }
 
 const log = logger("host");
@@ -119,6 +122,7 @@ export async function bootHost(options: BootHostOptions): Promise<BootedHost> {
 	applyHostEnvironment();
 	await initializeHostRuntime();
 
+	const gateway = options.gatewaySecretFile ? readGatewayLink(options.gatewaySecretFile) : null;
 	const requested = options.port;
 	const port =
 		options.portMode === "free" ? await findFreePort(requested, options.host) : requested;
@@ -137,6 +141,7 @@ export async function bootHost(options: BootHostOptions): Promise<BootedHost> {
 		...(options.relay ? { relay: options.relay } : {}),
 		...(options.relayLink ? { relayLink: options.relayLink } : {}),
 		...(options.push ? { push: options.push } : {}),
+		...(gateway ? { gateway } : {}),
 	});
 	const server = attachProcessSignals(running);
 	log.info(`listening on port ${server.port}`);

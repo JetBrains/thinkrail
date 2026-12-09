@@ -23,6 +23,7 @@ import {
 import { ANONYMOUS, type Grant, hostRoleOf, LOCAL_OWNER, type Principal } from "../access";
 import { Challenges } from "./challenges";
 import { HostChannelKey } from "./channelKey";
+import { type GatewayLink, gatewayKey, gatewayKeyPrincipal, isGatewayKey } from "./gateway";
 import { type HostIdentity, loadIdentity, verifySignature } from "./identity";
 import { type DeviceJoinRecord, Joins } from "./joins";
 import { OwnerToken } from "./ownerToken";
@@ -169,8 +170,20 @@ export function viewPrincipal(
 	if (!holder) return ANONYMOUS;
 	if ("owner" in holder) return ownerPrincipal(state);
 	if (isTailnetKey(holder.deviceId)) return tailnetKeyPrincipal(state, holder.deviceId);
+	if (isGatewayKey(holder.deviceId)) return gatewayKeyPrincipal(state, holder.deviceId);
 	const found = state.store.findDevice(holder.deviceId);
 	return found ? personPrincipal(state, found.person, found.device.id) : ANONYMOUS;
+}
+
+/** A request the host's gateway signed for `personId`: the person the host runs for is its owner. */
+export function attributeGateway(
+	state: PeopleState,
+	link: GatewayLink,
+	personId: string,
+): Principal {
+	return personId === link.personId
+		? ownerPrincipal(state)
+		: gatewayKeyPrincipal(state, gatewayKey(personId));
 }
 
 /** The principal a channel's device acts as, or null when the key belongs to no device on this host. */
