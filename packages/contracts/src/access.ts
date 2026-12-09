@@ -264,6 +264,8 @@ export interface AccessWhoami {
 	principal: AccessPrincipalSummary;
 	/** For an anonymous request from a tailnet login that waits for an owner or was refused. */
 	tailnet?: AccessTailnetWait;
+	/** The request is signed by this host's team gateway for a person who holds nothing here yet: they join through `POST /access/gateway-join`, without a device key. */
+	gatewayGuest?: true;
 }
 
 /** `POST /access/claim-link`, host admin only: a fresh claim token while the host has no owner person. */
@@ -314,6 +316,14 @@ export interface AccessJoinRequest {
 	deviceName: string;
 	personName?: string;
 	signature: string;
+	mac: string;
+}
+
+/** `POST /access/gateway-join`, gateway-signed: the invite token MACs `gatewayJoinTranscript`, and the grant goes to the gateway person's identity. */
+export interface AccessGatewayJoinRequest {
+	inviteId: string;
+	challenge: string;
+	personName?: string;
 	mac: string;
 }
 
@@ -412,6 +422,15 @@ export function joinTranscript(
 	inviteId: string,
 ): Uint8Array<ArrayBuffer> {
 	return transcript("join", key(hostPublicKey), key(challenge), key(inviteId));
+}
+
+/** What a gateway person's join is bound to: the HMAC input keyed by the invite token, and, hashed, the join code. */
+export function gatewayJoinTranscript(
+	hostPublicKey: string,
+	challenge: string,
+	inviteId: string,
+): Uint8Array<ArrayBuffer> {
+	return transcript("gateway-join", key(hostPublicKey), key(challenge), key(inviteId));
 }
 
 /** The HMAC-SHA256 input, keyed by the link's token, proving the device read the token without sending it. */

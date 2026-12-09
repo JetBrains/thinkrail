@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { GatewayState } from "@thinkrail/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
-import { GatewayRequestError } from "./api";
+import { GatewayRequestError, hostDestination } from "./api";
 import { GatewayAdminView, parseModels } from "./GatewayAdmin";
 import { gatewayErrorKey } from "./GatewayApp";
 
@@ -115,4 +115,16 @@ test("model ids are split on commas and spaces; refused actions get their own wo
 	expect(gatewayErrorKey(new GatewayRequestError("host-failed"))).toBe("gateway.error.hostFailed");
 	expect(gatewayErrorKey(new GatewayRequestError("unreachable"))).toBe("gateway.error.unreachable");
 	expect(gatewayErrorKey(new Error("x"))).toBe("gateway.error.failed");
+});
+
+test("a host origin's redirect names the port and path to open again; the link's fragment rides along", () => {
+	expect(hostDestination({ search: "?port=8444&next=%2Fjoin", hash: "#k=token&fp=print" })).toEqual(
+		{ port: 8444, next: "/join", fragment: "#k=token&fp=print" },
+	);
+	expect(hostDestination({ search: "?port=8444&next=%2F%2Fevil.example", hash: "" })).toEqual({
+		port: 8444,
+		fragment: "",
+	});
+	expect(hostDestination({ search: "?port=x", hash: "" })).toBeNull();
+	expect(hostDestination({ search: "", hash: "#k=token" })).toBeNull();
 });

@@ -122,9 +122,12 @@ per-person token the admin can revoke, the real key never enters a host, usage i
 from the provider's responses, and personal subscriptions and keys keep working beside them. The admin
 page (`/gateway/`, a second web entry) shows people, approvals, invites, each person's host
 (start / stop / restart), shared providers with write-only keys, and usage; each person's host is served
-on a port (origin) of its own. Reaching another person's host through the gateway is not wired yet: the
-gateway refuses everyone but a port's owner, so Share on a gateway person's host reaches only people who
-reach it otherwise ([[submodule-server-gateway]] § Open). The other routes are decided but not built.
+on a port (origin) of its own. **Share across the gateway** ([[submodule-server-gateway]] § Guests): a link
+another gateway person opens on A's port is carried through the gateway page (the token stays in the
+fragment), which hands them to A's port only while A's host, asked over its socket, holds a live grant or
+invite for `gateway:<their id>`; there the gateway signs their own id, never A's, they join without a
+device key by the code A approves, see only what the grant reaches, and A's revocation cuts them off.
+The other routes are decided but not built.
 Everything else below moves into the owning module specs as it lands.
 
 ## Decisions

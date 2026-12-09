@@ -250,6 +250,13 @@ single-owner host. `gatewayAccess.ts`:
 - **Models.** `PUT /gateway/models`, signed as the owner, on the socket only, writes the pushed shared
   providers through `agent`'s `setGatewayModels` (204; 403 for another person, 400 for a malformed body,
   bounded at 256 KiB). The gateway never routes a browser to it: it keeps `/gateway/*` for itself.
+- **Guests.** A request signed for another gateway person carries `gatewayGuest` (their gateway id) beside
+  its principal: whoami then says `gatewayGuest: true` while that principal is anonymous, and
+  `/access/gateway-join` redeems an invite for them ([[submodule-server-people]] § Gateway-spawned hosts).
+  `GET /gateway/guest?person=<id>[&invite=<id>]`, signed as the owner, on the socket only, answers
+  `GatewayGuest { granted, invited }` (`gatewayGuestOf`; 403 for anyone else): what the gateway asks before
+  every guest request and handoff ([[submodule-server-gateway]] § Guests). The host closes a guest's
+  connections on revocation as for any person, by their person id.
 
 ## Channel
 

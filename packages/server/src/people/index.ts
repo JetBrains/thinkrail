@@ -6,6 +6,8 @@ export {
 	createPeopleState,
 	devicePrincipal,
 	deviceSeen,
+	gatewayGuestOf,
+	gatewayJoin,
 	isCurrentPrincipal,
 	issueChallenge,
 	join,
@@ -23,6 +25,7 @@ export {
 	signOut,
 	summaryOf,
 	viewPrincipal,
+	type WhoamiExtras,
 	whoami,
 } from "./flows";
 export {

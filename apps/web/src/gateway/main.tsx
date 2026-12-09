@@ -12,6 +12,7 @@ import { AccessScreen, bootAccess, setAccessEndpoint } from "@/access";
 import { initializeFonts } from "@/fonts";
 import { useLocaleSync } from "@/i18n";
 import { applyThemePreference, initializeThemes, readThemeHint } from "@/themes";
+import { hostDestination } from "./api";
 import { GatewayApp, GatewayOpenHost } from "./GatewayApp";
 
 initializeThemes();
@@ -34,6 +35,7 @@ function render(element: ReactNode): void {
 	if (root) createRoot(root).render(<StrictMode>{element}</StrictMode>);
 }
 
+const destination = hostDestination(location);
 const boot = await bootAccess();
 if (boot.kind !== "app") {
 	render(
@@ -41,10 +43,10 @@ if (boot.kind !== "app") {
 			<AccessScreen boot={boot} />
 		</Page>,
 	);
-} else if (boot.who && boot.who.principal.role !== "owner") {
+} else if (destination || (boot.who && boot.who.principal.role !== "owner")) {
 	render(
 		<Page>
-			<GatewayOpenHost />
+			<GatewayOpenHost destination={destination} />
 		</Page>,
 	);
 } else {

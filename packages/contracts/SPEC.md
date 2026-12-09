@@ -328,7 +328,9 @@ or a path that is not in that method's params fails to compile.
   the host at, first preferred, empty when only the page's own origin is known; and the channel key a
   pairing device pins: `channelPublicKey` and its `channelBinding`, § Channel), `AccessChallenge`,
   `AccessSessionRequest`, `AccessClaimRequest`, `AccessJoinRequest` → `AccessJoinResult`,
-  `AccessJoinStatusRequest` → `AccessJoinStatusResult`, `AccessSignedIn`, `AccessClaimLink { token,
+  `AccessJoinStatusRequest` → `AccessJoinStatusResult`, `AccessGatewayJoinRequest` (`POST gateway-join`,
+  a team gateway's person joining without a device key, its MAC over `gatewayJoinTranscript`, which
+  `AccessWhoami.gatewayGuest` offers), `AccessSignedIn`, `AccessClaimLink { token,
   expiresAt, linkFingerprint }` (`POST claim-link`, host admin only) and `AccessOwnerLink { kind: "claim" |
   "join", token, expiresAt, linkFingerprint }` (`POST owner-link`, host admin only: a link that pairs one
   more device as the owner person); every `POST` carries `ACCESS_REQUEST_HEADER`; a refusal is
@@ -459,10 +461,14 @@ version, since the page and the gateway ship in one binary:
 - **Routes:** `GATEWAY_ROUTE` (`/gateway/`, the gateway's own namespace, never routed to a host) with
   `GATEWAY_ACCESS_ROUTE` (its `/access/*` flows), `GATEWAY_API_ROUTE` (the admin API),
   `GATEWAY_CLAIM_PATH` / `GATEWAY_JOIN_PATH`; `GATEWAY_HANDOFF_ROUTE` (`/gateway/handoff`, on the gateway
-  origin: `GatewayHandoff { origin, token, expiresAt }` for the person's own host origin) and
-  `GATEWAY_HOST_SIGN_IN_PATH` (`/gateway/sign-in`, on that host origin: a form post whose
-  `GATEWAY_HANDOFF_TOKEN_FIELD` is the token); `GATEWAY_LLM_ROUTE` (`/llm/<provider>/…`, the model proxy);
-  `GATEWAY_MODELS_ROUTE` (`/gateway/models`, on a person's host's socket) and `GATEWAY_PRINCIPAL_HEADER`.
+  origin: `GatewayHandoffRequest { port?, inviteId? }` → `GatewayHandoff { origin, token, expiresAt }` for the
+  person's own host origin, or a guest's way to another's) and `GATEWAY_HOST_SIGN_IN_PATH`
+  (`/gateway/sign-in`, on that host origin: a form post whose `GATEWAY_HANDOFF_TOKEN_FIELD` is the token and
+  `GATEWAY_HANDOFF_NEXT_FIELD` the path to open, checked by `isGatewayNextPath`); `GATEWAY_HOST_PORT_PARAM` /
+  `GATEWAY_NEXT_PARAM`, the query a host origin's redirect to `/gateway/` names its port and path in;
+  `GATEWAY_LLM_ROUTE` (`/llm/<provider>/…`, the model proxy); `GATEWAY_MODELS_ROUTE` (`/gateway/models`) and
+  `GATEWAY_GUEST_ROUTE` (`/gateway/guest` → `GatewayGuest { granted, invited }`), both on a person's host's
+  socket, and `GATEWAY_PRINCIPAL_HEADER`.
 - **Admin API:** `GatewayState { access: AccessState, hosts: GatewayHost[], revoked, providers:
   GatewayProvider[], usage: GatewayUsage[] }` from `GET state`; `GatewayApiParams` names each `POST` route's
   body (`invite`, `cancel-invite`, `approve`, `deny`, `remove-person`, `host`, `provider`,

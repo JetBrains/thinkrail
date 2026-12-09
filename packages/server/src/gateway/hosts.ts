@@ -1,7 +1,9 @@
 import {
+	GATEWAY_GUEST_ROUTE,
 	GATEWAY_LLM_ROUTE,
 	GATEWAY_MODELS_ROUTE,
 	GATEWAY_PRINCIPAL_HEADER,
+	type GatewayGuest,
 	type GatewayHost,
 	type GatewayHostAction,
 	type GatewayHostError,
@@ -169,6 +171,34 @@ export class PersonHosts {
 			if (!answer.ok) log.warn(`a person's host refused the shared models (${answer.status})`);
 		} catch (error) {
 			log.warn("a person's host could not be given the shared models", error);
+		}
+	}
+
+	/** Asks the owner's host, as its owner, whether `visitor` holds a live grant there or opened a live invite; never cached, so a revocation counts at once. */
+	async guestOf(owner: string, visitor: string, inviteId?: string): Promise<GatewayGuest> {
+		const refused: GatewayGuest = { granted: false, invited: false };
+		let reached: ReachedHost;
+		try {
+			reached = await this.reach(owner);
+		} catch {
+			return refused;
+		}
+		const query = new URLSearchParams({ person: visitor });
+		if (inviteId) query.set("invite", inviteId);
+		const head = { method: "GET", path: `${GATEWAY_GUEST_ROUTE}?${query}` };
+		try {
+			const answer = await fetch(`http://localhost${head.path}`, {
+				unix: reached.socketPath,
+				headers: {
+					[GATEWAY_PRINCIPAL_HEADER]: signGatewayPrincipal(reached.link.secret, head, owner),
+				},
+			});
+			if (!answer.ok) return refused;
+			const body = (await answer.json()) as Partial<GatewayGuest>;
+			return { granted: body.granted === true, invited: body.invited === true };
+		} catch (error) {
+			log.warn("a person's host could not be asked about a guest", error);
+			return refused;
 		}
 	}
 

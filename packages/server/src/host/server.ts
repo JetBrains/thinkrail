@@ -27,6 +27,7 @@ import {
 	EXTENSION_ASSETS_ROUTE,
 	FEEDBACK_SURVEY_PROTOCOL_VERSION,
 	FONTS_PROTOCOL_VERSION,
+	GATEWAY_GUEST_ROUTE,
 	GATEWAY_MODELS_ROUTE,
 	GITHUB_STAR_PROTOCOL_VERSION,
 	IMAGES_ROUTE,
@@ -916,6 +917,9 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		if (gatewayAccess && signed !== undefined && url.pathname === GATEWAY_MODELS_ROUTE) {
 			return gatewayAccess.serveModels(req, signed);
 		}
+		if (gatewayAccess && signed !== undefined && url.pathname === GATEWAY_GUEST_ROUTE) {
+			return gatewayAccess.serveGuest(req, url, signed);
+		}
 		if (url.pathname === CHANNEL_ROUTE) {
 			if (!channelHandshakes.hit(address)) return tooManyHandshakes();
 			return incoming.upgrade({ route: "channel" })
@@ -924,7 +928,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		}
 		const resolveAccess = async (): Promise<RequestAccess> =>
 			gatewayAccess && signed !== undefined
-				? { principal: gatewayAccess.principal(signed) }
+				? gatewayAccess.access(signed)
 				: requestAccess(req, url, cookies, peer, tailnetAttribution);
 		const redirect = ownerRedirect(req, url, cookies);
 		if (redirect) return redirect;

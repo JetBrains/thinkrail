@@ -84,29 +84,30 @@ guest's own host. A browser shares cookies across a name's ports, so origins alo
 port reads only its own cookie, sessions are bound to their port, and `Origin` is checked.
 
 - **Handoff.** Signing in happens on the gateway origin only. `POST /gateway/handoff` (the access request
-  header; the request guard checks `Origin` on every write there) by a signed-in person allocates their
-  port, binds its listener if needed (every handed-out port is bound at start, a retired one too, where
-  it only sends people to sign in) and answers `GatewayHandoff { origin, token, expiresAt }`: a token of
-  32 random bytes for that person's gateway session and that port, single-use and valid 60 s
-  (`HostSessions`, in memory). The gateway page form-posts it to `<host origin>/gateway/sign-in`
-  (`token=…`, at most 4 KiB), which refuses any `Origin` but the gateway's (its public origin for that name,
-  or the same name at the gateway's port) and uses the token up whatever happens. A good one sets
-  `tr_gateway_host_<port>` (`HttpOnly; SameSite=Strict; Path=/`, `Secure` on https, no `Max-Age`) and answers
-  303 to `/`; anything else is 403. Cookies never cross origins: no response on one port sets another's.
+  header; the request guard checks `Origin` on every write there) by a signed-in person, with a
+  `GatewayHandoffRequest` body (at most 4 KiB), picks the port: their own when it names none (allocated on
+  first need), or another person's for a guest (§ Guests). It binds that port's listener if needed (every
+  handed-out port is bound at start, a retired one too, where it only sends people to sign in) and answers
+  `GatewayHandoff { origin, token, expiresAt }`: a token of 32 random bytes for that person's gateway
+  session and that port, single-use and valid 60 s (`HostSessions`, in memory). The gateway page form-posts
+  it to `<host origin>/gateway/sign-in` (`token=…` and `next=<path>`, at most 4 KiB), which refuses any
+  `Origin` but the gateway's (its public origin for that name, or the same name at the gateway's port) and
+  uses the token up whatever happens. A good one sets `tr_gateway_host_<port>` (`HttpOnly; SameSite=Strict;
+  Path=/`, `Secure` on https, no `Max-Age`) and answers 303 to `next` when it is a same-origin path
+  (`isGatewayNextPath`: `/…`, never `//` or a backslash), else `/`; anything else is 403. The form's action
+  carries the page's fragment, which the browser keeps across the 303, so a Share link's `#k=…` reaches the
+  host page without any server seeing it. Cookies never cross origins: no response on one port sets another's.
 - **Host sessions are aliases.** The cookie's value is a fresh random alias of the gateway session the
   token was minted for, bound to its port. Every request on the port resolves the gateway session behind
   it, so signing out on the gateway, a removed person, a revoked device and a gateway restart end it too.
   Redeeming again for the same session and port replaces the previous alias (one browser, one cookie jar).
-- **A person's port** routes only to that person's host, and only for that person's own session: it reads
-  only its own cookie, an alias of another port is nobody, and a visitor who is not the port's owner is 403
-  (`reaches`). That one predicate is Share's seam, not wired yet (§ Open): a guest the owner granted would
-  reach the owner's port with a token minted for it, and the gateway would sign the guest's id, whom the
-  owner's host already sees as the `gateway:<id>` identity ([[submodule-server-people]] § Gateway-spawned
-  hosts). Without a session a
-  navigation goes to the gateway origin's `/gateway/` (which hands the person off again), `GET
-  /access/whoami` answers the gateway's anonymous whoami — so a host page whose session ended reloads into
-  that — and anything else is 401. `/gateway/*` there is the gateway's (`sign-in`; the rest 404), never a
-  host's, so `/gateway/models` stays socket-only.
+- **A person's port** routes only to that person's host, for that person's own session or a guest's
+  (§ Guests): it reads only its own cookie, and an alias of another port is nobody. Without a session a
+  navigation goes to the gateway origin's `/gateway/?port=<port>&next=<path>` (which hands the person off
+  to that port again; a port nobody holds sends to `/gateway/` alone), `GET /access/whoami` answers the
+  gateway's anonymous whoami — so a host page whose session ended reloads into that — and anything else is
+  401. `/gateway/*` there is the gateway's (`sign-in`; the rest 404), never a host's, so the socket-only
+  routes (`/gateway/models`, `/gateway/guest`) stay socket-only.
 - **Forwarding.** HTTP is forwarded with `fetch({ unix })` to the host's socket (`PersonHosts.reach`:
   `spawner.ensure` once, however many requests ask, then the known socket), bodies streamed both ways and
   `decompress: false`; a WebSocket upgrade is accepted and relayed message by message to a Bun client over
@@ -129,6 +130,35 @@ port reads only its own cookie, sessions are bound to their port, and `Origin` i
   `THINKRAIL_ALLOWED_HOSTS`, since the gateway forwards the browser's `Host` and `Origin` and the host checks
   them again. The model proxy is on neither origin (below). Behind a reverse proxy, the proxy must serve
   each host port as itself, and the gateway needs `--domain` to know its public origin.
+
+## Guests
+
+**Decision: another gateway person reaches a person's host only through that host's own grants.** Share
+on a gateway person's host ([[submodule-server-host]] § Share) mints its link on that host's port; the
+gateway never decides who may see what there, it only asks. *Why:* the grants, their scope and their
+revocation live on the owner's host, which already filters every catalog and push by them; a second copy
+on the gateway would drift.
+
+- **Arriving.** A guest (B) opens A's link at A's port without a session there; the redirect carries the
+  port and path through `/gateway/` (and the browser the link's fragment). Signed in on the gateway, the
+  page asks `POST /gateway/handoff { port, inviteId }`, `inviteId` being the link token's SHA-256 (never the
+  token). The gateway asks A's host over its socket, as A, `GET /gateway/guest?person=<B>&invite=<id>`
+  (`PersonHosts.guestOf`, starting A's host if it is stopped): a live grant for `gateway:<B>` or a live
+  invite there hands B off (`forbidden` otherwise, `not-found` for a port nobody holds), and the alias
+  remembers the invite.
+- **Routing.** On A's port the visitor is B and the gateway signs B's id, never A's, for every request and
+  relayed socket; A's host sees B as the person holding `gateway:<B>`, or nobody
+  ([[submodule-server-people]] § Gateway-spawned hosts). `/access/*` (no upgrade) always passes — the
+  join, its status polls, whoami — since A's host answers it as it would an anonymous browser. Anything
+  else asks A's host first, on every request and never cached: a live grant passes; a live invite lets
+  reads (`GET` / `HEAD`, no upgrade) through, which the Join page needs; otherwise a navigation goes back
+  to `/gateway/?port=…` (where the handoff now says "not shared") and the rest is 403.
+- **Joining.** The Join page, told by whoami that the request is gateway-signed with no grant, joins without
+  a device key (`/access/gateway-join`, [[submodule-web-access]]), so the grant binds to `gateway:<B>`; once
+  A approves B's code the next request finds the grant.
+- **Revocation** on A's host cuts B off at once: A's host closes B's connections, so the relayed sockets
+  close, and the next request finds no grant. Removing B from the gateway ends B's sessions and closes
+  B's relayed sockets everywhere, A's port included (`SocketRelay` keys them by visitor).
 
 ## People and hosts
 
@@ -183,28 +213,6 @@ group-traversable by a gateway group (setgid) and the socket group-writable, whi
 the gateway, run people's agents.
 
 ## Open
-
-**Share does not reach across the gateway yet** (decided at the stack's integration: wiring it is not one
-step). Share's scoped grants exist on every host ([[submodule-server-people]] § Invites), but on the
-gateway a person's port still serves only its owner, so another gateway person who opens a Share link into
-someone's host is sent to sign in on the gateway, which hands them to their own host. The guest's
-gateway session would reach the sharer's port only while the sharer's host holds a live grant for
-`gateway:<guest id>`, which takes four changes across modules:
-
-- **Handoff to another port.** `POST /gateway/handoff` names the destination port, and the redirect an
-  unknown visitor gets on a host origin carries the destination (and the invite fragment) through
-  `/gateway/` (this module, [[submodule-web-gateway]]).
-- **`reaches` asks the owner's host.** A visitor other than the owner reaches the port only while the
-  owner's host, asked over its socket as its owner, holds a live grant for `gateway:<visitor>`; the answer
-  is not cached past a revocation (this module, [[submodule-server-host]] § Gateway).
-- **Joining as the gateway identity.** A guest arrives signed but with no grant, so the join routes must
-  be reachable before one exists, and a Share invite redeemed by a gateway-signed request binds its grant
-  to `gateway:<visitor>` instead of a device key ([[submodule-server-people]] § Gateway-spawned hosts,
-  § Invites).
-- **The join page** takes that path when `whoami` says the request is gateway-signed, with no device key
-  ([[submodule-web-access]]).
-
-Until then the gateway's tests pin the refusal (person A's session cannot use person B's port).
 
 **Containers cannot reach the model proxy yet.** It listens on the gateway machine's `127.0.0.1`, which a
 person's host in a container (the engine's NAT network) does not share, so shared providers reach only

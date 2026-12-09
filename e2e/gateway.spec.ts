@@ -4,9 +4,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type Browser, expect, type Page, test } from "@playwright/test";
+import {
+	type ChatCreateResult,
+	PROTOCOL_VERSION,
+	type SessionStateRecord,
+} from "@thinkrail/contracts";
+import { E2E_BASE_CONFIG } from "./fixtures/analyticsConsent";
 import { resolveBunExecutable } from "./fixtures/executables";
 import { ANONYMOUS_STORAGE_STATE } from "./fixtures/owner";
 import { E2E_SCREENSHOT_DIR } from "./fixtures/paths";
+import { seedWorkspaceSession } from "./fixtures/sessions";
 
 const SHOTS = join(E2E_SCREENSHOT_DIR, "gateway");
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -20,11 +27,12 @@ interface RunningGateway {
 	readonly dir: string;
 }
 
-async function startGateway(): Promise<RunningGateway> {
+/** A gateway whose people's hosts are stand-in pages (`pages`) or real ThinkRail hosts (`hosts`). */
+async function startGateway(mode: "pages" | "hosts" = "pages"): Promise<RunningGateway> {
 	const dir = mkdtempSync(join(tmpdir(), "thinkrail-e2e-gateway-"));
 	const child = spawn(
 		resolveBunExecutable(),
-		[join(ROOT, "e2e", "fixtures", "gatewayServer.ts"), dir, STATIC_DIR],
+		[join(ROOT, "e2e", "fixtures", "gatewayServer.ts"), dir, STATIC_DIR, mode],
 		{ cwd: ROOT, stdio: ["ignore", "pipe", "inherit"] },
 	);
 	const line = await new Promise<string>((resolve, reject) => {
@@ -46,6 +54,35 @@ async function anonymousPage(browser: Browser): Promise<Page> {
 	return context.newPage();
 }
 
+/** Claims a fresh gateway as `name`; the page lands on the admin surface. */
+async function claim(browser: Browser, gateway: RunningGateway, name: string): Promise<Page> {
+	const admin = await anonymousPage(browser);
+	await admin.goto(gateway.claimUrl);
+	await expect(admin.getByTestId("access-claim")).toBeVisible();
+	await admin.getByTestId("access-person-name").fill(name);
+	await admin.getByTestId("access-submit").click();
+	await expect(admin.getByTestId("gateway-admin")).toBeVisible();
+	return admin;
+}
+
+/** The admin invites `name`, who joins in a browser of their own once the admin approves their code. */
+async function invite(browser: Browser, admin: Page, name: string): Promise<Page> {
+	await admin.getByTestId("gateway-invite-create").click();
+	const link = await admin.getByTestId("gateway-invite-link").inputValue();
+	expect(link).toContain("/gateway/join#k=");
+	const joiner = await anonymousPage(browser);
+	await joiner.goto(link);
+	await expect(joiner.getByTestId("access-join")).toBeVisible();
+	await joiner.getByTestId("access-person-name").fill(name);
+	await joiner.getByTestId("access-submit").click();
+	const code = (await joiner.getByTestId("access-join-code").textContent())?.trim() ?? "";
+	expect(code).toMatch(/^\d{6}$/);
+	const pending = admin.getByTestId("gateway-join").filter({ hasText: name });
+	await expect(pending.getByTestId("gateway-join-code")).toHaveText(code, { timeout: 15_000 });
+	await pending.getByTestId("gateway-join-approve").click();
+	return joiner;
+}
+
 let gateway: RunningGateway;
 
 test.beforeAll(async ({ browserName }) => {
@@ -62,30 +99,11 @@ test("the claimer administers the gateway: approves a joiner by code, who lands 
 	browser,
 }) => {
 	mkdirSync(SHOTS, { recursive: true });
-	const admin = await anonymousPage(browser);
-	await admin.goto(gateway.claimUrl);
-	await expect(admin.getByTestId("access-claim")).toBeVisible();
-	await admin.getByTestId("access-person-name").fill("Ada");
-	await admin.getByTestId("access-submit").click();
-	await expect(admin.getByTestId("gateway-admin")).toBeVisible();
+	const admin = await claim(browser, gateway, "Ada");
 	const ada = admin.getByTestId("gateway-person").filter({ hasText: "Ada" });
 	await expect(ada).toContainText("Admin");
 
-	await admin.getByTestId("gateway-invite-create").click();
-	const link = await admin.getByTestId("gateway-invite-link").inputValue();
-	expect(link).toContain("/gateway/join#k=");
-
-	const joiner = await anonymousPage(browser);
-	await joiner.goto(link);
-	await expect(joiner.getByTestId("access-join")).toBeVisible();
-	await joiner.getByTestId("access-person-name").fill("Dana");
-	await joiner.getByTestId("access-submit").click();
-	const code = (await joiner.getByTestId("access-join-code").textContent())?.trim() ?? "";
-	expect(code).toMatch(/^\d{6}$/);
-
-	const pending = admin.getByTestId("gateway-join").filter({ hasText: "Dana" });
-	await expect(pending.getByTestId("gateway-join-code")).toHaveText(code, { timeout: 15_000 });
-	await pending.getByTestId("gateway-join-approve").click();
+	const joiner = await invite(browser, admin, "Dana");
 	await expect(joiner.getByTestId("e2e-person-host")).toHaveText(
 		"Dana's host, opened by its owner",
 		{
@@ -146,4 +164,142 @@ test("the claimer administers the gateway: approves a joiner by code, who lands 
 	await expect(admin.getByTestId("gateway-person")).toHaveCount(1);
 	await joiner.reload();
 	await expect(joiner.getByTestId("access-locked")).toBeVisible();
+});
+
+/** Asks the host over a socket the page opens itself, so it acts with the page's own credentials. */
+function pageRequest<T>(page: Page, method: string, params: unknown): Promise<T | null> {
+	return page.evaluate(
+		async ({ method, params, protocol }) => {
+			const scheme = location.protocol === "https:" ? "wss:" : "ws:";
+			const id = crypto.randomUUID();
+			const socket = new WebSocket(
+				`${scheme}//${location.host}/ws?client=gateway-probe-${id}&protocol=${protocol}`,
+			);
+			return new Promise<T | null>((resolve, reject) => {
+				socket.addEventListener("open", () => socket.send(JSON.stringify({ id, method, params })));
+				socket.addEventListener("message", (event) => {
+					const frame = JSON.parse(String(event.data)) as { id?: string; ok?: boolean; result?: T };
+					if (frame.id !== id) return;
+					socket.close();
+					resolve(frame.ok ? (frame.result ?? null) : null);
+				});
+				socket.addEventListener("error", () => reject(new Error("probe socket failed")));
+			});
+		},
+		{ method, params, protocol: PROTOCOL_VERSION },
+	);
+}
+
+const SHARED = "Release plan";
+const PRIVATE = "Ada's private notes";
+
+/** A projectless chat on Ada's host with one persisted exchange, seeded into her host's own agent dir. */
+async function seedChat(page: Page, title: string, text: string): Promise<ChatCreateResult> {
+	const chat = await pageRequest<ChatCreateResult>(page, "chat.create", {});
+	if (!chat) throw new Error("chat.create failed on the person's host");
+	await pageRequest(page, "session.dispose", { sessionId: chat.sessionId });
+	const { worktreePath } = chat.workspace;
+	const home = worktreePath.slice(0, worktreePath.indexOf("/data/"));
+	seedWorkspaceSession(
+		worktreePath,
+		{
+			id: chat.sessionId,
+			name: title,
+			messages: [
+				{ role: "user", text: `Start ${title}.`, timestamp: 1_706_000_000_001 },
+				{ role: "assistant", text, timestamp: 1_706_000_000_002 },
+			],
+		},
+		join(home, "agent"),
+	);
+	return chat;
+}
+
+test.describe("sharing across the gateway", () => {
+	let team: RunningGateway;
+
+	test.beforeAll(async ({ browserName }) => {
+		test.skip(browserName !== "chromium", "the gateway page is covered on Chromium");
+		team = await startGateway("hosts");
+	});
+
+	test.afterAll(() => {
+		team?.child.kill("SIGTERM");
+		if (team) rmSync(team.dir, { recursive: true, force: true });
+	});
+
+	test("a gateway person opens another's Share link, joins as themself by code, sees only that chat, and revoking cuts them off", async ({
+		browser,
+	}) => {
+		test.setTimeout(120_000);
+		mkdirSync(SHOTS, { recursive: true });
+		const admin = await claim(browser, team, "Ada");
+		const dana = await invite(browser, admin, "Dana");
+		await expect(dana.getByTestId("connection-status")).toHaveAttribute(
+			"data-status",
+			"connected",
+			{ timeout: 30_000 },
+		);
+		const danaOrigin = new URL(dana.url()).origin;
+
+		const ada = await admin.context().newPage();
+		await ada.goto(`${team.origin}/gateway/`);
+		await ada.getByTestId("gateway-open-workspace").click();
+		await expect(ada.getByTestId("connection-status")).toHaveAttribute("data-status", "connected", {
+			timeout: 30_000,
+		});
+		const adaOrigin = new URL(ada.url()).origin;
+		expect([team.origin, danaOrigin]).not.toContain(adaOrigin);
+		const shared = await seedChat(ada, SHARED, "Ship on Thursday after the smoke run.");
+		await seedChat(ada, PRIVATE, "Only Ada reads this.");
+		await pageRequest(ada, "settings.update", { config: E2E_BASE_CONFIG });
+		await ada.reload();
+		await ada.getByTestId("chat-item").filter({ hasText: SHARED }).click();
+		await expect(ada.getByText("Ship on Thursday after the smoke run.")).toBeVisible();
+
+		await ada.getByTestId("share-chat").click();
+		const dialog = ada.getByTestId("share-dialog");
+		await dialog.getByTestId("share-name").fill("Dana");
+		await dialog.getByTestId("share-create").click();
+		const link = await dialog.getByTestId("invite-link").inputValue();
+		expect(new URL(link).origin).toBe(adaOrigin);
+
+		await dana.goto(link);
+		const joinPage = dana.getByTestId("access-join");
+		await expect(joinPage).toBeVisible({ timeout: 15_000 });
+		expect(new URL(dana.url()).origin).toBe(adaOrigin);
+		await expect(joinPage.getByTestId("access-device-name")).toHaveCount(0);
+		await expect(joinPage.getByTestId("access-person-name")).toHaveValue("Dana");
+		await joinPage.getByTestId("access-submit").click();
+		const code = (await dana.getByTestId("access-join-code").textContent())?.trim() ?? "";
+		expect(code).toMatch(/^\d{6}$/);
+		const pending = dialog.getByTestId("share-pending");
+		await expect(pending).toHaveAttribute("data-code", code, { timeout: 15_000 });
+		await pending.getByTestId("share-approve").click();
+
+		await expect(dana.getByText("Ship on Thursday after the smoke run.")).toBeVisible({
+			timeout: 15_000,
+		});
+		expect(new URL(dana.url()).origin).toBe(adaOrigin);
+		await expect(dana.getByTestId("chat-item")).toHaveCount(1);
+		await expect(dana.getByTestId("chat-item")).toContainText(SHARED);
+		const states = await pageRequest<SessionStateRecord[]>(dana, "session.stateList", {});
+		expect(states?.map((record) => record.sessionId)).toEqual([shared.sessionId]);
+		await dana.screenshot({ path: join(SHOTS, "guest-across-gateway.png") });
+
+		await dialog
+			.getByTestId("share-person")
+			.filter({ hasText: "Dana" })
+			.getByTestId("share-revoke")
+			.click();
+		await expect(dialog.getByTestId("share-person").filter({ hasText: "Dana" })).toHaveCount(0);
+		await expect(dana.getByTestId("gateway-not-shared")).toBeVisible({ timeout: 20_000 });
+		await dana.getByTestId("gateway-open-own").click();
+		await expect(dana.getByTestId("connection-status")).toHaveAttribute(
+			"data-status",
+			"connected",
+			{ timeout: 30_000 },
+		);
+		expect(new URL(dana.url()).origin).toBe(danaOrigin);
+	});
 });
