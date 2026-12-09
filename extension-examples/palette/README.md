@@ -10,7 +10,7 @@ Everything is computed locally: no network, no API key.
 
 ## Install
 
-In ThinkRail, open **Settings → Extensions → Add extension** and paste
+In ThinkRail, open **Settings → Extensions**, choose **Add extension**, then **Install from a link…** and paste
 `npm:@thinkrail/example-extension-palette`, or the path of this folder after building it.
 
 ## How it is made
