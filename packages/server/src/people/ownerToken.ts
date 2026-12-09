@@ -10,6 +10,14 @@ const TOKEN_SHAPE = /^[A-Za-z0-9_-]{32,256}$/;
 const newToken = (): string => randomBytes(32).toString("base64url");
 const digest = (token: string): Buffer => createHash("sha256").update(token, "utf8").digest();
 
+/** The token a host on `dir` uses, without creating one: the environment override, else the stored file. */
+export function readOwnerToken(dir: string, env: NodeJS.ProcessEnv = process.env): string | null {
+	const override = env[OWNER_TOKEN_ENV]?.trim();
+	if (override) return override;
+	const stored = readSecretFile(join(dir, OWNER_TOKEN_FILE))?.trim();
+	return stored && TOKEN_SHAPE.test(stored) ? stored : null;
+}
+
 /** The credential the host's own launcher hands its own client: holding it makes a request the local owner. */
 export class OwnerToken {
 	readonly #path: string;
@@ -18,13 +26,10 @@ export class OwnerToken {
 
 	constructor(dir: string, env: NodeJS.ProcessEnv = process.env) {
 		this.#path = join(dir, OWNER_TOKEN_FILE);
-		const override = env[OWNER_TOKEN_ENV]?.trim();
-		this.#token = override ? override : this.#stored();
+		this.#token = readOwnerToken(dir, env) ?? this.#create();
 	}
 
-	#stored(): string {
-		const stored = readSecretFile(this.#path)?.trim();
-		if (stored && TOKEN_SHAPE.test(stored)) return stored;
+	#create(): string {
 		const token = newToken();
 		writeSecretFile(this.#path, `${token}\n`);
 		return token;
@@ -47,10 +52,8 @@ export class OwnerToken {
 
 	/** Replaces the token (persisted, and in place of an environment override) and returns the new one. */
 	rotate(): string {
-		const token = newToken();
-		writeSecretFile(this.#path, `${token}\n`);
-		this.#token = token;
+		this.#token = this.#create();
 		this.#generation += 1;
-		return token;
+		return this.#token;
 	}
 }

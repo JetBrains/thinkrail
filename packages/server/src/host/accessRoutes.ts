@@ -1,15 +1,18 @@
 import {
 	ACCESS_REQUEST_HEADER,
 	ACCESS_ROUTE,
+	type AccessClaimLink,
 	type AccessErrorCode,
 	PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
+import { hasHostAccess } from "../access";
 import {
 	AccessFlowError,
 	claim,
 	issueChallenge,
 	join,
 	joinStatus,
+	mintClaimToken,
 	pendingJoinPolled,
 	peopleState,
 	type SignedIn,
@@ -98,6 +101,7 @@ async function readBody(req: Request): Promise<unknown> {
 export interface AccessRoutesOptions {
 	/** Called after a sign-in, a claim or a join changed who may connect, who is waiting or who was seen. */
 	readonly onChanged: () => void;
+	readonly publicUrls?: readonly string[];
 	readonly now?: () => number;
 }
 
@@ -112,7 +116,11 @@ export interface AccessRoutes {
 }
 
 /** The `/access/*` HTTP routes: who am I, a challenge, and the sign-in, claim and join flows. */
-export function createAccessRoutes({ onChanged, now }: AccessRoutesOptions): AccessRoutes {
+export function createAccessRoutes({
+	onChanged,
+	publicUrls = [],
+	now,
+}: AccessRoutesOptions): AccessRoutes {
 	const requests = new RateWindow(REQUESTS_PER_MINUTE, MINUTE_MS, now);
 	const guesses = new RateWindow(FAILED_PROOFS_PER_MINUTE, MINUTE_MS, now);
 	const polls = new RateWindow(JOIN_POLLS_PER_MINUTE, MINUTE_MS, now);
@@ -121,7 +129,7 @@ export function createAccessRoutes({ onChanged, now }: AccessRoutesOptions): Acc
 		req: Request,
 		url: URL,
 		route: string,
-		cookies: AccessCookieNames,
+		{ principal, cookies }: AccessRequest,
 		body: unknown,
 	): Promise<Response> => {
 		const signedInReply = (signed: SignedIn, body: unknown): Response =>
@@ -149,6 +157,15 @@ export function createAccessRoutes({ onChanged, now }: AccessRoutesOptions): Acc
 			}
 			case "join-status":
 				return reply(joinStatus(state, body));
+			case "claim-link": {
+				if (!hasHostAccess(principal, "admin")) return new Response("forbidden", { status: 403 });
+				const minted = mintClaimToken(state);
+				if (!minted) return refuse("already-claimed");
+				return reply({
+					token: minted.token,
+					expiresAt: minted.expiresAt,
+				} satisfies AccessClaimLink);
+			}
 			case "sign-out":
 				signOut(state, {
 					session: cookieValue(req, cookies.session),
@@ -164,7 +181,8 @@ export function createAccessRoutes({ onChanged, now }: AccessRoutesOptions): Acc
 	};
 
 	return {
-		async serve(req, url, { address, principal, tailnet, cookies }) {
+		async serve(req, url, request) {
+			const { address, principal, tailnet } = request;
 			const route = url.pathname.slice(ACCESS_ROUTE.length);
 			const anonymous = principal.kind === "anonymous";
 			const polling = anonymous && req.method === "POST" && route === "join-status";
@@ -173,7 +191,7 @@ export function createAccessRoutes({ onChanged, now }: AccessRoutesOptions): Acc
 				refuse(polling && !requests.hit(address) ? "rate-limited" : code);
 			if (req.method === "GET" || req.method === "HEAD") {
 				if (route === "whoami") {
-					return reply(whoami(peopleState(), principal, PROTOCOL_VERSION, tailnet));
+					return reply(whoami(peopleState(), principal, PROTOCOL_VERSION, publicUrls, tailnet));
 				}
 				if (route === "challenge") return reply(issueChallenge(peopleState()));
 				return refuse("invalid-request");
@@ -203,7 +221,7 @@ export function createAccessRoutes({ onChanged, now }: AccessRoutesOptions): Acc
 				}
 			}
 			try {
-				return await post(req, url, route, cookies, body);
+				return await post(req, url, route, request, body);
 			} catch (error) {
 				if (!(error instanceof AccessFlowError)) throw error;
 				if (GUESSES.has(error.code)) guesses.hit(address);

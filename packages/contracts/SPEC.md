@@ -309,9 +309,11 @@ or a path that is not in that method's params fails to compile.
   `AccessPrincipalSummary { kind: "owner" | "person" | "anonymous", personId?, name?, role }` that
   `server.welcome.access` (`ServerWelcomeAccess`) and `GET /access/whoami` carry, and
   `normalizeAccessName` (one line, trimmed, at most `ACCESS_NAME_MAX_LENGTH`), shared by host and UI.
-- **HTTP** under `ACCESS_ROUTE` (`/access/`): `AccessWhoami`, `AccessChallenge`, `AccessSessionRequest`,
-  `AccessClaimRequest`, `AccessJoinRequest` → `AccessJoinResult`, `AccessJoinStatusRequest` →
-  `AccessJoinStatusResult`, `AccessSignedIn`; every `POST` carries `ACCESS_REQUEST_HEADER`; a refusal is
+- **HTTP** under `ACCESS_ROUTE` (`/access/`): `AccessWhoami` (with `publicUrls`, the origins people reach
+  the host at, first preferred; empty when only the page's own origin is known), `AccessChallenge`,
+  `AccessSessionRequest`, `AccessClaimRequest`, `AccessJoinRequest` → `AccessJoinResult`,
+  `AccessJoinStatusRequest` → `AccessJoinStatusResult`, `AccessSignedIn`, and `AccessClaimLink { token,
+  expiresAt }` (`POST claim-link`, host admin only); every `POST` carries `ACCESS_REQUEST_HEADER`; a refusal is
   `AccessErrorBody` with a closed `AccessErrorCode` (`ACCESS_ERROR_CODES`, `isAccessErrorCode`). The names
   the launchers and harness share: `OWNER_TOKEN_PARAM` (`owner`), `accessCookieNames(port)` (the
   owner-session and device-session cookies `tr_owner_<port>` / `tr_session_<port>` of the host listening
@@ -321,10 +323,11 @@ or a path that is not in that method's params fails to compile.
   read, briefly, to the folder of one page it opens at `/view/~<token>/<workspace>/<path>`
   (`VIEW_TOKEN_PREFIX`), a URL that carries no cookie.
 - **Wire methods**, the rest all host `admin` in `METHOD_POLICIES`: `access.state` → `AccessState { hostId,
-  fingerprint, hostName, people: AccessPerson[], pending: PendingJoin[], invites: AccessInviteSummary[] }`;
+  fingerprint, hostName, publicUrls, people: AccessPerson[], pending: PendingJoin[], invites:
+  AccessInviteSummary[] }`;
   `access.invite` (`AccessInviteParams { role, forPersonId?, requireApproval? (default true), name?,
   ttlMinutes? (default 10, at most 7 days) }`) → `AccessInviteCreated { inviteId, token, expiresAt }`, the
-  client building `<origin>/join#k=<token>`; `access.cancelInvite`, `access.approveJoin`,
+  client building `<origin>/join#k=<token>` on a public URL; `access.cancelInvite`, `access.approveJoin`,
   `access.denyJoin`, `access.renamePerson`, `access.renameDevice`, `access.setRole`,
   `access.revokeDevice`, `access.removePerson` → `Ack`; `access.rotateOwnerToken` → `{ token }`. The push
   channel **`access.changed`** carries `AccessState` to admin principals only. **`ACCESS_UNKNOWN`** is the
