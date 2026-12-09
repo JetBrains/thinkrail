@@ -8,6 +8,7 @@ import type {
 	NativeQuitHint,
 	NativeWindowState,
 } from "@thinkrail/contracts";
+import { OWNER_TOKEN_PARAM } from "@thinkrail/contracts";
 import { resolveShellEnv } from "@thinkrail/shared/shellEnv";
 import { channel, posthogProjectKey, version } from "@thinkrail/shared/version";
 import Electrobun, {
@@ -485,7 +486,9 @@ async function start(): Promise<void> {
 		(options) => new BrowserWindow(options),
 		{
 			title: "ThinkRail",
-			url: neutral ? "about:blank" : `${origin}/${initialRoute}`,
+			url: neutral
+				? "about:blank"
+				: `${origin}/?${OWNER_TOKEN_PARAM}=${encodeURIComponent(host.ownerToken)}${initialRoute}`,
 			preload,
 			...(neutral ? {} : { rpc }),
 			hidden: process.env.THINKRAIL_DESKTOP_HIDDEN === "1" || neutral,

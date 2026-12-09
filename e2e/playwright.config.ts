@@ -13,6 +13,7 @@ import {
 	hermeticE2eShell,
 	resolveBunExecutable,
 } from "./fixtures/executables";
+import { OWNER_TOKEN_HOST_ENV, ownerStorageState } from "./fixtures/owner";
 import {
 	E2E_CENTRAL_BAD_EXTENSION_SOURCE,
 	E2E_CENTRAL_EXTENSION_SOURCE,
@@ -71,6 +72,7 @@ export default defineConfig({
 	globalTeardown: "./global-teardown.ts",
 	use: {
 		baseURL: `http://localhost:${PORT}`,
+		storageState: ownerStorageState(`http://localhost:${PORT}`),
 		trace: "on-first-retry",
 	},
 	projects: [
@@ -94,6 +96,7 @@ export default defineConfig({
 			THINKRAIL_PORT: String(PORT),
 			THINKRAIL_STATIC_DIR: staticDir,
 			THINKRAIL_DATA_DIR: E2E_DATA_DIR,
+			...OWNER_TOKEN_HOST_ENV,
 			DISPLAY: "",
 			WAYLAND_DISPLAY: "",
 			// Stub the host's native directory picker so "Open project" is drivable headlessly. It names a

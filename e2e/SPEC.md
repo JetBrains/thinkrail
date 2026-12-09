@@ -666,6 +666,15 @@ caret line.
 
 ## Isolation contract
 
+**Every host is owned by the run's token.** `fixtures/paths.ts` creates `E2E_OWNER_TOKEN` once per runner
+process (`THINKRAIL_E2E_OWNER_TOKEN`, inherited by children like the speech run id) and every host — the
+source, binary, desktop and restart hosts — starts with it as `THINKRAIL_OWNER_TOKEN`
+(`fixtures/owner.ts`). The configs give every Playwright context the `tr_owner` cookie for their base URL
+through `use.storageState` (`ownerStorageState`), which also reaches `browser.newContext()` and API request
+contexts, so a page is the local owner without a spec doing anything; a spec that needs an anonymous
+browser passes `ANONYMOUS_STORAGE_STATE`. Raw wire clients pass `?owner=` (`fixtures/wire.ts`); sockets a
+page opens itself ride on its cookie.
+
 The no-agent setup seeds a test-owned empty `models.json` and never reads or copies developer
 `auth.json` or `models.json`; provider scenarios use synthetic fixtures, and the separately authorized
 real-Central mode keeps its opaque-artifact-only credential contract above. Ambient credential environment

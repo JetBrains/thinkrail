@@ -27,7 +27,12 @@ and process-boot logic lives in `packages/server`.
 4. On interactive stdout render the shared recursive ThinkRail startup mark with honest `host ready`
    status + the resolved endpoint, retain the parse-stable `thinkrail → <url>` line, and open the browser
    there (cross-platform: `open` / `start` / `xdg-open`, best-effort), unless `--no-open`. Exit-only
-   commands and redirected output omit the mark.
+   commands and redirected output omit the mark. The printed and opened URL is `ownerUrl` —
+   `http://localhost:<port>/?owner=<token>` with the host's owner token: the host redirects it into an
+   HttpOnly owner cookie ([[submodule-server-host]] § Access), so only someone who can read this terminal
+   (or the 0600 `<dataDir>/access/owner-token`) opens the UI as the owner; the mark shows the bare
+   endpoint. The `thinkrail → <url>` line carries that owner URL; a reader that wants the endpoint takes
+   its origin (the binary smoke does).
 5. SIGINT / SIGTERM await the shared idempotent `server.shutdown()` before exit; they do not duplicate
    agent, analytics, or resource teardown.
 

@@ -109,7 +109,11 @@ another.
    (`runtimeDir/..`, i.e. `Resources/app`) so error-report frames are rooted at the packaged app, and returns
    `reportDesktopError` as `DesktopHost.reportError`.
 5. Restore the valid route fragment and bounded client-preference map for
-   `{ backendProfileId: "local", windowId: "main" }`. The route is appended to the fresh origin; the
+   `{ backendProfileId: "local", windowId: "main" }`. The window first loads
+   `http://127.0.0.1:<port>/?owner=<token>` with the route fragment after it: the host's owner token
+   (`DesktopHost.ownerToken`, [[submodule-server-host]] § Access) makes this webview the local owner, and
+   the host answers with a redirect that drops the parameter and sets the HttpOnly owner cookie, so the
+   token never stays in the address or the saved route. The route is appended to the fresh origin; the
    preference map is serialized as data and prepended to the preload source so the web client can hydrate
    before React mounts despite the changing port. Open one normal native `BrowserWindow` with the system
    renderer. On Linux it is created hidden and shown right after its constructor attaches the webview

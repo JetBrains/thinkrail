@@ -83,7 +83,7 @@ mock.module(${JSON.stringify(runtimePath)}, () => {
       cwd.host = process.cwd();
       cwd.child = Bun.spawnSync([process.execPath, "-e", "process.stdout.write(process.cwd())"]).stdout.toString();
       if (failure === "boot") throw new Error("boot failed");
-      return { port: 12345, server: { startAttributionClaim: () => calls.push("claim-ready"), shutdown: async () => {
+      return { port: 12345, ownerToken: "owner-token", server: { startAttributionClaim: () => calls.push("claim-ready"), shutdown: async () => {
         calls.push("shutdown-start");
         await Bun.sleep(10);
         calls.push("shutdown-end");

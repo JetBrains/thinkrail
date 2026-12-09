@@ -1,6 +1,7 @@
 import { devices, type PlaywrightTestConfig } from "@playwright/test";
 import { toolHomeEnv } from "@thinkrail/shared/toolHomes";
 import { executableOnPath, hermeticE2ePath, hermeticE2eShell } from "./fixtures/executables";
+import { OWNER_TOKEN_HOST_ENV, ownerStorageState } from "./fixtures/owner";
 import {
 	E2E_CENTRAL_BAD_EXTENSION_SOURCE,
 	E2E_CENTRAL_EXTENSION_SOURCE,
@@ -24,6 +25,7 @@ export function artifactHostEnvironment(cacheDir: string): Record<string, string
 	}
 	return {
 		THINKRAIL_DATA_DIR: E2E_DATA_DIR,
+		...OWNER_TOKEN_HOST_ENV,
 		XDG_CACHE_HOME: cacheDir,
 		THINKRAIL_PICK_DIR: E2E_PICK_DIR_POINTER,
 		THINKRAIL_INSTALLED_FONTS: E2E_INSTALLED_FONTS,
@@ -74,6 +76,7 @@ export function artifactPlaywrightConfig(
 			: {}),
 		use: {
 			baseURL,
+			storageState: ownerStorageState(baseURL),
 			trace: "on-first-retry",
 		},
 		projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],

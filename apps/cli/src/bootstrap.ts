@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { type BuildKind, bootHost } from "@thinkrail/server";
+import { type BuildKind, bootHost, ownerUrl } from "@thinkrail/server";
 import { spawnDetached } from "@thinkrail/shared/spawn";
 import { printStartupMark } from "@thinkrail/shared/startupMark";
 import { channel, posthogProjectKey, version } from "@thinkrail/shared/version";
@@ -61,7 +61,7 @@ async function bootstrap(build: BuildKind): Promise<void> {
 		platform: process.platform,
 		execPath: process.execPath,
 	});
-	const { server, port, requested } = await bootHost({
+	const { server, port, requested, ownerToken } = await bootHost({
 		port: options.port,
 		host: options.host,
 		portMode: "free",
@@ -86,9 +86,10 @@ async function bootstrap(build: BuildKind): Promise<void> {
 
 	const openHost = options.host === "0.0.0.0" || options.host === "::" ? "localhost" : options.host;
 	const url = `http://${openHost}:${port}`;
+	const signedInUrl = ownerUrl(url, ownerToken);
 	printStartupMark({ status: "host ready", endpoint: url });
-	console.log(`thinkrail → ${url}`);
-	openUiThenStartAttribution(options.open, url, openBrowser, server.startAttributionClaim);
+	console.log(`thinkrail → ${signedInUrl}`);
+	openUiThenStartAttribution(options.open, signedInUrl, openBrowser, server.startAttributionClaim);
 }
 
 export async function launch(build: BuildKind): Promise<void> {
