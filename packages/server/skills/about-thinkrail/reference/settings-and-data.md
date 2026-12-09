@@ -53,7 +53,9 @@ Open Settings with `⌘,` / `Ctrl+,` (desktop), the gear button, or the command 
   **Tailscale** group shows whether Tailscale runs on the host and turns on **Use Tailscale identity**:
   tailnet logins then open the host as their person — **New tailnet people** is *Ask me* (approve each
   under Waiting for approval) or a role they join with; **Your tailnet logins** open it as the owner;
-  **Behind tailscale serve** trusts the login `tailscale serve` passes on.
+  **Behind tailscale serve** trusts the login `tailscale serve` passes on. Its **Remote access** group
+  (**Make reachable through my relay**) takes the URL and one-time token `thinkrail relay` printed on the
+  user's own server, then shows whether the link is up and the address browsers open the host at.
 - **Settings › Notifications** — desktop/system notifications when a chat finishes or needs input.
 - **Settings › Privacy** — **Share additional usage data** toggle.
 - **Settings › Updates** — desktop update channel (stable / nightly) and manual update check.
@@ -75,6 +77,8 @@ Open Settings with `⌘,` / `Ctrl+,` (desktop), the gear button, or the command 
     (people, their roles, devices and tailnet logins, and the Tailscale setting), all 0600; never share or
     print them.
   - `tls/` — the Let's Encrypt account key and certificates `thinkrail serve --public` uses (keys 0600).
+  - `relay/` — this host's link to its relay (`link.json`) and, on a server running `thinkrail relay`,
+    the relay's own key, its paired hosts and the pairing token's hash (0600).
   - `worktrees/` — default worktree storage (unless **Worktree directory** in **Settings › Workspaces**
     is set); projectless chat folders also live under app state.
 - **`pi` configuration:** `~/.pi/agent` (override with `PI_CODING_AGENT_DIR` or **Settings ›

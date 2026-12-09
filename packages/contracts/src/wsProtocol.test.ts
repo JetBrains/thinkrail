@@ -92,6 +92,7 @@ import {
 	PULL_REQUEST_REVIEW_PROTOCOL_VERSION,
 	QUESTION_PANEL_PROTOCOL_VERSION,
 	REF_RESOURCE_PREVIEW_PROTOCOL_VERSION,
+	RELAY_PROTOCOL_VERSION,
 	REPEAT_HINT_PROTOCOL_VERSION,
 	RESOURCE_HISTORY_PROTOCOL_VERSION,
 	RESOURCE_META_PROTOCOL_VERSION,
@@ -1000,8 +1001,9 @@ test("the context breakdown is pinned to v146", () => {
 	expect(WS_METHODS.sessionGetContextBreakdown).toBe("session.getContextBreakdown");
 });
 
-test("access is pinned to v147 and Tailscale mode to v148", () => {
-	expect(PROTOCOL_VERSION).toBe(148);
+test("access is pinned to v147, Tailscale mode to v148 and the relay link to v149", () => {
+	expect(PROTOCOL_VERSION).toBe(149);
 	expect(ACCESS_PROTOCOL_VERSION).toBe(147);
 	expect(TAILSCALE_PROTOCOL_VERSION).toBe(148);
+	expect(RELAY_PROTOCOL_VERSION).toBe(149);
 });

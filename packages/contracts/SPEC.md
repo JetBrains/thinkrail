@@ -345,6 +345,16 @@ or a path that is not in that method's params fails to compile.
   an anonymous tailnet page that its login waits for an owner. `normalizeTailnetLogin` (trimmed,
   lowercased, no spaces or control characters, at most `TAILNET_LOGIN_MAX_LENGTH`) is the login as the
   host keys it, shared with the UI.
+- **Relay link** (from **`RELAY_PROTOCOL_VERSION`**, 149; `relay.ts`, [[submodule-server-host]] § Relay):
+  `AccessState.relay?` is `AccessRelayLink { url, status, browserUrl?, clientUrl? }` with
+  `AccessRelayStatus` (`connecting`, `connected`, `retrying`, `refused`, `mismatch`);
+  `access.relayLink` (`AccessRelayLinkParams { url, token? }`) → `Ack` replaces any link and
+  `access.relayUnlink` → `Ack` forgets it, both host `admin`. **`RELAY_URL_INVALID`** is the `WsErrorCode`
+  of a URL that is not a relay's. `parseRelayUrl` reads `wss://<relay>[:port]#<relay key>` (also
+  `https://`, and `ws(s)://` / `http://` for a relay without TLS; no path, query or credentials; the
+  fragment exactly one base64url Ed25519 key) into `RelayAddress { url, linkUrl, key }`, shared by host
+  and UI. `RELAY_LINK_ROUTE` (`/relay/link`) is the host's link endpoint and `RELAY_CLIENT_ROUTE`
+  (`/c/`) + `<hostId>` an installed client's.
 - **Proof bytes**, so the host (`node:crypto`) and the browser (`crypto.subtle`) build them identically:
   `sessionTranscript`, `claimTranscript`, `joinTranscript` (`utf8("thinkrail/<purpose>/v1")` followed by
   the raw 32-byte host key, challenge and token id), `tokenMacInput` (`devicePub || challenge`, the

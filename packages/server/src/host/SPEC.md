@@ -6,7 +6,7 @@ title: host — the browser↔host wire
 parent: module-server
 depends-on: [module-contracts, module-channel]
 tags: [host, public-surface-checked]
-references: [submodule-server-tls, submodule-web-access, remote-access]
+references: [submodule-server-tls, submodule-web-access, remote-access, submodule-server-relay]
 ---
 
 ## Responsibility
@@ -78,7 +78,9 @@ Every connection carries a principal ([[submodule-server-access]]): `ClientData.
 client, and the principal an HTTP request is served for. `fetch` picks it once per request, before anything else
 (`accessAuth.ts` over [[submodule-server-people]]), answers the `/ws` and `/speech` upgrades itself and hands
 every other request to `handle(request, url, { principal, address, cookies })`, which never reads a
-credential:
+credential. That first part is `route(incoming)` (`incoming.ts`'s `Incoming`: the request, the URL the browser
+used, the rate-limit address, the guard, the TCP peer, the cookie names and an `upgrade` that hands a socket
+to its handler), so a listener's `fetch` and a request the relay forwarded (§ Relay) are served by one path:
 
 - **Owner credentials.** `?owner=<token>` or `Authorization: Bearer <token>` matching the owner token,
   or the `tr_owner_<port>` cookie naming a live owner session, make the request `LOCAL_OWNER`. A
@@ -102,7 +104,8 @@ credential:
   `tailscale` option replaces the LocalAPI client (tests).
 - **Otherwise** the request is `ANONYMOUS`.
 - **Cookie names carry the port** the host listens on (`accessCookieNames(port)`, [[module-contracts]]),
-  not the request's `Host` (the Vite dev proxy and a TLS proxy present other ports). Cookies ignore ports,
+  not the request's `Host` (the Vite dev proxy and a TLS proxy present other ports); through a relay, the
+  port the relay gave this host (§ Relay), since every host on a relay shares its hostname. Cookies ignore ports,
   so every host on one hostname receives every such cookie; each reads only its own name, so two hosts
   never take or overwrite each other's sessions.
 - **Residual risk: other services on the same hostname.** A browser sends `127.0.0.1`'s cookies to every
@@ -210,6 +213,8 @@ pair, so all listeners serve the same handlers.
   are allowed anyway.
 - **`Secure` cookies:** a credential cookie is `Secure` whenever that request URL is https, directly over
   TLS or through a trusted proxy.
+- **One certified port:** `certifiedServer` is the main listener's half that serves a started manager's
+  certificate and rebinds on renewal; the relay role's ports use it too (§ Relay).
 - **Unix socket:** `socket` adds a listener on that path for the same handlers, created under a 0177
   umask and chmod 0600 (a stale socket file is replaced; any other file refuses). Requests on it carry
   credentials like any other; it exists for a gateway that spawns hosts ([[remote-access]] Decision 3).
@@ -219,8 +224,8 @@ pair, so all listeners serve the same handlers.
 `/channel` (`CHANNEL_ROUTE`) is the end-to-end channel of [[remote-access]] Decision 6 for installed
 clients ([[module-channel]]). Its upgrade passes the request guard's `Host` check like every request, but
 not the `Origin` check (§ Get right): the handshake authenticates the device, whatever page opened it. `channelEndpoint.ts`'s `serveChannel` answers its handshake with the host
-channel key ([[submodule-server-people]]) over a `SocketTransport`, which the one Bun websocket handler
-feeds. Its streams are served exactly as the same requests would be over sockets, as the channel's device.
+channel key ([[submodule-server-people]]) over the channel's `ServerSocketTransport`, which the one Bun
+websocket handler feeds, or over a relay's `client` stream (§ Relay). Its streams are served exactly as the same requests would be over sockets, as the channel's device.
 
 - **Admission.** `admit` looks the initiator's signing key up among the devices (`devicePrincipal`); an
   unknown key is refused (in IK the device learns only `refused`). Once the handshake completes, a
@@ -257,12 +262,48 @@ feeds. Its streams are served exactly as the same requests would be over sockets
   `SPEECH_PROTOCOL_VERSION` (reset 1008) and, like `/speech`, without a host `write` grant (reset 4403).
   Any other kind is reset.
 - **Revocation** closes the whole channel (4403 `revoked`); its wire clients and relays end with it.
-- **Known limit:** the endpoint has no rate limit of its own; an unknown device costs the host one
-  handshake per attempt.
+- **Rate limit:** 30 handshakes a minute per address (`RateWindow`), counted before the upgrade (429
+  past it) and, for a relay's `client` stream, by the address the relay names (the stream is reset 1013,
+  which the client's link retries after its backoff). A relay puts `/channel` on the internet, where an
+  unknown device would otherwise cost the host one X25519 handshake per attempt.
+
+## Relay
+
+A host behind NAT stays reachable through its owner's relay ([[submodule-server-relay]], [[remote-access]]
+Decision 5). `relayHost.ts` keeps the host's one link and `relayStreams.ts` serves what comes over it.
+
+- **The link.** `createServer({ relayLink: { url, token? } })` (`serve --relay-url`) or `access.relayLink`
+  (Settings) pairs with the relay at `url` and replaces any other link; the token travels in the
+  handshake and only until the relay admits the host once. Once the link opened, `<dataDir>/relay/link.json`
+  remembers the URL and the assignment, and the next start returns to it without a token;
+  `access.relayUnlink` forgets it (the relay keeps the host paired). The host's identity and channel key
+  are its people ones, so the relay pins the host by the same key its devices do. Each change of the
+  link publishes `access.changed`; `access.state.relay` is `{ url, status, browserUrl?, clientUrl? }`
+  (`connecting`, `connected`, `retrying`, `refused`, `mismatch`), and `RunningServer.relayLink()` /
+  `onRelayLink` give `serve` the same.
+- **Public URLs.** While a link is remembered, its `browserUrl` joins `publicUrls` for `whoami`,
+  `access.state` and the invite links.
+- **`client` streams** are installed clients' channels: after the `/channel` rate limit (by the
+  relayed address), `serveChannel` runs over the stream as a nested transport (`streamTransport`).
+- **`http` streams** are browser requests, served by `route` exactly as a direct https request: the URL
+  is the browser's (`https://<Host>` from the head, the relay's scheme), the address is the one the relay
+  names, cookies are read and set under the relay port's names, `Secure` follows the https URL, there is
+  no TCP peer (no Tailscale attribution). The request guard for them also admits the relay's host name
+  (from `browserUrl`); an IP literal passes anyway, and `Origin` is compared with the browser's
+  `Host:port` as always. A WebSocket upgrade (`upgrade: websocket` in the head) is handed over by
+  writing a `101` head and running the socket's handler on the stream's messages: `/ws` a wire client
+  (`openWireStream`), `/speech` the voice relay (`openSpeechStream`), `/channel` a nested channel.
+  Responses keep `Set-Cookie`; hop-by-hop headers are dropped both ways.
+- **The relay role.** `createServer({ relay: { publicHost, port, hostPorts, limits? } })` (`serve
+  --public --relay`) starts `startRelay` on `certifiedServer`s with the host's own certificate manager, so
+  one ACME order and one port 80 serve both; `RunningServer.relay` is the running relay. `bootRelay`
+  does the same without a host for `thinkrail relay`: logging, the certificate manager (port 80 for
+  http-01 and the redirect), the relay, and SIGINT / SIGTERM.
 
 ## Boundary
 
-- **Owns:** `server.ts` (async `createServer` first asks auth to start Central artifact watching and publish
+- **Owns:** `incoming.ts` (`Incoming`, `SocketData`), `relayHost.ts` and `relayStreams.ts` (§ Relay),
+  `server.ts` (async `createServer` first asks auth to start Central artifact watching and publish
   the initial current PI runtime, falling back to plain PI with closed `load-failed` state when needed, then creates
   `Bun.serve` — every request first through the request guard (§ Get right) — with `/health`, `/ws` upgrade,
   the `/channel` upgrade (§ Channel), a
@@ -1284,9 +1325,11 @@ workspace or chat record is gone.
 `RunningServer.startAttributionClaim()` is the explicit launcher-readiness signal and rechecks the saved
 enabled/confirmed choice before entering analytics attribution.
 
-- **Public surface (barrel):** `createServer`, `CreateServerOptions`, `RunningServer`, `bootHost`,
-  `BootHostOptions`, `BootedHost`, `BuildKind`, `ownerUrl`, `claimUrl`, `reportDesktopError`.
-- **Allowed deps:** `tls` (the certificate manager `bootHost` builds and `listeners.ts` serves); `contracts` (`PROTOCOL_VERSION`, feature-introduction versions, `WS_CHANNELS`); `@thinkrail/channel`
+- **Public surface (barrel):** `createServer`, `CreateServerOptions`, `RunningServer`, `HostRelayOptions`,
+  `bootHost`, `BootHostOptions`, `BootedHost`, `bootRelay`, `BootRelayOptions`, `BuildKind`, `ownerUrl`,
+  `claimUrl`, `reportDesktopError`.
+- **Allowed deps:** `tls` (the certificate manager `bootHost` builds and `listeners.ts` serves); `relay`
+  (the relay role it starts and the host's link, § Relay); `contracts` (`PROTOCOL_VERSION`, feature-introduction versions, `WS_CHANNELS`); `@thinkrail/channel`
   (`acceptChannel`, the stream conventions; § Channel); `shared` (`freePort`, `shellEnv` — for
   `boot.ts`; `codedError`; `paths` — the scratch-dir convention `chat.inspect` leaves uncounted); `persistence` (`dataDir` — where `crashLog.ts` writes,
   and the extension host's data and worktree roots); `@earendil-works/pi-coding-agent` (`getAgentDir`, the extension host's
@@ -1538,7 +1581,8 @@ enabled/confirmed choice before entering analytics attribution.
   It closes DNS rebinding and cross-site WebSocket hijacking without a token or account ([[architecture]]
   Decision 7).
   - **`Host`, every route** (`/health` included). Accepted: an IP literal, `localhost`, the bind host when
-    it is a name, any `*.ts.net` name, the host names of `publicUrls` (§ Listeners), and
+    it is a name, any `*.ts.net` name, the host names of `publicUrls` (§ Listeners), for a request the relay
+    forwarded the relay's own name (§ Relay), and
     `THINKRAIL_ALLOWED_HOSTS` entries (comma-separated, read once at `createServer`; a leading `.` or `*.`
     also admits subdomains, a `:port` is ignored). Behind a trusted proxy the forwarded host is the one
     checked, and `Origin` is compared with it. A missing `Host`

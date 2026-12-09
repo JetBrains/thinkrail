@@ -1,3 +1,4 @@
+export { HostChannelKey } from "./channelKey";
 export {
 	AccessFlowError,
 	claim,
@@ -20,6 +21,7 @@ export {
 	viewPrincipal,
 	whoami,
 } from "./flows";
+export { fingerprintOf, type HostIdentity, hostIdOf, loadIdentity } from "./identity";
 export {
 	accessState,
 	approvePendingJoin,
@@ -36,6 +38,7 @@ export {
 	setTailscale,
 } from "./manage";
 export { OWNER_TOKEN_ENV } from "./ownerToken";
+export { readSecretFile, writeSecretFile } from "./secretFile";
 export { peopleState, resetPeopleState, storedOwnerToken } from "./service";
 export {
 	attributeTailnet,

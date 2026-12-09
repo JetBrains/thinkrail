@@ -217,6 +217,8 @@ export {
 } from "./piProtocol";
 export type { QuitConfirmationDependencies } from "./quitConfirmation";
 export { createQuitConfirmation, QUIT_CONFIRMATION } from "./quitConfirmation";
+export type * from "./relay";
+export { parseRelayUrl, RELAY_CLIENT_ROUTE, RELAY_LINK_ROUTE } from "./relay";
 export type { SearchFieldSource } from "./searchFields";
 export { searchHitFields } from "./searchFields";
 export type * from "./speech";

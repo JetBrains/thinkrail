@@ -22,8 +22,9 @@ e2e).
   (project/workspace/git/fs/terminal + the in-process `AgentSession` manager), and `~/.thinkrail`
   persistence.
 - **Public surface:** `createServer(options) → Promise<RunningServer>`
-  (`{ port, ownerToken, fingerprint, claimToken, startAttributionClaim, stop, shutdown }`; options include
-  `tls`, `behindProxy`, `socket` and `publicUrls`, [[submodule-server-host]] § Listeners) — saved-choice attribution waits for the launcher's
+  (`{ port, ownerToken, fingerprint, claimToken, relay, relayLink, onRelayLink, startAttributionClaim,
+  stop, shutdown }`; options include `tls`, `behindProxy`, `socket`, `publicUrls`, `relay` and
+  `relayLink`, [[submodule-server-host]] § Listeners, § Relay) — saved-choice attribution waits for the launcher's
   explicit UI-readiness call; `stop()` is synchronous resource disposal for low-level tests (Linux worktree
   watchers finish closing over the next turns, see `watch`) while `shutdown()` is the idempotent,
   bounded production lifecycle (settle sessions + drain turn receipts/analytics and dispose sockets/PTYS/watchers)
@@ -36,8 +37,9 @@ e2e).
   host environment ([[submodule-server-environment]]), pre-warms the
   same initialization before choosing a port, awaits `createServer`, and installs SIGINT/SIGTERM graceful-shutdown handlers), both re-exported from
   `host/` with `ownerUrl` / `claimUrl`; `detectPublicIp` + `CertificateIdentifier` (from `tls/`, for
-  `serve --public` to choose its identifiers) and `storedOwnerToken` (from `people/`, for
-  `thinkrail claim-link`); plus `registerBundledRuntime` (+ its types, re-exported from `agent/`) — the compiled-binary
+  `serve --public` to choose its identifiers), `storedOwnerToken` (from `people/`, for
+  `thinkrail claim-link`), `bootRelay` (from `host/`, the relay role alone for `thinkrail relay`) and
+  `mintPairingToken` + the relay's types (from `relay/`, for `thinkrail relay-token`); plus `registerBundledRuntime` (+ its types, re-exported from `agent/`) — the compiled-binary
   seam by which a launcher that cannot path-load the bundled pi extensions (no `node_modules` inside a
   `bun build --compile` binary or packaged Electrobun server runtime) injects them as value-imported factories + a staged skills dir (registry extensions need no injection — their factories arrive through the
   static import graph), injects
@@ -53,7 +55,8 @@ e2e).
   deliberate second entry that avoids evaluating `host` (Bun-only: `Bun.serve`, `bun-pty`) under the
   node-run e2e worker. Not for `apps/*` use — the web/CLI boundary rules are unchanged.
 - **Allowed deps:** `contracts` (types + WS constants), `shared` (`shellEnv` and the Central adapter),
-  `@thinkrail/channel` (`host`'s `/channel` endpoint and `people`'s channel key, [[module-channel]]), `bun-pty`,
+  `@thinkrail/channel` (`host`'s `/channel` endpoint, `people`'s channel key and the `relay`,
+  [[module-channel]]), `bun-pty`,
   `@earendil-works/pi-coding-agent` + `@earendil-works/pi-ai` (runtime), `extension-api` (`./server` types; `./installed`, the manifest reader, from `extensions/installed` only)
   + every `thinkrail-extensions/*` **server subpath only** (the registry's composition edge; the host no
   longer depends directly on a pi package an extension owns), `pino` + its pretty/rolling
@@ -78,6 +81,7 @@ internals**. The edges between them are owned here (see the dependency graph), n
 | `people` | the host's Ed25519 identity and its bound X25519 channel key, the owner token, people with their devices and host grants (`<dataDir>/access/`) | [people/SPEC.md](src/people/SPEC.md) |
 | `tailscale` | tailnet identity next to `tailscaled`: the LocalAPI client (status, WhoIs), `tailscale serve` header trust from loopback, tailnet peer addresses, cached detection | [tailscale/SPEC.md](src/tailscale/SPEC.md) |
 | `spawner` | one host per person under their own OS user: the `HostSpawner` contract and the Linux OS-user backend, for the gateway (not wired yet) | [spawner/SPEC.md](src/spawner/SPEC.md) |
+| `relay` | the relay role (a home host reachable through its owner's server: host links, installed clients' channels as opaque streams, browser https per host port, limits) and a host's link to its relay (`<dataDir>/relay/`) | [relay/SPEC.md](src/relay/SPEC.md) |
 | `tls` | built-in ACME (Let's Encrypt) certificates for a host browsers reach: the RFC 8555 client, CSR, renewal manager (`<dataDir>/tls/`) and public-address detection | [tls/SPEC.md](src/tls/SPEC.md) |
 | `persistence` | JSON domain/config state under the data dir | [persistence/SPEC.md](src/persistence/SPEC.md) |
 | `log` | explicit leveled diagnostics → pretty stderr + agent-oriented JSONL under `<dataDir>/logs` (pino-roll daily/10 MB rotation, 14 rotated + active); arbitrary console output stays terminal-only | [log/SPEC.md](src/log/SPEC.md) |
@@ -122,14 +126,15 @@ internals**. The edges between them are owned here (see the dependency graph), n
 
 `src/index.ts` re-exports `host` + the `agent` barrel's `registerBundledRuntime` seam; explicit package
 subpaths expose build support and sanctioned history fixtures without widening the runtime barrel. `src/dev.ts` boots
-the host from env via `bootHost` for dev/e2e.
+the host from env via `bootHost` for dev/e2e; `src/devRelay.ts` boots a relay without TLS on loopback
+(`bootRelay` without `acme`) and prints its URL and a pairing token as JSON, for the relay e2e.
 
 ## Internal dependency graph
 
 `host` is the **only composition root** — it wires each feature's handlers into the WS registry.
 
 - `host` → `access`, `people` (principal resolution, `/access/*`, the `access.*` wire, the channel key and a
-  channel's device), `tailscale` (Tailscale mode's WhoIs, serve headers and detection), `tls` (the certificate manager `bootHost` builds and the listeners serve), `projects`, `workspaces`, `git`, `github`, `branch-review`, `pr`, `fs`, `spec`, `todos`, `reviews`, `changes`, `turns`, `watch`, `terminal`, `dialog`, `editors`, `agent`, `auth`, `assist`, `settings`, `environment`, `locales`, `themes`, `fonts`, `speech`, `history`, `search`, `templates`, `authoring`, `analytics`, `feedback`, `artifacts`, `extension-catalog`, `trash` (a chat's folder), `log`, `persistence` (`dataDir`, for the crash report), `images` (the `/images` route, its source seam, and forgetting a deleted chat)
+  channel's device), `tailscale` (Tailscale mode's WhoIs, serve headers and detection), `tls` (the certificate manager `bootHost` builds and the listeners serve), `relay` (the relay role `createServer({ relay })` and `bootRelay` start on the host's listeners, and the host's link to its relay), `projects`, `workspaces`, `git`, `github`, `branch-review`, `pr`, `fs`, `spec`, `todos`, `reviews`, `changes`, `turns`, `watch`, `terminal`, `dialog`, `editors`, `agent`, `auth`, `assist`, `settings`, `environment`, `locales`, `themes`, `fonts`, `speech`, `history`, `search`, `templates`, `authoring`, `analytics`, `feedback`, `artifacts`, `extension-catalog`, `trash` (a chat's folder), `log`, `persistence` (`dataDir`, for the crash report), `images` (the `/images` route, its source seam, and forgetting a deleted chat)
 - `search` → `contracts`, `git` (`gitAsyncStream` for `ls-files` and `grep`), `log`; `history`, `spec` and `todos` for types only — `host/search.ts` injects every reader (projects, workspace records, the history index's `sessions()`, spec snapshots, stored plans, the file check `fs.readableFileSize` and the text check `fs.classifyBytes`), the Default provisioning (`workspaces.listWorkspaces`) and the root watch (`watch.ensureWatch`, prewarm); it opens no file itself but the bounded text search's direct read of a chat folder's walked files (`git grep` reads a repository's) — files and specs preview client-side over `fs.readFile`
 - `workspaces` → `projects`, `git`, `persistence`
 - `branch-review` → `git`, `subprocess`, `github` (`ghSetupProblem` — the named reason a pull-request listing failed)
@@ -145,7 +150,7 @@ the host from env via `bootHost` for dev/e2e.
 - `git`, `spec`, `watch`, `terminal`, `settings`, `locales`, `themes`, `fonts`, `analytics`, `feedback` → `persistence` (`locales` also → `@thinkrail/locales` root, external-style: catalog validation and file naming) (`spec` also → `pi-spec-graph/core`, external; `analytics` also → the pi-ai built-in provider/model catalog + `posthog-node`, external—the identity-bucketing vocabulary and delivery SDK)
 - `log` → `persistence` (`dataDir`) — and **any feature module (+ `host`) may → `log`**: it is the one
   cross-cutting edge, like `persistence`, exempt from the never-each-other rule (today: `host`,
-  `agent`, `workspaces`, `watch`, `git`, `todos`, `reviews`, `analytics`, `resourceHistory`, `artifacts`, `fonts`, `speech`, `search`, `tls`). `persistence` never imports
+  `agent`, `workspaces`, `watch`, `git`, `todos`, `reviews`, `analytics`, `resourceHistory`, `artifacts`, `fonts`, `speech`, `search`, `tls`, `relay`). `persistence` never imports
   `log` (would cycle); `initLogging` is called only from `host`'s `bootHost`
 - `todos` → `workspaces` (worktree path lookup) + `pi-todos/core` (external, value-imported, pi-free)
 - `reviews` → `workspaces` (worktree path lookup), `persistence` (data dir), `git` (the review's baseSha
@@ -181,6 +186,10 @@ the host from env via `bootHost` for dev/e2e.
   package for the channel key's binding
 - `tailscale` → `log` (the throttled LocalAPI warning); it decides nothing about people — `host` hands its answers to `people`
 - `tls` → `persistence` (`dataDir`), `log`
+- `relay` → `people` (the identity, its channel key, `hostIdOf` / `fingerprintOf` and the 0600 secret
+  file — the relay's own key is the same kind, in `<dataDir>/relay/`), `persistence` (`dataDir`), `log`;
+  the `@thinkrail/channel` package (and its link subpath's `reconnectDelay`). It never imports `host` or
+  `tls`: `host` hands it a `listen` that serves its ports with the certificate
 - `persistence`, `dialog`, `history`, `templates`, `authoring`, `subprocess`, `trash`, `images`, `access`, `spawner` → (leaves; `access` takes its `ResourceLocator` from `host`; `spawner` takes every side effect injected)
 
 Rules: features never import `host`, and never each other except the edges above. The graph is acyclic.
