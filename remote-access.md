@@ -4,7 +4,7 @@ type: architecture-design
 title: Remote access — hosts, people and clients across machines
 status: draft
 parent: architecture
-references: [submodule-server-access, submodule-server-people, module-contracts, submodule-server-host, submodule-web-access, submodule-server-tailscale, submodule-server-spawner, submodule-server-tls, module-cli, module-channel, submodule-channel-link]
+references: [submodule-server-access, submodule-server-people, module-contracts, submodule-server-host, submodule-web-access, submodule-server-tailscale, submodule-server-spawner, submodule-server-tls, module-cli, module-channel, submodule-channel-link, submodule-server-relay]
 tags: [architecture, remote]
 ---
 
@@ -42,9 +42,19 @@ its `/channel` endpoint admits a paired device by its key, checks the release in
 streams through the same client lifecycle and request handler as its sockets, never reading a cookie;
 revocation closes the channel. An installed client pairs over HTTPS with the same claim or invite links
 (`pairDevice`), keeps a reconnecting channel to a pinned host (`openHostLink`), and serves the unchanged
-web app against it from a credential-guarded loopback entry point (`serveEntryPoint`). Scoped grants,
-the launchers' use of the link (key storage, the desktop's per-host surfaces), relays and the other
-routes are decided but not built; the spawner module ([[submodule-server-spawner]]) exists for the gateway
+web app against it from a credential-guarded loopback entry point (`serveEntryPoint`); the endpoint
+admits 30 handshakes a minute per address. **The relay** ([[submodule-server-relay]],
+[[submodule-server-host]] § Relay, [[module-cli]] § Relay): `thinkrail relay` (or `serve --public --relay`)
+runs the relay role with a Let's Encrypt certificate and prints its URL — whose fragment is the relay's
+key — its fingerprint and a one-time pairing token; a host behind NAT pairs with `serve --relay-url …
+--relay-token …` or Settings → People & devices → Remote access and keeps one channel to the relay,
+which remembers paired host keys and admits no other. Over that link the relay opens a `client` stream
+for each installed client at `wss://<relay>/c/<hostId>` — the client's own channel to the host, passed
+through as ciphertext — and an `http` stream for each browser request or socket on the host's own relay
+port, where the relay terminates TLS and the host serves cookies as for direct https (Decision 6). It
+bounds streams and bytes per minute per host and unauthenticated handshakes per address. Scoped grants,
+the launchers' use of the link (key storage, the desktop's per-host surfaces) and the other routes are
+decided but not built; the spawner module ([[submodule-server-spawner]]) exists for the gateway
 but nothing runs it yet. Everything else below moves into the owning module specs as it lands.
 
 ## Decisions
