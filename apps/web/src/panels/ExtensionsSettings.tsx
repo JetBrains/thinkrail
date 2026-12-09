@@ -1,22 +1,21 @@
-import type {
-	ExtensionCatalogEntry,
-	ExtensionSettingDescriptor,
-	ExtensionSettingValues,
-} from "@thinkrail/contracts";
-import type { MessageKey } from "@thinkrail/locales";
-import { type Translator, useT } from "@thinkrail/locales/react";
+import { RiArrowRightSLine } from "@remixicon/react";
+import { useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import { LoadingRegion } from "@thinkrail/ui/skeleton";
-import { Switch } from "@thinkrail/ui/switch";
-import { Fragment, useEffect, useState } from "react";
-import { useWebExtensionLoads, webExtensionTitle, webOnlyExtensions } from "@/extensions";
+import { cn } from "@thinkrail/ui/utils";
+import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
+import { useWebExtensionLoads, webExtensions, webOnlyExtensions } from "@/extensions";
 import {
-	SETTINGS_ROWS,
+	SETTINGS_ROW_FOCUS,
+	SETTINGS_ROW_INSET,
 	SettingsGroup,
+	SettingsLine,
+	SettingsList,
 	SettingsNotice,
 	SettingsPage,
-	type SettingsReset,
-	SettingsRow,
+	SettingsTabs,
+	useSettingsJump,
+	useSettingsRowStop,
 } from "@/settingsKit";
 import {
 	selectActiveRepoWorkspaceId,
@@ -34,230 +33,75 @@ import {
 	supportsPiPackages,
 } from "@/transport";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { ExtensionBrowse } from "./ExtensionBrowse";
+import { ExtensionBrowse, ExtensionSearchField } from "./ExtensionBrowse";
+import { ExtensionDetails } from "./ExtensionDetails";
+import { ExtensionListRow } from "./ExtensionListRow";
+import { ExtensionsAdvanced } from "./ExtensionsAdvanced";
 import {
-	InstalledExtensionRow,
+	type ExtensionFix,
+	type ExtensionItem,
+	type ExtensionsTab,
+	type ExtensionsView,
+	extensionItems,
 	installedExtensionKey,
-	installedExtensionRowId,
-} from "./InstalledExtensionRow";
+	jumpView,
+	splitExtensions,
+	type WebHalfInfo,
+} from "./extensionsModel";
 import { InstallPackageDialog, type InstallPreset } from "./InstallPackageDialog";
-import { GalleryLinks, PiPackagesGroup } from "./PiPackagesSettings";
-import { SETTING, settingProps } from "./settingsCatalog";
+import { piPackageKey } from "./PiPackagesSettings";
+import { SETTING } from "./settingsCatalog";
 import { useExtensionBrowse } from "./useExtensionBrowse";
 import { useInstalledExtensions } from "./useInstalledExtensions";
 import { UPDATE_CHECK_KEY, usePiPackages } from "./usePiPackages";
 
-const BUNDLED_DESCRIPTIONS: Readonly<Record<string, MessageKey>> = {
-	"next-steps": "settings.extensions.next-steps.description",
-	"session-insights": "settings.extensions.session-insights.description",
-	visualize: "settings.extensions.visualize.description",
-	"web-access": "settings.extensions.web-access.description",
-};
+const WEB_HALVES: ReadonlyMap<string, WebHalfInfo> = new Map(
+	webExtensions.map((extension) => [
+		extension.name,
+		{ title: extension.title, cards: extension.toolRenderers !== undefined },
+	]),
+);
 
-function bundledDescription(t: Translator, entry: ExtensionCatalogEntry): string {
-	const key = BUNDLED_DESCRIPTIONS[entry.name];
-	return key ? t(key) : (entry.description ?? "");
+const ATTENTION_LIST = "extensions-attention";
+const ALL_LIST = "extensions";
+const ADVANCED_LINK = "extensions-advanced-link";
+
+function viewKey(view: ExtensionsView): string {
+	if ("detail" in view) return `detail:${view.detail}`;
+	return "advanced" in view ? "advanced" : `tab:${view.tab}`;
 }
 
-/** The web half's translated title for a bundled extension, else the host's copy. */
-function extensionTitle(t: Translator, entry: { name: string; title: string }): string {
-	const key = webExtensionTitle(entry.name);
-	return key ? t(key) : entry.title;
+function listRowId(item: ExtensionItem): string {
+	return `${item.attention ? ATTENTION_LIST : ALL_LIST}/${item.key}`;
 }
 
-export function withWebOnlyEntries(
-	t: Translator,
-	entries: readonly ExtensionCatalogEntry[],
-): ExtensionCatalogEntry[] {
-	const webOnly = webOnlyExtensions(new Set(entries.map((entry) => entry.name)));
-	return [
-		...entries,
-		...webOnly.map(({ name, title, description }) => ({
-			name,
-			title: t(title),
-			...(description ? { description: t(description) } : {}),
-			enabled: true,
-			tools: [],
-			hasChildExtensions: false,
-		})),
-	];
-}
-
-interface SettingCopy {
-	title: MessageKey;
-	description: MessageKey;
-	settingId?: string;
-}
-
-const SETTING_COPY: Readonly<Record<string, Readonly<Record<string, SettingCopy>>>> = {
-	"ask-user-question": {
-		richPreviews: {
-			title: "settings.extensions.ask-user-question.richPreviews.title",
-			description: "settings.extensions.ask-user-question.richPreviews.description",
-			settingId: SETTING.richPreviews.id,
-		},
-	},
-};
-
-function ExtensionSettingRow({
-	entry,
-	setting,
-	value,
-	onChange,
-}: {
-	entry: ExtensionCatalogEntry;
-	setting: ExtensionSettingDescriptor;
-	value: boolean;
-	onChange: (value: boolean) => void;
-}) {
+function AdvancedLink({ count, onOpen }: { count: number | null; onOpen: () => void }) {
 	const t = useT();
-	const copy = SETTING_COPY[entry.name]?.[setting.key];
-	if (!copy) return null;
+	const stop = useSettingsRowStop(ADVANCED_LINK);
 	return (
-		<SettingsRow
-			nested
-			settingId={copy.settingId}
-			rowId={`extension-setting-${entry.name}-${setting.key}`}
-			testId={`extension-setting-${entry.name}-${setting.key}`}
-			label={t(copy.title)}
-			description={t(copy.description)}
-			control={
-				<Switch
-					checked={value}
-					disabled={!entry.enabled}
-					label={t(copy.title)}
-					testId={`extension-setting-toggle-${entry.name}-${setting.key}`}
-					tabIndex={0}
-					onCheckedChange={onChange}
-				/>
-			}
-			reset={{
-				changed: value !== setting.default,
-				disabled: !entry.enabled,
-				onReset: () => onChange(setting.default),
-			}}
-		/>
-	);
-}
-
-function ToolsLine({ tools }: { tools: readonly string[] }) {
-	const t = useT();
-	if (tools.length === 0) return null;
-	return (
-		<span data-testid="extension-tools" className="wrap-anywhere">
-			{t("settings.extensions.tools")}{" "}
-			{tools.map((tool, index) => (
-				<Fragment key={tool}>
-					{index > 0 ? ", " : null}
-					<code data-testid={`extension-tool-${tool}`} className="tr-code-text-small">
-						{tool}
-					</code>
-				</Fragment>
-			))}
-		</span>
-	);
-}
-
-export function ExtensionsCatalog({
-	entries,
-	disabled,
-	onToggle,
-	settings = {},
-	onSetting,
-	onRetry,
-	retrying = false,
-}: {
-	entries: readonly ExtensionCatalogEntry[] | "loading" | "failed";
-	disabled: readonly string[];
-	onToggle: (name: string, enabled: boolean) => void;
-	settings?: ExtensionSettingValues;
-	onSetting?: ((name: string, key: string, value: boolean) => void) | undefined;
-	onRetry?: (() => void) | undefined;
-	retrying?: boolean;
-}) {
-	const t = useT();
-	if (entries === "loading") return <LoadingRegion rows={2} className="py-8" />;
-	if (entries === "failed") {
-		return (
-			<SettingsNotice
-				variant="error"
-				rowId="extensions-failed"
-				testId="extensions-failed"
-				action={
-					onRetry ? (
-						<Button
-							variant="outline"
-							size="s"
-							tabIndex={0}
-							data-testid="extensions-retry"
-							loading={retrying}
-							onClick={onRetry}
-						>
-							{t("common.retry")}
-						</Button>
-					) : undefined
-				}
-			>
-				{t("settings.extensions.loadFailed")}
-			</SettingsNotice>
-		);
-	}
-	if (entries.length === 0) {
-		return (
-			<p data-testid="extensions-empty" className="py-8 text-text-muted tr-text-metadata">
-				{t("settings.extensions.empty")}
-			</p>
-		);
-	}
-	return (
-		<div data-setting-id={SETTING.bundledExtensions.id} className={SETTINGS_ROWS}>
-			{entries.map((entry) => {
-				const enabled = !disabled.includes(entry.name);
-				const title = extensionTitle(t, entry);
-				const reset: SettingsReset = {
-					changed: !enabled,
-					onReset: () => onToggle(entry.name, true),
-				};
-				return (
-					<Fragment key={entry.name}>
-						<SettingsRow
-							rowId={`extension-${entry.name}`}
-							testId={`extension-row-${entry.name}`}
-							label={title}
-							description={
-								entry.description || entry.tools.length > 0 ? (
-									<span className="flex flex-col gap-2">
-										{entry.description ? <span>{bundledDescription(t, entry)}</span> : null}
-										<ToolsLine tools={entry.tools} />
-									</span>
-								) : undefined
-							}
-							control={
-								<Switch
-									checked={enabled}
-									label={t("settings.extensions.enable", { title })}
-									testId={`extension-toggle-${entry.name}`}
-									tabIndex={0}
-									onCheckedChange={(next) => onToggle(entry.name, next)}
-								/>
-							}
-							reset={reset}
-						/>
-						{onSetting
-							? (entry.settings ?? []).map((setting) => (
-									<ExtensionSettingRow
-										key={setting.key}
-										entry={{ ...entry, enabled }}
-										setting={setting}
-										value={settings[entry.name]?.[setting.key] ?? setting.default}
-										onChange={(value) => onSetting(entry.name, setting.key, value)}
-									/>
-								))
-							: null}
-					</Fragment>
-				);
-			})}
-		</div>
+		<button
+			type="button"
+			{...stop}
+			data-testid={ADVANCED_LINK}
+			className={cn(
+				"flex items-center justify-between gap-8 rounded-sm py-8 text-left transition-colors hover:bg-control-bg-hovered",
+				SETTINGS_ROW_INSET,
+				SETTINGS_ROW_FOCUS,
+			)}
+			onClick={onOpen}
+		>
+			<span className="flex min-w-0 flex-col gap-2">
+				<span className="tr-text-ui text-text-default">
+					{t("settings.extensions.advanced.link")}
+				</span>
+				<span className="tr-text-metadata text-text-muted">
+					{count === null
+						? t("settings.extensions.advanced.linkHint")
+						: t("settings.extensions.advanced.linkCount", { count })}
+				</span>
+			</span>
+			<RiArrowRightSLine aria-hidden className="size-16 shrink-0 text-text-muted" />
+		</button>
 	);
 }
 
@@ -273,11 +117,13 @@ export function ExtensionsSettings() {
 	const settingsSupported = supportsExtensionSettings(protocolVersion);
 	const catalogRead = useAppStore((state) => state.extensionCatalog);
 	const welcomeGeneration = useAppStore((state) => state.welcomeGeneration);
-	const entries = selectBuiltinExtensions(catalogRead);
+	const builtinRead = selectBuiltinExtensions(catalogRead);
 	const installed = selectInstalledExtensions(catalogRead);
 	const installedSupported = selectSupportsInstalledExtensions({ protocolVersion });
 	const webLoads = useWebExtensionLoads();
-	const browseSupported = selectSupportsExtensionBrowse({ protocolVersion });
+	const browseSupported = packagesSupported && selectSupportsExtensionBrowse({ protocolVersion });
+	const [view, setView] = useState<ExtensionsView>({ tab: "installed" });
+	const [query, setQuery] = useState("");
 	const [packagesAttempt, setPackagesAttempt] = useState(0);
 	const [catalogRetrying, setCatalogRetrying] = useState(false);
 	const [installOpen, setInstallOpen] = useState(false);
@@ -305,7 +151,39 @@ export function ExtensionsSettings() {
 		if (welcomeGeneration > 0) void refreshExtensionCatalog();
 	}, [welcomeGeneration]);
 
-	const toggle = (name: string, enabled: boolean) => {
+	const { catalog, removeTarget } = packages;
+	const loaded = catalog !== "loading" && catalog !== "failed" ? catalog : null;
+	const builtins = Array.isArray(builtinRead) ? builtinRead : [];
+	const webFailures = new Map(
+		[...webLoads.values()].flatMap((load) =>
+			load.status === "failed" ? [[load.name, load.message] as const] : [],
+		),
+	);
+	const items = extensionItems(t, {
+		builtins,
+		webOnly: Array.isArray(builtinRead)
+			? webOnlyExtensions(new Set(builtins.map((entry) => entry.name)))
+			: [],
+		web: WEB_HALVES,
+		installed,
+		packages: loaded?.packages ?? [],
+		disabledExtensions: disabled,
+		extensionUpdates: extensions.updates,
+		packageUpdates: packages.updates,
+		webFailures,
+	});
+
+	const jump = useSettingsJump();
+	const jumpTarget = jump ? jumpView(jump.id, items) : null;
+	const jumpKey = jump && jumpTarget ? `${jump.seq}:${viewKey(jumpTarget)}` : null;
+	const applyJump = useEffectEvent(() => {
+		if (jumpTarget) setView(jumpTarget);
+	});
+	useEffect(() => {
+		if (jumpKey !== null) applyJump();
+	}, [jumpKey]);
+
+	const toggleBuiltin = (name: string, enabled: boolean) => {
 		const next = enabled
 			? disabled.filter((candidate) => candidate !== name)
 			: [...disabled.filter((candidate) => candidate !== name), name];
@@ -314,126 +192,352 @@ export function ExtensionsSettings() {
 			.catch(() => toast.error(t("settings.extensions.changeFailed")));
 	};
 
-	const changeSetting = (name: string, key: string, value: boolean) => {
+	const changeBuiltinSetting = (name: string, key: string, value: boolean) => {
 		getTransport()
 			.request("settings.update", { config: { extensionSettings: { [name]: { [key]: value } } } })
 			.catch(() => toast.error(t("settings.extensions.changeFailed")));
 	};
 
-	const { catalog, removeTarget } = packages;
-	const loaded = catalog !== "loading" && catalog !== "failed" ? catalog : null;
-	const settingsPath = loaded?.settingsPath ?? "";
-	const projectSettingsPath = loaded?.projectSettingsPath;
+	const toggle = (item: ExtensionItem, enabled: boolean) => {
+		if (item.badge === "builtin") toggleBuiltin(item.name, enabled);
+		else if (item.badge === "community")
+			extensions.onAction({ kind: "toggle", entry: item.entry, enabled });
+		else {
+			const target = item.summary;
+			packages.onAction({ kind: "togglePackage", rowKey: piPackageKey(target), target, enabled });
+		}
+	};
+
+	const changeSetting = (item: ExtensionItem, key: string, value: boolean) => {
+		if (item.badge === "builtin") changeBuiltinSetting(item.name, key, value);
+		else if (item.badge === "community") {
+			extensions.onAction({ kind: "setting", entry: item.entry, key, value });
+		}
+	};
+
+	const act = (item: ExtensionItem, action: ExtensionFix) => {
+		if (item.badge === "community") {
+			if (action === "update") extensions.onAction({ kind: "update", entry: item.entry });
+			if (action === "remove") extensions.onAction({ kind: "remove", entry: item.entry });
+			return;
+		}
+		if (item.badge !== "package") return;
+		const target = item.summary;
+		const rowKey = piPackageKey(target);
+		if (action === "update") packages.onAction({ kind: "update", rowKey, target });
+		if (action === "remove") packages.onAction({ kind: "remove", rowKey, target });
+		if (action === "reveal" && target.installedPath) {
+			packages.onAction({ kind: "reveal", rowKey, path: target.installedPath });
+		}
+	};
+
+	const rowState = (item: ExtensionItem) => {
+		if (item.badge === "community") {
+			const key = installedExtensionKey(item.entry);
+			return { busy: extensions.busy.has(key), error: extensions.errors.get(key) };
+		}
+		if (item.badge === "package") {
+			const key = piPackageKey(item.summary);
+			return { busy: packages.busy.has(key), error: packages.errors.get(key) };
+		}
+		return { busy: false, error: undefined };
+	};
+
+	const toInstalled = () => setView({ tab: "installed" });
+	const detailItem = "detail" in view ? items.find((item) => item.key === view.detail) : undefined;
+
+	const packagesFailed = (
+		<SettingsNotice
+			variant="error"
+			rowId="packages-failed"
+			testId="packages-failed"
+			action={
+				<Button
+					variant="outline"
+					size="s"
+					tabIndex={0}
+					data-testid="packages-retry"
+					onClick={() => setPackagesAttempt((value) => value + 1)}
+				>
+					{t("common.retry")}
+				</Button>
+			}
+		>
+			{t("settings.packages.loadFailed")}
+		</SettingsNotice>
+	);
+
+	const list = (focusList: string, rows: readonly ExtensionItem[]) => (
+		<SettingsList
+			focusList={focusList}
+			label={t(
+				focusList === ATTENTION_LIST
+					? "settings.extensions.group.attention"
+					: "settings.extensions.group.all",
+			)}
+			rowIds={rows.map((item) => item.key)}
+			testId={`${focusList}-list`}
+			onRemove={(id) => {
+				const item = rows.find((candidate) => candidate.key === id);
+				if (item?.actions.remove && !rowState(item).busy) act(item, "remove");
+			}}
+		>
+			{rows.map((item) => {
+				const state = rowState(item);
+				return (
+					<ExtensionListRow
+						key={item.key}
+						item={item}
+						busy={state.busy}
+						error={state.error}
+						onOpen={() => setView({ detail: item.key })}
+						onToggle={(enabled) => toggle(item, enabled)}
+						onFix={(fix) => act(item, fix)}
+					/>
+				);
+			})}
+		</SettingsList>
+	);
+
+	const updateCount = packages.updates.size + extensions.updates.size;
+	const checking = packages.checkingUpdates || extensions.checkingUpdates;
+	const checkError = packages.errors.get(UPDATE_CHECK_KEY) ?? extensions.checkError;
+	const split = splitExtensions(items, query);
+
+	const installedTab: ReactNode[] = [
+		<div key="list" className="flex flex-col gap-24">
+			<div className="flex flex-col gap-8">
+				{loaded?.projectSettingsPath && !loaded.projectTrusted ? (
+					<SettingsNotice variant="info" testId="packages-project-untrusted">
+						{t("settings.packages.projectUntrusted")}
+					</SettingsNotice>
+				) : null}
+				<SettingsLine rowId="extensions-toolbar" className="flex items-center gap-8 py-8">
+					<ExtensionSearchField
+						testId="extensions-search"
+						label={t("settings.extensions.searchLabel")}
+						placeholder={t("settings.extensions.searchLabel")}
+						value={query}
+						onChange={setQuery}
+					/>
+					{packagesSupported ? (
+						<Button
+							variant="outline"
+							size="m"
+							tabIndex={0}
+							data-testid="packages-check-updates"
+							disabled={checking}
+							onClick={() => {
+								packages.checkUpdates();
+								if (installedSupported) extensions.checkUpdates();
+							}}
+						>
+							{t(checking ? "settings.packages.checkingUpdates" : "settings.packages.checkUpdates")}
+						</Button>
+					) : null}
+					{updateCount > 0 ? (
+						<Button
+							variant="primary"
+							size="m"
+							tabIndex={0}
+							data-testid="packages-update-all"
+							onClick={() => {
+								packages.updateAll();
+								extensions.updateFlagged(installed);
+							}}
+						>
+							{t("settings.packages.updateAll")}
+						</Button>
+					) : null}
+				</SettingsLine>
+				{checkError ? (
+					<span
+						data-testid="packages-check-error"
+						className="px-8 tr-text-metadata text-feedback-error"
+					>
+						{checkError}
+					</span>
+				) : null}
+			</div>
+			<div data-setting-id={SETTING.installedPackages.id} className="flex flex-col">
+				<div data-setting-id={SETTING.bundledExtensions.id} className="flex flex-col gap-24">
+					{split.attention.length > 0 ? (
+						<SettingsGroup
+							testId="extensions-attention"
+							title={t("settings.extensions.group.attention")}
+						>
+							{list(ATTENTION_LIST, split.attention)}
+						</SettingsGroup>
+					) : null}
+					<SettingsGroup testId="extensions-all" title={t("settings.extensions.group.all")}>
+						{split.all.length > 0 ? list(ALL_LIST, split.all) : null}
+						{query.trim() !== "" && split.all.length === 0 && split.attention.length === 0 ? (
+							<p
+								data-testid="extensions-no-match"
+								className="px-8 py-8 tr-text-metadata text-text-muted"
+							>
+								{t("settings.extensions.noMatch", { query: query.trim() })}
+							</p>
+						) : null}
+						{builtinRead === "loading" || (packagesSupported && catalog === "loading") ? (
+							<LoadingRegion rows={2} className="py-8" />
+						) : null}
+						{builtinRead === "failed" ? (
+							<SettingsNotice
+								variant="error"
+								rowId="extensions-failed"
+								testId="extensions-failed"
+								className="mt-8"
+								action={
+									<Button
+										variant="outline"
+										size="s"
+										tabIndex={0}
+										data-testid="extensions-retry"
+										loading={catalogRetrying}
+										onClick={() => {
+											setCatalogRetrying(true);
+											void refreshExtensionCatalog().finally(() => setCatalogRetrying(false));
+										}}
+									>
+										{t("common.retry")}
+									</Button>
+								}
+							>
+								{t("settings.extensions.loadFailed")}
+							</SettingsNotice>
+						) : null}
+						{packagesSupported && catalog === "failed" ? (
+							<div className="mt-8">{packagesFailed}</div>
+						) : null}
+					</SettingsGroup>
+				</div>
+			</div>
+		</div>,
+		...(packagesSupported
+			? [
+					<AdvancedLink
+						key="advanced"
+						count={loaded ? loaded.loose.length : null}
+						onOpen={() => setView({ advanced: true })}
+					/>,
+				]
+			: []),
+	];
+
+	const tab: ExtensionsTab = "tab" in view ? view.tab : "installed";
+	let body: ReactNode;
+	if (detailItem) {
+		const state = rowState(detailItem);
+		body = (
+			<ExtensionDetails
+				item={detailItem}
+				back={{
+					label: t("settings.nav.extensions"),
+					onBack: toInstalled,
+					returnTo: listRowId(detailItem),
+				}}
+				settings={extensionSettings}
+				settingsSupported={settingsSupported}
+				busy={state.busy}
+				error={state.error}
+				onToggle={(enabled) => toggle(detailItem, enabled)}
+				onSetting={(key, value) => changeSetting(detailItem, key, value)}
+				onAction={(action) => act(detailItem, action)}
+			/>
+		);
+	} else if ("advanced" in view && packagesSupported) {
+		body = (
+			<ExtensionsAdvanced
+				catalog={catalog}
+				back={{ label: t("settings.nav.extensions"), onBack: toInstalled, returnTo: ADVANCED_LINK }}
+				busy={packages.busy}
+				errors={packages.errors}
+				onAction={packages.onAction}
+				failed={packagesFailed}
+			/>
+		);
+	} else {
+		body = (
+			<SettingsPage
+				testId="settings-extensions"
+				title={t("settings.nav.extensions")}
+				description={t(
+					packagesSupported
+						? "settings.extensions.pageDescription"
+						: "settings.extensions.descriptionBundledOnly",
+				)}
+				action={
+					packagesSupported
+						? {
+								rowId: "extensions-add",
+								control: (
+									<Button
+										variant="primary"
+										size="m"
+										tabIndex={0}
+										data-testid="packages-install"
+										data-setting-id={SETTING.installPackage.id}
+										onClick={() => openInstall(null)}
+									>
+										{t("settings.extensions.addExtension")}
+									</Button>
+								),
+							}
+						: undefined
+				}
+			>
+				{browseSupported ? (
+					<SettingsTabs
+						rowId="extensions-tabs"
+						label={t("settings.nav.extensions")}
+						testId="extensions-tabs"
+						tabs={[
+							{
+								id: "installed",
+								label: t("settings.extensions.tab.installed"),
+								count: items.length,
+								testId: "extensions-tab-installed",
+							},
+							{
+								id: "discover",
+								label: t("settings.extensions.tab.discover"),
+								testId: "extensions-tab-discover",
+							},
+						]}
+						value={tab}
+						onSelect={(next: ExtensionsTab) => setView({ tab: next })}
+					>
+						{tab === "installed" ? (
+							installedTab
+						) : (
+							<ExtensionBrowse
+								read={browse.read}
+								query={browseQuery}
+								onQueryChange={setBrowseQuery}
+								onRetry={browse.retry}
+								onInstall={(entry) =>
+									openInstall({
+										source: entry.install,
+										title: entry.title ?? entry.name,
+										version: entry.version,
+										author: entry.author,
+										description: entry.description,
+									})
+								}
+							/>
+						)}
+					</SettingsTabs>
+				) : (
+					installedTab
+				)}
+			</SettingsPage>
+		);
+	}
 
 	return (
-		<SettingsPage
-			testId="settings-extensions"
-			title={t("settings.nav.extensions")}
-			description={t(
-				packagesSupported
-					? "settings.extensions.description"
-					: "settings.extensions.descriptionBundledOnly",
-			)}
-		>
-			{packagesSupported ? (
-				<SettingsGroup title={t("settings.extensions.group.packages")}>
-					<SettingsRow
-						{...settingProps(t, SETTING.installPackage)}
-						control={
-							<Button
-								variant="primary"
-								size="m"
-								tabIndex={0}
-								data-testid="packages-install"
-								onClick={() => openInstall(null)}
-							>
-								{t("settings.extensions.install")}
-							</Button>
-						}
-						sides={<GalleryLinks extensions={installedSupported} />}
-					/>
-				</SettingsGroup>
-			) : null}
-			<SettingsGroup
-				testId="settings-bundled-extensions"
-				title={t("settings.extensions.group.bundled")}
-			>
-				<ExtensionsCatalog
-					entries={Array.isArray(entries) ? withWebOnlyEntries(t, entries) : entries}
-					disabled={disabled}
-					onToggle={toggle}
-					settings={extensionSettings}
-					onSetting={settingsSupported ? changeSetting : undefined}
-					onRetry={() => {
-						setCatalogRetrying(true);
-						void refreshExtensionCatalog().finally(() => setCatalogRetrying(false));
-					}}
-					retrying={catalogRetrying}
-				/>
-			</SettingsGroup>
-			{packagesSupported ? (
-				<PiPackagesGroup
-					catalog={catalog}
-					updates={packages.updates}
-					extraUpdates={extensions.updates.size}
-					checkingUpdates={packages.checkingUpdates || extensions.checkingUpdates}
-					checkError={packages.errors.get(UPDATE_CHECK_KEY) ?? extensions.checkError}
-					busy={packages.busy}
-					errors={packages.errors}
-					expanded={packages.expanded}
-					onToggleExpanded={packages.toggleExpanded}
-					onAction={packages.onAction}
-					onUpdateAll={() => {
-						packages.updateAll();
-						extensions.updateFlagged(installed);
-					}}
-					onCheckUpdates={() => {
-						packages.checkUpdates();
-						if (installedSupported) extensions.checkUpdates();
-					}}
-					onRetry={() => setPackagesAttempt((value) => value + 1)}
-					extensionRows={installed.map((entry) => {
-						const key = installedExtensionKey(entry);
-						return {
-							id: installedExtensionRowId(entry),
-							onRemove: () => {
-								if (!extensions.busy.has(key)) extensions.onAction({ kind: "remove", entry });
-							},
-							render: (menu) => (
-								<InstalledExtensionRow
-									entry={entry}
-									enabled={!disabled.includes(entry.name)}
-									settings={extensionSettings[entry.name]}
-									settingsSupported={settingsSupported}
-									webLoad={webLoads.get(entry.name)}
-									updateAvailable={extensions.updates.has(key)}
-									busy={extensions.busy.has(key)}
-									error={extensions.errors.get(key)}
-									{...menu}
-									onAction={extensions.onAction}
-								/>
-							),
-						};
-					})}
-				/>
-			) : null}
-			{packagesSupported && browseSupported ? (
-				<ExtensionBrowse
-					read={browse.read}
-					query={browseQuery}
-					onQueryChange={setBrowseQuery}
-					onRetry={browse.retry}
-					onInstall={(entry) =>
-						openInstall({
-							source: entry.install,
-							title: entry.title ?? entry.name,
-							version: entry.version,
-							author: entry.author,
-							description: entry.description,
-						})
-					}
-				/>
-			) : null}
+		<>
+			{body}
 			{packagesSupported ? (
 				<>
 					<ConfirmDialog
@@ -445,8 +549,8 @@ export function ExtensionsSettings() {
 						description={t("settings.packages.removeDescription", {
 							path:
 								removeTarget?.scope === "project"
-									? (projectSettingsPath ?? settingsPath)
-									: settingsPath,
+									? (loaded?.projectSettingsPath ?? loaded?.settingsPath ?? "")
+									: (loaded?.settingsPath ?? ""),
 						})}
 						confirmLabel={t("settings.packages.removeConfirm")}
 						destructive
@@ -479,6 +583,6 @@ export function ExtensionsSettings() {
 					/>
 				</>
 			) : null}
-		</SettingsPage>
+		</>
 	);
 }

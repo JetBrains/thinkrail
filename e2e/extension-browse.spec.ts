@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { closeSettings, openAppFresh } from "./fixtures/app";
+import { openDiscover } from "./fixtures/extensionsPage";
 import {
 	type CatalogListing,
 	clearInstalledExtensions,
@@ -69,6 +70,7 @@ test("Browse lists the catalog with search, installed and incompatible marks, in
 	await serveExtensionCatalog(page, LISTINGS);
 	await declareExtensions(page, [PALETTE_DIR]);
 	const section = await openExtensionsSettings(page);
+	await openDiscover(page);
 	const browse = section.getByTestId("settings-extension-browse");
 	await expect(browse.getByTestId("extension-browse-trust")).toContainText(
 		"Listings are automatic and unreviewed",
@@ -146,6 +148,7 @@ test("Browse says when the catalog is unreachable, keeps the Installed list work
 	await serveExtensionCatalog(page, null);
 	await declareExtensions(page, [PALETTE_DIR]);
 	const section = await openExtensionsSettings(page);
+	await openDiscover(page);
 	const browse = section.getByTestId("settings-extension-browse");
 	await expect(browse.getByTestId("extension-browse-failed")).toContainText(
 		"Can't reach the extension catalog.",
@@ -153,12 +156,14 @@ test("Browse says when the catalog is unreachable, keeps the Installed list work
 	await expect(browse.getByTestId("extension-browse-failed")).toContainText(
 		"Your installed extensions keep working.",
 	);
+	await page.getByTestId("extensions-tab-installed").click();
 	await expect(
-		section.locator(`[data-testid="installed-extension-row"][data-name="${PALETTE_NAME}"]`),
+		section.locator(`[data-testid="extension-list-row"][data-name="${PALETTE_NAME}"]`),
 	).toHaveAttribute("data-state", "loaded");
-	await expect(section.getByTestId("settings-packages")).toBeVisible();
+	await expect(section.getByTestId("extensions-all")).toBeVisible();
 
 	await serveExtensionCatalog(page, []);
+	await openDiscover(page);
 	await browse.getByTestId("extension-browse-retry").click();
 	await expect(browse.getByTestId("extension-browse-empty")).toBeVisible();
 	await expect(browse.getByTestId("extension-browse-guide")).toHaveAttribute(

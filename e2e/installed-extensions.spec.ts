@@ -11,6 +11,7 @@ import {
 	openPersistedChat,
 	settingsDialog,
 } from "./fixtures/app";
+import { backToExtensions, extensionRow, openExtensionDetails } from "./fixtures/extensionsPage";
 import {
 	clearInstalledExtensions,
 	declareExtensions,
@@ -90,7 +91,6 @@ test("the palette sample installs from its folder through the dialog and lists w
 			.locator('[data-testid$="-gallery-link"]')
 			.evaluateAll((links) => links.map((link) => link.getAttribute("href")));
 	const galleries = ["https://thinkrail.ai/extensions/", "https://pi.dev/packages"];
-	expect(await galleryLinks(section)).toEqual(galleries);
 	await section.getByTestId("packages-install").click();
 	const dialog = page.getByTestId("install-package-dialog");
 	expect(await galleryLinks(dialog)).toEqual(galleries);
@@ -111,33 +111,39 @@ test("the palette sample installs from its folder through the dialog and lists w
 
 	const row = installedRow(page, PALETTE_NAME);
 	await expect(row).toHaveAttribute("data-state", "loaded");
-	await expect(row.getByTestId("installed-extension-kind")).toHaveText("ThinkRail extension");
+	await expect(row.getByTestId("extension-badge")).toHaveText("Community");
 	await expect(row).toContainText("Palette");
-	await expect(row).toContainText(PALETTE_DIR);
-	await expect(row.getByTestId("installed-extension-tool-color_palette")).toBeVisible();
-	await expect(row.getByTestId("installed-extension-cards")).toHaveText("Chat cards");
+	await expect(row.getByTestId("extension-adds")).toHaveText("Adds 1 agent tool · chat cards");
 	await expect(row.getByTestId(`extension-toggle-${PALETTE_NAME}`)).toHaveAttribute(
 		"data-active",
 		"true",
 	);
-	const setting = row.getByTestId(`extension-setting-${PALETTE_NAME}-contrast`);
+	const details = await openExtensionDetails(page, PALETTE_NAME);
+	await expect(details.getByTestId("extension-details-about")).toContainText(PALETTE_DIR);
+	await expect(details.getByTestId("extension-add-color_palette")).toBeVisible();
+	await expect(details.getByTestId("extension-adds-cards")).toContainText("Chat cards");
+	const setting = details.getByTestId(`extension-setting-${PALETTE_NAME}-contrast`);
 	await expect(setting).toContainText("Rate contrast");
 	await expect(setting).toContainText("WCAG contrast");
 
-	const settingToggle = row.getByTestId(`extension-setting-toggle-${PALETTE_NAME}-contrast`);
+	const settingToggle = details.getByTestId(`extension-setting-toggle-${PALETTE_NAME}-contrast`);
 	await expect(settingToggle).toHaveAttribute("data-active", "true");
 	await settingToggle.click();
 	await expect(settingToggle).toHaveAttribute("data-active", "false");
 	await closeSettings(page);
 	await page.reload();
 	await openExtensionsSettings(page);
+	await openExtensionDetails(page, PALETTE_NAME);
 	await expect(
-		installedRow(page, PALETTE_NAME).getByTestId(
-			`extension-setting-toggle-${PALETTE_NAME}-contrast`,
-		),
+		page.getByTestId(`extension-setting-toggle-${PALETTE_NAME}-contrast`),
 	).toHaveAttribute("data-active", "false");
-	await expect(page.getByTestId("settings-bundled-extensions")).toContainText("Visualize");
-	await expect(page.getByTestId("settings-bundled-extensions")).not.toContainText("Palette");
+	await backToExtensions(page);
+	await expect(extensionRow(page, "visualize").getByTestId("extension-badge")).toHaveText(
+		"Built in",
+	);
+	await expect(installedRow(page, PALETTE_NAME).getByTestId("extension-badge")).toHaveText(
+		"Community",
+	);
 });
 
 test("an extension asked for at repository scope installs globally in one click", async ({
@@ -211,10 +217,9 @@ test("a past palette call renders its card, keeps it while switched off and fall
 	const toggle = installedRow(page, PALETTE_NAME).getByTestId(`extension-toggle-${PALETTE_NAME}`);
 	await toggle.click();
 	await expect(toggle).toHaveAttribute("data-active", "false");
+	await openExtensionDetails(page, PALETTE_NAME);
 	await expect(
-		installedRow(page, PALETTE_NAME).getByTestId(
-			`extension-setting-toggle-${PALETTE_NAME}-contrast`,
-		),
+		page.getByTestId(`extension-setting-toggle-${PALETTE_NAME}-contrast`),
 	).toBeDisabled();
 	await closeSettings(page);
 	await expect(card.getByTestId("palette-card")).toBeVisible();
@@ -223,16 +228,14 @@ test("a past palette call renders its card, keeps it while switched off and fall
 	await openExtensionsSettings(page);
 	const row = installedRow(page, PALETTE_NAME);
 	await row.focus();
-	await page.keyboard.press("ArrowRight");
-	await expect(row.getByTestId("installed-extension-menu")).toBeFocused();
-	await page.keyboard.press("ArrowLeft");
-	await expect(row).toBeFocused();
-	await page.keyboard.press("Shift+F10");
-	await expect(page.getByTestId("installed-extension-menu-remove")).toBeVisible();
+	await page.keyboard.press("Enter");
+	await expect(page.getByTestId("extension-details")).toBeVisible();
+	await expect(page.getByTestId("settings-back")).toBeFocused();
+	await page.keyboard.press("ArrowDown");
 	await page.keyboard.press("Escape");
-	await expect(page.getByTestId("installed-extension-menu-remove")).toHaveCount(0);
+	await expect(page.getByTestId("settings-extensions")).toBeVisible();
 	await expect(settingsDialog(page)).toBeVisible();
-	await expect(row.locator(":focus")).toHaveCount(1);
+	await expect(installedRow(page, PALETTE_NAME)).toBeFocused();
 	await page.keyboard.press("Delete");
 	await page.getByTestId("installed-extension-remove-confirm").click();
 	await expect(installedRow(page, PALETTE_NAME)).toHaveCount(0, { timeout: 60_000 });
@@ -262,13 +265,17 @@ test("an extension built for a newer extension API is listed as incompatible and
 	await openExtensionsSettings(page);
 	const row = installedRow(page, "e2e-ext-incompatible");
 	await expect(row).toHaveAttribute("data-state", "incompatible");
-	await expect(row.getByTestId("installed-extension-incompatible-tag")).toBeVisible();
-	const notice = row.getByTestId("installed-extension-incompatible");
+	await expect(page.getByTestId("extensions-attention").locator(row)).toHaveCount(1);
+	await expect(row.getByTestId("extension-attention")).toHaveText("Incompatible");
+	await expect(row.getByTestId("extension-fix")).toHaveText("Update");
+	await expect(row.getByRole("switch")).toHaveCount(0);
+	await expect(row.getByTestId("extension-adds")).toHaveCount(0);
+	const details = await openExtensionDetails(page, "e2e-ext-incompatible");
+	const notice = details.getByTestId("installed-extension-incompatible");
 	await expect(notice).toContainText("Needs a newer ThinkRail");
 	await expect(notice).toContainText("2.0");
 	await expect(notice).toContainText("Update ThinkRail");
-	await expect(row.getByRole("switch")).toHaveCount(0);
-	await expect(row.getByTestId("installed-extension-brings")).toHaveCount(0);
+	await expect(details.getByRole("switch")).toHaveCount(0);
 	expect(existsSync(join(folder, "server-ran"))).toBe(false);
 	expect(requested).toEqual([]);
 	expect(await page.evaluate(() => "__e2eIncompatibleWebRan" in globalThis)).toBe(false);
@@ -286,13 +293,18 @@ test("a server half that fails to load shows the error on its row and the host k
 	const section = await openExtensionsSettings(page);
 	const row = installedRow(page, "e2e-ext-broken");
 	await expect(row).toHaveAttribute("data-state", "failed");
-	await expect(row.getByTestId("installed-extension-failed-tag")).toHaveText("Failed to load");
-	await expect(row.getByTestId("installed-extension-error")).toContainText(
+	await expect(row.getByTestId("extension-attention")).toHaveText("Failed to load");
+	await expect(row.getByTestId("extension-attention-summary")).toContainText(
 		"e2e broken server half",
 	);
 	await expect(row.getByRole("switch")).toHaveCount(0);
 	await expect(section.getByTestId("extension-toggle-visualize")).toBeVisible();
-	await expect(section.getByTestId("settings-packages")).toBeVisible();
+	await expect(section.getByTestId("extensions-all")).toBeVisible();
+	const details = await openExtensionDetails(page, "e2e-ext-broken");
+	await expect(details.getByTestId("installed-extension-error")).toContainText(
+		"e2e broken server half",
+	);
+	await backToExtensions(page);
 	await withWire(page, async (wire) => {
 		expect((await wire.request("extension.list", {})).length).toBeGreaterThan(1);
 	});

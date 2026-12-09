@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, type Page } from "@playwright/test";
 import type { ExtensionCatalogEntry } from "@thinkrail/contracts";
-import { openSettingsSection } from "./app";
 import { E2E_DATA_DIR, E2E_EXTENSION_CATALOG, E2E_EXTENSION_FIXTURES_DIR } from "./paths";
 import { E2eWire } from "./wire";
 
@@ -144,13 +143,11 @@ export async function serveExtensionCatalog(
 	);
 }
 
-export async function openExtensionsSettings(page: Page) {
-	await openSettingsSection(page, "extensions");
-	const section = page.getByTestId("settings-extensions");
-	await expect(section).toBeVisible();
-	return section;
-}
+export { openExtensionsSettings } from "./extensionsPage";
 
+/** An installed ThinkRail extension's row in the Installed list. */
 export function installedRow(page: Page, name: string) {
-	return page.locator(`[data-testid="installed-extension-row"][data-name="${name}"]`);
+	return page.locator(
+		`[data-testid="extension-list-row"][data-kind="community"][data-name="${name}"]`,
+	);
 }
