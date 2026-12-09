@@ -14,6 +14,7 @@ import {
 	registerWebExtensions,
 } from "./extensions";
 import { initializeFonts } from "./fonts";
+import { isHostSurface, startHostSurface } from "./hostSurface";
 import { useLocaleSync } from "./i18n";
 import { initNavigation } from "./navigation";
 import { initFilesTreePersistence } from "./panels/filesTreeState";
@@ -25,6 +26,7 @@ import { AppResourceHost } from "./shell/AppResourceHost";
 import { initArtifactsPersistence } from "./shell/artifactsPreference";
 import { installDeepLinks } from "./shell/deepLink";
 import { initDiffWrapPersistence } from "./shell/diffWrapPreference";
+import { hideLayoutTools } from "./shell/layout";
 import { initMarkdownOutlinePersistence } from "./shell/markdownOutlinePreference";
 import { preferenceStorage, readPreference, writePreference } from "./shell/preferenceStorage";
 import { Shell } from "./shell/Shell";
@@ -95,6 +97,10 @@ function startApp(): void {
 	initNavigation();
 	installDeepLinks();
 	registerServiceWorker();
+	if (isHostSurface()) {
+		hideLayoutTools(["projects"]);
+		startHostSurface();
+	}
 	installExtensionHost();
 	registerWebExtensions();
 	const preferences = preferenceStorage(getStablePreferenceAdapter());

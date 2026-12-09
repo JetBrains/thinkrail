@@ -59,6 +59,8 @@ convention; their boundary is held by convention + spec. Sibling edges live here
 | `lib` | shared path/array primitives + highlighting | yes | [lib/SPEC.md](src/lib/SPEC.md) |
 | `speech` | local voice dictation for every text field: one page-level layer, mic capture → `/speech` socket → the focused field | yes | [speech/SPEC.md](src/speech/SPEC.md) |
 | `access` | who this browser is to its host before the app connects: whoami, device-key sign-in, the Claim / Join / Locked pages, re-sign on reconnect | yes | [access/SPEC.md](src/access/SPEC.md) |
+| `hostShell` | the desktop's trusted shell page (`shell.html`): the tree across hosts, switching, Add server, one surface per host | yes | [hostShell/SPEC.md](src/hostShell/SPEC.md) |
+| `hostSurface` | this app as one host's surface in that shell: its overview and route out, `navigate` in | yes | [hostSurface/SPEC.md](src/hostSurface/SPEC.md) |
 | `settingsKit` | every Settings building block (page, group, row with Changed/Reset, choice, slider, number field, disclosure, list row, draft) and the markup-driven keyboard walk, jump and flash | yes | [settingsKit/SPEC.md](src/settingsKit/SPEC.md) |
 
 Leaf utilities without their own spec: `serviceWorker.ts` (registers `/sw.js` in a secure context; a page that cannot run one — an insecure origin, a webview without worker support — stays a page, and a rejected registration is dropped, not reported, because it is expected there), `constants/` (branding — the product name, storage/event prefixes, and the one
@@ -72,7 +74,8 @@ the in-app notice and toast look built on them is [NOTIFICATIONS.md](src/styles/
 Outside `src/`, **[`scripts/`](scripts/SPEC.md)** is the build-time generator module — it runs under Bun,
 never ships, and turns those three JSON sources into `styles/generated/` (plus the vendored provider
 marks into `chat/generated/`).
-`index.html` names the product and links the local, symbol-only SVG favicon derived from the same
+`shell.html` is the build's second page, the desktop's trusted shell ([[submodule-web-host-shell]]); a plain
+browser tab stays one host and never needs it ([[remote-access]] Decision 6). `index.html` names the product and links the local, symbol-only SVG favicon derived from the same
 ThinkRail artwork as the shell logo (compact enough for browser-tab sizes and light/dark browser chrome).
 It also links two generated raster fallbacks for clients that skip SVG icons, such as Safari 18 and earlier
 and tools that only fetch `/favicon.ico`:
@@ -214,6 +217,8 @@ change. `dist/` therefore has no profiler timers (`actualStartTime` is absent fr
 - `themes` → `constants` (the branding storage prefix scopes the first-paint hint and the user-theme cache), `clientPreferences` (native-stable hint storage); `transport` hydrates the store's user-theme snapshot and `shell`'s theme effect installs it
 - `fonts` → `contracts`, `constants` (the first-paint hint key), `clientPreferences` (native-stable hint storage and the desktop signal); `transport` hydrates the store's custom-font snapshot, `shell`'s fonts effect applies the settings and installs the faces, `main.tsx` applies the hint before React, and `panels` (the Appearance font groups) reads its bundled faces, probes and weight preview
 - `i18n` → `store`, `contracts` (types), `@thinkrail/locales`; `transport` hydrates the store's local-language snapshot, `main.tsx`'s `App` mounts `useLocaleSync` once and `panels` renders the Language page from its pure derivations
+- `hostShell` → `contracts` (host-shell types and envelope checks), `ui`, `themes` (first-paint theme), `components` (`AttentionDot`, `RunningIcon`, `QuietScrollArea`), React, Remix Icon; it is its own page (`shell.html` → `hostShell/main.tsx`) and imports no `store`, `transport`, `shell`, `panels` or `extensions`, so it carries no host's code
+- `hostSurface` → `contracts`, `store` (the overview it reads); `main.tsx` starts it and hides the Projects tool in a surface (`shell/layout`'s `hideLayoutTools`), and `shell`'s `ProjectHome` reads `isHostSurface` to leave out its projects navigator
 - `access` → `contracts` (the access wire and proof transcripts), `store` (the connection status `watchAccess` follows), `ui`, React, Remix Icon; never `transport` — its `/access/*` calls are plain same-origin HTTP made before the transport exists; `main.tsx` composes it and `panels` (People & devices) builds invite links with its `inviteLink`
 - **Any module may → `@thinkrail/locales/react`** (`useT`, `<T>`, `currentLocale`) for its UI text — the one cross-cutting edge besides `lib`; user-facing text is never a literal ([[architecture]] Decision 23)
 - `speech` → `transport` (`openSpeechSocket`, `speech.*` requests), `store` (the host's `speech` status), `contracts`, `ui`, `lib` (platform chord, modal and text-entry checks), React, Remix Icon; `main.tsx` mounts its `DictationLayer` once, which serves every text field on the page; `chat`'s composer imports only `DICTATION_EVENT`, and `panels` (Settings → Voice input) its labels

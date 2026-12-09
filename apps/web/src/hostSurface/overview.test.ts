@@ -1,0 +1,91 @@
+import { expect, test } from "bun:test";
+import type { Project, SessionStateRecord, Workspace } from "@thinkrail/contracts";
+import { t } from "@thinkrail/locales/react";
+import { surfaceOverview } from "./overview";
+
+const project = (id: string, name: string, kind?: "chats"): Project => ({
+	id,
+	name,
+	path: `/p/${id}`,
+	slug: id,
+	lastOpened: 1,
+	...(kind ? { kind } : {}),
+});
+
+const workspace = (id: string, projectId: string, name: string): Workspace => ({
+	id,
+	projectId,
+	name,
+	branch: name,
+	worktreePath: `/p/${projectId}/${id}`,
+	baseBranch: "main",
+});
+
+const quiet: SessionStateRecord["state"] = {
+	execution: "idle",
+	runId: null,
+	needsInput: null,
+	completion: null,
+	completionUnread: false,
+	queuedCount: 0,
+	backgroundWork: false,
+};
+
+test("the overview lists repository projects and their known workspaces with their markers", () => {
+	const overview = surfaceOverview(
+		{
+			status: "connected",
+			projects: [
+				project("chats", "Chats", "chats"),
+				project("p1", "backend"),
+				project("p2", "site"),
+			],
+			workspaces: {
+				p1: [workspace("w1", "p1", "fix-login"), workspace("w2", "p1", "billing")],
+			},
+			sessionStateByWorkspace: {
+				w1: {
+					s1: {
+						sessionId: "s1",
+						projectId: "p1",
+						workspaceId: "w1",
+						state: { ...quiet, execution: "running", runId: "r1" },
+					},
+				},
+				w2: {
+					s2: {
+						sessionId: "s2",
+						projectId: "p1",
+						workspaceId: "w2",
+						state: {
+							...quiet,
+							runId: "r2",
+							completion: { completionId: "c", outcome: "succeeded" },
+							completionUnread: true,
+						},
+					},
+				},
+			},
+			selectedProjectId: "p1",
+			activeWorkspaceId: "w1",
+		},
+		t,
+	);
+	expect(overview).toEqual({
+		connection: "connected",
+		projects: [
+			{
+				id: "p1",
+				name: "backend",
+				attention: "attention",
+				workspaces: [
+					{ id: "w1", name: "fix-login", attention: "running" },
+					{ id: "w2", name: "billing", attention: "attention" },
+				],
+			},
+			{ id: "p2", name: "site", attention: "none", workspaces: [] },
+		],
+		activeProjectId: "p1",
+		activeWorkspaceId: "w1",
+	});
+});
