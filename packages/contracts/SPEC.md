@@ -75,7 +75,10 @@ table (§ Method access), kept here so a client can hide what its principal may 
   code, so it needs no protocol bump. One code is only ever logged by the host, never sent:
   **`SPEECH_MODEL_ALIAS_FAILED`**, no ASCII alias could be made for a non-ASCII Windows speech model path
   ([[submodule-server-speech]]), which Error Tracking must tell apart from the engine failure that follows.
-  It stays out of the closed `SPEECH_ERROR_CODES`, which the UI words. One code is named by the client
+  It stays out of the closed `SPEECH_ERROR_CODES`, which the UI words. The four spawner codes
+  **`SPAWNER_UNSUPPORTED`**, **`SPAWNER_INVALID_SPEC`**, **`SPAWNER_COMMAND_FAILED`** and
+  **`SPAWNER_START_TIMEOUT`** say why a gateway could not run a person's host ([[submodule-server-spawner]])
+  so its admin surface and Error Tracking tell them apart; no wire method returns them yet. One code is named by the client
   and never sent by the host: **`FRAME_TOO_LARGE`**, a request refused before sending because its frame exceeds `WS_MAX_FRAME_BYTES`
   (below) — the composer hands that prompt back to its draft instead of losing it.
   **`EXTENSION_UI_UNSUPPORTED`** is also used locally: the host's in-process extension UI rejects

@@ -1891,6 +1891,10 @@ export type WsErrorCode =
 	| "EXTENSION_DISABLED"
 	| "UNKNOWN_EXTENSION_QUERY"
 	| "SPEECH_MODEL_ALIAS_FAILED"
+	| "SPAWNER_UNSUPPORTED"
+	| "SPAWNER_INVALID_SPEC"
+	| "SPAWNER_COMMAND_FAILED"
+	| "SPAWNER_START_TIMEOUT"
 	| SpeechErrorCode;
 
 export type WsErrorDetail = { reason: string; params?: Record<string, string | number> };
