@@ -299,6 +299,14 @@ or a path that is not in that method's params fails to compile.
   extension dialog, by `response.id`). A path may name an array of ids (`workspace.removalCheck`). A call
   whose params name none of its listed resources acts on the whole host.
 - **`ACCESS_DENIED`** is the `WsErrorCode` of a refused request.
+- **`shared`**: named no resource, the call needs only some live grant at its level, since it reveals no
+  project, workspace or chat — `model.list` / `default` / `clampThinking` / `refresh`, `extension.list`,
+  `locales.list`, `themes.list`, `fonts.list`, `client.reportError`, the device's own `push.vapidKey` /
+  `subscribe` / `unsubscribe` / `test`, `client.subscribe`, and `presence.update` (which, naming a chat,
+  needs read on it).
+- **`lists`**: a catalog — `project.list`, `session.stateList`, `workspace.list` (by project),
+  `session.list` (by workspace). A named resource needs only to be visible (granted, inside a grant, or
+  holding one), and the host answers only what the grants reach ([[submodule-server-access]]).
 - `extension.query` is a host-level `write` until extensions declare their own query policies.
 
 ## Access (v147)
@@ -375,8 +383,8 @@ or a path that is not in that method's params fails to compile.
   (`PushSubscribeParams { subscription: WebPushSubscriptionJson }`, a browser's
   `PushSubscription.toJSON()`) and `push.unsubscribe` → `Ack`, for the connection's own device;
   `push.test` → `PushSent { sent }`; `push.openChat` (`PushOpenChatParams { workspaceId, sessionId }`, on
-  that session) → `PushSent`. The host-level ones name no resource, so a principal with only scoped
-  grants would be refused them; scoped grants revisit this.
+  that session) → `PushSent`. The host-level ones are `shared`: a guest's device subscribes too, and the
+  notifier pushes it only the chats it reads.
 - **Refusals** (`WsErrorCode`): `WEB_PUSH_NO_DEVICE` (the connection is no device, e.g. the owner-token
   holder), `WEB_PUSH_INVALID`, `WEB_PUSH_ENDPOINT_REFUSED` (not a known push service), and
   `WEB_PUSH_NOT_SUBSCRIBED` (`push.test` from a device without a subscription).
@@ -385,6 +393,33 @@ or a path that is not in that method's params fails to compile.
   ([[submodule-web-navigation]] § Route contract), which the host puts in a push and the web in a
   Remote control link; `isAppRoute` accepts only `/` or `/#/v1…` (no query, no second `#`, no
   whitespace, at most 2048 characters), so a route can never leave the app.
+
+## Share (v151)
+
+`share.ts` is the wire of sharing a chat with other people ([[remote-access]] Decision 2,
+[[submodule-server-host]] § Share), from **`SHARE_PROTOCOL_VERSION`** (151):
+
+- **Scopes.** `AccessScope { kind: "project" | "workspace" | "session", id }` (`ACCESS_SCOPE_KINDS`,
+  `isAccessScope`, `sameScope`); `AccessScopedGrant { role, scope, expiresAt? }`, listed on
+  `AccessPerson.grants` and `AccessPrincipalSummary.grants` (live ones only). `AccessInviteParams` gains
+  `scope` (a share: the role on that scope only, never `owner`) and `grantTtlMinutes` (the access ends
+  that long after the invite; absent, never); `AccessInviteSummary` and `PendingJoin` carry the `scope`
+  (and `grantExpiresAt`). `SHARE_EXPIRY_MINUTES` are the Share dialog's choices (1 hour, 1 day, 7 days,
+  never). **`access.revokeGrant`** (`AccessRevokeGrantParams { personId, scope }`, host admin) → `Ack`.
+- **Presence.** `presence.update` (`PresenceUpdateParams { sessionId | null, typing? }`) → `Ack`; the push
+  channel **`presence.changed`** carries `PresenceChanged { sessionId, viewers: PresenceViewer[] }`,
+  `PresenceViewer { id, name, owner, typing }` (`id` a person, or `owner` for an owner-token holder
+  before the host has an owner person, whose `name` is then empty). `PRESENCE_TYPING_MS` (6 s) is how long
+  one `typing: true` counts.
+- **Interest.** `client.subscribe` (`ClientSubscribeParams { sessionIds: string[] | null }`) → `Ack`: the
+  connection's `pi.event` narrows to those chats; `null` is every chat.
+- **Attribution.** `MessageAuthor { personId, name, deviceId?, device? }` on `WireUserMessage.author` and
+  `WireToolResultMessage.answeredBy`, in transcripts and live message events.
+- **Dialogs only some may answer.** `ExtUiRequest` dialogs gain `answerAccess?: "execute" | "admin"`
+  (absent: whoever may prompt) and `guestApproval?: GuestApproval { guests, tool }`, the guest tool
+  approval, a select over `GUEST_APPROVAL_OPTIONS` (`once`, `guest`, `deny`) the web words itself.
+  `SessionState.awaitingOther` tells a connection that may not answer the pending dialog that the chat waits
+  for someone else.
 
 ## Host shell
 

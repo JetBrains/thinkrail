@@ -96,14 +96,14 @@ describe("METHOD_POLICIES", () => {
 		for (const method of reads) expect([method, policyOf(method).access]).toEqual([method, "read"]);
 	});
 
-	test("lets any reader manage its own device's Web Push, and push a chat it reads", () => {
+	test("lets any granted reader manage its own device's Web Push, and push a chat it reads", () => {
 		for (const method of [
 			"push.vapidKey",
 			"push.subscribe",
 			"push.unsubscribe",
 			"push.test",
 		] as const) {
-			expect([method, policyOf(method)]).toEqual([method, { access: "read" }]);
+			expect([method, policyOf(method)]).toEqual([method, { access: "read", shared: true }]);
 		}
 		expect(policyOf("push.openChat")).toEqual({
 			access: "read",
@@ -112,6 +112,48 @@ describe("METHOD_POLICIES", () => {
 				["session", "sessionId"],
 			],
 		});
+	});
+
+	test("filters the catalogs for scoped principals instead of refusing them", () => {
+		expect(policyOf("project.list")).toEqual({ access: "read", lists: true });
+		expect(policyOf("session.stateList")).toEqual({ access: "read", lists: true });
+		expect(policyOf("workspace.list")).toEqual({
+			access: "read",
+			on: [["project", "projectId"]],
+			lists: true,
+		});
+		expect(policyOf("session.list")).toEqual({
+			access: "read",
+			on: [["workspace", "workspaceId"]],
+			lists: true,
+		});
+	});
+
+	test("shares only host-wide reads that name no project, workspace or chat", () => {
+		const sharedMethods = (Object.keys(METHOD_POLICIES) as WsMethodName[]).filter(
+			(method) => policyOf(method).shared,
+		);
+		const expected: WsMethodName[] = [
+			"client.reportError",
+			"client.subscribe",
+			"extension.list",
+			"fonts.list",
+			"locales.list",
+			"model.clampThinking",
+			"model.default",
+			"model.list",
+			"model.refresh",
+			"presence.update",
+			"push.subscribe",
+			"push.test",
+			"push.unsubscribe",
+			"push.vapidKey",
+			"themes.list",
+		];
+		expect(sharedMethods.sort()).toEqual(expected.sort());
+		for (const method of sharedMethods)
+			expect([method, policyOf(method).access]).toEqual([method, "read"]);
+		expect(policyOf("presence.update").on).toEqual([["session", "sessionId"]]);
 	});
 
 	test("ties session calls to the session they act on", () => {

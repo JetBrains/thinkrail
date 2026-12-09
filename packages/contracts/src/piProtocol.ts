@@ -26,6 +26,7 @@ import type {
 	UserMessage,
 } from "@earendil-works/pi-ai";
 import type { ProviderAuthKind, ProviderWarning } from "./domain";
+import type { GuestApproval } from "./share";
 
 const NON_EXECUTABLE_TOOL_CALL_STOP_REASONS: ReadonlySet<string> = new Set([
 	"error",
@@ -96,6 +97,8 @@ export interface SessionState {
 	completionUnread: boolean;
 	queuedCount: number;
 	backgroundWork: boolean;
+	/** The session waits for a dialog this connection may not answer, e.g. the owner's approval of a guest's command. */
+	awaitingOther?: true;
 }
 
 export function isSessionWorking(state: SessionState): boolean {
@@ -304,6 +307,10 @@ interface ExtUiDialogAnchor {
 	toolCallId?: string;
 	/** The input that call will run with, as the asking host saw it — shown in full inside the prompt. */
 	toolInput?: Record<string, unknown>;
+	/** What a connection needs on the chat to see and answer it; absent, `write` (anyone who may prompt). */
+	answerAccess?: "execute" | "admin";
+	/** The guest tool approval: a select over `GUEST_APPROVAL_OPTIONS`. */
+	guestApproval?: GuestApproval;
 }
 
 export type ExtUiRequest =
@@ -373,12 +380,25 @@ export interface RefImage {
 
 export type WireImage = RefImage | ImageContent;
 
+/** Who sent a message or answered a question, from the chat's `thinkrail-author` entries. */
+export interface MessageAuthor {
+	personId: string;
+	name: string;
+	deviceId?: string;
+	/** The device's name when the message was sent. */
+	device?: string;
+}
+
 export type WireUserMessage = Omit<UserMessage, "content"> & {
 	content: string | (TextContent | WireImage)[];
+	/** The person who sent it, when the host knows one. */
+	author?: MessageAuthor;
 };
 
 export type WireToolResultMessage = Omit<ToolResultMessage, "content"> & {
 	content: (TextContent | WireImage)[];
+	/** The person whose answer (to a question or a dialog on this call) the result carries. */
+	answeredBy?: MessageAuthor;
 };
 
 export type WireMessage =

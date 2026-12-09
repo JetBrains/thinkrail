@@ -23,6 +23,10 @@ export interface MethodPolicy<Path extends string = string> {
 	readonly access: MethodAccess;
 	/** The resources the call acts on; when none of these params is present the call acts on the whole host. */
 	readonly on?: readonly AccessResourceParam<Path>[];
+	/** Named no resource, the call needs only some live grant at `access`, not a host grant: it reveals no project, workspace or chat. */
+	readonly shared?: true;
+	/** A catalog: a named resource needs only to be visible (granted, inside a grant, or holding one), and the handler answers only what the grants reach. Implies `shared`. */
+	readonly lists?: true;
 }
 
 type KeysOf<T> = T extends unknown ? keyof T & string : never;
@@ -41,6 +45,16 @@ const on = <Path extends string>(
 	access: MethodAccess,
 	...params: AccessResourceParam<Path>[]
 ): MethodPolicy<Path> => ({ access, on: params });
+const shared = <Path extends string>(
+	access: MethodAccess,
+	...params: AccessResourceParam<Path>[]
+): MethodPolicy<Path> =>
+	params.length > 0 ? { access, on: params, shared: true } : { access, shared: true };
+const lists = <Path extends string>(
+	access: MethodAccess,
+	...params: AccessResourceParam<Path>[]
+): MethodPolicy<Path> =>
+	params.length > 0 ? { access, on: params, lists: true } : { access, lists: true };
 
 const PROJECT_ID = ["project", "projectId"] as const;
 const PROJECT_BY_ID = ["project", "id"] as const;
@@ -55,7 +69,7 @@ export const METHOD_POLICIES: {
 	readonly [M in WsMethodName]: MethodPolicy<ParamPath<WsParams<M>>>;
 } = {
 	"project.open": host("write"),
-	"project.list": host("read"),
+	"project.list": lists("read"),
 	"project.close": on("write", PROJECT_BY_ID),
 	"project.rename": on("write", PROJECT_BY_ID),
 	"project.move": on("write", PROJECT_BY_ID, ["project", "targetId"]),
@@ -83,7 +97,7 @@ export const METHOD_POLICIES: {
 	"workspace.listExisting": on("read", PROJECT_ID),
 	"workspace.openExisting": on("write", PROJECT_ID),
 	"workspace.resolvePath": host("read"),
-	"workspace.list": on("read", PROJECT_ID),
+	"workspace.list": lists("read", PROJECT_ID),
 	"workspace.openReview": on("read", WORKSPACE_ID),
 	"workspace.branchStatus": on("read", WORKSPACE_ID),
 	"workspace.push": on("write", WORKSPACE_ID),
@@ -175,7 +189,7 @@ export const METHOD_POLICIES: {
 	"dialog.selectDirectory": host("write"),
 	"skill.list": on("read", PROJECT_ID),
 	"skills.state": on("read", WORKSPACE_ID),
-	"extension.list": host("read"),
+	"extension.list": shared("read"),
 	"extension.query": host("write"),
 
 	"packages.list": on("read", WORKSPACE_ID),
@@ -189,11 +203,11 @@ export const METHOD_POLICIES: {
 	"extensions.update": host("admin"),
 	"extensions.checkUpdates": host("read"),
 	"extensions.browse": host("read"),
-	"locales.list": host("read"),
+	"locales.list": shared("read"),
 	"locales.reveal": host("write"),
-	"themes.list": host("read"),
+	"themes.list": shared("read"),
 	"themes.reveal": host("write"),
-	"fonts.list": host("read"),
+	"fonts.list": shared("read"),
 	"fonts.installed": host("read"),
 	"fonts.reveal": host("write"),
 	"attachments.copyLocal": on("execute", WORKSPACE_ID),
@@ -222,8 +236,8 @@ export const METHOD_POLICIES: {
 	"session.extUiReply": on("write", ["dialog", "response.id"]),
 	"session.respondToTool": on("write", SESSION_ID),
 	"session.answerQuestion": on("write", SESSION_ID),
-	"session.list": on("read", WORKSPACE_ID),
-	"session.stateList": host("read"),
+	"session.list": lists("read", WORKSPACE_ID),
+	"session.stateList": lists("read"),
 	"session.acknowledgeCompletion": on("write", SESSION_ID),
 	"session.nudge": on("write", WORKSPACE_ID, SESSION_ID),
 	"session.activityList": host("read"),
@@ -238,10 +252,10 @@ export const METHOD_POLICIES: {
 	"subagent.list": on("read", WORKSPACE_ID),
 	"subagent.getTranscript": on("read", WORKSPACE_ID, PARENT_SESSION),
 
-	"model.list": host("read"),
-	"model.clampThinking": host("read"),
-	"model.refresh": host("read"),
-	"model.default": host("read"),
+	"model.list": shared("read"),
+	"model.clampThinking": shared("read"),
+	"model.refresh": shared("read"),
+	"model.default": shared("read"),
 	"model.contextSettings": host("read"),
 	"model.setContextWindow": host("admin"),
 	"cacheWarming.get": host("read"),
@@ -271,7 +285,7 @@ export const METHOD_POLICIES: {
 	"feedback.respond": host("write"),
 	"feedback.survey": host("read"),
 	"feedback.survey.submit": host("write"),
-	"client.reportError": host("read"),
+	"client.reportError": shared("read"),
 	"history.search": on(
 		"read",
 		["session", "scope.sessionId"],
@@ -338,10 +352,13 @@ export const METHOD_POLICIES: {
 	"access.setTailscale": host("admin"),
 	"access.relayLink": host("admin"),
 	"access.relayUnlink": host("admin"),
+	"access.revokeGrant": host("admin"),
+	"presence.update": shared("read", SESSION_ID),
+	"client.subscribe": shared("read"),
 
-	"push.vapidKey": host("read"),
-	"push.subscribe": host("read"),
-	"push.unsubscribe": host("read"),
-	"push.test": host("read"),
+	"push.vapidKey": shared("read"),
+	"push.subscribe": shared("read"),
+	"push.unsubscribe": shared("read"),
+	"push.test": shared("read"),
 	"push.openChat": on("read", WORKSPACE_ID, SESSION_ID),
 };
