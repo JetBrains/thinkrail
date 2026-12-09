@@ -65,7 +65,7 @@ describe("attributeTailnet", () => {
 			changed: true,
 		});
 		expect(attributeTailnet(state, OLYA).changed).toBe(false);
-		const [pending] = accessState(state).pending;
+		const [pending] = accessState(state, []).pending;
 		expect(pending).toMatchObject({
 			personName: "Olya",
 			deviceName: "olya-phone",
@@ -74,15 +74,15 @@ describe("attributeTailnet", () => {
 		});
 		expect(pending?.code).toBeUndefined();
 		attributeTailnet(state, { loginName: "dana@example.com", displayName: "Dana" });
-		expect(accessState(state).pending.find((join) => join.personName === "Dana")?.deviceName).toBe(
-			"",
-		);
+		expect(
+			accessState(state, []).pending.find((join) => join.personName === "Dana")?.deviceName,
+		).toBe("");
 		approveJoin(state, pending?.id ?? "");
 		expect(attributeTailnet(state, OLYA).principal).toMatchObject({
 			kind: "person",
 			grants: [{ role: "viewer", on: "host" }],
 		});
-		expect(accessState(state).people.find((person) => !person.owner)?.tailnetLogins).toEqual([
+		expect(accessState(state, []).people.find((person) => !person.owner)?.tailnetLogins).toEqual([
 			"olya@example.com",
 		]);
 	});
@@ -90,7 +90,7 @@ describe("attributeTailnet", () => {
 	test("a refused login stays refused for the retention window, then may ask again", () => {
 		setTailscale(state, { enabled: true });
 		attributeTailnet(state, OLYA);
-		denyJoin(state, accessState(state).pending[0]?.id ?? "");
+		denyJoin(state, accessState(state, []).pending[0]?.id ?? "");
 		expect(attributeTailnet(state, OLYA)).toMatchObject({
 			waiting: { status: "denied" },
 			changed: false,
@@ -115,7 +115,7 @@ describe("attributeTailnet", () => {
 		expect(setTailscale(state, { ownerLogins: ["olya@example.com"] })).toBeNull();
 		expect(setTailscale(state, { newPeople: "viewer" })).toBeNull();
 		expect(setTailscale(state, { serve: true })).toEqual({ tailnet: true });
-		expect(accessState(state).tailscale).toEqual({
+		expect(accessState(state, []).tailscale).toEqual({
 			enabled: true,
 			newPeople: "viewer",
 			serve: true,

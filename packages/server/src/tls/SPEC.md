@@ -14,8 +14,9 @@ tags: [remote, tls, public-surface-checked]
 Gives a node a browser reaches (`thinkrail serve --public`, `thinkrail relay`) a browser-trusted
 certificate with no domain, no Caddy and no ACME dependency ([[remote-access]] Decision 8): a minimal
 RFC 8555 client, the PKCS#10 request it finalizes with, a manager that keeps one certificate valid on disk
-and in memory, and detection of the host's own public address. Nothing serves with it yet; the launcher
-that does wires `http01Handler` on port 80 and hot-swaps `current()` into `Bun.serve` on `onChange`.
+and in memory, and detection of the host's own public address. `host` serves with it
+([[submodule-server-host]] § Listeners): `bootHost({ acme })` builds the manager, `http01Handler` answers
+on port 80 and every `onChange` moves the https listener onto the new certificate.
 
 ## Boundary
 

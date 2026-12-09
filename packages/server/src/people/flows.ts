@@ -182,6 +182,7 @@ export function whoami(
 	state: PeopleState,
 	principal: Principal,
 	protocolVersion: number,
+	publicUrls: readonly string[],
 	tailnet?: AccessTailnetWait,
 ): AccessWhoami {
 	return {
@@ -190,6 +191,7 @@ export function whoami(
 		hostName: state.hostName,
 		hostPublicKey: state.identity.publicKey,
 		protocolVersion,
+		publicUrls: [...publicUrls],
 		principal: summaryOf(state, principal),
 		...(tailnet && principal.kind === "anonymous" ? { tailnet } : {}),
 	};
@@ -202,6 +204,11 @@ export function issueChallenge(state: PeopleState): AccessChallenge {
 /** A fresh claim link token while the host has no owner person, else null. */
 export function mintClaimToken(state: PeopleState): LinkToken | null {
 	return state.store.hasOwner() ? null : state.claims.mint();
+}
+
+/** The claim token still waiting to be used while the host has no owner person, else null. */
+export function liveClaimToken(state: PeopleState): LinkToken | null {
+	return state.store.hasOwner() ? null : state.claims.live();
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

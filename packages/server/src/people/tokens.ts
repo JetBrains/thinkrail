@@ -64,6 +64,10 @@ export class ClaimTokens {
 		return this.#current.expiresAt > this.#now() ? this.#current : "expired";
 	}
 
+	live(): LinkToken | null {
+		return this.#current && this.#current.expiresAt > this.#now() ? this.#current : null;
+	}
+
 	consume(): void {
 		this.#current = null;
 	}

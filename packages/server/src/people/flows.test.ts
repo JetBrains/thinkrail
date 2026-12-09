@@ -23,6 +23,7 @@ import {
 	issueChallenge,
 	join,
 	joinStatus,
+	liveClaimToken,
 	mintClaimToken,
 	type PeopleState,
 	principalFor,
@@ -127,6 +128,7 @@ describe("claim", () => {
 	test("refuses a second claim, an expired or unknown token and a wrong MAC", () => {
 		const first = mintClaimToken(state);
 		if (!first) throw new Error("no claim token");
+		expect(liveClaimToken(state)).toEqual(first);
 		const body = claimBody(newDevice(), first.token);
 		const wrongMac = { ...body, mac: tokenMac("other", body.devicePublicKey, body.challenge) };
 		expect(refusal(() => claim(state, wrongMac))).toBe("invalid-proof");
@@ -134,10 +136,12 @@ describe("claim", () => {
 			"unknown-token",
 		);
 		now += CLAIM_TTL_MS;
+		expect(liveClaimToken(state)).toBeNull();
 		expect(refusal(() => claim(state, claimBody(newDevice(), first.token)))).toBe("expired");
 		const second = mintClaimToken(state);
 		if (!second) throw new Error("no claim token");
 		claim(state, claimBody(newDevice(), second.token));
+		expect(liveClaimToken(state)).toBeNull();
 		const third = state.claims.mint();
 		expect(refusal(() => claim(state, claimBody(newDevice(), third.token, "Mallory")))).toBe(
 			"already-claimed",
