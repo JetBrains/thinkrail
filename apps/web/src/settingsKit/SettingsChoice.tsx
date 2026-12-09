@@ -39,7 +39,7 @@ const STEPS: Readonly<Record<SettingsChoiceLayout, Readonly<Record<string, 1 | -
 
 const DONE_KEYS = new Set(["Enter", " "]);
 
-const OPTION = '[role="option"]';
+export type SettingsChoiceItemRole = "option" | "tab";
 
 const enabled = <T extends string>(option: SettingsChoiceOption<T>, disabled: boolean) =>
 	!disabled && option.disabled !== true;
@@ -226,7 +226,10 @@ export function useSettingsChoice<T extends string, E extends WalkElement<E>>({
 	layout = "segmented",
 	cost = "cheap",
 	disabled = false,
-}: SettingsChoiceProps<T>): SettingsChoiceState<T, E> {
+	itemRole = "option",
+}: SettingsChoiceProps<T> & {
+	itemRole?: SettingsChoiceItemRole;
+}): SettingsChoiceState<T, E> {
 	const keys = useLocalKeys("settings", LOCAL_KEY_DEFAULTS.settings);
 	const [pending, setPending] = useState<T | null>(null);
 	const [requested, setRequested] = useState<T | null>(null);
@@ -247,7 +250,7 @@ export function useSettingsChoice<T extends string, E extends WalkElement<E>>({
 	const onKeyDown = (event: ChoiceKeyEvent<E>) => {
 		const press = event.nativeEvent;
 		if (event.defaultPrevented || isImeComposing(press)) return;
-		const choices = Array.from(event.currentTarget.querySelectorAll(OPTION));
+		const choices = Array.from(event.currentTarget.querySelectorAll(`[role="${itemRole}"]`));
 		const twin = twinArrow(keys.match(press));
 		const plain = !(press.altKey || press.ctrlKey || press.metaKey || press.shiftKey);
 		const key = twin ?? (plain ? press.key : null);

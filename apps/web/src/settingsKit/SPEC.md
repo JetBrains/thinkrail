@@ -11,15 +11,16 @@ tags: [ui, keyboard, settings, public-surface-checked]
 
 ## Responsibility
 
-The one home of every Settings building block — page, group, row with Changed/Reset, line, notice,
-choice, slider, number field, disclosure, list row, draft — and of the keyboard engine that walks a
+The one home of every Settings building block — page (with its back row and header action), tabs, group,
+row with Changed/Reset, line, notice, choice, slider, number field, disclosure, list row, draft — and of the keyboard engine that walks a
 section as a tree of rows with the arrows. Every Settings contributor imports it: `panels` (the dialog and its sections), `shell` (Layout
 and Keyboard) and `updates`. It knows nothing about which settings exist or how they are stored: rows take
 their label and id from `panels/settingsCatalog`, and resets from `panels/settingDefaults`.
 
 ## Boundary
 
-- **Public surface (barrel):** `SettingsPage`, `SettingsGroup`, `SettingsGroupAction`, `SettingsScope`,
+- **Public surface (barrel):** `SettingsPage`, `SettingsBack`, `SettingsSections`, `SettingsTabs`,
+  `SettingsTab`, `SettingsGroup`, `SettingsGroupAction`, `SettingsScope`,
   `SettingsSubheading`, `SettingsRow`, `SettingsReset`, `SettingsLine`, `SettingsNotice`,
   `SettingsNoticeVariant`, `SettingsChoice`, `SettingsChoiceOption`, `SettingsChoiceLayout`,
   `SettingsChoiceCost`, `SettingsSlider`, `SettingsRangeTrack`, `SettingsNumberField`,
@@ -72,13 +73,15 @@ gated and async sections, renders on the long Keyboard page). Names live once in
   item may carry one too.
 - A row's parts are every focusable inside it that belongs to no nested unit, minus `aria-hidden` pointer
   duplicates and file inputs. A part is a **control** when it edits a value: a `role="listbox"` (the
-  choice), a text field or textarea, a range or a select. The row's **switch** is its first
+  choice) or a `role="tablist"` (the tabs, a cheap choice of view), a text field or textarea, a range or a
+  select. The row's **switch** is its first
   `role="switch"` (or a `data-setting-toggle`, Visible models' tri-state provider toggle) outside a
   control; its **primary** is `data-setting-primary` (a list row's Edit/Details/apply; the KeybindingTree
   shortcut item, which marks itself `data-focus-row-primary`). Every other part is a **button** — Reset,
   Edit, ×, Copy path, Open folder, a popup trigger such as a font or model picker, a description link —
   ordered as they show on screen: top to bottom, then left to right on a line. `data-setting-reset` marks
   the Reset among them. `data-setting-control` marks `SettingsRow`'s control slot; the walk does not read it.
+- `data-setting-back` marks a sub-view's back row (`SettingsPage`'s `back`); Esc on a row presses it.
 - `data-setting-clean` marks a number field whose draft equals the saved value; `data-pending` an
   expensive choice's pending option; `data-setting-flash` a jump's transient flash.
 - Lists reuse focus recovery's `data-focus-list` and `data-focus-row`, and the row itself is focus
@@ -147,8 +150,10 @@ unit-tested on a fake DOM (`settingsFakeDom.test.ts`, which also parses static m
   ↑/↓ at its edge are consumed, so ↓↓↓ through a theme list never falls out of it.
 - **Delete** (`settings.reset`) clicks the row's (or tree item's) Reset, moving focus to the row first
   when it was inside it. Not while typing: in a text field only a clean number field resets.
-- **Esc** from a control or a button returns to its row. On a row it calls `toResults` when given (the
-  dialog passes it only while a search jump can be returned to: query kept, same section), else `toNav`.
+- **Esc** from a control or a button returns to its row. On a row it presses the view's back row when it
+  has one (a sub-view: Esc steps back to the view it was opened from before it ever leaves the section),
+  else calls `toResults` when given (the dialog passes it only while a search jump can be returned to: query
+  kept, same section), else `toNav`.
   `escapeStep` is the dialog's whole ladder past the content: results after a jump, else nav; results →
   clear; search → clear, then nav; nav → close.
 - **Esc and Radix.** Radix's dialog decides in document capture, before any element sees the press, and
@@ -174,7 +179,25 @@ unit-tested on a fake DOM (`settingsFakeDom.test.ts`, which also parses static m
 ## Blocks
 
 - **`SettingsPage`** titles a section; its header keeps the documented close-button reserve
-  (`pr-[2rem]`), because the dialog's Close floats over the content's top-right corner.
+  (`pr-[2rem]`), because the dialog's Close floats over the content's top-right corner. An optional
+  `action={{ rowId, control }}` sits beside the title as a container walk row (Extensions' **Add
+  extension**). With `back={{ label, onBack, returnTo? }}` the page is a **sub-view** (a section-local view
+  such as an extension's details): a ‹ back row (`settings-back`, its own stop, marked `data-setting-back`)
+  comes first, Esc on any row presses it (*The walk*), and once `onBack` has rendered the parent view focus
+  returns, a frame later, to the row named `returnTo` — the row the sub-view was opened from — else the
+  first row. A sub-view that mounts while focus is outside the content (its opener unmounted with focus on
+  it) takes focus on its back row, so the keyboard never falls out of the pane. The walk stays DOM-driven:
+  a sub-view is just different rows, and the parent keeps its own view state. Rejected: a router or a view
+  stack in the kit (the views are one section's state) and a `toBack` exit threaded through the dialog
+  (the dialog does not know a section's views).
+- **`SettingsSections`** lays out groups separated by a rule — a page's body and a tab panel share it.
+- **`SettingsTabs`** (user, 2026-12-09: underlined tabs, not the segmented choice, which reads as a value
+  toggle) is one walk row holding an underlined `role="tablist"` of `role="tab"` buttons (`aria-selected`,
+  `aria-controls` the one `role="tabpanel"` it renders, an optional count pill). The walk treats the tablist
+  as a row **control**, so the existing rules apply unchanged: Enter or Space enter it at the selected tab,
+  ←/→ move *and select* (cheap), Esc or Enter return to the row, ↓ leaves for the next row. Its state and
+  keys are `useSettingsChoice`'s (cheap, segmented) with `itemRole: "tab"`, not a second key engine.
+  Rejected: a free-standing tablist outside the walk (a tab stop the arrows would skip).
 - **`SettingsRow`** takes `settingId` (or a `rowId`), `label`, `description`, `control`, `sides`,
   `reset={{ changed, onReset }}` and `layout`: `inline` (default), `stacked` (the control under the label,
   Reset beside it) or `card` (stacked inside a bordered card). It renders a `<fieldset>` labelled by its
