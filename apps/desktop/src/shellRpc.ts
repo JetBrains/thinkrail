@@ -15,9 +15,7 @@ export type ShellRpc = {
 			removeHost: { params: { hostId: string }; response: undefined };
 			surfacePreload: { params: { hostId: string }; response: string | null };
 		};
-		messages: {
-			titleBarDoubleClick: undefined;
-		};
+		messages: Record<string, never>;
 	};
 	webview: {
 		requests: Record<string, never>;
