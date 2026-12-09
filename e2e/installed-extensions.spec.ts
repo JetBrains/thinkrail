@@ -11,7 +11,13 @@ import {
 	openPersistedChat,
 	settingsDialog,
 } from "./fixtures/app";
-import { backToExtensions, extensionRow, openExtensionDetails } from "./fixtures/extensionsPage";
+import {
+	backToExtensions,
+	extensionRow,
+	openExtensionDetails,
+	openInstalledTab,
+	openInstallFromLink,
+} from "./fixtures/extensionsPage";
 import {
 	clearInstalledExtensions,
 	declareExtensions,
@@ -85,15 +91,18 @@ test("the palette sample installs from its folder through the dialog and lists w
 }) => {
 	test.setTimeout(120_000);
 	await openAppFresh(page);
-	const section = await openExtensionsSettings(page);
+	await openExtensionsSettings(page);
 	const galleryLinks = (scope: Locator) =>
 		scope
 			.locator('[data-testid$="-gallery-link"]')
 			.evaluateAll((links) => links.map((link) => link.getAttribute("href")));
-	const galleries = ["https://thinkrail.ai/extensions/", "https://pi.dev/packages"];
-	await section.getByTestId("packages-install").click();
-	const dialog = page.getByTestId("install-package-dialog");
-	expect(await galleryLinks(dialog)).toEqual(galleries);
+	const dialog = await openInstallFromLink(page);
+	expect(await galleryLinks(page.getByTestId("extension-browse-footer"))).toEqual([
+		"https://thinkrail.ai/extensions/",
+		"https://pi.dev/packages",
+	]);
+	expect(await galleryLinks(dialog)).toEqual(["https://pi.dev/packages"]);
+	await expect(dialog).toContainText("Install from a link");
 	await dialog.getByTestId("install-package-source").fill(PALETTE_DIR);
 	await expect(dialog.getByTestId("install-package-echo")).toContainText("local folder or file");
 	await dialog.getByTestId("install-package-submit").click();
@@ -102,12 +111,16 @@ test("the palette sample installs from its folder through the dialog and lists w
 		"data-kind",
 		"extension",
 	);
-	await expect(dialog).toContainText("Installed Palette");
+	await expect(dialog).toContainText("Palette is ready");
+	await expect(dialog).toContainText(
+		"New chats have it now. Open chats get it after their current reply.",
+	);
 	await expect(dialog.getByTestId("install-package-chips")).toContainText("color_palette");
 	await expect(dialog.getByTestId("install-package-cards")).toHaveText("Chat cards");
 	await expect(dialog.getByTestId("install-package-settings")).toContainText("Rate contrast");
 	await dialog.getByTestId("install-package-done").click();
 	await expect(dialog).toBeHidden();
+	await openInstalledTab(page);
 
 	const row = installedRow(page, PALETTE_NAME);
 	await expect(row).toHaveAttribute("data-state", "loaded");
@@ -157,10 +170,14 @@ test("an extension asked for at repository scope installs globally in one click"
 		await wire.request("project.setTrust", { id: project.id, trusted: true, resources: true });
 	});
 	await enterDefaultWorkspace(page);
-	const section = await openExtensionsSettings(page);
-	await section.getByTestId("packages-install").click();
-	const dialog = page.getByTestId("install-package-dialog");
+	await openExtensionsSettings(page);
+	const dialog = await openInstallFromLink(page);
 	await dialog.getByTestId("install-package-source").fill(PALETTE_DIR);
+	await expect(dialog).toContainText("Where should it work?");
+	await expect(dialog.getByTestId("install-package-scope-user")).toHaveText("All my projects");
+	await expect(dialog.getByTestId("install-package-scope-project")).toHaveText(
+		"Only sample-project",
+	);
 	await dialog.getByTestId("install-package-scope-project").click();
 	await expect(dialog.getByTestId("install-package-scope-project")).toHaveAttribute(
 		"data-active",
@@ -178,6 +195,7 @@ test("an extension asked for at repository scope installs globally in one click"
 		"extension",
 	);
 	await dialog.getByTestId("install-package-done").click();
+	await openInstalledTab(page);
 	await expect(installedRow(page, PALETTE_NAME)).toHaveAttribute("data-state", "loaded");
 });
 
