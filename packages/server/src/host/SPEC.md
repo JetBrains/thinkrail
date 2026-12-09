@@ -75,21 +75,54 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
 ## Access
 
 Every connection carries a principal ([[submodule-server-access]]): `SocketData.principal` for a socket,
-and the principal an HTTP request is served for. Today both are always `LOCAL_OWNER` — the wire stays
-unauthenticated (Decision 7) — and the two places that pick it are the only ones a transport with real
-authentication changes.
+and the principal an HTTP request is served for. `fetch` picks it once per request, before anything else
+(`accessAuth.ts` over [[submodule-server-people]]):
 
+- **Owner credentials.** `?owner=<token>`, the `tr_owner` cookie or `Authorization: Bearer <token>`
+  matching the owner token make the request `LOCAL_OWNER`. A non-socket `GET` carrying `?owner=` is
+  answered `302` to the same path and query without it (`Referrer-Policy: no-referrer`), and a valid token
+  becomes `tr_owner=<token>; HttpOnly; SameSite=Strict; Path=/; Max-Age=<400 days>` (`Secure` over https):
+  the launchers open their client with `?owner=` once and the token never stays in the address bar. The
+  `/ws` and `/speech` upgrades keep the query, so a raw socket client authenticates with it. Cookies ignore
+  ports, so two hosts on one hostname with different data dirs share the name and overwrite each other's
+  cookie; one data dir means one token, so launchers on one machine agree.
+- **Device sessions.** The `tr_session` cookie names a live session: the person principal with their
+  grants, `personId` and `deviceId`.
+- **Otherwise** the request is `ANONYMOUS`.
+
+Then:
+
+- **`/access/*`** (`accessRoutes.ts`) is public: `GET whoami` (`AccessWhoami`: host id, fingerprint, name,
+  public key, protocol version, the request's principal summary), `GET challenge`, and `POST session`,
+  `claim`, `join`, `join-status`, `sign-out` (which drops the session and clears both cookies). JSON in
+  and out with `Cache-Control: no-store`; every `POST` must carry `X-ThinkRail-Request: access`
+  (`ACCESS_REQUEST_HEADER`, a non-simple header, the same CSRF rule as fonts and attachments) or is 403
+  `missing-header`. A refusal is `{ error: AccessErrorCode }` with 400 / 401 / 403 / 404 / 409 / 410 / 429.
+  A session or claim answer sets `tr_session` (`HttpOnly; SameSite=Strict; Path=/`, 14 days). An
+  anonymous address gets 30 requests a minute (polling `join-status` is free) and 10 failed proofs
+  (`invalid-proof`, `unknown-device`, `unknown-token`, `unknown-join`) a minute, after which the proof
+  routes answer 429 until the window turns. A claim or a join calls `onChanged`, which publishes
+  `access.changed`.
+- **Socket admission:** an anonymous `/ws` or `/speech` upgrade is answered 401; the socket keeps the
+  principal it was admitted with for its whole life.
 - **Wire:** each request is checked by `access.authorize(principal, method, params, resourceLocator)`
   before the replay cache and `handleRequest`; a refusal answers `ACCESS_DENIED` at once, is never cached,
   and is not reported to Error Tracking.
-- **HTTP and side sockets:** `fetch` asks `refusedRoute` (`accessGate.ts`) first. `routeAccess.ts` names
+- **HTTP and side sockets:** `fetch` asks `refusedRoute` (`accessGate.ts`) next. `routeAccess.ts` names
   what each route needs: `/files`, `/blob`, `/view` read the workspace in their path; `PUT /attachments`
   writes its `?workspace=` (or the host); fonts are read host-wide and uploaded at `admin`; `/images` and
-  `/extensions` are host-wide reads; `/speech` is a host-wide write; the static app, `/health` and the
-  `/ws` upgrade are public (the wire is checked per request). A refusal is a plain 403.
+  `/extensions` are host-wide reads; `/speech` is a host-wide write; the static app, `/health`, `/access/*`
+  and the `/ws` upgrade (past admission) are public (the wire is checked per request). A refusal is a
+  plain 403.
+- **`server.welcome.access`** carries the socket's `AccessPrincipalSummary` (`{ kind, personId?, name?,
+  role }`; the owner-token holder is named by the owner person when one exists).
 - **`resourceLocator`** places a resource from live state: `getWorkspace` (workspace → project),
   `getSessionWorkspaceId` (a loaded session → workspace), `terminalWorkspaceId`, `extUiSessionId` (a
   pending extension dialog → session).
+- **Boot and stop:** `createServer` mints a claim token while the host has no owner person (the claim
+  link `serve` prints); `stop` forgets the in-memory people state (sessions, challenges, links), as a
+  restart does. `RunningServer.ownerToken` / `BootedHost.ownerToken` hand the current token to the
+  launcher.
 
 ## Boundary
 

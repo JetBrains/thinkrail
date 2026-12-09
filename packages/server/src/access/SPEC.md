@@ -4,7 +4,7 @@ type: submodule-design
 status: active
 title: access — principals, grants and the one authorization check
 parent: module-server
-references: [remote-access, module-contracts]
+references: [remote-access, module-contracts, submodule-server-people]
 ---
 
 ## Responsibility
@@ -16,16 +16,20 @@ authorization decision in the host: every wire request (by its method's `METHOD_
 [[module-contracts]] § Method access) and every HTTP byte route and side socket (by `host`'s
 `routeAccess`) pass through them before a handler runs. The product and roadmap are in [[remote-access]].
 
-Today every connection is the **local owner** (`LOCAL_OWNER`, one `owner` grant on the host), so nothing
-is refused; the module exists so that the first non-owner principal changes who connects, not how a
-request is checked.
+Three kinds of principal reach the check. **`LOCAL_OWNER`** (`kind: "owner"`, one `owner` grant on the
+host) is the holder of the owner token. A **person** (`kind: "person"`) is a signed-in device: it carries
+the person's grants plus its `personId` and `deviceId`, by which revocation finds its connections.
+**`ANONYMOUS`** proved nothing and holds no grant. Which one a request is, `host` decides from its
+credentials through [[submodule-server-people]]; this module never sees a credential.
 
 ## Boundary
 
-- **Owns:** `Principal`, `Grant`, `Role` (`viewer` → `read`, `prompter` → `write`, `full` → `execute`,
-  `owner` → `admin`; `ROLE_ACCESS`), `LOCAL_OWNER`, `authorize`, `authorizeAccess`,
-  `AccessDeniedError` (`CodedError("ACCESS_DENIED")`), and the `ResourceLocator` port through which it
-  learns where a resource lives.
+- **Owns:** `Principal` (with optional `personId` / `deviceId`), `Grant`, `Role` (`ROLES` is contracts'
+  `ACCESS_ROLES`: `viewer` → `read`, `prompter` → `write`, `full` → `execute`, `owner` → `admin`;
+  `ROLE_ACCESS`), `LOCAL_OWNER`, `ANONYMOUS`, `authorize`, `authorizeAccess`, `hostRoleOf` (the highest
+  live host role, or null) and `hasHostAccess` (a host grant reaching a level — e.g. who receives an
+  admin-only push), `AccessDeniedError` (`CodedError("ACCESS_DENIED")`), and the `ResourceLocator` port
+  through which it learns where a resource lives.
 - **Public surface:** the `index.ts` barrel.
 - **Allowed deps:** `@thinkrail/contracts` (the method table and access levels), `@thinkrail/shared`
   (`CodedError`). A leaf: it never imports `host` or a feature module; `host` injects the locator built

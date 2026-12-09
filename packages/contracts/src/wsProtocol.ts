@@ -1,3 +1,4 @@
+import type { ServerWelcomeAccess } from "./access";
 import type { ChatAttachmentResult } from "./attachments";
 import type {
 	AppConfig,
@@ -173,7 +174,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 148;
+export const PROTOCOL_VERSION = 149;
+export const ACCESS_PROTOCOL_VERSION = 149;
 export const WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION = 148;
 export const RESOURCES_TOOL_PROTOCOL_VERSION = 147;
 export const CONTEXT_BREAKDOWN_PROTOCOL_VERSION = 146;
@@ -298,6 +300,8 @@ export interface ServerWelcome {
 	config: AppConfig;
 	/** Voice input state, from `SPEECH_PROTOCOL_VERSION`; later changes arrive on `speech.changed`. */
 	speech?: SpeechStatus;
+	/** Who this connection acts as, from `ACCESS_PROTOCOL_VERSION`. */
+	access?: ServerWelcomeAccess;
 }
 
 /** A projectless chat: its `kind: "chat"` workspace in the Chats container plus the one session it owns. */

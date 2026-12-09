@@ -26,6 +26,8 @@ export interface BootedHost {
 	readonly server: RunningServer;
 	readonly port: number;
 	readonly requested: number;
+	/** The owner token at boot; the launcher opens its own client with it (`?owner=`). */
+	readonly ownerToken: string;
 }
 
 function attachProcessSignals(server: RunningServer): RunningServer {
@@ -52,6 +54,9 @@ function attachProcessSignals(server: RunningServer): RunningServer {
 	return {
 		get port() {
 			return server.port;
+		},
+		get ownerToken() {
+			return server.ownerToken;
 		},
 		startAttributionClaim: () => server.startAttributionClaim(),
 		stop,
@@ -84,7 +89,7 @@ export async function bootHost(options: BootHostOptions): Promise<BootedHost> {
 	});
 	const server = attachProcessSignals(running);
 	log.info(`listening on port ${server.port}`);
-	return { server, port: server.port, requested };
+	return { server, port: server.port, requested, ownerToken: server.ownerToken };
 }
 
 export function reportDesktopError(error: unknown, scope: string): void {

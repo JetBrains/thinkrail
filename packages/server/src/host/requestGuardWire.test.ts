@@ -60,6 +60,7 @@ async function upgradeStatus(path: string, headers: Record<string, string>): Pro
 			Upgrade: "websocket",
 			"Sec-WebSocket-Version": "13",
 			"Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
+			Authorization: `Bearer ${server.ownerToken}`,
 			...headers,
 		},
 	});
