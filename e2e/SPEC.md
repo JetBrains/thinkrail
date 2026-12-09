@@ -691,6 +691,7 @@ contexts, so a page is the local owner without a spec doing anything; a spec tha
 browser passes `ANONYMOUS_STORAGE_STATE`. Raw wire clients pass `?owner=` (`fixtures/wire.ts`); sockets a
 page opens itself ride on its cookie. The session lives only as long as that host process, so a spec that
 restarts its own host (`ask-restart.live.spec.ts`) opens `ownerUrl` again afterwards instead of reloading.
+The binary host binds the CLI's default `127.0.0.1`, so its origin is `http://127.0.0.1:<port>`.
 
 The no-agent setup seeds a test-owned empty `models.json` and never reads or copies developer
 `auth.json` or `models.json`; provider scenarios use synthetic fixtures, and the separately authorized
