@@ -124,9 +124,9 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   page loads only its own workspace's files — and `connect-src 'none'; worker-src 'none'; object-src 'none';
   form-action 'none'`. The page's scripts run (it is the user's own file, opened on purpose), but in an
   opaque origin that touches nothing of the app, and with no fetch or WebSocket they cannot reach the
-  host's unauthenticated wire (Decision 7); the request guard refuses its `Origin: null` socket as well. Never add CORS headers to it: they would let any website read
-  workspace files — any site can make an opaque-origin document, so even `Access-Control-Allow-Origin: null`
-  would. Known limitation that follows: what browsers fetch in CORS mode from the page's opaque origin — a
+  host's unauthenticated wire (Decision 7); the request guard refuses its `Origin: null` socket as well.
+  Never add CORS headers to it: they would let any website read workspace files — any site can make an
+  opaque-origin document, so even `Access-Control-Allow-Origin: null` would. Known limitation that follows: what browsers fetch in CORS mode from the page's opaque origin — a
   module script by `src` and `@font-face` files — does not load (classic scripts, inline modules,
   stylesheets, images and `data:` fonts do); lifting it needs an isolated preview origin, not CORS, the `fonts` poller's `fonts.changed` nudge reaching
   only sockets whose `?protocol=` is at least `FONTS_PROTOCOL_VERSION`; the **`/extensions/<name>/<token>/<file>`**
@@ -1351,8 +1351,8 @@ enabled/confirmed choice before entering analytics attribution.
 - **An upload must carry its guard header, else 403:** a font `X-ThinkRail-Request: font-upload`
   (`USER_FONT_UPLOAD_HEADER`), a chat attachment `X-ThinkRail-Request: attachment-upload`
   (`CHAT_ATTACHMENT_UPLOAD_HEADER`). The host has no auth and no CORS, and checks `Origin` only on socket
-  upgrades ([[architecture]] Decision 7). A cross-origin upload needs a CORS preflight — by the `PUT` method, and by the non-simple
-  header whatever the method — which both routes answer 405 with no `Access-Control-*` headers, so another
+  upgrades ([[architecture]] Decision 7). A cross-origin upload needs a CORS preflight — by the `PUT`
+  method, and by the non-simple header whatever the method — which both routes answer 405 with no `Access-Control-*` headers, so another
   website's write never leaves the browser; the same-origin client needs no preflight. Never add CORS
   headers to `/fonts/` or `/attachments/`, and keep the header check should either route ever accept a
   simple method such as `POST`. They are the host's only HTTP writes because the alternatives fail the
