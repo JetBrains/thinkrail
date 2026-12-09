@@ -290,8 +290,9 @@ restart and toggle-reload regressions on upgrades.
   services call has just run it — all within the deadline. It does not clear the queues (the loader is
   discarded) nor apply extension flags (the pass has none). It relies on the queues carrying every
   registration of a load until bind and on a later session bind's re-registration merging over the boot one.
-  Installed halves use the same loop through `extensionFactories`: the boot pass applies their queued
-  providers and native providers when the installed registry already holds them, and
+  Installed halves use the same loop through `extensionFactories`, each half in its own loader and all of
+  them side by side under the shared deadline, so one that never settles is skipped alone: the boot pass
+  applies their queued providers and native providers when the installed registry already holds them, and
   `refreshInstalledExtensionProviders` replays those two queues on the active runtime when that registry
   reconciles — the ordinary startup path, because the host prepares its first generation before the
   registry starts — merges the ids into `extensionProviderIds`, and answers whether it applied anything so

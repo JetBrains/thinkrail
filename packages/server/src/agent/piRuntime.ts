@@ -363,36 +363,82 @@ async function loadInstalledServerHalves(
 	return loader.getExtensions();
 }
 
-async function registerInstalledExtensionProviders(
+function installedHalfGroups(factories: readonly InlineExtension[]): InlineExtension[][] {
+	const groups = new Map<string, InlineExtension[]>();
+	factories.forEach((factory, index) => {
+		const name = typeof factory === "function" ? `#${index}` : factory.name.replace(/#\d+$/, "");
+		const group = groups.get(name);
+		if (group) group.push(factory);
+		else groups.set(name, [factory]);
+	});
+	return [...groups.values()];
+}
+
+interface InstalledHalfPass {
+	readonly applied: number;
+	readonly failures: number;
+	readonly registered: ReadonlySet<string>;
+	readonly missed: boolean;
+}
+
+async function registerInstalledHalf(
 	runtime: ModelRuntime,
+	factories: readonly InlineExtension[],
 	deadline: number,
 	options?: { virtualModels?: boolean },
-): Promise<ExtensionProviderPass> {
-	const factories = installedExtensionFactorySource();
-	if (factories.length === 0) return NO_EXTENSION_PROVIDERS;
-	const timeout = Math.max(0, deadline - Date.now());
+): Promise<InstalledHalfPass> {
 	let loaded: LoadExtensionsResult | undefined;
 	try {
-		loaded = await settleWithin(loadInstalledServerHalves(factories), timeout);
-	} catch (error) {
-		log.warn("installed extensions could not be loaded for the model catalog", error);
-		return NO_EXTENSION_PROVIDERS;
-	}
-	if (!loaded) {
-		log.warn(
-			`installed extension loading ran out of the ${EXTENSION_LOAD_TIMEOUT_MS}ms catalog deadline; their providers join the catalog when a chat loads the extension`,
+		loaded = await settleWithin(
+			loadInstalledServerHalves(factories),
+			Math.max(0, deadline - Date.now()),
 		);
-		return NO_EXTENSION_PROVIDERS;
+	} catch (error) {
+		log.warn("an installed extension could not be loaded for the model catalog", error);
+		return { applied: 0, failures: 1, registered: new Set(), missed: false };
 	}
+	if (!loaded) return { applied: 0, failures: 0, registered: new Set(), missed: true };
 	const { applied, failures, registered } = applyPendingProviderRegistrations(
 		runtime,
 		loaded,
 		options,
 	);
-	const total = loaded.errors.length + failures;
-	if (total > 0) {
+	return {
+		applied,
+		failures: failures + loaded.errors.length,
+		registered,
+		missed: false,
+	};
+}
+
+async function registerInstalledExtensionProviders(
+	runtime: ModelRuntime,
+	deadline: number,
+	options?: { virtualModels?: boolean },
+): Promise<ExtensionProviderPass> {
+	const groups = installedHalfGroups(installedExtensionFactorySource());
+	if (groups.length === 0) return NO_EXTENSION_PROVIDERS;
+	const passes = await Promise.all(
+		groups.map((factories) => registerInstalledHalf(runtime, factories, deadline, options)),
+	);
+	let applied = 0;
+	let failures = 0;
+	let missed = 0;
+	const registered = new Set<string>();
+	for (const pass of passes) {
+		applied += pass.applied;
+		failures += pass.failures;
+		missed += pass.missed ? 1 : 0;
+		for (const id of pass.registered) registered.add(id);
+	}
+	if (failures > 0) {
 		log.warn(
-			`installed extensions: ${total} load or registration failure(s) skipped for the model catalog`,
+			`installed extensions: ${failures} load or registration failure(s) skipped for the model catalog`,
+		);
+	}
+	if (missed > 0) {
+		log.warn(
+			`installed extensions: ${missed} server half(es) ran out of the ${EXTENSION_LOAD_TIMEOUT_MS}ms catalog deadline; their providers join the catalog when a chat loads them`,
 		);
 	}
 	return { applied, registered };

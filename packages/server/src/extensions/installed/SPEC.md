@@ -236,6 +236,8 @@ A folder source is never copied: it loads from where it is, and nothing under it
   for `provider.status`, and the host publishes `provider.changed` when the late pass applied anything.
   Switching an extension on after start re-runs that late pass from the settings publisher, so its provider
   joins without a chat; switching one off keeps its registrations, like removal.
+  Each installed half loads through its own loader, side by side with its siblings, so one that never settles
+  is skipped alone and the others still register; the pass's deadline is shared.
   The catalog pass registers no virtual model: a virtual model's route binds the session that registered it,
   so a chat's loader owns one.
   Accepted gaps: it only adds, so removing an extension leaves its registrations on the active runtime

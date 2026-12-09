@@ -418,6 +418,59 @@ test("a broken installed server half is skipped without failing the generation o
 	});
 });
 
+test("a stalled installed half does not hide another half's provider", async () => {
+	const hooks = globalThis as typeof globalThis & {
+		__thinkrailInstalledGate?: Promise<void>;
+		__thinkrailInstalledGateStarted?: () => void;
+		__thinkrailInstalledGateOpen?: () => void;
+	};
+	await inAgentDir(async ({ root }) => {
+		configureInstalledExtensionFactories(installedExtensionFactories);
+		const { dataDir, stop } = installedExtensionsFor(root);
+		try {
+			await installedExtensions()?.reconcile();
+			const generation = await preparedGeneration();
+			activatePiRuntimeGeneration(generation);
+			const stalled = writeInstalledHalf(root, "stalled-ext", { gate: true });
+			const healthy = writeInstalledHalf(root, "healthy-ext");
+			let signalStarted = () => {};
+			const started = new Promise<void>((resolve) => {
+				signalStarted = resolve;
+			});
+			hooks.__thinkrailInstalledGateStarted = signalStarted;
+			hooks.__thinkrailInstalledGate = new Promise((resolve) => {
+				hooks.__thinkrailInstalledGateOpen = resolve;
+			});
+			writeFileSync(
+				join(dataDir, "extensions.json"),
+				JSON.stringify({ extensions: [stalled, healthy] }),
+			);
+			await installedExtensions()?.reconcile();
+			const refreshing = refreshInstalledExtensionProviders();
+			await Promise.race([
+				started,
+				Bun.sleep(5_000).then(() => {
+					throw new Error("the stalled installed half never started loading");
+				}),
+			]);
+			for (let i = 0; i < 100; i += 1) {
+				if (generation.runtime.getRegisteredProviderIds().includes("healthy-ext")) break;
+				await Bun.sleep(10);
+			}
+			expect(generation.runtime.getRegisteredProviderIds()).toContain("healthy-ext");
+			expect(generation.runtime.getRegisteredProviderIds()).not.toContain("stalled-ext");
+			hooks.__thinkrailInstalledGateOpen?.();
+			expect(await refreshing).toBe(true);
+			expect(generation.runtime.getRegisteredProviderIds()).toContain("stalled-ext");
+		} finally {
+			delete hooks.__thinkrailInstalledGate;
+			delete hooks.__thinkrailInstalledGateStarted;
+			delete hooks.__thinkrailInstalledGateOpen;
+			stop();
+		}
+	});
+});
+
 test("a half that needs the session while loading is skipped, and the others still register", async () => {
 	await inAgentDir(async ({ root }) => {
 		const eager = writeInstalledHalf(root, "eager-ext", { sessionAtLoad: true });
