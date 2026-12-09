@@ -19,10 +19,11 @@ never decides whether Tailscale mode is on, provisions people or grants anything
 ## Boundary
 
 - **Owns:** the LocalAPI client (`createLocalApi` → `status()`, `whois("ip:port")`), the serve-header
-  reader (`identityFromServeHeaders`), and the 30 s cached detection (`createTailscaleDetector`).
+  reader (`identityFromServeHeaders`), the tailnet peer test (`isTailnetAddress`, `tailnetWhoisAddress`)
+  and the 30 s cached detection (`createTailscaleDetector`).
 - **Public surface:** `createLocalApi`, `LocalApi`, `LocalApiOptions`, `TailscaleStatus`, `TailscaleWhois`,
-  `identityFromServeHeaders`, `ServeIdentity`, `createTailscaleDetector`, `TailscaleDetection`,
-  `TailscaleDetector`.
+  `identityFromServeHeaders`, `ServeIdentity`, `isTailnetAddress`, `tailnetWhoisAddress`,
+  `createTailscaleDetector`, `TailscaleDetection`, `TailscaleDetector`.
 - **Allowed deps:** `log` (the throttled warning), Node/Bun built-ins (`node:fs`, Bun `fetch` with
   `unix`). A leaf: never `host`, `access` or a feature module.
 - **Forbidden:** shelling out to the `tailscale` CLI, talking to the Tailscale control plane, persisting
@@ -56,6 +57,14 @@ never decides whether Tailscale mode is on, provisions people or grants anything
   from tagged nodes for the same reason.
 - `status` reports `backendState` as tailscaled spells it; `selfDnsName`, `tailnet` and `magicDnsSuffix`
   are empty strings while the node is not logged in.
+
+## Tailnet peers
+
+`isTailnetAddress` is true for Tailscale's address ranges only: IPv4 `100.64.0.0/10` (CGNAT space,
+also in its IPv4-mapped `::ffff:` form a dual-stack socket reports) and IPv6 `fd7a:115c:a1e0::/48`, in
+any spelling (compressed, upper case, bracketed, with a zone). `tailnetWhoisAddress(address, port)` is
+the `ip:port` WhoIs takes for such a peer — unmapped IPv4, `[ip]:port` for IPv6 — or null for any other
+peer, so a caller never asks LocalAPI about a LAN or loopback address.
 
 ## Serve headers
 
