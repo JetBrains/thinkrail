@@ -148,6 +148,20 @@ tab palette through the existing `fs.reveal` contract. Its socket observer ackno
 without launching a file manager. It checks clicked versus active paths, compact folders, keyboard
 menus, preview retention, host-platform labels, old hosts, reconnect gating and error feedback.
 
+## People and devices
+
+`access.spec.ts` drives the whole people flow through the real host and two browsers: the owner invites
+"Olya" as a Prompter from Settings → People & devices and copies the link (its token only in the fragment;
+a QR code beside it); a second context with `ANONYMOUS_STORAGE_STATE` opens it, sees the Join page with the
+name prefilled and the fragment gone from the address, and gets a six-digit code that the owner's pending
+row shows too; after Approve it loads the app as Olya, where `access.state` over its own socket answers
+`ACCESS_DENIED`, Settings has no People & devices, and it can start a chat without a project. Revoking her
+device from the owner's list closes her socket, her page locks itself, and a reload stays Locked. A third,
+anonymous context sees only the Locked page, with the fingerprint and no wire socket. `afterEach` removes
+every person but the owner and every open invite and waiting join over the wire, since `access/` survives
+the per-test reset. Its shots under `e2e/screenshots/access/` are review evidence only. The proofs, rate
+limits, claim, CSRF header, redirect and admin-only push are unit-covered in `packages/server`.
+
 ## Custom model servers
 
 `settings-custom-endpoints.spec.ts` uses a disposable loopback OpenAI-compatible server, including

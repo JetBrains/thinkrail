@@ -37,10 +37,9 @@ under the data dir. Two doors, from `CHAT_ATTACHMENTS_PROTOCOL_VERSION`:
   `invalid-name`, 500 `unwritable`; any other method 405.
 - **`attachments.copyLocal { workspaceId?, path }`** copies a local file a desktop paste named (a file
   manager's copied path, [[module-desktop]]) at send time. **Trust:** it reads any absolute path the host
-  user can read. The wire is unauthenticated by design: Tailscale ACLs and device identity are the auth
-  ([[architecture]] Decision 7), so every client they admit — the local desktop or browser, and a phone or
-  remote browser on the user's tailnet — can ask it, and every such client already has the same reach
-  through terminals and the agent's shell, so the door adds no capability. It refuses a
+  user can read, so it is an `execute` method ([[module-contracts]] § Method access): only a principal
+  that may run commands reaches it, and such a principal already has the same reach through terminals and
+  the agent's shell, so the door adds no capability. It refuses a
   relative path, anything but a regular file (opened `O_NONBLOCK` and checked on the open handle, so a FIFO
   or device swapped in cannot hang the host) and a file over the limit.
 
@@ -101,8 +100,8 @@ Then:
   A session or claim answer sets `tr_session` (`HttpOnly; SameSite=Strict; Path=/`, 14 days). An
   anonymous address gets 30 requests a minute (polling `join-status` is free) and 10 failed proofs
   (`invalid-proof`, `unknown-device`, `unknown-token`, `unknown-join`) a minute, after which the proof
-  routes answer 429 until the window turns. A claim or a join calls `onChanged`, which publishes
-  `access.changed`.
+  routes answer 429 until the window turns. A sign-in, a claim or a join calls `onChanged`, which publishes
+  `access.changed` (a sign-in moves the device's last seen).
 - **Socket admission:** an anonymous `/ws` or `/speech` upgrade is answered 401; the socket keeps the
   principal it was admitted with for its whole life.
 - **Wire:** each request is checked by `access.authorize(principal, method, params, resourceLocator)`
@@ -131,7 +130,7 @@ Then:
 - **Boot and stop:** `createServer` mints a claim token while the host has no owner person (the claim
   link `serve` prints); `stop` forgets the in-memory people state (sessions, challenges, links), as a
   restart does. `RunningServer.ownerToken` / `BootedHost.ownerToken` hand the current token to the
-  launcher.
+  launcher, and `ownerUrl(origin, token)` is the `?owner=` URL it opens its own client at.
 
 ## Boundary
 
@@ -1149,8 +1148,7 @@ workspace or chat record is gone.
 enabled/confirmed choice before entering analytics attribution.
 
 - **Public surface (barrel):** `createServer`, `CreateServerOptions`, `RunningServer`, `bootHost`,
-  `BootHostOptions`, `BootedHost`, `BuildKind`, `ownerUrl` (the `?owner=` URL a launcher opens its own
-  client at), `reportDesktopError`.
+  `BootHostOptions`, `BootedHost`, `BuildKind`, `ownerUrl`, `reportDesktopError`.
 - **Allowed deps:** `contracts` (`PROTOCOL_VERSION`, feature-introduction versions, `WS_CHANNELS`); `shared` (`freePort`, `shellEnv` — for
   `boot.ts`; `codedError`; `paths` — the scratch-dir convention `chat.inspect` leaves uncounted); `persistence` (`dataDir` — where `crashLog.ts` writes,
   and the extension host's data and worktree roots); `@earendil-works/pi-coding-agent` (`getAgentDir`, the extension host's

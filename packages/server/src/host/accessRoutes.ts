@@ -78,7 +78,7 @@ async function readBody(req: Request): Promise<unknown> {
 }
 
 export interface AccessRoutesOptions {
-	/** Called after a claim or a join changed who may connect or who is waiting. */
+	/** Called after a sign-in, a claim or a join changed who may connect, who is waiting or who was seen. */
 	readonly onChanged: () => void;
 	readonly now?: () => number;
 }
@@ -103,6 +103,7 @@ export function createAccessRoutes({ onChanged, now }: AccessRoutesOptions): Acc
 		switch (route) {
 			case "session": {
 				const signed = signIn(state, body);
+				onChanged();
 				return signedInReply(url, signed, { principal: summaryOf(state, signed.principal) });
 			}
 			case "claim": {
