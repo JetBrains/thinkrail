@@ -10,6 +10,8 @@ export interface ClientData {
 	readonly principal: Principal;
 	slowSince?: number;
 	held?: HeldSnapshots;
+	/** The chats whose `pi.event` it asked for (`client.subscribe`); absent, every chat. */
+	interest?: ReadonlySet<string>;
 }
 
 /** A connection outside the client registry (voice input, a whole channel) that a revocation still closes. */

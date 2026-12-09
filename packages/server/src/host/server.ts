@@ -6,6 +6,7 @@ import type {
 	HostPlatform,
 	HostUpdateNotice,
 	MethodAccess,
+	PresenceViewer,
 	ServerWelcome,
 	SessionCreatedPayload,
 	SessionDeletedPayload,
@@ -34,6 +35,7 @@ import {
 	PI_PACKAGES_PROTOCOL_VERSION,
 	PROTOCOL_VERSION,
 	parseRelayUrl,
+	SHARE_PROTOCOL_VERSION,
 	SPEECH_PROTOCOL_VERSION,
 	SPEECH_SOCKET_ROUTE,
 	TEXT_SEARCH_PROTOCOL_VERSION,
@@ -46,7 +48,13 @@ import {
 } from "@thinkrail/contracts";
 import { errorCodeOf, errorDetailOf } from "@thinkrail/shared/codedError";
 import { WORKSPACE_CONTEXT_DIR } from "@thinkrail/shared/paths";
-import { authorize, hasHostAccess, type Principal } from "../access";
+import {
+	type AccessResource,
+	authorize,
+	hasHostAccess,
+	holdsGrant,
+	type Principal,
+} from "../access";
 import {
 	admissionContextFor,
 	bumpPackageSwitchGeneration,
@@ -238,9 +246,26 @@ import {
 } from "../workspaces";
 import { AbandonmentReporter } from "./abandonmentReporter";
 import { ownerRedirect, requestAccess, viewTokenPrincipal } from "./accessAuth";
-import { canReadSession, refusedRoute, resourceLocator } from "./accessGate";
+import {
+	authorizeDialogReply,
+	canAnswerDialog,
+	canReadSession,
+	forgetSessionPlacement,
+	notePlacement,
+	reads,
+	readsHost,
+	recordFor,
+	refusedRoute,
+	resourceLocator,
+	sees,
+} from "./accessGate";
 import { type AccessRequest, createAccessRoutes } from "./accessRoutes";
-import { currentAccessState, publishAccessChanged, setAccessWireHost } from "./accessWire";
+import {
+	currentAccessState,
+	publishAccessChanged,
+	setAccessWireHost,
+	viewerOf,
+} from "./accessWire";
 import { createArtifactEventMapper } from "./artifactEvents";
 import { serveChatAttachments } from "./attachments";
 import { type ChannelServing, serveChannel } from "./channelEndpoint";
@@ -279,6 +304,7 @@ import type { Incoming, SocketData } from "./incoming";
 import { provisionInitialTerminal } from "./initialTerminal";
 import { certifiedServer, type HostTls, listen } from "./listeners";
 import { trackLoginOutcome } from "./loginAnalytics";
+import { createPresence, setClientViewHost } from "./presence";
 import {
 	additionalCapture,
 	applyAdditionalAnalyticsSettings,
@@ -630,6 +656,21 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		return new Response("not found", { status: 404 });
 	};
 
+	let presenceChanged: (sessionId: string, viewers: PresenceViewer[]) => void = () => {};
+	const presence = createPresence({
+		changed: (sessionId, viewers) => presenceChanged(sessionId, viewers),
+	});
+	setClientViewHost({
+		presence: (clientKey, principal, sessionId, typing) =>
+			presence.update(clientKey, viewerOf(principal), sessionId, typing),
+		interest: (clientKey, sessionIds) => {
+			const client = clients.get(clientKey);
+			if (!client) return;
+			if (sessionIds === null) delete client.data.interest;
+			else client.data.interest = new Set(sessionIds);
+		},
+	});
+
 	const wire: ClientLifecycle = {
 		open(client) {
 			if (!isCurrentPrincipal(peopleState(), client.data.principal)) {
@@ -692,15 +733,24 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			if (speech) client.subscribe(WS_CHANNELS.speechChanged);
 			if (client.data.protocolVersion >= ACCESS_PROTOCOL_VERSION)
 				client.subscribe(WS_CHANNELS.accessChanged);
+			if (client.data.protocolVersion >= SHARE_PROTOCOL_VERSION)
+				client.subscribe(WS_CHANNELS.presenceChanged);
 			const hostPlatform: HostPlatform =
 				process.platform === "darwin" || process.platform === "win32" ? process.platform : "linux";
 			const setupCapture = additionalCapture();
 			const chats = seesChats(client.data.protocolVersion);
+			const { principal } = client.data;
 			const welcome: ServerWelcome = {
 				protocolVersion: PROTOCOL_VERSION,
 				hostPlatform,
-				projects: listProjects().filter((project) => chats || !isChatsContainer(project)),
-				recentProjects: listRecentProjects().filter((project) => !isChatsContainer(project)),
+				projects: listProjects().filter(
+					(project) =>
+						(chats || !isChatsContainer(project)) &&
+						sees(principal, { kind: "project", id: project.id }),
+				),
+				recentProjects: readsHost(principal)
+					? listRecentProjects().filter((project) => !isChatsContainer(project))
+					: [],
 				config: getConfig(),
 				access: { principal: summaryOf(peopleState(), client.data.principal) },
 				...(speech ? { speech: speechStatus() } : {}),
@@ -765,6 +815,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			log.debug(`ws ${methodDiagnostic}`);
 			try {
 				authorize(client.data.principal, method, params, resourceLocator);
+				authorizeDialogReply(client.data.principal, method, params);
 			} catch (err) {
 				sendOrQuarantine(
 					client,
@@ -824,6 +875,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			if (clients.detach(client)) {
 				terminalBackpressured.delete(clientKey);
 				hostSearch().cancelText(clientKey);
+				presence.drop(clientKey);
 			}
 			if (clients.has(clientKey) || reapTimers.has(clientKey)) return;
 			armClientReap(clientKey);
@@ -1064,21 +1116,44 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	interface PublishScope {
 		workspaceId?: string;
 		projectId?: string;
+		sessionId?: string;
 		belowProtocol?: number;
 		/** Only principals whose host grant reaches this level hear it. */
 		access?: MethodAccess;
+		/** A catalog entry: whoever sees it in a catalog hears it, not only those who read it. */
+		catalog?: true;
+		/** Names no resource and reveals none: any principal with a live grant hears it. */
+		shared?: true;
 	}
+
+	/** The resource a push is about, most specific first; none for a host-wide push. */
+	const resourceOf = (scope: PublishScope): AccessResource | null =>
+		scope.sessionId !== undefined
+			? { kind: "session", id: scope.sessionId }
+			: scope.workspaceId !== undefined
+				? { kind: "workspace", id: scope.workspaceId }
+				: scope.projectId !== undefined
+					? { kind: "project", id: scope.projectId }
+					: null;
+
+	/** Whether the principal may hear a push about the scope, by the same grants a request naming it passes. */
+	const hears = (principal: Principal, scope: PublishScope): boolean => {
+		if (scope.access !== undefined) return hasHostAccess(principal, scope.access);
+		if (hasHostAccess(principal, "read")) return true;
+		const resource = resourceOf(scope);
+		if (!resource) return scope.shared === true && holdsGrant(principal, "read");
+		return scope.catalog ? sees(principal, resource) : reads(principal, resource);
+	};
 
 	const admitsScope = (scope: PublishScope): ((socket: HostClient) => boolean) => {
 		const aboutChats =
 			(scope.workspaceId !== undefined && isChatWorkspaceId(scope.workspaceId)) ||
 			(scope.projectId !== undefined && isChatsContainerId(scope.projectId));
 		const floor = scope.belowProtocol ?? 0;
-		const { access } = scope;
 		return ({ data: { protocolVersion, principal } }) =>
 			protocolVersion >= floor &&
 			(!aboutChats || seesChats(protocolVersion)) &&
-			(access === undefined || hasHostAccess(principal, access));
+			hears(principal, scope);
 	};
 
 	const publishScoped = (
@@ -1154,6 +1229,19 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	const stopHostUpdateChecks = (): void => {
 		hostUpdateActive = false;
 		clearHostUpdateTimer();
+	};
+
+	presenceChanged = (sessionId, viewers) => {
+		const workspaceId = getSessionAttribution(sessionId);
+		publishScoped(
+			WS_CHANNELS.presenceChanged,
+			{ sessionId, viewers },
+			{
+				...(workspaceId !== undefined ? { workspaceId } : {}),
+				sessionId,
+				belowProtocol: SHARE_PROTOCOL_VERSION,
+			},
+		);
 	};
 
 	const pushHost = createPushHost({
@@ -1315,7 +1403,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				});
 			} catch {}
 		}
-		publishScoped(WS_CHANNELS.projectUpdated, project, { projectId: project.id });
+		publishScoped(WS_CHANNELS.projectUpdated, project, { projectId: project.id, catalog: true });
 	});
 
 	setTerminalTabsPublisher((workspaceId, tabs) => {
@@ -1348,17 +1436,21 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 					: WS_CHANNELS.workspaceRemoved;
 		const data =
 			event.kind === "removed" ? { projectId: event.projectId, id: event.id } : event.workspace;
-		const workspaceId = event.kind === "removed" ? event.id : event.workspace.id;
-		const projectId = event.kind === "removed" ? event.projectId : event.workspace.projectId;
-		publishScoped(channel, data, { workspaceId, projectId });
+		publishScoped(
+			channel,
+			data,
+			event.kind === "removed"
+				? { projectId: event.projectId, catalog: true }
+				: { workspaceId: event.workspace.id, projectId: event.workspace.projectId, catalog: true },
+		);
 	};
 	setWorkspacePublisher(publishWorkspaceEvent);
 	setChatPublishers({
 		project: (project) =>
-			publishScoped(WS_CHANNELS.projectUpdated, project, { projectId: project.id }),
+			publishScoped(WS_CHANNELS.projectUpdated, project, { projectId: project.id, catalog: true }),
 		workspace: publishWorkspaceEvent,
 		removed: (projectId, id) =>
-			publishScoped(WS_CHANNELS.workspaceRemoved, { projectId, id }, { projectId }),
+			publishScoped(WS_CHANNELS.workspaceRemoved, { projectId, id }, { projectId, catalog: true }),
 	});
 
 	const publishFsChanged = (payload: WorkspaceFsChangedPayload) => {
@@ -1396,10 +1488,10 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		hostToolFactories: HOST_INLINE_FACTORIES,
 		onChange: () => {
 			refreshInstalledExtensions();
-			publishScoped(WS_CHANNELS.extensionsChanged, {});
+			publishScoped(WS_CHANNELS.extensionsChanged, {}, { shared: true });
 		},
 	});
-	const nudge = (channel: WsChannel) => () => publishScoped(channel, {});
+	const nudge = (channel: WsChannel) => () => publishScoped(channel, {}, { shared: true });
 	const stopLocalesWatch = watchLocalLocales({ onChange: nudge(WS_CHANNELS.localesChanged) });
 	const stopThemesWatch = watchUserThemes({ onChange: nudge(WS_CHANNELS.themesChanged) });
 	const stopFontsWatch = watchUserFonts({ onChange: nudge(WS_CHANNELS.fontsChanged) });
@@ -1425,10 +1517,15 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	});
 
 	setReviewPublisher((payload) => {
-		publishScoped(WS_CHANNELS.reviewChanged, markClientStale(payload, payload.workspaceId));
+		publishScoped(WS_CHANNELS.reviewChanged, markClientStale(payload, payload.workspaceId), {
+			workspaceId: payload.workspaceId,
+		});
 	});
 	setReviewFailedPublisher((payload) => {
-		publishScoped(WS_CHANNELS.reviewFailed, payload);
+		publishScoped(WS_CHANNELS.reviewFailed, payload, {
+			workspaceId: payload.workspaceId,
+			sessionId: payload.sessionId,
+		});
 	});
 	setReviewCommentHandler((sessionId, commentId, note) => {
 		const capture = additionalCapture();
@@ -1450,7 +1547,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	reconcilePendingReviewsOnBoot();
 
 	setSettingsPublisher((config, appliedUpdate) => {
-		publishScoped(WS_CHANNELS.settingsChanged, config);
+		publishScoped(WS_CHANNELS.settingsChanged, config, { shared: true });
 		if (applyAdditionalAnalyticsSettings(config, appliedUpdate)) {
 			setupObservation.clear();
 			runObservation.clear();
@@ -1486,17 +1583,32 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	});
 
 	setSessionCreatedPublisher((payload: SessionCreatedPayload) => {
-		publishScoped(WS_CHANNELS.sessionCreated, payload, { workspaceId: payload.workspaceId });
+		publishScoped(WS_CHANNELS.sessionCreated, payload, {
+			workspaceId: payload.workspaceId,
+			sessionId: payload.sessionId,
+		});
 	});
 
 	setSessionStatePublisher((record: SessionStateRecord) => {
 		stampSessionActivity(record);
 		pushHost.observe(record);
-		publishScoped(
+		notePlacement(record.sessionId, record.workspaceId);
+		const frame = (shown: SessionStateRecord) =>
+			JSON.stringify({ channel: WS_CHANNELS.sessionState, data: shown });
+		const full = frame(record);
+		let redacted: string | undefined;
+		fanOut(
 			WS_CHANNELS.sessionState,
-			record,
-			{ workspaceId: record.workspaceId },
-			record.sessionId,
+			admitsScope({ workspaceId: record.workspaceId, sessionId: record.sessionId }),
+			(socket) => {
+				const shown = recordFor(socket.data.principal, record);
+				let data = full;
+				if (shown !== record) {
+					redacted ??= frame(shown);
+					data = redacted;
+				}
+				pushTo(WS_CHANNELS.sessionState, data, record.sessionId)(socket);
+			},
 		);
 	});
 
@@ -1506,7 +1618,11 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		runObservation.forget(payload.sessionId);
 		taskObservation.forget(payload.sessionId);
 		for (const client of clients.all()) client.data.held?.forgetSession(payload.sessionId);
-		publishScoped(WS_CHANNELS.sessionDeleted, payload, { workspaceId: payload.workspaceId });
+		publishScoped(WS_CHANNELS.sessionDeleted, payload, {
+			workspaceId: payload.workspaceId,
+			sessionId: payload.sessionId,
+		});
+		forgetSessionPlacement(payload.sessionId);
 	});
 
 	setMcpLoginPublisher((push, ownerClientKey) => {
@@ -1521,12 +1637,16 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	});
 
 	setMcpStatusPublisher((snapshot) => {
-		publishScoped(WS_CHANNELS.mcpStatus, snapshot, { workspaceId: snapshot.workspaceId });
+		publishScoped(WS_CHANNELS.mcpStatus, snapshot, {
+			workspaceId: snapshot.workspaceId,
+			sessionId: snapshot.sessionId,
+		});
 	});
 
 	setSessionResourcesPublisher((payload) => {
 		publishScoped(WS_CHANNELS.sessionResourcesChanged, payload, {
 			workspaceId: payload.workspaceId,
+			sessionId: payload.sessionId,
 		});
 	});
 
@@ -1569,10 +1689,17 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			taskObservation.toolStarted(workspaceId, payload.sessionId, payload.event);
 		}
 		const frame = JSON.stringify({ channel: WS_CHANNELS.piEvent, data: payload });
-		fanOut(WS_CHANNELS.piEvent, admitsScope({ workspaceId }), (socket) => {
-			if (socket.data.held) socket.data.held.deliver(payload, frame);
-			else pushTo(WS_CHANNELS.piEvent, frame)(socket);
-		});
+		const admits = admitsScope({ workspaceId, sessionId: payload.sessionId });
+		fanOut(
+			WS_CHANNELS.piEvent,
+			(socket) =>
+				(socket.data.interest === undefined || socket.data.interest.has(payload.sessionId)) &&
+				admits(socket),
+			(socket) => {
+				if (socket.data.held) socket.data.held.deliver(payload, frame);
+				else pushTo(WS_CHANNELS.piEvent, frame)(socket);
+			},
+		);
 		if (isTodoToolEnd(payload.event)) {
 			const observeCompletion = taskObservation.toolFinished(payload.sessionId, payload.event);
 			if (isChatWorkspaceId(workspaceId)) void observeCompletion();
@@ -1587,11 +1714,20 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	setExtUiPublisher((request, audience) => {
 		const workspaceId = getSessionAttribution(request.sessionId);
 		const aboutChat = workspaceId !== undefined && isChatWorkspaceId(workspaceId);
+		const dialog =
+			request.kind === "select" ||
+			request.kind === "confirm" ||
+			request.kind === "input" ||
+			request.kind === "editor"
+				? request
+				: null;
 		fanOut(
 			WS_CHANNELS.piExtensionUi,
-			({ data: { protocolVersion } }) =>
+			({ data: { protocolVersion, principal } }) =>
 				(!audience || protocolVersion < audience.belowProtocol) &&
-				(!aboutChat || seesChats(protocolVersion)),
+				(!aboutChat || seesChats(protocolVersion)) &&
+				canReadSession(principal, request.sessionId) &&
+				(dialog === null || canAnswerDialog(principal, dialog)),
 			pushTo(
 				WS_CHANNELS.piExtensionUi,
 				JSON.stringify({ channel: WS_CHANNELS.piExtensionUi, data: request }),
@@ -1601,10 +1737,10 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	});
 
 	const publishProviderChanged = () => {
-		publishScoped(WS_CHANNELS.providerChanged, {});
+		publishScoped(WS_CHANNELS.providerChanged, {}, { shared: true });
 	};
 	setLoginPublisher((push, generation) => {
-		publishScoped(WS_CHANNELS.providerLogin, push);
+		publishScoped(WS_CHANNELS.providerLogin, push, { access: "admin" });
 		if (push.frame.kind === "success" && !push.target) publishProviderChanged();
 		trackLoginOutcome(push, generation);
 	});
@@ -1671,6 +1807,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		for (const timer of reapTimers.values()) clearTimeout(timer);
 		reapTimers.clear();
 		clients.clear();
+		presence.clear();
 		clearInterval(backpressureReconciler);
 		terminalBackpressured.clear();
 		requestReplays.clear();
@@ -1743,6 +1880,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 
 function restoreSeamDefaults(): void {
 	setAccessWireHost(null);
+	setClientViewHost(null);
 	setPushHost(null);
 	resetImages();
 	setPiTrustSeed(null);

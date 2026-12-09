@@ -157,8 +157,9 @@ Then:
   and is not reported to Error Tracking.
 - **HTTP and side sockets:** `fetch` asks `refusedRoute` (`accessGate.ts`) next. `routeAccess.ts` names
   what each route needs: `/files`, `/blob`, `/view` read the workspace in their path; `PUT /attachments`
-  writes its `?workspace=` (or the host); fonts are read host-wide and uploaded at `admin`; `/images` and
-  `/extensions` are host-wide reads; `/speech` is a host-wide write; the static app, `/health`, `/access/*`,
+  writes its `?workspace=` (or the host); `/images/<sessionId>/…` reads the chat in its path; fonts are read
+  by any granted principal (`shared`) and uploaded at `admin`; `/extensions` are a `shared` read (a guest's
+  page loads the extension halves that render its chat); `/speech` is a host-wide write; the static app, `/health`, `/access/*`,
   the `/ws` upgrade (past admission) and the `/channel` upgrade (its handshake admits, § Channel) are
   public (the wire is checked per request). A refusal is a plain 403.
 - **Wire:** the `access.*` methods (`accessWire.ts` over [[submodule-server-people]]'s management) are
@@ -178,8 +179,11 @@ Then:
 - **`server.welcome.access`** carries the socket's `AccessPrincipalSummary` (`{ kind, personId?, name?,
   role }`; the owner-token holder is named by the owner person when one exists).
 - **`resourceLocator`** places a resource from live state: `getWorkspace` (workspace → project),
-  `getSessionWorkspaceId` (a loaded session → workspace), `terminalWorkspaceId`, `extUiSessionId` (a
-  pending extension dialog → session).
+  `getSessionWorkspaceId` (a loaded session → workspace), else the workspace whose pi session folder holds
+  `*_<sessionId>.jsonl` (agent's `diskSessionIds`; each folder read at most once per 2 s, so unknown ids
+  cost nothing more; a placement is remembered, seeded by listed and published records), `terminalWorkspaceId`, `extUiSessionId`
+  (a pending extension dialog → session). *Why the folder read:* a share names a chat a restart did not load,
+  and the welcome must place it before any scan runs.
 - **Boot and stop:** `createServer` mints a claim token while the host has no owner person;
   `RunningServer.claimToken` is that token while it is unused and unexpired, and `claimUrl(origin, token,
   linkFingerprint)` the link `serve` prints (`/claim#k=<token>&fp=<RunningServer.linkFingerprint>`), also
@@ -321,8 +325,9 @@ https public URL, else `https://thinkrail.ai`). The VAPID key and the subscripti
   § Triggers); a trigger waits `PUSH_DELAY_MS` (5 s) and is sent only if `stillDue`, so a chat someone
   watches — whose client acknowledges the completion at once, or who answers at once — buzzes no phone.
   It goes to every device of each person whose grants pass the same `read` check a request naming the
-  session passes (`canReadSession`), and always to the owner person's devices. A deleted chat is
-  forgotten.
+  session passes (`canReadSession`), and always to the owner person's devices; a chat that waits on a
+  dialog only an owner answers (the guest tool approval, § Share) buzzes the owner person's devices alone. A
+  deleted chat is forgotten.
 - **Payload** `{ title, body, route }` (`PushPayload`): the chat's title (or first prompt, at most 100
   characters, else ThinkRail), the reason in the words of the web notifications
   (`notifications.reason.*` from `en.json`'s `EN`, so the text is English until the host learns a
@@ -337,6 +342,47 @@ https public URL, else `https://thinkrail.ai`). The VAPID key and the subscripti
   subscription) and **`push.openChat`** sends the chat's route to every other subscribed device of the
   caller's person (the owner person for the owner-token holder): Remote control's *Open on my devices*.
   Both answer `{ sent }`, the devices whose push service accepted.
+
+## Share
+
+Sharing one chat, workspace or project with another person ([[remote-access]] Decision 2,
+[[submodule-server-people]] § Invites) and working in it together. `accessGate.ts` holds the checks,
+`presence.ts` the presence and interest wire.
+
+- **Catalogs.** The welcome's `projects`, `project.list`, `workspace.list`, `session.list` and
+  `session.stateList` keep what the principal **sees** or **reads** ([[submodule-server-access]]): a
+  project or workspace it sees (a person given one chat sees its workspace and project), a chat it reads.
+  `recentProjects` is empty without a host read grant. A host reader takes the unfiltered fast path.
+- **Pushes.** `fanOut` admits a push only to a principal who may hear it (`hears`): a scope's access
+  level needs that host grant (`access.changed`, `provider.login`); else a host reader hears everything;
+  else the push's most specific resource decides — a **catalog** push (`project.updated`, `workspace.*`,
+  `workspace.removed` by its project) reaches whoever sees it, any other (`session.*`, `pi.event`,
+  `terminal.tabs`, `workspace.fsChanged`, `turn.changed`, `mcp.status`, `review.*`, artifacts, presence)
+  only whoever reads it; a push naming nothing reaches scoped principals only when **shared** (settings,
+  provider, locales, themes, fonts, extensions nudges), else only host readers (creations, packages,
+  speech, host update). `pi.extensionUi` reaches readers of its chat, and a dialog only those who may
+  answer it (`canAnswerDialog`).
+- **Dialogs only some may answer.** A dialog's `answerAccess` ([[module-contracts]] § Share) is checked
+  before dispatch, beside the method's policy (`authorizeDialogReply`: `session.extUiReply` answers
+  `ACCESS_DENIED`, unreported; dialog ids are sequential, so the check is the guard), and when it is shown: a `session.state` record, `session.stateList` and `session.list` give a principal
+  who may not answer it `needsInput: null` and `awaitingOther: true` instead (`stateFor`; the record is
+  serialized at most twice per publish). `admin` is host admin — the guest tool approval goes to owner
+  clients only — and `execute` reaches the chat at execute (MCP confirmations).
+- **Senders.** `session.prompt` / `steer` / `followUp`, `respondToTool` / `answerQuestion` and an
+  `extUiReply` hand the agent a `SessionSender` (`senderOf`): the author (`authorOf`: the person, the
+  device and its name; none for an owner-token holder before the host has an owner person) and `guest`,
+  true when the principal does not reach `execute` on the chat ([[submodule-server-agent]] § Shared chats).
+- **Unread stays the owner's.** `session.acknowledgeCompletion` from a principal without a host write
+  grant answers the current record unacknowledged: a guest reading a chat does not clear the owner's
+  unread.
+- **Presence** (`presence.update { sessionId | null, typing? }`, a `shared` read naming the chat): one
+  chat per connection in host memory (`createPresence`), `typing` for `PRESENCE_TYPING_MS` unless renewed;
+  each change publishes `presence.changed { sessionId, viewers }` — one viewer per person, typing if any
+  of their connections types — to the chat's readers at v151+. A closing connection leaves.
+- **Interest** (`client.subscribe { sessionIds | null }`, `shared`): a connection that names chats gets
+  `pi.event` only for them (`ClientData.interest`; at most 64; `null`, the default, is every chat). Every
+  other push is unchanged, and a reconnect starts at every chat again.
+- **Revoke** (`access.revokeGrant`, host admin) closes the person's connections like a role change.
 
 ## Boundary
 
