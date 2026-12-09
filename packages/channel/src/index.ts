@@ -21,6 +21,8 @@ export {
 	type HttpHeaders,
 	type HttpRequestHead,
 	type HttpResponseHead,
+	type StreamBody,
+	streamBody,
 } from "./http";
 export {
 	type ChannelKeySource,

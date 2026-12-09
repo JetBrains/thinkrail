@@ -1,0 +1,291 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { generateKeyPairSync, sign } from "node:crypto";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type ChannelKeys, createChannelKeys } from "@thinkrail/channel";
+import {
+	type DeviceKey,
+	type EntryPoint,
+	type HostLink,
+	type HostLinkState,
+	openHostLink,
+	type PairedHost,
+	pairDevice,
+	serveEntryPoint,
+} from "@thinkrail/channel/link";
+import {
+	type AccessInviteCreated,
+	type AccessState,
+	accessCookieNames,
+	base64UrlToBytes,
+	CHAT_ATTACHMENT_UPLOAD_HEADER,
+	type ChannelRelease,
+	PROTOCOL_VERSION,
+	type ServerWelcome,
+	SPEECH_PROTOCOL_VERSION,
+	WS_CHANNELS,
+	type WsResponse,
+} from "@thinkrail/contracts";
+import { configurePiRuntime } from "../agent";
+import { resetAnalyticsForTests } from "../analytics";
+import { resetJbcentralStateForTests } from "../auth";
+import { mintClaimToken, OWNER_TOKEN_ENV, ownerSignIn, peopleState } from "../people";
+import { resetConfigCache } from "../settings";
+import { createServer, type RunningServer } from "./server";
+import { rawSocketClient, sendTextFrame, serverFrames, until } from "./testFixtures";
+
+const RELEASE: ChannelRelease = { version: "9.9.9-link", protocolVersion: PROTOCOL_VERSION };
+const saved = {
+	agent: process.env.PI_CODING_AGENT_DIR,
+	data: process.env.THINKRAIL_DATA_DIR,
+	offline: process.env.PI_OFFLINE,
+	owner: process.env[OWNER_TOKEN_ENV],
+};
+const root = realpathSync.native(mkdtempSync(join(tmpdir(), "trpi-channel-link-")));
+const cleanup: (() => void)[] = [];
+let server: RunningServer;
+let origin: string;
+
+beforeAll(async () => {
+	process.env.THINKRAIL_DATA_DIR = join(root, "data");
+	process.env.PI_CODING_AGENT_DIR = join(root, "agent");
+	process.env.PI_OFFLINE = "1";
+	delete process.env[OWNER_TOKEN_ENV];
+	resetConfigCache();
+	await resetJbcentralStateForTests();
+	configurePiRuntime(null);
+	server = await createServer({
+		port: 0,
+		host: "127.0.0.1",
+		appVersion: RELEASE.version,
+		analytics: { mute: true },
+	});
+	origin = `http://127.0.0.1:${server.port}`;
+});
+
+afterAll(async () => {
+	for (const close of cleanup.splice(0).reverse()) close();
+	await server.shutdown();
+	resetAnalyticsForTests();
+	await resetJbcentralStateForTests();
+	configurePiRuntime(null);
+	resetConfigCache();
+	for (const [key, value] of [
+		["PI_CODING_AGENT_DIR", saved.agent],
+		["THINKRAIL_DATA_DIR", saved.data],
+		["PI_OFFLINE", saved.offline],
+		[OWNER_TOKEN_ENV, saved.owner],
+	] as const) {
+		if (value === undefined) delete process.env[key];
+		else process.env[key] = value;
+	}
+	rmSync(root, { recursive: true, force: true });
+});
+
+interface Device {
+	readonly deviceKey: DeviceKey;
+	readonly channelKeys: ChannelKeys;
+}
+
+async function device(): Promise<Device> {
+	const pair = generateKeyPairSync("ed25519");
+	const publicKey = pair.publicKey.export({ format: "jwk" }).x ?? "";
+	const signer = async (message: Uint8Array) =>
+		new Uint8Array(sign(null, message, pair.privateKey));
+	return {
+		deviceKey: { publicKey, sign: signer },
+		channelKeys: await createChannelKeys({
+			signingPublicKey: base64UrlToBytes(publicKey) ?? new Uint8Array(),
+			sign: signer,
+		}),
+	};
+}
+
+function link(paired: PairedHost, keys: ChannelKeys, release = RELEASE): HostLink {
+	const opened = openHostLink({
+		route: paired.origin,
+		pins: paired.pins,
+		deviceKeys: keys,
+		release,
+		backoff: { initialMs: 20, maxMs: 100 },
+	});
+	cleanup.push(() => opened.close());
+	return opened;
+}
+
+function settled(hostLink: HostLink): Promise<HostLinkState> {
+	return new Promise((resolve) => {
+		const check = (state: HostLinkState) => {
+			if (state.kind === "open" || state.kind === "stopped") resolve(state);
+		};
+		check(hostLink.state);
+		hostLink.onState(check);
+	});
+}
+
+type Frame = { channel?: string; data?: unknown; id?: string } & Record<string, unknown>;
+
+interface Socket {
+	frames(): Frame[];
+	send(text: string): void;
+	request(id: string, method: string, params?: unknown): Promise<WsResponse>;
+}
+
+/** A browser's WebSocket as the wire sees it: an upgrade carrying the page's cookie. */
+async function socket(
+	port: number,
+	path: string,
+	headers: Record<string, string>,
+): Promise<Socket> {
+	const raw = rawSocketClient(port, path, headers);
+	cleanup.push(() => raw.socket.destroy());
+	const frames = (): Frame[] =>
+		serverFrames(raw.received())
+			.filter((frame) => frame.opcode === 1)
+			.map((frame) => JSON.parse(frame.text) as Frame);
+	await until(() => raw.received().includes("\r\n\r\n"), `the upgrade of ${path}`);
+	return {
+		frames,
+		send: (text) => sendTextFrame(raw.socket, text),
+		async request(id, method, params = {}) {
+			sendTextFrame(raw.socket, JSON.stringify({ id, method, params }));
+			await until(() => frames().some((frame) => frame.id === id), `the reply to ${id}`);
+			return frames().find((frame) => frame.id === id) as unknown as WsResponse;
+		},
+	};
+}
+
+const ownerSocket = () =>
+	socket(
+		server.port,
+		`/ws?client=owner-${Math.random()}&protocol=${PROTOCOL_VERSION}&owner=${server.ownerToken}`,
+		{},
+	);
+
+/** Opens the entry point as a browser would: the credential link, whose redirect sets the cookie. */
+async function browse(entry: EntryPoint): Promise<Record<string, string>> {
+	const landing = await fetch(entry.url, { redirect: "manual" });
+	expect(landing.status).toBe(302);
+	expect(landing.headers.get("location")).toBe("/");
+	const cookie = (landing.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+	return { cookie };
+}
+
+test("a claimed device runs the web app's wire and byte routes through its entry point", async () => {
+	const claim = mintClaimToken(peopleState());
+	if (!claim) throw new Error("the fresh host has an owner");
+	const owner = await device();
+	const paired = await pairDevice({
+		claimUrl: `${origin}/claim#k=${claim.token}`,
+		deviceKey: owner.deviceKey,
+		names: { personName: "Olya", deviceName: "Olya's CLI" },
+	});
+	const who = await (await fetch(`${origin}/access/whoami`)).json();
+	expect(paired.pins).toEqual({
+		signingPublicKey: who.hostPublicKey,
+		channelPublicKey: who.channelPublicKey,
+	});
+	const hostLink = link(paired, owner.channelKeys);
+	expect((await settled(hostLink)).kind).toBe("open");
+	const entry = serveEntryPoint(hostLink);
+	cleanup.push(() => entry.stop());
+
+	expect((await fetch(`${entry.origin}/access/whoami`)).status).toBe(401);
+	const headers = await browse(entry);
+	const ownerCookie = `${accessCookieNames(server.port).owner}=${ownerSignIn(peopleState(), server.ownerToken)}`;
+	const whoami = await fetch(`${entry.origin}/access/whoami`, {
+		headers: { cookie: `${headers.cookie}; ${ownerCookie}` },
+	});
+	expect((await whoami.json()).principal).toMatchObject({
+		kind: "person",
+		name: "Olya",
+		role: "owner",
+	});
+	expect(await (await fetch(`${entry.origin}/health`, { headers })).text()).toBe("ok");
+
+	const tab = await socket(entry.port, `/ws?client=tab-1&protocol=${PROTOCOL_VERSION}`, headers);
+	await until(() => tab.frames().length > 0, "the welcome");
+	const [welcome] = tab.frames();
+	expect(welcome?.channel).toBe(WS_CHANNELS.serverWelcome);
+	expect((welcome?.data as ServerWelcome | undefined)?.access?.principal.name).toBe("Olya");
+	const projects = await tab.request("p1", "project.list");
+	expect(projects.ok).toBe(true);
+
+	const body = "x".repeat(300_000);
+	const upload = await fetch(`${entry.origin}/attachments/notes.txt`, {
+		method: "PUT",
+		headers: {
+			...headers,
+			[CHAT_ATTACHMENT_UPLOAD_HEADER.name]: CHAT_ATTACHMENT_UPLOAD_HEADER.value,
+		},
+		body,
+	});
+	expect(upload.status).toBe(200);
+	const stored = (await upload.json()) as { path: string };
+	expect(await Bun.file(stored.path).text()).toBe(body);
+
+	const speech = await socket(entry.port, `/speech?protocol=${SPEECH_PROTOCOL_VERSION}`, headers);
+	speech.send("not a speech message");
+	await until(() => speech.frames().length > 0, "the speech relay's answer");
+	expect(speech.frames()[0]).toEqual({ type: "error", code: "SPEECH_PROTOCOL" });
+});
+
+test("an invited device pairs once the owner approves, and revoking it stops its link", async () => {
+	const owner = await ownerSocket();
+	const invite = (await owner.request("i1", "access.invite", { role: "prompter" }))
+		.result as AccessInviteCreated;
+	const invited = await device();
+	const codes: string[] = [];
+	const pairing = pairDevice({
+		joinUrl: `${origin}/join#k=${invite.token}`,
+		deviceKey: invited.deviceKey,
+		names: { personName: "Ivan", deviceName: "Ivan's desktop" },
+		onPending: ({ code }) => codes.push(code),
+		pollMs: 20,
+	});
+	await until(() => codes.length > 0, "the pending join");
+	const state = (await owner.request("s1", "access.state")).result as AccessState;
+	const pending = state.pending.find((join) => join.personName === "Ivan");
+	expect(pending?.code).toBe(codes[0]);
+	await owner.request("a1", "access.approveJoin", { joinId: pending?.id });
+	const hostLink = link(await pairing, invited.channelKeys);
+	expect((await settled(hostLink)).kind).toBe("open");
+
+	const ivan = ((await owner.request("s2", "access.state")).result as AccessState).people.find(
+		(person) => person.name === "Ivan",
+	);
+	const stopped = new Promise<HostLinkState>((resolve) =>
+		hostLink.onState((next) => {
+			if (next.kind === "stopped") resolve(next);
+		}),
+	);
+	await owner.request("r1", "access.revokeDevice", { deviceId: ivan?.devices[0]?.id });
+	expect(await stopped).toEqual({ kind: "stopped", stop: { code: "refused" } });
+});
+
+test("a link of another release stops with both versions; an unknown device is refused", async () => {
+	const claimed = peopleState().store.people()[0];
+	if (!claimed) throw new Error("no owner person");
+	const paired: PairedHost = {
+		origin,
+		hostId: "",
+		hostName: "",
+		fingerprint: "",
+		pins: await (await fetch(`${origin}/access/whoami`)).json().then((who) => ({
+			signingPublicKey: who.hostPublicKey,
+			channelPublicKey: who.channelPublicKey,
+		})),
+	};
+	const known = await device();
+	peopleState().store.addDevice(claimed.id, { name: "Old", publicKey: known.deviceKey.publicKey });
+	const older: ChannelRelease = { version: "0.0.1", protocolVersion: PROTOCOL_VERSION };
+	expect(await settled(link(paired, known.channelKeys, older))).toEqual({
+		kind: "stopped",
+		stop: { code: "version_mismatch", host: RELEASE, client: older },
+	});
+	expect(await settled(link(paired, (await device()).channelKeys))).toEqual({
+		kind: "stopped",
+		stop: { code: "refused" },
+	});
+});

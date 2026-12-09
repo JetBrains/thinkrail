@@ -186,6 +186,7 @@
         "@noble/ciphers": "catalog:",
         "@noble/curves": "catalog:",
         "@noble/hashes": "catalog:",
+        "@thinkrail/contracts": "workspace:*",
       },
       "devDependencies": {
         "@types/bun": "catalog:",

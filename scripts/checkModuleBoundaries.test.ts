@@ -166,7 +166,7 @@ test("keeps artifact test infrastructure out of product code", () => {
 	]);
 });
 
-test("keeps the end-to-end channel workspace-free and reachable only from installed clients and the host", () => {
+test("keeps the end-to-end channel workspace-free but for its link client, and reachable only from installed clients and the host", () => {
 	const root = fixture();
 	write(root, "packages/channel/src/index.ts", 'import "@noble/curves/ed25519.js";');
 	write(
@@ -176,6 +176,7 @@ test("keeps the end-to-end channel workspace-free and reachable only from instal
 	);
 	write(root, "apps/cli/src/attach.ts", 'import { connectChannel } from "@thinkrail/channel";');
 	write(root, "apps/desktop/src/hosts.ts", 'import { connectChannel } from "@thinkrail/channel";');
+	write(root, "packages/channel/src/link/pair.ts", 'import "@thinkrail/contracts";');
 	expect(moduleBoundaryViolations(root)).toEqual([]);
 
 	write(root, "packages/channel/src/leak.ts", 'import "@thinkrail/contracts";');

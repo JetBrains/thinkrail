@@ -22,7 +22,7 @@ const MODULE_RULES: readonly ModuleRule[] = [
 		root: "packages/artifact-tests",
 		allowed: ["apps/cli", "packages/server", "packages/shared"],
 	},
-	{ root: "packages/channel", allowed: [] },
+	{ root: "packages/channel", allowed: ["packages/contracts"] },
 	{ root: "packages/contracts", allowed: [] },
 	{ root: "packages/shared", allowed: ["packages/contracts"] },
 	{ root: "packages/pi-delegation", allowed: [] },
@@ -69,6 +69,9 @@ const MODULE_RULES: readonly ModuleRule[] = [
 ];
 
 const SDK_ROOT = "packages/extension-sdk";
+const CHANNEL_ROOT = "packages/channel";
+/** Only the Bun-only link client speaks the host's access HTTP; the channel itself depends on nothing. */
+const CHANNEL_LINK_SOURCES = /^src\/link\//;
 const SDK_SOURCES = [
 	"packages/contracts",
 	"packages/extension-api",
@@ -314,6 +317,9 @@ function sourceHalf(subpath: string): "web" | "server" | undefined {
 }
 
 function sourceRule(rule: ModuleRule, subpath: string): ModuleRule {
+	if (rule.root === CHANNEL_ROOT && !CHANNEL_LINK_SOURCES.test(subpath)) {
+		return { ...rule, allowed: [] };
+	}
 	if (rule.root === SDK_ROOT) {
 		return /^(?:src\/types|tools)\//.test(subpath) ? rule : { ...rule, allowed: [] };
 	}

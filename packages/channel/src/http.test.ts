@@ -3,6 +3,7 @@ import { testIdentity } from "./fixtures/identity";
 import {
 	acceptChannel,
 	ChannelError,
+	type ChannelStream,
 	connectChannel,
 	decodeHttpRequestHead,
 	decodeHttpResponseHead,
@@ -13,6 +14,7 @@ import {
 	type HttpResponseHead,
 	memoryTransportPair,
 	type SecureChannel,
+	streamBody,
 } from "./index";
 
 const open: SecureChannel[] = [];
@@ -72,6 +74,45 @@ test("malformed heads are protocol errors", () => {
 	expect(() => decodeHttpResponseHead(new Uint8Array([0xff, 0xff, 0xff, 0xff]))).toThrow(
 		ChannelError,
 	);
+});
+
+async function channels(): Promise<[SecureChannel, SecureChannel]> {
+	const host = await testIdentity();
+	const device = await testIdentity();
+	const [a, b] = memoryTransportPair();
+	const pair = await Promise.all([
+		connectChannel({
+			transport: a,
+			keys: device.keys,
+			expect: {
+				signingPublicKey: host.keys.signingPublicKey,
+				staticPublicKey: host.keys.staticPublicKey,
+			},
+		}),
+		acceptChannel({ transport: b, keys: host.keys, admit: async () => ({ ok: true }) }),
+	]);
+	open.push(...pair);
+	return pair;
+}
+
+test("a stream body reads what follows the head as it arrives, and cancelling it resets the stream", async () => {
+	const [client, server] = await channels();
+	const incoming = new Promise<ChannelStream>((resolve) => server.onStream(resolve));
+	const stream = client.openStream("body");
+	const payload = new Uint8Array(700_000).map((_, index) => index % 253);
+	void stream.write(payload).then(() => stream.end());
+	const body = streamBody(await incoming, Uint8Array.of(7, 7)).body;
+	const read = new Uint8Array(await new Response(body).arrayBuffer());
+	expect(read.length).toBe(payload.length + 2);
+	expect(read.subarray(0, 2)).toEqual(Uint8Array.of(7, 7));
+	expect(read.subarray(2)).toEqual(payload);
+
+	const nextIncoming = new Promise<ChannelStream>((resolve) => server.onStream(resolve));
+	const cancelled = client.openStream("body");
+	const reset = new Promise<number>((resolve) => cancelled.onReset((code) => resolve(code)));
+	void cancelled.write(payload).catch(() => {});
+	await streamBody(await nextIncoming).body.cancel();
+	expect(await reset).toBe(1011);
 });
 
 test("an HTTP exchange rides one stream", async () => {
