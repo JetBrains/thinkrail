@@ -74,9 +74,11 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
 
 ## Access
 
-Every connection carries a principal ([[submodule-server-access]]): `SocketData.principal` for a socket,
-and the principal an HTTP request is served for. `fetch` picks it once per request, before anything else
-(`accessAuth.ts` over [[submodule-server-people]]):
+Every connection carries a principal ([[submodule-server-access]]): `ClientData.principal` for a wire
+client, and the principal an HTTP request is served for. `fetch` picks it once per request, before anything else
+(`accessAuth.ts` over [[submodule-server-people]]), answers the `/ws` and `/speech` upgrades itself and hands
+every other request to `handle(request, url, { principal, address, cookies })`, which never reads a
+credential:
 
 - **Owner credentials.** `?owner=<token>` or `Authorization: Bearer <token>` matching the owner token,
   or the `tr_owner_<port>` cookie naming a live owner session, make the request `LOCAL_OWNER`. A
@@ -139,8 +141,9 @@ Then:
 - **Socket admission:** an anonymous `/ws` or `/speech` upgrade is answered 401. `/ws` awaits a bounded
   recent-folder refresh before upgrading, so it resolves the principal **again after that await** (401
   if it is gone by then): a device revoked, a person re-roled or an owner token rotated meanwhile is
-  refused or admitted with its new grants, never on what it held before. And `open()` closes at once,
-  without registering it, a socket whose principal is no longer current (`isCurrentPrincipal`,
+  refused or admitted with its new grants, never on what it held before. And `open()` (`ClientLifecycle.open`
+  for a wire client, the `/speech` handler for voice input) closes at once, without registering it, a
+  socket whose principal is no longer current (`isCurrentPrincipal`,
   [[submodule-server-people]]): a revocation between the upgrade and `open()` finds no registered client
   to close. The socket then keeps the principal it was admitted with for its whole life.
 - **Wire:** each request is checked by `access.authorize(principal, method, params, resourceLocator)`
@@ -296,9 +299,12 @@ pair, so all listeners serve the same handlers.
   upgrade (threaded to every handler as `RequestContext`; it addresses terminal output but no longer *owns*
   PTYs — see [[submodule-server-terminal]]) plus the **client registry** (`clientRegistry.ts`: one live
   `HostClient` per client key, a newer connection displacing the older; `HostClient` is the
-  transport-free face — `ClientData` with its principal, `OutboundSocket` sends, `isSubscribed` — that
-  fan-out, every targeted push, backpressure and the reap use, so a client on another transport joins
-  without any publisher changing) and the **replay-namespace
+  transport-free face — `ClientData` with its principal, `OutboundSocket` sends, `subscribe` /
+  `isSubscribed` — that fan-out, every targeted push, backpressure and the reap use, so a client on another
+  transport joins without any publisher changing. A client's whole life is one `ClientLifecycle` in
+  `server.ts` — `open` (the current-principal check of § Access, registry, held snapshots, subscriptions, welcome), `message` (ack/resume, access
+  check, replay cache, dispatch), `drain` and `close` (reap). A transport only adapts to it:
+  `socketClient.ts` wraps a `/ws` socket, and no transport keeps a client type of its own) and the **replay-namespace
   retention timer** that outlives a reconnect (terminals are deliberately untouched by it); the
   **request replay cache** keyed by `(clientKey, requestId)` (the first frame
   owns one handler promise + its
@@ -1455,7 +1461,7 @@ enabled/confirmed choice before entering analytics attribution.
   - **Why.** Streaming is O(n²) on the wire: each `message_update` and `tool_execution_update` repeats
     the whole response or output so far. Without conflation, a slow tab piles that up until
     quarantine.
-  - **What is held.** `HeldSnapshots` (`heldSnapshots.ts`) lives on the socket's `SocketData`. It
+  - **What is held.** `HeldSnapshots` (`heldSnapshots.ts`) lives on the client's `ClientData`. It
     applies after subscription and audience admission. While `getBufferedAmount() > 0`, it keeps the
     newest serialized frame per session's assistant message or tool call, instead of sending it. The
     frame is serialized once per publication. Host observers still see every event.

@@ -227,12 +227,17 @@ import {
 import { AbandonmentReporter } from "./abandonmentReporter";
 import { ownerRedirect, requestAccess, viewTokenPrincipal } from "./accessAuth";
 import { refusedRoute, resourceLocator } from "./accessGate";
-import { createAccessRoutes } from "./accessRoutes";
+import { type AccessRequest, createAccessRoutes } from "./accessRoutes";
 import { publishAccessChanged, setAccessWireHost } from "./accessWire";
 import { createArtifactEventMapper } from "./artifactEvents";
 import { serveChatAttachments } from "./attachments";
 import { seesChats } from "./chats";
-import { type ClientData, ClientRegistry, type HostClient } from "./clientRegistry";
+import {
+	type ClientData,
+	type ClientLifecycle,
+	ClientRegistry,
+	type HostClient,
+} from "./clientRegistry";
 import { continueToolHost, observeContinuation, setContinuationPublisher } from "./continuations";
 import { serveExtensionAsset } from "./extensionRoutes";
 import {
@@ -293,6 +298,7 @@ import {
 	refreshReviewAfterAgentSettled,
 	stampSessionActivity,
 } from "./settledLifecycle";
+import { socketClient } from "./socketClient";
 import { type SlowConsumerError, sendOrQuarantine, settleSlowConsumer } from "./socketSend";
 import { resolveSubagentMaxConcurrent, resolveSubagentsEnabled } from "./subagentPolicy";
 import { createTailnetIdentifier } from "./tailnetIdentity";
@@ -359,11 +365,20 @@ export interface RunningServer {
 	shutdown: () => Promise<void>;
 }
 
-interface SocketData extends ClientData {
-	/** Present only on a `/speech` socket, which bypasses the JSON request wire entirely. */
-	speech?: SpeechRelay;
-	speechSocket?: true;
+/** A connection outside the client registry (a `/speech` socket) that a revocation still closes. */
+interface SideConnection {
+	readonly principal: Principal;
+	close(): void;
 }
+
+interface SpeechConnection extends SideConnection {
+	readonly relay: SpeechRelay;
+}
+
+/** A `/speech` socket bypasses the JSON request wire and the client registry entirely. */
+type SocketData =
+	| { readonly route: "wire"; readonly client: ClientData; host?: HostClient }
+	| { readonly route: "speech"; readonly principal: Principal; connection?: SpeechConnection };
 
 const CLIENT_REPLAY_RETENTION_MS = 60_000;
 const WS_OUTBOUND_BUFFER_LIMIT_BYTES = 256 * 1024 * 1024;
@@ -520,8 +535,244 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	const accessRoutes = createAccessRoutes({ onChanged: publishAccessChanged, publicUrls });
 	const tailnetIdentifier = createTailnetIdentifier(options.tailscale ?? createLocalApi());
 	const tailnetAttribution = { identifier: tailnetIdentifier, onChanged: publishAccessChanged };
-	const speechSockets = new Set<HostClient>();
+	const sideConnections = new Set<SideConnection>();
 	if (mintClaimToken(peopleState())) log.info("this host has no owner yet; a claim link is ready");
+
+	const handle = async (req: Request, url: URL, from: AccessRequest): Promise<Response> => {
+		if (url.pathname.startsWith(ACCESS_ROUTE)) return accessRoutes.serve(req, url, from);
+		const refused = refusedRoute(from.principal, url, req.method);
+		if (refused) return refused;
+		if (url.pathname === "/health") {
+			return new Response("ok");
+		}
+		if (url.pathname.startsWith(IMAGES_ROUTE)) {
+			return req.method === "GET" || req.method === "HEAD"
+				? serveImage(url.pathname)
+				: new Response("method not allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
+		}
+		if (url.pathname.startsWith(FILES_PREFIX)) {
+			return serveWorktreeFile(url.pathname, url.searchParams.get("maxBytes"));
+		}
+		if (url.pathname.startsWith(BLOB_PREFIX)) {
+			return serveBlob(url.pathname, req.signal);
+		}
+		if (url.pathname.startsWith(USER_FONTS_ROUTE)) {
+			return serveUserFonts(req, url.pathname);
+		}
+		if (url.pathname.startsWith(EXTENSION_ASSETS_ROUTE)) {
+			return serveExtensionAsset(req, url.pathname);
+		}
+		if (url.pathname.startsWith(CHAT_ATTACHMENTS_ROUTE)) {
+			return serveChatAttachments(req, url);
+		}
+		if (url.pathname.startsWith(WORKSPACE_VIEW_ROUTE)) {
+			return serveWorktreeView(req.method, url);
+		}
+		if (staticDir) {
+			return serveStatic(url.pathname, staticDir);
+		}
+		return new Response("not found", { status: 404 });
+	};
+
+	const wire: ClientLifecycle = {
+		open(client) {
+			if (!isCurrentPrincipal(peopleState(), client.data.principal)) {
+				client.close();
+				return;
+			}
+			const replaced = clients.attach(client);
+			client.data.held = new HeldSnapshots({
+				quarantined: () => client.data.slowSince !== undefined,
+				getBufferedAmount: () => client.getBufferedAmount(),
+				send: (frame) =>
+					sendOrQuarantine(client, frame, `${WS_CHANNELS.piEvent} push`, warnSlowConsumer),
+			});
+			replaced?.close();
+			terminalBackpressured.delete(client.data.clientKey);
+			const pendingReap = reapTimers.get(client.data.clientKey);
+			if (pendingReap !== undefined) {
+				clearTimeout(pendingReap);
+				reapTimers.delete(client.data.clientKey);
+			}
+			client.subscribe(WS_CHANNELS.piEvent);
+			client.subscribe(WS_CHANNELS.piExtensionUi);
+			client.subscribe(WS_CHANNELS.sessionCreated);
+			client.subscribe(WS_CHANNELS.sessionDeleted);
+			client.subscribe(WS_CHANNELS.sessionResourcesChanged);
+			client.subscribe(WS_CHANNELS.sessionState);
+			client.subscribe(WS_CHANNELS.providerLogin);
+			client.subscribe(WS_CHANNELS.providerChanged);
+			client.subscribe(WS_CHANNELS.projectUpdated);
+			client.subscribe(WS_CHANNELS.terminalTabs);
+			client.subscribe(WS_CHANNELS.workspaceCreated);
+			client.subscribe(WS_CHANNELS.workspaceUpdated);
+			client.subscribe(WS_CHANNELS.workspaceRemoved);
+			client.subscribe(WS_CHANNELS.workspaceFsChanged);
+			client.subscribe(WS_CHANNELS.workspaceArtifactsChanged);
+			if (client.data.protocolVersion >= WORKSPACE_CREATION_PROTOCOL_VERSION) {
+				client.subscribe(WS_CHANNELS.workspaceCreationChanged);
+				client.subscribe(WS_CHANNELS.workspaceCreationRemoved);
+			}
+			if (client.data.protocolVersion >= CONTINUATION_PROTOCOL_VERSION)
+				client.subscribe(WS_CHANNELS.chatContinuation);
+			client.subscribe(WS_CHANNELS.settingsChanged);
+			if (hostUpdate) client.subscribe(WS_CHANNELS.hostUpdateAvailable);
+			client.subscribe(WS_CHANNELS.reviewChanged);
+			client.subscribe(WS_CHANNELS.reviewFailed);
+			client.subscribe(WS_CHANNELS.turnChanged);
+			if (client.data.protocolVersion >= MCP_PROTOCOL_VERSION)
+				client.subscribe(WS_CHANNELS.mcpStatus);
+			if (client.data.protocolVersion >= LOCALES_PROTOCOL_VERSION)
+				client.subscribe(WS_CHANNELS.localesChanged);
+			if (client.data.protocolVersion >= USER_THEMES_PROTOCOL_VERSION)
+				client.subscribe(WS_CHANNELS.themesChanged);
+			if (client.data.protocolVersion >= PI_PACKAGES_PROTOCOL_VERSION)
+				client.subscribe(WS_CHANNELS.packagesChanged);
+			if (client.data.protocolVersion >= INSTALLED_EXTENSIONS_PROTOCOL_VERSION)
+				client.subscribe(WS_CHANNELS.extensionsChanged);
+			if (client.data.protocolVersion >= FONTS_PROTOCOL_VERSION)
+				client.subscribe(WS_CHANNELS.fontsChanged);
+			const speech = client.data.protocolVersion >= SPEECH_PROTOCOL_VERSION;
+			if (speech) client.subscribe(WS_CHANNELS.speechChanged);
+			if (client.data.protocolVersion >= ACCESS_PROTOCOL_VERSION)
+				client.subscribe(WS_CHANNELS.accessChanged);
+			const hostPlatform: HostPlatform =
+				process.platform === "darwin" || process.platform === "win32" ? process.platform : "linux";
+			const setupCapture = additionalCapture();
+			const chats = seesChats(client.data.protocolVersion);
+			const welcome: ServerWelcome = {
+				protocolVersion: PROTOCOL_VERSION,
+				hostPlatform,
+				projects: listProjects().filter((project) => chats || !isChatsContainer(project)),
+				recentProjects: listRecentProjects().filter((project) => !isChatsContainer(project)),
+				config: getConfig(),
+				access: { principal: summaryOf(peopleState(), client.data.principal) },
+				...(speech ? { speech: speechStatus() } : {}),
+				...(appVersion ? { appVersion } : {}),
+				...(hostUpdateNotice ? { hostUpdate: hostUpdateNotice } : {}),
+			};
+			setupObservation.observe(setupCapture, {
+				project_present: welcome.projects.some((project) => !isChatsContainer(project))
+					? "yes"
+					: "no",
+			});
+			const welcomeStatus = client.send(
+				JSON.stringify({ channel: WS_CHANNELS.serverWelcome, data: welcome }),
+			);
+			const welcomeDelivery = terminalDeliveryForSendStatus(welcomeStatus);
+			if (welcomeDelivery === "unavailable") {
+				client.close();
+				return;
+			}
+			if (welcomeDelivery === "backpressured") {
+				terminalBackpressured.add(client.data.clientKey);
+			}
+			resumeClientTerminals(client.data.clientKey);
+			redeliverInvitation(client.data.clientKey);
+		},
+		async message(client, raw) {
+			let req: unknown;
+			try {
+				req = JSON.parse(raw);
+			} catch {
+				return;
+			}
+			if (typeof req !== "object" || req === null) return;
+			if ("ack" in req && Array.isArray(req.ack)) {
+				abandonmentReports.record(
+					requestReplays.acknowledge(client.data.clientKey, req.ack.filter(isRequestId)),
+				);
+				return;
+			}
+			if ("resume" in req && Array.isArray(req.resume)) {
+				abandonmentReports.record(
+					requestReplays.retain(client.data.clientKey, req.resume.filter(isRequestId)),
+				);
+				return;
+			}
+			if (
+				!("id" in req) ||
+				typeof req.id !== "string" ||
+				!("method" in req) ||
+				typeof req.method !== "string"
+			) {
+				return;
+			}
+			const requestId = req.id;
+			const method = req.method;
+			const methodDiagnostic = requestMethodDiagnostic(method);
+			const params = "params" in req ? req.params : undefined;
+			const sessionId = "sessionId" in req ? req.sessionId : undefined;
+			const fingerprint = createHash("sha256")
+				.update(JSON.stringify([method, params, sessionId ?? null]))
+				.digest("hex");
+			log.debug(`ws ${methodDiagnostic}`);
+			try {
+				authorize(client.data.principal, method, params, resourceLocator);
+			} catch (err) {
+				sendOrQuarantine(
+					client,
+					failureReply(requestId, err),
+					`${methodDiagnostic} reply`,
+					warnSlowConsumer,
+				);
+				return;
+			}
+			try {
+				const response = await requestReplays.run(
+					client.data.clientKey,
+					requestId,
+					fingerprint,
+					async () => {
+						try {
+							const result = await handleRequest(method, params, {
+								clientKey: client.data.clientKey,
+								protocolVersion: client.data.protocolVersion,
+								principal: client.data.principal,
+								...(hostUpdate ? { runHostUpdate: requestHostUpdate } : {}),
+							});
+							return JSON.stringify({ id: requestId, ok: true, result });
+						} catch (err) {
+							log.debug(`ws ${methodDiagnostic} failed`);
+							reportError(err, requestErrorReport(method));
+							return failureReply(requestId, err);
+						}
+					},
+					methodDiagnostic,
+				);
+				sendOrQuarantine(client, response, `${methodDiagnostic} reply`, warnSlowConsumer);
+			} catch (err) {
+				if (err instanceof RequestReplayOverflowError && err.load) {
+					log.warn(`replay namespace full; held requests: ${formatReplayLoad(err.load)}`);
+					reportError(err, requestErrorReport(heaviestReplayMethod(err.load) ?? method));
+				}
+				sendOrQuarantine(
+					client,
+					failureReply(requestId, err),
+					`${methodDiagnostic} reply`,
+					warnSlowConsumer,
+				);
+			}
+		},
+		drain(client) {
+			if (settleSlowConsumer(client) !== "healthy") return;
+			if (!clients.isCurrent(client)) return;
+			if (!terminalsMayResume(client.data.held?.drain())) return;
+			terminalBackpressured.delete(client.data.clientKey);
+			resumeClientTerminals(client.data.clientKey);
+		},
+		close(client) {
+			client.data.held?.clear();
+			const { clientKey } = client.data;
+			if (stopping) return;
+			if (clients.detach(client)) {
+				terminalBackpressured.delete(clientKey);
+				hostSearch().cancelText(clientKey);
+			}
+			if (clients.has(clientKey) || reapTimers.has(clientKey)) return;
+			armClientReap(clientKey);
+		},
+	};
 
 	const server = await listen<SocketData>({
 		port,
@@ -550,15 +801,13 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				? { principal: view }
 				: await requestAccess(req, url, cookies, peer, tailnetAttribution);
 			const { principal } = resolved;
-			if (access) return accessRoutes.serve(req, url, { ...resolved, address, cookies });
-			if (
-				principal.kind === "anonymous" &&
-				(url.pathname === "/ws" || url.pathname === SPEECH_SOCKET_ROUTE)
-			) {
-				return new Response("unauthorized", { status: 401 });
+			if (url.pathname === "/ws" || url.pathname === SPEECH_SOCKET_ROUTE) {
+				if (principal.kind === "anonymous") {
+					return new Response("unauthorized", { status: 401 });
+				}
+				const refused = refusedRoute(principal, url, req.method);
+				if (refused) return refused;
 			}
-			const refused = refusedRoute(principal, url, req.method);
-			if (refused) return refused;
 			if (url.pathname === "/ws") {
 				const clientKey = url.searchParams.get("client") ?? `anon-${randomUUID()}`;
 				const protocolVersion = clientProtocolVersion(url.searchParams.get("protocol"));
@@ -571,7 +820,9 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 					tailnetAttribution,
 				);
 				if (admitted.kind === "anonymous") return new Response("unauthorized", { status: 401 });
-				return srv.upgrade(req, { data: { clientKey, protocolVersion, principal: admitted } })
+				return srv.upgrade(req, {
+					data: { route: "wire", client: { clientKey, protocolVersion, principal: admitted } },
+				})
 					? undefined
 					: new Response("ws upgrade failed", { status: 400 });
 			}
@@ -580,260 +831,57 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				if (protocolVersion < SPEECH_PROTOCOL_VERSION) {
 					return new Response("speech needs a newer client", { status: 400 });
 				}
-				const clientKey = url.searchParams.get("client") ?? `anon-${randomUUID()}`;
-				return srv.upgrade(req, {
-					data: { clientKey, protocolVersion, principal, speechSocket: true },
-				})
+				return srv.upgrade(req, { data: { route: "speech", principal } })
 					? undefined
 					: new Response("ws upgrade failed", { status: 400 });
 			}
-			if (url.pathname === "/health") {
-				return new Response("ok");
-			}
-			if (url.pathname.startsWith(IMAGES_ROUTE)) {
-				return req.method === "GET" || req.method === "HEAD"
-					? serveImage(url.pathname)
-					: new Response("method not allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
-			}
-			if (url.pathname.startsWith(FILES_PREFIX)) {
-				return serveWorktreeFile(url.pathname, url.searchParams.get("maxBytes"));
-			}
-			if (url.pathname.startsWith(BLOB_PREFIX)) {
-				return serveBlob(url.pathname, req.signal);
-			}
-			if (url.pathname.startsWith(USER_FONTS_ROUTE)) {
-				return serveUserFonts(req, url.pathname);
-			}
-			if (url.pathname.startsWith(EXTENSION_ASSETS_ROUTE)) {
-				return serveExtensionAsset(req, url.pathname);
-			}
-			if (url.pathname.startsWith(CHAT_ATTACHMENTS_ROUTE)) {
-				return serveChatAttachments(req, url);
-			}
-			if (url.pathname.startsWith(WORKSPACE_VIEW_ROUTE)) {
-				return serveWorktreeView(req.method, url);
-			}
-			if (staticDir) {
-				return serveStatic(url.pathname, staticDir);
-			}
-			return new Response("not found", { status: 404 });
+			return handle(req, url, { ...resolved, address, cookies });
 		},
 		websocket: {
 			maxPayloadLength: WS_MAX_FRAME_BYTES,
 			backpressureLimit: outboundBufferLimitBytes,
 			open(ws) {
-				if (!isCurrentPrincipal(peopleState(), ws.data.principal)) {
-					ws.close();
+				const { data } = ws;
+				if (data.route === "speech") {
+					if (!isCurrentPrincipal(peopleState(), data.principal)) {
+						ws.close();
+						return;
+					}
+					data.connection = {
+						principal: data.principal,
+						relay: createSpeechRelay(ws),
+						close: () => ws.close(),
+					};
+					sideConnections.add(data.connection);
 					return;
 				}
-				if (ws.data.speechSocket) {
-					ws.data.speech = createSpeechRelay(ws);
-					speechSockets.add(ws);
-					return;
-				}
-				const replaced = clients.attach(ws);
-				ws.data.held = new HeldSnapshots({
-					quarantined: () => ws.data.slowSince !== undefined,
-					getBufferedAmount: () => ws.getBufferedAmount(),
-					send: (frame) =>
-						sendOrQuarantine(ws, frame, `${WS_CHANNELS.piEvent} push`, warnSlowConsumer),
-				});
-				replaced?.close();
-				terminalBackpressured.delete(ws.data.clientKey);
-				const pendingReap = reapTimers.get(ws.data.clientKey);
-				if (pendingReap !== undefined) {
-					clearTimeout(pendingReap);
-					reapTimers.delete(ws.data.clientKey);
-				}
-				ws.subscribe(WS_CHANNELS.piEvent);
-				ws.subscribe(WS_CHANNELS.piExtensionUi);
-				ws.subscribe(WS_CHANNELS.sessionCreated);
-				ws.subscribe(WS_CHANNELS.sessionDeleted);
-				ws.subscribe(WS_CHANNELS.sessionResourcesChanged);
-				ws.subscribe(WS_CHANNELS.sessionState);
-				ws.subscribe(WS_CHANNELS.providerLogin);
-				ws.subscribe(WS_CHANNELS.providerChanged);
-				ws.subscribe(WS_CHANNELS.projectUpdated);
-				ws.subscribe(WS_CHANNELS.terminalTabs);
-				ws.subscribe(WS_CHANNELS.workspaceCreated);
-				ws.subscribe(WS_CHANNELS.workspaceUpdated);
-				ws.subscribe(WS_CHANNELS.workspaceRemoved);
-				ws.subscribe(WS_CHANNELS.workspaceFsChanged);
-				ws.subscribe(WS_CHANNELS.workspaceArtifactsChanged);
-				if (ws.data.protocolVersion >= WORKSPACE_CREATION_PROTOCOL_VERSION) {
-					ws.subscribe(WS_CHANNELS.workspaceCreationChanged);
-					ws.subscribe(WS_CHANNELS.workspaceCreationRemoved);
-				}
-				if (ws.data.protocolVersion >= CONTINUATION_PROTOCOL_VERSION)
-					ws.subscribe(WS_CHANNELS.chatContinuation);
-				ws.subscribe(WS_CHANNELS.settingsChanged);
-				if (hostUpdate) ws.subscribe(WS_CHANNELS.hostUpdateAvailable);
-				ws.subscribe(WS_CHANNELS.reviewChanged);
-				ws.subscribe(WS_CHANNELS.reviewFailed);
-				ws.subscribe(WS_CHANNELS.turnChanged);
-				if (ws.data.protocolVersion >= MCP_PROTOCOL_VERSION) ws.subscribe(WS_CHANNELS.mcpStatus);
-				if (ws.data.protocolVersion >= LOCALES_PROTOCOL_VERSION)
-					ws.subscribe(WS_CHANNELS.localesChanged);
-				if (ws.data.protocolVersion >= USER_THEMES_PROTOCOL_VERSION)
-					ws.subscribe(WS_CHANNELS.themesChanged);
-				if (ws.data.protocolVersion >= PI_PACKAGES_PROTOCOL_VERSION)
-					ws.subscribe(WS_CHANNELS.packagesChanged);
-				if (ws.data.protocolVersion >= INSTALLED_EXTENSIONS_PROTOCOL_VERSION)
-					ws.subscribe(WS_CHANNELS.extensionsChanged);
-				if (ws.data.protocolVersion >= FONTS_PROTOCOL_VERSION)
-					ws.subscribe(WS_CHANNELS.fontsChanged);
-				const speech = ws.data.protocolVersion >= SPEECH_PROTOCOL_VERSION;
-				if (speech) ws.subscribe(WS_CHANNELS.speechChanged);
-				if (ws.data.protocolVersion >= ACCESS_PROTOCOL_VERSION)
-					ws.subscribe(WS_CHANNELS.accessChanged);
-				const hostPlatform: HostPlatform =
-					process.platform === "darwin" || process.platform === "win32"
-						? process.platform
-						: "linux";
-				const setupCapture = additionalCapture();
-				const chats = seesChats(ws.data.protocolVersion);
-				const welcome: ServerWelcome = {
-					protocolVersion: PROTOCOL_VERSION,
-					hostPlatform,
-					projects: listProjects().filter((project) => chats || !isChatsContainer(project)),
-					recentProjects: listRecentProjects().filter((project) => !isChatsContainer(project)),
-					config: getConfig(),
-					access: { principal: summaryOf(peopleState(), ws.data.principal) },
-					...(speech ? { speech: speechStatus() } : {}),
-					...(appVersion ? { appVersion } : {}),
-					...(hostUpdateNotice ? { hostUpdate: hostUpdateNotice } : {}),
-				};
-				setupObservation.observe(setupCapture, {
-					project_present: welcome.projects.some((project) => !isChatsContainer(project))
-						? "yes"
-						: "no",
-				});
-				const welcomeStatus = ws.send(
-					JSON.stringify({ channel: WS_CHANNELS.serverWelcome, data: welcome }),
-				);
-				const welcomeDelivery = terminalDeliveryForSendStatus(welcomeStatus);
-				if (welcomeDelivery === "unavailable") {
-					ws.close();
-					return;
-				}
-				if (welcomeDelivery === "backpressured") {
-					terminalBackpressured.add(ws.data.clientKey);
-				}
-				resumeClientTerminals(ws.data.clientKey);
-				redeliverInvitation(ws.data.clientKey);
+				data.host = socketClient(ws, data.client);
+				wire.open(data.host);
 			},
 			async message(ws, message) {
-				if (ws.data.speechSocket) {
-					ws.data.speech?.message(message);
+				const { data } = ws;
+				if (data.route === "speech") {
+					data.connection?.relay.message(message);
 					return;
 				}
-				const raw = typeof message === "string" ? message : message.toString();
-				let req: unknown;
-				try {
-					req = JSON.parse(raw);
-				} catch {
-					return;
-				}
-				if (typeof req !== "object" || req === null) return;
-				if ("ack" in req && Array.isArray(req.ack)) {
-					abandonmentReports.record(
-						requestReplays.acknowledge(ws.data.clientKey, req.ack.filter(isRequestId)),
-					);
-					return;
-				}
-				if ("resume" in req && Array.isArray(req.resume)) {
-					abandonmentReports.record(
-						requestReplays.retain(ws.data.clientKey, req.resume.filter(isRequestId)),
-					);
-					return;
-				}
-				if (
-					!("id" in req) ||
-					typeof req.id !== "string" ||
-					!("method" in req) ||
-					typeof req.method !== "string"
-				) {
-					return;
-				}
-				const requestId = req.id;
-				const method = req.method;
-				const methodDiagnostic = requestMethodDiagnostic(method);
-				const params = "params" in req ? req.params : undefined;
-				const sessionId = "sessionId" in req ? req.sessionId : undefined;
-				const fingerprint = createHash("sha256")
-					.update(JSON.stringify([method, params, sessionId ?? null]))
-					.digest("hex");
-				log.debug(`ws ${methodDiagnostic}`);
-				try {
-					authorize(ws.data.principal, method, params, resourceLocator);
-				} catch (err) {
-					sendOrQuarantine(
-						ws,
-						failureReply(requestId, err),
-						`${methodDiagnostic} reply`,
-						warnSlowConsumer,
-					);
-					return;
-				}
-				try {
-					const response = await requestReplays.run(
-						ws.data.clientKey,
-						requestId,
-						fingerprint,
-						async () => {
-							try {
-								const result = await handleRequest(method, params, {
-									clientKey: ws.data.clientKey,
-									protocolVersion: ws.data.protocolVersion,
-									principal: ws.data.principal,
-									...(hostUpdate ? { runHostUpdate: requestHostUpdate } : {}),
-								});
-								return JSON.stringify({ id: requestId, ok: true, result });
-							} catch (err) {
-								log.debug(`ws ${methodDiagnostic} failed`);
-								reportError(err, requestErrorReport(method));
-								return failureReply(requestId, err);
-							}
-						},
-						methodDiagnostic,
-					);
-					sendOrQuarantine(ws, response, `${methodDiagnostic} reply`, warnSlowConsumer);
-				} catch (err) {
-					if (err instanceof RequestReplayOverflowError && err.load) {
-						log.warn(`replay namespace full; held requests: ${formatReplayLoad(err.load)}`);
-						reportError(err, requestErrorReport(heaviestReplayMethod(err.load) ?? method));
-					}
-					sendOrQuarantine(
-						ws,
-						failureReply(requestId, err),
-						`${methodDiagnostic} reply`,
-						warnSlowConsumer,
-					);
+				if (data.host) {
+					await wire.message(data.host, typeof message === "string" ? message : message.toString());
 				}
 			},
 			drain(ws) {
-				if (ws.data.speechSocket) return;
-				if (settleSlowConsumer(ws) !== "healthy") return;
-				if (!clients.isCurrent(ws)) return;
-				if (!terminalsMayResume(ws.data.held?.drain())) return;
-				terminalBackpressured.delete(ws.data.clientKey);
-				resumeClientTerminals(ws.data.clientKey);
+				const { data } = ws;
+				if (data.route === "wire" && data.host) wire.drain(data.host);
 			},
 			close(ws) {
-				if (ws.data.speechSocket) {
-					ws.data.speech?.close();
-					speechSockets.delete(ws);
+				const { data } = ws;
+				if (data.route === "speech") {
+					if (data.connection) {
+						data.connection.relay.close();
+						sideConnections.delete(data.connection);
+					}
 					return;
 				}
-				ws.data.held?.clear();
-				const { clientKey } = ws.data;
-				if (stopping) return;
-				if (clients.detach(ws)) {
-					terminalBackpressured.delete(clientKey);
-					hostSearch().cancelText(clientKey);
-				}
-				if (clients.has(clientKey) || reapTimers.has(clientKey)) return;
-				armClientReap(clientKey);
+				if (data.host) wire.close(data.host);
 			},
 		},
 	});
@@ -979,8 +1027,11 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			});
 		},
 		close: (matches: (principal: Principal) => boolean) => {
-			for (const client of [...clients.all(), ...speechSockets]) {
+			for (const client of [...clients.all()]) {
 				if (matches(client.data.principal)) client.close();
+			}
+			for (const connection of [...sideConnections]) {
+				if (matches(connection.principal)) connection.close();
 			}
 		},
 	});

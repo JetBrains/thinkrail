@@ -14,7 +14,16 @@ export interface ClientData {
 /** A connected client as publishers, targeted pushes and the reap see it, whatever its transport. */
 export interface HostClient extends OutboundSocket {
 	readonly data: ClientData;
+	subscribe(channel: string): void;
 	isSubscribed(channel: string): boolean;
+}
+
+/** The one implementation of a client's life, which every transport's adapter drives. */
+export interface ClientLifecycle {
+	open(client: HostClient): void;
+	message(client: HostClient, raw: string): Promise<void>;
+	drain(client: HostClient): void;
+	close(client: HostClient): void;
 }
 
 /** The one live client per client key; a newer connection under the same key replaces the older one. */
