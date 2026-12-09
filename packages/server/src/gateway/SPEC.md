@@ -5,7 +5,7 @@ status: active
 title: gateway — the team server, one host per person, routing and the model proxy
 parent: module-server
 depends-on: [module-contracts]
-references: [remote-access, submodule-server-spawner, submodule-server-people, submodule-server-host, submodule-server-tls, submodule-server-agent, module-cli, submodule-web-gateway]
+references: [remote-access, submodule-server-spawner, submodule-server-people, submodule-server-host, submodule-server-tls, submodule-server-agent, module-cli, submodule-web-gateway, submodule-web-access]
 tags: [remote, public-surface-checked]
 ---
 
@@ -90,9 +90,10 @@ port reads only its own cookie, sessions are bound to their port, and `Origin` i
   Redeeming again for the same session and port replaces the previous alias (one browser, one cookie jar).
 - **A person's port** routes only to that person's host, and only for that person's own session: it reads
   only its own cookie, an alias of another port is nobody, and a visitor who is not the port's owner is 403
-  (`reaches`). That one predicate is Share's seam: a guest the owner granted reaches the owner's port with
-  a token minted for it, and the gateway signs the guest's id, whom the owner's host already sees as the
-  `gateway:<id>` identity ([[submodule-server-people]] § Gateway-spawned hosts). Without a session a
+  (`reaches`). That one predicate is Share's seam, not wired yet (§ Open): a guest the owner granted would
+  reach the owner's port with a token minted for it, and the gateway would sign the guest's id, whom the
+  owner's host already sees as the `gateway:<id>` identity ([[submodule-server-people]] § Gateway-spawned
+  hosts). Without a session a
   navigation goes to the gateway origin's `/gateway/` (which hands the person off again), `GET
   /access/whoami` answers the gateway's anonymous whoami — so a host page whose session ended reloads into
   that — and anything else is 401. `/gateway/*` there is the gateway's (`sign-in`; the rest 404), never a
@@ -170,3 +171,27 @@ commands run directly (`runCommand`, never a shell). The sudoers alternative in
 group-traversable by a gateway group (setgid) and the socket group-writable, which neither the spawner nor
 `serve` does yet. Until then, a root gateway is the supported deployment; only the per-person hosts, never
 the gateway, run people's agents.
+
+## Open
+
+**Share does not reach across the gateway yet** (decided at the stack's integration: wiring it is not one
+step). Share's scoped grants exist on every host ([[submodule-server-people]] § Invites), but on the
+gateway a person's port still serves only its owner, so another gateway person who opens a Share link into
+someone's host is sent to sign in on the gateway, which hands them to their own host. The guest's
+gateway session would reach the sharer's port only while the sharer's host holds a live grant for
+`gateway:<guest id>`, which takes four changes across modules:
+
+- **Handoff to another port.** `POST /gateway/handoff` names the destination port, and the redirect an
+  unknown visitor gets on a host origin carries the destination (and the invite fragment) through
+  `/gateway/` (this module, [[submodule-web-gateway]]).
+- **`reaches` asks the owner's host.** A visitor other than the owner reaches the port only while the
+  owner's host, asked over its socket as its owner, holds a live grant for `gateway:<visitor>`; the answer
+  is not cached past a revocation (this module, [[submodule-server-host]] § Gateway).
+- **Joining as the gateway identity.** A guest arrives signed but with no grant, so the join routes must
+  be reachable before one exists, and a Share invite redeemed by a gateway-signed request binds its grant
+  to `gateway:<visitor>` instead of a device key ([[submodule-server-people]] § Gateway-spawned hosts,
+  § Invites).
+- **The join page** takes that path when `whoami` says the request is gateway-signed, with no device key
+  ([[submodule-web-access]]).
+
+Until then the gateway's tests pin the refusal (person A's session cannot use person B's port).

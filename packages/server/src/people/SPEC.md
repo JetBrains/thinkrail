@@ -167,10 +167,10 @@ gateway that signs for it; `host` decides where the signature counts (its unix s
   runs under their OS account, as its launcher would ([[remote-access]] Decision 3) — and
   `bindGatewayOwner` creates the owner person under their name at boot, so such a host is never claimable.
   Anyone else the gateway signs for is the person holding the identity `gateway:<their id>`
-  (`isGatewayKey`), with that key as `deviceId`, like a tailnet login, or `ANONYMOUS`. Nothing grants such an
-  identity yet (Share will), and the gateway refuses anyone but a port's owner on that person's host
-  origin until then ([[submodule-server-gateway]] § Origins), so today only the owner reaches the host this
-  way. View tokens minted for a gateway key resolve through the same lookup.
+  (`isGatewayKey`), with that key as `deviceId`, like a tailnet login, or `ANONYMOUS`. Share's invites bind
+  device keys only, so nothing grants such an identity yet, and the gateway refuses anyone but a port's
+  owner on that person's host origin ([[submodule-server-gateway]] § Origins, § Open), so only the owner
+  reaches the host this way. View tokens minted for a gateway key resolve through the same lookup.
 - On the gateway these flows run on its own origin only. A person's host origin there has no flow of its
   own: its session is a port-bound alias the gateway keeps of a session these flows issued, resolved
   through `principalFor` on every request, so it ends whenever that session does.
