@@ -333,4 +333,5 @@ export const METHOD_POLICIES: {
 	"access.revokeDevice": host("admin"),
 	"access.removePerson": host("admin"),
 	"access.rotateOwnerToken": host("admin"),
+	"access.viewToken": on("read", WORKSPACE_ID),
 };

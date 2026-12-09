@@ -140,7 +140,8 @@ Then:
   and the `/ws` upgrade (past admission) are public (the wire is checked per request). A refusal is a
   plain 403.
 - **Wire:** the `access.*` methods (`accessWire.ts` over [[submodule-server-people]]'s management) are
-  host `admin` in `METHOD_POLICIES`. Every change publishes `access.changed` (the whole `AccessState`)
+  host `admin` in `METHOD_POLICIES`, except `access.viewToken`, a `read` on its workspace that mints for
+  the requesting socket's principal (`RequestContext.principal`; § Boundary, `/view/`). Every change publishes `access.changed` (the whole `AccessState`)
   through `publishScoped`'s `access: "admin"` filter, so only connections whose principal holds host admin
   hear it (and nothing is computed while none is open); sign-ins, claims and joins over HTTP publish it too.
 - **Revocation:** revoking a device, removing a person or changing their role closes every live client
@@ -213,10 +214,15 @@ Then:
   opaque origin that touches nothing of the app, and with no fetch or WebSocket they cannot reach the
   host's wire; the request guard refuses its `Origin: null` socket as well. **An opaque origin sends no
   SameSite cookie**, and the desktop hands the page to the OS browser, which holds none: so the URL names
-  whose read access it uses. `~<token>` is the principal's view token (`server.welcome.access.viewToken`,
-  one per owner token or device, in memory; [[submodule-server-people]]), `fetch` resolves it
-  (`viewPrincipal`) instead of the request's cookies, and `routeAccess` still requires read on the
-  workspace; revoking the device or rotating the owner token drops it. A plain `/view/<workspace>/<path>`
+  whose read access it uses. `~<token>` is a view token the client asked for when it opened the preview
+  (`access.viewToken { workspaceId, path }`, `read` on that workspace; [[submodule-server-people]]): bound
+  to that workspace and to the **folder of `path`** — the page, its siblings and their subfolders — for
+  15 minutes. `fetch` resolves it (`viewTokenPrincipal` → `viewPrincipal`) instead of the request's
+  cookies, on every request: a file outside that folder or workspace, or an expired, unknown or revoked
+  token, is anonymous and answered 403 by `routeAccess`, which still requires read on the workspace.
+  Revoking the device, removing the person or rotating the owner token drops its tokens. The page's own
+  script can read its token from `location.pathname` and send it away by navigation; what it sends reads
+  only that folder, briefly, never the principal's whole reach. A plain `/view/<workspace>/<path>`
   keeps working for a cookie-bearing request, without its siblings. Never add CORS headers to it: they
   would let any website read workspace files — any site can make an opaque-origin document, so even
   `Access-Control-Allow-Origin: null` would. Known limitation that follows: what browsers fetch in CORS

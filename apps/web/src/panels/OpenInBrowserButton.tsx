@@ -4,16 +4,22 @@ import type { ResourceOpenInBrowserProps } from "@thinkrail/resource-renderers";
 import { IconButton } from "@thinkrail/ui/button";
 import { ContextMenuItem } from "@thinkrail/ui/context-menu";
 import { supportsBrowserView, useAppStore } from "../store";
-import { isBrowserPage, openInBrowser } from "./resourcePane";
+import { isBrowserPage, openInBrowser, useViewToken } from "./resourcePane";
 
 export function useOpensInBrowser(path: string): boolean {
 	const supported = useAppStore((s) => supportsBrowserView(s.protocolVersion));
 	return supported && isBrowserPage(path);
 }
 
+function useOffersBrowserView(workspaceId: string, path: string): boolean {
+	const offered = useOpensInBrowser(path);
+	useViewToken(workspaceId, path, offered);
+	return offered;
+}
+
 export function OpenInBrowserButton({ workspaceId, path }: ResourceOpenInBrowserProps) {
 	const t = useT();
-	if (!useOpensInBrowser(path)) return null;
+	if (!useOffersBrowserView(workspaceId, path)) return null;
 	return (
 		<IconButton
 			icon={ExternalLink}
@@ -31,7 +37,7 @@ export function OpenInBrowserMenuItem({
 	testId,
 }: ResourceOpenInBrowserProps & { testId: string }) {
 	const t = useT();
-	if (!useOpensInBrowser(path)) return null;
+	if (!useOffersBrowserView(workspaceId, path)) return null;
 	return (
 		<ContextMenuItem data-testid={testId} onSelect={() => openInBrowser(workspaceId, path)}>
 			<ExternalLink />

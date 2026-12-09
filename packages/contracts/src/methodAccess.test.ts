@@ -67,12 +67,19 @@ describe("METHOD_POLICIES", () => {
 	});
 
 	test("puts every people and device method at host admin", () => {
-		const access = (Object.keys(METHOD_POLICIES) as WsMethodName[]).filter((method) =>
-			method.startsWith("access."),
+		const access = (Object.keys(METHOD_POLICIES) as WsMethodName[]).filter(
+			(method) => method.startsWith("access.") && method !== "access.viewToken",
 		);
 		expect(access.length).toBeGreaterThan(0);
 		for (const method of access)
 			expect([method, policyOf(method)]).toEqual([method, { access: "admin" }]);
+	});
+
+	test("lets anyone who reads a workspace mint a view token for it, without admin", () => {
+		expect(policyOf("access.viewToken")).toEqual({
+			access: "read",
+			on: [["workspace", "workspaceId"]],
+		});
 	});
 
 	test("lets a chat be read without write access", () => {

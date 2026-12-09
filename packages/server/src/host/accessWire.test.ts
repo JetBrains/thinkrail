@@ -12,7 +12,7 @@ import {
 import { configurePiRuntime } from "../agent";
 import { resetAnalyticsForTests } from "../analytics";
 import { resetJbcentralStateForTests } from "../auth";
-import { OWNER_TOKEN_ENV, peopleState } from "../people";
+import { OWNER_TOKEN_ENV, peopleState, viewPrincipal } from "../people";
 import { resetConfigCache } from "../settings";
 import { createServer, type RunningServer } from "./server";
 import { CLOSE_OPCODE, rawSocketClient, sendTextFrame, serverFrames, until } from "./testFixtures";
@@ -182,5 +182,34 @@ test("rotating the owner token answers the new one, then signs every old-token s
 		expect(refused.status).toBe(401);
 	} finally {
 		owner.close();
+	}
+});
+
+test("any principal that reads a workspace mints a view token for one of its folders over the wire", async () => {
+	const owner = await connect("view-owner", {}, `&owner=${server.ownerToken}`);
+	const pat = personSession("prompter", "Pat");
+	const prompter = await connect("view-prompter", pat.cookie);
+	try {
+		for (const [client, id] of [
+			[owner, "v1"],
+			[prompter, "v2"],
+		] as const) {
+			const minted = await client.request(id, "access.viewToken", {
+				workspaceId: "w1",
+				path: "site/index.html",
+			});
+			expect(minted.ok).toBe(true);
+			const { token, expiresAt } = minted.result as { token: string; expiresAt: number };
+			expect(typeof token).toBe("string");
+			expect(expiresAt).toBeGreaterThan(Date.now());
+			expect(viewPrincipal(peopleState(), token, "w1", "site/page.css").kind).not.toBe("anonymous");
+			expect(viewPrincipal(peopleState(), token, "w1", "notes.md").kind).toBe("anonymous");
+		}
+		expect(
+			await prompter.request("v3", "access.viewToken", { workspaceId: "w1", path: "../x.html" }),
+		).toMatchObject({ ok: false });
+	} finally {
+		owner.close();
+		prompter.close();
 	}
 });

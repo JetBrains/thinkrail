@@ -130,9 +130,9 @@ export function revokeDevice(state: PeopleState, deviceId: string): Revoked {
 }
 
 export function removePerson(state: PeopleState, personId: string): Revoked {
-	const removed = gone(() => state.store.removePerson(personId));
+	gone(() => state.store.removePerson(personId));
 	state.sessions.dropWhere((session) => session.personId === personId);
-	for (const device of removed.devices) state.viewTokens.dropDevice(device.id);
+	state.viewTokens.dropPerson(personId);
 	state.invites.forgetPerson(personId);
 	state.joins.forgetPerson(personId);
 	return { personId };

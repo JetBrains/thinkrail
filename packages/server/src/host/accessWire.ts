@@ -6,6 +6,7 @@ import {
 	cancelInvite,
 	createInvite,
 	denyPendingJoin,
+	mintViewToken,
 	peopleState,
 	type Revoked,
 	removePerson,
@@ -80,6 +81,13 @@ export const accessWire = {
 		changed(revokeDevice(peopleState(), params.deviceId)),
 	removePerson: (params: WsParams<"access.removePerson">): Ack =>
 		changed(removePerson(peopleState(), params.personId)),
+	viewToken: (
+		params: WsParams<"access.viewToken">,
+		ctx: { readonly principal?: Principal },
+	): WsResult<"access.viewToken"> => {
+		if (!ctx.principal) throw new Error("A browser view needs a signed-in connection.");
+		return mintViewToken(peopleState(), ctx.principal, params.workspaceId, params.path);
+	},
 	/** The owner connections close after this reply has gone out, so the rotating client still learns the token. */
 	rotateOwnerToken: (): WsResult<"access.rotateOwnerToken"> => {
 		const { token, revoked } = rotateOwnerToken(peopleState());
