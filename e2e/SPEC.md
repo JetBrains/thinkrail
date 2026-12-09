@@ -167,6 +167,17 @@ mode off locks the page again. `afterEach` turns the mode off and removes every 
 every open invite and waiting join over the wire, since `access/` survives the per-test reset. Its shots under `e2e/screenshots/access/` are review evidence only. The proofs, rate
 limits, claim, CSRF header, redirect and admin-only push are unit-covered in `packages/server`.
 
+`gateway.spec.ts` (Chromium) covers the team gateway's admin page ([[submodule-web-gateway]]) against a
+real gateway that `fixtures/gatewayServer.ts` runs in its own Bun process on a temp directory, serving the
+built `dist/gateway/`. Its spawner is the one stand-in: each person's "host" is a tiny page on a unix socket
+of its own that names its person and whether the gateway's signed principal is that person (the signature
+itself is unit-covered). The claim link makes the first browser the admin; it creates an invite, a second
+anonymous context joins and shows a code, the admin approves the same code, and the joiner lands on their
+own host's page while the admin's list shows that host running. A shared provider saved with a key shows
+"Key saved" and never the key, whose field is empty again on Edit; removing the person locks their page.
+Its shot under `e2e/screenshots/gateway/` is review evidence only. Routing, signatures, the model proxy
+and usage are unit-covered in `packages/server`.
+
 ## Phone: Web Push and Remote control
 
 `remote-control.spec.ts` drives [[remote-access]] Decision 10 through the real host. Headless Chromium
