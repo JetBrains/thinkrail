@@ -150,10 +150,21 @@ describe("ensure", () => {
 		expect(
 			await spawner.ensure(spec({ env: { ZED: "z", API_URL: "https://gw.example/llm" } })),
 		).toEqual({ socketPath: SOCKET });
-		expect(calls.slice(0, 6)).toEqual([
+		expect(calls.slice(0, 7)).toEqual([
 			["docker", "version"],
 			["install", "-d", "-m", "0700", ROOT],
 			["install", "-d", "-m", "0700", "-o", "1000", "-g", "1000", `${ROOT}/${USER}`],
+			[
+				"install",
+				"-m",
+				"0600",
+				"-o",
+				"1000",
+				"-g",
+				"1000",
+				`/var/lib/thinkrail/gateway/links/${USER}.json`,
+				`${ROOT}/${USER}/gateway-secret`,
+			],
 			["docker", "volume", "inspect", "--format", "{{.Name}}", VOLUME],
 			["docker", "volume", "create", "--label", `ai.thinkrail.host=${USER}`, VOLUME],
 			["docker", "container", "inspect", "--format", "{{.State.Status}}", NAME],
@@ -195,8 +206,12 @@ describe("ensure", () => {
 			`THINKRAIL_DATA_DIR=${CONTAINER_HOME}/.thinkrail`,
 			IMAGE,
 			"serve",
+			"--port",
+			"0",
 			"--socket",
 			"/run/thinkrail/host.sock",
+			"--gateway-secret-file",
+			"/run/thinkrail/gateway-secret",
 		]);
 		expect(calls.flat()).not.toContain("--network=host");
 		expect(calls.flat()).not.toContain("--privileged");
@@ -320,6 +335,7 @@ describe("validation", () => {
 		["a data directory outside the home", { dataDir: "/var/lib/thinkrail" }],
 		["a home-prefixed sibling", { dataDir: `${CONTAINER_HOME}2/data` }],
 		["a relative data directory", { dataDir: "home/thinkrail" }],
+		["a relative gateway secret file", { gatewaySecretFile: "links/olya.json" }],
 		["an env name with a flag", { env: { "--privileged": "1" } }],
 		["an env value with a newline", { env: { A: "1\n--privileged" } }],
 		["the data directory as env", { env: { THINKRAIL_DATA_DIR: "/" } }],

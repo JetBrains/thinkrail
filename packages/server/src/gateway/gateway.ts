@@ -48,6 +48,7 @@ import {
 	type RelayedSocket,
 	SocketRelay,
 } from "./proxy";
+import { OS_USER_LAYOUT } from "./spawnerSetting";
 import { GatewayStore } from "./store";
 
 const log = logger("gateway");
@@ -76,6 +77,8 @@ export interface GatewayOptions {
 	readonly staticDir?: string;
 	/** Each person's host data directory, by OS user: under their home by default. */
 	readonly personDataDir?: (osUser: string) => string;
+	/** Each person's host socket, by OS user: in their runtime directory by default. */
+	readonly personSocket?: (osUser: string) => string;
 }
 
 export interface RunningGateway {
@@ -169,7 +172,8 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 		spawner,
 		store,
 		people,
-		dataDirFor: options.personDataDir ?? ((osUser) => `/home/${osUser}/.thinkrail`),
+		dataDirFor: options.personDataDir ?? OS_USER_LAYOUT.personDataDir,
+		socketFor: options.personSocket ?? OS_USER_LAYOUT.personSocket,
 		env: passedHosts.length > 0 ? { [ALLOWED_HOSTS_ENV]: passedHosts.join(",") } : {},
 		modelOrigin: () => `http://127.0.0.1:${llmPort}`,
 	});
