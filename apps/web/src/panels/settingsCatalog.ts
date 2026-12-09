@@ -268,6 +268,14 @@ export const SETTING = {
 		keywords: ["community", "catalog", "discover", "thinkrail extension", "install"],
 		requiresProtocolVersion: EXTENSION_BROWSE_PROTOCOL_VERSION,
 	},
+	extensionFiles: {
+		id: "extension-files",
+		section: SettingsSection.Extensions,
+		label: "settings.extensions.advanced.group",
+		description: "settings.extensions.advanced.description",
+		keywords: ["local file", "loose", "advanced", ".pi/extensions", "by hand"],
+		requiresProtocolVersion: PI_PACKAGES_PROTOCOL_VERSION,
+	},
 	otherAgentSkills: {
 		id: "other-agent-skills",
 		section: SettingsSection.Skills,
