@@ -6,7 +6,12 @@ import type {
 	NativeUpdateState,
 } from "@thinkrail/contracts";
 import { desktopError } from "../errorReporting";
-import { MAX_UPDATE_LOG_ENTRIES, type UpdateJournal, type UpdateJournalStore } from "./journal";
+import {
+	MAX_UPDATE_LOG_ENTRIES,
+	type UpdateJournal,
+	type UpdateJournalStore,
+	unreconciledInstallResult,
+} from "./journal";
 
 const AUTO_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const AUTO_CHECK_JITTER_RATIO = 0.1;
@@ -558,14 +563,7 @@ export function createNativeUpdateController(
 		cancelResultFallback = schedule(INSTALL_RESULT_GRACE_MS, () => {
 			cancelResultFallback = undefined;
 			if (pendingJournal !== unresolved || disposed) return;
-			resolveInstall({
-				outcome: state.version === unresolved.toVersion ? "installed" : "unreported",
-				fromVersion: unresolved.fromVersion,
-				toVersion: unresolved.toVersion,
-				failedStep: null,
-				detail: null,
-				log: unresolved.log,
-			});
+			resolveInstall(unreconciledInstallResult(unresolved, state.version));
 		});
 	}
 

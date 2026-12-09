@@ -45,7 +45,14 @@ an invalid feed URL. The adapter catches the rejection, reports it under the `up
 disabled controller from the launcher's own version and channel, so the app runs and Settings shows no
 update section. The SDK's error carries no cause, so the adapter reads the core's
 `electrobun_core_last_error` through Bun FFI for the console line; that private symbol is a mirror tracked
-in [[electrobun-compatibility]]. Such an install stops updating until it is reinstalled in place. Packaged metadata is the sole feed authority; renderer input and a duplicate
+in [[electrobun-compatibility]]. Such an install stops updating until it is reinstalled in place.
+
+A disabled controller never touches the journal, so on this path the adapter settles it first: a `pending`
+journal left by the build that installed this one becomes `resolved` by the rule below for a missing
+reconciliation (`installed` when the running version is its target, otherwise `unreported`). The splash
+reads the journal before that, so the first launch after the update still says "Finishing update to X…"
+and later launches say "Starting ThinkRail…". Post-mortem: the first version of the fallback left the
+journal `pending` for good, so every later launch showed the update splash. Packaged metadata is the sole feed authority; renderer input and a duplicate
 application feed constant are forbidden. Development and ordinary artifact seams remain disabled. Tests inject an
 updater dependency into the controller rather than altering production feed selection.
 

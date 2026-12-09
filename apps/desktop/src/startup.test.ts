@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -26,6 +34,13 @@ const cases = [
 		userData: "override",
 		home: "present",
 		pendingInstall: false,
+		updater: "broken",
+	},
+	{
+		failure: "boot",
+		userData: "override",
+		home: "present",
+		pendingInstall: true,
 		updater: "broken",
 	},
 	{
@@ -224,6 +239,22 @@ console.log(JSON.stringify({ calls, cwd, splashText }));
 			expect(result.stderr.toString().includes("updates are off for this run")).toBe(
 				updater === "broken",
 			);
+			if (pendingInstall) {
+				const journal = JSON.parse(
+					readFileSync(join(userDataPath, "update-journal.json"), "utf8"),
+				) as {
+					state: string;
+					result?: { outcome: string; fromVersion: string; toVersion: string };
+				};
+				if (updater === "broken") {
+					expect(journal).toMatchObject({
+						state: "resolved",
+						result: { outcome: "unreported", fromVersion: "0.0.1", toVersion: "0.0.2" },
+					});
+				} else {
+					expect(journal.state).toBe("pending");
+				}
+			}
 			expect(result.stderr.toString().includes("could not leave the app bundle")).toBe(
 				home === "missing",
 			);

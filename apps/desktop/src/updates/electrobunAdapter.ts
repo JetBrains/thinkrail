@@ -9,7 +9,12 @@ import {
 	type NativeUpdaterDependency,
 } from "./controller";
 import { hasDesktopArtifactTestSeam, nativeUpdatesEnabled } from "./enablement";
-import { createUpdateJournalStore, UPDATE_JOURNAL_FILE } from "./journal";
+import {
+	createUpdateJournalStore,
+	UPDATE_JOURNAL_FILE,
+	type UpdateJournalStore,
+	unreconciledInstallResult,
+} from "./journal";
 import { createDesktopQuitCoordinator, type DesktopQuitCoordinator } from "./quitCoordinator";
 
 export interface ElectrobunUpdateControllerOptions {
@@ -96,10 +101,22 @@ async function readLocalUpdateInfo() {
 	}
 }
 
+function settleInstallWithoutUpdater(journal: UpdateJournalStore, version: string): void {
+	const saved = journal.read();
+	if (saved?.state !== "pending") return;
+	journal.write({
+		schemaVersion: 1,
+		state: "resolved",
+		result: unreconciledInstallResult(saved, version),
+	});
+}
+
 export async function createElectrobunUpdateController(
 	options: ElectrobunUpdateControllerOptions,
 ): Promise<NativeUpdateController> {
 	const local = await readLocalUpdateInfo();
+	const journal = updateJournal(options.userData);
+	if (local === null) settleInstallWithoutUpdater(journal, options.version);
 	const enabled =
 		local !== null &&
 		nativeUpdatesEnabled({
@@ -116,6 +133,6 @@ export async function createElectrobunUpdateController(
 		channel: local?.channel || options.channel,
 		updater: electrobunUpdater,
 		restartToUpdate: options.restartToUpdate,
-		journal: updateJournal(options.userData),
+		journal,
 	});
 }
