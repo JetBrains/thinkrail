@@ -893,7 +893,6 @@
 	"mcp.settings.addServer": "Añadir servidor",
 	"mcp.settings.confirmBanner": "ThinkRail pregunta en el chat antes de las llamadas MCP que pueden modificar datos. «Permitir siempre» confía en una herramienta en todos los chats de este proyecto; esas herramientas se enumeran en su servidor más abajo.",
 	"mcp.settings.enableInProjectFailed": "Añadido, pero no se pudo confirmar la activación para este proyecto; usa su interruptor para reintentarlo. {{error}}",
-	"mcp.settings.engineStale": "No se pudieron volver a leer los servidores tras cambiar el cliente MCP: {{error}}. Hasta que se logre, esta página no se puede modificar.",
 	"mcp.settings.intro": "Herramientas de servidores de Model Context Protocol para los chats de {{project}}. Los servidores de usuario se aplican a todos los proyectos; los servidores de proyecto están en el .pi/mcp.json de este repositorio.",
 	"mcp.settings.introThisProject": "Herramientas de servidores de Model Context Protocol para los chats de este proyecto. Los servidores de usuario se aplican a todos los proyectos; los servidores de proyecto están en el .pi/mcp.json de este repositorio.",
 	"mcp.settings.loading": "Cargando servidores MCP",

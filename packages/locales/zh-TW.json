@@ -843,7 +843,6 @@
 	"mcp.settings.addServer": "新增伺服器",
 	"mcp.settings.confirmBanner": "ThinkRail 會在可能變更資料的 MCP 呼叫前，先於對話中詢問。選擇「一律允許」會在此專案的所有對話中信任該工具；這些工具會列在下方所屬的伺服器中。",
 	"mcp.settings.enableInProjectFailed": "已新增，但無法確認是否已為此專案啟用；請使用開關重試。{{error}}",
-	"mcp.settings.engineStale": "MCP 用戶端開關變更後無法重新讀取伺服器：{{error}}。在成功之前無法修改此頁面。",
 	"mcp.settings.intro": "提供來自 Model Context Protocol 伺服器的工具，供 {{project}} 中的對話使用。使用者層級的伺服器適用於所有專案；專案伺服器則定義在此儲存庫的 .pi/mcp.json 中。",
 	"mcp.settings.introThisProject": "提供來自 Model Context Protocol 伺服器的工具，供此專案中的對話使用。使用者層級的伺服器適用於所有專案；專案伺服器則定義在此儲存庫的 .pi/mcp.json 中。",
 	"mcp.settings.loading": "正在載入 MCP 伺服器",

@@ -156,7 +156,8 @@ batches high-frequency Pi events without allowing later wire messages to overtak
   must wait for that mutation and issue a fresh read, never reuse a pre-mutation read. A read passed
   `{ fresh: true }` (both functions take it) follows a write this queue never saw — a pi settings switch,
   an OAuth sign-out — so it queues behind a pending read instead of sharing it; later plain reads share the
-  fresh one. Mutations are never shared. The store's `selectMcpRead` installation token is captured at actual dispatch, not enqueue time,
+  fresh one; `watchMcpWorkspace(workspaceId, onRead, { fresh })` passes it to its reads. Mutations are never
+  shared. The store's `selectMcpRead` installation token is captured at actual dispatch, not enqueue time,
   preserving authoritative session omission while retaining pushes that arrive during the request. Queued
   requests recheck MCP availability, workspace removal and their captured connection generation before
   dispatch; stale queued work rejects without sending, and already-dispatched replies retain the store's

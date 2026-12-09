@@ -816,11 +816,18 @@ function McpWorkspaceSettings({ workspace }: { workspace: Workspace }) {
 	const trusted = project?.piResourceTrust === "granted";
 	const [readFailure, setReadFailure] = useState<string | null>(null);
 	const [readAttempt, setReadAttempt] = useState(0);
+	const [refreshing, setRefreshing] = useState(false);
+	const [engineGeneration, setEngineGeneration] = useState(0);
 
 	useEffect(() => {
 		if (!connected) return;
-		return watchMcpWorkspace(workspaceId, (error) =>
-			setReadFailure(error === null ? null : errorText(error)),
+		return watchMcpWorkspace(
+			workspaceId,
+			(error) => {
+				setReadFailure(error === null ? null : errorText(error));
+				if (error === null) setRefreshing(false);
+			},
+			{ fresh: true },
 		);
 	}, [workspaceId, connected, welcome, trusted, readAttempt]);
 
@@ -830,15 +837,22 @@ function McpWorkspaceSettings({ workspace }: { workspace: Workspace }) {
 			workspace={workspace}
 			projectName={project?.name}
 			trusted={trusted}
-			projection={projection}
+			projection={refreshing || readFailure !== null ? undefined : projection}
 			readFailure={readFailure}
 			onRetry={() => setReadAttempt((attempt) => attempt + 1)}
+			engineGeneration={engineGeneration}
+			onEngineChanged={() => {
+				setRefreshing(true);
+				setEngineGeneration((value) => value + 1);
+				setReadAttempt((attempt) => attempt + 1);
+			}}
 		/>
 	);
 }
 
 function McpUserSettings() {
 	const list = useUserMcpList();
+	const [engineGeneration, setEngineGeneration] = useState(0);
 	return (
 		<McpServersPanel
 			ops={userOps(list.write)}
@@ -848,12 +862,14 @@ function McpUserSettings() {
 			projection={list.projection}
 			readFailure={list.readFailure}
 			onRetry={list.retry}
+			engineGeneration={engineGeneration}
+			onEngineChanged={() => {
+				setEngineGeneration((value) => value + 1);
+				list.refresh();
+			}}
 		/>
 	);
 }
-
-/** The list re-read after pi's MCP client switch changed: until it lands the page's controls are inert. */
-type EngineSync = { state: "reading" } | { state: "failed"; error: string };
 
 type AddRequest = { tier: "form" | "json"; preset?: McpPreset; key: number };
 
@@ -865,14 +881,20 @@ export function McpServersPanel({
 	projection,
 	readFailure,
 	onRetry,
+	engineGeneration,
+	onEngineChanged,
 }: {
 	ops: McpOps;
 	workspace: Workspace | null;
 	projectName: string | undefined;
 	trusted: boolean;
+	/** Absent while unconfirmed: loading, failed, or re-reading after pi's MCP client switch changed. */
 	projection: McpWorkspaceProjection | undefined;
 	readFailure: string | null;
 	onRetry: () => void;
+	/** Bumped by the owner on every MCP client switch change; every open mutation dialog closes. */
+	engineGeneration: number;
+	onEngineChanged: () => void;
 }) {
 	const t = useT();
 	const workspaceId = workspace?.id;
@@ -898,7 +920,15 @@ export function McpServersPanel({
 	const [removing, setRemoving] = useState<McpServerRow | null>(null);
 	const [menuFor, setMenuFor] = useState<string | null>(null);
 	const [log, setLog] = useState<{ key: string; read: McpLogRead } | null>(null);
-	const [engineSync, setEngineSync] = useState<EngineSync | null>(null);
+
+	useEffect(() => {
+		if (engineGeneration === 0) return;
+		setAdding(null);
+		setEditing(null);
+		setApproving(null);
+		setRemoving(null);
+		setMenuFor(null);
+	}, [engineGeneration]);
 
 	useEffect(() => {
 		if (trusted) return;
@@ -908,7 +938,7 @@ export function McpServersPanel({
 	}, [trusted]);
 
 	const handledElsewhere = projection?.handledElsewhere ?? null;
-	const readOnly = !connected || handledElsewhere !== null || engineSync !== null;
+	const readOnly = !connected || handledElsewhere !== null;
 	const servers = projection?.servers ?? null;
 	const configErrors = projection?.configErrors ?? [];
 	const mcpLogin = mcpLoginFor(activeLogin, workspaceId);
@@ -1160,13 +1190,6 @@ export function McpServersPanel({
 		</SettingsList>
 	);
 
-	const rereadAfterEngineChange = () => {
-		setEngineSync({ state: "reading" });
-		ops.reread().then(
-			() => setEngineSync(null),
-			(error: unknown) => setEngineSync({ state: "failed", error: errorText(error) }),
-		);
-	};
 	const detailRow = rows.find((row) => row.key === details);
 	const logRow = log ? rows.find((row) => row.key === log.key) : undefined;
 	const userLabel = t("settings.catalog.mcpUserServers.label");
@@ -1186,26 +1209,6 @@ export function McpServersPanel({
 			>
 				<div className="flex flex-col gap-12">
 					<McpConfirmBanner inProject={inProject} />
-					{engineSync?.state === "failed" ? (
-						<SettingsNotice
-							variant="error"
-							rowId="mcp-engine-stale"
-							testId="mcp-engine-stale"
-							action={
-								<Button
-									variant="outline"
-									size="s"
-									tabIndex={0}
-									data-testid="mcp-engine-stale-retry"
-									onClick={rereadAfterEngineChange}
-								>
-									{t("common.retry")}
-								</Button>
-							}
-						>
-							{t("mcp.settings.engineStale", { error: engineSync.error })}
-						</SettingsNotice>
-					) : null}
 					{handledElsewhere ? (
 						<SettingsNotice variant="warning" testId="mcp-handled-elsewhere">
 							{mcpHandledElsewhereText(t, handledElsewhere.by)}
@@ -1339,7 +1342,7 @@ export function McpServersPanel({
 						)}
 					</SettingsGroup>
 				) : null}
-				<McpEngineGroup onMcpChanged={rereadAfterEngineChange} />
+				<McpEngineGroup onMcpChanged={onEngineChanged} />
 			</SettingsPage>
 			{adding ? (
 				<McpAddDialog
@@ -1433,7 +1436,7 @@ export function McpServersPanel({
 				confirmTestId="mcp-remove-confirm"
 				onConfirm={() => {
 					const row = removing;
-					if (!row) return;
+					if (!row || servers === null) return;
 					void run(row, () => ops.remove(row.summary));
 				}}
 			/>

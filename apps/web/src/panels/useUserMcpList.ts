@@ -4,6 +4,7 @@ import { type McpWorkspaceProjection, useAppStore } from "@/store";
 import { errorText, requestUserMcpList } from "@/transport";
 
 export interface UserMcpList {
+	/** Absent while loading, after a failed read and while a `refresh` is reading: an unconfirmed list is never shown. */
 	projection: McpWorkspaceProjection | undefined;
 	readFailure: string | null;
 	retry: () => void;
@@ -32,15 +33,17 @@ export function useUserMcpList(): UserMcpList {
 	const [held, setHeld] = useState<Held | null>(null);
 	const [readFailure, setReadFailure] = useState<string | null>(null);
 	const [attempt, setAttempt] = useState(0);
+	const [refreshing, setRefreshing] = useState(false);
 
 	useEffect(() => {
 		if (!connected) return;
 		let current = true;
-		requestUserMcpList("mcp.list", {}).then(
+		requestUserMcpList("mcp.list", {}, { fresh: true }).then(
 			(result) => {
 				if (!current) return;
 				setHeld({ generation, result });
 				setReadFailure(null);
+				setRefreshing(false);
 			},
 			(error: unknown) => {
 				if (current) setReadFailure(errorText(error));
@@ -52,12 +55,18 @@ export function useUserMcpList(): UserMcpList {
 	}, [connected, generation, welcome, attempt]);
 
 	const projection = useMemo(
-		() => (held && held.generation === generation ? userMcpProjection(held.result) : undefined),
-		[held, generation],
+		() =>
+			held && held.generation === generation && !refreshing && readFailure === null
+				? userMcpProjection(held.result)
+				: undefined,
+		[held, generation, refreshing, readFailure],
 	);
 	const install = (result: McpListResult) =>
 		setHeld({ generation: useAppStore.getState().connectionGeneration, result });
-	const refresh = () => setAttempt((value) => value + 1);
+	const refresh = () => {
+		setRefreshing(true);
+		setAttempt((value) => value + 1);
+	};
 
 	return {
 		projection,
