@@ -9,7 +9,7 @@ import {
 	WORKSPACE_VIEW_ROUTE,
 } from "@thinkrail/contracts";
 import type { AccessResource } from "../access";
-import { BLOB_PREFIX, FILES_PREFIX } from "./fileRoutes";
+import { BLOB_PREFIX, FILES_PREFIX, viewTokenOf } from "./fileRoutes";
 
 export interface RouteAccess {
 	readonly access: MethodAccess;
@@ -40,7 +40,8 @@ export function routeAccess(url: URL, method: string): RouteAccess | null {
 		return { access: "read", resources: workspaceSegment(pathname, BLOB_PREFIX) };
 	}
 	if (pathname.startsWith(WORKSPACE_VIEW_ROUTE)) {
-		return { access: "read", resources: workspaceSegment(pathname, WORKSPACE_VIEW_ROUTE) };
+		const plain = viewTokenOf(pathname)?.pathname ?? pathname;
+		return { access: "read", resources: workspaceSegment(plain, WORKSPACE_VIEW_ROUTE) };
 	}
 	if (pathname.startsWith(CHAT_ATTACHMENTS_ROUTE)) {
 		const workspaceId = url.searchParams.get(CHAT_ATTACHMENT_WORKSPACE_PARAM);

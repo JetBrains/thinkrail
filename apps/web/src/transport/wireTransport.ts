@@ -433,7 +433,7 @@ export function initTransport(): WsTransport {
 				welcome.hostUpdate,
 				typeof welcome.appVersion === "string" ? welcome.appVersion : undefined,
 				welcome.speech,
-				welcome.access?.principal,
+				welcome.access,
 			);
 		const connectionGeneration = useAppStore.getState().connectionGeneration;
 		refreshLoadedWorkspaceLists(connectionGeneration);

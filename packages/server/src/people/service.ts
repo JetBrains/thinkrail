@@ -4,14 +4,9 @@ import { createPeopleState, type PeopleState } from "./flows";
 
 let current: { readonly dir: string; readonly state: PeopleState } | null = null;
 
-/** The access folder of the current data dir. */
-export function accessDir(): string {
-	return join(dataDir(), "access");
-}
-
-/** This process's people state for the current data dir, created on first use. */
+/** This process's people state for `<dataDir>/access`, created on first use. */
 export function peopleState(): PeopleState {
-	const dir = accessDir();
+	const dir = join(dataDir(), "access");
 	if (current?.dir !== dir) current = { dir, state: createPeopleState(dir) };
 	return current.state;
 }

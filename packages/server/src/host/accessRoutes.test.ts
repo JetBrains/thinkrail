@@ -124,7 +124,10 @@ describe("owner credentials", () => {
 			`/ws?client=owner-query&protocol=${PROTOCOL_VERSION}&owner=${server.ownerToken}`,
 			{},
 		);
-		expect(welcome.access).toEqual({ principal: { kind: "owner", role: "owner" } });
+		expect(welcome.access).toEqual({
+			principal: { kind: "owner", role: "owner" },
+			viewToken: expect.any(String),
+		});
 	});
 });
 

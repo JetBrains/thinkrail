@@ -86,7 +86,12 @@ export interface AccessInviteCreated {
 /** `server.welcome.access`, from `ACCESS_PROTOCOL_VERSION`. */
 export interface ServerWelcomeAccess {
 	principal: AccessPrincipalSummary;
+	/** Names this principal in `/view/~<token>/<workspace>/<path>` URLs, which carry no cookie. */
+	viewToken?: string;
 }
+
+/** The segment that starts a browser view URL's token: `/view/~<token>/<workspace>/<path>`. */
+export const VIEW_TOKEN_PREFIX = "~";
 
 export const INVITE_TTL_MINUTES = { default: 10, max: 7 * 24 * 60 } as const;
 export const ACCESS_NAME_MAX_LENGTH = 64;

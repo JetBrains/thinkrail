@@ -125,12 +125,14 @@ export function setRole(state: PeopleState, personId: string, role: unknown): Re
 export function revokeDevice(state: PeopleState, deviceId: string): Revoked {
 	gone(() => state.store.revokeDevice(deviceId));
 	state.sessions.dropWhere((session) => session.deviceId === deviceId);
+	state.viewTokens.dropDevice(deviceId);
 	return { deviceId };
 }
 
 export function removePerson(state: PeopleState, personId: string): Revoked {
-	gone(() => state.store.removePerson(personId));
+	const removed = gone(() => state.store.removePerson(personId));
 	state.sessions.dropWhere((session) => session.personId === personId);
+	for (const device of removed.devices) state.viewTokens.dropDevice(device.id);
 	state.invites.forgetPerson(personId);
 	state.joins.forgetPerson(personId);
 	return { personId };
@@ -138,5 +140,6 @@ export function removePerson(state: PeopleState, personId: string): Revoked {
 
 /** A new owner token: every browser opened with the old one is signed out. */
 export function rotateOwnerToken(state: PeopleState): { token: string; revoked: Revoked } {
+	state.viewTokens.dropOwner();
 	return { token: state.ownerToken.rotate(), revoked: { ownerToken: true } };
 }

@@ -27,6 +27,7 @@ import type {
 	ResourceRecord,
 	ReviewChangedPayload,
 	ReviewSnapshot,
+	ServerWelcomeAccess,
 	SessionEventPayload,
 	SessionQueueState,
 	SessionResources,
@@ -1228,6 +1229,8 @@ interface AppState {
 	hostUpdate: HostUpdateNotice | null;
 	/** Who this connection acts as, from its welcome; `null` from a host older than v149. */
 	accessPrincipal: AccessPrincipalSummary | null;
+	/** The token browser view URLs carry for this principal (`/view/~<token>/…`); `null` without one. */
+	accessViewToken: string | null;
 	/** People & devices, for a principal with host `admin`; reset by every welcome. */
 	accessState: AccessState | null;
 	installAccessState: (state: AccessState | null) => void;
@@ -1425,7 +1428,7 @@ interface AppState {
 		hostUpdate?: HostUpdateNotice,
 		hostAppVersion?: string,
 		speech?: SpeechStatus,
-		accessPrincipal?: AccessPrincipalSummary,
+		access?: ServerWelcomeAccess,
 	) => void;
 	applyHostUpdate: (hostUpdate: HostUpdateNotice) => void;
 	installProjectSnapshot: (projects: Project[], recentProjects: Project[]) => void;
@@ -2800,6 +2803,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	hostAppVersion: null,
 	hostUpdate: null,
 	accessPrincipal: null,
+	accessViewToken: null,
 	accessState: null,
 	installAccessState: (accessState) => set({ accessState }),
 	projects: [],
@@ -3148,7 +3152,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 		hostUpdate,
 		hostAppVersion,
 		speech,
-		accessPrincipal,
+		access,
 	) =>
 		set((state) => {
 			const openProjects = sortOpenProjects(projects.filter((project) => project.closed !== true));
@@ -3167,7 +3171,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 				hostUpdate: hostUpdate ?? null,
 				hostAppVersion: hostAppVersion ?? null,
 				speech: speech ?? null,
-				accessPrincipal: accessPrincipal ?? null,
+				accessPrincipal: access?.principal ?? null,
+				accessViewToken: access?.viewToken ?? null,
 				accessState: null,
 				...(config ? configPatch(config) : {}),
 				...reconcileProjectNavigation(state, openProjects),

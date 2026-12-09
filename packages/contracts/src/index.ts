@@ -25,6 +25,7 @@ export {
 	SESSION_COOKIE,
 	sessionTranscript,
 	tokenMacInput,
+	VIEW_TOKEN_PREFIX,
 } from "./access";
 export type * from "./attachments";
 export {

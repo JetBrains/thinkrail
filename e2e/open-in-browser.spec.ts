@@ -73,7 +73,7 @@ test("Open in browser opens a page with its own sheet and scripts, sandboxed awa
 		const browserTab = await opened;
 		await browserTab.waitForLoadState();
 		expect(browserTab.url()).toMatch(
-			new RegExp(`^${host}/view/[^/]+/\\.thinkrail/context/mockups/site/index\\.html$`),
+			new RegExp(`^${host}/view/~[^/]+/[^/]+/\\.thinkrail/context/mockups/site/index\\.html$`),
 		);
 		await expect(browserTab.locator("#styled")).toHaveCSS("color", "rgb(255, 0, 0)");
 		await expect(browserTab.locator("body")).toHaveAttribute("data-ran", "yes");
@@ -108,8 +108,8 @@ test("the Files tree offers Open in browser for an HTML file only, and its tab c
 	await app.getByTestId("file-tree-open-in-browser").click();
 	const browserTab = await opened;
 	await browserTab.waitForLoadState();
-	expect(new URL(browserTab.url()).pathname).toBe(
-		`/view/${encodeURIComponent(workspace.id)}/site.html`,
+	expect(new URL(browserTab.url()).pathname).toMatch(
+		new RegExp(`^/view/~[^/]+/${encodeURIComponent(workspace.id)}/site\\.html$`),
 	);
 	await expect(browserTab.getByText("site")).toBeVisible();
 	await browserTab.close();

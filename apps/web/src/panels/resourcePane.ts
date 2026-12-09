@@ -1,4 +1,4 @@
-import { WORKSPACE_VIEW_ROUTE } from "@thinkrail/contracts";
+import { VIEW_TOKEN_PREFIX, WORKSPACE_VIEW_ROUTE } from "@thinkrail/contracts";
 import { useEffect, useRef } from "react";
 import { useAppStore } from "../store";
 import { getTransport } from "../transport";
@@ -18,8 +18,11 @@ export function resourceBytesUrl(workspaceId: string, path: string, oid?: string
 		: `${base}${FILES_ROUTE}/${workspace}/${encodeResourcePath(path)}`;
 }
 
+/** The browser view of a file: with this principal's view token, so the opened page needs no cookie. */
 export function resourceViewUrl(workspaceId: string, path: string): string {
-	return `${getTransport().httpBase()}${WORKSPACE_VIEW_ROUTE}${encodeURIComponent(workspaceId)}/${encodeResourcePath(path)}`;
+	const token = useAppStore.getState().accessViewToken;
+	const scope = token ? `${VIEW_TOKEN_PREFIX}${token}/` : "";
+	return `${getTransport().httpBase()}${WORKSPACE_VIEW_ROUTE}${scope}${encodeURIComponent(workspaceId)}/${encodeResourcePath(path)}`;
 }
 
 export function isBrowserPage(path: string): boolean {
