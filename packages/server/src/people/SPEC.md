@@ -72,7 +72,13 @@ outcome, never reported to Error Tracking.
   `/view/~<token>/…` URLs a cookie-less page loads ([[submodule-server-host]]); `viewPrincipal` answers the
   owner, the device's person, or `ANONYMOUS` once the device, its person or the owner token is gone.
 - **`principalFor(credentials)`**: any matching owner token or a live owner session → `LOCAL_OWNER`; else
-  a live session whose device still exists → the person principal (and `touch`); else `ANONYMOUS`. `summaryOf` names the
+  a live session whose device still exists → the person principal (and `touch`); else `ANONYMOUS`.
+- **Authentication generations.** The store keeps an in-memory counter per person, moved on by
+  `setRole`, `revokeDevice` (for the device's person) and `removePerson`; the owner token keeps one moved
+  on by `rotate`. A resolved principal carries its counter (`generation`), and `isCurrentPrincipal` tells
+  whether it still matches: a principal resolved before such a change is stale even when its session
+  survived it (a role change keeps sessions). The counters need no persistence: a restart drops every
+  principal with them. `summaryOf` names the
   owner-token holder by the owner person when one exists, without creating it.
 
 ## Management

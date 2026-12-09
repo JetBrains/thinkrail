@@ -86,8 +86,27 @@ export interface AccessCredentials {
 	readonly session?: string | null;
 }
 
-function personPrincipal(person: StoredPerson, deviceId: string): Principal {
-	return { id: person.id, kind: "person", grants: person.grants, personId: person.id, deviceId };
+function personPrincipal(state: PeopleState, person: StoredPerson, deviceId: string): Principal {
+	return {
+		id: person.id,
+		kind: "person",
+		grants: person.grants,
+		personId: person.id,
+		deviceId,
+		generation: state.store.generation(person.id),
+	};
+}
+
+const ownerPrincipal = (state: PeopleState): Principal => ({
+	...LOCAL_OWNER,
+	generation: state.ownerToken.generation,
+});
+
+/** Whether nothing revoked, removed, re-roled or rotated the principal's credentials since it was resolved. */
+export function isCurrentPrincipal(state: PeopleState, principal: Principal): boolean {
+	if (principal.kind === "owner") return principal.generation === state.ownerToken.generation;
+	if (principal.personId === undefined) return true;
+	return principal.generation === state.store.generation(principal.personId);
 }
 
 export function principalFor(state: PeopleState, credentials: AccessCredentials): Principal {
@@ -95,7 +114,7 @@ export function principalFor(state: PeopleState, credentials: AccessCredentials)
 		credentials.ownerTokens?.some((token) => state.ownerToken.matches(token)) ||
 		state.ownerSessions.has(credentials.ownerSession)
 	) {
-		return LOCAL_OWNER;
+		return ownerPrincipal(state);
 	}
 	if (!credentials.session) return ANONYMOUS;
 	const session = state.sessions.resolve(credentials.session);
@@ -106,16 +125,16 @@ export function principalFor(state: PeopleState, credentials: AccessCredentials)
 		return ANONYMOUS;
 	}
 	state.store.touch(found.device.id);
-	return personPrincipal(found.person, found.device.id);
+	return personPrincipal(state, found.person, found.device.id);
 }
 
 /** Who a `/view/~<token>/…` URL reads as: the token's owner or device, or nobody once it is gone. */
 export function viewPrincipal(state: PeopleState, token: string): Principal {
 	const holder = state.viewTokens.holderOf(token);
 	if (!holder) return ANONYMOUS;
-	if ("owner" in holder) return LOCAL_OWNER;
+	if ("owner" in holder) return ownerPrincipal(state);
 	const found = state.store.findDevice(holder.deviceId);
-	return found ? personPrincipal(found.person, found.device.id) : ANONYMOUS;
+	return found ? personPrincipal(state, found.person, found.device.id) : ANONYMOUS;
 }
 
 export function summaryOf(state: PeopleState, principal: Principal): AccessPrincipalSummary {
@@ -210,7 +229,7 @@ export interface SignedIn {
 function signedIn(state: PeopleState, found: DeviceOf): SignedIn {
 	state.store.touch(found.device.id);
 	return {
-		principal: personPrincipal(found.person, found.device.id),
+		principal: personPrincipal(state, found.person, found.device.id),
 		session: state.sessions.create(found.person.id, found.device.id),
 	};
 }
