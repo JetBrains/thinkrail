@@ -1,3 +1,31 @@
+export type * from "./access";
+export {
+	ACCESS_ERROR_CODES,
+	ACCESS_KEY_BYTES,
+	ACCESS_LINK_TOKEN_KEY,
+	ACCESS_NAME_MAX_LENGTH,
+	ACCESS_REQUEST_HEADER,
+	ACCESS_ROLES,
+	ACCESS_ROUTE,
+	base64UrlToBytes,
+	bytesToBase64Url,
+	CLAIM_PATH,
+	claimTranscript,
+	INVITE_TTL_MINUTES,
+	isAccessErrorCode,
+	isAccessKey,
+	isAccessRole,
+	JOIN_PATH,
+	joinCode,
+	joinCodeInput,
+	joinTranscript,
+	normalizeAccessName,
+	OWNER_COOKIE,
+	OWNER_TOKEN_PARAM,
+	SESSION_COOKIE,
+	sessionTranscript,
+	tokenMacInput,
+} from "./access";
 export type * from "./attachments";
 export {
 	attachmentImageType,
