@@ -7,6 +7,8 @@ import { channel, posthogProjectKey, version } from "@thinkrail/shared/version";
 import { type CliOptions, openOrigin, parseArgs, parseSubcommand, USAGE } from "./args";
 import { openUiThenStartAttribution } from "./attributionReadiness";
 import { BINARY_SOURCE_MAP_BASE } from "./binarySourceMap";
+import { runClaimLink } from "./claimLink";
+import { runServe } from "./serve";
 import { runUninstall } from "./uninstall";
 import { createCliHostUpdate, runUpdate } from "./update";
 
@@ -22,14 +24,39 @@ function openBrowser(url: string): void {
 	spawnDetached(command);
 }
 
+function staticDirOf(configured: string | undefined): string {
+	const staticDir = configured ?? DEFAULT_STATIC_DIR;
+	if (!existsSync(staticDir)) {
+		console.warn(`Web app not found at ${staticDir} — run \`bun run build:web\` to build the UI.`);
+	}
+	return staticDir;
+}
+
+const hostUpdateFor = (build: BuildKind) =>
+	createCliHostUpdate(build, channel, version, {
+		platform: process.platform,
+		execPath: process.execPath,
+	});
+
 async function bootstrap(build: BuildKind): Promise<void> {
 	const argv = Bun.argv.slice(2);
 	const subcommand = parseSubcommand(argv);
+	if (subcommand === "serve") {
+		const exitCode = await runServe(argv.slice(1), {
+			build,
+			staticDir: staticDirOf(process.env.THINKRAIL_STATIC_DIR),
+			hostUpdate: hostUpdateFor(build),
+		});
+		if (exitCode !== null) process.exit(exitCode);
+		return;
+	}
 	if (subcommand) {
 		const exitCode =
 			subcommand === "update"
 				? await runUpdate(argv.slice(1), process.env, build)
-				: await runUninstall(argv.slice(1), process.env);
+				: subcommand === "claim-link"
+					? await runClaimLink(argv.slice(1))
+					: await runUninstall(argv.slice(1), process.env);
 		process.exit(exitCode);
 	}
 
@@ -52,15 +79,8 @@ async function bootstrap(build: BuildKind): Promise<void> {
 		return;
 	}
 
-	const staticDir = options.staticDir ?? DEFAULT_STATIC_DIR;
-	if (!existsSync(staticDir)) {
-		console.warn(`Web app not found at ${staticDir} — run \`bun run build:web\` to build the UI.`);
-	}
-
-	const hostUpdate = createCliHostUpdate(build, channel, version, {
-		platform: process.platform,
-		execPath: process.execPath,
-	});
+	const staticDir = staticDirOf(options.staticDir);
+	const hostUpdate = hostUpdateFor(build);
 	const { server, port, requested, ownerToken } = await bootHost({
 		port: options.port,
 		host: options.host,

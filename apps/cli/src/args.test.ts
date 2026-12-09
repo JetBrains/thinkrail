@@ -1,5 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_HOST, DEFAULT_PORT, openOrigin, parseArgs, parseSubcommand } from "./args";
+import {
+	bootsHost,
+	DEFAULT_HOST,
+	DEFAULT_PORT,
+	openOrigin,
+	parseArgs,
+	parseClaimLinkArgs,
+	parseServeArgs,
+	parseSubcommand,
+	publicUrlsOf,
+	serveArgv,
+} from "./args";
 
 describe("parseSubcommand", () => {
 	test("only a leading, exact subcommand counts", () => {
@@ -14,6 +25,137 @@ describe("parseSubcommand", () => {
 	test("a launch is not a subcommand — the host boot path must stay reachable", () => {
 		expect(parseSubcommand(["/home/u/code/repo"])).toBeUndefined();
 		expect(parseSubcommand(["--version"])).toBeUndefined();
+	});
+
+	test("serve and a launch boot the host; the other subcommands only exit", () => {
+		expect(parseSubcommand(["serve", "--public"])).toBe("serve");
+		expect(parseSubcommand(["claim-link"])).toBe("claim-link");
+		expect(bootsHost([])).toBe(true);
+		expect(bootsHost(["serve"])).toBe(true);
+		expect(bootsHost(["claim-link"])).toBe(false);
+		expect(bootsHost(["update"])).toBe(false);
+	});
+});
+
+describe("parseServeArgs", () => {
+	test("a local host on loopback by default", () => {
+		expect(parseServeArgs([])).toEqual({
+			mode: "local",
+			port: DEFAULT_PORT,
+			identifiers: [],
+			socket: undefined,
+			install: false,
+			noAnalytics: false,
+			verbose: false,
+			help: false,
+		});
+	});
+
+	test("--public defaults to 443 and collects --ip / --domain in order", () => {
+		expect(
+			parseServeArgs(["--public", "--domain=Host.Example.com", "--ip", "203.0.113.7"]),
+		).toMatchObject({
+			mode: "public",
+			port: 443,
+			identifiers: [
+				{ type: "dns", value: "host.example.com" },
+				{ type: "ip", value: "203.0.113.7" },
+			],
+		});
+		expect(parseServeArgs(["--public", "--port", "8443"]).port).toBe(8443);
+	});
+
+	test("--behind-proxy takes a domain; --socket, --install and the run flags parse", () => {
+		expect(
+			parseServeArgs([
+				"--behind-proxy",
+				"--domain",
+				"a.example",
+				"--socket",
+				"/run/t.sock",
+				"--install",
+				"--verbose",
+				"--no-analytics",
+			]),
+		).toMatchObject({
+			mode: "proxy",
+			port: DEFAULT_PORT,
+			identifiers: [{ type: "dns", value: "a.example" }],
+			socket: "/run/t.sock",
+			install: true,
+			verbose: true,
+			noAnalytics: true,
+		});
+		expect(parseServeArgs(["-h"]).help).toBe(true);
+	});
+
+	test("refuses contradictory or malformed options", () => {
+		expect(() => parseServeArgs(["--public", "--behind-proxy"])).toThrow("exclude each other");
+		expect(() => parseServeArgs(["--ip", "203.0.113.7"])).toThrow("--ip needs --public");
+		expect(() => parseServeArgs(["--behind-proxy", "--ip", "203.0.113.7"])).toThrow(
+			"--ip needs --public",
+		);
+		expect(() => parseServeArgs(["--domain", "a.example"])).toThrow(
+			"needs --public or --behind-proxy",
+		);
+		expect(() => parseServeArgs(["--public", "--ip", "not-an-ip"])).toThrow("Invalid --ip");
+		expect(() => parseServeArgs(["--public", "--domain", "https://a.example"])).toThrow(
+			"Invalid --domain",
+		);
+		expect(() => parseServeArgs(["--port", "99999"])).toThrow("Invalid --port");
+		expect(() => parseServeArgs(["--socket"])).toThrow("Missing value");
+		expect(() => parseServeArgs(["--open"])).toThrow("Unknown option");
+		expect(() => parseServeArgs(["repo"])).toThrow("Unknown option");
+	});
+
+	test("public URLs bracket IPv6 and leave the https port out", () => {
+		expect(
+			publicUrlsOf(
+				[
+					{ type: "ip", value: "203.0.113.7" },
+					{ type: "ip", value: "2001:db8::1" },
+					{ type: "dns", value: "a.example" },
+				],
+				443,
+			),
+		).toEqual(["https://203.0.113.7", "https://[2001:db8::1]", "https://a.example"]);
+		expect(publicUrlsOf([{ type: "dns", value: "a.example" }], 8443)).toEqual([
+			"https://a.example:8443",
+		]);
+	});
+
+	test("serveArgv restates the options for an installed service, without --install", () => {
+		const options = parseServeArgs(["--public", "--ip", "203.0.113.7", "--install", "--verbose"]);
+		expect(serveArgv(options, "/abs/t.sock")).toEqual([
+			"serve",
+			"--public",
+			"--ip",
+			"203.0.113.7",
+			"--port",
+			"443",
+			"--socket",
+			"/abs/t.sock",
+			"--verbose",
+		]);
+		expect(serveArgv(parseServeArgs([]), undefined)).toEqual([
+			"serve",
+			"--port",
+			String(DEFAULT_PORT),
+		]);
+	});
+});
+
+describe("parseClaimLinkArgs", () => {
+	test("an optional origin to ask", () => {
+		expect(parseClaimLinkArgs([])).toEqual({ url: undefined, help: false });
+		expect(parseClaimLinkArgs(["--url", "https://127.0.0.1:8443/x"])).toEqual({
+			url: "https://127.0.0.1:8443",
+			help: false,
+		});
+		expect(parseClaimLinkArgs(["--help"]).help).toBe(true);
+		expect(() => parseClaimLinkArgs(["--url", "ftp://x"])).toThrow("Invalid --url");
+		expect(() => parseClaimLinkArgs(["--url", "nope"])).toThrow("Invalid --url");
+		expect(() => parseClaimLinkArgs(["--port", "1"])).toThrow("Unknown option");
 	});
 });
 
