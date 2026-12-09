@@ -12,6 +12,7 @@ import { FilePane } from "../panels/FilePane";
 import { fileComparisonTab } from "../panels/openTabs";
 import { useRemoteControl } from "../panels/RemoteControlDialog";
 import { selectActiveReviewedPath } from "../panels/ReviewPanel";
+import { useShareChat } from "../panels/ShareDialog";
 import {
 	createChangesTab,
 	type EditorTab,
@@ -184,7 +185,8 @@ export function ChatResourceBody({
 	const badgedActions = useBadgedChatActions(workspaceId, chatActions);
 	const available = useAppStore((state) => state.sessions[tab.sessionId] !== undefined);
 	const remoteControl = useRemoteControl(workspaceId, tab.sessionId);
-	const headerActions = remoteControl.item ? [remoteControl.item] : [];
+	const share = useShareChat(workspaceId, tab.sessionId);
+	const headerActions = [share.item, remoteControl.item].filter((item) => item !== null);
 	const [stalled, setStalled] = useState(false);
 	useEffect(() => {
 		if (available) return;
@@ -212,6 +214,7 @@ export function ChatResourceBody({
 						onOpenResources={onOpenResources}
 					/>
 				</Suspense>
+				{share.dialog}
 				{remoteControl.dialog}
 			</ErrorBoundary>
 		);

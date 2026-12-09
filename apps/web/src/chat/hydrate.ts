@@ -71,6 +71,7 @@ export function messagesToRuntime(
 			toolResults[message.toolCallId] = {
 				status: message.isError ? "error" : "done",
 				raw: { content: message.content, details: message.details },
+				...(message.answeredBy ? { answeredBy: message.answeredBy } : {}),
 			};
 		} else if (toolResponse) {
 			toolResponses[toolResponse.toolCallId] = toolResponse.response;

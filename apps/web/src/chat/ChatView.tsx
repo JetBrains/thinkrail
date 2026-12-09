@@ -1,4 +1,5 @@
 import {
+	type PresenceViewer,
 	type PromptHit,
 	type QueueLane,
 	type SessionQueueContent,
@@ -36,10 +37,13 @@ import {
 	selectCanRenameChat,
 	selectCatalogModel,
 	selectChatPersisted,
+	selectChatRole,
 	selectComposerFocusRequested,
 	selectPickerModels,
 	selectPromptMayQueue,
 	selectQuestionMayClaimFocus,
+	selectScopedGuest,
+	selectSelfPersonId,
 	selectSkillsStale,
 	selectSupportsMcp,
 	selectSupportsServerFallbackRepair,
@@ -82,9 +86,9 @@ import { deriveComposerSuggestions } from "./composerSuggestions";
 import { ExtraUsageNotice } from "./ExtraUsageNotice";
 import { mentionLookup, type OpenChatFile } from "./fileTargets";
 import { HistoryOverlay } from "./HistoryOverlay";
-import { IslandBubbles } from "./IslandBubbles";
+import { type BubblePlacement, IslandBubbles } from "./IslandBubbles";
 import { awaitingToolCallIdOf } from "./interactionState";
-import { ActivityPreview } from "./LiveActivity";
+import { ActivityPreview, LiveActivity } from "./LiveActivity";
 import { parseModelRef } from "./ModelEffortLabel";
 import type { ModelSelection } from "./ModelEffortPicker";
 import {
@@ -101,6 +105,14 @@ import { deriveRecentPrompts } from "./recentPrompts";
 import { openResourceTab } from "./resourceTabs";
 import { SkillsDialog } from "./SkillsDialog";
 import { SuggestionChips, type SuggestionShortcut } from "./SuggestionChips";
+import {
+	AwaitingOtherLine,
+	ChatPeople,
+	ChatSelfContext,
+	TypingLine,
+	ViewOnlyNotice,
+} from "./sharedChat";
+import { usePresenceReport } from "./sharedChatWire";
 import { TemplateEditorDialog } from "./TemplateEditorDialog";
 import { useToolRegistry } from "./toolRegistry";
 import { useChatResources } from "./useChatResources";
@@ -133,6 +145,8 @@ function finishedAt({
 	);
 }
 
+const NO_VIEWERS: readonly PresenceViewer[] = [];
+
 export default function ChatView({
 	sessionId,
 	workspaceId,
@@ -162,6 +176,18 @@ export default function ChatView({
 	);
 	const draft = useAppStore((s) => s.sessions[sessionId]?.draft ?? "");
 	const composerCollapse = useAppStore((s) => s.composerCollapse);
+	const chatRole = useAppStore((s) => selectChatRole(s, workspaceId, sessionId));
+	const selfPersonId = useAppStore(selectSelfPersonId);
+	const scopedGuest = useAppStore(selectScopedGuest);
+	const viewers = useAppStore(
+		useShallow((s) =>
+			(s.presence[sessionId] ?? NO_VIEWERS).filter((viewer) => viewer.id !== selfPersonId),
+		),
+	);
+	const awaitingOther = useAppStore(
+		(s) => s.sessions[sessionId]?.hostState?.awaitingOther === true,
+	);
+	usePresenceReport(sessionId, draft);
 	const composerEdit = useAppStore((s) => s.sessions[sessionId]?.composerEdit ?? null);
 	const imageDraft = useAppStore(
 		(s) => s.sessions[sessionId]?.promptImages ?? EMPTY_RUNTIME.promptImages,
@@ -401,7 +427,8 @@ export default function ChatView({
 				}
 			: null,
 		actions: persisted ? headerActions : NO_HEADER_ACTIONS,
-		skills: projectId ? { stale: skillsStale, onOpen: () => setSkillsOpen(true) } : null,
+		skills:
+			projectId && !scopedGuest ? { stale: skillsStale, onOpen: () => setSkillsOpen(true) } : null,
 	});
 
 	const [chatRoot, setChatRoot] = useState<HTMLDivElement | null>(null);
@@ -923,7 +950,30 @@ export default function ChatView({
 			canDeleteChat={(wsId) => selectWorkspaceById(useAppStore.getState(), wsId)?.kind !== "chat"}
 		/>
 	);
-	const composer = (
+	const bubbles = (placement: BubblePlacement, opensDown: boolean) => (
+		<IslandBubbles
+			placement={placement}
+			opensDown={opensDown}
+			resources={
+				resources.visible
+					? {
+							commands: resources.groups.commands.length,
+							subagents: resources.groups.subagents.length,
+							mcpAttention: resources.groups.mcpAttentionCount,
+							finishedAt: finishedAt(resources.groups),
+						}
+					: null
+			}
+			openColumn={resourcesCard.highlight}
+			onOpenCard={resourcesCard.open}
+			onOpenFinished={openResources}
+			queue={queue}
+			onEditQueued={onEditQueued}
+			onRemoveQueued={onRemoveQueued}
+		/>
+	);
+	const canPrompt = chatRole !== null && chatRole !== "viewer";
+	const composer = canPrompt ? (
 		<Composer
 			placement={composerAtTop ? "header" : "bottom"}
 			ref={composerRef}
@@ -980,29 +1030,14 @@ export default function ChatView({
 				) : null
 			}
 			outcome={roundOutcome}
-			background={(placement, opensDown) => (
-				<IslandBubbles
-					placement={placement}
-					opensDown={opensDown}
-					resources={
-						resources.visible
-							? {
-									commands: resources.groups.commands.length,
-									subagents: resources.groups.subagents.length,
-									mcpAttention: resources.groups.mcpAttentionCount,
-									finishedAt: finishedAt(resources.groups),
-								}
-							: null
-					}
-					openColumn={resourcesCard.highlight}
-					onOpenCard={resourcesCard.open}
-					onOpenFinished={openResources}
-					queue={queue}
-					onEditQueued={onEditQueued}
-					onRemoveQueued={onRemoveQueued}
-				/>
-			)}
+			background={bubbles}
 		/>
+	) : null;
+	const viewOnly = canPrompt ? null : (
+		<ViewOnlyNotice key="view-only" className={composerAtTop ? "mt-8" : "mb-12"}>
+			{liveActivity ? <LiveActivity status={liveActivity.status} /> : null}
+			{bubbles("island", composerAtTop)}
+		</ViewOnlyNotice>
 	);
 	const chrome = [
 		<div
@@ -1055,6 +1090,11 @@ export default function ChatView({
 			shortcuts={suggestionShortcuts}
 			chatRoot={chatRoot}
 		/>,
+		<TypingLine key="typing" viewers={viewers} className={composerAtTop ? "mt-4" : "mb-4"} />,
+		awaitingOther ? (
+			<AwaitingOtherLine key="awaiting-other" className={composerAtTop ? "mt-4" : "mb-4"} />
+		) : null,
+		composerAtTop ? viewOnly : null,
 	];
 	const cardAtHeader = resourcesCard.edge === "header";
 	const dockedResourcesCard = (
@@ -1086,6 +1126,7 @@ export default function ChatView({
 			<div className="relative shrink-0">
 				{cardAtHeader ? floatingResourcesCard : null}
 				<ChatHeader
+					people={<ChatPeople viewers={viewers} />}
 					items={headerItems}
 					menuData={headerMenuData}
 					stats={stats}
@@ -1107,29 +1148,31 @@ export default function ChatView({
 			<ChatMediaContext.Provider
 				value={{ resolveUrl: hostUrl, retryEpoch: syncedConnectionGeneration }}
 			>
-				<ChatTranscript
-					ref={transcriptRef}
-					sessionId={sessionId}
-					workspaceId={workspaceId}
-					onOpenFile={onOpenFile}
-					workspaceRoot={workspaceRoot}
-					focusComposer={focusComposer}
-					waitingQuestion={waitingQuestion}
-					mayClaimFocus={mayClaimFocus}
-					landingChord={landingChord}
-					openSubagentTranscript={openSubagentTranscript}
-					resultOpener={resultOpener}
-					onTryAgain={onTryAgain}
-					historyOpen={historyState.open}
-					latestEdgeCovered={resourcesCard.coversLatest}
-					stillRunning={stillRunning}
-					readMcpOutput={supportsMcp ? readMcpOutput : undefined}
-					openMcpSettings={supportsMcp ? openMcpSettings : undefined}
-					openProviderSettings={openProviderSettings}
-					disableServerFallback={supportsFallbackRepair ? disableServerFallback : undefined}
-					findModel={findModel}
-					dockTarget={dockTarget}
-				/>
+				<ChatSelfContext.Provider value={selfPersonId}>
+					<ChatTranscript
+						ref={transcriptRef}
+						sessionId={sessionId}
+						workspaceId={workspaceId}
+						onOpenFile={onOpenFile}
+						workspaceRoot={workspaceRoot}
+						focusComposer={focusComposer}
+						waitingQuestion={waitingQuestion}
+						mayClaimFocus={mayClaimFocus}
+						landingChord={landingChord}
+						openSubagentTranscript={openSubagentTranscript}
+						resultOpener={resultOpener}
+						onTryAgain={onTryAgain}
+						historyOpen={historyState.open}
+						latestEdgeCovered={resourcesCard.coversLatest}
+						stillRunning={stillRunning}
+						readMcpOutput={supportsMcp ? readMcpOutput : undefined}
+						openMcpSettings={supportsMcp ? openMcpSettings : undefined}
+						openProviderSettings={openProviderSettings}
+						disableServerFallback={supportsFallbackRepair ? disableServerFallback : undefined}
+						findModel={findModel}
+						dockTarget={dockTarget}
+					/>
+				</ChatSelfContext.Provider>
 			</ChatMediaContext.Provider>
 			{composerAtTop ? null : chrome}
 			{cardAtHeader ? null : dockedResourcesCard}
@@ -1137,6 +1180,7 @@ export default function ChatView({
 				{cardAtHeader ? null : floatingResourcesCard}
 				{composerAtTop ? null : historyOverlay}
 				{composerAtTop ? null : composer}
+				{composerAtTop ? null : viewOnly}
 			</div>
 			<TemplateEditorDialog
 				open={saveAsTemplateHit != null}
