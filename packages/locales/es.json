@@ -895,6 +895,7 @@
 	"mcp.settings.enableInProjectFailed": "Añadido, pero no se pudo confirmar la activación para este proyecto; usa su interruptor para reintentarlo. {{error}}",
 	"mcp.settings.intro": "Herramientas de servidores de Model Context Protocol para los chats de {{project}}. Los servidores de usuario se aplican a todos los proyectos; los servidores de proyecto están en el .pi/mcp.json de este repositorio.",
 	"mcp.settings.introThisProject": "Herramientas de servidores de Model Context Protocol para los chats de este proyecto. Los servidores de usuario se aplican a todos los proyectos; los servidores de proyecto están en el .pi/mcp.json de este repositorio.",
+	"mcp.settings.listChanged": "La lista de servidores cambió mientras esto estaba abierto. Ciérralo e inténtalo de nuevo.",
 	"mcp.settings.loading": "Cargando servidores MCP",
 	"mcp.settings.noWorkspace": "Abre un espacio de trabajo para gestionar sus servidores MCP.",
 	"mcp.settings.readFailed": "No se pudieron leer los servidores MCP del host: {{error}}",

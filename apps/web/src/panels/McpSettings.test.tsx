@@ -416,7 +416,7 @@ function renderPanel(
 				projection={userMcpProjection({ servers, statuses: [] })}
 				readFailure={null}
 				onRetry={() => {}}
-				engineGeneration={0}
+				listKey="test"
 				onEngineChanged={() => {}}
 			/>
 		</TooltipProvider>,

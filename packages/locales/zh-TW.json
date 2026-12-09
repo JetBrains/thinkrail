@@ -845,6 +845,7 @@
 	"mcp.settings.enableInProjectFailed": "已新增，但無法確認是否已為此專案啟用；請使用開關重試。{{error}}",
 	"mcp.settings.intro": "提供來自 Model Context Protocol 伺服器的工具，供 {{project}} 中的對話使用。使用者層級的伺服器適用於所有專案；專案伺服器則定義在此儲存庫的 .pi/mcp.json 中。",
 	"mcp.settings.introThisProject": "提供來自 Model Context Protocol 伺服器的工具，供此專案中的對話使用。使用者層級的伺服器適用於所有專案；專案伺服器則定義在此儲存庫的 .pi/mcp.json 中。",
+	"mcp.settings.listChanged": "此視窗開啟期間伺服器清單已變更。請關閉後再試一次。",
 	"mcp.settings.loading": "正在載入 MCP 伺服器",
 	"mcp.settings.noWorkspace": "請開啟工作區以管理其 MCP 伺服器。",
 	"mcp.settings.readFailed": "無法從主機讀取 MCP 伺服器：{{error}}",
