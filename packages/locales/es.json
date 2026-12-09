@@ -2336,7 +2336,7 @@
 	"settings.packages.installDialog.parsed.npm": "npm · {{name}}",
 	"settings.packages.installDialog.parsed.npmPinned": "npm · {{name}}, fijado a {{version}}",
 	"settings.packages.installDialog.readyDescription": "Los chats nuevos ya lo tienen. Los chats abiertos lo reciben al terminar su respuesta actual.",
-	"settings.packages.installDialog.readyTitle": "{{name}} está listo",
+	"settings.packages.installDialog.readyTitle": "{{name}} ya está disponible",
 	"settings.packages.installDialog.scope.project": "Solo en {{project}}",
 	"settings.packages.installDialog.scope.projectThis": "Solo en este proyecto",
 	"settings.packages.installDialog.scope.user": "En todos mis proyectos",
