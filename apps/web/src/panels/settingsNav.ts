@@ -18,10 +18,12 @@ import {
 	RiPuzzle2Line,
 	RiRobot2Line,
 	RiShieldCheckLine,
+	RiTeamLine,
 	RiTerminalBoxLine,
 	RiTranslate2,
 } from "@remixicon/react";
 import {
+	ACCESS_PROTOCOL_VERSION,
 	DEFAULT_MODEL_PROTOCOL_VERSION,
 	EXTENSION_CATALOG_PROTOCOL_VERSION,
 	HOST_ENVIRONMENT_PROTOCOL_VERSION,
@@ -40,6 +42,8 @@ export interface SettingsNavSection {
 	icon: RemixiconComponentType;
 	requiresInjectedContent?: true;
 	requiresProtocolVersion?: number;
+	/** Shown only to a connection whose principal holds host `admin`. */
+	requiresAdmin?: true;
 }
 
 export interface SettingsNavGroup {
@@ -119,6 +123,13 @@ const NAV_GROUPS: SettingsNavGroup[] = [
 			},
 			{ id: SettingsSection.Github, label: "settings.nav.github", icon: RiApps2Line },
 			{
+				id: SettingsSection.People,
+				label: "settings.nav.people",
+				icon: RiTeamLine,
+				requiresProtocolVersion: ACCESS_PROTOCOL_VERSION,
+				requiresAdmin: true,
+			},
+			{
 				id: SettingsSection.Notifications,
 				label: "settings.nav.notifications",
 				icon: RiNotification3Line,
@@ -138,30 +149,37 @@ function isAvailable(
 	section: SettingsNavSection,
 	protocolVersion: number | null,
 	hasUpdates: boolean,
+	hostAdmin: boolean,
 ): boolean {
 	return (
 		(!section.requiresInjectedContent || hasUpdates) &&
+		(!section.requiresAdmin || hostAdmin) &&
 		(section.requiresProtocolVersion === undefined ||
 			(protocolVersion !== null && protocolVersion >= section.requiresProtocolVersion))
 	);
 }
 
+/** The sections this connection may open; an admin-only one needs `hostAdmin` (hidden when unknown). */
 export function settingsNavGroups(
 	protocolVersion: number | null,
 	hasUpdates: boolean,
+	hostAdmin = false,
 ): SettingsNavGroup[] {
-	return filterSettingsNavGroups(NAV_GROUPS, protocolVersion, hasUpdates);
+	return filterSettingsNavGroups(NAV_GROUPS, protocolVersion, hasUpdates, hostAdmin);
 }
 
 export function filterSettingsNavGroups(
 	groups: SettingsNavGroup[],
 	protocolVersion: number | null,
 	hasUpdates: boolean,
+	hostAdmin = false,
 ): SettingsNavGroup[] {
 	return groups
 		.map((group) => ({
 			...group,
-			sections: group.sections.filter((s) => isAvailable(s, protocolVersion, hasUpdates)),
+			sections: group.sections.filter((s) =>
+				isAvailable(s, protocolVersion, hasUpdates, hostAdmin),
+			),
 		}))
 		.filter((group) => group.sections.length > 0);
 }

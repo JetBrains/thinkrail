@@ -1,0 +1,671 @@
+import {
+	RiArrowDownSLine,
+	RiCheckLine,
+	RiDeleteBin6Line,
+	RiEditLine,
+	RiForbidLine,
+	RiLinkUnlinkM,
+} from "@remixicon/react";
+import {
+	ACCESS_ROLES,
+	type AccessDevice,
+	type AccessInviteSummary,
+	type AccessPerson,
+	type AccessState,
+	normalizeAccessName,
+	OWNER_TOKEN_PARAM,
+	type PendingJoin,
+	type WsMethodName,
+	type WsParams,
+} from "@thinkrail/contracts";
+import { t as translate, useT } from "@thinkrail/locales/react";
+import { Button, IconButton } from "@thinkrail/ui/button";
+import {
+	Dialog,
+	DialogContent,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@thinkrail/ui/dialog";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuRadioGroup,
+	DropdownMenuRadioItem,
+	DropdownMenuTrigger,
+} from "@thinkrail/ui/dropdown-menu";
+import { SkeletonRows } from "@thinkrail/ui/skeleton";
+import { cn } from "@thinkrail/ui/utils";
+import { type FormEvent, useEffect, useState } from "react";
+import { useNow } from "@/components/useNow";
+import { relativeTime } from "@/lib";
+import {
+	SETTINGS_LIST_PRIMARY,
+	SETTINGS_LIST_ROW,
+	SETTINGS_TAG,
+	SettingsGroup,
+	SettingsLine,
+	SettingsList,
+	SettingsPage,
+	SettingsRow,
+	SettingsSubheading,
+	useSettingsListRow,
+} from "@/settingsKit";
+import { toast, useAppStore } from "@/store";
+import { errorText, getTransport } from "@/transport";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { expiryText, InviteDialog, type InviteTarget, ROLE_COPY } from "./InviteDialog";
+import { SETTING, settingProps } from "./settingsCatalog";
+
+const FIELD =
+	"w-full min-w-0 rounded-sm border border-control-border-default bg-control-bg px-12 py-8 tr-text-ui text-text-default transition-colors placeholder:text-text-muted focus-visible:border-control-border-active focus-visible:focus-ring";
+
+type AccessCommand = Extract<
+	WsMethodName,
+	| "access.cancelInvite"
+	| "access.approveJoin"
+	| "access.denyJoin"
+	| "access.renamePerson"
+	| "access.renameDevice"
+	| "access.setRole"
+	| "access.revokeDevice"
+	| "access.removePerson"
+>;
+
+/** Sends a change; the host's `access.changed` push redraws the section, so only a failure is handled. */
+function send<M extends AccessCommand>(method: M, params: WsParams<M>): void {
+	getTransport()
+		.request(method, params)
+		.catch((err: unknown) =>
+			toast.error(
+				errorText(err, translate("settings.people.actionFailed")),
+				translate("settings.people.actionFailed"),
+			),
+		);
+}
+
+function rotateOwnerToken(): void {
+	getTransport()
+		.request("access.rotateOwnerToken", {})
+		.then(({ token }) => {
+			location.replace(`/?${OWNER_TOKEN_PARAM}=${encodeURIComponent(token)}${location.hash}`);
+		})
+		.catch((err: unknown) =>
+			toast.error(
+				errorText(err, translate("settings.people.actionFailed")),
+				translate("settings.people.actionFailed"),
+			),
+		);
+}
+
+function useAccessState(attempt: number): { state: AccessState | null; failed: boolean } {
+	const state = useAppStore((s) => s.accessState);
+	const [failed, setFailed] = useState(false);
+	useEffect(() => {
+		if (useAppStore.getState().accessState) return;
+		let cancelled = false;
+		setFailed(false);
+		getTransport()
+			.request("access.state", {})
+			.then((loaded) => {
+				if (!cancelled) useAppStore.getState().installAccessState(loaded);
+			})
+			.catch(() => {
+				if (!cancelled) setFailed(true);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [attempt]);
+	return { state, failed: failed && state === null };
+}
+
+type Rename = { readonly kind: "person" | "device"; readonly id: string; readonly name: string };
+type Confirm =
+	| { readonly kind: "remove"; readonly person: AccessPerson }
+	| { readonly kind: "revoke"; readonly device: AccessDevice }
+	| { readonly kind: "rotate" };
+
+function NameDialog({ rename, onClose }: { rename: Rename; onClose: () => void }) {
+	const t = useT();
+	const [value, setValue] = useState(rename.name);
+	const name = normalizeAccessName(value);
+	const submit = (event: FormEvent) => {
+		event.preventDefault();
+		if (!name) return;
+		if (rename.kind === "person") send("access.renamePerson", { personId: rename.id, name });
+		else send("access.renameDevice", { deviceId: rename.id, name });
+		onClose();
+	};
+	return (
+		<Dialog
+			open
+			onOpenChange={(open) => {
+				if (!open) onClose();
+			}}
+		>
+			<DialogContent data-testid="access-rename-dialog" className="max-w-[24rem] gap-12">
+				<DialogHeader>
+					<DialogTitle>
+						{t(
+							rename.kind === "person"
+								? "settings.people.renamePersonTitle"
+								: "settings.people.renameDeviceTitle",
+						)}
+					</DialogTitle>
+				</DialogHeader>
+				<form className="flex flex-col gap-12" onSubmit={submit}>
+					<label className="flex flex-col gap-4">
+						<span className="tr-title-compact text-text-default">
+							{t("settings.people.nameLabel")}
+						</span>
+						<input
+							data-testid="access-rename-input"
+							autoComplete="off"
+							spellCheck={false}
+							value={value}
+							aria-invalid={name === null}
+							onChange={(event) => setValue(event.target.value)}
+							className={FIELD}
+						/>
+					</label>
+					<DialogFooter>
+						<Button variant="outline" tabIndex={0} onClick={onClose}>
+							{t("common.cancel")}
+						</Button>
+						<Button type="submit" tabIndex={0} data-testid="access-rename-save" disabled={!name}>
+							{t("common.save")}
+						</Button>
+					</DialogFooter>
+				</form>
+			</DialogContent>
+		</Dialog>
+	);
+}
+
+function RoleMenu({
+	person,
+	sideProps,
+}: {
+	person: AccessPerson;
+	sideProps: { readonly tabIndex: number };
+}) {
+	const t = useT();
+	const role = person.role ?? "viewer";
+	return (
+		<DropdownMenu>
+			<DropdownMenuTrigger asChild>
+				<Button
+					variant="outline"
+					size="m"
+					iconRight={RiArrowDownSLine}
+					{...sideProps}
+					data-testid="access-role-menu"
+				>
+					{t(ROLE_COPY[role].label)}
+				</Button>
+			</DropdownMenuTrigger>
+			<DropdownMenuContent align="end" className="w-[18rem]">
+				<DropdownMenuRadioGroup
+					value={role}
+					onValueChange={(value) => {
+						const next = ACCESS_ROLES.find((candidate) => candidate === value);
+						if (next && next !== person.role) {
+							send("access.setRole", { personId: person.id, role: next });
+						}
+					}}
+				>
+					{ACCESS_ROLES.map((candidate) => (
+						<DropdownMenuRadioItem
+							key={candidate}
+							value={candidate}
+							data-testid={`access-role-${candidate}`}
+							className="items-start"
+						>
+							{candidate === role ? (
+								<RiCheckLine className="mt-2" />
+							) : (
+								<span aria-hidden className="size-14 shrink-0" />
+							)}
+							<span className="flex flex-col gap-2">
+								<span>{t(ROLE_COPY[candidate].label)}</span>
+								<span className="text-text-muted tr-text-metadata">
+									{t(ROLE_COPY[candidate].hint)}
+								</span>
+							</span>
+						</DropdownMenuRadioItem>
+					))}
+				</DropdownMenuRadioGroup>
+			</DropdownMenuContent>
+		</DropdownMenu>
+	);
+}
+
+function PersonRow({
+	person,
+	onRename,
+	onRemove,
+}: {
+	person: AccessPerson;
+	onRename: () => void;
+	onRemove: () => void;
+}) {
+	const t = useT();
+	const { rowProps, primaryProps, sideProps } = useSettingsListRow(person.id);
+	return (
+		<li
+			{...rowProps}
+			data-testid="access-person"
+			data-name={person.name}
+			className={SETTINGS_LIST_ROW}
+		>
+			<button
+				type="button"
+				{...primaryProps}
+				data-testid="access-person-rename"
+				className={SETTINGS_LIST_PRIMARY}
+				onClick={onRename}
+			>
+				<span className="flex flex-wrap items-center gap-8">
+					<span className="wrap-anywhere tr-text-ui text-text-default">{person.name}</span>
+					{person.owner ? (
+						<span className={cn(SETTINGS_TAG, "text-primary")}>
+							{t("settings.people.ownerTag")}
+						</span>
+					) : null}
+				</span>
+				<span className="text-text-muted tr-text-metadata">
+					{t("settings.people.deviceCount", { count: person.devices.length })}
+				</span>
+			</button>
+			{person.owner ? null : <RoleMenu person={person} sideProps={sideProps} />}
+			<IconButton
+				icon={RiEditLine}
+				label={t("common.rename")}
+				{...sideProps}
+				data-testid="access-person-rename-button"
+				onClick={onRename}
+			/>
+			{person.owner ? null : (
+				<IconButton
+					icon={RiDeleteBin6Line}
+					label={t("common.remove")}
+					{...sideProps}
+					data-testid="access-person-remove"
+					onClick={onRemove}
+				/>
+			)}
+		</li>
+	);
+}
+
+function DeviceRow({
+	device,
+	now,
+	onRename,
+	onRevoke,
+}: {
+	device: AccessDevice;
+	now: number;
+	onRename: () => void;
+	onRevoke: () => void;
+}) {
+	const t = useT();
+	const { rowProps, primaryProps, sideProps } = useSettingsListRow(device.id);
+	const added = relativeTime(t, device.createdAt, now);
+	return (
+		<li
+			{...rowProps}
+			data-testid="access-device"
+			data-name={device.name}
+			className={SETTINGS_LIST_ROW}
+		>
+			<button
+				type="button"
+				{...primaryProps}
+				data-testid="access-device-rename"
+				className={SETTINGS_LIST_PRIMARY}
+				onClick={onRename}
+			>
+				<span className="wrap-anywhere tr-text-ui text-text-default">{device.name}</span>
+				<span className="text-text-muted tr-text-metadata">
+					{device.lastSeenAt === undefined
+						? t("settings.people.deviceNeverSeen", { added })
+						: t("settings.people.deviceDetail", {
+								added,
+								seen: relativeTime(t, device.lastSeenAt, now),
+							})}
+				</span>
+			</button>
+			<IconButton
+				icon={RiEditLine}
+				label={t("common.rename")}
+				{...sideProps}
+				data-testid="access-device-rename-button"
+				onClick={onRename}
+			/>
+			<IconButton
+				icon={RiLinkUnlinkM}
+				label={t("settings.people.revoke")}
+				{...sideProps}
+				data-testid="access-device-revoke"
+				onClick={onRevoke}
+			/>
+		</li>
+	);
+}
+
+function PendingRow({ join }: { join: PendingJoin }) {
+	const t = useT();
+	const { rowProps, sideProps } = useSettingsListRow(join.id);
+	return (
+		<li
+			{...rowProps}
+			data-testid="access-pending"
+			data-code={join.code}
+			className={SETTINGS_LIST_ROW}
+		>
+			<span className="flex min-w-0 flex-1 flex-col gap-2 px-4">
+				<span className="wrap-anywhere tr-text-ui text-text-default">{join.personName}</span>
+				<span className="text-text-muted tr-text-metadata">
+					{t("settings.people.pendingDetail", {
+						device: join.deviceName,
+						role: t(ROLE_COPY[join.role].label),
+					})}
+				</span>
+			</span>
+			<span data-testid="access-pending-code" className="tr-code-text text-text-default">
+				{join.code}
+			</span>
+			<Button
+				variant="soft-primary"
+				size="m"
+				{...sideProps}
+				data-testid="access-approve"
+				onClick={() => send("access.approveJoin", { joinId: join.id })}
+			>
+				{t("settings.people.approve")}
+			</Button>
+			<Button
+				variant="outline"
+				size="m"
+				{...sideProps}
+				data-testid="access-deny"
+				onClick={() => send("access.denyJoin", { joinId: join.id })}
+			>
+				{t("settings.people.deny")}
+			</Button>
+		</li>
+	);
+}
+
+function InviteRow({
+	invite,
+	people,
+	now,
+}: {
+	invite: AccessInviteSummary;
+	people: readonly AccessPerson[];
+	now: number;
+}) {
+	const t = useT();
+	const { rowProps, sideProps } = useSettingsListRow(invite.id);
+	const forPerson = people.find((person) => person.id === invite.forPersonId);
+	return (
+		<li {...rowProps} data-testid="access-invite" className={SETTINGS_LIST_ROW}>
+			<span className="flex min-w-0 flex-1 flex-col gap-2 px-4">
+				<span className="wrap-anywhere tr-text-ui text-text-default">
+					{forPerson
+						? t("settings.people.inviteForDevice", { name: forPerson.name })
+						: (invite.name ?? t("settings.people.inviteAnyone"))}
+				</span>
+				<span className="text-text-muted tr-text-metadata">
+					{t("settings.people.inviteDetail", {
+						role: t(ROLE_COPY[invite.role].label),
+						time: expiryText(t, invite.expiresAt, now),
+					})}
+				</span>
+			</span>
+			<IconButton
+				icon={RiForbidLine}
+				label={t("settings.people.cancelInvite")}
+				{...sideProps}
+				data-testid="access-invite-cancel"
+				onClick={() => send("access.cancelInvite", { inviteId: invite.id })}
+			/>
+		</li>
+	);
+}
+
+function InviteButton({
+	testId,
+	label,
+	onClick,
+}: {
+	testId: string;
+	label: string;
+	onClick: () => void;
+}) {
+	return (
+		<Button variant="outline" size="m" tabIndex={0} data-testid={testId} onClick={onClick}>
+			{label}
+		</Button>
+	);
+}
+
+function PeoplePage({ state }: { state: AccessState }) {
+	const t = useT();
+	const now = useNow();
+	const [invite, setInvite] = useState<InviteTarget | null>(null);
+	const [rename, setRename] = useState<Rename | null>(null);
+	const [confirm, setConfirm] = useState<Confirm | null>(null);
+	const owner = state.people.find((person) => person.owner);
+	const pending = state.pending.filter((join) => join.expiresAt > now);
+	const invites = state.invites.filter((candidate) => candidate.expiresAt > now);
+	const personById = (id: string) => state.people.find((person) => person.id === id);
+
+	return (
+		<>
+			<SettingsPage
+				testId="settings-people"
+				title={t("settings.nav.people")}
+				description={t("settings.people.pageDescription")}
+			>
+				<SettingsGroup title={t("settings.people.inviteTitle")} testId="access-invite-group">
+					<SettingsRow
+						{...settingProps(t, SETTING.invitePerson)}
+						sides={
+							<InviteButton
+								testId="access-invite-person"
+								label={t("settings.people.invite.button")}
+								onClick={() => setInvite({ kind: "person" })}
+							/>
+						}
+					/>
+					{owner ? (
+						<SettingsRow
+							{...settingProps(t, SETTING.addDevice)}
+							sides={
+								<InviteButton
+									testId="access-add-device"
+									label={t("settings.people.addDevice.button")}
+									onClick={() => setInvite({ kind: "device", person: owner })}
+								/>
+							}
+						/>
+					) : null}
+				</SettingsGroup>
+				{pending.length > 0 ? (
+					<SettingsGroup
+						title={t("settings.people.pendingTitle")}
+						description={t("settings.people.pendingDescription")}
+						testId="access-pending-group"
+					>
+						<SettingsList
+							focusList="access:pending"
+							label={t("settings.people.pendingTitle")}
+							rowIds={pending.map((join) => join.id)}
+						>
+							{pending.map((join) => (
+								<PendingRow key={join.id} join={join} />
+							))}
+						</SettingsList>
+					</SettingsGroup>
+				) : null}
+				<SettingsGroup title={t("settings.people.peopleTitle")} testId="access-people-group">
+					<SettingsList
+						focusList="access:people"
+						label={t("settings.people.peopleTitle")}
+						rowIds={state.people.map((person) => person.id)}
+						settingId={SETTING.people.id}
+						testId="access-people"
+						onRemove={(id) => {
+							const person = personById(id);
+							if (person && !person.owner) setConfirm({ kind: "remove", person });
+						}}
+					>
+						{state.people.map((person) => (
+							<PersonRow
+								key={person.id}
+								person={person}
+								onRename={() => setRename({ kind: "person", id: person.id, name: person.name })}
+								onRemove={() => setConfirm({ kind: "remove", person })}
+							/>
+						))}
+					</SettingsList>
+				</SettingsGroup>
+				<SettingsGroup title={t("settings.people.devicesTitle")} testId="access-devices-group">
+					{state.people.map((person) => (
+						<div key={person.id} className="flex flex-col">
+							<SettingsSubheading title={person.name} />
+							{person.devices.length === 0 ? (
+								<p className="px-8 py-4 text-text-muted tr-text-metadata">
+									{t("settings.people.noDevices")}
+								</p>
+							) : (
+								<SettingsList
+									focusList={`access:devices:${person.id}`}
+									label={t("settings.people.devicesOf", { name: person.name })}
+									rowIds={person.devices.map((device) => device.id)}
+									testId="access-devices"
+									onRemove={(id) => {
+										const device = person.devices.find((candidate) => candidate.id === id);
+										if (device) setConfirm({ kind: "revoke", device });
+									}}
+								>
+									{person.devices.map((device) => (
+										<DeviceRow
+											key={device.id}
+											device={device}
+											now={now}
+											onRename={() =>
+												setRename({ kind: "device", id: device.id, name: device.name })
+											}
+											onRevoke={() => setConfirm({ kind: "revoke", device })}
+										/>
+									))}
+								</SettingsList>
+							)}
+						</div>
+					))}
+				</SettingsGroup>
+				{invites.length > 0 ? (
+					<SettingsGroup title={t("settings.people.invitesTitle")} testId="access-invites-group">
+						<SettingsList
+							focusList="access:invites"
+							label={t("settings.people.invitesTitle")}
+							rowIds={invites.map((candidate) => candidate.id)}
+						>
+							{invites.map((candidate) => (
+								<InviteRow key={candidate.id} invite={candidate} people={state.people} now={now} />
+							))}
+						</SettingsList>
+					</SettingsGroup>
+				) : null}
+				<SettingsGroup title={t("settings.people.securityTitle")}>
+					<SettingsRow
+						{...settingProps(t, SETTING.ownerToken)}
+						sides={
+							<Button
+								variant="outline"
+								size="m"
+								tone="danger"
+								tabIndex={0}
+								data-testid="access-rotate-owner-token"
+								onClick={() => setConfirm({ kind: "rotate" })}
+							>
+								{t("settings.people.ownerToken.rotate")}
+							</Button>
+						}
+					/>
+				</SettingsGroup>
+			</SettingsPage>
+			{invite ? <InviteDialog target={invite} onClose={() => setInvite(null)} /> : null}
+			{rename ? <NameDialog rename={rename} onClose={() => setRename(null)} /> : null}
+			<ConfirmDialog
+				open={confirm !== null}
+				onOpenChange={(open) => {
+					if (!open) setConfirm(null);
+				}}
+				title={
+					confirm?.kind === "remove"
+						? t("settings.people.removeTitle", { name: confirm.person.name })
+						: confirm?.kind === "revoke"
+							? t("settings.people.revokeTitle", { name: confirm.device.name })
+							: t("settings.people.ownerToken.confirmTitle")
+				}
+				description={t(
+					confirm?.kind === "remove"
+						? "settings.people.removeDescription"
+						: confirm?.kind === "revoke"
+							? "settings.people.revokeDescription"
+							: "settings.people.ownerToken.confirmDescription",
+				)}
+				confirmLabel={
+					confirm?.kind === "remove"
+						? t("common.remove")
+						: confirm?.kind === "revoke"
+							? t("settings.people.revoke")
+							: t("settings.people.ownerToken.rotate")
+				}
+				destructive
+				confirmTestId="access-confirm"
+				onConfirm={() => {
+					if (confirm?.kind === "remove")
+						send("access.removePerson", { personId: confirm.person.id });
+					else if (confirm?.kind === "revoke")
+						send("access.revokeDevice", { deviceId: confirm.device.id });
+					else if (confirm?.kind === "rotate") rotateOwnerToken();
+				}}
+			/>
+		</>
+	);
+}
+
+/** Settings → People & devices: who may open this host, their devices, waiting joins and open invites. */
+export function PeopleSettings() {
+	const t = useT();
+	const [attempt, setAttempt] = useState(0);
+	const { state, failed } = useAccessState(attempt);
+	if (state) return <PeoplePage state={state} />;
+	return (
+		<SettingsPage
+			testId="settings-people"
+			title={t("settings.nav.people")}
+			description={t("settings.people.pageDescription")}
+		>
+			{failed ? (
+				<SettingsLine rowId="people-load-failed" className="flex flex-col items-start gap-8 py-8">
+					<p role="alert" className="text-text-muted tr-text-ui">
+						{t("settings.people.loadFailed")}
+					</p>
+					<Button variant="outline" size="m" tabIndex={0} onClick={() => setAttempt((n) => n + 1)}>
+						{t("common.retry")}
+					</Button>
+				</SettingsLine>
+			) : (
+				<SkeletonRows rows={3} />
+			)}
+		</SettingsPage>
+	);
+}

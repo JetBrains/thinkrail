@@ -128,7 +128,9 @@ batches high-frequency Pi events without allowing later wire messages to overtak
   `timeoutMs` with a **`RequestTimeoutError`** (a sent request may still finish on the host — a long install dialog says
   "check the list" rather than "nothing happened"), a frame over the cap with a `RequestError` coded
   `FRAME_TOO_LARGE` that this side names itself, and an unnamed host error with a plain `Error`, so *having*
-  a code is exactly how a caller tells "this specific failure" from "the read failed"). An
+  a code is exactly how a caller tells "this specific failure" from "the read failed"). A welcome to an admin
+  connection (`selectHostAdmin`, v147) fetches `access.state` into the store, and `access.changed` replaces
+  it on every push. An
   `ACCESS_DENIED` reply carries the localized "You don't have access to do this" (`access.denied`) as its
   message instead of the host's English, so every surface that shows a failure words a refusal the same; `skillLoad.ts` (the one app-integration coordinator for session
   resource loads: single-flight `workspace.watchReady` per workspace; unless the watcher was already known

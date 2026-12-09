@@ -28,7 +28,7 @@ import {
 	useSettingsKeyboard,
 	walkKey,
 } from "@/settingsKit";
-import { SettingsSection, selectInstalledExtensions, useAppStore } from "@/store";
+import { SettingsSection, selectHostAdmin, selectInstalledExtensions, useAppStore } from "@/store";
 import { loadInAppSurvey, supportsExtensionSettings } from "@/transport";
 import { AppearanceSettings } from "./AppearanceSettings";
 import { ChatSettings } from "./ChatSettings";
@@ -40,6 +40,7 @@ import { LanguageSettings } from "./LanguageSettings";
 import { McpSettings } from "./McpSettings";
 import { ModelsSettings } from "./ModelsSettings";
 import { NotificationsSettings } from "./NotificationsSettings";
+import { PeopleSettings } from "./PeopleSettings";
 import { PrivacySettings } from "./PrivacySettings";
 import { ProvidersSettings } from "./ProvidersSettings";
 import { SettingsSearchField, SettingsSearchResults } from "./SettingsSearchView";
@@ -116,6 +117,8 @@ function sectionContent(section: SettingsSection, injected: SectionContent): Rea
 			return injected.updateSettings ?? <AppearanceSettings />;
 		case SettingsSection.Feedback:
 			return <FeedbackSettings />;
+		case SettingsSection.People:
+			return <PeopleSettings />;
 		default:
 			return <AppearanceSettings />;
 	}
@@ -156,7 +159,8 @@ function SettingsFrame({
 	const extensionCatalog = useAppStore((s) => s.extensionCatalog);
 	useProviderStatus();
 	const resultKeys = useLocalKeys("settings", LOCAL_KEY_DEFAULTS.settings);
-	const groups = settingsNavGroups(protocolVersion, updateSettings !== undefined);
+	const hostAdmin = useAppStore(selectHostAdmin);
+	const groups = settingsNavGroups(protocolVersion, updateSettings !== undefined, hostAdmin);
 	const selected = resolveSettingsSection(section, groups);
 	const sectionLabels = settingsSectionLabels(t, groups);
 	const icons = new Map(groups.flatMap((group) => group.sections.map((s) => [s.id, s.icon])));

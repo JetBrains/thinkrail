@@ -46,6 +46,10 @@ Open Settings with `⌘,` / `Ctrl+,` (desktop), the gear button, or the command 
   folder, another workspace, or the chats folder, and changing it never moves existing worktrees),
   auto-settle idle days, and **Suggest removing settled workspaces after** (days; empty means never).
 - **Settings › Integrations** — GitHub (`gh` CLI connection status for PRs and PR review).
+- **Settings › People & devices** — who can open this host from other devices (shown only to an owner):
+  invite a person or add one of your own devices with a one-time link you approve by comparing a
+  six-digit code, give each person a role (Viewer, Prompter, Full access, Owner), rename or revoke devices
+  and people, and rotate the owner token (signs out every browser tab opened with the old one).
 - **Settings › Notifications** — desktop/system notifications when a chat finishes or needs input.
 - **Settings › Privacy** — **Share additional usage data** toggle.
 - **Settings › Updates** — desktop update channel (stable / nightly) and manual update check.
@@ -63,6 +67,8 @@ Open Settings with `⌘,` / `Ctrl+,` (desktop), the gear button, or the command 
   - `themes/` — custom `*.theme.json` files (live on save).
   - `locales/` — custom `<lang>.json` translation overrides (live on save).
   - `fonts/` — custom user font files.
+  - `access/` — the host's identity, the owner token its own launchers open it with, and `people.json`
+    (people, their roles and devices), all 0600; never share or print them.
   - `worktrees/` — default worktree storage (unless **Worktree directory** in **Settings › Workspaces**
     is set); projectless chat folders also live under app state.
 - **`pi` configuration:** `~/.pi/agent` (override with `PI_CODING_AGENT_DIR` or **Settings ›
