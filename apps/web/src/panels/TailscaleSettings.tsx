@@ -65,9 +65,11 @@ export function parseTailnetLogins(text: string): string[] | null {
 
 function NewPeopleMenu({
 	value,
+	disabled,
 	onChange,
 }: {
 	value: TailnetNewPeople;
+	disabled: boolean;
 	onChange: (value: TailnetNewPeople) => void;
 }) {
 	const t = useT();
@@ -79,6 +81,7 @@ function NewPeopleMenu({
 					size="m"
 					iconRight={RiArrowDownSLine}
 					tabIndex={0}
+					disabled={disabled}
 					data-testid="access-tailscale-new-people"
 				>
 					{t(NEW_PEOPLE_COPY[value])}
@@ -120,9 +123,11 @@ function NewPeopleMenu({
 
 function OwnerLoginsField({
 	logins,
+	disabled,
 	onSave,
 }: {
 	logins: readonly string[];
+	disabled: boolean;
 	onSave: (logins: string[]) => void;
 }) {
 	const t = useT();
@@ -132,7 +137,7 @@ function OwnerLoginsField({
 	const unchanged = parsed !== null && parsed.join(", ") === saved;
 	const submit = (event: FormEvent) => {
 		event.preventDefault();
-		if (parsed && !unchanged) onSave(parsed);
+		if (parsed && !unchanged && !disabled) onSave(parsed);
 	};
 	return (
 		<form className="flex w-full flex-wrap items-center gap-8" onSubmit={submit}>
@@ -143,6 +148,7 @@ function OwnerLoginsField({
 				spellCheck={false}
 				placeholder={t("settings.people.tailscale.ownerLogins.placeholder")}
 				value={value}
+				disabled={disabled}
 				aria-invalid={parsed === null}
 				onChange={(event) => setValue(event.target.value)}
 				className={cn(SETTINGS_INPUT, "min-w-0 flex-1")}
@@ -153,7 +159,7 @@ function OwnerLoginsField({
 				size="m"
 				tabIndex={0}
 				data-testid="access-tailscale-owner-logins-save"
-				disabled={parsed === null || unchanged}
+				disabled={disabled || parsed === null || unchanged}
 			>
 				{t("common.save")}
 			</Button>
@@ -194,45 +200,44 @@ export function TailscalePanel({ status, settings, ownerLogins, onChange }: Tail
 					/>
 				}
 			/>
-			{settings.enabled ? (
-				<>
-					<SettingsRow
-						{...settingProps(t, SETTING.tailscaleNewPeople)}
-						nested
-						control={
-							<NewPeopleMenu
-								value={settings.newPeople}
-								onChange={(newPeople) => onChange({ newPeople })}
-							/>
-						}
+			<SettingsRow
+				{...settingProps(t, SETTING.tailscaleNewPeople)}
+				nested
+				control={
+					<NewPeopleMenu
+						value={settings.newPeople}
+						disabled={!settings.enabled}
+						onChange={(newPeople) => onChange({ newPeople })}
 					/>
-					<SettingsRow
-						{...settingProps(t, SETTING.tailscaleOwnerLogins)}
-						nested
-						layout="stacked"
-						control={
-							<OwnerLoginsField
-								key={ownerLogins.join(",")}
-								logins={ownerLogins}
-								onSave={(logins) => onChange({ ownerLogins: logins })}
-							/>
-						}
+				}
+			/>
+			<SettingsRow
+				{...settingProps(t, SETTING.tailscaleOwnerLogins)}
+				nested
+				layout="stacked"
+				control={
+					<OwnerLoginsField
+						key={ownerLogins.join(",")}
+						logins={ownerLogins}
+						disabled={!settings.enabled}
+						onSave={(logins) => onChange({ ownerLogins: logins })}
 					/>
-					<SettingsRow
-						{...settingProps(t, SETTING.tailscaleServe)}
-						nested
-						control={
-							<Switch
-								checked={settings.serve}
-								label={t("settings.people.tailscale.serve.label")}
-								testId="access-tailscale-serve"
-								tabIndex={0}
-								onCheckedChange={(serve) => onChange({ serve })}
-							/>
-						}
+				}
+			/>
+			<SettingsRow
+				{...settingProps(t, SETTING.tailscaleServe)}
+				nested
+				control={
+					<Switch
+						checked={settings.serve}
+						label={t("settings.people.tailscale.serve.label")}
+						testId="access-tailscale-serve"
+						tabIndex={0}
+						disabled={!settings.enabled}
+						onCheckedChange={(serve) => onChange({ serve })}
 					/>
-				</>
-			) : null}
+				}
+			/>
 		</SettingsGroup>
 	);
 }

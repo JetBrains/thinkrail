@@ -27,18 +27,32 @@ const panel = (
 
 const text = (key: keyof typeof EN) => String(EN[key]).replaceAll("'", "&#x27;");
 
+const disabled = (markup: string, testId: string) =>
+	new RegExp(`<[^>]*data-testid="${testId}"[^>]*>`).exec(markup)?.[0].includes('disabled=""');
+
 const rowIds = (markup: string) =>
 	[...markup.matchAll(/data-setting-row="([^"]+)"/g)].map((match) => match[1]);
 
-test("the panel shows what the host detects and the toggle, and hides the rest while it is off", () => {
+const ROWS = [
+	"tailscale-status",
+	"tailscale-identity",
+	"tailscale-new-people",
+	"tailscale-owner-logins",
+	"tailscale-serve",
+];
+
+test("the panel shows what the host detects and the toggle; the rest waits disabled while it is off", () => {
 	const markup = panel(OFF);
 	expect(markup).toContain('data-testid="access-tailscale-group"');
 	expect(markup).toContain("This host is box.example-tailnet.ts.net on the tailnet example.com.");
 	expect(markup).toMatch(
 		/role="switch" aria-checked="false"[^>]*data-testid="access-tailscale-toggle"/,
 	);
-	expect(rowIds(markup)).toEqual(["tailscale-status", "tailscale-identity"]);
-	expect(markup).not.toContain('data-testid="access-tailscale-new-people"');
+	expect(disabled(markup, "access-tailscale-toggle")).toBe(false);
+	expect(rowIds(markup)).toEqual(ROWS);
+	for (const control of ["new-people", "owner-logins", "serve"]) {
+		expect(disabled(markup, `access-tailscale-${control}`)).toBe(true);
+	}
 });
 
 test("while on, it shows the default for new people, the owner's logins and serve trust", () => {
@@ -46,13 +60,9 @@ test("while on, it shows the default for new people, the owner's logins and serv
 		"me@example.com",
 		"me@github",
 	]);
-	expect(rowIds(markup)).toEqual([
-		"tailscale-status",
-		"tailscale-identity",
-		"tailscale-new-people",
-		"tailscale-owner-logins",
-		"tailscale-serve",
-	]);
+	expect(rowIds(markup)).toEqual(ROWS);
+	expect(disabled(markup, "access-tailscale-serve")).toBe(false);
+	expect(disabled(markup, "access-tailscale-owner-logins")).toBe(false);
 	expect(markup).toMatch(
 		/role="switch" aria-checked="true"[^>]*data-testid="access-tailscale-toggle"/,
 	);

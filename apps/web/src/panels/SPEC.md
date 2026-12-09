@@ -1930,7 +1930,7 @@ a project picker, the prompt hero, and the reused
   revoke; **Open invites** with Cancel; **Tailscale** (from `TAILSCALE_PROTOCOL_VERSION`,
   `TailscaleSettings` over the props-driven `TailscalePanel`): what the host detects
   (`access.tailscaleStatus` on open — its tailnet name and tailnet, not running, or still looking), the *Use
-  Tailscale identity* switch and, while it is on, *New tailnet people* (Ask me, or Join as Viewer /
+  Tailscale identity* switch and, disabled while it is off (still shown, so search reaches each row), *New tailnet people* (Ask me, or Join as Viewer /
   Prompter / Full access), *Your tailnet logins* (a comma- or space-separated list saved with Save,
   `parseTailnetLogins`) and *Behind tailscale serve*, each saved through `access.setTailscale`; **Security**
   with *Rotate* owner token. A person with tailnet logins lists them after the device count, and a tailnet
