@@ -1,0 +1,127 @@
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { claimUrl, dataDir, storedOwnerToken } from "@thinkrail/server";
+import { CLAIM_LINK_USAGE, parseClaimLinkArgs } from "./args";
+import { renderQr } from "./qr";
+
+/** Where a running `thinkrail serve` can be asked for a claim link, from this machine. */
+export interface ServeRecord {
+	pid: number;
+	/** A loopback origin of the serving host. */
+	url: string;
+	/** The name its certificate is checked against when `url` is https. */
+	serverName?: string;
+}
+
+const ACCESS_HEADER = { "X-ThinkRail-Request": "access" } as const;
+
+const recordPath = (): string => join(dataDir(), "serve.json");
+
+function alive(pid: number): boolean {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code === "EPERM";
+	}
+}
+
+export function writeServeRecord(record: ServeRecord): void {
+	writeFileSync(recordPath(), `${JSON.stringify(record)}\n`);
+}
+
+/** Removes the record if it is still this process's. */
+export function removeServeRecord(pid: number): void {
+	if (readServeRecord()?.pid === pid) rmSync(recordPath(), { force: true });
+}
+
+export function readServeRecord(): ServeRecord | null {
+	try {
+		const record = JSON.parse(readFileSync(recordPath(), "utf8")) as Partial<ServeRecord>;
+		if (typeof record.pid !== "number" || typeof record.url !== "string") return null;
+		return {
+			pid: record.pid,
+			url: record.url,
+			...(typeof record.serverName === "string" ? { serverName: record.serverName } : {}),
+		};
+	} catch {
+		return null;
+	}
+}
+
+/** The claim link block `serve` and `claim-link` print: the link, until when it works, and its QR. */
+export async function claimLinkText(link: string, expiresAt: number): Promise<string> {
+	const until = new Date(expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+	return [
+		`claim → ${link}`,
+		`Open it on the device that will own this host (once, until ${until}).`,
+		await renderQr(link),
+	].join("\n");
+}
+
+export async function runClaimLink(argv: readonly string[]): Promise<number> {
+	let options: ReturnType<typeof parseClaimLinkArgs>;
+	try {
+		options = parseClaimLinkArgs(argv);
+	} catch (err) {
+		console.error(err instanceof Error ? err.message : String(err));
+		console.error(`\n${CLAIM_LINK_USAGE}`);
+		return 1;
+	}
+	if (options.help) {
+		console.log(CLAIM_LINK_USAGE);
+		return 0;
+	}
+	const ownerToken = storedOwnerToken();
+	if (!ownerToken) {
+		console.error(`No ThinkRail host has run with the data dir ${dataDir()}.`);
+		return 1;
+	}
+	const record = options.url ? null : readServeRecord();
+	const target = options.url ? { url: options.url } : record && alive(record.pid) ? record : null;
+	if (!target) {
+		console.error("No `thinkrail serve` is running with this data dir; start one, or pass --url.");
+		return 1;
+	}
+	const tls =
+		"serverName" in target && target.serverName ? { tls: { serverName: target.serverName } } : {};
+	try {
+		const who = (await (await fetch(`${target.url}/access/whoami`, tls)).json()) as {
+			publicUrls?: unknown;
+		};
+		const response = await fetch(`${target.url}/access/claim-link`, {
+			...tls,
+			method: "POST",
+			headers: {
+				...ACCESS_HEADER,
+				Authorization: `Bearer ${ownerToken}`,
+				"Content-Type": "application/json",
+			},
+			body: "{}",
+		});
+		if (response.status === 409) {
+			console.error(
+				"This host already has an owner; invite people from Settings → People & devices.",
+			);
+			return 1;
+		}
+		if (response.status === 403) {
+			console.error(`The host refused the owner token of the data dir ${dataDir()}.`);
+			return 1;
+		}
+		if (!response.ok) {
+			console.error(`The host answered ${response.status}.`);
+			return 1;
+		}
+		const minted = (await response.json()) as { token: string; expiresAt: number };
+		const publicUrls = Array.isArray(who.publicUrls) ? who.publicUrls.filter(isString) : [];
+		const origin = publicUrls[0] ?? target.url;
+		console.log(await claimLinkText(claimUrl(origin, minted.token), minted.expiresAt));
+		return 0;
+	} catch (error) {
+		console.error(`Could not reach the host at ${target.url}: ${String(error)}`);
+		return 1;
+	}
+}
+
+const isString = (value: unknown): value is string => typeof value === "string";

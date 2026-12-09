@@ -74,6 +74,7 @@ Open Settings with `⌘,` / `Ctrl+,` (desktop), the gear button, or the command 
   - `access/` — the host's identity, the owner token its own launchers open it with, and `people.json`
     (people, their roles, devices and tailnet logins, and the Tailscale setting), all 0600; never share or
     print them.
+  - `tls/` — the Let's Encrypt account key and certificates `thinkrail serve --public` uses (keys 0600).
   - `worktrees/` — default worktree storage (unless **Worktree directory** in **Settings › Workspaces**
     is set); projectless chat folders also live under app state.
 - **`pi` configuration:** `~/.pi/agent` (override with `PI_CODING_AGENT_DIR` or **Settings ›

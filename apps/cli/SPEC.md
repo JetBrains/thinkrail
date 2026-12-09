@@ -6,14 +6,15 @@ title: CLI host launcher
 parent: architecture
 depends-on: [module-server, module-shared]
 tags: [host]
-references: [module-artifact-tests]
+references: [module-artifact-tests, remote-access, submodule-server-host]
 ---
 
 ## Responsibility
 
 The retained browser launcher and standalone rollback artifact: the `thinkrail` bin. It boots the engine
-host in-process and opens the browser UI at its URL. It is a thin sibling of `apps/desktop`; all engine
-and process-boot logic lives in `packages/server`.
+host in-process and opens the browser UI at its URL, or, as `thinkrail serve`, runs it headless for other
+devices to reach ([[remote-access]]). It is a thin sibling of `apps/desktop`; all engine and process-boot
+logic lives in `packages/server`.
 
 ## Flow
 
@@ -42,13 +43,14 @@ and process-boot logic lives in `packages/server`.
 
 ## Interface
 
-`bin` = `./src/index.ts` (bun runs the TS source directly). A leading `update` or `uninstall` positional
-is a **subcommand** (`thinkrail update [--channel stable|nightly]
+`bin` = `./src/index.ts` (bun runs the TS source directly). A leading `update`, `uninstall`, `serve` or
+`claim-link` positional is a **subcommand** (`thinkrail update [--channel stable|nightly]
 [--version X.Y.Z|X.Y.Z-nightly.N|latest]`,
-`thinkrail uninstall [--remove-data|--keep-data] [-y]`) intercepted before the launch flags — see
-*Self-update* / *Uninstall* below. The set lives in `args.ts` (`parseSubcommand`) because the compiled
-entry needs it too: a subcommand never boots the host, so it must not pay for (or, in `uninstall`'s case,
-re-create) the staged asset cache. Otherwise the launch args: `--port` (stable default 24242,
+`thinkrail uninstall [--remove-data|--keep-data] [-y]`, `thinkrail serve …`, `thinkrail claim-link
+[--url <origin>]`) intercepted before the launch flags — see *Self-update* / *Uninstall* / *Headless
+host* below. The set lives in `args.ts` (`parseSubcommand`, `bootsHost`) because the compiled entry needs
+it too: only a launch and `serve` boot the host, so the others must not pay for (or, in `uninstall`'s
+case, re-create) the staged asset cache. Otherwise the launch args: `--port` (stable default 24242,
 scans upward to the next free port on collision), `--host` (default `127.0.0.1`: Bun binds `localhost` to `::1` alone on macOS, which
 `127.0.0.1` would not reach), `--no-open`,
 `--no-analytics` (**per-run suppression of additional analytics only** — basic events remain on;
@@ -81,6 +83,50 @@ update subcommand asynchronously; the browser cannot select a command, path, cha
 running/succeeded/failed state converges every client, and success requires the user to restart the unsupervised
 host manually rather than aborting active work. Discovery and execution remain absent from
 `update`/`uninstall`/help/version exits and all source/dev launches.
+
+## Headless host (`thinkrail serve`)
+
+`src/serve.ts` boots the same host through `bootHost` with `portMode: "exact"` (a service keeps its
+port) and never opens a browser or signals attribution readiness. It prints the startup mark, the
+parse-stable `thinkrail serve → <origin>` line, `fingerprint: …`, each `public URL: …` and, while the host
+has no owner, `claim → <origin>/claim#k=<token>` with its expiry and a terminal QR (`src/qr.ts`, ported
+from OLavrik's #1090 draft, over `qrcode`). It never prints the owner token: a service's stdout ends up in
+journald or a log file. Modes (`parseServeArgs`, `servePlan`, both pure):
+
+- **local** (default): `127.0.0.1:<port>` (24242), for an SSH tunnel; no public URL.
+- **`--public`**: `bootHost({ acme })` serves https on `--port` (443) with a Let's Encrypt certificate for
+  the `--ip` / `--domain` identifiers, else the address `detectPublicIp` finds on the interfaces (none
+  behind NAT: the command refuses and asks for `--ip` / `--domain`), plus port 80 for http-01 and the
+  https redirect ([[submodule-server-host]] § Listeners). It binds `::` when an identifier is IPv6, else
+  `0.0.0.0`. `THINKRAIL_ACME_DIRECTORY` replaces the CA (Let's Encrypt staging for a trial run). Public
+  URLs are `https://<identifier>[:port]`, IPv6 bracketed.
+- **`--behind-proxy`**: `127.0.0.1:<port>`, trusting the loopback proxy's `X-Forwarded-*`; `--domain`
+  names the proxy's public origin (`https://<domain>`), which also admits that name past the host's
+  request guard. Without it there is no public URL, links use the page's own origin, and the proxied name
+  must be listed in `THINKRAIL_ALLOWED_HOSTS`.
+- **`--socket <path>`** adds a 0600 unix-socket listener (resolved to an absolute path).
+- **`--install`** writes a user service that runs the same options (`serveArgv`, restating the parsed
+  options with the absolute socket path) with `THINKRAIL_DATA_DIR` / `THINKRAIL_STATIC_DIR` /
+  `THINKRAIL_ACME_DIRECTORY` passed through, and starts it (`src/service.ts`: pure `serviceDefinition`,
+  then `installService`): a systemd user unit (`~/.config/systemd/user/thinkrail.service`, words escaped
+  for systemd's `%`, `$` and quoting; `daemon-reload`, `enable --now`) on Linux, a launchd agent
+  (`~/Library/LaunchAgents/ai.thinkrail.serve.plist`, `KeepAlive`; `bootout` then `bootstrap`) on macOS,
+  nothing elsewhere. On Linux it prints `loginctl enable-linger` and, for a port below 1024,
+  `setcap cap_net_bind_service=+ep <program>` — a user manager cannot grant the capability itself, and a
+  `thinkrail update` that replaces the binary drops it.
+
+While it runs, `serve` keeps `<dataDir>/serve.json` (`{ pid, url, serverName? }`: a loopback origin and,
+for https, the identifier its certificate is checked against) and removes it on exit.
+
+## Claim link (`thinkrail claim-link`)
+
+`src/claimLink.ts` asks the running host for a new claim token: `POST /access/claim-link` with the data
+dir's owner token as a bearer (`storedOwnerToken`) and the access request header (hand-rolled, like the
+smoke's frames, so `contracts` stays out). The host comes from `--url`, else `serve.json` while its pid
+lives; an https record is reached at loopback with TLS verified against `serverName`, so a host behind a
+1:1 NAT need not reach its own public address. The link's origin is the host's first public URL from
+`whoami`, else the origin asked; it prints the same block as `serve`. An owned host answers
+`already-claimed`, and the command says to invite people from Settings instead.
 
 ## Self-update (`thinkrail update`)
 
@@ -343,7 +389,10 @@ and `trash`'s **native helper sidecars** (which macOS/Windows must execute from 
 
 ## Boundary
 
-- **Owns:** `src/args.ts` (pure `parseArgs(argv, env) → CliOptions` + `parseSubcommand` + `USAGE`),
+- **Owns:** `src/args.ts` (pure `parseArgs(argv, env) → CliOptions` + `parseSubcommand` + `bootsHost` +
+  `USAGE`, and `serve` / `claim-link`'s `parseServeArgs`, `publicUrlsOf`, `serveArgv`,
+  `parseClaimLinkArgs` and usage), `src/serve.ts`, `src/service.ts`, `src/claimLink.ts` (with
+  `<dataDir>/serve.json`), `src/qr.ts`,
   `src/index.ts` (the run-from-source `bootstrap()`: shell env → server → browser open → signal handlers),
   and the binary build (`scripts/build-binary.ts`,
   `scripts/artifactName.ts` — exposed as `@thinkrail/cli/artifact` and the one place the artifact filename
@@ -359,7 +408,8 @@ and `trash`'s **native helper sidecars** (which macOS/Windows must execute from 
   `install.json` + the staging cache root), and `src/powershell.ts` (the Windows PowerShell seam). Central
   integration remains a server/auth feature; the launcher has no Central subcommand or protocol implementation.
 - **Allowed deps:** `@thinkrail/server` (`bootHost`, `registerBundledRuntime`, build-support, `dataDir` — the
-  uninstaller has to name the app state dir, and must name the *same* one the host uses),
+  uninstaller has to name the app state dir, and must name the *same* one the host uses —, `ownerUrl`,
+  `claimUrl`, `detectPublicIp`, `storedOwnerToken`), `qrcode` (the terminal QR),
   `@thinkrail/shared/startupMark` (the shared boot
   signature renderer) + `@thinkrail/shared/version` (the shared release identity) +
   `@thinkrail/shared/windowsIdentity` (the Windows file properties and ICO the build stamps), Bun/Node;
@@ -385,5 +435,5 @@ and `trash`'s **native helper sidecars** (which macOS/Windows must execute from 
 
 ## Later
 
-A headless `serve` mode (always-on host for remote/automations). The shipped desktop sibling swaps
-"open a browser" for "open a native webview" over the same `bootHost()` lifecycle.
+The shipped desktop sibling swaps "open a browser" for "open a native webview" over the same `bootHost()`
+lifecycle.
