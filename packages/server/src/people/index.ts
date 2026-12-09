@@ -30,7 +30,14 @@ export {
 	revokeDevice,
 	rotateOwnerToken,
 	setRole,
+	setTailscale,
 } from "./manage";
 export { OWNER_TOKEN_ENV } from "./ownerToken";
 export { peopleState, resetPeopleState } from "./service";
+export {
+	attributeTailnet,
+	isTailnetKey,
+	type TailnetAttribution,
+	type TailnetIdentity,
+} from "./tailnet";
 export { tokenIdOf, tokenMac } from "./tokens";

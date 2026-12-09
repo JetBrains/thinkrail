@@ -34,7 +34,20 @@ beforeAll(async () => {
 	resetConfigCache();
 	await resetJbcentralStateForTests();
 	configurePiRuntime(null);
-	server = await createServer({ port: 0, host: "127.0.0.1", analytics: { mute: true } });
+	server = await createServer({
+		port: 0,
+		host: "127.0.0.1",
+		analytics: { mute: true },
+		tailscale: {
+			status: async () => ({
+				selfDnsName: "box.example-tailnet.ts.net",
+				tailnet: "example.com",
+				magicDnsSuffix: "example-tailnet.ts.net",
+				backendState: "Running",
+			}),
+			whois: async () => null,
+		},
+	});
 });
 
 afterAll(async () => {
@@ -208,6 +221,52 @@ test("any principal that reads a workspace mints a view token for one of its fol
 		expect(
 			await prompter.request("v3", "access.viewToken", { workspaceId: "w1", path: "../x.html" }),
 		).toMatchObject({ ok: false });
+	} finally {
+		owner.close();
+		prompter.close();
+	}
+});
+
+test("Tailscale mode is set by admins; turning serve trust off ends the tailnet sockets", async () => {
+	const owner = await connect("ts-owner", {}, `&owner=${server.ownerToken}`);
+	const olya = personSession("prompter", "Olga");
+	const prompter = await connect("ts-prompter", olya.cookie);
+	try {
+		expect(await owner.request("t1", "access.tailscaleStatus", {})).toMatchObject({
+			ok: true,
+			result: {
+				available: true,
+				selfDnsName: "box.example-tailnet.ts.net",
+				tailnet: "example.com",
+			},
+		});
+		expect(await prompter.request("t2", "access.setTailscale", { enabled: true })).toMatchObject({
+			ok: false,
+			errorCode: "ACCESS_DENIED",
+		});
+		expect(
+			await owner.request("t3", "access.setTailscale", {
+				enabled: true,
+				serve: true,
+				newPeople: "prompter",
+			}),
+		).toMatchObject({ ok: true });
+		const state = (await owner.request("t4", "access.state", {})).result as AccessState;
+		expect(state.tailscale).toEqual({ enabled: true, newPeople: "prompter", serve: true });
+
+		const served = await connect("ts-served", { "Tailscale-User-Login": "dana@example.com" });
+		const dana = peopleState().store.findByIdentity("tailscale:dana@example.com");
+		expect(dana?.grants).toEqual([{ role: "prompter", on: "host" }]);
+		expect(await owner.request("t5", "access.setTailscale", { serve: false })).toMatchObject({
+			ok: true,
+		});
+		await until(() => served.closed(), "the tailnet socket to close");
+		expect(owner.closed()).toBe(false);
+		expect(prompter.closed()).toBe(false);
+		const refused = await fetch(`http://127.0.0.1:${server.port}/ws`, {
+			headers: { "Tailscale-User-Login": "dana@example.com" },
+		});
+		expect(refused.status).toBe(401);
 	} finally {
 		owner.close();
 		prompter.close();

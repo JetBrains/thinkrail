@@ -2,13 +2,19 @@ import {
 	type AccessInviteCreated,
 	type AccessPerson,
 	type AccessState,
+	type AccessTailscaleSettings,
 	isAccessRole,
+	isTailnetNewPeople,
 	normalizeAccessName,
+	normalizeTailnetLogin,
 } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
 import { hostRoleOf } from "../access";
 import { AccessFlowError, approveJoin, denyJoin, type PeopleState } from "./flows";
 import { type StoredPerson, UnknownPersonError } from "./store";
+import { isTailnetKey, TAILNET_KEY_PREFIX, tailnetKey } from "./tailnet";
+
+const MAX_OWNER_LOGINS = 32;
 
 /** A request named a person, device, invite or join that is gone: another owner changed it meanwhile. */
 export class AccessTargetGoneError extends CodedError<"ACCESS_UNKNOWN"> {
@@ -22,7 +28,8 @@ export class AccessTargetGoneError extends CodedError<"ACCESS_UNKNOWN"> {
 export type Revoked =
 	| { readonly deviceId: string }
 	| { readonly personId: string }
-	| { readonly ownerToken: true };
+	| { readonly ownerToken: true }
+	| { readonly tailnet: true };
 
 function gone<T>(run: () => T): T {
 	try {
@@ -42,7 +49,14 @@ function name(value: unknown): string {
 	return normalized;
 }
 
+function tailnetLoginsOf(person: StoredPerson): string[] {
+	return (person.identities ?? [])
+		.filter(isTailnetKey)
+		.map((key) => key.slice(TAILNET_KEY_PREFIX.length));
+}
+
 function personOf(state: PeopleState, person: StoredPerson, ownerId: string): AccessPerson {
+	const tailnetLogins = tailnetLoginsOf(person);
 	return {
 		id: person.id,
 		name: person.name,
@@ -55,6 +69,7 @@ function personOf(state: PeopleState, person: StoredPerson, ownerId: string): Ac
 			createdAt: device.createdAt,
 			...(device.lastSeenAt === undefined ? {} : { lastSeenAt: device.lastSeenAt }),
 		})),
+		...(tailnetLogins.length > 0 ? { tailnetLogins } : {}),
 	};
 }
 
@@ -71,6 +86,7 @@ export function accessState(state: PeopleState): AccessState {
 		people: people.map((person) => personOf(state, person, owner.id)),
 		pending: state.joins.pending(),
 		invites: state.invites.list(),
+		tailscale: state.store.tailscale(),
 	};
 }
 
@@ -143,4 +159,47 @@ export function rotateOwnerToken(state: PeopleState): { token: string; revoked: 
 	state.ownerSessions.clear();
 	state.viewTokens.dropOwner();
 	return { token: state.ownerToken.rotate(), revoked: { ownerToken: true } };
+}
+
+function flag(value: unknown, current: boolean): boolean {
+	if (value === undefined) return current;
+	if (typeof value !== "boolean") throw new Error("Invalid Tailscale setting.");
+	return value;
+}
+
+function ownerLoginKeys(value: unknown): string[] {
+	if (!Array.isArray(value) || value.length > MAX_OWNER_LOGINS) {
+		throw new Error("Invalid tailnet logins.");
+	}
+	const logins = value.map(normalizeTailnetLogin);
+	if (!logins.every((login): login is string => login !== null)) {
+		throw new Error("Invalid tailnet login.");
+	}
+	return [...new Set(logins)].map(tailnetKey);
+}
+
+/** Changes Tailscale mode; turning it or serve trust off or on, or new owner logins, end tailnet connections. */
+export function setTailscale(state: PeopleState, params: unknown): Revoked | null {
+	if (typeof params !== "object" || params === null) throw new Error("Invalid Tailscale settings.");
+	const input = params as Record<string, unknown>;
+	if (input.newPeople !== undefined && !isTailnetNewPeople(input.newPeople)) {
+		throw new Error("Invalid default for new tailnet people.");
+	}
+	const current = state.store.tailscale();
+	const next: AccessTailscaleSettings = {
+		enabled: flag(input.enabled, current.enabled),
+		newPeople: isTailnetNewPeople(input.newPeople) ? input.newPeople : current.newPeople,
+		serve: flag(input.serve, current.serve),
+	};
+	const keys = input.ownerLogins === undefined ? null : ownerLoginKeys(input.ownerLogins);
+	let ownerChanged = false;
+	if (keys) {
+		const owner = state.store.ownerPerson();
+		const before = (owner.identities ?? []).filter(isTailnetKey);
+		ownerChanged = before.length !== keys.length || keys.some((key) => !before.includes(key));
+		state.store.setIdentities(owner.id, TAILNET_KEY_PREFIX, keys);
+	}
+	state.store.setTailscale(next);
+	const cut = ownerChanged || next.enabled !== current.enabled || next.serve !== current.serve;
+	return cut ? { tailnet: true } : null;
 }

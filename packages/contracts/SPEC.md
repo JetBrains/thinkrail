@@ -327,6 +327,17 @@ or a path that is not in that method's params fails to compile.
   `access.revokeDevice`, `access.removePerson` → `Ack`; `access.rotateOwnerToken` → `{ token }`. The push
   channel **`access.changed`** carries `AccessState` to admin principals only. **`ACCESS_UNKNOWN`** is the
   `WsErrorCode` of a request naming a person, device, invite or join that is gone.
+- **Tailscale mode** (from **`TAILSCALE_PROTOCOL_VERSION`**, 148; [[submodule-server-people]] § Tailscale
+  mode): `AccessState.tailscale` is `AccessTailscaleSettings { enabled, newPeople, serve }`, with
+  `newPeople` one of `TAILNET_NEW_PEOPLE` (`ask`, `viewer`, `prompter`, `full`; `isTailnetNewPeople`) and
+  an approved `ask` join getting `TAILNET_APPROVED_ROLE` (`viewer`); `AccessPerson.tailnetLogins?` lists a
+  person's logins, and a tailnet `PendingJoin` carries `tailnetLogin` instead of `code`.
+  `access.setTailscale` (`AccessTailscaleParams { enabled?, newPeople?, serve?, ownerLogins? }`) → `Ack`
+  and `access.tailscaleStatus` → `AccessTailscaleStatus { available, selfDnsName?, tailnet? }`, both host
+  `admin`. `AccessWhoami.tailnet?` (`AccessTailnetWait { loginName, status: "pending" | "denied" }`) tells
+  an anonymous tailnet page that its login waits for an owner. `normalizeTailnetLogin` (trimmed,
+  lowercased, no spaces or control characters, at most `TAILNET_LOGIN_MAX_LENGTH`) is the login as the
+  host keys it, shared with the UI.
 - **Proof bytes**, so the host (`node:crypto`) and the browser (`crypto.subtle`) build them identically:
   `sessionTranscript`, `claimTranscript`, `joinTranscript` (`utf8("thinkrail/<purpose>/v1")` followed by
   the raw 32-byte host key, challenge and token id), `tokenMacInput` (`devicePub || challenge`, the

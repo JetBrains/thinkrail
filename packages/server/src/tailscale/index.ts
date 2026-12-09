@@ -6,4 +6,5 @@ export {
 	type TailscaleStatus,
 	type TailscaleWhois,
 } from "./localApi";
+export { isTailnetAddress, tailnetWhoisAddress } from "./peer";
 export { identityFromServeHeaders, type ServeIdentity } from "./serveHeaders";

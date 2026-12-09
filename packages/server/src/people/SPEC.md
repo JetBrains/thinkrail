@@ -4,7 +4,7 @@ type: submodule-design
 status: active
 title: people — the host's identity, owner token, people and devices
 parent: module-server
-references: [remote-access, submodule-server-access, module-contracts]
+references: [remote-access, submodule-server-access, module-contracts, submodule-server-tailscale]
 ---
 
 ## Responsibility
@@ -22,8 +22,11 @@ owns the stored facts a principal is built from and the flows that hand one out.
   `THINKRAIL_OWNER_TOKEN` overrides it for one process (dev, e2e); a rotation writes a new file token and
   replaces the override. Compared in constant time over SHA-256 digests.
 - **People** (`people.json`, version 1): `{ ownerPersonId?, people: [{ id, name, createdAt, grants,
-  devices: [{ id, name, publicKey, createdAt, lastSeenAt? }] }] }`. Grants are host-wide in this version: a
-  person holds one `{ role, on: "host" }`, which `setRole` replaces. The owner person is created as "Owner"
+  devices: [{ id, name, publicKey, createdAt, lastSeenAt? }], identities? }], tailscale? }`. Grants are
+  host-wide in this version: a person holds one `{ role, on: "host" }`, which `setRole` replaces.
+  `identities` are keys that sign a person in without a device key — today only `tailscale:<login>` — and
+  each is held by one person at most; `tailscale` is the Tailscale mode setting (below), defaults when
+  absent or malformed. Both fields are optional, so the file stays version 1. The owner person is created as "Owner"
   with an owner grant on first need (`ownerPerson()`); it cannot be removed or given another role. A device
   key is registered at most once on the host. `touch` writes `lastSeenAt` at most once a minute per device.
   Reads are cached on the file's mtime, size and inode; a file that does not parse is set aside
@@ -87,16 +90,44 @@ outcome, never reported to Error Tracking.
   principal with them. `summaryOf` names the
   owner-token holder by the owner person when one exists, without creating it.
 
+## Tailscale mode
+
+`tailnet.ts`, when the host runs next to `tailscaled` ([[submodule-server-tailscale]] answers who a peer
+is; `host` asks it). The setting is `{ enabled, newPeople, serve }` (contracts'
+`AccessTailscaleSettings`, default off / `ask` / off); the owner's own tailnet logins are the owner
+person's `tailscale:` identities.
+
+- **Keys.** A login is keyed `tailscale:<login>`, the login trimmed and lowercased
+  (`normalizeTailnetLogin`); two logins differing only in case are one person.
+- **`attributeTailnet(state, { loginName, displayName, nodeName? })`** runs only for a request no owner
+  token, owner session or device session signed in, and only while the mode is on. A login some person holds is that
+  person: the principal carries their grants, `personId`, and the key as `deviceId`, so a Tailscale login
+  is one of the person's devices ([[remote-access]] Decision 2). An unknown login becomes a person at once
+  with the `newPeople` role (`viewer`, `prompter` or `full`; never `owner`, which only the role menu
+  gives), named by its display name; or, with `ask`, a **tailnet join** — the same pending join an owner
+  approves or denies in People & devices, without a code (`tailnetLogin` instead), approved as
+  `TAILNET_APPROVED_ROLE` (`viewer`). One join per login waits at a time; a denied login stays refused for
+  the decided join's 10-minute retention, then may ask again. The answer says whether a person or join was
+  added (`changed`, so People & devices is told) and, for an anonymous login, `waiting: { loginName,
+  status: "pending" | "denied" }`, which whoami passes on.
+- A removed tailnet person is provisioned or asked about again on their next visit: Tailscale's ACLs
+  decide who reaches the host, the setting decides what a new login becomes.
+- View tokens work for a tailnet principal through its key; `viewPrincipal` answers it only while the mode
+  is on and a person holds the key.
+
 ## Management
 
 `manage.ts` backs the `access.*` wire methods ([[module-contracts]] § Access): `accessState` (people with
 the owner person first — created on first need — their devices, the pending joins and the live invites),
 `createInvite`, `cancelInvite`, `approvePendingJoin` / `denyPendingJoin`, `renamePerson`, `renameDevice`,
-`setRole`, `revokeDevice`, `removePerson` and `rotateOwnerToken` (which drops every owner session).
-Revoking a device drops its sessions;
+`setRole`, `revokeDevice`, `removePerson`, `rotateOwnerToken` (which drops every owner session) and
+`setTailscale` (any of `enabled`, `newPeople`, `serve`, and `ownerLogins`, which replaces the owner person's
+tailnet logins and takes each from whoever held it; at most 32). `accessState` carries the setting, each
+person's `tailnetLogins` and the tailnet joins. Revoking a device drops its sessions;
 removing a person drops theirs and forgets their invites and waiting joins. A change that ends something
 returns a `Revoked` (`{ deviceId }`, `{ personId }` — a role change too, since a connection carries the
-grants it was admitted with — or `{ ownerToken }`), by which `host` closes the live connections it carried.
+grants it was admitted with —, `{ ownerToken }`, or `{ tailnet }` when Tailscale mode, serve trust or the
+owner's logins change), by which `host` closes the live connections it carried.
 A request naming a person, device, invite or join that is gone throws `AccessTargetGoneError`
 (`CodedError("ACCESS_UNKNOWN")`): another owner changed it meanwhile.
 

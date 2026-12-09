@@ -35,7 +35,7 @@ export interface Principal {
 	readonly grants: readonly Grant[];
 	/** The person a device session acts for. */
 	readonly personId?: string;
-	/** The device a session was signed in with; revoking it ends the connection. */
+	/** The device a session was signed in with, or a tailnet key (`tailscale:<login>`); revoking it ends the connection. */
 	readonly deviceId?: string;
 	/**
 	 * The authentication generation it was resolved at: its person's, or the owner token's. A revocation,

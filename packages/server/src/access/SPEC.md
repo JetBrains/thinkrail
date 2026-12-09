@@ -18,7 +18,8 @@ authorization decision in the host: every wire request (by its method's `METHOD_
 
 Three kinds of principal reach the check. **`LOCAL_OWNER`** (`kind: "owner"`, one `owner` grant on the
 host) is the holder of the owner token. A **person** (`kind: "person"`) is a signed-in device: it carries
-the person's grants plus its `personId` and `deviceId`, by which revocation finds its connections.
+the person's grants plus its `personId` and `deviceId` (a stored device's id, or the `tailscale:<login>` key
+a tailnet request was attributed by), by which revocation finds its connections.
 A resolved owner or person principal also carries the `generation` it was resolved at, which
 [[submodule-server-people]] moves on when it revokes, removes, re-roles or rotates. **`ANONYMOUS`**
 proved nothing and holds no grant. Which one a request is, `host` decides from its

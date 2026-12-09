@@ -3,6 +3,8 @@ import type {
 	AccessInviteParams,
 	AccessRole,
 	AccessState,
+	AccessTailscaleParams,
+	AccessTailscaleStatus,
 	AccessViewToken,
 	AccessViewTokenParams,
 	ServerWelcomeAccess,
@@ -182,7 +184,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 147;
+export const PROTOCOL_VERSION = 148;
+export const TAILSCALE_PROTOCOL_VERSION = 148;
 export const ACCESS_PROTOCOL_VERSION = 147;
 export const CONTEXT_BREAKDOWN_PROTOCOL_VERSION = 146;
 export const WORKTREE_DIRECTORY_PROTOCOL_VERSION = 145;
@@ -705,6 +708,8 @@ export const WS_METHODS = {
 	accessRemovePerson: "access.removePerson",
 	accessRotateOwnerToken: "access.rotateOwnerToken",
 	accessViewToken: "access.viewToken",
+	accessTailscaleStatus: "access.tailscaleStatus",
+	accessSetTailscale: "access.setTailscale",
 } as const;
 
 export const WS_CHANNELS = {
@@ -1778,6 +1783,8 @@ export interface WsMethodMap {
 	/** The new token, so the client that rotated it can sign itself in again with `?owner=`. */
 	"access.rotateOwnerToken": { params: Record<string, never>; result: { token: string } };
 	"access.viewToken": { params: AccessViewTokenParams; result: AccessViewToken };
+	"access.tailscaleStatus": { params: Record<string, never>; result: AccessTailscaleStatus };
+	"access.setTailscale": { params: AccessTailscaleParams; result: Ack };
 }
 
 /** Payload of the `mcp.status` channel: one per-session snapshot per publish. */

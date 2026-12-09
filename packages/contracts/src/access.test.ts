@@ -7,6 +7,7 @@ import {
 	joinCode,
 	joinCodeInput,
 	normalizeAccessName,
+	normalizeTailnetLogin,
 	sessionTranscript,
 	tokenMacInput,
 } from "./access";
@@ -53,4 +54,12 @@ test("names are one trimmed line of at most 64 characters", () => {
 	expect(normalizeAccessName("x".repeat(65))).toBeNull();
 	expect(normalizeAccessName("a\u0007b")).toBeNull();
 	expect(normalizeAccessName(3)).toBeNull();
+});
+
+test("a tailnet login is keyed trimmed and lowercased, and refused with spaces or control characters", () => {
+	expect(normalizeTailnetLogin("  Olya@Example.COM ")).toBe("olya@example.com");
+	expect(normalizeTailnetLogin("olya@github")).toBe("olya@github");
+	for (const value of ["", "   ", "two words", "tab\there", "x".repeat(257), 7, null]) {
+		expect(normalizeTailnetLogin(value)).toBeNull();
+	}
 });
