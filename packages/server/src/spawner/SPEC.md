@@ -78,8 +78,9 @@ requests, knows people beyond their id, or reads a person's data.
 
 ## Choosing a backend
 
-The gateway's "Spawner: OS users / containers" setting stores one of `SPAWNER_KINDS` (`os-user`,
-`container`; `isSpawnerKind` guards a stored value) and the gateway builds the backend through
+The gateway's "Spawner: OS users / containers" setting (`<gatewayDir>/spawner.json`,
+[[submodule-server-gateway]] § State) stores one of `SPAWNER_KINDS` (`os-user`, `container`;
+`isSpawnerKind` guards a stored value) and the gateway builds the backend through
 `createSpawner(kind, options)` with that backend's options; options that do not fit the kind are
 `SPAWNER_INVALID_SPEC`. The gateway builds the same `PersonHostSpec` shape for both, except where each
 backend's paths live: the OS-user socket under `runtimeDirFor(user)` and a data directory in the person's
@@ -97,13 +98,16 @@ pidsLimit?, network?, hostUid?, userNamespace? })` runs each person's host in a 
   and only `[A-Za-z0-9._/-]` (it lands inside a `--volume src:dst`, so `:` and `,` are refused); positive
   limits; a plain network name other than `host`; a non-root `hostUid`. A spec is refused before any
   command when its `osUser` is not the derived one, its socket is not directly in `<socketRoot>/<user>/`
-  with a plain name, its `dataDir` is not `CONTAINER_HOME` or under it, or its `env` breaks the OS-user
-  rules. Every command is an argv; `--env NAME=value` and `--volume` values are single entries.
+  with a plain name, its `dataDir` is not `CONTAINER_HOME` or under it, its `gatewaySecretFile` is not an
+  absolute normalized path, or its `env` breaks the OS-user rules. Every command is an argv; `--env NAME=value` and `--volume` values are single entries.
 - **Support.** Linux and a reachable engine (`<engine> version` exits 0), checked once; else
   `SPAWNER_UNSUPPORTED`. A unix socket created inside Docker Desktop's VM is not reachable from the
   macOS host, so macOS is not supported.
 - **`ensure`, in order:** `install -d -m 0700 <socketRoot>` (root-only: no other host account reaches any
-  person's socket), `install -d -m 0700 -o <hostUid> -g <hostUid> <socketRoot>/<user>`; `volume inspect`,
+  person's socket), `install -d -m 0700 -o <hostUid> -g <hostUid> <socketRoot>/<user>`, the person's
+  gateway link copied in as `install -m 0600 -o <hostUid> -g <hostUid> <gatewaySecretFile>
+  <socketRoot>/<user>/gateway-secret` (the host reads it at the mount, as an OS-user host reads its copy
+  beside its socket); `volume inspect`,
   else `volume create`; `container inspect --format {{.State.Status}}` (`running`/`restarting` is running,
   the engines' other states stopped, an unknown one `SPAWNER_COMMAND_FAILED`, a "no such" answer
   missing). A running container is left alone; a stopped one is `rm --force`d and run again, so a restart
@@ -115,7 +119,8 @@ pidsLimit?, network?, hostUid?, userNamespace? })` runs each person's host in a 
     --cap-drop ALL --security-opt no-new-privileges --cpus=<n> --memory=<m>m --memory-swap=<m>m
     --pids-limit=<n> --restart on-failure [--network <name>] [--userns=auto]
     --volume thinkrail-home-<user>:/home/thinkrail[:idmap] --volume <socketRoot>/<user>:/run/thinkrail[:idmap]
-    [--env K=V, sorted]… --env THINKRAIL_DATA_DIR=<dataDir> <image> serve --socket /run/thinkrail/<name>
+    [--env K=V, sorted]… --env THINKRAIL_DATA_DIR=<dataDir> <image> serve --port 0
+    --socket /run/thinkrail/<name> --gateway-secret-file /run/thinkrail/gateway-secret
   ```
 
   It waits up to 15 s for an lstat'ed socket owned by `hostUid` with no group/other bits; on expiry the

@@ -23,7 +23,8 @@ unix socket only ([[submodule-server-host]] § Gateway).
 - **Public surface (barrel):** `createGateway`, `GatewayOptions`, `RunningGateway`, `bootGateway`,
   `BootGatewayOptions`, `gatewayClaimUrl`.
 - `createGateway` is the role itself (tests pass a fake spawner); `bootGateway` is the launcher's: logging,
-  the OS-user spawner over `runCommand`, a stop on SIGINT / SIGTERM; `gatewayClaimUrl` is
+  the Spawner setting's backend over `runCommand` (§ State, `spawnerSetting.ts`), a stop on SIGINT /
+  SIGTERM; `gatewayClaimUrl` is
   `<origin>/gateway/claim#k=<token>&fp=<linkFingerprint>` (`RunningGateway.linkFingerprint`, so the claim
   page checks the key that answers, as on a host).
 - **Allowed deps:** `host` (its HTTP layer only: `listen` with https and renewal swaps, `certifiedServer`
@@ -41,6 +42,14 @@ unix socket only ([[submodule-server-host]] § Gateway).
 Everything lives under the gateway's directory (`<dataDir>/gateway`, `/root/.thinkrail/gateway` for a root
 gateway), written 0600 through a temporary file and a rename:
 
+- `spawner.json` — the **Spawner: OS users / containers** setting, `{ kind: "os-user" }` (also when the
+  file is absent) or `{ kind: "container", engine: "docker" | "podman", image, network? }`, read at boot
+  (`readSpawnerSetting`, `isSpawnerKind` guarding the kind; anything unreadable is `SPAWNER_INVALID_SPEC`
+  and the gateway does not start). `gatewaySpawner` builds the backend through `createSpawner(kind, …)`
+  ([[submodule-server-spawner]] § Choosing a backend) with the layout its specs need: the OS-user socket in
+  the person's runtime directory and the data dir in their home (`OS_USER_LAYOUT`), or the container
+  socket under `/run/thinkrail-containers/<user>/` and the data dir under the container's home. The admin
+  writes it by hand for now: no admin page or CLI flag sets it yet.
 - `access/` — the gateway's own people store, identity and owner token ([[submodule-server-people]]); its
   people are not any host's people. In-memory sessions, invites and joins end with the process, as on a
   host; a browser signs in again with its device key.
@@ -126,8 +135,9 @@ port reads only its own cookie, sessions are bound to their port, and `Origin` i
 - The first claim makes the claimer the gateway's admin (the owner person, role `owner`); `thinkrail
   gateway` prints the claim link while there is none. The admin invites people (`full`, or `owner` for
   another admin) with approval required, and approves the code each joiner tells them.
-- A person's spec: `osUserForPerson(id)`, the socket `/run/thinkrail/<user>/host.sock`, the data dir
-  `/home/<user>/.thinkrail` (`personDataDir` replaces it), the link file, and the env above. After every
+- A person's spec: `osUserForPerson(id)`, the socket and data dir of the Spawner setting's layout (by
+  default `/run/thinkrail/<user>/host.sock` and `/home/<user>/.thinkrail`; `personSocket` and
+  `personDataDir` replace them), the link file, and the env above. After every
   start the gateway pushes the person's models (below).
 - The admin API (the gateway origin only, `hasHostAccess(admin)`, `POST` with the access request header,
   answers the whole `GatewayState`): `invite`, `cancel-invite`, `approve`, `deny`, `remove-person` (people's removal, then the
@@ -195,3 +205,8 @@ gateway session would reach the sharer's port only while the sharer's host holds
   ([[submodule-web-access]]).
 
 Until then the gateway's tests pin the refusal (person A's session cannot use person B's port).
+
+**Containers cannot reach the model proxy yet.** It listens on the gateway machine's `127.0.0.1`, which a
+person's host in a container (the engine's NAT network) does not share, so shared providers reach only
+OS-user hosts; a container host keeps its person's own subscriptions and keys. Binding the proxy where a
+container network reaches it, and pushing that origin to container hosts, is the open step.

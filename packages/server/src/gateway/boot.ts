@@ -1,27 +1,31 @@
+import { join } from "node:path";
 import {
 	ACCESS_LINK_FINGERPRINT_KEY,
 	ACCESS_LINK_TOKEN_KEY,
 	GATEWAY_CLAIM_PATH,
 } from "@thinkrail/contracts";
 import { initLogging } from "../log";
-import { osUserSpawner } from "./command";
+import { dataDir } from "../persistence";
 import { createGateway, type GatewayOptions, type RunningGateway } from "./gateway";
+import { gatewaySpawner, readSpawnerSetting } from "./spawnerSetting";
 
-export interface BootGatewayOptions extends Omit<GatewayOptions, "spawner"> {
+export interface BootGatewayOptions
+	extends Omit<GatewayOptions, "spawner" | "personSocket" | "personDataDir"> {
 	/** The thinkrail executable every person's host runs. */
 	readonly thinkrailBinary: string;
 	readonly verbose?: boolean;
 	readonly appVersion?: string;
 }
 
-/** `thinkrail gateway`: logging, the OS-user spawner, the gateway, and a clean stop on SIGINT / SIGTERM. */
+/** `thinkrail gateway`: logging, the Spawner setting's backend, the gateway, and a clean stop on SIGINT / SIGTERM. */
 export async function bootGateway(options: BootGatewayOptions): Promise<RunningGateway> {
 	await initLogging({
 		...(options.verbose ? { level: "debug" as const } : {}),
 		...(options.appVersion ? { appVersion: options.appVersion } : {}),
 	});
 	const { thinkrailBinary, verbose: _verbose, appVersion: _appVersion, ...rest } = options;
-	const gateway = await createGateway({ ...rest, spawner: osUserSpawner(thinkrailBinary) });
+	const setting = readSpawnerSetting(options.dir ?? join(dataDir(), "gateway"));
+	const gateway = await createGateway({ ...rest, ...gatewaySpawner(setting, thinkrailBinary) });
 	const onSignal = (): void => {
 		gateway.stop();
 		process.exit(0);

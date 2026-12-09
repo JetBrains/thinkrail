@@ -50,6 +50,8 @@ export const CONTAINER_HOME = "/home/thinkrail";
 /** Where the person's socket directory is mounted inside the container. */
 export const CONTAINER_SOCKET_DIR = "/run/thinkrail";
 export const CONTAINER_LABEL = "ai.thinkrail.host";
+/** The person's gateway link, installed beside their socket, so the host reads it at the mount. */
+const GATEWAY_SECRET_NAME = "gateway-secret";
 
 const ENGINES: ReadonlySet<string> = new Set(["docker", "podman"]);
 const IMAGE =
@@ -130,6 +132,9 @@ function validateSpec(spec: PersonHostSpec, socketRoot: string): void {
 		(spec.dataDir !== CONTAINER_HOME && !spec.dataDir.startsWith(`${CONTAINER_HOME}/`))
 	) {
 		refuse("SPAWNER_INVALID_SPEC", "the data directory must be inside the container's home");
+	}
+	if (!isCanonicalAbsolute(spec.gatewaySecretFile)) {
+		refuse("SPAWNER_INVALID_SPEC", "the gateway secret file must be an absolute, normalized path");
 	}
 	validateEnv(spec.env);
 }
@@ -226,8 +231,12 @@ export function createContainerSpawner(options: ContainerSpawnerOptions): HostSp
 			...envEntries(spec).flatMap((entry) => ["--env", entry]),
 			image,
 			"serve",
+			"--port",
+			"0",
 			"--socket",
 			`${CONTAINER_SOCKET_DIR}/${basename(spec.socketPath)}`,
+			"--gateway-secret-file",
+			`${CONTAINER_SOCKET_DIR}/${GATEWAY_SECRET_NAME}`,
 		];
 	}
 
@@ -248,6 +257,17 @@ export function createContainerSpawner(options: ContainerSpawnerOptions): HostSp
 		const uid = String(hostUid);
 		await must(["install", "-d", "-m", "0700", socketRoot]);
 		await must(["install", "-d", "-m", "0700", "-o", uid, "-g", uid, dirname(spec.socketPath)]);
+		await must([
+			"install",
+			"-m",
+			"0600",
+			"-o",
+			uid,
+			"-g",
+			uid,
+			spec.gatewaySecretFile,
+			`${dirname(spec.socketPath)}/${GATEWAY_SECRET_NAME}`,
+		]);
 		if (!(await volumeExists(user))) {
 			await must([
 				engine,
