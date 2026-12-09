@@ -23,8 +23,8 @@ e2e).
   persistence.
 - **Public surface:** `createServer(options) → Promise<RunningServer>`
   (`{ port, ownerToken, fingerprint, claimToken, relay, relayLink, onRelayLink, startAttributionClaim,
-  stop, shutdown }`; options include `tls`, `behindProxy`, `socket`, `publicUrls`, `relay` and
-  `relayLink`, [[submodule-server-host]] § Listeners, § Relay) — saved-choice attribution waits for the launcher's
+  stop, shutdown }`; options include `tls`, `behindProxy`, `socket`, `publicUrls`, `relay`, `relayLink` and
+  `gateway`, [[submodule-server-host]] § Listeners, § Relay and § Gateway) — saved-choice attribution waits for the launcher's
   explicit UI-readiness call; `stop()` is synchronous resource disposal for low-level tests (Linux worktree
   watchers finish closing over the next turns, see `watch`) while `shutdown()` is the idempotent,
   bounded production lifecycle (settle sessions + drain turn receipts/analytics and dispose sockets/PTYS/watchers)
@@ -36,7 +36,10 @@ e2e).
   login-shell environment only when the launcher opts in with `resolveShellEnv: true`, applies the stored
   host environment ([[submodule-server-environment]]), pre-warms the
   same initialization before choosing a port, awaits `createServer`, and installs SIGINT/SIGTERM graceful-shutdown handlers), both re-exported from
-  `host/` with `ownerUrl` / `claimUrl`; `detectPublicIp` + `CertificateIdentifier` (from `tls/`, for
+  `host/` with `ownerUrl` / `claimUrl` (the package re-exports exactly these launcher names, not `host`'s
+  HTTP layer); `bootGateway` + `BootGatewayOptions` + `RunningGateway` + `gatewayClaimUrl` (from
+  `gateway/`, for `thinkrail gateway`) and `createGateway` + `GatewayOptions` (an embedder's, and the
+  e2e admin-page fixture's, gateway over its own spawner); `detectPublicIp` + `CertificateIdentifier` (from `tls/`, for
   `serve --public` to choose its identifiers), `storedOwnerToken` (from `people/`, for
   `thinkrail claim-link`), `bootRelay` (from `host/`, the relay role alone for `thinkrail relay`) and
   `mintPairingToken` + the relay's types (from `relay/`, for `thinkrail relay-token`); plus `registerBundledRuntime` (+ its types, re-exported from `agent/`) — the compiled-binary
@@ -80,7 +83,8 @@ internals**. The edges between them are owned here (see the dependency graph), n
 | `access` | principals, grants and the one authorization check every wire request, byte route and side socket passes | [access/SPEC.md](src/access/SPEC.md) |
 | `people` | the host's Ed25519 identity and its bound X25519 channel key, the owner token, people with their devices and host grants (`<dataDir>/access/`) | [people/SPEC.md](src/people/SPEC.md) |
 | `tailscale` | tailnet identity next to `tailscaled`: the LocalAPI client (status, WhoIs), `tailscale serve` header trust from loopback, tailnet peer addresses, cached detection | [tailscale/SPEC.md](src/tailscale/SPEC.md) |
-| `spawner` | one host per person under their own OS user: the `HostSpawner` contract and the Linux OS-user backend, for the gateway (not wired yet) | [spawner/SPEC.md](src/spawner/SPEC.md) |
+| `spawner` | one host per person under their own OS user: the `HostSpawner` contract and the Linux OS-user backend, for the gateway | [spawner/SPEC.md](src/spawner/SPEC.md) |
+| `gateway` | the team server (`thinkrail gateway`): its own people, one host per person through the spawner, routing to each person's host over its socket with a signed principal, the admin API, and the model proxy for admin-shared keys (`<dataDir>/gateway/`) | [gateway/SPEC.md](src/gateway/SPEC.md) |
 | `relay` | the relay role (a home host reachable through its owner's server: host links, installed clients' channels as opaque streams, browser https per host port, limits) and a host's link to its relay (`<dataDir>/relay/`) | [relay/SPEC.md](src/relay/SPEC.md) |
 | `push` | standard Web Push to a device's installed PWA: the host's VAPID key, RFC 8291 encryption, the send, the push-service allow-list, the device → subscription store (`<dataDir>/push/`) and the session-state triggers | [push/SPEC.md](src/push/SPEC.md) |
 | `tls` | built-in ACME (Let's Encrypt) certificates for a host browsers reach: the RFC 8555 client, CSR, renewal manager (`<dataDir>/tls/`) and public-address detection | [tls/SPEC.md](src/tls/SPEC.md) |
@@ -132,7 +136,8 @@ the host from env via `bootHost` for dev/e2e; `src/devRelay.ts` boots a relay wi
 
 ## Internal dependency graph
 
-`host` is the **only composition root** — it wires each feature's handlers into the WS registry.
+`host` is the **only composition root** of a host — it wires each feature's handlers into the WS registry.
+`gateway` is the composition root of the gateway role, which boots no host.
 
 - `host` → `access`, `people` (principal resolution, `/access/*`, the `access.*` wire, the channel key and a
   channel's device, the people a push reaches), `push` (the `push.*` wire and the notifier, [[submodule-server-host]] § Web Push; the push text is `@thinkrail/locales`' `EN`, external-style), `tailscale` (Tailscale mode's WhoIs, serve headers and detection), `tls` (the certificate manager `bootHost` builds and the listeners serve), `relay` (the relay role `createServer({ relay })` and `bootRelay` start on the host's listeners, and the host's link to its relay), `projects`, `workspaces`, `git`, `github`, `branch-review`, `pr`, `fs`, `spec`, `todos`, `reviews`, `changes`, `turns`, `watch`, `terminal`, `dialog`, `editors`, `agent`, `auth`, `assist`, `settings`, `environment`, `locales`, `themes`, `fonts`, `speech`, `history`, `search`, `templates`, `authoring`, `analytics`, `feedback`, `artifacts`, `extension-catalog`, `trash` (a chat's folder), `log`, `persistence` (`dataDir`, for the crash report), `images` (the `/images` route, its source seam, and forgetting a deleted chat)
@@ -192,6 +197,11 @@ the host from env via `bootHost` for dev/e2e; `src/devRelay.ts` boots a relay wi
   the `@thinkrail/channel` package (and its link subpath's `reconnectDelay`). It never imports `host` or
   `tls`: `host` hands it a `listen` that serves its ports with the certificate
 - `push` → `persistence` (`dataDir`), `contracts` (session state types); it never logs: `host` decides who a push reaches and what it says, and logs what failed
+- `gateway` → `host` (its HTTP layer only: `listen`, the request guard, `forwardedRequest`,
+  `createAccessRoutes`, `cookieValue`), `people` (its own people state and flows, the link and
+  signed-principal codec), `spawner`, `tls`, `access` (`hasHostAccess`), `log`, `persistence` (`dataDir`);
+  nothing imports it but the package barrel. `host` reaches the gateway's other half through `people`
+  (verifying the signed principal) and `agent` (`setGatewayModels`), never `gateway` itself
 - `persistence`, `dialog`, `history`, `templates`, `authoring`, `subprocess`, `trash`, `images`, `access`, `spawner` → (leaves; `access` takes its `ResourceLocator` from `host`; `spawner` takes every side effect injected)
 
 Rules: features never import `host`, and never each other except the edges above. The graph is acyclic.

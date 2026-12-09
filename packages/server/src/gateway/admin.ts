@@ -1,0 +1,220 @@
+import {
+	ACCESS_REQUEST_HEADER,
+	GATEWAY_API_ROUTE,
+	type GatewayApiParams,
+	type GatewayApiResult,
+	type GatewayApiRoute,
+	type GatewayErrorCode,
+	type GatewayState,
+	isGatewayProviderKind,
+} from "@thinkrail/contracts";
+import { errorCodeOf } from "@thinkrail/shared/codedError";
+import { hasHostAccess, type Principal } from "../access";
+import {
+	accessState,
+	approvePendingJoin,
+	cancelInvite,
+	createInvite,
+	denyPendingJoin,
+	type PeopleState,
+	removePerson,
+} from "../people";
+import type { PersonHosts } from "./hosts";
+import { GatewayInputError, type GatewayStore } from "./store";
+
+const MAX_BODY_BYTES = 64 * 1024;
+const STATUS: { readonly [C in GatewayErrorCode]: number } = {
+	"invalid-request": 400,
+	"missing-header": 403,
+	forbidden: 403,
+	"not-found": 404,
+	"host-failed": 502,
+};
+
+export interface AdminApiOptions {
+	readonly people: () => PeopleState;
+	readonly store: GatewayStore;
+	readonly hosts: PersonHosts;
+	readonly publicUrls: readonly string[];
+	/** A person was removed: their proxied connections end now. */
+	readonly onRemoved: (personId: string) => void;
+}
+
+class RequestError extends Error {
+	readonly code: GatewayErrorCode;
+	constructor(code: GatewayErrorCode) {
+		super(code);
+		this.code = code;
+	}
+}
+
+const reply = (body: unknown, status = 200): Response =>
+	Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+
+const refuse = (code: GatewayErrorCode): Response => reply({ error: code }, STATUS[code]);
+
+function id(value: unknown): string {
+	if (typeof value !== "string" || value === "" || value.length > 256) {
+		throw new RequestError("invalid-request");
+	}
+	return value;
+}
+
+type Body = Record<string, unknown>;
+
+/** Each admin route's body, checked before it acts. */
+const PARSERS: { readonly [R in GatewayApiRoute]: (body: Body) => GatewayApiParams[R] } = {
+	invite: (body) => ({
+		admin: body.admin === true,
+		...(typeof body.name === "string" && body.name.trim() ? { name: body.name.trim() } : {}),
+	}),
+	"cancel-invite": (body) => ({ inviteId: id(body.inviteId) }),
+	approve: (body) => ({ joinId: id(body.joinId) }),
+	deny: (body) => ({ joinId: id(body.joinId) }),
+	"remove-person": (body) => ({ personId: id(body.personId) }),
+	host: (body) => {
+		const action = body.action;
+		if (action !== "start" && action !== "stop" && action !== "restart") {
+			throw new RequestError("invalid-request");
+		}
+		return { personId: id(body.personId), action };
+	},
+	provider: (body) => {
+		if (!isGatewayProviderKind(body.kind)) throw new RequestError("invalid-request");
+		return {
+			...(typeof body.id === "string" ? { id: body.id } : {}),
+			name: String(body.name ?? ""),
+			kind: body.kind,
+			baseUrl: String(body.baseUrl ?? ""),
+			...(typeof body.apiKey === "string" ? { apiKey: body.apiKey } : {}),
+			models: Array.isArray(body.models) ? body.models.map(String) : [],
+		};
+	},
+	"remove-provider": (body) => ({ providerId: id(body.providerId) }),
+	"model-access": (body) => {
+		if (typeof body.enabled !== "boolean") throw new RequestError("invalid-request");
+		return { personId: id(body.personId), enabled: body.enabled };
+	},
+};
+
+const isRoute = (route: string): route is GatewayApiRoute => Object.hasOwn(PARSERS, route);
+
+async function readBody(req: Request): Promise<Body> {
+	const raw = await req.text();
+	if (raw.length > MAX_BODY_BYTES) throw new RequestError("invalid-request");
+	let body: unknown;
+	try {
+		body = JSON.parse(raw);
+	} catch {
+		throw new RequestError("invalid-request");
+	}
+	if (typeof body !== "object" || body === null || Array.isArray(body)) {
+		throw new RequestError("invalid-request");
+	}
+	return body as Body;
+}
+
+function codeOf(error: unknown): GatewayErrorCode | null {
+	if (error instanceof RequestError) return error.code;
+	if (error instanceof GatewayInputError) return "invalid-request";
+	const code = errorCodeOf(error);
+	if (code === "ACCESS_UNKNOWN") return "not-found";
+	if (code?.startsWith("SPAWNER_") || code === "GATEWAY_HOST_UNREACHABLE") return "host-failed";
+	if (error instanceof Error && error.name === "OwnerPersonError") return "invalid-request";
+	return null;
+}
+
+/** `/gateway/api/*`: the admin surface's state and actions, for a principal holding the gateway's admin. */
+export function createAdminApi(options: AdminApiOptions) {
+	const { people, store, hosts, publicUrls, onRemoved } = options;
+
+	const state = async (): Promise<GatewayState> => {
+		const access = accessState(people(), publicUrls);
+		return {
+			access,
+			hosts: await Promise.all(access.people.map((person) => hosts.statusOf(person.id))),
+			revoked: store.revokedPeople(),
+			providers: store.providers(),
+			usage: store.usage(),
+		};
+	};
+
+	const known = (personId: string): string => {
+		if (!people().store.person(personId)) throw new RequestError("not-found");
+		return personId;
+	};
+
+	const handlers: {
+		readonly [R in GatewayApiRoute]: (params: GatewayApiParams[R]) => Promise<GatewayApiResult<R>>;
+	} = {
+		invite: async ({ admin, name }) => {
+			const invite = createInvite(people(), {
+				role: admin ? "owner" : "full",
+				requireApproval: true,
+				...(name ? { name } : {}),
+			});
+			return { state: await state(), invite };
+		},
+		"cancel-invite": async ({ inviteId }) => {
+			cancelInvite(people(), inviteId);
+			return state();
+		},
+		approve: async ({ joinId }) => {
+			approvePendingJoin(people(), joinId);
+			return state();
+		},
+		deny: async ({ joinId }) => {
+			denyPendingJoin(people(), joinId);
+			return state();
+		},
+		"remove-person": async ({ personId }) => {
+			removePerson(people(), personId);
+			onRemoved(personId);
+			store.forgetPerson(personId);
+			await hosts.retire(personId);
+			return state();
+		},
+		host: async ({ personId, action }) => {
+			await hosts.act(known(personId), action);
+			return state();
+		},
+		provider: async (draft) => {
+			store.saveProvider(draft);
+			await hosts.pushAll();
+			return state();
+		},
+		"remove-provider": async ({ providerId }) => {
+			store.removeProvider(providerId);
+			await hosts.pushAll();
+			return state();
+		},
+		"model-access": async ({ personId, enabled }) => {
+			store.setModelAccess(known(personId), enabled);
+			await hosts.pushModels(personId);
+			return state();
+		},
+	};
+
+	const run = <R extends GatewayApiRoute>(route: R, body: Body) =>
+		handlers[route](PARSERS[route](body));
+
+	return async (req: Request, url: URL, principal: Principal): Promise<Response> => {
+		if (!hasHostAccess(principal, "admin")) return refuse("forbidden");
+		const route = url.pathname.slice(GATEWAY_API_ROUTE.length);
+		try {
+			if (req.method === "GET" || req.method === "HEAD") {
+				return route === "state" ? reply(await state()) : refuse("not-found");
+			}
+			if (req.method !== "POST") return refuse("invalid-request");
+			if (req.headers.get(ACCESS_REQUEST_HEADER.name) !== ACCESS_REQUEST_HEADER.value) {
+				return refuse("missing-header");
+			}
+			if (!isRoute(route)) return refuse("not-found");
+			return reply(await run(route, await readBody(req)));
+		} catch (error) {
+			const code = codeOf(error);
+			if (code === null) throw error;
+			return refuse(code);
+		}
+	};
+}
