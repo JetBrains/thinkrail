@@ -1,0 +1,366 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createChannelKeys } from "@thinkrail/channel";
+import type { EntryPoint, HostLink, HostLinkOptions, HostLinkState } from "@thinkrail/channel/link";
+import {
+	base64UrlToBytes,
+	bytesToBase64Url,
+	type ChannelRelease,
+	type ShellState,
+} from "@thinkrail/contracts";
+import { HostManager, type HostManagerOptions, LOCAL_HOST_ID, olderRelease } from "./manager";
+import type { SshProcess, SshRunner } from "./ssh";
+
+const RELEASE: ChannelRelease = { version: "0.5.0", protocolVersion: 150 };
+const LOCAL = {
+	hostId: "localhostlocalho",
+	name: "This Mac",
+	surfaceUrl: "http://127.0.0.1:40000/?owner=t#/v1",
+	surfaceOrigin: "http://127.0.0.1:40000",
+};
+
+const cleanup: (() => void)[] = [];
+afterEach(() => {
+	for (const close of cleanup.splice(0).reverse()) close();
+});
+
+/** A host's access API as `fetch`: whoami, challenge, claim/join and the owner link, with a real identity. */
+async function fakeHost(hostName: string) {
+	const pair = generateKeyPairSync("ed25519");
+	const hostPublicKey = String(pair.publicKey.export({ format: "jwk" }).x);
+	const raw = base64UrlToBytes(hostPublicKey) ?? new Uint8Array();
+	const digest = createHash("sha256").update(raw).digest();
+	const channel = await createChannelKeys({
+		signingPublicKey: raw,
+		sign: async (message) => new Uint8Array(sign(null, message, pair.privateKey)),
+	});
+	const host = {
+		hostId: digest.toString("hex").slice(0, 16).replace(/[0-9]/g, "a"),
+		linkFingerprint: digest.toString("base64url"),
+		hostPublicKey,
+		requests: [] as string[],
+		ownerTokens: [] as string[],
+		joined: [] as string[],
+	};
+	const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+		const url = new URL(String(input));
+		host.requests.push(`${init?.method ?? "GET"} ${url.pathname}`);
+		const json = (body: unknown, status = 200) => Response.json(body, { status });
+		switch (url.pathname) {
+			case "/access/whoami":
+				return json({
+					hostId: host.hostId,
+					fingerprint: "ABCD",
+					hostName,
+					hostPublicKey,
+					channelPublicKey: bytesToBase64Url(channel.staticPublicKey),
+					channelBinding: bytesToBase64Url(channel.binding),
+					protocolVersion: RELEASE.protocolVersion,
+					publicUrls: [],
+					principal: { kind: "anonymous", role: null },
+				});
+			case "/access/challenge":
+				return json({ challenge: bytesToBase64Url(new Uint8Array(32).fill(9)), expiresAt: 0 });
+			case "/access/owner-link":
+				host.ownerTokens.push(new Headers(init?.headers).get("authorization") ?? "");
+				return json({
+					kind: "join",
+					token: "invite-token",
+					expiresAt: 0,
+					linkFingerprint: host.linkFingerprint,
+				});
+			case "/access/claim":
+			case "/access/join": {
+				const body = JSON.parse(String(init?.body)) as { deviceName: string };
+				host.joined.push(body.deviceName);
+				return url.pathname === "/access/join"
+					? json({ status: "joined", principal: { kind: "person", role: "owner" } })
+					: json({ principal: { kind: "person", role: "owner" } });
+			}
+			default:
+				return json({ error: "invalid-request" }, 400);
+		}
+	}) as typeof fetch;
+	return { host, fetch: fetchImpl };
+}
+
+interface FakeLink extends HostLink {
+	options: HostLinkOptions;
+	set(state: HostLinkState): void;
+}
+
+function fakeLinks() {
+	const opened: FakeLink[] = [];
+	const openLink = (options: HostLinkOptions): HostLink => {
+		const listeners = new Set<(state: HostLinkState) => void>();
+		let state: HostLinkState = { kind: "connecting", attempt: 0 };
+		const link: FakeLink = {
+			options,
+			get state() {
+				return state;
+			},
+			set(next) {
+				state = next;
+				for (const listener of listeners) listener(next);
+			},
+			onState(listener) {
+				listeners.add(listener);
+				return () => listeners.delete(listener);
+			},
+			channel: () => new Promise(() => {}),
+			close() {
+				link.set({ kind: "stopped", stop: { code: "closed" } });
+			},
+		};
+		opened.push(link);
+		return link;
+	};
+	let port = 41000;
+	const serveEntry = (): EntryPoint => {
+		port += 1;
+		return {
+			origin: `http://127.0.0.1:${port}`,
+			url: `http://127.0.0.1:${port}/?entry=e${port}`,
+			port,
+			stop() {},
+		};
+	};
+	return { opened, openLink, serveEntry };
+}
+
+function manager(overrides: Partial<HostManagerOptions> = {}) {
+	const dir = mkdtempSync(join(tmpdir(), "tr-host-manager-"));
+	const links = fakeLinks();
+	const hosts = new HostManager({
+		dir,
+		release: RELEASE,
+		local: LOCAL,
+		homeDir: dir,
+		deviceName: "Dana's Mac",
+		openLink: links.openLink,
+		serveEntry: links.serveEntry,
+		sleep: async () => {},
+		freePort: () => 51000,
+		...overrides,
+	});
+	cleanup.push(() => {
+		hosts.stop();
+		rmSync(dir, { recursive: true, force: true });
+	});
+	return { hosts, dir, links };
+}
+
+const statusOf = (state: ShellState, hostId: string) =>
+	state.hosts.find((host) => host.hostId === hostId)?.status;
+
+describe("adding by link", () => {
+	test("pairs with the host the link names, opens its link and entry point, and shows it", async () => {
+		const { host, fetch } = await fakeHost("devbox");
+		const { hosts, links } = manager({ fetch });
+		const result = await hosts.addByLink({
+			link: `https://devbox.example/join#k=tok&fp=${host.linkFingerprint}`,
+			deviceName: "Dana's Mac",
+		});
+		expect(result).toEqual({ ok: true, hostId: host.hostId });
+		const state = hosts.state();
+		expect(state.activeHostId).toBe(host.hostId);
+		expect(state.hosts.map((one) => [one.hostId, one.kind, one.status])).toEqual([
+			[LOCAL_HOST_ID, "local", "connected"],
+			[host.hostId, "link", "connecting"],
+		]);
+		expect(links.opened[0]?.options).toMatchObject({
+			route: "https://devbox.example",
+			release: RELEASE,
+			pins: { signingPublicKey: host.hostPublicKey },
+		});
+		const remote = state.hosts[1];
+		expect(remote?.surfaceOrigin).toBe("http://127.0.0.1:41001");
+		expect(hosts.hostForOrigin("http://127.0.0.1:41001")).toBe(host.hostId);
+		expect(hosts.hostForOrigin(LOCAL.surfaceOrigin)).toBe(LOCAL_HOST_ID);
+		expect(hosts.hostForOrigin("http://127.0.0.1:9")).toBeUndefined();
+	});
+
+	test("a link made on another host pairs nothing; the same host is not added twice", async () => {
+		const { host, fetch } = await fakeHost("devbox");
+		const { hosts } = manager({ fetch });
+		expect(
+			await hosts.addByLink({
+				link: `https://devbox.example/join#k=tok&fp=${"A".repeat(43)}`,
+				deviceName: "x",
+			}),
+		).toEqual({ ok: false, error: "wrong-host" });
+		expect(host.joined).toEqual([]);
+		expect(
+			await hosts.addByLink({ link: "https://devbox.example/other#k=1", deviceName: "x" }),
+		).toEqual({
+			ok: false,
+			error: "invalid-link",
+		});
+		const link = `https://devbox.example/join#k=tok&fp=${host.linkFingerprint}`;
+		expect((await hosts.addByLink({ link, deviceName: "x" })).ok).toBe(true);
+		expect(await hosts.addByLink({ link, deviceName: "x" })).toEqual({
+			ok: false,
+			error: "already-added",
+		});
+	});
+
+	test("saved hosts reopen after a restart, and removing one forgets it", async () => {
+		const { host, fetch } = await fakeHost("devbox");
+		const first = manager({ fetch });
+		await first.hosts.addByLink({
+			link: `https://devbox.example/join#k=tok&fp=${host.linkFingerprint}`,
+			deviceName: "x",
+		});
+		const links = fakeLinks();
+		const again = new HostManager({
+			dir: first.dir,
+			release: RELEASE,
+			local: LOCAL,
+			homeDir: first.dir,
+			deviceName: "x",
+			openLink: links.openLink,
+			serveEntry: links.serveEntry,
+		});
+		cleanup.push(() => again.stop());
+		await again.start();
+		expect(again.state().hosts.map((one) => one.hostId)).toEqual([LOCAL_HOST_ID, host.hostId]);
+		expect(links.opened[0]?.options.pins.signingPublicKey).toBe(host.hostPublicKey);
+		again.select(host.hostId);
+		again.remove(host.hostId);
+		expect(again.state()).toMatchObject({ activeHostId: LOCAL_HOST_ID });
+		expect(again.state().hosts).toHaveLength(1);
+	});
+});
+
+describe("status", () => {
+	async function added() {
+		const { host, fetch } = await fakeHost("devbox");
+		const made = manager({ fetch });
+		await made.hosts.addByLink({
+			link: `https://devbox.example/join#k=tok&fp=${host.linkFingerprint}`,
+			deviceName: "x",
+		});
+		const link = made.links.opened[0];
+		if (!link) throw new Error("no link");
+		return { ...made, host, link };
+	}
+
+	test("follows the link: connected, unreachable, revoked, identity changed", async () => {
+		const { hosts, host, link } = await added();
+		const channel = {} as never;
+		link.set({ kind: "open", channel });
+		expect(statusOf(hosts.state(), host.hostId)).toBe("connected");
+		link.set({ kind: "waiting", attempt: 0, delayMs: 10, error: new Error("drop") as never });
+		expect(statusOf(hosts.state(), host.hostId)).toBe("unreachable");
+		link.set({ kind: "connecting", attempt: 1 });
+		expect(statusOf(hosts.state(), host.hostId)).toBe("unreachable");
+		link.set({ kind: "stopped", stop: { code: "refused" } });
+		expect(statusOf(hosts.state(), host.hostId)).toBe("revoked");
+		link.set({ kind: "stopped", stop: { code: "identity_mismatch" } });
+		expect(statusOf(hosts.state(), host.hostId)).toBe("identity-changed");
+	});
+
+	test("another release needs an update; the action asks the host to update and reconnects", async () => {
+		const updates: string[] = [];
+		const { host, fetch } = await fakeHost("devbox");
+		const made = manager({
+			fetch,
+			requestUpdate: async (request) => {
+				updates.push(request.origin);
+			},
+		});
+		await made.hosts.addByLink({
+			link: `https://devbox.example/join#k=tok&fp=${host.linkFingerprint}`,
+			deviceName: "x",
+		});
+		const older: ChannelRelease = { version: "0.4.9", protocolVersion: 149 };
+		made.links.opened[0]?.set({
+			kind: "stopped",
+			stop: { code: "version_mismatch", host: older, client: RELEASE },
+		});
+		const shown = made.hosts.state().hosts[1];
+		expect(shown).toMatchObject({
+			status: "needs-update",
+			mismatch: { host: older, client: RELEASE, update: "host" },
+		});
+		const updating = made.hosts.update(host.hostId);
+		await Bun.sleep(0);
+		expect(made.hosts.state().hosts[1]?.updating).toBe(true);
+		await Bun.sleep(0);
+		made.links.opened[1]?.set({ kind: "open", channel: {} as never });
+		await updating;
+		expect(updates).toEqual(["https://devbox.example"]);
+		expect(made.hosts.state().hosts[1]).toMatchObject({ status: "connected" });
+		expect(made.hosts.state().hosts[1]?.mismatch).toBeUndefined();
+	});
+
+	test("a newer host makes the desktop the side to update", async () => {
+		let checked = 0;
+		const { host, fetch } = await fakeHost("devbox");
+		const made = manager({ fetch, updateClient: () => (checked += 1) });
+		await made.hosts.addByLink({
+			link: `https://devbox.example/join#k=tok&fp=${host.linkFingerprint}`,
+			deviceName: "x",
+		});
+		const newer: ChannelRelease = { version: "0.6.0-nightly.1", protocolVersion: 151 };
+		made.links.opened[0]?.set({
+			kind: "stopped",
+			stop: { code: "version_mismatch", host: newer, client: RELEASE },
+		});
+		expect(made.hosts.state().hosts[1]?.mismatch?.update).toBe("client");
+		await made.hosts.update(host.hostId);
+		expect(checked).toBe(1);
+	});
+
+	test("releases order by version, a prerelease before its release, then protocol", () => {
+		const release = (version: string, protocolVersion = 1) => ({ version, protocolVersion });
+		expect(olderRelease(release("0.4.0"), release("0.5.0"))).toBe(true);
+		expect(olderRelease(release("0.5.0-nightly.3"), release("0.5.0"))).toBe(true);
+		expect(olderRelease(release("0.5.0-nightly.3"), release("0.5.0-nightly.10"))).toBe(true);
+		expect(olderRelease(release("0.5.0"), release("0.4.9"))).toBe(false);
+		expect(olderRelease(release("0.0.0-dev", 1), release("0.0.0-dev", 2))).toBe(true);
+	});
+});
+
+describe("adding by SSH", () => {
+	test("bootstraps the server, tunnels to its loopback, and pairs as the owner with its owner token", async () => {
+		const { host, fetch } = await fakeHost("gpu-box");
+		const calls: string[][] = [];
+		const killed: string[] = [];
+		const runner: SshRunner = {
+			async run(argv) {
+				calls.push([...argv]);
+				const words = argv.join(" ");
+				if (words.includes("--version")) return { code: 0, stdout: "0.5.0\n", stderr: "" };
+				if (words.includes("owner-token")) {
+					return { code: 0, stdout: "owner-token-0123456789abcdef", stderr: "" };
+				}
+				return { code: 0, stdout: "", stderr: "" };
+			},
+			spawn(argv): SshProcess {
+				calls.push([...argv]);
+				return { exited: new Promise(() => {}), kill: () => killed.push(argv.join(" ")) };
+			},
+		};
+		const { hosts, dir, links } = manager({ fetch, ssh: runner });
+		mkdirSync(join(dir, ".ssh"), { recursive: true });
+		writeFileSync(join(dir, ".ssh", "config"), "Host gpu-box\n  HostName 203.0.113.9\n");
+		expect(hosts.sshHosts()).toEqual(["gpu-box"]);
+		expect(await hosts.addBySsh("not-in-config")).toEqual({ ok: false, error: "ssh-failed" });
+		const result = await hosts.addBySsh("gpu-box");
+		expect(result).toEqual({ ok: true, hostId: host.hostId });
+		expect(calls.find((argv) => argv.includes("-L"))).toContain("127.0.0.1:51000:127.0.0.1:24242");
+		expect(host.ownerTokens).toEqual(["Bearer owner-token-0123456789abcdef"]);
+		expect(host.requests).toContain("POST /access/join");
+		expect(host.joined).toEqual(["Dana's Mac"]);
+		expect(links.opened[0]?.options.route).toBe("http://127.0.0.1:51000");
+		const shown = hosts.state().hosts[1];
+		expect(shown).toMatchObject({ kind: "ssh", address: "ssh gpu-box", name: "gpu-box" });
+		expect(killed).toEqual([]);
+		hosts.remove(host.hostId);
+		expect(killed).toHaveLength(1);
+	});
+});
