@@ -67,16 +67,6 @@ async function upgradeStatus(path: string, headers: Record<string, string>): Pro
 	return response.status;
 }
 
-async function opens(headers: Record<string, string>): Promise<boolean> {
-	const socket = new WebSocket(`ws://${base}/ws?client=guard-${crypto.randomUUID()}`, { headers });
-	const opened = await new Promise<boolean>((resolve) => {
-		socket.addEventListener("open", () => resolve(true), { once: true });
-		socket.addEventListener("error", () => resolve(false), { once: true });
-	});
-	socket.close();
-	return opened;
-}
-
 test("the wire refuses an upgrade from a foreign or opaque origin", async () => {
 	for (const path of ["/ws", SPEECH_SOCKET_ROUTE]) {
 		expect(await upgradeStatus(path, { Origin: "https://evil.example" })).toBe(403);
@@ -85,8 +75,10 @@ test("the wire refuses an upgrade from a foreign or opaque origin", async () => 
 });
 
 test("the wire accepts a same-origin upgrade and one without Origin", async () => {
-	expect(await opens({ Origin: `http://${base}` })).toBe(true);
-	expect(await opens({})).toBe(true);
+	for (const path of ["/ws", SPEECH_SOCKET_ROUTE]) {
+		expect(await upgradeStatus(path, { Origin: `http://${base}` })).toBe(101);
+		expect(await upgradeStatus(path, {})).toBe(101);
+	}
 });
 
 test("every route refuses a DNS-rebinding Host", async () => {
