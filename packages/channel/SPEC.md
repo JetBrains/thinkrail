@@ -20,10 +20,13 @@ unchanged in Bun and in browsers.
 ## Boundary
 
 - **Owns:** the Noise handshake (rev 34, implemented here), the identity binding, the frame format,
-  stream multiplexing, flow control, liveness, and the HTTP-over-stream convention.
+  stream multiplexing, flow control, liveness, and the HTTP-over-stream and messages-over-stream
+  conventions.
 - **Public surface:** `acceptChannel`, `connectChannel`, `createChannelKeys`, `channelKeysFrom`,
   `verifyBinding`, `ChannelError`, `wsTransport`, `memoryTransportPair`, `HTTP_STREAM_KIND`,
   `encodeHttpRequestHead`, `decodeHttpRequestHead`, `encodeHttpResponseHead`, `decodeHttpResponseHead`,
+  `encodeStreamMessage`, `StreamMessageReader`, `writeStreamMessage`, `readStreamMessages`,
+  `type StreamMessage`,
   `type AcceptOptions`, `type AdmitDecision`, `type ConnectOptions`, `type ChannelCloseEvent`,
   `type ChannelErrorCode`, `type ChannelKeys`, `type ChannelKeySource`, `type ChannelPeer`,
   `type ChannelStream`, `type ChannelTransport`, `type HttpHeaders`, `type HttpRequestHead`,
@@ -107,7 +110,9 @@ any malformed body closes the channel with `protocol`.
 
 Each stream starts with a 256 KiB window in each direction. `write` splits data into `DATA` frames and
 queues them when the window is exhausted. It resolves once the last byte is handed to the transport and
-rejects with `closed` if the stream is reset or the channel closes first. The receiver returns credit as
+rejects with `closed` if the stream is reset or the channel closes first. `bufferedAmount` counts the
+bytes written but not yet handed over, synchronously, like a WebSocket's: it is 0 right after a write
+the window and transport could take, which lets a host account a stream exactly as it accounts a socket. The receiver returns credit as
 the consumer finishes each chunk (the `onData` handler returns or its promise settles). Credit is
 batched to at least 32 KiB, or sent when the consumer is idle. A sender that exceeds its window is a
 `protocol` failure, so no stream ever holds more than one window unread. Data from all streams is sent
@@ -135,6 +140,17 @@ then the body, then `END`. `decodeHttpResponseHead` takes the bytes received so 
 `undefined` until the head is complete; a head over 1 MiB or a malformed head is `protocol`. Ranges,
 content types and caching are ordinary headers.
 
+## Messages over a stream
+
+A stream that carries a WebSocket's traffic (the host's `wire` and `speech` kinds) frames each message
+as `u32` body length, `u8` kind (`1` text, `2` binary) and the body, so message boundaries survive any
+DATA chunking. `writeStreamMessage` writes one (header and body as two writes, so a large body is copied
+once); `readStreamMessages(stream, maxBytes, onMessage)` reassembles them, awaits `onMessage` before the
+stream credits more data (a slow consumer holds its peer back), and resets the stream with 1009 for a
+message over `maxBytes` (refused at its header, before the body is buffered) or 1002 for an unknown kind
+or a text message that is not UTF-8 — the codes a WebSocket closes with. `StreamMessageReader` and
+`encodeStreamMessage` are the same codec without a stream.
+
 ## Transports
 
 `ChannelTransport` is an ordered, message-preserving byte pipe; handshake messages and frames are
@@ -159,6 +175,7 @@ drives `bufferedAmount`; `tamper` may rewrite or drop a message.
 failures (wrong pinned key, forged bindings, a rotated static key, an XX answer to IK, prologue
 mismatch), refusal, handshake and ping timeouts, an IK replay, a flipped ciphertext byte, three 5 MiB
 streams through a 1 KiB-per-tick transport with the unread bound checked, transport backpressure,
-resets and closes, the HTTP heads, and a real WebSocket. The Noise core is cross-checked against the
+resets and closes, `bufferedAmount`, the HTTP heads, stream messages split at every size, and a real
+WebSocket. The Noise core is cross-checked against the
 cacophony vectors for both patterns, embedded in `src/fixtures/cacophony-vectors.json` from
 cacophony commit `18b7348c`.

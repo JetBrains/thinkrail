@@ -4,7 +4,7 @@ type: submodule-design
 status: active
 title: host — the browser↔host wire
 parent: module-server
-depends-on: [module-contracts]
+depends-on: [module-contracts, module-channel]
 tags: [host, public-surface-checked]
 references: [submodule-server-tls, submodule-web-access, remote-access]
 ---
@@ -118,8 +118,8 @@ credential:
 Then:
 
 - **`/access/*`** (`accessRoutes.ts`) is public: `GET whoami` (`AccessWhoami`: host id, fingerprint, name,
-  public key, protocol version, the launcher's `publicUrls`, the request's principal summary, and a
-  waiting tailnet login's `tailnet`), `GET challenge`, and `POST session`, `claim`, `join`, `join-status`, `sign-out` (which drops the device and
+  public key, the channel key and its binding (§ Channel), protocol version, the launcher's `publicUrls`,
+  the request's principal summary, and a waiting tailnet login's `tailnet`), `GET challenge`, and `POST session`, `claim`, `join`, `join-status`, `sign-out` (which drops the device and
   owner sessions its cookies name and clears both cookies) and `claim-link` (host admin only, else a plain
   403: a fresh claim token while the host has no owner person, `already-claimed` after; `thinkrail
   claim-link` sends the owner token as a bearer). JSON in and out with `Cache-Control: no-store`; every
@@ -152,17 +152,18 @@ Then:
 - **HTTP and side sockets:** `fetch` asks `refusedRoute` (`accessGate.ts`) next. `routeAccess.ts` names
   what each route needs: `/files`, `/blob`, `/view` read the workspace in their path; `PUT /attachments`
   writes its `?workspace=` (or the host); fonts are read host-wide and uploaded at `admin`; `/images` and
-  `/extensions` are host-wide reads; `/speech` is a host-wide write; the static app, `/health`, `/access/*`
-  and the `/ws` upgrade (past admission) are public (the wire is checked per request). A refusal is a
-  plain 403.
+  `/extensions` are host-wide reads; `/speech` is a host-wide write; the static app, `/health`, `/access/*`,
+  the `/ws` upgrade (past admission) and the `/channel` upgrade (its handshake admits, § Channel) are
+  public (the wire is checked per request). A refusal is a plain 403.
 - **Wire:** the `access.*` methods (`accessWire.ts` over [[submodule-server-people]]'s management) are
   host `admin` in `METHOD_POLICIES`, except `access.viewToken`, a `read` on its workspace that mints for
   the requesting socket's principal (`RequestContext.principal`; § Boundary, `/view/`). Every change publishes `access.changed` (the whole `AccessState`)
   through `publishScoped`'s `access: "admin"` filter, so only connections whose principal holds host admin
   hear it (and nothing is computed while none is open); sign-ins, claims and joins over HTTP publish it too.
-- **Revocation:** revoking a device, removing a person or changing their role closes every live client
-  (and `/speech` socket) whose `principal.deviceId` / `personId` matches, after the people state dropped
-  their sessions; a role change's connections reconnect on their session cookie with the new grants. A
+- **Revocation:** revoking a device, removing a person or changing their role closes every live client,
+  `/speech` socket, channel and channel speech relay (the `SideConnection`s) whose `principal.deviceId` /
+  `personId` matches, after the people state dropped their sessions; a role change's connections reconnect
+  on their session cookie, or their device key, with the new grants. A
   rotated owner token closes every owner-token connection on the next tick, after the reply carrying the
   new token has gone out, so the rotating client can sign itself in again with `?owner=`.
   `access.setTailscale` turning the mode or serve trust on or off, or changing the owner's logins, closes
@@ -213,11 +214,58 @@ pair, so all listeners serve the same handlers.
   umask and chmod 0600 (a stale socket file is replaced; any other file refuses). Requests on it carry
   credentials like any other; it exists for a gateway that spawns hosts ([[remote-access]] Decision 3).
 
+## Channel
+
+`/channel` (`CHANNEL_ROUTE`) is the end-to-end channel of [[remote-access]] Decision 6 for installed
+clients ([[module-channel]]). Its upgrade passes the request guard's `Host` check like every request, but
+not the `Origin` check (§ Get right): the handshake authenticates the device, whatever page opened it. `channelEndpoint.ts`'s `serveChannel` answers its handshake with the host
+channel key ([[submodule-server-people]]) over a `SocketTransport`, which the one Bun websocket handler
+feeds. Its streams are served exactly as the same requests would be over sockets, as the channel's device.
+
+- **Admission.** `admit` looks the initiator's signing key up among the devices (`devicePrincipal`); an
+  unknown key is refused (in IK the device learns only `refused`). Once the handshake completes, a
+  principal that is no longer current (`isCurrentPrincipal`: revoked, removed or re-roled meanwhile) closes
+  the channel (4403 `revoked`) before it is registered, and each wire stream's `ClientLifecycle.open` checks
+  it again after the folder refresh, as `/ws` does. The channel keeps the principal it was admitted with
+  for its whole life, like a socket. `admit` changes nothing, because an IK first message
+  can be replayed: the device's last seen moves (`deviceSeen`) and `access.changed` goes out only once the
+  channel is open.
+- **Version.** The device's handshake payload is its `ChannelRelease` `{ version, protocolVersion }`; the
+  host's accept payload is a `ChannelAdmission` carrying the host's own (`appVersion`, or `source` for a
+  build without one, and `PROTOCOL_VERSION`) ([[module-contracts]] § Channel). A release that does not
+  match exactly ([[remote-access]] Decision 9) still completes the handshake with
+  `refused: "version_mismatch"` in the admission, and the host closes the channel at once (4403
+  `version_mismatch`) without serving a stream. *Why:* an IK refusal carries no reason, and the device
+  needs both versions to say which side to update.
+- **`wire` streams** are wire clients. The OPEN header is the `/ws` upgrade's request head; only its
+  `?client=` / `?protocol=` count (`clientDataOf`, shared with `/ws`). `StreamClient` is the stream's
+  `HostClient` adapter and drives the same `ClientLifecycle`, so the registry, replay cache, held
+  snapshots, slow-consumer quarantine, targeted pushes, terminal latch and reap are one implementation for
+  both transports. Each frame is one stream message ([[module-channel]] § Messages over a stream). `send`
+  answers as a socket's does: `0` when closed or when the stream's `bufferedAmount` already reaches the
+  outbound limit (the quarantine path), `-1` when the frame waits behind the stream's window or the
+  transport, and `drain` runs once that backlog is handed off. `close()` ends the stream after what is
+  queued; `terminate()` resets it. The `/channel` socket itself never holds more than the channel's
+  1 MiB high-water mark, so the limit applies per stream, to what waits in it.
+- **`http` streams** are byte-route requests ([[module-channel]] § HTTP over a stream), served by
+  `handle` as the channel's principal with no cookie names (`cookies: null`: an `/access/*` sign-in sets no
+  cookie and sign-out clears none). `Cookie`, `Authorization` and hop-by-hop headers are dropped from the
+  request and `Set-Cookie` from the response, so a channel never reads or mints a credential; `Host` is kept as the request URL's origin, so a `/view` page's policy names
+  the origin the client loaded it from. Bodies stream both ways under the channel's flow control, and a
+  reset aborts the request's signal (a `/blob` relay kills its `git`).
+- **`speech` streams** are voice-input relays ([[submodule-server-speech]]), refused below
+  `SPEECH_PROTOCOL_VERSION` (reset 1008) and, like `/speech`, without a host `write` grant (reset 4403).
+  Any other kind is reset.
+- **Revocation** closes the whole channel (4403 `revoked`); its wire clients and relays end with it.
+- **Known limit:** the endpoint has no rate limit of its own; an unknown device costs the host one
+  handshake per attempt.
+
 ## Boundary
 
 - **Owns:** `server.ts` (async `createServer` first asks auth to start Central artifact watching and publish
   the initial current PI runtime, falling back to plain PI with closed `load-failed` state when needed, then creates
-  `Bun.serve` — every request first through the request guard (§ Get right) — with `/health`, `/ws` upgrade, a
+  `Bun.serve` — every request first through the request guard (§ Get right) — with `/health`, `/ws` upgrade,
+  the `/channel` upgrade (§ Channel), a
   **`GET /files/<workspaceId>/<relpath>`** route streaming a worktree file's raw bytes from `Bun.file`
   after classifying only its bounded 8 KiB head (via `fs`'s `resolveWorktreeFile` — path-contained; bad
   id/escape/miss → 404; `Cache-Control: no-store`, because the worktree moves under the URL) so the
@@ -1238,7 +1286,8 @@ enabled/confirmed choice before entering analytics attribution.
 
 - **Public surface (barrel):** `createServer`, `CreateServerOptions`, `RunningServer`, `bootHost`,
   `BootHostOptions`, `BootedHost`, `BuildKind`, `ownerUrl`, `claimUrl`, `reportDesktopError`.
-- **Allowed deps:** `tls` (the certificate manager `bootHost` builds and `listeners.ts` serves); `contracts` (`PROTOCOL_VERSION`, feature-introduction versions, `WS_CHANNELS`); `shared` (`freePort`, `shellEnv` — for
+- **Allowed deps:** `tls` (the certificate manager `bootHost` builds and `listeners.ts` serves); `contracts` (`PROTOCOL_VERSION`, feature-introduction versions, `WS_CHANNELS`); `@thinkrail/channel`
+  (`acceptChannel`, the stream conventions; § Channel); `shared` (`freePort`, `shellEnv` — for
   `boot.ts`; `codedError`; `paths` — the scratch-dir convention `chat.inspect` leaves uncounted); `persistence` (`dataDir` — where `crashLog.ts` writes,
   and the extension host's data and worktree roots); `@earendil-works/pi-coding-agent` (`getAgentDir`, the extension host's
   `sessionsRoot`); `pi-todos/core` (reduced synchronous

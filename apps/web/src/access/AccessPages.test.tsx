@@ -8,6 +8,8 @@ const WHO: AccessWhoami = {
 	fingerprint: "0000 1111 2222 3333",
 	hostName: "box",
 	hostPublicKey: "k",
+	channelPublicKey: "c",
+	channelBinding: "b",
 	protocolVersion: 148,
 	publicUrls: [],
 	principal: { kind: "anonymous", role: null },

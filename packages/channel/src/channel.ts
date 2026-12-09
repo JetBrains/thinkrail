@@ -44,6 +44,8 @@ export interface ChannelStream {
 	readonly id: number;
 	readonly kind: string;
 	readonly header: Uint8Array;
+	/** Bytes written but not yet handed to the transport (waiting for credit or for the transport). */
+	readonly bufferedAmount: number;
 	write(bytes: Uint8Array | string): Promise<void>;
 	end(): void;
 	reset(code: number, reason?: string): void;
@@ -114,6 +116,7 @@ class Stream implements ChannelStream {
 	readonly #queue: Queued[] = [];
 	readonly #writes = new Set<PendingWrite>();
 	readonly #inbox: Uint8Array[] = [];
+	#queuedBytes = 0;
 	#sendWindow = STREAM_WINDOW;
 	#receiveWindow = STREAM_WINDOW;
 	#uncredited = 0;
@@ -140,6 +143,10 @@ class Stream implements ChannelStream {
 		return this.#queue.length > 0;
 	}
 
+	get bufferedAmount(): number {
+		return this.#queuedBytes;
+	}
+
 	write(data: Uint8Array | string): Promise<void> {
 		if (this.#terminated !== undefined) {
 			return Promise.reject(new ChannelError("closed", "the stream was reset"));
@@ -150,6 +157,7 @@ class Stream implements ChannelStream {
 		return new Promise((resolve, reject) => {
 			const write = { resolve, reject };
 			this.#writes.add(write);
+			this.#queuedBytes += bytes.length;
 			for (let offset = 0; offset < bytes.length; offset += MAX_DATA) {
 				const last = offset + MAX_DATA >= bytes.length;
 				this.#queue.push({
@@ -203,6 +211,7 @@ class Stream implements ChannelStream {
 		const size = Math.min(head.bytes.length, this.#sendWindow);
 		this.#session.sendFrame(FrameType.data, this.id, head.bytes.subarray(0, size));
 		this.#sendWindow -= size;
+		this.#queuedBytes -= size;
 		if (size < head.bytes.length) {
 			head.bytes = head.bytes.subarray(size);
 		} else {
@@ -307,6 +316,7 @@ class Stream implements ChannelStream {
 		if (this.#terminated !== undefined) return;
 		this.#terminated = termination;
 		this.#queue.length = 0;
+		this.#queuedBytes = 0;
 		this.#inbox.length = 0;
 		const error = new ChannelError("closed", `the stream was reset (${termination.code})`);
 		for (const write of this.#writes) write.reject(error);

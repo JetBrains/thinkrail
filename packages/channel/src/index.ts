@@ -30,6 +30,13 @@ export {
 	verifyBinding,
 } from "./keys";
 export {
+	encodeStreamMessage,
+	readStreamMessages,
+	type StreamMessage,
+	StreamMessageReader,
+	writeStreamMessage,
+} from "./messages";
+export {
 	type ChannelTransport,
 	type MemoryTransportOptions,
 	memoryTransportPair,

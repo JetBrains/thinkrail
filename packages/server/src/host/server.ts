@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { join, normalize } from "node:path";
 import type {
 	HostPlatform,
@@ -18,6 +18,7 @@ import {
 	ACCESS_ROUTE,
 	ARTIFACTS_PROTOCOL_VERSION,
 	accessCookieNames,
+	CHANNEL_ROUTE,
 	CHAT_ATTACHMENTS_ROUTE,
 	CONTINUATION_PROTOCOL_VERSION,
 	EXTENSION_ASSETS_ROUTE,
@@ -231,12 +232,16 @@ import { type AccessRequest, createAccessRoutes } from "./accessRoutes";
 import { publishAccessChanged, setAccessWireHost } from "./accessWire";
 import { createArtifactEventMapper } from "./artifactEvents";
 import { serveChatAttachments } from "./attachments";
+import { type ChannelServing, SocketTransport, serveChannel } from "./channelEndpoint";
 import { seesChats } from "./chats";
 import {
 	type ClientData,
 	type ClientLifecycle,
 	ClientRegistry,
+	clientDataOf,
+	clientProtocolVersion,
 	type HostClient,
+	type SideConnection,
 } from "./clientRegistry";
 import { continueToolHost, observeContinuation, setContinuationPublisher } from "./continuations";
 import { serveExtensionAsset } from "./extensionRoutes";
@@ -365,20 +370,16 @@ export interface RunningServer {
 	shutdown: () => Promise<void>;
 }
 
-/** A connection outside the client registry (a `/speech` socket) that a revocation still closes. */
-interface SideConnection {
-	readonly principal: Principal;
-	close(): void;
-}
-
 interface SpeechConnection extends SideConnection {
 	readonly relay: SpeechRelay;
 }
 
-/** A `/speech` socket bypasses the JSON request wire and the client registry entirely. */
+/** A `/speech` socket bypasses the JSON request wire and the client registry entirely; a `/channel`
+ * socket carries a whole end-to-end channel, whose streams are its clients. */
 type SocketData =
 	| { readonly route: "wire"; readonly client: ClientData; host?: HostClient }
-	| { readonly route: "speech"; readonly principal: Principal; connection?: SpeechConnection };
+	| { readonly route: "speech"; readonly principal: Principal; connection?: SpeechConnection }
+	| { readonly route: "channel"; transport?: SocketTransport };
 
 const CLIENT_REPLAY_RETENTION_MS = 60_000;
 const WS_OUTBOUND_BUFFER_LIMIT_BYTES = 256 * 1024 * 1024;
@@ -424,11 +425,6 @@ function failureReply(id: string, err: unknown): string {
 
 const warnSlowConsumer = (message: string, error: SlowConsumerError): void =>
 	log.warn(message, error);
-
-function clientProtocolVersion(value: string | null): number {
-	const parsed = Number(value);
-	return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : 0;
-}
 
 function sameHostUpdateRelease(
 	current: HostUpdateNotice | undefined,
@@ -774,6 +770,16 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		},
 	};
 
+	const channelServing: ChannelServing = {
+		release: { version: appVersion ?? "source", protocolVersion: PROTOCOL_VERSION },
+		outboundLimitBytes: outboundBufferLimitBytes,
+		wire,
+		connections: sideConnections,
+		prepareWire: () => refreshRecentProjectFolders(RECENT_FOLDER_CHECK_BUDGET_MS),
+		handle: (request, principal, address) =>
+			handle(request, new URL(request.url), { principal, address, cookies: null }),
+	};
+
 	const server = await listen<SocketData>({
 		port,
 		hostname: host,
@@ -793,6 +799,11 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				warnRefusal(refusal.code);
 				return refusalResponse(refusal);
 			}
+			if (url.pathname === CHANNEL_ROUTE) {
+				return srv.upgrade(req, { data: { route: "channel" } })
+					? undefined
+					: new Response("ws upgrade failed", { status: 400 });
+			}
 			const cookies = accessCookieNames(srv.port ?? port);
 			const redirect = ownerRedirect(req, url, cookies);
 			if (redirect) return redirect;
@@ -809,8 +820,6 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				if (refused) return refused;
 			}
 			if (url.pathname === "/ws") {
-				const clientKey = url.searchParams.get("client") ?? `anon-${randomUUID()}`;
-				const protocolVersion = clientProtocolVersion(url.searchParams.get("protocol"));
 				await refreshRecentProjectFolders(RECENT_FOLDER_CHECK_BUDGET_MS);
 				const { principal: admitted } = await requestAccess(
 					req,
@@ -821,7 +830,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				);
 				if (admitted.kind === "anonymous") return new Response("unauthorized", { status: 401 });
 				return srv.upgrade(req, {
-					data: { route: "wire", client: { clientKey, protocolVersion, principal: admitted } },
+					data: { route: "wire", client: clientDataOf(url.searchParams, admitted) },
 				})
 					? undefined
 					: new Response("ws upgrade failed", { status: 400 });
@@ -842,6 +851,11 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			backpressureLimit: outboundBufferLimitBytes,
 			open(ws) {
 				const { data } = ws;
+				if (data.route === "channel") {
+					data.transport = new SocketTransport(ws);
+					void serveChannel(data.transport, channelServing);
+					return;
+				}
 				if (data.route === "speech") {
 					if (!isCurrentPrincipal(peopleState(), data.principal)) {
 						ws.close();
@@ -860,6 +874,10 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			},
 			async message(ws, message) {
 				const { data } = ws;
+				if (data.route === "channel") {
+					data.transport?.received(message);
+					return;
+				}
 				if (data.route === "speech") {
 					data.connection?.relay.message(message);
 					return;
@@ -872,8 +890,12 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				const { data } = ws;
 				if (data.route === "wire" && data.host) wire.drain(data.host);
 			},
-			close(ws) {
+			close(ws, code) {
 				const { data } = ws;
+				if (data.route === "channel") {
+					data.transport?.closed(code);
+					return;
+				}
 				if (data.route === "speech") {
 					if (data.connection) {
 						data.connection.relay.close();

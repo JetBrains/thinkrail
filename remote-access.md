@@ -4,7 +4,7 @@ type: architecture-design
 title: Remote access — hosts, people and clients across machines
 status: draft
 parent: architecture
-references: [submodule-server-access, submodule-server-people, module-contracts, submodule-server-host, submodule-web-access, submodule-server-tailscale, submodule-server-spawner, submodule-server-tls, module-cli]
+references: [submodule-server-access, submodule-server-people, module-contracts, submodule-server-host, submodule-web-access, submodule-server-tailscale, submodule-server-spawner, submodule-server-tls, module-cli, module-channel]
 tags: [architecture, remote]
 ---
 
@@ -35,9 +35,14 @@ mints another); `--public` serves https with a Let's Encrypt certificate for the
 (renewed and swapped in without a restart, port 80 for http-01 and the redirect), `--behind-proxy` trusts a
 loopback reverse proxy's forwarded headers, and `--install` makes it a user service. `whoami` and
 `access.state` advertise the public URLs, invite links use them, and credential cookies are `Secure` on
-https. Scoped grants, other device kinds and every route but same-origin HTTP(S) are decided but not built;
-the spawner module ([[submodule-server-spawner]]) exists for the gateway but nothing runs it yet. Everything
-else below moves into the owning module specs as it lands.
+https. **The end-to-end channel** ([[module-channel]], [[submodule-server-host]] § Channel): the host binds
+an X25519 channel key to its identity and advertises both; its `/channel` endpoint admits a paired
+device by its key, checks the release in the handshake (Decision 9), and serves the device's wire
+clients, byte routes and voice input over the channel's streams through the same client lifecycle and
+request handler as its sockets, never reading a cookie; revocation closes the channel. Scoped grants,
+relays, the desktop's per-host surfaces and the other routes are decided but not built; the spawner module
+([[submodule-server-spawner]]) exists for the gateway but nothing runs it yet. Everything else below moves
+into the owning module specs as it lands.
 
 ## Decisions
 

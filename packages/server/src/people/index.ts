@@ -1,6 +1,8 @@
 export {
 	AccessFlowError,
 	claim,
+	devicePrincipal,
+	deviceSeen,
 	isCurrentPrincipal,
 	issueChallenge,
 	join,

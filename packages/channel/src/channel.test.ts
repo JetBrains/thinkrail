@@ -332,3 +332,27 @@ test("a responder that accepts and closes at once still hands over an open-then-
 	const client = await connecting;
 	expect(await closed(client)).toEqual({ code: 4001, reason: "maintenance" });
 });
+
+test("bufferedAmount counts what waits for credit and drops to zero as the peer reads", async () => {
+	const { client, server } = await channelPair();
+	const accepted = nextStream(server);
+	const stream = client.openStream("bulk");
+	const written = stream.write(pattern(STREAM_WINDOW + 100_000, 7));
+	expect(stream.bufferedAmount).toBe(100_000);
+	const remote = await accepted;
+	let release: () => void = () => {};
+	const gate = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	let received = 0;
+	remote.onData(async (bytes) => {
+		received += bytes.length;
+		await gate;
+	});
+	await later(20);
+	expect(stream.bufferedAmount).toBe(100_000);
+	release();
+	await written;
+	expect(stream.bufferedAmount).toBe(0);
+	while (received < STREAM_WINDOW + 100_000) await later(5);
+});
