@@ -9,7 +9,8 @@ import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { errorText, getTransport, refreshExtensionCatalog } from "@/transport";
-import { type PiPackageAction, piPackageKey } from "./PiPackagesSettings";
+import { piPackageKey } from "./extensionsModel";
+import type { PiPackageAction } from "./PiPackagesSettings";
 
 /** npm installs outlast the transport's default; the host still finishes a run that outlasts this. */
 const PACKAGE_MUTATION_TIMEOUT_MS = 10 * 60_000;

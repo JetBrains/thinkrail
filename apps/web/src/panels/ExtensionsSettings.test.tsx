@@ -319,6 +319,14 @@ describe("the details view", () => {
 		expect(markup).toContain("a chat lists what it adds the first time it loads it");
 	});
 
+	test("a switched-off package does not claim no chat has loaded it", () => {
+		const markup = details(
+			item("package:user:npm:pi-jira", { packages: [{ ...JIRA, enabled: false }] }),
+		);
+		expect(markup).not.toContain("a chat lists what it adds the first time it loads it");
+		expect(markup).toContain('data-testid="package-resource-jira.ts"');
+	});
+
 	test("every tab stop in the view is a walk row's part", () => {
 		const root = parseMarkup(
 			details(item("package:user:npm:pi-jira", { packageUpdates: new Set(["user\0npm:pi-jira"]) })),

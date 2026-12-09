@@ -34,11 +34,6 @@ export type PiPackageAction =
 	| { kind: "reveal"; rowKey: string; path: string }
 	| { kind: "remove"; rowKey: string; target: PiPackageSummary };
 
-/** The key a row's transient state (busy, error) hangs on. */
-export function piPackageKey(target: { scope: PiPackageScope; source: string }): string {
-	return `${target.scope}\0${target.source}`;
-}
-
 export const CHIP_CLASS = "rounded-full bg-control-bg-selected px-8 text-text-muted";
 
 export const KIND_LABEL: Record<PiPackageSummary["kind"], MessageKey> = {
