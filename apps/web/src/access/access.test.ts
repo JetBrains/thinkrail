@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import {
 	base64UrlToBytes,
 	bytesToBase64Url,
+	chatRoute,
 	joinTranscript,
 	sessionTranscript,
 	tokenMacInput,
@@ -52,6 +53,25 @@ test("an invite link carries its token, name and device flag in the fragment onl
 	});
 	expect(takeAccessLink({ pathname: "/join", hash: "" })).toBeNull();
 	expect(takeAccessLink({ pathname: "/", hash: "#k=abc" })).toBeNull();
+});
+
+test("a Remote control link carries the chat to open, and only an app route survives", () => {
+	const route = chatRoute("p1", "w1", "s 1");
+	const link = inviteLink("https://host.example", "tok", { forPerson: true, route });
+	const url = new URL(link);
+	expect(url.hash).not.toContain("#/v1");
+	expect(takeAccessLink(url)).toEqual({ kind: "join", token: "tok", forPerson: true, route });
+	for (const hostile of ["https://evil.example/", "//evil.example/", "/join#k=x"]) {
+		const fragment = new URLSearchParams({ k: "tok", to: hostile });
+		expect(takeAccessLink({ pathname: "/join", hash: `#${fragment}` })).toEqual({
+			kind: "join",
+			token: "tok",
+			forPerson: false,
+		});
+		expect(new URL(inviteLink("https://host.example", "tok", { route: hostile })).hash).toBe(
+			"#k=tok",
+		);
+	}
 });
 
 test("a link opens on a public URL of the host unless the page is already on one", () => {

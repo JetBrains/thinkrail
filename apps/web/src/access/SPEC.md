@@ -5,7 +5,7 @@ status: active
 title: access — who this browser is to its host, and the Claim, Join and Locked pages
 parent: module-web
 depends-on: [module-contracts, module-locales, module-ui]
-references: [remote-access, submodule-server-host, submodule-server-people]
+references: [remote-access, submodule-server-host, submodule-server-people, submodule-web-panels, submodule-web-navigation]
 ---
 
 ## Responsibility
@@ -48,11 +48,11 @@ code from SHA-256 of `joinCodeInput`, computed here rather than told by the host
 Full-window, one centered card, owned UI primitives, every string from `en.json` (`access.*`):
 
 - **Claim** — the host fingerprint to compare with the terminal, "Your name", "This device" (a guess from
-  the user agent), Claim. Success opens the app at `/`.
+  the user agent), Claim. Success opens the app at `/`, or at the link's route (below).
 - **Join** — the same fields, without "Your name" when the link adds a device to an existing person
   (`&device=1` in its fragment; `&name=` starts "Your name" with the invitee's name the owner typed).
   Pending shows the code and polls `POST /access/join-status` every 2 s; approved signs in and opens the
-  app; denied, expired (or a host that forgot the join) say so.
+  app — at the link's route when it carries one; denied, expired (or a host that forgot the join) say so.
 - **Locked** — "This ThinkRail host is private", the fingerprint, "Open the invite link you were sent".
   When whoami says the page's tailnet login waits for an owner (`tailnet.status: "pending"`, Tailscale
   mode asking about new people), it says so with the login instead, and asks whoami again every 5 s: a
@@ -60,7 +60,12 @@ Full-window, one centered card, owned UI primitives, every string from `en.json`
   to Locked.
 
 A refused step shows the error for its closed code. `inviteLink(origin, token, …)` builds the link the
-owner shares: the token travels only in the fragment. `linkOrigin(pageOrigin, publicUrls)` picks its
+owner shares: the token travels only in the fragment. Its `route` option (Remote control,
+[[submodule-web-panels]]) adds `&to=<route>`, the app route to open once the device is signed in — after
+a join or a claim, and at once when a page already signed in opens the link (`bootAccess` replaces the
+address with it instead of `/`). Only a route contracts' `isAppRoute` accepts (`/` or `/#/v1…`) is written
+or read, so a link can never send the page elsewhere; the navigation restore then validates it as any
+fragment ([[submodule-web-navigation]]), and a phone's mobile shell lands on that chat. `linkOrigin(pageOrigin, publicUrls)` picks its
 origin: the page's own when it is one of the host's public URLs (`AccessState.publicUrls`) or none is
 known, else the first public URL — an owner on `localhost` or an SSH tunnel shares a link others can open.
 

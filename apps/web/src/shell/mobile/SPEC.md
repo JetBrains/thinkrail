@@ -5,7 +5,7 @@ status: active
 title: shell/mobile — the phone projection of the same panels
 parent: submodule-web-shell
 depends-on: [submodule-web-panels, submodule-web-navigation, submodule-web-search]
-references: [architecture, remote-access]
+references: [architecture, remote-access, submodule-web-notifications, submodule-web-access]
 tags: [ui, mobile, public-surface-checked]
 ---
 
@@ -76,7 +76,11 @@ becomes the center resource the same way, so it stands over the tool it came fro
 
 Because the chat and resource screens read the route's own state (`activeWorkspaceId` and the layout
 attention [[submodule-web-navigation]] derives its location from), a URL route opens the matching
-screen through the ordinary validated restore, and a reload stays where it was. The phone's workspace
+screen through the ordinary validated restore, and a reload stays where it was. That is how a phone lands
+on a chat from outside: a Web Push tap moves the installed app to the push's route
+([[submodule-web-notifications]] § Web Push), and a Remote control link opens its chat once the phone
+has joined ([[submodule-web-access]]); Settings → Notifications on the phone is where *Push to this
+device* is turned on. The phone's workspace
 views are this surface's local layout state like any window's ([[submodule-web-shell-layout-state]]);
 `useWorkspaceResources` — the very orchestration `WorkspaceWorkbench` mounts — keeps placements, chat
 catalog and exact-chat targets, terminals and placed resources converged, so passive auto-open,

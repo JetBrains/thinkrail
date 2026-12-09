@@ -10,6 +10,7 @@ import { type ChatAction, type LayoutAttention, layoutResourceIdentity } from ".
 import { DiffPane } from "../panels/DiffPane";
 import { FilePane } from "../panels/FilePane";
 import { fileComparisonTab } from "../panels/openTabs";
+import { useRemoteControl } from "../panels/RemoteControlDialog";
 import { selectActiveReviewedPath } from "../panels/ReviewPanel";
 import {
 	createChangesTab,
@@ -180,6 +181,8 @@ export function ChatResourceBody({
 	const t = useT();
 	const badgedActions = useBadgedChatActions(workspaceId, chatActions);
 	const available = useAppStore((state) => state.sessions[tab.sessionId] !== undefined);
+	const remoteControl = useRemoteControl(workspaceId, tab.sessionId);
+	const headerActions = remoteControl.item ? [remoteControl.item] : [];
 	const [stalled, setStalled] = useState(false);
 	useEffect(() => {
 		if (available) return;
@@ -203,8 +206,10 @@ export function ChatResourceBody({
 						suggestionShortcuts={suggestionShortcuts}
 						composerKeys={composerKeys}
 						chatActions={badgedActions}
+						headerActions={headerActions}
 					/>
 				</Suspense>
+				{remoteControl.dialog}
 			</ErrorBoundary>
 		);
 	}

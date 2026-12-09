@@ -4,7 +4,7 @@ type: architecture-design
 title: Remote access — hosts, people and clients across machines
 status: draft
 parent: architecture
-references: [submodule-server-access, submodule-server-people, module-contracts, submodule-server-host, submodule-web-access, submodule-server-tailscale, submodule-server-spawner, submodule-server-tls, module-cli, module-channel, submodule-channel-link, submodule-server-relay]
+references: [submodule-server-access, submodule-server-people, module-contracts, submodule-server-host, submodule-web-access, submodule-server-tailscale, submodule-server-spawner, submodule-server-tls, module-cli, module-channel, submodule-channel-link, submodule-server-relay, submodule-server-push, submodule-web-shell-mobile, submodule-web-notifications]
 tags: [architecture, remote]
 ---
 
@@ -52,7 +52,18 @@ which remembers paired host keys and admits no other. Over that link the relay o
 for each installed client at `wss://<relay>/c/<hostId>` — the client's own channel to the host, passed
 through as ciphertext — and an `http` stream for each browser request or socket on the host's own relay
 port, where the relay terminates TLS and the host serves cookies as for direct https (Decision 6). It
-bounds streams and bytes per minute per host and unauthenticated handshakes per address. Scoped grants,
+bounds streams and bytes per minute per host and unauthenticated handshakes per address. **Phones**
+(Decision 10; [[submodule-web-shell-mobile]], [[submodule-server-push]], [[submodule-server-host]] § Web
+Push, [[submodule-web-notifications]] § Web Push): the web app is an installable PWA whose mobile shell
+stacks the same panels as full screens over Projects / Inbox / Settings tabs; its service worker shows
+pushes and opens their route, and never serves a fetch. The host sends standard Web Push with its own VAPID
+key, encrypted to the device, when a chat starts needing input (once per episode) or its completion lights
+up unread, after a short delay that drops what a watching client read meanwhile, to every device of the
+people whose grants read the chat and of the owner person, and only to the browser vendors' push services
+(an allow-list, so a paired device cannot aim the host's POST elsewhere); a paired device turns on *Push to
+this device* in Settings → Notifications. A chat's **Remote control** shows a QR and link that add a device
+to the owner person (approved by its code in the same dialog) and open that chat on it, lists the owner's
+devices, and *Open on my devices* pushes the chat to them. Scoped grants,
 the launchers' use of the link (key storage, the desktop's per-host surfaces) and the other routes are
 decided but not built; the spawner module ([[submodule-server-spawner]]) exists for the gateway
 but nothing runs it yet. Everything else below moves into the owning module specs as it lands.

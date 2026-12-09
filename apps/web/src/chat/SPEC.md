@@ -1491,7 +1491,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   opens the Context tool) and a `⋯` menu (`chat-header-more`) — user decision 2026-12, made with the idle
   island so the header has room for it. The menu lists the full usage line (cost, ↑ ↓ R W), the context
   window, the rows `ChatView` builds with the pure `chatHeaderItems` (Resources with its live count, which
-  reveals the Resources tool; MCP attention; Skills with its stale state), the `links`, and extension status texts. The trigger carries an
+  reveals the Resources tool; MCP attention; the shell's `headerActions` for a saved chat, opaque to chat:
+  today the panels' *Remote control*; Skills with its stale state), the `links`, and extension status texts. The trigger carries an
   attention dot (`headerNeedsAttention`: MCP attention, stale skills, or a link with a badge) and
   `data-resources-active` (the Resources count, for tests and assistive state). Below the `@md` chat width
   the cost/context figures leave the row; the menu's usage line keeps them. `links` are one row per chat
