@@ -19,8 +19,7 @@ import {
 import { readStreamMessages, type StreamMessage, writeStreamMessage } from "../messages";
 import type { HostLink } from "./hostLink";
 
-/** The query parameter that carries an entry point's credential on a first load. */
-export const ENTRY_TOKEN_PARAM = "entry";
+const ENTRY_TOKEN_PARAM = "entry";
 
 const SOCKET_KINDS: Readonly<Record<string, string>> = {
 	"/ws": WIRE_STREAM_KIND,
@@ -227,11 +226,7 @@ async function attach(link: HostLink, ws: ServerWebSocket<SocketData>): Promise<
 	});
 }
 
-/**
- * Serves one host's web app and wire on `127.0.0.1`, over `link`: HTTP requests become `http` streams
- * and the `/ws` and `/speech` sockets become `wire` and `speech` streams, so the unchanged web app runs
- * against a remote host. Only a request carrying the entry point's credential is served.
- */
+/** Serves the unchanged web app against `link`'s host from `127.0.0.1`, to holders of its credential. */
 export function serveEntryPoint(link: HostLink, options: EntryPointOptions = {}): EntryPoint {
 	const token = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32)));
 	const expected = utf8(token);

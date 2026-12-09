@@ -19,7 +19,7 @@ channel to it up, and serve the unchanged web app against it from loopback. The 
 ## Boundary
 
 - **Public surface:** `pairDevice`, `PairingError`, `openHostLink`, `HostLinkStoppedError`,
-  `reconnectDelay`, `serveEntryPoint`, `ENTRY_TOKEN_PARAM`, `type DeviceKey`, `type HostPins`,
+  `reconnectDelay`, `serveEntryPoint`, `type DeviceKey`, `type HostPins`,
   `type PairedHost`, `type PairingErrorCode`, `type PairNames`, `type PairOptions`, `type HostLink`,
   `type HostLinkBackoff`, `type HostLinkOptions`, `type HostLinkState`, `type HostLinkStop`,
   `type EntryPoint`, `type EntryPointOptions`.

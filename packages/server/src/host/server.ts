@@ -374,8 +374,7 @@ interface SpeechConnection extends SideConnection {
 	readonly relay: SpeechRelay;
 }
 
-/** A `/speech` socket bypasses the JSON request wire and the client registry entirely; a `/channel`
- * socket carries a whole end-to-end channel, whose streams are its clients. */
+/** `/speech` bypasses the request wire and the registry; a `/channel` socket's streams are its clients. */
 type SocketData =
 	| { readonly route: "wire"; readonly client: ClientData; host?: HostClient }
 	| { readonly route: "speech"; readonly principal: Principal; connection?: SpeechConnection }

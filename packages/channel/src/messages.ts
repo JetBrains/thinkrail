@@ -115,10 +115,7 @@ export function writeStreamMessage(stream: ChannelStream, message: StreamMessage
 	]).then(() => {});
 }
 
-/**
- * Calls `onMessage` for each message on the stream, awaiting it before the stream credits more data.
- * An oversized or malformed message resets the stream (1009 / 1002, as a WebSocket would close).
- */
+/** Calls `onMessage` for each message, awaiting it before the stream credits more data. */
 export function readStreamMessages(
 	stream: ChannelStream,
 	maxBytes: number,
