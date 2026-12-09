@@ -1,8 +1,9 @@
 import "./index.css";
 import { useT } from "@thinkrail/locales/react";
 import { TooltipProvider } from "@thinkrail/ui/tooltip";
-import { StrictMode } from "react";
+import { type ReactNode, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { type AccessBoot, AccessScreen, bootAccess, watchAccess } from "./access";
 import { initChatPreferencesPersistence } from "./chat/chatPreferences";
 import { initModelVisibilityPersistence } from "./chat/modelVisibility";
 import { getStablePreferenceAdapter } from "./clientPreferences";
@@ -40,46 +41,8 @@ import {
 initializeThemes();
 applyThemePreference(readThemeHint());
 initializeFonts();
-initTransport();
-installClientErrorReporting();
-setErrorBoundaryReporter((error, reportId) =>
-	reportClientError(clientErrorReport("render", error, reportId)),
-);
-initChatPreferencesPersistence();
-initModelVisibilityPersistence();
-initProjectExpansionPersistence();
-initPanelSectionCollapsePersistence();
-initFilesTreePersistence();
-initSearchPreferences();
-initDiffWrapPersistence();
-initMarkdownOutlinePersistence();
-initTerminalCopyOnSelectPersistence();
-initArtifactsPersistence();
-initNavigation();
-installDeepLinks();
-installExtensionHost();
-registerWebExtensions();
+
 const INSTALLED_WEB_HALVES_KEY = "installed-web-halves";
-const preferences = preferenceStorage(getStablePreferenceAdapter());
-const installedWebHalvesReady = followInstalledWebExtensions({
-	current: () => selectInstalledWebHalves(useAppStore.getState()),
-	unreachable: () => {
-		const state = useAppStore.getState();
-		return state.status === "disconnected" || state.extensionCatalog === "failed";
-	},
-	subscribe: (listener) =>
-		useAppStore.subscribe((state, previous) => {
-			if (
-				state.extensionCatalog !== previous.extensionCatalog ||
-				state.protocolVersion !== previous.protocolVersion ||
-				state.status !== previous.status
-			) {
-				listener();
-			}
-		}),
-	rememberedAny: () => readPreference(preferences, INSTALLED_WEB_HALVES_KEY) === "true",
-	remember: (any) => writePreference(preferences, INSTALLED_WEB_HALVES_KEY, String(any)),
-});
 
 function App() {
 	useLocaleSync();
@@ -96,12 +59,65 @@ function App() {
 	);
 }
 
-void installedWebHalvesReady.finally(() => {
+function AccessApp({ boot }: { boot: Exclude<AccessBoot, { kind: "app" }> }) {
+	useLocaleSync();
+	return (
+		<TooltipProvider delayDuration={250} skipDelayDuration={400}>
+			<AccessScreen boot={boot} />
+		</TooltipProvider>
+	);
+}
+
+function render(element: ReactNode): void {
 	const root = document.getElementById("root");
 	if (!root) return;
-	createRoot(root).render(
-		<StrictMode>
-			<App />
-		</StrictMode>,
+	createRoot(root).render(<StrictMode>{element}</StrictMode>);
+}
+
+function startApp(): void {
+	initTransport();
+	watchAccess();
+	installClientErrorReporting();
+	setErrorBoundaryReporter((error, reportId) =>
+		reportClientError(clientErrorReport("render", error, reportId)),
 	);
-});
+	initChatPreferencesPersistence();
+	initModelVisibilityPersistence();
+	initProjectExpansionPersistence();
+	initPanelSectionCollapsePersistence();
+	initFilesTreePersistence();
+	initSearchPreferences();
+	initDiffWrapPersistence();
+	initMarkdownOutlinePersistence();
+	initTerminalCopyOnSelectPersistence();
+	initArtifactsPersistence();
+	initNavigation();
+	installDeepLinks();
+	installExtensionHost();
+	registerWebExtensions();
+	const preferences = preferenceStorage(getStablePreferenceAdapter());
+	const installedWebHalvesReady = followInstalledWebExtensions({
+		current: () => selectInstalledWebHalves(useAppStore.getState()),
+		unreachable: () => {
+			const state = useAppStore.getState();
+			return state.status === "disconnected" || state.extensionCatalog === "failed";
+		},
+		subscribe: (listener) =>
+			useAppStore.subscribe((state, previous) => {
+				if (
+					state.extensionCatalog !== previous.extensionCatalog ||
+					state.protocolVersion !== previous.protocolVersion ||
+					state.status !== previous.status
+				) {
+					listener();
+				}
+			}),
+		rememberedAny: () => readPreference(preferences, INSTALLED_WEB_HALVES_KEY) === "true",
+		remember: (any) => writePreference(preferences, INSTALLED_WEB_HALVES_KEY, String(any)),
+	});
+	void installedWebHalvesReady.finally(() => render(<App />));
+}
+
+const access = await bootAccess();
+if (access.kind === "app") startApp();
+else render(<AccessApp boot={access} />);

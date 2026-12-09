@@ -1,4 +1,6 @@
 import {
+	ACCESS_PROTOCOL_VERSION,
+	type AccessPrincipalSummary,
 	ANALYTICS_CONSENT_PROTOCOL_VERSION,
 	ARTIFACT_OUTPUTS_PROTOCOL_VERSION,
 	ARTIFACT_ROLES_PROTOCOL_VERSION,
@@ -249,6 +251,15 @@ export function selectInstalledWebHalves(
 				]
 			: [],
 	);
+}
+
+/** Whether this connection may manage the host: an owner role, or any connection to a host older than people. */
+export function selectHostAdmin(
+	state: ProtocolState & { accessPrincipal: AccessPrincipalSummary | null },
+): boolean {
+	if (state.protocolVersion === null) return false;
+	if (state.protocolVersion < ACCESS_PROTOCOL_VERSION) return true;
+	return state.accessPrincipal?.role === "owner";
 }
 
 export function selectSupportsMcp(state: ProtocolState): boolean {

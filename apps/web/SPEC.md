@@ -30,7 +30,7 @@ event stream as a chat-centric, multi-session IDE shell.
 
 ## Internal modules
 
-Each is a bounded sub-module; `navigation`/`transport`/`store`/`updates`/`prompt`/`lib`/`extensions`/`search`/`findInFiles`/`commands`/`keybindings`/`settingsKit` expose an `index.ts` **barrel** (their only public
+Each is a bounded sub-module; `access`/`navigation`/`transport`/`store`/`updates`/`prompt`/`lib`/`extensions`/`search`/`findInFiles`/`commands`/`keybindings`/`settingsKit` expose an `index.ts` **barrel** (their only public
 surface). `panels`/`chat` are imported **per-file by design** — barreling them would pull
 the lazily-loaded Monaco/xterm chunks into the eager bundle and break the shadcn per-primitive
 convention; their boundary is held by convention + spec. Sibling edges live here, not in the leaves.
@@ -58,6 +58,7 @@ convention; their boundary is held by convention + spec. Sibling edges live here
 | `i18n` | active language: synced preference + browser languages + bundled/local catalogs → the shared i18next instance, `<html lang>`, desktop menu labels | yes | [i18n/SPEC.md](src/i18n/SPEC.md) |
 | `lib` | shared path/array primitives + highlighting | yes | [lib/SPEC.md](src/lib/SPEC.md) |
 | `speech` | local voice dictation for every text field: one page-level layer, mic capture → `/speech` socket → the focused field | yes | [speech/SPEC.md](src/speech/SPEC.md) |
+| `access` | who this browser is to its host before the app connects: whoami, device-key sign-in, the Claim / Join / Locked pages, re-sign on reconnect | yes | [access/SPEC.md](src/access/SPEC.md) |
 | `settingsKit` | every Settings building block (page, group, row with Changed/Reset, choice, slider, number field, disclosure, list row, draft) and the markup-driven keyboard walk, jump and flash | yes | [settingsKit/SPEC.md](src/settingsKit/SPEC.md) |
 
 Leaf utilities without their own spec: `constants/` (branding — the product name, storage/event prefixes, and the one
@@ -83,7 +84,8 @@ follow the light/dark scheme. Being real files under `dist`, they also stop thos
 through to the host's SPA `index.html` fallback.
 `main.tsx` is the entry/composition root — it synchronously builds the bundled theme catalog, resolves and
 applies the versioned first-paint theme-preference hint (including the current system color scheme) pre-React,
-initializes transport and its client error reporting (window listeners + the error-boundary reporter
+awaits `access.bootAccess()` (a page the host does not know renders `AccessScreen` — Claim, Join or Locked —
+and nothing else; [[submodule-web-access]]), then initializes transport (with `watchAccess` beside it) and its client error reporting (window listeners + the error-boundary reporter
 seam), the client-local preference seams (chat presentation, hidden models, project
 expansion) and navigation, installs the extension host object (`installExtensionHost`, before
 `registerWebExtensions()` and before any installed web half can load — [[submodule-web-extensions]]), starts
@@ -199,6 +201,7 @@ change. `dist/` therefore has no profiler timers (`actualStartTime` is absent fr
 - `themes` → `constants` (the branding storage prefix scopes the first-paint hint and the user-theme cache), `clientPreferences` (native-stable hint storage); `transport` hydrates the store's user-theme snapshot and `shell`'s theme effect installs it
 - `fonts` → `contracts`, `constants` (the first-paint hint key), `clientPreferences` (native-stable hint storage and the desktop signal); `transport` hydrates the store's custom-font snapshot, `shell`'s fonts effect applies the settings and installs the faces, `main.tsx` applies the hint before React, and `panels` (the Appearance font groups) reads its bundled faces, probes and weight preview
 - `i18n` → `store`, `contracts` (types), `@thinkrail/locales`; `transport` hydrates the store's local-language snapshot, `main.tsx`'s `App` mounts `useLocaleSync` once and `panels` renders the Language page from its pure derivations
+- `access` → `contracts` (the access wire and proof transcripts), `store` (the connection status `watchAccess` follows), `ui`, React, Remix Icon; never `transport` — its `/access/*` calls are plain same-origin HTTP made before the transport exists; `main.tsx` composes it and `panels` (People & devices) builds invite links with its `inviteLink`
 - **Any module may → `@thinkrail/locales/react`** (`useT`, `<T>`, `currentLocale`) for its UI text — the one cross-cutting edge besides `lib`; user-facing text is never a literal ([[architecture]] Decision 23)
 - `speech` → `transport` (`openSpeechSocket`, `speech.*` requests), `store` (the host's `speech` status), `contracts`, `ui`, `lib` (platform chord, modal and text-entry checks), React, Remix Icon; `main.tsx` mounts its `DictationLayer` once, which serves every text field on the page; `chat`'s composer imports only `DICTATION_EVENT`, and `panels` (Settings → Voice input) its labels
 - leaves (`clientPreferences`, `constants`, `utils`, `styles`) → none internal
@@ -425,11 +428,11 @@ themselves.
   `/fonts/` (custom font files and uploads, composed by `transport/fonts.ts`), over `/attachments/` (chat
   file uploads, `transport/attachments.ts`), over `/images/` (chat
   image references, resolved with `hostUrl`), and over `/extensions/` (installed extensions' web halves,
-  `GET /extensions/<encodeURIComponent(name)>/<version>/<file>`, imported by `extensions/loader.ts`), all on the transport's HTTP origin. Under `bun run dev` that origin is Vite, and a route Vite does not proxy answers the SPA
+  `GET /extensions/<encodeURIComponent(name)>/<version>/<file>`, imported by `extensions/loader.ts`), all on the transport's HTTP origin, and over `/access/` (whoami, sign-in, claim and join, `access/api.ts`, same-origin before the transport exists). Under `bun run dev` that origin is Vite, and a route Vite does not proxy answers the SPA
   `index.html` with status 200 — an `<img>` shows nothing and a PDF fetch "succeeds" with HTML, while the
   host-served build and the e2e suite stay green (an unproxied `PUT /attachments/` never reaches the host, so
   every dev upload failed). `vite.config.ts` therefore proxies `/files`, `/blob`,
-  `/fonts`, `/attachments`, `/images` and `/extensions` beside `/ws` and `/speech` (an unproxied socket upgrade is simply never answered, so dictation
+  `/fonts`, `/attachments`, `/images`, `/extensions` and `/access` beside `/ws` and `/speech` (an unproxied socket upgrade is simply never answered, so dictation
   hung on "starting"), and `devProxy.test.ts` pins the list to the composers' constants.
 - **Focus recovery is markup, not per-surface code.** A surface whose action can remove, replace or
   disable the focused control emits the shell engine's vocabulary ([[submodule-web-shell]], *Focus
