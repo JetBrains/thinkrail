@@ -15,6 +15,7 @@ import {
 	normalizeAccessName,
 	OWNER_TOKEN_PARAM,
 	type PendingJoin,
+	TAILSCALE_PROTOCOL_VERSION,
 	type WsMethodName,
 	type WsParams,
 } from "@thinkrail/contracts";
@@ -56,6 +57,7 @@ import { errorText, getTransport } from "@/transport";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { expiryText, InviteDialog, type InviteTarget, ROLE_COPY } from "./InviteDialog";
 import { SETTING, settingProps } from "./settingsCatalog";
+import { TailscaleSettings } from "./TailscaleSettings";
 
 const FIELD =
 	"w-full min-w-0 rounded-sm border border-control-border-default bg-control-bg px-12 py-8 tr-text-ui text-text-default transition-colors placeholder:text-text-muted focus-visible:border-control-border-active focus-visible:focus-ring";
@@ -275,7 +277,12 @@ function PersonRow({
 					) : null}
 				</span>
 				<span className="text-text-muted tr-text-metadata">
-					{t("settings.people.deviceCount", { count: person.devices.length })}
+					{person.tailnetLogins
+						? t("settings.people.personDetailTailnet", {
+								devices: t("settings.people.deviceCount", { count: person.devices.length }),
+								logins: person.tailnetLogins.join(", "),
+							})
+						: t("settings.people.deviceCount", { count: person.devices.length })}
 				</span>
 			</button>
 			{person.owner ? null : <RoleMenu person={person} sideProps={sideProps} />}
@@ -368,15 +375,32 @@ function PendingRow({ join }: { join: PendingJoin }) {
 			<span className="flex min-w-0 flex-1 flex-col gap-2 px-4">
 				<span className="wrap-anywhere tr-text-ui text-text-default">{join.personName}</span>
 				<span className="text-text-muted tr-text-metadata">
-					{t("settings.people.pendingDetail", {
-						device: join.deviceName,
-						role: t(ROLE_COPY[join.role].label),
-					})}
+					{join.tailnetLogin
+						? t(
+								join.deviceName
+									? "settings.people.pendingTailnetDetail"
+									: "settings.people.pendingTailnetLoginDetail",
+								{
+									login: join.tailnetLogin,
+									device: join.deviceName,
+									role: t(ROLE_COPY[join.role].label),
+								},
+							)
+						: t("settings.people.pendingDetail", {
+								device: join.deviceName,
+								role: t(ROLE_COPY[join.role].label),
+							})}
 				</span>
 			</span>
-			<span data-testid="access-pending-code" className="tr-code-text text-text-default">
-				{join.code}
-			</span>
+			{join.code ? (
+				<span data-testid="access-pending-code" className="tr-code-text text-text-default">
+					{join.code}
+				</span>
+			) : (
+				<span className={cn(SETTINGS_TAG, "text-text-muted")}>
+					{t("settings.people.tailscale.tag")}
+				</span>
+			)}
 			<Button
 				variant="soft-primary"
 				size="m"
@@ -456,6 +480,7 @@ function InviteButton({
 function PeoplePage({ state }: { state: AccessState }) {
 	const t = useT();
 	const now = useNow();
+	const protocolVersion = useAppStore((s) => s.protocolVersion);
 	const [invite, setInvite] = useState<InviteTarget | null>(null);
 	const [rename, setRename] = useState<Rename | null>(null);
 	const [confirm, setConfirm] = useState<Confirm | null>(null);
@@ -498,7 +523,11 @@ function PeoplePage({ state }: { state: AccessState }) {
 				{pending.length > 0 ? (
 					<SettingsGroup
 						title={t("settings.people.pendingTitle")}
-						description={t("settings.people.pendingDescription")}
+						description={t(
+							pending.some((join) => join.code)
+								? "settings.people.pendingDescription"
+								: "settings.people.pendingTailnetDescription",
+						)}
 						testId="access-pending-group"
 					>
 						<SettingsList
@@ -581,6 +610,9 @@ function PeoplePage({ state }: { state: AccessState }) {
 							))}
 						</SettingsList>
 					</SettingsGroup>
+				) : null}
+				{protocolVersion !== null && protocolVersion >= TAILSCALE_PROTOCOL_VERSION ? (
+					<TailscaleSettings settings={state.tailscale} ownerLogins={owner?.tailnetLogins ?? []} />
 				) : null}
 				<SettingsGroup title={t("settings.people.securityTitle")}>
 					<SettingsRow

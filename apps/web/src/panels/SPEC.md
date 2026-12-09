@@ -1927,7 +1927,14 @@ a project picker, the prompt hero, and the reused
   opening `InviteDialog`); **Waiting for approval** (each pending join with its six-digit code, Approve and
   Deny); **People**, owner first (rename; role menu and remove for everyone but the owner person);
   **Devices**, one subheading per person, each device with when it was added and last seen, rename and
-  revoke; **Open invites** with Cancel; **Security** with *Rotate* owner token. Remove, revoke and rotate
+  revoke; **Open invites** with Cancel; **Tailscale** (from `TAILSCALE_PROTOCOL_VERSION`,
+  `TailscaleSettings` over the props-driven `TailscalePanel`): what the host detects
+  (`access.tailscaleStatus` on open — its tailnet name and tailnet, not running, or still looking), the *Use
+  Tailscale identity* switch and, while it is on, *New tailnet people* (Ask me, or Join as Viewer /
+  Prompter / Full access), *Your tailnet logins* (a comma- or space-separated list saved with Save,
+  `parseTailnetLogins`) and *Behind tailscale serve*, each saved through `access.setTailscale`; **Security**
+  with *Rotate* owner token. A person with tailnet logins lists them after the device count, and a tailnet
+  login waiting for approval shows its login and a Tailscale tag where a device shows its code. Remove, revoke and rotate
   confirm first and close the affected connections at once on the host; a rotation then reloads this page
   through `/?owner=<new token>` so it stays signed in. `InviteDialog` asks for a name (optional; it starts
   the name the invitee types), a role from `ROLE_COPY` (Viewer / Prompter / Full access / Owner, each with
