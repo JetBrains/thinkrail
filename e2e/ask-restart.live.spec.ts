@@ -28,6 +28,7 @@ import {
 } from "./fixtures/centralAgent";
 import { hermeticE2ePath, hermeticE2eShell, resolveBunExecutable } from "./fixtures/executables";
 import { gitQuiet } from "./fixtures/git";
+import { OWNER_TOKEN_HOST_ENV } from "./fixtures/owner";
 import {
 	E2E_CENTRAL_BAD_EXTENSION_SOURCE,
 	E2E_CENTRAL_EXTENSION_SOURCE,
@@ -95,6 +96,7 @@ async function startHost(): Promise<void> {
 			THINKRAIL_PORT: String(PORT),
 			THINKRAIL_STATIC_DIR: staticDir,
 			THINKRAIL_DATA_DIR: DATA_DIR,
+			...OWNER_TOKEN_HOST_ENV,
 			THINKRAIL_PICK_DIR: PICK_POINTER,
 			THINKRAIL_GH_OFFLINE: "1",
 			CI: "1",

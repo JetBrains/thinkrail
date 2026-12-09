@@ -2,7 +2,7 @@ import type { Provider } from "@earendil-works/pi-ai";
 import type { OAuthCredentials, OAuthLoginCallbacks } from "@earendil-works/pi-ai/oauth";
 import { parsePort } from "@thinkrail/shared/freePort";
 import { configurePiRuntimeGenerationInitializer } from "./agent";
-import { bootHost } from "./host";
+import { bootHost, ownerUrl } from "./host";
 
 if (process.env.THINKRAIL_E2E_FAKE_OAUTH === "1") {
 	const fakeOauth = {
@@ -108,7 +108,7 @@ if (posthogApiKey) {
 	);
 }
 
-const { port } = await bootHost({
+const { port, ownerToken } = await bootHost({
 	port: envPort ?? 24242,
 	host,
 	portMode: envPort === undefined ? "free" : "exact",
@@ -120,4 +120,4 @@ const { port } = await bootHost({
 		...(posthogApiKey ? { posthogApiKey } : {}),
 	},
 });
-console.log(`thinkrail host: http://${host}:${port}`);
+console.log(`thinkrail host: ${ownerUrl(`http://${host}:${port}`, ownerToken)}`);

@@ -1,3 +1,4 @@
+import { OWNER_TOKEN_PARAM } from "@thinkrail/contracts";
 import { findFreePort } from "@thinkrail/shared/freePort";
 import { resolveShellEnv } from "@thinkrail/shared/shellEnv";
 import { reportError } from "../analytics";
@@ -90,6 +91,11 @@ export async function bootHost(options: BootHostOptions): Promise<BootedHost> {
 	const server = attachProcessSignals(running);
 	log.info(`listening on port ${server.port}`);
 	return { server, port: server.port, requested, ownerToken: server.ownerToken };
+}
+
+/** The URL a launcher opens its own client at: it signs the page in as the owner, then drops the token. */
+export function ownerUrl(origin: string, ownerToken: string): string {
+	return `${origin}/?${OWNER_TOKEN_PARAM}=${encodeURIComponent(ownerToken)}`;
 }
 
 export function reportDesktopError(error: unknown, scope: string): void {
