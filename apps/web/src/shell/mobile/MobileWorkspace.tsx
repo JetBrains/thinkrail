@@ -14,6 +14,7 @@ import { openChangesTab, openFileAtLine, openFileInTab } from "../../panels/open
 import { TerminalWorkbenchBody } from "../../panels/TerminalWorkbench";
 import {
 	isChatWorkspace,
+	selectAllows,
 	selectAttentionCenterTab,
 	selectChatTitle,
 	selectContextProject,
@@ -136,6 +137,12 @@ function MobileChips({
 		const workspace = selectWorkspaceById(state, workspaceId);
 		return workspace !== null && !isChatWorkspace(workspace);
 	});
+	const runsTerminals = useAppStore((state) =>
+		selectAllows(state, "terminal.attach", { workspaceId }),
+	);
+	const tools = runsTerminals
+		? (["files", "terminal", "plan", "resources"] as const)
+		: (["files", "plan", "resources"] as const);
 	const openChanges = () => {
 		const scope = selectDiffScope(useAppStore.getState(), workspaceId);
 		void openChangesTab(workspaceId, scope, {}, "keep");
@@ -151,7 +158,7 @@ function MobileChips({
 					{t("shell.mobile.chip.changes")}
 				</Button>
 			) : null}
-			{(["files", "terminal", "plan", "resources"] as const).map((tool) => (
+			{tools.map((tool) => (
 				<Button
 					key={tool}
 					variant="outline"

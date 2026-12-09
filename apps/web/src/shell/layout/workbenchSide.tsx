@@ -214,6 +214,7 @@ export function SideGroupMenu({
 	const t = useT();
 	const missing = unplacedToolsForRegion(document, side);
 	const toolPane = group.tabs.some((tab) => tab.kind === "tool");
+	if (!onNewTerminal && missing.length === 0) return null;
 	const paneBelowAvailable = !toolPane || document[side].groups.length < limit;
 	const newTerminalPaneLabel =
 		side === "bottom"
@@ -233,21 +234,23 @@ export function SideGroupMenu({
 				/>
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end">
-				<DropdownMenuItem
-					data-testid="side-new-terminal"
-					disabled={!paneBelowAvailable}
-					onSelect={() => onNewTerminal(group.id, side, toolPane ? { newPaneBelow: true } : {})}
-				>
-					{toolPane
-						? paneBelowAvailable
-							? newTerminalPaneLabel
-							: t("workbench.menu.unavailable", {
-									label: newTerminalPaneLabel,
-									reason: t("workbench.tab.limitedTo", { limit }),
-								})
-						: t("workbench.group.newTerminal")}
-				</DropdownMenuItem>
-				{missing.length > 0 ? <DropdownMenuSeparator /> : null}
+				{onNewTerminal ? (
+					<DropdownMenuItem
+						data-testid="side-new-terminal"
+						disabled={!paneBelowAvailable}
+						onSelect={() => onNewTerminal(group.id, side, toolPane ? { newPaneBelow: true } : {})}
+					>
+						{toolPane
+							? paneBelowAvailable
+								? newTerminalPaneLabel
+								: t("workbench.menu.unavailable", {
+										label: newTerminalPaneLabel,
+										reason: t("workbench.tab.limitedTo", { limit }),
+									})
+							: t("workbench.group.newTerminal")}
+					</DropdownMenuItem>
+				) : null}
+				{onNewTerminal && missing.length > 0 ? <DropdownMenuSeparator /> : null}
 				{missing.map((tool) => (
 					<DropdownMenuItem
 						key={tool}

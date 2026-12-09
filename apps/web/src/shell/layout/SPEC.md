@@ -24,6 +24,11 @@ Projects); `unplacedTools` never lists a hidden tool, so no rail or menu offers 
 `withoutHiddenTools(document)` closes one wherever it is placed and drops a group it leaves empty (hiding
 the side that loses its last group), for the caller to render.
 
+**A page without terminals.** A caller that omits `onNewTerminal` runs no terminals there: no rail lists a
+terminal group or the bottom's Terminal entry (`projectAuxiliaryRail(…, offersTerminals)`), and no pane or
+side menu offers New terminal; `withoutTerminals(document)` removes every terminal tab and the group it
+leaves, for the caller to render, as for hidden tools.
+
 ## State contract
 
 One `WorkbenchFrame` belongs to a frontend surface, not a workspace. It carries stable group/split ids, center topology, left/right/bottom groups and geometry, auxiliary visibility/folds, bottom alignment, singleton-tool placement/order, and restore targets. It carries no workspace resource identity, preview, selected tab, navigation clock, pointer draft, or viewport compression.

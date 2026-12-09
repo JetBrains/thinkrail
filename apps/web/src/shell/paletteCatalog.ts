@@ -95,6 +95,8 @@ export interface PaletteCatalogDeps {
 	readonly canStartChat: boolean;
 	readonly reviewAvailable: boolean;
 	readonly activeWorkspace: Workspace | null;
+	/** Whether this connection may run a terminal in the active workspace (`terminal.attach`). */
+	readonly terminalsAvailable: boolean;
 	readonly editors: readonly EditorInfo[];
 	readonly historyAvailable: boolean;
 	/** Whether this connection may add a project at all; `canCreateProject` is whether the host can start one. */
@@ -257,7 +259,7 @@ function workCommands(deps: PaletteCatalogDeps): Command[] {
 			run: () => actions.openDefaultWorkspace(contextProjectId),
 		});
 	}
-	if (activeWorkspace) {
+	if (activeWorkspace && deps.terminalsAvailable) {
 		commands.push({
 			id: "terminal.new",
 			title: t("commands.terminal.new"),

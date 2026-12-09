@@ -3,6 +3,7 @@ import { openChatInTab } from "../panels/openChat";
 import { SETTING_ATTR } from "../settingsKit";
 import {
 	selectActiveFilePath,
+	selectAllows,
 	selectChatAttended,
 	selectHistoryTarget,
 	useAppStore,
@@ -118,7 +119,7 @@ export function showFiles(mode: "all" | "changed", { activeRow = false } = {}): 
 export function focusTerminal(): void {
 	const state = useAppStore.getState();
 	const workspaceId = state.activeWorkspaceId;
-	if (!workspaceId) return;
+	if (!workspaceId || !selectAllows(state, "terminal.attach", { workspaceId })) return;
 	if (isInTerminal(document.activeElement)) {
 		if (!focusPreviousRegion()) focusCenterRegion(0);
 		return;
