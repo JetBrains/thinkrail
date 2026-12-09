@@ -25,6 +25,7 @@ export {
 	normalizeAccessName,
 	normalizeTailnetLogin,
 	OWNER_TOKEN_PARAM,
+	ROLE_METHOD_ACCESS,
 	sessionTranscript,
 	TAILNET_APPROVED_ROLE,
 	TAILNET_LOGIN_MAX_LENGTH,

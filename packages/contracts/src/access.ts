@@ -1,3 +1,4 @@
+import type { MethodAccess } from "./methodAccess";
 import type { AccessRelayLink } from "./relay";
 import type { AccessScope, AccessScopedGrant } from "./share";
 
@@ -8,6 +9,14 @@ export type AccessRole = (typeof ACCESS_ROLES)[number];
 export function isAccessRole(value: unknown): value is AccessRole {
 	return typeof value === "string" && (ACCESS_ROLES as readonly string[]).includes(value);
 }
+
+/** The highest `METHOD_POLICIES` access level each role reaches. */
+export const ROLE_METHOD_ACCESS: { readonly [R in AccessRole]: MethodAccess } = {
+	viewer: "read",
+	prompter: "write",
+	full: "execute",
+	owner: "admin",
+};
 
 /** Who a connection acts as, as the client sees it: the owner-token holder, a person's device, or nobody. */
 export interface AccessPrincipalSummary {

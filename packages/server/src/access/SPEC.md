@@ -29,7 +29,7 @@ credentials through [[submodule-server-people]]; this module never sees a creden
 
 - **Owns:** `Principal` (with optional `personId` / `deviceId` / `generation`), `Grant`, `Role` (`ROLES` is contracts'
   `ACCESS_ROLES`: `viewer` → `read`, `prompter` → `write`, `full` → `execute`, `owner` → `admin`;
-  `ROLE_ACCESS`), `LOCAL_OWNER`, `ANONYMOUS`, `authorize`, `authorizeAccess`, `hostRoleOf` (the highest
+  `ROLE_ACCESS`, contracts' `ROLE_METHOD_ACCESS`), `LOCAL_OWNER`, `ANONYMOUS`, `authorize`, `authorizeAccess`, `hostRoleOf` (the highest
   live host role, or null) and `hasHostAccess` (a host grant reaching a level — e.g. who receives an
   admin-only push), the catalog checks `holdsGrant` (any live grant reaching a level), `canReach` (a grant
   on the resource or on something it lives in) and `canSee` (that, or a grant on something inside it),

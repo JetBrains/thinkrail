@@ -314,7 +314,9 @@ or a path that is not in that method's params fails to compile.
 `access.ts` is the wire of who may connect ([[remote-access]], [[submodule-server-people]]), from
 **`ACCESS_PROTOCOL_VERSION`** (147):
 
-- **Roles** `ACCESS_ROLES` (`viewer`, `prompter`, `full`, `owner`; `isAccessRole`), the principal summary
+- **Roles** `ACCESS_ROLES` (`viewer`, `prompter`, `full`, `owner`; `isAccessRole`) and the method access
+  each reaches, `ROLE_METHOD_ACCESS` (`read`, `write`, `execute`, `admin`), which the host authorizes with
+  and the UI derives what it offers from; the principal summary
   `AccessPrincipalSummary { kind: "owner" | "person" | "anonymous", personId?, name?, role }` that
   `server.welcome.access` (`ServerWelcomeAccess`) and `GET /access/whoami` carry, and
   `normalizeAccessName` (one line, trimmed, at most `ACCESS_NAME_MAX_LENGTH`), shared by host and UI.
