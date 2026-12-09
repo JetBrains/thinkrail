@@ -185,9 +185,10 @@ resolve under the same rules, with no recursive stripping. Unknown suffixes rema
 references, with a syntax hint rather than silent default thinking. Missing and ambiguous selections
 have distinct diagnostics. An ambiguous selection lists its first 20 survivors (newest per family)
 as `provider/id` and asks for a retry with one of them, so a caller can recover or ask the user
-without guessing. An unavailable invocation selection never reaches a diagnostic: the child inherits
-the parent's model and the Agent result names the substitution, so the caller learns its reference was
-stale. A missing pin lists the first 20 available `provider/id` refs. The exported
+without guessing. An unavailable invocation selection with no suffix or a valid thinking suffix never
+reaches a diagnostic: the child inherits the parent's model and the Agent result names the
+substitution, so the caller learns its reference was stale. A missing pin lists the first 20 available
+`provider/id` refs. The exported
 `resolveModelRef` remains identity-only and does not interpret suffixes.
 
 Thinking precedence is explicit definition `thinking` → suffix on the winning (or parent-fallback)

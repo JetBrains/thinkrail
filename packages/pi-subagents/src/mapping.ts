@@ -222,7 +222,7 @@ export function toSpawnMapping(
 		}
 		if ("reason" in match) {
 			const selection = definition.model !== undefined ? "pins" : "requests";
-			// An unavailable invocation model inherits the parent; a pin or a malformed suffix fails loud.
+			// An unavailable invocation model inherits the parent; ambiguity, a malformed suffix or any pin fails loud.
 			if (
 				selection === "requests" &&
 				match.reason === "missing" &&
