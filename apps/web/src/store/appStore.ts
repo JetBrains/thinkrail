@@ -1,4 +1,6 @@
 import type {
+	AccessPrincipalSummary,
+	AccessState,
 	AppConfig,
 	AppSurvey,
 	ChatContinuation,
@@ -1223,6 +1225,11 @@ interface AppState {
 	hostPlatform: HostPlatform | null;
 	hostAppVersion: string | null;
 	hostUpdate: HostUpdateNotice | null;
+	/** Who this connection acts as, from its welcome; `null` from a host older than v149. */
+	accessPrincipal: AccessPrincipalSummary | null;
+	/** People & devices, for a principal with host `admin`; reset by every welcome. */
+	accessState: AccessState | null;
+	installAccessState: (state: AccessState | null) => void;
 	projects: Project[];
 	recentProjects: Project[];
 	workspaces: Record<string, Workspace[]>;
@@ -1417,6 +1424,7 @@ interface AppState {
 		hostUpdate?: HostUpdateNotice,
 		hostAppVersion?: string,
 		speech?: SpeechStatus,
+		accessPrincipal?: AccessPrincipalSummary,
 	) => void;
 	applyHostUpdate: (hostUpdate: HostUpdateNotice) => void;
 	installProjectSnapshot: (projects: Project[], recentProjects: Project[]) => void;
@@ -2790,6 +2798,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 	hostPlatform: null,
 	hostAppVersion: null,
 	hostUpdate: null,
+	accessPrincipal: null,
+	accessState: null,
+	installAccessState: (accessState) => set({ accessState }),
 	projects: [],
 	recentProjects: [],
 	workspaces: {},
@@ -3136,6 +3147,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 		hostUpdate,
 		hostAppVersion,
 		speech,
+		accessPrincipal,
 	) =>
 		set((state) => {
 			const openProjects = sortOpenProjects(projects.filter((project) => project.closed !== true));
@@ -3154,6 +3166,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 				hostUpdate: hostUpdate ?? null,
 				hostAppVersion: hostAppVersion ?? null,
 				speech: speech ?? null,
+				accessPrincipal: accessPrincipal ?? null,
+				accessState: null,
 				...(config ? configPatch(config) : {}),
 				...reconcileProjectNavigation(state, openProjects),
 				...pruneExpandedProjects(state, openProjects),
