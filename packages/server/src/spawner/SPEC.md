@@ -2,7 +2,7 @@
 id: submodule-server-spawner
 type: submodule-design
 status: active
-title: spawner — one host per person under its own OS user
+title: spawner — one host per person under its own OS user or in its own container
 parent: module-server
 references: [remote-access]
 tags: [remote, public-surface-checked]
@@ -12,26 +12,30 @@ tags: [remote, public-surface-checked]
 
 A team server's gateway runs each person's own ThinkRail host under that person's own OS user, so one
 person's agent cannot read another's files ([[remote-access]] Decisions 1 and 5: isolation is never
-inside one host process). This module owns the `HostSpawner` contract every backend implements (the OS
-user one now, containers later) and the Linux OS-user backend. It provisions and supervises processes;
-it never routes requests, knows people beyond their id, or reads a person's data.
+inside one host process). This module owns the `HostSpawner` contract every backend implements, the
+Linux OS-user backend, the Docker/Podman container backend, and the factory the gateway's "Spawner:
+OS users / containers" setting goes through. It provisions and supervises processes; it never routes
+requests, knows people beyond their id, or reads a person's data.
 
 ## Boundary
 
 - **Owns:** `HostSpawner` (`kind`, idempotent `ensure(spec)` → `{ socketPath }`, `stop(personId)`,
   `status(personId)` → `running | stopped | missing`), `PersonHostSpec` (`personId`, `osUser`,
-  `socketPath`, `dataDir`, `gatewaySecretFile`, `env`), the OS-user backend
-  (`createOsUserSpawner`), the person → OS user derivation (`osUserForPerson`) and runtime directory
+  `socketPath`, `dataDir`, `gatewaySecretFile`, `env`), the OS-user backend (`createOsUserSpawner`), the
+  container backend (`createContainerSpawner`) and its host image (`packages/server/spawner/Dockerfile`),
+  the factory (`createSpawner`), the person → OS user derivation (`osUserForPerson`, also the container
+  backend's per-person name) and runtime directory
   (`runtimeDirFor`).
 - **Public surface:** `HostSpawner`, `PersonHostSpec`, `PersonHostStatus`, `createOsUserSpawner`,
   `OsUserSpawnerOptions`, `CommandRunner`, `CommandResult`, `SpawnerFs`, `SpawnerFileStat`,
-  `osUserForPerson`, `runtimeDirFor`.
+  `osUserForPerson`, `runtimeDirFor`, `createContainerSpawner`, `ContainerSpawnerOptions`,
+  `ContainerEngine`, `CONTAINER_HOME`, `createSpawner`, `SPAWNER_KINDS`, `SpawnerKind`, `isSpawnerKind`.
 - **Allowed deps:** `@thinkrail/shared` (`CodedError`), `@thinkrail/contracts` (the codes), `node:crypto`,
-  `node:fs`. Every side effect is injected: `run(argv)` (the gateway supplies it, running as root;
-  § Privileges), `fs`, `now`, `sleep`. A leaf: never `host`, `subprocess` or a feature module. Its one
-  user is [[submodule-server-gateway]].
+  `node:fs`, `node:path`. Every side effect is injected: `run(argv)` (the gateway supplies it, running as
+  root; § Privileges), `fs`, `now`, `sleep`. A leaf: never `host`, `subprocess` or a feature module. Its
+  one user is [[submodule-server-gateway]].
 - **Forbidden:** shell strings or interpolation of any kind, creating or chowning a person's data
-  directory, improvising on a system without systemd.
+  directory, improvising on a system without systemd (OS users) or a reachable engine (containers).
 
 ## OS-user backend
 
@@ -72,13 +76,84 @@ it never routes requests, knows people beyond their id, or reads a person's data
   mode 0600. The data directory belongs to the gateway's per-person layout (by default under the person's
   home, which the host creates as that user); one data directory never serves two people.
 
+## Choosing a backend
+
+The gateway's "Spawner: OS users / containers" setting (`<gatewayDir>/spawner.json`,
+[[submodule-server-gateway]] § State) stores one of `SPAWNER_KINDS` (`os-user`, `container`;
+`isSpawnerKind` guards a stored value) and the gateway builds the backend through
+`createSpawner(kind, options)` with that backend's options; options that do not fit the kind are
+`SPAWNER_INVALID_SPEC`. The gateway builds the same `PersonHostSpec` shape for both, except where each
+backend's paths live: the OS-user socket under `runtimeDirFor(user)` and a data directory in the person's
+home, the container socket under `<socketRoot>/<user>/` and a data directory under `CONTAINER_HOME`.
+
+## Container backend
+
+`createContainerSpawner({ engine: "docker" | "podman", image, run, socketRoot, cpus?, memoryMiB?,
+pidsLimit?, network?, hostUid?, userNamespace? })` runs each person's host in a container of its own.
+
+- **Names and validation.** A person's key is `osUserForPerson(id)`; the container is
+  `thinkrail-host-<user>`, its volume `thinkrail-home-<user>`, both labelled `ai.thinkrail.host=<user>`.
+  Options are validated at construction (`SPAWNER_INVALID_SPEC`): the engine; an image reference (registry,
+  port, path, tag, digest — no spaces, flags or shell syntax); `socketRoot` absolute, normalized, not `/`
+  and only `[A-Za-z0-9._/-]` (it lands inside a `--volume src:dst`, so `:` and `,` are refused); positive
+  limits; a plain network name other than `host`; a non-root `hostUid`. A spec is refused before any
+  command when its `osUser` is not the derived one, its socket is not directly in `<socketRoot>/<user>/`
+  with a plain name, its `dataDir` is not `CONTAINER_HOME` or under it, its `gatewaySecretFile` is not an
+  absolute normalized path, or its `env` breaks the OS-user rules. Every command is an argv; `--env NAME=value` and `--volume` values are single entries.
+- **Support.** Linux and a reachable engine (`<engine> version` exits 0), checked once; else
+  `SPAWNER_UNSUPPORTED`. A unix socket created inside Docker Desktop's VM is not reachable from the
+  macOS host, so macOS is not supported.
+- **`ensure`, in order:** `install -d -m 0700 <socketRoot>` (root-only: no other host account reaches any
+  person's socket), `install -d -m 0700 -o <hostUid> -g <hostUid> <socketRoot>/<user>`, the person's
+  gateway link copied in as `install -m 0600 -o <hostUid> -g <hostUid> <gatewaySecretFile>
+  <socketRoot>/<user>/gateway-secret` (the host reads it at the mount, as an OS-user host reads its copy
+  beside its socket); `volume inspect`,
+  else `volume create`; `container inspect --format {{.State.Status}}` (`running`/`restarting` is running,
+  the engines' other states stopped, an unknown one `SPAWNER_COMMAND_FAILED`, a "no such" answer
+  missing). A running container is left alone; a stopped one is `rm --force`d and run again, so a restart
+  picks up the current image; then a stale socket is unlinked and the host started:
+
+  ```
+  <engine> run --detach --name thinkrail-host-<user> --label ai.thinkrail.host=<user>
+    --user 1000:1000 --read-only --tmpfs /tmp:rw,nosuid,nodev,size=1g --tmpfs /var/tmp:rw,nosuid,nodev,size=256m
+    --cap-drop ALL --security-opt no-new-privileges --cpus=<n> --memory=<m>m --memory-swap=<m>m
+    --pids-limit=<n> --restart on-failure [--network <name>] [--userns=auto]
+    --volume thinkrail-home-<user>:/home/thinkrail[:idmap] --volume <socketRoot>/<user>:/run/thinkrail[:idmap]
+    [--env K=V, sorted]… --env THINKRAIL_DATA_DIR=<dataDir> <image> serve --port 0
+    --socket /run/thinkrail/<name> --gateway-secret-file /run/thinkrail/gateway-secret
+  ```
+
+  It waits up to 15 s for an lstat'ed socket owned by `hostUid` with no group/other bits; on expiry the
+  container is removed and `SPAWNER_START_TIMEOUT` thrown. Calls for one person are serialized.
+- **Isolation.** No published port and never the host network: the socket is the only way in. Outbound
+  traffic (providers, git remotes, package registries) goes through the engine's NAT network, or the
+  `network` the admin names — a dedicated bridge with inter-container traffic off is the recommended one.
+  The root filesystem is read-only; the person's home (and the data directory, workspaces, caches and the
+  binary's staged assets in it) is the named volume, `/tmp` and `/var/tmp` are tmpfs. Swap counts against
+  the memory limit.
+- **User namespaces.** Podman gives each container a namespace of its own (`--userns=auto`) and mounts
+  both volumes `:idmap`, so files keep the image user's on-disk ids (1000) across re-created containers,
+  whichever range the namespace got. That needs a kernel and filesystem with idmapped mounts and a Podman
+  that supports `idmap` on volumes; `userNamespace: false` turns both off. Docker's user namespace is a
+  daemon setting (`userns-remap`), never per container; with it on, `hostUid` is the remapped id of uid
+  1000 (the subordinate range's start + 1000).
+- **`status`:** the container's state, else `stopped` when the volume exists, else `missing`. **`stop`**
+  removes the container (`rm --force`) and keeps the volume.
+- **The image** is `packages/server/spawner/Dockerfile`, built with `--build-arg THINKRAIL_VERSION=<the
+  gateway's version>` (an exact `X.Y.Z` or `X.Y.Z-nightly.N`; `latest` is refused) and tagged with it, so
+  a person's host always matches the gateway's release ([[remote-access]] Decision 9). On
+  `node:22-bookworm-slim` it adds bash, git, python 3 (pip, venv), the build toolchain, ripgrep, jq and
+  ssh, renames the base image's uid-1000 user to `thinkrail`, installs the binary with the published
+  installer at that version's tag (checksum verified) into `/opt/thinkrail`, and runs as 1000:1000 with
+  the binary as its entrypoint. A release pipeline pins the base by digest.
+
 ## Privileges
 
-`getent`, `systemctl show` and `systemd-run --version` need none. `useradd`, the three `install`s,
-`systemd-run` and `systemctl stop` need root. Root is the supported deployment, and `thinkrail gateway`
-requires it ([[submodule-server-gateway]] § Runtime), because the readiness lstat and the gateway's later
-connect reach into a 0700 directory owned by the person. A gateway that delegated only the commands would
-need sudo ≥ 1.9.10 (anchored regular-expression arguments) and exactly:
+For the OS-user backend, `getent`, `systemctl show` and `systemd-run --version` need none. `useradd`, the
+three `install`s, `systemd-run` and `systemctl stop` need root. Root is the supported deployment, and
+`thinkrail gateway` requires it ([[submodule-server-gateway]] § Runtime), because the readiness lstat and
+the gateway's later connect reach into a 0700 directory owned by the person. A gateway that delegated only
+the commands would need sudo ≥ 1.9.10 (anchored regular-expression arguments) and exactly:
 
 ```sudoers
 Cmnd_Alias TR_PROVISION = \
@@ -97,3 +172,8 @@ and the unit to the same account, and `--setenv` values must not contain spaces 
 provisioning only: a non-root gateway still cannot open a person's socket, and the runner the gateway
 supplies today calls every command directly, without `sudo`. A setgid, group-traversable runtime directory
 with a group-writable socket is the candidate that would let it ([[submodule-server-gateway]] § Runtime).
+
+The container backend needs the engine (Docker's socket is root-equivalent; rootful Podman is root) and
+root for both `install`s and for connecting to sockets owned by `hostUid` in a root-only directory, so a
+root gateway is its supported deployment too. Rootless Podman is not: its sockets would belong to a
+subordinate uid the gateway's account cannot connect as.

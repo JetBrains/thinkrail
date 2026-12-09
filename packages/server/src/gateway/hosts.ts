@@ -10,11 +10,10 @@ import {
 import { CodedError, errorCodeOf } from "@thinkrail/shared/codedError";
 import { logger } from "../log";
 import { type GatewayLink, type PeopleState, signGatewayPrincipal } from "../people";
-import { type HostSpawner, osUserForPerson, runtimeDirFor } from "../spawner";
+import { type HostSpawner, osUserForPerson } from "../spawner";
 import type { GatewayStore } from "./store";
 
 const log = logger("gateway");
-const SOCKET_NAME = "host.sock";
 const HOST_ERRORS: ReadonlySet<string> = new Set<GatewayHostError>([
 	"SPAWNER_UNSUPPORTED",
 	"SPAWNER_INVALID_SPEC",
@@ -29,6 +28,8 @@ export interface PersonHostsOptions {
 	readonly people: () => PeopleState;
 	/** Each person's host data directory, by their OS user. */
 	readonly dataDirFor: (osUser: string) => string;
+	/** Each person's host socket, by their OS user; where it lives is the spawner backend's. */
+	readonly socketFor: (osUser: string) => string;
 	/** Passed to every person's host (the gateway's public host names, so its request guard admits them). */
 	readonly env: Readonly<Record<string, string>>;
 	/** The origin of the gateway's loopback model proxy, known once it listens. */
@@ -70,7 +71,7 @@ export class PersonHosts {
 			const { socketPath } = await this.#options.spawner.ensure({
 				personId,
 				osUser,
-				socketPath: `${runtimeDirFor(osUser)}/${SOCKET_NAME}`,
+				socketPath: this.#options.socketFor(osUser),
 				dataDir: this.#options.dataDirFor(osUser),
 				gatewaySecretFile: path,
 				env: { ...this.#options.env },

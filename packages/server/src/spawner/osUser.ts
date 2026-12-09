@@ -67,7 +67,7 @@ export const nodeSpawnerFs: SpawnerFs = {
 	},
 };
 
-function refuse(code: WsErrorCode, message: string): never {
+export function refuse(code: WsErrorCode, message: string): never {
 	throw new CodedError(code, message);
 }
 
@@ -90,7 +90,7 @@ function unitFor(osUser: string): string {
 	return `thinkrail-host-${osUser}`;
 }
 
-function isCanonicalAbsolute(path: string): boolean {
+export function isCanonicalAbsolute(path: string): boolean {
 	return isAbsolute(path) && normalize(path) === path && !path.endsWith("/");
 }
 
@@ -111,14 +111,45 @@ function validateSpec(spec: PersonHostSpec): void {
 	if (!isCanonicalAbsolute(spec.gatewaySecretFile)) {
 		refuse("SPAWNER_INVALID_SPEC", "the gateway secret file must be an absolute, normalized path");
 	}
-	for (const [name, value] of Object.entries(spec.env)) {
+	validateEnv(spec.env);
+}
+
+export function validateEnv(env: Record<string, string>): void {
+	for (const [name, value] of Object.entries(env)) {
 		if (!ENV_NAME.test(name) || name === DATA_DIR_ENV || /[\0\n]/.test(value)) {
 			refuse("SPAWNER_INVALID_SPEC", "an environment entry is not allowed");
 		}
 	}
 }
 
-function describeFailure(argv: readonly string[], result: CommandResult): string {
+/** The spec's environment as sorted `name=value` entries, the data directory last. */
+export function envEntries(spec: PersonHostSpec): string[] {
+	return [
+		...Object.entries(spec.env)
+			.sort(([a], [b]) => (a < b ? -1 : 1))
+			.map(([name, value]) => `${name}=${value}`),
+		`${DATA_DIR_ENV}=${spec.dataDir}`,
+	];
+}
+
+/** Runs each person's tasks one after another, so concurrent calls for one person never interleave. */
+export function personQueue(): <T>(personId: string, task: () => Promise<T>) => Promise<T> {
+	const queues = new Map<string, Promise<void>>();
+	return (personId, task) => {
+		const next = (queues.get(personId) ?? Promise.resolve()).then(task);
+		const settled = next.then(
+			() => undefined,
+			() => undefined,
+		);
+		queues.set(personId, settled);
+		void settled.then(() => {
+			if (queues.get(personId) === settled) queues.delete(personId);
+		});
+		return next;
+	};
+}
+
+export function describeFailure(argv: readonly string[], result: CommandResult): string {
 	const command = argv.slice(0, 2).join(" ");
 	if (result.exitCode === null) return `${command} could not be launched`;
 	const detail = result.stderr.trim().split("\n")[0]?.slice(0, 200);
@@ -137,7 +168,7 @@ export function createOsUserSpawner(options: OsUserSpawnerOptions): HostSpawner 
 	}
 
 	let support: Promise<boolean> | null = null;
-	const queues = new Map<string, Promise<void>>();
+	const serial = personQueue();
 
 	async function detectSupport(): Promise<boolean> {
 		if (platform !== "linux" || (await fs.stat(SYSTEMD_BOOTED)) === null) return false;
@@ -202,9 +233,6 @@ export function createOsUserSpawner(options: OsUserSpawnerOptions): HostSpawner 
 		} catch {
 			refuse("SPAWNER_COMMAND_FAILED", "a stale socket could not be removed");
 		}
-		const env = Object.entries(spec.env)
-			.sort(([a], [b]) => (a < b ? -1 : 1))
-			.map(([name, value]) => `--setenv=${name}=${value}`);
 		await must([
 			"systemd-run",
 			`--uid=${spec.osUser}`,
@@ -212,8 +240,7 @@ export function createOsUserSpawner(options: OsUserSpawnerOptions): HostSpawner 
 			`--unit=${unitFor(spec.osUser)}`,
 			"--collect",
 			"--property=Restart=on-failure",
-			...env,
-			`--setenv=${DATA_DIR_ENV}=${spec.dataDir}`,
+			...envEntries(spec).map((entry) => `--setenv=${entry}`),
 			"--",
 			thinkrailBinary,
 			"serve",
@@ -251,19 +278,6 @@ export function createOsUserSpawner(options: OsUserSpawnerOptions): HostSpawner 
 			refuse("SPAWNER_START_TIMEOUT", "the person's host did not open its socket in time");
 		}
 		return { socketPath: spec.socketPath };
-	}
-
-	function serial<T>(personId: string, task: () => Promise<T>): Promise<T> {
-		const next = (queues.get(personId) ?? Promise.resolve()).then(task);
-		const settled = next.then(
-			() => undefined,
-			() => undefined,
-		);
-		queues.set(personId, settled);
-		void settled.then(() => {
-			if (queues.get(personId) === settled) queues.delete(personId);
-		});
-		return next;
 	}
 
 	return {

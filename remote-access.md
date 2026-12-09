@@ -99,7 +99,10 @@ phone hears `pi.event` only for the chat it shows (`client.subscribe`). **The te
 gateway** ([[submodule-server-gateway]], [[submodule-web-gateway]], [[module-cli]] § Team gateway):
 `thinkrail gateway`, run as root on Linux with systemd, has its own people — the claimer is its admin,
 others join by invite and an approved code through the same flows — and starts one host per person
-through the OS-user spawner ([[submodule-server-spawner]]) as `serve --socket … --gateway-secret-file …`.
+through the OS-user spawner ([[submodule-server-spawner]]) as `serve --socket … --gateway-secret-file …`;
+its Spawner setting (`spawner.json`) can run each person's host in their own Docker/Podman container
+instead (a host image at the gateway's release, a volume per person, the socket the only way in), whose
+hosts do not reach the shared providers yet ([[submodule-server-gateway]] § Open).
 Each person's host gets its own origin: a port of the gateway's from `--host-ports` (8443–8942), kept
 for good, on the same certificate; the gateway's own port keeps claim, join, sessions, the admin API and
 page. Signing in there hands the person to their host origin with a one-time token (60 s, single-use,
