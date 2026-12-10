@@ -18,7 +18,7 @@ export interface CliOptions {
 
 export type ParseEnv = Record<string, string | undefined>;
 
-const SUBCOMMANDS = ["update", "uninstall", "serve", "claim-link"] as const;
+const SUBCOMMANDS = ["update", "uninstall", "serve", "claim-link", "relay", "relay-token"] as const;
 
 export type Subcommand = (typeof SUBCOMMANDS)[number];
 
@@ -34,14 +34,18 @@ export function bootsHost(argv: readonly string[]): boolean {
 
 export const USAGE = `Usage: thinkrail [options] [project-dir]
        thinkrail serve [--public [--ip <address>] [--domain <name>] | --behind-proxy [--domain <name>]]
-                       [--port <n>] [--socket <path>] [--install]
+                       [--port <n>] [--socket <path>] [--relay] [--relay-url <url> [--relay-token <t>]]
+                       [--install]
        thinkrail claim-link [--url <origin>]
+       thinkrail relay [--ip <address>] [--domain <name>] [--port <n>] [--host-ports <a>-<b>]
+       thinkrail relay-token
        thinkrail update [--channel stable|nightly] [--version X.Y.Z|X.Y.Z-nightly.N|latest]
        thinkrail uninstall [--remove-data|--keep-data] [-y]
 
 Boots the ThinkRail engine host in-process and opens the browser to the app.
 \`serve\` runs a headless host for other devices to reach; \`claim-link\` prints a new
-link that claims it. The \`update\` subcommand re-downloads + installs the latest build
+link that claims it. \`relay\` runs a relay on your own server, through which a host
+behind NAT is reachable; \`relay-token\` mints another token to pair a host with it. The \`update\` subcommand re-downloads + installs the latest build
 for your channel; \`uninstall\` removes ThinkRail from this machine (your app state,
 ~/.thinkrail or THINKRAIL_DATA_DIR, is kept unless you ask for it to go). Each takes \`--help\`.
 
@@ -158,17 +162,34 @@ export interface ServeIdentifier {
 	value: string;
 }
 
+/** One port per host a relay pairs, for its browsers. */
+export interface PortRange {
+	first: number;
+	last: number;
+}
+
 export interface ServeOptions {
 	mode: ServeMode;
 	port: number;
 	/** `--ip` / `--domain`, in order; with `--public` and none given, the detected public IP is used. */
 	identifiers: ServeIdentifier[];
 	socket: string | undefined;
+	/** `--relay`: also serve the relay role on these ports. */
+	relay: { port: number; hostPorts: PortRange } | undefined;
+	/** `--relay-url`: keep a link to this relay, pairing with `relayToken` the first time. */
+	relayUrl: string | undefined;
+	relayToken: string | undefined;
 	install: boolean;
 	noAnalytics: boolean;
 	verbose: boolean;
 	help: boolean;
 }
+
+/** \`thinkrail relay\`'s ports by default. */
+export const RELAY_HOST_PORTS: PortRange = { first: 8443, last: 8542 };
+/** \`serve --public --relay\` keeps 443 for the host itself. */
+export const SERVE_RELAY_PORT = 8443;
+export const SERVE_RELAY_HOST_PORTS: PortRange = { first: 8444, last: 8543 };
 
 export const SERVE_USAGE = `Usage: thinkrail serve [options]
 
@@ -187,6 +208,12 @@ Options:
                      its X-Forwarded-Proto / -Host / -For headers.
   --port <n>         Listen port (default ${HTTPS_PORT} with --public, else ${DEFAULT_PORT}).
   --socket <path>    Also listen on a unix socket, created 0600.
+  --relay            With --public, also relay for your hosts behind NAT, on
+                     --relay-port (default ${SERVE_RELAY_PORT}) and one port per host from
+                     --relay-host-ports (default ${SERVE_RELAY_HOST_PORTS.first}-${SERVE_RELAY_HOST_PORTS.last}).
+  --relay-url <url>  Stay reachable through your relay (the wss://… URL \`thinkrail relay\`
+                     printed); browsers and your devices reach this host through it.
+  --relay-token <t>  The relay's one-time pairing token, needed the first time.
   --install          Install a user service (systemd on Linux, launchd on macOS)
                      that runs \`thinkrail serve\` with the same options.
   --no-analytics     Disable additional usage analytics this run.
@@ -209,6 +236,68 @@ Options:
   --url <origin>   The host to ask (default: the running \`thinkrail serve\`).
   -h, --help       Show this help.`;
 
+export const RELAY_USAGE = `Usage: thinkrail relay [options]
+
+Runs a relay on a server you own, through which your hosts behind NAT are
+reachable: a host keeps a link to it, your installed clients reach the host
+through it end to end, and browsers open the host at its own relay port, served
+over https with a Let's Encrypt certificate. It prints the relay URL, its
+fingerprint and a one-time pairing token; pass both to \`thinkrail serve --relay-url
+<url> --relay-token <token>\` on the host, or paste them in its Settings → People &
+devices → Remote access.
+
+Options:
+  --ip <address>          The public IP address to certify (repeatable).
+                          Default: this machine's public address, when it has one.
+  --domain <name>         A domain name pointing at this machine (repeatable).
+  --port <n>              Port for hosts' links and installed clients (default ${HTTPS_PORT}).
+  --host-ports <a>-<b>    One port per paired host, for its browsers
+                          (default ${RELAY_HOST_PORTS.first}-${RELAY_HOST_PORTS.last}).
+  --verbose               Debug-level logging.
+  -h, --help              Show this help.
+
+Port 80 answers the certificate's challenge.
+
+Env:
+  THINKRAIL_ACME_DIRECTORY   ACME directory URL (default Let's Encrypt; e.g. its staging).`;
+
+export const RELAY_TOKEN_USAGE = `Usage: thinkrail relay-token
+
+Mints a new one-time token for pairing a host with the relay of this data dir
+(the last one stops working). It works for an hour.`;
+
+export interface RelayOptions {
+	port: number;
+	hostPorts: PortRange;
+	identifiers: ServeIdentifier[];
+	verbose: boolean;
+	help: boolean;
+}
+
+function parsePortRange(flag: string, raw: string): PortRange {
+	const match = /^(\d+)-(\d+)$/.exec(raw);
+	const first = match?.[1] === undefined ? undefined : parsePort(match[1]);
+	const last = match?.[2] === undefined ? undefined : parsePort(match[2]);
+	if (first === undefined || last === undefined || first === 0 || last < first) {
+		throw new Error(`Invalid ${flag}: ${raw} (expected <first>-<last>)`);
+	}
+	return { first, last };
+}
+
+/** A relay URL's shape (ws/wss/http/https with the relay key in its fragment); the host checks the rest. */
+function relayUrlOf(raw: string): string {
+	let url: URL;
+	try {
+		url = new URL(raw);
+	} catch {
+		throw new Error(`Invalid --relay-url: ${raw}`);
+	}
+	if (!["wss:", "ws:", "https:", "http:"].includes(url.protocol) || url.hash.length < 2) {
+		throw new Error(`Invalid --relay-url: ${raw} (expected the wss://…#… URL the relay printed)`);
+	}
+	return raw;
+}
+
 const DOMAIN =
 	/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 
@@ -221,6 +310,11 @@ export function parseServeArgs(argv: readonly string[]): ServeOptions {
 	let noAnalytics = false;
 	let verbose = false;
 	let help = false;
+	let relay = false;
+	let relayPort: number | undefined;
+	let relayHostPorts: PortRange | undefined;
+	let relayUrl: string | undefined;
+	let relayToken: string | undefined;
 	const identifiers: ServeIdentifier[] = [];
 
 	for (let i = 0; i < argv.length; i += 1) {
@@ -231,7 +325,19 @@ export function parseServeArgs(argv: readonly string[]): ServeOptions {
 			return read.value;
 		};
 		if (arg === "--public") publicMode = true;
-		else if (arg === "--behind-proxy") behindProxy = true;
+		else if (arg === "--relay") relay = true;
+		else if (arg === "--relay-port" || arg.startsWith("--relay-port=")) {
+			const raw = value();
+			relayPort = parsePort(raw);
+			if (relayPort === undefined) throw new Error(`Invalid --relay-port: ${raw}`);
+		} else if (arg === "--relay-host-ports" || arg.startsWith("--relay-host-ports=")) {
+			relayHostPorts = parsePortRange("--relay-host-ports", value());
+		} else if (arg === "--relay-url" || arg.startsWith("--relay-url=")) {
+			relayUrl = relayUrlOf(value());
+		} else if (arg === "--relay-token" || arg.startsWith("--relay-token=")) {
+			relayToken = value();
+			if (relayToken.trim() === "") throw new Error("Invalid --relay-token: value is empty");
+		} else if (arg === "--behind-proxy") behindProxy = true;
 		else if (arg === "--install") install = true;
 		else if (arg === "--no-analytics") noAnalytics = true;
 		else if (arg === "--verbose") verbose = true;
@@ -261,12 +367,28 @@ export function parseServeArgs(argv: readonly string[]): ServeOptions {
 	if (!publicMode && !behindProxy && identifiers.length > 0) {
 		throw new Error("--domain needs --public or --behind-proxy");
 	}
+	if (relay && !publicMode)
+		throw new Error("--relay needs --public: browsers reach the relay over https");
+	if (!relay && (relayPort !== undefined || relayHostPorts !== undefined)) {
+		throw new Error("--relay-port and --relay-host-ports need --relay");
+	}
+	if (relayToken !== undefined && relayUrl === undefined) {
+		throw new Error("--relay-token needs --relay-url");
+	}
 	const mode: ServeMode = publicMode ? "public" : behindProxy ? "proxy" : "local";
 	return {
 		mode,
 		port: port ?? (mode === "public" ? HTTPS_PORT : DEFAULT_PORT),
 		identifiers,
 		socket,
+		relay: relay
+			? {
+					port: relayPort ?? SERVE_RELAY_PORT,
+					hostPorts: relayHostPorts ?? SERVE_RELAY_HOST_PORTS,
+				}
+			: undefined,
+		relayUrl,
+		relayToken,
 		install,
 		noAnalytics,
 		verbose,
@@ -298,9 +420,60 @@ export function serveArgv(options: ServeOptions, socketPath: string | undefined)
 		"--port",
 		String(options.port),
 		...(socketPath ? ["--socket", socketPath] : []),
+		...(options.relay
+			? [
+					"--relay",
+					"--relay-port",
+					String(options.relay.port),
+					"--relay-host-ports",
+					`${options.relay.hostPorts.first}-${options.relay.hostPorts.last}`,
+				]
+			: []),
+		...(options.relayUrl ? ["--relay-url", options.relayUrl] : []),
+		...(options.relayToken ? ["--relay-token", options.relayToken] : []),
 		...(options.noAnalytics ? ["--no-analytics"] : []),
 		...(options.verbose ? ["--verbose"] : []),
 	];
+}
+
+export function parseRelayArgs(argv: readonly string[]): RelayOptions {
+	let port: number | undefined;
+	let hostPorts: PortRange | undefined;
+	let verbose = false;
+	let help = false;
+	const identifiers: ServeIdentifier[] = [];
+	for (let i = 0; i < argv.length; i += 1) {
+		const arg = argv[i] as string;
+		const value = (): string => {
+			const read = readFlagValue(arg, argv[i + 1]);
+			i += read.consumed - 1;
+			return read.value;
+		};
+		if (arg === "--verbose") verbose = true;
+		else if (arg === "-h" || arg === "--help") help = true;
+		else if (arg === "--port" || arg.startsWith("--port=")) {
+			const raw = value();
+			port = parsePort(raw);
+			if (port === undefined) throw new Error(`Invalid --port: ${raw}`);
+		} else if (arg === "--host-ports" || arg.startsWith("--host-ports=")) {
+			hostPorts = parsePortRange("--host-ports", value());
+		} else if (arg === "--ip" || arg.startsWith("--ip=")) {
+			const raw = value();
+			if (isIP(raw) === 0) throw new Error(`Invalid --ip: ${raw}`);
+			identifiers.push({ type: "ip", value: raw });
+		} else if (arg === "--domain" || arg.startsWith("--domain=")) {
+			const raw = value();
+			if (!DOMAIN.test(raw)) throw new Error(`Invalid --domain: ${raw}`);
+			identifiers.push({ type: "dns", value: raw.toLowerCase() });
+		} else throw new Error(`Unknown option: ${arg}`);
+	}
+	return {
+		port: port ?? HTTPS_PORT,
+		hostPorts: hostPorts ?? RELAY_HOST_PORTS,
+		identifiers,
+		verbose,
+		help,
+	};
 }
 
 export function parseClaimLinkArgs(argv: readonly string[]): {

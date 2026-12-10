@@ -15,6 +15,7 @@ import {
 	normalizeAccessName,
 	OWNER_TOKEN_PARAM,
 	type PendingJoin,
+	RELAY_PROTOCOL_VERSION,
 	TAILSCALE_PROTOCOL_VERSION,
 	type WsMethodName,
 	type WsParams,
@@ -56,6 +57,7 @@ import { toast, useAppStore } from "@/store";
 import { errorText, getTransport } from "@/transport";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { expiryText, InviteDialog, type InviteTarget, ROLE_COPY } from "./InviteDialog";
+import { RelaySettings } from "./RelaySettings";
 import { SETTING, settingProps } from "./settingsCatalog";
 import { TailscaleSettings } from "./TailscaleSettings";
 
@@ -610,6 +612,9 @@ function PeoplePage({ state }: { state: AccessState }) {
 							))}
 						</SettingsList>
 					</SettingsGroup>
+				) : null}
+				{protocolVersion !== null && protocolVersion >= RELAY_PROTOCOL_VERSION ? (
+					<RelaySettings relay={state.relay} />
 				) : null}
 				{protocolVersion !== null && protocolVersion >= TAILSCALE_PROTOCOL_VERSION ? (
 					<TailscaleSettings settings={state.tailscale} ownerLogins={owner?.tailnetLogins ?? []} />

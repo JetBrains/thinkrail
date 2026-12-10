@@ -1927,7 +1927,14 @@ a project picker, the prompt hero, and the reused
   opening `InviteDialog`); **Waiting for approval** (each pending join with its six-digit code, Approve and
   Deny); **People**, owner first (rename; role menu and remove for everyone but the owner person);
   **Devices**, one subheading per person, each device with when it was added and last seen, rename and
-  revoke; **Open invites** with Cancel; **Tailscale** (from `TAILSCALE_PROTOCOL_VERSION`,
+  revoke; **Open invites** with Cancel; **Remote access** (from `RELAY_PROTOCOL_VERSION`, `RelaySettings` over
+  the props-driven `RelayPanel`, [[submodule-server-host]] § Relay): *Make reachable through my relay* — the
+  relay URL (checked by contracts' `parseRelayUrl`, Connect stays disabled until it parses) and the
+  one-time token, sent with `access.relayLink` — then the link's status from `access.state.relay`
+  (connecting, reachable at its browser URL with the installed apps' URL, retrying, refused, or not the relay
+  the URL names), the form keeping the link's URL (a fresh token re-pairs, another URL switches relays), and
+  *Stop using this relay* (`access.relayUnlink`, disabled without a link; both rows stay shown so search
+  reaches them); **Tailscale** (from `TAILSCALE_PROTOCOL_VERSION`,
   `TailscaleSettings` over the props-driven `TailscalePanel`): what the host detects
   (`access.tailscaleStatus` on open — its tailnet name and tailnet, not running, or still looking), the *Use
   Tailscale identity* switch and, disabled while it is off (still shown, so search reaches each row), *New tailnet people* (Ask me, or Join as Viewer /

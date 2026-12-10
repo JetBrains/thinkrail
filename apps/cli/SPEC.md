@@ -6,7 +6,7 @@ title: CLI host launcher
 parent: architecture
 depends-on: [module-server, module-shared]
 tags: [host]
-references: [module-artifact-tests, remote-access, submodule-server-host]
+references: [module-artifact-tests, remote-access, submodule-server-host, submodule-server-relay]
 ---
 
 ## Responsibility
@@ -43,12 +43,12 @@ logic lives in `packages/server`.
 
 ## Interface
 
-`bin` = `./src/index.ts` (bun runs the TS source directly). A leading `update`, `uninstall`, `serve` or
-`claim-link` positional is a **subcommand** (`thinkrail update [--channel stable|nightly]
+`bin` = `./src/index.ts` (bun runs the TS source directly). A leading `update`, `uninstall`, `serve`,
+`claim-link`, `relay` or `relay-token` positional is a **subcommand** (`thinkrail update [--channel stable|nightly]
 [--version X.Y.Z|X.Y.Z-nightly.N|latest]`,
 `thinkrail uninstall [--remove-data|--keep-data] [-y]`, `thinkrail serve …`, `thinkrail claim-link
-[--url <origin>]`) intercepted before the launch flags — see *Self-update* / *Uninstall* / *Headless
-host* below. The set lives in `args.ts` (`parseSubcommand`, `bootsHost`) because the compiled entry needs
+[--url <origin>]`, `thinkrail relay …`, `thinkrail relay-token`) intercepted before the launch flags — see
+*Self-update* / *Uninstall* / *Headless host* / *Relay* below. The set lives in `args.ts` (`parseSubcommand`, `bootsHost`) because the compiled entry needs
 it too: only a launch and `serve` boot the host, so the others must not pay for (or, in `uninstall`'s
 case, re-create) the staged asset cache. Otherwise the launch args: `--port` (stable default 24242,
 scans upward to the next free port on collision), `--host` (default `127.0.0.1`: Bun binds `localhost` to `::1` alone on macOS, which
@@ -105,18 +105,45 @@ journald or a log file. Modes (`parseServeArgs`, `servePlan`, both pure):
   request guard. Without it there is no public URL, links use the page's own origin, and the proxied name
   must be listed in `THINKRAIL_ALLOWED_HOSTS`.
 - **`--socket <path>`** adds a 0600 unix-socket listener (resolved to an absolute path).
+- **`--relay`** (with `--public`) also serves the relay role (*Relay* below) on the host's certificate:
+  `--relay-port` (8443, since the host keeps 443) and one port per paired host from
+  `--relay-host-ports` (8444–8543). `serve` prints the relay URL, its fingerprint and a pairing token.
+- **`--relay-url <url>` [`--relay-token <t>`]** keeps the host reachable through that relay
+  ([[submodule-server-host]] § Relay), in any mode — typically the local default on a Mac behind NAT.
+  The token is needed until the relay first admits the host; after that the host returns to the
+  remembered link on every start. When the link opens, `serve` prints `through the relay → <browser
+  URL>`, the installed clients' URL and, while the host has no owner, a claim link on the relay's
+  origin; a refusal or a relay that is not the pinned one is said on stderr.
 - **`--install`** writes a user service that runs the same options (`serveArgv`, restating the parsed
   options with the absolute socket path) with `THINKRAIL_DATA_DIR` / `THINKRAIL_STATIC_DIR` /
   `THINKRAIL_ACME_DIRECTORY` passed through, and starts it (`src/service.ts`: pure `serviceDefinition`,
   then `installService`): a systemd user unit (`~/.config/systemd/user/thinkrail.service`, words escaped
   for systemd's `%`, `$` and quoting; `daemon-reload`, `enable --now`) on Linux, a launchd agent
   (`~/Library/LaunchAgents/ai.thinkrail.serve.plist`, `KeepAlive`; `bootout` then `bootstrap`) on macOS,
-  nothing elsewhere. On Linux it prints `loginctl enable-linger` and, for a port below 1024,
+  nothing elsewhere. The relay flags are restated too, the one-time token included (the service's
+first start pairs with it; later starts send it and the relay ignores it). On Linux it prints `loginctl enable-linger` and, for a port below 1024,
   `setcap cap_net_bind_service=+ep <program>` — a user manager cannot grant the capability itself, and a
   `thinkrail update` that replaces the binary drops it.
 
 While it runs, `serve` keeps `<dataDir>/serve.json` (`{ pid, url, serverName? }`: a loopback origin and,
 for https, the identifier its certificate is checked against) and removes it on exit.
+
+## Relay (`thinkrail relay`, `thinkrail relay-token`)
+
+`src/relay.ts` runs the relay role alone through the server's `bootRelay` ([[submodule-server-relay]],
+[[remote-access]] Decision 5): on a server the user owns, a home host behind NAT keeps a link to it,
+installed clients reach the host through it end to end and browsers open the host at its own relay
+port. Options (`parseRelayArgs`, pure): `--ip` / `--domain` (certified, as `serve --public`; the
+detected public IP by default, and the command refuses behind NAT), `--port` (443: the hosts' links and
+installed clients), `--host-ports <a>-<b>` (8443–8542, one per paired host, kept across restarts) and
+`--verbose`; port 80 answers http-01 and redirects. It binds `::` for an IPv6 identifier, else
+`0.0.0.0`, and honours `THINKRAIL_ACME_DIRECTORY`. It prints `thinkrail relay → <relay URL>` (the
+fragment is the relay's key, which the host pins), `fingerprint: …`, each paired host's browser URL and
+`pairingText`: a one-time pairing token (an hour) with the exact `thinkrail serve --relay-url … --relay-token …`
+line and the Settings alternative. The token is printed like the claim link: it grants pairing a host
+with this relay, not access to anything. While it runs, `<dataDir>/relay.json` (`{ pid, url }`) names the
+relay; `thinkrail relay-token` mints the next token into `<dataDir>/relay/` (the running relay reads it on
+the next pairing) and prints it with that URL.
 
 ## Claim link (`thinkrail claim-link`)
 
@@ -390,9 +417,9 @@ and `trash`'s **native helper sidecars** (which macOS/Windows must execute from 
 ## Boundary
 
 - **Owns:** `src/args.ts` (pure `parseArgs(argv, env) → CliOptions` + `parseSubcommand` + `bootsHost` +
-  `USAGE`, and `serve` / `claim-link`'s `parseServeArgs`, `publicUrlsOf`, `serveArgv`,
-  `parseClaimLinkArgs` and usage), `src/serve.ts`, `src/service.ts`, `src/claimLink.ts` (with
-  `<dataDir>/serve.json`), `src/qr.ts`,
+  `USAGE`, and `serve` / `claim-link` / `relay`'s `parseServeArgs`, `publicUrlsOf`, `serveArgv`,
+  `parseClaimLinkArgs`, `parseRelayArgs` and usage), `src/serve.ts`, `src/service.ts`, `src/claimLink.ts` (with
+  `<dataDir>/serve.json`), `src/relay.ts` (with `<dataDir>/relay.json`), `src/qr.ts`,
   `src/index.ts` (the run-from-source `bootstrap()`: shell env → server → browser open → signal handlers),
   and the binary build (`scripts/build-binary.ts`,
   `scripts/artifactName.ts` — exposed as `@thinkrail/cli/artifact` and the one place the artifact filename
@@ -409,7 +436,7 @@ and `trash`'s **native helper sidecars** (which macOS/Windows must execute from 
   integration remains a server/auth feature; the launcher has no Central subcommand or protocol implementation.
 - **Allowed deps:** `@thinkrail/server` (`bootHost`, `registerBundledRuntime`, build-support, `dataDir` — the
   uninstaller has to name the app state dir, and must name the *same* one the host uses —, `ownerUrl`,
-  `claimUrl`, `detectPublicIp`, `storedOwnerToken`), `qrcode` (the terminal QR),
+  `claimUrl`, `detectPublicIp`, `storedOwnerToken`, `bootRelay`, `mintPairingToken`), `qrcode` (the terminal QR),
   `@thinkrail/shared/startupMark` (the shared boot
   signature renderer) + `@thinkrail/shared/version` (the shared release identity) +
   `@thinkrail/shared/windowsIdentity` (the Windows file properties and ICO the build stamps), Bun/Node;

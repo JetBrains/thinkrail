@@ -1,0 +1,157 @@
+import {
+	type AccessRelayLink,
+	type AccessRelayLinkParams,
+	type AccessRelayStatus,
+	parseRelayUrl,
+} from "@thinkrail/contracts";
+import type { MessageKey } from "@thinkrail/locales";
+import { t as translate, useT } from "@thinkrail/locales/react";
+import { Button } from "@thinkrail/ui/button";
+import { cn } from "@thinkrail/ui/utils";
+import { type FormEvent, useState } from "react";
+import { SETTINGS_INPUT, SettingsGroup, SettingsLine, SettingsRow } from "@/settingsKit";
+import { toast } from "@/store";
+import { errorText, getTransport } from "@/transport";
+import { SETTING, settingProps } from "./settingsCatalog";
+
+const STATUS_COPY: { readonly [K in AccessRelayStatus]: MessageKey } = {
+	connecting: "settings.people.relay.status.connecting",
+	connected: "settings.people.relay.status.connected",
+	retrying: "settings.people.relay.status.retrying",
+	refused: "settings.people.relay.status.refused",
+	mismatch: "settings.people.relay.status.mismatch",
+};
+
+function RelayForm({
+	initialUrl,
+	onSubmit,
+}: {
+	initialUrl: string;
+	onSubmit: (params: AccessRelayLinkParams) => void;
+}) {
+	const t = useT();
+	const [url, setUrl] = useState(initialUrl);
+	const [token, setToken] = useState("");
+	const valid = parseRelayUrl(url) !== null;
+	const submit = (event: FormEvent) => {
+		event.preventDefault();
+		if (!valid) return;
+		const trimmed = token.trim();
+		onSubmit(trimmed ? { url: url.trim(), token: trimmed } : { url: url.trim() });
+	};
+	return (
+		<form className="flex w-full flex-wrap items-center gap-8" onSubmit={submit}>
+			<input
+				data-testid="access-relay-url"
+				aria-label={t("settings.people.relay.url.label")}
+				autoComplete="off"
+				spellCheck={false}
+				placeholder={t("settings.people.relay.url.placeholder")}
+				value={url}
+				aria-invalid={url.trim() !== "" && !valid}
+				onChange={(event) => setUrl(event.target.value)}
+				className={cn(SETTINGS_INPUT, "min-w-0 flex-[2]")}
+			/>
+			<input
+				data-testid="access-relay-token"
+				aria-label={t("settings.people.relay.token.label")}
+				autoComplete="off"
+				spellCheck={false}
+				placeholder={t("settings.people.relay.token.placeholder")}
+				value={token}
+				onChange={(event) => setToken(event.target.value)}
+				className={cn(SETTINGS_INPUT, "min-w-0 flex-1")}
+			/>
+			<Button
+				type="submit"
+				variant="outline"
+				size="m"
+				tabIndex={0}
+				data-testid="access-relay-connect"
+				disabled={!valid}
+			>
+				{t("settings.people.relay.connect")}
+			</Button>
+		</form>
+	);
+}
+
+export interface RelayPanelProps {
+	readonly relay: AccessRelayLink | undefined;
+	readonly onLink: (params: AccessRelayLinkParams) => void;
+	readonly onUnlink: () => void;
+}
+
+/** People & devices → Remote access: the relay this host is reachable through, and how it stands. */
+export function RelayPanel({ relay, onLink, onUnlink }: RelayPanelProps) {
+	const t = useT();
+	return (
+		<SettingsGroup
+			title={t("settings.people.relay.title")}
+			description={t("settings.people.relay.description")}
+			testId="access-relay-group"
+		>
+			{relay ? (
+				<SettingsLine rowId="relay-status" testId="access-relay-status" className="py-8">
+					<div className="flex min-w-0 flex-col gap-2">
+						<p
+							data-status={relay.status}
+							className="wrap-anywhere tr-text-metadata text-text-muted"
+						>
+							{t(STATUS_COPY[relay.status], { url: relay.browserUrl ?? relay.url })}
+						</p>
+						{relay.status === "connected" && relay.clientUrl ? (
+							<p className="wrap-anywhere tr-text-metadata text-text-muted">
+								{t("settings.people.relay.clients", { url: relay.clientUrl })}
+							</p>
+						) : null}
+					</div>
+				</SettingsLine>
+			) : null}
+			<SettingsRow
+				{...settingProps(t, SETTING.relayLink)}
+				layout="stacked"
+				control={
+					<RelayForm key={relay?.url ?? ""} initialUrl={relay?.url ?? ""} onSubmit={onLink} />
+				}
+			/>
+			<SettingsRow
+				{...settingProps(t, SETTING.relayUnlink)}
+				sides={
+					<Button
+						variant="outline"
+						size="m"
+						tabIndex={0}
+						data-testid="access-relay-unlink"
+						disabled={!relay}
+						onClick={onUnlink}
+					>
+						{t("settings.people.relay.unlink.button")}
+					</Button>
+				}
+			/>
+		</SettingsGroup>
+	);
+}
+
+function failed(err: unknown): void {
+	toast.error(
+		errorText(err, translate("settings.people.actionFailed")),
+		translate("settings.people.actionFailed"),
+	);
+}
+
+/** The relay panel over the wire: `access.relayLink` / `access.relayUnlink`; `access.changed` brings the status. */
+export function RelaySettings({ relay }: { relay: AccessRelayLink | undefined }) {
+	return (
+		<RelayPanel
+			relay={relay}
+			onLink={(params) => {
+				getTransport().request("access.relayLink", params).catch(failed);
+			}}
+			onUnlink={() => {
+				getTransport().request("access.relayUnlink", {}).catch(failed);
+			}}
+		/>
+	);
+}

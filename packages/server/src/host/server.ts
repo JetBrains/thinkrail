@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { join, normalize } from "node:path";
+import { type ChannelTransport, ServerSocketTransport } from "@thinkrail/channel";
 import type {
+	AccessRelayLink,
 	HostPlatform,
 	HostUpdateNotice,
 	MethodAccess,
@@ -31,6 +33,7 @@ import {
 	MCP_PROTOCOL_VERSION,
 	PI_PACKAGES_PROTOCOL_VERSION,
 	PROTOCOL_VERSION,
+	parseRelayUrl,
 	SPEECH_PROTOCOL_VERSION,
 	SPEECH_SOCKET_ROUTE,
 	TEXT_SEARCH_PROTOCOL_VERSION,
@@ -151,7 +154,6 @@ import { forgetImageSession, resetImages, serveImage, setImageSource } from "../
 import { watchLocalLocales } from "../locales";
 import { logger, observeLoggedErrors } from "../log";
 import {
-	accessState,
 	isCurrentPrincipal,
 	liveClaimToken,
 	mintClaimToken,
@@ -171,12 +173,19 @@ import {
 	setProjectPathGuard,
 	setProjectPublisher,
 } from "../projects";
+import {
+	type PortRange,
+	type RelayAssignment,
+	type RelayLimits,
+	type RunningRelay,
+	relayDir,
+	startRelay,
+} from "../relay";
 import { reanchorWorkspace, resolveCommentFromAgent, setReviewPublisher } from "../reviews";
 import { getConfig, setSettingsPublisher } from "../settings";
 import {
 	createSpeechRelay,
 	initSpeech,
-	type SpeechRelay,
 	setSpeechPublisher,
 	speechStatus,
 	stopEngine,
@@ -229,13 +238,12 @@ import { AbandonmentReporter } from "./abandonmentReporter";
 import { ownerRedirect, requestAccess, viewTokenPrincipal } from "./accessAuth";
 import { refusedRoute, resourceLocator } from "./accessGate";
 import { type AccessRequest, createAccessRoutes } from "./accessRoutes";
-import { publishAccessChanged, setAccessWireHost } from "./accessWire";
+import { currentAccessState, publishAccessChanged, setAccessWireHost } from "./accessWire";
 import { createArtifactEventMapper } from "./artifactEvents";
 import { serveChatAttachments } from "./attachments";
-import { type ChannelServing, SocketTransport, serveChannel } from "./channelEndpoint";
+import { type ChannelServing, serveChannel } from "./channelEndpoint";
 import { seesChats } from "./chats";
 import {
-	type ClientData,
 	type ClientLifecycle,
 	ClientRegistry,
 	clientDataOf,
@@ -265,8 +273,9 @@ import {
 } from "./handlers";
 import { HeldSnapshots, terminalsMayResume } from "./heldSnapshots";
 import { initializeHostRuntime } from "./hostRuntime";
+import type { Incoming, SocketData } from "./incoming";
 import { provisionInitialTerminal } from "./initialTerminal";
-import { type HostTls, listen } from "./listeners";
+import { certifiedServer, type HostTls, listen } from "./listeners";
 import { trackLoginOutcome } from "./loginAnalytics";
 import {
 	additionalCapture,
@@ -277,9 +286,13 @@ import {
 	setupObservation,
 } from "./productAnalytics";
 import { projectToolsHost } from "./projectTools";
+import { RateWindow } from "./rateLimit";
+import { createRelayHosting, type RelayHosting, RelayUrlError } from "./relayHost";
+import { type RelayedServing, serveRelayStream } from "./relayStreams";
 import {
 	allowedHostsFromEnv,
 	createRequestGuard,
+	type RequestGuard,
 	refusalResponse,
 	throttledRefusalWarning,
 } from "./requestGuard";
@@ -356,6 +369,21 @@ export interface CreateServerOptions {
 	socket?: string;
 	/** The origins people reach this host at, advertised by `whoami` and `access.state`. */
 	publicUrls?: readonly string[];
+	/** Also serve the relay role (`serve --relay`), with the same certificate. */
+	relay?: HostRelayOptions;
+	/** Pair with this relay and keep a link to it (`serve --relay-url`); else the remembered link. */
+	relayLink?: { readonly url: string; readonly token?: string };
+	/** How the link to a relay connects; a WebSocket by default (tests trust a self-signed relay). */
+	relayConnect?: (url: string) => ChannelTransport;
+}
+
+/** `createServer({ relay })`: where the relay role listens and what it lets each host spend. */
+export interface HostRelayOptions {
+	/** The IP address or domain hosts and browsers reach the relay at. */
+	readonly publicHost: string;
+	readonly port: number;
+	readonly hostPorts: PortRange;
+	readonly limits?: Partial<RelayLimits>;
 }
 
 export interface RunningServer {
@@ -365,22 +393,20 @@ export interface RunningServer {
 	readonly fingerprint: string;
 	/** The claim token waiting to be used while the host has no owner, for the launcher's claim link. */
 	readonly claimToken: { readonly token: string; readonly expiresAt: number } | null;
+	/** The relay this host also serves (`serve --relay`), or null. */
+	readonly relay: RunningRelay | null;
+	/** The link to this host's relay, as Settings shows it, or null without one. */
+	relayLink(): AccessRelayLink | null;
+	/** Calls `listener` on every change of the relay link; returns the unsubscribe. */
+	onRelayLink(listener: (link: AccessRelayLink | null) => void): () => void;
 	startAttributionClaim: () => void;
 	stop: () => void;
 	shutdown: () => Promise<void>;
 }
 
-interface SpeechConnection extends SideConnection {
-	readonly relay: SpeechRelay;
-}
-
-/** `/speech` bypasses the request wire and the registry; a `/channel` socket's streams are its clients. */
-type SocketData =
-	| { readonly route: "wire"; readonly client: ClientData; host?: HostClient }
-	| { readonly route: "speech"; readonly principal: Principal; connection?: SpeechConnection }
-	| { readonly route: "channel"; transport?: SocketTransport };
-
 const CLIENT_REPLAY_RETENTION_MS = 60_000;
+const CHANNEL_HANDSHAKES_PER_MINUTE = 30;
+const MINUTE_MS = 60_000;
 const WS_OUTBOUND_BUFFER_LIMIT_BYTES = 256 * 1024 * 1024;
 const RECENT_FOLDER_CHECK_BUDGET_MS = 250;
 
@@ -437,7 +463,11 @@ function sameHostUpdateRelease(
 	);
 }
 
+const tooManyHandshakes = (): Response =>
+	new Response("too many channel handshakes; try again in a minute", { status: 429 });
+
 export async function createServer(options: CreateServerOptions = {}): Promise<RunningServer> {
+	if (options.relayLink && !parseRelayUrl(options.relayLink.url)) throw new RelayUrlError();
 	applyGitCeiling();
 	process.env.THINKRAIL_DATA_DIR = dataDir();
 	try {
@@ -522,12 +552,35 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		);
 	};
 
-	const guardRequest = createRequestGuard({
-		bindHost: host,
-		allowedHosts: [...allowedHostsFromEnv(), ...publicUrls.map((url) => new URL(url).hostname)],
-	});
+	const allowedHosts = [
+		...allowedHostsFromEnv(),
+		...publicUrls.map((url) => new URL(url).hostname),
+	];
+	const guardRequest = createRequestGuard({ bindHost: host, allowedHosts });
+	const relayGuards = new Map<string, RequestGuard>();
+	const relayGuard = ({ browserUrl }: RelayAssignment): RequestGuard => {
+		let guard = relayGuards.get(browserUrl);
+		if (!guard) {
+			guard = createRequestGuard({
+				bindHost: host,
+				allowedHosts: [...allowedHosts, new URL(browserUrl).hostname],
+			});
+			relayGuards.set(browserUrl, guard);
+		}
+		return guard;
+	};
+	const channelHandshakes = new RateWindow(CHANNEL_HANDSHAKES_PER_MINUTE, MINUTE_MS);
+	let relayHosting: RelayHosting | null = null;
+	const relayListeners = new Set<(link: AccessRelayLink | null) => void>();
+	const currentPublicUrls = (): readonly string[] => {
+		const relayed = relayHosting?.browserUrl();
+		return relayed && !publicUrls.includes(relayed) ? [...publicUrls, relayed] : publicUrls;
+	};
 	const warnRefusal = throttledRefusalWarning((message, error) => log.warn(message, error));
-	const accessRoutes = createAccessRoutes({ onChanged: publishAccessChanged, publicUrls });
+	const accessRoutes = createAccessRoutes({
+		onChanged: publishAccessChanged,
+		publicUrls: currentPublicUrls,
+	});
 	const tailnetIdentifier = createTailnetIdentifier(options.tailscale ?? createLocalApi());
 	const tailnetAttribution = { identifier: tailnetIdentifier, onChanged: publishAccessChanged };
 	const sideConnections = new Set<SideConnection>();
@@ -779,71 +832,83 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			handle(request, new URL(request.url), { principal, address, cookies: null }),
 	};
 
+	const route = async (incoming: Incoming): Promise<Response | undefined> => {
+		const { req, url, address, headers, peer, cookies } = incoming;
+		const access = url.pathname.startsWith(ACCESS_ROUTE);
+		const refusal = incoming.guard(
+			headers,
+			url.pathname === "/ws" ||
+				url.pathname === SPEECH_SOCKET_ROUTE ||
+				(access && req.method !== "GET" && req.method !== "HEAD"),
+		);
+		if (refusal) {
+			warnRefusal(refusal.code);
+			return refusalResponse(refusal);
+		}
+		if (url.pathname === CHANNEL_ROUTE) {
+			if (!channelHandshakes.hit(address)) return tooManyHandshakes();
+			return incoming.upgrade({ route: "channel" })
+				? undefined
+				: new Response("ws upgrade failed", { status: 400 });
+		}
+		const redirect = ownerRedirect(req, url, cookies);
+		if (redirect) return redirect;
+		const view = viewTokenPrincipal(url);
+		const resolved = view
+			? { principal: view }
+			: await requestAccess(req, url, cookies, peer, tailnetAttribution);
+		const { principal } = resolved;
+		if (url.pathname === "/ws" || url.pathname === SPEECH_SOCKET_ROUTE) {
+			if (principal.kind === "anonymous") {
+				return new Response("unauthorized", { status: 401 });
+			}
+			const refused = refusedRoute(principal, url, req.method);
+			if (refused) return refused;
+		}
+		if (url.pathname === "/ws") {
+			await refreshRecentProjectFolders(RECENT_FOLDER_CHECK_BUDGET_MS);
+			const { principal: admitted } = await requestAccess(
+				req,
+				url,
+				cookies,
+				peer,
+				tailnetAttribution,
+			);
+			if (admitted.kind === "anonymous") return new Response("unauthorized", { status: 401 });
+			return incoming.upgrade({ route: "wire", client: clientDataOf(url.searchParams, admitted) })
+				? undefined
+				: new Response("ws upgrade failed", { status: 400 });
+		}
+		if (url.pathname === SPEECH_SOCKET_ROUTE) {
+			const protocolVersion = clientProtocolVersion(url.searchParams.get("protocol"));
+			if (protocolVersion < SPEECH_PROTOCOL_VERSION) {
+				return new Response("speech needs a newer client", { status: 400 });
+			}
+			return incoming.upgrade({ route: "speech", principal })
+				? undefined
+				: new Response("ws upgrade failed", { status: 400 });
+		}
+		return handle(req, url, { ...resolved, address, cookies });
+	};
+
 	const server = await listen<SocketData>({
 		port,
 		hostname: host,
 		...(tls ? { tls } : {}),
 		...(socket ? { socket } : {}),
-		async fetch(req, srv) {
+		fetch(req, srv) {
 			const peer = srv.requestIP(req);
 			const { url, address, headers } = forwardedRequest(req, peer?.address, behindProxy);
-			const access = url.pathname.startsWith(ACCESS_ROUTE);
-			const refusal = guardRequest(
+			return route({
+				req,
+				url,
+				address,
 				headers,
-				url.pathname === "/ws" ||
-					url.pathname === SPEECH_SOCKET_ROUTE ||
-					(access && req.method !== "GET" && req.method !== "HEAD"),
-			);
-			if (refusal) {
-				warnRefusal(refusal.code);
-				return refusalResponse(refusal);
-			}
-			if (url.pathname === CHANNEL_ROUTE) {
-				return srv.upgrade(req, { data: { route: "channel" } })
-					? undefined
-					: new Response("ws upgrade failed", { status: 400 });
-			}
-			const cookies = accessCookieNames(srv.port ?? port);
-			const redirect = ownerRedirect(req, url, cookies);
-			if (redirect) return redirect;
-			const view = viewTokenPrincipal(url);
-			const resolved = view
-				? { principal: view }
-				: await requestAccess(req, url, cookies, peer, tailnetAttribution);
-			const { principal } = resolved;
-			if (url.pathname === "/ws" || url.pathname === SPEECH_SOCKET_ROUTE) {
-				if (principal.kind === "anonymous") {
-					return new Response("unauthorized", { status: 401 });
-				}
-				const refused = refusedRoute(principal, url, req.method);
-				if (refused) return refused;
-			}
-			if (url.pathname === "/ws") {
-				await refreshRecentProjectFolders(RECENT_FOLDER_CHECK_BUDGET_MS);
-				const { principal: admitted } = await requestAccess(
-					req,
-					url,
-					cookies,
-					peer,
-					tailnetAttribution,
-				);
-				if (admitted.kind === "anonymous") return new Response("unauthorized", { status: 401 });
-				return srv.upgrade(req, {
-					data: { route: "wire", client: clientDataOf(url.searchParams, admitted) },
-				})
-					? undefined
-					: new Response("ws upgrade failed", { status: 400 });
-			}
-			if (url.pathname === SPEECH_SOCKET_ROUTE) {
-				const protocolVersion = clientProtocolVersion(url.searchParams.get("protocol"));
-				if (protocolVersion < SPEECH_PROTOCOL_VERSION) {
-					return new Response("speech needs a newer client", { status: 400 });
-				}
-				return srv.upgrade(req, { data: { route: "speech", principal } })
-					? undefined
-					: new Response("ws upgrade failed", { status: 400 });
-			}
-			return handle(req, url, { ...resolved, address, cookies });
+				guard: guardRequest,
+				peer,
+				cookies: accessCookieNames(srv.port ?? port),
+				upgrade: (data) => srv.upgrade(req, { data }),
+			});
 		},
 		websocket: {
 			maxPayloadLength: WS_MAX_FRAME_BYTES,
@@ -851,7 +916,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			open(ws) {
 				const { data } = ws;
 				if (data.route === "channel") {
-					data.transport = new SocketTransport(ws);
+					data.transport = new ServerSocketTransport(ws);
 					void serveChannel(data.transport, channelServing);
 					return;
 				}
@@ -906,6 +971,53 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			},
 		},
 	});
+
+	const relayedServing: RelayedServing = {
+		channel: channelServing,
+		guard: relayGuard,
+		admitChannel: (address) => channelHandshakes.hit(address),
+		route,
+	};
+	relayHosting = createRelayHosting({
+		name: () => peopleState().hostName,
+		keys: () => peopleState().channelKey.keys(),
+		onStream: (stream, assignment) => serveRelayStream(stream, assignment, relayedServing),
+		onChange: () => {
+			publishAccessChanged();
+			const link = relayHosting?.status() ?? null;
+			for (const listener of relayListeners) listener(link);
+		},
+		...(options.relayConnect ? { connect: options.relayConnect } : {}),
+	});
+	if (options.relayLink) relayHosting.link(options.relayLink.url, options.relayLink.token);
+
+	let relay: RunningRelay | null = null;
+	if (options.relay) {
+		const relayOptions = options.relay;
+		try {
+			relay = await startRelay({
+				dir: relayDir(),
+				publicHost: relayOptions.publicHost,
+				port: relayOptions.port,
+				hostPorts: relayOptions.hostPorts,
+				secure: tls !== undefined,
+				...(relayOptions.limits ? { limits: relayOptions.limits } : {}),
+				listen: (relayPort, handlers) => {
+					const listener = certifiedServer({
+						port: relayPort,
+						hostname: host,
+						certificates: tls?.certificates ?? null,
+						...handlers,
+					});
+					return { port: listener.port ?? relayPort, stop: listener.stop };
+				},
+			});
+		} catch (error) {
+			relayHosting.stop();
+			server.stop(true);
+			throw error;
+		}
+	}
 
 	const backpressureReconciler = setInterval(() => {
 		for (const client of clients.all()) {
@@ -1038,11 +1150,21 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 
 	setAccessWireHost({
 		tailscaleStatus: tailnetIdentifier.status,
-		publicUrls,
+		get publicUrls() {
+			return currentPublicUrls();
+		},
+		relay: {
+			status: () => relayHosting?.status() ?? null,
+			link: (url, token) => {
+				if (!relayHosting) throw new Error("The host is stopping.");
+				relayHosting.link(url, token);
+			},
+			unlink: () => relayHosting?.unlink(),
+		},
 		publish: () => {
 			const admins = admitsScope({ belowProtocol: ACCESS_PROTOCOL_VERSION, access: "admin" });
 			if (![...clients.all()].some(admins)) return;
-			publishScoped(WS_CHANNELS.accessChanged, accessState(peopleState(), publicUrls), {
+			publishScoped(WS_CHANNELS.accessChanged, currentAccessState(), {
 				belowProtocol: ACCESS_PROTOCOL_VERSION,
 				access: "admin",
 			});
@@ -1536,6 +1658,10 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		persistTerminalSessions();
 		closeAllTerminals();
 		restoreSeamDefaults();
+		relayHosting?.stop();
+		relayHosting = null;
+		relayListeners.clear();
+		relay?.stop();
 		resetPeopleState();
 		server.stop(true);
 	};
@@ -1580,6 +1706,12 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		get claimToken() {
 			const live = liveClaimToken(peopleState());
 			return live && { token: live.token, expiresAt: live.expiresAt };
+		},
+		relay,
+		relayLink: () => relayHosting?.status() ?? null,
+		onRelayLink(listener) {
+			relayListeners.add(listener);
+			return () => relayListeners.delete(listener);
 		},
 		startAttributionClaim: startAttributionClaimWhenReady,
 		stop,
