@@ -87,6 +87,16 @@ and the principal an HTTP request is served for. `fetch` picks it once per reque
   upgrades keep the query, so a raw socket client authenticates with it.
 - **Device sessions.** The `tr_session_<port>` cookie names a live session: the person principal with
   their grants, `personId` and `deviceId`.
+- **Tailscale mode** (`requestAccess`, `tailnetIdentity.ts`), only while the setting is on and nothing
+  above matched: a request whose TCP peer (`requestIP`, never a forwarded-for header) is a tailnet
+  address is asked about through LocalAPI WhoIs, at most once per 30 s per peer IP (answers, failures
+  included, are cached; at most 1024 IPs); with serve trust on, a loopback peer's `tailscale serve`
+  headers name the login instead. Serve trust is a separate admin switch, because loopback is no
+  credential ([[remote-access]] Decision 3): any local process, or another reverse proxy in front of the
+  host, can send those headers to it. The login goes through [[submodule-server-people]]'s
+  `attributeTailnet`; a person or join it added publishes `access.changed`, and an anonymous login's
+  `waiting` reaches `whoami` as `tailnet`. A host with the mode off never asks LocalAPI; `createServer`'s
+  `tailscale` option replaces the LocalAPI client (tests).
 - **Otherwise** the request is `ANONYMOUS`.
 - **Cookie names carry the port** the host listens on (`accessCookieNames(port)`, [[module-contracts]]),
   not the request's `Host` (the Vite dev proxy and a TLS proxy present other ports). Cookies ignore ports,
@@ -105,7 +115,8 @@ and the principal an HTTP request is served for. `fetch` picks it once per reque
 Then:
 
 - **`/access/*`** (`accessRoutes.ts`) is public: `GET whoami` (`AccessWhoami`: host id, fingerprint, name,
-  public key, protocol version, the request's principal summary), `GET challenge`, and `POST session`,
+  public key, protocol version, the request's principal summary, and a waiting tailnet login's `tailnet`),
+  `GET challenge`, and `POST session`,
   `claim`, `join`, `join-status`, `sign-out` (which drops the device and owner sessions its cookies name
   and clears both cookies). JSON in and out with `Cache-Control: no-store`; every `POST` must carry
   `X-ThinkRail-Request: access` (`ACCESS_REQUEST_HEADER`, a non-simple header, the same CSRF rule as fonts
@@ -149,6 +160,9 @@ Then:
   their sessions; a role change's connections reconnect on their session cookie with the new grants. A
   rotated owner token closes every owner-token connection on the next tick, after the reply carrying the
   new token has gone out, so the rotating client can sign itself in again with `?owner=`.
+  `access.setTailscale` turning the mode or serve trust on or off, or changing the owner's logins, closes
+  every tailnet-attributed connection (`deviceId` a `tailscale:` key) on the next tick the same way: it
+  reconnects and is attributed afresh. `access.tailscaleStatus` answers the 30 s cached detection.
 - **`server.welcome.access`** carries the socket's `AccessPrincipalSummary` (`{ kind, personId?, name?,
   role }`; the owner-token holder is named by the owner person when one exists).
 - **`resourceLocator`** places a resource from live state: `getWorkspace` (workspace → project),

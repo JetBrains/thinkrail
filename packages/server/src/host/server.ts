@@ -180,6 +180,7 @@ import {
 	stopEngine,
 	stopSpeechInstall,
 } from "../speech";
+import { createLocalApi, type LocalApi } from "../tailscale";
 import {
 	clearTerminalClient,
 	closeAllTerminals,
@@ -223,7 +224,7 @@ import {
 	type WorkspaceLifecycleEvent,
 } from "../workspaces";
 import { AbandonmentReporter } from "./abandonmentReporter";
-import { ownerRedirect, requestPrincipal, viewTokenPrincipal } from "./accessAuth";
+import { ownerRedirect, requestAccess, viewTokenPrincipal } from "./accessAuth";
 import { refusedRoute, resourceLocator } from "./accessGate";
 import { createAccessRoutes } from "./accessRoutes";
 import { publishAccessChanged, setAccessWireHost } from "./accessWire";
@@ -291,6 +292,7 @@ import {
 } from "./settledLifecycle";
 import { type SlowConsumerError, sendOrQuarantine, settleSlowConsumer } from "./socketSend";
 import { resolveSubagentMaxConcurrent, resolveSubagentsEnabled } from "./subagentPolicy";
+import { createTailnetIdentifier } from "./tailnetIdentity";
 import { taskObservation } from "./taskAnalytics";
 import {
 	BACKPRESSURE_RECONCILE_MS,
@@ -332,6 +334,8 @@ export interface CreateServerOptions {
 		run(): Promise<void>;
 	};
 	outboundBufferLimitBytes?: number;
+	/** The tailscaled LocalAPI Tailscale mode asks; tests pass a fake one. */
+	tailscale?: LocalApi;
 }
 
 export interface RunningServer {
@@ -495,6 +499,8 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	const guardRequest = createRequestGuard({ bindHost: host, allowedHosts: allowedHostsFromEnv() });
 	const warnRefusal = throttledRefusalWarning((message, error) => log.warn(message, error));
 	const accessRoutes = createAccessRoutes({ onChanged: publishAccessChanged });
+	const tailnetIdentifier = createTailnetIdentifier(options.tailscale ?? createLocalApi());
+	const tailnetAttribution = { identifier: tailnetIdentifier, onChanged: publishAccessChanged };
 	const speechSockets = new Set<HostClient>();
 	if (mintClaimToken(peopleState())) log.info("this host has no owner yet; a claim link is ready");
 
@@ -517,11 +523,16 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			const cookies = accessCookieNames(srv.port ?? port);
 			const redirect = ownerRedirect(req, url, cookies);
 			if (redirect) return redirect;
-			const principal = viewTokenPrincipal(url) ?? requestPrincipal(req, url, cookies);
+			const peer = srv.requestIP(req);
+			const view = viewTokenPrincipal(url);
+			const resolved = view
+				? { principal: view }
+				: await requestAccess(req, url, cookies, peer, tailnetAttribution);
+			const { principal } = resolved;
 			if (access) {
 				return accessRoutes.serve(req, url, {
-					address: srv.requestIP(req)?.address ?? "unknown",
-					principal,
+					...resolved,
+					address: peer?.address ?? "unknown",
 					cookies,
 				});
 			}
@@ -537,7 +548,13 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				const clientKey = url.searchParams.get("client") ?? `anon-${randomUUID()}`;
 				const protocolVersion = clientProtocolVersion(url.searchParams.get("protocol"));
 				await refreshRecentProjectFolders(RECENT_FOLDER_CHECK_BUDGET_MS);
-				const admitted = requestPrincipal(req, url, cookies);
+				const { principal: admitted } = await requestAccess(
+					req,
+					url,
+					cookies,
+					peer,
+					tailnetAttribution,
+				);
 				if (admitted.kind === "anonymous") return new Response("unauthorized", { status: 401 });
 				return srv.upgrade(req, { data: { clientKey, protocolVersion, principal: admitted } })
 					? undefined
@@ -936,6 +953,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	};
 
 	setAccessWireHost({
+		tailscaleStatus: tailnetIdentifier.status,
 		publish: () => {
 			const admins = admitsScope({ belowProtocol: ACCESS_PROTOCOL_VERSION, access: "admin" });
 			if (![...clients.all()].some(admins)) return;

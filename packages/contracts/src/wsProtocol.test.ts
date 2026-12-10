@@ -111,6 +111,7 @@ import {
 	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
 	SUBAGENT_SETTINGS_PROTOCOL_VERSION,
 	SURVEY_TRANSLATIONS_PROTOCOL_VERSION,
+	TAILSCALE_PROTOCOL_VERSION,
 	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
 	TERMINAL_LINKS_PROTOCOL_VERSION,
 	TEXT_SEARCH_PROTOCOL_VERSION,
@@ -999,7 +1000,8 @@ test("the context breakdown is pinned to v146", () => {
 	expect(WS_METHODS.sessionGetContextBreakdown).toBe("session.getContextBreakdown");
 });
 
-test("access is pinned to v147", () => {
-	expect(PROTOCOL_VERSION).toBe(147);
+test("access is pinned to v147 and Tailscale mode to v148", () => {
+	expect(PROTOCOL_VERSION).toBe(148);
 	expect(ACCESS_PROTOCOL_VERSION).toBe(147);
+	expect(TAILSCALE_PROTOCOL_VERSION).toBe(148);
 });

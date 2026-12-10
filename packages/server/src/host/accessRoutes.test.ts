@@ -336,6 +336,7 @@ describe("request limits", () => {
 		expect((await guessing(unknown())).status).toBe(429);
 
 		const pending = peopleState().joins.add({
+			kind: "device",
 			personName: "Pat",
 			deviceName: "Phone",
 			devicePublicKey: Buffer.alloc(32, 9).toString("base64url"),

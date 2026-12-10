@@ -6,6 +6,7 @@ import {
 	type AccessJoinResult,
 	type AccessJoinStatusResult,
 	type AccessPrincipalSummary,
+	type AccessTailnetWait,
 	type AccessViewToken,
 	type AccessWhoami,
 	base64UrlToBytes,
@@ -20,10 +21,11 @@ import {
 import { ANONYMOUS, hostRoleOf, LOCAL_OWNER, type Principal } from "../access";
 import { Challenges } from "./challenges";
 import { type HostIdentity, loadIdentity, verifySignature } from "./identity";
-import { type JoinRecord, Joins } from "./joins";
+import { type DeviceJoinRecord, Joins } from "./joins";
 import { OwnerToken } from "./ownerToken";
 import { OwnerSessions, Sessions } from "./sessions";
 import { type DeviceOf, PeopleStore, type StoredPerson } from "./store";
+import { admitTailnet, isTailnetKey, tailnetKeyPrincipal } from "./tailnet";
 import { ClaimTokens, type Invite, Invites, type LinkToken, verifyTokenMac } from "./tokens";
 import { type ViewHolder, ViewTokens, viewFolderOf } from "./viewTokens";
 
@@ -160,6 +162,7 @@ export function viewPrincipal(
 	const holder = state.viewTokens.holderFor(token, workspaceId, path);
 	if (!holder) return ANONYMOUS;
 	if ("owner" in holder) return ownerPrincipal(state);
+	if (isTailnetKey(holder.deviceId)) return tailnetKeyPrincipal(state, holder.deviceId);
 	const found = state.store.findDevice(holder.deviceId);
 	return found ? personPrincipal(state, found.person, found.device.id) : ANONYMOUS;
 }
@@ -179,6 +182,7 @@ export function whoami(
 	state: PeopleState,
 	principal: Principal,
 	protocolVersion: number,
+	tailnet?: AccessTailnetWait,
 ): AccessWhoami {
 	return {
 		hostId: state.identity.hostId,
@@ -187,6 +191,7 @@ export function whoami(
 		hostPublicKey: state.identity.publicKey,
 		protocolVersion,
 		principal: summaryOf(state, principal),
+		...(tailnet && principal.kind === "anonymous" ? { tailnet } : {}),
 	};
 }
 
@@ -315,7 +320,10 @@ function joinCodeOf(state: PeopleState, proof: DeviceProof, inviteId: string): s
 
 function admit(
 	state: PeopleState,
-	join: Pick<JoinRecord, "forPersonId" | "personName" | "role" | "deviceName" | "devicePublicKey">,
+	join: Pick<
+		DeviceJoinRecord,
+		"forPersonId" | "personName" | "role" | "deviceName" | "devicePublicKey"
+	>,
 ): DeviceOf {
 	refuseRegistered(state, join.devicePublicKey);
 	const existing =
@@ -367,7 +375,11 @@ export function join(state: PeopleState, input: unknown): Joined {
 			signedIn: admitted,
 		};
 	}
-	const pending = state.joins.add({ ...request, code: joinCodeOf(state, proof, inviteId) });
+	const pending = state.joins.add({
+		kind: "device",
+		...request,
+		code: joinCodeOf(state, proof, inviteId),
+	});
 	return { result: { status: "pending", joinId: pending.id, expiresAt: pending.expiresAt } };
 }
 
@@ -385,13 +397,13 @@ export function joinStatus(state: PeopleState, input: unknown): AccessJoinStatus
 	return { status };
 }
 
-/** An owner approved a waiting join: its device (and person) is added, and it may now sign in. */
-export function approveJoin(state: PeopleState, joinId: string): DeviceOf {
+/** An owner approved a waiting join: its device or tailnet login (and person) is added, and may now sign in. */
+export function approveJoin(state: PeopleState, joinId: string): void {
 	const pending = state.joins.pendingJoin(joinId);
 	if (!pending) throw new AccessFlowError("unknown-join");
-	const admitted = admit(state, pending);
+	if (pending.kind === "device") admit(state, pending);
+	else admitTailnet(state, pending);
 	state.joins.decide(joinId, "approved");
-	return admitted;
 }
 
 export function denyJoin(state: PeopleState, joinId: string): void {

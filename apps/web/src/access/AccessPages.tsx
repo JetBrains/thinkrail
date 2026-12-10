@@ -5,7 +5,7 @@ import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { AccessRequestError } from "./api";
+import { AccessRequestError, fetchWhoami } from "./api";
 import type { AccessBoot, AccessLink } from "./boot";
 import { hasDeviceCrypto } from "./deviceKey";
 import { deviceNameGuess } from "./deviceName";
@@ -19,6 +19,7 @@ import {
 } from "./linkFlows";
 
 const JOIN_POLL_MS = 2_000;
+const TAILNET_POLL_MS = 5_000;
 const FIELD =
 	"w-full min-w-0 rounded-sm border border-control-border-default bg-control-bg px-12 py-8 tr-text-ui text-text-default transition-colors placeholder:text-text-muted focus-visible:border-control-border-active focus-visible:focus-ring";
 
@@ -116,14 +117,56 @@ function ErrorLine({ message }: { message: MessageKey | null }) {
 	);
 }
 
-function LockedPage({ who }: { who: AccessWhoami }) {
+function lockedCopy(tailnet: AccessWhoami["tailnet"]): {
+	title: MessageKey;
+	description: MessageKey;
+} {
+	if (tailnet?.status === "pending") {
+		return {
+			title: "access.tailnet.pendingTitle",
+			description: "access.tailnet.pendingDescription",
+		};
+	}
+	if (tailnet?.status === "denied") {
+		return { title: "access.tailnet.deniedTitle", description: "access.tailnet.deniedDescription" };
+	}
+	return { title: "access.locked.title", description: "access.locked.description" };
+}
+
+/** Locked, or a tailnet login waiting for the owner, which opens the app once approved. */
+export function LockedPage({ who }: { who: AccessWhoami }) {
 	const t = useT();
+	const [tailnet, setTailnet] = useState(who.tailnet);
+	const waiting = tailnet?.status === "pending";
+	useEffect(() => {
+		if (!waiting) return;
+		let stopped = false;
+		const timer = setInterval(() => {
+			fetchWhoami()
+				.then((next) => {
+					if (stopped) return;
+					if (next.principal.kind !== "anonymous") {
+						stopped = true;
+						openApp();
+					} else if (next.tailnet?.status !== "pending") {
+						stopped = true;
+						setTailnet(next.tailnet);
+					}
+				})
+				.catch(() => {});
+		}, TAILNET_POLL_MS);
+		return () => {
+			stopped = true;
+			clearInterval(timer);
+		};
+	}, [waiting]);
+	const copy = lockedCopy(tailnet);
 	return (
 		<AccessFrame
-			testId="access-locked"
+			testId={tailnet ? `access-tailnet-${tailnet.status}` : "access-locked"}
 			icon={<RiLockLine className="size-24" />}
-			title={t("access.locked.title")}
-			description={t("access.locked.description")}
+			title={t(copy.title)}
+			description={t(copy.description, { login: tailnet?.loginName ?? "" })}
 		>
 			<Fingerprint who={who} />
 		</AccessFrame>

@@ -1,7 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { renameSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { ACCESS_RESOURCE_KINDS, isAccessKey, isAccessRole } from "@thinkrail/contracts";
+import {
+	ACCESS_RESOURCE_KINDS,
+	type AccessTailscaleSettings,
+	isAccessKey,
+	isAccessRole,
+	isTailnetNewPeople,
+} from "@thinkrail/contracts";
 import type { Grant, Role } from "../access";
 import { readSecretFile, writeSecretFile } from "./secretFile";
 
@@ -25,13 +31,22 @@ export interface StoredPerson {
 	readonly createdAt: number;
 	readonly grants: readonly Grant[];
 	readonly devices: readonly StoredDevice[];
+	/** Keys that sign this person in without a device key, each held by one person: `tailscale:<login>`. */
+	readonly identities?: readonly string[];
 }
 
 interface PeopleFile {
 	readonly version: number;
 	readonly ownerPersonId?: string;
 	readonly people: readonly StoredPerson[];
+	readonly tailscale?: AccessTailscaleSettings;
 }
+
+const TAILSCALE_DEFAULTS: AccessTailscaleSettings = {
+	enabled: false,
+	newPeople: "ask",
+	serve: false,
+};
 
 export interface DeviceOf {
 	readonly person: StoredPerson;
@@ -83,8 +98,20 @@ function isPerson(value: unknown): value is StoredPerson {
 		Array.isArray(value.grants) &&
 		value.grants.every(isGrant) &&
 		Array.isArray(value.devices) &&
-		value.devices.every(isDevice)
+		value.devices.every(isDevice) &&
+		(value.identities === undefined ||
+			(Array.isArray(value.identities) &&
+				value.identities.every((identity) => typeof identity === "string")))
 	);
+}
+
+function tailscaleOf(value: unknown): AccessTailscaleSettings {
+	if (!isRecord(value)) return TAILSCALE_DEFAULTS;
+	return {
+		enabled: value.enabled === true,
+		newPeople: isTailnetNewPeople(value.newPeople) ? value.newPeople : TAILSCALE_DEFAULTS.newPeople,
+		serve: value.serve === true,
+	};
 }
 
 function isPeopleFile(value: unknown): value is PeopleFile {
@@ -212,13 +239,19 @@ export class PeopleStore {
 	}
 
 	/** Adds a person with one host grant; `owner` makes them the host's owner person when it has none. */
-	addPerson(input: { name: string; role: Role; owner?: boolean }): StoredPerson {
+	addPerson(input: {
+		name: string;
+		role: Role;
+		owner?: boolean;
+		identities?: readonly string[];
+	}): StoredPerson {
 		const person: StoredPerson = {
 			id: newId("p_"),
 			name: input.name,
 			createdAt: this.#now(),
 			grants: [{ role: input.role, on: "host" }],
 			devices: [],
+			...(input.identities?.length ? { identities: input.identities } : {}),
 		};
 		this.#update((file) => ({
 			...file,
@@ -288,6 +321,36 @@ export class PeopleStore {
 		this.#touched.delete(deviceId);
 		this.#revoked(found.person.id);
 		return found;
+	}
+
+	findByIdentity(identity: string): StoredPerson | undefined {
+		return this.people().find((person) => person.identities?.includes(identity));
+	}
+
+	/** Replaces the person's identities that start with `prefix`, taking each new one from whoever held it. */
+	setIdentities(personId: string, prefix: string, identities: readonly string[]): void {
+		const file = this.#read();
+		if (!file.people.some((person) => person.id === personId)) throw new UnknownPersonError();
+		const taken = new Set(identities);
+		this.#write({
+			...file,
+			people: file.people.map((person) => {
+				const kept = (person.identities ?? []).filter((identity) =>
+					person.id === personId ? !identity.startsWith(prefix) : !taken.has(identity),
+				);
+				const next = person.id === personId ? [...kept, ...taken] : kept;
+				const { identities: _previous, ...rest } = person;
+				return next.length > 0 ? { ...rest, identities: next } : rest;
+			}),
+		});
+	}
+
+	tailscale(): AccessTailscaleSettings {
+		return tailscaleOf(this.#read().tailscale);
+	}
+
+	setTailscale(settings: AccessTailscaleSettings): void {
+		this.#update((file) => ({ ...file, tailscale: settings }));
 	}
 
 	findDevice(deviceId: string): DeviceOf | undefined {

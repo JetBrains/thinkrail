@@ -829,6 +829,8 @@ const handlers: WsHandlers = {
 	"access.removePerson": accessWire.removePerson,
 	"access.rotateOwnerToken": accessWire.rotateOwnerToken,
 	"access.viewToken": accessWire.viewToken,
+	"access.tailscaleStatus": accessWire.tailscaleStatus,
+	"access.setTailscale": accessWire.setTailscale,
 	"project.open": (params) => observeSetupAction("project_open", () => openProject(params.path)),
 	"project.inspect": (params) => inspectProjectPath(params.path),
 	"project.init": (params) => observeSetupAction("project_init", () => initProject(params.path)),
