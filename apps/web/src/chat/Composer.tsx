@@ -5,7 +5,6 @@ import {
 	RiFileLine as FileIcon,
 	RiFolderLine as FolderIcon,
 	RiHistoryLine as History,
-	RiAttachment2 as Paperclip,
 	RiSparkling2Line as Sparkles,
 	RiStopFill as StopFill,
 } from "@remixicon/react";
@@ -153,6 +152,12 @@ export function isComposerCollapsed({
 
 function isIslandPress({ button, target }: MouseEvent<HTMLElement>, shell: HTMLElement | null) {
 	return button === 0 && target instanceof Element && shell?.contains(target) === true;
+}
+
+function isChipPress({ target }: MouseEvent<HTMLElement>, gutter: HTMLElement | null | undefined) {
+	return (
+		target instanceof Element && target.closest("button") !== null && !gutter?.contains(target)
+	);
 }
 
 const STREAMING_SEND_MODES = [
@@ -727,7 +732,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			e.preventDefault();
 			return;
 		}
-		if (collapsed && fixed && e.key === "Tab") {
+		if (collapsed && fixed && e.key === "Tab" && !e.shiftKey) {
 			e.preventDefault();
 			setOpened(true);
 			return;
@@ -829,6 +834,10 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 				}, 0);
 			}}
 			onMouseDown={(e) => {
+				if (collapsed && e.button === 0 && isChipPress(e, shellRef.current?.parentElement)) {
+					e.preventDefault();
+					return;
+				}
 				if (collapsed && isIslandPress(e, shellRef.current)) {
 					e.preventDefault();
 					if (e.target instanceof Element && e.target.closest("button")) return;
@@ -916,7 +925,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 
 			<PromptImageChips
 				controller={attachedImages}
-				className={cn("px-12 pt-12", collapsed && "hidden")}
 				handleRef={chipsRef}
 				onField={refocusField}
 				onTabOut={(backward) => (backward ? pickerRef.current?.focus() : refocusField())}
@@ -1007,7 +1015,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 							ref={editorSizerRef}
 							data-testid="chat-input-sizer"
 							aria-hidden
-							className="invisible w-full whitespace-pre-wrap break-words px-12 py-8 tr-text-ui"
+							className={cn(
+								"invisible w-full tr-text-ui",
+								collapsed
+									? "whitespace-nowrap px-4 py-4"
+									: "whitespace-pre-wrap break-words px-12 py-8",
+							)}
 						>
 							{`${value}\u200b`}
 						</div>
@@ -1101,15 +1114,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 							)}
 						/>
 					</div>
-					{collapsed && attachmentCount > 0 ? (
-						<span
-							data-testid="composer-island-attachments"
-							className="flex shrink-0 items-center gap-2 text-text-muted tr-text-metadata"
-						>
-							<Paperclip className="size-14" />
-							{attachmentCount}
-						</span>
-					) : null}
 					{collapsed && !focusInside && focusKeys.length > 0 ? (
 						<Keycaps keys={focusKeys} className="shrink-0" />
 					) : null}
@@ -1157,17 +1161,16 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 						<div
 							data-testid="chat-send-pill"
 							data-armed={canSend}
-							className={cn(
-								SEND_PILL,
-								canSend ? SEND_PILL_ARMED : SEND_PILL_INERT,
-								collapsed && isStreaming && !canSend && "hidden",
-							)}
+							className={cn(SEND_PILL, canSend ? SEND_PILL_ARMED : SEND_PILL_INERT)}
 						>
 							<button
 								type="button"
 								data-testid="chat-send"
 								aria-label={isStreaming ? t("chat.composer.steer") : t("chat.composer.send")}
-								onClick={() => submit(isStreaming ? "steer" : "send")}
+								onClick={() => {
+									submit(isStreaming ? "steer" : "send");
+									ref.current?.focus({ preventScroll: true });
+								}}
 								disabled={!canSend}
 								className={cn(
 									SEND_MAIN,

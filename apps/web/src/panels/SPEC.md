@@ -1430,7 +1430,9 @@ a project picker, the prompt hero, and the reused
   `settings.changed` replaces a stale draft; mutations converge only on that broadcast and rejected calls
   toast without changing geometry. **`ChatSettings`** (props-driven `ChatPage` + a store container): one
   **Messages** group — **Message order**, a cheap segmented choice over `store.chatMessageOrder` (Oldest
-  first, the compatibility default / Newest first), **Composer size**, a cheap segmented choice over the
+  first, the compatibility default / Newest first), **Collapse message box when idle** (a `Switch` over the
+  client-local `composerCollapse`, on by default, persisted like Message order through `shell`'s preference
+  adapter; see `apps/web/src/chat/SPEC.md` *Idle island*), **Composer size**, a cheap segmented choice over the
   composer-growth limit (Compact / Roomy / Half chat), and **Question panel height**
   (`QuestionPanelHeightControl`, a 40–100 `SettingsNumberField` over `questionPanelHeight`, hidden below
   `QUESTION_PANEL_PROTOCOL_VERSION`), and **Suggest saving repeated prompts** (a `Switch` over
