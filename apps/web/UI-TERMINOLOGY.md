@@ -227,10 +227,10 @@ surfaces owned by `chat/resources/`.
 | Canonical name | Implementation | `data-testid` | Responsibility |
 |---|---|---|---|
 | Resources Trigger | `resources/ResourcesButton.tsx` → `ResourcesButton` | `resources-trigger` (`data-active-count`) | Header toggle for the inspector; live count |
-| Resources Dock | `resources/ResourcesDock.tsx` → `ResourcesDock` | `resources-dock` (`resources-dock-toggle`) | Live rows above the Composer; hidden while the inspector is open; collapses past four rows |
+| Resources Card | `resources/ResourcesCard.tsx` → `ResourcesCard` | `resources-card` (`data-kind`; `resources-card-stop-all`, `resources-card-open`) | Live rows of one kind, opened from a Composer Bubble; Stop all for subagents; Open Resources |
 | Resources Inspector | `resources/ResourcesInspector.tsx` → `ResourcesInspector` | `resources-inspector` | Non-modal in-place dialog over the Message List: roster (Active / Finished / MCP servers) + detail of the selected row |
 | MCP Server Row | `resources/mcpRow.tsx` (private) | `resource-mcp` (`data-name`, `data-state`; `resource-mcp-state`, `resource-mcp-disable` / `-enable` / `-reconnect` / `-settings`), next to the section header's Settings link `resources-mcp-settings` | One of the chat's MCP servers in the inspector's third section: state label, tool count, transport, per-chat actions |
-| Resource Row | shared row inside dock and inspector | `resource-command` / `resource-subagent` (`data-resource-id`, `data-status`, `data-state`) | One command or subagent: glyph · name · activity · state · elapsed. In the dock the name and activity are one Inspect button (`resource-inspect`); in the inspector the row wrapper (`data-selected`) holds a listbox option (name · state · elapsed over a truncated activity line; accessible name `name: activity, state`) and its sibling Stop. Stop appears on hover and focus (`resource-stop`) |
+| Resource Row | shared row inside card and inspector | `resource-command` / `resource-subagent` (`data-resource-id`, `data-status`, `data-state`) | One command or subagent: glyph · name · activity · state · elapsed. In the card the name and activity are one Inspect button (`resource-inspect`); in the inspector the row wrapper (`data-selected`) holds a listbox option (name · state · elapsed over a truncated activity line; accessible name `name: activity, state`) and its sibling Stop. Stop appears on hover and focus (`resource-stop`) |
 | Command Log View | `resources/CommandLogView.tsx` → `CommandLogView` | `command-log-output` / `command-log-unavailable` | Bounded plain-text output; the inspector's detail body for a command |
 | Subagent Transcript Pane | `chat/SubagentTranscriptDialog.tsx` → `SubagentTranscriptPane` | `subagent-transcript` | Read-only child transcript; the inspector's detail body for a subagent (and the body of the Subagent Transcript Dialog) |
 | Stop-All Action | roster header in the inspector | `resources-stop-all` → `resources-stop-all-confirm` | Stops this chat's active subagents after a confirmation naming the count |
@@ -267,7 +267,7 @@ Row / message renderers (all in `chat/turns.tsx` unless noted):
 | — Artifact Chip | `ArtifactChip` | `turn-divider-specs` / `turn-divider-files` | — | "N specs" / "N files changed" deep-link/disclosure; with a host turn receipt the files chip reads `N files changed · +a −r` |
 | — Artifact List | `ArtifactList` | `<testid>-list` / `-list-item` | — | Expanded per-path list (per-file `+/−` from the receipt) |
 | — Review-Turn Chip | inline in `TurnDivider` | `turn-divider-review` | — | "Review turn": opens the Changes Review Tab at the turn's scope (receipt only) |
-| Stream Indicator | `chat/StreamIndicator.tsx` → `StreamIndicator` | `stream-indicator` | — | Live streaming status: the Working Badge + phase label ("Thinking…", "Running bash…") |
+| Live Activity | `chat/LiveActivity.tsx` → `LiveActivity` | `stream-indicator` (`data-phase`) | — | Live turn status on the Composer (island or footer): the Working Badge + phase label ("Thinking…", "Running bash…") + elapsed |
 
 ## Tool Call
 
@@ -300,6 +300,8 @@ Built-in tool renderers (in `chat/tools/` unless noted):
 - **Position:** Bottom of the Chat View.
 - **Responsibility:** the prompt input + send/steer/followUp/abort, `@`-mentions, `/` slash commands,
   template slot sessions, image paste/drop, `↑` recall, and the history-open affordance.
+- **Composer Island:** the Composer's idle form (`data-collapsed="true"` on `chat-composer`) — a centered
+  pill showing the Live Activity or the round's outcome (`composer-island-status`, `data-kind`).
 
 Children / associated surfaces:
 
@@ -311,6 +313,8 @@ Children / associated surfaces:
 | History-Open Button | inline (`History` icon) | `history-open` | Opens the History Overlay |
 | Slot Hint Chip | inline pill | `slot-hint` | Template slot session progress (`slot n/m · ⇥ next · esc done`) |
 | Slot Highlight | inline backdrop span | `slot-highlight` (`data-slot-state`) | Tinted template-slot ranges |
+| Composer Bubble | `chat/IslandBubbles.tsx` → `IslandBubbles` | `island-bubbles` (`data-placement`), `island-bubble-subagents` / `-commands` / `-queue` / `-stack` / `-finished` | Counted background work beside the island or in the footer; opens a Resources Card or the Queue Card |
+| Queue Card | `chat/QueueCard.tsx` → `QueueCard` | `queue-card`, `queue-item` (`queue-item-edit`, `queue-item-remove`) | Queued steering / follow-up messages with per-row edit and remove |
 
 ## History Overlay
 
@@ -510,7 +514,7 @@ are the Top Bar's Connection Status and the Chat Header's Session Stats Bar.
 | Environment | `panels/EnvironmentSettings.tsx` → `EnvironmentSettings` | The pi config folder and host environment variables (Save / Discard) |
 | Appearance | `panels/AppearanceSettings.tsx` → `AppearanceSettings` | Theme mode, theme lists, contrast, interface zoom (desktop only), custom themes |
 | Text & fonts | `panels/TextFontsSettings.tsx` → `TextFontsSettings` | Interface and code fonts, both line widths, custom fonts |
-| Chat | `panels/ChatSettings.tsx` → `ChatSettings` | Message order, composer size, question panel height |
+| Chat | `panels/ChatSettings.tsx` → `ChatSettings` | Message order, collapse message box when idle, composer size, question panel height |
 | Layout | `shell/LayoutSettings.tsx` → `LayoutSettings` (injected into the dialog) | Presets list, Markdown outline position |
 | Keyboard | `shell/KeyboardSettings.tsx` → `KeyboardSettings` (injected) | Double Shift and the shortcut editor, a tree by area |
 | Language | `panels/LanguageSettings.tsx` → `LanguageSettings` | Interface language and the language files folder |
@@ -621,7 +625,7 @@ its alternatives in parentheses.
 
 - **Chat View** — the whole conversation surface.
 - **Chat Header** — its top bar. **Session Stats Bar**, **Resources Trigger**, **Skills Button**.
-- **Resources** — **Resources Trigger**, **Resources Dock**, **Resources Inspector**, **Resource Row**,
+- **Resources** — **Resources Trigger**, **Resources Card**, **Resources Inspector**, **Resource Row**,
   **Command Log View**, **Subagent Transcript Pane**, **Stop-All Action**, **Still-Running Chip**.
 - **Message List** (alt: Transcript). Units: **Turn** (pi message), **Row** (derived render unit).
 - Row renderers: **User Message**, **Assistant Markdown**, **System Notice**, **Error Turn**,

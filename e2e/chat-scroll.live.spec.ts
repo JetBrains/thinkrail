@@ -227,6 +227,13 @@ test("choosing in a docked question keeps the transcript still and answering lan
 		requestAnimationFrame(() => channel.port2.postMessage(0));
 		state.__answerSamples = samples;
 	});
+	await expect
+		.poll(() =>
+			page.evaluate(
+				() => (window as unknown as { __answerSamples: unknown[] }).__answerSamples.length,
+			),
+		)
+		.toBeGreaterThan(5);
 	await card.getByTestId("ask-option").first().click();
 	await page.evaluate(() => {
 		(window as unknown as { __answerSubmitted: boolean }).__answerSubmitted = true;

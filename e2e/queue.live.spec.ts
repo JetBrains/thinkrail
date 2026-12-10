@@ -56,7 +56,7 @@ test("queueing: queue bubble + canonical order; per-row edit/remove; interrupt a
 	expect(queuedUser).toBeGreaterThan(firstAssistant);
 
 	await input.fill(
-		"Count from 1 to 200, one number per line. No other text, no tools, just the numbers.",
+		"Count from 1 to 500, one number per line. No other text, no tools, just the numbers.",
 	);
 	await input.press("Enter");
 	await expect(abort).toBeVisible({ timeout: 60_000 });

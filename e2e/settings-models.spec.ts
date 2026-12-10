@@ -5,6 +5,7 @@ import type { AppConfig, ModelDefault } from "@thinkrail/contracts";
 import {
 	closeSettings,
 	expandModelGroup,
+	keepComposerFull,
 	openWorkspaceChat,
 	revealModelGroups,
 } from "./fixtures/app";
@@ -136,6 +137,7 @@ async function holdReplies(page: Page) {
 test("Models settings save host defaults through the chat's model and effort picker and apply them to a fresh chat", async ({
 	page,
 }) => {
+	await keepComposerFull(page);
 	const replies = await holdReplies(page);
 	await openWorkspaceChat(page);
 	const defaults = await readDefaults(page);
@@ -311,6 +313,7 @@ test("Settings and composer open on the current model and copy its full ID witho
 	page,
 	context,
 }) => {
+	await keepComposerFull(page);
 	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
 	await openWorkspaceChat(page);
 	const before = await withHostWire(page, (wire) =>

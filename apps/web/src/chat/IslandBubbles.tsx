@@ -17,6 +17,7 @@ import { ResourcesCard } from "./resources";
 export type BubblePlacement = "island" | "footer";
 
 export const RECENT_FINISH_MS = 10_000;
+const QUEUE_SETTLE_MS = 500;
 
 type CardProps = Omit<ComponentProps<typeof ResourcesCard>, "kind">;
 
@@ -63,6 +64,20 @@ function cardProps({
 	return card;
 }
 
+function useSettledQueue(queue: SessionQueueState, holding: boolean): SessionQueueState {
+	const [shown, setShown] = useState(queue);
+	const empty = queueSize(queue) === 0;
+	useEffect(() => {
+		if (!empty || !holding) {
+			setShown(queue);
+			return;
+		}
+		const timer = setTimeout(() => setShown(queue), QUEUE_SETTLE_MS);
+		return () => clearTimeout(timer);
+	}, [queue, empty, holding]);
+	return empty && holding ? shown : queue;
+}
+
 interface Group {
 	id: "subagents" | "commands" | "queue";
 	icon: RemixiconComponentType;
@@ -85,6 +100,8 @@ function Bubble({
 	placement,
 	className,
 	card,
+	open = false,
+	onOpenChange,
 	onClick,
 }: {
 	testId: string;
@@ -95,6 +112,8 @@ function Bubble({
 	placement: BubblePlacement;
 	className?: string | undefined;
 	card?: ReactNode;
+	open?: boolean;
+	onOpenChange?: (open: boolean) => void;
 	onClick?: () => void;
 }) {
 	const button = (
@@ -123,7 +142,7 @@ function Bubble({
 	);
 	if (!card) return button;
 	return (
-		<Popover>
+		<Popover open={open} {...(onOpenChange ? { onOpenChange } : {})}>
 			<PopoverTrigger asChild>{button}</PopoverTrigger>
 			<PopoverContent
 				side="top"
@@ -145,6 +164,8 @@ export function IslandBubbles({
 	onOpenFinished,
 }: IslandBubblesProps) {
 	const t = useT();
+	const [openId, setOpenId] = useState<string | null>(null);
+	const shownQueue = useSettledQueue(queue, openId === "queue" || openId === "stack");
 	const finished = useRecentFinished(resources?.finishedAt ?? NO_FINISHES);
 	const card = resources ? cardProps(resources) : null;
 	const groups: Group[] = [];
@@ -166,14 +187,14 @@ export function IslandBubbles({
 			card: <ResourcesCard kind="command" {...card} />,
 		});
 	}
-	const queued = queueSize(queue);
+	const queued = queueSize(shownQueue);
 	if (queued > 0) {
 		groups.push({
 			id: "queue",
 			icon: RiCornerDownLeftLine,
 			count: queued,
 			label: t("chat.bubbles.queue", { count: queued }),
-			card: <QueueCard queue={queue} onEdit={onEditQueued} onRemove={onRemoveQueued} />,
+			card: <QueueCard queue={shownQueue} onEdit={onEditQueued} onRemove={onRemoveQueued} />,
 		});
 	}
 	if (groups.length === 0 && finished === 0) return null;
@@ -199,6 +220,8 @@ export function IslandBubbles({
 					placement={placement}
 					className={stacked ? "@max-md:hidden" : undefined}
 					card={group.card}
+					open={openId === group.id}
+					onOpenChange={(open) => setOpenId(open ? group.id : null)}
 				/>
 			))}
 			{stacked ? (
@@ -210,6 +233,8 @@ export function IslandBubbles({
 					live={groups.some((group) => group.id !== "queue")}
 					placement={placement}
 					className="@md:hidden"
+					open={openId === "stack"}
+					onOpenChange={(open) => setOpenId(open ? "stack" : null)}
 					card={
 						<div className="flex flex-col gap-8">
 							{groups.map((group) => (

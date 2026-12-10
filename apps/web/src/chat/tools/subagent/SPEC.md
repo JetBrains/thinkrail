@@ -38,7 +38,7 @@ Adopted:
   `tool_result` override (its SPEC, PR #304 review finding) — so the `details.childSessionId` gate
   lights on both the live and hydrated paths (hydrate-pinned).
 - **A background run's tool card freezes at its ack** (pi ignores `onUpdate` after the tool promise
-  settles) — deliberate: the card says "started in the background", the Resources dock carries the live
+  settles) — deliberate: the card says "started in the background", the message box's subagent bubble and Resources carry the live
   phase, and the parent chat's **result row** is the terminal signal (OpenCode's notice pattern). Its
   state uses the Resources vocabulary — an aborted (e.g. turn-capped) run reads Stopped, never success
   (PR #304 review finding).

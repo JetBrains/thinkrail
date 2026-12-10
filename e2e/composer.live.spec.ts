@@ -22,7 +22,7 @@ async function openChat(page: import("@playwright/test").Page): Promise<void> {
 	await expect(page.getByTestId("chat-input")).toBeVisible();
 }
 
-test("streaming unfolds the one-line draft into a complete action rail", {
+test("a working turn rides the island, and opening it shows the complete action rail", {
 	tag: "@agent",
 }, async ({ page }) => {
 	test.setTimeout(90_000);
@@ -36,6 +36,10 @@ test("streaming unfolds the one-line draft into a complete action rail", {
 
 	const composer = page.getByTestId("chat-composer");
 	await expect(page.getByTestId("chat-abort")).toBeVisible();
+	await expect(composer).toHaveAttribute("data-collapsed", "true");
+	await expect(page.getByTestId("composer-island-status")).toHaveAttribute("data-kind", "live");
+	await page.getByTestId("composer-island-status").click();
+	await expect(composer).toHaveAttribute("data-collapsed", "false");
 	await expect(page.getByTestId("send-menu")).toBeVisible();
 	await expect(composer).toHaveAttribute("data-expanded", "true");
 	const inputBox = await input.boundingBox();
@@ -67,6 +71,7 @@ test("model picker plus file and portable-skill completion use the live session 
 	tag: "@agent",
 }, async ({ page }) => {
 	await openChat(page);
+	await page.getByTestId("chat-composer-shell").click();
 
 	const modelSelector = page.getByTestId("model-selector");
 	await expect(modelSelector).toBeEnabled();
