@@ -23,6 +23,7 @@ import {
 	findPlacedResource,
 	findTabLocation,
 	type LayoutCenterTab,
+	layoutTabSessionId,
 	removeSessionLayoutTabs,
 	selectTab,
 	type WorkspaceLayoutDocument,
@@ -187,12 +188,7 @@ export function useDeletedChatPlacementReconciliation(workspaceId: string): void
 				collectAllGroups(document)
 					.flatMap((group) => group.tabs)
 					.flatMap((tab) => {
-						const sessionId =
-							tab.kind === "chat"
-								? tab.sessionId
-								: tab.kind === "document" && tab.documentKind === "todo-plan"
-									? tab.sourceId
-									: null;
+						const sessionId = layoutTabSessionId(tab);
 						return sessionId && Object.hasOwn(deletedSessions, sessionId) ? [sessionId] : [];
 					}),
 			),
@@ -266,13 +262,10 @@ export function useWorkspaceChatCatalogReconciliation(
 		const baselinePlacedSessionIds = baselineDocument
 			? collectAllGroups(baselineDocument)
 					.flatMap((group) => group.tabs)
-					.flatMap((tab) =>
-						tab.kind === "chat"
-							? [tab.sessionId]
-							: tab.kind === "document" && tab.documentKind === "todo-plan"
-								? [tab.sourceId]
-								: [],
-					)
+					.flatMap((tab) => {
+						const sessionId = layoutTabSessionId(tab);
+						return sessionId ? [sessionId] : [];
+					})
 			: [];
 		const baselineSessionIds = [
 			...new Set([

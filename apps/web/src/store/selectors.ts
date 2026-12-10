@@ -858,6 +858,20 @@ export function selectLayoutIdentityPlacement(
 	return findLayoutPlacement(document, (tab) => layoutResourceIdentity(tab) === identity);
 }
 
+export function selectLayoutTabPreview(
+	state: LayoutDocumentState,
+	workspaceId: string,
+	tabId: string,
+): boolean {
+	const document = state.layoutDocumentsByWorkspace[workspaceId];
+	if (!document) return false;
+	const visit = (node: WorkspaceLayoutDocument["center"]): boolean =>
+		node.kind === "split"
+			? visit(node.children[0]) || visit(node.children[1])
+			: node.previewTabId === tabId;
+	return visit(document.center);
+}
+
 export function selectLayoutTabPlaced(
 	state: LayoutDocumentState,
 	workspaceId: string,

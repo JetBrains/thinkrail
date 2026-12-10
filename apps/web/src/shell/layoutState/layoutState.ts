@@ -381,6 +381,13 @@ function isWorkspaceView(value: unknown): value is WorkspaceViewState {
 				);
 			case "terminal":
 				return hasOnlyKeys(tab, ["kind", "id", "name", "tabKey"]) && typeof tab.tabKey === "string";
+			case "resource":
+				return (
+					hasOnlyKeys(tab, ["kind", "id", "name", "sessionId", "resource", "resourceId"]) &&
+					typeof tab.sessionId === "string" &&
+					(tab.resource === "command" || tab.resource === "subagent" || tab.resource === "mcp") &&
+					typeof tab.resourceId === "string"
+				);
 			case "extension":
 				return (
 					hasOnlyKeys(tab, ["kind", "id", "name", "extension", "panel", "titleKey", "params"]) &&

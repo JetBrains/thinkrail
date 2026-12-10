@@ -30,7 +30,12 @@ scope, nothing cached, and it is preview-eligible like file and diff tabs) and `
 `extension` tab hosts an extension's panel ([[submodule-web-shell]] § Extension panels); its record is kind +
 id + name + extension + panel + the panel's `titleKey` + flat string `params`, nothing cached. It lives
 in the center only, is never preview-eligible, opens once per (extension, panel, params) per workspace,
-and shows a generic tab icon — layout never reads the extension registry. The separate
+and shows a generic tab icon — layout never reads the extension registry. A `resource` tab is one chat
+resource's detail ([[submodule-web-chat]] *Resource tabs*); its record is kind + id + name + `sessionId` +
+`resource` (`command` | `subagent` | `mcp`) + `resourceId`, nothing cached. It lives in the center only,
+is preview-eligible like file and diff tabs, opens once per (session, resource, id), closes with its chat
+(`layoutTabSessionId`, which every session pruning path reads), and its icon follows the resource kind.
+*Rejected:* hosting it as an `extension` tab, which can never be a preview. The separate
 `LayoutAttention` overlay carries selection per group, last focus for center/each auxiliary region, and
 per-group navigation clocks. Attention is keyed per workspace, but a selected singleton tool is shared
 across the window's views (a resource selection is not); the pure adoption rule lives here and its

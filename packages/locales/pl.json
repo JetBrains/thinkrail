@@ -524,8 +524,6 @@
 	"chat.stream.runningTool": "Uruchamianie {{tool}}…",
 	"chat.stream.writing": "Pisanie…",
 	"chat.subagentTranscript.empty": "Transkrypcja jest jeszcze pusta.",
-	"chat.subagentTranscript.stale": "nieaktualna",
-	"chat.subagentTranscript.title": "Transkrypcja podagenta",
 	"chat.suggestions.label": "Sugerowane kolejne wiadomości",
 	"chat.suggestions.send": "Wyślij teraz · Shift+kliknięcie, by najpierw edytować",
 	"chat.templateEditor.argumentHint": "Podpowiedź argumentu",

@@ -487,6 +487,37 @@ describe("frontend-local layout state", () => {
 		});
 	});
 
+	test("a persisted resource preview tab survives reload as the group's preview", async () => {
+		const local = new MemoryStorage();
+		const session = new MemoryStorage();
+		session.setItem("thinkrail:layout-surface-id", "surface-a");
+		setLayoutStateStorageForTests({ local, session }, endpoint);
+		const initial = await ensureWorkspaceLayoutState("workspace");
+		if (initial.center.kind !== "group") throw new Error("expected a single center group");
+		const tab = {
+			kind: "resource",
+			id: "ws:resource:child",
+			name: "scout",
+			sessionId: "parent",
+			resource: "subagent",
+			resourceId: "child",
+		} as const;
+		const opened = openCenterTab(initial, tab, initial.center.id, "preview");
+		if (!("document" in opened)) throw new Error(opened.reason);
+		await commitWorkspaceLayout("workspace", opened.document);
+
+		resetLayoutStateForTests();
+		resetStore();
+		setLayoutStateStorageForTests({ local, session }, endpoint);
+
+		const restored = await ensureWorkspaceLayoutState("workspace");
+		expect(restored.center).toMatchObject({
+			kind: "group",
+			previewTabId: tab.id,
+			tabs: [tab],
+		});
+	});
+
 	test("a persisted extension tab survives reload with its params, even for an extension this build lacks", async () => {
 		const local = new MemoryStorage();
 		const session = new MemoryStorage();

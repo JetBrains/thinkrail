@@ -1,6 +1,5 @@
 import type { DelegationRunStatus, TranscriptMessage } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
-import { Dialog, DialogContent, DialogTitle } from "@thinkrail/ui/dialog";
 import { useEffect, useMemo, useState } from "react";
 import { isConnectedGeneration, useAppStore } from "@/store";
 import { errorText, getTransport, hostUrl, wsErrorCode } from "@/transport";
@@ -146,37 +145,5 @@ export function SubagentTranscriptPane(scope: TranscriptScope) {
 				</InteractionStatesContext.Provider>
 			</ChatActionsContext.Provider>
 		</ChatMediaContext.Provider>
-	);
-}
-
-export function SubagentTranscriptDialog({
-	onOpenChange,
-	onCloseAutoFocus,
-	...scope
-}: TranscriptScope & {
-	onOpenChange: (open: boolean) => void;
-	onCloseAutoFocus?: (event: Event) => void;
-}) {
-	const t = useT();
-	const status = useAppStore((state) => state.status);
-	return (
-		<Dialog open onOpenChange={onOpenChange}>
-			<DialogContent
-				onCloseAutoFocus={onCloseAutoFocus}
-				data-testid="subagent-transcript-dialog"
-				className="h-[85vh] max-w-3xl gap-16 p-16"
-			>
-				<div className="flex min-w-0 items-baseline gap-8 pr-8">
-					<DialogTitle className="shrink-0 tr-text-ui text-text-default">
-						{t("chat.subagentTranscript.title")}
-					</DialogTitle>
-					<span className="min-w-0 truncate text-text-muted tr-text-metadata">
-						{scope.childSessionId}
-						{status !== "connected" ? ` · ${t("chat.subagentTranscript.stale")}` : ""}
-					</span>
-				</div>
-				<SubagentTranscriptPane key={scope.childSessionId} {...scope} />
-			</DialogContent>
-		</Dialog>
 	);
 }

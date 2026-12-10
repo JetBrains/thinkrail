@@ -3,7 +3,7 @@ import { openWorkspaceChat, waitForAgentSettled } from "./fixtures/app";
 
 const agentCards = '[data-testid="tool-card"][data-tool="Agent"]';
 
-test("foreground parallel fan-out: live Agent cards, report fold, child transcript dialog", {
+test("foreground parallel fan-out: live Agent cards, report fold, child transcript tab", {
 	tag: "@agent",
 }, async ({ page }) => {
 	test.setTimeout(300_000);
@@ -32,9 +32,9 @@ test("foreground parallel fan-out: live Agent cards, report fold, child transcri
 	await expect(body.getByTestId("agent-report")).toContainText(/(ALPHA|BRAVO)-MARKER/);
 
 	await body.getByTestId("agent-open-transcript").click();
-	const dialog = page.getByTestId("subagent-transcript-dialog");
-	await expect(dialog).toBeVisible();
-	const transcript = dialog.getByTestId("subagent-transcript");
+	const resourceTab = page.getByTestId("resource-tab");
+	await expect(resourceTab).toHaveAttribute("data-preview", "true");
+	const transcript = resourceTab.getByTestId("subagent-transcript");
 	await expect(transcript.locator('[data-testid="chat-message"][data-role="user"]')).toContainText(
 		/Reply with exactly: (ALPHA|BRAVO)-MARKER/,
 		{ timeout: 15_000 },
@@ -43,10 +43,11 @@ test("foreground parallel fan-out: live Agent cards, report fold, child transcri
 		transcript.locator('[data-testid="chat-message"][data-role="assistant"]').last(),
 	).toContainText(/(ALPHA|BRAVO)-MARKER/);
 	await page.keyboard.press("Escape");
-	await expect(dialog).not.toBeVisible();
+	await expect(resourceTab).toHaveCount(0);
+	await expect(page.getByTestId("chat-view")).toBeVisible();
 });
 
-test("background run: collapsed result row arrives live, with report + Resources transcript", {
+test("background run: collapsed result row arrives live, with report + transcript tab", {
 	tag: "@agent",
 }, async ({ page }) => {
 	test.setTimeout(300_000);
@@ -73,10 +74,10 @@ test("background run: collapsed result row arrives live, with report + Resources
 	await expect(completion.getByTestId("background-result-body")).toContainText("CHARLIE-MARKER");
 
 	await completion.getByTestId("background-result-open").click();
-	const inspector = page.getByTestId("resources-inspector");
-	await expect(inspector).toBeVisible();
+	const resourceTab = page.getByTestId("resource-tab");
+	await expect(resourceTab).toHaveAttribute("data-resource", "subagent");
 	await expect(
-		inspector
+		resourceTab
 			.getByTestId("subagent-transcript")
 			.locator('[data-testid="chat-message"][data-role="assistant"]')
 			.last(),
