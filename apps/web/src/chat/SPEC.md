@@ -1447,23 +1447,26 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   and `LEVEL_HINT` is a partial record of qualitative copy a level may simply lack. Rows follow the
   **live catalog** — `ChatView` resolves the session's model through `store`'s `selectCatalogModel`
   before passing it down, so a `model.refresh` that changes what a model supports changes the offered
-  levels with it), `SessionStatsBar`, `ChatHeader` (the fixed, single-line **panel-header row** —
-  `h-panel-header-row` (`--panel-header-row-height`, currently 28px), the shared structural geometry with
-  workbench Group Headers and the Changes toolbar, not a value pinned here; it never scrolls,
-  and constrained widths clip/truncate TODO + status/usage text while preserving the trailing Skills
-  action. After the usage figures, before Resources, it renders `links` — a compact "<label> [count] ↗" link per chat
+  levels with it), `SessionStatsBar` (the pi-style usage formatters), `ChatHeader` (the **Chat header**: a fixed
+  **panel-header row** — `h-panel-header-row` (`--panel-header-row-height`, currently 28px), the shared
+  structural geometry with workbench Group Headers and the Changes toolbar, not a value pinned here; it never
+  scrolls. Its right side keeps only the **cost** and a short **context** figure (`▰▰▱ 31%`, a button that
+  opens the Context tool) and a `⋯` menu (`chat-header-more`) — user decision 2026-12, made with the idle
+  island so the header has room for it. The menu lists the full usage line (cost, ↑ ↓ R W), the context
+  window, the rows `ChatView` builds with the pure `chatHeaderItems` (Resources with its live count, MCP
+  attention, Skills with its stale state), the `links`, and extension status texts. The trigger carries an
+  attention dot (`headerNeedsAttention`: MCP attention, stale skills, or a link with a badge) and
+  `data-resources-active` (the Resources count, for tests and assistive state). Below the `@md` chat width
+  the cost/context figures leave the row; the menu's usage line keeps them. `links` are one row per chat
   action the shell offers (an extension panel opened for this chat, in a tab): `ChatView` receives
   them as its `chatActions` prop (`lib`'s `ChatAction`, [[submodule-web-shell]] § Extension panels) and
   shows them once the chat has a session file (the store's `selectChatPersisted`), so chat never reads
   the extension registry. An action carrying a `badge` (resolved by the shell) shows its count as a
-  `components` `CountBadge` footnote — superscript right after the label, before the arrow, outside the
-  label's hover underline: the link's accessible name reads "<label> · <badge label>" ("Insights · 3
-  findings to look at", `badgedName`) and the footnote's own tooltip says the same. The tooltip sits on
-  the footnote, not the button, so a badge appearing or going away never
-  remounts the focused link; without a badge it is the plain link. Every action opens a tab; nothing shows beside the chat inside its tab (user
-  decision 2026-11-30, [[module-ext-session-insights]] § Decisions). Its **Skills** button is the presentational **`SkillsButton`**
-  primitive — a `BookOpen` pill, badged when a skill dir changed on disk — also shared with
-  `NewWorkspaceDialog` so the two triggers cannot drift), and **`SkillsDialog`** (the **Skills manager**: a catalog
+  `components` `CountBadge` footnote after the label: the row's accessible name reads "<label> · <badge
+  label>" ("Insights · 3 findings to look at", `badgedName`). *Superseded (2026-12):* header links, the
+  Resources button and the Skills pill side by side in the row. Every action opens a tab; nothing shows beside the chat inside its tab (user
+  decision 2026-11-30, [[module-ext-session-insights]] § Decisions). Its Skills row opens the Skills
+  manager; the presentational **`SkillsButton`** pill remains `NewWorkspaceDialog`'s trigger), and **`SkillsDialog`** (the **Skills manager**: a catalog
   grouped by source with **sticky section headers** — the first-party **ThinkRail** and **Pi** groups lead
   (above the All-plugins master, which governs only the plugin groups), then Personal / **a group per
   installed Claude plugin** / the repo's Project skills last — each with its admission verdict,
@@ -1599,8 +1602,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   - **Content**: provider glyph · field (placeholder or the draft's first line) ·
     the `focus.composer` keycaps while unfocused · Stop while streaming · round Send. *Rejected:* hiding
     the inert Send while working — a clicked Send vanished under focus, focus recovery parked it in the
-    field and handed it back to Send when the turn ended. Width animates (`motion-safe:transition-[max-width]`); animating
-    the pill radius looked broken.
+    field and handed it back to Send when the turn ended. The island and its bubbles share one row capped at
+    the reading column (`--chat-transcript-width`, the Line width setting), idle and working alike — a
+    360px pill squeezed the live step (user, 2026-12).
   - **Live activity** replaces the transcript's old status row (user-settled 2026-12): while working the
     island shows `LiveActivity` — the `RunningIcon` brand mark, phase label, `(elapsed)` — in place of
     the placeholder, and the field shrinks to a caret slot; with an unfocused draft it shrinks to icon +

@@ -6,6 +6,7 @@ import {
 	defaultWorkspaceRow,
 	enterDefaultWorkspace,
 	goProjectHome,
+	openChatMenu,
 	openFixtureProject,
 	openPersistedChat,
 	openWorkspaceMenu,
@@ -326,6 +327,7 @@ test("a result finished under the open Resources inspector clears only once the 
 		await enterDefaultWorkspace(page);
 		await openPersistedChat(page, "inspector state receipt");
 		await expect(page.getByText("Covered finished result.", { exact: true })).toBeVisible();
+		await openChatMenu(page);
 		await page.getByTestId("resources-trigger").click();
 		const inspector = page.getByTestId("resources-inspector");
 		await expect(inspector).toBeVisible();

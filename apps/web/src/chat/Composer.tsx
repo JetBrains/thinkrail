@@ -941,14 +941,20 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 				}
 			/>
 
-			<div className={cn("p-chat-gutter", collapsed && "flex items-center justify-center gap-4")}>
+			<div
+				className={cn(
+					"p-chat-gutter",
+					collapsed &&
+						"mx-auto flex w-full max-w-[var(--chat-transcript-width)] items-center justify-center gap-4",
+				)}
+			>
 				<div
 					ref={shellRef}
 					data-testid="chat-composer-shell"
 					className={cn(
-						"relative w-full max-w-full overflow-hidden border border-control-border-default bg-control-bg bg-clip-padding focus-within:border-control-border-active has-[textarea:focus-visible]:focus-ring motion-safe:transition-[max-width] motion-safe:duration-200",
+						"relative w-full max-w-full overflow-hidden border border-control-border-default bg-control-bg bg-clip-padding focus-within:border-control-border-active has-[textarea:focus-visible]:focus-ring",
 						collapsed
-							? "flex h-36 max-w-[360px] items-center gap-4 rounded-full py-2 pr-2 pl-12"
+							? "flex h-36 min-w-0 flex-1 items-center gap-4 rounded-full py-2 pr-2 pl-12"
 							: "grid grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)_auto] items-end gap-x-4 gap-y-4 rounded-md p-4",
 						!collapsed && expanded && growthLimit === "half-chat" && "max-h-[50cqh]",
 					)}

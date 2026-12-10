@@ -7,6 +7,7 @@ import {
 	closeSettings,
 	enterDefaultWorkspace,
 	openAppFresh,
+	openChatMenu,
 	openFixtureProject,
 	openPersistedChat,
 	openSettingsSection,
@@ -374,6 +375,7 @@ test("a stdio server added through the form connects in a chat, is disabled ther
 		});
 		await closeSettings(page);
 
+		await openChatMenu(page);
 		await page.getByTestId("resources-trigger").click();
 		const inspector = page.getByTestId("resources-inspector");
 		const chatRow = inspector.locator('[data-testid="resource-mcp"][data-name="fixture"]');
@@ -527,8 +529,11 @@ test("a repository-defined server flags the chat, waits for approval and starts 
 		await enterDefaultWorkspace(page);
 		await openPersistedChat(page, "Repo MCP chat");
 
-		const attention = page.getByTestId("resources-mcp-attention");
-		await expect(attention).toHaveAttribute("data-count", "1", { timeout: 30_000 });
+		await expect(page.getByTestId("chat-header-more")).toHaveAttribute("data-attention", "true", {
+			timeout: 30_000,
+		});
+		const attention = (await openChatMenu(page)).getByTestId("resources-mcp-attention");
+		await expect(attention).toHaveAttribute("data-count", "1");
 		await attention.click();
 		await expect(page.getByTestId("settings-mcp")).toBeVisible();
 		const row = serverRow(page, "repo-fixture");
