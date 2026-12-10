@@ -57,17 +57,15 @@ const inspectorProps: ComponentProps<typeof resources.ResourcesInspector> = {
 	onStopAll: () => {},
 	detail: <div data-testid="detail-slot">slot</div>,
 };
-const dockProps: ComponentProps<typeof resources.ResourcesDock> = {
+const cardProps: ComponentProps<typeof resources.ResourcesCard> = {
+	kind: "all",
 	commands: [],
 	subagents: [],
-	finishedCount: 0,
-	collapsed: null,
-	onCollapsedChange: () => {},
 	now: NOW,
 	authoritative: true,
 	actions: {},
 	onInspect: () => {},
-	onOpenFinished: () => {},
+	onOpenResources: () => {},
 	onStopCommand: () => {},
 	onStopSubagent: () => {},
 };
@@ -164,21 +162,18 @@ test("resource trigger distinguishes an authoritative count from an unknown coun
 	expect(unknown).not.toContain("animate-working");
 });
 
-test("ChatView mounts the trigger, dock and inspector and retires resource-only layers", () => {
+test("ChatView mounts the trigger, bubbles and inspector and retires resource-only layers", () => {
 	const source = readFileSync(`${import.meta.dir}/../ChatView.tsx`, "utf8");
-	expect(source).toContain("<ResourcesDock");
+	expect(source).toContain("<IslandBubbles");
 	expect(source).toContain("<ResourcesInspector");
 	expect(source).toContain("if (!resources.knownUnsupported) return;");
-	expect(source).toContain("resources.visible && !inspectorOpen ? (");
+	expect(source).toContain("resources.visible && !inspectorOpen");
 });
 
-test("the dock lists live rows oldest-first with escaped text, one inspect control and stop, and always offers an active toggle that folds past four by default", () => {
-	const empty = renderToStaticMarkup(<resources.ResourcesDock {...dockProps} />);
-	expect(empty).toBe("");
-
+test("a bubble card lists its kind's live rows oldest-first with escaped text, one inspect control and stop, and a way into Resources", () => {
 	const html = renderToStaticMarkup(
-		<resources.ResourcesDock
-			{...dockProps}
+		<resources.ResourcesCard
+			{...cardProps}
 			commands={[
 				{ ...command, id: "stopping", status: "stopping", startedAt: NOW - 6 * 60_000 },
 				command,
@@ -186,8 +181,7 @@ test("the dock lists live rows oldest-first with escaped text, one inspect contr
 			subagents={[child]}
 		/>,
 	);
-	expect(html).toContain('data-testid="resources-dock"');
-	expect(html).not.toContain("data-collapsed");
+	expect(html).toContain('data-testid="resources-card"');
 	expect(html.indexOf('data-resource-id="stopping"')).toBeLessThan(
 		html.indexOf('data-resource-id="build"'),
 	);
@@ -197,53 +191,42 @@ test("the dock lists live rows oldest-first with escaped text, one inspect contr
 	expect(html).toMatch(
 		/data-testid="resource-inspect"[^>]*>[\s\S]*?Build &lt;script&gt;[\s\S]*?echo/,
 	);
-	expect(html).toContain('data-status="running"');
 	expect(html).toContain('data-state="working"');
 	expect(html).toContain("4 min");
-	expect(html).toContain('data-testid="resource-inspect"');
 	expect(html).toMatch(/data-testid="resource-stop"[^>]*disabled/);
-	expect(html).toMatch(
-		/data-testid="resources-dock-toggle"[^>]*aria-expanded="true"[\s\S]*3 active/,
-	);
+	expect(html).toContain("3 active");
+	expect(html).toMatch(/data-testid="resources-card-open"[^>]*>Open Resources/);
 	expect(html).not.toContain("<img");
 	expect(html).not.toContain("<b>");
-	expect(html).toContain("&lt;script&gt;");
 
-	const many = renderToStaticMarkup(
-		<resources.ResourcesDock
-			{...dockProps}
-			commands={[1, 2, 3, 4, 5].map((n) => ({ ...command, id: `c${n}` }))}
+	const commandsOnly = renderToStaticMarkup(
+		<resources.ResourcesCard
+			{...cardProps}
+			kind="command"
+			commands={[command]}
+			subagents={[child]}
 		/>,
 	);
-	expect(many).toContain('data-collapsed="true"');
-	expect(many).not.toContain('data-resource-id="c1"');
-	expect(many).toContain("5 active");
-	expect(many).toContain('aria-expanded="false"');
-
-	const four = [1, 2, 3, 4].map((n) => ({ ...command, id: `w${n}` }));
-	const fourOpen = renderToStaticMarkup(<resources.ResourcesDock {...dockProps} commands={four} />);
-	expect(fourOpen).not.toContain("data-collapsed");
-	expect(fourOpen).toMatch(/data-testid="resources-dock-toggle"[^>]*aria-expanded="true"/);
-	const fourFolded = renderToStaticMarkup(
-		<resources.ResourcesDock {...dockProps} commands={four} collapsed />,
-	);
-	expect(fourFolded).toContain('data-collapsed="true"');
-	expect(fourFolded).not.toContain('data-resource-id="w1"');
-	expect(fourFolded).toMatch(/aria-expanded="false"[\s\S]*4 active/);
-	const manyOpen = renderToStaticMarkup(
-		<resources.ResourcesDock
-			{...dockProps}
-			commands={[1, 2, 3, 4, 5].map((n) => ({ ...command, id: `c${n}` }))}
-			collapsed={false}
+	expect(commandsOnly).toContain("Commands");
+	expect(commandsOnly).not.toContain('data-resource-id="child"');
+	expect(commandsOnly).not.toContain('data-testid="resources-card-stop-all"');
+	const subagentsOnly = renderToStaticMarkup(
+		<resources.ResourcesCard
+			{...cardProps}
+			kind="subagent"
+			commands={[command]}
+			subagents={[child]}
+			onStopAll={() => {}}
 		/>,
 	);
-	expect(manyOpen).not.toContain("data-collapsed");
-	expect(manyOpen).toContain('data-resource-id="c5"');
+	expect(subagentsOnly).toContain("Subagents");
+	expect(subagentsOnly).not.toContain('data-resource-id="build"');
+	expect(subagentsOnly).toContain('data-testid="resources-card-stop-all"');
 
-	const dockFor = (staleness: "disconnected" | "refreshFailed" | "unavailable" | "refreshing") =>
+	const cardFor = (staleness: "disconnected" | "refreshFailed" | "unavailable" | "refreshing") =>
 		renderToStaticMarkup(
-			<resources.ResourcesDock
-				{...dockProps}
+			<resources.ResourcesCard
+				{...cardProps}
 				commands={[1, 2, 3, 4, 5].map((n) => ({ ...command, id: `c${n}` }))}
 				authoritative={false}
 				staleness={staleness}
@@ -251,13 +234,13 @@ test("the dock lists live rows oldest-first with escaped text, one inspect contr
 		);
 	expect(
 		renderToStaticMarkup(
-			<resources.ResourcesDock {...dockProps} commands={[command]} authoritative={false} />,
+			<resources.ResourcesCard {...cardProps} commands={[command]} authoritative={false} />,
 		),
 	).toMatch(/data-testid="resource-stop"[^>]*disabled/);
-	expect(dockFor("disconnected")).toContain("5 active · reconnecting");
-	expect(dockFor("refreshFailed")).toContain("5 active · out of date");
-	expect(dockFor("unavailable")).toContain("5 active · out of date");
-	expect(dockFor("refreshing")).toContain("5 active · updating");
+	expect(cardFor("disconnected")).toContain("5 active · reconnecting");
+	expect(cardFor("refreshFailed")).toContain("5 active · out of date");
+	expect(cardFor("unavailable")).toContain("5 active · out of date");
+	expect(cardFor("refreshing")).toContain("5 active · updating");
 });
 
 test("the inspector renders a listbox of options whose accessible names carry the activity, selects the first live row, and keeps Stop beside the option", () => {
@@ -782,42 +765,6 @@ test("the inspector lists the chat's MCP servers as selectable options and hides
 	expect(renderInspector(<resources.ResourcesInspector {...inspectorProps} />)).not.toContain(
 		'data-testid="resources-mcp"',
 	);
-});
-
-test("the dock lists only live work and sums finished work into one line that opens Resources", () => {
-	const idle = renderToStaticMarkup(<resources.ResourcesDock {...dockProps} finishedCount={90} />);
-	expect(idle).toContain('data-testid="resources-dock"');
-	expect(idle).not.toContain('data-testid="resource-command"');
-	expect(idle).not.toContain('data-testid="resource-dismiss"');
-	expect(idle).toMatch(
-		/data-testid="resources-dock-finished"[\s\S]*90 finished[\s\S]*Open Resources/,
-	);
-	expect(idle).not.toContain("active");
-	expect(idle).not.toContain(" new");
-	expect(idle).not.toContain("animate-working");
-
-	const working = renderToStaticMarkup(
-		<resources.ResourcesDock {...dockProps} commands={[command]} finishedCount={4} />,
-	);
-	expect(working.indexOf('data-resource-id="build"')).toBeLessThan(
-		working.indexOf('data-testid="resources-dock-finished"'),
-	);
-	expect(working.indexOf('data-testid="resources-dock-toggle"')).toBeLessThan(
-		working.indexOf('data-testid="resources-dock-finished"'),
-	);
-
-	const crowded = renderToStaticMarkup(
-		<resources.ResourcesDock
-			{...dockProps}
-			commands={[1, 2, 3, 4, 5].map((n) => ({ ...command, id: `c${n}` }))}
-			finishedCount={7}
-		/>,
-	);
-	expect(crowded).toContain('data-collapsed="true"');
-	expect(crowded).toMatch(
-		/data-testid="resources-dock-toggle"[^>]*aria-expanded="false"[\s\S]*5 active/,
-	);
-	expect(crowded).toContain("7 finished");
 });
 
 test("a jump to what finished lands on the newest finish across kinds", () => {

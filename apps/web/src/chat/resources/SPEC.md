@@ -2,7 +2,7 @@
 id: submodule-web-chat-resources
 type: submodule-design
 status: active
-title: Chat Resources — trigger, dock and inspector for command and subagent work and MCP servers
+title: Chat Resources — trigger, bubble cards and inspector for command and subagent work and MCP servers
 parent: submodule-web-chat
 depends-on: [module-contracts]
 tags: [chat, resources, public-surface-checked]
@@ -10,8 +10,8 @@ tags: [chat, resources, public-surface-checked]
 
 ## Responsibility
 
-The current chat's **Resources** surfaces: a header **trigger** with its MCP **attention marker**, an
-ambient **dock** above the composer, and an **inspector** over the transcript. Together they make
+The current chat's **Resources** surfaces: a header **trigger** with its MCP **attention marker**, the
+**card** a message-box bubble opens, and an **inspector** over the transcript. Together they make
 agent-created work — background commands and subagents — glanceable while you type, inspectable without
 scrolling to old tool calls, and stoppable, without confusing it with user-owned workspace terminals; and
 they show the chat's MCP servers, each inspectable for its state and per-chat actions.
@@ -23,13 +23,14 @@ subagent reads the same in the chat as in Finished.
 
 ## Boundary
 
-- **Owns:** props-driven `ResourcesButton`, `ResourcesAttention`, `ResourcesDock`, `ResourcesInspector`,
+- **Owns:** props-driven `ResourcesButton`, `ResourcesAttention`, `ResourcesCard`, `ResourcesInspector`,
   `CommandLogView` and `ResultRow`, exported through `index.ts`, plus the private row/state vocabulary
   they share and the private MCP rows and detail header (`mcpRow.tsx`). The inspector renders the roster
   and a detail *header*; the detail *body* is a slot the parent fills, and so is the result row's
-  expanded body. The dock's fold choice is the parent's state; the dock owns only the count default.
+  expanded body. The bubbles that open a card, their counts and placement are the parent chat's
+  (`IslandBubbles`, [[submodule-web-chat]]).
   `mcpResourceId` names an MCP server's selection id (`mcp:<name>`) so the parent can fill its detail slot.
-- **Public surface:** `ResourcesButton`, `ResourcesAttention`, `ResourcesDock`, `ResourcesInspector`,
+- **Public surface:** `ResourcesButton`, `ResourcesAttention`, `ResourcesCard`, `ResourcesCardKind`, `ResourcesInspector`,
   `CommandLogView`, `ResultRow`, `ResultReceipt`, `ResultSource`, `ResourceTarget`, `newestResourceId`,
   `mcpResourceId`.
 - **Allowed external deps:** contracts, React, Remix icons, shared UI primitives and theme utilities,
@@ -76,22 +77,17 @@ trigger toggles the inspector and carries `aria-expanded`. A separate small **at
 (`ResourcesAttention`, a sibling button, never nested) appears while any of the chat's servers needs
 sign-in, failed, or awaits approval, and opens Settings › MCP servers.
 
-**Dock.** The dock is for work in flight: it lists live rows directly above the composer and never a
-finished one (user-settled, 2026-10: finished work lives only in Resources). Under the rows, one quiet
-summary line — `✓ N finished · Open Resources` — sums every finished record of the chat (the parent's
-`finishedCount`); the whole line is one control that asks the parent to open the inspector
-(`onOpenFinished`; the parent lands it on the newest finished result, picked by the pure
-`newestResourceId` in the contracts' history order). It stays while the chat has any finished record,
-including when nothing runs, and the dock renders nothing when there is neither live nor finished work.
-Whenever anything is live, that line leads with an `N active` toggle (with per-kind live counts) that folds
-the rows away, so the dock always fits one line. The fold is controlled: `collapsed` is the parent's
-choice and `null` means the default — folded only past four live rows. *Post-mortem (2026-11):* #1004
-turned "folded by default past four" into "the toggle exists only past four", so four workers could never
-be folded; the toggle is unconditional now. While reconnecting, the line says so beside the active count. A dock row has
-exactly two controls: its name and activity together are one Inspect control that opens the inspector at
-that row, and Stop requests cancellation for that row. The dock is **hidden while the inspector is open** so
-the live roster is never rendered twice. It reserves its rows rather than animating height on every change,
-so the composer does not jitter.
+**Card.** `ResourcesCard` is the live roster a message-box bubble opens above the island (user-settled,
+2026-12: the ambient dock band above the composer gave way to bubbles, see [[submodule-web-chat]]
+*Idle island*). `kind` picks the rows: `command`, `subagent`, or `all` (the narrow-pane stack). It lists
+only live rows — finished work lives in the inspector — under a header with the kind, the live count
+and, while not authoritative, the same reconnecting / out of date / updating words the inspector uses; a
+subagent card offers **Stop all subagents** (`onStopAll`, the parent's confirmation). A row has exactly
+two controls: its name and activity together are one Inspect control that opens the inspector at that
+row, and Stop requests cancellation. The footer **Open Resources** asks the parent to open the
+inspector. The parent hides the resource bubbles while the inspector is open, so the live roster is
+never rendered twice. *Post-mortem (2026-11):* the dock's fold toggle once existed only past four rows;
+the card has no fold — it scrolls inside its popover instead.
 
 **Inspector.** A non-modal in-place dialog over the transcript region with the chat header and
 composer still visible and usable: a roster column and a detail column for the selected row. The roster
@@ -110,7 +106,7 @@ state (`expanded` / `onExpandedChange`); a page load's pending and error state a
 visible. The footer says where history lives: kept until the workspace is archived (`retained`) or, from
 an older host, only for this host session. The detail header repeats the row's name and state and offers
 Stop for live rows, a reason line for an interrupted run, plus — for a subagent whose snapshot carries `model` — a **Model** item rendered by the
-parent's `renderSubagentModel(summary)` (nothing when the host sent no model). Roster and dock rows
+parent's `renderSubagentModel(summary)` (nothing when the host sent no model). Roster and card rows
 deliberately omit the model: it would
 crowd out the task, which is what tells two runs apart. The detail body is the parent's slot — bounded
 plain-text command output for a command (this module's `CommandLogView`), the read-only subagent transcript pane for a subagent,
@@ -123,7 +119,7 @@ distinguishable; the option contains no control — its Stop is a sibling inside
 wrapper, which carries the row's test ids and `data-selected`. **Stop all subagents** sits in the roster
 header, guarded by the parent's confirmation that names the current active count; it never stops the
 main chat or disables future delegation. A non-authoritative snapshot disables controls and says why,
-in the summary chip and the collapsed dock line alike: `disconnected` → "reconnecting" plus the stale
+in the summary chip and the card header alike: `disconnected` → "reconnecting" plus the stale
 banner; `refreshFailed` → "out of date" with "Couldn't refresh resources — retrying." above the error and
 Retry; `unavailable` (a permanent failure the sync will not retry) → "out of date" with "Couldn't refresh
 resources." and Retry, never promising a retry that will not come; a brief in-flight `refreshing` → "updating" with no banner, so a push no longer flashes the stale
@@ -131,7 +127,7 @@ banner. "Reconnecting" is reserved for a socket that is actually down.
 
 **MCP servers.** When the snapshot carries `mcpServers` (a host at `MCP_PROTOCOL_VERSION`; `null` hides
 the list) the roster adds a third section after Finished, headed by a **Settings** button
-(`resources-mcp-settings`, `Button soft-primary s`). Servers are never in the dock — a server is not work —
+(`resources-mcp-settings`, `Button soft-primary s`). Servers are never in a card or bubble — a server is not work —
 but each is a listbox option like a work row (`mcp:<name>`, after the work rows in `↑`/`↓` order; with no
 work, the first server is selected): plug glyph with a state dot · name · the shared state label (with
 the tool count when connected), attention rows first. The option holds no control; its actions sit in the
@@ -172,10 +168,10 @@ from an older host it was evicted with the host's runtime history.
 Successful Stop means cancellation was requested, not that a terminal state may be fabricated. While a
 control request is pending, avoid duplicate submission; subsequent state comes from the host. A
 finished resource racing a click is harmless. A stale/disconnected view cannot offer active controls
-until it has current authority, and an old-host connection hides the trigger, dock and inspector rather
+until it has current authority, and an old-host connection hides the trigger, bubbles and inspector rather
 than displaying an empty list as proof nothing is running.
 
-Closing the inspector, the dock, or the chat placement never stops work. Keyboard focus returns to the
+Closing the inspector, a card, or the chat placement never stops work. Keyboard focus returns to the
 header trigger when the inspector closes; if a known older host removes that trigger, focus returns to
 the composer instead. A supported-to-known-unsupported welcome retires the inspector and the Stop-all
 confirmation. A transient reconnect with unknown protocol support preserves the open inspector as stale
@@ -189,9 +185,8 @@ headless), or arbitrary shell-process discovery. Ordinary workspace terminal tab
 
 ## Verification obligations
 
-Cover empty/active/finished/stale/unavailable states, exact live counts, the dock's live-only rows, its
-finished line (totals, landing), its always-present fold toggle with the count default and the parent's
-choice, and its hidden-while-inspecting rule, the
+Cover empty/active/finished/stale/unavailable states, exact live counts, the card's live-only rows per
+kind, its stale header words, its Stop all and Open Resources, the
 inspector's grouping by kind, its fold (newest five, pinned selected row, hidden tally, expanded
 order, paging with what is left, older-host absence), the Interrupted state and its log message, the trigger's breathing-only-while-working and unknown-count marks, MCP
 options and their detail header's per-state actions, absence for older hosts and the attention marker, keyboard navigation and

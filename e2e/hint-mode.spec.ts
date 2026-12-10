@@ -324,11 +324,12 @@ test("Shift on a hidden Resources row action's label focuses it, and it stays sh
 	try {
 		await enterDefaultWorkspace(page);
 		await openPersistedChat(page, "Hint resources");
-		const row = page.getByTestId("resources-dock").getByTestId("resource-command");
+		await page.getByTestId("island-bubble-commands").click();
+		const row = page.getByTestId("resources-card").getByTestId("resource-command");
 		await expect(row).toHaveAttribute("data-status", "running");
 		const stop = row.getByTestId("resource-stop");
 		await page.mouse.move(5, 5);
-		await page.getByTestId("open-search").focus();
+		await page.getByTestId("resources-card-open").focus();
 		await expect(stop).toBeHidden();
 
 		await page.keyboard.press("f");

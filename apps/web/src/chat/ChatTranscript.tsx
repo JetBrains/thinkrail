@@ -15,7 +15,6 @@ import {
 	useEffect,
 	useImperativeHandle,
 	useInsertionEffect,
-	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -59,13 +58,11 @@ import { estimateChatRowHeights } from "./rowHeightEstimates";
 import {
 	type ChatRow,
 	deriveRows,
-	liveRunStartMs,
 	projectRows,
 	rowsHaveToolCall,
 	sessionRoundArtifacts,
 	stabilizeRows,
 } from "./rows";
-import { type StreamStatus, StreamStatusSlot, streamStatus } from "./StreamIndicator";
 import { ToolRendererBoundary } from "./ToolRendererBoundary";
 import { TranscriptItem, TranscriptProvider } from "./TranscriptItem";
 import { useToolInteraction } from "./toolInteraction";
@@ -85,9 +82,7 @@ const chatLocationRevealClaims = new WeakMap<object, object>();
 
 type ChatListContext = {
 	messageOrder: ChatMessageOrder;
-	status: StreamStatus | null;
 	runwayActive: boolean;
-	measureClassName: string;
 	headerRef: RefCallback<HTMLDivElement>;
 	streamEdgeRef: RefCallback<HTMLDivElement>;
 	runwayRef: RefCallback<HTMLDivElement>;
@@ -103,24 +98,16 @@ function transcriptMeasureClassName(bounded: boolean): string {
 }
 
 function StreamHeader({ context }: { context: ChatListContext }) {
-	const { headerRef, measureClassName, messageOrder, runwayActive, status } = context;
+	const { headerRef, messageOrder, runwayActive } = context;
 	const inset =
 		messageOrder === "oldest-first" || runwayActive ? (
 			<div className="h-[clamp(48px,10cqh,80px)]" aria-hidden />
 		) : null;
-	return (
-		<div ref={headerRef}>
-			{inset}
-			{messageOrder === "newest-first" ? (
-				<StreamStatusSlot status={status} measureClassName={measureClassName} />
-			) : null}
-		</div>
-	);
+	return <div ref={headerRef}>{inset}</div>;
 }
 
 function StreamFooter({ context }: { context: ChatListContext }) {
-	const { measureClassName, messageOrder, runwayActive, runwayRef, status, streamEdgeRef } =
-		context;
+	const { messageOrder, runwayActive, runwayRef, streamEdgeRef } = context;
 	if (messageOrder === "newest-first") {
 		return (
 			<div
@@ -134,7 +121,6 @@ function StreamFooter({ context }: { context: ChatListContext }) {
 	}
 	return (
 		<>
-			<StreamStatusSlot status={status} measureClassName={measureClassName} />
 			{runwayActive ? (
 				<div ref={streamEdgeRef} data-testid="chat-stream-edge" className="h-0" />
 			) : null}
@@ -241,7 +227,6 @@ const ChatTranscript = forwardRef<
 		disableServerFallback?: ChatActions["disableServerFallback"];
 		findModel?: ChatActions["findModel"];
 		dockTarget?: HTMLElement | null;
-		onDockedInteractionChange?: (toolCallId: string | null) => void;
 		resourcesOverlay?: ReactNode;
 	}
 >(function ChatTranscript(
@@ -266,7 +251,6 @@ const ChatTranscript = forwardRef<
 		disableServerFallback,
 		findModel,
 		dockTarget,
-		onDockedInteractionChange,
 		resourcesOverlay,
 	},
 	ref,
@@ -282,10 +266,7 @@ const ChatTranscript = forwardRef<
 				turns: rt.turns,
 				toolResults: rt.toolResults,
 				isStreaming: rt.isStreaming,
-				runStartedAt: rt.runStartedAt,
-				idleTurnCount: rt.idleTurnCount,
 				settlementTick: rt.settlementTick,
-				currentAssistantId: rt.currentAssistantId,
 				toolResponses: rt.toolResponses,
 				hostState: rt.hostState,
 				turnIdByMessageIndex: rt.turnIdByMessageIndex,
@@ -309,15 +290,7 @@ const ChatTranscript = forwardRef<
 	const specNodes = useAppStore((s) => s.specsByWorkspace[workspaceId]);
 	const isSpec = useMemo(() => specPathMatcher(specNodes ?? []), [specNodes]);
 
-	const {
-		turns,
-		toolResults,
-		isStreaming,
-		runStartedAt,
-		idleTurnCount,
-		settlementTick,
-		currentAssistantId,
-	} = runtime;
+	const { turns, toolResults, isStreaming, settlementTick } = runtime;
 
 	const workspaceTurns = useAppStore((state) => state.turnsByWorkspace[workspaceId]);
 	const agentTurns = useMemo(
@@ -387,15 +360,6 @@ const ChatTranscript = forwardRef<
 		() => deriveMessageActions(chronologicalRows, isStreaming, toolRegistry),
 		[chronologicalRows, isStreaming, toolRegistry],
 	);
-
-	const currentStreamStatus = useMemo<StreamStatus | null>(() => {
-		if (!isStreaming) return null;
-		const startedAt = liveRunStartMs(turns, runStartedAt, idleTurnCount);
-		return {
-			...streamStatus(turns, currentAssistantId),
-			...(startedAt !== null ? { startedAt } : {}),
-		};
-	}, [turns, isStreaming, runStartedAt, idleTurnCount, currentAssistantId]);
 
 	const latestDividerRowId = useMemo(
 		() => chronologicalRows.findLast((candidate) => candidate.kind === "divider")?.id ?? null,
@@ -545,22 +509,12 @@ const ChatTranscript = forwardRef<
 	const listContext = useMemo<ChatListContext>(
 		() => ({
 			messageOrder: chatMessageOrder,
-			status: currentStreamStatus,
 			runwayActive,
-			measureClassName,
 			headerRef,
 			streamEdgeRef,
 			runwayRef,
 		}),
-		[
-			chatMessageOrder,
-			currentStreamStatus,
-			headerRef,
-			measureClassName,
-			runwayActive,
-			runwayRef,
-			streamEdgeRef,
-		],
+		[chatMessageOrder, headerRef, runwayActive, runwayRef, streamEdgeRef],
 	);
 	const [interactionFocusScope] = useState<object>(() => ({}));
 
@@ -742,9 +696,6 @@ const ChatTranscript = forwardRef<
 		[runtime.turns, runtime.toolResults, interactionStates, awaitingToolCallId, toolRegistry],
 	);
 	const dockedToolCallId = dockedCall?.toolCallId;
-	useLayoutEffect(() => {
-		onDockedInteractionChange?.(dockTarget ? (dockedToolCallId ?? null) : null);
-	}, [onDockedInteractionChange, dockTarget, dockedToolCallId]);
 	const interactionContext = useMemo(
 		() => ({
 			states: interactionStates,

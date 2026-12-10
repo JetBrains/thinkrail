@@ -1,5 +1,26 @@
+import { realpathSync, rmSync } from "node:fs";
 import { expect, test } from "@playwright/test";
-import { closeSettings, openSettingsSection, openWorkspaceChat } from "./fixtures/app";
+import {
+	type PiEvent,
+	type SessionResources,
+	WS_CHANNELS,
+	type WsClientMessage,
+	type WsParams,
+	type WsPush,
+} from "@thinkrail/contracts";
+import {
+	closeSettings,
+	enterDefaultWorkspace,
+	openFixtureProject,
+	openPersistedChat,
+	openSettingsSection,
+	openWorkspaceChat,
+} from "./fixtures/app";
+import { E2E_FIXTURE_REPO } from "./fixtures/paths";
+import { seedWorkspaceSession } from "./fixtures/sessions";
+import { interceptAppWire, toolCallReplay } from "./fixtures/streamReplay";
+
+const BASE_TS = 1_700_970_000_000;
 
 test("an idle message box is an island until the field is used", async ({ page }) => {
 	await openWorkspaceChat(page);
@@ -73,4 +94,136 @@ test("turning the setting off keeps the full message box", async ({ page }) => {
 	await page.keyboard.press("Escape");
 	await expect(composer).toHaveAttribute("data-collapsed", "false");
 	await expect(page.getByTestId("model-selector")).toBeVisible();
+});
+
+test("a working turn rides the island and leaves a short outcome", async ({ page }) => {
+	const wire = await interceptAppWire(page);
+	await openFixtureProject(page);
+	const title = "island live";
+	const seeded = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+		name: title,
+		messages: [
+			{ role: "user", text: "Run the args test", timestamp: BASE_TS },
+			{ role: "assistant", text: "On it.", timestamp: BASE_TS + 1_000 },
+		],
+	});
+	try {
+		await enterDefaultWorkspace(page);
+		await openPersistedChat(page, title);
+		const composer = page.getByTestId("chat-composer");
+		await expect(composer).toHaveAttribute("data-collapsed", "true");
+
+		for (const frame of toolCallReplay(
+			seeded.id,
+			{ type: "toolCall", id: "t1", name: "bash", arguments: { command: "sleep 8" } },
+			BASE_TS + 10_000,
+		))
+			wire().send(frame);
+		const status = page.getByTestId("composer-island-status");
+		await expect(status).toHaveAttribute("data-kind", "live");
+		await expect(page.getByTestId("stream-indicator")).toHaveAttribute(
+			"data-phase",
+			"running-tool",
+		);
+		await expect(status).toContainText("Running bash…");
+		await expect(page.getByTestId("chat-abort")).toBeVisible();
+		await expect(page.getByTestId("chat-status-slot")).toHaveCount(0);
+
+		await page.getByTestId("chat-composer-shell").click();
+		await expect(composer).toHaveAttribute("data-collapsed", "false");
+		await expect(page.getByTestId("stream-indicator")).toContainText("Running bash…");
+		await page.getByTestId("chat-input").press("Escape");
+
+		const push = (event: PiEvent) =>
+			wire().send(
+				JSON.stringify({
+					channel: WS_CHANNELS.piEvent,
+					data: { sessionId: seeded.id, event },
+				} satisfies WsPush),
+			);
+		push({ type: "agent_end", messages: [], willRetry: false });
+		push({ type: "agent_settled", terminal: null });
+		await expect(status).toHaveAttribute("data-kind", "outcome");
+		await expect(status).toHaveCount(0, { timeout: 6_000 });
+	} finally {
+		rmSync(seeded.path, { force: true });
+	}
+});
+
+test("background work rides the island as bubbles that open cards without opening the field", async ({
+	page,
+}) => {
+	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
+		const server = browser.connectToServer();
+		browser.onMessage((message) => {
+			const frame = JSON.parse(message.toString()) as WsClientMessage;
+			if ("method" in frame && frame.method === "session.resources") {
+				const scope = frame.params as WsParams<"session.resources">;
+				const createdAt = new Date(Date.now() - 60_000).toISOString();
+				const result: SessionResources = {
+					...scope,
+					commands: [
+						{
+							id: "cmd-dev",
+							sessionId: scope.sessionId,
+							name: "dev",
+							command: "bun run dev",
+							status: "running",
+							startedAt: Date.now() - 60_000,
+						},
+					],
+					subagents: ["scout", "worker"].map((roleName) => ({
+						childSessionId: `child-${roleName}`,
+						parentSessionId: scope.sessionId,
+						roleName,
+						task: `${roleName} the composer`,
+						status: "running" as const,
+						createdAt,
+					})),
+				};
+				browser.send(JSON.stringify({ id: frame.id, ok: true, result }));
+				return;
+			}
+			server.send(message);
+		});
+	});
+	await openFixtureProject(page);
+	const title = "island bubbles";
+	const seeded = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+		name: title,
+		messages: [{ role: "user", text: "Delegate it.", timestamp: Date.now() }],
+	});
+	try {
+		await enterDefaultWorkspace(page);
+		await openPersistedChat(page, title);
+		const composer = page.getByTestId("chat-composer");
+		const subagents = page.getByTestId("island-bubble-subagents");
+		await expect(composer).toHaveAttribute("data-collapsed", "true");
+		await expect(subagents).toHaveAccessibleName("2 subagents running");
+		await expect(page.getByTestId("island-bubble-commands")).toHaveAccessibleName(
+			"1 command running",
+		);
+		await expect(page.getByTestId("island-bubbles")).toHaveAttribute("data-placement", "island");
+
+		await subagents.click();
+		const card = page.getByTestId("resources-card");
+		await expect(card).toHaveAttribute("data-kind", "subagent");
+		await expect(card.getByTestId("resource-subagent")).toHaveCount(2);
+		await expect(composer).toHaveAttribute("data-collapsed", "true");
+		await page.keyboard.press("Escape");
+		await expect(card).toBeHidden();
+
+		await page.getByTestId("chat-composer-shell").click();
+		await expect(composer).toHaveAttribute("data-collapsed", "false");
+		await expect(page.getByTestId("island-bubbles")).toHaveAttribute("data-placement", "footer");
+		await page.getByTestId("chat-input").press("Escape");
+
+		await page.setViewportSize({ width: 700, height: 720 });
+		await expect(page.getByTestId("island-bubble-stack")).toHaveAccessibleName(
+			"3 in the background",
+		);
+		await expect(subagents).toBeHidden();
+	} finally {
+		rmSync(seeded.path, { force: true });
+	}
 });

@@ -81,11 +81,12 @@ import {
 } from "./Composer";
 import { compactChat } from "./compaction";
 import { deriveComposerSuggestions } from "./composerSuggestions";
-import { DEFAULT_DOCK_FOLD, type DockFold, dockCollapsed, withDockCollapsed } from "./dockFold";
 import { ExtraUsageNotice } from "./ExtraUsageNotice";
 import { mentionLookup, type OpenChatFile } from "./fileTargets";
 import { HistoryOverlay } from "./HistoryOverlay";
+import { IslandBubbles } from "./IslandBubbles";
 import { awaitingToolCallIdOf } from "./interactionState";
+import { ActivityPreview } from "./LiveActivity";
 import { McpServerDetail } from "./McpServerDetail";
 import { parseModelRef, RunModelLabel } from "./ModelEffortLabel";
 import type { ModelSelection } from "./ModelEffortPicker";
@@ -98,7 +99,6 @@ import {
 import type { PromptImagesOwner } from "./promptImages";
 import { isPullRequestArgumentComplete } from "./pullRequestArguments";
 import { usePullRequestCompletion } from "./pullRequestCompletion";
-import { QueueStrip } from "./QueueStrip";
 import { RepeatHintSlot } from "./RepeatHintSlot";
 import { deriveRecentPrompts } from "./recentPrompts";
 import {
@@ -107,7 +107,6 @@ import {
 	newestResourceId,
 	ResourcesAttention,
 	ResourcesButton,
-	ResourcesDock,
 	ResourcesInspector,
 } from "./resources";
 import { SkillsDialog } from "./SkillsDialog";
@@ -116,6 +115,7 @@ import { SuggestionChips, type SuggestionShortcut } from "./SuggestionChips";
 import { TemplateEditorDialog } from "./TemplateEditorDialog";
 import { useToolRegistry } from "./toolRegistry";
 import { useChatResources, useCommandLog } from "./useChatResources";
+import { useLiveActivity, useRoundOutcome } from "./useLiveActivity";
 import { useModelCatalog } from "./useModelCatalog";
 import { useModelPreferences } from "./useModelPreferences";
 import type { SentPrompt } from "./useRepeatHint";
@@ -135,6 +135,18 @@ const FOCUS_CLAIM = "[data-focus-claim]";
 
 const NO_CHAT_ACTIONS: readonly ChatAction[] = [];
 const NO_KEYS: readonly string[] = [];
+
+function finishedAt({
+	finishedCommands,
+	finishedSubagents,
+}: {
+	finishedCommands: readonly { finishedAt?: number }[];
+	finishedSubagents: readonly { finishedAt?: number }[];
+}): number[] {
+	return [...finishedCommands, ...finishedSubagents].flatMap((resource) =>
+		resource.finishedAt === undefined ? [] : [resource.finishedAt],
+	);
+}
 
 export default function ChatView({
 	sessionId,
@@ -268,6 +280,8 @@ export default function ChatView({
 	}, [t, workspaces]);
 
 	const currentModel = selectCatalogModel(models, sessionModel) ?? sessionModel;
+	const liveActivity = useLiveActivity(sessionId);
+	const roundOutcome = useRoundOutcome(sessionId);
 	useSessionStats({
 		sessionId,
 		statsRefreshTick,
@@ -301,22 +315,6 @@ export default function ChatView({
 	const transcriptRef = useRef<ChatTranscriptHandle>(null);
 	const resources = useChatResources(workspaceId, sessionId);
 	const resourcesTrigger = useRef<HTMLButtonElement>(null);
-	const [dockedToolCallId, setDockedToolCallId] = useState<string | null>(null);
-	const [dockFoldState, setDockFoldState] = useState<{
-		workspaceId: string;
-		sessionId: string;
-		fold: DockFold;
-	} | null>(null);
-	const dockFold =
-		dockFoldState?.workspaceId === workspaceId && dockFoldState.sessionId === sessionId
-			? dockFoldState.fold
-			: DEFAULT_DOCK_FOLD;
-	const setDockCollapsed = (collapsed: boolean) =>
-		setDockFoldState({
-			workspaceId,
-			sessionId,
-			fold: withDockCollapsed(dockFold, dockedToolCallId, collapsed),
-		});
 	const [stopAllOpen, setStopAllOpen] = useState(false);
 	const [inspector, setInspector] = useState<{
 		workspaceId: string;
@@ -1032,7 +1030,6 @@ export default function ChatView({
 					disableServerFallback={supportsFallbackRepair ? disableServerFallback : undefined}
 					findModel={findModel}
 					dockTarget={dockTarget}
-					onDockedInteractionChange={setDockedToolCallId}
 					resourcesOverlay={
 						resources.visible ? (
 							<ResourcesInspector
@@ -1107,24 +1104,6 @@ export default function ChatView({
 						<div key={key}>{lines.join(" ")}</div>
 					))}
 				</div>
-			) : null}
-			<QueueStrip queue={queue} onEdit={onEditQueued} onRemove={onRemoveQueued} />
-			{resources.visible && !inspectorOpen ? (
-				<ResourcesDock
-					commands={resources.groups.commands}
-					subagents={resources.groups.subagents}
-					finishedCount={resources.groups.finishedCount}
-					collapsed={dockCollapsed(dockFold, dockedToolCallId)}
-					onCollapsedChange={setDockCollapsed}
-					now={now}
-					authoritative={resources.authoritative}
-					staleness={resources.staleness}
-					actions={resources.actions}
-					onInspect={openInspector}
-					onOpenFinished={openFinished}
-					onStopCommand={resources.stopCommand}
-					onStopSubagent={resources.stopSubagent}
-				/>
 			) : null}
 			{notice === "anthropicExtraUsage" ? (
 				<ExtraUsageNotice
@@ -1212,6 +1191,45 @@ export default function ChatView({
 					collapsible={composerCollapse}
 					holdOpen={historyState.open}
 					focusKeys={composerKeys}
+					activity={liveActivity?.status ?? null}
+					activityPreview={
+						liveActivity ? (
+							<ActivityPreview
+								model={currentModel?.name ?? null}
+								level={currentModel ? thinkingLevel : null}
+								steps={liveActivity.steps}
+								context={stats?.contextUsage ?? null}
+							/>
+						) : null
+					}
+					outcome={roundOutcome}
+					background={(placement) => (
+						<IslandBubbles
+							placement={placement}
+							resources={
+								resources.visible && !inspectorOpen
+									? {
+											commands: resources.groups.commands,
+											subagents: resources.groups.subagents,
+											finishedAt: finishedAt(resources.groups),
+											now,
+											authoritative: resources.authoritative,
+											staleness: resources.staleness,
+											actions: resources.actions,
+											onInspect: openInspector,
+											onOpenResources: () => openInspector(),
+											onStopCommand: resources.stopCommand,
+											onStopSubagent: resources.stopSubagent,
+											onStopAll: () => setStopAllOpen(true),
+										}
+									: null
+							}
+							queue={queue}
+							onEditQueued={onEditQueued}
+							onRemoveQueued={onRemoveQueued}
+							onOpenFinished={openFinished}
+						/>
+					)}
 				/>
 			</div>
 			<TemplateEditorDialog

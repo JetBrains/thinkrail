@@ -116,7 +116,7 @@ async function observeResourceWire(
 	};
 }
 
-test("an empty Resources inspector keeps focus discipline, hides the dock and stays usable at phone width", async ({
+test("an empty Resources inspector keeps focus discipline, shows no bubbles and stays usable at phone width", async ({
 	page,
 }) => {
 	await openResourceChat(page);
@@ -125,7 +125,7 @@ test("an empty Resources inspector keeps focus discipline, hides the dock and st
 	await expect(trigger).toHaveAccessibleName("Resources, 0 active");
 	await expect(trigger).toHaveAttribute("aria-expanded", "false");
 	await expect(trigger).not.toHaveAttribute("data-live");
-	await expect(page.getByTestId("resources-dock")).toHaveCount(0);
+	await expect(page.getByTestId("island-bubbles")).toHaveCount(0);
 	await shot(page.getByTestId("chat-toolbar"), "chat-resources", "after-header");
 	await trigger.focus();
 	await page.keyboard.press("Enter");
@@ -299,7 +299,7 @@ function writeArchive(scope: WsParams<"session.resources">, records: ResourceRec
 	);
 }
 
-test("Resources keeps a chat's archived history: the dock sums it, the inspector folds and pages it, and an interrupted run says its log is gone", async ({
+test("Resources keeps a chat's archived history: the inspector folds and pages it, and an interrupted run says its log is gone", async ({
 	page,
 }) => {
 	let sessionId: string | undefined;
@@ -329,17 +329,14 @@ test("Resources keeps a chat's archived history: the dock sums it, the inspector
 	await enterDefaultWorkspace(page);
 	await openPersistedChat(page, "Resource history");
 
-	const dock = page.getByTestId("resources-dock");
-	const finishedLine = dock.getByTestId("resources-dock-finished");
-	await expect(finishedLine).toContainText("30 finished");
-	await expect(dock.locator('[data-testid="resource-command"]')).toHaveCount(0);
 	await expect(page.getByTestId("resources-trigger")).toHaveAttribute("data-active-count", "0");
-	await shot(dock, "chat-resources", "history-dock");
+	await expect(page.getByTestId("island-bubbles")).toHaveCount(0);
 
-	await finishedLine.click();
+	await page.getByTestId("resources-trigger").click();
 	const inspector = page.getByTestId("resources-inspector");
 	await expect(inspector).toBeVisible();
 	const commands = inspector.getByTestId("resources-commands");
+	await commands.locator('[data-resource-id="cmd-suite-26"]').getByRole("option").click();
 	await expect(commands.locator('[data-resource-id="cmd-suite-26"]')).toHaveAttribute(
 		"data-selected",
 		"true",
