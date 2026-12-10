@@ -19,6 +19,17 @@ in-process `uiContext` dialog calls into WS frames, the **`ask_user_question`** 
 answer-injection path behind the ask-user-question extension, and the **restart repair** that keeps
 re-opened transcripts provider-valid.
 
+## Conversation rewind
+
+The agent reads eligible user messages from pi's active entry chain, including prompts above a compaction.
+A rewind requires a settled source and a persisted text-only prompt. It opens a separate `SessionManager`
+on the source file, then branches that manager at the selected entry's parent (or starts an empty session
+with pi's `parentSession` lineage). Pi's runtime `fork()` replaces the active session, so it is not used:
+source identity, history and queued work must remain untouched. The fork uses normal restored-model and
+provider-history repair on the copied branch, clears the original title on the copy, and registers as a
+new chat. It uses the same workspace
+without restoring any files. The host excludes projectless chat folders, which own exactly one session.
+
 ## Boundary
 
 - **Owns:**

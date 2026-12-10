@@ -30,6 +30,7 @@ import type {
 	RefreshedModels,
 	RemovedQueuedMessage,
 	ReviewFixDetails,
+	RewindPoint,
 	SessionCompletion,
 	SessionCreatedPayload,
 	SessionDeletedPayload,
@@ -49,10 +50,12 @@ import type {
 import {
 	canMarkCompletionUnread,
 	firstPromptOfTexts,
+	isControlMessage,
 	isSessionWorking,
 	isTranscriptMessageRole,
 	normalizeSessionTitle,
 	OTHER_AGENT_SKILL_GROUPS,
+	REWIND_PREVIEW_LENGTH,
 	sameModel,
 	TODO_REVIEW_FIX_CUSTOM_TYPE,
 } from "@thinkrail/contracts";
@@ -2210,12 +2213,21 @@ async function openDiskSession(
 	);
 	if (!info) throw new Error(`Unknown session: ${sessionId}`);
 	if (sessions.has(sessionId)) return;
+	await restoreSessionBranch(SessionManager.open(info.path), workspaceId, lifecycleToken);
+}
+
+async function restoreSessionBranch(
+	sessionManager: SessionManager,
+	workspaceId: string,
+	lifecycleToken: WorkspaceLifecycleToken,
+	announceCreation = false,
+): Promise<CreateSessionResult> {
 	const generation = await getPiRuntimeGeneration();
+	const cwd = sessionManager.getCwd();
 	const settingsManager = buildSessionSettings(
 		cwd,
 		skillAdmissionResolver(workspaceId).piResourceTrusted,
 	);
-	const sessionManager = SessionManager.open(info.path);
 	const persistedModel = persistedSessionModelRef(
 		piBranchSelection(sessionManager.getBranch(), (provider, id) =>
 			generation.runtime.getModel(provider, id),
@@ -2229,12 +2241,12 @@ async function openDiskSession(
 		} catch {
 			unavailableSavedModel = persistedModel;
 			log.warn(
-				`session ${sessionId}: saved model ${persistedModel.provider}/${persistedModel.id} is unavailable; waiting for an explicit model choice`,
+				`session ${sessionManager.getSessionId()}: saved model ${persistedModel.provider}/${persistedModel.id} is unavailable; waiting for an explicit model choice`,
 			);
 		}
 	}
 	repairDanglingToolCalls(sessionManager, enabledInteractiveTools());
-	await createParentSession(
+	return createParentSession(
 		{
 			cwd,
 			sessionManager,
@@ -2245,6 +2257,7 @@ async function openDiskSession(
 		workspaceId,
 		generation,
 		lifecycleToken,
+		announceCreation,
 	);
 }
 
@@ -2280,6 +2293,88 @@ export function ensureSessionAttached(
 	cwd: string,
 ): Promise<boolean> {
 	return ensureSessionAttachedInternal(sessionId, workspaceId, cwd);
+}
+
+async function rewindSource(sessionId: string, workspaceId: string, cwd: string): Promise<Entry> {
+	if (!(await ensureSessionAttached(sessionId, workspaceId, cwd))) {
+		throw new CodedError("REWIND_UNAVAILABLE", "Chat is unavailable for rewind");
+	}
+	const entry = sessions.get(sessionId);
+	if (!entry || entry.workspaceId !== workspaceId || !sessionCanAttach(sessionId, workspaceId)) {
+		throw new CodedError("REWIND_UNAVAILABLE", "Chat is unavailable for rewind");
+	}
+	return entry;
+}
+
+function rewindText(entry: SessionEntry): string | null {
+	if (entry.type !== "message" || entry.message.role !== "user") return null;
+	const { content } = entry.message;
+	const text =
+		typeof content === "string"
+			? content
+			: content.map((block) => (block.type === "text" ? block.text : "")).join("");
+	if (!text.trim() || isControlMessage(text)) return null;
+	if (Array.isArray(content) && content.some((block) => block.type !== "text")) return null;
+	return text;
+}
+
+export async function listSessionRewindPoints(
+	sessionId: string,
+	workspaceId: string,
+	cwd: string,
+): Promise<RewindPoint[]> {
+	const { session } = await rewindSource(sessionId, workspaceId, cwd);
+	return session.sessionManager.getBranch().flatMap((entry) => {
+		const text = rewindText(entry);
+		return text !== null && entry.type === "message"
+			? [
+					{
+						entryId: entry.id,
+						timestamp: entry.message.timestamp,
+						preview: text.slice(0, REWIND_PREVIEW_LENGTH),
+					},
+				]
+			: [];
+	});
+}
+
+export async function rewindSession(
+	sessionId: string,
+	workspaceId: string,
+	cwd: string,
+	entryId: string,
+): Promise<{ sessionId: string; text: string }> {
+	const lifecycleToken = captureWorkspaceLifecycle(workspaceId);
+	const source = await rewindSource(sessionId, workspaceId, cwd);
+	const state = stateFromEntry(source);
+	const manager = source.session.sessionManager;
+	const file = manager.getSessionFile();
+	if (
+		!workspaceAcceptsSessions(workspaceId, lifecycleToken) ||
+		isSessionWorking(state) ||
+		state.needsInput !== null ||
+		state.queuedCount > 0 ||
+		source.manualCompactionInProgress ||
+		source.piCompactionInProgress ||
+		!file ||
+		!existsSync(file)
+	) {
+		throw new CodedError("REWIND_UNAVAILABLE", "Chat is unavailable for rewind");
+	}
+	const selected = manager.getBranch().find((entry) => entry.id === entryId);
+	const text = selected && rewindText(selected);
+	if (!selected || !text)
+		throw new CodedError("REWIND_POINT_UNKNOWN", "Prompt is unavailable for rewind");
+
+	const fork = SessionManager.open(file, manager.getSessionDir());
+	if (fork.getEntry(selected.id)?.parentId !== selected.parentId) {
+		throw new CodedError("REWIND_POINT_UNKNOWN", "Prompt is unavailable for rewind");
+	}
+	if (selected.parentId) fork.createBranchedSession(selected.parentId);
+	else fork.newSession({ parentSession: file });
+	if (fork.getSessionName()) fork.appendSessionInfo("");
+	const created = await restoreSessionBranch(fork, workspaceId, lifecycleToken, true);
+	return { sessionId: created.sessionId, text };
 }
 
 async function getSessionMessagesInternal(

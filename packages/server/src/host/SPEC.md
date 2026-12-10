@@ -23,6 +23,11 @@ to settings' `setSubagentEnabled` ([[submodule-server-settings]]). The host inje
 `getConfig().disabledSubagents` as agent's live per-name resolver and resets it on stop. Wire shape and
 gate: [[module-contracts]].
 
+## Conversation rewind
+
+`session.rewindPoints` and `session.rewind` resolve the registered project workspace and delegate to
+agent. Projectless chat folders still own exactly one session; neither method can create a sibling there.
+
 ## Chat attachments
 
 `attachments.ts` writes the files a prompt attaches into `<worktree>/.thinkrail/context/attachments/`

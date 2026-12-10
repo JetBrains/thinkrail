@@ -69,6 +69,7 @@ import {
 	initializeSessionStates,
 	isHostMessagePending,
 	listAvailableModels,
+	listSessionRewindPoints,
 	listSessionStates,
 	listSessions,
 	markWorkspaceRead,
@@ -88,6 +89,7 @@ import {
 	renameSession,
 	requestSessionReload,
 	respondToTool,
+	rewindSession,
 	sendHostMessageToSession,
 	sessionCompletionOf,
 	sessionImageSource,
@@ -655,6 +657,29 @@ function writeFinishedDiskSession(cwd: string): { id: string; dir: string } {
 	});
 	return { id, dir };
 }
+
+test("rewinding the first prompt starts an empty fork and rejects an unknown entry", async () => {
+	const cwd = tmpCwd("trpi-rewind-");
+	const workspaceId = "ws-rewind";
+	const { id, dir } = writeFinishedDiskSession(cwd);
+	const [point] = await listSessionRewindPoints(id, workspaceId, cwd);
+	if (!point) throw new Error("Missing first prompt");
+	expect(point).toMatchObject({ timestamp: 1_000, preview: "hi" });
+	const files = readdirSync(dir);
+	await expect(rewindSession(id, workspaceId, cwd, "missing")).rejects.toMatchObject({
+		code: "REWIND_POINT_UNKNOWN",
+	});
+	await expect(rewindSession(id, "foreign-workspace", cwd, point.entryId)).rejects.toThrow();
+	expect(readdirSync(dir)).toEqual(files);
+
+	const { sessionId, text } = await rewindSession(id, workspaceId, cwd, point.entryId);
+	expect(sessionId).not.toBe(id);
+	expect(text).toBe("hi");
+	expect((await getSessionMessages(sessionId, workspaceId, cwd)).messages).toEqual([]);
+	expect((await getSessionMessages(id, workspaceId, cwd)).messages.map(({ role }) => role)).toEqual(
+		["user", "assistant"],
+	);
+});
 
 for (const corrupt of ["session-receipts.json", "session-lifecycle.json"]) {
 	test(`an unreadable ${corrupt} is set aside and existing history re-baselines as read`, () =>

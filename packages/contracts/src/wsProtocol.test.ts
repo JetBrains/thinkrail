@@ -993,7 +993,7 @@ test("a host error detail is an optional reason keyed by an existing code, not a
 });
 
 test("the context breakdown is pinned to v146", () => {
-	expect(PROTOCOL_VERSION).toBe(146);
+	expect(PROTOCOL_VERSION).toBe(147);
 	expect(CONTEXT_BREAKDOWN_PROTOCOL_VERSION).toBe(146);
 	expect(WS_METHODS.sessionGetContextBreakdown).toBe("session.getContextBreakdown");
 });

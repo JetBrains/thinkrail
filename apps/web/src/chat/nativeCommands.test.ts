@@ -49,6 +49,19 @@ describe("native chat command parsing", () => {
 		expect(parseNativeChatCommand("/name Fix auth", false)).toBeNull();
 	});
 
+	it("offers and parses rewind only where the feature is supported", () => {
+		const t = currentTranslator();
+		expect(parseNativeChatCommand("/rewind", true)).toBeNull();
+		expect(parseNativeChatCommand("/rewind", false, true)).toEqual({ kind: "rewind" });
+		expect(parseNativeChatCommand("/rewind now", false, true)).toBeNull();
+		expect(mergeNativeChatCommands(t, []).some(({ name }) => name === "rewind")).toBe(false);
+		expect(
+			mergeNativeChatCommands(t, [command("rewind")], false, true).filter(
+				({ name }) => name === "rewind",
+			),
+		).toMatchObject([{ source: "builtin" }]);
+	});
+
 	it("validates name command text and attached-image loss before submission", () => {
 		expect(prepareNameChatCommand("  Fix auth\r\nredirect  ", false)).toEqual({
 			title: "Fix auth redirect",

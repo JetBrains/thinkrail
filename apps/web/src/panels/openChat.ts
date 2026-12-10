@@ -1,5 +1,6 @@
 import { t } from "@thinkrail/locales/react";
 import { messagesToRuntime } from "../chat/hydrate";
+import { parseSkillInvocation } from "../lib";
 import {
 	type CenterNavigationStamp,
 	type LayoutOpenOptions,
@@ -163,6 +164,31 @@ export async function openChatInTab(
 		) {
 			toast.error(errorText(err), t("panels.openChat.openFailed"));
 		}
+	} finally {
+		useAppStore.getState().endChatStart(workspaceId);
+	}
+}
+
+export async function openRewoundChat(
+	workspaceId: string,
+	sessionId: string,
+	entryId: string,
+): Promise<void> {
+	const store = useAppStore.getState();
+	const navigation = store.beginCenterNavigation(workspaceId);
+	store.beginChatStart(workspaceId);
+	try {
+		const fork = await getTransport().request("session.rewind", {
+			workspaceId,
+			sessionId,
+			entryId,
+		});
+		await openChatInTab(workspaceId, fork.sessionId, navigation);
+		const skill = parseSkillInvocation(fork.text);
+		const draft = skill
+			? [`/skill:${skill.name}`, skill.userMessage].filter(Boolean).join(" ")
+			: fork.text;
+		useAppStore.getState().setChatDraft(fork.sessionId, draft);
 	} finally {
 		useAppStore.getState().endChatStart(workspaceId);
 	}

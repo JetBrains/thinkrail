@@ -2,6 +2,7 @@ import {
 	type PromptHit,
 	type QueueLane,
 	type ResourceKind,
+	SESSION_REWIND_PROTOCOL_VERSION,
 	type SessionQueueContent,
 	type SubagentResourceSummary,
 	sameModel,
@@ -100,6 +101,7 @@ import { isPullRequestArgumentComplete } from "./pullRequestArguments";
 import { usePullRequestCompletion } from "./pullRequestCompletion";
 import { QueueStrip } from "./QueueStrip";
 import { RepeatHintSlot } from "./RepeatHintSlot";
+import { RewindDialog, type RewindTarget } from "./RewindDialog";
 import { deriveRecentPrompts } from "./recentPrompts";
 import {
 	CommandLogView,
@@ -142,6 +144,7 @@ export default function ChatView({
 	landingChord,
 	suggestionShortcuts,
 	chatActions = NO_CHAT_ACTIONS,
+	onRewind,
 }: {
 	sessionId: string;
 	workspaceId: string;
@@ -149,6 +152,7 @@ export default function ChatView({
 	landingChord: string;
 	suggestionShortcuts: readonly SuggestionShortcut[];
 	chatActions?: readonly ChatAction[];
+	onRewind: (entryId: string) => Promise<void>;
 }) {
 	const t = useT();
 	const sessionExists = useAppStore((s) => s.sessions[sessionId] !== undefined);
@@ -205,6 +209,14 @@ export default function ChatView({
 	const canRenameChat = useAppStore(selectCanRenameChat);
 	const supportsMcp = useAppStore(selectSupportsMcp);
 	const supportsFallbackRepair = useAppStore(selectSupportsServerFallbackRepair);
+	const hostSupportsRewind = useAppStore(
+		(s) => (s.protocolVersion ?? 0) >= SESSION_REWIND_PROTOCOL_VERSION,
+	);
+	const [rewindTarget, setRewindTarget] = useState<RewindTarget | null | undefined>();
+	const loadRewindPoints = useCallback(
+		() => getTransport().request("session.rewindPoints", { workspaceId, sessionId }),
+		[workspaceId, sessionId],
+	);
 	const composerGrowthLimit = useAppStore((state) => state.composerGrowthLimit);
 	const questionPanelHeight = useAppStore((state) => state.questionPanelHeight);
 	const [dockTarget, setDockTarget] = useState<HTMLDivElement | null>(null);
@@ -518,6 +530,8 @@ export default function ChatView({
 		};
 	}, [slashActive, workspaceId]);
 
+	const supportsRewind = hostSupportsRewind && repositoryProjectId !== null;
+	const canRewind = supportsRewind && status === "connected" && !isStreaming && !awaitingResponse;
 	const prArgument = slashArgument(draft, commands);
 	const pullRequests = usePullRequestCompletion(
 		repositoryProjectId,
@@ -536,8 +550,9 @@ export default function ChatView({
 					...templates.map(templateToSlashCommand),
 				],
 				canRenameChat,
+				supportsRewind,
 			),
-		[canRenameChat, commands, t, templates],
+		[canRenameChat, commands, supportsRewind, t, templates],
 	);
 
 	useEffect(() => {
@@ -760,7 +775,14 @@ export default function ChatView({
 		files: PromptFile[],
 		upload: ComposerUpload,
 	): ComposerSubmitDisposition | Promise<ComposerSubmitDisposition> => {
-		const nativeCommand = parseNativeChatCommand(text, canRenameChat);
+		const nativeCommand = parseNativeChatCommand(text, canRenameChat, supportsRewind);
+		if (nativeCommand?.kind === "rewind") {
+			if (attachments.length > 0 || files.length > 0)
+				return { accepted: false, reason: t("chat.rewind.attachmentError") };
+			if (!canRewind) return { accepted: false, reason: t("chat.rewind.busy") };
+			setRewindTarget(null);
+			return { accepted: true };
+		}
 		if (nativeCommand?.kind === "compact") {
 			const submissionError = compactSubmissionError(
 				attachments.length > 0,
@@ -1019,6 +1041,7 @@ export default function ChatView({
 					openSubagentTranscript={setTranscriptChildId}
 					resultOpener={resultOpener}
 					onTryAgain={onTryAgain}
+					onRewindFrom={canRewind ? setRewindTarget : undefined}
 					historyOpen={historyState.open}
 					inspectorOpen={inspectorOpen}
 					stillRunning={stillRunning}
@@ -1207,6 +1230,14 @@ export default function ChatView({
 					pullRequestNotice={t("chat.prCompletion.busyWorkspace")}
 				/>
 			</div>
+			{rewindTarget !== undefined ? (
+				<RewindDialog
+					target={rewindTarget}
+					load={loadRewindPoints}
+					onRewind={onRewind}
+					onClose={() => setRewindTarget(undefined)}
+				/>
+			) : null}
 			<TemplateEditorDialog
 				open={saveAsTemplateHit != null}
 				onOpenChange={(open) => {

@@ -9,6 +9,7 @@ import {
 	RiEyeLine as Eye,
 	RiFileTextLine as FileText,
 	RiContractUpDownLine as FoldVertical,
+	RiLoopLeftLine as Rewind,
 	RiLoopRightLine as RotateCw,
 	RiShapesLine as Shapes,
 	RiStackLine as Stack,
@@ -23,9 +24,10 @@ import type {
 	WireImage,
 	WireUserMessage,
 } from "@thinkrail/contracts";
+import { REWIND_PREVIEW_LENGTH } from "@thinkrail/contracts";
 import type { ToolRenderProps } from "@thinkrail/extension-api/web";
 import { type Translator, useT } from "@thinkrail/locales/react";
-import { Button, withIconClass } from "@thinkrail/ui/button";
+import { Button, IconButton, withIconClass } from "@thinkrail/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@thinkrail/ui/dialog";
 import { cn } from "@thinkrail/ui/utils";
 import {
@@ -57,6 +59,7 @@ import type { OpenChatFile } from "./fileTargets";
 import { useFold, useSelection } from "./foldState";
 import { Markdown } from "./Markdown";
 import { ReviewPackageComments } from "./ReviewPackageComments";
+import type { RewindTarget } from "./RewindDialog";
 import { parseReviewPackage, reviewFixCommentsToItems, reviewPackageLabel } from "./reviewPackage";
 import { type ChatRow, LARGE_USER_MESSAGE, type TurnDividerData } from "./rows";
 import { formatElapsed, formatTokens } from "./SessionStatsBar";
@@ -76,6 +79,7 @@ function ChatTurnViewImpl({
 	onReviewTurn,
 	onReveal,
 	onTryAgain,
+	onRewindFrom,
 	stillRunning,
 }: {
 	row: ChatRow;
@@ -88,6 +92,7 @@ function ChatTurnViewImpl({
 	onReviewTurn?: ((scope: GitDiffScope) => void) | undefined;
 	onReveal?: ((tab: DividerReveal) => void) | undefined;
 	onTryAgain?: (() => void) | undefined;
+	onRewindFrom?: ((target: RewindTarget) => void) | undefined;
 	/** Live-resource deep link for this chat's latest turn divider only. */
 	stillRunning?: StillRunning | undefined;
 }) {
@@ -99,6 +104,7 @@ function ChatTurnViewImpl({
 					message={row.message}
 					attachmentNames={row.attachmentNames}
 					agentResponded={agentResponded}
+					onRewindFrom={onRewindFrom}
 				/>
 			);
 		case "system":
@@ -285,11 +291,13 @@ function UserTurn({
 	message,
 	attachmentNames,
 	agentResponded,
+	onRewindFrom,
 }: {
 	id: string;
 	message: WireUserMessage;
 	attachmentNames?: string[] | undefined;
 	agentResponded: boolean;
+	onRewindFrom?: ((target: RewindTarget) => void) | undefined;
 }) {
 	const t = useT();
 	const text = userText(message.content);
@@ -342,7 +350,21 @@ function UserTurn({
 	}
 
 	return (
-		<PlainUserTurn id={id} text={text} attachments={attachments} agentResponded={agentResponded} />
+		<PlainUserTurn
+			id={id}
+			text={text}
+			attachments={attachments}
+			agentResponded={agentResponded}
+			onRewind={
+				onRewindFrom && attachments.length === 0 && text.trim()
+					? () =>
+							onRewindFrom({
+								timestamp: message.timestamp,
+								preview: text.slice(0, REWIND_PREVIEW_LENGTH),
+							})
+					: undefined
+			}
+		/>
 	);
 }
 
@@ -351,11 +373,13 @@ function PlainUserTurn({
 	text,
 	attachments,
 	agentResponded,
+	onRewind,
 }: {
 	id: string;
 	text: string;
 	attachments: ReturnType<typeof userAttachments>;
 	agentResponded: boolean;
+	onRewind?: (() => void) | undefined;
 }) {
 	const t = useT();
 	const large = text.length > LARGE_USER_MESSAGE;
@@ -363,7 +387,17 @@ function PlainUserTurn({
 	const collapsed = large && !expanded;
 	return (
 		<MessageWithCopy messageRole="user" side="right" getText={() => text}>
-			<div data-chat-fold-root className="flex w-fit max-w-[85%] flex-col items-end">
+			<div data-chat-fold-root className="relative flex w-fit max-w-[85%] flex-col items-end">
+				{onRewind ? (
+					<IconButton
+						size="s"
+						icon={Rewind}
+						label={t("chat.rewind.action")}
+						data-hint-reveal
+						onClick={onRewind}
+						className="absolute right-full bottom-8 z-10 opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
+					/>
+				) : null}
 				<div className={cn(USER_BUBBLE_BASE, "pr-24")}>
 					{attachments.length > 0 ? (
 						<div className="flex flex-wrap gap-4 pb-4" data-testid="chat-message-images">
