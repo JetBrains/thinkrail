@@ -9,6 +9,7 @@ const WHO: AccessWhoami = {
 	hostName: "box",
 	hostPublicKey: "k",
 	protocolVersion: 148,
+	publicUrls: [],
 	principal: { kind: "anonymous", role: null },
 };
 

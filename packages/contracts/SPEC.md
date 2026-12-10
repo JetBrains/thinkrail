@@ -72,11 +72,13 @@ table (§ Method access), kept here so a client can hide what its principal may 
   **`REQUEST_REPLAY_OVERFLOW`** — the host's replay namespace for this page is full
   ([[submodule-server-host]]), and the page treats it as an ordinary retryable failure — and **`GIT_TIMEOUT`**
   — a sync git killed at its deadline ([[submodule-server-git]]); an older client wraps it like any unknown
-  code, so it needs no protocol bump. One code is only ever logged by the host, never sent:
+  code, so it needs no protocol bump. Two codes are only ever logged by the host, never sent:
   **`SPEECH_MODEL_ALIAS_FAILED`**, no ASCII alias could be made for a non-ASCII Windows speech model path
   ([[submodule-server-speech]]), which Error Tracking must tell apart from the engine failure that follows.
-  It stays out of the closed `SPEECH_ERROR_CODES`, which the UI words. The four spawner codes
-  **`SPAWNER_UNSUPPORTED`**, **`SPAWNER_INVALID_SPEC`**, **`SPAWNER_COMMAND_FAILED`** and
+  It stays out of the closed `SPEECH_ERROR_CODES`, which the UI words. **`TLS_ACME_FAILED`**, the built-in
+  ACME client could not obtain or renew a certificate ([[submodule-server-tls]]); the failed step travels
+  as the error's own `reason`, not a `WsErrorDetail`, because the launcher words it, not a client. The four
+  spawner codes **`SPAWNER_UNSUPPORTED`**, **`SPAWNER_INVALID_SPEC`**, **`SPAWNER_COMMAND_FAILED`** and
   **`SPAWNER_START_TIMEOUT`** say why a gateway could not run a person's host ([[submodule-server-spawner]])
   so its admin surface and Error Tracking tell them apart; no wire method returns them yet. One code is named by the client
   and never sent by the host: **`FRAME_TOO_LARGE`**, a request refused before sending because its frame exceeds `WS_MAX_FRAME_BYTES`
@@ -307,9 +309,11 @@ or a path that is not in that method's params fails to compile.
   `AccessPrincipalSummary { kind: "owner" | "person" | "anonymous", personId?, name?, role }` that
   `server.welcome.access` (`ServerWelcomeAccess`) and `GET /access/whoami` carry, and
   `normalizeAccessName` (one line, trimmed, at most `ACCESS_NAME_MAX_LENGTH`), shared by host and UI.
-- **HTTP** under `ACCESS_ROUTE` (`/access/`): `AccessWhoami`, `AccessChallenge`, `AccessSessionRequest`,
-  `AccessClaimRequest`, `AccessJoinRequest` → `AccessJoinResult`, `AccessJoinStatusRequest` →
-  `AccessJoinStatusResult`, `AccessSignedIn`; every `POST` carries `ACCESS_REQUEST_HEADER`; a refusal is
+- **HTTP** under `ACCESS_ROUTE` (`/access/`): `AccessWhoami` (with `publicUrls`, the origins people reach
+  the host at, first preferred; empty when only the page's own origin is known), `AccessChallenge`,
+  `AccessSessionRequest`, `AccessClaimRequest`, `AccessJoinRequest` → `AccessJoinResult`,
+  `AccessJoinStatusRequest` → `AccessJoinStatusResult`, `AccessSignedIn`, and `AccessClaimLink { token,
+  expiresAt }` (`POST claim-link`, host admin only); every `POST` carries `ACCESS_REQUEST_HEADER`; a refusal is
   `AccessErrorBody` with a closed `AccessErrorCode` (`ACCESS_ERROR_CODES`, `isAccessErrorCode`). The names
   the launchers and harness share: `OWNER_TOKEN_PARAM` (`owner`), `accessCookieNames(port)` (the
   owner-session and device-session cookies `tr_owner_<port>` / `tr_session_<port>` of the host listening
@@ -319,10 +323,11 @@ or a path that is not in that method's params fails to compile.
   read, briefly, to the folder of one page it opens at `/view/~<token>/<workspace>/<path>`
   (`VIEW_TOKEN_PREFIX`), a URL that carries no cookie.
 - **Wire methods**, the rest all host `admin` in `METHOD_POLICIES`: `access.state` → `AccessState { hostId,
-  fingerprint, hostName, people: AccessPerson[], pending: PendingJoin[], invites: AccessInviteSummary[] }`;
+  fingerprint, hostName, publicUrls, people: AccessPerson[], pending: PendingJoin[], invites:
+  AccessInviteSummary[] }`;
   `access.invite` (`AccessInviteParams { role, forPersonId?, requireApproval? (default true), name?,
   ttlMinutes? (default 10, at most 7 days) }`) → `AccessInviteCreated { inviteId, token, expiresAt }`, the
-  client building `<origin>/join#k=<token>`; `access.cancelInvite`, `access.approveJoin`,
+  client building `<origin>/join#k=<token>` on a public URL; `access.cancelInvite`, `access.approveJoin`,
   `access.denyJoin`, `access.renamePerson`, `access.renameDevice`, `access.setRole`,
   `access.revokeDevice`, `access.removePerson` → `Ack`; `access.rotateOwnerToken` → `{ token }`. The push
   channel **`access.changed`** carries `AccessState` to admin principals only. **`ACCESS_UNKNOWN`** is the

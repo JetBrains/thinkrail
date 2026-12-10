@@ -632,7 +632,13 @@ function PeoplePage({ state }: { state: AccessState }) {
 					/>
 				</SettingsGroup>
 			</SettingsPage>
-			{invite ? <InviteDialog target={invite} onClose={() => setInvite(null)} /> : null}
+			{invite ? (
+				<InviteDialog
+					target={invite}
+					publicUrls={state.publicUrls}
+					onClose={() => setInvite(null)}
+				/>
+			) : null}
 			{rename ? <NameDialog rename={rename} onClose={() => setRename(null)} /> : null}
 			<ConfirmDialog
 				open={confirm !== null}

@@ -152,6 +152,7 @@ import { logger, observeLoggedErrors } from "../log";
 import {
 	accessState,
 	isCurrentPrincipal,
+	liveClaimToken,
 	mintClaimToken,
 	peopleState,
 	resetPeopleState,
@@ -242,6 +243,7 @@ import {
 	serveWorktreeView,
 } from "./fileRoutes";
 import { serveUserFonts } from "./fontRoutes";
+import { forwardedRequest } from "./forwarded";
 import { setFsNudgePublisher } from "./fsNudge";
 import { applyGitCeiling } from "./gitCeiling";
 import {
@@ -254,6 +256,7 @@ import {
 import { HeldSnapshots, terminalsMayResume } from "./heldSnapshots";
 import { initializeHostRuntime } from "./hostRuntime";
 import { provisionInitialTerminal } from "./initialTerminal";
+import { type HostTls, listen } from "./listeners";
 import { trackLoginOutcome } from "./loginAnalytics";
 import {
 	additionalCapture,
@@ -336,12 +339,21 @@ export interface CreateServerOptions {
 	outboundBufferLimitBytes?: number;
 	/** The tailscaled LocalAPI Tailscale mode asks; tests pass a fake one. */
 	tailscale?: LocalApi;
+	tls?: HostTls;
+	/** Trust `X-Forwarded-*` from a loopback peer: a reverse proxy in front terminates TLS. */
+	behindProxy?: boolean;
+	socket?: string;
+	/** The origins people reach this host at, advertised by `whoami` and `access.state`. */
+	publicUrls?: readonly string[];
 }
 
 export interface RunningServer {
 	readonly port: number;
 	/** The current owner token, which the launcher hands its own client (`?owner=`). */
 	readonly ownerToken: string;
+	readonly fingerprint: string;
+	/** The claim token waiting to be used while the host has no owner, for the launcher's claim link. */
+	readonly claimToken: { readonly token: string; readonly expiresAt: number } | null;
 	startAttributionClaim: () => void;
 	stop: () => void;
 	shutdown: () => Promise<void>;
@@ -435,6 +447,10 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		analytics,
 		hostUpdate,
 		outboundBufferLimitBytes = WS_OUTBOUND_BUFFER_LIMIT_BYTES,
+		tls,
+		behindProxy = false,
+		socket,
+		publicUrls = [],
 	} = options;
 
 	setSessionProjectResolver((workspaceId) => {
@@ -496,22 +512,28 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		);
 	};
 
-	const guardRequest = createRequestGuard({ bindHost: host, allowedHosts: allowedHostsFromEnv() });
+	const guardRequest = createRequestGuard({
+		bindHost: host,
+		allowedHosts: [...allowedHostsFromEnv(), ...publicUrls.map((url) => new URL(url).hostname)],
+	});
 	const warnRefusal = throttledRefusalWarning((message, error) => log.warn(message, error));
-	const accessRoutes = createAccessRoutes({ onChanged: publishAccessChanged });
+	const accessRoutes = createAccessRoutes({ onChanged: publishAccessChanged, publicUrls });
 	const tailnetIdentifier = createTailnetIdentifier(options.tailscale ?? createLocalApi());
 	const tailnetAttribution = { identifier: tailnetIdentifier, onChanged: publishAccessChanged };
 	const speechSockets = new Set<HostClient>();
 	if (mintClaimToken(peopleState())) log.info("this host has no owner yet; a claim link is ready");
 
-	const server = Bun.serve<SocketData, never>({
+	const server = await listen<SocketData>({
 		port,
 		hostname: host,
+		...(tls ? { tls } : {}),
+		...(socket ? { socket } : {}),
 		async fetch(req, srv) {
-			const url = new URL(req.url);
+			const peer = srv.requestIP(req);
+			const { url, address, headers } = forwardedRequest(req, peer?.address, behindProxy);
 			const access = url.pathname.startsWith(ACCESS_ROUTE);
 			const refusal = guardRequest(
-				req.headers,
+				headers,
 				url.pathname === "/ws" ||
 					url.pathname === SPEECH_SOCKET_ROUTE ||
 					(access && req.method !== "GET" && req.method !== "HEAD"),
@@ -523,19 +545,12 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			const cookies = accessCookieNames(srv.port ?? port);
 			const redirect = ownerRedirect(req, url, cookies);
 			if (redirect) return redirect;
-			const peer = srv.requestIP(req);
 			const view = viewTokenPrincipal(url);
 			const resolved = view
 				? { principal: view }
 				: await requestAccess(req, url, cookies, peer, tailnetAttribution);
 			const { principal } = resolved;
-			if (access) {
-				return accessRoutes.serve(req, url, {
-					...resolved,
-					address: peer?.address ?? "unknown",
-					cookies,
-				});
-			}
+			if (access) return accessRoutes.serve(req, url, { ...resolved, address, cookies });
 			if (
 				principal.kind === "anonymous" &&
 				(url.pathname === "/ws" || url.pathname === SPEECH_SOCKET_ROUTE)
@@ -954,10 +969,11 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 
 	setAccessWireHost({
 		tailscaleStatus: tailnetIdentifier.status,
+		publicUrls,
 		publish: () => {
 			const admins = admitsScope({ belowProtocol: ACCESS_PROTOCOL_VERSION, access: "admin" });
 			if (![...clients.all()].some(admins)) return;
-			publishScoped(WS_CHANNELS.accessChanged, accessState(peopleState()), {
+			publishScoped(WS_CHANNELS.accessChanged, accessState(peopleState(), publicUrls), {
 				belowProtocol: ACCESS_PROTOCOL_VERSION,
 				access: "admin",
 			});
@@ -1485,6 +1501,13 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		},
 		get ownerToken() {
 			return peopleState().ownerToken.value;
+		},
+		get fingerprint() {
+			return peopleState().identity.fingerprint;
+		},
+		get claimToken() {
+			const live = liveClaimToken(peopleState());
+			return live && { token: live.token, expiresAt: live.expiresAt };
 		},
 		startAttributionClaim: startAttributionClaimWhenReady,
 		stop,

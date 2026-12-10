@@ -1902,6 +1902,7 @@ export type WsErrorCode =
 	| "SPAWNER_INVALID_SPEC"
 	| "SPAWNER_COMMAND_FAILED"
 	| "SPAWNER_START_TIMEOUT"
+	| "TLS_ACME_FAILED"
 	| SpeechErrorCode;
 
 export type WsErrorDetail = { reason: string; params?: Record<string, string | number> };

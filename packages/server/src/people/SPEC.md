@@ -20,7 +20,9 @@ owns the stored facts a principal is built from and the flows that hand one out.
 - **Owner token** (`owner-token`): 32 random bytes, base64url. Its holder is `LOCAL_OWNER`
   ([[remote-access]] Decision 3: authority is a credential, never "it came from loopback").
   `THINKRAIL_OWNER_TOKEN` overrides it for one process (dev, e2e); a rotation writes a new file token and
-  replaces the override. Compared in constant time over SHA-256 digests.
+  replaces the override. Compared in constant time over SHA-256 digests. `storedOwnerToken()` reads the
+  current data dir's token without creating one, for a local command such as `thinkrail claim-link` that
+  talks to the running host.
 - **People** (`people.json`, version 1): `{ ownerPersonId?, people: [{ id, name, createdAt, grants,
   devices: [{ id, name, publicKey, createdAt, lastSeenAt? }], identities? }], tailscale? }`. Grants are
   host-wide in this version: a person holds one `{ role, on: "host" }`, which `setRole` replaces.
@@ -50,8 +52,9 @@ outcome, never reported to Error Tracking.
   host only ever receives the token's id, `base64url(SHA-256(token))`. The scheme is #1090's
   (`remote/pairing.ts`).
 - **Claim token** (`tokens.ts`): one at a time, 10 minutes, minted at boot while the host has no owner
-  person and re-minted on demand. `claim` is allowed only while no owner person exists; it creates the owner
-  person (with the name the device gave) and its first device, and signs it in.
+  person and re-minted on demand (`mintClaimToken`; `liveClaimToken` is the unused, unexpired one).
+  `claim` is allowed only while no owner person exists; it creates the owner person (with the name the
+  device gave) and its first device, and signs it in.
 - **Invites**: `{ id, token, role, forPersonId?, requireApproval (default true), name?, createdAt,
   expiresAt }`, 10 minutes by default, at most 7 days, in memory only, single use. The link carries the
   token in its fragment (`/join#k=<token>`), so it never reaches a server log. `join` with approval adds a
@@ -118,7 +121,8 @@ person's `tailscale:` identities.
 ## Management
 
 `manage.ts` backs the `access.*` wire methods ([[module-contracts]] § Access): `accessState` (people with
-the owner person first — created on first need — their devices, the pending joins and the live invites),
+the owner person first — created on first need — their devices, the pending joins, the live invites and
+the public URLs the host hands it, as `whoami` takes them),
 `createInvite`, `cancelInvite`, `approvePendingJoin` / `denyPendingJoin`, `renamePerson`, `renameDevice`,
 `setRole`, `revokeDevice`, `removePerson`, `rotateOwnerToken` (which drops every owner session) and
 `setTailscale` (any of `enabled`, `newPeople`, `serve`, and `ownerLogins`, which replaces the owner person's

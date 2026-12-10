@@ -22,7 +22,7 @@ import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
 import { cn } from "@thinkrail/ui/utils";
 import QRCode from "qrcode";
 import { type FormEvent, useEffect, useId, useState } from "react";
-import { inviteLink } from "@/access";
+import { inviteLink, linkOrigin } from "@/access";
 import { useNow } from "@/components/useNow";
 import { copyText } from "@/lib";
 import { errorText, getTransport } from "@/transport";
@@ -168,7 +168,15 @@ function LinkView({ created }: { created: CreatedLink }) {
 	);
 }
 
-export function InviteDialog({ target, onClose }: { target: InviteTarget; onClose: () => void }) {
+export function InviteDialog({
+	target,
+	publicUrls,
+	onClose,
+}: {
+	target: InviteTarget;
+	publicUrls: readonly string[];
+	onClose: () => void;
+}) {
 	const t = useT();
 	const forDevice = target.kind === "device";
 	const [name, setName] = useState("");
@@ -195,7 +203,7 @@ export function InviteDialog({ target, onClose }: { target: InviteTarget; onClos
 			.then((invite: AccessInviteCreated) => {
 				setBusy(false);
 				setCreated({
-					link: inviteLink(location.origin, invite.token, {
+					link: inviteLink(linkOrigin(location.origin, publicUrls), invite.token, {
 						...(inviteName && !forDevice ? { name: inviteName } : {}),
 						forPerson: forDevice,
 					}),

@@ -6,6 +6,7 @@ title: host — the browser↔host wire
 parent: module-server
 depends-on: [module-contracts]
 tags: [host, public-surface-checked]
+references: [submodule-server-tls, submodule-web-access, remote-access]
 ---
 
 ## Responsibility
@@ -115,14 +116,15 @@ and the principal an HTTP request is served for. `fetch` picks it once per reque
 Then:
 
 - **`/access/*`** (`accessRoutes.ts`) is public: `GET whoami` (`AccessWhoami`: host id, fingerprint, name,
-  public key, protocol version, the request's principal summary, and a waiting tailnet login's `tailnet`),
-  `GET challenge`, and `POST session`,
-  `claim`, `join`, `join-status`, `sign-out` (which drops the device and owner sessions its cookies name
-  and clears both cookies). JSON in and out with `Cache-Control: no-store`; every `POST` must carry
-  `X-ThinkRail-Request: access` (`ACCESS_REQUEST_HEADER`, a non-simple header, the same CSRF rule as fonts
-  and attachments) or is 403 `missing-header`, and a `POST` (any method but `GET` / `HEAD`) whose
-  `Origin` is present but not its own `Host` is refused by the request guard first (§ Get right). A
-  refusal is `{ error: AccessErrorCode }` with 400 / 401 / 403 / 404 / 409 / 410 / 413 / 429. A
+  public key, protocol version, the launcher's `publicUrls`, the request's principal summary, and a
+  waiting tailnet login's `tailnet`), `GET challenge`, and `POST session`, `claim`, `join`, `join-status`, `sign-out` (which drops the device and
+  owner sessions its cookies name and clears both cookies) and `claim-link` (host admin only, else a plain
+  403: a fresh claim token while the host has no owner person, `already-claimed` after; `thinkrail
+  claim-link` sends the owner token as a bearer). JSON in and out with `Cache-Control: no-store`; every
+  `POST` must carry `X-ThinkRail-Request: access` (`ACCESS_REQUEST_HEADER`, a non-simple header, the same
+  CSRF rule as fonts and attachments) or is 403 `missing-header`, and a `POST` (any method but `GET` /
+  `HEAD`) whose `Origin` is present but not its own `Host` is refused by the request guard first (§ Get
+  right). A refusal is `{ error: AccessErrorCode }` with 400 / 401 / 403 / 404 / 409 / 410 / 413 / 429. A
   session or claim answer sets `tr_session_<port>` (`HttpOnly; SameSite=Strict; Path=/`, 14 days). A
   body is read chunk by chunk from `req.body` and cancelled the moment it passes 16 KiB (413
   `too-large`), and refused before reading when `Content-Length` already says so: a chunked upload
@@ -168,11 +170,45 @@ Then:
 - **`resourceLocator`** places a resource from live state: `getWorkspace` (workspace → project),
   `getSessionWorkspaceId` (a loaded session → workspace), `terminalWorkspaceId`, `extUiSessionId` (a
   pending extension dialog → session).
-- **Boot and stop:** `createServer` mints a claim token while the host has no owner person (the claim
-  link `serve` prints); `stop` forgets the in-memory people state (device and owner sessions, challenges,
-  links), as a restart does: a browser tab the CLI opened is signed out with it and signs in again from
-  the new printed link. `RunningServer.ownerToken` / `BootedHost.ownerToken` hand the current token to the
-  launcher, and `ownerUrl(origin, token)` is the `?owner=` URL it opens its own client at.
+- **Boot and stop:** `createServer` mints a claim token while the host has no owner person;
+  `RunningServer.claimToken` is that token while it is unused and unexpired, and `claimUrl(origin, token)`
+  the link `serve` prints (`/claim#k=<token>`). `stop` forgets the in-memory people state (device and
+  owner sessions, challenges, links), as a restart does: a browser tab the CLI opened is signed out with it
+  and signs in again from the new printed link. `RunningServer.ownerToken` / `BootedHost.ownerToken` hand
+  the current token to the launcher, `ownerUrl(origin, token)` is the `?owner=` URL it opens its own client
+  at, and `fingerprint` is what `serve` prints for the claimer to compare.
+- **Public URLs:** `createServer({ publicUrls })` (`serve` passes them) are the origins people reach the
+  host at; `whoami` and `access.state` advertise them, and the web's invite links open on one of them
+  ([[submodule-web-access]]).
+
+## Listeners
+
+`listeners.ts` owns every socket the host listens on; `server.ts` hands it the one `fetch` + `websocket`
+pair, so all listeners serve the same handlers.
+
+- **https:** `createServer({ tls: { certificates, httpPort? } })` takes [[submodule-server-tls]]'s
+  certificate manager (`bootHost({ acme })` builds it for `serve --public`: Let's Encrypt, or
+  `directoryUrl`). `httpPort` (80) comes up first, answering `http01Handler` and redirecting anything else
+  (`308`) to the same path on https at the request's hostname and the https port; then `start()` is awaited
+  and the main listener serves its certificate. A failed first certificate stops both and fails
+  `createServer`. **Renewal:** Bun's `server.reload` swaps handlers but keeps the TLS context (checked on
+  Bun 1.4.5), so `onChange` stops the old listener without closing its connections (`stop(false)`: open
+  sockets and keep-alive requests finish on it) and binds a new one on the same port in the same tick;
+  drained old listeners are dropped at the next swap. `stop` stops the manager and every listener.
+- **Behind a proxy:** with `behindProxy` (`serve --behind-proxy`, bound to 127.0.0.1) `forwarded.ts`
+  rebuilds the request URL from `X-Forwarded-Proto` / `X-Forwarded-Host` (first value) and the rate-limit
+  address from `X-Forwarded-For` (last value), only when the peer is loopback. Everything that reads the
+  request URL — `Secure` on credential cookies, the `/view` policy's base, redirects — then sees the
+  origin the browser used, and the request guard checks the forwarded host (allowed only as below) and
+  compares `Origin` with it.
+- **Allowed hosts:** the request guard (§ Get right) also allows the host names of `publicUrls`, so
+  `serve --public --domain` and `--behind-proxy --domain` need no `THINKRAIL_ALLOWED_HOSTS`; IP literals
+  are allowed anyway.
+- **`Secure` cookies:** a credential cookie is `Secure` whenever that request URL is https, directly over
+  TLS or through a trusted proxy.
+- **Unix socket:** `socket` adds a listener on that path for the same handlers, created under a 0177
+  umask and chmod 0600 (a stale socket file is replaced; any other file refuses). Requests on it carry
+  credentials like any other; it exists for a gateway that spawns hosts ([[remote-access]] Decision 3).
 
 ## Boundary
 
@@ -1195,8 +1231,8 @@ workspace or chat record is gone.
 enabled/confirmed choice before entering analytics attribution.
 
 - **Public surface (barrel):** `createServer`, `CreateServerOptions`, `RunningServer`, `bootHost`,
-  `BootHostOptions`, `BootedHost`, `BuildKind`, `ownerUrl`, `reportDesktopError`.
-- **Allowed deps:** `contracts` (`PROTOCOL_VERSION`, feature-introduction versions, `WS_CHANNELS`); `shared` (`freePort`, `shellEnv` — for
+  `BootHostOptions`, `BootedHost`, `BuildKind`, `ownerUrl`, `claimUrl`, `reportDesktopError`.
+- **Allowed deps:** `tls` (the certificate manager `bootHost` builds and `listeners.ts` serves); `contracts` (`PROTOCOL_VERSION`, feature-introduction versions, `WS_CHANNELS`); `shared` (`freePort`, `shellEnv` — for
   `boot.ts`; `codedError`; `paths` — the scratch-dir convention `chat.inspect` leaves uncounted); `persistence` (`dataDir` — where `crashLog.ts` writes,
   and the extension host's data and worktree roots); `@earendil-works/pi-coding-agent` (`getAgentDir`, the extension host's
   `sessionsRoot`); `pi-todos/core` (reduced synchronous
@@ -1447,8 +1483,10 @@ enabled/confirmed choice before entering analytics attribution.
   It closes DNS rebinding and cross-site WebSocket hijacking without a token or account ([[architecture]]
   Decision 7).
   - **`Host`, every route** (`/health` included). Accepted: an IP literal, `localhost`, the bind host when
-    it is a name, any `*.ts.net` name, and `THINKRAIL_ALLOWED_HOSTS` entries (comma-separated, read once at
-    `createServer`; a leading `.` or `*.` also admits subdomains, a `:port` is ignored). A missing `Host`
+    it is a name, any `*.ts.net` name, the host names of `publicUrls` (§ Listeners), and
+    `THINKRAIL_ALLOWED_HOSTS` entries (comma-separated, read once at `createServer`; a leading `.` or `*.`
+    also admits subdomains, a `:port` is ignored). Behind a trusted proxy the forwarded host is the one
+    checked, and `Origin` is compared with it. A missing `Host`
     passes (no browser omits one), a malformed one is refused, and the 403 names the refused host and the
     variable that admits it. A rebinding attacker controls only a DNS name, so an IP literal is never one.
     `*.ts.net` is trusted by default: only Tailscale publishes those records, and `tailscale serve`

@@ -5,6 +5,7 @@ export {
 	issueChallenge,
 	join,
 	joinStatus,
+	liveClaimToken,
 	mintClaimToken,
 	mintViewToken,
 	ownerSignIn,
@@ -33,7 +34,7 @@ export {
 	setTailscale,
 } from "./manage";
 export { OWNER_TOKEN_ENV } from "./ownerToken";
-export { peopleState, resetPeopleState } from "./service";
+export { peopleState, resetPeopleState, storedOwnerToken } from "./service";
 export {
 	attributeTailnet,
 	isTailnetKey,

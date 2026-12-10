@@ -1,0 +1,147 @@
+import { chmodSync, lstatSync, rmSync } from "node:fs";
+import type { Server, WebSocketHandler } from "bun";
+import { logger } from "../log";
+import type { CertificateManager, ServedCertificate } from "../tls";
+
+const log = logger("host");
+const HTTPS_PORT = 443;
+const SOCKET_MODE = 0o600;
+
+/** `createServer({ tls })`: https with the manager's certificate, swapped in on every renewal. */
+export interface HostTls {
+	readonly certificates: CertificateManager;
+	/** Plain http for ACME http-01 and a redirect to https (80 in production); none when absent. */
+	readonly httpPort?: number;
+}
+
+export interface ListenOptions<D> {
+	readonly port: number;
+	readonly hostname: string;
+	readonly tls?: HostTls;
+	/** An additional unix-socket listener for the same handlers, created 0600. */
+	readonly socket?: string;
+	fetch(req: Request, server: Server<D>): Promise<Response | undefined> | Response | undefined;
+	readonly websocket: WebSocketHandler<D>;
+}
+
+/** Every listener one host serves on, stopped together. */
+export interface Listeners {
+	readonly port: number | undefined;
+	stop(closeActiveConnections?: boolean): void;
+}
+
+/** The plain-http answer for anything but an ACME challenge: the same path on https. */
+export function httpsRedirect(req: Request, httpsPort: number): Response {
+	const url = new URL(req.url);
+	const target = new URL(`${url.pathname}${url.search}`, `https://${url.hostname}`);
+	if (httpsPort !== HTTPS_PORT) target.port = String(httpsPort);
+	return new Response(null, { status: 308, headers: { Location: target.href } });
+}
+
+function removeStaleSocket(path: string): void {
+	try {
+		if (!lstatSync(path).isSocket()) throw new Error(`${path} exists and is not a socket.`);
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+		throw error;
+	}
+	rmSync(path);
+}
+
+function serveSocket<D>(options: ListenOptions<D>, path: string): Server<D> {
+	removeStaleSocket(path);
+	const umask = process.umask(0o177);
+	try {
+		const server = Bun.serve<D, never>({
+			unix: path,
+			fetch: options.fetch,
+			websocket: options.websocket,
+		});
+		chmodSync(path, SOCKET_MODE);
+		return server;
+	} finally {
+		process.umask(umask);
+	}
+}
+
+/** Serves on `port` (https once `tls` holds a certificate), the challenge port and the socket alike. */
+export async function listen<D>(options: ListenOptions<D>): Promise<Listeners> {
+	const { hostname, tls, socket } = options;
+	let port = options.port;
+	const challenges =
+		tls?.httpPort === undefined
+			? null
+			: Bun.serve({
+					port: tls.httpPort,
+					hostname,
+					fetch: (req) => tls.certificates.http01Handler(req) ?? httpsRedirect(req, port),
+				});
+	let certificate: ServedCertificate | null = null;
+	if (tls) {
+		try {
+			certificate = await tls.certificates.start();
+			if (!certificate) throw new Error("No certificate to serve.");
+		} catch (error) {
+			tls.certificates.stop();
+			challenges?.stop(true);
+			throw error;
+		}
+	}
+
+	const serve = (served: ServedCertificate | null): Server<D> =>
+		Bun.serve<D, never>({
+			port,
+			hostname,
+			...(served ? { tls: { cert: served.cert, key: served.key } } : {}),
+			fetch: options.fetch,
+			websocket: options.websocket,
+		});
+	let main = serve(certificate);
+	port = main.port ?? port;
+	const draining = new Set<Server<D>>();
+	const swap = (next: ServedCertificate): void => {
+		for (const old of draining) {
+			if (old.pendingRequests + old.pendingWebSockets === 0) draining.delete(old);
+		}
+		const previous = main;
+		previous.stop(false);
+		draining.add(previous);
+		try {
+			main = serve(next);
+		} catch (error) {
+			log.error("Could not serve the renewed certificate; restoring the previous listener.", error);
+			main = serve(certificate);
+			return;
+		}
+		certificate = next;
+	};
+	const unsubscribe = tls?.certificates.onChange(swap);
+
+	let local: Server<D> | null = null;
+	if (socket) {
+		try {
+			local = serveSocket(options, socket);
+		} catch (error) {
+			unsubscribe?.();
+			tls?.certificates.stop();
+			challenges?.stop(true);
+			main.stop(true);
+			throw error;
+		}
+	}
+
+	return {
+		get port() {
+			return main.port;
+		},
+		stop(closeActiveConnections = false) {
+			unsubscribe?.();
+			tls?.certificates.stop();
+			challenges?.stop(closeActiveConnections);
+			local?.stop(closeActiveConnections);
+			for (const old of draining) old.stop(closeActiveConnections);
+			draining.clear();
+			main.stop(closeActiveConnections);
+		},
+	};
+}
