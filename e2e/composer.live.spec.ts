@@ -3,6 +3,7 @@ import {
 	createWorkspaceViaDialog,
 	expandDisclosure,
 	hideAuxiliaryWorkbench,
+	openChatMenu,
 	openFixtureProject,
 	PHONE_VIEWPORT,
 	revealModelGroups,
@@ -87,7 +88,7 @@ test("model picker plus file and portable-skill completion use the live session 
 	await expect(page.getByTestId("thinking-selector")).toBeVisible();
 
 	await expect(page.getByTestId("session-stats")).toBeVisible();
-	await expect(page.getByTestId("session-stats")).toContainText(/[?%]\/\d/);
+	await expect(page.getByTestId("session-stats")).toContainText(/\?|\d+%/);
 
 	const input = page.getByTestId("chat-input");
 	await input.fill("/e2e");
@@ -121,7 +122,9 @@ test("stats refresh after a turn completes (cheap win #3)", { tag: "@agent" }, a
 	).toBeVisible({ timeout: 80_000 });
 	const stats = page.getByTestId("session-stats");
 	await expect(stats).toBeVisible();
-	await expect(stats).toContainText(/[↑↓RW]/);
+	await expect(stats).toContainText("$");
+	await expect((await openChatMenu(page)).getByTestId("chat-header-usage")).toContainText(/[↑↓RW]/);
+	await page.keyboard.press("Escape");
 
 	await hideAuxiliaryWorkbench(page);
 	await page.setViewportSize(PHONE_VIEWPORT);
@@ -131,13 +134,12 @@ test("stats refresh after a turn completes (cheap win #3)", { tag: "@agent" }, a
 			return chatBox ? chatBox.x + chatBox.width : Number.POSITIVE_INFINITY;
 		})
 		.toBeLessThanOrEqual(PHONE_VIEWPORT.width);
-	const skills = page.getByTestId("open-skills");
-	await expect(skills).toBeVisible();
-	const statsBox = await stats.boundingBox();
-	const skillsBox = await skills.boundingBox();
-	if (!statsBox || !skillsBox) throw new Error("chat header item has no bounding box");
-	for (const box of [statsBox, skillsBox]) {
-		expect(box.x).toBeGreaterThanOrEqual(0);
-		expect(box.x + box.width).toBeLessThanOrEqual(PHONE_VIEWPORT.width);
-	}
+	await expect(stats).toBeHidden();
+	const more = page.getByTestId("chat-header-more");
+	await expect(more).toBeVisible();
+	const moreBox = await more.boundingBox();
+	if (!moreBox) throw new Error("chat header menu has no bounding box");
+	expect(moreBox.x).toBeGreaterThanOrEqual(0);
+	expect(moreBox.x + moreBox.width).toBeLessThanOrEqual(PHONE_VIEWPORT.width);
+	await expect((await openChatMenu(page)).getByTestId("open-skills")).toBeVisible();
 });

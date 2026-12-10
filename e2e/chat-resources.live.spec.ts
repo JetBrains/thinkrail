@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { openWorkspaceChat, waitForAgentSettled } from "./fixtures/app";
+import { openChatMenu, openWorkspaceChat, waitForAgentSettled } from "./fixtures/app";
 import { shot } from "./fixtures/screenshots";
 
 const commandRows = '[data-testid="resource-command"]';
@@ -36,7 +36,10 @@ async function send(page: Page, prompt: string) {
 
 async function openResources(page: Page) {
 	const inspector = page.getByTestId("resources-inspector");
-	if (!(await inspector.isVisible())) await page.getByTestId("resources-trigger").click();
+	if (!(await inspector.isVisible())) {
+		await openChatMenu(page);
+		await page.getByTestId("resources-trigger").click();
+	}
 	await expect(inspector).toBeVisible();
 	return inspector;
 }
@@ -58,9 +61,8 @@ test("command logs and Stop stay scoped through parent Stop, view closure, reloa
 		page,
 		`This is an execution-lifecycle probe, not a coding task. Call background_command exactly once with action start, name resource-watch, timeout 240 and command ${JSON.stringify(command)}. After that tool acknowledges start, call the ordinary bash tool with command "sleep 180". Do not launch other commands or subagents.`,
 	);
-	const trigger = page.getByTestId("resources-trigger");
-	await expect(trigger).toHaveAttribute("data-active-count", "1", { timeout: 180_000 });
-	await expect(trigger).toHaveAccessibleName("Resources, 1 active");
+	const trigger = page.getByTestId("chat-header-more");
+	await expect(trigger).toHaveAttribute("data-resources-active", "1", { timeout: 180_000 });
 	await expect(
 		page.locator('[data-testid="stream-indicator"][data-phase="running-tool"]'),
 	).toContainText("Running bash…", { timeout: 120_000 });
@@ -89,32 +91,32 @@ test("command logs and Stop stay scoped through parent Stop, view closure, reloa
 	await expect(page.getByTestId("chat-scroll")).toHaveAttribute("data-streaming", "false", {
 		timeout: 30_000,
 	});
-	await expect(trigger).toHaveAttribute("data-active-count", "1");
+	await expect(trigger).toHaveAttribute("data-resources-active", "1");
 	const parentTab = page.locator(`[data-testid="editor-tab"][data-session-id="${parentId}"]`);
 	await parentTab.getByTestId("editor-tab-close").click();
 	await expect(parentTab).toHaveCount(0);
 	await page.getByTestId("chat-history").first().click();
 	await page.locator(`[data-testid="closed-chat-item"][data-session-id="${parentId}"]`).click();
-	await expect(trigger).toHaveAttribute("data-active-count", "1");
+	await expect(trigger).toHaveAttribute("data-resources-active", "1");
 	await page.reload();
-	await expect(trigger).toHaveAttribute("data-active-count", "1");
+	await expect(trigger).toHaveAttribute("data-resources-active", "1");
 
 	await page.getByTestId("new-chat").first().click();
 	await expect(page.locator('[data-testid="editor-tab"][data-kind="chat"]')).toHaveCount(2);
 	await expect(parentTab).toHaveAttribute("data-active", "false");
-	await expect(trigger).toHaveAttribute("data-active-count", "0");
+	await expect(trigger).toHaveAttribute("data-resources-active", "0");
 	const newChatResources = await openResources(page);
 	await expect(newChatResources.getByTestId("resources-empty")).toBeVisible();
 	await expect(page.locator(commandRows)).toHaveCount(0);
 	await page.keyboard.press("Escape");
 	await parentTab.locator("button").first().click();
-	await expect(trigger).toHaveAttribute("data-active-count", "1");
+	await expect(trigger).toHaveAttribute("data-resources-active", "1");
 	const turnsBeforeStop = starts(parentId);
 	expect(turnsBeforeStop).toBeGreaterThan(0);
 	await openResources(page);
 	await expect(row).toHaveAttribute("data-resource-id", commandId ?? "");
 	await stopRow(row);
-	await expect(trigger).toHaveAttribute("data-active-count", "0");
+	await expect(trigger).toHaveAttribute("data-resources-active", "0");
 	await expect(row).toHaveAttribute("data-status", "stopped");
 	await expect(row).toHaveAttribute("data-state", "stopped");
 	await expect(row.getByTestId("resource-stop")).toHaveCount(0);
@@ -137,8 +139,8 @@ test("natural command completion refreshes the closed inspector and survives tra
 		page,
 		'Call background_command once with action start, name resource-finish, timeout 60, and command "sleep 25; printf RESOURCE_DONE". Then reply with the single word started. Do not call output or list, and do not wait for completion.',
 	);
-	const trigger = page.getByTestId("resources-trigger");
-	await expect(trigger).toHaveAttribute("data-active-count", "1", { timeout: 180_000 });
+	const trigger = page.getByTestId("chat-header-more");
+	await expect(trigger).toHaveAttribute("data-resources-active", "1", { timeout: 180_000 });
 	const bubble = page.getByTestId("island-bubble-commands");
 	await expect(bubble).toHaveAccessibleName("1 command running");
 	const inspector = await openResources(page);
@@ -148,7 +150,7 @@ test("natural command completion refreshes the closed inspector and survives tra
 	const card = page.getByTestId("resources-card");
 	await expect(card.locator(commandRows)).toHaveAttribute("data-status", "running");
 	await page.keyboard.press("Escape");
-	await expect(trigger).toHaveAttribute("data-active-count", "0", { timeout: 60_000 });
+	await expect(trigger).toHaveAttribute("data-resources-active", "0", { timeout: 60_000 });
 	await expect(bubble).toHaveCount(0);
 	const result = page.getByTestId("background-command-completion");
 	await expect(result).toHaveAttribute("data-status", "completed", { timeout: 60_000 });
@@ -170,7 +172,7 @@ test("natural command completion refreshes the closed inspector and survives tra
 		"data-status",
 		"completed",
 	);
-	await expect(trigger).toHaveAttribute("data-active-count", "0");
+	await expect(trigger).toHaveAttribute("data-resources-active", "0");
 });
 
 test("individual subagent Stop and confirmed Stop all retain transcripts without waking the parent", {
@@ -183,9 +185,8 @@ test("individual subagent Stop and confirmed Stop all retain transcripts without
 		page,
 		'Call Agent TWICE in one reply with subagent_type "worker" and run_in_background true. First task: "RESOURCE_CHILD_A: Monitor README.md for new lines with the foreground bash command tail -n 0 -f README.md, without a timeout. Keep monitoring until the user stops you through the Resources UI; do not stop yourself or modify files." Second task: "RESOURCE_CHILD_B: Monitor README.md for new lines with the foreground bash command tail -n 0 -f README.md, without a timeout. Keep monitoring until the user stops you through the Resources UI; do not stop yourself or modify files." These are explicitly authorized long-lived file watchers for a user-driven cancellation test. After both starts are acknowledged, reply with exactly READY. Do not wait or call get_subagent_result.',
 	);
-	const trigger = page.getByTestId("resources-trigger");
-	await expect(trigger).toHaveAttribute("data-active-count", "2", { timeout: 180_000 });
-	await expect(trigger).toHaveAccessibleName("Resources, 2 active");
+	const trigger = page.getByTestId("chat-header-more");
+	await expect(trigger).toHaveAttribute("data-resources-active", "2", { timeout: 180_000 });
 	await waitForAgentSettled(page, 120_000);
 	const parentId = await currentParentId(page);
 	const turnsBeforeStop = starts(parentId);
@@ -202,17 +203,17 @@ test("individual subagent Stop and confirmed Stop all retain transcripts without
 	await first.hover();
 	await expect(first.getByTestId("resource-stop")).toBeEnabled();
 	await first.getByTestId("resource-stop").click();
-	await expect(trigger).toHaveAttribute("data-active-count", "1");
+	await expect(trigger).toHaveAttribute("data-resources-active", "1");
 	await page.getByTestId("resources-stop-all").click();
 	const confirm = page.getByTestId("resources-stop-all-confirm");
 	await expect(confirm).toContainText("1");
 	await page.keyboard.press("Escape");
 	await expect(confirm).not.toBeVisible();
-	await expect(trigger).toHaveAttribute("data-active-count", "1");
+	await expect(trigger).toHaveAttribute("data-resources-active", "1");
 	await openResources(page);
 	await page.getByTestId("resources-stop-all").click();
 	await confirm.click();
-	await expect(trigger).toHaveAttribute("data-active-count", "0");
+	await expect(trigger).toHaveAttribute("data-resources-active", "0");
 	await expect(confirm).not.toBeVisible();
 	await openResources(page);
 	await expect(inspector.locator(`${childRows}[data-status="aborted"]`)).toHaveCount(2);

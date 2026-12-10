@@ -9,7 +9,13 @@ import {
 	type WsParams,
 	type WsResult,
 } from "@thinkrail/contracts";
-import { enterDefaultWorkspace, openFixtureProject, openPersistedChat } from "./fixtures/app";
+import {
+	enterDefaultWorkspace,
+	expectResourcesCount,
+	openChatMenu,
+	openFixtureProject,
+	openPersistedChat,
+} from "./fixtures/app";
 import { E2E_DATA_DIR, E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { shot } from "./fixtures/screenshots";
 import { seedWorkspaceSession } from "./fixtures/sessions";
@@ -120,18 +126,23 @@ test("an empty Resources inspector keeps focus discipline, shows no bubbles and 
 	page,
 }) => {
 	await openResourceChat(page);
-	const trigger = page.getByTestId("resources-trigger");
-	await expect(trigger).toHaveAttribute("data-active-count", "0");
-	await expect(trigger).toHaveAccessibleName("Resources, 0 active");
-	await expect(trigger).toHaveAttribute("aria-expanded", "false");
-	await expect(trigger).not.toHaveAttribute("data-live");
+	const trigger = page.getByTestId("chat-header-more");
+	const menu = await openChatMenu(page);
+	const row = menu.getByTestId("resources-trigger");
+	await expect(row).toHaveAttribute("data-active-count", "0");
+	await expect(row).toHaveAccessibleName("Resources, 0 active");
+	await expect(row).not.toHaveAttribute("data-live");
 	await expect(page.getByTestId("island-bubbles")).toHaveCount(0);
+	await page.keyboard.press("Escape");
+	await expect(menu).toBeHidden();
 	await shot(page.getByTestId("chat-toolbar"), "chat-resources", "after-header");
 	await trigger.focus();
 	await page.keyboard.press("Enter");
+	await expect(menu).toBeVisible();
+	await row.focus();
+	await page.keyboard.press("Enter");
 	const inspector = page.getByTestId("resources-inspector");
 	await expect(inspector).toBeVisible();
-	await expect(trigger).toHaveAttribute("aria-expanded", "true");
 	await expect(inspector.getByTestId("resources-empty")).toHaveText(
 		"Nothing has run in the background in this chat yet.",
 	);
@@ -150,7 +161,8 @@ test("an empty Resources inspector keeps focus discipline, shows no bubbles and 
 
 	await page.setViewportSize({ width: 390, height: 844 });
 	await expect(trigger).toBeInViewport({ ratio: 1 });
-	await trigger.click();
+	await openChatMenu(page);
+	await row.click();
 	await expect(inspector).toBeInViewport({ ratio: 1 });
 	await shot(page, "chat-resources", "mobile-inspector");
 	await inspector.getByTestId("resources-inspector-close").click();
@@ -163,18 +175,17 @@ test("Resources rehydrates on welcome after a real socket reconnect and browser 
 }) => {
 	const wire = await observeResourceWire(page);
 	await openResourceChat(page);
-	const trigger = page.getByTestId("resources-trigger");
-	await expect(trigger).toHaveAttribute("data-active-count", "0");
+	await expectResourcesCount(page, "0");
 	await expect.poll(() => wire.reads).toBeGreaterThan(0);
 	const initial = wire.reads;
 	await wire.disconnect();
 	await expect.poll(() => wire.reads).toBeGreaterThan(initial);
 	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-	await expect(trigger).toHaveAttribute("data-active-count", "0");
+	await expectResourcesCount(page, "0");
 	const reconnected = wire.reads;
 	await page.reload();
 	await expect.poll(() => wire.reads).toBeGreaterThan(reconnected);
-	await expect(trigger).toHaveAttribute("data-active-count", "0");
+	await expectResourcesCount(page, "0");
 });
 
 test("an older host hides Resources without issuing unsupported resource reads", async ({
@@ -185,18 +196,19 @@ test("an older host hides Resources without issuing unsupported resource reads",
 	});
 	await openResourceChat(page);
 	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-	await expect(page.getByTestId("resources-trigger")).toHaveCount(0);
+	const menu = await openChatMenu(page);
+	await expect(menu.getByTestId("resources-trigger")).toHaveCount(0);
 	expect(wire.reads).toBe(0);
 });
 
-test("an older welcome retires the inspector with its transcript and returns focus to the composer", async ({
+test("an older welcome retires the inspector with its transcript and returns focus to the header menu", async ({
 	page,
 }) => {
 	const childSessionId = "resource-focus-child";
 	const wire = await observeResourceWire(page, { completedChildId: childSessionId });
 	await openResourceChat(page);
-	const trigger = page.getByTestId("resources-trigger");
-	await trigger.click();
+	await openChatMenu(page);
+	await page.getByTestId("resources-trigger").click();
 	const inspector = page.getByTestId("resources-inspector");
 	await expect(inspector).toBeVisible();
 	const row = inspector.getByTestId("resource-subagent");
@@ -224,9 +236,10 @@ test("an older welcome retires the inspector with its transcript and returns foc
 	await wire.disconnect();
 	await expect.poll(() => wire.welcomes).toBeGreaterThan(initialWelcomes);
 	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-	await expect(trigger).toHaveCount(0);
 	await expect(inspector).toHaveCount(0);
-	await expect(page.getByTestId("chat-input")).toBeFocused();
+	await expect(page.getByTestId("chat-header-more")).toBeFocused();
+	await openChatMenu(page);
+	await expect(page.getByTestId("resources-trigger")).toHaveCount(0);
 });
 
 const MINUTE = 60_000;
@@ -329,9 +342,10 @@ test("Resources keeps a chat's archived history: the inspector folds and pages i
 	await enterDefaultWorkspace(page);
 	await openPersistedChat(page, "Resource history");
 
-	await expect(page.getByTestId("resources-trigger")).toHaveAttribute("data-active-count", "0");
 	await expect(page.getByTestId("island-bubbles")).toHaveCount(0);
+	await expectResourcesCount(page, "0");
 
+	await openChatMenu(page);
 	await page.getByTestId("resources-trigger").click();
 	const inspector = page.getByTestId("resources-inspector");
 	await expect(inspector).toBeVisible();

@@ -363,6 +363,23 @@ export async function goProjectHome(page: Page): Promise<void> {
 	await expect(page.getByTestId("welcome")).toBeVisible();
 }
 
+export async function openChatMenu(page: Page): Promise<Locator> {
+	await page.getByTestId("chat-header-more").filter({ visible: true }).first().click();
+	const menu = page.getByTestId("chat-header-menu");
+	await expect(menu).toBeVisible();
+	return menu;
+}
+
+export async function expectResourcesCount(
+	page: Page,
+	count: string,
+	timeout?: number,
+): Promise<void> {
+	await expect(
+		page.getByTestId("chat-header-more").filter({ visible: true }).first(),
+	).toHaveAttribute("data-resources-active", count, timeout ? { timeout } : {});
+}
+
 export async function keepComposerFull(page: Page): Promise<void> {
 	await page.addInitScript(() => {
 		localStorage.setItem(`thinkrail-composer-collapse:${location.origin}`, "false");

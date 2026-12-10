@@ -79,6 +79,7 @@ import {
 	type MentionCandidate,
 	type SubmitBehavior,
 } from "./Composer";
+import { chatHeaderItems } from "./chatHeaderItems";
 import { compactChat } from "./compaction";
 import { deriveComposerSuggestions } from "./composerSuggestions";
 import { ExtraUsageNotice } from "./ExtraUsageNotice";
@@ -101,14 +102,7 @@ import { isPullRequestArgumentComplete } from "./pullRequestArguments";
 import { usePullRequestCompletion } from "./pullRequestCompletion";
 import { RepeatHintSlot } from "./RepeatHintSlot";
 import { deriveRecentPrompts } from "./recentPrompts";
-import {
-	CommandLogView,
-	mcpResourceId,
-	newestResourceId,
-	ResourcesAttention,
-	ResourcesButton,
-	ResourcesInspector,
-} from "./resources";
+import { CommandLogView, mcpResourceId, newestResourceId, ResourcesInspector } from "./resources";
 import { SkillsDialog } from "./SkillsDialog";
 import { SubagentTranscriptDialog, SubagentTranscriptPane } from "./SubagentTranscriptDialog";
 import { SuggestionChips, type SuggestionShortcut } from "./SuggestionChips";
@@ -314,7 +308,7 @@ export default function ChatView({
 	const composerRef = useRef<ComposerHandle>(null);
 	const transcriptRef = useRef<ChatTranscriptHandle>(null);
 	const resources = useChatResources(workspaceId, sessionId);
-	const resourcesTrigger = useRef<HTMLButtonElement>(null);
+	const headerMenuTrigger = useRef<HTMLButtonElement>(null);
 	const [stopAllOpen, setStopAllOpen] = useState(false);
 	const [inspector, setInspector] = useState<{
 		workspaceId: string;
@@ -404,7 +398,7 @@ export default function ChatView({
 	const now = useNow();
 	const returnToResources = (event: Event) => {
 		event.preventDefault();
-		if (resourcesTrigger.current) resourcesTrigger.current.focus();
+		if (headerMenuTrigger.current) headerMenuTrigger.current.focus();
 		else composerRef.current?.refocus();
 	};
 	useEffect(() => {
@@ -462,6 +456,25 @@ export default function ChatView({
 				: undefined,
 		[resources.visible, resources.authoritative, resources.groups.activeCount, openInspector],
 	);
+
+	const resourcesActive = resources.authoritative
+		? resources.groups.activeCount + resources.groups.mcpActiveCount
+		: null;
+	const headerMenuData = resources.visible
+		? { "data-resources-active": resourcesActive === null ? "unknown" : String(resourcesActive) }
+		: undefined;
+	const headerItems = chatHeaderItems(t, {
+		resources: resources.visible
+			? {
+					activeCount: resourcesActive,
+					working: resources.authoritative && resources.groups.activeCount > 0,
+					mcpAttention: resources.groups.mcpAttentionCount,
+					onToggle: () => setInspectorOpen(!inspectorOpen),
+					onOpenMcpSettings: openMcpSettings,
+				}
+			: null,
+		skills: projectId ? { stale: skillsStale, onOpen: () => setSkillsOpen(true) } : null,
+	});
 
 	const [chatRoot, setChatRoot] = useState<HTMLDivElement | null>(null);
 	const chatViewRef = useCallback(
@@ -974,35 +987,13 @@ export default function ChatView({
 		>
 			<div className="shrink-0">
 				<ChatHeader
-					resources={
-						resources.visible ? (
-							<span className="flex shrink-0 items-center gap-2">
-								<ResourcesButton
-									ref={resourcesTrigger}
-									activeCount={
-										resources.authoritative
-											? resources.groups.activeCount + resources.groups.mcpActiveCount
-											: null
-									}
-									working={resources.authoritative && resources.groups.activeCount > 0}
-									open={inspectorOpen}
-									onClick={() => setInspectorOpen(!inspectorOpen)}
-								/>
-								{resources.groups.mcpAttentionCount > 0 ? (
-									<ResourcesAttention
-										count={resources.groups.mcpAttentionCount}
-										onOpen={openMcpSettings}
-									/>
-								) : null}
-							</span>
-						) : null
-					}
+					items={headerItems}
+					menuTriggerRef={headerMenuTrigger}
+					menuData={headerMenuData}
 					stats={stats}
 					statusEntries={Object.entries(extUiStatus)}
 					links={headerLinks}
 					onOpenContext={openContext}
-					skillsStale={skillsStale}
-					{...(projectId ? { onOpenSkills: () => setSkillsOpen(true) } : {})}
 				/>
 			</div>
 			<ChatMediaContext.Provider

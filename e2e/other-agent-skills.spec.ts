@@ -4,6 +4,7 @@ import { expect, type Page, test } from "@playwright/test";
 import {
 	closeSettings,
 	createWorkspaceViaDialog,
+	openChatMenu,
 	openFixtureProject,
 	openSettingsSection,
 } from "./fixtures/app";
@@ -21,6 +22,7 @@ async function setOtherAgentSkills(page: Page, enabled: boolean): Promise<void> 
 }
 
 async function openSkills(page: Page) {
+	await openChatMenu(page);
 	await page.getByTestId("open-skills").click();
 	const dialog = page.getByTestId("skills-dialog");
 	await expect(dialog.getByTestId("skills-size")).toBeVisible();

@@ -2,7 +2,7 @@
 id: submodule-web-chat-resources
 type: submodule-design
 status: active
-title: Chat Resources — trigger, bubble cards and inspector for command and subagent work and MCP servers
+title: Chat Resources — bubble cards and inspector for command and subagent work and MCP servers
 parent: submodule-web-chat
 depends-on: [module-contracts]
 tags: [chat, resources, public-surface-checked]
@@ -10,8 +10,9 @@ tags: [chat, resources, public-surface-checked]
 
 ## Responsibility
 
-The current chat's **Resources** surfaces: a header **trigger** with its MCP **attention marker**, the
-**card** a message-box bubble opens, and an **inspector** over the transcript. Together they make
+The current chat's **Resources** surfaces: the **card** a message-box bubble opens and an **inspector**
+over the transcript. Their entry points — the Resources and MCP-attention rows of the chat header's `⋯`
+menu — are the parent chat's ([[submodule-web-chat]] *Chat header*). Together they make
 agent-created work — background commands and subagents — glanceable while you type, inspectable without
 scrolling to old tool calls, and stoppable, without confusing it with user-owned workspace terminals; and
 they show the chat's MCP servers, each inspectable for its state and per-chat actions.
@@ -23,14 +24,14 @@ subagent reads the same in the chat as in Finished.
 
 ## Boundary
 
-- **Owns:** props-driven `ResourcesButton`, `ResourcesAttention`, `ResourcesCard`, `ResourcesInspector`,
+- **Owns:** props-driven `ResourcesCard`, `ResourcesInspector`,
   `CommandLogView` and `ResultRow`, exported through `index.ts`, plus the private row/state vocabulary
   they share and the private MCP rows and detail header (`mcpRow.tsx`). The inspector renders the roster
   and a detail *header*; the detail *body* is a slot the parent fills, and so is the result row's
   expanded body. The bubbles that open a card, their counts and placement are the parent chat's
   (`IslandBubbles`, [[submodule-web-chat]]).
   `mcpResourceId` names an MCP server's selection id (`mcp:<name>`) so the parent can fill its detail slot.
-- **Public surface:** `ResourcesButton`, `ResourcesAttention`, `ResourcesCard`, `ResourcesCardKind`, `ResourcesInspector`,
+- **Public surface:** `ResourcesCard`, `ResourcesCardKind`, `ResourcesInspector`,
   `CommandLogView`, `ResultRow`, `ResultReceipt`, `ResultSource`, `ResourceTarget`, `newestResourceId`,
   `mcpResourceId`.
 - **Allowed external deps:** contracts, React, Remix icons, shared UI primitives and theme utilities,
@@ -63,19 +64,17 @@ badge.
 
 ## Presentation
 
-**Trigger.** The header button reads **Resources** plus the count of active resources only while the
-snapshot is authoritative: live rows plus MCP servers that are connected or starting. There is no
-"new results" mark anywhere in Resources (user-settled, 2026-11: "new" read as a strange concept; this
-supersedes the 2026-10 "Resources announces, the chat marks receipt").
-The icon breathes
-only while background work runs (`working`), so an always-connected server never animates the header.
-Before the first read, during
-reconnect, or after refresh failure it shows an explicit unavailable-count mark and a matching
-accessible label rather than claiming zero. A parent being idle does not hide its resources. At narrow
-widths the label may collapse, but the control/count state and accessible name remain available. The
-trigger toggles the inspector and carries `aria-expanded`. A separate small **attention marker**
-(`ResourcesAttention`, a sibling button, never nested) appears while any of the chat's servers needs
-sign-in, failed, or awaits approval, and opens Settings › MCP servers.
+**Entry point.** The chat header's `⋯` menu carries a **Resources** row with the count of active
+resources only while the snapshot is authoritative: live rows plus MCP servers that are connected or
+starting; before the first read, during reconnect, or after refresh failure it shows an explicit
+unavailable-count mark (`—`) and a matching accessible label rather than claiming zero. Its icon
+breathes only while background work runs, so an always-connected server never animates. Selecting it
+toggles the inspector. While any of the chat's servers needs sign-in, failed, or awaits approval, an
+**MCP attention** row opens Settings › MCP servers and the `⋯` trigger shows its attention dot. There is
+no "new results" mark anywhere in Resources (user-settled, 2026-11: "new" read as a strange concept;
+this supersedes the 2026-10 "Resources announces, the chat marks receipt"). *Superseded (2026-12):* a
+standalone header button with a sibling attention marker; the header now keeps only cost and context
+(user decision with the idle island).
 
 **Card.** `ResourcesCard` is the live roster a message-box bubble opens above the island (user-settled,
 2026-12: the ambient dock band above the composer gave way to bubbles, see [[submodule-web-chat]]
@@ -168,12 +167,11 @@ from an older host it was evicted with the host's runtime history.
 Successful Stop means cancellation was requested, not that a terminal state may be fabricated. While a
 control request is pending, avoid duplicate submission; subsequent state comes from the host. A
 finished resource racing a click is harmless. A stale/disconnected view cannot offer active controls
-until it has current authority, and an old-host connection hides the trigger, bubbles and inspector rather
+until it has current authority, and an old-host connection hides the Resources row, bubbles and inspector rather
 than displaying an empty list as proof nothing is running.
 
 Closing the inspector, a card, or the chat placement never stops work. Keyboard focus returns to the
-header trigger when the inspector closes; if a known older host removes that trigger, focus returns to
-the composer instead. A supported-to-known-unsupported welcome retires the inspector and the Stop-all
+header's `⋯` trigger when the inspector closes, including when an older host retires it. A supported-to-known-unsupported welcome retires the inspector and the Stop-all
 confirmation. A transient reconnect with unknown protocol support preserves the open inspector as stale
 instead of misclassifying the host. Use existing Radix primitives (the in-place `DialogPanel`), token-only
 styling and visible text alongside status icons.
@@ -188,8 +186,8 @@ headless), or arbitrary shell-process discovery. Ordinary workspace terminal tab
 Cover empty/active/finished/stale/unavailable states, exact live counts, the card's live-only rows per
 kind, its stale header words, its Stop all and Open Resources, the
 inspector's grouping by kind, its fold (newest five, pinned selected row, hidden tally, expanded
-order, paging with what is left, older-host absence), the Interrupted state and its log message, the trigger's breathing-only-while-working and unknown-count marks, MCP
-options and their detail header's per-state actions, absence for older hosts and the attention marker, keyboard navigation and
+order, paging with what is left, older-host absence), the Interrupted state and its log message, the Resources row's breathing-only-while-working and unknown-count marks, MCP
+options and their detail header's per-state actions, absence for older hosts, keyboard navigation and
 focus return, safe plain-text logs, row-specific stop failures and stop-all confirmation, the subagent
 detail's model item (absent without a model), and the result row's state mapping, teaser derivation, controlled expansion and optional open action.
 Browser coverage must prove current-chat isolation, reload/reconnect rehydration, late completion while

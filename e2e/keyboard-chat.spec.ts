@@ -3,6 +3,7 @@ import { expect, type Locator, type Page, test, type WebSocketRoute } from "@pla
 import {
 	closeSettings,
 	enterDefaultWorkspace,
+	openChatMenu,
 	openFixtureProject,
 	openPersistedChat,
 	pressPlatformShortcut,
@@ -765,8 +766,9 @@ test("the Resources inspector makes the transcript inert and lets the @ popup ta
 	try {
 		await enterDefaultWorkspace(page);
 		await openPersistedChat(page, "Resource keys");
-		const trigger = page.getByTestId("resources-trigger");
-		await trigger.click();
+		const trigger = page.getByTestId("chat-header-more");
+		await openChatMenu(page);
+		await page.getByTestId("resources-trigger").click();
 		const inspector = page.getByTestId("resources-inspector");
 		await expect(inspector).toBeVisible();
 		await expect(page.getByTestId("chat-transcript-scroll")).toHaveAttribute("inert", "");

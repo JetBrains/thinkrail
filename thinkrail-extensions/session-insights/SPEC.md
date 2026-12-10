@@ -90,8 +90,8 @@ hub. Each is a declaration the shell renders ([[submodule-web-shell]] § Extensi
 hidden while the extension is off, the host too old to answer queries or its catalog lacks the
 extension, like the palette row.
 - **From a chat.** The hub declares a `chatAction` (`params: () => ({})`, an `intent` naming the chat's
-  session, the menu item "Open in Insights" / «Открыть в разборе»): the chat header shows the link
-  "Insights" / «Разбор» after the token and cost figures, before *Resources*, and the chat tab's menu, a
+  session, the menu item "Open in Insights" / «Открыть в разборе»): the chat header's `⋯` menu shows
+  the row "Insights" / «Разбор», and the chat tab's menu, a
   Chats list row's ⋯ menu and each recently closed chat offer *Open in Insights*. Each opens or focuses
   the active workspace's hub (on Project Home the chat's workspace first) and adds that session under
   *Open sessions* or selects it — never a second tab, and nothing beside the chat (*Decisions*). A chat
