@@ -111,7 +111,7 @@ Download the `thinkrail-desktop-*` asset for your platform:
   sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0 libayatana-appindicator3-1 librsvg2-2 libnotify-bin
   ```
 
-There are two update channels: stable and nightly. If the ThinkRail desktop app, you can check them in **Settings → Updates**: **Download** → **Preparing update** → **Install & Restart**.
+There are two update channels: stable and nightly. In the ThinkRail desktop app, you can check them in **Settings → Updates**: **Download** → **Install & Restart**.
 ### Command line
 
 The installer downloads the right binary, verifies its SHA-256 checksum, and puts `thinkrail` on your PATH.

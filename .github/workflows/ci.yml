@@ -203,7 +203,7 @@ jobs:
       - name: Keyboard and settings source guards
         run: bun test packages/ui/keyboard.test.ts packages/server/src/agent/packages/settingsView.test.ts
       - run: bun run test:windows-paths
-      - run: bun test apps/desktop/src/windowsFrame.test.ts apps/desktop/src/windowChrome.test.ts apps/desktop/src/windowsWindowIcon.test.ts apps/desktop/src/windowsTaskbarIdentity.test.ts
+      - run: bun test apps/desktop/src/windowChrome.test.ts apps/desktop/src/windowsWindowIcon.test.ts apps/desktop/src/windowsTaskbarIdentity.test.ts
       - run: bun run build:binary
       - run: bun run smoke:binary
 

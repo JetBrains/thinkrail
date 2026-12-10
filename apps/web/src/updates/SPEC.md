@@ -6,6 +6,7 @@ title: updates — optional application update capability
 parent: module-web
 depends-on: [module-contracts, submodule-web-settingskit]
 tags: [ui, updates]
+references: [submodule-desktop-updates]
 ---
 
 ## Responsibility
@@ -30,8 +31,10 @@ and one durable status affordance without teaching the UI which launcher is runn
 The optional frozen `__THINKRAIL_NATIVE_UPDATES__` bridge remains the native authority. Its adapter subscribes
 before its initial read, accepts monotonic revisions at one ingestion point, and wraps rejected requests with the
 phase that failed. Native snapshots remain shell-local and never enter Zustand. Checks expose **Download** for an
-available release; transfer progress becomes a distinct **Preparing update** phase before ready state exposes
-**Install & Restart**. Closing Settings is the deferral action. Disabled/source native state exposes no section.
+available release. While it downloads, the bar shows a percentage when the native state carries `progress`
+and is indeterminate when it is null; a `preparing` state shows a distinct **Preparing update** phase.
+Electrobun 2.0.8 reports neither, so a download there is one indeterminate bar until the ready state exposes
+**Install & Restart** ([[submodule-desktop-updates]]). Closing Settings is the deferral action. Disabled/source native state exposes no section.
 The UI calls the packaged `canary` identity **nightly** without changing feed selection.
 
 The optional host snapshot arrives through the versioned wire and is synchronized in the store. It remains

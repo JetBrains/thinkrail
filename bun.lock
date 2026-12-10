@@ -51,7 +51,7 @@
       },
       "devDependencies": {
         "@types/bun": "catalog:",
-        "electrobun": "2.0.5",
+        "electrobun": "2.0.8",
         "resedit": "catalog:",
         "typescript": "catalog:",
       },
@@ -1930,7 +1930,7 @@
 
     "ee-first": ["ee-first@1.1.1", "", {}, "sha512-WMwm9LhRUo+WUaRN+vRuETqG89IgZphVSNkdFgeb6sS/E4OrDIN7t48CAewSHXc6C8lefD8KKfr5vY61brQlow=="],
 
-    "electrobun": ["electrobun@2.0.5", "", { "bin": { "electrobun": "bin/electrobun.cjs" } }, "sha512-/4Vp0p6LgdD7bySSblnoqM0rtcQT5uYsGeqZPhsOESeSxMGeiKsfQkBjNwMnjFI5z4StJKXfs386ay2mpif1BA=="],
+    "electrobun": ["electrobun@2.0.8", "", { "bin": { "electrobun": "bin/electrobun.cjs" } }, "sha512-qqagv5beJtyBmw7NptqPed72hOvk74m6YsOJphjYQS68g9I7dcDCkI6LCF6Hky80d54dyF5iK84/0Fo8jDmSTw=="],
 
     "electron-to-chromium": ["electron-to-chromium@1.5.415", "", {}, "sha512-958V+Kbhtgz+SxXeEVKBjrlKRBIDAYvUJfwhjxMZ5S6ut9jAl7l9ZKBkBrvjyjZE36PabLUo2L8kEeV5O4vgJg=="],
 

@@ -66,7 +66,7 @@ test("the desktop entry installs the deep-link bootstrap before the launcher", (
 });
 
 test("uses the exact npm bootstrap pin while Bun owns the workspace dependency graph", () => {
-	expect(manifest.devDependencies.electrobun).toBe("2.0.5");
+	expect(manifest.devDependencies.electrobun).toBe("2.0.8");
 	expect(manifest.dependencies).not.toHaveProperty("electrobun");
 	expect(hutchConfig).toEqual({ packageManager: "bun" });
 });

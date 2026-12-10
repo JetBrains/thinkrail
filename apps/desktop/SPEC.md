@@ -30,7 +30,7 @@ engine architecture.
 - **Allowed deps:** `server` for the embedded host and build-support manifest; `shared`
   for release identity, its Windows file identity and the early `resolveShellEnv()` start; `contracts`
   for compatibility/native-bridge types and the shared `createQuitConfirmation` rule; the completed built
-  web artifact; Electrobun `2.0.5` and its generated SDK; build-only `resedit` to close the Electrobun 2.0.5
+  web artifact; Electrobun `2.0.8` and its generated SDK; build-only `resedit` to close the Electrobun 2.0.8
   Windows executable-identity gap (below); shared's native icon set as build input; Bun/Node.
 - **Forbidden:** spawning the CLI or a second engine process; implementing ordinary product feature or
   agent/domain logic; importing web source at runtime; introducing a desktop-only wire or UI state model;
@@ -56,14 +56,21 @@ another.
    import. Electrobun emits an ordinary JavaScript entry, not a `bun build --compile` executable, so it
    does not embed `bun-pty`'s library.
 2. Read Electrobun's bundle metadata, then leave the bundle. Electrobun's launcher starts the main
-   process with cwd inside the replaceable bundle (`app/bin`, `Contents/MacOS`), and Electrobun 2.0.5
+   process with cwd inside the replaceable bundle (`app/bin`, `Contents/MacOS`), and Electrobun 2.0.8
    resolves `../Resources/*.json` against cwd and caches the result: `PATHS` and `BuildConfig` at import,
-   and `Utils.paths` version info and `Updater.getLocalInfo()` on first use. Startup reads
+   and `Utils.paths` version info on first use. Its native updater locates the bundle from the executable
+   path and only falls back to cwd, but the ordering stays one rule for all of them. Startup reads
    `Utils.paths.userData` and creates the update controller, keeping its first `getLocalInfo()` and its
    status subscription in one continuation. Only then does it `chdir` to the user's home, on every
    platform and before the server import, so every later child starts outside the bundle. That covers
    host-owned spawns, in-process extensions, MCP servers and editors alike. A failed `chdir` is logged and
-   startup continues. An update-metadata failure here precedes host acquisition and quits directly.
+   startup continues. An update-metadata failure here is not fatal either: Electrobun 2.0.8's
+   `getLocalInfo()` configures the native updater and throws when that fails, for reasons that have nothing
+   to do with whether the app can run (an install outside the per-user data root, a home directory reached
+   through a symlink, a missing `HOME`). Startup reports it and continues with updates disabled
+   ([[submodule-desktop-updates]]). Post-mortem: in 2.0.5 that call only read `version.json`, so startup
+   treated its failure as fatal; left as it was, the 2.0.8 bump turned every such install into "ThinkRail
+   failed to start", and the Windows desktop smoke caught it on the upgrade PR.
    Unless the neutral or hidden artifact modes are set, startup then opens a small, centered, frameless
    splash.
    - It reads "Starting ThinkRail…", or "Finishing update to X…" when the update journal is pending,
@@ -113,7 +120,7 @@ another.
    preference map is serialized as data and prepended to the preload source so the web client can hydrate
    before React mounts despite the changing port. Open one normal native `BrowserWindow` with the system
    renderer. On Linux it is created hidden and shown right after its constructor attaches the webview
-   (`webviewFocus.ts`): Electrobun 2.0.5 shows a visible window before attaching the WebKitWebView and
+   (`webviewFocus.ts`): Electrobun 2.0.8 shows a visible window before attaching the WebKitWebView and
    never focuses it, and GTK 3 picks a window's initial focus widget only when the window is first shown,
    so without this the page holds no keyboard focus until Tab or a click, and the first arrow or Tab only
    moves GTK focus into the webview. The window still appears at creation and the splash hand-off is unchanged; the hidden
@@ -132,8 +139,8 @@ byte-identical JS for a different checkout path (the generated entry's absolute 
 `sourcesContent`) or a comment-only source change, and posthog-cli's symbol-set upload fails on an
 existing chunk id with different content. `preBuild` also refuses to stage web `.map` files.
 
-Handled native-shell failures that carry an error (keyboard state, title-bar double-click, update
-listener/lifecycle/journal, native-label and page-zoom writes, leaving the bundle working directory, Windows frame restore,
+Handled native-shell failures that carry an error (keyboard state, update
+listener/lifecycle/journal, native-label and page-zoom writes, leaving the bundle working directory,
 Windows window icon, Windows taskbar identity, startup) go through `errorReporting.ts`'s
 `desktopError(scope, message, error)`:
 the `[desktop] …` console line stays, and once the host has booted the error is forwarded to
@@ -158,7 +165,7 @@ flow through the operating-system responder chain across ordinary inputs, Monaco
 webview surfaces without competing with their local key handling.
 
 macOS receives the conventional application, Edit, and Window role menus. Windows receives the supported
-Edit role menu. Linux skips registration because Electrobun 2.0.5 does not support application menus
+Edit role menu. Linux skips registration because Electrobun 2.0.8 does not support application menus
 there; WebKitGTK keeps its renderer-native editing behavior. macOS Command-H, Option-Command-H, and Command-M carry explicit
 accelerators because role items get no default shortcut. Settings… (Command-comma, after About), Quit, and Close
 are custom-action items, not roles; see Confirmed quit and close. Their labels, plus the Edit and Window menu
@@ -229,10 +236,26 @@ when DevTools or other in-window chrome has renderer focus, unlike `document.has
 `false` in that case. **Platform caveat:** on Windows, DevTools is a separate native window; focusing it
 fires `blur` on the main `BrowserWindow`, so `isWindowFocused()` falls back to the same limitation as
 the browser channel. On macOS, DevTools is docked and the main-window focus is preserved. Electrobun
-2.0.5 has no application-level activation signal; a cross-window solution requires a future API. The web
+2.0.8 has no application-level activation signal; a cross-window solution requires a future API. The web
 client detects this bridge by capability and routes its attention notifications through it instead of the
 page Notifications API — the web shell keeps no desktop branch.
-Electrobun click callbacks are not landed yet, so the native notification carries no click action.
+Electrobun 2.0.8 reports notification clicks on macOS only (`Utils.onNotificationClick`); the desktop does
+not subscribe, so the native notification carries no click action on any platform.
+
+**Focus is checked twice on macOS, at two moments.** The web decides at dispatch: it sends nothing while the
+window holds OS focus. macOS decides again at presentation: `nativeNotification.ts` passes
+an explicit `showWhenFocused: false`, which tells macOS to drop a banner that arrives while ThinkRail is the
+active app (omitting the option means `true`). The second
+check covers a user who clicks back into the window between dispatch and presentation, and it also means an
+active app with an unfocused window (minimized, say) shows no banner. That is what Electrobun 2.0.5 did
+without being asked; 2.0.8 made presenting while active its default (`showWhenFocused: true`), and keeping
+the old behaviour was an explicit product decision on the 2.0.8 upgrade. Two things guard it.
+`nativeNotification.ts` checks its options literal against the SDK's `NotificationOptions`, so the desktop
+typecheck fails if a release renames or drops the option; `nativeNotification.test.ts` pins the value the
+launcher sends. Neither shows what macOS does with it, so every Electrobun bump repeats one check on a
+packaged macOS build: with a session finishing in the background, ThinkRail frontmost with its window
+minimized shows no banner, and another app frontmost shows one. That check was not run on the 2.0.8
+upgrade; the behaviour there rests on the source ([[electrobun-compatibility]]).
 
 Each chord has exactly one owner: a native menu accelerator (forwarded as a `NativeCommand`) or web
 keydown, never both, because the webview still receives keydown for accelerator chords. Native owns chords
@@ -342,7 +365,7 @@ image error chip rather than copy it. The host copies the other files by path at
 ## Native window chrome
 
 The web topbar ([[submodule-web-shell]]) is the window's title bar wherever the framework lets native
-controls survive without a native strip. Electrobun 2.0.5 exposes no caption-colour API on any platform
+controls survive without a native strip. Electrobun 2.0.8 exposes no caption-colour API on any platform
 (macOS and Windows only follow the system light/dark setting), so a theme-coloured title bar means
 removing the native strip and letting the web header occupy it. The policy is platform-pure
 (`windowChrome.ts`, pinned by unit tests) and spread into the main `BrowserWindow`:
@@ -350,26 +373,24 @@ removing the native strip and letting the web header occupy it. The policy is pl
 | platform | `titleBarStyle` | native controls | published insets | header drag |
 |---|---|---|---|---|
 | macOS | `hiddenInset` — transparent strip, hidden title, full-size content view | AppKit traffic lights stay; `trafficLightOffset { x: 0, y: 4 }` centres the 12px buttons in the 40px topbar (measured on a packaged build: the default position centres them at 16px, so +4 lands on 20) | left `64px` — the traffic-light zone (7 + 3×12 + 2×8 = 59px on the spacing grid) | yes |
-| Windows | `hiddenInset` — Electrobun creates `WS_CAPTION \| WS_THICKFRAME` and strips the caption in `WM_NCCALCSIZE`: resize borders and the DWM shadow survive, no native caption buttons | none native; the web renders minimize / maximize-or-restore / close ([[submodule-web-shell]]) and drives the window over RPC | right `138px` — three 46px caption buttons | yes |
+| Windows | `hiddenInset` — Electrobun creates `WS_CAPTION \| WS_THICKFRAME \| WS_SYSMENU \| WS_MINIMIZEBOX \| WS_MAXIMIZEBOX` and strips the caption in `WM_NCCALCSIZE`: resize borders and the DWM shadow survive, no native caption buttons | none native; the web renders minimize / maximize-or-restore / close ([[submodule-web-shell]]) and drives the window over RPC | right `138px` — three 46px caption buttons | yes |
 | Linux | `default` | GTK/WM decorations | none | no |
 
-**Windows.** Electrobun 2.0.5 already enables WebView2's non-client-region support, so the header's
+**Windows.** Electrobun enables WebView2's non-client-region support, so the header's
 `app-region: drag` is a real `HTCAPTION` hit: Aero Snap, drag-from-maximized, double-click-to-maximize and
-Alt+Space come from the OS, not from Electrobun's raw-input mover. What Electrobun omits from its
-`hiddenInset` style is `WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX` (upstream blackboardsh/electrobun#558):
-without them maximize covers the taskbar and the double-click / system-menu behaviours are inert. Until
-that lands upstream, `windowsFrame.ts` ORs the three bits onto the HWND once after window creation through
-a `dlopen`ed `user32.dll` (`GetWindowLongPtrW` → `SetWindowLongPtrW` → `SetWindowPos(SWP_FRAMECHANGED)`) —
-pure style arithmetic behind an injectable API, no C source, no runtime compilation; a failure is logged,
-never fatal. Success is judged by reading the style back, not by `SetWindowLongPtrW`'s return: a 0 previous
-style is ambiguous, and its `SetLastError`/`GetLastError` disambiguation would span separate FFI calls the
-runtime may clobber. The HTML controls call `minimizeWindow` / `toggleMaximizeWindow` / `closeWindow` requests;
+Alt+Space come from the OS, not from Electrobun's raw-input mover. Its `hiddenInset` style carries the
+system-menu, minimize and maximize bits, and a maximized window is clipped to the monitor work area, so
+maximize leaves the taskbar visible. Post-mortem: through Electrobun 2.0.7 the style omitted
+`WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX` (blackboardsh/electrobun#558), so maximize covered the
+taskbar and the double-click and system-menu behaviours were inert; `windowsFrame.ts` ORed the three bits
+onto the HWND through `user32.dll` after window creation. 2.0.8 sets them itself and the helper is gone.
+The HTML controls call `minimizeWindow` / `toggleMaximizeWindow` / `closeWindow` requests;
 close goes through `requestClose()`, the same path as the native X, so the quit coordinator still owns
 shutdown. The main process publishes `windowStateChanged { maximized, fullScreen }` on every `dom-ready` and
 on `resize` when it changed, and the preload exposes the `NativeWindowControlsBridge`
 (`__THINKRAIL_NATIVE_WINDOW_CONTROLS__`, [[module-contracts]]) only when the injected seed says
 `windowControls`. Known gaps, accepted rather than patched with a window subclass: the top edge is not a
-resize hit (Electrobun folds it into the client area, also #558) and Windows 11 Snap Layouts do not appear on
+resize hit (Electrobun 2.0.8 still folds it into the client area) and Windows 11 Snap Layouts do not appear on
 hover over the HTML maximize button (that needs `HTMAXBUTTON`, which nothing short of WebView2's prerelease
 window-controls overlay provides). PR #469 explored keeping DWM's own buttons through a runtime-compiled HWND
 subclass and WebView2 region masking; it was set aside as too heavy to verify.
@@ -402,54 +423,55 @@ own injected preload rewrites app-region declarations from same-origin styleshee
 property it hit-tests against on `mousedown`. A decorated window (Linux, the neutral window)
 publishes `no-drag` and so never acquires a second, partial drag strip.
 
-**Title-bar double-click.** The webview covers the native strip, so `NSWindow` never sees a header
-double-click, and Electrobun 2.0.5 implements app-region dragging only. Its native move uses pass-through
-event monitors, so the page still receives `dblclick`. The desktop preload listens for primary-button
-`dblclick` events the page did not `preventDefault` and sends a payload-free `titleBarDoubleClick` message
-when the target is a drag region by Electrobun's own hit-test input: the computed, inherited
-`--electrobun-app-region` property its stylesheet rewrite produces. Exactly the area that drags the window
-therefore also zooms it; the `window-no-drag` action cluster does neither, and the web client still has no
-desktop branch. The main process acts only when the macOS policy's `titleBarDoubleClick` flag is set and outside native
-fullscreen; Windows leaves it off because its `HTCAPTION` drag region already maximizes natively, and handling
-it too would toggle twice. It
-reads `AppleActionOnDoubleClick` on every double-click (asynchronous `defaults read -g`, so a changed
-setting applies without restart) and maps it as Chromium does for custom draggable areas: unset, `Maximize`
-(Zoom) or `Fill` toggles zoom through `maximize()`/`unmaximize()` (`[NSWindow zoom:]`); `Minimize`
-miniaturizes; `None` and unknown values do nothing. `Fill` uses zoom because Apple's `_zoomFill:` is
-private and unreachable through Electrobun; this window's standard zoom frame is the screen's visible
-frame, so only tiling margins differ. A double-click arriving while the previous one is still resolving is
-dropped. This workaround exists only because Electrobun lacks the behavior, tracked upstream in
-[electrobun#561](https://github.com/blackboardsh/electrobun/issues/561); its removal gate lives in
-[[electrobun-compatibility]].
+**Title-bar double-click.** Electrobun owns it. Its preload reports a primary `mousedown` on a drag
+region with the click count, and the native window applies the user's `AppleActionOnDoubleClick` on
+release: unset, `Maximize` or `Zoom` zooms, `Minimize` miniaturizes, `Fill` uses AppKit's fill action
+where it exists, and `None` does nothing. Exactly the area that drags the window therefore also zooms it,
+and the `window-no-drag` action cluster does neither. Windows gets the same from its `HTCAPTION` drag
+region. The desktop adds nothing, and must not: a second handler toggles the window twice. Post-mortem:
+through Electrobun 2.0.7 the framework implemented dragging only
+([electrobun#561](https://github.com/blackboardsh/electrobun/issues/561)), so the desktop preload forwarded
+header `dblclick`s and the main process read the preference and zoomed or minimized
+(`titleBarDoubleClick.ts`). That path zoomed for `Fill`, since the private `_zoomFill:` was unreachable, and
+yielded to a page handler that called `preventDefault`; the native path does neither. 2.0.8 ships the
+behavior and the helper, its RPC message and its smoke probe are gone. A synthetic DOM `dblclick` does not
+reach the native action, so no automated check covers it: after an Electrobun bump, double-click the header
+of a packaged macOS build by hand.
 
 ## Navigation and window security
 
 The native window permits navigation only within its exact loopback origin. User-requested external URLs
 open through the OS exactly once instead of replacing the app surface. Native navigation rules enforce
-confinement: navigation-event responses cannot cancel it. The launcher applies them with
-`webview.setNavigationRules` right after creating the window: block everything, then allow the origin,
+confinement: navigation-event responses cannot cancel it. The launcher passes them as the window's
+`navigationRules` option, which Electrobun installs before the first load: block everything, then allow the origin,
 `about:srcdoc`, and same-origin `blob:`, then block the origin's `WORKSPACE_VIEW_ROUTE` (`/view/`) again
 (last match wins). HTML, SVG and notebook previews update `srcDoc` in place and
 every srcdoc load is policy-checked, so blocking `about:srcdoc` blanks them; `blob:` keeps downloads
-working. Agent mockups do not run their scripts in the desktop window at all: Electrobun's message bridges answer
-every frame, so the web app keeps them static there ([[module-resource-renderers]],
-[[electrobun-compatibility]]). Electrobun 2.0.5 documents a `navigationRules` constructor option but never forwards it to
-native code, so the launcher does not use it.
+working. Agent mockups do not run their scripts in the desktop window at all: Electrobun's internal RPC
+runs JavaScript in any view its caller names without checking ownership, so the frame scoping of its
+bridges (present in 2.0.8's source on every renderer, unprobed on a packaged Windows build) would be the
+only barrier; the web app keeps them static there ([[module-resource-renderers]],
+[[electrobun-compatibility]]). Post-mortem: through Electrobun 2.0.7 the `navigationRules` constructor option was
+documented but never reached native code, so the launcher called `webview.setNavigationRules` after creating
+the window, which left the first load unconfined. On macOS the rules cover main-frame navigations only
+(Electrobun 2.0.6); WebKitGTK still checks subframe loads, which is why `about:srcdoc` stays allowed.
 
-Every external link activation reaches the OS through one path. The desktop preload turns unmodified
-primary and middle clicks on external links, whatever their `target`, and `window.open` of external URLs
-into a same-window navigation. The rules cancel it, and the native layer reports it once through
-`will-navigate` on every platform. The per-platform new-window paths are unusable. On macOS, a `_blank`
-click that passes the policy check produces both `will-navigate` and `new-window-open`. WebKitGTK and
-WebView2 report nothing for `_blank` or `window.open`, because Electrobun handles neither
-`NEW_WINDOW_ACTION` nor `NewWindowRequested` (the WebView2 half is
-[electrobun#569](https://github.com/blackboardsh/electrobun/issues/569)). Cmd/Ctrl-click keeps
-Electrobun's own preload path, which emits `new-window-open`. Clicks the page already handled, `download`
-links, same-origin URLs, and schemes outside the allowlist below stay with the page — except a same-origin
-`/view/` URL, the host's browser view of a workspace file ("Open in browser"): it is external by intent,
-so the preload routes it like an outside link, the trailing block rule cancels it, and the OS opens it. The
-URL carries this launch's port, so one kept after a restart no longer resolves. Both gaps' removal
-gates live in [[electrobun-compatibility]]. On Windows a cancelled navigation may still send its GET request (WebView2's documented behaviour); the
+Every external link activation reaches the OS exactly once.
+A same-window navigation to an external URL is cancelled by the rules and reported through `will-navigate`.
+A `target="_blank"` link never opens a window: WebKitGTK and WebView2 report it through `new-window-open`,
+and on macOS the rules cancel it first and report `will-navigate`. Cmd/Ctrl-click keeps Electrobun's own
+preload path, which emits `new-window-open`. `window.open` of an external URL is the one case the desktop
+preload still handles: it turns the call into a same-window navigation on every platform, because
+WebKitGTK sends `window.open` to a `create` signal that Electrobun 2.0.8 does not report
+([[electrobun-compatibility]]). The launcher listens on both channels and opens the HTTP/HTTPS/mailto
+allowlist below. Same-origin URLs stay in the window, except a same-origin `/view/` URL, the host's browser
+view of a workspace file ("Open in browser"): it is external by intent, the preload routes its
+`window.open` like an outside link, the trailing block rule cancels it, and the OS opens it. The URL
+carries this launch's port, so one kept after a restart no longer resolves. Post-mortem: through Electrobun
+2.0.7 WebKitGTK and WebView2 reported nothing for a `_blank` link either (the WebView2 half was
+[electrobun#569](https://github.com/blackboardsh/electrobun/issues/569)), so the preload also turned
+external link clicks into same-window navigations. 2.0.8 handles `NEW_WINDOW_ACTION` and
+`NewWindowRequested`, and that half is gone. On Windows a cancelled navigation may still send its GET request (WebView2's documented behaviour); the
 window stays on its page and never commits the URL. Post-mortem: before the rules were applied explicitly,
 every navigation was allowed. A non-`_blank`
 external navigation replaced the app with the external page, which then also received the desktop
@@ -462,7 +484,7 @@ can be a raw URL, a popup object, or serialized navigation JSON; bounded decodin
 URL and the HTTP/HTTPS/mailto allowlist, which the preload routing reuses.
 
 **Deep links.** The packaged macOS app registers `thinkrail://` through `app.urlSchemes`; LaunchServices
-registers it only for a copy in `/Applications`. Electrobun 2.0.5 has no Windows or Linux scheme
+registers it only for a copy in `/Applications`. Electrobun 2.0.8 has no Windows or Linux scheme
 registration, so there the scheme is not registered and such a link does nothing. `deepLink.ts` accepts
 exactly `thinkrail://open?file=<absolute path>&line=<1-based>&column=<optional>` (`line` defaults to 1,
 positions are whole numbers up to 2,000,000, unknown parameters are ignored). Values decode like
@@ -478,7 +500,7 @@ client subscribes. The web client opens only files inside already-open projects'
 matches on real paths, see [[submodule-web-shell]]; containment, `.git` and symlink escapes stay the host's
 `fs.readFile` checks.
 
-A desktop preload sends typed, one-way route, local-preference, page-zoom, and title-bar double-click
+A desktop preload sends typed, one-way route, local-preference and page-zoom
 messages, and is the only writer of the window-chrome CSS properties described above. It wraps
 `history.replaceState` and `history.pushState` before page scripts and also reports initial/hash/pop
 navigation, because Electrobun's native navigation events do not observe History API route changes. The
@@ -498,7 +520,8 @@ Webview-to-main RPC uses Electrobun's default loopback WebSocket on every platfo
 request timed out and every message was lost. The launcher stripped the injected socket-port globals from
 the Windows preload to force the native host bridge. Electrobun 2.0.5's core binds the host transport with
 `SO_EXCLUSIVEADDRUSE` on Windows and moves to the next free port, injecting the port it actually bound, so
-that workaround is gone.
+that workaround is gone. Since 2.0.8 the socket upgrade also needs a random per-view token, so another
+local process cannot take over a view's connection.
 
 The host reads the staged preload bundle and passes its JavaScript **source text** to
 `BrowserWindow.preload`. A `views://` preload URL is forbidden: Electrobun 1.18.1 resolves it on macOS but
@@ -511,7 +534,7 @@ host's loopback origin, a secure context, and navigation rules keep every other 
 webview, so granting the microphone to the webview grants it only to ThinkRail's own UI.
 
 - **macOS.** `build.mac.entitlements` carries `com.apple.security.device.audio-input`, which the
-  hardened runtime needs before TCC can prompt. Its string value is the usage text: Electrobun 2.0.5
+  hardened runtime needs before TCC can prompt. Its string value is the usage text: Electrobun 2.0.8
   writes it as `NSMicrophoneUsageDescription` into `Info.plist` (verified on a `package:dev` build). The
   first dictation shows macOS's own prompt, plus the Electrobun WKWebView wrapper's per-origin
   "Microphone Access" dialog.
@@ -549,13 +572,7 @@ data, a hidden neutral window for browser-backed tests, host/launcher ids and or
 normal quit. Native UI smoke records every external open instead of launching the user's browser, plus
 each `will-navigate` verdict and main-frame commit, in the navigation probe file. It
 also requests navigation probes aimed at a test-supplied cross-origin loopback origin: a scripted
-navigation, a plain link, a `_blank` link, `window.open`, and an in-place `srcdoc` update. With a title-bar probe file, two control commands dispatch
-synthetic `dblclick`s in the live webview: `title-bar-double-click` on the header, and
-`title-bar-double-click-no-drag` on the no-drag action cluster followed by the header in one task. The
-launcher records how many double-click messages it received and handled, plus the last handled
-preference, action, and before/after window state. The header-only phase proves the header is
-forwarded; counting receipt as well as handling lets the second phase detect a forwarded no-drag
-click that the single-flight handler would drop. With a window-controls probe file,
+navigation, a plain link, a `_blank` link, `window.open`, and an in-place `srcdoc` update. With a window-controls probe file,
 `window-controls-maximize` / `window-controls-restore` click the HTML caption button once it carries the
 expected label, and the launcher records every window-control request it handles plus the last published
 `NativeWindowState`. With a page-zoom probe file (`THINKRAIL_DESKTOP_PAGE_ZOOM_PROBE_FILE`) the launcher
@@ -564,13 +581,14 @@ drivers and assertions live in the test package, which product code never import
 
 ## Build and release
 
-The package pins the Electrobun `2.0.5` npm bootstrap as a build-only dependency. That exact pin selects
-its paired Hutch `0.28.2` toolchain and SDK; direct global Hutch invocation and floating version overrides
-are not part of the build path. Every bump re-checks the removal gates in [[electrobun-compatibility]]. The pin is the lowest release that publishes a macOS x64 core, so Intel
+The package pins the Electrobun `2.0.8` npm bootstrap as a build-only dependency. That exact pin selects
+its paired Hutch `0.31.0` toolchain and SDK; direct global Hutch invocation and floating version overrides
+are not part of the build path. Every bump re-checks the removal gates in [[electrobun-compatibility]]. The
+pin must publish a core for every shipped target; 2.0.5 was the first release with a macOS x64 core, so Intel
 Macs build from the same unmodified `electrobun build` path as every other target; both macOS
 architectures target macOS 14 or later and build only on a native runner. The application explicitly
 selects the Bun main process (`build.mainProcess: "bun"`, Electrobun's default since 2.0.4). The packaged
-Bun is `1.4.4`, pinned by `build.bun.version` even though it equals Electrobun 2.0.5's default, so a
+Bun is `1.4.4`, pinned by `build.bun.version` even though it equals Electrobun 2.0.8's default, so a
 framework bump cannot silently move the runtime. Hutch resolves that field like the other toolchain
 versions (`configuredToolchainVersion`), but `ElectrobunConfig` does not type it, so the config passes the
 Bun block as a named value. `buildConfig.test.ts` asserts that it equals the root `packageManager` pin,
@@ -585,8 +603,10 @@ runtime. The hook invokes the real Bun CLI both to read the
 `@thinkrail/server/build-support` manifest (which value-loads the server extension registry and with it
 the pi graph — Cottontail's module runtime cannot evaluate that graph; `typebox`'s `String` export is the
 first casualty) and to bundle the separately staged `.ts` server runtime rather than changing PI's
-bundler. That split dates from Hutch running hooks under Cottontail; Hutch 0.28.2 runs them under Bun, so
-the child Bun processes are now removable rather than required. Its transient factory entry is removed
+bundler. That split dates from Hutch running hooks under Cottontail. Hutch has run them under Bun by
+default since 0.28.2, but still switches to Cottontail when the environment selects it
+(`HUTCH_RUNTIME=cottontail` and three legacy variables), so the child Bun processes stay
+([[electrobun-compatibility]]). Its transient factory entry is removed
 even on failure. Staged resources include the workflow SPEC consumed by the bundled skills. A documented
 `postBuild` hook removes staging after the framework has copied it; a failed build's staging is replaced
 at the next pre-build. On Windows that hook also brands the bundled executables (below) after Hutch's
@@ -600,7 +620,7 @@ The browser favicon and in-app shell mark are separate web-owned surfaces.
 
 On Windows, Hutch embeds the ICO in the setup/extractor executable and `bin/launcher.exe`, and the
 shortcuts and the Installed-apps entry point at the launcher. No release action substitutes a second
-installer icon. The running app, however, is `bin/bun.exe`, and there Electrobun 2.0.5 / Hutch 0.28.2 leave
+installer icon. The running app, however, is `bin/bun.exe`, and there Electrobun 2.0.8 / Hutch 0.31.0 leave
 three gaps, closed by the project:
 
 - **Icon group.** Hutch adds group 1 to `bun.exe`, but Bun's own named `IDI_MYICON` stays and is what
@@ -680,23 +700,22 @@ propagate normally, and a fresh machine needs network access. Ordinary install, 
 builds, and unit tests do not prepare the native SDK.
 
 Desktop typechecking consumes the official SDK's `.ts` sources through the same baseUrl-free paths used
-by editor tooling; no handwritten API declarations or shadow typecheck config exist. As explicitly
-approved, desktop alone sets `exactOptionalPropertyTypes: false` to match Electrobun's source contract,
-while retaining `strict: true` and `noUncheckedIndexedAccess: true`. Also explicitly approved, and
-temporary, desktop sets `noImplicitReturns: false` because Electrobun's browser and native SDK sources
-fail it; the other base lint-style flags stay on. The flag cannot be scoped to the SDK files, so it also
+by editor tooling; no handwritten API declarations or shadow typecheck config exist. Explicitly approved,
+and temporary, desktop alone sets `noImplicitReturns: false` because Electrobun's browser and native SDK
+sources fail it (`api/browser/index.ts`, `api/sdks/main/proc/native.ts` in 2.0.8); every other base flag
+stays on. The flag cannot be scoped to the SDK files, so it also
 stops checking desktop's own source, which passes it today. Its removal gate
 ([blackboardsh/electrobun#590](https://github.com/blackboardsh/electrobun/pull/590)) lives in
-[[electrobun-compatibility]]. These
-settings apply to the desktop compilation, including imported workspace source; every other package
-retains its separate unchanged strict check. The optional-property incompatibility is tracked in
-Electrobun issue #516; `skipLibCheck` cannot exclude imported implementation `.ts`. The direct-source
+[[electrobun-compatibility]]. The
+setting applies to the desktop compilation, including imported workspace source; every other package
+retains its separate unchanged strict check, and `skipLibCheck` cannot exclude imported implementation
+`.ts`. Post-mortem: through Electrobun 2.0.7 the SDK sources also failed `exactOptionalPropertyTypes`
+(Electrobun issue #516) and desktop turned it off; 2.0.8 type-checks under it and the override is gone. The direct-source
 approach follows the v2 migration guide and avoids a second declaration-generation pipeline. Canonical
 main imports use `electrobun/main`; the preload retains `electrobun/view`, and the RPC schema retains its
 `bun`/`webview` keys.
 
-References: [official v2 migration](https://framework.blackboard.sh/electrobun/guides/migrating-to-v2/),
-[upstream optional-property issue](https://github.com/blackboardsh/electrobun/issues/516).
+Reference: [official v2 migration](https://framework.blackboard.sh/electrobun/guides/migrating-to-v2/).
 
 Desktop installers ship beside the CLI artifacts for macOS ARM64, macOS x64, Windows x64, Linux x64, and
 Linux ARM64. Nightly maps to Electrobun canary and stable maps to stable. Standard formats are DMG on
@@ -756,8 +775,9 @@ agents and PTYs may terminate, with no second confirmation or renderer-preparati
 also carries the attempt's steps and log and the durable post-relaunch result, which the web presents.
 [[submodule-desktop-updates]] owns the attempt and its journal.
 
-Quit coordination preserves its completion action. Electrobun 2.0.5's first `applyUpdate()` returns on the
-asynchronous `before-quit` veto before arming its replacement helper. The update intent waits for the same
+Quit coordination preserves its completion action. Electrobun's native updater (2.0.7 and later) asks
+the `before-quit` handlers for approval before it arms its replacement helper, so the first `applyUpdate()`
+returns on the coordinator's veto with nothing armed, as the TypeScript updater of 2.0.5 did. The update intent waits for the same
 idempotent host shutdown, waits for that first SDK call to settle, and then resumes `applyUpdate()` under the
 completed guard; ordinary completion still calls only `Utils.quit()`. A failed second handoff reports a
 native error and exits instead of leaving a serverless window. SDK replacement rollback is not
@@ -770,9 +790,9 @@ the JetBrains Central proxy daemon started from a pi `session_start`, editors, M
 made the helper's `app → app.previous` rename fail with `AccessDenied` for its whole retry window, roll
 back, and relaunch the old build. POSIX renames are unaffected. Children started by a build without this
 rule keep the old cwd, so the first update from such a build may still need them ended once. The step is an
-Electrobun 2.0.5 workaround; its two removal gates live in [[electrobun-compatibility]].
+Electrobun workaround; its two removal gates live in [[electrobun-compatibility]].
 
-Reference: [pinned updater handoff](https://github.com/blackboardsh/electrobun/blob/v2.0.5/package/src/sdks/main/core/Updater.ts#L2251-L2364).
+Reference: [pinned updater approval and handoff](https://github.com/blackboardsh/electrobun/blob/3a618ef823e6d7755326b8783ca5b9e14b94a209/package/src/core/updater.zig#L547-L583).
 
 ## Verification
 

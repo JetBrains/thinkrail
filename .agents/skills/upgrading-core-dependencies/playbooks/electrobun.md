@@ -17,7 +17,7 @@ Covers the `electrobun` npm bootstrap and the Hutch toolchain and SDK it pairs w
   pin. It selects the paired Hutch release, and no global Hutch or floating override is allowed.
 - **Paired Hutch version**: `PAIRED_HUTCH_VERSION` in
   `apps/desktop/node_modules/electrobun/bin/resolve-hutch.cjs` after install. Record it; specs name the
-  pair ("Electrobun 2.0.5 / Hutch 0.28.2").
+  pair ("Electrobun 2.0.8 / Hutch 0.31.0").
 - **Packaged Bun**: `build.bun.version` in `apps/desktop/electrobun.config.ts` stays equal to the root
   `packageManager` Bun, and `buildConfig.test.ts` asserts that. A framework bump never moves it. If the
   new Electrobun's default Bun differs from the pin, say so in the PR: Electrobun's own suite ran on its
@@ -27,7 +27,10 @@ Covers the `electrobun` npm bootstrap and the Hutch toolchain and SDK it pairs w
 ## Scope
 
 - Changelogs and source: <https://github.com/blackboardsh/electrobun> and
-  <https://github.com/blackboardsh/hutch>, every release in the range. Gates about native behavior
+  <https://github.com/blackboardsh/hutch>, every release in the range. GitHub release notes are only
+  compare links; the written changelog is `docs/src/content/docs/electrobun/guides/changelog/v2-0-N.mdx`
+  in the Electrobun repo, and Hutch has no GitHub releases, only tags. Hutch tags are annotated: permalink
+  the peeled commit (`git rev-parse 'vX.Y.Z^{commit}'`), or the link is a 404. Gates about native behavior
   need the source at the release tag (Electrobun `package/src/core/*.zig`, Hutch `src/electrobun.zig`),
   so link it as a permalink at the tag's commit. The `librarian` skill helps here.
 - **Platforms.** The release's `electrobun-artifacts.json` must publish a core for every shipped
@@ -57,8 +60,19 @@ Covers the `electrobun` npm bootstrap and the Hutch toolchain and SDK it pairs w
   workaround, and run the desktop typecheck (`bun run --cwd apps/desktop typecheck`).
 - **Accepted gaps** (*Not temporary workarounds*): drop any gap the release closes; never remove a
   deliberate choice silently.
-- **`apps/desktop/SPEC.md` behavior notes** name versions ("Electrobun 2.0.5 shows the window…").
+- **`apps/desktop/SPEC.md` behavior notes** name versions ("Electrobun 2.0.8 shows the window…").
   Re-check each against the new release and relabel or correct it, as #894 did for 2.0.1 → 2.0.5.
+- **A gate about native events needs the signal, not only the policy.** WebKitGTK sends `window.open` to
+  its `create` signal and `_blank` links to `decide-policy`; 2.0.8 handled only the second, and a removal
+  based on the changelog line would have dropped every script-opened link on Linux. Trace each trigger the
+  workaround covers to the native callback that reports it, per renderer.
+- **The updater is upstream code the desktop mirrors.** Diff the statuses, messages and error delivery the
+  `updates` controller maps (`UpdateStatusType`, the reconciliation messages, whether a failed call rejects
+  or resolves) and the files a channel build emits; a new feed file changes the private pipeline's
+  contract in `.github/SPEC.md`.
+- **Synthetic probes do not reach native input.** A DOM `dblclick` or `click` dispatched from
+  `executeJavascript` cannot confirm behavior Electrobun implements on OS events. Say "source evidence"
+  and list the manual check instead of keeping or citing such a probe.
   Then `grep -rn "<old electrobun>\|<old hutch>" --include=*.md .` covers `architecture.md`,
   `.github/SPEC.md`, `apps/desktop/src/updates/SPEC.md` and the web notifications spec.
 

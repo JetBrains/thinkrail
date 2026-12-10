@@ -23,8 +23,7 @@ export function readNativeNotificationBridge(): NativeNotificationBridge | null 
 /**
  * The desktop channel: the native OS notification center via the Electrobun bridge. It uses the
  * `subtitle` (worktree) the web channel folds away, and the OS owns permission, so there is no browser
- * permission flow and no in-app preface. Electrobun click callbacks are not landed yet, so clicks are
- * ignored for now.
+ * permission flow and no in-app preface.
  */
 export function createDesktopNotificationChannel(
 	bridge: NativeNotificationBridge,
