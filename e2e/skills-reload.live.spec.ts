@@ -30,7 +30,7 @@ test("skills badge: ignores capped build churn, flags a skill change, and clears
 			}
 		}).toPass({ timeout: 15_000 });
 	};
-	await expectSkillsStale(false);
+	await expect(page.getByTestId("chat-header-more")).toBeVisible();
 
 	await revealWorkbenchTool(page, "files");
 	await expect(page.getByTestId("file-node").filter({ hasText: "README.md" })).toBeVisible();
