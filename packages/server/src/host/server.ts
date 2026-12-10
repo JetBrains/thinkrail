@@ -246,6 +246,12 @@ import {
 } from "./productAnalytics";
 import { projectToolsHost } from "./projectTools";
 import {
+	allowedHostsFromEnv,
+	createRequestGuard,
+	refusalResponse,
+	throttledRefusalWarning,
+} from "./requestGuard";
+import {
 	heaviestReplayMethod,
 	type ReplayLoad,
 	RequestAbandonedError,
@@ -470,11 +476,22 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		);
 	};
 
+	const guardRequest = createRequestGuard({ bindHost: host, allowedHosts: allowedHostsFromEnv() });
+	const warnRefusal = throttledRefusalWarning((message, error) => log.warn(message, error));
+
 	const server = Bun.serve<SocketData, never>({
 		port,
 		hostname: host,
 		async fetch(req, srv) {
 			const url = new URL(req.url);
+			const refusal = guardRequest(
+				req.headers,
+				url.pathname === "/ws" || url.pathname === SPEECH_SOCKET_ROUTE,
+			);
+			if (refusal) {
+				warnRefusal(refusal.code);
+				return refusalResponse(refusal);
+			}
 			if (url.pathname === "/ws") {
 				const clientKey = url.searchParams.get("client") ?? `anon-${randomUUID()}`;
 				const protocolVersion = clientProtocolVersion(url.searchParams.get("protocol"));
