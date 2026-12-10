@@ -191,8 +191,8 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
 - **Configurable transcript measure** — the host-synchronized `chatLineWidth` (40–240, default 80)
   is an approximate CSS `ch` text measure because chat retains its proportional reading font. `ChatView`,
   the store-aware integration boundary, applies it to one centered outer column shared by every transcript
-  row, the stream indicator, and sticky activity breadcrumbs; ordinary row gutters sit outside the measure,
-  and user bubbles retain their 85% maximum inside it. Composer/header/queue/history chrome remains
+  row and sticky activity breadcrumbs; ordinary row gutters sit outside the measure,
+  and user bubbles retain their 85% maximum inside it. Composer/header/history chrome remains
   pane-width. With `chatLineWidthBounded` (default `true`), the column is capped by the mounted chat pane;
   without it, the column keeps its configured measure and the transcript viewport scrolls horizontally from
   its left edge — but the right-aligned **user side** is additionally clamped to the pane width (a
@@ -768,20 +768,18 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   states it already computes, publishes `dockedToolCallId` in `InteractionStatesContext`, and **portals** the
   call's renderer (`placement: "dock"`, keyed by call, inside its own providers and `ResourceScopeProvider`)
   into an always-present, empty-when-idle `chat-dock` slot that `ChatView` places between the transcript
-  region and the widgets / QueueStrip / Resources strip / composer. Outside the transcript region the Resources
+  region and the widgets / notices / composer. Outside the transcript region the Resources
   inspector (`absolute inset-0` over that region) cannot cover it; inside `ChatView`'s size container its
   `max-h` is the *Question panel height* setting in `cqh` (`--question-panel-height`, set beside
   `--chat-transcript-width`), and as a shrinkable `min-h-0` item it lets the transcript shrink to nothing at
   100%. The transcript's scroller ResizeObserver keeps the latest edge pinned while following and the
-  reading position while detached, so opening, collapsing and closing the dock need no scroll code. It
-  also reports the docked call's id to `ChatView`, which folds the Resources dock meanwhile (Chat
-  Resources, below).
+  reading position while detached, so opening, collapsing and closing the dock need no scroll code.
   *Rejected:* a self-subscribing dock component in `ChatView` sharing the plan page's
   `PlanInteractionCard` — a second runtime subscription, a second provider stack and a second focus scope
   to reconcile with the transcript's. An unanchored extension prompt keeps its own dock inside the
   transcript region, above this one.
 - **Composer suggestions** — a row of one-click next messages directly above the composer (below the
-  dock, QueueStrip, Resources strip and notices), rendered by `ChatView` for top-level chats only.
+  dock and notices), rendered by `ChatView` for top-level chats only.
   Subagent transcripts never mount `ChatView`. `deriveComposerSuggestions` (`composerSuggestions.ts`)
   reads them from the transcript alone, so nothing new is stored. Chips show only when all of these hold:
   - the session is idle with nothing queued;
@@ -1236,13 +1234,10 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   virtual measurements retarget that same bounded return rather than creating a hard-pin loop. If reader input
   intersects settlement, either idle reattach path carries the partial room-to-zero leg forward instead of
   leaking hidden runway. A rejected immediate prompt likewise cancels its locally armed turn state.
-- **Stable work-status geometry** — one fixed-size slot always occupies the logical latest transcript edge:
-  after rows in oldest-first and before rows in newest-first. While work is active it always contains one
-  polite live phase — **Working…**, **Thinking…**, **Running `<tool>`…**, **Writing…**, or
-  **Compacting context…**; retry/provider gaps fall back to Working rather than unmounting it. Idle keeps an
-  inaccessible, visually empty slot with identical geometry. The visible phase is single-line and clipped
-  within the slot on narrow panes while its complete live-region text remains accessible. Starting, changing,
-  or ending a phase therefore moves neither transcript alignment nor composer.
+- **Stable work-status geometry** — the transcript carries no work-status row: the live phase lives on the
+  composer (*Idle island*), whose island keeps one height idle and working. Starting, changing, or ending
+  a phase therefore moves neither transcript alignment nor composer. *Superseded (2026-12):* a fixed 40px
+  slot at the logical latest edge, empty while idle, cost that room permanently and duplicated the island.
 - **Tool attention preserves alignment provenance** — an automatic attention reveal (an anchored extension
   prompt on arrival) leaves following or detached exactly as it found it and cannot expose the button. A
   reader who was already detached keeps the affordance because of that prior action. A docked interactive
@@ -1254,7 +1249,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   tall target's useful leading edge visible.
 - **One cancellable, retargetable motion owner** — renderers and projections never scroll themselves.
   New-turn placement, contextual-button returns, settlement, and explicit reveals share one
-  non-overlapping channel whose destination can retarget as Virtuoso measurements, status geometry, or
+  non-overlapping channel whose destination can retarget as Virtuoso measurements or
   runway changes land; the streaming pin writes only while that channel is idle. Corrections continue the
   current motion instead of launching overlapping eases or alternating hard writes. The first real reader
   movement cancels it synchronously and native physics win.
@@ -1577,9 +1572,57 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   send options join the footer. `ChatView` passes the server-synced
   `ComposerGrowthLimit` prop: `compact` caps at 6 visual lines, `roomy` at 10, and the default `half-chat`
   caps the **editor shell** (textarea + footer) at 50% of the mounted chat panel, never the browser viewport;
-  overflow then scrolls inside the textarea. Attachment chips, completion menus, slot hints, and QueueStrip
-  keep their existing separate chrome. The slot-highlight backdrop must follow every dynamic textarea box
+  overflow then scrolls inside the textarea. Attachment chips, completion menus and slot hints keep their
+  separate chrome. The slot-highlight backdrop must follow every dynamic textarea box
   change with the exact box-model and scroll-sync invariants under Template slots below.
+- **Idle island** (`Composer` + `LiveActivity` + `IslandBubbles`, user-settled 2026-12 from browser mockups
+  of four variants) — an idle message box shrinks to a centered pill so the transcript keeps the room.
+  - **Rule** (`isComposerCollapsed`, pure): collapsed = the client-local `composerCollapse` setting is on,
+    no outside surface holds it open (`holdOpen`: the history overlay), and the field is **unfocused —
+    even with a draft — or focused but empty**. *Empty* means no text, attachments, pending decodes,
+    errors, slot session, upload or dictation. The focused-empty case exists because a send (a clicked Send returns
+    focus to the field before the disabled button could drop it) and chat landing both leave focus in the field: a focus-only rule kept the full box exactly while the user
+    watched the agent work. Within it, a pointer press on the island or Tab (that key only expands;
+    Shift+Tab still leaves backward) sets `opened`, which a blur or an accepted send clears; typing the first character expands
+    by the rule itself.
+  - **One textarea.** The island restyles the same shell and keeps the textarea rendered as its one-line
+    field — visible, focusable, fillable — so region landing, focus recovery (`canFocus` needs a box),
+    `data-focus-default`, the dictation fallback, `applyEdit` and every e2e `fill()` keep working; model
+    picker, Attach, History and menus are hidden, not unmounted. Attachment and error chips stay above
+    the island, so a refused file or a pending image is never hidden. The hidden sizer goes single-line
+    (`nowrap`) with the island's padding so it never overflows the pill. *Rejected:* a separate pill
+    component or a hidden textarea (conditional twins; breaks `canFocus`). Focus is tracked on the
+    fieldset through React focus events; the blur is deferred one task so focus moving into the
+    composer's own portaled popovers (model picker, send menu — React bubbles their focus) keeps it full,
+    and a window blur never collapses it. Island buttons `preventDefault` on mousedown so a click never
+    expands the box under the pointer; collapsing resets the field's scroll so a draft previews its start.
+  - **Content**: provider glyph · field (placeholder or the draft's first line) ·
+    the `focus.composer` keycaps while unfocused · Stop while streaming · round Send. *Rejected:* hiding
+    the inert Send while working — a clicked Send vanished under focus, focus recovery parked it in the
+    field and handed it back to Send when the turn ended. Width animates (`motion-safe:transition-[max-width]`); animating
+    the pill radius looked broken.
+  - **Live activity** replaces the transcript's old status row (user-settled 2026-12): while working the
+    island shows `LiveActivity` — the `RunningIcon` brand mark, phase label, `(elapsed)` — in place of
+    the placeholder, and the field shrinks to a caret slot; with an unfocused draft it shrinks to icon +
+    time. Expanded, the same status sits in the footer's middle column and the model pill truncates.
+    `useLiveActivity` reads it from the store as a flat `useShallow` snapshot, so `ChatView` re-renders on
+    phase/tool/start/step changes, never per delta. A pass-through hover tooltip (`ActivityPreview`) adds
+    model · effort, the live round's tool calls and context %.
+  - **Outcome flash**: on a new `settlementTick` the idle island shows the round's `turnDivider` outcome
+    (*Done in 6s · 1 file changed*, Stopped, Error) for 3 s (`useRoundOutcome`), reusing `roundStatus`.
+  - **Bubbles** replace the Resources dock and the queue strip in both modes: subagents · commands ·
+    queue, each only while it has something, plus a grey ✓N for resources whose host `finishedAt` is
+    under 10 s old (a self-expiring timer; the shared 30 s clock is too coarse). Each opens a card above
+    it — [[submodule-web-chat-resources]]'s `ResourcesCard` or `QueueCard` (per-row edit/remove) — and ✓N
+    opens Resources at the newest finish. Below the `@md` chat width, several kinds merge into one
+    "stack N" bubble whose card lists every group. `Composer` renders `background(placement)` beside the
+    island (`island`) or in the footer (`footer`); in the island placement the bubbles' fieldset stops
+    focus propagation, so a card never counts as using the field. Resource bubbles hide while the
+    inspector is open, as the dock did. An open queue card holds its last non-empty queue for 500 ms:
+    the host removes a queued message by draining and re-queueing the lane, and the transient empty
+    `queue_update` would otherwise unmount the bubble under the card. Deferred: a persistent red bubble for failures and a log tail
+    in the command card.
+  - **Setting off** only disables collapsing: status and bubbles stay in the full box's footer.
 - **Composer voice input** (`Composer`) has no mic of its own: [[submodule-web-speech]]'s page-level layer
   serves it like any field. The composer adds two things.
   - Its textarea carries `data-dictation-fallback`, so ⌘⇧Space reaches it when nothing else owns the
@@ -1613,11 +1656,11 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   `silenceNotice`, toast on failure) turns off pi's own setting. The `signIn` variant is
   informational, for the Connect dialog ([[submodule-web-panels]]). When the host warns, and how often,
   is [[submodule-server-agent]]'s Billing warnings.
-- **Queued messages: the pending strip** (`QueueStrip.tsx`, props-driven: `queue` + `onEdit`/`onRemove`)
+- **Queued messages: the queue card** (`QueueCard.tsx`, props-driven: `queue` + `onEdit`/`onRemove`)
   — the web mirror of pi's interactive-mode pending-messages area. A **streaming send never renders an
   optimistic transcript bubble** (see the store SPEC's echo contract): `ChatView.onSubmit` skips
-  `appendUserMessage` for `steer`/`followUp`, and the queued texts render between transcript and
-  composer as dim rows — one truncated `Steering:`/`Follow-up:` line per message (`queue-strip` /
+  `appendUserMessage` for `steer`/`followUp`, and the queued texts surface as the composer's queue
+  bubble, whose card lists one truncated `Steering:`/`Follow-up:` line per message (`queue-card` /
   `queue-item` testids, `data-kind` + `data-index`; full text + delivery meaning in the row `title`),
   sourced from the runtime's `queue`. **Each row carries its own edit and remove actions**
   (`queue-item-edit` / `queue-item-remove`) — both call `session.removeQueued { kind, index }` (rows
@@ -1630,7 +1673,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   reattaches every image. Stop therefore cannot let a queued continuation run or silently discard an
   attachment. A **rejected** streaming send likewise restores its text to the draft alongside the
   `appendErrorTurn`. The ordinary `queue_update` projection still carries only displayable text plus a
-  conservative `hasImages` aggregate — no image bytes — so a queued image shows no chip in the strip; the
+  conservative `hasImages` aggregate — no image bytes — so a queued image shows no chip in the card; the
   canonical transcript turn later renders its image blocks with hydrated fallback labels. E2e:
   `queue.live.spec.ts` (@agent).
 - **Streaming send modes: split send + interrupt** (`Composer`) — steer/queue semantics are pi's loop
@@ -2257,15 +2300,6 @@ argument, and a listing across every server belongs to none. It is the chat's ow
 records) and putting the status line on `McpServerResourceSummary` (the store already holds it while
 the detail can show). pi's `mcp.log` and a state-change timeline are deferred.
 
-**Dock fold.** `ChatView` owns the dock's fold (`dockFold.ts`, keyed by workspace + chat like the
-inspector state), so the choice survives the dock unmounting while the inspector is open. While the
-interaction dock holds a call, the Resources dock is folded (user-settled, 2026-11): `ChatTranscript`
-reports the docked call's id (`onDockedInteractionChange`, a layout effect so the dock never paints
-unfolded first), a toggle made during that question applies to that call only, and when it leaves the
-dock the previous choice — or the count default — returns; the next question folds it again. Deriving
-the docked call in `ChatView` instead was rejected: it would re-render the whole view on every streamed
-delta.
-
 The dependency edges are `ChatView`/`useChatResources` → `resources`, `store`, `transport`,
 `BackgroundResult` → `resources` (`ResultRow`, the run label as its `metaLead`), `tools/subagent`
 (`runDetails` helpers) and `ModelEffortLabel`, `McpServerDetail`/`mcpServerCalls` → `tools/mcp`
@@ -2340,7 +2374,8 @@ Unknown custom messages retain their existing behavior.
   its `requestContinuation`), plus the hooks and dialogs
   it composes: `useChatTodos.ts`, `useHistorySearch.ts`,
   `useModelCatalog.ts`, **`useChatResources.ts`** (the Resources hydration/control/log-read seam),
-  **`dockFold.ts`** (the Resources dock's fold state), **`McpServerDetail.tsx`** /
+  **`IslandBubbles.tsx`** (the message box's background-work bubbles), **`useLiveActivity.ts`** (the
+  island's live status and outcome flash), **`McpServerDetail.tsx`** /
   **`mcpServerCalls.ts`** (an MCP server's detail body and the chat's calls to it),
   **`useSessionStats.ts`** (generation/revision-fenced authoritative telemetry reads),
   **`compaction.ts`** (`compactChat`: the manual-compaction request and failure path `/compact` shares with
@@ -2422,9 +2457,11 @@ kept in state) — stable row/step ids keep fold state across snapshots.
 **One live indicator, always.** pi splits a run into several assistant messages, so the reducer sweeps
 the per-message `streaming` flag on new-message start and the final `agent_settled` (at most one turn is
 ever flagged). The session remains live across attempt-level `agent_end` events. The loader
-is a **single footer** (`StreamIndicator`: the shared `RunningIcon` brand badge, decorative here, + a phase
+is **one status on the composer** (`LiveActivity`, *Idle island*: the shared `RunningIcon` brand badge, decorative here, + a phase
 label from the pure `streamStatus` deriver — `working` → `thinking` → `running-tool` → `writing`, plus `compacting` while the transcript's
-trailing turn is a running compaction) — not a per-turn cursor — so it can't
+trailing turn is a running compaction, `retrying` while a retry turn trails (the retry row's own
+`chat.retry.*` words), `waiting-subagents` while the running tool is `Agent`, and `awaiting` while a
+question waits for the user) — not a per-turn cursor — so it can't
 duplicate and it fills the post-send gap. After the label, CLI-style brackets carry the live run's time —
 `Running bash… (1m 25s)` — `text-subtle`, `tabular-nums`, `aria-hidden` so the ticking never
 re-announces the live region. Token counts stay out of it: usage is what the host reports from pi,
@@ -2448,9 +2485,9 @@ round's prompt until turn timing moves to host-recorded data.
 Thinking, streaming, tool calls and retries all count, and only a new opener (a steer or the next
 queued prompt) restarts it, as it starts a new divider round. The time shows from the first rounded
 second and ticks exactly when that second changes (not on a free-running interval, which skips or
-repeats a second). The counter is per chat because each transcript derives its own run, and it
-vanishes with the footer when the run settles, is cancelled or fails. Outside the streaming window (a manual compact, or the
-pre-prompt compaction pi runs inside `prompt()` before `agent_start`) the footer is absent by design —
+repeats a second). The counter is per chat because each chat derives its own run, and it
+vanishes with the status when the run settles, is cancelled or fails. Outside the streaming window (a manual compact, or the
+pre-prompt compaction pi runs inside `prompt()` before `agent_start`) the status is absent by design —
 the running `CompactionNotice` row itself carries the spinner, so the beat is never dead air. The trailing Activity fold's live ticker is a *status* line (spinner,
 like a running card header), not a second loader. `data-testid="stream-indicator"` + `data-phase` make
 the lifecycle assertable.

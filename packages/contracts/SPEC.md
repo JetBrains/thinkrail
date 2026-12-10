@@ -388,7 +388,7 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
     means this host process has not observed a settlement and the persisted transcript is authoritative.
     The optional **`queue`** (**`SessionQueueState`**: pi's pending `steering`/`followUp` texts plus
     `hasImages?: true`, the host's conservative aggregate over queued browser sends) rides a live summary
-    only when non-empty — the hydration seed for the client's pending strip, since `queue_update` fires only
+    only when non-empty — the hydration seed for the client's queue bubble, since `queue_update` fires only
     on changes and a client attaching mid-run would otherwise never learn of messages queued before it
     connected. The same aggregate enriches projected `queue_update` events; image bytes never ride this
     read-side queue state. At the normalized-state protocol, optional **`state`** carries the same exact

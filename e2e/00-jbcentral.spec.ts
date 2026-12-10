@@ -5,6 +5,7 @@ import {
 	closeSettings,
 	createWorkspaceViaDialog,
 	expandModelGroup,
+	keepComposerFull,
 	modelGroupToggle,
 	openAppFresh,
 	openFixtureProject,
@@ -242,6 +243,7 @@ test("a failed Update leaves the outdated guidance in place instead of a false r
 test("disconnect removes Central from new chats while an existing live chat keeps its model", async ({
 	page,
 }) => {
+	await keepComposerFull(page);
 	await openFixtureProject(page);
 	await openProviders(page);
 	await waitForCentralState(page, "supported");

@@ -3,6 +3,7 @@ import type { AppConfig, ThinkingLevel } from "@thinkrail/contracts";
 import {
 	closeSettings,
 	expandModelGroup,
+	keepComposerFull,
 	openWorkspaceChat,
 	revealModelGroups,
 } from "./fixtures/app";
@@ -58,6 +59,7 @@ async function disconnectFixtureProvider(page: Page): Promise<void> {
 test("the composer pill stars a favorite, records it as recent, and saves the pair as default", async ({
 	page,
 }) => {
+	await keepComposerFull(page);
 	const workspace = await openWorkspaceChat(page);
 	const before = await readConfig(page);
 
