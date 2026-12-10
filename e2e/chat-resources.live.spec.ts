@@ -65,9 +65,9 @@ test("command logs and Stop stay scoped through parent Stop, view closure, reloa
 		page.locator('[data-testid="stream-indicator"][data-phase="running-tool"]'),
 	).toContainText("Running bash…", { timeout: 120_000 });
 	const parentId = await currentParentId(page);
-	await expect(page.getByTestId("resources-dock")).toBeVisible();
+	await expect(page.getByTestId("island-bubble-commands")).toBeVisible();
 	const inspector = await openResources(page);
-	await expect(page.getByTestId("resources-dock")).toHaveCount(0);
+	await expect(page.getByTestId("island-bubble-commands")).toHaveCount(0);
 	const row = inspector.locator(commandRows).filter({ hasText: "resource-watch" });
 	await expect(row).toHaveAttribute("data-status", "running");
 	const commandId = await row.getAttribute("data-resource-id");
@@ -83,7 +83,7 @@ test("command logs and Stop stay scoped through parent Stop, view closure, reloa
 	await shot(inspector, "chat-resources", "running-command-logs");
 	await page.keyboard.press("Escape");
 	await expect(trigger).toBeFocused();
-	await expect(page.getByTestId("resources-dock")).toBeVisible();
+	await expect(page.getByTestId("island-bubble-commands")).toBeVisible();
 
 	await page.getByTestId("chat-abort").click();
 	await expect(page.getByTestId("chat-scroll")).toHaveAttribute("data-streaming", "false", {
@@ -139,21 +139,17 @@ test("natural command completion refreshes the closed inspector and survives tra
 	);
 	const trigger = page.getByTestId("resources-trigger");
 	await expect(trigger).toHaveAttribute("data-active-count", "1", { timeout: 180_000 });
-	const dock = page.getByTestId("resources-dock");
-	const fold = dock.getByTestId("resources-dock-toggle");
-	await expect(fold).toHaveAttribute("aria-expanded", "true");
-	await fold.click();
-	await expect(dock).toHaveAttribute("data-collapsed", "true");
-	await expect(dock.locator(commandRows)).toHaveCount(0);
+	const bubble = page.getByTestId("island-bubble-commands");
+	await expect(bubble).toHaveAccessibleName("1 command running");
 	const inspector = await openResources(page);
 	await expect(inspector.locator(commandRows)).toHaveAttribute("data-status", "running");
 	await page.keyboard.press("Escape");
-	await expect(dock).toHaveAttribute("data-collapsed", "true");
-	await fold.click();
-	await expect(dock.locator(commandRows)).toHaveAttribute("data-status", "running");
+	await bubble.click();
+	const card = page.getByTestId("resources-card");
+	await expect(card.locator(commandRows)).toHaveAttribute("data-status", "running");
+	await page.keyboard.press("Escape");
 	await expect(trigger).toHaveAttribute("data-active-count", "0", { timeout: 60_000 });
-	await expect(dock.locator(commandRows)).toHaveCount(0);
-	await expect(dock.getByTestId("resources-dock-finished")).toContainText("1 finished");
+	await expect(bubble).toHaveCount(0);
 	const result = page.getByTestId("background-command-completion");
 	await expect(result).toHaveAttribute("data-status", "completed", { timeout: 60_000 });
 	await expect(result).toHaveAttribute("data-expanded", "false");
@@ -162,7 +158,6 @@ test("natural command completion refreshes the closed inspector and survives tra
 	await expect(page.getByTestId("turn-divider")).toHaveCount(2);
 	await result.getByTestId("background-result-toggle").click();
 	await expect(result.getByTestId("background-result-body")).toContainText("RESOURCE_DONE");
-	await expect(dock.getByTestId("resources-dock-finished")).toContainText("1 finished");
 	await result.getByTestId("background-result-open").click();
 	await expect(inspector).toBeVisible();
 	const row = inspector.locator(commandRows).filter({ hasText: "resource-finish" });

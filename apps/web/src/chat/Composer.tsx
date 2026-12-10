@@ -23,6 +23,7 @@ import {
 	forwardRef,
 	type KeyboardEvent,
 	type MouseEvent,
+	type ReactNode,
 	useCallback,
 	useEffect,
 	useImperativeHandle,
@@ -58,6 +59,13 @@ import { DICTATION_EVENT } from "@/speech";
 import type { PromptFile } from "@/store";
 import { withoutSentDraft, withRestoredDraft } from "./attachments";
 import { FileChip } from "./FileChip";
+import type { BubblePlacement } from "./IslandBubbles";
+import {
+	LiveActivity,
+	type RoundOutcome,
+	RoundOutcomeFlash,
+	type StreamStatus,
+} from "./LiveActivity";
 import {
 	ModelEffortPicker,
 	type ModelEffortPickerHandle,
@@ -257,6 +265,10 @@ interface ComposerProps {
 	collapsible?: boolean;
 	holdOpen?: boolean;
 	focusKeys?: readonly string[];
+	activity?: StreamStatus | null;
+	activityPreview?: ReactNode;
+	outcome?: RoundOutcome | null;
+	background?: (placement: BubblePlacement) => ReactNode;
 }
 
 export interface ComposerHandle {
@@ -310,6 +322,10 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		collapsible = false,
 		holdOpen = false,
 		focusKeys = [],
+		activity = null,
+		activityPreview,
+		outcome = null,
+		background,
 	},
 	handleRef,
 ) {
@@ -766,6 +782,23 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		}
 	};
 
+	const islandStatus =
+		collapsed && value === ""
+			? activity
+				? { kind: "live" as const, node: <LiveActivity status={activity} /> }
+				: outcome && !isStreaming
+					? { kind: "outcome" as const, node: <RoundOutcomeFlash {...outcome} /> }
+					: null
+			: null;
+	const withPreview = (node: ReactNode) =>
+		activityPreview ? (
+			<IconTooltip label={activityPreview} side="top" passThrough>
+				<span className="flex min-w-0">{node}</span>
+			</IconTooltip>
+		) : (
+			node
+		);
+
 	const { onPaste, onDragOver, onDrop } = attachmentPasteDropHandlers(
 		attachedImages,
 		onAttachmentNotice,
@@ -900,7 +933,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 				}
 			/>
 
-			<div className={cn("p-chat-gutter", collapsed && "flex justify-center")}>
+			<div className={cn("p-chat-gutter", collapsed && "flex items-center justify-center gap-4")}>
 				<div
 					ref={shellRef}
 					data-testid="chat-composer-shell"
@@ -912,7 +945,17 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 						!collapsed && expanded && growthLimit === "half-chat" && "max-h-[50cqh]",
 					)}
 				>
-					{collapsed && currentModel ? (
+					{islandStatus ? (
+						<span
+							data-testid="composer-island-status"
+							data-kind={islandStatus.kind}
+							className="flex min-w-0 flex-1"
+						>
+							{islandStatus.kind === "live" ? withPreview(islandStatus.node) : islandStatus.node}
+						</span>
+					) : collapsed && activity ? (
+						<LiveActivity status={activity} labelled={false} className="shrink-0" />
+					) : collapsed && currentModel ? (
 						<ProviderGlyph provider={currentModel.provider} className="text-text-muted" />
 					) : null}
 					<div
@@ -936,14 +979,24 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 							onSelect={onSelectModel}
 							onSelectLevel={onSelectThinking}
 							preferences={modelPreferences}
-							className="max-w-[60vw] px-4 sm:max-w-[320px]"
+							className={cn(
+								"max-w-[60vw] px-4 sm:max-w-[320px]",
+								activity && "max-w-[40%] sm:max-w-[160px]",
+							)}
 						/>
 					</div>
+					{activity && !collapsed ? (
+						<div className="col-start-2 row-start-2 flex min-w-0 items-center self-center overflow-hidden px-4">
+							{withPreview(<LiveActivity status={activity} />)}
+						</div>
+					) : null}
 					<div
 						className={cn(
 							"relative overflow-hidden rounded-sm tr-text-ui",
 							collapsed
-								? "h-28 min-w-0 flex-1"
+								? islandStatus
+									? "h-28 w-24 flex-none"
+									: "h-28 min-w-0 flex-1"
 								: cn(
 										"col-span-3 col-start-1 row-start-1 min-h-0",
 										COMPOSER_EDITOR_LIMIT_CLASS[growthLimit],
@@ -1027,13 +1080,15 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 							readOnly={uploading}
 							rows={1}
 							placeholder={
-								awaitingResponse
-									? t("chat.composer.placeholderQuestion")
-									: isStreaming
-										? t("chat.composer.placeholderStreaming")
-										: expanded && !collapsed
-											? t("chat.composer.placeholderExpanded")
-											: t("chat.composer.placeholder")
+								islandStatus
+									? ""
+									: awaitingResponse
+										? t("chat.composer.placeholderQuestion")
+										: isStreaming
+											? t("chat.composer.placeholderStreaming")
+											: expanded && !collapsed
+												? t("chat.composer.placeholderExpanded")
+												: t("chat.composer.placeholder")
 							}
 							className={cn(
 								"absolute inset-0 size-full resize-none overflow-x-hidden rounded-sm bg-transparent tr-text-ui text-text-default outline-none placeholder:text-text-muted",
@@ -1064,6 +1119,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 							!collapsed && "col-start-3 row-start-2 self-end",
 						)}
 					>
+						{collapsed ? null : background?.("footer")}
 						<span className={cn("contents", collapsed && "hidden")}>
 							<AttachFilesButton
 								testId="composer-attach"
@@ -1101,7 +1157,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 						<div
 							data-testid="chat-send-pill"
 							data-armed={canSend}
-							className={cn(SEND_PILL, canSend ? SEND_PILL_ARMED : SEND_PILL_INERT)}
+							className={cn(
+								SEND_PILL,
+								canSend ? SEND_PILL_ARMED : SEND_PILL_INERT,
+								collapsed && isStreaming && !canSend && "hidden",
+							)}
 						>
 							<button
 								type="button"
@@ -1180,6 +1240,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 						</div>
 					</div>
 				</div>
+				{collapsed ? background?.("island") : null}
 			</div>
 		</fieldset>
 	);
