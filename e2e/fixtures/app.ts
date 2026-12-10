@@ -363,6 +363,12 @@ export async function goProjectHome(page: Page): Promise<void> {
 	await expect(page.getByTestId("welcome")).toBeVisible();
 }
 
+export async function keepComposerFull(page: Page): Promise<void> {
+	await page.addInitScript(() => {
+		localStorage.setItem(`thinkrail-composer-collapse:${location.origin}`, "false");
+	});
+}
+
 export async function openWorkspaceChat(page: Page): Promise<Workspace> {
 	await openFixtureProject(page);
 	let workspace: Workspace | undefined;

@@ -92,3 +92,17 @@ test("the repeat-hint switch is offered only to a host at the repeat-hint protoc
 	);
 	expect(current).toContain("Suggest saving repeated prompts");
 });
+
+test("the island switch sits after message order and resets on its own", () => {
+	const markup = page({
+		collapse: { enabled: false, onChange: () => {}, reset: { changed: true, onReset: () => {} } },
+	});
+	expect(rowIds(markup)).toEqual([
+		"message-order",
+		"composer-collapse",
+		"composer-size",
+		"question-panel-height",
+	]);
+	expect(markup).toContain("Collapse message box when idle");
+	expect(markup).toContain('data-testid="settings-reset-composer-collapse"');
+});
