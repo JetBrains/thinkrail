@@ -257,7 +257,7 @@ export interface InstallPackageBodyProps {
 	workspaceId: string | null;
 	/** The active workspace's project, named in the scope choice and the result. */
 	projectName: string | undefined;
-	/** Links the ThinkRail extensions website too: only where the page has no Discover tab. */
+	/** Links the ThinkRail extensions website too: only where the page has no Discover footer. */
 	showcaseLink: boolean;
 	onSourceChange: (source: string) => void;
 	onScopeChange: (scope: PiPackageScope) => void;
