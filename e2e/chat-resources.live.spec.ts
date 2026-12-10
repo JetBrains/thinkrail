@@ -161,12 +161,12 @@ test("natural command completion refreshes the closed inspector and survives tra
 	await result.getByTestId("background-result-toggle").click();
 	await expect(result.getByTestId("background-result-body")).toContainText("RESOURCE_DONE");
 	await result.getByTestId("background-result-open").click();
-	await expect(inspector).toBeVisible();
-	const row = inspector.locator(commandRows).filter({ hasText: "resource-finish" });
-	await expect(row).toHaveAttribute("data-status", "completed");
-	await expect(row).toHaveAttribute("data-selected", "true");
-	await expect(inspector.getByTestId("command-log-output")).toContainText("RESOURCE_DONE");
+	const resourceTab = page.getByTestId("resource-tab");
+	await expect(resourceTab).toHaveAttribute("data-resource", "command");
+	await expect(resourceTab).toContainText("resource-finish");
+	await expect(resourceTab.getByTestId("command-log-output")).toContainText("RESOURCE_DONE");
 	await page.keyboard.press("Escape");
+	await expect(resourceTab).toHaveCount(0);
 	await page.reload();
 	await expect(page.getByTestId("background-command-completion")).toHaveAttribute(
 		"data-status",

@@ -484,8 +484,6 @@
 	"chat.stream.runningTool": "Запуск {{tool}}…",
 	"chat.stream.writing": "Запись…",
 	"chat.subagentTranscript.empty": "В транскрипте пока ничего нет.",
-	"chat.subagentTranscript.stale": "устарело",
-	"chat.subagentTranscript.title": "Транскрипт субагента",
 	"chat.suggestions.label": "Предлагаемые следующие сообщения",
 	"chat.suggestions.send": "Отправить сейчас · Shift+щелчок — сначала изменить",
 	"chat.templateEditor.argumentHint": "Подсказка аргумента",

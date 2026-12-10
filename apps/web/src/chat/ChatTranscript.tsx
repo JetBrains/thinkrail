@@ -215,7 +215,7 @@ const ChatTranscript = forwardRef<
 		waitingQuestion: () => HTMLElement | null;
 		mayClaimFocus: ChatActions["mayClaimFocus"];
 		landingChord: string;
-		openSubagentTranscript: (childSessionId: string | null) => void;
+		openSubagentTranscript: ChatActions["openSubagentTranscript"];
 		resultOpener: ChatActions["resultOpener"];
 		onTryAgain: () => void;
 		historyOpen: boolean;

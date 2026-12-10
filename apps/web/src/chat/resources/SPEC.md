@@ -17,8 +17,10 @@ agent-created work — background commands and subagents — glanceable while yo
 scrolling to old tool calls, and stoppable, without confusing it with user-owned workspace terminals; and
 they show the chat's MCP servers, each inspectable for its state and per-chat actions.
 
-All three render one host-reported snapshot through one row grammar; none is a permanent pane or a
-workbench tab. The inspector lives inside the chat column and leaves the composer usable. The same
+All three render one host-reported snapshot through one row grammar. The inspector lives inside the
+chat column and leaves the composer usable. A resource's detail also opens as a workbench tab, which the
+parent chat composes from this module's `ResourceDetailHeader` and its own bodies (*Resource tabs* in
+[[submodule-web-chat]]); this module places nothing in the workbench itself. The same
 grammar also owns the transcript's **result row** (below), so a finished command or background
 subagent reads the same in the chat as in Finished.
 
@@ -32,6 +34,7 @@ subagent reads the same in the chat as in Finished.
   (`IslandBubbles`, [[submodule-web-chat]]).
   `mcpResourceId` names an MCP server's selection id (`mcp:<name>`) so the parent can fill its detail slot.
 - **Public surface:** `ResourcesCard`, `ResourcesCardKind`, `ResourcesInspector`,
+  `ResourceDetailHeader`, `ResourceDetailSubject`,
   `CommandLogView`, `ResultRow`, `ResultReceipt`, `ResultSource`, `ResourceTarget`, `newestResourceId`,
   `mcpResourceId`.
 - **Allowed external deps:** contracts, React, Remix icons, shared UI primitives and theme utilities,
@@ -103,7 +106,8 @@ expanded tail ends with **Show 20 more · L left** while the host holds more tha
 state (`expanded` / `onExpandedChange`); a page load's pending and error state arrive as the
 `history:<kind>` action. Rows past the fold that are not shown are not options, so `↑`/`↓` walk only what is
 visible. The footer says where history lives: kept until the workspace is archived (`retained`) or, from
-an older host, only for this host session. The detail header repeats the row's name and state and offers
+an older host, only for this host session. The detail header — `ResourceDetailHeader`, exported so the parent's resource tab shows the same one —
+repeats the row's name and state and offers
 Stop for live rows, a reason line for an interrupted run, plus — for a subagent whose snapshot carries `model` — a **Model** item rendered by the
 parent's `renderSubagentModel(summary)` (nothing when the host sent no model). Roster and card rows
 deliberately omit the model: it would

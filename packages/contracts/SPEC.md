@@ -49,7 +49,7 @@ the palette ranks with — kept here so host-side search can rank with the same 
   to turn off and a plain retry is the answer; or pi did not apply the written override — e.g. it
   rejected `models.json` — so a retry would fail the same way), `RESOURCE_UNAVAILABLE`, and `SUBAGENT_TRANSCRIPT_NOT_FOUND` — the latter is
   `subagent.getTranscript`'s **permanent** miss, the
-  signal that stops the transcript dialog's polling. A known child whose first transcript file is not
+  signal that stops the transcript pane's polling. A known child whose first transcript file is not
   written yet instead returns empty messages with its current status, so a live run remains pollable;
   transport blips stay plain-`error` transients worth retrying — and the four `change.*` outcomes a
   reviewer's UI must distinguish:

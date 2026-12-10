@@ -372,8 +372,6 @@
 	"chat.stream.runningTool": "{{tool}} 실행 중…",
 	"chat.stream.writing": "작성 중…",
 	"chat.subagentTranscript.empty": "아직 대화 기록에 내용이 없습니다.",
-	"chat.subagentTranscript.stale": "오래됨",
-	"chat.subagentTranscript.title": "하위 에이전트 대화 기록",
 	"chat.suggestions.label": "추천 다음 메시지",
 	"chat.suggestions.send": "지금 보내기 · Shift+클릭하여 먼저 편집",
 	"chat.templateEditor.argumentHint": "인수 힌트",

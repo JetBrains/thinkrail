@@ -264,7 +264,7 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   - **`ChatImage` renders every chat image** (tool thumbnails, full screen, and the attachment dialog) and
     stays presentational. A small `ChatMediaContext` supplies `resolveUrl` (the transport's `hostUrl`) and a
     `retryEpoch`. `ChatView` provides it, and its epoch advances when that chat's reconnect transcript resync
-    lands. `SubagentTranscriptDialog` provides it too, and its epoch advances per poll.
+    lands. `SubagentTranscriptPane` provides it too, and its epoch advances per poll.
   - **The box is reserved.** The `<img>` carries the host-sniffed `width`/`height`. `ChatImage` owns its
     sizing through a `fit` (`thumbnail` caps at 240px, `screen` caps at 78vh). The height attribute stays
     definite while `w-auto` follows the aspect ratio, so the box exists before the bytes arrive and when
@@ -310,9 +310,9 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   the signal and the agent's reaction follows directly; the old always-open 240px log read as an
   unexplained box. Expanding shows the bounded excerpt (escaped plain text, wrapped, natural height, no
   inner scroll) or the report Markdown without pi-subagents' `Subagent "x" (id) status:` header. The open
-  action comes from `ChatActions.resultOpener`: `ChatView` opens the Resources inspector at that row while
-  the client holds it (the snapshot's window or a page loaded past it), a subagent it does not hold falls
-  back to the transcript dialog, and a command has no fallback (no action). A row whose
+  action comes from `ChatActions.resultOpener`: it opens that resource's **preview tab** (*Resource tabs*) —
+  a command only while the client holds it (the snapshot's window or a page loaded past it), a subagent
+  always (its transcript needs only ids); a command it does not hold has no action. A row whose
   details carry a `delivery` marker leads with whether the agent received it ("Agent received") or will
   react with the user's next message (`appended`). The rows never infer current resource authority.
   Never folded into activity groups.
@@ -876,14 +876,16 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   `provider/id` with the level word but no bars (there is no model scale to place it on); the raw
   reference is also its tooltip. The picker's `thinking-selector` test id stays its own. A run
   without `thinkingLevel` shows the model alone; one without `model`, nothing.
-- **Subagent transcript view** (`SubagentTranscriptDialog.tsx` — an integration file, like
-  `SkillsDialog`): `SubagentTranscriptPane` renders a hidden child's **read-only** transcript with the
+- **Subagent transcript view** (`SubagentTranscriptPane.tsx` — an integration file):
+  `SubagentTranscriptPane` renders a hidden child's **read-only** transcript with the
   same primitives (`messagesToRuntime` → `deriveRows` → `ChatTurnView`), fetched via
-  `subagent.getTranscript` keyed `(workspaceId, parentSessionId = this chat, childSessionId)`; the
-  dialog of the same file wraps the pane as an overlay for the subagent cards'
-  `ChatActions.openSubagentTranscript`, and the Resources inspector embeds the pane as its subagent
-  detail. Both render under a `null` `ChatActions` provider so nothing inside can talk back (and a
-  nested transcript link cannot exist). Liveness comes from the
+  `subagent.getTranscript` keyed `(workspaceId, parentSessionId = this chat, childSessionId)`. It is the
+  body of a subagent's resource tab (*Resource tabs*), which the subagent cards'
+  `ChatActions.openSubagentTranscript(childSessionId, roleName)` open as a preview, and of the Resources
+  inspector's subagent detail. It renders under a `null` `ChatActions` provider so nothing inside can
+  talk back (and a nested transcript link cannot exist). *Superseded (2026-12, user-settled):* the
+  `SubagentTranscriptDialog` modal over the whole workbench — one way to read a transcript, and a tab can
+  sit in a split beside the chat. Liveness comes from the
   **host** with each response: `subagent.getTranscript` carries the run's current registry `status`
   (absent once the host no longer knows the run — restart, dispose). The mounted pane keeps exactly one
   read in flight, scheduling the next ~2.5s poll only after a response while status is queued/running —
@@ -2327,8 +2329,25 @@ The dependency edges are `ChatView`/`useChatResources` → `resources`, `store`,
 child stays props-only and imports no sibling tool implementation; it receives the shared 30 s clock as a `now` prop. Command logs are fetched by the
 integration hook and passed into its read-only view; the module never loads xterm.
 
+**Resource tabs.** A resource's detail also opens as a center workbench tab of kind `resource`
+(`{ sessionId, resource: command | subagent | mcp, resourceId }`, [[submodule-web-shell-layout]]):
+`resourceTabs.ts` builds it (`resourceTab`, `openResourceTab(workspaceId, target, intent)` with content
+focus) and `ResourceTab.tsx`'s `ResourceTabBody` renders it — `resources`' `ResourceDetailHeader` over the
+same bodies the inspector's detail slot uses (`CommandLogView` + `useCommandLog`, `SubagentTranscriptPane`
+even for a child the snapshot no longer holds, `McpServerDetail` with `watchMcpWorkspace` while shown),
+or an honest unavailable state. One click opens a **preview** (VS Code semantics: one per group,
+replaced by the next, kept by a double-click); **Esc** inside a resource preview that nothing else
+handled closes it and selects its chat tab first (`closeResourcePreview`, found by layout identity),
+while a kept tab ignores Esc. The shell hydrates the tab's chat when it is not loaded, since the MCP call
+history reads its turns.
+
 The hook hydrates on mount/current welcome, subscribes to `session.resourcesChanged`, and coalesces
-invalidations behind one in-flight read. An invalidation during a read requires a fresh pass; a failed
+invalidations behind one in-flight read. Only the selected tab of a center group is mounted, so a
+resource tab or another view must not depend on `ChatView`: every `useChatResources` consumer of one
+scope shares **one** `startChatResourceSync` (`createChatResourceSyncs`, ref-counted, keyed by scope and
+connection/welcome generation and protocol), started by the first consumer and disposed with the last;
+control pending/error state stays per consumer. *Rejected:* a sync per consumer (double reads and
+subscriptions). An invalidation during a read requires a fresh pass; a failed
 read reschedules itself on the `detailPolling` transient backoff (capped, unbounded attempts) while the
 view stays mounted on the same connection, and any success, push, manual Retry or unmount resets it;
 without it one refused read (#974: a full replay namespace) left the last snapshot claiming "Working" until a
@@ -2408,7 +2427,7 @@ Unknown custom messages retain their existing behavior.
   `pullRequestArguments.ts`), `TemplateEditorDialog.tsx`, **`RepeatHintSlot.tsx`** + **`useRepeatHint.ts`** +
   **`SkillEditorDialog.tsx`** / **`RuleEditorDialog.tsx`** (the repeat hint and its saves — see *Repeat hint*;
   `ChatView` and `panels`' New Workspace prompt mount the slot),
-  `SubagentTranscriptDialog.tsx`, **`useModelPreferences.ts`** (pinned / recents / default pair:
+  `SubagentTranscriptPane.tsx`, **`ResourceTab.tsx`** + **`resourceTabs.ts`** (*Resource tabs*), **`useModelPreferences.ts`** (pinned / recents / default pair:
   the store read plus the `settings.update` writes every picker mount shares), and **`modelVisibility.ts`**
   (the hidden-models persistence seam `main.tsx` starts once: hydrates `store.hiddenModels` and writes it
   back through the stable client-preference adapter or host-qualified localStorage — the store itself

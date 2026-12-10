@@ -151,6 +151,7 @@ const ChangesReviewPane = lazy(() =>
 );
 const PlanRailPane = lazy(() => import("../panels/PlanRailPane"));
 const ContextRailPane = lazy(() => import("../panels/ContextRailPane"));
+const ResourceTabBody = lazy(() => import("../chat/ResourceTab"));
 
 const NO_EDITOR_TABS: EditorTab[] = [];
 
@@ -161,6 +162,7 @@ const RESTORING_LABEL = {
 	editor: "shell.workbench.restoring.editor",
 	chat: "shell.workbench.restoring.chat",
 	plan: "shell.workbench.restoring.plan",
+	resource: "shell.workbench.restoring.resource",
 	terminal: "shell.workbench.restoring.terminal",
 } satisfies Record<string, MessageKey>;
 
@@ -326,6 +328,33 @@ function ChatResourceBody({
 				{t("common.retry")}
 			</Button>
 		</div>
+	);
+}
+
+function ResourceTabResourceBody({
+	workspaceId,
+	tab,
+}: {
+	workspaceId: string;
+	tab: Extract<LayoutCenterTab, { kind: "resource" }>;
+}) {
+	const t = useT();
+	const hydrated = useAppStore((state) => state.sessions[tab.sessionId] !== undefined);
+	const connected = useAppStore((state) => state.status === "connected");
+	useEffect(() => {
+		if (connected && !hydrated)
+			void hydrateChatResource(workspaceId, tab.sessionId).catch(() => {});
+	}, [connected, hydrated, workspaceId, tab.sessionId]);
+	return (
+		<ErrorBoundary
+			label={t("shell.workbench.panel.resource")}
+			reportId="resource_tab"
+			resetKeys={[workspaceId, tab.id]}
+		>
+			<Suspense fallback={<MissingResource kind="resource" />}>
+				<ResourceTabBody workspaceId={workspaceId} tab={tab} />
+			</Suspense>
+		</ErrorBoundary>
 	);
 }
 
@@ -756,6 +785,10 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 			}
 			if (tab.kind === "extension") {
 				return <ExtensionPanelBody workspaceId={workspaceId} tab={tab} />;
+			}
+			if (tab.kind === "resource") {
+				if (deletedSessions?.[tab.sessionId]) return <MissingResource kind="resource" />;
+				return <ResourceTabResourceBody workspaceId={workspaceId} tab={tab} />;
 			}
 			if (tab.kind === "terminal") {
 				const terminal = terminalByKey.get(tab.tabKey);

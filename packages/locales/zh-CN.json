@@ -392,8 +392,6 @@
 	"chat.stream.runningTool": "正在运行 {{tool}}…",
 	"chat.stream.writing": "写入中…",
 	"chat.subagentTranscript.empty": "对话记录中还没有内容。",
-	"chat.subagentTranscript.stale": "已过期",
-	"chat.subagentTranscript.title": "子 agent 对话记录",
 	"chat.suggestions.label": "建议的下一条消息",
 	"chat.suggestions.send": "立即发送 · Shift+点击可先编辑",
 	"chat.templateEditor.argumentHint": "参数提示",

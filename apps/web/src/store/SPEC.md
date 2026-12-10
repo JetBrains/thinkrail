@@ -810,7 +810,10 @@ components. The **Skills-reload badge** rides the same tick without a separate s
   id `${workspaceId}:plan:${sessionId}` — one page per chat, re-open focuses) or an **`ExtensionTab`**
   (`kind: "extension"`, an extension panel with its `titleKey` and flat string `params`; always a keep,
   one per (extension, panel, params) by resource identity, so a re-open focuses it; no session, so
-  `editorSessionId` is `null`). Local placement persistence
+  `editorSessionId` is `null`). A **`ResourceTab`** (`kind: "resource"`, one chat resource's detail —
+  `sessionId` + `resource` + `resourceId`, id `resourceTabId(...)`) opens through `openTab` like a file: it
+  is preview-eligible, `editorSessionId` is its chat's, so it closes with that chat, and
+  `selectLayoutTabPreview` tells whether a tab is its group's preview. Local placement persistence
   keeps only resolver kind + durable session identity, never cached content. `PlanPane` reads the host-owned
   plan live, so the page has no snapshot to go stale. **`DiffTab`** is one renderer-dispatched changed file over **one diff scope** (id `${workspaceId}:diff:${scopeKey}:${path}` — one tab per *(file,
 scope)*: **the scope is part of a tab's identity**, because a tab's content must never change meaning

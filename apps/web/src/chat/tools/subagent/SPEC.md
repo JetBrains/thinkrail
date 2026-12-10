@@ -18,7 +18,7 @@ usage/token/cost/duration formatters, the collapsed-header summary line, and the
 helpers). The `subagent-completion` custom message a detached run injects is **not** rendered here: it is
 a background result row owned by the parent chat (`BackgroundResult.tsx` over `resources`' `ResultRow`,
 see [[submodule-web-chat]]), which consumes `usageCounters`, `completionReport` and `reportTeaser`. Run *liveness* is deliberately not
-derived here: the transcript dialog reads the host's registry `status` off each
+derived here: the transcript pane reads the host's registry `status` off each
 `subagent.getTranscript` response (rationale: the parent chat SPEC's transcript-view seam).
 
 ## The rendering convention (user-settled, 2026-08, research-backed)
@@ -60,8 +60,8 @@ Adopted:
   sibling `Collapsible`; `@thinkrail/extension-api/web` (render contracts + pure helpers);
   `contracts` (type-only + the `SUBAGENT_COMPLETION_CUSTOM_TYPE` guard family); `@remixicon/react`; `lib`.
 - **Forbidden:** value-importing any `pi` package, `pi-subagents`, or `pi-delegation`; `store`/
-  `transport` (renderers stay presentational — the transcript dialog lives in `chat/` as an
-  integration file, reached only through `ChatActions.openSubagentTranscript`).
+  `transport` (renderers stay presentational — the transcript opens as the parent chat's resource tab,
+  reached only through `ChatActions.openSubagentTranscript`).
 
 ## Get right
 
