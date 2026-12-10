@@ -397,7 +397,7 @@ test("picking a chat or a workspace puts the cursor in the chat input, unless th
 		const skills = page
 			.getByTestId("center-group")
 			.filter({ has: page.getByTestId("chat-view") })
-			.getByTestId("open-skills");
+			.getByTestId("chat-header-more");
 		await skills.focus();
 		await nextFrame(page);
 		await nextFrame(page);

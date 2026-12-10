@@ -135,34 +135,7 @@ test("the row vocabulary collapses wire statuses into one live and three settled
 	expect(order).toEqual(["build", "stopping", "child", "late"]);
 });
 
-test("resource trigger distinguishes an authoritative count from an unknown count and breathes only while live", () => {
-	const render = (activeCount: number | null, open = false) =>
-		renderToStaticMarkup(
-			<TooltipProvider>
-				<resources.ResourcesButton activeCount={activeCount} open={open} />
-			</TooltipProvider>,
-		);
-	const current = render(3, true);
-	expect(current).toContain('data-active-count="3"');
-	expect(current).toContain('aria-label="Resources, 3 active"');
-	expect(current).toContain('aria-expanded="true"');
-	expect(current).toContain('data-live="true"');
-	expect(current).toContain("animate-working");
-	expect(current).toContain(">3</span>");
-
-	const idle = render(0);
-	expect(idle).not.toContain("data-live");
-	expect(idle).not.toContain("animate-working");
-
-	const unknown = render(null);
-	expect(unknown).toContain('data-active-count="unknown"');
-	expect(unknown).toContain('aria-label="Resources, active count unavailable"');
-	expect(unknown).toContain(">—</span>");
-	expect(unknown).not.toContain("null active");
-	expect(unknown).not.toContain("animate-working");
-});
-
-test("ChatView mounts the trigger, bubbles and inspector and retires resource-only layers", () => {
+test("ChatView mounts the bubbles and inspector and retires resource-only layers", () => {
 	const source = readFileSync(`${import.meta.dir}/../ChatView.tsx`, "utf8");
 	expect(source).toContain("<IslandBubbles");
 	expect(source).toContain("<ResourcesInspector");
@@ -640,27 +613,6 @@ test("the result row maps a completion to the shared states, teases the last out
 	expect(subagent).not.toContain("min<");
 });
 
-test("the trigger counts connected MCP servers without breathing, and the attention marker names what needs the user", () => {
-	const html = renderToStaticMarkup(
-		<TooltipProvider>
-			<resources.ResourcesButton activeCount={2} open={false} working={false} />
-			<resources.ResourcesAttention count={2} onOpen={() => {}} />
-		</TooltipProvider>,
-	);
-	expect(html).toContain('data-active-count="2"');
-	expect(html).not.toContain("data-live");
-	expect(html).not.toContain("animate-working");
-	expect(html).toContain('data-testid="resources-mcp-attention"');
-	expect(html).toContain('aria-label="2 MCP servers need attention — open MCP settings"');
-	expect(
-		renderToStaticMarkup(
-			<TooltipProvider>
-				<resources.ResourcesButton activeCount={3} open={false} working />
-			</TooltipProvider>,
-		),
-	).toContain('data-live="true"');
-});
-
 test("MCP rows offer per-chat actions by state: disable, enable, reconnect, and Settings for sign-in or approval", () => {
 	const actions = (state: McpServerResourceSummary["state"]) =>
 		mcpRowActions({ name: "docs", state, transport: "stdio" }).map((action) => action.id);
@@ -784,15 +736,4 @@ test("a jump to what finished lands on the newest finish across kinds", () => {
 	expect(resources.newestResourceId([], [])).toBeNull();
 	expect(resources.newestResourceId([done("old", NOW - 90_000)], [reviewed])).toBe("reviewed");
 	expect(resources.newestResourceId([done("new", NOW - 10_000)], [reviewed])).toBe("new");
-});
-
-test("the trigger reads Resources and the active count, with no new-results pill", () => {
-	const html = renderToStaticMarkup(
-		<TooltipProvider>
-			<resources.ResourcesButton activeCount={1} open={false} />
-		</TooltipProvider>,
-	);
-	expect(html).toContain('aria-label="Resources, 1 active"');
-	expect(html).toMatch(/>1<\/span>/);
-	expect(html).not.toContain(" new");
 });

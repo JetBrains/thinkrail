@@ -10,6 +10,7 @@ import {
 	closeSettings,
 	enterDefaultWorkspace,
 	hideAuxiliaryWorkbench,
+	openChatMenu,
 	openFixtureProject,
 	openPersistedChat,
 	pressPlatformShortcut,
@@ -1046,6 +1047,7 @@ test("the docked sheet stays above the composer while the Resources inspector is
 		await openPersistedChatAfterInput(page, "inspected round");
 		const card = activeAsk(page);
 		await expect(card).toBeVisible();
+		await openChatMenu(page);
 		await page.getByTestId("resources-trigger").click();
 		const inspector = page.getByTestId("resources-inspector");
 		await expect(inspector).toBeVisible();
