@@ -14,7 +14,7 @@ import { type ComponentProps, type FocusEvent, type ReactNode, useEffect, useSta
 import { QueueCard, queueSize } from "./QueueCard";
 import { ResourcesCard } from "./resources";
 
-export type BubblePlacement = "island" | "footer";
+export type BubblePlacement = "island" | "header" | "footer";
 
 export const RECENT_FINISH_MS = 10_000;
 const QUEUE_SETTLE_MS = 500;
@@ -23,6 +23,7 @@ type CardProps = Omit<ComponentProps<typeof ResourcesCard>, "kind">;
 
 export interface IslandBubblesProps {
 	placement: BubblePlacement;
+	opensDown?: boolean;
 	resources: (CardProps & { finishedAt: readonly number[] }) | null;
 	queue: SessionQueueState;
 	onEditQueued: ComponentProps<typeof QueueCard>["onEdit"];
@@ -88,6 +89,7 @@ interface Group {
 
 const BUBBLE_SIZE: Record<BubblePlacement, string> = {
 	island: "h-36 gap-4 px-12",
+	header: "h-20 gap-4 px-8",
 	footer: "h-24 gap-4 px-8",
 };
 
@@ -102,6 +104,7 @@ function Bubble({
 	card,
 	open = false,
 	onOpenChange,
+	opensDown = false,
 	onClick,
 }: {
 	testId: string;
@@ -114,6 +117,7 @@ function Bubble({
 	card?: ReactNode;
 	open?: boolean;
 	onOpenChange?: (open: boolean) => void;
+	opensDown?: boolean;
 	onClick?: () => void;
 }) {
 	const button = (
@@ -145,7 +149,7 @@ function Bubble({
 		<Popover open={open} {...(onOpenChange ? { onOpenChange } : {})}>
 			<PopoverTrigger asChild>{button}</PopoverTrigger>
 			<PopoverContent
-				side="top"
+				side={opensDown ? "bottom" : "top"}
 				align="end"
 				className="max-h-[min(420px,var(--radix-popover-content-available-height))] w-[min(420px,calc(100vw-16px))] overflow-y-auto p-4"
 			>
@@ -157,6 +161,7 @@ function Bubble({
 
 export function IslandBubbles({
 	placement,
+	opensDown = false,
 	resources,
 	queue,
 	onEditQueued,
@@ -205,8 +210,8 @@ export function IslandBubbles({
 			data-testid="island-bubbles"
 			data-placement={placement}
 			aria-label={t("chat.bubbles.label")}
-			onFocus={placement === "island" ? stopFocus : undefined}
-			onBlur={placement === "island" ? stopFocus : undefined}
+			onFocus={placement === "footer" ? undefined : stopFocus}
+			onBlur={placement === "footer" ? undefined : stopFocus}
 			className="m-0 flex shrink-0 items-center gap-4 border-0 p-0"
 		>
 			{groups.map((group) => (
@@ -218,6 +223,7 @@ export function IslandBubbles({
 					label={group.label}
 					live={group.id !== "queue"}
 					placement={placement}
+					opensDown={opensDown}
 					className={stacked ? "@max-md:hidden" : undefined}
 					card={group.card}
 					open={openId === group.id}
@@ -232,6 +238,7 @@ export function IslandBubbles({
 					label={t("chat.bubbles.stack", { count: total })}
 					live={groups.some((group) => group.id !== "queue")}
 					placement={placement}
+					opensDown={opensDown}
 					className="@md:hidden"
 					open={openId === "stack"}
 					onOpenChange={(open) => setOpenId(open ? "stack" : null)}
@@ -252,6 +259,7 @@ export function IslandBubbles({
 					label={t("chat.bubbles.finished", { count: finished })}
 					live={false}
 					placement={placement}
+					opensDown={opensDown}
 					onClick={onOpenFinished}
 				/>
 			) : null}
