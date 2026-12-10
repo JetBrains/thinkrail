@@ -302,7 +302,24 @@ export interface ExtensionTab {
 	titleKey: string;
 	params: Readonly<Record<string, string>>;
 }
-export type EditorTab = FileTab | ChatTab | DocTab | DiffTab | ChangesTab | PlanTab | ExtensionTab;
+export interface ResourceTab {
+	kind: "resource";
+	id: string;
+	workspaceId: string;
+	name: string;
+	sessionId: string;
+	resource: "command" | "subagent" | "mcp";
+	resourceId: string;
+}
+export type EditorTab =
+	| FileTab
+	| ChatTab
+	| DocTab
+	| DiffTab
+	| ChangesTab
+	| PlanTab
+	| ExtensionTab
+	| ResourceTab;
 
 export function chatTabId(workspaceId: string, sessionId: string): string {
 	return tupleKey("chat", workspaceId, sessionId);
@@ -339,8 +356,17 @@ function editorResourceIdentity(tab: EditorTab): string {
 	return layoutResourceIdentity(tab);
 }
 
+export function resourceTabId(
+	workspaceId: string,
+	sessionId: string,
+	resource: ResourceTab["resource"],
+	resourceId: string,
+): string {
+	return tupleKey("resource", workspaceId, sessionId, resource, resourceId);
+}
+
 export function editorSessionId(tab: EditorTab): string | null {
-	if (tab.kind === "chat" || tab.kind === "plan") return tab.sessionId;
+	if (tab.kind === "chat" || tab.kind === "plan" || tab.kind === "resource") return tab.sessionId;
 	return tab.kind === "doc" ? tab.sourceId : null;
 }
 

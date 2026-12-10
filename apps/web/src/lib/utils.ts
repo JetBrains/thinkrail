@@ -41,6 +41,7 @@ type LayoutResourceIdentityInput =
 	| { kind: "document"; documentKind: string; sourceId: string }
 	| { kind: "terminal"; tabKey: string }
 	| { kind: "tool"; tool: string }
+	| { kind: "resource"; sessionId: string; resource: string; resourceId: string }
 	| {
 			kind: "extension";
 			extension: string;
@@ -75,7 +76,7 @@ function layoutScopeReference(scope: LayoutDiffScopeInput): string {
 }
 
 export function isPreviewCompatibleTabKind(kind: string): boolean {
-	return kind === "file" || kind === "diff" || kind === "changes";
+	return kind === "file" || kind === "diff" || kind === "changes" || kind === "resource";
 }
 
 export function layoutResourceIdentity<T extends LayoutResourceIdentityInput>(tab: T): string {
@@ -107,6 +108,8 @@ export function layoutResourceIdentity<T extends LayoutResourceIdentityInput>(ta
 			return tupleKey("layout-resource", "terminal", tab.tabKey);
 		case "tool":
 			return tupleKey("layout-resource", "tool", tab.tool);
+		case "resource":
+			return tupleKey("layout-resource", "resource", tab.sessionId, tab.resource, tab.resourceId);
 		case "extension":
 			return tupleKey(
 				"layout-resource",

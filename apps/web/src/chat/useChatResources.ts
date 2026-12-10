@@ -10,6 +10,7 @@ import {
 	WS_CHANNELS,
 } from "@thinkrail/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { tupleKey } from "@/lib";
 import {
 	type ChatResourceScope,
 	isActiveBackgroundCommand,
@@ -115,6 +116,43 @@ export function startChatResourceSync(
 		},
 	};
 }
+
+type ChatResourceSync = ReturnType<typeof startChatResourceSync>;
+
+export function createChatResourceSyncs() {
+	const entries = new Map<string, { sync: ChatResourceSync; consumers: number }>();
+	return (scope: ChatResourceScope, deps: Parameters<typeof startChatResourceSync>[1]) => {
+		const state = deps.state();
+		const key = tupleKey(
+			"chat-resources",
+			scope.workspaceId,
+			scope.sessionId,
+			String(state.connectionGeneration),
+			String(state.welcomeGeneration),
+			String(state.protocolVersion),
+		);
+		let entry = entries.get(key);
+		if (!entry) {
+			entry = { sync: startChatResourceSync(scope, deps), consumers: 0 };
+			entries.set(key, entry);
+		}
+		entry.consumers++;
+		const held = entry;
+		let released = false;
+		return {
+			refresh: () => held.sync.refresh(),
+			release: () => {
+				if (released) return;
+				released = true;
+				if (--held.consumers > 0) return;
+				entries.delete(key);
+				held.sync.dispose();
+			},
+		};
+	};
+}
+
+const acquireChatResourceSync = createChatResourceSyncs();
 
 export type ResourceActionState = Record<string, { pending: boolean; error: string | null }>;
 
@@ -241,7 +279,7 @@ export function useChatResources(workspaceId: string, sessionId: string) {
 		[projection?.snapshot, supportsMcp, projection?.older],
 	);
 	const pageable = supportsResourceHistory(protocol) && !!projection?.snapshot?.history;
-	const sync = useRef<ReturnType<typeof startChatResourceSync> | null>(null);
+	const sync = useRef<ReturnType<typeof acquireChatResourceSync> | null>(null);
 	const controls = useRef<ReturnType<typeof createChatResourceControls> | null>(null);
 	const [actionState, setActionState] = useState<{
 		scope: ChatResourceScope;
@@ -257,7 +295,7 @@ export function useChatResources(workspaceId: string, sessionId: string) {
 		setActionState(null);
 		if (status !== "connected" || !supported || !alive) return;
 		const transport = getTransport();
-		const reader = startChatResourceSync(scope, {
+		const reader = acquireChatResourceSync(scope, {
 			state: useAppStore.getState,
 			read: () => transport.request("session.resources", scope),
 			subscribe: (invalidate) =>
@@ -291,7 +329,7 @@ export function useChatResources(workspaceId: string, sessionId: string) {
 		sync.current = reader;
 		controls.current = controller;
 		return () => {
-			reader.dispose();
+			reader.release();
 			controller.dispose();
 			sync.current = null;
 			controls.current = null;

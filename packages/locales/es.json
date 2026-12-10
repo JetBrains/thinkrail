@@ -411,8 +411,6 @@
 	"chat.stream.runningTool": "Ejecutando {{tool}}…",
 	"chat.stream.writing": "Escribiendo…",
 	"chat.subagentTranscript.empty": "Aún no hay nada en la transcripción.",
-	"chat.subagentTranscript.stale": "obsoleta",
-	"chat.subagentTranscript.title": "Transcripción del subagente",
 	"chat.suggestions.label": "Siguientes mensajes sugeridos",
 	"chat.suggestions.send": "Enviar ahora · Mayús+clic para editarlo antes",
 	"chat.templateEditor.argumentHint": "Sugerencia de argumentos",

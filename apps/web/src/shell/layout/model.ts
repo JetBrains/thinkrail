@@ -142,6 +142,7 @@ export function layoutTabName(
 		case "extension":
 			return tab.name || (isMessageKey(tab.titleKey) ? t(tab.titleKey) : tab.panel);
 		case "file":
+		case "resource":
 			return tab.name;
 	}
 }
@@ -706,7 +707,8 @@ export function moveTabToGroup(
 		movingTab.kind === "changes" ||
 		movingTab.kind === "chat" ||
 		movingTab.kind === "document" ||
-		movingTab.kind === "extension"
+		movingTab.kind === "extension" ||
+		movingTab.kind === "resource"
 	) {
 		return { reason: t("workbench.layout.destinationGroupMissing") };
 	}
@@ -1322,17 +1324,18 @@ export function closePlacedResource(
 	return placed ? closeLayoutTab(document, placed.id) : { document };
 }
 
+export function layoutTabSessionId(tab: LayoutTab): string | null {
+	if (tab.kind === "chat" || tab.kind === "resource") return tab.sessionId;
+	return tab.kind === "document" && tab.documentKind === "todo-plan" ? tab.sourceId : null;
+}
+
 export function removeSessionLayoutTabs(
 	document: WorkspaceLayoutDocument,
 	sessionId: string,
 ): WorkspaceLayoutDocument {
 	const ids = collectAllGroups(document)
 		.flatMap((group) => group.tabs)
-		.filter(
-			(tab) =>
-				(tab.kind === "chat" && tab.sessionId === sessionId) ||
-				(tab.kind === "document" && tab.documentKind === "todo-plan" && tab.sourceId === sessionId),
-		)
+		.filter((tab) => layoutTabSessionId(tab) === sessionId)
 		.map((tab) => tab.id);
 	return ids.reduce(removeTabEverywhere, document);
 }

@@ -489,6 +489,33 @@ test("the detail header shows a subagent's model through the parent's label and 
 	expect(older).not.toContain("never");
 });
 
+test("the detail header stands alone for a tab: work rows with Stop and model, MCP servers with their actions", () => {
+	const work = renderInspector(
+		<resources.ResourceDetailHeader
+			subject={{ kind: "subagent", summary: { ...child, model: "openai/gpt-6" } }}
+			now={NOW}
+			authoritative
+			actions={{}}
+			onStopSubagent={() => {}}
+			renderSubagentModel={(summary) => <span>{summary.model}</span>}
+		/>,
+	);
+	expect(work).toContain("scout");
+	expect(work).toContain('data-testid="resource-detail-stop"');
+	expect(work).toContain('data-testid="resource-detail-model"');
+	expect(work).toContain("openai/gpt-6");
+	const server = renderInspector(
+		<resources.ResourceDetailHeader
+			subject={{ kind: "mcp", server: { name: "docs", state: "failed", transport: "http" } }}
+			now={NOW}
+			authoritative
+			actions={{}}
+		/>,
+	);
+	expect(server).toMatch(/data-testid="resource-mcp-detail" data-name="docs"/);
+	expect(server).toContain('data-testid="resource-mcp-reconnect"');
+});
+
 test("command logs distinguish loading, empty, retry, permanent unavailability, stale and truncated plain text", () => {
 	const log = (overrides: Partial<ComponentProps<typeof resources.CommandLogView>>) =>
 		renderToStaticMarkup(

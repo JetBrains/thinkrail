@@ -19,28 +19,20 @@ import {
 	type SubagentResourceSummary,
 	tallyResources,
 } from "@thinkrail/contracts";
-import { type Translator, useT } from "@thinkrail/locales/react";
+import { useT } from "@thinkrail/locales/react";
 import { Button, IconButton } from "@thinkrail/ui/button";
 import { Dialog, DialogPanel, DialogTitle } from "@thinkrail/ui/dialog";
-import { cn } from "@thinkrail/ui/utils";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
-import { McpDetailHeader, McpServerSection, mcpResourceId } from "./mcpRow";
+import { McpServerSection, mcpResourceId } from "./mcpRow";
+import { ResourceDetailHeader, type ResourceDetailSubject } from "./ResourceDetailHeader";
 import {
 	actionKey,
-	ExitBadge,
-	elapsedLabel,
-	isLiveState,
-	KindGlyph,
 	type Resource,
 	type ResourceActions,
 	ResourceRow,
 	type ResourcesStaleness,
-	resourceActivity,
 	resourceId,
-	resourceName,
-	resourceState,
 	StateIcon,
-	StateText,
 	sortLive,
 	sortSettled,
 	toResources,
@@ -84,13 +76,6 @@ export interface ResourcesInspectorProps {
 
 const ESCAPE_KEY = "Esc";
 const FINISHED_ABOVE_FOLD = 5;
-
-function formatAgo(t: Translator, ms: number): string {
-	const minutes = Math.floor(ms / 60_000);
-	if (minutes < 1) return t("resources.ago.justNow");
-	if (minutes < 60) return t("resources.ago.minutes", { minutes });
-	return t("resources.ago.hours", { hours: Math.floor(minutes / 60) });
-}
 
 function hiddenTally(total: ResourceTally, shown: ResourceTally): ResourceTally {
 	return {
@@ -141,134 +126,6 @@ function category(
 
 function visibleRows(group: Category): Resource[] {
 	return [...group.live, ...group.above, ...(group.expanded ? group.below : [])];
-}
-
-function DetailHeader({
-	resource,
-	now,
-	authoritative,
-	actions,
-	onStop,
-	renderSubagentModel,
-}: {
-	resource: Resource;
-	now: number;
-	authoritative: boolean;
-	actions: ResourceActions;
-	onStop: () => void;
-	renderSubagentModel: ResourcesInspectorProps["renderSubagentModel"];
-}) {
-	const t = useT();
-	const state = resourceState(resource);
-	const live = isLiveState(state);
-	const action = actions[actionKey(resource)];
-	const started =
-		resource.kind === "command"
-			? resource.summary.startedAt
-			: Date.parse(resource.summary.createdAt);
-	const elapsed = elapsedLabel(t, resource, now);
-	const exitCode = resource.kind === "command" ? resource.summary.exitCode : undefined;
-	const reason =
-		resource.kind === "command" ? resource.summary.errorMessage : resource.summary.abortReason;
-	const model =
-		resource.kind === "subagent" && resource.summary.model
-			? renderSubagentModel?.(resource.summary)
-			: null;
-	return (
-		<div className="flex shrink-0 flex-col gap-8 border-border-muted border-b p-12">
-			<div className="flex min-w-0 items-center gap-8">
-				<KindGlyph kind={resource.kind} state={state} />
-				<span className="min-w-0 truncate tr-title-dialog" title={resourceName(t, resource)}>
-					{resourceName(t, resource)}
-				</span>
-				<StateText state={state} kind={resource.kind} />
-				<span className="flex-1" />
-				{live ? (
-					<Button
-						variant="outline"
-						size="m"
-						iconLeft={RiStopFill}
-						data-testid="resource-detail-stop"
-						disabled={
-							!authoritative ||
-							state === "stopping" ||
-							!!action?.pending ||
-							(resource.kind === "subagent" && !!actions.all?.pending)
-						}
-						onClick={onStop}
-						tone="danger"
-					>
-						{action?.pending ? t("resources.action.stopping") : t("resources.action.stop")}
-					</Button>
-				) : null}
-			</div>
-			<dl className="flex flex-wrap gap-x-16 gap-y-4 text-text-muted tr-text-metadata">
-				{Number.isFinite(started) ? (
-					<div className="flex gap-4">
-						<dt className="text-text-default">
-							{resource.kind === "command"
-								? t("resources.detail.started")
-								: t("resources.detail.created")}
-						</dt>
-						<dd>{formatAgo(t, now - started)}</dd>
-					</div>
-				) : null}
-				{elapsed ? (
-					<div className="flex gap-4">
-						<dt className="text-text-default">
-							{live ? t("resources.detail.elapsed") : t("resources.detail.duration")}
-						</dt>
-						<dd>{elapsed}</dd>
-					</div>
-				) : null}
-				{exitCode !== undefined && exitCode !== null ? (
-					<div className="flex items-center gap-4">
-						<dt className="text-text-default">{t("resources.detail.exit")}</dt>
-						<dd>
-							<ExitBadge exitCode={exitCode} />
-						</dd>
-					</div>
-				) : null}
-				{model ? (
-					<div data-testid="resource-detail-model" className="flex min-w-0 items-center gap-4">
-						<dt className="shrink-0 text-text-default">{t("resources.detail.model")}</dt>
-						<dd className="flex min-w-0">{model}</dd>
-					</div>
-				) : null}
-				<div className="flex min-w-0 basis-full gap-4">
-					<dt className="shrink-0 text-text-default">
-						{resource.kind === "command"
-							? t("resources.detail.command")
-							: t("resources.detail.task")}
-					</dt>
-					<dd
-						className={cn(
-							"min-w-0 break-words",
-							resource.kind === "command" && "tr-code-text-small",
-						)}
-					>
-						{resourceActivity(resource)}
-					</dd>
-				</div>
-				{state === "interrupted" ? (
-					<div data-testid="resource-detail-interrupted" className="flex min-w-0 basis-full gap-4">
-						<dt className="shrink-0 text-text-default">{t("resources.detail.reason")}</dt>
-						<dd className="min-w-0 break-words">{t("resources.detail.interrupted")}</dd>
-					</div>
-				) : reason ? (
-					<div className="flex min-w-0 basis-full gap-4 text-feedback-error">
-						<dt className="shrink-0">{t("resources.detail.reason")}</dt>
-						<dd className="min-w-0 break-words">{reason}</dd>
-					</div>
-				) : null}
-			</dl>
-			{action?.error ? (
-				<p role="alert" className="break-words text-feedback-error tr-text-metadata">
-					{action.error}
-				</p>
-			) : null}
-		</div>
-	);
 }
 
 function FoldRow({ group, onToggle }: { group: Category; onToggle: () => void }) {
@@ -349,6 +206,8 @@ export function ResourcesInspector(props: ResourcesInspectorProps) {
 			: (order[0] ?? null);
 	const selected = all.find((resource) => resourceId(resource) === selectedId);
 	const selectedServer = servers.find((server) => mcpResourceId(server.name) === selectedId);
+	const subject: ResourceDetailSubject | null =
+		selected ?? (selectedServer ? { kind: "mcp", server: selectedServer } : null);
 	const listRef = useRef<HTMLDivElement>(null);
 
 	useEffect(() => {
@@ -636,27 +495,19 @@ export function ResourcesInspector(props: ResourcesInspectorProps) {
 					</p>
 				</div>
 				<div data-testid="resources-inspector-detail" className="flex min-h-0 flex-col">
-					{selected ? (
+					{subject ? (
 						<>
-							<DetailHeader
-								resource={selected}
+							<ResourceDetailHeader
+								subject={subject}
 								now={props.now}
 								authoritative={props.authoritative}
 								actions={props.actions}
-								onStop={() => stopFor(selected)}
+								onStopCommand={props.onStopCommand}
+								onStopSubagent={props.onStopSubagent}
 								renderSubagentModel={props.renderSubagentModel}
-							/>
-							<div className="flex min-h-0 flex-1 flex-col gap-8 p-12">{props.detail}</div>
-						</>
-					) : selectedServer ? (
-						<>
-							<McpDetailHeader
-								server={selectedServer}
-								authoritative={props.authoritative}
-								actions={props.actions}
-								onSetEnabled={(name, enabled) => props.onMcpSetEnabled?.(name, enabled)}
-								onReconnect={(name) => props.onMcpReconnect?.(name)}
-								onOpenSettings={() => props.onOpenMcpSettings?.()}
+								onMcpSetEnabled={props.onMcpSetEnabled}
+								onMcpReconnect={props.onMcpReconnect}
+								onOpenMcpSettings={props.onOpenMcpSettings}
 							/>
 							<div className="flex min-h-0 flex-1 flex-col gap-8 p-12">{props.detail}</div>
 						</>

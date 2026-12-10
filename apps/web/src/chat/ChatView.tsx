@@ -104,8 +104,9 @@ import { usePullRequestCompletion } from "./pullRequestCompletion";
 import { RepeatHintSlot } from "./RepeatHintSlot";
 import { deriveRecentPrompts } from "./recentPrompts";
 import { CommandLogView, mcpResourceId, newestResourceId, ResourcesInspector } from "./resources";
+import { openResourceTab } from "./resourceTabs";
 import { SkillsDialog } from "./SkillsDialog";
-import { SubagentTranscriptDialog, SubagentTranscriptPane } from "./SubagentTranscriptDialog";
+import { SubagentTranscriptPane } from "./SubagentTranscriptPane";
 import { SuggestionChips, type SuggestionShortcut } from "./SuggestionChips";
 import { TemplateEditorDialog } from "./TemplateEditorDialog";
 import { useToolRegistry } from "./toolRegistry";
@@ -292,18 +293,13 @@ export default function ChatView({
 	const [templates, setTemplates] = useState<TemplateInfo[]>([]);
 	const [templatesEmpty, setTemplatesEmpty] = useState(false);
 	const [saveAsTemplateHit, setSaveAsTemplateHit] = useState<PromptHit | null>(null);
-	const [transcriptSelection, setTranscriptSelection] = useState<{
-		workspaceId: string;
-		sessionId: string;
-		childSessionId: string;
-	} | null>(null);
-	const transcriptChildId =
-		transcriptSelection?.workspaceId === workspaceId && transcriptSelection.sessionId === sessionId
-			? transcriptSelection.childSessionId
-			: null;
-	const setTranscriptChildId = useCallback(
-		(childSessionId: string | null) =>
-			setTranscriptSelection(childSessionId ? { workspaceId, sessionId, childSessionId } : null),
+	const openSubagentTranscript = useCallback(
+		(childSessionId: string, roleName?: string) =>
+			openResourceTab(
+				workspaceId,
+				{ sessionId, resource: "subagent", resourceId: childSessionId, name: roleName },
+				"preview",
+			),
 		[workspaceId, sessionId],
 	);
 	const composerRef = useRef<ComposerHandle>(null);
@@ -432,23 +428,35 @@ export default function ChatView({
 
 	const resultOpener = useMemo(() => {
 		const { commands, finishedCommands, subagents, finishedSubagents } = resources.groups;
-		const commandIds = new Set(
-			resources.visible ? [...commands, ...finishedCommands].map((command) => command.id) : [],
-		);
-		const subagentIds = new Set(
+		const commandNames = new Map(
 			resources.visible
-				? [...subagents, ...finishedSubagents].map((child) => child.childSessionId)
+				? [...commands, ...finishedCommands].map((command) => [command.id, command.name])
+				: [],
+		);
+		const subagentRoles = new Map(
+			resources.visible
+				? [...subagents, ...finishedSubagents].map((child) => [
+						child.childSessionId,
+						child.roleName,
+					])
 				: [],
 		);
 		return (target: ResultTarget): (() => void) | undefined => {
-			if (target.kind === "command")
-				return commandIds.has(target.id) ? () => openInspector(target.id) : undefined;
+			if (target.kind === "command") {
+				const name = commandNames.get(target.id);
+				return name === undefined
+					? undefined
+					: () =>
+							openResourceTab(
+								workspaceId,
+								{ sessionId, resource: "command", resourceId: target.id, name },
+								"preview",
+							);
+			}
 			const { childSessionId } = target;
-			return subagentIds.has(childSessionId)
-				? () => openInspector(childSessionId)
-				: () => setTranscriptChildId(childSessionId);
+			return () => openSubagentTranscript(childSessionId, subagentRoles.get(childSessionId));
 		};
-	}, [resources.visible, resources.groups, openInspector, setTranscriptChildId]);
+	}, [resources.visible, resources.groups, workspaceId, sessionId, openSubagentTranscript]);
 
 	const stillRunning = useMemo(
 		() =>
@@ -1175,7 +1183,7 @@ export default function ChatView({
 					waitingQuestion={waitingQuestion}
 					mayClaimFocus={mayClaimFocus}
 					landingChord={landingChord}
-					openSubagentTranscript={setTranscriptChildId}
+					openSubagentTranscript={openSubagentTranscript}
 					resultOpener={resultOpener}
 					onTryAgain={onTryAgain}
 					historyOpen={historyState.open}
@@ -1292,17 +1300,6 @@ export default function ChatView({
 					</DialogFooter>
 				</DialogContent>
 			</Dialog>
-			{transcriptChildId ? (
-				<SubagentTranscriptDialog
-					key={`${workspaceId}:${sessionId}:${transcriptChildId}`}
-					workspaceId={workspaceId}
-					parentSessionId={sessionId}
-					childSessionId={transcriptChildId}
-					onOpenChange={(open) => {
-						if (!open) setTranscriptChildId(null);
-					}}
-				/>
-			) : null}
 			{projectId ? (
 				<SkillsDialog
 					projectId={projectId}

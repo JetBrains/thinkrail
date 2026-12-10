@@ -203,6 +203,15 @@ export function toLayoutTab(tab: EditorTab): LayoutCenterTab | null {
 				titleKey: tab.titleKey,
 				params: tab.params,
 			};
+		case "resource":
+			return {
+				kind: "resource",
+				id: tab.id,
+				name: tab.name,
+				sessionId: tab.sessionId,
+				resource: tab.resource,
+				resourceId: tab.resourceId,
+			};
 	}
 }
 
