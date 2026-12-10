@@ -807,10 +807,19 @@ export function McpNoWorkspace() {
 	);
 }
 
+/** Each chat's latest MCP status generation: it moves when a chat's MCP (re)starts, a list read never moves it. */
+function mcpSessionsKey(projection: McpWorkspaceProjection | undefined): string {
+	return Object.entries(projection?.sessions ?? {})
+		.map(([sessionId, held]) => `${sessionId}:${held.snapshot.generation}`)
+		.sort()
+		.join(",");
+}
+
 function McpWorkspaceSettings({ workspace }: { workspace: Workspace }) {
 	const workspaceId = workspace.id;
 	const project = useAppStore((s) => s.projects.find((p) => p.id === workspace.projectId));
 	const projection = useAppStore((s) => s.mcpByWorkspace[workspaceId]);
+	const sessionsKey = useAppStore((s) => mcpSessionsKey(s.mcpByWorkspace[workspaceId]));
 	const connected = useAppStore((s) => s.status === "connected");
 	const welcome = useAppStore((s) => s.welcomeGeneration);
 	const packagesVersion = useAppStore((s) => s.packagesVersion);
@@ -838,13 +847,23 @@ function McpWorkspaceSettings({ workspace }: { workspace: Workspace }) {
 		);
 	}, [workspaceId, connected, readKey]);
 
+	const confirmed = confirmedRead === readKey && readFailure === null;
+	const handledElsewhere = confirmed && (projection?.handledElsewhere ?? null) !== null;
+	const sessionsSeen = useRef(sessionsKey);
+	useEffect(() => {
+		if (sessionsSeen.current === sessionsKey) return;
+		sessionsSeen.current = sessionsKey;
+		if (!connected || !handledElsewhere) return;
+		void requestMcpList("mcp.list", { workspaceId }, { fresh: true }).catch(() => {});
+	}, [sessionsKey, handledElsewhere, connected, workspaceId]);
+
 	return (
 		<McpServersPanel
 			ops={workspaceOps(workspaceId)}
 			workspace={workspace}
 			projectName={project?.name}
 			trusted={trusted}
-			projection={confirmedRead === readKey && readFailure === null ? projection : undefined}
+			projection={confirmed ? projection : undefined}
 			readFailure={readFailure}
 			onRetry={() => setReadAttempt((attempt) => attempt + 1)}
 			listKey={readKey}
@@ -888,7 +907,7 @@ export function McpServersPanel({
 	projection: McpWorkspaceProjection | undefined;
 	readFailure: string | null;
 	onRetry: () => void;
-	/** The read the shown list answers (packages state, trust, Retry, welcome): Edit, Approve and Remove live only while it holds; Add keeps its draft and refuses to submit while the list isn't writable. */
+	/** The read the shown list answers (packages state, trust, Retry, welcome): Approve and Remove live only while it holds; Add and Edit keep their drafts and pause while the list isn't writable. */
 	listKey: string;
 }) {
 	const t = useT();
@@ -919,7 +938,6 @@ export function McpServersPanel({
 	const [dialogsFor, setDialogsFor] = useState(listKey);
 	useLayoutEffect(() => {
 		if (dialogsFor === listKey) return;
-		setEditing(null);
 		setApproving(null);
 		setRemoving(null);
 		setMenuFor(null);
@@ -1363,6 +1381,7 @@ export function McpServersPanel({
 					existing={servers ?? []}
 					projectScopeAvailable={trusted}
 					userOnly={!inProject}
+					paused={!writable}
 					onOpenChange={(open) => {
 						if (!open) setAdding(null);
 					}}
@@ -1395,13 +1414,21 @@ export function McpServersPanel({
 					}
 				/>
 			) : null}
-			{editing && dialogsLive && workspaceId !== undefined ? (
+			{editing && workspaceId !== undefined ? (
 				<McpEditDialog
 					key={editing.summary.name}
 					target={editing}
 					onClose={() => setEditing(null)}
+					paused={!writable}
 					onSave={async (entry) => {
-						if (!stillWritableSince(listKey)) return t("mcp.settings.listChanged");
+						if (!live.current.writable) return t("mcp.settings.listNotWritable");
+						const current = servers?.find(
+							(server) =>
+								server.name === editing.summary.name && server.scope === editing.summary.scope,
+						);
+						if (current?.fingerprint !== editing.summary.fingerprint) {
+							return t("mcp.settings.listChanged");
+						}
 						const outcome = await settle(() =>
 							refreshOnFailure(workspaceId, () =>
 								requestMcpList("mcp.update", mcpEntryUpdate(workspaceId, editing.summary, entry)),

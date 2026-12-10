@@ -961,7 +961,7 @@ test("a search jump to Engine features follows a slow failed package list onto i
 	await closeSettings(page);
 });
 
-test("an open Add form keeps its draft through the MCP client switch and refuses to submit while read-only", async ({
+test("an open Add form keeps its draft through the MCP client switch and pauses submitting while read-only", async ({
 	page,
 }) => {
 	writeFileSync(
@@ -990,9 +990,8 @@ test("an open Add form keeps its draft through the MCP client switch and refuses
 		await expect(dialog).toBeVisible();
 		await expect(dialog.getByTestId("mcp-form-name")).toHaveValue("user-beta");
 
-		await dialog.getByTestId("mcp-add-submit").click();
-		await dialog.getByTestId("mcp-add-confirm").click();
-		await expect(dialog.getByTestId("mcp-add-errors")).toContainText("Your draft is kept");
+		await expect(dialog.getByTestId("mcp-add-paused")).toContainText("Your draft is kept");
+		await expect(dialog.getByTestId("mcp-add-submit")).toBeDisabled();
 		expect(adds).toEqual([]);
 		expect(userEntry("user-beta")).toBeUndefined();
 		await page.keyboard.press("Escape");
@@ -1003,6 +1002,70 @@ test("an open Add form keeps its draft through the MCP client switch and refuses
 			if (page.url().startsWith("http")) await setMcpClient(page, true);
 		} finally {
 			rmSync(USER_CONFIG, { force: true });
+		}
+	}
+});
+
+test("an open Edit keeps its unsaved JSON through a package change elsewhere and saves once the list is back", async ({
+	page,
+}) => {
+	mkdirSync(PROJECT_CONFIG_DIR, { recursive: true });
+	writeFileSync(
+		join(PROJECT_CONFIG_DIR, "mcp.json"),
+		JSON.stringify({ mcpServers: { "repo-edit": { command: BUN, args: [STDIO_SERVER] } } }),
+	);
+	const setToolSearch = async (enabled: boolean) => {
+		const wire = await E2eWire.connect(Number(new URL(page.url()).port));
+		try {
+			await wire.request("packages.setResourceEnabled", {
+				path: "builtin:tool-search",
+				type: "extensions",
+				scope: "user",
+				enabled,
+			});
+		} finally {
+			wire.close();
+		}
+	};
+	try {
+		await openFixtureProject(page);
+		const notice = page.getByTestId("project-trust-notice");
+		await notice.getByTestId("project-trust-button").click();
+		await expect(notice).toHaveAttribute("data-state", "trusted");
+		await enterDefaultWorkspace(page);
+		await openMcpSettings(page);
+		const row = serverRow(page, "repo-edit");
+		await expect(row.getByTestId("mcp-server-action")).toBeEnabled({ timeout: 30_000 });
+		await row.getByTestId("mcp-server-action").click();
+		const approve = page.getByTestId("mcp-approve-dialog");
+		await approve.getByTestId("mcp-approve-confirm").click();
+		await expect(approve).toBeHidden();
+		await row.getByTestId("mcp-server-menu").click();
+		await page.getByTestId("mcp-menu-edit").click();
+		const editor = page.getByTestId("mcp-edit-dialog");
+		const input = editor.getByTestId("mcp-edit-input");
+		await expect(input).toBeVisible();
+		const draft = JSON.stringify({ command: BUN, args: [STDIO_SERVER, "--edited"] }, null, 2);
+		await input.fill(draft);
+
+		await setToolSearch(false);
+		await expect(
+			page.getByTestId("settings-mcp").getByTestId("builtin-toggle-tool-search"),
+		).toHaveAttribute("data-active", "false", { timeout: 15_000 });
+		await expect(editor).toBeVisible();
+		await expect(input).toHaveValue(draft);
+		await expect(editor.getByTestId("mcp-edit-save")).toBeEnabled({ timeout: 15_000 });
+		await editor.getByTestId("mcp-edit-save").click();
+		const confirm = editor.getByTestId("mcp-edit-confirm");
+		if (await confirm.isVisible()) await confirm.click();
+		await expect(editor).toBeHidden({ timeout: 15_000 });
+		expect(readFileSync(join(PROJECT_CONFIG_DIR, "mcp.json"), "utf8")).toContain("--edited");
+		await closeSettings(page);
+	} finally {
+		try {
+			if (page.url().startsWith("http")) await setToolSearch(true);
+		} finally {
+			rmSync(PROJECT_CONFIG_DIR, { recursive: true, force: true });
 		}
 	}
 });

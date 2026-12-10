@@ -897,7 +897,7 @@
 	"mcp.settings.intro": "来自 Model Context Protocol 服务器的工具，供 {{project}} 中的会话使用。用户级服务器适用于所有项目；项目级服务器位于此仓库的 .pi/mcp.json 中。",
 	"mcp.settings.introThisProject": "来自 Model Context Protocol 服务器的工具，用于本项目的会话。用户级服务器对所有项目生效；项目级服务器位于本仓库的 .pi/mcp.json。",
 	"mcp.settings.listChanged": "此窗口打开期间服务器列表已变化。请关闭后重试。",
-	"mcp.settings.listNotWritable": "服务器列表正在刷新或当前无法更改。草稿已保留；列表恢复后请重试。",
+	"mcp.settings.listNotWritable": "服务器列表正在刷新或当前无法更改。草稿已保留；列表恢复后即可保存。",
 	"mcp.settings.loading": "正在加载 MCP 服务器",
 	"mcp.settings.noWorkspace": "打开工作区以管理其 MCP 服务器。",
 	"mcp.settings.readFailed": "无法从宿主读取 MCP 服务器：{{error}}",

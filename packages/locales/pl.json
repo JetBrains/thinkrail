@@ -1121,7 +1121,7 @@
 	"mcp.settings.introNoWorkspace": "Narzędzia z serwerów Model Context Protocol dla Twoich czatów. Serwery użytkownika dotyczą każdego projektu; serwery projektu znajdują się w .pi/mcp.json repozytorium.",
 	"mcp.settings.introThisProject": "Narzędzia z serwerów Model Context Protocol dla czatów w tym projekcie. Serwery użytkownika dotyczą każdego projektu; serwery projektu znajdują się w .pi/mcp.json tego repozytorium.",
 	"mcp.settings.listChanged": "Lista serwerów zmieniła się, gdy to było otwarte. Zamknij i spróbuj ponownie.",
-	"mcp.settings.listNotWritable": "Lista serwerów się odświeża lub nie można jej teraz zmienić. Szkic zostaje zachowany; spróbuj ponownie, gdy lista wróci.",
+	"mcp.settings.listNotWritable": "Lista serwerów się odświeża lub nie można jej teraz zmienić. Szkic zostaje zachowany; zapis będzie możliwy, gdy lista wróci.",
 	"mcp.settings.loading": "Ładowanie serwerów MCP",
 	"mcp.settings.noWorkspace": "Otwórz obszar roboczy, aby zarządzać jego serwerami MCP.",
 	"mcp.settings.projectEmpty": "Brak serwerów w .pi/mcp.json tego repozytorium. Dodaj serwer w zakresie Projekt, aby udostępnić go wszystkim, którzy otworzą repozytorium.",
