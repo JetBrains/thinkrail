@@ -186,6 +186,17 @@ export function liveRunStartMs(
 	return ownOpener ? roundStartMs(ownOpener) : runStartedAt;
 }
 
+export function liveRoundToolCount(turns: readonly ChatTurn[]): number {
+	const openerIdx = roundOpenerIndex(turns, turns.length - 1);
+	let count = 0;
+	for (let i = turns.length - 1; i > openerIdx; i--) {
+		const turn = turns[i];
+		if (turn?.kind !== "assistant") continue;
+		for (const block of turn.message.content) if (block.type === "toolCall") count++;
+	}
+	return count;
+}
+
 function closedRoundEnd(turns: readonly ChatTurn[], openerIdx: number): number {
 	for (let i = turns.length - 1; i > openerIdx; i--) {
 		const turn = turns[i];

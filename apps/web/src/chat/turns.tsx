@@ -1000,7 +1000,11 @@ const ROUND_STATUS = {
 	error: { icon: CircleAlert, label: null, timedLabel: "chat.divider.errorAfter" },
 } as const;
 
-function roundStatus(t: Translator, outcome: TurnDividerData["outcome"], elapsed: string | null) {
+export function roundStatus(
+	t: Translator,
+	outcome: TurnDividerData["outcome"],
+	elapsed: string | null,
+) {
 	if (!outcome) return elapsed ? { outcome, icon: Clock, text: elapsed } : null;
 	const { icon, label, timedLabel } = ROUND_STATUS[outcome];
 	const text = elapsed ? t(timedLabel, { elapsed }) : label && t(label);
