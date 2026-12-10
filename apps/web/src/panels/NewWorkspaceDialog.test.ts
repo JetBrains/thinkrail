@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { WireModel } from "@thinkrail/contracts";
-import { reconcileModel } from "./NewWorkspaceDialog";
+import { reconcileModel, shouldConfirmDiscard } from "./NewWorkspaceDialog";
 
 const wm = (
 	provider: string,
@@ -49,5 +49,16 @@ describe("reconcileModel", () => {
 		const settled = reconcileModel(models, held, true);
 		if (!settled || settled === "unavailable") throw new Error("unexpected reconciliation");
 		expect(reconcileModel(models, settled, true)).toBe(settled);
+	});
+});
+
+describe("shouldConfirmDiscard", () => {
+	test("asks only when the user typed beyond the seeded text", () => {
+		expect(shouldConfirmDiscard("fix the bug", "", false)).toBe(true);
+		expect(shouldConfirmDiscard("   ", "", false)).toBe(false);
+		expect(shouldConfirmDiscard("", "", false)).toBe(false);
+		expect(shouldConfirmDiscard("seed", "seed", false)).toBe(false);
+		expect(shouldConfirmDiscard("seed more", "seed", false)).toBe(true);
+		expect(shouldConfirmDiscard("typed", "", true)).toBe(false);
 	});
 });
