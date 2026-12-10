@@ -64,6 +64,11 @@ export function resolveExtUi(response: ExtUiResponse): void {
 	pending.get(response.id)?.finish(response.value, false);
 }
 
+/** The session a pending extension dialog belongs to, by dialog id. */
+export function extUiSessionId(id: string): string | undefined {
+	return pending.get(id)?.sessionId;
+}
+
 export function cancelExtUiForSession(sessionId: string): void {
 	for (const entry of [...pending.values()]) {
 		if (entry.sessionId === sessionId) entry.finish(null, true);
