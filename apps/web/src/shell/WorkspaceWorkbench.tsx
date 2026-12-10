@@ -249,6 +249,7 @@ function ChatResourceBody({
 	onOpenFile,
 	landingChord,
 	suggestionShortcuts,
+	composerKeys,
 	chatActions,
 }: {
 	workspaceId: string;
@@ -256,6 +257,7 @@ function ChatResourceBody({
 	onOpenFile: (path: string, line?: number) => void;
 	landingChord: string;
 	suggestionShortcuts: readonly SuggestionShortcut[];
+	composerKeys: readonly string[];
 	chatActions: readonly ChatAction[];
 }) {
 	const t = useT();
@@ -282,6 +284,7 @@ function ChatResourceBody({
 						onOpenFile={onOpenFile}
 						landingChord={landingChord}
 						suggestionShortcuts={suggestionShortcuts}
+						composerKeys={composerKeys}
 						chatActions={badgedActions}
 					/>
 				</Suspense>
@@ -471,6 +474,10 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 	const chromeShortcuts = useMemo(() => workbenchChromeShortcuts(keybindings), [keybindings]);
 	const landingChord = keybindingLabel(keybindings, "region.next");
 	const chipShortcuts = useMemo(() => suggestionShortcuts(keybindings), [keybindings]);
+	const composerKeys = useMemo(
+		() => keybindingKeys(keybindings, "focus.composer", { browser: !nativeShortcuts }),
+		[keybindings, nativeShortcuts],
+	);
 	const chatActions = useChatActions();
 	const chatTabActions = useChatTabActions(workspaceId, chatActions);
 	const railItems = useLeftRailItems();
@@ -724,6 +731,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 						onOpenFile={openChatFile}
 						landingChord={landingChord}
 						suggestionShortcuts={chipShortcuts}
+						composerKeys={composerKeys}
 						chatActions={chatActions}
 					/>
 				);
@@ -778,6 +786,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 		[
 			chatActions,
 			chipShortcuts,
+			composerKeys,
 			deletedSessions,
 			document,
 			landingChord,

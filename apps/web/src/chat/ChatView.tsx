@@ -134,6 +134,7 @@ function renderSubagentModel({ model, thinkingLevel }: SubagentResourceSummary) 
 const FOCUS_CLAIM = "[data-focus-claim]";
 
 const NO_CHAT_ACTIONS: readonly ChatAction[] = [];
+const NO_KEYS: readonly string[] = [];
 
 export default function ChatView({
 	sessionId,
@@ -141,6 +142,7 @@ export default function ChatView({
 	onOpenFile,
 	landingChord,
 	suggestionShortcuts,
+	composerKeys = NO_KEYS,
 	chatActions = NO_CHAT_ACTIONS,
 }: {
 	sessionId: string;
@@ -148,6 +150,7 @@ export default function ChatView({
 	onOpenFile?: OpenChatFile | undefined;
 	landingChord: string;
 	suggestionShortcuts: readonly SuggestionShortcut[];
+	composerKeys?: readonly string[];
 	chatActions?: readonly ChatAction[];
 }) {
 	const t = useT();
@@ -157,6 +160,7 @@ export default function ChatView({
 		(s) => awaitingToolCallIdOf(s.sessions[sessionId]?.hostState ?? null) != null,
 	);
 	const draft = useAppStore((s) => s.sessions[sessionId]?.draft ?? "");
+	const composerCollapse = useAppStore((s) => s.composerCollapse);
 	const composerEdit = useAppStore((s) => s.sessions[sessionId]?.composerEdit ?? null);
 	const imageDraft = useAppStore(
 		(s) => s.sessions[sessionId]?.promptImages ?? EMPTY_RUNTIME.promptImages,
@@ -1205,6 +1209,9 @@ export default function ChatView({
 					templatesEmpty={templatesEmpty}
 					pullRequests={pullRequests}
 					pullRequestNotice={t("chat.prCompletion.busyWorkspace")}
+					collapsible={composerCollapse}
+					holdOpen={historyState.open}
+					focusKeys={composerKeys}
 				/>
 			</div>
 			<TemplateEditorDialog

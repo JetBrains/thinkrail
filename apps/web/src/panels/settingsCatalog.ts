@@ -492,6 +492,13 @@ export const SETTING = {
 		description: "settings.chat.messageOrderDescription",
 		keywords: ["oldest first", "newest first"],
 	},
+	composerCollapse: {
+		id: "composer-collapse",
+		section: SettingsSection.Chat,
+		label: "settings.chat.composerCollapse",
+		description: "settings.chat.composerCollapseDescription",
+		keywords: ["message box", "island", "compact", "collapse"],
+	},
 	composerSize: {
 		id: "composer-size",
 		section: SettingsSection.Chat,

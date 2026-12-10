@@ -20,7 +20,12 @@ import {
 } from "@/settingsKit";
 import { useAppStore } from "@/store";
 import { saveSettings } from "./saveSettings";
-import { isClientPreferenceDefault, isConfigDefault, useConfigReset } from "./settingDefaults";
+import {
+	isClientPreferenceDefault,
+	isConfigDefault,
+	useClientPreferenceReset,
+	useConfigReset,
+} from "./settingDefaults";
 import { SETTING, settingProps } from "./settingsCatalog";
 
 type OptionSpec<T extends string> = SettingsChoiceOption<T> & { label: MessageKey };
@@ -85,7 +90,14 @@ export interface ChatPageProps {
 	onMessageOrder: (order: ChatMessageOrder) => void;
 	onGrowthLimit: (limit: ComposerGrowthLimit) => void;
 	onPanelHeight: (height: number) => Promise<boolean>;
+	collapse?: SwitchControl | undefined;
 	repeatHints?: RepeatHintsControl | undefined;
+}
+
+export interface SwitchControl {
+	enabled: boolean;
+	onChange: (enabled: boolean) => void;
+	reset: SettingsReset;
 }
 
 export interface RepeatHintsControl {
@@ -102,6 +114,7 @@ export function ChatPage({
 	onMessageOrder,
 	onGrowthLimit,
 	onPanelHeight,
+	collapse,
 	repeatHints,
 }: ChatPageProps) {
 	const t = useT();
@@ -132,6 +145,22 @@ export function ChatPage({
 						onReset: () => onMessageOrder(DEFAULT_CHAT_MESSAGE_ORDER),
 					}}
 				/>
+				{collapse ? (
+					<SettingsRow
+						{...settingProps(t, SETTING.composerCollapse)}
+						testId="composer-collapse-row"
+						control={
+							<Switch
+								checked={collapse.enabled}
+								label={t("settings.chat.composerCollapse")}
+								testId="composer-collapse-toggle"
+								tabIndex={0}
+								onCheckedChange={collapse.onChange}
+							/>
+						}
+						reset={collapse.reset}
+					/>
+				) : null}
 				<SettingsRow
 					{...settingProps(t, SETTING.composerSize)}
 					control={
@@ -185,6 +214,9 @@ export function ChatSettings() {
 	const protocolVersion = useAppStore((state) => state.protocolVersion);
 	const setChatMessageOrder = useAppStore((state) => state.setChatMessageOrder);
 	const repeatHints = useAppStore((state) => state.repeatHints);
+	const composerCollapse = useAppStore((state) => state.composerCollapse);
+	const setComposerCollapse = useAppStore((state) => state.setComposerCollapse);
+	const collapseReset = useClientPreferenceReset("composerCollapse");
 	const repeatHintsReset = useConfigReset("repeatHints", "settings.chat.repeatHintsFailed");
 
 	return (
@@ -203,6 +235,11 @@ export function ChatSettings() {
 			onPanelHeight={(questionPanelHeight) =>
 				saveSettings({ questionPanelHeight }, t("settings.chat.questionPanelHeightFailed"))
 			}
+			collapse={{
+				enabled: composerCollapse,
+				onChange: setComposerCollapse,
+				reset: collapseReset,
+			}}
 			repeatHints={{
 				enabled: repeatHints,
 				onChange: (enabled) =>

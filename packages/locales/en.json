@@ -3939,6 +3939,8 @@
 	"settings.catalog.terminalSize.label": "Terminal size",
 	"settings.catalog.visibleModels.description": "Models the model picker shows, grouped by provider.",
 	"settings.catalog.voiceLanguage.label": "Speech language",
+	"settings.chat.composerCollapse": "Collapse message box when idle",
+	"settings.chat.composerCollapseDescription": "While you're not typing, the message box shrinks to a compact island that shows the agent's progress and background work.",
 	"settings.chat.composerSize": "Composer size",
 	"settings.chat.composerSizeDescription": "How tall the message box can grow before scrolling.",
 	"settings.chat.description": "How the conversation and the message box behave.",

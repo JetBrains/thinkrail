@@ -108,6 +108,8 @@ function resetClientPreference(key: ClientPreferenceKey): void {
 		state.setTerminalCopyOnSelect(CLIENT_DEFAULTS.terminalCopyOnSelect);
 	} else if (key === "markdownOutlineSide") {
 		state.setMarkdownOutlineSide(CLIENT_DEFAULTS.markdownOutlineSide);
+	} else if (key === "composerCollapse") {
+		state.setComposerCollapse(CLIENT_DEFAULTS.composerCollapse);
 	} else state.setChatMessageOrder(CLIENT_DEFAULTS.chatMessageOrder);
 }
 
