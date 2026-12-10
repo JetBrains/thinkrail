@@ -9,6 +9,7 @@ const client = (clientKey: string): HostClient => ({
 	getBufferedAmount: () => 0,
 	close: () => {},
 	terminate: () => {},
+	subscribe: () => {},
 	isSubscribed: () => true,
 });
 

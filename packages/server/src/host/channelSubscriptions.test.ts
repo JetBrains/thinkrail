@@ -24,7 +24,7 @@ test("every channel the host broadcasts is one every socket subscribes to at ope
 	const subscribed = new Set(
 		[
 			...readFileSync(join(root, "host/server.ts"), "utf8").matchAll(
-				/ws\.subscribe\(WS_CHANNELS\.(\w+)\)/g,
+				/client\.subscribe\(WS_CHANNELS\.(\w+)\)/g,
 			),
 		].map((match) => match[1] ?? ""),
 	);

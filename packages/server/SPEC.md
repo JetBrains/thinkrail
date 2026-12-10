@@ -4,7 +4,7 @@ type: module-design
 status: active
 title: Engine host (server library)
 parent: architecture
-depends-on: [module-contracts, module-shared]
+depends-on: [module-contracts, module-shared, module-channel]
 tags: [host]
 references: [module-artifact-tests]
 ---
@@ -52,7 +52,8 @@ e2e).
   drives real in-process sessions through the production wiring without booting the HTTP host — a
   deliberate second entry that avoids evaluating `host` (Bun-only: `Bun.serve`, `bun-pty`) under the
   node-run e2e worker. Not for `apps/*` use — the web/CLI boundary rules are unchanged.
-- **Allowed deps:** `contracts` (types + WS constants), `shared` (`shellEnv` and the Central adapter), `bun-pty`,
+- **Allowed deps:** `contracts` (types + WS constants), `shared` (`shellEnv` and the Central adapter),
+  `@thinkrail/channel` (`host`'s `/channel` endpoint and `people`'s channel key, [[module-channel]]), `bun-pty`,
   `@earendil-works/pi-coding-agent` + `@earendil-works/pi-ai` (runtime), `extension-api` (`./server` types; `./installed`, the manifest reader, from `extensions/installed` only)
   + every `thinkrail-extensions/*` **server subpath only** (the registry's composition edge; the host no
   longer depends directly on a pi package an extension owns), `pino` + its pretty/rolling
@@ -72,9 +73,9 @@ internals**. The edges between them are owned here (see the dependency graph), n
 
 | module | owns | spec |
 | --- | --- | --- |
-| `host` | `Bun.serve` HTTP+WS, static SPA, the WS dispatch registry, channel publish | [host/SPEC.md](src/host/SPEC.md) |
+| `host` | `Bun.serve` HTTP+WS, static SPA, the WS dispatch registry, channel publish, the end-to-end `/channel` endpoint for installed clients | [host/SPEC.md](src/host/SPEC.md) |
 | `access` | principals, grants and the one authorization check every wire request, byte route and side socket passes | [access/SPEC.md](src/access/SPEC.md) |
-| `people` | the host's Ed25519 identity, the owner token, people with their devices and host grants (`<dataDir>/access/`) | [people/SPEC.md](src/people/SPEC.md) |
+| `people` | the host's Ed25519 identity and its bound X25519 channel key, the owner token, people with their devices and host grants (`<dataDir>/access/`) | [people/SPEC.md](src/people/SPEC.md) |
 | `tailscale` | tailnet identity next to `tailscaled`: the LocalAPI client (status, WhoIs), `tailscale serve` header trust from loopback, tailnet peer addresses, cached detection | [tailscale/SPEC.md](src/tailscale/SPEC.md) |
 | `spawner` | one host per person under their own OS user: the `HostSpawner` contract and the Linux OS-user backend, for the gateway (not wired yet) | [spawner/SPEC.md](src/spawner/SPEC.md) |
 | `tls` | built-in ACME (Let's Encrypt) certificates for a host browsers reach: the RFC 8555 client, CSR, renewal manager (`<dataDir>/tls/`) and public-address detection | [tls/SPEC.md](src/tls/SPEC.md) |
@@ -127,7 +128,8 @@ the host from env via `bootHost` for dev/e2e.
 
 `host` is the **only composition root** — it wires each feature's handlers into the WS registry.
 
-- `host` → `access`, `people` (principal resolution, `/access/*`, the `access.*` wire), `tailscale` (Tailscale mode's WhoIs, serve headers and detection), `tls` (the certificate manager `bootHost` builds and the listeners serve), `projects`, `workspaces`, `git`, `github`, `branch-review`, `pr`, `fs`, `spec`, `todos`, `reviews`, `changes`, `turns`, `watch`, `terminal`, `dialog`, `editors`, `agent`, `auth`, `assist`, `settings`, `environment`, `locales`, `themes`, `fonts`, `speech`, `history`, `search`, `templates`, `authoring`, `analytics`, `feedback`, `artifacts`, `extension-catalog`, `trash` (a chat's folder), `log`, `persistence` (`dataDir`, for the crash report), `images` (the `/images` route, its source seam, and forgetting a deleted chat)
+- `host` → `access`, `people` (principal resolution, `/access/*`, the `access.*` wire, the channel key and a
+  channel's device), `tailscale` (Tailscale mode's WhoIs, serve headers and detection), `tls` (the certificate manager `bootHost` builds and the listeners serve), `projects`, `workspaces`, `git`, `github`, `branch-review`, `pr`, `fs`, `spec`, `todos`, `reviews`, `changes`, `turns`, `watch`, `terminal`, `dialog`, `editors`, `agent`, `auth`, `assist`, `settings`, `environment`, `locales`, `themes`, `fonts`, `speech`, `history`, `search`, `templates`, `authoring`, `analytics`, `feedback`, `artifacts`, `extension-catalog`, `trash` (a chat's folder), `log`, `persistence` (`dataDir`, for the crash report), `images` (the `/images` route, its source seam, and forgetting a deleted chat)
 - `search` → `contracts`, `git` (`gitAsyncStream` for `ls-files` and `grep`), `log`; `history`, `spec` and `todos` for types only — `host/search.ts` injects every reader (projects, workspace records, the history index's `sessions()`, spec snapshots, stored plans, the file check `fs.readableFileSize` and the text check `fs.classifyBytes`), the Default provisioning (`workspaces.listWorkspaces`) and the root watch (`watch.ensureWatch`, prewarm); it opens no file itself but the bounded text search's direct read of a chat folder's walked files (`git grep` reads a repository's) — files and specs preview client-side over `fs.readFile`
 - `workspaces` → `projects`, `git`, `persistence`
 - `branch-review` → `git`, `subprocess`, `github` (`ghSetupProblem` — the named reason a pull-request listing failed)
@@ -175,7 +177,8 @@ the host from env via `bootHost` for dev/e2e.
   the catalog URL — `host/extensions.ts` passes it the installed names from `extensions`, so it imports neither
 - `resourceHistory` → `persistence` (`dataDir`), `log`
 - `artifacts` → `persistence` (`dataDir`, workspace records), `git` (`gitAsync` — the ignored-root listing), `trash` (a discarded kept copy), `log`; it never imports `agent` or `watch` — `host` feeds it session events and change nudges, the same composition as `turns`
-- `people` → `access` (principal and grant types), `persistence` (`dataDir`), `log`
+- `people` → `access` (principal and grant types), `persistence` (`dataDir`), `log`; the `@thinkrail/channel`
+  package for the channel key's binding
 - `tailscale` → `log` (the throttled LocalAPI warning); it decides nothing about people — `host` hands its answers to `people`
 - `tls` → `persistence` (`dataDir`), `log`
 - `persistence`, `dialog`, `history`, `templates`, `authoring`, `subprocess`, `trash`, `images`, `access`, `spawner` → (leaves; `access` takes its `ResourceLocator` from `host`; `spawner` takes every side effect injected)

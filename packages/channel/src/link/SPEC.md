@@ -1,0 +1,91 @@
+---
+id: submodule-channel-link
+type: submodule-design
+status: draft
+title: channel/link — an installed client's channel to a paired host
+parent: module-channel
+references: [remote-access, submodule-server-host, submodule-server-people, module-contracts]
+tags: [remote, security, public-surface-checked]
+---
+
+## Responsibility
+
+The client half of [[remote-access]] Decision 6 for installed clients (desktop, CLI, another host),
+exported as the **Bun-only** subpath `@thinkrail/channel/link`: pair a device with a host, keep one
+channel to it up, and serve the unchanged web app against it from loopback. The channel itself
+([[module-channel]]) stays pure and browser-safe; everything with I/O (`fetch`, `WebSocket`,
+`Bun.serve`) lives here.
+
+## Boundary
+
+- **Public surface:** `pairDevice`, `PairingError`, `openHostLink`, `HostLinkStoppedError`,
+  `reconnectDelay`, `serveEntryPoint`, `type DeviceKey`, `type HostPins`,
+  `type PairedHost`, `type PairingErrorCode`, `type PairNames`, `type PairOptions`, `type HostLink`,
+  `type HostLinkBackoff`, `type HostLinkOptions`, `type HostLinkState`, `type HostLinkStop`,
+  `type EntryPoint`, `type EntryPointOptions`.
+- **Allowed deps:** the channel package's own modules, `@noble/hashes` (SHA-256, HMAC), and
+  `@thinkrail/contracts` for the host's access HTTP API and the channel names and payloads
+  ([[module-contracts]] § Access, § Channel) — the one workspace edge in the package, allowed by
+  `scripts/check-module-boundaries.ts` for `src/link/` only. Bun and web globals.
+- **Forbidden:** storing keys or pins (the caller keeps the device key, its X25519 secret and the
+  pins); being imported by `apps/web` or by the channel's root.
+
+## Pairing
+
+`pairDevice({ claimUrl | joinUrl, deviceKey, names })` performs the claim or join a browser's Claim and
+Join pages perform ([[submodule-server-people]] § Flows), with the same proof bytes from contracts: it
+reads `whoami`, refuses a channel key whose binding does not verify under the host key
+(`identity_mismatch`), takes a challenge and posts the claim or join with the token's id and MAC. A join
+that waits for approval reports the six-digit code through `onPending` (computed locally, as the page
+does) and polls `join-status` until the owner decides (`denied` / `expired` are `PairingError` codes;
+the host's own refusals keep their `AccessErrorCode`). It keeps no cookie: the device's key is its
+credential on the channel. The result is the host's names, fingerprint and the **pins**
+`{ signingPublicKey, channelPublicKey }`. The pins are trust on first use: over a plain-HTTP route
+another node could answer `whoami`, so the fingerprint is what a person compares with the host's
+terminal.
+
+## The link
+
+`openHostLink({ route, pins, deviceKeys, release })` keeps one channel to the host's `/channel`
+(`route` is the host's origin or the WebSocket URL), always IK against the pinned keys, with its
+`ChannelRelease` as the handshake payload. States: `connecting` → `open` → (drop) `waiting` → … and
+the terminal `stopped`. A failed attempt or a dropped channel waits `reconnectDelay` — full jitter, a
+uniform share of `initialMs · 2^attempt` capped at `maxMs` (500 ms and 30 s by default) — and a
+successful open resets the attempt count. It stops for good, never retrying, when the host refuses the
+device (`refused`: unknown or revoked), when the host is not the pinned one (`identity_mismatch`), when
+the host's admission names another release or refuses it (`version_mismatch`, with both releases, so
+the caller can say which side to update), or on `close()`. A revoked device's channel closes, the link
+reconnects, and the refusal stops it; a role change reconnects with the new grants. `channel()` answers
+the open channel or waits for the next one, and rejects with `HostLinkStoppedError` once stopped.
+
+## Entry point
+
+`serveEntryPoint(link)` is a `Bun.serve` on `127.0.0.1:0` that maps every HTTP request to an `http`
+stream and the `/ws` and `/speech` upgrades to `wire` and `speech` streams (the upgrade's path and query
+as the stream head), so the unchanged web app runs against the remote host:
+
+- **Credential.** Loopback is reachable by every OS user and by any web page's WebSocket
+  ([[remote-access]] Decision 3), and the entry point acts as the device. So it serves only a request
+  carrying its random token: `?entry=<token>` (a `GET` page load is redirected without it, setting the
+  `HttpOnly; SameSite=Strict` cookie `tr_entry_<port>`, per port because cookies ignore ports), or that
+  cookie. `EntryPoint.url` is the page to open; anything else is 401.
+- **What crosses.** `Cookie`, `Authorization` and hop-by-hop headers never leave the machine (the
+  browser sends this machine's cookies for `127.0.0.1`, the local host's owner cookie among them), and
+  `Set-Cookie` never reaches the page; `Host` does, so a `/view` page's policy names the entry
+  point's origin.
+- **Flow control.** Request and response bodies stream under the channel's windows; a socket's messages
+  from the host wait while the browser's socket buffers more than 1 MiB, which holds the stream's credit
+  back, so the host's own backpressure (held snapshots, quarantine) sees a slow page. A host reset closes
+  the page's socket with the reset's code; a page that closes resets its stream.
+- **Down link.** Requests and sockets wait for the link's next channel; once it stopped they answer 502
+  or close with 1011. A dropped channel resets every stream, so the page reconnects as after any host
+  restart.
+
+## Verification
+
+`hostLink.test.ts` drives the link against an in-memory host: jittered, doubling waits after drops and
+failed attempts, and the stops for refusal, another release and an unpinned host. The server's
+`channelLink.test.ts` runs a real `createServer`: a claim and an approved join through `pairDevice`,
+the web app's socket (with the page's cookie), byte routes and an upload through `serveEntryPoint`,
+the local owner cookie ignored, the speech relay, revocation stopping the link, another release, and an
+unknown device.

@@ -108,6 +108,7 @@ table (§ Method access), kept here so a client can hide what its principal may 
   (translated native menu labels), the optional shell-local desktop capabilities); `attachments` (§ Chat
   attachments); `METHOD_POLICIES`, `METHOD_ACCESS_LEVELS`, `ACCESS_RESOURCE_KINDS`, `accessIncludes` and the
   `MethodAccess` / `MethodPolicy` / `AccessResourceKind` / `AccessResourceParam` types (§ Method access);
+  the host↔installed-client channel names and handshake payloads from `channel` (§ Channel);
   `QUIT_CONFIRMATION` + **`createQuitConfirmation`** + `QuitConfirmationDependencies` from `quitConfirmation`;
   **`matchFields`** + `parseMatchTerms` + `foldMatchText` + `MATCH_TIER` and the `Match*` types from
   `match` (the one search matcher: fixed tiers exact > prefix > word start/camel hump/acronym > substring >
@@ -310,7 +311,8 @@ or a path that is not in that method's params fails to compile.
   `server.welcome.access` (`ServerWelcomeAccess`) and `GET /access/whoami` carry, and
   `normalizeAccessName` (one line, trimmed, at most `ACCESS_NAME_MAX_LENGTH`), shared by host and UI.
 - **HTTP** under `ACCESS_ROUTE` (`/access/`): `AccessWhoami` (with `publicUrls`, the origins people reach
-  the host at, first preferred; empty when only the page's own origin is known), `AccessChallenge`,
+  the host at, first preferred, empty when only the page's own origin is known; and the channel key a
+  pairing device pins: `channelPublicKey` and its `channelBinding`, § Channel), `AccessChallenge`,
   `AccessSessionRequest`, `AccessClaimRequest`, `AccessJoinRequest` → `AccessJoinResult`,
   `AccessJoinStatusRequest` → `AccessJoinStatusResult`, `AccessSignedIn`, and `AccessClaimLink { token,
   expiresAt }` (`POST claim-link`, host admin only); every `POST` carries `ACCESS_REQUEST_HEADER`; a refusal is
@@ -349,6 +351,24 @@ or a path that is not in that method's params fails to compile.
   HMAC-SHA256 input keyed by the link token), `joinCodeInput` + `joinCode` (six digits from the first four
   bytes of its SHA-256), with `bytesToBase64Url` / `base64UrlToBytes` / `isAccessKey` (unpadded base64url
   of exactly `ACCESS_KEY_BYTES`).
+
+## Channel
+
+`channel.ts` names what an installed client and a host agree on around `@thinkrail/channel`
+([[module-channel]], [[submodule-server-host]] § Channel); it is not a wire method and needs no protocol
+version, since a browser never opens it:
+
+- **`CHANNEL_ROUTE`** (`/channel`), the binary WebSocket a channel runs over, and the stream kinds
+  **`WIRE_STREAM_KIND`** (`wire`, one wire client) and **`SPEECH_STREAM_KIND`** (`speech`, one voice-input
+  relay) beside the channel's own `http`. A `wire` or `speech` stream's OPEN header is the `/ws` or
+  `/speech` upgrade's request head (the `http` head encoding); its messages are the socket's messages.
+- **Release check** ([[remote-access]] Decision 9): the device's handshake payload is a
+  **`ChannelRelease`** `{ version, protocolVersion }` (`encodeChannelRelease` / `decodeChannelRelease`,
+  compact JSON); the host's accept payload is a **`ChannelAdmission`** `{ release, refused? }`
+  (`encodeChannelAdmission` / `decodeChannelAdmission`). `sameRelease` is exact equality of both fields.
+  A host that sets `refused: CHANNEL_VERSION_MISMATCH` closes the channel right after it opens.
+- **Close reasons** of an open channel the host refuses, with **`CHANNEL_REFUSED_CODE`** (4403, the
+  channel's own `refused` code): **`CHANNEL_VERSION_MISMATCH`** and **`CHANNEL_REVOKED`**.
 
 ## Contents
 
