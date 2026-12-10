@@ -1,0 +1,68 @@
+---
+id: submodule-web-access
+type: submodule-design
+status: active
+title: access — who this browser is to its host, and the Claim, Join and Locked pages
+parent: module-web
+depends-on: [module-contracts, module-locales, module-ui]
+references: [remote-access, submodule-server-host, submodule-server-people]
+---
+
+## Responsibility
+
+Before the app connects, find out who this page is to its host and get it signed in, or show the one page
+an unknown browser may see. The host's side is [[submodule-server-host]] § Access; the flows and proofs
+are [[submodule-server-people]]'s.
+
+## Boot
+
+`main.tsx` awaits `bootAccess()` before `initTransport()`:
+
+1. A `/claim#k=<token>` or `/join#k=<token>` link is read and its fragment removed at once
+   (`takeAccessLink`), so the token is kept neither in the address nor in history. A `?owner=<token>`
+   (a launcher's URL served by the dev server, which the host never redirected) is moved onto the whoami
+   request, where the host exchanges it for an owner-session cookie, and removed from the address too.
+2. `GET /access/whoami`. A host that does not answer it — down, or older than v147 — leaves the decision to
+   the app's own connection.
+3. An anonymous page that holds a device key for the host's `hostId` signs in with it (challenge, the
+   `sessionTranscript` signature, `POST /access/session`) and asks again.
+4. A known page opens the app (a link it carried is dropped: a signed-in browser has nothing to claim or
+   join); an anonymous page with a link shows **Claim** or **Join**; otherwise **Locked**.
+
+`watchAccess()` (after `initTransport`) asks again each time the connection drops: a host restart forgot
+the session, so the page signs in again with its key before the next reconnect; a revoked device or a
+rotated owner token gets no principal, and the page reloads into Locked.
+
+## Device key
+
+`deviceKey.ts` (ported from OLavrik's #1090 `remote-client/deviceKey.ts`): a WebCrypto Ed25519 key pair
+whose private key is **non-extractable**, kept by structured clone in IndexedDB (`thinkrail.access` /
+`deviceKeys`), one per `hostId`; two pages racing keep the first. WebCrypto exists only in a secure context
+(https, `localhost`): without it the Claim and Join pages say the address needs HTTPS (a server with
+`thinkrail serve --public`, or Tailscale) and stop. `proofs.ts` builds the requests over contracts'
+transcripts: the signature, the HMAC-SHA256 keyed by the link token, the token's id, and the six-digit join
+code from SHA-256 of `joinCodeInput`, computed here rather than told by the host.
+
+## Pages
+
+Full-window, one centered card, owned UI primitives, every string from `en.json` (`access.*`):
+
+- **Claim** — the host fingerprint to compare with the terminal, "Your name", "This device" (a guess from
+  the user agent), Claim. Success opens the app at `/`.
+- **Join** — the same fields, without "Your name" when the link adds a device to an existing person
+  (`&device=1` in its fragment; `&name=` starts "Your name" with the invitee's name the owner typed).
+  Pending shows the code and polls `POST /access/join-status` every 2 s; approved signs in and opens the
+  app; denied, expired (or a host that forgot the join) say so.
+- **Locked** — "This ThinkRail host is private", the fingerprint, "Open the invite link you were sent".
+
+A refused step shows the error for its closed code. `inviteLink(origin, token, …)` builds the link the
+owner shares: the token travels only in the fragment.
+
+## Boundary
+
+- **Public surface:** the `index.ts` barrel — `bootAccess`, `AccessBoot`, `inviteLink`, `watchAccess`,
+  `AccessScreen`.
+- **Allowed deps:** `contracts` (access wire and transcripts), `store` (the connection status the watch
+  follows), `ui`, `@thinkrail/locales/react`, React, Remix Icon.
+- **Forbidden:** `transport` (the boot runs before the transport exists; `/access/*` is plain same-origin
+  HTTP), `panels`, `shell`, `chat`.

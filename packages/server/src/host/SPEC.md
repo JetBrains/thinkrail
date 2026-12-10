@@ -37,10 +37,9 @@ under the data dir. Two doors, from `CHAT_ATTACHMENTS_PROTOCOL_VERSION`:
   `invalid-name`, 500 `unwritable`; any other method 405.
 - **`attachments.copyLocal { workspaceId?, path }`** copies a local file a desktop paste named (a file
   manager's copied path, [[module-desktop]]) at send time. **Trust:** it reads any absolute path the host
-  user can read. The wire is unauthenticated by design: Tailscale ACLs and device identity are the auth
-  ([[architecture]] Decision 7), so every client they admit — the local desktop or browser, and a phone or
-  remote browser on the user's tailnet — can ask it, and every such client already has the same reach
-  through terminals and the agent's shell, so the door adds no capability. It refuses a
+  user can read, so it is an `execute` method ([[module-contracts]] § Method access): only a principal
+  that may run commands reaches it, and such a principal already has the same reach through terminals and
+  the agent's shell, so the door adds no capability. It refuses a
   relative path, anything but a regular file (opened `O_NONBLOCK` and checked on the open handle, so a FIFO
   or device swapped in cannot hang the host) and a file over the limit.
 
@@ -75,21 +74,91 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
 ## Access
 
 Every connection carries a principal ([[submodule-server-access]]): `SocketData.principal` for a socket,
-and the principal an HTTP request is served for. Today both are always `LOCAL_OWNER` — the wire stays
-unauthenticated (Decision 7) — and the two places that pick it are the only ones a transport with real
-authentication changes.
+and the principal an HTTP request is served for. `fetch` picks it once per request, before anything else
+(`accessAuth.ts` over [[submodule-server-people]]):
 
+- **Owner credentials.** `?owner=<token>` or `Authorization: Bearer <token>` matching the owner token,
+  or the `tr_owner_<port>` cookie naming a live owner session, make the request `LOCAL_OWNER`. A
+  non-socket `GET` carrying `?owner=` is answered `302` to the same path and query without it
+  (`Referrer-Policy: no-referrer`), and a valid token is **exchanged** for a new in-memory owner session
+  ([[submodule-server-people]]) set as `tr_owner_<port>=<session>; HttpOnly; SameSite=Strict; Path=/;
+  Max-Age=<400 days>` (`Secure` over https): the launchers open their client with `?owner=` once, and
+  neither the address bar nor any cookie ever holds the persistent token. The `/ws` and `/speech`
+  upgrades keep the query, so a raw socket client authenticates with it.
+- **Device sessions.** The `tr_session_<port>` cookie names a live session: the person principal with
+  their grants, `personId` and `deviceId`.
+- **Otherwise** the request is `ANONYMOUS`.
+- **Cookie names carry the port** the host listens on (`accessCookieNames(port)`, [[module-contracts]]),
+  not the request's `Host` (the Vite dev proxy and a TLS proxy present other ports). Cookies ignore ports,
+  so every host on one hostname receives every such cookie; each reads only its own name, so two hosts
+  never take or overwrite each other's sessions.
+- **Residual risk: other services on the same hostname.** A browser sends `127.0.0.1`'s cookies to every
+  port of `127.0.0.1`, so a local service on another port that the user browses — possibly another OS
+  user's — receives the owner or device session cookie and can replay it to this host. What bounds it:
+  the cookie is a session, not the owner token, so it dies with the host process, a token rotation
+  (owner sessions) or a revocation (device sessions), and sign-out drops it; and the launchers open
+  `127.0.0.1`, never `localhost`, so the `localhost:<port>` dev servers most tools print never see it.
+  Full isolation needs a hostname of its own per host (a `*.localhost` name per port); not done, because
+  WebKit's resolution of `*.localhost` is not guaranteed. The desktop webview loads only the host's own
+  origin and never navigates elsewhere ([[module-desktop]]), so desktop sessions are not exposed.
+
+Then:
+
+- **`/access/*`** (`accessRoutes.ts`) is public: `GET whoami` (`AccessWhoami`: host id, fingerprint, name,
+  public key, protocol version, the request's principal summary), `GET challenge`, and `POST session`,
+  `claim`, `join`, `join-status`, `sign-out` (which drops the device and owner sessions its cookies name
+  and clears both cookies). JSON in and out with `Cache-Control: no-store`; every `POST` must carry
+  `X-ThinkRail-Request: access` (`ACCESS_REQUEST_HEADER`, a non-simple header, the same CSRF rule as fonts
+  and attachments) or is 403 `missing-header`, and a `POST` (any method but `GET` / `HEAD`) whose
+  `Origin` is present but not its own `Host` is refused by the request guard first (§ Get right). A
+  refusal is `{ error: AccessErrorCode }` with 400 / 401 / 403 / 404 / 409 / 410 / 413 / 429. A
+  session or claim answer sets `tr_session_<port>` (`HttpOnly; SameSite=Strict; Path=/`, 14 days). A
+  body is read chunk by chunk from `req.body` and cancelled the moment it passes 16 KiB (413
+  `too-large`), and refused before reading when `Content-Length` already says so: a chunked upload
+  declares nothing. An anonymous address gets 30 requests a minute and 10 failed proofs
+  (`invalid-proof`, `unknown-device`, `unknown-token`, `unknown-join`) a minute, after which the proof
+  routes answer 429 until the window turns. The only exemption is a **valid** `join-status` poll — a
+  well-formed body naming a live pending join — which spends its join's own budget instead (40 a
+  minute per join id; the page polls every 2 s), so a joiner behind a busy address still learns the
+  outcome. Every other poll (malformed, missing the header, an unknown or decided join) spends the
+  address's budget like any request, so polling cannot be used to probe or flood unmetered. A sign-in, a claim or a join calls `onChanged`, which publishes
+  `access.changed` (a sign-in moves the device's last seen).
+- **Socket admission:** an anonymous `/ws` or `/speech` upgrade is answered 401. `/ws` awaits a bounded
+  recent-folder refresh before upgrading, so it resolves the principal **again after that await** (401
+  if it is gone by then): a device revoked, a person re-roled or an owner token rotated meanwhile is
+  refused or admitted with its new grants, never on what it held before. And `open()` closes at once,
+  without registering it, a socket whose principal is no longer current (`isCurrentPrincipal`,
+  [[submodule-server-people]]): a revocation between the upgrade and `open()` finds no registered client
+  to close. The socket then keeps the principal it was admitted with for its whole life.
 - **Wire:** each request is checked by `access.authorize(principal, method, params, resourceLocator)`
   before the replay cache and `handleRequest`; a refusal answers `ACCESS_DENIED` at once, is never cached,
   and is not reported to Error Tracking.
-- **HTTP and side sockets:** `fetch` asks `refusedRoute` (`accessGate.ts`) first. `routeAccess.ts` names
+- **HTTP and side sockets:** `fetch` asks `refusedRoute` (`accessGate.ts`) next. `routeAccess.ts` names
   what each route needs: `/files`, `/blob`, `/view` read the workspace in their path; `PUT /attachments`
   writes its `?workspace=` (or the host); fonts are read host-wide and uploaded at `admin`; `/images` and
-  `/extensions` are host-wide reads; `/speech` is a host-wide write; the static app, `/health` and the
-  `/ws` upgrade are public (the wire is checked per request). A refusal is a plain 403.
+  `/extensions` are host-wide reads; `/speech` is a host-wide write; the static app, `/health`, `/access/*`
+  and the `/ws` upgrade (past admission) are public (the wire is checked per request). A refusal is a
+  plain 403.
+- **Wire:** the `access.*` methods (`accessWire.ts` over [[submodule-server-people]]'s management) are
+  host `admin` in `METHOD_POLICIES`, except `access.viewToken`, a `read` on its workspace that mints for
+  the requesting socket's principal (`RequestContext.principal`; § Boundary, `/view/`). Every change publishes `access.changed` (the whole `AccessState`)
+  through `publishScoped`'s `access: "admin"` filter, so only connections whose principal holds host admin
+  hear it (and nothing is computed while none is open); sign-ins, claims and joins over HTTP publish it too.
+- **Revocation:** revoking a device, removing a person or changing their role closes every live client
+  (and `/speech` socket) whose `principal.deviceId` / `personId` matches, after the people state dropped
+  their sessions; a role change's connections reconnect on their session cookie with the new grants. A
+  rotated owner token closes every owner-token connection on the next tick, after the reply carrying the
+  new token has gone out, so the rotating client can sign itself in again with `?owner=`.
+- **`server.welcome.access`** carries the socket's `AccessPrincipalSummary` (`{ kind, personId?, name?,
+  role }`; the owner-token holder is named by the owner person when one exists).
 - **`resourceLocator`** places a resource from live state: `getWorkspace` (workspace → project),
   `getSessionWorkspaceId` (a loaded session → workspace), `terminalWorkspaceId`, `extUiSessionId` (a
   pending extension dialog → session).
+- **Boot and stop:** `createServer` mints a claim token while the host has no owner person (the claim
+  link `serve` prints); `stop` forgets the in-memory people state (device and owner sessions, challenges,
+  links), as a restart does: a browser tab the CLI opened is signed out with it and signs in again from
+  the new printed link. `RunningServer.ownerToken` / `BootedHost.ownerToken` hand the current token to the
+  launcher, and `ownerUrl(origin, token)` is the `?owner=` URL it opens its own client at.
 
 ## Boundary
 
@@ -134,18 +203,30 @@ authentication changes.
   else stores the body through `saveUserFont` and answers that file's entry as JSON: 200, 413 `too-large`
   (checked against `Content-Length` before reading and again while streaming), 409 `too-many`, 422
   `unsupported-collection`/`invalid-font`, or 500 `unreadable`; any other method is 405 with
-  `Allow: GET, PUT`, the **`GET /view/<workspace>/<path>`** route (`WORKSPACE_VIEW_ROUTE`, `serveWorktreeView`,
+  `Allow: GET, PUT`, the **`GET /view/[~<token>/]<workspace>/<path>`** route (`WORKSPACE_VIEW_ROUTE`, `serveWorktreeView`,
   GET/HEAD only, else 405) — a workspace file for a *browser tab* ("Open in browser"): the same worktree
   resolution as `/files/`, `no-store`, `nosniff`, a web type table for what a page loads (`.css`, `.js`/`.mjs`,
   `.json`, images, fonts, media; text types with `charset=utf-8`), and for HTML/XHTML/SVG `viewPolicy(base)`:
   `sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src 'none'`, script, style, image,
-  font, media, frame and base sources limited to `base` — the request origin plus `/view/<workspace>/`, so a
+  font, media, frame and base sources limited to `base` — the request origin plus `/view/[~<token>/]<workspace>/`, so a
   page loads only its own workspace's files — and `connect-src 'none'; worker-src 'none'; object-src 'none';
   form-action 'none'`. The page's scripts run (it is the user's own file, opened on purpose), but in an
   opaque origin that touches nothing of the app, and with no fetch or WebSocket they cannot reach the
-  host's unauthenticated wire (Decision 7); the request guard refuses its `Origin: null` socket as well.
-  Never add CORS headers to it: they would let any website read workspace files — any site can make an
-  opaque-origin document, so even `Access-Control-Allow-Origin: null` would. Known limitation that follows: what browsers fetch in CORS mode from the page's opaque origin — a
+  host's wire; the request guard refuses its `Origin: null` socket as well. **An opaque origin sends no
+  SameSite cookie**, and the desktop hands the page to the OS browser, which holds none: so the URL names
+  whose read access it uses. `~<token>` is a view token the client asked for when it opened the preview
+  (`access.viewToken { workspaceId, path }`, `read` on that workspace; [[submodule-server-people]]): bound
+  to that workspace and to the **folder of `path`** — the page, its siblings and their subfolders — for
+  15 minutes. `fetch` resolves it (`viewTokenPrincipal` → `viewPrincipal`) instead of the request's
+  cookies, on every request: a file outside that folder or workspace, or an expired, unknown or revoked
+  token, is anonymous and answered 403 by `routeAccess`, which still requires read on the workspace.
+  Revoking the device, removing the person or rotating the owner token drops its tokens. The page's own
+  script can read its token from `location.pathname` and send it away by navigation; what it sends reads
+  only that folder, briefly, never the principal's whole reach. A plain `/view/<workspace>/<path>`
+  keeps working for a cookie-bearing request, without its siblings. Never add CORS headers to it: they
+  would let any website read workspace files — any site can make an opaque-origin document, so even
+  `Access-Control-Allow-Origin: null` would. Known limitation that follows: what browsers fetch in CORS
+  mode from the page's opaque origin — a
   module script by `src` and `@font-face` files — does not load (classic scripts, inline modules,
   stylesheets, images and `data:` fonts do); lifting it needs an isolated preview origin, not CORS, the `fonts` poller's `fonts.changed` nudge reaching
   only sockets whose `?protocol=` is at least `FONTS_PROTOCOL_VERSION`; the **`/extensions/<name>/<token>/<file>`**
@@ -1100,7 +1181,7 @@ workspace or chat record is gone.
 enabled/confirmed choice before entering analytics attribution.
 
 - **Public surface (barrel):** `createServer`, `CreateServerOptions`, `RunningServer`, `bootHost`,
-  `BootHostOptions`, `BootedHost`, `BuildKind`, `reportDesktopError`.
+  `BootHostOptions`, `BootedHost`, `BuildKind`, `ownerUrl`, `reportDesktopError`.
 - **Allowed deps:** `contracts` (`PROTOCOL_VERSION`, feature-introduction versions, `WS_CHANNELS`); `shared` (`freePort`, `shellEnv` — for
   `boot.ts`; `codedError`; `paths` — the scratch-dir convention `chat.inspect` leaves uncounted); `persistence` (`dataDir` — where `crashLog.ts` writes,
   and the extension host's data and worktree roots); `@earendil-works/pi-coding-agent` (`getAgentDir`, the extension host's
@@ -1359,13 +1440,16 @@ enabled/confirmed choice before entering analytics attribution.
     `*.ts.net` is trusted by default: only Tailscale publishes those records, and `tailscale serve`
     forwards its MagicDNS `Host` even to a loopback-bound host. Dotless names (MagicDNS short names, LAN
     hosts) must be listed, because a hostile DNS search domain could rebind one.
-  - **`Origin`, upgrades only** (`/ws`, `/speech`). A present `Origin` must name the request's `Host`
+  - **`Origin`, upgrades and access writes** (`/ws`, `/speech`, and every `/access/*` request but `GET` /
+    `HEAD`, which signs in, claims, joins or signs out). A present `Origin` must name the request's `Host`
     (`host[:port]`, the `Host` default port read in the origin's scheme); `null` (an agent-written
     `/view/` page, a sandboxed frame) and every other origin are refused. The scheme is not compared: a
     TLS-terminating proxy (`tailscale serve` HTTPS) shows `https://` while the host sees HTTP, and only
     one server listens on a host:port. A missing `Origin` passes: Bun's and Node's `WebSocket` (the e2e
-    wire included) send none, and the threat is a browser. Plain HTTP routes need no Origin rule: writes
+    wire included) send none, and the threat is a browser. Other HTTP routes need no Origin rule: writes
     need a preflight the host never answers (next rule), and cross-origin reads stay opaque without CORS.
+    The access writes get one anyway, on top of their non-simple header (§ Access), because they mint
+    and drop the session cookies.
   - Same-origin clients pass unchanged: the Vite proxy keeps `Host` and `Origin` (`changeOrigin` off),
     desktop loads `http://127.0.0.1:<port>`, e2e pages load `http://localhost:<port>`.
   - A refusal warns through `logger("host")` with fixed text and a `RequestRefusedError`
@@ -1373,8 +1457,8 @@ enabled/confirmed choice before entering analytics attribution.
     page cannot flood the support logs; the refused name never enters the log (request-derived).
 - **An upload must carry its guard header, else 403:** a font `X-ThinkRail-Request: font-upload`
   (`USER_FONT_UPLOAD_HEADER`), a chat attachment `X-ThinkRail-Request: attachment-upload`
-  (`CHAT_ATTACHMENT_UPLOAD_HEADER`). The host has no auth and no CORS, and checks `Origin` only on socket
-  upgrades ([[architecture]] Decision 7). A cross-origin upload needs a CORS preflight — by the `PUT`
+  (`CHAT_ATTACHMENT_UPLOAD_HEADER`). The host sends no CORS, and checks `Origin` only on socket upgrades
+  and access writes ([[architecture]] Decision 7). A cross-origin upload needs a CORS preflight — by the `PUT`
   method, and by the non-simple header whatever the method — which both routes answer 405 with no `Access-Control-*` headers, so another
   website's write never leaves the browser; the same-origin client needs no preflight. Never add CORS
   headers to `/fonts/` or `/attachments/`, and keep the header check should either route ever accept a

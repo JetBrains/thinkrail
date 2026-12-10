@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
+	ACCESS_ROUTE,
 	CHAT_ATTACHMENTS_ROUTE,
 	EXTENSION_ASSETS_ROUTE,
 	IMAGES_ROUTE,
@@ -21,6 +22,7 @@ test("every host route the app composes is proxied by the Vite dev server", () =
 		EXTENSION_ASSETS_ROUTE.replace(/\/$/, ""),
 		IMAGES_ROUTE.replace(/\/$/, ""),
 		CHAT_ATTACHMENTS_ROUTE.replace(/\/$/, ""),
+		ACCESS_ROUTE.replace(/\/$/, ""),
 	]) {
 		expect(config).toContain(`"${route}"`);
 	}

@@ -315,7 +315,10 @@ export class WsTransport {
 			entry.resolve(msg.result);
 			return;
 		}
-		const message = msg.error ?? t("app.transport.requestFailed");
+		const message =
+			msg.errorCode === "ACCESS_DENIED"
+				? t("access.denied")
+				: (msg.error ?? t("app.transport.requestFailed"));
 		entry.reject(
 			msg.errorCode
 				? new RequestError(msg.errorCode, message, msg.errorDetail)

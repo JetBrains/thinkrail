@@ -1,0 +1,413 @@
+import { createHash } from "node:crypto";
+import { hostname } from "node:os";
+import {
+	type AccessChallenge,
+	type AccessErrorCode,
+	type AccessJoinResult,
+	type AccessJoinStatusResult,
+	type AccessPrincipalSummary,
+	type AccessViewToken,
+	type AccessWhoami,
+	base64UrlToBytes,
+	claimTranscript,
+	isAccessKey,
+	joinCode,
+	joinCodeInput,
+	joinTranscript,
+	normalizeAccessName,
+	sessionTranscript,
+} from "@thinkrail/contracts";
+import { ANONYMOUS, hostRoleOf, LOCAL_OWNER, type Principal } from "../access";
+import { Challenges } from "./challenges";
+import { type HostIdentity, loadIdentity, verifySignature } from "./identity";
+import { type JoinRecord, Joins } from "./joins";
+import { OwnerToken } from "./ownerToken";
+import { OwnerSessions, Sessions } from "./sessions";
+import { type DeviceOf, PeopleStore, type StoredPerson } from "./store";
+import { ClaimTokens, type Invite, Invites, type LinkToken, verifyTokenMac } from "./tokens";
+import { type ViewHolder, ViewTokens, viewFolderOf } from "./viewTokens";
+
+const ED25519_SIGNATURE_BYTES = 64;
+
+/** Everything the access flows read and change; one per host process and data dir. */
+export interface PeopleState {
+	readonly identity: HostIdentity;
+	readonly store: PeopleStore;
+	readonly ownerToken: OwnerToken;
+	readonly challenges: Challenges;
+	readonly claims: ClaimTokens;
+	readonly invites: Invites;
+	readonly joins: Joins;
+	readonly sessions: Sessions;
+	readonly ownerSessions: OwnerSessions;
+	readonly viewTokens: ViewTokens;
+	readonly hostName: string;
+	readonly now: () => number;
+}
+
+export interface PeopleStateOptions {
+	readonly now?: () => number;
+	readonly env?: NodeJS.ProcessEnv;
+	readonly hostName?: string;
+}
+
+export function createPeopleState(dir: string, options: PeopleStateOptions = {}): PeopleState {
+	const now = options.now ?? Date.now;
+	return {
+		identity: loadIdentity(dir),
+		store: new PeopleStore(dir, now),
+		ownerToken: new OwnerToken(dir, options.env),
+		challenges: new Challenges(now),
+		claims: new ClaimTokens(now),
+		invites: new Invites(now),
+		joins: new Joins(now),
+		sessions: new Sessions(now),
+		ownerSessions: new OwnerSessions(),
+		viewTokens: new ViewTokens(now),
+		hostName: options.hostName ?? hostname(),
+		now,
+	};
+}
+
+/** A refused access request: an expected outcome named by a closed code, never reported as a fault. */
+export class AccessFlowError extends Error {
+	readonly code: AccessErrorCode;
+
+	constructor(code: AccessErrorCode) {
+		super(`access refused: ${code}`);
+		this.name = "AccessFlowError";
+		this.code = code;
+	}
+}
+
+/** The credentials one request carries; the owner token or an owner session wins over a device session. */
+export interface AccessCredentials {
+	readonly ownerTokens?: readonly (string | null | undefined)[];
+	readonly ownerSession?: string | null;
+	readonly session?: string | null;
+}
+
+function personPrincipal(state: PeopleState, person: StoredPerson, deviceId: string): Principal {
+	return {
+		id: person.id,
+		kind: "person",
+		grants: person.grants,
+		personId: person.id,
+		deviceId,
+		generation: state.store.generation(person.id),
+	};
+}
+
+const ownerPrincipal = (state: PeopleState): Principal => ({
+	...LOCAL_OWNER,
+	generation: state.ownerToken.generation,
+});
+
+/** Whether nothing revoked, removed, re-roled or rotated the principal's credentials since it was resolved. */
+export function isCurrentPrincipal(state: PeopleState, principal: Principal): boolean {
+	if (principal.kind === "owner") return principal.generation === state.ownerToken.generation;
+	if (principal.personId === undefined) return true;
+	return principal.generation === state.store.generation(principal.personId);
+}
+
+export function principalFor(state: PeopleState, credentials: AccessCredentials): Principal {
+	if (
+		credentials.ownerTokens?.some((token) => state.ownerToken.matches(token)) ||
+		state.ownerSessions.has(credentials.ownerSession)
+	) {
+		return ownerPrincipal(state);
+	}
+	if (!credentials.session) return ANONYMOUS;
+	const session = state.sessions.resolve(credentials.session);
+	if (!session) return ANONYMOUS;
+	const found = state.store.findDevice(session.deviceId);
+	if (!found || found.person.id !== session.personId) {
+		state.sessions.drop(credentials.session);
+		return ANONYMOUS;
+	}
+	state.store.touch(found.device.id);
+	return personPrincipal(state, found.person, found.device.id);
+}
+
+/** `access.viewToken`: lends the principal's read access to the folder of `path`, for a short while. */
+export function mintViewToken(
+	state: PeopleState,
+	principal: Principal,
+	workspaceId: string,
+	path: string,
+): AccessViewToken {
+	const holder: ViewHolder | null =
+		principal.kind === "owner"
+			? { owner: true }
+			: principal.personId !== undefined && principal.deviceId !== undefined
+				? { personId: principal.personId, deviceId: principal.deviceId }
+				: null;
+	if (holder === null) throw new Error("Only a signed-in principal can open a browser view.");
+	const folder = typeof path === "string" ? viewFolderOf(path) : null;
+	if (typeof workspaceId !== "string" || workspaceId === "" || folder === null) {
+		throw new Error("Invalid browser view path.");
+	}
+	return state.viewTokens.mint(holder, workspaceId, folder);
+}
+
+/** Who a `/view/~<token>/<workspace>/<path>` request reads as: its token's holder, if it covers that file. */
+export function viewPrincipal(
+	state: PeopleState,
+	token: string,
+	workspaceId: string,
+	path: string,
+): Principal {
+	const holder = state.viewTokens.holderFor(token, workspaceId, path);
+	if (!holder) return ANONYMOUS;
+	if ("owner" in holder) return ownerPrincipal(state);
+	const found = state.store.findDevice(holder.deviceId);
+	return found ? personPrincipal(state, found.person, found.device.id) : ANONYMOUS;
+}
+
+export function summaryOf(state: PeopleState, principal: Principal): AccessPrincipalSummary {
+	if (principal.kind === "anonymous") return { kind: "anonymous", role: null };
+	const personId = principal.personId ?? state.store.ownerPersonId();
+	const person = personId === undefined ? undefined : state.store.person(personId);
+	return {
+		kind: principal.kind,
+		...(person ? { personId: person.id, name: person.name } : {}),
+		role: hostRoleOf(principal, state.now()),
+	};
+}
+
+export function whoami(
+	state: PeopleState,
+	principal: Principal,
+	protocolVersion: number,
+): AccessWhoami {
+	return {
+		hostId: state.identity.hostId,
+		fingerprint: state.identity.fingerprint,
+		hostName: state.hostName,
+		hostPublicKey: state.identity.publicKey,
+		protocolVersion,
+		principal: summaryOf(state, principal),
+	};
+}
+
+export function issueChallenge(state: PeopleState): AccessChallenge {
+	return state.challenges.issue();
+}
+
+/** A fresh claim link token while the host has no owner person, else null. */
+export function mintClaimToken(state: PeopleState): LinkToken | null {
+	return state.store.hasOwner() ? null : state.claims.mint();
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+	typeof value === "object" && value !== null && !Array.isArray(value);
+
+function field(body: Record<string, unknown>, name: string): string {
+	const value = body[name];
+	if (typeof value !== "string") throw new AccessFlowError("invalid-request");
+	return value;
+}
+
+function keyField(body: Record<string, unknown>, name: string): string {
+	const value = field(body, name);
+	if (!isAccessKey(value)) throw new AccessFlowError("invalid-request");
+	return value;
+}
+
+function nameField(body: Record<string, unknown>, name: string): string {
+	const value = normalizeAccessName(body[name]);
+	if (value === null) throw new AccessFlowError("invalid-request");
+	return value;
+}
+
+interface DeviceProof {
+	readonly devicePublicKey: string;
+	readonly challenge: string;
+	readonly signature: Uint8Array;
+}
+
+function proofOf(body: unknown): { body: Record<string, unknown>; proof: DeviceProof } {
+	if (!isRecord(body)) throw new AccessFlowError("invalid-request");
+	const signature = base64UrlToBytes(field(body, "signature"));
+	if (signature?.length !== ED25519_SIGNATURE_BYTES) throw new AccessFlowError("invalid-request");
+	return {
+		body,
+		proof: {
+			devicePublicKey: keyField(body, "devicePublicKey"),
+			challenge: keyField(body, "challenge"),
+			signature,
+		},
+	};
+}
+
+/** Uses the challenge up first, so a failed or replayed proof can never be retried with it. */
+function verifyProof(state: PeopleState, proof: DeviceProof, transcript: Uint8Array): void {
+	if (!state.challenges.consume(proof.challenge)) throw new AccessFlowError("invalid-proof");
+	if (!verifySignature(proof.devicePublicKey, transcript, proof.signature)) {
+		throw new AccessFlowError("invalid-proof");
+	}
+}
+
+export interface SignedIn {
+	readonly principal: Principal;
+	readonly session: { readonly value: string; readonly expiresAt: number };
+}
+
+function signedIn(state: PeopleState, found: DeviceOf): SignedIn {
+	state.store.touch(found.device.id);
+	return {
+		principal: personPrincipal(state, found.person, found.device.id),
+		session: state.sessions.create(found.person.id, found.device.id),
+	};
+}
+
+/** `POST /access/session`: a registered device signs the host's challenge. */
+export function signIn(state: PeopleState, body: unknown): SignedIn {
+	const { proof } = proofOf(body);
+	verifyProof(state, proof, sessionTranscript(state.identity.publicKey, proof.challenge));
+	const found = state.store.findDeviceByKey(proof.devicePublicKey);
+	if (!found) throw new AccessFlowError("unknown-device");
+	return signedIn(state, found);
+}
+
+function tokenOrRefuse<T>(lookup: T | "expired" | "unknown"): T {
+	if (lookup === "unknown") throw new AccessFlowError("unknown-token");
+	if (lookup === "expired") throw new AccessFlowError("expired");
+	return lookup;
+}
+
+function refuseRegistered(state: PeopleState, devicePublicKey: string): void {
+	if (state.store.findDeviceByKey(devicePublicKey)) throw new AccessFlowError("device-registered");
+}
+
+/** `POST /access/claim`: the first device of a host without an owner becomes the owner person's. */
+export function claim(state: PeopleState, input: unknown): SignedIn {
+	const { body, proof } = proofOf(input);
+	const tokenId = keyField(body, "tokenId");
+	const mac = field(body, "mac");
+	const personName = nameField(body, "personName");
+	const deviceName = nameField(body, "deviceName");
+	if (state.store.hasOwner()) throw new AccessFlowError("already-claimed");
+	const claimToken = tokenOrRefuse(state.claims.find(tokenId));
+	verifyProof(state, proof, claimTranscript(state.identity.publicKey, proof.challenge, tokenId));
+	if (!verifyTokenMac(claimToken.token, proof.devicePublicKey, proof.challenge, mac)) {
+		throw new AccessFlowError("invalid-proof");
+	}
+	refuseRegistered(state, proof.devicePublicKey);
+	state.claims.consume();
+	const owner = state.store.addPerson({ name: personName, role: "owner", owner: true });
+	const device = state.store.addDevice(owner.id, {
+		name: deviceName,
+		publicKey: proof.devicePublicKey,
+	});
+	return signedIn(state, { person: state.store.person(owner.id) ?? owner, device });
+}
+
+function joinCodeOf(state: PeopleState, proof: DeviceProof, inviteId: string): string {
+	const input = joinCodeInput(
+		state.identity.publicKey,
+		proof.challenge,
+		inviteId,
+		proof.devicePublicKey,
+	);
+	return joinCode(createHash("sha256").update(input).digest());
+}
+
+function admit(
+	state: PeopleState,
+	join: Pick<JoinRecord, "forPersonId" | "personName" | "role" | "deviceName" | "devicePublicKey">,
+): DeviceOf {
+	refuseRegistered(state, join.devicePublicKey);
+	const existing =
+		join.forPersonId === undefined ? undefined : state.store.person(join.forPersonId);
+	if (join.forPersonId !== undefined && !existing) throw new AccessFlowError("unknown-token");
+	const person = existing ?? state.store.addPerson({ name: join.personName, role: join.role });
+	const device = state.store.addDevice(person.id, {
+		name: join.deviceName,
+		publicKey: join.devicePublicKey,
+	});
+	return { person: state.store.person(person.id) ?? person, device };
+}
+
+export interface Joined {
+	readonly result: AccessJoinResult;
+	readonly signedIn?: SignedIn;
+}
+
+/** `POST /access/join`: a device opened an invite; it waits for approval unless the invite needs none. */
+export function join(state: PeopleState, input: unknown): Joined {
+	const { body, proof } = proofOf(input);
+	const inviteId = keyField(body, "inviteId");
+	const mac = field(body, "mac");
+	const deviceName = nameField(body, "deviceName");
+	const invite: Invite = tokenOrRefuse(state.invites.find(inviteId));
+	verifyProof(state, proof, joinTranscript(state.identity.publicKey, proof.challenge, inviteId));
+	if (!verifyTokenMac(invite.token, proof.devicePublicKey, proof.challenge, mac)) {
+		throw new AccessFlowError("invalid-proof");
+	}
+	refuseRegistered(state, proof.devicePublicKey);
+	const person =
+		invite.forPersonId === undefined ? undefined : state.store.person(invite.forPersonId);
+	if (invite.forPersonId !== undefined && !person) throw new AccessFlowError("unknown-token");
+	const personName =
+		person?.name ?? normalizeAccessName(body.personName) ?? normalizeAccessName(invite.name);
+	if (!personName) throw new AccessFlowError("invalid-request");
+	state.invites.delete(inviteId);
+	const request = {
+		personName,
+		deviceName,
+		devicePublicKey: proof.devicePublicKey,
+		...(invite.forPersonId ? { forPersonId: invite.forPersonId } : {}),
+		role: invite.role,
+	};
+	if (!invite.requireApproval) {
+		const admitted = signedIn(state, admit(state, request));
+		return {
+			result: { status: "joined", principal: summaryOf(state, admitted.principal) },
+			signedIn: admitted,
+		};
+	}
+	const pending = state.joins.add({ ...request, code: joinCodeOf(state, proof, inviteId) });
+	return { result: { status: "pending", joinId: pending.id, expiresAt: pending.expiresAt } };
+}
+
+/** The join a `join-status` body polls when it is well-formed and names a live pending join, else null. */
+export function pendingJoinPolled(state: PeopleState, input: unknown): string | null {
+	if (!isRecord(input) || typeof input.joinId !== "string") return null;
+	return state.joins.status(input.joinId) === "pending" ? input.joinId : null;
+}
+
+/** `POST /access/join-status`: what became of a waiting join. */
+export function joinStatus(state: PeopleState, input: unknown): AccessJoinStatusResult {
+	if (!isRecord(input)) throw new AccessFlowError("invalid-request");
+	const status = state.joins.status(field(input, "joinId"));
+	if (!status) throw new AccessFlowError("unknown-join");
+	return { status };
+}
+
+/** An owner approved a waiting join: its device (and person) is added, and it may now sign in. */
+export function approveJoin(state: PeopleState, joinId: string): DeviceOf {
+	const pending = state.joins.pendingJoin(joinId);
+	if (!pending) throw new AccessFlowError("unknown-join");
+	const admitted = admit(state, pending);
+	state.joins.decide(joinId, "approved");
+	return admitted;
+}
+
+export function denyJoin(state: PeopleState, joinId: string): void {
+	if (!state.joins.pendingJoin(joinId)) throw new AccessFlowError("unknown-join");
+	state.joins.decide(joinId, "denied");
+}
+
+/** `?owner=<token>`: a new owner session for a matching token, else null. */
+export function ownerSignIn(state: PeopleState, token: string): string | null {
+	return state.ownerToken.matches(token) ? state.ownerSessions.create() : null;
+}
+
+export function signOut(
+	state: PeopleState,
+	cookies: { readonly session: string | null; readonly ownerSession: string | null },
+): void {
+	if (cookies.session) state.sessions.drop(cookies.session);
+	if (cookies.ownerSession) state.ownerSessions.drop(cookies.ownerSession);
+}

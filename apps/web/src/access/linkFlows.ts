@@ -1,0 +1,89 @@
+import type {
+	AccessJoinResult,
+	AccessJoinStatus,
+	AccessJoinStatusResult,
+	AccessSignedIn,
+	AccessWhoami,
+} from "@thinkrail/contracts";
+import type { MessageKey } from "@thinkrail/locales";
+import { AccessRequestError, fetchChallenge, postAccess } from "./api";
+import type { AccessLink } from "./boot";
+import { signInWithStoredKey } from "./boot";
+import { deviceKeyFor } from "./deviceKey";
+import { claimRequest, joinRequest } from "./proofs";
+
+export interface LinkNames {
+	readonly personName?: string;
+	readonly deviceName: string;
+}
+
+/** The words for a failed claim or join step. */
+export function accessErrorKey(error: unknown): MessageKey {
+	const code = error instanceof AccessRequestError ? error.code : null;
+	switch (code) {
+		case "unknown-token":
+			return "access.error.unknownToken";
+		case "expired":
+			return "access.error.expired";
+		case "already-claimed":
+			return "access.error.alreadyClaimed";
+		case "device-registered":
+			return "access.error.deviceRegistered";
+		case "rate-limited":
+			return "access.error.rateLimited";
+		case "unreachable":
+			return "access.error.unreachable";
+		case null:
+			return error instanceof DOMException ? "access.error.noDeviceKey" : "access.error.failed";
+		default:
+			return "access.error.failed";
+	}
+}
+
+export async function claimHost(
+	who: AccessWhoami,
+	link: AccessLink,
+	names: LinkNames,
+): Promise<void> {
+	const key = await deviceKeyFor(who.hostId);
+	const { challenge } = await fetchChallenge();
+	await postAccess<AccessSignedIn>(
+		"claim",
+		await claimRequest(key, who.hostPublicKey, challenge, link.token, {
+			personName: names.personName ?? "",
+			deviceName: names.deviceName,
+		}),
+	);
+}
+
+export type JoinStart =
+	| { readonly status: "pending"; readonly joinId: string; readonly code: string }
+	| { readonly status: "joined" };
+
+export async function requestJoin(
+	who: AccessWhoami,
+	link: AccessLink,
+	names: LinkNames,
+): Promise<JoinStart> {
+	const key = await deviceKeyFor(who.hostId);
+	const { challenge } = await fetchChallenge();
+	const { request, code } = await joinRequest(key, who.hostPublicKey, challenge, link.token, names);
+	const result = await postAccess<AccessJoinResult>("join", request);
+	return result.status === "pending"
+		? { status: "pending", joinId: result.joinId, code }
+		: { status: "joined" };
+}
+
+export async function joinStatus(joinId: string): Promise<AccessJoinStatus> {
+	return (await postAccess<AccessJoinStatusResult>("join-status", { joinId })).status;
+}
+
+/** After an approval: sign in with the key the join was made with. */
+export async function signInAfterJoin(who: AccessWhoami): Promise<void> {
+	if (!(await signInWithStoredKey(who))) throw new AccessRequestError("unknown-device");
+}
+
+/** Leaves the link page for the app at the host's root, with the new session cookie. */
+export function openApp(): void {
+	location.replace("/");
+}

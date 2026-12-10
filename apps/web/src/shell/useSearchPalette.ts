@@ -42,6 +42,7 @@ import {
 	selectContextRepoProject,
 	selectHasTextSearchScope,
 	selectHistoryTarget,
+	selectHostAdmin,
 	selectHostReachable,
 	selectHostSearchAvailable,
 	selectRecordFirstPrompts,
@@ -167,9 +168,10 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 	});
 	useWorkspaceBackfill();
 	const firstPrompts = useAppStore(useShallow(selectRecordFirstPrompts));
+	const hostAdmin = useAppStore(selectHostAdmin);
 	const settingsGroups = useMemo(
-		() => settingsNavGroups(protocolVersion, options.hasUpdateSettings),
-		[protocolVersion, options.hasUpdateSettings],
+		() => settingsNavGroups(protocolVersion, options.hasUpdateSettings, hostAdmin),
+		[protocolVersion, options.hasUpdateSettings, hostAdmin],
 	);
 	const catalogContext = useSettingsCatalogContext();
 	const settingEntries = useMemo(

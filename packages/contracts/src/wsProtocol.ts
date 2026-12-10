@@ -1,3 +1,12 @@
+import type {
+	AccessInviteCreated,
+	AccessInviteParams,
+	AccessRole,
+	AccessState,
+	AccessViewToken,
+	AccessViewTokenParams,
+	ServerWelcomeAccess,
+} from "./access";
 import type { ChatAttachmentResult } from "./attachments";
 import type {
 	AppConfig,
@@ -173,7 +182,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 146;
+export const PROTOCOL_VERSION = 147;
+export const ACCESS_PROTOCOL_VERSION = 147;
 export const CONTEXT_BREAKDOWN_PROTOCOL_VERSION = 146;
 export const WORKTREE_DIRECTORY_PROTOCOL_VERSION = 145;
 export const SETTLED_REMOVAL_PROTOCOL_VERSION = 144;
@@ -296,6 +306,8 @@ export interface ServerWelcome {
 	config: AppConfig;
 	/** Voice input state, from `SPEECH_PROTOCOL_VERSION`; later changes arrive on `speech.changed`. */
 	speech?: SpeechStatus;
+	/** Who this connection acts as, from `ACCESS_PROTOCOL_VERSION`. */
+	access?: ServerWelcomeAccess;
 }
 
 /** A projectless chat: its `kind: "chat"` workspace in the Chats container plus the one session it owns. */
@@ -681,6 +693,18 @@ export const WS_METHODS = {
 	mcpReconnect: "mcp.reconnect",
 	mcpReadOutput: "mcp.readOutput",
 	mcpReadLog: "mcp.readLog",
+	accessState: "access.state",
+	accessInvite: "access.invite",
+	accessCancelInvite: "access.cancelInvite",
+	accessApproveJoin: "access.approveJoin",
+	accessDenyJoin: "access.denyJoin",
+	accessRenamePerson: "access.renamePerson",
+	accessRenameDevice: "access.renameDevice",
+	accessSetRole: "access.setRole",
+	accessRevokeDevice: "access.revokeDevice",
+	accessRemovePerson: "access.removePerson",
+	accessRotateOwnerToken: "access.rotateOwnerToken",
+	accessViewToken: "access.viewToken",
 } as const;
 
 export const WS_CHANNELS = {
@@ -721,6 +745,7 @@ export const WS_CHANNELS = {
 	extensionsChanged: "extensions.changed",
 	fontsChanged: "fonts.changed",
 	speechChanged: "speech.changed",
+	accessChanged: "access.changed",
 } as const;
 
 type SameUnion<A extends B, B extends C, C = A> = A;
@@ -1740,6 +1765,19 @@ export interface WsMethodMap {
 		result: McpReadOutputResult;
 	};
 	"mcp.readLog": { params: { workspaceId?: string; name: string }; result: McpServerLog };
+	"access.state": { params: Record<string, never>; result: AccessState };
+	"access.invite": { params: AccessInviteParams; result: AccessInviteCreated };
+	"access.cancelInvite": { params: { inviteId: string }; result: Ack };
+	"access.approveJoin": { params: { joinId: string }; result: Ack };
+	"access.denyJoin": { params: { joinId: string }; result: Ack };
+	"access.renamePerson": { params: { personId: string; name: string }; result: Ack };
+	"access.renameDevice": { params: { deviceId: string; name: string }; result: Ack };
+	"access.setRole": { params: { personId: string; role: AccessRole }; result: Ack };
+	"access.revokeDevice": { params: { deviceId: string }; result: Ack };
+	"access.removePerson": { params: { personId: string }; result: Ack };
+	/** The new token, so the client that rotated it can sign itself in again with `?owner=`. */
+	"access.rotateOwnerToken": { params: Record<string, never>; result: { token: string } };
+	"access.viewToken": { params: AccessViewTokenParams; result: AccessViewToken };
 }
 
 /** Payload of the `mcp.status` channel: one per-session snapshot per publish. */
@@ -1773,6 +1811,7 @@ export const WS_MAX_FRAME_BYTES = 16 * 1024 * 1024;
 
 export type WsErrorCode =
 	| "ACCESS_DENIED"
+	| "ACCESS_UNKNOWN"
 	| "UNKNOWN_COMMIT"
 	| "PUSH_AUTH_FAILED"
 	| "NOT_GIT"

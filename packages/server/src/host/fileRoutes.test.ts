@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { configurePiRuntime, configurePiRuntimeFactory } from "../agent";
 import { resetAnalyticsForTests } from "../analytics";
 import { resetJbcentralStateForTests } from "../auth";
+import { mintViewToken, peopleState, principalFor } from "../people";
 import { resetConfigCache } from "../settings";
 import {
 	BLOB_SIZE_LIMIT,
@@ -245,14 +246,32 @@ test("the host passes /files its maxBytes from the request URL", async () => {
 	try {
 		server = await createServer({ port: 0, host: "127.0.0.1", analytics: { mute: true } });
 		const base = `http://127.0.0.1:${server.port}/files/w1/notes.md`;
-		expect((await fetch(`${base}?maxBytes=8`)).status).toBe(200);
-		expect((await fetch(`${base}?maxBytes=7`)).status).toBe(413);
-		expect((await fetch(`${base}?maxBytes=x`)).status).toBe(400);
-		const view = await fetch(`http://127.0.0.1:${server.port}/view/w1/page.html`);
+		const headers = { Authorization: `Bearer ${server.ownerToken}` };
+		expect((await fetch(`${base}?maxBytes=8`)).status).toBe(403);
+		expect((await fetch(`${base}?maxBytes=8`, { headers })).status).toBe(200);
+		expect((await fetch(`${base}?maxBytes=7`, { headers })).status).toBe(413);
+		expect((await fetch(`${base}?maxBytes=x`, { headers })).status).toBe(400);
+		const view = await fetch(`http://127.0.0.1:${server.port}/view/w1/page.html`, { headers });
 		expect(view.status).toBe(200);
 		expect(view.headers.get("Content-Security-Policy")).toBe(
 			viewPolicy(`http://127.0.0.1:${server.port}/view/w1/`),
 		);
+		const owner = principalFor(peopleState(), { ownerTokens: [server.ownerToken] });
+		const { token } = mintViewToken(peopleState(), owner, "w1", "page.html");
+		const tokenView = await fetch(`http://127.0.0.1:${server.port}/view/~${token}/w1/page.html`);
+		expect(tokenView.status).toBe(200);
+		expect(tokenView.headers.get("Content-Security-Policy")).toBe(
+			viewPolicy(`http://127.0.0.1:${server.port}/view/~${token}/w1/`),
+		);
+		const docs = mintViewToken(peopleState(), owner, "w1", "docs/index.html").token;
+		const viewBase = `http://127.0.0.1:${server.port}/view/~`;
+		const viewed = (path: string) =>
+			fetch(`${viewBase}${path}`).then((response) => response.status);
+		expect(await viewed(`${docs}/w1/docs/shot.png`)).toBe(200);
+		expect(await viewed(`${docs}/w1/page.html`)).toBe(403);
+		expect(await viewed(`${docs}/w1/docs%2F..%2Fpage.html`)).toBe(403);
+		expect(await viewed(`${docs}/w2/docs/shot.png`)).toBe(403);
+		expect(await viewed("nope/w1/page.html")).toBe(403);
 	} finally {
 		await server?.shutdown();
 		resetAnalyticsForTests();

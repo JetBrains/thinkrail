@@ -23,6 +23,7 @@ import {
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
+import type { Principal } from "../access";
 import {
 	abortSession,
 	acknowledgeCompletion,
@@ -303,6 +304,7 @@ import {
 	unsettleWorkspace,
 	workspaceDiffStats,
 } from "../workspaces";
+import { accessWire } from "./accessWire";
 import { ackSend } from "./ackSend";
 import { copyLocalAttachment } from "./attachments";
 import { sessionProviderAnalytics } from "./authAnalytics";
@@ -418,6 +420,8 @@ export interface RequestContext {
 	clientKey: string;
 	/** The socket's advertised protocol; absent for in-process callers, who speak the current one. */
 	protocolVersion?: number;
+	/** Who the socket acts as; absent for in-process callers. */
+	principal?: Principal;
 	runHostUpdate?: () => void;
 }
 
@@ -813,6 +817,18 @@ function invalidSurveyOnThrow<T>(build: () => T): T {
 }
 
 const handlers: WsHandlers = {
+	"access.state": accessWire.state,
+	"access.invite": accessWire.invite,
+	"access.cancelInvite": accessWire.cancelInvite,
+	"access.approveJoin": accessWire.approveJoin,
+	"access.denyJoin": accessWire.denyJoin,
+	"access.renamePerson": accessWire.renamePerson,
+	"access.renameDevice": accessWire.renameDevice,
+	"access.setRole": accessWire.setRole,
+	"access.revokeDevice": accessWire.revokeDevice,
+	"access.removePerson": accessWire.removePerson,
+	"access.rotateOwnerToken": accessWire.rotateOwnerToken,
+	"access.viewToken": accessWire.viewToken,
 	"project.open": (params) => observeSetupAction("project_open", () => openProject(params.path)),
 	"project.inspect": (params) => inspectProjectPath(params.path),
 	"project.init": (params) => observeSetupAction("project_init", () => initProject(params.path)),

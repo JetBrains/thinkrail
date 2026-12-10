@@ -1,5 +1,5 @@
 export const DEFAULT_PORT = 24242;
-export const DEFAULT_HOST = "localhost";
+export const DEFAULT_HOST = "127.0.0.1";
 
 export interface CliOptions {
 	port: number;
@@ -57,6 +57,14 @@ Env:
                                        locales (default ~/.thinkrail; read by the host).
   THINKRAIL_NO_ANALYTICS               Same as --no-analytics (any non-empty value; read by the host).
   THINKRAIL_LOG_LEVEL                  Log level: debug|info|warn|error (default info; read by the host).`;
+
+const IPV4_LOOPBACK_BINDS: ReadonlySet<string> = new Set(["127.0.0.1", "0.0.0.0", "::"]);
+
+/** The origin the launcher opens and prints: `127.0.0.1` whenever the bind serves it, never `localhost`. */
+export function openOrigin(host: string, port: number): string {
+	if (IPV4_LOOPBACK_BINDS.has(host)) return `http://127.0.0.1:${port}`;
+	return host.includes(":") ? `http://[${host}]:${port}` : `http://${host}:${port}`;
+}
 
 function readFlagValue(arg: string, next: string | undefined): { value: string; consumed: number } {
 	const eq = arg.indexOf("=");

@@ -148,6 +148,20 @@ tab palette through the existing `fs.reveal` contract. Its socket observer ackno
 without launching a file manager. It checks clicked versus active paths, compact folders, keyboard
 menus, preview retention, host-platform labels, old hosts, reconnect gating and error feedback.
 
+## People and devices
+
+`access.spec.ts` drives the whole people flow through the real host and two browsers: the owner invites
+"Olya" as a Prompter from Settings → People & devices and copies the link (its token only in the fragment;
+a QR code beside it); a second context with `ANONYMOUS_STORAGE_STATE` opens it, sees the Join page with the
+name prefilled and the fragment gone from the address, and gets a six-digit code that the owner's pending
+row shows too; after Approve it loads the app as Olya, where `access.state` over its own socket answers
+`ACCESS_DENIED`, Settings has no People & devices, and it can start a chat without a project. Revoking her
+device from the owner's list closes her socket, her page locks itself, and a reload stays Locked. A third,
+anonymous context sees only the Locked page, with the fingerprint and no wire socket. `afterEach` removes
+every person but the owner and every open invite and waiting join over the wire, since `access/` survives
+the per-test reset. Its shots under `e2e/screenshots/access/` are review evidence only. The proofs, rate
+limits, claim, CSRF header, redirect and admin-only push are unit-covered in `packages/server`.
+
 ## Custom model servers
 
 `settings-custom-endpoints.spec.ts` uses a disposable loopback OpenAI-compatible server, including
@@ -666,6 +680,19 @@ caret line.
 
 ## Isolation contract
 
+**Every host is owned by the run's token.** `fixtures/paths.ts` creates `E2E_OWNER_TOKEN` once per runner
+process (`THINKRAIL_E2E_OWNER_TOKEN`, inherited by children like the speech run id) and every host — the
+source, binary, desktop and restart hosts — starts with it as `THINKRAIL_OWNER_TOKEN`
+(`fixtures/owner.ts`). Setup opens the host's `ownerUrl` as a launcher would (`writeOwnerStorageState`:
+`global-setup.ts` for the source and binary hosts, `run-desktop.ts` once the desktop host is up) and keeps
+the `tr_owner_<port>` owner-session cookie it sets in `E2E_OWNER_STORAGE_STATE`; the configs give every
+Playwright context that file through `use.storageState`, which also reaches `browser.newContext()` and API request
+contexts, so a page is the local owner without a spec doing anything; a spec that needs an anonymous
+browser passes `ANONYMOUS_STORAGE_STATE`. Raw wire clients pass `?owner=` (`fixtures/wire.ts`); sockets a
+page opens itself ride on its cookie. The session lives only as long as that host process, so a spec that
+restarts its own host (`ask-restart.live.spec.ts`) opens `ownerUrl` again afterwards instead of reloading.
+The binary host binds the CLI's default `127.0.0.1`, so its origin is `http://127.0.0.1:<port>`.
+
 The no-agent setup seeds a test-owned empty `models.json` and never reads or copies developer
 `auth.json` or `models.json`; provider scenarios use synthetic fixtures, and the separately authorized
 real-Central mode keeps its opaque-artifact-only credential contract above. Ambient credential environment
@@ -949,8 +976,9 @@ and the `Aa` / `W` toggles, the limit banner, the Project Home scope entering th
 palette command, double Shift staying inert over the window, the window staying inside a short and a
 narrow window (`expectDialogContained`), and the older-host notice with no `search.text` frame on the
 wire. Open-in-browser coverage (`open-in-browser.spec.ts`) writes a page and its sibling stylesheet into the
-fixture repository and pins the visualize card's action opening a new page at `/view/<workspace>/<path>` whose
-sibling sheet applies, whose inline script runs and whose `fetch` to the host is blocked, the Files tree menu
+fixture repository and pins the visualize card's action opening a new page at `/view/~<token>/<workspace>/<path>` whose
+sibling sheet applies, whose inline script runs and whose `fetch` to the host is blocked, whose token reads
+nothing outside the page's folder, the Files tree menu
 offering it for an HTML file and not for Markdown, and the file tab's toolbar carrying it — for an `.xhtml`
 file too, whose single renderer would otherwise hide the toolbar. Visualize coverage
 (`visualize.spec.ts`) independently seeds short historical tool-call/result transcripts through the

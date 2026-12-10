@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { RiBrainLine } from "@remixicon/react";
 import {
+	ACCESS_PROTOCOL_VERSION,
 	DEFAULT_MODEL_PROTOCOL_VERSION,
 	EXTENSION_CATALOG_PROTOCOL_VERSION,
 	MCP_PROTOCOL_VERSION,
@@ -71,6 +72,28 @@ describe("settingsNavGroups", () => {
 					SettingsSection.Updates,
 				],
 			],
+		]);
+	});
+
+	test("People & devices shows only to an admin of a host that has people", () => {
+		const has = (version: number, admin: boolean) =>
+			settingsNavGroups(version, false, admin)
+				.flatMap((group) => group.sections.map((section) => section.id))
+				.includes(SettingsSection.People);
+		expect(has(ACCESS_PROTOCOL_VERSION, true)).toBe(true);
+		expect(has(ACCESS_PROTOCOL_VERSION, false)).toBe(false);
+		expect(has(ACCESS_PROTOCOL_VERSION - 1, true)).toBe(false);
+		expect(
+			settingsNavGroups(ACCESS_PROTOCOL_VERSION, true, true)
+				.at(-1)
+				?.sections.map((section) => section.id),
+		).toEqual([
+			SettingsSection.Workspaces,
+			SettingsSection.Github,
+			SettingsSection.People,
+			SettingsSection.Notifications,
+			SettingsSection.Privacy,
+			SettingsSection.Updates,
 		]);
 	});
 

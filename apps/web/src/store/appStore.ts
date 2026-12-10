@@ -1,4 +1,7 @@
 import type {
+	AccessPrincipalSummary,
+	AccessState,
+	AccessViewToken,
 	AppConfig,
 	AppSurvey,
 	ChatContinuation,
@@ -25,6 +28,7 @@ import type {
 	ResourceRecord,
 	ReviewChangedPayload,
 	ReviewSnapshot,
+	ServerWelcomeAccess,
 	SessionEventPayload,
 	SessionQueueState,
 	SessionResources,
@@ -489,6 +493,7 @@ export const SettingsSection = {
 	Artifacts: "artifacts",
 	Subagents: "subagents",
 	Text: "text",
+	People: "people",
 } as const;
 export type SettingsSection = (typeof SettingsSection)[keyof typeof SettingsSection];
 
@@ -1156,6 +1161,14 @@ interface AppState {
 	hostPlatform: HostPlatform | null;
 	hostAppVersion: string | null;
 	hostUpdate: HostUpdateNotice | null;
+	/** Who this connection acts as, from its welcome; `null` from a host older than v147. */
+	accessPrincipal: AccessPrincipalSummary | null;
+	/** View tokens (`/view/~<token>/…`) this client holds, by workspace and folder; reset by every welcome. */
+	viewTokens: Record<string, AccessViewToken>;
+	installViewToken: (key: string, token: AccessViewToken) => void;
+	/** People & devices, for a principal with host `admin`; reset by every welcome. */
+	accessState: AccessState | null;
+	installAccessState: (state: AccessState | null) => void;
 	projects: Project[];
 	recentProjects: Project[];
 	workspaces: Record<string, Workspace[]>;
@@ -1345,6 +1358,7 @@ interface AppState {
 		hostUpdate?: HostUpdateNotice,
 		hostAppVersion?: string,
 		speech?: SpeechStatus,
+		access?: ServerWelcomeAccess,
 	) => void;
 	applyHostUpdate: (hostUpdate: HostUpdateNotice) => void;
 	installProjectSnapshot: (projects: Project[], recentProjects: Project[]) => void;
@@ -2671,6 +2685,12 @@ export const useAppStore = create<AppState>((set, get) => ({
 	hostPlatform: null,
 	hostAppVersion: null,
 	hostUpdate: null,
+	accessPrincipal: null,
+	viewTokens: {},
+	installViewToken: (key, token) =>
+		set((state) => ({ viewTokens: { ...state.viewTokens, [key]: token } })),
+	accessState: null,
+	installAccessState: (accessState) => set({ accessState }),
 	projects: [],
 	recentProjects: [],
 	workspaces: {},
@@ -3012,6 +3032,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 		hostUpdate,
 		hostAppVersion,
 		speech,
+		access,
 	) =>
 		set((state) => {
 			const openProjects = sortOpenProjects(projects.filter((project) => project.closed !== true));
@@ -3029,6 +3050,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 				hostUpdate: hostUpdate ?? null,
 				hostAppVersion: hostAppVersion ?? null,
 				speech: speech ?? null,
+				accessPrincipal: access?.principal ?? null,
+				viewTokens: {},
+				accessState: null,
 				...(config ? configPatch(config) : {}),
 				...reconcileProjectNavigation(state, openProjects),
 				...pruneExpandedProjects(state, openProjects),

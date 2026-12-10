@@ -9,6 +9,7 @@ describe("routeAccess", () => {
 		expect(access("/assets/index.js")).toBeNull();
 		expect(access("/health")).toBeNull();
 		expect(access("/ws")).toBeNull();
+		expect(access("/access/whoami")).toBeNull();
 	});
 
 	test("reads a workspace's files, blobs and previews by the workspace in the path", () => {
@@ -19,6 +20,7 @@ describe("routeAccess", () => {
 		expect(access("/files/w%201/src/a.ts")).toEqual(read("w 1"));
 		expect(access("/blob/w1/abc123/src/a.ts")).toEqual(read("w1"));
 		expect(access("/view/w1/index.html")).toEqual(read("w1"));
+		expect(access("/view/~token/w1/index.html")).toEqual(read("w1"));
 	});
 
 	test("treats a malformed workspace segment as naming nothing, so only a host grant passes", () => {

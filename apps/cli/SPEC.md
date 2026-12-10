@@ -27,7 +27,16 @@ and process-boot logic lives in `packages/server`.
 4. On interactive stdout render the shared recursive ThinkRail startup mark with honest `host ready`
    status + the resolved endpoint, retain the parse-stable `thinkrail → <url>` line, and open the browser
    there (cross-platform: `open` / `start` / `xdg-open`, best-effort), unless `--no-open`. Exit-only
-   commands and redirected output omit the mark.
+   commands and redirected output omit the mark. The printed and opened URL is `ownerUrl` over
+   `openOrigin` — `http://127.0.0.1:<port>/?owner=<token>` for a bind that serves IPv4 loopback (the
+   default `127.0.0.1`, `0.0.0.0`, `::`), else the bind host itself — with the host's owner token: the
+   host exchanges it for an HttpOnly owner-session cookie ([[submodule-server-host]] § Access), so only
+   someone who can read this terminal (or the 0600 `<dataDir>/access/owner-token`) opens the UI as the
+   owner; the mark shows the bare endpoint. Never `localhost`: the session cookie for `127.0.0.1` is not
+   sent to the `localhost:<port>` dev servers most tools print. A tab left open across a host restart
+   is signed out (the session lived in that process); the new printed link signs it in again. The
+   `thinkrail → <url>` line carries that owner URL; a reader that wants the endpoint takes its origin
+   (the binary smoke does).
 5. SIGINT / SIGTERM await the shared idempotent `server.shutdown()` before exit; they do not duplicate
    agent, analytics, or resource teardown.
 
@@ -40,7 +49,8 @@ is a **subcommand** (`thinkrail update [--channel stable|nightly]
 *Self-update* / *Uninstall* below. The set lives in `args.ts` (`parseSubcommand`) because the compiled
 entry needs it too: a subcommand never boots the host, so it must not pay for (or, in `uninstall`'s case,
 re-create) the staged asset cache. Otherwise the launch args: `--port` (stable default 24242,
-scans upward to the next free port on collision), `--host` (default `localhost`), `--no-open`,
+scans upward to the next free port on collision), `--host` (default `127.0.0.1`: Bun binds `localhost` to `::1` alone on macOS, which
+`127.0.0.1` would not reach), `--no-open`,
 `--no-analytics` (**per-run suppression of additional analytics only** — basic events remain on;
 the durable additional-data choice is Settings → Privacy, see [[submodule-server-analytics]]),
 `--verbose` (debug-level logging — threaded to `bootHost` as `verbose: true`; the log files under

@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -104,6 +104,14 @@ export const E2E_EXTENSION_CATALOG_URL = pathToFileURL(E2E_EXTENSION_CATALOG).hr
 export const E2E_EXTENSION_FIXTURES_DIR = join(E2E_DATA_DIR, "extension-fixtures");
 
 export const E2E_SPEECH_FIXTURE_DIR = join(E2E_DATA_DIR, "speech-fixture");
+
+/** The browser state every context starts with: the lane host's owner-session cookie, written at setup. */
+export const E2E_OWNER_STORAGE_STATE = join(E2E_DATA_DIR, "owner-storage-state.json");
+
+const ownerToken = process.env.THINKRAIL_E2E_OWNER_TOKEN || randomBytes(32).toString("base64url");
+process.env.THINKRAIL_E2E_OWNER_TOKEN = ownerToken;
+/** The owner token every host of this run starts with; child processes inherit it like the speech run id. */
+export const E2E_OWNER_TOKEN = ownerToken;
 
 process.env.THINKRAIL_E2E_SPEECH_RUN_ID ||= randomUUID();
 const speechRunKey = createHash("sha256")

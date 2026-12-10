@@ -424,9 +424,15 @@ treatment.
   binary viewer's `ResourceHost.FileActions` (`FileHostActions`) offers the same reveal, under the same rule,
   as a button after **Open externally** (`fs.openExternally`, from `FS_OPEN_EXTERNALLY_PROTOCOL_VERSION`,
   v140; hidden from older hosts, disabled while the host is unreachable, failing with a toast).
-  "Open in browser" opens the host's `/view/` URL with `window.open(…,
+  "Open in browser" opens the host's `/view/` URL (`resourceViewUrl`, carrying a view token as
+  `/view/~<token>/…`, since the opened page sends no cookie) with `window.open(…,
   "noopener,noreferrer")`: a new tab on the web, the system browser on the desktop
-  ([[submodule-server-host]] serves it sandboxed, [[module-desktop]] routes it to the OS). A compacted folder copies its deepest path, matching its label, and copying
+  ([[submodule-server-host]] serves it sandboxed, [[module-desktop]] routes it to the OS). The token reads
+  only the page's folder for 15 minutes (`access.viewToken`, from v147): while a control offering it is
+  mounted, `useViewToken` holds one for that folder in `store.viewTokens` and asks again a minute before
+  it expires, so a click opens at once — `window.open` after a wire round trip would lose the user
+  gesture Safari needs; a click with none held asks first, and opens the plain `/view/` URL if that
+  fails. A compacted folder copies its deepest path, matching its label, and copying
   neither opens nor selects the row. The row stays highlighted while its menu is open. From a host at
   `FS_MUTATIONS_PROTOCOL_VERSION` (v118) the menu adds the tree's two mutations, both host-owned and
   watcher-refreshed, never patched into the rows (`fileTreeActions`): **Copy** puts the row's entry — file,
@@ -1912,8 +1918,26 @@ a project picker, the prompt hero, and the reused
   as long as the host reports `restartRequired`; a failed load shows **Retry**. Pure draft helpers
   live in `panels/environmentDraft.ts`; the props-driven `EnvironmentForm` is what tests render. No folder
   picker: `dialog.selectDirectory` is the project-setup picker and records setup analytics.
+  **`PeopleSettings`** (the **People & devices** section, nav `settings-nav-people`, listed only at
+  `protocolVersion >= ACCESS_PROTOCOL_VERSION` and only to a connection with host admin — `settingsNavGroups`'
+  third argument, `selectHostAdmin`, hidden when unknown) manages who may open the host
+  ([[submodule-web-access]], [[submodule-server-people]]) from the store's `accessState` (fetched at
+  welcome for an admin and kept by `access.changed`; the section asks once more on mount when it is
+  missing, with Retry). Groups: **Invite** (rows *Invite a person* and *Add one of your devices*, each
+  opening `InviteDialog`); **Waiting for approval** (each pending join with its six-digit code, Approve and
+  Deny); **People**, owner first (rename; role menu and remove for everyone but the owner person);
+  **Devices**, one subheading per person, each device with when it was added and last seen, rename and
+  revoke; **Open invites** with Cancel; **Security** with *Rotate* owner token. Remove, revoke and rotate
+  confirm first and close the affected connections at once on the host; a rotation then reloads this page
+  through `/?owner=<new token>` so it stays signed in. `InviteDialog` asks for a name (optional; it starts
+  the name the invitee types), a role from `ROLE_COPY` (Viewer / Prompter / Full access / Owner, each with
+  one line saying plainly what it allows — Prompter and Full name the agent's and the shell's reach), *Ask
+  me to approve* (on by default) and an expiry (10 minutes to 7 days); for a device of an existing person
+  only approval and expiry. Its answer is the link (`access.inviteLink`) with Copy and a QR code
+  (`qrcode` 1.5.4, the version OLavrik's #1090 used). Every change goes through the wire; the push redraws
+  the section, and a failure is a toast.
   `ProvidersSettings`/`McpSettings`/`AppearanceSettings`/`LineWidthControl`/`ChatSettings`/`SubagentsSettings`/`TemplatesSettings`/
-  `WorkspacesSettings`/`PrivacySettings`/`ModelsSettings`/`FeedbackSettings`/`ExtensionsSettings`/`EnvironmentSettings`, the onboarding
+  `WorkspacesSettings`/`PrivacySettings`/`ModelsSettings`/`FeedbackSettings`/`ExtensionsSettings`/`EnvironmentSettings`/`PeopleSettings`, the onboarding
   `ConnectProviderDialog`/`CreateProjectDialog`/`OnboardingWizard`, and the app-wide **`SurveyInvitationDialog`** /
   **`SurveyWindow`** are the panels-owned **integration pieces** (store + transport).
   `SettingsDialog` receives the Layout and Keyboard sections, the optional Updates section and the

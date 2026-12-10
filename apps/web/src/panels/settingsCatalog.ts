@@ -703,6 +703,33 @@ export const SETTING = {
 		label: "settings.feedback.emailLabel",
 		keywords: ["feedback", "mail", "contact"],
 	},
+	invitePerson: {
+		id: "invite-person",
+		section: SettingsSection.People,
+		label: "settings.people.invite.label",
+		description: "settings.people.invite.description",
+		keywords: ["share", "access", "remote", "team", "link"],
+	},
+	addDevice: {
+		id: "add-device",
+		section: SettingsSection.People,
+		label: "settings.people.addDevice.label",
+		description: "settings.people.addDevice.description",
+		keywords: ["phone", "pair", "remote", "access"],
+	},
+	people: {
+		id: "people-list",
+		section: SettingsSection.People,
+		label: "settings.people.peopleTitle",
+		keywords: ["role", "access", "remove", "devices", "revoke"],
+	},
+	ownerToken: {
+		id: "owner-token",
+		section: SettingsSection.People,
+		label: "settings.people.ownerToken.label",
+		description: "settings.people.ownerToken.description",
+		keywords: ["rotate", "sign out", "security"],
+	},
 } as const satisfies Record<string, SettingEntry>;
 
 export const SETTINGS_CATALOG: readonly SettingEntry[] = Object.values(SETTING);
