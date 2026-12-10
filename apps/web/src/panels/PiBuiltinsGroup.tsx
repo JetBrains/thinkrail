@@ -173,6 +173,13 @@ export function McpEngineGroup() {
 	const workspaceId = useAppStore(selectActiveRepoWorkspaceId);
 	const trusted = useAppStore(selectActiveSubagentProjectTrust) === "granted";
 	const [attempt, setAttempt] = useState(0);
+	const [trustEpoch, setTrustEpoch] = useState(0);
+	const trustSeen = useRef(trusted);
+	useLayoutEffect(() => {
+		if (trustSeen.current === trusted) return;
+		trustSeen.current = trusted;
+		setTrustEpoch((epoch) => epoch + 1);
+	}, [trusted]);
 	const enabled = supportsPiPackages(protocolVersion);
 	const packages = usePiPackages({
 		enabled,
@@ -180,7 +187,7 @@ export function McpEngineGroup() {
 		packagesVersion: packagesVersion + attempt,
 		disabledPackages,
 		updateCheck: false,
-		scopeKey: trusted ? "trusted" : "untrusted",
+		scopeKey: `trust-${trustEpoch}`,
 	});
 	const { catalog } = packages;
 	const carryFocus = useRef(false);

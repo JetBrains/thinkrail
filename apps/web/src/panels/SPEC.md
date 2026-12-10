@@ -1161,7 +1161,8 @@ a project picker, the prompt hero, and the reused
   ("Reading the engine features…", `builtins-loading`), so a search jump lands however slow the read is,
   and if that row had focus when the list arrives, focus moves onto the group's first row; a failed read
   shows the group with an inline error and **Retry** (`builtins-failed`). The catalog is keyed by the
-  workspace, the project's trust (`scopeKey`, which re-lists with `force`) and `packagesVersion`; until a
+  workspace, a trust epoch that every trust transition bumps (`scopeKey`, which re-lists with `force`, so
+  returning to an earlier trust value never revives that value's catalog) and `packagesVersion`; until a
   catalog for the current key lands (`usePiPackages`' `current`) every switch and Reset is inert, so a row
   can never write the scope a superseded catalog reported (a trust grant elsewhere turning a
   repository-decided row into a user write). The MCP client's switch decides whether the page is read-only
@@ -1178,16 +1179,19 @@ a project picker, the prompt hero, and the reused
   trust value never reuses that value's confirmation — so a reply that a switch overtook is never shown
   and a new read is issued; the user list's held result carries the same key, and a write or probe whose
   key went stale meanwhile (a Sign out that finishes after a switch and its fresh list) never replaces the
-  held list: it re-reads under the current key. While a confirmed workspace list says MCP is handled
-  elsewhere, a change in any chat's MCP status generation (a chat whose reload just took over `/mcp`)
-  triggers one more fresh read in place, so re-enabling the client with a slow-reloading chat still unlocks
-  the page without reopening it. The same `listKey` gates Approve and Remove: they render only while the
+  held list: it re-reads under the current key. While a confirmed workspace list says pi's MCP client is on
+  but a live chat has no `/mcp` yet (`handledElsewhere.by` is `"pi settings"`, `MCP_AWAITING_CHAT_RELOAD`),
+  `McpChatReloadPoll` re-reads the list in place on the starting-poll backoff (`MCP_STARTING_POLL_MS`), a
+  bounded budget per read key, so re-enabling the client with a slow-reloading chat still unlocks the page
+  without reopening it. Rejected: re-reading on every chat's MCP status generation — a list read probes the
+  chats and publishes new generations itself, so it fed back into endless reads. The same `listKey` gates Approve and Remove: they render only while the
   key they opened under holds and the list is writable, close in a layout effect when it changes, and their
   submit refuses a stale key ("The server list changed while this was open"). **Add and Edit keep their
   drafts** through a key change (a trust revocation falls back to User scope, as above): they stay open,
   and while the list is unconfirmed or read-only they show "Your draft is kept; saving resumes once the list
   is back" with submit, import and Save disabled (`paused`), so nothing is attempted and the JSON importer
-  never rewrites the draft; Edit's Save also refuses a target that is gone from the fresh list or whose
+  never rewrites the draft; when the list read failed, the paused note also shows that error and the
+  page's **Retry**, which a modal would otherwise hide; Edit's Save also refuses a target that is gone from the fresh list or whose
   fingerprint changed. So a list is never editable after a failed read, also after
   leaving the section and coming back; only the latest read settles it (an older watch is disposed, an
   older effect is discarded). Rejected: a separate lock beside a still-rendered list (user, 2026-12-08:

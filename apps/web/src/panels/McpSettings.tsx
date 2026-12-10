@@ -64,6 +64,7 @@ import {
 import {
 	errorText,
 	getTransport,
+	MCP_STARTING_POLL_MS,
 	reloadSessionResourcesWithSkillBaseline,
 	requestMcpList,
 	requestUserMcpList,
@@ -90,6 +91,7 @@ import {
 } from "./mcpEntries";
 import { MCP_PRESETS, type McpPreset } from "./mcpPresets";
 import {
+	MCP_AWAITING_CHAT_RELOAD,
 	type McpChatFailure,
 	type McpRowAction,
 	type McpRowView,
@@ -807,19 +809,38 @@ export function McpNoWorkspace() {
 	);
 }
 
-/** Each chat's latest MCP status generation: it moves when a chat's MCP (re)starts, a list read never moves it. */
-function mcpSessionsKey(projection: McpWorkspaceProjection | undefined): string {
-	return Object.entries(projection?.sessions ?? {})
-		.map(([sessionId, held]) => `${sessionId}:${held.snapshot.generation}`)
-		.sort()
-		.join(",");
+/**
+ * While pi's MCP client is on but a live chat has not reloaded into `/mcp` yet, re-reads the list on the
+ * starting-poll backoff, a bounded budget per read key: no status a list read itself publishes drives it.
+ */
+function McpChatReloadPoll({ workspaceId }: { workspaceId: string }) {
+	useEffect(() => {
+		let attempt = 0;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		let stopped = false;
+		const next = () => {
+			const delay = MCP_STARTING_POLL_MS[attempt];
+			attempt += 1;
+			if (delay === undefined || stopped) return;
+			timer = setTimeout(() => {
+				requestMcpList("mcp.list", { workspaceId }, { fresh: true })
+					.catch(() => {})
+					.finally(next);
+			}, delay);
+		};
+		next();
+		return () => {
+			stopped = true;
+			clearTimeout(timer);
+		};
+	}, [workspaceId]);
+	return null;
 }
 
 function McpWorkspaceSettings({ workspace }: { workspace: Workspace }) {
 	const workspaceId = workspace.id;
 	const project = useAppStore((s) => s.projects.find((p) => p.id === workspace.projectId));
 	const projection = useAppStore((s) => s.mcpByWorkspace[workspaceId]);
-	const sessionsKey = useAppStore((s) => mcpSessionsKey(s.mcpByWorkspace[workspaceId]));
 	const connected = useAppStore((s) => s.status === "connected");
 	const welcome = useAppStore((s) => s.welcomeGeneration);
 	const packagesVersion = useAppStore((s) => s.packagesVersion);
@@ -848,26 +869,24 @@ function McpWorkspaceSettings({ workspace }: { workspace: Workspace }) {
 	}, [workspaceId, connected, readKey]);
 
 	const confirmed = confirmedRead === readKey && readFailure === null;
-	const handledElsewhere = confirmed && (projection?.handledElsewhere ?? null) !== null;
-	const sessionsSeen = useRef(sessionsKey);
-	useEffect(() => {
-		if (sessionsSeen.current === sessionsKey) return;
-		sessionsSeen.current = sessionsKey;
-		if (!connected || !handledElsewhere) return;
-		void requestMcpList("mcp.list", { workspaceId }, { fresh: true }).catch(() => {});
-	}, [sessionsKey, handledElsewhere, connected, workspaceId]);
-
+	const awaitingChatReload =
+		confirmed && projection?.handledElsewhere?.by === MCP_AWAITING_CHAT_RELOAD;
 	return (
-		<McpServersPanel
-			ops={workspaceOps(workspaceId)}
-			workspace={workspace}
-			projectName={project?.name}
-			trusted={trusted}
-			projection={confirmed ? projection : undefined}
-			readFailure={readFailure}
-			onRetry={() => setReadAttempt((attempt) => attempt + 1)}
-			listKey={readKey}
-		/>
+		<>
+			{connected && awaitingChatReload ? (
+				<McpChatReloadPoll key={readKey} workspaceId={workspaceId} />
+			) : null}
+			<McpServersPanel
+				ops={workspaceOps(workspaceId)}
+				workspace={workspace}
+				projectName={project?.name}
+				trusted={trusted}
+				projection={confirmed ? projection : undefined}
+				readFailure={readFailure}
+				onRetry={() => setReadAttempt((attempt) => attempt + 1)}
+				listKey={readKey}
+			/>
+		</>
 	);
 }
 
@@ -1382,6 +1401,8 @@ export function McpServersPanel({
 					projectScopeAvailable={trusted}
 					userOnly={!inProject}
 					paused={!writable}
+					pausedError={readFailure}
+					onRetry={onRetry}
 					onOpenChange={(open) => {
 						if (!open) setAdding(null);
 					}}
@@ -1420,6 +1441,8 @@ export function McpServersPanel({
 					target={editing}
 					onClose={() => setEditing(null)}
 					paused={!writable}
+					pausedError={readFailure}
+					onRetry={onRetry}
 					onSave={async (entry) => {
 						if (!live.current.writable) return t("mcp.settings.listNotWritable");
 						const current = servers?.find(

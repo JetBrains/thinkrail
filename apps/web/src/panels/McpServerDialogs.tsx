@@ -632,6 +632,8 @@ export function McpAddDialog({
 	projectScopeAvailable,
 	userOnly = false,
 	paused = false,
+	pausedError = null,
+	onRetry,
 	onOpenChange,
 	onAdd,
 	onEnableInProject,
@@ -644,6 +646,9 @@ export function McpAddDialog({
 	userOnly?: boolean;
 	/** The server list is refreshing or read-only: the draft stays, nothing submits. */
 	paused?: boolean;
+	/** Why the list could not be read, with the page's Retry, so a paused draft never hides it. */
+	pausedError?: string | null;
+	onRetry?: (() => void) | undefined;
 	onOpenChange: (open: boolean) => void;
 	onAdd: McpAddServers;
 	onEnableInProject?: ((name: string) => Promise<void>) | undefined;
@@ -821,13 +826,7 @@ export function McpAddDialog({
 						</div>
 					)}
 					{paused ? (
-						<p
-							role="status"
-							data-testid="mcp-add-paused"
-							className="text-text-muted tr-text-metadata"
-						>
-							{t("mcp.settings.listNotWritable")}
-						</p>
+						<McpPausedNote testId="mcp-add-paused" error={pausedError} onRetry={onRetry} />
 					) : null}
 					{failures.length > 0 ? (
 						<ul role="alert" data-testid="mcp-add-errors" className="flex flex-col gap-2">
@@ -928,15 +927,54 @@ function editErrors(
 	return { entry: edited.entry, errors: [...errors, ...edited.issues] };
 }
 
+function McpPausedNote({
+	testId,
+	error,
+	onRetry,
+}: {
+	testId: string;
+	error: string | null;
+	onRetry: (() => void) | undefined;
+}) {
+	const t = useT();
+	return (
+		<div role="status" data-testid={testId} className="flex flex-col items-start gap-4">
+			<p className="text-text-muted tr-text-metadata">{t("mcp.settings.listNotWritable")}</p>
+			{error ? (
+				<>
+					<p role="alert" className="text-feedback-error tr-text-metadata">
+						{t("mcp.settings.readFailed", { error })}
+					</p>
+					{onRetry ? (
+						<Button
+							variant="outline"
+							size="s"
+							tabIndex={0}
+							data-testid={`${testId}-retry`}
+							onClick={onRetry}
+						>
+							{t("common.retry")}
+						</Button>
+					) : null}
+				</>
+			) : null}
+		</div>
+	);
+}
+
 export function McpEditDialog({
 	target,
 	paused = false,
+	pausedError = null,
+	onRetry,
 	onClose,
 	onSave,
 }: {
 	target: McpEditTarget;
 	/** The server list is refreshing or read-only: the draft stays, Save waits. */
 	paused?: boolean;
+	pausedError?: string | null;
+	onRetry?: (() => void) | undefined;
 	onClose: () => void;
 	onSave: (entry: McpServerEntryInput) => Promise<string | null>;
 }) {
@@ -1015,13 +1053,7 @@ export function McpEditDialog({
 						</div>
 					)}
 					{paused ? (
-						<p
-							role="status"
-							data-testid="mcp-edit-paused"
-							className="text-text-muted tr-text-metadata"
-						>
-							{t("mcp.settings.listNotWritable")}
-						</p>
+						<McpPausedNote testId="mcp-edit-paused" error={pausedError} onRetry={onRetry} />
 					) : null}
 					{error ? (
 						<p role="alert" className="text-feedback-error tr-text-metadata">
