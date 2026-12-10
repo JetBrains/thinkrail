@@ -13,7 +13,11 @@ import {
 	SettingsNotice,
 	SettingsRow,
 } from "@/settingsKit";
-import { selectActiveRepoWorkspaceId, useAppStore } from "@/store";
+import {
+	selectActiveRepoWorkspaceId,
+	selectActiveSubagentProjectTrust,
+	useAppStore,
+} from "@/store";
 import { supportsPiPackages } from "@/transport";
 import { SETTING } from "./settingsCatalog";
 import { usePiPackages } from "./usePiPackages";
@@ -60,6 +64,7 @@ export function PiBuiltinsGroup({
 	settingsPath,
 	projectSettingsPath,
 	busy,
+	stale = false,
 	errors,
 	onToggle,
 }: {
@@ -68,6 +73,8 @@ export function PiBuiltinsGroup({
 	/** Where a row a repository entry decides is written. */
 	projectSettingsPath?: string | undefined;
 	busy: ReadonlySet<string>;
+	/** A newer catalog is pending (trust or a switch changed): the shown scope may be wrong, so nothing writes. */
+	stale?: boolean;
 	errors: ReadonlyMap<string, string>;
 	onToggle: (builtin: PiBuiltinExtension, enabled: boolean) => void;
 }) {
@@ -122,13 +129,13 @@ export function PiBuiltinsGroup({
 									label={t("settings.packages.enable", { name: title })}
 									testId={`builtin-toggle-${builtin.name}`}
 									tabIndex={0}
-									disabled={busy.has(key)}
+									disabled={stale || busy.has(key)}
 									onCheckedChange={(enabled) => onToggle(builtin, enabled)}
 								/>
 							}
 							reset={{
 								changed: !builtin.enabled,
-								disabled: busy.has(key),
+								disabled: stale || busy.has(key),
 								onReset: () => onToggle(builtin, true),
 							}}
 						/>
@@ -157,17 +164,14 @@ function EngineLoadingRow({ onLeaveFocused }: { onLeaveFocused: () => void }) {
 
 const LOADING_ROW = "builtins-loading";
 
-/**
- * The MCP servers page's group of pi's built-in MCP client and tool search, read through `packages.list`.
- * `onMcpChanged` runs whenever the effective MCP client switch changes in that catalog — a click here,
- * another window, the agent — so the page re-reads `mcp.list`, which decides whether it is read-only.
- */
-export function McpEngineGroup({ onMcpChanged }: { onMcpChanged?: (() => void) | undefined }) {
+/** The MCP servers page's group of pi's built-in MCP client and tool search, read through `packages.list`. */
+export function McpEngineGroup() {
 	const t = useT();
 	const protocolVersion = useAppStore((state) => state.protocolVersion);
 	const packagesVersion = useAppStore((state) => state.packagesVersion);
 	const disabledPackages = useAppStore((state) => state.disabledPackages);
 	const workspaceId = useAppStore(selectActiveRepoWorkspaceId);
+	const trusted = useAppStore(selectActiveSubagentProjectTrust) === "granted";
 	const [attempt, setAttempt] = useState(0);
 	const enabled = supportsPiPackages(protocolVersion);
 	const packages = usePiPackages({
@@ -176,19 +180,9 @@ export function McpEngineGroup({ onMcpChanged }: { onMcpChanged?: (() => void) |
 		packagesVersion: packagesVersion + attempt,
 		disabledPackages,
 		updateCheck: false,
+		scopeKey: trusted ? "trusted" : "untrusted",
 	});
 	const { catalog } = packages;
-	const mcpOn =
-		catalog === "loading" || catalog === "failed"
-			? undefined
-			: catalog.builtins.find((builtin) => builtin.name === "mcp")?.enabled;
-	const seenMcpOn = useRef<boolean | undefined>(undefined);
-	useEffect(() => {
-		if (mcpOn === undefined) return;
-		const previous = seenMcpOn.current;
-		seenMcpOn.current = mcpOn;
-		if (previous !== undefined && previous !== mcpOn) onMcpChanged?.();
-	}, [mcpOn, onMcpChanged]);
 	const carryFocus = useRef(false);
 	const onLeaveFocused = useCallback(() => {
 		carryFocus.current = true;
@@ -241,6 +235,7 @@ export function McpEngineGroup({ onMcpChanged }: { onMcpChanged?: (() => void) |
 			settingsPath={catalog.settingsPath}
 			projectSettingsPath={catalog.projectSettingsPath}
 			busy={packages.busy}
+			stale={!packages.current}
 			errors={packages.errors}
 			onToggle={packages.toggleBuiltin}
 		/>

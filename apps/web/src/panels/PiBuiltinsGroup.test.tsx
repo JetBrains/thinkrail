@@ -99,3 +99,20 @@ test("no built-ins, no group", () => {
 	);
 	expect(markup).toBe("");
 });
+
+test("a stale catalog keeps every switch and Reset inert", () => {
+	const markup = renderToStaticMarkup(
+		<PiBuiltinsGroup
+			builtins={BUILTINS}
+			settingsPath={USER_SETTINGS}
+			busy={none}
+			stale
+			errors={noErrors}
+			onToggle={noop}
+		/>,
+	);
+	expect(markup.match(/role="switch"[^>]*disabled=""/g) ?? []).toHaveLength(2);
+	expect(markup).toMatch(
+		/disabled=""[^>]*aria-label="Reset MCP client to default"|aria-label="Reset MCP client to default"[^>]*disabled=""/,
+	);
+});

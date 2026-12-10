@@ -7,7 +7,7 @@ import type {
 } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { errorText, getTransport, refreshExtensionCatalog } from "@/transport";
 import { type PiPackageAction, piPackageKey } from "./PiPackagesSettings";
 
@@ -20,6 +20,8 @@ export const UPDATE_CHECK_KEY = "\0check-updates";
 
 export interface PiPackagesController {
 	catalog: PiPackagesCatalog | "loading" | "failed";
+	/** Whether the catalog answers the current workspace, `scopeKey` and packages version (a list since then is pending). */
+	current: boolean;
 	updates: ReadonlySet<string>;
 	checkingUpdates: boolean;
 	busy: ReadonlySet<string>;
@@ -54,11 +56,14 @@ export function usePiPackages({
 	packagesVersion,
 	disabledPackages,
 	updateCheck = true,
+	scopeKey = "",
 }: {
 	enabled: boolean;
 	workspaceId: string | undefined;
 	packagesVersion: number;
 	disabledPackages: readonly string[];
+	/** More of what decides the catalog (the project's trust): a change re-lists with `force`. */
+	scopeKey?: string;
 	/** Off for a page that only reads the catalog (the MCP page's built-ins): the check spawns npm/git per package. */
 	updateCheck?: boolean;
 }): PiPackagesController {
@@ -70,20 +75,30 @@ export function usePiPackages({
 	const [errors, setErrors] = useState<ReadonlyMap<string, string>>(new Map());
 	const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
 	const [removeTarget, setRemoveTarget] = useState<PiPackageSummary | null>(null);
+	const [listedFor, setListedFor] = useState<string | null>(null);
 	const listGeneration = useRef(0);
 	const checkGeneration = useRef(0);
 	const scoped = workspaceId ? { workspaceId } : {};
+	const scope = `${workspaceId ?? ""}:${scopeKey}`;
+	const listKey = `${scope}:${packagesVersion}`;
+	const currentListKey = useRef(listKey);
+	useLayoutEffect(() => {
+		currentListKey.current = listKey;
+	}, [listKey]);
 
 	const listPackages = useCallback(
 		(force = false) => {
 			const generation = ++listGeneration.current;
+			const answers = currentListKey.current;
 			return getTransport()
 				.request("packages.list", {
 					...(workspaceId ? { workspaceId } : {}),
 					...(force ? { force } : {}),
 				})
 				.then((result) => {
-					if (generation === listGeneration.current) setCatalog(result);
+					if (generation !== listGeneration.current) return;
+					setCatalog(result);
+					setListedFor(answers);
 				})
 				.catch(() => {
 					if (generation === listGeneration.current) setCatalog("failed");
@@ -98,11 +113,10 @@ export function usePiPackages({
 			freshFor.current = null;
 			return;
 		}
-		const scope = workspaceId ?? "";
 		const force = freshFor.current !== scope;
 		freshFor.current = scope;
 		void listPackages(force);
-	}, [listPackages, packagesVersion, enabled, workspaceId]);
+	}, [listPackages, packagesVersion, enabled, scope]);
 
 	const setRowErrors = (keys: readonly string[], message: string | null) =>
 		setErrors((current) => {
@@ -239,6 +253,7 @@ export function usePiPackages({
 
 	return {
 		catalog,
+		current: listedFor === listKey,
 		updates,
 		checkingUpdates,
 		busy,

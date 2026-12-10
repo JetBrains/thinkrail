@@ -818,7 +818,13 @@ function McpWorkspaceSettings({ workspace }: { workspace: Workspace }) {
 	const [readFailure, setReadFailure] = useState<string | null>(null);
 	const [readAttempt, setReadAttempt] = useState(0);
 	const [confirmedRead, setConfirmedRead] = useState<string | null>(null);
-	const readKey = `${welcome}:${trusted}:${readAttempt}:${packagesVersion}`;
+	const readKey = `${welcome}:${readAttempt}:${packagesVersion}`;
+	const trustSeen = useRef(trusted);
+	useLayoutEffect(() => {
+		if (trustSeen.current === trusted) return;
+		trustSeen.current = trusted;
+		setReadAttempt((attempt) => attempt + 1);
+	}, [trusted]);
 
 	useEffect(() => {
 		if (!connected) return;
@@ -842,7 +848,6 @@ function McpWorkspaceSettings({ workspace }: { workspace: Workspace }) {
 			readFailure={readFailure}
 			onRetry={() => setReadAttempt((attempt) => attempt + 1)}
 			listKey={readKey}
-			onEngineChanged={() => setReadAttempt((attempt) => attempt + 1)}
 		/>
 	);
 }
@@ -859,7 +864,6 @@ function McpUserSettings() {
 			readFailure={list.readFailure}
 			onRetry={list.retry}
 			listKey={list.key}
-			onEngineChanged={list.refresh}
 		/>
 	);
 }
@@ -875,7 +879,6 @@ export function McpServersPanel({
 	readFailure,
 	onRetry,
 	listKey,
-	onEngineChanged,
 }: {
 	ops: McpOps;
 	workspace: Workspace | null;
@@ -885,9 +888,8 @@ export function McpServersPanel({
 	projection: McpWorkspaceProjection | undefined;
 	readFailure: string | null;
 	onRetry: () => void;
-	/** The read the shown list answers (packages state, Retry, welcome): a mutation dialog lives only while it holds. */
+	/** The read the shown list answers (packages state, trust, Retry, welcome): Edit, Approve and Remove live only while it holds; Add keeps its draft and refuses to submit while the list isn't writable. */
 	listKey: string;
-	onEngineChanged: () => void;
 }) {
 	const t = useT();
 	const workspaceId = workspace?.id;
@@ -917,7 +919,6 @@ export function McpServersPanel({
 	const [dialogsFor, setDialogsFor] = useState(listKey);
 	useLayoutEffect(() => {
 		if (dialogsFor === listKey) return;
-		setAdding(null);
 		setEditing(null);
 		setApproving(null);
 		setRemoving(null);
@@ -1351,9 +1352,9 @@ export function McpServersPanel({
 						)}
 					</SettingsGroup>
 				) : null}
-				<McpEngineGroup onMcpChanged={onEngineChanged} />
+				<McpEngineGroup />
 			</SettingsPage>
-			{adding && dialogsLive ? (
+			{adding ? (
 				<McpAddDialog
 					key={adding.key}
 					open
@@ -1366,6 +1367,9 @@ export function McpServersPanel({
 						if (!open) setAdding(null);
 					}}
 					onAdd={async (added, scope) => {
+						if (!live.current.writable) {
+							return added.map(({ name }) => ({ name, error: t("mcp.settings.listNotWritable") }));
+						}
 						setFeedback(null);
 						const { results, last } = await addServers(ops, added, scope);
 						if (last) setFeedback(ops.feedback(last));

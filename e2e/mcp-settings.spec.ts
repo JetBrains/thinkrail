@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
@@ -961,7 +961,7 @@ test("a search jump to Engine features follows a slow failed package list onto i
 	await closeSettings(page);
 });
 
-test("an open Add form closes on the MCP client switch before pi's package catalog answers", async ({
+test("an open Add form keeps its draft through the MCP client switch and refuses to submit while read-only", async ({
 	page,
 }) => {
 	writeFileSync(
@@ -969,7 +969,11 @@ test("an open Add form closes on the MCP client switch before pi's package catal
 		JSON.stringify({ mcpServers: { "user-alpha": { command: BUN, args: [STDIO_SERVER] } } }),
 	);
 	let holdCatalog = false;
-	await holdRequests(page, ({ method }) => holdCatalog && method === "packages.list");
+	const adds: string[] = [];
+	await holdRequests(page, ({ method, text }) => {
+		if (method === "mcp.add") adds.push(text);
+		return holdCatalog && method === "packages.list";
+	});
 	try {
 		await openAppFresh(page);
 		await openMcpSettings(page);
@@ -977,19 +981,82 @@ test("an open Add form closes on the MCP client switch before pi's package catal
 		await expect(settings.getByTestId("builtin-toggle-mcp")).toHaveAttribute("data-active", "true");
 		await settings.getByTestId("mcp-add").click();
 		const dialog = page.getByTestId("mcp-add-dialog");
-		await expect(dialog).toBeVisible();
+		await dialog.getByTestId("mcp-form-name").fill("user-beta");
+		await dialog.getByTestId("mcp-form-command").fill(BUN);
 
 		holdCatalog = true;
 		await setMcpClient(page, false);
-		await expect(dialog).toBeHidden({ timeout: 15_000 });
 		await expect(settings.getByTestId("mcp-handled-elsewhere")).toBeVisible({ timeout: 15_000 });
-		await expect(settings.getByTestId("mcp-add")).toBeDisabled();
+		await expect(dialog).toBeVisible();
+		await expect(dialog.getByTestId("mcp-form-name")).toHaveValue("user-beta");
+
+		await dialog.getByTestId("mcp-add-submit").click();
+		await dialog.getByTestId("mcp-add-confirm").click();
+		await expect(dialog.getByTestId("mcp-add-errors")).toContainText("Your draft is kept");
+		expect(adds).toEqual([]);
+		expect(userEntry("user-beta")).toBeUndefined();
+		await page.keyboard.press("Escape");
+		await expect(dialog).toBeHidden();
 		await closeSettings(page);
 	} finally {
 		try {
 			if (page.url().startsWith("http")) await setMcpClient(page, true);
 		} finally {
 			rmSync(USER_CONFIG, { force: true });
+		}
+	}
+});
+
+test("granting repository trust elsewhere keeps the engine switches inert until the repository's catalog arrives", async ({
+	page,
+}) => {
+	mkdirSync(PROJECT_CONFIG_DIR, { recursive: true });
+	writeFileSync(
+		join(PROJECT_CONFIG_DIR, "settings.json"),
+		JSON.stringify({ extensions: ["-builtin:mcp"] }),
+	);
+	let holdCatalog = false;
+	const socket = await holdRequests(
+		page,
+		({ method }) => holdCatalog && method === "packages.list",
+	);
+	const userSettings = join(E2E_PI_AGENT_DIR, "settings.json");
+	const userSettingsBefore = existsSync(userSettings) ? readFileSync(userSettings, "utf8") : null;
+	const wire = await (async () => {
+		await openFixtureProject(page);
+		return E2eWire.connect(Number(new URL(page.url()).port));
+	})();
+	try {
+		const project = (await wire.request("project.list", {}))[0];
+		if (!project) throw new Error("Missing fixture project");
+		await enterDefaultWorkspace(page);
+		await openMcpSettings(page);
+		const engine = page.getByTestId("settings-mcp").getByTestId("settings-builtins");
+		const mcpSwitch = engine.getByTestId("builtin-toggle-mcp");
+		await expect(mcpSwitch).toHaveAttribute("data-active", "true");
+		await expect(mcpSwitch).toBeEnabled();
+
+		holdCatalog = true;
+		await wire.request("project.setTrust", { id: project.id, trusted: true, resources: true });
+		await expect.poll(() => socket.held.length, { timeout: 15_000 }).toBeGreaterThan(0);
+		await expect(mcpSwitch).toBeDisabled();
+
+		holdCatalog = false;
+		for (const request of [...socket.held]) await socket.release(request);
+		await expect(mcpSwitch).toHaveAttribute("data-active", "false", { timeout: 15_000 });
+		await expect(engine.getByTestId("builtin-scope-mcp")).toBeVisible();
+		await expect(mcpSwitch).toBeEnabled();
+		expect(existsSync(userSettings) ? readFileSync(userSettings, "utf8") : null).toBe(
+			userSettingsBefore,
+		);
+		await closeSettings(page);
+	} finally {
+		try {
+			const project = (await wire.request("project.list", {}))[0];
+			if (project) await wire.request("project.setTrust", { id: project.id, trusted: false });
+		} finally {
+			wire.close();
+			rmSync(PROJECT_CONFIG_DIR, { recursive: true, force: true });
 		}
 	}
 });

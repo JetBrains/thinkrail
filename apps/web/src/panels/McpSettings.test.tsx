@@ -417,7 +417,6 @@ function renderPanel(
 				readFailure={null}
 				onRetry={() => {}}
 				listKey="test"
-				onEngineChanged={() => {}}
 			/>
 		</TooltipProvider>,
 	);

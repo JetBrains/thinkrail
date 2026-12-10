@@ -1027,6 +1027,7 @@
 	"mcp.settings.introNoWorkspace": "Tools from Model Context Protocol servers for your chats. User servers apply to every project; project servers live in a repository's .pi/mcp.json.",
 	"mcp.settings.introThisProject": "Tools from Model Context Protocol servers for chats in this project. User servers apply to every project; project servers live in this repository's .pi/mcp.json.",
 	"mcp.settings.listChanged": "The server list changed while this was open. Close it and try again.",
+	"mcp.settings.listNotWritable": "The server list is refreshing or can't be changed right now. Your draft is kept; try again once the list is back.",
 	"mcp.settings.loading": "Loading MCP servers",
 	"mcp.settings.noWorkspace": "Open a workspace to manage its MCP servers.",
 	"mcp.settings.projectEmpty": "No servers in this repository's .pi/mcp.json. Add one with the Project scope to share it with everyone who opens the repository.",
