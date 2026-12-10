@@ -505,10 +505,12 @@ export const CLIENT_PREFERENCE_DEFAULTS = {
 	doubleShiftSearch: true,
 	markdownOutlineSide: "right",
 	terminalCopyOnSelect: false,
+	composerCollapse: true,
 } as const satisfies {
 	doubleShiftSearch: boolean;
 	markdownOutlineSide: MarkdownOutlineSide;
 	terminalCopyOnSelect: boolean;
+	composerCollapse: boolean;
 };
 
 export interface CreationChatHandoff {
@@ -1287,6 +1289,7 @@ interface AppState {
 	jbcentralQuotaRefreshSeconds: number;
 	terminalReplayKb: number;
 	terminalCopyOnSelect: boolean;
+	composerCollapse: boolean;
 	terminalWindowsShell: TerminalWindowsShell;
 	composerGrowthLimit: ComposerGrowthLimit;
 	questionPanelHeight: number;
@@ -1690,6 +1693,7 @@ interface AppState {
 	closeShortcuts: () => void;
 	setDoubleShiftSearch: (enabled: boolean) => void;
 	setTerminalCopyOnSelect: (enabled: boolean) => void;
+	setComposerCollapse: (enabled: boolean) => void;
 	setChatMessageOrder: (order: ChatMessageOrder) => void;
 	setDiffWrapLines: (wrap: boolean) => void;
 	setMarkdownOutlineVisible: (visible: boolean) => void;
@@ -2789,6 +2793,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	jbcentralQuotaRefreshSeconds: DEFAULT_CONFIG.jbcentralQuotaRefreshSeconds,
 	terminalReplayKb: DEFAULT_CONFIG.terminalReplayKb,
 	terminalCopyOnSelect: CLIENT_PREFERENCE_DEFAULTS.terminalCopyOnSelect,
+	composerCollapse: CLIENT_PREFERENCE_DEFAULTS.composerCollapse,
 	terminalWindowsShell: DEFAULT_CONFIG.terminalWindowsShell,
 	composerGrowthLimit: DEFAULT_CONFIG.composerGrowthLimit,
 	questionPanelHeight: DEFAULT_CONFIG.questionPanelHeight,
@@ -5205,6 +5210,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 		set((state) =>
 			state.terminalCopyOnSelect === terminalCopyOnSelect ? state : { terminalCopyOnSelect },
 		),
+	setComposerCollapse: (composerCollapse) =>
+		set((state) => (state.composerCollapse === composerCollapse ? state : { composerCollapse })),
 	applyConfig: (config) => set(configPatch(config)),
 	requestToolView: (workspaceId, tool) =>
 		set((state) =>

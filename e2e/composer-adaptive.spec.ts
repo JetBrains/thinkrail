@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import {
 	closeSettings,
 	hideAuxiliaryWorkbench,
+	keepComposerFull,
 	openSettingsSection,
 	openWorkspaceChat,
 	PHONE_VIEWPORT,
@@ -14,6 +15,7 @@ async function box(locator: import("@playwright/test").Locator) {
 }
 
 test("idle composer keeps one message line above a stable controls row", async ({ page }) => {
+	await keepComposerFull(page);
 	await openWorkspaceChat(page);
 
 	const composer = page.getByTestId("chat-composer");
@@ -151,6 +153,7 @@ test("chat growth setting persists and compact means six visual lines", async ({
 });
 
 test("compact phone controls remain inside the chat viewport", async ({ page }) => {
+	await keepComposerFull(page);
 	await openWorkspaceChat(page);
 	await hideAuxiliaryWorkbench(page);
 	await page.setViewportSize(PHONE_VIEWPORT);
@@ -186,6 +189,7 @@ test("compact phone controls remain inside the chat viewport", async ({ page }) 
 test("pressing composer padding focuses the input without stealing control clicks", async ({
 	page,
 }) => {
+	await keepComposerFull(page);
 	await openWorkspaceChat(page);
 
 	const input = page.getByTestId("chat-input");
