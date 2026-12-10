@@ -94,6 +94,10 @@
 	--spacing-chat-gutter: var(--chat-gutter);
 	--spacing-window-chrome-inset-left: var(--window-chrome-inset-left, 0px);
 	--spacing-window-chrome-inset-right: var(--window-chrome-inset-right, 0px);
+	--spacing-safe-area-top: env(safe-area-inset-top, 0px);
+	--spacing-safe-area-right: env(safe-area-inset-right, 0px);
+	--spacing-safe-area-bottom: env(safe-area-inset-bottom, 0px);
+	--spacing-safe-area-left: env(safe-area-inset-left, 0px);
 	--animate-reveal: reveal 150ms ease-out;
 	@keyframes reveal {
 		from {

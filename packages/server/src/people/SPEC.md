@@ -141,7 +141,10 @@ removing a person drops theirs and forgets their invites and waiting joins. A ch
 returns a `Revoked` (`{ deviceId }`, `{ personId }` — a role change too, since a connection carries the
 grants it was admitted with —, `{ ownerToken }`, or `{ tailnet }` when Tailscale mode, serve trust or the
 owner's logins change), by which `host` closes the live connections it carried.
-A request naming a person, device, invite or join that is gone throws `AccessTargetGoneError`
+`peopleDevices` lists each person as a principal of their grants, whether they are the owner person, and
+the ids their connections carry as `deviceId` (devices and tailnet keys), for what the host sends on its
+own: a Web Push reaches the devices of the people whose grants read the chat ([[submodule-server-host]]
+§ Web Push). A request naming a person, device, invite or join that is gone throws `AccessTargetGoneError`
 (`CodedError("ACCESS_UNKNOWN")`): another owner changed it meanwhile.
 
 Ported in spirit from OLavrik's #1090 draft (`remote/identity.ts`, `remote/deviceRegistry.ts`): the key

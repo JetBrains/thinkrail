@@ -96,6 +96,8 @@ export const E2E_PICK_DIR_POINTER = join(E2E_DATA_DIR, "pick-dir");
 
 export const E2E_INSTALLED_FONTS = join(E2E_DATA_DIR, "installed-fonts.json");
 
+export const E2E_PUSH_OUTBOX = join(E2E_DATA_DIR, "push-outbox");
+
 /** The community catalog the host reads (`THINKRAIL_EXTENSION_CATALOG_URL`); a missing file is an unreachable catalog. */
 export const E2E_EXTENSION_CATALOG = join(E2E_DATA_DIR, "extension-catalog.json");
 export const E2E_EXTENSION_CATALOG_URL = pathToFileURL(E2E_EXTENSION_CATALOG).href;

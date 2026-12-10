@@ -1,0 +1,126 @@
+---
+id: submodule-web-shell-mobile
+type: submodule-design
+status: active
+title: shell/mobile — the phone projection of the same panels
+parent: submodule-web-shell
+depends-on: [submodule-web-panels, submodule-web-navigation, submodule-web-search]
+references: [architecture, remote-access, submodule-web-notifications, submodule-web-access]
+tags: [ui, mobile, public-surface-checked]
+---
+
+## Responsibility
+
+The phone shell: the panels, store and transport of the desktop shell, arranged as stacked full-height
+screens over a bottom tab bar instead of a docking workbench ([[architecture]] Decision 5, mockup
+`mobile-a-same-panels`, the design the user chose). It adds no data path of its own: every screen is a
+panel the desktop mounts, fed by the one store, and every navigation is a store action whose location
+the [[submodule-web-navigation]] route already serializes. It borrows OLavrik's phone draft (`pr-1090`
+`apps/web/src/phone`) for its ideas only — a pushed stack over three tabs, a back arrow plus an edge
+swipe, a header of back · title · location, `env(safe-area-inset-*)` spacers. No code was copied, and
+the draft's separate per-host stores, remote sessions and wire reads are deliberately not recreated.
+
+## Boundary
+
+- **Public surface (`index.ts`):**
+  - `MobileShell`
+  - `useMobileShell`
+  - `MOBILE_SHELL_QUERY`
+- **Owns:** the phone-class decision, the screen stack and its back/tab rules (`screens.ts`, pure), the
+  screen frame (header, edge swipe, body), the chip row, the tab bar, the Inbox list, and the
+  phone-local tab and open-tool state.
+- **Allowed deps:** the parent shell's shared workspace orchestration and resource bodies
+  (`workspaceResources.tsx`), its appearance effects (`useShellAppearance`), connection-status words
+  (`connectionStatus.ts`), `extensionEntryPoints` (`useChatActions`), `paletteNavigation` (the shared
+  navigator an Inbox pick opens through), `ExtensionPanelBody`, `LayoutSettings` / `KeyboardSettings`
+  (the same Settings sections), and the sibling barrels `layout` (`layoutTabName`,
+  `collectCenterGroups`, types) and `layoutState` (`useLocalLayoutState`); `panels` per-file, `chat`
+  app integration, `search` (`buildWorkItems`, `waitingItems`, `attentionLabel`), `notifications`,
+  `store`, `components`, `lib`, `@thinkrail/ui/*`, `@thinkrail/locales`, Remix Icon.
+- **Forbidden:** a second store, transport, cache or route; host reads a panel does not already make;
+  importing the desktop `Workbench`, `WorkspaceWorkbench` or `Shell`; keyboard-only machinery (global
+  chords, region tracker, Esc ladder, hint-mode overlays), which the desktop composition owns.
+
+## When it shows
+
+`Shell` renders `MobileShell` instead of its desktop layout while `MOBILE_SHELL_QUERY` matches: a coarse
+pointer with a viewport narrower than 768px, or shorter than 500px (a phone on its side), or in the
+standalone display mode (the installed app). A fine pointer never switches, however narrow the window:
+a desktop window narrowed with a mouse keeps its workbench rather than remounting every panel into a
+different arrangement mid-resize, and the narrow desktop layouts the suite pins stay reachable. The
+query is read through `lib`'s `useMediaQuery`, so the first render already picks the right shell and a
+rotation or a new display mode swaps them live; both mount the same appearance, layout-state,
+notification, continuation and creation-handoff effects.
+
+## The screen stack
+
+`mobileStack` derives the screens, root first, from what the store already holds plus two phone-local
+values:
+
+1. the tab's root — **Projects** (`ProjectTree`, or `WelcomePanel` while onboarding is active) or
+   **Inbox**;
+2. a selected worktree creation (`activeCreationId` with no active workspace) as
+   `WorkspaceCreationView`, or the active workspace's **chat**: the attention center tab when it is a
+   chat, else the placed tab of `selectWorkspaceChatTab`'s session, else the first placed chat
+   (`mobileChatTab`); with none, an empty screen whose New chat runs `startChatInTab`;
+3. an open **tool** — Files (`FilesPanel`), Terminal (`TerminalWorkbenchBody` for the active terminal,
+   a picker when there are several, New terminal when there is none) or Plan (`PlanPane` for the chat) —
+   phone-local and tied to its workspace, so it never follows into another one;
+4. the attention center tab when it is **not** a chat — a file, diff, Changes review, plan document,
+   extension panel or center terminal — rendered with the desktop's own resource bodies.
+
+Only the top screen mounts. The chat screen carries the chip row: Changes (`openChangesTab` at the
+workspace's diff scope, so the review lands as the center resource and its screen opens; absent for a
+chat without a project), Files, Terminal, Plan. A file tapped in Files or a file link in the chat
+becomes the center resource the same way, so it stands over the tool it came from.
+
+Because the chat and resource screens read the route's own state (`activeWorkspaceId` and the layout
+attention [[submodule-web-navigation]] derives its location from), a URL route opens the matching
+screen through the ordinary validated restore, and a reload stays where it was. That is how a phone lands
+on a chat from outside: a Web Push tap moves the installed app to the push's route
+([[submodule-web-notifications]] § Web Push), and a Remote control link opens its chat once the phone
+has joined ([[submodule-web-access]]); Settings → Notifications on the phone is where *Push to this
+device* is turned on. The phone's workspace
+views are this surface's local layout state like any window's ([[submodule-web-shell-layout-state]]);
+`useWorkspaceResources` — the very orchestration `WorkspaceWorkbench` mounts — keeps placements, chat
+catalog and exact-chat targets, terminals and placed resources converged, so passive auto-open,
+reconnect and deep-link behavior are the desktop's.
+
+**Back** (`mobileBack`, from the header arrow or a rightward swipe starting within 24px of the left
+edge, at least 64px long and mostly horizontal) closes a tool; from a resource it reselects the chat
+under it (`setActiveTab`), or closes the resource when the workspace has no chat (a center terminal
+instead leaves the workspace — closing it would end its shell); from the chat it leaves the workspace
+for its Project Home location (`goToProjectHome`, which keeps the project expanded); from a creation it
+returns to the project. Every step is a store navigation, so the browser's history and the route record
+it like any other. **A tab press** (`mobileTabPress`) on Projects or Inbox shows that root and leaves
+whatever is open; the phone keeps one stack, as the route keeps one location. Settings opens the
+existing `SettingsDialog`, the same sections as the desktop, and the tab reads selected while it is
+open.
+
+## Inbox
+
+The Inbox is the search palette's **Waiting for you**: `waitingItems(buildWorkItems(...))` over the
+normalized session state, so it lists every chat that needs input, failed or finished unread across the
+open projects, most urgent first, named and located exactly as the palette names them, including chats
+in workspaces this client never opened. A row opens through the shared `paletteNavigator` (the
+workspace row loaded when missing, a deleting workspace refused); it requests no composer focus, since
+on a phone that would raise the keyboard. The tab badge counts the same list.
+
+## Layout and tokens
+
+The frame is token-only: `h-`/`w-safe-area-*` spacers (sizing roles in `index.css` over
+`env(safe-area-inset-*, 0px)`, effective because `index.html`'s viewport has `viewport-fit=cover`) sit at
+the top, both sides and under the tab bar, so nothing hides under the notch or the home indicator; the
+gate keeps padding on the canonical steps, which is why insets are spacers, as the topbar's window-chrome
+insets are. The viewport also asks for `interactive-widget=resizes-content`, so Android shrinks the
+layout for the keyboard and the composer stays above it. Tab bar icons use the 20px size Button L gives
+its icon, the touch tier; the chips are text-only outline Buttons in a `Toolbar`, as the mockup draws
+them.
+
+## Known gaps
+
+- iOS Safari ignores `interactive-widget`; with the keyboard up the tab bar stays under the composer.
+- In a Safari tab the browser's own edge swipe also goes back, through history; the shell's swipe
+  matters in the installed app, where Safari has none.
+- Keyboard chords, the search palette and Find in Files are desktop-only; a phone reaches the same work
+  through the tree, the Inbox and the chips.

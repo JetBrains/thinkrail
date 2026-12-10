@@ -1,8 +1,11 @@
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Provider } from "@earendil-works/pi-ai";
 import type { OAuthCredentials, OAuthLoginCallbacks } from "@earendil-works/pi-ai/oauth";
 import { parsePort } from "@thinkrail/shared/freePort";
 import { configurePiRuntimeGenerationInitializer } from "./agent";
 import { bootHost, ownerUrl } from "./host";
+import type { WebPushFetch } from "./push";
 
 if (process.env.THINKRAIL_E2E_FAKE_OAUTH === "1") {
 	const fakeOauth = {
@@ -91,6 +94,21 @@ if (process.env.THINKRAIL_E2E_FAKE_OAUTH === "1") {
 	});
 }
 
+/** A fake push service for e2e: each push lands as a JSON file in `dir` and is accepted. */
+function recordPushes(dir: string): WebPushFetch {
+	let count = 0;
+	return async (url, init) => {
+		mkdirSync(dir, { recursive: true });
+		count += 1;
+		const file = join(dir, `${Date.now()}-${count}.json`);
+		const body = init.body instanceof Uint8Array ? Buffer.from(init.body).toString("base64") : "";
+		writeFileSync(`${file}.tmp`, JSON.stringify({ url, headers: init.headers, body }));
+		renameSync(`${file}.tmp`, file);
+		return new Response(null, { status: 201 });
+	};
+}
+
+const pushOutbox = process.env.THINKRAIL_E2E_PUSH_OUTBOX;
 const host = process.env.THINKRAIL_HOST ?? "localhost";
 const staticDir = process.env.THINKRAIL_STATIC_DIR;
 const rawPort = process.env.THINKRAIL_PORT;
@@ -114,6 +132,7 @@ const { port, ownerToken } = await bootHost({
 	portMode: envPort === undefined ? "free" : "exact",
 	resolveShellEnv: true,
 	...(staticDir ? { staticDir } : {}),
+	...(pushOutbox ? { push: { fetch: recordPushes(pushOutbox) } } : {}),
 	analytics: {
 		channel: "dev",
 		build: "source",

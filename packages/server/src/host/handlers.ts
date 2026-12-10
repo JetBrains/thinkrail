@@ -373,6 +373,7 @@ import {
 	observeSetupRead,
 	providerAvailability,
 } from "./productAnalytics";
+import { pushWire } from "./push";
 import {
 	appendRuleFor,
 	authoringTargetsFor,
@@ -833,6 +834,11 @@ const handlers: WsHandlers = {
 	"access.setTailscale": accessWire.setTailscale,
 	"access.relayLink": accessWire.relayLink,
 	"access.relayUnlink": accessWire.relayUnlink,
+	"push.vapidKey": pushWire.vapidKey,
+	"push.subscribe": pushWire.subscribe,
+	"push.unsubscribe": pushWire.unsubscribe,
+	"push.test": pushWire.test,
+	"push.openChat": pushWire.openChat,
 	"project.open": (params) => observeSetupAction("project_open", () => openProject(params.path)),
 	"project.inspect": (params) => inspectProjectPath(params.path),
 	"project.init": (params) => observeSetupAction("project_init", () => initProject(params.path)),

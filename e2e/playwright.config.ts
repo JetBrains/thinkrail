@@ -29,6 +29,7 @@ import {
 	E2E_PI_AGENT_DIR,
 	E2E_PICK_DIR_POINTER,
 	E2E_PORT,
+	E2E_PUSH_OUTBOX,
 	E2E_SPEECH_MANIFEST,
 } from "./fixtures/paths";
 import { REAL_SPEECH_E2E_ENV } from "./fixtures/speech";
@@ -108,6 +109,8 @@ export default defineConfig({
 			THINKRAIL_EXTENSION_CATALOG_URL: E2E_EXTENSION_CATALOG_URL,
 			// The host's installed-font list, read from this file per request instead of the OS font service.
 			THINKRAIL_INSTALLED_FONTS: E2E_INSTALLED_FONTS,
+			// Web Push goes to a fake push service that records each push as a file here (packages/server/src/dev.ts).
+			THINKRAIL_E2E_PUSH_OUTBOX: E2E_PUSH_OUTBOX,
 			// Voice input installs from a local fake engine and tiny model, never NVIDIA's servers —
 			// except in the opt-in real-engine run (voice-input.real.spec.ts).
 			...(process.env[REAL_SPEECH_E2E_ENV] === "1"

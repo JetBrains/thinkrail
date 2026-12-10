@@ -1,15 +1,20 @@
-import { DEFAULT_CONFIG } from "@thinkrail/contracts";
+import { DEFAULT_CONFIG, PUSH_PROTOCOL_VERSION } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import { Switch } from "@thinkrail/ui/switch";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
+	browserWebPush,
 	type NotificationChannel,
 	type NotificationPermissionState,
 	selectNotificationChannel,
+	type WebPushDevice,
+	type WebPushState,
+	webPushDevice,
 } from "@/notifications";
 import { SETTINGS_ROWS, SettingsNotice, SettingsPage, SettingsRow } from "@/settingsKit";
 import { toast, useAppStore } from "@/store";
+import { errorText, getTransport } from "@/transport";
 import { saveSettings } from "./saveSettings";
 import { isConfigDefault } from "./settingDefaults";
 import { SETTING, settingProps } from "./settingsCatalog";
@@ -78,6 +83,111 @@ export function NotificationPermissionNotice({
 	return null;
 }
 
+function thisDevicePush(): WebPushDevice | null {
+	const env = browserWebPush();
+	if (!env) return null;
+	return webPushDevice(
+		{
+			vapidKey: () => getTransport().request("push.vapidKey", {}),
+			subscribe: (subscription) =>
+				getTransport()
+					.request("push.subscribe", { subscription })
+					.then(() => {}),
+			unsubscribe: () =>
+				getTransport()
+					.request("push.unsubscribe", {})
+					.then(() => {}),
+		},
+		env,
+	);
+}
+
+function sendTestPush(failed: string, sent: string): void {
+	getTransport()
+		.request("push.test", {})
+		.then((result) => (result.sent > 0 ? toast.success(sent) : toast.error(failed)))
+		.catch((err: unknown) => toast.error(errorText(err, failed)));
+}
+
+function PushToThisDevice() {
+	const t = useT();
+	const isDevice = useAppStore((s) => s.accessPrincipal?.kind === "person");
+	const [device] = useState(thisDevicePush);
+	const [state, setState] = useState<WebPushState | null>(null);
+	const [busy, setBusy] = useState(false);
+	const usable = device !== null && isDevice;
+
+	useEffect(() => {
+		if (!device || !isDevice) return;
+		let cancelled = false;
+		device
+			.state()
+			.then((next) => {
+				if (!cancelled) setState(next);
+			})
+			.catch(() => {
+				if (!cancelled) setState("off");
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [device, isDevice]);
+
+	const toggle = (on: boolean) => {
+		if (!device || busy) return;
+		setBusy(true);
+		const failed = t("settings.notifications.push.failed");
+		(on ? device.subscribe() : device.unsubscribe())
+			.then(setState)
+			.catch((err: unknown) => toast.error(errorText(err, failed), failed))
+			.finally(() => setBusy(false));
+	};
+
+	const description = !device
+		? t("settings.notifications.push.unsupported")
+		: !isDevice
+			? t("settings.notifications.push.noDevice")
+			: state === "denied"
+				? t("settings.notifications.push.blocked")
+				: t(SETTING.webPush.description);
+
+	return (
+		<SettingsRow
+			{...settingProps(t, SETTING.webPush)}
+			description={description}
+			testId="web-push-row"
+			control={
+				<div className="flex items-center gap-8">
+					{usable && state === "on" ? (
+						<Button
+							variant="outline"
+							size="m"
+							tabIndex={0}
+							data-testid="web-push-test"
+							onClick={() =>
+								sendTestPush(
+									t("settings.notifications.push.testFailed"),
+									t("settings.notifications.push.testSent"),
+								)
+							}
+						>
+							{t("settings.notifications.push.test")}
+						</Button>
+					) : null}
+					<Switch
+						checked={usable && state === "on"}
+						disabled={!usable || busy || state === null || state === "denied"}
+						label={t(SETTING.webPush.label)}
+						testId="web-push-toggle"
+						tabIndex={0}
+						onCheckedChange={toggle}
+					/>
+				</div>
+			}
+		/>
+	);
+}
+
 export function NotificationsSettings() {
 	const t = useT();
 	const enabled = useAppStore((s) => s.notificationsEnabled);
@@ -110,6 +220,7 @@ export function NotificationsSettings() {
 	};
 
 	const browserPermission = enabled && channelKind === "browser" ? permission : "granted";
+	const pushAvailable = useAppStore((s) => (s.protocolVersion ?? 0) >= PUSH_PROTOCOL_VERSION);
 
 	return (
 		<SettingsPage
@@ -140,6 +251,7 @@ export function NotificationsSettings() {
 					}
 				/>
 				<NotificationPermissionNotice permission={browserPermission} onAllow={requestPermission} />
+				{pushAvailable ? <PushToThisDevice /> : null}
 			</div>
 		</SettingsPage>
 	);

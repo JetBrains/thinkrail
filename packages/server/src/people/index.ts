@@ -28,6 +28,8 @@ export {
 	cancelInvite,
 	createInvite,
 	denyPendingJoin,
+	type PersonDevices,
+	peopleDevices,
 	type Revoked,
 	removePerson,
 	renameDevice,

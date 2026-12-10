@@ -20,6 +20,7 @@ import {
 } from "@thinkrail/ui/dialog";
 import { focusAndReveal } from "@thinkrail/ui/focus";
 import {
+	type ReactNode,
 	useCallback,
 	useEffect,
 	useInsertionEffect,
@@ -142,6 +143,7 @@ export default function ChatView({
 	landingChord,
 	suggestionShortcuts,
 	chatActions = NO_CHAT_ACTIONS,
+	headerAction,
 }: {
 	sessionId: string;
 	workspaceId: string;
@@ -149,6 +151,7 @@ export default function ChatView({
 	landingChord: string;
 	suggestionShortcuts: readonly SuggestionShortcut[];
 	chatActions?: readonly ChatAction[];
+	headerAction?: ReactNode;
 }) {
 	const t = useT();
 	const sessionExists = useAppStore((s) => s.sessions[sessionId] !== undefined);
@@ -998,6 +1001,7 @@ export default function ChatView({
 					stats={stats}
 					statusEntries={Object.entries(extUiStatus)}
 					links={headerLinks}
+					action={persisted ? headerAction : undefined}
 					onOpenContext={openContext}
 					skillsStale={skillsStale}
 					{...(projectId ? { onOpenSkills: () => setSkillsOpen(true) } : {})}

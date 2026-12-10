@@ -1466,7 +1466,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   findings to look at", `badgedName`) and the footnote's own tooltip says the same. The tooltip sits on
   the footnote, not the button, so a badge appearing or going away never
   remounts the focused link; without a badge it is the plain link. Every action opens a tab; nothing shows beside the chat inside its tab (user
-  decision 2026-11-30, [[module-ext-session-insights]] § Decisions). Its **Skills** button is the presentational **`SkillsButton`**
+  decision 2026-11-30, [[module-ext-session-insights]] § Decisions). Before the Skills button sits the
+  shell's `headerAction` for a saved chat — opaque to chat: today the panels' *Remote control* button. Its **Skills** button is the presentational **`SkillsButton`**
   primitive — a `BookOpen` pill, badged when a skill dir changed on disk — also shared with
   `NewWorkspaceDialog` so the two triggers cannot drift), and **`SkillsDialog`** (the **Skills manager**: a catalog
   grouped by source with **sticky section headers** — the first-party **ThinkRail** and **Pi** groups lead

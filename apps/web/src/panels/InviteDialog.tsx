@@ -50,7 +50,7 @@ export type InviteTarget =
 	| { readonly kind: "person" }
 	| { readonly kind: "device"; readonly person: AccessPerson };
 
-interface CreatedLink {
+export interface CreatedLink {
 	readonly link: string;
 	readonly expiresAt: number;
 	readonly name: string | null;
@@ -105,7 +105,14 @@ function RoleChoice({
 	);
 }
 
-function LinkView({ created }: { created: CreatedLink }) {
+/** An invite link with Copy and its QR code; `descriptionKey` (with its `{{time}}`) words it, by default for a person invited. */
+export function LinkView({
+	created,
+	descriptionKey,
+}: {
+	created: CreatedLink;
+	descriptionKey?: MessageKey;
+}) {
 	const t = useT();
 	const now = useNow();
 	const [qr, setQr] = useState<string | null>(null);
@@ -127,14 +134,16 @@ function LinkView({ created }: { created: CreatedLink }) {
 	return (
 		<div className="flex flex-col gap-12">
 			<p className="tr-text-ui text-text-muted">
-				{created.name
-					? t("settings.people.inviteDialog.linkDescriptionNamed", {
-							time: expiryText(t, created.expiresAt, now),
-							name: created.name,
-						})
-					: t("settings.people.inviteDialog.linkDescription", {
-							time: expiryText(t, created.expiresAt, now),
-						})}
+				{descriptionKey
+					? t(descriptionKey, { time: expiryText(t, created.expiresAt, now) })
+					: created.name
+						? t("settings.people.inviteDialog.linkDescriptionNamed", {
+								time: expiryText(t, created.expiresAt, now),
+								name: created.name,
+							})
+						: t("settings.people.inviteDialog.linkDescription", {
+								time: expiryText(t, created.expiresAt, now),
+							})}
 			</p>
 			<div className="flex gap-8">
 				<input

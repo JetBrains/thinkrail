@@ -23,6 +23,17 @@ export const resourceLocator: ResourceLocator = {
 	sessionOfDialog: extUiSessionId,
 };
 
+/** Whether the principal's grants let it read the session, as a `read` request naming it is checked. */
+export function canReadSession(principal: Principal, sessionId: string): boolean {
+	try {
+		authorizeAccess(principal, "read", [{ kind: "session", id: sessionId }], resourceLocator);
+		return true;
+	} catch (error) {
+		if (error instanceof AccessDeniedError) return false;
+		throw error;
+	}
+}
+
 /** A 403 for an HTTP request or side socket the principal may not make, or `null` to serve it. */
 export function refusedRoute(principal: Principal, url: URL, method: string): Response | null {
 	const route = routeAccess(url, method);

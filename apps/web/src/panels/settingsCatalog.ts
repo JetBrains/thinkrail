@@ -14,6 +14,7 @@ import {
 	OTHER_AGENT_SKILLS_PROTOCOL_VERSION,
 	PI_PACKAGES_PROTOCOL_VERSION,
 	PROJECTS_FOLDER_PROTOCOL_VERSION,
+	PUSH_PROTOCOL_VERSION,
 	QUESTION_PANEL_PROTOCOL_VERSION,
 	RELAY_PROTOCOL_VERSION,
 	REPEAT_HINT_PROTOCOL_VERSION,
@@ -670,6 +671,14 @@ export const SETTING = {
 		label: "settings.notifications.enable",
 		description: "settings.notifications.browserDescription",
 		keywords: ["alert"],
+	},
+	webPush: {
+		id: "web-push",
+		section: SettingsSection.Notifications,
+		label: "settings.notifications.push.label",
+		description: "settings.notifications.push.description",
+		keywords: ["push", "phone", "mobile", "alert", "test"],
+		requiresProtocolVersion: PUSH_PROTOCOL_VERSION,
 	},
 	usageAnalytics: {
 		id: "usage-analytics",
