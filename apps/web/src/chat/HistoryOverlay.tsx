@@ -18,6 +18,7 @@ import {
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { useLocalKeys } from "@thinkrail/ui/local-keys";
 import { IconTooltip } from "@thinkrail/ui/tooltip";
+import { cn } from "@thinkrail/ui/utils";
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useNow } from "@/components/useNow";
 import { LOCAL_KEY_DEFAULTS } from "@/keybindings";
@@ -449,6 +450,7 @@ export interface HistoryOverlayProps {
 	onDeleteChat: (workspaceId: string, sessionId: string) => void;
 	canDeleteChat: (workspaceId: string) => boolean;
 	onSetScope: (kind: HistoryScope["kind"]) => void;
+	side?: "above" | "below";
 }
 
 export function HistoryOverlay(props: HistoryOverlayProps) {
@@ -470,6 +472,7 @@ function HistoryPicker({
 	onDeleteChat,
 	canDeleteChat,
 	onSetScope,
+	side = "above",
 }: HistoryOverlayProps) {
 	const t = useT();
 	const keys = useLocalKeys("history", LOCAL_KEY_DEFAULTS.history);
@@ -709,7 +712,10 @@ function HistoryPicker({
 			ref={rootRef}
 			data-testid="history-overlay"
 			data-stage={stage}
-			className="absolute bottom-full left-8 right-8 z-20 mb-4 flex flex-col overflow-hidden rounded-lg border border-border-default bg-container-elevated-bg shadow-[var(--shadow-md)]"
+			className={cn(
+				"absolute right-8 left-8 z-20 flex flex-col overflow-hidden rounded-lg border border-border-default bg-container-elevated-bg shadow-[var(--shadow-md)]",
+				side === "below" ? "top-full mt-4" : "bottom-full mb-4",
+			)}
 		>
 			<div className="flex items-center gap-8 border-b border-border-default p-8">
 				<input

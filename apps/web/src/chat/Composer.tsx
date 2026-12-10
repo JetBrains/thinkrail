@@ -273,7 +273,8 @@ interface ComposerProps {
 	activity?: StreamStatus | null;
 	activityPreview?: ReactNode;
 	outcome?: RoundOutcome | null;
-	background?: (placement: BubblePlacement) => ReactNode;
+	background?: (placement: BubblePlacement, opensDown: boolean) => ReactNode;
+	placement?: "bottom" | "header";
 }
 
 export interface ComposerHandle {
@@ -331,6 +332,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		activityPreview,
 		outcome = null,
 		background,
+		placement = "bottom",
 	},
 	handleRef,
 ) {
@@ -457,7 +459,16 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		submitError === null &&
 		!uploading &&
 		!dictating;
-	const collapsed = isComposerCollapsed({ collapsible, holdOpen, focusInside, empty, opened });
+	const top = placement === "header";
+	const holdForChips =
+		top && (attachmentCount > 0 || attachmentErrors.length > 0 || pendingImages > 0);
+	const collapsed = isComposerCollapsed({
+		collapsible,
+		holdOpen: holdOpen || holdForChips,
+		focusInside,
+		empty,
+		opened,
+	});
 	useLayoutEffect(() => {
 		const textarea = ref.current;
 		if (!collapsed || !textarea) return;
@@ -797,7 +808,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			: null;
 	const withPreview = (node: ReactNode) =>
 		activityPreview ? (
-			<IconTooltip label={activityPreview} side="top" passThrough>
+			<IconTooltip label={activityPreview} side={top ? "bottom" : "top"} passThrough>
 				<span className="flex min-w-0">{node}</span>
 			</IconTooltip>
 		) : (
@@ -852,7 +863,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			}}
 			className={cn(
 				"relative m-0 flex min-w-0 shrink-0 flex-col border-0 bg-container-workspace-bg p-0",
-				!collapsed && "border-border-muted border-t",
+				top
+					? collapsed
+						? "col-start-1 row-start-1 self-center"
+						: "col-span-2 col-start-1 row-start-2 border-border-muted border-b"
+					: !collapsed && "border-border-muted border-t",
 			)}
 		>
 			{collapsed ? null : prMenuOpen && pullRequests ? (
@@ -865,12 +880,16 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					onLeaveFilters={() => ref.current?.focus()}
 					{...(pullRequestNotice ? { notice: pullRequestNotice } : {})}
 					anchor={shellRef}
+					side={top ? "bottom" : "top"}
 					className="w-[min(36rem,var(--radix-popover-trigger-width))]"
 				/>
 			) : mentionOpen ? (
 				<div
 					data-testid="mention-menu"
-					className="absolute bottom-full left-12 mb-4 max-h-[40vh] w-[min(28rem,90%)] overflow-y-auto rounded-md border border-border-default bg-container-elevated-bg p-4 shadow-[var(--shadow-md)]"
+					className={cn(
+						"absolute left-12 max-h-[40vh] w-[min(28rem,90%)] overflow-y-auto rounded-md border border-border-default bg-container-elevated-bg p-4 shadow-[var(--shadow-md)]",
+						top ? "top-full mt-4" : "bottom-full mb-4",
+					)}
 				>
 					{mentionCandidates.map((candidate, index) => (
 						<button
@@ -894,7 +913,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					commands={slashCompletion.matches}
 					activeIndex={slashCompletion.activeIndex}
 					onSelect={slashCompletion.pick}
-					className="absolute bottom-full left-12 mb-4"
+					className={cn("absolute left-12", top ? "top-full mt-4" : "bottom-full mb-4")}
 					footer={
 						templatesEmpty && onManageTemplates ? (
 							<button
@@ -919,7 +938,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					activeIndex={slotIdx}
 					count={slots.length}
 					onNext={() => stepSlot(1)}
-					className="absolute bottom-full left-12 mb-4"
+					className={cn("absolute left-12", top ? "top-full mt-4" : "bottom-full mb-4")}
 				/>
 			) : null}
 
@@ -943,9 +962,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 
 			<div
 				className={cn(
-					"p-chat-gutter",
-					collapsed &&
-						"mx-auto flex w-full max-w-[var(--chat-transcript-width)] items-center justify-center gap-4",
+					collapsed
+						? cn(
+								"mx-auto flex w-full max-w-[var(--chat-transcript-width)] items-center justify-center gap-4",
+								top ? "px-8" : "p-chat-gutter",
+							)
+						: "p-chat-gutter",
 				)}
 			>
 				<div
@@ -954,7 +976,10 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					className={cn(
 						"relative w-full max-w-full overflow-hidden border border-control-border-default bg-control-bg bg-clip-padding focus-within:border-control-border-active has-[textarea:focus-visible]:focus-ring",
 						collapsed
-							? "flex h-36 min-w-0 flex-1 items-center gap-4 rounded-full py-2 pr-2 pl-12"
+							? cn(
+									"flex min-w-0 flex-1 items-center gap-4 rounded-full pr-2",
+									top ? "h-24 py-0 pl-8" : "h-36 py-2 pl-12",
+								)
 							: "grid grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)_auto] items-end gap-x-4 gap-y-4 rounded-md p-4",
 						!collapsed && expanded && growthLimit === "half-chat" && "max-h-[50cqh]",
 					)}
@@ -1008,9 +1033,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 						className={cn(
 							"relative overflow-hidden rounded-sm tr-text-ui",
 							collapsed
-								? islandStatus
-									? "h-28 w-24 flex-none"
-									: "h-28 min-w-0 flex-1"
+								? cn(top ? "h-20" : "h-28", islandStatus ? "w-24 flex-none" : "min-w-0 flex-1")
 								: cn(
 										"col-span-3 col-start-1 row-start-1 min-h-0",
 										COMPOSER_EDITOR_LIMIT_CLASS[growthLimit],
@@ -1024,7 +1047,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 							className={cn(
 								"invisible w-full tr-text-ui",
 								collapsed
-									? "whitespace-nowrap px-4 py-4"
+									? cn("whitespace-nowrap px-4", top ? "py-0" : "py-4")
 									: "whitespace-pre-wrap break-words px-12 py-8",
 							)}
 						>
@@ -1112,7 +1135,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 							className={cn(
 								"absolute inset-0 size-full resize-none overflow-x-hidden rounded-sm bg-transparent tr-text-ui text-text-default outline-none placeholder:text-text-muted",
 								collapsed
-									? "overflow-y-hidden whitespace-nowrap px-4 py-4"
+									? cn("overflow-y-hidden whitespace-nowrap px-4", top ? "py-0" : "py-4")
 									: cn(
 											"overflow-y-auto px-12 py-8",
 											expanded ? "whitespace-pre-wrap" : "whitespace-nowrap",
@@ -1129,7 +1152,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 							!collapsed && "col-start-3 row-start-2 self-end",
 						)}
 					>
-						{collapsed ? null : background?.("footer")}
+						{collapsed ? null : background?.("footer", top)}
 						<span className={cn("contents", collapsed && "hidden")}>
 							<AttachFilesButton
 								testId="composer-attach"
@@ -1157,6 +1180,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 								className={cn(
 									"shrink-0 @max-md:w-24 @max-md:px-0",
 									collapsed && "w-28 rounded-full px-0",
+									collapsed && top && "h-20 w-20",
 								)}
 							>
 								<span className={cn(WIDE_ONLY, collapsed && "hidden")}>
@@ -1167,7 +1191,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 						<div
 							data-testid="chat-send-pill"
 							data-armed={canSend}
-							className={cn(SEND_PILL, canSend ? SEND_PILL_ARMED : SEND_PILL_INERT)}
+							className={cn(
+								SEND_PILL,
+								canSend ? SEND_PILL_ARMED : SEND_PILL_INERT,
+								collapsed && top && "h-20",
+							)}
 						>
 							<button
 								type="button"
@@ -1182,7 +1210,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 									SEND_MAIN,
 									"tr-text-action hover:bg-control-primary-bg-hovered",
 									collapsed
-										? "w-28 justify-center px-0"
+										? cn("justify-center px-0", top ? "w-20" : "w-28")
 										: isStreaming
 											? "rounded-r-none pr-4"
 											: "pr-12",
@@ -1215,7 +1243,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 											</button>
 										</PopoverTrigger>
 									</IconTooltip>
-									<PopoverContent side="top" align="end" className="w-[320px] p-4">
+									<PopoverContent
+										side={top ? "bottom" : "top"}
+										align="end"
+										className="w-[320px] p-4"
+									>
 										<div className="flex flex-col gap-2">
 											{STREAMING_SEND_MODES.map((mode) => (
 												<button
@@ -1249,7 +1281,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 						</div>
 					</div>
 				</div>
-				{collapsed ? background?.("island") : null}
+				{collapsed ? background?.(top ? "header" : "island", top) : null}
 			</div>
 		</fieldset>
 	);

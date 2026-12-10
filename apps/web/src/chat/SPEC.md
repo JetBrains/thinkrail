@@ -768,7 +768,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   states it already computes, publishes `dockedToolCallId` in `InteractionStatesContext`, and **portals** the
   call's renderer (`placement: "dock"`, keyed by call, inside its own providers and `ResourceScopeProvider`)
   into an always-present, empty-when-idle `chat-dock` slot that `ChatView` places between the transcript
-  region and the widgets / notices / composer. Outside the transcript region the Resources
+  region and the widgets / notices / composer (mirrored above the transcript in newest-first, *Idle island*). Outside the transcript region the Resources
   inspector (`absolute inset-0` over that region) cannot cover it; inside `ChatView`'s size container its
   `max-h` is the *Question panel height* setting in `cqh` (`--question-panel-height`, set beside
   `--chat-transcript-width`), and as a shrinkable `min-h-0` item it lets the transcript shrink to nothing at
@@ -778,8 +778,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   `PlanInteractionCard` — a second runtime subscription, a second provider stack and a second focus scope
   to reconcile with the transcript's. An unanchored extension prompt keeps its own dock inside the
   transcript region, above this one.
-- **Composer suggestions** — a row of one-click next messages directly above the composer (below the
-  dock and notices), rendered by `ChatView` for top-level chats only.
+- **Composer suggestions** — a row of one-click next messages directly beside the composer (between it
+  and the dock and notices; below the header in newest-first), rendered by `ChatView` for top-level chats only.
   Subagent transcripts never mount `ChatView`. `deriveComposerSuggestions` (`composerSuggestions.ts`)
   reads them from the transcript alone, so nothing new is stored. Chips show only when all of these hold:
   - the session is idle with nothing queued;
@@ -1627,6 +1627,21 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     `queue_update` would otherwise unmount the bubble under the card. Deferred: a persistent red bubble for failures and a log tail
     in the command card.
   - **Setting off** only disables collapsing: status and bubbles stay in the full box's footer.
+  - **Newest first: the island in the header** (user-settled 2026-12, mockup *B+*). In the newest-first
+    order the composer sits at the latest edge too: `ChatView` passes it (with `HistoryOverlay`) to
+    `ChatHeader` as its `island`. The header is a 2×2 grid — row 1 the island area and the right cluster,
+    row 2 the expanded box — and `Composer` (`placement="header"`) only switches its own grid placement
+    between them, so collapsing and expanding keep the one element. The header island is 24px tall to fit
+    the 28px row; an expanded box carries its border below. Attachments and errors keep a header box open,
+    since the 28px row has no room for chips. Everything that opens from the composer opens downward
+    there: bubble cards and the send menu (`side="bottom"`), the `/` `@` and PR menus and the slot hint
+    (`top-full`), the activity tooltip, and `HistoryOverlay` (`side="below"`). The rest of the bottom chrome
+    is mirrored under the header — chips, repeat hint, notices, widgets, then the interaction dock, then
+    the transcript — so the order reads outward from the latest message in both orders; spacing and the
+    widgets' border side flip with it. Inside the open box the order stays text-then-footer (user). The
+    header root is `z-10` so downward menus paint over the transcript. *Rejected:* a separate header pill
+    driving a composer below it (conditional twins), and an absolutely positioned overlay on the header
+    (it needs the right cluster's width).
 - **Composer voice input** (`Composer`) has no mic of its own: [[submodule-web-speech]]'s page-level layer
   serves it like any field. The composer adds two things.
   - Its textarea carries `data-dictation-fallback`, so ⌘⇧Space reaches it when nothing else owns the

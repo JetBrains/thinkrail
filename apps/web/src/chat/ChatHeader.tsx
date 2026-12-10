@@ -127,7 +127,7 @@ export function ChatHeader({
 	return (
 		<div
 			data-testid="chat-toolbar"
-			className="relative grid shrink-0 grid-cols-[minmax(0,1fr)_auto] grid-rows-[var(--panel-header-row-height)_auto] overflow-x-clip bg-container-workspace-bg"
+			className="relative z-10 grid shrink-0 grid-cols-[minmax(0,1fr)_auto] grid-rows-[var(--panel-header-row-height)_auto] overflow-x-clip bg-container-workspace-bg"
 		>
 			<div
 				aria-hidden
