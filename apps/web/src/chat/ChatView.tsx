@@ -19,6 +19,7 @@ import {
 	DialogTitle,
 } from "@thinkrail/ui/dialog";
 import { focusAndReveal } from "@thinkrail/ui/focus";
+import { cn } from "@thinkrail/ui/utils";
 import {
 	useCallback,
 	useEffect,
@@ -977,6 +978,162 @@ export default function ChatView({
 		[],
 	);
 
+	const composerAtTop = chatMessageOrder === "newest-first";
+	const historyOverlay = (
+		<HistoryOverlay
+			side={composerAtTop ? "below" : "above"}
+			state={historyState}
+			workspaceNames={workspaceNames}
+			onQueryChange={setQuery}
+			onSetScope={setScope}
+			onToggleStage={toggleStage}
+			onMoveSelection={moveSelection}
+			onClose={onDismissHistory}
+			onOutsidePress={onHistoryOutsidePress}
+			onInsert={onInsertHit}
+			onInsertAndSend={onInsertAndSendHit}
+			onOpenMessage={openMessage}
+			onSaveAsTemplate={onSaveAsTemplateHit}
+			onDeleteChat={(wsId, id) => void onDeleteHistoryChat(wsId, id)}
+			canDeleteChat={(wsId) => selectWorkspaceById(useAppStore.getState(), wsId)?.kind !== "chat"}
+		/>
+	);
+	const composer = (
+		<Composer
+			placement={composerAtTop ? "header" : "bottom"}
+			ref={composerRef}
+			value={draft}
+			onChange={(v) => useAppStore.getState().setChatDraft(sessionId, v)}
+			readDraft={readDraft}
+			imageOwner={imageOwner}
+			acceptsFiles={acceptsFiles}
+			onAttachmentNotice={toast.info}
+			isStreaming={isStreaming}
+			awaitingResponse={awaitingResponse}
+			growthLimit={composerGrowthLimit}
+			commands={mergedCommands}
+			templatePending={templatePending}
+			mentionCandidates={mentionCandidates}
+			recentPrompts={recentPrompts}
+			models={models}
+			modelsRefreshing={modelsRefreshing}
+			onRefreshModels={onRefreshModels}
+			currentModel={currentModel}
+			thinkingLevel={thinkingLevel}
+			modelPreferences={modelPreferences}
+			onMentionQuery={onMentionQuery}
+			onSlashActive={setSlashActive}
+			onSelectModel={onSelectModel}
+			onSelectThinking={onSelectThinking}
+			onSubmit={onSubmit}
+			onAbort={onAbort}
+			onEnterTranscript={() => transcriptRef.current?.focusNewest()}
+			onShiftTabOut={focusWaitingQuestion}
+			onScrollTranscript={(direction) => transcriptRef.current?.scrollPage(direction)}
+			onHistoryOpen={onHistoryOpen}
+			onPickTemplate={onPickTemplate}
+			onManageTemplates={onManageTemplates}
+			templatesEmpty={templatesEmpty}
+			pullRequests={pullRequests}
+			pullRequestNotice={t("chat.prCompletion.busyWorkspace")}
+			collapsible={composerCollapse}
+			holdOpen={historyState.open}
+			focusKeys={composerKeys}
+			activity={liveActivity?.status ?? null}
+			activityPreview={
+				liveActivity ? (
+					<ActivityPreview
+						model={currentModel?.name ?? null}
+						level={currentModel ? thinkingLevel : null}
+						steps={liveActivity.steps}
+						context={stats?.contextUsage ?? null}
+					/>
+				) : null
+			}
+			outcome={roundOutcome}
+			background={(placement, opensDown) => (
+				<IslandBubbles
+					placement={placement}
+					opensDown={opensDown}
+					resources={
+						resources.visible && !inspectorOpen
+							? {
+									commands: resources.groups.commands,
+									subagents: resources.groups.subagents,
+									finishedAt: finishedAt(resources.groups),
+									now,
+									authoritative: resources.authoritative,
+									staleness: resources.staleness,
+									actions: resources.actions,
+									onInspect: openInspector,
+									onOpenResources: () => openInspector(),
+									onStopCommand: resources.stopCommand,
+									onStopSubagent: resources.stopSubagent,
+									onStopAll: () => setStopAllOpen(true),
+								}
+							: null
+					}
+					queue={queue}
+					onEditQueued={onEditQueued}
+					onRemoveQueued={onRemoveQueued}
+					onOpenFinished={openFinished}
+				/>
+			)}
+		/>
+	);
+	const chrome = [
+		<div
+			key="dock"
+			ref={setDockTarget}
+			data-testid="chat-dock"
+			className="flex max-h-[calc(var(--question-panel-height)*1cqh)] min-h-0 flex-col"
+		/>,
+		widgetEntries.length > 0 ? (
+			<div
+				key="widgets"
+				className={cn(
+					"shrink-0 border-border-default bg-container-elevated-bg px-12 py-4 text-text-muted tr-text-metadata",
+					composerAtTop ? "border-b" : "border-t",
+				)}
+			>
+				{widgetEntries.map(([key, lines]) => (
+					<div key={key}>{lines.join(" ")}</div>
+				))}
+			</div>
+		) : null,
+		notice === "anthropicExtraUsage" ? (
+			<ExtraUsageNotice
+				key="notice"
+				context="chat"
+				className={cn("mx-12 shrink-0", composerAtTop ? "mt-8" : "mb-8")}
+				onDismiss={() => useAppStore.getState().dismissSessionNotice(sessionId)}
+				onDisable={disableNotice}
+				disabling={disablingNotice}
+			/>
+		) : null,
+		<RepeatHintSlot
+			key="repeat"
+			draft={draft}
+			location={repeatLocation}
+			lastSent={lastSent}
+			className={cn("mx-12 shrink-0", composerAtTop ? "mt-8" : "mb-8")}
+			onUseCommand={(command) => {
+				useAppStore.getState().setChatDraft(sessionId, command);
+				composerRef.current?.refocus();
+			}}
+			onCommandsChanged={refreshCommands}
+		/>,
+		<SuggestionChips
+			key="chips"
+			sessionId={sessionId}
+			suggestions={suggestions}
+			onSend={sendSuggestion}
+			onEdit={editSuggestion}
+			shortcuts={suggestionShortcuts}
+			chatRoot={chatRoot}
+		/>,
+	];
+
 	return (
 		<div
 			ref={chatViewRef}
@@ -994,8 +1151,17 @@ export default function ChatView({
 					statusEntries={Object.entries(extUiStatus)}
 					links={headerLinks}
 					onOpenContext={openContext}
+					island={
+						composerAtTop ? (
+							<>
+								{composer}
+								{historyOverlay}
+							</>
+						) : undefined
+					}
 				/>
 			</div>
+			{composerAtTop ? [...chrome].reverse() : null}
 			<ChatMediaContext.Provider
 				value={{ resolveUrl: hostUrl, retryEpoch: syncedConnectionGeneration }}
 			>
@@ -1084,145 +1250,13 @@ export default function ChatView({
 					}
 				/>
 			</ChatMediaContext.Provider>
-			<div
-				ref={setDockTarget}
-				data-testid="chat-dock"
-				className="flex max-h-[calc(var(--question-panel-height)*1cqh)] min-h-0 flex-col"
-			/>
-			{widgetEntries.length > 0 ? (
-				<div className="shrink-0 border-border-default border-t bg-container-elevated-bg px-12 py-4 text-text-muted tr-text-metadata">
-					{widgetEntries.map(([key, lines]) => (
-						<div key={key}>{lines.join(" ")}</div>
-					))}
+			{composerAtTop ? null : chrome}
+			{composerAtTop ? null : (
+				<div className="relative shrink-0">
+					{historyOverlay}
+					{composer}
 				</div>
-			) : null}
-			{notice === "anthropicExtraUsage" ? (
-				<ExtraUsageNotice
-					context="chat"
-					className="mx-12 mb-8 shrink-0"
-					onDismiss={() => useAppStore.getState().dismissSessionNotice(sessionId)}
-					onDisable={disableNotice}
-					disabling={disablingNotice}
-				/>
-			) : null}
-			<RepeatHintSlot
-				draft={draft}
-				location={repeatLocation}
-				lastSent={lastSent}
-				className="mx-12 mb-8 shrink-0"
-				onUseCommand={(command) => {
-					useAppStore.getState().setChatDraft(sessionId, command);
-					composerRef.current?.refocus();
-				}}
-				onCommandsChanged={refreshCommands}
-			/>
-			<SuggestionChips
-				sessionId={sessionId}
-				suggestions={suggestions}
-				onSend={sendSuggestion}
-				onEdit={editSuggestion}
-				shortcuts={suggestionShortcuts}
-				chatRoot={chatRoot}
-			/>
-			<div className="relative shrink-0">
-				<HistoryOverlay
-					state={historyState}
-					workspaceNames={workspaceNames}
-					onQueryChange={setQuery}
-					onSetScope={setScope}
-					onToggleStage={toggleStage}
-					onMoveSelection={moveSelection}
-					onClose={onDismissHistory}
-					onOutsidePress={onHistoryOutsidePress}
-					onInsert={onInsertHit}
-					onInsertAndSend={onInsertAndSendHit}
-					onOpenMessage={openMessage}
-					onSaveAsTemplate={onSaveAsTemplateHit}
-					onDeleteChat={(wsId, id) => void onDeleteHistoryChat(wsId, id)}
-					canDeleteChat={(wsId) =>
-						selectWorkspaceById(useAppStore.getState(), wsId)?.kind !== "chat"
-					}
-				/>
-				<Composer
-					ref={composerRef}
-					value={draft}
-					onChange={(v) => useAppStore.getState().setChatDraft(sessionId, v)}
-					readDraft={readDraft}
-					imageOwner={imageOwner}
-					acceptsFiles={acceptsFiles}
-					onAttachmentNotice={toast.info}
-					isStreaming={isStreaming}
-					awaitingResponse={awaitingResponse}
-					growthLimit={composerGrowthLimit}
-					commands={mergedCommands}
-					templatePending={templatePending}
-					mentionCandidates={mentionCandidates}
-					recentPrompts={recentPrompts}
-					models={models}
-					modelsRefreshing={modelsRefreshing}
-					onRefreshModels={onRefreshModels}
-					currentModel={currentModel}
-					thinkingLevel={thinkingLevel}
-					modelPreferences={modelPreferences}
-					onMentionQuery={onMentionQuery}
-					onSlashActive={setSlashActive}
-					onSelectModel={onSelectModel}
-					onSelectThinking={onSelectThinking}
-					onSubmit={onSubmit}
-					onAbort={onAbort}
-					onEnterTranscript={() => transcriptRef.current?.focusNewest()}
-					onShiftTabOut={focusWaitingQuestion}
-					onScrollTranscript={(direction) => transcriptRef.current?.scrollPage(direction)}
-					onHistoryOpen={onHistoryOpen}
-					onPickTemplate={onPickTemplate}
-					onManageTemplates={onManageTemplates}
-					templatesEmpty={templatesEmpty}
-					pullRequests={pullRequests}
-					pullRequestNotice={t("chat.prCompletion.busyWorkspace")}
-					collapsible={composerCollapse}
-					holdOpen={historyState.open}
-					focusKeys={composerKeys}
-					activity={liveActivity?.status ?? null}
-					activityPreview={
-						liveActivity ? (
-							<ActivityPreview
-								model={currentModel?.name ?? null}
-								level={currentModel ? thinkingLevel : null}
-								steps={liveActivity.steps}
-								context={stats?.contextUsage ?? null}
-							/>
-						) : null
-					}
-					outcome={roundOutcome}
-					background={(placement) => (
-						<IslandBubbles
-							placement={placement}
-							resources={
-								resources.visible && !inspectorOpen
-									? {
-											commands: resources.groups.commands,
-											subagents: resources.groups.subagents,
-											finishedAt: finishedAt(resources.groups),
-											now,
-											authoritative: resources.authoritative,
-											staleness: resources.staleness,
-											actions: resources.actions,
-											onInspect: openInspector,
-											onOpenResources: () => openInspector(),
-											onStopCommand: resources.stopCommand,
-											onStopSubagent: resources.stopSubagent,
-											onStopAll: () => setStopAllOpen(true),
-										}
-									: null
-							}
-							queue={queue}
-							onEditQueued={onEditQueued}
-							onRemoveQueued={onRemoveQueued}
-							onOpenFinished={openFinished}
-						/>
-					)}
-				/>
-			</div>
+			)}
 			<TemplateEditorDialog
 				open={saveAsTemplateHit != null}
 				onOpenChange={(open) => {
