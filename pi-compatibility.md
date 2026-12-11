@@ -385,6 +385,18 @@ restart and toggle-reload regressions on upgrades.
   Remove the ChatGPT rule when the installed `providers/openai.js` filters OAuth chat models itself, and
   the listing rule when pi narrows a rerouted provider's catalog to what its endpoint serves; run
   `modelAvailability.test.ts` and `runtimeGenerations.test.ts`.
+- **Hidden Google AI Ultra provider** — [[submodule-server-agent]], `isHiddenProvider` in
+  `modelAvailability.ts`. Pi 1.9.0's `ModelRuntime.create` always adds `google-ai-ultra`, signing in with
+  `PI_GOOGLE_AI_ULTRA_CLIENT`, a Google OAuth client that pi's source calls "approved by Google for pi
+  only. Forks and other apps must register their own client"; pi-ai keeps the provider out of
+  `builtinProviders()` for that reason, and `ModelRuntime.create` has no option to leave it out. The host
+  therefore hides it (a product decision, not a defect workaround): its models never pass
+  `settledAvailableModels`, the `provider.status` allowlist omits it, and `startLogin` refuses it.
+  **Removal gate:** ThinkRail registers its own Google client and adds the provider with it (pi-ai's
+  `googleAiUltraProvider(client)`), or upstream confirms that pi's client covers applications embedding
+  the SDK. On upgrades re-check that `model-runtime.js` still registers it under that id, and whether a
+  create option to exclude it or to pass a client appeared; run `modelAvailability.test.ts` (it asserts
+  pi itself lists the models with a stored sign-in) and the `startLogin` case in `providerLogin.test.ts`.
 - **Restored model selection** — [[submodule-server-agent]], `piBranchSelection` in
   `agentSessionManager.ts`. A reopened chat is checked against its saved model before pi restores it,
   and that must be pi's virtual-aware `getBranchSelection` (a registered virtual `model_change` holds
