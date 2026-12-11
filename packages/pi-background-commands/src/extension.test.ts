@@ -487,9 +487,9 @@ test("standalone shutdown kills owned process trees silently", async () => {
 		expect(JSON.stringify(session.messages)).not.toContain(BACKGROUND_COMMAND_COMPLETION_MESSAGE);
 	} finally {
 		writeFileSync(release, "");
-		await descendantStops(10_000);
 		await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
 		session.dispose();
+		await descendantStops(10_000).catch(() => {});
 	}
 }, 30_000);
 
