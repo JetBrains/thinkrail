@@ -1027,7 +1027,7 @@ function RoundStatus({ status }: { status: NonNullable<ReturnType<typeof roundSt
 
 export interface StillRunning {
 	count: number;
-	onOpen: () => void;
+	onOpen: (opener: HTMLElement) => void;
 }
 
 export function TurnDivider({
@@ -1162,7 +1162,8 @@ export function TurnDivider({
 							size="s"
 							iconLeft={WorkingStack}
 							data-testid="turn-divider-running"
-							onClick={running.onOpen}
+							data-resources-opener=""
+							onClick={(event) => running.onOpen(event.currentTarget)}
 						>
 							{t("chat.divider.stillRunning", { count: running.count })}
 						</Button>

@@ -532,11 +532,13 @@ export const CLIENT_PREFERENCE_DEFAULTS = {
 	markdownOutlineSide: "right",
 	terminalCopyOnSelect: false,
 	composerCollapse: true,
+	resourcesCardPinned: false,
 } as const satisfies {
 	doubleShiftSearch: boolean;
 	markdownOutlineSide: MarkdownOutlineSide;
 	terminalCopyOnSelect: boolean;
 	composerCollapse: boolean;
+	resourcesCardPinned: boolean;
 };
 
 export interface CreationChatHandoff {
@@ -1316,6 +1318,7 @@ interface AppState {
 	terminalReplayKb: number;
 	terminalCopyOnSelect: boolean;
 	composerCollapse: boolean;
+	resourcesCardPinned: boolean;
 	terminalWindowsShell: TerminalWindowsShell;
 	composerGrowthLimit: ComposerGrowthLimit;
 	questionPanelHeight: number;
@@ -1720,6 +1723,7 @@ interface AppState {
 	setDoubleShiftSearch: (enabled: boolean) => void;
 	setTerminalCopyOnSelect: (enabled: boolean) => void;
 	setComposerCollapse: (enabled: boolean) => void;
+	setResourcesCardPinned: (pinned: boolean) => void;
 	setChatMessageOrder: (order: ChatMessageOrder) => void;
 	setDiffWrapLines: (wrap: boolean) => void;
 	setMarkdownOutlineVisible: (visible: boolean) => void;
@@ -2820,6 +2824,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	terminalReplayKb: DEFAULT_CONFIG.terminalReplayKb,
 	terminalCopyOnSelect: CLIENT_PREFERENCE_DEFAULTS.terminalCopyOnSelect,
 	composerCollapse: CLIENT_PREFERENCE_DEFAULTS.composerCollapse,
+	resourcesCardPinned: CLIENT_PREFERENCE_DEFAULTS.resourcesCardPinned,
 	terminalWindowsShell: DEFAULT_CONFIG.terminalWindowsShell,
 	composerGrowthLimit: DEFAULT_CONFIG.composerGrowthLimit,
 	questionPanelHeight: DEFAULT_CONFIG.questionPanelHeight,
@@ -5238,6 +5243,10 @@ export const useAppStore = create<AppState>((set, get) => ({
 		),
 	setComposerCollapse: (composerCollapse) =>
 		set((state) => (state.composerCollapse === composerCollapse ? state : { composerCollapse })),
+	setResourcesCardPinned: (resourcesCardPinned) =>
+		set((state) =>
+			state.resourcesCardPinned === resourcesCardPinned ? state : { resourcesCardPinned },
+		),
 	applyConfig: (config) => set(configPatch(config)),
 	requestToolView: (workspaceId, tool) =>
 		set((state) =>

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { AssistantMessage } from "@thinkrail/contracts";
-import { mcpServerCalls } from "./mcpServerCalls";
+import { mcpServerCalls, mcpServerUsage } from "./mcpServerCalls";
 import type { ChatTurn, ToolResultState } from "./types";
 
 type Call = { type: "toolCall"; id: string; name: string; arguments: Record<string, unknown> };
@@ -116,4 +116,18 @@ test("a call without result details belongs to the one known server whose pi too
 	expect(owned("a__b", ["a__b"])).toEqual([["ambiguous", "lookup"]]);
 	expect(owned(longServer)).toEqual([["hashed", hashed]]);
 	expect(owned("my-server", ["my-server", "my_server"])).toEqual([]);
+});
+
+test("usage tallies each known server's calls, failures and last call time in one pass", () => {
+	const turns = [
+		assistant("a1", [call("c1", "mcp__github__search"), call("c2", "mcp__docs__lookup")], 100),
+		assistant("a2", [call("c3", "mcp__github__get_pull")], 300, "aborted"),
+		assistant("a3", [call("c4", "read_mcp_resource", { server: "gone" })], 400),
+	];
+	const failed: ToolResultState = { status: "error", raw: { content: [], details: {} } };
+	const usage = mcpServerUsage(turns, { c1: failed, c2: done({}) }, ["github", "docs", "idle"]);
+	expect(usage).toEqual({
+		github: { calls: 2, failed: 2, lastAt: 300 },
+		docs: { calls: 1, failed: 0, lastAt: 100 },
+	});
 });

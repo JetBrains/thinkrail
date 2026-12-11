@@ -1615,15 +1615,22 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   - **Outcome flash**: on a new `settlementTick` the idle island shows the round's `turnDivider` outcome
     (*Done in 6s · 1 file changed*, Stopped, Error) for 3 s (`useRoundOutcome`), reusing `roundStatus`.
   - **Bubbles** replace the Resources dock and the queue strip in both modes: subagents · commands ·
-    queue, each only while it has something, plus a grey ✓N for resources whose host `finishedAt` is
-    under 10 s old (a self-expiring timer; the shared 30 s clock is too coarse). Each opens a card above
-    it — [[submodule-web-chat-resources]]'s `ResourcesCard` or `QueueCard` (per-row edit/remove) — and ✓N
-    opens the newest finish's preview tab. Below the `@md` chat width, several kinds merge into one
-    "stack N" bubble whose card lists every group. `Composer` renders `background(placement)` beside the
+    MCP attention · queue, each only while it has something, plus a grey ✓N for resources whose host
+    `finishedAt` is under 10 s old (a self-expiring timer; the shared 30 s clock is too coarse). The
+    **MCP attention** bubble (plug glyph, `!`, warning tone) shows while a server of this chat needs
+    sign-in, failed or awaits approval. Every resource bubble opens the **one Resources card**
+    (*Chat Resources*) and highlights the column it stands for; clicking the bubble of the highlighted
+    column again closes a floating card. ✓N opens it on the newest finish's kind with that column's
+    `+N done` expanded. The queue bubble keeps its own popover, `QueueCard` (per-row edit/remove). Below
+    the `@md` chat width subagents and commands merge into one "stack N" bubble, which opens the card
+    too (subagents first); MCP attention and the queue stay separate. Resource bubbles carry
+    `data-resources-opener`, so pressing one while the card floats re-targets it instead of dismissing
+    it. `Composer` renders `background(placement)` beside the
     island (`island`) or in the footer (`footer`); in the island placement the bubbles' fieldset stops
     focus propagation, so a card never counts as using the field. Resource bubbles show whenever
-    resources are visible, the Resources tool open or not: it sits beside the chat rather than over its
-    composer (*Superseded (2026-12):* hiding them while the inspector was open). An open queue card holds its last non-empty queue for 500 ms:
+    resources are visible, the Resources tool open or not; while the tool shows, a resource bubble
+    reveals the tool instead of opening the card (*Superseded (2026-12):* hiding them while the inspector was open;
+    *Superseded (2026-12, user-settled):* one per-kind card per bubble and ✓N opening the newest finish's tab). An open queue card holds its last non-empty queue for 500 ms:
     the host removes a queued message by draining and re-queueing the lane, and the transient empty
     `queue_update` would otherwise unmount the bubble under the card. Deferred: a persistent red bubble for failures and a log tail
     in the command card.
@@ -1635,10 +1642,10 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     between them, so collapsing and expanding keep the one element. The header island is 24px tall to fit
     the 28px row; an expanded box carries its border below. Attachments and errors keep a header box open,
     since the 28px row has no room for chips. Everything that opens from the composer opens downward
-    there: bubble cards and the send menu (`side="bottom"`), the `/` `@` and PR menus and the slot hint
+    there: the floating Resources card (anchored under the header), the queue card and the send menu (`side="bottom"`), the `/` `@` and PR menus and the slot hint
     (`top-full`), the activity tooltip, and `HistoryOverlay` (`side="below"`). The rest of the bottom chrome
-    is mirrored under the header — chips, repeat hint, notices, widgets, then the interaction dock, then
-    the transcript — so the order reads outward from the latest message in both orders; spacing and the
+    is mirrored under the header — the docked Resources card, chips, repeat hint, notices, widgets, then
+    the interaction dock, then the transcript — so the order reads outward from the latest message in both orders; spacing and the
     widgets' border side flip with it. Inside the open box the order stays text-then-footer (user). The
     header root is `z-10` so downward menus paint over the transcript. *Rejected:* a separate header pill
     driving a composer below it (conditional twins), and an absolutely positioned overlay on the header
@@ -2273,13 +2280,37 @@ it delays or blocks a send, and a first-ever prompt cannot match (the rule needs
 
 ## Chat Resources
 
-[[submodule-web-chat-resources]] owns the presentation — bubble cards, the roster and the resource
+[[submodule-web-chat-resources]] owns the presentation — the Resources card, the roster and the resource
 detail header — and their shared row grammar; every consumer reads it through the `useChatResources`
-integration hook. `ChatView` builds the `⋯` menu's Resources row and the bubbles (*Idle island*): a card
-row's Inspect opens that resource's preview tab, its **Open Resources**, the menu row and the latest turn
-divider's "still running" chip reveal the **Resources tool** (`requestToolView(workspaceId, "resources")`),
-and ✓N opens the newest finish's preview tab. Stop all from a card is confirmed by `ChatView`'s
-`StopAllSubagentsDialog`, which hands focus back to the composer.
+integration hook. `ChatView` builds the `⋯` menu's Resources row, the bubbles (*Idle island*) and the
+card; the menu row and the card's **Open all** reveal the **Resources tool**
+(`requestToolView(workspaceId, "resources")`).
+
+**Resources card** (`ChatResourcesCard.tsx`, user-settled 2026-12 from the `resources-composer-card`
+mockup). `useResourcesCard` owns whether the card is open, the highlighted column and each column's
+`+N done`; the resource bubbles, ✓N and the latest divider's "N still running" chip (the kind with live
+work, subagents first) open it. The pure `resourcesCardPlacement` decides where it is:
+- **Floating** while opened and not docked: a popover as wide as the reading column, anchored above the
+  island in oldest first and under the header in newest first (`FloatingResourcesCard`, rendered in the
+  composer's / header's wrapper). It closes when focus leaves — outside press, Esc, ×, Open all; Esc and
+  × hand focus back to the opener — and opening focuses the highlighted column's first row.
+- **Docked** while **pinned** and the chat has live work or an MCP server needing attention: the last
+  chrome slot (`DockedResourcesCard`), between the transcript and the message box in oldest first and
+  first under the header in newest first, taking layout space instead of covering messages and capped
+  at 40% of the chat height. When everything settles it leaves (bubbles, ✓N and the tool remain); a
+  pinned card opened while idle floats.
+- **Absent** while the Resources tool shows in the workspace (`selectLayoutToolShowing`): the tool is the
+  fuller view, and the bubbles reveal it instead.
+Pin is one client-local preference for every chat (`resourcesCardPinned`, user-settled), persisted by
+`shell`'s `resourcesCardPinPreference` like the island switch, with no Settings row: the card's Pin is
+its control. Pinning or unpinning moves focus to the Pin of the card's new placement. A card row's click
+waits the shared double-click window (`DOUBLE_CLICK_SETTLE_MS`) before it opens the preview tab and a
+double-click opens a kept tab instead: the tab replaces the chat — and the card — in their group, so an
+immediate preview would swallow the double-click. `ChatResourcesCard` reads the chat's turns only while
+the card is shown, for the per-server tallies (`mcpServerUsage`, one pass over the `mcpServerCalls`
+attribution). *Superseded (2026-12, user-settled):* the per-kind bubble cards with an Open Resources
+footer and a Stop all confirmed by `ChatView`'s own `StopAllSubagentsDialog` — Stop all now lives only in
+the Resources tool, which keeps its dialog.
 
 **Resources tool.** A workbench tool ([[submodule-web-shell-layout]]) whose body, the lazy
 `ResourcesRailPane` (`resources-pane`, keyed by chat), shows the roster of the chat the rail tools follow
@@ -2306,7 +2337,8 @@ chat with servers, and while an MCP resource tab is shown, each runs `watchMcpWo
 every connected generation so a reconnect gets a fresh bounded read: the host publishes no edge when a
 server finishes connecting, and the `mcp.list` re-read is what makes it refresh status and push
 `session.resourcesChanged`.
-The divider's "still running" chip and the bubbles keep counting work only. No PID is shown — pi exposes
+The divider's "still running" chip and the work bubbles keep counting work only; the MCP attention bubble
+and the card's MCP column are the servers' share. No PID is shown — pi exposes
 none — and there is no immediate per-server stop.
 
 **MCP server detail.** A server's resource tab shows `McpServerDetail`, an integration component like
@@ -2327,10 +2359,11 @@ argument, and a listing across every server belongs to none. It is the chat's ow
 records) and putting the status line on `McpServerResourceSummary` (the store already holds it while
 the detail can show). pi's `mcp.log` and a state-change timeline are deferred.
 
-The dependency edges are `ChatView`/`ResourcesRailPane`/`ResourceTab`/`useChatResources` → `resources`,
+The dependency edges are `ChatView`/`ChatResourcesCard`/`IslandBubbles`/`ResourcesRailPane`/`ResourceTab`/`useChatResources` → `resources`,
 `store`, `transport`, `BackgroundResult` → `resources` (`ResultRow`, the run label as its `metaLead`),
 `tools/subagent` (`runDetails` helpers) and `ModelEffortLabel`, `McpServerDetail`/`mcpServerCalls` →
-`tools/mcp` (the pure `mcpResult` readers) and `ToolRendererBody`, and `ResourceTab` → the transcript pane
+`tools/mcp` (the pure `mcpResult` readers) and `ToolRendererBody`, `mcpServerCalls` → `resources` (the
+`McpUsage` type), `ChatResourcesCard` → `store`, `mcpServerCalls` and `resourceTabs`, and `ResourceTab` → the transcript pane
 and `McpServerDetail`. The `resources`
 child stays props-only and imports no sibling tool implementation; it receives the shared 30 s clock as a `now` prop. Command logs are fetched by the
 integration hook and passed into its read-only view; the module never loads xterm.
@@ -2415,7 +2448,8 @@ Unknown custom messages retain their existing behavior.
   its `requestContinuation`), plus the hooks and dialogs
   it composes: `useChatTodos.ts`, `useHistorySearch.ts`,
   `useModelCatalog.ts`, **`useChatResources.ts`** (the Resources hydration/control/log-read seam),
-  **`IslandBubbles.tsx`** (the message box's background-work bubbles), **`useLiveActivity.ts`** (the
+  **`IslandBubbles.tsx`** (the message box's background-work bubbles), **`ChatResourcesCard.tsx`** (the
+  Resources card's state, placement and its MCP tallies from the chat's turns), **`useLiveActivity.ts`** (the
   island's live status and outcome flash), **`McpServerDetail.tsx`** /
   **`mcpServerCalls.ts`** (an MCP server's detail body and the chat's calls to it),
   **`useSessionStats.ts`** (generation/revision-fenced authoritative telemetry reads),

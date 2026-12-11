@@ -329,7 +329,7 @@ test("Shift on a hidden Resources row action's label focuses it, and it stays sh
 		await expect(row).toHaveAttribute("data-status", "running");
 		const stop = row.getByTestId("resource-stop");
 		await page.mouse.move(5, 5);
-		await page.getByTestId("resources-card-open").focus();
+		await page.getByTestId("resources-card-open-all").focus();
 		await expect(stop).toBeHidden();
 
 		await page.keyboard.press("f");

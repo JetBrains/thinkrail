@@ -72,8 +72,10 @@ focus, and within the window the reader may have moved it. A focus request there
 took focus back to the tab from wherever it had gone, even from `body` in the frame after a review
 composer's save disabled its field and before focus recovery ran, so the composer no longer returned
 focus to its block cursor. Outside the open paths, the legacy-selection Review reveal waits out what is left of a
-browse row's window. `isToolShowing` and `showingAuxiliaryKey` read which auxiliary tools are selected in
-an expanded pane, so the shell can tell whether Review shows and whether the user changed tools since.
+browse row's window. `showingAuxiliaryKey` reads which auxiliary tools are selected in an expanded pane,
+so the shell can tell whether the user changed tools since; whether one tool shows (Review for the shell,
+Resources for the chat's card) is the store's `selectLayoutToolShowing`, the same rule over the stored
+document and attention.
 Pointer/resize drafts and viewport compression remain runtime-only.
 
 Frame groups may remain empty in any workspace. Closing a final resource therefore leaves topology untouched. Explicit remove/merge is the only way to delete a group, and its result rehomes every resource that references it across all locally retained workspace views. At least one center leaf always remains.

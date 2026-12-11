@@ -612,7 +612,8 @@ roster's catalog reads ([[submodule-web-panels]]).
   `panels/settingsCatalog` id, or `shortcut:<command>`) is stored as **`settingsTarget`** in the same update;
   the dialog takes it once with **`consumeSettingsTarget()`**, which returns and clears it, and a close or an
   open without one clears it too. The client-local preference defaults the store starts from
-  (`doubleShiftSearch`, `markdownOutlineSide`, `terminalCopyOnSelect`, `composerCollapse`) are one constant,
+  (`doubleShiftSearch`, `markdownOutlineSide`, `terminalCopyOnSelect`, `composerCollapse`,
+  `resourcesCardPinned`) are one constant,
   **`CLIENT_PREFERENCE_DEFAULTS`**, which Settings' Reset reads too. The optional Update key is navigation only. Native
   updater snapshots/actions remain in `updates`' shell-local hook state; the optional **`hostUpdate`** lifecycle
   snapshot is host domain state, installed atomically from `server.welcome` or replaced by the one
@@ -634,7 +635,10 @@ roster's catalog reads ([[submodule-web-panels]]).
   the clipboard it writes belongs to the viewing device, so it is never host config.
   **`composerCollapse`** (default on) + **`setComposerCollapse()`** are the same kind of switch for the chat's
   idle island ([[submodule-web-chat]]), persisted by `shell`'s `composerCollapsePreference`: how much room the
-  message box takes is a presentation choice of the viewing client. The
+  message box takes is a presentation choice of the viewing client. **`resourcesCardPinned`** (default
+  off) + **`setResourcesCardPinned()`** are the Resources card's Pin, one value for every chat (user-settled),
+  persisted by `shell`'s `resourcesCardPinPreference`; it has no Settings row (the card's Pin is its
+  control), but Reset knows it like the other client keys. The
   ephemeral **`notificationPromptOpen`** plus **`openNotificationPrompt()`** / **`closeNotificationPrompt()`**
   is the client-local render flag for the attention-notification permission preface (cadence/snooze and the
   trigger live in [[submodule-web-notifications]], never the store). The
@@ -1011,7 +1015,8 @@ read back (`panelViewsByWorkspace`) under any saved since the page loaded
   reconnect reads) and
   `initiatedContinuations` (`noteInitiatedContinuation` / `forgetInitiatedContinuation`: the gestures
   this client made, the only ones it follows) — the layout placement selectors (recursive center plus left/right/bottom auxiliary
-  groups), `selectAttentionCenterTab` (the selected resource in local last center focus),
+  groups), `selectLayoutToolShowing` (a tool is its group's selected tab in an unfolded pane of a visible
+  region — whether Review or Resources shows), `selectAttentionCenterTab` (the selected resource in local last center focus),
   `isNavigationChange(state, previous)` (a change of the active workspace, the selected project or a counted
   tab switch — what overtakes a pending palette pick, route restore or `chat`'s `openWorkspace`),
   `selectCurrentRouteChatTarget` (exact-chat intent only while its workspace and stamped navigation remain

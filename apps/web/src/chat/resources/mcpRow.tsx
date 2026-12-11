@@ -5,7 +5,13 @@ import { type Translator, useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import { cn } from "@thinkrail/ui/utils";
 import { type KeyboardEvent, useId } from "react";
-import { type McpStateTone, mcpStateTone, mcpStatusLabel } from "@/lib";
+import {
+	isMcpAttentionState,
+	type McpStateTone,
+	mcpStateTone,
+	mcpStatusLabel,
+	relativeTime,
+} from "@/lib";
 import type { ResourceActions, ResourceOpenIntent } from "./resourceRow";
 
 type McpRowActionId = "disable" | "enable" | "reconnect" | "settings";
@@ -151,6 +157,76 @@ function McpOption({
 				<McpStateText server={server} />
 			</div>
 		</div>
+	);
+}
+
+export interface McpUsage {
+	calls: number;
+	failed: number;
+	lastAt: number;
+}
+
+function usageLabel(t: Translator, usage: McpUsage): string {
+	const calls = t("resources.card.calls", { count: usage.calls });
+	return usage.failed > 0
+		? `${calls} · ${t("resources.card.failed", { count: usage.failed })}`
+		: calls;
+}
+
+export function McpCardRow({
+	server,
+	usage,
+	now,
+	onOpen,
+}: {
+	server: McpServerResourceSummary;
+	usage: McpUsage | undefined;
+	now: number;
+	onOpen: (intent: ResourceOpenIntent) => void;
+}) {
+	const t = useT();
+	const state = mcpStatusLabel(t, server.state, server.toolCount);
+	const attention = isMcpAttentionState(server.state);
+	const activity = attention || !usage ? state : usageLabel(t, usage);
+	return (
+		<li
+			data-testid="resource-mcp"
+			data-name={server.name}
+			data-state={server.state}
+			data-resource-id={mcpResourceId(server.name)}
+			className="group h-20 min-w-0 rounded-sm hover:bg-control-bg-hovered"
+		>
+			<button
+				type="button"
+				data-testid="resource-inspect"
+				aria-label={t("resources.row.accessibleName", { name: server.name, activity, state })}
+				onClick={(event) => {
+					if (event.detail <= 1) onOpen("preview");
+				}}
+				onDoubleClick={() => onOpen("keep")}
+				className="flex h-20 w-full min-w-0 items-center gap-8 rounded-sm px-4 text-left focus-visible:focus-ring-inset"
+			>
+				<McpGlyph server={server} />
+				<span className="min-w-0 max-w-[50%] shrink-0 truncate tr-title-compact text-text-default">
+					{server.name}
+				</span>
+				<span
+					className={cn(
+						"min-w-0 flex-1 truncate tr-text-metadata",
+						attention
+							? STATE_TEXT[mcpStateTone(server.state, server.toolCount)]
+							: "text-text-muted",
+					)}
+				>
+					{activity}
+				</span>
+				{usage ? (
+					<span className="shrink-0 text-text-subtle tr-text-metadata tabular-nums">
+						{relativeTime(t, usage.lastAt, now)}
+					</span>
+				) : null}
+			</button>
+		</li>
 	);
 }
 

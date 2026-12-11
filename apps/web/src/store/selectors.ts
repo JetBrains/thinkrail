@@ -66,6 +66,7 @@ import type {
 	LayoutAuxiliaryRegion,
 	LayoutCenterTab,
 	LayoutTab,
+	LayoutToolId,
 	WorkspaceLayoutDocument,
 } from "../shell/layout";
 import type {
@@ -878,6 +879,26 @@ export function selectLayoutTabPlaced(
 	tabId: string,
 ): boolean {
 	return selectLayoutTabPlacement(state, workspaceId, tabId) !== null;
+}
+
+export function selectLayoutToolShowing(
+	state: LayoutAttentionState,
+	workspaceId: string,
+	tool: LayoutToolId,
+): boolean {
+	const document = state.layoutDocumentsByWorkspace[workspaceId];
+	const attention = state.layoutAttentionByWorkspace[workspaceId];
+	if (!document || !attention) return false;
+	return (["left", "right", "bottom"] as const).some(
+		(region) =>
+			document[region].visible &&
+			document[region].groups.some((group) => {
+				if (group.folded) return false;
+				const selection = readLayoutSelection(attention, group.id);
+				const shown = group.tabs.find((tab) => tab.id === selection) ?? group.tabs[0];
+				return shown?.kind === "tool" && shown.tool === tool;
+			}),
+	);
 }
 
 export function selectPanelViewState(
