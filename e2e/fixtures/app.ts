@@ -273,7 +273,16 @@ export async function enterDefaultWorkspace(page: Page): Promise<void> {
 // Use this helper when a pane must be visible; rail controls toggle on each click, and the app may reveal a tool itself between the read and the click. "files" means Files in All mode, "changes" Files in Changed mode.
 export async function revealWorkbenchTool(
 	page: Page,
-	tool: "projects" | "specs" | "files" | "changes" | "review" | "plan" | "artifacts" | "context",
+	tool:
+		| "projects"
+		| "specs"
+		| "files"
+		| "changes"
+		| "review"
+		| "plan"
+		| "artifacts"
+		| "context"
+		| "resources",
 ): Promise<void> {
 	const railTool = tool === "changes" ? "files" : tool;
 	const control = page.getByTestId(`tool-rail-${railTool}`);

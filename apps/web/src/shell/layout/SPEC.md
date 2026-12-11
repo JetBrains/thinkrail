@@ -360,13 +360,18 @@ Artifacts sits with the reference tools — after Specs and Files in Balanced's 
 Review's lower reference group, and last in Focus's one group; it is appended to `LAYOUT_TOOLS` so every existing tool keeps its default
 restore index, and a saved frame from before it shows it as an unplaced entry until placed. Context (the active chat's live
 context breakdown) sits beside the TODO List — between it and Review in Balanced's lower right group — and,
-like the TODO List, is unplaced in Focus and Review; it too is appended last to `LAYOUT_TOOLS`. Custom presets use the same grammar and capture geometry,
+like the TODO List, is unplaced in Focus and Review; it too is appended last to `LAYOUT_TOOLS`. Resources
+(the active chat's background work and MCP servers, replacing the 2026-12 inspector over the transcript;
+its body is `chat`'s `ResourcesRailPane`, [[submodule-web-chat]] *Chat Resources*) sits right after Context
+in Balanced's lower right group, is unplaced in Focus and Review like Context, is appended last to
+`LAYOUT_TOOLS`, and shows the Resources row's stack icon. Custom presets use the same grammar and capture geometry,
 topology, tools, folds, and empty structural slots, never workspace resources or terminal count. Preset node
 ids are template-local labels: instantiation mints frontend-local frame ids and returns the old→new group map
 used to rehome every workspace view. Only custom definitions cross the wire through settings; a set that
 places the TODO List (`plan`) is saved only to a host at `LAYOUT_PLAN_PRESET_PROTOCOL_VERSION` or newer, and one
-that places Artifacts only to a host at `ARTIFACTS_PROTOCOL_VERSION` or newer, and one that places Context only
-to a host at `CONTEXT_BREAKDOWN_PROTOCOL_VERSION` or newer — an older host's validator
+that places Artifacts only to a host at `ARTIFACTS_PROTOCOL_VERSION` or newer, one that places Context only
+to a host at `CONTEXT_BREAKDOWN_PROTOCOL_VERSION` or newer, and one that places Resources only to a host at
+`RESOURCES_TOOL_PROTOCOL_VERSION` or newer — an older host's validator
 rejects the tool, so Layout settings explains that instead of sending it. Built-in preset
 names are display copy: `layoutPresetName` renders them through the locale catalog by preset id while the
 definition keeps its stable `name`; custom preset names are user data and render verbatim.

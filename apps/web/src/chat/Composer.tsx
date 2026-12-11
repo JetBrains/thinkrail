@@ -286,7 +286,6 @@ export interface ComposerHandle {
 	restoreAttachments: (attachments: ChatAttachment[]) => void;
 	openHistory: () => void;
 	refocus: () => void;
-	ownsEscape: () => boolean;
 }
 
 export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(
@@ -660,10 +659,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			if (slot) focusSelection(slot.start, slot.end);
 			else focusSelection(caret);
 		},
-		ownsEscape: () =>
-			ref.current !== null &&
-			ref.current === document.activeElement &&
-			(menuOpen || slots !== null || uploading),
 	}));
 
 	const submit = (behavior: SubmitBehavior) => {

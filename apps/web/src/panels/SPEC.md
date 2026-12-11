@@ -2036,8 +2036,8 @@ a project picker, the prompt hero, and the reused
   `TodoAddRow` + `TodoRows` the chat view relies on (`apps/web/src/chat/TodoList.tsx`), so visual
   changes to one surface land on the other. `data-testid="plan-rail-pane"` on its outer div
   (distinct from the center-tab `plan-pane`) so e2e can address either surface unambiguously. The
-  rail picks the workspace's currently-active chat via `selectRailPlanSessionId` and shows that
-  chat's TODOs; when the workspace has no chat tab at all, the `plan-rail-empty` placeholder invites
+  rail picks the workspace's currently-active chat via `selectRailPlanSessionId` (an active resource
+  tab's chat first, so its preview never switches the rails to another chat) and shows that chat's TODOs; when the workspace has no chat tab at all, the `plan-rail-empty` placeholder invites
   "Open a chat to see its plan here." The `todo-open-plan` button inside `TodoAddRow` opens the
   document-scale **center-tab Plan** (`openPlan` → `openDoc({kind:"plan", ...})`); the rail is the
   always-on glance surface, the center-tab Plan is the deep-review surface (`PlanSessionLive`, PR

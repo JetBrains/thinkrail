@@ -35,13 +35,13 @@ async function send(page: Page, prompt: string) {
 }
 
 async function openResources(page: Page) {
-	const inspector = page.getByTestId("resources-inspector");
-	if (!(await inspector.isVisible())) {
+	const pane = page.getByTestId("resources-pane");
+	if (!(await pane.isVisible())) {
 		await openChatMenu(page);
 		await page.getByTestId("resources-trigger").click();
 	}
-	await expect(inspector).toBeVisible();
-	return inspector;
+	await expect(pane).toBeVisible();
+	return pane;
 }
 
 async function stopRow(row: Locator) {
@@ -49,7 +49,7 @@ async function stopRow(row: Locator) {
 	await row.getByTestId("resource-stop").click();
 }
 
-test("command logs and Stop stay scoped through parent Stop, view closure, reload and another chat", {
+test("command logs and Stop stay scoped through parent Stop, tab closure, reload and another chat", {
 	tag: "@agent",
 }, async ({ page }) => {
 	test.setTimeout(300_000);
@@ -68,23 +68,23 @@ test("command logs and Stop stay scoped through parent Stop, view closure, reloa
 	).toContainText("Running bash…", { timeout: 120_000 });
 	const parentId = await currentParentId(page);
 	await expect(page.getByTestId("island-bubble-commands")).toBeVisible();
-	const inspector = await openResources(page);
-	await expect(page.getByTestId("island-bubble-commands")).toHaveCount(0);
-	const row = inspector.locator(commandRows).filter({ hasText: "resource-watch" });
+	const pane = await openResources(page);
+	await expect(page.getByTestId("island-bubble-commands")).toBeVisible();
+	const row = pane.locator(commandRows).filter({ hasText: "resource-watch" });
 	await expect(row).toHaveAttribute("data-status", "running");
 	const commandId = await row.getAttribute("data-resource-id");
 	expect(commandId).toBeTruthy();
 	await row.getByRole("option").click();
 	await expect(row).toHaveAttribute("data-selected", "true");
-	const detail = inspector.getByTestId("resources-inspector-detail");
+	const detail = page.getByTestId("resource-tab");
 	const output = detail.getByTestId("command-log-output");
 	await expect(output).toContainText("WATCH_READY");
 	await expect(output).toContainText("<script>RESOURCE_SAFE</script>");
 	await expect(output.locator("script")).toHaveCount(0);
 	await expect(detail).toContainText(/truncat|bounded tail/i);
-	await shot(inspector, "chat-resources", "running-command-logs");
+	await shot(detail, "chat-resources", "running-command-logs");
 	await page.keyboard.press("Escape");
-	await expect(trigger).toBeFocused();
+	await expect(detail).toHaveCount(0);
 	await expect(page.getByTestId("island-bubble-commands")).toBeVisible();
 
 	await page.getByTestId("chat-abort").click();
@@ -108,7 +108,6 @@ test("command logs and Stop stay scoped through parent Stop, view closure, reloa
 	const newChatResources = await openResources(page);
 	await expect(newChatResources.getByTestId("resources-empty")).toBeVisible();
 	await expect(page.locator(commandRows)).toHaveCount(0);
-	await page.keyboard.press("Escape");
 	await parentTab.locator("button").first().click();
 	await expect(trigger).toHaveAttribute("data-resources-active", "1");
 	const turnsBeforeStop = starts(parentId);
@@ -120,8 +119,7 @@ test("command logs and Stop stay scoped through parent Stop, view closure, reloa
 	await expect(row).toHaveAttribute("data-status", "stopped");
 	await expect(row).toHaveAttribute("data-state", "stopped");
 	await expect(row.getByTestId("resource-stop")).toHaveCount(0);
-	await shot(inspector, "chat-resources", "stopped-command");
-	await page.keyboard.press("Escape");
+	await shot(pane, "chat-resources", "stopped-command");
 	await expect(page.getByTestId("background-command-completion")).toHaveAttribute(
 		"data-status",
 		"stopped",
@@ -130,7 +128,7 @@ test("command logs and Stop stay scoped through parent Stop, view closure, reloa
 	expect(starts(parentId)).toBe(turnsBeforeStop);
 });
 
-test("natural command completion refreshes the closed inspector and survives transcript hydration", {
+test("natural command completion refreshes Resources and survives transcript hydration", {
 	tag: "@agent",
 }, async ({ page }) => {
 	test.setTimeout(240_000);
@@ -143,9 +141,8 @@ test("natural command completion refreshes the closed inspector and survives tra
 	await expect(trigger).toHaveAttribute("data-resources-active", "1", { timeout: 180_000 });
 	const bubble = page.getByTestId("island-bubble-commands");
 	await expect(bubble).toHaveAccessibleName("1 command running");
-	const inspector = await openResources(page);
-	await expect(inspector.locator(commandRows)).toHaveAttribute("data-status", "running");
-	await page.keyboard.press("Escape");
+	const pane = await openResources(page);
+	await expect(pane.locator(commandRows)).toHaveAttribute("data-status", "running");
 	await bubble.click();
 	const card = page.getByTestId("resources-card");
 	await expect(card.locator(commandRows)).toHaveAttribute("data-status", "running");
@@ -191,15 +188,15 @@ test("individual subagent Stop and confirmed Stop all retain transcripts without
 	const parentId = await currentParentId(page);
 	const turnsBeforeStop = starts(parentId);
 	expect(turnsBeforeStop).toBeGreaterThan(0);
-	const inspector = await openResources(page);
-	const first = inspector.locator(childRows).filter({ hasText: "RESOURCE_CHILD_A" });
+	const pane = await openResources(page);
+	const first = pane.locator(childRows).filter({ hasText: "RESOURCE_CHILD_A" });
 	await first.getByRole("option").click();
-	const transcript = inspector.getByTestId("subagent-transcript");
+	const tab = page.getByTestId("resource-tab");
+	const transcript = tab.getByTestId("subagent-transcript");
 	await expect(transcript).toContainText("RESOURCE_CHILD_A", { timeout: 30_000 });
-	await shot(inspector, "chat-resources", "active-subagent-transcript");
+	await shot(tab, "chat-resources", "active-subagent-transcript");
 	await page.keyboard.press("Escape");
-	await expect(trigger).toBeFocused();
-	await openResources(page);
+	await expect(tab).toHaveCount(0);
 	await first.hover();
 	await expect(first.getByTestId("resource-stop")).toBeEnabled();
 	await first.getByTestId("resource-stop").click();
@@ -216,10 +213,9 @@ test("individual subagent Stop and confirmed Stop all retain transcripts without
 	await expect(trigger).toHaveAttribute("data-resources-active", "0");
 	await expect(confirm).not.toBeVisible();
 	await openResources(page);
-	await expect(inspector.locator(`${childRows}[data-status="aborted"]`)).toHaveCount(2);
-	await expect(inspector.locator(childRows).getByTestId("resource-stop")).toHaveCount(0);
-	await shot(inspector, "chat-resources", "stopped-subagents");
-	await page.keyboard.press("Escape");
+	await expect(pane.locator(`${childRows}[data-status="aborted"]`)).toHaveCount(2);
+	await expect(pane.locator(childRows).getByTestId("resource-stop")).toHaveCount(0);
+	await shot(pane, "chat-resources", "stopped-subagents");
 	await expect(page.getByTestId("subagent-completion")).toHaveCount(2);
 	await expect(page.getByTestId("chat-scroll")).toHaveAttribute("data-streaming", "false");
 	expect(starts(parentId)).toBe(turnsBeforeStop);
@@ -229,9 +225,9 @@ test("individual subagent Stop and confirmed Stop all retain transcripts without
 		'Call Agent once with subagent_type "echo", task "Reply with exactly RESOURCE_REUSE_OK", and run_in_background false. Then reply done.',
 	);
 	await openResources(page);
-	const reused = inspector.locator(childRows).filter({ hasText: "RESOURCE_REUSE_OK" });
+	const reused = pane.locator(childRows).filter({ hasText: "RESOURCE_REUSE_OK" });
 	await expect(reused).toHaveAttribute("data-status", "completed", { timeout: 180_000 });
 	await waitForAgentSettled(page, 120_000);
 	await reused.getByRole("option").click();
-	await expect(inspector.getByTestId("subagent-transcript")).toContainText("RESOURCE_REUSE_OK");
+	await expect(tab.getByTestId("subagent-transcript")).toContainText("RESOURCE_REUSE_OK");
 });

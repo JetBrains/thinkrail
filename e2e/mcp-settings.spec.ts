@@ -377,29 +377,31 @@ test("a stdio server added through the form connects in a chat, is disabled ther
 
 		await openChatMenu(page);
 		await page.getByTestId("resources-trigger").click();
-		const inspector = page.getByTestId("resources-inspector");
-		const chatRow = inspector.locator('[data-testid="resource-mcp"][data-name="fixture"]');
+		const pane = page.getByTestId("resources-pane");
+		const chatRow = pane.locator('[data-testid="resource-mcp"][data-name="fixture"]');
 		await expect(chatRow.getByTestId("resource-mcp-state")).toHaveText("Connected · 4 tools", {
 			timeout: 30_000,
 		});
 		await expect(chatRow.getByTestId("resource-mcp-disable")).toHaveCount(0);
 		await chatRow.getByRole("option").click();
 		await expect(chatRow).toHaveAttribute("data-selected", "true");
-		const detail = inspector.getByTestId("resource-mcp-detail");
+		const tab = page.getByTestId("resource-tab");
+		await expect(tab).toHaveAttribute("data-resource", "mcp");
+		await expect(tab).toHaveAttribute("data-preview", "true");
+		const detail = tab.getByTestId("resource-mcp-detail");
 		await expect(detail).toHaveAttribute("data-name", "fixture");
 		await expect(detail).toContainText("stdio · runs on host");
-		const call = inspector.locator('[data-testid="resource-mcp-call"]');
+		const call = tab.locator('[data-testid="resource-mcp-call"]');
 		await expect(call).toHaveCount(1);
 		await expect(call).toHaveAttribute("data-status", "done");
 		await expect(call).toContainText("echo");
 		await call.getByTestId("resource-mcp-call-toggle").click();
 		await expect(call).toContainText("ECHO_PING");
-		await shot(inspector, "chat-resources", "mcp-detail");
+		await shot(tab, "chat-resources", "mcp-detail");
 		await detail.getByTestId("resource-mcp-disable").click();
 		await expect(chatRow).toHaveAttribute("data-state", "disabled-in-chat", { timeout: 30_000 });
 		await expect(chatRow.getByTestId("resource-mcp-state")).toHaveText("Disabled in this chat");
 		await expect(detail.getByTestId("resource-mcp-enable")).toBeVisible();
-		await inspector.getByTestId("resources-inspector-close").click();
 
 		await openMcpSettings(page);
 		await row.getByTestId("mcp-server-menu").click();

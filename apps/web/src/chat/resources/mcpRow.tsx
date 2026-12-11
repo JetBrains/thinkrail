@@ -6,7 +6,7 @@ import { Button } from "@thinkrail/ui/button";
 import { cn } from "@thinkrail/ui/utils";
 import { type KeyboardEvent, useId } from "react";
 import { type McpStateTone, mcpStateTone, mcpStatusLabel } from "@/lib";
-import type { ResourceActions } from "./resourceRow";
+import type { ResourceActions, ResourceOpenIntent } from "./resourceRow";
 
 type McpRowActionId = "disable" | "enable" | "reconnect" | "settings";
 
@@ -100,18 +100,18 @@ function transportLabel(t: Translator, server: McpServerResourceSummary): string
 function McpOption({
 	server,
 	selected,
-	onSelect,
+	onOpen,
 }: {
 	server: McpServerResourceSummary;
 	selected: boolean;
-	onSelect: () => void;
+	onOpen: (intent: ResourceOpenIntent) => void;
 }) {
 	const t = useT();
 	const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
 		if (event.target !== event.currentTarget) return;
 		if (event.key === "Enter" || event.key === " ") {
 			event.preventDefault();
-			onSelect();
+			onOpen("preview");
 		}
 	};
 	return (
@@ -136,7 +136,8 @@ function McpOption({
 					state: mcpStatusLabel(t, server.state, server.toolCount),
 				})}
 				tabIndex={0}
-				onClick={onSelect}
+				onClick={() => onOpen("preview")}
+				onDoubleClick={() => onOpen("keep")}
 				onKeyDown={onKeyDown}
 				className="flex min-w-0 cursor-default items-center gap-8 rounded-sm focus-visible:focus-ring"
 			>
@@ -156,12 +157,12 @@ function McpOption({
 export function McpServerSection({
 	servers,
 	selectedId,
-	onSelect,
+	onOpen,
 	onOpenSettings,
 }: {
 	servers: McpServerResourceSummary[];
 	selectedId: string | null;
-	onSelect: (resourceId: string) => void;
+	onOpen: (server: McpServerResourceSummary, intent: ResourceOpenIntent) => void;
 	onOpenSettings: () => void;
 }) {
 	const t = useT();
@@ -192,7 +193,7 @@ export function McpServerSection({
 						key={server.name}
 						server={server}
 						selected={mcpResourceId(server.name) === selectedId}
-						onSelect={() => onSelect(mcpResourceId(server.name))}
+						onOpen={(intent) => onOpen(server, intent)}
 					/>
 				))
 			)}

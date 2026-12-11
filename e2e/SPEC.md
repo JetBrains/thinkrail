@@ -209,22 +209,22 @@ Its wire connection uses the launched page's port, not the source host's fixed p
 packaged-desktop adapters launch different endpoints for the same test.
 Historical fixtures are seeded before entering their workspace, so discovery does not race a just-created
 placement's persistence during browser reload. It never seeds a running resource or turns transcript
-text into execution authority. The empty-catalog UI probes cover the inspector's keyboard focus and
-focus return, the absent dock, narrow layouts, welcome/reconnect hydration and old-host capability hiding
-using real responses; the old-host probe changes only the advertised protocol version. The
-retirement focus probe supplies a completed child and persisted-form transcript at the wire seam, selects
-it in the inspector, then downgrades the next welcome; the UI, reconnect, capability retirement and Radix
-focus teardown remain real. This terminal-only fixture is not evidence of
+text into execution authority. The empty-catalog UI probes cover the More menu's keyboard path into the
+Resources tool, the absent bubbles, the tool's no-chat state, welcome/reconnect hydration and old-host
+capability hiding using real responses; the old-host probe changes only the advertised protocol version.
+The retirement probe supplies a completed child and persisted-form transcript at the wire seam, previews it
+from the tool's row with Enter and keeps it with a double-click, then downgrades the next welcome; the UI,
+reconnect and capability retirement remain real. This terminal-only fixture is not evidence of
 agent resource execution. The history probe writes a chat's resource archive (finished commands with one
 log tail, subagents, and runs a dead host left in flight) to the lane's data dir at the wire seam, just
 before the host's first resource read of that chat, so the real host loads it the way it would after a
-restart; it proves the dock's finished total, the inspector's per-kind fold, a real `session.resourceHistory`
-page, the archived log and an interrupted run's missing log. An archived in-flight record carries no
+restart; it proves the tool's per-kind fold, a real `session.resourceHistory` page, the archived log and an
+interrupted run's missing log in resource tabs, and the row highlight following the active resource tab. An archived in-flight record carries no
 authority — the host reads it as interrupted — so this is not a seeded running resource. `resetApp` clears
 the archive with the rest of the lane's state. Tagged provider-backed probes launch real commands and
-children through agent tools, inspect bounded plain-text logs/transcripts in the inspector, fold a
-one-row dock and keep that fold across the inspector, verify chat
-isolation, reload and closed-inspector completion, and exercise individual Stop and confirmed Stop all. They never
+children through agent tools, inspect bounded plain-text logs/transcripts in resource tabs opened from
+the Resources tool, verify chat isolation, reload and completion while the tool is closed, and exercise
+individual Stop and confirmed Stop all. They never
 select a model or seed a running-resource catalog. SDK faux-provider unit tests are not evidence of
 browser agent execution. `attention-background-work.live` pins the background-work unread hold end to end:
 while a real background command or detached subagent runs after the parent settled, the host never
@@ -235,7 +235,7 @@ publishes an unread completion and the worktree row shows running, not a dot; wi
 absolute path of the runner's `bun`, since the host's hermetic `PATH` has none. It adds a user server
 through the Settings form while the workspace's persisted chat is open (entering a workspace auto-opens
 its latest chat, so the test waits for that tab first instead of racing it), sees it Connected · 4 tools
-once that chat reloads, selects it in the Resources inspector — its detail lists the chat's seeded
+once that chat reloads, opens it from the Resources tool as a preview tab — its detail lists the chat's seeded
 `mcp__fixture__echo` call (transcript text, not execution authority) and expands it into the transcript's
 card body — and disables it for that chat from the detail header, then removes it; it opens a chat from a not-running
 server's row, reconnects that server per chat once it fails and shows its masked log, and names an
@@ -572,8 +572,7 @@ with focus kept, Latest from the keyboard and a history jump landing on the mess
 feed when a wheel scroll unmounts the focused row and the next key bringing it back, newest-first order
 (and, in a 200-message newest-first chat whose old messages render taller than their estimates, End
 reaching the true bottom on the oldest message and Home the top),
-the history overlay's Delete (caret at the end only) and entry menu beside its Tab zoom, the Resources
-inspector's inert transcript and the @ popup taking Escape first, Stop returning focus to the composer
+the history overlay's Delete (caret at the end only) and entry menu beside its Tab zoom, Stop returning focus to the composer
 (a replayed `agent_start` on the intercepted wire keeps the chat streaming without an agent), and h/l on
 a tab strip and j/k on a side rail.
 `keyboard-escape.spec.ts` pins the Esc that leaves a text field: from the composer with a draft it parks on
@@ -1052,7 +1051,7 @@ to pi's reported authentication kind (provider identity remains visible), and th
 only. Questionnaire coverage uses canonical persisted tool-call/ack fixtures (submitting one exercises the
 restart-repaired response path) to pin six-question rounds beyond four, the docked sheet (stub in the
 transcript, pinned controls around a scrolling body under the 70% cap, restored page, collapse kept across
-a chat switch, stub expand-and-focus, the sheet above the composer under an open Resources inspector, the
+a chat switch, stub expand-and-focus, the
 receipt left in the transcript after answering, the cap following *Question panel height*), coarse-pointer
 focus, tabs/question/footer at one y across paging and choosing, notes and Other growing in
 place under a height that never shrinks, Discuss marking/cancelling/sending (asserted in the session file),

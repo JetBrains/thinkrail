@@ -9,7 +9,6 @@ import { useModalLayerOpen } from "@thinkrail/ui/dialog";
 import { cn } from "@thinkrail/ui/utils";
 import {
 	forwardRef,
-	type ReactNode,
 	type RefCallback,
 	useCallback,
 	useEffect,
@@ -219,7 +218,6 @@ const ChatTranscript = forwardRef<
 		resultOpener: ChatActions["resultOpener"];
 		onTryAgain: () => void;
 		historyOpen: boolean;
-		inspectorOpen: boolean;
 		stillRunning: { count: number; onOpen: () => void } | undefined;
 		readMcpOutput?: ChatActions["readMcpOutput"];
 		openMcpSettings?: ChatActions["openMcpSettings"];
@@ -227,7 +225,6 @@ const ChatTranscript = forwardRef<
 		disableServerFallback?: ChatActions["disableServerFallback"];
 		findModel?: ChatActions["findModel"];
 		dockTarget?: HTMLElement | null;
-		resourcesOverlay?: ReactNode;
 	}
 >(function ChatTranscript(
 	{
@@ -243,7 +240,6 @@ const ChatTranscript = forwardRef<
 		resultOpener,
 		onTryAgain,
 		historyOpen,
-		inspectorOpen,
 		stillRunning,
 		readMcpOutput,
 		openMcpSettings,
@@ -251,7 +247,6 @@ const ChatTranscript = forwardRef<
 		disableServerFallback,
 		findModel,
 		dockTarget,
-		resourcesOverlay,
 	},
 	ref,
 ) {
@@ -441,12 +436,7 @@ const ChatTranscript = forwardRef<
 	const windowFocused = useWindowFocused();
 	const modalOpen = useModalLayerOpen();
 	const seen =
-		windowFocused &&
-		attended &&
-		!historyOpen &&
-		!inspectorOpen &&
-		!modalOpen &&
-		followState === "following";
+		windowFocused && attended && !historyOpen && !modalOpen && followState === "following";
 	useEffect(() => {
 		if (!seen || !readyCompletionId) return;
 		let cancelled = false;
@@ -802,7 +792,6 @@ const ChatTranscript = forwardRef<
 					>
 						<div
 							data-testid="chat-transcript-scroll"
-							inert={inspectorOpen || undefined}
 							className={cn(
 								"relative min-h-0 flex-1 overflow-y-hidden",
 								chatLineWidthBounded ? "overflow-x-hidden" : "overflow-x-auto",
@@ -911,7 +900,6 @@ const ChatTranscript = forwardRef<
 								data-testid={
 									chatMessageOrder === "newest-first" ? "scroll-to-top" : "scroll-to-bottom"
 								}
-								inert={inspectorOpen || undefined}
 								onClick={(event) => {
 									scrollToLatest();
 									if (event.detail === 0) navigation.focusNewest(true);
@@ -932,7 +920,6 @@ const ChatTranscript = forwardRef<
 						{pendingExtUi && !promptOnToolCard ? (
 							<div
 								data-testid="ext-ui-dock"
-								inert={inspectorOpen || undefined}
 								className={cn(
 									measureClassName,
 									"flex max-h-[60cqh] min-h-0 shrink-0 flex-col px-chat-gutter pt-8",
@@ -941,7 +928,6 @@ const ChatTranscript = forwardRef<
 								<PendingExtUiPrompt pending={pendingExtUi} />
 							</div>
 						) : null}
-						{resourcesOverlay}
 					</div>
 					{dockTarget && dockedCall
 						? createPortal(

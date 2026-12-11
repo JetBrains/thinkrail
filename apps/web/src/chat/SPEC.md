@@ -768,8 +768,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   states it already computes, publishes `dockedToolCallId` in `InteractionStatesContext`, and **portals** the
   call's renderer (`placement: "dock"`, keyed by call, inside its own providers and `ResourceScopeProvider`)
   into an always-present, empty-when-idle `chat-dock` slot that `ChatView` places between the transcript
-  region and the widgets / notices / composer (mirrored above the transcript in newest-first, *Idle island*). Outside the transcript region the Resources
-  inspector (`absolute inset-0` over that region) cannot cover it; inside `ChatView`'s size container its
+  region and the widgets / notices / composer (mirrored above the transcript in newest-first, *Idle island*). Inside `ChatView`'s size container its
   `max-h` is the *Question panel height* setting in `cqh` (`--question-panel-height`, set beside
   `--chat-transcript-width`), and as a shrinkable `min-h-0` item it lets the transcript shrink to nothing at
   100%. The transcript's scroller ResizeObserver keeps the latest edge pinned while following and the
@@ -881,8 +880,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   same primitives (`messagesToRuntime` → `deriveRows` → `ChatTurnView`), fetched via
   `subagent.getTranscript` keyed `(workspaceId, parentSessionId = this chat, childSessionId)`. It is the
   body of a subagent's resource tab (*Resource tabs*), which the subagent cards'
-  `ChatActions.openSubagentTranscript(childSessionId, roleName)` open as a preview, and of the Resources
-  inspector's subagent detail. It renders under a `null` `ChatActions` provider so nothing inside can
+  `ChatActions.openSubagentTranscript(childSessionId, roleName)` and a Resources row open as a preview. It renders under a `null` `ChatActions` provider so nothing inside can
   talk back (and a nested transcript link cannot exist). *Superseded (2026-12, user-settled):* the
   `SubagentTranscriptDialog` modal over the whole workbench — one way to read a transcript, and a tab can
   sit in a split beside the chat. Liveness comes from the
@@ -1455,8 +1453,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   scrolls. Its right side keeps only the **cost** and a short **context** figure (`▰▰▱ 31%`, a button that
   opens the Context tool) and a `⋯` menu (`chat-header-more`) — user decision 2026-12, made with the idle
   island so the header has room for it. The menu lists the full usage line (cost, ↑ ↓ R W), the context
-  window, the rows `ChatView` builds with the pure `chatHeaderItems` (Resources with its live count, MCP
-  attention, Skills with its stale state), the `links`, and extension status texts. The trigger carries an
+  window, the rows `ChatView` builds with the pure `chatHeaderItems` (Resources with its live count, which
+  reveals the Resources tool; MCP attention; Skills with its stale state), the `links`, and extension status texts. The trigger carries an
   attention dot (`headerNeedsAttention`: MCP attention, stale skills, or a link with a badge) and
   `data-resources-active` (the Resources count, for tests and assistive state). Below the `@md` chat width
   the cost/context figures leave the row; the menu's usage line keeps them. `links` are one row per chat
@@ -1620,11 +1618,12 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     queue, each only while it has something, plus a grey ✓N for resources whose host `finishedAt` is
     under 10 s old (a self-expiring timer; the shared 30 s clock is too coarse). Each opens a card above
     it — [[submodule-web-chat-resources]]'s `ResourcesCard` or `QueueCard` (per-row edit/remove) — and ✓N
-    opens Resources at the newest finish. Below the `@md` chat width, several kinds merge into one
+    opens the newest finish's preview tab. Below the `@md` chat width, several kinds merge into one
     "stack N" bubble whose card lists every group. `Composer` renders `background(placement)` beside the
     island (`island`) or in the footer (`footer`); in the island placement the bubbles' fieldset stops
-    focus propagation, so a card never counts as using the field. Resource bubbles hide while the
-    inspector is open, as the dock did. An open queue card holds its last non-empty queue for 500 ms:
+    focus propagation, so a card never counts as using the field. Resource bubbles show whenever
+    resources are visible, the Resources tool open or not: it sits beside the chat rather than over its
+    composer (*Superseded (2026-12):* hiding them while the inspector was open). An open queue card holds its last non-empty queue for 500 ms:
     the host removes a queued message by draining and re-queueing the lane, and the transient empty
     `queue_update` would otherwise unmount the bubble under the card. Deferred: a persistent red bubble for failures and a log tail
     in the command card.
@@ -2198,7 +2197,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   the explicit exception owned by [[submodule-web-store]]): `ChatTranscript`
   acknowledges the exact unread completion while the window has focus and is visible, the chat is
   attended (`selectChatAttended`: selected in the last-focused center group of the active workspace, no
-  history overlay open or requested for it), neither the Resources inspector nor an open modal dialog covers the transcript
+  history overlay open or requested for it), no open modal dialog covers the transcript
   (`useModalLayerOpen` from `@thinkrail/ui/dialog`, which marks every modal overlay), and the
   transcript follows the latest edge (`followState`), once that exact result row has
   rendered (`selectReadyCompletionAck`). A result landing while the user follows never stays lit; one that
@@ -2274,39 +2273,46 @@ it delays or blocks a send, and a first-ever prompt cannot match (the rule needs
 
 ## Chat Resources
 
-[[submodule-web-chat-resources]] owns the three presentation surfaces — header trigger, composer
-dock, transcript-region inspector — and their shared row grammar. `ChatView` composes its barrel with
-the `useChatResources` integration hook: it mounts the trigger in the header, the dock between the queue
-strip and the composer (only while the inspector is closed), and the inspector inside the transcript
-region so the header and composer stay usable; it owns the open/selected state and fills the inspector's
-detail slot — `CommandLogView` fed by `useCommandLog` for a command, `SubagentTranscriptPane` for a
-subagent — and the subagent detail header's `renderSubagentModel` with `RunModelLabel`. No new shell pane, workbench resource
-kind or terminal attachment is involved. While the inspector is open the transcript underneath (its
-scroller with the breadcrumb trail, the Latest button and the unanchored ext-UI dock) is `inert`, so Tab and
-the region tracker never reach what the panel covers. The inspector is a non-modal Radix dialog whose
-document-capture Escape would close it before the composer saw the key: its `onEscapeKeyDown` yields while
-the focused composer has its own popup (mention list, slash menu, template slot session —
-`ComposerHandle.ownsEscape()`), so the first Escape closes that popup and the next one the inspector, which
-returns focus to its trigger. Tool/command completion rendering remains in the conversation primitives, joined through tool/custom-message
-names rather than imports of the capability packages; the latest turn divider carries the "still
-running" chip as a parent-supplied deep link into the inspector. The resources view has a third list,
+[[submodule-web-chat-resources]] owns the presentation — bubble cards, the roster and the resource
+detail header — and their shared row grammar; every consumer reads it through the `useChatResources`
+integration hook. `ChatView` builds the `⋯` menu's Resources row and the bubbles (*Idle island*): a card
+row's Inspect opens that resource's preview tab, its **Open Resources**, the menu row and the latest turn
+divider's "still running" chip reveal the **Resources tool** (`requestToolView(workspaceId, "resources")`),
+and ✓N opens the newest finish's preview tab. Stop all from a card is confirmed by `ChatView`'s
+`StopAllSubagentsDialog`, which hands focus back to the composer.
+
+**Resources tool.** A workbench tool ([[submodule-web-shell-layout]]) whose body, the lazy
+`ResourcesRailPane` (`resources-pane`, keyed by chat), shows the roster of the chat the rail tools follow
+(`selectRailPlanSessionId`: the active resource tab's chat, else the workspace's chat tab — so opening a
+row never switches the pane to another chat). The pane owns the roster's per-kind expansion and its
+selection, which follows the workspace's active center tab while that is one of this chat's resource
+tabs and otherwise stays on the last row picked; rows open resource tabs (click/`Enter` preview,
+double-click keep), and its own `StopAllSubagentsDialog` returns focus to the roster. It never stops work
+and covers nothing: the chat beside it stays usable. *Superseded (2026-12, user-settled):* the Resources
+inspector over the transcript region, with its open/selected/expanded state in `ChatView`, the `inert`
+transcript, the Escape veto for composer popups and the focus return to the `⋯` trigger — a tool beside
+the chat and preview tabs replace it ([[submodule-web-chat-resources]] *Roster*).
+
+Tool/command completion rendering remains in the conversation primitives, joined through tool/custom-message
+names rather than imports of the capability packages. The resources view has a third list,
 the session's MCP servers (`SessionResources.mcpServers`): `useChatResources` passes it only on an
 MCP-capable protocol (older hosts omit the field; either way there is no list) and
 extends the shared controls with `mcp.setSessionOverride` (Disable / Enable in this chat, applied at the
 next idle reload) and `mcp.reconnect`, keyed `mcp:<name>` beside the stop actions. `ChatView` adds the
-connected/starting servers to the trigger's count without making it breathe, mounts `ResourcesAttention`
-beside the trigger while a server needs sign-in, failed or awaits approval, and deep-links that marker and
-the rows' Sign in / Review / Edit to `openSettings(SettingsSection.Mcp)`. While the inspector is open on a
-chat with servers it runs `watchMcpWorkspace`, restarted on every connected generation so a reconnect
-gets a fresh bounded read: the host publishes no edge when a server finishes
-connecting, and the `mcp.list` re-read is what makes it refresh status and push `session.resourcesChanged`.
-The divider's "still running" chip and the dock keep counting work only. No PID is shown — pi exposes
+connected/starting servers to the Resources row's count without making it breathe, adds the MCP-attention
+row (and the `⋯` trigger's dot) while a server needs sign-in, failed or awaits approval, and deep-links that row and
+the rows' Sign in / Review / Edit to `openSettings(SettingsSection.Mcp)`. While the Resources pane shows a
+chat with servers, and while an MCP resource tab is shown, each runs `watchMcpWorkspace`, restarted on
+every connected generation so a reconnect gets a fresh bounded read: the host publishes no edge when a
+server finishes connecting, and the `mcp.list` re-read is what makes it refresh status and push
+`session.resourcesChanged`.
+The divider's "still running" chip and the bubbles keep counting work only. No PID is shown — pi exposes
 none — and there is no immediate per-server stop.
 
-**MCP server detail.** Selecting a server (`mcpResourceId`) fills the inspector's detail slot with
-`McpServerDetail`, an integration component like the subagent transcript pane: pi's last status line(s)
+**MCP server detail.** A server's resource tab shows `McpServerDetail`, an integration component like
+the subagent transcript pane: pi's last status line(s)
 for that server with their time, read from the store's held `mcp.status` snapshot of this chat (fresh
-because the open inspector watches the workspace), and **Calls in this chat** — newest first, each a
+because the shown tab watches the workspace), and **Calls in this chat** — newest first, each a
 collapsed row (state, tool, argument one-liner, clock time) that expands into the transcript's own
 `ToolRendererBody`, so the card is identical. The pure `mcpServerCalls` reads the chat's turns: an
 `mcp__*` call belongs to its result's `details.server` (pi's unsanitized name). Without it — still
@@ -2321,21 +2327,21 @@ argument, and a listing across every server belongs to none. It is the chat's ow
 records) and putting the status line on `McpServerResourceSummary` (the store already holds it while
 the detail can show). pi's `mcp.log` and a state-change timeline are deferred.
 
-The dependency edges are `ChatView`/`useChatResources` → `resources`, `store`, `transport`,
-`BackgroundResult` → `resources` (`ResultRow`, the run label as its `metaLead`), `tools/subagent`
-(`runDetails` helpers) and `ModelEffortLabel`, `McpServerDetail`/`mcpServerCalls` → `tools/mcp`
-(the pure `mcpResult` readers) and `ToolRendererBody`, and `ChatView` → the transcript pane and
-`McpServerDetail`. The `resources`
+The dependency edges are `ChatView`/`ResourcesRailPane`/`ResourceTab`/`useChatResources` → `resources`,
+`store`, `transport`, `BackgroundResult` → `resources` (`ResultRow`, the run label as its `metaLead`),
+`tools/subagent` (`runDetails` helpers) and `ModelEffortLabel`, `McpServerDetail`/`mcpServerCalls` →
+`tools/mcp` (the pure `mcpResult` readers) and `ToolRendererBody`, and `ResourceTab` → the transcript pane
+and `McpServerDetail`. The `resources`
 child stays props-only and imports no sibling tool implementation; it receives the shared 30 s clock as a `now` prop. Command logs are fetched by the
 integration hook and passed into its read-only view; the module never loads xterm.
 
 **Resource tabs.** A resource's detail also opens as a center workbench tab of kind `resource`
 (`{ sessionId, resource: command | subagent | mcp, resourceId }`, [[submodule-web-shell-layout]]):
 `resourceTabs.ts` builds it (`resourceTab`, `openResourceTab(workspaceId, target, intent)` with content
-focus) and `ResourceTab.tsx`'s `ResourceTabBody` renders it — `resources`' `ResourceDetailHeader` over the
-same bodies the inspector's detail slot uses (`CommandLogView` + `useCommandLog`, `SubagentTranscriptPane`
-even for a child the snapshot no longer holds, `McpServerDetail` with `watchMcpWorkspace` while shown),
-or an honest unavailable state. One click opens a **preview** (VS Code semantics: one per group,
+focus) and `ResourceTab.tsx`'s `ResourceTabBody` renders it — `resources`' `ResourceDetailHeader` over
+`CommandLogView` + `useCommandLog` (told whether the run was interrupted and whether the host keeps logs),
+`SubagentTranscriptPane` even for a child the snapshot no longer holds, or `McpServerDetail` with
+`watchMcpWorkspace` while shown — or an honest unavailable state. One click opens a **preview** (VS Code semantics: one per group,
 replaced by the next, kept by a double-click); **Esc** inside a resource preview that nothing else
 handled closes it and selects its chat tab first (`closeResourcePreview`, found by layout identity),
 while a kept tab ignores Esc. The shell hydrates the tab's chat when it is not loaded, since the MCP call
@@ -2357,22 +2363,19 @@ the session and spend the host's error-report budget for no recovery. [[submodul
 failure handling, and `selectChatResourcesStaleness` names why a snapshot is not authoritative
 (`disconnected` socket/old protocol, a retrying `refreshFailed`, a permanent `unavailable`, or an in-flight
 `refreshing`).
-Metadata remains current while the inspector is closed; the header count is numeric only for an
+Metadata remains current while the tool is closed; the header count is numeric only for an
 authoritative snapshot and explicitly unknown otherwise. A welcome that proves the host predates the
-capability closes the inspector and its Stop-all confirmation, while an unknown protocol during
-reconnect merely makes them stale. Command output and subagent transcripts refresh only while that row
-is the inspector's selection. The shared `detailPolling` loop handles command output and subagent transcript reads:
+capability closes the Stop-all confirmations and turns the pane into its needs-a-newer-host notice, while
+an unknown protocol during reconnect merely makes them stale. Command output and subagent transcripts
+refresh only while their resource tab is shown. The shared `detailPolling` loop handles command output and subagent transcript reads:
 single-flight replacement snapshots, stopping on terminal/permanently unavailable results, and capped
 transient backoff with visibly retryable failures. Resource controls keep pending/error state scoped
 to their action and current connection; acknowledgement and detail-close focus semantics belong to
 [[submodule-web-chat-resources]]. Older history is one more such control, `loadOlder(kind)` (keyed
 `history:<kind>`, offered only by a host at `RESOURCE_HISTORY_PROTOCOL_VERSION` whose snapshot carries
 `history`): it asks `session.resourceHistory` for the page before the oldest finished record the store
-holds and hands it to the store, which keeps it only if it still continues that chain. `ChatView` owns the
-inspector's per-kind expansion beside its selection and resets both on every open; it tells the command
-log whether its row was interrupted and
-whether the host keeps logs (`retained`). No per-token subagent progress or tool-result rewriting is needed
-for the header count.
+holds and hands it to the store, which keeps it only if it still continues that chain. No per-token
+subagent progress or tool-result rewriting is needed for the header count.
 
 `backgroundCommandCompletion` is a fold-breaking historical row and a round opener, recognized by the
 contracts guard in both live reduction and hydration and carrying the message `timestamp`. Its row
@@ -2427,7 +2430,8 @@ Unknown custom messages retain their existing behavior.
   `pullRequestArguments.ts`), `TemplateEditorDialog.tsx`, **`RepeatHintSlot.tsx`** + **`useRepeatHint.ts`** +
   **`SkillEditorDialog.tsx`** / **`RuleEditorDialog.tsx`** (the repeat hint and its saves — see *Repeat hint*;
   `ChatView` and `panels`' New Workspace prompt mount the slot),
-  `SubagentTranscriptPane.tsx`, **`ResourceTab.tsx`** + **`resourceTabs.ts`** (*Resource tabs*), **`useModelPreferences.ts`** (pinned / recents / default pair:
+  `SubagentTranscriptPane.tsx`, **`ResourceTab.tsx`** + **`resourceTabs.ts`** (*Resource tabs*),
+  **`ResourcesRailPane.tsx`** (the Resources tool's body, *Chat Resources*), **`useModelPreferences.ts`** (pinned / recents / default pair:
   the store read plus the `settings.update` writes every picker mount shares), and **`modelVisibility.ts`**
   (the hidden-models persistence seam `main.tsx` starts once: hydrates `store.hiddenModels` and writes it
   back through the stable client-preference adapter or host-qualified localStorage — the store itself

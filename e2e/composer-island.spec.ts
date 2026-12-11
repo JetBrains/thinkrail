@@ -1,5 +1,5 @@
 import { realpathSync, rmSync } from "node:fs";
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import {
 	type PiEvent,
 	type SessionResources,
@@ -150,9 +150,7 @@ test("a working turn rides the island and leaves a short outcome", async ({ page
 	}
 });
 
-test("background work rides the island as bubbles that open cards without opening the field", async ({
-	page,
-}) => {
+async function mockBackgroundWork(page: Page): Promise<void> {
 	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
 		const server = browser.connectToServer();
 		browser.onMessage((message) => {
@@ -187,6 +185,12 @@ test("background work rides the island as bubbles that open cards without openin
 			server.send(message);
 		});
 	});
+}
+
+test("background work rides the island as bubbles that open cards without opening the field", async ({
+	page,
+}) => {
+	await mockBackgroundWork(page);
 	await openFixtureProject(page);
 	const title = "island bubbles";
 	const seeded = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
@@ -223,6 +227,44 @@ test("background work rides the island as bubbles that open cards without openin
 			"3 in the background",
 		);
 		await expect(subagents).toBeHidden();
+	} finally {
+		rmSync(seeded.path, { force: true });
+	}
+});
+
+test("a card's Inspect previews its resource in a tab and Open Resources reveals the tool beside the bubbles", async ({
+	page,
+}) => {
+	await mockBackgroundWork(page);
+	await openFixtureProject(page);
+	const title = "card inspect";
+	const seeded = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+		name: title,
+		messages: [{ role: "user", text: "Delegate it.", timestamp: Date.now() }],
+	});
+	try {
+		await enterDefaultWorkspace(page);
+		await openPersistedChat(page, title);
+		const subagents = page.getByTestId("island-bubble-subagents");
+		const card = page.getByTestId("resources-card");
+		const pane = page.getByTestId("resources-pane");
+		await subagents.click();
+		await card.getByTestId("resources-card-open").click();
+		await expect(pane.getByTestId("resource-subagent")).toHaveCount(2);
+		await expect(pane.getByTestId("resource-command")).toHaveCount(1);
+		await expect(subagents).toBeVisible();
+
+		await subagents.click();
+		await card.locator('[data-resource-id="child-scout"]').getByTestId("resource-inspect").click();
+		const strip = page.locator('[data-testid="editor-tab"][data-kind="resource"]');
+		await expect(strip).toHaveAttribute("data-preview", "true");
+		await expect(strip).toContainText("scout");
+		await expect(page.getByTestId("resource-tab")).toHaveAttribute("data-resource", "subagent");
+		await expect(pane.locator('[data-resource-id="child-scout"]')).toHaveAttribute(
+			"data-selected",
+			"true",
+		);
+		await expect(pane.getByTestId("resources-scope")).toHaveText(`· ${title}`);
 	} finally {
 		rmSync(seeded.path, { force: true });
 	}

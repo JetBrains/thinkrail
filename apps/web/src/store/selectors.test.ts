@@ -57,6 +57,7 @@ import {
 	selectPersistedChatTabs,
 	selectProjectIsRunning,
 	selectProjectNeedsAttention,
+	selectRailPlanSessionId,
 	selectReadyCompletionAck,
 	selectSessionNeedsAttention,
 	selectSkillsStale,
@@ -573,6 +574,53 @@ test("registered documents participate in legacy selection readiness", () => {
 	expect(selectAttentionCenterResourceCacheKey(state, "ws")).toBe("local-todo");
 });
 
+test("a selected resource tab mirrors into the legacy selection, so the active editor tab names it", () => {
+	const resource = {
+		kind: "resource" as const,
+		id: "local-scout",
+		workspaceId: "ws",
+		name: "scout",
+		sessionId: "chat",
+		resource: "subagent" as const,
+		resourceId: "child",
+	};
+	const layout: WorkspaceLayoutDocument = {
+		version: 2,
+		center: {
+			kind: "group",
+			id: "center",
+			tabs: [
+				{
+					kind: "resource",
+					id: "placed-scout",
+					name: "scout",
+					sessionId: "chat",
+					resource: "subagent",
+					resourceId: "child",
+				},
+			],
+		},
+		left: { visible: false, width: 0.2, groups: [] },
+		right: { visible: false, width: 0.2, groups: [] },
+		bottom: { visible: false, height: 0.3, alignment: "center", groups: [] },
+		toolRestoreTargets: {},
+	};
+	const state = {
+		layoutDocumentsByWorkspace: { ws: layout },
+		layoutAttentionByWorkspace: {
+			ws: {
+				selectedByGroup: { center: "placed-scout" },
+				lastFocusedCenterGroupId: "center",
+				lastFocusedSideGroupId: {},
+				navigationClockByGroup: { center: 0 },
+			},
+		},
+		tabsByWorkspace: { ws: [resource] },
+		terminalsByWorkspace: {},
+	};
+	expect(selectAttentionCenterResourceCacheKey(state, "ws")).toBe("local-scout");
+});
+
 test("active workspace selectors resolve the workspace and its owning project", () => {
 	const state = { activeWorkspaceId: "w2", workspaces };
 
@@ -734,6 +782,28 @@ test("selectHistoryTarget falls back to the newest chat tab when a non-chat tab 
 			}),
 		).toEqual({ workspaceId: "w2", tabId: "w2:s2", sessionId: "s2" });
 	}
+});
+
+test("the rail tools follow the chat of an active resource tab, else the workspace's chat tab", () => {
+	const scout: EditorTab = {
+		kind: "resource",
+		id: "w2:resource:s1:subagent:child",
+		workspaceId: "w2",
+		name: "scout",
+		sessionId: "s1",
+		resource: "subagent",
+		resourceId: "child",
+	};
+	const tabsByWorkspace = { w2: [chat1, chat2, scout, fileTab] };
+	expect(
+		selectRailPlanSessionId({ tabsByWorkspace, activeTabByWorkspace: { w2: scout.id } }, "w2"),
+	).toBe("s1");
+	expect(
+		selectRailPlanSessionId({ tabsByWorkspace, activeTabByWorkspace: { w2: "w2:src/a.ts" } }, "w2"),
+	).toBe("s2");
+	expect(
+		selectRailPlanSessionId({ tabsByWorkspace, activeTabByWorkspace: { w2: "w2:s1" } }, "w2"),
+	).toBe("s1");
 });
 
 test("selectHistoryTarget is null only with no chat to open", () => {

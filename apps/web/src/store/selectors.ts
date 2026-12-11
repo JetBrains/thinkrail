@@ -1003,6 +1003,7 @@ export function selectAttentionCenterResourceCacheKey(
 			case "diff":
 			case "changes":
 			case "chat":
+			case "resource":
 				return tab.kind === selected.kind && layoutResourceIdentity(tab) === identity;
 			case "doc":
 				return selected.kind === "document" && tab.sourceId === selected.sourceId;
@@ -1172,6 +1173,8 @@ export function selectRailPlanSessionId(
 	},
 	workspaceId: string,
 ): string | null {
+	const active = selectActiveEditorTab(state, workspaceId);
+	if (active?.kind === "resource") return active.sessionId;
 	return selectWorkspaceChatTab(state, workspaceId)?.sessionId ?? null;
 }
 
