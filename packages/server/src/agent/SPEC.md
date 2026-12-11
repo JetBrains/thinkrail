@@ -143,10 +143,15 @@ re-opened transcripts provider-valid.
     choice is the only switch and pi records it as a `model_change`. Opening does not change the saved
     model, so the chat restores it once that provider returns. The same guard covers a session the host
     creates or attaches **without** a model (no model is offered at all, or the transcript records none):
-    `createAgentSession` then picks one from pi's own unfiltered snapshot, and when that pick is not in
-    `settledAvailableModels` (a hidden provider's, or one the account is not served) the chat reports
+    `createAgentSession` then picks one from pi's own unfiltered snapshot, and when that pick is a model
+    of the runtime that is not in `settledAvailableModels` (a hidden provider's, or one the account is not
+    served) the chat reports
     `model: null` and `admitRun` rejects runs with "No model is selected for this chat" until
-    `setSessionModel` succeeds. Post-mortem (#1309): the earlier design
+    `setSessionModel` succeeds. When pi finds nothing, `session.model` is pi-agent-core's `unknown`
+    placeholder, which is no runtime model: that state is left as it was, because a chat without any model
+    must still accept an answer to a pending question (the first version of this guard treated the
+    placeholder as an unoffered pick and broke exactly that; the no-agent e2e suite caught it).
+    Post-mortem (#1309): the earlier design
     let pi's settings/provider default answer silently and discarded `modelFallbackMessage`, billing a
     13× pricier model on another provider with no `model_change` and no warning.
 

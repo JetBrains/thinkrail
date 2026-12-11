@@ -1665,6 +1665,7 @@ async function createParentSessionInternal(
 		const unavailableModel: UnavailableModel | undefined =
 			unavailableSavedModel ??
 			(chosenByPi &&
+			generation.runtime.getModel(chosenByPi.provider, chosenByPi.id) &&
 			!settledAvailableModels(generation.runtime).some((model) => sameModel(model, chosenByPi))
 				? "unoffered"
 				: undefined);

@@ -249,6 +249,17 @@ describe("PI runtime generations", () => {
 		);
 	});
 
+	test("a chat pi found no model for is not held back by the unoffered-model guard", async () => {
+		configurePiRuntime(await runtimeWithFaux(false));
+		const created = await createSession({ workspaceId: "workspace-generation", cwd });
+		const failure = await promptSession(created.sessionId, "hello").then(
+			() => undefined,
+			(error: unknown) => (error instanceof Error ? error.message : String(error)),
+		);
+		expect(failure).toBeDefined();
+		expect(failure).not.toContain("Choose a model to continue");
+	});
+
 	test("a disk reattach never sends on a model the user did not choose", async () => {
 		setSessionManagerFactory((sessionCwd) => SessionManager.create(sessionCwd));
 		const session = await liveSession();
