@@ -19,9 +19,10 @@ import type {
 import { useT } from "@thinkrail/locales/react";
 import { Button, IconButton, withIconClass } from "@thinkrail/ui/button";
 import { cn } from "@thinkrail/ui/utils";
-import type { ReactNode, Ref } from "react";
+import type { ReactElement, ReactNode, Ref } from "react";
 import { isMcpAttentionState } from "@/lib";
 import { McpCardRow, type McpUsage } from "./mcpRow";
+import type { ResourceDetailSubject } from "./ResourceDetailHeader";
 import {
 	actionKey,
 	CARD_LIST,
@@ -35,6 +36,7 @@ import {
 	sortLive,
 	toResources,
 } from "./resourceRow";
+import { type ResourcePreview, RowPreview } from "./rowPreview";
 
 export type ResourcesCardColumn = ResourceKind | "mcp";
 export type ResourcesCardPlacement = "floating" | "docked";
@@ -69,6 +71,8 @@ export interface ResourcesCardProps {
 	staleness?: ResourcesStaleness | null;
 	actions: ResourceActions;
 	pinRef?: Ref<HTMLButtonElement> | undefined;
+	preview?: ResourcePreview | undefined;
+	previewSide?: "top" | "bottom" | undefined;
 	onOpen: (target: ResourceOpenTarget, intent: ResourceOpenIntent) => void;
 	onOpenAll: () => void;
 	onTogglePin: () => void;
@@ -181,6 +185,21 @@ export function ResourcesCard(props: ResourcesCardProps) {
 		resource.kind === "command"
 			? props.onStopCommand(resource.summary.id)
 			: props.onStopSubagent(resource.summary.childSessionId);
+	const { preview } = props;
+	const previewOn = (subject: ResourceDetailSubject, target: ResourceOpenTarget) =>
+		preview
+			? (trigger: ReactElement) => (
+					<RowPreview
+						preview={preview}
+						subject={subject}
+						target={target}
+						side={props.previewSide ?? "top"}
+						now={props.now}
+					>
+						{trigger}
+					</RowPreview>
+				)
+			: undefined;
 	const row = (resource: Resource) => {
 		const target = resourceOpenTarget(resource);
 		return (
@@ -194,6 +213,7 @@ export function ResourcesCard(props: ResourcesCardProps) {
 				onSelect={() => props.onOpen(target, "preview")}
 				onKeep={() => props.onOpen(target, "keep")}
 				onStop={() => stop(resource)}
+				wrapTrigger={previewOn(resource, target)}
 			/>
 		);
 	};
@@ -237,17 +257,23 @@ export function ResourcesCard(props: ResourcesCardProps) {
 						{t("resources.card.unused", { count: unused })}
 					</button>
 				) : null,
-			rows: shown.map((server) => (
-				<McpCardRow
-					key={server.name}
-					server={server}
-					usage={usage[server.name]}
-					now={props.now}
-					onOpen={(intent) =>
-						props.onOpen({ resource: "mcp", resourceId: server.name, name: server.name }, intent)
-					}
-				/>
-			)),
+			rows: shown.map((server) => {
+				const target: ResourceOpenTarget = {
+					resource: "mcp",
+					resourceId: server.name,
+					name: server.name,
+				};
+				return (
+					<McpCardRow
+						key={server.name}
+						server={server}
+						usage={usage[server.name]}
+						now={props.now}
+						onOpen={(intent) => props.onOpen(target, intent)}
+						wrapTrigger={previewOn({ kind: "mcp", server }, target)}
+					/>
+				);
+			}),
 			empty: t("resources.card.mcpIdle"),
 		});
 	}
@@ -259,6 +285,7 @@ export function ResourcesCard(props: ResourcesCardProps) {
 			data-pinned={props.pinned}
 			data-placement={props.placement}
 			aria-label={t("resources.inspector.title")}
+			data-preview-boundary
 			className="@container relative min-w-0"
 		>
 			<div className={cn("grid", layout.grid)}>

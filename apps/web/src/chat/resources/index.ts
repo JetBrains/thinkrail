@@ -14,3 +14,8 @@ export type {
 	ResourceOpenTarget,
 	ResourceTarget,
 } from "./resourceRow";
+export type {
+	ResourcePreview,
+	ResourcePreviewCall,
+	ResourcePreviewDetail,
+} from "./rowPreview";

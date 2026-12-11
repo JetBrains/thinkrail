@@ -39,7 +39,8 @@ subagent reads the same in the chat as in Finished.
   `ResourcesCardPlacement`, `McpUsage`, `ResourcesRoster`,
   `ResourceDetailHeader`, `ResourceDetailSubject`,
   `CommandLogView`, `ResultRow`, `ResultReceipt`, `ResultSource`, `ResourceTarget`,
-  `ResourceOpenTarget`, `ResourceOpenIntent`, `mcpResourceId`.
+  `ResourceOpenTarget`, `ResourceOpenIntent`, `mcpResourceId`, `ResourcePreview`,
+  `ResourcePreviewDetail`, `ResourcePreviewCall`.
 - **Allowed external deps:** contracts, React, Remix icons, shared UI primitives and theme utilities,
   `@thinkrail/locales` (UI strings), and `lib` (the shared MCP state vocabulary, relative time). Time
   arrives as a `now` prop so formatting stays pure.
@@ -80,6 +81,22 @@ state word in the success/error colours, an exit badge — because each stands a
 scan (user decision). *Superseded (2026-12, user-settled):* "state is always glyph + colour + word" for list
 rows, and the kind glyph in every row — a second green and red in every finished row made the lists loud,
 and the group header already names the kind.
+
+**Hover preview** (user-settled 2026-12, `resources-hover-preview` mockup). A list row's button opens a
+preview after 500 ms of pointer hover or on keyboard (focus-visible) focus — not on a click's focus — and
+closes when the pointer leaves, focus moves, on press or on `Escape`; it never takes focus or the pointer
+and leaves the accessible name untouched. It shows what the row does not, never a repeat of it (a tooltip
+with the state word was rejected as duplicate): the header (kind icon · name · subagent model or MCP
+transport and tool count · short status), then — a command: its full command and the last five output
+lines (skeleton while loading, an honest line when unavailable); a subagent: the full task, **Now** (its
+latest tool call) and **Last message**, or **Report** once settled; an MCP server: its calls in this chat
+(count, failed, the last three — time · tool · arguments · ✓/✕ in grey) or, for an attention state, what
+happened and what to do. A footer names click → preview tab and double-click → tab. Colour follows the
+list rows. The card and roster take one `preview: ResourcePreview` from the parent — the open `target`, its
+`detail` and `onOpenChange` — so the parent reads data only for the one open preview (the module stays
+props-only); the preview opens away from the composer in the card and to the left of the roster's pane,
+clearing the list it belongs to. Built on the owned `Tooltip` (open delay, collision handling, a
+non-hoverable pass-through surface), like the island's activity preview.
 
 Elapsed time is coarse (minutes) because the shared clock ticks every 30 s; it is a live row's duration,
 or a settled row's run time — a command's finish minus start, a subagent's host-reported `durationMs`
@@ -249,7 +266,8 @@ unused, row click → preview / double-click → keep, the Pin / × / Open all c
 column and the docked card's missing ×, its stale words and disabled Stop; list rows on one shared grid,
 their state icon per state with no visible state word (it stays in the accessible name) and no
 success/error colour, exit only when nonzero, kind icons in the group headers and the MCP attention
-warning; the
+warning; the hover preview's content per kind (command output tail / loading / unavailable, subagent Now +
+Last message or Report, MCP calls / attention text / none) with no success/error colour; the
 roster's grouping by kind, its fold (newest five, pinned selected row, hidden tally, expanded
 order, paging with what is left, older-host absence), one-line options with their accessible names,
 click → preview / double-click → keep / `Enter` → preview and `↑`/`↓` moving only the selection, the
@@ -259,4 +277,5 @@ row-specific stop failures and stop-all confirmation, the subagent
 detail's model item (absent without a model), and the result row's state mapping, teaser derivation, controlled expansion and optional open action.
 Browser coverage must prove current-chat isolation, reload/reconnect rehydration, late completion while
 the tool is closed, the tool's rows opening preview and kept tabs with the open tab's row highlighted,
-the card's rows opening preview and kept tabs, ✓N revealing the tool, and no cancellation from view closure.
+the card's rows opening preview and kept tabs, ✓N revealing the tool, the hover preview opening on hover
+and keyboard focus (without moving focus) and closing on leave, and no cancellation from view closure.

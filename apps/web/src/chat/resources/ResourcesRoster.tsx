@@ -22,8 +22,9 @@ import {
 } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { Button, IconButton } from "@thinkrail/ui/button";
-import type { KeyboardEvent, Ref } from "react";
+import type { KeyboardEvent, ReactElement, Ref } from "react";
 import { McpServerSection, mcpResourceId } from "./mcpRow";
+import type { ResourceDetailSubject } from "./ResourceDetailHeader";
 import {
 	actionKey,
 	ListStateIcon,
@@ -40,6 +41,7 @@ import {
 	sortSettled,
 	toResources,
 } from "./resourceRow";
+import { type ResourcePreview, RowPreview } from "./rowPreview";
 
 export interface ResourcesRosterProps {
 	scope?: string;
@@ -69,6 +71,7 @@ export interface ResourcesRosterProps {
 	onStopAll: () => void;
 	mcpServers?: McpServerResourceSummary[] | null;
 	onOpenMcpSettings?: () => void;
+	preview?: ResourcePreview | undefined;
 }
 
 const FINISHED_ABOVE_FOLD = 5;
@@ -226,6 +229,27 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 		if (next) optionOf(next)?.focus();
 	};
 
+	const { preview } = props;
+	const previewOn = (subject: ResourceDetailSubject, target: ResourceOpenTarget) =>
+		preview
+			? (trigger: ReactElement) => (
+					<RowPreview
+						preview={preview}
+						subject={subject}
+						target={target}
+						side="left"
+						now={props.now}
+					>
+						{trigger}
+					</RowPreview>
+				)
+			: undefined;
+	const mcpTarget = (server: McpServerResourceSummary): ResourceOpenTarget => ({
+		resource: "mcp",
+		resourceId: server.name,
+		name: server.name,
+	});
+
 	const row = (resource: Resource) => {
 		const id = resourceId(resource);
 		const target = resourceOpenTarget(resource);
@@ -242,6 +266,7 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 				onSelect={() => openRow(id, target, "preview")}
 				onKeep={() => openRow(id, target, "keep")}
 				onStop={() => stopFor(resource)}
+				wrapTrigger={previewOn(resource, target)}
 			/>
 		);
 	};
@@ -368,6 +393,7 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 			data-testid="resources-roster"
 			aria-label={t("resources.inspector.title")}
 			tabIndex={-1}
+			data-preview-boundary
 			onKeyDown={onListKeyDown}
 			className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden p-8 focus-visible:focus-ring-inset"
 		>
@@ -465,13 +491,10 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 						servers={props.mcpServers}
 						selectedId={selectedId}
 						onOpen={(server, intent) =>
-							openRow(
-								mcpResourceId(server.name),
-								{ resource: "mcp", resourceId: server.name, name: server.name },
-								intent,
-							)
+							openRow(mcpResourceId(server.name), mcpTarget(server), intent)
 						}
 						onOpenSettings={() => props.onOpenMcpSettings?.()}
+						wrapTrigger={(server) => previewOn({ kind: "mcp", server }, mcpTarget(server))}
 					/>
 				) : null}
 			</div>
