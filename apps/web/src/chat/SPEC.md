@@ -1152,7 +1152,13 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   frame at the viewport bottom, and so does the pin line here: it is fixed, not a setting. The trade-off is
   that the line being read moves with the stream; a reader who
   wants it still scrolls away and detaches. The pin publishes no state: following, moving, and runway change
-  only on real transitions, so the pin itself adds no React commits. It never moves backward. Synthetic room
+  only on real transitions, so the pin itself adds no React commits. It never moves backward. Measuring inside
+  delivery has a benign cost: Virtuoso re-attaches its item-list observer on every list render, so a resize
+  answered in delivery leaves a same-depth notification for the next frame and the browser fires its
+  ResizeObserver loop notice on most streaming frames, which client error reporting drops
+  ([[submodule-web-transport]], #1668). The transcript's work-status row used to re-render Virtuoso's
+  header and viewport on every delta, and their shallower notifications let the browser deliver within the
+  frame; moving the row to the island exposed the notice. Synthetic room
   is **derived, never accumulated**: while pinned it is exactly the part of the pin destination beyond the
   natural scroll range; before the edge reaches the line it is the reader-preserving remainder, recomputed
   before paint on every content change, so growth consumes it one-for-one while neither the visible content

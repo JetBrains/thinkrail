@@ -195,6 +195,11 @@ can look like frames) over fire-and-forget `client.reportError` — only to a ho
 `CLIENT_ERROR_REPORT_PROTOCOL_VERSION` (v90); reports raised before the welcome wait for it (≤ 10 queued), and a
 page sends at most 50. Each report carries the PostHog chunk ids (≤ 20) that the release build's
 injected `_posthogChunkIds` registry assigns to URLs in its own stack, so uploaded maps resolve its frames.
+The browser's ResizeObserver loop notice (an `error` event with no error object and a `ResizeObserver loop`
+message) is not reported: it is not an exception and carries no stack, and the transcript raises it on most
+streaming frames (*Streaming response movement*, [[submodule-web-chat]]). Reporting it spent the page's
+budget within seconds, and each response flushed the pending pi-event batch early, doubling transcript
+renders and saturating a throttled main thread (#1668).
 The browser never scrubs or holds a vendor client: the host is the only sanitizer.
 `main.tsx` installs the listeners and injects the forwarder into `components`' error-boundary seam.
 

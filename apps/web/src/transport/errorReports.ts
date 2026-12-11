@@ -8,6 +8,7 @@ import { getTransport } from "./wireTransport";
 
 const MAX_REPORTS_PER_PAGE = 50;
 const MAX_PENDING = 10;
+const RESIZE_OBSERVER_LOOP_NOTICE = /^ResizeObserver loop /;
 
 let sent = 0;
 let pending: ClientErrorReport[] = [];
@@ -97,6 +98,7 @@ export function reportClientError(report: ClientErrorReport): void {
 
 export function installClientErrorReporting(target: Window = window): () => void {
 	const onError = (event: ErrorEvent) => {
+		if (event.error == null && RESIZE_OBSERVER_LOOP_NOTICE.test(event.message)) return;
 		if (event.error !== undefined || event.message) {
 			reportClientError(clientErrorReport("window", event.error ?? event.message));
 		}
