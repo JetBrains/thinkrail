@@ -37,9 +37,8 @@ export function resourcesCardPlacement({
 	attention: boolean;
 	open: boolean;
 }): ResourcesCardPlacement | null {
-	if (!available || toolShown) return null;
-	if (pinned && attention) return "docked";
-	return open ? "floating" : null;
+	if (!available || toolShown || !attention) return null;
+	return pinned ? "docked" : open ? "floating" : null;
 }
 
 export function resourcesCardCoversLatest({
