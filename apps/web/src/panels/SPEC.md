@@ -1174,12 +1174,16 @@ a project picker, the prompt hero, and the reused
   meanwhile, and no mutation dialog opens on an unconfirmed or read-only list. Either owner shows **no
   list** — loading, or `mcp-error` with **Retry** — until a read of its own mount succeeds and while its
   latest read failed: the workspace page never renders the store's cached projection before its mount's
-  first fresh read lands. A read counts only for the key it was issued under — welcome, Retry and the
+  first fresh read lands. That loading or error row sits inside `McpListLanding`, which carries the list's
+  search ids (`mcp-add`, `mcp-user-servers`, and `mcp-project-servers` in a workspace), so a search jump
+  lands however long the read takes; if the landing has focus when the list renders, the panel reveals the
+  target the jump asked for. A read counts only for the key it was issued under — welcome, Retry and the
   store's `packagesVersion`, and every trust transition bumps Retry's counter, so returning to an earlier
   trust value never reuses that value's confirmation — so a reply that a switch overtook is never shown
-  and a new read is issued; the user list's held result carries the same key, and a write or probe whose
-  key went stale meanwhile (a Sign out that finishes after a switch and its fresh list) never replaces the
-  held list: it re-reads under the current key. While a confirmed workspace list says pi's MCP client is on
+  and a new read is issued; the user list's held result carries the same key, a write takes the key
+  current when it is sent (a Sign out's follow-up read, sent after a switch and its fresh list, is held
+  under that list's key instead of re-reading), and a write whose key went stale before its reply never
+  replaces the held list: it re-reads under the current key. While a confirmed workspace list says pi's MCP client is on
   but a live chat has no `/mcp` yet (`handledElsewhere.by` is `"pi settings"`, `MCP_AWAITING_CHAT_RELOAD`),
   `McpChatReloadPoll` (keyed by the read key) runs `transport`'s `watchMcpChatReload`, which re-reads the
   list in place on a bounded backoff and restarts it whenever a chat takes over MCP or a chat without MCP

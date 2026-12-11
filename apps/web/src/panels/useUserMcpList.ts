@@ -75,7 +75,7 @@ export function useUserMcpList(): UserMcpList {
 		retry: refresh,
 		refresh,
 		write: (work) => {
-			const startedFor = key;
+			const startedFor = currentKey.current;
 			return work().then(
 				(result) => {
 					if (startedFor === currentKey.current) setHeld({ key: startedFor, result });
