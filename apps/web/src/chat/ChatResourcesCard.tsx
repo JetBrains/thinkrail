@@ -6,10 +6,12 @@ import { useShallow } from "zustand/react/shallow";
 import { DOUBLE_CLICK_SETTLE_MS } from "@/lib";
 import {
 	EMPTY_RUNTIME,
+	type ResourcesCardEdge,
 	selectLayoutToolShowing,
 	selectResourcesCardEdge,
 	useAppStore,
 } from "@/store";
+import type { ChatMessageOrder } from "./chatPreferences";
 import { RESOURCES_OPENER } from "./IslandBubbles";
 import { mcpServerUsage } from "./mcpServerCalls";
 import {
@@ -40,6 +42,18 @@ export function resourcesCardPlacement({
 	return open ? "floating" : null;
 }
 
+export function resourcesCardCoversLatest({
+	placement,
+	edge,
+	order,
+}: {
+	placement: ResourcesCardPlacement | null;
+	edge: ResourcesCardEdge;
+	order: ChatMessageOrder;
+}): boolean {
+	return placement === "floating" && (edge === "header") === (order === "newest-first");
+}
+
 interface CardState {
 	open: boolean;
 	highlight: ResourcesCardColumn | null;
@@ -61,6 +75,7 @@ export function useResourcesCard({
 }) {
 	const pinned = useAppStore((state) => state.resourcesCardPinned);
 	const edge = useAppStore(selectResourcesCardEdge);
+	const order = useAppStore((state) => state.chatMessageOrder);
 	const toolShown = useAppStore((state) =>
 		selectLayoutToolShowing(state, workspaceId, "resources"),
 	);
@@ -82,6 +97,11 @@ export function useResourcesCard({
 		focusPin.current = false;
 		pinRef.current?.focus();
 	}, [placement]);
+
+	const floating = placement === "floating";
+	useEffect(() => {
+		if (!floating) setState((current) => (current.open ? { ...current, open: false } : current));
+	}, [floating]);
 
 	const revealTool = () => useAppStore.getState().requestToolView(workspaceId, "resources");
 
@@ -139,6 +159,7 @@ export function useResourcesCard({
 	return {
 		placement,
 		edge,
+		coversLatest: resourcesCardCoversLatest({ placement, edge, order }),
 		pinned,
 		highlight: placement ? state.highlight : null,
 		doneShown: state.doneShown,

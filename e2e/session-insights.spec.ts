@@ -1049,7 +1049,6 @@ test("the project's findings count shows as a quiet footnote on the rail icon an
 		expect(answer).toMatchObject({ count: 0, remembered: false, at: null });
 	await expect(icon).toHaveAccessibleName("Insights");
 	await expect(railPill).toHaveCount(0);
-	await expect(more).not.toHaveAttribute("data-attention");
 	await openChatMenu(page);
 	await expect(link).toHaveText("Insights");
 	await expect(linkPill).toHaveCount(0);
@@ -1134,7 +1133,6 @@ test("the project's findings count shows as a quiet footnote on the rail icon an
 	await setInsightsEnabled(page, false);
 	await expect(icon).toHaveCount(0);
 	await expect(page.getByTestId("extension-rail-badge")).toHaveCount(0);
-	await expect(more).not.toHaveAttribute("data-attention");
 	await openChatMenu(page);
 	await expect(link).toHaveCount(0);
 	await page.keyboard.press("Escape");

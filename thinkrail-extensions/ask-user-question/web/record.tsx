@@ -1,5 +1,4 @@
 import {
-	RiArrowDownLine as ArrowDown,
 	RiChat3Line as ChatLine,
 	RiCheckLine as Check,
 	RiCheckboxCircleLine as CheckCircle,
@@ -9,6 +8,7 @@ import {
 	RiEditLine as EditLine,
 	RiErrorWarningLine as ErrorGlyph,
 	RiQuestionnaireLine as MessageCircleQuestion,
+	RiReplyLine as Reply,
 	RiSkipForwardLine as SkipForward,
 	RiStopCircleLine as StopGlyph,
 } from "@remixicon/react";
@@ -116,8 +116,8 @@ export function DockedStub({ count, onOpen }: { count: number; onOpen: () => voi
 				onClick={onOpen}
 				className="flex shrink-0 items-center gap-2 rounded-sm px-4 text-primary hover:bg-control-bg-hovered focus-visible:focus-ring"
 			>
+				<Reply aria-hidden="true" className="size-14" />
 				{t("tools.ask.dockedOpen")}
-				<ArrowDown aria-hidden="true" className="size-14" />
 			</button>
 		</div>
 	);

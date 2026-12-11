@@ -845,26 +845,50 @@ test("selectHistoryTarget falls back to the newest chat tab when a non-chat tab 
 	}
 });
 
-test("the rail tools follow the chat of an active resource tab, else the workspace's chat tab", () => {
-	const scout: EditorTab = {
-		kind: "resource",
-		id: "w2:resource:s1:subagent:child",
-		workspaceId: "w2",
-		name: "scout",
-		sessionId: "s1",
-		resource: "subagent",
-		resourceId: "child",
+test("the rail tools follow the chat of the attended resource tab, else the workspace's chat tab", () => {
+	const scoutId = "w2:resource:s1:subagent:child";
+	const layout: WorkspaceLayoutDocument = {
+		version: 2,
+		center: {
+			kind: "group",
+			id: "center",
+			tabs: [
+				{
+					kind: "resource",
+					id: scoutId,
+					name: "scout",
+					sessionId: "s1",
+					resource: "subagent",
+					resourceId: "child",
+				},
+				{ kind: "chat", id: chat2.id, name: "Two", sessionId: "s2" },
+				{ kind: "file", id: fileTab.id, name: "a.ts", path: "src/a.ts" },
+			],
+		},
+		left: { visible: false, width: 0.2, groups: [] },
+		right: { visible: false, width: 0.2, groups: [] },
+		bottom: { visible: false, height: 0.3, alignment: "center", groups: [] },
+		toolRestoreTargets: {},
 	};
-	const tabsByWorkspace = { w2: [chat1, chat2, scout, fileTab] };
+	const attended = (selected: string) => ({
+		layoutDocumentsByWorkspace: { w2: layout },
+		layoutAttentionByWorkspace: {
+			w2: {
+				selectedByGroup: { center: selected },
+				lastFocusedCenterGroupId: "center",
+				lastFocusedSideGroupId: {},
+				navigationClockByGroup: { center: 0 },
+			},
+		},
+		tabsByWorkspace: { w2: [chat1, chat2, fileTab] },
+		activeTabByWorkspace: { w2: chat2.id },
+	});
+	expect(selectRailPlanSessionId(attended(scoutId), "w2")).toBe("s1");
+	expect(selectRailPlanSessionId(attended(fileTab.id), "w2")).toBe("s2");
+	expect(selectRailPlanSessionId(attended(chat2.id), "w2")).toBe("s2");
 	expect(
-		selectRailPlanSessionId({ tabsByWorkspace, activeTabByWorkspace: { w2: scout.id } }, "w2"),
-	).toBe("s1");
-	expect(
-		selectRailPlanSessionId({ tabsByWorkspace, activeTabByWorkspace: { w2: "w2:src/a.ts" } }, "w2"),
+		selectRailPlanSessionId({ ...attended(scoutId), layoutAttentionByWorkspace: {} }, "w2"),
 	).toBe("s2");
-	expect(
-		selectRailPlanSessionId({ tabsByWorkspace, activeTabByWorkspace: { w2: "w2:s1" } }, "w2"),
-	).toBe("s1");
 });
 
 test("selectHistoryTarget is null only with no chat to open", () => {

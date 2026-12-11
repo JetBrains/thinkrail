@@ -1652,6 +1652,11 @@ interface AppState {
 		syncedTick?: number,
 		options?: LayoutOpenOptions,
 	) => void;
+	installSessionRuntime: (
+		summary: SessionSummary,
+		hydrated: HydratedRuntime,
+		syncedTick?: number,
+	) => void;
 	reconcileSession: (
 		summary: SessionSummary,
 		hydrated: HydratedRuntime,
@@ -2516,6 +2521,41 @@ function bufferExtUiOrphan(s: AppState, request: ExtUiRequest): Partial<AppState
 	if (!REPLAYABLE_EXT_UI.has(request.kind) && !stateAuthorizesDialog) return {};
 	if (s.extUiOrphans.some((frame) => frame.id === request.id)) return {};
 	return { extUiOrphans: [...s.extUiOrphans, request].slice(-EXT_UI_ORPHAN_LIMIT) };
+}
+
+function installedRuntime(
+	s: AppState,
+	summary: SessionSummary,
+	hydrated: HydratedRuntime,
+	syncedTick: number | undefined,
+): Pick<AppState, "sessions"> & Partial<Pick<AppState, "skillsSyncedTickBySession">> {
+	const runtime: SessionRuntime = {
+		...newRuntime(summary.model, summary.thinkingLevel, s.connectionGeneration),
+		turns: hydrated.turns,
+		toolResults: hydrated.toolResults,
+		toolResponses: hydrated.toolResponses,
+		isStreaming: summary.isStreaming,
+		idleTurnCount: summary.isStreaming ? null : hydrated.turns.length,
+		hostState:
+			summary.state ??
+			s.sessionStateByWorkspace[summary.workspaceId]?.[summary.sessionId]?.state ??
+			null,
+		...(summary.queue ? { queue: summary.queue } : {}),
+		...(hydrated.turnIdByMessageIndex
+			? { turnIdByMessageIndex: hydrated.turnIdByMessageIndex }
+			: {}),
+	};
+	return {
+		sessions: { ...s.sessions, [summary.sessionId]: runtime },
+		...(syncedTick !== undefined
+			? {
+					skillsSyncedTickBySession: {
+						...s.skillsSyncedTickBySession,
+						[summary.sessionId]: syncedTick,
+					},
+				}
+			: {}),
+	};
 }
 
 function replayExtUiOrphans(
@@ -4822,22 +4862,6 @@ export const useAppStore = create<AppState>((set, get) => ({
 			}
 			if (s.sessions[summary.sessionId]) return {};
 			const wsId = summary.workspaceId;
-			const runtime: SessionRuntime = {
-				...newRuntime(summary.model, summary.thinkingLevel, s.connectionGeneration),
-				turns: hydrated.turns,
-				toolResults: hydrated.toolResults,
-				toolResponses: hydrated.toolResponses,
-				isStreaming: summary.isStreaming,
-				idleTurnCount: summary.isStreaming ? null : hydrated.turns.length,
-				hostState:
-					summary.state ??
-					s.sessionStateByWorkspace[summary.workspaceId]?.[summary.sessionId]?.state ??
-					null,
-				...(summary.queue ? { queue: summary.queue } : {}),
-				...(hydrated.turnIdByMessageIndex
-					? { turnIdByMessageIndex: hydrated.turnIdByMessageIndex }
-					: {}),
-			};
 			const tabs = s.tabsByWorkspace[wsId] ?? [];
 			const existing = tabs.find(
 				(candidate): candidate is ChatTab =>
@@ -4867,15 +4891,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 							}),
 						}
 					: {}),
-				sessions: { ...s.sessions, [summary.sessionId]: runtime },
-				...(syncedTick !== undefined
-					? {
-							skillsSyncedTickBySession: {
-								...s.skillsSyncedTickBySession,
-								[summary.sessionId]: syncedTick,
-							},
-						}
-					: {}),
+				...installedRuntime(s, summary, hydrated, syncedTick),
 				tabsByWorkspace: existing
 					? existing.name === tab.name
 						? s.tabsByWorkspace
@@ -4899,6 +4915,16 @@ export const useAppStore = create<AppState>((set, get) => ({
 					: s.closedChatsByWorkspace,
 			};
 		});
+		replayExtUiOrphans(summary.sessionId, set, get);
+	},
+	installSessionRuntime: (summary, hydrated, syncedTick) => {
+		set((s) =>
+			s.removedWorkspaceIds[summary.workspaceId] ||
+			isSessionDeleted(s, summary.workspaceId, summary.sessionId) ||
+			s.sessions[summary.sessionId]
+				? {}
+				: installedRuntime(s, summary, hydrated, syncedTick),
+		);
 		replayExtUiOrphans(summary.sessionId, set, get);
 	},
 	reconcileSession: (summary, hydrated, expectedEventRevision, connectionGeneration) => {

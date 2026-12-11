@@ -68,18 +68,22 @@ const NO_FINISHES: readonly number[] = [];
 
 const stopFocus = (event: FocusEvent) => event.stopPropagation();
 
-function useSettledQueue(queue: SessionQueueState, holding: boolean): SessionQueueState {
+function useQueueCard(queue: SessionQueueState) {
+	const [open, setOpen] = useState(false);
 	const [shown, setShown] = useState(queue);
-	const empty = queueSize(queue) === 0;
+	const held = open && queueSize(queue) === 0 && queueSize(shown) > 0;
 	useEffect(() => {
-		if (!empty || !holding) {
+		if (!held) {
 			setShown(queue);
 			return;
 		}
-		const timer = setTimeout(() => setShown(queue), QUEUE_SETTLE_MS);
+		const timer = setTimeout(() => {
+			setShown(queue);
+			setOpen(false);
+		}, QUEUE_SETTLE_MS);
 		return () => clearTimeout(timer);
-	}, [queue, empty, holding]);
-	return empty && holding ? shown : queue;
+	}, [queue, held]);
+	return { open, setOpen, queue: held ? shown : queue, held };
 }
 
 type BubbleTone = "live" | "idle" | "warning";
@@ -159,13 +163,12 @@ export function IslandBubbles({
 	onRemoveQueued,
 }: IslandBubblesProps) {
 	const t = useT();
-	const [queueOpen, setQueueOpen] = useState(false);
-	const shownQueue = useSettledQueue(queue, queueOpen);
+	const queueCard = useQueueCard(queue);
 	const finished = useRecentFinished(resources?.finishedAt ?? NO_FINISHES);
 	const subagents = resources?.subagents ?? 0;
 	const commands = resources?.commands ?? 0;
 	const mcpAttention = resources?.mcpAttention ?? 0;
-	const queued = queueSize(shownQueue);
+	const queued = queueSize(queueCard.queue);
 	if (subagents + commands + mcpAttention + queued === 0 && finished === 0) return null;
 	const stacked = subagents > 0 && commands > 0;
 	const work = subagents + commands;
@@ -176,7 +179,7 @@ export function IslandBubbles({
 			aria-label={t("chat.bubbles.label")}
 			onFocus={placement === "footer" ? undefined : stopFocus}
 			onBlur={placement === "footer" ? undefined : stopFocus}
-			className="m-0 flex shrink-0 items-center gap-4 border-0 p-0"
+			className="m-0 flex shrink-0 flex-wrap items-center justify-end gap-4 border-0 p-0"
 		>
 			{subagents > 0 ? (
 				<Bubble
@@ -230,7 +233,7 @@ export function IslandBubbles({
 				/>
 			) : null}
 			{queued > 0 ? (
-				<Popover open={queueOpen} onOpenChange={setQueueOpen}>
+				<Popover open={queueCard.open} onOpenChange={queueCard.setOpen}>
 					<PopoverTrigger asChild>
 						<Bubble
 							testId="island-bubble-queue"
@@ -246,7 +249,12 @@ export function IslandBubbles({
 						align="end"
 						className="max-h-[min(420px,var(--radix-popover-content-available-height))] w-[min(420px,calc(100vw-16px))] overflow-y-auto p-4"
 					>
-						<QueueCard queue={shownQueue} onEdit={onEditQueued} onRemove={onRemoveQueued} />
+						<QueueCard
+							queue={queueCard.queue}
+							held={queueCard.held}
+							onEdit={onEditQueued}
+							onRemove={onRemoveQueued}
+						/>
 					</PopoverContent>
 				</Popover>
 			) : null}

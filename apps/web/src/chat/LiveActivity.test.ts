@@ -1,4 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
+import type { TurnChangeSet } from "@thinkrail/contracts";
 import { currentTranslator } from "@thinkrail/locales/react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -8,9 +9,10 @@ import {
 	nextElapsedTickMs,
 	phaseLabel,
 	RoundOutcomeFlash,
+	roundOutcomeOf,
 	streamStatus,
 } from "./LiveActivity";
-import { liveRoundToolCount } from "./rows";
+import { liveRoundToolCount, turnDivider } from "./rows";
 import { formatElapsed } from "./SessionStatsBar";
 import type { ChatTurn } from "./types";
 
@@ -125,7 +127,19 @@ test("the live round counts its own tool calls, not the previous round's", () =>
 		{ type: "text", text: "and" },
 		{ type: "toolCall", id: "t2", name: "bash", arguments: {} },
 	]);
-	expect(liveRoundToolCount([previous, user, current])).toBe(2);
+	expect(liveRoundToolCount([previous, user, current], null)).toBe(2);
+});
+
+test("a run with no opener of its own counts from where the elapsed timer starts it, not the closed round's prompt", () => {
+	const previous = assistant("a0", [{ type: "toolCall", id: "t0", name: "read", arguments: {} }]);
+	const closed: ChatTurn[] = [user, previous, { kind: "system", id: "s0", endedAt: 2_000 }];
+	const nudged = assistant("a1", [{ type: "toolCall", id: "t1", name: "todo", arguments: {} }]);
+	expect(liveRoundToolCount(closed, 3)).toBe(0);
+	expect(liveRoundToolCount([...closed, nudged], 3)).toBe(1);
+	expect(liveRoundToolCount([...closed, nudged], null)).toBe(1);
+	const hydrated = [user, previous];
+	expect(liveRoundToolCount(hydrated, 2)).toBe(0);
+	expect(liveRoundToolCount([...hydrated, nudged], 2)).toBe(1);
 });
 
 test("phaseLabel names every phase (and falls back to a generic tool label)", () => {
@@ -210,12 +224,45 @@ test("the island's compact form keeps the phase for assistive tech and drops the
 });
 
 test("a settled round flashes its outcome, time and changed files", () => {
-	const flash = (outcome: "done" | "stopped" | "error", changedFiles: number) =>
+	const flash = (outcome: "done" | "stopped" | "error", changedFiles: number | null) =>
 		renderToStaticMarkup(
 			createElement(RoundOutcomeFlash, { outcome, elapsedMs: 6_000, changedFiles }),
 		);
 	expect(flash("done", 1)).toContain("Done in 6s · 1 file changed");
 	expect(flash("done", 0)).toContain("Done in 6s<");
+	expect(flash("done", null)).toContain("Done in 6s<");
 	expect(flash("stopped", 0)).toContain("Stopped after 6s");
 	expect(flash("error", 0)).toMatch(/data-outcome="error"[^>]*text-feedback-error/);
+});
+
+test("the flash counts the files the divider's receipt reports, and none while the receipt is pending", () => {
+	const turns: ChatTurn[] = [
+		{ kind: "user", id: "u1", message: { role: "user", content: "fix it", timestamp: 10_000 } },
+		assistant("a1", [
+			{ type: "toolCall", id: "t1", name: "edit", arguments: { path: "a.ts" } },
+			{ type: "toolCall", id: "t2", name: "bash", arguments: { command: "bun run fmt" } },
+		]),
+		assistant("a2", [{ type: "text", text: "Done." }]),
+		{ kind: "system", id: "s1", endedAt: 16_000 },
+	];
+	const receipt: TurnChangeSet = {
+		id: "r1",
+		workspaceId: "ws",
+		sessionId: "s",
+		startedAt: 10_200,
+		settledAt: 16_000,
+		baseTree: "a".repeat(40),
+		headTree: "b".repeat(40),
+		changes: ["a.ts", "b.ts"].map((path) => ({ path, status: "modified" as const })),
+	};
+	const pending = turnDivider(turns, 3);
+	expect(pending?.changedFiles).toEqual(["a.ts"]);
+	expect(roundOutcomeOf(pending)).toEqual({
+		outcome: "done",
+		elapsedMs: 6_000,
+		changedFiles: null,
+	});
+	const settled = turnDivider(turns, 3, () => false, [receipt]);
+	expect(roundOutcomeOf(settled)?.changedFiles).toBe(settled?.changedFiles.length ?? -1);
+	expect(roundOutcomeOf(settled)?.changedFiles).toBe(2);
 });

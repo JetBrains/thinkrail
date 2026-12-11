@@ -2,7 +2,7 @@ import type { ResourceKind } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNow } from "@/components/useNow";
-import { SettingsSection, selectActiveEditorTab, selectChatTitle, useAppStore } from "@/store";
+import { SettingsSection, selectAttentionCenterTab, selectChatTitle, useAppStore } from "@/store";
 import { watchMcpWorkspace } from "@/transport";
 import {
 	mcpResourceId,
@@ -26,7 +26,7 @@ export default function ResourcesRailPane({
 	const connectionGeneration = useAppStore((state) => state.connectionGeneration);
 	const title = useAppStore((state) => selectChatTitle(t, state, workspaceId, sessionId));
 	const activeId = useAppStore((state) => {
-		const tab = selectActiveEditorTab(state, workspaceId);
+		const tab = selectAttentionCenterTab(state, workspaceId);
 		if (tab?.kind !== "resource" || tab.sessionId !== sessionId) return null;
 		return tab.resource === "mcp" ? mcpResourceId(tab.resourceId) : tab.resourceId;
 	});
