@@ -143,31 +143,15 @@ class Lease implements DagLease {
 				});
 			}
 			const temporary = await writeTemp(this.dir, bytes);
-			let replaced = false;
+			const replaced = false;
 			let failure: DagError | undefined;
 			try {
 				try {
-					await renameReplacing(temporary, join(this.dir, "state.json"), async () => {
-						await assertOwner(this.ownership);
-						beforePublish?.();
-					});
-					replaced = true;
-				} catch (error) {
-					if (
-						![
-							"EACCES",
-							"EBUSY",
-							"EPERM",
-							"ENOENT",
-							"ENOTDIR",
-							"EISDIR",
-							"ENOTEMPTY",
-							"EXDEV",
-							"EROFS",
-						].some((code) => hasCode(error, code))
-					)
-						fail("commit-unknown", "Snapshot replacement could not be confirmed");
-					throw error;
+await renameReplacing(temporary, join(this.dir, "state.json"), async () => {
+await assertOwner(this.ownership);
+beforePublish?.();
+}, (error) => {
+throw error;
 				}
 				await syncDirectory(this.dir);
 			} catch (error) {
@@ -332,6 +316,7 @@ async function renameReplacing(
 	from: string,
 	to: string,
 	beforeAttempt: () => Promise<void>,
+	classify: (error: unknown) => void,
 ): Promise<void> {
 	for (let attempt = 0; ; attempt++) {
 		await beforeAttempt();
@@ -341,7 +326,10 @@ async function renameReplacing(
 		} catch (error) {
 			const held =
 				process.platform === "win32" && (hasCode(error, "EPERM") || hasCode(error, "EBUSY"));
-			if (!held || attempt >= WINDOWS_RENAME_RETRIES) throw error;
+			if (!held || attempt >= WINDOWS_RENAME_RETRIES) {
+classify(error);
+throw error;
+}
 			await new Promise((resolve) => setTimeout(resolve, 10 * (attempt + 1)));
 		}
 	}
