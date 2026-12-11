@@ -78,8 +78,10 @@ export function useUserMcpList(): UserMcpList {
 			const startedFor = currentKey.current;
 			return work().then(
 				(result) => {
-					if (startedFor === currentKey.current) setHeld({ key: startedFor, result });
-					else refresh();
+					if (startedFor === currentKey.current) {
+						setHeld({ key: startedFor, result });
+						setReadFailure(null);
+					} else refresh();
 					return result;
 				},
 				(error: unknown) => {
