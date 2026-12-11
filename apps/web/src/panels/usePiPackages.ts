@@ -9,7 +9,8 @@ import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { errorText, getTransport, refreshExtensionCatalog } from "@/transport";
-import { type PiPackageAction, piPackageKey } from "./PiPackagesSettings";
+import { piPackageKey } from "./extensionsModel";
+import type { PiPackageAction } from "./PiPackagesSettings";
 
 /** npm installs outlast the transport's default; the host still finishes a run that outlasts this. */
 const PACKAGE_MUTATION_TIMEOUT_MS = 10 * 60_000;
@@ -26,9 +27,7 @@ export interface PiPackagesController {
 	checkingUpdates: boolean;
 	busy: ReadonlySet<string>;
 	errors: ReadonlyMap<string, string>;
-	expanded: ReadonlySet<string>;
 	removeTarget: PiPackageSummary | null;
-	toggleExpanded: (rowKey: string) => void;
 	onAction: (action: PiPackageAction) => void;
 	updateAll: () => void;
 	checkUpdates: () => void;
@@ -73,7 +72,6 @@ export function usePiPackages({
 	const [checkingUpdates, setCheckingUpdates] = useState(false);
 	const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
 	const [errors, setErrors] = useState<ReadonlyMap<string, string>>(new Map());
-	const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
 	const [removeTarget, setRemoveTarget] = useState<PiPackageSummary | null>(null);
 	const [listedFor, setListedFor] = useState<string | null>(null);
 	const listGeneration = useRef(0);
@@ -258,15 +256,7 @@ export function usePiPackages({
 		checkingUpdates,
 		busy,
 		errors,
-		expanded,
 		removeTarget,
-		toggleExpanded: (rowKey) =>
-			setExpanded((current) => {
-				const next = new Set(current);
-				if (next.has(rowKey)) next.delete(rowKey);
-				else next.add(rowKey);
-				return next;
-			}),
 		onAction,
 		updateAll: () => {
 			if (catalog === "loading" || catalog === "failed") return;

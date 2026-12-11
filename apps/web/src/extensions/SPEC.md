@@ -53,7 +53,8 @@ scope lacks the extension's `name.` prefix, and the tests pin that every bundled
 `webOnlyExtensions(serverNames)` is the titled entries without tool renderers or panels that the server catalog lacks; Settings → Extensions
 lists them under the same switch ([[module-thinkrail-extensions]]). `webExtensionTitle(name)` is the
 `title` key a web half declares, which translates a bundled extension's name wherever a row names it
-(its catalog row, a pi package row it supersedes) over the server's English `title`.
+(its catalog row, a pi package it supersedes) over the server's English `title`. Settings → Extensions reads
+`webExtensions` for one more fact: a built-in whose web half registers tool renderers adds **chat cards**.
 Composer suggestions are the one *tool-registered* affordance the switch hides: each registration carries
 its extension's `name` (an installed one's is its descriptor `name`), so the chat hides a switched-off
 extension's chips while its past rows keep rendering ([[submodule-web-chat]]). Removing an installed

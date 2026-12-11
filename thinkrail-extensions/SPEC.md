@@ -35,8 +35,8 @@ action, rail icon or rail chord (the shell's one `openableExtensionPanels` rule,
 
 The first extension (`visualize`, [[module-ext-visualize]]) ships both halves; the host composes them from
 the two registry files below ([[submodule-server-extensions]], [[submodule-web-extensions]]). **Per-extension
-settings** exist for booleans: a descriptor declares `settings`, Settings → Extensions shows each as a nested
-switch under its extension (copy from locale keys; disabled while the extension is off; hidden for an older
+settings** exist for booleans: a descriptor declares `settings`, Settings → Extensions shows each as a switch
+in its extension's details view (copy from locale keys; disabled while the extension is off; hidden for an older
 host), the value lives in `AppConfig.extensionSettings`, and a change reloads open chats when their current
 turn ends — ask-user-question's `richPreviews` was the first consumer. **Queries and panels**
 exist too, with session insights ([[module-ext-session-insights]]) as their first consumer; they are
@@ -242,8 +242,8 @@ server half composes, because a UI-only extension has none and the agent backend
   and no isolation: the server half can already run anything on the machine, so a second gate adds a
   prompt, not protection. Scope is **global only** — a repository cannot bring an extension into a
   teammate's app.
-- **One install flow, one list.** The existing Install package dialog and Installed list hold extensions
-  and plain pi packages side by side; the fetched `package.json` decides the kind. A `thinkrail` manifest
+- **One install flow, one list.** The existing install dialog (Settings → Extensions → Add extension) and
+  the one Installed list hold extensions and plain pi packages side by side; the fetched `package.json` decides the kind. A `thinkrail` manifest
   wins over a `pi` manifest in the same package: it is declared in ThinkRail's file, never in pi's
   settings, so its pi resources reach sessions only through its server half — one registration per tool.
 - **All-or-nothing versioning.** An extension built for an API the host does not support stays installed
