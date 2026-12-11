@@ -153,7 +153,11 @@ batches high-frequency Pi events without allowing later wire messages to overtak
   and connection generation, including installation through `installMcpList` before dispatching the next
   request. This prevents an older list or mutation reply from overwriting newer configuration or live-chat
   membership. Only a plain read at the queue's tail is shared: a read requested after a queued mutation
-  must wait for that mutation and issue a fresh read, never reuse a pre-mutation read. Mutations are never
+  must wait for that mutation and issue a fresh read, never reuse a pre-mutation read. A read passed
+  `{ fresh: true }` (both functions take it) follows a write this queue never saw — a pi settings switch,
+  an OAuth sign-out — so it never shares a read already sent; it shares a read still queued, which is
+  sent after that write, so repeated Retries collapse into one queued read; later plain reads share the
+  fresh one; `watchMcpWorkspace(workspaceId, onRead, { fresh })` passes it to its reads. Mutations are never
   shared. The store's `selectMcpRead` installation token is captured at actual dispatch, not enqueue time,
   preserving authoritative session omission while retaining pushes that arrive during the request. Queued
   requests recheck MCP availability, workspace removal and their captured connection generation before
@@ -169,8 +173,14 @@ batches high-frequency Pi events without allowing later wire messages to overtak
   `mcpByWorkspace`, whose projections are per-workspace chat status a user list must not leak into, and
   never waits on or blocks a workspace's tail.
   **`watchMcpWorkspace(workspaceId, onRead?)`** reads once and then re-reads with bounded backoff
-  (1 → 13 s, six attempts per streak) only while a live chat of that workspace still reports a server
-  `starting`. The host's `mcpSessions.capture` continues after its caller times out and eventually publishes
+  (`MCP_STARTING_POLL_MS`: 1 → 13 s, six attempts per streak) only while a live chat of that workspace
+  still reports a server `starting`. **`watchMcpChatReload(workspaceId)`** spends the same schedule while
+  MCP Settings waits for a live chat to reload into `/mcp` after pi's MCP client is switched on: fresh
+  reads, and the budget restarts (re-reading at once, or right after a read in flight) when the set of
+  chats holding MCP status in `mcpByWorkspace` changes — a chat joins it only once it owns MCP, which a
+  reload announces with its first status — or when `session.resourcesChanged` names a chat outside that
+  set, as its disposal does. Neither is a signal a list probe sustains: a probe republishes status only
+  for chats already in the set, and retires a chat that lost MCP once. The host's `mcpSessions.capture` continues after its caller times out and eventually publishes
   the settled status, including a connected edge; the bounded browser poll remains a refresh helper, not
   the sole completion path. The streak budget resets once nothing is starting; disposal cancels the timer
   and suppresses late watcher callbacks. Independent watchers share reads only under the tail rule above.
@@ -190,7 +200,8 @@ The browser never scrubs or holds a vendor client: the host is the only sanitize
 
 - **Public surface (barrel):** `initTransport`, `getTransport`, `prewarmWorkspaceSkillLoad`, the three
   skill-load-safe session request wrappers, `errorText`, `RequestError`, `RequestTimeoutError`, `wsErrorCode`, `requestMcpList`,
-  `requestUserMcpList` + `UserMcpListMethod`, `supportsUserMcp` (v125), `watchMcpWorkspace`, `ConnectionStatus`,
+  `requestUserMcpList` + `UserMcpListMethod`, `supportsUserMcp` (v125), `watchMcpWorkspace`,
+  `watchMcpChatReload`, `ConnectionStatus`,
   `TransportOptions`, `runHostUpdate`, `supportsHostUpdateRun`, `supportsPlanReview`,
   `supportsPlanSummaryGeneration`, `supportsChangeMutations`, `supportsRichAnchors`, `supportsTurnChanges`,
   `supportsUserThemes`, `supportsFonts`, `supportsExtensionSettings`, `supportsKeybindings`,

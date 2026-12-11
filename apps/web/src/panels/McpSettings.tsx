@@ -32,7 +32,7 @@ import {
 import { SkeletonRows } from "@thinkrail/ui/skeleton";
 import { Switch } from "@thinkrail/ui/switch";
 import { cn } from "@thinkrail/ui/utils";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LoginDialog, type LoginState } from "@/auth";
 import { useNow } from "@/components/useNow";
 import type { McpStateTone } from "@/lib";
@@ -68,6 +68,7 @@ import {
 	requestMcpList,
 	requestUserMcpList,
 	supportsUserMcp,
+	watchMcpChatReload,
 	watchMcpWorkspace,
 } from "@/transport";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -90,6 +91,7 @@ import {
 } from "./mcpEntries";
 import { MCP_PRESETS, type McpPreset } from "./mcpPresets";
 import {
+	MCP_AWAITING_CHAT_RELOAD,
 	type McpChatFailure,
 	type McpRowAction,
 	type McpRowView,
@@ -106,6 +108,7 @@ import {
 	mcpUserServerWrite,
 } from "./mcpServerView";
 import { startChatInTab } from "./openChat";
+import { McpEngineGroup } from "./PiBuiltinsGroup";
 import { SETTING, settingProps } from "./settingsCatalog";
 import { useUserMcpList } from "./useUserMcpList";
 
@@ -225,6 +228,7 @@ function writeSetting(
 /** What a list of MCP servers reads and writes through: a workspace's projection, or the user servers alone. */
 interface McpOps {
 	readonly workspaceId: string | undefined;
+	/** A fresh read, queued behind a pending one: it follows a write the list itself did not make. */
 	reread: () => Promise<McpListResult>;
 	add: (scope: McpServerScope, name: string, entry: McpServerEntryInput) => Promise<McpListResult>;
 	remove: (summary: McpServerSummary) => Promise<McpListResult>;
@@ -236,7 +240,7 @@ interface McpOps {
 function workspaceOps(workspaceId: string): McpOps {
 	return {
 		workspaceId,
-		reread: () => requestMcpList("mcp.list", { workspaceId }),
+		reread: () => requestMcpList("mcp.list", { workspaceId }, { fresh: true }),
 		add: (scope, name, entry) => requestMcpList("mcp.add", { workspaceId, scope, name, entry }),
 		remove: (summary) =>
 			refreshOnFailure(workspaceId, () =>
@@ -257,7 +261,7 @@ export function userOps(
 ): McpOps {
 	return {
 		workspaceId: undefined,
-		reread: () => write(() => requestUserMcpList("mcp.list", {})),
+		reread: () => write(() => requestUserMcpList("mcp.list", {}, { fresh: true })),
 		add: (_scope, name, entry) =>
 			write(() => requestUserMcpList("mcp.add", { scope: "user", name, entry })),
 		remove: (summary) =>
@@ -800,8 +804,14 @@ export function McpNoWorkspace() {
 			<p data-testid="mcp-no-workspace" className="text-text-muted tr-text-ui">
 				{t("mcp.settings.noWorkspace")}
 			</p>
+			<McpEngineGroup />
 		</SettingsPage>
 	);
+}
+
+function McpChatReloadPoll({ workspaceId }: { workspaceId: string }) {
+	useEffect(() => watchMcpChatReload(workspaceId), [workspaceId]);
+	return null;
 }
 
 function McpWorkspaceSettings({ workspace }: { workspace: Workspace }) {
@@ -810,27 +820,50 @@ function McpWorkspaceSettings({ workspace }: { workspace: Workspace }) {
 	const projection = useAppStore((s) => s.mcpByWorkspace[workspaceId]);
 	const connected = useAppStore((s) => s.status === "connected");
 	const welcome = useAppStore((s) => s.welcomeGeneration);
+	const packagesVersion = useAppStore((s) => s.packagesVersion);
 	const trusted = project?.piResourceTrust === "granted";
 	const [readFailure, setReadFailure] = useState<string | null>(null);
 	const [readAttempt, setReadAttempt] = useState(0);
+	const [confirmedRead, setConfirmedRead] = useState<string | null>(null);
+	const readKey = `${welcome}:${readAttempt}:${packagesVersion}`;
+	const trustSeen = useRef(trusted);
+	useLayoutEffect(() => {
+		if (trustSeen.current === trusted) return;
+		trustSeen.current = trusted;
+		setReadAttempt((attempt) => attempt + 1);
+	}, [trusted]);
 
 	useEffect(() => {
 		if (!connected) return;
-		return watchMcpWorkspace(workspaceId, (error) =>
-			setReadFailure(error === null ? null : errorText(error)),
+		return watchMcpWorkspace(
+			workspaceId,
+			(error) => {
+				setReadFailure(error === null ? null : errorText(error));
+				setConfirmedRead(error === null ? readKey : null);
+			},
+			{ fresh: true },
 		);
-	}, [workspaceId, connected, welcome, trusted, readAttempt]);
+	}, [workspaceId, connected, readKey]);
 
+	const confirmed = confirmedRead === readKey && readFailure === null;
+	const awaitingChatReload =
+		confirmed && projection?.handledElsewhere?.by === MCP_AWAITING_CHAT_RELOAD;
 	return (
-		<McpServersPanel
-			ops={workspaceOps(workspaceId)}
-			workspace={workspace}
-			projectName={project?.name}
-			trusted={trusted}
-			projection={projection}
-			readFailure={readFailure}
-			onRetry={() => setReadAttempt((attempt) => attempt + 1)}
-		/>
+		<>
+			{connected && awaitingChatReload ? (
+				<McpChatReloadPoll key={readKey} workspaceId={workspaceId} />
+			) : null}
+			<McpServersPanel
+				ops={workspaceOps(workspaceId)}
+				workspace={workspace}
+				projectName={project?.name}
+				trusted={trusted}
+				projection={confirmed ? projection : undefined}
+				readFailure={readFailure}
+				onRetry={() => setReadAttempt((attempt) => attempt + 1)}
+				listKey={readKey}
+			/>
+		</>
 	);
 }
 
@@ -845,6 +878,7 @@ function McpUserSettings() {
 			projection={list.projection}
 			readFailure={list.readFailure}
 			onRetry={list.retry}
+			listKey={list.key}
 		/>
 	);
 }
@@ -859,14 +893,18 @@ export function McpServersPanel({
 	projection,
 	readFailure,
 	onRetry,
+	listKey,
 }: {
 	ops: McpOps;
 	workspace: Workspace | null;
 	projectName: string | undefined;
 	trusted: boolean;
+	/** Absent while unconfirmed: loading, failed, or re-reading after pi's MCP client switch changed. */
 	projection: McpWorkspaceProjection | undefined;
 	readFailure: string | null;
 	onRetry: () => void;
+	/** The read the shown list answers (packages state, trust, Retry, welcome): Approve and Remove live only while it holds; Add and Edit keep their drafts and pause while the list isn't writable. */
+	listKey: string;
 }) {
 	const t = useT();
 	const workspaceId = workspace?.id;
@@ -893,6 +931,15 @@ export function McpServersPanel({
 	const [menuFor, setMenuFor] = useState<string | null>(null);
 	const [log, setLog] = useState<{ key: string; read: McpLogRead } | null>(null);
 
+	const [dialogsFor, setDialogsFor] = useState(listKey);
+	useLayoutEffect(() => {
+		if (dialogsFor === listKey) return;
+		setApproving(null);
+		setRemoving(null);
+		setMenuFor(null);
+		setDialogsFor(listKey);
+	}, [dialogsFor, listKey]);
+
 	useEffect(() => {
 		if (trusted) return;
 		setEditing(null);
@@ -903,6 +950,12 @@ export function McpServersPanel({
 	const handledElsewhere = projection?.handledElsewhere ?? null;
 	const readOnly = !connected || handledElsewhere !== null;
 	const servers = projection?.servers ?? null;
+	const writable = !readOnly && servers !== null;
+	const dialogsLive = dialogsFor === listKey && writable;
+	const live = useRef({ listKey, writable });
+	useLayoutEffect(() => {
+		live.current = { listKey, writable };
+	}, [listKey, writable]);
 	const configErrors = projection?.configErrors ?? [];
 	const mcpLogin = mcpLoginFor(activeLogin, workspaceId);
 	const userRows = rows.filter((row) => row.summary.scope === "user");
@@ -1015,18 +1068,24 @@ export function McpServersPanel({
 		useAppStore.getState().projects.find((p) => p.id === workspace.projectId)?.piResourceTrust ===
 			"granted";
 
+	/** A dialog opened after an awaited read only if the list it acts on is still the confirmed, writable one. */
+	const stillWritableSince = (openedFor: string) =>
+		live.current.writable && live.current.listKey === openedFor;
+
 	const openEdit = async (row: McpServerRow) => {
-		if (row.summary.scope !== "project" || workspaceId === undefined) return;
+		if (row.summary.scope !== "project" || workspaceId === undefined || !writable) return;
+		const openedFor = listKey;
 		const read = await settle(() => readProjectEntry(workspaceId, row.summary.name));
-		if (!projectTrustedNow()) return;
+		if (!projectTrustedNow() || !stillWritableSince(openedFor)) return;
 		if (read.ok) setEditing({ summary: row.summary, entry: read.value });
 		else setRowErrors((previous) => ({ ...previous, [row.key]: { text: read.error } }));
 	};
 
 	const openReview = async (row: McpServerRow) => {
-		if (workspaceId === undefined) return;
+		if (workspaceId === undefined || !writable) return;
+		const openedFor = listKey;
 		const read = await settle(() => readProjectEntry(workspaceId, row.summary.name));
-		if (!projectTrustedNow()) return;
+		if (!projectTrustedNow() || !stillWritableSince(openedFor)) return;
 		setApproving({
 			summary: row.summary,
 			entry: read.ok ? read.value : null,
@@ -1114,8 +1173,10 @@ export function McpServersPanel({
 		setRemoving(row);
 	};
 
-	const openAdd = (tier: AddRequest["tier"], preset?: McpPreset) =>
+	const openAdd = (tier: AddRequest["tier"], preset?: McpPreset) => {
+		if (!writable) return;
 		setAdding({ tier, ...(preset ? { preset } : {}), key: Date.now() });
+	};
 
 	const renderRows = (list: readonly McpServerRow[]) =>
 		list.map((row) => (
@@ -1305,6 +1366,7 @@ export function McpServersPanel({
 						)}
 					</SettingsGroup>
 				) : null}
+				<McpEngineGroup />
 			</SettingsPage>
 			{adding ? (
 				<McpAddDialog
@@ -1315,10 +1377,16 @@ export function McpServersPanel({
 					existing={servers ?? []}
 					projectScopeAvailable={trusted}
 					userOnly={!inProject}
+					paused={!writable}
+					pausedError={readFailure}
+					onRetry={onRetry}
 					onOpenChange={(open) => {
 						if (!open) setAdding(null);
 					}}
 					onAdd={async (added, scope) => {
+						if (!live.current.writable) {
+							return added.map(({ name }) => ({ name, error: t("mcp.settings.listNotWritable") }));
+						}
 						setFeedback(null);
 						const { results, last } = await addServers(ops, added, scope);
 						if (last) setFeedback(ops.feedback(last));
@@ -1349,7 +1417,18 @@ export function McpServersPanel({
 					key={editing.summary.name}
 					target={editing}
 					onClose={() => setEditing(null)}
+					paused={!writable}
+					pausedError={readFailure}
+					onRetry={onRetry}
 					onSave={async (entry) => {
+						if (!live.current.writable) return t("mcp.settings.listNotWritable");
+						const current = servers?.find(
+							(server) =>
+								server.name === editing.summary.name && server.scope === editing.summary.scope,
+						);
+						if (current?.fingerprint !== editing.summary.fingerprint) {
+							return t("mcp.settings.listChanged");
+						}
 						const outcome = await settle(() =>
 							refreshOnFailure(workspaceId, () =>
 								requestMcpList("mcp.update", mcpEntryUpdate(workspaceId, editing.summary, entry)),
@@ -1361,12 +1440,13 @@ export function McpServersPanel({
 					}}
 				/>
 			) : null}
-			{approving && workspaceId !== undefined ? (
+			{approving && dialogsLive && workspaceId !== undefined ? (
 				<McpApproveDialog
 					key={approving.summary.name}
 					target={approving}
 					onClose={() => setApproving(null)}
 					onApprove={async () => {
+						if (!stillWritableSince(listKey)) return t("mcp.settings.listChanged");
 						const outcome = await settle(() => approveMcpServer(workspaceId, approving.summary));
 						if (!outcome.ok) return outcome.error;
 						setFeedback(ops.feedback(outcome.value));
@@ -1385,7 +1465,7 @@ export function McpServersPanel({
 				<McpLogDialog row={logRow} read={log.read} onClose={() => setLog(null)} />
 			) : null}
 			<ConfirmDialog
-				open={removing !== null}
+				open={removing !== null && dialogsLive}
 				onOpenChange={(open) => {
 					if (!open) setRemoving(null);
 				}}
@@ -1398,7 +1478,7 @@ export function McpServersPanel({
 				confirmTestId="mcp-remove-confirm"
 				onConfirm={() => {
 					const row = removing;
-					if (!row) return;
+					if (!row || !stillWritableSince(listKey)) return;
 					void run(row, () => ops.remove(row.summary));
 				}}
 			/>

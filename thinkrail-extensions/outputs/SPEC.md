@@ -15,7 +15,7 @@ finished files from the workspace's artifacts folder; they make up the Artifacts
 **Outputs** view ([[submodule-web-panels]]) and show in chat as clickable file cards. Modelled on
 Claude's `present_files` and its Outputs list: an HTML mockup run leaves drafts, renders and assets
 behind, and only the page the user should open belongs in front of them. On by default, switchable in
-Settings → Extensions & skills; while it is off, Artifacts opens on Smart instead.
+Settings → Extensions; while it is off, Artifacts opens on Smart instead.
 
 ## Boundary
 

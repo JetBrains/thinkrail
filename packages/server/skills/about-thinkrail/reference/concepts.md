@@ -120,13 +120,14 @@ machine.
 
 - **Existing skills reused:** ThinkRail loads your `pi` skills (`~/.pi/agent/skills`,
   `~/.agents/skills`, project `.pi/skills` / `.agents/skills`) and can import skills from Claude
-  Code (including installed Claude plugins), Codex, Copilot, and Gemini via **Settings › Extensions
-  & skills** ("Skills from other agents"). Large catalogs stay inside a small prompt budget while
+  Code (including installed Claude plugins), Codex, Copilot, and Gemini via **Settings › Skills**
+  ("Skills from other agents"). Large catalogs stay inside a small prompt budget while
   the agent discovers unlisted skills via `skill_search`.
 - **`pi` packages:** install npm, git, or local `pi` packages (user-wide or per-repo) and toggle
-  individual extensions, skills, prompts, or `pi` built-ins in **Settings › Extensions & skills**.
+  individual extensions, skills, or prompts in **Settings › Extensions**; `pi`'s built-in
+  MCP client and tool search are under **Settings › MCP servers** (Engine features).
 - **ThinkRail extensions:** add agent tools, skills, boolean settings, and custom chat cards.
-  Install from **Settings › Extensions & skills** (Browse community catalog or paste npm/git/local
+  Install from **Settings › Extensions** (Browse community catalog or paste npm/git/local
   source), or ask the agent to build and install one (`making-thinkrail-extensions`).
 
 ## Voice input

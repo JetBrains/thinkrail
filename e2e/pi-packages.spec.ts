@@ -72,7 +72,7 @@ test("a pi package installed from Settings reaches a chat, switches off and on, 
 		const section = await openExtensionsSettings(page);
 		await expect(section.getByTestId("settings-packages")).toBeVisible();
 		await expect(section.getByTestId("packages-empty")).toBeVisible();
-		await expect(section.getByTestId("builtin-toggle-mcp")).toHaveAttribute("data-active", "true");
+		await expect(section.getByTestId("settings-builtins")).toHaveCount(0);
 
 		await section.getByTestId("packages-install").click();
 		const dialog = page.getByTestId("install-package-dialog");
@@ -134,18 +134,24 @@ test("a pi package installed from Settings reaches a chat, switches off and on, 
 		await expect(resources.getByTestId("package-resource-triage")).toBeVisible();
 		await expect(resources.getByTestId("package-resource-toggle-hello.ts")).toHaveCount(0);
 
-		await page.getByTestId("builtin-toggle-tool-search").click();
-		await expect(page.getByTestId("builtin-toggle-tool-search")).toHaveAttribute(
+		await closeSettings(page);
+		await openSettingsSection(page, "mcp");
+		const engine = page.getByTestId("settings-mcp").getByTestId("settings-builtins");
+		await expect(engine.getByTestId("builtin-toggle-mcp")).toHaveAttribute("data-active", "true");
+		await engine.getByTestId("builtin-toggle-tool-search").click();
+		await expect(engine.getByTestId("builtin-toggle-tool-search")).toHaveAttribute(
 			"data-active",
 			"false",
 			{ timeout: 15_000 },
 		);
 		expect(JSON.stringify(readSettings().extensions)).toContain("-builtin:tool-search");
-		await page.getByTestId("builtin-toggle-tool-search").click();
-		await expect(page.getByTestId("builtin-toggle-tool-search")).toHaveAttribute(
+		await engine.getByRole("button", { name: "Reset Tool search to default" }).click();
+		await expect(engine.getByTestId("builtin-toggle-tool-search")).toHaveAttribute(
 			"data-active",
 			"true",
 		);
+		await closeSettings(page);
+		await openExtensionsSettings(page);
 
 		await page.getByTestId("package-menu").click();
 		await page.getByTestId("package-menu-remove").click();

@@ -7,7 +7,6 @@ import { renderToStaticMarkup as renderMarkup } from "react-dom/server";
 import {
 	LooseRow,
 	PackageRow,
-	PiBuiltinsGroup,
 	PiPackagesGroup,
 	packageChips,
 	piPackageKey,
@@ -186,50 +185,6 @@ test("empty, loading, failed and untrusted states", () => {
 		projectTrusted: false,
 	});
 	expect(untrusted).toContain('data-testid="packages-project-untrusted"');
-});
-
-test("built-ins render with their copy and switches; a row error shows inline", () => {
-	const markup = renderToStaticMarkup(
-		<PiBuiltinsGroup
-			builtins={CATALOG.builtins}
-			settingsPath={CATALOG.settingsPath}
-			busy={none}
-			errors={new Map([["builtin:mcp", "Couldn't change the package"]])}
-			onToggle={noop}
-		/>,
-	);
-	expect(markup).toContain("MCP client");
-	expect(markup).toContain("Tool search");
-	expect(markup).toContain('data-testid="builtin-toggle-mcp" data-active="false"');
-	expect(markup).toContain('data-testid="builtin-toggle-tool-search" data-active="true"');
-	expect(markup).toContain('data-testid="package-action-error"');
-	expect(markup).toContain(CATALOG.settingsPath);
-});
-
-test("a built-in switch reports the deciding scope so a repository override is written where it lives", () => {
-	const seen: [string, string, boolean][] = [];
-	renderToStaticMarkup(
-		<PiBuiltinsGroup
-			builtins={[{ name: "mcp", enabled: false, scope: "project" }]}
-			settingsPath="/home/me/.pi/agent/settings.json"
-			projectSettingsPath="/repo/.pi/settings.json"
-			busy={none}
-			errors={noErrors}
-			onToggle={(builtin, enabled) => seen.push([builtin.name, builtin.scope, enabled])}
-		/>,
-	);
-	const markup = renderToStaticMarkup(
-		<PiBuiltinsGroup
-			builtins={[{ name: "mcp", enabled: false, scope: "project" }]}
-			settingsPath="/home/me/.pi/agent/settings.json"
-			projectSettingsPath="/repo/.pi/settings.json"
-			busy={none}
-			errors={noErrors}
-			onToggle={noop}
-		/>,
-	);
-	expect(markup).toContain("/repo/.pi/settings.json");
-	expect(seen).toEqual([]);
 });
 
 test("a shadowed declaration says so", () => {

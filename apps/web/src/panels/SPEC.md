@@ -881,7 +881,7 @@ a project picker, the prompt hero, and the reused
   content pane. It stands near full height (the window less a `--space-24` margin) but grows no wider than
   the 220px nav plus the content column (`max-w-760`), since a wider page only stretches rows (user,
   2026-11-17). At `md`+ the tabs are a rail grouped **Agent** (Models, Providers, Subagents — the global
-  settings, this workspace's override and the available agent roles —, Extensions & skills, MCP servers, Prompt templates, Environment) ·
+  settings, this workspace's override and the available agent roles —, Extensions, Skills, MCP servers, Prompt templates, Environment) ·
   **Interface** (Appearance, Text & fonts — fonts, custom fonts and both line widths —, Chat, Layout,
   Keyboard, Language, Voice input, Terminal) · **System** (Workspaces, Integrations, Notifications, Privacy,
   Updates). Integrations keeps section id `github`: today it is the GitHub CLI page
@@ -1147,7 +1147,58 @@ a project picker, the prompt hero, and the reused
   probes and `mcp.readLog` without `workspaceId`; the sign-in dialog shows a login whose target names no
   workspace); Share with repo, Review & approve and per-chat actions are absent; the save line reads "Saved
   — applies to every project that doesn't override it, and to the pi CLI." An older host keeps "Open a
-  workspace to manage its MCP servers" (`McpNoWorkspace`). **`ProvidersSettings`** (the in-app
+  workspace to manage its MCP servers" (`McpNoWorkspace`). Every variant ends with **Engine features**
+  (`McpEngineGroup` → `PiBuiltinsGroup`, `PiBuiltinsGroup.tsx`; catalog `pi-builtins`, only while
+  `supportsPiPackages(protocolVersion)` holds): one row per pi built-in the host runs (MCP client, Tool
+  search) with a switch each, written as `±builtin:<name>` through `packages.setResourceEnabled` in the
+  **scope the catalog reports** (a repository entry overrides the user file in pi, so flipping a
+  project-decided row writes `.pi/settings.json`); a row switched off is Changed and its Reset turns it back
+  on (on is the recommended state); a row a repository entry decides carries a **Repository** tag, and the
+  group's description names each settings file that decides once (the user file, the repository's, or
+  both: "Rows marked Repository are saved in … ; the others in …"); no row shows its `builtin:<name>` key.
+  It reads `packages.list` through `usePiPackages` with `updateCheck: false` (the MCP page never spawns
+  the per-package update check). While that list loads the group holds one focusable `pi-builtins` row
+  ("Reading the engine features…", `builtins-loading`), so a search jump lands however slow the read is,
+  and if that row had focus when the list arrives, focus moves onto the group's first row; a failed read
+  shows the group with an inline error and **Retry** (`builtins-failed`). The catalog is keyed by the
+  workspace, a trust epoch that every trust transition bumps (`scopeKey`, which re-lists with `force`, so
+  returning to an earlier trust value never revives that value's catalog) and `packagesVersion`; until a
+  catalog for the current key lands (`usePiPackages`' `current`) every switch and Reset is inert, so a row
+  can never write the scope a superseded catalog reported (a trust grant elsewhere turning a
+  repository-decided row into a user write). The MCP client's switch decides whether the page is read-only
+  (`handledElsewhere`), and every switch — here, another window or the agent — reaches the page as
+  `packages.changed`, so the server list is invalidated by that push alone, never again by the catalog's
+  answer: the owner (`McpWorkspaceSettings` / `useUserMcpList`) hides the list until a fresh read
+  (`fresh: true`, never sharing a read already in flight) succeeds. Edit and Review, which open only after
+  an awaited `fs.readFile`, are discarded when the list key changed or the list stopped being writable
+  meanwhile, and no mutation dialog opens on an unconfirmed or read-only list. Either owner shows **no
+  list** — loading, or `mcp-error` with **Retry** — until a read of its own mount succeeds and while its
+  latest read failed: the workspace page never renders the store's cached projection before its mount's
+  first fresh read lands. A read counts only for the key it was issued under — welcome, Retry and the
+  store's `packagesVersion`, and every trust transition bumps Retry's counter, so returning to an earlier
+  trust value never reuses that value's confirmation — so a reply that a switch overtook is never shown
+  and a new read is issued; the user list's held result carries the same key, and a write or probe whose
+  key went stale meanwhile (a Sign out that finishes after a switch and its fresh list) never replaces the
+  held list: it re-reads under the current key. While a confirmed workspace list says pi's MCP client is on
+  but a live chat has no `/mcp` yet (`handledElsewhere.by` is `"pi settings"`, `MCP_AWAITING_CHAT_RELOAD`),
+  `McpChatReloadPoll` (keyed by the read key) runs `transport`'s `watchMcpChatReload`, which re-reads the
+  list in place on a bounded backoff and restarts it whenever a chat takes over MCP or a chat without MCP
+  changes, so re-enabling the client with a chat that reloads only after a long turn still unlocks the
+  page without reopening it. Rejected: re-reading on every chat's MCP status generation — a list read
+  probes the chats and publishes new generations itself, so it fed back into endless reads. The same `listKey` gates Approve and Remove: they render only while the
+  key they opened under holds and the list is writable, close in a layout effect when it changes, and their
+  submit refuses a stale key ("The server list changed while this was open"). **Add and Edit keep their
+  drafts** through a key change (a trust revocation falls back to User scope, as above): they stay open,
+  and while the list is unconfirmed or read-only they show "Your draft is kept; saving resumes once the list
+  is back" with submit, import and Save disabled (`paused`), so nothing is attempted and the JSON importer
+  never rewrites the draft; when the list read failed, the paused note also shows that error and the
+  page's **Retry**, which a modal would otherwise hide; Edit's Save also refuses a target that is gone from the fresh list or whose
+  fingerprint changed. So a list is never editable after a failed read, also after
+  leaving the section and coming back; only the latest read settles it (an older watch is disposed, an
+  older effect is discarded). Rejected: a separate lock beside a still-rendered list (user, 2026-12-08:
+  overlapping reads, open dialogs and re-mounts each
+  found a way around it). It lived on the Extensions page as "pi built-in" until it moved next to the
+  servers it controls (user, 2026-12-08: not an extension anyone shops for). **`ProvidersSettings`** (the in-app
   provider-auth surface) is a `SettingsPage` ("Providers", the intro line with the in-page **Refresh**,
   `providers-refresh`, as a walk row) over these groups in order: **Signed in** — a `SettingsList`
   (`providers:signed-in`) of every configured provider; a row with `canLogout` offers **Sign out** as its
@@ -1698,10 +1749,10 @@ a project picker, the prompt hero, and the reused
   `clientPreferences` adapter under key `hidden-models` when one is injected, else browser localStorage
   `${STORAGE_PREFIX}hidden-models:<httpBase>`, whose `storage` events sync other tabs. The full catalog
   remains available here for configuration.
-  **`ExtensionsSettings`** (the **Extensions & skills** section in Agent, next to MCP servers and Prompt
+  **`ExtensionsSettings`** (the **Extensions** section in Agent, next to MCP servers and Prompt
   templates; nav `settings-nav-extensions`, listed only at
   `protocolVersion >= EXTENSION_CATALOG_PROTOCOL_VERSION`) is one `SettingsPage` of rows, not cards, in up
-  to six groups. Its description carries the page's only statement about chats — "Changes apply to open
+  to four groups. Its description carries the page's only statement about chats — "Changes apply to open
   chats when their current turn ends."; there is no dynamic notice about which chats are pending.
   **Install** (titled for its action: "Packages" did not cover the extensions it installs) is the
   **Install an extension or pi package** row (`packages-install`, with two
@@ -1729,11 +1780,9 @@ a project picker, the prompt hero, and the reused
   `MessageKey` map — a setting without copy is not shown), valued from **`store.extensionSettings`** else the
   declared default, disabled while the extension is off, and written one key at a time through
   `settings.update { extensionSettings: { name: { key: value } } }` (the host merges); they appear only
-  while `supportsExtensionSettings(protocolVersion)` holds. **Skills** (only at
-  `protocolVersion >= OTHER_AGENT_SKILLS_PROTOCOL_VERSION`) is **Skills from other agents**,
-  `other-agent-skills-toggle`, over `store.otherAgentSkills`, writing `settings.update { otherAgentSkills }`,
-  with no Reset (see the rules above); per-project choices made in the Skills dialog still win over it.
-  **Installed** and **pi built-in**
+  while `supportsExtensionSettings(protocolVersion)` holds. Skills from other agents is not on this page:
+  it is the **Skills** section's (below).
+  **Installed**
   (`PiPackagesSettings.tsx`, props-driven; every `packages.*` request and the row state live in the
   **`usePiPackages`** hook, `usePiPackages.ts`, so the page component only composes) exist only while
   `supportsPiPackages(protocolVersion)` holds — against an older host the page is the bundled group
@@ -1759,8 +1808,7 @@ a project picker, the prompt hero, and the reused
   row) and a ⋯ menu (Update, Open folder, Remove…; Shift+F10) as its buttons; names, sources and paths wrap. Delete asks to remove
   the package through `ConfirmDialog` (`package-remove-confirm`). A package missing on disk and a loose
   file have nothing to expand, so their primary opens the menu; a loose file has no uninstall, so Delete
-  does nothing on it. A failed `packages.list` shows **Retry**. **pi built-in** is one row per built-in
-  with its `builtin:<name>` key as visible text. The group's one-line description says the switch affects ThinkRail chats only (the pi CLI
+  does nothing on it. A failed `packages.list` shows **Retry**. The group's one-line description says the switch affects ThinkRail chats only (the pi CLI
   still loads the package — `disabledPackages` is a ThinkRail setting). The switch is the only state
   control; it renders the host's `enabled` (closed over pi's package equivalence) and writes
   `settings.update { disabledPackages }` — on removes every key in the row's `switchKeys`, off adds its
@@ -1778,10 +1826,8 @@ a project picker, the prompt hero, and the reused
   an API, see [[submodule-server-agent-packages]]) plus Open folder and Remove…; themes are never shown. A **loose file** row (`LooseRow`:
   `<agentDir>/extensions/*`, `.pi/extensions/*`, explicit `extensions[]` entries) is the file name with a
   `local file` tag, its path, chips, a switch and Open folder — no Update or Remove, since ThinkRail did
-  not install it. **pi built-in** lists the two built-ins the host runs (MCP client, Tool search) with a
-  switch each, written as `±builtin:<name>` in the **scope the catalog reports** (a repository entry
-  overrides the user file in pi, so flipping a project-decided row writes `.pi/settings.json`); the
-  group's description names the settings file that decides. Every
+  not install it. pi's built-ins are not on this page: the MCP servers page's **Engine features** lists
+  them. Every
   row action — switch, resource toggle, Update, Open folder, Remove — carries `{ source, scope,
   workspaceId? }` and a `rowKey` the page keys busy and error state on (an error renders inline on the
   row, never a toast; the bundled group's switch keeps its older toast); Remove goes through
@@ -1893,6 +1939,12 @@ a project picker, the prompt hero, and the reused
   authoring guide (`https://thinkrail.ai/docs/build-an-extension/`); an unreachable, offline or invalid
   catalog — or a host that does not answer — is a notice row saying it cannot reach the catalog, that
   installed extensions keep working, with Retry as its button, while the rest of the page is unaffected.
+  **`SkillsSettings`** (the **Skills** section in Agent, right after Extensions; nav `settings-nav-skills`,
+  listed only at `protocolVersion >= OTHER_AGENT_SKILLS_PROTOCOL_VERSION`) holds the app-wide skill defaults:
+  today the one **Skills from other agents** row (`other-agent-skills-toggle`, catalog `other-agent-skills`)
+  over `store.otherAgentSkills`, writing `settings.update { otherAgentSkills }`, with no Reset (see the rules
+  above). Its description says that a project's own choices in a chat's Skills dialog win over it. It moved
+  off the Extensions page (user, 2026-12-08: not an extension, so nobody looked for it there).
   **`EnvironmentSettings`** (the **Environment** section, nav `settings-nav-environment`, listed only at
   `protocolVersion >= HOST_ENVIRONMENT_PROTOCOL_VERSION`) edits the stored host environment
   ([[submodule-server-environment]]) as a `SettingsPage`: a **Pi configuration** group (scope tag *This
@@ -1913,7 +1965,7 @@ a project picker, the prompt hero, and the reused
   live in `panels/environmentDraft.ts`; the props-driven `EnvironmentForm` is what tests render. No folder
   picker: `dialog.selectDirectory` is the project-setup picker and records setup analytics.
   `ProvidersSettings`/`McpSettings`/`AppearanceSettings`/`LineWidthControl`/`ChatSettings`/`SubagentsSettings`/`TemplatesSettings`/
-  `WorkspacesSettings`/`PrivacySettings`/`ModelsSettings`/`FeedbackSettings`/`ExtensionsSettings`/`EnvironmentSettings`, the onboarding
+  `WorkspacesSettings`/`PrivacySettings`/`ModelsSettings`/`FeedbackSettings`/`ExtensionsSettings`/`SkillsSettings`/`EnvironmentSettings`, the onboarding
   `ConnectProviderDialog`/`CreateProjectDialog`/`OnboardingWizard`, and the app-wide **`SurveyInvitationDialog`** /
   **`SurveyWindow`** are the panels-owned **integration pieces** (store + transport).
   `SettingsDialog` receives the Layout and Keyboard sections, the optional Updates section and the

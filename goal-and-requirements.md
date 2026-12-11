@@ -194,7 +194,7 @@ What ThinkRail does, at product level; the linked spec owns the detail.
   [[module-ext-next-steps]]).
 - **Pi packages** — install a pi package by source (npm, git or a local folder) from Settings, for the
   user or for a repository, and see everything pi loads: each package's extensions, skills and prompts
-  with their tools, hand-dropped extension files, and pi's built-ins — switching any of them off in pi's
+  with their tools, hand-dropped extension files, and pi's built-ins (on the MCP servers page) — switching any of them off in pi's
   own settings format, a whole package through a ThinkRail setting. Changes reach open chats when their
   turn ends ([[submodule-server-agent-packages]], [[submodule-web-panels]]).
 - **ThinkRail extensions** — install an extension by npm name, git URL or folder from Settings, or from

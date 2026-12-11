@@ -631,6 +631,9 @@ export function McpAddDialog({
 	existing,
 	projectScopeAvailable,
 	userOnly = false,
+	paused = false,
+	pausedError = null,
+	onRetry,
 	onOpenChange,
 	onAdd,
 	onEnableInProject,
@@ -641,6 +644,11 @@ export function McpAddDialog({
 	existing: readonly McpServerSummary[];
 	projectScopeAvailable: boolean;
 	userOnly?: boolean;
+	/** The server list is refreshing or read-only: the draft stays, nothing submits. */
+	paused?: boolean;
+	/** Why the list could not be read, with the page's Retry, so a paused draft never hides it. */
+	pausedError?: string | null;
+	onRetry?: (() => void) | undefined;
 	onOpenChange: (open: boolean) => void;
 	onAdd: McpAddServers;
 	onEnableInProject?: ((name: string) => Promise<void>) | undefined;
@@ -817,6 +825,9 @@ export function McpAddDialog({
 							)}
 						</div>
 					)}
+					{paused ? (
+						<McpPausedNote testId="mcp-add-paused" error={pausedError} onRetry={onRetry} />
+					) : null}
 					{failures.length > 0 ? (
 						<ul role="alert" data-testid="mcp-add-errors" className="flex flex-col gap-2">
 							{failures.map((failure) => (
@@ -835,7 +846,7 @@ export function McpAddDialog({
 							</Button>
 							<Button
 								data-testid="mcp-add-confirm"
-								disabled={saving}
+								disabled={saving || paused}
 								onClick={() => void save(step.servers, step.scope, step.from, step.optInPerProject)}
 							>
 								{step.servers.length > 1
@@ -849,13 +860,17 @@ export function McpAddDialog({
 								{t("common.cancel")}
 							</Button>
 							{tier === "form" ? (
-								<Button data-testid="mcp-add-submit" disabled={saving} onClick={submitForm}>
+								<Button
+									data-testid="mcp-add-submit"
+									disabled={saving || paused}
+									onClick={submitForm}
+								>
 									{t("mcp.addDialog.addServer")}
 								</Button>
 							) : (
 								<Button
 									data-testid="mcp-add-submit"
-									disabled={saving || importable.length === 0}
+									disabled={saving || paused || importable.length === 0}
 									onClick={() =>
 										proceed(
 											importable.map((server) => ({ name: server.name, entry: server.entry })),
@@ -912,12 +927,54 @@ function editErrors(
 	return { entry: edited.entry, errors: [...errors, ...edited.issues] };
 }
 
+function McpPausedNote({
+	testId,
+	error,
+	onRetry,
+}: {
+	testId: string;
+	error: string | null;
+	onRetry: (() => void) | undefined;
+}) {
+	const t = useT();
+	return (
+		<div role="status" data-testid={testId} className="flex flex-col items-start gap-4">
+			<p className="text-text-muted tr-text-metadata">{t("mcp.settings.listNotWritable")}</p>
+			{error ? (
+				<>
+					<p role="alert" className="text-feedback-error tr-text-metadata">
+						{t("mcp.settings.readFailed", { error })}
+					</p>
+					{onRetry ? (
+						<Button
+							variant="outline"
+							size="s"
+							tabIndex={0}
+							data-testid={`${testId}-retry`}
+							onClick={onRetry}
+						>
+							{t("common.retry")}
+						</Button>
+					) : null}
+				</>
+			) : null}
+		</div>
+	);
+}
+
 export function McpEditDialog({
 	target,
+	paused = false,
+	pausedError = null,
+	onRetry,
 	onClose,
 	onSave,
 }: {
 	target: McpEditTarget;
+	/** The server list is refreshing or read-only: the draft stays, Save waits. */
+	paused?: boolean;
+	pausedError?: string | null;
+	onRetry?: (() => void) | undefined;
 	onClose: () => void;
 	onSave: (entry: McpServerEntryInput) => Promise<string | null>;
 }) {
@@ -995,6 +1052,9 @@ export function McpEditDialog({
 							))}
 						</div>
 					)}
+					{paused ? (
+						<McpPausedNote testId="mcp-edit-paused" error={pausedError} onRetry={onRetry} />
+					) : null}
 					{error ? (
 						<p role="alert" className="text-feedback-error tr-text-metadata">
 							{error}
@@ -1009,7 +1069,7 @@ export function McpEditDialog({
 							</Button>
 							<Button
 								data-testid="mcp-edit-confirm"
-								disabled={saving}
+								disabled={saving || paused}
 								onClick={() => void commit(review.entry)}
 							>
 								{t("common.save")}
@@ -1022,7 +1082,7 @@ export function McpEditDialog({
 							</Button>
 							<Button
 								data-testid="mcp-edit-save"
-								disabled={saving || !entry || errors.length > 0}
+								disabled={saving || paused || !entry || errors.length > 0}
 								onClick={submit}
 							>
 								{t("common.save")}
