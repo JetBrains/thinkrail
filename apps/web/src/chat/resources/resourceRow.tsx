@@ -22,7 +22,7 @@ import {
 } from "@thinkrail/contracts";
 import { type Translator, useT } from "@thinkrail/locales/react";
 import { cn } from "@thinkrail/ui/utils";
-import type { KeyboardEvent, ReactNode } from "react";
+import type { KeyboardEvent, ReactElement, ReactNode } from "react";
 
 export type ResourceAction = { pending: boolean; error: string | null };
 export type ResourceActions = Record<string, ResourceAction>;
@@ -363,6 +363,7 @@ export interface ResourceRowProps {
 	onSelect: () => void;
 	onKeep?: () => void;
 	onStop: () => void;
+	wrapTrigger?: ((trigger: ReactElement) => ReactNode) | undefined;
 }
 
 const ACCESSIBLE_ACTIVITY_LIMIT = 80;
@@ -394,6 +395,7 @@ export function ResourceRow({
 	onSelect,
 	onKeep,
 	onStop,
+	wrapTrigger,
 }: ResourceRowProps) {
 	const t = useT();
 	const state = resourceState(resource);
@@ -405,6 +407,8 @@ export function ResourceRow({
 	const label = accessibleName(t, name, activity, stateLabel(t, state, resource.kind), elapsed);
 	const exitCode = resource.kind === "command" ? resource.summary.exitCode : undefined;
 	const option = role === "option";
+	const titled = option && !wrapTrigger;
+	const wrap = (trigger: ReactElement) => (wrapTrigger ? wrapTrigger(trigger) : trigger);
 	const stopDisabled =
 		!authoritative ||
 		state === "stopping" ||
@@ -426,7 +430,7 @@ export function ResourceRow({
 					"min-w-0 truncate",
 					live ? "tr-title-compact text-text-default" : "text-text-muted tr-text-metadata",
 				)}
-				title={option ? name : undefined}
+				title={titled ? name : undefined}
 			>
 				{name}
 			</span>
@@ -436,7 +440,7 @@ export function ResourceRow({
 					resource.kind === "command" && "tr-code-text-small",
 					cardError && "text-feedback-error",
 				)}
-				title={option ? activity : undefined}
+				title={titled ? activity : undefined}
 			>
 				{cardError ?? activity}
 			</span>
@@ -493,29 +497,31 @@ export function ResourceRow({
 					selected && "bg-control-bg-selected",
 				)}
 			>
-				<div
-					role="option"
-					aria-selected={selected}
-					aria-label={label}
-					tabIndex={0}
-					onClick={onSelect}
-					onDoubleClick={onKeep}
-					onKeyDown={onKeyDown}
-					className={cn(
-						LIST_ROW,
-						"row-start-1 min-w-0 cursor-default items-center rounded-sm focus-visible:focus-ring",
-					)}
-				>
-					{cells}
-					{action?.error ? (
-						<span
-							role="alert"
-							className="col-[2/-1] break-words text-feedback-error tr-text-metadata"
-						>
-							{action.error}
-						</span>
-					) : null}
-				</div>
+				{wrap(
+					<div
+						role="option"
+						aria-selected={selected}
+						aria-label={label}
+						tabIndex={0}
+						onClick={onSelect}
+						onDoubleClick={onKeep}
+						onKeyDown={onKeyDown}
+						className={cn(
+							LIST_ROW,
+							"row-start-1 min-w-0 cursor-default items-center rounded-sm focus-visible:focus-ring",
+						)}
+					>
+						{cells}
+						{action?.error ? (
+							<span
+								role="alert"
+								className="col-[2/-1] break-words text-feedback-error tr-text-metadata"
+							>
+								{action.error}
+							</span>
+						) : null}
+					</div>,
+				)}
 				{actions}
 			</div>
 		);
@@ -528,22 +534,24 @@ export function ResourceRow({
 				"group h-20 min-w-0 items-center rounded-sm hover:bg-control-bg-hovered",
 			)}
 		>
-			<button
-				type="button"
-				data-testid="resource-inspect"
-				aria-label={label}
-				title={action?.error ?? undefined}
-				onClick={(event) => {
-					if (event.detail <= 1) onSelect();
-				}}
-				onDoubleClick={onKeep}
-				className={cn(
-					LIST_ROW,
-					"row-start-1 h-20 min-w-0 items-center rounded-sm px-4 text-left focus-visible:focus-ring-inset",
-				)}
-			>
-				{cells}
-			</button>
+			{wrap(
+				<button
+					type="button"
+					data-testid="resource-inspect"
+					aria-label={label}
+					title={action?.error ?? undefined}
+					onClick={(event) => {
+						if (event.detail <= 1) onSelect();
+					}}
+					onDoubleClick={onKeep}
+					className={cn(
+						LIST_ROW,
+						"row-start-1 h-20 min-w-0 items-center rounded-sm px-4 text-left focus-visible:focus-ring-inset",
+					)}
+				>
+					{cells}
+				</button>,
+			)}
 			{actions}
 			{action?.error ? (
 				<span role="alert" className="sr-only">

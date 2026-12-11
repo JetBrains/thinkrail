@@ -1048,10 +1048,20 @@ export default function ChatView({
 	];
 	const cardAtHeader = resourcesCard.edge === "header";
 	const dockedResourcesCard = (
-		<DockedResourcesCard sessionId={sessionId} card={resourcesCard} data={resourcesCardData} />
+		<DockedResourcesCard
+			workspaceId={workspaceId}
+			sessionId={sessionId}
+			card={resourcesCard}
+			data={resourcesCardData}
+		/>
 	);
 	const floatingResourcesCard = (
-		<FloatingResourcesCard sessionId={sessionId} card={resourcesCard} data={resourcesCardData} />
+		<FloatingResourcesCard
+			workspaceId={workspaceId}
+			sessionId={sessionId}
+			card={resourcesCard}
+			data={resourcesCardData}
+		/>
 	);
 
 	return (

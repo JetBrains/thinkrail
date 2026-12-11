@@ -13,6 +13,7 @@ import {
 import { openResourceTab } from "./resourceTabs";
 import { StopAllSubagentsDialog } from "./StopAllSubagentsDialog";
 import { useChatResources } from "./useChatResources";
+import { useResourcePreview } from "./useResourcePreview";
 
 export default function ResourcesRailPane({
 	workspaceId,
@@ -37,6 +38,7 @@ export default function ResourcesRailPane({
 	const [stopAllOpen, setStopAllOpen] = useState(false);
 	const listRef = useRef<HTMLDivElement>(null);
 	const now = useNow();
+	const preview = useResourcePreview(workspaceId, sessionId, resources.groups.mcpServers);
 	const watchesMcp = !!resources.groups.mcpServers?.length;
 	useEffect(
 		() => (watchesMcp && connectionGeneration > 0 ? watchMcpWorkspace(workspaceId) : undefined),
@@ -92,6 +94,7 @@ export default function ResourcesRailPane({
 				onStopSubagent={resources.stopSubagent}
 				onStopAll={() => setStopAllOpen(true)}
 				onOpenMcpSettings={() => useAppStore.getState().openSettings(SettingsSection.Mcp)}
+				preview={preview}
 			/>
 			<StopAllSubagentsDialog
 				open={stopAllOpen}

@@ -2410,8 +2410,11 @@ The dependency edges are `ChatView`/`ChatResourcesCard`/`IslandBubbles`/`Resourc
 `tools/subagent` (`runDetails` helpers) and `ModelEffortLabel`, `McpServerDetail`/`mcpServerCalls` →
 `tools/mcp` (the pure `mcpResult` readers) and `ToolRendererBody`, `McpServerDetail` → `transport` (`hostUrl`, `mcp.readOutput`) and `store` (the
 chat's turns, `mcp.status`, `requestChatLocation`), `mcpServerCalls` → `resources` (the
-`McpUsage` type), `ChatResourcesCard` → `store`, `mcpServerCalls` and `resourceTabs`, and `ResourceTab` → the transcript pane
-and `McpServerDetail`. The `resources`
+`McpUsage` type), `ChatResourcesCard` → `store`, `mcpServerCalls` and `resourceTabs`, `ResourceTab` → the transcript pane
+and `McpServerDetail`, and `ChatResourcesCard`/`ResourcesRailPane` → `useResourcePreview`, the hover preview's
+data: one open target at a time, read through `useCommandLog` (the command's output), its own
+`subagent.getTranscript` poll reduced by the pure `subagentGlimpse` to the latest tool call and assistant
+text, and `mcpServerCalls` over the chat's turns — nothing is read while no preview is open. The `resources`
 child stays props-only and imports no sibling tool implementation; it receives the shared 30 s clock as a `now` prop. Command logs are fetched by the
 integration hook and passed into its read-only view; the module never loads xterm.
 
