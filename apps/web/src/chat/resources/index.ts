@@ -9,9 +9,8 @@ export {
 } from "./ResourcesCard";
 export { ResourcesRoster } from "./ResourcesRoster";
 export { type ResultReceipt, ResultRow, type ResultSource } from "./ResultRow";
-export {
-	newestResource,
-	type ResourceOpenIntent,
-	type ResourceOpenTarget,
-	type ResourceTarget,
+export type {
+	ResourceOpenIntent,
+	ResourceOpenTarget,
+	ResourceTarget,
 } from "./resourceRow";

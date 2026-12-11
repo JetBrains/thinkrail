@@ -2015,6 +2015,7 @@
 	"resources.result.subagent": "Субагент",
 	"resources.result.transcript": "Transcript",
 	"resources.row.accessibleName": "{{name}}: {{activity}}, {{state}}",
+	"resources.row.accessibleNameElapsed": "{{name}}: {{activity}}, {{state}}, {{elapsed}}",
 	"resources.row.exit": "код завершения {{code}}",
 	"resources.state.done": "Готово",
 	"resources.state.failed": "Ошибка",

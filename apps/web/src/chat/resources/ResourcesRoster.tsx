@@ -5,7 +5,9 @@ import {
 	RiErrorWarningLine,
 	RiInformationLine,
 	RiLoader4Line,
+	RiRobot2Line,
 	RiStopFill,
+	RiTerminalBoxLine,
 } from "@remixicon/react";
 import {
 	type BackgroundCommandSummary,
@@ -24,15 +26,16 @@ import type { KeyboardEvent, Ref } from "react";
 import { McpServerSection, mcpResourceId } from "./mcpRow";
 import {
 	actionKey,
+	ListStateIcon,
 	type Resource,
 	type ResourceActions,
 	type ResourceOpenIntent,
 	type ResourceOpenTarget,
 	ResourceRow,
 	type ResourcesStaleness,
+	ROSTER_LIST,
 	resourceId,
 	resourceOpenTarget,
-	StateIcon,
 	sortLive,
 	sortSettled,
 	toResources,
@@ -139,7 +142,7 @@ function FoldRow({ group, onToggle }: { group: Category; onToggle: () => void })
 				stopped,
 			})}
 			onClick={onToggle}
-			className="flex min-h-28 items-center gap-8 rounded-sm border border-border-muted px-8 text-left text-text-muted tr-text-metadata hover:bg-control-bg-hovered hover:text-text-default focus-visible:focus-ring"
+			className="col-span-full flex min-h-28 items-center gap-8 rounded-sm border border-border-muted px-8 text-left text-text-muted tr-text-metadata hover:bg-control-bg-hovered hover:text-text-default focus-visible:focus-ring"
 		>
 			<Chevron className="size-14 shrink-0" />
 			<span className="min-w-0 truncate">
@@ -148,19 +151,19 @@ function FoldRow({ group, onToggle }: { group: Category; onToggle: () => void })
 			<span aria-hidden className="ml-auto flex shrink-0 items-center gap-8 tabular-nums">
 				{done > 0 ? (
 					<span className="inline-flex items-center gap-2">
-						<StateIcon state="done" />
+						<ListStateIcon state="done" />
 						{done}
 					</span>
 				) : null}
 				{failed > 0 ? (
 					<span className="inline-flex items-center gap-2">
-						<StateIcon state="failed" />
+						<ListStateIcon state="failed" />
 						{failed}
 					</span>
 				) : null}
 				{stopped > 0 ? (
 					<span className="inline-flex items-center gap-2">
-						<StateIcon state="stopped" />
+						<ListStateIcon state="stopped" />
 						{stopped}
 					</span>
 				) : null}
@@ -249,6 +252,7 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 			group.kind === "command"
 				? t("resources.inspector.commandsSection")
 				: t("resources.inspector.subagentsSection");
+		const KindIcon = group.kind === "command" ? RiTerminalBoxLine : RiRobot2Line;
 		const meta = [
 			group.live.length > 0 ? t("resources.inspector.active", { count: group.live.length }) : null,
 			group.total > 0 ? t("resources.inspector.finished", { count: group.total }) : null,
@@ -262,9 +266,10 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 				key={group.kind}
 				data-testid={group.kind === "command" ? "resources-commands" : "resources-subagents"}
 				aria-label={title}
-				className="flex flex-col gap-2"
+				className="col-span-full grid grid-cols-subgrid gap-y-2"
 			>
-				<div className="flex items-baseline gap-4 px-8 pt-8 pb-2 text-text-subtle">
+				<div className="col-span-full flex items-center gap-4 px-8 pt-8 pb-2 text-text-subtle">
+					<KindIcon aria-hidden className="size-12 shrink-0 text-text-muted" />
 					<h3 className="tr-text-eyebrow">{title}</h3>
 					<span className="tr-text-metadata">· {meta}</span>
 				</div>
@@ -272,7 +277,7 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 				{group.total > 0 ? (
 					<div
 						data-testid="resources-finished"
-						className="flex items-baseline gap-4 px-8 pt-4 text-text-subtle tr-text-metadata"
+						className="col-span-full flex items-baseline gap-4 px-8 pt-4 text-text-subtle tr-text-metadata"
 					>
 						<span className="text-text-muted">{t("resources.inspector.finishedSection")}</span>
 						<span>· {group.total}</span>
@@ -287,7 +292,7 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 				) : null}
 				{group.expanded ? group.below.map(row) : null}
 				{group.expanded && group.hidden > 0 ? (
-					<div className="flex items-center gap-8 px-4">
+					<div className="col-span-full flex items-center gap-8 px-4">
 						{left > 0 && props.onLoadMore ? (
 							<Button
 								variant="ghost"
@@ -318,7 +323,7 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 					</div>
 				) : null}
 				{paging?.error ? (
-					<p role="alert" className="px-8 text-feedback-error tr-text-metadata">
+					<p role="alert" className="col-span-full px-8 text-feedback-error tr-text-metadata">
 						{paging.error}
 					</p>
 				) : null}
@@ -344,7 +349,7 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 					: t("resources.inspector.updating")}
 		</span>
 	) : live.length > 0 ? (
-		<span className="inline-flex shrink-0 items-center gap-4 whitespace-nowrap rounded-full border border-primary-muted bg-primary-subtle px-8 text-primary tr-text-metadata">
+		<span className="inline-flex shrink-0 items-center gap-4 whitespace-nowrap rounded-full border border-border-default px-8 text-text-default tr-text-metadata">
 			<span aria-hidden className="size-6 rounded-full bg-primary motion-safe:animate-working" />
 			{t("resources.inspector.active", { count: live.length })}
 		</span>
@@ -398,7 +403,7 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 							)
 						}
 						onClick={props.onStopAll}
-						tone="danger"
+						className="focus-visible:bg-feedback-error-subtle focus-visible:text-feedback-error enabled:hover:bg-feedback-error-subtle enabled:hover:text-feedback-error enabled:active:bg-feedback-error-subtle enabled:active:text-feedback-error"
 					/>
 				) : null}
 			</div>
@@ -444,27 +449,32 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 					</div>
 				</div>
 			) : null}
-			{sections.length > 0 ? (
-				sections
-			) : (
-				<p data-testid="resources-empty" className="px-8 py-4 text-text-subtle tr-text-metadata">
-					{t("resources.inspector.empty")}
-				</p>
-			)}
-			{props.mcpServers ? (
-				<McpServerSection
-					servers={props.mcpServers}
-					selectedId={selectedId}
-					onOpen={(server, intent) =>
-						openRow(
-							mcpResourceId(server.name),
-							{ resource: "mcp", resourceId: server.name, name: server.name },
-							intent,
-						)
-					}
-					onOpenSettings={() => props.onOpenMcpSettings?.()}
-				/>
-			) : null}
+			<div className={ROSTER_LIST}>
+				{sections.length > 0 ? (
+					sections
+				) : (
+					<p
+						data-testid="resources-empty"
+						className="col-span-full px-8 py-4 text-text-subtle tr-text-metadata"
+					>
+						{t("resources.inspector.empty")}
+					</p>
+				)}
+				{props.mcpServers ? (
+					<McpServerSection
+						servers={props.mcpServers}
+						selectedId={selectedId}
+						onOpen={(server, intent) =>
+							openRow(
+								mcpResourceId(server.name),
+								{ resource: "mcp", resourceId: server.name, name: server.name },
+								intent,
+							)
+						}
+						onOpenSettings={() => props.onOpenMcpSettings?.()}
+					/>
+				) : null}
+			</div>
 			<p className="mt-auto flex items-center gap-8 px-8 pt-8 text-text-subtle tr-text-metadata">
 				<RiInformationLine className="size-14 shrink-0" />
 				{props.retained

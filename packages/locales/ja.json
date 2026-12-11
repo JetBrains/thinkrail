@@ -1532,6 +1532,7 @@
 	"resources.result.subagent": "サブエージェント",
 	"resources.result.transcript": "トランスクリプト",
 	"resources.row.accessibleName": "{{name}}: {{activity}}、{{state}}",
+	"resources.row.accessibleNameElapsed": "{{name}}: {{activity}}、{{state}}、{{elapsed}}",
 	"resources.row.exit": "終了コード {{code}}",
 	"resources.state.done": "完了",
 	"resources.state.failed": "失敗",

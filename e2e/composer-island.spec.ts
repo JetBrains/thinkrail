@@ -497,13 +497,10 @@ test("a queue card keeps a re-queued lane's rows inert until it settles, and clo
 	}
 });
 
-test("a pinned card that floated before work started leaves with the work instead of floating again", async ({
+test("✓N reveals the Resources tool, and a pinned card that floated before work started leaves with the work instead of floating again", async ({
 	page,
 }) => {
-	await page.addInitScript(() => {
-		localStorage.setItem(`thinkrail-resources-card-pinned:${location.origin}`, "true");
-	});
-	let running = false;
+	let running = true;
 	const seeded = await openBackgroundChat(page, "card settles", ({ sessionId }) => ({
 		commands: [running ? devCommand(sessionId) : finishedBuild(sessionId)],
 		subagents: [],
@@ -511,7 +508,17 @@ test("a pinned card that floated before work started leaves with the work instea
 	try {
 		const card = page.getByTestId("resources-card");
 		const commands = page.getByTestId("island-bubble-commands");
-		await page.getByTestId("island-bubble-finished").click();
+		const finished = page.getByTestId("island-bubble-finished");
+		await commands.click();
+		await expect(card).toHaveAttribute("data-placement", "floating");
+
+		running = false;
+		seeded.wire.resourcesChanged();
+		await expect(commands).toHaveCount(0);
+		await expect(card).toHaveAttribute("data-placement", "floating");
+		await expect(card.getByTestId("resource-command")).toHaveCount(0);
+		await page.getByTestId("resources-card-pin").click();
+		await expect(card).toHaveAttribute("data-pinned", "true");
 		await expect(card).toHaveAttribute("data-placement", "floating");
 
 		running = true;
@@ -522,7 +529,16 @@ test("a pinned card that floated before work started leaves with the work instea
 		running = false;
 		seeded.wire.resourcesChanged();
 		await expect(commands).toHaveCount(0);
-		await expect(page.getByTestId("island-bubble-finished")).toBeVisible();
+		await expect(finished).toBeVisible();
+		await expect(card).toHaveCount(0);
+
+		await finished.click();
+		const pane = page.getByTestId("resources-pane");
+		await expect(pane).toBeVisible();
+		await expect(pane.getByTestId("resource-command")).toHaveAttribute("data-state", "done");
+		await expect(pane.getByTestId("resource-command").getByRole("option")).toHaveAccessibleName(
+			/^build: bun run build, Done/,
+		);
 		await expect(card).toHaveCount(0);
 	} finally {
 		rmSync(seeded.path, { force: true });
