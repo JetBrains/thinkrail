@@ -17,7 +17,7 @@ import { type Translator, useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import { Switch } from "@thinkrail/ui/switch";
 import type { ReactNode } from "react";
-import { EXTENSION_API_VERSION, extensionApiFit, webExtensionTitle } from "@/extensions";
+import { EXTENSION_API_VERSION, extensionApiFit } from "@/extensions";
 import {
 	type SettingsBack,
 	SettingsGroup,
@@ -27,7 +27,12 @@ import {
 	SettingsPage,
 	SettingsRow,
 } from "@/settingsKit";
-import { ExtensionTags, extensionToggleTestId, FIX_LABEL } from "./ExtensionListRow";
+import {
+	ExtensionTags,
+	extensionToggleTestId,
+	FIX_LABEL,
+	supersededNote,
+} from "./ExtensionListRow";
 import {
 	addLabel,
 	builtinSettingCopy,
@@ -92,7 +97,10 @@ function addNames(add: ExtensionAdd): readonly string[] {
 function AddsGroup({ item }: { item: ExtensionItem }) {
 	const t = useT();
 	const waiting =
-		item.badge === "package" && item.summary.enabled && item.summary.installedPath !== undefined;
+		item.badge === "package" &&
+		item.summary.enabled &&
+		item.summary.installedPath !== undefined &&
+		item.summary.supersededBy === undefined;
 	if (item.adds.length === 0 && !waiting) return null;
 	return (
 		<SettingsGroup testId="extension-details-adds" title={t("settings.extensions.details.adds")}>
@@ -313,15 +321,11 @@ function attentionNotice(
 	}
 }
 
-function supersedingTitle(t: Translator, by: NonNullable<PiPackageSummary["supersededBy"]>) {
-	const key = webExtensionTitle(by.name);
-	return key ? t(key) : by.title;
-}
-
 function SwitchNote({ item }: { item: ExtensionItem }) {
 	const t = useT();
 	if (item.badge !== "package") return null;
 	const { summary } = item;
+	const superseded = supersededNote(t, item);
 	return (
 		<>
 			{summary.shadowed ? (
@@ -329,11 +333,9 @@ function SwitchNote({ item }: { item: ExtensionItem }) {
 					{t("settings.packages.shadowed")}
 				</span>
 			) : null}
-			{summary.supersededBy ? (
+			{superseded ? (
 				<span data-testid="package-superseded" className="block">
-					{t("settings.packages.supersededBy", {
-						extension: supersedingTitle(t, summary.supersededBy),
-					})}
+					{superseded}
 				</span>
 			) : null}
 		</>

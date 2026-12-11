@@ -143,9 +143,9 @@ function resourceNames(resources: readonly PiPackageResource[], type: "skills" |
 }
 
 function packageAdds(summary: PiPackageSummary): ExtensionAdd[] {
-	const loaded = summary.resources.filter(
-		(resource) => resource.type === "extensions" && resource.enabled,
-	);
+	const loaded = summary.supersededBy
+		? []
+		: summary.resources.filter((resource) => resource.type === "extensions" && resource.enabled);
 	const tools = loaded.flatMap((resource) => resource.tools ?? []);
 	const commands = loaded.flatMap((resource) => resource.commands ?? []);
 	const skills = resourceNames(summary.resources, "skills").map((r) => r.displayName);
@@ -298,10 +298,18 @@ export function extensionItems(t: Translator, input: ExtensionsModelInput): Exte
 	];
 }
 
+/** Every tool id the catalog records for an item, whether or not it is on or loaded now. */
+function recordedToolIds(item: ExtensionItem): readonly string[] {
+	if (item.badge !== "package") return item.entry.tools;
+	return item.summary.resources.flatMap((resource) =>
+		resource.type === "extensions" ? (resource.tools ?? []) : [],
+	);
+}
+
 export function matchesExtensionQuery(item: ExtensionItem, query: string): boolean {
 	const needle = query.trim().toLowerCase();
 	if (!needle) return true;
-	const tools = item.adds.flatMap((add) => (add.kind === "tools" ? add.ids : []));
+	const tools = recordedToolIds(item);
 	return [item.title, item.name, item.description, ...tools].some((field) =>
 		field.toLowerCase().includes(needle),
 	);
@@ -349,6 +357,16 @@ export type ExtensionsView =
 	| { readonly tab: ExtensionsTab }
 	| { readonly detail: string }
 	| { readonly advanced: true };
+
+const LIST_IDS: ReadonlySet<string> = new Set([
+	SETTING.bundledExtensions.id,
+	SETTING.installedPackages.id,
+]);
+
+/** A jump to the Installed list itself clears its filter, so the rows it lands on are there. */
+export function jumpClearsFilter(id: string): boolean {
+	return LIST_IDS.has(id);
+}
 
 const INSTALLED_TAB_IDS: ReadonlySet<string> = new Set([
 	SETTING.installPackage.id,

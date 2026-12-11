@@ -1783,7 +1783,11 @@ a project picker, the prompt hero, and the reused
     for a web-only entry. A row says it in plain words ("Adds 2 agent tools · chat cards"); tool ids are the
     details view's. A package's tools and commands are what a chat's loader last recorded (the host never
     runs extension code to list; a file no chat has loaded since it changed lists none, and the details view
-    of a package that is on says so). Built-ins' skills are not counted: the catalog does not list them (deferred).
+    of a package that is on says so). A package a ThinkRail extension that is on replaces (`supersededBy`) adds
+    no tools or commands — host sessions leave its extensions out — so its row and details list only its
+    skills and prompts, its row says "Replaced by {extension} while it is on." under the Adds line, and its
+    details never claim that no chat has loaded it. Built-ins' skills are not counted: the catalog does not
+    list them (deferred).
   - **Attention**, most severe first: an installed extension that **failed** to load (fix: Update) or is
     **incompatible** (`extensionApiFit` over its `api`: "Needs a newer ThinkRail" / "Built for an older
     ThinkRail"; fix: Update); a package **not installed** (declared, no `installedPath`; fix: Remove…) or one
@@ -1806,7 +1810,9 @@ a project picker, the prompt hero, and the reused
     last check flagged it.
 
   **Installed tab.** An untrusted project shows one info notice; a toolbar row holds the search field
-  (`extensions-search`; narrows both groups by title, name, description and tool ids, "No extensions match
+  (`extensions-search`; narrows both groups by title, name, description and every tool id the catalog
+  records — also of a package that is off or replaced, so a row switched off while filtered by its tool stays
+  findable — "No extensions match
   …"; Esc clears a query, then returns to the row), **Check for updates** (`packages-check-updates`, both
   checks, `force: true`) and, while a check flagged rows, **Update all** (`packages-update-all`: the flagged
   packages as **one** `packages.update`, then the flagged extensions one by one); the check's error shows
@@ -1821,7 +1827,9 @@ a project picker, the prompt hero, and the reused
   (`package-remove-confirm`, `installed-extension-remove-confirm`). A package's switch waits while its row's
   request runs; an extension's never does (the writes converge on the broadcast). Under the list a row
   links to **Advanced** (`extensions-advanced-link`, with the number of hand-added files) while the host lists
-  packages. The catalog's `bundled-extensions` and `installed-packages` entries land on the list; a failed
+  packages. The catalog's `bundled-extensions` and `installed-packages` entries land on the list and clear
+  its search field (`jumpClearsFilter`), so a query that hides every row never leaves the jump without a
+  row to focus; a failed
   catalog read shows **Retry** (`extensions-retry`: re-lists and shows its busy state until the reply lands),
   a failed `packages.list` its own **Retry** (`packages-retry`), and while either loads the rows it has so
   far show above a skeleton.

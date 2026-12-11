@@ -177,6 +177,19 @@ describe("a list row", () => {
 		expect(web).toContain('role="switch"');
 	});
 
+	test("a package an extension replaces says so on its row and adds only what chats still load", () => {
+		const markup = row(
+			item("package:user:npm:pi-jira", {
+				packages: [{ ...JIRA, supersededBy: { name: "other", title: "Other" } }],
+			}),
+		);
+		expect(markup).toContain('data-testid="extension-superseded"');
+		expect(markup).toContain("Replaced by Other while it is on.");
+		expect(markup).toContain("Adds 1 skill");
+		expect(markup).not.toContain("agent tool");
+		expect(row(item("package:user:npm:pi-jira"))).not.toContain("extension-superseded");
+	});
+
 	test("a package's switch waits while its request runs; an extension's never does", () => {
 		expect(row(item("package:user:npm:pi-jira"), true)).toMatch(
 			/data-testid="package-toggle"[^>]*disabled=""/,
@@ -303,6 +316,21 @@ describe("the details view", () => {
 		);
 		expect(markup).toContain('data-testid="package-shadowed"');
 		expect(markup).toContain("Replaced by Other while it is on.");
+	});
+
+	test("a replaced package lists only what chats still load from it, and never says no chat has loaded it", () => {
+		const replaced = { ...JIRA, supersededBy: { name: "other", title: "Other" } };
+		const markup = details(item("package:user:npm:pi-jira", { packages: [replaced] }));
+		expect(markup).not.toContain('data-testid="extension-adds-tools"');
+		expect(markup).not.toContain('data-testid="extension-adds-commands"');
+		expect(markup).toContain('data-testid="extension-adds-skills"');
+		const extensionsOnly = details(
+			item("package:user:npm:pi-jira", {
+				packages: [{ ...replaced, resources: replaced.resources.slice(0, 2) }],
+			}),
+		);
+		expect(extensionsOnly).not.toContain('data-testid="extension-details-adds"');
+		expect(extensionsOnly).toContain("Replaced by Other while it is on.");
 	});
 
 	test("a package no chat has loaded yet says where its list comes from", () => {

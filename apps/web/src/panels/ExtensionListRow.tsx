@@ -17,7 +17,7 @@ import { type Translator, useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import { Switch } from "@thinkrail/ui/switch";
 import { cn } from "@thinkrail/ui/utils";
-import { extensionApiFit } from "@/extensions";
+import { extensionApiFit, webExtensionTitle } from "@/extensions";
 import {
 	SETTINGS_LIST_PRIMARY,
 	SETTINGS_ROW_FOCUS,
@@ -128,6 +128,14 @@ export function attentionSummary(t: Translator, item: ExtensionItem): string | n
 	}
 }
 
+/** "Replaced by … while it is on." for a package a ThinkRail extension that is on replaces: its tools and commands stay out of chats. */
+export function supersededNote(t: Translator, item: ExtensionItem): string | null {
+	const by = item.badge === "package" ? item.summary.supersededBy : undefined;
+	if (!by) return null;
+	const key = webExtensionTitle(by.name);
+	return t("settings.packages.supersededBy", { extension: key ? t(key) : by.title });
+}
+
 export const FIX_LABEL: Record<ExtensionFix, MessageKey> = {
 	update: "settings.packages.update",
 	reveal: "settings.packages.openFolder",
@@ -160,6 +168,7 @@ export function ExtensionListRow({
 	const off = item.switchable && !item.enabled;
 	const summary = attentionSummary(t, item);
 	const adds = addsLine(t, item.adds);
+	const superseded = supersededNote(t, item);
 	const fix = item.attention?.fix;
 	return (
 		<li
@@ -222,6 +231,11 @@ export function ExtensionListRow({
 								className={cn("tr-text-metadata", off ? "text-text-subtle" : "text-text-muted")}
 							>
 								{adds}
+							</span>
+						) : null}
+						{superseded ? (
+							<span data-testid="extension-superseded" className="tr-text-metadata text-text-muted">
+								{superseded}
 							</span>
 						) : null}
 					</span>

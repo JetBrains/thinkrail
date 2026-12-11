@@ -45,6 +45,7 @@ import {
 	type ExtensionsView,
 	extensionItems,
 	installedExtensionKey,
+	jumpClearsFilter,
 	jumpView,
 	piPackageKey,
 	splitExtensions,
@@ -178,7 +179,9 @@ export function ExtensionsSettings() {
 	const jumpTarget = jump ? jumpView(jump.id, items) : null;
 	const jumpKey = jump && jumpTarget ? `${jump.seq}:${viewKey(jumpTarget)}` : null;
 	const applyJump = useEffectEvent(() => {
-		if (jumpTarget) setView(jumpTarget);
+		if (!jumpTarget || !jump) return;
+		setView(jumpTarget);
+		if (jumpClearsFilter(jump.id)) setQuery("");
 	});
 	useEffect(() => {
 		if (jumpKey !== null) applyJump();

@@ -9,6 +9,7 @@ import {
 	extensionItems,
 	installedExtensionKey,
 	itemSettings,
+	jumpClearsFilter,
 	jumpView,
 	matchesExtensionQuery,
 	piPackageKey,
@@ -179,6 +180,17 @@ describe("extensionItems", () => {
 		expect(byKey(off, "package:user:npm:@acme/pi-jira").adds).toEqual([]);
 	});
 
+	test("a package a ThinkRail extension replaces adds no tools or commands, since chats leave its extensions out", () => {
+		const items = extensionItems(
+			t,
+			input({ packages: [{ ...JIRA, supersededBy: { name: "jira", title: "Jira" } }] }),
+		);
+		expect(byKey(items, "package:user:npm:@acme/pi-jira").adds).toEqual([
+			{ kind: "skills", names: ["triage"] },
+			{ kind: "prompts", names: ["standup.md"] },
+		]);
+	});
+
 	test("addsLine says it in plain words", () => {
 		const items = extensionItems(t, input());
 		expect(addsLine(t, byKey(items, "builtin:visualize").adds)).toBe(
@@ -318,6 +330,20 @@ describe("attention", () => {
 		expect(matchesExtensionQuery(byKey(items, "builtin:visualize"), "mermaid")).toBe(true);
 		expect(splitExtensions(items, "nothing like it").all).toEqual([]);
 	});
+
+	test("search matches every tool id the catalog records, also of a package that is off or replaced", () => {
+		for (const summary of [
+			{ ...JIRA, enabled: false },
+			{ ...JIRA, supersededBy: { name: "jira", title: "Jira" } },
+		]) {
+			const items = extensionItems(t, input({ packages: [summary] }));
+			const jira = byKey(items, "package:user:npm:@acme/pi-jira");
+			expect(matchesExtensionQuery(jira, "jira_issue")).toBe(true);
+			expect(matchesExtensionQuery(jira, "x")).toBe(true);
+		}
+		const off = extensionItems(t, input({ disabledExtensions: ["visualize"] }));
+		expect(matchesExtensionQuery(byKey(off, "builtin:visualize"), "visualize")).toBe(true);
+	});
 });
 
 describe("settings and search jumps", () => {
@@ -359,5 +385,12 @@ describe("settings and search jumps", () => {
 		expect(jumpView("install-package", items)).toEqual({ tab: "installed" });
 		expect(jumpView("installed-extension-not-loaded-yet", items)).toBeNull();
 		expect(jumpView("font-size", items)).toBeNull();
+	});
+
+	test("only a jump to the Installed list itself clears its filter", () => {
+		expect(jumpClearsFilter("installed-packages")).toBe(true);
+		expect(jumpClearsFilter("bundled-extensions")).toBe(true);
+		expect(jumpClearsFilter("install-package")).toBe(false);
+		expect(jumpClearsFilter("installed-extension-@acme/palette")).toBe(false);
 	});
 });

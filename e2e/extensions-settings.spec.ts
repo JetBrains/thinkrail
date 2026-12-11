@@ -237,3 +237,26 @@ test("a historical visualize call still renders its diagram while the extension 
 		timeout: 20_000,
 	});
 });
+
+test("a Settings search jump to the extension list clears a filter that hides every row, and lands on a row", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	for (const [label, id] of [
+		["Built into ThinkRail", "bundled-extensions"],
+		["Installed", "installed-packages"],
+	] as const) {
+		await openExtensionsSettings(page);
+		const filter = page.getByTestId("extensions-search");
+		await filter.fill("no extension is called this");
+		await expect(page.getByTestId("extensions-no-match")).toBeVisible();
+		await page.getByTestId("settings-search").fill(label);
+		await page.locator(`[data-testid="settings-search-result"][data-result-id="${id}"]`).click();
+		await expect(filter).toHaveValue("");
+		await expect(page.getByTestId("extensions-no-match")).toHaveCount(0);
+		await expect(
+			page.locator(`[data-setting-id="${id}"] [data-testid="extension-list-row"]:focus`),
+		).toHaveCount(1);
+		await page.getByTestId("settings-search").fill("");
+	}
+});
