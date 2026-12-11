@@ -76,9 +76,10 @@ export function parseMcpAttentionNotice(text: string): ParsedMcpStatus | null {
 			continue;
 		}
 		const match = SERVER_LINE.exec(line);
-		if (match?.[1] && match[2] !== undefined) {
-			servers.set(match[1], { ...stateOf(match[2]), detail: redactMcpText(line) });
-		}
+		if (!match?.[1] || match[2] === undefined) continue;
+		const state = stateOf(match[2]);
+		if (state.state === "unknown") continue;
+		servers.set(match[1], { ...state, detail: redactMcpText(line) });
 	}
 	return { servers, configErrors };
 }
