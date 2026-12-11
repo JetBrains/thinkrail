@@ -1182,7 +1182,7 @@ a project picker, the prompt hero, and the reused
   trust value never reuses that value's confirmation — so a reply that a switch overtook is never shown
   and a new read is issued; the user list's held result carries the same key, a write takes the key
   current when it is sent (a Sign out's follow-up read, sent after a switch and its fresh list, is held
-  under that list's key instead of re-reading), and a write whose key went stale before its reply never
+  under that list's key instead of re-reading, and clears a failed read's error under that key), and a write whose key went stale before its reply never
   replaces the held list: it re-reads under the current key. While a confirmed workspace list says pi's MCP client is on
   but a live chat has no `/mcp` yet (`handledElsewhere.by` is `"pi settings"`, `MCP_AWAITING_CHAT_RELOAD`),
   `McpChatReloadPoll` (keyed by the read key) runs `transport`'s `watchMcpChatReload`, which re-reads the

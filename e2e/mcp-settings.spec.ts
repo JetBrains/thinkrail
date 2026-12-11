@@ -100,7 +100,10 @@ async function holdRequests(
 			await rendered();
 		},
 		/** Answers the held request in the host's place, then waits for the page to render it. */
-		async answer(request: { id: string; text: string }, reply: { ok: boolean; result?: unknown }) {
+		async answer(
+			request: { id: string; text: string },
+			reply: { ok: boolean; result?: unknown; error?: string },
+		) {
 			held.splice(held.indexOf(request), 1);
 			toPage?.(JSON.stringify({ id: request.id, ...reply }));
 			await rendered();
@@ -1264,6 +1267,63 @@ test("a Sign out that finishes after the MCP client switch and its fresh list le
 		if (!reread) throw new Error("the post-sign-out read was not held");
 		await socket.release(reread);
 		await expect(settings.getByTestId("mcp-handled-elsewhere")).toBeVisible({ timeout: 15_000 });
+		await expect(row).toBeVisible();
+		expect(socket.held).toHaveLength(0);
+		holdReads = false;
+		await closeSettings(page);
+	} finally {
+		try {
+			if (page.url().startsWith("http")) await setMcpClient(page, true);
+		} finally {
+			rmSync(USER_CONFIG, { force: true });
+		}
+	}
+});
+
+test("a Sign out whose follow-up read succeeds after the MCP client switch's fresh read failed shows the list, clearing the error", async ({
+	page,
+}) => {
+	writeFileSync(
+		USER_CONFIG,
+		JSON.stringify({ mcpServers: { "remote-oauth": { url: "http://127.0.0.1:9/mcp" } } }),
+	);
+	let holdLogout = false;
+	let holdReads = false;
+	const socket = await holdRequests(
+		page,
+		({ method }) => (holdLogout && method === "mcp.logout") || (holdReads && method === "mcp.list"),
+	);
+	const heldLists = () => socket.held.filter((request) => request.text.includes('"mcp.list"'));
+	try {
+		await openAppFresh(page);
+		await openMcpSettings(page);
+		const settings = page.getByTestId("settings-mcp");
+		const row = groupRow(page, "mcp-user-servers", "remote-oauth");
+		await expect(row).toBeVisible();
+
+		holdLogout = true;
+		await row.getByTestId("mcp-server-menu").click();
+		await page.getByTestId("mcp-menu-sign-out").click();
+		await expect.poll(() => socket.held.length).toBe(1);
+		holdLogout = false;
+		const [logout] = socket.held;
+		if (!logout) throw new Error("the sign-out was not held");
+
+		holdReads = true;
+		await setMcpClient(page, false);
+		await expect.poll(() => heldLists().length).toBeGreaterThan(0);
+		for (const read of heldLists()) {
+			await socket.answer(read, { ok: false, error: "e2e: list dropped" });
+		}
+		await expect(settings.getByTestId("mcp-error")).toBeVisible();
+
+		await socket.answer(logout, { ok: true, result: { ok: true } });
+		await expect.poll(() => heldLists().length).toBe(1);
+		const [reread] = heldLists();
+		if (!reread) throw new Error("the post-sign-out read was not held");
+		await socket.release(reread);
+		await expect(settings.getByTestId("mcp-error")).toBeHidden();
+		await expect(settings.getByTestId("mcp-handled-elsewhere")).toBeVisible();
 		await expect(row).toBeVisible();
 		expect(socket.held).toHaveLength(0);
 		holdReads = false;
