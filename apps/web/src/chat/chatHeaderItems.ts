@@ -6,7 +6,7 @@ export interface HeaderResources {
 	activeCount: number | null;
 	working: boolean;
 	mcpAttention: number;
-	onToggle: () => void;
+	onOpen: () => void;
 	onOpenMcpSettings: () => void;
 }
 
@@ -37,7 +37,7 @@ export function chatHeaderItems(
 				"data-active-count": activeCount === null ? "unknown" : String(activeCount),
 				...(resources.working ? { "data-live": "true" } : {}),
 			},
-			onSelect: resources.onToggle,
+			onSelect: resources.onOpen,
 		});
 		if (resources.mcpAttention > 0) {
 			items.push({

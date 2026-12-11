@@ -10,7 +10,7 @@ import {
 } from "@thinkrail/ui/dropdown-menu";
 import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { cn } from "@thinkrail/ui/utils";
-import type { ReactNode, Ref } from "react";
+import type { ReactNode } from "react";
 import { badgedName, CountBadge } from "../components/CountBadge";
 import type { ActionBadge } from "../lib";
 import { contextPart, formatCost, usageParts } from "./SessionStatsBar";
@@ -107,7 +107,6 @@ export function ChatHeader({
 	links = NO_LINKS,
 	items = NO_ITEMS,
 	onOpenContext,
-	menuTriggerRef,
 	menuData,
 	island,
 }: {
@@ -116,7 +115,6 @@ export function ChatHeader({
 	links?: readonly ChatHeaderLink[];
 	items?: readonly ChatHeaderItem[];
 	onOpenContext?: (() => void) | undefined;
-	menuTriggerRef?: Ref<HTMLButtonElement> | undefined;
 	menuData?: Readonly<Record<`data-${string}`, string>> | undefined;
 	island?: ReactNode;
 }) {
@@ -149,7 +147,6 @@ export function ChatHeader({
 				<DropdownMenu>
 					<IconTooltip label={t("chat.header.more")} wrapTrigger>
 						<DropdownMenuTrigger
-							ref={menuTriggerRef}
 							data-testid="chat-header-more"
 							data-attention={attention || undefined}
 							{...menuData}

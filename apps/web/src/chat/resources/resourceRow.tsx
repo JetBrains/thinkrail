@@ -120,12 +120,30 @@ export function sortSettled(resources: readonly Resource[]): Resource[] {
 		.sort((a, b) => compareResourceHistory(resourceHistoryCursor(a), resourceHistoryCursor(b)));
 }
 
-export function newestResourceId(
+export type ResourceOpenIntent = "preview" | "keep";
+
+export interface ResourceOpenTarget {
+	resource: "command" | "subagent" | "mcp";
+	resourceId: string;
+	name?: string | undefined;
+}
+
+export function resourceOpenTarget(resource: Resource): ResourceOpenTarget {
+	return resource.kind === "command"
+		? { resource: "command", resourceId: resource.summary.id, name: resource.summary.name }
+		: {
+				resource: "subagent",
+				resourceId: resource.summary.childSessionId,
+				name: resource.summary.roleName,
+			};
+}
+
+export function newestResource(
 	commands: readonly BackgroundCommandSummary[],
 	subagents: readonly SubagentResourceSummary[],
-): string | null {
+): ResourceOpenTarget | null {
 	const newest = sortSettled(toResources(commands, subagents))[0];
-	return newest ? resourceId(newest) : null;
+	return newest ? resourceOpenTarget(newest) : null;
 }
 
 export function resourceName(t: Translator, resource: Resource): string {
@@ -328,12 +346,13 @@ export interface ResourceRowProps {
 	stopAllPending?: boolean;
 	selected?: boolean;
 	/**
-	 * `option`: a selectable row inside the inspector's listbox — a presentational wrapper holds the
-	 * option and its Stop control as siblings, so no control nests inside the option.
-	 * `listitem`: a dock row whose name and activity are one Inspect button.
+	 * `option`: a one-line row inside the roster's listbox — a presentational wrapper holds the option
+	 * and its Stop control as siblings, so no control nests inside the option.
+	 * `listitem`: a card row whose name and activity are one Inspect button.
 	 */
 	role?: "option" | "listitem";
 	onSelect: () => void;
+	onKeep?: () => void;
 	onStop: () => void;
 }
 
@@ -360,6 +379,7 @@ export function ResourceRow({
 	selected = false,
 	role = "listitem",
 	onSelect,
+	onKeep,
 	onStop,
 }: ResourceRowProps) {
 	const t = useT();
@@ -391,7 +411,12 @@ export function ResourceRow({
 		resource.kind === "command" && "tr-code-text-small",
 	);
 	const meta = (
-		<span className="flex shrink-0 items-center gap-8 text-text-subtle tr-text-metadata tabular-nums group-hover:hidden group-focus-within:hidden">
+		<span
+			className={cn(
+				"flex shrink-0 items-center gap-8 text-text-subtle tr-text-metadata tabular-nums",
+				live && "group-hover:hidden group-focus-within:hidden",
+			)}
+		>
 			<StateText state={state} kind={resource.kind} />
 			{elapsed ? <span>{elapsed}</span> : null}
 			{exitCode !== undefined && exitCode !== null ? <ExitBadge exitCode={exitCode} /> : null}
@@ -447,22 +472,23 @@ export function ResourceRow({
 					aria-label={accessibleName(t, name, activity, label)}
 					tabIndex={0}
 					onClick={onSelect}
+					onDoubleClick={onKeep}
 					onKeyDown={onKeyDown}
-					className="grid min-w-0 cursor-default grid-cols-[auto_minmax(0,1fr)] items-center gap-8 rounded-sm focus-visible:focus-ring"
+					className="flex min-w-0 cursor-default flex-col rounded-sm focus-visible:focus-ring"
 				>
-					<KindGlyph kind={resource.kind} state={state} />
-					<span className="flex min-w-0 flex-col">
-						<span className="flex min-w-0 items-baseline gap-8">
-							<span className={cn("min-w-0 flex-1 truncate", nameClass)} title={name}>
+					<span className="flex min-w-0 items-center gap-8">
+						<KindGlyph kind={resource.kind} state={state} />
+						<span className="flex min-w-0 flex-1 items-baseline gap-8">
+							<span className={cn("min-w-0 max-w-[60%] shrink-0 truncate", nameClass)} title={name}>
 								{name}
 							</span>
-							{meta}
+							<span className={cn(activityClass, "flex-1")} title={activity}>
+								{activity}
+							</span>
 						</span>
-						<span className={activityClass} title={activity}>
-							{activity}
-						</span>
-						{failure}
+						{meta}
 					</span>
+					{failure}
 				</div>
 				{actions}
 			</div>

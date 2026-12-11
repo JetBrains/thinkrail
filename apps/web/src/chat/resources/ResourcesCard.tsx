@@ -11,9 +11,10 @@ import {
 	actionKey,
 	type Resource,
 	type ResourceActions,
+	type ResourceOpenTarget,
 	ResourceRow,
 	type ResourcesStaleness,
-	resourceId,
+	resourceOpenTarget,
 	sortLive,
 	toResources,
 } from "./resourceRow";
@@ -41,7 +42,7 @@ export function ResourcesCard({
 	authoritative: boolean;
 	staleness?: ResourcesStaleness | null;
 	actions: ResourceActions;
-	onInspect: (resourceId: string) => void;
+	onInspect: (target: ResourceOpenTarget) => void;
 	onOpenResources: () => void;
 	onStopCommand: (commandId: string) => void;
 	onStopSubagent: (childSessionId: string) => void;
@@ -102,7 +103,7 @@ export function ResourcesCard({
 						authoritative={authoritative}
 						action={actions[actionKey(resource)]}
 						stopAllPending={!!actions.all?.pending}
-						onSelect={() => onInspect(resourceId(resource))}
+						onSelect={() => onInspect(resourceOpenTarget(resource))}
 						onStop={() => stop(resource)}
 					/>
 				))}
