@@ -141,7 +141,12 @@ re-opened transcripts provider-valid.
     and `admitRun` rejects every run with "The chat's saved model … is unavailable" until
     `setSessionModel` succeeds. Whatever model pi picked internally is never sent to, so the explicit
     choice is the only switch and pi records it as a `model_change`. Opening does not change the saved
-    model, so the chat restores it once that provider returns. Post-mortem (#1309): the earlier design
+    model, so the chat restores it once that provider returns. The same guard covers a session the host
+    creates or attaches **without** a model (no model is offered at all, or the transcript records none):
+    `createAgentSession` then picks one from pi's own unfiltered snapshot, and when that pick is not in
+    `settledAvailableModels` (a hidden provider's, or one the account is not served) the chat reports
+    `model: null` and `admitRun` rejects runs with "No model is selected for this chat" until
+    `setSessionModel` succeeds. Post-mortem (#1309): the earlier design
     let pi's settings/provider default answer silently and discarded `modelFallbackMessage`, billing a
     13× pricier model on another provider with no `model_change` and no warning.
 
