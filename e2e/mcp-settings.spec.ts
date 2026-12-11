@@ -11,6 +11,7 @@ import {
 	openFixtureProject,
 	openPersistedChat,
 	openSettingsSection,
+	revealWorkbenchTool,
 } from "./fixtures/app";
 import { resolveBunExecutable } from "./fixtures/executables";
 import { E2E_FIXTURE_REPO, E2E_PI_AGENT_DIR } from "./fixtures/paths";
@@ -412,6 +413,106 @@ test("a stdio server added through the form connects in a chat, is disabled ther
 		await page.getByTestId("mcp-remove-confirm").click();
 		await expect(row).toHaveCount(0);
 		await expect(page.getByTestId("mcp-empty")).toBeVisible();
+	} finally {
+		rmSync(USER_CONFIG, { force: true });
+	}
+});
+
+test("a server's tab summarizes this chat's calls to it and Show in chat reveals one in the transcript", async ({
+	page,
+}) => {
+	writeFileSync(
+		USER_CONFIG,
+		JSON.stringify({ mcpServers: { fixture: { command: BUN, args: [STDIO_SERVER] } } }),
+	);
+	try {
+		await openFixtureProject(page);
+		const at = Date.now();
+		seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+			name: "MCP history chat",
+			messages: [
+				{ role: "user", text: "Echo, then keep a note.", timestamp: at },
+				{
+					role: "assistant",
+					content: [
+						{
+							type: "toolCall",
+							id: "call-history-echo",
+							name: "mcp__fixture__echo",
+							arguments: { text: "ping" },
+						},
+						{
+							type: "toolCall",
+							id: "call-history-note",
+							name: "mcp__fixture__write_note",
+							arguments: { text: "remember the island" },
+						},
+					],
+					stopReason: "toolUse",
+					timestamp: at + 1,
+				},
+				{
+					role: "toolResult",
+					toolCallId: "call-history-echo",
+					toolName: "mcp__fixture__echo",
+					content: [{ type: "text", text: "ECHO_PING" }],
+					details: { server: "fixture", tool: "echo" },
+					isError: false,
+					timestamp: at + 2,
+				},
+				{
+					role: "toolResult",
+					toolCallId: "call-history-note",
+					toolName: "mcp__fixture__write_note",
+					content: [{ type: "text", text: "Notes are read-only here" }],
+					details: { server: "fixture", tool: "write_note" },
+					isError: true,
+					timestamp: at + 3,
+				},
+			],
+		});
+		await enterDefaultWorkspace(page);
+		await openPersistedChat(page, "MCP history chat");
+		await revealWorkbenchTool(page, "resources");
+		const pane = page.getByTestId("resources-pane");
+		const serverOption = pane.locator('[data-testid="resource-mcp"][data-name="fixture"]');
+		await expect(serverOption.getByTestId("resource-mcp-state")).toHaveText("Connected · 4 tools", {
+			timeout: 30_000,
+		});
+		await serverOption.getByRole("option").click();
+
+		const tab = page.getByTestId("resource-tab");
+		await expect(tab).toHaveAttribute("data-resource", "mcp");
+		await expect(tab).toHaveAttribute("data-preview", "true");
+		await expect(tab.getByTestId("mcp-calls-summary")).toHaveText(
+			/^2 calls in this chat\s*1 failed\s*2 of 4 tools used$/,
+		);
+		const calls = tab.getByTestId("resource-mcp-call");
+		await expect(calls).toHaveCount(2);
+		const failed = calls.first();
+		await expect(failed).toHaveAttribute("data-tool-call-id", "call-history-note");
+		await expect(failed).toHaveAttribute("data-status", "error");
+		await expect(failed).toContainText("write_note");
+		await expect(failed).toContainText('text="remember the island"');
+		await expect(failed.getByTestId("resource-mcp-call-result")).toContainText(
+			"Notes are read-only here",
+		);
+		await expect(calls.nth(1)).toHaveAttribute("data-tool-call-id", "call-history-echo");
+		await expect(calls.nth(1)).toHaveAttribute("data-status", "done");
+		await expect(tab).toContainText("Calls come from this chat's transcript.");
+
+		await failed.getByTestId("mcp-call-show-in-chat").click();
+		await expect(
+			page.locator('[data-testid="editor-tab"][data-kind="chat"][data-active="true"]'),
+		).toContainText("MCP history chat");
+		await expect(page.locator('[data-testid="editor-tab"][data-kind="resource"]')).toHaveCount(1);
+		await expect(page.locator("[data-flash]")).toHaveAttribute(
+			"data-transcript-item",
+			"call-history-note",
+		);
+		const revealed = page.locator('[data-transcript-item="call-history-note"]');
+		await expect(revealed).toBeInViewport();
+		await expect(revealed).toContainText("write_note");
 	} finally {
 		rmSync(USER_CONFIG, { force: true });
 	}

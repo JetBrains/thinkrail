@@ -181,7 +181,8 @@ never offered for a `registered` server, which the host refuses to disable per c
 failed or disconnected, and Sign in / Review / Edit for needs-sign-in, pending approval or invalid config,
 which open Settings (`resource-mcp-settings`). There is no PID and no immediate stop: pi offers neither.
 Controls are disabled without authority, one request per server is in flight, and errors stay in the
-header. The footer says the calls come from this chat's transcript.
+header. The body under it — this chat's call history with the server, its summary and Show in chat — is
+the parent's `McpServerDetail` ([[submodule-web-chat]] *MCP server detail*), not this module's.
 
 **Receipts.** The transcript's turn divider may carry a "N still running" chip supplied by the parent;
 it opens the card on the kind that has live work and is the only chat-body roster hint — there is no inline list.

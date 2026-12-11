@@ -2342,11 +2342,21 @@ and the card's MCP column are the servers' share. No PID is shown — pi exposes
 none — and there is no immediate per-server stop.
 
 **MCP server detail.** A server's resource tab shows `McpServerDetail`, an integration component like
-the subagent transcript pane: pi's last status line(s)
-for that server with their time, read from the store's held `mcp.status` snapshot of this chat (fresh
-because the shown tab watches the workspace), and **Calls in this chat** — newest first, each a
-collapsed row (state, tool, argument one-liner, clock time) that expands into the transcript's own
-`ToolRendererBody`, so the card is identical. The pure `mcpServerCalls` reads the chat's turns: an
+the subagent transcript pane, whose main content is this chat's call history with the server
+(user-settled 2026-12, `resources-composer-card` mockup frame 7). A **summary** strip
+(`mcp-calls-summary`: N calls in this chat · M failed · K of T tools used, `mcpCallsSummary`) leads it;
+K counts distinct `mcp__*` tools, not the three resource tools, and T is the snapshot's tool count while
+connected — unknown otherwise, so "of T" drops. Below it sit pi's last status line(s) for that server
+with their time, read from the store's held `mcp.status` snapshot of this chat (fresh because the shown
+tab watches the workspace), then the calls: newest first, one row per call on a shared column grid
+(Time · Tool · Arguments · Result · Show in chat) — a list of rows, not a `<table>`, because each row's
+toggle expands it into the transcript's own `ToolRendererBody`, so the card is identical. Result is ✓,
+✗ with the result's first text line (`mcpCallError`; an unexecuted call says Failed), or running.
+**Show in chat** (`mcp-call-show-in-chat`) is `requestChatLocation` with the call's `toolCallId`, its
+message index from `turnIdByMessageIndex` and the message text as the fallback anchor: the shell's
+location reconciliation selects (or opens) the chat tab and the transcript reveals and flashes the call,
+leaving a preview tab where it is. A chat that never called the server says so in one muted line; the
+footer always says the calls come from this chat's transcript. The pure `mcpServerCalls` reads the chat's turns: an
 `mcp__*` call belongs to its result's `details.server` (pi's unsanitized name). Without it — still
 running, or thrown with `details: {}` — it belongs to the one snapshot server whose pi tool-name prefix
 it carries (`mcp__<name with every non-word character as _>__`; a 64-character hash-shortened name
@@ -2362,7 +2372,8 @@ the detail can show). pi's `mcp.log` and a state-change timeline are deferred.
 The dependency edges are `ChatView`/`ChatResourcesCard`/`IslandBubbles`/`ResourcesRailPane`/`ResourceTab`/`useChatResources` → `resources`,
 `store`, `transport`, `BackgroundResult` → `resources` (`ResultRow`, the run label as its `metaLead`),
 `tools/subagent` (`runDetails` helpers) and `ModelEffortLabel`, `McpServerDetail`/`mcpServerCalls` →
-`tools/mcp` (the pure `mcpResult` readers) and `ToolRendererBody`, `mcpServerCalls` → `resources` (the
+`tools/mcp` (the pure `mcpResult` readers) and `ToolRendererBody`, `McpServerDetail` → `store` (the
+chat's turns, `mcp.status`, `requestChatLocation`), `mcpServerCalls` → `resources` (the
 `McpUsage` type), `ChatResourcesCard` → `store`, `mcpServerCalls` and `resourceTabs`, and `ResourceTab` → the transcript pane
 and `McpServerDetail`. The `resources`
 child stays props-only and imports no sibling tool implementation; it receives the shared 30 s clock as a `now` prop. Command logs are fetched by the

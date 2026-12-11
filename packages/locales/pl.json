@@ -2123,7 +2123,6 @@
 	"resources.log.stale": "Dzienniki są nieaktualne. Ponowne łączenie…",
 	"resources.log.truncated": "Dane wyjściowe obcięte — pokazano zachowaną końcówkę.",
 	"resources.log.unavailable": "Dzienniki nie są już dostępne. Dane wyjściowe poleceń są zachowywane tylko dla ostatniej pracy na tym hoście.",
-	"resources.mcp.calls": "Wywołania w tym czacie",
 	"resources.mcp.callsEmpty": "Ten serwer nie ma jeszcze wywołań w tym czacie.",
 	"resources.mcp.disable": "Wyłącz w tym czacie",
 	"resources.mcp.disableHint": "Wyłączenie zastosuje się, gdy czat będzie bezczynny — ponownie uruchomi inne serwery tego czatu.",
