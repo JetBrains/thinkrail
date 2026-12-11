@@ -630,6 +630,29 @@ retained-batch and summary-input budgeting. Use a tool pair larger than the rece
 user text larger than the summary model's input window to assess admission, not as CI assertions that
 the limitations must persist. Do not compensate with host retries or compaction-default overrides.
 
+## Process termination under Git Bash on Windows
+
+**Owner:** [[module-pi-background-commands]] (Accepted gap) and [[submodule-server-agent]]. An upstream
+limitation the host does not compensate for (a decision taken with the pi 1.9.1 upgrade, not an
+oversight). Pi stops a shell command with `taskkill /F /T`, which follows live parent processes only
+([earendil-works/pi#9129](https://github.com/earendil-works/pi/issues/9129)). Since pi 1.8.0
+`getShellConfig()` gives Git Bash, MSYS2 and Cygwin `bash.exe` `commandTransport: "env"`: the command
+arrives in `PI_BASH_COMMAND` and runs through `eval`, so bash forks before every external program and,
+under that runtime, the program's Windows parent has exited by the time it runs. A Stop, a timeout or a
+shutdown therefore ends the shell but can leave the started program running, for pi's `bash` tool and for
+`background_command` alike; before 1.8.0 a single simple command was exec'd by the shell and did stop.
+Rejected: a host sweep of tagged descendants in `pi-background-commands` (it copies process control pi
+owns and cannot cover pi's own `bash` tool), patching pi back to the argv transport (it reintroduces
+commands over about 8 KB running partially with exit code 0, #12340), and holding the pin at 1.7.0.
+
+**Upgrade check:** in the installed `utils/shell.js`, whether `killProcessTree` and
+`killTrackedDetachedChildren` still use `taskkill /T` alone on Windows and whether `getBashShellConfig`
+still returns the `eval` runner. **Gate:** pi ends descendants whose parent has exited (a job object, or
+a process-group kill through the shell). Then restore the Windows assertion in
+`pi-background-commands`' `standalone shutdown kills owned process trees silently` (`piStopsDescendants`)
+and delete this section and the package spec's accepted gap. Until then the Windows smoke job runs that
+test without the descendant assertion.
+
 ## Not temporary SDK workarounds
 
 Project-server approvals, private project/chat overrides, confirmation policy, credential masking,
