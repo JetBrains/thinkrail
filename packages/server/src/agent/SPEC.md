@@ -22,7 +22,10 @@ re-opened transcripts provider-valid.
 ## Conversation rewind
 
 The agent reads eligible user messages from pi's active entry chain, including prompts above a compaction.
-A rewind requires a settled source and a persisted text-only prompt. It opens a separate `SessionManager`
+It never attaches or initializes the source: a live chat is read through its own manager, a disk chat
+through a fresh `SessionManager` that is only read (attaching would let pi append setup entries, such as a
+`thinking_level_change`, to a transcript the user only browsed). Restore and repair run on the fork alone.
+A rewind requires a settled live source and a persisted text-only prompt. It opens a separate `SessionManager`
 on the source file, then branches that manager at the selected entry's parent (or starts an empty session
 with pi's `parentSession` lineage). Pi's runtime `fork()` replaces the active session, so it is not used:
 source identity, history and queued work must remain untouched. The fork uses normal restored-model and

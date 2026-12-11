@@ -658,10 +658,14 @@ function writeFinishedDiskSession(cwd: string): { id: string; dir: string } {
 	return { id, dir };
 }
 
-test("rewinding the first prompt starts an empty fork and rejects an unknown entry", async () => {
+test("rewinding the first prompt starts an empty fork and never attaches or writes the source", async () => {
 	const cwd = tmpCwd("trpi-rewind-");
 	const workspaceId = "ws-rewind";
 	const { id, dir } = writeFinishedDiskSession(cwd);
+	const [sourceName] = readdirSync(dir);
+	if (!sourceName) throw new Error("Missing source transcript");
+	const sourcePath = join(dir, sourceName);
+	const sourceBytes = readFileSync(sourcePath, "utf8");
 	const [point] = await listSessionRewindPoints(id, workspaceId, cwd);
 	if (!point) throw new Error("Missing first prompt");
 	expect(point).toMatchObject({ timestamp: 1_000, preview: "hi" });
@@ -669,10 +673,16 @@ test("rewinding the first prompt starts an empty fork and rejects an unknown ent
 	await expect(rewindSession(id, workspaceId, cwd, "missing")).rejects.toMatchObject({
 		code: "REWIND_POINT_UNKNOWN",
 	});
-	await expect(rewindSession(id, "foreign-workspace", cwd, point.entryId)).rejects.toThrow();
+	await expect(
+		rewindSession(id, workspaceId, tmpCwd("trpi-rewind-other-"), point.entryId),
+	).rejects.toMatchObject({ code: "REWIND_UNAVAILABLE" });
 	expect(readdirSync(dir)).toEqual(files);
+	expect(hasSession(id)).toBe(false);
+	expect(readFileSync(sourcePath, "utf8")).toBe(sourceBytes);
 
 	const { sessionId, text } = await rewindSession(id, workspaceId, cwd, point.entryId);
+	expect(hasSession(id)).toBe(false);
+	expect(readFileSync(sourcePath, "utf8")).toBe(sourceBytes);
 	expect(sessionId).not.toBe(id);
 	expect(text).toBe("hi");
 	expect((await getSessionMessages(sessionId, workspaceId, cwd)).messages).toEqual([]);

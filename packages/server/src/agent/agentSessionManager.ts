@@ -2295,15 +2295,36 @@ export function ensureSessionAttached(
 	return ensureSessionAttachedInternal(sessionId, workspaceId, cwd);
 }
 
-async function rewindSource(sessionId: string, workspaceId: string, cwd: string): Promise<Entry> {
-	if (!(await ensureSessionAttached(sessionId, workspaceId, cwd))) {
-		throw new CodedError("REWIND_UNAVAILABLE", "Chat is unavailable for rewind");
+interface RewindSource {
+	manager: SessionManager;
+	live?: Entry;
+}
+
+function rewindUnavailable(): CodedError {
+	return new CodedError("REWIND_UNAVAILABLE", "Chat is unavailable for rewind");
+}
+
+async function rewindSource(
+	sessionId: string,
+	workspaceId: string,
+	cwd: string,
+): Promise<RewindSource> {
+	if (!sessionCanAttach(sessionId, workspaceId)) throw rewindUnavailable();
+	const live = sessions.get(sessionId);
+	if (live) {
+		if (live.workspaceId !== workspaceId) throw rewindUnavailable();
+		return { manager: live.session.sessionManager, live };
 	}
-	const entry = sessions.get(sessionId);
-	if (!entry || entry.workspaceId !== workspaceId || !sessionCanAttach(sessionId, workspaceId)) {
-		throw new CodedError("REWIND_UNAVAILABLE", "Chat is unavailable for rewind");
+	const info = (await listSessionInfosStrict(cwd)).find(
+		(candidate) => candidate.id === sessionId && candidate.cwd === cwd,
+	);
+	if (!info || !sessionCanAttach(sessionId, workspaceId)) throw rewindUnavailable();
+	const attached = sessions.get(sessionId);
+	if (attached) {
+		if (attached.workspaceId !== workspaceId) throw rewindUnavailable();
+		return { manager: attached.session.sessionManager, live: attached };
 	}
-	return entry;
+	return { manager: SessionManager.open(info.path) };
 }
 
 function rewindText(entry: SessionEntry): string | null {
@@ -2323,8 +2344,8 @@ export async function listSessionRewindPoints(
 	workspaceId: string,
 	cwd: string,
 ): Promise<RewindPoint[]> {
-	const { session } = await rewindSource(sessionId, workspaceId, cwd);
-	return session.sessionManager.getBranch().flatMap((entry) => {
+	const { manager } = await rewindSource(sessionId, workspaceId, cwd);
+	return manager.getBranch().flatMap((entry) => {
 		const text = rewindText(entry);
 		return text !== null && entry.type === "message"
 			? [
@@ -2345,21 +2366,18 @@ export async function rewindSession(
 	entryId: string,
 ): Promise<{ sessionId: string; text: string }> {
 	const lifecycleToken = captureWorkspaceLifecycle(workspaceId);
-	const source = await rewindSource(sessionId, workspaceId, cwd);
-	const state = stateFromEntry(source);
-	const manager = source.session.sessionManager;
+	const { manager, live } = await rewindSource(sessionId, workspaceId, cwd);
+	const state = live ? stateFromEntry(live) : null;
 	const file = manager.getSessionFile();
 	if (
 		!workspaceAcceptsSessions(workspaceId, lifecycleToken) ||
-		isSessionWorking(state) ||
-		state.needsInput !== null ||
-		state.queuedCount > 0 ||
-		source.manualCompactionInProgress ||
-		source.piCompactionInProgress ||
+		(state && (isSessionWorking(state) || state.needsInput !== null || state.queuedCount > 0)) ||
+		live?.manualCompactionInProgress ||
+		live?.piCompactionInProgress ||
 		!file ||
 		!existsSync(file)
 	) {
-		throw new CodedError("REWIND_UNAVAILABLE", "Chat is unavailable for rewind");
+		throw rewindUnavailable();
 	}
 	const selected = manager.getBranch().find((entry) => entry.id === entryId);
 	const text = selected && rewindText(selected);

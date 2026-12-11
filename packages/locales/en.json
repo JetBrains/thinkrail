@@ -589,6 +589,7 @@
 	"chat.rewind.title": "Rewind conversation",
 	"chat.rewind.description": "Start a new chat before the selected prompt. The original chat and workspace files stay unchanged.",
 	"chat.rewind.confirm": "Open new chat",
+	"chat.rewind.promptNumber": "Prompt {{number}}",
 	"chat.rewind.loading": "Loading earlier prompts…",
 	"chat.rewind.empty": "No saved text-only prompts are available.",
 	"chat.rewind.failed": "Could not rewind this chat. Wait for it to finish, then try again.",

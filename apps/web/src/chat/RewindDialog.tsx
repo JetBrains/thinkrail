@@ -25,7 +25,7 @@ export function RewindDialog({
 	onClose: () => void;
 }) {
 	const t = useT();
-	const [points, setPoints] = useState<RewindPoint[] | null>(null);
+	const [points, setPoints] = useState<(RewindPoint & { number: number })[] | null>(null);
 	const [selection, setSelection] = useState<string | null>(null);
 	const [loadError, setLoadError] = useState(false);
 	const [pending, setPending] = useState(false);
@@ -35,7 +35,7 @@ export function RewindDialog({
 		void load().then(
 			(result) => {
 				if (cancelled) return;
-				setPoints(result.toReversed());
+				setPoints(result.map((point, index) => ({ ...point, number: index + 1 })).toReversed());
 				if (!target) return;
 				const matches = result.filter(
 					(point) => point.timestamp === target.timestamp && point.preview === target.preview,
@@ -88,6 +88,9 @@ export function RewindDialog({
 								disabled={pending}
 								onClick={() => setSelection(point.entryId)}
 							>
+								<span className="shrink-0 text-text-subtle">
+									{t("chat.rewind.promptNumber", { number: point.number })}
+								</span>
 								<span className="w-full truncate text-left">{point.preview}</span>
 							</Button>
 						))}
