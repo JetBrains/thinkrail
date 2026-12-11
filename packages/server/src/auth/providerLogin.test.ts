@@ -86,6 +86,14 @@ describe("startLogin", () => {
 		expect(frames).toEqual([]);
 	});
 
+	test("refuses a provider the host hides, before pi's login runs", async () => {
+		const h = install(async () => {});
+		expect(() => startLogin("google-ai-ultra")).toThrow("Unknown provider: google-ai-ultra");
+		await tick();
+		expect(h.loginCalls()).toEqual([]);
+		expect(h.frames).toEqual([]);
+	});
+
 	test.each(["configure", "activate"])(
 		"delayed success retains its login generation after %s",
 		async (cutover) => {

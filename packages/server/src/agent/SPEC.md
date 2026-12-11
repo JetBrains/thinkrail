@@ -170,6 +170,15 @@ re-opened transcripts provider-valid.
     and a failed re-read keeps the last listing. Failures log only a closed count, never provider ids or
     the provider's error text. Direct API keys and other subscriptions keep pi's catalog: no listing was verified to
     agree with pi's aliases there.
+    It also owns the **hidden providers** (`isHiddenProvider`, today only `google-ai-ultra`): a provider pi
+    ships that ThinkRail does not offer. Its models never pass the snapshot read, it is left out of the
+    generation's `provider.status` allowlist, and `auth` refuses a sign-in for it, so a sign-in the pi CLI
+    stored for it reaches no picker, default or run, and a chat saved on one of its models opens as "saved
+    model unavailable". Pi's own availability pass still sees that credential; the host does not patch pi's
+    runtime to drop the provider. Pi 1.9.0's Google AI Ultra plan signs in with pi's own Google OAuth client, which pi's
+    source describes as approved by Google for pi only ("forks and other apps must register their own
+    client"); offering it from a JetBrains app is a product and compliance decision, taken as "hide" for
+    now (removal gate in [[pi-compatibility]]).
   - `modelDefaults` — `piDefaultModelRef()` reads pi's global `defaultProvider`/`defaultModel`, undefined when
     either is unset or the file is unreadable. `preferredDefaultModel(available)`: pi's `defaultModelPerProvider` in pi's order,
     then any available model whose id is one of those defaults, else the first available model. Pi does

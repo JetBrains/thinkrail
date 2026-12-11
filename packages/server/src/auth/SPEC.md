@@ -105,7 +105,8 @@ ourselves and never surface a credential value over the wire.
     value leaves the function; an API-key-only setup is not a sign-in.
   - `providerLogin` — the in-app credential **writes**, session-less (a login runs on the Welcome screen
     before any session exists), so a `loginId`-keyed sibling of `agent/webUiContext`:
-    - `startLogin(providerId, type = "oauth")` → `{ loginId }` **synchronously**; `runtime.login(id,
+    - `startLogin(providerId, type = "oauth")` → `{ loginId }` **synchronously** (it throws for a provider
+      `agent` hides, see `isHiddenProvider`, which `provider.status` never lists); `runtime.login(id,
       type, interaction, piLoginOptions)` runs **detached** (a flow can take minutes — awaiting it would blow the client
       request timeout and block the WS pump). **One bridge, both auth types** (issue #97): `"oauth"` and
       `"api_key"` (the provider-owned interactive key entry — one secret prompt for most providers,
