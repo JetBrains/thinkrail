@@ -47,15 +47,17 @@ export function ExtensionSearchField({
 	placeholder,
 	value,
 	onChange,
+	className,
 }: {
 	testId: string;
 	label: string;
 	placeholder: string;
 	value: string;
 	onChange: (value: string) => void;
+	className?: string;
 }) {
 	return (
-		<div className="relative flex min-w-0 flex-1 items-center">
+		<div className={cn("relative flex min-w-0 flex-1 items-center", className)}>
 			<RiSearchLine
 				aria-hidden
 				className="pointer-events-none absolute left-8 size-14 text-text-muted"

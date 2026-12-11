@@ -1786,7 +1786,8 @@ a project picker, the prompt hero, and the reused
     of a package that is on says so). A package a ThinkRail extension that is on replaces (`supersededBy`) adds
     no tools or commands — host sessions leave its extensions out — so its row and details list only its
     skills and prompts, its row says "Replaced by {extension} while it is on." under the Adds line, and its
-    details never claim that no chat has loaded it. Built-ins' skills are not counted: the catalog does not
+    details never claim that no chat has loaded it; nor do a `shadowed` user declaration's (chats load the
+    repository's), whose row says the repository's declaration takes precedence. Built-ins' skills are not counted: the catalog does not
     list them (deferred).
   - **Attention**, most severe first: an installed extension that **failed** to load (fix: Update) or is
     **incompatible** (`extensionApiFit` over its `api`: "Needs a newer ThinkRail" / "Built for an older
@@ -1814,11 +1815,16 @@ a project picker, the prompt hero, and the reused
   records — also of a package that is off or replaced, so a row switched off while filtered by its tool stays
   findable — "No extensions match
   …"; Esc clears a query, then returns to the row), **Check for updates** (`packages-check-updates`, both
-  checks, `force: true`) and, while a check flagged rows, **Update all** (`packages-update-all`: the flagged
-  packages as **one** `packages.update`, then the flagged extensions one by one); the check's error shows
-  under it as text. There are no On/Off/Updates filter chips and no "Show more": the list shows everything
-  and search narrows it. Each group is a `SettingsList` (`extensions-attention`, `extensions`) of one
-  **`ExtensionListRow`** for every kind: a neutral icon tile (a Remix icon per built-in from a static map,
+  checks, `force: true`) and, while a check flagged a row the loaded catalogs list, **Update all**
+  (`packages-update-all`: the flagged packages as **one** `packages.update`, then the flagged extensions one
+  by one) — a check that lands before `packages.list` never offers an Update all with nothing to update;
+  the check's error shows under it as text. The toolbar wraps: the field keeps at least `min-w-160` and the
+  buttons move to the next line at narrow widths. There are no On/Off/Updates filter chips and no "Show more": the list shows everything
+  and search narrows it. Each group is a `SettingsList` (test ids `extensions-attention-list`,
+  `extensions-list`) under **one** focus-list key, `extensions`, with each row keyed by its item, so a
+  focused row that an update check or a failure moves between the groups keeps the focus (separate keys made
+  focus recovery treat it as removed and land on a neighbour, whose Space then toggled the wrong switch). Every
+  row is one **`ExtensionListRow`**, for every kind: a neutral icon tile (a Remix icon per built-in from a static map,
   else one per kind — colour stays for problems), the title, its badge, an attention tag when it has one
   (error colour for a failure, warning otherwise), one line — the problem in plain words for an attention
   row, else its description, truncated — and the Adds line; its **primary** opens the details view (Enter),
@@ -1867,7 +1873,10 @@ a project picker, the prompt hero, and the reused
   `LooseRow`s (`<agentDir>/extensions/*`, `.pi/extensions/*`, explicit `extensions[]` entries): the file
   name with a `local file` tag and its scope, its path, chips, its load error, **Open folder** and a switch
   (`packages.setResourceEnabled`) — no Update or Remove, since ThinkRail did not install them, and no
-  primary, so Enter and Space work its switch. An empty list says so; it is catalog `extension-files`. pi's
+  primary, so Enter and Space work its switch. An empty list says so; it is catalog `extension-files`, and so
+  are its loading row (`extension-files-loading`, focusable, so a search jump lands while `packages.list` is
+  read; if it still has focus when the list arrives, focus moves onto the result) and its failed-read notice
+  with **Retry**. pi's
   built-ins are not on this page: the MCP servers page's **Engine features** lists them; Skills from other
   agents is the **Skills** section's (below).
 

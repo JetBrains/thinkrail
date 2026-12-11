@@ -169,6 +169,7 @@ export function ExtensionListRow({
 	const summary = attentionSummary(t, item);
 	const adds = addsLine(t, item.adds);
 	const superseded = supersededNote(t, item);
+	const shadowed = item.badge === "package" && item.summary.shadowed === true;
 	const fix = item.attention?.fix;
 	return (
 		<li
@@ -231,6 +232,11 @@ export function ExtensionListRow({
 								className={cn("tr-text-metadata", off ? "text-text-subtle" : "text-text-muted")}
 							>
 								{adds}
+							</span>
+						) : null}
+						{shadowed ? (
+							<span data-testid="extension-shadowed" className="tr-text-metadata text-text-muted">
+								{t("settings.packages.shadowed")}
 							</span>
 						) : null}
 						{superseded ? (

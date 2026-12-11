@@ -100,7 +100,8 @@ function AddsGroup({ item }: { item: ExtensionItem }) {
 		item.badge === "package" &&
 		item.summary.enabled &&
 		item.summary.installedPath !== undefined &&
-		item.summary.supersededBy === undefined;
+		item.summary.supersededBy === undefined &&
+		item.summary.shadowed !== true;
 	if (item.adds.length === 0 && !waiting) return null;
 	return (
 		<SettingsGroup testId="extension-details-adds" title={t("settings.extensions.details.adds")}>

@@ -1,8 +1,9 @@
 import type { PiPackagesCatalog } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { LoadingRegion } from "@thinkrail/ui/skeleton";
-import type { ReactNode } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import {
+	revealSetting,
 	type SettingsBack,
 	SettingsGroup,
 	SettingsLine,
@@ -21,6 +22,30 @@ export interface ExtensionsAdvancedProps {
 	failed: ReactNode;
 }
 
+const LOADING_ROW = "extension-files-loading";
+
+/** A focusable `extension-files` landing while `packages.list` is read, so a search jump lands however slow the read is. */
+function FilesLoadingRow({ onLeaveFocused }: { onLeaveFocused: () => void }) {
+	const t = useT();
+	useLayoutEffect(
+		() => () => {
+			if (document.activeElement?.closest(`[data-setting-row="${LOADING_ROW}"]`)) onLeaveFocused();
+		},
+		[onLeaveFocused],
+	);
+	return (
+		<SettingsLine
+			rowId={LOADING_ROW}
+			settingId={SETTING.extensionFiles.id}
+			testId="extension-files-loading"
+			className="flex flex-col gap-4 py-8"
+		>
+			<p className="tr-text-metadata text-text-muted">{t("common.loading")}</p>
+			<LoadingRegion rows={2} />
+		</SettingsLine>
+	);
+}
+
 export function ExtensionsAdvanced({
 	catalog,
 	back,
@@ -31,6 +56,16 @@ export function ExtensionsAdvanced({
 }: ExtensionsAdvancedProps) {
 	const t = useT();
 	const loose = catalog === "loading" || catalog === "failed" ? [] : catalog.loose;
+	const carryFocus = useRef(false);
+	const onLeaveFocused = useCallback(() => {
+		carryFocus.current = true;
+	}, []);
+	useEffect(() => {
+		if (catalog === "loading" || !carryFocus.current) return;
+		carryFocus.current = false;
+		const content = document.querySelector<HTMLElement>("[data-settings-content]");
+		if (content) revealSetting(content, SETTING.extensionFiles.id);
+	}, [catalog]);
 	return (
 		<SettingsPage
 			testId="extensions-advanced"
@@ -39,8 +74,10 @@ export function ExtensionsAdvanced({
 			back={back}
 		>
 			<SettingsGroup title={t("settings.extensions.advanced.group")}>
-				{catalog === "loading" ? <LoadingRegion rows={2} className="py-8" /> : null}
-				{catalog === "failed" ? failed : null}
+				{catalog === "loading" ? <FilesLoadingRow onLeaveFocused={onLeaveFocused} /> : null}
+				{catalog === "failed" ? (
+					<div data-setting-id={SETTING.extensionFiles.id}>{failed}</div>
+				) : null}
 				{catalog !== "loading" && catalog !== "failed" && loose.length === 0 ? (
 					<SettingsLine
 						rowId="extension-files-empty"

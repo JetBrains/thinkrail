@@ -190,6 +190,17 @@ describe("a list row", () => {
 		expect(row(item("package:user:npm:pi-jira"))).not.toContain("extension-superseded");
 	});
 
+	test("a user package the repository's declaration shadows says so on its row", () => {
+		const markup = row(
+			item("package:user:npm:pi-jira", { packages: [{ ...JIRA, shadowed: true }] }),
+		);
+		expect(markup).toContain('data-testid="extension-shadowed"');
+		expect(markup).toContain(
+			"The repository&#x27;s own declaration of this package takes precedence.",
+		);
+		expect(row(item("package:user:npm:pi-jira"))).not.toContain("extension-shadowed");
+	});
+
 	test("a package's switch waits while its request runs; an extension's never does", () => {
 		expect(row(item("package:user:npm:pi-jira"), true)).toMatch(
 			/data-testid="package-toggle"[^>]*disabled=""/,
@@ -345,6 +356,22 @@ describe("the details view", () => {
 			}),
 		);
 		expect(markup).toContain("a chat lists what it adds the first time it loads it");
+	});
+
+	test("a shadowed package does not claim no chat has loaded it: chats load the repository's declaration", () => {
+		const markup = details(
+			item("package:user:npm:pi-jira", {
+				packages: [
+					{
+						...JIRA,
+						shadowed: true,
+						resources: [{ type: "extensions", path: "/a", displayName: "a", enabled: true }],
+					},
+				],
+			}),
+		);
+		expect(markup).not.toContain("a chat lists what it adds the first time it loads it");
+		expect(markup).toContain('data-testid="package-shadowed"');
 	});
 
 	test("a switched-off package does not claim no chat has loaded it", () => {

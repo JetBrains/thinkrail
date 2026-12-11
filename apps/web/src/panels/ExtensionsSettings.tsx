@@ -64,8 +64,7 @@ const WEB_HALVES: ReadonlyMap<string, WebHalfInfo> = new Map(
 	]),
 );
 
-const ATTENTION_LIST = "extensions-attention";
-const ALL_LIST = "extensions";
+const LIST = "extensions";
 const ADVANCED_LINK = "extensions-advanced-link";
 
 function viewKey(view: ExtensionsView): string {
@@ -74,7 +73,7 @@ function viewKey(view: ExtensionsView): string {
 }
 
 function listRowId(item: ExtensionItem): string {
-	return `${item.attention ? ATTENTION_LIST : ALL_LIST}/${item.key}`;
+	return `${LIST}/${item.key}`;
 }
 
 function AdvancedLink({ count, onOpen }: { count: number | null; onOpen: () => void }) {
@@ -284,16 +283,16 @@ export function ExtensionsSettings() {
 		</SettingsNotice>
 	);
 
-	const list = (focusList: string, rows: readonly ExtensionItem[]) => (
+	const list = (group: "attention" | "all", rows: readonly ExtensionItem[]) => (
 		<SettingsList
-			focusList={focusList}
+			focusList={LIST}
 			label={t(
-				focusList === ATTENTION_LIST
+				group === "attention"
 					? "settings.extensions.group.attention"
 					: "settings.extensions.group.all",
 			)}
 			rowIds={rows.map((item) => item.key)}
-			testId={`${focusList}-list`}
+			testId={group === "attention" ? "extensions-attention-list" : "extensions-list"}
 			onRemove={(id) => {
 				const item = rows.find((candidate) => candidate.key === id);
 				if (item?.actions.remove && !rowState(item).busy) act(item, "remove");
@@ -316,7 +315,10 @@ export function ExtensionsSettings() {
 		</SettingsList>
 	);
 
-	const updateCount = packages.updates.size + extensions.updates.size;
+	const updateCount =
+		(loaded?.packages ?? []).filter((summary) => packages.updates.has(piPackageKey(summary)))
+			.length +
+		installed.filter((entry) => extensions.updates.has(installedExtensionKey(entry))).length;
 	const checking = packages.checkingUpdates || extensions.checkingUpdates;
 	const checkError = packages.errors.get(UPDATE_CHECK_KEY) ?? extensions.checkError;
 	const split = splitExtensions(items, query);
@@ -329,9 +331,10 @@ export function ExtensionsSettings() {
 						{t("settings.packages.projectUntrusted")}
 					</SettingsNotice>
 				) : null}
-				<SettingsLine rowId="extensions-toolbar" className="flex items-center gap-8 py-8">
+				<SettingsLine rowId="extensions-toolbar" className="flex flex-wrap items-center gap-8 py-8">
 					<ExtensionSearchField
 						testId="extensions-search"
+						className="min-w-160"
 						label={t("settings.extensions.searchLabel")}
 						placeholder={t("settings.extensions.searchLabel")}
 						value={query}
@@ -383,11 +386,11 @@ export function ExtensionsSettings() {
 							testId="extensions-attention"
 							title={t("settings.extensions.group.attention")}
 						>
-							{list(ATTENTION_LIST, split.attention)}
+							{list("attention", split.attention)}
 						</SettingsGroup>
 					) : null}
 					<SettingsGroup testId="extensions-all" title={t("settings.extensions.group.all")}>
-						{split.all.length > 0 ? list(ALL_LIST, split.all) : null}
+						{split.all.length > 0 ? list("all", split.all) : null}
 						{query.trim() !== "" && split.all.length === 0 && split.attention.length === 0 ? (
 							<p
 								data-testid="extensions-no-match"
