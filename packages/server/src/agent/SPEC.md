@@ -136,8 +136,13 @@ re-opened transcripts provider-valid.
     its registrations until the next generation or restart, since that hook only adds; that hook replays
     providers and native providers only, because a virtual model's route binds the session that registered
     it and a chat's loader owns those, and it leaves an ordinary registration alone when that id is already
-    native on the runtime, so a later pass keeps the precedence pi gave it; a package switched off after
-    preparation keeps its registrations
+    native on the runtime, so a later pass keeps the precedence pi gave it; that hook also discovers before
+    it replays and re-checks the active generation in between, retrying discovery against the replacement
+    when a rebuild swapped it, so nothing registers on a runtime live chats retain, and each runtime
+    replays a descriptor's fingerprint only once, so an unrelated pass cannot restore a provider a chat's
+    `sessionExtensions` factory replaced; a later half's `unregisterProvider` folds over the earlier
+    halves' queues, since pi scopes that cancellation to one loader and each half has its own. A package
+    switched off after preparation keeps its registrations
     until then, and one switched on after preparation reaches the runtime through the same hook, which the
     settings publisher re-runs when `disabledExtensions` changes. Each pass records the installed set it
     read — names and descriptor fingerprints — and activating a generation whose catalog predates the

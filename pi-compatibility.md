@@ -381,8 +381,11 @@ restart and toggle-reload regressions on upgrades.
   host-wired publisher (`setInstalledProviderPublisher` → `provider.changed`) when it applied anything; that
   late replay also leaves an id that is already native alone, since pi applies native registrations last.
   Activation runs the same pass when the installed set changed while a candidate was preparing, so the
-  publish follows the apply there too. Both discovery paths start together under the one deadline. Neither
-  pass replays a
+  publish follows the apply there too, and a pass re-checks the active generation between discovery and
+  replay so a retired runtime is only retried, never registered on. Because pi scopes `unregisterProvider`
+  to one loader and each half has its own, the host records those cancellations per half and folds them
+  over the earlier queues in registry order. Both discovery paths start together under the one deadline.
+  Neither pass replays a
   virtual model: the loader wraps an extension virtual model's `route` with `runtime.createContext()`
   while provider configs are passed through unwrapped, so a route registered outside a session would throw
   and a late replay could overwrite a chat's working route.
@@ -391,8 +394,11 @@ restart and toggle-reload regressions on upgrades.
   signal). On upgrades re-diff the apply loop in `agent-session-services.js` against the host's and run the
   user- and installed-half tests in `piRuntime.test.ts` (boot catalog, the real host order, late install,
   generation swap, virtual-model skip, cross-source ordinary-before-native order, registry-order replay,
-  enablement and replacement read at apply time, activation refresh), `runtimeGenerations.test.ts` and
-  `auth/jbcentral.test.ts`.
+  enablement and replacement read at apply time, activation refresh, a retired generation left untouched,
+  per-runtime replay, cross-half cancellations), `runtimeGenerations.test.ts` and
+  `auth/jbcentral.test.ts`. **Removal gate** for the cancellation wrapper: a load result that exposes the
+  ordered registration/cancellation operations it recorded, so the host folds them instead of proxying
+  `unregisterProvider`.
 - **Queued-message images** — [[submodule-server-agent]], queue projection. Pi's queue API is text-only:
   `getSteeringMessages()` / `getFollowUpMessages()` / `clearQueue()` return strings and drop image blocks,
   so the live settlement patch reports the actual lane, text and images via `onQueueInput` immediately
