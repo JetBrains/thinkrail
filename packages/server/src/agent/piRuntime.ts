@@ -575,6 +575,12 @@ export function activatePiRuntimeGeneration(generation: PiRuntimeGeneration): vo
 }
 
 let installedProviderChain: Promise<void> = Promise.resolve();
+let installedProviderPublisher: (() => void) | null = null;
+
+/** Called after a late pass applied providers, so the host can publish `provider.changed`. */
+export function setInstalledProviderPublisher(publisher: (() => void) | null): void {
+	installedProviderPublisher = publisher;
+}
 
 async function applyInstalledExtensionProviders(): Promise<boolean> {
 	// A swap drops this pass's registrations; retry once against the generation that replaced it.
@@ -594,6 +600,7 @@ async function applyInstalledExtensionProviders(): Promise<boolean> {
 			...generation,
 			extensionProviderIds: new Set([...generation.extensionProviderIds, ...pass.registered]),
 		});
+		installedProviderPublisher?.();
 		return true;
 	}
 	log.warn("installed extension providers were dropped while the runtime generation kept changing");

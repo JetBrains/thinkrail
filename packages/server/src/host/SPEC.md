@@ -603,17 +603,19 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   supersedes carries `supersededBy` only while that extension is on. The channel is subscribed from `PI_PACKAGES_PROTOCOL_VERSION` and published
   through `setPiPackagesPublisher`. **Installed ThinkRail extensions:** `createServer` starts the
   `extensions` runtime (`startInstalledExtensions` over the data dir — a background reconcile that never
-  delays the server) and stops it on shutdown; its `onChange` calls the agent's
-  `refreshInstalledExtensionProviders()` (the late catalog pass; it publishes `provider.changed` when the
-  pass applied a provider) and `refreshInstalledExtensions()` (package revision bump +
+  delays the server) and stops it on shutdown; it wires the agent's `setInstalledProviderPublisher` to
+  `provider.changed`; its `onChange` calls the agent's
+  `refreshInstalledExtensionProviders()` (the late catalog pass, which publishes through that seam when it
+  applied a provider) and `refreshInstalledExtensions()` (package revision bump +
   `refreshExtensionTools()`, so open chats rebuild their loader when the turn ends), then publishes
   `extensions.changed`, subscribed from `INSTALLED_EXTENSIONS_PROTOCOL_VERSION`. The first generation is
   prepared before this runtime starts (`initializeHostRuntime`), so an installed half's provider joins
   through that late pass after the first reconcile, not in the boot generation; a Central rebuild loads it
   with the generation. The settings publisher re-runs that late pass when `disabledExtensions` changes, so a
   provider whose extension is switched on joins without a chat. A generation activated with a catalog older
-  than the installed set refreshes itself inside the facade, so the rebuild's own `provider.changed` publish
-  can precede that pass. `packages.install` returns `PackageInstallResult`: for an
+  than the installed set refreshes itself inside the facade and publishes `provider.changed` when that pass
+  applied anything, so the rebuild's earlier publish is followed by one the client can trust.
+  `packages.install` returns `PackageInstallResult`: for an
   extension (the agent façade's kind rule) it drops the name from `disabledExtensions` and answers a
   user-scope row shaped for older clients plus the extension's catalog entry; `host/extensions.ts` answers
   `extensions.remove` / `extensions.update` / `extensions.checkUpdates` against the runtime by `source`,

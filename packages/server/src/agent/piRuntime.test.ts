@@ -43,6 +43,7 @@ import {
 	refreshCatalogs,
 	refreshCatalogsDetached,
 	refreshInstalledExtensionProviders,
+	setInstalledProviderPublisher,
 	settlePiCredentialWrites,
 } from "./piRuntime";
 
@@ -53,6 +54,7 @@ beforeEach(() => {
 });
 afterEach(() => {
 	configureInstalledExtensionFactories();
+	setInstalledProviderPublisher(null);
 	if (priorOffline === undefined) delete process.env.PI_OFFLINE;
 	else process.env.PI_OFFLINE = priorOffline;
 });
@@ -593,8 +595,9 @@ test("a half switched off while it loads keeps its queue out of the catalog", as
 	});
 });
 
-test("a generation activated after the installed set changed refreshes its own catalog", async () => {
+test("a generation activated after the installed set changed refreshes and publishes", async () => {
 	let disabled = new Set(["nudge-ext"]);
+	let published = 0;
 	await inAgentDir(async ({ root }) => {
 		const source = writeInstalledHalf(root, "nudge-ext");
 		setDisabledExtensionsResolver(() => disabled);
@@ -607,13 +610,19 @@ test("a generation activated after the installed set changed refreshes its own c
 			const candidate = await preparedGeneration();
 			expect(candidate.runtime.getRegisteredProviderIds()).not.toContain("nudge-ext");
 			disabled = new Set();
+			setInstalledProviderPublisher(() => {
+				published += 1;
+			});
 			expect(await refreshInstalledExtensionProviders()).toBe(true);
+			expect(published).toBe(1);
 			expect(active.runtime.getRegisteredProviderIds()).toContain("nudge-ext");
+			// The rebuild's own publish races this pass, so the pass publishes again once it applied.
 			activatePiRuntimeGeneration(candidate);
 			await waitFor(async () =>
 				(await getPiRuntimeGeneration()).extensionProviderIds.has("nudge-ext"),
 			);
 			expect(candidate.runtime.getRegisteredProviderIds()).toContain("nudge-ext");
+			expect(published).toBe(2);
 		} finally {
 			setDisabledExtensionsResolver(null);
 			stop();

@@ -77,6 +77,7 @@ import {
 	setDisabledPackagesResolver,
 	setExtensionSettingsResolver,
 	setExtUiPublisher,
+	setInstalledProviderPublisher,
 	setMcpLoginPublisher,
 	setMcpPolicyResolver,
 	setMcpStatusPublisher,
@@ -1045,12 +1046,11 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	setPiPackagesPublisher(() => publishScoped(WS_CHANNELS.packagesChanged, {}));
 	const stopUserMcpWatch = watchUserMcpConfig({ onSettingsChanged: handlePiSettingsFileChanged });
 	configureInstalledExtensionFactories(installedExtensionFactories);
+	setInstalledProviderPublisher(() => publishScoped(WS_CHANNELS.providerChanged, {}));
 	const refreshInstalledProviders = (): void => {
-		void refreshInstalledExtensionProviders()
-			.then((applied) => {
-				if (applied) publishScoped(WS_CHANNELS.providerChanged, {});
-			})
-			.catch((error) => log.warn("installed extension providers could not be refreshed", error));
+		void refreshInstalledExtensionProviders().catch((error) =>
+			log.warn("installed extension providers could not be refreshed", error),
+		);
 	};
 	const stopInstalledExtensions = startInstalledExtensions({
 		dataDir: dataDir(),
@@ -1438,6 +1438,7 @@ function restoreSeamDefaults(): void {
 	setJbcentralChangedPublisher(() => {});
 	setLogoutPublisher(() => {});
 	setModelsFilePublisher(null);
+	setInstalledProviderPublisher(null);
 	setModelListingPublisher(null);
 }
 

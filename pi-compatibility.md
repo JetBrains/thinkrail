@@ -297,9 +297,10 @@ restart and toggle-reload regressions on upgrades.
   providers when the installed registry already holds them, and `refreshInstalledExtensionProviders`
   replays those two queues on the active runtime when that registry reconciles — the ordinary startup path,
   because the host prepares its first generation before the registry starts — merges the ids into
-  `extensionProviderIds`, and answers whether it applied anything so the host publishes
-  `provider.changed`; activation runs that pass itself when the installed set changed while a candidate
-  was preparing. Both discovery paths start together under the one deadline. Neither pass replays a
+  `extensionProviderIds`, and calls the host-wired publisher (`setInstalledProviderPublisher` →
+  `provider.changed`) when it applied anything; activation runs that pass itself when the installed set
+  changed while a candidate was preparing, so the publish follows the apply there too. Both discovery paths
+  start together under the one deadline. Neither pass replays a
   virtual model: the loader wraps an extension virtual model's `route` with `runtime.createContext()`
   while provider configs are passed through unwrapped, so a route registered outside a session would throw
   and a late replay could overwrite a chat's working route.

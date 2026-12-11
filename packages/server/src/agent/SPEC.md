@@ -130,8 +130,9 @@ re-opened transcripts provider-valid.
     load, as before, and never join `extensionProviderIds` (`provider.status` does not list a provider only
     they register); a user package installed after preparation reaches the runtime only through a chat's
     load until the next generation's pass registers it; an installed half installed after preparation
-    reaches it through `refreshInstalledExtensionProviders` on the reconcile hook (which answers whether it
-    applied anything so the host can publish `provider.changed`), and one removed after preparation keeps
+    reaches it through `refreshInstalledExtensionProviders` on the reconcile hook (which applied anything
+    calls the host-wired `setInstalledProviderPublisher`, the facade's `provider.changed` seam), and one
+    removed after preparation keeps
     its registrations until the next generation or restart, since that hook only adds; that hook replays
     providers and native providers only, because a virtual model's route binds the session that registered
     it and a chat's loader owns those; a package switched off after preparation keeps its registrations
@@ -139,7 +140,8 @@ re-opened transcripts provider-valid.
     settings publisher re-runs when `disabledExtensions` changes. Each pass records the installed set it
     read, and activating a generation whose catalog predates the current one runs that hook against itself:
     a half switched on, off, installed or removed while a candidate was preparing still reaches the
-    generation that replaces it, with no later reconcile required.
+    generation that replaces it, with no later reconcile required, and the pass publishes through the same
+    seam so the client re-reads `model.list` after the provider is in.
     An installed half whose factory needs a bound session `ctx` while loading raises and is skipped: the
     pass has no runner, only queued registrations.
 
@@ -1536,7 +1538,8 @@ re-opened transcripts provider-valid.
   closed `load-failed` outcome—no manager internals) plus `configurePiRuntime`/factory test seams, the
   pre-bootstrap `configurePiRuntimeGenerationInitializer` composition seam,
   `configureInstalledExtensionFactories` with `installedExtensionFactories` (the installed server halves
-  the catalog pass loads), and `refreshInstalledExtensionProviders` (the reconcile hook's late pass);
+  the catalog pass loads), `refreshInstalledExtensionProviders` (the reconcile hook's late pass) and
+  `setInstalledProviderPublisher` (the host's `provider.changed` seam for that pass);
   `listModelContextSettings` /
   `setModelContextWindow` (the `modelContext` adapter); `disableSessionServerFallback` (the `serverFallback` repair); `readCacheWarmingSetting` / `writeCacheWarmingMode`
   (the `cacheWarming` adapter); `listCustomEndpoints` / `probeCustomEndpoint` /
