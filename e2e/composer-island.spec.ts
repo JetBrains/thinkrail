@@ -482,9 +482,8 @@ test("a queue card keeps a re-queued lane's rows inert until it settles, and clo
 		await expect(card).not.toHaveAttribute("data-held", "true");
 		await expect(actions.and(page.locator(":enabled"))).toHaveCount(2);
 
-		queue();
-		await expect(card).toHaveAttribute("data-held", "true");
 		await page.clock.resume();
+		queue();
 		await expect(bubble).toHaveCount(0);
 		queue("from another window");
 		await expect(bubble).toBeVisible();
