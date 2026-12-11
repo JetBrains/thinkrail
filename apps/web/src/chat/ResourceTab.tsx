@@ -136,6 +136,7 @@ export default function ResourceTabBody({
 				sessionId={tab.sessionId}
 				server={subject.server.name}
 				servers={groups.mcpServers?.map((server) => server.name) ?? []}
+				toolCount={subject.server.state === "connected" ? subject.server.toolCount : undefined}
 			/>
 		) : projection?.snapshot || resources.knownUnsupported ? (
 			<p data-testid="resource-tab-unavailable" className="text-text-muted tr-text-ui">

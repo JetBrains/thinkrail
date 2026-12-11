@@ -1,6 +1,7 @@
 import { assistantToolCallsAreExecutable } from "@thinkrail/contracts";
+import type { ToolStatus } from "@thinkrail/extension-api/web";
 import type { McpUsage } from "./resources";
-import { MCP_TOOL_PREFIX, readMcpToolDetails } from "./tools/mcp/mcpResult";
+import { MCP_TOOL_PREFIX, mcpText, readMcpToolDetails } from "./tools/mcp/mcpResult";
 import type { ChatTurn, ToolResultState } from "./types";
 
 const MCP_RESOURCE_TOOLS: ReadonlySet<string> = new Set([
@@ -10,6 +11,7 @@ const MCP_RESOURCE_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 export interface McpServerCall {
+	turnId: string;
 	toolCallId: string;
 	toolName: string;
 	tool: string;
@@ -78,6 +80,7 @@ function forEachMcpCall(
 			const owner = callServer(block.name, block.arguments, result?.raw, servers);
 			if (!owner) continue;
 			visit(owner.server, {
+				turnId: turn.id,
 				toolCallId: block.id,
 				toolName: block.name,
 				tool: owner.tool,
@@ -89,6 +92,38 @@ function forEachMcpCall(
 			});
 		}
 	}
+}
+
+export function mcpCallStatus(call: McpServerCall): ToolStatus {
+	return call.result?.status ?? (call.dead ? "error" : "running");
+}
+
+export function mcpCallError(call: McpServerCall): string | null {
+	if (mcpCallStatus(call) !== "error") return null;
+	const text = call.result ? mcpText(call.result.raw) : "";
+	return (
+		text
+			.split("\n")
+			.map((line) => line.trim())
+			.find(Boolean) ?? null
+	);
+}
+
+export interface McpCallsSummary {
+	calls: number;
+	failed: number;
+	toolsUsed: number;
+}
+
+export function mcpCallsSummary(calls: readonly McpServerCall[]): McpCallsSummary {
+	const tools = new Set(
+		calls.filter((call) => call.toolName.startsWith(MCP_TOOL_PREFIX)).map((call) => call.tool),
+	);
+	return {
+		calls: calls.length,
+		failed: calls.filter((call) => mcpCallStatus(call) === "error").length,
+		toolsUsed: tools.size,
+	};
 }
 
 export function mcpServerCalls(
@@ -112,7 +147,7 @@ export function mcpServerUsage(
 	const usage: Record<string, McpUsage> = {};
 	forEachMcpCall(turns, toolResults, servers, (server, call) => {
 		if (!servers.includes(server)) return;
-		const failed = (call.result?.status ?? (call.dead ? "error" : "running")) === "error";
+		const failed = mcpCallStatus(call) === "error";
 		const current = usage[server];
 		usage[server] = {
 			calls: (current?.calls ?? 0) + 1,
