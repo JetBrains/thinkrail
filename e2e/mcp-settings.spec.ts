@@ -963,6 +963,47 @@ test("a search jump to Engine features follows a slow failed package list onto i
 	await closeSettings(page);
 });
 
+test("a search jump to Add MCP servers lands while the page's fresh list read is held, then moves onto Add", async ({
+	page,
+}) => {
+	writeFileSync(
+		USER_CONFIG,
+		JSON.stringify({ mcpServers: { "user-alpha": { command: BUN, args: [STDIO_SERVER] } } }),
+	);
+	let holdReads = false;
+	const socket = await holdRequests(page, ({ method }) => holdReads && method === "mcp.list");
+	try {
+		await openFixtureProject(page);
+		await enterDefaultWorkspace(page);
+		await openMcpSettings(page);
+		await expect(page.getByTestId("settings-mcp").getByTestId("mcp-add")).toBeEnabled();
+
+		holdReads = true;
+		await openSettingsSection(page, "privacy");
+		await page.keyboard.press("s");
+		await page.keyboard.type("Add MCP servers");
+		const hit = page.locator('[data-testid="settings-search-result"][data-result-id="mcp-add"]');
+		await expect(hit).toBeVisible();
+		await hit.click();
+		await expect(page.getByTestId("settings-nav-mcp")).toHaveAttribute("data-active", "true");
+		await expect.poll(() => socket.held.length).toBeGreaterThan(0);
+		await expect(page.getByTestId("mcp-loading")).toBeFocused();
+		const landing = page.getByTestId("mcp-list-landing");
+		for (const id of ["mcp-add", "mcp-user-servers", "mcp-project-servers"]) {
+			await expect(landing.locator(`[data-setting-id="${id}"]`)).toHaveCount(1);
+		}
+
+		holdReads = false;
+		for (const request of [...socket.held]) await socket.release(request);
+		await expect(
+			page.getByTestId("settings-mcp").locator('[data-setting-row="mcp-add"]'),
+		).toBeFocused();
+		await closeSettings(page);
+	} finally {
+		rmSync(USER_CONFIG, { force: true });
+	}
+});
+
 test("an open Add form keeps its draft through the MCP client switch and pauses submitting while read-only", async ({
 	page,
 }) => {
@@ -1185,7 +1226,7 @@ test("returning to an earlier trust value keeps the engine switches inert until 
 	}
 });
 
-test("a Sign out that finishes after the MCP client switch and its fresh list leaves that list shown", async ({
+test("a Sign out that finishes after the MCP client switch and its fresh list leaves that list shown, reading it once", async ({
 	page,
 }) => {
 	writeFileSync(
@@ -1193,7 +1234,11 @@ test("a Sign out that finishes after the MCP client switch and its fresh list le
 		JSON.stringify({ mcpServers: { "remote-oauth": { url: "http://127.0.0.1:9/mcp" } } }),
 	);
 	let holdLogout = false;
-	const socket = await holdRequests(page, ({ method }) => holdLogout && method === "mcp.logout");
+	let holdReads = false;
+	const socket = await holdRequests(
+		page,
+		({ method }) => (holdLogout && method === "mcp.logout") || (holdReads && method === "mcp.list"),
+	);
 	try {
 		await openAppFresh(page);
 		await openMcpSettings(page);
@@ -1212,9 +1257,16 @@ test("a Sign out that finishes after the MCP client switch and its fresh list le
 
 		const [logout] = socket.held;
 		if (!logout) throw new Error("the sign-out was not held");
+		holdReads = true;
 		await socket.answer(logout, { ok: true, result: { ok: true } });
+		await expect.poll(() => socket.held.length).toBe(1);
+		const [reread] = socket.held;
+		if (!reread) throw new Error("the post-sign-out read was not held");
+		await socket.release(reread);
 		await expect(settings.getByTestId("mcp-handled-elsewhere")).toBeVisible({ timeout: 15_000 });
 		await expect(row).toBeVisible();
+		expect(socket.held).toHaveLength(0);
+		holdReads = false;
 		await closeSettings(page);
 	} finally {
 		try {

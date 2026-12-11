@@ -1511,7 +1511,10 @@ contracts only.
   where a user-installed extension or `-builtin:mcp` owns MCP and management is read-only; pi settings
   are read even with no chat open (`by: "pi settings (-builtin:mcp)"` — Settings recognises that exact
   value to say which entry to remove, so it stays stable), a replacing extension is seen through a live
-  chat (`by` = its path).
+  chat (`by` = its path), and with pi's MCP client enabled but a live chat of the workspace still without
+  `/mcp` (started while it was off, not yet reloaded) `by` is the bare `"pi settings"` — also stable:
+  Settings recognises it as a transient state and re-reads until that chat reloads or goes away, when the
+  list turns writable without `handledElsewhere`.
 - `MCP_TOOL_GRANTS_PROTOCOL_VERSION` (84) adds the optional `McpServerSummary.alwaysAllowed`
   (`{ tool, label }`: grants still valid for the effective entry, listed on that row only) and
   `mcp.revokeToolGrant { workspaceId, name, tool }`, a record-only mutation like `setProjectOverride`.

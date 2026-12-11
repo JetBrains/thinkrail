@@ -32,11 +32,20 @@ import {
 import { SkeletonRows } from "@thinkrail/ui/skeleton";
 import { Switch } from "@thinkrail/ui/switch";
 import { cn } from "@thinkrail/ui/utils";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { LoginDialog, type LoginState } from "@/auth";
 import { useNow } from "@/components/useNow";
 import type { McpStateTone } from "@/lib";
 import {
+	revealSetting,
 	SETTINGS_LIST_PRIMARY,
 	SETTINGS_ROW_FOCUS,
 	SETTINGS_ROW_INSET,
@@ -48,6 +57,7 @@ import {
 	SettingsNotice,
 	SettingsPage,
 	SettingsRow,
+	useSettingsJumpTarget,
 	useSettingsListRow,
 } from "@/settingsKit";
 import {
@@ -809,6 +819,46 @@ export function McpNoWorkspace() {
 	);
 }
 
+const MCP_LIST_TARGETS = [SETTING.mcpAdd.id, SETTING.mcpUserServers.id];
+const MCP_LIST_TARGETS_IN_PROJECT = [...MCP_LIST_TARGETS, SETTING.mcpProjectServers.id];
+
+/**
+ * The search landing of the server list's targets while the list is unconfirmed; when it leaves with focus,
+ * the panel reveals the target the jump asked for once the list renders.
+ */
+function McpListLanding({
+	ids,
+	onLeaveFocused,
+	children,
+}: {
+	ids: readonly string[];
+	onLeaveFocused: (id: string) => void;
+	children: ReactNode;
+}) {
+	const jumpTarget = useSettingsJumpTarget();
+	const target = useRef<string | null>(null);
+	useLayoutEffect(() => {
+		if (jumpTarget !== null && ids.includes(jumpTarget)) target.current = jumpTarget;
+	}, [jumpTarget, ids]);
+	useLayoutEffect(
+		() => () => {
+			if (document.activeElement?.closest('[data-testid="mcp-list-landing"]'))
+				onLeaveFocused(target.current ?? ids[0] ?? SETTING.mcpUserServers.id);
+		},
+		[ids, onLeaveFocused],
+	);
+	return (
+		<div data-testid="mcp-list-landing">
+			{ids.reduceRight<ReactNode>(
+				(inner, id) => (
+					<div data-setting-id={id}>{inner}</div>
+				),
+				children,
+			)}
+		</div>
+	);
+}
+
 function McpChatReloadPoll({ workspaceId }: { workspaceId: string }) {
 	useEffect(() => watchMcpChatReload(workspaceId), [workspaceId]);
 	return null;
@@ -951,6 +1001,18 @@ export function McpServersPanel({
 	const readOnly = !connected || handledElsewhere !== null;
 	const servers = projection?.servers ?? null;
 	const writable = !readOnly && servers !== null;
+	const landingIds = inProject ? MCP_LIST_TARGETS_IN_PROJECT : MCP_LIST_TARGETS;
+	const carryLanding = useRef<string | null>(null);
+	const onLandingLeft = useCallback((id: string) => {
+		carryLanding.current = id;
+	}, []);
+	const listShown = servers !== null;
+	useEffect(() => {
+		const id = carryLanding.current;
+		if (!listShown || id === null) return;
+		carryLanding.current = null;
+		revealSetting(document.body, id);
+	}, [listShown]);
 	const dialogsLive = dialogsFor === listKey && writable;
 	const live = useRef({ listKey, writable });
 	useLayoutEffect(() => {
@@ -1276,24 +1338,31 @@ export function McpServersPanel({
 					) : null}
 				</div>
 				{servers === null ? (
-					readFailure ? (
-						<SettingsLine rowId="mcp-read-failed" className="flex flex-col items-start gap-8 py-8">
-							<p role="alert" data-testid="mcp-error" className="text-text-muted tr-text-ui">
-								{t("mcp.settings.readFailed", { error: readFailure })}
-							</p>
-							<Button
-								variant="outline"
-								size="m"
-								tabIndex={0}
-								data-testid="mcp-retry"
-								onClick={onRetry}
+					<McpListLanding ids={landingIds} onLeaveFocused={onLandingLeft}>
+						{readFailure ? (
+							<SettingsLine
+								rowId="mcp-read-failed"
+								className="flex flex-col items-start gap-8 py-8"
 							>
-								{t("common.retry")}
-							</Button>
-						</SettingsLine>
-					) : (
-						<SkeletonRows rows={3} label={t("mcp.settings.loading")} />
-					)
+								<p role="alert" data-testid="mcp-error" className="text-text-muted tr-text-ui">
+									{t("mcp.settings.readFailed", { error: readFailure })}
+								</p>
+								<Button
+									variant="outline"
+									size="m"
+									tabIndex={0}
+									data-testid="mcp-retry"
+									onClick={onRetry}
+								>
+									{t("common.retry")}
+								</Button>
+							</SettingsLine>
+						) : (
+							<SettingsLine rowId="mcp-loading" testId="mcp-loading">
+								<SkeletonRows rows={3} label={t("mcp.settings.loading")} />
+							</SettingsLine>
+						)}
+					</McpListLanding>
 				) : (
 					<SettingsGroup
 						testId="mcp-user-servers"
