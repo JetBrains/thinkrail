@@ -138,14 +138,6 @@ export function resourceOpenTarget(resource: Resource): ResourceOpenTarget {
 			};
 }
 
-export function newestResource(
-	commands: readonly BackgroundCommandSummary[],
-	subagents: readonly SubagentResourceSummary[],
-): ResourceOpenTarget | null {
-	const newest = sortSettled(toResources(commands, subagents))[0];
-	return newest ? resourceOpenTarget(newest) : null;
-}
-
 export function resourceName(t: Translator, resource: Resource): string {
 	return resource.kind === "command"
 		? resource.summary.name
@@ -223,8 +215,27 @@ const STATE_DOT: Record<ResourceState, string> = {
 	interrupted: "bg-text-subtle",
 };
 
-export function StateIcon({ state }: { state: ResourceState }) {
-	const className = cn("size-12 shrink-0", STATE_TEXT[state]);
+export const CARD_LIST = "grid grid-cols-[auto_fit-content(45%)_minmax(0,1fr)_auto] gap-x-8";
+export const ROSTER_LIST = "grid grid-cols-[auto_fit-content(34%)_minmax(0,1fr)_auto_auto] gap-x-8";
+export const LIST_ROW = "col-span-full grid grid-cols-subgrid";
+
+function StateIcon({ state }: { state: ResourceState }) {
+	return <StateGlyph state={state} className={cn("size-12 shrink-0", STATE_TEXT[state])} />;
+}
+
+export function ListStateIcon({ state }: { state: ResourceState }) {
+	return (
+		<span aria-hidden className="flex size-12 shrink-0 items-center justify-center">
+			{state === "working" ? (
+				<span className="size-6 rounded-full bg-primary motion-safe:animate-working" />
+			) : (
+				<StateGlyph state={state} className="size-12 text-text-subtle" />
+			)}
+		</span>
+	);
+}
+
+function StateGlyph({ state, className }: { state: ResourceState; className: string }) {
 	switch (state) {
 		case "done":
 			return <RiCheckboxCircleFill className={className} />;
@@ -356,16 +367,20 @@ export interface ResourceRowProps {
 
 const ACCESSIBLE_ACTIVITY_LIMIT = 80;
 
-function accessibleName(t: Translator, name: string, activity: string, state: string): string {
+function accessibleName(
+	t: Translator,
+	name: string,
+	activity: string,
+	state: string,
+	elapsed: string | null,
+): string {
 	const trimmed =
 		activity.length > ACCESSIBLE_ACTIVITY_LIMIT
 			? `${activity.slice(0, ACCESSIBLE_ACTIVITY_LIMIT - 1)}…`
 			: activity;
-	return t("resources.row.accessibleName", {
-		name,
-		activity: trimmed,
-		state,
-	});
+	return elapsed
+		? t("resources.row.accessibleNameElapsed", { name, activity: trimmed, state, elapsed })
+		: t("resources.row.accessibleName", { name, activity: trimmed, state });
 }
 
 export function ResourceRow({
@@ -386,9 +401,10 @@ export function ResourceRow({
 	const id = resourceId(resource);
 	const name = resourceName(t, resource);
 	const activity = resourceActivity(resource);
-	const label = stateLabel(t, state, resource.kind);
 	const elapsed = elapsedLabel(t, resource, now);
+	const label = accessibleName(t, name, activity, stateLabel(t, state, resource.kind), elapsed);
 	const exitCode = resource.kind === "command" ? resource.summary.exitCode : undefined;
+	const option = role === "option";
 	const stopDisabled =
 		!authoritative ||
 		state === "stopping" ||
@@ -401,47 +417,61 @@ export function ResourceRow({
 			onSelect();
 		}
 	};
-	const nameClass = live
-		? "tr-title-compact text-text-default"
-		: "text-text-muted tr-text-metadata";
-	const activityClass = cn(
-		"min-w-0 truncate text-text-muted tr-text-metadata",
-		resource.kind === "command" && "tr-code-text-small",
+	const cardError = option ? null : action?.error;
+	const cells = (
+		<>
+			<ListStateIcon state={state} />
+			<span
+				className={cn(
+					"min-w-0 truncate",
+					live ? "tr-title-compact text-text-default" : "text-text-muted tr-text-metadata",
+				)}
+				title={option ? name : undefined}
+			>
+				{name}
+			</span>
+			<span
+				className={cn(
+					"min-w-0 truncate text-text-muted tr-text-metadata",
+					resource.kind === "command" && "tr-code-text-small",
+					cardError && "text-feedback-error",
+				)}
+				title={option ? activity : undefined}
+			>
+				{cardError ?? activity}
+			</span>
+			<span
+				className={cn(
+					"justify-self-end whitespace-nowrap text-right tr-text-metadata tabular-nums",
+					state === "working" ? "text-primary" : "text-text-subtle",
+					live && "group-hover:invisible group-focus-within:invisible in-data-hint-mode:invisible",
+					live && (option ? "min-w-24" : "min-w-20"),
+				)}
+			>
+				{elapsed}
+			</span>
+			{option && exitCode !== undefined && exitCode !== null && exitCode !== 0 ? (
+				<span className="whitespace-nowrap text-text-subtle tr-code-text-small">
+					{t("resources.row.exit", { code: exitCode })}
+				</span>
+			) : null}
+		</>
 	);
-	const meta = (
-		<span
-			className={cn(
-				"flex shrink-0 items-center gap-8 text-text-subtle tr-text-metadata tabular-nums",
-				live && "group-hover:hidden group-focus-within:hidden",
-			)}
-		>
-			<StateText state={state} kind={resource.kind} />
-			{elapsed ? <span>{elapsed}</span> : null}
-			{exitCode !== undefined && exitCode !== null ? <ExitBadge exitCode={exitCode} /> : null}
-		</span>
-	);
-	const actions = (
+	const actions = live ? (
 		<span
 			data-hint-reveal="inline-flex"
-			className="hidden shrink-0 items-center gap-2 group-hover:inline-flex group-focus-within:inline-flex"
+			className="col-start-4 row-start-1 hidden items-center justify-self-end group-hover:inline-flex group-focus-within:inline-flex"
 		>
-			{live ? (
-				<RowActionButton
-					label={action?.pending ? t("resources.action.stopping") : t("resources.action.stop")}
-					testId="resource-stop"
-					disabled={stopDisabled}
-					danger
-					compact={role === "listitem"}
-					onClick={onStop}
-				>
-					<RiStopFill className="size-14" />
-				</RowActionButton>
-			) : null}
-		</span>
-	);
-	const failure = action?.error ? (
-		<span role="alert" className="break-words text-feedback-error tr-text-metadata">
-			{action.error}
+			<RowActionButton
+				label={action?.pending ? t("resources.action.stopping") : t("resources.action.stop")}
+				testId="resource-stop"
+				disabled={stopDisabled}
+				danger
+				compact={!option}
+				onClick={onStop}
+			>
+				<RiStopFill className="size-14" />
+			</RowActionButton>
 		</span>
 	) : null;
 	const dataAttributes = {
@@ -450,44 +480,41 @@ export function ResourceRow({
 		"data-status": resource.summary.status,
 		"data-state": state,
 	};
-	const rowClass =
-		"group grid min-h-32 min-w-0 items-center gap-8 rounded-sm px-8 py-4 hover:bg-control-bg-hovered";
 
-	if (role === "option") {
+	if (option) {
 		return (
 			<div
 				role="none"
 				{...dataAttributes}
 				data-selected={selected || undefined}
 				className={cn(
-					rowClass,
-					"grid-cols-[minmax(0,1fr)_auto]",
+					LIST_ROW,
+					"group min-h-32 min-w-0 items-center rounded-sm px-8 py-4 hover:bg-control-bg-hovered",
 					selected && "bg-control-bg-selected",
 				)}
 			>
 				<div
 					role="option"
 					aria-selected={selected}
-					aria-label={accessibleName(t, name, activity, label)}
+					aria-label={label}
 					tabIndex={0}
 					onClick={onSelect}
 					onDoubleClick={onKeep}
 					onKeyDown={onKeyDown}
-					className="flex min-w-0 cursor-default flex-col rounded-sm focus-visible:focus-ring"
+					className={cn(
+						LIST_ROW,
+						"row-start-1 min-w-0 cursor-default items-center rounded-sm focus-visible:focus-ring",
+					)}
 				>
-					<span className="flex min-w-0 items-center gap-8">
-						<KindGlyph kind={resource.kind} state={state} />
-						<span className="flex min-w-0 flex-1 items-baseline gap-8">
-							<span className={cn("min-w-0 max-w-[60%] shrink-0 truncate", nameClass)} title={name}>
-								{name}
-							</span>
-							<span className={cn(activityClass, "flex-1")} title={activity}>
-								{activity}
-							</span>
+					{cells}
+					{action?.error ? (
+						<span
+							role="alert"
+							className="col-[2/-1] break-words text-feedback-error tr-text-metadata"
+						>
+							{action.error}
 						</span>
-						{meta}
-					</span>
-					{failure}
+					) : null}
 				</div>
 				{actions}
 			</div>
@@ -496,39 +523,28 @@ export function ResourceRow({
 	return (
 		<li
 			{...dataAttributes}
-			className="group grid h-20 min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center rounded-sm hover:bg-control-bg-hovered"
+			className={cn(
+				LIST_ROW,
+				"group h-20 min-w-0 items-center rounded-sm hover:bg-control-bg-hovered",
+			)}
 		>
 			<button
 				type="button"
 				data-testid="resource-inspect"
-				aria-label={accessibleName(t, name, activity, label)}
+				aria-label={label}
 				title={action?.error ?? undefined}
 				onClick={(event) => {
 					if (event.detail <= 1) onSelect();
 				}}
 				onDoubleClick={onKeep}
-				className="flex h-20 min-w-0 items-center gap-8 rounded-sm px-4 text-left focus-visible:focus-ring-inset"
+				className={cn(
+					LIST_ROW,
+					"row-start-1 h-20 min-w-0 items-center rounded-sm px-4 text-left focus-visible:focus-ring-inset",
+				)}
 			>
-				<KindGlyph kind={resource.kind} state={state} />
-				<span className={cn("min-w-0 max-w-[50%] shrink-0 truncate", nameClass)}>{name}</span>
-				<span className={cn(activityClass, "flex-1", action?.error && "text-feedback-error")}>
-					{action?.error ?? activity}
-				</span>
-				<span
-					className={cn(
-						"flex shrink-0 items-center gap-4 tr-text-metadata tabular-nums",
-						live && "group-hover:hidden group-focus-within:hidden",
-					)}
-				>
-					{state === "working" && elapsed ? (
-						<span className="text-primary">{elapsed}</span>
-					) : (
-						<span className={STATE_TEXT[state]}>{label}</span>
-					)}
-					{elapsed && !live ? <span className="text-text-subtle">{elapsed}</span> : null}
-				</span>
+				{cells}
 			</button>
-			{live ? actions : null}
+			{actions}
 			{action?.error ? (
 				<span role="alert" className="sr-only">
 					{action.error}

@@ -1,18 +1,20 @@
 import {
+	type RemixiconComponentType,
 	RiAlertLine,
 	RiCloseLine,
 	RiLayoutRightLine,
 	RiLoader4Line,
+	RiPlugLine,
 	RiPushpinFill,
 	RiPushpinLine,
+	RiRobot2Line,
+	RiTerminalBoxLine,
 } from "@remixicon/react";
-import {
-	type BackgroundCommandSummary,
-	type McpServerResourceSummary,
-	type ResourceKind,
-	resourceTallyTotal,
-	type SessionResourceHistory,
-	type SubagentResourceSummary,
+import type {
+	BackgroundCommandSummary,
+	McpServerResourceSummary,
+	ResourceKind,
+	SubagentResourceSummary,
 } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { Button, IconButton, withIconClass } from "@thinkrail/ui/button";
@@ -22,6 +24,7 @@ import { isMcpAttentionState } from "@/lib";
 import { McpCardRow, type McpUsage } from "./mcpRow";
 import {
 	actionKey,
+	CARD_LIST,
 	type Resource,
 	type ResourceActions,
 	type ResourceOpenIntent,
@@ -30,14 +33,11 @@ import {
 	type ResourcesStaleness,
 	resourceOpenTarget,
 	sortLive,
-	sortSettled,
 	toResources,
 } from "./resourceRow";
 
 export type ResourcesCardColumn = ResourceKind | "mcp";
 export type ResourcesCardPlacement = "floating" | "docked";
-
-const FINISHED_SHOWN = 5;
 
 const PinnedIcon = withIconClass(RiPushpinFill, "text-primary");
 
@@ -60,12 +60,8 @@ export interface ResourcesCardProps {
 	placement: ResourcesCardPlacement;
 	pinned: boolean;
 	highlight: ResourcesCardColumn | null;
-	doneShown: Partial<Record<ResourceKind, boolean>>;
 	commands: BackgroundCommandSummary[];
 	subagents: SubagentResourceSummary[];
-	finishedCommands: BackgroundCommandSummary[];
-	finishedSubagents: SubagentResourceSummary[];
-	history: SessionResourceHistory;
 	mcpServers?: McpServerResourceSummary[] | null;
 	mcpUsage?: Readonly<Record<string, McpUsage>> | undefined;
 	now: number;
@@ -73,7 +69,6 @@ export interface ResourcesCardProps {
 	staleness?: ResourcesStaleness | null;
 	actions: ResourceActions;
 	pinRef?: Ref<HTMLButtonElement> | undefined;
-	onToggleDone: (kind: ResourceKind) => void;
 	onOpen: (target: ResourceOpenTarget, intent: ResourceOpenIntent) => void;
 	onOpenAll: () => void;
 	onTogglePin: () => void;
@@ -85,9 +80,10 @@ export interface ResourcesCardProps {
 
 interface ColumnModel {
 	kind: ResourcesCardColumn;
+	icon: RemixiconComponentType;
 	title: string;
 	count: number;
-	toggle: ReactNode;
+	toggle?: ReactNode;
 	rows: ReactNode[];
 	empty: string;
 }
@@ -206,33 +202,14 @@ export function ResourcesCard(props: ResourcesCardProps) {
 		const live = sortLive(
 			command ? toResources(props.commands, []) : toResources([], props.subagents),
 		);
-		const finished = sortSettled(
-			command ? toResources(props.finishedCommands, []) : toResources([], props.finishedSubagents),
-		);
-		const done = Math.max(
-			resourceTallyTotal(command ? props.history.commands : props.history.subagents),
-			finished.length,
-		);
-		const shown = !!props.doneShown[kind];
 		return {
 			kind,
+			icon: command ? RiTerminalBoxLine : RiRobot2Line,
 			title: command
 				? t("resources.inspector.commandsSection")
 				: t("resources.inspector.subagentsSection"),
 			count: live.length,
-			toggle:
-				done > 0 ? (
-					<button
-						type="button"
-						data-testid="resources-card-done"
-						aria-expanded={shown}
-						onClick={() => props.onToggleDone(kind)}
-						className="shrink-0 rounded-xs px-2 text-text-subtle tr-text-metadata hover:text-text-default focus-visible:focus-ring aria-expanded:text-text-muted"
-					>
-						{t("resources.card.done", { count: done })}
-					</button>
-				) : null,
-			rows: [...live, ...(shown ? finished.slice(0, FINISHED_SHOWN) : [])].map(row),
+			rows: live.map(row),
 			empty: t("resources.card.idle"),
 		};
 	};
@@ -245,6 +222,7 @@ export function ResourcesCard(props: ResourcesCardProps) {
 		const unused = props.mcpServers.length - shown.length;
 		columns.push({
 			kind: "mcp",
+			icon: RiPlugLine,
 			title: t("resources.card.mcp"),
 			count: shown.length,
 			toggle:
@@ -296,11 +274,19 @@ export function ResourcesCard(props: ResourcesCardProps) {
 								"relative min-w-0 border-border-default pb-4",
 								index > 0 && layout.divider,
 								highlighted &&
-									"bg-primary-subtle before:absolute before:inset-x-0 before:top-0 before:h-2 before:bg-primary",
+									"bg-control-bg-selected before:absolute before:inset-x-0 before:top-0 before:h-2 before:bg-border-default",
 							)}
 						>
 							<div className="flex h-20 min-w-0 items-center gap-4 px-8">
-								<h3 className="shrink-0 text-text-subtle tr-text-caption">{column.title}</h3>
+								<column.icon aria-hidden className="size-12 shrink-0 text-text-muted" />
+								<h3
+									className={cn(
+										"shrink-0 tr-text-caption",
+										highlighted ? "text-text-default" : "text-text-subtle",
+									)}
+								>
+									{column.title}
+								</h3>
 								<span className="shrink-0 text-text-muted tr-text-metadata tabular-nums">
 									{column.count}
 								</span>
@@ -312,7 +298,7 @@ export function ResourcesCard(props: ResourcesCardProps) {
 								) : null}
 							</div>
 							{column.rows.length > 0 ? (
-								<ul className="flex flex-col px-4">{column.rows}</ul>
+								<ul className={cn(CARD_LIST, "px-4")}>{column.rows}</ul>
 							) : (
 								<p className="flex h-20 items-center px-8 text-text-subtle tr-text-metadata">
 									{column.empty}

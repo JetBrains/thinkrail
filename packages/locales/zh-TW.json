@@ -1591,6 +1591,7 @@
 	"resources.result.subagent": "子代理程式",
 	"resources.result.transcript": "對話紀錄",
 	"resources.row.accessibleName": "{{name}}：{{activity}}，{{state}}",
+	"resources.row.accessibleNameElapsed": "{{name}}：{{activity}}，{{state}}，{{elapsed}}",
 	"resources.row.exit": "結束碼 {{code}}",
 	"resources.state.done": "已完成",
 	"resources.state.failed": "失敗",

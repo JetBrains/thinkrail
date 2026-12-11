@@ -33,14 +33,13 @@ subagent reads the same in the chat as in Finished.
   or docks, the per-server call tallies (`McpUsage`) and the pane that mounts the roster are the parent
   chat's (`IslandBubbles`, `ChatResourcesCard`, `ResourcesRailPane`, [[submodule-web-chat]]).
   A row asks to open with a `ResourceOpenTarget` (`command` | `subagent` | `mcp`, the id and name the
-  parent's resource tab needs) and a `ResourceOpenIntent` (`preview` | `keep`); `newestResource` names the
-  newest finish across kinds as such a target. `mcpResourceId` names an MCP server's roster id
+  parent's resource tab needs) and a `ResourceOpenIntent` (`preview` | `keep`). `mcpResourceId` names an MCP server's roster id
   (`mcp:<name>`), so the parent can match its open resource tab to a row.
 - **Public surface:** `ResourcesCard`, `ResourcesCardProps`, `ResourcesCardColumn`,
   `ResourcesCardPlacement`, `McpUsage`, `ResourcesRoster`,
   `ResourceDetailHeader`, `ResourceDetailSubject`,
   `CommandLogView`, `ResultRow`, `ResultReceipt`, `ResultSource`, `ResourceTarget`,
-  `ResourceOpenTarget`, `ResourceOpenIntent`, `newestResource`, `mcpResourceId`.
+  `ResourceOpenTarget`, `ResourceOpenIntent`, `mcpResourceId`.
 - **Allowed external deps:** contracts, React, Remix icons, shared UI primitives and theme utilities,
   `@thinkrail/locales` (UI strings), and `lib` (the shared MCP state vocabulary, relative time). Time
   arrives as a `now` prop so formatting stays pure.
@@ -51,27 +50,40 @@ subagent reads the same in the chat as in Finished.
 
 ## Row grammar
 
-Every surface renders a resource as one line: kind glyph with a status dot · name (command display
-name or subagent role) · activity (the command text or the task, truncated and muted) · state · elapsed,
-with Stop appearing on hover and focus in place of a live row's state text so rows never change height (a
-settled row has no Stop and keeps its state). A row's visual
-state collapses the wire statuses into one in-flight presentation and four settled ones:
+Every surface renders a resource as one line: name (command display name or subagent role) · activity
+(the command text or the task, truncated and muted) · state · elapsed. A row's visual state collapses the
+wire statuses into one in-flight presentation and four settled ones:
 
-- *running* commands and *running* subagents → **Working** (primary, breathing dot); *queued* →
+- *running* commands and *running* subagents → **Working** (breathing primary dot); *queued* →
   **Queued**; *stopping* → **Stopping…** — all live, all sorted before settled rows, **oldest start
   first regardless of live state**, so a row never jumps when it starts or begins stopping;
-- *completed* with exit 0 / *completed* subagents → **Done** (success); nonzero exit, *error* → **Failed**
-  (error, auto-visible); *stopped* / *aborted* → **Stopped** (neutral: a user stop is not a failure);
-  any run flagged `interrupted` → **Interrupted** (neutral, power glyph), whatever status it carries — the
-  host or the chat's teardown cut it off, which is neither the user's stop nor the work's failure.
+- *completed* with exit 0 / *completed* subagents → **Done**; nonzero exit, *error* → **Failed**;
+  *stopped* / *aborted* → **Stopped** (a user stop is not a failure); any run flagged `interrupted` →
+  **Interrupted** (power glyph), whatever status it carries — the host or the chat's teardown cut it off,
+  which is neither the user's stop nor the work's failure.
 
-State is always glyph + colour + word; colour and motion are never the only signal (the card's working
-rows let the breathing dot and primary elapsed time stand in for the word, which stays in the row's
-accessible name). Elapsed time is
-coarse (minutes) because the shared clock ticks every 30 s; it is a live row's duration, or a settled
-row's run time — a command's finish minus start, a subagent's host-reported `durationMs` (absent from
-an older host, so that row shows no duration rather than a guess). Exit codes render as a monospaced
-badge.
+**List rows** — the card's and the roster's (user-settled 2026-12, `resources-rows-v3` mockup). A list is
+one CSS grid and each row a subgrid row: **state icon · name · activity · elapsed · exit** (exit in the
+roster only), so names, activities and times line up down the whole list; the name is capped (about 45% of
+a card column, 34% of the roster) and the activity truncates first. Section headers, Finished and the fold
+span every column. The kind glyph moves to the group header (card column, roster section: terminal,
+robot, plug). The state is the icon's **shape** — breathing dot while working, ✓ done, ✕ failed, ⊖ stopped,
+power interrupted, clock queued, spinner stopping — and colour marks only what is live (the dot and the
+elapsed time in primary) or needs attention (an MCP warning); everything else is subtle grey, with no
+success green and no error red. No state word shows: it is in the row's accessible name
+(`name: activity, state[, elapsed]`) and `data-state`. Exit codes are plain subtle text, shown only when
+nonzero. Stop takes the elapsed time's cell on hover, focus and hint mode for live rows (a settled row has
+no Stop), so rows never change height.
+
+**Result rows and the detail header** keep glyph + colour + word — the kind glyph with a status dot, the
+state word in the success/error colours, an exit badge — because each stands alone rather than in a list to
+scan (user decision). *Superseded (2026-12, user-settled):* "state is always glyph + colour + word" for list
+rows, and the kind glyph in every row — a second green and red in every finished row made the lists loud,
+and the group header already names the kind.
+
+Elapsed time is coarse (minutes) because the shared clock ticks every 30 s; it is a live row's duration,
+or a settled row's run time — a command's finish minus start, a subagent's host-reported `durationMs`
+(absent from an older host, so that row shows no duration rather than a guess).
 
 ## Presentation
 
@@ -91,47 +103,48 @@ standalone header button with a sibling attention marker; the header now keeps o
 `resources-composer-card` mockup): three columns — **Commands · Subagents · MCP** — and **no header**.
 Each column heads itself in one 20px caption row (title · count · a link-like toggle); **Open all ·
 Pin · ×** sit at the right end of that row, over the top-right column, with an invisible copy of the
-tools reserving their width in whichever header they cover. Rows are the one-line row grammar at 20px
-(below). Columns split by a hairline; under a container width of 200px per column the grid stacks into
+tools reserving their width in whichever header they cover. Each column heads with its kind icon; its rows
+are list rows at 20px on that column's grid. Columns split by a hairline; under a container width of 200px per column the grid stacks into
 one column (container query, CSS only) and the headers become section headers. The card has no frame of
 its own: the parent's popover or docked slot draws it.
-- **Columns.** Commands and Subagents list their live rows, the count is the live count, and **+N done**
-  (N from the parent's `history` tallies, like the roster's Finished) shows that kind's newest five
-  finished rows below them (`doneShown` / `onToggleDone`; the rest live in the Resources tool). MCP lists
-  only servers this chat **called** (the parent's `mcpUsage`) or that **need attention** (sign-in,
-  failed, pending approval): glyph with state dot · name · `N calls · M failed` or the state word · the
-  last call's relative time; its count is the servers shown and **+N unused** (servers never called)
-  opens Settings › MCP servers. Without `mcpServers` (a host without MCP) the card has two columns. An
+- **Columns.** Commands and Subagents list only their live rows (queued and stopping included) and count
+  them; finished work lives in the Resources tool, which ✓N reveals ([[submodule-web-chat]] *Idle
+  island*). MCP lists only servers this chat **called** (the parent's `mcpUsage`) or that **need
+  attention** (sign-in, failed, pending approval): the MCP state icon (below) · name · `N calls · M
+  failed` or the state word (warning while it needs attention) · the last call's relative time; its count
+  is the servers shown and **+N unused** (servers never called) opens Settings › MCP servers. Without `mcpServers` (a host without MCP) the card has two columns. An
   empty column says so in one line rather than collapsing.
-- **Rows.** The whole row is one control (`resource-inspect`, accessible name `name: activity, state`):
-  a click asks for a **preview** tab, a double-click for a **kept** tab (`onOpen(target, intent)`; a
-  repeated click's second press is ignored so a double-click never asks twice). A working row shows its
-  elapsed time in the primary colour — the breathing dot is its state — every other row its state word
-  (+ run time when settled); Stop replaces that on hover/focus for live rows, and a failed control
-  request replaces the activity in the error colour, so a row never changes height.
+- **Rows.** The whole row is one control (`resource-inspect`, accessible name
+  `name: activity, state[, elapsed]`): a click asks for a **preview** tab, a double-click for a **kept**
+  tab (`onOpen(target, intent)`; a repeated click's second press is ignored so a double-click never asks
+  twice). A failed control request replaces the activity in the error colour — an error message, not a
+  state — so a row never changes height.
 - **Tools.** Open all asks the parent to reveal the Resources tool; Pin (`aria-pressed`, Line at rest,
   a primary Fill glyph while pinned) toggles the parent's pin; × closes, and is absent while docked.
   While not authoritative a staleness word (reconnecting / out of date / updating) leads the tools and
-  every Stop is disabled. `highlight` marks the column its opener stands for (a primary top edge on a
-  subtle tint, `data-highlighted`). `placement` (`floating` | `docked`) and `pinned` only shape the
+  every Stop is disabled. `highlight` marks the column its opener stands for, neutrally: the selected
+  fill, a `border-default` top edge and a default-colour title (`data-highlighted`). `placement` (`floating` | `docked`) and `pinned` only shape the
   tools and the test hooks; where the card sits is the parent's.
 - **No Stop all in the card** (decision with this design): the per-row Stop covers a glance, and
   Stop all keeps its confirmation in the Resources tool, one Open all away.
 
 *Superseded (2026-12, user-settled):* the per-kind live-only card (`kind: command | subagent | all`)
 with a header, a footer **Open Resources** and **Stop all subagents** — one card per bubble split one
-picture into three and hid finished work and MCP servers that the chat had used.
+picture into three and hid MCP servers that the chat had used. *Superseded (2026-12, user-settled):*
+**+N done** (a column's newest five finishes) and the primary-tinted highlight — the card is for current
+work, and the Resources tool already holds every finish.
 
 **Roster.** `ResourcesRoster` is the body of the parent's Resources workbench tool: the active chat's
 whole roster, with no detail column — a resource's detail is its resource tab. A header line carries the
-parent's `scope` (`· <chat title>`), the summary chip (live count, idle, or why it is not authoritative)
-and **Stop all subagents**. The roster groups work by kind — **Commands**, then **Subagents**, each headed
-with its live and finished counts and omitted while it has neither; one empty line stands in when the
-chat never ran any — then MCP servers.
+parent's `scope` (`· <chat title>`), the summary chip (live count — neutral, with a small breathing primary
+dot —, idle, or why it is not authoritative) and **Stop all subagents** (a neutral icon button, destructive
+only on hover, focus or press). The roster is one list grid (*Row grammar*) grouping work by kind —
+**Commands**, then **Subagents**, each headed with its kind icon and its live and finished counts and
+omitted while it has neither; one empty line stands in when the chat never ran any — then MCP servers.
 Inside a kind come its live rows, then **Finished · N** (N is the chat's whole history from the parent's
 `history` tallies, not just the rows it holds). The newest five finished rows sit above one **fold row**,
-`› K more finished` with the hidden part's outcome tally (✓ done · ✕ failed · ◦ stopped or interrupted, in
-its accessible name too). Collapsed, the fold also keeps the selected row above it, so the row of an open
+`› K more finished` with the hidden part's outcome tally (the grey list glyphs ✓ done · ✕ failed · ⊖ stopped
+or interrupted, in its accessible name too). Collapsed, the fold also keeps the selected row above it, so the row of an open
 resource tab is in view. Expanding reveals the rest below the fold row in
 history order and keeps only the newest five above it, so moving through the list never reorders it; the
 expanded tail ends with **Show 20 more · L left** while the host holds more than the parent does
@@ -145,7 +158,7 @@ The roster is a listbox of one-line options. **A click or `Enter` opens the row'
 preview, a double-click as a kept tab** (`onOpen(target, intent)`, VS Code's explorer semantics, user-settled
 2026-12); `↑`/`↓` only move the selection (`onSelect`), starting from the focused option. Selection is the
 parent's (`selectedId`): the roster never selects a row on its own. Each option keeps its activity in its
-accessible name (`name: activity, state`), so two same-role subagents stay distinguishable; the option
+accessible name (`name: activity, state[, elapsed]`), so two same-role subagents stay distinguishable; the option
 contains no control — its Stop is a sibling inside a presentational row wrapper, which carries the row's
 test ids and `data-selected`. **Stop all subagents** is guarded by the parent's confirmation that names
 the current active count; it never stops the main chat or disables future delegation. A
@@ -168,11 +181,15 @@ trigger — it hid the chat it described and duplicated what resource tabs show;
 plus preview tabs keeps both in view.
 
 **MCP servers.** When the snapshot carries `mcpServers` (a host at `MCP_PROTOCOL_VERSION`; `null` hides
-the list) the roster adds a third section after Finished, headed by a **Settings** button
-(`resources-mcp-settings`, `Button soft-primary s`). A server is not work: the card shows only those this
+the list) the roster adds a third section after Finished, headed by the plug icon and a neutral **Settings**
+button (`resources-mcp-settings`, `Button outline s`; *Superseded (2026-12, user-settled):* `soft-primary`,
+an accent that announced nothing). A server is not work: the card shows only those this
 chat used or that need attention (above), and no server counts toward the work bubbles. Each is a listbox option like a work row (`mcp:<name>`, after the work rows in `↑`/`↓` order), opening
-the server's resource tab the same way: plug glyph with a state dot · name · the shared state label (with
-the tool count when connected), attention rows first. The option holds no control; its actions sit in the
+the server's resource tab the same way: the MCP state icon · name · the shared state label (with the tool
+count when connected) across the remaining columns, attention rows first. The **MCP state icon** of list
+rows is a warning glyph for needs sign-in, failed, pending approval or invalid config (and the label turns
+warning), a neutral dot while connected or starting, and a grey ⊖ otherwise; the detail header keeps the
+plug glyph with a state-coloured dot. The option holds no control; its actions sit in the
 detail header (user-settled, 2026-11: buttons in the narrow roster made rows uneven), which repeats name
 and state and adds the transport (stdio "runs on host"), "Added by an extension" for a `registered`
 server, and the pending-reload note. Actions follow the state: **Disable in this chat** / **Enable in this
@@ -217,7 +234,7 @@ tool says it needs a newer host, rather than displaying an empty list as proof n
 Closing the Resources tool, a card, a resource tab or the chat placement never stops work. A
 supported-to-known-unsupported welcome retires the roster and the Stop-all confirmation. A transient
 reconnect with unknown protocol support keeps the roster as stale instead of misclassifying the host.
-Use token-only styling and visible text alongside status icons.
+Use token-only styling; a status icon without visible text (list rows) carries its word in the accessible name.
 
 The subagent list includes this chat's direct foreground and background children. A summary says
 `detached` for a background run (the child's `info`, never guessed from queued/running). This version has no
@@ -227,9 +244,12 @@ headless), or arbitrary shell-process discovery. Ordinary workspace terminal tab
 ## Verification obligations
 
 Cover empty/active/finished/stale/unavailable states, exact live counts, the card's three columns (two
-without MCP), its one-line rows, +N done (newest five) and the MCP called-or-attention filter with +N
-unused, row click → preview / double-click → keep, the Pin / × / Open all callbacks, the highlighted
-column and the docked card's missing ×, its stale words and disabled Stop, the
+without MCP), its live-only one-line rows (no +N done) and the MCP called-or-attention filter with +N
+unused, row click → preview / double-click → keep, the Pin / × / Open all callbacks, the neutral highlighted
+column and the docked card's missing ×, its stale words and disabled Stop; list rows on one shared grid,
+their state icon per state with no visible state word (it stays in the accessible name) and no
+success/error colour, exit only when nonzero, kind icons in the group headers and the MCP attention
+warning; the
 roster's grouping by kind, its fold (newest five, pinned selected row, hidden tally, expanded
 order, paging with what is left, older-host absence), one-line options with their accessible names,
 click → preview / double-click → keep / `Enter` → preview and `↑`/`↓` moving only the selection, the
@@ -239,4 +259,4 @@ row-specific stop failures and stop-all confirmation, the subagent
 detail's model item (absent without a model), and the result row's state mapping, teaser derivation, controlled expansion and optional open action.
 Browser coverage must prove current-chat isolation, reload/reconnect rehydration, late completion while
 the tool is closed, the tool's rows opening preview and kept tabs with the open tab's row highlighted,
-the card's rows opening preview and kept tabs, and no cancellation from view closure.
+the card's rows opening preview and kept tabs, ✓N revealing the tool, and no cancellation from view closure.
