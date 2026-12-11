@@ -9,6 +9,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { EXTENSION_LOAD_TIMEOUT_MS, withForcedJitiTransform } from "../extensions";
 import { logger } from "../log";
+import type { InstalledExtensionHalf } from "./extensions";
 import { accountAvailableModels, type ModelAvailabilityRuntime } from "./modelAvailability";
 import { advancePiExtensionCache, createPiSettings, piResourcePathKey } from "./packages";
 
@@ -115,7 +116,7 @@ export function configurePiRuntimeSessionExtensionExclusions(paths: readonly str
 	configuredSessionExtensionExclusions = [...new Set(paths)];
 }
 
-let installedExtensionFactorySource: () => InlineExtension[] = () => [];
+let installedExtensionHalfSource: () => readonly InstalledExtensionHalf[] = () => [];
 /** The installed set and enablement the shared catalog was last built from; grows on each change. */
 let installedProviderRevision = 0;
 let installedProviderSnapshot: string | undefined;
@@ -123,8 +124,10 @@ let installedProviderSnapshot: string | undefined;
 const installedProviderRevisions = new WeakMap<ModelRuntime, number>();
 
 /** Supplies installed extensions' server halves to the catalog passes. */
-export function configureInstalledExtensionFactories(source?: () => InlineExtension[]): void {
-	installedExtensionFactorySource = source ?? (() => []);
+export function configureInstalledExtensionHalves(
+	source?: () => readonly InstalledExtensionHalf[],
+): void {
+	installedExtensionHalfSource = source ?? (() => []);
 }
 
 async function createRuntimeOfflineByDefault(): Promise<ModelRuntime> {
@@ -194,20 +197,27 @@ async function createRuntimeWithExtensions(
 			: [],
 	);
 	const deadline = Date.now() + EXTENSION_LOAD_TIMEOUT_MS;
-	// Both discovery paths start at once so a stalled user extension cannot starve the installed halves;
-	// the queues still apply in a chat loader's order, user extensions before installed ones.
+	// Both discovery paths start at once so a stalled user extension cannot starve the installed halves.
 	const userLoad = loadUserExtensionProviders(
 		[...additionalExtensionPaths, ...excludedSessionExtensionPaths],
 		deadline,
 	);
 	const installedLoads = startInstalledHalfLoads(deadline);
-	const userProviders = applyUserExtensionProviders(runtime, await userLoad);
-	const installedProviders = applyInstalledHalfLoads(
-		runtime,
-		await Promise.all(installedLoads.loads),
-		installedLoads.revision,
-		{ virtualModels: false },
-	);
+	const user = await userLoad;
+	const loads = await Promise.all(installedLoads.loads);
+	const userQueues: ProviderQueue[] = user
+		? [{ registrations: user.runtime, virtualModels: true }]
+		: [];
+	const installed = installedHalfQueues(loads);
+	// One pass for both sources: pi's session services apply every ordinary registration before any native
+	// one across all the factories a loader holds, so a native user provider outranks an ordinary installed
+	// one and the catalog keeps the provider a chat binds.
+	const counts = applyProviderQueues(runtime, [...userQueues, ...installed.queues]);
+	const userProviders = sumProviderQueues(counts.slice(0, userQueues.length));
+	const installedProviders = sumProviderQueues(counts.slice(userQueues.length));
+	installedProviderRevisions.set(runtime, installedLoads.revision);
+	logUserExtensionCounts(user, userProviders);
+	logInstalledHalfCounts(installed, installedProviders);
 	if (userProviders.applied + installedProviders.applied > 0) {
 		await refreshProviderCatalog(runtime, deadline);
 	}
@@ -276,8 +286,6 @@ interface ExtensionProviderPass {
 	readonly registered: ReadonlySet<string>;
 }
 
-const NO_EXTENSION_PROVIDERS: ExtensionProviderPass = { applied: 0, registered: new Set() };
-
 type ProviderRegistrations = Pick<
 	LoadExtensionsResult["runtime"],
 	| "pendingProviderRegistrations"
@@ -285,42 +293,70 @@ type ProviderRegistrations = Pick<
 	| "pendingVirtualModelRegistrations"
 >;
 
-/** Applies queues the way pi's session services do: ordinary registrations, then native ones, then virtual models. */
-function applyProviderRegistrations(
+interface ProviderQueue {
+	readonly registrations: ProviderRegistrations;
+	/** Only the user set's own loader may register an extension virtual model. */
+	readonly virtualModels: boolean;
+}
+
+interface ProviderQueueCounts {
+	applied: number;
+	failures: number;
+	registered: Set<string>;
+}
+
+/**
+ * Applies queues in pi's own order — every ordinary registration, then every native one, then virtual
+ * models — keeping queue order inside each phase, so the catalog matches what a chat loader holding the
+ * same factories binds: a native registration outranks an ordinary one even across sources.
+ */
+function applyProviderQueues(
 	runtime: ModelRuntime,
-	queues: readonly ProviderRegistrations[],
-	{ virtualModels = true }: { virtualModels?: boolean } = {},
-): { applied: number; failures: number; registered: ReadonlySet<string> } {
-	let failures = 0;
-	let applied = 0;
-	const registered = new Set<string>();
-	const register = (apply: () => void, providerId?: string): void => {
+	queues: readonly ProviderQueue[],
+	{ keepRegisteredNative = false }: { keepRegisteredNative?: boolean } = {},
+): ProviderQueueCounts[] {
+	const pairs = queues.map((queue): { queue: ProviderQueue; counts: ProviderQueueCounts } => ({
+		queue,
+		counts: { applied: 0, failures: 0, registered: new Set<string>() },
+	}));
+	const register = (counts: ProviderQueueCounts, apply: () => void, providerId?: string): void => {
 		try {
 			apply();
-			applied += 1;
-			if (providerId !== undefined) registered.add(providerId);
+			counts.applied += 1;
+			if (providerId !== undefined) counts.registered.add(providerId);
 		} catch {
-			failures += 1;
+			counts.failures += 1;
 		}
 	};
-	for (const queue of queues) {
-		for (const { name, config } of queue.pendingProviderRegistrations) {
-			register(() => runtime.registerProvider(name, config), name);
+	for (const { queue, counts } of pairs) {
+		for (const { name, config } of queue.registrations.pendingProviderRegistrations) {
+			// pi applies native registrations last, so a later pass must not overturn that precedence.
+			if (keepRegisteredNative && runtime.getRegisteredNativeProvider(name) !== undefined) continue;
+			register(counts, () => runtime.registerProvider(name, config), name);
 		}
 	}
-	for (const queue of queues) {
-		for (const { provider } of queue.pendingNativeProviderRegistrations) {
-			register(() => runtime.registerNativeProvider(provider), provider.id);
+	for (const { queue, counts } of pairs) {
+		for (const { provider } of queue.registrations.pendingNativeProviderRegistrations) {
+			register(counts, () => runtime.registerNativeProvider(provider), provider.id);
 		}
 	}
-	if (virtualModels) {
-		for (const queue of queues) {
-			for (const { definition } of queue.pendingVirtualModelRegistrations) {
-				register(() => runtime.registerVirtualModel(definition));
-			}
+	for (const { queue, counts } of pairs) {
+		if (!queue.virtualModels) continue;
+		for (const { definition } of queue.registrations.pendingVirtualModelRegistrations) {
+			register(counts, () => runtime.registerVirtualModel(definition));
 		}
 	}
-	return { applied, failures, registered };
+	return pairs.map(({ counts }) => counts);
+}
+
+function sumProviderQueues(results: readonly ProviderQueueCounts[]): ProviderQueueCounts {
+	const total: ProviderQueueCounts = { applied: 0, failures: 0, registered: new Set<string>() };
+	for (const result of results) {
+		total.applied += result.applied;
+		total.failures += result.failures;
+		for (const id of result.registered) total.registered.add(id);
+	}
+	return total;
 }
 
 async function refreshProviderCatalog(runtime: ModelRuntime, deadline: number): Promise<void> {
@@ -356,22 +392,7 @@ async function loadUserExtensionProviders(
 	}
 }
 
-function applyUserExtensionProviders(
-	runtime: ModelRuntime,
-	loaded: LoadExtensionsResult | undefined,
-): ExtensionProviderPass {
-	if (!loaded) return NO_EXTENSION_PROVIDERS;
-	const { applied, failures, registered } = applyProviderRegistrations(runtime, [loaded.runtime]);
-	const total = loaded.errors.length + failures;
-	if (total > 0) {
-		log.warn(
-			`user extensions: ${total} load or registration failure(s) skipped for the model catalog`,
-		);
-	}
-	return { applied, registered };
-}
-
-async function loadInstalledServerHalves(
+async function loadInstalledServerHalf(
 	factories: readonly InlineExtension[],
 ): Promise<LoadExtensionsResult> {
 	const agentDir = getAgentDir();
@@ -393,50 +414,39 @@ async function loadInstalledServerHalves(
 	return loader.getExtensions();
 }
 
-interface InstalledHalfGroup {
-	readonly name: string;
-	readonly factories: readonly InlineExtension[];
-}
-
-function installedHalfGroups(factories: readonly InlineExtension[]): InstalledHalfGroup[] {
-	const groups = new Map<string, InlineExtension[]>();
-	factories.forEach((factory, index) => {
-		const name = typeof factory === "function" ? `#${index}` : factory.name.replace(/#\d+$/, "");
-		const group = groups.get(name);
-		if (group) group.push(factory);
-		else groups.set(name, [factory]);
-	});
-	return [...groups].map(([name, groupFactories]) => ({ name, factories: groupFactories }));
-}
-
 interface InstalledHalfLoad {
-	readonly name: string;
+	readonly half: InstalledExtensionHalf;
 	readonly loaded?: LoadExtensionsResult;
 	readonly failures: number;
 	readonly missed: boolean;
 }
 
 async function loadInstalledHalf(
-	group: InstalledHalfGroup,
+	half: InstalledExtensionHalf,
 	deadline: number,
 ): Promise<InstalledHalfLoad> {
 	let loaded: LoadExtensionsResult | undefined;
 	try {
 		loaded = await settleWithin(
-			loadInstalledServerHalves(group.factories),
+			loadInstalledServerHalf(half.factories),
 			Math.max(0, deadline - Date.now()),
 		);
 	} catch (error) {
 		log.warn("an installed extension could not be loaded for the model catalog", error);
-		return { name: group.name, failures: 1, missed: false };
+		return { half, failures: 1, missed: false };
 	}
-	if (!loaded) return { name: group.name, failures: 0, missed: true };
-	return { name: group.name, loaded, failures: loaded.errors.length, missed: false };
+	if (!loaded) return { half, failures: 0, missed: true };
+	return { half, loaded, failures: loaded.errors.length, missed: false };
 }
 
-/** Bumps the catalog revision when the installed set or its enablement differs from the last pass's. */
-function recordInstalledProviderSnapshot(groups: readonly InstalledHalfGroup[]): number {
-	const snapshot = groups.map((group) => group.name).join("\n");
+/** The registry entry identity of every half the source currently offers, keyed by name. */
+function currentInstalledHalves(): Map<string, string> {
+	return new Map(installedExtensionHalfSource().map((half) => [half.name, half.identity]));
+}
+
+/** Bumps the catalog revision when the installed set, its enablement or a replacement under a name differs. */
+function recordInstalledProviderSnapshot(halves: readonly InstalledExtensionHalf[]): number {
+	const snapshot = halves.map((half) => `${half.name}\u0000${half.identity}`).join("\n");
 	if (installedProviderSnapshot !== undefined && installedProviderSnapshot !== snapshot) {
 		installedProviderRevision += 1;
 	}
@@ -451,40 +461,54 @@ interface InstalledHalfLoads {
 
 /** Starts one bounded load per installed half, side by side, and records the revision they will reflect. */
 function startInstalledHalfLoads(deadline: number): InstalledHalfLoads {
-	const groups = installedHalfGroups(installedExtensionFactorySource());
+	const halves = installedExtensionHalfSource();
 	return {
-		revision: recordInstalledProviderSnapshot(groups),
-		loads: groups.map((group) => loadInstalledHalf(group, deadline)),
+		revision: recordInstalledProviderSnapshot(halves),
+		loads: halves.map((half) => loadInstalledHalf(half, deadline)),
 	};
 }
 
-function applyInstalledHalfLoads(
-	runtime: ModelRuntime,
-	loads: readonly InstalledHalfLoad[],
-	revision: number,
-	options?: { virtualModels?: boolean },
-): ExtensionProviderPass {
-	// A half switched off or removed while it loaded keeps its queue out of the catalog.
-	const current = new Set(
-		installedHalfGroups(installedExtensionFactorySource()).map((group) => group.name),
-	);
-	const queues: ProviderRegistrations[] = [];
+interface InstalledHalfQueues {
+	readonly queues: ProviderQueue[];
+	readonly failures: number;
+	readonly missed: number;
+}
+
+/** Keeps a queue only while its half is still the registry entry it loaded from. */
+function installedHalfQueues(loads: readonly InstalledHalfLoad[]): InstalledHalfQueues {
+	const current = currentInstalledHalves();
+	const queues: ProviderQueue[] = [];
 	let failures = 0;
 	let missed = 0;
 	for (const load of loads) {
 		failures += load.failures;
 		if (load.missed) missed += 1;
-		if (load.loaded !== undefined && current.has(load.name)) queues.push(load.loaded.runtime);
+		if (load.loaded === undefined) continue;
+		if (current.get(load.half.name) !== load.half.identity) continue;
+		queues.push({ registrations: load.loaded.runtime, virtualModels: false });
 	}
-	const {
-		applied,
-		failures: rejected,
-		registered,
-	} = applyProviderRegistrations(runtime, queues, options);
-	installedProviderRevisions.set(runtime, revision);
-	if (failures + rejected > 0) {
+	return { queues, failures, missed };
+}
+
+function logUserExtensionCounts(
+	loaded: LoadExtensionsResult | undefined,
+	counts: ProviderQueueCounts,
+): void {
+	const total = (loaded?.errors.length ?? 0) + counts.failures;
+	if (total > 0) {
 		log.warn(
-			`installed extensions: ${failures + rejected} load or registration failure(s) skipped for the model catalog`,
+			`user extensions: ${total} load or registration failure(s) skipped for the model catalog`,
+		);
+	}
+}
+
+function logInstalledHalfCounts(
+	{ failures, missed }: InstalledHalfQueues,
+	counts: ProviderQueueCounts,
+): void {
+	if (failures + counts.failures > 0) {
+		log.warn(
+			`installed extensions: ${failures + counts.failures} load or registration failure(s) skipped for the model catalog`,
 		);
 	}
 	if (missed > 0) {
@@ -492,21 +516,29 @@ function applyInstalledHalfLoads(
 			`installed extensions: ${missed} server half(es) ran out of the ${EXTENSION_LOAD_TIMEOUT_MS}ms catalog deadline; their providers join the catalog when a chat loads them`,
 		);
 	}
-	return { applied, registered };
+}
+
+function applyInstalledHalfLoads(
+	runtime: ModelRuntime,
+	loads: readonly InstalledHalfLoad[],
+	revision: number,
+): ExtensionProviderPass {
+	const installed = installedHalfQueues(loads);
+	// A later pass must not overturn a native registration pi applied last for the same id.
+	const counts = sumProviderQueues(
+		applyProviderQueues(runtime, installed.queues, { keepRegisteredNative: true }),
+	);
+	installedProviderRevisions.set(runtime, revision);
+	logInstalledHalfCounts(installed, counts);
+	return { applied: counts.applied, registered: counts.registered };
 }
 
 async function registerInstalledExtensionProviders(
 	runtime: ModelRuntime,
 	deadline: number,
-	options?: { virtualModels?: boolean },
 ): Promise<ExtensionProviderPass> {
 	const started = startInstalledHalfLoads(deadline);
-	return applyInstalledHalfLoads(
-		runtime,
-		await Promise.all(started.loads),
-		started.revision,
-		options,
-	);
+	return applyInstalledHalfLoads(runtime, await Promise.all(started.loads), started.revision);
 }
 
 async function createGeneration(paths: readonly string[]): Promise<PiRuntimeGeneration> {
@@ -590,9 +622,7 @@ async function applyInstalledExtensionProviders(): Promise<boolean> {
 		if (!generation) return false;
 		const deadline = Date.now() + EXTENSION_LOAD_TIMEOUT_MS;
 		// A virtual model's route binds the loader's session ctx, so only a chat's loader may register one.
-		const pass = await registerInstalledExtensionProviders(generation.runtime, deadline, {
-			virtualModels: false,
-		});
+		const pass = await registerInstalledExtensionProviders(generation.runtime, deadline);
 		if (pass.applied === 0) return false;
 		await refreshProviderCatalog(generation.runtime, deadline);
 		if (activeGeneration !== active) continue;

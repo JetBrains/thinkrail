@@ -20,7 +20,7 @@ import {
 import { observeLoggedErrors } from "../log";
 import {
 	buildResourceLoader,
-	installedExtensionFactories,
+	installedExtensionHalves,
 	setDisabledExtensionsResolver,
 } from "./extensions";
 import { packageSourceIdentity, setDisabledPackagesResolver } from "./packages";
@@ -32,7 +32,7 @@ import {
 import {
 	activatePiRuntimeGeneration,
 	type CatalogRefreshRuntime,
-	configureInstalledExtensionFactories,
+	configureInstalledExtensionHalves,
 	configurePiRuntime,
 	configurePiRuntimeGenerationInitializer,
 	configurePiRuntimeSessionExtensionExclusions,
@@ -53,7 +53,7 @@ beforeEach(() => {
 	delete process.env.PI_OFFLINE;
 });
 afterEach(() => {
-	configureInstalledExtensionFactories();
+	configureInstalledExtensionHalves();
 	setInstalledProviderPublisher(null);
 	if (priorOffline === undefined) delete process.env.PI_OFFLINE;
 	else process.env.PI_OFFLINE = priorOffline;
@@ -288,6 +288,36 @@ async function preparedGeneration(paths: readonly string[] = []) {
 	return prepared.generation;
 }
 
+/** A user extension that registers a native provider, for pi's ordinary-before-native precedence. */
+function nativeProviderExtensionSource(providerId: string): string {
+	const model = {
+		id: `${providerId}-model`,
+		name: `${providerId} model`,
+		provider: providerId,
+		api: "openai-completions",
+		baseUrl: `https://${providerId}.invalid/v1`,
+		reasoning: false,
+		input: ["text"],
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: 8192,
+		maxTokens: 1024,
+	};
+	return [
+		"export default function (pi) {",
+		"  pi.registerProvider({",
+		`    id: ${JSON.stringify(providerId)},`,
+		`    name: ${JSON.stringify(`${providerId} name`)},`,
+		`    baseUrl: ${JSON.stringify(`https://${providerId}.invalid/v1`)},`,
+		`    auth: { apiKey: { name: ${JSON.stringify(`${providerId} key`)}, resolve: async () => ({ auth: { apiKey: "fixture-key" }, source: "fixture" }) } },`,
+		`    getModels: () => [${JSON.stringify(model)}],`,
+		'    stream: () => { throw new Error("fixture providers never stream"); },',
+		'    streamSimple: () => { throw new Error("fixture providers never stream"); },',
+		"  });",
+		"}",
+		"",
+	].join("\n");
+}
+
 const installedHalfHooks = globalThis as typeof globalThis & {
 	__thinkrailInstalledHalfStarted?: (name: string) => void;
 	__thinkrailInstalledHalfGates?: Record<string, Promise<void>>;
@@ -392,7 +422,7 @@ function installedExtensionsFor(root: string, sources: readonly string[] = []) {
 test("providers registered by installed server halves join the shared catalog at startup", async () => {
 	await inAgentDir(async ({ root }) => {
 		const source = writeInstalledHalf(root, "installed-ext", { virtualModel: true });
-		configureInstalledExtensionFactories(installedExtensionFactories);
+		configureInstalledExtensionHalves(installedExtensionHalves);
 		const { stop } = installedExtensionsFor(root, [source]);
 		try {
 			await installedExtensions()?.reconcile();
@@ -412,7 +442,7 @@ test("a broken installed server half is skipped without failing the generation o
 	await inAgentDir(async ({ root }) => {
 		const broken = writeInstalledHalf(root, "broken-ext", { fail: true });
 		const working = writeInstalledHalf(root, "installed-ext");
-		configureInstalledExtensionFactories(installedExtensionFactories);
+		configureInstalledExtensionHalves(installedExtensionHalves);
 		const { stop } = installedExtensionsFor(root, [broken, working]);
 		const written: unknown[] = [];
 		const stderr = spyOn(process.stderr, "write");
@@ -443,7 +473,7 @@ test("installed halves load side by side, and their queues wait for registry ord
 	const started: string[] = [];
 	let openGate = () => {};
 	await inAgentDir(async ({ root }) => {
-		configureInstalledExtensionFactories(installedExtensionFactories);
+		configureInstalledExtensionHalves(installedExtensionHalves);
 		const { dataDir, stop } = installedExtensionsFor(root);
 		try {
 			await installedExtensions()?.reconcile();
@@ -480,7 +510,7 @@ test("installed halves load side by side, and their queues wait for registry ord
 test("an installed half that never settles is skipped at the shared deadline", async () => {
 	let signalStarted = () => {};
 	await inAgentDir(async ({ root }) => {
-		configureInstalledExtensionFactories(installedExtensionFactories);
+		configureInstalledExtensionHalves(installedExtensionHalves);
 		const { dataDir, stop } = installedExtensionsFor(root);
 		try {
 			await installedExtensions()?.reconcile();
@@ -513,7 +543,7 @@ test("halves overriding one provider id apply in registry order, not completion 
 	const started: string[] = [];
 	let openGate = () => {};
 	await inAgentDir(async ({ root }) => {
-		configureInstalledExtensionFactories(installedExtensionFactories);
+		configureInstalledExtensionHalves(installedExtensionHalves);
 		const { dataDir, stop } = installedExtensionsFor(root);
 		try {
 			await installedExtensions()?.reconcile();
@@ -533,12 +563,8 @@ test("halves overriding one provider id apply in registry order, not completion 
 			};
 			writeFileSync(join(dataDir, "extensions.json"), JSON.stringify({ extensions: [slow, fast] }));
 			await installedExtensions()?.reconcile();
-			const declared = installedExtensionFactories().map((factory) =>
-				typeof factory === "function" ? "" : factory.name,
-			);
-			expect(declared.findIndex((name) => name.endsWith("slow-ext"))).toBeLessThan(
-				declared.findIndex((name) => name.endsWith("fast-ext")),
-			);
+			const declared = installedExtensionHalves().map((half) => half.name);
+			expect(declared.indexOf("slow-ext")).toBeLessThan(declared.indexOf("fast-ext"));
 			const refreshing = refreshInstalledExtensionProviders();
 			await waitFor(() => started.includes("slow-ext") && started.includes("fast-ext"));
 			// The gated half settles last, as a slow factory next to a fast one would.
@@ -561,7 +587,7 @@ test("a half switched off while it loads keeps its queue out of the catalog", as
 	let openGate = () => {};
 	await inAgentDir(async ({ root }) => {
 		setDisabledExtensionsResolver(() => disabled);
-		configureInstalledExtensionFactories(installedExtensionFactories);
+		configureInstalledExtensionHalves(installedExtensionHalves);
 		const { dataDir, stop } = installedExtensionsFor(root);
 		let signalStarted = () => {};
 		const started = new Promise<void>((resolve) => {
@@ -595,13 +621,130 @@ test("a half switched off while it loads keeps its queue out of the catalog", as
 	});
 });
 
+test("a native user provider outranks an ordinary installed one, as a chat's loader would", async () => {
+	await inAgentDir(async ({ root, extensionsDir }) => {
+		writeFileSync(
+			join(extensionsDir, "native-provider.ts"),
+			nativeProviderExtensionSource("shared-provider"),
+		);
+		const source = writeInstalledHalf(root, "installed-ext", { providerId: "shared-provider" });
+		configureInstalledExtensionHalves(installedExtensionHalves);
+		const { stop } = installedExtensionsFor(root, [source]);
+		try {
+			await installedExtensions()?.reconcile();
+			const generation = await preparedGeneration();
+			expect(generation.runtime.getModels("shared-provider").map((model) => model.id)).toEqual([
+				"shared-provider-model",
+			]);
+		} finally {
+			stop();
+		}
+	});
+});
+
+test("a late refresh does not overturn a native registration for the same id", async () => {
+	let disabled = new Set(["installed-ext"]);
+	await inAgentDir(async ({ root, extensionsDir }) => {
+		writeFileSync(
+			join(extensionsDir, "native-provider.ts"),
+			nativeProviderExtensionSource("shared-provider"),
+		);
+		const source = writeInstalledHalf(root, "installed-ext", { providerId: "shared-provider" });
+		setDisabledExtensionsResolver(() => disabled);
+		configureInstalledExtensionHalves(installedExtensionHalves);
+		const { stop } = installedExtensionsFor(root, [source]);
+		try {
+			await installedExtensions()?.reconcile();
+			const generation = await preparedGeneration();
+			activatePiRuntimeGeneration(generation);
+			const registerProvider = spyOn(generation.runtime, "registerProvider");
+			try {
+				disabled = new Set();
+				expect(await refreshInstalledExtensionProviders()).toBe(false);
+				expect(registerProvider).not.toHaveBeenCalled();
+				expect(generation.runtime.getModels("shared-provider").map((model) => model.id)).toEqual([
+					"shared-provider-model",
+				]);
+			} finally {
+				registerProvider.mockRestore();
+			}
+		} finally {
+			setDisabledExtensionsResolver(null);
+			stop();
+		}
+	});
+});
+
+test("a half replaced while it loads registers neither id until the next pass", async () => {
+	let openGate = () => {};
+	await inAgentDir(async ({ root }) => {
+		configureInstalledExtensionHalves(installedExtensionHalves);
+		const { dataDir, stop } = installedExtensionsFor(root);
+		try {
+			await installedExtensions()?.reconcile();
+			const generation = await preparedGeneration();
+			activatePiRuntimeGeneration(generation);
+			const before = writeInstalledHalf(root, "gated-ext", { gate: true });
+			installedHalfHooks.__thinkrailInstalledHalfStarted = () => {};
+			installedHalfHooks.__thinkrailInstalledHalfGates = {
+				"gated-ext": new Promise<void>((resolve) => {
+					openGate = resolve;
+				}),
+			};
+			writeFileSync(join(dataDir, "extensions.json"), JSON.stringify({ extensions: [before] }));
+			await installedExtensions()?.reconcile();
+			const refreshing = refreshInstalledExtensionProviders();
+			await waitFor(() => generation.runtime.getRegisteredProviderIds().length === 0);
+			// The folder is updated while its first load is still running.
+			writeInstalledHalf(root, "gated-ext", { providerId: "gated-ext-v2" });
+			await installedExtensions()?.reconcile();
+			openGate();
+			expect(await refreshing).toBe(false);
+			expect(generation.runtime.getRegisteredProviderIds()).not.toContain("gated-ext");
+			expect(await refreshInstalledExtensionProviders()).toBe(true);
+			expect(generation.runtime.getRegisteredProviderIds()).toContain("gated-ext-v2");
+			expect(generation.runtime.getRegisteredProviderIds()).not.toContain("gated-ext");
+		} finally {
+			delete installedHalfHooks.__thinkrailInstalledHalfStarted;
+			delete installedHalfHooks.__thinkrailInstalledHalfGates;
+			stop();
+		}
+	});
+});
+
+test("a replacement under one name reaches a candidate activated after it", async () => {
+	await inAgentDir(async ({ root }) => {
+		const source = writeInstalledHalf(root, "swap-ext");
+		configureInstalledExtensionHalves(installedExtensionHalves);
+		const { stop } = installedExtensionsFor(root, [source]);
+		try {
+			await installedExtensions()?.reconcile();
+			const active = await preparedGeneration();
+			activatePiRuntimeGeneration(active);
+			const candidate = await preparedGeneration();
+			expect(candidate.runtime.getRegisteredProviderIds()).toContain("swap-ext");
+			writeInstalledHalf(root, "swap-ext", { providerId: "swap-ext-v2" });
+			await installedExtensions()?.reconcile();
+			expect(await refreshInstalledExtensionProviders()).toBe(true);
+			expect(active.runtime.getRegisteredProviderIds()).toContain("swap-ext-v2");
+			activatePiRuntimeGeneration(candidate);
+			await waitFor(async () =>
+				(await getPiRuntimeGeneration()).extensionProviderIds.has("swap-ext-v2"),
+			);
+			expect(candidate.runtime.getRegisteredProviderIds()).toContain("swap-ext-v2");
+		} finally {
+			stop();
+		}
+	});
+});
+
 test("a generation activated after the installed set changed refreshes and publishes", async () => {
 	let disabled = new Set(["nudge-ext"]);
 	let published = 0;
 	await inAgentDir(async ({ root }) => {
 		const source = writeInstalledHalf(root, "nudge-ext");
 		setDisabledExtensionsResolver(() => disabled);
-		configureInstalledExtensionFactories(installedExtensionFactories);
+		configureInstalledExtensionHalves(installedExtensionHalves);
 		const { stop } = installedExtensionsFor(root, [source]);
 		try {
 			await installedExtensions()?.reconcile();
@@ -658,7 +801,7 @@ test("installed discovery starts while a stalled user extension still holds the 
 				"",
 			].join("\n"),
 		);
-		configureInstalledExtensionFactories(installedExtensionFactories);
+		configureInstalledExtensionHalves(installedExtensionHalves);
 		const { stop } = installedExtensionsFor(root, [source]);
 		installedHalfHooks.__thinkrailInstalledHalfStarted = (name) => started.push(name);
 		try {
@@ -685,7 +828,7 @@ test("a half that needs the session while loading is skipped, and the others sti
 	await inAgentDir(async ({ root }) => {
 		const eager = writeInstalledHalf(root, "eager-ext", { sessionAtLoad: true });
 		const working = writeInstalledHalf(root, "installed-ext");
-		configureInstalledExtensionFactories(installedExtensionFactories);
+		configureInstalledExtensionHalves(installedExtensionHalves);
 		const { stop } = installedExtensionsFor(root, [eager, working]);
 		try {
 			await installedExtensions()?.reconcile();
@@ -702,7 +845,7 @@ test("a generation swap during a late refresh re-applies providers to the new ge
 	let openGate = () => {};
 	let signalStarted = () => {};
 	await inAgentDir(async ({ root }) => {
-		configureInstalledExtensionFactories(installedExtensionFactories);
+		configureInstalledExtensionHalves(installedExtensionHalves);
 		const { dataDir, stop } = installedExtensionsFor(root);
 		const started = new Promise<void>((resolve) => {
 			signalStarted = resolve;
@@ -723,10 +866,10 @@ test("a generation swap during a late refresh re-applies providers to the new ge
 			const refreshing = refreshInstalledExtensionProviders();
 			await started;
 			// The new generation boots before the swap completes, so it misses the half; the retry adds it.
-			configureInstalledExtensionFactories(() => []);
+			configureInstalledExtensionHalves(() => []);
 			const second = await preparedGeneration();
 			activatePiRuntimeGeneration(second);
-			configureInstalledExtensionFactories(installedExtensionFactories);
+			configureInstalledExtensionHalves(installedExtensionHalves);
 			openGate();
 			await refreshing;
 			expect(first.runtime.getRegisteredProviderIds()).toContain("gated-ext");
@@ -747,7 +890,7 @@ test("a generation prepared before the installed registry is up gets providers f
 		const generation = await preparedGeneration();
 		activatePiRuntimeGeneration(generation);
 		expect(generation.runtime.getRegisteredProviderIds()).not.toContain("late-boot-ext");
-		configureInstalledExtensionFactories(installedExtensionFactories);
+		configureInstalledExtensionHalves(installedExtensionHalves);
 		const { stop } = installedExtensionsFor(root, [source]);
 		try {
 			await installedExtensions()?.reconcile();
@@ -765,7 +908,7 @@ test("a generation prepared before the installed registry is up gets providers f
 
 test("providers from a half installed after startup join the active catalog", async () => {
 	await inAgentDir(async ({ root }) => {
-		configureInstalledExtensionFactories(installedExtensionFactories);
+		configureInstalledExtensionHalves(installedExtensionHalves);
 		const { dataDir, stop } = installedExtensionsFor(root);
 		try {
 			await installedExtensions()?.reconcile();
@@ -789,7 +932,7 @@ test("switching an installed extension on re-runs the late pass", async () => {
 		const source = writeInstalledHalf(root, "switch-ext");
 		let disabled = new Set(["switch-ext"]);
 		setDisabledExtensionsResolver(() => disabled);
-		configureInstalledExtensionFactories(installedExtensionFactories);
+		configureInstalledExtensionHalves(installedExtensionHalves);
 		const { stop } = installedExtensionsFor(root, [source]);
 		try {
 			await installedExtensions()?.reconcile();
@@ -810,7 +953,7 @@ test("switching an installed extension on re-runs the late pass", async () => {
 
 test("a late refresh leaves virtual models to the chat that registers them", async () => {
 	await inAgentDir(async ({ root }) => {
-		configureInstalledExtensionFactories(installedExtensionFactories);
+		configureInstalledExtensionHalves(installedExtensionHalves);
 		const { dataDir, stop } = installedExtensionsFor(root);
 		try {
 			await installedExtensions()?.reconcile();

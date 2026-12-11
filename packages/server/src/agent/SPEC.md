@@ -101,18 +101,18 @@ re-opened transcripts provider-valid.
     out — are handed to a loader as `extensionFactories` (they are not files), one loader per half, and the
     provider and native-provider registrations they queue apply to the candidate runtime. Every half starts
     together, so a half that never settles is the only one abandoned at the deadline, and a half's factories
-    stay in one loader. The queues are held until the last load settles and then replayed in registry order,
-    ordinary registrations before native ones — the order pi's own session loader applies them in — so two
-    halves registering one provider id leave the same last declaration whichever finished first. Both
-    discovery paths, the user set and the installed halves, start at the same moment under the pass's one
-    10 s deadline, so a stalled user extension cannot consume the installed halves' budget; their queues
-    still apply user-first. A half that loads while its extension is switched off or removed keeps its
-    queue out: the factory source is read again at apply time. Ids either set registered are
-    `extensionProviderIds`. The pass registers no virtual model: a chat's loader owns those (below). The
-    host prepares its first generation before it wires the factory source and starts the installed
-    registry, so there installed providers normally arrive through
-    `refreshInstalledExtensionProviders` on the first reconcile, shortly after the server listens; a
-    generation prepared later (a Central rebuild) loads them here.
+    stay in one loader. The queues are held until the last load settles, then both sources apply as one pass:
+    every ordinary registration in queue order (the user set first, then the halves in registry order), then
+    every native one the same way — the order pi's own session loader uses — so a provider id two sources
+    declare ends on the same registration in the catalog and in a chat, native over ordinary. Both discovery
+    paths start at the same moment under the pass's one 10 s deadline, so a stalled user extension cannot
+    consume the installed halves' budget. A half's queue applies only while the half is still the registry
+    entry it loaded from — same name *and* same descriptor fingerprint — so one switched off, removed or
+    replaced mid-load registers nothing. Ids either set registered are `extensionProviderIds`. The pass
+    registers no virtual model: a chat's loader owns those (below). The host prepares its first generation
+    before it wires the factory source and starts the installed registry, so there installed providers
+    normally arrive through `refreshInstalledExtensionProviders` on the first reconcile, shortly after the
+    server listens; a generation prepared later (a Central rebuild) loads them here.
     Unlike the strict pass it never fails a candidate: a failed load or a rejected registration skips only
     that item, and the pass, refresh included, is bounded by 10 s (`EXTENSION_LOAD_TIMEOUT_MS`, the installed
     loader's bound too): a load still running then is abandoned
@@ -135,10 +135,13 @@ re-opened transcripts provider-valid.
     removed after preparation keeps
     its registrations until the next generation or restart, since that hook only adds; that hook replays
     providers and native providers only, because a virtual model's route binds the session that registered
-    it and a chat's loader owns those; a package switched off after preparation keeps its registrations
+    it and a chat's loader owns those, and it leaves an ordinary registration alone when that id is already
+    native on the runtime, so a later pass keeps the precedence pi gave it; a package switched off after
+    preparation keeps its registrations
     until then, and one switched on after preparation reaches the runtime through the same hook, which the
     settings publisher re-runs when `disabledExtensions` changes. Each pass records the installed set it
-    read, and activating a generation whose catalog predates the current one runs that hook against itself:
+    read — names and descriptor fingerprints — and activating a generation whose catalog predates the
+    current one, a replacement under an unchanged name included, runs that hook against itself:
     a half switched on, off, installed or removed while a candidate was preparing still reaches the
     generation that replaces it, with no later reconcile required, and the pass publishes through the same
     seam so the client re-reads `model.list` after the provider is in.
@@ -1537,8 +1540,9 @@ re-opened transcripts provider-valid.
   the runtime-generation facade (`usePiRuntime`, candidate prepare/activate, current generation id, and the
   closed `load-failed` outcome—no manager internals) plus `configurePiRuntime`/factory test seams, the
   pre-bootstrap `configurePiRuntimeGenerationInitializer` composition seam,
-  `configureInstalledExtensionFactories` with `installedExtensionFactories` (the installed server halves
-  the catalog pass loads), `refreshInstalledExtensionProviders` (the reconcile hook's late pass) and
+  `configureInstalledExtensionHalves` with `installedExtensionHalves` and its `InstalledExtensionHalf`
+  (the installed server halves the catalog pass loads, each with its registry identity),
+  `refreshInstalledExtensionProviders` (the reconcile hook's late pass) and
   `setInstalledProviderPublisher` (the host's `provider.changed` seam for that pass);
   `listModelContextSettings` /
   `setModelContextWindow` (the `modelContext` adapter); `disableSessionServerFallback` (the `serverFallback` repair); `readCacheWarmingSetting` / `writeCacheWarmingMode`
