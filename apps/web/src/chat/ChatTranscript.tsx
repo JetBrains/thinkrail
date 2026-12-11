@@ -67,7 +67,7 @@ import { TranscriptItem, TranscriptProvider } from "./TranscriptItem";
 import { useToolInteraction } from "./toolInteraction";
 import { DefaultToolRenderer, useToolRegistry, useToolRenderer } from "./toolRegistry";
 import { newestContentRowId } from "./transcriptNavigation";
-import { ChatTurnView, type DividerReveal } from "./turns";
+import { ChatTurnView, type DividerReveal, type StillRunning } from "./turns";
 import { type ChatReadingPosition, useChatScroll } from "./useChatScroll";
 import { useTranscriptNavigation } from "./useTranscriptNavigation";
 import { useTranscriptSync } from "./useTranscriptSync";
@@ -218,7 +218,7 @@ const ChatTranscript = forwardRef<
 		resultOpener: ChatActions["resultOpener"];
 		onTryAgain: () => void;
 		historyOpen: boolean;
-		stillRunning: { count: number; onOpen: () => void } | undefined;
+		stillRunning: StillRunning | undefined;
 		readMcpOutput?: ChatActions["readMcpOutput"];
 		openMcpSettings?: ChatActions["openMcpSettings"];
 		openProviderSettings?: ChatActions["openProviderSettings"];

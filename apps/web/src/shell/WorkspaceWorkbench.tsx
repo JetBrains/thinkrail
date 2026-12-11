@@ -71,6 +71,7 @@ import {
 	selectChatWorkspaceTitle,
 	selectContextProject,
 	selectDiffTabTargetRef,
+	selectLayoutToolShowing,
 	selectRailPlanSessionId,
 	selectReviewDraftCount,
 	selectSessionNeedsAttention,
@@ -100,7 +101,6 @@ import {
 	collectAllGroups,
 	findPlacedResource,
 	findTabLocation,
-	isToolShowing,
 	type LayoutAuxiliaryRegion,
 	type LayoutCenterTab,
 	type LayoutTab,
@@ -532,7 +532,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 		const layoutAttention = state.layoutAttentionByWorkspace[workspaceId];
 		return layout && layoutAttention
 			? {
-					reviewShowing: isToolShowing(layout, layoutAttention, "review"),
+					reviewShowing: selectLayoutToolShowing(state, workspaceId, "review"),
 					showingKey: showingAuxiliaryKey(layout, layoutAttention),
 				}
 			: { reviewShowing: false, showingKey: "" };

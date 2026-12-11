@@ -110,6 +110,8 @@ function resetClientPreference(key: ClientPreferenceKey): void {
 		state.setMarkdownOutlineSide(CLIENT_DEFAULTS.markdownOutlineSide);
 	} else if (key === "composerCollapse") {
 		state.setComposerCollapse(CLIENT_DEFAULTS.composerCollapse);
+	} else if (key === "resourcesCardPinned") {
+		state.setResourcesCardPinned(CLIENT_DEFAULTS.resourcesCardPinned);
 	} else state.setChatMessageOrder(CLIENT_DEFAULTS.chatMessageOrder);
 }
 

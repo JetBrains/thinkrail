@@ -141,12 +141,12 @@ test("natural command completion refreshes Resources and survives transcript hyd
 	await expect(trigger).toHaveAttribute("data-resources-active", "1", { timeout: 180_000 });
 	const bubble = page.getByTestId("island-bubble-commands");
 	await expect(bubble).toHaveAccessibleName("1 command running");
-	const pane = await openResources(page);
-	await expect(pane.locator(commandRows)).toHaveAttribute("data-status", "running");
 	await bubble.click();
 	const card = page.getByTestId("resources-card");
 	await expect(card.locator(commandRows)).toHaveAttribute("data-status", "running");
 	await page.keyboard.press("Escape");
+	const pane = await openResources(page);
+	await expect(pane.locator(commandRows)).toHaveAttribute("data-status", "running");
 	await expect(trigger).toHaveAttribute("data-resources-active", "0", { timeout: 60_000 });
 	await expect(bubble).toHaveCount(0);
 	const result = page.getByTestId("background-command-completion");

@@ -199,16 +199,6 @@ function showingAuxiliaryEntries(document: WorkspaceLayoutDocument, attention: L
 	);
 }
 
-export function isToolShowing(
-	document: WorkspaceLayoutDocument,
-	attention: LayoutAttention,
-	tool: LayoutToolId,
-): boolean {
-	return showingAuxiliaryEntries(document, attention).some(
-		(entry) => entry.kind === "tool" && entry.tool === tool,
-	);
-}
-
 export function showingAuxiliaryKey(
 	document: WorkspaceLayoutDocument,
 	attention: LayoutAttention,

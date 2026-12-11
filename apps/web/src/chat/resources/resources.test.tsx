@@ -57,17 +57,36 @@ const rosterProps: ComponentProps<typeof resources.ResourcesRoster> = {
 	onStopSubagent: () => {},
 	onStopAll: () => {},
 };
-const cardProps: ComponentProps<typeof resources.ResourcesCard> = {
-	kind: "all",
+const cardProps: resources.ResourcesCardProps = {
+	placement: "floating",
+	pinned: false,
+	highlight: null,
+	doneShown: {},
 	commands: [],
 	subagents: [],
+	finishedCommands: [],
+	finishedSubagents: [],
+	history: { commands: noTally, subagents: noTally },
 	now: NOW,
 	authoritative: true,
 	actions: {},
-	onInspect: () => {},
-	onOpenResources: () => {},
+	onToggleDone: () => {},
+	onOpen: () => {},
+	onOpenAll: () => {},
+	onTogglePin: () => {},
+	onClose: () => {},
+	onOpenMcpSettings: () => {},
 	onStopCommand: () => {},
 	onStopSubagent: () => {},
+};
+const renderCard = (overrides: Partial<resources.ResourcesCardProps>) =>
+	renderRoster(<resources.ResourcesCard {...cardProps} {...overrides} />);
+const openingTag = (html: string, testId: string) =>
+	html.match(new RegExp(`<[^<>]*data-testid="${testId}"[^<>]*>`))?.[0] ?? "";
+const columnHtml = (html: string, kind: string) => {
+	const start = html.indexOf(`data-kind="${kind}"`);
+	const next = html.indexOf('data-testid="resources-card-column"', start);
+	return html.slice(start, next === -1 ? undefined : next);
 };
 
 test("resource primitives keep their props-only import boundary", () => {
@@ -135,12 +154,13 @@ test("the row vocabulary collapses wire statuses into one live and three settled
 	expect(order).toEqual(["build", "stopping", "child", "late"]);
 });
 
-test("ChatView mounts the bubbles and reveals the Resources tool, whose pane mounts the roster and watches MCP", () => {
+test("ChatView mounts the bubbles and the card in both slots and reveals the Resources tool, whose pane mounts the roster and watches MCP", () => {
 	const chat = readFileSync(`${import.meta.dir}/../ChatView.tsx`, "utf8");
 	expect(chat).toContain("<IslandBubbles");
+	expect(chat).toContain("<DockedResourcesCard");
+	expect(chat).toContain("<FloatingResourcesCard");
 	expect(chat).toContain('requestToolView(workspaceId, "resources")');
-	expect(chat).toContain("if (resources.knownUnsupported) setStopAllOpen(false);");
-	expect(chat).not.toMatch(/ResourcesRoster|inert=|watchMcpWorkspace/);
+	expect(chat).not.toMatch(/ResourcesRoster|inert=|watchMcpWorkspace|StopAllSubagentsDialog/);
 	const transcript = readFileSync(`${import.meta.dir}/../ChatTranscript.tsx`, "utf8");
 	expect(transcript).not.toMatch(/inert=|inspectorOpen|resourcesOverlay/);
 	const pane = readFileSync(`${import.meta.dir}/../ResourcesRailPane.tsx`, "utf8");
@@ -148,77 +168,113 @@ test("ChatView mounts the bubbles and reveals the Resources tool, whose pane mou
 	expect(pane).toContain("watchMcpWorkspace(workspaceId)");
 });
 
-test("a bubble card lists its kind's live rows oldest-first with escaped text, one inspect control and stop, and a way into Resources", () => {
-	const html = renderToStaticMarkup(
-		<resources.ResourcesCard
-			{...cardProps}
-			commands={[
-				{ ...command, id: "stopping", status: "stopping", startedAt: NOW - 6 * 60_000 },
-				command,
-			]}
-			subagents={[child]}
-		/>,
-	);
+test("the card shows Commands, Subagents and MCP columns of one-line live rows with escaped text, and the tools in the column-header row", () => {
+	const html = renderCard({
+		commands: [
+			{ ...command, id: "stopping", status: "stopping", startedAt: NOW - 6 * 60_000 },
+			command,
+		],
+		subagents: [child],
+		mcpServers: [],
+		highlight: "subagent",
+	});
 	expect(html).toContain('data-testid="resources-card"');
+	expect(html).toContain('data-placement="floating"');
+	expect(html).toContain('data-pinned="false"');
+	expect(
+		[...html.matchAll(/data-testid="resources-card-column" data-kind="(\w+)"/g)].map(
+			(match) => match[1],
+		),
+	).toEqual(["command", "subagent", "mcp"]);
+	expect(html).toContain("@[600px]:grid-cols-3");
+	expect(html).toMatch(/data-kind="subagent" data-highlighted="true"/);
+	expect(html).toMatch(/data-kind="command" data-highlighted="false"/);
 	expect(html.indexOf('data-resource-id="stopping"')).toBeLessThan(
 		html.indexOf('data-resource-id="build"'),
 	);
-	expect(html.indexOf('data-resource-id="build"')).toBeLessThan(
-		html.indexOf('data-resource-id="child"'),
-	);
-	expect(html).toMatch(
-		/data-testid="resource-inspect"[^>]*>[\s\S]*?Build &lt;script&gt;[\s\S]*?echo/,
-	);
-	expect(html).toContain('data-state="working"');
+	expect(html).toMatch(/data-testid="resource-inspect"[^>]*>[\s\S]*?Build &lt;script&gt;/);
+	expect(html).toMatch(/class="group grid h-20 /);
 	expect(html).toContain("4 min");
+	expect(html).toContain("Stopping…");
 	expect(html).toMatch(/data-testid="resource-stop"[^>]*disabled/);
-	expect(html).toContain("3 active");
-	expect(html).toMatch(/data-testid="resources-card-open"[^>]*>Open Resources/);
 	expect(html).not.toContain("<img");
 	expect(html).not.toContain("<b>");
+	expect(columnHtml(html, "mcp")).toContain("No calls in this chat");
+	expect(html.match(/data-testid="resources-card-open-all"/g)).toHaveLength(1);
+	expect(html.match(/data-testid="resources-card-pin"/g)).toHaveLength(1);
+	expect(openingTag(html, "resources-card-pin")).toContain('aria-pressed="false"');
+	expect(html).toContain('data-testid="resources-card-close"');
+	expect(html).not.toContain("resources-card-stop-all");
 
-	const commandsOnly = renderToStaticMarkup(
-		<resources.ResourcesCard
-			{...cardProps}
-			kind="command"
-			commands={[command]}
-			subagents={[child]}
-		/>,
-	);
-	expect(commandsOnly).toContain("Commands");
-	expect(commandsOnly).not.toContain('data-resource-id="child"');
-	expect(commandsOnly).not.toContain('data-testid="resources-card-stop-all"');
-	const subagentsOnly = renderToStaticMarkup(
-		<resources.ResourcesCard
-			{...cardProps}
-			kind="subagent"
-			commands={[command]}
-			subagents={[child]}
-			onStopAll={() => {}}
-		/>,
-	);
-	expect(subagentsOnly).toContain("Subagents");
-	expect(subagentsOnly).not.toContain('data-resource-id="build"');
-	expect(subagentsOnly).toContain('data-testid="resources-card-stop-all"');
+	const twoColumns = renderCard({ commands: [command] });
+	expect(twoColumns.match(/data-testid="resources-card-column"/g)).toHaveLength(2);
+	expect(twoColumns).toContain("@[400px]:grid-cols-2");
+	expect(twoColumns).toContain("Nothing running");
 
-	const cardFor = (staleness: "disconnected" | "refreshFailed" | "unavailable" | "refreshing") =>
-		renderToStaticMarkup(
-			<resources.ResourcesCard
-				{...cardProps}
-				commands={[1, 2, 3, 4, 5].map((n) => ({ ...command, id: `c${n}` }))}
-				authoritative={false}
-				staleness={staleness}
-			/>,
-		);
+	const docked = renderCard({ commands: [command], placement: "docked", pinned: true });
+	expect(docked).toContain('data-placement="docked"');
+	expect(openingTag(docked, "resources-card-pin")).toContain('aria-pressed="true"');
+	expect(docked).not.toContain('data-testid="resources-card-close"');
+
+	const stale = (staleness: "disconnected" | "refreshFailed" | "unavailable" | "refreshing") =>
+		renderCard({ commands: [command], authoritative: false, staleness });
+	expect(stale("disconnected")).toMatch(/data-testid="resource-stop"[^>]*disabled/);
+	expect(stale("disconnected")).toMatch(/data-staleness="disconnected"[^>]*>[\s\S]*?reconnecting/);
+	expect(stale("refreshFailed")).toContain("out of date");
+	expect(stale("unavailable")).toContain("out of date");
+	expect(stale("refreshing")).toContain("updating");
+});
+
+test("+N done shows a column's newest five finishes, and the MCP column lists only servers this chat called or that need attention", () => {
+	const finished = [1, 2, 3, 4, 5, 6, 7].map(
+		(n): BackgroundCommandSummary => ({
+			...command,
+			id: `done-${n}`,
+			status: "completed",
+			exitCode: 0,
+			finishedAt: NOW - n * 60_000,
+		}),
+	);
+	const history = { commands: { ...noTally, done: 9 }, subagents: noTally };
+	const collapsed = renderCard({ finishedCommands: finished, history });
+	expect(columnHtml(collapsed, "command")).toMatch(
+		/data-testid="resources-card-done" aria-expanded="false"[^>]*>\+9 done/,
+	);
+	expect(collapsed).not.toContain("done-1");
+	expect(columnHtml(collapsed, "subagent")).not.toContain("resources-card-done");
+	const expanded = renderCard({
+		finishedCommands: finished,
+		history,
+		doneShown: { command: true },
+	});
+	expect([...expanded.matchAll(/data-resource-id="(done-\d)"/g)].map((match) => match[1])).toEqual([
+		"done-1",
+		"done-2",
+		"done-3",
+		"done-4",
+		"done-5",
+	]);
+	expect(expanded).toContain("Done");
+
+	const servers: McpServerResourceSummary[] = [
+		{ name: "linear", state: "connected", toolCount: 4, transport: "stdio" },
+		{ name: "figma", state: "needs-sign-in", transport: "http" },
+		{ name: "idle", state: "connected", toolCount: 2, transport: "stdio" },
+		{ name: "docs", state: "connected", toolCount: 1, transport: "stdio" },
+	];
+	const html = renderCard({
+		mcpServers: servers,
+		mcpUsage: { linear: { calls: 4, failed: 1, lastAt: NOW - 2 * 60_000 } },
+	});
+	const mcp = columnHtml(html, "mcp");
 	expect(
-		renderToStaticMarkup(
-			<resources.ResourcesCard {...cardProps} commands={[command]} authoritative={false} />,
-		),
-	).toMatch(/data-testid="resource-stop"[^>]*disabled/);
-	expect(cardFor("disconnected")).toContain("5 active · reconnecting");
-	expect(cardFor("refreshFailed")).toContain("5 active · out of date");
-	expect(cardFor("unavailable")).toContain("5 active · out of date");
-	expect(cardFor("refreshing")).toContain("5 active · updating");
+		[...mcp.matchAll(/data-testid="resource-mcp" data-name="(\w+)"/g)].map((m) => m[1]),
+	).toEqual(["linear", "figma"]);
+	expect(mcp).toContain("4 calls · 1 failed");
+	expect(mcp).toContain("2m ago");
+	expect(mcp).toContain("Needs sign-in");
+	expect(mcp).toMatch(/data-testid="resources-card-unused"[^>]*>\+2 unused/);
+	expect(mcp).toMatch(/MCP<\/h3><span[^>]*>2</);
 });
 
 test("the roster renders a listbox of one-line options whose accessible names carry the activity, selects nothing on its own, and keeps Stop beside the option", () => {
@@ -833,6 +889,69 @@ describe("the mounted roster", () => {
 		await fire(option("mcp:fixture"), "keydown", { key: "ArrowUp" });
 		expect(selected.slice(4)).toEqual(["child", "child"]);
 		expect(opened).toHaveLength(4);
+		await act(async () => root.unmount());
+	});
+
+	test("a card row previews on click and keeps on double-click, and the card's toggles and tools call back", async () => {
+		const calls: string[] = [];
+		const container = dom.document.createElement("div");
+		dom.document.body.appendChild(container);
+		const root = createRoot(container);
+		await act(async () =>
+			root.render(
+				<TooltipProvider>
+					<resources.ResourcesCard
+						{...cardProps}
+						commands={[command]}
+						finishedSubagents={[{ ...child, status: "completed", finishedAt: NOW }]}
+						mcpServers={[
+							{ name: "fixture", state: "connected", toolCount: 2, transport: "stdio" },
+							{ name: "spare", state: "connected", toolCount: 2, transport: "stdio" },
+						]}
+						mcpUsage={{ fixture: { calls: 1, failed: 0, lastAt: NOW } }}
+						onOpen={(target, intent) =>
+							calls.push(`${intent}:${target.resource}:${target.resourceId}`)
+						}
+						onToggleDone={(kind) => calls.push(`done:${kind}`)}
+						onOpenAll={() => calls.push("open-all")}
+						onTogglePin={() => calls.push("pin")}
+						onClose={() => calls.push("close")}
+						onOpenMcpSettings={() => calls.push("settings")}
+					/>
+				</TooltipProvider>,
+			),
+		);
+		const inspect = (id: string) => {
+			const found = container
+				.querySelector(`[data-resource-id="${id}"]`)
+				?.querySelector('[data-testid="resource-inspect"]');
+			if (!found) throw new Error(`no row ${id}`);
+			return found;
+		};
+		const byTestId = (id: string) => {
+			const found = container.querySelector(`[data-testid="${id}"]`);
+			if (!found) throw new Error(`no ${id}`);
+			return found;
+		};
+		await fire(inspect("build"), "click", { detail: 1 });
+		await fire(inspect("build"), "click", { detail: 2 });
+		await fire(inspect("build"), "dblclick");
+		await fire(inspect("mcp:fixture"), "click", { detail: 0 });
+		await fire(byTestId("resources-card-done"), "click");
+		await fire(byTestId("resources-card-unused"), "click");
+		await fire(byTestId("resources-card-open-all"), "click");
+		await fire(byTestId("resources-card-pin"), "click");
+		await fire(byTestId("resources-card-close"), "click");
+		expect(calls).toEqual([
+			"preview:command:build",
+			"keep:command:build",
+			"preview:mcp:fixture",
+			"done:subagent",
+			"settings",
+			"open-all",
+			"pin",
+			"close",
+		]);
 		await act(async () => root.unmount());
 	});
 });

@@ -2,6 +2,7 @@ import {
 	type RemixiconComponentType,
 	RiCheckLine,
 	RiCornerDownLeftLine,
+	RiPlugLine,
 	RiRobot2Line,
 	RiStackLine,
 	RiTerminalBoxLine,
@@ -12,23 +13,32 @@ import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { cn } from "@thinkrail/ui/utils";
 import { type ComponentProps, type FocusEvent, type ReactNode, useEffect, useState } from "react";
 import { QueueCard, queueSize } from "./QueueCard";
-import { ResourcesCard } from "./resources";
+import type { ResourcesCardColumn } from "./resources";
 
 export type BubblePlacement = "island" | "header" | "footer";
 
 export const RECENT_FINISH_MS = 10_000;
 const QUEUE_SETTLE_MS = 500;
 
-type CardProps = Omit<ComponentProps<typeof ResourcesCard>, "kind">;
+export const RESOURCES_OPENER = "data-resources-opener";
+
+export interface BubbleResources {
+	commands: number;
+	subagents: number;
+	mcpAttention: number;
+	finishedAt: readonly number[];
+}
 
 export interface IslandBubblesProps {
 	placement: BubblePlacement;
 	opensDown?: boolean;
-	resources: (CardProps & { finishedAt: readonly number[] }) | null;
+	resources: BubbleResources | null;
+	openColumn: ResourcesCardColumn | null;
+	onOpenCard: (column: ResourcesCardColumn, opener: HTMLElement) => void;
+	onOpenFinished: (opener: HTMLElement) => void;
 	queue: SessionQueueState;
 	onEditQueued: ComponentProps<typeof QueueCard>["onEdit"];
 	onRemoveQueued: ComponentProps<typeof QueueCard>["onRemove"];
-	onOpenFinished: () => void;
 }
 
 export function recentFinishes(finishedAt: readonly number[], now: number): number[] {
@@ -58,13 +68,6 @@ const NO_FINISHES: readonly number[] = [];
 
 const stopFocus = (event: FocusEvent) => event.stopPropagation();
 
-function cardProps({
-	finishedAt: _finishedAt,
-	...card
-}: NonNullable<IslandBubblesProps["resources"]>): CardProps {
-	return card;
-}
-
 function useSettledQueue(queue: SessionQueueState, holding: boolean): SessionQueueState {
 	const [shown, setShown] = useState(queue);
 	const empty = queueSize(queue) === 0;
@@ -79,13 +82,7 @@ function useSettledQueue(queue: SessionQueueState, holding: boolean): SessionQue
 	return empty && holding ? shown : queue;
 }
 
-interface Group {
-	id: "subagents" | "commands" | "queue";
-	icon: RemixiconComponentType;
-	count: number;
-	label: string;
-	card: ReactNode;
-}
+type BubbleTone = "live" | "idle" | "warning";
 
 const BUBBLE_SIZE: Record<BubblePlacement, string> = {
 	island: "h-36 gap-4 px-12",
@@ -93,50 +90,54 @@ const BUBBLE_SIZE: Record<BubblePlacement, string> = {
 	footer: "h-24 gap-4 px-8",
 };
 
+const BUBBLE_TONE: Record<BubbleTone, string> = {
+	live: "border-primary-muted text-text-default",
+	idle: "border-border-muted text-text-muted",
+	warning: "border-feedback-warning-muted text-feedback-warning",
+};
+
 function Bubble({
 	testId,
 	icon: Icon,
-	count,
+	badge,
 	label,
-	live,
+	tone,
 	placement,
 	className,
-	card,
-	open = false,
-	onOpenChange,
-	opensDown = false,
-	onClick,
-}: {
+	expanded,
+	onOpen,
+	...trigger
+}: Omit<ComponentProps<"button">, "children"> & {
 	testId: string;
 	icon: RemixiconComponentType;
-	count: number;
+	badge: ReactNode;
 	label: string;
-	live: boolean;
+	tone: BubbleTone;
 	placement: BubblePlacement;
-	className?: string | undefined;
-	card?: ReactNode;
-	open?: boolean;
-	onOpenChange?: (open: boolean) => void;
-	opensDown?: boolean;
-	onClick?: () => void;
+	expanded?: boolean | undefined;
+	onOpen?: ((opener: HTMLElement) => void) | undefined;
 }) {
-	const button = (
+	return (
 		<button
 			type="button"
 			data-testid={testId}
-			data-live={live}
+			data-live={tone === "live"}
+			data-state={expanded ? "open" : undefined}
 			aria-label={label}
-			onClick={onClick}
+			aria-expanded={expanded}
+			{...(onOpen ? { [RESOURCES_OPENER]: "" } : {})}
+			onClick={onOpen ? (event) => onOpen(event.currentTarget) : undefined}
+			{...trigger}
 			className={cn(
 				"relative flex shrink-0 items-center rounded-full border bg-control-bg tr-text-metadata transition-colors hover:bg-control-bg-hovered focus-visible:focus-ring data-[state=open]:bg-control-bg-selected",
-				live ? "border-primary-muted text-text-default" : "border-border-muted text-text-muted",
+				BUBBLE_TONE[tone],
 				BUBBLE_SIZE[placement],
 				className,
 			)}
 		>
 			<Icon className="size-14 shrink-0" aria-hidden />
-			<span className="tabular-nums">{count}</span>
-			{live ? (
+			<span className="tabular-nums">{badge}</span>
+			{tone === "live" ? (
 				<span
 					aria-hidden
 					className="absolute top-2 right-2 size-6 rounded-full bg-primary motion-safe:animate-working"
@@ -144,67 +145,30 @@ function Bubble({
 			) : null}
 		</button>
 	);
-	if (!card) return button;
-	return (
-		<Popover open={open} {...(onOpenChange ? { onOpenChange } : {})}>
-			<PopoverTrigger asChild>{button}</PopoverTrigger>
-			<PopoverContent
-				side={opensDown ? "bottom" : "top"}
-				align="end"
-				className="max-h-[min(420px,var(--radix-popover-content-available-height))] w-[min(420px,calc(100vw-16px))] overflow-y-auto p-4"
-			>
-				{card}
-			</PopoverContent>
-		</Popover>
-	);
 }
 
 export function IslandBubbles({
 	placement,
 	opensDown = false,
 	resources,
+	openColumn,
+	onOpenCard,
+	onOpenFinished,
 	queue,
 	onEditQueued,
 	onRemoveQueued,
-	onOpenFinished,
 }: IslandBubblesProps) {
 	const t = useT();
-	const [openId, setOpenId] = useState<string | null>(null);
-	const shownQueue = useSettledQueue(queue, openId === "queue" || openId === "stack");
+	const [queueOpen, setQueueOpen] = useState(false);
+	const shownQueue = useSettledQueue(queue, queueOpen);
 	const finished = useRecentFinished(resources?.finishedAt ?? NO_FINISHES);
-	const card = resources ? cardProps(resources) : null;
-	const groups: Group[] = [];
-	if (card && card.subagents.length > 0) {
-		groups.push({
-			id: "subagents",
-			icon: RiRobot2Line,
-			count: card.subagents.length,
-			label: t("chat.bubbles.subagents", { count: card.subagents.length }),
-			card: <ResourcesCard kind="subagent" {...card} />,
-		});
-	}
-	if (card && card.commands.length > 0) {
-		groups.push({
-			id: "commands",
-			icon: RiTerminalBoxLine,
-			count: card.commands.length,
-			label: t("chat.bubbles.commands", { count: card.commands.length }),
-			card: <ResourcesCard kind="command" {...card} />,
-		});
-	}
+	const subagents = resources?.subagents ?? 0;
+	const commands = resources?.commands ?? 0;
+	const mcpAttention = resources?.mcpAttention ?? 0;
 	const queued = queueSize(shownQueue);
-	if (queued > 0) {
-		groups.push({
-			id: "queue",
-			icon: RiCornerDownLeftLine,
-			count: queued,
-			label: t("chat.bubbles.queue", { count: queued }),
-			card: <QueueCard queue={shownQueue} onEdit={onEditQueued} onRemove={onRemoveQueued} />,
-		});
-	}
-	if (groups.length === 0 && finished === 0) return null;
-	const total = groups.reduce((sum, group) => sum + group.count, 0);
-	const stacked = groups.length > 1;
+	if (subagents + commands + mcpAttention + queued === 0 && finished === 0) return null;
+	const stacked = subagents > 0 && commands > 0;
+	const work = subagents + commands;
 	return (
 		<fieldset
 			data-testid="island-bubbles"
@@ -214,53 +178,87 @@ export function IslandBubbles({
 			onBlur={placement === "footer" ? undefined : stopFocus}
 			className="m-0 flex shrink-0 items-center gap-4 border-0 p-0"
 		>
-			{groups.map((group) => (
+			{subagents > 0 ? (
 				<Bubble
-					key={group.id}
-					testId={`island-bubble-${group.id}`}
-					icon={group.icon}
-					count={group.count}
-					label={group.label}
-					live={group.id !== "queue"}
+					testId="island-bubble-subagents"
+					icon={RiRobot2Line}
+					badge={subagents}
+					label={t("chat.bubbles.subagents", { count: subagents })}
+					tone="live"
 					placement={placement}
-					opensDown={opensDown}
 					className={stacked ? "@max-md:hidden" : undefined}
-					card={group.card}
-					open={openId === group.id}
-					onOpenChange={(open) => setOpenId(open ? group.id : null)}
+					expanded={openColumn === "subagent"}
+					onOpen={(opener) => onOpenCard("subagent", opener)}
 				/>
-			))}
+			) : null}
+			{commands > 0 ? (
+				<Bubble
+					testId="island-bubble-commands"
+					icon={RiTerminalBoxLine}
+					badge={commands}
+					label={t("chat.bubbles.commands", { count: commands })}
+					tone="live"
+					placement={placement}
+					className={stacked ? "@max-md:hidden" : undefined}
+					expanded={openColumn === "command"}
+					onOpen={(opener) => onOpenCard("command", opener)}
+				/>
+			) : null}
 			{stacked ? (
 				<Bubble
 					testId="island-bubble-stack"
 					icon={RiStackLine}
-					count={total}
-					label={t("chat.bubbles.stack", { count: total })}
-					live={groups.some((group) => group.id !== "queue")}
+					badge={work}
+					label={t("chat.bubbles.stack", { count: work })}
+					tone="live"
 					placement={placement}
-					opensDown={opensDown}
 					className="@md:hidden"
-					open={openId === "stack"}
-					onOpenChange={(open) => setOpenId(open ? "stack" : null)}
-					card={
-						<div className="flex flex-col gap-8">
-							{groups.map((group) => (
-								<div key={group.id}>{group.card}</div>
-							))}
-						</div>
-					}
+					expanded={openColumn === "subagent" || openColumn === "command"}
+					onOpen={(opener) => onOpenCard("subagent", opener)}
 				/>
+			) : null}
+			{mcpAttention > 0 ? (
+				<Bubble
+					testId="island-bubble-mcp"
+					icon={RiPlugLine}
+					badge="!"
+					label={t("chat.bubbles.mcp", { count: mcpAttention })}
+					tone="warning"
+					placement={placement}
+					expanded={openColumn === "mcp"}
+					onOpen={(opener) => onOpenCard("mcp", opener)}
+				/>
+			) : null}
+			{queued > 0 ? (
+				<Popover open={queueOpen} onOpenChange={setQueueOpen}>
+					<PopoverTrigger asChild>
+						<Bubble
+							testId="island-bubble-queue"
+							icon={RiCornerDownLeftLine}
+							badge={queued}
+							label={t("chat.bubbles.queue", { count: queued })}
+							tone="idle"
+							placement={placement}
+						/>
+					</PopoverTrigger>
+					<PopoverContent
+						side={opensDown ? "bottom" : "top"}
+						align="end"
+						className="max-h-[min(420px,var(--radix-popover-content-available-height))] w-[min(420px,calc(100vw-16px))] overflow-y-auto p-4"
+					>
+						<QueueCard queue={shownQueue} onEdit={onEditQueued} onRemove={onRemoveQueued} />
+					</PopoverContent>
+				</Popover>
 			) : null}
 			{finished > 0 ? (
 				<Bubble
 					testId="island-bubble-finished"
 					icon={RiCheckLine}
-					count={finished}
-					label={t("chat.bubbles.finished", { count: finished })}
-					live={false}
+					badge={finished}
+					label={t("chat.bubbles.recentlyFinished", { count: finished })}
+					tone="idle"
 					placement={placement}
-					opensDown={opensDown}
-					onClick={onOpenFinished}
+					onOpen={onOpenFinished}
 				/>
 			) : null}
 		</fieldset>
