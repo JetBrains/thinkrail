@@ -101,6 +101,17 @@ chat deletion use that same lifetime path. No idle timer kills quiet work. Abrup
 escaped daemon descendants cannot be promised cleanly terminated or recoverable; never reconstruct
 control authority from a persisted PID.
 
+**Accepted gap, Windows with Git Bash (pi ≥ 1.8.0).** Termination is Pi's, and there it is
+`taskkill /F /T` on the shell, which follows live parent processes only. Pi 1.8.0 passes the command to
+Git Bash, MSYS2 and Cygwin `bash.exe` in an environment variable and runs it through `eval` (so a command
+over about 8 KB no longer runs partially), and under that runtime a program bash forks and then execs
+is left with a parent that has already exited. A stop, a timeout or a session shutdown therefore ends
+the shell and records `stopped`, but can leave the program the command started (a dev server, say)
+running; before 1.8.0 a single simple command was exec'd by the shell itself and did stop. This package
+adds no sweep of its own: it would copy process control Pi owns, and Pi's own `bash` tool has the same
+gap, which no embedder can close. The removal gate is upstream (earendil-works/pi#9129) and is tracked
+in [[pi-compatibility]]. WSL launchers and PowerShell keep their old transport and are not affected.
+
 `list()` returns snapshot copies; `find(id)` returns this service's handle or undefined. `stop()` is
 synchronous and returns the post-request snapshot; it does not await or manufacture settlement.
 `output` is a non-consuming `{ text, truncated }` snapshot, or undefined after eviction.
@@ -172,7 +183,10 @@ bounded disposal, plus delivery: next-step delivery within one run, one run per 
 wake within the completion's own tick, one run for completions landing inside `agent_settled`, a read
 finished output never pushed again while a host read never claims, and no wake after a parent stop. Integration checks use real local commands and Pi's public executor; provider-driven
 coverage verifies tool use and completion through a real Pi session. Windows CI runs the package
-suite natively, including the descendant marker used by shutdown/process-tree coverage; visible-console
+suite natively. The shutdown/process-tree test asserts that the descendant marker goes quiet everywhere
+except Windows, where the accepted gap above applies: there it still asserts the silent shutdown (no
+wake, no completion message) and then releases the descendant itself. Restore the Windows assertion
+when the upstream gate is met. Visible-console
 behavior still needs a native visual probe rather than a Unix-only claim. The package suite uses Bun
 tests, controlled executor settlement, real local shell commands, and Pi AgentSessions driven by the
 SDK's faux provider. Live-provider host E2E remains the embedder's acceptance check, distinct from

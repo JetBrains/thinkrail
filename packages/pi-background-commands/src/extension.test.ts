@@ -446,26 +446,15 @@ test("a detached command survives the parent-turn signal and reports after paren
 	}
 });
 
+const piStopsDescendants = process.platform !== "win32";
+
 test("standalone shutdown kills owned process trees silently", async () => {
 	const session = await makeSession();
 	const heartbeat = join(cwd, "descendant-heartbeat");
+	const release = join(cwd, "descendant-release");
 	const beats = () => (existsSync(heartbeat) ? statSync(heartbeat).size : 0);
-	try {
-		faux.setResponses([
-			fauxAssistantMessage(
-				fauxToolCall("background_command", {
-					action: "start",
-					command: `sh -c '(while :; do printf . >> "${heartbeat}"; sleep 0.1; done) & wait'`,
-				}),
-			),
-			fauxAssistantMessage("ACK"),
-			fauxAssistantMessage("MUST_NOT_WAKE"),
-		]);
-		await session.prompt("Start until shutdown.");
-		await waitFor(() => beats() > 0, 5000);
-		const calls = faux.state.callCount;
-		await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
-		const deadline = Date.now() + 10_000;
+	const descendantStops = async (timeoutMs: number) => {
+		const deadline = Date.now() + timeoutMs;
 		let seen = beats();
 		let quietSince = Date.now();
 		while (Date.now() - quietSince < 1500) {
@@ -476,13 +465,33 @@ test("standalone shutdown kills owned process trees silently", async () => {
 				quietSince = Date.now();
 			}
 		}
+	};
+	try {
+		faux.setResponses([
+			fauxAssistantMessage(
+				fauxToolCall("background_command", {
+					action: "start",
+					command: `sh -c '(while [ ! -e "${release}" ]; do printf . >> "${heartbeat}"; sleep 0.1; done) & wait'`,
+				}),
+			),
+			fauxAssistantMessage("ACK"),
+			fauxAssistantMessage("MUST_NOT_WAKE"),
+		]);
+		await session.prompt("Start until shutdown.");
+		await waitFor(() => beats() > 0, 5000);
+		const calls = faux.state.callCount;
+		await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
+		if (piStopsDescendants) await descendantStops(10_000);
+		else await Bun.sleep(1500);
 		expect(faux.state.callCount).toBe(calls);
 		expect(JSON.stringify(session.messages)).not.toContain(BACKGROUND_COMMAND_COMPLETION_MESSAGE);
 	} finally {
+		writeFileSync(release, "");
+		await descendantStops(10_000);
 		await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
 		session.dispose();
 	}
-}, 20_000);
+}, 30_000);
 
 test("deletion tombstones defer bounded completion messages until rollback, without a resource reload", async () => {
 	const executor = controlledOperations();
