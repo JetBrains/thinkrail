@@ -442,6 +442,8 @@ test("at 320px an expanded box keeps Send, its options and Stop inside it and gi
 	}
 });
 
+const PI_EVENT_FLUSH_MS = 50;
+
 test("a queue card keeps a re-queued lane's rows inert until it settles, and closes once the queue drains", async ({
 	page,
 }) => {
@@ -472,11 +474,13 @@ test("a queue card keeps a re-queued lane's rows inert until it settles, and clo
 		await page.clock.pauseAt(Date.now() + 1_000);
 
 		queue();
+		await page.clock.runFor(PI_EVENT_FLUSH_MS);
 		await expect(card).toHaveAttribute("data-held", "true");
 		await expect(items).toHaveCount(2);
 		await expect(actions.and(page.locator(":disabled"))).toHaveCount(4);
 
 		queue("second");
+		await page.clock.runFor(PI_EVENT_FLUSH_MS);
 		await expect(items).toHaveCount(1);
 		await expect(items).toContainText("second");
 		await expect(card).not.toHaveAttribute("data-held", "true");
