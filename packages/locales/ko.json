@@ -1610,6 +1610,7 @@
 	"resources.result.subagent": "하위 에이전트",
 	"resources.result.transcript": "대화 기록",
 	"resources.row.accessibleName": "{{name}}: {{activity}}, {{state}}",
+	"resources.row.accessibleNameElapsed": "{{name}}: {{activity}}, {{state}}, {{elapsed}}",
 	"resources.row.exit": "종료 코드 {{code}}",
 	"resources.state.done": "완료",
 	"resources.state.failed": "실패",

@@ -35,7 +35,7 @@ export interface IslandBubblesProps {
 	resources: BubbleResources | null;
 	openColumn: ResourcesCardColumn | null;
 	onOpenCard: (column: ResourcesCardColumn, opener: HTMLElement) => void;
-	onOpenFinished: (opener: HTMLElement) => void;
+	onOpenFinished: () => void;
 	queue: SessionQueueState;
 	onEditQueued: ComponentProps<typeof QueueCard>["onEdit"];
 	onRemoveQueued: ComponentProps<typeof QueueCard>["onRemove"];
@@ -266,7 +266,7 @@ export function IslandBubbles({
 					label={t("chat.bubbles.recentlyFinished", { count: finished })}
 					tone="idle"
 					placement={placement}
-					onOpen={onOpenFinished}
+					onClick={onOpenFinished}
 				/>
 			) : null}
 		</fieldset>

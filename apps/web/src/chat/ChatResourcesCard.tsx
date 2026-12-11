@@ -1,4 +1,3 @@
-import type { ResourceKind } from "@thinkrail/contracts";
 import { Popover, PopoverAnchor, PopoverContent } from "@thinkrail/ui/popover";
 import { cn } from "@thinkrail/ui/utils";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
@@ -57,10 +56,9 @@ export function resourcesCardCoversLatest({
 interface CardState {
 	open: boolean;
 	highlight: ResourcesCardColumn | null;
-	doneShown: Partial<Record<ResourceKind, boolean>>;
 }
 
-const CLOSED: CardState = { open: false, highlight: null, doneShown: {} };
+const CLOSED: CardState = { open: false, highlight: null };
 
 export function useResourcesCard({
 	workspaceId,
@@ -105,29 +103,14 @@ export function useResourcesCard({
 
 	const revealTool = () => useAppStore.getState().requestToolView(workspaceId, "resources");
 
-	const open = (
-		column: ResourcesCardColumn,
-		from: HTMLElement | null,
-		options: { done?: boolean } = {},
-	) => {
+	const open = (column: ResourcesCardColumn, from: HTMLElement | null) => {
 		if (toolShown) {
 			revealTool();
 			return;
 		}
 		opener.current = from;
-		const toggleOff = placement === "floating" && state.highlight === column && !options.done;
-		setState(
-			toggleOff
-				? CLOSED
-				: {
-						open: placement !== "docked",
-						highlight: column,
-						doneShown:
-							options.done && column !== "mcp"
-								? { ...state.doneShown, [column]: true }
-								: state.doneShown,
-					},
-		);
+		const toggleOff = placement === "floating" && state.highlight === column;
+		setState(toggleOff ? CLOSED : { open: placement !== "docked", highlight: column });
 	};
 
 	const togglePin = () => {
@@ -162,7 +145,6 @@ export function useResourcesCard({
 		coversLatest: resourcesCardCoversLatest({ placement, edge, order }),
 		pinned,
 		highlight: placement ? state.highlight : null,
-		doneShown: state.doneShown,
 		opener,
 		pinRef,
 		focusPin,
@@ -173,8 +155,6 @@ export function useResourcesCard({
 			revealTool();
 		},
 		togglePin,
-		toggleDone: (kind: ResourceKind) =>
-			setState({ ...state, doneShown: { ...state.doneShown, [kind]: !state.doneShown[kind] } }),
 		openResource,
 	};
 }
@@ -185,9 +165,6 @@ export type ChatResourcesCardData = Pick<
 	ResourcesCardProps,
 	| "commands"
 	| "subagents"
-	| "finishedCommands"
-	| "finishedSubagents"
-	| "history"
 	| "mcpServers"
 	| "now"
 	| "authoritative"
@@ -237,9 +214,7 @@ function ShownCard({
 			placement={placement}
 			pinned={card.pinned}
 			highlight={card.highlight}
-			doneShown={card.doneShown}
 			pinRef={card.pinRef}
-			onToggleDone={card.toggleDone}
 			onOpen={card.openResource}
 			onOpenAll={card.openAll}
 			onTogglePin={card.togglePin}

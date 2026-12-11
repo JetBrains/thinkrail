@@ -1630,8 +1630,10 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     **MCP attention** bubble (plug glyph, `!`, warning tone) shows while a server of this chat needs
     sign-in, failed or awaits approval. Every resource bubble opens the **one Resources card**
     (*Chat Resources*) and highlights the column it stands for; clicking the bubble of the highlighted
-    column again closes a floating card. ✓N opens it on the newest finish's kind with that column's
-    `+N done` expanded. The queue bubble keeps its own popover, `QueueCard` (per-row edit/remove). Below
+    column again closes a floating card. ✓N reveals the **Resources tool** (`requestToolView`), where
+    finished work lives, and is no card opener (*Superseded (2026-12, user-settled):* opening the card on
+    the newest finish's kind with its `+N done` expanded — the card now shows only current work). The
+    queue bubble keeps its own popover, `QueueCard` (per-row edit/remove). Below
     the `@md` chat width subagents and commands merge into one "stack N" bubble, which opens the card
     too (subagents first); MCP attention and the queue stay separate. Resource bubbles carry
     `data-resources-opener`, so pressing one while the card floats re-targets it instead of dismissing
@@ -2306,9 +2308,9 @@ card; the menu row and the card's **Open all** reveal the **Resources tool**
 (`requestToolView(workspaceId, "resources")`).
 
 **Resources card** (`ChatResourcesCard.tsx`, user-settled 2026-12 from the `resources-composer-card`
-mockup). `useResourcesCard` owns whether the card is open, the highlighted column and each column's
-`+N done`; the resource bubbles, ✓N and the latest divider's "N still running" chip (the kind with live
-work, subagents first) open it. The pure `resourcesCardPlacement` decides what it is, and the store's
+mockup). `useResourcesCard` owns whether the card is open and the highlighted column; the resource
+bubbles and the latest divider's "N still running" chip (the kind with live work, subagents first) open
+it, while ✓N reveals the Resources tool. The pure `resourcesCardPlacement` decides what it is, and the store's
 `selectResourcesCardEdge` which edge of the chat pane it sits at (`card.edge`, the one value `ChatView`
 places both slots by): `bottom` in oldest first, and in newest first the client-local **Background work
 card** setting (`resourcesCardEdge`, Settings › Chat), `header` by default.

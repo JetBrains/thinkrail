@@ -97,7 +97,6 @@ import { isPullRequestArgumentComplete } from "./pullRequestArguments";
 import { usePullRequestCompletion } from "./pullRequestCompletion";
 import { RepeatHintSlot } from "./RepeatHintSlot";
 import { deriveRecentPrompts } from "./recentPrompts";
-import { newestResource } from "./resources";
 import { openResourceTab } from "./resourceTabs";
 import { SkillsDialog } from "./SkillsDialog";
 import { SuggestionChips, type SuggestionShortcut } from "./SuggestionChips";
@@ -303,15 +302,6 @@ export default function ChatView({
 		() => useAppStore.getState().requestToolView(workspaceId, "resources"),
 		[workspaceId],
 	);
-	const openFinished = (opener: HTMLElement) => {
-		const newest = newestResource(
-			resources.groups.finishedCommands,
-			resources.groups.finishedSubagents,
-		);
-		resourcesCard.open(newest?.resource === "command" ? "command" : "subagent", opener, {
-			done: true,
-		});
-	};
 	const now = useNow();
 	const openMcpSettings = useCallback(
 		() => useAppStore.getState().openSettings(SettingsSection.Mcp),
@@ -377,9 +367,6 @@ export default function ChatView({
 	const resourcesCardData: ChatResourcesCardData = {
 		commands: resources.groups.commands,
 		subagents: resources.groups.subagents,
-		finishedCommands: resources.groups.finishedCommands,
-		finishedSubagents: resources.groups.finishedSubagents,
-		history: resources.groups.history,
 		mcpServers: resources.groups.mcpServers,
 		now,
 		authoritative: resources.authoritative,
@@ -999,7 +986,7 @@ export default function ChatView({
 					}
 					openColumn={resourcesCard.highlight}
 					onOpenCard={resourcesCard.open}
-					onOpenFinished={openFinished}
+					onOpenFinished={openResources}
 					queue={queue}
 					onEditQueued={onEditQueued}
 					onRemoveQueued={onRemoveQueued}
