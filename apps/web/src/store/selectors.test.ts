@@ -54,6 +54,7 @@ import {
 	selectLayoutResourcePlacement,
 	selectLayoutTabPlaced,
 	selectLayoutTabPlacement,
+	selectLayoutToolShowing,
 	selectPersistedChatTabs,
 	selectProjectIsRunning,
 	selectProjectNeedsAttention,
@@ -521,6 +522,54 @@ test("layout placement lookup traverses recursive center and every auxiliary reg
 	expect(selectAttentionCenterResourceCacheKey(state, "ws")).toBe("file:a");
 	state.tabsByWorkspace.ws[0] = { ...cachedResource, id: "legacy-file-placement" };
 	expect(selectAttentionCenterResourceCacheKey(state, "ws")).toBe("legacy-file-placement");
+});
+
+test("a tool shows only as the selected tab of an expanded pane in a visible region", () => {
+	const layout = (folded: boolean, visible = true): WorkspaceLayoutDocument => ({
+		version: 2,
+		center: { kind: "group", id: "center", tabs: [] },
+		left: { visible: false, width: 0.2, groups: [] },
+		right: {
+			visible,
+			width: 0.2,
+			groups: [
+				{
+					id: "tools",
+					weight: 1,
+					folded,
+					tabs: [
+						{ kind: "tool", id: "tool:plan", name: "Plan", tool: "plan" },
+						{ kind: "tool", id: "tool:resources", name: "Resources", tool: "resources" },
+					],
+				},
+			],
+		},
+		bottom: { visible: false, height: 0.3, alignment: "center", groups: [] },
+		toolRestoreTargets: {},
+	});
+	const state = (document: WorkspaceLayoutDocument, selected?: string) => ({
+		layoutDocumentsByWorkspace: { ws: document },
+		layoutAttentionByWorkspace: {
+			ws: {
+				selectedByGroup: selected ? { tools: selected } : {},
+				lastFocusedCenterGroupId: "center",
+				lastFocusedSideGroupId: {},
+				navigationClockByGroup: {},
+			},
+		},
+	});
+	expect(selectLayoutToolShowing(state(layout(false)), "ws", "plan")).toBe(true);
+	expect(selectLayoutToolShowing(state(layout(false)), "ws", "resources")).toBe(false);
+	expect(selectLayoutToolShowing(state(layout(false), "tool:resources"), "ws", "resources")).toBe(
+		true,
+	);
+	expect(selectLayoutToolShowing(state(layout(true), "tool:resources"), "ws", "resources")).toBe(
+		false,
+	);
+	expect(
+		selectLayoutToolShowing(state(layout(false, false), "tool:resources"), "ws", "resources"),
+	).toBe(false);
+	expect(selectLayoutToolShowing(state(layout(false)), "missing", "plan")).toBe(false);
 });
 
 test("registered documents participate in legacy selection readiness", () => {

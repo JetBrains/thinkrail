@@ -60,6 +60,12 @@ import { withRestoredDraft } from "./attachments";
 import type { ResultTarget } from "./ChatActions";
 import { ChatHeader } from "./ChatHeader";
 import { ChatMediaContext } from "./ChatImage";
+import {
+	type ChatResourcesCardData,
+	DockedResourcesCard,
+	FloatingResourcesCard,
+	useResourcesCard,
+} from "./ChatResourcesCard";
 import ChatTranscript, { type ChatTranscriptHandle } from "./ChatTranscript";
 import {
 	Composer,
@@ -91,10 +97,9 @@ import { isPullRequestArgumentComplete } from "./pullRequestArguments";
 import { usePullRequestCompletion } from "./pullRequestCompletion";
 import { RepeatHintSlot } from "./RepeatHintSlot";
 import { deriveRecentPrompts } from "./recentPrompts";
-import { newestResource, type ResourceOpenTarget } from "./resources";
+import { newestResource } from "./resources";
 import { openResourceTab } from "./resourceTabs";
 import { SkillsDialog } from "./SkillsDialog";
-import { StopAllSubagentsDialog } from "./StopAllSubagentsDialog";
 import { SuggestionChips, type SuggestionShortcut } from "./SuggestionChips";
 import { TemplateEditorDialog } from "./TemplateEditorDialog";
 import { useToolRegistry } from "./toolRegistry";
@@ -288,28 +293,26 @@ export default function ChatView({
 	const composerRef = useRef<ComposerHandle>(null);
 	const transcriptRef = useRef<ChatTranscriptHandle>(null);
 	const resources = useChatResources(workspaceId, sessionId);
-	const [stopAllOpen, setStopAllOpen] = useState(false);
+	const resourcesCard = useResourcesCard({
+		workspaceId,
+		sessionId,
+		available: resources.visible,
+		attention: resources.groups.activeCount > 0 || resources.groups.mcpAttentionCount > 0,
+	});
 	const openResources = useCallback(
 		() => useAppStore.getState().requestToolView(workspaceId, "resources"),
 		[workspaceId],
 	);
-	const inspectResource = useCallback(
-		(target: ResourceOpenTarget) =>
-			openResourceTab(workspaceId, { sessionId, ...target }, "preview"),
-		[workspaceId, sessionId],
-	);
-	const openFinished = () => {
+	const openFinished = (opener: HTMLElement) => {
 		const newest = newestResource(
 			resources.groups.finishedCommands,
 			resources.groups.finishedSubagents,
 		);
-		if (newest) inspectResource(newest);
-		else openResources();
+		resourcesCard.open(newest?.resource === "command" ? "command" : "subagent", opener, {
+			done: true,
+		});
 	};
 	const now = useNow();
-	useEffect(() => {
-		if (resources.knownUnsupported) setStopAllOpen(false);
-	}, [resources.knownUnsupported]);
 	const openMcpSettings = useCallback(
 		() => useAppStore.getState().openSettings(SettingsSection.Mcp),
 		[],
@@ -360,13 +363,32 @@ export default function ChatView({
 		};
 	}, [resources.visible, resources.groups, workspaceId, sessionId, openSubagentTranscript]);
 
-	const stillRunning = useMemo(
-		() =>
-			resources.visible && resources.authoritative && resources.groups.activeCount > 0
-				? { count: resources.groups.activeCount, onOpen: openResources }
-				: undefined,
-		[resources.visible, resources.authoritative, resources.groups.activeCount, openResources],
-	);
+	const stillRunning =
+		resources.visible && resources.authoritative && resources.groups.activeCount > 0
+			? {
+					count: resources.groups.activeCount,
+					onOpen: (opener: HTMLElement) =>
+						resourcesCard.open(
+							resources.groups.subagents.length > 0 ? "subagent" : "command",
+							opener,
+						),
+				}
+			: undefined;
+	const resourcesCardData: ChatResourcesCardData = {
+		commands: resources.groups.commands,
+		subagents: resources.groups.subagents,
+		finishedCommands: resources.groups.finishedCommands,
+		finishedSubagents: resources.groups.finishedSubagents,
+		history: resources.groups.history,
+		mcpServers: resources.groups.mcpServers,
+		now,
+		authoritative: resources.authoritative,
+		staleness: resources.staleness,
+		actions: resources.actions,
+		onOpenMcpSettings: openMcpSettings,
+		onStopCommand: resources.stopCommand,
+		onStopSubagent: resources.stopSubagent,
+	};
 
 	const resourcesActive = resources.authoritative
 		? resources.groups.activeCount + resources.groups.mcpActiveCount
@@ -968,25 +990,19 @@ export default function ChatView({
 					resources={
 						resources.visible
 							? {
-									commands: resources.groups.commands,
-									subagents: resources.groups.subagents,
+									commands: resources.groups.commands.length,
+									subagents: resources.groups.subagents.length,
+									mcpAttention: resources.groups.mcpAttentionCount,
 									finishedAt: finishedAt(resources.groups),
-									now,
-									authoritative: resources.authoritative,
-									staleness: resources.staleness,
-									actions: resources.actions,
-									onInspect: inspectResource,
-									onOpenResources: openResources,
-									onStopCommand: resources.stopCommand,
-									onStopSubagent: resources.stopSubagent,
-									onStopAll: () => setStopAllOpen(true),
 								}
 							: null
 					}
+					openColumn={resourcesCard.highlight}
+					onOpenCard={resourcesCard.open}
+					onOpenFinished={openFinished}
 					queue={queue}
 					onEditQueued={onEditQueued}
 					onRemoveQueued={onRemoveQueued}
-					onOpenFinished={openFinished}
 				/>
 			)}
 		/>
@@ -1042,7 +1058,21 @@ export default function ChatView({
 			shortcuts={suggestionShortcuts}
 			chatRoot={chatRoot}
 		/>,
+		<DockedResourcesCard
+			key="resources"
+			sessionId={sessionId}
+			card={resourcesCard}
+			data={resourcesCardData}
+		/>,
 	];
+	const floatingResourcesCard = (
+		<FloatingResourcesCard
+			sessionId={sessionId}
+			card={resourcesCard}
+			data={resourcesCardData}
+			opensDown={composerAtTop}
+		/>
+	);
 
 	return (
 		<div
@@ -1052,7 +1082,8 @@ export default function ChatView({
 			data-message-order={chatMessageOrder}
 			className="flex h-full min-h-0 min-w-0 flex-col bg-container-workspace-bg [container-type:size]"
 		>
-			<div className="shrink-0">
+			<div className="relative shrink-0">
+				{composerAtTop ? floatingResourcesCard : null}
 				<ChatHeader
 					items={headerItems}
 					menuData={headerMenuData}
@@ -1100,6 +1131,7 @@ export default function ChatView({
 			{composerAtTop ? null : chrome}
 			{composerAtTop ? null : (
 				<div className="relative shrink-0">
+					{floatingResourcesCard}
 					{historyOverlay}
 					{composer}
 				</div>
@@ -1111,21 +1143,6 @@ export default function ChatView({
 				}}
 				workspaceId={workspaceId}
 				initialBody={saveAsTemplateHit?.text ?? ""}
-			/>
-			<StopAllSubagentsDialog
-				open={stopAllOpen}
-				onOpenChange={setStopAllOpen}
-				count={resources.groups.subagents.length}
-				disabled={
-					!resources.authoritative ||
-					resources.groups.subagents.length === 0 ||
-					!!resources.actions.all?.pending
-				}
-				onConfirm={resources.stopAll}
-				onCloseAutoFocus={(event) => {
-					event.preventDefault();
-					composerRef.current?.refocus();
-				}}
 			/>
 			{projectId ? (
 				<SkillsDialog

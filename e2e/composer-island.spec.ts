@@ -1,5 +1,5 @@
 import { realpathSync, rmSync } from "node:fs";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import {
 	type PiEvent,
 	type SessionResources,
@@ -187,19 +187,32 @@ async function mockBackgroundWork(page: Page): Promise<void> {
 	});
 }
 
-test("background work rides the island as bubbles that open cards without opening the field", async ({
-	page,
-}) => {
+async function box(locator: Locator) {
+	const value = await locator.boundingBox();
+	if (!value) throw new Error("element has no layout box");
+	return value;
+}
+
+async function openBackgroundChat(page: Page, title: string) {
 	await mockBackgroundWork(page);
 	await openFixtureProject(page);
-	const title = "island bubbles";
 	const seeded = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
 		name: title,
-		messages: [{ role: "user", text: "Delegate it.", timestamp: Date.now() }],
+		messages: [
+			{ role: "user", text: "Delegate it.", timestamp: Date.now() - 2_000 },
+			{ role: "assistant", text: "Delegated.", timestamp: Date.now() - 1_000 },
+		],
 	});
+	await enterDefaultWorkspace(page);
+	await openPersistedChat(page, title);
+	return seeded;
+}
+
+test("background work rides the island as bubbles that open one card on their column without opening the field", async ({
+	page,
+}) => {
+	const seeded = await openBackgroundChat(page, "island bubbles");
 	try {
-		await enterDefaultWorkspace(page);
-		await openPersistedChat(page, title);
 		const composer = page.getByTestId("chat-composer");
 		const subagents = page.getByTestId("island-bubble-subagents");
 		await expect(composer).toHaveAttribute("data-collapsed", "true");
@@ -211,10 +224,22 @@ test("background work rides the island as bubbles that open cards without openin
 
 		await subagents.click();
 		const card = page.getByTestId("resources-card");
-		await expect(card).toHaveAttribute("data-kind", "subagent");
-		await expect(card.getByTestId("resource-subagent")).toHaveCount(2);
+		const column = (kind: string) =>
+			card.locator(`[data-testid="resources-card-column"][data-kind="${kind}"]`);
+		await expect(card).toHaveAttribute("data-placement", "floating");
+		await expect(column("subagent")).toHaveAttribute("data-highlighted", "true");
+		await expect(column("command")).toHaveAttribute("data-highlighted", "false");
+		await expect(column("subagent").getByTestId("resource-subagent")).toHaveCount(2);
+		await expect(column("command").getByTestId("resource-command")).toHaveCount(1);
 		await expect(composer).toHaveAttribute("data-collapsed", "true");
+		await page.getByTestId("island-bubble-commands").click();
+		await expect(column("command")).toHaveAttribute("data-highlighted", "true");
 		await page.keyboard.press("Escape");
+		await expect(card).toBeHidden();
+
+		await page.getByTestId("turn-divider-running").click();
+		await expect(column("subagent")).toHaveAttribute("data-highlighted", "true");
+		await page.getByTestId("chat-scroll").filter({ visible: true }).click();
 		await expect(card).toBeHidden();
 
 		await page.getByTestId("chat-composer-shell").click();
@@ -227,44 +252,91 @@ test("background work rides the island as bubbles that open cards without openin
 			"3 in the background",
 		);
 		await expect(subagents).toBeHidden();
+		await page.getByTestId("island-bubble-stack").click();
+		await expect(card).toBeVisible();
+		await expect(column("subagent")).toHaveAttribute("data-highlighted", "true");
 	} finally {
 		rmSync(seeded.path, { force: true });
 	}
 });
 
-test("a card's Inspect previews its resource in a tab and Open Resources reveals the tool beside the bubbles", async ({
+test("a card row previews on click and keeps on double-click, and Open all hands the card to the Resources tool", async ({
 	page,
 }) => {
-	await mockBackgroundWork(page);
-	await openFixtureProject(page);
-	const title = "card inspect";
-	const seeded = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
-		name: title,
-		messages: [{ role: "user", text: "Delegate it.", timestamp: Date.now() }],
-	});
+	const title = "card rows";
+	const seeded = await openBackgroundChat(page, title);
 	try {
-		await enterDefaultWorkspace(page);
-		await openPersistedChat(page, title);
 		const subagents = page.getByTestId("island-bubble-subagents");
 		const card = page.getByTestId("resources-card");
 		const pane = page.getByTestId("resources-pane");
-		await subagents.click();
-		await card.getByTestId("resources-card-open").click();
-		await expect(pane.getByTestId("resource-subagent")).toHaveCount(2);
-		await expect(pane.getByTestId("resource-command")).toHaveCount(1);
-		await expect(subagents).toBeVisible();
+		const row = (id: string) =>
+			card.locator(`[data-resource-id="${id}"]`).getByTestId("resource-inspect");
+		const chatTab = page
+			.locator('[data-testid="editor-tab"][data-kind="chat"]')
+			.filter({ hasText: title });
+		const resourceTab = (name: string) =>
+			page.locator('[data-testid="editor-tab"][data-kind="resource"]').filter({ hasText: name });
 
 		await subagents.click();
-		await card.locator('[data-resource-id="child-scout"]').getByTestId("resource-inspect").click();
-		const strip = page.locator('[data-testid="editor-tab"][data-kind="resource"]');
-		await expect(strip).toHaveAttribute("data-preview", "true");
-		await expect(strip).toContainText("scout");
+		await row("child-scout").click();
+		await expect(resourceTab("scout")).toHaveAttribute("data-preview", "true");
 		await expect(page.getByTestId("resource-tab")).toHaveAttribute("data-resource", "subagent");
-		await expect(pane.locator('[data-resource-id="child-scout"]')).toHaveAttribute(
-			"data-selected",
-			"true",
+
+		await chatTab.click();
+		await subagents.click();
+		await row("child-worker").dblclick();
+		await expect(resourceTab("worker")).not.toHaveAttribute("data-preview", "true");
+
+		await chatTab.click();
+		await subagents.click();
+		await card.getByTestId("resources-card-open-all").click();
+		await expect(pane.getByTestId("resource-subagent")).toHaveCount(2);
+		await expect(pane.getByTestId("resource-command")).toHaveCount(1);
+		await expect(card).toHaveCount(0);
+		await expect(subagents).toBeVisible();
+		await subagents.click();
+		await expect(card).toHaveCount(0);
+		await expect(pane).toBeVisible();
+	} finally {
+		rmSync(seeded.path, { force: true });
+	}
+});
+
+test("Pin docks the card between the transcript and the message box for every chat until unpinned, across a reload", async ({
+	page,
+}) => {
+	const title = "card pin";
+	const seeded = await openBackgroundChat(page, title);
+	try {
+		const card = page.getByTestId("resources-card");
+		const pin = page.getByTestId("resources-card-pin");
+		const transcript = page.getByTestId("chat-scroll").filter({ visible: true });
+		await page.getByTestId("island-bubble-commands").click();
+		await expect(page.getByTestId("resources-card-close")).toBeVisible();
+		await pin.click();
+		await expect(card).toHaveAttribute("data-placement", "docked");
+		await expect(card).toHaveAttribute("data-pinned", "true");
+		await expect(pin).toBeFocused();
+		await expect(page.getByTestId("resources-card-close")).toHaveCount(0);
+		await transcript.click();
+		await expect(card).toBeVisible();
+		const docked = await box(card);
+		const scroll = await box(transcript);
+		expect(scroll.y + scroll.height).toBeLessThanOrEqual(docked.y + 1);
+		expect(docked.y + docked.height).toBeLessThanOrEqual(
+			(await box(page.getByTestId("chat-composer-shell"))).y,
 		);
-		await expect(pane.getByTestId("resources-scope")).toHaveText(`· ${title}`);
+
+		await page.reload();
+		await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+		await openPersistedChat(page, title);
+		await expect(card).toHaveAttribute("data-placement", "docked");
+
+		await pin.click();
+		await expect(card).toHaveAttribute("data-placement", "floating");
+		await expect(card).toHaveAttribute("data-pinned", "false");
+		await transcript.click();
+		await expect(card).toBeHidden();
 	} finally {
 		rmSync(seeded.path, { force: true });
 	}

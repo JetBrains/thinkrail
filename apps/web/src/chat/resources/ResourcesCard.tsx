@@ -1,122 +1,328 @@
 import {
-	RiArrowRightSLine,
+	RiAlertLine,
+	RiCloseLine,
+	RiLayoutRightLine,
 	RiLoader4Line,
-	RiRobot2Line,
-	RiTerminalBoxLine,
+	RiPushpinFill,
+	RiPushpinLine,
 } from "@remixicon/react";
-import type { BackgroundCommandSummary, SubagentResourceSummary } from "@thinkrail/contracts";
+import {
+	type BackgroundCommandSummary,
+	type McpServerResourceSummary,
+	type ResourceKind,
+	resourceTallyTotal,
+	type SessionResourceHistory,
+	type SubagentResourceSummary,
+} from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
-import { Button } from "@thinkrail/ui/button";
+import { Button, IconButton, withIconClass } from "@thinkrail/ui/button";
+import { cn } from "@thinkrail/ui/utils";
+import type { ReactNode, Ref } from "react";
+import { isMcpAttentionState } from "@/lib";
+import { McpCardRow, type McpUsage } from "./mcpRow";
 import {
 	actionKey,
 	type Resource,
 	type ResourceActions,
+	type ResourceOpenIntent,
 	type ResourceOpenTarget,
 	ResourceRow,
 	type ResourcesStaleness,
 	resourceOpenTarget,
 	sortLive,
+	sortSettled,
 	toResources,
 } from "./resourceRow";
 
-export type ResourcesCardKind = "command" | "subagent" | "all";
+export type ResourcesCardColumn = ResourceKind | "mcp";
+export type ResourcesCardPlacement = "floating" | "docked";
 
-export function ResourcesCard({
-	kind,
-	commands,
-	subagents,
-	now,
-	authoritative,
-	staleness = null,
-	actions,
-	onInspect,
-	onOpenResources,
-	onStopCommand,
-	onStopSubagent,
-	onStopAll,
-}: {
-	kind: ResourcesCardKind;
+const FINISHED_SHOWN = 5;
+
+const PinnedIcon = withIconClass(RiPushpinFill, "text-primary");
+
+const LAYOUT = {
+	2: {
+		grid: "grid-cols-1 @[400px]:grid-cols-2",
+		divider: "border-t @[400px]:border-t-0 @[400px]:border-l",
+		stackedOnly: "@[400px]:hidden",
+		sideBySideOnly: "hidden @[400px]:flex",
+	},
+	3: {
+		grid: "grid-cols-1 @[600px]:grid-cols-3",
+		divider: "border-t @[600px]:border-t-0 @[600px]:border-l",
+		stackedOnly: "@[600px]:hidden",
+		sideBySideOnly: "hidden @[600px]:flex",
+	},
+} as const;
+
+export interface ResourcesCardProps {
+	placement: ResourcesCardPlacement;
+	pinned: boolean;
+	highlight: ResourcesCardColumn | null;
+	doneShown: Partial<Record<ResourceKind, boolean>>;
 	commands: BackgroundCommandSummary[];
 	subagents: SubagentResourceSummary[];
+	finishedCommands: BackgroundCommandSummary[];
+	finishedSubagents: SubagentResourceSummary[];
+	history: SessionResourceHistory;
+	mcpServers?: McpServerResourceSummary[] | null;
+	mcpUsage?: Readonly<Record<string, McpUsage>> | undefined;
 	now: number;
 	authoritative: boolean;
 	staleness?: ResourcesStaleness | null;
 	actions: ResourceActions;
-	onInspect: (target: ResourceOpenTarget) => void;
-	onOpenResources: () => void;
+	pinRef?: Ref<HTMLButtonElement> | undefined;
+	onToggleDone: (kind: ResourceKind) => void;
+	onOpen: (target: ResourceOpenTarget, intent: ResourceOpenIntent) => void;
+	onOpenAll: () => void;
+	onTogglePin: () => void;
+	onClose: () => void;
+	onOpenMcpSettings: () => void;
 	onStopCommand: (commandId: string) => void;
 	onStopSubagent: (childSessionId: string) => void;
-	onStopAll?: () => void;
-}) {
+}
+
+interface ColumnModel {
+	kind: ResourcesCardColumn;
+	title: string;
+	count: number;
+	toggle: ReactNode;
+	rows: ReactNode[];
+	empty: string;
+}
+
+function CardTools({
+	placement,
+	pinned,
+	authoritative,
+	staleness,
+	pinRef,
+	spacer,
+	onOpenAll,
+	onTogglePin,
+	onClose,
+}: Pick<
+	ResourcesCardProps,
+	| "placement"
+	| "pinned"
+	| "authoritative"
+	| "staleness"
+	| "pinRef"
+	| "onOpenAll"
+	| "onTogglePin"
+	| "onClose"
+> & { spacer?: boolean }) {
 	const t = useT();
-	const rows = sortLive(
-		toResources(kind === "subagent" ? [] : commands, kind === "command" ? [] : subagents),
+	const testId = (id: string) => (spacer ? undefined : id);
+	const outOfDate = staleness === "refreshFailed" || staleness === "unavailable";
+	return (
+		<span
+			aria-hidden={spacer || undefined}
+			inert={spacer || undefined}
+			className={cn(
+				"flex h-20 shrink-0 items-center gap-2",
+				spacer ? "invisible" : "absolute top-0 right-0 pr-2",
+			)}
+		>
+			{authoritative ? null : (
+				<span
+					data-testid={testId("resources-card-staleness")}
+					data-staleness={staleness ?? "loading"}
+					className="inline-flex items-center gap-4 px-4 text-text-muted tr-text-metadata"
+				>
+					{outOfDate ? (
+						<RiAlertLine className="size-12 text-feedback-warning" aria-hidden />
+					) : (
+						<RiLoader4Line
+							className="size-12 animate-spin motion-reduce:animate-none"
+							aria-hidden
+						/>
+					)}
+					{staleness === "disconnected"
+						? t("resources.inspector.reconnecting")
+						: outOfDate
+							? t("resources.inspector.outOfDate")
+							: t("resources.inspector.updating")}
+				</span>
+			)}
+			<Button
+				variant="ghost"
+				size="s"
+				iconLeft={RiLayoutRightLine}
+				data-testid={testId("resources-card-open-all")}
+				onClick={onOpenAll}
+			>
+				{t("resources.card.openAll")}
+			</Button>
+			<IconButton
+				variant="ghost"
+				size="s"
+				icon={pinned ? PinnedIcon : RiPushpinLine}
+				label={pinned ? t("resources.card.unpin") : t("resources.card.pin")}
+				aria-pressed={pinned}
+				{...(spacer || !pinRef ? {} : { ref: pinRef })}
+				data-testid={testId("resources-card-pin")}
+				onClick={onTogglePin}
+			/>
+			{placement === "docked" ? null : (
+				<IconButton
+					variant="ghost"
+					size="s"
+					icon={RiCloseLine}
+					label={t("common.close")}
+					data-testid={testId("resources-card-close")}
+					onClick={onClose}
+				/>
+			)}
+		</span>
 	);
+}
+
+export function ResourcesCard(props: ResourcesCardProps) {
+	const t = useT();
 	const stop = (resource: Resource) =>
 		resource.kind === "command"
-			? onStopCommand(resource.summary.id)
-			: onStopSubagent(resource.summary.childSessionId);
-	const Icon = kind === "command" ? RiTerminalBoxLine : RiRobot2Line;
-	const title =
-		kind === "command"
-			? t("resources.inspector.commandsSection")
-			: kind === "subagent"
-				? t("resources.inspector.subagentsSection")
-				: t("resources.inspector.title");
-	const count = authoritative
-		? t("resources.dock.active", { count: rows.length })
-		: staleness === "disconnected"
-			? t("resources.dock.activeReconnecting", { count: rows.length })
-			: staleness === "refreshFailed" || staleness === "unavailable"
-				? t("resources.dock.activeOutOfDate", { count: rows.length })
-				: t("resources.dock.activeUpdating", { count: rows.length });
-	const canStopAll = kind !== "command" && subagents.length > 0 && onStopAll !== undefined;
-	return (
-		<div data-testid="resources-card" data-kind={kind} className="flex min-w-0 flex-col gap-2">
-			<div className="flex min-h-28 items-center gap-8 px-8 text-text-muted tr-text-metadata">
-				{authoritative ? (
-					<Icon className="size-14 shrink-0" />
-				) : (
-					<RiLoader4Line className="size-14 shrink-0 animate-spin motion-reduce:animate-none" />
-				)}
-				<span className="text-text-default">{title}</span>
-				<span className="min-w-0 truncate">{count}</span>
-				<span className="flex-1" />
-				{canStopAll ? (
-					<Button
-						variant="ghost"
-						size="s"
-						data-testid="resources-card-stop-all"
-						disabled={!authoritative || !!actions.all?.pending}
-						onClick={onStopAll}
+			? props.onStopCommand(resource.summary.id)
+			: props.onStopSubagent(resource.summary.childSessionId);
+	const row = (resource: Resource) => {
+		const target = resourceOpenTarget(resource);
+		return (
+			<ResourceRow
+				key={actionKey(resource)}
+				resource={resource}
+				now={props.now}
+				authoritative={props.authoritative}
+				action={props.actions[actionKey(resource)]}
+				stopAllPending={!!props.actions.all?.pending}
+				onSelect={() => props.onOpen(target, "preview")}
+				onKeep={() => props.onOpen(target, "keep")}
+				onStop={() => stop(resource)}
+			/>
+		);
+	};
+	const workColumn = (kind: ResourceKind): ColumnModel => {
+		const command = kind === "command";
+		const live = sortLive(
+			command ? toResources(props.commands, []) : toResources([], props.subagents),
+		);
+		const finished = sortSettled(
+			command ? toResources(props.finishedCommands, []) : toResources([], props.finishedSubagents),
+		);
+		const done = Math.max(
+			resourceTallyTotal(command ? props.history.commands : props.history.subagents),
+			finished.length,
+		);
+		const shown = !!props.doneShown[kind];
+		return {
+			kind,
+			title: command
+				? t("resources.inspector.commandsSection")
+				: t("resources.inspector.subagentsSection"),
+			count: live.length,
+			toggle:
+				done > 0 ? (
+					<button
+						type="button"
+						data-testid="resources-card-done"
+						aria-expanded={shown}
+						onClick={() => props.onToggleDone(kind)}
+						className="shrink-0 rounded-xs px-2 text-text-subtle tr-text-metadata hover:text-text-default focus-visible:focus-ring aria-expanded:text-text-muted"
 					>
-						{t("resources.inspector.stopAll")}
-					</Button>
-				) : null}
+						{t("resources.card.done", { count: done })}
+					</button>
+				) : null,
+			rows: [...live, ...(shown ? finished.slice(0, FINISHED_SHOWN) : [])].map(row),
+			empty: t("resources.card.idle"),
+		};
+	};
+	const columns = [workColumn("command"), workColumn("subagent")];
+	if (props.mcpServers) {
+		const usage = props.mcpUsage ?? {};
+		const shown = props.mcpServers.filter(
+			(server) => (usage[server.name]?.calls ?? 0) > 0 || isMcpAttentionState(server.state),
+		);
+		const unused = props.mcpServers.length - shown.length;
+		columns.push({
+			kind: "mcp",
+			title: t("resources.card.mcp"),
+			count: shown.length,
+			toggle:
+				unused > 0 ? (
+					<button
+						type="button"
+						data-testid="resources-card-unused"
+						title={t("resources.card.unusedHint", { count: unused })}
+						onClick={props.onOpenMcpSettings}
+						className="shrink-0 rounded-xs px-2 text-text-subtle tr-text-metadata hover:text-text-default focus-visible:focus-ring"
+					>
+						{t("resources.card.unused", { count: unused })}
+					</button>
+				) : null,
+			rows: shown.map((server) => (
+				<McpCardRow
+					key={server.name}
+					server={server}
+					usage={usage[server.name]}
+					now={props.now}
+					onOpen={(intent) =>
+						props.onOpen({ resource: "mcp", resourceId: server.name, name: server.name }, intent)
+					}
+				/>
+			)),
+			empty: t("resources.card.mcpIdle"),
+		});
+	}
+	const layout = LAYOUT[columns.length === 3 ? 3 : 2];
+	const spacer = <CardTools {...props} spacer />;
+	return (
+		<section
+			data-testid="resources-card"
+			data-pinned={props.pinned}
+			data-placement={props.placement}
+			aria-label={t("resources.inspector.title")}
+			className="@container relative min-w-0"
+		>
+			<div className={cn("grid", layout.grid)}>
+				{columns.map((column, index) => {
+					const highlighted = props.highlight === column.kind;
+					return (
+						<div
+							key={column.kind}
+							data-testid="resources-card-column"
+							data-kind={column.kind}
+							data-highlighted={highlighted}
+							className={cn(
+								"relative min-w-0 border-border-default pb-4",
+								index > 0 && layout.divider,
+								highlighted &&
+									"bg-primary-subtle before:absolute before:inset-x-0 before:top-0 before:h-2 before:bg-primary",
+							)}
+						>
+							<div className="flex h-20 min-w-0 items-center gap-4 px-8">
+								<h3 className="shrink-0 text-text-subtle tr-text-caption">{column.title}</h3>
+								<span className="shrink-0 text-text-muted tr-text-metadata tabular-nums">
+									{column.count}
+								</span>
+								{column.toggle}
+								<span className="min-w-0 flex-1" />
+								{index === 0 ? <span className={layout.stackedOnly}>{spacer}</span> : null}
+								{index === columns.length - 1 ? (
+									<span className={layout.sideBySideOnly}>{spacer}</span>
+								) : null}
+							</div>
+							{column.rows.length > 0 ? (
+								<ul className="flex flex-col px-4">{column.rows}</ul>
+							) : (
+								<p className="flex h-20 items-center px-8 text-text-subtle tr-text-metadata">
+									{column.empty}
+								</p>
+							)}
+						</div>
+					);
+				})}
 			</div>
-			<ul className="flex flex-col gap-2 border-border-default border-y py-4">
-				{rows.map((resource) => (
-					<ResourceRow
-						key={actionKey(resource)}
-						resource={resource}
-						now={now}
-						authoritative={authoritative}
-						action={actions[actionKey(resource)]}
-						stopAllPending={!!actions.all?.pending}
-						onSelect={() => onInspect(resourceOpenTarget(resource))}
-						onStop={() => stop(resource)}
-					/>
-				))}
-			</ul>
-			<button
-				type="button"
-				data-testid="resources-card-open"
-				onClick={onOpenResources}
-				className="flex min-h-28 items-center justify-end gap-4 rounded-sm px-8 text-text-muted tr-text-metadata hover:bg-control-bg-hovered hover:text-text-default focus-visible:focus-ring"
-			>
-				{t("resources.dock.open")}
-				<RiArrowRightSLine className="size-14 shrink-0" />
-			</button>
-		</div>
+			<CardTools {...props} />
+		</section>
 	);
 }

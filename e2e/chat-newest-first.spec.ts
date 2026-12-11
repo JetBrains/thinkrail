@@ -125,11 +125,23 @@ test("newest first bubbles ride the header island and open their cards downward"
 		await openPersistedChat(page, title);
 		await expect(page.getByTestId("island-bubbles")).toHaveAttribute("data-placement", "header");
 		const bubble = page.getByTestId("island-bubble-commands");
+		const header = page.getByTestId("chat-toolbar");
+		const transcript = page.getByTestId("chat-scroll").filter({ visible: true });
 		await bubble.click();
 		const card = page.getByTestId("resources-card");
-		await expect(card).toBeVisible();
-		expect((await box(card)).y).toBeGreaterThan((await box(bubble)).y);
+		await expect(card).toHaveAttribute("data-placement", "floating");
+		const floating = await box(card);
+		expect(floating.y).toBeGreaterThan((await box(bubble)).y);
+		expect(floating.y).toBeGreaterThanOrEqual((await box(header)).y + (await box(header)).height);
 		await expect(page.getByTestId("chat-composer")).toHaveAttribute("data-collapsed", "true");
+
+		await page.getByTestId("resources-card-pin").click();
+		await expect(card).toHaveAttribute("data-placement", "docked");
+		const docked = await box(card);
+		expect(docked.y).toBeGreaterThanOrEqual((await box(header)).y + (await box(header)).height);
+		expect((await box(transcript)).y).toBeGreaterThanOrEqual(docked.y + docked.height - 1);
+		await page.getByTestId("resources-card-pin").click();
+		await expect(card).toHaveAttribute("data-placement", "floating");
 	} finally {
 		rmSync(seeded.path, { force: true });
 	}

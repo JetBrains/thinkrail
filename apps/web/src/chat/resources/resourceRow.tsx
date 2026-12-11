@@ -307,6 +307,7 @@ function RowActionButton({
 	testId,
 	disabled,
 	danger,
+	compact,
 	onClick,
 	children,
 }: {
@@ -314,6 +315,7 @@ function RowActionButton({
 	testId: string;
 	disabled?: boolean;
 	danger?: boolean;
+	compact?: boolean;
 	onClick: () => void;
 	children: ReactNode;
 }) {
@@ -329,7 +331,8 @@ function RowActionButton({
 				onClick();
 			}}
 			className={cn(
-				"inline-flex size-24 shrink-0 items-center justify-center rounded-sm text-text-muted hover:bg-control-bg hover:text-text-default focus-visible:focus-ring-inset disabled:text-control-disabled-text",
+				"inline-flex shrink-0 items-center justify-center rounded-sm text-text-muted hover:bg-control-bg hover:text-text-default focus-visible:focus-ring-inset disabled:text-control-disabled-text",
+				compact ? "size-20" : "size-24",
 				danger && "hover:bg-feedback-error-subtle hover:text-feedback-error",
 			)}
 		>
@@ -345,11 +348,6 @@ export interface ResourceRowProps {
 	action: ResourceAction | undefined;
 	stopAllPending?: boolean;
 	selected?: boolean;
-	/**
-	 * `option`: a one-line row inside the roster's listbox — a presentational wrapper holds the option
-	 * and its Stop control as siblings, so no control nests inside the option.
-	 * `listitem`: a card row whose name and activity are one Inspect button.
-	 */
 	role?: "option" | "listitem";
 	onSelect: () => void;
 	onKeep?: () => void;
@@ -433,6 +431,7 @@ export function ResourceRow({
 					testId="resource-stop"
 					disabled={stopDisabled}
 					danger
+					compact={role === "listitem"}
 					onClick={onStop}
 				>
 					<RiStopFill className="size-14" />
@@ -495,25 +494,46 @@ export function ResourceRow({
 		);
 	}
 	return (
-		<li {...dataAttributes} className={cn(rowClass, "grid-cols-[auto_minmax(0,1fr)_auto]")}>
-			<KindGlyph kind={resource.kind} state={state} />
-			<span className="flex min-w-0 flex-col">
-				<button
-					type="button"
-					data-testid="resource-inspect"
-					title={t("resources.row.inspect", { name })}
-					onClick={onSelect}
-					className="flex min-w-0 items-baseline gap-8 rounded-xs text-left focus-visible:focus-ring"
+		<li
+			{...dataAttributes}
+			className="group grid h-20 min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center rounded-sm hover:bg-control-bg-hovered"
+		>
+			<button
+				type="button"
+				data-testid="resource-inspect"
+				aria-label={accessibleName(t, name, activity, label)}
+				title={action?.error ?? undefined}
+				onClick={(event) => {
+					if (event.detail <= 1) onSelect();
+				}}
+				onDoubleClick={onKeep}
+				className="flex h-20 min-w-0 items-center gap-8 rounded-sm px-4 text-left focus-visible:focus-ring-inset"
+			>
+				<KindGlyph kind={resource.kind} state={state} />
+				<span className={cn("min-w-0 max-w-[50%] shrink-0 truncate", nameClass)}>{name}</span>
+				<span className={cn(activityClass, "flex-1", action?.error && "text-feedback-error")}>
+					{action?.error ?? activity}
+				</span>
+				<span
+					className={cn(
+						"flex shrink-0 items-center gap-4 tr-text-metadata tabular-nums",
+						live && "group-hover:hidden group-focus-within:hidden",
+					)}
 				>
-					<span className={cn("min-w-0 max-w-[60%] shrink-0 truncate", nameClass)}>{name}</span>
-					<span className={cn(activityClass, "flex-1")}>{activity}</span>
-				</button>
-				{failure}
-			</span>
-			<span className="flex shrink-0 items-center gap-8">
-				{meta}
-				{actions}
-			</span>
+					{state === "working" && elapsed ? (
+						<span className="text-primary">{elapsed}</span>
+					) : (
+						<span className={STATE_TEXT[state]}>{label}</span>
+					)}
+					{elapsed && !live ? <span className="text-text-subtle">{elapsed}</span> : null}
+				</span>
+			</button>
+			{live ? actions : null}
+			{action?.error ? (
+				<span role="alert" className="sr-only">
+					{action.error}
+				</span>
+			) : null}
 		</li>
 	);
 }
