@@ -44,6 +44,8 @@ export interface InstalledServerExtension {
 	readonly entry: string;
 	readonly skillRoots: readonly string[];
 	readonly protectedTools?: ReadonlySet<string>;
+	/** Changes when the folder's descriptor does, so a replacement under one name stays distinguishable. */
+	readonly fingerprint: string;
 }
 
 export interface InstalledExtensionRecord {
@@ -429,7 +431,13 @@ export class InstalledExtensions {
 				sourceKind: extensionSourceKind(source),
 				...base,
 				state: "loaded",
-				server: { extension, entry, skillRoots, ...(protectedTools ? { protectedTools } : {}) },
+				server: {
+					extension,
+					entry,
+					skillRoots,
+					...(protectedTools ? { protectedTools } : {}),
+					fingerprint: base.fingerprint,
+				},
 			};
 		} catch (error) {
 			log.warn(`installed extension ${manifest.name} failed to load from ${source}`);

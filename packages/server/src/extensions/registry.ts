@@ -10,7 +10,7 @@ import { type InstalledServerExtension, installedExtensions } from "./installed"
 export interface ServerExtensionEntry {
 	readonly specifier: string;
 	readonly extension: ServerExtension;
-	readonly installed?: Pick<InstalledServerExtension, "skillRoots" | "protectedTools">;
+	readonly installed?: Pick<InstalledServerExtension, "skillRoots" | "protectedTools" | "fingerprint">;
 }
 
 export const builtinServerExtensions: readonly ServerExtensionEntry[] = [
