@@ -238,10 +238,12 @@ A folder source is never copied: it loads from where it is, and nothing under it
   joins without a chat; switching one off keeps its registrations, like removal.
   Each installed half loads through its own loader, side by side with its siblings, so one that never settles
   is skipped alone and the others still register; the pass's deadline is shared, and a stalled half delays
-  the replay to it rather than cancelling it. The catalog's source leaves switched-off extensions out and is
-  read again before the queues apply, so a half switched off or removed mid-load registers nothing. The
-  queues replay in registry order, ordinary registrations before native ones, as a chat's loader applies
-  them, so a provider id two halves declare ends on the same one in the catalog and in a chat. An
+  the replay to it rather than cancelling it. The catalog's source leaves switched-off extensions out, and a
+  queue applies only while its half is still the entry it loaded from — same name, same `fingerprint` — so a
+  half switched off, removed or replaced under one name mid-load registers nothing. Both sources apply as one
+  pass, ordinary registrations before native ones, as a chat's loader applies them, so a provider id two
+  halves, or a user extension and a half, declare ends on the same registration in the catalog and in a
+  chat; a late pass leaves an id that is already native alone rather than overturning that order. An
   extension enabled, disabled, installed or removed while a generation was preparing still reaches that
   generation: activation re-runs the late pass when the installed set changed under it, and that pass
   publishes `provider.changed` itself, so the app re-reads `model.list` after the provider is in rather than

@@ -43,7 +43,7 @@ import {
 	bumpPackageSwitchGeneration,
 	cancelAllMcpProbes,
 	cancelMcpProbesOwnedBy,
-	configureInstalledExtensionFactories,
+	configureInstalledExtensionHalves,
 	disposeAllSessions,
 	getSessionAttribution,
 	getSessionWorkspaceId,
@@ -52,7 +52,7 @@ import {
 	handlePiSettingsFileChanged,
 	handleProjectPiSettingsChanged,
 	initializeSessionStates,
-	installedExtensionFactories,
+	installedExtensionHalves,
 	isProjectSkillPath,
 	liveSessionIdsOf,
 	mayHoldProjectSkills,
@@ -1045,7 +1045,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	for (const workspace of listAllWorkspaceRecords()) primeProjectPiSettings(workspace.worktreePath);
 	setPiPackagesPublisher(() => publishScoped(WS_CHANNELS.packagesChanged, {}));
 	const stopUserMcpWatch = watchUserMcpConfig({ onSettingsChanged: handlePiSettingsFileChanged });
-	configureInstalledExtensionFactories(installedExtensionFactories);
+	configureInstalledExtensionHalves(installedExtensionHalves);
 	setInstalledProviderPublisher(() => publishScoped(WS_CHANNELS.providerChanged, {}));
 	const refreshInstalledProviders = (): void => {
 		void refreshInstalledExtensionProviders().catch((error) =>

@@ -36,7 +36,8 @@ export {
 	type BundledExtensions,
 	bumpPackageSwitchGeneration,
 	HOST_INLINE_FACTORIES,
-	installedExtensionFactories,
+	type InstalledExtensionHalf,
+	installedExtensionHalves,
 	invalidateSkillCommandCache,
 	listProjectAliasSkillNames,
 	listSkillCatalog,
@@ -112,7 +113,7 @@ export {
 } from "./piPackages";
 export {
 	activatePiRuntimeGeneration,
-	configureInstalledExtensionFactories,
+	configureInstalledExtensionHalves,
 	configurePiRuntime,
 	configurePiRuntimeFactory,
 	configurePiRuntimeGenerationInitializer,
