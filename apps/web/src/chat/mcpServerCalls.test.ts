@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { AssistantMessage } from "@thinkrail/contracts";
-import { mcpServerCalls, mcpServerUsage } from "./mcpServerCalls";
+import { mcpCallError, mcpCallStatus, mcpServerCalls, mcpServerUsage } from "./mcpServerCalls";
 import type { ChatTurn, ToolResultState } from "./types";
 
 type Call = { type: "toolCall"; id: string; name: string; arguments: Record<string, unknown> };
@@ -73,9 +73,13 @@ test("lists one server's tool and resource calls from this chat, newest first", 
 	expect(mcpServerCalls(turns, results, "absent", servers)).toEqual([]);
 });
 
-test("a call the turn can no longer execute is marked dead", () => {
+test("a call the turn can no longer execute is marked dead, a failure without text has no error line", () => {
 	const turns = [assistant("a1", [call("c1", "mcp__github__search")], 5, "aborted")];
-	expect(mcpServerCalls(turns, {}, "github", ["github"])[0]?.dead).toBe(true);
+	const [dead] = mcpServerCalls(turns, {}, "github", ["github"]);
+	expect(dead?.dead).toBe(true);
+	expect(dead?.turnId).toBe("a1");
+	expect(dead && mcpCallStatus(dead)).toBe("error");
+	expect(dead && mcpCallError(dead)).toBeNull();
 });
 
 test("a call without result details belongs to the one known server whose pi tool-name prefix it carries", () => {
