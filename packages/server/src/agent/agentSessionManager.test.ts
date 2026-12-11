@@ -30,6 +30,7 @@ import {
 import {
 	AgentSession,
 	ModelRuntime,
+	parseSessionEntries,
 	SessionManager,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
@@ -658,38 +659,119 @@ function writeFinishedDiskSession(cwd: string): { id: string; dir: string } {
 	return { id, dir };
 }
 
-test("rewinding the first prompt starts an empty fork and never attaches or writes the source", async () => {
-	const cwd = tmpCwd("trpi-rewind-");
-	const workspaceId = "ws-rewind";
-	const { id, dir } = writeFinishedDiskSession(cwd);
-	const [sourceName] = readdirSync(dir);
-	if (!sourceName) throw new Error("Missing source transcript");
-	const sourcePath = join(dir, sourceName);
-	const sourceBytes = readFileSync(sourcePath, "utf8");
-	const [point] = await listSessionRewindPoints(id, workspaceId, cwd);
-	if (!point) throw new Error("Missing first prompt");
-	expect(point).toMatchObject({ timestamp: 1_000, preview: "hi" });
-	const files = readdirSync(dir);
-	await expect(rewindSession(id, workspaceId, cwd, "missing")).rejects.toMatchObject({
-		code: "REWIND_POINT_UNKNOWN",
-	});
-	await expect(
-		rewindSession(id, workspaceId, tmpCwd("trpi-rewind-other-"), point.entryId),
-	).rejects.toMatchObject({ code: "REWIND_UNAVAILABLE" });
-	expect(readdirSync(dir)).toEqual(files);
-	expect(hasSession(id)).toBe(false);
-	expect(readFileSync(sourcePath, "utf8")).toBe(sourceBytes);
+test.each([1, 2, 3])(
+	"rewinding the first prompt of a v%d source never attaches or writes it",
+	async (version) => {
+		const cwd = tmpCwd("trpi-rewind-");
+		const workspaceId = "ws-rewind";
+		const { id, dir } = writeFinishedDiskSession(cwd);
+		const [sourceName] = readdirSync(dir);
+		if (!sourceName) throw new Error("Missing source transcript");
+		const sourcePath = join(dir, sourceName);
+		const entries = parseSessionEntries(readFileSync(sourcePath, "utf8")).map((entry) =>
+			entry.type === "session"
+				? { ...entry, version }
+				: version === 1
+					? { ...entry, id: undefined, parentId: undefined }
+					: entry,
+		);
+		const sourceBytes = `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`;
+		writeFileSync(sourcePath, sourceBytes);
+		await expect(rewindSession(id, workspaceId, cwd, "missing")).rejects.toMatchObject({
+			code: "REWIND_POINT_UNKNOWN",
+		});
+		expect(readFileSync(sourcePath, "utf8")).toBe(sourceBytes);
+		const [point] = await listSessionRewindPoints(id, workspaceId, cwd);
+		if (!point) throw new Error("Missing first prompt");
+		expect(point).toMatchObject({ timestamp: 1_000, preview: "hi" });
+		const files = readdirSync(dir);
+		expect(await listSessionRewindPoints(id, workspaceId, cwd)).toEqual([point]);
+		await expect(
+			rewindSession(id, workspaceId, tmpCwd("trpi-rewind-other-"), point.entryId),
+		).rejects.toMatchObject({ code: "REWIND_UNAVAILABLE" });
+		expect(readdirSync(dir)).toEqual(files);
+		expect(hasSession(id)).toBe(false);
+		expect(readFileSync(sourcePath, "utf8")).toBe(sourceBytes);
 
-	const { sessionId, text } = await rewindSession(id, workspaceId, cwd, point.entryId);
-	expect(hasSession(id)).toBe(false);
-	expect(readFileSync(sourcePath, "utf8")).toBe(sourceBytes);
-	expect(sessionId).not.toBe(id);
-	expect(text).toBe("hi");
-	expect((await getSessionMessages(sessionId, workspaceId, cwd)).messages).toEqual([]);
-	expect((await getSessionMessages(id, workspaceId, cwd)).messages.map(({ role }) => role)).toEqual(
-		["user", "assistant"],
-	);
-});
+		const { sessionId, text } = await rewindSession(id, workspaceId, cwd, point.entryId);
+		expect(hasSession(id)).toBe(false);
+		expect(readFileSync(sourcePath, "utf8")).toBe(sourceBytes);
+		expect(sessionId).not.toBe(id);
+		expect(text).toBe("hi");
+		expect((await getSessionMessages(sessionId, workspaceId, cwd)).messages).toEqual([]);
+		expect(
+			(await getSessionMessages(id, workspaceId, cwd)).messages.map(({ role }) => role),
+		).toEqual(["user", "assistant"]);
+	},
+);
+
+test("rewind prefills the edited prompt and baselines the fork's preceding history before publication", () =>
+	withFreshDataDir(async () => {
+		await initializeSessionStates([]);
+		const cwd = tmpCwd("trpi-rewind-edited-");
+		const workspace = { id: "ws-rewind-edited", projectId: "p-rewind", cwd };
+		const source = writeFixtureSession(
+			defaultSessionDirFor(process.env.PI_CODING_AGENT_DIR ?? "", cwd),
+			{
+				cwd,
+				messages: [
+					{ role: "user", text: "First request", timestamp: 1_000 },
+					{
+						role: "assistant",
+						provider: "fauxa",
+						model: "fauxa",
+						text: "First reply",
+						stopReason: "stop",
+						usage: {
+							input: 1,
+							output: 1,
+							cacheRead: 0,
+							cacheWrite: 0,
+							totalTokens: 2,
+							cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+						},
+						timestamp: 1_001,
+					},
+					{ role: "user", text: "Second request", timestamp: 1_002 },
+				],
+			},
+		);
+		const manager = SessionManager.open(source.path);
+		const selectedId = `${source.id}-m2`;
+		manager.appendContextEdit(selectedId, { content: "Edited request" });
+		const bytes = readFileSync(source.path, "utf8");
+		expect(await listSessionRewindPoints(source.id, workspace.id, cwd)).toContainEqual({
+			entryId: selectedId,
+			timestamp: 1_002,
+			preview: "Edited request",
+		});
+		const published: SessionSummary[] = [];
+		setSessionCreatedPublisher((summary) => published.push(summary));
+		try {
+			const fork = await rewindSession(source.id, workspace.id, cwd, selectedId);
+			expect(fork.text).toBe("Edited request");
+			expect(readFileSync(source.path, "utf8")).toBe(bytes);
+			const copy = await getSessionMessages(fork.sessionId, workspace.id, cwd);
+			expect(copy.messages.map(({ role }) => role)).toEqual(["user", "assistant"]);
+			expect(published).toMatchObject([
+				{
+					sessionId: fork.sessionId,
+					state: {
+						completion: { outcome: "succeeded" },
+						completionUnread: false,
+					},
+				},
+			]);
+			const historicalId = published[0]?.state?.completion?.completionId;
+			fauxA.setResponses([fauxAssistantMessage("New reply")]);
+			await promptSession(fork.sessionId, fork.text);
+			const next = getSessionState(fork.sessionId);
+			expect(next).toMatchObject({ completion: { outcome: "succeeded" }, completionUnread: true });
+			expect(next.completion?.completionId).not.toBe(historicalId);
+		} finally {
+			setSessionCreatedPublisher(() => {});
+		}
+	}));
 
 for (const corrupt of ["session-receipts.json", "session-lifecycle.json"]) {
 	test(`an unreadable ${corrupt} is set aside and existing history re-baselines as read`, () =>

@@ -22,16 +22,16 @@ re-opened transcripts provider-valid.
 ## Conversation rewind
 
 The agent reads eligible user messages from pi's active entry chain, including prompts above a compaction.
-It never attaches or initializes the source: a live chat is read through its own manager, a disk chat
-through a fresh `SessionManager` that is only read (attaching would let pi append setup entries, such as a
-`thinking_level_change`, to a transcript the user only browsed). Restore and repair run on the fork alone.
-A rewind requires a settled live source and a persisted text-only prompt. It opens a separate `SessionManager`
-on the source file, then branches that manager at the selected entry's parent (or starts an empty session
-with pi's `parentSession` lineage). Pi's runtime `fork()` replaces the active session, so it is not used:
-source identity, history and queued work must remain untouched. The fork uses normal restored-model and
-provider-history repair on the copied branch, clears the original title on the copy, and registers as a
-new chat. It uses the same workspace
-without restoring any files. The host excludes projectless chat folders, which own exactly one session.
+It never attaches the source or opens its file with a persistent pi manager: attach appends setup data
+and even opening can migrate legacy files. Disk entries are parsed and migrated in memory. V1 files
+have no entry ids, so a rewind point there uses the original file digest and entry position, rejecting
+stale selections if the file changes. Eligibility and draft text use history's display projection; the
+branch cut uses the projected prompt's original parent, so later context edits are not copied into it.
+A rewind requires a settled live source and a persisted text-only prompt. Only the preceding branch is
+written to a new pi session with source lineage. Restore and repair run on that copy alone. Its latest
+copied completion is baselined and marked handled before publication, never reported as fresh work;
+the first new run follows normal settlement tracking. The original title is cleared on the fork, and
+workspace files are untouched. The host excludes projectless chat folders, which own exactly one session.
 
 ## Boundary
 

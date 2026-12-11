@@ -398,7 +398,7 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
     **`QueuedMessageContent`** shapes, which return each drained message's text and optional images exactly
     once so the composer can restore complete content without making ordinary queue broadcasts heavy.
     **Conversation rewind** (v147, `SESSION_REWIND_PROTOCOL_VERSION`): `session.rewindPoints` lists
-    active-branch text prompts by opaque pi entry id, timestamp and bounded preview for a project workspace.
+    active-branch text prompts by opaque entry id, timestamp and bounded preview for a project workspace.
     `session.rewind` revalidates the id in that branch and returns the new session id and editable prompt text.
     It never sends a prompt or changes workspace files; the new chat hydrates through `session.getMessages`.
     `session.getMessages` returns `{ summary, messages }` (the transcript is
