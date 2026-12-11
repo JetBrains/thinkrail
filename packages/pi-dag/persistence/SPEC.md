@@ -105,4 +105,4 @@ quotas, relocation, same-process and subprocess ownership, concurrent dead-owner
 ownership, corrupt/unknown state, containment, release/in-flight safety and real filesystem failures.
 Narrow test-only rename interception preserves real filesystem operations while arranging permission
 failures around replacement and a lost completion after an actual rename; no production fault seam
-or generic I/O framework is exposed. Permission tests skip when running as root.
+or generic I/O framework is exposed. Permission tests (the chmod-based directory-sync and write-failure faults) skip when running as root or on Windows, which ignores POSIX modes.
