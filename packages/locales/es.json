@@ -2051,7 +2051,7 @@
 	"settings.environment.vars.name": "Nombre de la variable",
 	"settings.environment.vars.show": "Mostrar valor",
 	"settings.environment.vars.value": "Valor de la variable",
-	"settings.extensionBrowse.adds.tools": "herramientas del agente",
+	"settings.extensionBrowse.adds.features": "funciones del agente",
 	"settings.extensionBrowse.buildYourOwn": "Crea la tuya",
 	"settings.extensionBrowse.byAuthor": "por {{author}}",
 	"settings.extensionBrowse.description": "Las extensiones de la comunidad no se revisan. Cada una ejecuta código en tu ordenador: instala solo las que te parezcan de confianza.",

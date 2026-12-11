@@ -86,7 +86,7 @@ test("Discover lists the catalog with search, installed and incompatible marks, 
 	await expect(weather.getByTestId("extension-browse-byline")).toHaveText("by Jane Doe · v1.2.0");
 	await expect(weather).toContainText("Forecasts in chat.");
 	await expect(weather.getByTestId("extension-browse-adds")).toHaveText(
-		"Adds agent tools · chat cards",
+		"Adds agent features · chat cards",
 	);
 	await expect(weather.getByTestId("extension-browse-npm")).toHaveAttribute(
 		"href",
@@ -130,7 +130,7 @@ test("Discover lists the catalog with search, installed and incompatible marks, 
 	await expect(dialog).toContainText("Install Weather?");
 	await expect(dialog).toContainText("by Jane Doe · v1.2.0");
 	await expect(dialog.getByTestId("install-package-confirm-adds")).toHaveText(
-		"Adds agent tools · chat cards",
+		"Adds agent features · chat cards",
 	);
 	await expect(dialog.getByTestId("install-package-confirm-source")).toHaveText(
 		"npm:thinkrail-ext-weather",
@@ -181,4 +181,29 @@ test("Discover says when the catalog is unreachable, keeps the Installed list wo
 		"href",
 		"https://thinkrail.ai/docs/build-an-extension/",
 	);
+});
+
+test("at 320 px a listing's actions wrap under its text, so Install is reachable without scrolling sideways", async ({
+	page,
+}) => {
+	await openAppFresh(page);
+	await serveExtensionCatalog(page, LISTINGS);
+	await openExtensionsSettings(page);
+	await openDiscover(page);
+	await page.setViewportSize({ width: 320, height: 720 });
+	const weather = card(page, "thinkrail-ext-weather");
+	const install = weather.getByTestId("extension-browse-install");
+	await install.scrollIntoViewIfNeeded();
+	const content = page.locator("[data-settings-content]");
+	const overflow = await content.evaluate((node) => node.scrollWidth - node.clientWidth);
+	expect(overflow, "the settings content scrolls sideways").toBeLessThanOrEqual(0);
+	const [row, button, text] = await Promise.all([
+		weather.boundingBox(),
+		install.boundingBox(),
+		weather.getByText("Forecasts in chat.").boundingBox(),
+	]);
+	if (!row || !button || !text) throw new Error("the listing is not laid out");
+	expect(button.x + button.width).toBeLessThanOrEqual(row.x + row.width);
+	expect(button.x + button.width).toBeLessThanOrEqual(320);
+	expect(button.y).toBeGreaterThanOrEqual(text.y + text.height);
 });

@@ -92,13 +92,13 @@ export function matchesBrowseQuery(entry: ExtensionBrowseEntry, query: string): 
 	);
 }
 
-/** "Adds agent tools · chat cards" from a listing's halves, in the Installed list's words. */
+/** "Adds agent features · chat cards" from a listing's halves: only what a half's presence guarantees. */
 export function listingAddsLine(
 	t: Translator,
 	halves: readonly ExtensionBrowseEntry["halves"][number][],
 ): string | null {
 	const listed = [
-		...(halves.includes("server") ? [t("settings.extensionBrowse.adds.tools")] : []),
+		...(halves.includes("server") ? [t("settings.extensionBrowse.adds.features")] : []),
 		...(halves.includes("web") ? [t("settings.extensions.adds.cards")] : []),
 	];
 	return listed.length > 0 ? t("settings.extensions.adds", { list: listed.join(" · ") }) : null;
@@ -170,54 +170,59 @@ export function ExtensionBrowseCard({
 			data-testid="extension-browse-card"
 			data-name={entry.name}
 			className={cn(
-				"flex items-start gap-12 border-border-muted border-b py-8 last:border-b-0",
+				"flex flex-wrap items-start gap-x-12 gap-y-8 border-border-muted border-b py-8 last:border-b-0",
 				SETTINGS_ROW_INSET,
 				SETTINGS_ROW_FOCUS,
 			)}
 		>
-			<span
-				aria-hidden
-				className="mt-2 flex size-32 shrink-0 items-center justify-center rounded-sm bg-control-bg text-text-muted"
-			>
-				<RiPuzzleLine className="size-16" />
-			</span>
-			<div className="flex min-w-[12rem] flex-1 flex-col items-start gap-2 py-2">
-				<span className="flex min-w-0 max-w-full flex-wrap items-baseline gap-x-8 gap-y-2">
-					<span className="wrap-anywhere tr-title-compact text-text-default">{title}</span>
-					{byline ? (
-						<span
-							data-testid="extension-browse-byline"
-							className="wrap-anywhere tr-text-metadata text-text-muted"
-						>
-							{byline}
+			<div className="flex min-w-0 flex-1 basis-[16rem] items-start gap-12">
+				<span
+					aria-hidden
+					className="mt-2 flex size-32 shrink-0 items-center justify-center rounded-sm bg-control-bg text-text-muted"
+				>
+					<RiPuzzleLine className="size-16" />
+				</span>
+				<div className="flex min-w-0 flex-1 flex-col items-start gap-2 py-2">
+					<span className="flex min-w-0 max-w-full flex-wrap items-baseline gap-x-8 gap-y-2">
+						<span className="wrap-anywhere tr-title-compact text-text-default">{title}</span>
+						{byline ? (
+							<span
+								data-testid="extension-browse-byline"
+								className="wrap-anywhere tr-text-metadata text-text-muted"
+							>
+								{byline}
+							</span>
+						) : null}
+					</span>
+					{entry.description ? (
+						<span className="tr-text-ui text-text-default break-words">{entry.description}</span>
+					) : null}
+					{incompatible ? (
+						<span className="flex min-w-0 max-w-full flex-wrap items-center gap-x-8 gap-y-2">
+							<span
+								data-testid="extension-browse-incompatible"
+								className={cn(
+									SETTINGS_TAG,
+									"min-w-0 shrink border-feedback-warning text-feedback-warning",
+								)}
+							>
+								{fit === "builtForOlderApp"
+									? t("settings.installedExtensions.incompatible.older")
+									: t("settings.installedExtensions.incompatible.newer")}
+							</span>
+							<span
+								data-testid="extension-browse-incompatible-hint"
+								className="wrap-anywhere tr-text-metadata text-text-muted"
+							>
+								{t("settings.extensionBrowse.incompatibleHint", { api: entry.api })}
+							</span>
+						</span>
+					) : adds ? (
+						<span data-testid="extension-browse-adds" className="tr-text-metadata text-text-muted">
+							{adds}
 						</span>
 					) : null}
-				</span>
-				{entry.description ? (
-					<span className="tr-text-ui text-text-default break-words">{entry.description}</span>
-				) : null}
-				{incompatible ? (
-					<span className="flex min-w-0 max-w-full flex-wrap items-center gap-x-8 gap-y-2">
-						<span
-							data-testid="extension-browse-incompatible"
-							className={cn(SETTINGS_TAG, "border-feedback-warning text-feedback-warning")}
-						>
-							{fit === "builtForOlderApp"
-								? t("settings.installedExtensions.incompatible.older")
-								: t("settings.installedExtensions.incompatible.newer")}
-						</span>
-						<span
-							data-testid="extension-browse-incompatible-hint"
-							className="wrap-anywhere tr-text-metadata text-text-muted"
-						>
-							{t("settings.extensionBrowse.incompatibleHint", { api: entry.api })}
-						</span>
-					</span>
-				) : adds ? (
-					<span data-testid="extension-browse-adds" className="tr-text-metadata text-text-muted">
-						{adds}
-					</span>
-				) : null}
+				</div>
 			</div>
 			<div className="ml-auto flex shrink-0 flex-wrap items-center gap-8 self-center">
 				<ExternalLink

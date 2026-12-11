@@ -1883,7 +1883,7 @@
 	"settings.environment.vars.name": "変数名",
 	"settings.environment.vars.show": "値を表示",
 	"settings.environment.vars.value": "変数の値",
-	"settings.extensionBrowse.adds.tools": "エージェントツール",
+	"settings.extensionBrowse.adds.features": "エージェント機能",
 	"settings.extensionBrowse.buildYourOwn": "自分で作る",
 	"settings.extensionBrowse.byAuthor": "作成者: {{author}}",
 	"settings.extensionBrowse.description": "コミュニティの拡張機能はレビューされていません。どれもあなたのコンピューターでコードを実行します。信頼できるものだけをインストールしてください。",

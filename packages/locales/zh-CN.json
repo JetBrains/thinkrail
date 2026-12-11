@@ -2057,7 +2057,7 @@
 	"settings.environment.vars.name": "变量名",
 	"settings.environment.vars.show": "显示值",
 	"settings.environment.vars.value": "变量值",
-	"settings.extensionBrowse.adds.tools": "智能体工具",
+	"settings.extensionBrowse.adds.features": "智能体功能",
 	"settings.extensionBrowse.buildYourOwn": "自己开发",
 	"settings.extensionBrowse.byAuthor": "作者：{{author}}",
 	"settings.extensionBrowse.description": "社区扩展未经审核。每个扩展都会在你的电脑上运行代码，请只安装你信任的扩展。",

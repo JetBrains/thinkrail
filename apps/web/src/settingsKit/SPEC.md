@@ -209,7 +209,8 @@ unit-tested on a fake DOM (`settingsFakeDom.test.ts`, which also parses static m
 - **`SettingsLine`** is a walk row around custom content: a failed load and its Retry, an empty state's
   actions, an MCP preset, Environment's variables and Save. `framed` drops the inset for a bordered box.
 - **`SettingsChoice`** is a single-select `role=listbox` of `role=option` buttons (`aria-selected` on the
-  applied value), `layout` segmented (←/→, `aria-orientation=horizontal`) or list/cards (↑/↓), roving
+  applied value), `layout` segmented (←/→, `aria-orientation=horizontal`; fixed height, so for short
+  labels) or list/cards (↑/↓; an option grows with its label, which wraps anywhere), roving
   `tabIndex` on pending ?? value. Native radios were rejected (they cannot hold focus on an unchecked
   option, WebKit Tab skips them, and arrows check natively before a pending state exists); `role=radio`
   buttons were the plan, but the lint gate's `useSemanticElements` rejects them, and a listbox whose

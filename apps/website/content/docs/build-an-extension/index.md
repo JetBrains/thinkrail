@@ -588,7 +588,7 @@ listed.
 Users find a listed extension in two places. On the extensions page, each card's Copy button gives the
 `npm:<name>` source to paste into **Install from a link…**. In the app, **Settings → Extensions →
 Discover** lists the same catalog with a search, one listing per line — its title, author and version,
-description and what it adds ("Adds agent tools · chat cards") — marks the extensions already installed,
+description and what it adds ("Adds agent features · chat cards") — marks the extensions already installed,
 and has an **Install** button that opens the install dialog at a confirmation step for that package. A
 listing built for a newer extension API than the user's ThinkRail is marked **Needs a newer ThinkRail**
 and its Install stays disabled until they update ThinkRail; one built for an older major is marked

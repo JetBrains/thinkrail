@@ -103,6 +103,13 @@ test("the form asks where it should work, names the project and shows the settin
 	);
 	expect(markup).not.toContain("Global");
 	expect(markup).not.toContain("This repository only");
+	expect(markup).toMatch(/data-testid="install-package-scope" data-layout="list"/);
+	const project = markup.match(
+		/<button[^>]*data-testid="install-package-scope-project"[^>]*>/,
+	)?.[0];
+	expect(project).toBeDefined();
+	expect(project).not.toMatch(/\bh-32\b/);
+	expect(markup).toMatch(/class="[^"]*\bwrap-anywhere\b[^"]*">Only sample-project</);
 	expect(render("w1", CATALOG)).toContain("Only this project");
 	expect(markup).toContain(CATALOG.settingsPath);
 	expect(markup).not.toContain("install-package-notice");
@@ -388,7 +395,7 @@ test("a Discover preset opens at the confirm step with what it adds, its source 
 	const markup = render(null, CATALOG, { kind: "confirm", preset });
 	expect(markup).toContain('data-step="confirm"');
 	expect(markup).toMatch(
-		/data-testid="install-package-confirm-adds"[^>]*>Adds agent tools · chat cards</,
+		/data-testid="install-package-confirm-adds"[^>]*>Adds agent features · chat cards</,
 	);
 	expect(markup.indexOf("install-package-confirm-adds")).toBeLessThan(
 		markup.indexOf('data-testid="install-package-confirm"'),

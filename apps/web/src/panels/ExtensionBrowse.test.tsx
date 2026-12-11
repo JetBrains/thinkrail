@@ -97,7 +97,7 @@ test("a listing shows its byline, description, what it adds, its links and actio
 	expect(weather).toContain("Weather");
 	expect(text(weather, "extension-browse-byline")).toBe("by Jane Doe · v1.2.0");
 	expect(weather).toContain("Forecasts in chat.");
-	expect(text(weather, "extension-browse-adds")).toBe("Adds agent tools · chat cards");
+	expect(text(weather, "extension-browse-adds")).toBe("Adds agent features · chat cards");
 	expect(weather).toContain('href="https://www.npmjs.com/package/thinkrail-ext-weather"');
 	expect(weather).toContain('href="https://github.com/jane/thinkrail-ext-weather"');
 	expect(text(weather, "extension-browse-repository")).toBe("Source ↗");
@@ -152,8 +152,9 @@ test("a listing's byline and Adds line read in plain words", () => {
 	expect(listingByline(t, { author: "Jane", version: "1.0.0" })).toBe("by Jane · v1.0.0");
 	expect(listingByline(t, { author: "Jane" })).toBe("by Jane");
 	expect(listingByline(t, {})).toBeNull();
-	expect(listingAddsLine(t, ["server"])).toBe("Adds agent tools");
-	expect(listingAddsLine(t, ["server", "web"])).toBe("Adds agent tools · chat cards");
+	expect(listingAddsLine(t, ["server"])).toBe("Adds agent features");
+	expect(listingAddsLine(t, ["server", "web"])).toBe("Adds agent features · chat cards");
+	expect(listingAddsLine(t, ["server"])).not.toMatch(/tool/);
 	expect(listingAddsLine(t, [])).toBeNull();
 });
 

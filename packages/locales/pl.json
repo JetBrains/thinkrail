@@ -4596,7 +4596,7 @@
 	"settings.environment.vars.name": "Nazwa zmiennej",
 	"settings.environment.vars.show": "Pokaż wartość",
 	"settings.environment.vars.value": "Wartość zmiennej",
-	"settings.extensionBrowse.adds.tools": "narzędzia agenta",
+	"settings.extensionBrowse.adds.features": "funkcje agenta",
 	"settings.extensionBrowse.buildYourOwn": "Zbuduj własne",
 	"settings.extensionBrowse.byAuthor": "autor: {{author}}",
 	"settings.extensionBrowse.description": "Rozszerzenia społeczności nie są weryfikowane. Każde uruchamia kod na Twoim komputerze — instaluj tylko te, którym ufasz.",

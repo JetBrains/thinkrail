@@ -1935,14 +1935,19 @@ a project picker, the prompt hero, and the reused
     (user, 2026-12-09: a two-column grid was rejected because ↑/↓ must keep walking rows as everywhere in
     Settings).
   - A **listing** shows, as plain text: a neutral icon tile (the community puzzle; colour stays for
-    problems), title, "by <author> · v<version>", description, and an "Adds agent tools · chat cards" line
-    from `halves` in the Installed list's words (a listing reports halves, not tool counts). Its buttons, in
+    problems), title, "by <author> · v<version>", description, and an "Adds agent features · chat cards" line
+    from `halves` that claims only what a half's presence guarantees: a server half may add tools, skills or
+    settings — or none — so it reads "agent features", never "agent tools"; an installed web half contributes
+    only tool cards, so it reads "chat cards". Its buttons, in
     the row's → walk, are npm ↗, Source ↗ (the repository) and **Install**, which opens the install dialog's
     confirm step with the listing's `npm:<name>`; an installed listing shows an **✓ Installed** mark instead,
     and an incompatible one (`extensionApiFit`) its tag and reason in place of the Adds line, with Install
     **disabled**. A listing has no primary. Rejected: a content-wide primary that also opened the dialog (a
     second tab stop and click target for the same action as Install), and Install as the primary (the walk
-    keeps a primary out of → / ←, so the button would be unreachable by arrows). No preview image: an
+    keeps a primary out of → / ←, so the button would be unreachable by arrows). The icon and text stay one
+    unit and the action group wraps below them when the row runs out of room (and the incompatible tag
+    shrinks with the column), so Install is reachable at 320 px without scrolling sideways — still one walk
+    row (pinned by `e2e/extension-browse.spec.ts`). No preview image: an
     author-chosen image URL would expose every user's IP to its host, so Discover never reads a listing's
     `image` and no catalog entry makes the app request another origin (pinned by
     `e2e/extension-browse.spec.ts`).
@@ -1966,7 +1971,8 @@ a project picker, the prompt hero, and the reused
   (plus the ThinkRail extensions website, `showcaseLink`, only where the footer above does not exist and
   the host installs ThinkRail extensions — `INSTALLED_EXTENSIONS_PROTOCOL_VERSION` (v131) without
   `EXTENSION_BROWSE_PROTOCOL_VERSION` (v132); an older host installs pi packages only, so it links pi's
-  gallery alone), then asks **Where should it work?** (a cheap kit `SettingsChoice`,
+  gallery alone), then asks **Where should it work?** (a cheap kit `SettingsChoice` in the `list` layout,
+  which grows with a long project name where the fixed-height segmented control clipped it,
   `install-package-scope-user` / `-project`: **All my projects** / **Only <project>** — the active repo
   workspace's project name, "Only this project" without one; there is no per-workspace choice, a package is
   on wherever its declaration loads) → **Installing…** (indeterminate, no progress log, no Cancel — pi has

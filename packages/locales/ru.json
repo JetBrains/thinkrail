@@ -4451,7 +4451,7 @@
 	"settings.environment.vars.name": "Имя переменной",
 	"settings.environment.vars.show": "Показать значение",
 	"settings.environment.vars.value": "Значение переменной",
-	"settings.extensionBrowse.adds.tools": "инструменты агента",
+	"settings.extensionBrowse.adds.features": "функции агента",
 	"settings.extensionBrowse.buildYourOwn": "Создать своё",
 	"settings.extensionBrowse.byAuthor": "автор: {{author}}",
 	"settings.extensionBrowse.description": "Расширения сообщества не проверяются. Каждое выполняет код на вашем компьютере — устанавливайте только те, которым доверяете.",

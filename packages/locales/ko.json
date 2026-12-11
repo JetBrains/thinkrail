@@ -1978,7 +1978,7 @@
 	"settings.environment.vars.name": "변수 이름",
 	"settings.environment.vars.show": "값 표시",
 	"settings.environment.vars.value": "변수 값",
-	"settings.extensionBrowse.adds.tools": "에이전트 도구",
+	"settings.extensionBrowse.adds.features": "에이전트 기능",
 	"settings.extensionBrowse.buildYourOwn": "직접 만들기",
 	"settings.extensionBrowse.byAuthor": "만든 이: {{author}}",
 	"settings.extensionBrowse.description": "커뮤니티 확장 프로그램은 검토되지 않습니다. 모두 내 컴퓨터에서 코드를 실행하므로 신뢰할 수 있는 것만 설치하세요.",

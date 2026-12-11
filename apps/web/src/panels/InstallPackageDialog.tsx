@@ -446,31 +446,30 @@ export function InstallPackageBody({
 							<span className="tr-text-ui text-text-default">
 								{t("settings.packages.installDialog.scopeLabel")}
 							</span>
-							<div className="flex">
-								<SettingsChoice<PiPackageScope>
-									label={t("settings.packages.installDialog.scopeLabel")}
-									testId="install-package-scope"
-									value={effectiveScope}
-									onSelect={onScopeChange}
-									options={[
-										{
-											id: "user",
-											label: t("settings.packages.installDialog.scope.user"),
-											testId: "install-package-scope-user",
-										},
-										{
-											id: "project",
-											label: projectName
-												? t("settings.packages.installDialog.scope.project", {
-														project: projectName,
-													})
-												: t("settings.packages.installDialog.scope.projectThis"),
-											testId: "install-package-scope-project",
-											disabled: !projectAvailable,
-										},
-									]}
-								/>
-							</div>
+							<SettingsChoice<PiPackageScope>
+								label={t("settings.packages.installDialog.scopeLabel")}
+								testId="install-package-scope"
+								layout="list"
+								value={effectiveScope}
+								onSelect={onScopeChange}
+								options={[
+									{
+										id: "user",
+										label: t("settings.packages.installDialog.scope.user"),
+										testId: "install-package-scope-user",
+									},
+									{
+										id: "project",
+										label: projectName
+											? t("settings.packages.installDialog.scope.project", {
+													project: projectName,
+												})
+											: t("settings.packages.installDialog.scope.projectThis"),
+										testId: "install-package-scope-project",
+										disabled: !projectAvailable,
+									},
+								]}
+							/>
 							<span className="tr-text-metadata text-text-muted">
 								{!projectAvailable && workspaceId === null
 									? t("settings.packages.installDialog.scopeNeedsWorkspace")
