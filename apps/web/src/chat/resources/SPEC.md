@@ -117,20 +117,24 @@ standalone header button with a sibling attention marker; the header now keeps o
 (user decision with the idle island).
 
 **Card.** `ResourcesCard` is the one card every resource bubble opens (user-settled, 2026-12, from the
-`resources-composer-card` mockup): three columns — **Commands · Subagents · MCP** — and **no header**.
+`resources-composer-card` mockup): up to three columns — **Commands · Subagents · MCP** — and **no header**.
 Each column heads itself in one 20px caption row (title · count · a link-like toggle); **Open all ·
 Pin · ×** sit at the right end of that row, over the top-right column, with an invisible copy of the
 tools reserving their width in whichever header they cover. Each column heads with its kind icon; its rows
 are list rows at 20px on that column's grid. Columns split by a hairline; under a container width of 200px per column the grid stacks into
 one column (container query, CSS only) and the headers become section headers. The card has no frame of
 its own: the parent's popover or docked slot draws it.
-- **Columns.** Commands and Subagents list only their live rows (queued and stopping included) and count
-  them; finished work lives in the Resources tool, which ✓N reveals ([[submodule-web-chat]] *Idle
-  island*). MCP lists only servers this chat **called** (the parent's `mcpUsage`) or that **need
-  attention** (sign-in, failed, pending approval): the MCP state icon (below) · name · `N calls · M
-  failed` or the state word (warning while it needs attention) · the last call's relative time; its count
-  is the servers shown and **+N unused** (servers never called) opens Settings › MCP servers. Without `mcpServers` (a host without MCP) the card has two columns. An
-  empty column says so in one line rather than collapsing.
+- **Columns.** A column shows only while it has something to act on (user-settled 2026-12,
+  `resources-card-active-columns` mockup); the shown columns share the width equally, and with none the
+  card renders nothing (the parent shows no card then either). Commands and Subagents list only their live
+  rows (queued and stopping included) and count them; finished work lives in the Resources tool, which ✓N
+  reveals ([[submodule-web-chat]] *Idle island*). MCP shows only while a server **needs attention**
+  (sign-in, failed, pending approval, invalid config) and lists just those: the MCP state icon (below) ·
+  name · the state word in the warning colour; its count is the servers shown and **+N unused** (servers
+  this chat never called) opens Settings › MCP servers. A called server that is fine is history, like a
+  finished run — it lives in the tool and its tab. *Superseded (2026-12, user-settled):* always three
+  columns (two without MCP support) with an empty column saying so, and an MCP column listing every
+  server this chat called — empty columns took a third of a pinned card for nothing.
 - **Rows.** The whole row is one control (`resource-inspect`, accessible name
   `name: activity, state[, elapsed]`): a click asks for a **preview** tab, a double-click for a **kept**
   tab (`onOpen(target, intent)`; a repeated click's second press is ignored so a double-click never asks
@@ -260,9 +264,8 @@ headless), or arbitrary shell-process discovery. Ordinary workspace terminal tab
 
 ## Verification obligations
 
-Cover empty/active/finished/stale/unavailable states, exact live counts, the card's three columns (two
-without MCP), its live-only one-line rows (no +N done) and the MCP called-or-attention filter with +N
-unused, row click → preview / double-click → keep, the Pin / × / Open all callbacks, the neutral highlighted
+Cover empty/active/finished/stale/unavailable states, exact live counts, the card's columns (only those with live work or MCP attention, none at all when quiet),
+its live-only one-line rows (no +N done) and the MCP attention-only filter with +N unused, row click → preview / double-click → keep, the Pin / × / Open all callbacks, the neutral highlighted
 column and the docked card's missing ×, its stale words and disabled Stop; list rows on one shared grid,
 their state icon per state with no visible state word (it stays in the accessible name) and no
 success/error colour, exit only when nonzero, kind icons in the group headers and the MCP attention
