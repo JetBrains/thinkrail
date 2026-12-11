@@ -499,6 +499,13 @@ export const SETTING = {
 		description: "settings.chat.composerCollapseDescription",
 		keywords: ["message box", "island", "compact", "collapse"],
 	},
+	resourcesCardEdge: {
+		id: "resources-card-edge",
+		section: SettingsSection.Chat,
+		label: "settings.chat.resourcesCardEdge",
+		description: "settings.chat.resourcesCardEdgeDescription",
+		keywords: ["resources", "background", "header", "bottom", "pin", "docked"],
+	},
 	composerSize: {
 		id: "composer-size",
 		section: SettingsSection.Chat,
