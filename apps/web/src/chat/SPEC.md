@@ -1642,9 +1642,10 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     between them, so collapsing and expanding keep the one element. The header island is 24px tall to fit
     the 28px row; an expanded box carries its border below. Attachments and errors keep a header box open,
     since the 28px row has no room for chips. Everything that opens from the composer opens downward
-    there: the floating Resources card (anchored under the header), the queue card and the send menu (`side="bottom"`), the `/` `@` and PR menus and the slot hint
+    there: the floating Resources card (anchored under the header unless the *Background work card* setting
+    keeps it at the bottom, *Chat Resources*), the queue card and the send menu (`side="bottom"`), the `/` `@` and PR menus and the slot hint
     (`top-full`), the activity tooltip, and `HistoryOverlay` (`side="below"`). The rest of the bottom chrome
-    is mirrored under the header — the docked Resources card, chips, repeat hint, notices, widgets, then
+    is mirrored under the header — the docked Resources card (same exception), chips, repeat hint, notices, widgets, then
     the interaction dock, then the transcript — so the order reads outward from the latest message in both orders; spacing and the
     widgets' border side flip with it. Inside the open box the order stays text-then-footer (user). The
     header root is `z-10` so downward menus paint over the transcript. *Rejected:* a separate header pill
@@ -2289,18 +2290,28 @@ card; the menu row and the card's **Open all** reveal the **Resources tool**
 **Resources card** (`ChatResourcesCard.tsx`, user-settled 2026-12 from the `resources-composer-card`
 mockup). `useResourcesCard` owns whether the card is open, the highlighted column and each column's
 `+N done`; the resource bubbles, ✓N and the latest divider's "N still running" chip (the kind with live
-work, subagents first) open it. The pure `resourcesCardPlacement` decides where it is:
-- **Floating** while opened and not docked: a popover as wide as the reading column, anchored above the
-  island in oldest first and under the header in newest first (`FloatingResourcesCard`, rendered in the
-  composer's / header's wrapper). It closes when focus leaves — outside press, Esc, ×, Open all; Esc and
-  × hand focus back to the opener — and opening focuses the highlighted column's first row.
-- **Docked** while **pinned** and the chat has live work or an MCP server needing attention: the last
-  chrome slot (`DockedResourcesCard`), between the transcript and the message box in oldest first and
-  first under the header in newest first, taking layout space instead of covering messages and capped
+work, subagents first) open it. The pure `resourcesCardPlacement` decides what it is, and the store's
+`selectResourcesCardEdge` which edge of the chat pane it sits at (`card.edge`, the one value `ChatView`
+places both slots by): `bottom` in oldest first, and in newest first the client-local **Background work
+card** setting (`resourcesCardEdge`, Settings › Chat), `header` by default.
+- **Floating** while opened and not docked: a popover as wide as the reading column, opening up from the
+  bottom edge (above the island in oldest first) or down from under the header (`FloatingResourcesCard`,
+  rendered in the bottom wrapper or the header's). It closes when focus leaves — outside press, Esc, ×,
+  Open all; Esc and × hand focus back to the opener — and opening focuses the highlighted column's first row.
+- **Docked** while **pinned** and the chat has live work or an MCP server needing attention
+  (`DockedResourcesCard`): at the bottom edge between the transcript and the message box, or first under
+  the header, taking layout space instead of covering messages and capped
   at 40% of the chat height. When everything settles it leaves (bubbles, ✓N and the tool remain); a
   pinned card opened while idle floats.
 - **Absent** while the Resources tool shows in the workspace (`selectLayoutToolShowing`): the tool is the
   fuller view, and the bubbles reveal it instead.
+**Edge in newest first** (user-settled 2026-12, `resources-composer-card` mockup A/B): under the header
+by default, since the card then opens next to the bubble that called it and mirrors with the rest of the
+chrome; *At the bottom* frees the newest messages at the cost of "pressed here, appeared there". At the
+bottom the bubbles stay in the header island, and with no message box below the bottom wrapper keeps the
+8px gap the box would leave. The setting changes nothing in oldest first, so its row is always shown and
+its description names newest first (*Rejected:* hiding it in oldest first — Settings has no dependent-row
+pattern).
 Pin is one client-local preference for every chat (`resourcesCardPinned`, user-settled), persisted by
 `shell`'s `resourcesCardPinPreference` like the island switch, with no Settings row: the card's Pin is
 its control. Pinning or unpinning moves focus to the Pin of the card's new placement. A card row's click

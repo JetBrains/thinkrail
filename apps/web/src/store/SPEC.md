@@ -613,7 +613,7 @@ roster's catalog reads ([[submodule-web-panels]]).
   the dialog takes it once with **`consumeSettingsTarget()`**, which returns and clears it, and a close or an
   open without one clears it too. The client-local preference defaults the store starts from
   (`doubleShiftSearch`, `markdownOutlineSide`, `terminalCopyOnSelect`, `composerCollapse`,
-  `resourcesCardPinned`) are one constant,
+  `resourcesCardPinned`, `resourcesCardEdge`) are one constant,
   **`CLIENT_PREFERENCE_DEFAULTS`**, which Settings' Reset reads too. The optional Update key is navigation only. Native
   updater snapshots/actions remain in `updates`' shell-local hook state; the optional **`hostUpdate`** lifecycle
   snapshot is host domain state, installed atomically from `server.welcome` or replaced by the one
@@ -638,7 +638,10 @@ roster's catalog reads ([[submodule-web-panels]]).
   message box takes is a presentation choice of the viewing client. **`resourcesCardPinned`** (default
   off) + **`setResourcesCardPinned()`** are the Resources card's Pin, one value for every chat (user-settled),
   persisted by `shell`'s `resourcesCardPinPreference`; it has no Settings row (the card's Pin is its
-  control), but Reset knows it like the other client keys. The
+  control), but Reset knows it like the other client keys. **`resourcesCardEdge: "header" | "bottom"`**
+  (default header) + **`setResourcesCardEdge()`** are Settings › Chat › Background work card, persisted by
+  `shell`'s `resourcesCardEdgePreference`; only newest first reads it, through
+  **`selectResourcesCardEdge`** (oldest first is always `bottom`). The
   ephemeral **`notificationPromptOpen`** plus **`openNotificationPrompt()`** / **`closeNotificationPrompt()`**
   is the client-local render flag for the attention-notification permission preface (cadence/snooze and the
   trigger live in [[submodule-web-notifications]], never the store). The

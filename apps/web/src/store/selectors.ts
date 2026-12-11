@@ -49,6 +49,7 @@ import {
 } from "@thinkrail/contracts";
 import type { Translator } from "@thinkrail/locales/react";
 import type { LoginState } from "../auth";
+import type { ChatMessageOrder } from "../chat/chatPreferences";
 import {
 	chatDisplayName,
 	compactAge,
@@ -79,6 +80,7 @@ import type {
 	FilesTreeView,
 	MarkedUnread,
 	PendingMarkUnread,
+	ResourcesCardEdge,
 	RouteChatTarget,
 	SessionRuntime,
 	TerminalTab,
@@ -973,6 +975,13 @@ export function selectQuestionMayClaimFocus(
 	toolCallId: string,
 ): boolean {
 	return state.sessions[sessionId]?.composerFocusWonOver !== toolCallId;
+}
+
+export function selectResourcesCardEdge(state: {
+	chatMessageOrder: ChatMessageOrder;
+	resourcesCardEdge: ResourcesCardEdge;
+}): ResourcesCardEdge {
+	return state.chatMessageOrder === "newest-first" ? state.resourcesCardEdge : "bottom";
 }
 
 export function selectComposerFocusRequestStale(

@@ -4,7 +4,12 @@ import { cn } from "@thinkrail/ui/utils";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { DOUBLE_CLICK_SETTLE_MS } from "@/lib";
-import { EMPTY_RUNTIME, selectLayoutToolShowing, useAppStore } from "@/store";
+import {
+	EMPTY_RUNTIME,
+	selectLayoutToolShowing,
+	selectResourcesCardEdge,
+	useAppStore,
+} from "@/store";
 import { RESOURCES_OPENER } from "./IslandBubbles";
 import { mcpServerUsage } from "./mcpServerCalls";
 import {
@@ -55,6 +60,7 @@ export function useResourcesCard({
 	attention: boolean;
 }) {
 	const pinned = useAppStore((state) => state.resourcesCardPinned);
+	const edge = useAppStore(selectResourcesCardEdge);
 	const toolShown = useAppStore((state) =>
 		selectLayoutToolShowing(state, workspaceId, "resources"),
 	);
@@ -132,6 +138,7 @@ export function useResourcesCard({
 
 	return {
 		placement,
+		edge,
 		pinned,
 		highlight: placement ? state.highlight : null,
 		doneShown: state.doneShown,
@@ -255,16 +262,15 @@ export function FloatingResourcesCard({
 	sessionId,
 	card,
 	data,
-	opensDown,
 }: {
 	sessionId: string;
 	card: ResourcesCardController;
 	data: ChatResourcesCardData;
-	opensDown: boolean;
 }) {
 	const outside = useRef(false);
 	const content: RefObject<HTMLDivElement | null> = useRef(null);
 	if (card.placement !== "floating") return null;
+	const opensDown = card.edge === "header";
 	return (
 		<Popover
 			open

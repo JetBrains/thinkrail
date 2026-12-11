@@ -1058,20 +1058,13 @@ export default function ChatView({
 			shortcuts={suggestionShortcuts}
 			chatRoot={chatRoot}
 		/>,
-		<DockedResourcesCard
-			key="resources"
-			sessionId={sessionId}
-			card={resourcesCard}
-			data={resourcesCardData}
-		/>,
 	];
+	const cardAtHeader = resourcesCard.edge === "header";
+	const dockedResourcesCard = (
+		<DockedResourcesCard sessionId={sessionId} card={resourcesCard} data={resourcesCardData} />
+	);
 	const floatingResourcesCard = (
-		<FloatingResourcesCard
-			sessionId={sessionId}
-			card={resourcesCard}
-			data={resourcesCardData}
-			opensDown={composerAtTop}
-		/>
+		<FloatingResourcesCard sessionId={sessionId} card={resourcesCard} data={resourcesCardData} />
 	);
 
 	return (
@@ -1083,7 +1076,7 @@ export default function ChatView({
 			className="flex h-full min-h-0 min-w-0 flex-col bg-container-workspace-bg [container-type:size]"
 		>
 			<div className="relative shrink-0">
-				{composerAtTop ? floatingResourcesCard : null}
+				{cardAtHeader ? floatingResourcesCard : null}
 				<ChatHeader
 					items={headerItems}
 					menuData={headerMenuData}
@@ -1101,6 +1094,7 @@ export default function ChatView({
 					}
 				/>
 			</div>
+			{cardAtHeader ? dockedResourcesCard : null}
 			{composerAtTop ? [...chrome].reverse() : null}
 			<ChatMediaContext.Provider
 				value={{ resolveUrl: hostUrl, retryEpoch: syncedConnectionGeneration }}
@@ -1129,13 +1123,12 @@ export default function ChatView({
 				/>
 			</ChatMediaContext.Provider>
 			{composerAtTop ? null : chrome}
-			{composerAtTop ? null : (
-				<div className="relative shrink-0">
-					{floatingResourcesCard}
-					{historyOverlay}
-					{composer}
-				</div>
-			)}
+			{cardAtHeader ? null : dockedResourcesCard}
+			<div className={cn("relative shrink-0", composerAtTop && !cardAtHeader && "pb-8")}>
+				{cardAtHeader ? null : floatingResourcesCard}
+				{composerAtTop ? null : historyOverlay}
+				{composerAtTop ? null : composer}
+			</div>
 			<TemplateEditorDialog
 				open={saveAsTemplateHit != null}
 				onOpenChange={(open) => {

@@ -15,10 +15,12 @@ const page = (props: Partial<ChatPageProps>) =>
 	renderToStaticMarkup(
 		<ChatPage
 			messageOrder="oldest-first"
+			cardEdge="header"
 			growthLimit="half-chat"
 			panelHeight={70}
 			protocolVersion={QUESTION_PANEL_PROTOCOL_VERSION}
 			onMessageOrder={() => {}}
+			onCardEdge={() => {}}
 			onGrowthLimit={() => {}}
 			onPanelHeight={() => Promise.resolve(true)}
 			{...props}
@@ -28,12 +30,17 @@ const page = (props: Partial<ChatPageProps>) =>
 const rowIds = (markup: string) =>
 	[...markup.matchAll(/data-setting-row="([^"]+)"/g)].map((match) => match[1]);
 
-test("Chat is a titled page with message order, composer size and question panel height rows", () => {
+test("Chat is a titled page with message order, card placement, composer size and question panel height rows", () => {
 	const markup = page({});
 	expect(markup).toMatch(/<h2[^>]*>Chat<\/h2>/);
 	expect(markup).toContain("How the conversation and the message box behave.");
 	expect(markup).toContain("Messages");
-	expect(rowIds(markup)).toEqual(["message-order", "composer-size", "question-panel-height"]);
+	expect(rowIds(markup)).toEqual([
+		"message-order",
+		"resources-card-edge",
+		"composer-size",
+		"question-panel-height",
+	]);
 	expect(markup).toMatch(
 		/role="listbox"[^>]*data-testid="chat-message-order-control"[^>]*data-cost="cheap"/,
 	);
@@ -46,11 +53,21 @@ test("Chat is a titled page with message order, composer size and question panel
 });
 
 test("each changed chat row shows Changed and its own Reset", () => {
-	const markup = page({ messageOrder: "newest-first", growthLimit: "compact", panelHeight: 90 });
-	for (const id of ["message-order", "composer-size", "question-panel-height"]) {
+	const markup = page({
+		messageOrder: "newest-first",
+		cardEdge: "bottom",
+		growthLimit: "compact",
+		panelHeight: 90,
+	});
+	for (const id of [
+		"message-order",
+		"resources-card-edge",
+		"composer-size",
+		"question-panel-height",
+	]) {
 		expect(markup).toContain(`data-testid="settings-reset-${id}"`);
 	}
-	expect(markup.match(/data-changed="true"/g)).toHaveLength(3);
+	expect(markup.match(/data-changed="true"/g)).toHaveLength(4);
 });
 
 test("the store-bound section renders the same page", () => {
@@ -100,9 +117,21 @@ test("the island switch sits after message order and resets on its own", () => {
 	expect(rowIds(markup)).toEqual([
 		"message-order",
 		"composer-collapse",
+		"resources-card-edge",
 		"composer-size",
 		"question-panel-height",
 	]);
 	expect(markup).toContain("Collapse message box when idle");
 	expect(markup).toContain('data-testid="settings-reset-composer-collapse"');
+});
+
+test("the card placement row is a cheap two-value choice that names newest first", () => {
+	const markup = page({});
+	expect(markup).toContain("Background work card");
+	expect(markup).toContain("Where the Commands · Subagents · MCP card opens in newest first.");
+	expect(markup).toMatch(
+		/role="listbox"[^>]*data-testid="resources-card-edge-control"[^>]*data-cost="cheap"/,
+	);
+	expect(markup).toMatch(/data-active="true"[^>]*data-testid="resources-card-edge-header"/);
+	expect(markup).toContain("At the bottom");
 });

@@ -60,6 +60,7 @@ import {
 	selectProjectNeedsAttention,
 	selectRailPlanSessionId,
 	selectReadyCompletionAck,
+	selectResourcesCardEdge,
 	selectSessionNeedsAttention,
 	selectSkillsStale,
 	selectSupportsModelPicker,
@@ -522,6 +523,17 @@ test("layout placement lookup traverses recursive center and every auxiliary reg
 	expect(selectAttentionCenterResourceCacheKey(state, "ws")).toBe("file:a");
 	state.tabsByWorkspace.ws[0] = { ...cachedResource, id: "legacy-file-placement" };
 	expect(selectAttentionCenterResourceCacheKey(state, "ws")).toBe("legacy-file-placement");
+});
+
+test("the Resources card sits at the bottom in oldest first and follows the setting in newest first", () => {
+	for (const resourcesCardEdge of ["header", "bottom"] as const) {
+		expect(selectResourcesCardEdge({ chatMessageOrder: "oldest-first", resourcesCardEdge })).toBe(
+			"bottom",
+		);
+		expect(selectResourcesCardEdge({ chatMessageOrder: "newest-first", resourcesCardEdge })).toBe(
+			resourcesCardEdge,
+		);
+	}
 });
 
 test("a tool shows only as the selected tab of an expanded pane in a visible region", () => {

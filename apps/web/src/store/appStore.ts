@@ -251,6 +251,7 @@ export function isFileComparison<T extends { kind: string; before?: string | und
 }
 export type ChangesLayout = "stacked" | "single";
 export type MarkdownOutlineSide = "left" | "right";
+export type ResourcesCardEdge = "header" | "bottom";
 type FilesMode = "all" | "changed";
 export type FilesScrollView = "all" | "changedList" | "changedTree";
 export interface FilesTreeView {
@@ -533,12 +534,14 @@ export const CLIENT_PREFERENCE_DEFAULTS = {
 	terminalCopyOnSelect: false,
 	composerCollapse: true,
 	resourcesCardPinned: false,
+	resourcesCardEdge: "header",
 } as const satisfies {
 	doubleShiftSearch: boolean;
 	markdownOutlineSide: MarkdownOutlineSide;
 	terminalCopyOnSelect: boolean;
 	composerCollapse: boolean;
 	resourcesCardPinned: boolean;
+	resourcesCardEdge: ResourcesCardEdge;
 };
 
 export interface CreationChatHandoff {
@@ -1319,6 +1322,7 @@ interface AppState {
 	terminalCopyOnSelect: boolean;
 	composerCollapse: boolean;
 	resourcesCardPinned: boolean;
+	resourcesCardEdge: ResourcesCardEdge;
 	terminalWindowsShell: TerminalWindowsShell;
 	composerGrowthLimit: ComposerGrowthLimit;
 	questionPanelHeight: number;
@@ -1724,6 +1728,7 @@ interface AppState {
 	setTerminalCopyOnSelect: (enabled: boolean) => void;
 	setComposerCollapse: (enabled: boolean) => void;
 	setResourcesCardPinned: (pinned: boolean) => void;
+	setResourcesCardEdge: (edge: ResourcesCardEdge) => void;
 	setChatMessageOrder: (order: ChatMessageOrder) => void;
 	setDiffWrapLines: (wrap: boolean) => void;
 	setMarkdownOutlineVisible: (visible: boolean) => void;
@@ -2825,6 +2830,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	terminalCopyOnSelect: CLIENT_PREFERENCE_DEFAULTS.terminalCopyOnSelect,
 	composerCollapse: CLIENT_PREFERENCE_DEFAULTS.composerCollapse,
 	resourcesCardPinned: CLIENT_PREFERENCE_DEFAULTS.resourcesCardPinned,
+	resourcesCardEdge: CLIENT_PREFERENCE_DEFAULTS.resourcesCardEdge,
 	terminalWindowsShell: DEFAULT_CONFIG.terminalWindowsShell,
 	composerGrowthLimit: DEFAULT_CONFIG.composerGrowthLimit,
 	questionPanelHeight: DEFAULT_CONFIG.questionPanelHeight,
@@ -5247,6 +5253,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 		set((state) =>
 			state.resourcesCardPinned === resourcesCardPinned ? state : { resourcesCardPinned },
 		),
+	setResourcesCardEdge: (resourcesCardEdge) =>
+		set((state) => (state.resourcesCardEdge === resourcesCardEdge ? state : { resourcesCardEdge })),
 	applyConfig: (config) => set(configPatch(config)),
 	requestToolView: (workspaceId, tool) =>
 		set((state) =>

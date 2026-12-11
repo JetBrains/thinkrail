@@ -939,7 +939,9 @@ a project picker, the prompt hero, and the reused
   Changed/Reset, choices, sliders, number fields, disclosures, lists, the draft, and the markup the walk and
   the jump read. What knows which settings exist stays here: the catalog (above); `settingDefaults.ts`, every
   Reset against contracts' `DEFAULT_CONFIG` or the store's `CLIENT_PREFERENCE_DEFAULTS` (the four model
-  fields clear with `null`), as `useConfigReset` / `useClientPreferenceReset` / `useLayoutLimitReset`; `saveSettings`, the one `settings.update` call that toasts its failure;
+  fields clear with `null`), as `useConfigReset` / `useClientPreferenceReset` / `useLayoutLimitReset` (client
+  keys reset through one table keyed by every client key, so a new key without its reset fails the type
+  check instead of falling through to another key's); `saveSettings`, the one `settings.update` call that toasts its failure;
   `SettingsFolder`, a data folder's row (`SettingsFolderRow`: the path as visible text, Copy path and Open
   folder as its buttons after any link in its description; `useFolderActions` binds a `*.reveal` method)
   and its per-file issue notices, shared by Language, Custom themes and Custom fonts. A control that needs the full width under
@@ -1432,7 +1434,10 @@ a project picker, the prompt hero, and the reused
   **Messages** group — **Message order**, a cheap segmented choice over `store.chatMessageOrder` (Oldest
   first, the compatibility default / Newest first), **Collapse message box when idle** (a `Switch` over the
   client-local `composerCollapse`, on by default, persisted like Message order through `shell`'s preference
-  adapter; see `apps/web/src/chat/SPEC.md` *Idle island*), **Composer size**, a cheap segmented choice over the
+  adapter; see `apps/web/src/chat/SPEC.md` *Idle island*), **Background work card**, a cheap segmented choice
+  over the client-local `resourcesCardEdge` (Under the header, the default / At the bottom) that only newest
+  first reads, so the row stays shown and its description says so (see `apps/web/src/chat/SPEC.md` *Chat
+  Resources*), **Composer size**, a cheap segmented choice over the
   composer-growth limit (Compact / Roomy / Half chat), and **Question panel height**
   (`QuestionPanelHeightControl`, a 40–100 `SettingsNumberField` over `questionPanelHeight`, hidden below
   `QUESTION_PANEL_PROTOCOL_VERSION`), and **Suggest saving repeated prompts** (a `Switch` over
