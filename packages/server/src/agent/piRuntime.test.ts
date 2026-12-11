@@ -332,12 +332,14 @@ function writeInstalledHalf(
 		gate = false,
 		virtualModel = false,
 		providerId = name,
+		cancel = [],
 	}: {
 		fail?: boolean;
 		sessionAtLoad?: boolean;
 		gate?: boolean;
 		virtualModel?: boolean;
 		providerId?: string;
+		cancel?: readonly string[];
 	} = {},
 ): string {
 	const folder = join(root, name);
@@ -383,11 +385,14 @@ function writeInstalledHalf(
 	const gateWait = gate
 		? `await globalThis.__thinkrailInstalledHalfGates?.[${JSON.stringify(name)}];`
 		: "";
+	const cancellations = cancel
+		.map((id) => `pi.unregisterProvider(${JSON.stringify(id)});`)
+		.join(" ");
 	const body = sessionAtLoad
 		? `${register}; pi.getSettings();`
 		: virtualModel
 			? `${register}; ${registerVirtualModel};`
-			: register;
+			: `${register}; ${cancellations}`;
 	const factories = fail
 		? '[() => { throw new Error("private-installed-diagnostic"); }]'
 		: `[(async (pi) => {
@@ -738,6 +743,99 @@ test("a replacement under one name reaches a candidate activated after it", asyn
 	});
 });
 
+test("a late pass never registers on a runtime a rebuild retired", async () => {
+	const started: string[] = [];
+	let openGate = () => {};
+	await inAgentDir(async ({ root }) => {
+		configureInstalledExtensionHalves(installedExtensionHalves);
+		const { dataDir, stop } = installedExtensionsFor(root);
+		try {
+			await installedExtensions()?.reconcile();
+			const first = await preparedGeneration();
+			activatePiRuntimeGeneration(first);
+			const source = writeInstalledHalf(root, "gated-ext", { gate: true });
+			installedHalfHooks.__thinkrailInstalledHalfStarted = (name) => started.push(name);
+			installedHalfHooks.__thinkrailInstalledHalfGates = {
+				"gated-ext": new Promise<void>((resolve) => {
+					openGate = resolve;
+				}),
+			};
+			writeFileSync(join(dataDir, "extensions.json"), JSON.stringify({ extensions: [source] }));
+			await installedExtensions()?.reconcile();
+			const refreshing = refreshInstalledExtensionProviders();
+			await waitFor(() => started.includes("gated-ext"));
+			// A rebuild replaces the generation while the half is still loading; it boots before the half
+			// settles, so its own pass misses the gate.
+			configureInstalledExtensionHalves(() => []);
+			const second = await preparedGeneration();
+			activatePiRuntimeGeneration(second);
+			configureInstalledExtensionHalves(installedExtensionHalves);
+			openGate();
+			expect(await refreshing).toBe(true);
+			expect(first.runtime.getRegisteredProviderIds()).not.toContain("gated-ext");
+			expect(second.runtime.getRegisteredProviderIds()).toContain("gated-ext");
+		} finally {
+			delete installedHalfHooks.__thinkrailInstalledHalfStarted;
+			delete installedHalfHooks.__thinkrailInstalledHalfGates;
+			stop();
+		}
+	});
+});
+
+test("a later half cancels an earlier half's provider as one chat loader would", async () => {
+	await inAgentDir(async ({ root }) => {
+		const first = writeInstalledHalf(root, "first-ext", { providerId: "shared-provider" });
+		const second = writeInstalledHalf(root, "second-ext", { cancel: ["shared-provider"] });
+		configureInstalledExtensionHalves(installedExtensionHalves);
+		const { stop } = installedExtensionsFor(root, [first, second]);
+		try {
+			await installedExtensions()?.reconcile();
+			const generation = await preparedGeneration();
+			expect(generation.runtime.getRegisteredProviderIds()).not.toContain("shared-provider");
+			expect(generation.extensionProviderIds.has("shared-provider")).toBe(false);
+		} finally {
+			stop();
+		}
+	});
+});
+
+test("an unrelated pass never replays a half a chat already replaced", async () => {
+	await inAgentDir(async ({ root }) => {
+		const source = writeInstalledHalf(root, "installed-ext");
+		configureInstalledExtensionHalves(installedExtensionHalves);
+		const { stop } = installedExtensionsFor(root, [source]);
+		try {
+			await installedExtensions()?.reconcile();
+			const generation = await preparedGeneration();
+			activatePiRuntimeGeneration(generation);
+			// A chat's sessionExtensions factory replaces the same provider on the shared runtime.
+			generation.runtime.registerProvider("installed-ext", {
+				name: "replaced by a chat",
+				api: "openai-completions",
+				baseUrl: "https://chat.invalid/v1",
+				apiKey: "fixture-key",
+				models: [
+					{
+						id: "chat-model",
+						name: "chat model",
+						reasoning: false,
+						input: ["text"],
+						cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+						contextWindow: 8192,
+						maxTokens: 1024,
+					},
+				],
+			});
+			expect(await refreshInstalledExtensionProviders()).toBe(false);
+			expect(generation.runtime.getModels("installed-ext").map((model) => model.id)).toEqual([
+				"chat-model",
+			]);
+		} finally {
+			stop();
+		}
+	});
+});
+
 test("a generation activated after the installed set changed refreshes and publishes", async () => {
 	let disabled = new Set(["nudge-ext"]);
 	let published = 0;
@@ -841,7 +939,7 @@ test("a half that needs the session while loading is skipped, and the others sti
 	});
 });
 
-test("a generation swap during a late refresh re-applies providers to the new generation", async () => {
+test("a generation swap during a late refresh registers only on the replacement", async () => {
 	let openGate = () => {};
 	let signalStarted = () => {};
 	await inAgentDir(async ({ root }) => {
@@ -865,14 +963,15 @@ test("a generation swap during a late refresh re-applies providers to the new ge
 			await installedExtensions()?.reconcile();
 			const refreshing = refreshInstalledExtensionProviders();
 			await started;
-			// The new generation boots before the swap completes, so it misses the half; the retry adds it.
+			// The new generation boots before the swap completes, so it misses the half; the retry adds it to
+			// that generation only, never to the runtime live chats have retained.
 			configureInstalledExtensionHalves(() => []);
 			const second = await preparedGeneration();
 			activatePiRuntimeGeneration(second);
 			configureInstalledExtensionHalves(installedExtensionHalves);
 			openGate();
 			await refreshing;
-			expect(first.runtime.getRegisteredProviderIds()).toContain("gated-ext");
+			expect(first.runtime.getRegisteredProviderIds()).not.toContain("gated-ext");
 			expect(second.runtime.getRegisteredProviderIds()).toContain("gated-ext");
 			expect((await getPiRuntimeGeneration()).extensionProviderIds.has("gated-ext")).toBe(true);
 		} finally {

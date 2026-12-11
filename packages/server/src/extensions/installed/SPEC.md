@@ -247,7 +247,11 @@ A folder source is never copied: it loads from where it is, and nothing under it
   extension enabled, disabled, installed or removed while a generation was preparing still reaches that
   generation: activation re-runs the late pass when the installed set changed under it, and that pass
   publishes `provider.changed` itself, so the app re-reads `model.list` after the provider is in rather than
-  on the rebuild's earlier publish.
+  on the rebuild's earlier publish. That late pass discovers first and re-checks the active generation
+  before it applies anything, so a rebuild it raced is served by a fresh pass instead of the retired
+  runtime, and each runtime applies a descriptor's fingerprint once, so an unrelated pass cannot undo what a
+  chat replaced on it. A later half's `unregisterProvider` cancels an earlier half's queued provider, as one
+  chat loader would.
   The catalog pass registers no virtual model: a virtual model's route binds the session that registered it,
   so a chat's loader owns one.
   Accepted gaps: it only adds, so removing an extension leaves its registrations on the active runtime

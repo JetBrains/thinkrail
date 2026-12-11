@@ -2,6 +2,7 @@ import {
 	createAgentSessionServices,
 	DefaultPackageManager,
 	DefaultResourceLoader,
+	type ExtensionFactory,
 	getAgentDir,
 	type InlineExtension,
 	type LoadExtensionsResult,
@@ -206,9 +207,9 @@ async function createRuntimeWithExtensions(
 	const user = await userLoad;
 	const loads = await Promise.all(installedLoads.loads);
 	const userQueues: ProviderQueue[] = user
-		? [{ registrations: user.runtime, virtualModels: true }]
+		? [{ registrations: user.runtime, virtualModels: true, exclude: NO_CANCELLATIONS }]
 		: [];
-	const installed = installedHalfQueues(loads);
+	const installed = installedHalfQueues(runtime, loads);
 	// One pass for both sources: pi's session services apply every ordinary registration before any native
 	// one across all the factories a loader holds, so a native user provider outranks an ordinary installed
 	// one and the catalog keeps the provider a chat binds.
@@ -297,7 +298,11 @@ interface ProviderQueue {
 	readonly registrations: ProviderRegistrations;
 	/** Only the user set's own loader may register an extension virtual model. */
 	readonly virtualModels: boolean;
+	/** Ids a later half cancelled in its own loader, as one chat loader would have dropped them. */
+	readonly exclude: ReadonlySet<string>;
 }
+
+const NO_CANCELLATIONS: ReadonlySet<string> = new Set<string>();
 
 interface ProviderQueueCounts {
 	applied: number;
@@ -330,6 +335,7 @@ function applyProviderQueues(
 	};
 	for (const { queue, counts } of pairs) {
 		for (const { name, config } of queue.registrations.pendingProviderRegistrations) {
+			if (queue.exclude.has(name)) continue;
 			// pi applies native registrations last, so a later pass must not overturn that precedence.
 			if (keepRegisteredNative && runtime.getRegisteredNativeProvider(name) !== undefined) continue;
 			register(counts, () => runtime.registerProvider(name, config), name);
@@ -337,6 +343,7 @@ function applyProviderQueues(
 	}
 	for (const { queue, counts } of pairs) {
 		for (const { provider } of queue.registrations.pendingNativeProviderRegistrations) {
+			if (queue.exclude.has(provider.id)) continue;
 			register(counts, () => runtime.registerNativeProvider(provider), provider.id);
 		}
 	}
@@ -392,10 +399,33 @@ async function loadUserExtensionProviders(
 	}
 }
 
+/** Wraps every factory so a half's `unregisterProvider` stays visible despite its own loader. */
+function recordingCancellations(
+	factories: readonly InlineExtension[],
+	cancelled: Set<string>,
+): InlineExtension[] {
+	const wrap =
+		(factory: ExtensionFactory): ExtensionFactory =>
+		(pi) =>
+			factory({
+				...pi,
+				unregisterProvider: (name: string) => {
+					cancelled.add(name);
+					pi.unregisterProvider(name);
+				},
+			});
+	return factories.map((factory) =>
+		typeof factory === "function"
+			? wrap(factory)
+			: { name: factory.name, factory: wrap(factory.factory) },
+	);
+}
+
 async function loadInstalledServerHalf(
 	factories: readonly InlineExtension[],
-): Promise<LoadExtensionsResult> {
+): Promise<{ result: LoadExtensionsResult; cancelled: ReadonlySet<string> }> {
 	const agentDir = getAgentDir();
+	const cancelled = new Set<string>();
 	const loader = new DefaultResourceLoader({
 		cwd: agentDir,
 		agentDir,
@@ -404,14 +434,14 @@ async function loadInstalledServerHalf(
 			packages: "none",
 		}),
 		noExtensions: true,
-		extensionFactories: [...factories],
+		extensionFactories: recordingCancellations(factories, cancelled),
 		noSkills: true,
 		noPromptTemplates: true,
 		noThemes: true,
 		noContextFiles: true,
 	});
 	await loader.reload();
-	return loader.getExtensions();
+	return { result: loader.getExtensions(), cancelled };
 }
 
 interface InstalledHalfLoad {
@@ -419,13 +449,14 @@ interface InstalledHalfLoad {
 	readonly loaded?: LoadExtensionsResult;
 	readonly failures: number;
 	readonly missed: boolean;
+	readonly cancelled: ReadonlySet<string>;
 }
 
 async function loadInstalledHalf(
 	half: InstalledExtensionHalf,
 	deadline: number,
 ): Promise<InstalledHalfLoad> {
-	let loaded: LoadExtensionsResult | undefined;
+	let loaded: { result: LoadExtensionsResult; cancelled: ReadonlySet<string> } | undefined;
 	try {
 		loaded = await settleWithin(
 			loadInstalledServerHalf(half.factories),
@@ -433,10 +464,16 @@ async function loadInstalledHalf(
 		);
 	} catch (error) {
 		log.warn("an installed extension could not be loaded for the model catalog", error);
-		return { half, failures: 1, missed: false };
+		return { half, failures: 1, missed: false, cancelled: new Set() };
 	}
-	if (!loaded) return { half, failures: 0, missed: true };
-	return { half, loaded, failures: loaded.errors.length, missed: false };
+	if (!loaded) return { half, failures: 0, missed: true, cancelled: new Set() };
+	return {
+		half,
+		loaded: loaded.result,
+		failures: loaded.result.errors.length,
+		missed: false,
+		cancelled: loaded.cancelled,
+	};
 }
 
 /** The registry entry identity of every half the source currently offers, keyed by name. */
@@ -474,10 +511,24 @@ interface InstalledHalfQueues {
 	readonly missed: number;
 }
 
-/** Keeps a queue only while its half is still the registry entry it loaded from. */
-function installedHalfQueues(loads: readonly InstalledHalfLoad[]): InstalledHalfQueues {
+/** Halves already replayed on each runtime, so a later pass never undoes what a chat registered there. */
+const appliedInstalledHalves = new WeakMap<ModelRuntime, Set<string>>();
+
+function halfKey(half: InstalledExtensionHalf): string {
+	return `${half.name}\u0000${half.identity}`;
+}
+
+/**
+ * Keeps a queue only while its half is still the registry entry it loaded from and that entry has not
+ * applied to this runtime yet, and folds a later half's cancellations over the earlier queues.
+ */
+function installedHalfQueues(
+	runtime: ModelRuntime,
+	loads: readonly InstalledHalfLoad[],
+): InstalledHalfQueues {
 	const current = currentInstalledHalves();
-	const queues: ProviderQueue[] = [];
+	const applied = appliedInstalledHalves.get(runtime) ?? new Set<string>();
+	const fresh: { loaded: LoadExtensionsResult; cancelled: ReadonlySet<string> }[] = [];
 	let failures = 0;
 	let missed = 0;
 	for (const load of loads) {
@@ -485,8 +536,26 @@ function installedHalfQueues(loads: readonly InstalledHalfLoad[]): InstalledHalf
 		if (load.missed) missed += 1;
 		if (load.loaded === undefined) continue;
 		if (current.get(load.half.name) !== load.half.identity) continue;
-		queues.push({ registrations: load.loaded.runtime, virtualModels: false });
+		if (applied.has(halfKey(load.half))) continue;
+		applied.add(halfKey(load.half));
+		fresh.push({ loaded: load.loaded, cancelled: load.cancelled });
 	}
+	appliedInstalledHalves.set(runtime, applied);
+	// A chat loads every half into one loader, where a later half's `unregisterProvider` drops an earlier
+	// half's queued registration; the split loaders hide that, so the captures fold in registry order here.
+	const laterCancels = fresh.map(() => new Set<string>());
+	const cancelled = new Set<string>();
+	for (let index = fresh.length - 1; index >= 0; index -= 1) {
+		const suffix = laterCancels[index];
+		if (suffix) for (const id of cancelled) suffix.add(id);
+		const load = fresh[index];
+		if (load) for (const id of load.cancelled) cancelled.add(id);
+	}
+	const queues: ProviderQueue[] = fresh.map((load, index) => ({
+		registrations: load.loaded.runtime,
+		virtualModels: false,
+		exclude: laterCancels[index] ?? NO_CANCELLATIONS,
+	}));
 	return { queues, failures, missed };
 }
 
@@ -523,7 +592,7 @@ function applyInstalledHalfLoads(
 	loads: readonly InstalledHalfLoad[],
 	revision: number,
 ): ExtensionProviderPass {
-	const installed = installedHalfQueues(loads);
+	const installed = installedHalfQueues(runtime, loads);
 	// A later pass must not overturn a native registration pi applied last for the same id.
 	const counts = sumProviderQueues(
 		applyProviderQueues(runtime, installed.queues, { keepRegisteredNative: true }),
@@ -531,14 +600,6 @@ function applyInstalledHalfLoads(
 	installedProviderRevisions.set(runtime, revision);
 	logInstalledHalfCounts(installed, counts);
 	return { applied: counts.applied, registered: counts.registered };
-}
-
-async function registerInstalledExtensionProviders(
-	runtime: ModelRuntime,
-	deadline: number,
-): Promise<ExtensionProviderPass> {
-	const started = startInstalledHalfLoads(deadline);
-	return applyInstalledHalfLoads(runtime, await Promise.all(started.loads), started.revision);
 }
 
 async function createGeneration(paths: readonly string[]): Promise<PiRuntimeGeneration> {
@@ -615,14 +676,17 @@ export function setInstalledProviderPublisher(publisher: (() => void) | null): v
 }
 
 async function applyInstalledExtensionProviders(): Promise<boolean> {
-	// A swap drops this pass's registrations; retry once against the generation that replaced it.
+	// A swap during discovery retries against the generation that replaced it; nothing is replayed on a
+	// runtime live chats have retained, where a new registration would change their model list.
 	for (let attempt = 0; attempt < 2; attempt += 1) {
 		const active = activeGeneration;
 		const generation = await active?.catch(() => undefined);
 		if (!generation) return false;
 		const deadline = Date.now() + EXTENSION_LOAD_TIMEOUT_MS;
-		// A virtual model's route binds the loader's session ctx, so only a chat's loader may register one.
-		const pass = await registerInstalledExtensionProviders(generation.runtime, deadline);
+		const started = startInstalledHalfLoads(deadline);
+		const loads = await Promise.all(started.loads);
+		if (activeGeneration !== active) continue;
+		const pass = applyInstalledHalfLoads(generation.runtime, loads, started.revision);
 		if (pass.applied === 0) return false;
 		await refreshProviderCatalog(generation.runtime, deadline);
 		if (activeGeneration !== active) continue;
