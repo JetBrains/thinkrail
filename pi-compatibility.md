@@ -224,7 +224,7 @@ restart and toggle-reload regressions on upgrades.
   carries no target version; pi skips pinned npm versions in update checks; pi classifies `git@host:…`
   and `github:…` sources as local paths.
 - **Anthropic SSE framing patch** — [[submodule-server-agent]] (Provider stream framing),
-  `patches/@earendil-works%2Fpi-ai@1.6.1.patch` on `dist/api/anthropic-messages.js`. Unpatched, a stream
+  `patches/@earendil-works%2Fpi-ai@1.9.1.patch` on `dist/api/anthropic-messages.js`. Unpatched, a stream
   cut off mid-event fails with the non-retryable "Could not parse Anthropic SSE event"; patched, it ends
   with a retryable truncation error such as "stream ended before message_stop". (The split-CRLF half of
   the patch went in pi-ai 1.6.1, whose shared `SseDecoder` fixes it.)
