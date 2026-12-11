@@ -24,6 +24,8 @@ import {
 	RiRobot2Line,
 	RiShapesFill,
 	RiShapesLine,
+	RiStackFill,
+	RiStackLine,
 	RiTaskFill,
 	RiTaskLine,
 	RiTerminalBoxFill,
@@ -79,6 +81,8 @@ export function tabIcon(tab: LayoutTab, active = false, cls = "size-14 shrink-0"
 					) : (
 						<RiDonutChartLine className={cls} />
 					);
+				case "resources":
+					return active ? <RiStackFill className={cls} /> : <RiStackLine className={cls} />;
 				default:
 					return active ? <RiLayout2Fill className={cls} /> : <RiLayout2Line className={cls} />;
 			}

@@ -6,7 +6,6 @@ import {
 	defaultWorkspaceRow,
 	enterDefaultWorkspace,
 	goProjectHome,
-	openChatMenu,
 	openFixtureProject,
 	openPersistedChat,
 	openWorkspaceMenu,
@@ -306,15 +305,15 @@ test("an unread result clears only once its chat is seen at the latest edge of a
 	}
 });
 
-test("a result finished under the open Resources inspector clears only once the inspector closes", async ({
+test("a result clears with the Resources tool open beside the chat, which covers nothing", async ({
 	page,
 }) => {
 	await openFixtureProject(page);
 	const session = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
-		name: "inspector state receipt",
+		name: "resources tool receipt",
 		messages: [
-			{ role: "user", text: "Finish behind the inspector.", timestamp: BASE_TS + 120 },
-			{ role: "assistant", text: "Covered finished result.", timestamp: BASE_TS + 121 },
+			{ role: "user", text: "Finish beside the Resources tool.", timestamp: BASE_TS + 120 },
+			{ role: "assistant", text: "Visible finished result.", timestamp: BASE_TS + 121 },
 		],
 	});
 	const acknowledgements = recordAcknowledgements(page);
@@ -325,21 +324,17 @@ test("a result finished under the open Resources inspector clears only once the 
 
 		await setWindowFocus(page, false);
 		await enterDefaultWorkspace(page);
-		await openPersistedChat(page, "inspector state receipt");
-		await expect(page.getByText("Covered finished result.", { exact: true })).toBeVisible();
-		await openChatMenu(page);
-		await page.getByTestId("resources-trigger").click();
-		const inspector = page.getByTestId("resources-inspector");
-		await expect(inspector).toBeVisible();
-		await setWindowFocus(page, true);
+		await openPersistedChat(page, "resources tool receipt");
+		await expect(page.getByText("Visible finished result.", { exact: true })).toBeVisible();
+		await revealWorkbenchTool(page, "resources");
+		await expect(page.getByTestId("resources-pane")).toBeVisible();
 		await settleFrames(page);
 		expect(acknowledgements()).toBe(0);
-		await expectAttentionDot(workspace);
 
-		await inspector.getByTestId("resources-inspector-close").click();
-		await expect(inspector).toHaveCount(0);
+		await setWindowFocus(page, true);
 		await expect(workspace).not.toHaveAttribute("data-attention", /.+/);
 		expect(acknowledgements()).toBe(1);
+		await expect(page.getByTestId("resources-pane")).toBeVisible();
 	} finally {
 		rmSync(session.path, { force: true });
 	}
