@@ -497,7 +497,7 @@ test("a queue card keeps a re-queued lane's rows inert until it settles, and clo
 	}
 });
 
-test("✓N reveals the Resources tool, and a pinned card that floated before work started leaves with the work instead of floating again", async ({
+test("a card with nothing running leaves and stays gone, a pinned card docks only while work runs, and ✓N reveals the Resources tool", async ({
 	page,
 }) => {
 	let running = true;
@@ -515,16 +515,18 @@ test("✓N reveals the Resources tool, and a pinned card that floated before wor
 		running = false;
 		seeded.wire.resourcesChanged();
 		await expect(commands).toHaveCount(0);
-		await expect(card).toHaveAttribute("data-placement", "floating");
-		await expect(card.getByTestId("resource-command")).toHaveCount(0);
-		await page.getByTestId("resources-card-pin").click();
-		await expect(card).toHaveAttribute("data-pinned", "true");
-		await expect(card).toHaveAttribute("data-placement", "floating");
+		await expect(card).toHaveCount(0);
 
 		running = true;
 		seeded.wire.resourcesChanged();
 		await expect(commands).toBeVisible();
+		await expect(card).toHaveCount(0);
+		await commands.click();
+		await expect(card).toHaveAttribute("data-placement", "floating");
+		await page.getByTestId("resources-card-pin").click();
+		await expect(card).toHaveAttribute("data-pinned", "true");
 		await expect(card).toHaveAttribute("data-placement", "docked");
+		await expect(card.locator('[data-testid="resources-card-column"]')).toHaveCount(1);
 
 		running = false;
 		seeded.wire.resourcesChanged();
@@ -540,6 +542,11 @@ test("✓N reveals the Resources tool, and a pinned card that floated before wor
 			/^build: bun run build, Done/,
 		);
 		await expect(card).toHaveCount(0);
+		await page.getByTestId("tool-rail-resources").click();
+		running = true;
+		seeded.wire.resourcesChanged();
+		await expect(card).toHaveAttribute("data-placement", "docked");
+		await page.getByTestId("resources-card-pin").click();
 	} finally {
 		rmSync(seeded.path, { force: true });
 	}

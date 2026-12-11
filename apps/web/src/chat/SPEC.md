@@ -2318,13 +2318,16 @@ card** setting (`resourcesCardEdge`, Settings › Chat), `header` by default.
   bottom edge (above the island in oldest first) or down from under the header (`FloatingResourcesCard`,
   rendered in the bottom wrapper or the header's). It closes when focus leaves — outside press, Esc, ×,
   Open all; Esc and × hand focus back to the opener — and opening focuses the highlighted column's first row.
-  It also closes whenever it stops floating (it docks, the tool shows, resources become unavailable), so
-  it never reappears on its own when that ends.
+  It also closes whenever it stops floating (it docks, the tool shows, resources become unavailable, or
+  nothing runs and no server needs attention — the card would have no column), so it never reappears on
+  its own when that ends.
 - **Docked** while **pinned** and the chat has live work or an MCP server needing attention
   (`DockedResourcesCard`): at the bottom edge between the transcript and the message box, or first under
   the header, taking layout space instead of covering messages and capped
-  at 40% of the chat height. When everything settles it leaves (bubbles, ✓N and the tool remain); a
-  pinned card opened while idle floats.
+  at 40% of the chat height. When everything settles it leaves (bubbles, ✓N and the tool remain).
+- **Nothing** while no work runs and no MCP server needs attention, pinned or not: every column would be
+  empty (*Card* in [[submodule-web-chat-resources]]). *Superseded (2026-12):* a pinned card opened while idle
+  floated.
 - **Absent** while the Resources tool shows in the workspace (`selectLayoutToolShowing`): the tool is the
   fuller view, and the bubbles reveal it instead.
 **Edge in newest first** (user-settled 2026-12, `resources-composer-card` mockup A/B): under the header

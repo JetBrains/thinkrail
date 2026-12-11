@@ -44,6 +44,12 @@ export type ResourcesCardPlacement = "floating" | "docked";
 const PinnedIcon = withIconClass(RiPushpinFill, "text-primary");
 
 const LAYOUT = {
+	1: {
+		grid: "grid-cols-1",
+		divider: "",
+		stackedOnly: "hidden",
+		sideBySideOnly: "flex",
+	},
 	2: {
 		grid: "grid-cols-1 @[400px]:grid-cols-2",
 		divider: "border-t @[400px]:border-t-0 @[400px]:border-l",
@@ -89,7 +95,6 @@ interface ColumnModel {
 	count: number;
 	toggle?: ReactNode;
 	rows: ReactNode[];
-	empty: string;
 }
 
 function CardTools({
@@ -217,11 +222,12 @@ export function ResourcesCard(props: ResourcesCardProps) {
 			/>
 		);
 	};
-	const workColumn = (kind: ResourceKind): ColumnModel => {
+	const workColumn = (kind: ResourceKind): ColumnModel | null => {
 		const command = kind === "command";
 		const live = sortLive(
 			command ? toResources(props.commands, []) : toResources([], props.subagents),
 		);
+		if (live.length === 0) return null;
 		return {
 			kind,
 			icon: command ? RiTerminalBoxLine : RiRobot2Line,
@@ -230,16 +236,17 @@ export function ResourcesCard(props: ResourcesCardProps) {
 				: t("resources.inspector.subagentsSection"),
 			count: live.length,
 			rows: live.map(row),
-			empty: t("resources.card.idle"),
 		};
 	};
-	const columns = [workColumn("command"), workColumn("subagent")];
-	if (props.mcpServers) {
-		const usage = props.mcpUsage ?? {};
-		const shown = props.mcpServers.filter(
-			(server) => (usage[server.name]?.calls ?? 0) > 0 || isMcpAttentionState(server.state),
-		);
-		const unused = props.mcpServers.length - shown.length;
+	const columns = [workColumn("command"), workColumn("subagent")].filter(
+		(column): column is ColumnModel => column !== null,
+	);
+	const usage = props.mcpUsage ?? {};
+	const shown = (props.mcpServers ?? []).filter((server) => isMcpAttentionState(server.state));
+	if (props.mcpServers && shown.length > 0) {
+		const unused = props.mcpServers.filter(
+			(server) => (usage[server.name]?.calls ?? 0) === 0 && !isMcpAttentionState(server.state),
+		).length;
 		columns.push({
 			kind: "mcp",
 			icon: RiPlugLine,
@@ -274,10 +281,10 @@ export function ResourcesCard(props: ResourcesCardProps) {
 					/>
 				);
 			}),
-			empty: t("resources.card.mcpIdle"),
 		});
 	}
-	const layout = LAYOUT[columns.length === 3 ? 3 : 2];
+	if (columns.length === 0) return null;
+	const layout = LAYOUT[columns.length === 3 ? 3 : columns.length === 2 ? 2 : 1];
 	const spacer = <CardTools {...props} spacer />;
 	return (
 		<section
@@ -324,13 +331,7 @@ export function ResourcesCard(props: ResourcesCardProps) {
 									<span className={layout.sideBySideOnly}>{spacer}</span>
 								) : null}
 							</div>
-							{column.rows.length > 0 ? (
-								<ul className={cn(CARD_LIST, "px-4")}>{column.rows}</ul>
-							) : (
-								<p className="flex h-20 items-center px-8 text-text-subtle tr-text-metadata">
-									{column.empty}
-								</p>
-							)}
+							<ul className={cn(CARD_LIST, "px-4")}>{column.rows}</ul>
 						</div>
 					);
 				})}

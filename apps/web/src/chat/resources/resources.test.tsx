@@ -196,7 +196,7 @@ test("the card shows Commands, Subagents and MCP columns of one-line live rows o
 			command,
 		],
 		subagents: [child],
-		mcpServers: [],
+		mcpServers: [{ name: "figma", state: "needs-sign-in", transport: "http" }],
 		highlight: "subagent",
 	});
 	expect(html).toContain('data-testid="resources-card"');
@@ -243,17 +243,16 @@ test("the card shows Commands, Subagents and MCP columns of one-line live rows o
 	expect(html).toMatch(/data-testid="resource-stop"[^>]*disabled/);
 	expect(html).not.toContain("<img");
 	expect(html).not.toContain("<b>");
-	expect(columnHtml(html, "mcp")).toContain("No calls in this chat");
+	expect(columnHtml(html, "mcp")).toContain('data-name="figma"');
 	expect(html.match(/data-testid="resources-card-open-all"/g)).toHaveLength(1);
 	expect(html.match(/data-testid="resources-card-pin"/g)).toHaveLength(1);
 	expect(openingTag(html, "resources-card-pin")).toContain('aria-pressed="false"');
 	expect(html).toContain('data-testid="resources-card-close"');
 	expect(html).not.toContain("resources-card-stop-all");
 
-	const twoColumns = renderCard({ commands: [command] });
+	const twoColumns = renderCard({ commands: [command], subagents: [child] });
 	expect(twoColumns.match(/data-testid="resources-card-column"/g)).toHaveLength(2);
 	expect(twoColumns).toContain("@[400px]:grid-cols-2");
-	expect(twoColumns).toContain("Nothing running");
 
 	const docked = renderCard({ commands: [command], placement: "docked", pinned: true });
 	expect(docked).toContain('data-placement="docked"');
@@ -269,8 +268,12 @@ test("the card shows Commands, Subagents and MCP columns of one-line live rows o
 	expect(stale("refreshing")).toContain("updating");
 });
 
-test("the card lists only live work — no +N done, no finished rows — kind icons head its columns, and the MCP column lists only servers this chat called or that need attention", () => {
-	const live = renderCard({ commands: [command], subagents: [child], mcpServers: [] });
+test("the card lists only live work — no +N done, no finished rows — kind icons head its columns, and the MCP column lists only servers that need attention", () => {
+	const live = renderCard({
+		commands: [command],
+		subagents: [child],
+		mcpServers: [{ name: "figma", state: "needs-sign-in", transport: "http" }],
+	});
 	expect(live).not.toContain("resources-card-done");
 	expect(visibleText(live)).not.toContain("done");
 	for (const [kind, Icon] of [
@@ -295,19 +298,37 @@ test("the card lists only live work — no +N done, no finished rows — kind ic
 	const mcp = columnHtml(html, "mcp");
 	expect(
 		[...mcp.matchAll(/data-testid="resource-mcp" data-name="(\w+)"/g)].map((m) => m[1]),
-	).toEqual(["linear", "figma"]);
-	expect(mcp).toContain("4 calls · 1 failed");
-	expect(mcp).toContain("2m ago");
+	).toEqual(["figma"]);
 	expect(mcp).toContain("Needs sign-in");
 	expect(mcp).toMatch(/data-testid="resources-card-unused"[^>]*>\+2 unused/);
-	expect(mcp).toMatch(/MCP<\/h3><span[^>]*>2</);
-	const figma = mcp.slice(mcp.indexOf('data-name="figma"'));
-	const linear = mcp.slice(mcp.indexOf('data-name="linear"'), mcp.indexOf('data-name="figma"'));
-	expect(figma).toContain(iconPath(RiErrorWarningLine));
-	expect(figma).toMatch(/text-feedback-warning[^"]*">Needs sign-in</);
-	expect(linear).toContain('<span class="size-6 rounded-full bg-text-muted"></span>');
-	expect(linear).not.toContain("feedback-");
+	expect(mcp).toMatch(/MCP<\/h3><span[^>]*>1</);
+	expect(mcp).toContain(iconPath(RiErrorWarningLine));
+	expect(mcp).toMatch(/text-feedback-warning[^"]*">Needs sign-in</);
 	expect(mcp).not.toMatch(RESTING_FEEDBACK);
+	expect(html.match(/data-testid="resources-card-column"/g)).toHaveLength(1);
+	expect(html).toContain('class="grid grid-cols-1"');
+});
+
+test("the card shows only the columns with something running or needing attention, and nothing at all when all is quiet", () => {
+	const quietServers: McpServerResourceSummary[] = [
+		{ name: "linear", state: "connected", toolCount: 4, transport: "stdio" },
+	];
+	const commandsOnly = renderCard({
+		commands: [command],
+		mcpServers: quietServers,
+		mcpUsage: { linear: { calls: 4, failed: 1, lastAt: NOW } },
+	});
+	expect(
+		[...commandsOnly.matchAll(/data-testid="resources-card-column" data-kind="(\w+)"/g)].map(
+			(match) => match[1],
+		),
+	).toEqual(["command"]);
+	expect(commandsOnly.match(/data-testid="resources-card-open-all"/g)).toHaveLength(1);
+	expect(commandsOnly).not.toContain("Nothing running");
+	expect(renderCard({ subagents: [child] })).toMatch(
+		/data-testid="resources-card-column" data-kind="subagent"/,
+	);
+	expect(renderCard({ mcpServers: quietServers })).toBe("");
 });
 
 test("the roster renders a listbox of one-line options whose accessible names carry the activity, selects nothing on its own, and keeps Stop beside the option", () => {
@@ -1033,10 +1054,9 @@ describe("the mounted roster", () => {
 						{...cardProps}
 						commands={[command]}
 						mcpServers={[
-							{ name: "fixture", state: "connected", toolCount: 2, transport: "stdio" },
+							{ name: "fixture", state: "needs-sign-in", transport: "http" },
 							{ name: "spare", state: "connected", toolCount: 2, transport: "stdio" },
 						]}
-						mcpUsage={{ fixture: { calls: 1, failed: 0, lastAt: NOW } }}
 						onOpen={(target, intent) =>
 							calls.push(`${intent}:${target.resource}:${target.resourceId}`)
 						}

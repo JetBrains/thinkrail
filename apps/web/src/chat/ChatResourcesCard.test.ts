@@ -12,9 +12,13 @@ test("a pinned card docks while work runs or a server needs attention, and leave
 	expect(resourcesCardPlacement({ ...base, pinned: true })).toBe("docked");
 	expect(resourcesCardPlacement({ ...base, pinned: true, open: true })).toBe("docked");
 	expect(resourcesCardPlacement({ ...base, pinned: true, attention: false })).toBeNull();
-	expect(resourcesCardPlacement({ ...base, pinned: true, attention: false, open: true })).toBe(
-		"floating",
-	);
+});
+
+test("with nothing running and no server needing attention there is no card at all, open or pinned", () => {
+	for (const pinned of [false, true]) {
+		expect(resourcesCardPlacement({ ...base, pinned, attention: false, open: true })).toBeNull();
+	}
+	expect(resourcesCardPlacement({ ...base, open: true })).toBe("floating");
 });
 
 test("no card while the Resources tool shows or the host has no resources", () => {
