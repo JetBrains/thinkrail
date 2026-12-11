@@ -485,12 +485,17 @@ export function childInstalledExtensionFactories(): InlineExtension[] {
 	return childRegistryFactories(true);
 }
 
-/** Installed extensions' server halves, for catalog work that runs before any chat loads them. */
+/**
+ * Installed extensions' server halves, for catalog work that runs before any chat loads them; a
+ * switched-off extension is left out so the catalog pass can re-read it to notice a change.
+ */
 export function installedExtensionFactories(): InlineExtension[] {
 	return registryInlineExtensions(
 		"extensions",
 		isExtensionDisabled,
-		serverExtensions().filter((entry) => entry.installed !== undefined),
+		serverExtensions().filter(
+			(entry) => entry.installed !== undefined && !isExtensionDisabled(entry.extension.name),
+		),
 	);
 }
 
