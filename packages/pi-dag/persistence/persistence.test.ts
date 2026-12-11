@@ -555,37 +555,36 @@ describe("containment and failure handling", () => {
 	});
 
 	for (const fault of ["rename confirmation", "directory sync"]) {
-		test.skipIf(fault === "directory sync" && process.getuid?.() === 0)(
-			`${fault} failure after replacement is commit-unknown`,
-			async () => {
-				const { store, dir } = await fixture();
-				const lease = await store.claim("dag");
-				const state = await snapshot(store, scope);
-				await lease.save(state, undefined);
-				const originalRename = fs.rename;
-				const blocked = spyOn(fs, "rename").mockImplementation(async (from, to) => {
-					await originalRename(from, to);
-					if (to !== join(dir, "state.json")) return;
-					if (fault === "rename confirmation")
-						throw Object.assign(new Error("Lost rename completion"), { code: "EIO" });
-					await chmod(dir, 0o000);
-				});
-				try {
-					await failure(lease.save({ ...state, version: 2 }, 1), "commit-unknown");
-				} finally {
-					blocked.mockRestore();
-					await chmod(dir, 0o700);
-				}
-				expect((await store.read("dag"))?.version).toBe(2);
-				expect((await readdir(dir)).filter((name) => name.startsWith(".tmp-"))).toEqual([]);
-				await failure(lease.save({ ...state, version: 2 }, 1), "stale-version");
-				await lease.save({ ...state, version: 3 }, 2);
-				await lease.release();
-			},
-		);
+		test.skipIf(
+			fault === "directory sync" && (process.platform === "win32" || process.getuid?.() === 0),
+		)(`${fault} failure after replacement is commit-unknown`, async () => {
+			const { store, dir } = await fixture();
+			const lease = await store.claim("dag");
+			const state = await snapshot(store, scope);
+			await lease.save(state, undefined);
+			const originalRename = fs.rename;
+			const blocked = spyOn(fs, "rename").mockImplementation(async (from, to) => {
+				await originalRename(from, to);
+				if (to !== join(dir, "state.json")) return;
+				if (fault === "rename confirmation")
+					throw Object.assign(new Error("Lost rename completion"), { code: "EIO" });
+				await chmod(dir, 0o000);
+			});
+			try {
+				await failure(lease.save({ ...state, version: 2 }, 1), "commit-unknown");
+			} finally {
+				blocked.mockRestore();
+				await chmod(dir, 0o700);
+			}
+			expect((await store.read("dag"))?.version).toBe(2);
+			expect((await readdir(dir)).filter((name) => name.startsWith(".tmp-"))).toEqual([]);
+			await failure(lease.save({ ...state, version: 2 }, 1), "stale-version");
+			await lease.save({ ...state, version: 3 }, 2);
+			await lease.release();
+		});
 	}
 
-	test.skipIf(process.getuid?.() === 0)(
+	test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
 		"filesystem write failure preserves committed bytes and permits retry",
 		async () => {
 			const { store, dir } = await fixture();
