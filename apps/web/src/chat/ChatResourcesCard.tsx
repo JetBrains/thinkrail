@@ -22,6 +22,7 @@ import {
 	type ResourcesCardProps,
 } from "./resources";
 import { openResourceTab } from "./resourceTabs";
+import { useResourcePreview } from "./useResourcePreview";
 
 export function resourcesCardPlacement({
 	available,
@@ -195,22 +196,28 @@ function useMcpUsage(sessionId: string, servers: ChatResourcesCardData["mcpServe
 	);
 }
 
+interface ShownCardProps {
+	workspaceId: string;
+	sessionId: string;
+	card: ResourcesCardController;
+	data: ChatResourcesCardData;
+}
+
 function ShownCard({
+	workspaceId,
 	sessionId,
 	placement,
 	card,
 	data,
-}: {
-	sessionId: string;
-	placement: ResourcesCardPlacement;
-	card: ResourcesCardController;
-	data: ChatResourcesCardData;
-}) {
+}: ShownCardProps & { placement: ResourcesCardPlacement }) {
 	const mcpUsage = useMcpUsage(sessionId, data.mcpServers);
+	const preview = useResourcePreview(workspaceId, sessionId, data.mcpServers);
 	return (
 		<ResourcesCard
 			{...data}
 			mcpUsage={mcpUsage}
+			preview={preview}
+			previewSide={card.edge === "header" ? "bottom" : "top"}
 			placement={placement}
 			pinned={card.pinned}
 			highlight={card.highlight}
@@ -223,20 +230,18 @@ function ShownCard({
 	);
 }
 
-export function DockedResourcesCard({
-	sessionId,
-	card,
-	data,
-}: {
-	sessionId: string;
-	card: ResourcesCardController;
-	data: ChatResourcesCardData;
-}) {
+export function DockedResourcesCard({ workspaceId, sessionId, card, data }: ShownCardProps) {
 	if (card.placement !== "docked") return null;
 	return (
 		<div className="mx-auto w-full max-w-[var(--chat-transcript-width)] shrink-0 px-chat-gutter pt-8">
 			<div className="max-h-[40cqh] overflow-y-auto rounded-md border border-border-default bg-container-elevated-bg">
-				<ShownCard sessionId={sessionId} placement="docked" card={card} data={data} />
+				<ShownCard
+					workspaceId={workspaceId}
+					sessionId={sessionId}
+					placement="docked"
+					card={card}
+					data={data}
+				/>
 			</div>
 		</div>
 	);
@@ -254,15 +259,7 @@ function focusTarget(content: HTMLElement, card: ResourcesCardController): HTMLE
 	);
 }
 
-export function FloatingResourcesCard({
-	sessionId,
-	card,
-	data,
-}: {
-	sessionId: string;
-	card: ResourcesCardController;
-	data: ChatResourcesCardData;
-}) {
+export function FloatingResourcesCard({ workspaceId, sessionId, card, data }: ShownCardProps) {
 	const outside = useRef(false);
 	const content: RefObject<HTMLDivElement | null> = useRef(null);
 	if (card.placement !== "floating") return null;
@@ -306,7 +303,13 @@ export function FloatingResourcesCard({
 				}}
 				className="max-h-[min(420px,var(--radix-popover-content-available-height))] w-[var(--radix-popover-trigger-width)] overflow-y-auto"
 			>
-				<ShownCard sessionId={sessionId} placement="floating" card={card} data={data} />
+				<ShownCard
+					workspaceId={workspaceId}
+					sessionId={sessionId}
+					placement="floating"
+					card={card}
+					data={data}
+				/>
 			</PopoverContent>
 		</Popover>
 	);
