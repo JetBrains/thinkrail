@@ -243,13 +243,14 @@ A folder source is never copied: it loads from where it is, and nothing under it
   queues replay in registry order, ordinary registrations before native ones, as a chat's loader applies
   them, so a provider id two halves declare ends on the same one in the catalog and in a chat. An
   extension enabled, disabled, installed or removed while a generation was preparing still reaches that
-  generation: activation re-runs the late pass when the installed set changed under it.
+  generation: activation re-runs the late pass when the installed set changed under it, and that pass
+  publishes `provider.changed` itself, so the app re-reads `model.list` after the provider is in rather than
+  on the rebuild's earlier publish.
   The catalog pass registers no virtual model: a virtual model's route binds the session that registered it,
   so a chat's loader owns one.
   Accepted gaps: it only adds, so removing an extension leaves its registrations on the active runtime
   until the next generation or restart; a factory that needs a bound session `ctx` while loading raises
-  and is skipped; the late pass's own apply publishes `provider.changed` through the host's wrapper, so a
-  pass started by activation can land just after the rebuild's publish instead of during it.
+  and is skipped.
 
 ## Boundary
 
