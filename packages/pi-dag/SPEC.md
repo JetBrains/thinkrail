@@ -113,7 +113,7 @@ manual acceptance or seeds cannot bypass human-only release.
 
 ## Durability and reads
 
-Local atomic per-DAG snapshots contain state/history/receipts/intents/notices. Sync immutable payloads On Windows the replacing rename is retried briefly on EPERM/EBUSY, because a concurrent reader holding state.json open makes it fail; a failed rename leaves the previous snapshot intact.
+Local atomic per-DAG snapshots contain state/history/receipts/intents/notices. Sync immutable payloads
 before references; sync/replace the snapshot before ACK. There is one controlling process per resource,
 with exclusive ownership checked before mutations; dead-owner recovery is not lease-expiry stealing.
 Reads do not claim ownership. They distinguish local, other/indeterminate and inactive ownership;

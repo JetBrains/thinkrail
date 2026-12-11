@@ -146,10 +146,11 @@ class Lease implements DagLease {
 			let replaced = false;
 			let failure: DagError | undefined;
 			try {
-				await assertOwner(this.ownership);
-				beforePublish?.();
 				try {
-					await renameReplacing(temporary, join(this.dir, "state.json"));
+					await renameReplacing(temporary, join(this.dir, "state.json"), async () => {
+						await assertOwner(this.ownership);
+						beforePublish?.();
+					});
 					replaced = true;
 				} catch (error) {
 					if (
@@ -327,8 +328,13 @@ export function createDagStore(options: { storageRoot: string; scope: string }):
 
 const WINDOWS_RENAME_RETRIES = 8;
 
-async function renameReplacing(from: string, to: string): Promise<void> {
+async function renameReplacing(
+	from: string,
+	to: string,
+	beforeAttempt: () => Promise<void>,
+): Promise<void> {
 	for (let attempt = 0; ; attempt++) {
+		await beforeAttempt();
 		try {
 			await rename(from, to);
 			return;
