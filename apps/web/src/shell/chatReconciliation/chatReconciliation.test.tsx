@@ -23,7 +23,9 @@ mock.module("../../transport", () => ({
 }));
 
 const { chatTabId, useAppStore } = await import("../../store");
-const { useWorkspaceChatCatalogReconciliation } = await import("./chatReconciliation");
+const { hydrateChatResource, useWorkspaceChatCatalogReconciliation } = await import(
+	"./chatReconciliation"
+);
 type ReactGlobals = { IS_REACT_ACT_ENVIRONMENT?: boolean | undefined; window?: unknown };
 const globals = globalThis as ReactGlobals;
 const saved = { act: globals.IS_REACT_ACT_ENVIRONMENT, window: globals.window };
@@ -239,4 +241,73 @@ test("an explicit chat route still reopens a previously closed chat", async () =
 	);
 	await reply([summary("closed"), summary("kept")]);
 	expect(opens()).toEqual([{ sessionId: "closed", activate: undefined }]);
+});
+
+function withResourceTab(sessionIds: string[], sourceSessionId: string): WorkspaceLayoutDocument {
+	const document = documentFor(sessionIds);
+	if (document.center.kind !== "group") throw new Error("expected one center group");
+	document.center.tabs.push({
+		kind: "resource",
+		id: `resource:${sourceSessionId}:mcp:fixture`,
+		name: "fixture",
+		sessionId: sourceSessionId,
+		resource: "mcp",
+		resourceId: "fixture",
+	});
+	return document;
+}
+
+async function closeToKeptResource(): Promise<void> {
+	useAppStore.getState().closeChatRuntime("closed");
+	await close("closed", ["kept"]);
+	commit(withResourceTab(["kept"], "closed"));
+}
+
+async function resolveTranscript(sessionId: string): Promise<void> {
+	const read = transcripts.find((candidate) => candidate.sessionId === sessionId);
+	if (!read) throw new Error(`No pending transcript for ${sessionId}`);
+	await act(async () =>
+		read.resolve({
+			result: {
+				summary: summary(sessionId, false),
+				messages: [{ role: "user", content: [{ type: "text", text: "Echo" }], timestamp: 1 }],
+			},
+			syncedTick: 0,
+		}),
+	);
+}
+
+test("a kept resource tab hydrates its closed chat's transcript without placing the chat", async () => {
+	await closeToKeptResource();
+	const installed = hydrateChatResource(workspaceId, "closed");
+	await resolveTranscript("closed");
+
+	expect(await installed).toBe(true);
+	const state = useAppStore.getState();
+	expect(state.sessions.closed?.turns).toHaveLength(1);
+	expect(state.tabsByWorkspace[workspaceId]?.map((tab) => tab.id)).not.toContain(
+		chatTabId(workspaceId, "closed"),
+	);
+	expect(state.closedChatsByWorkspace[workspaceId]).toContainEqual(
+		expect.objectContaining({ sessionId: "closed" }),
+	);
+	expect(opens()).toEqual([]);
+	expect(state.activeTabByWorkspace[workspaceId]).toBe(chatTabId(workspaceId, "kept"));
+});
+
+test("a resource tab's late transcript is discarded once the tab closes or the chat is deleted", async () => {
+	await closeToKeptResource();
+	const afterClose = hydrateChatResource(workspaceId, "closed");
+	commit(documentFor(["kept"]));
+	await resolveTranscript("closed");
+	expect(await afterClose).toBe(false);
+	expect(useAppStore.getState().sessions.closed).toBeUndefined();
+
+	commit(withResourceTab(["kept"], "closed"));
+	transcripts.length = 0;
+	const afterDelete = hydrateChatResource(workspaceId, "closed");
+	await act(async () => useAppStore.getState().deleteChat(workspaceId, "closed", false));
+	await resolveTranscript("closed");
+	expect(await afterDelete).toBe(false);
+	expect(useAppStore.getState().sessions.closed).toBeUndefined();
 });

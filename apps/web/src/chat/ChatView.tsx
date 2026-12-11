@@ -265,7 +265,7 @@ export default function ChatView({
 
 	const currentModel = selectCatalogModel(models, sessionModel) ?? sessionModel;
 	const liveActivity = useLiveActivity(sessionId);
-	const roundOutcome = useRoundOutcome(sessionId);
+	const roundOutcome = useRoundOutcome(workspaceId, sessionId, workspaceRoot);
 	useSessionStats({
 		sessionId,
 		statsRefreshTick,
@@ -1113,6 +1113,7 @@ export default function ChatView({
 					resultOpener={resultOpener}
 					onTryAgain={onTryAgain}
 					historyOpen={historyState.open}
+					latestEdgeCovered={resourcesCard.coversLatest}
 					stillRunning={stillRunning}
 					readMcpOutput={supportsMcp ? readMcpOutput : undefined}
 					openMcpSettings={supportsMcp ? openMcpSettings : undefined}

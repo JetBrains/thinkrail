@@ -13,10 +13,12 @@ export function queueSize(queue: SessionQueueState): number {
 
 export function QueueCard({
 	queue,
+	held = false,
 	onEdit,
 	onRemove,
 }: {
 	queue: SessionQueueState;
+	held?: boolean;
 	onEdit: (kind: QueueLane, index: number) => void;
 	onRemove: (kind: QueueLane, index: number) => void;
 }) {
@@ -41,6 +43,7 @@ export function QueueCard({
 	return (
 		<div
 			data-testid="queue-card"
+			data-held={held || undefined}
 			className="flex min-w-0 flex-col gap-2 text-text-muted tr-text-metadata"
 		>
 			<div className="flex min-h-28 items-center gap-8 px-8">
@@ -66,6 +69,7 @@ export function QueueCard({
 						data-testid="queue-item-edit"
 						label={t("chat.queue.edit", { text: item.text })}
 						tooltip={t("common.edit")}
+						disabled={held}
 						onClick={() => onEdit(item.kind, item.index)}
 						className="shrink-0"
 					/>
@@ -75,6 +79,7 @@ export function QueueCard({
 						data-testid="queue-item-remove"
 						label={t("chat.queue.remove", { text: item.text })}
 						tooltip={t("common.remove")}
+						disabled={held}
 						onClick={() => onRemove(item.kind, item.index)}
 						className="shrink-0"
 					/>

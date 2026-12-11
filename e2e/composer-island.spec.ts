@@ -1,5 +1,5 @@
 import { realpathSync, rmSync } from "node:fs";
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test, type WebSocketRoute } from "@playwright/test";
 import {
 	type PiEvent,
 	type SessionResources,
@@ -150,41 +150,85 @@ test("a working turn rides the island and leaves a short outcome", async ({ page
 	}
 });
 
-async function mockBackgroundWork(page: Page): Promise<void> {
+type ResourceScope = WsParams<"session.resources">;
+type BackgroundWork = Pick<SessionResources, "commands" | "subagents">;
+
+const devCommand = (sessionId: string): SessionResources["commands"][number] => ({
+	id: "cmd-dev",
+	sessionId,
+	name: "dev",
+	command: "bun run dev",
+	status: "running",
+	startedAt: Date.now() - 60_000,
+});
+
+const finishedBuild = (sessionId: string): SessionResources["commands"][number] => ({
+	id: "cmd-build",
+	sessionId,
+	name: "build",
+	command: "bun run build",
+	status: "completed",
+	startedAt: Date.now() - 5_000,
+	finishedAt: Date.now() - 1_000,
+	exitCode: 0,
+});
+
+const subagentsAndDev = ({ sessionId }: ResourceScope): BackgroundWork => {
+	const createdAt = new Date(Date.now() - 60_000).toISOString();
+	return {
+		commands: [devCommand(sessionId)],
+		subagents: ["scout", "worker"].map((roleName) => ({
+			childSessionId: `child-${roleName}`,
+			parentSessionId: sessionId,
+			roleName,
+			task: `${roleName} the composer`,
+			status: "running" as const,
+			createdAt,
+		})),
+	};
+};
+
+async function mockBackgroundWork(
+	page: Page,
+	work: (scope: ResourceScope) => BackgroundWork = subagentsAndDev,
+) {
+	let socket: WebSocketRoute | null = null;
+	let lastScope: ResourceScope | null = null;
 	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
 		const server = browser.connectToServer();
+		socket = browser;
 		browser.onMessage((message) => {
 			const frame = JSON.parse(message.toString()) as WsClientMessage;
 			if ("method" in frame && frame.method === "session.resources") {
-				const scope = frame.params as WsParams<"session.resources">;
-				const createdAt = new Date(Date.now() - 60_000).toISOString();
-				const result: SessionResources = {
-					...scope,
-					commands: [
-						{
-							id: "cmd-dev",
-							sessionId: scope.sessionId,
-							name: "dev",
-							command: "bun run dev",
-							status: "running",
-							startedAt: Date.now() - 60_000,
-						},
-					],
-					subagents: ["scout", "worker"].map((roleName) => ({
-						childSessionId: `child-${roleName}`,
-						parentSessionId: scope.sessionId,
-						roleName,
-						task: `${roleName} the composer`,
-						status: "running" as const,
-						createdAt,
-					})),
-				};
+				const scope = frame.params as ResourceScope;
+				lastScope = scope;
+				const result: SessionResources = { ...scope, ...work(scope) };
 				browser.send(JSON.stringify({ id: frame.id, ok: true, result }));
 				return;
 			}
 			server.send(message);
 		});
 	});
+	const wire = () => {
+		if (!socket) throw new Error("The app wire is not connected");
+		return socket;
+	};
+	return {
+		send: (frame: string) => wire().send(frame),
+		push: (sessionId: string, event: PiEvent) =>
+			wire().send(
+				JSON.stringify({
+					channel: WS_CHANNELS.piEvent,
+					data: { sessionId, event },
+				} satisfies WsPush),
+			),
+		resourcesChanged: () => {
+			if (!lastScope) throw new Error("The chat never read its resources");
+			wire().send(
+				JSON.stringify({ channel: WS_CHANNELS.sessionResourcesChanged, data: lastScope }),
+			);
+		},
+	};
 }
 
 async function box(locator: Locator) {
@@ -193,8 +237,12 @@ async function box(locator: Locator) {
 	return value;
 }
 
-async function openBackgroundChat(page: Page, title: string) {
-	await mockBackgroundWork(page);
+async function openBackgroundChat(
+	page: Page,
+	title: string,
+	work?: (scope: ResourceScope) => BackgroundWork,
+) {
+	const wire = await mockBackgroundWork(page, work);
 	await openFixtureProject(page);
 	const seeded = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
 		name: title,
@@ -205,7 +253,7 @@ async function openBackgroundChat(page: Page, title: string) {
 	});
 	await enterDefaultWorkspace(page);
 	await openPersistedChat(page, title);
-	return seeded;
+	return { ...seeded, wire };
 }
 
 test("background work rides the island as bubbles that open one card on their column without opening the field", async ({
@@ -337,6 +385,142 @@ test("Pin docks the card between the transcript and the message box for every ch
 		await expect(card).toHaveAttribute("data-pinned", "false");
 		await transcript.click();
 		await expect(card).toBeHidden();
+	} finally {
+		rmSync(seeded.path, { force: true });
+	}
+});
+
+test("at 320px an expanded box keeps Send, its options and Stop inside it and gives the bubbles their own row", async ({
+	page,
+}) => {
+	const seeded = await openBackgroundChat(page, "narrow footer", ({ sessionId }) => ({
+		commands: [devCommand(sessionId), finishedBuild(sessionId)],
+		subagents: [],
+	}));
+	try {
+		await page.setViewportSize({ width: 320, height: 720 });
+		for (const frame of toolCallReplay(
+			seeded.id,
+			{ type: "toolCall", id: "t1", name: "bash", arguments: { command: "sleep 8" } },
+			Date.now(),
+		))
+			seeded.wire.send(frame);
+		seeded.wire.push(seeded.id, {
+			type: "queue_update",
+			steering: [],
+			followUp: ["Then update the README"],
+		});
+		await expect(page.getByTestId("island-bubble-queue")).toBeVisible();
+		await expect(page.getByTestId("island-bubble-commands")).toBeVisible();
+		await expect(page.getByTestId("island-bubble-finished")).toBeVisible();
+
+		await page.getByTestId("chat-input").fill("And run the tests after that");
+		await expect(page.getByTestId("chat-composer")).toHaveAttribute("data-collapsed", "false");
+		const row = page.getByTestId("composer-footer-bubbles");
+		await expect(row).toHaveAttribute("data-row", "own");
+		const shellBox = page.getByTestId("chat-composer-shell");
+		expect(await shellBox.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+		const shell = await box(shellBox);
+		for (const id of ["chat-send", "send-menu", "chat-abort", "island-bubbles"]) {
+			const control = await box(page.getByTestId(id));
+			expect(control.x, id).toBeGreaterThanOrEqual(shell.x);
+			expect(control.x + control.width, id).toBeLessThanOrEqual(shell.x + shell.width);
+			expect(control.y, id).toBeGreaterThanOrEqual(shell.y);
+			expect(control.y + control.height, id).toBeLessThanOrEqual(shell.y + shell.height);
+		}
+		const own = await box(row);
+		expect(own.y + own.height).toBeLessThanOrEqual((await box(page.getByTestId("chat-send"))).y);
+
+		await page.setViewportSize({ width: 1280, height: 720 });
+		await expect(row).toHaveAttribute("data-row", "footer");
+		const wide = await box(row);
+		const wideSend = await box(page.getByTestId("chat-send"));
+		expect(wide.x + wide.width).toBeLessThanOrEqual(wideSend.x);
+		expect(Math.abs(wide.y + wide.height / 2 - (wideSend.y + wideSend.height / 2))).toBeLessThan(2);
+	} finally {
+		rmSync(seeded.path, { force: true });
+	}
+});
+
+test("a queue card keeps a re-queued lane's rows inert until it settles, and closes once the queue drains", async ({
+	page,
+}) => {
+	await page.clock.install();
+	const seeded = await openBackgroundChat(page, "queue hold", () => ({
+		commands: [],
+		subagents: [],
+	}));
+	try {
+		for (const frame of toolCallReplay(
+			seeded.id,
+			{ type: "toolCall", id: "t1", name: "bash", arguments: { command: "sleep 8" } },
+			Date.now(),
+		))
+			seeded.wire.send(frame);
+		const queue = (...followUp: string[]) =>
+			seeded.wire.push(seeded.id, { type: "queue_update", steering: [], followUp });
+		const bubble = page.getByTestId("island-bubble-queue");
+		const card = page.getByTestId("queue-card");
+		const items = card.getByTestId("queue-item");
+		const actions = card.locator(
+			'[data-testid="queue-item-edit"], [data-testid="queue-item-remove"]',
+		);
+		queue("first", "second");
+		await bubble.click();
+		await expect(items).toHaveCount(2);
+		await expect(actions.and(page.locator(":enabled"))).toHaveCount(4);
+		await page.clock.pauseAt(Date.now() + 1_000);
+
+		queue();
+		await expect(card).toHaveAttribute("data-held", "true");
+		await expect(items).toHaveCount(2);
+		await expect(actions.and(page.locator(":disabled"))).toHaveCount(4);
+
+		queue("second");
+		await expect(items).toHaveCount(1);
+		await expect(items).toContainText("second");
+		await expect(card).not.toHaveAttribute("data-held", "true");
+		await expect(actions.and(page.locator(":enabled"))).toHaveCount(2);
+
+		queue();
+		await expect(card).toHaveAttribute("data-held", "true");
+		await page.clock.resume();
+		await expect(bubble).toHaveCount(0);
+		queue("from another window");
+		await expect(bubble).toBeVisible();
+		await expect(card).toHaveCount(0);
+	} finally {
+		rmSync(seeded.path, { force: true });
+	}
+});
+
+test("a pinned card that floated before work started leaves with the work instead of floating again", async ({
+	page,
+}) => {
+	await page.addInitScript(() => {
+		localStorage.setItem(`thinkrail-resources-card-pinned:${location.origin}`, "true");
+	});
+	let running = false;
+	const seeded = await openBackgroundChat(page, "card settles", ({ sessionId }) => ({
+		commands: [running ? devCommand(sessionId) : finishedBuild(sessionId)],
+		subagents: [],
+	}));
+	try {
+		const card = page.getByTestId("resources-card");
+		const commands = page.getByTestId("island-bubble-commands");
+		await page.getByTestId("island-bubble-finished").click();
+		await expect(card).toHaveAttribute("data-placement", "floating");
+
+		running = true;
+		seeded.wire.resourcesChanged();
+		await expect(commands).toBeVisible();
+		await expect(card).toHaveAttribute("data-placement", "docked");
+
+		running = false;
+		seeded.wire.resourcesChanged();
+		await expect(commands).toHaveCount(0);
+		await expect(page.getByTestId("island-bubble-finished")).toBeVisible();
+		await expect(card).toHaveCount(0);
 	} finally {
 		rmSync(seeded.path, { force: true });
 	}

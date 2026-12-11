@@ -387,8 +387,8 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   read as switching between Specs and Changes; closing is “never mind” and leaves the tool where the user
   last sent it.
 - **The host's turn receipt beats tool arguments.** `deriveRows` also takes **this chat's** recorded agent
-  runs (`store.turnsByWorkspace` filtered by `sessionId` in `ChatTranscript` — a workspace's other chats write
-  files too); `matchTurnReceipt` joins them to a round by the run's start time, from the
+  runs (`store.turnsByWorkspace` filtered by `sessionId` in `useDividerSources`, shared by `ChatTranscript`
+  and the composer's outcome flash — a workspace's other chats write files too); `matchTurnReceipt` joins them to a round by the run's start time, from the
   round's opener up to (excluding) the *next* opener. Both timestamps come from the host, and pi timestamps
   the user message before starting the run, so no clock-skew allowance belongs here: shifting the
   interval backwards steals receipts when prompts are less than a second apart. The canonical user echo
@@ -1611,9 +1611,13 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     time. Expanded, the same status sits in the footer's middle column and the model pill truncates.
     `useLiveActivity` reads it from the store as a flat `useShallow` snapshot, so `ChatView` re-renders on
     phase/tool/start/step changes, never per delta. A pass-through hover tooltip (`ActivityPreview`) adds
-    model · effort, the live round's tool calls and context %.
+    model · effort, the live run's tool calls (`liveRoundToolCount`, counted from the elapsed time's run
+    boundary, so a TODO nudge after a settled round starts at zero) and context %.
   - **Outcome flash**: on a new `settlementTick` the idle island shows the round's `turnDivider` outcome
-    (*Done in 6s · 1 file changed*, Stopped, Error) for 3 s (`useRoundOutcome`), reusing `roundStatus`.
+    (*Done in 6s · 1 file changed*, Stopped, Error) for 3 s (`useRoundOutcome`), reusing `roundStatus`
+    and the divider's own inputs (`useDividerSources`). The file count is the receipt-backed one and is
+    left out until the host's turn receipt arrives (a zero-change run records none): counting
+    `write`/`edit` arguments made the flash disagree with the divider about shell-written files.
   - **Bubbles** replace the Resources dock and the queue strip in both modes: subagents · commands ·
     MCP attention · queue, each only while it has something, plus a grey ✓N for resources whose host
     `finishedAt` is under 10 s old (a self-expiring timer; the shared 30 s clock is too coarse). The
@@ -1627,12 +1631,18 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     `data-resources-opener`, so pressing one while the card floats re-targets it instead of dismissing
     it. `Composer` renders `background(placement)` beside the
     island (`island`) or in the footer (`footer`); in the island placement the bubbles' fieldset stops
-    focus propagation, so a card never counts as using the field. Resource bubbles show whenever
+    focus propagation, so a card never counts as using the field. In the footer the bubbles sit just
+    before the controls while both fit, and otherwise take a row of their own above the footer
+    (`bubblesNeedOwnRow`, re-measured on resize), so Send, its options and Stop are never pushed out of
+    the box. The bubbles keep one element in both rows, so a move never closes the queue card. Resource bubbles show whenever
     resources are visible, the Resources tool open or not; while the tool shows, a resource bubble
     reveals the tool instead of opening the card (*Superseded (2026-12):* hiding them while the inspector was open;
     *Superseded (2026-12, user-settled):* one per-kind card per bubble and ✓N opening the newest finish's tab). An open queue card holds its last non-empty queue for 500 ms:
     the host removes a queued message by draining and re-queueing the lane, and the transient empty
-    `queue_update` would otherwise unmount the bubble under the card. Deferred: a persistent red bubble for failures and a log tail
+    `queue_update` would otherwise unmount the bubble under the card. Held rows show with Edit and
+    Remove disabled (`data-held`): the request is position-addressed, so a second click on a held row
+    could remove the re-queued neighbour. When the hold expires the card closes, so a message queued
+    later (another window) never mounts it open. Deferred: a persistent red bubble for failures and a log tail
     in the command card.
   - **Setting off** only disables collapsing: status and bubbles stay in the full box's footer.
   - **Newest first: the island in the header** (user-settled 2026-12, mockup *B+*). In the newest-first
@@ -1684,7 +1694,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   `silenceNotice`, toast on failure) turns off pi's own setting. The `signIn` variant is
   informational, for the Connect dialog ([[submodule-web-panels]]). When the host warns, and how often,
   is [[submodule-server-agent]]'s Billing warnings.
-- **Queued messages: the queue card** (`QueueCard.tsx`, props-driven: `queue` + `onEdit`/`onRemove`)
+- **Queued messages: the queue card** (`QueueCard.tsx`, props-driven: `queue` + `held` + `onEdit`/`onRemove`)
   — the web mirror of pi's interactive-mode pending-messages area. A **streaming send never renders an
   optimistic transcript bubble** (see the store SPEC's echo contract): `ChatView.onSubmit` skips
   `appendUserMessage` for `steer`/`followUp`, and the queued texts surface as the composer's queue
@@ -2206,7 +2216,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   acknowledges the exact unread completion while the window has focus and is visible, the chat is
   attended (`selectChatAttended`: selected in the last-focused center group of the active workspace, no
   history overlay open or requested for it), no open modal dialog covers the transcript
-  (`useModalLayerOpen` from `@thinkrail/ui/dialog`, which marks every modal overlay), and the
+  (`useModalLayerOpen` from `@thinkrail/ui/dialog`, which marks every modal overlay), the floating
+  Resources card does not cover the latest edge (`resourcesCardCoversLatest`: it opens from that edge;
+  the docked card takes layout space and the Resources tool sits beside the chat, so neither holds it), and the
   transcript follows the latest edge (`followState`), once that exact result row has
   rendered (`selectReadyCompletionAck`). A result landing while the user follows never stays lit; one that
   lands while they read history, sit in another group, or are away clears when they return to the latest
@@ -2298,6 +2310,8 @@ card** setting (`resourcesCardEdge`, Settings › Chat), `header` by default.
   bottom edge (above the island in oldest first) or down from under the header (`FloatingResourcesCard`,
   rendered in the bottom wrapper or the header's). It closes when focus leaves — outside press, Esc, ×,
   Open all; Esc and × hand focus back to the opener — and opening focuses the highlighted column's first row.
+  It also closes whenever it stops floating (it docks, the tool shows, resources become unavailable), so
+  it never reappears on its own when that ends.
 - **Docked** while **pinned** and the chat has live work or an MCP server needing attention
   (`DockedResourcesCard`): at the bottom edge between the transcript and the message box, or first under
   the header, taking layout space instead of covering messages and capped
@@ -2325,10 +2339,11 @@ the Resources tool, which keeps its dialog.
 
 **Resources tool.** A workbench tool ([[submodule-web-shell-layout]]) whose body, the lazy
 `ResourcesRailPane` (`resources-pane`, keyed by chat), shows the roster of the chat the rail tools follow
-(`selectRailPlanSessionId`: the active resource tab's chat, else the workspace's chat tab — so opening a
+(`selectRailPlanSessionId`: the chat of the attended center tab when it is a resource tab — read from
+workspace attention, since a restored resource tab has no editor-cache entry — else the workspace's chat tab — so opening a
 row never switches the pane to another chat). The pane owns the roster's per-kind expansion and its
 selection, which follows the workspace's active center tab while that is one of this chat's resource
-tabs and otherwise stays on the last row picked; rows open resource tabs (click/`Enter` preview,
+tabs (the same attention read) and otherwise stays on the last row picked; rows open resource tabs (click/`Enter` preview,
 double-click keep), and its own `StopAllSubagentsDialog` returns focus to the roster. It never stops work
 and covers nothing: the chat beside it stays usable. *Superseded (2026-12, user-settled):* the Resources
 inspector over the transcript region, with its open/selected/expanded state in `ChatView`, the `inert`
@@ -2361,7 +2376,9 @@ connected — unknown otherwise, so "of T" drops. Below it sit pi's last status 
 with their time, read from the store's held `mcp.status` snapshot of this chat (fresh because the shown
 tab watches the workspace), then the calls: newest first, one row per call on a shared column grid
 (Time · Tool · Arguments · Result · Show in chat) — a list of rows, not a `<table>`, because each row's
-toggle expands it into the transcript's own `ToolRendererBody`, so the card is identical. Result is ✓,
+toggle expands it into the transcript's own `ToolRendererBody`, so the card is identical: like the subagent
+transcript pane, the detail provides its own `ChatMediaContext` (host-backed images) and a chat-scoped
+`ChatActions` carrying only the MCP actions (Full output, Sign in / Open settings), inert otherwise. Result is ✓,
 ✗ with the result's first text line (`mcpCallError`; an unexecuted call says Failed), or running.
 **Show in chat** (`mcp-call-show-in-chat`) is `requestChatLocation` with the call's `toolCallId`, its
 message index from `turnIdByMessageIndex` and the message text as the fallback anchor: the shell's
@@ -2383,7 +2400,7 @@ the detail can show). pi's `mcp.log` and a state-change timeline are deferred.
 The dependency edges are `ChatView`/`ChatResourcesCard`/`IslandBubbles`/`ResourcesRailPane`/`ResourceTab`/`useChatResources` → `resources`,
 `store`, `transport`, `BackgroundResult` → `resources` (`ResultRow`, the run label as its `metaLead`),
 `tools/subagent` (`runDetails` helpers) and `ModelEffortLabel`, `McpServerDetail`/`mcpServerCalls` →
-`tools/mcp` (the pure `mcpResult` readers) and `ToolRendererBody`, `McpServerDetail` → `store` (the
+`tools/mcp` (the pure `mcpResult` readers) and `ToolRendererBody`, `McpServerDetail` → `transport` (`hostUrl`, `mcp.readOutput`) and `store` (the
 chat's turns, `mcp.status`, `requestChatLocation`), `mcpServerCalls` → `resources` (the
 `McpUsage` type), `ChatResourcesCard` → `store`, `mcpServerCalls` and `resourceTabs`, and `ResourceTab` → the transcript pane
 and `McpServerDetail`. The `resources`
@@ -2394,13 +2411,16 @@ integration hook and passed into its read-only view; the module never loads xter
 (`{ sessionId, resource: command | subagent | mcp, resourceId }`, [[submodule-web-shell-layout]]):
 `resourceTabs.ts` builds it (`resourceTab`, `openResourceTab(workspaceId, target, intent)` with content
 focus) and `ResourceTab.tsx`'s `ResourceTabBody` renders it — `resources`' `ResourceDetailHeader` over
-`CommandLogView` + `useCommandLog` (told whether the run was interrupted and whether the host keeps logs),
+`CommandLogView` + `useCommandLog` (told whether the run was interrupted and whether the host keeps logs;
+the log is read by the tab's command ID, and a command the loaded roster lacks — an older history page
+after a reload — is headed by the summary that read returns, with Stop disabled until the roster holds it),
 `SubagentTranscriptPane` even for a child the snapshot no longer holds, or `McpServerDetail` with
 `watchMcpWorkspace` while shown — or an honest unavailable state. One click opens a **preview** (VS Code semantics: one per group,
 replaced by the next, kept by a double-click); **Esc** inside a resource preview that nothing else
 handled closes it and selects its chat tab first (`closeResourcePreview`, found by layout identity),
 while a kept tab ignores Esc. The shell hydrates the tab's chat when it is not loaded, since the MCP call
-history reads its turns.
+history reads its turns: a kept tab whose chat tab was closed installs only the runtime (no chat tab, no
+editor-cache entry, the chat stays in history), under the same connection and deletion checks.
 
 The hook hydrates on mount/current welcome, subscribes to `session.resourcesChanged`, and coalesces
 invalidations behind one in-flight read. Only the selected tab of a center group is mounted, so a
@@ -2564,7 +2584,8 @@ duplicate and it fills the post-send gap. After the label, CLI-style brackets ca
 `Running bash… (1m 25s)` — `text-subtle`, `tabular-nums`, `aria-hidden` so the ticking never
 re-announces the live region. Token counts stay out of it: usage is what the host reports from pi,
 never summed from message content here. The time is the running form of the divider's “Done in 1m 25s” and uses the same
-parts: the nearest round opener (`liveRunStartMs` shares `turnDivider`'s opener lookup, and an opener with
+parts: the nearest round opener (`liveRunStartMs` shares `turnDivider`'s opener lookup and its run boundary
+with the tooltip's step count, `liveRoundToolCount`; an opener with
 no timestamp shows no time rather than an older round's), the same ends — the opener message's
 `timestamp`, which the host stamps once pi echoes the prompt (after any pre-prompt compaction; queued,
 waking and hydrated openers are host-stamped too), read against the browser's clock, as the
