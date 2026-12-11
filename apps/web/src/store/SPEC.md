@@ -601,7 +601,7 @@ roster's catalog reads ([[submodule-web-panels]]).
   provider's finished (success/error) target-less login. A terminal frame for a login this client does not
   hold opens nothing (a superseded login's error reaches every client); it is kept as **`unheldLoginFrame`**
   so `beginLogin` can replay it when it was this client's own fast failure beating the start response. The **settings surface** state — **`settingsOpen`** +
-  **`settingsSection`** (a const-object enum: `Providers`/`Models`/`Subagents`/`Mcp`/`Github`/`Appearance`/`Text`/`Chat`/`Layout`/`Keyboard`/`Updates`/`Terminal`/`Workspaces`/`Templates`/`Notifications`/`Privacy`/`Feedback`/`Extensions`/`Environment`/`Voice`/`Language`;
+  **`settingsSection`** (a const-object enum: `Providers`/`Models`/`Subagents`/`Mcp`/`Github`/`Appearance`/`Text`/`Chat`/`Layout`/`Keyboard`/`Updates`/`Terminal`/`Workspaces`/`Templates`/`Notifications`/`Privacy`/`Feedback`/`Extensions`/`Skills`/`Environment`/`Voice`/`Language`;
   the retired `Artifacts`, `LineWidth` and `Review` keys stay so old deep links still type-check, and
   **`RETIRED_SETTINGS_SECTIONS`** names where each moved — Layout, Text and Models — for `panels/settingsNav`
   to resolve) with **`openSettings(section?, settingId?)`** / **`closeSettings()`** / **`setSettingsSection()`**
@@ -723,7 +723,7 @@ selector to hide its Projects rail and pane, so onboarding has the whole window.
   **`installExtensionCatalog`** from `transport`'s `refreshExtensionCatalog`. `installWelcomeSnapshot` resets it
   to `loading` only when the welcoming host's protocol differs from the previous welcome's, so a reconnect
   to the same host keeps the rows on screen until the new list lands. Its selectors:
-  `selectBuiltinExtensions` (the Built into ThinkRail group — every row of an older host, `kind: "builtin"`
+  `selectBuiltinExtensions` (the Extensions page's built-in items — every row of an older host, `kind: "builtin"`
   from v131), `selectInstalledExtensions` (installed rows in host order), `selectInstalledWebHalves` (the
   `{ name, url, styles?, shadowed?, serverTools? }` set (`serverTools` is the entry's `tools`, the names its server half registers) the page must have loaded — switched-off ones included — `null` while unknown,
   empty for a host older than v131), and the gates `selectSupportsInstalledExtensions` (v131) and

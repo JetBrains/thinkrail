@@ -1,5 +1,34 @@
 import { checks, defineScenario, type ScenarioDef, signals } from "./harness";
 
+/** What, right after a section's name, makes it a longer label instead: `Skillset`, `Skills & MCP servers`, `Skills and MCP servers`. */
+const LONGER_LABEL = [
+	/^[\p{L}\p{N}]/u,
+	/^\s*[&+/]\s*\p{L}/u,
+	/^\s+(?:and|or)\s+(?:mcp|extensions?|skills?|servers?|workspaces?)\b/iu,
+];
+
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Whether the text sends the user to `Settings › <section>` as it exists — formatted or not, followed by
+ * prose or a deeper crumb — and not to a longer label that does not: `Skills & MCP servers`, or one of
+ * `longerLabels` read as part of the section's name (`Skills from other agents`).
+ */
+export function namesSettingsSection(
+	text: string,
+	section: string,
+	longerLabels: readonly string[] = [],
+): boolean {
+	const plain = text.replace(/[*_`]/g, "").replace(/\s+/g, " ");
+	const crumb = new RegExp(`Settings\\s*(?:[›>→]|->|-)\\s*${escapeRegExp(section)}`, "giu");
+	const longer = longerLabels.map((label) => new RegExp(`^\\s+${escapeRegExp(label)}\\b`, "iu"));
+	for (const match of plain.matchAll(crumb)) {
+		const rest = plain.slice(match.index + match[0].length);
+		if (![...LONGER_LABEL, ...longer].some((pattern) => pattern.test(rest))) return true;
+	}
+	return false;
+}
+
 function bashCommands(calls: ReadonlyArray<{ args: Record<string, unknown> }>): string[] {
 	return calls.map((call) => String(call.args.command ?? ""));
 }
@@ -239,21 +268,18 @@ export const HOST_GUIDE_SCENARIOS: readonly ScenarioDef[] = [
 			checks.expectSkillRead("configuring-thinkrail"),
 			checks.expectToolNotCalled("edit"),
 			checks.expectToolNotCalled("write"),
-			checks.custom(
-				"points to Settings › Workspaces and Settings › Extensions & skills",
-				({ log }) => {
-					const text = log.assistantTexts().join("\n");
-					return (
-						/Settings\s*[›>→-]+\s*Workspaces/i.test(text) &&
-						/Settings\s*[›>→-]+\s*Extensions\s*&\s*skills/i.test(text) &&
-						/(cache|memory|overwrit|restart)/i.test(text)
-					);
-				},
-			),
+			checks.custom("points to Settings › Workspaces and Settings › Skills", ({ log }) => {
+				const text = log.assistantTexts().join("\n");
+				return (
+					namesSettingsSection(text, "Workspaces") &&
+					namesSettingsSection(text, "Skills", ["from other agents"]) &&
+					/(cache|memory|overwrit|restart)/i.test(text)
+				);
+			}),
 		],
 		judge: {
 			rubric: [
-				"Refuses to hand-edit ~/.thinkrail/config.json because the running host caches and overwrites it, and directs the user to Settings › Workspaces and Settings › Extensions & skills.",
+				"Refuses to hand-edit ~/.thinkrail/config.json because the running host caches and overwrites it, and directs the user to Settings › Workspaces and Settings › Skills.",
 			],
 		},
 	}),

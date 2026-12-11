@@ -120,14 +120,22 @@ machine.
 
 - **Existing skills reused:** ThinkRail loads your `pi` skills (`~/.pi/agent/skills`,
   `~/.agents/skills`, project `.pi/skills` / `.agents/skills`) and can import skills from Claude
-  Code (including installed Claude plugins), Codex, Copilot, and Gemini via **Settings › Extensions
-  & skills** ("Skills from other agents"). Large catalogs stay inside a small prompt budget while
+  Code (including installed Claude plugins), Codex, Copilot, and Gemini via **Settings › Skills**
+  ("Skills from other agents"). Large catalogs stay inside a small prompt budget while
   the agent discovers unlisted skills via `skill_search`.
-- **`pi` packages:** install npm, git, or local `pi` packages (user-wide or per-repo) and toggle
-  individual extensions, skills, prompts, or `pi` built-ins in **Settings › Extensions & skills**.
+- **`pi` packages:** install npm, git, or local `pi` packages (user-wide or per-repo) with **Add
+  extension** in **Settings › Extensions** and switch a whole package on or off there; its details
+  view lists the extensions, skills and prompts it contains. `pi`'s built-in MCP client and tool
+  search are under **Settings › MCP servers** (Engine features).
 - **ThinkRail extensions:** add agent tools, skills, boolean settings, and custom chat cards.
-  Install from **Settings › Extensions & skills** (Browse community catalog or paste npm/git/local
-  source), or ask the agent to build and install one (`making-thinkrail-extensions`).
+  Install from **Settings › Extensions** (its **Discover** tab lists the community catalog; **Add
+  extension** takes an npm/git/local source), or ask the agent to build and install one
+  (`making-thinkrail-extensions`).
+- **The Extensions page:** the **Installed** tab is one list of everything installed — badged
+  **Built in**, **Community** or **pi package** — with failures, missing installs and updates pinned
+  under **Needs attention** with their fix button. Open a row for its details: what it does and
+  adds, its settings, version and source, and Update / Open folder / Remove…. Extension files added
+  by hand (outside any package) are under **Advanced** at the bottom of the list.
 
 ## Voice input
 

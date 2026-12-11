@@ -491,6 +491,8 @@ are the Top Bar's Connection Status and the Chat Header's Session Stats Bar.
 | Setting Row | `settingsKit/SettingsRow.tsx` → `SettingsRow` | `data-setting-id` = the catalog id | Label, description, control and row actions (sides) |
 | Changed Tag / Reset | `SettingsRow`'s `reset` | `settings-reset-<id>` | **Changed** shows while a setting differs from its default; **Reset** restores it (Delete does the same) |
 | Choice | `settingsKit/SettingsChoice.tsx` → `SettingsChoice` | per option | Segmented or list choice; an expensive one shows **Press Enter to apply** on its pending option |
+| Settings Tabs | `settingsKit/SettingsTabs.tsx` → `SettingsTabs` | per tab | An underlined tab row that switches a section's view (Extensions: **Installed** / **Discover**); one walk row, ←/→ move and select |
+| Back Row / Sub-view | `SettingsPage`'s `back` | `settings-back` | **‹ <section>** above a sub-view's title (an extension's details, Advanced); Esc on any row goes back to the row it was opened from |
 | Settings List | `settingsKit/SettingsList.tsx` → `SettingsList` | — | A list of rows (servers, templates, presets…): Enter opens, → reaches row actions, Delete removes after a confirm |
 | Jump Flash | `settingsKit/jumpToSetting.ts` | `data-setting-flash` | The brief highlight on the row a search or palette jump lands on |
 
@@ -501,8 +503,9 @@ are the Top Bar's Connection Status and the Chat Header's Session Stats Bar.
 | Models | `panels/ModelsSettings.tsx` → `ModelsSettings` | Chat and review models, the GPT context window, prompt cache, visible models |
 | Providers | `panels/ProvidersSettings.tsx` → `ProvidersSettings` | In-app provider auth, JetBrains AI (`panels/JetBrainsAiCard.tsx` → `JetBrainsAiSettings`), custom servers |
 | Subagents | `panels/SubagentsSettings.tsx` → `SubagentsSettings` | Global subagent settings and this workspace's override |
-| Extensions & skills | `panels/ExtensionsSettings.tsx` → `ExtensionsSettings` | Built-in and installed ThinkRail extensions, Browse of the community catalog, skills from other agents, pi packages and built-ins |
-| MCP servers | `panels/McpSettings.tsx` → `McpSettings` (+ `panels/McpServerDialogs.tsx`) | User and project MCP servers (`mcp-server-row`, `mcp-add-dialog`, `mcp-approve-dialog`); user servers also without a workspace |
+| Extensions | `panels/ExtensionsSettings.tsx` → `ExtensionsSettings` (+ `ExtensionListRow`, `ExtensionDetails`, `ExtensionsAdvanced`, `extensionsModel`) | **Installed** tab (one list of built-in, community and pi-package items, **Needs attention** pinned first), a **Details View** per item, **Advanced** (extension files added by hand), **Discover** tab (the community catalog's Browse); **Add extension** opens the install dialog |
+| Skills | `panels/SkillsSettings.tsx` → `SkillsSettings` | App-wide skill defaults: Skills from other agents (`settings-skills`) |
+| MCP servers | `panels/McpSettings.tsx` → `McpSettings` (+ `panels/McpServerDialogs.tsx`) | User and project MCP servers (`mcp-server-row`, `mcp-add-dialog`, `mcp-approve-dialog`); user servers also without a workspace; **Engine features** (`PiBuiltinsGroup`: pi's MCP client and Tool search) |
 | Prompt templates | `panels/TemplatesSettings.tsx` → `TemplatesSettings` | Project / global prompt templates (`template-row`, `template-starters`) |
 | Environment | `panels/EnvironmentSettings.tsx` → `EnvironmentSettings` | The pi config folder and host environment variables (Save / Discard) |
 | Appearance | `panels/AppearanceSettings.tsx` → `AppearanceSettings` | Theme mode, theme lists, contrast, interface zoom (desktop only), custom themes |
@@ -662,8 +665,7 @@ its alternatives in parentheses.
 
 - **Settings Dialog** — **Section List**, **Settings Search** and **Search Results**, a **Section Page** of
   **Groups** (with a **Scope Tag**) and **Setting Rows** (with **Changed** and **Reset**), **Choice**,
-  **Settings List**, **Jump Flash**. Sections: Agent (**Models**, **Providers**, **Subagents**, **Extensions
-  & skills**, **MCP servers**, **Prompt templates**, **Environment**), Interface (**Appearance**, **Text &
+  **Settings List**, **Jump Flash**. Sections: Agent (**Models**, **Providers**, **Subagents**, **Extensions**, **Skills**, **MCP servers**, **Prompt templates**, **Environment**), Interface (**Appearance**, **Text &
   fonts**, **Chat**, **Layout**, **Keyboard**, **Language**, **Voice input**, **Terminal**), System
   (**Workspaces**, **Integrations**, **Notifications**, **Privacy**, **Updates**), and **Share feedback**.
 

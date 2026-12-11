@@ -122,8 +122,8 @@ function partsOf<E extends WalkElement<E>>(unit: E): E[] {
 }
 
 function controlOf<E extends WalkElement<E>>(element: E, unit: E): E | null {
-	const listbox = element.closest(SETTING_SELECTOR.listbox);
-	if (listbox && unit.contains(listbox) && unitOf(listbox) === unit) return listbox;
+	const choice = element.closest(SETTING_SELECTOR.choice);
+	if (choice && unit.contains(choice) && unitOf(choice) === unit) return choice;
 	if (textEntryKind(element) !== null || element.matches(SETTING_SELECTOR.range)) return element;
 	return element.tagName === "SELECT" ? element : null;
 }
@@ -197,7 +197,7 @@ export function focusUnitStop<E extends WalkElement<E>>(element: E): boolean {
 }
 
 export function enterControl<E extends WalkElement<E>>(control: E): boolean {
-	const entry = control.matches(SETTING_SELECTOR.listbox)
+	const entry = control.matches(SETTING_SELECTOR.choice)
 		? pick(within(control, FOCUSABLE))
 		: focusable(control)
 			? control
@@ -261,6 +261,12 @@ function stepRow<E extends WalkElement<E>>(root: E, target: E, delta: 1 | -1): b
 	const next = neighbourRow(root, target, delta);
 	if (next) land(stopOf(next, delta === 1 ? "first" : "last"));
 	return true;
+}
+
+function clickBack<E extends WalkElement<E>>(root: E): boolean {
+	const back = within(root, SETTING_SELECTOR.back).find(focusable);
+	back?.click();
+	return back !== undefined;
 }
 
 export function focusSettingRow<E extends WalkElement<E>>(root: E, rowId: string | null): boolean {
@@ -336,8 +342,10 @@ export function performWalk<E extends WalkElement<E>>(
 			reset.click();
 			return true;
 		}
-		case "escape":
+		case "escape": {
+			if (clickBack(root)) return true;
 			(exits.toResults ?? exits.toNav)();
 			return true;
+		}
 	}
 }

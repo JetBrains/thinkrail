@@ -151,8 +151,8 @@ setting:
 
 ### Skills from other agents
 - If Claude Code, Codex, Copilot, Gemini skills or Claude plugins were detected on disk, explain
-  that they stay off by default and can be enabled globally in **Settings › Extensions & skills**
-  (under *Skills from other agents*) or per project in a chat's Skills dialog.
+  that they stay off by default and can be enabled globally in **Settings › Skills**
+  (*Skills from other agents*) or per project in a chat's Skills dialog.
 - Mention that repo-committed `.pi/` resources and repo skill aliases (`.claude/skills`,
   `.github/skills`, `.gemini/skills`) only load after granting per-project trust.
 

@@ -15,12 +15,18 @@ Open Settings with `⌘,` / `Ctrl+,` (desktop), the gear button, or the command 
   vLLM, sglang, or llama.cpp, saved into `pi`'s `models.json` with a **Find models** probe).
 - **Settings › Subagents** — built-in, personal, and trusted project subagent roles with model
   policies, per-role enable switches, delegation defaults, and concurrency limits.
-- **Settings › Extensions & skills** — built-in ThinkRail extensions (e.g. hint mode, web access,
-  Insights), community ThinkRail extensions (Browse or install by npm/git/folder), `pi`
-  packages (user or repo scope), `pi` built-ins, and **Skills from other agents** (Claude Code,
-  Codex, Copilot, Gemini, Claude plugins).
+- **Settings › Extensions** — an **Installed** tab listing built-in ThinkRail extensions (e.g.
+  hint mode, web access, Insights), community ThinkRail extensions and `pi` packages (user or repo
+  scope) in one list, problems and updates pinned under **Needs attention**, a details view per
+  extension (its settings, version, Update / Remove) and **Advanced** for hand-added extension
+  files; a **Discover** tab for the community catalog; **Add extension** installs by
+  npm/git/folder.
+- **Settings › Skills** — **Skills from other agents** (Claude Code, Codex, Copilot, Gemini, Claude
+  plugins) for every project that hasn't chosen for itself; per-project choices live in a chat's
+  Skills dialog.
 - **Settings › MCP servers** — user-level (`~/.pi/agent/mcp.json`) and repo-level (`.pi/mcp.json`)
-  MCP servers, presets, GitHub recipe, OAuth sign-in, and repo-server approvals.
+  MCP servers, presets, GitHub recipe, OAuth sign-in, repo-server approvals, and **Engine features**
+  (`pi`'s built-in MCP client and tool search switches).
 - **Settings › Prompt templates** — reusable prompt templates (`/` commands).
 - **Settings › Environment** — choose an alternate `pi` config directory (`PI_CODING_AGENT_DIR`)
   and extra environment variables passed to the agent, terminals, and MCP servers (applies on next

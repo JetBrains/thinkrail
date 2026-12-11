@@ -11,6 +11,7 @@ import { SettingsNumberField } from "./SettingsNumberField";
 import { SettingsPage } from "./SettingsPage";
 import { SettingsRow } from "./SettingsRow";
 import { SettingsSlider } from "./SettingsSlider";
+import { SettingsTabs } from "./SettingsTabs";
 import { type FakeNode, h, parseMarkup } from "./settingsFakeDom.test";
 import { partsOfUnit, rowsOf } from "./settingsWalk";
 
@@ -43,7 +44,12 @@ function kitPage(extra: ReactNode = null): FakeNode {
 	] as const;
 	return parseMarkup(
 		renderToStaticMarkup(
-			<SettingsPage title="Every block" description="All of them.">
+			<SettingsPage
+				title="Every block"
+				description="All of them."
+				back={{ label: "Back", onBack: () => {} }}
+				action={{ rowId: "page-add", control: action("Add") }}
+			>
 				<SettingsGroup
 					title="Group"
 					descriptionRowId="group-steps"
@@ -124,6 +130,9 @@ function kitPage(extra: ReactNode = null): FakeNode {
 						<ListRow id="one" />
 						<ListRow id="two" />
 					</SettingsList>
+					<SettingsTabs rowId="views" label="Views" tabs={options} value="b" onSelect={() => {}}>
+						<SettingsLine rowId="in-panel">{action("In panel")}</SettingsLine>
+					</SettingsTabs>
 					{extra}
 				</SettingsGroup>
 			</SettingsPage>,

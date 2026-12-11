@@ -449,9 +449,9 @@ test("Settings → Extensions lists hint mode; off, F and Mod+; do nothing and i
 }) => {
 	await openFixtureProject(page);
 	const section = await openExtensionsSettings(page);
-	const row = section.getByTestId("extension-row-hint-mode");
+	const row = section.locator('[data-testid="extension-list-row"][data-name="hint-mode"]');
 	await expect(row).toContainText("Hint mode");
-	await expect(row.locator('[data-testid^="extension-tool-"]')).toHaveCount(0);
+	await expect(row.getByTestId("extension-adds")).toHaveText("For you, not the agent");
 	await expect(row.getByTestId(HINT_TOGGLE)).toHaveAttribute("aria-checked", "true");
 	await closeSettings(page);
 

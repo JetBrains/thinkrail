@@ -1,6 +1,7 @@
 import {
 	type RemixiconComponentType,
 	RiApps2Line,
+	RiBookOpenLine,
 	RiBrainLine,
 	RiChat2Line,
 	RiDownloadCloud2Line,
@@ -27,6 +28,7 @@ import {
 	HOST_ENVIRONMENT_PROTOCOL_VERSION,
 	LOCALES_PROTOCOL_VERSION,
 	MCP_PROTOCOL_VERSION,
+	OTHER_AGENT_SKILLS_PROTOCOL_VERSION,
 	SPEECH_PROTOCOL_VERSION,
 	SUBAGENT_SETTINGS_PROTOCOL_VERSION,
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
@@ -69,6 +71,12 @@ const NAV_GROUPS: SettingsNavGroup[] = [
 				label: "settings.nav.extensions",
 				icon: RiPuzzle2Line,
 				requiresProtocolVersion: EXTENSION_CATALOG_PROTOCOL_VERSION,
+			},
+			{
+				id: SettingsSection.Skills,
+				label: "settings.nav.skills",
+				icon: RiBookOpenLine,
+				requiresProtocolVersion: OTHER_AGENT_SKILLS_PROTOCOL_VERSION,
 			},
 			{
 				id: SettingsSection.Mcp,

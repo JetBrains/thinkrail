@@ -122,8 +122,8 @@ import of it needs the SDK in `dependencies`.
 | Field | Meaning |
 | --- | --- |
 | `name` | Required. The package name; any other name fails the load. |
-| `title` | The name in Settings → Extensions & skills when the manifest has no `title`. |
-| `description` | The description in Settings → Extensions & skills when the package has none. |
+| `title` | The name in Settings → Extensions when the manifest has no `title`. |
+| `description` | The description in Settings → Extensions when the package has none. |
 | `extensions` | Required. pi extension factories, `(pi: ExtensionAPI) => void`, added to every chat. May be empty. |
 | `sessionExtensions` | `(session) => factories`: factories built for one chat from its services, below. |
 | `interactiveTools` | An object keyed by the names of tools whose call waits for the person. |
@@ -276,7 +276,7 @@ another API major.
 
 ## Installing and loading
 
-**Sources.** `~/.thinkrail/extensions.json` accepts these sources, and so does Install package…:
+**Sources.** `~/.thinkrail/extensions.json` accepts these sources, and so does Add extension:
 
 - `npm:<name>`, optionally with a version, as `npm:<name>@<version>`;
 - a git repository, as `git:<host>/<path>` or an `https://`, `ssh://` or `git://` URL;
@@ -296,7 +296,7 @@ another API major.
 another. ThinkRail keeps other top-level fields when it writes the file. While the file does not parse,
 ThinkRail ignores it, keeps the extensions it had loaded and refuses to rewrite it.
 
-Install package… also accepts a folder relative to the open project (or to pi's folder without one),
+Add extension also accepts a folder relative to the open project (or to pi's folder without one),
 which it saves as an absolute path, and pi's own forms, such as a `pi install` command.
 
 **Installing.** An npm or git source is installed with the npm command configured for pi (`npm` on the
@@ -305,7 +305,7 @@ which it saves as an absolute path, and pi's own forms, such as a `pi install` c
 `node_modules`. With `PI_OFFLINE` set to `1`, `true` or `yes`, npm and git sources are not installed; folders still load. A
 failed install is retried when you update the extension or restart ThinkRail.
 
-Install package… decides the kind from the fetched `package.json`: a package with a `thinkrail`
+Add extension decides the kind from the fetched `package.json`: a package with a `thinkrail`
 manifest is installed as an extension, for you, in every project; any other package is installed as a
 pi package, exactly as before extensions existed. `extensions.json` holds extensions only: another
 package listed there is a failed row.
