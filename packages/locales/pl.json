@@ -5780,7 +5780,7 @@
 	"tools.ask.discussTextLabel": "Co agent powinien wyjaśnić?",
 	"tools.ask.discussWhy": "Dlaczego (opcjonalnie):",
 	"tools.ask.discussing": "Omawianie",
-	"tools.ask.dockedOpen": "Odpowiedz poniżej",
+	"tools.ask.dockedOpen": "Odpowiedz",
 	"tools.ask.dockedStub_few": "Pytanie od agenta · {{count}} pytania",
 	"tools.ask.dockedStub_many": "Pytanie od agenta · {{count}} pytań",
 	"tools.ask.dockedStub_one": "Pytanie od agenta · {{count}} pytanie",

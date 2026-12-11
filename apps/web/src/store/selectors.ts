@@ -1197,13 +1197,13 @@ export function selectHistoryTarget(state: {
 }
 
 export function selectRailPlanSessionId(
-	state: {
+	state: LayoutAttentionState & {
 		tabsByWorkspace: Record<string, EditorTab[]>;
 		activeTabByWorkspace: Record<string, string | null>;
 	},
 	workspaceId: string,
 ): string | null {
-	const active = selectActiveEditorTab(state, workspaceId);
+	const active = selectAttentionCenterTab(state, workspaceId);
 	if (active?.kind === "resource") return active.sessionId;
 	return selectWorkspaceChatTab(state, workspaceId)?.sessionId ?? null;
 }

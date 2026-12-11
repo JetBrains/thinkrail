@@ -9,10 +9,13 @@ import type { McpServerStatus } from "@thinkrail/contracts";
 import { T, useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import { cn } from "@thinkrail/ui/utils";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { turnTimeLabel } from "@/lib";
-import { EMPTY_RUNTIME, selectWorkspaceById, useAppStore } from "@/store";
+import { EMPTY_RUNTIME, SettingsSection, selectWorkspaceById, useAppStore } from "@/store";
+import { getTransport, hostUrl } from "@/transport";
+import { type ChatActions, ChatActionsContext } from "./ChatActions";
+import { ChatMediaContext } from "./ChatImage";
 import {
 	type McpServerCall,
 	mcpCallError,
@@ -201,6 +204,26 @@ function showCallInChat(workspaceId: string, sessionId: string, call: McpServerC
 	});
 }
 
+const noop = () => {};
+
+function mcpCallActions(workspaceId: string, sessionId: string): ChatActions {
+	return {
+		cancelAutomaticReveal: noop,
+		focusComposer: noop,
+		focusToolCall: noop,
+		mayClaimFocus: () => false,
+		landingChord: "",
+		openSubagentTranscript: noop,
+		respondToTool: () => Promise.resolve(),
+		resultOpener: () => undefined,
+		revealChatElement: noop,
+		readMcpOutput: (toolCallId) =>
+			getTransport().request("mcp.readOutput", { workspaceId, sessionId, toolCallId }),
+		openMcpSettings: () => useAppStore.getState().openSettings(SettingsSection.Mcp),
+		openProviderSettings: () => useAppStore.getState().openSettings(SettingsSection.Providers),
+	};
+}
+
 export function McpServerDetail({
 	workspaceId,
 	sessionId,
@@ -223,13 +246,19 @@ export function McpServerDetail({
 	const status = useAppStore((s) =>
 		serverStatus(s.mcpByWorkspace[workspaceId]?.sessions[sessionId]?.snapshot.servers, server),
 	);
+	const retryEpoch = useAppStore((s) => s.sessions[sessionId]?.syncedConnectionGeneration ?? 0);
+	const actions = useMemo(() => mcpCallActions(workspaceId, sessionId), [workspaceId, sessionId]);
 	return (
-		<McpServerDetailView
-			status={status}
-			calls={mcpServerCalls(turns, toolResults, server, servers)}
-			toolCount={toolCount}
-			onShowInChat={(call) => showCallInChat(workspaceId, sessionId, call)}
-		/>
+		<ChatMediaContext.Provider value={{ resolveUrl: hostUrl, retryEpoch }}>
+			<ChatActionsContext.Provider value={actions}>
+				<McpServerDetailView
+					status={status}
+					calls={mcpServerCalls(turns, toolResults, server, servers)}
+					toolCount={toolCount}
+					onShowInChat={(call) => showCallInChat(workspaceId, sessionId, call)}
+				/>
+			</ChatActionsContext.Provider>
+		</ChatMediaContext.Provider>
 	);
 }
 

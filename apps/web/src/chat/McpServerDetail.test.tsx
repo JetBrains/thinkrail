@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import type { Workspace } from "@thinkrail/contracts";
 import { currentTranslator } from "@thinkrail/locales/react";
 import { TooltipProvider } from "@thinkrail/ui/tooltip";
@@ -10,6 +10,7 @@ import { turnTimeLabel } from "@/lib";
 import { EMPTY_RUNTIME, useAppStore } from "@/store";
 import { McpServerDetail, McpServerDetailView } from "./McpServerDetail";
 import { mcpServerCalls } from "./mcpServerCalls";
+import "./tools/mcp/register";
 import type { ChatTurn } from "./types";
 
 const EARLIER = Date.UTC(2026, 10, 12, 9, 30);
@@ -165,16 +166,31 @@ describe("the mounted detail", () => {
 	const initial = useAppStore.getState();
 	const workspace = { id: "w-mcp", projectId: "p-mcp", name: "mcp" } as Workspace;
 
-	beforeAll(() => {
+	const outputReads: unknown[] = [];
+	let actualTransport: Record<string, unknown> = {};
+
+	beforeAll(async () => {
 		globals.IS_REACT_ACT_ENVIRONMENT = true;
 		globals.window = dom.window;
 		globals.document = dom.document;
+		actualTransport = { ...(await import("../transport")) };
+		mock.module("../transport", () => ({
+			...actualTransport,
+			hostUrl: (path: string) => `http://host.test${path}`,
+			getTransport: () => ({
+				request: (method: string, params: unknown) => {
+					outputReads.push({ method, params });
+					return new Promise(() => {});
+				},
+			}),
+		}));
 	});
 	afterAll(() => {
 		globals.IS_REACT_ACT_ENVIRONMENT = saved.act;
 		globals.window = saved.window;
 		globals.document = saved.document;
 		useAppStore.setState(initial, true);
+		mock.module("../transport", () => actualTransport);
 	});
 
 	const click = (target: Element | null | undefined) =>
@@ -238,6 +254,80 @@ describe("the mounted detail", () => {
 			anchorText: "",
 			toolCallId: "c3",
 		});
+		await act(async () => root.unmount());
+	});
+
+	test("an expanded call loads its host-backed image and offers Full output, as in the transcript", async () => {
+		const ref = `/images/s-media/${"a".repeat(64)}`;
+		useAppStore.setState({
+			sessions: {
+				"s-media": {
+					...EMPTY_RUNTIME,
+					turns: [
+						{
+							kind: "assistant",
+							id: "m1",
+							streaming: false,
+							message: {
+								role: "assistant",
+								stopReason: "toolUse",
+								timestamp: LATER,
+								content: [
+									{ type: "toolCall", id: "shot", name: "mcp__github__screenshot", arguments: {} },
+								],
+							},
+						},
+					] as unknown as ChatTurn[],
+					toolResults: {
+						shot: {
+							status: "done",
+							raw: {
+								content: [
+									{ type: "text", text: "Saved the page." },
+									{ type: "image", mimeType: "image/png", ref },
+								],
+								details: {
+									server: "github",
+									tool: "screenshot",
+									fullOutputPath: "/tmp/pi-mcp-shot.txt",
+								},
+							},
+						},
+					},
+				},
+			},
+		});
+		const container = dom.document.createElement("div");
+		dom.document.body.appendChild(container);
+		const root = createRoot(container);
+		await act(async () =>
+			root.render(
+				<TooltipProvider>
+					<McpServerDetail
+						workspaceId={workspace.id}
+						sessionId="s-media"
+						server="github"
+						servers={SERVERS}
+						toolCount={12}
+					/>
+				</TooltipProvider>,
+			),
+		);
+		const call = container.querySelector('[data-tool-call-id="shot"]');
+		await click(call?.querySelector('[data-testid="resource-mcp-call-toggle"]'));
+
+		expect(
+			call?.querySelector('[data-testid="tool-result-image-thumbnail"]')?.getAttribute("src"),
+		).toBe(`http://host.test${ref}`);
+		const fullOutput = call?.querySelector('[data-testid="mcp-full-output"]');
+		expect(fullOutput?.textContent).toBe("Full output");
+		await click(fullOutput);
+		expect(outputReads).toEqual([
+			{
+				method: "mcp.readOutput",
+				params: { workspaceId: workspace.id, sessionId: "s-media", toolCallId: "shot" },
+			},
+		]);
 		await act(async () => root.unmount());
 	});
 });

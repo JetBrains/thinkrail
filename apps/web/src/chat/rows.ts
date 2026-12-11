@@ -175,21 +175,33 @@ function closesRound(turn: ChatTurn): boolean {
 	return turn.kind === "error" && turn.failure !== undefined;
 }
 
+function liveRunBoundary(
+	turns: readonly ChatTurn[],
+	idleTurnCount: number | null,
+): { opener: ChatTurn | undefined; from: number } {
+	const openerIdx = roundOpenerIndex(turns, turns.length - 1);
+	const runFrom = idleTurnCount ?? closedRoundEnd(turns, openerIdx);
+	return openerIdx >= runFrom
+		? { opener: turns[openerIdx], from: openerIdx + 1 }
+		: { opener: undefined, from: runFrom };
+}
+
 export function liveRunStartMs(
 	turns: readonly ChatTurn[],
 	runStartedAt: number | null,
 	idleTurnCount: number | null,
 ): number | null {
-	const openerIdx = roundOpenerIndex(turns, turns.length - 1);
-	const runFrom = idleTurnCount ?? closedRoundEnd(turns, openerIdx);
-	const ownOpener = openerIdx >= runFrom ? turns[openerIdx] : undefined;
-	return ownOpener ? roundStartMs(ownOpener) : runStartedAt;
+	const { opener } = liveRunBoundary(turns, idleTurnCount);
+	return opener ? roundStartMs(opener) : runStartedAt;
 }
 
-export function liveRoundToolCount(turns: readonly ChatTurn[]): number {
-	const openerIdx = roundOpenerIndex(turns, turns.length - 1);
+export function liveRoundToolCount(
+	turns: readonly ChatTurn[],
+	idleTurnCount: number | null,
+): number {
+	const { from } = liveRunBoundary(turns, idleTurnCount);
 	let count = 0;
-	for (let i = turns.length - 1; i > openerIdx; i--) {
+	for (let i = turns.length - 1; i >= from; i--) {
 		const turn = turns[i];
 		if (turn?.kind !== "assistant") continue;
 		for (const block of turn.message.content) if (block.type === "toolCall") count++;

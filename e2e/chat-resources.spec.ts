@@ -306,17 +306,19 @@ function archivedHistory(sessionId: string, base: number): ResourceRecord[] {
 	];
 }
 
-function writeArchive(scope: WsParams<"session.resources">, records: ResourceRecord[]): void {
+function writeArchive(
+	scope: WsParams<"session.resources">,
+	records: ResourceRecord[],
+	logs: Record<string, string> = { "cmd-suite-26": "SUITE_26_LOG\n" },
+): void {
 	const dir = join(E2E_DATA_DIR, "resource-history", scope.workspaceId, scope.sessionId);
 	mkdirSync(join(dir, "logs"), { recursive: true });
 	writeFileSync(
 		join(dir, "index.jsonl"),
 		`${records.map((record) => JSON.stringify(record)).join("\n")}\n`,
 	);
-	writeFileSync(
-		join(dir, "logs", "cmd-suite-26.json"),
-		JSON.stringify({ text: "SUITE_26_LOG\n", truncated: false }),
-	);
+	for (const [id, text] of Object.entries(logs))
+		writeFileSync(join(dir, "logs", `${id}.json`), JSON.stringify({ text, truncated: false }));
 }
 
 test("Resources keeps a chat's archived history: the tool folds and pages it, its highlight follows the open tab, and an interrupted run says its log is gone", async ({
@@ -411,4 +413,52 @@ test("Resources keeps a chat's archived history: the tool folds and pages it, it
 		.click();
 	await expect(dev).toHaveAttribute("data-selected", "true");
 	await expect(suite).not.toHaveAttribute("data-selected");
+});
+
+test("a kept tab for a command from an older history page still shows its log after a reload", async ({
+	page,
+}) => {
+	let sessionId: string | undefined;
+	let seeded = false;
+	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
+		const server = browser.connectToServer();
+		browser.onMessage((message) => {
+			const frame = JSON.parse(message.toString()) as WsClientMessage;
+			if ("method" in frame && frame.method === "session.resources") {
+				const scope = frame.params as WsParams<"session.resources">;
+				if (!seeded && sessionId && scope.sessionId === sessionId) {
+					writeArchive(scope, archivedHistory(sessionId, Date.now() - 40 * MINUTE), {
+						"cmd-suite-02": "SUITE_02_LOG\n",
+					});
+					seeded = true;
+				}
+			}
+			server.send(message);
+		});
+	});
+	await openFixtureProject(page);
+	sessionId = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+		name: "Resource history reload",
+		messages: [{ role: "user", text: "Keep an archived log open.", timestamp: Date.now() }],
+	}).id;
+	await enterDefaultWorkspace(page);
+	await openPersistedChat(page, "Resource history reload");
+
+	await revealWorkbenchTool(page, "resources");
+	const commands = page.getByTestId("resources-pane").getByTestId("resources-commands");
+	await commands.getByTestId("resources-fold").click();
+	await commands.getByTestId("resources-show-more").click();
+	const archived = commands.locator('[data-resource-id="cmd-suite-02"]');
+	await archived.getByRole("option").dblclick();
+	const tab = page.getByTestId("resource-tab");
+	await expect(tab).not.toHaveAttribute("data-preview");
+	await expect(tab.getByTestId("command-log-output")).toContainText("SUITE_02_LOG");
+
+	await page.reload();
+	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+	await expect(commands.getByTestId("resources-fold")).toBeVisible();
+	await expect(archived).toHaveCount(0);
+	await expect(tab.getByTestId("command-log-output")).toContainText("SUITE_02_LOG");
+	await expect(tab).toContainText("suite 02");
+	await expect(tab.getByTestId("resource-tab-unavailable")).toHaveCount(0);
 });

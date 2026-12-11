@@ -3,8 +3,9 @@ import { useShallow } from "zustand/react/shallow";
 import { useAppStore } from "@/store";
 import { awaitingToolCallIdOf } from "./interactionState";
 import type { RoundOutcome, StreamStatus } from "./LiveActivity";
-import { streamStatus } from "./LiveActivity";
+import { roundOutcomeOf, streamStatus } from "./LiveActivity";
 import { liveRoundToolCount, liveRunStartMs, turnDivider } from "./rows";
+import { useDividerSources } from "./useDividerSources";
 
 const OUTCOME_FLASH_MS = 3000;
 
@@ -30,7 +31,7 @@ export function useLiveActivity(sessionId: string): LiveActivityState | null {
 				retryAttempt: retry?.attempt,
 				retryMax: retry?.maxAttempts,
 				startedAt: liveRunStartMs(runtime.turns, runtime.runStartedAt, runtime.idleTurnCount),
-				steps: liveRoundToolCount(runtime.turns),
+				steps: liveRoundToolCount(runtime.turns, runtime.idleTurnCount),
 			};
 		}),
 	);
@@ -46,25 +47,29 @@ export function useLiveActivity(sessionId: string): LiveActivityState | null {
 	}, [snapshot]);
 }
 
-export function useRoundOutcome(sessionId: string): RoundOutcome | null {
+export function useRoundOutcome(
+	workspaceId: string,
+	sessionId: string,
+	workspaceRoot: string | undefined,
+): RoundOutcome | null {
 	const tick = useAppStore((state) => state.sessions[sessionId]?.settlementTick ?? 0);
 	const [mountTick] = useState(tick);
-	const [flash, setFlash] = useState<RoundOutcome | null>(null);
+	const [roundEnd, setRoundEnd] = useState<number | null>(null);
 	useEffect(() => {
 		if (tick === mountTick) return;
-		const turns = useAppStore.getState().sessions[sessionId]?.turns ?? [];
-		const data = turnDivider(turns, turns.length - 1);
-		if (!data?.outcome) {
-			setFlash(null);
-			return;
-		}
-		setFlash({
-			outcome: data.outcome,
-			elapsedMs: data.elapsedMs,
-			changedFiles: data.changedFiles.length,
-		});
-		const timer = setTimeout(() => setFlash(null), OUTCOME_FLASH_MS);
+		setRoundEnd((useAppStore.getState().sessions[sessionId]?.turns.length ?? 0) - 1);
+		const timer = setTimeout(() => setRoundEnd(null), OUTCOME_FLASH_MS);
 		return () => clearTimeout(timer);
 	}, [tick, mountTick, sessionId]);
-	return flash;
+	const turns = useAppStore((state) =>
+		roundEnd === null ? null : (state.sessions[sessionId]?.turns ?? null),
+	);
+	const { isSpec, agentTurns } = useDividerSources(workspaceId, sessionId);
+	return useMemo(
+		() =>
+			turns && roundEnd !== null
+				? roundOutcomeOf(turnDivider(turns, roundEnd, isSpec, agentTurns, workspaceRoot))
+				: null,
+		[turns, roundEnd, isSpec, agentTurns, workspaceRoot],
+	);
 }

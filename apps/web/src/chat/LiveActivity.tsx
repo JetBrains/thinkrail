@@ -4,6 +4,7 @@ import { cn } from "@thinkrail/ui/utils";
 import { useEffect, useState } from "react";
 import { RunningIcon } from "@/components/RunningIcon";
 import { LEVEL_LABEL } from "./modelPicker";
+import type { TurnDividerData } from "./rows";
 import { contextPart, formatElapsed } from "./SessionStatsBar";
 import { roundStatus } from "./turns";
 import type { ChatTurn } from "./types";
@@ -163,7 +164,16 @@ export function LiveActivity({
 export interface RoundOutcome {
 	outcome: "done" | "stopped" | "error";
 	elapsedMs: number | null;
-	changedFiles: number;
+	changedFiles: number | null;
+}
+
+export function roundOutcomeOf(divider: TurnDividerData | null): RoundOutcome | null {
+	if (!divider?.outcome) return null;
+	return {
+		outcome: divider.outcome,
+		elapsedMs: divider.elapsedMs,
+		changedFiles: divider.receipt ? divider.changedFiles.length : null,
+	};
 }
 
 export function RoundOutcomeFlash({ outcome, elapsedMs, changedFiles }: RoundOutcome) {
@@ -186,7 +196,7 @@ export function RoundOutcomeFlash({ outcome, elapsedMs, changedFiles }: RoundOut
 				className={cn("size-14 shrink-0", outcome === "done" && "text-feedback-success")}
 			/>
 			<span className="min-w-0 truncate">
-				{changedFiles > 0
+				{changedFiles !== null && changedFiles > 0
 					? `${status.text} · ${t("chat.divider.filesChanged", { count: changedFiles })}`
 					: status.text}
 			</span>

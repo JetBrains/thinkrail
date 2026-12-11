@@ -109,7 +109,8 @@ const COMPACT_ONLY = "@md:hidden";
 const SEGMENT =
 	"flex items-center gap-4 transition-colors focus-visible:focus-ring disabled:pointer-events-none";
 
-const SEND_PILL = "flex h-28 shrink-0 items-stretch rounded-full transition-colors";
+const FOOTER_LINE = "h-28";
+const SEND_PILL = cn("flex shrink-0 items-stretch rounded-full transition-colors", FOOTER_LINE);
 const SEND_PILL_ARMED = "bg-control-primary-bg text-control-primary-text";
 const SEND_PILL_INERT = "bg-control-bg-selected text-control-disabled-text";
 const SEND_MAIN = cn(
@@ -148,6 +149,60 @@ export function isComposerCollapsed({
 	opened: boolean;
 }): boolean {
 	return collapsible && !holdOpen && (!focusInside || (empty && !opened));
+}
+
+export function bubblesNeedOwnRow({
+	available,
+	bubbles,
+	controls,
+	space,
+}: {
+	available: number;
+	bubbles: number;
+	controls: number;
+	space: number;
+}): boolean {
+	return bubbles > 0 && bubbles + controls + 2 * space > available;
+}
+
+function contentWidth(element: HTMLElement): number {
+	const style = getComputedStyle(element);
+	return (
+		element.getBoundingClientRect().width -
+		[style.borderLeftWidth, style.borderRightWidth, style.paddingLeft, style.paddingRight].reduce(
+			(sum, value) => sum + Number.parseFloat(value),
+			0,
+		)
+	);
+}
+
+function useBubbleRow(
+	active: boolean,
+	shellRef: { current: HTMLElement | null },
+	bubblesRef: { current: HTMLElement | null },
+	controlsRef: { current: HTMLElement | null },
+): boolean {
+	const [ownRow, setOwnRow] = useState(false);
+	useLayoutEffect(() => {
+		const shell = shellRef.current;
+		const bubbles = bubblesRef.current;
+		const controls = controlsRef.current;
+		if (!active || !shell || !bubbles || !controls) return;
+		const measure = () =>
+			setOwnRow(
+				bubblesNeedOwnRow({
+					available: contentWidth(shell),
+					bubbles: bubbles.getBoundingClientRect().width,
+					controls: controls.getBoundingClientRect().width,
+					space: Number.parseFloat(getComputedStyle(controls).marginLeft),
+				}),
+			);
+		measure();
+		const observer = new ResizeObserver(measure);
+		for (const element of [shell, bubbles, controls]) observer.observe(element);
+		return () => observer.disconnect();
+	}, [active, shellRef, bubblesRef, controlsRef]);
+	return ownRow;
 }
 
 function isIslandPress({ button, target }: MouseEvent<HTMLElement>, shell: HTMLElement | null) {
@@ -359,6 +414,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const backdropRef = useRef<HTMLDivElement | null>(null);
 	const editorSizerRef = useRef<HTMLDivElement | null>(null);
 	const shellRef = useRef<HTMLDivElement>(null);
+	const footerBubblesRef = useRef<HTMLDivElement>(null);
+	const controlsRef = useRef<HTMLDivElement>(null);
 	const [draftNeedsExpansion, setDraftNeedsExpansion] = useState(false);
 	const expanded = isStreaming || draftNeedsExpansion;
 	const syncBackdropScroll = useCallback(() => {
@@ -468,6 +525,13 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		empty,
 		opened,
 	});
+	const bubbleRow = useBubbleRow(
+		!collapsed && background !== undefined,
+		shellRef,
+		footerBubblesRef,
+		controlsRef,
+	);
+	const footerRow = bubbleRow ? "row-start-3" : "row-start-2";
 	useLayoutEffect(() => {
 		const textarea = ref.current;
 		if (!collapsed || !textarea) return;
@@ -975,7 +1039,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 									"flex min-w-0 flex-1 items-center gap-4 rounded-full pr-2",
 									top ? "h-24 py-0 pl-8" : "h-36 py-2 pl-12",
 								)
-							: "grid grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)_auto] items-end gap-x-4 gap-y-4 rounded-md p-4",
+							: cn(
+									"grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-end gap-y-4 rounded-md p-4",
+									bubbleRow
+										? "grid-rows-[minmax(0,1fr)_auto_auto]"
+										: "grid-rows-[minmax(0,1fr)_auto]",
+								),
 						!collapsed && expanded && growthLimit === "half-chat" && "max-h-[50cqh]",
 					)}
 				>
@@ -994,7 +1063,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					) : null}
 					<div
 						className={cn(
-							"col-start-1 row-start-2 flex min-w-0 items-center self-end",
+							"col-start-1 flex min-w-0 items-center self-end",
+							footerRow,
 							collapsed && "hidden",
 						)}
 					>
@@ -1020,7 +1090,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 						/>
 					</div>
 					{activity && !collapsed ? (
-						<div className="col-start-2 row-start-2 flex min-w-0 items-center self-center overflow-hidden px-4">
+						<div
+							className={cn(
+								"col-start-2 ml-4 flex min-w-0 items-center self-center overflow-hidden px-4",
+								footerRow,
+							)}
+						>
 							{withPreview(<LiveActivity status={activity} />)}
 						</div>
 					) : null}
@@ -1030,7 +1105,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 							collapsed
 								? cn(top ? "h-20" : "h-28", islandStatus ? "w-24 flex-none" : "min-w-0 flex-1")
 								: cn(
-										"col-span-3 col-start-1 row-start-1 min-h-0",
+										"col-span-4 col-start-1 row-start-1 min-h-0",
 										COMPOSER_EDITOR_LIMIT_CLASS[growthLimit],
 									),
 						)}
@@ -1141,13 +1216,31 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					{collapsed && !focusInside && focusKeys.length > 0 ? (
 						<Keycaps keys={focusKeys} className="shrink-0" />
 					) : null}
+					{collapsed || !background ? null : (
+						<div
+							ref={footerBubblesRef}
+							data-testid="composer-footer-bubbles"
+							data-row={bubbleRow ? "own" : "footer"}
+							className={cn(
+								"empty:hidden",
+								bubbleRow
+									? "col-span-4 col-start-1 row-start-2 max-w-full justify-self-end"
+									: cn(
+											"col-start-3 row-start-2 ml-4 flex w-max items-center self-end",
+											FOOTER_LINE,
+										),
+							)}
+						>
+							{background("footer", top)}
+						</div>
+					)}
 					<div
+						ref={controlsRef}
 						className={cn(
 							"flex shrink-0 items-center gap-4",
-							!collapsed && "col-start-3 row-start-2 self-end",
+							!collapsed && cn("col-start-4 ml-4 self-end", footerRow),
 						)}
 					>
-						{collapsed ? null : background?.("footer", top)}
 						<span className={cn("contents", collapsed && "hidden")}>
 							<AttachFilesButton
 								testId="composer-attach"

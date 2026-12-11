@@ -2596,7 +2596,7 @@
 	"tools.ask.discussTextLabel": "에이전트가 무엇을 설명해야 합니까?",
 	"tools.ask.discussWhy": "이유(선택 사항):",
 	"tools.ask.discussing": "논의 중",
-	"tools.ask.dockedOpen": "아래에서 답변",
+	"tools.ask.dockedOpen": "답변하기",
 	"tools.ask.dockedStub_other": "에이전트의 질문 · 질문 {{count}}개",
 	"tools.ask.editNoteLabel": "{{option}}의 메모 편집",
 	"tools.ask.excludeCustom": "직접 입력한 답변 제외",

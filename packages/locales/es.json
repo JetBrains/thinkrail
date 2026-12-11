@@ -2660,7 +2660,7 @@
 	"tools.ask.discussTextLabel": "¿Qué debe explicar el agente?",
 	"tools.ask.discussWhy": "Por qué (opcional):",
 	"tools.ask.discussing": "Discutiendo",
-	"tools.ask.dockedOpen": "Responder abajo",
+	"tools.ask.dockedOpen": "Responder",
 	"tools.ask.dockedStub_many": "Pregunta del agente · {{count}} preguntas",
 	"tools.ask.dockedStub_one": "Pregunta del agente · {{count}} pregunta",
 	"tools.ask.dockedStub_other": "Pregunta del agente · {{count}} preguntas",

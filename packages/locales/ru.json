@@ -5626,7 +5626,7 @@
 	"tools.ask.discussTextLabel": "Что агенту объяснить?",
 	"tools.ask.discussWhy": "Почему (необязательно):",
 	"tools.ask.discussing": "Обсуждаем",
-	"tools.ask.dockedOpen": "Ответить ниже",
+	"tools.ask.dockedOpen": "Ответить",
 	"tools.ask.dockedStub_few": "Вопрос от агента · {{count}} вопроса",
 	"tools.ask.dockedStub_many": "Вопрос от агента · {{count}} вопросов",
 	"tools.ask.dockedStub_one": "Вопрос от агента · {{count}} вопрос",

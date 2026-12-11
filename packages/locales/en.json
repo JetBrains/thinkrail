@@ -5231,7 +5231,7 @@
 	"tools.ask.discussTextLabel": "What should the agent explain?",
 	"tools.ask.discussWhy": "Why (optional):",
 	"tools.ask.discussing": "Discussing",
-	"tools.ask.dockedOpen": "Answer below",
+	"tools.ask.dockedOpen": "Answer",
 	"tools.ask.dockedStub_one": "Question from agent · {{count}} question",
 	"tools.ask.dockedStub_other": "Question from agent · {{count}} questions",
 	"tools.ask.editNoteLabel": "Edit note for {{option}}",

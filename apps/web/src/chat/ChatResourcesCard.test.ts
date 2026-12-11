@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { resourcesCardPlacement } from "./ChatResourcesCard";
+import { resourcesCardCoversLatest, resourcesCardPlacement } from "./ChatResourcesCard";
 
 const base = { available: true, toolShown: false, pinned: false, attention: true, open: false };
 
@@ -21,5 +21,25 @@ test("no card while the Resources tool shows or the host has no resources", () =
 	for (const pinned of [false, true]) {
 		expect(resourcesCardPlacement({ ...base, pinned, open: true, toolShown: true })).toBeNull();
 		expect(resourcesCardPlacement({ ...base, pinned, open: true, available: false })).toBeNull();
+	}
+});
+
+test("only a floating card over the latest edge holds a reply's acknowledgement", () => {
+	expect(
+		resourcesCardCoversLatest({ placement: "floating", edge: "bottom", order: "oldest-first" }),
+	).toBe(true);
+	expect(
+		resourcesCardCoversLatest({ placement: "floating", edge: "header", order: "newest-first" }),
+	).toBe(true);
+	expect(
+		resourcesCardCoversLatest({ placement: "floating", edge: "bottom", order: "newest-first" }),
+	).toBe(false);
+	for (const placement of ["docked", null] as const) {
+		expect(resourcesCardCoversLatest({ placement, edge: "bottom", order: "oldest-first" })).toBe(
+			false,
+		);
+		expect(resourcesCardCoversLatest({ placement, edge: "header", order: "newest-first" })).toBe(
+			false,
+		);
 	}
 });

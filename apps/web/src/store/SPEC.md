@@ -464,8 +464,8 @@ roster's catalog reads ([[submodule-web-panels]]).
   chat or its dependent documents, and queues a resource-removal intent. The shell layout integration
   removes every matching chat placement and session-backed plan reference through its pure mutation path,
   then reconciles local attention in the same transition. Until then the tombstone renders no body, so a
-  stale local reference cannot recreate or hydrate the session. **`noteClosedChats`** and
-  **`hydrateSession`** reject tombstoned session ids, so
+  stale local reference cannot recreate or hydrate the session. **`noteClosedChats`**,
+  **`hydrateSession`** and **`installSessionRuntime`** reject tombstoned session ids, so
   stale `session.list` / `session.getMessages` results already in flight cannot recreate a deleted chat;
   the tombstone survives workspace teardown because an older read can still settle afterward. The
   active-workspace hydration pass snapshots **`selectWorkspaceSessionIds`** before each `session.list`; when
@@ -479,7 +479,8 @@ roster's catalog reads ([[submodule-web-panels]]).
   live summary's `lastSettlement` is authoritative when present; otherwise only a failure on
   the persisted transcript's final conversational message is current (historical `length` attempts followed
   by later work must not become stale warnings). Hydration is a no-op if a runtime already exists, so a
-  live/ahead chat is never clobbered. **`reconcileSession(summary, hydrated, expectedEventRevision,
+  live/ahead chat is never clobbered. **`installSessionRuntime`** installs the same runtime alone — no chat
+  cache entry, history row change or open — for a resource tab whose source chat has no tab. **`reconcileSession(summary, hydrated, expectedEventRevision,
   connectionGeneration)`** is the separate authoritative path for an existing runtime after successful
   compaction or reconnect. It compare-and-installs only at the expected Pi-event revision, rejects a removed
   workspace/session or cross-workspace identity, replaces turns/tool results/ask answers/queue/model/thinking
@@ -527,7 +528,7 @@ roster's catalog reads ([[submodule-web-panels]]).
   chat is not shown keeps the edit until its composer mounts. A **fire-and-forget** ext-UI frame
   (`notify`/`setStatus`/`setWidget`/`setTitle`/`setEditorText`/`pasteToEditor`/`notice`)
   that has **no runtime to land in** is held in **`extUiOrphans`** (bounded, newest 64) instead of being
-  dropped, and **both** runtime-installing actions — `openChatSession` *and* `hydrateSession` — drain that
+  dropped, and **every** runtime-installing action — `openChatSession`, `hydrateSession` and `installSessionRuntime` — drains that
   session's frames through the shared `replayExtUiOrphans` the moment its runtime exists. The admission
   test is **"no runtime"**, not "unknown session": every kind except `setTitle` is reduced by
   `withRuntime`, so a session that merely has a tab or a `closedChats` entry would pass a "do we know it"

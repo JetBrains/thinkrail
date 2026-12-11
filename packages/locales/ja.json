@@ -2450,7 +2450,7 @@
 	"tools.ask.discussTextLabel": "エージェントに説明してほしいこと",
 	"tools.ask.discussWhy": "理由 (任意):",
 	"tools.ask.discussing": "相談中",
-	"tools.ask.dockedOpen": "下で回答",
+	"tools.ask.dockedOpen": "回答する",
 	"tools.ask.dockedStub_other": "エージェントからの質問 · {{count}}件",
 	"tools.ask.editNoteLabel": "{{option}} のメモを編集",
 	"tools.ask.excludeCustom": "自分の回答を除外",

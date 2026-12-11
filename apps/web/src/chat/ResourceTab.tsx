@@ -74,12 +74,17 @@ export default function ResourceTabBody({
 	const connectionGeneration = useAppStore((state) => state.connectionGeneration);
 	const now = useNow();
 	const { groups, projection } = resources;
-	const subject = findSubject(groups, tab);
+	const rosterSubject = findSubject(groups, tab);
 	const commandLog = useCommandLog(
 		workspaceId,
 		tab.sessionId,
-		subject?.kind === "command" ? tab.resourceId : null,
+		tab.resource === "command" ? tab.resourceId : null,
 	);
+	const subject: ResourceDetailSubject | null =
+		rosterSubject ??
+		(commandLog.result?.available ? { kind: "command", summary: commandLog.result.command } : null);
+	const awaitingLog =
+		tab.resource === "command" && commandLog.result === null && !resources.knownUnsupported;
 	const watchesMcp = tab.resource === "mcp" && !!groups.mcpServers;
 	useEffect(
 		() => (watchesMcp && connectionGeneration > 0 ? watchMcpWorkspace(workspaceId) : undefined),
@@ -97,7 +102,7 @@ export default function ResourceTabBody({
 		<ResourceDetailHeader
 			subject={subject}
 			now={now}
-			authoritative={resources.authoritative}
+			authoritative={resources.authoritative && rosterSubject !== null}
 			actions={resources.actions}
 			onStopCommand={resources.stopCommand}
 			onStopSubagent={resources.stopSubagent}
@@ -116,11 +121,11 @@ export default function ResourceTabBody({
 	) : null;
 
 	const body =
-		subject?.kind === "command" ? (
+		subject?.kind === "command" || awaitingLog ? (
 			<CommandLogView
 				{...commandLog}
 				onRetry={commandLog.retry}
-				interrupted={subject.summary.interrupted === true}
+				interrupted={subject?.kind === "command" && subject.summary.interrupted === true}
 				retained={resources.retained}
 			/>
 		) : tab.resource === "subagent" ? (

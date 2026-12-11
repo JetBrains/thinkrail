@@ -40,7 +40,8 @@ card-chrome tools, imported for its side effect by the parent `tools/register`.
 ## Actions
 
 Both arrive through `ChatActions` (never store/transport). A `null` provider (the subagent transcript, a
-standalone render) or a host older than MCP hides them.
+standalone render) or a host older than MCP hides them. The parent's MCP server tab provides them too,
+scoped to its chat, so an expanded call there acts as it does in the transcript.
 
 - **Full output** appears when `details.fullOutputPath` is recorded and the provider offers
   `readMcpOutput`; `ChatView` implements it as `mcp.readOutput({ workspaceId, sessionId, toolCallId })`.
@@ -77,7 +78,8 @@ standalone render) or a host older than MCP hides them.
 
 - **Owns:** these renderers, the `mcpResult` readers, and their registration.
 - **Public surface:** the side-effect `register`; `mcpResult`'s pure readers (the parent chat's
-  Resources MCP server detail reads `MCP_TOOL_PREFIX`, `readMcpToolDetails` and `mcpArgsSummary`).
+  Resources MCP server detail reads `MCP_TOOL_PREFIX`, `readMcpToolDetails`, `mcpArgsSummary` and
+  `mcpText`, the last for a failed call's first error line).
   Per-file imports, as in the parent.
 - **Allowed deps:** parent chat primitives (`toolRegistry`, `ChatActions`, `foldState`), sibling
   `Collapsible`; `@thinkrail/extension-api/web`; `contracts` (type-only — `McpToolDetails`,

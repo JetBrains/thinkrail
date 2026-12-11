@@ -1,5 +1,5 @@
 import { RiArrowDownLine as ArrowDown, RiArrowUpLine as ArrowUp } from "@remixicon/react";
-import type { ChatContinuation, GitDiffScope, TurnChangeSet } from "@thinkrail/contracts";
+import type { ChatContinuation, GitDiffScope } from "@thinkrail/contracts";
 import type { ToolRenderProps } from "@thinkrail/extension-api/web";
 import type { MessageKey } from "@thinkrail/locales";
 import { t as translate, useT } from "@thinkrail/locales/react";
@@ -29,7 +29,6 @@ import {
 	selectChatsContainer,
 	selectReadyCompletionAck,
 	selectWorkspaceById,
-	specPathMatcher,
 	toast,
 	useAppStore,
 } from "@/store";
@@ -69,6 +68,7 @@ import { DefaultToolRenderer, useToolRegistry, useToolRenderer } from "./toolReg
 import { newestContentRowId } from "./transcriptNavigation";
 import { ChatTurnView, type DividerReveal, type StillRunning } from "./turns";
 import { type ChatReadingPosition, useChatScroll } from "./useChatScroll";
+import { useDividerSources } from "./useDividerSources";
 import { useTranscriptNavigation } from "./useTranscriptNavigation";
 import { useTranscriptSync } from "./useTranscriptSync";
 import { useWindowFocused } from "./useWindowFocused";
@@ -76,7 +76,6 @@ import { advanceVirtualRows, initialVirtualRows } from "./virtualRows";
 
 const CHAT_VIEWPORT_INCREASE = 800;
 const CHAT_MIN_OVERSCAN_ITEMS = 2;
-const NO_AGENT_TURNS: readonly TurnChangeSet[] = [];
 const chatLocationRevealClaims = new WeakMap<object, object>();
 
 type ChatListContext = {
@@ -218,6 +217,7 @@ const ChatTranscript = forwardRef<
 		resultOpener: ChatActions["resultOpener"];
 		onTryAgain: () => void;
 		historyOpen: boolean;
+		latestEdgeCovered: boolean;
 		stillRunning: StillRunning | undefined;
 		readMcpOutput?: ChatActions["readMcpOutput"];
 		openMcpSettings?: ChatActions["openMcpSettings"];
@@ -240,6 +240,7 @@ const ChatTranscript = forwardRef<
 		resultOpener,
 		onTryAgain,
 		historyOpen,
+		latestEdgeCovered,
 		stillRunning,
 		readMcpOutput,
 		openMcpSettings,
@@ -282,16 +283,10 @@ const ChatTranscript = forwardRef<
 	});
 	const chatLineWidthBounded = useAppStore((state) => state.chatLineWidthBounded);
 	const chatMessageOrder = useAppStore((state) => state.chatMessageOrder);
-	const specNodes = useAppStore((s) => s.specsByWorkspace[workspaceId]);
-	const isSpec = useMemo(() => specPathMatcher(specNodes ?? []), [specNodes]);
+	const { isSpec, agentTurns } = useDividerSources(workspaceId, sessionId);
 
 	const { turns, toolResults, isStreaming, settlementTick } = runtime;
 
-	const workspaceTurns = useAppStore((state) => state.turnsByWorkspace[workspaceId]);
-	const agentTurns = useMemo(
-		() => workspaceTurns?.filter((turn) => turn.sessionId === sessionId) ?? NO_AGENT_TURNS,
-		[sessionId, workspaceTurns],
-	);
 	const artifactsSnapshot = useAppStore((state) => state.artifactsByWorkspace[workspaceId]);
 	const artifactsFilter = useAppStore(selectArtifactsRoundFilter);
 	const roundArtifacts = useMemo(
@@ -436,7 +431,12 @@ const ChatTranscript = forwardRef<
 	const windowFocused = useWindowFocused();
 	const modalOpen = useModalLayerOpen();
 	const seen =
-		windowFocused && attended && !historyOpen && !modalOpen && followState === "following";
+		windowFocused &&
+		attended &&
+		!historyOpen &&
+		!modalOpen &&
+		!latestEdgeCovered &&
+		followState === "following";
 	useEffect(() => {
 		if (!seen || !readyCompletionId) return;
 		let cancelled = false;
