@@ -286,6 +286,11 @@ async function preparedGeneration(paths: readonly string[] = []) {
 	return prepared.generation;
 }
 
+const installedHalfHooks = globalThis as typeof globalThis & {
+	__thinkrailInstalledHalfStarted?: (name: string) => void;
+	__thinkrailInstalledHalfGates?: Record<string, Promise<void>>;
+};
+
 function writeInstalledHalf(
 	root: string,
 	name: string,
@@ -294,11 +299,13 @@ function writeInstalledHalf(
 		sessionAtLoad = false,
 		gate = false,
 		virtualModel = false,
+		providerId = name,
 	}: {
 		fail?: boolean;
 		sessionAtLoad?: boolean;
 		gate?: boolean;
 		virtualModel?: boolean;
+		providerId?: string;
 	} = {},
 ): string {
 	const folder = join(root, name);
@@ -329,36 +336,48 @@ function writeInstalledHalf(
 			},
 		],
 	};
-	const register = `pi.registerProvider(${JSON.stringify(name)}, ${JSON.stringify(provider)})`;
+	const register = `pi.registerProvider(${JSON.stringify(providerId)}, ${JSON.stringify(provider)})`;
 	const registerVirtualModel = `pi.registerVirtualModel({
-		provider: ${JSON.stringify(name)},
+		provider: ${JSON.stringify(providerId)},
 		id: ${JSON.stringify(`${name}-virtual`)},
 		name: ${JSON.stringify(`${name} virtual`)},
 		route: () => ({ model: null, thinkingLevel: "off" }),
 	})`;
-	// The gate fixture tells the real loader from the Settings catalog's inert API: only the loader
-	// throws from getSettings() while a factory runs.
+	// The settings catalog runs the same factories against an inert API; only the loader throws from
+	// getSettings() while a factory runs, so the hooks and registrations stay loader-only.
+	const realLoaderCheck = `let real = false;
+				try { pi.getSettings(); } catch { real = true; }
+				if (!real) return;`;
+	const gateWait = gate
+		? `await globalThis.__thinkrailInstalledHalfGates?.[${JSON.stringify(name)}];`
+		: "";
+	const body = sessionAtLoad
+		? `${register}; pi.getSettings();`
+		: virtualModel
+			? `${register}; ${registerVirtualModel};`
+			: register;
 	const factories = fail
 		? '[() => { throw new Error("private-installed-diagnostic"); }]'
-		: gate
-			? `[(async (pi) => {
-				let real = false;
-				try { pi.getSettings(); } catch { real = true; }
-				if (!real) return;
-				globalThis.__thinkrailInstalledGateStarted?.();
-				await globalThis.__thinkrailInstalledGate;
-				${register};
-			})]`
-			: sessionAtLoad
-				? `[(pi) => { ${register}; pi.getSettings(); }]`
-				: virtualModel
-					? `[(pi) => { ${register}; ${registerVirtualModel}; }]`
-					: `[(pi) => ${register}]`;
+		: `[(async (pi) => {
+				${realLoaderCheck}
+				globalThis.__thinkrailInstalledHalfStarted?.(${JSON.stringify(name)});
+				${gateWait}
+				${body};
+			})]`;
 	writeFileSync(
 		join(folder, "server", "index.ts"),
 		`export default { name: ${JSON.stringify(name)}, extensions: ${factories} };\n`,
 	);
 	return folder;
+}
+
+async function waitFor(check: () => boolean | Promise<boolean>, timeoutMs = 5_000): Promise<void> {
+	const deadline = Date.now() + timeoutMs;
+	while (Date.now() < deadline) {
+		if (await check()) return;
+		await Bun.sleep(10);
+	}
+	throw new Error(`the condition was still false after ${timeoutMs}ms`);
 }
 
 function installedExtensionsFor(root: string, sources: readonly string[] = []) {
@@ -418,12 +437,9 @@ test("a broken installed server half is skipped without failing the generation o
 	});
 });
 
-test("a stalled installed half does not hide another half's provider", async () => {
-	const hooks = globalThis as typeof globalThis & {
-		__thinkrailInstalledGate?: Promise<void>;
-		__thinkrailInstalledGateStarted?: () => void;
-		__thinkrailInstalledGateOpen?: () => void;
-	};
+test("installed halves load side by side, and their queues wait for registry order", async () => {
+	const started: string[] = [];
+	let openGate = () => {};
 	await inAgentDir(async ({ root }) => {
 		configureInstalledExtensionFactories(installedExtensionFactories);
 		const { dataDir, stop } = installedExtensionsFor(root);
@@ -433,39 +449,224 @@ test("a stalled installed half does not hide another half's provider", async () 
 			activatePiRuntimeGeneration(generation);
 			const stalled = writeInstalledHalf(root, "stalled-ext", { gate: true });
 			const healthy = writeInstalledHalf(root, "healthy-ext");
-			let signalStarted = () => {};
-			const started = new Promise<void>((resolve) => {
-				signalStarted = resolve;
-			});
-			hooks.__thinkrailInstalledGateStarted = signalStarted;
-			hooks.__thinkrailInstalledGate = new Promise((resolve) => {
-				hooks.__thinkrailInstalledGateOpen = resolve;
-			});
+			installedHalfHooks.__thinkrailInstalledHalfStarted = (name) => started.push(name);
+			installedHalfHooks.__thinkrailInstalledHalfGates = {
+				"stalled-ext": new Promise<void>((resolve) => {
+					openGate = resolve;
+				}),
+			};
 			writeFileSync(
 				join(dataDir, "extensions.json"),
 				JSON.stringify({ extensions: [stalled, healthy] }),
 			);
 			await installedExtensions()?.reconcile();
 			const refreshing = refreshInstalledExtensionProviders();
-			await Promise.race([
-				started,
-				Bun.sleep(5_000).then(() => {
-					throw new Error("the stalled installed half never started loading");
-				}),
-			]);
-			for (let i = 0; i < 100; i += 1) {
-				if (generation.runtime.getRegisteredProviderIds().includes("healthy-ext")) break;
-				await Bun.sleep(10);
-			}
-			expect(generation.runtime.getRegisteredProviderIds()).toContain("healthy-ext");
-			expect(generation.runtime.getRegisteredProviderIds()).not.toContain("stalled-ext");
-			hooks.__thinkrailInstalledGateOpen?.();
+			await waitFor(() => started.includes("stalled-ext") && started.includes("healthy-ext"));
+			expect(generation.runtime.getRegisteredProviderIds()).not.toContain("healthy-ext");
+			openGate();
 			expect(await refreshing).toBe(true);
+			expect(generation.runtime.getRegisteredProviderIds()).toContain("healthy-ext");
 			expect(generation.runtime.getRegisteredProviderIds()).toContain("stalled-ext");
 		} finally {
-			delete hooks.__thinkrailInstalledGate;
-			delete hooks.__thinkrailInstalledGateStarted;
-			delete hooks.__thinkrailInstalledGateOpen;
+			delete installedHalfHooks.__thinkrailInstalledHalfStarted;
+			delete installedHalfHooks.__thinkrailInstalledHalfGates;
+			stop();
+		}
+	});
+});
+
+test("an installed half that never settles is skipped at the shared deadline", async () => {
+	let signalStarted = () => {};
+	await inAgentDir(async ({ root }) => {
+		configureInstalledExtensionFactories(installedExtensionFactories);
+		const { dataDir, stop } = installedExtensionsFor(root);
+		try {
+			await installedExtensions()?.reconcile();
+			const generation = await preparedGeneration();
+			activatePiRuntimeGeneration(generation);
+			const source = writeInstalledHalf(root, "stalled-ext", { gate: true });
+			const started = new Promise<void>((resolve) => {
+				signalStarted = resolve;
+			});
+			installedHalfHooks.__thinkrailInstalledHalfStarted = () => signalStarted();
+			installedHalfHooks.__thinkrailInstalledHalfGates = { "stalled-ext": new Promise(() => {}) };
+			writeFileSync(join(dataDir, "extensions.json"), JSON.stringify({ extensions: [source] }));
+			await installedExtensions()?.reconcile();
+			jest.useFakeTimers();
+			const refreshing = refreshInstalledExtensionProviders();
+			await started;
+			jest.advanceTimersByTime(EXTENSION_LOAD_TIMEOUT_MS);
+			expect(await refreshing).toBe(false);
+			expect(generation.runtime.getRegisteredProviderIds()).not.toContain("stalled-ext");
+		} finally {
+			jest.useRealTimers();
+			delete installedHalfHooks.__thinkrailInstalledHalfStarted;
+			delete installedHalfHooks.__thinkrailInstalledHalfGates;
+			stop();
+		}
+	});
+});
+
+test("halves overriding one provider id apply in registry order, not completion order", async () => {
+	const started: string[] = [];
+	let openGate = () => {};
+	await inAgentDir(async ({ root }) => {
+		configureInstalledExtensionFactories(installedExtensionFactories);
+		const { dataDir, stop } = installedExtensionsFor(root);
+		try {
+			await installedExtensions()?.reconcile();
+			const generation = await preparedGeneration();
+			activatePiRuntimeGeneration(generation);
+			// The gated half is declared first, so it finishes last while the other one is long done.
+			const slow = writeInstalledHalf(root, "slow-ext", {
+				gate: true,
+				providerId: "shared-provider",
+			});
+			const fast = writeInstalledHalf(root, "fast-ext", { providerId: "shared-provider" });
+			installedHalfHooks.__thinkrailInstalledHalfStarted = (name) => started.push(name);
+			installedHalfHooks.__thinkrailInstalledHalfGates = {
+				"slow-ext": new Promise<void>((resolve) => {
+					openGate = resolve;
+				}),
+			};
+			writeFileSync(join(dataDir, "extensions.json"), JSON.stringify({ extensions: [slow, fast] }));
+			await installedExtensions()?.reconcile();
+			const declared = installedExtensionFactories().map((factory) =>
+				typeof factory === "function" ? "" : factory.name,
+			);
+			expect(declared.findIndex((name) => name.endsWith("slow-ext"))).toBeLessThan(
+				declared.findIndex((name) => name.endsWith("fast-ext")),
+			);
+			const refreshing = refreshInstalledExtensionProviders();
+			await waitFor(() => started.includes("slow-ext") && started.includes("fast-ext"));
+			// The gated half settles last, as a slow factory next to a fast one would.
+			await Bun.sleep(50);
+			openGate();
+			expect(await refreshing).toBe(true);
+			expect(generation.runtime.getModels("shared-provider").map((model) => model.id)).toEqual([
+				"fast-ext-model",
+			]);
+		} finally {
+			delete installedHalfHooks.__thinkrailInstalledHalfStarted;
+			delete installedHalfHooks.__thinkrailInstalledHalfGates;
+			stop();
+		}
+	});
+});
+
+test("a half switched off while it loads keeps its queue out of the catalog", async () => {
+	let disabled = new Set<string>();
+	let openGate = () => {};
+	await inAgentDir(async ({ root }) => {
+		setDisabledExtensionsResolver(() => disabled);
+		configureInstalledExtensionFactories(installedExtensionFactories);
+		const { dataDir, stop } = installedExtensionsFor(root);
+		let signalStarted = () => {};
+		const started = new Promise<void>((resolve) => {
+			signalStarted = resolve;
+		});
+		installedHalfHooks.__thinkrailInstalledHalfStarted = () => signalStarted();
+		installedHalfHooks.__thinkrailInstalledHalfGates = {
+			"gated-ext": new Promise<void>((resolve) => {
+				openGate = resolve;
+			}),
+		};
+		try {
+			await installedExtensions()?.reconcile();
+			const generation = await preparedGeneration();
+			activatePiRuntimeGeneration(generation);
+			const source = writeInstalledHalf(root, "gated-ext", { gate: true });
+			writeFileSync(join(dataDir, "extensions.json"), JSON.stringify({ extensions: [source] }));
+			await installedExtensions()?.reconcile();
+			const refreshing = refreshInstalledExtensionProviders();
+			await started;
+			disabled = new Set(["gated-ext"]);
+			openGate();
+			expect(await refreshing).toBe(false);
+			expect(generation.runtime.getRegisteredProviderIds()).not.toContain("gated-ext");
+		} finally {
+			setDisabledExtensionsResolver(null);
+			delete installedHalfHooks.__thinkrailInstalledHalfStarted;
+			delete installedHalfHooks.__thinkrailInstalledHalfGates;
+			stop();
+		}
+	});
+});
+
+test("a generation activated after the installed set changed refreshes its own catalog", async () => {
+	let disabled = new Set(["nudge-ext"]);
+	await inAgentDir(async ({ root }) => {
+		const source = writeInstalledHalf(root, "nudge-ext");
+		setDisabledExtensionsResolver(() => disabled);
+		configureInstalledExtensionFactories(installedExtensionFactories);
+		const { stop } = installedExtensionsFor(root, [source]);
+		try {
+			await installedExtensions()?.reconcile();
+			const active = await preparedGeneration();
+			activatePiRuntimeGeneration(active);
+			const candidate = await preparedGeneration();
+			expect(candidate.runtime.getRegisteredProviderIds()).not.toContain("nudge-ext");
+			disabled = new Set();
+			expect(await refreshInstalledExtensionProviders()).toBe(true);
+			expect(active.runtime.getRegisteredProviderIds()).toContain("nudge-ext");
+			activatePiRuntimeGeneration(candidate);
+			await waitFor(async () =>
+				(await getPiRuntimeGeneration()).extensionProviderIds.has("nudge-ext"),
+			);
+			expect(candidate.runtime.getRegisteredProviderIds()).toContain("nudge-ext");
+		} finally {
+			setDisabledExtensionsResolver(null);
+			stop();
+		}
+	});
+});
+
+test("installed discovery starts while a stalled user extension still holds the pass", async () => {
+	const hooks = globalThis as typeof globalThis & {
+		__thinkrailStalledUserGate?: Promise<void>;
+		__thinkrailStalledUserStarted?: () => void;
+		__thinkrailStalledUserGateOpen?: () => void;
+	};
+	const started: string[] = [];
+	await inAgentDir(async ({ root, extensionsDir }) => {
+		const source = writeInstalledHalf(root, "installed-ext");
+		let signalUserStarted = () => {};
+		const userStarted = new Promise<void>((resolve) => {
+			signalUserStarted = resolve;
+		});
+		hooks.__thinkrailStalledUserStarted = signalUserStarted;
+		hooks.__thinkrailStalledUserGate = new Promise((resolve) => {
+			hooks.__thinkrailStalledUserGateOpen = resolve;
+		});
+		writeFileSync(
+			join(extensionsDir, "stalled-user.ts"),
+			[
+				"export default async function (pi) {",
+				"  globalThis.__thinkrailStalledUserStarted?.();",
+				"  await globalThis.__thinkrailStalledUserGate;",
+				'  pi.registerProvider("stalled-user", { name: "Stalled user", api: "openai-completions", baseUrl: "https://stalled-user.invalid/v1", apiKey: "fixture-key", models: [{ id: "stalled-user-model", name: "Stalled user model", reasoning: false, input: ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 8192, maxTokens: 1024 }] });',
+				"}",
+				"",
+			].join("\n"),
+		);
+		configureInstalledExtensionFactories(installedExtensionFactories);
+		const { stop } = installedExtensionsFor(root, [source]);
+		installedHalfHooks.__thinkrailInstalledHalfStarted = (name) => started.push(name);
+		try {
+			await installedExtensions()?.reconcile();
+			const pending = preparedGeneration();
+			// The user loader is inside its factory and gated; the installed loader must already have started.
+			await userStarted;
+			await waitFor(() => started.includes("installed-ext"), 2_000);
+			hooks.__thinkrailStalledUserGateOpen?.();
+			const generation = await pending;
+			expect(generation.runtime.getRegisteredProviderIds()).toContain("installed-ext");
+			expect(generation.runtime.getRegisteredProviderIds()).toContain("stalled-user");
+		} finally {
+			delete hooks.__thinkrailStalledUserGate;
+			delete hooks.__thinkrailStalledUserStarted;
+			delete hooks.__thinkrailStalledUserGateOpen;
+			delete installedHalfHooks.__thinkrailInstalledHalfStarted;
 			stop();
 		}
 	});
@@ -489,50 +690,42 @@ test("a half that needs the session while loading is skipped, and the others sti
 });
 
 test("a generation swap during a late refresh re-applies providers to the new generation", async () => {
-	const hooks = globalThis as typeof globalThis & {
-		__thinkrailInstalledGate?: Promise<void>;
-		__thinkrailInstalledGateStarted?: () => void;
-		__thinkrailInstalledGateOpen?: () => void;
-	};
+	let openGate = () => {};
+	let signalStarted = () => {};
 	await inAgentDir(async ({ root }) => {
 		configureInstalledExtensionFactories(installedExtensionFactories);
 		const { dataDir, stop } = installedExtensionsFor(root);
+		const started = new Promise<void>((resolve) => {
+			signalStarted = resolve;
+		});
+		installedHalfHooks.__thinkrailInstalledHalfStarted = () => signalStarted();
+		installedHalfHooks.__thinkrailInstalledHalfGates = {
+			"gated-ext": new Promise<void>((resolve) => {
+				openGate = resolve;
+			}),
+		};
 		try {
 			await installedExtensions()?.reconcile();
 			const first = await preparedGeneration();
 			activatePiRuntimeGeneration(first);
 			const source = writeInstalledHalf(root, "gated-ext", { gate: true });
-			let signalStarted = () => {};
-			const started = new Promise<void>((resolve) => {
-				signalStarted = resolve;
-			});
-			hooks.__thinkrailInstalledGateStarted = signalStarted;
-			hooks.__thinkrailInstalledGate = new Promise((resolve) => {
-				hooks.__thinkrailInstalledGateOpen = resolve;
-			});
 			writeFileSync(join(dataDir, "extensions.json"), JSON.stringify({ extensions: [source] }));
 			await installedExtensions()?.reconcile();
 			const refreshing = refreshInstalledExtensionProviders();
-			await Promise.race([
-				started,
-				Bun.sleep(EXTENSION_LOAD_TIMEOUT_MS + 5_000).then(() => {
-					throw new Error("the gated installed half never started loading");
-				}),
-			]);
+			await started;
 			// The new generation boots before the swap completes, so it misses the half; the retry adds it.
 			configureInstalledExtensionFactories(() => []);
 			const second = await preparedGeneration();
 			activatePiRuntimeGeneration(second);
 			configureInstalledExtensionFactories(installedExtensionFactories);
-			hooks.__thinkrailInstalledGateOpen?.();
+			openGate();
 			await refreshing;
 			expect(first.runtime.getRegisteredProviderIds()).toContain("gated-ext");
 			expect(second.runtime.getRegisteredProviderIds()).toContain("gated-ext");
 			expect((await getPiRuntimeGeneration()).extensionProviderIds.has("gated-ext")).toBe(true);
 		} finally {
-			delete hooks.__thinkrailInstalledGate;
-			delete hooks.__thinkrailInstalledGateStarted;
-			delete hooks.__thinkrailInstalledGateOpen;
+			delete installedHalfHooks.__thinkrailInstalledHalfStarted;
+			delete installedHalfHooks.__thinkrailInstalledHalfGates;
 			stop();
 		}
 	});

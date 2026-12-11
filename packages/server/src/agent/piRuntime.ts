@@ -116,6 +116,11 @@ export function configurePiRuntimeSessionExtensionExclusions(paths: readonly str
 }
 
 let installedExtensionFactorySource: () => InlineExtension[] = () => [];
+/** The installed set and enablement the shared catalog was last built from; grows on each change. */
+let installedProviderRevision = 0;
+let installedProviderSnapshot: string | undefined;
+/** The revision each runtime's installed-provider pass saw, so activation can tell a stale catalog. */
+const installedProviderRevisions = new WeakMap<ModelRuntime, number>();
 
 /** Supplies installed extensions' server halves to the catalog passes. */
 export function configureInstalledExtensionFactories(source?: () => InlineExtension[]): void {
@@ -189,14 +194,20 @@ async function createRuntimeWithExtensions(
 			: [],
 	);
 	const deadline = Date.now() + EXTENSION_LOAD_TIMEOUT_MS;
-	const userProviders = await registerUserExtensionProviders(
-		runtime,
+	// Both discovery paths start at once so a stalled user extension cannot starve the installed halves;
+	// the queues still apply in a chat loader's order, user extensions before installed ones.
+	const userLoad = loadUserExtensionProviders(
 		[...additionalExtensionPaths, ...excludedSessionExtensionPaths],
 		deadline,
 	);
-	const installedProviders = await registerInstalledExtensionProviders(runtime, deadline, {
-		virtualModels: false,
-	});
+	const installedLoads = startInstalledHalfLoads(deadline);
+	const userProviders = applyUserExtensionProviders(runtime, await userLoad);
+	const installedProviders = applyInstalledHalfLoads(
+		runtime,
+		await Promise.all(installedLoads.loads),
+		installedLoads.revision,
+		{ virtualModels: false },
+	);
 	if (userProviders.applied + installedProviders.applied > 0) {
 		await refreshProviderCatalog(runtime, deadline);
 	}
@@ -267,9 +278,17 @@ interface ExtensionProviderPass {
 
 const NO_EXTENSION_PROVIDERS: ExtensionProviderPass = { applied: 0, registered: new Set() };
 
-function applyPendingProviderRegistrations(
+type ProviderRegistrations = Pick<
+	LoadExtensionsResult["runtime"],
+	| "pendingProviderRegistrations"
+	| "pendingNativeProviderRegistrations"
+	| "pendingVirtualModelRegistrations"
+>;
+
+/** Applies queues the way pi's session services do: ordinary registrations, then native ones, then virtual models. */
+function applyProviderRegistrations(
 	runtime: ModelRuntime,
-	loaded: LoadExtensionsResult,
+	queues: readonly ProviderRegistrations[],
 	{ virtualModels = true }: { virtualModels?: boolean } = {},
 ): { applied: number; failures: number; registered: ReadonlySet<string> } {
 	let failures = 0;
@@ -284,15 +303,21 @@ function applyPendingProviderRegistrations(
 			failures += 1;
 		}
 	};
-	for (const { name, config } of loaded.runtime.pendingProviderRegistrations) {
-		register(() => runtime.registerProvider(name, config), name);
+	for (const queue of queues) {
+		for (const { name, config } of queue.pendingProviderRegistrations) {
+			register(() => runtime.registerProvider(name, config), name);
+		}
 	}
-	for (const { provider } of loaded.runtime.pendingNativeProviderRegistrations) {
-		register(() => runtime.registerNativeProvider(provider), provider.id);
+	for (const queue of queues) {
+		for (const { provider } of queue.pendingNativeProviderRegistrations) {
+			register(() => runtime.registerNativeProvider(provider), provider.id);
+		}
 	}
 	if (virtualModels) {
-		for (const { definition } of loaded.runtime.pendingVirtualModelRegistrations) {
-			register(() => runtime.registerVirtualModel(definition));
+		for (const queue of queues) {
+			for (const { definition } of queue.pendingVirtualModelRegistrations) {
+				register(() => runtime.registerVirtualModel(definition));
+			}
 		}
 	}
 	return { applied, failures, registered };
@@ -310,28 +335,33 @@ async function refreshProviderCatalog(runtime: ModelRuntime, deadline: number): 
 	}
 }
 
-async function registerUserExtensionProviders(
-	runtime: ModelRuntime,
+async function loadUserExtensionProviders(
 	excludedPaths: readonly string[],
 	deadline: number,
-): Promise<ExtensionProviderPass> {
-	let loaded: LoadExtensionsResult | undefined;
+): Promise<LoadExtensionsResult | undefined> {
 	try {
-		loaded = await settleWithin(
+		const loaded = await settleWithin(
 			loadUserExtensions(excludedPaths),
 			Math.max(0, deadline - Date.now()),
 		);
+		if (!loaded) {
+			log.warn(
+				`user extension loading exceeded ${EXTENSION_LOAD_TIMEOUT_MS}ms; their providers join the catalog when a chat loads them`,
+			);
+		}
+		return loaded;
 	} catch (error) {
 		log.warn("user extensions could not be loaded for the model catalog", error);
-		return NO_EXTENSION_PROVIDERS;
+		return undefined;
 	}
-	if (!loaded) {
-		log.warn(
-			`user extension loading exceeded ${EXTENSION_LOAD_TIMEOUT_MS}ms; their providers join the catalog when a chat loads them`,
-		);
-		return NO_EXTENSION_PROVIDERS;
-	}
-	const { applied, failures, registered } = applyPendingProviderRegistrations(runtime, loaded);
+}
+
+function applyUserExtensionProviders(
+	runtime: ModelRuntime,
+	loaded: LoadExtensionsResult | undefined,
+): ExtensionProviderPass {
+	if (!loaded) return NO_EXTENSION_PROVIDERS;
+	const { applied, failures, registered } = applyProviderRegistrations(runtime, [loaded.runtime]);
 	const total = loaded.errors.length + failures;
 	if (total > 0) {
 		log.warn(
@@ -363,7 +393,12 @@ async function loadInstalledServerHalves(
 	return loader.getExtensions();
 }
 
-function installedHalfGroups(factories: readonly InlineExtension[]): InlineExtension[][] {
+interface InstalledHalfGroup {
+	readonly name: string;
+	readonly factories: readonly InlineExtension[];
+}
+
+function installedHalfGroups(factories: readonly InlineExtension[]): InstalledHalfGroup[] {
 	const groups = new Map<string, InlineExtension[]>();
 	factories.forEach((factory, index) => {
 		const name = typeof factory === "function" ? `#${index}` : factory.name.replace(/#\d+$/, "");
@@ -371,69 +406,85 @@ function installedHalfGroups(factories: readonly InlineExtension[]): InlineExten
 		if (group) group.push(factory);
 		else groups.set(name, [factory]);
 	});
-	return [...groups.values()];
+	return [...groups].map(([name, groupFactories]) => ({ name, factories: groupFactories }));
 }
 
-interface InstalledHalfPass {
-	readonly applied: number;
+interface InstalledHalfLoad {
+	readonly name: string;
+	readonly loaded?: LoadExtensionsResult;
 	readonly failures: number;
-	readonly registered: ReadonlySet<string>;
 	readonly missed: boolean;
 }
 
-async function registerInstalledHalf(
-	runtime: ModelRuntime,
-	factories: readonly InlineExtension[],
+async function loadInstalledHalf(
+	group: InstalledHalfGroup,
 	deadline: number,
-	options?: { virtualModels?: boolean },
-): Promise<InstalledHalfPass> {
+): Promise<InstalledHalfLoad> {
 	let loaded: LoadExtensionsResult | undefined;
 	try {
 		loaded = await settleWithin(
-			loadInstalledServerHalves(factories),
+			loadInstalledServerHalves(group.factories),
 			Math.max(0, deadline - Date.now()),
 		);
 	} catch (error) {
 		log.warn("an installed extension could not be loaded for the model catalog", error);
-		return { applied: 0, failures: 1, registered: new Set(), missed: false };
+		return { name: group.name, failures: 1, missed: false };
 	}
-	if (!loaded) return { applied: 0, failures: 0, registered: new Set(), missed: true };
-	const { applied, failures, registered } = applyPendingProviderRegistrations(
-		runtime,
-		loaded,
-		options,
-	);
+	if (!loaded) return { name: group.name, failures: 0, missed: true };
+	return { name: group.name, loaded, failures: loaded.errors.length, missed: false };
+}
+
+/** Bumps the catalog revision when the installed set or its enablement differs from the last pass's. */
+function recordInstalledProviderSnapshot(groups: readonly InstalledHalfGroup[]): number {
+	const snapshot = groups.map((group) => group.name).join("\n");
+	if (installedProviderSnapshot !== undefined && installedProviderSnapshot !== snapshot) {
+		installedProviderRevision += 1;
+	}
+	installedProviderSnapshot = snapshot;
+	return installedProviderRevision;
+}
+
+interface InstalledHalfLoads {
+	readonly revision: number;
+	readonly loads: readonly Promise<InstalledHalfLoad>[];
+}
+
+/** Starts one bounded load per installed half, side by side, and records the revision they will reflect. */
+function startInstalledHalfLoads(deadline: number): InstalledHalfLoads {
+	const groups = installedHalfGroups(installedExtensionFactorySource());
 	return {
-		applied,
-		failures: failures + loaded.errors.length,
-		registered,
-		missed: false,
+		revision: recordInstalledProviderSnapshot(groups),
+		loads: groups.map((group) => loadInstalledHalf(group, deadline)),
 	};
 }
 
-async function registerInstalledExtensionProviders(
+function applyInstalledHalfLoads(
 	runtime: ModelRuntime,
-	deadline: number,
+	loads: readonly InstalledHalfLoad[],
+	revision: number,
 	options?: { virtualModels?: boolean },
-): Promise<ExtensionProviderPass> {
-	const groups = installedHalfGroups(installedExtensionFactorySource());
-	if (groups.length === 0) return NO_EXTENSION_PROVIDERS;
-	const passes = await Promise.all(
-		groups.map((factories) => registerInstalledHalf(runtime, factories, deadline, options)),
+): ExtensionProviderPass {
+	// A half switched off or removed while it loaded keeps its queue out of the catalog.
+	const current = new Set(
+		installedHalfGroups(installedExtensionFactorySource()).map((group) => group.name),
 	);
-	let applied = 0;
+	const queues: ProviderRegistrations[] = [];
 	let failures = 0;
 	let missed = 0;
-	const registered = new Set<string>();
-	for (const pass of passes) {
-		applied += pass.applied;
-		failures += pass.failures;
-		missed += pass.missed ? 1 : 0;
-		for (const id of pass.registered) registered.add(id);
+	for (const load of loads) {
+		failures += load.failures;
+		if (load.missed) missed += 1;
+		if (load.loaded !== undefined && current.has(load.name)) queues.push(load.loaded.runtime);
 	}
-	if (failures > 0) {
+	const {
+		applied,
+		failures: rejected,
+		registered,
+	} = applyProviderRegistrations(runtime, queues, options);
+	installedProviderRevisions.set(runtime, revision);
+	if (failures + rejected > 0) {
 		log.warn(
-			`installed extensions: ${failures} load or registration failure(s) skipped for the model catalog`,
+			`installed extensions: ${failures + rejected} load or registration failure(s) skipped for the model catalog`,
 		);
 	}
 	if (missed > 0) {
@@ -442,6 +493,20 @@ async function registerInstalledExtensionProviders(
 		);
 	}
 	return { applied, registered };
+}
+
+async function registerInstalledExtensionProviders(
+	runtime: ModelRuntime,
+	deadline: number,
+	options?: { virtualModels?: boolean },
+): Promise<ExtensionProviderPass> {
+	const started = startInstalledHalfLoads(deadline);
+	return applyInstalledHalfLoads(
+		runtime,
+		await Promise.all(started.loads),
+		started.revision,
+		options,
+	);
 }
 
 async function createGeneration(paths: readonly string[]): Promise<PiRuntimeGeneration> {
@@ -500,6 +565,13 @@ export function activatePiRuntimeGeneration(generation: PiRuntimeGeneration): vo
 	configuredExtensionPaths = generation.additionalExtensionPaths;
 	configuredSessionExtensionExclusions = generation.excludedSessionExtensionPaths;
 	activeGeneration = Promise.resolve(generation);
+	const builtFrom = installedProviderRevisions.get(generation.runtime);
+	if (builtFrom !== undefined && builtFrom !== installedProviderRevision) {
+		// The candidate's catalog predates the installed set it now serves; refresh the generation that replaced it.
+		void refreshInstalledExtensionProviders().catch((error: unknown) => {
+			log.warn("installed extension providers could not be refreshed", error);
+		});
+	}
 }
 
 let installedProviderChain: Promise<void> = Promise.resolve();

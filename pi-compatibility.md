@@ -291,20 +291,24 @@ restart and toggle-reload regressions on upgrades.
   discarded) nor apply extension flags (the pass has none). It relies on the queues carrying every
   registration of a load until bind and on a later session bind's re-registration merging over the boot one.
   Installed halves use the same loop through `extensionFactories`, each half in its own loader and all of
-  them side by side under the shared deadline, so one that never settles is skipped alone: the boot pass
-  applies their queued providers and native providers when the installed registry already holds them, and
-  `refreshInstalledExtensionProviders` replays those two queues on the active runtime when that registry
-  reconciles — the ordinary startup path, because the host prepares its first generation before the
-  registry starts — merges the ids into `extensionProviderIds`, and answers whether it applied anything so
-  the host publishes `provider.changed`. Neither pass replays a virtual model: the loader wraps an
-  extension virtual model's `route` with `runtime.createContext()` while provider configs are passed
-  through unwrapped, so a route registered outside a session would throw and a late replay could overwrite
-  a chat's working route.
+  them side by side under the shared deadline, so one that never settles is skipped alone; the queues wait
+  for the last load and then replay in registry order, ordinary registrations before native ones, which is
+  the order `agent-session-services.js` applies them in. The boot pass applies those providers and native
+  providers when the installed registry already holds them, and `refreshInstalledExtensionProviders`
+  replays those two queues on the active runtime when that registry reconciles — the ordinary startup path,
+  because the host prepares its first generation before the registry starts — merges the ids into
+  `extensionProviderIds`, and answers whether it applied anything so the host publishes
+  `provider.changed`; activation runs that pass itself when the installed set changed while a candidate
+  was preparing. Both discovery paths start together under the one deadline. Neither pass replays a
+  virtual model: the loader wraps an extension virtual model's `route` with `runtime.createContext()`
+  while provider configs are passed through unwrapped, so a route registered outside a session would throw
+  and a late replay could overwrite a chat's working route.
   **Removal gate:** a public way to apply a path-filtered extension load's registrations to a given
   `ModelRuntime` with cancellation (e.g. `createAgentSessionServices` taking an extension filter and a
   signal). On upgrades re-diff the apply loop in `agent-session-services.js` against the host's and run the
   user- and installed-half tests in `piRuntime.test.ts` (boot catalog, the real host order, late install,
-  generation swap, virtual-model skip), `runtimeGenerations.test.ts` and `auth/jbcentral.test.ts`.
+  generation swap, virtual-model skip, registry-order replay, enablement read at apply time, activation
+  refresh), `runtimeGenerations.test.ts` and `auth/jbcentral.test.ts`.
 - **Queued-message images** — [[submodule-server-agent]], queue projection. Pi's queue API is text-only:
   `getSteeringMessages()` / `getFollowUpMessages()` / `clearQueue()` return strings and drop image blocks,
   so the host keeps a transient per-lane copy of browser-queued message content (images included) while

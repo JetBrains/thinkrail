@@ -97,14 +97,20 @@ re-opened transcripts provider-valid.
     and virtual-model registrations to the candidate runtime and, when any applied, awaits pi's offline
     `refresh({ allowNetwork: false })` as `createAgentSessionServices` does (skipped otherwise: the strict
     pass's services call has just run it). Installed ThinkRail extensions' server halves join the same pass
-    when the registry already holds them: their registry inline factories are handed to that loader as
-    `extensionFactories` (they are not files), and the provider and native-provider registrations they
-    queue apply to the candidate runtime. Each installed half loads through its own loader, side by side
-    with its siblings, so a half that never settles is skipped alone and the others still register; a
-    half's factories stay in one loader. Both sets share the pass's 10 s deadline. Ids either set
-    registered are `extensionProviderIds`. The pass registers no virtual model: a chat's loader owns those
-    (below). The host prepares its first generation before it wires the factory source and starts the
-    installed registry, so there installed providers normally arrive through
+    when the registry already holds them: their registry inline factories — a switched-off extension left
+    out — are handed to a loader as `extensionFactories` (they are not files), one loader per half, and the
+    provider and native-provider registrations they queue apply to the candidate runtime. Every half starts
+    together, so a half that never settles is the only one abandoned at the deadline, and a half's factories
+    stay in one loader. The queues are held until the last load settles and then replayed in registry order,
+    ordinary registrations before native ones — the order pi's own session loader applies them in — so two
+    halves registering one provider id leave the same last declaration whichever finished first. Both
+    discovery paths, the user set and the installed halves, start at the same moment under the pass's one
+    10 s deadline, so a stalled user extension cannot consume the installed halves' budget; their queues
+    still apply user-first. A half that loads while its extension is switched off or removed keeps its
+    queue out: the factory source is read again at apply time. Ids either set registered are
+    `extensionProviderIds`. The pass registers no virtual model: a chat's loader owns those (below). The
+    host prepares its first generation before it wires the factory source and starts the installed
+    registry, so there installed providers normally arrive through
     `refreshInstalledExtensionProviders` on the first reconcile, shortly after the server listens; a
     generation prepared later (a Central rebuild) loads them here.
     Unlike the strict pass it never fails a candidate: a failed load or a rejected registration skips only
@@ -130,7 +136,10 @@ re-opened transcripts provider-valid.
     providers and native providers only, because a virtual model's route binds the session that registered
     it and a chat's loader owns those; a package switched off after preparation keeps its registrations
     until then, and one switched on after preparation reaches the runtime through the same hook, which the
-    settings publisher re-runs when `disabledExtensions` changes.
+    settings publisher re-runs when `disabledExtensions` changes. Each pass records the installed set it
+    read, and activating a generation whose catalog predates the current one runs that hook against itself:
+    a half switched on, off, installed or removed while a candidate was preparing still reaches the
+    generation that replaces it, with no later reconcile required.
     An installed half whose factory needs a bound session `ctx` while loading raises and is skipped: the
     pass has no runner, only queued registrations.
 
