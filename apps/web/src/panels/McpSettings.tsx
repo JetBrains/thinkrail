@@ -64,11 +64,11 @@ import {
 import {
 	errorText,
 	getTransport,
-	MCP_STARTING_POLL_MS,
 	reloadSessionResourcesWithSkillBaseline,
 	requestMcpList,
 	requestUserMcpList,
 	supportsUserMcp,
+	watchMcpChatReload,
 	watchMcpWorkspace,
 } from "@/transport";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -809,31 +809,8 @@ export function McpNoWorkspace() {
 	);
 }
 
-/**
- * While pi's MCP client is on but a live chat has not reloaded into `/mcp` yet, re-reads the list on the
- * starting-poll backoff, a bounded budget per read key: no status a list read itself publishes drives it.
- */
 function McpChatReloadPoll({ workspaceId }: { workspaceId: string }) {
-	useEffect(() => {
-		let attempt = 0;
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		let stopped = false;
-		const next = () => {
-			const delay = MCP_STARTING_POLL_MS[attempt];
-			attempt += 1;
-			if (delay === undefined || stopped) return;
-			timer = setTimeout(() => {
-				requestMcpList("mcp.list", { workspaceId }, { fresh: true })
-					.catch(() => {})
-					.finally(next);
-			}, delay);
-		};
-		next();
-		return () => {
-			stopped = true;
-			clearTimeout(timer);
-		};
-	}, [workspaceId]);
+	useEffect(() => watchMcpChatReload(workspaceId), [workspaceId]);
 	return null;
 }
 

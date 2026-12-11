@@ -1181,10 +1181,11 @@ a project picker, the prompt hero, and the reused
   key went stale meanwhile (a Sign out that finishes after a switch and its fresh list) never replaces the
   held list: it re-reads under the current key. While a confirmed workspace list says pi's MCP client is on
   but a live chat has no `/mcp` yet (`handledElsewhere.by` is `"pi settings"`, `MCP_AWAITING_CHAT_RELOAD`),
-  `McpChatReloadPoll` re-reads the list in place on the starting-poll backoff (`MCP_STARTING_POLL_MS`), a
-  bounded budget per read key, so re-enabling the client with a slow-reloading chat still unlocks the page
-  without reopening it. Rejected: re-reading on every chat's MCP status generation — a list read probes the
-  chats and publishes new generations itself, so it fed back into endless reads. The same `listKey` gates Approve and Remove: they render only while the
+  `McpChatReloadPoll` (keyed by the read key) runs `transport`'s `watchMcpChatReload`, which re-reads the
+  list in place on a bounded backoff and restarts it whenever a chat takes over MCP or a chat without MCP
+  changes, so re-enabling the client with a chat that reloads only after a long turn still unlocks the
+  page without reopening it. Rejected: re-reading on every chat's MCP status generation — a list read
+  probes the chats and publishes new generations itself, so it fed back into endless reads. The same `listKey` gates Approve and Remove: they render only while the
   key they opened under holds and the list is writable, close in a layout effect when it changes, and their
   submit refuses a stale key ("The server list changed while this was open"). **Add and Edit keep their
   drafts** through a key change (a trust revocation falls back to User scope, as above): they stay open,

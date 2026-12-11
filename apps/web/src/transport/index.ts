@@ -12,11 +12,11 @@ export {
 export { errorText } from "./errorText";
 export { hostUrl, uploadUserFont } from "./fonts";
 export {
-	MCP_STARTING_POLL_MS,
 	requestMcpList,
 	requestUserMcpList,
 	supportsUserMcp,
 	type UserMcpListMethod,
+	watchMcpChatReload,
 	watchMcpWorkspace,
 } from "./mcp";
 export { RequestError, RequestTimeoutError, wsErrorCode } from "./requestError";
