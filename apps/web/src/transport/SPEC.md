@@ -172,8 +172,11 @@ batches high-frequency Pi events without allowing later wire messages to overtak
   `mcpByWorkspace`, whose projections are per-workspace chat status a user list must not leak into, and
   never waits on or blocks a workspace's tail.
   **`watchMcpWorkspace(workspaceId, onRead?)`** reads once and then re-reads with bounded backoff
-  (1 → 13 s, six attempts per streak) only while a live chat of that workspace still reports a server
-  `starting`. The host's `mcpSessions.capture` continues after its caller times out and eventually publishes
+  (**`MCP_STARTING_POLL_MS`**: 1 → 13 s, six attempts per streak) only while a live chat of that workspace
+  still reports a server `starting`. The barrel exports that schedule because it has a second consumer:
+  `panels`' `McpChatReloadPoll` spends it as its per-read-key budget for a live chat to reload into `/mcp`
+  after pi's MCP client is switched on, so changing it also changes when MCP Settings stops trying to
+  restore writes on its own. The host's `mcpSessions.capture` continues after its caller times out and eventually publishes
   the settled status, including a connected edge; the bounded browser poll remains a refresh helper, not
   the sole completion path. The streak budget resets once nothing is starting; disposal cancels the timer
   and suppresses late watcher callbacks. Independent watchers share reads only under the tail rule above.
@@ -193,7 +196,8 @@ The browser never scrubs or holds a vendor client: the host is the only sanitize
 
 - **Public surface (barrel):** `initTransport`, `getTransport`, `prewarmWorkspaceSkillLoad`, the three
   skill-load-safe session request wrappers, `errorText`, `RequestError`, `RequestTimeoutError`, `wsErrorCode`, `requestMcpList`,
-  `requestUserMcpList` + `UserMcpListMethod`, `supportsUserMcp` (v125), `watchMcpWorkspace`, `ConnectionStatus`,
+  `requestUserMcpList` + `UserMcpListMethod`, `supportsUserMcp` (v125), `watchMcpWorkspace`,
+  `MCP_STARTING_POLL_MS`, `ConnectionStatus`,
   `TransportOptions`, `runHostUpdate`, `supportsHostUpdateRun`, `supportsPlanReview`,
   `supportsPlanSummaryGeneration`, `supportsChangeMutations`, `supportsRichAnchors`, `supportsTurnChanges`,
   `supportsUserThemes`, `supportsFonts`, `supportsExtensionSettings`, `supportsKeybindings`,
