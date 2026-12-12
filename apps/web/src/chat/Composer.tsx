@@ -140,15 +140,13 @@ export function isComposerCollapsed({
 	holdOpen,
 	focusInside,
 	empty,
-	opened,
 }: {
 	collapsible: boolean;
 	holdOpen: boolean;
 	focusInside: boolean;
 	empty: boolean;
-	opened: boolean;
 }): boolean {
-	return collapsible && !holdOpen && (!focusInside || (empty && !opened));
+	return collapsible && !holdOpen && (!focusInside || empty);
 }
 
 const PICKER_MIN_WIDTH = 120;
@@ -516,7 +514,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	}, []);
 
 	const [focusInside, setFocusInside] = useState(false);
-	const [opened, setOpened] = useState(false);
 	const blurTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 	useEffect(
 		() => () => {
@@ -541,7 +538,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		holdOpen: holdOpen || holdForChips,
 		focusInside,
 		empty,
-		opened,
 	});
 	const footer = useFooterFit(!collapsed, shellRef, footerBubblesRef, controlsRef);
 	const bubbleRow = footer.ownRow;
@@ -591,7 +587,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			attachedImages.clearSent(sentChips);
 			recallIdxRef.current = null;
 			setSlotSession(null);
-			setOpened(false);
 		};
 		let disposition: ComposerSubmitDisposition | Promise<ComposerSubmitDisposition>;
 		try {
@@ -816,11 +811,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			e.preventDefault();
 			return;
 		}
-		if (collapsed && fixed && e.key === "Tab" && !e.shiftKey) {
-			e.preventDefault();
-			setOpened(true);
-			return;
-		}
 		if (
 			onScrollTranscript &&
 			fixed &&
@@ -924,7 +914,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					blurTimer.current = null;
 					if (!document.hasFocus()) return;
 					setFocusInside(false);
-					setOpened(false);
 				}, 0);
 			}}
 			onMouseDown={(e) => {
@@ -935,7 +924,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 				if (collapsed && isIslandPress(e, shellRef.current)) {
 					e.preventDefault();
 					if (e.target instanceof Element && e.target.closest("button")) return;
-					setOpened(true);
 					ref.current?.focus();
 					return;
 				}
