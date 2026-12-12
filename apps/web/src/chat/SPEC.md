@@ -606,6 +606,10 @@ remain app-local. A registration is:
 - a **`summary`** — a pure one-liner for collapsed headers and activity-step rows,
 - a **`chrome`** — `"card"` (default, the `ToolCard` frame) or `"bare"` (owns its frame; for
   interactive/primary tools like `ask_user_question`),
+- for **built-in** registrations only, a **`frame`** (`BuiltInToolOptions`, read through `getToolFrame`) —
+  `"card"` (default, the bordered elevated box) or `"row"` (the same `ToolCard` without box: a header
+  line styled like an activity step and the expanded body indented behind a hairline; `Agent` uses it).
+  It is host-local so the extension contract does not grow for one presentation choice,
 - a **`width`** — `"column"` (default) or `"content"` (the frame may grow past the transcript column; see
   *Content-width blocks*), read through `getToolWidth`,
 - **`interactive`** (fill `ToolRenderProps.interaction`, below) and **`dock`** (with `interactive`: a call

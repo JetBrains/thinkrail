@@ -28,8 +28,10 @@ tokens` → `Done (…)`; detail opt-in), Codex (pinned live runtime panel + sho
 OpenCode (compact clickable box → opens the child session; one-line background-completion notice).
 Adopted:
 
-- **`Agent` is a primary, stock `ToolCard` — collapsed by default, but its header summary IS the live
-  line**: `role · N turns · X tok · $c · elapsed · current-step`, re-derived from each
+- **`Agent` is a primary `ToolCard` in the frameless `row` frame — collapsed by default, but its header
+  summary IS the live line** (frame user-settled 2026-12, round 5, mockup variant A: a boxed card read as a
+  grey box on the grey canvas; the row reads like the transcript's bash/read steps, its expanded body
+  indented behind a hairline): `role · N turns · X tok · $c · elapsed · current-step`, re-derived from each
   `partialResult.details` REPLACE snapshot. Expanded: task, live activity line, the run's model label
   (`RunModelLabel`: catalog name + effort, raw `provider/id` tooltip) beside the usage counters,
   Open-transcript action, and the final report behind a fold once terminal. Errors auto-expand
