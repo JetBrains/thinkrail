@@ -308,7 +308,8 @@ export function ResourcesCard(props: ResourcesCardProps) {
 								"relative min-w-0 border-border-default pb-4",
 								index > 0 && layout.divider,
 								highlighted &&
-									"bg-control-bg-selected before:absolute before:inset-x-0 before:top-0 before:h-2 before:bg-border-default",
+									columns.length > 1 &&
+									"before:absolute before:inset-x-0 before:top-0 before:h-2 before:bg-border-default",
 							)}
 						>
 							<div className="flex h-20 min-w-0 items-center gap-4 px-8">
