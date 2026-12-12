@@ -1374,7 +1374,8 @@ a project picker, the prompt hero, and the reused
   one row, **Interface density** (`density`): a cheap `SettingsSlider` over the five stops −2…+2 (step 1,
   marker at Default) between *Denser* and *Roomier* captions, its value cell reading Default / ±1 / ±2 — the
   Text weight row's shape. Each step calls the store's `setDensity` at once, so the whole UI reflows while
-  the thumb moves and there is no separate commit; Reset is the client-preference reset to 0. The value is
+  the thumb moves and there is no separate commit; Reset is the client-preference reset to 0, its width
+  reserved at Default so the track never moves under a drag (Text weight's row reserves it too). The value is
   the client-local `density` ([[submodule-web-store]], applied by `shell/densityPreference`); what a stop
   moves is [[web-spacing]]'s *Density*. `DensityControl` is props-driven and `DensityGroup` wires the store.
   Then a **Zoom** group (`InterfaceZoomSettings.tsx`, scope tag *This computer*, "Only this desktop
@@ -3134,8 +3135,11 @@ menu has closed, because a closing menu returns focus to its row; disabled
   no view state — only One-file and bounded renderers own a scroller; `changesView` defaults to **Tree**, and a
   file row is `change-item` in both views because it is the same thing. When the shown file leaves the
   scope (reverted, or the agent removed its change), One-file mode stays at that position rather than
-  jumping back to the first file. The list ends in a measured tail the height of the viewport so the last file can
-  be scrolled to the top and become active, as on GitHub. The scroll-spy never auto-reveals the Review
+  jumping back to the first file. The list ends in a measured tail — the viewport less one section header — so even a
+  collapsed last file can be scrolled to the top and become active, as on GitHub. The header height and the
+  scroll-spy's activation edge (half a header below the top) read the live `--panel-header-row-height`,
+  and the tail is re-measured when the density changes ([[web-spacing]]); a fixed 32px once left a
+  collapsed last file short of the edge at the 28px header, so V marked the file above it. The scroll-spy never auto-reveals the Review
   tool: `selectActiveReviewedPath` deliberately ignores the review tab, because a reveal fired by
   scrolling would replace the Changes navigator in its shared side group mid-read.
   **Hunk triage is an overlay on the same tab, not a second mutation model.** In a mutable scope every

@@ -35,6 +35,7 @@ describe("the Density setting", () => {
 		expect(markup).toContain("Denser");
 		expect(markup).toContain("Roomier");
 		expect(markup).not.toContain('data-testid="settings-reset-density"');
+		expect(markup).toMatch(/<span aria-hidden="true" class="invisible"><button[^>]*disabled=""/);
 	});
 
 	test("shows the chosen stop and offers Reset once it is off Default", () => {

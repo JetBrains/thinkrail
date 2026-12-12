@@ -367,6 +367,30 @@ test("the review tab survives a reload and a large file mounts collapsed behind 
 	await expect(sections(page).first()).toBeVisible();
 });
 
+test("scrolling to the end makes even a collapsed last file active, so V marks that file", async ({
+	page,
+}) => {
+	const worktree = await seedThreeChanges(page);
+	writeFileSync(
+		join(worktree, "zz.lock"),
+		Array.from({ length: 450 }, (_, index) => `line ${index}`).join("\n"),
+	);
+	await expect(row(page, "zz.lock")).toBeVisible();
+	await row(page, "README.md").click();
+	const last = section(page, "zz.lock");
+	await expect(last).toHaveAttribute("data-collapsed", "true");
+	await expect(row(page, "README.md")).toHaveAttribute("data-active", "true");
+
+	await section(page, "notes.txt").hover();
+	await expect(async () => {
+		await page.mouse.wheel(0, 1_000);
+		await expect(row(page, "zz.lock")).toHaveAttribute("data-active", "true", { timeout: 500 });
+	}).toPass();
+	await page.keyboard.press("v");
+	await expect(last).toHaveAttribute("data-viewed", "true");
+	await expect(section(page, "script.ts")).not.toHaveAttribute("data-viewed", "true");
+});
+
 test("hunk triage: Keep marks hunks, a fully kept file becomes viewed, and the bar walks the rest", async ({
 	page,
 }) => {
