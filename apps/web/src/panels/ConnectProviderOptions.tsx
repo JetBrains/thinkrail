@@ -230,7 +230,7 @@ function JetBrainsAiRow(props: ComponentProps<typeof JetBrainsAiCard>) {
 	return (
 		<div
 			data-testid="jetbrains-ai-row"
-			className="flex flex-col border-border-muted border-b py-12"
+			className="flex flex-col border-border-muted border-b py-settings-row-inset"
 		>
 			<div className="flex items-center gap-8">
 				<span className="min-w-0 flex-1 truncate tr-text-ui text-text-default">

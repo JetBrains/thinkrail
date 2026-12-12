@@ -728,7 +728,7 @@ export function KeybindingEditor() {
 			)}
 			<SettingsLine
 				rowId="keyboard-filter"
-				className="flex flex-wrap items-center gap-8 border-border-muted border-b py-12"
+				className="flex flex-wrap items-center gap-8 border-border-muted border-b py-settings-row-inset"
 			>
 				<div className="relative min-w-[14rem] flex-1">
 					<RiSearchLine

@@ -298,7 +298,7 @@ function DoneGroup({
 				data-testid="todo-group-done"
 				data-expanded={expanded}
 				onClick={() => setExpanded((v) => !v)}
-				className="flex w-full items-center gap-8 rounded-sm px-4 py-4 text-left hover:bg-control-bg-hovered"
+				className="flex min-h-panel-row w-full items-center gap-8 rounded-sm px-4 text-left hover:bg-control-bg-hovered"
 			>
 				<Chevron className="size-16 shrink-0 text-text-muted" />
 				<Check className="size-12 shrink-0 text-primary" />
@@ -395,7 +395,7 @@ function TodoRow({
 			data-reviewed={reviewed}
 			data-reviewing={reviewing}
 			data-changes-requested={changesRequested}
-			className="group flex items-center gap-8 rounded-sm px-4 py-4 hover:bg-control-bg-hovered"
+			className="group flex min-h-panel-row items-center gap-8 rounded-sm px-4 hover:bg-control-bg-hovered"
 		>
 			<span
 				className="shrink-0"

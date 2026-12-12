@@ -197,7 +197,7 @@ export function ArtifactsPanel({
 						<OtherChats count={rows.otherChats} onShow={() => setAllChats(true)} />
 					</>
 				) : (
-					<div className="flex flex-col gap-8 motion-safe:animate-reveal">
+					<div className="flex flex-col gap-panel-section motion-safe:animate-reveal">
 						{outputs && snapshot && rows.artifacts.length > 0 ? (
 							outputs.length > 0 ? (
 								<Section
@@ -365,8 +365,8 @@ function Section({
 		<section data-testid={testid} className="flex flex-col">
 			<h3
 				className={cn(
-					"flex items-center justify-between px-4",
-					strong ? "pb-8 text-text-default tr-text-ui" : "pb-4 text-text-subtle tr-text-metadata",
+					"flex min-h-panel-row items-center justify-between px-4",
+					strong ? "text-text-default tr-text-ui" : "text-text-subtle tr-text-metadata",
 				)}
 			>
 				<span>{title}</span>
