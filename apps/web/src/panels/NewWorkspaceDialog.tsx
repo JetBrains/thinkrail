@@ -109,6 +109,7 @@ import {
 import { BranchPicker } from "./BranchPicker";
 import { useBranchList } from "./branches";
 import { canStartProjectlessChat, startProjectlessChat } from "./chatActions";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { enterDefaultWorkspace } from "./defaultWorkspace";
 
 type WorkspaceTarget = "worktree" | "default" | "chat";
@@ -134,6 +135,11 @@ async function refreshProjectWorkspaces(projectId: string): Promise<void> {
 	useAppStore.getState().expandProject(projectId);
 	const rows = await getTransport().request("workspace.list", { projectId });
 	useAppStore.getState().setWorkspaces(projectId, rows);
+}
+
+/** Closing the dialog discards the prompt; ask first only when the user typed something beyond the seeded text. */
+export function shouldConfirmDiscard(prompt: string, seeded: string, creating: boolean): boolean {
+	return !creating && prompt.trim() !== "" && prompt !== seeded;
 }
 
 export function NewWorkspaceDialog({
@@ -185,6 +191,7 @@ export function NewWorkspaceDialog({
 	const [creating, setCreating] = useState(false);
 	const [trusting, setTrusting] = useState(false);
 	const [manageSkills, setManageSkills] = useState(false);
+	const [confirmDiscard, setConfirmDiscard] = useState(false);
 	const promptRef = useRef<HTMLTextAreaElement>(null);
 	const hostDefaultAsked = useRef(false);
 	const targetGroupName = useId();
@@ -658,8 +665,17 @@ export function NewWorkspaceDialog({
 	const trustEnables = trustNotice.kind === "untrusted" ? trustEnablesText(t, trustNotice) : null;
 	const isolated = target === "worktree";
 
+	const seededPrompt = retryDraft?.kickoff?.text ?? initialPrompt ?? "";
+	const requestOpenChange = (next: boolean) => {
+		if (!next && shouldConfirmDiscard(prompt, seededPrompt, creating)) {
+			setConfirmDiscard(true);
+			return;
+		}
+		onOpenChange(next);
+	};
+
 	return (
-		<Dialog open={open} onOpenChange={onOpenChange}>
+		<Dialog open={open} onOpenChange={requestOpenChange}>
 			<DialogContent
 				ref={setDialogEl}
 				hideClose
@@ -1024,6 +1040,17 @@ export function NewWorkspaceDialog({
 					projectId={scopeProjectId}
 					open={manageSkills}
 					onOpenChange={setManageSkills}
+				/>
+				<ConfirmDialog
+					open={confirmDiscard}
+					onOpenChange={setConfirmDiscard}
+					title={t("panels.newWorkspace.discardTitle")}
+					description={t("panels.newWorkspace.discardDescription")}
+					confirmLabel={t("panels.newWorkspace.discardConfirm")}
+					cancelLabel={t("panels.newWorkspace.discardKeep")}
+					destructive
+					confirmTestId="new-workspace-discard-confirm"
+					onConfirm={() => onOpenChange(false)}
 				/>
 			</DialogContent>
 		</Dialog>
