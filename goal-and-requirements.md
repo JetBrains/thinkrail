@@ -223,6 +223,8 @@ What ThinkRail does, at product level; the linked spec owns the detail.
   fallback fonts, a code size (the terminal's own size optional), code ligatures and one text-weight knob;
   one choice per host, applied at once in every window, and a font missing on a device falls back to the
   bundled face with a warning ([[submodule-web-fonts]], [[submodule-server-fonts]]).
+- **Density** — one slider makes every list row, header strip and settings row denser or roomier in five
+  steps without touching text size; each client keeps its own choice ([[web-spacing]]).
 - **Brand** — ThinkRail green accent (bright on dark themes, deepened on light ones so it clears AA on
   both), a Darcula-family dark background, Orbitron for the brand display role, Geist and JetBrains Mono
   as the default UI and code faces ([[submodule-web-themes]], [[web-typography]]).
