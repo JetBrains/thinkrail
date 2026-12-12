@@ -61,7 +61,7 @@ import {
 	type ModelEffortPickerHandle,
 	type ModelSelection,
 } from "./ModelEffortPicker";
-import { isModelCommand, parseModelCommand } from "./nativeCommands";
+import { isModelCommand, isRewindCommand, parseModelCommand } from "./nativeCommands";
 import { PullRequestCompletionMenu } from "./PullRequestCompletionMenu";
 import {
 	AttachFilesButton,
@@ -472,6 +472,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		commands,
 		onSelect: (command) => {
 			if (isModelCommand(command)) openModelPicker("");
+			else if (isRewindCommand(command)) submitText(`/${command.name}`, "send");
 			else if (command.source === "prompt" && onPickTemplate) onPickTemplate(command.name);
 			else replaceDraft(selectedSlashCommandValue(command));
 		},

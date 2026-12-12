@@ -19,6 +19,21 @@ in-process `uiContext` dialog calls into WS frames, the **`ask_user_question`** 
 answer-injection path behind the ask-user-question extension, and the **restart repair** that keeps
 re-opened transcripts provider-valid.
 
+## Conversation rewind
+
+The agent reads eligible user messages from pi's active entry chain, including prompts above a compaction.
+It never attaches the source or opens its file with a persistent pi manager: attach appends setup data
+and even opening can migrate legacy files. Disk entries are parsed and migrated in memory. V1 files
+have no entry ids, so a rewind point there uses the original file digest and entry position, rejecting
+stale selections if the file changes. Eligibility and draft text use history's display projection; the
+branch cut uses the projected prompt's original parent, so later context edits are not copied into it.
+A rewind requires a settled live source and a persisted text-only prompt. Only the preceding branch is
+written to a new pi session with source lineage. Restore and repair run on that copy alone, under the
+same per-session attachment guard as transcript reads, so another client cannot attach a second manager.
+Its latest copied completion is baselined and marked handled before publication, never reported as
+fresh work; the first new run follows normal settlement tracking. The original title is cleared on the fork, and
+workspace files are untouched. The host excludes projectless chat folders, which own exactly one session.
+
 ## Boundary
 
 - **Owns:**

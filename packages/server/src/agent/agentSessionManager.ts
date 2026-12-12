@@ -1,6 +1,15 @@
-import { createReadStream, existsSync, rmSync, statSync, truncateSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+	createReadStream,
+	existsSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	truncateSync,
+	writeFileSync,
+} from "node:fs";
 import { readdir } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { clampThinkingLevel, getSupportedThinkingLevels, type Usage } from "@earendil-works/pi-ai";
 import {
@@ -14,6 +23,7 @@ import {
 	getAgentDir,
 	type McpServerConfig,
 	type PromptOptions,
+	parseSessionEntries,
 	type RegisteredMcpServer,
 	type SessionEntry,
 	type SessionInfo,
@@ -30,6 +40,7 @@ import type {
 	RefreshedModels,
 	RemovedQueuedMessage,
 	ReviewFixDetails,
+	RewindPoint,
 	SessionCompletion,
 	SessionCreatedPayload,
 	SessionDeletedPayload,
@@ -49,10 +60,12 @@ import type {
 import {
 	canMarkCompletionUnread,
 	firstPromptOfTexts,
+	isControlMessage,
 	isSessionWorking,
 	isTranscriptMessageRole,
 	normalizeSessionTitle,
 	OTHER_AGENT_SKILL_GROUPS,
+	REWIND_PREVIEW_LENGTH,
 	sameModel,
 	TODO_REVIEW_FIX_CUSTOM_TYPE,
 } from "@thinkrail/contracts";
@@ -71,7 +84,7 @@ import {
 	serverExtensions,
 	workspaceFiles,
 } from "../extensions";
-import { displayTranscriptMessages } from "../history";
+import { displaySessionProjection, displayTranscriptMessages } from "../history";
 import { findImageBlock, type ImageBlock, type ImageSource, projectImages } from "../images";
 import { logger } from "../log";
 import {
@@ -633,17 +646,25 @@ export function acknowledgeCompletion(
 	if (currentState.completion?.completionId !== completionId || !currentState.completionUnread) {
 		return { acknowledged: false, record: stateRecordForEntry(entry) };
 	}
+	markCompletionHandled(currentReceipts, sessionId, completionId);
+	publishEntryState(entry);
+	return { acknowledged: true, record: stateRecordForEntry(entry) };
+}
+
+function markCompletionHandled(
+	current: SessionReceipts,
+	sessionId: string,
+	completionId: string,
+): void {
 	const nextReceipts: SessionReceipts = {
-		...currentReceipts,
+		...current,
 		handledCompletionBySession: {
-			...currentReceipts.handledCompletionBySession,
+			...current.handledCompletionBySession,
 			[sessionId]: completionId,
 		},
 	};
 	saveSessionReceipts(nextReceipts);
 	sessionReceipts = nextReceipts;
-	publishEntryState(entry);
-	return { acknowledged: true, record: stateRecordForEntry(entry) };
 }
 
 export function nudgeSession(
@@ -696,13 +717,18 @@ function recordSettlement(entry: Entry, terminal: AgentSettlement | null): void 
 		handledCompletionId: receipts()?.handledCompletionBySession[sessionId],
 		cancelledRunId: lifecycle().cancelledRunBySession[sessionId],
 	});
-	if (!observed.runId || !observed.completion) return;
+	if (observed.runId && observed.completion) {
+		saveRunCompletion(sessionId, observed.runId, observed.completion);
+	}
+}
+
+function saveRunCompletion(sessionId: string, runId: string, completion: SessionCompletion): void {
 	const current = lifecycle();
 	const next: SessionLifecycle = {
 		...current,
 		completionBySession: {
 			...current.completionBySession,
-			[sessionId]: { runId: observed.runId, completion: observed.completion },
+			[sessionId]: { runId, completion },
 		},
 	};
 	saveSessionLifecycle(next);
@@ -2149,11 +2175,17 @@ function attachDiskSession(
 	)
 		return Promise.reject(new Error(`Unknown session: ${sessionId}`));
 	if (sessions.has(sessionId)) return Promise.resolve();
+	return attachSessionOnce(sessionId, () =>
+		openDiskSession(sessionId, workspaceId, cwd, lifecycleToken),
+	);
+}
+
+function attachSessionOnce(sessionId: string, restore: () => Promise<void>): Promise<void> {
 	let pending = attaching.get(sessionId);
 	if (!pending) {
-		pending = serializeSessionFileOperation(sessionId, () =>
-			openDiskSession(sessionId, workspaceId, cwd, lifecycleToken),
-		).finally(() => attaching.delete(sessionId));
+		pending = serializeSessionFileOperation(sessionId, restore).finally(() =>
+			attaching.delete(sessionId),
+		);
 		attaching.set(sessionId, pending);
 	}
 	return pending;
@@ -2210,12 +2242,24 @@ async function openDiskSession(
 	);
 	if (!info) throw new Error(`Unknown session: ${sessionId}`);
 	if (sessions.has(sessionId)) return;
+	await restoreSessionBranch(SessionManager.open(info.path), workspaceId, lifecycleToken);
+}
+
+async function restoreSessionBranch(
+	sessionManager: SessionManager,
+	workspaceId: string,
+	lifecycleToken: WorkspaceLifecycleToken,
+	rewound = false,
+): Promise<void> {
 	const generation = await getPiRuntimeGeneration();
+	if (!workspaceAcceptsSessions(workspaceId, lifecycleToken)) {
+		throw new Error(`Workspace is unavailable: ${workspaceId}`);
+	}
+	const cwd = sessionManager.getCwd();
 	const settingsManager = buildSessionSettings(
 		cwd,
 		skillAdmissionResolver(workspaceId).piResourceTrusted,
 	);
-	const sessionManager = SessionManager.open(info.path);
 	const persistedModel = persistedSessionModelRef(
 		piBranchSelection(sessionManager.getBranch(), (provider, id) =>
 			generation.runtime.getModel(provider, id),
@@ -2229,11 +2273,12 @@ async function openDiskSession(
 		} catch {
 			unavailableSavedModel = persistedModel;
 			log.warn(
-				`session ${sessionId}: saved model ${persistedModel.provider}/${persistedModel.id} is unavailable; waiting for an explicit model choice`,
+				`session ${sessionManager.getSessionId()}: saved model ${persistedModel.provider}/${persistedModel.id} is unavailable; waiting for an explicit model choice`,
 			);
 		}
 	}
 	repairDanglingToolCalls(sessionManager, enabledInteractiveTools());
+	if (rewound) baselineRewindHistory(sessionManager);
 	await createParentSession(
 		{
 			cwd,
@@ -2245,6 +2290,7 @@ async function openDiskSession(
 		workspaceId,
 		generation,
 		lifecycleToken,
+		rewound,
 	);
 }
 
@@ -2280,6 +2326,144 @@ export function ensureSessionAttached(
 	cwd: string,
 ): Promise<boolean> {
 	return ensureSessionAttachedInternal(sessionId, workspaceId, cwd);
+}
+
+interface RewindSource {
+	manager: SessionManager;
+	file?: string;
+	live?: Entry;
+	legacyDigest?: string;
+}
+
+function rewindLiveSource(live: Entry, workspaceId: string): RewindSource {
+	if (live.workspaceId !== workspaceId) throw rewindUnavailable();
+	const manager = live.session.sessionManager;
+	const file = manager.getSessionFile();
+	return { manager, live, ...(file ? { file } : {}) };
+}
+
+function rewindUnavailable(): CodedError {
+	return new CodedError("REWIND_UNAVAILABLE", "Chat is unavailable for rewind");
+}
+
+async function rewindSource(
+	sessionId: string,
+	workspaceId: string,
+	cwd: string,
+): Promise<RewindSource> {
+	if (!sessionCanAttach(sessionId, workspaceId)) throw rewindUnavailable();
+	const live = sessions.get(sessionId);
+	if (live) return rewindLiveSource(live, workspaceId);
+	const info = (await listSessionInfosStrict(cwd)).find(
+		(candidate) => candidate.id === sessionId && candidate.cwd === cwd,
+	);
+	if (!info || !sessionCanAttach(sessionId, workspaceId)) throw rewindUnavailable();
+	const attached = sessions.get(sessionId);
+	if (attached) return rewindLiveSource(attached, workspaceId);
+	const bytes = readFileSync(info.path, "utf8");
+	const entries = parseSessionEntries(bytes);
+	const header = entries[0];
+	if (header?.type !== "session" || header.id !== sessionId || header.cwd !== cwd)
+		throw rewindUnavailable();
+	const legacyDigest =
+		(header.version ?? 1) < 2 ? createHash("sha256").update(bytes).digest("hex") : undefined;
+	return {
+		manager: SessionManager.inMemory(cwd, undefined, entries),
+		file: info.path,
+		...(legacyDigest ? { legacyDigest } : {}),
+	};
+}
+
+function* rewindPrompts({ manager, legacyDigest }: RewindSource) {
+	const entries = manager.getEntries();
+	const positions = legacyDigest ? new Map(entries.map(({ id }, index) => [id, index])) : null;
+	for (const { sourceEntry, messages } of displaySessionProjection(entries, manager.getLeafId())
+		.entries) {
+		const message = messages.find((candidate) => candidate.role === "user");
+		if (sourceEntry.type !== "message" || !message) continue;
+		const { content, timestamp } = message;
+		if (typeof content !== "string" && content.some((block) => block.type !== "text")) continue;
+		const text =
+			typeof content === "string"
+				? content
+				: content.map((block) => (block.type === "text" ? block.text : "")).join("");
+		if (!text.trim() || isControlMessage(text)) continue;
+		const entryId = positions
+			? `legacy:${legacyDigest}:${positions.get(sourceEntry.id)}`
+			: sourceEntry.id;
+		yield { entryId, sourceEntry, text, timestamp };
+	}
+}
+
+function baselineRewindHistory(manager: SessionManager): void {
+	const sessionId = manager.getSessionId();
+	const { runId, completion } = stateFromDisk(sessionId, diskSnapshot(manager), true);
+	if (!runId || !completion) return;
+	saveRunCompletion(sessionId, runId, completion);
+	const current = receipts();
+	if (current) markCompletionHandled(current, sessionId, completion.completionId);
+}
+
+export async function listSessionRewindPoints(
+	sessionId: string,
+	workspaceId: string,
+	cwd: string,
+): Promise<RewindPoint[]> {
+	const source = await rewindSource(sessionId, workspaceId, cwd);
+	return Array.from(rewindPrompts(source), ({ entryId, timestamp, text }) => ({
+		entryId,
+		timestamp,
+		preview: text.slice(0, REWIND_PREVIEW_LENGTH),
+	}));
+}
+
+export async function rewindSession(
+	sessionId: string,
+	workspaceId: string,
+	cwd: string,
+	entryId: string,
+): Promise<{ sessionId: string; text: string }> {
+	const lifecycleToken = captureWorkspaceLifecycle(workspaceId);
+	const source = await rewindSource(sessionId, workspaceId, cwd);
+	const { manager, live, file } = source;
+	const state = live ? stateFromEntry(live) : null;
+	if (
+		!workspaceAcceptsSessions(workspaceId, lifecycleToken) ||
+		(state && (isSessionWorking(state) || state.needsInput !== null || state.queuedCount > 0)) ||
+		live?.manualCompactionInProgress ||
+		live?.piCompactionInProgress ||
+		!file ||
+		!existsSync(file)
+	) {
+		throw rewindUnavailable();
+	}
+	const selected = [...rewindPrompts(source)].find((prompt) => prompt.entryId === entryId);
+	const parentId = selected?.sourceEntry.parentId;
+	if (!selected || (parentId && !manager.getEntry(parentId))) {
+		throw new CodedError("REWIND_POINT_UNKNOWN", "Prompt is unavailable for rewind");
+	}
+
+	const dir = live ? manager.getSessionDir() : dirname(file);
+	let fork = SessionManager.create(cwd, dir, { parentSession: file });
+	const forkId = fork.getSessionId();
+	const prefix = parentId ? manager.getBranch(parentId) : [];
+	await attachSessionOnce(forkId, async () => {
+		if (!workspaceAcceptsSessions(workspaceId, lifecycleToken)) throw rewindUnavailable();
+		if (prefix.length > 0) {
+			const forkFile = fork.getSessionFile();
+			const header = fork.getHeader();
+			if (!forkFile || !header) throw rewindUnavailable();
+			const entries = [header, ...prefix];
+			writeFileSync(forkFile, `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`, {
+				flag: "wx",
+				mode: 0o600,
+			});
+			fork = SessionManager.open(forkFile);
+		}
+		if (fork.getSessionName()) fork.appendSessionInfo("");
+		await restoreSessionBranch(fork, workspaceId, lifecycleToken, true);
+	});
+	return { sessionId: forkId, text: selected.text };
 }
 
 async function getSessionMessagesInternal(

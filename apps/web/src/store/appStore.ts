@@ -819,16 +819,17 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 				const text = userText(message.content);
 				if (isControlMessage(text)) return rt;
 				const last = rt.turns[rt.turns.length - 1];
-				if (last?.kind === "user") {
+				if (last?.kind === "user" && last.optimistic) {
 					const optimisticText = userText(last.message.content);
 					const invocation = parseSkillInvocation(text);
 					if (
 						optimisticText === text ||
 						(invocation && matchesSkillInvocationCommand(optimisticText, invocation))
 					) {
+						const { optimistic, ...confirmed } = last;
 						return {
 							...rt,
-							turns: [...rt.turns.slice(0, -1), { ...last, message }],
+							turns: [...rt.turns.slice(0, -1), { ...confirmed, message }],
 						};
 					}
 				}
@@ -4915,6 +4916,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 					{
 						kind: "user",
 						id: randomUuid(),
+						optimistic: true,
 						message: {
 							role: "user",
 							content:

@@ -2749,10 +2749,9 @@ own section. The kebab menu (`plan-menu`, a
   it started and focuses the first — a chat the user never saw would still be an agent working on their
   comments. **Showing each chat forks on the result's `reused` flag:** a chat this send CREATED opens straight
   from the result (`openChatSession` — no round-trip, and its runtime exists before the first streamed
-  event), while a **reused** one goes through `openChatInTab`'s tab→runtime→disk escalation, because it
-  may be a chat this client has never seen (a second client, or this one after a reload — review state
-  and pi transcripts both outlive the host); opening that as new would show a blank conversation for
-  comments already marked sent.
+  event), while a **reused** one goes through `openChatInTab`: reveal a tab with a runtime, reopen a closed
+  runtime, or hydrate the transcript. A tab without a runtime still needs hydration. The chat may be new
+  to this client even though the comments have already been marked sent.
   **Sidebar navigation goes to the surface the anchor is READABLE on** (one derivation,
   `reviewModel`'s `ReviewSurface`: `commentSurface` for a row, `reviewFileSurface` for a file row —
   which picks the diff only when *every* unresolved comment on that file is base-side): a `base`
