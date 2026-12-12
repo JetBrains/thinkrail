@@ -31,8 +31,8 @@ export function DensityControl({ density, reset, onChange }: DensityControlProps
 								label={props.label}
 								valueText={shown}
 								value={density}
-								min={DENSITY_STOPS[0]}
-								max={DENSITY_STOPS[DENSITY_STOPS.length - 1] ?? 0}
+								min={Math.min(...DENSITY_STOPS)}
+								max={Math.max(...DENSITY_STOPS)}
 								marker={0}
 								testId="density-input"
 								onChange={(next) => {

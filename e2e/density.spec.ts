@@ -23,8 +23,7 @@ interface Geometry {
 	menuItem: number;
 }
 
-// Row heights per stop, from tokens.css: tree rows, header strips (the editor tab is one pixel
-// under its strip's border), activity steps, the ToolCard header (activity + 4) and menu rows.
+// The editor tab sits one pixel under its header strip's border.
 const EXPECTED: Record<"-2" | "0" | "2", Geometry> = {
 	"-2": { treeRow: 20, editorTab: 25, activityStep: 16, toolCard: 20, menuItem: 22 },
 	"0": { treeRow: 22, editorTab: 27, activityStep: 20, toolCard: 24, menuItem: 26 },
