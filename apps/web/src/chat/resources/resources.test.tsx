@@ -211,8 +211,9 @@ test("the card shows Commands, Subagents and MCP columns of one-line live rows o
 	expect(html).toMatch(/data-kind="subagent" data-highlighted="true"/);
 	expect(html).toMatch(/data-kind="command" data-highlighted="false"/);
 	expect(openingTag(html, 'resources-card-column" data-kind="subagent')).toContain(
-		"bg-control-bg-selected",
+		"before:bg-border-default",
 	);
+	expect(html).not.toContain("bg-control-bg-selected");
 	expect(columnHtml(html, "subagent")).toMatch(/<h3 class="[^"]*text-text-default/);
 	expect(columnHtml(html, "command")).toMatch(/<h3 class="[^"]*text-text-subtle/);
 	expect(html).not.toMatch(/primary-subtle|before:bg-primary/);
@@ -253,6 +254,11 @@ test("the card shows Commands, Subagents and MCP columns of one-line live rows o
 	const twoColumns = renderCard({ commands: [command], subagents: [child] });
 	expect(twoColumns.match(/data-testid="resources-card-column"/g)).toHaveLength(2);
 	expect(twoColumns).toContain("@[560px]:grid-cols-2");
+
+	const alone = renderCard({ subagents: [child], highlight: "subagent" });
+	expect(openingTag(alone, 'resources-card-column" data-kind="subagent')).not.toContain(
+		"before:bg-border-default",
+	);
 
 	const docked = renderCard({ commands: [command], placement: "docked", pinned: true });
 	expect(docked).toContain('data-placement="docked"');
