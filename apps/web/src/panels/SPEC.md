@@ -547,8 +547,10 @@ two working modes are a visible choice, not a hidden default. The cards by state
 **"Start a new project"** (primary, `welcome-cta`) + **"Open project"** (or "Open project" alone as the
 primary against a host below `ONBOARDING_PROTOCOL_VERSION`) + **"Chat without a project"** (when `canStartProjectlessChat` is true), with `WelcomeGuideLinks` beneath; **project + `hasSpecs`** → **"Start building"** (primary) + "Work in
 project folder"; **project + no specs** → a spec-first **"Set up project"** (primary) + "Start building"
-+ "Work in project folder". **"Open project" appears only in the no-projects state** — where, with
-"Start a new project", it's the only possible action; once a project is shown, opening another is the projects-rail **"+"** (the same
++ "Work in project folder". The setup badge and icon share the header row; longer translations wrap
+and grow the card rather than covering the icon or crowding the title. **"Open project" appears only
+in the no-projects state** — where, with "Start a new project", it's the only possible action; once a
+project is shown, opening another is the projects-rail **"+"** (the same
 dropdown), so Welcome stays the *work-in-this-project* surface. That card hangs the shared
 **`AddProjectMenu`** dropdown off it (same menu as the projects-rail "+": Start a new project… (when the
 caller passes `onStartNew`, i.e. the host supports `project.create`) / Open project / Enter folder
