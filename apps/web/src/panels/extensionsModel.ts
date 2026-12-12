@@ -369,14 +369,15 @@ export function jumpClearsFilter(id: string): boolean {
 }
 
 const INSTALLED_TAB_IDS: ReadonlySet<string> = new Set([
-	SETTING.installPackage.id,
 	SETTING.bundledExtensions.id,
 	SETTING.installedPackages.id,
 ]);
 
 /** Where a search jump to `id` lands on the Extensions page, or `null` when the page does not own it (yet). */
 export function jumpView(id: string, items: readonly ExtensionItem[]): ExtensionsView | null {
-	if (id === SETTING.extensionBrowse.id) return { tab: "discover" };
+	if (id === SETTING.extensionBrowse.id || id === SETTING.installPackage.id) {
+		return { tab: "discover" };
+	}
 	if (id === SETTING.extensionFiles.id) return { advanced: true };
 	const owner = items.find((item) => detailSettingIds(item).includes(id));
 	if (owner) return { detail: owner.key };

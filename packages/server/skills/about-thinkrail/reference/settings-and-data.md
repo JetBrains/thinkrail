@@ -19,8 +19,10 @@ Open Settings with `⌘,` / `Ctrl+,` (desktop), the gear button, or the command 
   hint mode, web access, Insights), community ThinkRail extensions and `pi` packages (user or repo
   scope) in one list, problems and updates pinned under **Needs attention**, a details view per
   extension (its settings, version, Update / Remove) and **Advanced** for hand-added extension
-  files; a **Discover** tab for the community catalog; **Add extension** installs by
-  npm/git/folder.
+  files; a **Discover** tab for the community catalog (one safety note, search, a listing per line with
+  what it adds and **Install**) whose **Install from a link…** installs by npm/git/folder or pi.dev
+  link. **Add extension** opens Discover. The install dialog asks **Where should it work?** — All my
+  projects or Only <project> (a ThinkRail extension always works in all projects).
 - **Settings › Skills** — **Skills from other agents** (Claude Code, Codex, Copilot, Gemini, Claude
   plugins) for every project that hasn't chosen for itself; per-project choices live in a chat's
   Skills dialog.

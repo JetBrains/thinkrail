@@ -231,8 +231,8 @@ server half composes, because a UI-only extension has none and the agent backend
 - Host runtime (`extensions.json`, install root, loader, status file, web-half URLs):
   [[submodule-server-extensions-installed]]; web runtime (shared modules, loader, tool registry):
   [[submodule-web-extensions]].
-- Settings → Extensions rows, the install dialog and Browse: [[submodule-web-panels]]; the catalog read
-  behind Browse: [[submodule-server-extension-catalog]].
+- Settings → Extensions rows, the install dialog and the Discover tab: [[submodule-web-panels]]; the
+  catalog read behind Discover: [[submodule-server-extension-catalog]].
 - The agent's `making-thinkrail-extensions` skill: [[submodule-server-extensions-installed]] § Decisions,
   "The agent's path in".
 
@@ -242,7 +242,7 @@ server half composes, because a UI-only extension has none and the agent backend
   and no isolation: the server half can already run anything on the machine, so a second gate adds a
   prompt, not protection. Scope is **global only** — a repository cannot bring an extension into a
   teammate's app.
-- **One install flow, one list.** The existing install dialog (Settings → Extensions → Add extension) and
+- **One install flow, one list.** The existing install dialog (Settings → Extensions → Discover → Install from a link…) and
   the one Installed list hold extensions and plain pi packages side by side; the fetched `package.json` decides the kind. A `thinkrail` manifest
   wins over a `pi` manifest in the same package: it is declared in ThinkRail's file, never in pi's
   settings, so its pi resources reach sessions only through its server half — one registration per tool.
@@ -383,7 +383,7 @@ minor and its own snapshot. It imports no pi value at runtime. The in-repo `exte
 
 **Catalog** — one file, `thinkrail.ai/extensions/catalog.json`, lists every npm package carrying the
 `thinkrail-extension` keyword whose latest `package.json` has a valid manifest. An extension distributed
-by git URL or folder installs but is not listed. The app's Browse reads this file; the website that
+by git URL or folder installs but is not listed. The app's Discover tab reads this file; the website that
 builds and publishes it ships separately.
 
 ```json
@@ -410,10 +410,10 @@ builds and publishes it ships separately.
 
 `title`, `author` and `repository` are optional. A listing shows which halves exist, not tool names:
 those live in code a catalog cannot run. **No preview images:** a manifest may carry `image`, but nothing
-fetches or shows it — an author-chosen URL would expose the address of every user who opened Browse —
-so the host accepts and ignores an `image` in the file. The app's Browse gets the file through the host,
+fetches or shows it — an author-chosen URL would expose the address of every user who opened Discover —
+so the host accepts and ignores an `image` in the file. The app's Discover tab gets the file through the host,
 never from the browser, and offers Install only for a listing whose `api` this app can load; an
-incompatible listing is marked and cannot be installed from Browse.
+incompatible listing is marked and cannot be installed from Discover.
 
 ## Members
 

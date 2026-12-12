@@ -16,7 +16,7 @@ The user asked you to write it **and install it**: do both, without asking for a
 ## Is it an extension at all?
 
 - Only agent tools or skills, no card wanted → a plain pi package also works (Settings → Extensions →
-  Add extension). Make an extension when they want a card, a setting with a toggle, or ask for one.
+  Add extension → Install from a link…). Make an extension when they want a card, a setting with a toggle, or ask for one.
 - Wrapping an external service that already has an MCP server → configure the MCP server instead (the
   `managing-mcp-servers` skill). An MCP server is not an extension.
 - Changing ThinkRail's own code or its built-in extensions → ordinary repository work, not this skill.

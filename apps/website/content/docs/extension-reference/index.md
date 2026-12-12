@@ -276,7 +276,8 @@ another API major.
 
 ## Installing and loading
 
-**Sources.** `~/.thinkrail/extensions.json` accepts these sources, and so does Add extension:
+**Sources.** `~/.thinkrail/extensions.json` accepts these sources, and so does **Install from a link…** (Settings → Extensions → Discover; **Add extension** on an older
+ThinkRail without Discover):
 
 - `npm:<name>`, optionally with a version, as `npm:<name>@<version>`;
 - a git repository, as `git:<host>/<path>` or an `https://`, `ssh://` or `git://` URL;
@@ -296,7 +297,7 @@ another API major.
 another. ThinkRail keeps other top-level fields when it writes the file. While the file does not parse,
 ThinkRail ignores it, keeps the extensions it had loaded and refuses to rewrite it.
 
-Add extension also accepts a folder relative to the open project (or to pi's folder without one),
+Install from a link… also accepts a folder relative to the open project (or to pi's folder without one),
 which it saves as an absolute path, and pi's own forms, such as a `pi install` command.
 
 **Installing.** An npm or git source is installed with the npm command configured for pi (`npm` on the
@@ -305,7 +306,7 @@ which it saves as an absolute path, and pi's own forms, such as a `pi install` c
 `node_modules`. With `PI_OFFLINE` set to `1`, `true` or `yes`, npm and git sources are not installed; folders still load. A
 failed install is retried when you update the extension or restart ThinkRail.
 
-Add extension decides the kind from the fetched `package.json`: a package with a `thinkrail`
+Install from a link… decides the kind from the fetched `package.json`: a package with a `thinkrail`
 manifest is installed as an extension, for you, in every project; any other package is installed as a
 pi package, exactly as before extensions existed. `extensions.json` holds extensions only: another
 package listed there is a failed row.

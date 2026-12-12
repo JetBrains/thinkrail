@@ -36,12 +36,32 @@ export async function backToExtensions(page: Page): Promise<Locator> {
 	return section;
 }
 
-/** Selects the Discover tab, which hosts Browse. */
+/** Selects the Discover tab: community listings and Install from a link…. */
 export async function openDiscover(page: Page): Promise<Locator> {
 	const tab = page.getByTestId("extensions-tab-discover");
 	await tab.click();
 	await expect(tab).toHaveAttribute("aria-selected", "true");
 	return page.getByTestId("settings-extensions");
+}
+
+/** Add extension → Discover → Install from a link…: the install dialog at its source step. */
+export async function openInstallFromLink(page: Page): Promise<Locator> {
+	await page.getByTestId("extensions-add").click();
+	await expect(page.getByTestId("extensions-tab-discover")).toHaveAttribute(
+		"aria-selected",
+		"true",
+	);
+	await page.getByTestId("extension-browse-footer").getByTestId("packages-install").click();
+	const dialog = page.getByTestId("install-package-dialog");
+	await expect(dialog.getByTestId("install-package-body")).toHaveAttribute("data-step", "form");
+	return dialog;
+}
+
+/** Selects the Installed tab's list again, e.g. after installing from Discover. */
+export async function openInstalledTab(page: Page): Promise<void> {
+	const tab = page.getByTestId("extensions-tab-installed");
+	await tab.click();
+	await expect(tab).toHaveAttribute("aria-selected", "true");
 }
 
 /** Opens Advanced (extension files added by hand) from the bottom of the Installed list. */

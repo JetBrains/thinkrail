@@ -58,7 +58,7 @@ function card(page: import("@playwright/test").Page, name: string) {
 	return page.locator(`[data-testid="extension-browse-card"][data-name="${name}"]`);
 }
 
-test("Browse lists the catalog with search, installed and incompatible marks, installs from its confirm step and never contacts another origin", async ({
+test("Discover lists the catalog with search, installed and incompatible marks, installs from its confirm step and never contacts another origin", async ({
 	page,
 }) => {
 	test.setTimeout(120_000);
@@ -70,20 +70,24 @@ test("Browse lists the catalog with search, installed and incompatible marks, in
 	await serveExtensionCatalog(page, LISTINGS);
 	await declareExtensions(page, [PALETTE_DIR]);
 	const section = await openExtensionsSettings(page);
-	await openDiscover(page);
+	await section.getByTestId("extensions-add").click();
+	await expect(page.getByTestId("extensions-tab-discover")).toHaveAttribute(
+		"aria-selected",
+		"true",
+	);
 	const browse = section.getByTestId("settings-extension-browse");
-	await expect(browse.getByTestId("extension-browse-trust")).toContainText(
-		"Listings are automatic and unreviewed",
+	await expect(browse.getByTestId("extension-browse-trust")).toHaveText(
+		"Community extensions aren't reviewed. Each one runs code on your computer — install ones you trust.",
 	);
 	await expect(browse.getByTestId("extension-browse-card")).toHaveCount(3);
 
 	const weather = card(page, "thinkrail-ext-weather");
 	await expect(weather).toContainText("Weather");
-	await expect(weather).toContainText("thinkrail-ext-weather · Jane Doe");
-	await expect(weather).toContainText("1.2.0");
+	await expect(weather.getByTestId("extension-browse-byline")).toHaveText("by Jane Doe · v1.2.0");
 	await expect(weather).toContainText("Forecasts in chat.");
-	await expect(weather.getByTestId("extension-browse-tools")).toHaveText("Agent tools");
-	await expect(weather.getByTestId("extension-browse-cards")).toHaveText("Chat cards");
+	await expect(weather.getByTestId("extension-browse-adds")).toHaveText(
+		"Adds agent features · chat cards",
+	);
 	await expect(weather.getByTestId("extension-browse-npm")).toHaveAttribute(
 		"href",
 		"https://www.npmjs.com/package/thinkrail-ext-weather",
@@ -103,7 +107,7 @@ test("Browse lists the catalog with search, installed and incompatible marks, in
 	await expect(jira.getByTestId("extension-browse-incompatible")).toHaveText(
 		"Needs a newer ThinkRail",
 	);
-	await expect(jira.getByTestId("extension-browse-install")).toHaveCount(0);
+	await expect(jira.getByTestId("extension-browse-install")).toBeDisabled();
 
 	const search = browse.getByTestId("extension-browse-search");
 	await search.fill("forecast");
@@ -124,6 +128,10 @@ test("Browse lists the catalog with search, installed and incompatible marks, in
 	const dialog = page.getByTestId("install-package-dialog");
 	await expect(dialog.getByTestId("install-package-body")).toHaveAttribute("data-step", "confirm");
 	await expect(dialog).toContainText("Install Weather?");
+	await expect(dialog).toContainText("by Jane Doe · v1.2.0");
+	await expect(dialog.getByTestId("install-package-confirm-adds")).toHaveText(
+		"Adds agent features · chat cards",
+	);
 	await expect(dialog.getByTestId("install-package-confirm-source")).toHaveText(
 		"npm:thinkrail-ext-weather",
 	);
@@ -140,7 +148,7 @@ test("Browse lists the catalog with search, installed and incompatible marks, in
 	expect(requested.filter((url) => new URL(url).origin !== hostOrigin)).toEqual([]);
 });
 
-test("Browse says when the catalog is unreachable, keeps the Installed list working and recovers on Retry", async ({
+test("Discover says when the catalog is unreachable, keeps the Installed list working and recovers on Retry", async ({
 	page,
 }) => {
 	test.setTimeout(90_000);
@@ -156,6 +164,9 @@ test("Browse says when the catalog is unreachable, keeps the Installed list work
 	await expect(browse.getByTestId("extension-browse-failed")).toContainText(
 		"Your installed extensions keep working.",
 	);
+	await expect(
+		browse.getByTestId("extension-browse-footer").getByTestId("packages-install"),
+	).toBeVisible();
 	await page.getByTestId("extensions-tab-installed").click();
 	await expect(
 		section.locator(`[data-testid="extension-list-row"][data-name="${PALETTE_NAME}"]`),
@@ -170,4 +181,29 @@ test("Browse says when the catalog is unreachable, keeps the Installed list work
 		"href",
 		"https://thinkrail.ai/docs/build-an-extension/",
 	);
+});
+
+test("at 320 px a listing's actions wrap under its text, so Install is reachable without scrolling sideways", async ({
+	page,
+}) => {
+	await openAppFresh(page);
+	await serveExtensionCatalog(page, LISTINGS);
+	await openExtensionsSettings(page);
+	await openDiscover(page);
+	await page.setViewportSize({ width: 320, height: 720 });
+	const weather = card(page, "thinkrail-ext-weather");
+	const install = weather.getByTestId("extension-browse-install");
+	await install.scrollIntoViewIfNeeded();
+	const content = page.locator("[data-settings-content]");
+	const overflow = await content.evaluate((node) => node.scrollWidth - node.clientWidth);
+	expect(overflow, "the settings content scrolls sideways").toBeLessThanOrEqual(0);
+	const [row, button, text] = await Promise.all([
+		weather.boundingBox(),
+		install.boundingBox(),
+		weather.getByText("Forecasts in chat.").boundingBox(),
+	]);
+	if (!row || !button || !text) throw new Error("the listing is not laid out");
+	expect(button.x + button.width).toBeLessThanOrEqual(row.x + row.width);
+	expect(button.x + button.width).toBeLessThanOrEqual(320);
+	expect(button.y).toBeGreaterThanOrEqual(text.y + text.height);
 });

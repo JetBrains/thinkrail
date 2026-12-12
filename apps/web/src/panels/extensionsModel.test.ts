@@ -382,7 +382,7 @@ describe("settings and search jumps", () => {
 		expect(jumpView("extension-files", items)).toEqual({ advanced: true });
 		expect(jumpView("installed-packages", items)).toEqual({ tab: "installed" });
 		expect(jumpView("bundled-extensions", items)).toEqual({ tab: "installed" });
-		expect(jumpView("install-package", items)).toEqual({ tab: "installed" });
+		expect(jumpView("install-package", items)).toEqual({ tab: "discover" });
 		expect(jumpView("installed-extension-not-loaded-yet", items)).toBeNull();
 		expect(jumpView("font-size", items)).toBeNull();
 	});

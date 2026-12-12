@@ -128,8 +128,8 @@ machine.
   view lists the extensions, skills and prompts it contains. `pi`'s built-in MCP client and tool
   search are under **Settings › MCP servers** (Engine features).
 - **ThinkRail extensions:** add agent tools, skills, boolean settings, and custom chat cards.
-  Install from **Settings › Extensions** (its **Discover** tab lists the community catalog; **Add
-  extension** takes an npm/git/local source), or ask the agent to build and install one
+  Install from **Settings › Extensions** (**Add extension** opens its **Discover** tab, which lists the
+  community catalog; **Install from a link…** there takes an npm/git/local source), or ask the agent to build and install one
   (`making-thinkrail-extensions`).
 - **The Extensions page:** the **Installed** tab is one list of everything installed — badged
   **Built in**, **Community** or **pi package** — with failures, missing installs and updates pinned
