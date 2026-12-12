@@ -41,7 +41,7 @@ export class FileListUnavailable extends Error {
 	override readonly name = "FileListUnavailable";
 }
 
-const decoder = new TextDecoder();
+const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
 
 export function isHiddenFromSearch(path: string): boolean {
 	return path.split("/").some((segment) => HIDDEN_DIRECTORIES.has(segment));
