@@ -1594,9 +1594,12 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     even with a draft — or focused but empty**. *Empty* means no text, attachments, pending decodes,
     errors, slot session, upload or dictation. The focused-empty case exists because a send (a clicked Send returns
     focus to the field before the disabled button could drop it) and chat landing both leave focus in the field: a focus-only rule kept the full box exactly while the user
-    watched the agent work. Within it, a pointer press on the island or Tab (that key only expands;
-    Shift+Tab still leaves backward) sets `opened`, which a blur or an accepted send clears; typing the first character expands
-    by the rule itself.
+    watched the agent work. So the box **expands only when there is something in it** (user-settled
+    2026-12, round 5): a press on the island, `Mod+L` and Tab focus the field without expanding it; the
+    first typed character, a paste or an attachment expands it by the rule itself, and a field already
+    holding a draft expands as soon as it is focused, so the draft is visible. *Superseded:* a press or Tab
+    set an `opened` flag that expanded the empty box — it opened the full box when the user only meant to
+    look, and Tab now moves on as in any field.
   - **One textarea.** The island restyles the same shell and keeps the textarea rendered as its one-line
     field — visible, focusable, fillable — so region landing, focus recovery (`canFocus` needs a box),
     `data-focus-default`, the dictation fallback, `applyEdit` and every e2e `fill()` keep working; model

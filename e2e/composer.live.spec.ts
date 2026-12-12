@@ -40,6 +40,9 @@ test("a working turn rides the island, and opening it shows the complete action 
 	await expect(composer).toHaveAttribute("data-collapsed", "true");
 	await expect(page.getByTestId("composer-island-status")).toHaveAttribute("data-kind", "live");
 	await page.getByTestId("composer-island-status").click();
+	await expect(input).toBeFocused();
+	await expect(composer).toHaveAttribute("data-collapsed", "true");
+	await page.keyboard.type("A");
 	await expect(composer).toHaveAttribute("data-collapsed", "false");
 	await expect(page.getByTestId("send-menu")).toBeVisible();
 	await expect(composer).toHaveAttribute("data-expanded", "true");
@@ -72,7 +75,7 @@ test("model picker plus file and portable-skill completion use the live session 
 	tag: "@agent",
 }, async ({ page }) => {
 	await openChat(page);
-	await page.getByTestId("chat-composer-shell").click();
+	await page.getByTestId("chat-input").fill("Which model is this?");
 
 	const modelSelector = page.getByTestId("model-selector");
 	await expect(modelSelector).toBeEnabled();
