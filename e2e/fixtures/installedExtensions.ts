@@ -44,7 +44,11 @@ export const PALETTE_RATINGS = PALETTE_DETAILS.colors.map((color) => color.contr
 const DECLARATIONS = join(E2E_DATA_DIR, "extensions.json");
 const FIXTURES = fileURLToPath(new URL("./extensions/", import.meta.url));
 
-export type ExtensionFixture = "incompatible" | "broken-server" | "throwing-card";
+export type ExtensionFixture =
+	| "incompatible"
+	| "broken-server"
+	| "throwing-card"
+	| "provider-catalog";
 
 /** A fresh copy of a fixture extension folder under the lane's disposable data dir. */
 export function stageExtensionFixture(fixture: ExtensionFixture): string {

@@ -6,9 +6,12 @@ import {
 	closeSettings,
 	enterDefaultWorkspace,
 	expandAllRoutineGroups,
+	expandModelGroup,
 	openAppFresh,
 	openFixtureProject,
 	openPersistedChat,
+	openWorkspaceChat,
+	revealModelGroups,
 	settingsDialog,
 } from "./fixtures/app";
 import {
@@ -26,8 +29,20 @@ import {
 } from "./fixtures/installedExtensions";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
+import type { E2eWire } from "./fixtures/wire";
 
 const BASE_TS = 1_700_940_000_000;
+const CATALOG_PROVIDER = "e2e-catalog";
+const CATALOG_MODEL = "e2e-catalog-model";
+const CATALOG_OPTION = `[data-testid="model-option"][data-model-id="${CATALOG_MODEL}"]`;
+
+function inCatalog(wire: E2eWire): Promise<boolean> {
+	return wire
+		.request("model.list", {})
+		.then((models) =>
+			models.some((model) => model.provider === CATALOG_PROVIDER && model.id === CATALOG_MODEL),
+		);
+}
 
 test.afterEach(async ({ page }) => {
 	if (page.isClosed() || !page.url().startsWith("http")) return;
@@ -138,6 +153,25 @@ test("the palette sample installs from its folder through the dialog and lists w
 	).toHaveAttribute("data-active", "false");
 	await expect(page.getByTestId("settings-bundled-extensions")).toContainText("Visualize");
 	await expect(page.getByTestId("settings-bundled-extensions")).not.toContainText("Palette");
+});
+
+test("an installed extension's provider joins the catalog and the picker without a new chat", async ({
+	page,
+}) => {
+	test.setTimeout(120_000);
+	await openWorkspaceChat(page);
+	const source = stageExtensionFixture("provider-catalog");
+	expect(await withWire(page, inCatalog)).toBe(false);
+	await declareExtensions(page, [source]);
+	await withWire(page, async (wire) => {
+		await expect.poll(() => inCatalog(wire), { timeout: 60_000 }).toBe(true);
+		const report = await wire.request("provider.status", {});
+		expect(report.providers.map((provider) => provider.id)).toContain(CATALOG_PROVIDER);
+	});
+	await page.getByTestId("model-selector").last().click();
+	await revealModelGroups(page);
+	await expandModelGroup(page, CATALOG_PROVIDER);
+	await expect(page.locator(CATALOG_OPTION).first()).toBeVisible();
 });
 
 test("an extension asked for at repository scope installs globally in one click", async ({
