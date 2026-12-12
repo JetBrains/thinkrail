@@ -14,7 +14,7 @@ The product is built around the `pi` agent, run **in-process** (`createAgentSess
 launchers share the same host library: the retained CLI boots the engine host and opens a browser,
 while Electrobun packages that host with a native system-webview shell. The desktop profile is local
 only; a later shared-client profile can dial an existing host. The UI ships independently of the host and
-dials it over the network; a phone reaches the selected host over Tailscale.
+dials it over the network. Hosts, people and clients across machines follow [[remote-access]].
 
 ## Topology — three rings
 
@@ -106,8 +106,9 @@ dependency. This keeps test process drivers outside both launchers and the serve
    search can rank with the same copy); adding one updates this decision. `server.welcome` carries a
    protocol version so an independently-shipped UI can detect host-version drift.
 4. **Transport endpoint is a parameter.** Defaults to same-origin (`location.host`); a remote browser,
-   desktop, or mobile client points it at the selected host's Tailscale MagicDNS name. Native resume state
-   is keyed by backend profile so ids from one host are never interpreted against another.
+   desktop, or mobile client points it at the selected host. Native resume state is keyed by backend
+   profile so ids from one host are never interpreted against another. Reaching a host on another machine,
+   and one window over several hosts, is decided in [[remote-access]].
 5. **UI = panels + shell.** Layout-agnostic, store-driven panels (project→workspace nav, file tree,
    the code renderer, changes/diff, workspace-local review, terminal, chat, composer) never know their
    arrangement. Each desktop frontend window owns one locally persisted, resource-free workbench frame: a
@@ -153,7 +154,10 @@ dependency. This keeps test process drivers outside both launchers and the serve
    403 to a `Host` that is not loopback, an IP literal, the bind host, a Tailscale `*.ts.net` name or a
    `THINKRAIL_ALLOWED_HOSTS` entry (DNS rebinding), and a WebSocket upgrade whose `Origin` is present but
    not that `Host` — `null` included — is refused too (cross-site hijacking). Non-browser clients send no
-   `Origin` and stay unaffected; the wire still carries no token or account ([[submodule-server-host]]).
+   `Origin` and stay unaffected ([[submodule-server-host]]). Every connection is the local owner today, yet
+   every wire request, byte route and side socket already passes one authorization check
+   ([[submodule-server-access]]); the people, devices and grants that will make other principals, and why
+   loopback alone stops implying the owner, are decided in [[remote-access]].
 8. **Hydrate-then-stream (every client reconstructs domain state from the host).** A client never relies on
    having *witnessed* events to know domain state—on connect it **reads** current state, then **subscribes**
    to live deltas. The host exposes `project.list` / `workspace.list` / **`session.list`** /

@@ -60,7 +60,8 @@ Durable decisions every feature follows; [[architecture]] carries the structure 
   pi's numbers stay the headline. Analysis derived from pi-recorded facts — subagent spend outside pi's
   own total, an estimate — is computed by the host, never the browser, and always labelled with its origin.
 - **The user's own tools and credentials.** Git, GitHub, and model access go through the user's `git`,
-  `gh`, `central` CLI, and pi's provider auth; ThinkRail keeps no accounts or tokens of its own.
+  `gh`, `central` CLI, and pi's provider auth; ThinkRail keeps no cloud accounts or provider tokens of its
+  own.
 - **Trust is explicit.** What a cloned repository could inject into the agent — its committed skill
   aliases, pi's own project resources (`.pi/` settings, extensions, skills, prompts, subagent definitions),
   and MCP servers it defines — loads only after a per-project trust grant; a repo-defined MCP server also
@@ -233,5 +234,6 @@ Only these are excluded by decision. Anything neither listed above nor excluded 
 forbidden.
 
 - **A second agent runtime**, or any host-side agent loop or prompt assembly (see Principles).
-- **ThinkRail accounts or a login UI.** Who may reach a host is decided by the network — Tailscale ACLs
-  and device identity ([[architecture]]).
+- **Cloud accounts or a ThinkRail-run service.** Who may reach a host is kept on that host — its people,
+  their device keys and grants, optionally Tailscale identity — and every node runs on a machine the user
+  controls ([[remote-access]]).

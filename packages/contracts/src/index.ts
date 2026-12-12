@@ -146,6 +146,18 @@ export {
 	parseMatchTerms,
 	prepareContent,
 } from "./match";
+export type {
+	AccessResourceKind,
+	AccessResourceParam,
+	MethodAccess,
+	MethodPolicy,
+} from "./methodAccess";
+export {
+	ACCESS_RESOURCE_KINDS,
+	accessIncludes,
+	METHOD_ACCESS_LEVELS,
+	METHOD_POLICIES,
+} from "./methodAccess";
 export type * from "./nativeClient";
 export type * from "./piProtocol";
 export {
