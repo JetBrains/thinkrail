@@ -471,7 +471,7 @@ export function ResourceRow({
 				testId="resource-stop"
 				disabled={stopDisabled}
 				danger
-				compact={!option}
+				compact
 				onClick={onStop}
 			>
 				<RiStopFill className="size-14" />
@@ -493,7 +493,7 @@ export function ResourceRow({
 				data-selected={selected || undefined}
 				className={cn(
 					LIST_ROW,
-					"group min-h-32 min-w-0 items-center rounded-sm px-8 py-4 hover:bg-control-bg-hovered",
+					"group min-h-panel-row min-w-0 items-center rounded-sm px-8 hover:bg-control-bg-hovered",
 					selected && "bg-control-bg-selected",
 				)}
 			>

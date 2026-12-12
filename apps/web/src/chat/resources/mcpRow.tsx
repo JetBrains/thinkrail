@@ -158,7 +158,7 @@ function McpOption({
 			data-selected={selected || undefined}
 			className={cn(
 				LIST_ROW,
-				"min-h-32 min-w-0 items-center rounded-sm px-8 py-4 hover:bg-control-bg-hovered",
+				"min-h-panel-row min-w-0 items-center rounded-sm px-8 hover:bg-control-bg-hovered",
 				selected && "bg-control-bg-selected",
 			)}
 		>
@@ -298,9 +298,9 @@ export function McpServerSection({
 		<section
 			data-testid="resources-mcp"
 			aria-label={t("resources.mcp.title")}
-			className="col-span-full grid grid-cols-subgrid gap-y-2"
+			className="col-span-full grid grid-cols-subgrid border-border-muted not-first:mt-4 not-first:border-t not-first:pt-4"
 		>
-			<div className="col-span-full flex items-center gap-4 px-8 pt-8 pb-2 text-text-subtle">
+			<div className="col-span-full flex h-24 items-center gap-4 px-8 text-text-subtle">
 				<RiPlugLine aria-hidden className="size-12 shrink-0 text-text-muted" />
 				<h3 className="tr-text-eyebrow">{t("resources.mcp.title")}</h3>
 				<span className="tr-text-metadata">· {servers.length}</span>
