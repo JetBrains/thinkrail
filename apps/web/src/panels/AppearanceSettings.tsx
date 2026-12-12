@@ -37,6 +37,7 @@ import {
 } from "@/themes";
 import { errorText, getTransport } from "@/transport";
 import { CustomThemesGroup } from "./CustomThemesSettings";
+import { DensityGroup } from "./DensitySettings";
 import { InterfaceZoomGroup } from "./InterfaceZoomSettings";
 import { useFolderActions } from "./SettingsFolder";
 import { THEME_RESET_PATCH } from "./settingDefaults";
@@ -466,6 +467,7 @@ export function AppearanceSettings() {
 					}}
 				/>
 			</SettingsGroup>
+			<DensityGroup />
 			<InterfaceZoomGroup bridge={pageZoom} />
 			<CustomThemesGroup
 				snapshot={userThemes}
