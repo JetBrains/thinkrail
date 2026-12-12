@@ -48,6 +48,10 @@ Arguments:
 
 Env:
   THINKRAIL_PORT / THINKRAIL_HOST   Defaults for --port / --host.
+  THINKRAIL_ALLOWED_HOSTS              Extra host names the app may be opened by, comma-separated
+                                       (e.g. box.lan,.example.com; a leading dot adds subdomains).
+                                       Loopback, IP addresses, the --host name and *.ts.net always
+                                       work (read by the host).
   THINKRAIL_STATIC_DIR                 Override the built web app served by the host.
   THINKRAIL_DATA_DIR                   App state dir: projects, worktrees, logs, themes, fonts,
                                        locales (default ~/.thinkrail; read by the host).

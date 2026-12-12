@@ -76,7 +76,7 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
 
 - **Owns:** `server.ts` (async `createServer` first asks auth to start Central artifact watching and publish
   the initial current PI runtime, falling back to plain PI with closed `load-failed` state when needed, then creates
-  `Bun.serve` with `/health`, `/ws` upgrade, a
+  `Bun.serve` — every request first through the request guard (§ Get right) — with `/health`, `/ws` upgrade, a
   **`GET /files/<workspaceId>/<relpath>`** route streaming a worktree file's raw bytes from `Bun.file`
   after classifying only its bounded 8 KiB head (via `fs`'s `resolveWorktreeFile` — path-contained; bad
   id/escape/miss → 404; `Cache-Control: no-store`, because the worktree moves under the URL) so the
@@ -124,9 +124,9 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   page loads only its own workspace's files — and `connect-src 'none'; worker-src 'none'; object-src 'none';
   form-action 'none'`. The page's scripts run (it is the user's own file, opened on purpose), but in an
   opaque origin that touches nothing of the app, and with no fetch or WebSocket they cannot reach the
-  host's unauthenticated wire (Decision 7). Never add CORS headers to it: they would let any website read
-  workspace files — any site can make an opaque-origin document, so even `Access-Control-Allow-Origin: null`
-  would. Known limitation that follows: what browsers fetch in CORS mode from the page's opaque origin — a
+  host's unauthenticated wire (Decision 7); the request guard refuses its `Origin: null` socket as well.
+  Never add CORS headers to it: they would let any website read workspace files — any site can make an
+  opaque-origin document, so even `Access-Control-Allow-Origin: null` would. Known limitation that follows: what browsers fetch in CORS mode from the page's opaque origin — a
   module script by `src` and `@font-face` files — does not load (classic scripts, inline modules,
   stylesheets, images and `data:` fonts do); lifting it needs an isolated preview origin, not CORS, the `fonts` poller's `fonts.changed` nudge reaching
   only sockets whose `?protocol=` is at least `FONTS_PROTOCOL_VERSION`; the **`/extensions/<name>/<token>/<file>`**
@@ -1325,11 +1325,34 @@ enabled/confirmed choice before entering analytics attribution.
   - **Bound.** One frame per pending stream key; there is no byte budget. Quarantine stays the safety
     net for everything else.
 - The host is the single place features are wired together — features never reach back into it.
+- **Every request passes the request guard (`requestGuard.ts`) before routing, else 403 `text/plain`.**
+  It closes DNS rebinding and cross-site WebSocket hijacking without a token or account ([[architecture]]
+  Decision 7).
+  - **`Host`, every route** (`/health` included). Accepted: an IP literal, `localhost`, the bind host when
+    it is a name, any `*.ts.net` name, and `THINKRAIL_ALLOWED_HOSTS` entries (comma-separated, read once at
+    `createServer`; a leading `.` or `*.` also admits subdomains, a `:port` is ignored). A missing `Host`
+    passes (no browser omits one), a malformed one is refused, and the 403 names the refused host and the
+    variable that admits it. A rebinding attacker controls only a DNS name, so an IP literal is never one.
+    `*.ts.net` is trusted by default: only Tailscale publishes those records, and `tailscale serve`
+    forwards its MagicDNS `Host` even to a loopback-bound host. Dotless names (MagicDNS short names, LAN
+    hosts) must be listed, because a hostile DNS search domain could rebind one.
+  - **`Origin`, upgrades only** (`/ws`, `/speech`). A present `Origin` must name the request's `Host`
+    (`host[:port]`, the `Host` default port read in the origin's scheme); `null` (an agent-written
+    `/view/` page, a sandboxed frame) and every other origin are refused. The scheme is not compared: a
+    TLS-terminating proxy (`tailscale serve` HTTPS) shows `https://` while the host sees HTTP, and only
+    one server listens on a host:port. A missing `Origin` passes: Bun's and Node's `WebSocket` (the e2e
+    wire included) send none, and the threat is a browser. Plain HTTP routes need no Origin rule: writes
+    need a preflight the host never answers (next rule), and cross-origin reads stay opaque without CORS.
+  - Same-origin clients pass unchanged: the Vite proxy keeps `Host` and `Origin` (`changeOrigin` off),
+    desktop loads `http://127.0.0.1:<port>`, e2e pages load `http://localhost:<port>`.
+  - A refusal warns through `logger("host")` with fixed text and a `RequestRefusedError`
+    (`HOST_NAME_NOT_ALLOWED` / `HOST_FOREIGN_ORIGIN`), at most once per code per minute, so a hostile
+    page cannot flood the support logs; the refused name never enters the log (request-derived).
 - **An upload must carry its guard header, else 403:** a font `X-ThinkRail-Request: font-upload`
   (`USER_FONT_UPLOAD_HEADER`), a chat attachment `X-ThinkRail-Request: attachment-upload`
-  (`CHAT_ATTACHMENT_UPLOAD_HEADER`). The host has no auth, no Origin check and no CORS ([[architecture]]
-  Decision 7). A cross-origin upload needs a CORS preflight — by the `PUT` method, and by the non-simple
-  header whatever the method — which both routes answer 405 with no `Access-Control-*` headers, so another
+  (`CHAT_ATTACHMENT_UPLOAD_HEADER`). The host has no auth and no CORS, and checks `Origin` only on socket
+  upgrades ([[architecture]] Decision 7). A cross-origin upload needs a CORS preflight — by the `PUT`
+  method, and by the non-simple header whatever the method — which both routes answer 405 with no `Access-Control-*` headers, so another
   website's write never leaves the browser; the same-origin client needs no preflight. Never add CORS
   headers to `/fonts/` or `/attachments/`, and keep the header check should either route ever accept a
   simple method such as `POST`. They are the host's only HTTP writes because the alternatives fail the
