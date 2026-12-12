@@ -8,7 +8,11 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { EXTENSION_LOAD_TIMEOUT_MS, withForcedJitiTransform } from "../extensions";
 import { logger } from "../log";
-import { accountAvailableModels, type ModelAvailabilityRuntime } from "./modelAvailability";
+import {
+	accountAvailableModels,
+	isHiddenProvider,
+	type ModelAvailabilityRuntime,
+} from "./modelAvailability";
 import { advancePiExtensionCache, createPiSettings, piResourcePathKey } from "./packages";
 
 const log = logger("agent");
@@ -56,7 +60,9 @@ function captureProviderStatus(runtime: ModelRuntime): {
 	ids: ReadonlySet<string>;
 	names: ReadonlyMap<string, string>;
 } {
-	const providers = runtime.getProviders?.() ?? [];
+	const providers = (runtime.getProviders?.() ?? []).filter(
+		(provider) => !isHiddenProvider(provider.id),
+	);
 	return {
 		ids: new Set(providers.map((provider) => provider.id)),
 		names: new Map(providers.map((provider) => [provider.id, provider.name])),

@@ -218,6 +218,48 @@ describe("PI runtime generations", () => {
 		await turn;
 	});
 
+	test("a new chat never runs on a model pi picked that the host does not offer", async () => {
+		const credentials = new InMemoryCredentialStore();
+		await credentials.modify("google-ai-ultra", async () => ({
+			type: "oauth",
+			access: "access",
+			refresh: "refresh",
+			expires: Date.now() + 3_600_000,
+		}));
+		const runtime = await ModelRuntime.create({
+			credentials,
+			modelsPath: null,
+			allowModelNetwork: false,
+		});
+		configurePiRuntime(runtime);
+		expect(runtime.getAvailableSnapshot().some((m) => m.provider === "google-ai-ultra")).toBe(true);
+		expect(await listAvailableModels()).toEqual([]);
+
+		const created = await createSession({ workspaceId: "workspace-generation", cwd });
+		expect(created.model).toBeNull();
+		const opened = await getSessionMessages(created.sessionId, "workspace-generation", cwd);
+		expect(opened.summary.model).toBeNull();
+		await expect(promptSession(created.sessionId, "hello")).rejects.toThrow(
+			"No model is selected for this chat. Choose a model to continue.",
+		);
+		const hidden = runtime.getModels("google-ai-ultra")[0];
+		if (!hidden) throw new Error("pi lists no Google AI Ultra model");
+		await expect(setSessionModel(created.sessionId, toWireModel(hidden))).rejects.toThrow(
+			"Unknown or unavailable model",
+		);
+	});
+
+	test("a chat pi found no model for is not held back by the unoffered-model guard", async () => {
+		configurePiRuntime(await runtimeWithFaux(false));
+		const created = await createSession({ workspaceId: "workspace-generation", cwd });
+		const failure = await promptSession(created.sessionId, "hello").then(
+			() => undefined,
+			(error: unknown) => (error instanceof Error ? error.message : String(error)),
+		);
+		expect(failure).toBeDefined();
+		expect(failure).not.toContain("Choose a model to continue");
+	});
+
 	test("a disk reattach never sends on a model the user did not choose", async () => {
 		setSessionManagerFactory((sessionCwd) => SessionManager.create(sessionCwd));
 		const session = await liveSession();

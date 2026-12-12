@@ -27,13 +27,15 @@ pi does not export `loadMcpConfig` / `validateMcpServerConfig` / its writers, an
 and `dist/extensions/mcp/config.js` (MIT). The rules that matter for safety are the same by
 construction and pinned by `config.test.ts`, which runs the same fixtures through pi's installed loader
 (reached by its dist path, since the package `exports` map hides it) and ours: server-name charset,
+the shared `enabled` / `protocol` / `description` / `timeout` fields,
 exposure values and the `codemode-deferred` alias, `toolExposure` shape, `type: "sse"` rejection,
 URL/`headers`/`args`/`env`/`cwd` typing, OAuth (`callbackUrl` loopback-only, `callbackPort`
 consistency, CIMD constraints, `authServerMetadataUrl`), `auth.provider` only with https or loopback and
 **never in the project file**, project override entries (`enabled` / `exposure` / `toolExposure` only, on
 an existing global server, reported merged with `scope: "global"` and an `override` path), and the
-`-`/`_` namespace clash. Re-verify on every pi bump; a parity failure is a port bug, never a reason to
-relax a rule. One leading UTF-8 BOM is ignored consistently by the loader, writers, and raw-entry
+`-`/`_` namespace clash. The port checks in pi's order (shared fields, transport fields, exposures,
+`auth`), so an entry with several mistakes reports pi's first error. Re-verify on every pi bump; a
+parity failure is a port bug, never a reason to relax a rule. One leading UTF-8 BOM is ignored consistently by the loader, writers, and raw-entry
 occupancy/fingerprint reads. A successful edit writes ordinary JSON without the BOM; a refused edit or
 removal of an absent name preserves the original bytes. This keeps Windows-authored files editable
 without bypassing approvals or treating an occupied name as absent.
@@ -71,7 +73,8 @@ without bypassing approvals or treating an occupied name as absent.
   token-prefixed arguments masked; `${VAR}` references stay, and arguments with spaces, quotes or nothing in
   them are JSON-quoted so the line is unambiguous (the approve dialog shows it as what runs).
 - `status.ts` — parsers for pi's two status texts (`formatStatus` lines `name: state[, N tools] (exposure)`
-  with indented errors, and the startup attention notice) and `deriveMcpServerStatuses()`; the formats are
+  with indented errors, and the startup attention notice, whose stateless demoted-tools lines are
+  skipped) and `deriveMcpServerStatuses()`; the formats are
   pinned by fixtures and re-checked on every pi bump; multiline configuration diagnostics do not discard
   valid server rows, and parsed details are redacted before anything else sees them.
 - `log.ts` — `readMcpServerLog(name)` → `McpServerLog`: pi appends every `notifications/message` a

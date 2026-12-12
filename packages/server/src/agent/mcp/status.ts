@@ -5,6 +5,7 @@ export const MCP_ATTENTION_PREFIX = "MCP servers need attention:";
 const NO_SERVERS_PREFIX = "No MCP servers configured.";
 const EXPOSURE_SUFFIX = / \((codemode|deferred|direct|hidden)\)$/;
 const SERVER_LINE = /^([A-Za-z0-9_-]+): (.*)$/;
+const DEMOTED_TOOLS_SUFFIX = " only reachable from codemode (parameter names providers reject)";
 
 export interface ParsedMcpServerStatus {
 	state: McpServerState;
@@ -76,9 +77,8 @@ export function parseMcpAttentionNotice(text: string): ParsedMcpStatus | null {
 			continue;
 		}
 		const match = SERVER_LINE.exec(line);
-		if (match?.[1] && match[2] !== undefined) {
-			servers.set(match[1], { ...stateOf(match[2]), detail: redactMcpText(line) });
-		}
+		if (!match?.[1] || match[2] === undefined || match[2].endsWith(DEMOTED_TOOLS_SUFFIX)) continue;
+		servers.set(match[1], { ...stateOf(match[2]), detail: redactMcpText(line) });
 	}
 	return { servers, configErrors };
 }

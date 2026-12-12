@@ -427,7 +427,9 @@ post-export secret check, redaction, and the provenance of every figure it repor
   entry's contribution is measured once (characters, no text kept) and `ContextLedger` replays the active
   branch the way pi builds a request: system messages patch sections by name and tools by name (`skills`
   and `tools` sections count as their own categories), the latest compaction keeps its summary, its
-  `firstKeptEntryId` range and its `systemMessage` checkpoint, context edits omit or replace their target.
+  `firstKeptEntryId` range and its `systemMessage` checkpoint, context edits omit or replace their target,
+  and a `!!` shell command (`excludeFromContext`) counts nothing because pi never sends it; the request
+  diff leaves it out too.
   A model call's request is the ledger before its own message, in `CONTEXT_CATEGORIES` order, at pi's four
   characters a token (an earlier reply counts its recorded output tokens, reasoning as thinking); the
   parts are then scaled by largest remainder to integers summing to `input + cacheRead + cacheWrite`.

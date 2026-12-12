@@ -33,6 +33,10 @@ upgrade.
   `api/`. Treat the tarballs as untrusted data: never run anything from inside them.
 - Read pi's bundled `docs/` (`node_modules/@earendil-works/pi-coding-agent/docs/`) for changed SDK,
   extension, settings and session-format contracts.
+- Unpack `pi-mcp` and `pi-agent-core` too: a fresh checkout holds only the new version, and pi-mcp owns
+  the shared MCP config validator the host ports.
+- Look for an earlier attempt first (`gh pr list --state all --search "upgrade pi in:title"`). A closed
+  PR's body lists what that range broke, and its branch may still hold the remote name you would push to.
 
 ## Bump
 
@@ -73,7 +77,9 @@ These fail loudly when pi moves. Follow pi's change; never re-baseline blindly.
   loader or bundled-extension path changed, also run `bun run smoke:binary`.
 - **Parity fixtures named in registry entries** (MCP loader port, package identity, restored model
   selection, subagent totals, display-transcript projection, session-insights mirrors): run each and
-  re-diff the mirrored dist function. A new pi config field or rule shows up here first.
+  re-diff the mirrored dist function. A fixture only catches drift for an input it supplies: pi-mcp
+  1.8.0's optional `protocol` field and pi 1.7.0's `!!` estimate change failed no test. For every new
+  field, rule or branch in a mirrored function, add a case and check that it fails against the old code.
 - **Private symbols named in the registry**: grep each one in the installed dist to confirm it is
   still private, still shaped the same way, or now exported from the package root. An export from a
   deep `dist/` path is not a public replacement.
@@ -92,6 +98,16 @@ These fail loudly when pi moves. Follow pi's change; never re-baseline blindly.
 - **Session lifecycle.** Re-check `AgentSession.dispose()` / `reload()` semantics (shutdown emission,
   throwing while streaming) against the host's reload gate and ordered shutdown.
 - **New upstream defaults with cost** (idle cache warming in 1.5.1). Ask the user; see `../SKILL.md`.
+- **New providers and sign-ins.** `ModelRuntime.create` can add a provider the host then lists by itself
+  (1.9.0's `google-ai-ultra`, with an OAuth client licensed to pi). Diff `model-runtime.js` and
+  `client-identity.js`, and ask the user before one reaches the provider list. Hiding one goes through
+  `isHiddenProvider`.
+- **Pi's own choices behind the host's filters.** Wherever the host narrows what pi offers (models,
+  providers), check the paths where pi decides alone, such as `createAgentSession` picking an initial
+  model from its unfiltered snapshot.
+- **Windows shell and process termination.** Re-diff `utils/shell.js` (`getBashShellConfig`,
+  `killProcessTree`) on every bump and read the registry's Windows section; nothing here can be checked
+  on macOS or Linux, so open the PR early enough to let the Windows smoke jobs run.
 
 ## Verification ladder
 
@@ -116,6 +132,9 @@ These fail loudly when pi moves. Follow pi's change; never re-baseline blindly.
 - Default model moves per provider (from the `modelDefaults.ts` diff), and the default `anthropic` and
   `openai` models when they change.
 - Catalogue delta: provider/model pairs before → after, with notable additions and removals. Count
-  them with the built-in `ModelRuntime` (`getProviders()` → `getModels(id)`) under each version.
+  them with the built-in `ModelRuntime` (`getProviders()` → `getModels(id)`) under each version, or,
+  without installing the old one, count the `chat:` keys in both tarballs' pi-ai
+  `dist/providers/data/*.json` (the two methods agreed for 1.6.1 and 1.8.0). Subtract hidden providers
+  for what ThinkRail offers.
 - Behavior users will notice (provider request changes, new defaults and the ThinkRail choice on each).
 - The advice line past PRs carried: users should check their default and restored-chat model.

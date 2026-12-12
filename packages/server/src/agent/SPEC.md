@@ -141,7 +141,17 @@ re-opened transcripts provider-valid.
     and `admitRun` rejects every run with "The chat's saved model … is unavailable" until
     `setSessionModel` succeeds. Whatever model pi picked internally is never sent to, so the explicit
     choice is the only switch and pi records it as a `model_change`. Opening does not change the saved
-    model, so the chat restores it once that provider returns. Post-mortem (#1309): the earlier design
+    model, so the chat restores it once that provider returns. The same guard covers a session the host
+    creates or attaches **without** a model (no model is offered at all, or the transcript records none):
+    `createAgentSession` then picks one from pi's own unfiltered snapshot, and when that pick is a model
+    of the runtime that is not in `settledAvailableModels` (a hidden provider's, or one the account is not
+    served) the chat reports
+    `model: null` and `admitRun` rejects runs with "No model is selected for this chat" until
+    `setSessionModel` succeeds. When pi finds nothing, `session.model` is pi-agent-core's `unknown`
+    placeholder, which is no runtime model: that state is left as it was, because a chat without any model
+    must still accept an answer to a pending question (the first version of this guard treated the
+    placeholder as an unoffered pick and broke exactly that; the no-agent e2e suite caught it).
+    Post-mortem (#1309): the earlier design
     let pi's settings/provider default answer silently and discarded `modelFallbackMessage`, billing a
     13× pricier model on another provider with no `model_change` and no warning.
 
@@ -170,6 +180,15 @@ re-opened transcripts provider-valid.
     and a failed re-read keeps the last listing. Failures log only a closed count, never provider ids or
     the provider's error text. Direct API keys and other subscriptions keep pi's catalog: no listing was verified to
     agree with pi's aliases there.
+    It also owns the **hidden providers** (`isHiddenProvider`, today only `google-ai-ultra`): a provider pi
+    ships that ThinkRail does not offer. Its models never pass the snapshot read, it is left out of the
+    generation's `provider.status` allowlist, and `auth` refuses a sign-in for it, so a sign-in the pi CLI
+    stored for it reaches no picker, default or run, and a chat saved on one of its models opens as "saved
+    model unavailable". Pi's own availability pass still sees that credential; the host does not patch pi's
+    runtime to drop the provider. Pi 1.9.0's Google AI Ultra plan signs in with pi's own Google OAuth client, which pi's
+    source describes as approved by Google for pi only ("forks and other apps must register their own
+    client"); offering it from a JetBrains app is a product and compliance decision, taken as "hide" for
+    now (removal gate in [[pi-compatibility]]).
   - `modelDefaults` — `piDefaultModelRef()` reads pi's global `defaultProvider`/`defaultModel`, undefined when
     either is unset or the file is unreadable. `preferredDefaultModel(available)`: pi's `defaultModelPerProvider` in pi's order,
     then any available model whose id is one of those defaults, else the first available model. Pi does
@@ -1649,7 +1668,7 @@ section formats it parses are a pi-sensitive seam ([[pi-compatibility]]).
 
 Pi owns provider retry; the host never adds one. Pi retries only errors that match its retryable
 patterns: "Anthropic stream ended before message_stop" does, "Could not parse Anthropic SSE event" does
-not. `patches/@earendil-works%2Fpi-ai@1.6.1.patch` (root `patchedDependencies`, upstream
+not. `patches/@earendil-works%2Fpi-ai@1.9.1.patch` (root `patchedDependencies`, upstream
 earendil-works/pi#10390, #564) fixes the remaining defect in pi-ai's `anthropic-messages` SSE parser
 that ends a turn with that parse error:
 
