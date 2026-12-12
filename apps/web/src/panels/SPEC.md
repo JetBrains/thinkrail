@@ -1336,7 +1336,7 @@ a project picker, the prompt hero, and the reused
   versions, `main` otherwise) as its description, the **Language files folder** row (Copy path / Open
   folder, `locales.reveal`, offered in every client like workspace reveal — a remote browser uses the path)
   and a **How to contribute** link to CONTRIBUTING's Translations section;
-  **`AppearanceSettings`** holds the themes and, on the desktop only, the interface zoom. **Theme mode** is a cheap segmented choice, **System / Light
+  **`AppearanceSettings`** holds the themes, the interface density and, on the desktop only, the interface zoom. **Theme mode** is a cheap segmented choice, **System / Light
   / Dark**, System only from `THEME_SYSTEM_PROTOCOL_VERSION` (older hosts keep fixed-only behavior). Light
   or Dark shows **one always-open list of that mode's themes** (`theme-list-light|dark`, options
   `theme-option-<id>`); System shows **the Light theme and Dark theme lists side by side** as two cards, like
@@ -1370,7 +1370,14 @@ a project picker, the prompt hero, and the reused
   as the description of the **Theme files folder** row (`theme-folder`; Copy path / Open folder,
   `themes.reveal`) and one warning notice per unusable file (`themes`' issue list). The page reads the
   catalog and issues through `onThemesChange`, so a dropped file appears in the lists without reopening.
-  Between the theme and Custom themes groups, a **Zoom** group (`InterfaceZoomSettings.tsx`, scope tag *This computer*, "Only this desktop
+  Right after the theme group, a **Density** group (`DensitySettings.tsx`, scope tag *This computer*) holds
+  one row, **Interface density** (`density`): a cheap `SettingsSlider` over the five stops −2…+2 (step 1,
+  marker at Default) between *Denser* and *Roomier* captions, its value cell reading Default / ±1 / ±2 — the
+  Text weight row's shape. Each step calls the store's `setDensity` at once, so the whole UI reflows while
+  the thumb moves and there is no separate commit; Reset is the client-preference reset to 0. The value is
+  the client-local `density` ([[submodule-web-store]], applied by `shell/densityPreference`); what a stop
+  moves is [[web-spacing]]'s *Density*. `DensityControl` is props-driven and `DensityGroup` wires the store.
+  Then a **Zoom** group (`InterfaceZoomSettings.tsx`, scope tag *This computer*, "Only this desktop
   app. Browsers have their own zoom.") renders only where `lib`'s `readNativePageZoomBridge` finds the desktop
   `NativePageZoomBridge` ([[module-desktop]], *Native page zoom*), so a browser shows neither the group nor
   its catalog entry (`interface-zoom`, gated by the catalog context's `pageZoom`). Its one row,

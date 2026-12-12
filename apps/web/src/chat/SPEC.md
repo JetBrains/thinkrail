@@ -1029,7 +1029,10 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   breaks, and physical fenced-code lines without splitting one canonical Markdown block. The estimates mirror the
   rendered row chrome (row and bubble padding, paragraph gaps, the prose line height, the height floor) and move with it: a density
   pass once left them stale, which flipped Virtuoso’s measurement corrections from growth to shrink and stranded
-  a newest-first return-to-latest detached (`chat-scroll.spec.ts`). Bounded pixel and
+  a newest-first return-to-latest detached (`chat-scroll.spec.ts`). The user's Density setting moves only the
+  activity chrome ([[web-spacing]]), so activity rows and tool cards are estimated from the live
+  `--activity-row-height` (`readActivityRowHeight`, read when `density` changes, which also clears the estimate
+  cache, like a message-order switch); prose, bubbles and row padding stay fixed at every stop. Bounded pixel and
   item overscan lets nearby outliers replace estimates before coarse input exhausts a false range. Native
   wheel physics remain untouched. `chat-history.spec.ts` pins the default latest edge and tall-history
   geometry; `chat-order.spec.ts` pins both projections.
