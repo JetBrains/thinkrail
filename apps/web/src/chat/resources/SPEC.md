@@ -144,8 +144,9 @@ its own: the parent's popover or docked slot draws it.
 - **Tools.** Open all asks the parent to reveal the Resources tool; Pin (`aria-pressed`, Line at rest,
   a primary Fill glyph while pinned) toggles the parent's pin; × closes, and is absent while docked.
   While not authoritative a staleness word (reconnecting / out of date / updating) leads the tools and
-  every Stop is disabled. `highlight` marks the column its opener stands for, neutrally: the selected
-  fill, a `border-default` top edge and a default-colour title (`data-highlighted`). `placement` (`floating` | `docked`) and `pinned` only shape the
+  every Stop is disabled. `highlight` marks the column its opener stands for, neutrally: a
+  `border-default` top edge (only beside other columns) and a default-colour title (`data-highlighted`) —
+  no fill, so the band keeps the chat canvas (user, 2026-12: a selected fill turned a one-column band grey). `placement` (`floating` | `docked`) and `pinned` only shape the
   tools and the test hooks; where the card sits is the parent's.
 - **No Stop all in the card** (decision with this design): the per-row Stop covers a glance, and
   Stop all keeps its confirmation in the Resources tool, one Open all away.
