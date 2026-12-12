@@ -1965,6 +1965,8 @@
 	"resources.inspector.subagentsSection": "Subagents",
 	"resources.inspector.title": "Resources",
 	"resources.inspector.updating": "updating",
+	"resources.inspector.working": "working",
+	"resources.inspector.workingActive": "working · {{count}} active",
 	"resources.log.empty": "No output yet.",
 	"resources.log.loading": "Loading logs…",
 	"resources.log.missing": "This command’s log is not available.",

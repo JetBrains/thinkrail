@@ -2,7 +2,13 @@ import type { ResourceKind } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNow } from "@/components/useNow";
-import { SettingsSection, selectAttentionCenterTab, selectChatTitle, useAppStore } from "@/store";
+import {
+	SettingsSection,
+	selectAttentionCenterTab,
+	selectChatTitle,
+	selectSessionState,
+	useAppStore,
+} from "@/store";
 import { watchMcpWorkspace } from "@/transport";
 import {
 	mcpResourceId,
@@ -26,6 +32,9 @@ export default function ResourcesRailPane({
 	const resources = useChatResources(workspaceId, sessionId);
 	const connectionGeneration = useAppStore((state) => state.connectionGeneration);
 	const title = useAppStore((state) => selectChatTitle(t, state, workspaceId, sessionId));
+	const working = useAppStore(
+		(state) => selectSessionState(state, workspaceId, sessionId)?.execution === "running",
+	);
 	const activeId = useAppStore((state) => {
 		const tab = selectAttentionCenterTab(state, workspaceId);
 		if (tab?.kind !== "resource" || tab.sessionId !== sessionId) return null;
@@ -72,6 +81,7 @@ export default function ResourcesRailPane({
 		<div data-testid="resources-pane" className="flex h-full min-h-0 flex-col">
 			<ResourcesRoster
 				scope={title}
+				working={working}
 				listRef={listRef}
 				{...groups}
 				now={now}
