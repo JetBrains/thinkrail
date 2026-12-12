@@ -145,7 +145,7 @@ function FoldRow({ group, onToggle }: { group: Category; onToggle: () => void })
 				stopped,
 			})}
 			onClick={onToggle}
-			className="col-span-full flex min-h-28 items-center gap-8 rounded-sm border border-border-muted px-8 text-left text-text-muted tr-text-metadata hover:bg-control-bg-hovered hover:text-text-default focus-visible:focus-ring"
+			className="col-span-full flex min-h-panel-row items-center gap-8 rounded-sm border border-border-muted px-8 text-left text-text-muted tr-text-metadata hover:bg-control-bg-hovered hover:text-text-default focus-visible:focus-ring"
 		>
 			<Chevron className="size-14 shrink-0" />
 			<span className="min-w-0 truncate">
@@ -291,9 +291,9 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 				key={group.kind}
 				data-testid={group.kind === "command" ? "resources-commands" : "resources-subagents"}
 				aria-label={title}
-				className="col-span-full grid grid-cols-subgrid gap-y-2"
+				className="col-span-full grid grid-cols-subgrid border-border-muted not-first:mt-4 not-first:border-t not-first:pt-4"
 			>
-				<div className="col-span-full flex items-center gap-4 px-8 pt-8 pb-2 text-text-subtle">
+				<div className="col-span-full flex h-20 items-center gap-4 px-8 text-text-subtle">
 					<KindIcon aria-hidden className="size-12 shrink-0 text-text-muted" />
 					<h3 className="tr-text-eyebrow">{title}</h3>
 					<span className="tr-text-metadata">· {meta}</span>
@@ -302,7 +302,7 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 				{group.total > 0 ? (
 					<div
 						data-testid="resources-finished"
-						className="col-span-full flex items-baseline gap-4 px-8 pt-4 text-text-subtle tr-text-metadata"
+						className="col-span-full flex h-16 items-center gap-4 px-8 text-text-subtle tr-text-metadata"
 					>
 						<span className="text-text-muted">{t("resources.inspector.finishedSection")}</span>
 						<span>· {group.total}</span>
