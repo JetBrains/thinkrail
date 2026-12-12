@@ -103,7 +103,9 @@ export type ClientPreferenceKey = keyof typeof CLIENT_DEFAULTS;
 
 function resetClientPreference(key: ClientPreferenceKey): void {
 	const state = useAppStore.getState();
-	if (key === "doubleShiftSearch") state.setDoubleShiftSearch(CLIENT_DEFAULTS.doubleShiftSearch);
+	if (key === "density") state.setDensity(CLIENT_DEFAULTS.density);
+	else if (key === "doubleShiftSearch")
+		state.setDoubleShiftSearch(CLIENT_DEFAULTS.doubleShiftSearch);
 	else if (key === "terminalCopyOnSelect") {
 		state.setTerminalCopyOnSelect(CLIENT_DEFAULTS.terminalCopyOnSelect);
 	} else if (key === "markdownOutlineSide") {

@@ -21,6 +21,16 @@ const TOOL_IMAGE_PREVIEW_HEIGHT = 248;
 
 export type RowHeightEstimateCache = Map<string, number>;
 
+export function readActivityRowHeight(
+	root: Element | null = typeof document === "undefined" ? null : document.documentElement,
+): number {
+	if (!root) return DEFAULT_ACTIVITY_ROW_HEIGHT;
+	const height = Number.parseFloat(
+		getComputedStyle(root).getPropertyValue("--activity-row-height"),
+	);
+	return Number.isFinite(height) && height > 0 ? height : DEFAULT_ACTIVITY_ROW_HEIGHT;
+}
+
 function clampHeight(height: number): number {
 	if (!Number.isFinite(height)) return MAX_ESTIMATED_HEIGHT;
 	return Math.min(MAX_ESTIMATED_HEIGHT, Math.max(MIN_ESTIMATED_HEIGHT, Math.ceil(height)));

@@ -251,6 +251,11 @@ export function isFileComparison<T extends { kind: string; before?: string | und
 }
 export type ChangesLayout = "stacked" | "single";
 export type MarkdownOutlineSide = "left" | "right";
+export const DENSITY_STOPS = [-2, -1, 0, 1, 2] as const;
+export type Density = (typeof DENSITY_STOPS)[number];
+export function isDensity(value: unknown): value is Density {
+	return DENSITY_STOPS.some((stop) => stop === value);
+}
 type FilesMode = "all" | "changed";
 export type FilesScrollView = "all" | "changedList" | "changedTree";
 export interface FilesTreeView {
@@ -502,10 +507,12 @@ export const RETIRED_SETTINGS_SECTIONS: Readonly<
 };
 
 export const CLIENT_PREFERENCE_DEFAULTS = {
+	density: 0,
 	doubleShiftSearch: true,
 	markdownOutlineSide: "right",
 	terminalCopyOnSelect: false,
 } as const satisfies {
+	density: Density;
 	doubleShiftSearch: boolean;
 	markdownOutlineSide: MarkdownOutlineSide;
 	terminalCopyOnSelect: boolean;
@@ -1299,6 +1306,7 @@ interface AppState {
 	diffWrapLines: boolean;
 	markdownOutlineVisible: boolean | null;
 	markdownOutlineSide: MarkdownOutlineSide;
+	density: Density;
 	defaultModel: WireModel | undefined;
 	defaultEffort: ThinkingLevel | undefined;
 	reviewModel: WireModel | undefined;
@@ -1694,6 +1702,7 @@ interface AppState {
 	setDiffWrapLines: (wrap: boolean) => void;
 	setMarkdownOutlineVisible: (visible: boolean) => void;
 	setMarkdownOutlineSide: (side: MarkdownOutlineSide) => void;
+	setDensity: (density: Density) => void;
 	applyConfig: (config: AppConfig) => void;
 	requestToolView: (workspaceId: string, tool: LayoutToolId) => void;
 	requestChangesView: (workspaceId: string, path: string | null, scope?: GitDiffScope) => void;
@@ -2801,6 +2810,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	diffWrapLines: false,
 	markdownOutlineVisible: null,
 	markdownOutlineSide: CLIENT_PREFERENCE_DEFAULTS.markdownOutlineSide,
+	density: CLIENT_PREFERENCE_DEFAULTS.density,
 	customLayoutPresets: DEFAULT_CONFIG.customLayoutPresets,
 	defaultModel: DEFAULT_CONFIG.defaultModel,
 	defaultEffort: DEFAULT_CONFIG.defaultEffort,
@@ -5201,6 +5211,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	setDiffWrapLines: (diffWrapLines) => set({ diffWrapLines }),
 	setMarkdownOutlineVisible: (markdownOutlineVisible) => set({ markdownOutlineVisible }),
 	setMarkdownOutlineSide: (markdownOutlineSide) => set({ markdownOutlineSide }),
+	setDensity: (density) => set((state) => (state.density === density ? state : { density })),
 	setTerminalCopyOnSelect: (terminalCopyOnSelect) =>
 		set((state) =>
 			state.terminalCopyOnSelect === terminalCopyOnSelect ? state : { terminalCopyOnSelect },
