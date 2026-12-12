@@ -253,7 +253,7 @@ function PreviewToolbar({
 		<Toolbar
 			data-testid="resource-view-toggle"
 			aria-label={t("panels.filePane.resourceView")}
-			className="flex h-32 shrink-0 items-center gap-4 border-border-default border-b bg-container-header-bg px-12"
+			className="flex h-panel-header-row shrink-0 items-center gap-4 border-border-default border-b bg-container-header-bg px-12"
 		>
 			<div className="mr-auto flex min-w-0 items-center">{props.leading}</div>
 			{compact ? null : (

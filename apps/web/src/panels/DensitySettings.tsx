@@ -50,7 +50,7 @@ export function DensityControl({ density, reset, onChange }: DensityControlProps
 						</span>
 					</div>
 				}
-				reset={reset}
+				reset={{ ...reset, reserve: true }}
 			/>
 		</SettingsGroup>
 	);
