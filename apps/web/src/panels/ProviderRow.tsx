@@ -30,7 +30,7 @@ export function ProviderRow({
 			data-testid="provider-signin-row"
 			data-provider={provider.id}
 			data-configured="false"
-			className="flex items-center gap-8 border-border-muted border-b py-12"
+			className="flex items-center gap-8 border-border-muted border-b py-settings-row-inset"
 		>
 			<span className="min-w-0 flex-1 truncate tr-text-ui text-text-default">{provider.name}</span>
 			<div className="flex shrink-0 items-center gap-4">

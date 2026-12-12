@@ -78,7 +78,7 @@ function CommandItem({ className, ...props }: React.ComponentProps<typeof Comman
 		<CommandPrimitive.Item
 			data-row
 			className={cn(
-				"flex cursor-pointer items-center gap-4 rounded-sm px-8 py-4 tr-text-ui text-text-default outline-none data-[selected=true]:bg-control-bg-selected",
+				"flex min-h-menu-row cursor-pointer items-center gap-4 rounded-sm px-8 tr-text-ui text-text-default outline-none data-[selected=true]:bg-control-bg-selected",
 				className,
 			)}
 			{...props}

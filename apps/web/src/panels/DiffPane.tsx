@@ -168,7 +168,7 @@ function GitDiffPane({ tab }: { tab: GitDiffTab }) {
 			<Toolbar
 				data-testid="diff-view-toggle"
 				aria-label={t("panels.diffPane.viewMode")}
-				className="flex h-32 shrink-0 items-center gap-4 border-border-default border-b bg-container-header-bg px-12"
+				className="flex h-panel-header-row shrink-0 items-center gap-4 border-border-default border-b bg-container-header-bg px-12"
 			>
 				<span
 					data-testid="diff-path"

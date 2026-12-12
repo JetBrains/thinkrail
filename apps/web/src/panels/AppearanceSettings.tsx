@@ -280,7 +280,7 @@ export function ThemeLists({ mode, themes, selected, defaults, onSelect }: Theme
 	};
 	if (mode !== "system") return list(mode, false);
 	return (
-		<div className="@container border-border-muted border-b py-12">
+		<div className="@container border-border-muted border-b py-settings-row-inset">
 			<div className="grid grid-cols-1 gap-12 @md:grid-cols-2">
 				{list("light", true)}
 				{list("dark", true)}
@@ -408,7 +408,7 @@ export function AppearanceSettings() {
 					/>
 				</div>
 				{fallbacks.length > 0 ? (
-					<div className="flex flex-col gap-4 border-border-muted border-b py-12">
+					<div className="flex flex-col gap-4 border-border-muted border-b py-settings-row-inset">
 						{fallbacks.map(({ appearance, resolution }) => (
 							<SettingsNotice
 								key={appearance ?? "fixed"}
