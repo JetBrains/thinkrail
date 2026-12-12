@@ -9,14 +9,16 @@ export function parseDensity(raw: string | null): Density {
 	return isDensity(value) ? value : CLIENT_PREFERENCE_DEFAULTS.density;
 }
 
-export function applyDensity(density: Density, root: HTMLElement = document.documentElement): void {
+type DensityRoot = Pick<HTMLElement, "dataset">;
+
+export function applyDensity(density: Density, root: DensityRoot = document.documentElement): void {
 	if (density === CLIENT_PREFERENCE_DEFAULTS.density) delete root.dataset.density;
 	else root.dataset.density = String(density);
 }
 
 export function initDensityPersistence(
 	stablePreferences: StablePreferenceAdapter | null = getStablePreferenceAdapter(),
-	root: HTMLElement = document.documentElement,
+	root: DensityRoot = document.documentElement,
 ): () => void {
 	const storage = preferenceStorage(stablePreferences);
 	const initial = parseDensity(readPreference(storage, KEY));

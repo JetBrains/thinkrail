@@ -89,6 +89,12 @@
 	--spacing-topbar-row: var(--topbar-row-height);
 	--spacing-panel-header-control: var(--panel-header-control-height);
 	--spacing-panel-row: var(--panel-row-height);
+	--spacing-menu-row: var(--menu-row-height);
+	--spacing-settings-list-row: var(--settings-list-row-height);
+	--spacing-activity-row: var(--activity-row-height);
+	--spacing-settings-row-inset: var(--settings-row-inset);
+	--spacing-panel-section: var(--panel-section-gap);
+	--spacing-settings-group: var(--settings-group-gap);
 	--spacing-panel-inset: var(--panel-inset);
 	--spacing-tree-indent: var(--tree-indent);
 	--spacing-chat-gutter: var(--chat-gutter);
