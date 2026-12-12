@@ -1,12 +1,12 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { appendFileSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { tempDir, writeSession } from "../test/builders.ts";
+import { runDetails, TranscriptBuilder, tempDir, writeSession } from "../test/builders.ts";
 import { type Call, rd, sessionOf, sh } from "../test/calls.ts";
 import { corpusId, writeInsightsCorpus } from "../test/corpus.ts";
 import { placeByFolder, statsOver } from "../test/stats.ts";
 import type { ProjectOverviewResult, SessionsListScope } from "./core.ts";
-import type { StatsInput } from "./crossSession.ts";
+import { type StatsInput, statsScope } from "./crossSession.ts";
 import { listSessionFiles } from "./discovery.ts";
 import {
 	buildFindingsList,
@@ -18,6 +18,7 @@ import {
 import { buildSessionsList } from "./list.ts";
 import { buildProjectOverview } from "./projectOverview.ts";
 import { JsonStore } from "./store.ts";
+import { buildUsage } from "./usage.ts";
 
 const root = tempDir("project-overview");
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -72,6 +73,62 @@ async function untilHeavy(run: () => Promise<ProjectOverviewResult>) {
 	}
 	throw new Error("the heavy part never arrived");
 }
+
+test("a rewind only contributes usage recorded after its inherited prefix", async () => {
+	const dir = join(root, "rewind-usage");
+	const source = new TranscriptBuilder({ id: "rewind-source", cwd: "/work/a", start: day(20) });
+	source.user("First prompt");
+	source.assistant({ text: "First reply" });
+	const boundary = source.entry({
+		type: "custom_message",
+		customType: "subagent-completion",
+		details: runDetails("inherited-child", "completed", { tokens: 10, cost: 0.04 }),
+	});
+	const [headerLine, ...prefix] = source.text().trimEnd().split("\n");
+	source.user("Second prompt");
+	source.assistant({ text: "Second reply" });
+	const sourceFile = writeSession(dir, "sessions", source);
+	const forkHeader = {
+		...JSON.parse(headerLine ?? "{}"),
+		id: "rewind-fork",
+		parentSession: sourceFile,
+		rewindPrefixEnd: boundary,
+	};
+	const forkFile = join(dir, "sessions", "rewind-fork.jsonl");
+	writeFileSync(forkFile, [JSON.stringify(forkHeader), ...prefix, ""].join("\n"));
+
+	const readUsage = async () => {
+		const { input, index } = await statsOver([sourceFile, forkFile]);
+		const result = await overviewOf(input, new JsonStore(join(dir, "store")));
+		const scope = await statsScope(input, index.state());
+		return {
+			overview: result.usage.all,
+			totals: (await buildUsage(input, scope.ready)).totals,
+			fork: scope.rows.find((row) => row.sessionId === "rewind-fork"),
+		};
+	};
+	const copied = await readUsage();
+	expect(copied.fork?.tokens.value?.total).toBe(46);
+	expect(copied.overview.tokens.value?.total).toBe(92);
+	expect(copied.totals.tokens.value?.total).toBe(92);
+	expect(copied.overview.models[0]?.calls.value).toBe(2);
+	expect(copied.overview.outside.value?.cost).toBeCloseTo(0.04);
+	expect(copied.totals.outside.value?.cost).toBeCloseTo(0.04);
+
+	const newEntries = source
+		.text()
+		.trimEnd()
+		.split("\n")
+		.slice(prefix.length + 1);
+	appendFileSync(forkFile, `${newEntries.join("\n")}\n`);
+	const continued = await readUsage();
+	expect(continued.fork?.tokens.value?.total).toBe(92);
+	expect(continued.overview.tokens.value?.total).toBe(138);
+	expect(continued.totals.tokens.value?.total).toBe(138);
+	expect(continued.overview.cost.value).toBeCloseTo(0.03);
+	expect(continued.totals.cost.value).toBeCloseTo(0.03);
+	expect(continued.overview.models[0]?.calls.value).toBe(3);
+});
 
 describe("project.overview: the cheap part", () => {
 	test("the usage reads the summaries taken with the rows, not ones the index replaced while the digests were awaited", async () => {

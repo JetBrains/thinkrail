@@ -844,6 +844,15 @@ test("rewind prefills the edited prompt and baselines the fork's preceding histo
 			const next = getSessionState(fork.sessionId);
 			expect(next).toMatchObject({ completion: { outcome: "succeeded" }, completionUnread: true });
 			expect(next.completion?.completionId).not.toBe(historicalId);
+			const dir = manager.getSessionDir();
+			const file = readdirSync(dir).find((name) => name.endsWith(`_${fork.sessionId}.jsonl`));
+			if (!file) throw new Error("Missing rewind transcript");
+			const header = readFileSync(join(dir, file), "utf8").split("\n", 1)[0];
+			expect(JSON.parse(header ?? "{}")).toMatchObject({
+				id: fork.sessionId,
+				parentSession: source.path,
+				rewindPrefixEnd: manager.getEntry(selectedId)?.parentId,
+			});
 		} finally {
 			setSessionCreatedPublisher(() => {});
 		}

@@ -29,7 +29,9 @@ before that prompt and prefills the saved text as an editable draft, including a
 instructions, without sending. If opening the fork fails, the dialog can retry opening the same fork
 and installing its draft. The original chat and workspace files are unchanged. Image prompts are not
 offered, and file rewind is not part of this flow. The shell supplies normal chat tab placement so
-delayed rewinds do not steal focus after navigation.
+delayed rewinds do not steal focus after navigation. Both entry points and fork creation require a
+connected, non-streaming chat with no host work, pending interaction, or queued prompt. The message
+action is visible without hover on touch-only inputs.
 
 ## Rendering model — rows and progressive disclosure
 

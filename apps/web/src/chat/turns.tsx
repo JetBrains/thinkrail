@@ -395,7 +395,7 @@ function PlainUserTurn({
 						label={t("chat.rewind.action")}
 						data-hint-reveal
 						onClick={onRewind}
-						className="absolute right-full bottom-8 z-10 opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
+						className="absolute right-full bottom-8 z-10 opacity-0 focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
 					/>
 				) : null}
 				<div className={cn(USER_BUBBLE_BASE, "pr-24")}>

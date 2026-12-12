@@ -49,6 +49,7 @@ import {
 	selectComposerFocusRequested,
 	selectPickerModels,
 	selectQuestionMayClaimFocus,
+	selectRewindBlocked,
 	selectSkillsStale,
 	selectSupportsMcp,
 	selectSupportsServerFallbackRepair,
@@ -531,7 +532,8 @@ export default function ChatView({
 	}, [slashActive, workspaceId]);
 
 	const supportsRewind = hostSupportsRewind && repositoryProjectId !== null;
-	const canRewind = supportsRewind && status === "connected" && !isStreaming && !awaitingResponse;
+	const rewindBlocked = useAppStore((s) => selectRewindBlocked(s, sessionId));
+	const canRewind = supportsRewind && status === "connected" && !rewindBlocked;
 	const prArgument = slashArgument(draft, commands);
 	const pullRequests = usePullRequestCompletion(
 		repositoryProjectId,
@@ -1235,6 +1237,7 @@ export default function ChatView({
 					target={rewindTarget}
 					load={loadRewindPoints}
 					prepareRewind={prepareRewind}
+					canRewind={canRewind}
 					onClose={() => setRewindTarget(undefined)}
 				/>
 			) : null}

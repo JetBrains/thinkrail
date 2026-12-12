@@ -6,7 +6,6 @@ import {
 	rmSync,
 	statSync,
 	truncateSync,
-	writeFileSync,
 } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
@@ -164,6 +163,7 @@ import {
 import { catalogProviderAuth } from "./providerAuth";
 import { REQUEST_REVIEW_TOOL_NAME } from "./requestReviewTool";
 import { resourceInterruptionExtension } from "./resourceInterruptions";
+import { publishRewindTranscript } from "./rewindTranscript";
 import { declaresServerFallback, disableModelFallback } from "./serverFallback";
 import { projectSessionEvent } from "./sessionEventProjection";
 import { repairDanglingToolCalls } from "./sessionRepair";
@@ -2453,11 +2453,11 @@ export async function rewindSession(
 			const forkFile = fork.getSessionFile();
 			const header = fork.getHeader();
 			if (!forkFile || !header) throw rewindUnavailable();
-			const entries = [header, ...prefix];
-			writeFileSync(forkFile, `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`, {
-				flag: "wx",
-				mode: 0o600,
-			});
+			const entries = [{ ...header, rewindPrefixEnd: parentId }, ...prefix];
+			publishRewindTranscript(
+				forkFile,
+				`${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`,
+			);
 			fork = SessionManager.open(forkFile);
 		}
 		if (fork.getSessionName()) fork.appendSessionInfo("");

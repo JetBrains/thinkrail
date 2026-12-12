@@ -1,6 +1,7 @@
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type WebSocketRoute } from "@playwright/test";
+import type { SessionStateRecord } from "@thinkrail/contracts";
 import { enterDefaultWorkspace, openFixtureProject } from "./fixtures/app";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
@@ -55,6 +56,68 @@ test("rewind opens an editable fork without changing the original chat or worktr
 	await expect(page.getByRole("tab", { name: "Read the initial plan", exact: true })).toBeVisible();
 	await page.getByRole("tab", { name: "Original rewind chat", exact: true }).click();
 	await expect(page.getByText("Second approach applied")).toBeVisible();
+});
+
+test.describe("rewind on touch", () => {
+	test.use({ hasTouch: true });
+
+	test("shows the action without hover and blocks both entry points during host work", async ({
+		page,
+	}) => {
+		let browser: WebSocketRoute | undefined;
+		let record: SessionStateRecord | undefined;
+		let sourceId: string;
+		await page.routeWebSocket(/\/ws(\?|$)/, (route) => {
+			browser = route;
+			const server = route.connectToServer();
+			server.onMessage((message) => {
+				const frame = JSON.parse(message.toString());
+				if (frame.channel === "session.state" && frame.data?.sessionId === sourceId)
+					record = frame.data;
+				route.send(message);
+			});
+		});
+		await openFixtureProject(page);
+		sourceId = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+			name: "Touch rewind",
+			messages: [
+				{ role: "user", text: "Saved touch prompt", timestamp: BASE_TS },
+				{ role: "assistant", text: "Touch reply", timestamp: BASE_TS + 1000 },
+			],
+		}).id;
+		await enterDefaultWorkspace(page);
+		await expect.poll(() => record?.sessionId).toBe(sourceId);
+		if (!browser || !record) throw new Error("Missing source session state");
+		const setBackgroundWork = (backgroundWork: boolean) => {
+			if (!browser || !record) throw new Error("Missing source session state");
+			browser.send(
+				JSON.stringify({
+					channel: "session.state",
+					data: {
+						...record,
+						state: { ...record.state, backgroundWork },
+					},
+				}),
+			);
+		};
+		const action = page.getByRole("button", { name: "Rewind to here…" });
+		await expect(action).toHaveCSS("opacity", "1");
+		await action.tap();
+		const dialog = page.getByRole("dialog", { name: "Rewind conversation" });
+		const confirm = dialog.getByRole("button", { name: "Open new chat" });
+		await expect(confirm).toBeEnabled();
+		setBackgroundWork(true);
+		await expect(confirm).toBeDisabled();
+		await dialog.getByRole("button", { name: "Cancel" }).click();
+		await expect(action).toHaveCount(0);
+		const input = page.getByTestId("chat-input");
+		await input.fill("/rewind");
+		await input.press("Enter");
+		await expect(page.getByText("Wait for this chat to finish before rewinding.")).toBeVisible();
+		await expect(dialog).toHaveCount(0);
+		setBackgroundWork(false);
+		await expect(action).toHaveCSS("opacity", "1");
+	});
 });
 
 test("rewind retries opening the same fork and preserves historical skill instructions", async ({

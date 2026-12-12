@@ -1508,6 +1508,17 @@ export function selectCompactionBlocker(
 	return null;
 }
 
+export function selectRewindBlocked(
+	state: { sessions: Record<string, SessionRuntime> },
+	sessionId: string,
+): boolean {
+	const host = state.sessions[sessionId]?.hostState;
+	return (
+		selectCompactionBlocker(state, sessionId) !== null ||
+		(host != null && (host.needsInput !== null || host.queuedCount > 0))
+	);
+}
+
 export function selectCompactionTurnIds(
 	state: { sessions: Record<string, SessionRuntime> },
 	sessionId: string,

@@ -17,11 +17,13 @@ export function RewindDialog({
 	target,
 	load,
 	prepareRewind,
+	canRewind,
 	onClose,
 }: {
 	target: RewindTarget | null;
 	load: () => Promise<RewindPoint[]>;
 	prepareRewind: (entryId: string) => Promise<() => Promise<boolean>>;
+	canRewind: boolean;
 	onClose: () => void;
 }) {
 	const t = useT();
@@ -52,8 +54,9 @@ export function RewindDialog({
 		};
 	}, [load, target]);
 
+	const cannotConfirm = pending || (!openFork && !canRewind);
 	const confirm = async () => {
-		if (!selection || pending) return;
+		if (!selection || cannotConfirm) return;
 		setPending(true);
 		setRewindError(false);
 		try {
@@ -103,6 +106,7 @@ export function RewindDialog({
 						))}
 					</div>
 				)}
+				{!openFork && !canRewind ? <p role="status">{t("chat.rewind.busy")}</p> : null}
 				{rewindError ? (
 					<p role="alert">{openFork ? t("chat.rewind.openFailed") : t("chat.rewind.failed")}</p>
 				) : null}
@@ -110,7 +114,7 @@ export function RewindDialog({
 					<Button variant="ghost" onClick={onClose} disabled={pending}>
 						{t("common.cancel")}
 					</Button>
-					<Button onClick={() => void confirm()} disabled={!selection || pending}>
+					<Button onClick={() => void confirm()} disabled={!selection || cannotConfirm}>
 						{openFork ? t("chat.rewind.retryOpen") : t("chat.rewind.confirm")}
 					</Button>
 				</DialogFooter>
