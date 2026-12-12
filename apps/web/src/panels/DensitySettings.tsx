@@ -1,5 +1,5 @@
 import { useT } from "@thinkrail/locales/react";
-import { SettingsGroup, SettingsRow, SettingsSlider } from "@/settingsKit";
+import { SettingsGroup, type SettingsReset, SettingsRow, SettingsSlider } from "@/settingsKit";
 import { DENSITY_STOPS, type Density, isDensity, useAppStore } from "@/store";
 import { useClientPreferenceReset } from "./settingDefaults";
 import { SETTING, settingProps } from "./settingsCatalog";
@@ -8,11 +8,14 @@ export function densityLabel(density: Density, defaultLabel: string): string {
 	return density === 0 ? defaultLabel : density > 0 ? `+${density}` : `−${-density}`;
 }
 
-export function DensityGroup() {
+export interface DensityControlProps {
+	density: Density;
+	reset: SettingsReset;
+	onChange: (density: Density) => void;
+}
+
+export function DensityControl({ density, reset, onChange }: DensityControlProps) {
 	const t = useT();
-	const density = useAppStore((state) => state.density);
-	const setDensity = useAppStore((state) => state.setDensity);
-	const reset = useClientPreferenceReset("density");
 	const props = settingProps(t, SETTING.density);
 	const shown = densityLabel(density, t("common.default"));
 	return (
@@ -33,7 +36,7 @@ export function DensityGroup() {
 								marker={0}
 								testId="density-input"
 								onChange={(next) => {
-									if (isDensity(next)) setDensity(next);
+									if (isDensity(next)) onChange(next);
 								}}
 								onCommit={() => {}}
 							/>
@@ -51,4 +54,11 @@ export function DensityGroup() {
 			/>
 		</SettingsGroup>
 	);
+}
+
+export function DensityGroup() {
+	const density = useAppStore((state) => state.density);
+	const setDensity = useAppStore((state) => state.setDensity);
+	const reset = useClientPreferenceReset("density");
+	return <DensityControl density={density} reset={reset} onChange={setDensity} />;
 }
