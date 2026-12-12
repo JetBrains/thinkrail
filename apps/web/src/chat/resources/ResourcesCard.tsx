@@ -51,16 +51,16 @@ const LAYOUT = {
 		sideBySideOnly: "flex",
 	},
 	2: {
-		grid: "grid-cols-1 @[400px]:grid-cols-2",
-		divider: "border-t @[400px]:border-t-0 @[400px]:border-l",
-		stackedOnly: "@[400px]:hidden",
-		sideBySideOnly: "hidden @[400px]:flex",
+		grid: "grid-cols-1 @[560px]:grid-cols-2",
+		divider: "border-t @[560px]:border-t-0 @[560px]:border-l",
+		stackedOnly: "@[560px]:hidden",
+		sideBySideOnly: "hidden @[560px]:flex",
 	},
 	3: {
-		grid: "grid-cols-1 @[600px]:grid-cols-3",
-		divider: "border-t @[600px]:border-t-0 @[600px]:border-l",
-		stackedOnly: "@[600px]:hidden",
-		sideBySideOnly: "hidden @[600px]:flex",
+		grid: "grid-cols-1 @[900px]:grid-cols-3",
+		divider: "border-t @[900px]:border-t-0 @[900px]:border-l",
+		stackedOnly: "@[900px]:hidden",
+		sideBySideOnly: "hidden @[900px]:flex",
 	},
 } as const;
 

@@ -121,7 +121,8 @@ standalone header button with a sibling attention marker; the header now keeps o
 Each column heads itself in one 20px caption row (title · count · a link-like toggle); **Open all ·
 Pin · ×** sit at the right end of that row, over the top-right column, with an invisible copy of the
 tools reserving their width in whichever header they cover. Each column heads with its kind icon; its rows
-are list rows at 20px on that column's grid. Columns split by a hairline; under a container width of 200px per column the grid stacks into
+are list rows at 20px on that column's grid. Columns split by a hairline; under a container width of about 280px per column (560px for two, 900px for
+three — the last header also holds the tools) the grid stacks into
 one column (container query, CSS only) and the headers become section headers. The card has no frame of
 its own: the parent's popover or docked slot draws it.
 - **Columns.** A column shows only while it has something to act on (user-settled 2026-12,
