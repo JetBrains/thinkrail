@@ -70,7 +70,7 @@ export function SettingsSections({ children }: { children: ReactNode }) {
 			{Children.toArray(children).map((child, index) => (
 				<div
 					key={isValidElement(child) && child.key !== null ? child.key : index}
-					className="flex flex-col empty:hidden [:not(:empty)~&]:mt-24 [:not(:empty)~&]:border-border-muted [:not(:empty)~&]:border-t [:not(:empty)~&]:pt-24"
+					className="flex flex-col empty:hidden [:not(:empty)~&]:mt-settings-group [:not(:empty)~&]:border-border-muted [:not(:empty)~&]:border-t [:not(:empty)~&]:pt-settings-group"
 				>
 					{child}
 				</div>

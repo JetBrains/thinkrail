@@ -611,7 +611,7 @@ roster's catalog reads ([[submodule-web-panels]]).
   `panels/settingsCatalog` id, or `shortcut:<command>`) is stored as **`settingsTarget`** in the same update;
   the dialog takes it once with **`consumeSettingsTarget()`**, which returns and clears it, and a close or an
   open without one clears it too. The client-local preference defaults the store starts from
-  (`doubleShiftSearch`, `markdownOutlineSide`, `terminalCopyOnSelect`) are one constant,
+  (`density`, `doubleShiftSearch`, `markdownOutlineSide`, `terminalCopyOnSelect`) are one constant,
   **`CLIENT_PREFERENCE_DEFAULTS`**, which Settings' Reset reads too. The optional Update key is navigation only. Native
   updater snapshots/actions remain in `updates`' shell-local hook state; the optional **`hostUpdate`** lifecycle
   snapshot is host domain state, installed atomically from `server.welcome` or replaced by the one
@@ -692,7 +692,10 @@ selector to hide its Projects rail and pane, so onboarding has the whole window.
   persists them, `setMarkdownOutlineVisible` / `setMarkdownOutlineSide` change them, and `applyConfig` never
   touches them. **`diffWrapLines: boolean`** (default false) is another client-local reading preference:
   `shell/diffWrapPreference` hydrates and persists it, `setDiffWrapLines` changes it without a host round trip,
-  and `applyConfig` never overwrites it. **`hiddenModels: ModelRef[]`** (`{ provider, id }` pairs) is a client-local model visibility
+  and `applyConfig` never overwrites it. **`density: Density`** (one of **`DENSITY_STOPS`** −2…2, guarded by
+  **`isDensity`**, default 0) is the client-local interface density: `shell/densityPreference` hydrates,
+  persists and applies it, `setDensity` changes it without a host round trip (an unchanged value keeps the
+  state), and `applyConfig` never touches it. **`hiddenModels: ModelRef[]`** (`{ provider, id }` pairs) is a client-local model visibility
   preference with pure **`hydrateHiddenModels(list)`** / **`setModelVisibility(model, visible)`** /
   **`toggleModelVisibility(model)`** actions; the store touches no storage — `chat/modelVisibility`
   hydrates and persists it, and `applyConfig` can never overwrite it. **`selectPickerModels(models,

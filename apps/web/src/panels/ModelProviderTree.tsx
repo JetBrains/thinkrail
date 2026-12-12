@@ -14,7 +14,7 @@ const CONTROL = "button, input";
 export const MODEL_TREE = "flex flex-col rounded-sm border border-border-default";
 
 export const MODEL_TREE_ROW = cn(
-	"flex min-h-40 cursor-default flex-wrap items-center gap-8 border-border-muted border-t py-6 pr-8 transition-colors hover:bg-control-bg-hovered",
+	"flex min-h-settings-list-row cursor-default flex-wrap items-center gap-8 border-border-muted border-t py-6 pr-8 transition-colors hover:bg-control-bg-hovered",
 	SETTINGS_ROW_FOCUS,
 );
 

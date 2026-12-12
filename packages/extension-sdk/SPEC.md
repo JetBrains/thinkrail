@@ -197,7 +197,12 @@ reprint-only toolchain diff; `--print` shows the current surface. The snapshot i
   `./server`, `./shared-modules.json`, `./theme.css` and `./package.json`.
 - `assets/thinkrail-theme.css` — the app's `@theme` blocks from `apps/web/src/styles` and `index.css`
   (comments stripped, radius rewritten from `static` to `inline`) plus its `@custom-variant`s; the same
-  test rebuilds it from the app's sources at test time.
+  test rebuilds it from the app's sources at test time. Every layout-role mapping carries the role's
+  `tokens.css` stop-0 value as its `var()` fallback (`--spacing-menu-row: var(--menu-row-height, 26px)`,
+  a derived role's fallback inlining the stop-0 values of the roles it reads, host `--space-*` tokens left as they are): the host
+  declares the role variables, so a web half built against a newer patch that maps a newer role still
+  sizes correctly on an older 1.x host instead of collapsing to an unresolved `var()` — which keeps
+  role additions a patch, not an API minor.
 - Declarations (`tools/build.ts`, also `prepack`, output `dist/`, never committed): tsgo emits from the
   in-repo sources (`tsconfig.dts.json`) and rolldown-plugin-dts bundles them, inlining third-party and
   private types and keeping React (and, for `./server`, pi) external. `@thinkrail/locales` is replaced by

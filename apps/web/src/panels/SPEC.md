@@ -1336,7 +1336,7 @@ a project picker, the prompt hero, and the reused
   versions, `main` otherwise) as its description, the **Language files folder** row (Copy path / Open
   folder, `locales.reveal`, offered in every client like workspace reveal — a remote browser uses the path)
   and a **How to contribute** link to CONTRIBUTING's Translations section;
-  **`AppearanceSettings`** holds the themes and, on the desktop only, the interface zoom. **Theme mode** is a cheap segmented choice, **System / Light
+  **`AppearanceSettings`** holds the themes, the interface density and, on the desktop only, the interface zoom. **Theme mode** is a cheap segmented choice, **System / Light
   / Dark**, System only from `THEME_SYSTEM_PROTOCOL_VERSION` (older hosts keep fixed-only behavior). Light
   or Dark shows **one always-open list of that mode's themes** (`theme-list-light|dark`, options
   `theme-option-<id>`); System shows **the Light theme and Dark theme lists side by side** as two cards, like
@@ -1370,7 +1370,15 @@ a project picker, the prompt hero, and the reused
   as the description of the **Theme files folder** row (`theme-folder`; Copy path / Open folder,
   `themes.reveal`) and one warning notice per unusable file (`themes`' issue list). The page reads the
   catalog and issues through `onThemesChange`, so a dropped file appears in the lists without reopening.
-  Between the theme and Custom themes groups, a **Zoom** group (`InterfaceZoomSettings.tsx`, scope tag *This computer*, "Only this desktop
+  Right after the theme group, a **Density** group (`DensitySettings.tsx`, scope tag *This computer*) holds
+  one row, **Interface density** (`density`): a cheap `SettingsSlider` over the five stops −2…+2 (step 1,
+  marker at Default) between *Denser* and *Roomier* captions, its value cell reading Default / ±1 / ±2 — the
+  Text weight row's shape. Each step calls the store's `setDensity` at once, so the whole UI reflows while
+  the thumb moves and there is no separate commit; Reset is the client-preference reset to 0, its width
+  reserved at Default so the track never moves under a drag (Text weight's row reserves it too). The value is
+  the client-local `density` ([[submodule-web-store]], applied by `shell/densityPreference`); what a stop
+  moves is [[web-spacing]]'s *Density*. `DensityControl` is props-driven and `DensityGroup` wires the store.
+  Then a **Zoom** group (`InterfaceZoomSettings.tsx`, scope tag *This computer*, "Only this desktop
   app. Browsers have their own zoom.") renders only where `lib`'s `readNativePageZoomBridge` finds the desktop
   `NativePageZoomBridge` ([[module-desktop]], *Native page zoom*), so a browser shows neither the group nor
   its catalog entry (`interface-zoom`, gated by the catalog context's `pageZoom`). Its one row,
@@ -3127,8 +3135,11 @@ menu has closed, because a closing menu returns focus to its row; disabled
   no view state — only One-file and bounded renderers own a scroller; `changesView` defaults to **Tree**, and a
   file row is `change-item` in both views because it is the same thing. When the shown file leaves the
   scope (reverted, or the agent removed its change), One-file mode stays at that position rather than
-  jumping back to the first file. The list ends in a measured tail the height of the viewport so the last file can
-  be scrolled to the top and become active, as on GitHub. The scroll-spy never auto-reveals the Review
+  jumping back to the first file. The list ends in a measured tail — the viewport less one section header — so even a
+  collapsed last file can be scrolled to the top and become active, as on GitHub. The header height and the
+  scroll-spy's activation edge (half a header below the top) read the live `--panel-header-row-height`,
+  and the tail is re-measured when the density changes ([[web-spacing]]); a fixed 32px once left a
+  collapsed last file short of the edge at the 28px header, so V marked the file above it. The scroll-spy never auto-reveals the Review
   tool: `selectActiveReviewedPath` deliberately ignores the review tab, because a reveal fired by
   scrolling would replace the Changes navigator in its shared side group mid-read.
   **Hunk triage is an overlay on the same tab, not a second mutation model.** In a mutable scope every

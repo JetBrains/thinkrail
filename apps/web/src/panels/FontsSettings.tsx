@@ -273,7 +273,7 @@ function FontRow({ catalog, font }: { catalog: FontCatalog; font: FontChoiceStat
 				}}
 			/>
 			{unavailable ? (
-				<div className="border-border-muted border-b py-12">
+				<div className="border-border-muted border-b py-settings-row-inset">
 					<SettingsNotice variant="warning" testId={`font-${role}-unavailable`}>
 						{t("settings.appearance.fonts.unavailable", {
 							family: shown,
@@ -376,6 +376,7 @@ function WeightRow({
 					</div>
 				}
 				reset={{
+					reserve: true,
 					changed: value !== DEFAULT_FONT_PREFERENCE.fontWeightOffset,
 					onReset: () => {
 						previewFontWeightOffset(DEFAULT_FONT_PREFERENCE.fontWeightOffset);
@@ -384,7 +385,9 @@ function WeightRow({
 				}}
 			/>
 			{hints.length > 0 ? (
-				<div className="flex flex-col gap-4 border-border-muted border-b py-12">{hints}</div>
+				<div className="flex flex-col gap-4 border-border-muted border-b py-settings-row-inset">
+					{hints}
+				</div>
 			) : null}
 		</>
 	);
@@ -521,7 +524,7 @@ export function CodeFontsGroup() {
 				reset={ligaturesReset}
 			/>
 			<FallbackRow catalog={catalog} font={font} />
-			<div className="py-12">
+			<div className="py-settings-row-inset">
 				<FontPreview codeFontSize={codeFontSize} terminalFontSize={terminalFontSize} />
 			</div>
 		</SettingsGroup>

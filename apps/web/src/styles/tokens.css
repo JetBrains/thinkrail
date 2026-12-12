@@ -31,10 +31,57 @@
 	--topbar-row-height: 40px;
 	--panel-header-control-height: calc(var(--panel-header-row-height) - var(--space-4));
 	--panel-row-height: 22px;
+	--menu-row-height: 26px;
+	--settings-list-row-height: calc(var(--menu-row-height) + 14px);
+	--activity-row-height: 20px;
+	--settings-row-inset: var(--space-12);
+	--panel-section-gap: var(--space-4);
+	--settings-group-gap: var(--space-24);
 	--panel-inset: var(--space-8);
 	--tree-indent: var(--space-8);
 	--chat-gutter: var(--space-8);
 	--dialog-center: 50%;
+}
+
+/* Density stops −2…+2 (stop 0 is the plain `:root`), selected by `data-density` on <html>; see SPACING.md. */
+:root[data-density="-2"] {
+	--panel-header-row-height: 26px;
+	--panel-row-height: 20px;
+	--menu-row-height: 22px;
+	--activity-row-height: 16px;
+	--settings-row-inset: var(--space-6);
+	--panel-section-gap: var(--space-2);
+	--settings-group-gap: var(--space-12);
+}
+
+:root[data-density="-1"] {
+	--panel-header-row-height: 27px;
+	--panel-row-height: 21px;
+	--menu-row-height: 24px;
+	--activity-row-height: 18px;
+	--settings-row-inset: var(--space-8);
+	--panel-section-gap: var(--space-2);
+	--settings-group-gap: var(--space-16);
+}
+
+:root[data-density="1"] {
+	--panel-header-row-height: 30px;
+	--panel-row-height: 24px;
+	--menu-row-height: 28px;
+	--activity-row-height: 22px;
+	--settings-row-inset: var(--space-16);
+	--panel-section-gap: var(--space-6);
+	--settings-group-gap: var(--space-32);
+}
+
+:root[data-density="2"] {
+	--panel-header-row-height: 32px;
+	--panel-row-height: 26px;
+	--menu-row-height: 30px;
+	--activity-row-height: 24px;
+	--settings-row-inset: var(--space-24);
+	--panel-section-gap: var(--space-8);
+	--settings-group-gap: var(--space-40);
 }
 
 @supports (left: round(50%, 1px)) {

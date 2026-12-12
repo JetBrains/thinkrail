@@ -367,7 +367,7 @@ export function ModelContextLoadFailed({
 	const t = useT();
 	return (
 		<div
-			className="flex items-center gap-8 border-border-muted border-b py-12"
+			className="flex items-center gap-8 border-border-muted border-b py-settings-row-inset"
 			role="alert"
 			data-testid="model-context-load-failed"
 		>
@@ -480,7 +480,7 @@ export function ModelContextControls({
 							onChange={(override) => onChange("available", override)}
 						/>
 					) : null}
-					<div data-setting-row="context-window-by-model" className="py-12">
+					<div data-setting-row="context-window-by-model" className="py-settings-row-inset">
 						<Tree
 							label={t("settings.modelContext.byModel")}
 							focusList="settings:context-window"

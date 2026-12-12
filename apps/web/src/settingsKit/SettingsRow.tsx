@@ -11,6 +11,7 @@ export interface SettingsReset {
 	changed: boolean;
 	onReset: () => void;
 	disabled?: boolean;
+	reserve?: boolean;
 }
 
 export interface SettingsRowProps {
@@ -68,16 +69,16 @@ export function SettingsRow({
 			) : null}
 		</div>
 	);
-	const resetSide =
-		reset && changed ? (
+	const resetButton =
+		reset && (changed || reset.reserve) ? (
 			<Button
 				variant="ghost"
 				size="m"
 				iconLeft={RiArrowGoBackLine}
 				tabIndex={0}
-				disabled={reset.disabled}
-				data-setting-reset=""
-				data-testid={settingId ? `settings-reset-${settingId}` : undefined}
+				disabled={reset.disabled || !changed}
+				data-setting-reset={changed ? "" : undefined}
+				data-testid={changed && settingId ? `settings-reset-${settingId}` : undefined}
 				aria-label={t("settings.kit.resetLabel", { label })}
 				onClick={(event) => {
 					focusUnitStop<HTMLElement>(event.currentTarget);
@@ -87,6 +88,14 @@ export function SettingsRow({
 				{t("settings.kit.reset")}
 			</Button>
 		) : null;
+	const resetSide =
+		resetButton && !changed ? (
+			<span aria-hidden="true" className="invisible">
+				{resetButton}
+			</span>
+		) : (
+			resetButton
+		);
 	return (
 		<fieldset
 			data-setting-row={row}
@@ -101,10 +110,10 @@ export function SettingsRow({
 				"min-w-0",
 				row !== undefined && SETTINGS_ROW_FOCUS,
 				inline
-					? "flex flex-wrap items-center justify-between gap-12 border-border-muted border-b py-12"
+					? "flex flex-wrap items-center justify-between gap-12 border-border-muted border-b py-settings-row-inset"
 					: "flex flex-col gap-8",
 				!card && SETTINGS_ROW_INSET,
-				layout === "stacked" && "border-border-muted border-b py-12",
+				layout === "stacked" && "border-border-muted border-b py-settings-row-inset",
 				card && "rounded-md border border-border-default bg-clip-padding pt-8",
 				nested && "pl-24",
 			)}

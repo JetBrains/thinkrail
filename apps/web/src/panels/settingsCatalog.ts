@@ -364,6 +364,13 @@ export const SETTING = {
 		label: "settings.appearance.contrastLevel",
 		keywords: ["high contrast", "accessibility", "theme"],
 	},
+	density: {
+		id: "density",
+		section: SettingsSection.Appearance,
+		label: "settings.appearance.density.label",
+		description: "settings.appearance.density.description",
+		keywords: ["density", "compact", "spacing", "row height", "dense", "roomy", "padding"],
+	},
 	interfaceZoom: {
 		id: "interface-zoom",
 		section: SettingsSection.Appearance,

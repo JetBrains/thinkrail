@@ -205,7 +205,10 @@ unit-tested on a fake DOM (`settingsFakeDom.test.ts`, which also parses static m
   rejected by the lint gate's `useSemanticElements`). While changed it shows a visible "Changed" tag after
   the label and a "Reset" button (`settings-reset-<id>`, aria "Reset <label> to default"); unchanged,
   neither. Activating Reset moves focus to the row before `onReset`, so focus survives the button
-  unmounting.
+  unmounting. `reset.reserve` keeps Reset's width while unchanged — an `aria-hidden`, `invisible`, disabled
+  button without the reset marker or test id, so the walk, Delete and hint mode never reach it — for a
+  control that must not move when Reset appears: a slider row, whose track would otherwise jump left under
+  the pointer mid-drag as the value leaves its default.
 - **`SettingsLine`** is a walk row around custom content: a failed load and its Retry, an empty state's
   actions, an MCP preset, Environment's variables and Save. `framed` drops the inset for a bordered box.
 - **`SettingsChoice`** is a single-select `role=listbox` of `role=option` buttons (`aria-selected` on the
@@ -222,7 +225,7 @@ unit-tested on a fake DOM (`settingsFakeDom.test.ts`, which also parses static m
   disabled roles for the whole option — its hint, description and selected check inherit
   `control-disabled-text`, a card also takes the disabled border and fill — and never paints a hover fill.
 - **`SettingsSlider`** is a native range over `SettingsRangeTrack`; it steps on ←/→ itself so the walk
-  sees only the edges, and commits on key-up, pointer-up and blur.
+  sees only the edges, and commits on key-up, pointer-up and blur. Its row passes `reset.reserve`.
 - **`SettingsNumberField`** is `type=text inputMode=numeric` over `useSettingsDraft`, so ↑/↓ walk instead of
   stepping; an out-of-range draft shows "Use min–max" and is never sent. For an inheriting value it takes
   `value={null}`, a `placeholder` (the inherited value) and `onClear`: an empty draft is then valid and

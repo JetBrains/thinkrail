@@ -73,7 +73,7 @@ export function ToolCard({
 				aria-expanded={expanded}
 				onClick={toggle}
 				className={cn(
-					"flex w-full cursor-pointer select-none items-center gap-4 px-8 py-4 text-left tr-text-metadata focus-visible:focus-ring-inset",
+					"flex min-h-[calc(var(--activity-row-height)+var(--space-4))] w-full cursor-pointer select-none items-center gap-4 px-8 text-left tr-text-metadata focus-visible:focus-ring-inset",
 					contentWidth && "[contain:inline-size]",
 				)}
 			>

@@ -395,7 +395,7 @@ export function ProjectTree({
 	};
 
 	return (
-		<nav data-testid="project-tree" className="flex flex-col gap-4">
+		<nav data-testid="project-tree" className="flex flex-col gap-panel-section">
 			<ChatsSection chatActions={chatActions} />
 			<SectionHeader
 				title={t("panels.projectTree.title")}

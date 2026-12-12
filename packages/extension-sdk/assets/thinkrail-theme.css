@@ -85,13 +85,19 @@
 @theme inline {
 	--font-sans: var(--tr-font-family-interface);
 	--font-mono: var(--tr-font-family-code);
-	--spacing-panel-header-row: var(--panel-header-row-height);
-	--spacing-topbar-row: var(--topbar-row-height);
-	--spacing-panel-header-control: var(--panel-header-control-height);
-	--spacing-panel-row: var(--panel-row-height);
-	--spacing-panel-inset: var(--panel-inset);
-	--spacing-tree-indent: var(--tree-indent);
-	--spacing-chat-gutter: var(--chat-gutter);
+	--spacing-panel-header-row: var(--panel-header-row-height, 28px);
+	--spacing-topbar-row: var(--topbar-row-height, 40px);
+	--spacing-panel-header-control: var(--panel-header-control-height, calc(28px - var(--space-4)));
+	--spacing-panel-row: var(--panel-row-height, 22px);
+	--spacing-menu-row: var(--menu-row-height, 26px);
+	--spacing-settings-list-row: var(--settings-list-row-height, calc(26px + 14px));
+	--spacing-activity-row: var(--activity-row-height, 20px);
+	--spacing-settings-row-inset: var(--settings-row-inset, var(--space-12));
+	--spacing-panel-section: var(--panel-section-gap, var(--space-4));
+	--spacing-settings-group: var(--settings-group-gap, var(--space-24));
+	--spacing-panel-inset: var(--panel-inset, var(--space-8));
+	--spacing-tree-indent: var(--tree-indent, var(--space-8));
+	--spacing-chat-gutter: var(--chat-gutter, var(--space-8));
 	--spacing-window-chrome-inset-left: var(--window-chrome-inset-left, 0px);
 	--spacing-window-chrome-inset-right: var(--window-chrome-inset-right, 0px);
 	--animate-reveal: reveal 150ms ease-out;

@@ -758,7 +758,7 @@ export function CustomEndpointsSettings({
 							/>
 						))}
 					</SettingsList>
-					<SettingsLine rowId="custom-servers-add" className="py-12">
+					<SettingsLine rowId="custom-servers-add" className="py-settings-row-inset">
 						{addButton(false)}
 					</SettingsLine>
 				</>
