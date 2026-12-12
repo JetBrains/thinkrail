@@ -226,11 +226,37 @@ A folder source is never copied: it loads from where it is, and nothing under it
   host's ES modules, and the identity guard, which checks the shim's imports, does not see it. Write
   the entry as an ES module (`.ts`, `.mts`, `.mjs` or an ES-module `.js`), as the SDK's sample does.
 
-- **An installed extension's providers are not in the boot catalog.** The agent's startup user-extension
-  pass ([[submodule-server-agent]], #1351) loads pi's resolved user extensions only; an installed
-  extension's server half is a registry inline factory, like a built-in's, and loads after host start. A
-  provider it registers reaches the shared runtime only when a chat's loader runs it, so `model.list`, a
-  new chat's default model and `provider.status` miss it until then and after every restart.
+- **An installed extension's providers reach the shared catalog without a chat.** The agent's startup
+  pass can load the server half's registry factories ([[submodule-server-agent]], `extensionFactories`)
+  and applies the provider and native-provider registrations they queue to the candidate runtime. A host
+  prepares its first generation before the installed registry starts, so there the provider normally joins
+  through `refreshInstalledExtensionProviders` on the first reconcile, shortly after the server starts
+  listening and without waiting for a chat; a generation prepared later (a Central rebuild) loads it at
+  creation. Either way it survives restarts, merges its id into the generation's `extensionProviderIds`
+  for `provider.status`, and the host publishes `provider.changed` when the late pass applied anything.
+  Switching an extension on after start re-runs that late pass from the settings publisher, so its provider
+  joins without a chat; switching one off keeps its registrations, like removal.
+  Each installed half loads through its own loader, side by side with its siblings, so one that never settles
+  is skipped alone and the others still register; the pass's deadline is shared, and a stalled half delays
+  the replay to it rather than cancelling it. The catalog's source leaves switched-off extensions out, and a
+  queue applies only while its half is still the entry it loaded from — same name, same `fingerprint` — so a
+  half switched off, removed or replaced under one name mid-load registers nothing. Both sources apply as one
+  pass, ordinary registrations before native ones, as a chat's loader applies them, so a provider id two
+  halves, or a user extension and a half, declare ends on the same registration in the catalog and in a
+  chat; a late pass leaves an id that is already native alone rather than overturning that order. An
+  extension enabled, disabled, installed or removed while a generation was preparing still reaches that
+  generation: activation re-runs the late pass when the installed set changed under it, and that pass
+  publishes `provider.changed` itself, so the app re-reads `model.list` after the provider is in rather than
+  on the rebuild's earlier publish. That late pass discovers first and re-checks the active generation
+  before it applies anything, so a rebuild it raced is served by a fresh pass instead of the retired
+  runtime, and each runtime applies a descriptor's fingerprint once, so an unrelated pass cannot undo what a
+  chat replaced on it. A later half's `unregisterProvider` cancels an earlier half's queued provider, as one
+  chat loader would.
+  The catalog pass registers no virtual model: a virtual model's route binds the session that registered it,
+  so a chat's loader owns one.
+  Accepted gaps: it only adds, so removing an extension leaves its registrations on the active runtime
+  until the next generation or restart; a factory that needs a bound session `ctx` while loading raises
+  and is skipped.
 
 ## Boundary
 

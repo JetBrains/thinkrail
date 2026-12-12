@@ -10,7 +10,7 @@ import { type InstalledServerExtension, installedExtensions } from "./installed"
 export interface ServerExtensionEntry {
 	readonly specifier: string;
 	readonly extension: ServerExtension;
-	readonly installed?: { readonly skillRoots: readonly string[] };
+	readonly installed?: { readonly skillRoots: readonly string[]; readonly fingerprint: string };
 }
 
 export const builtinServerExtensions: readonly ServerExtensionEntry[] = [
@@ -43,7 +43,7 @@ function entryOf(server: InstalledServerExtension): ServerExtensionEntry {
 		entry = {
 			specifier: server.entry,
 			extension: server.extension,
-			installed: { skillRoots: server.skillRoots },
+			installed: { skillRoots: server.skillRoots, fingerprint: server.fingerprint },
 		};
 		installedEntries.set(server, entry);
 	}

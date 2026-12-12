@@ -760,7 +760,9 @@ sample, `extension-examples/palette`, never npm or thinkrail.ai.
 - **Folder installs.** The sample installs from its repository folder (loaded in place, never modified);
   failure-path fixtures (`fixtures/extensions/{incompatible,broken-server,throwing-card}`: an API 2.0
   manifest whose server half would leave a marker file, a server half that throws at load, and a UI-only
-  extension with a throwing and a working card) are copied into the lane's `extension-fixtures/` per test.
+  extension with a throwing and a working card), plus `provider-catalog` (a server half whose `extensions`
+  factory registers a provider, for the catalog specs), are copied into the lane's `extension-fixtures/`
+  per test.
   `fixtures/installedExtensions.ts` declares them by writing the lane's `extensions.json` — the agent
   skill's path — and polls `extension.list` until the host reconciled; the dialog specs use the real
   Install package dialog. `resetState()` empties a non-empty `extensions.json`, and the specs' `afterEach`

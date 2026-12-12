@@ -40,7 +40,7 @@ function entry(name: string, parents: number, children = 0): ServerExtensionEntr
 }
 
 function installed(name: string, parents: number): ServerExtensionEntry {
-	return { ...entry(name, parents), installed: { skillRoots: [] } };
+	return { ...entry(name, parents), installed: { skillRoots: [], fingerprint: "test" } };
 }
 
 async function registered(inline: InlineExtension): Promise<string[]> {
@@ -250,7 +250,7 @@ describe("an installed factory that never settles", () => {
 	const installed = (name: string, factories: ServerExtensionEntry["extension"]) => ({
 		specifier: `/installed/${name}/server/index.ts`,
 		extension: factories,
-		installed: { skillRoots: [] },
+		installed: { skillRoots: [], fingerprint: "test" },
 	});
 
 	it.each([

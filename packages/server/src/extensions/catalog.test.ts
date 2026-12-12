@@ -328,7 +328,12 @@ describe("listExtensionCatalog", () => {
 			name: "shadowing",
 			title: "shadowing",
 			state: "loaded",
-			server: { extension, entry: "/x/shadowing/server/index.ts", skillRoots: [] },
+			server: {
+				extension,
+				entry: "/x/shadowing/server/index.ts",
+				skillRoots: [],
+				fingerprint: "test",
+			},
 		};
 		setHostToolFactories([tool("host_tool")]);
 		try {
