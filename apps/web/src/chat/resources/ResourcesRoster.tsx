@@ -45,6 +45,7 @@ import { type ResourcePreview, RowPreview } from "./rowPreview";
 
 export interface ResourcesRosterProps {
 	scope?: string;
+	working?: boolean;
 	listRef?: Ref<HTMLDivElement>;
 	commands: BackgroundCommandSummary[];
 	subagents: SubagentResourceSummary[];
@@ -373,13 +374,24 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 					? t("resources.inspector.outOfDate")
 					: t("resources.inspector.updating")}
 		</span>
-	) : live.length > 0 ? (
-		<span className="inline-flex shrink-0 items-center gap-4 whitespace-nowrap rounded-full border border-border-default px-8 text-text-default tr-text-metadata">
+	) : props.working || live.length > 0 ? (
+		<span
+			data-testid="resources-summary"
+			data-working={props.working || undefined}
+			className="inline-flex shrink-0 items-center gap-4 whitespace-nowrap rounded-full border border-border-default px-8 text-text-default tr-text-metadata"
+		>
 			<span aria-hidden className="size-6 rounded-full bg-primary motion-safe:animate-working" />
-			{t("resources.inspector.active", { count: live.length })}
+			{props.working && live.length > 0
+				? t("resources.inspector.workingActive", { count: live.length })
+				: props.working
+					? t("resources.inspector.working")
+					: t("resources.inspector.active", { count: live.length })}
 		</span>
 	) : (
-		<span className="shrink-0 whitespace-nowrap rounded-full border border-border-muted px-8 text-text-muted tr-text-metadata">
+		<span
+			data-testid="resources-summary"
+			className="shrink-0 whitespace-nowrap rounded-full border border-border-muted px-8 text-text-muted tr-text-metadata"
+		>
 			{t("resources.inspector.idle")}
 		</span>
 	);

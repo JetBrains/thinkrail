@@ -396,6 +396,27 @@ test("the roster renders a listbox of one-line options whose accessible names ca
 	expect(html).not.toContain("<b>");
 });
 
+test("the roster's chip beside the chat title says the chat works, counts live work, and reads idle only when both are quiet", () => {
+	const chip = (overrides: Partial<ComponentProps<typeof resources.ResourcesRoster>>) => {
+		const html = renderRoster(
+			<resources.ResourcesRoster {...rosterProps} scope="Chat" {...overrides} />,
+		);
+		const match = html.match(
+			/data-testid="resources-summary"[^>]*>([\s\S]*?)<span class="flex-1">/,
+		);
+		return visibleText(match?.[1] ?? "")
+			.replace(/\s+/g, " ")
+			.trim();
+	};
+	expect(chip({ working: true })).toContain("working");
+	expect(chip({ working: true })).not.toContain("active");
+	expect(chip({ working: true, commands: [command] })).toContain("working · 1 active");
+	expect(chip({ working: false, commands: [command] })).toContain("1 active");
+	expect(chip({ working: false, commands: [command] })).not.toContain("working");
+	expect(chip({ working: false })).toContain("idle");
+	expect(chip({})).toContain("idle");
+});
+
 test("list rows show state by icon shape — a primary pulse only while working, grey glyphs otherwise — on the roster's shared grid under kind-headed sections", () => {
 	const finished = (id: string, overrides: Partial<BackgroundCommandSummary>) => ({
 		...command,

@@ -1,10 +1,12 @@
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
 import {
 	CHAT_RESOURCES_PROTOCOL_VERSION,
 	type ResourceRecord,
 	type SessionResources,
+	type SessionState,
+	type SessionStateRecord,
 	type WsClientMessage,
 	type WsParams,
 	type WsResult,
@@ -157,6 +159,69 @@ test("the More menu's Resources row reveals an empty Resources tool beside a usa
 	await page.getByTestId("chat-input").click();
 	await expect(page.getByTestId("chat-input")).toBeFocused();
 	await expect(pane).toBeVisible();
+});
+
+test("the Resources tool's chip says the chat works while its own turn runs, even with no background work, and idle once it settles", async ({
+	page,
+}) => {
+	let browser: WebSocketRoute | null = null;
+	let scope: WsParams<"session.resources"> | undefined;
+	let projectId = "";
+	const findProject = (value: unknown): void => {
+		if (projectId || value === null || typeof value !== "object") return;
+		if (Array.isArray(value)) {
+			for (const item of value) findProject(item);
+			return;
+		}
+		const object = value as Record<string, unknown>;
+		if (scope && object.workspaceId === scope.workspaceId && typeof object.projectId === "string") {
+			projectId = object.projectId;
+			return;
+		}
+		for (const item of Object.values(object)) findProject(item);
+	};
+	await page.routeWebSocket(/\/ws(\?|$)/, (route) => {
+		browser = route;
+		const server = route.connectToServer();
+		route.onMessage((message) => {
+			const frame = JSON.parse(message.toString()) as WsClientMessage;
+			if ("method" in frame && frame.method === "session.resources")
+				scope = frame.params as WsParams<"session.resources">;
+			server.send(message);
+		});
+		server.onMessage((message) => {
+			findProject(JSON.parse(message.toString()));
+			route.send(message);
+		});
+	});
+	await openResourceChat(page);
+	await revealWorkbenchTool(page, "resources");
+	const pane = page.getByTestId("resources-pane");
+	const chip = pane.getByTestId("resources-summary");
+	await expect(chip).toHaveText("idle");
+	await expect.poll(() => scope).toBeDefined();
+	const push = (execution: SessionState["execution"]) => {
+		if (!browser || !scope) throw new Error("the chat's socket and scope were not observed");
+		const record: SessionStateRecord = {
+			...scope,
+			projectId,
+			state: {
+				execution,
+				runId: execution === "running" ? "run-1" : null,
+				needsInput: null,
+				completion: null,
+				completionUnread: false,
+				queuedCount: 0,
+				backgroundWork: false,
+			},
+		};
+		browser.send(JSON.stringify({ channel: "session.state", data: record }));
+	};
+	push("running");
+	await expect(chip).toHaveText("working");
+	await expect(chip).toHaveAttribute("data-working", "true");
+	push("idle");
+	await expect(chip).toHaveText("idle");
 });
 
 test("without a chat the Resources tool says so", async ({ page }) => {

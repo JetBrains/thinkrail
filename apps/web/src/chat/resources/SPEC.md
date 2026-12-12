@@ -159,8 +159,12 @@ work, and the Resources tool already holds every finish.
 
 **Roster.** `ResourcesRoster` is the body of the parent's Resources workbench tool: the active chat's
 whole roster, with no detail column — a resource's detail is its resource tab. A header line carries the
-parent's `scope` (`· <chat title>`), the summary chip (live count — neutral, with a small breathing primary
-dot —, idle, or why it is not authoritative) and **Stop all subagents** (a neutral icon button, destructive
+parent's `scope` (`· <chat title>`), the summary chip and **Stop all subagents**. Beside the title the chip
+reads as the chat's status, so it covers the chat's own run too (user-settled 2026-12, a bug report: it said
+*idle* while a chat woken by a subagent's result kept working): `working` while the parent's `working`
+(the host's `execution === "running"` for this chat) holds, `working · N active` with live background
+work as well, `N active` for background work alone — neutral, with a small breathing primary dot — and
+`idle` only when both are quiet; while not authoritative it says why instead (a neutral icon button, destructive
 only on hover, focus or press). The roster is one list grid (*Row grammar*) grouping work by kind —
 **Commands**, then **Subagents**, each headed with its kind icon and its live and finished counts and
 omitted while it has neither; one empty line stands in when the chat never ran any — then MCP servers.
