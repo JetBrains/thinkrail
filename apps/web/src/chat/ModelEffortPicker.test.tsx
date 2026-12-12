@@ -48,3 +48,27 @@ test("the composer's trigger keeps no explicit tabindex; Settings asks for a tab
 	expect(trigger()).not.toContain("tabindex");
 	expect(trigger(0)).toContain('tabindex="0"');
 });
+
+test("the bubble trigger names model and effort and fills the ring by the level's rank", () => {
+	const html = renderToStaticMarkup(
+		<TooltipProvider>
+			<ModelEffortPicker
+				models={[sonnet]}
+				current={sonnet}
+				level="medium"
+				onSelect={() => {}}
+				onSelectLevel={() => {}}
+				refreshing={false}
+				onRefresh={() => {}}
+				preferences={preferences}
+				variant="bubble"
+				testId="model-bubble"
+			/>
+		</TooltipProvider>,
+	);
+	const button = html.match(/<button[^>]*data-testid="model-bubble"[^>]*>/)?.[0] ?? "";
+	expect(button).toContain('data-variant="bubble"');
+	expect(button).toContain('aria-label="Sonnet · medium"');
+	expect(html).toContain('stroke-dasharray="66.66666666666666 100"');
+	expect(html).not.toContain('data-testid="thinking-selector"');
+});

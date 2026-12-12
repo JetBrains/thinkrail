@@ -1,5 +1,18 @@
-import { expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
+import {
+	type RemixiconComponentType,
+	RiCheckboxCircleFill,
+	RiCloseCircleFill,
+	RiErrorWarningLine,
+	RiIndeterminateCircleLine,
+	RiLoader4Line,
+	RiPlugLine,
+	RiRobot2Line,
+	RiShutDownLine,
+	RiTerminalBoxLine,
+	RiTimeLine,
+} from "@remixicon/react";
 import type {
 	BackgroundCommandSummary,
 	McpServerResourceSummary,
@@ -7,14 +20,16 @@ import type {
 } from "@thinkrail/contracts";
 import { currentTranslator } from "@thinkrail/locales/react";
 import { TooltipProvider } from "@thinkrail/ui/tooltip";
-import type { ComponentProps, ReactNode } from "react";
+import { parseHTML } from "linkedom";
+import { act, type ComponentProps, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as resources from "./index";
 import { mcpResourceId, mcpRowActions } from "./mcpRow";
 import { elapsedLabel, formatElapsed, resourceState, sortLive } from "./resourceRow";
 
 const NOW = 10 * 60_000;
-const renderInspector = (node: ReactNode) =>
+const renderRoster = (node: ReactNode) =>
 	renderToStaticMarkup(<TooltipProvider>{node}</TooltipProvider>);
 const command: BackgroundCommandSummary = {
 	id: "build",
@@ -33,9 +48,7 @@ const child: SubagentResourceSummary = {
 	createdAt: new Date(NOW - 30_000).toISOString(),
 };
 const noTally = { done: 0, failed: 0, stopped: 0, interrupted: 0 };
-const inspectorProps: ComponentProps<typeof resources.ResourcesInspector> = {
-	open: true,
-	onOpenChange: () => {},
+const rosterProps: ComponentProps<typeof resources.ResourcesRoster> = {
 	commands: [],
 	subagents: [],
 	finishedCommands: [],
@@ -51,25 +64,47 @@ const inspectorProps: ComponentProps<typeof resources.ResourcesInspector> = {
 	actions: {},
 	selectedId: null,
 	onSelect: () => {},
+	onOpen: () => {},
 	onRetry: () => {},
 	onStopCommand: () => {},
 	onStopSubagent: () => {},
 	onStopAll: () => {},
-	detail: <div data-testid="detail-slot">slot</div>,
 };
-const dockProps: ComponentProps<typeof resources.ResourcesDock> = {
+const cardProps: resources.ResourcesCardProps = {
+	placement: "floating",
+	pinned: false,
+	highlight: null,
 	commands: [],
 	subagents: [],
-	finishedCount: 0,
-	collapsed: null,
-	onCollapsedChange: () => {},
 	now: NOW,
 	authoritative: true,
 	actions: {},
-	onInspect: () => {},
-	onOpenFinished: () => {},
+	onOpen: () => {},
+	onOpenAll: () => {},
+	onTogglePin: () => {},
+	onClose: () => {},
+	onOpenMcpSettings: () => {},
 	onStopCommand: () => {},
 	onStopSubagent: () => {},
+};
+const renderCard = (overrides: Partial<resources.ResourcesCardProps>) =>
+	renderRoster(<resources.ResourcesCard {...cardProps} {...overrides} />);
+const openingTag = (html: string, testId: string) =>
+	html.match(new RegExp(`<[^<>]*data-testid="${testId}"[^<>]*>`))?.[0] ?? "";
+const columnHtml = (html: string, kind: string) => {
+	const start = html.indexOf(`data-kind="${kind}"`);
+	const next = html.indexOf('data-testid="resources-card-column"', start);
+	return html.slice(start, next === -1 ? undefined : next);
+};
+const visibleText = (html: string) => html.replace(/<[^>]*>/g, " ");
+const iconPath = (Icon: RemixiconComponentType) =>
+	renderToStaticMarkup(<Icon />).match(/ d="([^"]+)"/)?.[1] ?? "missing";
+const RESTING_FEEDBACK = /[\s"](?:text|bg|border)-feedback-(?:error|success)/;
+const STATE_WORDS = /\b(?:Running|Working|Queued|Stopping|Done|Failed|Stopped|Interrupted)\b/;
+const rowHtml = (html: string, id: string) => {
+	const start = html.indexOf(`data-resource-id="${id}"`);
+	const next = html.indexOf("data-resource-id=", start + 1);
+	return html.slice(start, next === -1 ? undefined : next);
 };
 
 test("resource primitives keep their props-only import boundary", () => {
@@ -137,133 +172,178 @@ test("the row vocabulary collapses wire statuses into one live and three settled
 	expect(order).toEqual(["build", "stopping", "child", "late"]);
 });
 
-test("resource trigger distinguishes an authoritative count from an unknown count and breathes only while live", () => {
-	const render = (activeCount: number | null, open = false) =>
-		renderToStaticMarkup(
-			<TooltipProvider>
-				<resources.ResourcesButton activeCount={activeCount} open={open} />
-			</TooltipProvider>,
-		);
-	const current = render(3, true);
-	expect(current).toContain('data-active-count="3"');
-	expect(current).toContain('aria-label="Resources, 3 active"');
-	expect(current).toContain('aria-expanded="true"');
-	expect(current).toContain('data-live="true"');
-	expect(current).toContain("animate-working");
-	expect(current).toContain(">3</span>");
-
-	const idle = render(0);
-	expect(idle).not.toContain("data-live");
-	expect(idle).not.toContain("animate-working");
-
-	const unknown = render(null);
-	expect(unknown).toContain('data-active-count="unknown"');
-	expect(unknown).toContain('aria-label="Resources, active count unavailable"');
-	expect(unknown).toContain(">—</span>");
-	expect(unknown).not.toContain("null active");
-	expect(unknown).not.toContain("animate-working");
-});
-
-test("ChatView mounts the trigger, dock and inspector and retires resource-only layers", () => {
-	const source = readFileSync(`${import.meta.dir}/../ChatView.tsx`, "utf8");
-	expect(source).toContain("<ResourcesDock");
-	expect(source).toContain("<ResourcesInspector");
-	expect(source).toContain("if (!resources.knownUnsupported) return;");
-	expect(source).toContain("resources.visible && !inspectorOpen ? (");
-});
-
-test("the dock lists live rows oldest-first with escaped text, one inspect control and stop, and always offers an active toggle that folds past four by default", () => {
-	const empty = renderToStaticMarkup(<resources.ResourcesDock {...dockProps} />);
-	expect(empty).toBe("");
-
-	const html = renderToStaticMarkup(
-		<resources.ResourcesDock
-			{...dockProps}
-			commands={[
-				{ ...command, id: "stopping", status: "stopping", startedAt: NOW - 6 * 60_000 },
-				command,
-			]}
-			subagents={[child]}
-		/>,
+test("ChatView mounts the bubbles and the card in both slots and reveals the Resources tool, also from ✓N, whose pane mounts the roster and watches MCP", () => {
+	const chat = readFileSync(`${import.meta.dir}/../ChatView.tsx`, "utf8");
+	expect(chat).toContain("<IslandBubbles");
+	expect(chat).toContain("<DockedResourcesCard");
+	expect(chat).toContain("<FloatingResourcesCard");
+	expect(chat).toMatch(
+		/const openResources = useCallback\(\s*\(\) => useAppStore\.getState\(\)\.requestToolView\(workspaceId, "resources"\)/,
 	);
-	expect(html).toContain('data-testid="resources-dock"');
-	expect(html).not.toContain("data-collapsed");
+	expect(chat).toContain("onOpenFinished={openResources}");
+	expect(chat).not.toMatch(/ResourcesRoster|inert=|watchMcpWorkspace|StopAllSubagentsDialog/);
+	const transcript = readFileSync(`${import.meta.dir}/../ChatTranscript.tsx`, "utf8");
+	expect(transcript).not.toMatch(/inert=|inspectorOpen|resourcesOverlay/);
+	const pane = readFileSync(`${import.meta.dir}/../ResourcesRailPane.tsx`, "utf8");
+	expect(pane).toContain("<ResourcesRoster");
+	expect(pane).toContain("watchMcpWorkspace(workspaceId)");
+});
+
+test("the card shows Commands, Subagents and MCP columns of one-line live rows on a shared grid, with escaped text, and the tools in the column-header row", () => {
+	const html = renderCard({
+		commands: [
+			{ ...command, id: "stopping", status: "stopping", startedAt: NOW - 6 * 60_000 },
+			command,
+		],
+		subagents: [child],
+		mcpServers: [{ name: "figma", state: "needs-sign-in", transport: "http" }],
+		highlight: "subagent",
+	});
+	expect(html).toContain('data-testid="resources-card"');
+	expect(html).toContain('data-placement="floating"');
+	expect(html).toContain('data-pinned="false"');
+	expect(
+		[...html.matchAll(/data-testid="resources-card-column" data-kind="(\w+)"/g)].map(
+			(match) => match[1],
+		),
+	).toEqual(["command", "subagent", "mcp"]);
+	expect(html).toContain("@[900px]:grid-cols-3");
+	expect(html).toMatch(/data-kind="subagent" data-highlighted="true"/);
+	expect(html).toMatch(/data-kind="command" data-highlighted="false"/);
+	expect(openingTag(html, 'resources-card-column" data-kind="subagent')).toContain(
+		"before:bg-border-default",
+	);
+	for (const kind of ["command", "subagent", "mcp"])
+		expect(openingTag(html, `resources-card-column" data-kind="${kind}`)).not.toContain(
+			"bg-control-bg-selected",
+		);
+	expect(columnHtml(html, "subagent")).toMatch(/<h3 class="[^"]*text-text-default/);
+	expect(columnHtml(html, "command")).toMatch(/<h3 class="[^"]*text-text-subtle/);
+	expect(html).not.toMatch(/primary-subtle|before:bg-primary/);
 	expect(html.indexOf('data-resource-id="stopping"')).toBeLessThan(
 		html.indexOf('data-resource-id="build"'),
 	);
-	expect(html.indexOf('data-resource-id="build"')).toBeLessThan(
-		html.indexOf('data-resource-id="child"'),
+	expect(html).toMatch(/data-testid="resource-inspect"[^>]*>[\s\S]*?Build &lt;script&gt;/);
+	expect(columnHtml(html, "command")).toContain(
+		'<ul class="grid grid-cols-[auto_fit-content(45%)_minmax(0,1fr)_auto] gap-x-8 px-4">',
 	);
-	expect(html).toMatch(
-		/data-testid="resource-inspect"[^>]*>[\s\S]*?Build &lt;script&gt;[\s\S]*?echo/,
+	expect(rowHtml(html, "build")).toMatch(
+		/^data-resource-id="build"[^>]*class="col-span-full grid grid-cols-subgrid group h-20 /,
 	);
-	expect(html).toContain('data-status="running"');
-	expect(html).toContain('data-state="working"');
-	expect(html).toContain("4 min");
-	expect(html).toContain('data-testid="resource-inspect"');
+	expect(rowHtml(html, "build")).toMatch(
+		/data-testid="resource-inspect"[^>]*class="col-span-full grid grid-cols-subgrid /,
+	);
+	expect(rowHtml(html, "build")).toContain(
+		'aria-label="Build &lt;script&gt;: echo &#x27;&lt;img src=x onerror=bad()&gt;&#x27;, Running, 4 min"',
+	);
+	expect(rowHtml(html, "build")).toMatch(/<span class="[^"]*text-primary[^"]*">4 min<\/span>/);
+	expect(rowHtml(html, "stopping")).toContain(', Stopping…, 6 min"');
+	expect(rowHtml(html, "child")).toContain(
+		'aria-label="scout: &lt;b&gt;Inspect&lt;/b&gt; the registry, Queued"',
+	);
+	expect(visibleText(columnHtml(html, "command"))).not.toMatch(STATE_WORDS);
+	expect(visibleText(columnHtml(html, "subagent"))).not.toMatch(STATE_WORDS);
+	expect(html).not.toMatch(RESTING_FEEDBACK);
 	expect(html).toMatch(/data-testid="resource-stop"[^>]*disabled/);
-	expect(html).toMatch(
-		/data-testid="resources-dock-toggle"[^>]*aria-expanded="true"[\s\S]*3 active/,
-	);
 	expect(html).not.toContain("<img");
 	expect(html).not.toContain("<b>");
-	expect(html).toContain("&lt;script&gt;");
+	expect(columnHtml(html, "mcp")).toContain('data-name="figma"');
+	expect(html.match(/data-testid="resources-card-open-all"/g)).toHaveLength(1);
+	expect(html.match(/data-testid="resources-card-pin"/g)).toHaveLength(1);
+	expect(openingTag(html, "resources-card-pin")).toContain('aria-pressed="false"');
+	expect(html).toContain('data-testid="resources-card-close"');
+	expect(html).not.toContain("resources-card-stop-all");
 
-	const many = renderToStaticMarkup(
-		<resources.ResourcesDock
-			{...dockProps}
-			commands={[1, 2, 3, 4, 5].map((n) => ({ ...command, id: `c${n}` }))}
-		/>,
-	);
-	expect(many).toContain('data-collapsed="true"');
-	expect(many).not.toContain('data-resource-id="c1"');
-	expect(many).toContain("5 active");
-	expect(many).toContain('aria-expanded="false"');
+	const twoColumns = renderCard({ commands: [command], subagents: [child] });
+	expect(twoColumns.match(/data-testid="resources-card-column"/g)).toHaveLength(2);
+	expect(twoColumns).toContain("@[560px]:grid-cols-2");
 
-	const four = [1, 2, 3, 4].map((n) => ({ ...command, id: `w${n}` }));
-	const fourOpen = renderToStaticMarkup(<resources.ResourcesDock {...dockProps} commands={four} />);
-	expect(fourOpen).not.toContain("data-collapsed");
-	expect(fourOpen).toMatch(/data-testid="resources-dock-toggle"[^>]*aria-expanded="true"/);
-	const fourFolded = renderToStaticMarkup(
-		<resources.ResourcesDock {...dockProps} commands={four} collapsed />,
+	const alone = renderCard({ subagents: [child], highlight: "subagent" });
+	expect(openingTag(alone, 'resources-card-column" data-kind="subagent')).not.toContain(
+		"before:bg-border-default",
 	);
-	expect(fourFolded).toContain('data-collapsed="true"');
-	expect(fourFolded).not.toContain('data-resource-id="w1"');
-	expect(fourFolded).toMatch(/aria-expanded="false"[\s\S]*4 active/);
-	const manyOpen = renderToStaticMarkup(
-		<resources.ResourcesDock
-			{...dockProps}
-			commands={[1, 2, 3, 4, 5].map((n) => ({ ...command, id: `c${n}` }))}
-			collapsed={false}
-		/>,
-	);
-	expect(manyOpen).not.toContain("data-collapsed");
-	expect(manyOpen).toContain('data-resource-id="c5"');
 
-	const dockFor = (staleness: "disconnected" | "refreshFailed" | "unavailable" | "refreshing") =>
-		renderToStaticMarkup(
-			<resources.ResourcesDock
-				{...dockProps}
-				commands={[1, 2, 3, 4, 5].map((n) => ({ ...command, id: `c${n}` }))}
-				authoritative={false}
-				staleness={staleness}
-			/>,
-		);
-	expect(
-		renderToStaticMarkup(
-			<resources.ResourcesDock {...dockProps} commands={[command]} authoritative={false} />,
-		),
-	).toMatch(/data-testid="resource-stop"[^>]*disabled/);
-	expect(dockFor("disconnected")).toContain("5 active · reconnecting");
-	expect(dockFor("refreshFailed")).toContain("5 active · out of date");
-	expect(dockFor("unavailable")).toContain("5 active · out of date");
-	expect(dockFor("refreshing")).toContain("5 active · updating");
+	const docked = renderCard({ commands: [command], placement: "docked", pinned: true });
+	expect(docked).toContain('data-placement="docked"');
+	expect(openingTag(docked, "resources-card-pin")).toContain('aria-pressed="true"');
+	expect(docked).not.toContain('data-testid="resources-card-close"');
+
+	const stale = (staleness: "disconnected" | "refreshFailed" | "unavailable" | "refreshing") =>
+		renderCard({ commands: [command], authoritative: false, staleness });
+	expect(stale("disconnected")).toMatch(/data-testid="resource-stop"[^>]*disabled/);
+	expect(stale("disconnected")).toMatch(/data-staleness="disconnected"[^>]*>[\s\S]*?reconnecting/);
+	expect(stale("refreshFailed")).toContain("out of date");
+	expect(stale("unavailable")).toContain("out of date");
+	expect(stale("refreshing")).toContain("updating");
 });
 
-test("the inspector renders a listbox of options whose accessible names carry the activity, selects the first live row, and keeps Stop beside the option", () => {
-	const html = renderInspector(
-		<resources.ResourcesInspector
-			{...inspectorProps}
+test("the card lists only live work — no +N done, no finished rows — kind icons head its columns, and the MCP column lists only servers that need attention", () => {
+	const live = renderCard({
+		commands: [command],
+		subagents: [child],
+		mcpServers: [{ name: "figma", state: "needs-sign-in", transport: "http" }],
+	});
+	expect(live).not.toContain("resources-card-done");
+	expect(visibleText(live)).not.toContain("done");
+	for (const [kind, Icon] of [
+		["command", RiTerminalBoxLine],
+		["subagent", RiRobot2Line],
+		["mcp", RiPlugLine],
+	] as const) {
+		const header = columnHtml(live, kind).split("<h3")[0] ?? "";
+		expect(header).toContain(iconPath(Icon));
+	}
+
+	const servers: McpServerResourceSummary[] = [
+		{ name: "linear", state: "connected", toolCount: 4, transport: "stdio" },
+		{ name: "figma", state: "needs-sign-in", transport: "http" },
+		{ name: "idle", state: "connected", toolCount: 2, transport: "stdio" },
+		{ name: "docs", state: "connected", toolCount: 1, transport: "stdio" },
+	];
+	const html = renderCard({
+		mcpServers: servers,
+		mcpUsage: { linear: { calls: 4, failed: 1, lastAt: NOW - 2 * 60_000 } },
+	});
+	const mcp = columnHtml(html, "mcp");
+	expect(
+		[...mcp.matchAll(/data-testid="resource-mcp" data-name="(\w+)"/g)].map((m) => m[1]),
+	).toEqual(["figma"]);
+	expect(mcp).toContain("Needs sign-in");
+	expect(mcp).toMatch(/data-testid="resources-card-unused"[^>]*>\+2 unused/);
+	expect(mcp).toMatch(/MCP<\/h3><span[^>]*>1</);
+	expect(mcp).toContain(iconPath(RiErrorWarningLine));
+	expect(mcp).toMatch(/text-feedback-warning[^"]*">Needs sign-in</);
+	expect(mcp).not.toMatch(RESTING_FEEDBACK);
+	expect(html.match(/data-testid="resources-card-column"/g)).toHaveLength(1);
+	expect(html).toContain('class="grid grid-cols-1"');
+});
+
+test("the card shows only the columns with something running or needing attention, and nothing at all when all is quiet", () => {
+	const quietServers: McpServerResourceSummary[] = [
+		{ name: "linear", state: "connected", toolCount: 4, transport: "stdio" },
+	];
+	const commandsOnly = renderCard({
+		commands: [command],
+		mcpServers: quietServers,
+		mcpUsage: { linear: { calls: 4, failed: 1, lastAt: NOW } },
+	});
+	expect(
+		[...commandsOnly.matchAll(/data-testid="resources-card-column" data-kind="(\w+)"/g)].map(
+			(match) => match[1],
+		),
+	).toEqual(["command"]);
+	expect(commandsOnly.match(/data-testid="resources-card-open-all"/g)).toHaveLength(1);
+	expect(commandsOnly).not.toContain("Nothing running");
+	expect(renderCard({ subagents: [child] })).toMatch(
+		/data-testid="resources-card-column" data-kind="subagent"/,
+	);
+	expect(renderCard({ mcpServers: quietServers })).toBe("");
+});
+
+test("the roster renders a listbox of one-line options whose accessible names carry the activity, selects nothing on its own, and keeps Stop beside the option", () => {
+	const html = renderRoster(
+		<resources.ResourcesRoster
+			{...rosterProps}
 			commands={[command]}
 			subagents={[child]}
 			finishedCommands={[
@@ -279,29 +359,39 @@ test("the inspector renders a listbox of options whose accessible names carry th
 			]}
 		/>,
 	);
-	expect(html).toContain('data-testid="resources-inspector"');
+	expect(html).toContain('data-testid="resources-roster"');
 	expect(html).toContain('role="listbox"');
 	expect(html.indexOf('data-testid="resources-commands"')).toBeLessThan(
 		html.indexOf('data-testid="resources-subagents"'),
 	);
 	expect(html).toContain('data-testid="resources-finished"');
 	expect(html).toContain("1 active · 1 finished");
-	expect(html).toMatch(/data-resource-id="build"[^>]*data-selected="true"/);
-	expect(html).not.toMatch(/data-resource-id="child"[^>]*data-selected="true"/);
-	expect(html).toContain('aria-selected="true"');
+	expect(html).not.toContain('data-selected="true"');
+	expect(html).not.toContain('aria-selected="true"');
 	expect(html).toContain(
-		'aria-label="Build &lt;script&gt;: echo &#x27;&lt;img src=x onerror=bad()&gt;&#x27;, Running"',
+		'aria-label="Build &lt;script&gt;: echo &#x27;&lt;img src=x onerror=bad()&gt;&#x27;, Running, 4 min"',
 	);
 	expect(html).toContain('aria-label="scout: &lt;b&gt;Inspect&lt;/b&gt; the registry, Queued"');
+	expect(html).toMatch(/aria-label="Build &lt;script&gt;: [^"]*, Failed, 3 min"/);
 	expect(html.match(/&lt;b&gt;Inspect&lt;\/b&gt; the registry/g)?.length).toBeGreaterThanOrEqual(2);
 	const options = html.match(/<div role="option"[^>]*>(?:(?!<\/div>)[\s\S])*<\/div>/g) ?? [];
 	expect(options.length).toBe(4);
-	for (const option of options) expect(option).not.toContain("resource-stop");
+	for (const option of options) {
+		expect(option).not.toContain("resource-stop");
+		expect(visibleText(option)).not.toMatch(STATE_WORDS);
+		expect(option).not.toMatch(RESTING_FEEDBACK);
+	}
+	expect(options[0]).toMatch(/>Build &lt;script&gt;<\/span><span [^>]*title="echo [^"]*">echo/);
+	expect(options[0]).toMatch(
+		/title="echo [^"]*">[^<]*<\/span><span class="[^"]*text-primary[^"]*">4 min<\/span><\/div>/,
+	);
+	expect(rowHtml(html, "finished")).toMatch(
+		/<span class="[^"]*text-text-subtle[^"]*">3 min<\/span><span class="whitespace-nowrap text-text-subtle tr-code-text-small">exit 1<\/span>/,
+	);
+	expect(html).not.toMatch(/border-feedback-(?:error|success)-muted/);
 	expect(html.match(/data-testid="resource-stop"/g)?.length).toBe(2);
-	expect(html).toContain('data-testid="resource-detail-stop"');
-	expect(html).toContain('data-testid="detail-slot"');
+	expect(html).not.toContain('data-testid="resource-detail-stop"');
 	expect(html).toContain('aria-label="Stop all subagents"');
-	expect(html).toContain("exit 1");
 	expect(html).toContain('data-state="failed"');
 	expect(html).toContain('data-state="stopped"');
 	expect(html).toContain("2 active");
@@ -309,10 +399,106 @@ test("the inspector renders a listbox of options whose accessible names carry th
 	expect(html).not.toContain("<b>");
 });
 
-test("the inspector keeps the selected finished row, disables controls when stale, and surfaces failures with retry", () => {
-	const html = renderInspector(
-		<resources.ResourcesInspector
-			{...inspectorProps}
+test("the roster's chip beside the chat title says the chat works, counts live work, and reads idle only when both are quiet", () => {
+	const chip = (overrides: Partial<ComponentProps<typeof resources.ResourcesRoster>>) => {
+		const html = renderRoster(
+			<resources.ResourcesRoster {...rosterProps} scope="Chat" {...overrides} />,
+		);
+		const match = html.match(
+			/data-testid="resources-summary"[^>]*>([\s\S]*?)<span class="flex-1">/,
+		);
+		return visibleText(match?.[1] ?? "")
+			.replace(/\s+/g, " ")
+			.trim();
+	};
+	expect(chip({ working: true })).toContain("working");
+	expect(chip({ working: true })).not.toContain("active");
+	expect(chip({ working: true, commands: [command] })).toContain("working · 1 active");
+	expect(chip({ working: false, commands: [command] })).toContain("1 active");
+	expect(chip({ working: false, commands: [command] })).not.toContain("working");
+	expect(chip({ working: false })).toContain("idle");
+	expect(chip({})).toContain("idle");
+});
+
+test("list rows show state by icon shape — a primary pulse only while working, grey glyphs otherwise — on the roster's shared grid under kind-headed sections", () => {
+	const finished = (id: string, overrides: Partial<BackgroundCommandSummary>) => ({
+		...command,
+		id,
+		finishedAt: NOW - 60_000,
+		...overrides,
+	});
+	const html = renderRoster(
+		<resources.ResourcesRoster
+			{...rosterProps}
+			commands={[command, { ...command, id: "stopping", status: "stopping" }]}
+			subagents={[child]}
+			finishedCommands={[
+				finished("done", { status: "completed", exitCode: 0 }),
+				finished("failed", { status: "completed", exitCode: 1 }),
+				finished("stopped", { status: "stopped", exitCode: 130 }),
+				finished("cut", { status: "stopped", interrupted: true }),
+			]}
+		/>,
+	);
+	expect(html).toContain(
+		'<div class="grid grid-cols-[auto_fit-content(34%)_minmax(0,1fr)_auto_auto] gap-x-8">',
+	);
+	expect(html).toMatch(
+		/data-testid="resources-commands" aria-label="Commands" class="col-span-full grid grid-cols-subgrid/,
+	);
+	expect(rowHtml(html, "done")).toMatch(
+		/^data-resource-id="done"[^>]*class="col-span-full grid grid-cols-subgrid /,
+	);
+	expect(rowHtml(html, "done")).toMatch(
+		/role="option"[^>]*class="col-span-full grid grid-cols-subgrid /,
+	);
+	expect(html).toMatch(/data-testid="resources-finished" class="col-span-full /);
+	const glyph = (Icon: RemixiconComponentType) => iconPath(Icon);
+	for (const [id, state, Icon] of [
+		["stopping", "stopping", RiLoader4Line],
+		["done", "done", RiCheckboxCircleFill],
+		["failed", "failed", RiCloseCircleFill],
+		["stopped", "stopped", RiIndeterminateCircleLine],
+		["cut", "interrupted", RiShutDownLine],
+		["child", "queued", RiTimeLine],
+	] as const) {
+		const row = rowHtml(html, id);
+		expect(row).toContain(`data-state="${state}"`);
+		expect(row).toMatch(
+			new RegExp(`class="remixicon size-12 text-text-subtle[^"]*"><path d="${glyph(Icon)}"`),
+		);
+		expect(row).not.toContain("bg-primary");
+		expect(row).not.toMatch(/<span class="[^"]*text-primary/);
+	}
+	expect(rowHtml(html, "build")).toContain(
+		'<span class="size-6 rounded-full bg-primary motion-safe:animate-working"></span>',
+	);
+	expect(rowHtml(html, "failed")).toContain(">exit 1<");
+	expect(rowHtml(html, "stopped")).toContain(">exit 130<");
+	expect(rowHtml(html, "done")).not.toContain("exit 0");
+	const commands = html.slice(
+		html.indexOf('data-testid="resources-commands"'),
+		html.indexOf('data-testid="resources-subagents"'),
+	);
+	expect(commands.split("<h3")[0]).toContain(glyph(RiTerminalBoxLine));
+	expect(html.slice(html.indexOf('data-testid="resources-subagents"')).split("<h3")[0]).toContain(
+		glyph(RiRobot2Line),
+	);
+	expect(visibleText(html.slice(html.indexOf('data-testid="resources-commands"')))).not.toMatch(
+		STATE_WORDS,
+	);
+	expect(html).toMatch(
+		/<span data-testid="resources-summary" class="[^"]*rounded-full border border-border-default[^"]*text-text-default[^"]*"><span aria-hidden="true" class="size-6 rounded-full bg-primary motion-safe:animate-working"><\/span>3 active/,
+	);
+	const stopAll = openingTag(html, "resources-stop-all");
+	expect(stopAll).not.toMatch(RESTING_FEEDBACK);
+	expect(stopAll).toContain("enabled:hover:text-feedback-error");
+});
+
+test("the roster keeps the selected finished row, disables controls when stale, and surfaces failures with retry", () => {
+	const html = renderRoster(
+		<resources.ResourcesRoster
+			{...rosterProps}
 			commands={[command]}
 			finishedCommands={[{ ...command, id: "done", status: "completed", exitCode: 0 }]}
 			selectedId="done"
@@ -326,16 +512,16 @@ test("the inspector keeps the selected finished row, disables controls when stal
 	expect(html).toContain("Snapshot is stale");
 	expect(html).toContain("reconnecting");
 	expect(html).not.toContain("retrying");
-	const failed = renderInspector(
-		<resources.ResourcesInspector
-			{...inspectorProps}
+	const failed = renderRoster(
+		<resources.ResourcesRoster
+			{...rosterProps}
 			commands={[command]}
 			authoritative={false}
 			staleness="refreshFailed"
 			error="Read failed"
 		/>,
 	);
-	expect(failed).toContain('data-staleness="refreshFailed"');
+	expect(failed).toMatch(/data-testid="resources-staleness" data-staleness="refreshFailed"/);
 	expect(failed).toContain("out of date");
 	expect(failed).not.toContain("reconnecting");
 	expect(failed).not.toContain("Snapshot is stale");
@@ -343,9 +529,9 @@ test("the inspector keeps the selected finished row, disables controls when stal
 	expect(failed).toContain("Read failed");
 	expect(failed).toContain('data-testid="resources-retry"');
 	expect(failed).toMatch(/data-testid="resource-stop"[^>]*disabled/);
-	const unavailable = renderInspector(
-		<resources.ResourcesInspector
-			{...inspectorProps}
+	const unavailable = renderRoster(
+		<resources.ResourcesRoster
+			{...rosterProps}
 			authoritative={false}
 			staleness="unavailable"
 			error="worktree gone"
@@ -356,16 +542,15 @@ test("the inspector keeps the selected finished row, disables controls when stal
 	expect(unavailable).not.toContain("retrying");
 	expect(unavailable).toContain('data-testid="resources-retry"');
 	expect(html).toMatch(/data-testid="resource-stop"[^>]*disabled/);
-	expect(html).not.toContain('data-testid="resource-detail-stop"');
 	expect(html).toContain("Stop failed");
 	expect(html).toContain("Read failed");
 	expect(html).toContain('role="alert"');
 	expect(html).toContain('data-testid="resources-retry"');
 	expect(html).not.toContain('data-testid="resources-stop-all"');
-	expect(html).toContain("Done");
+	expect(html).toMatch(/aria-label="Build &lt;script&gt;: [^"]*, Done"/);
 });
 
-test("the inspector groups work by kind and folds finished rows past the newest five, never hiding the selected row", () => {
+test("the roster groups work by kind and folds finished rows past the newest five, never hiding the selected row", () => {
 	const finished = Array.from({ length: 8 }, (_, index) => ({
 		...command,
 		id: `done-${index}`,
@@ -374,9 +559,9 @@ test("the inspector groups work by kind and folds finished rows past the newest 
 		exitCode: index === 6 ? 1 : 0,
 		finishedAt: NOW - index * 60_000,
 	}));
-	const html = renderInspector(
-		<resources.ResourcesInspector
-			{...inspectorProps}
+	const html = renderRoster(
+		<resources.ResourcesRoster
+			{...rosterProps}
 			commands={[command]}
 			finishedCommands={finished}
 			history={{
@@ -395,7 +580,7 @@ test("the inspector groups work by kind and folds finished rows past the newest 
 	const shown = [...html.matchAll(/data-resource-id="([^"]+)"/g)].map((match) => match[1]);
 	expect(shown).toEqual(["build", "done-0", "done-1", "done-2", "done-3", "done-4", "done-7"]);
 	expect(html).toMatch(/data-resource-id="done-7"[^>]*data-selected="true"/);
-	expect(html).toMatch(/aria-label="done 7: [^"]*, Done"/);
+	expect(html).toMatch(/aria-label="done 7: [^"]*, Done, &lt;1 min"/);
 	expect(html).not.toContain("data-fresh");
 	expect(html).toMatch(
 		/data-testid="resources-fold"[^>]*aria-expanded="false"[^>]*aria-label="24 more finished: 19 done, 3 failed, 2 stopped or interrupted"/,
@@ -413,7 +598,7 @@ test("expanded, the fold reveals the rest in order, offers the next page with wh
 		finishedAt: NOW - index * 60_000,
 	}));
 	const withoutLoadMore = {
-		...inspectorProps,
+		...rosterProps,
 		finishedSubagents: finished,
 		history: { commands: noTally, subagents: { ...noTally, done: 30 } },
 		remaining: { subagent: 22 },
@@ -421,7 +606,7 @@ test("expanded, the fold reveals the rest in order, offers the next page with wh
 		selectedId: "child-6",
 	};
 	const props = { ...withoutLoadMore, onLoadMore: () => {} };
-	const html = renderInspector(<resources.ResourcesInspector {...props} />);
+	const html = renderRoster(<resources.ResourcesRoster {...props} />);
 	const shown = [...html.matchAll(/data-resource-id="([^"]+)"/g)].map((match) => match[1]);
 	expect(shown).toEqual(finished.map((item) => item.childSessionId));
 	expect(html.indexOf('data-testid="resources-fold"')).toBeLessThan(
@@ -431,24 +616,22 @@ test("expanded, the fold reveals the rest in order, offers the next page with wh
 	expect(html).toMatch(/data-testid="resources-show-more"[^>]*>Show 20 more · 22 left/);
 	expect(html).toContain('data-testid="resources-collapse"');
 
-	const loading = renderInspector(
-		<resources.ResourcesInspector
+	const loading = renderRoster(
+		<resources.ResourcesRoster
 			{...props}
 			actions={{ "history:subagent": { pending: true, error: null } }}
 		/>,
 	);
 	expect(loading).toMatch(/data-testid="resources-show-more"[^>]*disabled[^>]*>Loading…/);
-	const failed = renderInspector(
-		<resources.ResourcesInspector
+	const failed = renderRoster(
+		<resources.ResourcesRoster
 			{...props}
 			actions={{ "history:subagent": { pending: false, error: "History read failed" } }}
 		/>,
 	);
 	expect(failed).toMatch(/role="alert"[^>]*>History read failed/);
 
-	const older = renderInspector(
-		<resources.ResourcesInspector {...withoutLoadMore} remaining={{}} />,
-	);
+	const older = renderRoster(<resources.ResourcesRoster {...withoutLoadMore} remaining={{}} />);
 	expect(older).not.toContain('data-testid="resources-show-more"');
 	expect(older).toContain('data-testid="resources-collapse"');
 });
@@ -461,25 +644,21 @@ test("a collapsed fold keeps the selected row visible, and a chat with no work s
 		exitCode: 0,
 		finishedAt: NOW - index * 60_000,
 	}));
-	const html = renderInspector(
-		<resources.ResourcesInspector
-			{...inspectorProps}
-			finishedCommands={finished}
-			selectedId="run-6"
-		/>,
+	const html = renderRoster(
+		<resources.ResourcesRoster {...rosterProps} finishedCommands={finished} selectedId="run-6" />,
 	);
 	expect(html).toMatch(/data-resource-id="run-6"[^>]*data-selected="true"/);
 	expect(html).not.toContain('data-resource-id="run-5"');
 	expect(html).toContain("1 more finished");
 
-	const empty = renderInspector(<resources.ResourcesInspector {...inspectorProps} />);
+	const empty = renderRoster(<resources.ResourcesRoster {...rosterProps} />);
 	expect(empty).toContain('data-testid="resources-empty"');
 	expect(empty).toContain("Nothing has run in the background in this chat yet.");
 	expect(empty).not.toContain('data-testid="resources-commands"');
 	expect(empty).toContain("kept for this host session only");
 });
 
-test("an interrupted run reads Interrupted, never live, and its detail says why", () => {
+test("an interrupted run reads Interrupted, never live, and its detail header says why", () => {
 	const cut: BackgroundCommandSummary = {
 		...command,
 		id: "cut",
@@ -493,44 +672,81 @@ test("an interrupted run reads Interrupted, never live, and its detail says why"
 			summary: { ...child, status: "aborted", interrupted: true },
 		}),
 	).toBe("interrupted");
-	const html = renderInspector(
-		<resources.ResourcesInspector
-			{...inspectorProps}
+	const html = renderRoster(
+		<resources.ResourcesRoster
+			{...rosterProps}
 			finishedCommands={[cut]}
 			history={{ commands: { ...noTally, interrupted: 1 }, subagents: noTally }}
 		/>,
 	);
 	expect(html).toMatch(/data-resource-id="cut"[^>]*data-state="interrupted"/);
-	expect(html).toContain("Interrupted");
-	expect(html).toContain('data-testid="resource-detail-interrupted"');
-	expect(html).not.toContain('data-testid="resource-detail-stop"');
+	expect(rowHtml(html, "cut")).toMatch(/aria-label="Build &lt;script&gt;: [^"]*, Interrupted"/);
+	expect(rowHtml(html, "cut")).toContain(iconPath(RiShutDownLine));
 	expect(html).not.toContain('data-testid="resource-stop"');
+	const header = renderRoster(
+		<resources.ResourceDetailHeader
+			subject={{ kind: "command", summary: cut }}
+			now={NOW}
+			authoritative
+			actions={{}}
+		/>,
+	);
+	expect(header).toContain('data-testid="resource-detail-interrupted"');
+	expect(header).not.toContain('data-testid="resource-detail-stop"');
 });
 
 test("the detail header shows a subagent's model through the parent's label and omits it when the host sent none", () => {
 	const withModel = { ...child, model: "openai/gpt-6", thinkingLevel: "max" as const };
-	const labelled = renderInspector(
-		<resources.ResourcesInspector
-			{...inspectorProps}
-			subagents={[withModel]}
-			renderSubagentModel={(summary) => (
-				<span data-testid="label">{`${summary.model} @ ${summary.thinkingLevel}`}</span>
-			)}
-		/>,
-	);
+	const header = (
+		summary: SubagentResourceSummary,
+		label: (s: SubagentResourceSummary) => ReactNode,
+	) =>
+		renderRoster(
+			<resources.ResourceDetailHeader
+				subject={{ kind: "subagent", summary }}
+				now={NOW}
+				authoritative
+				actions={{}}
+				renderSubagentModel={label}
+			/>,
+		);
+	const labelled = header(withModel, (summary) => (
+		<span data-testid="label">{`${summary.model} @ ${summary.thinkingLevel}`}</span>
+	));
 	expect(labelled).toContain('data-testid="resource-detail-model"');
 	expect(labelled).toContain(">Model<");
 	expect(labelled).toContain("openai/gpt-6 @ max");
 
-	const older = renderInspector(
-		<resources.ResourcesInspector
-			{...inspectorProps}
-			subagents={[child]}
-			renderSubagentModel={() => <span>never</span>}
-		/>,
-	);
+	const older = header(child, () => <span>never</span>);
 	expect(older).not.toContain('data-testid="resource-detail-model"');
 	expect(older).not.toContain("never");
+});
+
+test("the detail header stands alone for a tab: work rows with Stop and model, MCP servers with their actions", () => {
+	const work = renderRoster(
+		<resources.ResourceDetailHeader
+			subject={{ kind: "subagent", summary: { ...child, model: "openai/gpt-6" } }}
+			now={NOW}
+			authoritative
+			actions={{}}
+			onStopSubagent={() => {}}
+			renderSubagentModel={(summary) => <span>{summary.model}</span>}
+		/>,
+	);
+	expect(work).toContain("scout");
+	expect(work).toContain('data-testid="resource-detail-stop"');
+	expect(work).toContain('data-testid="resource-detail-model"');
+	expect(work).toContain("openai/gpt-6");
+	const server = renderRoster(
+		<resources.ResourceDetailHeader
+			subject={{ kind: "mcp", server: { name: "docs", state: "failed", transport: "http" } }}
+			now={NOW}
+			authoritative
+			actions={{}}
+		/>,
+	);
+	expect(server).toMatch(/data-testid="resource-mcp-detail" data-name="docs"/);
+	expect(server).toContain('data-testid="resource-mcp-reconnect"');
 });
 
 test("command logs distinguish loading, empty, retry, permanent unavailability, stale and truncated plain text", () => {
@@ -657,27 +873,6 @@ test("the result row maps a completion to the shared states, teases the last out
 	expect(subagent).not.toContain("min<");
 });
 
-test("the trigger counts connected MCP servers without breathing, and the attention marker names what needs the user", () => {
-	const html = renderToStaticMarkup(
-		<TooltipProvider>
-			<resources.ResourcesButton activeCount={2} open={false} working={false} />
-			<resources.ResourcesAttention count={2} onOpen={() => {}} />
-		</TooltipProvider>,
-	);
-	expect(html).toContain('data-active-count="2"');
-	expect(html).not.toContain("data-live");
-	expect(html).not.toContain("animate-working");
-	expect(html).toContain('data-testid="resources-mcp-attention"');
-	expect(html).toContain('aria-label="2 MCP servers need attention — open MCP settings"');
-	expect(
-		renderToStaticMarkup(
-			<TooltipProvider>
-				<resources.ResourcesButton activeCount={3} open={false} working />
-			</TooltipProvider>,
-		),
-	).toContain('data-live="true"');
-});
-
 test("MCP rows offer per-chat actions by state: disable, enable, reconnect, and Settings for sign-in or approval", () => {
 	const actions = (state: McpServerResourceSummary["state"]) =>
 		mcpRowActions({ name: "docs", state, transport: "stdio" }).map((action) => action.id);
@@ -699,15 +894,15 @@ test("MCP rows offer per-chat actions by state: disable, enable, reconnect, and 
 	expect(registered("needs-sign-in")).toEqual(["settings"]);
 });
 
-test("the inspector lists the chat's MCP servers as selectable options and hides them for older hosts", () => {
+test("the roster lists the chat's MCP servers as options whose actions live in their detail header, and hides them for older hosts", () => {
 	const mcpServers: McpServerResourceSummary[] = [
 		{ name: "linear", state: "needs-sign-in", transport: "http" },
 		{ name: "fixture", state: "connected", toolCount: 2, transport: "stdio" },
 		{ name: "quiet", state: "disabled-in-chat", transport: "stdio" },
 	];
-	const html = renderInspector(
-		<resources.ResourcesInspector
-			{...inspectorProps}
+	const html = renderRoster(
+		<resources.ResourcesRoster
+			{...rosterProps}
 			commands={[command]}
 			mcpServers={mcpServers}
 			actions={{ "mcp:fixture": { pending: false, error: "Disable failed" } }}
@@ -725,21 +920,48 @@ test("the inspector lists the chat's MCP servers as selectable options and hides
 	expect(html).not.toContain('data-testid="resource-mcp-detail"');
 	expect(html).not.toContain('data-testid="resource-mcp-enable"');
 	expect(html).not.toContain('data-testid="resource-mcp-disable"');
-	expect(html).toContain('data-testid="resources-mcp-settings"');
+	expect(html).not.toContain("Disable failed");
+	expect(openingTag(html, "resources-mcp-settings")).toContain('data-variant="outline"');
+	expect(rowHtml(html, "mcp:linear")).toContain(iconPath(RiErrorWarningLine));
+	expect(rowHtml(html, "mcp:linear")).toMatch(/text-feedback-warning[^"]*">Needs sign-in</);
+	expect(rowHtml(html, "mcp:fixture")).toContain(
+		'<span class="size-6 rounded-full bg-text-muted"></span>',
+	);
+	expect(rowHtml(html, "mcp:fixture")).not.toContain("feedback-");
+	expect(rowHtml(html, "mcp:quiet")).toContain(iconPath(RiIndeterminateCircleLine));
+	expect(html.split('data-testid="resources-mcp"')[1]?.split("<h3")[0]).toContain(
+		iconPath(RiPlugLine),
+	);
 	expect(mcpResourceId("fixture")).toBe("mcp:fixture");
 
-	const selected = renderInspector(
-		<resources.ResourcesInspector
-			{...inspectorProps}
+	const selected = renderRoster(
+		<resources.ResourcesRoster
+			{...rosterProps}
 			commands={[command]}
 			mcpServers={mcpServers}
 			selectedId="mcp:fixture"
-			actions={{ "mcp:fixture": { pending: false, error: "Disable failed" } }}
 		/>,
 	);
 	expect(selected).toMatch(/data-resource-id="mcp:fixture" data-selected="true"/);
 	expect(selected).toMatch(/data-resource-id="build"[^>]*>[\s\S]*?aria-selected="false"/);
-	const detail = selected.slice(selected.indexOf('data-testid="resources-inspector-detail"'));
+
+	const header = (
+		server: McpServerResourceSummary,
+		overrides: Partial<ComponentProps<typeof resources.ResourceDetailHeader>> = {},
+	) =>
+		renderRoster(
+			<resources.ResourceDetailHeader
+				subject={{ kind: "mcp", server }}
+				now={NOW}
+				authoritative
+				actions={{}}
+				{...overrides}
+			/>,
+		);
+	const [linear, fixture] = mcpServers as [McpServerResourceSummary, McpServerResourceSummary];
+	const detail = header(fixture, {
+		actions: { "mcp:fixture": { pending: false, error: "Disable failed" } },
+	});
 	expect(detail).toMatch(/data-testid="resource-mcp-detail" data-name="fixture"/);
 	expect(detail).toContain("Connected · 2 tools");
 	expect(detail).toContain("Transport");
@@ -747,105 +969,164 @@ test("the inspector lists the chat's MCP servers as selectable options and hides
 	expect(detail).toMatch(/data-testid="resource-mcp-disable"[^>]*>Disable in this chat/);
 	expect(detail).toContain("Disabling applies when the chat is idle — restarts this chat");
 	expect(detail).toContain("Disable failed");
-	expect(detail).toContain('data-testid="detail-slot"');
-	expect(detail).toContain("Calls are read from this chat&#x27;s transcript.");
-
-	const onlyServers = renderInspector(
-		<resources.ResourcesInspector {...inspectorProps} mcpServers={mcpServers} />,
-	);
-	expect(onlyServers).toMatch(/data-resource-id="mcp:linear" data-selected="true"/);
-	expect(onlyServers).toMatch(/data-testid="resource-mcp-settings"[^>]*>Sign in/);
-
-	const registered = renderInspector(
-		<resources.ResourcesInspector
-			{...inspectorProps}
-			mcpServers={[{ name: "ext", state: "connected", transport: "http", registered: true }]}
-		/>,
-	);
+	expect(header(linear)).toMatch(/data-testid="resource-mcp-settings"[^>]*>Sign in/);
+	const registered = header({
+		name: "ext",
+		state: "connected",
+		transport: "http",
+		registered: true,
+	});
 	expect(registered).toContain("Added by an extension");
 	expect(registered).toContain("HTTP");
 	expect(registered).not.toContain("Disabling applies when the chat is idle");
+	expect(header(fixture, { authoritative: false })).toMatch(
+		/data-testid="resource-mcp-disable"[^>]*disabled=""/,
+	);
 
-	const stale = renderInspector(
-		<resources.ResourcesInspector
-			{...inspectorProps}
-			mcpServers={mcpServers}
-			selectedId="mcp:fixture"
-			authoritative={false}
-		/>,
-	);
-	expect(stale).toMatch(/data-testid="resource-mcp-disable"[^>]*disabled=""/);
-	const empty = renderInspector(
-		<resources.ResourcesInspector {...inspectorProps} mcpServers={[]} />,
-	);
+	const empty = renderRoster(<resources.ResourcesRoster {...rosterProps} mcpServers={[]} />);
 	expect(empty).toContain("No MCP servers in this chat.");
-	expect(renderInspector(<resources.ResourcesInspector {...inspectorProps} />)).not.toContain(
+	expect(renderRoster(<resources.ResourcesRoster {...rosterProps} />)).not.toContain(
 		'data-testid="resources-mcp"',
 	);
 });
 
-test("the dock lists only live work and sums finished work into one line that opens Resources", () => {
-	const idle = renderToStaticMarkup(<resources.ResourcesDock {...dockProps} finishedCount={90} />);
-	expect(idle).toContain('data-testid="resources-dock"');
-	expect(idle).not.toContain('data-testid="resource-command"');
-	expect(idle).not.toContain('data-testid="resource-dismiss"');
-	expect(idle).toMatch(
-		/data-testid="resources-dock-finished"[\s\S]*90 finished[\s\S]*Open Resources/,
-	);
-	expect(idle).not.toContain("active");
-	expect(idle).not.toContain(" new");
-	expect(idle).not.toContain("animate-working");
-
-	const working = renderToStaticMarkup(
-		<resources.ResourcesDock {...dockProps} commands={[command]} finishedCount={4} />,
-	);
-	expect(working.indexOf('data-resource-id="build"')).toBeLessThan(
-		working.indexOf('data-testid="resources-dock-finished"'),
-	);
-	expect(working.indexOf('data-testid="resources-dock-toggle"')).toBeLessThan(
-		working.indexOf('data-testid="resources-dock-finished"'),
-	);
-
-	const crowded = renderToStaticMarkup(
-		<resources.ResourcesDock
-			{...dockProps}
-			commands={[1, 2, 3, 4, 5].map((n) => ({ ...command, id: `c${n}` }))}
-			finishedCount={7}
-		/>,
-	);
-	expect(crowded).toContain('data-collapsed="true"');
-	expect(crowded).toMatch(
-		/data-testid="resources-dock-toggle"[^>]*aria-expanded="false"[\s\S]*5 active/,
-	);
-	expect(crowded).toContain("7 finished");
-});
-
-test("a jump to what finished lands on the newest finish across kinds", () => {
-	const done = (id: string, finishedAt: number): BackgroundCommandSummary => ({
-		...command,
-		id,
-		status: "completed",
-		exitCode: 0,
-		finishedAt,
-	});
-	const reviewed: SubagentResourceSummary = {
-		...child,
-		childSessionId: "reviewed",
-		status: "completed",
-		finishedAt: NOW - 30_000,
+describe("the mounted roster", () => {
+	type ReactGlobals = {
+		IS_REACT_ACT_ENVIRONMENT?: boolean | undefined;
+		window?: unknown;
+		document?: unknown;
 	};
-	expect(resources.newestResourceId([], [])).toBeNull();
-	expect(resources.newestResourceId([done("old", NOW - 90_000)], [reviewed])).toBe("reviewed");
-	expect(resources.newestResourceId([done("new", NOW - 10_000)], [reviewed])).toBe("new");
-});
+	const globals = globalThis as ReactGlobals;
+	const saved = {
+		act: globals.IS_REACT_ACT_ENVIRONMENT,
+		window: globals.window,
+		document: globals.document,
+	};
+	const dom = parseHTML("<!doctype html><html><body></body></html>");
 
-test("the trigger reads Resources and the active count, with no new-results pill", () => {
-	const html = renderToStaticMarkup(
-		<TooltipProvider>
-			<resources.ResourcesButton activeCount={1} open={false} />
-		</TooltipProvider>,
-	);
-	expect(html).toContain('aria-label="Resources, 1 active"');
-	expect(html).toMatch(/>1<\/span>/);
-	expect(html).not.toContain(" new");
+	beforeAll(() => {
+		globals.IS_REACT_ACT_ENVIRONMENT = true;
+		globals.window = dom.window;
+		globals.document = dom.document;
+	});
+	afterAll(() => {
+		globals.IS_REACT_ACT_ENVIRONMENT = saved.act;
+		globals.window = saved.window;
+		globals.document = saved.document;
+	});
+
+	const fire = (target: Element, type: string, init: Record<string, unknown> = {}) =>
+		act(async () => {
+			const event = new dom.Event(type, { bubbles: true, cancelable: true });
+			Object.assign(event, init);
+			target.dispatchEvent(event);
+		});
+
+	test("a click previews a row, a double-click keeps it, Enter previews and the arrows only move the selection", async () => {
+		const opened: [string, string, string | undefined, string][] = [];
+		const selected: string[] = [];
+		const container = dom.document.createElement("div");
+		dom.document.body.appendChild(container);
+		const root = createRoot(container);
+		await act(async () =>
+			root.render(
+				<TooltipProvider>
+					<resources.ResourcesRoster
+						{...rosterProps}
+						commands={[command]}
+						subagents={[child]}
+						mcpServers={[{ name: "fixture", state: "connected", toolCount: 2, transport: "stdio" }]}
+						onSelect={(id) => selected.push(id)}
+						onOpen={(target, intent) =>
+							opened.push([target.resource, target.resourceId, target.name, intent])
+						}
+					/>
+				</TooltipProvider>,
+			),
+		);
+		const option = (id: string) => {
+			const row = [...container.querySelectorAll("[data-resource-id]")].find(
+				(candidate) => candidate.getAttribute("data-resource-id") === id,
+			);
+			const found = row?.querySelector('[role="option"]');
+			if (!found) throw new Error(`no option ${id}`);
+			return found;
+		};
+
+		await fire(option("build"), "click");
+		await fire(option("build"), "dblclick");
+		await fire(option("child"), "keydown", { key: "Enter" });
+		await fire(option("mcp:fixture"), "click");
+		expect(opened).toEqual([
+			["command", "build", "Build <script>", "preview"],
+			["command", "build", "Build <script>", "keep"],
+			["subagent", "child", "scout", "preview"],
+			["mcp", "fixture", "fixture", "preview"],
+		]);
+		expect(selected).toEqual(["build", "build", "child", "mcp:fixture"]);
+
+		await fire(option("build"), "keydown", { key: "ArrowDown" });
+		await fire(option("mcp:fixture"), "keydown", { key: "ArrowUp" });
+		expect(selected.slice(4)).toEqual(["child", "child"]);
+		expect(opened).toHaveLength(4);
+		await act(async () => root.unmount());
+	});
+
+	test("a card row previews on click and keeps on double-click, and the card's +N unused and tools call back", async () => {
+		const calls: string[] = [];
+		const container = dom.document.createElement("div");
+		dom.document.body.appendChild(container);
+		const root = createRoot(container);
+		await act(async () =>
+			root.render(
+				<TooltipProvider>
+					<resources.ResourcesCard
+						{...cardProps}
+						commands={[command]}
+						mcpServers={[
+							{ name: "fixture", state: "needs-sign-in", transport: "http" },
+							{ name: "spare", state: "connected", toolCount: 2, transport: "stdio" },
+						]}
+						onOpen={(target, intent) =>
+							calls.push(`${intent}:${target.resource}:${target.resourceId}`)
+						}
+						onOpenAll={() => calls.push("open-all")}
+						onTogglePin={() => calls.push("pin")}
+						onClose={() => calls.push("close")}
+						onOpenMcpSettings={() => calls.push("settings")}
+					/>
+				</TooltipProvider>,
+			),
+		);
+		const inspect = (id: string) => {
+			const found = container
+				.querySelector(`[data-resource-id="${id}"]`)
+				?.querySelector('[data-testid="resource-inspect"]');
+			if (!found) throw new Error(`no row ${id}`);
+			return found;
+		};
+		const byTestId = (id: string) => {
+			const found = container.querySelector(`[data-testid="${id}"]`);
+			if (!found) throw new Error(`no ${id}`);
+			return found;
+		};
+		await fire(inspect("build"), "click", { detail: 1 });
+		await fire(inspect("build"), "click", { detail: 2 });
+		await fire(inspect("build"), "dblclick");
+		await fire(inspect("mcp:fixture"), "click", { detail: 0 });
+		await fire(byTestId("resources-card-unused"), "click");
+		await fire(byTestId("resources-card-open-all"), "click");
+		await fire(byTestId("resources-card-pin"), "click");
+		await fire(byTestId("resources-card-close"), "click");
+		expect(calls).toEqual([
+			"preview:command:build",
+			"keep:command:build",
+			"preview:mcp:fixture",
+			"settings",
+			"open-all",
+			"pin",
+			"close",
+		]);
+		await act(async () => root.unmount());
+	});
 });

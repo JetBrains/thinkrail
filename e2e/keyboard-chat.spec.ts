@@ -754,45 +754,6 @@ test("history entries take Delete and Shift+F10, and Tab still zooms", async ({ 
 	}
 });
 
-test("the Resources inspector makes the transcript inert and lets the @ popup take Escape first", async ({
-	page,
-}) => {
-	await openFixtureProject(page);
-	const session = seedWorkspaceSession(repoCwd(), {
-		name: "Resource keys",
-		messages: [{ role: "user", text: "Inspect resources by keyboard.", timestamp: Date.now() }],
-	});
-	try {
-		await enterDefaultWorkspace(page);
-		await openPersistedChat(page, "Resource keys");
-		const trigger = page.getByTestId("resources-trigger");
-		await trigger.click();
-		const inspector = page.getByTestId("resources-inspector");
-		await expect(inspector).toBeVisible();
-		await expect(page.getByTestId("chat-transcript-scroll")).toHaveAttribute("inert", "");
-
-		await trigger.focus();
-		for (let press = 0; press < 12; press += 1) {
-			await page.keyboard.press("Tab");
-			expect(await focusInsideTranscript(page)).toBe(false);
-		}
-
-		const input = page.getByTestId("chat-input");
-		await input.click();
-		await input.pressSequentially("@READ");
-		const mentions = page.getByTestId("mention-menu");
-		await expect(mentions).toBeVisible();
-		await page.keyboard.press("Escape");
-		await expect(mentions).toHaveCount(0);
-		await expect(inspector).toBeVisible();
-		await page.keyboard.press("Escape");
-		await expect(inspector).toHaveCount(0);
-		await expect(trigger).toBeFocused();
-	} finally {
-		rmSync(session.path, { force: true });
-	}
-});
-
 test("Stop hands the keyboard back to the composer", async ({ page }) => {
 	const wire = await interceptAppWire(page);
 	await openFixtureProject(page);

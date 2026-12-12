@@ -30,7 +30,12 @@ scope, nothing cached, and it is preview-eligible like file and diff tabs) and `
 `extension` tab hosts an extension's panel ([[submodule-web-shell]] § Extension panels); its record is kind +
 id + name + extension + panel + the panel's `titleKey` + flat string `params`, nothing cached. It lives
 in the center only, is never preview-eligible, opens once per (extension, panel, params) per workspace,
-and shows a generic tab icon — layout never reads the extension registry. The separate
+and shows a generic tab icon — layout never reads the extension registry. A `resource` tab is one chat
+resource's detail ([[submodule-web-chat]] *Resource tabs*); its record is kind + id + name + `sessionId` +
+`resource` (`command` | `subagent` | `mcp`) + `resourceId`, nothing cached. It lives in the center only,
+is preview-eligible like file and diff tabs, opens once per (session, resource, id), closes with its chat
+(`layoutTabSessionId`, which every session pruning path reads), and its icon follows the resource kind.
+*Rejected:* hosting it as an `extension` tab, which can never be a preview. The separate
 `LayoutAttention` overlay carries selection per group, last focus for center/each auxiliary region, and
 per-group navigation clocks. Attention is keyed per workspace, but a selected singleton tool is shared
 across the window's views (a resource selection is not); the pure adoption rule lives here and its
@@ -67,8 +72,10 @@ focus, and within the window the reader may have moved it. A focus request there
 took focus back to the tab from wherever it had gone, even from `body` in the frame after a review
 composer's save disabled its field and before focus recovery ran, so the composer no longer returned
 focus to its block cursor. Outside the open paths, the legacy-selection Review reveal waits out what is left of a
-browse row's window. `isToolShowing` and `showingAuxiliaryKey` read which auxiliary tools are selected in
-an expanded pane, so the shell can tell whether Review shows and whether the user changed tools since.
+browse row's window. `showingAuxiliaryKey` reads which auxiliary tools are selected in an expanded pane,
+so the shell can tell whether the user changed tools since; whether one tool shows (Review for the shell,
+Resources for the chat's card) is the store's `selectLayoutToolShowing`, the same rule over the stored
+document and attention.
 Pointer/resize drafts and viewport compression remain runtime-only.
 
 Frame groups may remain empty in any workspace. Closing a final resource therefore leaves topology untouched. Explicit remove/merge is the only way to delete a group, and its result rehomes every resource that references it across all locally retained workspace views. At least one center leaf always remains.
@@ -355,13 +362,18 @@ Artifacts sits with the reference tools — after Specs and Files in Balanced's 
 Review's lower reference group, and last in Focus's one group; it is appended to `LAYOUT_TOOLS` so every existing tool keeps its default
 restore index, and a saved frame from before it shows it as an unplaced entry until placed. Context (the active chat's live
 context breakdown) sits beside the TODO List — between it and Review in Balanced's lower right group — and,
-like the TODO List, is unplaced in Focus and Review; it too is appended last to `LAYOUT_TOOLS`. Custom presets use the same grammar and capture geometry,
+like the TODO List, is unplaced in Focus and Review; it too is appended last to `LAYOUT_TOOLS`. Resources
+(the active chat's background work and MCP servers, replacing the 2026-12 inspector over the transcript;
+its body is `chat`'s `ResourcesRailPane`, [[submodule-web-chat]] *Chat Resources*) sits right after Context
+in Balanced's lower right group, is unplaced in Focus and Review like Context, is appended last to
+`LAYOUT_TOOLS`, and shows the Resources row's stack icon. Custom presets use the same grammar and capture geometry,
 topology, tools, folds, and empty structural slots, never workspace resources or terminal count. Preset node
 ids are template-local labels: instantiation mints frontend-local frame ids and returns the old→new group map
 used to rehome every workspace view. Only custom definitions cross the wire through settings; a set that
 places the TODO List (`plan`) is saved only to a host at `LAYOUT_PLAN_PRESET_PROTOCOL_VERSION` or newer, and one
-that places Artifacts only to a host at `ARTIFACTS_PROTOCOL_VERSION` or newer, and one that places Context only
-to a host at `CONTEXT_BREAKDOWN_PROTOCOL_VERSION` or newer — an older host's validator
+that places Artifacts only to a host at `ARTIFACTS_PROTOCOL_VERSION` or newer, one that places Context only
+to a host at `CONTEXT_BREAKDOWN_PROTOCOL_VERSION` or newer, and one that places Resources only to a host at
+`RESOURCES_TOOL_PROTOCOL_VERSION` or newer — an older host's validator
 rejects the tool, so Layout settings explains that instead of sending it. Built-in preset
 names are display copy: `layoutPresetName` renders them through the locale catalog by preset id while the
 definition keeps its stable `name`; custom preset names are user data and render verbatim.

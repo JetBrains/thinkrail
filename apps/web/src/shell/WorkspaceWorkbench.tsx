@@ -71,6 +71,7 @@ import {
 	selectChatWorkspaceTitle,
 	selectContextProject,
 	selectDiffTabTargetRef,
+	selectLayoutToolShowing,
 	selectRailPlanSessionId,
 	selectReviewDraftCount,
 	selectSessionNeedsAttention,
@@ -100,7 +101,6 @@ import {
 	collectAllGroups,
 	findPlacedResource,
 	findTabLocation,
-	isToolShowing,
 	type LayoutAuxiliaryRegion,
 	type LayoutCenterTab,
 	type LayoutTab,
@@ -151,6 +151,8 @@ const ChangesReviewPane = lazy(() =>
 );
 const PlanRailPane = lazy(() => import("../panels/PlanRailPane"));
 const ContextRailPane = lazy(() => import("../panels/ContextRailPane"));
+const ResourceTabBody = lazy(() => import("../chat/ResourceTab"));
+const ResourcesRailPane = lazy(() => import("../chat/ResourcesRailPane"));
 
 const NO_EDITOR_TABS: EditorTab[] = [];
 
@@ -161,6 +163,7 @@ const RESTORING_LABEL = {
 	editor: "shell.workbench.restoring.editor",
 	chat: "shell.workbench.restoring.chat",
 	plan: "shell.workbench.restoring.plan",
+	resource: "shell.workbench.restoring.resource",
 	terminal: "shell.workbench.restoring.terminal",
 } satisfies Record<string, MessageKey>;
 
@@ -249,6 +252,7 @@ function ChatResourceBody({
 	onOpenFile,
 	landingChord,
 	suggestionShortcuts,
+	composerKeys,
 	chatActions,
 }: {
 	workspaceId: string;
@@ -256,6 +260,7 @@ function ChatResourceBody({
 	onOpenFile: (path: string, line?: number) => void;
 	landingChord: string;
 	suggestionShortcuts: readonly SuggestionShortcut[];
+	composerKeys: readonly string[];
 	chatActions: readonly ChatAction[];
 }) {
 	const t = useT();
@@ -282,6 +287,7 @@ function ChatResourceBody({
 						onOpenFile={onOpenFile}
 						landingChord={landingChord}
 						suggestionShortcuts={suggestionShortcuts}
+						composerKeys={composerKeys}
 						chatActions={badgedActions}
 					/>
 				</Suspense>
@@ -323,6 +329,33 @@ function ChatResourceBody({
 				{t("common.retry")}
 			</Button>
 		</div>
+	);
+}
+
+function ResourceTabResourceBody({
+	workspaceId,
+	tab,
+}: {
+	workspaceId: string;
+	tab: Extract<LayoutCenterTab, { kind: "resource" }>;
+}) {
+	const t = useT();
+	const hydrated = useAppStore((state) => state.sessions[tab.sessionId] !== undefined);
+	const connected = useAppStore((state) => state.status === "connected");
+	useEffect(() => {
+		if (connected && !hydrated)
+			void hydrateChatResource(workspaceId, tab.sessionId).catch(() => {});
+	}, [connected, hydrated, workspaceId, tab.sessionId]);
+	return (
+		<ErrorBoundary
+			label={t("shell.workbench.panel.resource")}
+			reportId="resource_tab"
+			resetKeys={[workspaceId, tab.id]}
+		>
+			<Suspense fallback={<MissingResource kind="resource" />}>
+				<ResourceTabBody workspaceId={workspaceId} tab={tab} />
+			</Suspense>
+		</ErrorBoundary>
 	);
 }
 
@@ -471,6 +504,10 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 	const chromeShortcuts = useMemo(() => workbenchChromeShortcuts(keybindings), [keybindings]);
 	const landingChord = keybindingLabel(keybindings, "region.next");
 	const chipShortcuts = useMemo(() => suggestionShortcuts(keybindings), [keybindings]);
+	const composerKeys = useMemo(
+		() => keybindingKeys(keybindings, "focus.composer", { browser: !nativeShortcuts }),
+		[keybindings, nativeShortcuts],
+	);
 	const chatActions = useChatActions();
 	const chatTabActions = useChatTabActions(workspaceId, chatActions);
 	const railItems = useLeftRailItems();
@@ -495,7 +532,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 		const layoutAttention = state.layoutAttentionByWorkspace[workspaceId];
 		return layout && layoutAttention
 			? {
-					reviewShowing: isToolShowing(layout, layoutAttention, "review"),
+					reviewShowing: selectLayoutToolShowing(state, workspaceId, "review"),
 					showingKey: showingAuxiliaryKey(layout, layoutAttention),
 				}
 			: { reviewShowing: false, showingKey: "" };
@@ -724,6 +761,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 						onOpenFile={openChatFile}
 						landingChord={landingChord}
 						suggestionShortcuts={chipShortcuts}
+						composerKeys={composerKeys}
 						chatActions={chatActions}
 					/>
 				);
@@ -748,6 +786,10 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 			}
 			if (tab.kind === "extension") {
 				return <ExtensionPanelBody workspaceId={workspaceId} tab={tab} />;
+			}
+			if (tab.kind === "resource") {
+				if (deletedSessions?.[tab.sessionId]) return <MissingResource kind="resource" />;
+				return <ResourceTabResourceBody workspaceId={workspaceId} tab={tab} />;
 			}
 			if (tab.kind === "terminal") {
 				const terminal = terminalByKey.get(tab.tabKey);
@@ -778,6 +820,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 		[
 			chatActions,
 			chipShortcuts,
+			composerKeys,
 			deletedSessions,
 			document,
 			landingChord,
@@ -863,6 +906,22 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 					className="flex h-full items-center justify-center p-16 text-text-subtle tr-text-ui"
 				>
 					{t("shell.workbench.contextRailEmpty")}
+				</div>
+			),
+			resources: railPlanSessionId ? (
+				<Suspense fallback={null}>
+					<ResourcesRailPane
+						key={railPlanSessionId}
+						workspaceId={workspaceId}
+						sessionId={railPlanSessionId}
+					/>
+				</Suspense>
+			) : (
+				<div
+					data-testid="resources-rail-empty"
+					className="flex h-full items-center justify-center p-16 text-text-subtle tr-text-ui"
+				>
+					{t("shell.workbench.resourcesRailEmpty")}
 				</div>
 			),
 		};

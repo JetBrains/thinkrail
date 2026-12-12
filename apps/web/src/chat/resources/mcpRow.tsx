@@ -1,12 +1,19 @@
-import { RiPlugLine } from "@remixicon/react";
+import { RiErrorWarningLine, RiIndeterminateCircleLine, RiPlugLine } from "@remixicon/react";
 import type { McpServerResourceSummary } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { type Translator, useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import { cn } from "@thinkrail/ui/utils";
-import { type KeyboardEvent, useId } from "react";
-import { type McpStateTone, mcpStateTone, mcpStatusLabel } from "@/lib";
-import type { ResourceActions } from "./resourceRow";
+import { type KeyboardEvent, type ReactElement, type ReactNode, useId } from "react";
+import {
+	isMcpActiveState,
+	isMcpAttentionState,
+	type McpStateTone,
+	mcpStateTone,
+	mcpStatusLabel,
+	relativeTime,
+} from "@/lib";
+import { LIST_ROW, type ResourceActions, type ResourceOpenIntent } from "./resourceRow";
 
 type McpRowActionId = "disable" | "enable" | "reconnect" | "settings";
 
@@ -78,6 +85,27 @@ function McpGlyph({ server }: { server: McpServerResourceSummary }) {
 	);
 }
 
+export type McpListLook = "attention" | "active" | "idle";
+
+export function mcpListLook(server: McpServerResourceSummary): McpListLook {
+	if (isMcpAttentionState(server.state) || server.state === "invalid-config") return "attention";
+	return isMcpActiveState(server.state) ? "active" : "idle";
+}
+
+export function McpListIcon({ look }: { look: McpListLook }) {
+	return (
+		<span aria-hidden className="flex size-12 shrink-0 items-center justify-center">
+			{look === "attention" ? (
+				<RiErrorWarningLine className="size-12 text-feedback-warning" />
+			) : look === "active" ? (
+				<span className="size-6 rounded-full bg-text-muted" />
+			) : (
+				<RiIndeterminateCircleLine className="size-12 text-text-subtle" />
+			)}
+		</span>
+	);
+}
+
 function McpStateText({ server }: { server: McpServerResourceSummary }) {
 	const t = useT();
 	return (
@@ -97,23 +125,29 @@ function transportLabel(t: Translator, server: McpServerResourceSummary): string
 	return server.transport === "http" ? t("mcp.transport.http") : t("resources.mcp.stdioOnHost");
 }
 
+type WrapTrigger = ((trigger: ReactElement) => ReactNode) | undefined;
+
 function McpOption({
 	server,
 	selected,
-	onSelect,
+	onOpen,
+	wrapTrigger,
 }: {
 	server: McpServerResourceSummary;
 	selected: boolean;
-	onSelect: () => void;
+	onOpen: (intent: ResourceOpenIntent) => void;
+	wrapTrigger: WrapTrigger;
 }) {
 	const t = useT();
 	const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
 		if (event.target !== event.currentTarget) return;
 		if (event.key === "Enter" || event.key === " ") {
 			event.preventDefault();
-			onSelect();
+			onOpen("preview");
 		}
 	};
+	const look = mcpListLook(server);
+	const wrap = (trigger: ReactElement) => (wrapTrigger ? wrapTrigger(trigger) : trigger);
 	return (
 		<div
 			role="none"
@@ -123,60 +157,156 @@ function McpOption({
 			data-resource-id={mcpResourceId(server.name)}
 			data-selected={selected || undefined}
 			className={cn(
-				"min-h-32 min-w-0 rounded-sm px-8 py-4 hover:bg-control-bg-hovered",
+				LIST_ROW,
+				"min-h-panel-row min-w-0 items-center rounded-sm px-8 hover:bg-control-bg-hovered",
 				selected && "bg-control-bg-selected",
 			)}
 		>
-			<div
-				role="option"
-				aria-selected={selected}
-				aria-label={t("resources.row.accessibleName", {
-					name: server.name,
-					activity: transportLabel(t, server),
-					state: mcpStatusLabel(t, server.state, server.toolCount),
-				})}
-				tabIndex={0}
-				onClick={onSelect}
-				onKeyDown={onKeyDown}
-				className="flex min-w-0 cursor-default items-center gap-8 rounded-sm focus-visible:focus-ring"
-			>
-				<McpGlyph server={server} />
-				<span
-					className="min-w-0 flex-1 truncate tr-title-compact text-text-default"
-					title={server.name}
+			{wrap(
+				<div
+					role="option"
+					aria-selected={selected}
+					aria-label={t("resources.row.accessibleName", {
+						name: server.name,
+						activity: transportLabel(t, server),
+						state: mcpStatusLabel(t, server.state, server.toolCount),
+					})}
+					tabIndex={0}
+					onClick={() => onOpen("preview")}
+					onDoubleClick={() => onOpen("keep")}
+					onKeyDown={onKeyDown}
+					className={cn(
+						LIST_ROW,
+						"min-w-0 cursor-default items-center rounded-sm focus-visible:focus-ring",
+					)}
 				>
-					{server.name}
-				</span>
-				<McpStateText server={server} />
-			</div>
+					<McpListIcon look={look} />
+					<span
+						className="min-w-0 truncate tr-title-compact text-text-default"
+						title={wrapTrigger ? undefined : server.name}
+					>
+						{server.name}
+					</span>
+					<span
+						data-testid="resource-mcp-state"
+						className={cn(
+							"col-[3/-1] min-w-0 truncate tr-text-metadata",
+							look === "attention" ? "text-feedback-warning" : "text-text-muted",
+						)}
+					>
+						{mcpStatusLabel(t, server.state, server.toolCount)}
+					</span>
+				</div>,
+			)}
 		</div>
+	);
+}
+
+export interface McpUsage {
+	calls: number;
+	failed: number;
+	lastAt: number;
+}
+
+function usageLabel(t: Translator, usage: McpUsage): string {
+	const calls = t("resources.card.calls", { count: usage.calls });
+	return usage.failed > 0
+		? `${calls} · ${t("resources.card.failed", { count: usage.failed })}`
+		: calls;
+}
+
+export function McpCardRow({
+	server,
+	usage,
+	now,
+	onOpen,
+	wrapTrigger,
+}: {
+	server: McpServerResourceSummary;
+	usage: McpUsage | undefined;
+	now: number;
+	onOpen: (intent: ResourceOpenIntent) => void;
+	wrapTrigger?: WrapTrigger;
+}) {
+	const t = useT();
+	const state = mcpStatusLabel(t, server.state, server.toolCount);
+	const look = mcpListLook(server);
+	const calls = isMcpAttentionState(server.state) || !usage ? null : usageLabel(t, usage);
+	const wrap = (trigger: ReactElement) => (wrapTrigger ? wrapTrigger(trigger) : trigger);
+	return (
+		<li
+			data-testid="resource-mcp"
+			data-name={server.name}
+			data-state={server.state}
+			data-resource-id={mcpResourceId(server.name)}
+			className={cn(LIST_ROW, "h-20 min-w-0 items-center rounded-sm hover:bg-control-bg-hovered")}
+		>
+			{wrap(
+				<button
+					type="button"
+					data-testid="resource-inspect"
+					aria-label={t("resources.row.accessibleName", {
+						name: server.name,
+						activity: calls ?? state,
+						state,
+					})}
+					onClick={(event) => {
+						if (event.detail <= 1) onOpen("preview");
+					}}
+					onDoubleClick={() => onOpen("keep")}
+					className={cn(
+						LIST_ROW,
+						"h-20 min-w-0 items-center rounded-sm px-4 text-left focus-visible:focus-ring-inset",
+					)}
+				>
+					<McpListIcon look={look} />
+					<span className="min-w-0 truncate tr-title-compact text-text-default">{server.name}</span>
+					<span
+						className={cn(
+							"min-w-0 truncate tr-text-metadata",
+							!calls && look === "attention" ? "text-feedback-warning" : "text-text-muted",
+						)}
+					>
+						{calls ?? state}
+					</span>
+					{usage ? (
+						<span className="justify-self-end whitespace-nowrap text-text-subtle tr-text-metadata tabular-nums">
+							{relativeTime(t, usage.lastAt, now)}
+						</span>
+					) : null}
+				</button>,
+			)}
+		</li>
 	);
 }
 
 export function McpServerSection({
 	servers,
 	selectedId,
-	onSelect,
+	onOpen,
 	onOpenSettings,
+	wrapTrigger,
 }: {
 	servers: McpServerResourceSummary[];
 	selectedId: string | null;
-	onSelect: (resourceId: string) => void;
+	onOpen: (server: McpServerResourceSummary, intent: ResourceOpenIntent) => void;
 	onOpenSettings: () => void;
+	wrapTrigger?: ((server: McpServerResourceSummary) => WrapTrigger) | undefined;
 }) {
 	const t = useT();
 	return (
 		<section
 			data-testid="resources-mcp"
 			aria-label={t("resources.mcp.title")}
-			className="flex flex-col gap-2"
+			className="col-span-full grid grid-cols-subgrid border-border-muted not-first:mt-4 not-first:border-t not-first:pt-4"
 		>
-			<div className="flex items-baseline gap-4 px-8 pt-8 pb-2 text-text-subtle">
+			<div className="col-span-full flex h-24 items-center gap-4 px-8 text-text-subtle">
+				<RiPlugLine aria-hidden className="size-12 shrink-0 text-text-muted" />
 				<h3 className="tr-text-eyebrow">{t("resources.mcp.title")}</h3>
 				<span className="tr-text-metadata">· {servers.length}</span>
 				<span className="flex-1" />
 				<Button
-					variant="soft-primary"
+					variant="outline"
 					size="s"
 					data-testid="resources-mcp-settings"
 					onClick={onOpenSettings}
@@ -185,14 +315,17 @@ export function McpServerSection({
 				</Button>
 			</div>
 			{servers.length === 0 ? (
-				<p className="px-8 py-4 text-text-subtle tr-text-metadata">{t("resources.mcp.empty")}</p>
+				<p className="col-span-full px-8 py-4 text-text-subtle tr-text-metadata">
+					{t("resources.mcp.empty")}
+				</p>
 			) : (
 				servers.map((server) => (
 					<McpOption
 						key={server.name}
 						server={server}
 						selected={mcpResourceId(server.name) === selectedId}
-						onSelect={() => onSelect(mcpResourceId(server.name))}
+						onOpen={(intent) => onOpen(server, intent)}
+						wrapTrigger={wrapTrigger?.(server)}
 					/>
 				))
 			)}

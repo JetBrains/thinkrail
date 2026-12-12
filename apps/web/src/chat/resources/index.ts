@@ -1,7 +1,21 @@
 export { CommandLogView } from "./CommandLogView";
-export { mcpResourceId } from "./mcpRow";
-export { ResourcesAttention, ResourcesButton } from "./ResourcesButton";
-export { ResourcesDock } from "./ResourcesDock";
-export { ResourcesInspector } from "./ResourcesInspector";
+export { type McpUsage, mcpResourceId } from "./mcpRow";
+export { ResourceDetailHeader, type ResourceDetailSubject } from "./ResourceDetailHeader";
+export {
+	ResourcesCard,
+	type ResourcesCardColumn,
+	type ResourcesCardPlacement,
+	type ResourcesCardProps,
+} from "./ResourcesCard";
+export { ResourcesRoster } from "./ResourcesRoster";
 export { type ResultReceipt, ResultRow, type ResultSource } from "./ResultRow";
-export { newestResourceId, type ResourceTarget } from "./resourceRow";
+export type {
+	ResourceOpenIntent,
+	ResourceOpenTarget,
+	ResourceTarget,
+} from "./resourceRow";
+export type {
+	ResourcePreview,
+	ResourcePreviewCall,
+	ResourcePreviewDetail,
+} from "./rowPreview";

@@ -188,4 +188,10 @@ const OVERRIDES: Exception[] = [
 		reason:
 			"container-query collapse: below @md its label hides and Stop becomes the 24px icon-only square beside the history IconButton",
 	},
+	{
+		file: "chat/resources/ResourcesRoster.tsx",
+		contains: 'data-testid="resources-stop-all"',
+		reason:
+			"Stop all rests neutral in the calm Resources lists and turns destructive only on hover, focus or press; no tone expresses hover-only danger",
+	},
 ];

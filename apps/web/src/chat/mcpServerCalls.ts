@@ -1,5 +1,7 @@
 import { assistantToolCallsAreExecutable } from "@thinkrail/contracts";
-import { MCP_TOOL_PREFIX, readMcpToolDetails } from "./tools/mcp/mcpResult";
+import type { ToolStatus } from "@thinkrail/extension-api/web";
+import type { McpUsage } from "./resources";
+import { MCP_TOOL_PREFIX, mcpText, readMcpToolDetails } from "./tools/mcp/mcpResult";
 import type { ChatTurn, ToolResultState } from "./types";
 
 const MCP_RESOURCE_TOOLS: ReadonlySet<string> = new Set([
@@ -9,6 +11,7 @@ const MCP_RESOURCE_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 export interface McpServerCall {
+	turnId: string;
 	toolCallId: string;
 	toolName: string;
 	tool: string;
@@ -61,13 +64,12 @@ function callServer(
 	return { server, tool: toolName };
 }
 
-export function mcpServerCalls(
+function forEachMcpCall(
 	turns: readonly ChatTurn[],
 	toolResults: Readonly<Record<string, ToolResultState>>,
-	server: string,
 	servers: readonly string[],
-): McpServerCall[] {
-	const calls: McpServerCall[] = [];
+	visit: (server: string, call: McpServerCall) => void,
+): void {
 	for (const turn of turns) {
 		if (turn.kind !== "assistant") continue;
 		const { message } = turn;
@@ -75,12 +77,13 @@ export function mcpServerCalls(
 		for (const block of message.content) {
 			if (block.type !== "toolCall") continue;
 			const result = toolResults[block.id];
-			const title = callServer(block.name, block.arguments, result?.raw, servers);
-			if (!title || title.server !== server) continue;
-			calls.push({
+			const owner = callServer(block.name, block.arguments, result?.raw, servers);
+			if (!owner) continue;
+			visit(owner.server, {
+				turnId: turn.id,
 				toolCallId: block.id,
 				toolName: block.name,
-				tool: title.tool,
+				tool: owner.tool,
 				args: block.arguments,
 				result,
 				dead,
@@ -89,5 +92,68 @@ export function mcpServerCalls(
 			});
 		}
 	}
+}
+
+export function mcpCallStatus(call: McpServerCall): ToolStatus {
+	return call.result?.status ?? (call.dead ? "error" : "running");
+}
+
+export function mcpCallError(call: McpServerCall): string | null {
+	if (mcpCallStatus(call) !== "error") return null;
+	const text = call.result ? mcpText(call.result.raw) : "";
+	return (
+		text
+			.split("\n")
+			.map((line) => line.trim())
+			.find(Boolean) ?? null
+	);
+}
+
+export interface McpCallsSummary {
+	calls: number;
+	failed: number;
+	toolsUsed: number;
+}
+
+export function mcpCallsSummary(calls: readonly McpServerCall[]): McpCallsSummary {
+	const tools = new Set(
+		calls.filter((call) => call.toolName.startsWith(MCP_TOOL_PREFIX)).map((call) => call.tool),
+	);
+	return {
+		calls: calls.length,
+		failed: calls.filter((call) => mcpCallStatus(call) === "error").length,
+		toolsUsed: tools.size,
+	};
+}
+
+export function mcpServerCalls(
+	turns: readonly ChatTurn[],
+	toolResults: Readonly<Record<string, ToolResultState>>,
+	server: string,
+	servers: readonly string[],
+): McpServerCall[] {
+	const calls: McpServerCall[] = [];
+	forEachMcpCall(turns, toolResults, servers, (owner, call) => {
+		if (owner === server) calls.push(call);
+	});
 	return calls.reverse();
+}
+
+export function mcpServerUsage(
+	turns: readonly ChatTurn[],
+	toolResults: Readonly<Record<string, ToolResultState>>,
+	servers: readonly string[],
+): Record<string, McpUsage> {
+	const usage: Record<string, McpUsage> = {};
+	forEachMcpCall(turns, toolResults, servers, (server, call) => {
+		if (!servers.includes(server)) return;
+		const failed = mcpCallStatus(call) === "error";
+		const current = usage[server];
+		usage[server] = {
+			calls: (current?.calls ?? 0) + 1,
+			failed: (current?.failed ?? 0) + (failed ? 1 : 0),
+			lastAt: Math.max(current?.lastAt ?? 0, call.at),
+		};
+	});
+	return usage;
 }

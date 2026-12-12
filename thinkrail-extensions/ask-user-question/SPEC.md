@@ -94,9 +94,12 @@ client of that contract ([[module-extension-api]]) and is deletable without a co
 Registered `"bare"`: the card owns its full-width frame and never folds. Behaviors worth their invariants:
 
 - **Docked in the chat, a card elsewhere.** While the chat's host awaits the call, the chat renders it
-  twice ([[submodule-web-chat]]): the live form in the interaction dock above the Resources strip and the
-  composer (`placement: "dock"`), and a one-line **stub** at the call's place in the transcript
-  (`placement: "stub"`: "Question from agent · N questions · Answer below ↓"). The docked form is a
+  twice ([[submodule-web-chat]]): the live form in the interaction dock (`placement: "dock"`) — between
+  the transcript and the composer in oldest first, under the chat header above the transcript in newest
+  first — and a one-line **stub** at the call's place in the transcript (`placement: "stub"`: "Question
+  from agent · N questions · ↩ Answer"). The stub's copy and glyph name no direction, since the dock is
+  below the stub in one order and above it in the other ("Answer below ↓" pointed away from the form in
+  newest first). The docked form is a
   **sheet**: full column width, accent top rule, no radius; one header row holds the attention line, the
   question tabs (a single question shows its short header) and a collapse toggle; the page stack sits in
   a body that scrolls; the footer (legend, nudge, Skip, Next/Submit) is pinned. The chat caps the dock at

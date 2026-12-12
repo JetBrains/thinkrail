@@ -1000,7 +1000,11 @@ const ROUND_STATUS = {
 	error: { icon: CircleAlert, label: null, timedLabel: "chat.divider.errorAfter" },
 } as const;
 
-function roundStatus(t: Translator, outcome: TurnDividerData["outcome"], elapsed: string | null) {
+export function roundStatus(
+	t: Translator,
+	outcome: TurnDividerData["outcome"],
+	elapsed: string | null,
+) {
 	if (!outcome) return elapsed ? { outcome, icon: Clock, text: elapsed } : null;
 	const { icon, label, timedLabel } = ROUND_STATUS[outcome];
 	const text = elapsed ? t(timedLabel, { elapsed }) : label && t(label);
@@ -1023,7 +1027,7 @@ function RoundStatus({ status }: { status: NonNullable<ReturnType<typeof roundSt
 
 export interface StillRunning {
 	count: number;
-	onOpen: () => void;
+	onOpen: (opener: HTMLElement) => void;
 }
 
 export function TurnDivider({
@@ -1158,7 +1162,8 @@ export function TurnDivider({
 							size="s"
 							iconLeft={WorkingStack}
 							data-testid="turn-divider-running"
-							onClick={running.onOpen}
+							data-resources-opener=""
+							onClick={(event) => running.onOpen(event.currentTarget)}
 						>
 							{t("chat.divider.stillRunning", { count: running.count })}
 						</Button>

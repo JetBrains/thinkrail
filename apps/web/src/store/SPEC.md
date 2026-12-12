@@ -291,7 +291,8 @@ roster's catalog reads ([[submodule-web-panels]]).
   navigation clock, or attention. The durable Pi event may supersede an extension's presentation-only title.
   An event for a session this surface has never listed remains a no-op—`session.list`/`session.getMessages`
   supply reconnect and later-hydration truth, so there is no title-specific event buffer.
-  `syncLegacySelection` mirrors the selected resource into temporary editor/terminal compatibility
+  `syncLegacySelection` mirrors the selected resource (a chat resource tab included, so
+  `activeTabByWorkspace` names it) into temporary editor/terminal compatibility
   state without becoming placement authority; its selector includes the matched cache/catalog key so identity
   repair retriggers the mirror.
 
@@ -424,7 +425,7 @@ roster's catalog reads ([[submodule-web-panels]]).
     `selectChatAttended` holds — the chat is the selected tab of the last-focused center group in the active
     workspace and no history overlay obscures it or is requested for it (a pending
     `historyOpenRequest` must not let the focusing jump acknowledge before the overlay mounts). `ChatTranscript` adds the facts the store cannot know (the window
-    has focus and is visible; no Resources inspector or modal layer covers the transcript; it follows the latest edge) and acknowledges once all hold.
+    has focus and is visible; no modal layer covers the transcript; it follows the latest edge) and acknowledges once all hold.
     The condition is continuous, so it needs no recorded activation, pending cold-connection gesture or
     tick ordering: a result that arrives while the user follows clears at once, scrolling back to the latest
     edge clears it later, and an unfocused window keeps it lit (and notifying) until the user returns. The
@@ -463,8 +464,8 @@ roster's catalog reads ([[submodule-web-panels]]).
   chat or its dependent documents, and queues a resource-removal intent. The shell layout integration
   removes every matching chat placement and session-backed plan reference through its pure mutation path,
   then reconciles local attention in the same transition. Until then the tombstone renders no body, so a
-  stale local reference cannot recreate or hydrate the session. **`noteClosedChats`** and
-  **`hydrateSession`** reject tombstoned session ids, so
+  stale local reference cannot recreate or hydrate the session. **`noteClosedChats`**,
+  **`hydrateSession`** and **`installSessionRuntime`** reject tombstoned session ids, so
   stale `session.list` / `session.getMessages` results already in flight cannot recreate a deleted chat;
   the tombstone survives workspace teardown because an older read can still settle afterward. The
   active-workspace hydration pass snapshots **`selectWorkspaceSessionIds`** before each `session.list`; when
@@ -478,7 +479,8 @@ roster's catalog reads ([[submodule-web-panels]]).
   live summary's `lastSettlement` is authoritative when present; otherwise only a failure on
   the persisted transcript's final conversational message is current (historical `length` attempts followed
   by later work must not become stale warnings). Hydration is a no-op if a runtime already exists, so a
-  live/ahead chat is never clobbered. **`reconcileSession(summary, hydrated, expectedEventRevision,
+  live/ahead chat is never clobbered. **`installSessionRuntime`** installs the same runtime alone — no chat
+  cache entry, history row change or open — for a resource tab whose source chat has no tab. **`reconcileSession(summary, hydrated, expectedEventRevision,
   connectionGeneration)`** is the separate authoritative path for an existing runtime after successful
   compaction or reconnect. It compare-and-installs only at the expected Pi-event revision, rejects a removed
   workspace/session or cross-workspace identity, replaces turns/tool results/ask answers/queue/model/thinking
@@ -526,7 +528,7 @@ roster's catalog reads ([[submodule-web-panels]]).
   chat is not shown keeps the edit until its composer mounts. A **fire-and-forget** ext-UI frame
   (`notify`/`setStatus`/`setWidget`/`setTitle`/`setEditorText`/`pasteToEditor`/`notice`)
   that has **no runtime to land in** is held in **`extUiOrphans`** (bounded, newest 64) instead of being
-  dropped, and **both** runtime-installing actions — `openChatSession` *and* `hydrateSession` — drain that
+  dropped, and **every** runtime-installing action — `openChatSession`, `hydrateSession` and `installSessionRuntime` — drains that
   session's frames through the shared `replayExtUiOrphans` the moment its runtime exists. The admission
   test is **"no runtime"**, not "unknown session": every kind except `setTitle` is reduced by
   `withRuntime`, so a session that merely has a tab or a `closedChats` entry would pass a "do we know it"
@@ -611,7 +613,8 @@ roster's catalog reads ([[submodule-web-panels]]).
   `panels/settingsCatalog` id, or `shortcut:<command>`) is stored as **`settingsTarget`** in the same update;
   the dialog takes it once with **`consumeSettingsTarget()`**, which returns and clears it, and a close or an
   open without one clears it too. The client-local preference defaults the store starts from
-  (`doubleShiftSearch`, `markdownOutlineSide`, `terminalCopyOnSelect`) are one constant,
+  (`doubleShiftSearch`, `markdownOutlineSide`, `terminalCopyOnSelect`, `composerCollapse`,
+  `resourcesCardPinned`, `resourcesCardEdge`) are one constant,
   **`CLIENT_PREFERENCE_DEFAULTS`**, which Settings' Reset reads too. The optional Update key is navigation only. Native
   updater snapshots/actions remain in `updates`' shell-local hook state; the optional **`hostUpdate`** lifecycle
   snapshot is host domain state, installed atomically from `server.welcome` or replaced by the one
@@ -630,7 +633,16 @@ roster's catalog reads ([[submodule-web-panels]]).
   IME conflicts belong to the client — the desktop adapter keeps it per backend profile and window, a
   browser per endpoint). **`terminalCopyOnSelect`** + **`setTerminalCopyOnSelect()`** follow the same
   rule for the terminal's copy-on-select switch, persisted by `shell`'s `terminalCopyOnSelectPreference`:
-  the clipboard it writes belongs to the viewing device, so it is never host config. The
+  the clipboard it writes belongs to the viewing device, so it is never host config.
+  **`composerCollapse`** (default on) + **`setComposerCollapse()`** are the same kind of switch for the chat's
+  idle island ([[submodule-web-chat]]), persisted by `shell`'s `composerCollapsePreference`: how much room the
+  message box takes is a presentation choice of the viewing client. **`resourcesCardPinned`** (default
+  off) + **`setResourcesCardPinned()`** are the Resources card's Pin, one value for every chat (user-settled),
+  persisted by `shell`'s `resourcesCardPinPreference`; it has no Settings row (the card's Pin is its
+  control), but Reset knows it like the other client keys. **`resourcesCardEdge: "header" | "bottom"`**
+  (default header) + **`setResourcesCardEdge()`** are Settings › Chat › Background work card, persisted by
+  `shell`'s `resourcesCardEdgePreference`; only newest first reads it, through
+  **`selectResourcesCardEdge`** (oldest first is always `bottom`). The
   ephemeral **`notificationPromptOpen`** plus **`openNotificationPrompt()`** / **`closeNotificationPrompt()`**
   is the client-local render flag for the attention-notification permission preface (cadence/snooze and the
   trigger live in [[submodule-web-notifications]], never the store). The
@@ -807,7 +819,10 @@ components. The **Skills-reload badge** rides the same tick without a separate s
   id `${workspaceId}:plan:${sessionId}` — one page per chat, re-open focuses) or an **`ExtensionTab`**
   (`kind: "extension"`, an extension panel with its `titleKey` and flat string `params`; always a keep,
   one per (extension, panel, params) by resource identity, so a re-open focuses it; no session, so
-  `editorSessionId` is `null`). Local placement persistence
+  `editorSessionId` is `null`). A **`ResourceTab`** (`kind: "resource"`, one chat resource's detail —
+  `sessionId` + `resource` + `resourceId`, id `resourceTabId(...)`) opens through `openTab` like a file: it
+  is preview-eligible, `editorSessionId` is its chat's, so it closes with that chat, and
+  `selectLayoutTabPreview` tells whether a tab is its group's preview. Local placement persistence
   keeps only resolver kind + durable session identity, never cached content. `PlanPane` reads the host-owned
   plan live, so the page has no snapshot to go stale. **`DiffTab`** is one renderer-dispatched changed file over **one diff scope** (id `${workspaceId}:diff:${scopeKey}:${path}` — one tab per *(file,
 scope)*: **the scope is part of a tab's identity**, because a tab's content must never change meaning
@@ -1004,7 +1019,8 @@ read back (`panelViewsByWorkspace`) under any saved since the page loaded
   reconnect reads) and
   `initiatedContinuations` (`noteInitiatedContinuation` / `forgetInitiatedContinuation`: the gestures
   this client made, the only ones it follows) — the layout placement selectors (recursive center plus left/right/bottom auxiliary
-  groups), `selectAttentionCenterTab` (the selected resource in local last center focus),
+  groups), `selectLayoutToolShowing` (a tool is its group's selected tab in an unfolded pane of a visible
+  region — whether Review or Resources shows), `selectAttentionCenterTab` (the selected resource in local last center focus),
   `isNavigationChange(state, previous)` (a change of the active workspace, the selected project or a counted
   tab switch — what overtakes a pending palette pick, route restore or `chat`'s `openWorkspace`),
   `selectCurrentRouteChatTarget` (exact-chat intent only while its workspace and stamped navigation remain

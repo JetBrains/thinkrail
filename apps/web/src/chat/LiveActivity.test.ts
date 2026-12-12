@@ -1,16 +1,19 @@
 import { expect, spyOn, test } from "bun:test";
+import type { TurnChangeSet } from "@thinkrail/contracts";
 import { currentTranslator } from "@thinkrail/locales/react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { formatElapsed } from "./SessionStatsBar";
 import {
 	elapsedText,
+	LiveActivity,
 	nextElapsedTickMs,
 	phaseLabel,
-	StreamIndicator,
-	StreamStatusSlot,
+	RoundOutcomeFlash,
+	roundOutcomeOf,
 	streamStatus,
-} from "./StreamIndicator";
+} from "./LiveActivity";
+import { liveRoundToolCount, turnDivider } from "./rows";
+import { formatElapsed } from "./SessionStatsBar";
 import type { ChatTurn } from "./types";
 
 type Block =
@@ -97,18 +100,46 @@ test("a trailing running compaction outranks assistant fallbacks — the footer 
 	expect(streamStatus(settled, null)).toEqual({ phase: "working" });
 });
 
-test("the status slot keeps one fixed shell while idle content stays inaccessible", () => {
-	const idle = renderToStaticMarkup(createElement(StreamStatusSlot, { status: null }));
-	const active = renderToStaticMarkup(
-		createElement(StreamStatusSlot, { status: { phase: "working" } }),
-	);
+test("a trailing retry, an awaited answer and a subagent call each name their own beat", () => {
+	const retry: ChatTurn = {
+		kind: "retry",
+		id: "r1",
+		source: "turn",
+		attempt: 2,
+		maxAttempts: 3,
+		delayMs: 4000,
+	};
+	expect(streamStatus([user, retry], null)).toEqual({
+		phase: "retrying",
+		retry: { source: "turn", attempt: 2, maxAttempts: 3 },
+	});
+	expect(streamStatus([user, retry], null, true)).toEqual({ phase: "awaiting" });
+	const delegating = assistant("a1", [
+		{ type: "toolCall", id: "t1", name: "Agent", arguments: { task: "scout" } },
+	]);
+	expect(streamStatus([delegating], "a1")).toEqual({ phase: "waiting-subagents" });
+});
 
-	expect(idle).toContain('data-testid="chat-status-slot"');
-	expect(idle).toContain('data-active="false"');
-	expect(idle).toContain('aria-hidden="true"');
-	expect(idle).not.toContain('data-testid="stream-indicator"');
-	expect(active).toContain('data-active="true"');
-	expect(active).toContain('data-testid="stream-indicator"');
+test("the live round counts its own tool calls, not the previous round's", () => {
+	const previous = assistant("a0", [{ type: "toolCall", id: "t0", name: "read", arguments: {} }]);
+	const current = assistant("a1", [
+		{ type: "toolCall", id: "t1", name: "read", arguments: {} },
+		{ type: "text", text: "and" },
+		{ type: "toolCall", id: "t2", name: "bash", arguments: {} },
+	]);
+	expect(liveRoundToolCount([previous, user, current], null)).toBe(2);
+});
+
+test("a run with no opener of its own counts from where the elapsed timer starts it, not the closed round's prompt", () => {
+	const previous = assistant("a0", [{ type: "toolCall", id: "t0", name: "read", arguments: {} }]);
+	const closed: ChatTurn[] = [user, previous, { kind: "system", id: "s0", endedAt: 2_000 }];
+	const nudged = assistant("a1", [{ type: "toolCall", id: "t1", name: "todo", arguments: {} }]);
+	expect(liveRoundToolCount(closed, 3)).toBe(0);
+	expect(liveRoundToolCount([...closed, nudged], 3)).toBe(1);
+	expect(liveRoundToolCount([...closed, nudged], null)).toBe(1);
+	const hydrated = [user, previous];
+	expect(liveRoundToolCount(hydrated, 2)).toBe(0);
+	expect(liveRoundToolCount([...hydrated, nudged], 2)).toBe(1);
 });
 
 test("phaseLabel names every phase (and falls back to a generic tool label)", () => {
@@ -119,10 +150,18 @@ test("phaseLabel names every phase (and falls back to a generic tool label)", ()
 	expect(phaseLabel(t, { phase: "running-tool", toolName: "bash" })).toBe("Running bash…");
 	expect(phaseLabel(t, { phase: "running-tool" })).toBe("Running tool…");
 	expect(phaseLabel(t, { phase: "compacting" })).toBe("Compacting context…");
+	expect(
+		phaseLabel(t, {
+			phase: "retrying",
+			retry: { source: "turn", attempt: 2, maxAttempts: 3 },
+		}),
+	).toBe("Retrying (2/3)…");
+	expect(phaseLabel(t, { phase: "awaiting" })).toBe("Waiting for your answer");
+	expect(phaseLabel(t, { phase: "waiting-subagents" })).toBe("Waiting for subagents…");
 });
 
-const indicator = (status: Parameters<typeof StreamIndicator>[0]["status"]) =>
-	renderToStaticMarkup(createElement(StreamIndicator, { status }));
+const indicator = (status: Parameters<typeof LiveActivity>[0]["status"], labelled = true) =>
+	renderToStaticMarkup(createElement(LiveActivity, { status, labelled }));
 const brackets = (html: string) =>
 	html.match(/<span data-testid="stream-elapsed" aria-hidden="true"[^>]*>(.*?)<\/span>/)?.[1] ??
 	null;
@@ -171,4 +210,59 @@ test("each tick lands when the rounded second changes, so no second is skipped o
 	}
 	expect(shown).toEqual(["1s", "2s", "3s", "4s", "5s"]);
 	expect(now).toBe(4_500);
+});
+
+test("the island's compact form keeps the phase for assistive tech and drops the brackets", () => {
+	const now = spyOn(Date, "now").mockReturnValue(42_000);
+	try {
+		const html = indicator({ phase: "running-tool", toolName: "bash", startedAt: 0 }, false);
+		expect(html).toMatch(/class="sr-only">Running bash…</);
+		expect(brackets(html)).toBe("42s");
+	} finally {
+		now.mockRestore();
+	}
+});
+
+test("a settled round flashes its outcome, time and changed files", () => {
+	const flash = (outcome: "done" | "stopped" | "error", changedFiles: number | null) =>
+		renderToStaticMarkup(
+			createElement(RoundOutcomeFlash, { outcome, elapsedMs: 6_000, changedFiles }),
+		);
+	expect(flash("done", 1)).toContain("Done in 6s · 1 file changed");
+	expect(flash("done", 0)).toContain("Done in 6s<");
+	expect(flash("done", null)).toContain("Done in 6s<");
+	expect(flash("stopped", 0)).toContain("Stopped after 6s");
+	expect(flash("error", 0)).toMatch(/data-outcome="error"[^>]*text-feedback-error/);
+});
+
+test("the flash counts the files the divider's receipt reports, and none while the receipt is pending", () => {
+	const turns: ChatTurn[] = [
+		{ kind: "user", id: "u1", message: { role: "user", content: "fix it", timestamp: 10_000 } },
+		assistant("a1", [
+			{ type: "toolCall", id: "t1", name: "edit", arguments: { path: "a.ts" } },
+			{ type: "toolCall", id: "t2", name: "bash", arguments: { command: "bun run fmt" } },
+		]),
+		assistant("a2", [{ type: "text", text: "Done." }]),
+		{ kind: "system", id: "s1", endedAt: 16_000 },
+	];
+	const receipt: TurnChangeSet = {
+		id: "r1",
+		workspaceId: "ws",
+		sessionId: "s",
+		startedAt: 10_200,
+		settledAt: 16_000,
+		baseTree: "a".repeat(40),
+		headTree: "b".repeat(40),
+		changes: ["a.ts", "b.ts"].map((path) => ({ path, status: "modified" as const })),
+	};
+	const pending = turnDivider(turns, 3);
+	expect(pending?.changedFiles).toEqual(["a.ts"]);
+	expect(roundOutcomeOf(pending)).toEqual({
+		outcome: "done",
+		elapsedMs: 6_000,
+		changedFiles: null,
+	});
+	const settled = turnDivider(turns, 3, () => false, [receipt]);
+	expect(roundOutcomeOf(settled)?.changedFiles).toBe(settled?.changedFiles.length ?? -1);
+	expect(roundOutcomeOf(settled)?.changedFiles).toBe(2);
 });

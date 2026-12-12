@@ -1,15 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { SessionStats } from "@thinkrail/contracts";
 import { applyLocale, currentTranslator } from "@thinkrail/locales/react";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import {
-	contextPart,
-	formatElapsed,
-	formatTokens,
-	SessionStatsBar,
-	usageParts,
-} from "./SessionStatsBar";
+import { contextPart, formatElapsed, formatTokens, usageParts } from "./SessionStatsBar";
 
 function stats(overrides: Partial<SessionStats> = {}): SessionStats {
 	return {
@@ -21,7 +13,7 @@ function stats(overrides: Partial<SessionStats> = {}): SessionStats {
 	};
 }
 
-describe("SessionStatsBar pi-style formatting", () => {
+describe("pi-style usage formatting", () => {
 	it("matches pi's compact token thresholds", () => {
 		expect([999, 1_200, 12_345, 1_200_000, 10_400_000].map(formatTokens)).toEqual([
 			"999",
@@ -68,18 +60,6 @@ describe("SessionStatsBar pi-style formatting", () => {
 			bar: "▱▱▱▱▱",
 			text: "?/200k",
 		});
-	});
-
-	it("separates fields with middle dots and keeps the compact header line unwrapped", () => {
-		const value = stats({
-			tokens: { input: 12_345, output: 342, cacheRead: 0, cacheWrite: 0, total: 12_687 },
-			cost: 0.125,
-			contextUsage: { tokens: 120_000, contextWindow: 200_000, percent: 60 },
-		});
-		const markup = renderToStaticMarkup(createElement(SessionStatsBar, { stats: value }));
-		expect(markup.replace(/<[^>]+>/g, "")).toBe("↑12k·↓342·$0.125·▰▰▰▱▱60.0%/200k");
-		expect(markup).toContain("flex-nowrap");
-		expect(markup.match(/whitespace-nowrap/g)).toHaveLength(4);
 	});
 });
 

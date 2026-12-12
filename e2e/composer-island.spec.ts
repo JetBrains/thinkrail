@@ -1,0 +1,630 @@
+import { realpathSync, rmSync } from "node:fs";
+import { expect, type Locator, type Page, test, type WebSocketRoute } from "@playwright/test";
+import {
+	type PiEvent,
+	type SessionResources,
+	WS_CHANNELS,
+	type WsClientMessage,
+	type WsParams,
+	type WsPush,
+} from "@thinkrail/contracts";
+import {
+	closeSettings,
+	enterDefaultWorkspace,
+	openFixtureProject,
+	openPersistedChat,
+	openSettingsSection,
+	openWorkspaceChat,
+} from "./fixtures/app";
+import { E2E_FIXTURE_REPO } from "./fixtures/paths";
+import { seedWorkspaceSession } from "./fixtures/sessions";
+import { interceptAppWire, toolCallReplay } from "./fixtures/streamReplay";
+
+const BASE_TS = 1_700_970_000_000;
+
+test("an idle message box stays an island until something is typed", async ({ page }) => {
+	await openWorkspaceChat(page);
+	const composer = page.getByTestId("chat-composer");
+	const input = page.getByTestId("chat-input");
+	const model = page.getByTestId("model-selector");
+
+	await input.focus();
+	await expect(composer).toHaveAttribute("data-collapsed", "true");
+	await expect(model).toBeHidden();
+	await expect(input).toBeFocused();
+
+	await page.keyboard.type("S");
+	await expect(composer).toHaveAttribute("data-collapsed", "false");
+	await expect(model).toBeVisible();
+	await expect(input).toHaveValue("S");
+	await page.keyboard.press("Backspace");
+	await expect(composer).toHaveAttribute("data-collapsed", "true");
+
+	await page.keyboard.press("Escape");
+	await expect(input).not.toBeFocused();
+	await page.getByTestId("chat-composer-shell").click();
+	await expect(input).toBeFocused();
+	await expect(composer).toHaveAttribute("data-collapsed", "true");
+	await page.keyboard.press("Tab");
+	await expect(composer).toHaveAttribute("data-collapsed", "true");
+
+	await input.fill("Also add a usage example");
+	await input.evaluate((element) => (element as HTMLElement).blur());
+	await expect(composer).toHaveAttribute("data-collapsed", "true");
+	await page.getByTestId("chat-composer-shell").click();
+	await expect(composer).toHaveAttribute("data-collapsed", "false");
+	await expect(input).toBeFocused();
+});
+
+test("the island's model bubble names model and effort and opens the picker without opening the field", async ({
+	page,
+}) => {
+	await openWorkspaceChat(page);
+	const composer = page.getByTestId("chat-composer");
+	const input = page.getByTestId("chat-input");
+	const bubble = page.getByTestId("model-bubble");
+	const picker = page.getByRole("dialog");
+
+	await expect(composer).toHaveAttribute("data-collapsed", "true");
+	await expect(bubble).toHaveAttribute("aria-label", / · /);
+	const shell = await box(page.getByTestId("chat-composer-shell"));
+	const left = await box(bubble);
+	expect(left.x + left.width).toBeLessThanOrEqual(shell.x);
+	await expect(bubble.getByTestId("effort-ring")).toBeVisible();
+
+	await bubble.click();
+	await expect(picker).toBeVisible();
+	await expect(composer).toHaveAttribute("data-collapsed", "true");
+	await page.keyboard.press("Escape");
+	await expect(picker).toBeHidden();
+
+	await input.fill("Also cover the README");
+	await expect(composer).toHaveAttribute("data-collapsed", "false");
+	await expect(bubble).toHaveCount(0);
+	await expect(page.getByTestId("model-selector")).toHaveAttribute("data-variant", "pill");
+	await input.evaluate((element) => (element as HTMLElement).blur());
+	await expect(composer).toHaveAttribute("data-collapsed", "true");
+	await bubble.click();
+	await expect(picker).toBeVisible();
+	await expect(composer).toHaveAttribute("data-collapsed", "true");
+	await page.keyboard.press("Escape");
+});
+
+test("an unfocused draft collapses into the island and keeps its text", async ({ page }) => {
+	await openWorkspaceChat(page);
+	const composer = page.getByTestId("chat-composer");
+	const input = page.getByTestId("chat-input");
+	const draft = "Also add the same example to the README usage block";
+
+	await input.fill(draft);
+	await input.evaluate((element: HTMLTextAreaElement) => element.setSelectionRange(9, 9));
+	await expect(composer).toHaveAttribute("data-collapsed", "false");
+	await page.keyboard.press("Escape");
+	await expect(composer).toHaveAttribute("data-collapsed", "true");
+	await expect(input).toHaveValue(draft);
+	await expect(page.getByTestId("chat-send-pill")).toHaveAttribute("data-armed", "true");
+	expect(await input.evaluate((element) => element.scrollLeft)).toBe(0);
+
+	await page.getByTestId("chat-composer-shell").click();
+	await expect(composer).toHaveAttribute("data-collapsed", "false");
+	expect(await input.evaluate((element: HTMLTextAreaElement) => element.selectionStart)).toBe(9);
+});
+
+test("turning the setting off keeps the full message box", async ({ page }) => {
+	await page.goto("/");
+	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+	await openSettingsSection(page, "chat");
+	const toggle = page.getByTestId("composer-collapse-toggle");
+	await expect(toggle).toBeChecked();
+	await toggle.click();
+	await expect(toggle).not.toBeChecked();
+
+	await page.reload();
+	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+	await openSettingsSection(page, "chat");
+	await expect(page.getByTestId("composer-collapse-toggle")).not.toBeChecked();
+	await closeSettings(page);
+
+	await openWorkspaceChat(page);
+	const composer = page.getByTestId("chat-composer");
+	await page.getByTestId("chat-input").focus();
+	await page.keyboard.press("Escape");
+	await expect(composer).toHaveAttribute("data-collapsed", "false");
+	await expect(page.getByTestId("model-selector")).toBeVisible();
+});
+
+test("a working turn rides the island and leaves a short outcome", async ({ page }) => {
+	const wire = await interceptAppWire(page);
+	await openFixtureProject(page);
+	const title = "island live";
+	const seeded = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+		name: title,
+		messages: [
+			{ role: "user", text: "Run the args test", timestamp: BASE_TS },
+			{ role: "assistant", text: "On it.", timestamp: BASE_TS + 1_000 },
+		],
+	});
+	try {
+		await enterDefaultWorkspace(page);
+		await openPersistedChat(page, title);
+		const composer = page.getByTestId("chat-composer");
+		await expect(composer).toHaveAttribute("data-collapsed", "true");
+
+		for (const frame of toolCallReplay(
+			seeded.id,
+			{ type: "toolCall", id: "t1", name: "bash", arguments: { command: "sleep 8" } },
+			BASE_TS + 10_000,
+		))
+			wire().send(frame);
+		const status = page.getByTestId("composer-island-status");
+		await expect(status).toHaveAttribute("data-kind", "live");
+		await expect(page.getByTestId("stream-indicator")).toHaveAttribute(
+			"data-phase",
+			"running-tool",
+		);
+		await expect(status).toContainText("Running bash…");
+		await expect(page.getByTestId("chat-abort")).toBeVisible();
+		await expect(page.getByTestId("chat-status-slot")).toHaveCount(0);
+
+		await page.getByTestId("chat-composer-shell").click();
+		await expect(composer).toHaveAttribute("data-collapsed", "true");
+		await page.keyboard.type("A");
+		await expect(composer).toHaveAttribute("data-collapsed", "false");
+		await expect(page.getByTestId("stream-indicator")).toContainText("Running bash…");
+		await page.keyboard.press("Backspace");
+		await page.getByTestId("chat-input").press("Escape");
+
+		const push = (event: PiEvent) =>
+			wire().send(
+				JSON.stringify({
+					channel: WS_CHANNELS.piEvent,
+					data: { sessionId: seeded.id, event },
+				} satisfies WsPush),
+			);
+		push({ type: "agent_end", messages: [], willRetry: false });
+		push({ type: "agent_settled", terminal: null });
+		await expect(status).toHaveAttribute("data-kind", "outcome");
+		await expect(status).toHaveCount(0, { timeout: 6_000 });
+	} finally {
+		rmSync(seeded.path, { force: true });
+	}
+});
+
+type ResourceScope = WsParams<"session.resources">;
+type BackgroundWork = Pick<SessionResources, "commands" | "subagents">;
+
+const devCommand = (sessionId: string): SessionResources["commands"][number] => ({
+	id: "cmd-dev",
+	sessionId,
+	name: "dev",
+	command: "bun run dev",
+	status: "running",
+	startedAt: Date.now() - 60_000,
+});
+
+const finishedBuild = (sessionId: string): SessionResources["commands"][number] => ({
+	id: "cmd-build",
+	sessionId,
+	name: "build",
+	command: "bun run build",
+	status: "completed",
+	startedAt: Date.now() - 5_000,
+	finishedAt: Date.now() - 1_000,
+	exitCode: 0,
+});
+
+const subagentsAndDev = ({ sessionId }: ResourceScope): BackgroundWork => {
+	const createdAt = new Date(Date.now() - 60_000).toISOString();
+	return {
+		commands: [devCommand(sessionId)],
+		subagents: ["scout", "worker"].map((roleName) => ({
+			childSessionId: `child-${roleName}`,
+			parentSessionId: sessionId,
+			roleName,
+			task: `${roleName} the composer`,
+			status: "running" as const,
+			createdAt,
+		})),
+	};
+};
+
+async function mockBackgroundWork(
+	page: Page,
+	work: (scope: ResourceScope) => BackgroundWork = subagentsAndDev,
+) {
+	let socket: WebSocketRoute | null = null;
+	let lastScope: ResourceScope | null = null;
+	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
+		const server = browser.connectToServer();
+		socket = browser;
+		browser.onMessage((message) => {
+			const frame = JSON.parse(message.toString()) as WsClientMessage;
+			if ("method" in frame && frame.method === "session.resources") {
+				const scope = frame.params as ResourceScope;
+				lastScope = scope;
+				const result: SessionResources = { ...scope, ...work(scope) };
+				browser.send(JSON.stringify({ id: frame.id, ok: true, result }));
+				return;
+			}
+			server.send(message);
+		});
+	});
+	const wire = () => {
+		if (!socket) throw new Error("The app wire is not connected");
+		return socket;
+	};
+	return {
+		send: (frame: string) => wire().send(frame),
+		push: (sessionId: string, event: PiEvent) =>
+			wire().send(
+				JSON.stringify({
+					channel: WS_CHANNELS.piEvent,
+					data: { sessionId, event },
+				} satisfies WsPush),
+			),
+		resourcesChanged: () => {
+			if (!lastScope) throw new Error("The chat never read its resources");
+			wire().send(
+				JSON.stringify({ channel: WS_CHANNELS.sessionResourcesChanged, data: lastScope }),
+			);
+		},
+	};
+}
+
+async function box(locator: Locator) {
+	const value = await locator.boundingBox();
+	if (!value) throw new Error("element has no layout box");
+	return value;
+}
+
+async function openBackgroundChat(
+	page: Page,
+	title: string,
+	work?: (scope: ResourceScope) => BackgroundWork,
+) {
+	const wire = await mockBackgroundWork(page, work);
+	await openFixtureProject(page);
+	const seeded = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+		name: title,
+		messages: [
+			{ role: "user", text: "Delegate it.", timestamp: Date.now() - 2_000 },
+			{ role: "assistant", text: "Delegated.", timestamp: Date.now() - 1_000 },
+		],
+	});
+	await enterDefaultWorkspace(page);
+	await openPersistedChat(page, title);
+	return { ...seeded, wire };
+}
+
+test("background work rides the island as bubbles that open one card on their column without opening the field", async ({
+	page,
+}) => {
+	const seeded = await openBackgroundChat(page, "island bubbles");
+	try {
+		const composer = page.getByTestId("chat-composer");
+		const subagents = page.getByTestId("island-bubble-subagents");
+		await expect(composer).toHaveAttribute("data-collapsed", "true");
+		await expect(subagents).toHaveAccessibleName("2 subagents running");
+		await expect(page.getByTestId("island-bubble-commands")).toHaveAccessibleName(
+			"1 command running",
+		);
+		await expect(page.getByTestId("island-bubbles")).toHaveAttribute("data-placement", "island");
+
+		await subagents.click();
+		const card = page.getByTestId("resources-card");
+		const column = (kind: string) =>
+			card.locator(`[data-testid="resources-card-column"][data-kind="${kind}"]`);
+		await expect(card).toHaveAttribute("data-placement", "floating");
+		await expect(column("subagent")).toHaveAttribute("data-highlighted", "true");
+		await expect(column("command")).toHaveAttribute("data-highlighted", "false");
+		await expect(column("subagent").getByTestId("resource-subagent")).toHaveCount(2);
+		await expect(column("command").getByTestId("resource-command")).toHaveCount(1);
+		await expect(composer).toHaveAttribute("data-collapsed", "true");
+		await page.getByTestId("island-bubble-commands").click();
+		await expect(column("command")).toHaveAttribute("data-highlighted", "true");
+		await page.keyboard.press("Escape");
+		await expect(card).toBeHidden();
+
+		await page.getByTestId("turn-divider-running").click();
+		await expect(column("subagent")).toHaveAttribute("data-highlighted", "true");
+		await page.getByTestId("chat-scroll").filter({ visible: true }).click();
+		await expect(card).toBeHidden();
+
+		await page.getByTestId("chat-composer-shell").click();
+		await expect(composer).toHaveAttribute("data-collapsed", "true");
+		await page.keyboard.type("A");
+		await expect(composer).toHaveAttribute("data-collapsed", "false");
+		await expect(page.getByTestId("island-bubbles")).toHaveAttribute("data-placement", "footer");
+		await page.keyboard.press("Backspace");
+		await page.getByTestId("chat-input").press("Escape");
+
+		await page.setViewportSize({ width: 700, height: 720 });
+		await expect(page.getByTestId("island-bubble-stack")).toHaveAccessibleName(
+			"3 in the background",
+		);
+		await expect(subagents).toBeHidden();
+		await page.getByTestId("island-bubble-stack").click();
+		await expect(card).toBeVisible();
+		await expect(column("subagent")).toHaveAttribute("data-highlighted", "true");
+	} finally {
+		rmSync(seeded.path, { force: true });
+	}
+});
+
+test("a card row previews on click and keeps on double-click, and Open all hands the card to the Resources tool", async ({
+	page,
+}) => {
+	const title = "card rows";
+	const seeded = await openBackgroundChat(page, title);
+	try {
+		const subagents = page.getByTestId("island-bubble-subagents");
+		const card = page.getByTestId("resources-card");
+		const pane = page.getByTestId("resources-pane");
+		const row = (id: string) =>
+			card.locator(`[data-resource-id="${id}"]`).getByTestId("resource-inspect");
+		const chatTab = page
+			.locator('[data-testid="editor-tab"][data-kind="chat"]')
+			.filter({ hasText: title });
+		const resourceTab = (name: string) =>
+			page.locator('[data-testid="editor-tab"][data-kind="resource"]').filter({ hasText: name });
+
+		await subagents.click();
+		await row("child-scout").click();
+		await expect(resourceTab("scout")).toHaveAttribute("data-preview", "true");
+		await expect(page.getByTestId("resource-tab")).toHaveAttribute("data-resource", "subagent");
+
+		await chatTab.click();
+		await subagents.click();
+		await row("child-worker").dblclick();
+		await expect(resourceTab("worker")).not.toHaveAttribute("data-preview", "true");
+
+		await chatTab.click();
+		await subagents.click();
+		await card.getByTestId("resources-card-open-all").click();
+		await expect(pane.getByTestId("resource-subagent")).toHaveCount(2);
+		await expect(pane.getByTestId("resource-command")).toHaveCount(1);
+		await expect(card).toHaveCount(0);
+		await expect(subagents).toBeVisible();
+		await subagents.click();
+		await expect(card).toHaveCount(0);
+		await expect(pane).toBeVisible();
+	} finally {
+		rmSync(seeded.path, { force: true });
+	}
+});
+
+test("Pin docks the card between the transcript and the message box for every chat until unpinned, across a reload", async ({
+	page,
+}) => {
+	const title = "card pin";
+	const seeded = await openBackgroundChat(page, title);
+	try {
+		const card = page.getByTestId("resources-card");
+		const pin = page.getByTestId("resources-card-pin");
+		const transcript = page.getByTestId("chat-scroll").filter({ visible: true });
+		await page.getByTestId("island-bubble-commands").click();
+		await expect(page.getByTestId("resources-card-close")).toBeVisible();
+		await pin.click();
+		await expect(card).toHaveAttribute("data-placement", "docked");
+		await expect(card).toHaveAttribute("data-pinned", "true");
+		await expect(pin).toBeFocused();
+		await expect(page.getByTestId("resources-card-close")).toHaveCount(0);
+		await transcript.click();
+		await expect(card).toBeVisible();
+		const docked = await box(card);
+		const scroll = await box(transcript);
+		expect(scroll.y + scroll.height).toBeLessThanOrEqual(docked.y + 1);
+		expect(docked.y + docked.height).toBeLessThanOrEqual(
+			(await box(page.getByTestId("chat-composer-shell"))).y,
+		);
+
+		await page.reload();
+		await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+		await openPersistedChat(page, title);
+		await expect(card).toHaveAttribute("data-placement", "docked");
+
+		await pin.click();
+		await expect(card).toHaveAttribute("data-placement", "floating");
+		await expect(card).toHaveAttribute("data-pinned", "false");
+		await transcript.click();
+		await expect(card).toBeHidden();
+	} finally {
+		rmSync(seeded.path, { force: true });
+	}
+});
+
+test("at 320px an expanded box keeps Send, its options and Stop inside it and gives the bubbles their own row", async ({
+	page,
+}) => {
+	const seeded = await openBackgroundChat(page, "narrow footer", ({ sessionId }) => ({
+		commands: [devCommand(sessionId), finishedBuild(sessionId)],
+		subagents: [],
+	}));
+	try {
+		await page.setViewportSize({ width: 320, height: 720 });
+		for (const frame of toolCallReplay(
+			seeded.id,
+			{ type: "toolCall", id: "t1", name: "bash", arguments: { command: "sleep 8" } },
+			Date.now(),
+		))
+			seeded.wire.send(frame);
+		seeded.wire.push(seeded.id, {
+			type: "queue_update",
+			steering: [],
+			followUp: ["Then update the README"],
+		});
+		await expect(page.getByTestId("island-bubble-queue")).toBeVisible();
+		await expect(page.getByTestId("island-bubble-commands")).toBeVisible();
+		await expect(page.getByTestId("island-bubble-finished")).toBeVisible();
+
+		await page.getByTestId("chat-input").fill("And run the tests after that");
+		await expect(page.getByTestId("chat-composer")).toHaveAttribute("data-collapsed", "false");
+		const row = page.getByTestId("composer-footer-bubbles");
+		await expect(row).toHaveAttribute("data-row", "own");
+		const shellBox = page.getByTestId("chat-composer-shell");
+		expect(await shellBox.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+		const shell = await box(shellBox);
+		for (const id of ["chat-send", "send-menu", "chat-abort", "island-bubbles"]) {
+			const control = await box(page.getByTestId(id));
+			expect(control.x, id).toBeGreaterThanOrEqual(shell.x);
+			expect(control.x + control.width, id).toBeLessThanOrEqual(shell.x + shell.width);
+			expect(control.y, id).toBeGreaterThanOrEqual(shell.y);
+			expect(control.y + control.height, id).toBeLessThanOrEqual(shell.y + shell.height);
+		}
+		const own = await box(row);
+		expect(own.y + own.height).toBeLessThanOrEqual((await box(page.getByTestId("chat-send"))).y);
+
+		await page.setViewportSize({ width: 1280, height: 720 });
+		await expect(row).toHaveAttribute("data-row", "footer");
+		const wide = await box(row);
+		const wideSend = await box(page.getByTestId("chat-send"));
+		expect(wide.x + wide.width).toBeLessThanOrEqual(wideSend.x);
+		expect(Math.abs(wide.y + wide.height / 2 - (wideSend.y + wideSend.height / 2))).toBeLessThan(2);
+	} finally {
+		rmSync(seeded.path, { force: true });
+	}
+});
+
+const PI_EVENT_FLUSH_MS = 50;
+
+test("a narrowing expanded box folds the model picker into its bubble before the bubbles leave the footer row", async ({
+	page,
+}) => {
+	const seeded = await openBackgroundChat(page, "folding footer", ({ sessionId }) => ({
+		commands: [devCommand(sessionId), finishedBuild(sessionId)],
+		subagents: [],
+	}));
+	try {
+		await expect(page.getByTestId("island-bubble-commands")).toBeVisible();
+		await page.getByTestId("chat-input").fill("And run the tests after that");
+		await expect(page.getByTestId("chat-composer")).toHaveAttribute("data-collapsed", "false");
+		const picker = page.getByTestId("model-selector");
+		const row = page.getByTestId("composer-footer-bubbles");
+		const states: string[] = [];
+		for (const width of [1280, 1100, 960, 860, 760, 680, 600, 540, 480, 420, 380, 340, 320]) {
+			await page.setViewportSize({ width, height: 720 });
+			await page.evaluate(
+				() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+			);
+			states.push(
+				`${await picker.getAttribute("data-variant")}/${await row.getAttribute("data-row")}`,
+			);
+		}
+		expect(states[0]).toBe("pill/footer");
+		const folded = states.indexOf("bubble/footer");
+		expect(folded, states.join(" ")).toBeGreaterThan(0);
+		expect(states.slice(folded)).not.toContain("pill/footer");
+		const own = states.findIndex((state) => state.endsWith("/own"));
+		if (own >= 0) expect(own, states.join(" ")).toBeGreaterThan(folded);
+	} finally {
+		rmSync(seeded.path, { force: true });
+	}
+});
+
+test("a queue card keeps a re-queued lane's rows inert until it settles, and closes once the queue drains", async ({
+	page,
+}) => {
+	await page.clock.install();
+	const seeded = await openBackgroundChat(page, "queue hold", () => ({
+		commands: [],
+		subagents: [],
+	}));
+	try {
+		for (const frame of toolCallReplay(
+			seeded.id,
+			{ type: "toolCall", id: "t1", name: "bash", arguments: { command: "sleep 8" } },
+			Date.now(),
+		))
+			seeded.wire.send(frame);
+		const queue = (...followUp: string[]) =>
+			seeded.wire.push(seeded.id, { type: "queue_update", steering: [], followUp });
+		const bubble = page.getByTestId("island-bubble-queue");
+		const card = page.getByTestId("queue-card");
+		const items = card.getByTestId("queue-item");
+		const actions = card.locator(
+			'[data-testid="queue-item-edit"], [data-testid="queue-item-remove"]',
+		);
+		queue("first", "second");
+		await bubble.click();
+		await expect(items).toHaveCount(2);
+		await expect(actions.and(page.locator(":enabled"))).toHaveCount(4);
+		await page.clock.pauseAt(Date.now() + 1_000);
+
+		queue();
+		await page.clock.runFor(PI_EVENT_FLUSH_MS);
+		await expect(card).toHaveAttribute("data-held", "true");
+		await expect(items).toHaveCount(2);
+		await expect(actions.and(page.locator(":disabled"))).toHaveCount(4);
+
+		queue("second");
+		await page.clock.runFor(PI_EVENT_FLUSH_MS);
+		await expect(items).toHaveCount(1);
+		await expect(items).toContainText("second");
+		await expect(card).not.toHaveAttribute("data-held", "true");
+		await expect(actions.and(page.locator(":enabled"))).toHaveCount(2);
+
+		await page.clock.resume();
+		queue();
+		await expect(bubble).toHaveCount(0);
+		queue("from another window");
+		await expect(bubble).toBeVisible();
+		await expect(card).toHaveCount(0);
+	} finally {
+		rmSync(seeded.path, { force: true });
+	}
+});
+
+test("a card with nothing running leaves and stays gone, a pinned card docks only while work runs, and ✓N reveals the Resources tool", async ({
+	page,
+}) => {
+	let running = true;
+	const seeded = await openBackgroundChat(page, "card settles", ({ sessionId }) => ({
+		commands: [running ? devCommand(sessionId) : finishedBuild(sessionId)],
+		subagents: [],
+	}));
+	try {
+		const card = page.getByTestId("resources-card");
+		const commands = page.getByTestId("island-bubble-commands");
+		const finished = page.getByTestId("island-bubble-finished");
+		await commands.click();
+		await expect(card).toHaveAttribute("data-placement", "floating");
+
+		running = false;
+		seeded.wire.resourcesChanged();
+		await expect(commands).toHaveCount(0);
+		await expect(card).toHaveCount(0);
+
+		running = true;
+		seeded.wire.resourcesChanged();
+		await expect(commands).toBeVisible();
+		await expect(card).toHaveCount(0);
+		await commands.click();
+		await expect(card).toHaveAttribute("data-placement", "floating");
+		await page.getByTestId("resources-card-pin").click();
+		await expect(card).toHaveAttribute("data-pinned", "true");
+		await expect(card).toHaveAttribute("data-placement", "docked");
+		await expect(card.locator('[data-testid="resources-card-column"]')).toHaveCount(1);
+
+		running = false;
+		seeded.wire.resourcesChanged();
+		await expect(commands).toHaveCount(0);
+		await expect(finished).toBeVisible();
+		await expect(card).toHaveCount(0);
+
+		await finished.click();
+		const pane = page.getByTestId("resources-pane");
+		await expect(pane).toBeVisible();
+		await expect(pane.getByTestId("resource-command")).toHaveAttribute("data-state", "done");
+		await expect(pane.getByTestId("resource-command").getByRole("option")).toHaveAccessibleName(
+			/^build: bun run build, Done/,
+		);
+		await expect(card).toHaveCount(0);
+		await page.getByTestId("tool-rail-resources").click();
+		running = true;
+		seeded.wire.resourcesChanged();
+		await expect(card).toHaveAttribute("data-placement", "docked");
+		await page.getByTestId("resources-card-pin").click();
+	} finally {
+		rmSync(seeded.path, { force: true });
+	}
+});

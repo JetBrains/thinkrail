@@ -5,7 +5,7 @@ import { E2eWire } from "./fixtures/wire";
 const COUNT_PROMPT =
 	"Count from 1 to 60, one number per line. No other text, no tools, just the numbers.";
 
-test("queueing: pending strip + canonical order; per-row edit/remove; interrupt aborts and sends now", {
+test("queueing: queue bubble + canonical order; per-row edit/remove; interrupt aborts and sends now", {
 	tag: "@agent",
 }, async ({ page }) => {
 	test.setTimeout(300_000);
@@ -20,26 +20,27 @@ test("queueing: pending strip + canonical order; per-row edit/remove; interrupt 
 	const input = page.getByTestId("chat-input");
 	const users = page.locator('[data-testid="chat-message"][data-role="user"]');
 	const assistants = page.locator('[data-testid="chat-message"][data-role="assistant"]');
-	const strip = page.getByTestId("queue-strip");
+	const queueBubble = page.getByTestId("island-bubble-queue");
+	const abort = page.getByTestId("chat-abort");
 
 	await input.fill(COUNT_PROMPT);
 	await page.getByTestId("chat-send").click();
-	await expect(input).toHaveAttribute("placeholder", /Steer the agent at its next step/, {
-		timeout: 60_000,
-	});
+	await expect(abort).toBeVisible({ timeout: 60_000 });
 
 	await input.fill("Now reply with exactly the single word: QUEUEDOK");
 	await input.press("ControlOrMeta+Enter");
 
 	await expect(input).toHaveValue("");
-	await expect(strip).toBeVisible();
+	await expect(queueBubble).toHaveAccessibleName("1 queued message");
+	await queueBubble.click();
 	await expect(page.getByTestId("queue-item")).toContainText("QUEUEDOK");
 	await expect(page.getByTestId("queue-item")).toHaveAttribute("data-kind", "followUp");
-	await expect(page.getByTestId("send-menu")).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(page.getByTestId("queue-card")).toBeHidden();
 	await expect(users).toHaveCount(1);
 
 	await expect(assistants.last()).toContainText("QUEUEDOK", { timeout: 120_000 });
-	await expect(strip).toBeHidden();
+	await expect(queueBubble).toBeHidden();
 	await expect(users.last()).toContainText("QUEUEDOK");
 	await expect(assistants.first()).toContainText("60");
 
@@ -55,17 +56,17 @@ test("queueing: pending strip + canonical order; per-row edit/remove; interrupt 
 	expect(queuedUser).toBeGreaterThan(firstAssistant);
 
 	await input.fill(
-		"Count from 1 to 200, one number per line. No other text, no tools, just the numbers.",
+		"Count from 1 to 500, one number per line. No other text, no tools, just the numbers.",
 	);
 	await input.press("Enter");
-	await expect(input).toHaveAttribute("placeholder", /Steer the agent at its next step/, {
-		timeout: 60_000,
-	});
+	await expect(abort).toBeVisible({ timeout: 60_000 });
 
 	await input.fill("first queued edit");
 	await input.press("ControlOrMeta+Enter");
 	await input.fill("second queued edit");
 	await input.press("ControlOrMeta+Enter");
+	await expect(queueBubble).toHaveAccessibleName("2 queued messages");
+	await queueBubble.click();
 	await expect(page.getByTestId("queue-item")).toHaveCount(2);
 
 	await page
@@ -76,7 +77,7 @@ test("queueing: pending strip + canonical order; per-row edit/remove; interrupt 
 	await expect(page.getByTestId("queue-item")).toContainText("second queued edit");
 
 	await page.getByTestId("queue-item-edit").click();
-	await expect(strip).toBeHidden();
+	await expect(queueBubble).toBeHidden();
 	await expect(input).toHaveValue("second queued edit");
 
 	await input.fill("Now reply with exactly the single word: INTERRUPTOK");

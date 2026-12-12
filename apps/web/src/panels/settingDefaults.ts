@@ -101,15 +101,16 @@ const CLIENT_DEFAULTS = {
 
 export type ClientPreferenceKey = keyof typeof CLIENT_DEFAULTS;
 
-function resetClientPreference(key: ClientPreferenceKey): void {
-	const state = useAppStore.getState();
-	if (key === "doubleShiftSearch") state.setDoubleShiftSearch(CLIENT_DEFAULTS.doubleShiftSearch);
-	else if (key === "terminalCopyOnSelect") {
-		state.setTerminalCopyOnSelect(CLIENT_DEFAULTS.terminalCopyOnSelect);
-	} else if (key === "markdownOutlineSide") {
-		state.setMarkdownOutlineSide(CLIENT_DEFAULTS.markdownOutlineSide);
-	} else state.setChatMessageOrder(CLIENT_DEFAULTS.chatMessageOrder);
-}
+const CLIENT_RESETS: Record<ClientPreferenceKey, (state: StoreState) => void> = {
+	doubleShiftSearch: (state) => state.setDoubleShiftSearch(CLIENT_DEFAULTS.doubleShiftSearch),
+	terminalCopyOnSelect: (state) =>
+		state.setTerminalCopyOnSelect(CLIENT_DEFAULTS.terminalCopyOnSelect),
+	markdownOutlineSide: (state) => state.setMarkdownOutlineSide(CLIENT_DEFAULTS.markdownOutlineSide),
+	composerCollapse: (state) => state.setComposerCollapse(CLIENT_DEFAULTS.composerCollapse),
+	resourcesCardPinned: (state) => state.setResourcesCardPinned(CLIENT_DEFAULTS.resourcesCardPinned),
+	resourcesCardEdge: (state) => state.setResourcesCardEdge(CLIENT_DEFAULTS.resourcesCardEdge),
+	chatMessageOrder: (state) => state.setChatMessageOrder(CLIENT_DEFAULTS.chatMessageOrder),
+};
 
 export function isClientPreferenceDefault(key: ClientPreferenceKey, value: unknown): boolean {
 	return value === CLIENT_DEFAULTS[key];
@@ -119,7 +120,7 @@ export function useClientPreferenceReset(key: ClientPreferenceKey): SettingsRese
 	const value = useAppStore((state) => state[key]);
 	return {
 		changed: !isClientPreferenceDefault(key, value),
-		onReset: () => resetClientPreference(key),
+		onReset: () => CLIENT_RESETS[key](useAppStore.getState()),
 	};
 }
 

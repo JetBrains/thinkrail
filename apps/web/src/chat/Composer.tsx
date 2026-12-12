@@ -13,14 +13,17 @@ import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
 import { Button, IconButton } from "@thinkrail/ui/button";
 import { hasPlatformModifier, isImeComposing, keyCap } from "@thinkrail/ui/keyboard";
+import { Keycaps } from "@thinkrail/ui/keycaps";
 import { useLocalKeys } from "@thinkrail/ui/local-keys";
 import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { cn } from "@thinkrail/ui/utils";
 import {
+	type FocusEvent,
 	forwardRef,
 	type KeyboardEvent,
 	type MouseEvent,
+	type ReactNode,
 	useCallback,
 	useEffect,
 	useImperativeHandle,
@@ -56,6 +59,13 @@ import { DICTATION_EVENT } from "@/speech";
 import type { PromptFile } from "@/store";
 import { withoutSentDraft, withRestoredDraft } from "./attachments";
 import { FileChip } from "./FileChip";
+import type { BubblePlacement } from "./IslandBubbles";
+import {
+	LiveActivity,
+	type RoundOutcome,
+	RoundOutcomeFlash,
+	type StreamStatus,
+} from "./LiveActivity";
 import {
 	ModelEffortPicker,
 	type ModelEffortPickerHandle,
@@ -99,7 +109,8 @@ const COMPACT_ONLY = "@md:hidden";
 const SEGMENT =
 	"flex items-center gap-4 transition-colors focus-visible:focus-ring disabled:pointer-events-none";
 
-const SEND_PILL = "flex h-28 shrink-0 items-stretch rounded-full transition-colors";
+const FOOTER_LINE = "h-28";
+const SEND_PILL = cn("flex shrink-0 items-stretch rounded-full transition-colors", FOOTER_LINE);
 const SEND_PILL_ARMED = "bg-control-primary-bg text-control-primary-text";
 const SEND_PILL_INERT = "bg-control-bg-selected text-control-disabled-text";
 const SEND_MAIN = cn(
@@ -121,6 +132,102 @@ function isComposerDeadZone(
 		target instanceof Element &&
 		shell?.contains(target) === true &&
 		!target.closest(COMPOSER_CONTROLS)
+	);
+}
+
+export function isComposerCollapsed({
+	collapsible,
+	holdOpen,
+	focusInside,
+	empty,
+}: {
+	collapsible: boolean;
+	holdOpen: boolean;
+	focusInside: boolean;
+	empty: boolean;
+}): boolean {
+	return collapsible && !holdOpen && (!focusInside || empty);
+}
+
+const PICKER_MIN_WIDTH = 120;
+const PICKER_BUBBLE_WIDTH = 28;
+
+export interface FooterFit {
+	ownRow: boolean;
+	compactPicker: boolean;
+}
+
+export function footerFit({
+	available,
+	bubbles,
+	controls,
+	space,
+}: {
+	available: number;
+	bubbles: number;
+	controls: number;
+	space: number;
+}): FooterFit {
+	const beside = available - controls - space;
+	const rest = bubbles > 0 ? beside - bubbles - space : beside;
+	if (rest >= PICKER_MIN_WIDTH) return { ownRow: false, compactPicker: false };
+	if (bubbles === 0 || rest >= PICKER_BUBBLE_WIDTH) return { ownRow: false, compactPicker: true };
+	return { ownRow: true, compactPicker: beside < PICKER_MIN_WIDTH };
+}
+
+const FULL_FOOTER: FooterFit = { ownRow: false, compactPicker: false };
+
+const stopFocus = (event: FocusEvent) => event.stopPropagation();
+
+function contentWidth(element: HTMLElement): number {
+	const style = getComputedStyle(element);
+	return (
+		element.getBoundingClientRect().width -
+		[style.borderLeftWidth, style.borderRightWidth, style.paddingLeft, style.paddingRight].reduce(
+			(sum, value) => sum + Number.parseFloat(value),
+			0,
+		)
+	);
+}
+
+function useFooterFit(
+	active: boolean,
+	shellRef: { current: HTMLElement | null },
+	bubblesRef: { current: HTMLElement | null },
+	controlsRef: { current: HTMLElement | null },
+): FooterFit {
+	const [fit, setFit] = useState(FULL_FOOTER);
+	useLayoutEffect(() => {
+		const shell = shellRef.current;
+		const bubbles = bubblesRef.current;
+		const controls = controlsRef.current;
+		if (!active || !shell || !controls) return;
+		const measure = () => {
+			const next = footerFit({
+				available: contentWidth(shell),
+				bubbles: bubbles?.getBoundingClientRect().width ?? 0,
+				controls: controls.getBoundingClientRect().width,
+				space: Number.parseFloat(getComputedStyle(controls).marginLeft),
+			});
+			setFit((prev) =>
+				prev.ownRow === next.ownRow && prev.compactPicker === next.compactPicker ? prev : next,
+			);
+		};
+		measure();
+		const observer = new ResizeObserver(measure);
+		for (const element of [shell, bubbles, controls]) if (element) observer.observe(element);
+		return () => observer.disconnect();
+	}, [active, shellRef, bubblesRef, controlsRef]);
+	return active ? fit : FULL_FOOTER;
+}
+
+function isIslandPress({ button, target }: MouseEvent<HTMLElement>, shell: HTMLElement | null) {
+	return button === 0 && target instanceof Element && shell?.contains(target) === true;
+}
+
+function isChipPress({ target }: MouseEvent<HTMLElement>, gutter: HTMLElement | null | undefined) {
+	return (
+		target instanceof Element && target.closest("button") !== null && !gutter?.contains(target)
 	);
 }
 
@@ -231,6 +338,14 @@ interface ComposerProps {
 	pullRequests?: PullRequestCompletion | null;
 	/** One line above the pull-request filters (the chat says where a review would run). */
 	pullRequestNotice?: string;
+	collapsible?: boolean;
+	holdOpen?: boolean;
+	focusKeys?: readonly string[];
+	activity?: StreamStatus | null;
+	activityPreview?: ReactNode;
+	outcome?: RoundOutcome | null;
+	background?: (placement: BubblePlacement, opensDown: boolean) => ReactNode;
+	placement?: "bottom" | "header";
 }
 
 export interface ComposerHandle {
@@ -242,7 +357,6 @@ export interface ComposerHandle {
 	restoreAttachments: (attachments: ChatAttachment[]) => void;
 	openHistory: () => void;
 	refocus: () => void;
-	ownsEscape: () => boolean;
 }
 
 export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(
@@ -281,6 +395,14 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		templatesEmpty,
 		pullRequests = null,
 		pullRequestNotice,
+		collapsible = false,
+		holdOpen = false,
+		focusKeys = [],
+		activity = null,
+		activityPreview,
+		outcome = null,
+		background,
+		placement = "bottom",
 	},
 	handleRef,
 ) {
@@ -308,6 +430,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const backdropRef = useRef<HTMLDivElement | null>(null);
 	const editorSizerRef = useRef<HTMLDivElement | null>(null);
 	const shellRef = useRef<HTMLDivElement>(null);
+	const footerBubblesRef = useRef<HTMLDivElement>(null);
+	const controlsRef = useRef<HTMLDivElement>(null);
 	const [draftNeedsExpansion, setDraftNeedsExpansion] = useState(false);
 	const expanded = isStreaming || draftNeedsExpansion;
 	const syncBackdropScroll = useCallback(() => {
@@ -388,6 +512,42 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		element.addEventListener(DICTATION_EVENT, onDictation);
 		return () => element.removeEventListener(DICTATION_EVENT, onDictation);
 	}, []);
+
+	const [focusInside, setFocusInside] = useState(false);
+	const blurTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	useEffect(
+		() => () => {
+			if (blurTimer.current) clearTimeout(blurTimer.current);
+		},
+		[],
+	);
+	const empty =
+		value === "" &&
+		attachmentCount === 0 &&
+		pendingImages === 0 &&
+		attachmentErrors.length === 0 &&
+		slotSession === null &&
+		submitError === null &&
+		!uploading &&
+		!dictating;
+	const top = placement === "header";
+	const holdForChips =
+		top && (attachmentCount > 0 || attachmentErrors.length > 0 || pendingImages > 0);
+	const collapsed = isComposerCollapsed({
+		collapsible,
+		holdOpen: holdOpen || holdForChips,
+		focusInside,
+		empty,
+	});
+	const footer = useFooterFit(!collapsed, shellRef, footerBubblesRef, controlsRef);
+	const bubbleRow = footer.ownRow;
+	const footerRow = bubbleRow ? "row-start-3" : "row-start-2";
+	useLayoutEffect(() => {
+		const textarea = ref.current;
+		if (!collapsed || !textarea) return;
+		textarea.scrollLeft = 0;
+		textarea.scrollTop = 0;
+	}, [collapsed]);
 
 	const canSubmit = (raw: string) =>
 		!dictating &&
@@ -572,10 +732,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			if (slot) focusSelection(slot.start, slot.end);
 			else focusSelection(caret);
 		},
-		ownsEscape: () =>
-			ref.current !== null &&
-			ref.current === document.activeElement &&
-			(menuOpen || slots !== null || uploading),
 	}));
 
 	const submit = (behavior: SubmitBehavior) => {
@@ -705,29 +861,87 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		}
 	};
 
+	const islandStatus =
+		collapsed && value === ""
+			? activity
+				? { kind: "live" as const, node: <LiveActivity status={activity} /> }
+				: outcome && !isStreaming
+					? { kind: "outcome" as const, node: <RoundOutcomeFlash {...outcome} /> }
+					: null
+			: null;
+	const withPreview = (node: ReactNode) =>
+		activityPreview ? (
+			<IconTooltip label={activityPreview} side={top ? "bottom" : "top"} passThrough>
+				<span className="flex min-w-0">{node}</span>
+			</IconTooltip>
+		) : (
+			node
+		);
+
 	const { onPaste, onDragOver, onDrop } = attachmentPasteDropHandlers(
 		attachedImages,
 		onAttachmentNotice,
 	);
 	const refocusField = () => focusSelection(caret);
+	const pickerProps = {
+		models,
+		current: currentModel,
+		level: thinkingLevel,
+		refreshing: modelsRefreshing,
+		onRefresh: onRefreshModels,
+		onSelect: onSelectModel,
+		onSelectLevel: onSelectThinking,
+		preferences: modelPreferences,
+	};
 
 	return (
 		<fieldset
 			data-testid="chat-composer"
 			data-expanded={expanded}
+			data-collapsed={collapsed}
 			data-streaming={isStreaming}
 			aria-label={t("chat.composer.label")}
 			onDragOver={onDragOver}
 			onDrop={onDrop}
+			onFocus={() => {
+				if (blurTimer.current) clearTimeout(blurTimer.current);
+				blurTimer.current = null;
+				setFocusInside(true);
+			}}
+			onBlur={() => {
+				if (blurTimer.current) clearTimeout(blurTimer.current);
+				blurTimer.current = setTimeout(() => {
+					blurTimer.current = null;
+					if (!document.hasFocus()) return;
+					setFocusInside(false);
+				}, 0);
+			}}
 			onMouseDown={(e) => {
+				if (collapsed && e.button === 0 && isChipPress(e, shellRef.current?.parentElement)) {
+					e.preventDefault();
+					return;
+				}
+				if (collapsed && isIslandPress(e, shellRef.current)) {
+					e.preventDefault();
+					if (e.target instanceof Element && e.target.closest("button")) return;
+					ref.current?.focus();
+					return;
+				}
 				if (isComposerDeadZone(e, shellRef.current)) {
 					e.preventDefault();
 					ref.current?.focus();
 				}
 			}}
-			className="relative m-0 flex min-w-0 shrink-0 flex-col border-0 border-border-muted border-t bg-container-workspace-bg p-0"
+			className={cn(
+				"relative m-0 flex min-w-0 shrink-0 flex-col border-0 bg-container-workspace-bg p-0",
+				top
+					? collapsed
+						? "col-start-1 row-start-1 self-center"
+						: "col-span-2 col-start-1 row-start-2 border-border-muted border-b"
+					: !collapsed && "border-border-muted border-t",
+			)}
 		>
-			{prMenuOpen && pullRequests ? (
+			{collapsed ? null : prMenuOpen && pullRequests ? (
 				<PullRequestCompletionMenu
 					completion={pullRequests}
 					activeIndex={prCompletion.activeIndex}
@@ -737,12 +951,16 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					onLeaveFilters={() => ref.current?.focus()}
 					{...(pullRequestNotice ? { notice: pullRequestNotice } : {})}
 					anchor={shellRef}
+					side={top ? "bottom" : "top"}
 					className="w-[min(36rem,var(--radix-popover-trigger-width))]"
 				/>
 			) : mentionOpen ? (
 				<div
 					data-testid="mention-menu"
-					className="absolute bottom-full left-12 mb-4 max-h-[40vh] w-[min(28rem,90%)] overflow-y-auto rounded-md border border-border-default bg-container-elevated-bg p-4 shadow-[var(--shadow-md)]"
+					className={cn(
+						"absolute left-12 max-h-[40vh] w-[min(28rem,90%)] overflow-y-auto rounded-md border border-border-default bg-container-elevated-bg p-4 shadow-[var(--shadow-md)]",
+						top ? "top-full mt-4" : "bottom-full mb-4",
+					)}
 				>
 					{mentionCandidates.map((candidate, index) => (
 						<button
@@ -766,7 +984,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					commands={slashCompletion.matches}
 					activeIndex={slashCompletion.activeIndex}
 					onSelect={slashCompletion.pick}
-					className="absolute bottom-full left-12 mb-4"
+					className={cn("absolute left-12", top ? "top-full mt-4" : "bottom-full mb-4")}
 					footer={
 						templatesEmpty && onManageTemplates ? (
 							<button
@@ -786,12 +1004,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 				/>
 			) : null}
 
-			{slots && !uploading && !menuOpen ? (
+			{slots && !uploading && !menuOpen && !collapsed ? (
 				<TemplateSlotHint
 					activeIndex={slotIdx}
 					count={slots.length}
 					onNext={() => stepSlot(1)}
-					className="absolute bottom-full left-12 mb-4"
+					className={cn("absolute left-12", top ? "top-full mt-4" : "bottom-full mb-4")}
 				/>
 			) : null}
 
@@ -813,16 +1031,66 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 				}
 			/>
 
-			<div className="p-chat-gutter">
+			<div
+				className={cn(
+					collapsed
+						? cn(
+								"mx-auto flex w-full max-w-[var(--chat-transcript-width)] items-center justify-center gap-4",
+								top ? "px-8" : "p-chat-gutter",
+							)
+						: "p-chat-gutter",
+				)}
+			>
+				{collapsed && currentModel ? (
+					<span role="none" className="contents" onFocus={stopFocus} onBlur={stopFocus}>
+						<ModelEffortPicker
+							{...pickerProps}
+							variant="bubble"
+							testId="model-bubble"
+							className={cn(
+								"border border-control-border-default bg-control-bg",
+								top ? "size-24 p-2" : "size-36 p-4",
+							)}
+						/>
+					</span>
+				) : null}
 				<div
 					ref={shellRef}
 					data-testid="chat-composer-shell"
 					className={cn(
-						"relative grid grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)_auto] items-end gap-x-4 gap-y-4 overflow-hidden rounded-md border border-control-border-default bg-control-bg bg-clip-padding p-4 transition-colors focus-within:border-control-border-active has-[textarea:focus-visible]:focus-ring",
-						expanded && growthLimit === "half-chat" && "max-h-[50cqh]",
+						"relative w-full max-w-full overflow-hidden border border-control-border-default bg-control-bg bg-clip-padding focus-within:border-control-border-active has-[textarea:focus-visible]:focus-ring",
+						collapsed
+							? cn(
+									"flex min-w-0 flex-1 items-center gap-4 rounded-md pr-4",
+									top ? "h-24 py-0 pl-8" : "h-36 py-2 pl-12",
+								)
+							: cn(
+									"grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-end gap-y-4 rounded-md p-4",
+									bubbleRow
+										? "grid-rows-[minmax(0,1fr)_auto_auto]"
+										: "grid-rows-[minmax(0,1fr)_auto]",
+								),
+						!collapsed && expanded && growthLimit === "half-chat" && "max-h-[50cqh]",
 					)}
 				>
-					<div className="col-start-1 row-start-2 flex min-w-0 items-center self-end">
+					{islandStatus ? (
+						<span
+							data-testid="composer-island-status"
+							data-kind={islandStatus.kind}
+							className="flex min-w-0 flex-1"
+						>
+							{islandStatus.kind === "live" ? withPreview(islandStatus.node) : islandStatus.node}
+						</span>
+					) : collapsed && activity ? (
+						<LiveActivity status={activity} labelled={false} className="shrink-0" />
+					) : null}
+					<div
+						className={cn(
+							"col-start-1 flex min-w-0 items-center self-end",
+							footerRow,
+							collapsed && "hidden",
+						)}
+					>
 						<ModelEffortPicker
 							ref={pickerRef}
 							onTriggerKeyDown={(e) => {
@@ -830,32 +1098,53 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 								if (e.altKey || e.ctrlKey || e.metaKey) return;
 								if (chipsRef.current?.focus()) e.preventDefault();
 							}}
-							models={models}
-							current={currentModel}
-							level={thinkingLevel}
-							refreshing={modelsRefreshing}
-							onRefresh={onRefreshModels}
-							onSelect={onSelectModel}
-							onSelectLevel={onSelectThinking}
-							preferences={modelPreferences}
-							className="max-w-[60vw] px-4 sm:max-w-[320px]"
+							{...pickerProps}
+							variant={footer.compactPicker ? "bubble" : "pill"}
+							className={
+								footer.compactPicker
+									? "size-28 p-2"
+									: cn(
+											"max-w-[60vw] px-4 sm:max-w-[320px]",
+											activity && "max-w-[40%] sm:max-w-[160px]",
+										)
+							}
 						/>
 					</div>
+					{activity && !collapsed ? (
+						<div
+							className={cn(
+								"col-start-2 ml-4 flex min-w-0 items-center self-center overflow-hidden px-4",
+								footerRow,
+							)}
+						>
+							{withPreview(<LiveActivity status={activity} />)}
+						</div>
+					) : null}
 					<div
 						className={cn(
-							"relative col-span-3 col-start-1 row-start-1 min-h-0 overflow-hidden rounded-sm tr-text-ui",
-							COMPOSER_EDITOR_LIMIT_CLASS[growthLimit],
+							"relative overflow-hidden rounded-sm tr-text-ui",
+							collapsed
+								? cn(top ? "h-20" : "h-28", islandStatus ? "w-24 flex-none" : "min-w-0 flex-1")
+								: cn(
+										"col-span-4 col-start-1 row-start-1 min-h-0",
+										COMPOSER_EDITOR_LIMIT_CLASS[growthLimit],
+									),
 						)}
 					>
 						<div
 							ref={editorSizerRef}
 							data-testid="chat-input-sizer"
 							aria-hidden
-							className="invisible w-full whitespace-pre-wrap break-words px-12 py-8 tr-text-ui"
+							className={cn(
+								"invisible w-full tr-text-ui",
+								collapsed
+									? cn("whitespace-nowrap px-4", top ? "py-0" : "py-4")
+									: "whitespace-pre-wrap break-words px-12 py-8",
+							)}
 						>
 							{`${value}\u200b`}
 						</div>
-						{promptTint ? (
+						{promptTint && !collapsed ? (
 							<div
 								ref={attachBackdrop}
 								data-testid="prompt-tint"
@@ -875,7 +1164,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 								</div>
 							</div>
 						) : null}
-						{slots ? (
+						{slots && !collapsed ? (
 							<div
 								ref={attachBackdrop}
 								data-testid="slot-backdrop"
@@ -924,34 +1213,70 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 							readOnly={uploading}
 							rows={1}
 							placeholder={
-								awaitingResponse
-									? t("chat.composer.placeholderQuestion")
-									: isStreaming
-										? t("chat.composer.placeholderStreaming")
-										: expanded
-											? t("chat.composer.placeholderExpanded")
-											: t("chat.composer.placeholder")
+								islandStatus
+									? ""
+									: awaitingResponse
+										? t("chat.composer.placeholderQuestion")
+										: isStreaming
+											? t("chat.composer.placeholderStreaming")
+											: expanded && !collapsed
+												? t("chat.composer.placeholderExpanded")
+												: t("chat.composer.placeholder")
 							}
 							className={cn(
-								"absolute inset-0 size-full resize-none overflow-x-hidden overflow-y-auto rounded-sm bg-transparent px-12 py-8 tr-text-ui text-text-default outline-none placeholder:text-text-muted",
-								expanded ? "whitespace-pre-wrap" : "whitespace-nowrap",
+								"absolute inset-0 size-full resize-none overflow-x-hidden rounded-sm bg-transparent tr-text-ui text-text-default outline-none placeholder:text-text-muted",
+								collapsed
+									? cn("overflow-y-hidden whitespace-nowrap px-4", top ? "py-0" : "py-4")
+									: cn(
+											"overflow-y-auto px-12 py-8",
+											expanded ? "whitespace-pre-wrap" : "whitespace-nowrap",
+										),
 							)}
 						/>
 					</div>
-					<div className="col-start-3 row-start-2 flex shrink-0 items-center gap-4 self-end">
-						<AttachFilesButton
-							testId="composer-attach"
-							disabled={uploading}
-							onFiles={attachedImages.addFiles}
-							onPicked={refocusField}
-						/>
-						<IconButton
-							icon={History}
-							data-testid="history-open"
-							data-history-trigger
-							label={t("chat.composer.searchHistory")}
-							onClick={openHistory}
-						/>
+					{collapsed && !focusInside && focusKeys.length > 0 ? (
+						<Keycaps keys={focusKeys} className="shrink-0" />
+					) : null}
+					{collapsed || !background ? null : (
+						<div
+							ref={footerBubblesRef}
+							data-testid="composer-footer-bubbles"
+							data-row={bubbleRow ? "own" : "footer"}
+							className={cn(
+								"empty:hidden",
+								bubbleRow
+									? "col-span-4 col-start-1 row-start-2 max-w-full justify-self-end"
+									: cn(
+											"col-start-3 row-start-2 ml-4 flex w-max items-center self-end",
+											FOOTER_LINE,
+										),
+							)}
+						>
+							{background("footer", top)}
+						</div>
+					)}
+					<div
+						ref={controlsRef}
+						className={cn(
+							"flex shrink-0 items-center gap-4",
+							!collapsed && cn("col-start-4 ml-4 self-end", footerRow),
+						)}
+					>
+						<span className={cn("contents", collapsed && "hidden")}>
+							<AttachFilesButton
+								testId="composer-attach"
+								disabled={uploading}
+								onFiles={attachedImages.addFiles}
+								onPicked={refocusField}
+							/>
+							<IconButton
+								icon={History}
+								data-testid="history-open"
+								data-history-trigger
+								label={t("chat.composer.searchHistory")}
+								onClick={openHistory}
+							/>
+						</span>
 						{isStreaming ? (
 							<Button
 								variant="ghost"
@@ -961,37 +1286,55 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 								aria-label={t("chat.composer.stop")}
 								tooltip={t("chat.composer.stop")}
 								onClick={onAbort}
-								className="shrink-0 @max-md:w-24 @max-md:px-0"
+								className={cn(
+									"shrink-0 @max-md:w-24 @max-md:px-0",
+									collapsed && "w-28 rounded-sm px-0",
+									collapsed && top && "h-20 w-20",
+								)}
 							>
-								<span className={WIDE_ONLY}>{t("chat.composer.stop")}</span>
+								<span className={cn(WIDE_ONLY, collapsed && "hidden")}>
+									{t("chat.composer.stop")}
+								</span>
 							</Button>
 						) : null}
 						<div
 							data-testid="chat-send-pill"
 							data-armed={canSend}
-							className={cn(SEND_PILL, canSend ? SEND_PILL_ARMED : SEND_PILL_INERT)}
+							className={cn(
+								SEND_PILL,
+								canSend ? SEND_PILL_ARMED : SEND_PILL_INERT,
+								collapsed && "rounded-sm",
+								collapsed && top && "h-20",
+							)}
 						>
 							<button
 								type="button"
 								data-testid="chat-send"
 								aria-label={isStreaming ? t("chat.composer.steer") : t("chat.composer.send")}
-								onClick={() => submit(isStreaming ? "steer" : "send")}
+								onClick={() => {
+									submit(isStreaming ? "steer" : "send");
+									ref.current?.focus({ preventScroll: true });
+								}}
 								disabled={!canSend}
 								className={cn(
 									SEND_MAIN,
 									"tr-text-action hover:bg-control-primary-bg-hovered",
-									isStreaming ? "rounded-r-none pr-4" : "pr-12",
+									collapsed
+										? cn("justify-center rounded-sm px-0", top ? "w-20" : "w-28")
+										: isStreaming
+											? "rounded-r-none pr-4"
+											: "pr-12",
 								)}
 							>
-								<ArrowUp className={cn("size-16", COMPACT_ONLY)} />
-								<span className={WIDE_ONLY}>
+								<ArrowUp className={cn("size-16", COMPACT_ONLY, collapsed && "@md:block")} />
+								<span className={cn(WIDE_ONLY, collapsed && "hidden")}>
 									{isStreaming ? t("chat.composer.steer") : t("chat.composer.send")}
 								</span>
-								<kbd aria-hidden className={cn(KEYCAP, WIDE_ONLY)}>
+								<kbd aria-hidden className={cn(KEYCAP, WIDE_ONLY, collapsed && "hidden")}>
 									<EnterKey className="size-12" />
 								</kbd>
 							</button>
-							{isStreaming ? (
+							{isStreaming && !collapsed ? (
 								<Popover open={sendMenuOpen} onOpenChange={setSendMenuOpen}>
 									<IconTooltip label={t("chat.composer.sendOptions")} wrapTrigger>
 										<PopoverTrigger asChild>
@@ -1010,7 +1353,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 											</button>
 										</PopoverTrigger>
 									</IconTooltip>
-									<PopoverContent side="top" align="end" className="w-[320px] p-4">
+									<PopoverContent
+										side={top ? "bottom" : "top"}
+										align="end"
+										className="w-[320px] p-4"
+									>
 										<div className="flex flex-col gap-2">
 											{STREAMING_SEND_MODES.map((mode) => (
 												<button
@@ -1044,6 +1391,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 						</div>
 					</div>
 				</div>
+				{collapsed ? background?.(top ? "header" : "island", top) : null}
 			</div>
 		</fieldset>
 	);

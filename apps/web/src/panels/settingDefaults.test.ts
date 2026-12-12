@@ -1,11 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_CONFIG, SETTLE_IDLE_DAYS } from "@thinkrail/contracts";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { SettingsReset } from "@/settingsKit";
+import { useAppStore } from "@/store";
 import {
 	CLEARABLE_CONFIG_KEYS,
+	type ClientPreferenceKey,
 	configResetPatch,
 	isClientPreferenceDefault,
 	isConfigDefault,
 	THEME_RESET_PATCH,
+	useClientPreferenceReset,
 } from "./settingDefaults";
 
 describe("config defaults", () => {
@@ -65,4 +71,31 @@ test("client preferences compare with their owners' defaults", () => {
 	expect(isClientPreferenceDefault("terminalCopyOnSelect", false)).toBe(true);
 	expect(isClientPreferenceDefault("terminalCopyOnSelect", true)).toBe(false);
 	expect(isClientPreferenceDefault("chatMessageOrder", "newest-first")).toBe(false);
+});
+
+function clientReset(key: ClientPreferenceKey): SettingsReset {
+	let reset: SettingsReset | undefined;
+	function Probe() {
+		reset = useClientPreferenceReset(key);
+		return null;
+	}
+	renderToStaticMarkup(createElement(Probe));
+	if (!reset) throw new Error("the probe did not render");
+	return reset;
+}
+
+test("the card placement resets to under the header and leaves the message order alone", () => {
+	const state = useAppStore.getState();
+	state.setChatMessageOrder("newest-first");
+	state.setResourcesCardEdge("bottom");
+	try {
+		expect(isClientPreferenceDefault("resourcesCardEdge", "bottom")).toBe(false);
+		expect(isClientPreferenceDefault("resourcesCardEdge", "header")).toBe(true);
+		clientReset("resourcesCardEdge").onReset();
+		expect(useAppStore.getState().resourcesCardEdge).toBe("header");
+		expect(useAppStore.getState().chatMessageOrder).toBe("newest-first");
+	} finally {
+		state.setChatMessageOrder("oldest-first");
+		state.setResourcesCardEdge("header");
+	}
 });

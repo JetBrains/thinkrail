@@ -7,9 +7,11 @@ import {
 	closeSettings,
 	enterDefaultWorkspace,
 	openAppFresh,
+	openChatMenu,
 	openFixtureProject,
 	openPersistedChat,
 	openSettingsSection,
+	revealWorkbenchTool,
 } from "./fixtures/app";
 import { resolveBunExecutable } from "./fixtures/executables";
 import { E2E_FIXTURE_REPO, E2E_PI_AGENT_DIR } from "./fixtures/paths";
@@ -374,30 +376,33 @@ test("a stdio server added through the form connects in a chat, is disabled ther
 		});
 		await closeSettings(page);
 
+		await openChatMenu(page);
 		await page.getByTestId("resources-trigger").click();
-		const inspector = page.getByTestId("resources-inspector");
-		const chatRow = inspector.locator('[data-testid="resource-mcp"][data-name="fixture"]');
+		const pane = page.getByTestId("resources-pane");
+		const chatRow = pane.locator('[data-testid="resource-mcp"][data-name="fixture"]');
 		await expect(chatRow.getByTestId("resource-mcp-state")).toHaveText("Connected · 4 tools", {
 			timeout: 30_000,
 		});
 		await expect(chatRow.getByTestId("resource-mcp-disable")).toHaveCount(0);
 		await chatRow.getByRole("option").click();
 		await expect(chatRow).toHaveAttribute("data-selected", "true");
-		const detail = inspector.getByTestId("resource-mcp-detail");
+		const tab = page.getByTestId("resource-tab");
+		await expect(tab).toHaveAttribute("data-resource", "mcp");
+		await expect(tab).toHaveAttribute("data-preview", "true");
+		const detail = tab.getByTestId("resource-mcp-detail");
 		await expect(detail).toHaveAttribute("data-name", "fixture");
 		await expect(detail).toContainText("stdio · runs on host");
-		const call = inspector.locator('[data-testid="resource-mcp-call"]');
+		const call = tab.locator('[data-testid="resource-mcp-call"]');
 		await expect(call).toHaveCount(1);
 		await expect(call).toHaveAttribute("data-status", "done");
 		await expect(call).toContainText("echo");
 		await call.getByTestId("resource-mcp-call-toggle").click();
 		await expect(call).toContainText("ECHO_PING");
-		await shot(inspector, "chat-resources", "mcp-detail");
+		await shot(tab, "chat-resources", "mcp-detail");
 		await detail.getByTestId("resource-mcp-disable").click();
 		await expect(chatRow).toHaveAttribute("data-state", "disabled-in-chat", { timeout: 30_000 });
 		await expect(chatRow.getByTestId("resource-mcp-state")).toHaveText("Disabled in this chat");
 		await expect(detail.getByTestId("resource-mcp-enable")).toBeVisible();
-		await inspector.getByTestId("resources-inspector-close").click();
 
 		await openMcpSettings(page);
 		await row.getByTestId("mcp-server-menu").click();
@@ -408,6 +413,164 @@ test("a stdio server added through the form connects in a chat, is disabled ther
 		await page.getByTestId("mcp-remove-confirm").click();
 		await expect(row).toHaveCount(0);
 		await expect(page.getByTestId("mcp-empty")).toBeVisible();
+	} finally {
+		rmSync(USER_CONFIG, { force: true });
+	}
+});
+
+function seedMcpCallHistory(name: string) {
+	const at = Date.now();
+	seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+		name,
+		messages: [
+			{ role: "user", text: "Echo, then keep a note.", timestamp: at },
+			{
+				role: "assistant",
+				content: [
+					{
+						type: "toolCall",
+						id: "call-history-echo",
+						name: "mcp__fixture__echo",
+						arguments: { text: "ping" },
+					},
+					{
+						type: "toolCall",
+						id: "call-history-note",
+						name: "mcp__fixture__write_note",
+						arguments: { text: "remember the island" },
+					},
+				],
+				stopReason: "toolUse",
+				timestamp: at + 1,
+			},
+			{
+				role: "toolResult",
+				toolCallId: "call-history-echo",
+				toolName: "mcp__fixture__echo",
+				content: [{ type: "text", text: "ECHO_PING" }],
+				details: { server: "fixture", tool: "echo" },
+				isError: false,
+				timestamp: at + 2,
+			},
+			{
+				role: "toolResult",
+				toolCallId: "call-history-note",
+				toolName: "mcp__fixture__write_note",
+				content: [{ type: "text", text: "Notes are read-only here" }],
+				details: { server: "fixture", tool: "write_note" },
+				isError: true,
+				timestamp: at + 3,
+			},
+		],
+	});
+}
+
+async function revealConnectedFixture(page: Page) {
+	await revealWorkbenchTool(page, "resources");
+	const pane = page.getByTestId("resources-pane");
+	const serverOption = pane.locator('[data-testid="resource-mcp"][data-name="fixture"]');
+	await expect(serverOption.getByTestId("resource-mcp-state")).toHaveText("Connected · 4 tools", {
+		timeout: 30_000,
+	});
+	return { pane, serverOption };
+}
+
+test("a server's tab summarizes this chat's calls to it and Show in chat reveals one in the transcript", async ({
+	page,
+}) => {
+	writeFileSync(
+		USER_CONFIG,
+		JSON.stringify({ mcpServers: { fixture: { command: BUN, args: [STDIO_SERVER] } } }),
+	);
+	try {
+		await openFixtureProject(page);
+		seedMcpCallHistory("MCP history chat");
+		await enterDefaultWorkspace(page);
+		await openPersistedChat(page, "MCP history chat");
+		const { serverOption } = await revealConnectedFixture(page);
+		await serverOption.getByRole("option").click();
+
+		const tab = page.getByTestId("resource-tab");
+		await expect(tab).toHaveAttribute("data-resource", "mcp");
+		await expect(tab).toHaveAttribute("data-preview", "true");
+		await expect(tab.getByTestId("mcp-calls-summary")).toHaveText(
+			/^2 calls in this chat\s*1 failed\s*2 of 4 tools used$/,
+		);
+		const calls = tab.getByTestId("resource-mcp-call");
+		await expect(calls).toHaveCount(2);
+		const failed = calls.first();
+		await expect(failed).toHaveAttribute("data-tool-call-id", "call-history-note");
+		await expect(failed).toHaveAttribute("data-status", "error");
+		await expect(failed).toContainText("write_note");
+		await expect(failed).toContainText('text="remember the island"');
+		await expect(failed.getByTestId("resource-mcp-call-result")).toContainText(
+			"Notes are read-only here",
+		);
+		await expect(calls.nth(1)).toHaveAttribute("data-tool-call-id", "call-history-echo");
+		await expect(calls.nth(1)).toHaveAttribute("data-status", "done");
+		await expect(tab).toContainText("Calls come from this chat's transcript.");
+
+		await failed.getByTestId("mcp-call-show-in-chat").click();
+		await expect(
+			page.locator('[data-testid="editor-tab"][data-kind="chat"][data-active="true"]'),
+		).toContainText("MCP history chat");
+		await expect(page.locator('[data-testid="editor-tab"][data-kind="resource"]')).toHaveCount(1);
+		await expect(page.locator("[data-flash]")).toHaveAttribute(
+			"data-transcript-item",
+			"call-history-note",
+		);
+		const revealed = page.locator('[data-transcript-item="call-history-note"]');
+		await expect(revealed).toBeInViewport();
+		await expect(revealed).toContainText("write_note");
+	} finally {
+		rmSync(USER_CONFIG, { force: true });
+	}
+});
+
+test("a kept server tab whose chat was closed shows that chat's calls after a reload and leads the Resources tool", async ({
+	page,
+}) => {
+	writeFileSync(
+		USER_CONFIG,
+		JSON.stringify({ mcpServers: { fixture: { command: BUN, args: [STDIO_SERVER] } } }),
+	);
+	try {
+		await openFixtureProject(page);
+		seedMcpCallHistory("MCP kept tab chat");
+		seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+			name: "MCP other chat",
+			messages: [{ role: "user", text: "Something else entirely.", timestamp: Date.now() }],
+		});
+		await enterDefaultWorkspace(page);
+		await openPersistedChat(page, "MCP kept tab chat");
+		const { pane, serverOption } = await revealConnectedFixture(page);
+		const chatTabs = page.locator('[data-testid="editor-tab"][data-kind="chat"]');
+		const resourceTab = page.locator('[data-testid="editor-tab"][data-kind="resource"]');
+		await serverOption.getByRole("option").dblclick();
+		await expect(resourceTab).toHaveAttribute("data-preview", "false");
+		await chatTabs.filter({ hasText: "MCP kept tab chat" }).getByTestId("editor-tab-close").click();
+		await expect(chatTabs.filter({ hasText: "MCP kept tab chat" })).toHaveCount(0);
+		await openPersistedChat(page, "MCP other chat");
+		const otherChat = chatTabs.filter({ hasText: "MCP other chat" });
+		await otherChat.getByRole("tab").click();
+		await expect(otherChat).toHaveAttribute("data-active", "true");
+		await expect(pane.getByTestId("resources-scope")).toContainText("MCP other chat");
+
+		await page.reload();
+		await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+		await expect(otherChat).toHaveAttribute("data-active", "true");
+		await expect(pane.getByTestId("resources-scope")).toContainText("MCP other chat");
+		await resourceTab.getByRole("tab").click();
+		const tab = page.getByTestId("resource-tab");
+		await expect(tab).toHaveAttribute("data-resource", "mcp");
+		await expect(tab.getByTestId("mcp-calls-summary")).toHaveText(
+			/^2 calls in this chat\s*1 failed\s*2 of 4 tools used$/,
+			{ timeout: 30_000 },
+		);
+		await expect(tab.getByTestId("resource-mcp-call")).toHaveCount(2);
+		await expect(pane.getByTestId("resources-scope")).not.toContainText("MCP other chat");
+		await expect(serverOption).toHaveAttribute("data-selected", "true");
+		await expect(chatTabs.filter({ hasText: "MCP kept tab chat" })).toHaveCount(0);
 	} finally {
 		rmSync(USER_CONFIG, { force: true });
 	}
@@ -527,8 +690,11 @@ test("a repository-defined server flags the chat, waits for approval and starts 
 		await enterDefaultWorkspace(page);
 		await openPersistedChat(page, "Repo MCP chat");
 
-		const attention = page.getByTestId("resources-mcp-attention");
-		await expect(attention).toHaveAttribute("data-count", "1", { timeout: 30_000 });
+		await expect(page.getByTestId("chat-header-more")).toHaveAttribute("data-attention", "true", {
+			timeout: 30_000,
+		});
+		const attention = (await openChatMenu(page)).getByTestId("resources-mcp-attention");
+		await expect(attention).toHaveAttribute("data-count", "1");
 		await attention.click();
 		await expect(page.getByTestId("settings-mcp")).toBeVisible();
 		const row = serverRow(page, "repo-fixture");

@@ -1,15 +1,24 @@
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
 import {
 	CHAT_RESOURCES_PROTOCOL_VERSION,
 	type ResourceRecord,
 	type SessionResources,
+	type SessionState,
+	type SessionStateRecord,
 	type WsClientMessage,
 	type WsParams,
 	type WsResult,
 } from "@thinkrail/contracts";
-import { enterDefaultWorkspace, openFixtureProject, openPersistedChat } from "./fixtures/app";
+import {
+	enterDefaultWorkspace,
+	expectResourcesCount,
+	openChatMenu,
+	openFixtureProject,
+	openPersistedChat,
+	revealWorkbenchTool,
+} from "./fixtures/app";
 import { E2E_DATA_DIR, E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { shot } from "./fixtures/screenshots";
 import { seedWorkspaceSession } from "./fixtures/sessions";
@@ -116,46 +125,112 @@ async function observeResourceWire(
 	};
 }
 
-test("an empty Resources inspector keeps focus discipline, hides the dock and stays usable at phone width", async ({
+test("the More menu's Resources row reveals an empty Resources tool beside a usable chat, with no bubbles", async ({
 	page,
 }) => {
 	await openResourceChat(page);
-	const trigger = page.getByTestId("resources-trigger");
-	await expect(trigger).toHaveAttribute("data-active-count", "0");
-	await expect(trigger).toHaveAccessibleName("Resources, 0 active");
-	await expect(trigger).toHaveAttribute("aria-expanded", "false");
-	await expect(trigger).not.toHaveAttribute("data-live");
-	await expect(page.getByTestId("resources-dock")).toHaveCount(0);
+	const trigger = page.getByTestId("chat-header-more");
+	const menu = await openChatMenu(page);
+	const row = menu.getByTestId("resources-trigger");
+	await expect(row).toHaveAttribute("data-active-count", "0");
+	await expect(row).toHaveAccessibleName("Resources, 0 active");
+	await expect(row).not.toHaveAttribute("data-live");
+	await expect(page.getByTestId("island-bubbles")).toHaveCount(0);
+	await page.keyboard.press("Escape");
+	await expect(menu).toBeHidden();
 	await shot(page.getByTestId("chat-toolbar"), "chat-resources", "after-header");
 	await trigger.focus();
 	await page.keyboard.press("Enter");
-	const inspector = page.getByTestId("resources-inspector");
-	await expect(inspector).toBeVisible();
-	await expect(trigger).toHaveAttribute("aria-expanded", "true");
-	await expect(inspector.getByTestId("resources-empty")).toHaveText(
+	await expect(menu).toBeVisible();
+	await row.focus();
+	await page.keyboard.press("Enter");
+	const pane = page.getByTestId("resources-pane");
+	await expect(pane).toBeVisible();
+	await expect(page.getByTestId("tool-rail-resources")).toHaveAttribute("aria-pressed", "true");
+	await expect(pane.getByTestId("resources-scope")).toHaveText("· Resource UI");
+	await expect(pane.getByTestId("resources-empty")).toHaveText(
 		"Nothing has run in the background in this chat yet.",
 	);
-	await expect(inspector.getByTestId("resources-commands")).toHaveCount(0);
-	await expect(inspector.getByTestId("resources-subagents")).toHaveCount(0);
-	await expect(inspector.getByText("Nothing to inspect yet.", { exact: true })).toBeVisible();
-	await expect(inspector.getByTestId("resource-stop")).toHaveCount(0);
-	await expect(inspector.getByTestId("resources-stop-all")).toHaveCount(0);
-	await expect(page.getByTestId("chat-input")).toBeVisible();
-	await shot(inspector, "chat-resources", "empty-inspector");
+	await expect(pane.getByTestId("resources-commands")).toHaveCount(0);
+	await expect(pane.getByTestId("resources-subagents")).toHaveCount(0);
+	await expect(pane.getByTestId("resource-stop")).toHaveCount(0);
+	await expect(pane.getByTestId("resources-stop-all")).toHaveCount(0);
+	await shot(pane, "chat-resources", "empty-tool");
 	await page.getByTestId("chat-input").click();
-	await expect(inspector).toBeVisible();
-	await page.keyboard.press("Escape");
-	await expect(inspector).toHaveCount(0);
-	await expect(trigger).toBeFocused();
+	await expect(page.getByTestId("chat-input")).toBeFocused();
+	await expect(pane).toBeVisible();
+});
 
-	await page.setViewportSize({ width: 390, height: 844 });
-	await expect(trigger).toBeInViewport({ ratio: 1 });
-	await trigger.click();
-	await expect(inspector).toBeInViewport({ ratio: 1 });
-	await shot(page, "chat-resources", "mobile-inspector");
-	await inspector.getByTestId("resources-inspector-close").click();
-	await expect(inspector).toHaveCount(0);
-	await expect(trigger).toBeFocused();
+test("the Resources tool's chip says the chat works while its own turn runs, even with no background work, and idle once it settles", async ({
+	page,
+}) => {
+	let browser: WebSocketRoute | null = null;
+	let scope: WsParams<"session.resources"> | undefined;
+	let projectId = "";
+	const findProject = (value: unknown): void => {
+		if (projectId || value === null || typeof value !== "object") return;
+		if (Array.isArray(value)) {
+			for (const item of value) findProject(item);
+			return;
+		}
+		const object = value as Record<string, unknown>;
+		if (scope && object.workspaceId === scope.workspaceId && typeof object.projectId === "string") {
+			projectId = object.projectId;
+			return;
+		}
+		for (const item of Object.values(object)) findProject(item);
+	};
+	await page.routeWebSocket(/\/ws(\?|$)/, (route) => {
+		browser = route;
+		const server = route.connectToServer();
+		route.onMessage((message) => {
+			const frame = JSON.parse(message.toString()) as WsClientMessage;
+			if ("method" in frame && frame.method === "session.resources")
+				scope = frame.params as WsParams<"session.resources">;
+			server.send(message);
+		});
+		server.onMessage((message) => {
+			findProject(JSON.parse(message.toString()));
+			route.send(message);
+		});
+	});
+	await openResourceChat(page);
+	await revealWorkbenchTool(page, "resources");
+	const pane = page.getByTestId("resources-pane");
+	const chip = pane.getByTestId("resources-summary");
+	await expect(chip).toHaveText("idle");
+	await expect.poll(() => scope).toBeDefined();
+	const push = (execution: SessionState["execution"]) => {
+		if (!browser || !scope) throw new Error("the chat's socket and scope were not observed");
+		const record: SessionStateRecord = {
+			...scope,
+			projectId,
+			state: {
+				execution,
+				runId: execution === "running" ? "run-1" : null,
+				needsInput: null,
+				completion: null,
+				completionUnread: false,
+				queuedCount: 0,
+				backgroundWork: false,
+			},
+		};
+		browser.send(JSON.stringify({ channel: "session.state", data: record }));
+	};
+	push("running");
+	await expect(chip).toHaveText("working");
+	await expect(chip).toHaveAttribute("data-working", "true");
+	push("idle");
+	await expect(chip).toHaveText("idle");
+});
+
+test("without a chat the Resources tool says so", async ({ page }) => {
+	await openFixtureProject(page);
+	await enterDefaultWorkspace(page);
+	await revealWorkbenchTool(page, "resources");
+	await expect(page.getByTestId("resources-rail-empty")).toHaveText(
+		"Open a chat to see its background work here.",
+	);
 });
 
 test("Resources rehydrates on welcome after a real socket reconnect and browser reload", async ({
@@ -163,18 +238,17 @@ test("Resources rehydrates on welcome after a real socket reconnect and browser 
 }) => {
 	const wire = await observeResourceWire(page);
 	await openResourceChat(page);
-	const trigger = page.getByTestId("resources-trigger");
-	await expect(trigger).toHaveAttribute("data-active-count", "0");
+	await expectResourcesCount(page, "0");
 	await expect.poll(() => wire.reads).toBeGreaterThan(0);
 	const initial = wire.reads;
 	await wire.disconnect();
 	await expect.poll(() => wire.reads).toBeGreaterThan(initial);
 	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-	await expect(trigger).toHaveAttribute("data-active-count", "0");
+	await expectResourcesCount(page, "0");
 	const reconnected = wire.reads;
 	await page.reload();
 	await expect.poll(() => wire.reads).toBeGreaterThan(reconnected);
-	await expect(trigger).toHaveAttribute("data-active-count", "0");
+	await expectResourcesCount(page, "0");
 });
 
 test("an older host hides Resources without issuing unsupported resource reads", async ({
@@ -185,30 +259,37 @@ test("an older host hides Resources without issuing unsupported resource reads",
 	});
 	await openResourceChat(page);
 	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-	await expect(page.getByTestId("resources-trigger")).toHaveCount(0);
+	const menu = await openChatMenu(page);
+	await expect(menu.getByTestId("resources-trigger")).toHaveCount(0);
 	expect(wire.reads).toBe(0);
 });
 
-test("an older welcome retires the inspector with its transcript and returns focus to the composer", async ({
+test("a Resources row previews its transcript on Enter and keeps it on double-click, and an older welcome retires the roster", async ({
 	page,
 }) => {
 	const childSessionId = "resource-focus-child";
 	const wire = await observeResourceWire(page, { completedChildId: childSessionId });
 	await openResourceChat(page);
-	const trigger = page.getByTestId("resources-trigger");
-	await trigger.click();
-	const inspector = page.getByTestId("resources-inspector");
-	await expect(inspector).toBeVisible();
-	const row = inspector.getByTestId("resource-subagent");
+	await openChatMenu(page);
+	await page.getByTestId("resources-trigger").click();
+	const pane = page.getByTestId("resources-pane");
+	const row = pane.getByTestId("resource-subagent");
 	await expect(row).toHaveAttribute("data-resource-id", childSessionId);
-	await expect(row).toHaveAttribute("data-selected", "true");
-	await expect(row.getByRole("option")).toHaveAttribute("aria-selected", "true");
+	await expect(row).not.toHaveAttribute("data-selected");
 	await expect(row.getByRole("option")).toHaveAccessibleName(/Focus fixture, Done/);
 	await expect(row.getByRole("option")).toContainText("7 min");
-	await expect(inspector.getByTestId("resources-inspector-detail")).toContainText("Duration7 min");
-	await expect(inspector.getByTestId("resource-detail-model")).toContainText("acme/reviewer-1");
-	await expect(inspector.getByTestId("resource-detail-model")).toContainText("high");
-	await expect(inspector.getByTestId("subagent-transcript")).toContainText("FOCUS_CHILD");
+
+	await row.getByRole("option").focus();
+	await page.keyboard.press("Enter");
+	const strip = page.locator('[data-testid="editor-tab"][data-kind="resource"]');
+	const tab = page.getByTestId("resource-tab");
+	await expect(strip).toHaveAttribute("data-preview", "true");
+	await expect(tab).toHaveAttribute("data-resource", "subagent");
+	await expect(row).toHaveAttribute("data-selected", "true");
+	await expect(tab).toContainText("Duration7 min");
+	await expect(tab.getByTestId("resource-detail-model")).toContainText("acme/reviewer-1");
+	await expect(tab.getByTestId("resource-detail-model")).toContainText("high");
+	await expect(tab.getByTestId("subagent-transcript")).toContainText("FOCUS_CHILD");
 	expect(wire.transcriptRequests).toEqual([
 		{
 			workspaceId: wire.resourceScope?.workspaceId,
@@ -216,17 +297,21 @@ test("an older welcome retires the inspector with its transcript and returns foc
 			childSessionId,
 		},
 	]);
-	await row.getByRole("option").focus();
-	await expect(row.getByRole("option")).toBeFocused();
+	await row.getByRole("option").dblclick();
+	await expect(strip).toHaveCount(1);
+	await expect(strip).toHaveAttribute("data-preview", "false");
+	await expect(row).toHaveAttribute("data-selected", "true");
 
 	const initialWelcomes = wire.welcomes;
 	wire.setProtocolVersion(CHAT_RESOURCES_PROTOCOL_VERSION - 1);
 	await wire.disconnect();
 	await expect.poll(() => wire.welcomes).toBeGreaterThan(initialWelcomes);
 	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-	await expect(trigger).toHaveCount(0);
-	await expect(inspector).toHaveCount(0);
-	await expect(page.getByTestId("chat-input")).toBeFocused();
+	await expect(pane).toHaveAttribute("data-state", "unsupported");
+	await expect(pane.getByTestId("resources-roster")).toHaveCount(0);
+	await page.locator('[data-testid="editor-tab"][data-kind="chat"]').getByRole("tab").click();
+	await openChatMenu(page);
+	await expect(page.getByTestId("resources-trigger")).toHaveCount(0);
 });
 
 const MINUTE = 60_000;
@@ -286,20 +371,22 @@ function archivedHistory(sessionId: string, base: number): ResourceRecord[] {
 	];
 }
 
-function writeArchive(scope: WsParams<"session.resources">, records: ResourceRecord[]): void {
+function writeArchive(
+	scope: WsParams<"session.resources">,
+	records: ResourceRecord[],
+	logs: Record<string, string> = { "cmd-suite-26": "SUITE_26_LOG\n" },
+): void {
 	const dir = join(E2E_DATA_DIR, "resource-history", scope.workspaceId, scope.sessionId);
 	mkdirSync(join(dir, "logs"), { recursive: true });
 	writeFileSync(
 		join(dir, "index.jsonl"),
 		`${records.map((record) => JSON.stringify(record)).join("\n")}\n`,
 	);
-	writeFileSync(
-		join(dir, "logs", "cmd-suite-26.json"),
-		JSON.stringify({ text: "SUITE_26_LOG\n", truncated: false }),
-	);
+	for (const [id, text] of Object.entries(logs))
+		writeFileSync(join(dir, "logs", `${id}.json`), JSON.stringify({ text, truncated: false }));
 }
 
-test("Resources keeps a chat's archived history: the dock sums it, the inspector folds and pages it, and an interrupted run says its log is gone", async ({
+test("Resources keeps a chat's archived history: the tool folds and pages it, its highlight follows the open tab, and an interrupted run says its log is gone", async ({
 	page,
 }) => {
 	let sessionId: string | undefined;
@@ -329,35 +416,29 @@ test("Resources keeps a chat's archived history: the dock sums it, the inspector
 	await enterDefaultWorkspace(page);
 	await openPersistedChat(page, "Resource history");
 
-	const dock = page.getByTestId("resources-dock");
-	const finishedLine = dock.getByTestId("resources-dock-finished");
-	await expect(finishedLine).toContainText("30 finished");
-	await expect(dock.locator('[data-testid="resource-command"]')).toHaveCount(0);
-	await expect(page.getByTestId("resources-trigger")).toHaveAttribute("data-active-count", "0");
-	await shot(dock, "chat-resources", "history-dock");
+	await expect(page.getByTestId("island-bubbles")).toHaveCount(0);
+	await expectResourcesCount(page, "0");
 
-	await finishedLine.click();
-	const inspector = page.getByTestId("resources-inspector");
-	await expect(inspector).toBeVisible();
-	const commands = inspector.getByTestId("resources-commands");
-	await expect(commands.locator('[data-resource-id="cmd-suite-26"]')).toHaveAttribute(
-		"data-selected",
-		"true",
-	);
-	await expect(inspector.getByTestId("command-log-output")).toContainText("SUITE_26_LOG");
+	await revealWorkbenchTool(page, "resources");
+	const pane = page.getByTestId("resources-pane");
+	const tab = page.getByTestId("resource-tab");
+	const commands = pane.getByTestId("resources-commands");
+	const suite = commands.locator('[data-resource-id="cmd-suite-26"]');
+	await suite.getByRole("option").click();
+	await expect(suite).toHaveAttribute("data-selected", "true");
+	await expect(tab).toHaveAttribute("data-preview", "true");
+	await expect(tab.getByTestId("command-log-output")).toContainText("SUITE_26_LOG");
 	await expect(commands.getByTestId("resource-command")).toHaveCount(5);
 	const fold = commands.getByTestId("resources-fold");
 	await expect(fold).toHaveAccessibleName(
 		"22 more finished: 19 done, 2 failed, 1 stopped or interrupted",
 	);
-	await expect(inspector).toContainText(
-		"History and logs are kept until this workspace is archived.",
-	);
-	const subagents = inspector.getByTestId("resources-subagents");
+	await expect(pane).toContainText("History and logs are kept until this workspace is archived.");
+	const subagents = pane.getByTestId("resources-subagents");
 	await expect(subagents.getByTestId("resource-subagent")).toHaveCount(3);
 	await expect(subagents.locator('[data-state="interrupted"]')).toHaveCount(1);
 	await expect(subagents.getByTestId("resources-fold")).toHaveCount(0);
-	await shot(inspector, "chat-resources", "history-folded");
+	await shot(pane, "chat-resources", "history-folded");
 
 	await fold.click();
 	await expect(fold).toHaveAttribute("aria-expanded", "true");
@@ -372,16 +453,77 @@ test("Resources keeps a chat's archived history: the dock sums it, the inspector
 
 	const dev = commands.locator('[data-resource-id="cmd-dev"]');
 	await expect(dev).toHaveAttribute("data-state", "interrupted");
-	await dev.getByRole("option").click();
+	await dev.getByRole("option").dblclick();
 	await expect(dev).toHaveAttribute("data-selected", "true");
-	await expect(inspector.getByTestId("resource-detail-interrupted")).toBeVisible();
-	await expect(inspector.getByTestId("command-log-unavailable")).toHaveText(
+	await expect(suite).not.toHaveAttribute("data-selected");
+	await expect(tab).not.toHaveAttribute("data-preview");
+	await expect(tab.getByTestId("resource-detail-interrupted")).toBeVisible();
+	await expect(tab.getByTestId("command-log-unavailable")).toHaveText(
 		"The log wasn’t saved — the host stopped while this command was running.",
 	);
-	await shot(inspector, "chat-resources", "history-interrupted");
+	await shot(page.getByTestId("center-tabs"), "chat-resources", "history-interrupted");
 
 	await commands.getByTestId("resources-collapse").click();
 	await expect(fold).toHaveAttribute("aria-expanded", "false");
 	await expect(commands.getByTestId("resource-command")).toHaveCount(6);
 	await expect(dev).toHaveAttribute("data-selected", "true");
+
+	await suite.getByRole("option").click();
+	await expect(suite).toHaveAttribute("data-selected", "true");
+	await expect(dev).toHaveCount(0);
+	await page
+		.locator('[data-testid="editor-tab"][data-kind="resource"]')
+		.filter({ hasText: "dev server" })
+		.getByRole("tab")
+		.click();
+	await expect(dev).toHaveAttribute("data-selected", "true");
+	await expect(suite).not.toHaveAttribute("data-selected");
+});
+
+test("a kept tab for a command from an older history page still shows its log after a reload", async ({
+	page,
+}) => {
+	let sessionId: string | undefined;
+	let seeded = false;
+	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
+		const server = browser.connectToServer();
+		browser.onMessage((message) => {
+			const frame = JSON.parse(message.toString()) as WsClientMessage;
+			if ("method" in frame && frame.method === "session.resources") {
+				const scope = frame.params as WsParams<"session.resources">;
+				if (!seeded && sessionId && scope.sessionId === sessionId) {
+					writeArchive(scope, archivedHistory(sessionId, Date.now() - 40 * MINUTE), {
+						"cmd-suite-02": "SUITE_02_LOG\n",
+					});
+					seeded = true;
+				}
+			}
+			server.send(message);
+		});
+	});
+	await openFixtureProject(page);
+	sessionId = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+		name: "Resource history reload",
+		messages: [{ role: "user", text: "Keep an archived log open.", timestamp: Date.now() }],
+	}).id;
+	await enterDefaultWorkspace(page);
+	await openPersistedChat(page, "Resource history reload");
+
+	await revealWorkbenchTool(page, "resources");
+	const commands = page.getByTestId("resources-pane").getByTestId("resources-commands");
+	await commands.getByTestId("resources-fold").click();
+	await commands.getByTestId("resources-show-more").click();
+	const archived = commands.locator('[data-resource-id="cmd-suite-02"]');
+	await archived.getByRole("option").dblclick();
+	const tab = page.getByTestId("resource-tab");
+	await expect(tab).not.toHaveAttribute("data-preview");
+	await expect(tab.getByTestId("command-log-output")).toContainText("SUITE_02_LOG");
+
+	await page.reload();
+	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+	await expect(commands.getByTestId("resources-fold")).toBeVisible();
+	await expect(archived).toHaveCount(0);
+	await expect(tab.getByTestId("command-log-output")).toContainText("SUITE_02_LOG");
+	await expect(tab).toContainText("suite 02");
+	await expect(tab.getByTestId("resource-tab-unavailable")).toHaveCount(0);
 });

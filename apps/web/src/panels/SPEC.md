@@ -939,7 +939,9 @@ a project picker, the prompt hero, and the reused
   Changed/Reset, choices, sliders, number fields, disclosures, lists, the draft, and the markup the walk and
   the jump read. What knows which settings exist stays here: the catalog (above); `settingDefaults.ts`, every
   Reset against contracts' `DEFAULT_CONFIG` or the store's `CLIENT_PREFERENCE_DEFAULTS` (the four model
-  fields clear with `null`), as `useConfigReset` / `useClientPreferenceReset` / `useLayoutLimitReset`; `saveSettings`, the one `settings.update` call that toasts its failure;
+  fields clear with `null`), as `useConfigReset` / `useClientPreferenceReset` / `useLayoutLimitReset` (client
+  keys reset through one table keyed by every client key, so a new key without its reset fails the type
+  check instead of falling through to another key's); `saveSettings`, the one `settings.update` call that toasts its failure;
   `SettingsFolder`, a data folder's row (`SettingsFolderRow`: the path as visible text, Copy path and Open
   folder as its buttons after any link in its description; `useFolderActions` binds a `*.reveal` method)
   and its per-file issue notices, shared by Language, Custom themes and Custom fonts. A control that needs the full width under
@@ -1430,7 +1432,12 @@ a project picker, the prompt hero, and the reused
   `settings.changed` replaces a stale draft; mutations converge only on that broadcast and rejected calls
   toast without changing geometry. **`ChatSettings`** (props-driven `ChatPage` + a store container): one
   **Messages** group — **Message order**, a cheap segmented choice over `store.chatMessageOrder` (Oldest
-  first, the compatibility default / Newest first), **Composer size**, a cheap segmented choice over the
+  first, the compatibility default / Newest first), **Collapse message box when idle** (a `Switch` over the
+  client-local `composerCollapse`, on by default, persisted like Message order through `shell`'s preference
+  adapter; see `apps/web/src/chat/SPEC.md` *Idle island*), **Background work card**, a cheap segmented choice
+  over the client-local `resourcesCardEdge` (Under the header, the default / At the bottom) that only newest
+  first reads, so the row stays shown and its description says so (see `apps/web/src/chat/SPEC.md` *Chat
+  Resources*), **Composer size**, a cheap segmented choice over the
   composer-growth limit (Compact / Roomy / Half chat), and **Question panel height**
   (`QuestionPanelHeightControl`, a 40–100 `SettingsNumberField` over `questionPanelHeight`, hidden below
   `QUESTION_PANEL_PROTOCOL_VERSION`), and **Suggest saving repeated prompts** (a `Switch` over
@@ -2034,8 +2041,8 @@ a project picker, the prompt hero, and the reused
   `TodoAddRow` + `TodoRows` the chat view relies on (`apps/web/src/chat/TodoList.tsx`), so visual
   changes to one surface land on the other. `data-testid="plan-rail-pane"` on its outer div
   (distinct from the center-tab `plan-pane`) so e2e can address either surface unambiguously. The
-  rail picks the workspace's currently-active chat via `selectRailPlanSessionId` and shows that
-  chat's TODOs; when the workspace has no chat tab at all, the `plan-rail-empty` placeholder invites
+  rail picks the workspace's currently-active chat via `selectRailPlanSessionId` (an active resource
+  tab's chat first, so its preview never switches the rails to another chat) and shows that chat's TODOs; when the workspace has no chat tab at all, the `plan-rail-empty` placeholder invites
   "Open a chat to see its plan here." The `todo-open-plan` button inside `TodoAddRow` opens the
   document-scale **center-tab Plan** (`openPlan` → `openDoc({kind:"plan", ...})`); the rail is the
   always-on glance surface, the center-tab Plan is the deep-review surface (`PlanSessionLive`, PR
