@@ -133,7 +133,7 @@ function Bubble({
 			onClick={onOpen ? (event) => onOpen(event.currentTarget) : undefined}
 			{...trigger}
 			className={cn(
-				"relative flex shrink-0 items-center rounded-full border bg-control-bg tr-text-metadata transition-colors hover:bg-control-bg-hovered focus-visible:focus-ring data-[state=open]:bg-control-bg-selected",
+				"relative flex shrink-0 items-center rounded-md border bg-control-bg tr-text-metadata transition-colors hover:bg-control-bg-hovered focus-visible:focus-ring data-[state=open]:bg-control-bg-selected",
 				BUBBLE_TONE[tone],
 				BUBBLE_SIZE[placement],
 				className,

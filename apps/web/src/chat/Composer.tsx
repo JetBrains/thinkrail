@@ -1036,7 +1036,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 						"relative w-full max-w-full overflow-hidden border border-control-border-default bg-control-bg bg-clip-padding focus-within:border-control-border-active has-[textarea:focus-visible]:focus-ring",
 						collapsed
 							? cn(
-									"flex min-w-0 flex-1 items-center gap-4 rounded-full pr-2",
+									"flex min-w-0 flex-1 items-center gap-4 rounded-md pr-4",
 									top ? "h-24 py-0 pl-8" : "h-36 py-2 pl-12",
 								)
 							: cn(
@@ -1267,7 +1267,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 								onClick={onAbort}
 								className={cn(
 									"shrink-0 @max-md:w-24 @max-md:px-0",
-									collapsed && "w-28 rounded-full px-0",
+									collapsed && "w-28 rounded-sm px-0",
 									collapsed && top && "h-20 w-20",
 								)}
 							>
@@ -1282,6 +1282,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 							className={cn(
 								SEND_PILL,
 								canSend ? SEND_PILL_ARMED : SEND_PILL_INERT,
+								collapsed && "rounded-sm",
 								collapsed && top && "h-20",
 							)}
 						>
@@ -1298,7 +1299,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 									SEND_MAIN,
 									"tr-text-action hover:bg-control-primary-bg-hovered",
 									collapsed
-										? cn("justify-center px-0", top ? "w-20" : "w-28")
+										? cn("justify-center rounded-sm px-0", top ? "w-20" : "w-28")
 										: isStreaming
 											? "rounded-r-none pr-4"
 											: "pr-12",
