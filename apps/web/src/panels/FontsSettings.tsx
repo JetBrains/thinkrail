@@ -376,6 +376,7 @@ function WeightRow({
 					</div>
 				}
 				reset={{
+					reserve: true,
 					changed: value !== DEFAULT_FONT_PREFERENCE.fontWeightOffset,
 					onReset: () => {
 						previewFontWeightOffset(DEFAULT_FONT_PREFERENCE.fontWeightOffset);
