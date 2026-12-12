@@ -1435,7 +1435,9 @@ a project picker, the prompt hero, and the reused
   (`QuestionPanelHeightControl`, a 40–100 `SettingsNumberField` over `questionPanelHeight`, hidden below
   `QUESTION_PANEL_PROTOCOL_VERSION`), and **Suggest saving repeated prompts** (a `Switch` over
   `repeatHints`, **off by default** while the repeat hint is being tried out, hidden below
-  `REPEAT_HINT_PROTOCOL_VERSION`; see `apps/web/src/chat/SPEC.md` *Repeat hint*); each resets to its default. It exposes no scroll-follow controls: streaming follow is
+  `REPEAT_HINT_PROTOCOL_VERSION`; see `apps/web/src/chat/SPEC.md` *Repeat hint*); **Show step details by
+  default** is a `Switch` over `showStepDetails` (off by default, hidden below
+  `STEP_DETAILS_PROTOCOL_VERSION`, see `apps/web/src/chat/SPEC.md` fold state); each resets to its default. It exposes no scroll-follow controls: streaming follow is
   fixed (see `apps/web/src/chat/SPEC.md`). Message order applies immediately and persists only in this
   client through the chat preference seam: browsers use current-host-qualified keys, while a native shell
   may inject its stable backend-profile/window adapter. Another browser, native window, or host is unaffected. Composer growth

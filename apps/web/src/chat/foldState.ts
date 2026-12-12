@@ -48,6 +48,23 @@ export function FoldGeometryProvider({
 	return createElement(FoldGeometryContext.Provider, { value: onBeforeChange }, children);
 }
 
+const StepDetailsContext = createContext(false);
+
+/** Seeds the detail folds (steps, tool output, cards) from the chat's `showStepDetails` setting. */
+export function StepDetailsProvider({
+	defaultExpanded,
+	children,
+}: {
+	defaultExpanded: boolean;
+	children: ReactNode;
+}) {
+	return createElement(StepDetailsContext.Provider, { value: defaultExpanded }, children);
+}
+
+export function useDetailFold(id: string, fallback = false): [boolean, FoldToggle, FoldAnchorRef] {
+	return useFold(id, useContext(StepDetailsContext) || fallback);
+}
+
 export function useFoldGeometry(): PrepareFoldChange {
 	return useContext(FoldGeometryContext);
 }

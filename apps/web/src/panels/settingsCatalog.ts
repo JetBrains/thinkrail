@@ -18,6 +18,7 @@ import {
 	REPEAT_HINT_PROTOCOL_VERSION,
 	REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION,
 	SETTLED_REMOVAL_PROTOCOL_VERSION,
+	STEP_DETAILS_PROTOCOL_VERSION,
 	SUBAGENT_CATALOG_PROTOCOL_VERSION,
 	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
 	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
@@ -506,6 +507,14 @@ export const SETTING = {
 		description: "settings.chat.repeatHintsDescription",
 		keywords: ["skill", "template", "AGENTS.md", "repeated", "prompt"],
 		requiresProtocolVersion: REPEAT_HINT_PROTOCOL_VERSION,
+	},
+	showStepDetails: {
+		id: "show-step-details",
+		section: SettingsSection.Chat,
+		label: "settings.chat.showStepDetails",
+		description: "settings.chat.showStepDetailsDescription",
+		keywords: ["expand", "collapsed", "thinking", "tool output", "details"],
+		requiresProtocolVersion: STEP_DETAILS_PROTOCOL_VERSION,
 	},
 	questionPanelHeight: {
 		id: "question-panel-height",

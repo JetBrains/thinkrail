@@ -106,6 +106,7 @@ import {
 	SETTLED_REMOVAL_PROTOCOL_VERSION,
 	SPEC_SECTIONS_PROTOCOL_VERSION,
 	SPEECH_PROTOCOL_VERSION,
+	STEP_DETAILS_PROTOCOL_VERSION,
 	SUBAGENT_CATALOG_PROTOCOL_VERSION,
 	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
 	SUBAGENT_SETTINGS_PROTOCOL_VERSION,
@@ -993,7 +994,12 @@ test("a host error detail is an optional reason keyed by an existing code, not a
 });
 
 test("the context breakdown is pinned to v146", () => {
-	expect(PROTOCOL_VERSION).toBe(146);
 	expect(CONTEXT_BREAKDOWN_PROTOCOL_VERSION).toBe(146);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(CONTEXT_BREAKDOWN_PROTOCOL_VERSION);
 	expect(WS_METHODS.sessionGetContextBreakdown).toBe("session.getContextBreakdown");
+});
+
+test("expanded step details are a v147 setting", () => {
+	expect(STEP_DETAILS_PROTOCOL_VERSION).toBe(147);
+	expect(PROTOCOL_VERSION).toBe(STEP_DETAILS_PROTOCOL_VERSION);
 });
