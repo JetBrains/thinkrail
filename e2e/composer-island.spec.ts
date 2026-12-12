@@ -22,7 +22,7 @@ import { interceptAppWire, toolCallReplay } from "./fixtures/streamReplay";
 
 const BASE_TS = 1_700_970_000_000;
 
-test("an idle message box is an island until the field is used", async ({ page }) => {
+test("an idle message box stays an island until something is typed", async ({ page }) => {
 	await openWorkspaceChat(page);
 	const composer = page.getByTestId("chat-composer");
 	const input = page.getByTestId("chat-input");
@@ -40,14 +40,17 @@ test("an idle message box is an island until the field is used", async ({ page }
 	await page.keyboard.press("Backspace");
 	await expect(composer).toHaveAttribute("data-collapsed", "true");
 
-	await page.keyboard.press("Tab");
-	await expect(composer).toHaveAttribute("data-collapsed", "false");
-	await expect(input).toBeFocused();
-
 	await page.keyboard.press("Escape");
 	await expect(input).not.toBeFocused();
+	await page.getByTestId("chat-composer-shell").click();
+	await expect(input).toBeFocused();
+	await expect(composer).toHaveAttribute("data-collapsed", "true");
+	await page.keyboard.press("Tab");
 	await expect(composer).toHaveAttribute("data-collapsed", "true");
 
+	await input.fill("Also add a usage example");
+	await input.evaluate((element) => (element as HTMLElement).blur());
+	await expect(composer).toHaveAttribute("data-collapsed", "true");
 	await page.getByTestId("chat-composer-shell").click();
 	await expect(composer).toHaveAttribute("data-collapsed", "false");
 	await expect(input).toBeFocused();
@@ -164,8 +167,11 @@ test("a working turn rides the island and leaves a short outcome", async ({ page
 		await expect(page.getByTestId("chat-status-slot")).toHaveCount(0);
 
 		await page.getByTestId("chat-composer-shell").click();
+		await expect(composer).toHaveAttribute("data-collapsed", "true");
+		await page.keyboard.type("A");
 		await expect(composer).toHaveAttribute("data-collapsed", "false");
 		await expect(page.getByTestId("stream-indicator")).toContainText("Running bash…");
+		await page.keyboard.press("Backspace");
 		await page.getByTestId("chat-input").press("Escape");
 
 		const push = (event: PiEvent) =>
@@ -325,8 +331,11 @@ test("background work rides the island as bubbles that open one card on their co
 		await expect(card).toBeHidden();
 
 		await page.getByTestId("chat-composer-shell").click();
+		await expect(composer).toHaveAttribute("data-collapsed", "true");
+		await page.keyboard.type("A");
 		await expect(composer).toHaveAttribute("data-collapsed", "false");
 		await expect(page.getByTestId("island-bubbles")).toHaveAttribute("data-placement", "footer");
+		await page.keyboard.press("Backspace");
 		await page.getByTestId("chat-input").press("Escape");
 
 		await page.setViewportSize({ width: 700, height: 720 });
