@@ -183,7 +183,7 @@ export function ReviewPanel({ workspaceId, failed }: { workspaceId: string; fail
 											data-testid="review-file-row"
 											data-focus-row-primary
 											data-focus-fallback={`review-comments:${file.path ?? ""}`}
-											className="flex min-w-0 flex-1 items-center gap-8 px-4 py-4 text-left tr-text-ui focus-visible:focus-ring-inset"
+											className="flex min-h-panel-row min-w-0 flex-1 items-center gap-8 px-4 text-left tr-text-ui focus-visible:focus-ring-inset"
 											onClick={() => toggleFile(file)}
 										>
 											{isOpen ? (
@@ -525,7 +525,7 @@ function ResolvedRow({
 	return (
 		<div
 			data-testid="review-comment-resolved"
-			className="group relative flex items-center gap-8 rounded-sm px-4 py-4"
+			className="group relative flex min-h-panel-row items-center gap-8 rounded-sm px-4"
 		>
 			<PlanStatusIcon kind="done" />
 			<span

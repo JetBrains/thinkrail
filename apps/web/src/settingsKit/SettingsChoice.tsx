@@ -90,7 +90,7 @@ function optionClass(layout: SettingsChoiceLayout, selected: boolean): string {
 	}
 	if (layout === "list") {
 		return cn(
-			"flex w-full items-center gap-8 rounded-sm px-8 py-6 text-left tr-text-ui transition-colors enabled:hover:bg-control-bg-hovered focus-visible:focus-ring-inset disabled:text-control-disabled-text disabled:[&_span]:text-inherit disabled:[&_svg]:text-inherit data-[pending=true]:bg-feedback-warning-subtle data-[pending=true]:hover:bg-feedback-warning-subtle",
+			"flex min-h-menu-row w-full items-center gap-8 rounded-sm px-8 text-left tr-text-ui transition-colors enabled:hover:bg-control-bg-hovered focus-visible:focus-ring-inset disabled:text-control-disabled-text disabled:[&_span]:text-inherit disabled:[&_svg]:text-inherit data-[pending=true]:bg-feedback-warning-subtle data-[pending=true]:hover:bg-feedback-warning-subtle",
 			selected ? "bg-control-bg-selected text-text-default" : "text-text-muted",
 		);
 	}
@@ -177,7 +177,12 @@ export function SettingsChoiceGroup<T extends string>({
 								</>
 							) : (
 								<>
-									<span className="flex min-w-0 flex-1 flex-col">
+									<span
+										className={cn(
+											"flex min-w-0 flex-1 flex-col",
+											layout === "list" && option.description && "py-2",
+										)}
+									>
 										<span
 											className={cn(
 												"flex flex-wrap items-center gap-4",

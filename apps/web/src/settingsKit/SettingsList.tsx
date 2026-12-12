@@ -7,7 +7,7 @@ import { LOCAL_KEY_DEFAULTS } from "../keybindings";
 import { SETTINGS_ROW_FOCUS, SETTINGS_ROW_INSET, useSettingsRowRoving } from "./settingsRowCursor";
 
 export const SETTINGS_LIST_ROW = cn(
-	"flex min-h-40 items-center gap-8 border-border-muted border-b py-6 last:border-b-0",
+	"flex min-h-settings-list-row items-center gap-8 border-border-muted border-b py-6 last:border-b-0",
 	SETTINGS_ROW_INSET,
 	SETTINGS_ROW_FOCUS,
 );

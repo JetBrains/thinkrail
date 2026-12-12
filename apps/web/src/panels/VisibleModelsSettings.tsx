@@ -268,7 +268,7 @@ export function VisibleModelsTree({
 					data-setting-row={SETTING.visibleModels.id}
 					data-setting-id={SETTING.visibleModels.id}
 					data-testid="visible-models"
-					className="py-12"
+					className="py-settings-row-inset"
 				>
 					<Tree
 						label={t(SETTING.visibleModels.label)}

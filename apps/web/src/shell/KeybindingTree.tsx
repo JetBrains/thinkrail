@@ -82,7 +82,10 @@ export function KeybindingAreaRow({
 			tabIndex={treeItem.tabIndex ?? -1}
 			data-testid="keybinding-group"
 			data-area={area.id}
-			className={cn(TREE_ROW, "min-h-40 items-center gap-8 hover:bg-control-bg-hovered")}
+			className={cn(
+				TREE_ROW,
+				"min-h-settings-list-row items-center gap-8 hover:bg-control-bg-hovered",
+			)}
 			onClick={(event) => {
 				if (!fromControl(event)) onToggle();
 			}}

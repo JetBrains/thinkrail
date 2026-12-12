@@ -555,7 +555,7 @@ function ComparePane({
 				</ToolbarRoving>
 			) : (
 				<>
-					<div className="flex h-32 shrink-0 items-center gap-4 border-border-default border-b bg-container-header-bg px-12">
+					<div className="flex h-panel-header-row shrink-0 items-center gap-4 border-border-default border-b bg-container-header-bg px-12">
 						<div className="mr-auto flex min-w-0 items-center">{title}</div>
 						{choose}
 					</div>

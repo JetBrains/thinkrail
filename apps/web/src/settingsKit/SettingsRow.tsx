@@ -101,10 +101,10 @@ export function SettingsRow({
 				"min-w-0",
 				row !== undefined && SETTINGS_ROW_FOCUS,
 				inline
-					? "flex flex-wrap items-center justify-between gap-12 border-border-muted border-b py-12"
+					? "flex flex-wrap items-center justify-between gap-12 border-border-muted border-b py-settings-row-inset"
 					: "flex flex-col gap-8",
 				!card && SETTINGS_ROW_INSET,
-				layout === "stacked" && "border-border-muted border-b py-12",
+				layout === "stacked" && "border-border-muted border-b py-settings-row-inset",
 				card && "rounded-md border border-border-default bg-clip-padding pt-8",
 				nested && "pl-24",
 			)}
