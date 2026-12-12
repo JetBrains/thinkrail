@@ -43,7 +43,7 @@ import { DiffPane } from "../panels/DiffPane";
 import { FilePane } from "../panels/FilePane";
 import { FilesPanel } from "../panels/FilesPanel";
 import { revealInFileManager } from "../panels/fileTreeActions";
-import { openRewoundChat, startChatInTab } from "../panels/openChat";
+import { prepareRewoundChat, startChatInTab } from "../panels/openChat";
 import { fileComparisonTab, openFileAtLine, openFileInTab } from "../panels/openTabs";
 import { ProjectTree } from "../panels/ProjectTree";
 import { useFileManagerReveal } from "../panels/RevealMenuItems";
@@ -261,8 +261,8 @@ function ChatResourceBody({
 	const t = useT();
 	const badgedActions = useBadgedChatActions(workspaceId, chatActions);
 	const available = useAppStore((state) => state.sessions[tab.sessionId] !== undefined);
-	const rewind = useCallback(
-		(entryId: string) => openRewoundChat(workspaceId, tab.sessionId, entryId),
+	const prepareRewind = useCallback(
+		(entryId: string) => prepareRewoundChat(workspaceId, tab.sessionId, entryId),
 		[workspaceId, tab.sessionId],
 	);
 	const [stalled, setStalled] = useState(false);
@@ -287,7 +287,7 @@ function ChatResourceBody({
 						landingChord={landingChord}
 						suggestionShortcuts={suggestionShortcuts}
 						chatActions={badgedActions}
-						onRewind={rewind}
+						prepareRewind={prepareRewind}
 					/>
 				</Suspense>
 			</ErrorBoundary>

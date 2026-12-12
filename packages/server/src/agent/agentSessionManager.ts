@@ -2175,11 +2175,17 @@ function attachDiskSession(
 	)
 		return Promise.reject(new Error(`Unknown session: ${sessionId}`));
 	if (sessions.has(sessionId)) return Promise.resolve();
+	return attachSessionOnce(sessionId, () =>
+		openDiskSession(sessionId, workspaceId, cwd, lifecycleToken),
+	);
+}
+
+function attachSessionOnce(sessionId: string, restore: () => Promise<void>): Promise<void> {
 	let pending = attaching.get(sessionId);
 	if (!pending) {
-		pending = serializeSessionFileOperation(sessionId, () =>
-			openDiskSession(sessionId, workspaceId, cwd, lifecycleToken),
-		).finally(() => attaching.delete(sessionId));
+		pending = serializeSessionFileOperation(sessionId, restore).finally(() =>
+			attaching.delete(sessionId),
+		);
 		attaching.set(sessionId, pending);
 	}
 	return pending;
@@ -2244,7 +2250,7 @@ async function restoreSessionBranch(
 	workspaceId: string,
 	lifecycleToken: WorkspaceLifecycleToken,
 	rewound = false,
-): Promise<CreateSessionResult> {
+): Promise<void> {
 	const generation = await getPiRuntimeGeneration();
 	if (!workspaceAcceptsSessions(workspaceId, lifecycleToken)) {
 		throw new Error(`Workspace is unavailable: ${workspaceId}`);
@@ -2273,7 +2279,7 @@ async function restoreSessionBranch(
 	}
 	repairDanglingToolCalls(sessionManager, enabledInteractiveTools());
 	if (rewound) baselineRewindHistory(sessionManager);
-	return createParentSession(
+	await createParentSession(
 		{
 			cwd,
 			sessionManager,
@@ -2439,20 +2445,25 @@ export async function rewindSession(
 
 	const dir = live ? manager.getSessionDir() : dirname(file);
 	let fork = SessionManager.create(cwd, dir, { parentSession: file });
-	if (parentId) {
-		const forkFile = fork.getSessionFile();
-		const header = fork.getHeader();
-		if (!forkFile || !header) throw rewindUnavailable();
-		const entries = [header, ...manager.getBranch(parentId)];
-		writeFileSync(forkFile, `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`, {
-			flag: "wx",
-			mode: 0o600,
-		});
-		fork = SessionManager.open(forkFile);
-	}
-	if (fork.getSessionName()) fork.appendSessionInfo("");
-	const created = await restoreSessionBranch(fork, workspaceId, lifecycleToken, true);
-	return { sessionId: created.sessionId, text: selected.text };
+	const forkId = fork.getSessionId();
+	const prefix = parentId ? manager.getBranch(parentId) : [];
+	await attachSessionOnce(forkId, async () => {
+		if (!workspaceAcceptsSessions(workspaceId, lifecycleToken)) throw rewindUnavailable();
+		if (prefix.length > 0) {
+			const forkFile = fork.getSessionFile();
+			const header = fork.getHeader();
+			if (!forkFile || !header) throw rewindUnavailable();
+			const entries = [header, ...prefix];
+			writeFileSync(forkFile, `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`, {
+				flag: "wx",
+				mode: 0o600,
+			});
+			fork = SessionManager.open(forkFile);
+		}
+		if (fork.getSessionName()) fork.appendSessionInfo("");
+		await restoreSessionBranch(fork, workspaceId, lifecycleToken, true);
+	});
+	return { sessionId: forkId, text: selected.text };
 }
 
 async function getSessionMessagesInternal(

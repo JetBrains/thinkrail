@@ -104,7 +104,7 @@ function ChatTurnViewImpl({
 					message={row.message}
 					attachmentNames={row.attachmentNames}
 					agentResponded={agentResponded}
-					onRewindFrom={onRewindFrom}
+					onRewindFrom={row.optimistic ? undefined : onRewindFrom}
 				/>
 			);
 		case "system":

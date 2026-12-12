@@ -22,11 +22,14 @@ a future `packages/chat-ui`). Built-in tool renderers live in the child
 ## Conversation rewind
 
 On a compatible host, `/rewind` opens a picker of saved text prompts in a settled project chat. The
-**Rewind to here…** action on a plain text user bubble opens the same dialog, preselecting only a unique match
-against the host's timestamp and preview. Each row shows its prompt number in send order, so repeated prompts such as "Continue" stay distinguishable. Confirmation branches before that prompt and prefills it as
-an editable draft without sending. The original chat and workspace files are unchanged. Image prompts
-are not offered, and file rewind is not part of this flow. The shell supplies normal chat tab placement
-so delayed rewinds do not steal focus after navigation.
+**Rewind to here…** action on a host-supplied or confirmed plain text user bubble opens the same dialog,
+preselecting only a unique match against the host's timestamp and preview. Each row shows its prompt
+number in send order, so repeated prompts such as "Continue" stay distinguishable. Confirmation branches
+before that prompt and prefills the saved text as an editable draft, including any expanded skill
+instructions, without sending. If opening the fork fails, the dialog can retry opening the same fork
+and installing its draft. The original chat and workspace files are unchanged. Image prompts are not
+offered, and file rewind is not part of this flow. The shell supplies normal chat tab placement so
+delayed rewinds do not steal focus after navigation.
 
 ## Rendering model — rows and progressive disclosure
 

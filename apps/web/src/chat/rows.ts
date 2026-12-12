@@ -9,7 +9,6 @@ import {
 	type ReviewFixDetails,
 	type SubagentCompletionDetails,
 	type TurnChangeSet,
-	type WireUserMessage,
 	type WorkspaceArtifact,
 	type WorkspaceArtifactsSnapshot,
 } from "@thinkrail/contracts";
@@ -48,7 +47,7 @@ export interface ThinkingStep {
 export type ActivityStep = RoutineToolStep | ThinkingStep;
 
 export type ChatRow =
-	| { kind: "user"; id: string; message: WireUserMessage; attachmentNames?: string[] }
+	| Extract<ChatTurn, { kind: "user" }>
 	| { kind: "system"; id: string; text: string }
 	| {
 			kind: "error";
@@ -305,12 +304,7 @@ export function deriveRows(
 			flushRun();
 			switch (turn.kind) {
 				case "user":
-					rows.push({
-						kind: "user",
-						id: turn.id,
-						message: turn.message,
-						...(turn.attachmentNames ? { attachmentNames: turn.attachmentNames } : {}),
-					});
+					rows.push(turn);
 					break;
 				case "system":
 					if (turn.text !== undefined) rows.push({ kind: "system", id: turn.id, text: turn.text });

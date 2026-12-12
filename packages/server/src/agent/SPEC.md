@@ -28,9 +28,10 @@ have no entry ids, so a rewind point there uses the original file digest and ent
 stale selections if the file changes. Eligibility and draft text use history's display projection; the
 branch cut uses the projected prompt's original parent, so later context edits are not copied into it.
 A rewind requires a settled live source and a persisted text-only prompt. Only the preceding branch is
-written to a new pi session with source lineage. Restore and repair run on that copy alone. Its latest
-copied completion is baselined and marked handled before publication, never reported as fresh work;
-the first new run follows normal settlement tracking. The original title is cleared on the fork, and
+written to a new pi session with source lineage. Restore and repair run on that copy alone, under the
+same per-session attachment guard as transcript reads, so another client cannot attach a second manager.
+Its latest copied completion is baselined and marked handled before publication, never reported as
+fresh work; the first new run follows normal settlement tracking. The original title is cleared on the fork, and
 workspace files are untouched. The host excludes projectless chat folders, which own exactly one session.
 
 ## Boundary

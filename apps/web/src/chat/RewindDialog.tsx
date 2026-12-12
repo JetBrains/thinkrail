@@ -16,12 +16,12 @@ export type RewindTarget = Pick<RewindPoint, "timestamp" | "preview">;
 export function RewindDialog({
 	target,
 	load,
-	onRewind,
+	prepareRewind,
 	onClose,
 }: {
 	target: RewindTarget | null;
 	load: () => Promise<RewindPoint[]>;
-	onRewind: (entryId: string) => Promise<void>;
+	prepareRewind: (entryId: string) => Promise<() => Promise<boolean>>;
 	onClose: () => void;
 }) {
 	const t = useT();
@@ -29,6 +29,7 @@ export function RewindDialog({
 	const [selection, setSelection] = useState<string | null>(null);
 	const [loadError, setLoadError] = useState(false);
 	const [pending, setPending] = useState(false);
+	const [openFork, setOpenFork] = useState<(() => Promise<boolean>) | null>(null);
 	const [rewindError, setRewindError] = useState(false);
 	useEffect(() => {
 		let cancelled = false;
@@ -56,12 +57,18 @@ export function RewindDialog({
 		setPending(true);
 		setRewindError(false);
 		try {
-			await onRewind(selection);
-			onClose();
+			let open = openFork;
+			if (!open) {
+				const prepared = await prepareRewind(selection);
+				setOpenFork(() => prepared);
+				open = prepared;
+			}
+			if (await open()) onClose();
+			else setRewindError(true);
 		} catch {
-			setPending(false);
 			setRewindError(true);
 		}
+		setPending(false);
 	};
 
 	return (
@@ -85,7 +92,7 @@ export function RewindDialog({
 								variant={selection === point.entryId ? "soft-primary" : "ghost"}
 								aria-pressed={selection === point.entryId}
 								className="shrink-0"
-								disabled={pending}
+								disabled={pending || openFork !== null}
 								onClick={() => setSelection(point.entryId)}
 							>
 								<span className="shrink-0 text-text-subtle">
@@ -96,13 +103,15 @@ export function RewindDialog({
 						))}
 					</div>
 				)}
-				{rewindError ? <p role="alert">{t("chat.rewind.failed")}</p> : null}
+				{rewindError ? (
+					<p role="alert">{openFork ? t("chat.rewind.openFailed") : t("chat.rewind.failed")}</p>
+				) : null}
 				<DialogFooter>
 					<Button variant="ghost" onClick={onClose} disabled={pending}>
 						{t("common.cancel")}
 					</Button>
 					<Button onClick={() => void confirm()} disabled={!selection || pending}>
-						{t("chat.rewind.confirm")}
+						{openFork ? t("chat.rewind.retryOpen") : t("chat.rewind.confirm")}
 					</Button>
 				</DialogFooter>
 			</DialogContent>

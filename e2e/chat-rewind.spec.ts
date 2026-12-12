@@ -56,3 +56,128 @@ test("rewind opens an editable fork without changing the original chat or worktr
 	await page.getByRole("tab", { name: "Original rewind chat", exact: true }).click();
 	await expect(page.getByText("Second approach applied")).toBeVisible();
 });
+
+test("rewind retries opening the same fork and preserves historical skill instructions", async ({
+	page,
+}) => {
+	let sourceId: string;
+	let rewinds = 0;
+	const forkReads: string[] = [];
+	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
+		const host = browser.connectToServer();
+		browser.onMessage((message) => {
+			const frame = JSON.parse(message.toString()) as {
+				id?: string;
+				method?: string;
+				params?: { sessionId?: string };
+			};
+			if (frame.method === "session.rewind") rewinds++;
+			const sessionId = frame.params?.sessionId;
+			if (
+				rewinds &&
+				frame.method === "session.getMessages" &&
+				sessionId &&
+				sessionId !== sourceId
+			) {
+				forkReads.push(sessionId);
+				if (forkReads.length === 1) {
+					browser.send(
+						JSON.stringify({ id: frame.id, ok: false, error: "transcript read failed" }),
+					);
+					return;
+				}
+			}
+			host.send(message);
+		});
+		host.onMessage((message) => browser.send(message));
+	});
+	await openFixtureProject(page);
+	const savedPrompt = [
+		'<skill name="removed-review" location="/missing/SKILL.md">',
+		"References are relative to /missing.",
+		"",
+		"Inspect the original diff.",
+		"</skill>",
+		"",
+		"Review the changes in SPEC.md.",
+	].join("\n");
+	sourceId = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+		name: "Saved review",
+		messages: [
+			{ role: "user", text: savedPrompt, timestamp: BASE_TS },
+			{ role: "assistant", text: "Review complete", timestamp: BASE_TS + 1000 },
+		],
+	}).id;
+	await enterDefaultWorkspace(page);
+	await expect(page.getByText("Review complete")).toBeVisible();
+	const input = page.getByTestId("chat-input");
+	await input.fill("/rewind");
+	await input.press("Enter");
+	const dialog = page.getByRole("dialog", { name: "Rewind conversation" });
+	const point = dialog.getByRole("button", { name: /Prompt 1/ });
+	await point.click();
+	await dialog.getByRole("button", { name: "Open new chat" }).click();
+	await expect(dialog.getByRole("alert")).toContainText("The new chat was created");
+	await expect(point).toBeDisabled();
+	await expect(page.locator('[data-testid="editor-tab"][data-kind="chat"]')).toHaveCount(1);
+	await dialog.getByRole("button", { name: "Retry opening chat" }).click();
+	await expect(dialog).toHaveCount(0);
+	await expect(input).toHaveValue(savedPrompt);
+	expect(rewinds).toBe(1);
+	expect(forkReads).toHaveLength(2);
+	expect(forkReads[1]).toBe(forkReads[0]);
+});
+
+test("rewind is offered on host turns, not an unmatched optimistic command", async ({ page }) => {
+	const raw = "/review SPEC.md repository";
+	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
+		const host = browser.connectToServer();
+		browser.onMessage((message) => {
+			const frame = JSON.parse(message.toString()) as {
+				id?: string;
+				method?: string;
+				params?: { sessionId?: string; text?: string };
+			};
+			if (frame.method !== "session.prompt" || frame.params?.text !== raw) {
+				host.send(message);
+				return;
+			}
+			browser.send(
+				JSON.stringify({
+					channel: "pi.event",
+					data: {
+						sessionId: frame.params.sessionId,
+						event: {
+							type: "message_start",
+							message: {
+								role: "user",
+								content: "Review SPEC.md for repository changes.",
+								timestamp: BASE_TS + 2_000,
+							},
+						},
+					},
+				}),
+			);
+			browser.send(JSON.stringify({ id: frame.id, ok: true, result: { ok: true } }));
+		});
+		host.onMessage((message) => browser.send(message));
+	});
+	await openFixtureProject(page);
+	seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+		name: "Template shortcut chat",
+		messages: [
+			{ role: "user", text: "Saved text", timestamp: BASE_TS },
+			{ role: "assistant", text: "Done", timestamp: BASE_TS + 1_000 },
+		],
+	});
+	await enterDefaultWorkspace(page);
+	const input = page.getByTestId("chat-input");
+	await input.fill(raw);
+	await input.press("Enter");
+	const messages = page.getByTestId("chat-message");
+	const expanded = messages.filter({ hasText: "Review SPEC.md for repository changes." });
+	await expect(expanded.getByRole("button", { name: "Rewind to here…" })).toBeAttached();
+	const optimistic = messages.filter({ hasText: raw });
+	await expect(optimistic).toBeVisible();
+	await expect(optimistic.getByRole("button", { name: "Rewind to here…" })).toHaveCount(0);
+});

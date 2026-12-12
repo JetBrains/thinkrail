@@ -1,6 +1,5 @@
 import { t } from "@thinkrail/locales/react";
 import { messagesToRuntime } from "../chat/hydrate";
-import { parseSkillInvocation } from "../lib";
 import {
 	type CenterNavigationStamp,
 	type LayoutOpenOptions,
@@ -84,7 +83,7 @@ export async function openChatInTab(
 	sessionId: string,
 	requestedNavigation?: CenterNavigationStamp | null,
 	background = false,
-): Promise<void> {
+): Promise<boolean> {
 	const initial = useAppStore.getState();
 	const requestConnectionGeneration =
 		initial.status === "connected" ? initial.connectionGeneration : null;
@@ -92,7 +91,7 @@ export async function openChatInTab(
 		initial.removedWorkspaceIds[workspaceId] ||
 		initial.deletedSessionsByWorkspace[workspaceId]?.[sessionId]
 	) {
-		return;
+		return false;
 	}
 	const navigation =
 		requestedNavigation === undefined
@@ -103,16 +102,15 @@ export async function openChatInTab(
 	const options: LayoutOpenOptions = background
 		? { ...routedOptions, activate: false }
 		: routedOptions;
-	const tab = (store.tabsByWorkspace[workspaceId] ?? []).find(
-		(candidate) => candidate.kind === "chat" && candidate.sessionId === sessionId,
-	);
-	if (tab) {
-		store.openTab(tab, "keep", true, options);
-		return;
-	}
+	const findTab = (state: typeof store) =>
+		state.tabsByWorkspace[workspaceId]?.find(
+			(candidate) => candidate.kind === "chat" && candidate.sessionId === sessionId,
+		);
 	if (store.sessions[sessionId]) {
-		store.reopenChat(workspaceId, sessionId, options);
-		return;
+		const tab = findTab(store);
+		if (tab) store.openTab(tab, "keep", true, options);
+		else store.reopenChat(workspaceId, sessionId, options);
+		if (findTab(useAppStore.getState())) return true;
 	}
 	store.beginChatStart(workspaceId);
 	try {
@@ -141,11 +139,7 @@ export async function openChatInTab(
 			effectiveOptions,
 		);
 		const settled = useAppStore.getState();
-		const installed =
-			settled.sessions[sessionId] !== undefined &&
-			(settled.tabsByWorkspace[workspaceId] ?? []).some(
-				(tab) => tab.kind === "chat" && tab.sessionId === sessionId,
-			);
+		const installed = settled.sessions[sessionId] !== undefined && Boolean(findTab(settled));
 		if (
 			!installed &&
 			effectiveOptions.activate !== false &&
@@ -154,6 +148,7 @@ export async function openChatInTab(
 		) {
 			toast.error(t("panels.openChat.restoreFailed"), t("panels.openChat.openFailed"));
 		}
+		return installed;
 	} catch (err) {
 		const current = useAppStore.getState();
 		if (
@@ -164,16 +159,17 @@ export async function openChatInTab(
 		) {
 			toast.error(errorText(err), t("panels.openChat.openFailed"));
 		}
+		return false;
 	} finally {
 		useAppStore.getState().endChatStart(workspaceId);
 	}
 }
 
-export async function openRewoundChat(
+export async function prepareRewoundChat(
 	workspaceId: string,
 	sessionId: string,
 	entryId: string,
-): Promise<void> {
+): Promise<() => Promise<boolean>> {
 	const store = useAppStore.getState();
 	const navigation = store.beginCenterNavigation(workspaceId);
 	store.beginChatStart(workspaceId);
@@ -183,12 +179,11 @@ export async function openRewoundChat(
 			sessionId,
 			entryId,
 		});
-		await openChatInTab(workspaceId, fork.sessionId, navigation);
-		const skill = parseSkillInvocation(fork.text);
-		const draft = skill
-			? [`/skill:${skill.name}`, skill.userMessage].filter(Boolean).join(" ")
-			: fork.text;
-		useAppStore.getState().setChatDraft(fork.sessionId, draft);
+		return async () => {
+			if (!(await openChatInTab(workspaceId, fork.sessionId, navigation))) return false;
+			useAppStore.getState().setChatDraft(fork.sessionId, fork.text);
+			return true;
+		};
 	} finally {
 		useAppStore.getState().endChatStart(workspaceId);
 	}

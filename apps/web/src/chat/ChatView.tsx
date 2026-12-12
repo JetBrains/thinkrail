@@ -144,7 +144,7 @@ export default function ChatView({
 	landingChord,
 	suggestionShortcuts,
 	chatActions = NO_CHAT_ACTIONS,
-	onRewind,
+	prepareRewind,
 }: {
 	sessionId: string;
 	workspaceId: string;
@@ -152,7 +152,7 @@ export default function ChatView({
 	landingChord: string;
 	suggestionShortcuts: readonly SuggestionShortcut[];
 	chatActions?: readonly ChatAction[];
-	onRewind: (entryId: string) => Promise<void>;
+	prepareRewind: (entryId: string) => Promise<() => Promise<boolean>>;
 }) {
 	const t = useT();
 	const sessionExists = useAppStore((s) => s.sessions[sessionId] !== undefined);
@@ -1234,7 +1234,7 @@ export default function ChatView({
 				<RewindDialog
 					target={rewindTarget}
 					load={loadRewindPoints}
-					onRewind={onRewind}
+					prepareRewind={prepareRewind}
 					onClose={() => setRewindTarget(undefined)}
 				/>
 			) : null}

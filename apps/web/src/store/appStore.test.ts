@@ -534,8 +534,10 @@ test("a matching user echo adopts the host clock while retaining optimistic iden
 		timestamp: 1_000,
 	};
 	store.handlePiEvent({ type: "message_start", message }, "clock");
-	expect(rt("clock").turns).toEqual([{ ...optimistic, message }]);
-	expect(rt("clock").turns[0]).toMatchObject({ attachmentNames: ["screen.png"] });
+	expect(optimistic.optimistic).toBe(true);
+	expect(rt("clock").turns).toEqual([
+		{ kind: "user", id: optimistic.id, message, attachmentNames: ["screen.png"] },
+	]);
 });
 
 test("queue_update folds pi's queue into the runtime; the canonical echo lands the turn at its true position", () => {
@@ -659,7 +661,11 @@ test("Pi's expanded skill echo replaces its matching optimistic slash command in
 	store.openChatSession("ws1", "mismatch", null, "medium");
 	store.appendUserMessage("mismatch", "/skill:other Focus on src/app.ts.");
 	store.handlePiEvent(userStart(expanded), "mismatch");
-	expect(rt("mismatch").turns.filter((turn) => turn.kind === "user")).toHaveLength(2);
+	expect(rt("mismatch").turns).toMatchObject([
+		{ kind: "user", optimistic: true },
+		{ kind: "user" },
+	]);
+	expect(rt("mismatch").turns[1]).not.toHaveProperty("optimistic");
 });
 
 test("an assistant turn is built (and replaced, not duplicated) from message_update partials", () => {

@@ -507,10 +507,10 @@ roster's catalog reads ([[submodule-web-panels]]).
   at its true position, converging live with hydrated. (Mirrors pi's own interactive mode; replaces the
   optimistic-append-for-everything model whose last-turn dedup missed whenever assistant content landed
   between the append and the echo — reproduced live as a duplicated, mispositioned queued bubble.)
-  For the idle echo: an equal Pi `message_start` echo is ignored, while Pi's canonical expanded `<skill>`
-  echo **replaces** the immediately preceding matching raw `/skill:<name> …` turn in place (same turn id),
-  so live and hydrated transcripts both contain one canonical skill invocation; a malformed or mismatched
-  block appends normally. **`handlePiEvent(event,
+  For the idle echo: a matching Pi `message_start` replaces the optimistic message and clears its local
+  marker, keeping the turn id. This includes Pi's canonical expanded `<skill>` echo for a matching raw
+  `/skill:<name> …` turn. Unmatched local turns stay marked as optimistic (not eligible for rewind);
+  host turns append normally. **`handlePiEvent(event,
   sessionId)`** and **`applyExtUi(request)`** route by id via the `withRuntime` helper (a no-op for an
   unknown session). A `notify` at `error` level becomes an **`error`** turn (the same
   banner a session error gets — an extension crash must not read as chatter); every other level stays a

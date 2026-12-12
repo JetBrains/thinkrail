@@ -705,6 +705,82 @@ test.each([1, 2, 3])(
 	},
 );
 
+test("a peer opening a persisted fork joins the rewind's in-flight restore", async () => {
+	const cwd = tmpCwd("trpi-rewind-attach-");
+	const workspaceId = "ws-rewind-attach";
+	const { id } = writeFixtureSession(
+		defaultSessionDirFor(process.env.PI_CODING_AGENT_DIR ?? "", cwd),
+		{
+			cwd,
+			messages: [
+				{ role: "user", text: "First question", timestamp: 1_000 },
+				{
+					role: "assistant",
+					provider: "fauxa",
+					model: "fauxa",
+					text: "First reply",
+					stopReason: "stop",
+					timestamp: 1_001,
+				},
+				{ role: "user", text: "Second question", timestamp: 1_002 },
+			],
+		},
+	);
+	const point = (await listSessionRewindPoints(id, workspaceId, cwd))[1];
+	if (!point) throw new Error("Missing rewind point");
+	const agentDir = process.env.PI_CODING_AGENT_DIR;
+	if (!agentDir) throw new Error("agent dir not isolated");
+	const extension = join(agentDir, "extensions", "rewind-attach.ts");
+	mkdirSync(dirname(extension), { recursive: true });
+	writeFileSync(
+		extension,
+		`export default (pi) => pi.on("session_start", async (_event, ctx) => {
+			await ctx.ui.confirm("Rewind startup", "Hold the restore", { timeout: 3000 });
+		});`,
+	);
+	const startup = Promise.withResolvers<ExtUiRequest>();
+	let starts = 0;
+	setExtUiPublisher((frame) => {
+		if (frame.kind !== "confirm" || frame.title !== "Rewind startup") return;
+		if (++starts === 1) startup.resolve(frame);
+		else resolveExtUi({ id: frame.id, value: true });
+	});
+	const rewinding = rewindSession(id, workspaceId, cwd, point.entryId);
+	try {
+		const first = await Promise.race([
+			startup.promise,
+			rewinding.then(() => {
+				throw new Error("Rewind did not enter session_start");
+			}),
+		]);
+		const forkId = first.sessionId;
+		try {
+			expect(hasSession(forkId)).toBe(false);
+			expect(await listSessions(workspaceId, cwd)).toContainEqual(
+				expect.objectContaining({ sessionId: forkId, live: false }),
+			);
+			const peer = getSessionMessages(forkId, workspaceId, cwd);
+			try {
+				expect(
+					await Promise.race([peer.then(() => "opened"), Bun.sleep(400).then(() => "waiting")]),
+				).toBe("waiting");
+			} finally {
+				resolveExtUi({ id: first.id, value: true });
+				await peer;
+			}
+			expect(await rewinding).toEqual({ sessionId: forkId, text: "Second question" });
+			expect(starts).toBe(1);
+		} finally {
+			resolveExtUi({ id: first.id, value: true });
+			await rewinding;
+			await removeSession(forkId);
+		}
+	} finally {
+		setExtUiPublisher(() => {});
+		rmSync(extension, { force: true });
+	}
+});
+
 test("rewind prefills the edited prompt and baselines the fork's preceding history before publication", () =>
 	withFreshDataDir(async () => {
 		await initializeSessionStates([]);
