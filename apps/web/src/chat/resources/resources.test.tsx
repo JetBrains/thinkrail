@@ -207,7 +207,7 @@ test("the card shows Commands, Subagents and MCP columns of one-line live rows o
 			(match) => match[1],
 		),
 	).toEqual(["command", "subagent", "mcp"]);
-	expect(html).toContain("@[600px]:grid-cols-3");
+	expect(html).toContain("@[900px]:grid-cols-3");
 	expect(html).toMatch(/data-kind="subagent" data-highlighted="true"/);
 	expect(html).toMatch(/data-kind="command" data-highlighted="false"/);
 	expect(openingTag(html, 'resources-card-column" data-kind="subagent')).toContain(
@@ -252,7 +252,7 @@ test("the card shows Commands, Subagents and MCP columns of one-line live rows o
 
 	const twoColumns = renderCard({ commands: [command], subagents: [child] });
 	expect(twoColumns.match(/data-testid="resources-card-column"/g)).toHaveLength(2);
-	expect(twoColumns).toContain("@[400px]:grid-cols-2");
+	expect(twoColumns).toContain("@[560px]:grid-cols-2");
 
 	const docked = renderCard({ commands: [command], placement: "docked", pinned: true });
 	expect(docked).toContain('data-placement="docked"');

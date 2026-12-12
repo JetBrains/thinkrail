@@ -1585,7 +1585,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   separate chrome. The slot-highlight backdrop must follow every dynamic textarea box
   change with the exact box-model and scroll-sync invariants under Template slots below.
 - **Idle island** (`Composer` + `LiveActivity` + `IslandBubbles`, user-settled 2026-12 from browser mockups
-  of four variants) — an idle message box shrinks to a centered pill so the transcript keeps the room.
+  of four variants) — an idle message box shrinks to a centered one-line box so the transcript keeps the room.
+  It keeps the full box's frame — the 6px radius, border and fill — and its bubbles share that shape
+  (user-settled 2026-12, round 5: the island should read as the old box; *Superseded:* a pill).
   - **Rule** (`isComposerCollapsed`, pure): collapsed = the client-local `composerCollapse` setting is on,
     no outside surface holds it open (`holdOpen`: the history overlay), and the field is **unfocused —
     even with a draft — or focused but empty**. *Empty* means no text, attachments, pending decodes,
@@ -1606,7 +1608,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     and a window blur never collapses it. Island buttons `preventDefault` on mousedown so a click never
     expands the box under the pointer; collapsing resets the field's scroll so a draft previews its start.
   - **Content**: provider glyph · field (placeholder or the draft's first line) ·
-    the `focus.composer` keycaps while unfocused · Stop while streaming · round Send. *Rejected:* hiding
+    the `focus.composer` keycaps while unfocused · Stop while streaming · a square-cornered Send. *Rejected:* hiding
     the inert Send while working — a clicked Send vanished under focus, focus recovery parked it in the
     field and handed it back to Send when the turn ended. The island and its bubbles share one row capped at
     the reading column (`--chat-transcript-width`, the Line width setting), idle and working alike — a
@@ -2314,7 +2316,10 @@ it, while ✓N reveals the Resources tool. The pure `resourcesCardPlacement` dec
 `selectResourcesCardEdge` which edge of the chat pane it sits at (`card.edge`, the one value `ChatView`
 places both slots by): `bottom` in oldest first, and in newest first the client-local **Background work
 card** setting (`resourcesCardEdge`, Settings › Chat), `header` by default.
-- **Floating** while opened and not docked: a popover as wide as the reading column, opening up from the
+- Both forms are a **band across the whole chat pane** on the chat canvas — no radius, hairlines toward
+  the transcript — like the pre-island Resources dock (user-settled 2026-12, round 5; *Superseded:* an
+  elevated card as wide as the reading column, which read as a grey box on grey).
+- **Floating** while opened and not docked: a popover band, opening up from the
   bottom edge (above the island in oldest first) or down from under the header (`FloatingResourcesCard`,
   rendered in the bottom wrapper or the header's). It closes when focus leaves — outside press, Esc, ×,
   Open all; Esc and × hand focus back to the opener — and opening focuses the highlighted column's first row.

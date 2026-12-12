@@ -232,16 +232,19 @@ function ShownCard({
 export function DockedResourcesCard({ workspaceId, sessionId, card, data }: ShownCardProps) {
 	if (card.placement !== "docked") return null;
 	return (
-		<div className="mx-auto w-full max-w-[var(--chat-transcript-width)] shrink-0 px-chat-gutter pt-8">
-			<div className="max-h-[40cqh] overflow-y-auto rounded-md border border-border-default bg-container-elevated-bg">
-				<ShownCard
-					workspaceId={workspaceId}
-					sessionId={sessionId}
-					placement="docked"
-					card={card}
-					data={data}
-				/>
-			</div>
+		<div
+			className={cn(
+				"max-h-[40cqh] w-full shrink-0 overflow-y-auto overflow-x-hidden border-border-muted bg-container-workspace-bg",
+				card.edge === "header" ? "border-b" : "border-t",
+			)}
+		>
+			<ShownCard
+				workspaceId={workspaceId}
+				sessionId={sessionId}
+				placement="docked"
+				card={card}
+				data={data}
+			/>
 		</div>
 	);
 }
@@ -272,10 +275,7 @@ export function FloatingResourcesCard({ workspaceId, sessionId, card, data }: Sh
 		>
 			<div
 				aria-hidden
-				className={cn(
-					"pointer-events-none absolute inset-x-0 mx-auto max-w-[var(--chat-transcript-width)] px-chat-gutter",
-					opensDown ? "bottom-0" : "top-0",
-				)}
+				className={cn("pointer-events-none absolute inset-x-0", opensDown ? "bottom-0" : "top-0")}
 			>
 				<PopoverAnchor className="h-0 w-full" />
 			</div>
@@ -283,7 +283,7 @@ export function FloatingResourcesCard({ workspaceId, sessionId, card, data }: Sh
 				ref={content}
 				side={opensDown ? "bottom" : "top"}
 				align="center"
-				sideOffset={4}
+				sideOffset={0}
 				onOpenAutoFocus={(event) => {
 					event.preventDefault();
 					if (content.current) focusTarget(content.current, card).focus();
@@ -300,7 +300,7 @@ export function FloatingResourcesCard({ workspaceId, sessionId, card, data }: Sh
 						event.preventDefault();
 					else outside.current = true;
 				}}
-				className="max-h-[min(420px,var(--radix-popover-content-available-height))] w-[var(--radix-popover-trigger-width)] overflow-y-auto"
+				className="max-h-[min(420px,var(--radix-popover-content-available-height))] w-[var(--radix-popover-trigger-width)] overflow-y-auto overflow-x-hidden rounded-none border-0 border-y border-border-muted bg-container-workspace-bg"
 			>
 				<ShownCard
 					workspaceId={workspaceId}
