@@ -53,6 +53,40 @@ test("an idle message box is an island until the field is used", async ({ page }
 	await expect(input).toBeFocused();
 });
 
+test("the island's model bubble names model and effort and opens the picker without opening the field", async ({
+	page,
+}) => {
+	await openWorkspaceChat(page);
+	const composer = page.getByTestId("chat-composer");
+	const input = page.getByTestId("chat-input");
+	const bubble = page.getByTestId("model-bubble");
+	const picker = page.getByRole("dialog");
+
+	await expect(composer).toHaveAttribute("data-collapsed", "true");
+	await expect(bubble).toHaveAttribute("aria-label", / · /);
+	const shell = await box(page.getByTestId("chat-composer-shell"));
+	const left = await box(bubble);
+	expect(left.x + left.width).toBeLessThanOrEqual(shell.x);
+	await expect(bubble.getByTestId("effort-ring")).toBeVisible();
+
+	await bubble.click();
+	await expect(picker).toBeVisible();
+	await expect(composer).toHaveAttribute("data-collapsed", "true");
+	await page.keyboard.press("Escape");
+	await expect(picker).toBeHidden();
+
+	await input.fill("Also cover the README");
+	await expect(composer).toHaveAttribute("data-collapsed", "false");
+	await expect(bubble).toHaveCount(0);
+	await expect(page.getByTestId("model-selector")).toHaveAttribute("data-variant", "pill");
+	await input.evaluate((element) => (element as HTMLElement).blur());
+	await expect(composer).toHaveAttribute("data-collapsed", "true");
+	await bubble.click();
+	await expect(picker).toBeVisible();
+	await expect(composer).toHaveAttribute("data-collapsed", "true");
+	await page.keyboard.press("Escape");
+});
+
 test("an unfocused draft collapses into the island and keeps its text", async ({ page }) => {
 	await openWorkspaceChat(page);
 	const composer = page.getByTestId("chat-composer");
@@ -443,6 +477,40 @@ test("at 320px an expanded box keeps Send, its options and Stop inside it and gi
 });
 
 const PI_EVENT_FLUSH_MS = 50;
+
+test("a narrowing expanded box folds the model picker into its bubble before the bubbles leave the footer row", async ({
+	page,
+}) => {
+	const seeded = await openBackgroundChat(page, "folding footer", ({ sessionId }) => ({
+		commands: [devCommand(sessionId), finishedBuild(sessionId)],
+		subagents: [],
+	}));
+	try {
+		await expect(page.getByTestId("island-bubble-commands")).toBeVisible();
+		await page.getByTestId("chat-input").fill("And run the tests after that");
+		await expect(page.getByTestId("chat-composer")).toHaveAttribute("data-collapsed", "false");
+		const picker = page.getByTestId("model-selector");
+		const row = page.getByTestId("composer-footer-bubbles");
+		const states: string[] = [];
+		for (const width of [1280, 1100, 960, 860, 760, 680, 600, 540, 480, 420, 380, 340, 320]) {
+			await page.setViewportSize({ width, height: 720 });
+			await page.evaluate(
+				() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+			);
+			states.push(
+				`${await picker.getAttribute("data-variant")}/${await row.getAttribute("data-row")}`,
+			);
+		}
+		expect(states[0]).toBe("pill/footer");
+		const folded = states.indexOf("bubble/footer");
+		expect(folded, states.join(" ")).toBeGreaterThan(0);
+		expect(states.slice(folded)).not.toContain("pill/footer");
+		const own = states.findIndex((state) => state.endsWith("/own"));
+		if (own >= 0) expect(own, states.join(" ")).toBeGreaterThan(folded);
+	} finally {
+		rmSync(seeded.path, { force: true });
+	}
+});
 
 test("a queue card keeps a re-queued lane's rows inert until it settles, and closes once the queue drains", async ({
 	page,

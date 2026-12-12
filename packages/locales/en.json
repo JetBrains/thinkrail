@@ -292,6 +292,7 @@
 	"chat.modelPicker.authKind.env": "environment key",
 	"chat.modelPicker.authKind.oauth": "subscription",
 	"chat.modelPicker.authKind.other": "configured",
+	"chat.modelPicker.bubbleLabel": "{{model}} · {{level}}",
 	"chat.modelPicker.copyModelId": "Copy model ID: {{id}}",
 	"chat.modelPicker.costPerMillion": "{{cost}} per M",
 	"chat.modelPicker.costlyWarning": "uses your limits faster",

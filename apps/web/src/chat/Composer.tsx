@@ -19,6 +19,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { cn } from "@thinkrail/ui/utils";
 import {
+	type FocusEvent,
 	forwardRef,
 	type KeyboardEvent,
 	type MouseEvent,
@@ -71,7 +72,6 @@ import {
 	type ModelSelection,
 } from "./ModelEffortPicker";
 import { isModelCommand, parseModelCommand } from "./nativeCommands";
-import { ProviderGlyph } from "./ProviderGlyph";
 import { PullRequestCompletionMenu } from "./PullRequestCompletionMenu";
 import {
 	AttachFilesButton,
@@ -151,7 +151,15 @@ export function isComposerCollapsed({
 	return collapsible && !holdOpen && (!focusInside || (empty && !opened));
 }
 
-export function bubblesNeedOwnRow({
+const PICKER_MIN_WIDTH = 120;
+const PICKER_BUBBLE_WIDTH = 28;
+
+export interface FooterFit {
+	ownRow: boolean;
+	compactPicker: boolean;
+}
+
+export function footerFit({
 	available,
 	bubbles,
 	controls,
@@ -161,9 +169,17 @@ export function bubblesNeedOwnRow({
 	bubbles: number;
 	controls: number;
 	space: number;
-}): boolean {
-	return bubbles > 0 && bubbles + controls + 2 * space > available;
+}): FooterFit {
+	const beside = available - controls - space;
+	const rest = bubbles > 0 ? beside - bubbles - space : beside;
+	if (rest >= PICKER_MIN_WIDTH) return { ownRow: false, compactPicker: false };
+	if (bubbles === 0 || rest >= PICKER_BUBBLE_WIDTH) return { ownRow: false, compactPicker: true };
+	return { ownRow: true, compactPicker: beside < PICKER_MIN_WIDTH };
 }
+
+const FULL_FOOTER: FooterFit = { ownRow: false, compactPicker: false };
+
+const stopFocus = (event: FocusEvent) => event.stopPropagation();
 
 function contentWidth(element: HTMLElement): number {
 	const style = getComputedStyle(element);
@@ -176,33 +192,35 @@ function contentWidth(element: HTMLElement): number {
 	);
 }
 
-function useBubbleRow(
+function useFooterFit(
 	active: boolean,
 	shellRef: { current: HTMLElement | null },
 	bubblesRef: { current: HTMLElement | null },
 	controlsRef: { current: HTMLElement | null },
-): boolean {
-	const [ownRow, setOwnRow] = useState(false);
+): FooterFit {
+	const [fit, setFit] = useState(FULL_FOOTER);
 	useLayoutEffect(() => {
 		const shell = shellRef.current;
 		const bubbles = bubblesRef.current;
 		const controls = controlsRef.current;
-		if (!active || !shell || !bubbles || !controls) return;
-		const measure = () =>
-			setOwnRow(
-				bubblesNeedOwnRow({
-					available: contentWidth(shell),
-					bubbles: bubbles.getBoundingClientRect().width,
-					controls: controls.getBoundingClientRect().width,
-					space: Number.parseFloat(getComputedStyle(controls).marginLeft),
-				}),
+		if (!active || !shell || !controls) return;
+		const measure = () => {
+			const next = footerFit({
+				available: contentWidth(shell),
+				bubbles: bubbles?.getBoundingClientRect().width ?? 0,
+				controls: controls.getBoundingClientRect().width,
+				space: Number.parseFloat(getComputedStyle(controls).marginLeft),
+			});
+			setFit((prev) =>
+				prev.ownRow === next.ownRow && prev.compactPicker === next.compactPicker ? prev : next,
 			);
+		};
 		measure();
 		const observer = new ResizeObserver(measure);
-		for (const element of [shell, bubbles, controls]) observer.observe(element);
+		for (const element of [shell, bubbles, controls]) if (element) observer.observe(element);
 		return () => observer.disconnect();
 	}, [active, shellRef, bubblesRef, controlsRef]);
-	return ownRow;
+	return active ? fit : FULL_FOOTER;
 }
 
 function isIslandPress({ button, target }: MouseEvent<HTMLElement>, shell: HTMLElement | null) {
@@ -525,12 +543,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		empty,
 		opened,
 	});
-	const bubbleRow = useBubbleRow(
-		!collapsed && background !== undefined,
-		shellRef,
-		footerBubblesRef,
-		controlsRef,
-	);
+	const footer = useFooterFit(!collapsed, shellRef, footerBubblesRef, controlsRef);
+	const bubbleRow = footer.ownRow;
 	const footerRow = bubbleRow ? "row-start-3" : "row-start-2";
 	useLayoutEffect(() => {
 		const textarea = ref.current;
@@ -879,6 +893,16 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		onAttachmentNotice,
 	);
 	const refocusField = () => focusSelection(caret);
+	const pickerProps = {
+		models,
+		current: currentModel,
+		level: thinkingLevel,
+		refreshing: modelsRefreshing,
+		onRefresh: onRefreshModels,
+		onSelect: onSelectModel,
+		onSelectLevel: onSelectThinking,
+		preferences: modelPreferences,
+	};
 
 	return (
 		<fieldset
@@ -1029,6 +1053,19 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 						: "p-chat-gutter",
 				)}
 			>
+				{collapsed && currentModel ? (
+					<span role="none" className="contents" onFocus={stopFocus} onBlur={stopFocus}>
+						<ModelEffortPicker
+							{...pickerProps}
+							variant="bubble"
+							testId="model-bubble"
+							className={cn(
+								"border border-control-border-default bg-control-bg",
+								top ? "size-24 p-2" : "size-36 p-4",
+							)}
+						/>
+					</span>
+				) : null}
 				<div
 					ref={shellRef}
 					data-testid="chat-composer-shell"
@@ -1058,8 +1095,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 						</span>
 					) : collapsed && activity ? (
 						<LiveActivity status={activity} labelled={false} className="shrink-0" />
-					) : collapsed && currentModel ? (
-						<ProviderGlyph provider={currentModel.provider} className="text-text-muted" />
 					) : null}
 					<div
 						className={cn(
@@ -1075,18 +1110,16 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 								if (e.altKey || e.ctrlKey || e.metaKey) return;
 								if (chipsRef.current?.focus()) e.preventDefault();
 							}}
-							models={models}
-							current={currentModel}
-							level={thinkingLevel}
-							refreshing={modelsRefreshing}
-							onRefresh={onRefreshModels}
-							onSelect={onSelectModel}
-							onSelectLevel={onSelectThinking}
-							preferences={modelPreferences}
-							className={cn(
-								"max-w-[60vw] px-4 sm:max-w-[320px]",
-								activity && "max-w-[40%] sm:max-w-[160px]",
-							)}
+							{...pickerProps}
+							variant={footer.compactPicker ? "bubble" : "pill"}
+							className={
+								footer.compactPicker
+									? "size-28 p-2"
+									: cn(
+											"max-w-[60vw] px-4 sm:max-w-[320px]",
+											activity && "max-w-[40%] sm:max-w-[160px]",
+										)
+							}
 						/>
 					</div>
 					{activity && !collapsed ? (
