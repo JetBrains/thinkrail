@@ -1357,7 +1357,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   store deletion fold; success closes the overlay, failure toasts; `session.deleted` also drives that fold
   in every connected client), and a
   **zoomed-stage preview pane** + **scope picker** — see the next bullet),
-  **`ModelEffortPicker`** (the one **model · effort pill**, also mounted by `NewWorkspaceDialog` in
+  **`ModelEffortPicker`** (the one **model · effort pill** — or, as `variant="bubble"`, the composer's
+  ring-and-glyph bubble trigger over the same popover —, also mounted by `NewWorkspaceDialog` in
   pre-session mode and by Settings › Models for its Chat model and Review model pairs — the Settings
   props are below). Decision: a chat's model and effort
   are **one fact with two parts**, shown by one borderless trigger (`[vendor glyph] name ▂▄▆ level
@@ -1607,7 +1608,13 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     composer's own portaled popovers (model picker, send menu — React bubbles their focus) keeps it full,
     and a window blur never collapses it. Island buttons `preventDefault` on mousedown so a click never
     expands the box under the pointer; collapsing resets the field's scroll so a draft previews its start.
-  - **Content**: provider glyph · field (placeholder or the draft's first line) ·
+  - **Model bubble** (user-settled 2026-12, round 5): the row's first element, left of the island, is a
+    `ModelEffortPicker` in its `bubble` variant (`model-bubble`) — the provider glyph inside an **effort
+    ring** whose arc fills by the level's rank among the model's reasoning levels (`effortShare`, the bars'
+    scale; empty for off) in the level's tone. Hover names `model · effort`; a click opens the same picker
+    popover. It stops focus propagation like the island bubbles, so choosing a model never opens the field,
+    even over an unfocused draft. Expanded, it is gone: the footer has the picker.
+  - **Content**: field (placeholder or the draft's first line) ·
     the `focus.composer` keycaps while unfocused · Stop while streaming · a square-cornered Send. *Rejected:* hiding
     the inert Send while working — a clicked Send vanished under focus, focus recovery parked it in the
     field and handed it back to Send when the turn ended. The island and its bubbles share one row capped at
@@ -1642,9 +1649,10 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     it. `Composer` renders `background(placement)` beside the
     island (`island`) or in the footer (`footer`); in the island placement the bubbles' fieldset stops
     focus propagation, so a card never counts as using the field. In the footer the bubbles sit just
-    before the controls while both fit, and otherwise take a row of their own above the footer
-    (`bubblesNeedOwnRow`, re-measured on resize), so Send, its options and Stop are never pushed out of
-    the box. The bubbles keep one element in both rows, so a move never closes the queue card. Resource bubbles show whenever
+    before the controls (user-settled 2026-12, round 5: they must not get lost when the box expands). When
+    the footer runs short the model picker first folds into its bubble trigger (under 120px left for it),
+    and only when even that does not fit do the bubbles take a row of their own above the footer
+    (`footerFit`, re-measured on resize), so Send, its options and Stop are never pushed out of the box. The bubbles keep one element in both rows, so a move never closes the queue card. Resource bubbles show whenever
     resources are visible, the Resources tool open or not; while the tool shows, a resource bubble
     reveals the tool instead of opening the card (*Superseded (2026-12):* hiding them while the inspector was open;
     *Superseded (2026-12, user-settled):* one per-kind card per bubble and ✓N opening the newest finish's tab). An open queue card holds its last non-empty queue for 500 ms:

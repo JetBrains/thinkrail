@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { bubblesNeedOwnRow, isComposerCollapsed } from "./Composer";
+import { footerFit, isComposerCollapsed } from "./Composer";
 
 const base = { collapsible: true, holdOpen: false, focusInside: false, empty: true, opened: false };
 
@@ -19,9 +19,19 @@ test("the setting and an open outside surface keep the full message box", () => 
 	expect(isComposerCollapsed({ ...base, holdOpen: true })).toBe(false);
 });
 
-test("the bubbles leave the footer row only when they and the controls cannot both fit", () => {
+test("a short footer first folds the model picker into its bubble, then moves the bubbles to a row of their own", () => {
 	const row = { available: 300, controls: 156, space: 4 };
-	expect(bubblesNeedOwnRow({ ...row, bubbles: 0 })).toBe(false);
-	expect(bubblesNeedOwnRow({ ...row, bubbles: 136 })).toBe(false);
-	expect(bubblesNeedOwnRow({ ...row, bubbles: 137 })).toBe(true);
+	expect(footerFit({ ...row, bubbles: 0 })).toEqual({ ownRow: false, compactPicker: false });
+	expect(footerFit({ ...row, available: 279, bubbles: 0 })).toEqual({
+		ownRow: false,
+		compactPicker: true,
+	});
+	expect(footerFit({ ...row, bubbles: 16 })).toEqual({ ownRow: false, compactPicker: false });
+	expect(footerFit({ ...row, bubbles: 17 })).toEqual({ ownRow: false, compactPicker: true });
+	expect(footerFit({ ...row, bubbles: 108 })).toEqual({ ownRow: false, compactPicker: true });
+	expect(footerFit({ ...row, bubbles: 109 })).toEqual({ ownRow: true, compactPicker: false });
+	expect(footerFit({ ...row, available: 270, bubbles: 109 })).toEqual({
+		ownRow: true,
+		compactPicker: true,
+	});
 });
