@@ -10,7 +10,13 @@ import { CONTENT_WIDTH_BREAKOUT } from "./contentWidth";
 import { ToolPromptSlot } from "./ExtUiPrompt";
 import { useFold } from "./foldState";
 import { ToolRendererBody } from "./ToolRendererBody";
-import { getToolSummary, getToolWidth, resolveProminence, useToolRegistry } from "./toolRegistry";
+import {
+	getToolFrame,
+	getToolSummary,
+	getToolWidth,
+	resolveProminence,
+	useToolRegistry,
+} from "./toolRegistry";
 import type { ToolResultState } from "./types";
 
 export function ToolCard({
@@ -48,6 +54,7 @@ export function ToolCard({
 	const registry = useToolRegistry();
 	const summary = getToolSummary(t, toolName, renderProps, registry);
 	const contentWidth = getToolWidth(toolName, registry) === "content";
+	const row = getToolFrame(toolName, registry) === "row";
 
 	const autoExpand =
 		isError || (resolveProminence(toolName, registry).defaultExpanded && status === "done");
@@ -60,8 +67,11 @@ export function ToolCard({
 			data-tool={toolName}
 			data-status={status}
 			data-expanded={expanded}
+			data-frame={row ? "row" : "card"}
 			className={cn(
-				"rounded-sm border border-border-default bg-container-elevated-bg",
+				row
+					? "text-text-muted tr-text-metadata"
+					: "rounded-sm border border-border-default bg-container-elevated-bg",
 				contentWidth && CONTENT_WIDTH_BREAKOUT,
 			)}
 		>
@@ -73,7 +83,8 @@ export function ToolCard({
 				aria-expanded={expanded}
 				onClick={toggle}
 				className={cn(
-					"flex w-full cursor-pointer select-none items-center gap-4 px-8 py-4 text-left tr-text-metadata focus-visible:focus-ring-inset",
+					"flex w-full cursor-pointer select-none items-center gap-4 text-left tr-text-metadata focus-visible:focus-ring-inset",
+					row ? "rounded-sm px-4 py-2 hover:bg-control-bg-hovered" : "px-8 py-4",
 					contentWidth && "[contain:inline-size]",
 				)}
 			>
@@ -97,11 +108,16 @@ export function ToolCard({
 				/>
 			</button>
 			{expanded ? (
-				<div className={cn("px-8 pb-4", isError && "text-feedback-error")}>
+				<div
+					className={cn(
+						row ? "mt-2 mb-4 ml-8 border-border-muted border-l pl-12" : "px-8 pb-4",
+						isError && "text-feedback-error",
+					)}
+				>
 					<ToolRendererBody {...renderProps} imageLabel={summary} />
 				</div>
 			) : null}
-			<ToolPromptSlot toolCallId={toolCallId} className="mx-8 mb-8" />
+			<ToolPromptSlot toolCallId={toolCallId} className={row ? "my-4 ml-16" : "mx-8 mb-8"} />
 		</div>
 	);
 }

@@ -13,7 +13,13 @@ import type { Translator } from "@thinkrail/locales/react";
 import { type ReactNode, useSyncExternalStore } from "react";
 import { reportToolPresentationError } from "./ToolRendererBoundary";
 
-interface ToolRegistration extends ToolRegistrationOptions {
+export type ToolFrame = "card" | "row";
+
+export interface BuiltInToolOptions extends ToolRegistrationOptions {
+	frame?: ToolFrame;
+}
+
+interface ToolRegistration extends BuiltInToolOptions {
 	renderer: ToolRenderer;
 	extension?: string | undefined;
 }
@@ -70,7 +76,7 @@ function publish(): void {
 export function registerToolRenderer(
 	toolName: string,
 	renderer: ToolRenderer,
-	options: ToolRegistrationOptions = {},
+	options: BuiltInToolOptions = {},
 	extension?: string,
 ): void {
 	state.builtIn.set(toolName, { renderer, ...options, extension });
@@ -218,6 +224,10 @@ export function getToolChrome(
 	registry: ToolRegistry = state.current,
 ): ToolChrome {
 	return resolveRegistration(toolName, registry)?.chrome ?? "card";
+}
+
+export function getToolFrame(toolName: string, registry: ToolRegistry = state.current): ToolFrame {
+	return resolveRegistration(toolName, registry)?.frame ?? "card";
 }
 
 export function getToolWidth(toolName: string, registry: ToolRegistry = state.current): ToolWidth {
