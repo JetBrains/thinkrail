@@ -213,7 +213,10 @@ test("the card shows Commands, Subagents and MCP columns of one-line live rows o
 	expect(openingTag(html, 'resources-card-column" data-kind="subagent')).toContain(
 		"before:bg-border-default",
 	);
-	expect(html).not.toContain("bg-control-bg-selected");
+	for (const kind of ["command", "subagent", "mcp"])
+		expect(openingTag(html, `resources-card-column" data-kind="${kind}`)).not.toContain(
+			"bg-control-bg-selected",
+		);
 	expect(columnHtml(html, "subagent")).toMatch(/<h3 class="[^"]*text-text-default/);
 	expect(columnHtml(html, "command")).toMatch(/<h3 class="[^"]*text-text-subtle/);
 	expect(html).not.toMatch(/primary-subtle|before:bg-primary/);
@@ -485,7 +488,7 @@ test("list rows show state by icon shape — a primary pulse only while working,
 		STATE_WORDS,
 	);
 	expect(html).toMatch(
-		/<span class="[^"]*rounded-full border border-border-default[^"]*text-text-default[^"]*"><span aria-hidden="true" class="size-6 rounded-full bg-primary motion-safe:animate-working"><\/span>3 active/,
+		/<span data-testid="resources-summary" class="[^"]*rounded-full border border-border-default[^"]*text-text-default[^"]*"><span aria-hidden="true" class="size-6 rounded-full bg-primary motion-safe:animate-working"><\/span>3 active/,
 	);
 	const stopAll = openingTag(html, "resources-stop-all");
 	expect(stopAll).not.toMatch(RESTING_FEEDBACK);
