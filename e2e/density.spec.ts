@@ -1,0 +1,174 @@
+import { realpathSync, rmSync } from "node:fs";
+import { expect, type Locator, type Page, test } from "@playwright/test";
+import {
+	closeSettings,
+	enterDefaultWorkspace,
+	expandAllRoutineGroups,
+	openFixtureProject,
+	openPersistedChat,
+	openSettingsSection,
+} from "./fixtures/app";
+import { E2E_FIXTURE_REPO } from "./fixtures/paths";
+import { shot } from "./fixtures/screenshots";
+import { seedWorkspaceSession } from "./fixtures/sessions";
+
+const BASE_TS = 1_700_950_000_000;
+const CHAT = "Density probe";
+
+interface Geometry {
+	treeRow: number;
+	editorTab: number;
+	activityStep: number;
+	toolCard: number;
+	menuItem: number;
+}
+
+// Row heights per stop, from tokens.css: tree rows, header strips (the editor tab is one pixel
+// under its strip's border), activity steps, the ToolCard header (activity + 4) and menu rows.
+const EXPECTED: Record<"-2" | "0" | "2", Geometry> = {
+	"-2": { treeRow: 20, editorTab: 25, activityStep: 16, toolCard: 20, menuItem: 22 },
+	"0": { treeRow: 22, editorTab: 27, activityStep: 20, toolCard: 24, menuItem: 26 },
+	"2": { treeRow: 26, editorTab: 31, activityStep: 24, toolCard: 28, menuItem: 30 },
+};
+const SETTINGS_ROW_HEIGHT = { "-2": 22, "0": 26, "2": 30 } as const;
+
+function seedChat() {
+	const call = (n: number, name: string, args: Record<string, string>) => [
+		{
+			role: "assistant" as const,
+			provider: "anthropic",
+			model: "claude-sonnet-4-5",
+			content: [{ type: "toolCall" as const, id: `${name}-${n}`, name, arguments: args }],
+			stopReason: "toolUse" as const,
+			timestamp: BASE_TS + 1_000 + n * 10,
+		},
+		{
+			role: "toolResult" as const,
+			toolCallId: `${name}-${n}`,
+			toolName: name,
+			content: [{ type: "text" as const, text: "ok" }],
+			isError: false,
+			timestamp: BASE_TS + 1_005 + n * 10,
+		},
+	];
+	return seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+		name: CHAT,
+		messages: [
+			{ role: "user", text: "Check the row heights.", timestamp: BASE_TS },
+			...call(0, "read", { path: "README.md" }),
+			...call(1, "grep", { pattern: "row", path: "." }),
+			...call(2, "bash", { command: "bun test" }),
+			...call(3, "open_project", { repository: "./elsewhere" }),
+			{ role: "assistant", text: "Rows checked.", timestamp: BASE_TS + 2_000 },
+		],
+	});
+}
+
+async function height(locator: Locator): Promise<number> {
+	await expect(locator).toBeVisible();
+	const box = await locator.boundingBox();
+	return Math.round((box?.height ?? 0) * 10) / 10;
+}
+
+async function workbenchGeometry(page: Page): Promise<Geometry> {
+	await expect(page.getByTestId("tool-card-toggle")).toHaveCount(1);
+	await expect(page.getByTestId("activity-group").first()).toBeVisible();
+	await expandAllRoutineGroups(page);
+	const geometry = {
+		treeRow: await height(page.getByTestId("spec-node").first()),
+		editorTab: await height(page.locator('[data-testid="editor-tab"][data-kind="chat"]').first()),
+		activityStep: await height(page.getByTestId("activity-step-toggle").first()),
+		toolCard: await height(page.getByTestId("tool-card-toggle").first()),
+		menuItem: 0,
+	};
+	await page.getByTestId("workspace-item").first().click({ button: "right" });
+	geometry.menuItem = await height(page.getByRole("menuitem").first());
+	await page.keyboard.press("Escape");
+	await expect(page.getByRole("menuitem")).toHaveCount(0);
+	return geometry;
+}
+
+async function densityAttribute(page: Page): Promise<string | null> {
+	return page.evaluate(() => document.documentElement.getAttribute("data-density"));
+}
+
+test("the Density slider moves every row role together and is remembered per client", async ({
+	page,
+}) => {
+	test.setTimeout(90_000);
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await openFixtureProject(page);
+	const session = seedChat();
+	try {
+		await enterDefaultWorkspace(page);
+		await openPersistedChat(page, CHAT);
+
+		expect(await densityAttribute(page)).toBeNull();
+		expect(await workbenchGeometry(page)).toEqual(EXPECTED["0"]);
+		await shot(page, "density", "workbench-default");
+
+		const dialog = await openSettingsSection(page, "appearance");
+		const slider = dialog.getByTestId("density-input");
+		const value = dialog.getByTestId("density-value");
+		const reset = dialog.getByTestId("settings-reset-density");
+		await expect(value).toHaveText("Default");
+		await expect(reset).toHaveCount(0);
+		expect(await height(dialog.getByTestId("settings-nav-appearance"))).toBe(
+			SETTINGS_ROW_HEIGHT["0"],
+		);
+		expect(await height(dialog.getByTestId("theme-option-dark"))).toBe(SETTINGS_ROW_HEIGHT["0"]);
+		await shot(dialog, "density", "appearance-default");
+
+		await slider.focus();
+		await page.keyboard.press("ArrowLeft");
+		await page.keyboard.press("ArrowLeft");
+		await expect(value).toHaveText("−2");
+		await expect(slider).toHaveValue("-2");
+		await expect(reset).toBeVisible();
+		expect(await densityAttribute(page)).toBe("-2");
+		expect(await height(dialog.getByTestId("settings-nav-appearance"))).toBe(
+			SETTINGS_ROW_HEIGHT["-2"],
+		);
+		expect(await height(dialog.getByTestId("theme-option-dark"))).toBe(SETTINGS_ROW_HEIGHT["-2"]);
+		await shot(dialog, "density", "appearance-denser");
+		await closeSettings(page);
+		expect(await workbenchGeometry(page)).toEqual(EXPECTED["-2"]);
+		await shot(page, "density", "workbench-denser");
+
+		await page.reload();
+		await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+		expect(await densityAttribute(page)).toBe("-2");
+		await openPersistedChat(page, CHAT);
+		expect(await workbenchGeometry(page)).toEqual(EXPECTED["-2"]);
+
+		await openSettingsSection(page, "appearance");
+		await expect(value).toHaveText("−2");
+		await reset.click();
+		await expect(value).toHaveText("Default");
+		expect(await densityAttribute(page)).toBeNull();
+
+		await slider.focus();
+		await page.keyboard.press("ArrowRight");
+		await page.keyboard.press("ArrowRight");
+		await expect(value).toHaveText("+2");
+		expect(await densityAttribute(page)).toBe("2");
+		expect(await height(dialog.getByTestId("theme-option-dark"))).toBe(SETTINGS_ROW_HEIGHT["2"]);
+		await closeSettings(page);
+		expect(await workbenchGeometry(page)).toEqual(EXPECTED["2"]);
+		await shot(page, "density", "workbench-roomier");
+	} finally {
+		rmSync(session.path, { force: true });
+	}
+});
+
+test("Settings search finds Density by the words people use for it", async ({ page }) => {
+	await openFixtureProject(page);
+	await openSettingsSection(page, "chat");
+	const field = page.getByTestId("settings-search");
+	for (const query of ["density", "compact", "row height"]) {
+		await field.fill(query);
+		await expect(
+			page.locator('[data-testid="settings-search-result"][data-result-id="density"]'),
+		).toBeVisible();
+	}
+});
