@@ -162,6 +162,9 @@ dot —, idle, or why it is not authoritative) and **Stop all subagents** (a neu
 only on hover, focus or press). The roster is one list grid (*Row grammar*) grouping work by kind —
 **Commands**, then **Subagents**, each headed with its kind icon and its live and finished counts and
 omitted while it has neither; one empty line stands in when the chat never ran any — then MCP servers.
+The roster is dense like the other side panes: rows sit on the shared `--panel-row-height` role, kind headers
+and **Finished · N** are slim, and a hairline separates each kind group from the one above it, so the
+groups read apart without spacing them out.
 Inside a kind come its live rows, then **Finished · N** (N is the chat's whole history from the parent's
 `history` tallies, not just the rows it holds). The newest five finished rows sit above one **fold row**,
 `› K more finished` with the hidden part's outcome tally (the grey list glyphs ✓ done · ✕ failed · ⊖ stopped
