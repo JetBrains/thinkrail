@@ -627,20 +627,47 @@ test.each([false, true])(
 				fauxToolCall("Agent", {
 					subagent_type: "reviewer",
 					task: "Never start.",
-					model: "fauxreasoner/missing:xhigh",
+					model: "fauxreasoner/missing:turbo",
 					run_in_background: background,
 				}),
 			),
 			fauxAssistantMessage("PARENT_RECOVERED_SELECTION"),
 		]);
-		await parent.prompt("Try an unavailable model with a suffix.");
+		await parent.prompt("Try an unavailable model with a bad suffix.");
 		const result = parent.messages.filter((message) => message.role === "toolResult").at(-1);
 		expect(result?.isError).toBe(true);
-		expect(lastToolResultText()).toContain('base "fauxreasoner/missing"');
+		expect(lastToolResultText()).toContain("thinking suffixes");
 		expect(lastToolResultText()).toContain("not available in this session");
 		expect(lastToolResultText()).not.toContain("qualify");
 		expect(service.childrenOf(parent.sessionId)).toEqual([]);
 		expect(fauxReasoner.state.callCount).toBe(callsBefore);
+	},
+);
+
+test.each([false, true])(
+	"an unavailable per-call model runs on the parent's model and names the substitution (background %s)",
+	async (background) => {
+		fauxA.setResponses([
+			fauxAssistantMessage(
+				fauxToolCall("Agent", {
+					subagent_type: "worker",
+					task: "Fall back.",
+					model: "fauxa/missing:xhigh",
+					run_in_background: background,
+				}),
+			),
+			fauxAssistantMessage("CHILD_FALLBACK_OK"),
+			fauxAssistantMessage("PARENT_AFTER_FALLBACK"),
+		]);
+		await parent.prompt("Delegate on a stale model.");
+		expect(lastToolResultText()).toContain(
+			'Model "fauxa/missing:xhigh" is not available in this session',
+		);
+		expect(lastToolResultText()).toContain("parent's model");
+		await waitFor(() => transcript().includes("CHILD_FALLBACK_OK"));
+		expect(service.childrenOf(parent.sessionId)[0]?.snapshot?.details.model).toBe("fauxa/fauxa");
+		await waitFor(() => transcript().includes("PARENT_AFTER_FALLBACK"));
+		await service.disposeChildrenOf(parent.sessionId);
 	},
 );
 
@@ -965,6 +992,24 @@ test("a foreground error outcome surfaces as a tool error carrying the reason", 
 	await service.disposeChildrenOf(parent.sessionId);
 });
 
+test("a fallback run that fails still names the substitution", async () => {
+	fauxA.setResponses([
+		fauxAssistantMessage(
+			fauxToolCall("Agent", { subagent_type: "scout", task: "Fail.", model: "fauxa/missing" }),
+		),
+		fauxAssistantMessage("partial", { stopReason: "error", errorMessage: "boom" }),
+		fauxAssistantMessage("PARENT_SAW_FALLBACK_ERROR"),
+	]);
+
+	await parent.prompt("Send a doomed scout on a stale model.");
+
+	const text = lastToolResultText();
+	expect(text).toContain('Model "fauxa/missing" is not available in this session');
+	expect(text).toContain("failed: boom");
+	expect(transcript()).toContain("PARENT_SAW_FALLBACK_ERROR");
+	await service.disposeChildrenOf(parent.sessionId);
+});
+
 test("max_turns flows from the definition into the run: the cap steers the wrap-up", async () => {
 	fauxA.setResponses([
 		fauxAssistantMessage(fauxToolCall("Agent", { subagent_type: "capped", task: "Loop." })),
@@ -1035,6 +1080,9 @@ test("boundedText: reason-first errors, terminal fallbacks, and the 50k bound (e
 	const huge = boundedText({ status: "completed", finalText: "Y".repeat(60_000) });
 	expect(huge.endsWith("[truncated]")).toBe(true);
 	expect(huge.length).toBeLessThan(50_100);
+	const prefixed = boundedText({ status: "completed", finalText: "Y".repeat(60_000) }, "NOTE\n\n");
+	expect(prefixed.startsWith("NOTE\n\n")).toBe(true);
+	expect(prefixed.length).toBeLessThan(50_100);
 });
 
 test("get_subagent_result collects a detached ERROR through the same reason-first shaping", async () => {
