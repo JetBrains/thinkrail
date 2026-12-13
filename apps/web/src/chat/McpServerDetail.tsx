@@ -26,6 +26,7 @@ import {
 import { turnAnchorText } from "./recentPrompts";
 import { ToolRendererBody } from "./ToolRendererBody";
 import { mcpArgsSummary } from "./tools/mcp/mcpResult";
+import { useTranscriptSync } from "./useTranscriptSync";
 
 function CallResult({ call }: { call: McpServerCall }) {
 	const t = useT();
@@ -242,12 +243,30 @@ export function McpServerDetail({
 	servers: readonly string[];
 	toolCount: number | undefined;
 }) {
-	const { turns, toolResults } = useAppStore(
-		useShallow((s) => {
-			const runtime = s.sessions[sessionId] ?? EMPTY_RUNTIME;
-			return { turns: runtime.turns, toolResults: runtime.toolResults };
-		}),
-	);
+	const { turns, toolResults, syncedConnectionGeneration, eventRevision, isStreaming, installed } =
+		useAppStore(
+			useShallow((s) => {
+				const runtime = s.sessions[sessionId] ?? EMPTY_RUNTIME;
+				return {
+					turns: runtime.turns,
+					toolResults: runtime.toolResults,
+					syncedConnectionGeneration: runtime.syncedConnectionGeneration,
+					eventRevision: runtime.eventRevision,
+					isStreaming: runtime.isStreaming,
+					installed: s.sessions[sessionId] !== undefined,
+				};
+			}),
+		);
+	const connection = useAppStore((s) => s.status);
+	const connectionGeneration = useAppStore((s) => s.connectionGeneration);
+	useTranscriptSync({
+		workspaceId,
+		sessionId,
+		runtime: { turns, syncedConnectionGeneration, eventRevision, isStreaming },
+		status: connection,
+		connectionGeneration,
+		enabled: installed,
+	});
 	const status = useAppStore((s) =>
 		serverStatus(s.mcpByWorkspace[workspaceId]?.sessions[sessionId]?.snapshot.servers, server),
 	);

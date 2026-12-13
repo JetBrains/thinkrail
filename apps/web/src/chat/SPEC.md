@@ -2435,7 +2435,9 @@ K counts distinct `mcp__*` tools by their wire name — a completed call's detai
 differently from the sanitized pi name of one without details — not the three resource tools, and T is the snapshot's tool count while
 connected — unknown otherwise, so "of T" drops. Below it sit pi's last status line(s) for that server
 with their time, read from the store's held `mcp.status` snapshot of this chat (fresh because the shown
-tab watches the workspace), then the calls: newest first, one row per call on a shared column grid
+tab watches the workspace), then the calls: newest first (the detail runs the chat's generation-aware
+transcript sync, `useTranscriptSync`, itself, so a reconnect refreshes them even with the chat tab closed —
+review finding, 2026-12), one row per call on a shared column grid
 (Time · Tool · Arguments · Result · Show in chat; under a 36rem tab the row reflows — time and tool on its
 first line, arguments and result under the tool, Show in chat on a line of its own — so neither name nor
 error shrinks to nothing) — a list of rows, not a `<table>`, because each row's

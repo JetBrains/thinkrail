@@ -420,7 +420,7 @@ test("a stdio server added through the form connects in a chat, is disabled ther
 
 function seedMcpCallHistory(name: string) {
 	const at = Date.now();
-	seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+	return seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
 		name,
 		messages: [
 			{ role: "user", text: "Echo, then keep a note.", timestamp: at },
@@ -595,6 +595,66 @@ test("a kept server tab whose chat was closed shows that chat's calls after a re
 		await openPersistedChat(page, "MCP kept tab chat");
 		await expect(kept).toHaveAttribute("data-active", "true");
 		await expect(view.getByTestId("chat-message").first()).toBeVisible();
+	} finally {
+		rmSync(USER_CONFIG, { force: true });
+	}
+});
+
+test("a kept server tab re-reads its closed chat's transcript after a reconnect", async ({
+	page,
+}) => {
+	writeFileSync(
+		USER_CONFIG,
+		JSON.stringify({ mcpServers: { fixture: { command: BUN, args: [STDIO_SERVER] } } }),
+	);
+	const reads: { socket: number; sessionId: unknown }[] = [];
+	const sockets: { close: () => Promise<void> }[] = [];
+	await page.routeWebSocket(/\/ws(\?|$)/, (route) => {
+		const socket = sockets.length;
+		const server = route.connectToServer();
+		route.onMessage((message) => {
+			const frame = JSON.parse(message.toString()) as {
+				method?: string;
+				params?: { sessionId?: unknown };
+			};
+			if (frame.method === "session.getMessages")
+				reads.push({ socket, sessionId: frame.params?.sessionId });
+			server.send(message);
+		});
+		sockets.push({ close: () => route.close({ code: 1012, reason: "Reconnect probe" }) });
+	});
+	try {
+		await openFixtureProject(page);
+		const seeded = seedMcpCallHistory("MCP reconnect chat");
+		await enterDefaultWorkspace(page);
+		await openPersistedChat(page, "MCP reconnect chat");
+		const { serverOption } = await revealConnectedFixture(page);
+		const chatTabs = page.locator('[data-testid="editor-tab"][data-kind="chat"]');
+		const resourceTab = page.locator('[data-testid="editor-tab"][data-kind="resource"]');
+		await serverOption.getByRole("option").dblclick();
+		await expect(resourceTab).toHaveAttribute("data-preview", "false");
+		const sourceChat = chatTabs.filter({ hasText: "MCP reconnect chat" });
+		await sourceChat.getByTestId("editor-tab-close").click();
+		await expect(sourceChat).toHaveCount(0);
+		await expect(resourceTab).toHaveAttribute("data-active", "true");
+		const tab = page.getByTestId("resource-tab");
+		await expect(tab.getByTestId("resource-mcp-call")).toHaveCount(2, { timeout: 30_000 });
+
+		const before = sockets.length;
+		await sockets.at(-1)?.close();
+		await expect.poll(() => sockets.length).toBeGreaterThan(before);
+		await expect(page.getByTestId("connection-status")).toHaveAttribute(
+			"data-status",
+			"connected",
+			{
+				timeout: 30_000,
+			},
+		);
+		await expect
+			.poll(() => reads.some((read) => read.socket >= before && read.sessionId === seeded.id))
+			.toBe(true);
+		await expect(tab.getByTestId("resource-mcp-call")).toHaveCount(2);
+		await expect(sourceChat).toHaveCount(0);
 	} finally {
 		rmSync(USER_CONFIG, { force: true });
 	}
