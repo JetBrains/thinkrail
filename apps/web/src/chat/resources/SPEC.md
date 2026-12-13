@@ -89,7 +89,8 @@ and leaves the accessible name untouched. It shows what the row does not, never 
 with the state word was rejected as duplicate): the header (kind icon · name · subagent model or MCP
 transport and tool count · short status), then — a command: its full command and the last five output
 lines (skeleton while loading, an honest line when unavailable); a subagent: the full task, **Now** (its
-latest tool call) and **Last message**, or **Report** once settled; an MCP server: its calls in this chat
+latest tool call) and **Last message**, only **Last message** once settled — a transcript excerpt is never
+called a report, since a run that failed without text has none (review finding, 2026-12); an MCP server: its calls in this chat
 (count, failed, the last three — time · tool · arguments · ✓/✕ in grey) or, for an attention state, what
 happened and what to do. A footer names click → preview tab and double-click → tab. Colour follows the
 list rows. The card and roster take one `preview: ResourcePreview` from the parent — the open `target`, its
@@ -279,7 +280,7 @@ column and the docked card's missing ×, its stale words and disabled Stop; list
 their state icon per state with no visible state word (it stays in the accessible name) and no
 success/error colour, exit only when nonzero, kind icons in the group headers and the MCP attention
 warning; the hover preview's content per kind (command output tail / loading / unavailable, subagent Now +
-Last message or Report, MCP calls / attention text / none) with no success/error colour; the
+Last message, MCP calls / attention text / none) with no success/error colour; the
 roster's grouping by kind, its fold (newest five, pinned selected row, hidden tally, expanded
 order, paging with what is left, older-host absence), one-line options with their accessible names,
 click → preview / double-click → keep / `Enter` → preview and `↑`/`↓` moving only the selection, the

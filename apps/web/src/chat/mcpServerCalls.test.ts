@@ -135,3 +135,10 @@ test("usage tallies each known server's calls, failures and last call time in on
 		docs: { calls: 1, failed: 0, lastAt: 100 },
 	});
 });
+
+test("usage keeps only its own entries, so a server named like an object property has none", () => {
+	const usage = mcpServerUsage([], {}, ["constructor", "__proto__", "toString"]);
+	expect(Object.hasOwn(usage, "constructor")).toBe(false);
+	expect(usage.constructor).toBeUndefined();
+	expect(usage.toString).toBeUndefined();
+});
