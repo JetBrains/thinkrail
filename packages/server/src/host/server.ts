@@ -38,6 +38,7 @@ import {
 } from "@thinkrail/contracts";
 import { errorCodeOf, errorDetailOf } from "@thinkrail/shared/codedError";
 import { WORKSPACE_CONTEXT_DIR } from "@thinkrail/shared/paths";
+import { authorize, LOCAL_OWNER } from "../access";
 import {
 	admissionContextFor,
 	bumpPackageSwitchGeneration,
@@ -210,9 +211,11 @@ import {
 	type WorkspaceLifecycleEvent,
 } from "../workspaces";
 import { AbandonmentReporter } from "./abandonmentReporter";
+import { refusedRoute, resourceLocator } from "./accessGate";
 import { createArtifactEventMapper } from "./artifactEvents";
 import { serveChatAttachments } from "./attachments";
 import { seesChats } from "./chats";
+import { type ClientData, ClientRegistry, type HostClient } from "./clientRegistry";
 import { continueToolHost, observeContinuation, setContinuationPublisher } from "./continuations";
 import { serveExtensionAsset } from "./extensionRoutes";
 import {
@@ -323,14 +326,10 @@ export interface RunningServer {
 	shutdown: () => Promise<void>;
 }
 
-interface SocketData {
-	clientKey: string;
-	protocolVersion: number;
+interface SocketData extends ClientData {
 	/** Present only on a `/speech` socket, which bypasses the JSON request wire entirely. */
 	speech?: SpeechRelay;
 	speechSocket?: true;
-	slowSince?: number;
-	held?: HeldSnapshots;
 }
 
 const CLIENT_REPLAY_RETENTION_MS = 60_000;
@@ -433,7 +432,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	);
 
 	setImageSource(sessionImageSource);
-	const sockets = new Map<string, Bun.ServerWebSocket<SocketData>>();
+	const clients = new ClientRegistry();
 	const reapTimers = new Map<string, ReturnType<typeof setTimeout>>();
 	const requestReplays = new RequestReplayCache<string>();
 	const abandonmentReports = new AbandonmentReporter(log, (method) =>
@@ -463,7 +462,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			clientKey,
 			setTimeout(() => {
 				reapTimers.delete(clientKey);
-				if (sockets.has(clientKey)) return;
+				if (clients.has(clientKey)) return;
 				if (!requestReplays.clearClient(clientKey)) {
 					armClientReap(clientKey);
 					return;
@@ -492,11 +491,13 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				warnRefusal(refusal.code);
 				return refusalResponse(refusal);
 			}
+			const refused = refusedRoute(LOCAL_OWNER, url, req.method);
+			if (refused) return refused;
 			if (url.pathname === "/ws") {
 				const clientKey = url.searchParams.get("client") ?? `anon-${randomUUID()}`;
 				const protocolVersion = clientProtocolVersion(url.searchParams.get("protocol"));
 				await refreshRecentProjectFolders(RECENT_FOLDER_CHECK_BUDGET_MS);
-				return srv.upgrade(req, { data: { clientKey, protocolVersion } })
+				return srv.upgrade(req, { data: { clientKey, protocolVersion, principal: LOCAL_OWNER } })
 					? undefined
 					: new Response("ws upgrade failed", { status: 400 });
 			}
@@ -506,7 +507,9 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 					return new Response("speech needs a newer client", { status: 400 });
 				}
 				const clientKey = url.searchParams.get("client") ?? `anon-${randomUUID()}`;
-				return srv.upgrade(req, { data: { clientKey, protocolVersion, speechSocket: true } })
+				return srv.upgrade(req, {
+					data: { clientKey, protocolVersion, principal: LOCAL_OWNER, speechSocket: true },
+				})
 					? undefined
 					: new Response("ws upgrade failed", { status: 400 });
 			}
@@ -549,15 +552,14 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 					ws.data.speech = createSpeechRelay(ws);
 					return;
 				}
-				const replaced = sockets.get(ws.data.clientKey);
-				sockets.set(ws.data.clientKey, ws);
+				const replaced = clients.attach(ws);
 				ws.data.held = new HeldSnapshots({
 					quarantined: () => ws.data.slowSince !== undefined,
 					getBufferedAmount: () => ws.getBufferedAmount(),
 					send: (frame) =>
 						sendOrQuarantine(ws, frame, `${WS_CHANNELS.piEvent} push`, warnSlowConsumer),
 				});
-				if (replaced && replaced !== ws) replaced.close();
+				replaced?.close();
 				terminalBackpressured.delete(ws.data.clientKey);
 				const pendingReap = reapTimers.get(ws.data.clientKey);
 				if (pendingReap !== undefined) {
@@ -681,6 +683,17 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 					.digest("hex");
 				log.debug(`ws ${methodDiagnostic}`);
 				try {
+					authorize(ws.data.principal, method, params, resourceLocator);
+				} catch (err) {
+					sendOrQuarantine(
+						ws,
+						failureReply(requestId, err),
+						`${methodDiagnostic} reply`,
+						warnSlowConsumer,
+					);
+					return;
+				}
+				try {
 					const response = await requestReplays.run(
 						ws.data.clientKey,
 						requestId,
@@ -718,7 +731,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			drain(ws) {
 				if (ws.data.speechSocket) return;
 				if (settleSlowConsumer(ws) !== "healthy") return;
-				if (sockets.get(ws.data.clientKey) !== ws) return;
+				if (!clients.isCurrent(ws)) return;
 				if (!terminalsMayResume(ws.data.held?.drain())) return;
 				terminalBackpressured.delete(ws.data.clientKey);
 				resumeClientTerminals(ws.data.clientKey);
@@ -731,24 +744,23 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				ws.data.held?.clear();
 				const { clientKey } = ws.data;
 				if (stopping) return;
-				if (sockets.get(clientKey) === ws) {
-					sockets.delete(clientKey);
+				if (clients.detach(ws)) {
 					terminalBackpressured.delete(clientKey);
 					hostSearch().cancelText(clientKey);
 				}
-				if (sockets.has(clientKey) || reapTimers.has(clientKey)) return;
+				if (clients.has(clientKey) || reapTimers.has(clientKey)) return;
 				armClientReap(clientKey);
 			},
 		},
 	});
 
 	const backpressureReconciler = setInterval(() => {
-		for (const socket of sockets.values()) {
-			if (settleSlowConsumer(socket) === "healthy") socket.data.held?.drain();
-			else socket.data.held?.clear();
+		for (const client of clients.all()) {
+			if (settleSlowConsumer(client) === "healthy") client.data.held?.drain();
+			else client.data.held?.clear();
 		}
 		const drained = drainedClientKeys(terminalBackpressured, (clientKey) =>
-			sockets.get(clientKey)?.getBufferedAmount(),
+			clients.get(clientKey)?.getBufferedAmount(),
 		);
 		for (const clientKey of drained) {
 			log.warn(
@@ -759,20 +771,19 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		}
 	}, BACKPRESSURE_RECONCILE_MS);
 
-	type PushSocket = Bun.ServerWebSocket<SocketData>;
 	const fanOut = (
 		channel: string,
-		admits: (socket: PushSocket) => boolean,
-		deliver: (socket: PushSocket) => void,
+		admits: (socket: HostClient) => boolean,
+		deliver: (socket: HostClient) => void,
 	): void => {
-		for (const socket of sockets.values()) {
-			if (socket.isSubscribed(channel) && admits(socket)) deliver(socket);
+		for (const client of clients.all()) {
+			if (client.isSubscribed(channel) && admits(client)) deliver(client);
 		}
 	};
 
 	const pushTo =
 		(channel: string, frame: string, afterSession?: string) =>
-		(socket: PushSocket): void => {
+		(socket: HostClient): void => {
 			if (afterSession !== undefined && socket.data.held?.barrier(afterSession) === false) return;
 			sendOrQuarantine(socket, frame, `${channel} push`, warnSlowConsumer);
 		};
@@ -781,7 +792,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		workspaceId?: string;
 		projectId?: string;
 		belowProtocol?: number;
-	}): ((socket: PushSocket) => boolean) => {
+	}): ((socket: HostClient) => boolean) => {
 		const aboutChats =
 			(scope.workspaceId !== undefined && isChatWorkspaceId(scope.workspaceId)) ||
 			(scope.projectId !== undefined && isChatsContainerId(scope.projectId));
@@ -867,7 +878,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 
 	setTerminalPublisher((clientKey, channel, data) => {
 		if (terminalBackpressured.has(clientKey)) return "unavailable";
-		const ws = sockets.get(clientKey);
+		const ws = clients.get(clientKey);
 		if (!ws || ws.data.slowSince !== undefined) return "unavailable";
 		try {
 			const delivery = terminalDeliveryForSendStatus(ws.send(JSON.stringify({ channel, data })));
@@ -881,7 +892,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	});
 
 	setSearchTextPublisher((clientKey, batch) => {
-		const ws = sockets.get(clientKey);
+		const ws = clients.get(clientKey);
 		if (!ws || ws.data.protocolVersion < TEXT_SEARCH_PROTOCOL_VERSION) return;
 		sendOrQuarantine(
 			ws,
@@ -892,7 +903,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	});
 
 	setFeedbackPublisher((clientKey) => {
-		const ws = sockets.get(clientKey);
+		const ws = clients.get(clientKey);
 		if (!ws || ws.data.protocolVersion < FEEDBACK_SURVEY_PROTOCOL_VERSION) return false;
 		return (
 			sendOrQuarantine(
@@ -905,7 +916,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	});
 
 	const githubStarSocket = (clientKey: string) => {
-		const ws = sockets.get(clientKey);
+		const ws = clients.get(clientKey);
 		return ws && ws.data.protocolVersion >= GITHUB_STAR_PROTOCOL_VERSION ? ws : undefined;
 	};
 	setGithubStarPublisher({
@@ -1172,12 +1183,12 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		forgetImageSession(payload.sessionId);
 		runObservation.forget(payload.sessionId);
 		taskObservation.forget(payload.sessionId);
-		for (const socket of sockets.values()) socket.data.held?.forgetSession(payload.sessionId);
+		for (const client of clients.all()) client.data.held?.forgetSession(payload.sessionId);
 		publishScoped(WS_CHANNELS.sessionDeleted, payload, { workspaceId: payload.workspaceId });
 	});
 
 	setMcpLoginPublisher((push, ownerClientKey) => {
-		const ws = sockets.get(ownerClientKey);
+		const ws = clients.get(ownerClientKey);
 		if (!ws) return;
 		sendOrQuarantine(
 			ws,
@@ -1337,7 +1348,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		disposeAllSessions();
 		for (const timer of reapTimers.values()) clearTimeout(timer);
 		reapTimers.clear();
-		sockets.clear();
+		clients.clear();
 		clearInterval(backpressureReconciler);
 		terminalBackpressured.clear();
 		requestReplays.clear();

@@ -664,7 +664,8 @@ re-opened transcripts provider-valid.
     common gate-before-a-tool case; parallel calls stay unanchored rather than guess), and
     `selectForToolCall` anchors explicitly and carries the call's `toolInput` (the MCP guard). `setExtUiPublisher`
     (server→client push seam; an optional `ExtUiAudience` narrows a push to clients below a protocol
-    version), `resolveExtUi` (browser reply), `cancelExtUiForSession` (on dispose, and once pi accepts a
+    version), `resolveExtUi` (browser reply), `extUiSessionId` (a pending dialog's session, for host
+    authorization), `cancelExtUiForSession` (on dispose, and once pi accepts a
     user message — a steer or follow-up pi `"queued"`, or an idle prompt whose `preflightResult` says
     `"started"`/`"queued"` — which then answers every pending dialog of that chat; a message an input
     extension `"handled"`, or one preflight rejects (no model, no credentials), leaves the dialog open, and

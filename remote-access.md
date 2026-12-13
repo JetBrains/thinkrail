@@ -1,0 +1,77 @@
+---
+id: remote-access
+type: architecture-design
+title: Remote access — hosts, people and clients across machines
+status: draft
+parent: architecture
+references: [submodule-server-access, module-contracts, submodule-server-host]
+tags: [architecture, remote]
+---
+
+## Goal
+
+A ThinkRail host and the clients that drive it may run on different machines: a laptop or browser on
+the user's own server, a phone on the user's Mac, a team on one server where each person keeps their own
+space. Several clients connect to one host, and one client connects to several hosts. No ThinkRail-run
+service exists anywhere: everything is on machines the user controls, plus standard pieces they already
+trust (Let's Encrypt, the browser's Web Push service, optionally Tailscale).
+
+This spec records the decided architecture. **Built today:** the authorization seam: every wire method,
+byte route and side socket passes one check ([[submodule-server-access]], [[module-contracts]] § Method
+access), and the host keeps every client in one transport-free registry ([[submodule-server-host]]). Every
+connection is still the local owner. Everything else below is decided but not built, and moves into the
+owning module specs as it lands.
+
+## Decisions
+
+1. **The host is the single writer and stays single-owner.** Domain state lives on the host and clients
+   only display it (Decisions 8 and 9 of [[architecture]] already hold for many clients). Other people
+   reach a host through grants; personal isolation is never inside one host process, because an agent
+   with a shell can read everything its OS user can.
+2. **People live on the host.** A *person* has devices: an Ed25519 key (non-extractable WebCrypto in a
+   browser, a 0600 file elsewhere), optionally a passkey on a domain origin, or a Tailscale login. A
+   *grant* gives a role (`viewer` → read, `prompter` → write, `full` → execute, `owner` → admin) on the
+   host or on one project, workspace, session, terminal or dialog, optionally until an expiry. Pairing a
+   device, per-chat Remote control and Share are all grants. There are no cloud accounts.
+3. **Owner authority is a credential, never "it came from loopback".** On a multi-user machine any OS
+   user can reach TCP loopback. The local owner is the holder of an owner token its own launcher hands to
+   its own client, or a peer-checked 0600 Unix socket (gateway-spawned hosts, local recovery).
+4. **One authorization point.** Wire methods are classified by access level and the resources their params
+   name; byte routes and side sockets are classified the same way; a request is checked before anything
+   runs. Unknown methods need host `admin`.
+5. **One node binary, composable roles.** *host* (today's server), *relay* (forwards encrypted streams for
+   hosts its owner paired with it, so a home Mac behind NAT is reachable through the user's own VPS), and
+   *gateway* (a team server: identity, a spawner that starts one host per person under their own OS user
+   — containers later through the same interface —, routing, and a model proxy so an admin-shared API
+   key never enters a person's host). Host↔host links start as the relay role and grow into clusters.
+6. **Trusted code distribution is separate from untrusted forwarding.** Installed clients (desktop, CLI,
+   another host) talk to a host over an end-to-end channel: Noise over WebSocket, Ed25519 identities each
+   binding a separate X25519 channel key, both pinned at pairing; it crosses any route — direct, Tailscale,
+   a relay, later an untrusted node. A browser or PWA trusts exactly the node whose HTTPS origin serves it
+   its code: the host itself (its own certificate, or `tailscale serve`) or the owner's relay, which then
+   forwards to the host over the host's channel. E2E cannot protect a browser from the node that serves its
+   code, so the design does not claim it.
+7. **Each host's surface runs in its own origin.** A window is a small trusted shell (the tree across
+   hosts, attention, switching, pairing) that never runs host-supplied code; each host's workbench, with
+   its extensions, runs in that host's own origin and store. "A window follows a host" switches surfaces
+   and keeps the others alive.
+8. **Certificates are automatic.** A node a browser reaches gets a Let's Encrypt certificate itself (for its
+   public IP, or a domain when given), or sits behind the user's own reverse proxy. Nodes only installed
+   clients reach need none.
+9. **Versions match exactly for now.** A client and a host compare release identity; a mismatch is
+   refused with an update action. A browser gets its UI from the host it uses.
+10. **Phones are a PWA** over the same panels in a mobile shell, with standard Web Push (the host's own
+    VAPID keys, payloads encrypted to the device). This is the one place a third-party service — the
+    browser vendor's push service — carries ThinkRail traffic, and it carries ciphertext only.
+
+## Rejected
+
+- **WebRTC + Nostr signalling + NAT-PMP as the primary route** (the #1090 draft): fails on hard NAT
+  without TURN and depends on public third-party relays. WebRTC with a self-hosted TURN remains a possible
+  extra direct route under the same identities.
+- **A vendor-hosted relay or account service** — excluded by product decision.
+- **A relay as a plain TLS-terminating reverse proxy for every client** — gives up E2E for installed
+  clients and future clusters.
+- **Service-Worker-virtualised byte routes in the browser** — not transparent (sandboxed previews are not
+  SW clients; a suspended PWA page loses its channel).
+- **A multi-tenant host** — no security boundary while the agent has a shell.

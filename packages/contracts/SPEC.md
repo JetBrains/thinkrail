@@ -13,8 +13,9 @@ tags: [wire]
 
 The browser↔host wire spine: the single source of truth for the protocol. Types plus a small
 dependency-free runtime: the WS method/channel constants, protocol/feature versions, the small config
-default, narrow cross-ring guards, the quit-confirmation rule both clients drive, and the search matcher
-the palette ranks with — kept here so host-side search can rank with the same copy. The one package
+default, narrow cross-ring guards, the quit-confirmation rule both clients drive, the search matcher
+the palette ranks with — kept here so host-side search can rank with the same copy — and the method access
+table (§ Method access), kept here so a client can hide what its principal may not do. The one package
 `apps/web` may depend on—which is what lets the UI ship independently of the host.
 
 ## Boundary
@@ -100,7 +101,8 @@ the palette ranks with — kept here so host-side search can rank with the same 
   `NativePageZoomRequestSource` / `NativePageZoomSource` / `NativePageZoomBridge`,
   `NativeClipboardContent` / `NativeClipboardFile` / `NativeClipboardBridge`, and `NativeMenuBridge`
   (translated native menu labels), the optional shell-local desktop capabilities); `attachments` (§ Chat
-  attachments);
+  attachments); `METHOD_POLICIES`, `METHOD_ACCESS_LEVELS`, `ACCESS_RESOURCE_KINDS`, `accessIncludes` and the
+  `MethodAccess` / `MethodPolicy` / `AccessResourceKind` / `AccessResourceParam` types (§ Method access);
   `QUIT_CONFIRMATION` + **`createQuitConfirmation`** + `QuitConfirmationDependencies` from `quitConfirmation`;
   **`matchFields`** + `parseMatchTerms` + `foldMatchText` + `MATCH_TIER` and the `Match*` types from
   `match` (the one search matcher: fixed tiers exact > prefix > word start/camel hump/acronym > substring >
@@ -272,6 +274,26 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
 - **`repeatHint.report({ action, fingerprint? })` → `Ack`** — **`RepeatHintAction`** = `shown` | `skill` |
   `template` | `rule` | `dismissed` | `never`; `never` (with the fingerprint) is remembered host-side,
   every action is one allow-listed analytics event ([[submodule-server-analytics]]).
+
+## Method access
+
+`methodAccess.ts` classifies every wire method for [[remote-access]]: **`METHOD_POLICIES`** maps each
+`WsMethodName` to an access level and the params naming the resources it acts on. The table is the only
+input the host's authorization reads ([[submodule-server-access]]); it is typed so that a missing method
+or a path that is not in that method's params fails to compile.
+
+- **Levels** (`METHOD_ACCESS_LEVELS`, each includes the ones before; `accessIncludes(granted, required)`):
+  `read` observes state or refreshes a host cache; `write` changes domain state of the named resources
+  (prompting included — what a guest-driven turn may then run is the agent's tool policy, not this
+  table); `execute` runs commands or reaches host files directly (terminal attach/write/resize,
+  `attachments.copyLocal`, `fs.openExternally`, `workspace.openIn`); `admin` changes the host itself —
+  settings, environment, credentials, installed code (packages, extensions, MCP servers, speech), trust,
+  and personal skills/rules/templates, which every later session loads.
+- **Resources** (`ACCESS_RESOURCE_KINDS`): `project`, `workspace`, `session`, `terminal`, `dialog` (a pending
+  extension dialog, by `response.id`). A path may name an array of ids (`workspace.removalCheck`). A call
+  whose params name none of its listed resources acts on the whole host.
+- **`ACCESS_DENIED`** is the `WsErrorCode` of a refused request.
+- `extension.query` is a host-level `write` until extensions declare their own query policies.
 
 ## Contents
 

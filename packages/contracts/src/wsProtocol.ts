@@ -1772,6 +1772,7 @@ export type WsClientMessage = WsRequest | WsAck | WsResume;
 export const WS_MAX_FRAME_BYTES = 16 * 1024 * 1024;
 
 export type WsErrorCode =
+	| "ACCESS_DENIED"
 	| "UNKNOWN_COMMIT"
 	| "PUSH_AUTH_FAILED"
 	| "NOT_GIT"
