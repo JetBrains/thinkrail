@@ -5,7 +5,13 @@ import { useAppStore } from "@/store";
 import { awaitingToolCallIdOf } from "./interactionState";
 import type { RoundOutcome, StreamStatus } from "./LiveActivity";
 import { roundOutcomeOf, streamStatus } from "./LiveActivity";
-import { liveRoundToolCount, liveRunModel, liveRunStartMs, turnDivider } from "./rows";
+import {
+	liveRoundToolCount,
+	liveRunModel,
+	liveRunStartMs,
+	settledRoundEnd,
+	turnDivider,
+} from "./rows";
 import { useDividerSources } from "./useDividerSources";
 
 const OUTCOME_FLASH_MS = 3000;
@@ -65,7 +71,7 @@ export function useRoundOutcome(
 	const [roundEnd, setRoundEnd] = useState<number | null>(null);
 	useEffect(() => {
 		if (tick === mountTick) return;
-		setRoundEnd((useAppStore.getState().sessions[sessionId]?.turns.length ?? 0) - 1);
+		setRoundEnd(settledRoundEnd(useAppStore.getState().sessions[sessionId]?.turns ?? []));
 		const timer = setTimeout(() => setRoundEnd(null), OUTCOME_FLASH_MS);
 		return () => clearTimeout(timer);
 	}, [tick, mountTick, sessionId]);

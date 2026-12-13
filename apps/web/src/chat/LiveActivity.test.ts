@@ -12,7 +12,7 @@ import {
 	roundOutcomeOf,
 	streamStatus,
 } from "./LiveActivity";
-import { liveRoundToolCount, liveRunModel, turnDivider } from "./rows";
+import { liveRoundToolCount, liveRunModel, settledRoundEnd, turnDivider } from "./rows";
 import { formatElapsed } from "./SessionStatsBar";
 import type { ChatTurn } from "./types";
 
@@ -299,4 +299,22 @@ test("the flash counts the files the divider's receipt reports, and none while t
 	const settled = turnDivider(turns, 3, () => false, [receipt]);
 	expect(roundOutcomeOf(settled)?.changedFiles).toBe(settled?.changedFiles.length ?? -1);
 	expect(roundOutcomeOf(settled)?.changedFiles).toBe(2);
+});
+
+test("the settled round ends at its closer, not at a resource completion appended after it", () => {
+	const turns: ChatTurn[] = [
+		{ kind: "user", id: "u1", message: { role: "user", content: "fix it", timestamp: 10_000 } },
+		assistant("a1", [{ type: "text", text: "Done." }]),
+		{ kind: "system", id: "s1", endedAt: 16_000 },
+		{
+			kind: "backgroundCommandCompletion",
+			id: "c1",
+			details: { delivery: "appended" },
+			timestamp: 16_100,
+		} as unknown as ChatTurn,
+	];
+	expect(settledRoundEnd(turns)).toBe(2);
+	expect(roundOutcomeOf(turnDivider(turns, settledRoundEnd(turns)))?.outcome).toBe("done");
+	expect(roundOutcomeOf(turnDivider(turns, turns.length - 1))?.outcome).not.toBe("done");
+	expect(settledRoundEnd([turns[0] as ChatTurn])).toBe(0);
 });

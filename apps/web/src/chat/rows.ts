@@ -230,6 +230,14 @@ export function liveRoundToolCount(
 	return count;
 }
 
+export function settledRoundEnd(turns: readonly ChatTurn[]): number {
+	for (let i = turns.length - 1; i >= 0; i--) {
+		const turn = turns[i];
+		if (turn && closesRound(turn)) return i;
+	}
+	return turns.length - 1;
+}
+
 function closedRoundEnd(turns: readonly ChatTurn[], openerIdx: number): number {
 	for (let i = turns.length - 1; i > openerIdx; i--) {
 		const turn = turns[i];

@@ -1657,7 +1657,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     model · effort — those the run's latest response reports (`liveRunModel`), the current selection only
     before its first response, so switching models mid-response never relabels it — the live run's tool calls (`liveRoundToolCount`, counted from the elapsed time's run
     boundary, so a TODO nudge after a settled round starts at zero) and context %.
-  - **Outcome flash**: on a new `settlementTick` the idle island shows the round's `turnDivider` outcome
+  - **Outcome flash**: on a new `settlementTick` the idle island shows the `turnDivider` outcome of the round
+    its closer ends (`settledRoundEnd` — a resource completion appended after the closer is not the round)
     (*Done in 6s · 1 file changed*, Stopped, Error) for 3 s (`useRoundOutcome`), reusing `roundStatus`
     and the divider's own inputs (`useDividerSources`). The file count is the receipt-backed one and is
     left out until the host's turn receipt arrives (a zero-change run records none): counting
