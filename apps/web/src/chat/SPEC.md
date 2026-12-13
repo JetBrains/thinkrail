@@ -1606,10 +1606,10 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     look, and Tab now moves on as in any field.
   - **One textarea.** The island restyles the same shell and keeps the textarea rendered as its one-line
     field — visible, focusable, fillable — so region landing, focus recovery (`canFocus` needs a box),
-    `data-focus-default`, the dictation fallback, `applyEdit` and every e2e `fill()` keep working; model
-    picker, Attach, History and menus are hidden, not unmounted. Attachment and error chips stay above
+    `data-focus-default`, the dictation fallback, `applyEdit` and every e2e `fill()` keep working; the footer
+    model picker and menus are hidden (Attach and History until the island is focused), not unmounted. Attachment and error chips stay above
     the island, so a refused file or a pending image is never hidden. The hidden sizer goes single-line
-    (`nowrap`) with the island's padding so it never overflows the pill. *Rejected:* a separate pill
+    (`nowrap`) with the island's padding so it never overflows the island. *Rejected:* a separate pill
     component or a hidden textarea (conditional twins; breaks `canFocus`). Focus is tracked on the
     fieldset through React focus events; the blur is deferred one task so focus moving into the
     composer's own portaled popovers (model picker, send menu — React bubbles their focus) keeps it full,
@@ -1620,9 +1620,13 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     ring** whose arc fills by the level's rank among the model's reasoning levels (`effortShare`, the bars'
     scale; empty for off) in the level's tone. Hover names `model · effort`; a click opens the same picker
     popover. It stops focus propagation like the island bubbles, so choosing a model never opens the field,
-    even over an unfocused draft. Expanded, it is gone: the footer has the picker.
+    even over an unfocused draft. Expanded, it is gone: the footer has the picker. With no current model it
+    is a labelled **Select model** chip (review finding, 2026-12), and under a 320px chat it hides so the
+    island keeps Stop and Send.
   - **Content**: field (placeholder or the draft's first line) ·
-    the `focus.composer` keycaps while unfocused · Stop while streaming · a square-cornered Send. *Rejected:* hiding
+    the `focus.composer` keycaps while unfocused, **Attach** and **History** while focused (user-settled
+    2026-12 from a review finding: with expand-on-content an empty island otherwise hid the file picker from
+    touch and Tab; History hides under a 320px chat) · Stop while streaming · a square-cornered Send. *Rejected:* hiding
     the inert Send while working — a clicked Send vanished under focus, focus recovery parked it in the
     field and handed it back to Send when the turn ended. The island and its bubbles share one row capped at
     the reading column (`--chat-transcript-width`, the Line width setting), idle and working alike — a

@@ -42,10 +42,14 @@ test("an idle message box stays an island until something is typed", async ({ pa
 
 	await page.keyboard.press("Escape");
 	await expect(input).not.toBeFocused();
+	await expect(page.getByTestId("composer-attach")).toBeHidden();
 	await page.getByTestId("chat-composer-shell").click();
 	await expect(input).toBeFocused();
 	await expect(composer).toHaveAttribute("data-collapsed", "true");
+	await expect(page.getByTestId("composer-attach")).toBeVisible();
+	await expect(page.getByTestId("history-open")).toBeVisible();
 	await page.keyboard.press("Tab");
+	await expect(page.getByTestId("composer-attach")).toBeFocused();
 	await expect(composer).toHaveAttribute("data-collapsed", "true");
 
 	await input.fill("Also add a usage example");
@@ -523,12 +527,19 @@ for (const order of ["oldest-first", "newest-first"] as const)
 			await expect(page.getByTestId("chat-composer")).toHaveAttribute("data-collapsed", "true");
 			const row = page.locator("[data-island-row]");
 			await expect(row).toHaveAttribute("data-island-row", "own");
-			const shell = await box(page.getByTestId("chat-composer-shell"));
-			for (const id of ["chat-abort", "chat-send"]) {
-				const control = await box(page.getByTestId(id));
-				expect(control.x, id).toBeGreaterThanOrEqual(shell.x);
-				expect(control.x + control.width, id).toBeLessThanOrEqual(shell.x + shell.width);
-			}
+			const inside = async (ids: readonly string[]) => {
+				const shell = await box(page.getByTestId("chat-composer-shell"));
+				for (const id of ids) {
+					const control = await box(page.getByTestId(id));
+					expect(control.x, id).toBeGreaterThanOrEqual(shell.x);
+					expect(control.x + control.width, id).toBeLessThanOrEqual(shell.x + shell.width);
+				}
+			};
+			await inside(["chat-abort", "chat-send"]);
+			await page.getByTestId("chat-composer-shell").click();
+			await expect(page.getByTestId("composer-attach")).toBeVisible();
+			await expect(page.getByTestId("chat-composer")).toHaveAttribute("data-collapsed", "true");
+			await inside(["composer-attach", "chat-abort", "chat-send"]);
 			await page.setViewportSize({ width: 1280, height: 720 });
 			await expect(row).toHaveAttribute("data-island-row", "shared");
 		} finally {

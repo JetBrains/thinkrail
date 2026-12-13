@@ -936,6 +936,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		onAttachmentNotice,
 	);
 	const refocusField = () => focusSelection(caret);
+	const islandControl = collapsed ? (top ? "s" : "m") : undefined;
 	const pickerProps = {
 		models,
 		current: currentModel,
@@ -1096,11 +1097,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 						: "p-chat-gutter",
 				)}
 			>
-				{collapsed && currentModel ? (
+				{collapsed ? (
 					<span
 						ref={modelBubbleRef}
 						role="none"
-						className="flex shrink-0"
+						className="flex shrink-0 @max-xs:hidden"
 						onFocus={stopFocus}
 						onBlur={stopFocus}
 					>
@@ -1323,12 +1324,13 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 							!collapsed && cn("col-start-4 ml-4 self-end", footerRow),
 						)}
 					>
-						<span className={cn("contents", collapsed && "hidden")}>
+						<span className={cn("contents", collapsed && !focusInside && "hidden")}>
 							<AttachFilesButton
 								testId="composer-attach"
 								disabled={uploading}
 								onFiles={attachedImages.addFiles}
 								onPicked={refocusField}
+								size={islandControl}
 							/>
 							<IconButton
 								icon={History}
@@ -1336,6 +1338,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 								data-history-trigger
 								label={t("chat.composer.searchHistory")}
 								onClick={openHistory}
+								{...(islandControl ? { size: islandControl } : {})}
+								className={cn(collapsed && "@max-xs:hidden")}
 							/>
 						</span>
 						{isStreaming ? (

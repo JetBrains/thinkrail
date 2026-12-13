@@ -3,6 +3,7 @@ import {
 	RiCheckLine as Check,
 	RiArrowDownSLine as ChevronDown,
 	RiArrowRightSLine as ChevronRight,
+	RiCpuLine as Chip,
 	RiFireLine as Fire,
 	RiFlashlightLine as Flash,
 	RiContrastDrop2Line as HalfDrop,
@@ -589,7 +590,7 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 						levels={pillModel?.thinkingLevels ?? []}
 						className="size-full"
 					>
-						{pillIcon}
+						{pillIcon ?? <Chip className="size-14 shrink-0 text-text-muted" />}
 					</EffortRing>
 				) : (
 					<>
