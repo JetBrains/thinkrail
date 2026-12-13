@@ -230,14 +230,6 @@ export function liveRoundToolCount(
 	return count;
 }
 
-export function settledRoundEnd(turns: readonly ChatTurn[]): number {
-	for (let i = turns.length - 1; i >= 0; i--) {
-		const turn = turns[i];
-		if (turn && closesRound(turn)) return i;
-	}
-	return turns.length - 1;
-}
-
 function closedRoundEnd(turns: readonly ChatTurn[], openerIdx: number): number {
 	for (let i = turns.length - 1; i > openerIdx; i--) {
 		const turn = turns[i];
@@ -486,15 +478,17 @@ export function turnDivider(
 	roundArtifacts: readonly RoundArtifact[] = [],
 	toolResults: Readonly<Record<string, ToolResultState>> = {},
 	registry: ToolRegistry = currentToolRegistry(),
+	run: { from: number; startedAt: number | null; settledAt: number } | null = null,
 ): TurnDividerData | null {
 	const openerIdx = roundOpenerIndex(turns, endIndex);
 	const opener = turns[openerIdx];
-	if (!opener) return null;
+	const openerless = run !== null && openerIdx < run.from;
+	if (!opener && !openerless) return null;
 
 	let toolCount = 0;
 	const written = new Map<string, boolean>();
 	let endMs: number | null = null;
-	for (let i = openerIdx + 1; i <= endIndex; i++) {
+	for (let i = openerless ? run.from : openerIdx + 1; i <= endIndex; i++) {
 		const turn = turns[i];
 		if (turn?.kind === "assistant") {
 			if (turn.message.timestamp) endMs = turn.message.timestamp;
@@ -514,12 +508,19 @@ export function turnDivider(
 		}
 	}
 
-	const startMs = roundStartMs(opener);
-	const elapsedMs = startMs != null && endMs != null ? endMs - startMs : null;
+	const openerMs = opener ? roundStartMs(opener) : null;
+	const elapsedMs = openerless
+		? run.startedAt !== null
+			? run.settledAt - run.startedAt
+			: null
+		: openerMs != null && endMs != null
+			? endMs - openerMs
+			: null;
+	const windowMs = openerless ? hostRunBoundary(turns, run.from) : openerMs;
 
 	const next = turns[endIndex + 1];
 	const nextStartMs = next && opensRound(next) ? roundStartMs(next) : null;
-	const receipt = matchTurnReceipt(agentTurns, startMs, nextStartMs);
+	const receipt = matchTurnReceipt(agentTurns, windowMs, nextStartMs);
 	const specs: string[] = [];
 	const changedFiles: string[] = [];
 	for (const [path, isSpecPath] of written) (isSpecPath ? specs : changedFiles).push(path);
@@ -532,14 +533,28 @@ export function turnDivider(
 		}
 	}
 	return {
-		outcome: roundOutcome(turns, openerIdx, endIndex, toolResults, registry),
+		outcome: roundOutcome(
+			turns,
+			openerless ? run.from - 1 : openerIdx,
+			endIndex,
+			toolResults,
+			registry,
+		),
 		elapsedMs,
 		toolCount,
 		specs,
 		changedFiles,
-		artifacts: artifactsInRound(roundArtifacts, startMs, nextStartMs),
+		artifacts: artifactsInRound(roundArtifacts, windowMs, nextStartMs),
 		receipt,
 	};
+}
+
+function hostRunBoundary(turns: readonly ChatTurn[], from: number): number | null {
+	for (let i = from - 1; i >= 0; i--) {
+		const turn = turns[i];
+		if (turn?.kind === "assistant" && turn.message.timestamp) return turn.message.timestamp + 1;
+	}
+	return null;
 }
 
 function artifactsInRound(

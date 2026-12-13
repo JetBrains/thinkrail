@@ -1,17 +1,11 @@
 import type { ThinkingLevel } from "@thinkrail/contracts";
 import { useEffect, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { useAppStore } from "@/store";
+import { type SettledRun, useAppStore } from "@/store";
 import { awaitingToolCallIdOf } from "./interactionState";
 import type { RoundOutcome, StreamStatus } from "./LiveActivity";
 import { roundOutcomeOf, streamStatus } from "./LiveActivity";
-import {
-	liveRoundToolCount,
-	liveRunModel,
-	liveRunStartMs,
-	settledRoundEnd,
-	turnDivider,
-} from "./rows";
+import { liveRoundToolCount, liveRunModel, liveRunStartMs, turnDivider } from "./rows";
 import { useDividerSources } from "./useDividerSources";
 
 const OUTCOME_FLASH_MS = 3000;
@@ -68,22 +62,31 @@ export function useRoundOutcome(
 ): RoundOutcome | null {
 	const tick = useAppStore((state) => state.sessions[sessionId]?.settlementTick ?? 0);
 	const [mountTick] = useState(tick);
-	const [roundEnd, setRoundEnd] = useState<number | null>(null);
+	const [settled, setSettled] = useState<SettledRun | null>(null);
 	useEffect(() => {
 		if (tick === mountTick) return;
-		setRoundEnd(settledRoundEnd(useAppStore.getState().sessions[sessionId]?.turns ?? []));
-		const timer = setTimeout(() => setRoundEnd(null), OUTCOME_FLASH_MS);
+		setSettled(useAppStore.getState().sessions[sessionId]?.settledRun ?? null);
+		const timer = setTimeout(() => setSettled(null), OUTCOME_FLASH_MS);
 		return () => clearTimeout(timer);
 	}, [tick, mountTick, sessionId]);
-	const turns = useAppStore((state) =>
-		roundEnd === null ? null : (state.sessions[sessionId]?.turns ?? null),
-	);
 	const { isSpec, agentTurns } = useDividerSources(workspaceId, sessionId);
 	return useMemo(
 		() =>
-			turns && roundEnd !== null
-				? roundOutcomeOf(turnDivider(turns, roundEnd, isSpec, agentTurns, workspaceRoot))
+			settled
+				? roundOutcomeOf(
+						turnDivider(
+							settled.turns,
+							settled.end,
+							isSpec,
+							agentTurns,
+							workspaceRoot,
+							undefined,
+							undefined,
+							undefined,
+							settled,
+						),
+					)
 				: null,
-		[turns, roundEnd, isSpec, agentTurns, workspaceRoot],
+		[settled, isSpec, agentTurns, workspaceRoot],
 	);
 }

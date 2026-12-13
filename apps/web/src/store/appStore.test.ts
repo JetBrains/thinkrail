@@ -306,8 +306,13 @@ test("a run remembers when it started across retries and forgets it once it sett
 		);
 		store.handlePiEvent(agentStart, "a");
 		expect(rt("a").runStartedAt).toBe(10_000);
+		const from = rt("a").idleTurnCount ?? 0;
 		store.handlePiEvent(agentSettled(), "a");
 		expect(rt("a").runStartedAt).toBeNull();
+		const settledRun = rt("a").settledRun;
+		expect(settledRun).toMatchObject({ from, startedAt: 10_000, settledAt: 15_000 });
+		expect(settledRun?.turns[settledRun.end]).toMatchObject({ kind: "system", endedAt: 15_000 });
+		expect(settledRun?.turns.at(-1)).toBe(rt("a").turns.at(-1));
 		now.mockReturnValue(20_000);
 		store.handlePiEvent(agentStart, "a");
 		expect(rt("a").runStartedAt).toBe(20_000);

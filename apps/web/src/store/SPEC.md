@@ -322,7 +322,13 @@ roster's catalog reads ([[submodule-web-panels]]).
   length when the chat was last idle — set on `agent_settled` and by hydration/reconcile while not
   streaming, `null` when first read mid-run — so `chat` can tell the next run's turns from the closed
   rounds before it) / **`settlementTick`** (browser-local, monotonically incremented for every
-  `agent_settled`, so batched start+settle still exposes the completion edge to chat layout) / `model` /
+  `agent_settled`, so batched start+settle still exposes the completion edge to chat layout) /
+  **`settledRun`** (written in the same fold: a slice of the turns as settled — from the reply before the run
+  to the closer it inserted, so it retains at most about one round; with no known idle count (read mid-run)
+  the run is taken to start at the last prompt — with the closer's and the run's first
+  turn's indices rebased into it, plus the browser-local `runStartedAt` and settle time,
+  so the island's outcome flash reads one consistent snapshot even when start and settle arrive in one update
+  or a later transcript sync replaces the turns) / `model` /
   `thinkingLevel` / **`eventRevision`** (browser-local, incremented for every
   received Pi event; the compare-and-install fence for an authoritative transcript read) /
   **`syncedConnectionGeneration`** (which connected host generation the runtime's transcript was last read

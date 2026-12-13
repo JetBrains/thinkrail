@@ -1657,8 +1657,13 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     model · effort — those the run's latest response reports (`liveRunModel`), the current selection only
     before its first response, so switching models mid-response never relabels it — the live run's tool calls (`liveRoundToolCount`, counted from the elapsed time's run
     boundary, so a TODO nudge after a settled round starts at zero) and context %.
-  - **Outcome flash**: on a new `settlementTick` the idle island shows the `turnDivider` outcome of the round
-    its closer ends (`settledRoundEnd` — a resource completion appended after the closer is not the round)
+  - **Outcome flash**: on a new `settlementTick` the idle island shows the `turnDivider` outcome computed from
+    the store's `settledRun` snapshot — the turns as settled, ending at the closer that settle inserted (a
+    resource completion appended after it is not the round), immune to a later transcript sync reshaping the
+    live turns; receipts are still read live, so a late one fills in the file count. A run with no visible
+    opener (a TODO nudge after an idle chat) is timed on the browser clock alone (settle − start), counts only
+    its own turns, and matches receipts and artifacts after the last earlier reply's host timestamp (however
+    many appended completions sit between), or none when there is no such reply (review findings, 2026-12)
     (*Done in 6s · 1 file changed*, Stopped, Error) for 3 s (`useRoundOutcome`), reusing `roundStatus`
     and the divider's own inputs (`useDividerSources`). The file count is the receipt-backed one and is
     left out until the host's turn receipt arrives (a zero-change run records none): counting
@@ -2390,7 +2395,8 @@ its control. Pinning or unpinning moves focus to the Pin of the card's new place
 waits the shared double-click window (`DOUBLE_CLICK_SETTLE_MS`) before it opens the preview tab and a
 double-click opens a kept tab instead: the tab replaces the chat — and the card — in their group, so an
 immediate preview would swallow the double-click. That pending preview dies with the card: Esc, ×, Open
-all, an outside press, the card leaving or unmounting all cancel it, so a dismissed card never opens a tab
+all, an outside press (at pointerdown — the popover only dismisses on the click), the card leaving or
+unmounting all cancel it, so a dismissed card never opens a tab
 later (review finding, 2026-12). `ChatResourcesCard` reads the chat's turns only while
 the card is shown, for the per-server tallies (`mcpServerUsage`, one pass over the `mcpServerCalls`
 attribution, keyed by server name in a null-prototype map read by own entries only — a server may be called
@@ -2437,7 +2443,8 @@ differently from the sanitized pi name of one without details — not the three 
 connected — unknown otherwise, so "of T" drops. Below it sit pi's last status line(s) for that server
 with their time, read from the store's held `mcp.status` snapshot of this chat (fresh because the shown
 tab watches the workspace), then the calls: newest first (the detail runs the chat's generation-aware
-transcript sync, `useTranscriptSync`, itself, so a reconnect refreshes them even with the chat tab closed —
+transcript sync, `useTranscriptSync`, itself, so a reconnect refreshes them even with the chat tab closed;
+concurrent syncs of one session, generation and revision share a single read (`sharedSynchronizeTranscript`) —
 review finding, 2026-12), one row per call on a shared column grid
 (Time · Tool · Arguments · Result · Show in chat; under a 36rem tab the row reflows — time and tool on its
 first line, arguments and result under the tool, Show in chat on a line of its own — so neither name nor

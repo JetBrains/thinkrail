@@ -12,7 +12,7 @@ import {
 	roundOutcomeOf,
 	streamStatus,
 } from "./LiveActivity";
-import { liveRoundToolCount, liveRunModel, settledRoundEnd, turnDivider } from "./rows";
+import { liveRoundToolCount, liveRunModel, turnDivider } from "./rows";
 import { formatElapsed } from "./SessionStatsBar";
 import type { ChatTurn } from "./types";
 
@@ -301,20 +301,73 @@ test("the flash counts the files the divider's receipt reports, and none while t
 	expect(roundOutcomeOf(settled)?.changedFiles).toBe(2);
 });
 
-test("the settled round ends at its closer, not at a resource completion appended after it", () => {
+test("a run with no visible opener times its outcome on the browser clock and matches only its own receipt", () => {
+	const reply = (id: string, timestamp: number | undefined) =>
+		({
+			kind: "assistant",
+			id,
+			streaming: false,
+			message: { role: "assistant", content: [{ type: "text", text: "ok" }], timestamp },
+		}) as unknown as ChatTurn;
 	const turns: ChatTurn[] = [
-		{ kind: "user", id: "u1", message: { role: "user", content: "fix it", timestamp: 10_000 } },
-		assistant("a1", [{ type: "text", text: "Done." }]),
-		{ kind: "system", id: "s1", endedAt: 16_000 },
-		{
-			kind: "backgroundCommandCompletion",
-			id: "c1",
-			details: { delivery: "appended" },
-			timestamp: 16_100,
-		} as unknown as ChatTurn,
+		{ kind: "user", id: "u1", message: { role: "user", content: "go", timestamp: 0 } },
+		reply("a1", 1_000),
+		{ kind: "system", id: "s1", endedAt: 2_000 },
+		reply("a2", 590_500),
+		{ kind: "error", id: "e2", text: "boom", failure: { kind: "provider" } } as unknown as ChatTurn,
 	];
-	expect(settledRoundEnd(turns)).toBe(2);
-	expect(roundOutcomeOf(turnDivider(turns, settledRoundEnd(turns)))?.outcome).toBe("done");
-	expect(roundOutcomeOf(turnDivider(turns, turns.length - 1))?.outcome).not.toBe("done");
-	expect(settledRoundEnd([turns[0] as ChatTurn])).toBe(0);
+	const receipt = (id: string, startedAt: number, path: string): TurnChangeSet => ({
+		id,
+		workspaceId: "ws",
+		sessionId: "s",
+		startedAt,
+		settledAt: startedAt + 500,
+		baseTree: "a".repeat(40),
+		headTree: "b".repeat(40),
+		changes: [{ path, status: "modified" }],
+	});
+	const receipts = [receipt("r0", 0, "old.ts"), receipt("r1", 589_990, "new.ts")];
+	const divider = (
+		list: ChatTurn[],
+		run: { from: number; startedAt: number | null; settledAt: number },
+	) => turnDivider(list, 4, undefined, receipts, undefined, undefined, undefined, undefined, run);
+	const own = divider(turns, { from: 3, startedAt: 600_000, settledAt: 601_000 });
+	expect(roundOutcomeOf(own)).toMatchObject({
+		outcome: "error",
+		elapsedMs: 1_000,
+		changedFiles: 1,
+	});
+	expect(own?.changedFiles).toEqual(["new.ts"]);
+	const unanchored = divider(
+		[turns[0], reply("a1", undefined), turns[2], turns[3], turns[4]] as ChatTurn[],
+		{ from: 3, startedAt: 600_000, settledAt: 601_000 },
+	);
+	expect(roundOutcomeOf(unanchored)).toMatchObject({ elapsedMs: 1_000, changedFiles: null });
+	const appended = {
+		kind: "backgroundCommandCompletion",
+		id: "c1",
+		details: { delivery: "appended" },
+		timestamp: 2_100,
+	} as unknown as ChatTurn;
+	const pastCompletion = turnDivider(
+		[turns[0], turns[1], turns[2], appended, turns[3], turns[4]] as ChatTurn[],
+		5,
+		undefined,
+		receipts,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		{ from: 4, startedAt: 600_000, settledAt: 601_000 },
+	);
+	expect(pastCompletion?.changedFiles).toEqual(["new.ts"]);
+	expect(
+		roundOutcomeOf(
+			turnDivider(turns, 2, undefined, receipts, undefined, undefined, undefined, undefined, {
+				from: 0,
+				startedAt: 0,
+				settledAt: 2_000,
+			}),
+		)?.elapsedMs,
+	).toBe(2_000);
 });
