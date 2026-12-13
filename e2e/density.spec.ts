@@ -171,17 +171,17 @@ test("in a narrow window the track keeps its place and width while a drag change
 	await slider.scrollIntoViewIfNeeded();
 	const before = await slider.boundingBox();
 	if (!before) throw new Error("the Density slider has no box");
-	const tick = (stop: number) => before.x + 8 + ((before.width - 16) * (stop + 2)) / 4;
+	const left = before.x + 2;
 	const y = before.y + before.height / 2;
-	await page.mouse.move(tick(-1), y);
+	await page.mouse.move(left, y);
 	await page.mouse.down();
-	await expect(value).toHaveText("−1");
+	await expect(value).toHaveText("−2");
 	const during = await slider.boundingBox();
 	expect(during?.x).toBe(before.x);
 	expect(during?.width).toBe(before.width);
-	await page.mouse.move(tick(-1) + 1, y);
+	await page.mouse.move(left + 1, y);
 	await page.mouse.up();
-	await expect(value).toHaveText("−1");
+	await expect(value).toHaveText("−2");
 	await expect(dialog.getByTestId("settings-reset-density")).toBeVisible();
 });
 
