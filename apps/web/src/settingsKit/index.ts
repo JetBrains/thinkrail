@@ -33,7 +33,12 @@ export { SettingsNotice, type SettingsNoticeVariant } from "./SettingsNotice";
 export { SettingsNumberField } from "./SettingsNumberField";
 export { type SettingsBack, SettingsPage, SettingsSections } from "./SettingsPage";
 export { type SettingsReset, SettingsRow } from "./SettingsRow";
-export { SettingsRangeTrack, SettingsSlider } from "./SettingsSlider";
+export {
+	SettingsRangeTrack,
+	SettingsSlider,
+	SettingsSliderScale,
+	sliderOffsetLabel,
+} from "./SettingsSlider";
 export { type SettingsTab, SettingsTabs } from "./SettingsTabs";
 export { SettingsDialogContainer, useSettingsDialogContainer } from "./settingsDialogContainer";
 export { SETTINGS_INPUT, type SettingsDraft, useSettingsDraft } from "./settingsDraft";

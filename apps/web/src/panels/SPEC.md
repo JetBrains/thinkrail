@@ -455,7 +455,7 @@ treatment.
   right of the switch row collapses All, or — only in Changed's Tree view with at least one change —
   every changed-tree folder (`changeTreeFolderPaths`)), `FileTree`, `SpecsPanel`, `ReviewPanel`,
   `ChangesPanel` (the changed files under a fixed **panel-header row** — `h-panel-header-row`
-  (`--panel-header-row-height`, currently 28px), shared structural geometry with workbench Group Headers
+  (`--panel-header-row-height`, 28px at the default density), shared structural geometry with workbench Group Headers
   and the chat header, not a value pinned here — that says **what** is being diffed via the
   **`ChangesScopeMenu`** scope pill + the shared **`BranchPicker`** target-branch pill, plus the
   **List | Tree** toggle (`store.changesView`, app-wide) switching a flat list and a folder
@@ -1374,8 +1374,8 @@ a project picker, the prompt hero, and the reused
   catalog and issues through `onThemesChange`, so a dropped file appears in the lists without reopening.
   Right after the theme group, a **Density** group (`DensitySettings.tsx`, scope tag *This computer*) holds
   one row, **Interface density** (`density`): a cheap `SettingsSlider` over the five stops −2…+2 (step 1,
-  marker at Default) between *Denser* and *Roomier* captions, its value cell reading Default / ±1 / ±2 — the
-  Text weight row's shape. Each step calls the store's `setDensity` at once, so the whole UI reflows while
+  marker at Default) in a `SettingsSliderScale` between *Denser* and *Roomier* captions, its value cell
+  reading Default / ±1 / ±2 — the Text weight row's shape, which uses the same scale. Each step calls the store's `setDensity` at once, so the whole UI reflows while
   the thumb moves and there is no separate commit; Reset is the client-preference reset to 0, its width
   reserved at Default so the track never moves under a drag (Text weight's row reserves it too). The value is
   the client-local `density` ([[submodule-web-store]], applied by `shell/densityPreference`); what a stop

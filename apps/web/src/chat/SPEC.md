@@ -1035,7 +1035,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   rendered row chrome (row and bubble padding, paragraph gaps, the prose line height, the height floor) and move with it: a density
   pass once left them stale, which flipped Virtuoso’s measurement corrections from growth to shrink and stranded
   a newest-first return-to-latest detached (`chat-scroll.spec.ts`). The user's Density setting moves only the
-  activity chrome ([[web-spacing]]), so activity rows and tool cards are estimated from the live
+  activity chrome ([[web-spacing]]), so activity rows and card-chrome tools (a ToolCard header, interactive or
+  not; a `bare` tool such as `present_files` has none and keeps its estimate) are estimated from the live
   `--activity-row-height` (`readActivityRowHeight`, read when `density` changes, which also clears the estimate
   cache, like a message-order switch); prose, bubbles and row padding stay fixed at every stop. Bounded pixel and
   item overscan lets nearby outliers replace estimates before coarse input exhausts a false range. Native
@@ -1465,7 +1466,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   **live catalog** — `ChatView` resolves the session's model through `store`'s `selectCatalogModel`
   before passing it down, so a `model.refresh` that changes what a model supports changes the offered
   levels with it), `SessionStatsBar` (the pi-style usage formatters), `ChatHeader` (the **Chat header**: a fixed
-  **panel-header row** — `h-panel-header-row` (`--panel-header-row-height`, currently 28px), the shared
+  **panel-header row** — `h-panel-header-row` (`--panel-header-row-height`, 28px at the default density), the shared
   structural geometry with workbench Group Headers and the Changes toolbar, not a value pinned here; it never
   scrolls. Its right side keeps only the **cost** and a short **context** figure (`▰▰▱ 31%`, a button that
   opens the Context tool) and a `⋯` menu (`chat-header-more`) — user decision 2026-12, made with the idle

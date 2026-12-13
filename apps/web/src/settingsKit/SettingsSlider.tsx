@@ -87,6 +87,8 @@ export function SettingsSlider({
 		if (next === null) return;
 		event.preventDefault();
 		onChange(next);
+		const input = event.currentTarget;
+		requestAnimationFrame(() => input.scrollIntoView({ block: "nearest", inline: "nearest" }));
 	};
 
 	return (
@@ -114,5 +116,45 @@ export function SettingsSlider({
 				onBlur={onCommit}
 			/>
 		</SettingsRangeTrack>
+	);
+}
+
+export function sliderOffsetLabel(value: number, defaultLabel: string): string {
+	return value === 0 ? defaultLabel : value > 0 ? `+${value}` : `−${-value}`;
+}
+
+export interface SettingsSliderScaleProps {
+	lowLabel: string;
+	highLabel: string;
+	valueText: string;
+	reservedTexts: readonly string[];
+	valueTestId?: string;
+	children: ReactNode;
+}
+
+export function SettingsSliderScale({
+	lowLabel,
+	highLabel,
+	valueText,
+	reservedTexts,
+	valueTestId,
+	children,
+}: SettingsSliderScaleProps) {
+	return (
+		<div className="flex items-center gap-8 text-text-muted tr-text-metadata">
+			<span className="shrink-0">{lowLabel}</span>
+			<div className="w-160 min-w-0">{children}</div>
+			<span className="shrink-0">{highLabel}</span>
+			<span className="grid shrink-0 justify-items-end text-text-default tr-text-ui">
+				{reservedTexts.map((text) => (
+					<span key={text} aria-hidden="true" className="invisible col-start-1 row-start-1">
+						{text}
+					</span>
+				))}
+				<span data-testid={valueTestId} className="col-start-1 row-start-1">
+					{valueText}
+				</span>
+			</span>
+		</div>
 	);
 }
