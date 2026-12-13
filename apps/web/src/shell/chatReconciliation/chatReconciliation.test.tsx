@@ -387,3 +387,25 @@ test("a chat route whose transcript loses to a kept resource's read still places
 
 	expect(opens()).toContainEqual(expect.objectContaining({ sessionId: "closed" }));
 });
+
+test("a kept resource's read that beats a passive auto-open's still lets the passive open place its chat", async () => {
+	useAppStore.getState().closeChatRuntime("todo");
+	useAppStore.setState((state) => ({
+		tabsByWorkspace: {
+			...state.tabsByWorkspace,
+			[workspaceId]: (state.tabsByWorkspace[workspaceId] ?? []).filter(
+				(tab) => tab.kind !== "chat" || tab.sessionId !== "todo",
+			),
+		},
+	}));
+	commit(withResourceTab(["kept", "closed"], "todo"));
+	await mount();
+	await reply([summary("kept"), summary("closed"), summary("todo")]);
+	expect(transcripts.map((read) => read.sessionId)).toEqual(["todo"]);
+	const installed = hydrateChatResource(workspaceId, "todo");
+	await resolveRead(1, "todo");
+	expect(await installed).toBe(true);
+	await resolveRead(0, "todo");
+
+	expect(opens()).toContainEqual(expect.objectContaining({ sessionId: "todo" }));
+});
