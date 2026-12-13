@@ -118,7 +118,7 @@ export interface McpCallsSummary {
 
 export function mcpCallsSummary(calls: readonly McpServerCall[]): McpCallsSummary {
 	const tools = new Set(
-		calls.filter((call) => call.toolName.startsWith(MCP_TOOL_PREFIX)).map((call) => call.tool),
+		calls.filter((call) => call.toolName.startsWith(MCP_TOOL_PREFIX)).map((call) => call.toolName),
 	);
 	return {
 		calls: calls.length,
