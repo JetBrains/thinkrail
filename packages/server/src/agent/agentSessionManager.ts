@@ -1763,12 +1763,14 @@ function hasErrorCode(error: unknown, code: string): boolean {
 }
 
 /** Null when the file is not a pi session: pi's own listing skips those too. */
-async function readSessionFileIdentity(path: string): Promise<SessionFileIdentity | null> {
+export async function readSessionFileIdentity(path: string): Promise<SessionFileIdentity | null> {
 	const input = createReadStream(path, { encoding: "utf8" });
 	const lines = createInterface({ input, crlfDelay: Number.POSITIVE_INFINITY });
 	try {
+		let sawContent = false;
 		for await (const line of lines) {
 			if (!line.trim()) continue;
+			sawContent = true;
 			let entry: unknown;
 			try {
 				entry = JSON.parse(line);
@@ -1785,6 +1787,7 @@ async function readSessionFileIdentity(path: string): Promise<SessionFileIdentit
 			const headerCwd = Reflect.get(entry, "cwd");
 			return { id, cwd: typeof headerCwd === "string" ? headerCwd : "" };
 		}
+		if (!sawContent) return null;
 		throw new Error("session header is missing");
 	} catch (error) {
 		throw new Error(`Session transcript is unreadable or malformed: ${path}`, { cause: error });
