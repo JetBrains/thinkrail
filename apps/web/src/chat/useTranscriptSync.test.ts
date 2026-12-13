@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import type { SessionSummary } from "@thinkrail/contracts";
 import { EMPTY_RUNTIME, type SessionRuntime } from "../store/appStore";
 import {
+	sharedSynchronizeTranscript,
 	synchronizeTranscript,
 	transcriptSyncNeed,
 	transcriptSyncRetryDelay,
@@ -227,4 +228,39 @@ test("transcriptSyncNeed combines reconnect and compaction into one read", () =>
 		compactionTurnId: "compact-1",
 		reason: "reconnect",
 	});
+});
+
+test("concurrent syncs of one session, generation and revision share a single transcript read", async () => {
+	let reads = 0;
+	let release: () => void = () => {};
+	const gate = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const deps = {
+		read: async () => {
+			reads += 1;
+			await gate;
+			return { result: { summary: summary(), messages: [] }, syncedTick: 0 };
+		},
+		hydrate: () => ({ turns: [], toolResults: {}, toolResponses: {}, turnIdByMessageIndex: [] }),
+		state: () => ({
+			status: "connected" as const,
+			connectionGeneration: 6,
+			reconcileSession: () => true,
+		}),
+	};
+	const input = {
+		workspaceId: "workspace-1",
+		sessionId: "session-1",
+		expectedEventRevision: 9,
+		connectionGeneration: 6,
+		reason: "reconnect" as const,
+	};
+	const first = sharedSynchronizeTranscript(input, deps);
+	const second = sharedSynchronizeTranscript(input, deps);
+	release();
+	expect(await Promise.all([first, second])).toEqual(["applied", "applied"]);
+	expect(reads).toBe(1);
+	await sharedSynchronizeTranscript(input, deps);
+	expect(reads).toBe(2);
 });
