@@ -122,7 +122,8 @@ test("a subagent preview shows the task, its latest step and message while live,
 			{ kind: "subagent", glimpse: { now: "read · a.ts", message: "Looks good." }, error: null },
 		),
 	);
-	expect(settled).toContain("Report Looks good.");
+	expect(settled).toContain("Last message Looks good.");
+	expect(settled).not.toContain("Report");
 	expect(settled).not.toContain("Now");
 	expect(
 		text(

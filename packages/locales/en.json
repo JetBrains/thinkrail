@@ -2018,7 +2018,6 @@
 	"resources.preview.mcpSignIn": "The server needs you to sign in before this chat can use it. Sign in from Settings › MCP servers.",
 	"resources.preview.now": "Now",
 	"resources.preview.outputFailed": "Couldn't read the output.",
-	"resources.preview.report": "Report",
 	"resources.preview.transcriptFailed": "Couldn't read the transcript.",
 	"resources.result.awaitingReply": "Agent replies after your next message",
 	"resources.result.background": "Background",

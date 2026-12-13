@@ -241,11 +241,12 @@ export function ResourcesCard(props: ResourcesCardProps) {
 	const columns = [workColumn("command"), workColumn("subagent")].filter(
 		(column): column is ColumnModel => column !== null,
 	);
-	const usage = props.mcpUsage ?? {};
+	const usage = props.mcpUsage;
+	const usageOf = (name: string) => (usage && Object.hasOwn(usage, name) ? usage[name] : undefined);
 	const shown = (props.mcpServers ?? []).filter((server) => isMcpAttentionState(server.state));
 	if (props.mcpServers && shown.length > 0) {
 		const unused = props.mcpServers.filter(
-			(server) => (usage[server.name]?.calls ?? 0) === 0 && !isMcpAttentionState(server.state),
+			(server) => (usageOf(server.name)?.calls ?? 0) === 0 && !isMcpAttentionState(server.state),
 		).length;
 		columns.push({
 			kind: "mcp",
@@ -274,7 +275,7 @@ export function ResourcesCard(props: ResourcesCardProps) {
 					<McpCardRow
 						key={server.name}
 						server={server}
-						usage={usage[server.name]}
+						usage={usageOf(server.name)}
 						now={props.now}
 						onOpen={(intent) => props.onOpen(target, intent)}
 						wrapTrigger={previewOn({ kind: "mcp", server }, target)}

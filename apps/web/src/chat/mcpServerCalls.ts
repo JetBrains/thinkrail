@@ -1,5 +1,6 @@
 import { assistantToolCallsAreExecutable } from "@thinkrail/contracts";
 import type { ToolStatus } from "@thinkrail/extension-api/web";
+import { nullProto } from "@/lib";
 import type { McpUsage } from "./resources";
 import { MCP_TOOL_PREFIX, mcpText, readMcpToolDetails } from "./tools/mcp/mcpResult";
 import type { ChatTurn, ToolResultState } from "./types";
@@ -144,7 +145,7 @@ export function mcpServerUsage(
 	toolResults: Readonly<Record<string, ToolResultState>>,
 	servers: readonly string[],
 ): Record<string, McpUsage> {
-	const usage: Record<string, McpUsage> = {};
+	const usage = nullProto<Record<string, McpUsage>>();
 	forEachMcpCall(turns, toolResults, servers, (server, call) => {
 		if (!servers.includes(server)) return;
 		const failed = mcpCallStatus(call) === "error";

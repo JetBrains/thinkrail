@@ -2373,7 +2373,8 @@ waits the shared double-click window (`DOUBLE_CLICK_SETTLE_MS`) before it opens 
 double-click opens a kept tab instead: the tab replaces the chat — and the card — in their group, so an
 immediate preview would swallow the double-click. `ChatResourcesCard` reads the chat's turns only while
 the card is shown, for the per-server tallies (`mcpServerUsage`, one pass over the `mcpServerCalls`
-attribution). *Superseded (2026-12, user-settled):* the per-kind bubble cards with an Open Resources
+attribution, keyed by server name in a null-prototype map read by own entries only — a server may be called
+`constructor`). *Superseded (2026-12, user-settled):* the per-kind bubble cards with an Open Resources
 footer and a Stop all confirmed by `ChatView`'s own `StopAllSubagentsDialog` — Stop all now lives only in
 the Resources tool, which keeps its dialog.
 

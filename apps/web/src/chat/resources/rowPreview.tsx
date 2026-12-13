@@ -385,7 +385,7 @@ function SubagentProgress({
 	}
 	if (!live) {
 		return (
-			<Section label={t("resources.preview.report")}>
+			<Section label={t("resources.preview.lastMessage")}>
 				{glimpse.message ? (
 					<p className="line-clamp-3 text-text-muted">{glimpse.message}</p>
 				) : (

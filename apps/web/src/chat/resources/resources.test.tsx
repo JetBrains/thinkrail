@@ -277,6 +277,15 @@ test("the card shows Commands, Subagents and MCP columns of one-line live rows o
 	expect(stale("refreshing")).toContain("updating");
 });
 
+test("an MCP server named like an object property reads no usage from a plain usage map", () => {
+	const html = renderCard({
+		mcpServers: [{ name: "constructor", state: "pending-approval", transport: "stdio" }],
+		mcpUsage: {},
+	});
+	expect(columnHtml(html, "mcp")).toContain('data-name="constructor"');
+	expect(visibleText(html)).not.toContain("NaN");
+});
+
 test("the card lists only live work — no +N done, no finished rows — kind icons head its columns, and the MCP column lists only servers that need attention", () => {
 	const live = renderCard({
 		commands: [command],
