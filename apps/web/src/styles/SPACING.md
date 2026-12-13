@@ -132,7 +132,8 @@ their own. Nothing else reads the setting to size itself.
   smaller stops.
 - **Scope.** One-line list rows and header strips follow density. Text size, chat prose, user bubbles and
   the gaps between messages, the top bar, two-line rows (a workspace with its branch, the model picker,
-  palette rows with a subtitle) and dialog option rows do not. The transcript's row estimates read
+  palette rows with a subtitle) and dialog option rows do not — a `SettingsChoice` placed in a dialog opts out
+  with `density={false}`. The transcript's row estimates read
   `--activity-row-height` ([[submodule-web-chat]]) because activity chrome is the only transcript geometry
   that moves.
 

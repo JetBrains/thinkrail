@@ -141,10 +141,12 @@ export function SettingsSliderScale({
 	children,
 }: SettingsSliderScaleProps) {
 	return (
-		<div className="flex items-center gap-8 text-text-muted tr-text-metadata">
-			<span className="shrink-0">{lowLabel}</span>
-			<div className="w-160 min-w-0">{children}</div>
-			<span className="shrink-0">{highLabel}</span>
+		<div className="flex flex-wrap items-center justify-end gap-x-8 gap-y-4 text-text-muted tr-text-metadata">
+			<div className="flex min-w-0 grow items-center gap-8">
+				<span className="shrink-0">{lowLabel}</span>
+				<div className="min-w-96 grow basis-160">{children}</div>
+				<span className="shrink-0">{highLabel}</span>
+			</div>
 			<span className="grid shrink-0 justify-items-end text-text-default tr-text-ui">
 				{reservedTexts.map((text) => (
 					<span key={text} aria-hidden="true" className="invisible col-start-1 row-start-1">
