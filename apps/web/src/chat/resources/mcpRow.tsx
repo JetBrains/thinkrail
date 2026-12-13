@@ -7,8 +7,8 @@ import { cn } from "@thinkrail/ui/utils";
 import { type KeyboardEvent, type ReactElement, type ReactNode, useId } from "react";
 import {
 	isMcpActiveState,
-	mcpNeedsAction,
 	type McpStateTone,
+	mcpNeedsAction,
 	mcpStateTone,
 	mcpStatusLabel,
 	relativeTime,
