@@ -58,13 +58,13 @@ import { useLoadWorkspaceTurns } from "../panels/useWorkspaceTurns";
 import {
 	createChangesTab,
 	type EditorTab,
-	editorSessionId,
 	isChatWorkspace,
 	isConnectedGeneration,
 	isDefaultWorkspace,
 	isExternalWorkspace,
 	isFileComparison,
 	type LayoutIntent,
+	planSummarySessionIds,
 	selectArtifactsUnseen,
 	selectCanRenameChat,
 	selectChatWorkspaceFirstPrompt,
@@ -463,14 +463,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 	const workspace = useAppStore((state) => selectWorkspaceById(state, workspaceId));
 	const contextProject = useAppStore(selectContextProject);
 	const editorTabs = useAppStore((state) => state.tabsByWorkspace[workspaceId] ?? NO_EDITOR_TABS);
-	const planSessionIds = useMemo(() => {
-		const seen = new Set<string>();
-		for (const tab of editorTabs) {
-			const sid = editorSessionId(tab);
-			if (sid) seen.add(sid);
-		}
-		return [...seen];
-	}, [editorTabs]);
+	const planSessionIds = useMemo(() => planSummarySessionIds(editorTabs), [editorTabs]);
 	const chatStarting = useAppStore((state) => (state.chatStartsByWorkspace[workspaceId] ?? 0) > 0);
 	const deletedSessions = useAppStore((state) => state.deletedSessionsByWorkspace[workspaceId]);
 	const terminalClose = useTerminalClose();

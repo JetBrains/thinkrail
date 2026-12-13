@@ -593,7 +593,8 @@ the **capability** registers with the pi session server-side (custom tool or pi 
 into it at app bootstrap (`main.tsx`), before any lazy view loads: the plan and review panes derive
 interaction state from the registry's `interactive` registrations, so the registry must be complete before
 the first transcript is read, not only once the chat view mounts. Built-in app renderers retain their local
-side-effect registrations (`tools/register`, loaded with `ChatView`).
+side-effect registrations (`tools/register`, loaded with `ChatView` and with `ResourceTab`, whichever entry
+chunk mounts first).
 Render contracts (`ToolRenderProps`, `ToolStatus`, registration metadata) and pure argument/result
 helpers come from `@thinkrail/extension-api/web`, not chat internals. `Markdown` imports the named
 `MermaidView` from `@thinkrail/ext-visualize/web` for fenced mermaid; highlighted fences and `CodeBlock`
@@ -2237,7 +2238,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   existing note) is the side-effect-only hook `useAutoPlanSummary(workspaceId, sessionId)`, mounted by
   `shell/WorkspaceWorkbench` through one `PlanSummaryAutoDraft` anchor per unique sessionId of any open
   session-backed tab (chat, the live Plan page, the markdown plan `doc` export) via
-  `editorSessionId(tab)`, so it fires regardless of which tab is selected or which plan surface is
+  `editorSessionId(tab)` — never a resource tab, whose session id only ties it to its chat for pruning, so
+  inspecting a resource never triggers model work (review finding, 2026-12) — so it fires regardless of which tab is selected or which plan surface is
   open. Plan writes signal other mounted `useChatTodos` instances for the same chat to refetch.
   Frontend-local workspace view state
   persists the Plan page as a registered `todo-plan` reference (resolver kind + session identity,

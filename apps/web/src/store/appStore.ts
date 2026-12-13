@@ -366,6 +366,15 @@ export function resourceTabId(
 	return tupleKey("resource", workspaceId, sessionId, resource, resourceId);
 }
 
+export function planSummarySessionIds(tabs: readonly EditorTab[]): string[] {
+	const seen = new Set<string>();
+	for (const tab of tabs) {
+		const sessionId = tab.kind === "resource" ? null : editorSessionId(tab);
+		if (sessionId) seen.add(sessionId);
+	}
+	return [...seen];
+}
+
 export function editorSessionId(tab: EditorTab): string | null {
 	if (tab.kind === "chat" || tab.kind === "plan" || tab.kind === "resource") return tab.sessionId;
 	return tab.kind === "doc" ? tab.sourceId : null;
