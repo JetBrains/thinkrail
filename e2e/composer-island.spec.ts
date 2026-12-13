@@ -400,6 +400,17 @@ test("a card row previews on click and keeps on double-click, and Open all hands
 
 		await subagents.click();
 		await row("child-scout").click();
+		const scroll = await box(page.getByTestId("chat-scroll").filter({ visible: true }));
+		await page.mouse.move(scroll.x + scroll.width / 2, scroll.y + 40);
+		await page.mouse.down();
+		await page.waitForTimeout(400);
+		await expect(page.locator('[data-testid="editor-tab"][data-kind="resource"]')).toHaveCount(0);
+		await page.mouse.up();
+		await expect(card).toHaveCount(0);
+		await expect(chatTab).toHaveAttribute("data-active", "true");
+
+		await subagents.click();
+		await row("child-scout").click();
 		await expect(resourceTab("scout")).toHaveAttribute("data-preview", "true");
 		await expect(page.getByTestId("resource-tab")).toHaveAttribute("data-resource", "subagent");
 

@@ -1,6 +1,6 @@
 import { Popover, PopoverAnchor, PopoverContent } from "@thinkrail/ui/popover";
 import { cn } from "@thinkrail/ui/utils";
-import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { DOUBLE_CLICK_SETTLE_MS } from "@/lib";
 import {
@@ -104,8 +104,9 @@ export function useResourcesCard({
 		if (!placement) clearTimeout(pendingPreview.current);
 	}, [placement]);
 	useEffect(() => () => clearTimeout(pendingPreview.current), []);
+	const cancelPreview = useCallback(() => clearTimeout(pendingPreview.current), []);
 	const dismiss = () => {
-		clearTimeout(pendingPreview.current);
+		cancelPreview();
 		setState(CLOSED);
 	};
 
@@ -158,6 +159,7 @@ export function useResourcesCard({
 		focusPin,
 		open,
 		close: dismiss,
+		cancelPreview,
 		openAll: () => {
 			dismiss();
 			revealTool();
@@ -278,7 +280,20 @@ export function FloatingResourcesCard({
 }: ShownCardProps & { boundary: HTMLElement | null }) {
 	const outside = useRef(false);
 	const content: RefObject<HTMLDivElement | null> = useRef(null);
-	if (card.placement !== "floating") return null;
+	const floating = card.placement === "floating";
+	const { cancelPreview } = card;
+	useEffect(() => {
+		if (!floating) return;
+		const onPointerDown = (event: PointerEvent) => {
+			const { target } = event;
+			if (!(target instanceof Node) || content.current?.contains(target)) return;
+			if (target instanceof Element && target.closest(`[${RESOURCES_OPENER}]`)) return;
+			cancelPreview();
+		};
+		document.addEventListener("pointerdown", onPointerDown, true);
+		return () => document.removeEventListener("pointerdown", onPointerDown, true);
+	}, [floating, cancelPreview]);
+	if (!floating) return null;
 	const opensDown = card.edge === "header";
 	return (
 		<Popover
