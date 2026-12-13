@@ -179,7 +179,7 @@ export function IslandBubbles({
 			aria-label={t("chat.bubbles.label")}
 			onFocus={placement === "footer" ? undefined : stopFocus}
 			onBlur={placement === "footer" ? undefined : stopFocus}
-			className="m-0 flex shrink-0 flex-wrap items-center justify-end gap-4 border-0 p-0"
+			className="m-0 flex max-w-full shrink-0 flex-wrap items-center justify-end gap-4 border-0 p-0"
 		>
 			{subagents > 0 ? (
 				<Bubble

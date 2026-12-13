@@ -177,6 +177,22 @@ export function footerFit({
 
 const FULL_FOOTER: FooterFit = { ownRow: false, compactPicker: false };
 
+const ISLAND_MIN_WIDTH = 160;
+
+export function islandNeedsOwnRow({
+	available,
+	model,
+	bubbles,
+	space,
+}: {
+	available: number;
+	model: number;
+	bubbles: number;
+	space: number;
+}): boolean {
+	return bubbles > 0 && model + bubbles + 2 * space + ISLAND_MIN_WIDTH > available;
+}
+
 const stopFocus = (event: FocusEvent) => event.stopPropagation();
 
 function contentWidth(element: HTMLElement): number {
@@ -219,6 +235,34 @@ function useFooterFit(
 		return () => observer.disconnect();
 	}, [active, shellRef, bubblesRef, controlsRef]);
 	return active ? fit : FULL_FOOTER;
+}
+
+function useIslandRow(
+	active: boolean,
+	rowRef: { current: HTMLElement | null },
+	modelRef: { current: HTMLElement | null },
+	bubblesRef: { current: HTMLElement | null },
+): boolean {
+	const [ownRow, setOwnRow] = useState(false);
+	useLayoutEffect(() => {
+		const row = rowRef.current;
+		const bubbles = bubblesRef.current;
+		if (!active || !row || !bubbles) return;
+		const measure = () =>
+			setOwnRow(
+				islandNeedsOwnRow({
+					available: contentWidth(row),
+					model: modelRef.current?.getBoundingClientRect().width ?? 0,
+					bubbles: bubbles.getBoundingClientRect().width,
+					space: Number.parseFloat(getComputedStyle(row).columnGap) || 0,
+				}),
+			);
+		measure();
+		const observer = new ResizeObserver(measure);
+		for (const element of [row, bubbles, modelRef.current]) if (element) observer.observe(element);
+		return () => observer.disconnect();
+	}, [active, rowRef, modelRef, bubblesRef]);
+	return active && ownRow;
 }
 
 function isIslandPress({ button, target }: MouseEvent<HTMLElement>, shell: HTMLElement | null) {
@@ -431,6 +475,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const editorSizerRef = useRef<HTMLDivElement | null>(null);
 	const shellRef = useRef<HTMLDivElement>(null);
 	const footerBubblesRef = useRef<HTMLDivElement>(null);
+	const islandRowRef = useRef<HTMLDivElement>(null);
+	const modelBubbleRef = useRef<HTMLSpanElement>(null);
+	const islandBubblesRef = useRef<HTMLDivElement>(null);
 	const controlsRef = useRef<HTMLDivElement>(null);
 	const [draftNeedsExpansion, setDraftNeedsExpansion] = useState(false);
 	const expanded = isStreaming || draftNeedsExpansion;
@@ -540,6 +587,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		empty,
 	});
 	const footer = useFooterFit(!collapsed, shellRef, footerBubblesRef, controlsRef);
+	const islandOwnRow = useIslandRow(
+		collapsed && background !== undefined,
+		islandRowRef,
+		modelBubbleRef,
+		islandBubblesRef,
+	);
 	const bubbleRow = footer.ownRow;
 	const footerRow = bubbleRow ? "row-start-3" : "row-start-2";
 	useLayoutEffect(() => {
@@ -936,7 +989,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 				"relative m-0 flex min-w-0 shrink-0 flex-col border-0 bg-container-workspace-bg p-0",
 				top
 					? collapsed
-						? "col-start-1 row-start-1 self-center"
+						? "col-start-1 row-start-1 self-center bg-transparent"
 						: "col-span-2 col-start-1 row-start-2 border-border-muted border-b"
 					: !collapsed && "border-border-muted border-t",
 			)}
@@ -1032,17 +1085,25 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			/>
 
 			<div
+				ref={islandRowRef}
+				data-island-row={collapsed ? (islandOwnRow ? "own" : "shared") : undefined}
 				className={cn(
 					collapsed
 						? cn(
-								"mx-auto flex w-full max-w-[var(--chat-transcript-width)] items-center justify-center gap-4",
+								"mx-auto flex w-full max-w-[var(--chat-transcript-width)] flex-wrap items-center justify-center gap-4",
 								top ? "px-8" : "p-chat-gutter",
 							)
 						: "p-chat-gutter",
 				)}
 			>
 				{collapsed && currentModel ? (
-					<span role="none" className="contents" onFocus={stopFocus} onBlur={stopFocus}>
+					<span
+						ref={modelBubbleRef}
+						role="none"
+						className="flex shrink-0"
+						onFocus={stopFocus}
+						onBlur={stopFocus}
+					>
 						<ModelEffortPicker
 							{...pickerProps}
 							variant="bubble"
@@ -1235,7 +1296,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 						/>
 					</div>
 					{collapsed && !focusInside && focusKeys.length > 0 ? (
-						<Keycaps keys={focusKeys} className="shrink-0" />
+						<Keycaps keys={focusKeys} className="shrink-0 @max-xs:hidden" />
 					) : null}
 					{collapsed || !background ? null : (
 						<div
@@ -1391,7 +1452,20 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 						</div>
 					</div>
 				</div>
-				{collapsed ? background?.(top ? "header" : "island", top) : null}
+				{collapsed && islandOwnRow ? (
+					<span aria-hidden className={cn("h-0 basis-full", top ? "order-1" : "-order-1")} />
+				) : null}
+				{collapsed && background ? (
+					<div
+						ref={islandBubblesRef}
+						className={cn(
+							"flex max-w-full shrink-0 empty:hidden",
+							islandOwnRow && (top ? "order-2 ml-auto" : "-order-2 ml-auto"),
+						)}
+					>
+						{background(top ? "header" : "island", top)}
+					</div>
+				) : null}
 			</div>
 		</fieldset>
 	);

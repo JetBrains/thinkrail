@@ -1627,6 +1627,11 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     field and handed it back to Send when the turn ended. The island and its bubbles share one row capped at
     the reading column (`--chat-transcript-width`, the Line width setting), idle and working alike — a
     360px pill squeezed the live step (user, 2026-12).
+    When sharing the row would leave the island under 160px, the bubbles take a row of their own
+    (`islandNeedsOwnRow`, re-measured on resize; the same fallback as the expanded footer): above the
+    island at the bottom edge, under it in the header, whose first row then grows. Under a 320px chat the
+    `focus.composer` keycaps hide as well, so Stop and Send always stay inside the island (review
+    finding, 2026-12: at 320px with four bubbles the island shrank to 14–18px and clipped Stop).
   - **Live activity** replaces the transcript's old status row (user-settled 2026-12): while working the
     island shows `LiveActivity` — the `RunningIcon` brand mark, phase label, `(elapsed)` — in place of
     the placeholder, and the field shrinks to a caret slot; with an unfocused draft it shrinks to icon +
