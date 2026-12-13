@@ -487,6 +487,55 @@ test("at 320px an expanded box keeps Send, its options and Stop inside it and gi
 
 const PI_EVENT_FLUSH_MS = 50;
 
+for (const order of ["oldest-first", "newest-first"] as const)
+	test(`at 320px a collapsed island with four bubbles keeps Stop and Send inside it, ${order}`, async ({
+		page,
+	}) => {
+		if (order === "newest-first")
+			await page.addInitScript(() => {
+				localStorage.setItem(`thinkrail-chat-message-order:${location.origin}`, "newest-first");
+			});
+		const seeded = await openBackgroundChat(
+			page,
+			`narrow island ${order}`,
+			(scope) =>
+				({
+					...subagentsAndDev(scope),
+					commands: [devCommand(scope.sessionId), finishedBuild(scope.sessionId)],
+					mcpServers: [{ name: "figma", state: "needs-sign-in", transport: "http" }],
+				}) as BackgroundWork,
+		);
+		try {
+			await page.setViewportSize({ width: 320, height: 720 });
+			for (const frame of toolCallReplay(
+				seeded.id,
+				{ type: "toolCall", id: "t1", name: "bash", arguments: { command: "sleep 8" } },
+				Date.now(),
+			))
+				seeded.wire.send(frame);
+			seeded.wire.push(seeded.id, {
+				type: "queue_update",
+				steering: [],
+				followUp: ["Then update the README"],
+			});
+			const bubbles = page.locator('[data-testid="island-bubbles"] button:visible');
+			await expect(bubbles).toHaveCount(4);
+			await expect(page.getByTestId("chat-composer")).toHaveAttribute("data-collapsed", "true");
+			const row = page.locator("[data-island-row]");
+			await expect(row).toHaveAttribute("data-island-row", "own");
+			const shell = await box(page.getByTestId("chat-composer-shell"));
+			for (const id of ["chat-abort", "chat-send"]) {
+				const control = await box(page.getByTestId(id));
+				expect(control.x, id).toBeGreaterThanOrEqual(shell.x);
+				expect(control.x + control.width, id).toBeLessThanOrEqual(shell.x + shell.width);
+			}
+			await page.setViewportSize({ width: 1280, height: 720 });
+			await expect(row).toHaveAttribute("data-island-row", "shared");
+		} finally {
+			rmSync(seeded.path, { force: true });
+		}
+	});
+
 test("a narrowing expanded box folds the model picker into its bubble before the bubbles leave the footer row", async ({
 	page,
 }) => {

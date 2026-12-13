@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { footerFit, isComposerCollapsed } from "./Composer";
+import { footerFit, isComposerCollapsed, islandNeedsOwnRow } from "./Composer";
 
 const base = { collapsible: true, holdOpen: false, focusInside: false, empty: true };
 
@@ -33,4 +33,12 @@ test("a short footer first folds the model picker into its bubble, then moves th
 		ownRow: true,
 		compactPicker: true,
 	});
+});
+
+test("the island's bubbles take a row of their own only when the island would drop under its minimum", () => {
+	const row = { available: 600, model: 36, space: 4 };
+	expect(islandNeedsOwnRow({ ...row, bubbles: 0, available: 100 })).toBe(false);
+	expect(islandNeedsOwnRow({ ...row, bubbles: 396 })).toBe(false);
+	expect(islandNeedsOwnRow({ ...row, bubbles: 397 })).toBe(true);
+	expect(islandNeedsOwnRow({ ...row, model: 0, bubbles: 432 })).toBe(false);
 });
