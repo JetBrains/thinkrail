@@ -527,7 +527,7 @@ test("a server's tab summarizes this chat's calls to it and Show in chat reveals
 	}
 });
 
-test("a kept server tab whose chat was closed shows that chat's calls after a reload and leads the Resources tool", async ({
+test("a kept server tab whose chat was closed shows that chat's calls after a reload, leads the Resources tool, and leaves the chat reopenable", async ({
 	page,
 }) => {
 	writeFileSync(
@@ -571,6 +571,18 @@ test("a kept server tab whose chat was closed shows that chat's calls after a re
 		await expect(pane.getByTestId("resources-scope")).not.toContainText("MCP other chat");
 		await expect(serverOption).toHaveAttribute("data-selected", "true");
 		await expect(chatTabs.filter({ hasText: "MCP kept tab chat" })).toHaveCount(0);
+
+		const kept = chatTabs.filter({ hasText: "MCP kept tab chat" });
+		const view = page.getByTestId("chat-view").filter({ visible: true });
+		await tab.getByTestId("resource-mcp-call").first().click();
+		await tab.getByTestId("mcp-call-show-in-chat").first().click();
+		await expect(kept).toHaveAttribute("data-active", "true");
+		await expect(view.getByTestId("chat-message").first()).toBeVisible();
+		await kept.getByTestId("editor-tab-close").click();
+		await expect(kept).toHaveCount(0);
+		await openPersistedChat(page, "MCP kept tab chat");
+		await expect(kept).toHaveAttribute("data-active", "true");
+		await expect(view.getByTestId("chat-message").first()).toBeVisible();
 	} finally {
 		rmSync(USER_CONFIG, { force: true });
 	}
