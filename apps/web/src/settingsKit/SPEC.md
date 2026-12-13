@@ -230,7 +230,9 @@ unit-tested on a fake DOM (`settingsFakeDom.test.ts`, which also parses static m
   `density={false}` keeps the content-sized, wrapping `py-6` option for a choice in a dialog (the Extensions
   install dialog's scope picker), which density deliberately leaves alone.
 - **`SettingsSlider`** is a native range over `SettingsRangeTrack`; it steps on ←/→ itself so the walk
-  sees only the edges, and commits on key-up, pointer-up and blur. After a keyboard step it scrolls itself
+  sees only the edges, and commits on key-up, pointer-up and blur. It owns Page Up / Page Down as well — a
+  tenth of the range, never less than a step (the native range's own page step, now through the same path)
+  — because the native key changed the value behind the reveal below. After a keyboard step it scrolls itself
   to the nearest edge on the next frame, because a step can reflow the page above it (Density resizes
   every settings row) and the next arrow would otherwise change a control the user cannot see. Its row
   passes `reset.reserve`. **`SettingsSliderScale`** lays the slider out between its low/high captions with
