@@ -11,6 +11,7 @@ import {
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { shot } from "./fixtures/screenshots";
 import { seedWorkspaceSession } from "./fixtures/sessions";
+import { E2eWire } from "./fixtures/wire";
 
 const BASE_TS = 1_700_950_000_000;
 const CHAT = "Density probe";
@@ -183,6 +184,35 @@ test("in a narrow window the track keeps its place and width while a drag change
 	await page.mouse.up();
 	await expect(value).toHaveText("−2");
 	await expect(dialog.getByTestId("settings-reset-density")).toBeVisible();
+});
+
+test("at phone width in a language with long captions both sliders keep a usable track", async ({
+	page,
+	baseURL,
+}) => {
+	if (!baseURL) throw new Error("The locale switch needs the isolated host URL");
+	await page.setViewportSize({ width: 320, height: 700 });
+	await openFixtureProject(page);
+	const wire = await E2eWire.connect(Number(new URL(baseURL).port));
+	try {
+		await wire.request("settings.update", { config: { locale: "ru" } });
+		await expect(page.locator("html")).toHaveAttribute("lang", "ru");
+		const dialog = await openSettingsSection(page, "appearance");
+		const density = dialog.getByTestId("density-input");
+		await density.scrollIntoViewIfNeeded();
+		expect((await density.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(96);
+		const box = await density.boundingBox();
+		if (!box) throw new Error("the Density slider has no box");
+		await page.mouse.click(box.x + box.width - 2, box.y + box.height / 2);
+		await expect(dialog.getByTestId("density-value")).toHaveText("+2");
+		await openSettingsSection(page, "text");
+		const weight = dialog.getByTestId("font-weight-input");
+		await weight.scrollIntoViewIfNeeded();
+		expect((await weight.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(96);
+	} finally {
+		await wire.request("settings.update", { config: { locale: "system" } });
+		wire.close();
+	}
 });
 
 test("a keyboard step keeps the focused slider in view while the settings above it reflow", async ({

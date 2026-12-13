@@ -26,5 +26,7 @@ test("the value cell reserves every text it can show, so the track keeps its wid
 		);
 	}
 	expect(markup).toContain('<span data-testid="value" class="col-start-1 row-start-1">−1</span>');
-	expect(markup).toMatch(/<span class="shrink-0">Denser<\/span><div class="w-160 min-w-0">/);
+	expect(markup).toMatch(
+		/<span class="shrink-0">Denser<\/span><div class="min-w-96 grow basis-160"><input/,
+	);
 });

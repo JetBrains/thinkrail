@@ -226,6 +226,9 @@ unit-tested on a fake DOM (`settingsFakeDom.test.ts`, which also parses static m
   this state and key handler apart from the markup, so tests drive it headless. A disabled option takes the
   disabled roles for the whole option — its hint, description and selected check inherit
   `control-disabled-text`, a card also takes the disabled border and fill — and never paints a hover fill.
+  A `list` option sits on `--menu-row-height`, so Settings lists follow the user's Density ([[web-spacing]]);
+  `density={false}` keeps the content-sized, wrapping `py-6` option for a choice in a dialog (the Extensions
+  install dialog's scope picker), which density deliberately leaves alone.
 - **`SettingsSlider`** is a native range over `SettingsRangeTrack`; it steps on ←/→ itself so the walk
   sees only the edges, and commits on key-up, pointer-up and blur. After a keyboard step it scrolls itself
   to the nearest edge on the next frame, because a step can reflow the page above it (Density resizes
@@ -233,7 +236,9 @@ unit-tested on a fake DOM (`settingsFakeDom.test.ts`, which also parses static m
   passes `reset.reserve`. **`SettingsSliderScale`** lays the slider out between its low/high captions with
   the value cell after them; the cell stacks every `reservedTexts` label invisibly in one grid cell, so the
   track's place and width never depend on the current value — in a narrow row, a value cell sized by its
-  own text once widened the track 20px mid-drag. `sliderOffsetLabel` reads 0 as the default's name and
+  own text once widened the track 20px mid-drag. The track never drops below 96px: where captions and the
+  reserved value would squeeze it (a phone width in Russian or Spanish once left it 0px, so a tap could
+  only reach the minimum), the value cell wraps onto its own line and the track grows into the row. `sliderOffsetLabel` reads 0 as the default's name and
   any other offset signed (`+2`, `−70`).
 - **`SettingsNumberField`** is `type=text inputMode=numeric` over `useSettingsDraft`, so ↑/↓ walk instead of
   stepping; an out-of-range draft shows "Use min–max" and is never sent. For an inheriting value it takes

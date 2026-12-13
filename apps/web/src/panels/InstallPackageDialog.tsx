@@ -450,6 +450,7 @@ export function InstallPackageBody({
 								label={t("settings.packages.installDialog.scopeLabel")}
 								testId="install-package-scope"
 								layout="list"
+								density={false}
 								value={effectiveScope}
 								onSelect={onScopeChange}
 								options={[
