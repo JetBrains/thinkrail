@@ -7,7 +7,7 @@ import { LEVEL_LABEL } from "./modelPicker";
 import type { TurnDividerData } from "./rows";
 import { contextPart, formatElapsed } from "./SessionStatsBar";
 import { roundStatus } from "./turns";
-import type { ChatTurn } from "./types";
+import type { ChatTurn, ToolResultState } from "./types";
 
 export type StreamPhase =
 	| "working"
@@ -34,6 +34,7 @@ export function streamStatus(
 	turns: readonly ChatTurn[],
 	currentAssistantId: string | null,
 	awaiting = false,
+	toolResults: Readonly<Record<string, ToolResultState>> = {},
 ): StreamStatus {
 	if (awaiting) return { phase: "awaiting" };
 	const lastTurn = turns.at(-1);
@@ -50,10 +51,14 @@ export function streamStatus(
 		) ?? (currentAssistantId == null && lastTurn?.kind === "assistant" ? lastTurn : undefined);
 	const last = active?.message.content.at(-1);
 	if (!last) return { phase: "working" };
-	if (last.type === "toolCall")
-		return last.name === SUBAGENT_TOOL
-			? { phase: "waiting-subagents" }
-			: { phase: "running-tool", toolName: last.name };
+	if (last.type === "toolCall") {
+		if (last.name !== SUBAGENT_TOOL) return { phase: "running-tool", toolName: last.name };
+		const settled = toolResults[last.id]?.status;
+		if (settled === "done" || settled === "error") return { phase: "working" };
+		return last.arguments.run_in_background === true
+			? { phase: "running-tool", toolName: last.name }
+			: { phase: "waiting-subagents" };
+	}
 	if (last.type === "text") return last.text.trim() ? { phase: "writing" } : { phase: "working" };
 	if (last.type === "thinking")
 		return last.thinking.trim() ? { phase: "thinking" } : { phase: "working" };

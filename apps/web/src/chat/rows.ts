@@ -8,6 +8,7 @@ import {
 	type GitFileChange,
 	type ReviewFixDetails,
 	type SubagentCompletionDetails,
+	type ThinkingLevel,
 	type TurnChangeSet,
 	type WireUserMessage,
 	type WorkspaceArtifact,
@@ -193,6 +194,26 @@ export function liveRunStartMs(
 ): number | null {
 	const { opener } = liveRunBoundary(turns, idleTurnCount);
 	return opener ? roundStartMs(opener) : runStartedAt;
+}
+
+export interface LiveRunModel {
+	model: string;
+	level: ThinkingLevel | null;
+}
+
+export function liveRunModel(
+	turns: readonly ChatTurn[],
+	idleTurnCount: number | null,
+): LiveRunModel | null {
+	const { from } = liveRunBoundary(turns, idleTurnCount);
+	for (let i = turns.length - 1; i >= from; i--) {
+		const turn = turns[i];
+		if (turn?.kind !== "assistant") continue;
+		const { provider, model, thinkingLevel } = turn.message;
+		if (!provider || !model) return null;
+		return { model: `${provider}/${model}`, level: thinkingLevel ?? null };
+	}
+	return null;
 }
 
 export function liveRoundToolCount(

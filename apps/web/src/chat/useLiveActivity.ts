@@ -1,10 +1,11 @@
+import type { ThinkingLevel } from "@thinkrail/contracts";
 import { useEffect, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useAppStore } from "@/store";
 import { awaitingToolCallIdOf } from "./interactionState";
 import type { RoundOutcome, StreamStatus } from "./LiveActivity";
 import { roundOutcomeOf, streamStatus } from "./LiveActivity";
-import { liveRoundToolCount, liveRunStartMs, turnDivider } from "./rows";
+import { liveRoundToolCount, liveRunModel, liveRunStartMs, turnDivider } from "./rows";
 import { useDividerSources } from "./useDividerSources";
 
 const OUTCOME_FLASH_MS = 3000;
@@ -12,6 +13,8 @@ const OUTCOME_FLASH_MS = 3000;
 export interface LiveActivityState {
 	status: StreamStatus;
 	steps: number;
+	model: string | null;
+	level: ThinkingLevel | null;
 }
 
 export function useLiveActivity(sessionId: string): LiveActivityState | null {
@@ -23,7 +26,9 @@ export function useLiveActivity(sessionId: string): LiveActivityState | null {
 				runtime.turns,
 				runtime.currentAssistantId,
 				awaitingToolCallIdOf(runtime.hostState) != null,
+				runtime.toolResults,
 			);
+			const run = liveRunModel(runtime.turns, runtime.idleTurnCount);
 			return {
 				phase,
 				toolName,
@@ -32,18 +37,21 @@ export function useLiveActivity(sessionId: string): LiveActivityState | null {
 				retryMax: retry?.maxAttempts,
 				startedAt: liveRunStartMs(runtime.turns, runtime.runStartedAt, runtime.idleTurnCount),
 				steps: liveRoundToolCount(runtime.turns, runtime.idleTurnCount),
+				model: run?.model ?? null,
+				level: run?.level ?? null,
 			};
 		}),
 	);
 	return useMemo(() => {
 		if (!snapshot) return null;
-		const { phase, toolName, retrySource, retryAttempt, retryMax, startedAt, steps } = snapshot;
+		const { phase, toolName, retrySource, retryAttempt, retryMax, startedAt, steps, model, level } =
+			snapshot;
 		const status: StreamStatus = { phase };
 		if (toolName !== undefined) status.toolName = toolName;
 		if (retrySource !== undefined && retryAttempt !== undefined && retryMax !== undefined)
 			status.retry = { source: retrySource, attempt: retryAttempt, maxAttempts: retryMax };
 		if (startedAt !== null) status.startedAt = startedAt;
-		return { status, steps };
+		return { status, steps, model, level };
 	}, [snapshot]);
 }
 

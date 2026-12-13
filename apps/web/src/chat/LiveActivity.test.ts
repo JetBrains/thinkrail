@@ -12,7 +12,7 @@ import {
 	roundOutcomeOf,
 	streamStatus,
 } from "./LiveActivity";
-import { liveRoundToolCount, turnDivider } from "./rows";
+import { liveRoundToolCount, liveRunModel, turnDivider } from "./rows";
 import { formatElapsed } from "./SessionStatsBar";
 import type { ChatTurn } from "./types";
 
@@ -118,6 +118,40 @@ test("a trailing retry, an awaited answer and a subagent call each name their ow
 		{ type: "toolCall", id: "t1", name: "Agent", arguments: { task: "scout" } },
 	]);
 	expect(streamStatus([delegating], "a1")).toEqual({ phase: "waiting-subagents" });
+});
+
+test("only a foreground subagent call still running waits for subagents", () => {
+	const call = (args: Record<string, unknown>) =>
+		assistant("a1", [{ type: "toolCall", id: "t1", name: "Agent", arguments: args }]);
+	expect(streamStatus([call({ task: "scout" })], "a1")).toEqual({ phase: "waiting-subagents" });
+	expect(streamStatus([call({ task: "scout", run_in_background: true })], "a1")).toEqual({
+		phase: "running-tool",
+		toolName: "Agent",
+	});
+	const settled = { t1: { status: "done" as const, raw: {} } };
+	expect(streamStatus([call({ task: "scout" })], "a1", false, settled)).toEqual({
+		phase: "working",
+	});
+	expect(
+		streamStatus([call({ task: "scout", run_in_background: true })], "a1", false, settled),
+	).toEqual({ phase: "working" });
+});
+
+test("the live run names the model and effort its latest response used", () => {
+	const reply = {
+		kind: "assistant",
+		id: "a1",
+		streaming: true,
+		message: {
+			role: "assistant",
+			content: [{ type: "text", text: "on it" }],
+			provider: "anthropic",
+			model: "claude-a",
+			thinkingLevel: "high",
+		},
+	} as unknown as ChatTurn;
+	expect(liveRunModel([user, reply], null)).toEqual({ model: "anthropic/claude-a", level: "high" });
+	expect(liveRunModel([user], null)).toBeNull();
 });
 
 test("the live round counts its own tool calls, not the previous round's", () => {

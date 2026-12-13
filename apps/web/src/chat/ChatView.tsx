@@ -962,8 +962,12 @@ export default function ChatView({
 			activityPreview={
 				liveActivity ? (
 					<ActivityPreview
-						model={currentModel?.name ?? null}
-						level={currentModel ? thinkingLevel : null}
+						model={
+							liveActivity.model
+								? (findModel(liveActivity.model)?.name ?? liveActivity.model)
+								: (currentModel?.name ?? null)
+						}
+						level={liveActivity.model ? liveActivity.level : currentModel ? thinkingLevel : null}
 						steps={liveActivity.steps}
 						context={stats?.contextUsage ?? null}
 					/>

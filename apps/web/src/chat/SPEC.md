@@ -1650,7 +1650,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     time. Expanded, the same status sits in the footer's middle column and the model pill truncates.
     `useLiveActivity` reads it from the store as a flat `useShallow` snapshot, so `ChatView` re-renders on
     phase/tool/start/step changes, never per delta. A pass-through hover tooltip (`ActivityPreview`) adds
-    model · effort, the live run's tool calls (`liveRoundToolCount`, counted from the elapsed time's run
+    model · effort — those the run's latest response reports (`liveRunModel`), the current selection only
+    before its first response, so switching models mid-response never relabels it — the live run's tool calls (`liveRoundToolCount`, counted from the elapsed time's run
     boundary, so a TODO nudge after a settled round starts at zero) and context %.
   - **Outcome flash**: on a new `settlementTick` the idle island shows the round's `turnDivider` outcome
     (*Done in 6s · 1 file changed*, Stopped, Error) for 3 s (`useRoundOutcome`), reusing `roundStatus`
@@ -2634,7 +2635,8 @@ ever flagged). The session remains live across attempt-level `agent_end` events.
 is **one status on the composer** (`LiveActivity`, *Idle island*: the shared `RunningIcon` brand badge, decorative here, + a phase
 label from the pure `streamStatus` deriver — `working` → `thinking` → `running-tool` → `writing`, plus `compacting` while the transcript's
 trailing turn is a running compaction, `retrying` while a retry turn trails (the retry row's own
-`chat.retry.*` words), `waiting-subagents` while the running tool is `Agent`, and `awaiting` while a
+`chat.retry.*` words), `waiting-subagents` while a foreground `Agent` call has no result yet (a background one
+reads as a running tool, and either reads `working` once its result is in), and `awaiting` while a
 question waits for the user) — not a per-turn cursor — so it can't
 duplicate and it fills the post-send gap. After the label, CLI-style brackets carry the live run's time —
 `Running bash… (1m 25s)` — `text-subtle`, `tabular-nums`, `aria-hidden` so the ticking never
