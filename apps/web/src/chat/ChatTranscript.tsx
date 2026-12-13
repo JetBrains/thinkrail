@@ -922,7 +922,8 @@ const ChatTranscript = forwardRef<
 								data-testid="ext-ui-dock"
 								className={cn(
 									measureClassName,
-									"flex max-h-[60cqh] min-h-0 shrink-0 flex-col px-chat-gutter pt-8",
+									"flex max-h-[60cqh] min-h-0 shrink-0 flex-col px-chat-gutter",
+									chatMessageOrder === "newest-first" ? "-order-1 pb-8" : "pt-8",
 								)}
 							>
 								<PendingExtUiPrompt pending={pendingExtUi} />
