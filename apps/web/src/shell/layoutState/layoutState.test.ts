@@ -488,7 +488,7 @@ describe("frontend-local layout state", () => {
 		});
 	});
 
-	test("a persisted resource preview tab survives reload as the group's preview", async () => {
+	test("a persisted resource preview tab survives reload as the group's preview, without its display name", async () => {
 		const local = new MemoryStorage();
 		const session = new MemoryStorage();
 		session.setItem("thinkrail:layout-surface-id", "surface-a");
@@ -497,15 +497,18 @@ describe("frontend-local layout state", () => {
 		if (initial.center.kind !== "group") throw new Error("expected a single center group");
 		const tab = {
 			kind: "resource",
-			id: "ws:resource:child",
-			name: "scout",
+			id: "ws:resource:cmd",
+			name: "curl -H 'Authorization: Bearer SECRET-TOKEN' https://api.example",
 			sessionId: "parent",
-			resource: "subagent",
-			resourceId: "child",
+			resource: "command",
+			resourceId: "cmd",
 		} as const;
 		const opened = openCenterTab(initial, tab, initial.center.id, "preview");
 		if (!("document" in opened)) throw new Error(opened.reason);
 		await commitWorkspaceLayout("workspace", opened.document);
+		expect(
+			[...Array(local.length).keys()].map((index) => local.getItem(local.key(index) ?? "")).join(),
+		).not.toContain("SECRET-TOKEN");
 
 		resetLayoutStateForTests();
 		resetStore();
@@ -515,7 +518,7 @@ describe("frontend-local layout state", () => {
 		expect(restored.center).toMatchObject({
 			kind: "group",
 			previewTabId: tab.id,
-			tabs: [tab],
+			tabs: [{ ...tab, name: "" }],
 		});
 	});
 

@@ -5,6 +5,7 @@ import { Button } from "@thinkrail/ui/button";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { type KeyboardEvent, useCallback, useEffect } from "react";
 import { useNow } from "@/components/useNow";
+import { resourceTabName } from "@/lib";
 import { SettingsSection, selectLayoutTabPreview, useAppStore } from "@/store";
 import { watchMcpWorkspace } from "@/transport";
 import { McpServerDetail } from "./McpServerDetail";
@@ -114,8 +115,8 @@ export default function ResourceTabBody({
 	) : tab.resource === "subagent" ? (
 		<div className="flex shrink-0 items-center gap-8 border-border-muted border-b p-12">
 			<RiRobot2Line className="size-14 shrink-0 text-text-muted" />
-			<span className="min-w-0 truncate tr-title-dialog" title={tab.name}>
-				{tab.name}
+			<span className="min-w-0 truncate tr-title-dialog" title={resourceTabName(t, tab)}>
+				{resourceTabName(t, tab)}
 			</span>
 		</div>
 	) : null;
@@ -160,7 +161,7 @@ export default function ResourceTabBody({
 
 	return (
 		<section
-			aria-label={tab.name}
+			aria-label={resourceTabName(t, tab)}
 			data-testid="resource-tab"
 			data-resource={tab.resource}
 			data-preview={preview || undefined}

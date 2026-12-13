@@ -2038,6 +2038,7 @@
 	"resources.state.stopping": "Stopping…",
 	"resources.state.working": "Working",
 	"resources.subagent.defaultName": "Subagent",
+	"resources.tab.command": "Command",
 	"review.comment.deleteDraft": "Delete draft",
 	"review.comment.send": "Send this comment to the file's review chat",
 	"review.composer.placeholder": "Leave a review comment…",
