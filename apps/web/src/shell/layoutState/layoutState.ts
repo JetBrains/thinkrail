@@ -557,6 +557,27 @@ function keptPanelViews(
 	return Object.keys(kept).length > 0 ? kept : undefined;
 }
 
+function withoutResourceNames(
+	viewsByWorkspace: Record<string, WorkspaceViewState>,
+): Record<string, WorkspaceViewState> {
+	return Object.fromEntries(
+		Object.entries(viewsByWorkspace).map(([workspaceId, view]) => [
+			workspaceId,
+			{
+				groups: Object.fromEntries(
+					Object.entries(view.groups).map(([groupId, group]) => [
+						groupId,
+						{
+							...group,
+							tabs: group.tabs.map((tab) => (tab.kind === "resource" ? { ...tab, name: "" } : tab)),
+						},
+					]),
+				),
+			},
+		]),
+	);
+}
+
 function encodeLocalLayout(state: ReturnType<typeof useAppStore.getState>): string | null {
 	if (!state.layoutStateReady || !state.workbenchFrame) return null;
 	const panelViewsByWorkspace = keptPanelViews(
@@ -566,7 +587,7 @@ function encodeLocalLayout(state: ReturnType<typeof useAppStore.getState>): stri
 	const value: PersistedLocalLayout = {
 		version: LOCAL_LAYOUT_VERSION,
 		frame: state.workbenchFrame,
-		viewsByWorkspace: state.workspaceViewsByWorkspace,
+		viewsByWorkspace: withoutResourceNames(state.workspaceViewsByWorkspace),
 		attentionByWorkspace: state.layoutAttentionByWorkspace,
 		preferences: state.localLayoutPreferences,
 	};

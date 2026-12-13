@@ -1,4 +1,3 @@
-import { t } from "@thinkrail/locales/react";
 import { layoutResourceIdentity } from "@/lib";
 import {
 	type ResourceTab,
@@ -27,8 +26,7 @@ export function resourceTab(workspaceId: string, target: ResourceTabTarget): Res
 		kind: "resource",
 		id: resourceTabId(workspaceId, sessionId, resource, resourceId),
 		workspaceId,
-		name:
-			target.name || (resource === "subagent" ? t("resources.subagent.defaultName") : resourceId),
+		name: target.name ?? "",
 		sessionId,
 		resource,
 		resourceId,

@@ -1,4 +1,6 @@
 import { beforeEach, expect, test } from "bun:test";
+import { t } from "@thinkrail/locales/react";
+import { resourceTabName } from "@/lib";
 import { useAppStore } from "@/store";
 import { closeResourcePreview, openResourceTab, resourceTab } from "./resourceTabs";
 
@@ -62,11 +64,27 @@ beforeEach(() => {
 	});
 });
 
-test("a resource tab is keyed by its chat and resource, named by role or a localized fallback", () => {
+test("a resource tab is keyed by its chat and resource, named by role, and renders a localized fallback rather than storing one", () => {
 	expect(scout).toMatchObject({ kind: "resource", workspaceId, sessionId, name: "scout" });
+	const unnamed = resourceTab(workspaceId, {
+		sessionId,
+		resource: "subagent",
+		resourceId: "child",
+	});
+	expect(unnamed).toEqual({ ...scout, name: "" });
+	expect(resourceTabName(t, unnamed)).toBe("Subagent");
 	expect(
-		resourceTab(workspaceId, { sessionId, resource: "subagent", resourceId: "child" }),
-	).toEqual({ ...scout, name: "Subagent" });
+		resourceTabName(
+			t,
+			resourceTab(workspaceId, { sessionId, resource: "command", resourceId: "c" }),
+		),
+	).toBe("Command");
+	expect(
+		resourceTabName(
+			t,
+			resourceTab(workspaceId, { sessionId, resource: "mcp", resourceId: "figma" }),
+		),
+	).toBe("figma");
 	expect(
 		resourceTab(workspaceId, { sessionId, resource: "command", resourceId: "child" }).id,
 	).not.toBe(scout.id);

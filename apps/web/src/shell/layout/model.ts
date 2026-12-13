@@ -13,6 +13,7 @@ import {
 	randomId,
 	readLayoutNavigationClock,
 	readLayoutSelection,
+	resourceTabName,
 	terminalName,
 } from "../../lib";
 import type {
@@ -146,8 +147,9 @@ export function layoutTabName(
 		case "extension":
 			return tab.name || (isMessageKey(tab.titleKey) ? t(tab.titleKey) : tab.panel);
 		case "file":
-		case "resource":
 			return tab.name;
+		case "resource":
+			return resourceTabName(t, tab);
 	}
 }
 
