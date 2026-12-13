@@ -825,3 +825,41 @@ test("the card's tools never cover +N unused, even beside a staleness word in tw
 		rmSync(seeded.path, { force: true });
 	}
 });
+
+test("a floating card stays inside its own chat pane and scrolls its rows there", async ({
+	page,
+}) => {
+	await page.addInitScript(() => {
+		localStorage.setItem(`thinkrail-chat-message-order:${location.origin}`, "newest-first");
+	});
+	const seeded = await openBackgroundChat(page, "card boundary", ({ sessionId }) => ({
+		commands: Array.from({ length: 16 }, (_, index) => ({
+			...devCommand(sessionId),
+			id: `cmd-${index}`,
+			name: `dev-${index}`,
+		})),
+		subagents: [],
+	}));
+	try {
+		await page.setViewportSize({ width: 1280, height: 600 });
+		await page.getByTestId("island-bubble-commands").click();
+		const card = page.getByTestId("resources-card");
+		await expect(card).toBeVisible();
+		const popper = page.locator("[data-radix-popper-content-wrapper]").filter({ has: card });
+		const view = await box(page.getByTestId("chat-view").filter({ visible: true }));
+		await expect
+			.poll(async () => {
+				const content = await box(popper);
+				return content.y + content.height <= view.y + view.height + 1;
+			})
+			.toBe(true);
+		expect(
+			await popper.evaluate((element) => {
+				const scroller = element.firstElementChild as HTMLElement;
+				return scroller.scrollHeight > scroller.clientHeight;
+			}),
+		).toBe(true);
+	} finally {
+		rmSync(seeded.path, { force: true });
+	}
+});

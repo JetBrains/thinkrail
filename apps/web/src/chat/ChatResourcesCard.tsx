@@ -261,7 +261,13 @@ function focusTarget(content: HTMLElement, card: ResourcesCardController): HTMLE
 	);
 }
 
-export function FloatingResourcesCard({ workspaceId, sessionId, card, data }: ShownCardProps) {
+export function FloatingResourcesCard({
+	workspaceId,
+	sessionId,
+	card,
+	data,
+	boundary,
+}: ShownCardProps & { boundary: HTMLElement | null }) {
 	const outside = useRef(false);
 	const content: RefObject<HTMLDivElement | null> = useRef(null);
 	if (card.placement !== "floating") return null;
@@ -284,6 +290,7 @@ export function FloatingResourcesCard({ workspaceId, sessionId, card, data }: Sh
 				side={opensDown ? "bottom" : "top"}
 				align="center"
 				sideOffset={0}
+				{...(boundary ? { collisionBoundary: boundary } : {})}
 				onOpenAutoFocus={(event) => {
 					event.preventDefault();
 					if (content.current) focusTarget(content.current, card).focus();

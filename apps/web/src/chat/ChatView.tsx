@@ -1065,6 +1065,7 @@ export default function ChatView({
 			sessionId={sessionId}
 			card={resourcesCard}
 			data={resourcesCardData}
+			boundary={chatRoot}
 		/>
 	);
 

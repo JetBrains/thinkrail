@@ -2354,7 +2354,8 @@ card** setting (`resourcesCardEdge`, Settings › Chat), `header` by default.
 - Both forms are a **band across the whole chat pane** on the chat canvas — no radius, hairlines toward
   the transcript — like the pre-island Resources dock (user-settled 2026-12, round 5; *Superseded:* an
   elevated card as wide as the reading column, which read as a grey box on grey).
-- **Floating** while opened and not docked: a popover band, opening up from the
+- **Floating** while opened and not docked: a popover band bounded by its own chat pane (`collisionBoundary`,
+  so its height never spills over a neighbouring chat or panel; its rows scroll — review finding, 2026-12), opening up from the
   bottom edge (above the island in oldest first) or down from under the header (`FloatingResourcesCard`,
   rendered in the bottom wrapper or the header's). It closes when focus leaves — outside press, Esc, ×,
   Open all; Esc and × hand focus back to the opener — and opening focuses the highlighted column's first row.
