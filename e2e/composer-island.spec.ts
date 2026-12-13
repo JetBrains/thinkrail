@@ -688,3 +688,69 @@ test("a card with nothing running leaves and stays gone, a pinned card docks onl
 		rmSync(seeded.path, { force: true });
 	}
 });
+
+test("the card's tools never cover +N unused, even beside a staleness word in two columns", async ({
+	page,
+}) => {
+	let fail = false;
+	const wire: { socket: WebSocketRoute | null; scope: ResourceScope | null } = {
+		socket: null,
+		scope: null,
+	};
+	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
+		const server = browser.connectToServer();
+		wire.socket = browser;
+		browser.onMessage((message) => {
+			const frame = JSON.parse(message.toString()) as WsClientMessage;
+			if ("method" in frame && frame.method === "session.resources") {
+				wire.scope = frame.params as ResourceScope;
+				if (fail) {
+					browser.send(JSON.stringify({ id: frame.id, ok: false, error: { message: "boom" } }));
+					return;
+				}
+				const result = {
+					...wire.scope,
+					commands: [],
+					subagents: subagentsAndDev(wire.scope).subagents,
+					mcpServers: [
+						{ name: "figma", state: "needs-sign-in", transport: "http" },
+						{ name: "linear", state: "connected", toolCount: 3, transport: "stdio" },
+					],
+				};
+				browser.send(JSON.stringify({ id: frame.id, ok: true, result }));
+				return;
+			}
+			server.send(message);
+		});
+	});
+	await openFixtureProject(page);
+	const seeded = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+		name: "overlap",
+		messages: [{ role: "user", text: "Delegate it.", timestamp: Date.now() - 2_000 }],
+	});
+	try {
+		await enterDefaultWorkspace(page);
+		await openPersistedChat(page, "overlap");
+		await expect(page.getByTestId("island-bubble-subagents")).toBeVisible();
+		fail = true;
+		wire.socket?.send(
+			JSON.stringify({ channel: WS_CHANNELS.sessionResourcesChanged, data: wire.scope }),
+		);
+		await expect(page.getByTestId("island-bubble-subagents")).toBeVisible();
+		for (const width of [1220, 1300]) {
+			await page.setViewportSize({ width, height: 720 });
+			await page.getByTestId("island-bubble-subagents").click();
+			const card = page.getByTestId("resources-card");
+			await expect(card).toBeVisible();
+			await expect(page.getByTestId("resources-card-staleness")).toBeVisible();
+			const unused = await box(page.getByTestId("resources-card-unused"));
+			const tools = await box(page.getByTestId("resources-card-staleness"));
+			expect(Math.abs(unused.y - tools.y), "the tools share the MCP header row").toBeLessThan(8);
+			expect(unused.x + unused.width, `${width}px`).toBeLessThanOrEqual(tools.x);
+			await page.keyboard.press("Escape");
+			await expect(card).toBeHidden();
+		}
+	} finally {
+		rmSync(seeded.path, { force: true });
+	}
+});

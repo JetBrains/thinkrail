@@ -121,7 +121,9 @@ standalone header button with a sibling attention marker; the header now keeps o
 `resources-composer-card` mockup): up to three columns — **Commands · Subagents · MCP** — and **no header**.
 Each column heads itself in one 20px caption row (title · count · a link-like toggle); **Open all ·
 Pin · ×** sit at the right end of that row, over the top-right column, with an invisible copy of the
-tools reserving their width in whichever header they cover. Each column heads with its kind icon; its rows
+tools reserving their width in whichever header they cover. That reserve never shrinks; the column title and
+its toggle truncate instead, so the tools cannot cover `+N unused` even beside a staleness word (review
+finding, 2026-12). Each column heads with its kind icon; its rows
 are list rows at 20px on that column's grid. Columns split by a hairline; under a container width of about 280px per column (560px for two, 900px for
 three — the last header also holds the tools) the grid stacks into
 one column (container query, CSS only) and the headers become section headers. The card has no frame of

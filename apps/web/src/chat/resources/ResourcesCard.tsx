@@ -260,7 +260,7 @@ export function ResourcesCard(props: ResourcesCardProps) {
 						data-testid="resources-card-unused"
 						title={t("resources.card.unusedHint", { count: unused })}
 						onClick={props.onOpenMcpSettings}
-						className="shrink-0 rounded-xs px-2 text-text-subtle tr-text-metadata hover:text-text-default focus-visible:focus-ring"
+						className="min-w-0 truncate rounded-xs px-2 text-text-subtle tr-text-metadata hover:text-text-default focus-visible:focus-ring"
 					>
 						{t("resources.card.unused", { count: unused })}
 					</button>
@@ -317,7 +317,7 @@ export function ResourcesCard(props: ResourcesCardProps) {
 								<column.icon aria-hidden className="size-12 shrink-0 text-text-muted" />
 								<h3
 									className={cn(
-										"shrink-0 tr-text-caption",
+										"min-w-0 truncate tr-text-caption",
 										highlighted ? "text-text-default" : "text-text-subtle",
 									)}
 								>
@@ -328,9 +328,11 @@ export function ResourcesCard(props: ResourcesCardProps) {
 								</span>
 								{column.toggle}
 								<span className="min-w-0 flex-1" />
-								{index === 0 ? <span className={layout.stackedOnly}>{spacer}</span> : null}
+								{index === 0 ? (
+									<span className={cn("shrink-0", layout.stackedOnly)}>{spacer}</span>
+								) : null}
 								{index === columns.length - 1 ? (
-									<span className={layout.sideBySideOnly}>{spacer}</span>
+									<span className={cn("shrink-0", layout.sideBySideOnly)}>{spacer}</span>
 								) : null}
 							</div>
 							<ul className={cn(CARD_LIST, "px-4")}>{column.rows}</ul>
