@@ -72,3 +72,26 @@ test("the bubble trigger names model and effort and fills the ring by the level'
 	expect(html).toContain('stroke-dasharray="66.66666666666666 100"');
 	expect(html).not.toContain('data-testid="thinking-selector"');
 });
+
+test("with no current model the bubble trigger is a labelled Select model chip", () => {
+	const html = renderToStaticMarkup(
+		<TooltipProvider>
+			<ModelEffortPicker
+				models={[sonnet]}
+				current={null}
+				level="off"
+				onSelect={() => {}}
+				onSelectLevel={() => {}}
+				refreshing={false}
+				onRefresh={() => {}}
+				preferences={preferences}
+				variant="bubble"
+				testId="model-bubble"
+			/>
+		</TooltipProvider>,
+	);
+	const button = html.match(/<button[^>]*data-testid="model-bubble"[^>]*>/)?.[0] ?? "";
+	expect(button).toContain('aria-label="Select model"');
+	expect(html).toContain('data-testid="effort-ring"');
+	expect(html).not.toContain("stroke-dasharray");
+});
