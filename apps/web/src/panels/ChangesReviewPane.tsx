@@ -638,7 +638,7 @@ export function ChangesReviewPane({ tab }: { tab: ChangesTab }) {
 									<span className="ml-auto flex shrink-0 items-center gap-4">
 										<Button
 											variant="outline"
-											size="m"
+											size="s"
 											data-testid="changes-review-next-unreviewed"
 											disabled={viewedCount >= files.length}
 											onClick={() => nextUnreviewed()}
@@ -648,7 +648,7 @@ export function ChangesReviewPane({ tab }: { tab: ChangesTab }) {
 										</Button>
 										<Button
 											variant="outline"
-											size="m"
+											size="s"
 											iconLeft={Check}
 											data-testid="changes-review-mark-all"
 											disabled={viewedCount >= files.length}

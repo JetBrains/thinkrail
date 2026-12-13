@@ -164,7 +164,7 @@ needs a caller-supplied accessible description. Native disabled behavior and hov
   it stays visible over a primary or destructive fill and on every surface (`ghost`, which has no surface
   of its own, also takes its hover fill and default text while focused, so the focused button reads as a
   control and not only as a ring around empty space) — except a `ghost` icon-only button, which takes
-  `focus-ring-inset`, because those sit flush in 28px header strips and rails whose
+  `focus-ring-inset`, because those sit flush in header strips (28px at the default density) and rails whose
   `overflow: hidden` would clip an outer ring; disabled keeps the element in
   place on the `control-disabled-*` / `control-primary-disabled-*` / `control-destructive-disabled-*` roles
   (never opacity, never hidden) through the `button-disabled` variant the app stylesheet defines — a

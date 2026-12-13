@@ -9,7 +9,7 @@ import {
 	readActivityRowHeight,
 } from "./rowHeightEstimates";
 import { type ChatRow, projectRows } from "./rows";
-import { currentToolRegistry } from "./toolRegistry";
+import { currentToolRegistry, getToolChrome } from "./toolRegistry";
 
 registerWebExtensions();
 
@@ -81,7 +81,7 @@ describe("estimateMarkdownHeight", () => {
 });
 
 describe("chat row height estimates", () => {
-	test("move activity and tool chrome with the density's activity row height", () => {
+	test("move activity rows and tool-card headers with the density's activity row height, not bare tools", () => {
 		const registry = currentToolRegistry();
 		const activity: ChatRow = { kind: "activity", id: "activity-1", steps: [], live: false };
 		const tool = toolRow("bash", { command: "bun test" });
@@ -93,6 +93,9 @@ describe("chat row height estimates", () => {
 				estimateChatRowHeight(tool, registry) + shift,
 			);
 		}
+		const bare = toolRow("present_files", { paths: ["report.md"] });
+		expect(getToolChrome("present_files", registry)).toBe("bare");
+		expect(estimateChatRowHeight(bare, registry, 16)).toBe(estimateChatRowHeight(bare, registry));
 		const prose = markdownRow("a1:text:0", paragraph);
 		expect(estimateChatRowHeight(prose, registry, 16)).toBe(estimateChatRowHeight(prose));
 		expect(estimateChatRowHeights([activity], new Map(), registry, 16)).toEqual([24]);

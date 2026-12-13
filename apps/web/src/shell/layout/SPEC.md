@@ -290,7 +290,8 @@ main area*).
 Center resource strips and auxiliary terminal-session strips have bounded readable tab widths and no fixed previous/next controls: wheel, trackpad, touch,
 roving-keyboard navigation, active reveal, and the searchable keyboard overflow list scroll the same list.
 Native scrollbars stay hidden; pointer-transparent edge fades appear only where clipped and update without
-changing the fixed 28 px strip. Strip actions are shared `IconButton ghost m` controls (24 px squares,
+changing the strip's height — `--panel-header-row-height`, 28 px at the default density, set per stop by the
+user's Density ([[web-spacing]]). Strip actions are shared `IconButton ghost m` controls (24 px squares,
 vertically centred in the strip) rather than full-height cells. A control renders only when it can
 act: overflow search only while clipped; every expanded auxiliary pane has a Hide action because its rail
 remains available for restoration. Singleton tool icons have no inline close glyph; explicit Remove tool

@@ -30,6 +30,8 @@ import {
 	SettingsNumberField,
 	SettingsRow,
 	SettingsSlider,
+	SettingsSliderScale,
+	sliderOffsetLabel,
 	useSettingsDraft,
 } from "@/settingsKit";
 import { useAppStore } from "@/store";
@@ -340,40 +342,41 @@ function WeightRow({
 	});
 	useEffect(() => () => previewFontWeightOffset(null), []);
 	const offset = Number(draft);
-	const shown = offset === 0 ? t("common.default") : offset > 0 ? `+${offset}` : `−${-offset}`;
+	const weightLabel = (value: number) => sliderOffsetLabel(value, t("common.default"));
+	const shown = weightLabel(offset);
 	return (
 		<>
 			<SettingsRow
 				{...settingProps(t, SETTING.textWeight)}
 				testId="font-weight"
 				control={
-					<div className="flex items-center gap-8 text-text-muted tr-text-metadata">
-						<span>{t("settings.appearance.fonts.weightLighter")}</span>
-						<div className="w-160">
-							<SettingsSlider
-								label={t("settings.appearance.fonts.weight")}
-								valueText={shown}
-								value={offset}
-								min={FONT_WEIGHT_OFFSET.min}
-								max={FONT_WEIGHT_OFFSET.max}
-								step={FONT_WEIGHT_OFFSET.step}
-								marker={FONT_WEIGHT_OFFSET.default}
-								testId="font-weight-input"
-								onChange={(next) => {
-									setDraft(String(next));
-									previewFontWeightOffset(next);
-								}}
-								onCommit={commitDraft}
-							/>
-						</div>
-						<span>{t("settings.appearance.fonts.weightHeavier")}</span>
-						<span
-							data-testid="font-weight-value"
-							className="w-64 text-right text-text-default tr-text-ui"
-						>
-							{shown}
-						</span>
-					</div>
+					<SettingsSliderScale
+						lowLabel={t("settings.appearance.fonts.weightLighter")}
+						highLabel={t("settings.appearance.fonts.weightHeavier")}
+						valueText={shown}
+						reservedTexts={[
+							weightLabel(0),
+							weightLabel(FONT_WEIGHT_OFFSET.min),
+							weightLabel(FONT_WEIGHT_OFFSET.max),
+						]}
+						valueTestId="font-weight-value"
+					>
+						<SettingsSlider
+							label={t("settings.appearance.fonts.weight")}
+							valueText={shown}
+							value={offset}
+							min={FONT_WEIGHT_OFFSET.min}
+							max={FONT_WEIGHT_OFFSET.max}
+							step={FONT_WEIGHT_OFFSET.step}
+							marker={FONT_WEIGHT_OFFSET.default}
+							testId="font-weight-input"
+							onChange={(next) => {
+								setDraft(String(next));
+								previewFontWeightOffset(next);
+							}}
+							onCommit={commitDraft}
+						/>
+					</SettingsSliderScale>
 				}
 				reset={{
 					reserve: true,

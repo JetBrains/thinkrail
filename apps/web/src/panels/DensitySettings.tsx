@@ -1,12 +1,15 @@
 import { useT } from "@thinkrail/locales/react";
-import { SettingsGroup, type SettingsReset, SettingsRow, SettingsSlider } from "@/settingsKit";
+import {
+	SettingsGroup,
+	type SettingsReset,
+	SettingsRow,
+	SettingsSlider,
+	SettingsSliderScale,
+	sliderOffsetLabel,
+} from "@/settingsKit";
 import { DENSITY_STOPS, type Density, isDensity, useAppStore } from "@/store";
 import { useClientPreferenceReset } from "./settingDefaults";
 import { SETTING, settingProps } from "./settingsCatalog";
-
-export function densityLabel(density: Density, defaultLabel: string): string {
-	return density === 0 ? defaultLabel : density > 0 ? `+${density}` : `−${-density}`;
-}
 
 export interface DensityControlProps {
 	density: Density;
@@ -17,38 +20,35 @@ export interface DensityControlProps {
 export function DensityControl({ density, reset, onChange }: DensityControlProps) {
 	const t = useT();
 	const props = settingProps(t, SETTING.density);
-	const shown = densityLabel(density, t("common.default"));
+	const defaultLabel = t("common.default");
+	const shown = sliderOffsetLabel(density, defaultLabel);
 	return (
 		<SettingsGroup title={t("settings.appearance.density.group")} scope="device">
 			<SettingsRow
 				{...props}
 				testId="density"
 				control={
-					<div className="flex items-center gap-8 text-text-muted tr-text-metadata">
-						<span>{t("settings.appearance.density.denser")}</span>
-						<div className="w-160">
-							<SettingsSlider
-								label={props.label}
-								valueText={shown}
-								value={density}
-								min={Math.min(...DENSITY_STOPS)}
-								max={Math.max(...DENSITY_STOPS)}
-								marker={0}
-								testId="density-input"
-								onChange={(next) => {
-									if (isDensity(next)) onChange(next);
-								}}
-								onCommit={() => {}}
-							/>
-						</div>
-						<span>{t("settings.appearance.density.roomier")}</span>
-						<span
-							data-testid="density-value"
-							className="w-64 text-right text-text-default tr-text-ui"
-						>
-							{shown}
-						</span>
-					</div>
+					<SettingsSliderScale
+						lowLabel={t("settings.appearance.density.denser")}
+						highLabel={t("settings.appearance.density.roomier")}
+						valueText={shown}
+						reservedTexts={DENSITY_STOPS.map((stop) => sliderOffsetLabel(stop, defaultLabel))}
+						valueTestId="density-value"
+					>
+						<SettingsSlider
+							label={props.label}
+							valueText={shown}
+							value={density}
+							min={Math.min(...DENSITY_STOPS)}
+							max={Math.max(...DENSITY_STOPS)}
+							marker={0}
+							testId="density-input"
+							onChange={(next) => {
+								if (isDensity(next)) onChange(next);
+							}}
+							onCommit={() => {}}
+						/>
+					</SettingsSliderScale>
 				}
 				reset={{ ...reset, reserve: true }}
 			/>

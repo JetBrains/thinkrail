@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Density } from "@/store";
-import { DensityControl, densityLabel } from "./DensitySettings";
+import { DensityControl } from "./DensitySettings";
 
 const render = (density: Density) =>
 	renderToStaticMarkup(
@@ -16,14 +16,6 @@ const slider = (markup: string) =>
 	markup.match(/<input[^>]*data-testid="density-input"[^>]*>/)?.[0] ?? "";
 
 describe("the Density setting", () => {
-	test("labels the default stop by name and the others by their signed offset", () => {
-		expect(densityLabel(0, "Default")).toBe("Default");
-		expect(densityLabel(-2, "Default")).toBe("−2");
-		expect(densityLabel(-1, "Default")).toBe("−1");
-		expect(densityLabel(1, "Default")).toBe("+1");
-		expect(densityLabel(2, "Default")).toBe("+2");
-	});
-
 	test("is a device-scoped five-stop slider marked at Default, with no Reset on the default", () => {
 		const markup = render(0);
 		expect(markup).toContain('data-scope="device"');

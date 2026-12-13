@@ -160,6 +160,51 @@ test("the Density slider moves every row role together and is remembered per cli
 	}
 });
 
+test("in a narrow window the track keeps its place and width while a drag changes the value", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 320, height: 700 });
+	await openFixtureProject(page);
+	const dialog = await openSettingsSection(page, "appearance");
+	const slider = dialog.getByTestId("density-input");
+	const value = dialog.getByTestId("density-value");
+	await slider.scrollIntoViewIfNeeded();
+	const before = await slider.boundingBox();
+	if (!before) throw new Error("the Density slider has no box");
+	const tick = (stop: number) => before.x + 8 + ((before.width - 16) * (stop + 2)) / 4;
+	const y = before.y + before.height / 2;
+	await page.mouse.move(tick(-1), y);
+	await page.mouse.down();
+	await expect(value).toHaveText("−1");
+	const during = await slider.boundingBox();
+	expect(during?.x).toBe(before.x);
+	expect(during?.width).toBe(before.width);
+	await page.mouse.move(tick(-1) + 1, y);
+	await page.mouse.up();
+	await expect(value).toHaveText("−1");
+	await expect(dialog.getByTestId("settings-reset-density")).toBeVisible();
+});
+
+test("a keyboard step keeps the focused slider in view while the settings above it reflow", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1200, height: 500 });
+	await openFixtureProject(page);
+	const dialog = await openSettingsSection(page, "appearance");
+	const slider = dialog.getByTestId("density-input");
+	await slider.evaluate((input: HTMLElement) => {
+		input.scrollIntoView({ block: "end" });
+		input.focus({ preventScroll: true });
+	});
+	await expect(slider).toBeInViewport();
+	for (const expected of ["+1", "+2"]) {
+		await page.keyboard.press("ArrowRight");
+		await expect(dialog.getByTestId("density-value")).toHaveText(expected);
+		await expect(slider).toBeFocused();
+		await expect(slider).toBeInViewport();
+	}
+});
+
 test("Settings search finds Density by the words people use for it", async ({ page }) => {
 	await openFixtureProject(page);
 	await openSettingsSection(page, "chat");

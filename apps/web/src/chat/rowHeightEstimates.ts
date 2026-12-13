@@ -2,6 +2,7 @@ import { parseToolResultContent } from "@thinkrail/extension-api/web";
 import { type ChatRow, LARGE_USER_MESSAGE } from "./rows";
 import {
 	currentToolRegistry,
+	getToolChrome,
 	isInteractiveTool,
 	resolveProminence,
 	type ToolRegistry,
@@ -14,8 +15,6 @@ const PROSE_LINE_HEIGHT = 20;
 const CODE_LINE_HEIGHT = 20;
 const BLOCK_GAP = 8;
 const ROW_PADDING = 8;
-const COLLAPSED_TOOL_CHROME = 28;
-const EXPANDED_TOOL_CHROME = 44;
 export const DEFAULT_ACTIVITY_ROW_HEIGHT = 20;
 const TOOL_IMAGE_PREVIEW_HEIGHT = 248;
 
@@ -148,14 +147,16 @@ function estimateToolHeight(
 	registry: ToolRegistry,
 	activityRow: number,
 ): number {
-	if (isInteractiveTool(row.toolName, registry)) return estimateToolPayload(row, 120);
+	const header =
+		getToolChrome(row.toolName, registry) === "card"
+			? activityRow - DEFAULT_ACTIVITY_ROW_HEIGHT
+			: 0;
+	if (isInteractiveTool(row.toolName, registry)) return estimateToolPayload(row, 120 + header);
 	const status = row.tool?.status ?? (row.dead ? "error" : "running");
 	const expanded =
 		status === "error" ||
 		(status === "done" && resolveProminence(row.toolName, registry).defaultExpanded);
-	return expanded
-		? estimateToolPayload(row, activityRow + EXPANDED_TOOL_CHROME)
-		: activityRow + COLLAPSED_TOOL_CHROME;
+	return expanded ? estimateToolPayload(row, 64 + header) : 48 + header;
 }
 
 export function estimateChatRowHeight(
