@@ -14,6 +14,7 @@ import { CommandLogView, ResourceDetailHeader, type ResourceDetailSubject } from
 import { closeResourcePreview, type ResourceTabView } from "./resourceTabs";
 import { SubagentTranscriptPane } from "./SubagentTranscriptPane";
 import { useChatResources, useCommandLog } from "./useChatResources";
+import "./tools/register";
 
 const EDITABLE_SELECTOR = 'input, textarea, select, [contenteditable="true"]';
 
