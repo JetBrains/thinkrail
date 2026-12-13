@@ -8,6 +8,11 @@ const RANGE_INPUT =
 	"absolute inset-0 h-24 w-full cursor-pointer appearance-none bg-transparent focus-visible:outline-none disabled:cursor-default [&::-moz-range-thumb]:size-16 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-border-default [&::-moz-range-thumb]:bg-primary [&::-moz-range-thumb]:shadow-sm [&::-moz-range-track]:bg-transparent [&::-webkit-slider-runnable-track]:bg-transparent [&::-webkit-slider-thumb]:size-16 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-border-default [&::-webkit-slider-thumb]:bg-primary [&::-webkit-slider-thumb]:shadow-sm focus-visible:[&::-moz-range-thumb]:focus-ring focus-visible:[&::-webkit-slider-thumb]:focus-ring";
 
 const SLIDER_STEPS: Readonly<Record<string, 1 | -1>> = { ArrowLeft: -1, ArrowRight: 1 };
+const SLIDER_PAGES: Readonly<Record<string, 1 | -1>> = { PageDown: -1, PageUp: 1 };
+
+export function sliderPage(min: number, max: number, step: number): number {
+	return Math.max(step, Math.round((max - min) / 10 / step) * step);
+}
 
 export function SettingsRangeTrack({
 	steps,
@@ -81,9 +86,11 @@ export function SettingsSlider({
 		const twin = twinArrow(keys.match(event.nativeEvent));
 		const plain = !(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey);
 		const key = twin ?? (plain ? event.key : null);
-		const delta = key === null ? undefined : SLIDER_STEPS[key];
+		const page = key === null ? undefined : SLIDER_PAGES[key];
+		const delta = key === null ? undefined : (SLIDER_STEPS[key] ?? page);
 		if (delta === undefined) return;
-		const next = sliderStep(value, min, max, step, delta);
+		const amount = page === undefined ? step : sliderPage(min, max, step);
+		const next = sliderStep(value, min, max, amount, delta);
 		if (next === null) return;
 		event.preventDefault();
 		onChange(next);

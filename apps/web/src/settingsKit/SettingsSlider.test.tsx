@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { SettingsSliderScale, sliderOffsetLabel } from "./SettingsSlider";
+import { SettingsSliderScale, sliderOffsetLabel, sliderPage } from "./SettingsSlider";
 
 test("an offset reads as the default's name at zero and as a signed number elsewhere", () => {
 	expect(sliderOffsetLabel(0, "Default")).toBe("Default");
@@ -29,4 +29,10 @@ test("the value cell reserves every text it can show, so the track keeps its wid
 	expect(markup).toMatch(
 		/<span class="shrink-0">Denser<\/span><div class="min-w-96 grow basis-160"><input/,
 	);
+});
+
+test("Page Up and Page Down move a tenth of the range, never less than one step", () => {
+	expect(sliderPage(-2, 2, 1)).toBe(1);
+	expect(sliderPage(-70, 130, 10)).toBe(20);
+	expect(sliderPage(0, 100, 1)).toBe(10);
 });

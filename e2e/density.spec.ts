@@ -215,7 +215,7 @@ test("at phone width in a language with long captions both sliders keep a usable
 	}
 });
 
-test("a keyboard step keeps the focused slider in view while the settings above it reflow", async ({
+test("a keyboard step or page keeps the focused slider in view while the settings above it reflow", async ({
 	page,
 }) => {
 	await page.setViewportSize({ width: 1200, height: 500 });
@@ -227,8 +227,11 @@ test("a keyboard step keeps the focused slider in view while the settings above 
 		input.focus({ preventScroll: true });
 	});
 	await expect(slider).toBeInViewport();
-	for (const expected of ["+1", "+2"]) {
-		await page.keyboard.press("ArrowRight");
+	for (const [key, expected] of [
+		["ArrowRight", "+1"],
+		["PageUp", "+2"],
+	] as const) {
+		await page.keyboard.press(key);
 		await expect(dialog.getByTestId("density-value")).toHaveText(expected);
 		await expect(slider).toBeFocused();
 		await expect(slider).toBeInViewport();
