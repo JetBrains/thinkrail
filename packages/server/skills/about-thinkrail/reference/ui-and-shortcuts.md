@@ -96,7 +96,7 @@ rail in macOS browsers where `⌘?` opens the browser Help menu) and rebound in 
 - **Fonts** (**Settings › Text & fonts**): choose bundled Geist & JetBrains Mono, system fonts, or
   font files in `~/.thinkrail/fonts`; adjust code size, terminal font size (empty follows the code
   size), ligatures, text weight, and chat/code line widths.
-- **Languages** (**Settings › Language**): follows system language or picks from English, Japanese,
-  Korean, Polish, Russian, Simplified Chinese, Spanish, and Traditional Chinese (Taiwan). Add or
-  override translations by placing a flat `<tag>.json` file in `~/.thinkrail/locales` (live on
-  save). Agent and tool output is never translated.
+- **Languages** (**Settings › Language**): follows the system language or picks any built-in language
+  the picker lists — take the shipped set from Settings itself, never from a list copied here, since
+  each release can add one. Add or override translations by placing a flat `<tag>.json` file in
+  `~/.thinkrail/locales` (live on save). Agent and tool output is never translated.
