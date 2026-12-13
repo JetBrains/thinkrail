@@ -57,6 +57,12 @@ function placedChatSessionIds(document: WorkspaceLayoutDocument | undefined): Se
 	);
 }
 
+function hasResourcePlacement(document: WorkspaceLayoutDocument | undefined): boolean {
+	return document
+		? collectAllGroups(document).some((group) => group.tabs.some((tab) => tab.kind === "resource"))
+		: false;
+}
+
 function rememberPlacedChats(
 	workspaceId: string,
 	document: WorkspaceLayoutDocument,
@@ -393,6 +399,7 @@ export function useWorkspaceChatCatalogReconciliation(
 					handledRouteSessionId === null &&
 					!autoOpenAlreadyAttempted &&
 					placed.size === 0 &&
+					!hasResourcePlacement(latestDocument) &&
 					toOpen.length === 0 &&
 					![...entry.previouslyPlaced].some((id) => authoritativeSessionIds.has(id))
 				) {

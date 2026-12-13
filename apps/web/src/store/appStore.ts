@@ -4827,7 +4827,11 @@ export const useAppStore = create<AppState>((set, get) => ({
 						(entry) =>
 							!isSessionDeleted(s, workspaceId, entry.sessionId) &&
 							!open.has(entry.sessionId) &&
-							!s.sessions[entry.sessionId],
+							!selectLayoutIdentityPlacement(
+								s,
+								workspaceId,
+								layoutResourceIdentity({ kind: "chat", sessionId: entry.sessionId }),
+							),
 					)
 					.map((entry) => [entry.sessionId, entry]),
 			);
@@ -4860,7 +4864,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 			) {
 				return {};
 			}
-			if (s.sessions[summary.sessionId]) return {};
+			const installed = s.sessions[summary.sessionId] !== undefined;
+			if (installed && !activate) return {};
 			const wsId = summary.workspaceId;
 			const tabs = s.tabsByWorkspace[wsId] ?? [];
 			const existing = tabs.find(
@@ -4891,7 +4896,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 							}),
 						}
 					: {}),
-				...installedRuntime(s, summary, hydrated, syncedTick),
+				...(installed ? {} : installedRuntime(s, summary, hydrated, syncedTick)),
 				tabsByWorkspace: existing
 					? existing.name === tab.name
 						? s.tabsByWorkspace
