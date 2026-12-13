@@ -266,6 +266,10 @@ async function mockBackgroundWork(
 					data: { sessionId, event },
 				} satisfies WsPush),
 			),
+		scope: () => {
+			if (!lastScope) throw new Error("The chat never read its resources");
+			return lastScope;
+		},
 		resourcesChanged: () => {
 			if (!lastScope) throw new Error("The chat never read its resources");
 			wire().send(
@@ -539,13 +543,66 @@ for (const order of ["oldest-first", "newest-first"] as const)
 			await page.getByTestId("chat-composer-shell").click();
 			await expect(page.getByTestId("composer-attach")).toBeVisible();
 			await expect(page.getByTestId("chat-composer")).toHaveAttribute("data-collapsed", "true");
-			await inside(["composer-attach", "chat-abort", "chat-send"]);
+			await inside(["composer-attach", "chat-abort", "chat-send", "send-menu"]);
 			await page.setViewportSize({ width: 1280, height: 720 });
 			await expect(row).toHaveAttribute("data-island-row", "shared");
 		} finally {
 			rmSync(seeded.path, { force: true });
 		}
 	});
+
+test("a focused working island keeps the question warning and its send options", async ({
+	page,
+}) => {
+	const seeded = await openBackgroundChat(page, "island question", () => ({
+		commands: [],
+		subagents: [],
+	}));
+	try {
+		for (const frame of toolCallReplay(
+			seeded.id,
+			{ type: "toolCall", id: "t1", name: "bash", arguments: { command: "sleep 8" } },
+			Date.now(),
+		))
+			seeded.wire.send(frame);
+		const status = page.getByTestId("composer-island-status");
+		await expect(status).toHaveAttribute("data-kind", "live");
+		await expect(page.getByTestId("send-menu")).toHaveCount(0);
+		const scope = seeded.wire.scope();
+		seeded.wire.send(
+			JSON.stringify({
+				channel: WS_CHANNELS.sessionState,
+				data: {
+					...scope,
+					projectId: "",
+					state: {
+						execution: "running",
+						runId: "run-1",
+						needsInput: { interactionId: "ask-1", kind: "tool-response", toolCallId: "t1" },
+						completion: null,
+						completionUnread: false,
+						queuedCount: 0,
+						backgroundWork: false,
+					},
+				},
+			}),
+		);
+		await page.getByTestId("chat-composer-shell").click();
+		await expect(page.getByTestId("chat-composer")).toHaveAttribute("data-collapsed", "true");
+		await expect(status).toHaveCount(0);
+		await expect(page.getByTestId("chat-input")).toHaveAttribute(
+			"placeholder",
+			"Reply in your own words — this replaces the question…",
+		);
+		const menu = page.getByTestId("send-menu");
+		await expect(menu).toBeVisible();
+		await menu.click();
+		await expect(page.getByTestId("send-mode-steer")).toBeDisabled();
+		await page.keyboard.press("Escape");
+	} finally {
+		rmSync(seeded.path, { force: true });
+	}
+});
 
 test("a narrowing expanded box folds the model picker into its bubble before the bubbles leave the footer row", async ({
 	page,

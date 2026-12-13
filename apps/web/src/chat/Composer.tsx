@@ -914,8 +914,10 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		}
 	};
 
+	const questionWarning = awaitingResponse && focusInside;
+	const sendMenu = isStreaming && (!collapsed || focusInside);
 	const islandStatus =
-		collapsed && value === ""
+		collapsed && value === "" && !questionWarning
 			? activity
 				? { kind: "live" as const, node: <LiveActivity status={activity} /> }
 				: outcome && !isStreaming
@@ -1385,7 +1387,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 									SEND_MAIN,
 									"tr-text-action hover:bg-control-primary-bg-hovered",
 									collapsed
-										? cn("justify-center rounded-sm px-0", top ? "w-20" : "w-28")
+										? cn(
+												"justify-center rounded-sm px-0",
+												top ? "w-20" : "w-28",
+												sendMenu && "rounded-r-none",
+											)
 										: isStreaming
 											? "rounded-r-none pr-4"
 											: "pr-12",
@@ -1399,7 +1405,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 									<EnterKey className="size-12" />
 								</kbd>
 							</button>
-							{isStreaming && !collapsed ? (
+							{sendMenu ? (
 								<Popover open={sendMenuOpen} onOpenChange={setSendMenuOpen}>
 									<IconTooltip label={t("chat.composer.sendOptions")} wrapTrigger>
 										<PopoverTrigger asChild>
@@ -1409,6 +1415,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 												aria-label={t("chat.composer.sendOptions")}
 												className={cn(
 													SEND_MORE,
+													collapsed && "rounded-r-sm pr-4 pl-0",
 													canSend
 														? "hover:bg-control-primary-bg-hovered"
 														: "hover:text-text-default",

@@ -1626,7 +1626,11 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   - **Content**: field (placeholder or the draft's first line) ·
     the `focus.composer` keycaps while unfocused, **Attach** and **History** while focused (user-settled
     2026-12 from a review finding: with expand-on-content an empty island otherwise hid the file picker from
-    touch and Tab; History hides under a 320px chat) · Stop while streaming · a square-cornered Send. *Rejected:* hiding
+    touch and Tab; History hides under a 320px chat) · Stop while streaming · a square-cornered Send, with
+    its **send options** chevron while streaming and focused (its modes stay disabled until there is a
+    draft, but they and their keys stay discoverable). While the host awaits an answer, a focused island
+    drops the live status so the placeholder can warn that a message replaces the question (review
+    findings, 2026-12). *Rejected:* hiding
     the inert Send while working — a clicked Send vanished under focus, focus recovery parked it in the
     field and handed it back to Send when the turn ended. The island and its bubbles share one row capped at
     the reading column (`--chat-transcript-width`, the Line width setting), idle and working alike — a
