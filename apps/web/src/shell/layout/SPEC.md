@@ -36,8 +36,10 @@ resource's detail ([[submodule-web-chat]] *Resource tabs*); its record is kind +
 kept in memory only: `layoutState` persists it empty (an unnamed command's name is its command line, which
 can carry a secret), and `resourceTabName` renders an empty one as the kind's localized fallback (Command,
 Subagent) or the MCP server's name — never a baked translation (review finding, 2026-12). It lives in the center only,
-is preview-eligible like file and diff tabs, opens once per (session, resource, id), closes with its chat
-(`layoutTabSessionId`, which every session pruning path reads), and its icon follows the resource kind.
+is preview-eligible like file and diff tabs, opens once per (session, resource, id), and its icon follows the
+resource kind. A kept resource tab **survives closing its chat tab** (it hydrates that chat's runtime alone,
+[[submodule-web-chat]] *Resource tabs*) and is pruned with its session — when the chat is deleted or the host
+catalog no longer lists it (`layoutTabSessionId`, which every session pruning path reads).
 *Rejected:* hosting it as an `extension` tab, which can never be a preview. The separate
 `LayoutAttention` overlay carries selection per group, last focus for center/each auxiliary region, and
 per-group navigation clocks. Attention is keyed per workspace, but a selected singleton tool is shared

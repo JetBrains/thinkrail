@@ -150,8 +150,9 @@ not this module; the theme-aware highlighter remains app-local.
   and cmd, so it may be interpolated into a command a human copies and runs), `parseSkillInvocation`, `matchesSkillInvocationCommand`,
   `relativeTime`, `compactAge`, the render-time default names `chatName` / `terminalName` (+ the
   language-neutral `defaultTerminalTitle` / `defaultTerminalIndex`) / `changesTabName` / `diffTabName` /
-  `turnTimeLabel` / `planDocumentName` (stored tab names carry no translated text; these word them for the
-  caller's translator), **`chatLabel(t, name, firstPrompt)`** → `{ text, source, tooltip? }` with its
+  `turnTimeLabel` / `planDocumentName` / `resourceTabName` (stored tab names carry no translated text; these
+  word them for the caller's translator — `resourceTabName` renders a resource tab's empty, never-persisted
+  name as Command, Subagent or the MCP server's name), **`chatLabel(t, name, firstPrompt)`** → `{ text, source, tooltip? }` with its
   projections **`chatDisplayName`** (the text) and **`fallbackChatTitle`** (the one derivation of an unnamed
   chat's label: a trimmed real name wins as `source: "name"`; else contracts' first-prompt head cut at a word
   boundary at 48 UTF-16 units with `…` — never inside a surrogate pair — as `source: "prompt"` with the full
