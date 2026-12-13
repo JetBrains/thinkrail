@@ -478,9 +478,12 @@ roster's catalog reads ([[submodule-web-panels]]).
   sessions remain discoverable in history without opening a tab—the
   live summary's `lastSettlement` is authoritative when present; otherwise only a failure on
   the persisted transcript's final conversational message is current (historical `length` attempts followed
-  by later work must not become stale warnings). Hydration is a no-op if a runtime already exists, so a
-  live/ahead chat is never clobbered. **`installSessionRuntime`** installs the same runtime alone — no chat
-  cache entry, history row change or open — for a resource tab whose source chat has no tab. **`reconcileSession(summary, hydrated, expectedEventRevision,
+  by later work must not become stale warnings). Passive hydration (`activate: false`) is a no-op if a runtime
+  already exists, so a live/ahead chat is never clobbered; an explicit open (`activate: true`) over an installed
+  runtime keeps that runtime and only places the chat tab. **`installSessionRuntime`** installs the same runtime
+  alone — no chat cache entry, placement or open — for a resource tab whose source chat has no tab; it does
+  **add the chat's missing history entry** from the transcript summary (title, first prompt, updated time), so a
+  Reopen or Show in chat before the catalog answers names the chat by its real title. **`reconcileSession(summary, hydrated, expectedEventRevision,
   connectionGeneration)`** is the separate authoritative path for an existing runtime after successful
   compaction or reconnect. It compare-and-installs only at the expected Pi-event revision, rejects a removed
   workspace/session or cross-workspace identity, replaces turns/tool results/ask answers/queue/model/thinking
