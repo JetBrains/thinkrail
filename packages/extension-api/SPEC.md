@@ -44,7 +44,9 @@ The host retains registration, lifecycle and ordering; `define*` helpers preserv
     through it: the tool formats its own result.
   - web: `ToolRegistrationOptions.interactive: true` asks the host to fill `ToolRenderProps.interaction`
     for that renderer; `dock: true` (meaningful only with `interactive`) also asks the chat to render a
-    call the host awaits in its interaction dock above the composer rather than in the transcript. Docking
+    call the host awaits in its interaction dock beside the composer on the transcript side — above it in the
+    oldest-first order, under the header's composer in newest first ([[submodule-web-chat]]) — rather than in
+    the transcript. Docking
     is opt-in because only the extension knows its renderer can live in a height-capped panel.
   - **Pending marker.** A result whose `details` is `{ kind: "ack" }` on an interactive call means "the
     response is still pending": the host writes it on restart repair, and a tool returns it (with
@@ -59,7 +61,8 @@ The host retains registration, lifecycle and ordering; `define*` helpers preserv
   readonly string[]`) marks a tool whose call carries **next messages for the user**. The reader is pure:
   it pulls the strings out of a call's arguments and result, distinct and best first (the chat keys chips
   by text and shows at most nine, one per key). When such a call ends a finished turn, the
-  chat shows the strings as one-click chips above the composer. The decision of *when* is the chat's
+  chat shows the strings as one-click chips beside the composer on the transcript side (above it in oldest
+  first, under it in newest first). The decision of *when* is the chat's
   ([[submodule-web-chat]]). Like `interactive`, the host learns which tools qualify only from this
   declaration. First consumer: [[module-ext-next-steps]].
 - `ToolRegistrationOptions.width` (`ToolWidth`) is `"column"` by default; `"content"` lets the chat grow
