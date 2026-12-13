@@ -100,6 +100,14 @@ export function useResourcesCard({
 	useEffect(() => {
 		if (!floating) setState((current) => (current.open ? { ...current, open: false } : current));
 	}, [floating]);
+	useEffect(() => {
+		if (!placement) clearTimeout(pendingPreview.current);
+	}, [placement]);
+	useEffect(() => () => clearTimeout(pendingPreview.current), []);
+	const dismiss = () => {
+		clearTimeout(pendingPreview.current);
+		setState(CLOSED);
+	};
 
 	const revealTool = () => useAppStore.getState().requestToolView(workspaceId, "resources");
 
@@ -149,9 +157,9 @@ export function useResourcesCard({
 		pinRef,
 		focusPin,
 		open,
-		close: () => setState(CLOSED),
+		close: dismiss,
 		openAll: () => {
-			setState(CLOSED);
+			dismiss();
 			revealTool();
 		},
 		togglePin,

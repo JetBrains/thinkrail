@@ -277,6 +277,22 @@ test("the card shows Commands, Subagents and MCP columns of one-line live rows o
 	expect(stale("refreshing")).toContain("updating");
 });
 
+test("the card treats an invalid configuration as attention: listed, counted, never unused", () => {
+	const html = renderCard({
+		mcpServers: [
+			{ name: "figma", state: "failed", transport: "http" },
+			{ name: "broken", state: "invalid-config", transport: "stdio" },
+			{ name: "linear", state: "connected", toolCount: 3, transport: "stdio" },
+		],
+		mcpUsage: {},
+	});
+	const mcp = columnHtml(html, "mcp");
+	expect(mcp).toContain('data-name="figma"');
+	expect(mcp).toContain('data-name="broken"');
+	expect(mcp).not.toContain('data-name="linear"');
+	expect(visibleText(openingTag(html, "resources-card-unused") + mcp)).toContain("+1 unused");
+});
+
 test("an MCP server named like an object property reads no usage from a plain usage map", () => {
 	const html = renderCard({
 		mcpServers: [{ name: "constructor", state: "pending-approval", transport: "stdio" }],

@@ -20,7 +20,7 @@ import { useT } from "@thinkrail/locales/react";
 import { Button, IconButton, withIconClass } from "@thinkrail/ui/button";
 import { cn } from "@thinkrail/ui/utils";
 import type { ReactElement, ReactNode, Ref } from "react";
-import { isMcpAttentionState } from "@/lib";
+import { mcpNeedsAction } from "@/lib";
 import { McpCardRow, type McpUsage } from "./mcpRow";
 import type { ResourceDetailSubject } from "./ResourceDetailHeader";
 import {
@@ -243,10 +243,10 @@ export function ResourcesCard(props: ResourcesCardProps) {
 	);
 	const usage = props.mcpUsage;
 	const usageOf = (name: string) => (usage && Object.hasOwn(usage, name) ? usage[name] : undefined);
-	const shown = (props.mcpServers ?? []).filter((server) => isMcpAttentionState(server.state));
+	const shown = (props.mcpServers ?? []).filter((server) => mcpNeedsAction(server.state));
 	if (props.mcpServers && shown.length > 0) {
 		const unused = props.mcpServers.filter(
-			(server) => (usageOf(server.name)?.calls ?? 0) === 0 && !isMcpAttentionState(server.state),
+			(server) => (usageOf(server.name)?.calls ?? 0) === 0 && !mcpNeedsAction(server.state),
 		).length;
 		columns.push({
 			kind: "mcp",

@@ -1664,7 +1664,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     MCP attention · queue, each only while it has something, plus a grey ✓N for resources whose host
     `finishedAt` is under 10 s old (a self-expiring timer; the shared 30 s clock is too coarse). The
     **MCP attention** bubble (plug glyph, `!`, warning tone) shows while a server of this chat needs
-    sign-in, failed or awaits approval. Every resource bubble opens the **one Resources card**
+    sign-in, failed, awaits approval or has an invalid configuration (`mcpNeedsAction`, the one predicate
+    the card's MCP column, its `+N unused` count and the roster's attention-first order share). Every resource bubble opens the **one Resources card**
     (*Chat Resources*) and highlights the column it stands for; clicking the bubble of the highlighted
     column again closes a floating card. ✓N reveals the **Resources tool** (`requestToolView`), where
     finished work lives, and is no card opener (*Superseded (2026-12, user-settled):* opening the card on
@@ -2385,7 +2386,9 @@ Pin is one client-local preference for every chat (`resourcesCardPinned`, user-s
 its control. Pinning or unpinning moves focus to the Pin of the card's new placement. A card row's click
 waits the shared double-click window (`DOUBLE_CLICK_SETTLE_MS`) before it opens the preview tab and a
 double-click opens a kept tab instead: the tab replaces the chat — and the card — in their group, so an
-immediate preview would swallow the double-click. `ChatResourcesCard` reads the chat's turns only while
+immediate preview would swallow the double-click. That pending preview dies with the card: Esc, ×, Open
+all, an outside press, the card leaving or unmounting all cancel it, so a dismissed card never opens a tab
+later (review finding, 2026-12). `ChatResourcesCard` reads the chat's turns only while
 the card is shown, for the per-server tallies (`mcpServerUsage`, one pass over the `mcpServerCalls`
 attribution, keyed by server name in a null-prototype map read by own entries only — a server may be called
 `constructor`). *Superseded (2026-12, user-settled):* the per-kind bubble cards with an Open Resources

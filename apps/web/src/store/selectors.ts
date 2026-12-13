@@ -55,7 +55,7 @@ import {
 	compactAge,
 	isAbsolutePath,
 	isMcpActiveState,
-	isMcpAttentionState,
+	mcpNeedsAction,
 	type LayoutAttention,
 	layoutResourceIdentity,
 	normalizePath,
@@ -380,7 +380,7 @@ export function orderMcpResources(
 		.slice()
 		.sort(
 			(a, b) =>
-				Number(isMcpAttentionState(b.state)) - Number(isMcpAttentionState(a.state)) ||
+				Number(mcpNeedsAction(b.state)) - Number(mcpNeedsAction(a.state)) ||
 				a.name.localeCompare(b.name),
 		);
 }
@@ -428,8 +428,7 @@ export function selectChatResourceGroups(
 		activeCount: commands.length + subagents.length,
 		mcpServers,
 		mcpActiveCount: mcpServers?.filter((server) => isMcpActiveState(server.state)).length ?? 0,
-		mcpAttentionCount:
-			mcpServers?.filter((server) => isMcpAttentionState(server.state)).length ?? 0,
+		mcpAttentionCount: mcpServers?.filter((server) => mcpNeedsAction(server.state)).length ?? 0,
 	};
 }
 

@@ -81,7 +81,8 @@ not this module; the theme-aware highlighter remains app-local.
   **`mcpState.ts`** (the MCP server-state vocabulary — `MCP_STATE_KEY` / `mcpStateLabel(t, state)`,
   `mcpStateTone` (a connected server reporting zero tools warns), `mcpStatusLabel` / `mcpToolCountLabel`
   (the text helpers here take the caller's translator first, so render output follows a language change),
-  and the `isMcpAttentionState` (needs sign-in, failed, pending approval) / `isMcpActiveState` (connected,
+  and the `isMcpAttentionState` (needs sign-in, failed, pending approval) / `mcpNeedsAction` (those plus an
+  invalid configuration — what the chat Resources card and bubble count as attention) / `isMcpActiveState` (connected,
   starting) predicates — shared by `store`'s selectors, Settings, and the props-only chat Resources rows,
   which may import nothing else in common), **`chatActions.ts`** (the `ChatAction` / `ChatActionTarget`
   shapes, types only: something the shell offers for one chat, such as an extension panel opened for it,
@@ -160,7 +161,7 @@ not this module; the theme-aware highlighter remains app-local.
   title renders one `chatLabel`, so trimming, the `data-title-source` marker and the tooltip agree and the
   agent's or user's title replaces the label everywhere at once), `platformShortcutLabel`, `hasPlatformModifier`, `platformFamily`, `readNativePageZoomBridge`, `getNativePageZoomBridge`, `copyText`, `randomId`, `randomUuid`,
   `MCP_STATE_KEY`, `mcpStateLabel`, `mcpStateTone`, `mcpStatusLabel`, `mcpToolCountLabel`, `isMcpAttentionState`,
-  `isMcpActiveState`, the `McpStateTone` type,
+  `mcpNeedsAction`, `isMcpActiveState`, the `McpStateTone` type,
   `DOUBLE_CLICK_SETTLE_MS`, `firstClickOnly`, `doubleClickPendingMs`, `tupleKey`, `parseTupleKey`, `layoutResourceIdentity`,
   `extensionParamsKey`, `isMessageKey`,
   `readLayoutSelection`, `readLayoutNavigationClock`, `sameLayoutAttention`, `nullProto`, the `LayoutAttention`

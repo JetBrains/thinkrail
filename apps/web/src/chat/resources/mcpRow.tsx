@@ -7,7 +7,7 @@ import { cn } from "@thinkrail/ui/utils";
 import { type KeyboardEvent, type ReactElement, type ReactNode, useId } from "react";
 import {
 	isMcpActiveState,
-	isMcpAttentionState,
+	mcpNeedsAction,
 	type McpStateTone,
 	mcpStateTone,
 	mcpStatusLabel,
@@ -88,7 +88,7 @@ function McpGlyph({ server }: { server: McpServerResourceSummary }) {
 export type McpListLook = "attention" | "active" | "idle";
 
 export function mcpListLook(server: McpServerResourceSummary): McpListLook {
-	if (isMcpAttentionState(server.state) || server.state === "invalid-config") return "attention";
+	if (mcpNeedsAction(server.state)) return "attention";
 	return isMcpActiveState(server.state) ? "active" : "idle";
 }
 
@@ -231,7 +231,7 @@ export function McpCardRow({
 	const t = useT();
 	const state = mcpStatusLabel(t, server.state, server.toolCount);
 	const look = mcpListLook(server);
-	const calls = isMcpAttentionState(server.state) || !usage ? null : usageLabel(t, usage);
+	const calls = mcpNeedsAction(server.state) || !usage ? null : usageLabel(t, usage);
 	const wrap = (trigger: ReactElement) => (wrapTrigger ? wrapTrigger(trigger) : trigger);
 	return (
 		<li
