@@ -978,6 +978,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					return;
 				}
 				if (collapsed && isIslandPress(e, shellRef.current)) {
+					if (e.target === ref.current) return;
 					e.preventDefault();
 					if (e.target instanceof Element && e.target.closest("button")) return;
 					ref.current?.focus();

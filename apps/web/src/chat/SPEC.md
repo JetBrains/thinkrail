@@ -1617,8 +1617,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     component or a hidden textarea (conditional twins; breaks `canFocus`). Focus is tracked on the
     fieldset through React focus events; the blur is deferred one task so focus moving into the
     composer's own portaled popovers (model picker, send menu — React bubbles their focus) keeps it full,
-    and a window blur never collapses it. Island buttons `preventDefault` on mousedown so a click never
-    expands the box under the pointer; collapsing resets the field's scroll so a draft previews its start.
+    and a window blur never collapses it. Island buttons and the island's frame `preventDefault` on mousedown so a
+    click never expands the box under the pointer (the frame then focuses the field); a press on the field's
+    own text keeps native handling, so it places the caret where clicked (review finding, 2026-12); collapsing resets the field's scroll so a draft previews its start.
   - **Model bubble** (user-settled 2026-12, round 5): the row's first element, left of the island, is a
     `ModelEffortPicker` in its `bubble` variant (`model-bubble`) — the provider glyph inside an **effort
     ring** whose arc fills by the level's rank among the model's reasoning levels (`effortShare`, the bars'

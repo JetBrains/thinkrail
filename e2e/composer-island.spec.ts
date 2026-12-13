@@ -109,9 +109,21 @@ test("an unfocused draft collapses into the island and keeps its text", async ({
 	await expect(page.getByTestId("chat-send-pill")).toHaveAttribute("data-armed", "true");
 	expect(await input.evaluate((element) => element.scrollLeft)).toBe(0);
 
-	await page.getByTestId("chat-composer-shell").click();
+	const shell = await box(page.getByTestId("chat-composer-shell"));
+	await page.mouse.click(shell.x + 3, shell.y + shell.height / 2);
 	await expect(composer).toHaveAttribute("data-collapsed", "false");
 	expect(await input.evaluate((element: HTMLTextAreaElement) => element.selectionStart)).toBe(9);
+
+	await page.keyboard.press("Escape");
+	await expect(composer).toHaveAttribute("data-collapsed", "true");
+	const field = await box(input);
+	await page.mouse.click(field.x + 4, field.y + field.height / 2);
+	await expect(composer).toHaveAttribute("data-collapsed", "false");
+	expect(
+		await input.evaluate((element: HTMLTextAreaElement) => element.selectionStart),
+	).toBeLessThanOrEqual(1);
+	await page.keyboard.type("X");
+	await expect(input).toHaveValue(/^A?X/);
 });
 
 test("turning the setting off keeps the full message box", async ({ page }) => {
