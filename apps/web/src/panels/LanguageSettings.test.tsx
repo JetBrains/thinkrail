@@ -60,8 +60,8 @@ test("lists System, built-in, local, and broken languages with the folder helper
 });
 
 test("a missing selected file shows as an unselectable entry", () => {
-	const markup = render("uk", { dir: "/d", files: [] });
-	const missing = option(markup, "language-missing-uk");
+	const markup = render("tlh", { dir: "/d", files: [] });
+	const missing = option(markup, "language-missing-tlh");
 	expect(missing).toContain('data-active="true"');
 	expect(missing).toContain("disabled");
 	expect(markup).toContain("File not found");
