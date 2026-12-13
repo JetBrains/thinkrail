@@ -748,7 +748,8 @@ anchored or docked. The tool card keeps the reader's fold. *Rejected:* auto-expa
 the arguments landed outside the prompt, and a call the transcript does not hold (an MCP `codemode`
 nested call) has no card at all. A collapsed Activity or thinking group shows just the awaiting step under
 its header (`AwaitingStep`) and folds back once answered; it never writes fold state, so the reader's
-manual collapse survives. Any other request (no anchor, or one the transcript does not hold) docks under the transcript, above the composer, outside the virtualized list so it is visible in
+manual collapse survives. Any other request (no anchor, or one the transcript does not hold) docks between the transcript and the composer (above the composer in oldest first, under the header's
+composer in newest first), outside the virtualized list so it is visible in
 both message orders. *Rejected:* keeping the modal for non-MCP extensions — every dialog had the same
 "strange popup" problem, and an anchored prompt shows exactly what is being approved.
 
@@ -765,7 +766,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   `ChatTranscript`). The shell still reads `turns`/`toolResponses`/`toolResults`, but only through
   shallow-compared derived selectors (recent prompts, plan glance) that stay stable across streamed deltas,
   so it does not re-render on them.
-- **Interaction dock** — the live form of a docked interactive call renders above the composer stack, not
+- **Interaction dock** — the live form of a docked interactive call renders between the transcript and the
+  composer stack (above it in oldest first, mirrored under the header in newest first), not
   in the transcript. The docked call is the session's latest pending interaction (`latestPendingInteraction`)
   whose tool registered `dock`, whose arguments are complete and that the host awaits (`dockedInteraction`:
   `awaitingToolCallId` unknown or naming it — the `accepting` rule). `ChatTranscript` derives it from the
@@ -2276,7 +2278,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
 
 ## Repeat hint
 
-A non-blocking strip above the composer (`RepeatHint.tsx`, props only) offering to save a prompt the user
+A non-blocking strip beside the composer on the transcript side (above it; under it in newest first;
+`RepeatHint.tsx`, props only) offering to save a prompt the user
 keeps sending — the host decides what repeats ([[submodule-server-history]]); off unless
 `AppConfig.repeatHints` is on and the host is at `REPEAT_HINT_PROTOCOL_VERSION`. **Never a gate:** nothing in
 it delays or blocks a send, and a first-ever prompt cannot match (the rule needs other sessions).
