@@ -22,7 +22,8 @@ import {
 } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { Button, IconButton } from "@thinkrail/ui/button";
-import type { KeyboardEvent, ReactElement, Ref } from "react";
+import { type KeyboardEvent, type ReactElement, type Ref, useEffect, useState } from "react";
+import { DOUBLE_CLICK_SETTLE_MS } from "@/lib";
 import { McpServerSection, mcpResourceId } from "./mcpRow";
 import type { ResourceDetailSubject } from "./ResourceDetailHeader";
 import {
@@ -102,13 +103,13 @@ function category(
 	live: Resource[],
 	finished: Resource[],
 	historyTally: ResourceTally,
-	pinnedId: string | null,
+	pinned: ReadonlySet<string | null>,
 	expanded: boolean,
 ): Category {
 	const sorted = sortSettled(finished);
 	const above = sorted.filter(
 		(resource, index) =>
-			index < FINISHED_ABOVE_FOLD || (!expanded && resourceId(resource) === pinnedId),
+			index < FINISHED_ABOVE_FOLD || (!expanded && pinned.has(resourceId(resource))),
 	);
 	const shown = new Set(above.map(resourceId));
 	const total = Math.max(resourceTallyTotal(historyTally), sorted.length);
@@ -122,6 +123,17 @@ function category(
 		tally: hiddenTally(historyTally, tallyResources(above)),
 		expanded,
 	};
+}
+
+function useJustLeft<T>(value: T): T | undefined {
+	const [held, setHeld] = useState<{ value: T; left?: T }>({ value });
+	if (!Object.is(held.value, value)) setHeld({ value, left: held.value });
+	useEffect(() => {
+		if (held.left === undefined) return;
+		const timer = setTimeout(() => setHeld({ value: held.value }), DOUBLE_CLICK_SETTLE_MS);
+		return () => clearTimeout(timer);
+	}, [held]);
+	return held.left;
 }
 
 function visibleRows(group: Category): Resource[] {
@@ -178,13 +190,15 @@ function FoldRow({ group, onToggle }: { group: Category; onToggle: () => void })
 
 export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 	const t = useT();
+	const justLeft = useJustLeft(props.selectedId);
+	const pinned = new Set([props.selectedId, justLeft ?? null]);
 	const groups = [
 		category(
 			"command",
 			toResources(props.commands, []),
 			toResources(props.finishedCommands, []),
 			props.history.commands,
-			props.selectedId,
+			pinned,
 			!!props.expanded.command,
 		),
 		category(
@@ -192,7 +206,7 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 			toResources([], props.subagents),
 			toResources([], props.finishedSubagents),
 			props.history.subagents,
-			props.selectedId,
+			pinned,
 			!!props.expanded.subagent,
 		),
 	];

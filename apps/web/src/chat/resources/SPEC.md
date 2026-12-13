@@ -178,7 +178,8 @@ Inside a kind come its live rows, then **Finished · N** (N is the chat's whole 
 `history` tallies, not just the rows it holds). The newest five finished rows sit above one **fold row**,
 `› K more finished` with the hidden part's outcome tally (the grey list glyphs ✓ done · ✕ failed · ⊖ stopped
 or interrupted, in its accessible name too). Collapsed, the fold also keeps the selected row above it, so the row of an open
-resource tab is in view. Expanding reveals the rest below the fold row in
+resource tab is in view — and, for one double-click window after the selection moves, the row it just left,
+so the first click of a double-click never shifts the row under the pointer (review finding, 2026-12). Expanding reveals the rest below the fold row in
 history order and keeps only the newest five above it, so moving through the list never reorders it; the
 expanded tail ends with **Show 20 more · L left** while the host holds more than the parent does
 (`remaining`, `onLoadMore`; absent for an older host) and **Collapse**. Expansion is the parent's per-kind

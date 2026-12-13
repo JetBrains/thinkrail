@@ -468,6 +468,21 @@ test("Resources keeps a chat's archived history: the tool folds and pages it, it
 	await expect(commands.getByTestId("resource-command")).toHaveCount(6);
 	await expect(dev).toHaveAttribute("data-selected", "true");
 
+	const firstSubagent = subagents.getByTestId("resource-subagent").first();
+	const firstSubagentId = await firstSubagent.getAttribute("data-resource-id");
+	await firstSubagent.getByRole("option").dblclick();
+	const kept = subagents.locator(`[data-resource-id="${firstSubagentId}"]`);
+	await expect(kept).toHaveAttribute("data-selected", "true");
+	await expect(tab).not.toHaveAttribute("data-preview");
+	await expect(tab).toHaveAttribute("data-resource", "subagent");
+	await expect(dev).toHaveCount(0);
+	await page
+		.locator('[data-testid="editor-tab"][data-kind="resource"]')
+		.filter({ hasText: "dev server" })
+		.getByRole("tab")
+		.click();
+	await expect(dev).toHaveAttribute("data-selected", "true");
+
 	await suite.getByRole("option").click();
 	await expect(suite).toHaveAttribute("data-selected", "true");
 	await expect(dev).toHaveCount(0);

@@ -1047,6 +1047,49 @@ describe("the mounted roster", () => {
 			target.dispatchEvent(event);
 		});
 
+	test("a row pinned above the fold stays through a double-click on a row below it, then folds away", async () => {
+		const finished = Array.from({ length: 7 }, (_, index) => ({
+			...command,
+			id: `old-${index}`,
+			name: `old ${index}`,
+			status: "completed" as const,
+			exitCode: 0,
+			startedAt: NOW - (index + 10) * 60_000,
+			finishedAt: NOW - (index + 9) * 60_000,
+		}));
+		const container = dom.document.createElement("div");
+		dom.document.body.appendChild(container);
+		const root = createRoot(container);
+		const render = (selectedId: string) =>
+			act(async () =>
+				root.render(
+					<TooltipProvider>
+						<resources.ResourcesRoster
+							{...rosterProps}
+							finishedCommands={finished}
+							subagents={[child]}
+							history={{
+								commands: { ...noTally, done: 7 },
+								subagents: noTally,
+							}}
+							selectedId={selectedId}
+						/>
+					</TooltipProvider>,
+				),
+			);
+		const shown = () =>
+			[...container.querySelectorAll("[data-resource-id]")].map((row) =>
+				row.getAttribute("data-resource-id"),
+			);
+		await render("old-6");
+		expect(shown()).toContain("old-6");
+		await render("child");
+		expect(shown()).toContain("old-6");
+		await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
+		expect(shown()).not.toContain("old-6");
+		await act(async () => root.unmount());
+	});
+
 	test("a click previews a row, a double-click keeps it, Enter previews and the arrows only move the selection", async () => {
 		const opened: [string, string, string | undefined, string][] = [];
 		const selected: string[] = [];
