@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import type { WsRequest } from "@thinkrail/contracts";
 import {
 	closeSettings,
@@ -509,6 +509,18 @@ test("a server's tab summarizes this chat's calls to it and Show in chat reveals
 		await expect(calls.nth(1)).toHaveAttribute("data-tool-call-id", "call-history-echo");
 		await expect(calls.nth(1)).toHaveAttribute("data-status", "done");
 		await expect(tab).toContainText("Calls come from this chat's transcript.");
+
+		const viewport = page.viewportSize();
+		await page.setViewportSize({ width: 320, height: viewport?.height ?? 720 });
+		const width = async (locator: Locator) => (await locator.boundingBox())?.width ?? 0;
+		expect(await width(failed.getByText("write_note"))).toBeGreaterThan(24);
+		expect(await width(failed.getByTestId("resource-mcp-call-result"))).toBeGreaterThan(24);
+		const tabBox = await tab.boundingBox();
+		const showBox = await failed.getByTestId("mcp-call-show-in-chat").boundingBox();
+		if (!tabBox || !showBox)
+			throw new Error("the narrow tab and its Show in chat were not measurable");
+		expect(showBox.x + showBox.width).toBeLessThanOrEqual(tabBox.x + tabBox.width);
+		if (viewport) await page.setViewportSize(viewport);
 
 		await failed.getByTestId("mcp-call-show-in-chat").click();
 		await expect(

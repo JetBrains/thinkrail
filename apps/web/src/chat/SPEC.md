@@ -2416,11 +2416,14 @@ none — and there is no immediate per-server stop.
 the subagent transcript pane, whose main content is this chat's call history with the server
 (user-settled 2026-12, `resources-composer-card` mockup frame 7). A **summary** strip
 (`mcp-calls-summary`: N calls in this chat · M failed · K of T tools used, `mcpCallsSummary`) leads it;
-K counts distinct `mcp__*` tools, not the three resource tools, and T is the snapshot's tool count while
+K counts distinct `mcp__*` tools by their wire name — a completed call's details may name the same tool
+differently from the sanitized pi name of one without details — not the three resource tools, and T is the snapshot's tool count while
 connected — unknown otherwise, so "of T" drops. Below it sit pi's last status line(s) for that server
 with their time, read from the store's held `mcp.status` snapshot of this chat (fresh because the shown
 tab watches the workspace), then the calls: newest first, one row per call on a shared column grid
-(Time · Tool · Arguments · Result · Show in chat) — a list of rows, not a `<table>`, because each row's
+(Time · Tool · Arguments · Result · Show in chat; under a 36rem tab the row reflows — time and tool on its
+first line, arguments and result under the tool, Show in chat on a line of its own — so neither name nor
+error shrinks to nothing) — a list of rows, not a `<table>`, because each row's
 toggle expands it into the transcript's own `ToolRendererBody`, so the card is identical: like the subagent
 transcript pane, the detail provides its own `ChatMediaContext` (host-backed images) and a chat-scoped
 `ChatActions` carrying only the MCP actions (Full output, Sign in / Open settings), inert otherwise. Result is ✓,

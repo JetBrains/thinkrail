@@ -1,6 +1,12 @@
 import { expect, test } from "bun:test";
 import type { AssistantMessage } from "@thinkrail/contracts";
-import { mcpCallError, mcpCallStatus, mcpServerCalls, mcpServerUsage } from "./mcpServerCalls";
+import {
+	mcpCallError,
+	mcpCallStatus,
+	mcpCallsSummary,
+	mcpServerCalls,
+	mcpServerUsage,
+} from "./mcpServerCalls";
 import type { ChatTurn, ToolResultState } from "./types";
 
 type Call = { type: "toolCall"; id: string; name: string; arguments: Record<string, unknown> };
@@ -141,4 +147,22 @@ test("usage keeps only its own entries, so a server named like an object propert
 	expect(Object.hasOwn(usage, "constructor")).toBe(false);
 	expect(usage.constructor).toBeUndefined();
 	expect(usage.toString).toBeUndefined();
+});
+
+test("the tools-used tally counts one wire tool once, whatever display name its details give", () => {
+	const turns = [
+		assistant(
+			"a1",
+			[call("c1", "mcp__my_server__search_issues"), call("c2", "mcp__my_server__search_issues")],
+			10,
+		),
+	];
+	const calls = mcpServerCalls(
+		turns,
+		{ c1: done({ server: "my-server", tool: "search-issues" }) },
+		"my-server",
+		["my-server"],
+	);
+	expect(calls.map((item) => item.tool).sort()).toEqual(["search-issues", "search_issues"]);
+	expect(mcpCallsSummary(calls)).toEqual({ calls: 2, failed: 0, toolsUsed: 1 });
 });

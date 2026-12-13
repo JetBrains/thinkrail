@@ -100,9 +100,9 @@ function McpCallRow({
 				data-testid="resource-mcp-call-toggle"
 				aria-expanded={expanded}
 				onClick={() => setExpanded(!expanded)}
-				className="col-span-4 grid cursor-pointer select-none grid-cols-subgrid items-center rounded-sm py-4 pl-4 text-left tr-text-metadata hover:bg-control-bg-hovered focus-visible:focus-ring-inset"
+				className="col-span-full grid cursor-pointer select-none grid-cols-subgrid items-center gap-y-2 rounded-sm py-4 pl-4 text-left tr-text-metadata hover:bg-control-bg-hovered focus-visible:focus-ring-inset @xl:col-span-4"
 			>
-				<span className="flex items-center gap-4 whitespace-nowrap text-text-subtle tabular-nums">
+				<span className="col-start-1 row-start-1 flex items-center gap-4 whitespace-nowrap text-text-subtle tabular-nums @xl:col-start-auto @xl:row-start-auto">
 					<ChevronRight
 						aria-hidden
 						className={cn(
@@ -112,16 +112,21 @@ function McpCallRow({
 					/>
 					{time}
 				</span>
-				<span className="truncate text-text-default tr-code-text-small">{call.tool}</span>
-				<span className="truncate text-text-muted tr-code-text-small">
+				<span className="col-start-2 row-start-1 truncate text-text-default tr-code-text-small @xl:col-start-auto @xl:row-start-auto">
+					{call.tool}
+				</span>
+				<span className="col-start-2 row-start-2 truncate text-text-muted tr-code-text-small @max-xl:empty:hidden @xl:col-start-auto @xl:row-start-auto">
 					{mcpArgsSummary(call.args)}
 				</span>
-				<CallResult call={call} />
+				<span className="col-start-2 row-start-3 flex min-w-0 @xl:col-start-auto @xl:row-start-auto">
+					<CallResult call={call} />
+				</span>
 			</button>
 			<Button
 				variant="ghost"
 				size="s"
 				iconRight={RiArrowRightUpLine}
+				className="col-span-full justify-self-end @xl:col-span-1 @xl:justify-self-auto"
 				data-testid="mcp-call-show-in-chat"
 				aria-label={t("resources.mcp.showInChatLabel", { tool: call.tool, time })}
 				onClick={() => onShowInChat(call)}
@@ -277,7 +282,7 @@ export function McpServerDetailView({
 	return (
 		<div
 			data-testid="resource-mcp-body"
-			className="flex min-h-0 flex-1 flex-col gap-12 overflow-y-auto"
+			className="@container flex min-h-0 flex-1 flex-col gap-12 overflow-y-auto"
 		>
 			{calls.length > 0 ? <CallsSummary calls={calls} toolCount={toolCount} /> : null}
 			{status?.detail ? (
@@ -294,15 +299,15 @@ export function McpServerDetailView({
 				{calls.length === 0 ? (
 					<p className="text-text-subtle tr-text-metadata">{t("resources.mcp.callsEmpty")}</p>
 				) : (
-					<div className="grid grid-cols-[auto_minmax(0,max-content)_minmax(8rem,1fr)_minmax(0,max-content)_auto] gap-x-12">
+					<div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-12 @xl:grid-cols-[auto_minmax(0,max-content)_minmax(8rem,1fr)_minmax(0,max-content)_auto]">
 						<div
 							aria-hidden
 							className="col-span-full grid grid-cols-subgrid border-border-muted border-b pb-4 pl-4 tr-text-eyebrow text-text-subtle"
 						>
 							<span className="truncate">{t("resources.mcp.column.time")}</span>
 							<span className="truncate">{t("resources.mcp.column.tool")}</span>
-							<span className="truncate">{t("resources.mcp.column.arguments")}</span>
-							<span className="truncate">{t("resources.mcp.column.result")}</span>
+							<span className="truncate @max-xl:hidden">{t("resources.mcp.column.arguments")}</span>
+							<span className="truncate @max-xl:hidden">{t("resources.mcp.column.result")}</span>
 						</div>
 						<ul className="col-span-full grid grid-cols-subgrid">
 							{calls.map((call) => (
