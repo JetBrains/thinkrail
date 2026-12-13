@@ -180,8 +180,15 @@ test("/model opens the picker with the typed search instead of sending a message
 	await input.press("Enter");
 	await expect(page.locator("[cmdk-input]")).toHaveValue("synthetic");
 	await expect(input).toHaveValue("");
+	const composer = page.getByTestId("chat-composer");
+	await expect(composer).toHaveAttribute("data-collapsed", "false");
+	const trigger = await page.getByTestId("model-selector").boundingBox();
+	const picker = await page.locator("[cmdk-input]").boundingBox();
+	if (!trigger || !picker) throw new Error("the picker and its trigger were not measurable");
+	expect(Math.abs(picker.x - trigger.x)).toBeLessThan(40);
 	await page.keyboard.press("Escape");
 	await expect(page.locator("[cmdk-input]")).toHaveCount(0);
+	await expect(composer).toHaveAttribute("data-collapsed", "true");
 });
 
 test("the new-workspace dialog follows the host default until a model is picked explicitly", async ({

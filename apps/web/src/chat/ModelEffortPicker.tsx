@@ -117,6 +117,7 @@ export interface ModelEffortPickerProps {
 	onTriggerKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void;
 	variant?: "pill" | "bubble";
 	testId?: string;
+	onOpenChange?: (open: boolean) => void;
 }
 
 const PILL_TRIGGER =
@@ -356,6 +357,7 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 			onTriggerKeyDown,
 			variant = "pill",
 			testId = "model-selector",
+			onOpenChange,
 		},
 		handleRef,
 	) {
@@ -413,6 +415,7 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 			setQuery(next);
 			setExpansion(initialGroupExpansion(current, preferences.favorites));
 			setOpen(true);
+			onOpenChange?.(true);
 			onRefresh(false);
 		};
 
@@ -423,6 +426,7 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 
 		const close = () => {
 			setOpen(false);
+			onOpenChange?.(false);
 			setQuery("");
 			setShowAll(false);
 		};

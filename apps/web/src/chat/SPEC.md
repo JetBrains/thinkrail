@@ -1597,7 +1597,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   It keeps the full box's frame — the 6px radius, border and fill — and its bubbles share that shape
   (user-settled 2026-12, round 5: the island should read as the old box; *Superseded:* a pill).
   - **Rule** (`isComposerCollapsed`, pure): collapsed = the client-local `composerCollapse` setting is on,
-    no outside surface holds it open (`holdOpen`: the history overlay), and the field is **unfocused —
+    no outside surface holds it open (`holdOpen`: the history overlay; also the footer model picker that
+    `/model …` opens imperatively, until it closes, so the picker stays anchored to a visible trigger — review
+    finding, 2026-12), and the field is **unfocused —
     even with a draft — or focused but empty**. *Empty* means no text, attachments, pending decodes,
     errors, slot session, upload or dictation. The focused-empty case exists because a send (a clicked Send returns
     focus to the field before the disabled button could drop it) and chat landing both leave focus in the field: a focus-only rule kept the full box exactly while the user

@@ -578,11 +578,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		!uploading &&
 		!dictating;
 	const top = placement === "header";
+	const [pickerHold, setPickerHold] = useState(false);
 	const holdForChips =
 		top && (attachmentCount > 0 || attachmentErrors.length > 0 || pendingImages > 0);
 	const collapsed = isComposerCollapsed({
 		collapsible,
-		holdOpen: holdOpen || holdForChips,
+		holdOpen: holdOpen || holdForChips || pickerHold,
 		focusInside,
 		empty,
 	});
@@ -611,6 +612,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const canSend = canSubmit(value);
 
 	const openModelPicker = (query: string) => {
+		setPickerHold(true);
 		replaceDraft("");
 		pickerRef.current?.open(query);
 	};
@@ -1158,6 +1160,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					>
 						<ModelEffortPicker
 							ref={pickerRef}
+							onOpenChange={(open) => {
+								if (!open) setPickerHold(false);
+							}}
 							onTriggerKeyDown={(e) => {
 								if (isImeComposing(e.nativeEvent) || e.key !== "Tab" || e.shiftKey) return;
 								if (e.altKey || e.ctrlKey || e.metaKey) return;
