@@ -409,3 +409,13 @@ test("a kept resource's read that beats a passive auto-open's still lets the pas
 
 	expect(opens()).toContainEqual(expect.objectContaining({ sessionId: "todo" }));
 });
+
+test("a kept resource's install lists its chat in history under the transcript's title before any catalog", async () => {
+	onlyKeptResourceOf("closed");
+	const installed = hydrateChatResource(workspaceId, "closed");
+	await resolveTranscript("closed");
+	expect(await installed).toBe(true);
+	expect(useAppStore.getState().closedChatsByWorkspace[workspaceId]).toEqual([
+		expect.objectContaining({ sessionId: "closed", title: "closed" }),
+	]);
+});

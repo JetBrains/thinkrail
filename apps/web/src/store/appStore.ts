@@ -4923,13 +4923,38 @@ export const useAppStore = create<AppState>((set, get) => ({
 		replayExtUiOrphans(summary.sessionId, set, get);
 	},
 	installSessionRuntime: (summary, hydrated, syncedTick) => {
-		set((s) =>
-			s.removedWorkspaceIds[summary.workspaceId] ||
-			isSessionDeleted(s, summary.workspaceId, summary.sessionId) ||
-			s.sessions[summary.sessionId]
-				? {}
-				: installedRuntime(s, summary, hydrated, syncedTick),
-		);
+		set((s) => {
+			const wsId = summary.workspaceId;
+			if (
+				s.removedWorkspaceIds[wsId] ||
+				isSessionDeleted(s, wsId, summary.sessionId) ||
+				s.sessions[summary.sessionId]
+			) {
+				return {};
+			}
+			const closed = s.closedChatsByWorkspace[wsId] ?? [];
+			const open = (s.tabsByWorkspace[wsId] ?? []).some(
+				(tab) => tab.kind === "chat" && tab.sessionId === summary.sessionId,
+			);
+			const listed = open || closed.some((chat) => chat.sessionId === summary.sessionId);
+			const entry: ClosedChat = {
+				sessionId: summary.sessionId,
+				title: summary.title,
+				...(summary.firstPrompt ? { firstPrompt: summary.firstPrompt } : {}),
+				closedAt: summary.updatedAt,
+			};
+			return {
+				...installedRuntime(s, summary, hydrated, syncedTick),
+				...(listed
+					? {}
+					: {
+							closedChatsByWorkspace: {
+								...s.closedChatsByWorkspace,
+								[wsId]: [...closed, entry].sort((a, b) => b.closedAt - a.closedAt),
+							},
+						}),
+			};
+		});
 		replayExtUiOrphans(summary.sessionId, set, get);
 	},
 	reconcileSession: (summary, hydrated, expectedEventRevision, connectionGeneration) => {
