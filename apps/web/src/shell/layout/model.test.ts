@@ -53,6 +53,7 @@ import type {
 	LayoutCenterTab,
 	LayoutExtensionTab,
 	LayoutFileTab,
+	LayoutResourceTab,
 	LayoutTerminalTab,
 	WorkspaceLayoutDocument,
 } from "./types";
@@ -62,6 +63,15 @@ const file = (id: string): LayoutFileTab => ({
 	id,
 	name: `${id}.ts`,
 	path: `${id}.ts`,
+});
+
+const resource = (id: string, resourceId = id): LayoutResourceTab => ({
+	kind: "resource",
+	id,
+	name: id,
+	sessionId: "session",
+	resource: "subagent",
+	resourceId,
 });
 
 function baseDocument(tabs: LayoutCenterTab[] = []): WorkspaceLayoutDocument {
@@ -333,6 +343,34 @@ describe("workspace layout model", () => {
 		const placed = collectCenterGroups(renamed.document.center).flatMap((group) => group.tabs);
 		expect(placed).toContainEqual({ ...chat, name: "Plan the migration" });
 		expect(placed).toHaveLength(2);
+	});
+
+	test("a resource tab previews, gives way to the next preview, stays once kept, and is center-only", () => {
+		const chat: LayoutCenterTab = { kind: "chat", id: "chat", name: "Chat", sessionId: "session" };
+		let document = mutation(
+			openCenterTab(baseDocument([chat]), resource("scout"), "center-a", "preview"),
+		).document;
+		if (document.center.kind !== "group") throw new Error("expected one center group");
+		expect(document.center.previewTabId).toBe("scout");
+		document = mutation(openCenterTab(document, resource("log"), "center-a", "preview")).document;
+		if (document.center.kind !== "group") throw new Error("expected one center group");
+		expect(document.center.tabs.map((tab) => tab.id)).toEqual(["chat", "log"]);
+		expect(document.center.previewTabId).toBe("log");
+		const same = mutation(openCenterTab(document, resource("alias", "log"), "center-a", "preview"));
+		expect(same.document).toBe(document);
+		expect(same.focusTabId).toBe("log");
+		document = mutation(openCenterTab(document, resource("log"), "center-a", "keep")).document;
+		if (document.center.kind !== "group") throw new Error("expected one center group");
+		expect(document.center.previewTabId).toBeUndefined();
+		document = mutation(openCenterTab(document, file("next"), "center-a", "preview")).document;
+		if (document.center.kind !== "group") throw new Error("expected one center group");
+		expect(document.center.tabs.map((tab) => tab.id)).toEqual(["chat", "log", "next"]);
+		expect(validateLayoutDocument(document, 6)).toEqual([]);
+		expect(
+			isLayoutUnavailable(
+				moveTabToGroup(document, resource("log"), { area: "right", groupId: "right-a" }),
+			),
+		).toBe(true);
 	});
 
 	test("a coalesced preview-to-keep open claims the preview slot in one final mutation", () => {
@@ -1029,10 +1067,12 @@ describe("workspace layout model", () => {
 		).toBe(0);
 	});
 
-	test("session pruning removes both chat and registered TODO references without touching neighbors", () => {
+	test("session pruning removes the chat, its TODO and resource tabs without touching neighbors", () => {
 		const document = baseDocument([
 			file("one"),
 			{ kind: "chat", id: "chat", name: "Chat", sessionId: "session" },
+			resource("scout"),
+			{ ...resource("other"), sessionId: "neighbor" },
 			{
 				kind: "document",
 				id: "todo",
@@ -1045,6 +1085,7 @@ describe("workspace layout model", () => {
 		const pruned = removeSessionLayoutTabs(document, "session");
 		expect(collectCenterGroups(pruned.center).flatMap((group) => group.tabs)).toEqual([
 			file("one"),
+			{ ...resource("other"), sessionId: "neighbor" },
 		]);
 	});
 

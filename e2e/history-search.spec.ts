@@ -4,6 +4,7 @@ import {
 	createWorkspaceViaDialog,
 	defaultWorkspaceRow,
 	enterDefaultWorkspace,
+	keepComposerFull,
 	openFixtureProject,
 	openTerminal,
 	openWorkspaceChat,
@@ -702,6 +703,7 @@ test("the Ctrl+R and Ctrl+S chords fire on a non-Latin keyboard layout", async (
 test("the history button toggles the overlay, outside clicks dismiss it, and picking a scope does not", async ({
 	page,
 }) => {
+	await keepComposerFull(page);
 	await openWorkspaceChat(page);
 	seedExternalCwdSessions();
 

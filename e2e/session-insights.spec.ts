@@ -10,6 +10,7 @@ import {
 	hideAuxiliaryWorkbench,
 	keysPattern,
 	loadPersistedWorkspaces,
+	openChatMenu,
 	openFixtureProject,
 	openPersistedChat,
 	openSettingsSection,
@@ -803,10 +804,10 @@ test("a chat's Insights link, its tab's menu and a closed chat's action open the
 		await chatTab.click();
 		const toolbar = page.getByTestId("chat-toolbar");
 		await expect(toolbar.getByTestId("session-stats")).toContainText("$");
-		const link = toolbar.getByTestId("chat-header-link");
+		const link = (await openChatMenu(page)).getByTestId("chat-header-link");
 		await expect(link).toHaveText("Insights");
 		await expect(link).toHaveAttribute("data-action", "session-insights.sessions");
-		await shot(toolbar, ENTRY_SHOTS, "chat-header");
+		await shot(page, ENTRY_SHOTS, "chat-header");
 		await link.click();
 		await expect(hubTab(page)).toHaveAttribute("data-active", "true");
 		const session = await expectShown(panel, priced.id);
@@ -819,7 +820,7 @@ test("a chat's Insights link, its tab's menu and a closed chat's action open the
 
 		await openPersistedChat(page, unpriced.title);
 		await expect(restoredChatTab(page, unpriced.id)).toHaveAttribute("data-active", "true");
-		await page.getByTestId("chat-toolbar").getByTestId("chat-header-link").click();
+		await (await openChatMenu(page)).getByTestId("chat-header-link").click();
 		await expect(hubTab(page)).toHaveAttribute("data-active", "true");
 		await expectShown(panel, unpriced.id);
 		await expect(opened).toHaveCount(2);
@@ -887,7 +888,8 @@ test("a chat in the Chats list opens Insights on its session from its ⋯ menu, 
 	await expect(page.getByTestId("chat-item")).toHaveCount(2);
 	const empty = page.locator('[data-testid="chat-item"][data-active="true"]');
 	await expect(empty.getByTestId("chat-title")).toHaveAttribute("data-title-source", "default");
-	await expect(page.getByTestId("chat-toolbar").getByTestId("chat-header-link")).toHaveCount(0);
+	await expect((await openChatMenu(page)).getByTestId("chat-header-link")).toHaveCount(0);
+	await page.keyboard.press("Escape");
 	await empty.getByTestId("chat-menu").click();
 	await expect(page.getByTestId("chat-actions")).toBeVisible();
 	await expect(page.getByTestId("chat-row-action")).toHaveCount(0);
@@ -983,13 +985,17 @@ test("while Insights is off, no chat link, menu, rail icon or chord offers it, a
 	await enterDefaultWorkspace(page);
 	const chatTab = page.locator('[data-testid="editor-tab"][data-kind="chat"]').first();
 	await expect(chatTab).toBeVisible();
-	const link = page.getByTestId("chat-toolbar").getByTestId("chat-header-link");
+	const link = page.getByTestId("chat-header-menu").getByTestId("chat-header-link");
 	const icon = page.getByTestId("left-layout-rail").getByTestId(RAIL_ICON);
+	await openChatMenu(page);
 	await expect(link).toHaveText("Insights");
+	await page.keyboard.press("Escape");
 	await expect(icon).toBeVisible();
 
 	await setInsightsEnabled(page, false);
+	await openChatMenu(page);
 	await expect(link).toHaveCount(0);
+	await page.keyboard.press("Escape");
 	await expect(icon).toHaveCount(0);
 	await expect(page.getByTestId("left-layout-rail").getByTestId("open-shortcuts")).toBeVisible();
 	await chatTab.click({ button: "right" });
@@ -1005,7 +1011,9 @@ test("while Insights is off, no chat link, menu, rail icon or chord offers it, a
 	await page.keyboard.press("Escape");
 
 	await setInsightsEnabled(page, true);
+	await openChatMenu(page);
 	await expect(link).toBeVisible();
+	await page.keyboard.press("Escape");
 	await expect(icon).toBeVisible();
 	await chatRow.getByTestId("chat-menu").click();
 	await expect(page.getByTestId("chat-row-action")).toHaveCount(1);
@@ -1033,15 +1041,18 @@ test("the project's findings count shows as a quiet footnote on the rail icon an
 	await expect(chatTab).toBeVisible();
 	const icon = page.getByTestId("left-layout-rail").getByTestId(RAIL_ICON);
 	const railPill = icon.getByTestId("extension-rail-badge");
-	const link = page.getByTestId("chat-toolbar").getByTestId("chat-header-link");
+	const more = page.getByTestId("chat-header-more");
+	const link = page.getByTestId("chat-header-menu").getByTestId("chat-header-link");
 	const linkPill = link.getByTestId("chat-header-link-badge");
 	await expect.poll(() => wire.counts.length).toBeGreaterThan(0);
 	for (const answer of wire.counts)
 		expect(answer).toMatchObject({ count: 0, remembered: false, at: null });
 	await expect(icon).toHaveAccessibleName("Insights");
 	await expect(railPill).toHaveCount(0);
+	await openChatMenu(page);
 	await expect(link).toHaveText("Insights");
 	await expect(linkPill).toHaveCount(0);
+	await page.keyboard.press("Escape");
 
 	await icon.click();
 	await expect(hubTab(page)).toHaveAttribute("data-active", "true");
@@ -1060,12 +1071,13 @@ test("the project's findings count shows as a quiet footnote on the rail icon an
 	await shot(page.getByTestId("left-layout-rail"), BADGE_SHOTS, "rail");
 
 	await chatTab.click();
+	await expect(more).toHaveAttribute("data-attention", "true");
+	await openChatMenu(page);
 	await expect(linkPill).toHaveText(String(total));
 	await expect(link).toHaveText(`Insights${total}`);
 	await expect(link).toHaveAccessibleName(`Insights · ${findingsToLookAt(total)}`);
-	await link.getByTestId("chat-header-link-badge").hover();
-	await expect(page.getByRole("tooltip")).toHaveText(`Insights · ${findingsToLookAt(total)}`);
-	await shot(page.getByTestId("chat-toolbar"), BADGE_SHOTS, "chat-header");
+	await shot(page, BADGE_SHOTS, "chat-header");
+	await page.keyboard.press("Escape");
 	await chatTab.click({ button: "right" });
 	const action = page.getByTestId("tab-chat-action");
 	await expect(action).toHaveText("Open in Insights");
@@ -1085,7 +1097,9 @@ test("the project's findings count shows as a quiet footnote on the rail icon an
 	await expect(railPill).toHaveText(left);
 	await expect(icon).toHaveAccessibleName(`Insights · ${findingsToLookAt(total - 1)}`);
 	await chatTab.click();
+	await openChatMenu(page);
 	await expect(linkPill).toHaveText(left);
+	await page.keyboard.press("Escape");
 
 	await hubTab(page).getByTestId("editor-tab-close").click();
 	await expect(hubTab(page)).toHaveCount(0);
@@ -1095,15 +1109,19 @@ test("the project's findings count shows as a quiet footnote on the rail icon an
 	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
 	await expect(chatTab).toHaveAttribute("data-active", "true");
 	await expect(railPill).toHaveText(left);
+	await openChatMenu(page);
 	await expect(linkPill).toHaveText(left);
+	await page.keyboard.press("Escape");
 	await expect(hubTab(page)).toHaveCount(0);
 
 	await seedProjectlessChat(page, "plan the offsite");
 	const chatRow = page.getByTestId("chat-item");
 	await chatRow.click();
 	await expect(chatRow).toHaveAttribute("data-active", "true");
+	await openChatMenu(page);
 	await expect(link).toHaveText("Insights");
 	await expect(link).toHaveAccessibleName("Insights");
+	await page.keyboard.press("Escape");
 	await expect(icon).toHaveAccessibleName("Insights");
 	await expect(railPill).toHaveCount(0);
 	await chatRow.getByTestId("chat-menu").click();
@@ -1114,15 +1132,18 @@ test("the project's findings count shows as a quiet footnote on the rail icon an
 
 	await setInsightsEnabled(page, false);
 	await expect(icon).toHaveCount(0);
-	await expect(link).toHaveCount(0);
 	await expect(page.getByTestId("extension-rail-badge")).toHaveCount(0);
-	await expect(page.getByTestId("chat-header-link-badge")).toHaveCount(0);
+	await openChatMenu(page);
+	await expect(link).toHaveCount(0);
+	await page.keyboard.press("Escape");
 	await setInsightsEnabled(page, true);
 	const asked = wire.counts.length;
 	await page.reload();
 	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
 	await expect(railPill).toHaveText(left);
+	await openChatMenu(page);
 	await expect(linkPill).toHaveText(left);
+	await page.keyboard.press("Escape");
 	await expect(hubTab(page)).toHaveCount(0);
 	expect(wire.counts.slice(asked)).toContainEqual(
 		expect.objectContaining({ count: total - 1, remembered: true }),

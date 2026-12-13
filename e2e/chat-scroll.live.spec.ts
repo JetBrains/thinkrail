@@ -22,10 +22,9 @@ test("the reading band keeps a finished answer still when the agent settles", {
 	await openWorkspaceChat(page);
 	await page.setViewportSize({ width: 1100, height: 800 });
 	await hideAuxiliaryWorkbench(page);
-	const statusSlot = page.getByTestId("chat-status-slot");
 	const composer = page.getByTestId("chat-composer");
-	await expect(statusSlot).toHaveAttribute("data-active", "false");
-	const idleStatusHeight = (await statusSlot.boundingBox())?.height;
+	await expect(page.getByTestId("chat-status-slot")).toHaveCount(0);
+	await expect(composer).toHaveAttribute("data-collapsed", "true");
 	const idleComposerTop = (await composer.boundingBox())?.y;
 	await page
 		.getByTestId("chat-input")
@@ -39,8 +38,8 @@ test("the reading band keeps a finished answer still when the agent settles", {
 	await expect(chatScroll).toHaveAttribute("data-latest-edge", "bottom");
 	await expect(chatScroll).toHaveAttribute("data-follow-state", "following");
 	await expect(chatScroll).toHaveAttribute("data-streaming", "true");
-	await expect(statusSlot).toHaveAttribute("data-active", "true");
-	expect((await statusSlot.boundingBox())?.height).toBe(idleStatusHeight);
+	await expect(composer).toHaveAttribute("data-collapsed", "true");
+	await expect(page.getByTestId("composer-island-status")).toHaveAttribute("data-kind", "live");
 	expect((await composer.boundingBox())?.y).toBe(idleComposerTop);
 	await expect(page.getByTestId("chat-stream-runway")).toHaveAttribute("data-active", "true");
 	await chatScroll.evaluate((root) => {
@@ -81,8 +80,7 @@ test("the reading band keeps a finished answer still when the agent settles", {
 	await expect(chatScroll).toHaveAttribute("data-streaming", "false", { timeout: 90_000 });
 	await page.waitForTimeout(1_500);
 
-	await expect(statusSlot).toHaveAttribute("data-active", "false");
-	expect((await statusSlot.boundingBox())?.height).toBe(idleStatusHeight);
+	await expect(page.getByTestId("stream-indicator")).toHaveCount(0);
 	expect((await composer.boundingBox())?.y).toBe(idleComposerTop);
 	await expect(chatScroll).toHaveAttribute("data-follow-state", "following");
 	expect((await readChatScrollGeometry(chatScroll)).distanceFromEnd).toBeLessThanOrEqual(1);
@@ -229,6 +227,13 @@ test("choosing in a docked question keeps the transcript still and answering lan
 		requestAnimationFrame(() => channel.port2.postMessage(0));
 		state.__answerSamples = samples;
 	});
+	await expect
+		.poll(() =>
+			page.evaluate(
+				() => (window as unknown as { __answerSamples: unknown[] }).__answerSamples.length,
+			),
+		)
+		.toBeGreaterThan(5);
 	await card.getByTestId("ask-option").first().click();
 	await page.evaluate(() => {
 		(window as unknown as { __answerSubmitted: boolean }).__answerSubmitted = true;

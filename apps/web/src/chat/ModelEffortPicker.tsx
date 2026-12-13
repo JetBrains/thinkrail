@@ -3,6 +3,7 @@ import {
 	RiCheckLine as Check,
 	RiArrowDownSLine as ChevronDown,
 	RiArrowRightSLine as ChevronRight,
+	RiCpuLine as Chip,
 	RiFireLine as Fire,
 	RiFlashlightLine as Flash,
 	RiContrastDrop2Line as HalfDrop,
@@ -49,7 +50,7 @@ import {
 	useState,
 } from "react";
 import { CopyButton } from "./CopyButton";
-import { ModelEffortPill, TONE_TEXT } from "./ModelEffortLabel";
+import { EffortRing, ModelEffortPill, TONE_TEXT } from "./ModelEffortLabel";
 import {
 	CENTRAL_KIND_TAG,
 	COSTLY_LEVELS,
@@ -114,7 +115,15 @@ export interface ModelEffortPickerProps {
 	tabIndex?: number;
 	fitContainer?: boolean;
 	onTriggerKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void;
+	variant?: "pill" | "bubble";
+	testId?: string;
+	onOpenChange?: (open: boolean) => void;
 }
+
+const PILL_TRIGGER =
+	"flex h-32 min-w-0 items-center gap-8 rounded-sm px-8 tr-text-ui text-text-default transition-colors hover:bg-control-bg-hovered focus-visible:focus-ring data-[open=true]:bg-control-bg-selected";
+const BUBBLE_TRIGGER =
+	"flex shrink-0 items-center justify-center rounded-md transition-colors hover:bg-control-bg-hovered focus-visible:focus-ring data-[open=true]:bg-control-bg-selected";
 
 const FIT_PADDING = 8;
 const DEFAULT_PAIR_ROW = "default:pair";
@@ -346,6 +355,9 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 			tabIndex,
 			fitContainer = false,
 			onTriggerKeyDown,
+			variant = "pill",
+			testId = "model-selector",
+			onOpenChange,
 		},
 		handleRef,
 	) {
@@ -403,6 +415,7 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 			setQuery(next);
 			setExpansion(initialGroupExpansion(current, preferences.favorites));
 			setOpen(true);
+			onOpenChange?.(true);
 			onRefresh(false);
 		};
 
@@ -413,6 +426,7 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 
 		const close = () => {
 			setOpen(false);
+			onOpenChange?.(false);
 			setQuery("");
 			setShowAll(false);
 		};
@@ -546,46 +560,72 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 		const pillModel = defaultOption?.active ? (following?.model ?? null) : current;
 		const pillLevel = following?.thinkingLevel ?? level;
 
-		return (
-			<Popover open={open} onOpenChange={(next) => (next ? openWith("") : close())}>
-				<PopoverTrigger
-					ref={triggerRef}
-					data-testid="model-selector"
-					data-open={open}
-					tabIndex={tabIndex}
-					onKeyDown={(event) => {
-						if (!isImeComposing(event.nativeEvent)) onTriggerKeyDown?.(event);
-					}}
-					className={cn(
-						"flex h-32 min-w-0 items-center gap-8 rounded-sm px-8 tr-text-ui text-text-default transition-colors hover:bg-control-bg-hovered focus-visible:focus-ring data-[open=true]:bg-control-bg-selected",
-						className,
-					)}
-				>
-					<ModelEffortPill
-						icon={
-							defaultOption?.active ? (
-								<Sparkles className="size-14 shrink-0 text-text-muted" />
-							) : pillModel ? (
-								<ProviderGlyph provider={pillModel.provider} className="size-14 text-text-muted" />
-							) : null
-						}
-						name={
-							defaultOption?.active
-								? t("common.default")
-								: (pillModel?.name ?? t("chat.modelPicker.selectModel"))
-						}
-						detail={defaultOption?.active ? pillModel?.name : undefined}
+		const pillIcon = defaultOption?.active ? (
+			<Sparkles className="size-14 shrink-0 text-text-muted" />
+		) : pillModel ? (
+			<ProviderGlyph provider={pillModel.provider} className="size-14 text-text-muted" />
+		) : null;
+		const pillName = defaultOption?.active
+			? t("common.default")
+			: (pillModel?.name ?? t("chat.modelPicker.selectModel"));
+		const bubble = variant === "bubble";
+		const bubbleLabel = pillModel
+			? t("chat.modelPicker.bubbleLabel", {
+					model: pillModel.name,
+					level: t(LEVEL_LABEL[pillLevel]),
+				})
+			: pillName;
+		const trigger = (
+			<PopoverTrigger
+				ref={triggerRef}
+				data-testid={testId}
+				data-open={open}
+				data-variant={variant}
+				aria-label={bubble ? bubbleLabel : undefined}
+				tabIndex={tabIndex}
+				onKeyDown={(event) => {
+					if (!isImeComposing(event.nativeEvent)) onTriggerKeyDown?.(event);
+				}}
+				className={cn(bubble ? BUBBLE_TRIGGER : PILL_TRIGGER, className)}
+			>
+				{bubble ? (
+					<EffortRing
 						level={pillModel ? pillLevel : undefined}
 						levels={pillModel?.thinkingLevels ?? []}
-						levelTestId="thinking-selector"
-					/>
-					{pillModel && hasKindGlyph(pillModel) ? (
-						<IconTooltip label={describeAuth(t, pillModel)} wrapTrigger>
-							<KindGlyph model={pillModel} className="text-text-muted" />
-						</IconTooltip>
-					) : null}
-					<ChevronDown className="size-14 shrink-0 text-text-muted" />
-				</PopoverTrigger>
+						className="size-full"
+					>
+						{pillIcon ?? <Chip className="size-14 shrink-0 text-text-muted" />}
+					</EffortRing>
+				) : (
+					<>
+						<ModelEffortPill
+							icon={pillIcon}
+							name={pillName}
+							detail={defaultOption?.active ? pillModel?.name : undefined}
+							level={pillModel ? pillLevel : undefined}
+							levels={pillModel?.thinkingLevels ?? []}
+							levelTestId="thinking-selector"
+						/>
+						{pillModel && hasKindGlyph(pillModel) ? (
+							<IconTooltip label={describeAuth(t, pillModel)} wrapTrigger>
+								<KindGlyph model={pillModel} className="text-text-muted" />
+							</IconTooltip>
+						) : null}
+						<ChevronDown className="size-14 shrink-0 text-text-muted" />
+					</>
+				)}
+			</PopoverTrigger>
+		);
+
+		return (
+			<Popover open={open} onOpenChange={(next) => (next ? openWith("") : close())}>
+				{bubble ? (
+					<IconTooltip label={bubbleLabel} wrapTrigger>
+						{trigger}
+					</IconTooltip>
+				) : (
+					trigger
+				)}
 				<PopoverContent
 					align="start"
 					container={container}

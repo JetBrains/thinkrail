@@ -3,7 +3,14 @@ import { useT } from "@thinkrail/locales/react";
 import { cn } from "@thinkrail/ui/utils";
 import type { ReactNode } from "react";
 import { useChatActions } from "./ChatActions";
-import { EFFORT_BAR_HEIGHTS, LEVEL_LABEL, type LevelTone, levelTone, litBars } from "./modelPicker";
+import {
+	EFFORT_BAR_HEIGHTS,
+	effortShare,
+	LEVEL_LABEL,
+	type LevelTone,
+	levelTone,
+	litBars,
+} from "./modelPicker";
 import { ProviderGlyph } from "./ProviderGlyph";
 
 export const TONE_TEXT: Record<LevelTone, string> = {
@@ -11,6 +18,58 @@ export const TONE_TEXT: Record<LevelTone, string> = {
 	accent: "text-primary",
 	hot: "text-feedback-warning",
 };
+
+const TONE_STROKE: Record<LevelTone, string> = {
+	cool: "stroke-feedback-info",
+	accent: "stroke-primary",
+	hot: "stroke-feedback-warning",
+};
+
+export function EffortRing({
+	level,
+	levels,
+	children,
+	className,
+}: {
+	level: ThinkingLevel | undefined;
+	levels: readonly ThinkingLevel[];
+	children: ReactNode;
+	className?: string;
+}) {
+	const share = level ? effortShare(level, levels) : 0;
+	return (
+		<span
+			data-testid="effort-ring"
+			data-level={level}
+			className={cn("relative inline-flex shrink-0 items-center justify-center", className)}
+		>
+			<svg aria-hidden viewBox="0 0 24 24" className="absolute inset-0 size-full -rotate-90">
+				<circle
+					cx={12}
+					cy={12}
+					r={10.5}
+					fill="none"
+					strokeWidth={2}
+					className="stroke-border-default"
+				/>
+				{level && share > 0 ? (
+					<circle
+						cx={12}
+						cy={12}
+						r={10.5}
+						fill="none"
+						strokeWidth={2}
+						strokeLinecap="round"
+						pathLength={100}
+						strokeDasharray={`${share * 100} 100`}
+						className={TONE_STROKE[levelTone(level)]}
+					/>
+				) : null}
+			</svg>
+			{children}
+		</span>
+	);
+}
 
 function EffortBars({
 	level,

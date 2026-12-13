@@ -15,6 +15,7 @@ const TOOL_IDS = new Set<LayoutToolId>([
 	"plan",
 	"artifacts",
 	"context",
+	"resources",
 ]);
 
 function record(value: unknown): Record<string, unknown> | null {

@@ -22,7 +22,7 @@ import {
 } from "@thinkrail/contracts";
 import { type Translator, useT } from "@thinkrail/locales/react";
 import { cn } from "@thinkrail/ui/utils";
-import type { KeyboardEvent, ReactNode } from "react";
+import type { KeyboardEvent, ReactElement, ReactNode } from "react";
 
 export type ResourceAction = { pending: boolean; error: string | null };
 export type ResourceActions = Record<string, ResourceAction>;
@@ -120,12 +120,22 @@ export function sortSettled(resources: readonly Resource[]): Resource[] {
 		.sort((a, b) => compareResourceHistory(resourceHistoryCursor(a), resourceHistoryCursor(b)));
 }
 
-export function newestResourceId(
-	commands: readonly BackgroundCommandSummary[],
-	subagents: readonly SubagentResourceSummary[],
-): string | null {
-	const newest = sortSettled(toResources(commands, subagents))[0];
-	return newest ? resourceId(newest) : null;
+export type ResourceOpenIntent = "preview" | "keep";
+
+export interface ResourceOpenTarget {
+	resource: "command" | "subagent" | "mcp";
+	resourceId: string;
+	name?: string | undefined;
+}
+
+export function resourceOpenTarget(resource: Resource): ResourceOpenTarget {
+	return resource.kind === "command"
+		? { resource: "command", resourceId: resource.summary.id, name: resource.summary.name }
+		: {
+				resource: "subagent",
+				resourceId: resource.summary.childSessionId,
+				name: resource.summary.roleName,
+			};
 }
 
 export function resourceName(t: Translator, resource: Resource): string {
@@ -205,8 +215,27 @@ const STATE_DOT: Record<ResourceState, string> = {
 	interrupted: "bg-text-subtle",
 };
 
-export function StateIcon({ state }: { state: ResourceState }) {
-	const className = cn("size-12 shrink-0", STATE_TEXT[state]);
+export const CARD_LIST = "grid grid-cols-[auto_fit-content(45%)_minmax(0,1fr)_auto] gap-x-8";
+export const ROSTER_LIST = "grid grid-cols-[auto_fit-content(34%)_minmax(0,1fr)_auto_auto] gap-x-8";
+export const LIST_ROW = "col-span-full grid grid-cols-subgrid";
+
+function StateIcon({ state }: { state: ResourceState }) {
+	return <StateGlyph state={state} className={cn("size-12 shrink-0", STATE_TEXT[state])} />;
+}
+
+export function ListStateIcon({ state }: { state: ResourceState }) {
+	return (
+		<span aria-hidden className="flex size-12 shrink-0 items-center justify-center">
+			{state === "working" ? (
+				<span className="size-6 rounded-full bg-primary motion-safe:animate-working" />
+			) : (
+				<StateGlyph state={state} className="size-12 text-text-subtle" />
+			)}
+		</span>
+	);
+}
+
+function StateGlyph({ state, className }: { state: ResourceState; className: string }) {
 	switch (state) {
 		case "done":
 			return <RiCheckboxCircleFill className={className} />;
@@ -289,6 +318,7 @@ function RowActionButton({
 	testId,
 	disabled,
 	danger,
+	compact,
 	onClick,
 	children,
 }: {
@@ -296,6 +326,7 @@ function RowActionButton({
 	testId: string;
 	disabled?: boolean;
 	danger?: boolean;
+	compact?: boolean;
 	onClick: () => void;
 	children: ReactNode;
 }) {
@@ -311,7 +342,8 @@ function RowActionButton({
 				onClick();
 			}}
 			className={cn(
-				"inline-flex size-24 shrink-0 items-center justify-center rounded-sm text-text-muted hover:bg-control-bg hover:text-text-default focus-visible:focus-ring-inset disabled:text-control-disabled-text",
+				"inline-flex shrink-0 items-center justify-center rounded-sm text-text-muted hover:bg-control-bg hover:text-text-default focus-visible:focus-ring-inset disabled:text-control-disabled-text",
+				compact ? "size-20" : "size-24",
 				danger && "hover:bg-feedback-error-subtle hover:text-feedback-error",
 			)}
 		>
@@ -327,28 +359,29 @@ export interface ResourceRowProps {
 	action: ResourceAction | undefined;
 	stopAllPending?: boolean;
 	selected?: boolean;
-	/**
-	 * `option`: a selectable row inside the inspector's listbox — a presentational wrapper holds the
-	 * option and its Stop control as siblings, so no control nests inside the option.
-	 * `listitem`: a dock row whose name and activity are one Inspect button.
-	 */
 	role?: "option" | "listitem";
 	onSelect: () => void;
+	onKeep?: () => void;
 	onStop: () => void;
+	wrapTrigger?: ((trigger: ReactElement) => ReactNode) | undefined;
 }
 
 const ACCESSIBLE_ACTIVITY_LIMIT = 80;
 
-function accessibleName(t: Translator, name: string, activity: string, state: string): string {
+function accessibleName(
+	t: Translator,
+	name: string,
+	activity: string,
+	state: string,
+	elapsed: string | null,
+): string {
 	const trimmed =
 		activity.length > ACCESSIBLE_ACTIVITY_LIMIT
 			? `${activity.slice(0, ACCESSIBLE_ACTIVITY_LIMIT - 1)}…`
 			: activity;
-	return t("resources.row.accessibleName", {
-		name,
-		activity: trimmed,
-		state,
-	});
+	return elapsed
+		? t("resources.row.accessibleNameElapsed", { name, activity: trimmed, state, elapsed })
+		: t("resources.row.accessibleName", { name, activity: trimmed, state });
 }
 
 export function ResourceRow({
@@ -360,7 +393,9 @@ export function ResourceRow({
 	selected = false,
 	role = "listitem",
 	onSelect,
+	onKeep,
 	onStop,
+	wrapTrigger,
 }: ResourceRowProps) {
 	const t = useT();
 	const state = resourceState(resource);
@@ -368,9 +403,12 @@ export function ResourceRow({
 	const id = resourceId(resource);
 	const name = resourceName(t, resource);
 	const activity = resourceActivity(resource);
-	const label = stateLabel(t, state, resource.kind);
 	const elapsed = elapsedLabel(t, resource, now);
+	const label = accessibleName(t, name, activity, stateLabel(t, state, resource.kind), elapsed);
 	const exitCode = resource.kind === "command" ? resource.summary.exitCode : undefined;
+	const option = role === "option";
+	const titled = option && !wrapTrigger;
+	const wrap = (trigger: ReactElement) => (wrapTrigger ? wrapTrigger(trigger) : trigger);
 	const stopDisabled =
 		!authoritative ||
 		state === "stopping" ||
@@ -383,41 +421,61 @@ export function ResourceRow({
 			onSelect();
 		}
 	};
-	const nameClass = live
-		? "tr-title-compact text-text-default"
-		: "text-text-muted tr-text-metadata";
-	const activityClass = cn(
-		"min-w-0 truncate text-text-muted tr-text-metadata",
-		resource.kind === "command" && "tr-code-text-small",
+	const cardError = option ? null : action?.error;
+	const cells = (
+		<>
+			<ListStateIcon state={state} />
+			<span
+				className={cn(
+					"min-w-0 truncate",
+					live ? "tr-title-compact text-text-default" : "text-text-muted tr-text-metadata",
+				)}
+				title={titled ? name : undefined}
+			>
+				{name}
+			</span>
+			<span
+				className={cn(
+					"min-w-0 truncate text-text-muted tr-text-metadata",
+					resource.kind === "command" && "tr-code-text-small",
+					cardError && "text-feedback-error",
+				)}
+				title={titled ? activity : undefined}
+			>
+				{cardError ?? activity}
+			</span>
+			<span
+				className={cn(
+					"justify-self-end whitespace-nowrap text-right tr-text-metadata tabular-nums",
+					state === "working" ? "text-primary" : "text-text-subtle",
+					live && "group-hover:invisible group-focus-within:invisible in-data-hint-mode:invisible",
+					live && (option ? "min-w-24" : "min-w-20"),
+				)}
+			>
+				{elapsed}
+			</span>
+			{option && exitCode !== undefined && exitCode !== null && exitCode !== 0 ? (
+				<span className="whitespace-nowrap text-text-subtle tr-code-text-small">
+					{t("resources.row.exit", { code: exitCode })}
+				</span>
+			) : null}
+		</>
 	);
-	const meta = (
-		<span className="flex shrink-0 items-center gap-8 text-text-subtle tr-text-metadata tabular-nums group-hover:hidden group-focus-within:hidden">
-			<StateText state={state} kind={resource.kind} />
-			{elapsed ? <span>{elapsed}</span> : null}
-			{exitCode !== undefined && exitCode !== null ? <ExitBadge exitCode={exitCode} /> : null}
-		</span>
-	);
-	const actions = (
+	const actions = live ? (
 		<span
 			data-hint-reveal="inline-flex"
-			className="hidden shrink-0 items-center gap-2 group-hover:inline-flex group-focus-within:inline-flex"
+			className="col-start-4 row-start-1 hidden items-center justify-self-end group-hover:inline-flex group-focus-within:inline-flex"
 		>
-			{live ? (
-				<RowActionButton
-					label={action?.pending ? t("resources.action.stopping") : t("resources.action.stop")}
-					testId="resource-stop"
-					disabled={stopDisabled}
-					danger
-					onClick={onStop}
-				>
-					<RiStopFill className="size-14" />
-				</RowActionButton>
-			) : null}
-		</span>
-	);
-	const failure = action?.error ? (
-		<span role="alert" className="break-words text-feedback-error tr-text-metadata">
-			{action.error}
+			<RowActionButton
+				label={action?.pending ? t("resources.action.stopping") : t("resources.action.stop")}
+				testId="resource-stop"
+				disabled={stopDisabled}
+				danger
+				compact
+				onClick={onStop}
+			>
+				<RiStopFill className="size-14" />
+			</RowActionButton>
 		</span>
 	) : null;
 	const dataAttributes = {
@@ -426,68 +484,80 @@ export function ResourceRow({
 		"data-status": resource.summary.status,
 		"data-state": state,
 	};
-	const rowClass =
-		"group grid min-h-32 min-w-0 items-center gap-8 rounded-sm px-8 py-4 hover:bg-control-bg-hovered";
 
-	if (role === "option") {
+	if (option) {
 		return (
 			<div
 				role="none"
 				{...dataAttributes}
 				data-selected={selected || undefined}
 				className={cn(
-					rowClass,
-					"grid-cols-[minmax(0,1fr)_auto]",
+					LIST_ROW,
+					"group min-h-panel-row min-w-0 items-center rounded-sm px-8 hover:bg-control-bg-hovered",
 					selected && "bg-control-bg-selected",
 				)}
 			>
-				<div
-					role="option"
-					aria-selected={selected}
-					aria-label={accessibleName(t, name, activity, label)}
-					tabIndex={0}
-					onClick={onSelect}
-					onKeyDown={onKeyDown}
-					className="grid min-w-0 cursor-default grid-cols-[auto_minmax(0,1fr)] items-center gap-8 rounded-sm focus-visible:focus-ring"
-				>
-					<KindGlyph kind={resource.kind} state={state} />
-					<span className="flex min-w-0 flex-col">
-						<span className="flex min-w-0 items-baseline gap-8">
-							<span className={cn("min-w-0 flex-1 truncate", nameClass)} title={name}>
-								{name}
+				{wrap(
+					<div
+						role="option"
+						aria-selected={selected}
+						aria-label={label}
+						tabIndex={0}
+						onClick={onSelect}
+						onDoubleClick={onKeep}
+						onKeyDown={onKeyDown}
+						className={cn(
+							LIST_ROW,
+							"row-start-1 min-w-0 cursor-default items-center rounded-sm focus-visible:focus-ring",
+						)}
+					>
+						{cells}
+						{action?.error ? (
+							<span
+								role="alert"
+								className="col-[2/-1] break-words text-feedback-error tr-text-metadata"
+							>
+								{action.error}
 							</span>
-							{meta}
-						</span>
-						<span className={activityClass} title={activity}>
-							{activity}
-						</span>
-						{failure}
-					</span>
-				</div>
+						) : null}
+					</div>,
+				)}
 				{actions}
 			</div>
 		);
 	}
 	return (
-		<li {...dataAttributes} className={cn(rowClass, "grid-cols-[auto_minmax(0,1fr)_auto]")}>
-			<KindGlyph kind={resource.kind} state={state} />
-			<span className="flex min-w-0 flex-col">
+		<li
+			{...dataAttributes}
+			className={cn(
+				LIST_ROW,
+				"group h-20 min-w-0 items-center rounded-sm hover:bg-control-bg-hovered",
+			)}
+		>
+			{wrap(
 				<button
 					type="button"
 					data-testid="resource-inspect"
-					title={t("resources.row.inspect", { name })}
-					onClick={onSelect}
-					className="flex min-w-0 items-baseline gap-8 rounded-xs text-left focus-visible:focus-ring"
+					aria-label={label}
+					title={action?.error ?? undefined}
+					onClick={(event) => {
+						if (event.detail <= 1) onSelect();
+					}}
+					onDoubleClick={onKeep}
+					className={cn(
+						LIST_ROW,
+						"row-start-1 h-20 min-w-0 items-center rounded-sm px-4 text-left focus-visible:focus-ring-inset",
+					)}
 				>
-					<span className={cn("min-w-0 max-w-[60%] shrink-0 truncate", nameClass)}>{name}</span>
-					<span className={cn(activityClass, "flex-1")}>{activity}</span>
-				</button>
-				{failure}
-			</span>
-			<span className="flex shrink-0 items-center gap-8">
-				{meta}
-				{actions}
-			</span>
+					{cells}
+				</button>,
+			)}
+			{actions}
+			{action?.error ? (
+				<span role="alert" className="sr-only">
+					{action.error}
+				</span>
+			) : null}
 		</li>
 	);
 }

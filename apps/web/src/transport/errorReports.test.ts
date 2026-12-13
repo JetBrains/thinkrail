@@ -110,6 +110,28 @@ test("window errors and unhandled rejections are forwarded until uninstalled", (
 	]);
 });
 
+test("the browser's ResizeObserver loop notice is not reported", () => {
+	useAppStore.setState({ protocolVersion: CLIENT_ERROR_REPORT_PROTOCOL_VERSION });
+	const target = new EventTarget() as unknown as Window;
+	const uninstall = installClientErrorReporting(target);
+	for (const message of [
+		"ResizeObserver loop completed with undelivered notifications.",
+		"ResizeObserver loop limit exceeded",
+	]) {
+		target.dispatchEvent(Object.assign(new Event("error"), { error: null, message }));
+	}
+	target.dispatchEvent(
+		Object.assign(new Event("error"), {
+			error: new Error("ResizeObserver loop limit exceeded"),
+			message: "ResizeObserver loop limit exceeded",
+		}),
+	);
+	uninstall();
+	expect(requests.map((request) => request.params)).toMatchObject([
+		{ kind: "window", type: "Error" },
+	]);
+});
+
 test("chunk ids are matched from PostHog's registry only for urls in the error's stack", () => {
 	const app = "http://127.0.0.1:4317/assets/index-abc.js";
 	const lazy = "http://127.0.0.1:4317/assets/Pane-def.js";

@@ -49,7 +49,7 @@ the palette ranks with — kept here so host-side search can rank with the same 
   to turn off and a plain retry is the answer; or pi did not apply the written override — e.g. it
   rejected `models.json` — so a retry would fail the same way), `RESOURCE_UNAVAILABLE`, and `SUBAGENT_TRANSCRIPT_NOT_FOUND` — the latter is
   `subagent.getTranscript`'s **permanent** miss, the
-  signal that stops the transcript dialog's polling. A known child whose first transcript file is not
+  signal that stops the transcript pane's polling. A known child whose first transcript file is not
   written yet instead returns empty messages with its current status, so a live run remains pollable;
   transport blips stay plain-`error` transients worth retrying — and the four `change.*` outcomes a
   reviewer's UI must distinguish:
@@ -388,7 +388,7 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
     means this host process has not observed a settlement and the persisted transcript is authoritative.
     The optional **`queue`** (**`SessionQueueState`**: pi's pending `steering`/`followUp` texts plus
     `hasImages?: true`, the host's conservative aggregate over queued browser sends) rides a live summary
-    only when non-empty — the hydration seed for the client's pending strip, since `queue_update` fires only
+    only when non-empty — the hydration seed for the client's queue bubble, since `queue_update` fires only
     on changes and a client attaching mid-run would otherwise never learn of messages queued before it
     connected. The same aggregate enriches projected `queue_update` events; image bytes never ride this
     read-side queue state. At the normalized-state protocol, optional **`state`** carries the same exact
@@ -924,7 +924,8 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   in `AppConfig.customLayoutPresets`: center topology, left/right/bottom group geometry, visibility/folds,
   bottom alignment, and singleton tools (`plan`, the TODO List, is accepted from
   `LAYOUT_PLAN_PRESET_PROTOCOL_VERSION` = v94, `artifacts` from `ARTIFACTS_PROTOCOL_VERSION` = v121, `context`
-  from `CONTEXT_BREAKDOWN_PROTOCOL_VERSION` = v146), but no workspace, file, diff, chat, document, terminal, preview,
+  from `CONTEXT_BREAKDOWN_PROTOCOL_VERSION` = v146, `resources` — the Resources tool — from
+  `RESOURCES_TOOL_PROTOCOL_VERSION` = v147), but no workspace, file, diff, chat, document, terminal, preview,
   attention, or current/default-selection identity. Every current-layout type—including the projected
   `WorkspaceLayoutDocument`, `WorkbenchFrame`, and `WorkspaceViewState`—is web-local and deliberately absent
   from contracts. There is no current-layout method or push channel.

@@ -10,6 +10,7 @@ import { RequestError } from "@/transport";
 import type { DetailPollScheduler } from "./detailPolling";
 import {
 	createChatResourceControls,
+	createChatResourceSyncs,
 	isChatResourcesKnownUnsupported,
 	type ResourceActionState,
 	startChatResourceSync,
@@ -152,6 +153,53 @@ test("mount hydration and scoped invalidations coalesce behind one read, rejecti
 	expect(projection()).toMatchObject({ snapshot, fresh: true });
 	f.sync.dispose();
 	expect(f.unsubscribed()).toBe(true);
+});
+
+test("consumers of one chat share a single read and subscription until the last releases", async () => {
+	const acquire = createChatResourceSyncs();
+	const reads: ReturnType<typeof deferred<SessionResources>>[] = [];
+	let subscriptions = 0;
+	let unsubscriptions = 0;
+	const deps = {
+		state,
+		scheduler: manualScheduler().scheduler,
+		read: () => {
+			const read = deferred<SessionResources>();
+			reads.push(read);
+			return read.promise;
+		},
+		subscribe: () => {
+			subscriptions++;
+			return () => {
+				unsubscriptions++;
+			};
+		},
+	};
+	const chat = acquire(scope, deps);
+	const tab = acquire(scope, deps);
+	expect(reads).toHaveLength(1);
+	expect(subscriptions).toBe(1);
+	reads[0]?.resolve(snapshot);
+	await flush();
+	expect(projection()).toMatchObject({ snapshot, fresh: true });
+	chat.release();
+	chat.release();
+	expect(unsubscriptions).toBe(0);
+	tab.refresh();
+	expect(reads).toHaveLength(2);
+	tab.release();
+	expect(unsubscriptions).toBe(1);
+
+	const other = acquire({ ...scope, sessionId: "s-other" }, deps);
+	useAppStore.setState({ connectionGeneration: 11 });
+	const afterReconnect = acquire(scope, deps);
+	const again = acquire(scope, deps);
+	expect(subscriptions).toBe(3);
+	expect(reads).toHaveLength(4);
+	other.release();
+	afterReconnect.release();
+	again.release();
+	expect(unsubscriptions).toBe(3);
 });
 
 test("dirty invalidations survive a rejected in-flight read and failed refreshes retain stale data", async () => {

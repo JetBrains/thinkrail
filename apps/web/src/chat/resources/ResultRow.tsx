@@ -56,13 +56,20 @@ function stripAnsi(line: string): string {
 	return out;
 }
 
-export function outputTeaser(text: string): string {
-	const lines = text.split("\n");
-	for (let i = lines.length - 1; i >= 0; i--) {
-		const line = stripAnsi(lines[i] ?? "").trim();
-		if (line) return line;
+export function outputTail(text: string, count: number): { lines: string[]; more: boolean } {
+	const raw = text.split("\n");
+	const lines: string[] = [];
+	for (let i = raw.length - 1; i >= 0; i--) {
+		const line = stripAnsi(raw[i] ?? "").trimEnd();
+		if (!line.trim()) continue;
+		if (lines.length === count) return { lines: lines.reverse(), more: true };
+		lines.push(line);
 	}
-	return "";
+	return { lines: lines.reverse(), more: false };
+}
+
+export function outputTeaser(text: string): string {
+	return outputTail(text, 1).lines[0]?.trim() ?? "";
 }
 
 function resultFacts(source: ResultSource): {

@@ -88,7 +88,7 @@ import type { LoginState } from "../auth";
 import { assistantFailure } from "../chat/assistantFailure";
 import type { ChatMessageOrder } from "../chat/chatPreferences";
 import type { HydratedRuntime } from "../chat/hydrate";
-import { insertRoundCloser } from "../chat/roundCloser";
+import { insertRoundCloser, settledRunSlice } from "../chat/roundCloser";
 import type {
 	ChatAttachment,
 	ChatTurn,
@@ -251,6 +251,7 @@ export function isFileComparison<T extends { kind: string; before?: string | und
 }
 export type ChangesLayout = "stacked" | "single";
 export type MarkdownOutlineSide = "left" | "right";
+export type ResourcesCardEdge = "header" | "bottom";
 type FilesMode = "all" | "changed";
 export type FilesScrollView = "all" | "changedList" | "changedTree";
 export interface FilesTreeView {
@@ -302,7 +303,24 @@ export interface ExtensionTab {
 	titleKey: string;
 	params: Readonly<Record<string, string>>;
 }
-export type EditorTab = FileTab | ChatTab | DocTab | DiffTab | ChangesTab | PlanTab | ExtensionTab;
+export interface ResourceTab {
+	kind: "resource";
+	id: string;
+	workspaceId: string;
+	name: string;
+	sessionId: string;
+	resource: "command" | "subagent" | "mcp";
+	resourceId: string;
+}
+export type EditorTab =
+	| FileTab
+	| ChatTab
+	| DocTab
+	| DiffTab
+	| ChangesTab
+	| PlanTab
+	| ExtensionTab
+	| ResourceTab;
 
 export function chatTabId(workspaceId: string, sessionId: string): string {
 	return tupleKey("chat", workspaceId, sessionId);
@@ -339,8 +357,26 @@ function editorResourceIdentity(tab: EditorTab): string {
 	return layoutResourceIdentity(tab);
 }
 
+export function resourceTabId(
+	workspaceId: string,
+	sessionId: string,
+	resource: ResourceTab["resource"],
+	resourceId: string,
+): string {
+	return tupleKey("resource", workspaceId, sessionId, resource, resourceId);
+}
+
+export function planSummarySessionIds(tabs: readonly EditorTab[]): string[] {
+	const seen = new Set<string>();
+	for (const tab of tabs) {
+		const sessionId = tab.kind === "resource" ? null : editorSessionId(tab);
+		if (sessionId) seen.add(sessionId);
+	}
+	return [...seen];
+}
+
 export function editorSessionId(tab: EditorTab): string | null {
-	if (tab.kind === "chat" || tab.kind === "plan") return tab.sessionId;
+	if (tab.kind === "chat" || tab.kind === "plan" || tab.kind === "resource") return tab.sessionId;
 	return tab.kind === "doc" ? tab.sourceId : null;
 }
 
@@ -505,10 +541,16 @@ export const CLIENT_PREFERENCE_DEFAULTS = {
 	doubleShiftSearch: true,
 	markdownOutlineSide: "right",
 	terminalCopyOnSelect: false,
+	composerCollapse: true,
+	resourcesCardPinned: false,
+	resourcesCardEdge: "header",
 } as const satisfies {
 	doubleShiftSearch: boolean;
 	markdownOutlineSide: MarkdownOutlineSide;
 	terminalCopyOnSelect: boolean;
+	composerCollapse: boolean;
+	resourcesCardPinned: boolean;
+	resourcesCardEdge: ResourcesCardEdge;
 };
 
 export interface CreationChatHandoff {
@@ -586,6 +628,14 @@ export interface ComposerEdit {
 	text: string;
 }
 
+export interface SettledRun {
+	turns: ChatTurn[];
+	end: number;
+	from: number;
+	startedAt: number | null;
+	settledAt: number;
+}
+
 export interface SessionRuntime {
 	turns: ChatTurn[];
 	turnIdByMessageIndex?: (string | null)[];
@@ -597,6 +647,7 @@ export interface SessionRuntime {
 	runStartedAt: number | null;
 	idleTurnCount: number | null;
 	settlementTick: number;
+	settledRun?: SettledRun | null;
 	statsRefreshTick: number;
 	queue: SessionQueueState;
 	model: WireModel | null;
@@ -979,6 +1030,7 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 		case "agent_end":
 			return rt;
 		case "agent_settled": {
+			const settledAt = Date.now();
 			const failure = assistantFailure(event.terminal);
 			const closer: ChatTurn = failure
 				? {
@@ -988,7 +1040,7 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 						failure: failure.failure,
 						recovery: "try-again",
 					}
-				: { kind: "system", id: randomUuid(), endedAt: Date.now() };
+				: { kind: "system", id: randomUuid(), endedAt: settledAt };
 			const turns = insertRoundCloser(
 				clearCompactionResuming(clearTurnStreaming(rt.turns)).filter(
 					(turn) => turn.kind !== "retry",
@@ -1002,6 +1054,11 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 				runStartedAt: null,
 				idleTurnCount: turns.length,
 				settlementTick: rt.settlementTick + 1,
+				settledRun: {
+					...settledRunSlice(turns, turns.indexOf(closer), rt.idleTurnCount),
+					startedAt: rt.runStartedAt,
+					settledAt,
+				},
 				currentAssistantId: null,
 				attemptAssistantId: null,
 			};
@@ -1287,6 +1344,9 @@ interface AppState {
 	jbcentralQuotaRefreshSeconds: number;
 	terminalReplayKb: number;
 	terminalCopyOnSelect: boolean;
+	composerCollapse: boolean;
+	resourcesCardPinned: boolean;
+	resourcesCardEdge: ResourcesCardEdge;
 	terminalWindowsShell: TerminalWindowsShell;
 	composerGrowthLimit: ComposerGrowthLimit;
 	questionPanelHeight: number;
@@ -1616,6 +1676,11 @@ interface AppState {
 		syncedTick?: number,
 		options?: LayoutOpenOptions,
 	) => void;
+	installSessionRuntime: (
+		summary: SessionSummary,
+		hydrated: HydratedRuntime,
+		syncedTick?: number,
+	) => void;
 	reconcileSession: (
 		summary: SessionSummary,
 		hydrated: HydratedRuntime,
@@ -1690,6 +1755,9 @@ interface AppState {
 	closeShortcuts: () => void;
 	setDoubleShiftSearch: (enabled: boolean) => void;
 	setTerminalCopyOnSelect: (enabled: boolean) => void;
+	setComposerCollapse: (enabled: boolean) => void;
+	setResourcesCardPinned: (pinned: boolean) => void;
+	setResourcesCardEdge: (edge: ResourcesCardEdge) => void;
 	setChatMessageOrder: (order: ChatMessageOrder) => void;
 	setDiffWrapLines: (wrap: boolean) => void;
 	setMarkdownOutlineVisible: (visible: boolean) => void;
@@ -2479,6 +2547,41 @@ function bufferExtUiOrphan(s: AppState, request: ExtUiRequest): Partial<AppState
 	return { extUiOrphans: [...s.extUiOrphans, request].slice(-EXT_UI_ORPHAN_LIMIT) };
 }
 
+function installedRuntime(
+	s: AppState,
+	summary: SessionSummary,
+	hydrated: HydratedRuntime,
+	syncedTick: number | undefined,
+): Pick<AppState, "sessions"> & Partial<Pick<AppState, "skillsSyncedTickBySession">> {
+	const runtime: SessionRuntime = {
+		...newRuntime(summary.model, summary.thinkingLevel, s.connectionGeneration),
+		turns: hydrated.turns,
+		toolResults: hydrated.toolResults,
+		toolResponses: hydrated.toolResponses,
+		isStreaming: summary.isStreaming,
+		idleTurnCount: summary.isStreaming ? null : hydrated.turns.length,
+		hostState:
+			summary.state ??
+			s.sessionStateByWorkspace[summary.workspaceId]?.[summary.sessionId]?.state ??
+			null,
+		...(summary.queue ? { queue: summary.queue } : {}),
+		...(hydrated.turnIdByMessageIndex
+			? { turnIdByMessageIndex: hydrated.turnIdByMessageIndex }
+			: {}),
+	};
+	return {
+		sessions: { ...s.sessions, [summary.sessionId]: runtime },
+		...(syncedTick !== undefined
+			? {
+					skillsSyncedTickBySession: {
+						...s.skillsSyncedTickBySession,
+						[summary.sessionId]: syncedTick,
+					},
+				}
+			: {}),
+	};
+}
+
 function replayExtUiOrphans(
 	sessionId: string,
 	set: (updater: (s: AppState) => Partial<AppState>) => void,
@@ -2789,6 +2892,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 	jbcentralQuotaRefreshSeconds: DEFAULT_CONFIG.jbcentralQuotaRefreshSeconds,
 	terminalReplayKb: DEFAULT_CONFIG.terminalReplayKb,
 	terminalCopyOnSelect: CLIENT_PREFERENCE_DEFAULTS.terminalCopyOnSelect,
+	composerCollapse: CLIENT_PREFERENCE_DEFAULTS.composerCollapse,
+	resourcesCardPinned: CLIENT_PREFERENCE_DEFAULTS.resourcesCardPinned,
+	resourcesCardEdge: CLIENT_PREFERENCE_DEFAULTS.resourcesCardEdge,
 	terminalWindowsShell: DEFAULT_CONFIG.terminalWindowsShell,
 	composerGrowthLimit: DEFAULT_CONFIG.composerGrowthLimit,
 	questionPanelHeight: DEFAULT_CONFIG.questionPanelHeight,
@@ -4745,7 +4851,11 @@ export const useAppStore = create<AppState>((set, get) => ({
 						(entry) =>
 							!isSessionDeleted(s, workspaceId, entry.sessionId) &&
 							!open.has(entry.sessionId) &&
-							!s.sessions[entry.sessionId],
+							!selectLayoutIdentityPlacement(
+								s,
+								workspaceId,
+								layoutResourceIdentity({ kind: "chat", sessionId: entry.sessionId }),
+							),
 					)
 					.map((entry) => [entry.sessionId, entry]),
 			);
@@ -4778,24 +4888,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 			) {
 				return {};
 			}
-			if (s.sessions[summary.sessionId]) return {};
+			const installed = s.sessions[summary.sessionId] !== undefined;
+			if (installed && !activate) return {};
 			const wsId = summary.workspaceId;
-			const runtime: SessionRuntime = {
-				...newRuntime(summary.model, summary.thinkingLevel, s.connectionGeneration),
-				turns: hydrated.turns,
-				toolResults: hydrated.toolResults,
-				toolResponses: hydrated.toolResponses,
-				isStreaming: summary.isStreaming,
-				idleTurnCount: summary.isStreaming ? null : hydrated.turns.length,
-				hostState:
-					summary.state ??
-					s.sessionStateByWorkspace[summary.workspaceId]?.[summary.sessionId]?.state ??
-					null,
-				...(summary.queue ? { queue: summary.queue } : {}),
-				...(hydrated.turnIdByMessageIndex
-					? { turnIdByMessageIndex: hydrated.turnIdByMessageIndex }
-					: {}),
-			};
 			const tabs = s.tabsByWorkspace[wsId] ?? [];
 			const existing = tabs.find(
 				(candidate): candidate is ChatTab =>
@@ -4825,15 +4920,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 							}),
 						}
 					: {}),
-				sessions: { ...s.sessions, [summary.sessionId]: runtime },
-				...(syncedTick !== undefined
-					? {
-							skillsSyncedTickBySession: {
-								...s.skillsSyncedTickBySession,
-								[summary.sessionId]: syncedTick,
-							},
-						}
-					: {}),
+				...(installed ? {} : installedRuntime(s, summary, hydrated, syncedTick)),
 				tabsByWorkspace: existing
 					? existing.name === tab.name
 						? s.tabsByWorkspace
@@ -4855,6 +4942,41 @@ export const useAppStore = create<AppState>((set, get) => ({
 							[wsId]: closed.filter((c) => c.sessionId !== summary.sessionId),
 						}
 					: s.closedChatsByWorkspace,
+			};
+		});
+		replayExtUiOrphans(summary.sessionId, set, get);
+	},
+	installSessionRuntime: (summary, hydrated, syncedTick) => {
+		set((s) => {
+			const wsId = summary.workspaceId;
+			if (
+				s.removedWorkspaceIds[wsId] ||
+				isSessionDeleted(s, wsId, summary.sessionId) ||
+				s.sessions[summary.sessionId]
+			) {
+				return {};
+			}
+			const closed = s.closedChatsByWorkspace[wsId] ?? [];
+			const open = (s.tabsByWorkspace[wsId] ?? []).some(
+				(tab) => tab.kind === "chat" && tab.sessionId === summary.sessionId,
+			);
+			const listed = open || closed.some((chat) => chat.sessionId === summary.sessionId);
+			const entry: ClosedChat = {
+				sessionId: summary.sessionId,
+				title: summary.title,
+				...(summary.firstPrompt ? { firstPrompt: summary.firstPrompt } : {}),
+				closedAt: summary.updatedAt,
+			};
+			return {
+				...installedRuntime(s, summary, hydrated, syncedTick),
+				...(listed
+					? {}
+					: {
+							closedChatsByWorkspace: {
+								...s.closedChatsByWorkspace,
+								[wsId]: [...closed, entry].sort((a, b) => b.closedAt - a.closedAt),
+							},
+						}),
 			};
 		});
 		replayExtUiOrphans(summary.sessionId, set, get);
@@ -5205,6 +5327,14 @@ export const useAppStore = create<AppState>((set, get) => ({
 		set((state) =>
 			state.terminalCopyOnSelect === terminalCopyOnSelect ? state : { terminalCopyOnSelect },
 		),
+	setComposerCollapse: (composerCollapse) =>
+		set((state) => (state.composerCollapse === composerCollapse ? state : { composerCollapse })),
+	setResourcesCardPinned: (resourcesCardPinned) =>
+		set((state) =>
+			state.resourcesCardPinned === resourcesCardPinned ? state : { resourcesCardPinned },
+		),
+	setResourcesCardEdge: (resourcesCardEdge) =>
+		set((state) => (state.resourcesCardEdge === resourcesCardEdge ? state : { resourcesCardEdge })),
 	applyConfig: (config) => set(configPatch(config)),
 	requestToolView: (workspaceId, tool) =>
 		set((state) =>

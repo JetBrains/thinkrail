@@ -54,10 +54,13 @@ import {
 	selectLayoutResourcePlacement,
 	selectLayoutTabPlaced,
 	selectLayoutTabPlacement,
+	selectLayoutToolShowing,
 	selectPersistedChatTabs,
 	selectProjectIsRunning,
 	selectProjectNeedsAttention,
+	selectRailPlanSessionId,
 	selectReadyCompletionAck,
+	selectResourcesCardEdge,
 	selectSessionNeedsAttention,
 	selectSkillsStale,
 	selectSupportsModelPicker,
@@ -522,6 +525,65 @@ test("layout placement lookup traverses recursive center and every auxiliary reg
 	expect(selectAttentionCenterResourceCacheKey(state, "ws")).toBe("legacy-file-placement");
 });
 
+test("the Resources card sits at the bottom in oldest first and follows the setting in newest first", () => {
+	for (const resourcesCardEdge of ["header", "bottom"] as const) {
+		expect(selectResourcesCardEdge({ chatMessageOrder: "oldest-first", resourcesCardEdge })).toBe(
+			"bottom",
+		);
+		expect(selectResourcesCardEdge({ chatMessageOrder: "newest-first", resourcesCardEdge })).toBe(
+			resourcesCardEdge,
+		);
+	}
+});
+
+test("a tool shows only as the selected tab of an expanded pane in a visible region", () => {
+	const layout = (folded: boolean, visible = true): WorkspaceLayoutDocument => ({
+		version: 2,
+		center: { kind: "group", id: "center", tabs: [] },
+		left: { visible: false, width: 0.2, groups: [] },
+		right: {
+			visible,
+			width: 0.2,
+			groups: [
+				{
+					id: "tools",
+					weight: 1,
+					folded,
+					tabs: [
+						{ kind: "tool", id: "tool:plan", name: "Plan", tool: "plan" },
+						{ kind: "tool", id: "tool:resources", name: "Resources", tool: "resources" },
+					],
+				},
+			],
+		},
+		bottom: { visible: false, height: 0.3, alignment: "center", groups: [] },
+		toolRestoreTargets: {},
+	});
+	const state = (document: WorkspaceLayoutDocument, selected?: string) => ({
+		layoutDocumentsByWorkspace: { ws: document },
+		layoutAttentionByWorkspace: {
+			ws: {
+				selectedByGroup: selected ? { tools: selected } : {},
+				lastFocusedCenterGroupId: "center",
+				lastFocusedSideGroupId: {},
+				navigationClockByGroup: {},
+			},
+		},
+	});
+	expect(selectLayoutToolShowing(state(layout(false)), "ws", "plan")).toBe(true);
+	expect(selectLayoutToolShowing(state(layout(false)), "ws", "resources")).toBe(false);
+	expect(selectLayoutToolShowing(state(layout(false), "tool:resources"), "ws", "resources")).toBe(
+		true,
+	);
+	expect(selectLayoutToolShowing(state(layout(true), "tool:resources"), "ws", "resources")).toBe(
+		false,
+	);
+	expect(
+		selectLayoutToolShowing(state(layout(false, false), "tool:resources"), "ws", "resources"),
+	).toBe(false);
+	expect(selectLayoutToolShowing(state(layout(false)), "missing", "plan")).toBe(false);
+});
+
 test("registered documents participate in legacy selection readiness", () => {
 	const layout: WorkspaceLayoutDocument = {
 		version: 2,
@@ -571,6 +633,53 @@ test("registered documents participate in legacy selection readiness", () => {
 	};
 	expect(selectAttentionCenterResourceReady(state, "ws")).toBe(true);
 	expect(selectAttentionCenterResourceCacheKey(state, "ws")).toBe("local-todo");
+});
+
+test("a selected resource tab mirrors into the legacy selection, so the active editor tab names it", () => {
+	const resource = {
+		kind: "resource" as const,
+		id: "local-scout",
+		workspaceId: "ws",
+		name: "scout",
+		sessionId: "chat",
+		resource: "subagent" as const,
+		resourceId: "child",
+	};
+	const layout: WorkspaceLayoutDocument = {
+		version: 2,
+		center: {
+			kind: "group",
+			id: "center",
+			tabs: [
+				{
+					kind: "resource",
+					id: "placed-scout",
+					name: "scout",
+					sessionId: "chat",
+					resource: "subagent",
+					resourceId: "child",
+				},
+			],
+		},
+		left: { visible: false, width: 0.2, groups: [] },
+		right: { visible: false, width: 0.2, groups: [] },
+		bottom: { visible: false, height: 0.3, alignment: "center", groups: [] },
+		toolRestoreTargets: {},
+	};
+	const state = {
+		layoutDocumentsByWorkspace: { ws: layout },
+		layoutAttentionByWorkspace: {
+			ws: {
+				selectedByGroup: { center: "placed-scout" },
+				lastFocusedCenterGroupId: "center",
+				lastFocusedSideGroupId: {},
+				navigationClockByGroup: { center: 0 },
+			},
+		},
+		tabsByWorkspace: { ws: [resource] },
+		terminalsByWorkspace: {},
+	};
+	expect(selectAttentionCenterResourceCacheKey(state, "ws")).toBe("local-scout");
 });
 
 test("active workspace selectors resolve the workspace and its owning project", () => {
@@ -734,6 +843,52 @@ test("selectHistoryTarget falls back to the newest chat tab when a non-chat tab 
 			}),
 		).toEqual({ workspaceId: "w2", tabId: "w2:s2", sessionId: "s2" });
 	}
+});
+
+test("the rail tools follow the chat of the attended resource tab, else the workspace's chat tab", () => {
+	const scoutId = "w2:resource:s1:subagent:child";
+	const layout: WorkspaceLayoutDocument = {
+		version: 2,
+		center: {
+			kind: "group",
+			id: "center",
+			tabs: [
+				{
+					kind: "resource",
+					id: scoutId,
+					name: "scout",
+					sessionId: "s1",
+					resource: "subagent",
+					resourceId: "child",
+				},
+				{ kind: "chat", id: chat2.id, name: "Two", sessionId: "s2" },
+				{ kind: "file", id: fileTab.id, name: "a.ts", path: "src/a.ts" },
+			],
+		},
+		left: { visible: false, width: 0.2, groups: [] },
+		right: { visible: false, width: 0.2, groups: [] },
+		bottom: { visible: false, height: 0.3, alignment: "center", groups: [] },
+		toolRestoreTargets: {},
+	};
+	const attended = (selected: string) => ({
+		layoutDocumentsByWorkspace: { w2: layout },
+		layoutAttentionByWorkspace: {
+			w2: {
+				selectedByGroup: { center: selected },
+				lastFocusedCenterGroupId: "center",
+				lastFocusedSideGroupId: {},
+				navigationClockByGroup: { center: 0 },
+			},
+		},
+		tabsByWorkspace: { w2: [chat1, chat2, fileTab] },
+		activeTabByWorkspace: { w2: chat2.id },
+	});
+	expect(selectRailPlanSessionId(attended(scoutId), "w2")).toBe("s1");
+	expect(selectRailPlanSessionId(attended(fileTab.id), "w2")).toBe("s2");
+	expect(selectRailPlanSessionId(attended(chat2.id), "w2")).toBe("s2");
+	expect(
+		selectRailPlanSessionId({ ...attended(scoutId), layoutAttentionByWorkspace: {} }, "w2"),
+	).toBe("s2");
 });
 
 test("selectHistoryTarget is null only with no chat to open", () => {

@@ -13,7 +13,8 @@ tags: [chat]
 The **app-local presentation halves of bundled tools**, joined to server-side capabilities by tool name
 (the extension model lives in the parent spec). `register.ts` wires these renderers via
 `registerToolRenderer` (and, for `mcp__*` alone, `registerToolRendererPrefix`) — renderer +
-collapsed-header summary + chrome/prominence — as a side-effect import of `ChatView`. Extracted extension
+collapsed-header summary + chrome/prominence — as a side-effect import of both lazy entry points that render
+tool cards, `ChatView` and `ResourceTab` (a kept MCP or subagent tab can mount before the chat chunk loads). Extracted extension
 renderers are registered by the host's `extensions/registry.ts`. Unregistered tools fall back to
 `DefaultToolRenderer` and are treated as **routine** (they fold into activity groups).
 
