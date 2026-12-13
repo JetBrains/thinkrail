@@ -1252,6 +1252,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 						<textarea
 							ref={ref}
 							data-testid="chat-input"
+							aria-label={t("chat.composer.fieldLabel")}
 							data-dictation-fallback
 							data-focus-default
 							value={value}

@@ -1609,7 +1609,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   - **One textarea.** The island restyles the same shell and keeps the textarea rendered as its one-line
     field — visible, focusable, fillable — so region landing, focus recovery (`canFocus` needs a box),
     `data-focus-default`, the dictation fallback, `applyEdit` and every e2e `fill()` keep working; the footer
-    model picker and menus are hidden (Attach and History until the island is focused), not unmounted. Attachment and error chips stay above
+    model picker and menus are hidden (Attach and History until the island is focused), not unmounted. Its accessible
+    name is a stable localized *Message* label, never the placeholder, which the island clears while it shows
+    its status (review finding, 2026-12: the focused island read as an unnamed textbox). Attachment and error chips stay above
     the island, so a refused file or a pending image is never hidden. The hidden sizer goes single-line
     (`nowrap`) with the island's padding so it never overflows the island. *Rejected:* a separate pill
     component or a hidden textarea (conditional twins; breaks `canFocus`). Focus is tracked on the
