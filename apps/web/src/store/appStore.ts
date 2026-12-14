@@ -161,6 +161,7 @@ import {
 	selectWorkspaceSettledReason,
 	selectWorkspaceTick,
 	supportsChatResources,
+	supportsWorkspaceSettlePastAttention,
 	supportsWorkspaceSettling,
 } from "./selectors";
 
@@ -1232,6 +1233,7 @@ interface AppState {
 	expandedProjectIds: Record<string, true>;
 	collapsedPanelSections: Record<string, true>;
 	workspaceSettlingSupported: boolean;
+	workspaceSettleAttentionSupported: boolean;
 	settledShelfExpanded: Record<string, true>;
 	settledShelfShown: Record<string, number>;
 	/** The open settled-removal review: one project's candidates, or every loaded project's (`null`). */
@@ -1960,6 +1962,7 @@ function workspaceActivationPatch(
 		| "workspaces"
 		| "sessionStateByWorkspace"
 		| "workspaceSettlingSupported"
+		| "workspaceSettleAttentionSupported"
 		| "settleIdleDays"
 		| "activeWorkspaceId"
 		| "activeWorkspaceLiveLatch"
@@ -2793,6 +2796,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	expandedProjectIds: nullProto<Record<string, true>>(),
 	collapsedPanelSections: nullProto<Record<string, true>>(),
 	workspaceSettlingSupported: false,
+	workspaceSettleAttentionSupported: false,
 	settledShelfExpanded: nullProto<Record<string, true>>(),
 	settledShelfShown: nullProto<Record<string, number>>(),
 	settledRemovalReview: null,
@@ -3136,6 +3140,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 				protocolVersion,
 				welcomeProtocolVersion: protocolVersion,
 				workspaceSettlingSupported: supportsWorkspaceSettling(protocolVersion),
+				workspaceSettleAttentionSupported: supportsWorkspaceSettlePastAttention(protocolVersion),
 				resourceSnapshots: supportsChatResources(protocolVersion)
 					? staleChatResources(state.resourceSnapshots)
 					: {},

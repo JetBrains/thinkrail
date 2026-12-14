@@ -643,7 +643,9 @@ re-opened transcripts provider-valid.
     registration); **`hasBusySession(workspaceId)`** (true while a session
     there is preparing, compacting, holding an admitted prompt's pre-flight or held reservation, working,
     waiting for input, or holding queued messages — the host's
-    long-settled removal guard); `removeSession`/`disposeAllSessions`;
+    long-settled removal guard); **`hasActivelyWorkingSession(workspaceId)`** (the narrower settle guard:
+    same preparation/compaction/reservation checks plus contracts' `isSessionActivelyWorking`, rejecting active
+    execution or background work while allowing a paused question without background work); `removeSession`/`disposeAllSessions`;
     **`removeWorkspaceSessions(workspaceId, cwd?)`** (the **archive teardown**: close session admission for
     the workspace before its first await, capture every registered parent, synchronously close its resource
     owners, and start parent abort/removal while concurrently draining preparations from the retired

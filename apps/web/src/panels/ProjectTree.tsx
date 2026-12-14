@@ -187,6 +187,7 @@ export function ProjectTree({
 	const protocolVersion = useAppStore((s) => s.protocolVersion);
 	const supportsCreate = useAppStore(selectSupportsOnboarding);
 	const supportsSettling = useAppStore((s) => s.workspaceSettlingSupported);
+	const supportsSettleAttention = useAppStore((s) => s.workspaceSettleAttentionSupported);
 	const sessionStateByWorkspace = useAppStore((s) => s.sessionStateByWorkspace);
 	const settleIdleDays = useAppStore((s) => s.settleIdleDays);
 	const settledRemovalDays = useAppStore((s) => s.settledRemovalDays);
@@ -244,6 +245,7 @@ export function ProjectTree({
 	const partitionState = {
 		workspaces,
 		workspaceSettlingSupported: supportsSettling,
+		workspaceSettleAttentionSupported: supportsSettleAttention,
 		sessionStateByWorkspace,
 		activeWorkspaceId,
 		activeWorkspaceLiveLatch,
@@ -308,6 +310,7 @@ export function ProjectTree({
 			if (workspaces[project.id]) continue;
 			const needsRollupCheck =
 				supportsSettling &&
+				supportsSettleAttention &&
 				(selectProjectNeedsAttention({ sessionStateByWorkspace }, project.id) ||
 					selectProjectIsRunning({ sessionStateByWorkspace }, project.id));
 			if (!expandedProjectIds[project.id] && !needsRollupCheck) continue;
@@ -323,6 +326,7 @@ export function ProjectTree({
 		expandedProjectIds,
 		workspaces,
 		supportsSettling,
+		supportsSettleAttention,
 		sessionStateByWorkspace,
 		listFailures,
 		loadWorkspaces,
@@ -576,7 +580,7 @@ export function ProjectTree({
 															isRunning={
 																settled === null && selectWorkspaceIsRunning(stateProjection, ws.id)
 															}
-															settleBlocked={selectWorkspaceSettleBlocked(stateProjection, ws.id)}
+															settleBlocked={selectWorkspaceSettleBlocked(partitionState, ws.id)}
 															canRename={canRenameWorkspace(protocolVersion, ws)}
 															canSettle={canSettleWorkspace(protocolVersion, ws)}
 															readAction={

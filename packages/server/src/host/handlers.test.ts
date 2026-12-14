@@ -14,7 +14,11 @@ import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
-import { createFauxCore, fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
+import {
+	createFauxCore,
+	fauxAssistantMessage,
+	fauxToolCall,
+} from "@earendil-works/pi-ai/providers/faux";
 import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import type {
 	AppConfig,
@@ -47,6 +51,7 @@ import {
 	type CreateSessionResult,
 	configurePiRuntime,
 	disposeAllSessions,
+	getSessionState,
 	initializeSessionStates,
 	setSessionManagerFactory,
 } from "../agent";
@@ -593,6 +598,87 @@ test("workspace.settle marks unread completions read and workspace.markUnread cl
 	};
 	expect(unread.record?.state.completionUnread).toBe(true);
 	expect(getWorkspace(ws.id).settledOverride).toBeUndefined();
+});
+
+test("workspace.settle rejects an actively running session on the host but allows a live paused question", async () => {
+	const cleanup = await setupDefaultModelRuntime();
+	setSessionManagerFactory((cwd) => SessionManager.inMemory(cwd, { id: "settle-active-guard" }));
+	try {
+		await initializeSessionStates([]);
+		const ws = (await handleRequest(
+			"workspace.create",
+			{ projectId: "p1", name: "Active settle guard" },
+			CTX,
+		)) as Workspace;
+		const models = (await handleRequest("model.list", {}, CTX)) as WireModel[];
+		const selected = models.find((model) => model.provider === "handler");
+		if (!selected) throw new Error("handler test model was not available");
+		const created = (await handleRequest(
+			"session.create",
+			{ workspaceId: ws.id, model: selected },
+			CTX,
+		)) as CreateSessionResult;
+
+		let releaseStream = () => {};
+		const streamStarted = new Promise<void>((resolveStarted) => {
+			const gate = new Promise<void>((resolveGate) => {
+				releaseStream = resolveGate;
+			});
+			handlerFaux?.setResponses([
+				async () => {
+					resolveStarted();
+					await gate;
+					return fauxAssistantMessage(
+						fauxToolCall(
+							"ask_user_question",
+							{
+								questions: [
+									{
+										question: "Pick one?",
+										header: "Choice",
+										options: [
+											{ label: "A", description: "Option A" },
+											{ label: "B", description: "Option B" },
+										],
+									},
+								],
+							},
+							{ id: "settle-ask-1" },
+						),
+					);
+				},
+			]);
+		});
+
+		const prompting = handleRequest(
+			"session.prompt",
+			{ sessionId: created.sessionId, text: "Start work" },
+			CTX,
+		);
+		await streamStarted;
+
+		await expect(handleRequest("workspace.settle", { id: ws.id }, CTX)).rejects.toThrow(
+			"Workspace has an active agent",
+		);
+		expect(getWorkspace(ws.id).settledOverride).toBeUndefined();
+
+		releaseStream();
+		for (let i = 0; i < 200; i++) {
+			if (getSessionState(created.sessionId).needsInput?.kind === "tool-response") break;
+			await Bun.sleep(10);
+		}
+		expect(getSessionState(created.sessionId).needsInput?.kind).toBe("tool-response");
+
+		const settled = (await handleRequest("workspace.settle", { id: ws.id }, CTX)) as Workspace;
+		expect(settled.settledOverride).toBe("settled");
+
+		await handleRequest("session.abort", { sessionId: created.sessionId }, CTX);
+		await prompting.catch(() => {});
+	} finally {
+		disposeAllSessions();
+		setSessionManagerFactory((cwd) => SessionManager.create(cwd));
+		cleanup();
+	}
 });
 
 test("starting a PR mutation reactivates a parked workspace before any network await", async () => {

@@ -152,6 +152,7 @@ export {
 	assistantToolCallsAreExecutable,
 	canMarkCompletionUnread,
 	isRefImage,
+	isSessionActivelyWorking,
 	isSessionWorking,
 	isTranscriptMessageRole,
 	sameModel,

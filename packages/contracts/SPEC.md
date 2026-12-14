@@ -179,7 +179,9 @@ the palette ranks with — kept here so host-side search can rank with the same 
   hides their turns, the host's history indexer skips their text; both consume the index slot so jump
   anchors stay aligned) from `domain`; **`isTranscriptMessageRole(role)`**
   and **`isSessionWorking(state)`** (running or idle on background work — the one working test every
-  badge and glance uses) from `piProtocol` (`isTranscriptMessageRole` is the one definition of which roles a transcript carries: the host filters
+  badge and glance uses) + **`isSessionActivelyWorking(state)`** (running without `needsInput`, or
+  background work — the one active-work test shared by host and web settle gating so paused questions do
+  not block manual Settle) from `piProtocol` (`isTranscriptMessageRole` is the one definition of which roles a transcript carries: the host filters
   `session.getMessages` by it *and* `history` counts `messageIndex` by it, so two copies differing by a role
   would silently shift every later jump anchor); `export *` (value) of `wsProtocol`
   (`WS_METHODS`, `WS_CHANNELS`, the typed maps, `PROTOCOL_VERSION`, `WS_MAX_FRAME_BYTES`, and
@@ -525,7 +527,12 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   fetching it) — the *partition* into live rows and the Settled shelf is a client selector over these facts
   plus session state, never a wire field; **`WORKSPACE_SETTLE_PROTOCOL_VERSION`** (v78) pins the fields
   together with **`workspace.settle`** / **`workspace.unsettle`** (`{ id }` — Default rejected server-side;
-  the response is the updated record and the `workspace.updated` push converges every client). Settling
+  the response is the updated record and the `workspace.updated` push converges every client);
+  **`WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION`** (v148) pins the coordinated settle-past-attention
+  contract: `workspace.settle` rejects actively working workspaces (`isSessionActivelyWorking`) and marks
+  unread completions read, while `workspace.markUnread` clears a manual `"settled"` override atomically
+  under the workspace change lock, allowing v148+ clients to settle past unread results and paused questions
+  and suppress settled-question project rollups without stranding older hosts. Settling
   never touches disk; `workspace.remove` stays the unguarded teardown. **`SETTLED_REMOVAL_PROTOCOL_VERSION`**
   (v144) adds **`workspace.removalCheck { ids }`** → `WorkspaceRemovalCheck[]` (per row, everything the
   removal refuses on: uncommitted files `dirty` and unpushed commits `unpushed`, `reviewOpen` for an open
