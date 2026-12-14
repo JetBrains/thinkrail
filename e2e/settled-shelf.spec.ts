@@ -402,6 +402,8 @@ test("workspaces with unread results or unanswered questions can be settled from
 			"data-expanded",
 			"false",
 		);
+		// Proves session.stateList arrived and the lazy rollup fetch loaded all 3 worktrees.
+		await expect(reloadedProject.getByTestId("project-workspace-count")).toHaveText("3");
 		await expect(reloadedProject).not.toHaveAttribute("data-attention", /.+/);
 		await expect(reloadedProject).not.toHaveAttribute("data-running", /.+/);
 		await expect(page.getByTestId("projects-section-toggle")).not.toHaveAttribute(
