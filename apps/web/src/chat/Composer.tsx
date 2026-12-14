@@ -539,7 +539,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		mentionMenu.current
 			?.querySelectorAll<HTMLElement>('[data-testid="mention-item"]')
 			[mentionActiveIndex]?.scrollIntoView({ block: "nearest" });
-	}, [mentionOpen, mentionActiveIndex, mentionCandidates]);
+	}, [mentionOpen, mentionActiveIndex, mentionCandidates.length]);
 
 	const focusSelection = usePendingSelection(ref, setCaret);
 

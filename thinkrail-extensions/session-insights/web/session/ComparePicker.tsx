@@ -8,7 +8,7 @@ import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
 import { cn } from "@thinkrail/ui/utils";
-import { type KeyboardEvent, useId, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { sessionName } from "../copy";
 import { formatCost, formatCount, formatStart } from "../format";
 import type { HubLinks } from "../hub/intents";
@@ -192,6 +192,16 @@ export function CompareChooser({
 			: [];
 	const at = Math.min(active, Math.max(0, rows.length - 1));
 	const optionId = (index: number) => `${listId}-${index}`;
+	const hovered = useRef(false);
+	const shown = rows.length;
+	useEffect(() => {
+		if (hovered.current) {
+			hovered.current = false;
+			return;
+		}
+		if (shown === 0) return;
+		document.getElementById(optionId(at))?.scrollIntoView({ block: "nearest" });
+	}, [at, query, scope, shown]);
 	const pick = (row: SessionListRow | undefined) => {
 		if (!row) return;
 		compareWith(links, t, from, row);
@@ -208,7 +218,6 @@ export function CompareChooser({
 		if (next === null) return;
 		event.preventDefault();
 		setActive(next);
-		document.getElementById(optionId(next))?.scrollIntoView({ block: "nearest" });
 	};
 	const status = pickerStatus(list, rows.length, query);
 	const state = status ? t(STATUS_COPY[status]) : null;
@@ -278,7 +287,11 @@ export function CompareChooser({
 						active={index === at}
 						labels={labelsOf.get(row.sessionId) ?? []}
 						onPick={() => pick(row)}
-						onHover={() => setActive(index)}
+						onHover={() => {
+							if (index === at) return;
+							hovered.current = true;
+							setActive(index);
+						}}
 					/>
 				))}
 			</div>

@@ -193,7 +193,7 @@ export function SlashCommandMenu<T extends SlashCommandItem>({
 		menu.current
 			?.querySelectorAll<HTMLElement>('[data-testid="slash-command"]')
 			[activeIndex]?.scrollIntoView({ block: "nearest" });
-	}, [activeIndex, commands]);
+	}, [activeIndex, commands.length]);
 	return (
 		<div
 			ref={menu}

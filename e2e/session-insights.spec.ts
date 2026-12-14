@@ -1437,6 +1437,7 @@ test("a Density change keeps the trace's selection in view, else puts its top ro
 		element.scrollTop = element.scrollHeight;
 	});
 	await expect.poll(() => rowsInView(scroller)).not.toContain(bottom);
+	await expect.poll(async () => (await rowsInView(scroller)).length).toBeGreaterThan(5);
 	const top = await scroller.evaluate((element) => {
 		const box = element.getBoundingClientRect();
 		return [...element.querySelectorAll<HTMLElement>('[data-testid="trace-row"]')]
@@ -1444,6 +1445,7 @@ test("a Density change keeps the trace's selection in view, else puts its top ro
 			.filter(({ at }) => at.top + at.height / 2 >= box.top)
 			.sort((a, b) => a.at.top - b.at.top)[0]?.row.dataset.eventId;
 	});
+	expect(top).toBeDefined();
 	await setDensity("2");
 	await expect(trace.getByTestId("trace-row").first()).toHaveCSS("height", "26px");
 	await expect.poll(async () => (await rowsInView(scroller))[0]).toBe(top);

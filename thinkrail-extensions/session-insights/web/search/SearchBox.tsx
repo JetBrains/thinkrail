@@ -66,7 +66,7 @@ export function SearchBox({
 		list.current
 			?.querySelectorAll<HTMLElement>('[role="option"]')
 			[picked]?.scrollIntoView({ block: "nearest" });
-	}, [picked, suggestions]);
+	}, [picked, suggestions.length]);
 
 	const move = (next: string, at: number) => {
 		onChange(next);

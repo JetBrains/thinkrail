@@ -348,7 +348,7 @@ function MessageRow({
 				type="button"
 				onClick={onPick}
 				disabled={unmapped}
-				className="flex min-w-0 flex-1 flex-col gap-2 px-8 py-4 text-left disabled:cursor-default"
+				className="flex min-h-panel-two-line-row min-w-0 flex-1 flex-col justify-center px-8 text-left disabled:cursor-default"
 			>
 				<span className="flex items-center gap-4 text-text-muted tr-text-metadata">
 					<span className="truncate">
