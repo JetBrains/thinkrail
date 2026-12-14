@@ -167,7 +167,9 @@ describe("chat row height estimates", () => {
 			options: [{ name: "Detailed", description: paragraph.repeat(100) }],
 		});
 
-		expect(estimateChatRowHeight(report)).toBeLessThan(100);
+		expect(estimateChatRowHeight(report)).toBe(28);
+		expect(estimateChatRowHeight(report, undefined, 24)).toBe(32);
+		expect(estimateChatRowHeight(report, undefined, 16)).toBe(28);
 		expect(estimateChatRowHeight(visualization)).toBeGreaterThan(3_000);
 	});
 });

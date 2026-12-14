@@ -119,12 +119,14 @@ standalone header button with a sibling attention marker; the header now keeps o
 
 **Card.** `ResourcesCard` is the one card every resource bubble opens (user-settled, 2026-12, from the
 `resources-composer-card` mockup): up to three columns — **Commands · Subagents · MCP** — and **no header**.
-Each column heads itself in one 20px caption row (title · count · a link-like toggle); **Open all ·
+Each column heads itself in one caption row on the pane-row role (`h-panel-row`, 22px at the default
+density: title · count · a link-like toggle); **Open all ·
 Pin · ×** sit at the right end of that row, over the top-right column, with an invisible copy of the
 tools reserving their width in whichever header they cover. That reserve never shrinks; the column title and
 its toggle truncate instead, so the tools cannot cover `+N unused` even beside a staleness word (review
 finding, 2026-12). Each column heads with its kind icon; its rows
-are list rows at 20px on that column's grid. Columns split by a hairline; under a container width of about 280px per column (560px for two, 900px for
+are list rows on the same role (`resourceRow`, `mcpRow`), following Density with the Resources pane, on
+that column's grid; the card keeps its compact 12px type. Columns split by a hairline; under a container width of about 280px per column (560px for two, 900px for
 three — the last header also holds the tools) the grid stacks into
 one column (container query, CSS only) and the headers become section headers. The card has no frame of
 its own: the parent's popover or docked slot draws it.

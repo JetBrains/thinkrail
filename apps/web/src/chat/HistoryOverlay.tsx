@@ -648,7 +648,7 @@ function HistoryPicker({
 				<div className="flex flex-col gap-4 p-4">
 					{result.prompts.length > 0 ? (
 						<div className="flex flex-col gap-2">
-							<div className="flex items-center justify-between px-8 py-2 tr-text-eyebrow text-text-muted">
+							<div className="flex min-h-menu-row items-center justify-between px-8 tr-text-eyebrow text-text-muted">
 								<span>{t("chat.history.prompts")}</span>
 								<span data-testid="history-counts">
 									{promptCount}/{result.promptTotal}
@@ -675,7 +675,7 @@ function HistoryPicker({
 					) : null}
 					{stage === "zoomed" && result.messages.length > 0 ? (
 						<div className="flex flex-col gap-2">
-							<div className="flex items-center justify-between px-8 py-2 tr-text-eyebrow text-text-muted">
+							<div className="flex min-h-menu-row items-center justify-between px-8 tr-text-eyebrow text-text-muted">
 								<span>{t("chat.history.messages")}</span>
 								<span data-testid="history-counts">
 									{messageCount}/{result.messageTotal}

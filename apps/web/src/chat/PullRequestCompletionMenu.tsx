@@ -139,7 +139,10 @@ function MoreRow({
 
 function Group({ heading, testId }: { heading: string; testId: string }) {
 	return (
-		<p data-testid={testId} className="px-8 pt-8 pb-2 text-text-muted tr-text-metadata">
+		<p
+			data-testid={testId}
+			className="flex min-h-menu-row items-center px-8 text-text-muted tr-text-metadata"
+		>
 			{heading}
 		</p>
 	);
