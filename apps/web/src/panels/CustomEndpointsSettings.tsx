@@ -320,8 +320,8 @@ function EndpointDialog({
 	return (
 		<Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
 			<DialogContent
+				size="lg"
 				data-testid="custom-endpoints-dialog"
-				className="max-w-[36rem]"
 				onEscapeKeyDown={keepDirtyDraftOnEscape}
 			>
 				<DialogHeader>

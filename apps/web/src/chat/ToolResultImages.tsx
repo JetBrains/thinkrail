@@ -32,10 +32,7 @@ function ToolResultImage({ image, label }: { image: WireImage; label: string }) 
 						className="absolute top-4 right-4"
 					/>
 				</DialogTrigger>
-				<DialogContent
-					data-testid="tool-result-image-dialog"
-					className="h-[90vh] w-[95vw] max-w-[95vw] gap-8"
-				>
+				<DialogContent size="viewer" data-testid="tool-result-image-dialog" className="gap-8">
 					<DialogHeader>
 						<DialogTitle>{label}</DialogTitle>
 					</DialogHeader>

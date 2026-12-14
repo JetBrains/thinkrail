@@ -633,17 +633,13 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 				<PopoverContent
 					align="start"
 					container={container}
-					{...(fitContainer && container
-						? { collisionBoundary: container, collisionPadding: FIT_PADDING }
-						: {})}
-					className={cn(
-						"flex max-h-[var(--radix-popover-content-available-height)] w-[min(360px,calc(100vw-16px))] flex-col p-0",
-						fitContainer && "max-w-[var(--radix-popover-content-available-width)]",
-					)}
+					{...(container ? { collisionBoundary: container } : {})}
+					{...(fitContainer ? { collisionPadding: FIT_PADDING } : {})}
+					className="flex w-416 flex-col p-0"
 				>
 					<Command
 						label={t("chat.modelPicker.searchWithLevel")}
-						className="min-h-0 flex-1 bg-transparent"
+						className="min-h-[calc(var(--space-32)+1px+var(--space-8)+var(--menu-row-height)+var(--panel-two-line-row-height))] flex-1 bg-transparent"
 						filter={pickerFilter(groups, groupRow)}
 						defaultValue={query === "" ? initialRow : ""}
 					>
@@ -652,7 +648,7 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 							value={query}
 							onValueChange={setQuery}
 						/>
-						<CommandList ref={setList} className="max-h-340 min-h-0 flex-1">
+						<CommandList ref={setList} className="max-h-320 min-h-0 flex-1">
 							{emptyState === "no-match" ? (
 								<CommandEmpty>{t("chat.modelPicker.noMatch")}</CommandEmpty>
 							) : null}

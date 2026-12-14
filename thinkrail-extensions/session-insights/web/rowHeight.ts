@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { type RefObject, useEffect, useRef, useSyncExternalStore } from "react";
 
 /** `--panel-row-height` at the default density, used until the document is read. */
 export const DEFAULT_ROW_HEIGHT = 22;
@@ -38,4 +38,33 @@ function subscribe(onChange: () => void): () => void {
  */
 export function usePanelRowHeight(): number {
 	return useSyncExternalStore(subscribe, snapshot, () => DEFAULT_ROW_HEIGHT);
+}
+
+export interface Viewport {
+	scrollTop: number;
+	height: number;
+}
+
+/**
+ * `scroller`'s scroll position and height as last seen while it was attached: what a list keyed by its
+ * row height re-reveals from once a Density change has already unmounted that scroller.
+ */
+export function useViewport(scroller: HTMLElement | null): RefObject<Viewport> {
+	const viewport = useRef<Viewport>({ scrollTop: 0, height: 0 });
+	useEffect(() => {
+		if (!scroller) return;
+		const record = () => {
+			if (scroller.clientHeight > 0)
+				viewport.current = { scrollTop: scroller.scrollTop, height: scroller.clientHeight };
+		};
+		record();
+		const observer = new ResizeObserver(record);
+		observer.observe(scroller);
+		scroller.addEventListener("scroll", record, { passive: true });
+		return () => {
+			observer.disconnect();
+			scroller.removeEventListener("scroll", record);
+		};
+	}, [scroller]);
+	return viewport;
 }

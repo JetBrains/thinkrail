@@ -64,7 +64,7 @@ export function PlanCommitsMenu({
 					{t("plan.commitsMenu.count", { count })}
 				</Button>
 			</DropdownMenuTrigger>
-			<DropdownMenuContent data-testid="plan-commits-menu" align="start" className="max-w-[24rem]">
+			<DropdownMenuContent data-testid="plan-commits-menu" align="start">
 				<DropdownMenuLabel>{t("plan.commitsMenu.label")}</DropdownMenuLabel>
 				{commits.map((commit) => (
 					<DropdownMenuItem

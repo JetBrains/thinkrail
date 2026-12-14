@@ -34,7 +34,7 @@ export function OpenProjectPathDialog({
 
 	return (
 		<Dialog open={open} onOpenChange={setOpen}>
-			<DialogContent data-testid="open-project-path-dialog" className="max-w-[30rem] gap-12">
+			<DialogContent size="md" data-testid="open-project-path-dialog" className="gap-12">
 				<DialogHeader>
 					<DialogTitle>{t("panels.openProjectPath.title")}</DialogTitle>
 					<DialogDescription>

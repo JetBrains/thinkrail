@@ -5,7 +5,7 @@ import { IconButton } from "@thinkrail/ui/button";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { Popover, PopoverAnchor, PopoverContent } from "@thinkrail/ui/popover";
 import { cn } from "@thinkrail/ui/utils";
-import { type KeyboardEvent, type RefObject, useId, useState } from "react";
+import { type KeyboardEvent, type RefObject, useId, useRef, useState } from "react";
 import { formatCount } from "../format";
 import { FILTER_LABEL } from "./copy";
 import { applySuggestion, type Suggestion, suggestionsFor, tokenAt } from "./query";
@@ -51,6 +51,7 @@ export function SearchBox({
 	const [caret, setCaret] = useState(0);
 	const [open, setOpen] = useState(false);
 	const [active, setActive] = useState(-1);
+	const list = useRef<HTMLDivElement>(null);
 	const token = tokenAt(value, Math.min(caret, value.length), keys);
 	const suggestions = open ? suggestionsFor(token, vocabulary, keys) : [];
 	const shown = suggestions.length > 0;
@@ -73,16 +74,22 @@ export function SearchBox({
 		const applied = applySuggestion(value, token, suggestion);
 		move(applied.text, applied.caret);
 	};
+	const step = (next: number) => {
+		setActive(next);
+		list.current
+			?.querySelectorAll<HTMLElement>('[role="option"]')
+			[next]?.scrollIntoView({ block: "nearest" });
+	};
 	const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
 		if (isImeComposing(event.nativeEvent)) return;
 		if (shown && event.key === "ArrowDown") {
 			event.preventDefault();
-			setActive((picked + 1) % suggestions.length);
+			step((picked + 1) % suggestions.length);
 			return;
 		}
 		if (shown && event.key === "ArrowUp") {
 			event.preventDefault();
-			setActive(picked <= 0 ? suggestions.length - 1 : picked - 1);
+			step(picked <= 0 ? suggestions.length - 1 : picked - 1);
 			return;
 		}
 		const choice = suggestions[Math.max(picked, 0)];
@@ -160,11 +167,12 @@ export function SearchBox({
 			<PopoverContent
 				align="start"
 				sideOffset={4}
-				className="w-416 max-w-full p-4"
+				className="w-416 p-4"
 				onOpenAutoFocus={(event) => event.preventDefault()}
 				onCloseAutoFocus={(event) => event.preventDefault()}
 			>
 				<div
+					ref={list}
 					id={listId}
 					role="listbox"
 					aria-label={t("sessionInsights.search.suggestions")}

@@ -171,7 +171,7 @@ export function TemplateEditorDialog({
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent data-testid="template-editor-dialog" className="max-w-[36rem] gap-12">
+			<DialogContent size="lg" data-testid="template-editor-dialog" className="gap-12">
 				<DialogHeader>
 					<DialogTitle>
 						{editing

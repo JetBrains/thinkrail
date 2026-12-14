@@ -984,7 +984,10 @@ a project picker, the prompt hero, and the reused
   scroll lock cancels wheel and touch scrolling anywhere outside it (the Models pickers missed this, so
   their lists ignored the wheel: #607). The dialog clips overflow, so these popovers also take it as their
   collision boundary and cap their height at Radix's available height; the model popover caps its width
-  too (`fitContainer`; without that cap, arrow keys scrolled a narrow dialog sideways). A modal
+  too (`fitContainer`; without that cap, arrow keys scrolled a narrow dialog sideways). In a space too
+  short for its search, one result, the effort controls and the footer, the whole popover scrolls. Search
+  and a result stay in view and the footer is a scroll away. Before, the list shrank to nothing under a
+  pinned footer, leaving arrow keys moving an invisible selection. A modal
   `DropdownMenu` holds its own scroll lock and may stay on `body`.
   Free-text and number settings and the font weight slider save through the kit's draft (`useSettingsDraft`):
   no Save/Apply button, Enter or blur saves (Enter also returns to the row), Esc reverts only a dirty draft. Environment alone keeps an

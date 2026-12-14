@@ -744,7 +744,7 @@ export function McpAddDialog({
 	const reviewing = step.kind === "review";
 	return (
 		<Dialog open={open} onOpenChange={(next) => !saving && onOpenChange(next)}>
-			<DialogContent data-testid="mcp-add-dialog" className="max-w-[36rem]">
+			<DialogContent size="lg" data-testid="mcp-add-dialog">
 				<DialogHeader>
 					<DialogTitle>{reviewing ? t("mcp.review.title") : t("mcp.addDialog.title")}</DialogTitle>
 					<DialogDescription>
@@ -1009,7 +1009,7 @@ export function McpEditDialog({
 
 	return (
 		<Dialog open onOpenChange={(open) => !open && !saving && onClose()}>
-			<DialogContent data-testid="mcp-edit-dialog" className="max-w-[36rem]">
+			<DialogContent size="lg" data-testid="mcp-edit-dialog">
 				<DialogHeader>
 					<DialogTitle>
 						{review ? t("mcp.review.title") : t("mcp.editDialog.title", { name })}
@@ -1131,7 +1131,7 @@ export function McpApproveDialog({
 	};
 	return (
 		<Dialog open onOpenChange={(open) => !open && !saving && onClose()}>
-			<DialogContent data-testid="mcp-approve-dialog" className="max-w-[32rem]">
+			<DialogContent size="md" data-testid="mcp-approve-dialog">
 				<DialogHeader>
 					<DialogTitle>{t("mcp.approveDialog.title", { name: summary.name })}</DialogTitle>
 					<DialogDescription>
@@ -1230,7 +1230,7 @@ export function McpDetailsDialog({
 	const { summary } = row;
 	return (
 		<Dialog open onOpenChange={(open) => !open && onClose()}>
-			<DialogContent data-testid="mcp-details-dialog" className="max-w-[34rem]">
+			<DialogContent size="lg" data-testid="mcp-details-dialog">
 				<DialogHeader>
 					<DialogTitle>{summary.name}</DialogTitle>
 					{summary.description ? (
@@ -1328,7 +1328,7 @@ export function McpLogDialog({
 	const { name } = row.summary;
 	return (
 		<Dialog open onOpenChange={(open) => !open && onClose()}>
-			<DialogContent data-testid="mcp-log-dialog" className="max-w-[40rem]">
+			<DialogContent size="xl" data-testid="mcp-log-dialog">
 				<DialogHeader>
 					<DialogTitle>{t("mcp.log.title", { name })}</DialogTitle>
 					<DialogDescription>{t("mcp.log.description")}</DialogDescription>

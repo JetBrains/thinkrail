@@ -665,7 +665,7 @@ export function InstallPackageDialog({
 
 	return (
 		<Dialog open={open} onOpenChange={close}>
-			<DialogContent data-testid="install-package-dialog" className="max-w-[30rem]">
+			<DialogContent size="md" data-testid="install-package-dialog">
 				<DialogHeader>
 					<DialogTitle>{header.title}</DialogTitle>
 					{header.description ? <DialogDescription>{header.description}</DialogDescription> : null}

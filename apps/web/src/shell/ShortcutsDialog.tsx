@@ -250,9 +250,10 @@ function ShortcutsDialog() {
 			}}
 		>
 			<DialogContent
+				size="fullscreen"
 				data-testid="shortcuts-dialog"
 				aria-describedby={undefined}
-				className="h-[calc(100dvh-2*var(--space-24))] w-[calc(100%-2*var(--space-24))] max-w-none overflow-hidden"
+				className="overflow-hidden"
 				onOpenAutoFocus={() => {
 					const previous = document.activeElement;
 					returnFocus.current = previous instanceof HTMLElement ? previous : null;

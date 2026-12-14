@@ -240,7 +240,10 @@ export function McpCardRow({
 			data-name={server.name}
 			data-state={server.state}
 			data-resource-id={mcpResourceId(server.name)}
-			className={cn(LIST_ROW, "h-20 min-w-0 items-center rounded-sm hover:bg-control-bg-hovered")}
+			className={cn(
+				LIST_ROW,
+				"h-panel-row min-w-0 items-center rounded-sm hover:bg-control-bg-hovered",
+			)}
 		>
 			{wrap(
 				<button
@@ -257,7 +260,7 @@ export function McpCardRow({
 					onDoubleClick={() => onOpen("keep")}
 					className={cn(
 						LIST_ROW,
-						"h-20 min-w-0 items-center rounded-sm px-4 text-left focus-visible:focus-ring-inset",
+						"h-panel-row min-w-0 items-center rounded-sm px-4 text-left focus-visible:focus-ring-inset",
 					)}
 				>
 					<McpListIcon look={look} />

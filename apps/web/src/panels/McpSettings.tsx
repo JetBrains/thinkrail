@@ -532,7 +532,7 @@ export function McpRowMenu({
 				<DropdownMenuSubTrigger data-testid="mcp-menu-exposure" disabled={settingsDisabled}>
 					{t("mcp.exposure.menuAria", { exposure: mcpExposureLabel(t, summary.effectiveExposure) })}
 				</DropdownMenuSubTrigger>
-				<DropdownMenuSubContent className="max-w-[20rem]">
+				<DropdownMenuSubContent>
 					<DropdownMenuLabel>
 						{inProject && summary.scope === "user"
 							? t("mcp.exposure.menuTitleInProject")

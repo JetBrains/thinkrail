@@ -410,10 +410,11 @@ function ImportSummary({
 			}}
 		>
 			<DialogContent
+				size="xl"
 				data-testid="keybinding-import-dialog"
 				aria-describedby={undefined}
 				hideClose
-				className="max-h-[84vh] max-w-[40rem]"
+				className="max-h-[84vh]"
 			>
 				<DialogHeader>
 					<DialogTitle>{t("settings.keyboard.import.title", { name })}</DialogTitle>

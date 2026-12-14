@@ -429,7 +429,8 @@ function AddLayoutRow({
 					<PopoverContent
 						align="end"
 						container={container}
-						className="w-280 p-12"
+						collisionBoundary={container}
+						className="w-320 p-12"
 						onOpenAutoFocus={(event) => {
 							event.preventDefault();
 							input.current?.focus();

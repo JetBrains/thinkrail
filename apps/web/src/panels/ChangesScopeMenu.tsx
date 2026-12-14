@@ -90,7 +90,7 @@ export function ChangesScopeMenu({
 					</span>
 				</Button>
 			</DropdownMenuTrigger>
-			<DropdownMenuContent align="start" className="max-w-[22rem]">
+			<DropdownMenuContent align="start">
 				<DropdownMenuItem
 					data-testid="changes-scope-all"
 					data-active={scope.kind === "branch" ? true : undefined}

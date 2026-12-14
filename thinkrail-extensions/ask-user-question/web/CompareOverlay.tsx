@@ -75,9 +75,10 @@ export function CompareOverlay({ open, onOpenChange, onClosed, ...props }: Compa
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent
+				size="viewer"
 				data-testid="ask-compare"
 				aria-describedby={undefined}
-				className="h-[90vh] w-[95vw] max-w-[95vw] gap-0 overflow-hidden p-12"
+				className="gap-0 overflow-hidden p-12"
 				onOpenAutoFocus={(event) => {
 					event.preventDefault();
 					rootRef.current?.focus({ preventScroll: true });

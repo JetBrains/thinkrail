@@ -181,9 +181,10 @@ export function CloneProjectDialog({
 			}}
 		>
 			<DialogContent
+				size="md"
 				hideClose={busy}
 				data-testid="clone-project-dialog"
-				className="max-w-[32rem] gap-12"
+				className="gap-12"
 			>
 				<DialogHeader>
 					<DialogTitle>{t("panels.cloneProject.title")}</DialogTitle>

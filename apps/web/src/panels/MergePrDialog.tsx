@@ -119,7 +119,7 @@ export function MergePrDialog({
 }) {
 	return (
 		<Dialog open={state !== null} onOpenChange={(open) => !open && !busy && onClose()}>
-			<DialogContent data-testid="merge-pr-dialog" className="max-w-[28rem]">
+			<DialogContent data-testid="merge-pr-dialog">
 				{state ? (
 					<MergeForm key={state.number} state={state} busy={busy} onSubmit={onSubmit} />
 				) : null}

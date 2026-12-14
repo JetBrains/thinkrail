@@ -536,7 +536,7 @@ export function ResourceRow({
 			{...dataAttributes}
 			className={cn(
 				LIST_ROW,
-				"group h-20 min-w-0 items-center rounded-sm hover:bg-control-bg-hovered",
+				"group h-panel-row min-w-0 items-center rounded-sm hover:bg-control-bg-hovered",
 			)}
 		>
 			{wrap(
@@ -551,7 +551,7 @@ export function ResourceRow({
 					onDoubleClick={onKeep}
 					className={cn(
 						LIST_ROW,
-						"row-start-1 h-20 min-w-0 items-center rounded-sm px-4 text-left focus-visible:focus-ring-inset",
+						"row-start-1 h-panel-row min-w-0 items-center rounded-sm px-4 text-left focus-visible:focus-ring-inset",
 					)}
 				>
 					{cells}

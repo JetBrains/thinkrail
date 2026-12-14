@@ -2,7 +2,15 @@ import { describe, expect, test } from "bun:test";
 import type { TraceEvent } from "@thinkrail/pi-session-insights/core";
 import { fakeCanvas, PALETTE, recordingContext, withBrowser } from "./canvas.test";
 import { llm, sampleEvents, T0, tool, turn } from "./events.test";
-import { hitTest, layoutFrame, mergePixels, rowInView, scrollTarget } from "./frame";
+import {
+	densityAnchor,
+	hitTest,
+	layoutFrame,
+	mergePixels,
+	revealRow,
+	rowInView,
+	scrollTarget,
+} from "./frame";
 import { GanttEngine, type GanttText, headerBands } from "./gantt";
 import { TraceModel } from "./model";
 import { TimeScale } from "./scale";
@@ -213,6 +221,110 @@ describe.each(ROW_HEIGHTS)("scrolling a row into view at %ipx rows", (rowHeight)
 		const top = Math.floor(scrollTop / other);
 		const restored = scrollTarget(top, rowHeight, scrollTop, height, "start") ?? scrollTop;
 		expect(Math.floor(restored / rowHeight)).toBe(top);
+	});
+});
+
+describe("re-revealing after a Density change", () => {
+	const before = ROW_HEIGHT;
+	const after = 26;
+	const height = before * 10;
+
+	function remounted(rows: number, viewport: number) {
+		const box = { clientHeight: viewport, scrollHeight: viewport, scrollTop: 0 };
+		return {
+			box,
+			scroller: box as unknown as HTMLElement,
+			layOut: () => {
+				box.scrollHeight = Math.max(viewport, rows * after);
+			},
+			scrollTo: (top: number) => {
+				box.scrollTop = Math.max(0, Math.min(top, box.scrollHeight - box.clientHeight));
+			},
+		};
+	}
+
+	test("a selection all in view is kept in view; otherwise the top row goes back on top", () => {
+		const scrollTop = before * 10;
+		expect(densityAnchor(19, before, scrollTop, height)).toEqual({ row: 19, align: "nearest" });
+		expect(densityAnchor(10, before, scrollTop, height)).toEqual({ row: 10, align: "nearest" });
+		expect(densityAnchor(20, before, scrollTop, height)).toEqual({ row: 10, align: "start" });
+		expect(densityAnchor(9, before, scrollTop, height)).toEqual({ row: 10, align: "start" });
+		expect(densityAnchor(-1, before, scrollTop + 5, height)).toEqual({ row: 10, align: "start" });
+	});
+
+	test("the viewport is the one recorded while attached: a detached scroller's height hides the selection", () => {
+		expect(densityAnchor(19, before, before * 10, 0)).toEqual({ row: 10, align: "start" });
+	});
+
+	test("the selection near the old viewport's bottom shows in the remounted list", () => {
+		const anchor = densityAnchor(39, before, before * 30, height);
+		expect(anchor).toEqual({ row: 39, align: "nearest" });
+		const list = remounted(200, after * 9);
+		list.layOut();
+		let settled = false;
+		withBrowser(recordingContext().context, (flush) => {
+			revealRow({
+				scroller: list.scroller,
+				rows: 200,
+				rowHeight: after,
+				...anchor,
+				scrollTo: list.scrollTo,
+				onSettled: () => {
+					settled = true;
+				},
+			});
+			flush();
+		});
+		expect(settled).toBe(true);
+		expect(rowInView(39, after, list.box.scrollTop, list.box.clientHeight)).toBe(true);
+	});
+
+	test("the remounted list waits for its rows to lay out, then puts the old top row back on top", () => {
+		const anchor = densityAnchor(3, before, before * 40, height);
+		expect(anchor).toEqual({ row: 40, align: "start" });
+		const list = remounted(200, after * 9);
+		let settled = false;
+		withBrowser(recordingContext().context, (flush) => {
+			revealRow({
+				scroller: list.scroller,
+				rows: 200,
+				rowHeight: after,
+				...anchor,
+				scrollTo: list.scrollTo,
+				onSettled: () => {
+					settled = true;
+				},
+			});
+			flush();
+			expect(list.box.scrollTop).toBe(0);
+			list.layOut();
+			flush();
+			expect(list.box.scrollTop).toBe(40 * after);
+			expect(settled).toBe(false);
+			flush();
+		});
+		expect(settled).toBe(true);
+	});
+
+	test("a selection already in view settles without a scroll", () => {
+		const list = remounted(200, after * 9);
+		list.layOut();
+		let settled = false;
+		withBrowser(recordingContext().context, () => {
+			revealRow({
+				scroller: list.scroller,
+				rows: 200,
+				rowHeight: after,
+				row: 2,
+				align: "center",
+				scrollTo: list.scrollTo,
+				onSettled: () => {
+					settled = true;
+				},
+			});
+		});
+		expect(settled).toBe(true);
+		expect(list.box.scrollTop).toBe(0);
 	});
 });
 

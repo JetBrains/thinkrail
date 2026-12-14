@@ -71,7 +71,7 @@ export function WorkspaceChatHistory({
 						event.preventDefault();
 					}
 				}}
-				className="max-h-[min(60vh,var(--radix-popover-content-available-height))] min-w-[16rem] overflow-y-auto p-4"
+				className="max-h-[min(60vh,var(--radix-popover-content-available-height))] min-w-192 max-w-[min(26rem,var(--radix-popover-content-available-width))] p-4"
 			>
 				<div id={headingId} className="px-8 py-4 tr-text-eyebrow text-text-muted">
 					{t("shell.chatHistory.recentlyClosed")}

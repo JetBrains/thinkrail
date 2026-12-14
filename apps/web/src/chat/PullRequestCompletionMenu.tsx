@@ -225,6 +225,7 @@ function Filters({
 				<PopoverContent
 					align="start"
 					container={container}
+					collisionBoundary={container}
 					data-testid="pull-request-authors"
 					onKeyDown={(event) => {
 						if (isImeComposing(event.nativeEvent)) return;
@@ -237,7 +238,7 @@ function Filters({
 						const step = event.key === "ArrowDown" ? 1 : -1;
 						all[(at + step + all.length) % all.length]?.focus();
 					}}
-					className="flex w-[240px] flex-col p-0"
+					className="flex w-320 flex-col p-0"
 				>
 					<AuthorPicker
 						authors={completion.authors}
@@ -286,7 +287,7 @@ function AuthorPicker({
 	}, [wantsMore, request]);
 	const choices: (string | undefined)[] = query.trim() ? shown : [undefined, ...shown];
 	return (
-		<div className="flex min-h-0 flex-col">
+		<div className="flex min-h-[calc(var(--space-32)+1px+var(--space-8)+2*var(--menu-row-height))] flex-1 flex-col">
 			<input
 				data-author-choice
 				data-testid="pull-request-author-search"
@@ -304,7 +305,7 @@ function AuthorPicker({
 			/>
 			<div
 				data-testid="pull-request-author-list"
-				className="max-h-[240px] overflow-y-auto p-4"
+				className="max-h-[240px] min-h-0 flex-1 overflow-y-auto p-4"
 				onScroll={(event) => {
 					const list = event.currentTarget;
 					if (list.scrollTop + list.clientHeight >= list.scrollHeight - 24 && hasMore) request();

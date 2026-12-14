@@ -294,7 +294,25 @@ test("the Settings model pickers open inside the dialog, and the model list scro
 				await page.mouse.wheel(0, 600);
 				await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
 				await expect.poll(() => popoverInsideDialog(page)).toBe(true);
-				await expect(page.getByTestId("model-refresh")).toBeInViewport({ ratio: 1 });
+				await expect(page.locator("[cmdk-input]")).toBeInViewport({ ratio: 1 });
+				const refresh = page.getByTestId("model-refresh");
+				await refresh.scrollIntoViewIfNeeded();
+				await expect
+					.poll(() =>
+						refresh.evaluate((button) => {
+							const own = button.getBoundingClientRect();
+							const frame = button
+								.closest("[data-radix-popper-content-wrapper] > *")
+								?.getBoundingClientRect();
+							return (
+								frame !== undefined &&
+								own.top >= frame.top - 0.5 &&
+								own.bottom <= frame.bottom + 0.5 &&
+								own.bottom <= innerHeight + 0.5
+							);
+						}),
+					)
+					.toBe(true);
 				await expect(page.getByTestId("model-set-default")).toHaveCount(0);
 				await page.keyboard.press("Escape");
 				await expect(list).toHaveCount(0);

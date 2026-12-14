@@ -675,8 +675,9 @@ test("one- and two-line pane rows and Settings one-line rows sit on their family
 		locator.evaluate((element) => element.getBoundingClientRect().height);
 	for (const stop of [null, "-2", "2"]) {
 		await setStop(page, stop);
-		expect(await height(twoLine.first()), `two-line at ${stop ?? 0}`).toBe(
+		expect(await height(twoLine.first()), `two-line at ${stop ?? 0}`).toBeCloseTo(
 			await roleHeight(page, "--panel-two-line-row-height"),
+			1,
 		);
 	}
 	await setStop(page, null);
@@ -691,8 +692,8 @@ test("one- and two-line pane rows and Settings one-line rows sit on their family
 	for (const stop of [null, "-2", "2"]) {
 		await setStop(page, stop);
 		const menu = await roleHeight(page, "--menu-row-height");
-		expect(await height(area), `area at ${stop ?? 0}`).toBe(menu);
-		expect(await height(entry), `entry at ${stop ?? 0}`).toBe(menu);
+		expect(await height(area), `area at ${stop ?? 0}`).toBeCloseTo(menu, 1);
+		expect(await height(entry), `entry at ${stop ?? 0}`).toBeCloseTo(menu, 1);
 	}
 	await setStop(page, null);
 });

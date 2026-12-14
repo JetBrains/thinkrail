@@ -127,8 +127,10 @@ Every list row belongs to one family; a new list picks the family rather than a 
   is metadata on the pane row.
 - **Not density families, by decision:**
   - the search palette's featured (48) and subtitle (40) rows: featured surfaces;
-  - the island family (the Composer and island, the Resources card, the queue card). This is
-    composer-owned geometry: bottom footer, island and editor 28/36/28, header island 24.
+  - the Composer and island placement (`chat/composerGeometry.ts`): bottom footer, island and editor
+    28/36/28, header island 24. The lists inside the island are lists: the Resources card's rows and headings
+    and the queue card's heading sit on the pane row like the Resources pane. The card keeps its compact
+    12px type.
 
 ## Density
 

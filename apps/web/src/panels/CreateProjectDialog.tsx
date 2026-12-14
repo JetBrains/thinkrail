@@ -87,7 +87,7 @@ export function CreateProjectDialog({
 				if (!open && !busy) onClose();
 			}}
 		>
-			<DialogContent data-testid="create-project-dialog" className="max-w-[32rem] gap-12">
+			<DialogContent size="md" data-testid="create-project-dialog" className="gap-12">
 				<DialogHeader>
 					<DialogTitle>{t("panels.createProject.title")}</DialogTitle>
 					<DialogDescription>{t("panels.createProject.description")}</DialogDescription>

@@ -115,7 +115,7 @@ export function SkillEditorDialog({
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent data-testid="skill-editor-dialog" className="max-w-[36rem] gap-12">
+			<DialogContent size="lg" data-testid="skill-editor-dialog" className="gap-12">
 				<DialogHeader>
 					<DialogTitle>{t("chat.skillEditor.title")}</DialogTitle>
 				</DialogHeader>

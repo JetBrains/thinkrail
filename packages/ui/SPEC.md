@@ -205,6 +205,39 @@ searches; it lines up with an L `Button` beside it), `hero` 48 / 12 — and `tex
 `data-slot="input"` and `data-size`. Call sites pass layout only (width, `min-w-0`, an icon's padding,
 `tr-code-text`). Not fields: inline borderless renames, the 48px palette search bars that own their
 layout, cmdk's `CommandInput` (borderless, 32px), checkboxes, radios, ranges and the composer editor.
+`Textarea` builds on `fieldChrome` with its own padding. `apps/web/src/styles/controlSizeUsage.test.ts`
+checks class tokens, local constants included. It rejects field chrome spelled on an `<input>`, `<textarea>`
+or `<Input>`, and a fixed height on `<Input>`. Exempt: inline renames (`data-editing`) and non-text inputs.
+
+## Window sizes
+
+- **Dialogs.** `DialogContent` takes `size`. The form presets are `xs` 384, `sm` 448 (the default), `md` 512,
+  `lg` 576 and `xl` 640, each within the window gutter. The named frames are:
+  - `viewer` (95vw × 90vh, full-screen previews);
+  - `fit` (the image's own size, capped at 95vw);
+  - `fullscreen` (the shortcuts sheet);
+  - `settings` (the same frame capped at 1028);
+  - `palette` (the search palette and Find in files, which size and place themselves).
+
+  Call sites never pass a width class; the same test rejects one. Values that were in between moved to the
+  nearest preset: 480 → 512, 544 → 576, 600 → 576, 768 → 640.
+- **Menus.** Menus and submenus size to their content between 192 and 416, always capped by Radix's available
+  width and height (`--radix-*-content-available-*`). Content-sized was the user's choice over fixed steps:
+  a short menu doesn't waste width.
+- **Popovers.** `PopoverContent` is capped by the available width and height and scrolls as a whole, so in a
+  short space a picker's fixed chrome and at least its first result stay reachable.
+  - Preferred widths come from two steps: 320 for a standard picker or form popover, 416 for a rich one (the
+    model picker, compare, session search, the branch popover, the Resources card).
+  - A dialog-local popover passes its dialog as both `container` and `collisionBoundary`; a portal container
+    alone doesn't bound it.
+  - A search picker pins its search field: `COMMAND_PICKER` gives the cmdk root a minimum of the search, a
+    group heading and one result (the heading once took the only reserved row). Above that minimum the list
+    scrolls; below it the whole popover scrolls. The model picker measures its minimum with a two-line
+    result.
+  - A call site never replaces the cap with a bare `max-w-*`/`max-h-*`, which tailwind-merge would let win;
+    it writes `min(preferred, var(--radix-…-available-…))`. The same test enforces this.
+  - Completions anchor to their field.
+  - List heights inside popovers are 240, 320 (the `CommandList` default) or 420.
 
 ## Primitive invariants
 

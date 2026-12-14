@@ -274,7 +274,7 @@ export function PrComposeDialog({
 }) {
 	return (
 		<Dialog open={state !== null} onOpenChange={(open) => !open && !busy && onClose()}>
-			<DialogContent data-testid="open-pr-compose-dialog" className="max-w-[40rem]">
+			<DialogContent size="xl" data-testid="open-pr-compose-dialog">
 				{state ? (
 					<ComposeForm
 						key={`${state.draft}-${state.title}`}

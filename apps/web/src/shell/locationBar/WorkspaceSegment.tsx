@@ -341,7 +341,7 @@ export function WorkspaceSegment({
 									<RiCheckboxCircleLine />
 									{t("shell.location.workspace.settledGroup", { count: partition.settled.length })}
 								</DropdownMenuSubTrigger>
-								<DropdownMenuSubContent className="max-h-[60vh] overflow-y-auto">
+								<DropdownMenuSubContent>
 									{partition.settled.map(({ workspace: candidate, reason }) => (
 										<DropdownMenuItem
 											key={candidate.id}

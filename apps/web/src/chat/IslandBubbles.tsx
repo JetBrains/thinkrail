@@ -242,7 +242,7 @@ export function IslandBubbles({
 					<PopoverContent
 						side={opensDown ? "bottom" : "top"}
 						align="end"
-						className="max-h-[min(420px,var(--radix-popover-content-available-height))] w-[min(420px,calc(100vw-16px))] overflow-y-auto p-4"
+						className="max-h-[min(420px,var(--radix-popover-content-available-height))] w-416 overflow-y-auto p-4"
 					>
 						<QueueCard
 							queue={queueCard.queue}

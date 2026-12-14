@@ -414,7 +414,8 @@ only through host-injected locators.
   caret it lists the scope's values from the server's vocabulary with their event counts (`model:` → the
   models, `error:` → yes, no and the error clusters, `file:` → workspace-relative paths, `label:` → the
   user's labels), a bare word
-  starting a key suggests the key; ↑/↓ choose, Enter takes a chosen value, Tab the first, Esc closes.
+  starting a key suggests the key; ↑/↓ choose (wrapping, and scrolling the chosen one into the capped
+  list while focus stays in the field), Enter takes a chosen value, Tab the first, Esc closes.
   `project:` is offered across projects only. ↓ with no suggestions open moves into the results.
 - **Data.** `useSearch` drives the panel's job (`search`, a random client id per panel): a query, after
   200 ms of no typing, starts a new `seq` with `facets: true`; an answer that ran out of time is followed
@@ -474,8 +475,8 @@ only through host-injected locators.
 - **A hub item, or a tab of its own.** One view (`SessionView`) serves both: a session under the hub's
   *Open sessions* (*Hub*), and `session { sessionId }`, the tab *Open in new tab* opens, which the shell
   keeps one of per session — so two sessions still sit side by side when wanted — and a reload restores.
-- **Header** from `session.summary`, one header-strip row (user decision 2026-11-22, option 5A; 40 px
-  until it moved to `h-panel-header-row`, *Density*): the title (else
+- **Header** from `session.summary`, one header-strip row (user decision 2026-11-22, option 5A). It was
+  40 px until the user moved it onto `h-panel-header-row` with every other header strip (2026-12-14, *Density*): the title (else
   the quoted first prompt; truncated, the full text in its title), the user's labels as chips, the note
   as an icon whose tooltip holds it (a click opens the editor), project › workspace with the live and
   removed badges, then figure chips — start, wall time (to the last work, `counted`), active time
@@ -844,8 +845,11 @@ The first half of *Cost & context*.
   diff to its list and reveal, and the subagent waves to their canvas lanes; no row height is a constant.
   Both virtualizers are keyed by that height and remount on a change: react-virtuoso seeds fixed sizes only
   into an empty size tree (4.18.19), so a new `fixedItemHeight` alone left its offsets at the old height.
-  After the remount, a change re-reveals by event id the selection if it was in view, else the top row, from the scroll
-  position recorded before the change (the browser clamps it once the list shrinks). Chart bands are
+  After the remount both re-reveal alike (`densityAnchor`): the selection kept in view if all of it showed,
+  else the old top row back on top — the trace by event id, the request diff by call — judged on the scroll
+  position and height `useViewport` recorded while the old scroller was attached (an unmounted one reads 0,
+  and the browser clamps a kept scroll position once the list shrinks), and scrolled once the new list's
+  rows have laid out (`revealRow`, which retries each frame for about a second). Chart bands are
   chart geometry, not density roles: one overview (28 px) and axis (22 px) for the trace, the timeline
   and the context chart (`chartBands.ts`; the timeline's overview was 30).
 - **Simplified again** (user decisions 2026-12-04, after #1557 added coloured counts on every entry point).

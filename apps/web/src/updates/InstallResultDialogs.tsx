@@ -51,11 +51,11 @@ export function InstallFailedDialog({
 			}}
 		>
 			<DialogContent
+				size="md"
 				role="alertdialog"
 				hideClose
 				data-testid="update-install-failed"
 				data-failed-step={result.failedStep ?? result.outcome}
-				className="max-w-[32rem]"
 			>
 				<DialogHeader>
 					<DialogTitle>{t("updates.result.failed.title")}</DialogTitle>
@@ -133,7 +133,7 @@ export function InstallDetailsDialog({
 				if (!open) onClose();
 			}}
 		>
-			<DialogContent data-testid="update-install-details" className="max-w-[32rem]">
+			<DialogContent size="md" data-testid="update-install-details">
 				<DialogHeader>
 					<DialogTitle>
 						{t("updates.result.installed.title", { version: result.toVersion })}

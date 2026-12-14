@@ -4,6 +4,9 @@ import { Command as CommandPrimitive } from "cmdk";
 import type * as React from "react";
 import { cn } from "./utils";
 
+export const COMMAND_PICKER =
+	"min-h-[calc(var(--space-32)+1px+var(--space-8)+2*var(--menu-row-height))] flex-1 [&_[cmdk-list]]:min-h-0 [&_[cmdk-list]]:flex-1";
+
 function Command({
 	className,
 	...props

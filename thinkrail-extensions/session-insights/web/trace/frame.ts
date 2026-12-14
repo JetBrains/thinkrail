@@ -33,6 +33,78 @@ export function scrollTarget(
 	if (align === "center") return Math.max(0, top - (height - rowHeight) / 2);
 	return top < scrollTop ? top : top + rowHeight - height;
 }
+
+export interface RowAnchor {
+	row: number;
+	align: ScrollAlign;
+}
+
+/**
+ * What a list of `rowHeight` rows, scrolled to `scrollTop` with `height` in view, brings back once its
+ * rows change height: the `selected` row kept in view if all of it showed, else the top row back on top.
+ */
+export function densityAnchor(
+	selected: number,
+	rowHeight: number,
+	scrollTop: number,
+	height: number,
+): RowAnchor {
+	if (selected >= 0 && rowInView(selected, rowHeight, scrollTop, height))
+		return { row: selected, align: "nearest" };
+	return { row: Math.max(0, Math.floor(scrollTop / rowHeight)), align: "start" };
+}
+
+/** Frames a scroll to a row is retried while the list lays out (about a second). */
+const SCROLL_TRIES = 60;
+
+export interface RowReveal extends RowAnchor {
+	scroller: HTMLElement | null;
+	/** The list's row count: the scroll waits until they have laid out and the scroller scrolls. */
+	rows: number;
+	rowHeight: number;
+	scrollTo: (top: number) => void;
+	onSettled: () => void;
+}
+
+/**
+ * Scrolls a virtualized list to `row` once its rows have laid out, then retries each frame, centring,
+ * until all of the row shows; settles once it shows, when it already showed, or after about a second.
+ * Returns the cancel.
+ */
+export function revealRow(reveal: RowReveal): () => void {
+	const { scroller, rows, row, rowHeight, align, scrollTo, onSettled } = reveal;
+	let frame = 0;
+	let tries = 0;
+	let attempted = false;
+	const run = () => {
+		const height = scroller?.clientHeight ?? 0;
+		if (scroller && height > 0 && (scroller.scrollHeight > height || rows * rowHeight <= height)) {
+			if (attempted && rowInView(row, rowHeight, scroller.scrollTop, height)) {
+				onSettled();
+				return;
+			}
+			const top = scrollTarget(
+				row,
+				rowHeight,
+				scroller.scrollTop,
+				height,
+				attempted ? "center" : align,
+			);
+			if (top === null && !attempted && align !== "start") {
+				onSettled();
+				return;
+			}
+			attempted = true;
+			if (top !== null) scrollTo(top);
+		}
+		tries += 1;
+		if (tries < SCROLL_TRIES) frame = requestAnimationFrame(run);
+		else onSettled();
+	};
+	run();
+	return () => cancelAnimationFrame(frame);
+}
+
 /** Narrower spans than this draw as a 1px tick; group rows merge their children per pixel. */
 const MIN_BAR_PX = 1;
 

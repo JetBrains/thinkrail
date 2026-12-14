@@ -93,10 +93,11 @@ export function FindInFilesDialog(props: FindInFilesDialogProps) {
 	return (
 		<Dialog open={open} onOpenChange={(next) => (next ? undefined : closeFindInFiles())}>
 			<DialogContent
+				size="palette"
 				hideClose
 				data-testid="find-in-files"
 				aria-describedby={undefined}
-				className="top-[10vh] w-auto max-w-none translate-y-0 gap-0 overflow-visible p-0"
+				className="top-[10vh] gap-0 p-0"
 				onEscapeKeyDown={(event) => {
 					if (keys.match(event) !== null) event.preventDefault();
 				}}

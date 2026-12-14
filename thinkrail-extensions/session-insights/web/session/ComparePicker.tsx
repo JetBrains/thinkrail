@@ -3,6 +3,7 @@ import type { PanelHost } from "@thinkrail/extension-api/web";
 import { localeOf, type Translator, useT } from "@thinkrail/locales/react";
 import type { SessionListRow } from "@thinkrail/pi-session-insights/core";
 import { Button } from "@thinkrail/ui/button";
+import { inputClass } from "@thinkrail/ui/input";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
@@ -212,7 +213,7 @@ export function CompareChooser({
 	const status = pickerStatus(list, rows.length, query);
 	const state = status ? t(STATUS_COPY[status]) : null;
 	return (
-		<div data-testid="compare-picker" className="flex w-400 max-w-full flex-col gap-8 p-8">
+		<div data-testid="compare-picker" className="flex w-416 max-w-full flex-col gap-8 p-8">
 			<span className="truncate tr-text-metadata text-text-subtle" title={from.name}>
 				{t("sessionInsights.comparePicker.current", { name: from.name })}
 			</span>
@@ -235,7 +236,7 @@ export function CompareChooser({
 							setActive(0);
 						}}
 						onKeyDown={onKeyDown}
-						className="h-24 min-w-0 flex-1 rounded-sm border border-control-border-default bg-control-bg px-4 tr-text-metadata text-text-default placeholder:text-text-subtle focus-visible:focus-ring focus:border-control-border-active"
+						className={inputClass("m", "min-w-0 flex-1")}
 					/>
 				</span>
 				<span className="flex shrink-0 items-center gap-2">

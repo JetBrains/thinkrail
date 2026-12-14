@@ -24,6 +24,7 @@ import {
 import { i18n, T, useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import {
+	COMMAND_PICKER,
 	Command,
 	CommandEmpty,
 	CommandGroup,
@@ -661,10 +662,11 @@ export function NewWorkspaceDialog({
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent
+				size="lg"
 				ref={setDialogEl}
 				hideClose
 				data-testid="new-workspace-dialog"
-				className="max-w-[600px] gap-12 overflow-visible p-12"
+				className="gap-12 overflow-visible p-12"
 				onEscapeKeyDown={(event) => {
 					if (attachedImages.uploading) {
 						event.preventDefault();
@@ -826,7 +828,6 @@ export function NewWorkspaceDialog({
 					<PromptImageChips
 						controller={attachedImages}
 						testId="ws-prompt-images"
-						className=""
 						filesTo="dataDir"
 						locked={creating}
 						onField={() => promptRef.current?.focus()}
@@ -1087,8 +1088,13 @@ function ProjectPicker({
 				<span className="truncate">{current}</span>
 				<ChevronDown className="size-16 shrink-0 text-text-muted" />
 			</PopoverTrigger>
-			<PopoverContent align="start" container={container} className="w-[280px] p-0">
-				<Command label={t("panels.newWorkspace.searchProjects")}>
+			<PopoverContent
+				align="start"
+				container={container}
+				collisionBoundary={container}
+				className="flex w-320 flex-col p-0"
+			>
+				<Command label={t("panels.newWorkspace.searchProjects")} className={COMMAND_PICKER}>
 					<CommandInput placeholder={t("panels.newWorkspace.searchProjects")} />
 					<CommandList>
 						<CommandEmpty>{t("panels.newWorkspace.noProjects")}</CommandEmpty>
