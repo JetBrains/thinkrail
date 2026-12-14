@@ -372,7 +372,7 @@ removing the native strip and letting the web header occupy it. The policy is pl
 
 | platform | `titleBarStyle` | native controls | published insets | header drag |
 |---|---|---|---|---|
-| macOS | `hiddenInset` — transparent strip, hidden title, full-size content view | AppKit traffic lights stay; `trafficLightOffset { x: 0, y: 4 }` centres the 12px buttons in the 40px topbar (measured on a packaged build: the default position centres them at 16px, so +4 lands on 20) | left `64px` — the traffic-light zone (7 + 3×12 + 2×8 = 59px on the spacing grid) | yes |
+| macOS | `hiddenInset` — transparent strip, hidden title, full-size content view | AppKit traffic lights stay at their default position, which centres the 12px buttons at 16px (measured on a packaged build) — the centre of the topbar's 32px row, so no `trafficLightOffset` is passed (40px-topbar builds passed `{ x: 0, y: 4 }`) | left `64px` — the traffic-light zone (7 + 3×12 + 2×8 = 59px on the spacing grid) | yes |
 | Windows | `hiddenInset` — Electrobun creates `WS_CAPTION \| WS_THICKFRAME \| WS_SYSMENU \| WS_MINIMIZEBOX \| WS_MAXIMIZEBOX` and strips the caption in `WM_NCCALCSIZE`: resize borders and the DWM shadow survive, no native caption buttons | none native; the web renders minimize / maximize-or-restore / close ([[submodule-web-shell]]) and drives the window over RPC | right `138px` — three 46px caption buttons | yes |
 | Linux | `default` | GTK/WM decorations | none | no |
 
