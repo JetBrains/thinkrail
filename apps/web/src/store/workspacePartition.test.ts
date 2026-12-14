@@ -8,8 +8,11 @@ import { currentTranslator } from "@thinkrail/locales/react";
 import { useAppStore } from "./appStore";
 import {
 	selectAutoSettledCounts,
+	selectProjectIsRunning,
+	selectProjectNeedsAttention,
 	selectSettledRemovalCandidates,
 	selectWorkspacePartition,
+	selectWorkspaceSettleBlocked,
 	selectWorkspaceSettledReason,
 	settledReasonTitle,
 	settledSince,
@@ -97,8 +100,13 @@ describe("selectWorkspaceSettledReason", () => {
 		expect(selectWorkspaceSettledReason(base, unstamped("legacy"), NOW)).toBeNull();
 	});
 
-	test("working, needs-attention, and Default rows never settle, whatever else says", () => {
+	test("actively working and Default rows never settle, whatever else says", () => {
 		const parked = { lastActiveAt: NOW - 30 * DAY, settledOverride: "settled" as const };
+		const needsInput = {
+			interactionId: "tool:q1",
+			kind: "tool-response" as const,
+			toolCallId: "q1",
+		};
 		expect(
 			selectWorkspaceSettledReason(
 				{ ...base, sessionStateByWorkspace: session("busy", { execution: "running" }) },
@@ -108,14 +116,110 @@ describe("selectWorkspaceSettledReason", () => {
 		).toBeNull();
 		expect(
 			selectWorkspaceSettledReason(
-				{ ...base, sessionStateByWorkspace: session("unread", { completionUnread: true }) },
-				ws("unread", parked),
+				{
+					...base,
+					sessionStateByWorkspace: session("bg", {
+						execution: "running",
+						needsInput,
+						backgroundWork: true,
+					}),
+				},
+				ws("bg", parked),
 				NOW,
 			),
 		).toBeNull();
 		expect(
 			selectWorkspaceSettledReason(base, ws("home", { ...parked, kind: "default" }), NOW),
 		).toBeNull();
+	});
+
+	test("manual settle overrides unread completions and unanswered questions, while auto-settle stays blocked", () => {
+		const idle = { lastActiveAt: NOW - 30 * DAY };
+		const parked = { ...idle, settledOverride: "settled" as const };
+		const needsInput = {
+			interactionId: "tool:q1",
+			kind: "tool-response" as const,
+			toolCallId: "q1",
+		};
+
+		const unreadState = {
+			...base,
+			sessionStateByWorkspace: session("unread", { completionUnread: true }),
+		};
+		expect(selectWorkspaceSettleBlocked(unreadState, "unread")).toBe(false);
+		expect(selectWorkspaceSettledReason(unreadState, ws("unread", idle), NOW)).toBeNull();
+		expect(selectWorkspaceSettledReason(unreadState, ws("unread", parked), NOW)).toEqual({
+			kind: "override",
+		});
+
+		const liveQuestionState = {
+			...base,
+			sessionStateByWorkspace: session("live-q", { execution: "running", needsInput }),
+		};
+		expect(selectWorkspaceSettleBlocked(liveQuestionState, "live-q")).toBe(false);
+		expect(selectWorkspaceSettledReason(liveQuestionState, ws("live-q", idle), NOW)).toBeNull();
+		expect(selectWorkspaceSettledReason(liveQuestionState, ws("live-q", parked), NOW)).toEqual({
+			kind: "override",
+		});
+
+		const restartedQuestionState = {
+			...base,
+			sessionStateByWorkspace: session("disk-q", { execution: "idle", needsInput }),
+		};
+		expect(selectWorkspaceSettleBlocked(restartedQuestionState, "disk-q")).toBe(false);
+		expect(
+			selectWorkspaceSettledReason(restartedQuestionState, ws("disk-q", idle), NOW),
+		).toBeNull();
+		expect(selectWorkspaceSettledReason(restartedQuestionState, ws("disk-q", parked), NOW)).toEqual(
+			{ kind: "override" },
+		);
+
+		const runningState = {
+			...base,
+			sessionStateByWorkspace: session("busy", { execution: "running" }),
+		};
+		expect(selectWorkspaceSettleBlocked(runningState, "busy")).toBe(true);
+		const bgWithQuestionState = {
+			...base,
+			sessionStateByWorkspace: session("bg-q", {
+				execution: "running",
+				needsInput,
+				backgroundWork: true,
+			}),
+		};
+		expect(selectWorkspaceSettleBlocked(bgWithQuestionState, "bg-q")).toBe(true);
+	});
+
+	test("project attention and running rollups stay quiet for manually settled workspaces with open questions", () => {
+		const needsInput = {
+			interactionId: "tool:q1",
+			kind: "tool-response" as const,
+			toolCallId: "q1",
+		};
+		const settledQuestion = ws("settled-q", { settledOverride: "settled" });
+		const liveQuestion = ws("live-q");
+		const quietState = {
+			workspaceSettlingSupported: true,
+			workspaces: { p1: [settledQuestion] },
+			sessionStateByWorkspace: session("settled-q", { execution: "running", needsInput }),
+		};
+		expect(selectProjectNeedsAttention(quietState, "p1")).toBe(false);
+		expect(selectProjectIsRunning(quietState, "p1")).toBe(false);
+
+		const legacyState = { ...quietState, workspaceSettlingSupported: false };
+		expect(selectProjectNeedsAttention(legacyState, "p1")).toBe(true);
+		expect(selectProjectIsRunning(legacyState, "p1")).toBe(true);
+
+		const mixedState = {
+			workspaceSettlingSupported: true,
+			workspaces: { p1: [settledQuestion, liveQuestion] },
+			sessionStateByWorkspace: {
+				...session("settled-q", { execution: "running", needsInput }),
+				...session("live-q", { execution: "idle", needsInput }),
+			},
+		};
+		expect(selectProjectNeedsAttention(mixedState, "p1")).toBe(true);
+		expect(selectProjectIsRunning(mixedState, "p1")).toBe(false);
 	});
 
 	test("the user's override beats every automatic rule in both directions", () => {
