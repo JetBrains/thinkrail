@@ -184,11 +184,15 @@ re-opened transcripts provider-valid.
     ships that ThinkRail does not offer. Its models never pass the snapshot read, it is left out of the
     generation's `provider.status` allowlist (and `statusProviderIds` filters it out even if a user
     extension registers that id), `delegation` enforces it at subagent model selection (`availableModels`
-    through `settledAvailableModels`) and child admission (`isModelAllowed`), and `auth` refuses a sign-in
+    through `settledAvailableModels`) and child admission (`isModelAllowed`), `piRuntime` guards every
+    shared `ModelRuntime`'s `resolveModel`, `getAuth`, `checkAuth` and `hasConfiguredAuth` so neither a
+    virtual-model router nor any direct or delegated request can resolve credentials or stream through a
+    hidden provider, and `auth` refuses a sign-in
     for it, so a sign-in the pi CLI stored for it reaches no picker, default, delegated run or chat run,
     and a chat saved on one of its models opens as "saved
-    model unavailable". Pi's own availability pass still sees that credential; the host does not patch pi's
-    runtime to drop the provider. Pi 1.9.0's Google AI Ultra plan signs in with pi's own Google OAuth client, which pi's
+    model unavailable". Pi's own catalog and availability pass still see that credential (the host does not
+    patch pi's runtime to drop the provider), while the shared runtime's auth and routing guards block any
+    use of it. Pi 1.9.0's Google AI Ultra plan signs in with pi's own Google OAuth client, which pi's
     source describes as approved by Google for pi only ("forks and other apps must register their own
     client"); offering it from a JetBrains app is a product and compliance decision, taken as "hide" for
     now (removal gate in [[pi-compatibility]]).
@@ -851,7 +855,10 @@ re-opened transcripts provider-valid.
     extension's tool is simply not interactive, so a foreign same-name call gets the ordinary error repair.
     A length-truncated call receives the same error repair as any other non-executable tool call. With no
     live phase, `respondToTool` injects a `tool-response` custom message (content from `describeResponse`,
-    `details { toolCallId, response }`) through `sendCustomMessage({triggerTurn:true})`. Thus the question
+    `details { toolCallId, response }`) through `sendCustomMessage({triggerTurn:true})` — or, when the chat
+    has an `unavailableModel` (saved model unavailable or pi's unoffered auto-pick), persists the reply
+    with `triggerTurn: false` (still behind the reload gate) and republishes state so the questionnaire
+    clears without starting a turn until the user picks a model. Thus the question
     survives without restoring a JavaScript promise or calling low-level `Agent.continue`; an uncommitted
     Submit simply appears again. Queue entries remain Pi-owned and live-only by explicit scope. The card
     derives both forms from the transcript (native live result versus pending marker + custom response).

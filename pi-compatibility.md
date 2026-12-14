@@ -433,7 +433,9 @@ restart and toggle-reload regressions on upgrades.
   therefore hides it (a product decision, not a defect workaround): its models never pass
   `settledAvailableModels`, `provider.status` omits it (including via `statusProviderIds` if a user
   extension registers that id), delegation enforces it at subagent model selection (`availableModels`) and
-  child admission (`isModelAllowed`), and `startLogin` refuses it.
+  child admission (`isModelAllowed`), `piRuntime` guards every shared `ModelRuntime`'s `resolveModel`,
+  `getAuth`, `checkAuth` and `hasConfiguredAuth` before credential resolution or streaming (covering
+  virtual-model routing and delegated children), and `startLogin` refuses it.
   **Removal gate:** ThinkRail registers its own Google client and adds the provider with it (pi-ai's
   `googleAiUltraProvider(client)`), or upstream confirms that pi's client covers applications embedding
   the SDK. On upgrades re-check that `model-runtime.js` still registers it under that id, and whether a

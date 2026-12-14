@@ -1,3 +1,4 @@
+import type { AnyModel, AuthResult } from "@earendil-works/pi-ai";
 import {
 	createAgentSessionServices,
 	DefaultPackageManager,
@@ -5,6 +6,7 @@ import {
 	getAgentDir,
 	type LoadExtensionsResult,
 	ModelRuntime,
+	type ModelRuntimeAuthOverrides,
 } from "@earendil-works/pi-coding-agent";
 import { EXTENSION_LOAD_TIMEOUT_MS, withForcedJitiTransform } from "../extensions";
 import { logger } from "../log";
@@ -69,6 +71,59 @@ function captureProviderStatus(runtime: ModelRuntime): {
 	};
 }
 
+const guardedRuntimes = new WeakSet<ModelRuntime>();
+
+function guardHiddenProviders(runtime: ModelRuntime): ModelRuntime {
+	if (guardedRuntimes.has(runtime)) return runtime;
+	guardedRuntimes.add(runtime);
+	if (typeof runtime.resolveModel === "function") {
+		const original = runtime.resolveModel.bind(runtime);
+		runtime.resolveModel = async (model, messages, options) => {
+			const route = await original(model, messages, options);
+			if (isHiddenProvider(route.model.provider)) {
+				throw new Error(
+					`Virtual model ${model.provider}/${model.id} routed to ${route.model.provider}/${route.model.id}, which is not available in ThinkRail.`,
+				);
+			}
+			return route;
+		};
+	}
+	if (typeof runtime.getAuth === "function") {
+		const original = runtime.getAuth.bind(runtime);
+		function guardedGetAuth(
+			providerId: string,
+			overrides?: ModelRuntimeAuthOverrides,
+		): Promise<AuthResult | undefined>;
+		function guardedGetAuth(
+			model: AnyModel,
+			overrides?: ModelRuntimeAuthOverrides,
+		): Promise<AuthResult | undefined>;
+		function guardedGetAuth(
+			providerOrModel: string | AnyModel,
+			overrides?: ModelRuntimeAuthOverrides,
+		): Promise<AuthResult | undefined> {
+			const providerId =
+				typeof providerOrModel === "string" ? providerOrModel : providerOrModel.provider;
+			if (isHiddenProvider(providerId)) return Promise.resolve(undefined);
+			return typeof providerOrModel === "string"
+				? original(providerOrModel, overrides)
+				: original(providerOrModel, overrides);
+		}
+		runtime.getAuth = guardedGetAuth;
+	}
+	if (typeof runtime.checkAuth === "function") {
+		const original = runtime.checkAuth.bind(runtime);
+		runtime.checkAuth = async (providerId, options) =>
+			isHiddenProvider(providerId) ? undefined : original(providerId, options);
+	}
+	if (typeof runtime.hasConfiguredAuth === "function") {
+		const original = runtime.hasConfiguredAuth.bind(runtime);
+		runtime.hasConfiguredAuth = (providerId) =>
+			isHiddenProvider(providerId) ? false : original(providerId);
+	}
+	return runtime;
+}
+
 export function configurePiRuntime(rt: ModelRuntime | null): void {
 	configuredExtensionPaths = [];
 	configuredSessionExtensionExclusions = [];
@@ -76,6 +131,7 @@ export function configurePiRuntime(rt: ModelRuntime | null): void {
 		activeGeneration = null;
 		return;
 	}
+	guardHiddenProviders(rt);
 	const providerStatus = captureProviderStatus(rt);
 	activeGeneration = Promise.resolve({
 		id: nextGenerationId++,
@@ -94,7 +150,7 @@ export function configurePiRuntimeFactory(
 ): void {
 	runtimeFactory = factory
 		? async (additionalExtensionPaths) => {
-				const runtime = await factory(additionalExtensionPaths);
+				const runtime = guardHiddenProviders(await factory(additionalExtensionPaths));
 				await generationInitializer(runtime);
 				const providerStatus = captureProviderStatus(runtime);
 				return {
@@ -136,7 +192,7 @@ async function createRuntimeWithExtensions(
 	excludedSessionExtensionPaths: readonly string[],
 ): Promise<PreparedRuntime> {
 	await advancePiExtensionCache(getAgentDir());
-	const runtime = await createRuntimeOfflineByDefault();
+	const runtime = guardHiddenProviders(await createRuntimeOfflineByDefault());
 	await generationInitializer(runtime);
 	const providerStatus = captureProviderStatus(runtime);
 	const priorRegistrations = new Map(

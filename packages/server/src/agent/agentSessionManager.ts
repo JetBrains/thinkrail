@@ -2411,6 +2411,16 @@ export async function respondToTool(
 		throw new Error(`${RESPONDABILITY_ERRORS.not_awaiting}: ${toolCallId}`);
 	}
 	const content = describeToolResponse(verdict.toolName, verdict.args, response, interactive);
+	if (entry.unavailableModel) {
+		if (entry.reloadRunning) {
+			throw new Error("The chat is reloading its resources — try again in a moment.");
+		}
+		await entry.session.sendCustomMessage(buildToolResponseMessage(content, toolCallId, response), {
+			triggerTurn: false,
+		});
+		publishEntryState(entry);
+		return;
+	}
 	const release = admitPreflight(entry);
 	try {
 		await entry.session.sendCustomMessage(buildToolResponseMessage(content, toolCallId, response), {
