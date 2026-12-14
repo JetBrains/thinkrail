@@ -60,12 +60,16 @@ actions through the panels-owned ship runner; it owns no host state.
   first and hides below `sm` with the project; a slash would collide with `feature/…` branch names. The
   **status** segments (Remote, Pull request / Merge request) start `pl-12` after the path and lead with a
   20px `text-subtle` glyph (cloud, pull request) whose tooltip is the caption; the glyph is `window-no-drag`
-  so the tooltip works inside the drag region. Segments carry no hairlines — full-height rules read as a
+  so the tooltip works inside the drag region. Below `md` — where split buttons collapse to their icon —
+  the glyph drops and the gap tightens to `pl-8`, so a strip squeezed by native insets spends its last
+  pixels on the action, not on decoration (e2e `topbar-ship` clicks Push at phone width behind Windows
+  caption buttons). Segments carry no hairlines — full-height rules read as a
   table and never line up with the tab strip's dividers below.
 - What the old caption row said now lives in the value: `from <base>` follows the branch name inside the
   branch pill in `tr-text-metadata` / `text-subtle` (the pill's `aria-describedby`), and a settled workspace
   shows a `settled` tag (warning tone on its `-subtle` fill) inside the workspace pill, also wired through
-  `aria-describedby`. The Default workspace pill leads with the Projects tree's home glyph (hidden below
+  `aria-describedby`. The tag shrinks eight times faster than the name and truncates, so a pill squeezed to
+  its 64px minimum still names the workspace (e2e `settled-shelf`); the description stays whole. The Default workspace pill leads with the Projects tree's home glyph (hidden below
   `sm`, so the 64px minimum goes to the name).
 - Values are pills (`pillClass`: 24px, `window-no-drag`, hover `control-bg-hovered`, open
   `control-bg-selected`; no ▾ — a hover-only chevron reserved invisible width before every path `›`, and

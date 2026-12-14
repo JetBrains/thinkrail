@@ -24,7 +24,7 @@ export function Segment({
 			className={cn(
 				"flex min-w-0 items-center gap-4",
 				separated && "sm:pl-4",
-				Icon && "pl-12",
+				Icon && "pl-8 md:pl-12",
 				className,
 			)}
 		>
@@ -40,7 +40,7 @@ export function Segment({
 				<IconTooltip label={caption}>
 					<span
 						data-testid="scope-caption-icon"
-						className="window-no-drag flex size-20 shrink-0 items-center justify-center text-text-subtle"
+						className="window-no-drag hidden size-20 shrink-0 items-center justify-center text-text-subtle md:flex"
 					>
 						<Icon aria-hidden="true" className="size-14" />
 					</span>

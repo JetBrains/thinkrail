@@ -201,7 +201,7 @@ export function WorkspaceSegment({
 							<span
 								id={settledId}
 								data-testid="scope-workspace-settled"
-								className="shrink-0 rounded-full bg-feedback-warning-subtle px-4 text-feedback-warning tr-text-metadata"
+								className="min-w-0 shrink-[8] truncate rounded-full bg-feedback-warning-subtle px-4 text-feedback-warning tr-text-metadata"
 							>
 								{t("shell.location.workspace.settledSuffix")}
 							</span>

@@ -155,9 +155,12 @@ test("the path is chevron-separated and the status segments lead with a captione
 	for (const { id, classes } of segments) {
 		expect(classes.filter((c) => /(^|:)border/.test(c))).toEqual([]);
 		const status = id === "scope-remote-segment" || id === "scope-review-segment";
-		expect(classes.includes("pl-12")).toBe(status);
+		expect(classes.includes("md:pl-12")).toBe(status);
 	}
-	expect(testids(html).filter((id) => id === "scope-caption-icon")).toHaveLength(2);
+	const glyphs = [...html.matchAll(/data-testid="scope-caption-icon" class="([^"]*)"/g)];
+	expect(glyphs).toHaveLength(2);
+	for (const [, classes] of glyphs)
+		expect(classes?.split(/\s+/)).toEqual(expect.arrayContaining(["hidden", "md:flex"]));
 	expect(html).toMatch(/data-testid="scope-separator" class="[^"]*\bhidden\b[^"]*\bsm:block\b/);
 });
 
