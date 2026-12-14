@@ -23,7 +23,8 @@ their label and id from `panels/settingsCatalog`, and resets from `panels/settin
   `SettingsTab`, `SettingsGroup`, `SettingsGroupAction`, `SettingsScope`,
   `SettingsSubheading`, `SettingsRow`, `SettingsReset`, `SettingsLine`, `SettingsNotice`,
   `SettingsNoticeVariant`, `SettingsChoice`, `SettingsChoiceOption`, `SettingsChoiceLayout`,
-  `SettingsChoiceCost`, `SettingsSlider`, `SettingsSliderScale`, `sliderOffsetLabel`, `SettingsRangeTrack`,
+  `SettingsChoiceCost`, `SettingsSlider`, `SettingsSliderScale`, `sliderOffsetLabel`, `revealNextFrame`,
+  `SettingsRangeTrack`,
   `SettingsNumberField`,
   `SettingsDisclosure`, `SettingsList`, `useSettingsListRow`, `SETTINGS_LIST_ROW`, `SETTINGS_LIST_PRIMARY`,
   `useSettingsDraft`, `SettingsDraft`, `SETTINGS_INPUT`, `SETTINGS_TAG`, `SETTINGS_ROWS`,
@@ -230,12 +231,14 @@ unit-tested on a fake DOM (`settingsFakeDom.test.ts`, which also parses static m
   `density={false}` keeps the content-sized, wrapping `py-6` option for a choice in a dialog (the Extensions
   install dialog's scope picker), which density deliberately leaves alone.
 - **`SettingsSlider`** is a native range over `SettingsRangeTrack`; it steps on ←/→ itself so the walk
-  sees only the edges, and commits on key-up, pointer-up and blur. It owns Page Up / Page Down as well — a
+  sees only the edges. A pointer drag commits only on its own pointer-up; key-up and blur commit keyboard
+  edits but are ignored mid-drag (Tab during a drag would otherwise commit it early), and `pointercancel`
+  (a touch that turns into a scroll) calls `onCancel` instead of committing. `inputRef` exposes the range. It owns Page Up / Page Down as well — a
   tenth of the range, never less than a step (the native range's own page step, now through the same path)
-  — because the native key changed the value behind the reveal below. After a keyboard step and after each
-  commit (key-up, pointer-up) it scrolls itself to the nearest edge on the next frame, because a step or a
-  commit can reflow the page above it (Density resizes every settings row) and the next arrow would
-  otherwise change a control the user cannot see. Its row
+  — because the native key changed the value behind the reveal below. After a keyboard step it scrolls itself
+  to the nearest edge on the next frame (`revealNextFrame`), because a step can reflow the page above it and
+  the next arrow would otherwise change a control the user cannot see; a consumer whose commit reflows the
+  page (Density) reveals the range itself after an applied change. Its row
   passes `reset.reserve`. **`SettingsSliderScale`** lays the slider out between its low/high captions with
   the value cell after them; the cell stacks every `reservedTexts` label invisibly in one grid cell, so the
   track's place and width never depend on the current value — in a narrow row, a value cell sized by its

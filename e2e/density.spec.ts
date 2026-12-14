@@ -281,6 +281,44 @@ test("a pointer drag moves only the thumb and the value; the density applies on 
 	await expect(slider).toBeInViewport();
 });
 
+test("a drag is committed only by its own release: Tab mid-drag waits, a cancelled touch discards", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	const dialog = await openSettingsSection(page, "appearance");
+	const slider = dialog.getByTestId("density-input");
+	const value = dialog.getByTestId("density-value");
+	const html = page.locator("html");
+	await slider.scrollIntoViewIfNeeded();
+	const box = await slider.boundingBox();
+	if (!box) throw new Error("the Density slider has no box");
+	const y = box.y + box.height / 2;
+
+	await page.mouse.move(box.x + box.width - 2, y);
+	await page.mouse.down();
+	await expect(value).toHaveText("+2");
+	await page.keyboard.press("Tab");
+	await expect(value).toHaveText("+2");
+	expect(await html.getAttribute("data-density")).toBeNull();
+	await page.mouse.up();
+	await expect(html).toHaveAttribute("data-density", "2");
+
+	await dialog.getByTestId("settings-reset-density").click();
+	await expect(value).toHaveText("Default");
+	await slider.scrollIntoViewIfNeeded();
+	const again = await slider.boundingBox();
+	if (!again) throw new Error("the Density slider has no box");
+	await page.mouse.move(again.x + 2, again.y + again.height / 2);
+	await page.mouse.down();
+	await expect(value).toHaveText("−2");
+	await slider.dispatchEvent("pointercancel");
+	await expect(value).toHaveText("Default");
+	await page.mouse.up();
+	await page.keyboard.press("Shift");
+	await expect(value).toHaveText("Default");
+	expect(await html.getAttribute("data-density")).toBeNull();
+});
+
 test("Settings search finds Density by the words people use for it", async ({ page }) => {
 	await openFixtureProject(page);
 	await openSettingsSection(page, "chat");

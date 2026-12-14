@@ -1376,8 +1376,10 @@ a project picker, the prompt hero, and the reused
   one row, **Interface density** (`density`): a cheap `SettingsSlider` over the five stops −2…+2 (step 1,
   marker at Default) in a `SettingsSliderScale` between *Denser* and *Roomier* captions, its value cell
   reading Default / ±1 / ±2 — the Text weight row's shape, which uses the same scale. A pointer drag moves only the thumb and the value (a
-  draft in `DensityControl`); the store's `setDensity` runs on the slider's commit — pointer-up, key-up,
-  blur — so a keyboard step still applies per press while nothing above the track reflows under the pointer.
+  draft in `DensityControl`); the store's `setDensity` runs on the slider's commit — the drag's own
+  pointer-up, or key-up / blur for a keyboard edit — so a keyboard step still applies per press while nothing
+  above the track reflows under the pointer. A cancelled touch drag or Reset discards the draft, and an
+  applied change reveals the range (`revealNextFrame`) once the page has reflowed.
   *Rejected:* reflowing live during a drag and holding the track in place with scroll corrections — the
   settings rows above the slider follow density, so the track moved up to 200px under the pointer, and each
   correction (a scroll offset, then a trailing scroll reserve) failed on another edge: a pane with no scroll

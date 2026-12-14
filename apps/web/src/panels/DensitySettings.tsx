@@ -1,6 +1,7 @@
 import { useT } from "@thinkrail/locales/react";
 import { useRef, useState } from "react";
 import {
+	revealNextFrame,
 	SettingsGroup,
 	type SettingsReset,
 	SettingsRow,
@@ -23,6 +24,11 @@ export function DensityControl({ density, reset, onChange }: DensityControlProps
 	const props = settingProps(t, SETTING.density);
 	const [draft, setDraft] = useState<Density | null>(null);
 	const pending = useRef<Density | null>(null);
+	const input = useRef<HTMLInputElement>(null);
+	const discard = () => {
+		pending.current = null;
+		setDraft(null);
+	};
 	const value = draft ?? density;
 	const defaultLabel = t("common.default");
 	const shown = sliderOffsetLabel(value, defaultLabel);
@@ -47,6 +53,7 @@ export function DensityControl({ density, reset, onChange }: DensityControlProps
 							max={Math.max(...DENSITY_STOPS)}
 							marker={0}
 							testId="density-input"
+							inputRef={input}
 							onChange={(next) => {
 								if (!isDensity(next)) return;
 								pending.current = next;
@@ -54,14 +61,23 @@ export function DensityControl({ density, reset, onChange }: DensityControlProps
 							}}
 							onCommit={() => {
 								const next = pending.current;
-								pending.current = null;
-								setDraft(null);
-								if (next !== null && next !== density) onChange(next);
+								discard();
+								if (next === null || next === density) return;
+								onChange(next);
+								revealNextFrame(input.current);
 							}}
+							onCancel={discard}
 						/>
 					</SettingsSliderScale>
 				}
-				reset={{ ...reset, reserve: true }}
+				reset={{
+					...reset,
+					reserve: true,
+					onReset: () => {
+						discard();
+						reset.onReset();
+					},
+				}}
 			/>
 		</SettingsGroup>
 	);

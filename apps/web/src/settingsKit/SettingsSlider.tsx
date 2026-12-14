@@ -1,7 +1,7 @@
 import { isImeComposing, twinArrow } from "@thinkrail/ui/keyboard";
 import { useLocalKeys } from "@thinkrail/ui/local-keys";
 import { cn } from "@thinkrail/ui/utils";
-import type { KeyboardEvent, ReactNode } from "react";
+import { type KeyboardEvent, type ReactNode, type Ref, useRef } from "react";
 import { LOCAL_KEY_DEFAULTS } from "../keybindings";
 
 const RANGE_INPUT =
@@ -49,8 +49,8 @@ export function sliderStep(value: number, min: number, max: number, step: number
 	return next === value ? null : next;
 }
 
-function revealNextFrame(input: HTMLElement): void {
-	requestAnimationFrame(() => input.scrollIntoView({ block: "nearest", inline: "nearest" }));
+export function revealNextFrame(input: HTMLElement | null): void {
+	requestAnimationFrame(() => input?.scrollIntoView({ block: "nearest", inline: "nearest" }));
 }
 
 export interface SettingsSliderProps {
@@ -63,8 +63,10 @@ export interface SettingsSliderProps {
 	marker?: number | undefined;
 	disabled?: boolean;
 	testId?: string;
+	inputRef?: Ref<HTMLInputElement>;
 	onChange: (value: number) => void;
 	onCommit: () => void;
+	onCancel?: () => void;
 }
 
 export function SettingsSlider({
@@ -77,13 +79,16 @@ export function SettingsSlider({
 	marker,
 	disabled = false,
 	testId,
+	inputRef,
 	onChange,
 	onCommit,
+	onCancel,
 }: SettingsSliderProps) {
 	const keys = useLocalKeys("settings", LOCAL_KEY_DEFAULTS.settings);
 	const steps = Array.from({ length: Math.round((max - min) / step) }, (_, i) => min + i * step);
 	const low = Math.min(value, marker ?? min);
 	const high = Math.max(value, marker ?? min);
+	const dragging = useRef(false);
 
 	const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
 		if (event.defaultPrevented || isImeComposing(event.nativeEvent)) return;
@@ -101,11 +106,6 @@ export function SettingsSlider({
 		revealNextFrame(event.currentTarget);
 	};
 
-	const commit = (input: HTMLElement) => {
-		onCommit();
-		revealNextFrame(input);
-	};
-
 	return (
 		<SettingsRangeTrack
 			steps={steps}
@@ -113,6 +113,7 @@ export function SettingsSlider({
 			marker={marker}
 		>
 			<input
+				ref={inputRef}
 				type="range"
 				tabIndex={0}
 				min={min}
@@ -126,9 +127,23 @@ export function SettingsSlider({
 				className={RANGE_INPUT}
 				onChange={(event) => onChange(Number(event.currentTarget.value))}
 				onKeyDown={onKeyDown}
-				onKeyUp={(event) => commit(event.currentTarget)}
-				onPointerUp={(event) => commit(event.currentTarget)}
-				onBlur={onCommit}
+				onKeyUp={() => {
+					if (!dragging.current) onCommit();
+				}}
+				onPointerDown={() => {
+					dragging.current = true;
+				}}
+				onPointerUp={() => {
+					dragging.current = false;
+					onCommit();
+				}}
+				onPointerCancel={() => {
+					dragging.current = false;
+					onCancel?.();
+				}}
+				onBlur={() => {
+					if (!dragging.current) onCommit();
+				}}
 			/>
 		</SettingsRangeTrack>
 	);

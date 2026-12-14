@@ -34,6 +34,7 @@ export { SettingsNumberField } from "./SettingsNumberField";
 export { type SettingsBack, SettingsPage, SettingsSections } from "./SettingsPage";
 export { type SettingsReset, SettingsRow } from "./SettingsRow";
 export {
+	revealNextFrame,
 	SettingsRangeTrack,
 	SettingsSlider,
 	SettingsSliderScale,
