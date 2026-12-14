@@ -600,6 +600,39 @@ test("workspace.settle marks unread completions read and workspace.markUnread cl
 	expect(getWorkspace(ws.id).settledOverride).toBeUndefined();
 });
 
+test("workspace.settle skips marking unread completions read when new work supersedes the override mid-scan", async () => {
+	onTestFinished(() => disposeAllSessions());
+	await initializeSessionStates([]);
+	const ws = (await handleRequest(
+		"workspace.create",
+		{ projectId: "p1", name: "Superseded settle" },
+		CTX,
+	)) as Workspace;
+	const sm = SessionManager.create(ws.worktreePath);
+	sm.appendMessage({ role: "user", content: "hello", timestamp: 1 });
+	sm.appendMessage(fauxAssistantMessage("done"));
+	const sessionId = sm.getSessionId();
+
+	const originalList = SessionManager.list.bind(SessionManager);
+	const listSpy = spyOn(SessionManager, "list").mockImplementation(async (cwd, sessionDir) => {
+		const listed = await originalList(cwd, sessionDir);
+		recordWorkspaceActivity(ws.id, Date.now() + 10_000);
+		return listed;
+	});
+	try {
+		await handleRequest("workspace.settle", { id: ws.id }, CTX);
+	} finally {
+		listSpy.mockRestore();
+	}
+
+	expect(getWorkspace(ws.id).settledOverride).toBeUndefined();
+	const states = (await handleRequest("session.stateList", {}, CTX)) as SessionStateRecord[];
+	const record = states.find(
+		(candidate) => candidate.workspaceId === ws.id && candidate.sessionId === sessionId,
+	);
+	expect(record?.state.completionUnread).toBe(true);
+});
+
 test("workspace.settle rejects an actively running session on the host but allows a live paused question", async () => {
 	const cleanup = await setupDefaultModelRuntime();
 	setSessionManagerFactory((cwd) => SessionManager.inMemory(cwd, { id: "settle-active-guard" }));

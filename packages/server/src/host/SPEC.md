@@ -1109,8 +1109,9 @@ enabled/confirmed choice before entering analytics attribution.
 
 - **Settled-lifecycle wiring (`settledLifecycle.ts`).** The host is where the three activity sources meet the
   `workspaces` writers: the normalized session-state publisher stamps `recordWorkspaceActivity(record.workspaceId)`
-  whenever a record reports `execution: "running"` (a user prompt flips it, so both user and agent turns
-  count — and the writer's one-per-minute coalescing makes a streaming agent cheap), an accepted
+  whenever a record reports `isSessionActivelyWorking(record.state)` (a user prompt flips it, so both user
+  and agent turns count while a settled paused question's metadata updates such as chat renames never
+  reactivate it — and the writer's one-per-minute coalescing makes a streaming agent cheap), an accepted
   `terminal.write` stamps the owning workspace only when the accepted chunk contains input other than
   complete terminal focus reports (`ESC[I` / `ESC[O`); an empty chunk or a displaced/no-op write does not.
   `stampTerminalActivity` leaves all bytes for the PTY and skips the activity writer entirely for pure
@@ -1119,14 +1120,15 @@ enabled/confirmed choice before entering analytics attribution.
   parser or buffering that could swallow an Escape key. The repo-metadata
   callback calls `recordWorkspaceHead`, with `watch`'s watch-started nudge wired to `seedWorkspaceHead` so
   first admission seeds and watcher recreation detects a HEAD move made while unwatched. Reading a result, selecting a workspace, or opening
-  files never stamps — "looking is not working" is the user-visible rule. `workspace.settle` first checks
-  `hasActivelyWorkingSession(id)` (rejecting active execution or background work while allowing paused
-  questions, matching the UI predicate), sets the manual settled override, and then best-effort calls
-  `markWorkspaceRead` so unread completions clear across clients (receipt failures log a warning without
-  failing the already-persisted settle); `workspace.unsettle` pins active under `withChangeLock`;
-  `workspace.markUnread` acquires `withChangeLock` up front before reading the workspace, changing the
-  receipt, and clearing any manual `"settled"` override in the same locked turn so no delayed reply can
-  reapply a stale unread state; settling never touches disk.
+  files never stamps — "looking is not working" is the user-visible rule. `workspace.settle` runs under
+  `withChangeLock`, first checks `hasActivelyWorkingSession(id)` (rejecting active execution or background
+  work while allowing paused questions, matching the UI predicate), sets the manual settled override, and
+  then best-effort calls `markWorkspaceRead` — revalidating that the same `settledOverride`/`settledAt`
+  still holds after the async session scan before committing receipts, so new work that superseded the settle
+  never loses its unread result (receipt failures log a warning without failing the already-persisted settle);
+  `workspace.unsettle` pins active under `withChangeLock`; `workspace.markUnread` acquires `withChangeLock`
+  up front before reading the workspace, changing the receipt, and calling `clearWorkspaceSettledOverride` in
+  the same locked turn so no delayed reply can reapply a stale unread state; settling never touches disk.
   **`workspace.removeSettled { id, lastActiveAt }`** is the guarded form of the same teardown, for the
   long-settled review (#1264): under `withChangeLock(id)` it keeps the row (`{ removed: false, reason }`)
   when the user pinned it or worked in it since the client looked (`changed`: the first read against the
