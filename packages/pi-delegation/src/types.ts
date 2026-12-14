@@ -204,6 +204,8 @@ export interface DelegationBindings {
 	/** Third-party factories an opted-in child loads after the host and resource factories, so those keep their names. */
 	childInstalledExtensionFactories?: InlineExtension[];
 	buildChildSettings?: (cwd: string, projectTrusted: boolean) => SettingsManager;
+	/** Optional host model-admission predicate; defaults to allowing every runtime model. */
+	isModelAllowed?: (model: { provider: string; id: string }) => boolean;
 }
 
 export type HistoryCaptureSource =

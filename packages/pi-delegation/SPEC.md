@@ -165,7 +165,9 @@ shutdown release barriers; and finalized outcomes after a shrinking compaction.
   `childExtensionFactories` (the curated set a child MAY load) — both decision #25 — and
   `childInstalledExtensionFactories` (third-party factories an opted-in child loads last), all pi
   `InlineExtension`s, so an embedder passes bare factories or `{ name, factory }` and keeps the name
-  in pi diagnostics — and `buildChildSettings` (decision #31).
+  in pi diagnostics — `buildChildSettings` (decision #31), and optional `isModelAllowed(model)` (host
+  model-admission predicate enforced on explicit, inherited, pi-auto-picked and resource-child models;
+  absent allows every runtime model).
 - Storage helpers: `defaultDelegationRoot` / `delegationSessionDir` / `deriveChildSessionFile`
   (post-restart transcript reads) / `DEFAULT_SCOPE`.
 - The contract types themselves (incl. `DelegationError`/`DelegationErrorCode`) — enumerated and

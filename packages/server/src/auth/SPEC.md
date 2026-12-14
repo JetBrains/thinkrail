@@ -48,8 +48,8 @@ ourselves and never surface a credential value over the wire.
     fixture data; the kind/detail mapping itself is `agent`'s `describeProviderAuth`, shared with the
     catalog's per-model `WireModel.auth` projection so a provider row and a picker row never disagree. Its runtime reads are restricted to the generation's provider-id allowlist captured before
     the opaque Central extension loads (after invariant host registrations), plus any `custom-*` provider the
-    runtime knows now that is not opaque, plus the generation's `extensionProviderIds` that are not opaque
-    (`statusProviderIds`), so a custom server saved after the generation started counts as connected without
+    runtime knows now that is not opaque, plus the generation's `extensionProviderIds` that are not opaque,
+    minus any hidden provider (`isHiddenProvider`) (`statusProviderIds`), so a custom server saved after the generation started counts as connected without
     a host restart, and a provider a user's pi extension registered is an ordinary row (named by that
     extension) that counts as a model source for onboarding (#1351): providers Central *introduces*
     never become rows or cross the wire, and an id that is both Central and a user extension's stays
@@ -105,7 +105,8 @@ ourselves and never surface a credential value over the wire.
     value leaves the function; an API-key-only setup is not a sign-in.
   - `providerLogin` — the in-app credential **writes**, session-less (a login runs on the Welcome screen
     before any session exists), so a `loginId`-keyed sibling of `agent/webUiContext`:
-    - `startLogin(providerId, type = "oauth")` → `{ loginId }` **synchronously**; `runtime.login(id,
+    - `startLogin(providerId, type = "oauth")` → `{ loginId }` **synchronously** (it throws for a provider
+      `agent` hides, see `isHiddenProvider`, which `provider.status` never lists); `runtime.login(id,
       type, interaction, piLoginOptions)` runs **detached** (a flow can take minutes — awaiting it would blow the client
       request timeout and block the WS pump). **One bridge, both auth types** (issue #97): `"oauth"` and
       `"api_key"` (the provider-owned interactive key entry — one secret prompt for most providers,

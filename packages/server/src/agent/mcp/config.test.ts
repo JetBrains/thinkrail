@@ -101,7 +101,56 @@ const PARITY_CASES: { name: string; global: unknown; project?: unknown }[] = [
 				registration: { url: "https://x/mcp", oauth: { clientRegistration: "manual" } },
 				auto: { url: "https://x/mcp", oauth: { clientRegistration: "auto", clientName: "n" } },
 				auth: { url: "http://x.example/mcp", auth: { provider: "anthropic" } },
+				provider: { url: "https://x/mcp", auth: { provider: "" } },
+				enabled: { command: "x", enabled: "yes" },
+				description: { command: "x", description: 1 },
+				protocol: { command: "x", protocol: "2025-06-18" },
+				headers: { url: "https://x/mcp", headers: { A: 1 } },
+				cwd: { command: "x", cwd: 1 },
+				toolmap: { command: "x", toolExposure: ["a"] },
+				oauth: { url: "https://x/mcp", oauth: "yes" },
+				clientid: { url: "https://x/mcp", oauth: { clientId: 1 } },
+				secret: { url: "https://x/mcp", oauth: { clientSecret: 1 } },
+				port: { url: "https://x/mcp", oauth: { callbackPort: 70000 } },
+				ports: {
+					url: "https://x/mcp",
+					oauth: { callbackPort: 1234, callbackUrl: "http://localhost:4321/callback" },
+				},
+				scope: { url: "https://x/mcp", oauth: { scope: 1 } },
+				clientname: { url: "https://x/mcp", oauth: { clientName: " " } },
+				cimdcallback: {
+					url: "https://x/mcp",
+					oauth: { clientRegistration: "cimd", callbackUrl: "http://localhost:1/cb" },
+				},
+				metadata: { url: "https://x/mcp", oauth: { authServerMetadataUrl: "http://x.example/a" } },
 			},
+		},
+	},
+	{
+		name: "the first error of an entry with several mistakes",
+		global: {
+			mcpServers: {
+				basefirst: { url: "not a url", exposure: "sometimes", timeout: 0, enabled: "no" },
+				transportfirst: { url: "not a url", exposure: "sometimes" },
+				stdiofirst: { command: "x", args: "nope", toolExposure: { a: "nope" } },
+				exposurefirst: { url: "http://x.example/mcp", exposure: "sometimes", auth: {} },
+				ssefirst: { type: "sse", url: "https://x/sse", exposure: "sometimes" },
+				nothing: { exposure: "sometimes", timeout: 5 },
+			},
+		},
+	},
+	{
+		name: "the protocol field and a top-level $schema key",
+		global: {
+			$schema: "https://pi.dev/schemas/mcp.schema.json",
+			mcpServers: {
+				auto: { command: "x", protocol: "auto" },
+				stateless: { url: "https://x/mcp", protocol: "2026-07-28" },
+			},
+		},
+		project: {
+			$schema: "https://pi.dev/schemas/mcp.schema.json",
+			mcpServers: { auto: { enabled: false } },
 		},
 	},
 	{
