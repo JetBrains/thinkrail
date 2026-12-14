@@ -232,9 +232,10 @@ unit-tested on a fake DOM (`settingsFakeDom.test.ts`, which also parses static m
 - **`SettingsSlider`** is a native range over `SettingsRangeTrack`; it steps on ←/→ itself so the walk
   sees only the edges, and commits on key-up, pointer-up and blur. It owns Page Up / Page Down as well — a
   tenth of the range, never less than a step (the native range's own page step, now through the same path)
-  — because the native key changed the value behind the reveal below. After a keyboard step it scrolls itself
-  to the nearest edge on the next frame, because a step can reflow the page above it (Density resizes
-  every settings row) and the next arrow would otherwise change a control the user cannot see. Its row
+  — because the native key changed the value behind the reveal below. After a keyboard step and after each
+  commit (key-up, pointer-up) it scrolls itself to the nearest edge on the next frame, because a step or a
+  commit can reflow the page above it (Density resizes every settings row) and the next arrow would
+  otherwise change a control the user cannot see. Its row
   passes `reset.reserve`. **`SettingsSliderScale`** lays the slider out between its low/high captions with
   the value cell after them; the cell stacks every `reservedTexts` label invisibly in one grid cell, so the
   track's place and width never depend on the current value — in a narrow row, a value cell sized by its

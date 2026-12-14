@@ -238,6 +238,49 @@ test("a keyboard step or page keeps the focused slider in view while the setting
 	}
 });
 
+test("a pointer drag moves only the thumb and the value; the density applies on release", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await openFixtureProject(page);
+	const dialog = await openSettingsSection(page, "appearance");
+	const slider = dialog.getByTestId("density-input");
+	const value = dialog.getByTestId("density-value");
+	const html = page.locator("html");
+	await slider.focus();
+	await page.keyboard.press("ArrowLeft");
+	await page.keyboard.press("ArrowLeft");
+	await expect(html).toHaveAttribute("data-density", "-2");
+	await page.getByTestId("settings-scroller").evaluate((scroller) => {
+		scroller.scrollTop = 0;
+	});
+	const settledBox = async () => {
+		await page.evaluate(
+			() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+		);
+		const box = await slider.boundingBox();
+		if (!box) throw new Error("the Density slider has no box");
+		return box;
+	};
+	const start = await settledBox();
+	const y = start.y + start.height / 2;
+	await page.mouse.move(start.x + 2, y);
+	await page.mouse.down();
+	for (const [fraction, expected] of [
+		[0.5, "Default"],
+		[1, "+2"],
+	] as const) {
+		await page.mouse.move(start.x + 2 + (start.width - 4) * fraction, y, { steps: 3 });
+		await expect(value).toHaveText(expected);
+		await expect(html).toHaveAttribute("data-density", "-2");
+		expect(Math.abs((await settledBox()).y - start.y)).toBeLessThanOrEqual(1);
+	}
+	await page.mouse.up();
+	await expect(html).toHaveAttribute("data-density", "2");
+	await expect(value).toHaveText("+2");
+	await expect(slider).toBeInViewport();
+});
+
 test("Settings search finds Density by the words people use for it", async ({ page }) => {
 	await openFixtureProject(page);
 	await openSettingsSection(page, "chat");

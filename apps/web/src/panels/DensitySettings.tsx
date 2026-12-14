@@ -1,4 +1,5 @@
 import { useT } from "@thinkrail/locales/react";
+import { useRef, useState } from "react";
 import {
 	SettingsGroup,
 	type SettingsReset,
@@ -20,8 +21,11 @@ export interface DensityControlProps {
 export function DensityControl({ density, reset, onChange }: DensityControlProps) {
 	const t = useT();
 	const props = settingProps(t, SETTING.density);
+	const [draft, setDraft] = useState<Density | null>(null);
+	const pending = useRef<Density | null>(null);
+	const value = draft ?? density;
 	const defaultLabel = t("common.default");
-	const shown = sliderOffsetLabel(density, defaultLabel);
+	const shown = sliderOffsetLabel(value, defaultLabel);
 	return (
 		<SettingsGroup title={t("settings.appearance.density.group")} scope="device">
 			<SettingsRow
@@ -38,15 +42,22 @@ export function DensityControl({ density, reset, onChange }: DensityControlProps
 						<SettingsSlider
 							label={props.label}
 							valueText={shown}
-							value={density}
+							value={value}
 							min={Math.min(...DENSITY_STOPS)}
 							max={Math.max(...DENSITY_STOPS)}
 							marker={0}
 							testId="density-input"
 							onChange={(next) => {
-								if (isDensity(next)) onChange(next);
+								if (!isDensity(next)) return;
+								pending.current = next;
+								setDraft(next);
 							}}
-							onCommit={() => {}}
+							onCommit={() => {
+								const next = pending.current;
+								pending.current = null;
+								setDraft(null);
+								if (next !== null && next !== density) onChange(next);
+							}}
 						/>
 					</SettingsSliderScale>
 				}

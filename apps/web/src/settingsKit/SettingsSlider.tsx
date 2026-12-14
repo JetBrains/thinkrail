@@ -49,6 +49,10 @@ export function sliderStep(value: number, min: number, max: number, step: number
 	return next === value ? null : next;
 }
 
+function revealNextFrame(input: HTMLElement): void {
+	requestAnimationFrame(() => input.scrollIntoView({ block: "nearest", inline: "nearest" }));
+}
+
 export interface SettingsSliderProps {
 	label: string;
 	valueText?: string | undefined;
@@ -94,8 +98,12 @@ export function SettingsSlider({
 		if (next === null) return;
 		event.preventDefault();
 		onChange(next);
-		const input = event.currentTarget;
-		requestAnimationFrame(() => input.scrollIntoView({ block: "nearest", inline: "nearest" }));
+		revealNextFrame(event.currentTarget);
+	};
+
+	const commit = (input: HTMLElement) => {
+		onCommit();
+		revealNextFrame(input);
 	};
 
 	return (
@@ -118,8 +126,8 @@ export function SettingsSlider({
 				className={RANGE_INPUT}
 				onChange={(event) => onChange(Number(event.currentTarget.value))}
 				onKeyDown={onKeyDown}
-				onKeyUp={onCommit}
-				onPointerUp={onCommit}
+				onKeyUp={(event) => commit(event.currentTarget)}
+				onPointerUp={(event) => commit(event.currentTarget)}
 				onBlur={onCommit}
 			/>
 		</SettingsRangeTrack>

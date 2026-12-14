@@ -1375,8 +1375,13 @@ a project picker, the prompt hero, and the reused
   Right after the theme group, a **Density** group (`DensitySettings.tsx`, scope tag *This computer*) holds
   one row, **Interface density** (`density`): a cheap `SettingsSlider` over the five stops −2…+2 (step 1,
   marker at Default) in a `SettingsSliderScale` between *Denser* and *Roomier* captions, its value cell
-  reading Default / ±1 / ±2 — the Text weight row's shape, which uses the same scale. Each step calls the store's `setDensity` at once, so the whole UI reflows while
-  the thumb moves and there is no separate commit; Reset is the client-preference reset to 0, its width
+  reading Default / ±1 / ±2 — the Text weight row's shape, which uses the same scale. A pointer drag moves only the thumb and the value (a
+  draft in `DensityControl`); the store's `setDensity` runs on the slider's commit — pointer-up, key-up,
+  blur — so a keyboard step still applies per press while nothing above the track reflows under the pointer.
+  *Rejected:* reflowing live during a drag and holding the track in place with scroll corrections — the
+  settings rows above the slider follow density, so the track moved up to 200px under the pointer, and each
+  correction (a scroll offset, then a trailing scroll reserve) failed on another edge: a pane with no scroll
+  range, a scrollbar appearing, search reusing the scroller, the shrink direction. Reset is the client-preference reset to 0, its width
   reserved at Default so the track never moves under a drag (Text weight's row reserves it too). The value is
   the client-local `density` ([[submodule-web-store]], applied by `shell/densityPreference`); what a stop
   moves is [[web-spacing]]'s *Density*. `DensityControl` is props-driven and `DensityGroup` wires the store.
