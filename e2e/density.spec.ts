@@ -2,12 +2,15 @@ import { realpathSync, rmSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import {
 	closeSettings,
+	createWorkspaceViaDialog,
 	enterDefaultWorkspace,
 	expandAllRoutineGroups,
 	openFixtureProject,
 	openPersistedChat,
 	openSettingsSection,
+	revealWorkbenchTool,
 } from "./fixtures/app";
+import { commitFile } from "./fixtures/git";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { shot } from "./fixtures/screenshots";
 import { seedWorkspaceSession } from "./fixtures/sessions";
@@ -568,6 +571,49 @@ test("an assistive-tech adjustment, which sends only input and change, applies a
 	await expect(dialog.getByTestId("font-weight-value")).toHaveText("Default");
 	await openSettingsSection(page, "appearance");
 	await dialog.getByTestId("settings-reset-density").click();
+});
+
+test("a two-line menu item keeps its inset at every stop, while one-line items follow the menu role", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	const workspace = await createWorkspaceViaDialog(page);
+	commitFile(
+		workspace.worktreePath,
+		"DENSITY.md",
+		"two-line menu fixture\n",
+		"add a density fixture",
+	);
+	await revealWorkbenchTool(page, "changes");
+	await page.getByTestId("changes-scope-trigger").click();
+	const commit = page.getByTestId("changes-scope-commit").first();
+	const single = page.getByTestId("changes-scope-uncommitted");
+	await expect(commit).toBeVisible();
+	for (const density of [null, "-2", "2"]) {
+		const geometry = await commit.evaluate((item, stop) => {
+			const root = document.documentElement;
+			if (stop === null) delete root.dataset.density;
+			else root.dataset.density = stop;
+			const text = item.querySelector("span.flex-col");
+			const lines = [...(text?.children ?? [])].reduce(
+				(sum, line) => sum + line.getBoundingClientRect().height,
+				0,
+			);
+			return Math.round((item.getBoundingClientRect().height - lines) * 10) / 10;
+		}, density);
+		expect(geometry, `stop ${density ?? 0}`).toBe(8);
+		const { height, role } = await single.evaluate((item) => {
+			const probe = document.createElement("div");
+			probe.style.height = "var(--menu-row-height)";
+			document.body.append(probe);
+			const menuRow = probe.getBoundingClientRect().height;
+			probe.remove();
+			return { height: item.getBoundingClientRect().height, role: menuRow };
+		});
+		expect(height, `one-line item at stop ${density ?? 0}`).toBe(role);
+	}
+	await page.evaluate(() => delete document.documentElement.dataset.density);
+	await page.keyboard.press("Escape");
 });
 
 test("Settings search finds Density by the words people use for it", async ({ page }) => {

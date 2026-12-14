@@ -417,7 +417,7 @@ function TodoRow({
 					changesRequested={changesRequested}
 				/>
 			</span>
-			<div className="min-w-0 flex-1">
+			<div className={cn("min-w-0 flex-1", changeSet && onOpenChanges && "py-4")}>
 				<div
 					className={cn(
 						"truncate tr-text-ui",

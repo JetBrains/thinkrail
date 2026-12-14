@@ -74,7 +74,7 @@ export function PlanCommitsMenu({
 						onSelect={() => onOpenCommit(commit.sha)}
 					>
 						<GitCommitHorizontal />
-						<span className="flex min-w-0 flex-col">
+						<span className="flex min-w-0 flex-col py-4">
 							<span className="truncate">{commit.subject || commit.shortSha}</span>
 							<span className="truncate tr-text-metadata text-text-muted">
 								{commit.shortSha} · {commit.author}

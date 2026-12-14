@@ -560,11 +560,11 @@ export function McpRowMenu({
 								className="items-start"
 							>
 								{exposure === summary.effectiveExposure ? (
-									<Check className="mt-2" />
+									<Check className="mt-6" />
 								) : (
 									<span aria-hidden className="size-14 shrink-0" />
 								)}
-								<span className="flex flex-col gap-2">
+								<span className="flex flex-col gap-2 py-4">
 									<span>{mcpExposureLabel(t, exposure)}</span>
 									<span className="text-text-muted tr-text-metadata">
 										{t(MCP_EXPOSURE_HINT[exposure])}
@@ -624,7 +624,7 @@ export function McpRowMenu({
 				</DropdownMenuItem>
 			) : summary.scope === "user" ? (
 				<DropdownMenuItem data-testid="mcp-menu-edit" disabled className="items-start">
-					<span className="flex min-w-0 flex-col gap-2">
+					<span className="flex min-w-0 flex-col gap-2 py-4">
 						<span>{t("common.edit")}</span>
 						<span className="break-all text-text-muted tr-text-metadata">
 							{t("mcp.menu.editDirectly", { source: summary.source })}
