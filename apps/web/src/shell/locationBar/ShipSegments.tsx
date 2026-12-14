@@ -232,7 +232,7 @@ function ShipSegments({
 	});
 	const remoteAction = model.remote.primary;
 	const showRemoteValue = !remoteAction || remoteAction.id === "sync";
-	const caption =
+	const reviewCaption =
 		model.noun === "MR"
 			? t("shell.location.review.mergeRequest")
 			: t("shell.location.review.pullRequest");
@@ -240,8 +240,7 @@ function ShipSegments({
 		<>
 			<Segment
 				testid="scope-remote-segment"
-				caption={t("shell.location.remote.caption")}
-				icon={Cloud}
+				caption={{ icon: Cloud, label: t("shell.location.remote.caption") }}
 				className={cn("shrink-0", remoteAction ? "flex" : "hidden md:flex")}
 			>
 				{showRemoteValue ? (
@@ -263,8 +262,7 @@ function ShipSegments({
 			</Segment>
 			<Segment
 				testid="scope-review-segment"
-				caption={caption}
-				icon={PullRequest}
+				caption={{ icon: PullRequest, label: reviewCaption }}
 				className={cn("shrink-0", review || model.review.primary ? "flex" : "hidden sm:flex")}
 			>
 				{review ? (

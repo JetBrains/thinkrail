@@ -72,12 +72,7 @@ export function ChatSegment({ workspace }: { workspace: Workspace }) {
 	}, [confirming, continuing, workspace.id]);
 	const canContinue = useAppStore((s) => supportsChatContinuation(s.protocolVersion));
 	return (
-		<Segment
-			caption={t("shell.location.chat.caption")}
-			separated
-			testid="scope-chat-segment"
-			className="min-w-64 max-w-[460px]"
-		>
+		<Segment separated testid="scope-chat-segment" className="min-w-64 max-w-[460px]">
 			<DropdownMenu>
 				<DropdownMenuTrigger
 					data-testid="scope-workspace"

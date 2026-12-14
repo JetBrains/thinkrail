@@ -130,7 +130,6 @@ export function BranchSegment({
 			<Segment
 				testid="scope-branch-segment"
 				className="hidden max-w-[440px] shrink-[4] md:flex"
-				caption={t("shell.location.branch.caption")}
 				separated
 			>
 				<PopoverTrigger
@@ -157,8 +156,7 @@ export function BranchSegment({
 			{remote ? (
 				<Segment
 					testid="scope-remote-segment"
-					caption={t("shell.location.remote.caption")}
-					icon={Cloud}
+					caption={{ icon: Cloud, label: t("shell.location.remote.caption") }}
 					className="hidden shrink-0 md:flex"
 				>
 					{remote.unpushed > 0 ? (
@@ -389,12 +387,13 @@ export function ReviewSegment({ review }: { review: OpenBranchReview }) {
 	return (
 		<Segment
 			testid="scope-review-segment"
-			caption={
-				review.kind === "pull-request"
-					? t("shell.location.review.pullRequest")
-					: t("shell.location.review.mergeRequest")
-			}
-			icon={PullRequest}
+			caption={{
+				icon: PullRequest,
+				label:
+					review.kind === "pull-request"
+						? t("shell.location.review.pullRequest")
+						: t("shell.location.review.mergeRequest"),
+			}}
 			className="hidden shrink-0 sm:flex"
 		>
 			<ReviewChip review={review} />

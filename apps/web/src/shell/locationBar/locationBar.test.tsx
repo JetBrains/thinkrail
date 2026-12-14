@@ -94,7 +94,7 @@ test("a worktree renders project › workspace › branch from base in one line"
 	const fromBase =
 		/data-testid="scope-branch"[^>]*>fix-image-region-comment-coords<\/span><span id="[^"]+" class="[^"]*\btext-text-subtle\b[^"]*">from <span data-testid="scope-base">origin\/main<\/span>/;
 	expect(html).toMatch(fromBase);
-	expect(html).toMatch(/<span class="sr-only">Branch<\/span>/);
+	expect(html).toContain('aria-label="Branch fix-image-region-comment-coords" aria-describedby="');
 });
 
 test("an open PR adds the Remote chips and the Pull request chip link", () => {
@@ -135,20 +135,20 @@ test("project home keeps only the Project and Workspace segments", () => {
 
 test("the path is chevron-separated and the status segments lead with a captioned glyph", () => {
 	const html = render(worktree, review);
-	const segments = [
-		...html.matchAll(
-			/data-testid="(scope-[a-z]+-segment)" class="([^"]*)">(.*?)<span class="sr-only">([^<]*)</g,
-		),
-	].map(([, id, classes, lead, caption]) => ({
-		id,
-		classes: classes?.split(/\s+/) ?? [],
-		separated: lead?.includes('data-testid="scope-separator"') ?? false,
-		caption,
-	}));
+	const starts = [...html.matchAll(/data-testid="(scope-[a-z]+-segment)" class="([^"]*)"/g)];
+	const segments = starts.map((match, index) => {
+		const body = html.slice(match.index, starts[index + 1]?.index ?? html.length);
+		return {
+			id: match[1],
+			classes: match[2]?.split(/\s+/) ?? [],
+			separated: body.includes('data-testid="scope-separator"'),
+			caption: /<svg[^>]*role="img"[^>]*aria-label="([^"]*)"/.exec(body)?.[1] ?? null,
+		};
+	});
 	expect(segments.map(({ id, separated, caption }) => [id, separated, caption])).toEqual([
-		["scope-project-segment", false, "Project"],
-		["scope-workspace-segment", true, "Workspace"],
-		["scope-branch-segment", true, "Branch"],
+		["scope-project-segment", false, null],
+		["scope-workspace-segment", true, null],
+		["scope-branch-segment", true, null],
 		["scope-remote-segment", false, "Remote"],
 		["scope-review-segment", false, "Pull request"],
 	]);
@@ -162,6 +162,7 @@ test("the path is chevron-separated and the status segments lead with a captione
 	for (const [, classes] of glyphs)
 		expect(classes?.split(/\s+/)).toEqual(expect.arrayContaining(["hidden", "md:flex"]));
 	expect(html).toMatch(/data-testid="scope-separator" class="[^"]*\bhidden\b[^"]*\bsm:block\b/);
+	expect(html).not.toContain("sr-only");
 });
 
 test("every strip value shares one text style and no caption switches typeface", () => {

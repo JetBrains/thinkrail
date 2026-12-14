@@ -5,14 +5,12 @@ import type { ReactNode } from "react";
 
 export function Segment({
 	caption,
-	icon: Icon,
 	separated = false,
 	children,
 	className,
 	testid,
 }: {
-	caption: string;
-	icon?: RemixiconComponentType | undefined;
+	caption?: { icon: RemixiconComponentType; label: string } | undefined;
 	separated?: boolean;
 	children: ReactNode;
 	className?: string | undefined;
@@ -24,7 +22,7 @@ export function Segment({
 			className={cn(
 				"flex min-w-0 items-center gap-4",
 				separated && "sm:pl-4",
-				Icon && "pl-8 md:pl-12",
+				caption && "pl-8 md:pl-12",
 				className,
 			)}
 		>
@@ -35,14 +33,13 @@ export function Segment({
 					className="hidden size-14 shrink-0 text-text-subtle sm:block"
 				/>
 			) : null}
-			<span className="sr-only">{caption}</span>
-			{Icon ? (
-				<IconTooltip label={caption}>
+			{caption ? (
+				<IconTooltip label={caption.label}>
 					<span
 						data-testid="scope-caption-icon"
 						className="window-no-drag hidden size-20 shrink-0 items-center justify-center text-text-subtle md:flex"
 					>
-						<Icon aria-hidden="true" className="size-14" />
+						<caption.icon role="img" aria-label={caption.label} className="size-14" />
 					</span>
 				</IconTooltip>
 			) : null}

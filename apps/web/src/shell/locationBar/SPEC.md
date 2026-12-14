@@ -54,14 +54,17 @@ actions through the panels-owned ship runner; it owns no host state.
 
 - One line, no visible captions. The strip and every segment stretch to the header's 32px content box
   (`--topbar-row-height` is 33px: the row plus its bottom hairline), so 24px pills and 20px chips sit on
-  whole pixels. Each segment keeps its caption as `sr-only` text in reading order, so a screen reader
-  still hears "Workspace", "Remote", "Pull request" before the value. The **path** (Project › Workspace ›
+  whole pixels. The path pills name themselves (`aria-label` "Workspace …", "Branch …"), so they need no
+  caption; a status segment's caption is its glyph's `role="img"` label, read before the value. No
+  `sr-only` copies: they duplicated the pills' names, and a clipped 1px box is what the mobile typography
+  e2e flags as overflow. The **path** (Project › Workspace ›
   Branch, or Chats › chat) is separated by a `text-subtle` `›` chevron that leads each segment after the
   first and hides below `sm` with the project; a slash would collide with `feature/…` branch names. The
   **status** segments (Remote, Pull request / Merge request) start `pl-12` after the path and lead with a
-  20px `text-subtle` glyph (cloud, pull request) whose tooltip is the caption; the glyph is `window-no-drag`
+  20px `text-subtle` glyph (cloud, pull request) whose tooltip and accessible name are the caption; the glyph is `window-no-drag`
   so the tooltip works inside the drag region. Below `md` — where split buttons collapse to their icon —
-  the glyph drops and the gap tightens to `pl-8`, so a strip squeezed by native insets spends its last
+  the glyph drops (its caption with it: "No PR", "In sync" and the split buttons' names stand on their own)
+  and the gap tightens to `pl-8`, so a strip squeezed by native insets spends its last
   pixels on the action, not on decoration (e2e `topbar-ship` clicks Push at phone width behind Windows
   caption buttons). Segments carry no hairlines — full-height rules read as a
   table and never line up with the tab strip's dividers below.

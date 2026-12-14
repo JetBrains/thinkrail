@@ -163,12 +163,7 @@ export function WorkspaceSegment({
 	]);
 
 	return (
-		<Segment
-			caption={t("shell.location.workspace.caption")}
-			separated
-			testid="scope-workspace-segment"
-			className="min-w-64 max-w-[460px]"
-		>
+		<Segment separated testid="scope-workspace-segment" className="min-w-64 max-w-[460px]">
 			{editing && workspace ? (
 				<input
 					ref={nameRef}

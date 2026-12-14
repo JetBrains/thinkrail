@@ -53,11 +53,7 @@ export function ProjectSegment({ project, atHome }: { project: Project; atHome: 
 		else void startProjectlessChat();
 	};
 	return (
-		<Segment
-			caption={t("shell.location.project.caption")}
-			testid="scope-project-segment"
-			className="hidden max-w-[220px] shrink-[3] sm:flex"
-		>
+		<Segment testid="scope-project-segment" className="hidden max-w-[220px] shrink-[3] sm:flex">
 			<DropdownMenu>
 				<DropdownMenuTrigger
 					data-testid="scope-project"
