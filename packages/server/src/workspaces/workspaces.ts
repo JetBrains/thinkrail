@@ -852,6 +852,17 @@ export function unsettleWorkspace(id: string): Workspace {
 	return setSettledOverride(id, "active");
 }
 
+export function clearWorkspaceSettledOverride(id: string): Workspace | null {
+	const all = loadWorkspaces();
+	const ws = all.find((workspace) => workspace.id === id);
+	if (!ws || ws.settledOverride !== "settled") return ws ?? null;
+	delete ws.settledOverride;
+	delete ws.settledAt;
+	saveWorkspaces(all);
+	emit({ kind: "updated", workspace: ws });
+	return ws;
+}
+
 function reviewSnapshot(review: OpenBranchReview): OpenBranchReview {
 	return {
 		kind: review.kind,

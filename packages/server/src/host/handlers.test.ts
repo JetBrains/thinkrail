@@ -20,6 +20,7 @@ import type {
 	AppConfig,
 	OpenPrResult,
 	Project,
+	SessionStateRecord,
 	SlashCommandInfo,
 	SubagentCatalogEntry,
 	Template,
@@ -46,6 +47,7 @@ import {
 	type CreateSessionResult,
 	configurePiRuntime,
 	disposeAllSessions,
+	initializeSessionStates,
 	setSessionManagerFactory,
 } from "../agent";
 import { initializeAnalytics, resetAnalyticsForTests, shutdownAnalytics } from "../analytics";
@@ -552,6 +554,45 @@ test("a client older than the settled protocol never hears about a merged or clo
 	expect(openReviewForClient(merged, WORKSPACE_SETTLE_PROTOCOL_VERSION)).toBe(merged);
 	expect(openReviewForClient(merged, undefined)).toBe(merged);
 	expect(openReviewForClient(null, WORKSPACE_SETTLE_PROTOCOL_VERSION - 1)).toBeNull();
+});
+
+test("workspace.settle marks unread completions read and workspace.markUnread clears a manual settled override", async () => {
+	onTestFinished(() => disposeAllSessions());
+	await initializeSessionStates([]);
+	const ws = (await handleRequest(
+		"workspace.create",
+		{ projectId: "p1", name: "Unread settle" },
+		CTX,
+	)) as Workspace;
+	const sm = SessionManager.create(ws.worktreePath);
+	sm.appendMessage({ role: "user", content: "hello", timestamp: 1 });
+	sm.appendMessage(fauxAssistantMessage("done"));
+	const sessionId = sm.getSessionId();
+
+	const statesBefore = (await handleRequest("session.stateList", {}, CTX)) as SessionStateRecord[];
+	const before = statesBefore.find(
+		(record) => record.workspaceId === ws.id && record.sessionId === sessionId,
+	);
+	expect(before?.state.completionUnread).toBe(true);
+
+	const settled = (await handleRequest("workspace.settle", { id: ws.id }, CTX)) as Workspace;
+	expect(settled.settledOverride).toBe("settled");
+
+	const statesAfterSettle = (await handleRequest(
+		"session.stateList",
+		{},
+		CTX,
+	)) as SessionStateRecord[];
+	const afterSettle = statesAfterSettle.find(
+		(record) => record.workspaceId === ws.id && record.sessionId === sessionId,
+	);
+	expect(afterSettle?.state.completionUnread).toBe(false);
+
+	const unread = (await handleRequest("workspace.markUnread", { id: ws.id }, CTX)) as {
+		record: SessionStateRecord | null;
+	};
+	expect(unread.record?.state.completionUnread).toBe(true);
+	expect(getWorkspace(ws.id).settledOverride).toBeUndefined();
 });
 
 test("starting a PR mutation reactivates a parked workspace before any network await", async () => {
