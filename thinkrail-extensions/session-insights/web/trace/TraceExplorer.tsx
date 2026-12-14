@@ -22,12 +22,13 @@ import { DetailsSplit } from "../DetailsSplit";
 import { DetailsPanel } from "../details/DetailsPanel";
 import { formatClock, formatCount, formatDay, formatDuration, formatSpan } from "../format";
 import { keyLabels, PANEL_COMMANDS, PANEL_KEYS, PANEL_SCOPE } from "../keys";
+import { usePanelRowHeight } from "../rowHeight";
 import { type LoadedTrace, searchTrace } from "../session/api";
 import { BandMenu } from "./BandMenu";
 import { bandLabel } from "./bandCopy";
 import { type BandPick, bandSteps, pickIntervals, samePick } from "./bands";
 import { childEventId } from "./children";
-import { ROW_HEIGHT, rowInView, type ScrollAlign, scrollTarget } from "./frame";
+import { rowInView, type ScrollAlign, scrollTarget } from "./frame";
 import { type Flow, type GanttState, type GanttText, headerBands } from "./gantt";
 import { Legend } from "./Legend";
 import { useCanvasLook } from "./look";
@@ -186,6 +187,9 @@ export function TraceExplorer({
 	const aim = useRef<ScrollAim | null>(
 		!reveal && saved?.top ? { id: saved.top, align: "start" } : { id: null, align: "center" },
 	);
+	const rowHeight = usePanelRowHeight();
+	const laidOut = useRef(rowHeight);
+	const scrolled = useRef(0);
 	const { palette, font } = useCanvasLook(root);
 
 	const start = trace.meta.start ?? 0;
@@ -275,6 +279,30 @@ export function TraceExplorer({
 		(at) => collapsed.hidden?.[at] === 1,
 	);
 	useEffect(() => {
+		if (!scroller) return;
+		const record = () => {
+			scrolled.current = scroller.scrollTop;
+		};
+		record();
+		scroller.addEventListener("scroll", record, { passive: true });
+		return () => scroller.removeEventListener("scroll", record);
+	}, [scroller]);
+
+	useEffect(() => {
+		const before = laidOut.current;
+		laidOut.current = rowHeight;
+		if (before === rowHeight || !scroller || aim.current) return;
+		const scrollTop = scrolled.current;
+		const shown = rows.indexOf(selected);
+		const keep = shown >= 0 && rowInView(shown, before, scrollTop, scroller.clientHeight);
+		let top = Math.floor(scrollTop / before);
+		while ((rows[top] ?? 0) < 0) top += 1;
+		const index = keep ? selected : rows[top];
+		const id = index === undefined ? undefined : model.at(index)?.id;
+		if (id) aim.current = { id, align: keep ? "nearest" : "start" };
+	}, [model, rowHeight, rows, scroller, selected]);
+
+	useEffect(() => {
 		if (awaiting) return;
 		if (selectionFolded) {
 			const unfolded = unfoldFor(model, repeats, repeatOpen, selected, match);
@@ -305,12 +333,12 @@ export function TraceExplorer({
 		const run = () => {
 			const box = scroller;
 			if (box && box.clientHeight > 0) {
-				if (attempted && rowInView(row, box.scrollTop, box.clientHeight)) {
+				if (attempted && rowInView(row, rowHeight, box.scrollTop, box.clientHeight)) {
 					aim.current = null;
 					return;
 				}
 				const align = attempted ? "center" : owed.align;
-				const top = scrollTarget(row, box.scrollTop, box.clientHeight, align);
+				const top = scrollTarget(row, rowHeight, box.scrollTop, box.clientHeight, align);
 				if (top === null && !attempted && owed.align !== "start") {
 					aim.current = null;
 					return;
@@ -331,6 +359,7 @@ export function TraceExplorer({
 		open,
 		repeatOpen,
 		repeats,
+		rowHeight,
 		rows,
 		selected,
 		selectionFolded,
@@ -345,14 +374,14 @@ export function TraceExplorer({
 	useEffect(() => {
 		if (!scroller || !memory) return;
 		const report = () => {
-			let at = Math.floor(scroller.scrollTop / ROW_HEIGHT);
+			let at = Math.floor(scroller.scrollTop / rowHeight);
 			while ((rows[at] ?? 0) < 0) at += 1;
 			const index = rows[at];
 			memory.onTop(index === undefined ? null : (model.at(index)?.id ?? null));
 		};
 		scroller.addEventListener("scroll", report, { passive: true });
 		return () => scroller.removeEventListener("scroll", report);
-	}, [memory, model, rows, scroller]);
+	}, [memory, model, rowHeight, rows, scroller]);
 
 	useEffect(() => {
 		const query = search.query.trim();
@@ -618,6 +647,7 @@ export function TraceExplorer({
 			pick,
 			keep: focus ? list.keep : null,
 			flows,
+			rowHeight,
 		}),
 		[
 			analysis,
@@ -630,6 +660,7 @@ export function TraceExplorer({
 			model,
 			open,
 			pick,
+			rowHeight,
 			rows,
 			scale,
 			selected,
@@ -909,6 +940,7 @@ export function TraceExplorer({
 											view={treeView}
 											selected={selected}
 											hits={hits}
+											rowHeight={rowHeight}
 											virtuoso={virtuoso}
 											onScroller={setScroller}
 											onSelect={(index) => select(index, false)}

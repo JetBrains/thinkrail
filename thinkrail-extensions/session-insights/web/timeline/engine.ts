@@ -7,6 +7,7 @@ import type {
 	SpendPoint,
 	WaitActor,
 } from "@thinkrail/pi-session-insights/core";
+import { AXIS_HEIGHT, OVERVIEW_HEIGHT } from "../chartBands";
 import {
 	type BandPick,
 	check,
@@ -33,9 +34,7 @@ import {
 	windowRuns,
 } from "./layout";
 
-export const OVERVIEW_HEIGHT = 30;
-export const AXIS_HEIGHT = 22;
-export const HEADER_HEIGHT = OVERVIEW_HEIGHT + AXIS_HEIGHT;
+const HEADER_HEIGHT = OVERVIEW_HEIGHT + AXIS_HEIGHT;
 
 export type AxisMode = "time" | "steps";
 

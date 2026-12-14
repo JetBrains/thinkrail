@@ -193,7 +193,7 @@ export function SearchBox({
 								if (event.key === "Enter") take(suggestion);
 							}}
 							className={cn(
-								"flex min-w-0 cursor-pointer items-center gap-8 rounded-sm px-8 py-2 tr-text-metadata",
+								"flex min-h-menu-row min-w-0 cursor-pointer items-center gap-8 rounded-sm px-8 tr-text-metadata",
 								index === picked ? "bg-control-bg-selected text-text-default" : "text-text-muted",
 							)}
 						>

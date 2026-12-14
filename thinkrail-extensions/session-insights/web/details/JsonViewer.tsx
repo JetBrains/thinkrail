@@ -398,7 +398,7 @@ export function JsonViewer({
 					onChange={(event) => setQuery(event.target.value)}
 					placeholder={t("sessionInsights.json.search")}
 					aria-label={t("sessionInsights.json.search")}
-					className="h-20 min-w-80 flex-1 rounded-sm border border-control-border-default bg-control-bg px-4 tr-text-metadata text-text-default placeholder:text-text-subtle focus-visible:focus-ring focus:border-control-border-active"
+					className="h-24 min-w-80 flex-1 rounded-sm border border-control-border-default bg-control-bg px-4 tr-text-metadata text-text-default placeholder:text-text-subtle focus-visible:focus-ring focus:border-control-border-active"
 				/>
 				{query.trim() ? (
 					<span

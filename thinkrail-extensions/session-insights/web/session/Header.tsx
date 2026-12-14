@@ -621,7 +621,7 @@ export function Header({
 			ref={setRoot}
 			data-testid="session-insights-header"
 			data-layout={layout.actions ? "wide" : "narrow"}
-			className="flex h-40 shrink-0 items-center gap-8 border-border-default border-b px-12"
+			className="flex h-panel-header-row shrink-0 items-center gap-8 border-border-default border-b px-12"
 		>
 			{lead}
 			<h1

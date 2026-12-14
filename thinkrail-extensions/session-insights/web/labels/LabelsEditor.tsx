@@ -207,7 +207,7 @@ export function LabelsForm({
 						setProblem(null);
 					}}
 					onKeyDown={onKeyDown}
-					className="min-w-0 flex-1 rounded-sm border border-control-border-default bg-control-bg px-8 py-2 tr-text-ui text-text-default placeholder:text-text-subtle focus-visible:focus-ring"
+					className="h-24 min-w-0 flex-1 rounded-sm border border-control-border-default bg-control-bg px-8 tr-text-ui text-text-default placeholder:text-text-subtle focus-visible:focus-ring"
 				/>
 				<IconButton
 					icon={RiAddLine}

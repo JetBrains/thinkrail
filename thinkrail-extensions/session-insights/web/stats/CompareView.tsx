@@ -319,7 +319,7 @@ function DayField({
 					event.preventDefault();
 					commit();
 				}}
-				className="rounded-sm border border-control-border-default bg-control-bg px-8 py-2 tr-text-metadata text-text-default focus-visible:focus-ring"
+				className="h-24 rounded-sm border border-control-border-default bg-control-bg px-8 tr-text-metadata text-text-default focus-visible:focus-ring"
 			/>
 		</label>
 	);
@@ -347,7 +347,7 @@ function FilterForm({
 		onApply(right.trim(), left.trim());
 	};
 	const field =
-		"w-160 rounded-sm border border-control-border-default bg-control-bg px-8 py-2 tr-text-metadata text-text-default placeholder:text-text-subtle focus-visible:focus-ring";
+		"h-24 w-160 rounded-sm border border-control-border-default bg-control-bg px-8 tr-text-metadata text-text-default placeholder:text-text-subtle focus-visible:focus-ring";
 	return (
 		<form onSubmit={submit} className="flex flex-wrap items-center gap-4">
 			<input
