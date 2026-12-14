@@ -1,6 +1,6 @@
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type WebSocket } from "@playwright/test";
 import {
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
 	type Workspace,
@@ -418,15 +418,53 @@ test("workspaces with unread results or unanswered questions can be settled from
 		await expect(project).not.toHaveAttribute("data-attention", /.+/);
 		await expect(project).not.toHaveAttribute("data-running", /.+/);
 
+		const stateListLoaded = new Promise<void>((resolve) => {
+			let requestId: number | string | null = null;
+			const onSocket = (ws: WebSocket) => {
+				ws.on("framesent", (frame) => {
+					try {
+						const msg = JSON.parse(String(frame.payload)) as {
+							id?: number | string;
+							method?: string;
+						};
+						if (msg.method === "session.stateList" && msg.id !== undefined) requestId = msg.id;
+					} catch {}
+				});
+				ws.on("framereceived", (frame) => {
+					if (requestId === null) return;
+					try {
+						const msg = JSON.parse(String(frame.payload)) as {
+							id?: number | string;
+							result?: { workspaceId?: string; state?: { needsInput?: unknown } }[];
+						};
+						if (
+							msg.id === requestId &&
+							Array.isArray(msg.result) &&
+							msg.result.some(
+								(record) => record.workspaceId === question.id && record.state?.needsInput !== null,
+							)
+						) {
+							page.off("websocket", onSocket);
+							resolve();
+						}
+					} catch {}
+				});
+			};
+			page.on("websocket", onSocket);
+		});
+
 		await page.goto("/");
 		await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+		await stateListLoaded;
 		const reloadedProject = page.getByTestId("project-item").first();
 		await expect(reloadedProject.getByTestId("project-expand")).toHaveAttribute(
 			"data-expanded",
 			"false",
 		);
-		// Proves session.stateList arrived and the lazy rollup fetch loaded all 3 worktrees.
 		await expect(reloadedProject.getByTestId("project-workspace-count")).toHaveText("3");
+		await page.evaluate(
+			() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+		);
 		await expect(reloadedProject).not.toHaveAttribute("data-attention", /.+/);
 		await expect(reloadedProject).not.toHaveAttribute("data-running", /.+/);
 		await expect(page.getByTestId("projects-section-toggle")).not.toHaveAttribute(
