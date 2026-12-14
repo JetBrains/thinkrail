@@ -1840,12 +1840,13 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   scope badge, and the local key `history.sort` (`Alt+S`, rebindable). Like a scope change it resets the
   selection; every open starts at best match; a click hands focus back to the query. The badge renders
   only from v148 (`selectSupportsHistorySort`): an older host would ignore the field, so the control would
-  do nothing. **Navigation aliases**: `history.previous` (`Ctrl+P`, `Ctrl+K`) and `history.next`
-  (`Ctrl+N`, `Ctrl+J`) step the selection like `↑`/`↓` — literal Control on every platform, as in fzf.
-  They are local keys of scope `history`, so inside the overlay they win over the global chords they share
-  on Windows/Linux (`Ctrl+K` search, `Ctrl+J` right panel, `Ctrl+N` new chat) and the shortcut list says so;
-  outside it those chords are unchanged. A browser tab cannot claim `Ctrl+N` (the browser keeps it); the
-  desktop app can. **The history button** shows its pressed state while the overlay is open
+  do nothing. **Navigation aliases**: `history.previous` (`Ctrl+P`) and `history.next` (`Ctrl+N`) step
+  the selection like `↑`/`↓` — literal Control on every platform, as in fzf. They are local keys of scope
+  `history`, so inside the overlay `Ctrl+N` wins over the global new-chat chord it shares on
+  Windows/Linux, and the shortcut list says so; outside it that chord is unchanged. A browser tab cannot
+  claim `Ctrl+N` (the browser keeps it); the desktop app can. fzf's `Ctrl+J`/`Ctrl+K` are deliberately
+  not defaults: on Windows/Linux they are the app's right-panel and search chords, and a local default
+  would put a yield note on every recording of the search chord. Both stay bindable to these commands. **The history button** shows its pressed state while the overlay is open
   (`aria-pressed` + the ghost button's `selected` styling, `Composer`'s `historyOpen` prop).
 - **Chord ownership: `Ctrl+R` and `Escape` are not element-local.** Both used to be single-element key
   handlers — `Ctrl+R` on the composer textarea, `Escape` on the overlay's query `<input>` — and both were

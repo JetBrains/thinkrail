@@ -825,10 +825,6 @@ test("fuzzy recall highlights the matched characters, Alt+S switches best match 
 	await expect(prompts.nth(0)).toHaveAttribute("data-selected", "true");
 	await query.press("Control+n");
 	await expect(prompts.nth(1)).toHaveAttribute("data-selected", "true");
-	await query.press("Control+k");
-	await expect(prompts.nth(0)).toHaveAttribute("data-selected", "true");
-	await query.press("Control+j");
-	await expect(prompts.nth(1)).toHaveAttribute("data-selected", "true");
 	await query.press("Control+p");
 	await expect(prompts.nth(0)).toHaveAttribute("data-selected", "true");
 	await expect(overlay).toBeVisible();
