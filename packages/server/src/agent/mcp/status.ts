@@ -16,6 +16,7 @@ export interface ParsedMcpServerStatus {
 export interface ParsedMcpStatus {
 	servers: Map<string, ParsedMcpServerStatus>;
 	configErrors: string[];
+	warnings?: string[];
 }
 
 function stateOf(text: string): Omit<ParsedMcpServerStatus, "detail"> {
@@ -69,6 +70,7 @@ export function parseMcpAttentionNotice(text: string): ParsedMcpStatus | null {
 	if (!text.startsWith(MCP_ATTENTION_PREFIX)) return null;
 	const servers = new Map<string, ParsedMcpServerStatus>();
 	const configErrors: string[] = [];
+	const warnings: string[] = [];
 	for (const raw of text.slice(MCP_ATTENTION_PREFIX.length).split("\n")) {
 		const line = raw.trim();
 		if (!line || line.startsWith("Run /mcp")) continue;
@@ -77,10 +79,14 @@ export function parseMcpAttentionNotice(text: string): ParsedMcpStatus | null {
 			continue;
 		}
 		const match = SERVER_LINE.exec(line);
-		if (!match?.[1] || match[2] === undefined || match[2].endsWith(DEMOTED_TOOLS_SUFFIX)) continue;
+		if (!match?.[1] || match[2] === undefined) continue;
+		if (match[2].endsWith(DEMOTED_TOOLS_SUFFIX)) {
+			warnings.push(redactMcpText(line));
+			continue;
+		}
 		servers.set(match[1], { ...stateOf(match[2]), detail: redactMcpText(line) });
 	}
-	return { servers, configErrors };
+	return warnings.length > 0 ? { servers, configErrors, warnings } : { servers, configErrors };
 }
 
 export function deriveMcpServerStatuses(options: {

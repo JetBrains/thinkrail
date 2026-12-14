@@ -53,6 +53,17 @@ test("user extension providers join the status allowlist, Central wins on overla
 	).toEqual(["anthropic", "vertex-ext", "custom-gw-1a2b3c"]);
 });
 
+test("hidden providers never appear in status ids, even when registered by a user extension", () => {
+	expect(
+		statusProviderIds(
+			new Set(["anthropic", "google-ai-ultra"]),
+			new Set(),
+			["anthropic", "google-ai-ultra"],
+			new Set(["vertex-ext", "google-ai-ultra"]),
+		),
+	).toEqual(["anthropic", "vertex-ext"]);
+});
+
 describe("buildProviderReport", () => {
 	test("empty runtime carries the closed Central state and install plan", () => {
 		expect(buildProviderReport(sources())).toEqual({

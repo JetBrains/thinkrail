@@ -1240,7 +1240,10 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		fanOut(
 			WS_CHANNELS.piExtensionUi,
 			({ data: { protocolVersion } }) =>
-				(!audience || protocolVersion < audience.belowProtocol) &&
+				(!audience ||
+					((audience.belowProtocol === undefined || protocolVersion < audience.belowProtocol) &&
+						(audience.atLeastProtocol === undefined ||
+							protocolVersion >= audience.atLeastProtocol))) &&
 				(!aboutChat || seesChats(protocolVersion)),
 			pushTo(
 				WS_CHANNELS.piExtensionUi,

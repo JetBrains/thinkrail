@@ -74,7 +74,7 @@ without bypassing approvals or treating an occupied name as absent.
   them are JSON-quoted so the line is unambiguous (the approve dialog shows it as what runs).
 - `status.ts` — parsers for pi's two status texts (`formatStatus` lines `name: state[, N tools] (exposure)`
   with indented errors, and the startup attention notice, whose stateless demoted-tools lines are
-  skipped) and `deriveMcpServerStatuses()`; the formats are
+  collected redacted into `warnings` without altering server states) and `deriveMcpServerStatuses()`; the formats are
   pinned by fixtures and re-checked on every pi bump; multiline configuration diagnostics do not discard
   valid server rows, and parsed details are redacted before anything else sees them.
 - `log.ts` — `readMcpServerLog(name)` → `McpServerLog`: pi appends every `notifications/message` a

@@ -182,8 +182,11 @@ re-opened transcripts provider-valid.
     agree with pi's aliases there.
     It also owns the **hidden providers** (`isHiddenProvider`, today only `google-ai-ultra`): a provider pi
     ships that ThinkRail does not offer. Its models never pass the snapshot read, it is left out of the
-    generation's `provider.status` allowlist, and `auth` refuses a sign-in for it, so a sign-in the pi CLI
-    stored for it reaches no picker, default or run, and a chat saved on one of its models opens as "saved
+    generation's `provider.status` allowlist (and `statusProviderIds` filters it out even if a user
+    extension registers that id), `delegation` enforces it at subagent model selection (`availableModels`
+    through `settledAvailableModels`) and child admission (`isModelAllowed`), and `auth` refuses a sign-in
+    for it, so a sign-in the pi CLI stored for it reaches no picker, default, delegated run or chat run,
+    and a chat saved on one of its models opens as "saved
     model unavailable". Pi's own availability pass still sees that credential; the host does not patch pi's
     runtime to drop the provider. Pi 1.9.0's Google AI Ultra plan signs in with pi's own Google OAuth client, which pi's
     source describes as approved by Google for pi only ("forks and other apps must register their own
@@ -682,8 +685,8 @@ re-opened transcripts provider-valid.
     `agent.state.pendingToolCalls` and a dialog anchors only while **exactly one** call is running (the
     common gate-before-a-tool case; parallel calls stay unanchored rather than guess), and
     `selectForToolCall` anchors explicitly and carries the call's `toolInput` (the MCP guard). `setExtUiPublisher`
-    (server→client push seam; an optional `ExtUiAudience` narrows a push to clients below a protocol
-    version), `resolveExtUi` (browser reply), `cancelExtUiForSession` (on dispose, and once pi accepts a
+    (server→client push seam; an optional `ExtUiAudience` narrows a push by `belowProtocol` and/or
+    `atLeastProtocol`), `resolveExtUi` (browser reply), `cancelExtUiForSession` (on dispose, and once pi accepts a
     user message — a steer or follow-up pi `"queued"`, or an idle prompt whose `preflightResult` says
     `"started"`/`"queued"` — which then answers every pending dialog of that chat; a message an input
     extension `"handled"`, or one preflight rejects (no model, no credentials), leaves the dialog open, and
@@ -2085,7 +2088,10 @@ the `/mcp` command stay pi's; ThinkRail owns what a multi-session GUI host owes 
   `interceptExtUiNotify` ([`webUiContext`]), installed before `bindExtensions`: it becomes a partial status
   update plus a full refresh instead of a toast — except for clients below `MCP_PROTOCOL_VERSION`, which
   are not subscribed to `mcp.status` and still receive the notice as a toast (`notifyExtUi` with an
-  `ExtUiAudience`, delivered per socket and redacted before delivery), since the web client and host ship independently. pi's `/mcp` awaits every startup connection before it
+  `ExtUiAudience`, delivered per socket and redacted before delivery), since the web client and host ship
+  independently; any stateless demoted-tools warnings (`parsed.warnings`) are also forwarded redacted as a
+  `"warning"` toast to clients at or above `MCP_PROTOCOL_VERSION` (`atLeastProtocol`), leaving server
+  connection states untouched. pi's `/mcp` awaits every startup connection before it
   answers, so registration and every successful gated reload first seed the snapshot from what pi was given
   (`McpSessionHost.loaded()` plus the servers extensions registered): each enabled one reads `starting`, a
   disabled one its disabled state through the same derivation, and the previous load's report never

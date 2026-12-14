@@ -96,14 +96,22 @@ describe("pi's headless /mcp text", () => {
 		expect(parseMcpAttentionNotice("something else")).toBeNull();
 	});
 
-	test("pi 1.9's demoted-tools line reports no state, whatever the tools are called", () => {
+	test("pi 1.9's demoted-tools line reports no state and surfaces redacted warnings, whatever the tools are called", () => {
 		const notice = parseMcpAttentionNotice(
-			"MCP servers need attention:\n  linear: needs sign-in\n  mongo: aggregate, find only reachable from codemode (parameter names providers reject)\n  linear: list only reachable from codemode (parameter names providers reject)\n  jobs: failed_jobs, connected_repos only reachable from codemode (parameter names providers reject)\n  repos: connected_repos only reachable from codemode (parameter names providers reject)\nRun /mcp to fix.",
+			"MCP servers need attention:\n  linear: needs sign-in\n  mongo: aggregate, find only reachable from codemode (parameter names providers reject)\n  linear: list only reachable from codemode (parameter names providers reject)\n  jobs: failed_jobs, connected_repos only reachable from codemode (parameter names providers reject)\n  repos: connected_repos only reachable from codemode (parameter names providers reject)\n  api: token=private-value only reachable from codemode (parameter names providers reject)\nRun /mcp to fix.",
 		);
 		expect(notice?.servers.has("mongo")).toBe(false);
 		expect(notice?.servers.has("jobs")).toBe(false);
 		expect(notice?.servers.has("repos")).toBe(false);
+		expect(notice?.servers.has("api")).toBe(false);
 		expect(notice?.servers.get("linear")?.state).toBe("needs-sign-in");
+		expect(notice?.warnings).toEqual([
+			"mongo: aggregate, find only reachable from codemode (parameter names providers reject)",
+			"linear: list only reachable from codemode (parameter names providers reject)",
+			"jobs: failed_jobs, connected_repos only reachable from codemode (parameter names providers reject)",
+			"repos: connected_repos only reachable from codemode (parameter names providers reject)",
+			"api: token=*** only reachable from codemode (parameter names providers reject)",
+		]);
 	});
 });
 

@@ -41,7 +41,9 @@ one upstream regression on Windows is accepted without a workaround. The evidenc
   itself ([[submodule-server-agent]]) came out of hiding the provider, but covers every unoffered pick.
 - **Adjusted without a new entry.** Pi 1.9.0 demotes a `direct` MCP tool whose parameter names providers
   reject to codemode-only and reports it in the attention notice as a line without a state; the host's
-  notice parser now skips that line instead of reading a state from the tool names.
+  notice parser collects those lines redacted into `warnings` without altering server state, and
+  `mcpSessions` forwards them as a warning toast to current clients while legacy clients keep the full
+  redacted notice.
 - **Private symbols.** Each one the registry names occurs as often as in 1.6.1 and stays off the package
   root, except two that gained call sites with unchanged bodies: `maybeWarnAboutAnthropicSubscriptionAuth`
   (one more login status branch, 1.8.0; the host already re-checks on Anthropic login) and
@@ -141,7 +143,8 @@ status read/subscription and cancellable management/auth API, plus structured di
 reads. Run `mcpEngine.test.ts`, `mcpSignIn.test.ts`, and the MCP status/log/redaction tests; verify both
 modern status pushes and legacy notification redaction when pi's wording changes. The attention notice
 can carry lines that report no server state (pi 1.9.0's demoted tools, "… only reachable from codemode
-(parameter names providers reject)"); the parser skips them by that suffix.
+(parameter names providers reject)"); the parser collects them redacted into `warnings` by that suffix so
+`mcpSessions` forwards them as a warning to current clients without altering connection state.
 
 ### Ordered engine shutdown and reload admission
 
@@ -428,7 +431,9 @@ restart and toggle-reload regressions on upgrades.
   only. Forks and other apps must register their own client"; pi-ai keeps the provider out of
   `builtinProviders()` for that reason, and `ModelRuntime.create` has no option to leave it out. The host
   therefore hides it (a product decision, not a defect workaround): its models never pass
-  `settledAvailableModels`, the `provider.status` allowlist omits it, and `startLogin` refuses it.
+  `settledAvailableModels`, `provider.status` omits it (including via `statusProviderIds` if a user
+  extension registers that id), delegation enforces it at subagent model selection (`availableModels`) and
+  child admission (`isModelAllowed`), and `startLogin` refuses it.
   **Removal gate:** ThinkRail registers its own Google client and adds the provider with it (pi-ai's
   `googleAiUltraProvider(client)`), or upstream confirms that pi's client covers applications embedding
   the SDK. On upgrades re-check that `model-runtime.js` still registers it under that id, and whether a
