@@ -40,7 +40,12 @@ import {
 } from "../../panels/shipActions";
 import { type ShipRunner, useShipRunner } from "../../panels/useShipRunner";
 import { canSettleWorkspace } from "../../panels/workspaceActions";
-import { isDefaultWorkspace, selectWorkspaceChatTab, useAppStore } from "../../store";
+import {
+	isDefaultWorkspace,
+	selectWorkspaceChatTab,
+	selectWorkspaceSettleBlocked,
+	useAppStore,
+} from "../../store";
 import { ReviewChip, ReviewSegment } from "./BranchSegment";
 import { chipClass, Segment, type SplitTone, splitFrameClass, splitPartClass } from "./Segment";
 
@@ -92,7 +97,7 @@ function ArmButton({
 					data-testid={`${testid}-primary`}
 					data-action={primary.id}
 					aria-label={primary.label}
-					disabled={disabled}
+					disabled={disabled || primary.disabled === true}
 					onClick={() => onRun(primary.id)}
 					className={cn(splitPartClass(tone), "px-8 tr-text-emphasis")}
 				>
@@ -220,11 +225,13 @@ function ShipSegments({
 }) {
 	const t = useT();
 	const protocolVersion = useAppStore((s) => s.protocolVersion);
+	const settleBlocked = useAppStore((s) => selectWorkspaceSettleBlocked(s, workspace.id));
 	const model = shipActions(t, {
 		status,
 		review,
 		base: workspace.baseBranch.replace(/^origin\//, ""),
 		canSettle: canSettleWorkspace(protocolVersion, workspace),
+		settleBlocked,
 		settled,
 		removable: !isDefaultWorkspace(workspace),
 		reviewActions: protocolVersion !== null && protocolVersion >= REVIEW_ACTIONS_PROTOCOL_VERSION,

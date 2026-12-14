@@ -46,6 +46,7 @@ import {
 	getSessionWorkspaceId,
 	hasActivelyWorkingSession,
 	hasBusySession,
+	hasPendingInputSession,
 	hasSession,
 	isHostResourceId,
 	isMcpLoginId,
@@ -467,7 +468,9 @@ function removeSettledWorkspace(
 		const changed = (record: Workspace, seen = known) =>
 			record.settledOverride === "active" || (record.lastActiveAt ?? 0) > seen;
 		if (changed(ws, seenActiveAt ?? 0)) return { removed: false, reason: "changed" };
-		if (hasBusySession(id)) return { removed: false, reason: "running" };
+		if (hasBusySession(id) || (await hasPendingInputSession(sessionStateWorkspace(ws)))) {
+			return { removed: false, reason: "running" };
+		}
 		const review = await findWorkspaceReviewOutcome(ws, { fresh: true });
 		const open = reviewOpen(review);
 		if (open === null) return { removed: false, reason: "unsafe" };
@@ -996,20 +999,41 @@ const handlers: WsHandlers = {
 		await deleteRemoteBranch(p);
 		return { ok: true } as const;
 	},
-	"workspace.settle": (params) =>
-		withChangeLock(params.id, async () => {
+	"workspace.settle": (params) => {
+		const initial = listAllWorkspaceRecords().find((row) => row.id === params.id);
+		const seenActivity = Math.max(
+			initial?.lastActiveAt ?? 0,
+			observedWorkspaceActivity(params.id) ?? 0,
+		);
+		return withChangeLock(params.id, async () => {
+			const current = getWorkspace(params.id);
+			if (current.kind === "default") throw new Error("The Default workspace cannot be settled");
+			assertNotChatWorkspace(current, "settled");
+			const activityAdvanced = () => {
+				const latest = listAllWorkspaceRecords().find((row) => row.id === params.id);
+				return (
+					!latest ||
+					Math.max(latest.lastActiveAt ?? 0, observedWorkspaceActivity(params.id) ?? 0) >
+						seenActivity
+				);
+			};
 			if (hasActivelyWorkingSession(params.id)) {
 				throw new Error("Workspace has an active agent");
 			}
-			const workspace = settleWorkspace(params.id);
-			await markWorkspaceRead(sessionStateWorkspace(workspace), () => {
-				const current = listAllWorkspaceRecords().find((row) => row.id === workspace.id);
-				return current?.settledOverride === "settled" && current.settledAt === workspace.settledAt;
-			}).catch((err) => {
-				log.warn(`could not mark workspace ${workspace.id} read on settle`, err);
+			if (activityAdvanced()) return current;
+			await markWorkspaceRead(
+				sessionStateWorkspace(current),
+				() => !activityAdvanced() && !hasActivelyWorkingSession(params.id),
+			).catch((err) => {
+				log.warn(`could not mark workspace ${current.id} read on settle`, err);
 			});
-			return workspace;
-		}),
+			if (hasActivelyWorkingSession(params.id)) {
+				throw new Error("Workspace has an active agent");
+			}
+			if (activityAdvanced()) return getWorkspace(params.id);
+			return settleWorkspace(params.id);
+		});
+	},
 	"workspace.unsettle": (params) =>
 		withChangeLock(params.id, async () => unsettleWorkspace(params.id)),
 	"workspace.markUnread": (params) =>

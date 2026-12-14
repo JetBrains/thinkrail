@@ -622,6 +622,11 @@ export function hasActivelyWorkingSession(workspaceId: string): boolean {
 	return false;
 }
 
+export async function hasPendingInputSession(workspace: SessionStateWorkspace): Promise<boolean> {
+	const records = await collectSessionStates([workspace], true);
+	return records.some((record) => record.state.needsInput !== null);
+}
+
 function stateRecordForEntry(entry: Entry): SessionStateRecord {
 	const projectId = resolveProjectId(entry.workspaceId);
 	if (!projectId) throw new Error(`Unknown workspace: ${entry.workspaceId}`);
