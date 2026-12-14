@@ -9,8 +9,12 @@ import fs, {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ModelsRefreshOptions, ModelsRefreshResult } from "@earendil-works/pi-ai";
-import { SettingsManager } from "@earendil-works/pi-coding-agent";
+import {
+	InMemoryCredentialStore,
+	type ModelsRefreshOptions,
+	type ModelsRefreshResult,
+} from "@earendil-works/pi-ai";
+import { ModelRuntime, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { InstalledExtensions } from "../extensions";
 import { observeLoggedErrors } from "../log";
 import { buildResourceLoader } from "./extensions";
@@ -761,6 +765,52 @@ test("PI_OFFLINE disables the refresh entirely", () => {
 	const { runtime, calls } = fakeRuntime();
 	refreshCatalogsDetached(runtime);
 	expect(calls.length).toBe(0);
+});
+
+test("network catalog refresh excludes hidden providers even with a stored sign-in while keeping local availability intact", async () => {
+	const paths: string[] = [];
+	const server = Bun.serve({
+		port: 0,
+		fetch(request) {
+			paths.push(new URL(request.url).pathname);
+			return Response.json({ models: [] }, { status: 404 });
+		},
+	});
+	const priorOffline = process.env.PI_OFFLINE;
+	delete process.env.PI_OFFLINE;
+	try {
+		const credentials = new InMemoryCredentialStore();
+		await credentials.modify("google-ai-ultra", async () => ({
+			type: "oauth",
+			access: "access",
+			refresh: "refresh",
+			expires: Date.now() + 3_600_000,
+		}));
+		await credentials.modify("anthropic", async () => ({
+			type: "api_key",
+			key: "sk-test",
+		}));
+		const runtime = await ModelRuntime.create({
+			credentials,
+			modelsPath: null,
+			allowModelNetwork: false,
+			catalogBaseUrl: server.url.origin,
+		});
+		configurePiRuntime(runtime);
+		await refreshCatalogs(runtime, { force: true });
+		expect(paths.some((path) => path.includes("anthropic"))).toBe(true);
+		expect(paths.some((path) => path.includes("google-ai-ultra"))).toBe(false);
+
+		paths.length = 0;
+		await runtime.refresh({ allowNetwork: false });
+		expect(paths).toEqual([]);
+		expect(runtime.getAvailableSnapshot().some((m) => m.provider === "anthropic")).toBe(true);
+	} finally {
+		configurePiRuntime(null);
+		server.stop(true);
+		if (priorOffline === undefined) delete process.env.PI_OFFLINE;
+		else process.env.PI_OFFLINE = priorOffline;
+	}
 });
 
 test("login options supply pi's per-installation device id from the global settings", async () => {

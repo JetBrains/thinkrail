@@ -121,6 +121,16 @@ function guardHiddenProviders(runtime: ModelRuntime): ModelRuntime {
 		runtime.hasConfiguredAuth = (providerId) =>
 			isHiddenProvider(providerId) ? false : original(providerId);
 	}
+	if (typeof runtime.refresh === "function") {
+		const original = runtime.refresh.bind(runtime);
+		runtime.refresh = (options) => {
+			if (options?.allowNetwork !== true) return original(options);
+			const providers = (
+				options.providers ?? (runtime.getProviders?.() ?? []).map((provider) => provider.id)
+			).filter((id) => !isHiddenProvider(id));
+			return original({ ...options, providers });
+		};
+	}
 	return runtime;
 }
 
@@ -426,7 +436,8 @@ export function settledAvailableModels(
 	return accountAvailableModels(runtime);
 }
 
-export type CatalogRefreshRuntime = Pick<ModelRuntime, "refresh">;
+export type CatalogRefreshRuntime = Pick<ModelRuntime, "refresh"> &
+	Partial<Pick<ModelRuntime, "getProviders">>;
 
 export interface CatalogRefreshOutcome {
 	completed: boolean;
@@ -478,8 +489,19 @@ function runCatalogRefresh(runtime: CatalogRefreshRuntime, force: boolean): Prom
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), CATALOG_REFRESH_TIMEOUT_MS);
 	timer.unref?.();
+	const providers = runtime.getProviders
+		? runtime
+				.getProviders()
+				.map((provider) => provider.id)
+				.filter((id) => !isHiddenProvider(id))
+		: undefined;
 	return runtime
-		.refresh({ allowNetwork: true, force, signal: controller.signal })
+		.refresh({
+			allowNetwork: true,
+			force,
+			signal: controller.signal,
+			...(providers !== undefined ? { providers } : {}),
+		})
 		.then((result) => {
 			if (result.aborted) {
 				log.warn(

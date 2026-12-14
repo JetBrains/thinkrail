@@ -185,8 +185,10 @@ re-opened transcripts provider-valid.
     generation's `provider.status` allowlist (and `statusProviderIds` filters it out even if a user
     extension registers that id), `delegation` enforces it at subagent model selection (`availableModels`
     through `settledAvailableModels`) and child admission (`isModelAllowed`), `piRuntime` guards every
-    shared `ModelRuntime`'s `resolveModel`, `getAuth`, `checkAuth` and `hasConfiguredAuth` so neither a
-    virtual-model router nor any direct or delegated request can resolve credentials or stream through a
+    shared `ModelRuntime`'s `resolveModel`, `getAuth`, `checkAuth`, `hasConfiguredAuth`, and network
+    catalog `refresh` (excluding hidden provider ids while keeping local availability passes intact) so
+    neither a virtual-model router, a network catalog refresh, nor any direct or delegated request can
+    resolve credentials, probe catalogs, or stream through a
     hidden provider, and `auth` refuses a sign-in
     for it, so a sign-in the pi CLI stored for it reaches no picker, default, delegated run or chat run,
     and a chat saved on one of its models opens as "saved

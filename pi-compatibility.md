@@ -434,7 +434,9 @@ restart and toggle-reload regressions on upgrades.
   `settledAvailableModels`, `provider.status` omits it (including via `statusProviderIds` if a user
   extension registers that id), delegation enforces it at subagent model selection (`availableModels`) and
   child admission (`isModelAllowed`), `piRuntime` guards every shared `ModelRuntime`'s `resolveModel`,
-  `getAuth`, `checkAuth` and `hasConfiguredAuth` before credential resolution or streaming (covering
+  `getAuth`, `checkAuth`, `hasConfiguredAuth`, and network catalog `refresh` (excluding hidden provider
+  ids while keeping local availability passes intact) before credential resolution, catalog probing, or
+  streaming (covering
   virtual-model routing and delegated children), and `startLogin` refuses it.
   **Removal gate:** ThinkRail registers its own Google client and adds the provider with it (pi-ai's
   `googleAiUltraProvider(client)`), or upstream confirms that pi's client covers applications embedding

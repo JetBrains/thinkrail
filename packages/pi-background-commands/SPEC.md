@@ -105,9 +105,10 @@ control authority from a persisted PID.
 `taskkill /F /T` on the shell, which follows live parent processes only. Pi 1.8.0 passes the command to
 Git Bash, MSYS2 and Cygwin `bash.exe` in an environment variable and runs it through `eval` (so a command
 over about 8 KB no longer runs partially), and under that runtime a program bash forks and then execs
-is left with a parent that has already exited. A stop, a timeout or a session shutdown therefore ends
-the shell and records `stopped`, but can leave the program the command started (a dev server, say)
-running; before 1.8.0 a single simple command was exec'd by the shell itself and did stop. This package
+is left with a parent that has already exited. A stop, a timeout or a session shutdown therefore ends the shell, but can leave the program the command
+started (a dev server, say) running; before 1.8.0 a single simple command was exec'd by the shell itself
+and did stop. Settlement is unchanged: a stop or shutdown still records `stopped`, while a timeout still
+records `error` through the ordinary failure notification path. This package
 adds no sweep of its own: it would copy process control Pi owns, and Pi's own `bash` tool has the same
 gap, which no embedder can close. The removal gate is upstream (earendil-works/pi#9129) and is tracked
 in [[pi-compatibility]]. WSL launchers and PowerShell keep their old transport and are not affected.
