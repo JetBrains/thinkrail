@@ -2942,9 +2942,9 @@ export function setSessionThinkingLevel(sessionId: string, level: ThinkingLevel)
 }
 
 export function getSessionStats(sessionId: string): SessionStats {
-	const session = mustGet(sessionId);
-	const stats = session.getSessionStats();
-	const { contextUsage } = stats;
+	const entry = mustGetEntry(sessionId);
+	const stats = entry.session.getSessionStats();
+	const contextUsage = entry.unavailableModel ? undefined : stats.contextUsage;
 	return {
 		sessionId: stats.sessionId,
 		totalMessages: stats.totalMessages,
@@ -2961,7 +2961,10 @@ export function getSessionStats(sessionId: string): SessionStats {
 }
 
 export function getContextBreakdown(sessionId: string): ContextBreakdown {
-	return contextBreakdownOf(sessionId, mustGet(sessionId));
+	const entry = mustGetEntry(sessionId);
+	return contextBreakdownOf(sessionId, entry.session, {
+		hideModel: entry.unavailableModel !== undefined,
+	});
 }
 
 function reconcileSubagentUsageInBackground(workspaceId: string, sessionId: string): void {

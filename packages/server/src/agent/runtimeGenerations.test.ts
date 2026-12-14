@@ -12,8 +12,10 @@ import {
 	createSession,
 	disposeAllSessions,
 	ensureSessionAttached,
+	getContextBreakdown,
 	getSessionMessages,
 	getSessionState,
+	getSessionStats,
 	listAvailableModels,
 	piBranchSelection,
 	promptSession,
@@ -244,6 +246,13 @@ describe("PI runtime generations", () => {
 		expect(created.model).toBeNull();
 		const opened = await getSessionMessages(created.sessionId, "workspace-generation", cwd);
 		expect(opened.summary.model).toBeNull();
+		const stats = getSessionStats(created.sessionId);
+		expect(stats.contextUsage).toBeUndefined();
+		expect(stats.tokens).toEqual({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 });
+		expect(stats.cost).toBe(0);
+		const breakdown = getContextBreakdown(created.sessionId);
+		expect(breakdown.model).toBeNull();
+		expect(breakdown.contextWindow).toBeNull();
 		await expect(promptSession(created.sessionId, "hello")).rejects.toThrow(
 			"No model is selected for this chat. Choose a model to continue.",
 		);
@@ -252,6 +261,23 @@ describe("PI runtime generations", () => {
 		await expect(setSessionModel(created.sessionId, toWireModel(hidden))).rejects.toThrow(
 			"Unknown or unavailable model",
 		);
+		runtime.registerProvider("visible-faux", {
+			api: faux.api,
+			baseUrl: "http://visible.test",
+			apiKey: "faux",
+			streamSimple: faux.streamSimple,
+			models: [{ ...modelDef("visible-model"), api: faux.api }],
+		});
+		const visible = runtime.getModel("visible-faux", "visible-model");
+		if (!visible) throw new Error("registered visible model missing");
+		await setSessionModel(created.sessionId, toWireModel(visible));
+		expect(getSessionStats(created.sessionId).contextUsage?.contextWindow).toBe(
+			visible.contextWindow,
+		);
+		expect(getContextBreakdown(created.sessionId)).toMatchObject({
+			model: { provider: "visible-faux", id: "visible-model", name: "visible-model" },
+			contextWindow: visible.contextWindow,
+		});
 	});
 
 	test("a virtual model routing to a hidden provider is blocked before credential resolution or streaming in parent and delegated sessions", async () => {
