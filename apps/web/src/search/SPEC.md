@@ -263,7 +263,7 @@ opened (the composer an accidental double Shift interrupted, the topbar button);
 its destination. An active IME owns every key ([[module-ui]]'s `isImeComposing`): composing
 Escape, arrows, Enter and `Alt+n` do nothing to the palette, and Tab only stays in the input. Mutating rows
 are disabled while offline or before the current welcome, and a command may carry its own disabled reason
-(Settle while an agent works or a chat needs you). The palette has one level: no pages, no per-row action
+(Settle while an agent is actively working). The palette has one level: no pages, no per-row action
 panel — a row is a destination or a command.
 
 ## Recent workspace switcher

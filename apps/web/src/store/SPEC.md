@@ -147,7 +147,13 @@ roster's catalog reads ([[submodule-web-panels]]).
   behavior. `workspaceSettlingSupported` records the last completed welcome's verdict rather than clearing
   during a transient disconnect, so reconnect cannot remount the rail and discard an in-place rename; a
   later older welcome turns it off authoritatively. On a capable host, rules in order are: a row with an agent
-  working or needing attention, or the Default workspace, is live; `settledOverride: "settled"` settles,
+  actively working (`selectWorkspaceSettleBlocked`: `execution === "running"` without `needsInput`, or
+  `backgroundWork` — a live `ask_user_question` paused on user input without background work is not actively
+  working), or the Default workspace, is live; `settledOverride: "settled"` settles (even past unread results
+  or unanswered questions — manual settle outranks attention, and `selectProjectNeedsAttention` /
+  `selectProjectIsRunning` skip manually-settled non-working workspaces when loaded so open questions stay
+  quiet on collapsed rollups); any remaining `selectWorkspaceNeedsAttention` row stays live (so idle and
+  merged/closed-PR automatic settling never hide unseen results or unanswered questions);
   `"active"` keeps live (the user's word beats the latch below — settling the row you are in must move
   it); the active workspace while **`activeWorkspaceLiveLatch`** holds is live; a `review.state` of
   `merged`/`closed` with a valid `changedAt` and no newer `lastActiveAt` settles (an incomplete settled

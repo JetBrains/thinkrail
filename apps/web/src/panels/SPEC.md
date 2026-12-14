@@ -158,7 +158,11 @@ treatment.
   per browser) whose body lists the settled rows **slim** — single line, name only, a small **reason chip**
   (`merged` / `closed` / `idle 2w` / `by you`, long form in its tooltip), a hover **↩ Keep active** beside the kebab (also in the menu) — ten at
   a time with a *Show 25 more* row. Live rows gain a hover **✓ Settle** beside the kebab (also in the menu
-  and on right-click); it is disabled while the row's agent works or a result is unread, absent on Default.
+  and on right-click); it is disabled only while the row's agent is actively working (`selectWorkspaceSettleBlocked`,
+  never for unread results or paused unanswered questions), absent on Default. Settled rows render quiet (no
+  attention dot or running badge, leaving any unanswered question intact for when reopened), and collapsed
+  projects whose session state would light a rollup lazily fetch their workspace list on a settling-capable
+  host so manually-settled open questions stay quiet across reloads too.
   On a v86+ host the same menu section carries one read toggle from `selectWorkspaceReadAction`: **Mark as
   read** while any chat in the workspace has an unread result, else **Mark as unread** when a finished,
   non-cancelled result can be relit, else nothing (`markWorkspaceRead` / `markWorkspaceUnread` in

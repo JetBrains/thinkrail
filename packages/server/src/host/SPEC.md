@@ -1119,8 +1119,12 @@ enabled/confirmed choice before entering analytics attribution.
   parser or buffering that could swallow an Escape key. The repo-metadata
   callback calls `recordWorkspaceHead`, with `watch`'s watch-started nudge wired to `seedWorkspaceHead` so
   first admission seeds and watcher recreation detects a HEAD move made while unwatched. Reading a result, selecting a workspace, or opening
-  files never stamps — "looking is not working" is the user-visible rule. `workspace.settle` /
-  `workspace.unsettle` are thin handlers over the module; settling never touches disk.
+  files never stamps — "looking is not working" is the user-visible rule. `workspace.settle` sets the
+  manual settled override and then best-effort calls `markWorkspaceRead` so unread completions clear across
+  clients (receipt failures log a warning without failing the already-persisted settle); `workspace.unsettle`
+  pins active under `withChangeLock`; `workspace.markUnread` clears a manual `"settled"` override under
+  `withChangeLock` when a completion is relit so marking a settled workspace unread returns it to live;
+  settling never touches disk.
   **`workspace.removeSettled { id, lastActiveAt }`** is the guarded form of the same teardown, for the
   long-settled review (#1264): under `withChangeLock(id)` it keeps the row (`{ removed: false, reason }`)
   when the user pinned it or worked in it since the client looked (`changed`: the first read against the
