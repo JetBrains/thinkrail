@@ -76,7 +76,7 @@ export function ChatSegment({ workspace }: { workspace: Workspace }) {
 			<DropdownMenu>
 				<DropdownMenuTrigger
 					data-testid="scope-workspace"
-					aria-label={t("shell.location.workspace.label", { name: title })}
+					aria-label={t("shell.location.chat.label", { name: title })}
 					className={pillClass}
 				>
 					{running ? <RunningIcon className="size-14 text-text-muted" /> : null}

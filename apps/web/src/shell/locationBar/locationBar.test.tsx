@@ -135,14 +135,20 @@ test("project home keeps only the Project and Workspace segments", () => {
 
 test("the path is chevron-separated and the status segments lead with a captioned glyph", () => {
 	const html = render(worktree, review);
-	const starts = [...html.matchAll(/data-testid="(scope-[a-z]+-segment)" class="([^"]*)"/g)];
+	const starts = [
+		...html.matchAll(
+			/<(?:div|fieldset) data-testid="(scope-[a-z]+-segment)"[^>]*class="([^"]*)"[^>]*>/g,
+		),
+	];
 	const segments = starts.map((match, index) => {
 		const body = html.slice(match.index, starts[index + 1]?.index ?? html.length);
 		return {
 			id: match[1],
 			classes: match[2]?.split(/\s+/) ?? [],
 			separated: body.includes('data-testid="scope-separator"'),
-			caption: /<svg[^>]*role="img"[^>]*aria-label="([^"]*)"/.exec(body)?.[1] ?? null,
+			caption: match[0].startsWith("<fieldset")
+				? (/aria-label="([^"]*)"/.exec(match[0])?.[1] ?? null)
+				: null,
 		};
 	});
 	expect(segments.map(({ id, separated, caption }) => [id, separated, caption])).toEqual([

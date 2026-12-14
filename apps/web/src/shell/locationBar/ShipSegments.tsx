@@ -43,7 +43,13 @@ import { type ShipRunner, useShipRunner } from "../../panels/useShipRunner";
 import { canSettleWorkspace } from "../../panels/workspaceActions";
 import { isDefaultWorkspace, selectWorkspaceChatTab, useAppStore } from "../../store";
 import { ReviewChip, ReviewSegment } from "./BranchSegment";
-import { chipClass, Segment, type SplitTone, splitFrameClass, splitPartClass } from "./Segment";
+import {
+	chipClass,
+	type SplitTone,
+	StatusSegment,
+	splitFrameClass,
+	splitPartClass,
+} from "./Segment";
 
 const ACTION_ICON: Record<ShipActionId, RemixiconComponentType> = {
 	publish: UploadCloud,
@@ -238,9 +244,10 @@ function ShipSegments({
 			: t("shell.location.review.pullRequest");
 	return (
 		<>
-			<Segment
+			<StatusSegment
 				testid="scope-remote-segment"
-				caption={{ icon: Cloud, label: t("shell.location.remote.caption") }}
+				icon={Cloud}
+				caption={t("shell.location.remote.caption")}
 				className={cn("shrink-0", remoteAction ? "flex" : "hidden md:flex")}
 			>
 				{showRemoteValue ? (
@@ -259,10 +266,11 @@ function ShipSegments({
 					disabled={runner.busy}
 					onRun={runner.run}
 				/>
-			</Segment>
-			<Segment
+			</StatusSegment>
+			<StatusSegment
 				testid="scope-review-segment"
-				caption={{ icon: PullRequest, label: reviewCaption }}
+				icon={PullRequest}
+				caption={reviewCaption}
 				className={cn("shrink-0", review || model.review.primary ? "flex" : "hidden sm:flex")}
 			>
 				{review ? (
@@ -285,7 +293,7 @@ function ShipSegments({
 					disabled={runner.busy}
 					onRun={runner.run}
 				/>
-			</Segment>
+			</StatusSegment>
 		</>
 	);
 }

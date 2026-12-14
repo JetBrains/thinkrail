@@ -4,13 +4,11 @@ import { cn } from "@thinkrail/ui/utils";
 import type { ReactNode } from "react";
 
 export function Segment({
-	caption,
 	separated = false,
 	children,
 	className,
 	testid,
 }: {
-	caption?: { icon: RemixiconComponentType; label: string } | undefined;
 	separated?: boolean;
 	children: ReactNode;
 	className?: string | undefined;
@@ -19,12 +17,7 @@ export function Segment({
 	return (
 		<div
 			data-testid={testid}
-			className={cn(
-				"flex min-w-0 items-center gap-4",
-				separated && "sm:pl-4",
-				caption && "pl-8 md:pl-12",
-				className,
-			)}
+			className={cn("flex min-w-0 items-center gap-4", separated && "sm:pl-4", className)}
 		>
 			{separated ? (
 				<PathChevron
@@ -33,18 +26,40 @@ export function Segment({
 					className="hidden size-14 shrink-0 text-text-subtle sm:block"
 				/>
 			) : null}
-			{caption ? (
-				<IconTooltip label={caption.label}>
-					<span
-						data-testid="scope-caption-icon"
-						className="window-no-drag hidden size-20 shrink-0 items-center justify-center text-text-subtle md:flex"
-					>
-						<caption.icon role="img" aria-label={caption.label} className="size-14" />
-					</span>
-				</IconTooltip>
-			) : null}
 			{children}
 		</div>
+	);
+}
+
+export function StatusSegment({
+	icon: Icon,
+	caption,
+	children,
+	className,
+	testid,
+}: {
+	icon: RemixiconComponentType;
+	caption: string;
+	children: ReactNode;
+	className?: string | undefined;
+	testid?: string | undefined;
+}) {
+	return (
+		<fieldset
+			data-testid={testid}
+			aria-label={caption}
+			className={cn("flex min-w-0 items-center gap-4 pl-8 md:pl-12", className)}
+		>
+			<IconTooltip label={caption}>
+				<span
+					data-testid="scope-caption-icon"
+					className="window-no-drag hidden size-20 shrink-0 items-center justify-center text-text-subtle md:flex"
+				>
+					<Icon aria-hidden="true" className="size-14" />
+				</span>
+			</IconTooltip>
+			{children}
+		</fieldset>
 	);
 }
 

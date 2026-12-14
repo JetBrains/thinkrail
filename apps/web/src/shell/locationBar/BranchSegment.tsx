@@ -33,7 +33,7 @@ import {
 	reviewSummary,
 	reviewTone,
 } from "./locationModel";
-import { chipClass, pillClass, Segment } from "./Segment";
+import { chipClass, pillClass, Segment, StatusSegment } from "./Segment";
 
 function Row({
 	label,
@@ -154,9 +154,10 @@ export function BranchSegment({
 				</PopoverTrigger>
 			</Segment>
 			{remote ? (
-				<Segment
+				<StatusSegment
 					testid="scope-remote-segment"
-					caption={{ icon: Cloud, label: t("shell.location.remote.caption") }}
+					icon={Cloud}
+					caption={t("shell.location.remote.caption")}
 					className="hidden shrink-0 md:flex"
 				>
 					{remote.unpushed > 0 ? (
@@ -181,7 +182,7 @@ export function BranchSegment({
 							{t("shell.location.remote.behindChip", { count: remote.behind })}
 						</button>
 					) : null}
-				</Segment>
+				</StatusSegment>
 			) : null}
 			<PopoverContent
 				align="start"
@@ -385,18 +386,17 @@ export function ReviewChip({ review }: { review: OpenBranchReview }) {
 export function ReviewSegment({ review }: { review: OpenBranchReview }) {
 	const t = useT();
 	return (
-		<Segment
+		<StatusSegment
 			testid="scope-review-segment"
-			caption={{
-				icon: PullRequest,
-				label:
-					review.kind === "pull-request"
-						? t("shell.location.review.pullRequest")
-						: t("shell.location.review.mergeRequest"),
-			}}
+			icon={PullRequest}
+			caption={
+				review.kind === "pull-request"
+					? t("shell.location.review.pullRequest")
+					: t("shell.location.review.mergeRequest")
+			}
 			className="hidden shrink-0 sm:flex"
 		>
 			<ReviewChip review={review} />
-		</Segment>
+		</StatusSegment>
 	);
 }

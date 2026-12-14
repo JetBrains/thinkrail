@@ -2442,6 +2442,7 @@
 	"shell.location.branch.copyName": "브랜치 이름 복사",
 	"shell.location.branch.fromBase": "<0>{{base}}</0>에서 분기",
 	"shell.location.branch.label": "브랜치 {{branch}}",
+	"shell.location.chat.label": "채팅 {{name}}",
 	"shell.location.checks.failingNamed_other": "검사 {{count}}개 실패: {{names}}",
 	"shell.location.checks.failing_other": "검사 {{count}}개 실패",
 	"shell.location.checks.passed_other": "검사 {{count}}개 통과",

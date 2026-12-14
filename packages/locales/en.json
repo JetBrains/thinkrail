@@ -4815,6 +4815,7 @@
 	"shell.location.branch.copyName": "Copy branch name",
 	"shell.location.branch.fromBase": "from <0>{{base}}</0>",
 	"shell.location.branch.label": "Branch {{branch}}",
+	"shell.location.chat.label": "Chat {{name}}",
 	"shell.location.checks.failingNamed_one": "{{count}} check failing: {{names}}",
 	"shell.location.checks.failingNamed_other": "{{count}} checks failing: {{names}}",
 	"shell.location.checks.failing_one": "{{count}} check failing",

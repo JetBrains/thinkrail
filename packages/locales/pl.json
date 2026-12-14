@@ -5330,6 +5330,7 @@
 	"shell.location.branch.copyName": "Kopiuj nazwę gałęzi",
 	"shell.location.branch.fromBase": "z <0>{{base}}</0>",
 	"shell.location.branch.label": "Gałąź {{branch}}",
+	"shell.location.chat.label": "Czat {{name}}",
 	"shell.location.checks.failingNamed_few": "{{count}} sprawdzenia nie przeszły: {{names}}",
 	"shell.location.checks.failingNamed_many": "{{count}} sprawdzeń nie przeszło: {{names}}",
 	"shell.location.checks.failingNamed_one": "{{count}} sprawdzenie nie przeszło: {{names}}",

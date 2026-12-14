@@ -2511,6 +2511,7 @@
 	"shell.location.branch.copyName": "Copiar el nombre de la rama",
 	"shell.location.branch.fromBase": "desde <0>{{base}}</0>",
 	"shell.location.branch.label": "Rama {{branch}}",
+	"shell.location.chat.label": "Chat {{name}}",
 	"shell.location.checks.failingNamed_many": "{{count}} comprobaciones fallidas: {{names}}",
 	"shell.location.checks.failingNamed_one": "{{count}} comprobación fallida: {{names}}",
 	"shell.location.checks.failingNamed_other": "{{count}} comprobaciones fallidas: {{names}}",

@@ -2321,6 +2321,7 @@
 	"shell.location.branch.copyName": "ブランチ名をコピー",
 	"shell.location.branch.fromBase": "<0>{{base}}</0> から",
 	"shell.location.branch.label": "ブランチ {{branch}}",
+	"shell.location.chat.label": "チャット {{name}}",
 	"shell.location.checks.failingNamed_other": "{{count}} 件のチェックが失敗: {{names}}",
 	"shell.location.checks.failing_other": "{{count}} 件のチェックが失敗",
 	"shell.location.checks.passed_other": "{{count}} 件のチェックが成功",

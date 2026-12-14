@@ -5329,6 +5329,7 @@
 	"shell.location.branch.copyName": "Копіювати назву гілки",
 	"shell.location.branch.fromBase": "від <0>{{base}}</0>",
 	"shell.location.branch.label": "Гілка {{branch}}",
+	"shell.location.chat.label": "Чат {{name}}",
 	"shell.location.checks.failingNamed_few": "{{count}} перевірки з помилкою: {{names}}",
 	"shell.location.checks.failingNamed_many": "{{count}} перевірок з помилкою: {{names}}",
 	"shell.location.checks.failingNamed_one": "{{count}} перевірка з помилкою: {{names}}",

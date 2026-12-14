@@ -2532,6 +2532,7 @@
 	"shell.location.branch.copyName": "复制分支名",
 	"shell.location.branch.fromBase": "基于 <0>{{base}}</0>",
 	"shell.location.branch.label": "分支 {{branch}}",
+	"shell.location.chat.label": "会话 {{name}}",
 	"shell.location.checks.failingNamed_one": "{{count}} 项检查失败：{{names}}",
 	"shell.location.checks.failingNamed_other": "{{count}} 项检查失败：{{names}}",
 	"shell.location.checks.failing_one": "{{count}} 项检查失败",

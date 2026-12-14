@@ -30,6 +30,8 @@ test("the location segments name the active workspace and switch through their m
 	await expect(page.getByTestId("scope-remote-segment")).toHaveCount(1);
 	await page.evaluate(() => window.dispatchEvent(new Event("focus")));
 	await expect(page.getByTestId("scope-review-value")).toHaveText("No PR");
+	await expect(page.getByRole("group", { name: "Remote" })).toContainText("No remote");
+	await expect(page.getByRole("group", { name: "Pull request" })).toContainText("No PR");
 	for (const id of ["scope-project", "scope-workspace", "scope-branch-trigger"]) {
 		await expect(page.getByTestId(id)).toHaveCSS("-webkit-app-region", "no-drag");
 	}
@@ -134,6 +136,13 @@ test("the location segments name the active workspace and switch through their m
 		.click();
 	await expect(scope).toHaveAttribute("data-context", "workspace");
 	await expect(page.getByTestId("scope-name")).toHaveText("Image region fix");
+
+	// Between sm and md the status glyphs drop, but each status segment keeps its caption as its name.
+	await page.setViewportSize({ width: 700, height: 720 });
+	await expect(page.getByTestId("scope-caption-icon")).toHaveCount(2);
+	for (const glyph of await page.getByTestId("scope-caption-icon").all())
+		await expect(glyph).toBeHidden();
+	await expect(page.getByRole("group", { name: "Pull request" })).toContainText("No PR");
 
 	// Narrow windows keep the workspace and drop the project and branch segments.
 	await page.setViewportSize(PHONE_VIEWPORT);

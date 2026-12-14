@@ -5179,6 +5179,7 @@
 	"shell.location.branch.copyName": "Скопировать название ветки",
 	"shell.location.branch.fromBase": "от <0>{{base}}</0>",
 	"shell.location.branch.label": "Ветка {{branch}}",
+	"shell.location.chat.label": "Чат {{name}}",
 	"shell.location.checks.failingNamed_few": "Не пройдены {{count}} проверки: {{names}}",
 	"shell.location.checks.failingNamed_many": "Не пройдено проверок ({{count}}): {{names}}",
 	"shell.location.checks.failingNamed_one": "{{count}} проверка не пройдена: {{names}}",
