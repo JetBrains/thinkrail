@@ -305,7 +305,12 @@ export function ProjectTree({
 	const pendingListLoadsRef = useRef(new Set<string>());
 	useEffect(() => {
 		for (const project of projects) {
-			if (!expandedProjectIds[project.id] || workspaces[project.id]) continue;
+			if (workspaces[project.id]) continue;
+			const needsRollupCheck =
+				supportsSettling &&
+				(selectProjectNeedsAttention({ sessionStateByWorkspace }, project.id) ||
+					selectProjectIsRunning({ sessionStateByWorkspace }, project.id));
+			if (!expandedProjectIds[project.id] && !needsRollupCheck) continue;
 			if (listFailures[project.id] !== undefined) continue;
 			if (pendingListLoadsRef.current.has(project.id)) continue;
 			pendingListLoadsRef.current.add(project.id);
@@ -313,7 +318,15 @@ export function ProjectTree({
 				.catch(() => {})
 				.finally(() => pendingListLoadsRef.current.delete(project.id));
 		}
-	}, [projects, expandedProjectIds, workspaces, listFailures, loadWorkspaces]);
+	}, [
+		projects,
+		expandedProjectIds,
+		workspaces,
+		supportsSettling,
+		sessionStateByWorkspace,
+		listFailures,
+		loadWorkspaces,
+	]);
 
 	const selectProject = async (projectId: string) => {
 		useAppStore.getState().selectProject(projectId, { reveal: true });

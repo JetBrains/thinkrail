@@ -388,13 +388,27 @@ test("workspaces with unread results or unanswered questions can be settled from
 		await questionRow.getByTestId("workspace-settle").click();
 		await expect(shelf).toHaveAttribute("data-count", "2");
 
-		// Collapsing the project stays quiet too — neither settled row lights up the project dot.
+		// Collapsing the project stays quiet too — even after a full reload while collapsed.
 		const project = page.getByTestId("project-item").first();
 		const expand = project.getByTestId("project-expand");
 		await expand.click();
 		await expect(project).not.toHaveAttribute("data-attention", /.+/);
 		await expect(project).not.toHaveAttribute("data-running", /.+/);
-		await expand.click();
+
+		await page.goto("/");
+		await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+		const reloadedProject = page.getByTestId("project-item").first();
+		await expect(reloadedProject.getByTestId("project-expand")).toHaveAttribute(
+			"data-expanded",
+			"false",
+		);
+		await expect(reloadedProject).not.toHaveAttribute("data-attention", /.+/);
+		await expect(reloadedProject).not.toHaveAttribute("data-running", /.+/);
+		await expect(page.getByTestId("projects-section-toggle")).not.toHaveAttribute(
+			"data-attention",
+			/.+/,
+		);
+		await reloadedProject.getByTestId("project-expand").click();
 
 		// Expanding Settled shows both rows quiet.
 		await page.getByTestId("settled-shelf-toggle").click();
