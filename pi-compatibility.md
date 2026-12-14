@@ -17,55 +17,84 @@ The installed version comes only from the root dependency catalog, not a second 
 
 ## Last re-check
 
-Pi 1.6.1 was checked against the installed dist (1.6.0 → 1.6.1, a single release; every private symbol
-re-grepped, `agent-session.js`, the extension runner, `session-manager.js`, `settings-manager.js`,
-`model-resolver.js`, `model-runtime.js`, the MCP extension, the bash tool and pi-ai's providers diffed). **No
-gate is met and no adaptation was added**; half of the SSE patch went upstream and one mirror followed pi.
-Byte-identical in 1.6.1: `sdk.js`, `resource-loader.js`, the extension `loader.js`, `package-manager.js`,
-`mcp-servers.js`, `agent-session-services.js`, `skills.js`, `source-info.js`, `utils/paths.js`,
-`tools/path-utils.js`, `tools/edit.d.ts`, compaction, pi-ai's `providers/openai.js` and the package root
-`index.d.ts` (no new public export). The evidence:
+Pi 1.10.0 was checked against the installed dist (1.6.1 → 1.10.0 across five releases: 1.7.0, 1.8.0,
+1.9.0, 1.9.1, 1.10.0; every private symbol re-grepped, and `agent-session.js`, `agent-session-services.js`,
+`sdk.js`, `session-manager.js`, `settings-manager.js`, `settings-defaults.js`, `system-prompt.js`,
+`model-resolver.js`, `model-runtime.js`, `provider-composer.js`, `package-manager.js`, `resource-loader.js`,
+`compaction/compaction.js`, `usage-totals.js`, `skills.js`, `tools/bash.js`, the extension loader/runner,
+`core/mcp-servers.js`, `extensions/mcp/`, `pi-mcp/dist/config.js`, and `pi-ai` providers/API diffed).
+**No gate is met and no adaptation was added**; two mirrors followed pi (`modelDefaults.ts` and the MCP
+config validator port) and the Anthropic SSE patch was regenerated for 1.10.0. Byte-identical in 1.10.0:
+`core/cache-warmer.js`, `core/source-info.js`, `utils/paths.js`, `core/tools/path-utils.js`,
+`core/tools/edit.d.ts`, `core/prompt-templates.js`, `core/virtual-models.js`, `pi-ai`'s
+`providers/openai.js` and `utils/transcript.js`. The evidence:
 
-- pi-ai 1.6.1 replaced the Anthropic line splitter with a shared `utils/sse.js` `SseDecoder` that carries
-  a chunk-final CR into the next chunk: the unpatched 1.6.1 dist passes the split-CRLF case and fails the
-  two cut-off cases, so the patch was regenerated from a clean dist with only the cut-off half (every
-  `SseDecoder.end()` event tagged unfinished in `anthropic-messages.js`; `utils/sse.js` and the other
-  providers sharing it untouched) and the CRLF case moved to "behavior the patch keeps".
-- `defaultModelPerProvider` moved `mistral` from `devstral-medium-latest` (retired) to
-  `mistral-medium-latest`; the mirror follows. Every private symbol the registry names
-  (`_isActivatedOnRegistration`, the provider-registration queues, `getAllRegisteredTools`,
-  `omitReplacedExtensions`, the `sk-ant-oat` predicate and `maybeWarnAboutAnthropicSubscriptionAuth`,
-  `getPackageIdentity`, `isOfflineModeEnabled`, `clearExtensionCache`, `getResourcePathKey`, `"pi-virtual"`,
-  `getBranchSelection`, `projectContextEntry`, `getCacheWarmingMode` / `validateRun`, the single
-  `appendFileSync` append) occurs exactly as often as in 1.6.0 and stays off the package root; the parity
-  fixtures pass unchanged.
-- `session-manager.js` only builds the post-compaction context with a loop instead of a spread (#12154)
-  and scans only new text per read when loading; the leaf rule and the append are unchanged.
-  `AgentSession` only forwards the bash tool's new `fullOutputError`; the bash exit-code trailer is
-  unchanged. The runner accepts `fullOutputError` in tool-result details.
-- `SettingsManager` replaced `showCacheMissNotices` with `notices.*` (`getNotices` / `setNotice`, migrated on
-  load, all off by default); the host used neither. `getProviderAuthStatus` now reports a stored key that
-  does not resolve (a failing `!command`) as `configured: false, source: "stored"` (#12164); the provider
-  report already treats unconfigured providers that way and needs no change.
-- The MCP extension moved its content conversion and result schema into pi-mcp (`toMcpModelContent`,
-  `createMcpResultSchema`) with the same model-facing output; `extensions/mcp/config.js` is unchanged and
-  the host's MCP result, config and engine tests pass. `after_provider_response` now also fires for HTTP
-  error responses and retried attempts; the host registers no such handler.
-- pi-ai 1.6.1 adds no credential variable (the e2e denylist is unchanged), widens retries (Cloudflare 525,
-  gateway "temporarily unavailable", Anthropic streaming `api_error`, OpenRouter empty responses,
-  `finish_reason: "error"`), stops reading `plugin_request_too_large` as overflow, keeps the draft
-  `$schema` on non-strict Anthropic tools, and gains decision models (`pi-decision` API, codemode only).
-  The models declaring `allowedFallbackModels` and the fallback beta gating are unchanged. New
-  dependencies: `@aws-sdk/credential-provider-node` (direct) and `@google/genai` 3.x.
-- The bundled chat catalogue changes from 1,698 to 1,696 provider/model pairs: 63 added (Qwen4 Max on the
-  Qwen Token Plan, Fireworks and Together; GLM-5.4 on Z.ai; Mistral `ministral-14b-latest`; Hugging Face,
-  Together and Fireworks open models) and 65 removed (`gpt-4`, `gpt-4-turbo`, `gpt-4.1-nano`, `o1`,
-  `o1-pro`, `o3-mini`, `o4-mini`, `gpt-5-chat-latest` and `gpt-5.3-codex-spark` on OpenAI and Azure;
-  Mistral's Devstral, Pixtral and older dated models; Groq's `llama-3.1-8b-instant`,
-  `llama-3.3-70b-versatile` and `qwen/qwen3.6-27b`; Copilot's `claude-opus-5` and `gpt-5.6-terra`; older
-  OpenRouter, OpenCode and Hugging Face aliases). The default `mistral` model is now
-  `mistral-medium-latest`. Release notes must say both and advise users to check their default and
-  restored-chat model; unavailable models follow the existing selection rules in [[submodule-server-agent]].
+- **Anthropic SSE framing patch**: unpatched `pi-ai@1.10.0` still fails both cut-off defect cases (4 pass,
+  2 fail) and passes all 4 kept-behavior cases (including split CRLF), so the cut-off patch was
+  regenerated from a clean 1.10.0 dist as `patches/@earendil-works%2Fpi-ai@1.10.0.patch` (6/6 pass).
+- **Mirrors that followed pi**:
+  - `defaultModelPerProvider` moved `ant-ling` (`Ring-2.6-1T` → `Ling-3.1-flash`, 1.7.0), `cloudflare-workers-ai`
+    (`@cf/moonshotai/kimi-k2.7-code` → `@cf/zai-org/glm-5.3`, 1.7.0), `cloudflare-ai-gateway`
+    (`workers-ai/@cf/moonshotai/kimi-k2.7-code` → `workers-ai/@cf/zai-org/glm-5.3`, 1.7.0), `opencode`
+    (`kimi-k2.7-code` → `kimi-k3.1-pro`, 1.8.0), `radius` (`balanced` → `deepseek-v4.1-flash`, 1.9.1), and
+    added `google-ai-ultra` (`gemini-4-hydrogen`, 1.9.0); `modelDefaults.ts` follows and `google-ai-ultra`
+    maps to the `gemini` glyph in `apps/web/scripts/providerGlyphs.ts`.
+  - `pi-mcp` 1.8.0 added `"protocol": "auto" | "2026-07-28"` to `validateMcpServerConfig` for stateless MCP
+    2026-07-28; `agent/mcp/config.ts` and its parity fixture in `config.test.ts` follow.
+- **Private symbols**: every private symbol the registry names (`_isActivatedOnRegistration`, the three
+  provider-registration queues, `getAllRegisteredTools`, `omitReplacedExtensions`, `sk-ant-oat` /
+  `maybeWarnAboutAnthropicSubscriptionAuth`, `getPackageIdentity`, `isOfflineModeEnabled`,
+  `clearExtensionCache`, `getResourcePathKey`, `"pi-virtual"`, `getBranchSelection`, `isVirtualModel`,
+  `projectContextEntry`, `getCacheWarmingMode` / `validateRun`, `defaultModelPerProvider`,
+  `buildSystemPromptSections`, `loadContextFileFromDir`, `substituteArgs`, `resolveToCwd`,
+  `allowedFallbackModels`, `appendFileSync`, `VIRTUAL_MODULES`, `loadExtensionModule`, `getShellEnv`) stays
+  off both package roots (`pi-coding-agent/dist/index.d.ts` and `pi-ai/dist/index.d.ts`) with unchanged
+  semantics; all parity fixtures pass.
+- **Core / session / extensions changes**:
+  - 1.7.0 removed install telemetry (`enableInstallTelemetry`, `PI_TELEMETRY`; unused by the host), added
+    invalid `models.json` warning diagnostics in `createAgentSessionServices()` (the provider-registration
+    apply loop is unchanged), excluded `!!` (`excludeFromContext`) bash messages from `estimateTokens` in
+    `compaction.js` (`findCutPoint` and `generateSummary` unchanged), and added optional `imageOutput`
+    token accounting to `usage-totals.js` (`subagentUsage.ts` and `session-insights/src/totals.ts` parity
+    tests against `getSessionStats()` still pass).
+  - 1.8.0 added `pi.appendUsage()`, changed `getShellConfig()` on Windows Git Bash to
+    `commandTransport: "env"` with `SHELL_COMMAND_ENV_VAR` (the host does not call `getShellConfig()`),
+    changed `SessionManager.open(path)` without `sessionDir` to default `/new`/`/fork`/`/clone` to the
+    session's cwd default dir (host opens existing transcripts in place; `pi-delegation` already passes
+    `dir`; leaf rule and single `appendFileSync` unchanged), fixed concurrent same-tick `prompt()` queuing,
+    and updated `cross-spawn` (7.1.2) and `minimatch` (11.0.9).
+  - 1.9.0 added the `google-ai-ultra` provider (`googleAiUltraProvider(PI_GOOGLE_AI_ULTRA_CLIENT)` in
+    `ModelRuntime`, OAuth wired in `pi-ai/dist/bun-oauth.js`), `outputSchema` in `pi.getAllTools()`,
+    model `label`/`rank` fields, `codemode.inlineBudget: 0` (unused while codemode is not packaged), and
+    demoted `direct` MCP tools with un-declarable parameter names to `codemode`.
+  - 1.9.1 added a `model` section to `buildSystemPromptSections` (folded into `system` by
+    `contextBreakdown.ts`), a 2.5 s timeout on stdio MCP close and Windows wrapper cleanup (#12749;
+    `AgentSession.dispose()` still does not emit `session_shutdown`, so ordered shutdown stays), and
+    retired Radius's `balanced` virtual model.
+  - 1.10.0 added `gpt-6.3-astra` on `openai`/`openai-codex` (thinking level `off` unavailable),
+    `pi.registerPendingNamespace` / `getPendingNamespaces` for connecting MCP servers, fixed the `model`
+    prompt section after switches in `before_agent_start`/`getSystemPromptOptions()`, and switched
+    `resource-loader.js` context-file and `extensions/loader.js` extension dedupe to `getResourcePathKey`.
+- **Provider / catalog delta**: `pi-ai` 1.10.0 adds no credential env var (e2e denylist unchanged);
+  `allowedFallbackModels` declarations (`claude-fable-5`, `claude-fable-5-2`) and beta gating are
+  unchanged (`provider-composer.js` only adds `cost.imageOutput`). New transitive/direct deps: direct
+  `@earendil-works/pi-schema@1.10.0` on `pi-coding-agent` and `pi-mcp`, `cross-spawn@7.1.2`,
+  `minimatch@11.0.9`, `@isaacs/nonrecursive-glob-match@1.1.0`. The bundled chat catalogue moves from 1,696
+  pairs (43 providers) to 1,693 pairs (44 providers, adding `google-ai-ultra`): 166 added (`gpt-6.3-astra`
+  on `openai`, `openai-codex`, `azure`, `openrouter`, `opencode`, `vercel-ai-gateway`; `google-ai-ultra`'s
+  `gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-carbon`, `gemini-3.5-flash-lite`; `minimax`/`minimax-cn`
+  `MiniMax-M4`; `ant-ling` `Ling-3.x`; `amazon-bedrock` `claude-sonnet-5-5`/`claude-haiku-5-5`/`glm-5.4`;
+  `qwen-token-plan-individual` `qwen4-max`; `radius` `glm-5.4`/`gemini-4-carbon`/`gemini-4-neon-fast`;
+  Fireworks/OpenRouter/Hugging Face/Vercel models) and 169 removed (`anthropic`'s `claude-sonnet-4-5` and
+  `claude-sonnet-4-5-20250929`; `google-vertex`'s `gemini-2.5-*`; `radius`'s `balanced`, `cheap`, `precise`,
+  `claude-opus-4-5`, `claude-sonnet-4-5`, `gemini-4-argon`; `cloudflare-workers-ai` / `cloudflare-ai-gateway`
+  Kimi K2.6/K2.7 Code and older GLM/DeepSeek models; `ant-ling` 2.6 models; `github-copilot`
+  `claude-fable-5`/`gemini-3.8-flash`/`gemini-4-argon`/`grok-4.6`/`kimi-k3`; `opencode`/`opencode-go`
+  `kimi-k2.7-code` and older free/preview aliases; older Bedrock, Baseten, OpenRouter, Together, Vercel and
+  Hugging Face aliases). Release notes must note the catalogue and default-model moves (`ant-ling`,
+  `radius`, `opencode`, `cloudflare-*`, plus new `google-ai-ultra`) and advise users to check their default
+  and restored-chat model; unavailable models follow the existing selection rules in
+  [[submodule-server-agent]].
 
 ## Upgrade contract
 
@@ -95,7 +124,7 @@ admission before project overrides merge; adopting pi-mcp's partial validator al
 dependency for half the rules and is deferred until the loader follows. Verify the port against the
 installed `core/mcp-servers` and `extensions/mcp/config`; run `agent/mcp/config.test.ts` and
 `host/mcp.test.ts`. The parity fixture lists one entry per validation rule pi has, so a new config
-field (pi 1.5 added `oauth.clientRegistration: "auto"`) shows up as a parity failure before it reaches
+field (pi 1.5 added `oauth.clientRegistration: "auto"`; pi 1.8 added `protocol: "auto" | "2026-07-28"`) shows up as a parity failure before it reaches
 users. Host containment, stale-write checks and private policy remain host obligations.
 
 ### Runtime status, management and sign-in outcomes
@@ -224,7 +253,7 @@ restart and toggle-reload regressions on upgrades.
   carries no target version; pi skips pinned npm versions in update checks; pi classifies `git@host:…`
   and `github:…` sources as local paths.
 - **Anthropic SSE framing patch** — [[submodule-server-agent]] (Provider stream framing),
-  `patches/@earendil-works%2Fpi-ai@1.6.1.patch` on `dist/api/anthropic-messages.js`. Unpatched, a stream
+  `patches/@earendil-works%2Fpi-ai@1.10.0.patch` on `dist/api/anthropic-messages.js`. Unpatched, a stream
   cut off mid-event fails with the non-retryable "Could not parse Anthropic SSE event"; patched, it ends
   with a retryable truncation error such as "stream ended before message_stop". (The split-CRLF half of
   the patch went in pi-ai 1.6.1, whose shared `SseDecoder` fixes it.)
@@ -371,7 +400,7 @@ restart and toggle-reload regressions on upgrades.
   - pi's `parseGitUrl` reads only `git:` and `https?|ssh|git://` as git; everything else, `file://`
     included, is a path. `extensions.json` follows the same rule (`extensionSourceKind`).
 - **Portable skill roots on reload** — [[submodule-server-agent]], `resolveSkillInputs` in `extensions.ts`.
-  Pi 1.6.0's `DefaultResourceLoader` retains the supplied `additionalSkillPaths` array by reference and
+  Pi 1.10.0's `DefaultResourceLoader` retains the supplied `additionalSkillPaths` array by reference and
   reads it on every reload, but exposes no path setter or pre-reload resolver. The host retains its existing
   in-place refresh and re-discovers explicit alias roots and current Claude manifest install paths before
   applying admission; it does not scan the plugin cache or swap the session's loader. **Removal gate:**
@@ -426,7 +455,7 @@ restart and toggle-reload regressions on upgrades.
   `loadProjectContextFiles`, the skill roots with `DefaultPackageManager.resolve()`, and the predicate
   with dist `substituteArgs`.
 - **Disk session state cache** — [[submodule-server-agent]], `diskSessionCache.ts` and
-  `sessionState.ts`. Pi 1.6.1's public `SessionManager.open` still reads and parses the whole transcript;
+  `sessionState.ts`. Pi 1.10.0's public `SessionManager.open` still reads and parses the whole transcript;
   repeated state reads retain only a bounded, file-stamped projection of the branch facts ThinkRail's
   state derivation uses. Pi's own listing and the host's strict preflight remain authoritative. Remove
   this cache when pi offers a cached/indexed read API that supplies the branch facts without reopening
@@ -465,7 +494,7 @@ restart and toggle-reload regressions on upgrades.
 - **Trace timings and the active branch** — [[module-pi-session-insights]], `src/trace.ts`. The trace
   explorer draws a model call from `AssistantMessage.timestamp` (typed in pi-ai as "when the request
   started") to `+ durationMs`, and a tool call ending at `ToolResultMessage.timestamp` and starting
-  `durationMs` before it; both `durationMs` fields are typed in pi-ai 1.6.1 but absent from
+  `durationMs` before it; both `durationMs` fields are typed in pi-ai 1.10.0 but absent from
   `docs/session-format.md`, and older entries lack them (then the span is approximated from entry
   timestamps and labelled so). It also mirrors pi's load rule that the file's last entry is the current
   leaf, following `parentId` to pick the shown branch, because `buildSessionContext` drops the entries a
