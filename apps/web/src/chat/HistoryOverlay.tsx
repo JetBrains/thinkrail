@@ -4,7 +4,7 @@ import {
 	RiSaveLine as Save,
 	RiDeleteBin6Line as Trash2,
 } from "@remixicon/react";
-import type { HistoryScope, MessageHit, PromptHit } from "@thinkrail/contracts";
+import type { HistoryScope, HistorySort, MessageHit, PromptHit } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { type Translator, useT } from "@thinkrail/locales/react";
 import { IconButton } from "@thinkrail/ui/button";
@@ -22,7 +22,7 @@ import { cn } from "@thinkrail/ui/utils";
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useNow } from "@/components/useNow";
 import { LOCAL_KEY_DEFAULTS } from "@/keybindings";
-import { fileName, firstNonBlankLine, relativeTime } from "@/lib";
+import { fileName, relativeTime } from "@/lib";
 import {
 	type ChatLocationRequest,
 	type HistorySearchState,
@@ -39,6 +39,11 @@ const SCOPE_LABELS = {
 	all: "chat.history.scope.all",
 } satisfies Record<HistoryScope["kind"], MessageKey>;
 
+const SORT_LABELS = {
+	relevance: "chat.history.sort.relevance",
+	recency: "chat.history.sort.recency",
+} satisfies Record<HistorySort, MessageKey>;
+
 const SCOPE_MENU_LABELS = {
 	chat: "chat.history.scopeMenu.chat",
 	workspace: "chat.history.scopeMenu.workspace",
@@ -46,45 +51,48 @@ const SCOPE_MENU_LABELS = {
 	all: "chat.history.scopeMenu.all",
 } satisfies Record<HistoryScope["kind"], MessageKey>;
 
-function escapeRegExp(term: string): string {
-	return term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+type HitRanges = readonly (readonly [number, number])[] | undefined;
+
+function Highlight({ text, ranges }: { text: string; ranges: HitRanges }) {
+	if (!ranges || ranges.length === 0) return <>{text}</>;
+	const parts: ReactNode[] = [];
+	let at = 0;
+	for (const [start, end] of ranges) {
+		if (start < at || end > text.length) continue;
+		if (start > at) parts.push(<span key={`t${at}`}>{text.slice(at, start)}</span>);
+		parts.push(
+			<mark key={`m${start}`} className="rounded-xs bg-primary-soft text-text-default">
+				{text.slice(start, end)}
+			</mark>,
+		);
+		at = end;
+	}
+	if (at < text.length) parts.push(<span key={`t${at}`}>{text.slice(at)}</span>);
+	return <>{parts}</>;
 }
 
-type HighlightTerms = { terms: Set<string>; pattern: RegExp } | null;
-
-function highlightTerms(query: string): HighlightTerms {
-	const terms = [...new Set(query.toLowerCase().split(/\s+/).filter(Boolean))].sort(
-		(a, b) => b.length - a.length,
-	);
-	if (terms.length === 0) return null;
-	return {
-		terms: new Set(terms),
-		pattern: new RegExp(`(${terms.map(escapeRegExp).join("|")})`, "gi"),
-	};
-}
-
-function Highlight({ text, highlight }: { text: string; highlight: HighlightTerms }) {
-	if (!highlight) return <>{text}</>;
-	const { terms, pattern } = highlight;
-	let offset = 0;
-	const parts = text.split(pattern).map((part) => {
-		const start = offset;
-		offset += part.length;
-		return { text: part, key: `${start}:${part}` };
-	});
-	return (
-		<>
-			{parts.map(({ text: part, key }) =>
-				terms.has(part.toLowerCase()) ? (
-					<mark key={key} className="rounded-xs bg-primary-soft text-text-default">
-						{part}
-					</mark>
-				) : (
-					<span key={key}>{part}</span>
-				),
-			)}
-		</>
-	);
+function firstLineWithRanges(
+	text: string,
+	ranges: HitRanges,
+): { line: string; ranges: [number, number][] } {
+	let start = 0;
+	while (start < text.length) {
+		const newline = text.indexOf("\n", start);
+		const end = newline === -1 ? text.length : newline;
+		const raw = text.slice(start, end);
+		const line = raw.trim();
+		if (line) {
+			const from = start + raw.length - raw.trimStart().length;
+			const to = from + line.length;
+			const shown: [number, number][] = [];
+			for (const [a, b] of ranges ?? []) {
+				if (b > from && a < to) shown.push([Math.max(a, from) - from, Math.min(b, to) - from]);
+			}
+			return { line, ranges: shown };
+		}
+		start = end + 1;
+	}
+	return { line: "", ranges: [] };
 }
 
 function DeleteChatButton({
@@ -191,7 +199,6 @@ function HistoryEntryMenu({
 
 function PromptRow({
 	hit,
-	highlight,
 	scope,
 	workspaceName,
 	isSelected,
@@ -204,7 +211,6 @@ function PromptRow({
 	entryMenu,
 }: {
 	hit: PromptHit;
-	highlight: HighlightTerms;
 	scope: HistoryScope;
 	workspaceName: string | undefined;
 	isSelected: boolean;
@@ -218,7 +224,7 @@ function PromptRow({
 }) {
 	const t = useT();
 	const now = useNow();
-	const firstLine = firstNonBlankLine(hit.text) ?? "";
+	const firstLine = firstLineWithRanges(hit.text, hit.ranges);
 	const showChip = (scope.kind === "project" || scope.kind === "all") && !!hit.workspaceId;
 	const target = jumpTarget(hit);
 	return (
@@ -239,7 +245,7 @@ function PromptRow({
 				className="flex min-w-0 flex-1 items-center gap-8 overflow-hidden text-left"
 			>
 				<span className="min-w-0 flex-1 overflow-hidden whitespace-nowrap text-ellipsis">
-					<Highlight text={firstLine} highlight={highlight} />
+					<Highlight text={firstLine.line} ranges={firstLine.ranges} />
 				</span>
 				{showChip ? (
 					<span className="shrink-0 rounded-full border border-border-default bg-container-workspace-bg px-4 text-text-muted tr-text-metadata">
@@ -314,7 +320,6 @@ function PromptRow({
 
 function MessageRow({
 	hit,
-	highlight,
 	isSelected,
 	onPick,
 	onDeleteChat,
@@ -322,7 +327,6 @@ function MessageRow({
 	entryMenu,
 }: {
 	hit: MessageHit;
-	highlight: HighlightTerms;
 	isSelected: boolean;
 	onPick: () => void;
 	onDeleteChat: (workspaceId: string, sessionId: string) => void;
@@ -361,7 +365,7 @@ function MessageRow({
 					{unmapped ? <span>{t("chat.history.unmapped")}</span> : null}
 				</span>
 				<span className="overflow-hidden whitespace-nowrap text-ellipsis">
-					<Highlight text={hit.snippet} highlight={highlight} />
+					<Highlight text={hit.snippet} ranges={hit.snippetRanges} />
 				</span>
 			</button>
 			<DeleteChatButton
@@ -395,12 +399,10 @@ function PromptPreviewFooter({
 
 function HistoryPreview({
 	item,
-	highlight,
 	workspaceName,
 	className,
 }: {
 	item: HistorySelection | null;
-	highlight: HighlightTerms;
 	workspaceName: string | undefined;
 	className: string;
 }) {
@@ -411,7 +413,7 @@ function HistoryPreview({
 			{item ? (
 				<>
 					<div className="min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap break-words p-8 tr-text-ui text-text-default">
-						<Highlight text={item.hit.text} highlight={highlight} />
+						<Highlight text={item.hit.text} ranges={item.hit.ranges} />
 					</div>
 					<div className="shrink-0 border-t border-border-default px-8 py-4 text-text-muted tr-text-metadata">
 						{item.kind === "prompt" ? (
@@ -450,6 +452,7 @@ export interface HistoryOverlayProps {
 	onDeleteChat: (workspaceId: string, sessionId: string) => void;
 	canDeleteChat: (workspaceId: string) => boolean;
 	onSetScope: (kind: HistoryScope["kind"]) => void;
+	onToggleSort?: (() => void) | undefined;
 	side?: "above" | "below";
 }
 
@@ -472,18 +475,19 @@ function HistoryPicker({
 	onDeleteChat,
 	canDeleteChat,
 	onSetScope,
+	onToggleSort,
 	side = "above",
 }: HistoryOverlayProps) {
 	const t = useT();
 	const keys = useLocalKeys("history", LOCAL_KEY_DEFAULTS.history);
 	const saveShortcut = keys.label("history.saveTemplate");
-	const { stage, query, scope, result, selected, error } = state;
+	const sortShortcut = keys.label("history.sort");
+	const { stage, query, scope, sort, result, selected, error } = state;
 	const inputRef = useRef<HTMLInputElement>(null);
 	const resultsRef = useRef<HTMLDivElement>(null);
 	const rootRef = useRef<HTMLDivElement>(null);
 	const [scopeMenuOpen, setScopeMenuOpen] = useState(false);
 	const [entryMenuKey, setEntryMenuKey] = useState<string | null>(null);
-	const highlight = useMemo(() => highlightTerms(query), [query]);
 
 	useEffect(() => {
 		const el = inputRef.current;
@@ -575,6 +579,17 @@ function HistoryPicker({
 			if (item?.kind === "prompt") onSaveAsTemplate(item.hit);
 			return;
 		}
+		if (local === "history.previous" || local === "history.next") {
+			e.preventDefault();
+			onMoveSelection(local === "history.next" ? 1 : -1);
+			return;
+		}
+		if (local === "history.sort") {
+			if (!onToggleSort) return;
+			e.preventDefault();
+			onToggleSort();
+			return;
+		}
 		if (local === "history.send") {
 			e.preventDefault();
 			const item = resolveHistorySelection(stage, result, selected);
@@ -658,7 +673,6 @@ function HistoryPicker({
 								<PromptRow
 									key={`${hit.sessionId}:${hit.timestamp}`}
 									hit={hit}
-									highlight={highlight}
 									scope={scope}
 									workspaceName={hit.workspaceId ? workspaceNames[hit.workspaceId] : undefined}
 									isSelected={i === selected}
@@ -685,7 +699,6 @@ function HistoryPicker({
 								<MessageRow
 									key={`${hit.sessionId}:${hit.messageIndex}`}
 									hit={hit}
-									highlight={highlight}
 									isSelected={result.prompts.length + i === selected}
 									onPick={() => {
 										const target = jumpTarget(hit);
@@ -717,7 +730,7 @@ function HistoryPicker({
 				side === "below" ? "top-full mt-4" : "bottom-full mb-4",
 			)}
 		>
-			<div className="flex items-center gap-8 border-b border-border-default p-8">
+			<div className="flex flex-wrap items-center gap-8 border-b border-border-default p-8">
 				<input
 					ref={inputRef}
 					data-testid="history-query"
@@ -725,8 +738,25 @@ function HistoryPicker({
 					onChange={(e) => onQueryChange(e.target.value)}
 					onKeyDown={onKeyDown}
 					placeholder={t("chat.history.placeholder")}
-					className="min-w-0 flex-1 bg-transparent tr-text-ui text-text-default focus-visible:focus-ring placeholder:text-text-muted"
+					className="min-w-[10rem] flex-1 bg-transparent tr-text-ui text-text-default focus-visible:focus-ring placeholder:text-text-muted"
 				/>
+				{onToggleSort ? (
+					<IconTooltip label={t("shortcuts.history.sort")}>
+						<button
+							type="button"
+							data-testid="history-sort"
+							data-sort={sort}
+							onClick={() => {
+								onToggleSort();
+								inputRef.current?.focus();
+							}}
+							className="flex shrink-0 items-center gap-4 rounded-full border border-border-default bg-container-workspace-bg px-8 py-2 text-text-muted tr-text-metadata hover:bg-control-bg-hovered focus-visible:focus-ring"
+						>
+							<span>{t(SORT_LABELS[sort])}</span>
+							{sortShortcut === "" ? null : <span>{sortShortcut}</span>}
+						</button>
+					</IconTooltip>
+				) : null}
 				<DropdownMenu open={scopeMenuOpen} onOpenChange={setScopeMenuOpen}>
 					<DropdownMenuTrigger
 						data-testid="history-scope"
@@ -768,7 +798,6 @@ function HistoryPicker({
 					</div>
 					<HistoryPreview
 						item={selectedItem}
-						highlight={highlight}
 						workspaceName={selectedWorkspaceName}
 						className="max-h-[37.5vh] border-border-default border-t md:max-h-[75vh] md:w-[45%] md:border-t-0 md:border-l"
 					/>

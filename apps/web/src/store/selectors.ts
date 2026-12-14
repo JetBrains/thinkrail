@@ -11,6 +11,7 @@ import {
 	DEFAULT_WORKSPACE_NAME,
 	EXTENSION_BROWSE_PROTOCOL_VERSION,
 	type ExtensionCatalogEntry,
+	FUZZY_HISTORY_PROTOCOL_VERSION,
 	firstPromptOfTexts,
 	type GitDiffScope,
 	INSTALLED_EXTENSIONS_PROTOCOL_VERSION,
@@ -256,6 +257,10 @@ export function selectInstalledWebHalves(
 
 export function selectSupportsMcp(state: ProtocolState): boolean {
 	return state.protocolVersion !== null && state.protocolVersion >= MCP_PROTOCOL_VERSION;
+}
+
+export function selectSupportsHistorySort(state: ProtocolState): boolean {
+	return state.protocolVersion !== null && state.protocolVersion >= FUZZY_HISTORY_PROTOCOL_VERSION;
 }
 
 export function selectSupportsServerFallbackRepair(state: ProtocolState): boolean {

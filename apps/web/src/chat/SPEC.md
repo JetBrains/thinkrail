@@ -1803,7 +1803,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   presence doubles as the zoomed/compact signal. **Preview body:** the hit's full `text` — never the
   row's truncated first line (`PromptRow`) or snippet (`MessageRow`) — is what makes the preview worth
   having: a long prompt's tail, cut off in the list, reads in full here. `whitespace-pre-wrap
-  break-words`, scrollable (`overflow-y-auto`), query terms highlighted via `Highlight` reused
+  break-words`, scrollable (`overflow-y-auto`), matched characters highlighted via `Highlight` reused
   **verbatim** (the same helper the rows use) so highlighting can never drift between a row and its own
   preview. **Preview footer** (muted, small): for a prompt hit, chat title (when set) / a workspace chip
   whenever `workspaceId` is present (unlike `PromptRow`'s chip, never scope-gated — a single detail pane
@@ -1828,6 +1828,25 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   `<input>` element itself, and Radix's portaled dropdown content is a **sibling** subtree — never a
   descendant of the input — so a keydown while the menu holds focus cannot reach the input's handler by
   construction, not by a case-by-case guard.
+- **History overlay: fzf matching, sort, and navigation aliases** (#863) — the host matches and ranks
+  (fzf extended syntax, scoring and the relevance/recency rule live in
+  `packages/server/src/history/SPEC.md`); the overlay only renders what it returns. **Highlighting** marks
+  exactly the matched characters from the hit's `ranges`: a prompt row maps them onto its first non-blank
+  line (ranges past that line stay unseen, as their text does), a message row uses `snippetRanges`, and
+  the preview the full `ranges`. There is no client-side re-matching, so a hit from a host below
+  `FUZZY_HISTORY_PROTOCOL_VERSION` renders unhighlighted rather than with a second, disagreeing rule.
+  **Sort**: `Ctrl+R` already cycles the scope, so fzf's sort toggle is a separate badge
+  (`data-testid="history-sort"`, `data-sort`, "Best match" / "Recent" plus its shortcut) left of the
+  scope badge, and the local key `history.sort` (`Alt+S`, rebindable). Like a scope change it resets the
+  selection; every open starts at best match; a click hands focus back to the query. The badge renders
+  only from v148 (`selectSupportsHistorySort`): an older host would ignore the field, so the control would
+  do nothing. **Navigation aliases**: `history.previous` (`Ctrl+P`, `Ctrl+K`) and `history.next`
+  (`Ctrl+N`, `Ctrl+J`) step the selection like `↑`/`↓` — literal Control on every platform, as in fzf.
+  They are local keys of scope `history`, so inside the overlay they win over the global chords they share
+  on Windows/Linux (`Ctrl+K` search, `Ctrl+J` right panel, `Ctrl+N` new chat) and the shortcut list says so;
+  outside it those chords are unchanged. A browser tab cannot claim `Ctrl+N` (the browser keeps it); the
+  desktop app can. **The history button** shows its pressed state while the overlay is open
+  (`aria-pressed` + the ghost button's `selected` styling, `Composer`'s `historyOpen` prop).
 - **Chord ownership: `Ctrl+R` and `Escape` are not element-local.** Both used to be single-element key
   handlers — `Ctrl+R` on the composer textarea, `Escape` on the overlay's query `<input>` — and both were
   wrong for the same reason: they only fired while that one element held focus. Outside it, `Ctrl+R`
@@ -2149,7 +2168,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     worktree-relative path to open it at.
 - **Plain `↑` recall + history button** — `Composer`'s `recentPrompts` prop (`ChatView`: this chat's own
   user-turn texts via `turnAnchorText`, newest first, deduped **keeping the newest occurrence** — the same
-  recency-first ranking rule as the server history index, the atuin/fzf convention) backs a lightweight
+  recency-first rule the server history index applies to an empty query, the atuin/fzf convention) backs a lightweight
   recall session (`recallIdxRef`) gated so it can never eat a draft: `↑` only steps in when the field is
   **empty** or a recall is already active (older → higher index), `↓` steps newer (past the newest
   restores `""`), any diverging edit or a submit exits the session, and the recalled text lands with the

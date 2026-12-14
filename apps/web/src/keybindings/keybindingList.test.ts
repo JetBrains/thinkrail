@@ -488,6 +488,7 @@ describe("local rows", () => {
 		});
 		expect(entry(shadowed, "search.open")?.yields).toEqual([
 			{ scope: "trees", label: "Ctrl+K", winner: "trees.search" },
+			{ scope: "history", label: "Ctrl+K", winner: "history.previous" },
 		]);
 		expect(entry(shadowed, "arrows.down")?.yields).toEqual([
 			{ scope: "transcript", label: "U", winner: "transcript.copy" },

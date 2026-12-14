@@ -13,7 +13,6 @@
 ../../packages/resource-renderers/src/support/useScrollViewState.ts useScrollViewState
 ../../thinkrail-extensions/ask-user-question/web/AskUserQuestionCard.tsx AskUserQuestionCard
 src/chat/ChatTranscript.tsx useVirtualRows
-src/chat/HistoryOverlay.tsx Highlight
 src/panels/branches.ts useBranchList
 src/panels/useBranchStatus.ts useBranchStatus
 src/panels/useLiveTabContent.ts useLiveTabContent

@@ -865,6 +865,24 @@ export const SHORTCUT_CATALOG: readonly ShortcutCatalogEntry[] = [
 			surface: "history",
 			keys: [UP, DOWN],
 		},
+		{
+			id: "history.previous",
+			title: "shortcuts.history.previous",
+			surface: "history",
+			local: "history.previous",
+		},
+		{
+			id: "history.next",
+			title: "shortcuts.history.next",
+			surface: "history",
+			local: "history.next",
+		},
+		{
+			id: "history.sort",
+			title: "shortcuts.history.sort",
+			surface: "history",
+			local: "history.sort",
+		},
 		{ id: "history.insert", title: "shortcuts.history.insert", surface: "history", keys: [ENTER] },
 		{
 			id: "history.send",

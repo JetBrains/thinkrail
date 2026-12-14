@@ -384,6 +384,7 @@ interface ComposerProps {
 	pullRequestNotice?: string;
 	collapsible?: boolean;
 	holdOpen?: boolean;
+	historyOpen?: boolean;
 	focusKeys?: readonly string[];
 	activity?: StreamStatus | null;
 	activityPreview?: ReactNode;
@@ -441,6 +442,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		pullRequestNotice,
 		collapsible = false,
 		holdOpen = false,
+		historyOpen = false,
 		focusKeys = [],
 		activity = null,
 		activityPreview,
@@ -1346,6 +1348,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 								data-testid="history-open"
 								data-history-trigger
 								label={t("chat.composer.searchHistory")}
+								selected={historyOpen}
+								aria-pressed={historyOpen}
 								onClick={openHistory}
 								{...(islandControl ? { size: islandControl } : {})}
 								className={cn(collapsed && "@max-xs:hidden")}
