@@ -123,12 +123,21 @@ function guardHiddenProviders(runtime: ModelRuntime): ModelRuntime {
 	}
 	if (typeof runtime.refresh === "function") {
 		const original = runtime.refresh.bind(runtime);
-		runtime.refresh = (options) => {
+		runtime.refresh = async (options) => {
 			if (options?.allowNetwork !== true) return original(options);
-			const providers = (
-				options.providers ?? (runtime.getProviders?.() ?? []).map((provider) => provider.id)
-			).filter((id) => !isHiddenProvider(id));
-			return original({ ...options, providers });
+			if (options.providers !== undefined) {
+				const providers = options.providers.filter((id) => !isHiddenProvider(id));
+				return original({ ...options, providers });
+			}
+			const local = await original({ ...options, allowNetwork: false });
+			if (local.aborted || options.signal?.aborted) return local;
+			const providers = (runtime.getProviders?.() ?? [])
+				.map((provider) => provider.id)
+				.filter((id) => !isHiddenProvider(id));
+			const network = await original({ ...options, allowNetwork: true, providers });
+			const errors = new Map(local.errors);
+			for (const [providerId, error] of network.errors) errors.set(providerId, error);
+			return { aborted: local.aborted || network.aborted, errors };
 		};
 	}
 	return runtime;
@@ -436,8 +445,7 @@ export function settledAvailableModels(
 	return accountAvailableModels(runtime);
 }
 
-export type CatalogRefreshRuntime = Pick<ModelRuntime, "refresh"> &
-	Partial<Pick<ModelRuntime, "getProviders">>;
+export type CatalogRefreshRuntime = Pick<ModelRuntime, "refresh">;
 
 export interface CatalogRefreshOutcome {
 	completed: boolean;
@@ -489,19 +497,8 @@ function runCatalogRefresh(runtime: CatalogRefreshRuntime, force: boolean): Prom
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), CATALOG_REFRESH_TIMEOUT_MS);
 	timer.unref?.();
-	const providers = runtime.getProviders
-		? runtime
-				.getProviders()
-				.map((provider) => provider.id)
-				.filter((id) => !isHiddenProvider(id))
-		: undefined;
 	return runtime
-		.refresh({
-			allowNetwork: true,
-			force,
-			signal: controller.signal,
-			...(providers !== undefined ? { providers } : {}),
-		})
+		.refresh({ allowNetwork: true, force, signal: controller.signal })
 		.then((result) => {
 			if (result.aborted) {
 				log.warn(

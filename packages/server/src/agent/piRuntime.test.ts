@@ -767,7 +767,10 @@ test("PI_OFFLINE disables the refresh entirely", () => {
 	expect(calls.length).toBe(0);
 });
 
-test("network catalog refresh excludes hidden providers even with a stored sign-in while keeping local availability intact", async () => {
+test("network catalog refresh excludes hidden providers even with a stored sign-in while keeping local rebuilds intact", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "trpi-catalog-refresh-"));
+	const modelsPath = join(dir, "models.json");
+	writeFileSync(modelsPath, JSON.stringify({ providers: {} }));
 	const paths: string[] = [];
 	const server = Bun.serve({
 		port: 0,
@@ -792,14 +795,34 @@ test("network catalog refresh excludes hidden providers even with a stored sign-
 		}));
 		const runtime = await ModelRuntime.create({
 			credentials,
-			modelsPath: null,
+			modelsPath,
 			allowModelNetwork: false,
 			catalogBaseUrl: server.url.origin,
 		});
 		configurePiRuntime(runtime);
+
+		writeFileSync(
+			modelsPath,
+			JSON.stringify({
+				providers: {
+					"added-later": {
+						baseUrl: "http://added-later.local/v1",
+						apiKey: "sk-added",
+						api: "openai-completions",
+						models: [{ id: "fresh-model", name: "Fresh Model" }],
+					},
+				},
+			}),
+		);
 		await refreshCatalogs(runtime, { force: true });
 		expect(paths.some((path) => path.includes("anthropic"))).toBe(true);
 		expect(paths.some((path) => path.includes("google-ai-ultra"))).toBe(false);
+		expect(runtime.getModel("added-later", "fresh-model")).toBeDefined();
+		expect(
+			runtime
+				.getAvailableSnapshot()
+				.some((m) => m.provider === "added-later" && m.id === "fresh-model"),
+		).toBe(true);
 
 		paths.length = 0;
 		await runtime.refresh({ allowNetwork: false });
@@ -808,6 +831,7 @@ test("network catalog refresh excludes hidden providers even with a stored sign-
 	} finally {
 		configurePiRuntime(null);
 		server.stop(true);
+		rmSync(dir, { recursive: true, force: true });
 		if (priorOffline === undefined) delete process.env.PI_OFFLINE;
 		else process.env.PI_OFFLINE = priorOffline;
 	}
