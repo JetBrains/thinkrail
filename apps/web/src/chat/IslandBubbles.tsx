@@ -12,6 +12,7 @@ import { useT } from "@thinkrail/locales/react";
 import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { cn } from "@thinkrail/ui/utils";
 import { type ComponentProps, type FocusEvent, type ReactNode, useEffect, useState } from "react";
+import { BUBBLE_SIZE } from "./composerGeometry";
 import { QueueCard, queueSize } from "./QueueCard";
 import type { ResourcesCardColumn } from "./resources";
 
@@ -87,12 +88,6 @@ function useQueueCard(queue: SessionQueueState) {
 }
 
 type BubbleTone = "live" | "idle" | "warning";
-
-const BUBBLE_SIZE: Record<BubblePlacement, string> = {
-	island: "h-36 gap-4 px-12",
-	header: "h-20 gap-4 px-8",
-	footer: "h-24 gap-4 px-8",
-};
 
 const BUBBLE_TONE: Record<BubbleTone, string> = {
 	live: "border-primary-muted text-text-default",

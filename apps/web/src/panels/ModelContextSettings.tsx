@@ -15,11 +15,11 @@ import {
 import type { MessageKey } from "@thinkrail/locales";
 import { localeOf, type Translator, t as translate, useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
+import { inputClass } from "@thinkrail/ui/input";
 import { useTreeItem } from "@thinkrail/ui/tree-item";
 import { cn } from "@thinkrail/ui/utils";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
-	SETTINGS_INPUT,
 	SETTINGS_TAG,
 	SettingsChoice,
 	type SettingsChoiceOption,
@@ -175,7 +175,7 @@ function ContextTokensField({
 				aria-describedby={invalid ? errorId : undefined}
 				data-testid={`${testId}-input`}
 				data-setting-clean={dirty ? undefined : ""}
-				className={cn(SETTINGS_INPUT, "w-100 text-right")}
+				className={inputClass("l", "w-100 text-right")}
 			/>
 			{invalid ? (
 				<span id={errorId} className="text-feedback-error tr-text-metadata">

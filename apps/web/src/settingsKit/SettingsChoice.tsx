@@ -92,7 +92,7 @@ function optionClass(layout: SettingsChoiceLayout, selected: boolean, density: b
 	if (layout === "list") {
 		return cn(
 			"flex w-full items-center gap-8 rounded-sm px-8 text-left tr-text-ui transition-colors enabled:hover:bg-control-bg-hovered focus-visible:focus-ring-inset disabled:text-control-disabled-text disabled:[&_span]:text-inherit disabled:[&_svg]:text-inherit data-[pending=true]:bg-feedback-warning-subtle data-[pending=true]:hover:bg-feedback-warning-subtle",
-			density ? "min-h-menu-row" : "py-6",
+			density ? "min-h-menu-row" : "min-h-32",
 			selected ? "bg-control-bg-selected text-text-default" : "text-text-muted",
 		);
 	}
@@ -183,7 +183,7 @@ export function SettingsChoiceGroup<T extends string>({
 									<span
 										className={cn(
 											"flex min-w-0 flex-1 flex-col",
-											layout === "list" && density && option.description && "py-2",
+											layout === "list" && option.description && "py-2",
 										)}
 									>
 										<span

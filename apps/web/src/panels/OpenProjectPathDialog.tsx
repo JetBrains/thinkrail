@@ -9,6 +9,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@thinkrail/ui/dialog";
+import { inputClass } from "@thinkrail/ui/input";
 import { useState } from "react";
 
 export function OpenProjectPathDialog({
@@ -76,7 +77,7 @@ export function OpenProjectPathDialog({
 							value={path}
 							onChange={(event) => setPath(event.target.value)}
 							placeholder={t("panels.openProjectPath.placeholder")}
-							className="w-full rounded-sm border border-control-border-default bg-control-bg px-12 py-8 tr-text-ui text-text-default transition-colors placeholder:text-text-muted focus-visible:border-control-border-active focus-visible:focus-ring"
+							className={inputClass("l", "w-full")}
 						/>
 					</label>
 					<DialogFooter>

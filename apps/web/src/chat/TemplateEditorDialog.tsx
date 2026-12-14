@@ -14,12 +14,13 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@thinkrail/ui/dialog";
+import { inputClass } from "@thinkrail/ui/input";
 import { Textarea } from "@thinkrail/ui/textarea";
 import { useEffect, useState } from "react";
 import { assembleTemplate, stripFrontmatter } from "@/prompt";
 import { useAppStore } from "@/store";
 import { errorText, getTransport, wsErrorCode } from "@/transport";
-import { Field, INPUT_CLASS, ScopeOption, TargetPath, useOpenings } from "./editorFields";
+import { Field, ScopeOption, TargetPath, useOpenings } from "./editorFields";
 import { isNativeCommandName } from "./nativeCommands";
 import { joinPath } from "./repeatSaves";
 
@@ -189,7 +190,7 @@ export function TemplateEditorDialog({
 							onChange={(e) => setName(e.target.value)}
 							placeholder={t("chat.templateEditor.namePlaceholder")}
 							spellCheck={false}
-							className={INPUT_CLASS}
+							className={inputClass("l", "w-full")}
 						/>
 					</Field>
 
@@ -238,7 +239,7 @@ export function TemplateEditorDialog({
 							onChange={(e) => setDescription(e.target.value)}
 							placeholder={t("chat.templateEditor.descriptionPlaceholder")}
 							spellCheck={false}
-							className={INPUT_CLASS}
+							className={inputClass("l", "w-full")}
 						/>
 					</Field>
 
@@ -251,7 +252,7 @@ export function TemplateEditorDialog({
 							onChange={(e) => setArgumentHint(e.target.value)}
 							placeholder={t("chat.templateEditor.argumentHintPlaceholder")}
 							spellCheck={false}
-							className={INPUT_CLASS}
+							className={inputClass("l", "w-full")}
 						/>
 					</Field>
 

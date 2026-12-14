@@ -1692,7 +1692,11 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     before the controls (user-settled 2026-12, round 5: they must not get lost when the box expands). When
     the footer runs short the model picker first folds into its bubble trigger (under 120px left for it),
     and only when even that does not fit do the bubbles take a row of their own above the footer
-    (`footerFit`, re-measured on resize), so Send, its options and Stop are never pushed out of the box. The bubbles keep one element in both rows, so a move never closes the queue card. Resource bubbles show whenever
+    (`footerFit`, re-measured on resize), so Send, its options and Stop are never pushed out of the box.
+    `composerGeometry.ts` is the one source of the composer's fixed sizes — the footer line, the compact
+    picker and the widths `footerFit` reserves, the island and header-island heights (model bubble, shell,
+    collapsed editor, island controls, Stop and Send) and the bubble heights per placement — so the fit
+    math and the classes cannot drift. The bubbles keep one element in both rows, so a move never closes the queue card. Resource bubbles show whenever
     resources are visible, the Resources tool open or not; while the tool shows, a resource bubble
     reveals the tool instead of opening the card (*Superseded (2026-12):* hiding them while the inspector was open;
     *Superseded (2026-12, user-settled):* one per-kind card per bubble and ✓N opening the newest finish's tab). An open queue card holds its last non-empty queue for 500 ms:

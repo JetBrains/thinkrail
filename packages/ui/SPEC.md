@@ -194,12 +194,24 @@ needs a caller-supplied accessible description. Native disabled behavior and hov
   choice cards keep their own primitives or components.
 - The dialog close button and `ToastClose` are `IconButton ghost m`.
 
+## Input fields
+
+`input` is the one definition of a text field's chrome and height. `fieldChrome` is the shared class
+string for border, background, radius, type, placeholder (`text-text-muted`), focus (active border plus
+the outer `focus-ring`), disabled and `aria-invalid` states. `inputClass(size = "l", className?)` adds a
+fixed height and side padding — `m` 24 / 6 (compact fields), `l` 32 / 8 (settings fields, dialog forms,
+searches; it lines up with an L `Button` beside it), `hero` 48 / 12 — and `textareaClass(className?)` adds
+`px-8 py-6` with no fixed height. There is no 20px field. `Input` renders an `<input>` with
+`data-slot="input"` and `data-size`. Call sites pass layout only (width, `min-w-0`, an icon's padding,
+`tr-code-text`). Not fields: inline borderless renames, the 48px palette search bars that own their
+layout, cmdk's `CommandInput` (borderless, 32px), checkboxes, radios, ranges and the composer editor.
+
 ## Primitive invariants
 
 The per-file surface is `button`, `switch`, `dialog`, `dropdown-menu`, `context-menu`, `menu-styles`,
-`popover`, `command` (cmdk combobox body), `textarea`, `tooltip`, `resizable`, `toast`, `tree-row`,
+`popover`, `command` (cmdk combobox body), `input`, `textarea`, `tooltip`, `resizable`, `toast`, `tree-row`,
 `tree-item`, `diff-stat-badge`, `folder-chains`, `toggle-segment`
-(the slim header toggle: active segment on `control-bg-selected` + `text-default`, `data-active` /
+(the slim header toggle, the S height of 20px: active segment on `control-bg-selected` + `text-default`, `data-active` /
 `aria-pressed`, and an explicit `tabIndex={0}` because the macOS WKWebView skips a `<button>` without one
 on Tab — inside a `Toolbar` the roving stop rewrites it at runtime), `skeleton` (`SkeletonRows` / `LoadingRegion`, the one loading placeholder; its usage rules
 live in the web components spec), and `attention-line` (`AttentionLine`, the "Your input is needed · Agent is

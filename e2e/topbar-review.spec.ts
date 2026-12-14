@@ -148,10 +148,10 @@ test("Merge PR offers the allowed methods, deletes the branch on GitHub, and rem
 		await primary.click();
 		const dialog = page.getByTestId("merge-pr-dialog");
 		await expect(dialog).toContainText(`Merge PR #128 into main?`);
-		const methods = page.getByTestId("merge-pr-method").locator("[data-method]");
+		const methods = page.getByTestId("merge-pr-method").getByRole("option");
 		await expect(methods).toHaveCount(2);
-		await expect(methods.nth(0)).toHaveAttribute("data-method", "squash");
-		await expect(methods.nth(0)).toHaveAttribute("aria-pressed", "true");
+		await expect(methods.nth(0)).toHaveAttribute("data-testid", "merge-pr-method-squash");
+		await expect(methods.nth(0)).toHaveAttribute("aria-selected", "true");
 		await expect(page.getByTestId("merge-pr-delete-branch")).toHaveAttribute(
 			"aria-checked",
 			"true",
@@ -161,7 +161,7 @@ test("Merge PR offers the allowed methods, deletes the branch on GitHub, and rem
 			contentType: "image/png",
 		});
 
-		await page.locator('[data-testid="merge-pr-method"] [data-method="merge"]').click();
+		await page.getByTestId("merge-pr-method-merge").click();
 		await page.getByTestId("merge-pr-submit").click();
 		const head = gitAs(workspace.worktreePath, "rev-parse", "HEAD");
 		await expect
@@ -179,9 +179,10 @@ test("Merge PR offers the allowed methods, deletes the branch on GitHub, and rem
 		await revalidate(page);
 		await expect(page.getByTestId("scope-review")).toContainText("PR #129");
 		await primary.click();
-		await expect(
-			page.locator('[data-testid="merge-pr-method"] [data-method="merge"]'),
-		).toHaveAttribute("aria-pressed", "true");
+		await expect(page.getByTestId("merge-pr-method-merge")).toHaveAttribute(
+			"aria-selected",
+			"true",
+		);
 		await page.keyboard.press("Escape");
 		await expect(dialog).toHaveCount(0);
 	} finally {

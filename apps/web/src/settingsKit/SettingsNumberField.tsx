@@ -1,7 +1,8 @@
 import { useT } from "@thinkrail/locales/react";
+import { inputClass } from "@thinkrail/ui/input";
 import { cn } from "@thinkrail/ui/utils";
 import { useId } from "react";
-import { SETTINGS_INPUT, useSettingsDraft } from "./settingsDraft";
+import { useSettingsDraft } from "./settingsDraft";
 
 export function parseSettingsNumber(draft: string, min: number, max: number): number | null {
 	if (!/^\d+$/.test(draft.trim())) return null;
@@ -64,7 +65,7 @@ export function SettingsNumberField({
 					aria-describedby={invalid ? errorId : undefined}
 					data-setting-clean={dirty ? undefined : ""}
 					data-testid={testId}
-					className={cn(SETTINGS_INPUT, "w-64 text-right", className)}
+					className={inputClass("l", cn("w-64 text-right", className))}
 				/>
 				{unit ? <span>{unit}</span> : null}
 			</span>

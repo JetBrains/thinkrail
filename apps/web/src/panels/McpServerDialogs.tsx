@@ -20,9 +20,9 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@thinkrail/ui/dialog";
+import { inputClass } from "@thinkrail/ui/input";
 import { Textarea } from "@thinkrail/ui/textarea";
 import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
-import { cn } from "@thinkrail/ui/utils";
 import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import { randomId } from "@/lib";
 import type { McpServerRow } from "@/store";
@@ -51,9 +51,6 @@ import {
 } from "./mcpEntries";
 import { GITHUB_MCP_RECIPE_JSON, MCP_PRESETS, type McpPreset } from "./mcpPresets";
 import { type McpRowView, mcpConfiguredExposureText, mcpExposureLabel } from "./mcpServerView";
-
-const MCP_INPUT_CLASS =
-	"w-full min-w-0 rounded-sm border border-control-border-default bg-control-bg px-8 py-4 tr-text-ui text-text-default placeholder:text-text-muted focus-visible:border-control-border-active focus-visible:focus-ring disabled:border-control-disabled-border disabled:bg-control-disabled-bg disabled:text-control-disabled-text";
 
 const NAME_REFERENCE = `\${NAME}`;
 
@@ -262,7 +259,7 @@ function ValueRows({
 						placeholder={http ? PLACEHOLDER.headerName : PLACEHOLDER.variableName}
 						value={row.name}
 						onChange={(event) => update(row.id, { name: event.currentTarget.value })}
-						className={cn(MCP_INPUT_CLASS, "w-[40%] tr-code-text")}
+						className={inputClass("l", "w-[40%] min-w-0 tr-code-text")}
 					/>
 					<input
 						aria-label={http ? t("mcp.form.headerValue") : t("mcp.form.variableValue")}
@@ -270,7 +267,7 @@ function ValueRows({
 						placeholder={http ? PLACEHOLDER.headerValue : PLACEHOLDER.variableValue}
 						value={row.value}
 						onChange={(event) => update(row.id, { value: event.currentTarget.value })}
-						className={cn(MCP_INPUT_CLASS, "flex-1 tr-code-text")}
+						className={inputClass("l", "w-full min-w-0 flex-1 tr-code-text")}
 					/>
 					<IconButton
 						icon={Trash2}
@@ -327,7 +324,7 @@ function McpForm({
 					value={draft.name}
 					placeholder={PLACEHOLDER.name}
 					onChange={(event) => onChange({ ...draft, name: event.currentTarget.value })}
-					className={MCP_INPUT_CLASS}
+					className={inputClass("l", "w-full min-w-0")}
 				/>
 			</Field>
 			<Field label={t("mcp.form.transport")}>
@@ -355,7 +352,7 @@ function McpForm({
 						value={draft.url}
 						placeholder={PLACEHOLDER.url}
 						onChange={(event) => onChange({ ...draft, url: event.currentTarget.value })}
-						className={cn(MCP_INPUT_CLASS, "tr-code-text")}
+						className={inputClass("l", "w-full min-w-0 tr-code-text")}
 					/>
 				</Field>
 			) : (
@@ -372,7 +369,7 @@ function McpForm({
 							value={draft.command}
 							placeholder={PLACEHOLDER.command}
 							onChange={(event) => onChange({ ...draft, command: event.currentTarget.value })}
-							className={cn(MCP_INPUT_CLASS, "tr-code-text")}
+							className={inputClass("l", "w-full min-w-0 tr-code-text")}
 						/>
 					</Field>
 					<Field
@@ -427,7 +424,7 @@ function McpForm({
 					data-testid="mcp-form-description"
 					value={draft.description}
 					onChange={(event) => onChange({ ...draft, description: event.currentTarget.value })}
-					className={MCP_INPUT_CLASS}
+					className={inputClass("l", "w-full min-w-0")}
 				/>
 			</Field>
 			{warnings.map((warning) => (

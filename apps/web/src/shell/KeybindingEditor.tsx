@@ -9,6 +9,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@thinkrail/ui/dialog";
+import { inputClass } from "@thinkrail/ui/input";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { webExtensions } from "../extensions";
@@ -752,12 +753,12 @@ export function KeybindingEditor() {
 						}
 						aria-label={t("shortcuts.filter")}
 						data-testid="keybinding-filter"
-						className="h-32 w-full rounded-sm border border-control-border-default bg-control-bg pr-8 pl-24 tr-text-ui text-text-default transition-colors placeholder:text-text-muted focus:border-control-border-active focus-visible:focus-ring"
+						className={inputClass("l", "w-full pl-24")}
 					/>
 				</div>
 				<Button
 					variant={keysMode ? "soft-primary" : "outline"}
-					size="m"
+					size="l"
 					iconLeft={RiKeyboardLine}
 					tabIndex={0}
 					aria-pressed={keysMode}

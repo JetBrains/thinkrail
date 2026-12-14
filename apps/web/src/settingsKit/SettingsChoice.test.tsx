@@ -76,7 +76,7 @@ describe("SettingsChoice markup", () => {
 		}
 	});
 
-	test("a list follows the density's menu-row height unless its caller opts out, keeping its wrapping padding", () => {
+	test("a list follows the density's menu-row height unless its caller opts out to a fixed 32px floor", () => {
 		const list = (density?: boolean) =>
 			choices(
 				renderToStaticMarkup(
@@ -92,11 +92,12 @@ describe("SettingsChoice markup", () => {
 			);
 		for (const option of list()) {
 			expect(option).toContain("min-h-menu-row");
-			expect(option).not.toContain("py-6");
+			expect(option).not.toContain("min-h-32");
 		}
 		for (const option of list(false)) {
 			expect(option).not.toContain("min-h-menu-row");
-			expect(option).toContain("py-6");
+			expect(option).toContain("min-h-32");
+			expect(option).not.toMatch(/\bpy-\d/);
 		}
 	});
 

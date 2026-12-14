@@ -8,12 +8,11 @@ import type { HostEnvironmentStatus } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
 import { Button, IconButton } from "@thinkrail/ui/button";
+import { inputClass } from "@thinkrail/ui/input";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
-import { cn } from "@thinkrail/ui/utils";
 import { type KeyboardEvent, useEffect, useState } from "react";
 import { randomId } from "@/lib";
 import {
-	SETTINGS_INPUT,
 	SettingsGroup,
 	SettingsLine,
 	SettingsNotice,
@@ -33,8 +32,6 @@ import {
 	revertDraftField,
 } from "./environmentDraft";
 import { SETTING, settingProps } from "./settingsCatalog";
-
-const INPUT_CLASS = cn(SETTINGS_INPUT, "min-w-0 tr-code-text");
 
 const AGENT_DIR_PLACEHOLDER = "~/.pi/agent";
 const NAME_PLACEHOLDER = "NAME";
@@ -178,7 +175,7 @@ export function EnvironmentForm({
 									value={draft.agentDir}
 									onChange={(event) => onChange({ ...draft, agentDir: event.currentTarget.value })}
 									onKeyDown={revertOnEscape({ kind: "agentDir" })}
-									className={cn(INPUT_CLASS, "w-[20rem] max-w-full")}
+									className={inputClass("l", "w-[20rem] min-w-0 max-w-full tr-code-text")}
 								/>
 								{issues.agentDir ? (
 									<span
@@ -219,7 +216,7 @@ export function EnvironmentForm({
 											value={entry.name}
 											onChange={(event) => updateVar(entry.id, { name: event.currentTarget.value })}
 											onKeyDown={revertOnEscape({ kind: "name", id: entry.id })}
-											className={cn(INPUT_CLASS, "w-[40%]")}
+											className={inputClass("l", "w-[40%] min-w-0 tr-code-text")}
 										/>
 										<input
 											tabIndex={0}
@@ -233,7 +230,7 @@ export function EnvironmentForm({
 												updateVar(entry.id, { value: event.currentTarget.value })
 											}
 											onKeyDown={revertOnEscape({ kind: "value", id: entry.id })}
-											className={cn(INPUT_CLASS, "flex-1")}
+											className={inputClass("l", "min-w-0 flex-1 tr-code-text")}
 										/>
 										{launchSet ? (
 											<span
