@@ -547,16 +547,16 @@ export function selectWorkspaceSettledReason(
 		isChatWorkspace(workspace)
 	)
 		return null;
-	if (
-		selectWorkspaceIsRunning(state, workspace.id) ||
-		selectWorkspaceNeedsAttention(state, workspace.id)
-	) {
+	if (selectWorkspaceSettleBlocked(state, workspace.id)) {
 		return null;
 	}
 	if (workspace.settledOverride === "settled") {
 		return workspace.settledAt === undefined
 			? { kind: "override" }
 			: { kind: "override", since: workspace.settledAt };
+	}
+	if (selectWorkspaceNeedsAttention(state, workspace.id)) {
+		return null;
 	}
 	if (workspace.settledOverride === "active") return null;
 	if (state.activeWorkspaceId === workspace.id && state.activeWorkspaceLiveLatch) return null;
@@ -719,31 +719,65 @@ export function selectWorkspaceIsRunning(
 	);
 }
 
+function isSessionActivelyWorking(state: SessionState): boolean {
+	return (
+		(state.execution === "running" && state.needsInput === null) || state.backgroundWork === true
+	);
+}
+
 export function selectWorkspaceSettleBlocked(
 	state: SessionStateProjection,
 	workspaceId: string,
 ): boolean {
-	return (
-		selectWorkspaceIsRunning(state, workspaceId) ||
-		selectWorkspaceNeedsAttention(state, workspaceId)
+	return Object.values(state.sessionStateByWorkspace[workspaceId] ?? {}).some((record) =>
+		isSessionActivelyWorking(record.state),
 	);
 }
 
-export function selectProjectNeedsAttention(
-	state: SessionStateProjection,
-	projectId: string,
-): boolean {
+interface ProjectRollupState extends SessionStateProjection {
+	workspaces?: Record<string, Workspace[]>;
+	workspaceSettlingSupported?: boolean;
+}
+
+function settledQuietWorkspaceIds(state: ProjectRollupState, projectId: string): Set<string> | null {
+	if (!state.workspaceSettlingSupported) return null;
+	const rows = state.workspaces?.[projectId];
+	if (!rows) return null;
+	let quiet: Set<string> | null = null;
+	for (const workspace of rows) {
+		if (
+			workspace.settledOverride === "settled" &&
+			!isDefaultWorkspace(workspace) &&
+			!isChatWorkspace(workspace) &&
+			!selectWorkspaceSettleBlocked(state, workspace.id)
+		) {
+			quiet ??= new Set();
+			quiet.add(workspace.id);
+		}
+	}
+	return quiet;
+}
+
+export function selectProjectNeedsAttention(state: ProjectRollupState, projectId: string): boolean {
+	const quiet = settledQuietWorkspaceIds(state, projectId);
 	return Object.values(state.sessionStateByWorkspace).some((records) =>
 		Object.values(records).some(
-			(record) => record.projectId === projectId && sessionNeedsAttention(record.state),
+			(record) =>
+				record.projectId === projectId &&
+				!quiet?.has(record.workspaceId) &&
+				sessionNeedsAttention(record.state),
 		),
 	);
 }
 
-export function selectProjectIsRunning(state: SessionStateProjection, projectId: string): boolean {
+export function selectProjectIsRunning(state: ProjectRollupState, projectId: string): boolean {
+	const quiet = settledQuietWorkspaceIds(state, projectId);
 	return Object.values(state.sessionStateByWorkspace).some((records) =>
 		Object.values(records).some(
-			(record) => record.projectId === projectId && isSessionWorking(record.state),
+			(record) =>
+				record.projectId === projectId &&
+				!quiet?.has(record.workspaceId) &&
+				isSessionWorking(record.state),
 		),
 	);
 }
