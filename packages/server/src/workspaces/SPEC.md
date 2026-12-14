@@ -416,7 +416,9 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   observing HEAD **whenever a worktree watcher starts**: the first observation in a host lifetime seeds,
   while watcher recreation compares against the retained baseline and counts work performed while the
   watcher was absent. `settleWorkspace(id)` / `unsettleWorkspace(id)` — set `"settled"` / `"active"` with `settledAt`,
-  **throw on `kind: "default"`** (the project folder is never shelved); `setWorkspaceReview(id, review |
+  **throw on `kind: "default"`** (the project folder is never shelved); `clearWorkspaceSettledOverride(id)` —
+  drops only a `"settled"` override with its `settledAt`, leaving `lastActiveAt` and `"active"` pins untouched
+  (no-op for unknown ids); `setWorkspaceReview(id, review |
   null, branch)` — persists the snapshot and emits `updated` only when it actually changed, so the periodic
   provider refresh is silent while nothing moves, and **only while the record is still on the branch the
   lookup was made for** — a provider answer is a fact about a branch, and an external worktree can be
