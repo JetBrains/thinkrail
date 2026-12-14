@@ -1,7 +1,15 @@
 import { isImeComposing, twinArrow } from "@thinkrail/ui/keyboard";
 import { useLocalKeys } from "@thinkrail/ui/local-keys";
 import { cn } from "@thinkrail/ui/utils";
-import { type KeyboardEvent, type ReactNode, type Ref, useRef } from "react";
+import {
+	type KeyboardEvent,
+	type ReactNode,
+	type PointerEvent as ReactPointerEvent,
+	type Ref,
+	useEffect,
+	useInsertionEffect,
+	useRef,
+} from "react";
 import { LOCAL_KEY_DEFAULTS } from "../keybindings";
 
 const RANGE_INPUT =
@@ -88,7 +96,37 @@ export function SettingsSlider({
 	const steps = Array.from({ length: Math.round((max - min) / step) }, (_, i) => min + i * step);
 	const low = Math.min(value, marker ?? min);
 	const high = Math.max(value, marker ?? min);
-	const dragging = useRef(false);
+	const drag = useRef<(() => void) | null>(null);
+	const latest = useRef({ onCommit, onCancel });
+	useInsertionEffect(() => {
+		latest.current = { onCommit, onCancel };
+	});
+	const endDrag = (release: boolean) => {
+		drag.current?.();
+		drag.current = null;
+		if (release) latest.current.onCommit();
+		else latest.current.onCancel?.();
+	};
+	useEffect(() => () => drag.current?.(), []);
+	const startDrag = (event: ReactPointerEvent<HTMLInputElement>) => {
+		if (!event.isPrimary || event.button !== 0 || drag.current) return;
+		const pointerId = event.pointerId;
+		const up = (ended: PointerEvent) => {
+			if (ended.pointerId === pointerId) endDrag(true);
+		};
+		const cancel = (ended: PointerEvent) => {
+			if (ended.pointerId === pointerId) endDrag(false);
+		};
+		const abandon = () => endDrag(false);
+		window.addEventListener("pointerup", up, true);
+		window.addEventListener("pointercancel", cancel, true);
+		window.addEventListener("blur", abandon);
+		drag.current = () => {
+			window.removeEventListener("pointerup", up, true);
+			window.removeEventListener("pointercancel", cancel, true);
+			window.removeEventListener("blur", abandon);
+		};
+	};
 
 	const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
 		if (event.defaultPrevented || isImeComposing(event.nativeEvent)) return;
@@ -128,21 +166,11 @@ export function SettingsSlider({
 				onChange={(event) => onChange(Number(event.currentTarget.value))}
 				onKeyDown={onKeyDown}
 				onKeyUp={() => {
-					if (!dragging.current) onCommit();
+					if (!drag.current) onCommit();
 				}}
-				onPointerDown={() => {
-					dragging.current = true;
-				}}
-				onPointerUp={() => {
-					dragging.current = false;
-					onCommit();
-				}}
-				onPointerCancel={() => {
-					dragging.current = false;
-					onCancel?.();
-				}}
+				onPointerDown={startDrag}
 				onBlur={() => {
-					if (!dragging.current) onCommit();
+					if (!drag.current) onCommit();
 				}}
 			/>
 		</SettingsRangeTrack>

@@ -308,15 +308,62 @@ test("a drag is committed only by its own release: Tab mid-drag waits, a cancell
 	await slider.scrollIntoViewIfNeeded();
 	const again = await slider.boundingBox();
 	if (!again) throw new Error("the Density slider has no box");
+	await page.evaluate(() => {
+		window.addEventListener(
+			"pointerdown",
+			(event) => {
+				Reflect.set(window, "__densityPointerId", event.pointerId);
+			},
+			{ capture: true, once: true },
+		);
+	});
 	await page.mouse.move(again.x + 2, again.y + again.height / 2);
 	await page.mouse.down();
 	await expect(value).toHaveText("−2");
-	await slider.dispatchEvent("pointercancel");
+	const pointerId = await page.evaluate(() => Number(Reflect.get(window, "__densityPointerId")));
+	await slider.dispatchEvent("pointercancel", { pointerId, isPrimary: true });
 	await expect(value).toHaveText("Default");
 	await page.mouse.up();
 	await page.keyboard.press("Shift");
 	await expect(value).toHaveText("Default");
 	expect(await html.getAttribute("data-density")).toBeNull();
+});
+
+test("only the pointer that started a drag ends it; a right press released elsewhere leaves keys working", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	const dialog = await openSettingsSection(page, "appearance");
+	const slider = dialog.getByTestId("density-input");
+	const value = dialog.getByTestId("density-value");
+	const html = page.locator("html");
+	await slider.scrollIntoViewIfNeeded();
+	const box = await slider.boundingBox();
+	if (!box) throw new Error("the Density slider has no box");
+	const y = box.y + box.height / 2;
+
+	await page.mouse.move(box.x + box.width - 2, y);
+	await page.mouse.down();
+	await expect(value).toHaveText("+2");
+	for (const type of ["pointerdown", "pointerup"]) {
+		await slider.dispatchEvent(type, { pointerId: 99, isPrimary: false, button: 0 });
+	}
+	await expect(value).toHaveText("+2");
+	expect(await html.getAttribute("data-density")).toBeNull();
+	await page.mouse.up();
+	await expect(html).toHaveAttribute("data-density", "2");
+
+	await dialog.getByTestId("settings-reset-density").click();
+	await expect(html).not.toHaveAttribute("data-density", /./);
+	await page.mouse.move(box.x + box.width / 2, y);
+	await page.mouse.down({ button: "right" });
+	await page.mouse.move(box.x - 200, y - 200);
+	await page.mouse.up({ button: "right" });
+	await page.keyboard.press("Escape");
+	await slider.focus();
+	await page.keyboard.press("ArrowRight");
+	await expect(value).toHaveText("+1");
+	await expect(html).toHaveAttribute("data-density", "1");
 });
 
 test("Settings search finds Density by the words people use for it", async ({ page }) => {
