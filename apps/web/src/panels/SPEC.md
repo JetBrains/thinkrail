@@ -2968,11 +2968,13 @@ own section. The kebab menu (`plan-menu`, a
   back (measured with a `ResizeObserver`, refolded from scratch when the actions or the current view
   change) — a fixed breakpoint cannot, because the actions come and go.
   **Outputs** answers *what did the agent hand me*, the literal shape of Claude's Outputs list: the live
-  artifacts the host flags `published` ([[module-ext-outputs]]), one flat list newest first, no folders,
-  counts or marks; a row is a 16px type icon, the display name and the type (`outputFileLabel`: a known
+  artifacts the host flags `published` ([[module-ext-outputs]]), one flat list newest first, no folders
+  or marks; a row is a pane row ([[web-spacing]] § Row families) with a 14px type icon, the display name
+  and the type (`outputFileLabel`: a known
   type drops its extension and reads `_` as a space, anything else keeps its name and reads "File"), the
   folder appearing only when that name and type repeat (`artifactsModel.outputEntries`); the name is muted
-  until hovered or open. The heading "Outputs" is the panel's stronger section title, without a count.
+  until hovered or open. The heading is the shared pane section heading, "OUTPUTS · N" with the published
+  count (2026-12-14, one heading style for every list group; it was a stronger title without a count).
   Rows keep the shared menu, open gestures, inline rename, hover title (path and change time) and focus
   markup; a deleted output leaves the list (List and Tree keep it with Restore). With none published it
   reads "No outputs yet" and offers **Show all N files**, which switches to List; an extension panel's
