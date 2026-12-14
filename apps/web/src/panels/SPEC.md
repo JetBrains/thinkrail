@@ -2232,7 +2232,7 @@ a project picker, the prompt hero, and the reused
   host-derived `review.reviewing` — the review runs as a hidden subagent, so there is no chat to open),
   the warning `Needs a fix · N` chip, or the
   primary-filled `Check it` button (`plan-start-review` — the standard **small** action button:
-  `h-6`/`tr-text-action`/`control-primary-bg`, the same size as `SendReviewButton`, not an oversized
+  `h-6`/`tr-text-action`/`control-primary-bg`, size M, not an oversized
   `min-h-8` block) for an unsettled reviewable item. The two **status**
   readouts stay always visible (state, not an action); the **`Check it` action reveals on the
   row's hover / keyboard focus**, exactly like the ProjectTree kebab: `[@media(hover:hover)]:opacity-0`

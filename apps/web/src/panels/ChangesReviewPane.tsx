@@ -506,7 +506,7 @@ export function ChangesReviewPane({ tab }: { tab: ChangesTab }) {
 								/>
 								<Button
 									variant="outline"
-									size="m"
+									size="s"
 									iconLeft={Check}
 									data-testid="changes-review-mark-viewed"
 									aria-pressed={viewedSet.has(current.path)}

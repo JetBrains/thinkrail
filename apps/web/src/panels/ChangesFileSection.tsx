@@ -338,7 +338,7 @@ export const ChangesFileSection = memo(function ChangesFileSection({
 					</DropdownMenu>
 					<Button
 						variant="ghost"
-						size="m"
+						size="s"
 						iconLeft={viewed ? CheckboxChecked : CheckboxBlank}
 						selected={viewed}
 						data-testid="changes-section-viewed"

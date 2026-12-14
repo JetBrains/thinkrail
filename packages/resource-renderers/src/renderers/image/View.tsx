@@ -94,7 +94,7 @@ export default function ImageView({
 				/>
 				<Button
 					variant="ghost"
-					size="m"
+					size="s"
 					aria-label={t("viewer.image.actualSize")}
 					data-testid="image-actual-size"
 					onClick={() => updateView("zoom", 1)}

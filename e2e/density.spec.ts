@@ -1,4 +1,5 @@
-import { realpathSync, rmSync } from "node:fs";
+import { realpathSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import {
 	closeSettings,
@@ -614,6 +615,33 @@ test("a two-line menu item keeps its inset at every stop, while one-line items f
 	}
 	await page.evaluate(() => delete document.documentElement.dataset.density);
 	await page.keyboard.press("Escape");
+});
+
+test("a text button in a header strip leaves room for its outside focus ring at every stop", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	const workspace = await createWorkspaceViaDialog(page);
+	writeFileSync(join(workspace.worktreePath, "README.md"), "# sample-project\n\nring room\n");
+	await revealWorkbenchTool(page, "changes");
+	await page.getByTestId("change-item").filter({ hasText: "README.md" }).click();
+	const viewed = page.getByTestId("changes-section-viewed").first();
+	await expect(viewed).toBeVisible();
+	for (const density of [null, "-2", "2"]) {
+		const room = await viewed.evaluate((button, stop) => {
+			const root = document.documentElement;
+			if (stop === null) delete root.dataset.density;
+			else root.dataset.density = stop;
+			const strip = button.parentElement?.closest(".h-panel-header-row");
+			if (!strip) throw new Error("the Viewed button is not in a header strip");
+			const inner = strip.getBoundingClientRect();
+			const own = button.getBoundingClientRect();
+			const border = Number.parseFloat(getComputedStyle(strip).borderBottomWidth);
+			return Math.min(own.top - inner.top, inner.bottom - border - own.bottom);
+		}, density);
+		expect(room, `stop ${density ?? 0}`).toBeGreaterThanOrEqual(2);
+	}
+	await page.evaluate(() => delete document.documentElement.dataset.density);
 });
 
 test("Settings search finds Density by the words people use for it", async ({ page }) => {

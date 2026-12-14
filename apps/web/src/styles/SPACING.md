@@ -129,7 +129,11 @@ their own. Nothing else reads the setting to size itself.
   overrides, so rows keep fitting their buttons: a pane row never drops below the 20px S icon button it
   hosts (20/21 instead of 18/20), and a header strip never below a 24px M button plus its border
   (26/27 instead of 24/26). Lowering those floors means a Button-system size that follows the roles, not
-  smaller stops.
+  smaller stops. A **text** button in a header strip is size S: its focus ring sits 2px outside it, and an
+  M text button leaves 1.5px at Default and 0.5px at the densest stop, so a pane that clips at the strip's
+  top edge cut the ring's top stroke (`Send review` in file/diff tabs and preview toolbars, the Artifacts
+  view picker, a Changes section's *Viewed*, changes review's *Mark viewed*, the image toolbar's *100%*). Ghost icon buttons draw their
+  ring inside and stay M.
 - **Scope.** One-line list rows and header strips follow density. Text size, chat prose, user bubbles and
   the gaps between messages, the top bar, two-line rows (a workspace with its branch, the model picker,
   palette rows with a subtitle) and dialog option rows do not — a `SettingsChoice` placed in a dialog opts out
