@@ -15,6 +15,7 @@ import {
 	type GitDiffScope,
 	INSTALLED_EXTENSIONS_PROTOCOL_VERSION,
 	isLiveResource,
+	isSessionActivelyWorking,
 	isSessionWorking,
 	MCP_PROTOCOL_VERSION,
 	type McpServerResourceSummary,
@@ -43,6 +44,7 @@ import {
 	tallyResources,
 	type WireModel,
 	WORKSPACE_READ_STATE_PROTOCOL_VERSION,
+	WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION,
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
 	type Workspace,
 	type WorkspaceArtifactsSnapshot,
@@ -478,6 +480,10 @@ export function supportsWorkspaceSettling(protocolVersion: number | null): boole
 	return protocolVersion !== null && protocolVersion >= WORKSPACE_SETTLE_PROTOCOL_VERSION;
 }
 
+export function supportsWorkspaceSettlePastAttention(protocolVersion: number | null): boolean {
+	return protocolVersion !== null && protocolVersion >= WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION;
+}
+
 export function supportsSettledRemoval(protocolVersion: number | null): boolean {
 	return protocolVersion !== null && protocolVersion >= SETTLED_REMOVAL_PROTOCOL_VERSION;
 }
@@ -530,6 +536,7 @@ export interface WorkspacePartition {
 
 interface PartitionState extends SessionStateProjection {
 	workspaceSettlingSupported: boolean;
+	workspaceSettleAttentionSupported?: boolean;
 	activeWorkspaceId: string | null;
 	activeWorkspaceLiveLatch: boolean;
 	settleIdleDays: number | null;
@@ -630,6 +637,12 @@ export function settledSince(row: SettledRow, settleIdleDays: number | null): nu
 	}
 }
 
+function selectWorkspaceHasNeedsInput(state: SessionStateProjection, workspaceId: string): boolean {
+	return Object.values(state.sessionStateByWorkspace[workspaceId] ?? {}).some(
+		(record) => record.state.needsInput !== null,
+	);
+}
+
 /** Settled rows across loaded projects that have stayed on the shelf for `settledRemovalDays`. */
 export function selectSettledRemovalCandidates(
 	state: PartitionState & {
@@ -644,6 +657,7 @@ export function selectSettledRemovalCandidates(
 	const candidates: SettledRow[] = [];
 	for (const projectId of Object.keys(state.workspaces)) {
 		for (const row of selectWorkspacePartition(state, projectId, now).settled) {
+			if (selectWorkspaceHasNeedsInput(state, row.workspace.id)) continue;
 			const since = settledSince(row, state.settleIdleDays);
 			if (since !== null && now - since >= days * DAY_MS) candidates.push(row);
 		}
@@ -719,22 +733,26 @@ export function selectWorkspaceIsRunning(
 	);
 }
 
-function isSessionActivelyWorking(state: SessionState): boolean {
-	return (
-		(state.execution === "running" && state.needsInput === null) || state.backgroundWork === true
-	);
+interface SettleBlockedState extends SessionStateProjection {
+	workspaceSettleAttentionSupported?: boolean;
 }
 
 export function selectWorkspaceSettleBlocked(
-	state: SessionStateProjection,
+	state: SettleBlockedState,
 	workspaceId: string,
 ): boolean {
+	if (!state.workspaceSettleAttentionSupported) {
+		return (
+			selectWorkspaceIsRunning(state, workspaceId) ||
+			selectWorkspaceNeedsAttention(state, workspaceId)
+		);
+	}
 	return Object.values(state.sessionStateByWorkspace[workspaceId] ?? {}).some((record) =>
 		isSessionActivelyWorking(record.state),
 	);
 }
 
-interface ProjectRollupState extends SessionStateProjection {
+interface ProjectRollupState extends SettleBlockedState {
 	workspaces?: Record<string, Workspace[]>;
 	workspaceSettlingSupported?: boolean;
 }
@@ -743,7 +761,7 @@ function settledQuietWorkspaceIds(
 	state: ProjectRollupState,
 	projectId: string,
 ): Set<string> | null {
-	if (!state.workspaceSettlingSupported) return null;
+	if (!state.workspaceSettlingSupported || !state.workspaceSettleAttentionSupported) return null;
 	const rows = state.workspaces?.[projectId];
 	if (!rows) return null;
 	let quiet: Set<string> | null = null;

@@ -102,6 +102,12 @@ export function isSessionWorking(state: SessionState): boolean {
 	return state.execution === "running" || state.backgroundWork === true;
 }
 
+export function isSessionActivelyWorking(state: SessionState): boolean {
+	return (
+		(state.execution === "running" && state.needsInput === null) || state.backgroundWork === true
+	);
+}
+
 export function canMarkCompletionUnread(state: SessionState): boolean {
 	return (
 		!isSessionWorking(state) &&

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import {
 	SETTLED_REMOVAL_PROTOCOL_VERSION,
 	type SessionStateRecord,
+	WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION,
 	type Workspace,
 } from "@thinkrail/contracts";
 import { currentTranslator } from "@thinkrail/locales/react";
@@ -65,11 +66,16 @@ function session(
 }
 
 beforeEach(() => {
-	useAppStore.setState({ protocolVersion: 78, workspaceSettlingSupported: true });
+	useAppStore.setState({
+		protocolVersion: WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION,
+		workspaceSettlingSupported: true,
+		workspaceSettleAttentionSupported: true,
+	});
 });
 
 const base = {
 	workspaceSettlingSupported: true,
+	workspaceSettleAttentionSupported: true,
 	sessionStateByWorkspace: {},
 	activeWorkspaceId: null,
 	activeWorkspaceLiveLatch: false,
@@ -188,6 +194,14 @@ describe("selectWorkspaceSettledReason", () => {
 			}),
 		};
 		expect(selectWorkspaceSettleBlocked(bgWithQuestionState, "bg-q")).toBe(true);
+
+		// Pre-v148 hosts retain legacy attention precedence and Settle gating.
+		const pre148Unread = { ...unreadState, workspaceSettleAttentionSupported: false };
+		expect(selectWorkspaceSettleBlocked(pre148Unread, "unread")).toBe(true);
+		expect(selectWorkspaceSettledReason(pre148Unread, ws("unread", parked), NOW)).toBeNull();
+		const pre148Question = { ...liveQuestionState, workspaceSettleAttentionSupported: false };
+		expect(selectWorkspaceSettleBlocked(pre148Question, "live-q")).toBe(true);
+		expect(selectWorkspaceSettledReason(pre148Question, ws("live-q", parked), NOW)).toBeNull();
 	});
 
 	test("project attention and running rollups stay quiet for manually settled workspaces with open questions", () => {
@@ -200,11 +214,16 @@ describe("selectWorkspaceSettledReason", () => {
 		const liveQuestion = ws("live-q");
 		const quietState = {
 			workspaceSettlingSupported: true,
+			workspaceSettleAttentionSupported: true,
 			workspaces: { p1: [settledQuestion] },
 			sessionStateByWorkspace: session("settled-q", { execution: "running", needsInput }),
 		};
 		expect(selectProjectNeedsAttention(quietState, "p1")).toBe(false);
 		expect(selectProjectIsRunning(quietState, "p1")).toBe(false);
+
+		const pre148State = { ...quietState, workspaceSettleAttentionSupported: false };
+		expect(selectProjectNeedsAttention(pre148State, "p1")).toBe(true);
+		expect(selectProjectIsRunning(pre148State, "p1")).toBe(true);
 
 		const legacyState = { ...quietState, workspaceSettlingSupported: false };
 		expect(selectProjectNeedsAttention(legacyState, "p1")).toBe(true);
@@ -212,6 +231,7 @@ describe("selectWorkspaceSettledReason", () => {
 
 		const mixedState = {
 			workspaceSettlingSupported: true,
+			workspaceSettleAttentionSupported: true,
 			workspaces: { p1: [settledQuestion, liveQuestion] },
 			sessionStateByWorkspace: {
 				...session("settled-q", { execution: "running", needsInput }),
@@ -415,15 +435,25 @@ test("removal candidates are rows settled for at least settledRemovalDays, by wh
 				lastActiveAt: NOW - 31 * DAY,
 			}),
 			ws("parked-long", { settledOverride: "settled", settledAt: NOW - 30 * DAY }),
+			ws("parked-question", { settledOverride: "settled", settledAt: NOW - 45 * DAY }),
 			ws("parked-unknown", { settledOverride: "settled" }),
 			ws("pinned", { settledOverride: "active", lastActiveAt: NOW - 90 * DAY }),
 		],
 		p2: [ws("p2-idle", { projectId: "p2", lastActiveAt: NOW - 60 * DAY })],
 	};
+	const needsInput = {
+		interactionId: "tool:q1",
+		kind: "tool-response" as const,
+		toolCallId: "q1",
+	};
 	const ids = (settledRemovalDays: number | null) =>
 		selectSettledRemovalCandidates(
 			{
 				...base,
+				sessionStateByWorkspace: session("parked-question", {
+					execution: "running",
+					needsInput,
+				}),
 				workspaces,
 				settledRemovalDays,
 				protocolVersion: SETTLED_REMOVAL_PROTOCOL_VERSION,
@@ -460,8 +490,13 @@ test("settled capability survives reconnect limbo until the next welcome decides
 	store.setStatus("disconnected");
 	expect(useAppStore.getState().protocolVersion).toBeNull();
 	expect(useAppStore.getState().workspaceSettlingSupported).toBe(true);
+	expect(useAppStore.getState().workspaceSettleAttentionSupported).toBe(true);
+	store.installWelcomeSnapshot(WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION - 1, [], []);
+	expect(useAppStore.getState().workspaceSettlingSupported).toBe(true);
+	expect(useAppStore.getState().workspaceSettleAttentionSupported).toBe(false);
 	store.installWelcomeSnapshot(77, [], []);
 	expect(useAppStore.getState().workspaceSettlingSupported).toBe(false);
+	expect(useAppStore.getState().workspaceSettleAttentionSupported).toBe(false);
 });
 
 describe("the active-workspace live latch", () => {

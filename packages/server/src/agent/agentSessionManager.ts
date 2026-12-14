@@ -49,6 +49,7 @@ import type {
 import {
 	canMarkCompletionUnread,
 	firstPromptOfTexts,
+	isSessionActivelyWorking,
 	isSessionWorking,
 	isTranscriptMessageRole,
 	normalizeSessionTitle,
@@ -606,6 +607,17 @@ export function hasBusySession(workspaceId: string): boolean {
 		if (entry.preflightReleases.size > 0 || entry.heldReservations.size > 0) return true;
 		const state = stateFromEntry(entry);
 		if (isSessionWorking(state) || state.needsInput !== null || state.queuedCount > 0) return true;
+	}
+	return false;
+}
+
+export function hasActivelyWorkingSession(workspaceId: string): boolean {
+	if ((pendingSessionPreparations.get(workspaceId)?.size ?? 0) > 0) return true;
+	for (const [sessionId, entry] of sessions) {
+		if (entry.workspaceId !== workspaceId || isSessionDeleted(sessionId, workspaceId)) continue;
+		if (entry.manualCompactionInProgress || entry.piCompactionInProgress) return true;
+		if (entry.preflightReleases.size > 0 || entry.heldReservations.size > 0) return true;
+		if (isSessionActivelyWorking(stateFromEntry(entry))) return true;
 	}
 	return false;
 }

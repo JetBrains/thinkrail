@@ -44,6 +44,7 @@ import {
 	getSessionResources,
 	getSessionStats,
 	getSessionWorkspaceId,
+	hasActivelyWorkingSession,
 	hasBusySession,
 	hasSession,
 	isHostResourceId,
@@ -996,6 +997,9 @@ const handlers: WsHandlers = {
 		return { ok: true } as const;
 	},
 	"workspace.settle": async (params) => {
+		if (hasActivelyWorkingSession(params.id)) {
+			throw new Error("Workspace has an active agent");
+		}
 		const workspace = settleWorkspace(params.id);
 		await markWorkspaceRead(sessionStateWorkspace(workspace)).catch((err) => {
 			log.warn(`could not mark workspace ${workspace.id} read on settle`, err);
@@ -1004,16 +1008,15 @@ const handlers: WsHandlers = {
 	},
 	"workspace.unsettle": (params) =>
 		withChangeLock(params.id, async () => unsettleWorkspace(params.id)),
-	"workspace.markUnread": async (params) => {
-		const workspace = getWorkspace(params.id);
-		const record = await markWorkspaceUnread(sessionStateWorkspace(workspace));
-		if (record && getWorkspace(params.id).settledOverride === "settled") {
-			await withChangeLock(params.id, async () => {
+	"workspace.markUnread": (params) =>
+		withChangeLock(params.id, async () => {
+			const workspace = getWorkspace(params.id);
+			const record = await markWorkspaceUnread(sessionStateWorkspace(workspace));
+			if (record && workspace.settledOverride === "settled") {
 				clearWorkspaceSettledOverride(params.id);
-			});
-		}
-		return { record };
-	},
+			}
+			return { record };
+		}),
 	"workspace.markRead": async (params) => ({
 		records: await markWorkspaceRead(sessionStateWorkspace(getWorkspace(params.id))),
 	}),

@@ -144,16 +144,21 @@ roster's catalog reads ([[submodule-web-panels]]).
   `override`), which is what the rail's one-time first-move notice announces. Below
   `WORKSPACE_SETTLE_PROTOCOL_VERSION` it returns the host's raw list as `live`, unsorted, and ignores even
   stale persisted settle fields; activation uses the same gate, preserving the legacy host's order and
-  behavior. `workspaceSettlingSupported` records the last completed welcome's verdict rather than clearing
-  during a transient disconnect, so reconnect cannot remount the rail and discard an in-place rename; a
-  later older welcome turns it off authoritatively. On a capable host, rules in order are: a row with an agent
-  actively working (`selectWorkspaceSettleBlocked`: `execution === "running"` without `needsInput`, or
-  `backgroundWork` — a live `ask_user_question` paused on user input without background work is not actively
-  working), or the Default workspace, is live; `settledOverride: "settled"` settles (even past unread results
-  or unanswered questions — manual settle outranks attention, and `selectProjectNeedsAttention` /
-  `selectProjectIsRunning` skip manually-settled non-working workspaces when loaded so open questions stay
-  quiet on collapsed rollups); any remaining `selectWorkspaceNeedsAttention` row stays live (so idle and
-  merged/closed-PR automatic settling never hide unseen results or unanswered questions);
+  behavior. `workspaceSettlingSupported` and `workspaceSettleAttentionSupported`
+  (`WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION`, v148) record the last completed welcome's verdicts rather
+  than clearing during a transient disconnect, so reconnect cannot remount the rail and discard an in-place
+  rename; a later older welcome turns them off authoritatively. On a v148+ host, rules in order are: a row
+  with an agent actively working (`selectWorkspaceSettleBlocked`: contracts' `isSessionActivelyWorking` —
+  `execution === "running"` without `needsInput`, or `backgroundWork`, so a live `ask_user_question` paused
+  on user input without background work is not actively working), or the Default workspace, is live;
+  `settledOverride: "settled"` settles (even past unread results or unanswered questions — manual settle
+  outranks attention, and `selectProjectNeedsAttention` / `selectProjectIsRunning` skip manually-settled
+  non-working workspaces when loaded so open questions stay quiet on collapsed rollups); any remaining
+  `selectWorkspaceNeedsAttention` row stays live (so idle and merged/closed-PR automatic settling never hide
+  unseen results or unanswered questions); below v148 (`workspaceSettleAttentionSupported: false`),
+  `selectWorkspaceSettleBlocked` falls back to `selectWorkspaceIsRunning || selectWorkspaceNeedsAttention`
+  and collapsed rollups keep legacy behavior so an older host's `workspace.markUnread` can never strand a
+  manually-settled row;
   `"active"` keeps live (the user's word beats the latch below — settling the row you are in must move
   it); the active workspace while **`activeWorkspaceLiveLatch`** holds is live; a `review.state` of
   `merged`/`closed` with a valid `changedAt` and no newer `lastActiveAt` settles (an incomplete settled
@@ -161,7 +166,9 @@ roster's catalog reads ([[submodule-web-panels]]).
   otherwise idle longer than **`settleIdleDays`** (mirrored from `AppConfig`, `null` = never) settles.
   `settledSince` dates a settled row (override `settledAt`, review `changedAt`, idle `lastActiveAt +
   settleIdleDays`), and `selectSettledRemovalCandidates` returns rows settled at least
-  **`settledRemovalDays`** (mirrored, `null` = never) and only on a host at
+  **`settledRemovalDays`** (mirrored, `null` = never) — excluding rows with any session awaiting input
+  (`needsInput !== null`), so removal notices, counts, and the dialog agree with the host's `hasBusySession`
+  guard — and only on a host at
   `SETTLED_REMOVAL_PROTOCOL_VERSION` (`supportsSettledRemoval`; a rolled-back host can still carry the
   persisted setting); `settledRemovalReview` (`{ projectId | null } |
   null`) is which review dialog is open. The caller picks the **`order`** (`WorkspaceOrder`): `"created"` (the default) reverses the host's
