@@ -77,7 +77,7 @@ mapped into Tailwind by `index.css`'s `@theme inline` — the same shape as `--p
 
 | Role | Value | Utilities | Keeps equal |
 |---|---|---|---|
-| `--panel-header-row-height` | `28px` | `h-` / `w-panel-header-row` | the height of every header strip (tab strips, pane headers, chat toolbar, bottom tool rail, the file/diff/review toolbars) and the width of its full-height square actions |
+| `--panel-header-row-height` | `28px` | `h-` / `w-panel-header-row` | the height of every header strip (tab strips, pane headers, chat toolbar, bottom tool rail, the file/diff/review and preview toolbars, the PDF and image renderers' toolbars) and the width of its full-height square actions |
 | `--panel-header-control-height` | `calc(var(--panel-header-row-height) - var(--space-4))` | `h-panel-header-control` | every control floating inside a header strip, so it keeps clearing the strip’s 1px border whenever the header height changes |
 | `--panel-row-height` | `22px` | `h-` / `min-h-` / `size-panel-row` | every one-line side-pane row (file, change, spec, project, workspace, Review file, TODO, Context, plan file, Artifacts output), pane section headers, and the row-height icon buttons inside them |
 | `--menu-row-height` | `26px` | `h-` / `min-h-menu-row` | every menu and picker item (`menuItemClass`, `CommandItem`), the Settings nav, `SettingsChoice` list options and one-line command-palette rows |
