@@ -647,7 +647,8 @@ re-opened transcripts provider-valid.
     same preparation/compaction/reservation checks plus contracts' `isSessionActivelyWorking`, rejecting active
     execution or background work while allowing a paused question without background work);
     **`hasPendingInputSession(workspace)`** (async live + disk-only check for any `needsInput !== null`
-    session, used by `workspace.removeSettled` so post-restart disk-only questions are also kept); `removeSession`/`disposeAllSessions`;
+    session, used by `workspace.removeSettled` so post-restart disk-only questions are also kept);
+    **`isSessionStateInitialized()`** (whether the host's receipt baseline is ready); `removeSession`/`disposeAllSessions`;
     **`removeWorkspaceSessions(workspaceId, cwd?)`** (the **archive teardown**: close session admission for
     the workspace before its first await, capture every registered parent, synchronously close its resource
     owners, and start parent abort/removal while concurrently draining preparations from the retired

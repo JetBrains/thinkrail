@@ -2009,6 +2009,10 @@ async function collectSessionStateSources(
 	return records;
 }
 
+export function isSessionStateInitialized(): boolean {
+	return receipts()?.baselineComplete === true;
+}
+
 function initializedReceipts(): SessionReceipts {
 	const current = receipts();
 	if (!current?.baselineComplete) throw new Error("Session state is not initialized");
