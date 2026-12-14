@@ -466,6 +466,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		if (attachmentCount === 0) setSubmitError(null);
 	}, [attachmentCount]);
 	const [mentionActiveIndex, setMentionActiveIndex] = useState(0);
+	const mentionMenu = useRef<HTMLDivElement>(null);
 	const [mentionDismissed, setMentionDismissed] = useState(false);
 	const [sendMenuOpen, setSendMenuOpen] = useState(false);
 	const recallIdxRef = useRef<number | null>(null);
@@ -533,6 +534,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 
 	const mentionOpen =
 		!uploading && !mentionDismissed && mentionQuery !== null && mentionCandidates.length > 0;
+	useEffect(() => {
+		if (!mentionOpen) return;
+		mentionMenu.current
+			?.querySelectorAll<HTMLElement>('[data-testid="mention-item"]')
+			[mentionActiveIndex]?.scrollIntoView({ block: "nearest" });
+	}, [mentionOpen, mentionActiveIndex, mentionCandidates]);
 
 	const focusSelection = usePendingSelection(ref, setCaret);
 
@@ -1017,6 +1024,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 				/>
 			) : mentionOpen ? (
 				<div
+					ref={mentionMenu}
 					data-testid="mention-menu"
 					className={cn(
 						"absolute left-12 max-h-[40vh] w-[min(28rem,90%)] overflow-y-auto rounded-md border border-border-default bg-container-elevated-bg p-4 shadow-[var(--shadow-md)]",

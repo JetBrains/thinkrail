@@ -5,7 +5,7 @@ import { IconButton } from "@thinkrail/ui/button";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { Popover, PopoverAnchor, PopoverContent } from "@thinkrail/ui/popover";
 import { cn } from "@thinkrail/ui/utils";
-import { type KeyboardEvent, type RefObject, useId, useRef, useState } from "react";
+import { type KeyboardEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { formatCount } from "../format";
 import { FILTER_LABEL } from "./copy";
 import { applySuggestion, type Suggestion, suggestionsFor, tokenAt } from "./query";
@@ -56,6 +56,17 @@ export function SearchBox({
 	const suggestions = open ? suggestionsFor(token, vocabulary, keys) : [];
 	const shown = suggestions.length > 0;
 	const picked = active >= 0 && active < suggestions.length ? active : -1;
+	const hovered = useRef(false);
+	useEffect(() => {
+		if (hovered.current) {
+			hovered.current = false;
+			return;
+		}
+		if (picked < 0) return;
+		list.current
+			?.querySelectorAll<HTMLElement>('[role="option"]')
+			[picked]?.scrollIntoView({ block: "nearest" });
+	}, [picked, suggestions]);
 
 	const move = (next: string, at: number) => {
 		onChange(next);
@@ -74,22 +85,16 @@ export function SearchBox({
 		const applied = applySuggestion(value, token, suggestion);
 		move(applied.text, applied.caret);
 	};
-	const step = (next: number) => {
-		setActive(next);
-		list.current
-			?.querySelectorAll<HTMLElement>('[role="option"]')
-			[next]?.scrollIntoView({ block: "nearest" });
-	};
 	const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
 		if (isImeComposing(event.nativeEvent)) return;
 		if (shown && event.key === "ArrowDown") {
 			event.preventDefault();
-			step((picked + 1) % suggestions.length);
+			setActive((picked + 1) % suggestions.length);
 			return;
 		}
 		if (shown && event.key === "ArrowUp") {
 			event.preventDefault();
-			step(picked <= 0 ? suggestions.length - 1 : picked - 1);
+			setActive(picked <= 0 ? suggestions.length - 1 : picked - 1);
 			return;
 		}
 		const choice = suggestions[Math.max(picked, 0)];
@@ -195,7 +200,11 @@ export function SearchBox({
 							data-key={suggestion.key}
 							data-value={suggestion.kind === "value" ? suggestion.value : ""}
 							onMouseDown={(event) => event.preventDefault()}
-							onMouseMove={() => setActive(index)}
+							onMouseMove={() => {
+								if (index === picked) return;
+								hovered.current = true;
+								setActive(index);
+							}}
 							onClick={() => take(suggestion)}
 							onKeyDown={(event) => {
 								if (event.key === "Enter") take(suggestion);

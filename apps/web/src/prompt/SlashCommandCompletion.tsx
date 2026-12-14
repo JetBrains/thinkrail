@@ -7,7 +7,7 @@ import {
 import { useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import { cn } from "@thinkrail/ui/utils";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 export type SlashCommandItem = Omit<SlashCommandInfo, "source"> & {
 	source: SlashCommandInfo["source"] | "builtin";
@@ -188,8 +188,15 @@ export function SlashCommandMenu<T extends SlashCommandItem>({
 	footer?: ReactNode;
 }) {
 	const t = useT();
+	const menu = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		menu.current
+			?.querySelectorAll<HTMLElement>('[data-testid="slash-command"]')
+			[activeIndex]?.scrollIntoView({ block: "nearest" });
+	}, [activeIndex, commands]);
 	return (
 		<div
+			ref={menu}
 			data-testid="slash-menu"
 			className={cn(
 				"max-h-[40vh] w-[min(28rem,90%)] overflow-y-auto rounded-md border border-border-default bg-container-elevated-bg p-4 shadow-[var(--shadow-md)]",

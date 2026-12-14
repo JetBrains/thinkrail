@@ -9,6 +9,7 @@ import {
 	openFixtureProject,
 	openPersistedChat,
 	openSettingsSection,
+	openWorkspaceChat,
 	revealWorkbenchTool,
 } from "./fixtures/app";
 import { commitFile } from "./fixtures/git";
@@ -695,6 +696,33 @@ test("one- and two-line pane rows and Settings one-line rows sit on their family
 		expect(await height(area), `area at ${stop ?? 0}`).toBeCloseTo(menu, 1);
 		expect(await height(entry), `entry at ${stop ?? 0}`).toBeCloseTo(menu, 1);
 	}
+	await setStop(page, null);
+});
+
+test("the slash menu keeps the keyboard's choice in view when it wraps to a row below the fold", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1440, height: 550 });
+	await openWorkspaceChat(page);
+	await setStop(page, "2");
+	const input = page.getByTestId("chat-input");
+	await input.fill("/");
+	const menu = page.getByTestId("slash-menu");
+	const rows = menu.getByTestId("slash-command");
+	await expect(rows.first()).toBeVisible();
+	expect(await menu.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+	await input.press("ArrowUp");
+	await expect
+		.poll(() =>
+			rows.last().evaluate((row) => {
+				const own = row.getBoundingClientRect();
+				const frame = row.parentElement?.getBoundingClientRect();
+				return (
+					frame !== undefined && own.top >= frame.top - 0.5 && own.bottom <= frame.bottom + 0.5
+				);
+			}),
+		)
+		.toBe(true);
 	await setStop(page, null);
 });
 
