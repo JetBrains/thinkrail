@@ -239,7 +239,10 @@ unit-tested on a fake DOM (`settingsFakeDom.test.ts`, which also parses static m
   on it) edits it with no `pointerdown`, so a `mousedown` with no drag live starts one owned by the mouse
   pointer: it commits on the mouse's `pointerup`, which fires only once every button is up. A bare `mouseup`
   with no buttons would not do — a tap elsewhere emits a compatibility one mid-chord. Key-up and blur commit keyboard edits but are ignored while a drag is live (Tab
-  mid-drag would otherwise commit it early). `inputRef` exposes the range. It owns Page Up / Page Down as well — a
+  mid-drag would otherwise commit it early). A native `change` with no drag live commits too: an
+  assistive-tech adjustment (VoiceOver's increment) sends only `input` and `change`, with no pointer or key to
+  release, and once left a draft that switching sections discarded; during a drag it is ignored, since
+  Chromium also fires it when the range blurs. `inputRef` exposes the range. It owns Page Up / Page Down as well — a
   tenth of the range, never less than a step (the native range's own page step, now through the same path)
   — because the native key changed the value behind the reveal below. After a keyboard step it scrolls itself
   to the nearest edge on the next frame (`revealNextFrame`), because a step can reflow the page above it and

@@ -61,6 +61,11 @@ export function revealNextFrame(input: HTMLElement | null): void {
 	requestAnimationFrame(() => input?.scrollIntoView({ block: "nearest", inline: "nearest" }));
 }
 
+function assignRef<T>(ref: Ref<T> | undefined, value: T | null): void {
+	if (typeof ref === "function") ref(value);
+	else if (ref) ref.current = value;
+}
+
 export interface SettingsSliderProps {
 	label: string;
 	valueText?: string | undefined;
@@ -131,6 +136,18 @@ export function SettingsSlider({
 		track((ended) => ended.pointerId === pointerId);
 	};
 	const startMouseDrag = () => track((ended) => ended.pointerType === "mouse");
+	const attach = (node: HTMLInputElement | null) => {
+		assignRef(inputRef, node);
+		if (!node) return;
+		const settle = () => {
+			if (!drag.current) latest.current.onCommit();
+		};
+		node.addEventListener("change", settle);
+		return () => {
+			node.removeEventListener("change", settle);
+			assignRef(inputRef, null);
+		};
+	};
 
 	const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
 		if (event.defaultPrevented || isImeComposing(event.nativeEvent)) return;
@@ -155,7 +172,7 @@ export function SettingsSlider({
 			marker={marker}
 		>
 			<input
-				ref={inputRef}
+				ref={attach}
 				type="range"
 				tabIndex={0}
 				min={min}

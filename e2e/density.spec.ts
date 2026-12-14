@@ -525,6 +525,51 @@ test("a mouse chord that starts outside the slider applies when its last button 
 	await expect(html).toHaveAttribute("data-density", "2");
 });
 
+async function adjustLikeAssistiveTech(slider: Locator, value: number): Promise<void> {
+	await slider.evaluate((input, next) => {
+		if (!(input instanceof HTMLInputElement)) throw new Error("not an input");
+		Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+			input,
+			String(next),
+		);
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+		input.dispatchEvent(new Event("change", { bubbles: true }));
+	}, value);
+}
+
+test("an assistive-tech adjustment, which sends only input and change, applies and saves", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	const dialog = await openSettingsSection(page, "appearance");
+	const density = dialog.getByTestId("density-input");
+	await density.scrollIntoViewIfNeeded();
+	await adjustLikeAssistiveTech(density, 1);
+	await expect(page.locator("html")).toHaveAttribute("data-density", "1");
+	await expect(dialog.getByTestId("density-value")).toHaveText("+1");
+	await openSettingsSection(page, "text");
+	const weight = dialog.getByTestId("font-weight-input");
+	await weight.scrollIntoViewIfNeeded();
+	await adjustLikeAssistiveTech(weight, 20);
+	await expect(dialog.getByTestId("font-weight-value")).toHaveText("+20");
+	await openSettingsSection(page, "appearance");
+	await openSettingsSection(page, "text");
+	await expect(dialog.getByTestId("font-weight-value")).toHaveText("+20");
+	await expect
+		.poll(() =>
+			page.evaluate(() =>
+				getComputedStyle(document.documentElement)
+					.getPropertyValue("--tr-font-weight-offset")
+					.trim(),
+			),
+		)
+		.toBe("20");
+	await adjustLikeAssistiveTech(weight, 0);
+	await expect(dialog.getByTestId("font-weight-value")).toHaveText("Default");
+	await openSettingsSection(page, "appearance");
+	await dialog.getByTestId("settings-reset-density").click();
+});
+
 test("Settings search finds Density by the words people use for it", async ({ page }) => {
 	await openFixtureProject(page);
 	await openSettingsSection(page, "chat");
