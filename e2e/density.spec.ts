@@ -355,15 +355,97 @@ test("only the pointer that started a drag ends it; a right press released elsew
 
 	await dialog.getByTestId("settings-reset-density").click();
 	await expect(html).not.toHaveAttribute("data-density", /./);
-	await page.mouse.move(box.x + box.width / 2, y);
+	await slider.scrollIntoViewIfNeeded();
+	const range = await slider.boundingBox();
+	if (!range) throw new Error("the Density slider has no box");
+	const middle = { x: range.x + range.width / 2, y: range.y + range.height / 2 };
+	expect(
+		await page.evaluate(
+			({ x, y }) => document.elementFromPoint(x, y)?.getAttribute("data-testid") ?? null,
+			middle,
+		),
+	).toBe("density-input");
+	await page.evaluate(() => {
+		window.addEventListener("contextmenu", (event) => event.preventDefault(), {
+			capture: true,
+			once: true,
+		});
+	});
+	await page.mouse.move(middle.x, middle.y);
 	await page.mouse.down({ button: "right" });
-	await page.mouse.move(box.x - 200, y - 200);
+	await page.mouse.move(middle.x - 200, middle.y - 200);
 	await page.mouse.up({ button: "right" });
-	await page.keyboard.press("Escape");
+	await expect(value).toHaveText("Default");
 	await slider.focus();
 	await page.keyboard.press("ArrowRight");
 	await expect(value).toHaveText("+1");
 	await expect(html).toHaveAttribute("data-density", "1");
+});
+
+test("a second finger's touch edits and commits on its own release while another finger rests", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	const dialog = await openSettingsSection(page, "appearance");
+	const slider = dialog.getByTestId("density-input");
+	const html = page.locator("html");
+	await slider.scrollIntoViewIfNeeded();
+	const box = await slider.boundingBox();
+	if (!box) throw new Error("the Density slider has no box");
+	const cdp = await page.context().newCDPSession(page);
+	await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 2 });
+	const y = box.y + box.height / 2;
+	const panel = await dialog.boundingBox();
+	if (!panel) throw new Error("the Settings dialog has no box");
+	const resting = { x: panel.x + panel.width - 40, y: panel.y + panel.height - 20, id: 0 };
+	await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [resting] });
+	await cdp.send("Input.dispatchTouchEvent", {
+		type: "touchStart",
+		touchPoints: [resting, { x: box.x + box.width / 2, y, id: 1 }],
+	});
+	for (const fraction of [0.7, 0.9, 1]) {
+		await cdp.send("Input.dispatchTouchEvent", {
+			type: "touchMove",
+			touchPoints: [resting, { x: box.x + (box.width - 2) * fraction, y, id: 1 }],
+		});
+	}
+	await expect(dialog.getByTestId("density-value")).toHaveText("+2");
+	expect(await html.getAttribute("data-density")).toBeNull();
+	await cdp.send("Input.dispatchTouchEvent", {
+		type: "touchEnd",
+		touchPoints: [{ x: box.x + box.width - 2, y, id: 1 }],
+	});
+	await expect(html).toHaveAttribute("data-density", "2");
+	await expect(dialog.getByTestId("density-value")).toHaveText("+2");
+	await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [resting] });
+});
+
+test("a Text weight drag abandoned by leaving the window restores the saved weight without saving", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	const dialog = await openSettingsSection(page, "text");
+	const slider = dialog.getByTestId("font-weight-input");
+	const value = dialog.getByTestId("font-weight-value");
+	const offset = () =>
+		page.evaluate(() =>
+			getComputedStyle(document.documentElement).getPropertyValue("--tr-font-weight-offset").trim(),
+		);
+	const saved = await offset();
+	await slider.scrollIntoViewIfNeeded();
+	const box = await slider.boundingBox();
+	if (!box) throw new Error("the Text weight slider has no box");
+	const y = box.y + box.height / 2;
+	await page.mouse.move(box.x + box.width / 2, y);
+	await page.mouse.down();
+	await page.mouse.move(box.x + box.width - 2, y, { steps: 3 });
+	await expect(value).not.toHaveText("Default");
+	await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+	await expect(value).toHaveText("Default");
+	await page.mouse.up();
+	await page.keyboard.press("Shift");
+	await expect(value).toHaveText("Default");
+	expect(await offset()).toBe(saved);
 });
 
 test("Settings search finds Density by the words people use for it", async ({ page }) => {

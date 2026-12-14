@@ -375,6 +375,10 @@ function WeightRow({
 								previewFontWeightOffset(next);
 							}}
 							onCommit={commitDraft}
+							onCancel={() => {
+								setDraft(String(value));
+								previewFontWeightOffset(null);
+							}}
 						/>
 					</SettingsSliderScale>
 				}

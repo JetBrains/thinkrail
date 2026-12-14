@@ -231,12 +231,12 @@ unit-tested on a fake DOM (`settingsFakeDom.test.ts`, which also parses static m
   `density={false}` keeps the content-sized, wrapping `py-6` option for a choice in a dialog (the Extensions
   install dialog's scope picker), which density deliberately leaves alone.
 - **`SettingsSlider`** is a native range over `SettingsRangeTrack`; it steps on ←/→ itself so the walk
-  sees only the edges. A drag belongs to the primary-button, primary pointer that started it: the window
-  (capture phase) watches that `pointerId` alone, so a second finger or a release outside the range neither
-  ends nor strands it; its pointer-up commits, its `pointercancel` (a touch that turns into a scroll) or a
-  window blur abandons it through `onCancel`. Key-up and blur commit keyboard edits but are ignored while a
-  drag is live (Tab mid-drag would otherwise commit it early); a right press never starts one. `inputRef`
-  exposes the range. It owns Page Up / Page Down as well — a
+  sees only the edges. A drag belongs to whichever pointer pressed the range first — any finger, pen or
+  mouse button, since the native range edits on all of them: the window (capture phase) watches that
+  `pointerId` alone, so another finger's events or a release outside the range neither end nor strand it;
+  its pointer-up commits, its `pointercancel` (a touch that turns into a scroll) or a window blur abandons
+  it through `onCancel`. Key-up and blur commit keyboard edits but are ignored while a drag is live (Tab
+  mid-drag would otherwise commit it early). `inputRef` exposes the range. It owns Page Up / Page Down as well — a
   tenth of the range, never less than a step (the native range's own page step, now through the same path)
   — because the native key changed the value behind the reveal below. After a keyboard step it scrolls itself
   to the nearest edge on the next frame (`revealNextFrame`), because a step can reflow the page above it and

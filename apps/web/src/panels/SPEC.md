@@ -1404,7 +1404,8 @@ a project picker, the prompt hero, and the reused
   **`TextFontsSettings`** (**Text & fonts**) composes, from `FONTS_PROTOCOL_VERSION`
   ([[submodule-web-fonts]] applies what they save), an **Interface** group (`InterfaceFontsGroup`: the
   Interface font picker; **Text weight**, a cheap `SettingsSlider` −70…+130 in steps of 10 that shifts code
-  weights too, previewed through the fonts runtime while it moves and saved once on release — when a chosen
+  weights too, previewed through the fonts runtime while it moves and saved once on release (an abandoned
+  drag — window blur, a cancelled touch — restores the saved weight and its preview unsaved) — when a chosen
   named family does not change between the range's ends on this device, a static face with only regular
   and bold, an info notice under it says so and points at variable fonts, and one that changes only one way
   says it moves in steps; Interface fallback fonts), a **Code** group (`CodeFontsGroup`: the Code font

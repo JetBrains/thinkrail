@@ -109,7 +109,7 @@ export function SettingsSlider({
 	};
 	useEffect(() => () => drag.current?.(), []);
 	const startDrag = (event: ReactPointerEvent<HTMLInputElement>) => {
-		if (!event.isPrimary || event.button !== 0 || drag.current) return;
+		if (drag.current) return;
 		const pointerId = event.pointerId;
 		const up = (ended: PointerEvent) => {
 			if (ended.pointerId === pointerId) endDrag(true);
