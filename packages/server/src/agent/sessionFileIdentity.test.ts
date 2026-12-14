@@ -18,13 +18,20 @@ const file = (body: string) => {
 	return path;
 };
 
-test("an empty or blank session file is not a session, so it cannot fail the listing", async () => {
-	expect(await readSessionFileIdentity(file(""))).toBeNull();
-	expect(await readSessionFileIdentity(file("\n  \r\n"))).toBeNull();
+test("a strict scan still rejects an empty transcript, so reconnect and disk lookups never see it as absent", async () => {
+	await expect(readSessionFileIdentity(file(""))).rejects.toThrow("unreadable or malformed");
+	await expect(readSessionFileIdentity(file("\n  \r\n"))).rejects.toThrow(
+		"unreadable or malformed",
+	);
 });
 
-test("a file with content but no readable header still fails loudly", async () => {
-	await expect(readSessionFileIdentity(file('{"type":"sess'))).rejects.toThrow(
+test("the state snapshot may skip an empty or blank transcript", async () => {
+	expect(await readSessionFileIdentity(file(""), { skipEmpty: true })).toBeNull();
+	expect(await readSessionFileIdentity(file("\n  \r\n"), { skipEmpty: true })).toBeNull();
+});
+
+test("content without a readable header fails loudly even for the snapshot", async () => {
+	await expect(readSessionFileIdentity(file('{"type":"sess'), { skipEmpty: true })).rejects.toThrow(
 		"unreadable or malformed",
 	);
 });

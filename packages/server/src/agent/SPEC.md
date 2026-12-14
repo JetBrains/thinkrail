@@ -778,7 +778,7 @@ re-opened transcripts provider-valid.
       ([[submodule-server-extensions]], registered in [[pi-compatibility]]). That keeps the structured
       card and its answer channel paired: an installed terminal questionnaire must not replace execution
       with `ui.input` while the web client renders our card. Its other tools, commands and hooks stay
-      available.
+      available. The one exception is `session.stateList` (`listSessionStates`): it skips a transcript with no content at all, since that holds no session and must not fail every chat's state; reconnect, disk lookups and every other strict scan still fail on it.
 
     An eligible live call is **sequential and blocking**: after validation its `execute` waits for
     `session.respondToTool`, then returns the person's real response through the tool's own envelope as

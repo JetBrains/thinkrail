@@ -1763,7 +1763,10 @@ function hasErrorCode(error: unknown, code: string): boolean {
 }
 
 /** Null when the file is not a pi session: pi's own listing skips those too. */
-export async function readSessionFileIdentity(path: string): Promise<SessionFileIdentity | null> {
+export async function readSessionFileIdentity(
+	path: string,
+	options: { skipEmpty?: boolean } = {},
+): Promise<SessionFileIdentity | null> {
 	const input = createReadStream(path, { encoding: "utf8" });
 	const lines = createInterface({ input, crlfDelay: Number.POSITIVE_INFINITY });
 	try {
@@ -1787,7 +1790,7 @@ export async function readSessionFileIdentity(path: string): Promise<SessionFile
 			const headerCwd = Reflect.get(entry, "cwd");
 			return { id, cwd: typeof headerCwd === "string" ? headerCwd : "" };
 		}
-		if (!sawContent) return null;
+		if (!sawContent && options.skipEmpty) return null;
 		throw new Error("session header is missing");
 	} catch (error) {
 		throw new Error(`Session transcript is unreadable or malformed: ${path}`, { cause: error });
@@ -1800,6 +1803,7 @@ export async function readSessionFileIdentity(path: string): Promise<SessionFile
 async function scanSessionFiles(
 	cwd: string,
 	excludedPaths: ReadonlySet<string> = new Set(),
+	options: { skipEmpty?: boolean } = {},
 ): Promise<ScannedSessionFile[]> {
 	const dir = defaultSessionDirectory(cwd);
 	let names: string[];
@@ -1815,7 +1819,7 @@ async function scanSessionFiles(
 		const path = join(dir, name);
 		if (excludedPaths.has(resolve(path))) continue;
 		try {
-			const identity = await readSessionFileIdentity(path);
+			const identity = await readSessionFileIdentity(path, options);
 			if (identity) scanned.push({ path, ok: true, identity });
 		} catch (error) {
 			scanned.push({
@@ -1831,8 +1835,9 @@ async function scanSessionFiles(
 async function listSessionInfosStrict(
 	cwd: string,
 	excludedPaths: ReadonlySet<string> = new Set(),
+	options: { skipEmpty?: boolean } = {},
 ): Promise<SessionInfo[]> {
-	const scanned = await scanSessionFiles(cwd, excludedPaths);
+	const scanned = await scanSessionFiles(cwd, excludedPaths, options);
 	const broken = scanned.find((file) => !file.ok);
 	if (broken && !broken.ok) throw broken.error;
 	const infos = await SessionManager.list(cwd);
@@ -1914,13 +1919,17 @@ interface CollectedSessionState {
 async function collectSessionStates(
 	workspaces: readonly SessionStateWorkspace[],
 	baseline: boolean,
+	skipEmpty = false,
 ): Promise<SessionStateRecord[]> {
-	return (await collectSessionStateSources(workspaces, baseline)).map(({ record }) => record);
+	return (await collectSessionStateSources(workspaces, baseline, skipEmpty)).map(
+		({ record }) => record,
+	);
 }
 
 async function collectSessionStateSources(
 	workspaces: readonly SessionStateWorkspace[],
 	baseline: boolean,
+	skipEmpty = false,
 ): Promise<CollectedSessionState[]> {
 	const discovered: { workspace: SessionStateWorkspace; infos: SessionInfo[] }[] = [];
 	for (const workspace of workspaces) {
@@ -1928,7 +1937,7 @@ async function collectSessionStateSources(
 			workspace,
 			infos: baseline
 				? await listBaselineSessionInfos(workspace.cwd)
-				: await listSessionInfosStrict(workspace.cwd),
+				: await listSessionInfosStrict(workspace.cwd, undefined, { skipEmpty }),
 		});
 	}
 	const records: CollectedSessionState[] = [];
@@ -2073,7 +2082,7 @@ export async function listSessionStates(
 	workspaces: readonly SessionStateWorkspace[],
 ): Promise<SessionStateRecord[]> {
 	if (!receipts()?.baselineComplete) throw new Error("Session state is not initialized");
-	return collectSessionStates(workspaces, false);
+	return collectSessionStates(workspaces, false, true);
 }
 
 const sessionFileOperations = new Map<string, Promise<void>>();
