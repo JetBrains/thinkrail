@@ -39,6 +39,8 @@ import {
 	selectComposerFocusRequested,
 	selectPickerModels,
 	selectQuestionMayClaimFocus,
+	selectScheduledSendSupported,
+	selectScheduledSends,
 	selectSkillsStale,
 	selectSupportsMcp,
 	selectSupportsServerFallbackRepair,
@@ -201,6 +203,8 @@ export default function ChatView({
 
 	const status = useAppStore((s) => s.status);
 	const connectionGeneration = useAppStore((s) => s.connectionGeneration);
+	const canSchedule = useAppStore(selectScheduledSendSupported);
+	const scheduled = useAppStore((s) => selectScheduledSends(s, sessionId));
 	const canRenameChat = useAppStore(selectCanRenameChat);
 	const supportsMcp = useAppStore(selectSupportsMcp);
 	const supportsFallbackRepair = useAppStore(selectSupportsServerFallbackRepair);
@@ -434,6 +438,20 @@ export default function ChatView({
 			.catch(() => {});
 	}, [sessionId]);
 	useEffect(() => refreshCommands(), [refreshCommands]);
+	const connected = status === "connected";
+	useEffect(() => {
+		if (!canSchedule || !connected) return;
+		let current = true;
+		getTransport()
+			.request("session.listScheduled", { sessionId })
+			.then((list) => {
+				if (current) useAppStore.getState().applyScheduledSends(sessionId, list);
+			})
+			.catch(() => {});
+		return () => {
+			current = false;
+		};
+	}, [sessionId, canSchedule, connected]);
 	const [lastSent, setLastSent] = useState<SentPrompt | null>(null);
 	const repeatLocation = useMemo(() => ({ sessionId, workspaceId }), [sessionId, workspaceId]);
 
@@ -731,6 +749,83 @@ export default function ChatView({
 		return { accepted: true };
 	};
 
+	const scheduleFailureText = (error: unknown): string => {
+		const code = wsErrorCode(error);
+		if (code === "SCHEDULE_LIMIT") return translate("chat.composer.scheduleLimit");
+		if (code === "SCHEDULE_INVALID") return translate("chat.composer.scheduleInvalid");
+		if (code === "WORKSPACE_REMOVING") return translate("chat.view.workspaceRemoving");
+		return translate("chat.composer.scheduleFailed");
+	};
+
+	const requestSchedule = (
+		text: string,
+		attachments: ChatAttachment[],
+		sendAt: number,
+	): Promise<ComposerSubmitDisposition> => {
+		const images = attachments.map((a) => a.content);
+		return getTransport()
+			.request("session.schedule", {
+				sessionId,
+				text,
+				sendAt,
+				...(images.length > 0 ? { images } : {}),
+			})
+			.then(
+				(send): ComposerSubmitDisposition => {
+					const current = useAppStore.getState().scheduledSends[sessionId] ?? [];
+					if (!current.some((item) => item.id === send.id)) {
+						useAppStore.getState().applyScheduledSends(
+							sessionId,
+							[...current, send].sort((a, b) => a.sendAt - b.sendAt),
+						);
+					}
+					return { accepted: true };
+				},
+				(error: unknown): ComposerSubmitDisposition => ({
+					accepted: false,
+					reason: scheduleFailureText(error),
+				}),
+			);
+	};
+
+	const onSchedule = (
+		text: string,
+		attachments: ChatAttachment[],
+		files: PromptFile[],
+		upload: ComposerUpload,
+		sendAt: number,
+	): Promise<ComposerSubmitDisposition> | ComposerSubmitDisposition => {
+		if (parseNativeChatCommand(text, canRenameChat))
+			return { accepted: false, reason: translate("chat.composer.scheduleCommand") };
+		if (files.length === 0) return requestSchedule(text, attachments, sendAt);
+		return uploadPromptFiles(workspaceId, files, upload).then(
+			(paths) => requestSchedule(withAttachedFiles(text, paths), attachments, sendAt),
+			(error: unknown): ComposerSubmitDisposition => ({
+				accepted: false,
+				reason: attachmentFailureText(error),
+			}),
+		);
+	};
+
+	const unschedule = (id: string) =>
+		getTransport().request("session.unschedule", { sessionId, id });
+
+	const onEditScheduled = (id: string) =>
+		void unschedule(id)
+			.then(({ removed }) => {
+				if (removed === null) return;
+				restoreQueueContentToDraft({ steering: [removed], followUp: [] });
+			})
+			.catch((error: unknown) => toast.error(errorText(error)));
+
+	const onRemoveScheduled = (id: string) =>
+		void unschedule(id).catch((error: unknown) => toast.error(errorText(error)));
+
+	const onSendScheduledNow = (id: string) =>
+		void getTransport()
+			.request("session.sendScheduledNow", { sessionId, id })
+			.catch((error: unknown) => toast.error(errorText(error)));
+
 	const removeQueued = (kind: QueueLane, index: number) =>
 		getTransport().request("session.removeQueued", { sessionId, kind, index });
 
@@ -945,6 +1040,7 @@ export default function ChatView({
 			onSelectModel={onSelectModel}
 			onSelectThinking={onSelectThinking}
 			onSubmit={onSubmit}
+			{...(canSchedule ? { onSchedule } : {})}
 			onAbort={onAbort}
 			onEnterTranscript={() => transcriptRef.current?.focusNewest()}
 			onShiftTabOut={focusWaitingQuestion}
@@ -994,6 +1090,10 @@ export default function ChatView({
 					queue={queue}
 					onEditQueued={onEditQueued}
 					onRemoveQueued={onRemoveQueued}
+					scheduled={scheduled}
+					onSendScheduledNow={onSendScheduledNow}
+					onEditScheduled={onEditScheduled}
+					onRemoveScheduled={onRemoveScheduled}
 				/>
 			)}
 		/>

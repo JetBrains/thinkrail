@@ -27,6 +27,8 @@ import {
 	type ResourceKind,
 	type ResourceRecord,
 	resourceTallyTotal,
+	SCHEDULED_SEND_PROTOCOL_VERSION,
+	type ScheduledSend,
 	SEARCH_PROTOCOL_VERSION,
 	SERVER_FALLBACK_PROTOCOL_VERSION,
 	SESSION_RENAME_PROTOCOL_VERSION,
@@ -143,6 +145,19 @@ export function selectHostSearchAvailable(state: {
 	return (
 		state.welcomeProtocolVersion !== null && state.welcomeProtocolVersion >= SEARCH_PROTOCOL_VERSION
 	);
+}
+
+export function selectScheduledSendSupported(state: { protocolVersion: number | null }): boolean {
+	return state.protocolVersion !== null && state.protocolVersion >= SCHEDULED_SEND_PROTOCOL_VERSION;
+}
+
+const NO_SCHEDULED_SENDS: readonly ScheduledSend[] = [];
+
+export function selectScheduledSends(
+	state: { scheduledSends: Record<string, readonly ScheduledSend[]> },
+	sessionId: string,
+): readonly ScheduledSend[] {
+	return state.scheduledSends[sessionId] ?? NO_SCHEDULED_SENDS;
 }
 
 export function selectHostReachable(

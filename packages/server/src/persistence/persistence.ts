@@ -19,6 +19,7 @@ import {
 	DEFAULT_CONFIG,
 	type ExtensionSettingValues,
 	type HostEnvironment,
+	type ImageContent,
 	isComposerGrowthLimit,
 	isJbcentralQuotaRefreshSeconds,
 	isKeybindingChord,
@@ -38,6 +39,7 @@ import {
 	normalizeThemePreference,
 	type Project,
 	type PullRequestFilter,
+	type ScheduledSend,
 	type SessionCompletion,
 	type TurnChangeSet,
 	type WireModel,
@@ -646,6 +648,44 @@ export function loadRepeatHintMuted(): PersistedMutedRepeat[] {
 
 export function saveRepeatHintMuted(muted: readonly PersistedMutedRepeat[]): void {
 	writeJsonAtomic("repeat-hints.json", { muted: muted.slice(-REPEAT_HINT_MUTED_LIMIT) });
+}
+
+/** A `ScheduledSend` as stored: its chat's workspace and the images the wire shape only counts. */
+export interface PersistedScheduledSend extends Omit<ScheduledSend, "imageCount"> {
+	workspaceId: string;
+	images?: ImageContent[];
+}
+
+const SCHEDULED_SENDS_FILE = "scheduled-sends.json";
+
+function isImageContent(value: unknown): value is ImageContent {
+	if (!isRecord(value)) return false;
+	const { type, data, mimeType } = value as Record<string, unknown>;
+	return type === "image" && typeof data === "string" && typeof mimeType === "string";
+}
+
+function isPersistedScheduledSend(value: unknown): value is PersistedScheduledSend {
+	if (!isRecord(value)) return false;
+	const send = value as Record<string, unknown>;
+	return (
+		typeof send.id === "string" &&
+		typeof send.sessionId === "string" &&
+		typeof send.workspaceId === "string" &&
+		typeof send.text === "string" &&
+		Number.isFinite(send.sendAt) &&
+		Number.isFinite(send.createdAt) &&
+		(send.failure === undefined || send.failure === "missed" || send.failure === "failed") &&
+		(send.images === undefined || (Array.isArray(send.images) && send.images.every(isImageContent)))
+	);
+}
+
+export function loadScheduledSends(): PersistedScheduledSend[] {
+	const raw = readJson<{ scheduled?: unknown }>(SCHEDULED_SENDS_FILE, {}, isRecord);
+	return Array.isArray(raw.scheduled) ? raw.scheduled.filter(isPersistedScheduledSend) : [];
+}
+
+export function saveScheduledSends(scheduled: readonly PersistedScheduledSend[]): void {
+	writeJsonAtomic(SCHEDULED_SENDS_FILE, { version: 1, scheduled });
 }
 
 export interface PersistedTerminalTab {

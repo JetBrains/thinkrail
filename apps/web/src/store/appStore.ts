@@ -25,6 +25,7 @@ import type {
 	ResourceRecord,
 	ReviewChangedPayload,
 	ReviewSnapshot,
+	ScheduledSend,
 	SessionEventPayload,
 	SessionQueueState,
 	SessionResources,
@@ -1230,6 +1231,8 @@ interface AppState {
 	chatContinuations: Record<string, ChatContinuation>;
 	/** The operations this client started: the one that follows the new chat when the host reports `started`. */
 	initiatedContinuations: Record<string, true>;
+	/** Each chat's scheduled sends as the host last reported them (`session.scheduled`), in `sendAt` order. */
+	scheduledSends: Record<string, readonly ScheduledSend[]>;
 	expandedProjectIds: Record<string, true>;
 	collapsedPanelSections: Record<string, true>;
 	workspaceSettlingSupported: boolean;
@@ -1430,6 +1433,7 @@ interface AppState {
 	removeWorkspace: (projectId: string, workspaceId: string) => void;
 	applyWorkspaceRemoved: (projectId: string, workspaceId: string) => void;
 	applyChatContinuation: (continuation: ChatContinuation) => void;
+	applyScheduledSends: (sessionId: string, scheduled: readonly ScheduledSend[]) => void;
 	noteInitiatedContinuation: (operationId: string) => void;
 	forgetInitiatedContinuation: (operationId: string) => void;
 	selectProject: (projectId: string, opts?: { reveal?: boolean }) => void;
@@ -2793,6 +2797,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	removedWorkspaceIds: nullProto<Record<string, true>>(),
 	chatContinuations: {},
 	initiatedContinuations: {},
+	scheduledSends: nullProto<Record<string, readonly ScheduledSend[]>>(),
 	expandedProjectIds: nullProto<Record<string, true>>(),
 	collapsedPanelSections: nullProto<Record<string, true>>(),
 	workspaceSettlingSupported: false,
@@ -3264,6 +3269,14 @@ export const useAppStore = create<AppState>((set, get) => ({
 		set((s) => ({
 			chatContinuations: { ...s.chatContinuations, [continuation.operationId]: continuation },
 		})),
+	applyScheduledSends: (sessionId, scheduled) =>
+		set((s) => {
+			const next = nullProto<Record<string, readonly ScheduledSend[]>>();
+			Object.assign(next, s.scheduledSends);
+			if (scheduled.length > 0) next[sessionId] = scheduled;
+			else delete next[sessionId];
+			return { scheduledSends: next };
+		}),
 	noteInitiatedContinuation: (operationId) =>
 		set((s) => ({ initiatedContinuations: { ...s.initiatedContinuations, [operationId]: true } })),
 	forgetInitiatedContinuation: (operationId) =>

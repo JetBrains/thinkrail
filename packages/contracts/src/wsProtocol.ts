@@ -78,6 +78,7 @@ import type {
 	ReviewCommentStatus,
 	ReviewFixDetails,
 	ReviewSnapshot,
+	ScheduledSend,
 	SearchContext,
 	SearchKind,
 	SearchPreviewResult,
@@ -111,6 +112,7 @@ import type {
 	ContextBreakdown,
 	ExtUiResponse,
 	ImageContent,
+	QueuedMessageContent,
 	QueueLane,
 	RefreshedModels,
 	RemovedQueuedMessage,
@@ -173,7 +175,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 147;
+export const PROTOCOL_VERSION = 148;
+export const SCHEDULED_SEND_PROTOCOL_VERSION = 148;
 export const RESOURCES_TOOL_PROTOCOL_VERSION = 147;
 export const CONTEXT_BREAKDOWN_PROTOCOL_VERSION = 146;
 export const WORKTREE_DIRECTORY_PROTOCOL_VERSION = 145;
@@ -582,6 +585,10 @@ export const WS_METHODS = {
 	sessionFollowUp: "session.followUp",
 	sessionClearQueue: "session.clearQueue",
 	sessionRemoveQueued: "session.removeQueued",
+	sessionSchedule: "session.schedule",
+	sessionListScheduled: "session.listScheduled",
+	sessionUnschedule: "session.unschedule",
+	sessionSendScheduledNow: "session.sendScheduledNow",
 	sessionAbort: "session.abort",
 	sessionDispose: "session.dispose",
 	sessionDelete: "session.delete",
@@ -693,6 +700,7 @@ export const WS_CHANNELS = {
 	sessionDeleted: "session.deleted",
 	sessionResourcesChanged: "session.resourcesChanged",
 	sessionState: "session.state",
+	sessionScheduled: "session.scheduled",
 	providerLogin: "provider.login",
 	providerChanged: "provider.changed",
 	terminalData: "terminal.data",
@@ -1443,6 +1451,16 @@ export interface WsMethodMap {
 		params: { sessionId: string; kind: QueueLane; index: number };
 		result: RemovedQueuedMessage;
 	};
+	"session.schedule": {
+		params: { sessionId: string; text: string; images?: ImageContent[]; sendAt: number };
+		result: ScheduledSend;
+	};
+	"session.listScheduled": { params: { sessionId: string }; result: ScheduledSend[] };
+	"session.unschedule": {
+		params: { sessionId: string; id: string };
+		result: { removed: QueuedMessageContent | null };
+	};
+	"session.sendScheduledNow": { params: { sessionId: string; id: string }; result: Ack };
 	"session.abort": {
 		params: { sessionId: string; restoreQueue?: boolean };
 		result: Ack & { restoredQueue?: SessionQueueContent };
@@ -1798,6 +1816,8 @@ export type WsErrorCode =
 	| "SURVEY_NOT_SENT"
 	| "PACKAGE_SOURCE_INVALID"
 	| "PACKAGE_OFFLINE"
+	| "SCHEDULE_INVALID"
+	| "SCHEDULE_LIMIT"
 	| "PACKAGE_UNTRUSTED"
 	| "PACKAGE_UNKNOWN"
 	| "PACKAGE_INSTALL_FAILED"
