@@ -1060,6 +1060,37 @@ test("the auto-fix-off path deletes the filed drafts when the cycle record fails
 	expect((await getReviewSnapshot(WS)).review.guide).toBeUndefined();
 });
 
+test("a review subagent that stops with an error names the cause in the tool's error", async () => {
+	installRequestReviewSeam(async () => ({
+		childSessionId: "child",
+		status: "error" as const,
+		errorMessage: "429 rate_limit_exceeded: try again in 20s",
+	}));
+	const sessionId = await workerSession();
+	const id = committedItem(sessionId);
+	const ctx = {
+		sessionManager: { getSessionId: () => sessionId },
+	} as unknown as ExtensionToolContext;
+	await expect(
+		createRequestReviewTool().execute("tc", { itemId: id } as never, undefined, undefined, ctx),
+	).rejects.toThrow(
+		"The review subagent did not complete (error): 429 rate_limit_exceeded: try again in 20s",
+	);
+	expect(itemReviewActive(sessionId, id)).toBe(false);
+});
+
+test("a review subagent that stops without a cause keeps the status-only error", async () => {
+	installRequestReviewSeam(async () => ({ childSessionId: "child", status: "aborted" as const }));
+	const sessionId = await workerSession();
+	const id = committedItem(sessionId);
+	const ctx = {
+		sessionManager: { getSessionId: () => sessionId },
+	} as unknown as ExtensionToolContext;
+	await expect(
+		createRequestReviewTool().execute("tc", { itemId: id } as never, undefined, undefined, ctx),
+	).rejects.toThrow("The review subagent did not complete (aborted).");
+});
+
 test("a request_review that fails before the review starts releases its claim, so the retry runs", async () => {
 	installRequestReviewSeam(verdictRunner(approve));
 	const sessionId = await workerSession();

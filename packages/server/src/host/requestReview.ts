@@ -493,7 +493,11 @@ async function runReview(
 		signal,
 	);
 	if (run.status !== "completed") {
-		throw new Error(`The review subagent did not complete (${run.status}).`);
+		// The cause, like a provider error, is what tells a transient failure from a broken reviewer setup.
+		const cause = run.errorMessage?.trim();
+		throw new Error(
+			`The review subagent did not complete (${run.status})${cause ? `: ${cause}` : "."}`,
+		);
 	}
 	const parsed = parseVerdict(run.finalText, params.id, itemTitle);
 	if (!parsed) throw new Error("The review subagent did not return a valid verdict.");

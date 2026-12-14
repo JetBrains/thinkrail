@@ -255,6 +255,8 @@ export interface ReviewSubagentRun {
 	childSessionId: string;
 	status: RunStatus;
 	finalText?: string;
+	/** Why a run that did not complete stopped, like the provider's error, when the run says. */
+	errorMessage?: string;
 }
 
 /**
@@ -295,6 +297,7 @@ export async function runReviewSubagent(
 			childSessionId: child.sessionId,
 			status: outcome.status,
 			...(outcome.finalText !== undefined ? { finalText: outcome.finalText } : {}),
+			...(outcome.errorMessage !== undefined ? { errorMessage: outcome.errorMessage } : {}),
 		};
 	} finally {
 		await child.dispose().catch(() => {});
