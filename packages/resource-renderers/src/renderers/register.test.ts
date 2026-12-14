@@ -47,7 +47,7 @@ test("bundled renderer registrations declare only supported diff controls", () =
 		"thinkrail/image": { copy: false, layout: false, whitespace: false, lineWrap: false },
 		"thinkrail/json": { copy: true, layout: false, whitespace: false, lineWrap: false },
 		"thinkrail/lfs": { copy: false, layout: false, whitespace: false, lineWrap: false },
-		"thinkrail/markdown": { copy: false, layout: false, whitespace: false, lineWrap: false },
+		"thinkrail/markdown": { copy: true, layout: false, whitespace: false, lineWrap: false },
 		"thinkrail/notebook": { copy: true, layout: false, whitespace: false, lineWrap: false },
 		"thinkrail/pdf": { copy: false, layout: false, whitespace: false, lineWrap: false },
 		"thinkrail/svg": { copy: false, layout: false, whitespace: false, lineWrap: false },

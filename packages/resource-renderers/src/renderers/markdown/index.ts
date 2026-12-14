@@ -10,7 +10,7 @@ export const markdownRenderer: ResourceRenderer = {
 		diff: true,
 		anchors: { view: ["line"], diff: [] },
 		mobile: true,
-		copy: false,
+		copy: true,
 		layout: false,
 		whitespace: false,
 	},

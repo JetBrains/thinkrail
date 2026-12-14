@@ -387,7 +387,7 @@ recompute on every restart.
 Bundled candidates are registered once by `registerBundledResourceRenderers()`: `thinkrail/code` renders
 every source diff with Pierre `FileDiff` and supports copy, layout, whitespace, and line-wrap controls;
 `thinkrail/markdown` supplies `RenderedDiff`, and `thinkrail/binary` reports both sides' byte sizes. Rich
-renderers omit those controls, except CSV, JSON, and notebook diffs support modified-source copy.
+renderers omit those controls, except CSV, JSON, Markdown, and notebook diffs support modified-source copy.
 `thinkrail/lfs` claims the host's `application/vnd.git-lfs` text (a file that *is* a Git LFS pointer,
 whatever its extension) above the code renderer and shows a card — "Stored in Git LFS", size, object id,
 `git lfs pull` hint — in the view and one card per side in the diff, because three lines of pointer

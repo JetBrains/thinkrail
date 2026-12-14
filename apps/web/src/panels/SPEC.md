@@ -3497,7 +3497,9 @@ menu has closed, because a closing menu returns focus to its row; disabled
   `thinkrail/markdown` remains the higher-ranked match for `.md`/`.mdx`, so documents open in
   `MarkdownPreview`; `thinkrail/code` is the text fallback and uses Monaco on desktop plus Pierre `File`
   on phone-class viewports; `thinkrail/binary` shows identity and a host-backed
-  download. The candidate list alone determines whether the resource toggle exists. No format predicate or
+  download. The candidate list alone determines whether the resource toggle exists. Where that toolbar
+  shows, a text tab also gets **Copy file contents** (`file-copy`), which copies the tab's source text whichever
+  renderer is mounted, so a Markdown preview copies the document, frontmatter included, not the rendered text. No format predicate or
   preview/source field remains in the pane or tab. A tab's `reveal` (the store's `FileReveal`) is passed
   through to the mounted view as the renderer contract's `reveal`, so the code renderer scrolls to and marks
   that line, and the view's `onRevealHandled` clears it (`clearFileTabReveal`) so a later remount keeps the

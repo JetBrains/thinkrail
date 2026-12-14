@@ -59,6 +59,24 @@ test("hides YAML frontmatter in the rendered view but shows it in source", async
 	await expect(page.getByTestId("editor-pane")).toContainText("id: sample-root");
 });
 
+test("copies a file's source from the file pane, frontmatter included, while the preview shows", async ({
+	page,
+	context,
+}) => {
+	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+	await openFixtureProject(page);
+	await createWorkspaceViaDialog(page);
+	await revealWorkbenchTool(page, "files");
+
+	await page.getByTestId("file-node").filter({ hasText: "SPEC.md" }).dblclick();
+	await expect(page.getByTestId("markdown-preview")).toContainText("Goal");
+
+	await page.getByTestId("file-copy").click();
+	const copied = await page.evaluate(() => navigator.clipboard.readText());
+	expect(copied).toContain("id: sample-root");
+	expect(copied).toContain("## Goal");
+});
+
 test("opens a non-markdown file straight to Monaco with no rendered-view toggle", async ({
 	page,
 }) => {
