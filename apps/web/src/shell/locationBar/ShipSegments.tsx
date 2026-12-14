@@ -4,6 +4,7 @@ import {
 	RiArrowUpLine as ArrowUp,
 	RiCheckLine as Check,
 	RiArrowDownSLine as ChevronDown,
+	RiCloudLine as Cloud,
 	RiExternalLinkLine as ExternalLink,
 	RiGitBranchLine as GitBranch,
 	RiGitMergeLine as GitMerge,
@@ -149,7 +150,7 @@ function ArmButton({
 	);
 }
 
-const valueText = "flex h-20 items-center gap-4 px-8 tr-text-ui";
+const valueText = "flex h-20 items-center gap-4 tr-text-ui";
 
 function RemoteValueView({ value }: { value: RemoteValue }) {
 	const t = useT();
@@ -240,6 +241,7 @@ function ShipSegments({
 			<Segment
 				testid="scope-remote-segment"
 				caption={t("shell.location.remote.caption")}
+				icon={Cloud}
 				className={cn("shrink-0", remoteAction ? "flex" : "hidden md:flex")}
 			>
 				{showRemoteValue ? (
@@ -262,6 +264,7 @@ function ShipSegments({
 			<Segment
 				testid="scope-review-segment"
 				caption={caption}
+				icon={PullRequest}
 				className={cn("shrink-0", review || model.review.primary ? "flex" : "hidden sm:flex")}
 			>
 				{review ? (
