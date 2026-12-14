@@ -27,14 +27,15 @@ their label and id from `panels/settingsCatalog`, and resets from `panels/settin
   `SettingsRangeTrack`,
   `SettingsNumberField`,
   `SettingsDisclosure`, `SettingsList`, `useSettingsListRow`, `SETTINGS_LIST_ROW`, `SETTINGS_LIST_PRIMARY`,
-  `useSettingsDraft`, `SettingsDraft`, `SETTINGS_INPUT`, `SETTINGS_TAG`, `SETTINGS_ROWS`,
+  `SETTINGS_LIST_ROW_PRIMARY`, `SETTINGS_LIST_STACK_ROW`, `SETTINGS_LIST_LINE_ROW`, `SETTINGS_LIST_LINE_PRIMARY`,
+  `useSettingsDraft`, `SettingsDraft`, `SETTINGS_TAG`, `SETTINGS_ROWS`,
   `SETTINGS_ROW_FOCUS`, `SETTINGS_ROW_INSET`, `SettingsRowCursorContext`, `useSettingsRowStop`,
   `SettingsDialogContainer`, `useSettingsDialogContainer`, `SETTING_ATTR`, `SETTINGS_KEY_SCOPE`,
   `holdSettingsEscape`, `useSettingsKeyboard`, `focusSettingRow`, `focusUnitStop`, `rowIdOf`,
   `jumpToSetting`, `revealSetting`, `SETTING_FLASH_MS`, `SettingsJump`, `SettingsJumpContext`,
   `useSettingsJump`, `useSettingsJumpTarget`, `walkKey`, `walkAction`, `WalkAction`, `navAction`,
   `NavAction`, `navIndex`, `escapeStep`, `EscapeStep`.
-- **Allowed deps:** `@thinkrail/ui/*` (`Button`, `local-keys`, `keyboard`, `focus`, `context-menu`),
+- **Allowed deps:** `@thinkrail/ui/*` (`Button`, `input`, `local-keys`, `keyboard`, `focus`, `context-menu`),
   `@thinkrail/locales/react`, `keybindings` (`LOCAL_KEY_DEFAULTS`), `lib`, `contracts` types, React and
   Remix Icon.
 - **Forbidden:** `store`, `transport`, `panels`, `shell`, `chat`. Store-bound helpers (`saveSettings`,
@@ -228,8 +229,9 @@ unit-tested on a fake DOM (`settingsFakeDom.test.ts`, which also parses static m
   disabled roles for the whole option — its hint, description and selected check inherit
   `control-disabled-text`, a card also takes the disabled border and fill — and never paints a hover fill.
   A `list` option sits on `--menu-row-height`, so Settings lists follow the user's Density ([[web-spacing]]);
-  `density={false}` keeps the content-sized, wrapping `py-6` option for a choice in a dialog (the Extensions
-  install dialog's scope picker), which density deliberately leaves alone.
+  `density={false}` puts the option on a fixed 32px floor (`min-h-32`, no vertical padding; a description
+  pads itself with `py-2` and the option grows) for a choice in a dialog (the Extensions install dialog's
+  scope picker, the merge dialog's method list), which density deliberately leaves alone.
 - **`SettingsSlider`** is a native range over `SettingsRangeTrack`; it steps on ←/→ itself so the walk
   sees only the edges. A drag belongs to whichever pointer pressed the range first — any finger, pen or
   mouse button, since the native range edits on all of them: the window (capture phase) watches that
@@ -279,6 +281,11 @@ unit-tested on a fake DOM (`settingsFakeDom.test.ts`, which also parses static m
   clean field lets Esc through to the walk, which returns to the row. An optional `normalize` (the Projects
   folder's trim) runs on a valid draft before that once-only check, so the value sent, the in-flight entry and
   the host's echo are the same string; a draft that normalizes to what the host holds is only tidied.
+- **List row families** (the map is in [[web-spacing]] § Row families):
+  - `SETTINGS_LIST_ROW` with `SETTINGS_LIST_ROW_PRIMARY` is a description row on the list floor (menu row + 14);
+  - `SETTINGS_LIST_STACK_ROW` is the same floor for a card that stacks lines (MCP servers, extensions, loose files);
+  - `SETTINGS_LIST_LINE_ROW` with `SETTINGS_LIST_LINE_PRIMARY` is a one-line row on the menu row, with no `my-6`/`py-2`, so it fits the densest 22px stop (a template without a description);
+  - the primary's `my-6` used to be repeated at call sites.
 - **`SettingsList` / `useSettingsListRow(id)`** take the row ids; each `li` is a roving walk row, and the
   focused row (else the first) is the only one whose primary and buttons are tab stops. On the row Enter
   runs the primary and Space toggles the row's switch (the walk's rules), Delete (`settings.list.remove`)

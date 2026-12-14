@@ -644,6 +644,59 @@ test("a text button in a header strip leaves room for its outside focus ring at 
 	await page.evaluate(() => delete document.documentElement.dataset.density);
 });
 
+async function roleHeight(page: Page, role: string): Promise<number> {
+	return page.evaluate((name) => {
+		const probe = document.createElement("div");
+		probe.style.height = `var(${name})`;
+		document.body.append(probe);
+		const height = probe.getBoundingClientRect().height;
+		probe.remove();
+		return height;
+	}, role);
+}
+
+async function setStop(page: Page, stop: string | null): Promise<void> {
+	await page.evaluate((value) => {
+		const root = document.documentElement;
+		if (value === null) delete root.dataset.density;
+		else root.dataset.density = value;
+	}, stop);
+}
+
+test("one- and two-line pane rows and Settings one-line rows sit on their family role at every stop", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	const twoLine = page
+		.getByTestId("workspace-item")
+		.filter({ has: page.getByTestId("workspace-branch") });
+	await expect(twoLine.first()).toBeVisible();
+	const height = (locator: Locator) =>
+		locator.evaluate((element) => element.getBoundingClientRect().height);
+	for (const stop of [null, "-2", "2"]) {
+		await setStop(page, stop);
+		expect(await height(twoLine.first()), `two-line at ${stop ?? 0}`).toBe(
+			await roleHeight(page, "--panel-two-line-row-height"),
+		);
+	}
+	await setStop(page, null);
+	await openSettingsSection(page, "keyboard");
+	const area = page.getByTestId("keybinding-group").first();
+	await area.click();
+	await expect(area).toHaveAttribute("aria-expanded", "true");
+	const entry = page
+		.locator('[data-testid="keybinding-row"]:not([data-custom])')
+		.filter({ hasNot: page.getByTestId("keybinding-conflict") })
+		.first();
+	for (const stop of [null, "-2", "2"]) {
+		await setStop(page, stop);
+		const menu = await roleHeight(page, "--menu-row-height");
+		expect(await height(area), `area at ${stop ?? 0}`).toBe(menu);
+		expect(await height(entry), `entry at ${stop ?? 0}`).toBe(menu);
+	}
+	await setStop(page, null);
+});
+
 test("Settings search finds Density by the words people use for it", async ({ page }) => {
 	await openFixtureProject(page);
 	await openSettingsSection(page, "chat");

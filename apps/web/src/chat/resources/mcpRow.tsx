@@ -92,15 +92,16 @@ export function mcpListLook(server: McpServerResourceSummary): McpListLook {
 	return isMcpActiveState(server.state) ? "active" : "idle";
 }
 
-export function McpListIcon({ look }: { look: McpListLook }) {
+export function McpListIcon({ look, row = false }: { look: McpListLook; row?: boolean }) {
+	const box = row ? "size-14" : "size-12";
 	return (
-		<span aria-hidden className="flex size-12 shrink-0 items-center justify-center">
+		<span aria-hidden className={cn("flex shrink-0 items-center justify-center", box)}>
 			{look === "attention" ? (
-				<RiErrorWarningLine className="size-12 text-feedback-warning" />
+				<RiErrorWarningLine className={cn(box, "text-feedback-warning")} />
 			) : look === "active" ? (
 				<span className="size-6 rounded-full bg-text-muted" />
 			) : (
-				<RiIndeterminateCircleLine className="size-12 text-text-subtle" />
+				<RiIndeterminateCircleLine className={cn(box, "text-text-subtle")} />
 			)}
 		</span>
 	);
@@ -180,9 +181,9 @@ function McpOption({
 						"min-w-0 cursor-default items-center rounded-sm focus-visible:focus-ring",
 					)}
 				>
-					<McpListIcon look={look} />
+					<McpListIcon look={look} row />
 					<span
-						className="min-w-0 truncate tr-title-compact text-text-default"
+						className="min-w-0 truncate text-text-default tr-text-ui"
 						title={wrapTrigger ? undefined : server.name}
 					>
 						{server.name}
@@ -298,12 +299,12 @@ export function McpServerSection({
 		<section
 			data-testid="resources-mcp"
 			aria-label={t("resources.mcp.title")}
-			className="col-span-full grid grid-cols-subgrid border-border-muted not-first:mt-4 not-first:border-t not-first:pt-4"
+			className="col-span-full grid grid-cols-subgrid border-border-muted not-first:mt-panel-section not-first:border-t not-first:pt-panel-section"
 		>
-			<div className="col-span-full flex h-24 items-center gap-4 px-8 text-text-subtle">
-				<RiPlugLine aria-hidden className="size-12 shrink-0 text-text-muted" />
+			<div className="col-span-full flex h-panel-row items-center gap-4 px-8 text-text-muted">
+				<RiPlugLine aria-hidden className="size-14 shrink-0" />
 				<h3 className="tr-text-eyebrow">{t("resources.mcp.title")}</h3>
-				<span className="tr-text-metadata">· {servers.length}</span>
+				<span className="text-text-subtle tr-text-metadata">· {servers.length}</span>
 				<span className="flex-1" />
 				<Button
 					variant="outline"

@@ -17,6 +17,7 @@ const STEPS = new Set(
 const DENSITY_ROLES = [
 	"panel-header-row-height",
 	"panel-row-height",
+	"panel-two-line-row-height",
 	"menu-row-height",
 	"activity-row-height",
 	"settings-row-inset",

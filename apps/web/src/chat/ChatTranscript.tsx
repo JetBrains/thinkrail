@@ -33,7 +33,7 @@ import {
 	useAppStore,
 } from "@/store";
 import { errorText, getTransport, respondToTool } from "@/transport";
-import { ACTIVITY_BREADCRUMB_HEIGHT, ActivityBreadcrumbTrail } from "./activityBreadcrumbs";
+import { ActivityBreadcrumbTrail, activityBreadcrumbHeight } from "./activityBreadcrumbs";
 import { type ChatActions, ChatActionsContext } from "./ChatActions";
 import { locateChatRow, locateToolItem } from "./chatLocation";
 import type { ChatMessageOrder } from "./chatPreferences";
@@ -536,7 +536,7 @@ const ChatTranscript = forwardRef<
 				provenance: "user-navigation",
 				runway: "preserve",
 				stability: "none",
-				topInset: ACTIVITY_BREADCRUMB_HEIGHT,
+				topInset: activityBreadcrumbHeight(),
 			});
 		},
 		[revealElement, scrollerElement],
@@ -904,7 +904,7 @@ const ChatTranscript = forwardRef<
 										provenance: "user-navigation",
 										runway: "preserve",
 										stability: "none",
-										topInset: ACTIVITY_BREADCRUMB_HEIGHT,
+										topInset: activityBreadcrumbHeight(),
 									})
 								}
 							/>

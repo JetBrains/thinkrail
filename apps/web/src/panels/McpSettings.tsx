@@ -47,8 +47,7 @@ import type { McpStateTone } from "@/lib";
 import {
 	revealSetting,
 	SETTINGS_LIST_PRIMARY,
-	SETTINGS_ROW_FOCUS,
-	SETTINGS_ROW_INSET,
+	SETTINGS_LIST_STACK_ROW,
 	SETTINGS_ROWS,
 	SETTINGS_TAG,
 	SettingsGroup,
@@ -374,11 +373,7 @@ export function McpServerRowView({
 			data-scope={summary.scope}
 			data-state={row.state}
 			data-attention={row.attention || undefined}
-			className={cn(
-				"flex flex-col gap-4 border-border-muted border-b py-6 last:border-b-0",
-				SETTINGS_ROW_INSET,
-				SETTINGS_ROW_FOCUS,
-			)}
+			className={SETTINGS_LIST_STACK_ROW}
 		>
 			<div className="flex flex-wrap items-center gap-8">
 				<button

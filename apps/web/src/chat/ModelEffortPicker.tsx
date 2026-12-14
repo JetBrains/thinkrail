@@ -472,55 +472,59 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 					title={modelDescription(t, model)}
 					onSelect={() => pickModel(model)}
 					className={cn(
-						"group/row items-start gap-8 py-4",
+						"group/row min-h-panel-two-line-row gap-8",
 						grouped && GROUPED_ROW,
 						isCurrent && "bg-primary-subtle data-[selected=true]:bg-primary-subtle",
 					)}
 				>
-					{grouped ? null : (
-						<ProviderGlyph provider={model.provider} className="mt-2 text-text-muted" />
-					)}
-					<span className="flex min-w-0 flex-1 flex-col">
-						<span className="truncate">{model.name}</span>
-						<RowMeta model={model} withProvider={!grouped} />
-					</span>
-					{isCurrent ? <Check className="mt-2 size-14 shrink-0 text-primary" /> : null}
-					<CopyButton
-						getText={() => model.id}
-						label={t("chat.modelPicker.copyModelId", { id: model.id })}
-						onMouseDown={(event) => event.preventDefault()}
-						onClick={(event) => event.stopPropagation()}
-						onKeyDown={(event) => {
-							if (event.key === "Enter" || event.key === " ") event.stopPropagation();
-						}}
-						className="mt-2 group-hover/row:opacity-100 group-data-[selected=true]/row:opacity-100 pointer-coarse:hidden pointer-coarse:group-data-[selected=true]/row:inline-flex"
-					/>
-					{preferences.supported ? (
-						<IconButton
-							icon={favorite ? StarFill : StarLine}
-							size="s"
-							data-testid="model-favorite-toggle"
-							data-hint-reveal
-							data-favorite={favorite}
-							label={
-								favorite
-									? t("chat.modelPicker.unpin", { model: model.name })
-									: t("chat.modelPicker.pin", { model: model.name })
-							}
-							aria-pressed={favorite}
-							selected={favorite}
-							tone={favorite ? "warning" : undefined}
-							onClick={(event) => {
-								event.stopPropagation();
-								preferences.toggleFavorite(model);
+					<span className="flex min-w-0 flex-1 items-start gap-8">
+						{grouped ? null : (
+							<ProviderGlyph provider={model.provider} className="mt-2 text-text-muted" />
+						)}
+						<span className="flex min-w-0 flex-1 flex-col">
+							<span data-testid="model-option-name" className="truncate">
+								{model.name}
+							</span>
+							<RowMeta model={model} withProvider={!grouped} />
+						</span>
+						{isCurrent ? <Check className="mt-2 size-14 shrink-0 text-primary" /> : null}
+						<CopyButton
+							getText={() => model.id}
+							label={t("chat.modelPicker.copyModelId", { id: model.id })}
+							onMouseDown={(event) => event.preventDefault()}
+							onClick={(event) => event.stopPropagation()}
+							onKeyDown={(event) => {
+								if (event.key === "Enter" || event.key === " ") event.stopPropagation();
 							}}
-							className={cn(
-								"mt-2 shrink-0",
-								!favorite &&
-									"opacity-0 focus-visible:opacity-100 group-hover/row:opacity-100 group-data-[selected=true]/row:opacity-100",
-							)}
+							className="mt-2 group-hover/row:opacity-100 group-data-[selected=true]/row:opacity-100 pointer-coarse:hidden pointer-coarse:group-data-[selected=true]/row:inline-flex"
 						/>
-					) : null}
+						{preferences.supported ? (
+							<IconButton
+								icon={favorite ? StarFill : StarLine}
+								size="s"
+								data-testid="model-favorite-toggle"
+								data-hint-reveal
+								data-favorite={favorite}
+								label={
+									favorite
+										? t("chat.modelPicker.unpin", { model: model.name })
+										: t("chat.modelPicker.pin", { model: model.name })
+								}
+								aria-pressed={favorite}
+								selected={favorite}
+								tone={favorite ? "warning" : undefined}
+								onClick={(event) => {
+									event.stopPropagation();
+									preferences.toggleFavorite(model);
+								}}
+								className={cn(
+									"mt-2 shrink-0",
+									!favorite &&
+										"opacity-0 focus-visible:opacity-100 group-hover/row:opacity-100 group-data-[selected=true]/row:opacity-100",
+								)}
+							/>
+						) : null}
+					</span>
 				</CommandItem>
 			);
 		};
@@ -532,7 +536,7 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 				data-provider={group.provider}
 				aria-expanded={group.expanded}
 				onSelect={() => setExpansion((prev) => toggleGroup(prev, group.provider, searching))}
-				className="gap-8 py-8"
+				className="gap-8"
 			>
 				<ProviderGlyph provider={group.provider} className="text-text-muted" />
 				<span className="min-w-0 flex-1 truncate tr-text-emphasis">{group.provider}</span>
@@ -668,26 +672,28 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 											close();
 										}}
 										className={cn(
-											"items-start gap-8 py-4",
+											"min-h-panel-two-line-row gap-8",
 											defaultOption.active &&
 												"bg-primary-subtle data-[selected=true]:bg-primary-subtle",
 										)}
 									>
-										<Sparkles className="mt-2 size-16 shrink-0 text-text-muted" />
-										<span className="flex min-w-0 flex-1 flex-col">
-											<span>{t("common.default")}</span>
-											<span className="truncate text-text-muted tr-text-metadata">
-												{defaultOption.resolved?.model
-													? t("chat.modelPicker.followsDefaultPair", {
-															model: defaultOption.resolved.model.name,
-															level: defaultOption.resolved.thinkingLevel,
-														})
-													: t("chat.modelPicker.followsDefault")}
+										<span className="flex min-w-0 flex-1 items-start gap-8">
+											<Sparkles className="mt-2 size-16 shrink-0 text-text-muted" />
+											<span className="flex min-w-0 flex-1 flex-col">
+												<span>{t("common.default")}</span>
+												<span className="truncate text-text-muted tr-text-metadata">
+													{defaultOption.resolved?.model
+														? t("chat.modelPicker.followsDefaultPair", {
+																model: defaultOption.resolved.model.name,
+																level: defaultOption.resolved.thinkingLevel,
+															})
+														: t("chat.modelPicker.followsDefault")}
+												</span>
 											</span>
+											{defaultOption.active ? (
+												<Check className="mt-2 size-14 shrink-0 text-primary" />
+											) : null}
 										</span>
-										{defaultOption.active ? (
-											<Check className="mt-2 size-14 shrink-0 text-primary" />
-										) : null}
 									</CommandItem>
 								</CommandGroup>
 							) : null}
@@ -707,13 +713,15 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 										value="all:models"
 										data-testid="model-show-all"
 										onSelect={() => setShowAll(true)}
-										className="items-start gap-8 py-4 text-text-muted"
+										className="min-h-panel-two-line-row gap-8 text-text-muted"
 									>
-										<ChevronRight className="mt-2 size-16 shrink-0" />
-										<span className="flex min-w-0 flex-1 flex-col">
-											<span>{t("chat.modelPicker.allModels")}</span>
-											<span className="truncate tr-text-metadata">
-												{providers.join(" · ")} · {models.length}
+										<span className="flex min-w-0 flex-1 items-start gap-8">
+											<ChevronRight className="mt-2 size-16 shrink-0" />
+											<span className="flex min-w-0 flex-1 flex-col">
+												<span>{t("chat.modelPicker.allModels")}</span>
+												<span className="truncate tr-text-metadata">
+													{providers.join(" · ")} · {models.length}
+												</span>
 											</span>
 										</span>
 									</CommandItem>

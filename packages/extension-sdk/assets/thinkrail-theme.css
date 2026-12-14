@@ -89,6 +89,7 @@
 	--spacing-topbar-row: var(--topbar-row-height, 40px);
 	--spacing-panel-header-control: var(--panel-header-control-height, calc(28px - var(--space-4)));
 	--spacing-panel-row: var(--panel-row-height, 22px);
+	--spacing-panel-two-line-row: var(--panel-two-line-row-height, 37px);
 	--spacing-menu-row: var(--menu-row-height, 26px);
 	--spacing-settings-list-row: var(--settings-list-row-height, calc(26px + 14px));
 	--spacing-activity-row: var(--activity-row-height, 20px);

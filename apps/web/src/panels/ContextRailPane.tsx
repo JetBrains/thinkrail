@@ -125,14 +125,21 @@ export function ItemList({
 	return (
 		<ul data-testid={testId} className="flex flex-col pb-4 pl-24">
 			{items.map((item, index) => (
-				<li key={index} className="flex items-center gap-8 py-2 tr-text-metadata text-text-muted">
+				<li
+					key={index}
+					className="flex min-h-panel-row items-center gap-8 tr-text-metadata text-text-muted"
+				>
 					<span title={item.label} className="min-w-0 flex-1 truncate">
 						{item.label}
 					</span>
 					<span className="tabular-nums">{formatTokens(item.tokens)}</span>
 				</li>
 			))}
-			{more ? <li className="py-2 tr-text-metadata text-text-subtle">{more}</li> : null}
+			{more ? (
+				<li className="flex min-h-panel-row items-center tr-text-metadata text-text-subtle">
+					{more}
+				</li>
+			) : null}
 		</ul>
 	);
 }

@@ -119,7 +119,7 @@ export function TodoAddRow({
 		} catch {}
 	};
 	return (
-		<div className="flex items-center gap-8 px-8 py-4">
+		<div className="flex min-h-panel-row items-center gap-8 px-8">
 			<Plus className="size-14 shrink-0 text-text-muted" />
 			<input
 				data-testid="todo-add-input"
@@ -169,7 +169,7 @@ function GroupBlock({
 			data-status={status}
 			data-empty={empty || undefined}
 		>
-			<div className="flex items-center gap-8 px-4 py-4">
+			<div className="flex min-h-panel-row items-center gap-8 px-4">
 				{status === "active" ? (
 					<StatusIcon status="in_progress" glance={glance} />
 				) : (

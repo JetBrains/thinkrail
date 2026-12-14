@@ -79,9 +79,10 @@ mapped into Tailwind by `index.css`'s `@theme inline` — the same shape as `--p
 |---|---|---|---|
 | `--panel-header-row-height` | `28px` | `h-` / `w-panel-header-row` | the height of every header strip (tab strips, pane headers, chat toolbar, bottom tool rail, the file/diff/review and preview toolbars, the PDF and image renderers' toolbars) and the width of its full-height square actions |
 | `--panel-header-control-height` | `calc(var(--panel-header-row-height) - var(--space-4))` | `h-panel-header-control` | every control floating inside a header strip, so it keeps clearing the strip’s 1px border whenever the header height changes |
-| `--panel-row-height` | `22px` | `h-` / `min-h-` / `size-panel-row` | every one-line side-pane row (file, change, spec, project, workspace, Review file, TODO, Context, plan file, Artifacts output), pane section headers, and the row-height icon buttons inside them |
+| `--panel-row-height` | `22px` | `h-` / `min-h-` / `size-panel-row` | every one-line list row in a pane (file, change, spec, project, workspace, chat, Review file, TODO, Context, plan file, Artifacts output, Resources, JSON tree, session insights), pane section headings and sub-headings, and loading skeleton rows |
+| `--panel-two-line-row-height` | `37px` | `min-h-panel-two-line-row` | a pane row whose label carries a second metadata line (a workspace's branch, a chat's subtitle, an Artifacts list row's folder): the 14px + 12px stack with a one-line row's air |
 | `--menu-row-height` | `26px` | `h-` / `min-h-menu-row` | every menu and picker item (`menuItemClass`, `CommandItem`), the Settings nav, `SettingsChoice` list options and one-line command-palette rows |
-| `--settings-list-row-height` | `calc(var(--menu-row-height) + 14px)` | `min-h-settings-list-row` | the floor of the Settings list rows (`SettingsList`, model and keybinding trees), so they follow the menu rows |
+| `--settings-list-row-height` | `calc(var(--menu-row-height) + 14px)` | `min-h-settings-list-row` | the floor of a Settings list row with a description (`SETTINGS_LIST_ROW`, `SETTINGS_LIST_STACK_ROW`, the model tree, provider rows), so they follow the menu rows |
 | `--activity-row-height` | `20px` | `min-h-activity-row` | Activity/Thinking group headers and steps in the transcript; the ToolCard header is this + `--space-4` |
 | `--settings-row-inset` | `var(--space-12)` | `py-settings-row-inset` | the vertical padding of every Settings row (`SettingsRow`, `SettingsDisclosure`, provider rows and the page-local row wrappers) |
 | `--panel-section-gap` | `var(--space-4)` | `gap-panel-section` | the gap between a tool pane's sections (Projects, Artifacts) |
@@ -103,6 +104,32 @@ mapped into Tailwind by `index.css`'s `@theme inline` — the same shape as `--p
   floors the row at 26.2px, which no denser stop can undercut. Multi-line content inside such a row
   pads itself (a choice option with a description adds `py-2`).
 
+### Row families
+
+Every list row belongs to one family; a new list picks the family rather than a height.
+
+- **Pane row:** one line, 14px label (`tr-text-ui`), 12px secondary (`tr-text-metadata`), 14px icon, on
+  `--panel-row-height`. Resources moved up from 12px labels, which read as captions.
+- **Two-line pane row:** a label plus one metadata line, on `--panel-two-line-row-height`, with the stack
+  centred and the icon aligned with the first line. No `leading-tight`: names are 18.2px everywhere. The user
+  kept second lines because a branch almost never fits beside a name.
+- **Menu/picker row:** `min-h-menu-row`. Covers menus, `CommandItem` and the hand-rolled pickers (slash,
+  mention, PR completion, history). Their section labels sit on the same height. A picker row with a second
+  line (the model picker's models, *Default* and *All models*) is a two-line row. Its old `py-4` made
+  it 41.2px, and the fractional height left a revealed row 0.99 in view.
+- **Settings description row:** `SETTINGS_LIST_ROW` (primary `SETTINGS_LIST_ROW_PRIMARY`) or, for cards
+  that stack lines, `SETTINGS_LIST_STACK_ROW`.
+- **Settings one-line row:** `SETTINGS_LIST_LINE_ROW` on the menu row (Keyboard entries and areas, a
+  template without a description). Its ordinary content fits the densest 22px stop: S actions, 16px
+  keycaps.
+- **Headings by level:** a pane section heading is eyebrow plus `· count` metadata on the pane row
+  (Projects, Chats, Outputs, Resources kinds, Artifacts sections); a sub-heading (Resources' *Finished*)
+  is metadata on the pane row.
+- **Not density families, by decision:**
+  - the search palette's featured (48) and subtitle (40) rows: featured surfaces;
+  - the island family (the Composer and island, the Resources card, the queue card). This is
+    composer-owned geometry: bottom footer, island and editor 28/36/28, header island 24.
+
 ## Density
 
 The user's **Density** setting (Settings → Appearance, a client-local preference; see
@@ -115,6 +142,7 @@ their own. Nothing else reads the setting to size itself.
 | Role | −2 | −1 | 0 | +1 | +2 |
 |---|---|---|---|---|---|
 | `--panel-row-height` | 20 | 21 | 22 | 24 | 26 |
+| `--panel-two-line-row-height` | 35 | 36 | 37 | 39 | 41 |
 | `--panel-header-row-height` | 26 | 27 | 28 | 30 | 32 |
 | `--menu-row-height` | 22 | 24 | 26 | 28 | 30 |
 | `--activity-row-height` | 16 | 18 | 20 | 22 | 24 |
@@ -134,10 +162,11 @@ their own. Nothing else reads the setting to size itself.
   top edge cut the ring's top stroke (`Send review` in file/diff tabs and preview toolbars, the Artifacts
   view picker, a Changes section's *Viewed*, changes review's *Mark viewed*, the image toolbar's *100%*). Ghost icon buttons draw their
   ring inside and stay M.
-- **Scope.** One-line list rows and header strips follow density. Text size, chat prose, user bubbles and
-  the gaps between messages, the top bar, two-line rows (a workspace with its branch, the model picker,
-  palette rows with a subtitle) and dialog option rows do not — a `SettingsChoice` placed in a dialog opts out
-  with `density={false}`. The transcript's row estimates read
+- **Scope.** Every list row family above and every header strip follows density. Two-line pane rows have
+  their own role, a sizing role at whole px rather than a calc-derived inset, which the rhythm gate would
+  reject. Text size, chat prose, user bubbles and the gaps between messages, the top bar, the featured rows
+  and the island family do not. Dialog option rows don't either: a `SettingsChoice` placed in a dialog opts
+  out with `density={false}`. The transcript's row estimates read
   `--activity-row-height` ([[submodule-web-chat]]) because activity chrome is the only transcript geometry
   that moves.
 

@@ -306,18 +306,18 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 				key={group.kind}
 				data-testid={group.kind === "command" ? "resources-commands" : "resources-subagents"}
 				aria-label={title}
-				className="col-span-full grid grid-cols-subgrid border-border-muted not-first:mt-4 not-first:border-t not-first:pt-4"
+				className="col-span-full grid grid-cols-subgrid border-border-muted not-first:mt-panel-section not-first:border-t not-first:pt-panel-section"
 			>
-				<div className="col-span-full flex h-20 items-center gap-4 px-8 text-text-subtle">
-					<KindIcon aria-hidden className="size-12 shrink-0 text-text-muted" />
+				<div className="col-span-full flex h-panel-row items-center gap-4 px-8 text-text-muted">
+					<KindIcon aria-hidden className="size-14 shrink-0" />
 					<h3 className="tr-text-eyebrow">{title}</h3>
-					<span className="tr-text-metadata">· {meta}</span>
+					<span className="text-text-subtle tr-text-metadata">· {meta}</span>
 				</div>
 				{group.live.map(row)}
 				{group.total > 0 ? (
 					<div
 						data-testid="resources-finished"
-						className="col-span-full flex h-16 items-center gap-4 px-8 text-text-subtle tr-text-metadata"
+						className="col-span-full flex h-panel-row items-center gap-4 px-8 text-text-subtle tr-text-metadata"
 					>
 						<span className="text-text-muted">{t("resources.inspector.finishedSection")}</span>
 						<span>· {group.total}</span>
@@ -421,9 +421,9 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 			tabIndex={-1}
 			data-preview-boundary
 			onKeyDown={onListKeyDown}
-			className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden p-8 focus-visible:focus-ring-inset"
+			className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden p-panel-inset focus-visible:focus-ring-inset"
 		>
-			<div className="flex min-h-28 items-center gap-8 px-8">
+			<div className="flex min-h-panel-row items-center gap-8 px-8">
 				{props.scope ? (
 					<span
 						data-testid="resources-scope"
@@ -438,7 +438,7 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 				{props.subagents.length > 0 ? (
 					<IconButton
 						variant="ghost"
-						size="m"
+						size="s"
 						icon={RiStopFill}
 						data-testid="resources-stop-all"
 						wrapTrigger

@@ -227,7 +227,7 @@ function PromptRow({
 			data-kind="prompt"
 			data-row={isSelected || undefined}
 			data-selected={isSelected}
-			className={`group relative flex w-full items-center gap-4 rounded-sm border-l-2 py-4 pl-8 pr-4 text-left tr-text-ui ${
+			className={`group relative flex min-h-menu-row w-full items-center gap-4 rounded-sm border-l-2 pl-8 pr-4 text-left tr-text-ui ${
 				isSelected
 					? "border-l-primary bg-control-bg-selected text-text-default"
 					: "border-l-transparent text-text-muted"

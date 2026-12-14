@@ -490,7 +490,7 @@ test("list rows show state by icon shape — a primary pulse only while working,
 		const row = rowHtml(html, id);
 		expect(row).toContain(`data-state="${state}"`);
 		expect(row).toMatch(
-			new RegExp(`class="remixicon size-12 text-text-subtle[^"]*"><path d="${glyph(Icon)}"`),
+			new RegExp(`class="remixicon size-14 text-text-subtle[^"]*"><path d="${glyph(Icon)}"`),
 		);
 		expect(row).not.toContain("bg-primary");
 		expect(row).not.toMatch(/<span class="[^"]*text-primary/);

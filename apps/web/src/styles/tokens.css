@@ -31,6 +31,7 @@
 	--topbar-row-height: 40px;
 	--panel-header-control-height: calc(var(--panel-header-row-height) - var(--space-4));
 	--panel-row-height: 22px;
+	--panel-two-line-row-height: 37px;
 	--menu-row-height: 26px;
 	--settings-list-row-height: calc(var(--menu-row-height) + 14px);
 	--activity-row-height: 20px;
@@ -47,6 +48,7 @@
 :root[data-density="-2"] {
 	--panel-header-row-height: 26px;
 	--panel-row-height: 20px;
+	--panel-two-line-row-height: 35px;
 	--menu-row-height: 22px;
 	--activity-row-height: 16px;
 	--settings-row-inset: var(--space-6);
@@ -57,6 +59,7 @@
 :root[data-density="-1"] {
 	--panel-header-row-height: 27px;
 	--panel-row-height: 21px;
+	--panel-two-line-row-height: 36px;
 	--menu-row-height: 24px;
 	--activity-row-height: 18px;
 	--settings-row-inset: var(--space-8);
@@ -67,6 +70,7 @@
 :root[data-density="1"] {
 	--panel-header-row-height: 30px;
 	--panel-row-height: 24px;
+	--panel-two-line-row-height: 39px;
 	--menu-row-height: 28px;
 	--activity-row-height: 22px;
 	--settings-row-inset: var(--space-16);
@@ -77,6 +81,7 @@
 :root[data-density="2"] {
 	--panel-header-row-height: 32px;
 	--panel-row-height: 26px;
+	--panel-two-line-row-height: 41px;
 	--menu-row-height: 30px;
 	--activity-row-height: 24px;
 	--settings-row-inset: var(--space-24);

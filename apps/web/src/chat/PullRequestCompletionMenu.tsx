@@ -89,7 +89,7 @@ function Row({
 			onClick={onPick}
 			onMouseEnter={onHover}
 			className={cn(
-				"flex w-full items-baseline gap-8 rounded-sm px-8 py-4 text-left tr-text-ui",
+				"flex min-h-menu-row w-full items-center gap-8 rounded-sm px-8 text-left tr-text-ui",
 				active ? "bg-control-bg-selected text-text-default" : "text-text-default",
 			)}
 		>
@@ -128,7 +128,7 @@ function MoreRow({
 			onMouseDown={(event) => event.preventDefault()}
 			onClick={onLoad}
 			className={cn(
-				"flex w-full rounded-sm px-8 py-4 text-left text-text-muted tr-text-metadata hover:bg-control-bg-hovered hover:text-text-default",
+				"flex min-h-menu-row w-full items-center rounded-sm px-8 text-left text-text-muted tr-text-metadata hover:bg-control-bg-hovered hover:text-text-default",
 				active && "bg-control-bg-selected text-text-default",
 			)}
 		>
@@ -319,7 +319,7 @@ function AuthorPicker({
 						data-author={author ?? ""}
 						onClick={() => onPick(author)}
 						className={cn(
-							"flex w-full rounded-sm px-8 py-4 text-left tr-text-ui hover:bg-control-bg-hovered focus-visible:focus-ring-inset",
+							"flex min-h-menu-row w-full items-center rounded-sm px-8 text-left tr-text-ui hover:bg-control-bg-hovered focus-visible:focus-ring-inset",
 							current === author ? "text-primary" : "text-text-default",
 						)}
 					>

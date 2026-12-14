@@ -55,6 +55,7 @@
 	--spacing-topbar-row: var(--topbar-row-height);
 	--spacing-panel-header-control: var(--panel-header-control-height);
 	--spacing-panel-row: var(--panel-row-height);
+	--spacing-panel-two-line-row: var(--panel-two-line-row-height);
 	--spacing-menu-row: var(--menu-row-height);
 	--spacing-settings-list-row: var(--settings-list-row-height);
 	--spacing-activity-row: var(--activity-row-height);

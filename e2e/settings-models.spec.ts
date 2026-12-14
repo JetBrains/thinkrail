@@ -165,9 +165,7 @@ test("Models settings save host defaults through the chat's model and effort pic
 			.last();
 		await expect(modelOption).toBeVisible();
 		const modelId = await modelOption.getAttribute("data-model-id");
-		const modelName = (
-			await modelOption.locator("span.flex.min-w-0 > span").first().textContent()
-		)?.trim();
+		const modelName = (await modelOption.getByTestId("model-option-name").textContent())?.trim();
 		if (!modelId || !modelName)
 			throw new Error("The model catalog returned an incomplete model option");
 		const effortSelector = row.getByTestId("thinking-selector");

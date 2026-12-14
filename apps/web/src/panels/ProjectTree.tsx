@@ -749,15 +749,15 @@ function SettledPartition({
 			<ul
 				role="none"
 				data-focus-list={`workspaces:${projectId}`}
-				className="mt-2 flex flex-col gap-2 motion-safe:animate-reveal"
+				className="flex flex-col motion-safe:animate-reveal"
 			>
 				{liveRows}
 			</ul>
 		);
 	}
 	return (
-		<div className="mt-2 flex flex-col gap-2 motion-safe:animate-reveal">
-			<ul role="none" data-focus-list={`workspaces:${projectId}`} className="flex flex-col gap-2">
+		<div className="flex flex-col motion-safe:animate-reveal">
+			<ul role="none" data-focus-list={`workspaces:${projectId}`} className="flex flex-col">
 				{liveRows}
 			</ul>
 			<ContextMenu>
@@ -778,7 +778,7 @@ function SettledPartition({
 							data-testid="settled-shelf-toggle"
 							data-focus-fallback={`settled:${projectId}`}
 							onClick={() => useAppStore.getState().toggleSettledShelf(projectId)}
-							className="-mx-4 -my-2 flex min-w-0 flex-1 items-center gap-4 rounded-sm px-4 py-2 text-left focus-visible:focus-ring-inset"
+							className="-mx-4 flex min-w-0 flex-1 items-center gap-4 self-stretch rounded-sm px-4 text-left focus-visible:focus-ring-inset"
 						>
 							{shelfExpanded ? (
 								<ChevronDown className="size-14 shrink-0" />
@@ -826,12 +826,15 @@ function SettledPartition({
 			{shelfExpanded ? (
 				<ul
 					role="none"
-					className="flex flex-col gap-2"
+					className="flex flex-col"
 					data-testid="settled-shelf-rows"
 					data-focus-list={`settled:${projectId}`}
 				>
 					{settledCount === 0 ? (
-						<li role="none" className="py-4 pr-4 pl-24 text-text-subtle tr-text-metadata">
+						<li
+							role="none"
+							className="flex h-panel-row items-center pr-4 pl-24 text-text-subtle tr-text-metadata"
+						>
 							{t("panels.projectTree.nothingSettled")}
 						</li>
 					) : (
@@ -1017,7 +1020,7 @@ function ProjectRow({
 						(key === "reorderUp" ? onMoveUp : onMoveDown)?.();
 					}}
 					onClick={onSelect}
-					className="-mx-4 -my-2 flex min-w-0 flex-1 items-center gap-4 rounded-sm px-4 py-2 text-left focus-visible:focus-ring-inset"
+					className="-mx-4 flex min-w-0 flex-1 items-center gap-4 self-stretch rounded-sm px-4 text-left focus-visible:focus-ring-inset"
 				>
 					{folderIcon}
 					<span className={nameClass}>{project.name}</span>
@@ -1228,7 +1231,9 @@ function WorkspaceRow({
 	const rowRef = useRef<HTMLDivElement>(null);
 	const treeItem = useTreeItem(workspace.id, { level, label: displayName, selected: isActive });
 
-	const identityClass = `-mx-4 -my-2 flex min-w-0 flex-1 gap-4 rounded-sm px-4 py-2 text-left focus-visible:focus-ring-inset ${isTwoLine ? "items-start" : "items-center"}`;
+	const identityClass =
+		"-mx-4 flex min-w-0 flex-1 items-center self-stretch rounded-sm px-4 text-left focus-visible:focus-ring-inset";
+	const identityBody = cn("flex min-w-0 flex-1 gap-4", isTwoLine ? "items-start" : "items-center");
 	const identityIcon = isRunning ? (
 		<RunningIcon
 			className={cn("size-14", isTwoLine && "mt-2", isActive ? "text-primary" : "text-text-muted")}
@@ -1239,10 +1244,7 @@ function WorkspaceRow({
 		/>
 	);
 	const branchLabel = isTwoLine ? (
-		<span
-			data-testid="workspace-branch"
-			className="truncate text-text-subtle tr-text-metadata leading-tight"
-		>
+		<span data-testid="workspace-branch" className="truncate text-text-subtle tr-text-metadata">
 			{workspace.branch}
 		</span>
 	) : null;
@@ -1309,26 +1311,29 @@ function WorkspaceRow({
 				data-running={isRunning || undefined}
 				onContextMenu={openMenuFromContext}
 				className={cn(
-					"group relative flex min-h-panel-row min-w-0 items-center gap-8 rounded-sm py-2 pr-4 pl-24 transition-colors",
+					"group relative flex min-w-0 items-center gap-8 rounded-sm pr-4 pl-24 transition-colors",
+					isTwoLine ? "min-h-panel-two-line-row" : "min-h-panel-row",
 					isActive || menuOpen ? "bg-control-bg-selected" : "hover:bg-control-bg-hovered",
 				)}
 			>
 				{editing ? (
 					<div className={identityClass}>
-						{identityIcon}
-						<span className="flex min-w-0 flex-1 flex-col">
-							<input
-								ref={nameRef}
-								data-testid="workspace-name"
-								data-editing
-								type="text"
-								spellCheck={false}
-								aria-label={t("panels.projectTree.workspaceName")}
-								defaultValue={workspace.name}
-								{...renameInputProps}
-								className={`w-full min-w-0 truncate border-0 bg-transparent p-0 tr-text-ui leading-tight focus-visible:focus-ring ${isActive ? "text-primary" : "text-text-muted"}`}
-							/>
-							{branchLabel}
+						<span className={identityBody}>
+							{identityIcon}
+							<span className="flex min-w-0 flex-1 flex-col">
+								<input
+									ref={nameRef}
+									data-testid="workspace-name"
+									data-editing
+									type="text"
+									spellCheck={false}
+									aria-label={t("panels.projectTree.workspaceName")}
+									defaultValue={workspace.name}
+									{...renameInputProps}
+									className={`w-full min-w-0 truncate border-0 bg-transparent p-0 tr-text-ui focus-visible:focus-ring ${isActive ? "text-primary" : "text-text-muted"}`}
+								/>
+								{branchLabel}
+							</span>
 						</span>
 					</div>
 				) : (
@@ -1347,15 +1352,17 @@ function WorkspaceRow({
 						}}
 						className={identityClass}
 					>
-						{identityIcon}
-						<span className="flex min-w-0 flex-1 flex-col">
-							<span
-								data-testid="workspace-name"
-								className={`truncate tr-text-ui leading-tight ${isActive ? "text-primary" : "text-text-muted"}`}
-							>
-								{displayName}
+						<span className={identityBody}>
+							{identityIcon}
+							<span className="flex min-w-0 flex-1 flex-col">
+								<span
+									data-testid="workspace-name"
+									className={`truncate tr-text-ui ${isActive ? "text-primary" : "text-text-muted"}`}
+								>
+									{displayName}
+								</span>
+								{branchLabel}
 							</span>
-							{branchLabel}
 						</span>
 					</button>
 				)}

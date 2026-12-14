@@ -330,7 +330,7 @@ function FindInFilesBody({
 								role="presentation"
 								data-testid="find-in-files-file"
 								data-path={group.path}
-								className="flex items-center gap-8 px-8 pt-8 pb-2 tr-text-ui"
+								className="mt-8 flex h-panel-row items-center gap-8 px-8 tr-text-ui"
 							>
 								<RiFileTextLine aria-hidden className="size-14 shrink-0 text-text-muted" />
 								<span className="shrink-0 text-text-default">{name}</span>
@@ -371,7 +371,7 @@ function FindInFilesBody({
 											}
 										}}
 										className={cn(
-											"flex cursor-pointer gap-12 rounded-sm py-2 pr-8 pl-24 tr-code-text",
+											"flex min-h-panel-row cursor-pointer items-center gap-12 rounded-sm pr-8 pl-24 tr-code-text",
 											isSelected ? "bg-control-bg-selected text-text-default" : "text-text-muted",
 										)}
 									>

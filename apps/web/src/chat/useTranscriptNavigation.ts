@@ -11,7 +11,7 @@ import {
 import { useEffect, useInsertionEffect, useState } from "react";
 import { LOCAL_KEY_DEFAULTS } from "@/keybindings";
 import { copyText, resolveTreeMove } from "@/lib";
-import { ACTIVITY_BREADCRUMB_HEIGHT } from "./activityBreadcrumbs";
+import { activityBreadcrumbHeight } from "./activityBreadcrumbs";
 import { foldOverride } from "./foldState";
 import { type ChatRow, rowIdForToolCall } from "./rows";
 import type { TranscriptMenu, TranscriptMenuAction, TranscriptNavigation } from "./TranscriptItem";
@@ -158,7 +158,7 @@ export function createTranscriptNavigation(): TranscriptNavigationController {
 	const show = (target: HTMLElement) => {
 		if (!scroller || !options) return;
 		const owner = ownerOf(target);
-		const inset = owner && nested(owner) ? ACTIVITY_BREADCRUMB_HEIGHT : 0;
+		const inset = owner && nested(owner) ? activityBreadcrumbHeight() : 0;
 		if (sticksOut(target, scroller, inset)) {
 			options.revealElement(target, {
 				block: "nearest",
@@ -287,7 +287,7 @@ export function createTranscriptNavigation(): TranscriptNavigationController {
 
 	const insetOf = (target: HTMLElement) => {
 		const owner = ownerOf(target);
-		return owner && nested(owner) ? ACTIVITY_BREADCRUMB_HEIGHT : 0;
+		return owner && nested(owner) ? activityBreadcrumbHeight() : 0;
 	};
 
 	const spanAt = (list: TranscriptNavItem[], index: number, target: HTMLElement) =>

@@ -14,8 +14,8 @@ export function CardSkeleton() {
 		>
 			<span className="size-24 shrink-0 animate-pulse rounded-full bg-control-bg-hovered" />
 			<span className="flex w-full flex-col gap-8">
-				<span className="h-3 w-3/4 animate-pulse rounded-sm bg-control-bg-hovered" />
-				<span className="h-3 w-full animate-pulse rounded-sm bg-control-bg-hovered" />
+				<span className="h-8 w-3/4 animate-pulse rounded-sm bg-control-bg-hovered" />
+				<span className="h-8 w-full animate-pulse rounded-sm bg-control-bg-hovered" />
 			</span>
 		</div>
 	);
@@ -56,7 +56,7 @@ export const Card = forwardRef<HTMLButtonElement, CardProps>(function Card(
 			<Icon className={cn("size-24", primary ? "text-primary" : "text-text-muted")} />
 			<span className="w-full">
 				<span className="block tr-title-card text-text-default">{title}</span>
-				<span className="mt-2 block text-text-muted tr-text-metadata leading-snug">{subtitle}</span>
+				<span className="mt-2 block text-text-muted tr-text-metadata">{subtitle}</span>
 			</span>
 		</button>
 	);
