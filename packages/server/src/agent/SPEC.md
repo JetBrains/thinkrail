@@ -146,8 +146,10 @@ re-opened transcripts provider-valid.
     `createAgentSession` then picks one from pi's own unfiltered snapshot, and when that pick is a model
     of the runtime that is not in `settledAvailableModels` (a hidden provider's, or one the account is not
     served) the chat reports
-    `model: null` and `admitRun` rejects runs with "No model is selected for this chat" until
-    `setSessionModel` succeeds. When pi finds nothing, `session.model` is pi-agent-core's `unknown`
+    `model: null`, omits `contextUsage` from `getSessionStats` (keeping recorded token and cost totals),
+    reports `model: null` and `contextWindow: null` in `getContextBreakdown`, and `admitRun` rejects runs
+    with "No model is selected for this chat" until `setSessionModel` succeeds (the same stats and
+    breakdown omission applies while a saved model is unavailable). When pi finds nothing, `session.model` is pi-agent-core's `unknown`
     placeholder, which is no runtime model: that state is left as it was, because a chat without any model
     must still accept an answer to a pending question (the first version of this guard treated the
     placeholder as an unoffered pick and broke exactly that; the no-agent e2e suite caught it).
@@ -1667,6 +1669,11 @@ pi itself uses (`estimateTokens`) and scales the categories to pi's total by lar
 - **Buffer and free space.** The auto-compact buffer is pi's `reserveTokens`, clamped to the room that is
   left. Like pi, the host resolves the reserve, and the skills budget, for the *selected* model, and takes
   only the window from the routed one. Free space is what remains.
+- **Unavailable or unoffered model.** While `unavailableModel` is set on the session entry, the host
+  hides pi's internal pick (`hideModel: true`): `getSessionStats` omits `contextUsage` (preserving
+  recorded token and cost totals), and `contextBreakdownOf` passes no model or `getContextUsage()`,
+  resolves the reserve and `catalogBudgetChars` against `undefined`, and returns `model: null`,
+  `contextWindow: null` and a host estimate until `setSessionModel` succeeds.
 - **Labels.** Paths in labels are relative to the chat's cwd, else `~`-relative, so the browser never
   reasons about paths.
 
