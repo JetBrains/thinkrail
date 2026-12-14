@@ -520,9 +520,9 @@ describe("palette Settle availability", () => {
 		expect(row("workspace.unsettle", deps({ settled: true }))?.disabledReason).toBeUndefined();
 	});
 
-	test("Settle is disabled with the tree's reason while an agent works or a chat needs you", () => {
+	test("Settle is disabled with the tree's reason while an agent is actively working", () => {
 		expect(row("workspace.settle", deps({ settleBlocked: true }))?.disabledReason).toBe(
-			"Finish or read the result first",
+			"Wait for the agent to finish",
 		);
 	});
 
