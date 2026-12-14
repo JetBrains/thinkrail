@@ -271,6 +271,7 @@ import {
 	awaitWorkspaceCreation,
 	type CreationHandoff,
 	checkWorkspaceRemoval,
+	clearWorkspaceSettledOverride,
 	createWorkspace,
 	dismissWorkspaceCreation,
 	forgetWorkspace,
@@ -994,12 +995,25 @@ const handlers: WsHandlers = {
 		await deleteRemoteBranch(p);
 		return { ok: true } as const;
 	},
-	"workspace.settle": (params) => settleWorkspace(params.id),
+	"workspace.settle": async (params) => {
+		const workspace = settleWorkspace(params.id);
+		await markWorkspaceRead(sessionStateWorkspace(workspace)).catch((err) => {
+			log.warn(`could not mark workspace ${workspace.id} read on settle`, err);
+		});
+		return workspace;
+	},
 	"workspace.unsettle": (params) =>
 		withChangeLock(params.id, async () => unsettleWorkspace(params.id)),
-	"workspace.markUnread": async (params) => ({
-		record: await markWorkspaceUnread(sessionStateWorkspace(getWorkspace(params.id))),
-	}),
+	"workspace.markUnread": async (params) => {
+		const workspace = getWorkspace(params.id);
+		const record = await markWorkspaceUnread(sessionStateWorkspace(workspace));
+		if (record && getWorkspace(params.id).settledOverride === "settled") {
+			await withChangeLock(params.id, async () => {
+				clearWorkspaceSettledOverride(params.id);
+			});
+		}
+		return { record };
+	},
 	"workspace.markRead": async (params) => ({
 		records: await markWorkspaceRead(sessionStateWorkspace(getWorkspace(params.id))),
 	}),
