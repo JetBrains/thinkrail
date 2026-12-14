@@ -1002,7 +1002,10 @@ const handlers: WsHandlers = {
 				throw new Error("Workspace has an active agent");
 			}
 			const workspace = settleWorkspace(params.id);
-			await markWorkspaceRead(sessionStateWorkspace(workspace)).catch((err) => {
+			await markWorkspaceRead(sessionStateWorkspace(workspace), () => {
+				const current = listAllWorkspaceRecords().find((row) => row.id === workspace.id);
+				return current?.settledOverride === "settled" && current.settledAt === workspace.settledAt;
+			}).catch((err) => {
 				log.warn(`could not mark workspace ${workspace.id} read on settle`, err);
 			});
 			return workspace;

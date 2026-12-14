@@ -2037,9 +2037,11 @@ export async function markWorkspaceUnread(
 
 export async function markWorkspaceRead(
 	workspace: SessionStateWorkspace,
+	shouldCommit?: () => boolean,
 ): Promise<SessionStateRecord[]> {
 	initializedReceipts();
 	const sources = await collectSessionStateSources([workspace], false);
+	if (shouldCommit && !shouldCommit()) return [];
 	const unread = sources.flatMap((source) => {
 		const { state } = source.record;
 		return state.completionUnread && state.completion
