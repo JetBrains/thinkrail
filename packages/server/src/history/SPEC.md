@@ -67,16 +67,46 @@ to preserve).
   parses, so a search never blocks on it; results are at most one cycle stale, and the background
   refresh swallows its own errors (an unhandled rejection could crash the in-process host). `indexing` is
   reported whenever any build is in flight (cold OR a background revalidation), so the client's retry loop
-  polls until a just-written session lands — read-your-writes without blocking the search. Matching:
-  case-insensitive substring AND over whitespace terms (query length + result `limit` clamped to the
-  protocol caps, `MAX_HISTORY_QUERY_LENGTH`/`MAX_HISTORY_LIMIT`, at both the handler and `search()`);
-  strict recency order; prompts deduped by normalized text keeping newest; caps + true totals.
+  polls until a just-written session lands — read-your-writes without blocking the search. Matching is
+  `fuzzy.ts` (below); query length + result `limit` are clamped to the protocol caps,
+  `MAX_HISTORY_QUERY_LENGTH`/`MAX_HISTORY_LIMIT`, at both the handler and `search()`. Prompts are deduped
+  by normalized text keeping the newest **before** ranking (so "keeping newest" never depends on score),
+  then both sections sort by score with a recency tiebreak — or by recency alone when the request asks
+  `sort: "recency"` or the query has no positive term (blank, or only `!` terms), which keeps the empty
+  overlay in the same newest-first order as the composer's plain `↑` recall. Caps + true totals. Every
+  hit carries its matched characters as `ranges` over `text` (raw UTF-16 offsets), and a message hit also
+  carries `snippetRanges`, the subset its `snippet` shows, shifted into the snippet's offsets; the
+  snippet is windowed around the earliest matched group.
   The messages section (and `messageTotal`) is filtered to `role === "assistant"` only — a user-role hit
   is always a textual duplicate of its own prompt entry (user text IS a prompt in this extraction), so it
   would add no text, only a location; that location moves onto the prompt hit instead, via the two
   fields below.
   Empty or whitespace-only prompt recall skips assistant entries and text matching entirely: every
   user prompt qualifies, so walking and lowercasing long replies would only delay the recent-prompts list.
+- `fuzzy.ts` — fzf-parity matching for prompt recall (issue #863), pure, no IO:
+  - **Query** (`parseHistoryQuery`): fzf's extended-search syntax over whitespace tokens — a plain term
+    is fuzzy, `'term` exact, `^term` prefix, `term$` suffix, `^term$` the whole (trimmed) text,
+    `!term` excludes (exact; `!'term` excludes a fuzzy match; `!^` / `!$` anchor), and a standalone `|`
+    ORs its neighbours into one group. Every group must match. Operator-only tokens are dropped; a lone
+    `$`, or a `|` with nothing to join, is literal.
+  - **Case and accents** fold through contracts' `prepareContent` / `foldMatchText` (the palette's
+    folding, one owner), and ranges map back to raw offsets through its `at`. Matching is always
+    case-insensitive: fzf's smart-case is deliberately left out because the overlay seeds its query from
+    the draft, whose capitals would otherwise silently narrow recall.
+  - **Scoring** ports fzf's algorithm under `--scheme=history` (match 16, gap −3/−1, boundary and
+    non-word bonus 8 with no extra weight for whitespace or delimiters, camelCase/digit 7, consecutive
+    4, first character ×2). Exact, prefix and suffix terms take fzf's linear `calculateScore`; a fuzzy
+    term ranks its candidate windows with that linear score and refines the alignment with fzf's V2
+    dynamic program — over the whole candidate region when it fits `DP_CELL_BUDGET` cells (prompt-sized
+    text, where the result is fzf's), else inside the best window. An OR group scores its best term;
+    an entry scores the sum of its groups.
+  - **Bounded span** — a fuzzy term's characters must fall within `4 × length + 8` characters. fzf
+    has no such rule because its lines are short; history entries include multi-kilobyte replies and
+    pasted logs, where an unbounded subsequence matches nearly everything. The bound also keeps the
+    scan linear: only occurrences of the term's last character are tried, each window check is
+    `O(span)`, and at most `MAX_WINDOWS` windows are scored per term. Measured on a 6.2 MB synthetic
+    corpus (3,000 replies of ~2 KB dense with the query's letters plus 3,000 prompts): 10–60 ms per
+    query against 3–8 ms for the old substring test, under the overlay's 100 ms debounce.
 - Jump anchors are drift-tolerant: hits carry `anchorText` (message-text prefix) the client validates.
   Every prompt hit now also carries its kept-newest occurrence's `messageIndex`/`anchorText` —
   the same two fields `MessageHit` always had — making the prompt row itself jumpable. Both fields are
@@ -182,7 +212,7 @@ Verified against the installed `dist/core/session-manager.{js,d.ts}`. Re-verify 
   identity, `title` and entries (read-only) with the same freshness as `search()`, waiting up to the
   build budget for a cold build **or** a warm revalidation, and a `state` (`cold` / `refreshing` /
   `ready`, **`HistoryState`**) instead of the prompt-recall `indexing` flag; the `search` module matches entries with the shared content matcher, so no second
-  parse of the corpus exists (prompt recall keeps its own `matchesTerms` / `makeSnippet`).
+  parse of the corpus exists (prompt recall keeps its own `fuzzy.ts` matcher and `makeSnippet`).
 - **Public surface (`index.ts`):** `HistoryIndex` (+ `HistorySession`), `getHistoryIndex()`, `clampLimit`, `extractSession`, `findRepeat` (+ `instructionOf`, `mutedRepeatOf` / `MutedRepeat`, `REPEAT_*` thresholds), `locateEntry` (+ `EntryLocation`: an entry's `messageIndex` and anchor text in the display projection `extractSession` indexes, or its nearest shown ancestor's with `exact: false`, plus the `toolCallId` a text-less one shows — a tool result's call, a tool-call-only assistant message's first — since an empty anchor locates nothing, for extension chat jumps through `host`'s `messageAnchor`), `displayTranscriptMessages`, types. **No test helpers** — `writeFixtureSession`/`defaultSessionDirFor`/`delegationSessionDirFor`
   are disk-writing test-only builders and must not enter the runtime module graph; they're reachable only
   through the server package's dedicated **`@thinkrail/server/history-test-fixtures`** subpath export

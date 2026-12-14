@@ -28,6 +28,7 @@ import type {
 	GitStatus,
 	HistoryScope,
 	HistorySearchResult,
+	HistorySort,
 	HostEnvironment,
 	HostEnvironmentStatus,
 	HostEnvironmentUpdateResult,
@@ -173,7 +174,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 147;
+export const PROTOCOL_VERSION = 148;
+export const FUZZY_HISTORY_PROTOCOL_VERSION = 148;
 export const RESOURCES_TOOL_PROTOCOL_VERSION = 147;
 export const CONTEXT_BREAKDOWN_PROTOCOL_VERSION = 146;
 export const WORKTREE_DIRECTORY_PROTOCOL_VERSION = 145;
@@ -1576,7 +1578,7 @@ export interface WsMethodMap {
 	"feedback.survey.submit": { params: SurveySubmitParams; result: Ack };
 	"client.reportError": { params: ClientErrorReport; result: Ack };
 	"history.search": {
-		params: { query: string; scope: HistoryScope; limit?: number };
+		params: { query: string; scope: HistoryScope; limit?: number; sort?: HistorySort };
 		result: HistorySearchResult;
 	};
 	"history.repeat": {

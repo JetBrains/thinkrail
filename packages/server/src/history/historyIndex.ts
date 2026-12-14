@@ -1,9 +1,15 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import type { HistorySearchResult, MessageHit, PromptHit } from "@thinkrail/contracts";
+import type { HistorySearchResult, HistorySort, MessageHit, PromptHit } from "@thinkrail/contracts";
 import { MAX_HISTORY_LIMIT, MAX_HISTORY_QUERY_LENGTH } from "@thinkrail/contracts";
 import { extractSession, type HistoryEntry } from "./extract";
+import {
+	type HistoryRange,
+	isEmptyHistoryQuery,
+	matchHistoryQuery,
+	parseHistoryQuery,
+} from "./fuzzy";
 
 interface SessionRecord {
 	sessionId: string;
@@ -33,19 +39,36 @@ export function clampLimit(limit: number | undefined): number {
 	return Math.max(0, Math.min(MAX_HISTORY_LIMIT, Math.floor(limit)));
 }
 
-export function matchesTerms(text: string, terms: string[]): boolean {
-	const lower = text.toLowerCase();
-	return terms.every((term) => lower.includes(term.toLowerCase()));
-}
-
-export function makeSnippet(text: string, term: string, radius = SNIPPET_RADIUS): string {
-	const idx = term ? text.toLowerCase().indexOf(term.toLowerCase()) : -1;
-	if (idx === -1) return text.slice(0, radius * 2);
-	const start = Math.max(0, idx - radius);
-	const end = Math.min(text.length, idx + term.length + radius);
+export function makeSnippet(
+	text: string,
+	focus: HistoryRange | null,
+	ranges: readonly HistoryRange[] = [],
+	radius = SNIPPET_RADIUS,
+): { snippet: string; ranges: HistoryRange[] } {
+	const start = focus ? Math.max(0, focus[0] - radius) : 0;
+	const end = focus ? Math.min(text.length, focus[1] + radius) : Math.min(text.length, radius * 2);
 	const prefix = start > 0 ? "…" : "";
 	const suffix = end < text.length ? "…" : "";
-	return `${prefix}${text.slice(start, end)}${suffix}`;
+	const shift = prefix.length - start;
+	const shown: HistoryRange[] = [];
+	for (const [from, to] of ranges) {
+		if (to <= start || from >= end) continue;
+		shown.push([Math.max(from, start) + shift, Math.min(to, end) + shift]);
+	}
+	return { snippet: `${prefix}${text.slice(start, end)}${suffix}`, ranges: shown };
+}
+
+interface Ranked<T> {
+	readonly hit: T;
+	readonly score: number;
+}
+
+function byRecency<T extends PromptHit>(a: Ranked<T>, b: Ranked<T>): number {
+	return b.hit.timestamp - a.hit.timestamp;
+}
+
+function byScore<T extends PromptHit>(a: Ranked<T>, b: Ranked<T>): number {
+	return b.score - a.score || byRecency(a, b);
 }
 
 async function listJsonl(dir: string): Promise<string[]> {
@@ -154,26 +177,28 @@ export class HistoryIndex {
 	async search(input: {
 		query: string;
 		limit?: number;
+		sort?: HistorySort;
 		filter: (cwd: string, sessionId: string) => boolean;
 		labels: (cwd: string) => { workspaceId?: string; projectId?: string };
 	}): Promise<HistorySearchResult> {
 		const indexing = await this.freshen();
 
 		const limit = clampLimit(input.limit);
-		const query = input.query.slice(0, MAX_HISTORY_QUERY_LENGTH);
-		const terms = query.toLowerCase().split(/\s+/);
-		const primaryTerm = terms.find((t) => t.length > 0) ?? "";
-		const emptyQuery = query.trim().length === 0;
+		const query = parseHistoryQuery(input.query.slice(0, MAX_HISTORY_QUERY_LENGTH));
+		const emptyQuery = isEmptyHistoryQuery(query);
+		const order = emptyQuery || input.sort === "recency" ? byRecency : byScore;
 
-		const promptCandidates: PromptHit[] = [];
-		const messageCandidates: MessageHit[] = [];
+		const promptCandidates: Ranked<PromptHit>[] = [];
+		const messageCandidates: Ranked<MessageHit>[] = [];
 
 		for (const rec of this.records.values()) {
 			if (!input.filter(rec.cwd, rec.sessionId)) continue;
 			const scope = input.labels(rec.cwd);
 			for (const entry of rec.entries) {
 				if (emptyQuery && entry.role !== "user") continue;
-				if (!emptyQuery && !matchesTerms(entry.text, terms)) continue;
+				const match = emptyQuery ? null : matchHistoryQuery(query, entry.text);
+				if (!emptyQuery && !match) continue;
+				const ranges = match && match.ranges.length > 0 ? { ranges: match.ranges } : {};
 				const hit: PromptHit = {
 					text: entry.text,
 					timestamp: entry.timestamp,
@@ -181,38 +206,45 @@ export class HistoryIndex {
 					cwd: rec.cwd,
 					messageIndex: entry.messageIndex,
 					anchorText: entry.text.slice(0, 120),
+					...ranges,
 					...(rec.title ? { sessionTitle: rec.title } : {}),
 					...(scope.workspaceId ? { workspaceId: scope.workspaceId } : {}),
 					...(scope.projectId ? { projectId: scope.projectId } : {}),
 				};
-				if (entry.role === "user") promptCandidates.push(hit);
-				if (!emptyQuery && entry.role === "assistant") {
+				const score = match?.score ?? 0;
+				if (entry.role === "user") promptCandidates.push({ hit, score });
+				if (match && entry.role === "assistant") {
+					const snippet = makeSnippet(entry.text, match.focus, match.ranges);
 					messageCandidates.push({
-						...hit,
-						role: entry.role,
-						snippet: makeSnippet(entry.text, primaryTerm),
-						messageIndex: entry.messageIndex,
-						anchorText: entry.text.slice(0, 120),
+						score,
+						hit: {
+							...hit,
+							role: entry.role,
+							snippet: snippet.snippet,
+							...(snippet.ranges.length > 0 ? { snippetRanges: snippet.ranges } : {}),
+							messageIndex: entry.messageIndex,
+							anchorText: entry.text.slice(0, 120),
+						},
 					});
 				}
 			}
 		}
 
-		promptCandidates.sort((a, b) => b.timestamp - a.timestamp);
-		messageCandidates.sort((a, b) => b.timestamp - a.timestamp);
-
+		promptCandidates.sort(byRecency);
 		const seenKeys = new Set<string>();
-		const dedupedPrompts: PromptHit[] = [];
+		const dedupedPrompts: Ranked<PromptHit>[] = [];
 		for (const p of promptCandidates) {
-			const key = p.text.trim().replace(/\s+/g, " ");
+			const key = p.hit.text.trim().replace(/\s+/g, " ");
 			if (seenKeys.has(key)) continue;
 			seenKeys.add(key);
 			dedupedPrompts.push(p);
 		}
+		dedupedPrompts.sort(order);
+		messageCandidates.sort(order);
 
 		return {
-			prompts: dedupedPrompts.slice(0, limit),
-			messages: messageCandidates.slice(0, limit),
+			prompts: dedupedPrompts.slice(0, limit).map((p) => p.hit),
+			messages: messageCandidates.slice(0, limit).map((m) => m.hit),
 			promptTotal: dedupedPrompts.length,
 			messageTotal: messageCandidates.length,
 			indexing,
