@@ -74,16 +74,16 @@ export function parseMcpAttentionNotice(text: string): ParsedMcpStatus | null {
 	for (const raw of text.slice(MCP_ATTENTION_PREFIX.length).split("\n")) {
 		const line = raw.trim();
 		if (!line || line.startsWith("Run /mcp")) continue;
+		const match = SERVER_LINE.exec(line);
+		if (match?.[1] && match[2]?.endsWith(DEMOTED_TOOLS_SUFFIX)) {
+			warnings.push(redactMcpText(line));
+			continue;
+		}
 		if (line.startsWith("config: ")) {
 			configErrors.push(redactMcpText(line.slice("config: ".length)));
 			continue;
 		}
-		const match = SERVER_LINE.exec(line);
 		if (!match?.[1] || match[2] === undefined) continue;
-		if (match[2].endsWith(DEMOTED_TOOLS_SUFFIX)) {
-			warnings.push(redactMcpText(line));
-			continue;
-		}
 		servers.set(match[1], { ...stateOf(match[2]), detail: redactMcpText(line) });
 	}
 	return warnings.length > 0 ? { servers, configErrors, warnings } : { servers, configErrors };
