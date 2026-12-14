@@ -15,6 +15,7 @@ import type { McpProjectOverride, McpToolGrant, Project } from "@thinkrail/contr
 const SERVER_NAME = /^[A-Za-z0-9_-]+$/;
 const MCP_EXPOSURES: readonly McpExposure[] = ["codemode", "deferred", "direct", "hidden"];
 const MCP_EXPOSURE_ALIASES: Record<string, McpExposure> = { "codemode-deferred": "codemode" };
+const STATELESS_PROTOCOL_VERSION = "2026-07-28";
 const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
 const OVERRIDE_KEYS = ["enabled", "exposure", "toolExposure"] as const;
 
@@ -145,7 +146,7 @@ export function validateMcpServerConfig(name: string, raw: unknown): McpServerCo
 		return `invalid server name "${name}" (use letters, digits, "_" and "-")`;
 	if (!isRecord(raw)) return `server "${name}" must be an object`;
 	const value = resolveExposureAliases(raw);
-	const { type, exposure, enabled, timeout, toolExposure, description } = value;
+	const { type, exposure, enabled, timeout, toolExposure, description, protocol } = value;
 	const exposures = MCP_EXPOSURES.map((entry) => `"${entry}"`).join(", ");
 	if (exposure !== undefined && !isExposure(exposure)) {
 		return `server "${name}": exposure must be one of ${exposures}`;
@@ -160,6 +161,9 @@ export function validateMcpServerConfig(name: string, raw: unknown): McpServerCo
 	}
 	if (enabled !== undefined && typeof enabled !== "boolean") {
 		return `server "${name}": enabled must be a boolean`;
+	}
+	if (protocol !== undefined && protocol !== "auto" && protocol !== STATELESS_PROTOCOL_VERSION) {
+		return `server "${name}": protocol must be "auto" or "${STATELESS_PROTOCOL_VERSION}"`;
 	}
 	if (description !== undefined && typeof description !== "string") {
 		return `server "${name}": description must be a string`;

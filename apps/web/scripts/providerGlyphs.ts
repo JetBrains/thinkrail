@@ -24,6 +24,7 @@ export const PROVIDER_GLYPH_SLUGS: Readonly<Record<string, string>> = {
 	azure: "azure",
 	google: "gemini",
 	"google-vertex": "vertexai",
+	"google-ai-ultra": "gemini",
 	"amazon-bedrock": "bedrock",
 	"github-copilot": "githubcopilot",
 	xai: "xai",

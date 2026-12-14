@@ -51,6 +51,7 @@ export const PROVIDER_GLYPHS: Readonly<Record<string, readonly ProviderGlyphPath
 	"fireworks": glyph_fireworks,
 	"github-copilot": glyph_githubcopilot,
 	"google": glyph_gemini,
+	"google-ai-ultra": glyph_gemini,
 	"google-vertex": glyph_vertexai,
 	"groq": glyph_groq,
 	"huggingface": glyph_huggingface,
