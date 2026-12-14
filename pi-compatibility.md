@@ -80,7 +80,7 @@ config validator port) and the Anthropic SSE patch was regenerated for 1.10.0. B
   unchanged (`provider-composer.js` only adds `cost.imageOutput`). New transitive/direct deps: direct
   `@earendil-works/pi-schema@1.10.0` on `pi-coding-agent` and `pi-mcp`, `cross-spawn@7.1.2`,
   `minimatch@11.0.9`, `@isaacs/nonrecursive-glob-match@1.1.0`. The bundled chat catalogue moves from 1,696
-  pairs (43 providers) to 1,693 pairs (44 providers, adding `google-ai-ultra`): 166 added (`gpt-6.3-astra`
+  pairs (42 chat providers; 43 total) to 1,693 pairs (43 chat providers; 44 total, adding `google-ai-ultra`): 166 added (`gpt-6.3-astra`
   on `openai`, `openai-codex`, `azure`, `openrouter`, `opencode`, `vercel-ai-gateway`; `google-ai-ultra`'s
   `gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-carbon`, `gemini-3.5-flash-lite`; `minimax`/`minimax-cn`
   `MiniMax-M4`; `ant-ling` `Ling-3.x`; `amazon-bedrock` `claude-sonnet-5-5`/`claude-haiku-5-5`/`glm-5.4`;
