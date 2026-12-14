@@ -129,6 +129,7 @@ export function useSettingsDraft({
 
 	const discard = () => {
 		editingRef.current = false;
+		submittedRef.current = pendingRef.current.at(-1)?.value ?? null;
 		const restored = authoritative();
 		setDraftState(restored);
 		return restored;

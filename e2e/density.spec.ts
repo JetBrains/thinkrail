@@ -448,7 +448,7 @@ test("a Text weight drag abandoned by leaving the window restores the saved weig
 	expect(await offset()).toBe(saved);
 });
 
-test("a mouse chord that starts outside the slider applies when its last button is released", async ({
+test("a mouse chord that starts outside the slider applies when its last button is released, not on a tap elsewhere", async ({
 	page,
 }) => {
 	await openFixtureProject(page);
@@ -466,7 +466,23 @@ test("a mouse chord that starts outside the slider applies when its last button 
 	await page.mouse.down({ button: "left" });
 	await expect(dialog.getByTestId("density-value")).toHaveText("+2");
 	await page.mouse.up({ button: "left" });
-	expect(await html.getAttribute("data-density")).toBeNull();
+	const cdp = await page.context().newCDPSession(page);
+	await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+	await page.evaluate(() => {
+		window.addEventListener(
+			"click",
+			() => {
+				document.body.dataset.densityAtTap = document.documentElement.dataset.density ?? "none";
+			},
+			{ capture: true, once: true },
+		);
+	});
+	const panel = await dialog.boundingBox();
+	if (!panel) throw new Error("the Settings dialog has no box");
+	const tap = { x: panel.x + panel.width - 40, y: panel.y + panel.height - 20 };
+	await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [tap] });
+	await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+	await expect(page.locator("body")).toHaveAttribute("data-density-at-tap", "none");
 	await page.mouse.up({ button: "middle" });
 	await expect(html).toHaveAttribute("data-density", "2");
 });

@@ -56,7 +56,7 @@ test("a draft that normalizes to the saved value is tidied, not sent", async () 
 	expect(field.current().dirty).toBe(false);
 });
 
-test("discarding an abandoned edit restores the save in flight and never re-sends the old value", async () => {
+async function mountHeld(saved: string) {
 	const commits: string[] = [];
 	const settle: ((ok: boolean) => void)[] = [];
 	let draft: SettingsDraft | null = null;
@@ -72,26 +72,49 @@ test("discarding an abandoned edit restores the save in flight and never re-send
 		return null;
 	}
 	const render = react.mount();
-	await render(<Probe value="0" />);
+	await render(<Probe value={saved} />);
 	const current = () => {
 		if (!draft) throw new Error("not mounted");
 		return draft;
 	};
-	await act(async () => current().setDraft("20"));
-	await act(async () => current().commitDraft());
-	expect(commits).toEqual(["20"]);
-	await act(async () => current().setDraft("40"));
+	return {
+		commits,
+		current,
+		host: (value: string) => render(<Probe value={value} />),
+		run: (step: (draft: SettingsDraft) => unknown) => act(async () => void step(current())),
+		settle: (index: number, ok: boolean) => act(async () => settle[index]?.(ok)),
+	};
+}
+
+async function discardOverHeldSave() {
+	const field = await mountHeld("0");
+	await field.run((draft) => draft.setDraft("20"));
+	await field.run((draft) => draft.commitDraft());
+	await field.run((draft) => draft.setDraft("40"));
 	let restored = "";
-	await act(async () => {
-		restored = current().discard();
+	await field.run((draft) => {
+		restored = draft.discard();
 	});
 	expect(restored).toBe("20");
-	expect(current().draft).toBe("20");
-	await act(async () => current().commitDraft());
-	expect(commits).toEqual(["20"]);
-	await act(async () => settle[0]?.(true));
-	await render(<Probe value="20" />);
-	await act(async () => current().commitDraft());
-	expect(commits).toEqual(["20"]);
-	expect(current().dirty).toBe(false);
+	expect(field.current().draft).toBe("20");
+	await field.run((draft) => draft.commitDraft());
+	expect(field.commits).toEqual(["20"]);
+	return field;
+}
+
+test("discarding an abandoned edit follows the save in flight and never re-sends the old value", async () => {
+	const field = await discardOverHeldSave();
+	await field.settle(0, true);
+	await field.host("20");
+	await field.run((draft) => draft.commitDraft());
+	expect(field.commits).toEqual(["20"]);
+	expect(field.current().dirty).toBe(false);
+});
+
+test("a discarded edit returns to the saved value when the save it followed fails", async () => {
+	const field = await discardOverHeldSave();
+	await field.settle(0, false);
+	expect(field.current().draft).toBe("0");
+	await field.run((draft) => draft.commitDraft());
+	expect(field.commits).toEqual(["20"]);
 });

@@ -108,36 +108,29 @@ export function SettingsSlider({
 		else latest.current.onCancel?.();
 	};
 	useEffect(() => () => drag.current?.(), []);
-	const track = (release: string, ends: (event: Event) => boolean, cancel?: string) => {
-		const up = (event: Event) => {
-			if (ends(event)) endDrag(true);
+	const track = (owns: (event: PointerEvent) => boolean) => {
+		if (drag.current) return;
+		const up = (event: PointerEvent) => {
+			if (owns(event)) endDrag(true);
 		};
-		const drop = (event: Event) => {
-			if (ends(event)) endDrag(false);
+		const drop = (event: PointerEvent) => {
+			if (owns(event)) endDrag(false);
 		};
 		const abandon = () => endDrag(false);
-		window.addEventListener(release, up, true);
-		if (cancel) window.addEventListener(cancel, drop, true);
+		window.addEventListener("pointerup", up, true);
+		window.addEventListener("pointercancel", drop, true);
 		window.addEventListener("blur", abandon);
 		drag.current = () => {
-			window.removeEventListener(release, up, true);
-			if (cancel) window.removeEventListener(cancel, drop, true);
+			window.removeEventListener("pointerup", up, true);
+			window.removeEventListener("pointercancel", drop, true);
 			window.removeEventListener("blur", abandon);
 		};
 	};
 	const startPointerDrag = (event: ReactPointerEvent<HTMLInputElement>) => {
-		if (drag.current) return;
 		const pointerId = event.pointerId;
-		track(
-			"pointerup",
-			(ended) => ended instanceof PointerEvent && ended.pointerId === pointerId,
-			"pointercancel",
-		);
+		track((ended) => ended.pointerId === pointerId);
 	};
-	const startMouseDrag = () => {
-		if (drag.current) return;
-		track("mouseup", (ended) => ended instanceof MouseEvent && ended.buttons === 0);
-	};
+	const startMouseDrag = () => track((ended) => ended.pointerType === "mouse");
 
 	const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
 		if (event.defaultPrevented || isImeComposing(event.nativeEvent)) return;
