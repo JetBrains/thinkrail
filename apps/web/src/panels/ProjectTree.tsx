@@ -86,6 +86,7 @@ import {
 	selectWorkspaceNeedsAttention,
 	selectWorkspacePartition,
 	selectWorkspaceReadAction,
+	selectWorkspaceSettleBlocked,
 	settledReasonLabel,
 	settledReasonTitle,
 	supportsWorkspaceReadState,
@@ -402,11 +403,9 @@ export function ProjectTree({
 				collapsed={projectsCollapsed}
 				count={projects.length}
 				needsAttention={projects.some((project) =>
-					selectProjectNeedsAttention({ sessionStateByWorkspace }, project.id),
+					selectProjectNeedsAttention(partitionState, project.id),
 				)}
-				isRunning={projects.some((project) =>
-					selectProjectIsRunning({ sessionStateByWorkspace }, project.id),
-				)}
+				isRunning={projects.some((project) => selectProjectIsRunning(partitionState, project.id))}
 				onToggle={() => useAppStore.getState().togglePanelSection("projects")}
 				testId="projects-section"
 			>
@@ -494,9 +493,9 @@ export function ProjectTree({
 											isSelected={selectedProjectId === project.id}
 											isExpanded={isExpanded}
 											needsAttention={
-												!isExpanded && selectProjectNeedsAttention(stateProjection, project.id)
+												!isExpanded && selectProjectNeedsAttention(partitionState, project.id)
 											}
-											isRunning={!isExpanded && selectProjectIsRunning(stateProjection, project.id)}
+											isRunning={!isExpanded && selectProjectIsRunning(partitionState, project.id)}
 											workspaceCount={(list ?? []).filter((w) => !isDefaultWorkspace(w)).length}
 											onToggle={() => toggleExpand(project.id)}
 											onSelect={() => void selectProject(project.id)}
@@ -557,8 +556,14 @@ export function ProjectTree({
 															settled={settled}
 															now={now}
 															isActive={activeWorkspaceId === ws.id}
-															needsAttention={selectWorkspaceNeedsAttention(stateProjection, ws.id)}
-															isRunning={selectWorkspaceIsRunning(stateProjection, ws.id)}
+															needsAttention={
+																settled === null &&
+																selectWorkspaceNeedsAttention(stateProjection, ws.id)
+															}
+															isRunning={
+																settled === null && selectWorkspaceIsRunning(stateProjection, ws.id)
+															}
+															settleBlocked={selectWorkspaceSettleBlocked(stateProjection, ws.id)}
 															canRename={canRenameWorkspace(protocolVersion, ws)}
 															canSettle={canSettleWorkspace(protocolVersion, ws)}
 															readAction={
@@ -1157,6 +1162,7 @@ function WorkspaceRow({
 	isActive,
 	needsAttention,
 	isRunning,
+	settleBlocked,
 	canRename,
 	canSettle,
 	readAction,
@@ -1178,6 +1184,7 @@ function WorkspaceRow({
 	isActive: boolean;
 	needsAttention: boolean;
 	isRunning: boolean;
+	settleBlocked: boolean;
 	canRename: boolean;
 	canSettle: boolean;
 	readAction: WorkspaceReadAction | null;
@@ -1197,7 +1204,6 @@ function WorkspaceRow({
 	const isDefault = isDefaultWorkspace(workspace);
 	const isExternal = isExternalWorkspace(workspace);
 	const isSettled = settled !== null;
-	const settleBlocked = isRunning || needsAttention;
 	const Icon = isActive
 		? isDefault
 			? RiHome2Fill
