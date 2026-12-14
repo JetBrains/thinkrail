@@ -855,7 +855,7 @@ export function unsettleWorkspace(id: string): Workspace {
 export function clearWorkspaceSettledOverride(id: string): Workspace | null {
 	const all = loadWorkspaces();
 	const ws = all.find((workspace) => workspace.id === id);
-	if (!ws || ws.settledOverride !== "settled") return ws ?? null;
+	if (ws?.settledOverride !== "settled") return ws ?? null;
 	delete ws.settledOverride;
 	delete ws.settledAt;
 	saveWorkspaces(all);

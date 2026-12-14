@@ -739,7 +739,10 @@ interface ProjectRollupState extends SessionStateProjection {
 	workspaceSettlingSupported?: boolean;
 }
 
-function settledQuietWorkspaceIds(state: ProjectRollupState, projectId: string): Set<string> | null {
+function settledQuietWorkspaceIds(
+	state: ProjectRollupState,
+	projectId: string,
+): Set<string> | null {
 	if (!state.workspaceSettlingSupported) return null;
 	const rows = state.workspaces?.[projectId];
 	if (!rows) return null;
