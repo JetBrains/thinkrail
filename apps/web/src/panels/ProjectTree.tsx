@@ -188,6 +188,7 @@ export function ProjectTree({
 	const supportsCreate = useAppStore(selectSupportsOnboarding);
 	const supportsSettling = useAppStore((s) => s.workspaceSettlingSupported);
 	const supportsSettleAttention = useAppStore((s) => s.workspaceSettleAttentionSupported);
+	const sessionStateSnapshotInstalled = useAppStore((s) => s.sessionStateSnapshotInstalled);
 	const sessionStateByWorkspace = useAppStore((s) => s.sessionStateByWorkspace);
 	const settleIdleDays = useAppStore((s) => s.settleIdleDays);
 	const settledRemovalDays = useAppStore((s) => s.settledRemovalDays);
@@ -274,7 +275,7 @@ export function ProjectTree({
 	}, [autoSettledKey]);
 
 	const removalCandidates = selectSettledRemovalCandidates(
-		{ ...partitionState, settledRemovalDays, protocolVersion },
+		{ ...partitionState, settledRemovalDays, protocolVersion, sessionStateSnapshotInstalled },
 		now,
 	);
 
@@ -581,6 +582,7 @@ export function ProjectTree({
 																settled === null && selectWorkspaceIsRunning(stateProjection, ws.id)
 															}
 															settleBlocked={selectWorkspaceSettleBlocked(partitionState, ws.id)}
+															settleAttentionSupported={supportsSettleAttention}
 															canRename={canRenameWorkspace(protocolVersion, ws)}
 															canSettle={canSettleWorkspace(protocolVersion, ws)}
 															readAction={
@@ -1180,6 +1182,7 @@ function WorkspaceRow({
 	needsAttention,
 	isRunning,
 	settleBlocked,
+	settleAttentionSupported,
 	canRename,
 	canSettle,
 	readAction,
@@ -1202,6 +1205,7 @@ function WorkspaceRow({
 	needsAttention: boolean;
 	isRunning: boolean;
 	settleBlocked: boolean;
+	settleAttentionSupported: boolean;
 	canRename: boolean;
 	canSettle: boolean;
 	readAction: WorkspaceReadAction | null;
@@ -1306,7 +1310,13 @@ function WorkspaceRow({
 			icon={Check}
 			label={t("panels.projectTree.settleLabel", { name: displayName })}
 			tooltip={
-				settleBlocked ? t("panels.projectTree.settleBlocked") : t("panels.projectTree.settle")
+				settleBlocked
+					? t(
+							settleAttentionSupported
+								? "panels.projectTree.settleBlocked"
+								: "panels.projectTree.settleBlockedLegacy",
+						)
+					: t("panels.projectTree.settle")
 			}
 			wrapTrigger
 			variant="ghost"

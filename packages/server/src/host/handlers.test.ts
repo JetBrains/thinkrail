@@ -633,6 +633,49 @@ test("workspace.settle skips marking unread completions read when new work super
 	expect(record?.state.completionUnread).toBe(true);
 });
 
+test("workspace.removeSettled refuses a workspace with a disk-only unanswered question", async () => {
+	onTestFinished(() => disposeAllSessions());
+	await initializeSessionStates([]);
+	const ws = (await handleRequest(
+		"workspace.create",
+		{ projectId: "p1", name: "Disk question removal" },
+		CTX,
+	)) as Workspace;
+	const sm = SessionManager.create(ws.worktreePath);
+	sm.appendMessage({ role: "user", content: "Ask me", timestamp: 1 });
+	sm.appendMessage(
+		fauxAssistantMessage(
+			fauxToolCall(
+				"ask_user_question",
+				{
+					questions: [
+						{
+							question: "Continue?",
+							header: "Choice",
+							options: [
+								{ label: "Yes", description: "Go" },
+								{ label: "No", description: "Stop" },
+							],
+						},
+					],
+				},
+				{ id: "disk-q-remove" },
+			),
+		),
+	);
+	const settled = (await handleRequest("workspace.settle", { id: ws.id }, CTX)) as Workspace;
+	expect(settled.settledOverride).toBe("settled");
+
+	expect(
+		await handleRequest(
+			"workspace.removeSettled",
+			{ id: ws.id, lastActiveAt: settled.lastActiveAt },
+			CTX,
+		),
+	).toEqual({ removed: false, reason: "running" });
+	expect(existsSync(ws.worktreePath)).toBe(true);
+});
+
 test("workspace.settle rejects an actively running session on the host but allows a live paused question", async () => {
 	const cleanup = await setupDefaultModelRuntime();
 	setSessionManagerFactory((cwd) => SessionManager.inMemory(cwd, { id: "settle-active-guard" }));

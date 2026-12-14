@@ -1120,12 +1120,13 @@ enabled/confirmed choice before entering analytics attribution.
   parser or buffering that could swallow an Escape key. The repo-metadata
   callback calls `recordWorkspaceHead`, with `watch`'s watch-started nudge wired to `seedWorkspaceHead` so
   first admission seeds and watcher recreation detects a HEAD move made while unwatched. Reading a result, selecting a workspace, or opening
-  files never stamps — "looking is not working" is the user-visible rule. `workspace.settle` runs under
-  `withChangeLock`, first checks `hasActivelyWorkingSession(id)` (rejecting active execution or background
-  work while allowing paused questions, matching the UI predicate), sets the manual settled override, and
-  then best-effort calls `markWorkspaceRead` — revalidating that the same `settledOverride`/`settledAt`
-  still holds after the async session scan before committing receipts, so new work that superseded the settle
-  never loses its unread result (receipt failures log a warning without failing the already-persisted settle);
+  files never stamps — "looking is not working" is the user-visible rule. `workspace.settle` captures the
+  workspace's activity high-water mark before queuing on `withChangeLock(id)`, validates the workspace,
+  checks `hasActivelyWorkingSession(id)` (rejecting active execution or background work while allowing paused
+  questions, matching the UI predicate), and skips settling without touching receipts if newer activity
+  arrived while waiting on the lock or during `markWorkspaceRead`'s async session scan; otherwise it
+  best-effort calls `markWorkspaceRead` (logging receipt failures without failing the settle) and then
+  persists `settleWorkspace(id)` so `completionUnread: false` lands before `settledOverride: "settled"`;
   `workspace.unsettle` pins active under `withChangeLock`; `workspace.markUnread` acquires `withChangeLock`
   up front before reading the workspace, changing the receipt, and calling `clearWorkspaceSettledOverride` in
   the same locked turn so no delayed reply can reapply a stale unread state; settling never touches disk.
@@ -1135,8 +1136,8 @@ enabled/confirmed choice before entering analytics attribution.
   client's `lastActiveAt`, every later read against the larger of that and `observedWorkspaceActivity`
   taken synchronously on entry, because the review write below flushes a coalesced stamp the client could
   never have seen, and a stamp on a settled row is never coalesced, so new work still reaches the first
-  read), a session there is busy
-  (`hasBusySession`, `running`), a fresh review lookup is open (`changed`) or unreliable, or
+  read), a session there is busy or awaiting input
+  (`hasBusySession` or disk-only `hasPendingInputSession`, `running`), a fresh review lookup is open (`changed`) or unreliable, or
   `checkWorkspaceRemoval` reports any uncommitted file, unpushed commit, a checkout git cannot move, or an
   unknown answer (`unsafe`). **`workspace.removalCheck { ids }`** (`checkSettledRemoval`) reports those
   same facts, so the review never offers a row the removal will keep: `checkWorkspaceRemoval`'s, plus

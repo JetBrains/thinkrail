@@ -150,10 +150,13 @@ roster's catalog reads ([[submodule-web-panels]]).
   rename; a later older welcome turns them off authoritatively. On a v148+ host, rules in order are: a row
   with an agent actively working (`selectWorkspaceSettleBlocked`: contracts' `isSessionActivelyWorking` —
   `execution === "running"` without `needsInput`, or `backgroundWork`, so a live `ask_user_question` paused
-  on user input without background work is not actively working), or the Default workspace, is live;
-  `settledOverride: "settled"` settles (even past unread results or unanswered questions — manual settle
-  outranks attention, and `selectProjectNeedsAttention` / `selectProjectIsRunning` skip manually-settled
-  non-working workspaces when loaded so open questions stay quiet on collapsed rollups); any remaining
+  on user input without background work is not actively working), any row with an unread completion
+  (`completionUnread: true` — v148+ `workspace.settle` clears unread before persisting the override, while
+  keeping this check above `settledOverride` ensures persisted v147 settled+unread rows never vanish silently
+  after an upgrade), or the Default workspace, is live;
+  `settledOverride: "settled"` settles (outranking paused unanswered questions — manual settle parks open
+  questions, and `selectProjectNeedsAttention` / `selectProjectIsRunning` skip manually-settled non-working
+  read workspaces when loaded so open questions stay quiet on collapsed rollups); any remaining
   `selectWorkspaceNeedsAttention` row stays live (so idle and merged/closed-PR automatic settling never hide
   unseen results or unanswered questions); below v148 (`workspaceSettleAttentionSupported: false`),
   `selectWorkspaceSettleBlocked` falls back to `selectWorkspaceIsRunning || selectWorkspaceNeedsAttention`
@@ -166,9 +169,10 @@ roster's catalog reads ([[submodule-web-panels]]).
   otherwise idle longer than **`settleIdleDays`** (mirrored from `AppConfig`, `null` = never) settles.
   `settledSince` dates a settled row (override `settledAt`, review `changedAt`, idle `lastActiveAt +
   settleIdleDays`), and `selectSettledRemovalCandidates` returns rows settled at least
-  **`settledRemovalDays`** (mirrored, `null` = never) — excluding rows with any session awaiting input
-  (`needsInput !== null`), so removal notices, counts, and the dialog agree with the host's `hasBusySession`
-  guard — and only on a host at
+  **`settledRemovalDays`** (mirrored, `null` = never) — returning nothing until `sessionStateSnapshotInstalled`
+  is true for the current connection and excluding rows with any session awaiting input (`needsInput !== null`),
+  so removal notices, counts, and the dialog never treat an unloaded snapshot as question-free and agree with
+  the host's `hasBusySession` / `hasPendingInputSession` guards — and only on a host at
   `SETTLED_REMOVAL_PROTOCOL_VERSION` (`supportsSettledRemoval`; a rolled-back host can still carry the
   persisted setting); `settledRemovalReview` (`{ projectId | null } |
   null`) is which review dialog is open. The caller picks the **`order`** (`WorkspaceOrder`): `"created"` (the default) reverses the host's

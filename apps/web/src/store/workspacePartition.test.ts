@@ -154,9 +154,19 @@ describe("selectWorkspaceSettledReason", () => {
 		};
 		expect(selectWorkspaceSettleBlocked(unreadState, "unread")).toBe(false);
 		expect(selectWorkspaceSettledReason(unreadState, ws("unread", idle), NOW)).toBeNull();
-		expect(selectWorkspaceSettledReason(unreadState, ws("unread", parked), NOW)).toEqual({
-			kind: "override",
-		});
+		// A persisted settled override alongside completionUnread (e.g. from pre-v148 markUnread) stays live.
+		expect(selectWorkspaceSettledReason(unreadState, ws("unread", parked), NOW)).toBeNull();
+		expect(
+			selectProjectNeedsAttention(
+				{
+					workspaceSettlingSupported: true,
+					workspaceSettleAttentionSupported: true,
+					workspaces: { p1: [ws("unread", parked)] },
+					sessionStateByWorkspace: session("unread", { completionUnread: true }),
+				},
+				"p1",
+			),
+		).toBe(true);
 
 		const liveQuestionState = {
 			...base,
@@ -446,7 +456,7 @@ test("removal candidates are rows settled for at least settledRemovalDays, by wh
 		kind: "tool-response" as const,
 		toolCallId: "q1",
 	};
-	const ids = (settledRemovalDays: number | null) =>
+	const ids = (settledRemovalDays: number | null, sessionStateSnapshotInstalled = true) =>
 		selectSettledRemovalCandidates(
 			{
 				...base,
@@ -457,10 +467,12 @@ test("removal candidates are rows settled for at least settledRemovalDays, by wh
 				workspaces,
 				settledRemovalDays,
 				protocolVersion: SETTLED_REMOVAL_PROTOCOL_VERSION,
+				sessionStateSnapshotInstalled,
 			},
 			NOW,
 		).map((row) => row.workspace.id);
 	expect(ids(null)).toEqual([]);
+	expect(ids(30, false)).toEqual([]);
 	expect(ids(30).sort()).toEqual(["idle-long", "merged-long", "p2-idle", "parked-long"]);
 	expect(ids(60)).toEqual([]);
 	expect(
@@ -470,6 +482,7 @@ test("removal candidates are rows settled for at least settledRemovalDays, by wh
 				workspaces,
 				settledRemovalDays: 30,
 				protocolVersion: SETTLED_REMOVAL_PROTOCOL_VERSION - 1,
+				sessionStateSnapshotInstalled: true,
 			},
 			NOW,
 		),

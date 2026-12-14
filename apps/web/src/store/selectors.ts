@@ -557,6 +557,9 @@ export function selectWorkspaceSettledReason(
 	if (selectWorkspaceSettleBlocked(state, workspace.id)) {
 		return null;
 	}
+	if (selectWorkspaceHasUnread(state, workspace.id)) {
+		return null;
+	}
 	if (workspace.settledOverride === "settled") {
 		return workspace.settledAt === undefined
 			? { kind: "override" }
@@ -643,17 +646,29 @@ function selectWorkspaceHasNeedsInput(state: SessionStateProjection, workspaceId
 	);
 }
 
+function selectWorkspaceHasUnread(state: SessionStateProjection, workspaceId: string): boolean {
+	return Object.values(state.sessionStateByWorkspace[workspaceId] ?? {}).some(
+		(record) => record.state.completionUnread,
+	);
+}
+
 /** Settled rows across loaded projects that have stayed on the shelf for `settledRemovalDays`. */
 export function selectSettledRemovalCandidates(
 	state: PartitionState & {
 		workspaces: Record<string, Workspace[]>;
 		settledRemovalDays: number | null;
 		protocolVersion: number | null;
+		sessionStateSnapshotInstalled: boolean;
 	},
 	now: number,
 ): SettledRow[] {
 	const days = state.settledRemovalDays;
-	if (days === null || !supportsSettledRemoval(state.protocolVersion)) return [];
+	if (
+		days === null ||
+		!supportsSettledRemoval(state.protocolVersion) ||
+		!state.sessionStateSnapshotInstalled
+	)
+		return [];
 	const candidates: SettledRow[] = [];
 	for (const projectId of Object.keys(state.workspaces)) {
 		for (const row of selectWorkspacePartition(state, projectId, now).settled) {
@@ -770,7 +785,8 @@ function settledQuietWorkspaceIds(
 			workspace.settledOverride === "settled" &&
 			!isDefaultWorkspace(workspace) &&
 			!isChatWorkspace(workspace) &&
-			!selectWorkspaceSettleBlocked(state, workspace.id)
+			!selectWorkspaceSettleBlocked(state, workspace.id) &&
+			!selectWorkspaceHasUnread(state, workspace.id)
 		) {
 			quiet ??= new Set();
 			quiet.add(workspace.id);
