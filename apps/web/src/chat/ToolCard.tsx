@@ -84,7 +84,9 @@ export function ToolCard({
 				onClick={toggle}
 				className={cn(
 					"flex w-full cursor-pointer select-none items-center gap-4 text-left tr-text-metadata focus-visible:focus-ring-inset",
-					row ? "rounded-sm px-4 py-2 hover:bg-control-bg-hovered" : "px-8 py-4",
+					row
+						? "min-h-activity-row rounded-sm px-4 hover:bg-control-bg-hovered"
+						: "min-h-[calc(var(--activity-row-height)+var(--space-4))] px-8",
 					contentWidth && "[contain:inline-size]",
 				)}
 			>

@@ -75,9 +75,10 @@ export function CompareOverlay({ open, onOpenChange, onClosed, ...props }: Compa
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent
+				size="viewer"
 				data-testid="ask-compare"
 				aria-describedby={undefined}
-				className="h-[90vh] w-[95vw] max-w-[95vw] gap-0 overflow-hidden p-12"
+				className="gap-0 overflow-hidden p-12"
 				onOpenAutoFocus={(event) => {
 					event.preventDefault();
 					rootRef.current?.focus({ preventScroll: true });
@@ -555,7 +556,7 @@ function ComparePane({
 				</ToolbarRoving>
 			) : (
 				<>
-					<div className="flex h-32 shrink-0 items-center gap-4 border-border-default border-b bg-container-header-bg px-12">
+					<div className="flex h-panel-header-row shrink-0 items-center gap-4 border-border-default border-b bg-container-header-bg px-12">
 						<div className="mr-auto flex min-w-0 items-center">{title}</div>
 						{choose}
 					</div>

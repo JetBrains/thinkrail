@@ -1034,7 +1034,11 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   breaks, and physical fenced-code lines without splitting one canonical Markdown block. The estimates mirror the
   rendered row chrome (row and bubble padding, paragraph gaps, the prose line height, the height floor) and move with it: a density
   pass once left them stale, which flipped Virtuoso’s measurement corrections from growth to shrink and stranded
-  a newest-first return-to-latest detached (`chat-scroll.spec.ts`). Bounded pixel and
+  a newest-first return-to-latest detached (`chat-scroll.spec.ts`). The user's Density setting moves only the
+  activity chrome ([[web-spacing]]), so activity rows and card-chrome tools (a ToolCard header, interactive or
+  not; a `bare` tool such as `present_files` has none and keeps its estimate) are estimated from the live
+  `--activity-row-height` (`readActivityRowHeight`, read when `density` changes, which also clears the estimate
+  cache, like a message-order switch); prose, bubbles and row padding stay fixed at every stop. Bounded pixel and
   item overscan lets nearby outliers replace estimates before coarse input exhausts a false range. Native
   wheel physics remain untouched. `chat-history.spec.ts` pins the default latest edge and tall-history
   geometry; `chat-order.spec.ts` pins both projections.
@@ -1462,7 +1466,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   **live catalog** — `ChatView` resolves the session's model through `store`'s `selectCatalogModel`
   before passing it down, so a `model.refresh` that changes what a model supports changes the offered
   levels with it), `SessionStatsBar` (the pi-style usage formatters), `ChatHeader` (the **Chat header**: a fixed
-  **panel-header row** — `h-panel-header-row` (`--panel-header-row-height`, currently 28px), the shared
+  **panel-header row** — `h-panel-header-row` (`--panel-header-row-height`, 28px at the default density), the shared
   structural geometry with workbench Group Headers and the Changes toolbar, not a value pinned here; it never
   scrolls. Its right side keeps only the **cost** and a short **context** figure (`▰▰▱ 31%`, a button that
   opens the Context tool) and a `⋯` menu (`chat-header-more`) — user decision 2026-12, made with the idle
@@ -1688,7 +1692,11 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     before the controls (user-settled 2026-12, round 5: they must not get lost when the box expands). When
     the footer runs short the model picker first folds into its bubble trigger (under 120px left for it),
     and only when even that does not fit do the bubbles take a row of their own above the footer
-    (`footerFit`, re-measured on resize), so Send, its options and Stop are never pushed out of the box. The bubbles keep one element in both rows, so a move never closes the queue card. Resource bubbles show whenever
+    (`footerFit`, re-measured on resize), so Send, its options and Stop are never pushed out of the box.
+    `composerGeometry.ts` is the one source of the composer's fixed sizes — the footer line, the compact
+    picker and the widths `footerFit` reserves, the island and header-island heights (model bubble, shell,
+    collapsed editor, island controls, Stop and Send) and the bubble heights per placement — so the fit
+    math and the classes cannot drift. The bubbles keep one element in both rows, so a move never closes the queue card. Resource bubbles show whenever
     resources are visible, the Resources tool open or not; while the tool shows, a resource bubble
     reveals the tool instead of opening the card (*Superseded (2026-12):* hiding them while the inspector was open;
     *Superseded (2026-12, user-settled):* one per-kind card per bubble and ✓N opening the newest finish's tab). An open queue card holds its last non-empty queue for 500 ms:
@@ -1704,8 +1712,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     `ChatHeader` as its `island`. The header is a 2×2 grid — row 1 the island area and the right cluster,
     row 2 the expanded box — and `Composer` (`placement="header"`) only switches its own grid placement
     between them, so collapsing and expanding keep the one element. The header island is 24px tall to fit
-    the 28px row; an expanded box carries its border below. Attachments and errors keep a header box open,
-    since the 28px row has no room for chips. Everything that opens from the composer opens downward
+    the header's panel-header row (`h-panel-header-row`: 28px at the default density, 26px at the densest
+    stop, which still holds it); an expanded box carries its border below. Attachments and errors keep a
+    header box open, since that one-line row has no room for chips. Everything that opens from the composer opens downward
     there: the floating Resources card (anchored under the header unless the *Background work card* setting
     keeps it at the bottom, *Chat Resources*), the queue card and the send menu (`side="bottom"`), the `/` `@` and PR menus and the slot hint
     (`top-full`), the activity tooltip, and `HistoryOverlay` (`side="below"`). The rest of the bottom chrome

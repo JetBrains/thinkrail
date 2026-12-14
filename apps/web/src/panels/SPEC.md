@@ -455,7 +455,7 @@ treatment.
   right of the switch row collapses All, or — only in Changed's Tree view with at least one change —
   every changed-tree folder (`changeTreeFolderPaths`)), `FileTree`, `SpecsPanel`, `ReviewPanel`,
   `ChangesPanel` (the changed files under a fixed **panel-header row** — `h-panel-header-row`
-  (`--panel-header-row-height`, currently 28px), shared structural geometry with workbench Group Headers
+  (`--panel-header-row-height`, 28px at the default density), shared structural geometry with workbench Group Headers
   and the chat header, not a value pinned here — that says **what** is being diffed via the
   **`ChangesScopeMenu`** scope pill + the shared **`BranchPicker`** target-branch pill, plus the
   **List | Tree** toggle (`store.changesView`, app-wide) switching a flat list and a folder
@@ -984,7 +984,10 @@ a project picker, the prompt hero, and the reused
   scroll lock cancels wheel and touch scrolling anywhere outside it (the Models pickers missed this, so
   their lists ignored the wheel: #607). The dialog clips overflow, so these popovers also take it as their
   collision boundary and cap their height at Radix's available height; the model popover caps its width
-  too (`fitContainer`; without that cap, arrow keys scrolled a narrow dialog sideways). A modal
+  too (`fitContainer`; without that cap, arrow keys scrolled a narrow dialog sideways). In a space too
+  short for its search, one result, the effort controls and the footer, the whole popover scrolls. Search
+  and a result stay in view and the footer is a scroll away. Before, the list shrank to nothing under a
+  pinned footer, leaving arrow keys moving an invisible selection. A modal
   `DropdownMenu` holds its own scroll lock and may stay on `body`.
   Free-text and number settings and the font weight slider save through the kit's draft (`useSettingsDraft`):
   no Save/Apply button, Enter or blur saves (Enter also returns to the row), Esc reverts only a dirty draft. Environment alone keeps an
@@ -1338,7 +1341,7 @@ a project picker, the prompt hero, and the reused
   versions, `main` otherwise) as its description, the **Language files folder** row (Copy path / Open
   folder, `locales.reveal`, offered in every client like workspace reveal — a remote browser uses the path)
   and a **How to contribute** link to CONTRIBUTING's Translations section;
-  **`AppearanceSettings`** holds the themes and, on the desktop only, the interface zoom. **Theme mode** is a cheap segmented choice, **System / Light
+  **`AppearanceSettings`** holds the themes, the interface density and, on the desktop only, the interface zoom. **Theme mode** is a cheap segmented choice, **System / Light
   / Dark**, System only from `THEME_SYSTEM_PROTOCOL_VERSION` (older hosts keep fixed-only behavior). Light
   or Dark shows **one always-open list of that mode's themes** (`theme-list-light|dark`, options
   `theme-option-<id>`); System shows **the Light theme and Dark theme lists side by side** as two cards, like
@@ -1372,7 +1375,22 @@ a project picker, the prompt hero, and the reused
   as the description of the **Theme files folder** row (`theme-folder`; Copy path / Open folder,
   `themes.reveal`) and one warning notice per unusable file (`themes`' issue list). The page reads the
   catalog and issues through `onThemesChange`, so a dropped file appears in the lists without reopening.
-  Between the theme and Custom themes groups, a **Zoom** group (`InterfaceZoomSettings.tsx`, scope tag *This computer*, "Only this desktop
+  Right after the theme group, a **Density** group (`DensitySettings.tsx`, scope tag *This computer*) holds
+  one row, **Interface density** (`density`): a cheap `SettingsSlider` over the five stops −2…+2 (step 1,
+  marker at Default) in a `SettingsSliderScale` between *Denser* and *Roomier* captions, its value cell
+  reading Default / ±1 / ±2 — the Text weight row's shape, which uses the same scale. A pointer drag moves only the thumb and the value (a
+  draft in `DensityControl`); the store's `setDensity` runs on the slider's commit — the drag's own
+  pointer-up, or key-up / blur for a keyboard edit — so a keyboard step still applies per press while nothing
+  above the track reflows under the pointer. A cancelled touch drag or Reset discards the draft, and an
+  applied change reveals the range (`revealNextFrame`) once the page has reflowed.
+  *Rejected:* reflowing live during a drag and holding the track in place with scroll corrections — the
+  settings rows above the slider follow density, so the track moved up to 200px under the pointer, and each
+  correction (a scroll offset, then a trailing scroll reserve) failed on another edge: a pane with no scroll
+  range, a scrollbar appearing, search reusing the scroller, the shrink direction. Reset is the client-preference reset to 0, its width
+  reserved at Default so the track never moves under a drag (Text weight's row reserves it too). The value is
+  the client-local `density` ([[submodule-web-store]], applied by `shell/densityPreference`); what a stop
+  moves is [[web-spacing]]'s *Density*. `DensityControl` is props-driven and `DensityGroup` wires the store.
+  Then a **Zoom** group (`InterfaceZoomSettings.tsx`, scope tag *This computer*, "Only this desktop
   app. Browsers have their own zoom.") renders only where `lib`'s `readNativePageZoomBridge` finds the desktop
   `NativePageZoomBridge` ([[module-desktop]], *Native page zoom*), so a browser shows neither the group nor
   its catalog entry (`interface-zoom`, gated by the catalog context's `pageZoom`). Its one row,
@@ -1389,7 +1407,9 @@ a project picker, the prompt hero, and the reused
   **`TextFontsSettings`** (**Text & fonts**) composes, from `FONTS_PROTOCOL_VERSION`
   ([[submodule-web-fonts]] applies what they save), an **Interface** group (`InterfaceFontsGroup`: the
   Interface font picker; **Text weight**, a cheap `SettingsSlider` −70…+130 in steps of 10 that shifts code
-  weights too, previewed through the fonts runtime while it moves and saved once on release — when a chosen
+  weights too, previewed through the fonts runtime while it moves and saved once on release (an abandoned
+  drag — window blur, a cancelled touch — `discard`s the draft back to the authoritative weight, a save
+  still in flight included, and previews that, unsaved) — when a chosen
   named family does not change between the range's ends on this device, a static face with only regular
   and bold, an info notice under it says so and points at variable fonts, and one that changes only one way
   says it moves in steps; Interface fallback fonts), a **Code** group (`CodeFontsGroup`: the Code font
@@ -2215,7 +2235,7 @@ a project picker, the prompt hero, and the reused
   host-derived `review.reviewing` — the review runs as a hidden subagent, so there is no chat to open),
   the warning `Needs a fix · N` chip, or the
   primary-filled `Check it` button (`plan-start-review` — the standard **small** action button:
-  `h-6`/`tr-text-action`/`control-primary-bg`, the same size as `SendReviewButton`, not an oversized
+  `h-6`/`tr-text-action`/`control-primary-bg`, size M, not an oversized
   `min-h-8` block) for an unsettled reviewable item. The two **status**
   readouts stay always visible (state, not an action); the **`Check it` action reveals on the
   row's hover / keyboard focus**, exactly like the ProjectTree kebab: `[@media(hover:hover)]:opacity-0`
@@ -2948,11 +2968,13 @@ own section. The kebab menu (`plan-menu`, a
   back (measured with a `ResizeObserver`, refolded from scratch when the actions or the current view
   change) — a fixed breakpoint cannot, because the actions come and go.
   **Outputs** answers *what did the agent hand me*, the literal shape of Claude's Outputs list: the live
-  artifacts the host flags `published` ([[module-ext-outputs]]), one flat list newest first, no folders,
-  counts or marks; a row is a 16px type icon, the display name and the type (`outputFileLabel`: a known
+  artifacts the host flags `published` ([[module-ext-outputs]]), one flat list newest first, no folders
+  or marks; a row is a pane row ([[web-spacing]] § Row families) with a 14px type icon, the display name
+  and the type (`outputFileLabel`: a known
   type drops its extension and reads `_` as a space, anything else keeps its name and reads "File"), the
   folder appearing only when that name and type repeat (`artifactsModel.outputEntries`); the name is muted
-  until hovered or open. The heading "Outputs" is the panel's stronger section title, without a count.
+  until hovered or open. The heading is the shared pane section heading, "OUTPUTS · N" with the published
+  count (2026-12-14, one heading style for every list group; it was a stronger title without a count).
   Rows keep the shared menu, open gestures, inline rename, hover title (path and change time) and focus
   markup; a deleted output leaves the list (List and Tree keep it with Restore). With none published it
   reads "No outputs yet" and offers **Show all N files**, which switches to List; an extension panel's
@@ -3163,8 +3185,11 @@ menu has closed, because a closing menu returns focus to its row; disabled
   no view state — only One-file and bounded renderers own a scroller; `changesView` defaults to **Tree**, and a
   file row is `change-item` in both views because it is the same thing. When the shown file leaves the
   scope (reverted, or the agent removed its change), One-file mode stays at that position rather than
-  jumping back to the first file. The list ends in a measured tail the height of the viewport so the last file can
-  be scrolled to the top and become active, as on GitHub. The scroll-spy never auto-reveals the Review
+  jumping back to the first file. The list ends in a measured tail — the viewport less one section header — so even a
+  collapsed last file can be scrolled to the top and become active, as on GitHub. The header height and the
+  scroll-spy's activation edge (half a header below the top) read the live `--panel-header-row-height`,
+  and the tail is re-measured when the density changes ([[web-spacing]]); a fixed 32px once left a
+  collapsed last file short of the edge at the 28px header, so V marked the file above it. The scroll-spy never auto-reveals the Review
   tool: `selectActiveReviewedPath` deliberately ignores the review tab, because a reveal fired by
   scrolling would replace the Changes navigator in its shared side group mid-read.
   **Hunk triage is an overlay on the same tab, not a second mutation model.** In a mutable scope every

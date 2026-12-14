@@ -20,12 +20,14 @@ import { Button } from "@thinkrail/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@thinkrail/ui/resizable";
 import { LoadingRegion } from "@thinkrail/ui/skeleton";
 import { cn } from "@thinkrail/ui/utils";
-import { type KeyboardEvent, useEffect, useRef } from "react";
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 import { FigureBadge } from "../FigureCell";
 import { formatClock, formatCount, formatDuration, formatShare, formatTokens } from "../format";
+import { usePanelRowHeight, useViewport } from "../rowHeight";
 import { ShareBar } from "../ShareBar";
 import { loadRequestDiff } from "../session/api";
+import { densityAnchor, type RowAnchor, revealRow } from "../trace/frame";
 import { useKeyedQuery } from "../useKeyedQuery";
 import { causeText } from "./causes";
 import { CACHE_FILL, CAUSE_LABEL, ROLE_LABEL } from "./look";
@@ -92,7 +94,7 @@ function RequestRow({
 			tabIndex={active ? 0 : -1}
 			onClick={onSelect}
 			className={cn(
-				"grid h-24 w-full grid-cols-[3rem_4.5rem_3rem_3.5rem_minmax(1.5rem,1fr)_4rem] items-center gap-6 border-border-default border-b px-8 text-left tr-text-metadata tabular-nums focus-visible:focus-ring-inset",
+				"grid h-panel-row w-full grid-cols-[3rem_4.5rem_3rem_3.5rem_minmax(1.5rem,1fr)_4rem] items-center gap-6 border-border-default border-b px-8 text-left tr-text-metadata tabular-nums focus-visible:focus-ring-inset",
 				call.miss && "bg-feedback-error-subtle",
 				active ? "bg-control-bg-selected" : "hover:bg-control-bg-hovered",
 			)}
@@ -536,10 +538,36 @@ export function RequestDiffView({
 	const call = data.calls[selected];
 	const state = useRequestDiff(host, sessionId, call?.id ?? "");
 	const listRef = useRef<VirtuosoHandle>(null);
+	const [scroller, setScroller] = useState<HTMLElement | null>(null);
 	const boxRef = useRef<HTMLDivElement>(null);
+	const rowHeight = usePanelRowHeight();
+	const viewport = useViewport(scroller);
+	const laidOut = useRef(rowHeight);
+	const restore = useRef<{ selected: number; anchor: RowAnchor } | null>(null);
+	const calls = data.calls.length;
 	useEffect(() => {
-		listRef.current?.scrollIntoView({ index: selected, align: "center" });
-	}, [selected]);
+		const before = laidOut.current;
+		laidOut.current = rowHeight;
+		if (before !== rowHeight && restore.current?.selected !== selected) {
+			const { scrollTop, height } = viewport.current;
+			restore.current = { selected, anchor: densityAnchor(selected, before, scrollTop, height) };
+		}
+		if (!scroller?.isConnected) return;
+		const owed: RowAnchor =
+			restore.current?.selected === selected
+				? restore.current.anchor
+				: { row: selected, align: "center" };
+		return revealRow({
+			scroller,
+			rows: calls,
+			...owed,
+			rowHeight,
+			scrollTo: (top) => listRef.current?.scrollTo({ top }),
+			onSettled: () => {
+				restore.current = null;
+			},
+		});
+	}, [calls, rowHeight, scroller, selected, viewport]);
 	const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
 		const step: Record<string, number> = { ArrowDown: 1, ArrowUp: -1, PageDown: 20, PageUp: -20 };
 		let next: number | null = null;
@@ -578,10 +606,14 @@ export function RequestDiffView({
 						className="min-h-0 flex-1"
 					>
 						<Virtuoso
+							key={rowHeight}
 							ref={listRef}
 							className="h-full"
 							data={data.calls}
-							fixedItemHeight={24}
+							fixedItemHeight={rowHeight}
+							scrollerRef={(element) =>
+								setScroller(element instanceof HTMLElement ? element : null)
+							}
 							computeItemKey={(_, item) => item.id}
 							itemContent={(index, item) => (
 								<RequestRow

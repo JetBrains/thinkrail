@@ -108,7 +108,7 @@ const SUPPRESSION_DRAWN_ELSEWHERE: Record<string, { match: string; reason: strin
 	],
 	"packages/ui/command.tsx": [
 		{
-			match: "h-36 flex-1 bg-transparent",
+			match: "h-32 flex-1 bg-transparent",
 			reason: "the list's only field: caret plus the selected item",
 		},
 	],
@@ -120,7 +120,7 @@ const SUPPRESSION_DRAWN_ELSEWHERE: Record<string, { match: string; reason: strin
 	],
 	"packages/ui/popover.tsx": [
 		{
-			match: "z-50 overflow-hidden rounded-md",
+			match: "z-50 max-h-(--radix-popover-content-available-height)",
 			reason: "popover content: programmatic focus target",
 		},
 	],

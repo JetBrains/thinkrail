@@ -234,7 +234,7 @@ function AttachmentChip({ label, img }: { label: string; img: WireImage }) {
 				label={label}
 			/>
 			<Dialog open={open} onOpenChange={setOpen}>
-				<DialogContent data-testid="chat-attachment-dialog" className="w-auto max-w-[95vw] gap-8">
+				<DialogContent size="fit" data-testid="chat-attachment-dialog" className="gap-8">
 					<DialogHeader>
 						<DialogTitle>{label}</DialogTitle>
 					</DialogHeader>

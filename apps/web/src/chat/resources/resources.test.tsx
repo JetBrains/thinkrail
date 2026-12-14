@@ -228,7 +228,7 @@ test("the card shows Commands, Subagents and MCP columns of one-line live rows o
 		'<ul class="grid grid-cols-[auto_fit-content(45%)_minmax(0,1fr)_auto] gap-x-8 px-4">',
 	);
 	expect(rowHtml(html, "build")).toMatch(
-		/^data-resource-id="build"[^>]*class="col-span-full grid grid-cols-subgrid group h-20 /,
+		/^data-resource-id="build"[^>]*class="col-span-full grid grid-cols-subgrid group h-panel-row /,
 	);
 	expect(rowHtml(html, "build")).toMatch(
 		/data-testid="resource-inspect"[^>]*class="col-span-full grid grid-cols-subgrid /,
@@ -490,7 +490,7 @@ test("list rows show state by icon shape — a primary pulse only while working,
 		const row = rowHtml(html, id);
 		expect(row).toContain(`data-state="${state}"`);
 		expect(row).toMatch(
-			new RegExp(`class="remixicon size-12 text-text-subtle[^"]*"><path d="${glyph(Icon)}"`),
+			new RegExp(`class="remixicon size-14 text-text-subtle[^"]*"><path d="${glyph(Icon)}"`),
 		);
 		expect(row).not.toContain("bg-primary");
 		expect(row).not.toMatch(/<span class="[^"]*text-primary/);

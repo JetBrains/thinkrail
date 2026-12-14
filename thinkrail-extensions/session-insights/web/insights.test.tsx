@@ -12,11 +12,12 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ErrorsView } from "./errors/ErrorsView";
 import { SOURCES } from "./fixtures.test";
-import { waveRows } from "./subagents/draw";
+import { drawWave, waveRows } from "./subagents/draw";
 import { SubagentsView } from "./subagents/SubagentsView";
 import { summary } from "./timeline/fixtures.test";
 import { layoutLanes } from "./timeline/layout";
 import { hitPlanRow, hitSkillRow, pickIntervals, samePick } from "./trace/bands";
+import { PALETTE, recordingContext } from "./trace/canvas.test";
 import { eventRef } from "./trace/children";
 import { sampleEvents, T0, tool } from "./trace/events.test";
 import { TraceModel } from "./trace/model";
@@ -328,6 +329,24 @@ describe("the subagents section", () => {
 		const wave = view.waves[0];
 		if (!wave) throw new Error("no wave");
 		expect(waveRows(wave, view.runs).map((row) => row.childId)).toEqual(["c1", "c2"]);
+	});
+
+	test("each run's bar sits on its lane row, under the parent's row, at any row height", () => {
+		const wave = view.waves[0];
+		if (!wave) throw new Error("no wave");
+		const rows = waveRows(wave, view.runs);
+		expect(
+			html(<SubagentsView model={model} view={view} sources={SOURCES} onOpen={() => {}} />).match(
+				/data-testid="subagent-lane"[^>]*class="[^"]*\bh-panel-row\b/g,
+			),
+		).toHaveLength(rows.length);
+		for (const rowHeight of [22, 26]) {
+			const { context, record } = recordingContext();
+			const geometry = { width: 600, left: 6, t0: wave.t0, t1: wave.t1, rowHeight };
+			drawWave(context, geometry, rowHeight * (rows.length + 1), rows, PALETTE, null);
+			const middles = record.rects.map((rect) => rect.y + rect.height / 2);
+			expect(middles).toEqual(rows.map((_, row) => (row + 1.5) * rowHeight));
+		}
 	});
 
 	test("shows the overview chips and one block per wave with its rationale and lanes", () => {

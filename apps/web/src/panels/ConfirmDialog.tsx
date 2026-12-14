@@ -38,8 +38,8 @@ export function ConfirmDialog({
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent
+				size="xs"
 				role="alertdialog"
-				className="max-w-[24rem]"
 				hideClose
 				data-testid="confirm-dialog"
 				onCloseAutoFocus={

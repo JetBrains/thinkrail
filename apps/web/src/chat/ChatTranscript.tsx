@@ -33,7 +33,7 @@ import {
 	useAppStore,
 } from "@/store";
 import { errorText, getTransport, respondToTool } from "@/transport";
-import { ACTIVITY_BREADCRUMB_HEIGHT, ActivityBreadcrumbTrail } from "./activityBreadcrumbs";
+import { ActivityBreadcrumbTrail, activityBreadcrumbHeight } from "./activityBreadcrumbs";
 import { type ChatActions, ChatActionsContext } from "./ChatActions";
 import { locateChatRow, locateToolItem } from "./chatLocation";
 import type { ChatMessageOrder } from "./chatPreferences";
@@ -52,7 +52,7 @@ import {
 import { deriveMessageActions } from "./messageActions";
 import { openWorkspace } from "./openWorkspace";
 import { usePendingExtUi } from "./pendingExtUi";
-import { estimateChatRowHeights } from "./rowHeightEstimates";
+import { estimateChatRowHeights, readActivityRowHeight } from "./rowHeightEstimates";
 import {
 	type ChatRow,
 	deriveRows,
@@ -284,6 +284,7 @@ const ChatTranscript = forwardRef<
 	const chatLineWidthBounded = useAppStore((state) => state.chatLineWidthBounded);
 	const chatMessageOrder = useAppStore((state) => state.chatMessageOrder);
 	const { isSpec, agentTurns } = useDividerSources(workspaceId, sessionId);
+	const density = useAppStore((state) => state.density);
 
 	const { turns, toolResults, isStreaming, settlementTick } = runtime;
 
@@ -333,13 +334,29 @@ const ChatTranscript = forwardRef<
 	const completionAnchorRowId = completionId ? (chronologicalRows.at(-1)?.id ?? null) : null;
 	const [rowHeightEstimateCache, setRowHeightEstimateCache] = useState(() => ({
 		messageOrder: chatMessageOrder,
+		density,
+		activityRow: readActivityRowHeight(),
 		heights: new Map<string, number>(),
 	}));
-	if (rowHeightEstimateCache.messageOrder !== chatMessageOrder) {
-		setRowHeightEstimateCache({ messageOrder: chatMessageOrder, heights: new Map() });
+	if (
+		rowHeightEstimateCache.messageOrder !== chatMessageOrder ||
+		rowHeightEstimateCache.density !== density
+	) {
+		setRowHeightEstimateCache({
+			messageOrder: chatMessageOrder,
+			density,
+			activityRow: readActivityRowHeight(),
+			heights: new Map(),
+		});
 	}
 	const rowHeightEstimates = useMemo(
-		() => estimateChatRowHeights(rows, rowHeightEstimateCache.heights, toolRegistry),
+		() =>
+			estimateChatRowHeights(
+				rows,
+				rowHeightEstimateCache.heights,
+				toolRegistry,
+				rowHeightEstimateCache.activityRow,
+			),
 		[rows, rowHeightEstimateCache, toolRegistry],
 	);
 	const visibleAnchorRowId = useRef<string | null>(null);
@@ -519,7 +536,7 @@ const ChatTranscript = forwardRef<
 				provenance: "user-navigation",
 				runway: "preserve",
 				stability: "none",
-				topInset: ACTIVITY_BREADCRUMB_HEIGHT,
+				topInset: activityBreadcrumbHeight(),
 			});
 		},
 		[revealElement, scrollerElement],
@@ -887,7 +904,7 @@ const ChatTranscript = forwardRef<
 										provenance: "user-navigation",
 										runway: "preserve",
 										stability: "none",
-										topInset: ACTIVITY_BREADCRUMB_HEIGHT,
+										topInset: activityBreadcrumbHeight(),
 									})
 								}
 							/>

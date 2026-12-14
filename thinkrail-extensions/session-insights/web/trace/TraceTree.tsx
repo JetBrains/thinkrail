@@ -38,7 +38,6 @@ import type { KeyboardEvent, MouseEvent, RefObject } from "react";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 import { formatCount, formatSpan, formatTokens } from "../format";
 import { PANEL_COMMANDS, PANEL_KEYS, PANEL_SCOPE, plainKey } from "../keys";
-import { ROW_HEIGHT } from "./frame";
 import { runStart, type SeriesKey, seriesOf, type TraceModel } from "./model";
 import { roleSeries } from "./roles";
 
@@ -278,7 +277,7 @@ function HiddenRow({ model, first, count }: { model: TraceModel; first: number; 
 			aria-selected={false}
 			data-testid="trace-hidden-run"
 			data-run={first}
-			className="flex h-24 min-w-0 cursor-pointer items-center gap-4 border-border-muted border-b pr-8 tr-text-metadata text-text-subtle hover:bg-control-bg-hovered"
+			className="flex h-panel-row min-w-0 cursor-pointer items-center gap-4 border-border-muted border-b pr-8 tr-text-metadata text-text-subtle hover:bg-control-bg-hovered"
 		>
 			<span className={cn("shrink-0", INDENT[Math.min(depth, INDENT.length - 1)])} />
 			<span className="size-16 shrink-0" />
@@ -337,7 +336,7 @@ function TraceRow({
 			data-selected={selected ? "true" : undefined}
 			data-dimmed={dimmed ? "true" : undefined}
 			className={cn(
-				"flex h-24 min-w-0 cursor-default items-center gap-4 border-border-muted border-b pr-8 tr-text-metadata",
+				"flex h-panel-row min-w-0 cursor-default items-center gap-4 border-border-muted border-b pr-8 tr-text-metadata",
 				selected ? "bg-control-bg-selected" : "hover:bg-control-bg-hovered",
 				hit && !selected && "bg-feedback-warning-subtle",
 				dimmed && !selected && "text-text-subtle [&_*]:text-text-subtle",
@@ -409,6 +408,7 @@ export function TraceTree({
 	view,
 	selected,
 	hits,
+	rowHeight,
 	virtuoso,
 	onScroller,
 	onSelect,
@@ -423,6 +423,8 @@ export function TraceTree({
 	view: TreeRows;
 	selected: number;
 	hits: ReadonlySet<number>;
+	/** The `h-panel-row` rows' height in pixels, from `usePanelRowHeight`. */
+	rowHeight: number;
 	virtuoso: RefObject<VirtuosoHandle | null>;
 	onScroller: (element: HTMLElement | null) => void;
 	onSelect: (index: number) => void;
@@ -501,10 +503,11 @@ export function TraceTree({
 			className="h-full min-h-0 focus-visible:focus-ring-inset"
 		>
 			<Virtuoso
+				key={rowHeight}
 				ref={virtuoso}
 				data={rows}
-				fixedItemHeight={ROW_HEIGHT}
-				increaseViewportBy={ROW_HEIGHT * 10}
+				fixedItemHeight={rowHeight}
+				increaseViewportBy={rowHeight * 10}
 				scrollerRef={(element) => onScroller(element instanceof HTMLElement ? element : null)}
 				computeItemKey={(_, index) =>
 					index < 0 ? `run:${runStart(index)}` : (model.at(index)?.id ?? String(index))

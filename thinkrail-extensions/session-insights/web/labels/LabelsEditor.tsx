@@ -3,6 +3,7 @@ import type { PanelHost } from "@thinkrail/extension-api/web";
 import { localeOf, useT } from "@thinkrail/locales/react";
 import type { LabelCount, LabelRules } from "@thinkrail/pi-session-insights/core";
 import { Button, IconButton } from "@thinkrail/ui/button";
+import { inputClass } from "@thinkrail/ui/input";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { Textarea } from "@thinkrail/ui/textarea";
@@ -207,7 +208,7 @@ export function LabelsForm({
 						setProblem(null);
 					}}
 					onKeyDown={onKeyDown}
-					className="min-w-0 flex-1 rounded-sm border border-control-border-default bg-control-bg px-8 py-2 tr-text-ui text-text-default placeholder:text-text-subtle focus-visible:focus-ring"
+					className={inputClass("m", "min-w-0 flex-1")}
 				/>
 				<IconButton
 					icon={RiAddLine}

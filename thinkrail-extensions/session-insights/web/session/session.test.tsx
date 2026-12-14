@@ -98,7 +98,7 @@ describe("the one-line header", () => {
 	test("is one row: the title, labels, note, crumb, figure chips and the actions", () => {
 		const markup = header();
 		expect(markup).toMatch(
-			/data-testid="session-insights-header" data-layout="wide" class="[^"]*\bh-40\b/,
+			/data-testid="session-insights-header" data-layout="wide" class="[^"]*\bh-panel-header-row\b/,
 		);
 		expect(markup).toContain(`title="${LONG_TITLE.replace(/'/g, "&#x27;")}"`);
 		expect(markup).toMatch(/data-testid="session-insights-session-title" class="[^"]*\btruncate\b/);

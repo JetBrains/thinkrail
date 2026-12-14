@@ -23,16 +23,19 @@ their label and id from `panels/settingsCatalog`, and resets from `panels/settin
   `SettingsTab`, `SettingsGroup`, `SettingsGroupAction`, `SettingsScope`,
   `SettingsSubheading`, `SettingsRow`, `SettingsReset`, `SettingsLine`, `SettingsNotice`,
   `SettingsNoticeVariant`, `SettingsChoice`, `SettingsChoiceOption`, `SettingsChoiceLayout`,
-  `SettingsChoiceCost`, `SettingsSlider`, `SettingsRangeTrack`, `SettingsNumberField`,
+  `SettingsChoiceCost`, `SettingsSlider`, `SettingsSliderScale`, `sliderOffsetLabel`, `revealNextFrame`,
+  `SettingsRangeTrack`,
+  `SettingsNumberField`,
   `SettingsDisclosure`, `SettingsList`, `useSettingsListRow`, `SETTINGS_LIST_ROW`, `SETTINGS_LIST_PRIMARY`,
-  `useSettingsDraft`, `SettingsDraft`, `SETTINGS_INPUT`, `SETTINGS_TAG`, `SETTINGS_ROWS`,
+  `SETTINGS_LIST_ROW_PRIMARY`, `SETTINGS_LIST_STACK_ROW`, `SETTINGS_LIST_LINE_ROW`, `SETTINGS_LIST_LINE_PRIMARY`,
+  `useSettingsDraft`, `SettingsDraft`, `SETTINGS_TAG`, `SETTINGS_ROWS`,
   `SETTINGS_ROW_FOCUS`, `SETTINGS_ROW_INSET`, `SettingsRowCursorContext`, `useSettingsRowStop`,
   `SettingsDialogContainer`, `useSettingsDialogContainer`, `SETTING_ATTR`, `SETTINGS_KEY_SCOPE`,
   `holdSettingsEscape`, `useSettingsKeyboard`, `focusSettingRow`, `focusUnitStop`, `rowIdOf`,
   `jumpToSetting`, `revealSetting`, `SETTING_FLASH_MS`, `SettingsJump`, `SettingsJumpContext`,
   `useSettingsJump`, `useSettingsJumpTarget`, `walkKey`, `walkAction`, `WalkAction`, `navAction`,
   `NavAction`, `navIndex`, `escapeStep`, `EscapeStep`.
-- **Allowed deps:** `@thinkrail/ui/*` (`Button`, `local-keys`, `keyboard`, `focus`, `context-menu`),
+- **Allowed deps:** `@thinkrail/ui/*` (`Button`, `input`, `local-keys`, `keyboard`, `focus`, `context-menu`),
   `@thinkrail/locales/react`, `keybindings` (`LOCAL_KEY_DEFAULTS`), `lib`, `contracts` types, React and
   Remix Icon.
 - **Forbidden:** `store`, `transport`, `panels`, `shell`, `chat`. Store-bound helpers (`saveSettings`,
@@ -205,7 +208,10 @@ unit-tested on a fake DOM (`settingsFakeDom.test.ts`, which also parses static m
   rejected by the lint gate's `useSemanticElements`). While changed it shows a visible "Changed" tag after
   the label and a "Reset" button (`settings-reset-<id>`, aria "Reset <label> to default"); unchanged,
   neither. Activating Reset moves focus to the row before `onReset`, so focus survives the button
-  unmounting.
+  unmounting. `reset.reserve` keeps Reset's width while unchanged — an `aria-hidden`, `invisible`, disabled
+  button without the reset marker or test id, so the walk, Delete and hint mode never reach it — for a
+  control that must not move when Reset appears: a slider row, whose track would otherwise jump left under
+  the pointer mid-drag as the value leaves its default.
 - **`SettingsLine`** is a walk row around custom content: a failed load and its Retry, an empty state's
   actions, an MCP preset, Environment's variables and Save. `framed` drops the inset for a bordered box.
 - **`SettingsChoice`** is a single-select `role=listbox` of `role=option` buttons (`aria-selected` on the
@@ -222,8 +228,39 @@ unit-tested on a fake DOM (`settingsFakeDom.test.ts`, which also parses static m
   this state and key handler apart from the markup, so tests drive it headless. A disabled option takes the
   disabled roles for the whole option — its hint, description and selected check inherit
   `control-disabled-text`, a card also takes the disabled border and fill — and never paints a hover fill.
+  A `list` option sits on `--menu-row-height`, so Settings lists follow the user's Density ([[web-spacing]]);
+  `density={false}` puts the option on a fixed 32px floor (`min-h-32`, no vertical padding; a description
+  pads itself with `py-2` and the option grows) for a choice in a dialog (the Extensions install dialog's
+  scope picker, the merge dialog's method list), which density deliberately leaves alone.
 - **`SettingsSlider`** is a native range over `SettingsRangeTrack`; it steps on ←/→ itself so the walk
-  sees only the edges, and commits on key-up, pointer-up and blur.
+  sees only the edges. A drag belongs to whichever pointer pressed the range first — any finger, pen or
+  mouse button, since the native range edits on all of them: the window (capture phase) watches that
+  `pointerId` alone, so another finger's events or a release outside the range neither end nor strand it;
+  its pointer-up commits, its `pointercancel` (a touch that turns into a scroll) or a window blur abandons
+  it through `onCancel`. A mouse chord that began outside the range (a held middle button, then a left press
+  on it) edits it with no `pointerdown`, so a `mousedown` with no drag live starts one owned by the mouse
+  pointer: it commits on the mouse's `pointerup`, which fires only once every button is up. A bare `mouseup`
+  with no buttons would not do — a tap elsewhere emits a compatibility one mid-chord. Key-up and blur commit keyboard edits but are ignored while a drag is live (Tab
+  mid-drag would otherwise commit it early). A native `change` with no drag live commits too: an
+  assistive-tech adjustment (VoiceOver's increment) sends only `input` and `change`, with no pointer or key to
+  release, and once left a draft that switching sections discarded; during a drag it is ignored, since
+  Chromium also fires it when the range blurs. `inputRef` exposes the range. It owns Page Up / Page Down as well — a
+  tenth of the range, never less than a step (the native range's own page step, now through the same path)
+  — because the native key changed the value behind the reveal below. After a keyboard step it scrolls itself
+  to the nearest edge on the next frame (`revealNextFrame`), because a step can reflow the page above it and
+  the next arrow would otherwise change a control the user cannot see; a consumer whose commit reflows the
+  page (Density) reveals the range itself after an applied change. Its row
+  passes `reset.reserve`. **`SettingsSliderScale`** lays the slider out between its low/high captions with
+  the value cell after them; the cell stacks every `reservedTexts` label invisibly in one grid cell, so the
+  track's place and width never depend on the current value — in a narrow row, a value cell sized by its
+  own text once widened the track 20px mid-drag. The track never drops below 96px: where captions and the
+  reserved value would squeeze it (a phone width in Russian or Spanish once left it 0px, so a tap could
+  only reach the minimum), the value cell wraps onto its own line and the track grows into the row. The captions sit in `auto` grid
+  columns around a `minmax(96px, 1fr)` track, so the track gives way first; a caption that still does not
+  fit wraps — at spaces, hyphenated in the UI language, breaking anywhere only as a last resort — instead
+  of overflowing the Settings scroller (Spanish in the code face at 320px once clipped "Más amplio" and
+  scrolled the page sideways; a flex row instead split "Denser" mid-word at full width). `sliderOffsetLabel` reads 0 as the default's name and
+  any other offset signed (`+2`, `−70`).
 - **`SettingsNumberField`** is `type=text inputMode=numeric` over `useSettingsDraft`, so ↑/↓ walk instead of
   stepping; an out-of-range draft shows "Use min–max" and is never sent. For an inheriting value it takes
   `value={null}`, a `placeholder` (the inherited value) and `onClear`: an empty draft is then valid and
@@ -235,11 +272,20 @@ unit-tested on a fake DOM (`settingsFakeDom.test.ts`, which also parses static m
   in-flight save replaces, and a rejected save returns the field to the authoritative value. A field nobody
   has typed into since its last sync or save sends nothing on Enter or blur. The draft follows an echo one
   passive effect after the saved value does, and a commit in that gap used to re-send the stale draft and
-  revert the echo: a Reset, or another window's change. Esc reverts
+  revert the echo: a Reset, or another window's change. `discard()` abandons an edit without saving: it
+  clears the edit mark and restores — and returns — the authoritative value (a newer in-flight save before
+  the saved one), so a later blur or key-up re-sends nothing; restoring the *saved* prop as a fresh edit once
+  re-saved the old value over a save still in flight. It also re-marks that in-flight save as the one the
+  draft follows, so its rejection still rolls the field back. Esc reverts
   and prevents only when the draft differs from the value the host holds (or a newer in-flight save); a
   clean field lets Esc through to the walk, which returns to the row. An optional `normalize` (the Projects
   folder's trim) runs on a valid draft before that once-only check, so the value sent, the in-flight entry and
   the host's echo are the same string; a draft that normalizes to what the host holds is only tidied.
+- **List row families** (the map is in [[web-spacing]] § Row families):
+  - `SETTINGS_LIST_ROW` with `SETTINGS_LIST_ROW_PRIMARY` is a description row on the list floor (menu row + 14);
+  - `SETTINGS_LIST_STACK_ROW` is the same floor for a card that stacks lines (MCP servers, extensions, loose files);
+  - `SETTINGS_LIST_LINE_ROW` with `SETTINGS_LIST_LINE_PRIMARY` is a one-line row on the menu row, with no `my-6`/`py-2`, so it fits the densest 22px stop (a template without a description);
+  - the primary's `my-6` used to be repeated at call sites.
 - **`SettingsList` / `useSettingsListRow(id)`** take the row ids; each `li` is a roving walk row, and the
   focused row (else the first) is the only one whose primary and buttons are tab stops. On the row Enter
   runs the primary and Space toggles the row's switch (the walk's rules), Delete (`settings.list.remove`)

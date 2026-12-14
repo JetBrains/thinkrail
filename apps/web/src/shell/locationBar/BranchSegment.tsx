@@ -188,7 +188,7 @@ export function BranchSegment({
 			<PopoverContent
 				align="start"
 				data-testid="scope-branch-popover"
-				className="flex w-[380px] flex-col py-8"
+				className="flex w-416 flex-col py-8"
 				onOpenAutoFocus={(event) => {
 					event.preventDefault();
 					contentRef.current?.focus();

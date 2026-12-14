@@ -15,6 +15,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@thinkrail/ui/dialog";
+import { inputClass } from "@thinkrail/ui/input";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { cn } from "@thinkrail/ui/utils";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
@@ -185,7 +186,7 @@ export function LoginDialog({
 									readOnly
 									value={state.url}
 									data-testid="login-url-field"
-									className="min-w-0 rounded-sm border border-control-border-default bg-control-bg px-8 py-4 tr-code-text text-text-default focus-visible:border-control-border-active focus-visible:focus-ring"
+									className={inputClass("l", "min-w-0 tr-code-text")}
 								/>
 							</div>
 						) : null}
@@ -280,7 +281,7 @@ export function LoginDialog({
 											submitPrompt();
 										}
 									}}
-									className="min-w-0 rounded-sm border border-control-border-default bg-control-bg px-8 py-4 tr-text-ui text-text-default placeholder:text-text-muted focus-visible:border-control-border-active focus-visible:focus-ring"
+									className={inputClass("l", "min-w-0")}
 								/>
 							</div>
 						) : null}

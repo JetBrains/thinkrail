@@ -164,7 +164,7 @@ needs a caller-supplied accessible description. Native disabled behavior and hov
   it stays visible over a primary or destructive fill and on every surface (`ghost`, which has no surface
   of its own, also takes its hover fill and default text while focused, so the focused button reads as a
   control and not only as a ring around empty space) — except a `ghost` icon-only button, which takes
-  `focus-ring-inset`, because those sit flush in 28px header strips and rails whose
+  `focus-ring-inset`, because those sit flush in header strips (28px at the default density) and rails whose
   `overflow: hidden` would clip an outer ring; disabled keeps the element in
   place on the `control-disabled-*` / `control-primary-disabled-*` / `control-destructive-disabled-*` roles
   (never opacity, never hidden) through the `button-disabled` variant the app stylesheet defines — a
@@ -194,12 +194,59 @@ needs a caller-supplied accessible description. Native disabled behavior and hov
   choice cards keep their own primitives or components.
 - The dialog close button and `ToastClose` are `IconButton ghost m`.
 
+## Input fields
+
+`input` is the one definition of a text field's chrome and height. `fieldChrome` is the shared class
+string for border, background, radius, type, placeholder (`text-text-muted`), focus (active border plus
+the outer `focus-ring`), disabled and `aria-invalid` states. `inputClass(size = "l", className?)` adds a
+fixed height and side padding — `m` 24 / 6 (compact fields), `l` 32 / 8 (settings fields, dialog forms,
+searches; it lines up with an L `Button` beside it), `hero` 48 / 12 — and `textareaClass(className?)` adds
+`px-8 py-6` with no fixed height. There is no 20px field. `Input` renders an `<input>` with
+`data-slot="input"` and `data-size`. Call sites pass layout only (width, `min-w-0`, an icon's padding,
+`tr-code-text`). Not fields: inline borderless renames, the 48px palette search bars that own their
+layout, cmdk's `CommandInput` (borderless, 32px), checkboxes, radios, ranges and the composer editor.
+`Textarea` builds on `fieldChrome` with its own padding. `apps/web/src/styles/controlSizeUsage.test.ts`
+checks class tokens, local constants included. It rejects field chrome spelled on an `<input>`, `<textarea>`
+or `<Input>`, and a fixed height on `<Input>`. Exempt: inline renames (`data-editing`) and non-text inputs.
+
+## Window sizes
+
+- **Dialogs.** `DialogContent` takes `size`. The form presets are `xs` 384, `sm` 448 (the default), `md` 512,
+  `lg` 576 and `xl` 640, each within the window gutter. The named frames are:
+  - `viewer` (95vw × 90vh, full-screen previews);
+  - `fit` (the image's own size, capped at 95vw);
+  - `fullscreen` (the shortcuts sheet);
+  - `settings` (the same frame capped at 1028);
+  - `palette` (the search palette and Find in files, which size and place themselves).
+
+  Call sites never pass a width class; the same test rejects one. Values that were in between moved to the
+  nearest preset: 480 → 512, 544 → 576, 600 → 576, 768 → 640.
+- **Menus.** Menus and submenus size to their content between 192 and 416, always capped by Radix's available
+  height (`--radix-*-content-available-*`). A menu's width is capped by the available width too. A submenu's
+  minimum stays 192 and its maximum is the viewport less a gutter: capped by the space beside its parent, it
+  squeezed every name to nothing on a phone (Workspace → Settled at 360px). Content-sized was the user's choice over fixed steps:
+  a short menu doesn't waste width.
+- **Popovers.** `PopoverContent` is capped by the available width and height and scrolls as a whole, so in a
+  short space a picker's fixed chrome and at least its first result stay reachable.
+  - Preferred widths come from two steps: 320 for a standard picker or form popover, 416 for a rich one (the
+    model picker, compare, session search, the branch popover, the Resources card).
+  - A dialog-local popover passes its dialog as both `container` and `collisionBoundary`; a portal container
+    alone doesn't bound it.
+  - A search picker pins its search field: `COMMAND_PICKER` gives the cmdk root a minimum of the search, a
+    group heading and one result (the heading once took the only reserved row). Above that minimum the list
+    scrolls; below it the whole popover scrolls. The model picker measures its minimum with a two-line
+    result.
+  - A call site never replaces the cap with a bare `max-w-*`/`max-h-*`, which tailwind-merge would let win;
+    it writes `min(preferred, var(--radix-…-available-…))`. The same test enforces this.
+  - Completions anchor to their field.
+  - List heights inside popovers are 240, 320 (the `CommandList` default) or 420.
+
 ## Primitive invariants
 
 The per-file surface is `button`, `switch`, `dialog`, `dropdown-menu`, `context-menu`, `menu-styles`,
-`popover`, `command` (cmdk combobox body), `textarea`, `tooltip`, `resizable`, `toast`, `tree-row`,
+`popover`, `command` (cmdk combobox body), `input`, `textarea`, `tooltip`, `resizable`, `toast`, `tree-row`,
 `tree-item`, `diff-stat-badge`, `folder-chains`, `toggle-segment`
-(the slim header toggle: active segment on `control-bg-selected` + `text-default`, `data-active` /
+(the slim header toggle, the S height of 20px: active segment on `control-bg-selected` + `text-default`, `data-active` /
 `aria-pressed`, and an explicit `tabIndex={0}` because the macOS WKWebView skips a `<button>` without one
 on Tab — inside a `Toolbar` the roving stop rewrites it at runtime), `skeleton` (`SkeletonRows` / `LoadingRegion`, the one loading placeholder; its usage rules
 live in the web components spec), and `attention-line` (`AttentionLine`, the "Your input is needed · Agent is

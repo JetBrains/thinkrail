@@ -119,7 +119,7 @@ export function TodoAddRow({
 		} catch {}
 	};
 	return (
-		<div className="flex items-center gap-8 px-8 py-4">
+		<div className="flex min-h-panel-row items-center gap-8 px-8">
 			<Plus className="size-14 shrink-0 text-text-muted" />
 			<input
 				data-testid="todo-add-input"
@@ -169,7 +169,7 @@ function GroupBlock({
 			data-status={status}
 			data-empty={empty || undefined}
 		>
-			<div className="flex items-center gap-8 px-4 py-4">
+			<div className="flex min-h-panel-row items-center gap-8 px-4">
 				{status === "active" ? (
 					<StatusIcon status="in_progress" glance={glance} />
 				) : (
@@ -298,7 +298,7 @@ function DoneGroup({
 				data-testid="todo-group-done"
 				data-expanded={expanded}
 				onClick={() => setExpanded((v) => !v)}
-				className="flex w-full items-center gap-8 rounded-sm px-4 py-4 text-left hover:bg-control-bg-hovered"
+				className="flex min-h-panel-row w-full items-center gap-8 rounded-sm px-4 text-left hover:bg-control-bg-hovered"
 			>
 				<Chevron className="size-16 shrink-0 text-text-muted" />
 				<Check className="size-12 shrink-0 text-primary" />
@@ -395,7 +395,7 @@ function TodoRow({
 			data-reviewed={reviewed}
 			data-reviewing={reviewing}
 			data-changes-requested={changesRequested}
-			className="group flex items-center gap-8 rounded-sm px-4 py-4 hover:bg-control-bg-hovered"
+			className="group flex min-h-panel-row items-center gap-8 rounded-sm px-4 hover:bg-control-bg-hovered"
 		>
 			<span
 				className="shrink-0"
@@ -417,7 +417,7 @@ function TodoRow({
 					changesRequested={changesRequested}
 				/>
 			</span>
-			<div className="min-w-0 flex-1">
+			<div className={cn("min-w-0 flex-1", changeSet && onOpenChanges && "py-4")}>
 				<div
 					className={cn(
 						"truncate tr-text-ui",

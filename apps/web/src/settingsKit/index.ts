@@ -24,8 +24,12 @@ export {
 } from "./SettingsGroup";
 export { SettingsLine } from "./SettingsLine";
 export {
+	SETTINGS_LIST_LINE_PRIMARY,
+	SETTINGS_LIST_LINE_ROW,
 	SETTINGS_LIST_PRIMARY,
 	SETTINGS_LIST_ROW,
+	SETTINGS_LIST_ROW_PRIMARY,
+	SETTINGS_LIST_STACK_ROW,
 	SettingsList,
 	useSettingsListRow,
 } from "./SettingsList";
@@ -33,10 +37,16 @@ export { SettingsNotice, type SettingsNoticeVariant } from "./SettingsNotice";
 export { SettingsNumberField } from "./SettingsNumberField";
 export { type SettingsBack, SettingsPage, SettingsSections } from "./SettingsPage";
 export { type SettingsReset, SettingsRow } from "./SettingsRow";
-export { SettingsRangeTrack, SettingsSlider } from "./SettingsSlider";
+export {
+	revealNextFrame,
+	SettingsRangeTrack,
+	SettingsSlider,
+	SettingsSliderScale,
+	sliderOffsetLabel,
+} from "./SettingsSlider";
 export { type SettingsTab, SettingsTabs } from "./SettingsTabs";
 export { SettingsDialogContainer, useSettingsDialogContainer } from "./settingsDialogContainer";
-export { SETTINGS_INPUT, type SettingsDraft, useSettingsDraft } from "./settingsDraft";
+export { type SettingsDraft, useSettingsDraft } from "./settingsDraft";
 export { holdSettingsEscape } from "./settingsEscape";
 export {
 	type EscapeStep,

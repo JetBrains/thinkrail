@@ -244,6 +244,28 @@ test("the installed list comes from the host's font service, scrolls inside the 
 	await expect.poll(() => rootToken(page, "--tr-font-family-code")).toBe("");
 });
 
+test("in a short window the code font picker keeps its search and a result reachable under the status and notice", async ({
+	page,
+}) => {
+	writeFileSync(E2E_INSTALLED_FONTS, JSON.stringify({ error: "fc-list is not installed" }));
+	await page.setViewportSize({ width: 1200, height: 420 });
+	await connect(page);
+	const dialog = await openFonts(page);
+	await dialog.getByTestId("font-code-trigger").scrollIntoViewIfNeeded();
+	await dialog.getByTestId("font-code-trigger").click();
+	await expect(page.getByTestId("font-installed-failed")).toBeAttached();
+	await expect(page.getByTestId("font-code-search")).toBeInViewport();
+	const option = page.getByTestId("font-code-option").first();
+	await expect(option).toBeInViewport({ ratio: 1 });
+	const list = await page
+		.getByTestId("font-code-list")
+		.evaluate((element) => element.getBoundingClientRect().height);
+	const row = await option.evaluate((element) => element.getBoundingClientRect().height);
+	expect(list).toBeGreaterThanOrEqual(row);
+	await option.click();
+	await expect(page.getByTestId("font-code-search")).toHaveCount(0);
+});
+
 test("the weight slider says so when the chosen font has no weights to move between", async ({
 	page,
 }) => {

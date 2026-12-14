@@ -5,7 +5,7 @@ import { IconButton } from "@thinkrail/ui/button";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { Popover, PopoverAnchor, PopoverContent } from "@thinkrail/ui/popover";
 import { cn } from "@thinkrail/ui/utils";
-import { type KeyboardEvent, type RefObject, useId, useState } from "react";
+import { type KeyboardEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { formatCount } from "../format";
 import { FILTER_LABEL } from "./copy";
 import { applySuggestion, type Suggestion, suggestionsFor, tokenAt } from "./query";
@@ -51,10 +51,22 @@ export function SearchBox({
 	const [caret, setCaret] = useState(0);
 	const [open, setOpen] = useState(false);
 	const [active, setActive] = useState(-1);
+	const list = useRef<HTMLDivElement>(null);
 	const token = tokenAt(value, Math.min(caret, value.length), keys);
 	const suggestions = open ? suggestionsFor(token, vocabulary, keys) : [];
 	const shown = suggestions.length > 0;
 	const picked = active >= 0 && active < suggestions.length ? active : -1;
+	const hovered = useRef(false);
+	useEffect(() => {
+		if (hovered.current) {
+			hovered.current = false;
+			return;
+		}
+		if (picked < 0) return;
+		list.current
+			?.querySelectorAll<HTMLElement>('[role="option"]')
+			[picked]?.scrollIntoView({ block: "nearest" });
+	}, [picked, suggestions.length]);
 
 	const move = (next: string, at: number) => {
 		onChange(next);
@@ -160,11 +172,12 @@ export function SearchBox({
 			<PopoverContent
 				align="start"
 				sideOffset={4}
-				className="w-416 max-w-full p-4"
+				className="w-416 p-4"
 				onOpenAutoFocus={(event) => event.preventDefault()}
 				onCloseAutoFocus={(event) => event.preventDefault()}
 			>
 				<div
+					ref={list}
 					id={listId}
 					role="listbox"
 					aria-label={t("sessionInsights.search.suggestions")}
@@ -172,7 +185,7 @@ export function SearchBox({
 					className="flex flex-col"
 				>
 					{token.key ? (
-						<span className="px-8 pt-2 pb-4 tr-text-metadata text-text-subtle">
+						<span className="flex min-h-menu-row items-center px-8 tr-text-metadata text-text-subtle">
 							{t("sessionInsights.search.suggestionsFor", { key: t(FILTER_LABEL[token.key]) })}
 						</span>
 					) : null}
@@ -187,13 +200,17 @@ export function SearchBox({
 							data-key={suggestion.key}
 							data-value={suggestion.kind === "value" ? suggestion.value : ""}
 							onMouseDown={(event) => event.preventDefault()}
-							onMouseMove={() => setActive(index)}
+							onMouseMove={() => {
+								if (index === picked) return;
+								hovered.current = true;
+								setActive(index);
+							}}
 							onClick={() => take(suggestion)}
 							onKeyDown={(event) => {
 								if (event.key === "Enter") take(suggestion);
 							}}
 							className={cn(
-								"flex min-w-0 cursor-pointer items-center gap-8 rounded-sm px-8 py-2 tr-text-metadata",
+								"flex min-h-menu-row min-w-0 cursor-pointer items-center gap-8 rounded-sm px-8 tr-text-metadata",
 								index === picked ? "bg-control-bg-selected text-text-default" : "text-text-muted",
 							)}
 						>

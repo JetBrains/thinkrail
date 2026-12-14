@@ -312,7 +312,11 @@ export function JetBrainsAiSettings({
 				data-state={central.visibleState}
 				data-configured={central.configured}
 				data-installed={central.installed}
-				className={cn("border-border-muted border-b py-12", SETTINGS_ROW_INSET, SETTINGS_ROW_FOCUS)}
+				className={cn(
+					"border-border-muted border-b py-settings-row-inset",
+					SETTINGS_ROW_INSET,
+					SETTINGS_ROW_FOCUS,
+				)}
 			>
 				<div className="flex flex-col gap-8 rounded-sm bg-control-bg px-12 py-8">
 					<div className="flex flex-wrap items-start justify-between gap-12">

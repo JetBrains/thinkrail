@@ -540,8 +540,8 @@ export default function HubPanel({ host }: PanelProps) {
 									</span>
 								</Button>
 							</PopoverTrigger>
-							<PopoverContent align="start" className="flex max-h-480 w-240 flex-col p-0">
-								{nav}
+							<PopoverContent align="start" className="flex w-416 flex-col p-0">
+								<div className="flex max-h-420 min-h-0 flex-col">{nav}</div>
 							</PopoverContent>
 						</Popover>
 					) : (

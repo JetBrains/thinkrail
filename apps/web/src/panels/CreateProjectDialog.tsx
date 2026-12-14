@@ -10,14 +10,13 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@thinkrail/ui/dialog";
+import { inputClass } from "@thinkrail/ui/input";
 import { Switch } from "@thinkrail/ui/switch";
 import { useState } from "react";
 import { useAppStore } from "@/store";
 import { errorText, getTransport } from "@/transport";
 
 const PICK_TIMEOUT_MS = 30 * 60_000;
-const FIELD_CLASS =
-	"w-full min-w-0 rounded-sm border border-control-border-default bg-control-bg px-12 py-8 tr-text-ui text-text-default transition-colors placeholder:text-text-muted focus-visible:border-control-border-active focus-visible:focus-ring";
 
 export function projectFolderName(name: string): string {
 	return name
@@ -88,7 +87,7 @@ export function CreateProjectDialog({
 				if (!open && !busy) onClose();
 			}}
 		>
-			<DialogContent data-testid="create-project-dialog" className="max-w-[32rem] gap-12">
+			<DialogContent size="md" data-testid="create-project-dialog" className="gap-12">
 				<DialogHeader>
 					<DialogTitle>{t("panels.createProject.title")}</DialogTitle>
 					<DialogDescription>{t("panels.createProject.description")}</DialogDescription>
@@ -114,7 +113,7 @@ export function CreateProjectDialog({
 							value={name}
 							onChange={(event) => setName(event.target.value)}
 							placeholder={t("panels.createProject.namePlaceholder")}
-							className={FIELD_CLASS}
+							className={inputClass("l", "w-full min-w-0")}
 						/>
 					</label>
 
@@ -130,7 +129,7 @@ export function CreateProjectDialog({
 								spellCheck={false}
 								value={parent}
 								onChange={(event) => setParent(event.target.value)}
-								className={FIELD_CLASS}
+								className={inputClass("l", "w-full min-w-0")}
 							/>
 							<Button
 								variant="outline"

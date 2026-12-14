@@ -125,14 +125,21 @@ export function ItemList({
 	return (
 		<ul data-testid={testId} className="flex flex-col pb-4 pl-24">
 			{items.map((item, index) => (
-				<li key={index} className="flex items-center gap-8 py-2 tr-text-metadata text-text-muted">
+				<li
+					key={index}
+					className="flex min-h-panel-row items-center gap-8 tr-text-metadata text-text-muted"
+				>
 					<span title={item.label} className="min-w-0 flex-1 truncate">
 						{item.label}
 					</span>
 					<span className="tabular-nums">{formatTokens(item.tokens)}</span>
 				</li>
 			))}
-			{more ? <li className="py-2 tr-text-metadata text-text-subtle">{more}</li> : null}
+			{more ? (
+				<li className="flex min-h-panel-row items-center tr-text-metadata text-text-subtle">
+					{more}
+				</li>
+			) : null}
 		</ul>
 	);
 }
@@ -178,7 +185,7 @@ function LegendRow({
 					type="button"
 					aria-expanded={open}
 					onClick={() => setOpen((value) => !value)}
-					className="flex items-center gap-8 rounded-sm px-4 py-4 text-left tr-text-ui hover:bg-control-bg-hovered focus-visible:focus-ring-inset"
+					className="flex min-h-panel-row items-center gap-8 rounded-sm px-4 text-left tr-text-ui hover:bg-control-bg-hovered focus-visible:focus-ring-inset"
 				>
 					{open ? (
 						<RiArrowDownSLine aria-hidden="true" className="size-12 shrink-0 text-text-subtle" />
@@ -189,7 +196,7 @@ function LegendRow({
 					<Figures tokens={tokens} whole={whole} />
 				</button>
 			) : (
-				<div className="flex items-center gap-8 px-4 py-4 tr-text-ui">
+				<div className="flex min-h-panel-row items-center gap-8 px-4 tr-text-ui">
 					<span aria-hidden="true" className="size-12 shrink-0" />
 					{label}
 					<Figures tokens={tokens} whole={whole} />

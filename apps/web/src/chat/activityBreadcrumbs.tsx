@@ -6,6 +6,7 @@ import {
 } from "@remixicon/react";
 import { useT } from "@thinkrail/locales/react";
 import { useCallback, useEffect, useState } from "react";
+import { readRoleLength } from "./rowHeightEstimates";
 
 export type ActivityBreadcrumbKind = "activity" | "thinking" | "tool";
 
@@ -30,7 +31,11 @@ export interface ActivityBreadcrumbEllipsis {
 
 export type ActivityBreadcrumbSegment = ActivityBreadcrumbDescriptor | ActivityBreadcrumbEllipsis;
 
-export const ACTIVITY_BREADCRUMB_HEIGHT = 34;
+const DEFAULT_ACTIVITY_BREADCRUMB_HEIGHT = 28;
+
+export function activityBreadcrumbHeight(): number {
+	return readRoleLength("--panel-header-row-height", DEFAULT_ACTIVITY_BREADCRUMB_HEIGHT);
+}
 const ACTIVITY_BREADCRUMB_COMPACT_WIDTH = 520;
 
 export function isCompactBreadcrumbWidth(width: number): boolean {
@@ -97,7 +102,7 @@ export function ActivityBreadcrumbBar({
 			className="pointer-events-auto border-border-default border-b bg-container-header-bg shadow-[var(--shadow-md)]"
 		>
 			<div
-				className={`${measureClassName} flex h-[34px] items-center overflow-hidden px-chat-gutter tr-text-metadata`}
+				className={`${measureClassName} flex h-panel-header-row items-center overflow-hidden px-chat-gutter tr-text-metadata`}
 			>
 				{segments.map((segment, index) => (
 					<div key={segment.id} className="flex items-center">
@@ -224,7 +229,7 @@ export function ActivityBreadcrumbTrail({
 
 	const refresh = useCallback(() => {
 		if (!scroller) return;
-		const boundary = scroller.getBoundingClientRect().top + ACTIVITY_BREADCRUMB_HEIGHT;
+		const boundary = scroller.getBoundingClientRect().top + activityBreadcrumbHeight();
 		const next = deriveActiveBreadcrumbPath(readBreadcrumbGeometry(scroller), boundary);
 		setPath((current) => (sameBreadcrumbPath(current, next) ? current : next));
 		setCompact(isCompactBreadcrumbWidth(scroller.clientWidth));

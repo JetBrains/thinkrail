@@ -132,7 +132,7 @@ function ArmButton({
 										)}
 									>
 										<ItemIcon />
-										<span className="flex flex-col">
+										<span className={cn("flex flex-col", action.hint && "py-4")}>
 											<span>{action.label}</span>
 											{action.hint ? (
 												<span className="tr-text-metadata text-text-subtle">{action.hint}</span>

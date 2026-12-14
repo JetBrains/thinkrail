@@ -81,10 +81,7 @@ export function MermaidView({
 				onFullscreen={() => setOpen(true)}
 			/>
 			<Dialog open={open} onOpenChange={setOpen}>
-				<DialogContent
-					data-testid="mermaid-fullscreen-dialog"
-					className="h-[90vh] w-[95vw] max-w-[95vw] gap-8"
-				>
+				<DialogContent size="viewer" data-testid="mermaid-fullscreen-dialog" className="gap-8">
 					<DialogHeader>
 						<DialogTitle>{title || t("visualize.mermaid.dialogTitle")}</DialogTitle>
 					</DialogHeader>
