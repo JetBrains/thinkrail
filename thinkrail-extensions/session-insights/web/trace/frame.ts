@@ -51,7 +51,7 @@ export function densityAnchor(
 ): RowAnchor {
 	if (selected >= 0 && rowInView(selected, rowHeight, scrollTop, height))
 		return { row: selected, align: "nearest" };
-	return { row: Math.max(0, Math.floor(scrollTop / rowHeight)), align: "start" };
+	return { row: Math.max(0, Math.round(scrollTop / rowHeight)), align: "start" };
 }
 
 /** Frames a scroll to a row is retried while the list lays out (about a second). */

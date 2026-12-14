@@ -142,7 +142,7 @@ function Option({
 			onClick={onPick}
 			onMouseMove={onHover}
 			className={cn(
-				"flex min-w-0 flex-col items-stretch gap-2 rounded-sm px-8 py-4 text-left",
+				"flex min-h-panel-two-line-row min-w-0 flex-col items-stretch justify-center rounded-sm px-8 text-left",
 				active ? "bg-control-bg-selected" : "hover:bg-control-bg-hovered",
 			)}
 		>
@@ -213,7 +213,10 @@ export function CompareChooser({
 	const status = pickerStatus(list, rows.length, query);
 	const state = status ? t(STATUS_COPY[status]) : null;
 	return (
-		<div data-testid="compare-picker" className="flex w-416 max-w-full flex-col gap-8 p-8">
+		<div
+			data-testid="compare-picker"
+			className="flex min-h-0 w-416 max-w-full flex-1 flex-col gap-8 p-8"
+		>
 			<span className="truncate tr-text-metadata text-text-subtle" title={from.name}>
 				{t("sessionInsights.comparePicker.current", { name: from.name })}
 			</span>
@@ -265,7 +268,7 @@ export function CompareChooser({
 				role="listbox"
 				aria-label={t("sessionInsights.comparePicker.list")}
 				data-testid="compare-picker-list"
-				className="flex max-h-320 flex-col gap-2 overflow-y-auto"
+				className="flex min-h-panel-two-line-row max-h-320 flex-1 flex-col overflow-y-auto"
 			>
 				{rows.map((row, index) => (
 					<Option
@@ -313,7 +316,7 @@ export function CompareButton({
 					{t("sessionInsights.header.compareWith")}
 				</Button>
 			</PopoverTrigger>
-			<PopoverContent align="end" className="p-0">
+			<PopoverContent align="end" className="flex flex-col p-0">
 				{open ? (
 					<CompareChooser host={host} links={links} from={from} onPicked={() => setOpen(false)} />
 				) : null}

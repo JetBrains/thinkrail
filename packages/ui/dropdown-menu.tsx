@@ -68,7 +68,7 @@ function DropdownMenuSubContent({
 		<DropdownMenuPrimitive.Portal>
 			<DropdownMenuPrimitive.SubContent
 				className={cn(
-					"z-50 max-h-[min(60vh,var(--radix-dropdown-menu-content-available-height))] min-w-[min(12rem,var(--radix-dropdown-menu-content-available-width))] max-w-[min(26rem,var(--radix-dropdown-menu-content-available-width))] overflow-y-auto overflow-x-hidden rounded-md border border-border-default bg-container-elevated-bg p-4 text-text-default shadow-[var(--shadow-md)]",
+					"z-50 max-h-[min(60vh,var(--radix-dropdown-menu-content-available-height))] min-w-[12rem] max-w-[min(26rem,calc(100vw-var(--space-16)))] overflow-y-auto overflow-x-hidden rounded-md border border-border-default bg-container-elevated-bg p-4 text-text-default shadow-[var(--shadow-md)]",
 					className,
 				)}
 				{...props}

@@ -222,7 +222,9 @@ or `<Input>`, and a fixed height on `<Input>`. Exempt: inline renames (`data-edi
   Call sites never pass a width class; the same test rejects one. Values that were in between moved to the
   nearest preset: 480 → 512, 544 → 576, 600 → 576, 768 → 640.
 - **Menus.** Menus and submenus size to their content between 192 and 416, always capped by Radix's available
-  width and height (`--radix-*-content-available-*`). Content-sized was the user's choice over fixed steps:
+  height (`--radix-*-content-available-*`). A menu's width is capped by the available width too. A submenu's
+  minimum stays 192 and its maximum is the viewport less a gutter: capped by the space beside its parent, it
+  squeezed every name to nothing on a phone (Workspace → Settled at 360px). Content-sized was the user's choice over fixed steps:
   a short menu doesn't waste width.
 - **Popovers.** `PopoverContent` is capped by the available width and height and scrolls as a whole, so in a
   short space a picker's fixed chrome and at least its first result stay reachable.

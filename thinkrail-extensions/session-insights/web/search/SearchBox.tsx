@@ -185,7 +185,7 @@ export function SearchBox({
 					className="flex flex-col"
 				>
 					{token.key ? (
-						<span className="px-8 pt-2 pb-4 tr-text-metadata text-text-subtle">
+						<span className="flex min-h-menu-row items-center px-8 tr-text-metadata text-text-subtle">
 							{t("sessionInsights.search.suggestionsFor", { key: t(FILTER_LABEL[token.key]) })}
 						</span>
 					) : null}

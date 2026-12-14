@@ -250,6 +250,10 @@ describe("re-revealing after a Density change", () => {
 		expect(densityAnchor(20, before, scrollTop, height)).toEqual({ row: 10, align: "start" });
 		expect(densityAnchor(9, before, scrollTop, height)).toEqual({ row: 10, align: "start" });
 		expect(densityAnchor(-1, before, scrollTop + 5, height)).toEqual({ row: 10, align: "start" });
+		expect(densityAnchor(-1, before, scrollTop + before * 0.75, height)).toEqual({
+			row: 11,
+			align: "start",
+		});
 	});
 
 	test("the viewport is the one recorded while attached: a detached scroller's height hides the selection", () => {

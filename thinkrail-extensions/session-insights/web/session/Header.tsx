@@ -406,7 +406,7 @@ function Overflow({
 					aria-haspopup="dialog"
 				/>
 			</PopoverTrigger>
-			<PopoverContent align="end" className="p-0">
+			<PopoverContent align="end" className="flex flex-col p-0">
 				{view === "compare" ? (
 					<CompareChooser host={host} links={links} from={from} onPicked={close} />
 				) : view === "labels" && labels ? (

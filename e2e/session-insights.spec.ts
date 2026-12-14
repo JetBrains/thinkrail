@@ -1441,7 +1441,7 @@ test("a Density change keeps the trace's selection in view, else puts its top ro
 		const box = element.getBoundingClientRect();
 		return [...element.querySelectorAll<HTMLElement>('[data-testid="trace-row"]')]
 			.map((row) => ({ row, at: row.getBoundingClientRect() }))
-			.filter(({ at }) => at.bottom > box.top + 0.5)
+			.filter(({ at }) => at.top + at.height / 2 >= box.top)
 			.sort((a, b) => a.at.top - b.at.top)[0]?.row.dataset.eventId;
 	});
 	await setDensity("2");

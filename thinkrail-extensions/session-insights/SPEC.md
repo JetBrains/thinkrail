@@ -846,7 +846,8 @@ The first half of *Cost & context*.
   Both virtualizers are keyed by that height and remount on a change: react-virtuoso seeds fixed sizes only
   into an empty size tree (4.18.19), so a new `fixedItemHeight` alone left its offsets at the old height.
   After the remount both re-reveal alike (`densityAnchor`): the selection kept in view if all of it showed,
-  else the old top row back on top — the trace by event id, the request diff by call — judged on the scroll
+  else the old top row back on top (the row most of which showed, not a sliver above it) — the trace by
+  event id, the request diff by call — judged on the scroll
   position and height `useViewport` recorded while the old scroller was attached (an unmounted one reads 0,
   and the browser clamps a kept scroll position once the list shrinks), and scrolled once the new list's
   rows have laid out (`revealRow`, which retries each frame for about a second). Chart bands are
