@@ -860,7 +860,12 @@ content's own height.
   `wordWrap: "bounded"`, wrapping sooner at the mounted file pane; off maps to `"wordWrapColumn"`, preserving
   the selected column with horizontal scrolling in a narrower pane. Broadcast changes update a mounted
   desktop file editor. Pierre diffs and phone files own horizontal overflow and do not consume this Monaco
-  preference. Rendered Markdown and rendered Markdown diffs retain their separate ~78ch reading measure.
+  preference. The rendered Markdown preview consumes the same measure for its one document column:
+  the article's width is `fileLineWidth` ch (`--markdown-measure`, written on the article element),
+  `fileLineWidthBounded` keeps that column inside the pane (wide tables then use the pane instead of a
+  fixed prose cap), and off holds the column per `ch` with wide blocks scrolling inside their own boxes.
+  Rendered Markdown diffs keep their separate ~78ch reading measure — a diff is not a document to set
+  a reading width for.
   The React Compiler memoizes `MonacoEditor`'s options on width, bounded, path and the resolved editor
   font, and the editor calls `updateOptions` only when that object changes. The font is the generated
   `.tr-code-editor` style resolved through `@thinkrail/ui/fonts` (family, dense code size, weight,

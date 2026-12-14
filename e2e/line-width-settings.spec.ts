@@ -157,6 +157,46 @@ test("the file width wraps source and updates an already-mounted editor", async 
 	}
 });
 
+test("the Markdown preview uses the selected file measure", async ({ page }) => {
+	try {
+		await openFixtureProject(page);
+		await createWorkspaceViaDialog(page);
+		await revealWorkbenchTool(page, "files");
+		await page.getByTestId("file-node").filter({ hasText: "SPEC.md" }).dblclick();
+		const article = page.getByTestId("markdown-preview").locator("article");
+		await expect(article).toBeVisible();
+
+		const measure = () =>
+			article.evaluate((element) => element.style.getPropertyValue("--markdown-measure"));
+		await expect.poll(measure).toBe("120ch");
+
+		const file = await openLineWidthSettings(page, "file");
+		await saveWidth(file, 40);
+		await closeSettings(page);
+		await expect.poll(measure).toBe("40ch");
+		await expect
+			.poll(() =>
+				article.evaluate((element) => {
+					const probe = document.createElement("div");
+					probe.style.position = "fixed";
+					probe.style.width = "40ch";
+					document.body.append(probe);
+					const expected = probe.getBoundingClientRect().width;
+					probe.remove();
+					return Math.abs(element.getBoundingClientRect().width - expected);
+				}),
+			)
+			.toBeLessThanOrEqual(2);
+
+		await openLineWidthSettings(page, "file");
+		await saveWidth(file, 240);
+		await closeSettings(page);
+		await expect.poll(measure).toBe("240ch");
+	} finally {
+		await restoreLineWidthDefaults(page).catch(() => {});
+	}
+});
+
 test("Pierre renders both sides of a long-line diff", async ({ page }) => {
 	await openFixtureProject(page);
 	const workspace = await createWorkspaceViaDialog(page);
