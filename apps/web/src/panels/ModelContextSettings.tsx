@@ -291,9 +291,9 @@ function ContextModelItem({
 				data-testid={testId}
 				data-context-override={String(model.override)}
 				data-changed={changed || undefined}
-				className={cn(MODEL_TREE_ROW, "justify-between pl-24")}
+				className={cn(MODEL_TREE_ROW, "justify-between gap-y-0 pl-24")}
 			>
-				<span className="flex min-w-160 flex-1 flex-col gap-2">
+				<span className="flex min-w-160 flex-1 flex-col gap-2 py-6">
 					<span className="flex flex-wrap items-center gap-8">
 						<span className="tr-text-ui text-text-default">{model.name}</span>
 						{changed ? (
@@ -310,7 +310,7 @@ function ContextModelItem({
 								})}
 					</span>
 				</span>
-				<span className="flex flex-wrap items-start justify-end gap-8">
+				<span className="flex flex-wrap items-start justify-end gap-8 py-6">
 					<SettingsChoice
 						label={t("settings.modelContext.controlLabel", { name })}
 						options={presetOptions(t, testId)}

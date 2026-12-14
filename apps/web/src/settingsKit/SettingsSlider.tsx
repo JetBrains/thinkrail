@@ -205,10 +205,10 @@ export function SettingsSliderScale({
 }: SettingsSliderScaleProps) {
 	return (
 		<div className="flex flex-wrap items-center justify-end gap-x-8 gap-y-4 text-text-muted tr-text-metadata">
-			<div className="flex min-w-0 grow items-center gap-8">
-				<span className="shrink-0">{lowLabel}</span>
-				<div className="min-w-96 grow basis-160">{children}</div>
-				<span className="shrink-0">{highLabel}</span>
+			<div className="grid min-w-0 grow grid-cols-[auto_minmax(--spacing(96),1fr)_auto] items-center gap-8">
+				<span className="wrap-anywhere hyphens-auto">{lowLabel}</span>
+				<div className="min-w-0">{children}</div>
+				<span className="wrap-anywhere hyphens-auto">{highLabel}</span>
 			</div>
 			<span className="grid shrink-0 justify-items-end text-text-default tr-text-ui">
 				{reservedTexts.map((text) => (

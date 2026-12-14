@@ -1708,8 +1708,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     `ChatHeader` as its `island`. The header is a 2×2 grid — row 1 the island area and the right cluster,
     row 2 the expanded box — and `Composer` (`placement="header"`) only switches its own grid placement
     between them, so collapsing and expanding keep the one element. The header island is 24px tall to fit
-    the 28px row; an expanded box carries its border below. Attachments and errors keep a header box open,
-    since the 28px row has no room for chips. Everything that opens from the composer opens downward
+    the header's panel-header row (`h-panel-header-row`: 28px at the default density, 26px at the densest
+    stop, which still holds it); an expanded box carries its border below. Attachments and errors keep a
+    header box open, since that one-line row has no room for chips. Everything that opens from the composer opens downward
     there: the floating Resources card (anchored under the header unless the *Background work card* setting
     keeps it at the bottom, *Chat Resources*), the queue card and the send menu (`side="bottom"`), the `/` `@` and PR menus and the slot hint
     (`top-full`), the activity tooltip, and `HistoryOverlay` (`side="below"`). The rest of the bottom chrome

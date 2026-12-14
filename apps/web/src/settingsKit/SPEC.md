@@ -250,7 +250,11 @@ unit-tested on a fake DOM (`settingsFakeDom.test.ts`, which also parses static m
   track's place and width never depend on the current value — in a narrow row, a value cell sized by its
   own text once widened the track 20px mid-drag. The track never drops below 96px: where captions and the
   reserved value would squeeze it (a phone width in Russian or Spanish once left it 0px, so a tap could
-  only reach the minimum), the value cell wraps onto its own line and the track grows into the row. `sliderOffsetLabel` reads 0 as the default's name and
+  only reach the minimum), the value cell wraps onto its own line and the track grows into the row. The captions sit in `auto` grid
+  columns around a `minmax(96px, 1fr)` track, so the track gives way first; a caption that still does not
+  fit wraps — at spaces, hyphenated in the UI language, breaking anywhere only as a last resort — instead
+  of overflowing the Settings scroller (Spanish in the code face at 320px once clipped "Más amplio" and
+  scrolled the page sideways; a flex row instead split "Denser" mid-word at full width). `sliderOffsetLabel` reads 0 as the default's name and
   any other offset signed (`+2`, `−70`).
 - **`SettingsNumberField`** is `type=text inputMode=numeric` over `useSettingsDraft`, so ↑/↓ walk instead of
   stepping; an out-of-range draft shows "Use min–max" and is never sent. For an inheriting value it takes

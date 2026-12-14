@@ -215,6 +215,44 @@ test("at phone width in a language with long captions both sliders keep a usable
 	}
 });
 
+test("at phone width in Spanish with the wide code face the slider captions wrap instead of overflowing", async ({
+	page,
+	baseURL,
+}) => {
+	if (!baseURL) throw new Error("The locale switch needs the isolated host URL");
+	await page.setViewportSize({ width: 320, height: 700 });
+	await openFixtureProject(page);
+	const wire = await E2eWire.connect(Number(new URL(baseURL).port));
+	try {
+		await wire.request("settings.update", {
+			config: { locale: "es", interfaceFont: { family: { builtin: "code" }, fallbacks: [] } },
+		});
+		await expect(page.locator("html")).toHaveAttribute("lang", "es");
+		const dialog = await openSettingsSection(page, "appearance");
+		const density = dialog.getByTestId("density-input");
+		await density.scrollIntoViewIfNeeded();
+		const overflow = await density.evaluate((input) => {
+			let scroller = input.parentElement;
+			while (scroller && getComputedStyle(scroller).overflowY === "visible")
+				scroller = scroller.parentElement;
+			if (!scroller) throw new Error("the Density slider has no scrolling ancestor");
+			const edge = scroller.getBoundingClientRect().right;
+			const scale = input.closest("div.flex-wrap");
+			const beyond = [...(scale?.querySelectorAll("span") ?? [])]
+				.filter((span) => span.getBoundingClientRect().right > edge + 0.5)
+				.map((span) => span.textContent);
+			return { beyond, wider: scroller.scrollWidth - scroller.clientWidth };
+		});
+		expect(overflow).toEqual({ beyond: [], wider: 0 });
+		expect((await density.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(96);
+	} finally {
+		await wire.request("settings.update", {
+			config: { locale: "system", interfaceFont: { family: null, fallbacks: [] } },
+		});
+		wire.close();
+	}
+});
+
 test("a keyboard step or page keeps the focused slider in view while the settings above it reflow", async ({
 	page,
 }) => {
