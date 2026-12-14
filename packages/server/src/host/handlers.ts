@@ -51,6 +51,7 @@ import {
 	isHostResourceId,
 	isMcpLoginId,
 	isPiSessionId,
+	isSessionStateInitialized,
 	listAvailableModels,
 	listCustomEndpoints,
 	listModelContextSettings,
@@ -1021,12 +1022,12 @@ const handlers: WsHandlers = {
 				throw new Error("Workspace has an active agent");
 			}
 			if (activityAdvanced()) return current;
-			await markWorkspaceRead(
-				sessionStateWorkspace(current),
-				() => !activityAdvanced() && !hasActivelyWorkingSession(params.id),
-			).catch((err) => {
-				log.warn(`could not mark workspace ${current.id} read on settle`, err);
-			});
+			if (isSessionStateInitialized()) {
+				await markWorkspaceRead(
+					sessionStateWorkspace(current),
+					() => !activityAdvanced() && !hasActivelyWorkingSession(params.id),
+				);
+			}
 			if (hasActivelyWorkingSession(params.id)) {
 				throw new Error("Workspace has an active agent");
 			}

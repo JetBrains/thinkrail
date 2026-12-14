@@ -1125,7 +1125,8 @@ enabled/confirmed choice before entering analytics attribution.
   checks `hasActivelyWorkingSession(id)` (rejecting active execution or background work while allowing paused
   questions, matching the UI predicate), and skips settling without touching receipts if newer activity
   arrived while waiting on the lock or during `markWorkspaceRead`'s async session scan; otherwise it
-  best-effort calls `markWorkspaceRead` (logging receipt failures without failing the settle) and then
+  calls `markWorkspaceRead` when session state is initialized (failing the request before saving an override
+  if receipting fails, so a hidden `"settled"` override can never sit behind an unread result) and then
   persists `settleWorkspace(id)` so `completionUnread: false` lands before `settledOverride: "settled"`;
   `workspace.unsettle` pins active under `withChangeLock`; `workspace.markUnread` acquires `withChangeLock`
   up front before reading the workspace, changing the receipt, and calling `clearWorkspaceSettledOverride` in

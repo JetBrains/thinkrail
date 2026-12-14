@@ -633,6 +633,57 @@ test("workspace.settle skips marking unread completions read when new work super
 	expect(record?.state.completionUnread).toBe(true);
 });
 
+test("workspace.settle skips settling and receipting when activity advances while waiting for the change lock", async () => {
+	onTestFinished(() => disposeAllSessions());
+	await initializeSessionStates([]);
+	const ws = (await handleRequest(
+		"workspace.create",
+		{ projectId: "p1", name: "Lock-wait settle" },
+		CTX,
+	)) as Workspace;
+	const sm = SessionManager.create(ws.worktreePath);
+	sm.appendMessage({ role: "user", content: "hello", timestamp: 1 });
+	sm.appendMessage(fauxAssistantMessage("done"));
+	const sessionId = sm.getSessionId();
+
+	let releaseLock = () => {};
+	let lockEntered = () => {};
+	const entered = new Promise<void>((resolve) => {
+		lockEntered = resolve;
+	});
+	const hold = new Promise<void>((resolve) => {
+		releaseLock = resolve;
+	});
+	const originalList = SessionManager.list.bind(SessionManager);
+	let firstCall = true;
+	const listSpy = spyOn(SessionManager, "list").mockImplementation(async (cwd, sessionDir) => {
+		if (firstCall) {
+			firstCall = false;
+			lockEntered();
+			await hold;
+		}
+		return originalList(cwd, sessionDir);
+	});
+	try {
+		const holder = handleRequest("workspace.markUnread", { id: ws.id }, CTX);
+		await entered;
+		const settling = handleRequest("workspace.settle", { id: ws.id }, CTX);
+		recordWorkspaceActivity(ws.id, Date.now() + 10_000);
+		releaseLock();
+		await holder;
+		await settling;
+	} finally {
+		listSpy.mockRestore();
+	}
+
+	expect(getWorkspace(ws.id).settledOverride).toBeUndefined();
+	const states = (await handleRequest("session.stateList", {}, CTX)) as SessionStateRecord[];
+	const record = states.find(
+		(candidate) => candidate.workspaceId === ws.id && candidate.sessionId === sessionId,
+	);
+	expect(record?.state.completionUnread).toBe(true);
+});
+
 test("workspace.removeSettled refuses a workspace with a disk-only unanswered question", async () => {
 	onTestFinished(() => disposeAllSessions());
 	await initializeSessionStates([]);
