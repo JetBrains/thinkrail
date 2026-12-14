@@ -108,24 +108,35 @@ export function SettingsSlider({
 		else latest.current.onCancel?.();
 	};
 	useEffect(() => () => drag.current?.(), []);
-	const startDrag = (event: ReactPointerEvent<HTMLInputElement>) => {
-		if (drag.current) return;
-		const pointerId = event.pointerId;
-		const up = (ended: PointerEvent) => {
-			if (ended.pointerId === pointerId) endDrag(true);
+	const track = (release: string, ends: (event: Event) => boolean, cancel?: string) => {
+		const up = (event: Event) => {
+			if (ends(event)) endDrag(true);
 		};
-		const cancel = (ended: PointerEvent) => {
-			if (ended.pointerId === pointerId) endDrag(false);
+		const drop = (event: Event) => {
+			if (ends(event)) endDrag(false);
 		};
 		const abandon = () => endDrag(false);
-		window.addEventListener("pointerup", up, true);
-		window.addEventListener("pointercancel", cancel, true);
+		window.addEventListener(release, up, true);
+		if (cancel) window.addEventListener(cancel, drop, true);
 		window.addEventListener("blur", abandon);
 		drag.current = () => {
-			window.removeEventListener("pointerup", up, true);
-			window.removeEventListener("pointercancel", cancel, true);
+			window.removeEventListener(release, up, true);
+			if (cancel) window.removeEventListener(cancel, drop, true);
 			window.removeEventListener("blur", abandon);
 		};
+	};
+	const startPointerDrag = (event: ReactPointerEvent<HTMLInputElement>) => {
+		if (drag.current) return;
+		const pointerId = event.pointerId;
+		track(
+			"pointerup",
+			(ended) => ended instanceof PointerEvent && ended.pointerId === pointerId,
+			"pointercancel",
+		);
+	};
+	const startMouseDrag = () => {
+		if (drag.current) return;
+		track("mouseup", (ended) => ended instanceof MouseEvent && ended.buttons === 0);
 	};
 
 	const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -168,7 +179,8 @@ export function SettingsSlider({
 				onKeyUp={() => {
 					if (!drag.current) onCommit();
 				}}
-				onPointerDown={startDrag}
+				onPointerDown={startPointerDrag}
+				onMouseDown={startMouseDrag}
 				onBlur={() => {
 					if (!drag.current) onCommit();
 				}}

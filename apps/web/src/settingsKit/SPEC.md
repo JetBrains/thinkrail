@@ -235,7 +235,9 @@ unit-tested on a fake DOM (`settingsFakeDom.test.ts`, which also parses static m
   mouse button, since the native range edits on all of them: the window (capture phase) watches that
   `pointerId` alone, so another finger's events or a release outside the range neither end nor strand it;
   its pointer-up commits, its `pointercancel` (a touch that turns into a scroll) or a window blur abandons
-  it through `onCancel`. Key-up and blur commit keyboard edits but are ignored while a drag is live (Tab
+  it through `onCancel`. A mouse chord that began outside the range (a held middle button, then a left press
+  on it) edits it with no `pointerdown`, so a `mousedown` with no drag live starts one that commits when the
+  window sees a `mouseup` with every button released. Key-up and blur commit keyboard edits but are ignored while a drag is live (Tab
   mid-drag would otherwise commit it early). `inputRef` exposes the range. It owns Page Up / Page Down as well — a
   tenth of the range, never less than a step (the native range's own page step, now through the same path)
   — because the native key changed the value behind the reveal below. After a keyboard step it scrolls itself
@@ -260,7 +262,10 @@ unit-tested on a fake DOM (`settingsFakeDom.test.ts`, which also parses static m
   in-flight save replaces, and a rejected save returns the field to the authoritative value. A field nobody
   has typed into since its last sync or save sends nothing on Enter or blur. The draft follows an echo one
   passive effect after the saved value does, and a commit in that gap used to re-send the stale draft and
-  revert the echo: a Reset, or another window's change. Esc reverts
+  revert the echo: a Reset, or another window's change. `discard()` abandons an edit without saving: it
+  clears the edit mark and restores — and returns — the authoritative value (a newer in-flight save before
+  the saved one), so a later blur or key-up re-sends nothing; restoring the *saved* prop as a fresh edit once
+  re-saved the old value over a save still in flight. Esc reverts
   and prevents only when the draft differs from the value the host holds (or a newer in-flight save); a
   clean field lets Esc through to the walk, which returns to the row. An optional `normalize` (the Projects
   folder's trim) runs on a valid draft before that once-only check, so the value sent, the in-flight entry and

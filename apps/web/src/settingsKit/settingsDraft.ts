@@ -54,6 +54,7 @@ export interface SettingsDraft {
 	setDraft: (next: string) => void;
 	submit: (next: string) => void;
 	commitDraft: () => void;
+	discard: () => string;
 	inputProps: {
 		value: string;
 		"aria-invalid": boolean;
@@ -126,6 +127,13 @@ export function useSettingsDraft({
 		else if (next !== draft) setDraftState(next);
 	};
 
+	const discard = () => {
+		editingRef.current = false;
+		const restored = authoritative();
+		setDraftState(restored);
+		return restored;
+	};
+
 	return {
 		draft,
 		invalid,
@@ -133,6 +141,7 @@ export function useSettingsDraft({
 		setDraft,
 		submit,
 		commitDraft,
+		discard,
 		inputProps: {
 			value: draft,
 			"aria-invalid": invalid,

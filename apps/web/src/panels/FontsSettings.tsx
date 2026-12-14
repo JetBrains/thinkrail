@@ -331,7 +331,7 @@ function WeightRow({
 	onCommit: (next: number) => Promise<boolean>;
 }) {
 	const t = useT();
-	const { draft, setDraft, submit, commitDraft } = useSettingsDraft({
+	const { draft, setDraft, submit, commitDraft, discard } = useSettingsDraft({
 		saved: String(value),
 		isValid: () => true,
 		commit: (next) =>
@@ -375,10 +375,7 @@ function WeightRow({
 								previewFontWeightOffset(next);
 							}}
 							onCommit={commitDraft}
-							onCancel={() => {
-								setDraft(String(value));
-								previewFontWeightOffset(null);
-							}}
+							onCancel={() => previewFontWeightOffset(Number(discard()))}
 						/>
 					</SettingsSliderScale>
 				}

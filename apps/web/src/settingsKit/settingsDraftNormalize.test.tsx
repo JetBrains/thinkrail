@@ -55,3 +55,43 @@ test("a draft that normalizes to the saved value is tidied, not sent", async () 
 	expect(field.current().draft).toBe("~/code");
 	expect(field.current().dirty).toBe(false);
 });
+
+test("discarding an abandoned edit restores the save in flight and never re-sends the old value", async () => {
+	const commits: string[] = [];
+	const settle: ((ok: boolean) => void)[] = [];
+	let draft: SettingsDraft | null = null;
+	function Probe({ value }: { value: string }) {
+		draft = useSettingsDraft({
+			saved: value,
+			isValid: () => true,
+			commit: (next) => {
+				commits.push(next);
+				return new Promise<boolean>((done) => settle.push(done));
+			},
+		});
+		return null;
+	}
+	const render = react.mount();
+	await render(<Probe value="0" />);
+	const current = () => {
+		if (!draft) throw new Error("not mounted");
+		return draft;
+	};
+	await act(async () => current().setDraft("20"));
+	await act(async () => current().commitDraft());
+	expect(commits).toEqual(["20"]);
+	await act(async () => current().setDraft("40"));
+	let restored = "";
+	await act(async () => {
+		restored = current().discard();
+	});
+	expect(restored).toBe("20");
+	expect(current().draft).toBe("20");
+	await act(async () => current().commitDraft());
+	expect(commits).toEqual(["20"]);
+	await act(async () => settle[0]?.(true));
+	await render(<Probe value="20" />);
+	await act(async () => current().commitDraft());
+	expect(commits).toEqual(["20"]);
+	expect(current().dirty).toBe(false);
+});

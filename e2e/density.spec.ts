@@ -448,6 +448,29 @@ test("a Text weight drag abandoned by leaving the window restores the saved weig
 	expect(await offset()).toBe(saved);
 });
 
+test("a mouse chord that starts outside the slider applies when its last button is released", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	const dialog = await openSettingsSection(page, "appearance");
+	const slider = dialog.getByTestId("density-input");
+	const html = page.locator("html");
+	await slider.scrollIntoViewIfNeeded();
+	const box = await slider.boundingBox();
+	const heading = await dialog.getByRole("heading", { name: "Appearance" }).boundingBox();
+	if (!box || !heading) throw new Error("the Density slider or the page heading has no box");
+	const y = box.y + box.height / 2;
+	await page.mouse.move(heading.x + heading.width + 40, heading.y + heading.height / 2);
+	await page.mouse.down({ button: "middle" });
+	await page.mouse.move(box.x + box.width - 2, y, { steps: 3 });
+	await page.mouse.down({ button: "left" });
+	await expect(dialog.getByTestId("density-value")).toHaveText("+2");
+	await page.mouse.up({ button: "left" });
+	expect(await html.getAttribute("data-density")).toBeNull();
+	await page.mouse.up({ button: "middle" });
+	await expect(html).toHaveAttribute("data-density", "2");
+});
+
 test("Settings search finds Density by the words people use for it", async ({ page }) => {
 	await openFixtureProject(page);
 	await openSettingsSection(page, "chat");
