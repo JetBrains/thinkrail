@@ -34,7 +34,9 @@ choice was settled: the decision log below.
   Default and legacy factories own their completion lifetime per factory invocation: reload ends that
   lifetime, while parent-turn abort does not. Late tool updates are dropped by Pi after the tool returns.
 - `createSubagentsExtension(options?)` — the compatible runner-scoped extension factory. Options include
-  `service?`, `delegationRoot?`, `scope?`, `isEnabled?`, `isAgentEnabled?(name)`, and `canDeliverCompletion?`.
+  `service?`, `delegationRoot?`, `scope?`, `isEnabled?`, `isAgentEnabled?(name)`, `canDeliverCompletion?`,
+  and `availableModels?(ctx)` (optional host model-list projection for `Agent` model resolution; absent
+  reads `ctx.modelRegistry.getAvailable()`).
 - `createSubagents(options: SubagentsExtensionOptions & { service: DelegationService })` — an explicitly
   retained, portable parent owner exposing only `extension`, `flushCompletions({ atTurnEnd? })` and
   synchronous `dispose()`. Its injected service remains embedder-owned. One immutable parent identity is established

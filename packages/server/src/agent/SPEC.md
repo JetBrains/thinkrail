@@ -141,7 +141,17 @@ re-opened transcripts provider-valid.
     and `admitRun` rejects every run with "The chat's saved model … is unavailable" until
     `setSessionModel` succeeds. Whatever model pi picked internally is never sent to, so the explicit
     choice is the only switch and pi records it as a `model_change`. Opening does not change the saved
-    model, so the chat restores it once that provider returns. Post-mortem (#1309): the earlier design
+    model, so the chat restores it once that provider returns. The same guard covers a session the host
+    creates or attaches **without** a model (no model is offered at all, or the transcript records none):
+    `createAgentSession` then picks one from pi's own unfiltered snapshot, and when that pick is a model
+    of the runtime that is not in `settledAvailableModels` (a hidden provider's, or one the account is not
+    served) the chat reports
+    `model: null` and `admitRun` rejects runs with "No model is selected for this chat" until
+    `setSessionModel` succeeds. When pi finds nothing, `session.model` is pi-agent-core's `unknown`
+    placeholder, which is no runtime model: that state is left as it was, because a chat without any model
+    must still accept an answer to a pending question (the first version of this guard treated the
+    placeholder as an unoffered pick and broke exactly that; the no-agent e2e suite caught it).
+    Post-mortem (#1309): the earlier design
     let pi's settings/provider default answer silently and discarded `modelFallbackMessage`, billing a
     13× pricier model on another provider with no `model_change` and no warning.
 
@@ -170,6 +180,24 @@ re-opened transcripts provider-valid.
     and a failed re-read keeps the last listing. Failures log only a closed count, never provider ids or
     the provider's error text. Direct API keys and other subscriptions keep pi's catalog: no listing was verified to
     agree with pi's aliases there.
+    It also owns the **hidden providers** (`isHiddenProvider`, today only `google-ai-ultra`): a provider pi
+    ships that ThinkRail does not offer. Its models never pass the snapshot read, it is left out of the
+    generation's `provider.status` allowlist (and `statusProviderIds` filters it out even if a user
+    extension registers that id), `delegation` enforces it at subagent model selection (`availableModels`
+    through `settledAvailableModels`) and child admission (`isModelAllowed`), `piRuntime` guards every
+    shared `ModelRuntime`'s `resolveModel`, `getAuth`, `checkAuth`, `hasConfiguredAuth`, and network
+    catalog `refresh` (excluding hidden provider ids while keeping local availability passes intact) so
+    neither a virtual-model router, a network catalog refresh, nor any direct or delegated request can
+    resolve credentials, probe catalogs, or stream through a
+    hidden provider, and `auth` refuses a sign-in
+    for it, so a sign-in the pi CLI stored for it reaches no picker, default, delegated run or chat run,
+    and a chat saved on one of its models opens as "saved
+    model unavailable". Pi's own catalog and availability pass still see that credential (the host does not
+    patch pi's runtime to drop the provider), while the shared runtime's auth and routing guards block any
+    use of it. Pi 1.9.0's Google AI Ultra plan signs in with pi's own Google OAuth client, which pi's
+    source describes as approved by Google for pi only ("forks and other apps must register their own
+    client"); offering it from a JetBrains app is a product and compliance decision, taken as "hide" for
+    now (removal gate in [[pi-compatibility]]).
   - `modelDefaults` — `piDefaultModelRef()` reads pi's global `defaultProvider`/`defaultModel`, undefined when
     either is unset or the file is unreadable. `preferredDefaultModel(available)`: pi's `defaultModelPerProvider` in pi's order,
     then any available model whose id is one of those defaults, else the first available model. Pi does
@@ -663,8 +691,8 @@ re-opened transcripts provider-valid.
     `agent.state.pendingToolCalls` and a dialog anchors only while **exactly one** call is running (the
     common gate-before-a-tool case; parallel calls stay unanchored rather than guess), and
     `selectForToolCall` anchors explicitly and carries the call's `toolInput` (the MCP guard). `setExtUiPublisher`
-    (server→client push seam; an optional `ExtUiAudience` narrows a push to clients below a protocol
-    version), `resolveExtUi` (browser reply), `cancelExtUiForSession` (on dispose, and once pi accepts a
+    (server→client push seam; an optional `ExtUiAudience` narrows a push by `belowProtocol` and/or
+    `atLeastProtocol`), `resolveExtUi` (browser reply), `cancelExtUiForSession` (on dispose, and once pi accepts a
     user message — a steer or follow-up pi `"queued"`, or an idle prompt whose `preflightResult` says
     `"started"`/`"queued"` — which then answers every pending dialog of that chat; a message an input
     extension `"handled"`, or one preflight rejects (no model, no credentials), leaves the dialog open, and
@@ -829,7 +857,10 @@ re-opened transcripts provider-valid.
     extension's tool is simply not interactive, so a foreign same-name call gets the ordinary error repair.
     A length-truncated call receives the same error repair as any other non-executable tool call. With no
     live phase, `respondToTool` injects a `tool-response` custom message (content from `describeResponse`,
-    `details { toolCallId, response }`) through `sendCustomMessage({triggerTurn:true})`. Thus the question
+    `details { toolCallId, response }`) through `sendCustomMessage({triggerTurn:true})` — or, when the chat
+    has an `unavailableModel` (saved model unavailable or pi's unoffered auto-pick), persists the reply
+    with `triggerTurn: false` (still behind the reload gate) and republishes state so the questionnaire
+    clears without starting a turn until the user picks a model. Thus the question
     survives without restoring a JavaScript promise or calling low-level `Agent.continue`; an uncommitted
     Submit simply appears again. Queue entries remain Pi-owned and live-only by explicit scope. The card
     derives both forms from the transcript (native live result versus pending marker + custom response).
@@ -2066,7 +2097,10 @@ the `/mcp` command stay pi's; ThinkRail owns what a multi-session GUI host owes 
   `interceptExtUiNotify` ([`webUiContext`]), installed before `bindExtensions`: it becomes a partial status
   update plus a full refresh instead of a toast — except for clients below `MCP_PROTOCOL_VERSION`, which
   are not subscribed to `mcp.status` and still receive the notice as a toast (`notifyExtUi` with an
-  `ExtUiAudience`, delivered per socket and redacted before delivery), since the web client and host ship independently. pi's `/mcp` awaits every startup connection before it
+  `ExtUiAudience`, delivered per socket and redacted before delivery), since the web client and host ship
+  independently; any stateless demoted-tools warnings (`parsed.warnings`) are also forwarded redacted as a
+  `"warning"` toast to clients at or above `MCP_PROTOCOL_VERSION` (`atLeastProtocol`), leaving server
+  connection states untouched. pi's `/mcp` awaits every startup connection before it
   answers, so registration and every successful gated reload first seed the snapshot from what pi was given
   (`McpSessionHost.loaded()` plus the servers extensions registered): each enabled one reads `starting`, a
   disabled one its disabled state through the same derivation, and the previous load's report never
