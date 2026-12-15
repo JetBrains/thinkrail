@@ -362,9 +362,11 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   construction even before the graph snapshot catches up. Why it matters: a spec is often **gitignored**
   scratch (`.thinkrail/context/`), so counting it as a "changed file" deep-linked the user to a Changes view
   that structurally cannot show it. Each chip now routes to the panel that owns the artifact.
-  **One artifact → the chip is a direct deep link; several → it is a disclosure** that expands the round's
-  set as a list right here in the transcript (`ArtifactChip` + `ArtifactList`), each row deep-linking one
-  path. The set is kept in the chat rather than framed over the panels on purpose: it belongs to *this
+  **Every chip is a disclosure, whatever its count**: it expands the round's set as a list right here in
+  the transcript (`ArtifactChip` + `ArtifactList`), each row deep-linking one path. A chip with one
+  artifact expands a one-row list too, so a click on a chip always means "show the round's list" and
+  opening a file is always a row click. *Superseded (2026-12, user-settled):* a one-artifact chip used to be
+  a direct deep link, so the same click sometimes expanded the chip and sometimes navigated away. The set is kept in the chat rather than framed over the panels on purpose: it belongs to *this
   round*, while the panels show *now* — a round from days ago would mark rows that have since moved on (or,
   for Changes, are no longer in the diff at all). It also keeps the count honest: clicking "5 files changed"
   can never quietly surface just the first one, and the handlers take exactly ONE path, so nothing
@@ -378,7 +380,7 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   opener-to-next-opener rule as the receipts below; the host stamps a round with the delivered prompt's own
   timestamp, so a follow-up queued into a running agent gets its own round — and a later round that touches
   a file again lists it too without taking it from the earlier one. Rows are named by their path inside the artifacts folder; the chip reveals the
-  Artifacts tool and opens a file through the transcript's `onOpenFile`.
+  Artifacts tool and a row opens its file through the transcript's `onOpenFile`.
 - The chips are a **switch, not independent folds**: at most one list is open, choosing another
   side replaces it, and re-choosing the open one clears the selection. That invariant is *structural* — the
   divider stores the **selected key** (`useSelection`, one entry per divider row), so no state exists in
@@ -437,7 +439,7 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
 Row/step ids are stable across streaming snapshots (the outer run's first atomic-step id, each thinking
 block's message-anchored index, and each tool's own id — pi appends, never reorders), so fold state survives
 re-derivation and virtualization: **every fold surface (outer activity groups, nested thinking groups, tool
-rows, `ToolCard`, the divider's multi-artifact chips) records manual toggles in the shared `foldState` cache**
+rows, `ToolCard`, the divider's artifact chips) records manual toggles in the shared `foldState` cache**
 (`foldState.ts`, keyed by row/step id. Two hooks over that module: **`useFold`** for independent booleans,
 and **`useSelection`** for a single-choice group — the divider's chips, which store the *selected key* under
 `${rowId}:artifacts` rather than a boolean per side, so "only one list open" cannot be violated;
