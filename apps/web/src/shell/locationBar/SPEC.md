@@ -119,7 +119,8 @@ actions through the panels-owned ship runner; it owns no host state.
   user-owned workspaces, whose caption is plain "Branch"), *Compare to* (the Changes panel's `BranchPicker`
   bound to `workspace.setDiffBase`, so the two controls can never disagree), *Remote* (`n commits to push ·
   n commits behind origin`, "In sync with origin", "Not published", or "No origin remote" — on a pre-v87
-  host only alongside a review), and — with a review — the PR/MR row with its link.
+  host only alongside a review), and — with a review — the PR/MR row with its link. Captions and
+  remote status wrap in their respective columns so long translations cannot cover or hide the counts.
 - **Remote** (v87 `workspace.branchStatus`) renders for every workspace, including Default on its base.
   Its value reads *No remote* (no `origin`), *Unreachable* (a split origin's push repository couldn't be
   read — no action offered), *Not published* (origin lacks the branch), *In sync*, or the
