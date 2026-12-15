@@ -18,10 +18,10 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@thinkrail/ui/dropdown-menu";
-import { Fragment, useEffect } from "react";
+import { Fragment, useCallback, useEffect, useRef } from "react";
 import { ModelEffortPicker } from "@/chat/ModelEffortPicker";
 import { LEVEL_LABEL } from "@/chat/modelPicker";
-import { useModelCatalog } from "@/chat/useModelCatalog";
+import { refreshModels, useModelCatalog } from "@/chat/useModelCatalog";
 import { useModelPreferences } from "@/chat/useModelPreferences";
 import {
 	SETTINGS_ROWS,
@@ -43,6 +43,19 @@ export function useSubagentDefaults() {
 	const chatEffort = useAppStore((s) => s.defaultEffort);
 	const hidden = useAppStore((s) => s.hiddenModels);
 	const { models, refresh, refreshing, fresh } = useModelCatalog(supported);
+	const providerVersion = useAppStore((s) => s.providerVersion);
+	const attempts = useRef(new Map<string, number>());
+	const verify = useCallback(
+		(identity: string) => {
+			if (attempts.current.get(identity) === providerVersion) return;
+			attempts.current.set(identity, providerVersion);
+			refreshModels(false);
+		},
+		[providerVersion],
+	);
+	useEffect(() => {
+		if (fresh) attempts.current.clear();
+	}, [fresh]);
 	const visible = selectPickerModels(models, hidden, []);
 	const preferences = useModelPreferences(visible);
 	const container = useSettingsDialogContainer();
@@ -55,6 +68,7 @@ export function useSubagentDefaults() {
 				chatEffort,
 				models,
 				fresh,
+				verify,
 				hidden,
 				visible,
 				picker: { preferences, container, refreshing, onRefresh: refresh },
@@ -180,12 +194,10 @@ export function DefaultFields({
 	const identity = effective ? `${effective.provider}/${effective.id}` : null;
 	const absent = !entry?.model && !live ? identity : null;
 	const missing = absent && controls.fresh && models.length > 0;
-	const verify = !controls.fresh ? absent : null;
-	const { onRefresh } = picker;
-	// One attempt per unverified selection; an incomplete response must not trigger a loop.
+	const { verify, fresh } = controls;
 	useEffect(() => {
-		if (verify) onRefresh(true);
-	}, [verify, onRefresh]);
+		if (absent && !fresh) verify(absent);
+	}, [absent, fresh, verify]);
 	const id = entry ? `subagent-role-${entry.name}` : "subagent-default";
 	const setModel = (next: ModelRef | "parent" | "global" | "chat" | null) => {
 		if (entry) {

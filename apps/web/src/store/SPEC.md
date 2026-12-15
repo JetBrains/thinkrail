@@ -567,7 +567,7 @@ roster's catalog reads ([[submodule-web-panels]]).
   workspace is removed. Per-session buckets plus a purge on those two events are the fix when either
   becomes real. The host-wide **`models`** list stays global (not per session), plus
   **`modelsRefreshing`** — the awaited `model.refresh` in-flight flag — and **`modelsFresh`**, the
-  *provenance* of that list: true only while it holds the installed result of an awaited forced refresh,
+  *provenance* of that list: true only while it holds the installed result of an awaited refresh,
   which `NewWorkspaceDialog` needs before it may substitute a model the catalog lacks. It lives here,
   beside the list, precisely **because `models` is app-wide**: `setModelsForProviderVersion` (a guarded
   `model.list` snapshot, whose handler answers from before the detached refresh it starts) **drops** it in the same write, so authority

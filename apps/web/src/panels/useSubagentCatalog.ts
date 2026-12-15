@@ -1,5 +1,6 @@
 import type { SubagentCatalogEntry } from "@thinkrail/contracts";
 import { useEffect, useState } from "react";
+import { useAppStore } from "@/store";
 import { getTransport } from "@/transport";
 
 export type AgentCatalog = SubagentCatalogEntry[] | "loading" | "failed";
@@ -13,7 +14,14 @@ export function useSubagentCatalog(
 	read = readCatalog,
 ) {
 	const [refreshVersion, setRefreshVersion] = useState(0);
-	const key = JSON.stringify([workspaceId, trusted, welcomeGeneration, refreshVersion]);
+	const models = useAppStore((s) => s.models);
+	const key = JSON.stringify([
+		workspaceId,
+		trusted,
+		welcomeGeneration,
+		refreshVersion,
+		models.map(({ provider, id }) => [provider, id]),
+	]);
 	const [loaded, setLoaded] = useState<{ key: string; catalog: AgentCatalog } | null>(null);
 	useEffect(() => {
 		let active = true;

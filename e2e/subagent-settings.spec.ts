@@ -125,6 +125,10 @@ test("shared defaults follow explicit chat fields; role choices and resets are i
 				},
 			},
 		});
+		await openProviders(page);
+		await waitForCentralState(page, "supported");
+		await connectCentral(page);
+		await waitForCentralState(page, "configured");
 		await openSubagentSettings(page);
 		const policy = page.getByTestId("subagent-policy");
 		await expect(policy).toHaveText("Warn and fall back");
@@ -190,6 +194,75 @@ test("shared defaults follow explicit chat fields; role choices and resets are i
 						roles: { worker: { ...reset, ...roles.worker }, scout: { ...reset, ...roles.scout } },
 						unavailable,
 					},
+				},
+			});
+		} finally {
+			wire.close();
+		}
+		if (!page.isClosed()) {
+			await openProviders(page);
+			await page.getByTestId("jetbrains-disconnect").click();
+			await waitForCentralState(page, "supported");
+		}
+	}
+});
+
+test("verification retries after provider invalidation, not incomplete replies; empty stays unverified", async ({
+	page,
+}) => {
+	const refreshes: boolean[] = [];
+	const models = [
+		{
+			provider: "test",
+			id: "base",
+			name: "Base",
+			contextWindow: 1000,
+			reasoning: false,
+			thinkingLevels: ["off"],
+		},
+	];
+	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
+		const server = browser.connectToServer();
+		browser.onMessage((message) => {
+			const { id, method, params } = JSON.parse(message.toString()) as {
+				id: string;
+				method: string;
+				params: { force?: boolean };
+			};
+			if (method === "model.list") {
+				browser.send(JSON.stringify({ id, ok: true, result: models }));
+			} else if (method === "model.refresh") {
+				refreshes.push(params.force === true);
+				if (refreshes.length === 1)
+					browser.send(JSON.stringify({ channel: "provider.changed", data: {} }));
+				const result = { models: params.force ? [] : models, complete: refreshes.length !== 2 };
+				browser.send(JSON.stringify({ id, ok: true, result }));
+			} else server.send(message);
+		});
+		server.onMessage((message) => browser.send(message));
+	});
+	await openFixtureProject(page);
+	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
+	const before = await wire.request("settings.update", { config: {} });
+	try {
+		await wire.request("settings.update", {
+			config: { subagentDefaults: { global: { model: { provider: "removed", id: "missing" } } } },
+		});
+		await openSubagentSettings(page);
+		const row = page.getByTestId("subagent-default-model");
+		await expect.poll(() => refreshes).toEqual([false, false]);
+		await expect(row).toContainText("Unverified: removed/missing");
+		await row.getByTestId("model-selector").click();
+		const refresh = page.getByTestId("model-refresh");
+		await refresh.click();
+		await expect.poll(() => refreshes).toEqual([false, false, true]);
+		await expect(refresh).toHaveAttribute("data-refreshing", "false");
+		await expect(row).toContainText("Unverified: removed/missing");
+	} finally {
+		try {
+			await wire.request("settings.update", {
+				config: {
+					subagentDefaults: { global: { model: before.subagentDefaults.global.model ?? null } },
 				},
 			});
 		} finally {

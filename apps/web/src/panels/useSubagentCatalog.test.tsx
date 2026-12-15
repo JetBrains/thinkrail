@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { SubagentCatalogEntry } from "@thinkrail/contracts";
 import { act, type ReactNode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
+import { useAppStore } from "@/store";
 import { type AgentCatalog, useSubagentCatalog } from "./useSubagentCatalog";
 
 type ReactGlobals = { IS_REACT_ACT_ENVIRONMENT?: boolean | undefined; window?: unknown };
@@ -148,4 +149,41 @@ test("mount, reconnect and manual Refresh re-read; failed reads retry and no-wor
 	expect(server.pending).toHaveLength(4);
 	expect(obs.seen.at(-1)).toBe("loading");
 	await reopened.unmount();
+});
+
+test("adding a base model reloads suffix locks and discards an older editable roster", async () => {
+	const server = host();
+	const obs = observer();
+	const editable = { ...BUILTIN, model: "provider/model:high" };
+	const locked = { ...editable, thinking: "high" as const };
+	const { models } = useAppStore.getState();
+	const view = await mount(<Probe read={server.read} changed={obs.changed} />);
+	try {
+		await act(async () => server.pending[0]?.resolve([editable]));
+		expect(obs.seen.at(-1)).toEqual([editable]);
+		await obs.refresh();
+		await act(async () =>
+			useAppStore.setState({
+				models: [
+					{
+						provider: "provider",
+						id: "model",
+						name: "Base",
+						contextWindow: 1000,
+						reasoning: true,
+						thinkingLevels: ["off", "high"],
+					},
+				],
+			}),
+		);
+		expect(obs.seen.at(-1)).toBe("loading");
+		await act(async () => server.pending[2]?.resolve([locked]));
+		await act(async () => server.pending[1]?.resolve([editable]));
+		expect(obs.seen.at(-1)).toEqual([locked]);
+		await act(async () => useAppStore.setState({ models: [...useAppStore.getState().models] }));
+		expect(server.pending).toHaveLength(3);
+	} finally {
+		await view.unmount();
+		useAppStore.setState({ models });
+	}
 });
