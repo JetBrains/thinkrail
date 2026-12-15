@@ -146,7 +146,7 @@ export const SETTING = {
 		section: SettingsSection.Providers,
 		label: "settings.jbcentral.title",
 		description: "settings.catalog.jetbrainsCentral.description",
-		keywords: ["jetbrains", "central", "proxy", "connect", "jcp"],
+		keywords: ["jetbrains", "air", "central", "proxy", "connect", "jcp"],
 	},
 	jetbrainsQuota: {
 		id: "jetbrains-quota",
