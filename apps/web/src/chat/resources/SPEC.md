@@ -118,9 +118,11 @@ standalone header button with a sibling attention marker; the header now keeps o
 (user decision with the idle island).
 
 **Card.** `ResourcesCard` is the one card every resource bubble opens (user-settled, 2026-12, from the
-`resources-composer-card` mockup): up to three columns — **Commands · Subagents · MCP** — and **no header**.
-Each column heads itself in one caption row on the pane-row role (`h-panel-row`, 22px at the default
-density: title · count · a link-like toggle); **Open all ·
+`resources-composer-card` mockup): up to three columns — **Subagents · Commands · MCP** (subagents first,
+user-settled 2026-12, the order the roster and the stacked bubble use) — and **no header**.
+Each column heads itself in one row on the pane-row role (`h-panel-row`, 22px at the default
+density: title in sentence case, `tr-text-emphasis` · count · a link-like toggle — *Superseded (2026-12,
+user-settled):* the uppercase caption face, which read as shouting next to the rows); **Open all ·
 Pin · ×** sit at the right end of that row, over the top-right column, with an invisible copy of the
 tools reserving their width in whichever header they cover. That reserve never shrinks; the column title and
 its toggle truncate instead, so the tools cannot cover `+N unused` even beside a staleness word (review
@@ -169,9 +171,10 @@ reads as the chat's status, so it covers the chat's own run too (user-settled 20
 *idle* while a chat woken by a subagent's result kept working): `working` while the parent's `working`
 (the host's `execution === "running"` for this chat) holds, `working · N active` with live background
 work as well, `N active` for background work alone — neutral, with a small breathing primary dot — and
-`idle` only when both are quiet; while not authoritative it says why instead (a neutral icon button, destructive
-only on hover, focus or press). The roster is one list grid (*Row grammar*) grouping work by kind —
-**Commands**, then **Subagents**, each headed with its kind icon and its live and finished counts and
+`idle` only when both are quiet; while not authoritative it says why instead. The chip is plain text with its
+dot, no outline (user-settled 2026-12: a bordered pill beside the title read as a button). **Stop all** is a
+neutral icon button, destructive only on hover, focus or press. The roster is one list grid (*Row grammar*) grouping work by kind —
+**Subagents**, then **Commands**, each headed with its kind icon and its live and finished counts and
 omitted while it has neither; one empty line stands in when the chat never ran any — then MCP servers.
 The roster is dense like the other side panes: rows sit on the shared `--panel-row-height` role, kind headers
 and **Finished · N** are slim, and a hairline separates each kind group from the one above it, so the
@@ -217,9 +220,9 @@ trigger — it hid the chat it described and duplicated what resource tabs show;
 plus preview tabs keeps both in view.
 
 **MCP servers.** When the snapshot carries `mcpServers` (a host at `MCP_PROTOCOL_VERSION`; `null` hides
-the list) the roster adds a third section after Finished, headed by the plug icon and a neutral **Settings**
-button (`resources-mcp-settings`, `Button outline s`; *Superseded (2026-12, user-settled):* `soft-primary`,
-an accent that announced nothing). A server is not work: the card shows only those this
+the list) the roster adds a third section after the work, headed by the plug icon and a borderless **Settings**
+button (`resources-mcp-settings`, `Button ghost s`; *Superseded (2026-12, user-settled):* `soft-primary`,
+an accent that announced nothing, then `outline`, a frame that competed with the rows). A server is not work: the card shows only those this
 chat used or that need attention (above), and no server counts toward the work bubbles. Each is a listbox option like a work row (`mcp:<name>`, after the work rows in `↑`/`↓` order), opening
 the server's resource tab the same way: the MCP state icon · name · the shared state label (with the tool
 count when connected) across the remaining columns, attention rows first. The **MCP state icon** of list

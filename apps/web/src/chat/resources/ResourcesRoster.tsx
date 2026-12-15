@@ -194,20 +194,20 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 	const pinned = new Set([props.selectedId, justLeft ?? null]);
 	const groups = [
 		category(
-			"command",
-			toResources(props.commands, []),
-			toResources(props.finishedCommands, []),
-			props.history.commands,
-			pinned,
-			!!props.expanded.command,
-		),
-		category(
 			"subagent",
 			toResources([], props.subagents),
 			toResources([], props.finishedSubagents),
 			props.history.subagents,
 			pinned,
 			!!props.expanded.subagent,
+		),
+		category(
+			"command",
+			toResources(props.commands, []),
+			toResources(props.finishedCommands, []),
+			props.history.commands,
+			pinned,
+			!!props.expanded.command,
 		),
 	];
 	const live = groups.flatMap((group) => group.live);
@@ -310,7 +310,7 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 			>
 				<div className="col-span-full flex h-panel-row items-center gap-4 px-8 text-text-muted">
 					<KindIcon aria-hidden className="size-14 shrink-0" />
-					<h3 className="tr-text-eyebrow">{title}</h3>
+					<h3 className="tr-text-emphasis">{title}</h3>
 					<span className="text-text-subtle tr-text-metadata">· {meta}</span>
 				</div>
 				{group.live.map(row)}
@@ -375,7 +375,7 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 		<span
 			data-testid="resources-staleness"
 			data-staleness={props.staleness ?? "loading"}
-			className="inline-flex shrink-0 items-center gap-4 whitespace-nowrap rounded-full border border-border-muted px-8 text-text-muted tr-text-metadata"
+			className="inline-flex shrink-0 items-center gap-4 whitespace-nowrap text-text-muted tr-text-metadata"
 		>
 			{props.staleness === "refreshFailed" || props.staleness === "unavailable" ? (
 				<RiAlertLine className="size-12 text-feedback-warning" aria-hidden />
@@ -392,7 +392,7 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 		<span
 			data-testid="resources-summary"
 			data-working={props.working || undefined}
-			className="inline-flex shrink-0 items-center gap-4 whitespace-nowrap rounded-full border border-border-default px-8 text-text-default tr-text-metadata"
+			className="inline-flex shrink-0 items-center gap-4 whitespace-nowrap text-text-default tr-text-metadata"
 		>
 			<span aria-hidden className="size-6 rounded-full bg-primary motion-safe:animate-working" />
 			{props.working && live.length > 0
@@ -404,7 +404,7 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 	) : (
 		<span
 			data-testid="resources-summary"
-			className="shrink-0 whitespace-nowrap rounded-full border border-border-muted px-8 text-text-muted tr-text-metadata"
+			className="shrink-0 whitespace-nowrap text-text-muted tr-text-metadata"
 		>
 			{t("resources.inspector.idle")}
 		</span>

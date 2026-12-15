@@ -306,11 +306,11 @@ export function McpServerSection({
 		>
 			<div className="col-span-full flex h-panel-row items-center gap-4 px-8 text-text-muted">
 				<RiPlugLine aria-hidden className="size-14 shrink-0" />
-				<h3 className="tr-text-eyebrow">{t("resources.mcp.title")}</h3>
+				<h3 className="tr-text-emphasis">{t("resources.mcp.title")}</h3>
 				<span className="text-text-subtle tr-text-metadata">· {servers.length}</span>
 				<span className="flex-1" />
 				<Button
-					variant="outline"
+					variant="ghost"
 					size="s"
 					data-testid="resources-mcp-settings"
 					onClick={onOpenSettings}

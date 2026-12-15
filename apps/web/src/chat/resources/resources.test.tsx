@@ -206,7 +206,7 @@ test("the card shows Commands, Subagents and MCP columns of one-line live rows o
 		[...html.matchAll(/data-testid="resources-card-column" data-kind="(\w+)"/g)].map(
 			(match) => match[1],
 		),
-	).toEqual(["command", "subagent", "mcp"]);
+	).toEqual(["subagent", "command", "mcp"]);
 	expect(html).toContain("@[900px]:grid-cols-3");
 	expect(html).toMatch(/data-kind="subagent" data-highlighted="true"/);
 	expect(html).toMatch(/data-kind="command" data-highlighted="false"/);
@@ -386,8 +386,8 @@ test("the roster renders a listbox of one-line options whose accessible names ca
 	);
 	expect(html).toContain('data-testid="resources-roster"');
 	expect(html).toContain('role="listbox"');
-	expect(html.indexOf('data-testid="resources-commands"')).toBeLessThan(
-		html.indexOf('data-testid="resources-subagents"'),
+	expect(html.indexOf('data-testid="resources-subagents"')).toBeLessThan(
+		html.indexOf('data-testid="resources-commands"'),
 	);
 	expect(html).toContain('data-testid="resources-finished"');
 	expect(html).toContain("1 active · 1 finished");
@@ -406,8 +406,9 @@ test("the roster renders a listbox of one-line options whose accessible names ca
 		expect(visibleText(option)).not.toMatch(STATE_WORDS);
 		expect(option).not.toMatch(RESTING_FEEDBACK);
 	}
-	expect(options[0]).toMatch(/>Build &lt;script&gt;<\/span><span [^>]*title="echo [^"]*">echo/);
-	expect(options[0]).toMatch(
+	const build = options.find((option) => option.includes(">Build &lt;script&gt;<")) ?? "";
+	expect(build).toMatch(/>Build &lt;script&gt;<\/span><span [^>]*title="echo [^"]*">echo/);
+	expect(build).toMatch(
 		/title="echo [^"]*">[^<]*<\/span><span class="[^"]*text-primary[^"]*">4 min<\/span><\/div>/,
 	);
 	expect(rowHtml(html, "finished")).toMatch(
@@ -501,20 +502,23 @@ test("list rows show state by icon shape — a primary pulse only while working,
 	expect(rowHtml(html, "failed")).toContain(">exit 1<");
 	expect(rowHtml(html, "stopped")).toContain(">exit 130<");
 	expect(rowHtml(html, "done")).not.toContain("exit 0");
-	const commands = html.slice(
-		html.indexOf('data-testid="resources-commands"'),
+	const subagents = html.slice(
 		html.indexOf('data-testid="resources-subagents"'),
+		html.indexOf('data-testid="resources-commands"'),
 	);
-	expect(commands.split("<h3")[0]).toContain(glyph(RiTerminalBoxLine));
-	expect(html.slice(html.indexOf('data-testid="resources-subagents"')).split("<h3")[0]).toContain(
-		glyph(RiRobot2Line),
+	expect(subagents.split("<h3")[0]).toContain(glyph(RiRobot2Line));
+	expect(html.slice(html.indexOf('data-testid="resources-commands"')).split("<h3")[0]).toContain(
+		glyph(RiTerminalBoxLine),
 	);
+	expect(html).toMatch(/<h3 class="tr-text-emphasis">Subagents<\/h3>/);
+	expect(html).not.toContain("tr-text-eyebrow");
 	expect(visibleText(html.slice(html.indexOf('data-testid="resources-commands"')))).not.toMatch(
 		STATE_WORDS,
 	);
 	expect(html).toMatch(
-		/<span data-testid="resources-summary" class="[^"]*rounded-full border border-border-default[^"]*text-text-default[^"]*"><span aria-hidden="true" class="size-6 rounded-full bg-primary motion-safe:animate-working"><\/span>3 active/,
+		/<span data-testid="resources-summary" class="[^"]*text-text-default[^"]*"><span aria-hidden="true" class="size-6 rounded-full bg-primary motion-safe:animate-working"><\/span>3 active/,
 	);
+	expect(openingTag(html, "resources-summary")).not.toMatch(/\bborder\b|rounded-full/);
 	const stopAll = openingTag(html, "resources-stop-all");
 	expect(stopAll).not.toMatch(RESTING_FEEDBACK);
 	expect(stopAll).toContain("enabled:hover:text-feedback-error");
@@ -946,7 +950,7 @@ test("the roster lists the chat's MCP servers as options whose actions live in t
 	expect(html).not.toContain('data-testid="resource-mcp-enable"');
 	expect(html).not.toContain('data-testid="resource-mcp-disable"');
 	expect(html).not.toContain("Disable failed");
-	expect(openingTag(html, "resources-mcp-settings")).toContain('data-variant="outline"');
+	expect(openingTag(html, "resources-mcp-settings")).toContain('data-variant="ghost"');
 	expect(rowHtml(html, "mcp:linear")).toContain(iconPath(RiErrorWarningLine));
 	expect(rowHtml(html, "mcp:linear")).toMatch(/text-feedback-warning[^"]*">Needs sign-in</);
 	expect(rowHtml(html, "mcp:fixture")).toContain(
@@ -1133,9 +1137,9 @@ describe("the mounted roster", () => {
 		]);
 		expect(selected).toEqual(["build", "build", "child", "mcp:fixture"]);
 
-		await fire(option("build"), "keydown", { key: "ArrowDown" });
+		await fire(option("child"), "keydown", { key: "ArrowDown" });
 		await fire(option("mcp:fixture"), "keydown", { key: "ArrowUp" });
-		expect(selected.slice(4)).toEqual(["child", "child"]);
+		expect(selected.slice(4)).toEqual(["build", "build"]);
 		expect(opened).toHaveLength(4);
 		await act(async () => root.unmount());
 	});

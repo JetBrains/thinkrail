@@ -123,8 +123,9 @@ Every list row belongs to one family; a new list picks the family rather than a 
   template without a description). Its ordinary content fits the densest 22px stop: S actions, 16px
   keycaps.
 - **Headings by level:** a pane section heading is eyebrow plus `· count` metadata on the pane row
-  (Projects, Chats, Outputs, Resources kinds, Artifacts sections); a sub-heading (Resources' *Finished*)
-  is metadata on the pane row.
+  (Projects, Chats, Outputs, Artifacts sections). Resources is the deliberate exception: its kinds are
+  sentence-case `emphasis` titles with their kind icon (user-settled 2026-12), since they head one-line
+  rows of the same 12–14px weight and an uppercase eyebrow outshouted them.
 - **Not density families, by decision:**
   - the search palette's featured (48) and subtitle (40) rows: featured surfaces;
   - the Composer and island placement (`chat/composerGeometry.ts`): bottom footer, island and editor
