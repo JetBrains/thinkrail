@@ -80,7 +80,10 @@ re-registers in `before_agent_start` for the first provider turn and at each `tu
 one to prepare the advertised tool list. Pi captures the declaration **before** `turn_start`; never
 rediscover or re-register there. Even after auto-retry backoff, execute against the advertised
 definitions. At `turn_start` snapshot only host defaults for those roles, so preparation/backoff
-settings changes apply but mid-turn changes do not. The description names the default selection
+settings changes apply but mid-turn changes do not. Clear prior snapshots first. Resolve and clone each
+role independently: with a resolver configured, a missing snapshot (including resolution or clone
+failure) rejects only that role before child creation. A successful `undefined` or no resolver means
+inheritance, not failure. The description names the default selection
 policy, not the current settings or whether a particular role has an override. Registration remains
 intact while an embedder deactivates the tools: same-session re-enable and detached completion delivery
 do not require extension reload or replacement.

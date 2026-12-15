@@ -315,9 +315,14 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			const known = agentListLines(definitions, !!options.defaults);
 			const defaults = new Map<string, AgentDefaults | undefined>();
 			refreshDefaults = () => {
+				defaults.clear();
 				if (!options.defaults) return;
 				for (const { name } of definitions) {
-					defaults.set(name, structuredClone(options.defaults(name)));
+					try {
+						defaults.set(name, structuredClone(options.defaults(name)));
+					} catch {
+						// Leave only this role absent. A successful undefined means inherit.
+					}
 				}
 			};
 
@@ -374,6 +379,11 @@ ${known}`,
 					if (!definition) {
 						throw new Error(
 							`Unknown subagent type "${params.subagent_type}". Available:\n${known}`,
+						);
+					}
+					if (options.defaults && !defaults.has(definition.name)) {
+						throw new Error(
+							`Could not snapshot defaults for Agent "${definition.name}". Delegation stopped.`,
 						);
 					}
 					const service = serviceFor(ctx);

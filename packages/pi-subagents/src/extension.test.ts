@@ -2102,6 +2102,62 @@ function fallbackDefaults(): AgentDefaults {
 	};
 }
 
+test("failed defaults snapshots reject only their roles and never bypass later stop policies", async () => {
+	let fail = false;
+	const created: unknown[] = [];
+	const tracked: DelegationService = {
+		...service,
+		async createChild(spec) {
+			created.push(spec.info?.roleName);
+			return service.createChild(spec);
+		},
+	};
+	const session = await makeSession(
+		undefined,
+		tracked,
+		createSubagentsExtension({
+			service: tracked,
+			defaults(name) {
+				if (!fail) return undefined;
+				if (name === "planner") throw new Error("resolver failed");
+				if (name === "worker") return { ...fallbackDefaults(), unavailable: "stop" };
+				if (name === "scout") return { ...fallbackDefaults(), uncloneable: () => {} };
+				return undefined;
+			},
+		}),
+	);
+	try {
+		const call = (name: string) =>
+			fauxToolCall("Agent", { subagent_type: name, task: "Check defaults" });
+		fauxA.setResponses([
+			() => {
+				// The first turn already captured successful undefined snapshots for all roles.
+				fail = true;
+				return fauxAssistantMessage(call("scout"));
+			},
+			fauxAssistantMessage("FIRST_INHERITED"),
+			fauxAssistantMessage([call("planner"), call("worker"), call("scout"), call("reviewer")]),
+			fauxAssistantMessage("SECOND_INHERITED"),
+			fauxAssistantMessage("DONE"),
+		]);
+		await session.prompt("Delegate twice");
+		expect(created).toEqual(["scout", "reviewer"]);
+		const results = session.messages.filter((m) => m.role === "toolResult");
+		expect(results.map((m) => m.isError)).toEqual([false, true, true, true, false]);
+		const texts = results.map((m) => JSON.stringify(m.content));
+		expect(texts[0]).toContain("FIRST_INHERITED");
+		expect(texts[1]).toContain("Could not snapshot defaults");
+		expect(texts[2]).toContain("missing/old");
+		expect(texts[2]).toContain("Delegation stopped");
+		expect(texts[3]).toContain("Could not snapshot defaults");
+		expect(texts[4]).toContain("SECOND_INHERITED");
+	} finally {
+		await service.disposeChildrenOf(session.sessionId);
+		liveParents.delete(session.sessionId);
+		session.dispose();
+	}
+});
+
 test("an automatic retry keeps the advertised pin but snapshots defaults after backoff", async () => {
 	const defaults = fallbackDefaults();
 	defaults.unavailable = "stop";
