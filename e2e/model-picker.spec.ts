@@ -207,7 +207,6 @@ test("the island's model bubble draws the chosen effort on its frame", async ({ 
 		await withHostWire(page, (wire) =>
 			wire.request("settings.update", {
 				config: {
-					recentModels: before.recentModels,
 					defaultModel: before.defaultModel ?? null,
 					defaultEffort: before.defaultEffort ?? null,
 				},
