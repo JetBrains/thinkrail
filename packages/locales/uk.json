@@ -2109,6 +2109,7 @@
 	"resources.inspector.refreshUnavailable": "Не вдалося оновити ресурси.",
 	"resources.inspector.retention": "Журнали й транскрипти зберігаються лише на час сеансу цього хоста.",
 	"resources.inspector.retentionWorkspace": "Історія й журнали зберігаються, доки робочий простір не буде видалено.",
+	"resources.inspector.sectionLabel": "{{title}}, {{outcomes}}",
 	"resources.inspector.showMore": "Показати ще {{count}} · залишилось {{left}}",
 	"resources.inspector.stale": "Знімок застарів — елементи керування повернуться, коли хост знову підключиться.",
 	"resources.inspector.stopAll": "Зупинити всі субагенти",

@@ -1958,6 +1958,7 @@
 	"resources.inspector.refreshUnavailable": "Couldn't refresh resources.",
 	"resources.inspector.retention": "Logs and transcripts are kept for this host session only.",
 	"resources.inspector.retentionWorkspace": "History and logs are kept until this workspace is archived.",
+	"resources.inspector.sectionLabel": "{{title}}, {{outcomes}}",
 	"resources.inspector.showMore": "Show {{count}} more · {{left}} left",
 	"resources.inspector.stale": "Snapshot is stale — controls return when the host reconnects.",
 	"resources.inspector.stopAll": "Stop all subagents",

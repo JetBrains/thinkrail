@@ -700,6 +700,9 @@ test("a section without live work collapses to its header but keeps the selected
 	);
 	expect(html).toMatch(/data-testid="resources-commands" data-open="false"/);
 	expect(openingTag(html, "resources-section-toggle")).toContain('aria-expanded="false"');
+	expect(openingTag(html, "resources-section-toggle")).toContain(
+		'aria-label="Commands, 7 finished: 7 done, 0 failed, 0 stopped or interrupted"',
+	);
 	expect(visibleText(html)).toMatch(/Commands\s+· 7 finished/);
 	expect([...html.matchAll(/data-resource-id="([^"]+)"/g)].map((match) => match[1])).toEqual([
 		"run-6",

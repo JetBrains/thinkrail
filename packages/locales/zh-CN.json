@@ -1654,6 +1654,7 @@
 	"resources.inspector.refreshUnavailable": "无法刷新资源。",
 	"resources.inspector.retention": "日志与对话记录仅在本次 host 会话期间保留。",
 	"resources.inspector.retentionWorkspace": "历史记录和日志会保留到此工作区被归档为止。",
+	"resources.inspector.sectionLabel": "{{title}}，{{outcomes}}",
 	"resources.inspector.showMore": "再显示 {{count}} 项 · 还剩 {{left}} 项",
 	"resources.inspector.stale": "快照已过期，host 重新连接后控件会恢复。",
 	"resources.inspector.stopAll": "停止全部子 agent",

@@ -1500,6 +1500,7 @@
 	"resources.inspector.refreshUnavailable": "リソースを更新できません。",
 	"resources.inspector.retention": "ログとトランスクリプトはこのホストのセッション中のみ保持されます。",
 	"resources.inspector.retentionWorkspace": "履歴とログは、このワークスペースが整理済みに移動されるまで保持されます。",
+	"resources.inspector.sectionLabel": "{{title}}、{{outcomes}}",
 	"resources.inspector.showMore": "さらに {{count}} 件を表示 · 残り {{left}} 件",
 	"resources.inspector.stale": "スナップショットが古くなっています。ホストの再接続後に操作できます。",
 	"resources.inspector.stopAll": "すべてのサブエージェントを停止",

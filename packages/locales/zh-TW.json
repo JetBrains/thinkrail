@@ -1559,6 +1559,7 @@
 	"resources.inspector.refreshUnavailable": "無法重新整理資源。",
 	"resources.inspector.retention": "執行紀錄與對話紀錄僅在此主機工作階段期間保留。",
 	"resources.inspector.retentionWorkspace": "歷史與執行紀錄會保留到此工作區封存為止。",
+	"resources.inspector.sectionLabel": "{{title}}，{{outcomes}}",
 	"resources.inspector.showMore": "再顯示 {{count}} 個 · 剩餘 {{left}} 個",
 	"resources.inspector.stale": "快照已過時，主機重新連線後即可恢復操作。",
 	"resources.inspector.stopAll": "停止所有子代理程式",

@@ -1,5 +1,10 @@
 import { type RemixiconComponentType, RiArrowDownSLine, RiArrowRightSLine } from "@remixicon/react";
-import type { McpServerResourceSummary, ResourceTally } from "@thinkrail/contracts";
+import {
+	type McpServerResourceSummary,
+	type ResourceTally,
+	resourceTallyTotal,
+} from "@thinkrail/contracts";
+import { useT } from "@thinkrail/locales/react";
 import type { ReactNode } from "react";
 import { mcpNeedsAction } from "@/lib";
 import { ListStateIcon } from "./resourceRow";
@@ -95,7 +100,16 @@ export function SectionHeader({
 	onToggle: () => void;
 	action?: ReactNode;
 }) {
+	const t = useT();
 	const Chevron = open ? RiArrowDownSLine : RiArrowRightSLine;
+	const outcomes = tally
+		? t("resources.inspector.foldAllLabel", {
+				count: resourceTallyTotal(tally),
+				done: tally.done,
+				failed: tally.failed,
+				stopped: tally.stopped + tally.interrupted,
+			})
+		: null;
 	return (
 		<div className="col-span-full flex h-panel-row min-w-0 items-center gap-4">
 			<h3 className="flex min-w-0 flex-1">
@@ -105,6 +119,9 @@ export function SectionHeader({
 					data-section={section}
 					data-focus-fallback={`resources:${section}`}
 					aria-expanded={open}
+					aria-label={
+						outcomes ? t("resources.inspector.sectionLabel", { title, outcomes }) : undefined
+					}
 					onClick={onToggle}
 					className="flex h-panel-row min-w-0 flex-1 items-center gap-4 rounded-sm px-8 text-left text-text-muted hover:bg-control-bg-hovered hover:text-text-default focus-visible:focus-ring"
 				>

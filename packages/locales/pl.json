@@ -2109,6 +2109,7 @@
 	"resources.inspector.refreshUnavailable": "Nie udało się odświeżyć zasobów.",
 	"resources.inspector.retention": "Dzienniki i transkrypcje są zachowywane tylko na czas tej sesji hosta.",
 	"resources.inspector.retentionWorkspace": "Historia i dzienniki są zachowywane do zarchiwizowania tego obszaru roboczego.",
+	"resources.inspector.sectionLabel": "{{title}}, {{outcomes}}",
 	"resources.inspector.showMore": "Pokaż jeszcze {{count}} · pozostało {{left}}",
 	"resources.inspector.stale": "Migawka jest nieaktualna — elementy sterujące wrócą, gdy host połączy się ponownie.",
 	"resources.inspector.stopAll": "Zatrzymaj wszystkich podagentów",

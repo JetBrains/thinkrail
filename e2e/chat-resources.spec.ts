@@ -428,7 +428,9 @@ test("Resources keeps a chat's archived history: the tool folds and pages it, it
 		pane.locator(`[data-testid="resources-section-toggle"][data-section="${section}"]`);
 	// Nothing runs any more (the host restarted), so each kind collapses to its header line.
 	await expect(toggle("command")).toHaveAttribute("aria-expanded", "false");
-	await expect(toggle("command")).toHaveAccessibleName("Commands · 27 finished");
+	await expect(toggle("command")).toHaveAccessibleName(
+		"Commands, 27 finished: 24 done, 2 failed, 1 stopped or interrupted",
+	);
 	await expect(commands.getByTestId("resource-command")).toHaveCount(0);
 	await expect(commands.getByTestId("resources-fold")).toHaveCount(0);
 	await expect(pane).toContainText("History and logs are kept until this workspace is archived.");
