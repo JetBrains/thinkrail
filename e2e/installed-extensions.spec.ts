@@ -7,6 +7,7 @@ import {
 	enterDefaultWorkspace,
 	expandAllRoutineGroups,
 	expandModelGroup,
+	keepComposerFull,
 	openAppFresh,
 	openFixtureProject,
 	openPersistedChat,
@@ -178,6 +179,7 @@ test("an installed extension's provider joins the catalog and the picker without
 	page,
 }) => {
 	test.setTimeout(120_000);
+	await keepComposerFull(page);
 	await openWorkspaceChat(page);
 	const source = stageExtensionFixture("provider-catalog");
 	expect(await withWire(page, inCatalog)).toBe(false);
