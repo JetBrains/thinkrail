@@ -177,3 +177,29 @@ test("Agent exposes fallback even at background acknowledgement and does not rep
 	expect(withoutModelWarning(text, warning)).toBe("Started a child");
 	expect(withoutModelWarning(text, "different")).toBe(text);
 });
+
+test("terminal envelopes keep the reason without duplicating a trailing warning", () => {
+	const warning = "Missing model. Using parent.";
+	for (const [status, reason] of [
+		["error", "child failed"],
+		["aborted", "Run aborted (cancelled)."],
+	] as const) {
+		const body = `${reason}\n\nWarning: ${warning}`;
+		const completion = `Subagent "scout" (child-1) ${status}:\n\n${body}`;
+		expect(withoutModelWarning(completionReport(completion), warning)).toBe(reason);
+		expect(withoutModelWarning(`${body}\n\npartial`, warning)).toBe(`${reason}\n\npartial`);
+		const prefix = status === "error" ? 'Subagent "scout" (child-1) failed: ' : "";
+		const text = prefix + body;
+		expect(withoutModelWarning(text, warning)).toBe(prefix + reason);
+		const card = props({
+			status: status === "error" ? "error" : "done",
+			result: {
+				details: details({ status, modelWarning: warning }),
+				content: [{ type: "text", text }],
+			},
+		});
+		const html = renderToStaticMarkup(createElement(AgentCard, card));
+		expect(html.match(/Missing model/g)).toHaveLength(1);
+		if (status === "error") expect(html).toContain(reason);
+	}
+});

@@ -2461,6 +2461,7 @@
 	"settings.subagents.thinking": "思考强度",
 	"settings.subagents.unavailable": "默认模型不可用时",
 	"settings.subagents.unavailableDescription": "模型和思考强度一起回退，依次使用通用默认和主会话设置。角色固定的字段始终生效。",
+	"settings.subagents.unverified": "未验证：{{model}}",
 	"settings.subagents.workspaceDescription": "在你更改某个值之前，{{name}} 遵循全局设置。",
 	"settings.subagents.workspaceGroup": "工作区覆盖设置",
 	"settings.subagents.workspaceHint": "打开工作区后可在此覆盖全局设置。",

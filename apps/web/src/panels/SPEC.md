@@ -1506,7 +1506,10 @@ a project picker, the prompt hero, and the reused
   by default; the second choice stops delegation. Each discovered name, even disabled, has nested
   rows for parent, shared default or a value. Reset clears one field (`initialSubagentSource`: worker
   → parent, others → shared); pinned definition fields are read-only. Preview shared/chat values live.
-  Show exact provider/id even when missing, checking the full catalog, not picker visibility. Send
+  The host's `thinking` lock includes resolved model suffixes; never parse colon IDs in the UI.
+  Show exact provider/id even when missing, checking the full catalog, not picker visibility. An absent
+  selection requests a forced refresh through `useModelCatalog`; show Unverified until an awaited,
+  complete, nonempty fresh catalog confirms absence. An incomplete result must not loop. Send
   only the edited field via `saveSettings`, never a role snapshot; settings pushes own the display.
   The **shell-owned injected Layout section** (`shell/LayoutSettings`) has three groups. **Presets** is
   one `SettingsList` (`layout-presets`) of Balanced/Focus/Review and the named custom presets. A row's

@@ -66,7 +66,7 @@ choice was settled: the decision log below.
   `wake` | `run` | `appended`, see Result delivery), mirrored into `@thinkrail/contracts`.
 - Definitions: `AgentDefinition`, `discoverAgentDefinitions`, `parseAgentDefinition`,
   `BUILTIN_AGENTS`.
-- Mapping: `toSpawnMapping`, `resolveModelRef`, `buildChildSystemPrompt`, `RECURSION_GUARD_TOOLS`.
+- Mapping: `toSpawnMapping`, `resolveModelRef`, `resolveDefinitionThinking`, `buildChildSystemPrompt`, `RECURSION_GUARD_TOOLS`.
 
 ## The tools
 
@@ -191,7 +191,9 @@ have distinct diagnostics. An ambiguous selection lists its first 20 survivors (
 as `provider/id` and asks for a retry with one of them, so a caller can recover or ask the user
 without guessing. A missing selection lists the first 20 available `provider/id` refs, and a
 missing invocation reference also explains how to request the parent model, so the next call can succeed. The exported
-`resolveModelRef` remains identity-only and does not interpret suffixes.
+`resolveModelRef` remains identity-only and does not interpret suffixes. `resolveDefinitionThinking`
+shares spawn's whole-reference-first lookup for catalog previews: explicit thinking always wins;
+otherwise only a successfully resolved suffix fixes effort.
 
 Thinking precedence is explicit definition `thinking` → suffix on the winning reference → host defaults → live parent.
 Host defaults are optional; without them both fields inherit. The host projects implicit choices and

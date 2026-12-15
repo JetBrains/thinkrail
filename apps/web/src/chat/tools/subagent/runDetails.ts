@@ -55,7 +55,11 @@ export function completionReport(text: string): string {
 export function withoutModelWarning(text: string, warning: string | undefined): string {
 	if (!warning) return text;
 	const prefix = `Warning: ${warning}`;
-	return text === prefix ? "" : text.replace(`${prefix}\n\n`, "");
+	if (text === prefix) return "";
+	const followedByOutput = `${prefix}\n\n`;
+	if (text.includes(followedByOutput)) return text.replace(followedByOutput, "");
+	const trailing = `\n\n${prefix}`;
+	return text.endsWith(trailing) ? text.slice(0, -trailing.length) : text;
 }
 
 export function reportTeaser(report: string): string {

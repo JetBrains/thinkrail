@@ -4678,6 +4678,7 @@
 	"settings.subagents.thinking": "Thinking effort",
 	"settings.subagents.unavailable": "When a default model is unavailable",
 	"settings.subagents.unavailableDescription": "Fall back to the shared model and effort, then to the parent chat. Fixed fields stay in effect.",
+	"settings.subagents.unverified": "Unverified: {{model}}",
 	"settings.subagents.workspaceDescription": "{{name}} follows the global settings until you change a value.",
 	"settings.subagents.workspaceGroup": "Workspace override",
 	"settings.subagents.workspaceHint": "Workspace overrides appear when a workspace is open.",

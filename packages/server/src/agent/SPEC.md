@@ -1089,7 +1089,9 @@ re-opened transcripts provider-valid.
     global config for each turn's Agent snapshot. `delegation` projects implicit role sources and
     explicit new-chat fields (absent → parent, no model auto-selection), leaving precedence and
     availability to `pi-subagents`. Independent plan review bypasses this policy. `listSubagentCatalog(cwd?, includeProject?)` projects
-    portable discovery onto `SubagentCatalogEntry`; without a cwd it never loads project definitions
+    portable discovery onto `SubagentCatalogEntry`. When a definition without explicit thinking contains
+    a colon in its model, it reads `listSettledModels` once for the roster and uses pi-subagents'
+    `resolveDefinitionThinking` for the effort lock. Without a cwd it never loads project definitions
     ([[submodule-server-host]] supplies the trusted worktree).
     The predicate reaches the extension's launch-time guard and initial/reload activation. For live
     policy changes, `refreshSubagentTools(workspaceId?)` removes/adds `Agent` +

@@ -6,6 +6,7 @@ import type { AgentDefinition } from "./definitions";
 import {
 	buildChildSystemPrompt,
 	RECURSION_GUARD_TOOLS,
+	resolveDefinitionThinking,
 	resolveModelRef,
 	toSpawnMapping,
 } from "./mapping";
@@ -688,5 +689,16 @@ test("GUI identities are exact; a miss retries whole groups or stops, preserving
 		expect(() =>
 			toSpawnMapping(definition(), { ...options, defaults: { ...selected, unavailable: "stop" } }),
 		).toThrow("Delegation stopped");
+	}
+});
+
+test("definition effort locks follow spawn resolution, not the spelling of colon IDs", () => {
+	const pin = { model: "openai/gpt-5:high" };
+	expect(resolveDefinitionThinking(pin, AVAILABLE)).toBe("high");
+	expect(resolveDefinitionThinking({ ...pin, thinking: "off" }, AVAILABLE)).toBe("off");
+	expect(resolveDefinitionThinking(pin, [])).toBeUndefined();
+	for (const ids of [["gpt-5:high"], ["gpt-5:high-a"], ["gpt-5:high-a", "gpt-5:high-b"]]) {
+		const models = [...AVAILABLE, ...ids.map((id) => ({ provider: "openai", id }))];
+		expect(resolveDefinitionThinking(pin, models)).toBeUndefined();
 	}
 });

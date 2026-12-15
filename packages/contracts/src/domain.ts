@@ -1655,6 +1655,7 @@ export interface SubagentCatalogEntry {
 	description: string;
 	source: "builtin" | "personal" | "project";
 	model?: string;
+	/** Read-only effort: explicit thinking or a resolved definition model suffix. */
 	thinking?: ThinkingLevel;
 }
 

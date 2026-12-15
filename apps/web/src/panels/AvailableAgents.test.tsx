@@ -120,7 +120,13 @@ test("only new hosts offer defaults; fixed fields stay read-only, missing refs s
 			<AgentCatalogRows
 				catalog={[
 					{ name: "worker", source: "builtin", description: "implement", thinking: "off" },
-					{ name: "scout", source: "builtin", description: "read", model: "pinned/ref" },
+					{
+						name: "scout",
+						source: "builtin",
+						description: "read",
+						model: "openai/gpt-5:high",
+						thinking: "high",
+					},
 					{ name: "custom", source: "personal", description: "custom" },
 				]}
 				disabledNames={["worker"]}
@@ -160,16 +166,28 @@ test("only new hosts offer defaults; fixed fields stay read-only, missing refs s
 		expect(global).toContain("Provider/same");
 		expect(global).not.toContain("Unavailable:");
 		expect(global).toContain("Follow new chat default");
-		const html = renderToStaticMarkup(
-			<TooltipProvider>
-				<Roster />
-			</TooltipProvider>,
-		);
+		const roster = () =>
+			renderToStaticMarkup(
+				<TooltipProvider>
+					<Roster />
+				</TooltipProvider>,
+			);
+		const listed = state.models;
+		state.modelsFresh = false;
+		expect(roster()).toContain("Unverified: provider/same");
+		state.models = [];
+		expect(roster()).toContain("Unverified: provider/same");
+		state.modelsFresh = true;
+		expect(roster()).toContain("Unverified: provider/same");
+		state.models = listed;
+		const html = roster();
 		expect(html).toContain("Unavailable: provider/same");
 		expect(html).not.toContain("Other case");
 		expect(html.match(/data-setting-reset=/g)).toHaveLength(2);
-		expect(html.match(/Fixed by the agent definition/g)).toHaveLength(2);
-		expect(html).toContain("pinned/ref");
+		expect(html.match(/Fixed by the agent definition/g)).toHaveLength(3);
+		expect(html).toContain("openai/gpt-5:high");
+		expect(html).toContain(">high<");
+		expect(html).not.toContain("subagent-role-scout-effort-choice");
 		expect(html).not.toContain("subagent-role-worker-effort-choice");
 		expect(html.match(/data-testid="model-selector"/g)).toHaveLength(2);
 		expect(html).toContain(">low<");

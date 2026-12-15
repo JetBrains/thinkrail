@@ -18,7 +18,7 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@thinkrail/ui/dropdown-menu";
-import { Fragment } from "react";
+import { Fragment, useEffect } from "react";
 import { ModelEffortPicker } from "@/chat/ModelEffortPicker";
 import { LEVEL_LABEL } from "@/chat/modelPicker";
 import { useModelCatalog } from "@/chat/useModelCatalog";
@@ -42,7 +42,7 @@ export function useSubagentDefaults() {
 	const chatModel = useAppStore((s) => s.defaultModel);
 	const chatEffort = useAppStore((s) => s.defaultEffort);
 	const hidden = useAppStore((s) => s.hiddenModels);
-	const { models, refresh, refreshing } = useModelCatalog(supported);
+	const { models, refresh, refreshing, fresh } = useModelCatalog(supported);
 	const visible = selectPickerModels(models, hidden, []);
 	const preferences = useModelPreferences(visible);
 	const container = useSettingsDialogContainer();
@@ -54,6 +54,7 @@ export function useSubagentDefaults() {
 				chatModel,
 				chatEffort,
 				models,
+				fresh,
 				hidden,
 				visible,
 				picker: { preferences, container, refreshing, onRefresh: refresh },
@@ -177,7 +178,14 @@ export function DefaultFields({
 	const live = selectCatalogModel(models, effective);
 	const current = typeof model === "object" ? live : null;
 	const identity = effective ? `${effective.provider}/${effective.id}` : null;
-	const missing = effective && !live;
+	const absent = !entry?.model && !live ? identity : null;
+	const missing = absent && controls.fresh && models.length > 0;
+	const verify = !controls.fresh ? absent : null;
+	const { onRefresh } = picker;
+	// One attempt per unverified selection; an incomplete response must not trigger a loop.
+	useEffect(() => {
+		if (verify) onRefresh(true);
+	}, [verify, onRefresh]);
 	const id = entry ? `subagent-role-${entry.name}` : "subagent-default";
 	const setModel = (next: ModelRef | "parent" | "global" | "chat" | null) => {
 		if (entry) {
@@ -204,7 +212,11 @@ export function DefaultFields({
 						pinned
 					) : identity ? (
 						<span className={missing ? "break-all text-feedback-warning" : "break-all"}>
-							{missing ? t("settings.subagents.missing", { model: identity }) : identity}
+							{absent
+								? t(missing ? "settings.subagents.missing" : "settings.subagents.unverified", {
+										model: identity,
+									})
+								: identity}
 						</span>
 					) : model !== "parent" ? (
 						sources[0].label

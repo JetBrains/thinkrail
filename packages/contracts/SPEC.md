@@ -229,6 +229,8 @@ field selects `parent`, `global` or a concrete value. `initialSubagentSource(nam
 The wire patch merges fields by name; `null` clears a model or effort back to implicit. Older hosts
 omit this whole setting. No new channel or workspace override. `DelegationRunDetails.modelWarning`
 is optional diagnostic text for a default fallback, including detached acknowledgements and results.
+`SubagentCatalogEntry.model` retains the raw pin. Its optional `thinking` is the effective read-only
+level: explicit frontmatter first, otherwise a resolved pin suffix (not a literal colon model ID).
 
 ## Chat attachments (v129)
 
