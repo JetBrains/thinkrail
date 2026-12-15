@@ -3,9 +3,8 @@ import { SCHEDULED_SEND_MAX_AHEAD_MS } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { localeOf, useT } from "@thinkrail/locales/react";
 import { Button, IconButton } from "@thinkrail/ui/button";
-import { cn } from "@thinkrail/ui/utils";
+import { inputClass } from "@thinkrail/ui/input";
 import { useState } from "react";
-import { INPUT_CLASS } from "./editorFields";
 import {
 	customTimeProblem,
 	formatSendAt,
@@ -105,7 +104,7 @@ export function SendLaterMenu({ disabled, now: pinnedNow, onPick, onBack }: Send
 							event.preventDefault();
 							pickCustom();
 						}}
-						className={cn(INPUT_CLASS, "min-w-0 flex-1 px-8 py-4")}
+						className={inputClass("m", "min-w-0 flex-1")}
 					/>
 					<Button
 						size="m"

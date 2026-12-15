@@ -1474,11 +1474,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 											</button>
 										</PopoverTrigger>
 									</IconTooltip>
-									<PopoverContent
-										side={top ? "bottom" : "top"}
-										align="end"
-										className="w-320 p-4"
-									>
+									<PopoverContent side={top ? "bottom" : "top"} align="end" className="w-320 p-4">
 										{sendLaterView ? (
 											<SendLaterMenu
 												disabled={!canSend}
