@@ -20,6 +20,7 @@ import {
 	SETTLED_REMOVAL_PROTOCOL_VERSION,
 	SUBAGENT_CATALOG_PROTOCOL_VERSION,
 	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
+	SUBAGENT_DEFAULTS_PROTOCOL_VERSION,
 	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
 	USER_THEMES_PROTOCOL_VERSION,
 	WINDOWS_SHELL_SETTINGS_PROTOCOL_VERSION,
@@ -214,6 +215,14 @@ export const SETTING = {
 		keywords: ["subagents", "concurrent", "limit", "this workspace"],
 		requiresProtocolVersion: SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
 		when: inWorkspace,
+	},
+	subagentDefaults: {
+		id: "subagent-defaults",
+		section: SettingsSection.Subagents,
+		label: "settings.subagents.defaults",
+		description: "settings.subagents.defaultsDescription",
+		keywords: ["model", "thinking", "effort", "inherit", "fallback", "unavailable"],
+		requiresProtocolVersion: SUBAGENT_DEFAULTS_PROTOCOL_VERSION,
 	},
 	subagentRoles: {
 		id: "subagent-roles",

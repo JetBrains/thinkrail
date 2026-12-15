@@ -52,6 +52,12 @@ export function completionReport(text: string): string {
 	return text.replace(COMPLETION_HEADER, "").trim();
 }
 
+export function withoutModelWarning(text: string, warning: string | undefined): string {
+	if (!warning) return text;
+	const prefix = `Warning: ${warning}`;
+	return text === prefix ? "" : text.replace(`${prefix}\n\n`, "");
+}
+
 export function reportTeaser(report: string): string {
 	for (const raw of report.split("\n")) {
 		const line = raw
@@ -72,6 +78,7 @@ export function agentSummary({ args, result }: ToolRenderProps, t: Translator): 
 		return role && task ? t("tools.agent.summaryRoleTask", { role, task }) : role || task;
 	}
 	const parts = [details.roleName ?? t("tools.agent.fallbackRole")];
+	if (details.modelWarning) parts.push(t("tools.agent.modelFallback"));
 	if (details.status === "queued") parts.push(t("tools.agent.summaryQueued"));
 	if (details.status === "aborted") parts.push(t("tools.agent.summaryAborted"));
 	if (args.run_in_background === true && !isTerminalRunStatus(details.status)) {

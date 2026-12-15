@@ -77,6 +77,9 @@ re-read while a server starts. The state vocabulary and the attention/active pre
 
 ## Agent availability
 
+`subagentDefaults` mirrors the entire authoritative snapshot in the same fold, falling back to
+`DEFAULT_CONFIG.subagentDefaults` if absent. No local per-role draft or optimistic merge.
+
 `disabledSubagents` mirrors `AppConfig.disabledSubagents` through the welcome/`applyConfig` fold (`[]` from
 an older host); the roster's switches render only it. `selectActiveSubagentProjectTrust` is the active
 repository workspace's project `piResourceTrust` (undefined for a chat or no workspace), which keys the

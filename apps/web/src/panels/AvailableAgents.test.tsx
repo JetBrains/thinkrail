@@ -1,8 +1,13 @@
 import { expect, test } from "bun:test";
-import { SUBAGENT_CATALOG_PROTOCOL_VERSION } from "@thinkrail/contracts";
+import {
+	SUBAGENT_CATALOG_PROTOCOL_VERSION,
+	SUBAGENT_DEFAULTS_PROTOCOL_VERSION,
+} from "@thinkrail/contracts";
 import { TooltipProvider } from "@thinkrail/ui/tooltip";
 import { renderToStaticMarkup } from "react-dom/server";
+import { useAppStore } from "@/store";
 import { AgentCatalogRows, AvailableAgents } from "./AvailableAgents";
+import { useSubagentDefaults } from "./SubagentDefaultsSettings";
 import { SubagentSettings } from "./SubagentSettings";
 import type { AgentCatalog } from "./useSubagentCatalog";
 
@@ -104,4 +109,72 @@ test("the Subagents page ends with the roster, with global scope and loading, on
 	expect(markup).toMatch(/data-testid="settings-agent-catalog"[\s\S]*data-scope="allProjects"/);
 	expect(markup).toContain("ongoing work continues");
 	expect(markup).toContain('data-testid="agents-loading"');
+});
+
+test("only new hosts offer defaults; fixed fields stay read-only, missing refs stay resettable", () => {
+	const state = useAppStore.getInitialState();
+	const saved = { ...state };
+	function Roster() {
+		const controls = useSubagentDefaults();
+		return (
+			<AgentCatalogRows
+				catalog={[
+					{ name: "worker", source: "builtin", description: "implement", thinking: "off" },
+					{ name: "scout", source: "builtin", description: "read", model: "pinned/ref" },
+					{ name: "custom", source: "personal", description: "custom" },
+				]}
+				disabledNames={["worker"]}
+				controls={controls}
+				onRefresh={() => {}}
+				onChange={() => {}}
+			/>
+		);
+	}
+	try {
+		state.protocolVersion = SUBAGENT_DEFAULTS_PROTOCOL_VERSION - 1;
+		expect(page(state.protocolVersion)).not.toContain('data-testid="subagent-defaults"');
+		state.protocolVersion = SUBAGENT_DEFAULTS_PROTOCOL_VERSION;
+		state.models = [
+			{
+				provider: "Provider",
+				id: "same",
+				name: "Other case",
+				reasoning: true,
+				contextWindow: 1000,
+				thinkingLevels: ["off"],
+			},
+		];
+		state.defaultEffort = "low";
+		state.defaultModel = state.models[0];
+		state.hiddenModels = [{ provider: "Provider", id: "same" }];
+		state.subagentDefaults = {
+			global: { model: "chat", effort: "chat" },
+			roles: {
+				worker: { model: { provider: "provider", id: "same" }, effort: "high" },
+				scout: { model: "parent" },
+			},
+			unavailable: "fallback",
+		};
+		const global = page(state.protocolVersion);
+		expect(global).toContain("Warn and fall back");
+		expect(global).toContain("Provider/same");
+		expect(global).not.toContain("Unavailable:");
+		expect(global).toContain("Follow new chat default");
+		const html = renderToStaticMarkup(
+			<TooltipProvider>
+				<Roster />
+			</TooltipProvider>,
+		);
+		expect(html).toContain("Unavailable: provider/same");
+		expect(html).not.toContain("Other case");
+		expect(html.match(/data-setting-reset=/g)).toHaveLength(2);
+		expect(html.match(/Fixed by the agent definition/g)).toHaveLength(2);
+		expect(html).toContain("pinned/ref");
+		expect(html).not.toContain("subagent-role-worker-effort-choice");
+		expect(html.match(/data-testid="model-selector"/g)).toHaveLength(2);
+		expect(html).toContain(">low<");
+		expect(html).toContain("Use shared default");
+	} finally {
+		Object.assign(state, saved);
+	}
 });

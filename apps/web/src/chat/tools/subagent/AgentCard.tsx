@@ -12,7 +12,12 @@ import { useFold } from "../../foldState";
 import { Markdown } from "../../Markdown";
 import { RunModelLabel } from "../../ModelEffortLabel";
 import { Collapsible, countLines } from "../Collapsible";
-import { isTerminalRunStatus, readRunDetails, runCounters } from "./runDetails";
+import {
+	isTerminalRunStatus,
+	readRunDetails,
+	runCounters,
+	withoutModelWarning,
+} from "./runDetails";
 
 export function AgentCard({ toolCallId, args, result, status }: ToolRenderProps) {
 	const t = useT();
@@ -23,7 +28,7 @@ export function AgentCard({ toolCallId, args, result, status }: ToolRenderProps)
 	const terminal = details !== undefined && isTerminalRunStatus(details.status);
 	const backgroundAck = args.run_in_background === true && details !== undefined && !terminal;
 	const counters = details ? runCounters(t, details, "split") : [];
-	const output = resultText(result);
+	const output = withoutModelWarning(resultText(result), details?.modelWarning);
 	const [reportOpen, toggleReport, reportToggleRef] = useFold(`${toolCallId}:report`, false);
 
 	return (
@@ -66,6 +71,11 @@ export function AgentCard({ toolCallId, args, result, status }: ToolRenderProps)
 					{counters.length > 0 ? (
 						<span className="min-w-0 truncate">{counters.join(" · ")}</span>
 					) : null}
+				</span>
+			) : null}
+			{details?.modelWarning ? (
+				<span className="break-words text-feedback-warning tr-text-metadata">
+					{details.modelWarning}
 				</span>
 			) : null}
 			{status === "error" ? (

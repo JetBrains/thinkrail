@@ -3,13 +3,17 @@ import {
 	closeSettings,
 	createWorkspaceViaDialog,
 	enterDefaultWorkspace,
+	expandModelGroup,
 	openFixtureProject,
 	openSettingsSection,
 	openWorkspaceMenu,
+	revealModelGroups,
 	waitTerminalReady,
 	worktreeRows,
 } from "./fixtures/app";
 import { installChannelHold } from "./fixtures/channelHold";
+import { connectCentral, openProviders, waitForCentralState } from "./fixtures/jbcentral";
+import { E2eWire } from "./fixtures/wire";
 
 async function openSubagentSettings(page: Page): Promise<void> {
 	await openSettingsSection(page, "subagents");
@@ -77,7 +81,9 @@ test("an agent switch renders only the authoritative push and persists across re
 		const catalog = page.getByTestId("settings-agent-catalog");
 		await expect(catalog.getByTestId("agent-row-scout")).toContainText("Built-in");
 		await expect(catalog.getByTestId("agent-row-echo")).toContainText("Personal");
-		await expect(catalog.getByTestId("agent-row-echo")).toContainText("Parent model");
+		await expect(catalog.getByTestId("subagent-role-echo-model")).toContainText(
+			"Use shared default",
+		);
 		const toggle = page.getByTestId("agent-toggle-scout");
 
 		const held = channelHold.arm("settings.changed");
@@ -95,6 +101,152 @@ test("an agent switch renders only the authoritative push and persists across re
 	} finally {
 		release();
 		if (!page.isClosed()) await enableAgentRoles(page);
+	}
+});
+
+test("shared defaults follow explicit chat fields; role choices and resets are independent", async ({
+	page,
+}) => {
+	const hold = await installChannelHold(page);
+	await openFixtureProject(page);
+	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
+	const before = await wire.request("settings.update", { config: {} });
+	const { global, roles, unavailable } = before.subagentDefaults;
+	const reset = { model: null, effort: null };
+	let release = () => {};
+	try {
+		await wire.request("settings.update", {
+			config: {
+				defaultEffort: "low",
+				subagentDefaults: {
+					global: reset,
+					roles: { worker: reset, scout: reset },
+					unavailable: "fallback",
+				},
+			},
+		});
+		await openSubagentSettings(page);
+		const policy = page.getByTestId("subagent-policy");
+		await expect(policy).toHaveText("Warn and fall back");
+		await policy.click();
+		await expect(page.locator('[data-testid^="subagent-policy-"]')).toHaveText([
+			"Warn and fall back",
+			"Warn and stop delegation",
+		]);
+		await page.getByTestId("subagent-policy-stop").click();
+		await expect(policy).toHaveText("Warn and stop delegation");
+		const worker = page.getByTestId("subagent-role-worker-model");
+		const effort = page.getByTestId("subagent-role-worker-effort");
+		const scout = page.getByTestId("subagent-role-scout-effort");
+		const shared = page.getByTestId("subagent-default-effort-choice");
+		const model = page.getByTestId("subagent-default-model").getByTestId("model-selector");
+		await model.click();
+		await page.getByTestId("model-source-chat").click();
+		await expect(model).toContainText("Follow new chat default");
+		await expect(shared).toHaveText("Inherit parent chat");
+		await expect(worker).toContainText("Inherit parent chat");
+		await expect(effort).toContainText("Inherit parent chat");
+		await expect(scout).toContainText("Use shared default");
+		await shared.click();
+		const held = hold.arm("settings.changed");
+		release = held.release;
+		await page.getByTestId("subagent-default-effort-choice-chat").click();
+		await held.held;
+		await expect(shared).toHaveText("Inherit parent chat");
+		release();
+		await expect(scout).toContainText("low");
+		await wire.request("settings.update", { config: { defaultEffort: "high" } });
+		await expect(scout).toContainText("high");
+		await worker.getByTestId("model-selector").click();
+		await page.getByTestId("model-source-global").click();
+		await expect(worker).toContainText("Use shared default");
+		await page.getByTestId("subagent-role-worker-effort-choice").click();
+		await page.getByTestId("subagent-role-worker-effort-choice-low").click();
+		await expect(effort).toContainText("low");
+		await wire.request("settings.update", {
+			config: { subagentDefaults: { global: { model: { provider: "removed", id: "missing" } } } },
+		});
+		await expect(worker).toContainText("Unavailable: removed/missing");
+		await page.reload();
+		await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+		await openSubagentSettings(page);
+		await expect(worker).toContainText("Unavailable: removed/missing");
+		await page.getByTestId("subagent-default-model").locator("[data-setting-reset]").click();
+		await expect(worker).not.toContainText("removed/missing");
+		await worker.locator("[data-setting-reset]").click();
+		await expect(worker).toContainText("Inherit parent chat");
+		await expect(effort).toContainText("low");
+		await effort.locator("[data-setting-reset]").click();
+		await expect(effort).toContainText("Inherit parent chat");
+		await expect(scout).toContainText("high");
+	} finally {
+		release();
+		try {
+			await wire.request("settings.update", {
+				config: {
+					defaultEffort: before.defaultEffort ?? null,
+					subagentDefaults: {
+						global: { ...reset, ...global },
+						roles: { worker: { ...reset, ...roles.worker }, scout: { ...reset, ...roles.scout } },
+						unavailable,
+					},
+				},
+			});
+		} finally {
+			wire.close();
+		}
+	}
+});
+
+test("the subagent picker saves only the exact provider/id, leaving effort and chat defaults alone", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
+	const before = await wire.request("settings.update", { config: {} });
+	const scout = before.subagentDefaults.roles.scout;
+	try {
+		await openProviders(page);
+		await waitForCentralState(page, "supported");
+		await connectCentral(page);
+		await waitForCentralState(page, "configured");
+		await openSubagentSettings(page);
+		const row = page.getByTestId("subagent-role-scout-model");
+		await row.getByTestId("model-selector").click();
+		await revealModelGroups(page);
+		await expandModelGroup(page, "e2e-central");
+		await page
+			.locator(
+				'[data-testid="model-option"][data-provider="e2e-central"][data-model-id="e2e-central-model"]',
+			)
+			.last()
+			.click();
+		await expect(row).toContainText("e2e-central/e2e-central-model");
+		const after = await wire.request("settings.update", { config: {} });
+		expect(after.subagentDefaults.roles.scout).toEqual({
+			...scout,
+			model: { provider: "e2e-central", id: "e2e-central-model" },
+		});
+		expect(after.defaultModel).toEqual(before.defaultModel);
+		expect(after.defaultEffort).toEqual(before.defaultEffort);
+		await row.getByTestId("model-selector").click();
+		await expect(page.getByTestId("thinking-section")).toHaveCount(0);
+		await page.getByTestId("model-source-global").click();
+		await expect(row).toContainText("Use shared default");
+		await expect(row.locator("[data-setting-reset]")).toHaveCount(0);
+	} finally {
+		try {
+			await wire.request("settings.update", {
+				config: { subagentDefaults: { roles: { scout: { model: scout?.model ?? null } } } },
+			});
+		} finally {
+			wire.close();
+		}
+		if (!page.isClosed()) {
+			await openProviders(page);
+			await page.getByTestId("jetbrains-disconnect").click();
+			await waitForCentralState(page, "supported");
+		}
 	}
 });
 

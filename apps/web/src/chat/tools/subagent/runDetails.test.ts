@@ -2,6 +2,9 @@ import { expect, test } from "bun:test";
 import type { DelegationRunDetails } from "@thinkrail/contracts";
 import type { ToolRenderProps } from "@thinkrail/extension-api/web";
 import { currentTranslator } from "@thinkrail/locales/react";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { AgentCard } from "./AgentCard";
 import {
 	agentSummary,
 	completionReport,
@@ -9,6 +12,7 @@ import {
 	reportTeaser,
 	runCounters,
 	usageCounters,
+	withoutModelWarning,
 } from "./runDetails";
 
 function details(overrides: Partial<DelegationRunDetails> = {}): DelegationRunDetails {
@@ -146,4 +150,30 @@ test("the completion report drops pi-subagents' header and teases its first read
 	expect(reportTeaser("\n\n- `first` item")).toBe("first item");
 	expect(completionReport("plain report without a header")).toBe("plain report without a header");
 	expect(reportTeaser("")).toBe("");
+});
+
+test("Agent exposes fallback even at background acknowledgement and does not repeat it in errors or reports", () => {
+	const warning = "Missing model. Using parent.";
+	const text = `Warning: ${warning}\n\nStarted a child`;
+	const ack = props({
+		args: { run_in_background: true },
+		status: "done",
+		result: { details: details({ modelWarning: warning }), content: [{ type: "text", text }] },
+	});
+	expect(agentSummary(ack, currentTranslator())).toContain("Model fallback");
+	const html = renderToStaticMarkup(createElement(AgentCard, ack));
+	expect(html.match(/Missing model/g)).toHaveLength(1);
+	expect(html).not.toContain("Started a child");
+	const error = props({
+		status: "error",
+		result: {
+			details: details({ modelWarning: warning, status: "error" }),
+			content: [{ type: "text", text: `Subagent failed: Warning: ${warning}\n\nError details` }],
+		},
+	});
+	const failure = renderToStaticMarkup(createElement(AgentCard, error));
+	expect(failure.match(/Missing model/g)).toHaveLength(1);
+	expect(failure).toContain("Subagent failed: Error details");
+	expect(withoutModelWarning(text, warning)).toBe("Started a child");
+	expect(withoutModelWarning(text, "different")).toBe(text);
 });

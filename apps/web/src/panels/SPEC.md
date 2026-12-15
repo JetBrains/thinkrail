@@ -1500,6 +1500,14 @@ a project picker, the prompt hero, and the reused
   responses. Loading, empty and retryable failure are explicit. A role switch sends one
   `subagent.setEnabled({ name, enabled })` request, like the page's other switches: it renders only the
   authoritative `settings.changed` state and toasts a rejection.
+  From `SUBAGENT_DEFAULTS_PROTOCOL_VERSION`, **Subagent defaults** precedes that roster. Model and
+  effort are independent: inherit the parent, follow the explicit new-chat field (absent → parent,
+  never the auto-resolved model), or choose a value. Unavailable default models warn and fall back
+  by default; the second choice stops delegation. Each discovered name, even disabled, has nested
+  rows for parent, shared default or a value. Reset clears one field (`initialSubagentSource`: worker
+  → parent, others → shared); pinned definition fields are read-only. Preview shared/chat values live.
+  Show exact provider/id even when missing, checking the full catalog, not picker visibility. Send
+  only the edited field via `saveSettings`, never a role snapshot; settings pushes own the display.
   The **shell-owned injected Layout section** (`shell/LayoutSettings`) has three groups. **Presets** is
   one `SettingsList` (`layout-presets`) of Balanced/Focus/Review and the named custom presets. A row's
   primary applies it on Enter or a click, through one "Apply this layout?" confirm (`layout-apply-confirm`),
