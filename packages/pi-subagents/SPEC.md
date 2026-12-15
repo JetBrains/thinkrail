@@ -35,7 +35,7 @@ choice was settled: the decision log below.
   lifetime, while parent-turn abort does not. Late tool updates are dropped by Pi after the tool returns.
 - `createSubagentsExtension(options?)` — the compatible runner-scoped extension factory. Options include
   `service?`, `delegationRoot?`, `scope?`, `isEnabled?`, `isAgentEnabled?(name)`, `canDeliverCompletion?`,
-  `defaults?(name)` (portable `AgentDefaults`, captured alongside each definition), and
+  `defaults?(name)` (portable `AgentDefaults`, captured at `turn_start` for each advertised definition), and
   `availableModels?(ctx)` (optional host model-list projection for `Agent` model resolution; absent
   reads `ctx.modelRegistry.getAvailable()`).
 - `createSubagents(options: SubagentsExtensionOptions & { service: DelegationService })` — an explicitly
@@ -77,9 +77,11 @@ choice was settled: the decision log below.
 
 Both tools register inside `session_start` (emitted by `bindExtensions`). `Agent` additionally
 re-registers in `before_agent_start` for the first provider turn and at each `turn_end` for the next
-one to prepare the advertised tool list. Refresh the snapshot at the actual `turn_start` as well:
-settings can change during preparation or auto-retry backoff. Pi replaces the same-name tool
-immediately; the description and execution closure share that snapshot until the turn finishes. Registration remains
+one to prepare the advertised tool list. Pi captures the declaration **before** `turn_start`; never
+rediscover or re-register there. Even after auto-retry backoff, execute against the advertised
+definitions. At `turn_start` snapshot only host defaults for those roles, so preparation/backoff
+settings changes apply but mid-turn changes do not. The description names the default selection
+policy, not the current settings or whether a particular role has an override. Registration remains
 intact while an embedder deactivates the tools: same-session re-enable and detached completion delivery
 do not require extension reload or replacement.
 
@@ -244,7 +246,7 @@ Unit suites in-package (`bun test`) pin literal-ID/suffix precedence, informal-n
 newest-in-family tie-break (dates and sizes), ambiguity with listed candidates, definition thinking,
 Pi-clamped child thinking, parent isolation and failures before child creation, including a two-extension regression where one extension
 registers a synthetic provider and the zero-config subagents extension delegates through it. Public Pi
-session tests pin gated replay, real reload gaps, permanent closure, synchronous send failures,
+session tests check the actual retry request against the executed pin and refreshed defaults, and pin gated replay, real reload gaps, permanent closure, synchronous send failures,
 reentrant flushing and default/legacy runner isolation, and Result delivery: a pulled result is never
 pushed (also across Stop and the next prompt), next-step delivery on tool and final turns within one
 run, several outcomes in one request, one run per idle batch, a same-tick idle wake while the

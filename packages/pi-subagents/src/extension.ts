@@ -56,16 +56,14 @@ function discoverFor(ctx: ExtensionContext): AgentDefinition[] {
 	});
 }
 
-function agentListLines(
-	definitions: (AgentDefinition & { defaults: AgentDefaults | undefined })[],
-): string {
+function agentListLines(definitions: AgentDefinition[], hasDefaults: boolean): string {
 	return definitions
 		.map((d) => {
 			const model =
 				d.model !== undefined
 					? `pinned ${d.model}`
-					: d.defaults
-						? "role default unless set"
+					: hasDefaults
+						? "role default or parent unless set"
 						: "parent unless set";
 			const thinking =
 				d.thinking === undefined ? "" : `; thinking: ${d.thinking} (overrides suffix)`;
@@ -259,9 +257,10 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			if (turnEnd && deliver({ idle: false, ...turnEnd })) return { continue: true };
 			return undefined;
 		});
-		pi.on("turn_start", (_event, ctx) => {
-			// Refresh the executable snapshot after any retry backoff or turn preparation.
-			registerAgentTool(ctx);
+		let refreshDefaults: (() => void) | undefined;
+		pi.on("turn_start", () => {
+			// Pi already captured the tool declaration. Only execution defaults can change now.
+			refreshDefaults?.();
 			turnEnd = undefined;
 			owedWake = false;
 			wakeDeferred = false;
@@ -312,13 +311,15 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 		}
 
 		function registerAgentTool(sessionCtx: ExtensionContext): void {
-			const definitions = discoverFor(sessionCtx)
-				.filter((d) => isAgentEnabled(d.name))
-				.map((d) => ({
-					...d,
-					defaults: options.defaults && structuredClone(options.defaults(d.name)),
-				}));
-			const known = agentListLines(definitions);
+			const definitions = discoverFor(sessionCtx).filter((d) => isAgentEnabled(d.name));
+			const known = agentListLines(definitions, !!options.defaults);
+			const defaults = new Map<string, AgentDefaults | undefined>();
+			refreshDefaults = () => {
+				if (!options.defaults) return;
+				for (const { name } of definitions) {
+					defaults.set(name, structuredClone(options.defaults(name)));
+				}
+			};
 
 			pi.registerTool({
 				name: "Agent",
@@ -376,12 +377,13 @@ ${known}`,
 						);
 					}
 					const service = serviceFor(ctx);
+					const roleDefaults = defaults.get(definition.name);
 					const mapping = toSpawnMapping(definition, {
 						cwd: ctx.cwd,
 						availableModels: options.availableModels
 							? options.availableModels(ctx)
 							: ctx.modelRegistry.getAvailable(),
-						...(definition.defaults ? { defaults: definition.defaults } : {}),
+						...(roleDefaults ? { defaults: roleDefaults } : {}),
 						...(params.model !== undefined ? { model: params.model } : {}),
 					});
 					const child = await service.createChild({

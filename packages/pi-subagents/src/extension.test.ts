@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { InMemoryCredentialStore, type Model } from "@earendil-works/pi-ai";
+import { getCurrentTools, InMemoryCredentialStore, type Model } from "@earendil-works/pi-ai";
 import {
 	createFauxCore,
 	fauxAssistantMessage,
@@ -1054,6 +1054,11 @@ test("boundedText: reason-first errors, terminal fallbacks, and the 50k bound (e
 	expect(boundedText({ status: "error" })).toBe("unknown error");
 	expect(boundedText({ status: "completed" })).toBe("(no output)");
 	expect(boundedText({ status: "aborted" })).toBe("Run aborted.");
+	const success = boundedText({ status: "completed", finalText: "X".repeat(60_000) });
+	expect(success).toBe(`${"X".repeat(50_000)}\n[truncated]`);
+});
+
+test("boundedText keeps the failure reason and warning before truncated partial output", () => {
 	const huge = boundedText(
 		{ status: "error", errorMessage: "boom", finalText: "Y".repeat(60_000) },
 		"fallback",
@@ -2092,7 +2097,7 @@ function fallbackDefaults(): AgentDefaults {
 	};
 }
 
-test("an automatic retry snapshots defaults after backoff, not at the failed turn's end", async () => {
+test("an automatic retry keeps the advertised pin but snapshots defaults after backoff", async () => {
 	const defaults = fallbackDefaults();
 	defaults.unavailable = "stop";
 	const session = await makeSession(
@@ -2103,18 +2108,38 @@ test("an automatic retry snapshots defaults after backoff, not at the failed tur
 		SettingsManager.inMemory({ retry: { enabled: true, baseDelayMs: 1 } }),
 	);
 	const unsubscribe = session.subscribe((event) => {
-		if (event.type === "auto_retry_start") defaults.unavailable = "fallback";
+		if (event.type !== "auto_retry_start") return;
+		defaults.unavailable = "fallback";
+		writeFileSync(bgRunnerPath, BG_RUNNER_DEFINITION.replace("model: fauxb", "model: after"));
 	});
 	try {
+		let retryDescription: string | undefined;
+		fauxB.setResponses([fauxAssistantMessage("PINNED_REPORT")]);
 		fauxA.setResponses([
 			fauxAssistantMessage("", { stopReason: "error", errorMessage: "503 Service Unavailable" }),
-			fauxAssistantMessage(fauxToolCall("Agent", { subagent_type: "scout", task: "Retry" })),
+			(context) => {
+				retryDescription = getCurrentTools(context.messages).find(
+					(tool) => tool.name === "Agent",
+				)?.description;
+				return fauxAssistantMessage([
+					fauxToolCall("Agent", { subagent_type: "bg-runner", task: "Keep pin" }),
+					fauxToolCall("Agent", { subagent_type: "scout", task: "Retry" }),
+				]);
+			},
 			fauxAssistantMessage("DONE"),
 		]);
 		fauxReasoner.setResponses([fauxAssistantMessage("RETRY_REPORT")]);
 		await session.prompt("Delegate after retry");
-		expect(lastToolResultText(session)).toBe(`Warning: ${fallbackWarning}\n\nRETRY_REPORT`);
+		expect(retryDescription).toContain("model: pinned fauxb");
+		expect(retryDescription).not.toContain("model: pinned after");
+		const results = session.messages.filter((m) => m.role === "toolResult");
+		expect(results.map((m) => m.content)).toEqual([
+			[{ type: "text", text: "PINNED_REPORT" }],
+			[{ type: "text", text: `Warning: ${fallbackWarning}\n\nRETRY_REPORT` }],
+		]);
+		expect(session.getToolDefinition("Agent")?.description).toContain("model: pinned after");
 	} finally {
+		writeFileSync(bgRunnerPath, BG_RUNNER_DEFINITION);
 		unsubscribe();
 		await service.disposeChildrenOf(session.sessionId);
 		liveParents.delete(session.sessionId);
