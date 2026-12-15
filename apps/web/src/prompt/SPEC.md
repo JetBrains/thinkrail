@@ -61,7 +61,10 @@ time and the caller's project/workspace context is unchanged. The picker exposes
 controls stay disabled while it resolves; the draft remains editable, and an edit or context switch invalidates
 the delayed application. A selected template replaces the complete draft. Tab and Shift+Tab cycle placeholders, Escape ends the
 slot session, edited repeated groups mirror when leaving a slot, and submission removes untouched markers.
+The chat can observe each mirrored replacement to carry its own inline ranges; `prompt` does not know
+about chips. Chat finalization joins spaces on either side of a removed marker but preserves other
+spacing (notably indentation in a pasted log). The workspace prompt retains its historical whitespace cleanup.
 Presentation helpers expose the same hint and highlight states while leaving each input's layout to its owner.
-`usePendingSelection` applies a requested caret/selection in a layout effect, in the same commit as the value
+For the workspace textarea `usePendingSelection` applies a requested caret/selection in a layout effect, in the same commit as the value
 change and never a deferred frame: a frame landing between a follow-up select-all and its insert (a paste,
 Playwright's `fill`) would collapse the selection, so the insert appends and doubles the draft.

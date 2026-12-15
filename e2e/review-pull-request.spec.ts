@@ -6,6 +6,7 @@ import {
 	openFixtureProject,
 	pressPlatformShortcut,
 } from "./fixtures/app";
+import { expectComposerText } from "./fixtures/composer";
 import { gitAs } from "./fixtures/git";
 import { type FakePr, githubOrigin, writeGhScenario } from "./fixtures/github";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
@@ -345,9 +346,16 @@ test("the palette seeds the command, and the chat composer offers the same list 
 		await expect(completion(page).locator('[data-pr="42"]')).toBeVisible();
 		await page.keyboard.press("ArrowDown");
 		await page.keyboard.press("Enter");
-		await expect(input).toHaveValue(`${COMMAND}${PR_URL(42)} `);
+		await expectComposerText(input, `${COMMAND}${PR_URL(42)} `);
 		await expect(completion(page)).toBeHidden();
-		await expect(page.getByTestId("prompt-tint")).toBeVisible();
+		await expect(input.locator('[data-tint="command"]')).toHaveJSProperty(
+			"textContent",
+			COMMAND.trimEnd(),
+		);
+		await expect(input.locator('[data-tint="argument"]')).toHaveJSProperty(
+			"textContent",
+			PR_URL(42),
+		);
 	} finally {
 		origin.dispose();
 	}

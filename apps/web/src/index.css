@@ -427,7 +427,7 @@ html[data-hint-mode] [data-hint-reveal="inline-flex"] {
 	pointer-events: none;
 	z-index: 10;
 }
-/* The composer wears the CHAT INPUT's skin (see chat/Composer.tsx's textarea): same input surface,
+/* The composer wears the CHAT INPUT's skin (see chat/Composer.tsx's editor): same input surface,
    border, radius and focus treatment — only the buttons differ. No accent chrome of its own. */
 .media-backdrop {
 	background-color: var(--container-content-bg);

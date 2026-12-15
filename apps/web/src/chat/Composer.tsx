@@ -21,7 +21,6 @@ import { cn } from "@thinkrail/ui/utils";
 import {
 	type FocusEvent,
 	forwardRef,
-	type KeyboardEvent,
 	type MouseEvent,
 	type ReactNode,
 	useEffect,
@@ -56,7 +55,13 @@ import {
 import { DICTATION_EVENT } from "@/speech";
 import type { ComposerChip, PromptFile } from "@/store";
 import { withoutSentDraft } from "./attachments";
-import { activeMention, type ComposerDraft, editDraft, restoreDraft } from "./composerDraft";
+import {
+	activeMention,
+	type ComposerDraft,
+	editDraft,
+	restoreDraft,
+	submissionText,
+} from "./composerDraft";
 import {
 	FOOTER_LINE,
 	ISLAND,
@@ -626,6 +631,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			setCaret(offset);
 		},
 		onCaret: setCaret,
+		onKeyDown: (event) => onKeyDown(event),
 	});
 	useLayoutEffect(() => {
 		const field = ref.current;
@@ -697,7 +703,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 
 	const submitText = (raw: string, behavior: SubmitBehavior) => {
 		if (!canSubmit(raw)) return;
-		const text = raw.trim() ? raw : "";
+		const text = submissionText(raw, chips, commands);
 		const modelQuery = parseModelCommand(text.trim());
 		if (modelQuery !== null) {
 			openModelPicker(modelQuery);
@@ -864,25 +870,37 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	}));
 
 	const submit = (behavior: SubmitBehavior) => {
-		submitText(finalizeTemplateSlotSession(value, slotSession), behavior);
+		submitText(
+			finalizeTemplateSlotSession(value, slotSession, { preserveSpacing: true }),
+			behavior,
+		);
 	};
 
 	const stepSlot = (direction: 1 | -1) => {
 		if (!slotSession) return;
-		const transition = stepTemplateSlotSession(value, slotSession, direction);
-		if (transition.value !== value) onChange(transition.value);
+		const source = slotSession.slots[slotSession.activeIndex];
+		const copied = source
+			? chips
+					.filter((c) => c.from >= source.start && c.to <= source.end)
+					.map(({ kind, from, to }) => ({ kind, from: from - source.start, to: to - source.start }))
+			: [];
+		let mirrored = draft;
+		const transition = stepTemplateSlotSession(value, slotSession, direction, (target, text) => {
+			mirrored = editDraft(mirrored, target.start, target.end, text, copied);
+		});
+		if (transition.value !== value) onChange(transition.value, mirrored.chips);
 		setSlotSession(transition.session);
 		focusSelection(transition.selection.start, transition.selection.end);
 	};
 
-	const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-		if (isImeComposing(e.nativeEvent) || dictating) return;
+	const onKeyDown = (e: KeyboardEvent) => {
+		if (isImeComposing(e) || dictating) return;
 		if (uploading && e.key === "Escape" && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
 			e.preventDefault();
 			attachedImages.cancelUpload();
 			return;
 		}
-		const local = keys.match(e.nativeEvent);
+		const local = keys.match(e);
 		if (onEnterTranscript && local === "composer.enterTranscript") {
 			e.preventDefault();
 			const atStart = selection()?.end === 0;
@@ -983,7 +1001,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			}
 			return;
 		}
-		if (e.key === "Enter" && !e.shiftKey && !hasPlatformModifier(e.nativeEvent)) {
+		if (e.key === "Enter" && !e.shiftKey && !hasPlatformModifier(e)) {
 			e.preventDefault();
 			submit(isStreaming ? "steer" : "send");
 		}
@@ -1025,7 +1043,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			data-streaming={isStreaming}
 			aria-label={t("chat.composer.label")}
 			onDragOver={onDragOver}
-			onDropCapture={onDrop}
+			onDropCapture={(event) => {
+				if (dictating) event.preventDefault();
+				else onDrop(event);
+				if (event.isDefaultPrevented()) event.stopPropagation();
+			}}
 			onFocus={() => {
 				if (blurTimer.current) clearTimeout(blurTimer.current);
 				blurTimer.current = null;
@@ -1262,10 +1284,10 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 									),
 						)}
 						ref={host}
-						onKeyDownCapture={onKeyDown}
 						onPasteCapture={(event) => {
 							if (dictating || uploading) event.preventDefault();
 							else onPaste(event);
+							if (event.isDefaultPrevented()) event.stopPropagation();
 						}}
 					/>
 					{collapsed && !focusInside && focusKeys.length > 0 ? (

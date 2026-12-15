@@ -1,5 +1,16 @@
 import { expect, test } from "bun:test";
-import { activeMention, editDraft, restoreDraft } from "./composerDraft";
+import { activeMention, editDraft, restoreDraft, submissionText } from "./composerDraft";
+
+test("only command boundaries are trimmed, not pasted code or log lines", () => {
+	expect(submissionText("  /skill:review \n", [], [{ name: "skill:review" }])).toBe(
+		"/skill:review",
+	);
+	expect(submissionText("  if (ok)\n  done\n", [], [])).toBe("  if (ok)\n  done\n");
+	expect(
+		submissionText("/log   content\n", [{ kind: "paste", from: 5, to: 15 }], [{ name: "log" }]),
+	).toBe("/log   content\n");
+	expect(submissionText("  ", [], [])).toBe("");
+});
 
 const draft = {
 	text: "@a @b @c",

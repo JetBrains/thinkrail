@@ -1,4 +1,5 @@
-import { isImeComposing } from "@thinkrail/ui/keyboard";
+import { useT } from "@thinkrail/locales/react";
+import { isApplePlatform, isImeComposing } from "@thinkrail/ui/keyboard";
 import { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
@@ -30,6 +31,7 @@ interface EditorProps {
 	dictating: boolean;
 	onInput: (draft: ComposerDraft, caret: number) => void;
 	onCaret: (caret: number) => void;
+	onKeyDown: (event: KeyboardEvent) => void;
 }
 
 export function useComposerEditor(props: EditorProps) {
@@ -56,8 +58,17 @@ export function useComposerEditor(props: EditorProps) {
 			...COMPOSER_EDITOR_OPTIONS,
 			editorProps: {
 				handleDOMEvents: {
-					keydown: (view, event) =>
-						current.current.dictating || isImeComposing(event) || view.composing,
+					keydown: (view, event) => {
+						if (current.current.dictating || isImeComposing(event) || view.composing) return true;
+						current.current.onKeyDown(event);
+						return (
+							event.defaultPrevented ||
+							(event.ctrlKey && isApplePlatform() && (event.key === "a" || event.key === "e"))
+						);
+					},
+					paste: (_view, event) => current.current.dictating || event.defaultPrevented,
+					drop: (_view, event) => current.current.dictating || event.defaultPrevented,
+					cut: (_view, event) => current.current.dictating || event.defaultPrevented,
 				},
 			},
 			onTransaction: ({ editor, transaction }) => {
@@ -102,6 +113,14 @@ export function useComposerEditor(props: EditorProps) {
 		};
 	}, []);
 
+	const translator = useT();
+	const lastTranslator = useRef(translator);
+	useLayoutEffect(() => {
+		if (lastTranslator.current === translator) return;
+		lastTranslator.current = translator;
+		instance.current?.createNodeViews();
+	}, [translator]);
+
 	const { draft, attributes, highlights, readOnly } = props;
 	useLayoutEffect(() => {
 		const editor = instance.current;
@@ -127,7 +146,10 @@ export function useComposerEditor(props: EditorProps) {
 				start === end ? from : toDocPos(draft, end, 1),
 			);
 			view.dispatch(view.state.tr.setSelection(selection).scrollIntoView());
-			if (focus) view.focus();
+			if (focus) {
+				if (view.editable) view.focus();
+				else view.dom.focus({ preventScroll: true });
+			}
 			setPending(null);
 		} else if (changed) current.current.onCaret(draft.text.length);
 	}, [draft, pending]);

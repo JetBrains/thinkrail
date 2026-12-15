@@ -191,6 +191,15 @@ test("stripUntouchedSlots removes an unfilled marker and collapses the doubled w
 	expect(stripUntouchedSlots(text, slots)).toBe("a b");
 });
 
+test("chat submission only joins whitespace beside removed markers, leaving pasted indentation intact", () => {
+	const { text, slots } = parseTemplateSlots("a $1 b\n    keep  spaces\n\t\tend\n");
+	const session = { slots, activeIndex: 0 };
+	expect(finalizeTemplateSlotSession(text, session, { preserveSpacing: true })).toBe(
+		"a b\n    keep  spaces\n\t\tend\n",
+	);
+	expect(finalizeTemplateSlotSession(text, session)).toBe("a b\n keep spaces\n end\n");
+});
+
 test("stripUntouchedSlots leaves a filled default slot untouched", () => {
 	const { text, slots } = parseTemplateSlots(`a \${1:-x} b`);
 	expect(stripUntouchedSlots(text, slots)).toBe("a x b");

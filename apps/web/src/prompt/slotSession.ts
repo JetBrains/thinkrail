@@ -72,7 +72,11 @@ export function parseTemplateSlots(body: string, argumentHint?: string): ParsedT
 	return { text, slots };
 }
 
-export function stripUntouchedSlots(text: string, slots: TemplateSlot[]): string {
+export function stripUntouchedSlots(
+	text: string,
+	slots: TemplateSlot[],
+	preserveSpacing = false,
+): string {
 	const cuts = slots
 		.filter((slot) => !slot.filled)
 		.slice()
@@ -84,10 +88,11 @@ export function stripUntouchedSlots(text: string, slots: TemplateSlot[]): string
 		if (cut.start < cursor) continue;
 		out += text.slice(cursor, cut.start);
 		cursor = Math.max(cursor, cut.end);
+		if (preserveSpacing && /[ \t]$/.test(out) && /[ \t]/.test(text.charAt(cursor))) cursor++;
 	}
 	out += text.slice(cursor);
 
-	return out.replace(/[ \t]{2,}/g, " ");
+	return preserveSpacing ? out : out.replace(/[ \t]{2,}/g, " ");
 }
 
 function mapOffset(
@@ -119,10 +124,13 @@ export function shiftSlots(
 	}));
 }
 
+type MirrorEdit = (target: TemplateSlot, text: string) => void;
+
 export function mirrorSlotGroup(
 	value: string,
 	slots: TemplateSlot[],
 	sourceIdx: number,
+	onMirror?: MirrorEdit,
 ): { value: string; slots: TemplateSlot[] } {
 	const source = slots[sourceIdx];
 	if (!source) return { value, slots };
@@ -134,6 +142,7 @@ export function mirrorSlotGroup(
 		const sib = nextSlots[i];
 		if (!sib || sib.group !== source.group) continue;
 		if (nextValue.slice(sib.start, sib.end) === text) continue;
+		onMirror?.(sib, text);
 		nextValue = nextValue.slice(0, sib.start) + text + nextValue.slice(sib.end);
 		nextSlots = shiftSlots(nextSlots, sib.start, sib.end - sib.start, text.length).map((s, si) =>
 			si === i ? { ...s, filled: true } : s,
@@ -275,10 +284,11 @@ export function stepTemplateSlotSession(
 	value: string,
 	session: TemplateSlotSessionState,
 	direction: 1 | -1,
+	onMirror?: MirrorEdit,
 ): TemplateSlotSessionTransition {
 	const current = session.slots[session.activeIndex];
 	const mirrored = current?.edited
-		? mirrorSlotGroup(value, session.slots, session.activeIndex)
+		? mirrorSlotGroup(value, session.slots, session.activeIndex, onMirror)
 		: { value, slots: session.slots };
 	const activeIndex =
 		(((session.activeIndex + direction) % mirrored.slots.length) + mirrored.slots.length) %
@@ -296,8 +306,9 @@ export function stepTemplateSlotSession(
 export function finalizeTemplateSlotSession(
 	value: string,
 	session: TemplateSlotSessionState | null,
+	options?: { preserveSpacing: boolean },
 ): string {
 	if (!session) return value;
 	const mirrored = mirrorAllGroups(value, session.slots);
-	return stripUntouchedSlots(mirrored.value, mirrored.slots);
+	return stripUntouchedSlots(mirrored.value, mirrored.slots, options?.preserveSpacing);
 }

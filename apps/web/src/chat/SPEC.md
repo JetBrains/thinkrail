@@ -1592,7 +1592,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   extensions. Only an explicit `@` file pick or Artifacts mention collapses a path; directory picks
   keep completing. A plain clipboard paste over 10 lines **or** 1000 UTF-16 units after newline normalization
   collapses in place. No disk write, placeholder syntax or automatic recognition on recall. Clipboard and
-  submission expand atoms in order, including indentation and line breaks. Clicking an atom turns it into
+  submission expand atoms in order, including indentation and line breaks. Only recognized slash commands
+  without a folded paste trim surrounding whitespace. Template mirrors copy the chips with the slot text;
+  removing unfilled markers must not reformat other text. Clicking an atom or pressing F2 beside it turns it into
   editable text; movement and deletion cross it as a unit and undo restores it. Undo belongs to the
   mounted editor, not the session; the runtime retains text and ranges ([[submodule-web-store]]).
 - **Adaptive composer geometry** (`Composer`) — an idle draft that fits one visual line renders as a

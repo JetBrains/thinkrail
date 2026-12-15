@@ -40,6 +40,18 @@ export function restoreDraft(restored: ComposerDraft, current: ComposerDraft): C
 	};
 }
 
+export function submissionText(
+	text: string,
+	chips: readonly ComposerChip[],
+	commands: readonly { name: string }[],
+): string {
+	const trimmed = text.trim();
+	if (!trimmed) return "";
+	if (!trimmed.startsWith("/") || chips.some((c) => c.kind === "paste")) return text;
+	const name = trimmed.slice(1).split(/\s/, 1)[0];
+	return commands.some((command) => command.name === name) ? trimmed : text;
+}
+
 export function activeMention({ text, chips }: ComposerDraft, caret: number) {
 	const boundary = chips.findLast((c) => c.from < caret)?.to ?? 0;
 	let start = Math.min(caret, text.length);
