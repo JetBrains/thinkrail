@@ -56,6 +56,7 @@ import {
 	captureReviewCommentsSent,
 } from "./productAnalytics";
 import { REVIEWER_OUTPUT_CONTRACT, REVIEWER_SYSTEM_PROMPT, REVIEWER_TOOLS } from "./reviewerRole";
+import { reviewFailureDiagnostic } from "./reviewFailure";
 import { withReviewLock } from "./reviewLock";
 import { claimItemFix, itemFixFindings, itemOpenFindings, releaseItemFix } from "./todoReview";
 
@@ -493,10 +494,11 @@ async function runReview(
 		signal,
 	);
 	if (run.status !== "completed") {
-		// The cause, like a provider error, is what tells a transient failure from a broken reviewer setup.
-		const cause = run.errorMessage?.trim();
+		// A bounded cause tells a transient failure from a broken reviewer setup; the raw error text
+		// never leaves the host, because a provider can echo request content in it.
+		const cause = reviewFailureDiagnostic(run.errorMessage);
 		throw new Error(
-			`The review subagent did not complete (${run.status})${cause ? `: ${cause}` : "."}`,
+			`The review subagent did not complete (${run.status})${cause ? `: ${cause}.` : "."}`,
 		);
 	}
 	const parsed = parseVerdict(run.finalText, params.id, itemTitle);

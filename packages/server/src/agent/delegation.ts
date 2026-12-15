@@ -255,7 +255,8 @@ export interface ReviewSubagentRun {
 	childSessionId: string;
 	status: RunStatus;
 	finalText?: string;
-	/** Why a run that did not complete stopped, like the provider's error, when the run says. */
+	/** Raw text on why a run that did not complete stopped, like the provider's error. Free text that can
+	 * echo request content: a caller shapes it into closed diagnostics before it leaves the host. */
 	errorMessage?: string;
 }
 

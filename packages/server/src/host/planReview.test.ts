@@ -1074,9 +1074,33 @@ test("a review subagent that stops with an error names the cause in the tool's e
 	await expect(
 		createRequestReviewTool().execute("tc", { itemId: id } as never, undefined, undefined, ctx),
 	).rejects.toThrow(
-		"The review subagent did not complete (error): 429 rate_limit_exceeded: try again in 20s",
+		"The review subagent did not complete (error): rate limited (HTTP 429), retry in 20s.",
 	);
 	expect(itemReviewActive(sessionId, id)).toBe(false);
+});
+
+test("a review subagent error that echoes request content never reaches the tool's error", async () => {
+	const fileText = "const SECRET_TOKEN = 'abc123';";
+	installRequestReviewSeam(async () => ({
+		childSessionId: "child",
+		status: "error" as const,
+		errorMessage: `400 invalid request: messages[3].content: ${fileText}`,
+	}));
+	const sessionId = await workerSession();
+	const id = committedItem(sessionId);
+	const ctx = {
+		sessionManager: { getSessionId: () => sessionId },
+	} as unknown as ExtensionToolContext;
+	const error = await createRequestReviewTool()
+		.execute("tc", { itemId: id } as never, undefined, undefined, ctx)
+		.then(
+			() => undefined,
+			(e: unknown) => e as Error,
+		);
+	expect(error?.message).toBe(
+		"The review subagent did not complete (error): provider error (HTTP 400).",
+	);
+	expect(error?.message).not.toContain("SECRET_TOKEN");
 });
 
 test("a review subagent that stops without a cause keeps the status-only error", async () => {

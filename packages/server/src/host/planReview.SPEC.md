@@ -37,8 +37,10 @@ bought:
 - **The user never wanted the chat.** Its only affordance was watching the reviewer think.
 
 A delegation child inverts all of it: `runReviewSubagent` returns a **promise**. Completion is the
-resolution, failure is a rejection, and the whole recovery surface collapses into one `catch` that calls
-`cancelTodoReview`. The reviewer needs no tools of ours — it reads the code with `read`/`grep`/`find`/
+resolution, and the whole recovery surface collapses into one `catch` that calls `cancelTodoReview`. A
+run that does not complete still *resolves*, with its `status` and, when the runtime gives one, a raw
+`errorMessage`; `runReview` turns that into the rejection the `catch` sees (see "A failed run's cause is
+closed diagnostics"). The reviewer needs no tools of ours — it reads the code with `read`/`grep`/`find`/
 `ls`/`bash` and returns a fenced-JSON verdict the host parses and applies.
 
 ## Invariants
@@ -91,6 +93,13 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
   `sessionId` so only that plan's view toasts (not every plan in the workspace); split views of one session
   dedupe on the toast body. The awaited tool path needs no publish: it rejects to the worker. Pinned by the
   post-ack failure test in `planReview.test.ts`.
+- **A failed run's cause is closed diagnostics.** `ReviewSubagentRun.errorMessage` is free provider text
+  and can echo request content (a validation error that quotes a tool result). It never leaves the host:
+  `runReview` passes it through `reviewFailureDiagnostic` (`reviewFailure.ts`), which returns only fixed
+  words plus a leading HTTP status and a bounded retry delay ("rate limited (HTTP 429), retry in 20s"), or
+  nothing, in which case the error keeps the status-only text "The review subagent did not complete
+  (<status>).". Both delivery paths carry that one message: the tool path rejects to the worker with it,
+  and the detached path publishes it on `review.failed` and logs it, per log/SPEC.md's privacy boundary.
 - **The round cap is configured, the counter is factual.** `autoCycles` counts fix rounds delivered
   (`AUTO_CYCLES_TERMINAL`, -1, once the human decides); `recordVerdict` grants another round while
   `reviewAutoFix` is on, the item is not terminal, and `spent < reviewAutoFixRounds` (default 3, read at
