@@ -447,7 +447,10 @@ single-choice group — the divider's chips, which store the *selected key* unde
 `${rowId}:artifacts` rather than a boolean per side, so "only one list open" cannot be violated;
 the `AskUserQuestionCard` pattern, see [[module-ext-ask-user-question]]; deliberately
 never evicted — growth is bounded by manual toggles). A manual toggle always wins — over auto-expand
-defaults *and* over a virtualization remount. `FoldGeometryProvider` is the transcript's explicit pre/post
+defaults *and* over a virtualization remount. Changing `showStepDetails` is one geometry update, not
+one per mounted fold: the `StepDetailsProvider` sits once above the list, and the first fold the shared
+default moves anchors the change through `prepareFoldChange` (the visible row/survivor at the viewport
+centre), so offscreen groups expanding above the reader do not displace the row being read. `FoldGeometryProvider` is the transcript's explicit pre/post
 change seam: every fold header registers a stable row-derived id through `useFold`, including `Collapsible`
 and fallback-driven auto expansion/collapse. It routes detached anchor stabilization through
 `ReadingBandController`'s single motion channel and refreshes from the changing row's measured geometry.

@@ -8,6 +8,7 @@ import {
 	openSettingsSection,
 	pressPlatformShortcut,
 } from "./fixtures/app";
+import { moveMouseToChatViewport, waitForScrollStability } from "./fixtures/chatScroll";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
 
@@ -90,6 +91,130 @@ test("the step-details setting opens thinking and tool steps without a manual to
 		await expect(thinking).toBeFocused();
 		await page.keyboard.press("ArrowRight");
 		await expect(page.locator('[data-transcript-item="read-watcher"]')).toBeFocused();
+	} finally {
+		if (!page.isClosed()) {
+			await openSettingsSection(page, "chat");
+			const toggle = page.getByTestId("show-step-details-toggle");
+			if ((await toggle.getAttribute("aria-checked")) === "true") await toggle.click();
+			await closeSettings(page);
+		}
+	}
+});
+
+test("enabling step details keeps the visible row in place while offscreen groups expand", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	const longOutput = Array.from({ length: 30 }, (_, index) => `output line ${index + 1}`).join(
+		"\n",
+	);
+	const filler = "A filler paragraph that keeps the surrounding rows tall. ".repeat(8);
+	const group = (prefix: string, at: number) => [
+		{
+			role: "assistant" as const,
+			content: [
+				{ type: "thinking" as const, thinking: "A long thought. ".repeat(40) },
+				{
+					type: "toolCall" as const,
+					id: `${prefix}-a`,
+					name: "read",
+					arguments: { path: "watch.test.ts" },
+				},
+				{
+					type: "toolCall" as const,
+					id: `${prefix}-b`,
+					name: "read",
+					arguments: { path: "watch.test.ts" },
+				},
+			],
+			usage,
+			stopReason: "toolUse" as const,
+			timestamp: at,
+		},
+		...[`${prefix}-a`, `${prefix}-b`].map((toolCallId, index) => ({
+			role: "toolResult" as const,
+			toolCallId,
+			toolName: "read",
+			content: [{ type: "text" as const, text: longOutput }],
+			isError: false,
+			timestamp: at + 500 + index,
+		})),
+	];
+	seedWorkspaceSession(repoCwd(), {
+		name: "anchored steps",
+		messages: [
+			{ role: "user", text: "Check both groups.", timestamp: BASE_TS },
+			{
+				role: "assistant",
+				text: `${filler}\n\n${filler}\n\n${filler}`,
+				usage,
+				stopReason: "stop",
+				timestamp: BASE_TS + 1_000,
+			},
+			...group("first", BASE_TS + 2_000),
+			{
+				role: "assistant",
+				text: `${filler}\n\n${filler}\n\n${filler}`,
+				usage,
+				stopReason: "stop",
+				timestamp: BASE_TS + 4_000,
+			},
+			{
+				role: "assistant",
+				text: "Middle answer to keep in view.",
+				usage,
+				stopReason: "stop",
+				timestamp: BASE_TS + 5_000,
+			},
+			{
+				role: "assistant",
+				text: `${filler}\n\n${filler}\n\n${filler}`,
+				usage,
+				stopReason: "stop",
+				timestamp: BASE_TS + 5_500,
+			},
+			...group("second", BASE_TS + 6_000),
+			{
+				role: "assistant",
+				text: `${filler}\n\n${filler}`,
+				usage,
+				stopReason: "stop",
+				timestamp: BASE_TS + 8_000,
+			},
+		],
+	});
+	await enterDefaultWorkspace(page);
+	await openPersistedChat(page, "anchored steps");
+
+	const answer = page
+		.locator("[data-chat-row-id]")
+		.filter({ hasText: "Middle answer to keep in view." });
+	await expect(answer).toBeVisible();
+	const chatScroll = page.getByTestId("chat-scroll");
+	await moveMouseToChatViewport(page, chatScroll);
+	await page.mouse.wheel(0, -240);
+	await expect(chatScroll).toHaveAttribute("data-follow-state", "detached");
+	await waitForScrollStability(chatScroll);
+	await answer.evaluate((row) => {
+		const scroller = row.closest<HTMLElement>("[data-virtuoso-scroller]");
+		if (!scroller) throw new Error("missing scroller");
+		const rowRect = row.getBoundingClientRect();
+		const scrollerRect = scroller.getBoundingClientRect();
+		scroller.scrollTop +=
+			rowRect.top - (scrollerRect.top + scrollerRect.height / 2 - rowRect.height / 2);
+	});
+	await waitForScrollStability(chatScroll);
+	const before = await answer.evaluate((row) => row.getBoundingClientRect().top);
+	try {
+		await openSettingsSection(page, "chat");
+		await page.getByTestId("show-step-details-toggle").click();
+		await closeSettings(page);
+		await waitForScrollStability(chatScroll);
+		await expect
+			.poll(async () =>
+				Math.abs((await answer.evaluate((row) => row.getBoundingClientRect().top)) - before),
+			)
+			.toBeLessThanOrEqual(4);
 	} finally {
 		if (!page.isClosed()) {
 			await openSettingsSection(page, "chat");

@@ -330,4 +330,63 @@ describe("the mounted detail", () => {
 		]);
 		await act(async () => root.unmount());
 	});
+
+	test("an expanded call opens its output from showStepDetails while its history row stays local", async () => {
+		const longText = Array.from({ length: 30 }, (_, index) => `line ${index + 1}`).join("\n");
+		useAppStore.setState({
+			showStepDetails: true,
+			sessions: {
+				"s-steps": {
+					...EMPTY_RUNTIME,
+					turns: [
+						{
+							kind: "assistant",
+							id: "m1",
+							streaming: false,
+							message: {
+								role: "assistant",
+								stopReason: "toolUse",
+								timestamp: LATER,
+								content: [{ type: "toolCall", id: "big", name: "mcp__github__big", arguments: {} }],
+							},
+						},
+					] as unknown as ChatTurn[],
+					toolResults: {
+						big: {
+							status: "done",
+							raw: {
+								content: [{ type: "text", text: longText }],
+								details: { server: "github", tool: "big" },
+							},
+						},
+					},
+				},
+			},
+		});
+		const container = dom.document.createElement("div");
+		dom.document.body.appendChild(container);
+		const root = createRoot(container);
+		await act(async () =>
+			root.render(
+				<TooltipProvider>
+					<McpServerDetail
+						workspaceId={workspace.id}
+						sessionId="s-steps"
+						server="github"
+						servers={SERVERS}
+						toolCount={12}
+					/>
+				</TooltipProvider>,
+			),
+		);
+		const call = container.querySelector('[data-tool-call-id="big"]');
+		expect(call?.getAttribute("data-expanded")).toBe("false");
+		await click(call?.querySelector('[data-testid="resource-mcp-call-toggle"]'));
+
+		expect(call?.getAttribute("data-expanded")).toBe("true");
+		expect(
+			call?.querySelector('[data-testid="collapsible-toggle"]')?.getAttribute("aria-expanded"),
+		).toBe("true");
+		await act(async () => root.unmount());
+	});
 });

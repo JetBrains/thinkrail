@@ -804,53 +804,53 @@ const ChatTranscript = forwardRef<
 							<ResourceScopeProvider value={resourceScope}>
 								<TranscriptProvider navigation={navigation} flashedItemId={flashItemId}>
 									<FoldGeometryProvider onBeforeChange={prepareFoldChange}>
-										<Virtuoso<ChatRow, ChatListContext>
-											key={chatMessageOrder}
-											ref={virtuosoRef}
-											data={rows}
-											heightEstimates={rowHeightEstimates}
-											firstItemIndex={firstItemIndex}
-											increaseViewportBy={CHAT_VIEWPORT_INCREASE}
-											minOverscanItemCount={CHAT_MIN_OVERSCAN_ITEMS}
-											skipAnimationFrameInResizeObserver
-											scrollerRef={handleScrollerRef}
-											context={listContext}
-											components={CHAT_LIST_COMPONENTS}
-											className={cn(
-												"h-full min-h-0 overflow-x-hidden [overflow-anchor:none]",
-												chatLineWidthBounded
-													? "w-full [container-type:inline-size]"
-													: "w-[var(--chat-transcript-width)] min-w-full max-w-none",
-											)}
-											followOutput={followOutput}
-											rangeChanged={({ startIndex }) => {
-												const localIndex = startIndex - firstItemIndex;
-												visibleAnchorRowId.current = rows[localIndex]?.id ?? null;
-											}}
-											totalListHeightChanged={handleContentHeight}
-											computeItemKey={(_, row) => row.id}
-											itemContent={(index, row) => (
-												<TranscriptItem
-													id={row.id}
-													ref={
-														row.id === completionAnchorRowId && completionId
-															? (element) => {
-																	if (element && !historyOpen) {
-																		useAppStore
-																			.getState()
-																			.noteRenderedCompletion(sessionId, completionId);
+										<StepDetailsProvider defaultExpanded={showStepDetails}>
+											<Virtuoso<ChatRow, ChatListContext>
+												key={chatMessageOrder}
+												ref={virtuosoRef}
+												data={rows}
+												heightEstimates={rowHeightEstimates}
+												firstItemIndex={firstItemIndex}
+												increaseViewportBy={CHAT_VIEWPORT_INCREASE}
+												minOverscanItemCount={CHAT_MIN_OVERSCAN_ITEMS}
+												skipAnimationFrameInResizeObserver
+												scrollerRef={handleScrollerRef}
+												context={listContext}
+												components={CHAT_LIST_COMPONENTS}
+												className={cn(
+													"h-full min-h-0 overflow-x-hidden [overflow-anchor:none]",
+													chatLineWidthBounded
+														? "w-full [container-type:inline-size]"
+														: "w-[var(--chat-transcript-width)] min-w-full max-w-none",
+												)}
+												followOutput={followOutput}
+												rangeChanged={({ startIndex }) => {
+													const localIndex = startIndex - firstItemIndex;
+													visibleAnchorRowId.current = rows[localIndex]?.id ?? null;
+												}}
+												totalListHeightChanged={handleContentHeight}
+												computeItemKey={(_, row) => row.id}
+												itemContent={(index, row) => (
+													<TranscriptItem
+														id={row.id}
+														ref={
+															row.id === completionAnchorRowId && completionId
+																? (element) => {
+																		if (element && !historyOpen) {
+																			useAppStore
+																				.getState()
+																				.noteRenderedCompletion(sessionId, completionId);
+																		}
 																	}
-																}
-															: undefined
-													}
-													aria-posinset={index - firstItemIndex + 1}
-													aria-setsize={rows.length}
-													data-testid="chat-row"
-													data-chat-row-id={row.id}
-													data-chat-row-index={index - firstItemIndex}
-													className={cn(measureClassName, "rounded-sm px-chat-gutter py-4")}
-												>
-													<StepDetailsProvider defaultExpanded={showStepDetails}>
+																: undefined
+														}
+														aria-posinset={index - firstItemIndex + 1}
+														aria-setsize={rows.length}
+														data-testid="chat-row"
+														data-chat-row-id={row.id}
+														data-chat-row-index={index - firstItemIndex}
+														className={cn(measureClassName, "rounded-sm px-chat-gutter py-4")}
+													>
 														<ChatTurnView
 															row={row}
 															workspaceRoot={workspaceRoot}
@@ -868,19 +868,19 @@ const ChatTranscript = forwardRef<
 																row.id === latestDividerRowId ? stillRunning : undefined
 															}
 														/>
-													</StepDetailsProvider>
-													{chatMessageOrder === "newest-first" &&
-													runwayActive &&
-													index === firstItemIndex ? (
-														<div
-															ref={streamEdgeRef}
-															data-testid="chat-stream-edge"
-															className="h-0"
-														/>
-													) : null}
-												</TranscriptItem>
-											)}
-										/>
+														{chatMessageOrder === "newest-first" &&
+														runwayActive &&
+														index === firstItemIndex ? (
+															<div
+																ref={streamEdgeRef}
+																data-testid="chat-stream-edge"
+																className="h-0"
+															/>
+														) : null}
+													</TranscriptItem>
+												)}
+											/>
+										</StepDetailsProvider>
 									</FoldGeometryProvider>
 								</TranscriptProvider>
 							</ResourceScopeProvider>

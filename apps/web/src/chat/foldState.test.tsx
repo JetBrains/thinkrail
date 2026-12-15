@@ -1,7 +1,13 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { expandFolds, StepDetailsProvider, useDetailFold, useFold } from "./foldState";
+import {
+	claimDetailAnchor,
+	expandFolds,
+	StepDetailsProvider,
+	useDetailFold,
+	useFold,
+} from "./foldState";
 
 type ReactGlobals = { IS_REACT_ACT_ENVIRONMENT?: boolean | undefined; window?: unknown };
 const globals = globalThis as ReactGlobals;
@@ -88,4 +94,11 @@ test("detail folds follow the step-details default while keeping their own fallb
 	);
 	expect(seen["fold-test:detail-on"]).toBe(true);
 	await act(async () => root.unmount());
+});
+
+test("a shared detail-default change claims one anchor correction", () => {
+	const batch = {};
+	expect(claimDetailAnchor(batch)).toBe(true);
+	expect(claimDetailAnchor(batch)).toBe(false);
+	expect(claimDetailAnchor({})).toBe(true);
 });

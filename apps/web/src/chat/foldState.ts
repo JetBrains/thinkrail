@@ -7,6 +7,7 @@ import {
 	useContext,
 	useEffect,
 	useLayoutEffect,
+	useMemo,
 	useRef,
 	useState,
 } from "react";
@@ -48,7 +49,21 @@ export function FoldGeometryProvider({
 	return createElement(FoldGeometryContext.Provider, { value: onBeforeChange }, children);
 }
 
-const StepDetailsContext = createContext(false);
+interface StepDetails {
+	readonly expanded: boolean;
+	readonly batch: object;
+}
+
+const STEP_DETAILS_OFF: StepDetails = { expanded: false, batch: {} };
+const StepDetailsContext = createContext<StepDetails>(STEP_DETAILS_OFF);
+const anchoredDetailBatches = new WeakSet<object>();
+
+/** Claims the one anchor correction a shared detail-default change may run. */
+export function claimDetailAnchor(batch: object): boolean {
+	if (anchoredDetailBatches.has(batch)) return false;
+	anchoredDetailBatches.add(batch);
+	return true;
+}
 
 /** Seeds the detail folds (steps, tool output, cards) from the chat's `showStepDetails` setting. */
 export function StepDetailsProvider({
@@ -58,11 +73,21 @@ export function StepDetailsProvider({
 	defaultExpanded: boolean;
 	children: ReactNode;
 }) {
-	return createElement(StepDetailsContext.Provider, { value: defaultExpanded }, children);
+	const value = useMemo<StepDetails>(
+		() => ({ expanded: defaultExpanded, batch: {} }),
+		[defaultExpanded],
+	);
+	return createElement(StepDetailsContext.Provider, { value }, children);
 }
 
 export function useDetailFold(id: string, fallback = false): [boolean, FoldToggle, FoldAnchorRef] {
-	return useFold(id, useContext(StepDetailsContext) || fallback);
+	const detail = useContext(StepDetailsContext);
+	const previousDetail = useRef(detail);
+	const batch = previousDetail.current === detail ? undefined : detail.batch;
+	useLayoutEffect(() => {
+		previousDetail.current = detail;
+	}, [detail]);
+	return useFold(id, detail.expanded || fallback, batch);
 }
 
 export function useFoldGeometry(): PrepareFoldChange {
@@ -92,7 +117,11 @@ export function useFoldAnchor(id: string): [FoldAnchorResolver, FoldAnchorRef] {
 	return [resolveAnchor, anchorRef];
 }
 
-export function useFold(id: string, fallback = false): [boolean, FoldToggle, FoldAnchorRef] {
+export function useFold(
+	id: string,
+	fallback = false,
+	detailBatch?: object,
+): [boolean, FoldToggle, FoldAnchorRef] {
 	const prepareChange = useFoldGeometry();
 	const completeChange = useRef<FoldChangeCompletion>(noop);
 	const [resolveAnchor, anchorRef] = useFoldAnchor(id);
@@ -101,11 +130,15 @@ export function useFold(id: string, fallback = false): [boolean, FoldToggle, Fol
 	const expanded = override ?? fallbackExpanded;
 	useLayoutEffect(() => {
 		if (fallback === fallbackExpanded) return;
-		if (override === undefined && resolveAnchor()) {
+		if (
+			override === undefined &&
+			resolveAnchor() &&
+			(!detailBatch || claimDetailAnchor(detailBatch))
+		) {
 			completeChange.current = prepareChange(resolveAnchor);
 		}
 		setFallbackExpanded(fallback);
-	}, [fallback, fallbackExpanded, override, prepareChange, resolveAnchor]);
+	}, [detailBatch, fallback, fallbackExpanded, override, prepareChange, resolveAnchor]);
 	useLayoutEffect(() => {
 		const complete = completeChange.current;
 		completeChange.current = noop;
