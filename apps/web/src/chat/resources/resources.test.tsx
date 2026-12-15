@@ -337,7 +337,7 @@ test("the card lists only live work — no +N done, no finished rows — kind ic
 	).toEqual(["figma"]);
 	expect(mcp).toContain("Needs sign-in");
 	expect(mcp).toMatch(/data-testid="resources-card-unused"[^>]*>\+2 unused/);
-	expect(mcp).toMatch(/MCP<\/h3><span[^>]*>1</);
+	expect(mcp).toMatch(/MCP servers<\/h3><span[^>]*>1</);
 	expect(mcp).toContain(iconPath(RiErrorWarningLine));
 	expect(mcp).toMatch(/text-feedback-warning[^"]*">Needs sign-in</);
 	expect(mcp).not.toMatch(RESTING_FEEDBACK);
@@ -474,7 +474,7 @@ test("list rows show state by icon shape — a primary pulse only while working,
 		'<div class="grid grid-cols-[auto_fit-content(34%)_minmax(0,1fr)_auto_auto] gap-x-8">',
 	);
 	expect(html).toMatch(
-		/data-testid="resources-commands" data-open="true" aria-label="Commands" class="col-span-full grid grid-cols-subgrid/,
+		/data-testid="resources-commands" data-open="true" data-focus-list="resources:command" aria-label="Commands" class="col-span-full grid grid-cols-subgrid/,
 	);
 	expect(rowHtml(html, "done")).toMatch(
 		/^data-resource-id="done"[^>]*class="col-span-full grid grid-cols-subgrid /,
@@ -988,7 +988,7 @@ test("the roster lists the chat's MCP servers as options whose actions live in t
 		/data-name="quiet" data-state="disabled-in-chat" data-resource-id="mcp:quiet"/,
 	);
 	expect(html).toMatch(
-		/data-resource-id="mcp:fixture"[\s\S]*?role="option" aria-selected="false" aria-label="fixture: stdio · runs on host, Connected · 2 tools"/,
+		/data-resource-id="mcp:fixture"[\s\S]*?role="option" data-focus-row-primary="true" aria-selected="false" aria-label="fixture: stdio · runs on host, Connected · 2 tools"/,
 	);
 	expect(html).not.toContain('data-testid="resource-mcp-detail"');
 	expect(html).not.toContain('data-testid="resource-mcp-enable"');
@@ -1015,7 +1015,9 @@ test("the roster lists the chat's MCP servers as options whose actions live in t
 			selectedId="mcp:fixture"
 		/>,
 	);
-	expect(selected).toMatch(/data-resource-id="mcp:fixture" data-selected="true"/);
+	expect(selected).toMatch(
+		/data-resource-id="mcp:fixture" data-focus-row="mcp:fixture" data-selected="true"/,
+	);
 	expect(selected).toMatch(/data-resource-id="build"[^>]*>[\s\S]*?aria-selected="false"/);
 
 	const header = (
@@ -1120,6 +1122,54 @@ test("sections open by default only with live work or an MCP server needing atte
 		),
 	).toBe(true);
 	expect(changes).toEqual([]);
+});
+
+test("a manual section choice dies on the first change of its default and never comes back with it", () => {
+	const live = { subagents: [], commands: [command], mcpServers: [] };
+	const idle = { subagents: [], commands: [], mcpServers: [] };
+	let choices: resources.SectionChoices = { command: { open: false, defaultOpen: true } };
+	const step = (groups: Parameters<typeof resources.rosterSectionDefaults>[0]) => {
+		choices = resources.pruneSectionChoices(choices, resources.rosterSectionDefaults(groups));
+		return choices;
+	};
+	const before = choices;
+	expect(step(live)).toBe(before);
+	expect(choices.command).toEqual({ open: false, defaultOpen: true });
+	expect(step(idle)).toEqual({});
+	expect(step(live)).toEqual({});
+
+	const attention = [
+		{ name: "figma", state: "needs-sign-in" as const, transport: "http" as const },
+	];
+	const fine = [
+		{ name: "figma", state: "connected" as const, toolCount: 1, transport: "http" as const },
+	];
+	choices = { mcp: { open: false, defaultOpen: true } };
+	expect(step({ ...idle, mcpServers: attention }).mcp).toEqual({ open: false, defaultOpen: true });
+	expect(step({ ...idle, mcpServers: fine })).toEqual({});
+	expect(step({ ...idle, mcpServers: attention })).toEqual({});
+});
+
+test("the fold's outcome tally and the header's count read one history even when the client holds more rows than the host tallied", () => {
+	const finished = Array.from({ length: 4 }, (_, index) => ({
+		...command,
+		id: `done-${index}`,
+		status: "completed" as const,
+		exitCode: index === 3 ? 1 : 0,
+		finishedAt: NOW - index * 60_000,
+	}));
+	const html = renderRoster(
+		<resources.ResourcesRoster
+			{...rosterProps}
+			commands={[command]}
+			finishedCommands={finished}
+			history={{ commands: { ...noTally, done: 2 }, subagents: noTally }}
+		/>,
+	);
+	expect(html).toContain("1 active · 4 finished");
+	expect(html).toMatch(
+		/data-testid="resources-fold"[^>]*aria-label="4 finished: 3 done, 1 failed, 0 stopped or interrupted"/,
+	);
 });
 
 describe("the mounted roster", () => {

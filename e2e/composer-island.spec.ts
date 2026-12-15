@@ -726,6 +726,33 @@ test("a queue card keeps a re-queued lane's rows inert until it settles, and clo
 	}
 });
 
+test("when a Resources section collapses on its own under the keyboard, focus lands on its toggle", async ({
+	page,
+}) => {
+	let running = true;
+	const seeded = await openBackgroundChat(page, "section focus", ({ sessionId }) => ({
+		commands: [running ? devCommand(sessionId) : finishedBuild(sessionId)],
+		subagents: subagentsAndDev({ sessionId } as ResourceScope).subagents.slice(0, 1),
+	}));
+	try {
+		await page.getByTestId("tool-rail-resources").click();
+		const pane = page.getByTestId("resources-pane");
+		const toggle = pane.locator('[data-testid="resources-section-toggle"][data-section="command"]');
+		await expect(toggle).toHaveAttribute("aria-expanded", "true");
+		const option = pane.getByTestId("resource-command").getByRole("option");
+		await option.focus();
+		await expect(option).toBeFocused();
+
+		running = false;
+		seeded.wire.resourcesChanged();
+		await expect(toggle).toHaveAttribute("aria-expanded", "false");
+		await expect(pane.getByTestId("resource-command")).toHaveCount(0);
+		await expect(toggle).toBeFocused();
+	} finally {
+		rmSync(seeded.path, { force: true });
+	}
+});
+
 test("a card with nothing running leaves and stays gone, a pinned card docks only while work runs, and ✓N reveals the Resources tool", async ({
 	page,
 }) => {

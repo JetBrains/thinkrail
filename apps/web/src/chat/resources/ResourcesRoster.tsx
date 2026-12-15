@@ -23,7 +23,7 @@ import {
 import { useT } from "@thinkrail/locales/react";
 import { Button, IconButton } from "@thinkrail/ui/button";
 import { type KeyboardEvent, type ReactElement, type Ref, useEffect, useState } from "react";
-import { DOUBLE_CLICK_SETTLE_MS, mcpNeedsAction } from "@/lib";
+import { DOUBLE_CLICK_SETTLE_MS } from "@/lib";
 import { McpServerSection, mcpResourceId } from "./mcpRow";
 import type { ResourceDetailSubject } from "./ResourceDetailHeader";
 import {
@@ -45,7 +45,9 @@ import { type ResourcePreview, RowPreview } from "./rowPreview";
 import {
 	OutcomeTally,
 	type RosterSection,
+	rosterSectionDefaults,
 	type SectionChoice,
+	type SectionChoices,
 	SectionHeader,
 	sectionOpen,
 } from "./SectionHeader";
@@ -62,7 +64,7 @@ export interface ResourcesRosterProps {
 	remaining?: Partial<Record<ResourceKind, number>>;
 	expanded: Partial<Record<ResourceKind, boolean>>;
 	onExpandedChange: (kind: ResourceKind, expanded: boolean) => void;
-	sections: Partial<Record<RosterSection, SectionChoice>>;
+	sections: SectionChoices;
 	onSectionChange: (section: RosterSection, open: boolean, defaultOpen: boolean) => void;
 	onLoadMore?: (kind: ResourceKind) => void;
 	retained?: boolean;
@@ -116,14 +118,16 @@ function category(
 	historyTally: ResourceTally,
 	pinned: ReadonlySet<string | null>,
 	choice: SectionChoice | undefined,
+	defaultOpen: boolean,
 	historyExpanded: boolean,
 ): Category {
 	const sortedLive = sortLive(live);
 	const sorted = sortSettled(finished);
 	const isPinned = (resource: Resource) => pinned.has(resourceId(resource));
-	const defaultOpen = sortedLive.length > 0;
 	const open = sectionOpen(choice, defaultOpen);
-	const total = Math.max(resourceTallyTotal(historyTally), sorted.length);
+	const fullTally =
+		resourceTallyTotal(historyTally) >= sorted.length ? historyTally : tallyResources(sorted);
+	const total = resourceTallyTotal(fullTally);
 	const fold = open && sortedLive.length > 0 && total > 0;
 	const expanded = open && (sortedLive.length === 0 || historyExpanded);
 	const above = expanded ? [] : sorted.filter(isPinned);
@@ -140,9 +144,8 @@ function category(
 		expanded,
 		total,
 		hidden: total - above.length,
-		tally: hiddenTally(historyTally, tallyResources(above)),
-		fullTally:
-			resourceTallyTotal(historyTally) >= sorted.length ? historyTally : tallyResources(sorted),
+		tally: hiddenTally(fullTally, tallyResources(above)),
+		fullTally,
 	};
 }
 
@@ -197,6 +200,12 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 	const t = useT();
 	const justLeft = useJustLeft(props.selectedId);
 	const pinned = new Set([props.selectedId, justLeft ?? null]);
+	const servers = props.mcpServers ?? [];
+	const defaults = rosterSectionDefaults({
+		subagents: props.subagents,
+		commands: props.commands,
+		mcpServers: servers,
+	});
 	const groups = [
 		category(
 			"subagent",
@@ -205,6 +214,7 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 			props.history.subagents,
 			pinned,
 			props.sections.subagent,
+			defaults.subagent,
 			!!props.expanded.subagent,
 		),
 		category(
@@ -214,12 +224,12 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 			props.history.commands,
 			pinned,
 			props.sections.command,
+			defaults.command,
 			!!props.expanded.command,
 		),
 	];
 	const liveCount = groups.reduce((sum, group) => sum + group.liveCount, 0);
-	const servers = props.mcpServers ?? [];
-	const mcpDefaultOpen = servers.some((server) => mcpNeedsAction(server.state));
+	const mcpDefaultOpen = defaults.mcp;
 	const mcpOpen = sectionOpen(props.sections.mcp, mcpDefaultOpen);
 	const shownServers = mcpOpen
 		? servers
@@ -318,6 +328,7 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 				key={group.kind}
 				data-testid={group.kind === "command" ? "resources-commands" : "resources-subagents"}
 				data-open={group.open}
+				data-focus-list={`resources:${group.kind}`}
 				aria-label={title}
 				className="col-span-full grid grid-cols-subgrid border-border-muted not-first:mt-panel-section not-first:border-t not-first:pt-panel-section"
 			>

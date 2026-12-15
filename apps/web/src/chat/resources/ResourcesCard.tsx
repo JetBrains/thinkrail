@@ -251,7 +251,7 @@ export function ResourcesCard(props: ResourcesCardProps) {
 		columns.push({
 			kind: "mcp",
 			icon: RiPlugLine,
-			title: t("resources.card.mcp"),
+			title: t("resources.mcp.title"),
 			count: shown.length,
 			toggle:
 				unused > 0 ? (

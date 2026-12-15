@@ -1,6 +1,7 @@
 import { type RemixiconComponentType, RiArrowDownSLine, RiArrowRightSLine } from "@remixicon/react";
-import type { ResourceTally } from "@thinkrail/contracts";
+import type { McpServerResourceSummary, ResourceTally } from "@thinkrail/contracts";
 import type { ReactNode } from "react";
+import { mcpNeedsAction } from "@/lib";
 import { ListStateIcon } from "./resourceRow";
 
 export type RosterSection = "subagent" | "command" | "mcp";
@@ -10,8 +11,43 @@ export interface SectionChoice {
 	defaultOpen: boolean;
 }
 
+export type SectionChoices = Partial<Record<RosterSection, SectionChoice>>;
+
+export type SectionDefaults = Record<RosterSection, boolean>;
+
+export function rosterSectionDefaults({
+	subagents,
+	commands,
+	mcpServers,
+}: {
+	subagents: readonly unknown[];
+	commands: readonly unknown[];
+	mcpServers?: readonly McpServerResourceSummary[] | null | undefined;
+}): SectionDefaults {
+	return {
+		subagent: subagents.length > 0,
+		command: commands.length > 0,
+		mcp: (mcpServers ?? []).some((server) => mcpNeedsAction(server.state)),
+	};
+}
+
 export function sectionOpen(choice: SectionChoice | undefined, defaultOpen: boolean): boolean {
 	return choice && choice.defaultOpen === defaultOpen ? choice.open : defaultOpen;
+}
+
+/** Drops every choice whose default has since changed, so it can never come back with that default; the same object when none did. */
+export function pruneSectionChoices(
+	choices: SectionChoices,
+	defaults: SectionDefaults,
+): SectionChoices {
+	const sections = Object.keys(choices) as RosterSection[];
+	const stale = sections.filter((section) => choices[section]?.defaultOpen !== defaults[section]);
+	if (stale.length === 0) return choices;
+	return Object.fromEntries(
+		sections
+			.filter((section) => !stale.includes(section))
+			.map((section) => [section, choices[section]]),
+	);
 }
 
 export function OutcomeTally({ tally }: { tally: ResourceTally }) {
@@ -67,6 +103,7 @@ export function SectionHeader({
 					type="button"
 					data-testid="resources-section-toggle"
 					data-section={section}
+					data-focus-fallback={`resources:${section}`}
 					aria-expanded={open}
 					onClick={onToggle}
 					className="flex h-panel-row min-w-0 flex-1 items-center gap-4 rounded-sm px-8 text-left text-text-muted hover:bg-control-bg-hovered hover:text-text-default focus-visible:focus-ring"

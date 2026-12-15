@@ -157,6 +157,7 @@ function McpOption({
 			data-name={server.name}
 			data-state={server.state}
 			data-resource-id={mcpResourceId(server.name)}
+			data-focus-row={mcpResourceId(server.name)}
 			data-selected={selected || undefined}
 			className={cn(
 				LIST_ROW,
@@ -167,6 +168,7 @@ function McpOption({
 			{wrap(
 				<div
 					role="option"
+					data-focus-row-primary
 					aria-selected={selected}
 					aria-label={t("resources.row.accessibleName", {
 						name: server.name,
@@ -309,6 +311,7 @@ export function McpServerSection({
 		<section
 			data-testid="resources-mcp"
 			data-open={open}
+			data-focus-list="resources:mcp"
 			aria-label={t("resources.mcp.title")}
 			className="col-span-full grid grid-cols-subgrid border-border-muted not-first:mt-panel-section not-first:border-t not-first:pt-panel-section"
 		>

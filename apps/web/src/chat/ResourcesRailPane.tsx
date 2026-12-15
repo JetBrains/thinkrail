@@ -12,11 +12,12 @@ import {
 import { watchMcpWorkspace } from "@/transport";
 import {
 	mcpResourceId,
+	pruneSectionChoices,
 	type ResourceOpenIntent,
 	type ResourceOpenTarget,
 	ResourcesRoster,
-	type RosterSection,
-	type SectionChoice,
+	rosterSectionDefaults,
+	type SectionChoices,
 } from "./resources";
 import { openResourceTab } from "./resourceTabs";
 import { StopAllSubagentsDialog } from "./StopAllSubagentsDialog";
@@ -46,7 +47,9 @@ export default function ResourcesRailPane({
 	if (selection.follows !== activeId)
 		setSelection({ id: activeId ?? selection.id, follows: activeId });
 	const [expanded, setExpanded] = useState<Partial<Record<ResourceKind, boolean>>>({});
-	const [sections, setSections] = useState<Partial<Record<RosterSection, SectionChoice>>>({});
+	const [sections, setSections] = useState<SectionChoices>({});
+	const liveSections = pruneSectionChoices(sections, rosterSectionDefaults(resources.groups));
+	if (liveSections !== sections) setSections(liveSections);
 	const [stopAllOpen, setStopAllOpen] = useState(false);
 	const listRef = useRef<HTMLDivElement>(null);
 	const now = useNow();
@@ -97,7 +100,7 @@ export default function ResourcesRailPane({
 				onExpandedChange={(kind, open) =>
 					setExpanded((previous) => ({ ...previous, [kind]: open }))
 				}
-				sections={sections}
+				sections={liveSections}
 				onSectionChange={(section, open, defaultOpen) =>
 					setSections((previous) => ({ ...previous, [section]: { open, defaultOpen } }))
 				}

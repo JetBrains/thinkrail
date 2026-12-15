@@ -37,7 +37,8 @@ subagent reads the same in the chat as in the roster's history.
   (`mcp:<name>`), so the parent can match its open resource tab to a row.
 - **Public surface:** `ResourcesCard`, `ResourcesCardProps`, `ResourcesCardColumn`,
   `ResourcesCardPlacement`, `McpUsage`, `ResourcesRoster`,
-  `RosterSection`, `SectionChoice`, `ResourceDetailHeader`, `ResourceDetailSubject`,
+  `RosterSection`, `SectionChoice`, `SectionChoices`, `rosterSectionDefaults`, `pruneSectionChoices`,
+  `ResourceDetailHeader`, `ResourceDetailSubject`,
   `CommandLogView`, `ResultRow`, `ResultReceipt`, `ResultSource`, `ResourceTarget`,
   `ResourceOpenTarget`, `ResourceOpenIntent`, `mcpResourceId`, `ResourcePreview`,
   `ResourcePreviewDetail`, `ResourcePreviewCall`.
@@ -183,17 +184,24 @@ history's outcome tally; MCP servers is open only while a server needs attention
 `SectionChoice { open, defaultOpen }` (`sections` / `onSectionChange`, same lifetime as the history
 expansion): it holds while the default it overrode still applies, and the next change of that default —
 work starting or ending, a server needing attention or recovering — hands the section back to the rule,
-so a section closed by hand opens again when new work starts there. A collapsed section still keeps the
+so a section closed by hand opens again when new work starts there. The pane then discards the choice
+(`pruneSectionChoices` over `rosterSectionDefaults`, the roster's own default rule), so the old default
+coming back later does not revive it (review finding, 2026-12). A collapsed section still keeps the
 selected row (and the just-left one) under its header. An open section without live rows shows its
 history straight away (newest page, Show more), with neither a fold row nor Collapse — the header folds
-it; the fold row (below) exists only under live rows.
+it; the fold row (below) exists only under live rows. Rows emit the shell's focus-recovery vocabulary
+([[submodule-web-shell]], *Focus recovery*): each section is a `data-focus-list` (`resources:<section>`),
+each roster row a `data-focus-row` with its option as `data-focus-row-primary`, and the section toggle is
+the list's `data-focus-fallback` — so when a section collapses on its own under a focused row (its work
+ended, its attention cleared), focus lands on that section's header, not the pane's first one.
 The roster is dense like the other side panes: rows sit on the shared `--panel-row-height` role, kind headers
 are slim, and a hairline separates each kind group from the one above it, so the groups read apart without
 spacing them out.
 Inside an open kind with live work come its live rows, then one borderless **fold row** that holds every finished row (user-settled
 2026-12, `resources` mockup): `› N finished` with the outcome tally (the grey list glyphs ✓ done · ✕ failed ·
 ⊖ stopped or interrupted, in its accessible name too); N is the chat's whole history from the parent's
-`history` tallies, not just the rows it holds. It reads as a list row, not a box. Collapsed, the fold keeps
+`history` tallies, or the rows it holds when it holds more — one effective tally feeds the header's count,
+its tally and the fold's breakdown, so they never disagree. It reads as a list row, not a box. Collapsed, the fold keeps
 only the selected row above it, so the row of an open resource tab is in view — and, for one double-click
 window after the selection moves, the row it just left, so the first click of a double-click never shifts the
 row under the pointer (review finding, 2026-12); the fold then reads `› K more finished`, counting the
