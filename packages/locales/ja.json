@@ -1488,7 +1488,7 @@
 	"resources.inspector.commandsSection": "コマンド",
 	"resources.inspector.empty": "このチャットでバックグラウンド実行されたものはまだありません。",
 	"resources.inspector.finished": "{{count}}件完了",
-	"resources.inspector.finishedSection": "終了",
+	"resources.inspector.foldAllLabel": "{{count}} 件終了: 完了 {{done}}、失敗 {{failed}}、停止または中断 {{stopped}}",
 	"resources.inspector.foldLabel": "ほかに {{count}} 件終了: 完了 {{done}}、失敗 {{failed}}、停止または中断 {{stopped}}",
 	"resources.inspector.foldMore": "ほかに {{count}} 件終了",
 	"resources.inspector.idle": "待機中",

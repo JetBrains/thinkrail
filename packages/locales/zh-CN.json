@@ -1642,7 +1642,7 @@
 	"resources.inspector.commandsSection": "命令",
 	"resources.inspector.empty": "这个会话里还没有在后台运行过任何东西。",
 	"resources.inspector.finished": "{{count}} 项已完成",
-	"resources.inspector.finishedSection": "已结束",
+	"resources.inspector.foldAllLabel": "{{count}} 项已完成：{{done}} 项成功、{{failed}} 项失败、{{stopped}} 项已停止或中断",
 	"resources.inspector.foldLabel": "还有 {{count}} 项已完成：{{done}} 项成功、{{failed}} 项失败、{{stopped}} 项已停止或中断",
 	"resources.inspector.foldMore": "还有 {{count}} 项已完成",
 	"resources.inspector.idle": "空闲",

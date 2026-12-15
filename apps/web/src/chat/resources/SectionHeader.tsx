@@ -1,0 +1,90 @@
+import { type RemixiconComponentType, RiArrowDownSLine, RiArrowRightSLine } from "@remixicon/react";
+import type { ResourceTally } from "@thinkrail/contracts";
+import type { ReactNode } from "react";
+import { ListStateIcon } from "./resourceRow";
+
+export type RosterSection = "subagent" | "command" | "mcp";
+
+export interface SectionChoice {
+	open: boolean;
+	defaultOpen: boolean;
+}
+
+export function sectionOpen(choice: SectionChoice | undefined, defaultOpen: boolean): boolean {
+	return choice && choice.defaultOpen === defaultOpen ? choice.open : defaultOpen;
+}
+
+export function OutcomeTally({ tally }: { tally: ResourceTally }) {
+	const stopped = tally.stopped + tally.interrupted;
+	return (
+		<span aria-hidden className="ml-auto flex shrink-0 items-center gap-8 tabular-nums">
+			{tally.done > 0 ? (
+				<span className="inline-flex items-center gap-2">
+					<ListStateIcon state="done" />
+					{tally.done}
+				</span>
+			) : null}
+			{tally.failed > 0 ? (
+				<span className="inline-flex items-center gap-2">
+					<ListStateIcon state="failed" />
+					{tally.failed}
+				</span>
+			) : null}
+			{stopped > 0 ? (
+				<span className="inline-flex items-center gap-2">
+					<ListStateIcon state="stopped" />
+					{stopped}
+				</span>
+			) : null}
+		</span>
+	);
+}
+
+export function SectionHeader({
+	section,
+	icon: Icon,
+	title,
+	meta,
+	tally,
+	open,
+	onToggle,
+	action,
+}: {
+	section: RosterSection;
+	icon: RemixiconComponentType;
+	title: string;
+	meta: string;
+	tally?: ResourceTally | null | undefined;
+	open: boolean;
+	onToggle: () => void;
+	action?: ReactNode;
+}) {
+	const Chevron = open ? RiArrowDownSLine : RiArrowRightSLine;
+	return (
+		<div className="col-span-full flex h-panel-row min-w-0 items-center gap-4">
+			<h3 className="flex min-w-0 flex-1">
+				<button
+					type="button"
+					data-testid="resources-section-toggle"
+					data-section={section}
+					aria-expanded={open}
+					onClick={onToggle}
+					className="flex h-panel-row min-w-0 flex-1 items-center gap-4 rounded-sm px-8 text-left text-text-muted hover:bg-control-bg-hovered hover:text-text-default focus-visible:focus-ring"
+				>
+					<Chevron aria-hidden className="size-14 shrink-0 text-text-subtle" />
+					<Icon aria-hidden className="size-14 shrink-0" />
+					<span className="shrink-0 tr-text-emphasis">{title}</span>{" "}
+					{meta ? (
+						<span className="min-w-0 truncate text-text-subtle tr-text-metadata">· {meta}</span>
+					) : null}
+					{tally ? (
+						<span className="ml-auto flex shrink-0 text-text-subtle tr-text-metadata">
+							<OutcomeTally tally={tally} />
+						</span>
+					) : null}
+				</button>
+			</h3>
+			{action}
+		</div>
+	);
+}

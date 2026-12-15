@@ -1644,7 +1644,7 @@
 	"resources.inspector.commandsSection": "Comandos",
 	"resources.inspector.empty": "Aún no se ha ejecutado nada en segundo plano en este chat.",
 	"resources.inspector.finished": "{{count}} finalizados",
-	"resources.inspector.finishedSection": "Finalizados",
+	"resources.inspector.foldAllLabel": "{{count}} finalizados: {{done}} completados, {{failed}} fallidos, {{stopped}} detenidos o interrumpidos",
 	"resources.inspector.foldLabel": "{{count}} finalizados más: {{done}} completados, {{failed}} fallidos, {{stopped}} detenidos o interrumpidos",
 	"resources.inspector.foldMore": "{{count}} finalizados más",
 	"resources.inspector.idle": "inactivo",

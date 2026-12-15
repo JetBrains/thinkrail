@@ -218,7 +218,7 @@ reconnect and capability retirement remain real. This terminal-only fixture is n
 agent resource execution. The history probe writes a chat's resource archive (finished commands with one
 log tail, subagents, and runs a dead host left in flight) to the lane's data dir at the wire seam, just
 before the host's first resource read of that chat, so the real host loads it the way it would after a
-restart; it proves the tool's per-kind fold, a real `session.resourceHistory` page, the archived log and an
+restart; it proves quiet sections collapsing to their header and opening straight into history, a real `session.resourceHistory` page, the archived log and an
 interrupted run's missing log in resource tabs, and the row highlight following the active resource tab. An archived in-flight record carries no
 authority — the host reads it as interrupted — so this is not a seeded running resource. `resetApp` clears
 the archive with the rest of the lane's state. Tagged provider-backed probes launch real commands and

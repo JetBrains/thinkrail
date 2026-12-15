@@ -22,7 +22,7 @@ Both render one host-reported snapshot through one row grammar. A resource's det
 **resource tab**, which the parent chat composes from this module's `ResourceDetailHeader` and its own
 bodies (*Resource tabs* in [[submodule-web-chat]]); this module places nothing in the workbench itself.
 The same grammar also owns the transcript's **result row** (below), so a finished command or background
-subagent reads the same in the chat as in Finished.
+subagent reads the same in the chat as in the roster's history.
 
 ## Boundary
 
@@ -37,7 +37,7 @@ subagent reads the same in the chat as in Finished.
   (`mcp:<name>`), so the parent can match its open resource tab to a row.
 - **Public surface:** `ResourcesCard`, `ResourcesCardProps`, `ResourcesCardColumn`,
   `ResourcesCardPlacement`, `McpUsage`, `ResourcesRoster`,
-  `ResourceDetailHeader`, `ResourceDetailSubject`,
+  `RosterSection`, `SectionChoice`, `ResourceDetailHeader`, `ResourceDetailSubject`,
   `CommandLogView`, `ResultRow`, `ResultReceipt`, `ResultSource`, `ResourceTarget`,
   `ResourceOpenTarget`, `ResourceOpenIntent`, `mcpResourceId`, `ResourcePreview`,
   `ResourcePreviewDetail`, `ResourcePreviewCall`.
@@ -66,8 +66,7 @@ wire statuses into one in-flight presentation and four settled ones:
 **List rows** — the card's and the roster's (user-settled 2026-12, `resources-rows-v3` mockup). A list is
 one CSS grid and each row a subgrid row: **state icon · name · activity · elapsed · exit** (exit in the
 roster only), so names, activities and times line up down the whole list; the name is capped (about 45% of
-a card column, 34% of the roster) and the activity truncates first. Section headers, Finished and the fold
-span every column. The kind glyph moves to the group header (card column, roster section: terminal,
+a card column, 34% of the roster) and the activity truncates first. Section headers and the fold span every column. The kind glyph moves to the group header (card column, roster section: terminal,
 robot, plug). The state is the icon's **shape** — breathing dot while working, ✓ done, ✕ failed, ⊖ stopped,
 power interrupted, clock queued, spinner stopping — and colour marks only what is live (the dot and the
 elapsed time in primary) or needs attention (an MCP warning); everything else is subtle grey, with no
@@ -176,21 +175,36 @@ dot, no outline (user-settled 2026-12: a bordered pill beside the title read as 
 neutral icon button, destructive only on hover, focus or press. The roster is one list grid (*Row grammar*) grouping work by kind —
 **Subagents**, then **Commands**, each headed with its kind icon and its live and finished counts and
 omitted while it has neither; one empty line stands in when the chat never ran any — then MCP servers.
+**Every section header is its collapse toggle** (`SectionHeader`: a chevron disclosure button inside the
+`h3`, `aria-expanded`; MCP's Settings stays a sibling button, never nested). By default a work section is
+open while it has live rows and collapsed to its header line otherwise, the header then carrying the
+history's outcome tally; MCP servers is open only while a server needs attention (`mcpNeedsAction`)
+(user-settled 2026-12, `resources` mockup). A manual toggle is the parent's per-section
+`SectionChoice { open, defaultOpen }` (`sections` / `onSectionChange`, same lifetime as the history
+expansion): it holds while the default it overrode still applies, and the next change of that default —
+work starting or ending, a server needing attention or recovering — hands the section back to the rule,
+so a section closed by hand opens again when new work starts there. A collapsed section still keeps the
+selected row (and the just-left one) under its header. An open section without live rows shows its
+history straight away (newest page, Show more), with neither a fold row nor Collapse — the header folds
+it; the fold row (below) exists only under live rows.
 The roster is dense like the other side panes: rows sit on the shared `--panel-row-height` role, kind headers
-and **Finished · N** are slim, and a hairline separates each kind group from the one above it, so the
-groups read apart without spacing them out.
-Inside a kind come its live rows, then **Finished · N** (N is the chat's whole history from the parent's
-`history` tallies, not just the rows it holds). The newest five finished rows sit above one **fold row**,
-`› K more finished` with the hidden part's outcome tally (the grey list glyphs ✓ done · ✕ failed · ⊖ stopped
-or interrupted, in its accessible name too). Collapsed, the fold also keeps the selected row above it, so the row of an open
-resource tab is in view — and, for one double-click window after the selection moves, the row it just left,
-so the first click of a double-click never shifts the row under the pointer (review finding, 2026-12). Expanding reveals the rest below the fold row in
-history order and keeps only the newest five above it, so moving through the list never reorders it; the
-expanded tail ends with **Show 20 more · L left** while the host holds more than the parent does
-(`remaining`, `onLoadMore`; absent for an older host) and **Collapse**. Expansion is the parent's per-kind
-state (`expanded` / `onExpandedChange`); a page load's pending and error state arrive as the
-`history:<kind>` action. Rows past the fold that are not shown are not options, so `↑`/`↓` walk only what is
-visible. The footer says where history lives: kept until the workspace is archived (`retained`) or, from
+are slim, and a hairline separates each kind group from the one above it, so the groups read apart without
+spacing them out.
+Inside an open kind with live work come its live rows, then one borderless **fold row** that holds every finished row (user-settled
+2026-12, `resources` mockup): `› N finished` with the outcome tally (the grey list glyphs ✓ done · ✕ failed ·
+⊖ stopped or interrupted, in its accessible name too); N is the chat's whole history from the parent's
+`history` tallies, not just the rows it holds. It reads as a list row, not a box. Collapsed, the fold keeps
+only the selected row above it, so the row of an open resource tab is in view — and, for one double-click
+window after the selection moves, the row it just left, so the first click of a double-click never shifts the
+row under the pointer (review finding, 2026-12); the fold then reads `› K more finished`, counting the
+rest. Expanding shows the whole held history below the fold row, newest first; the expanded tail ends with
+**Show 20 more · L left** while the host holds more than the parent does (`remaining`, `onLoadMore`; absent
+for an older host) and **Collapse**. Expansion is the parent's per-kind state (`expanded` /
+`onExpandedChange`); a page load's pending and error state arrive as the `history:<kind>` action. Rows hidden by a fold or a collapsed section are not options, so `↑`/`↓` walk
+only what is visible.
+*Superseded (2026-12, user-settled):* a **Finished · N** sub-heading with the newest five finished rows
+above a boxed fold — history took more room than the work that was running.
+The footer says where history lives: kept until the workspace is archived (`retained`) or, from
 an older host, only for this host session.
 
 The roster is a listbox of one-line options. **A click or `Enter` opens the row's resource tab as a
@@ -247,7 +261,7 @@ it opens the card on the kind that has live work and is the only chat-body roste
 `background-command-completion` or `subagent-completion` message, or of a finished result the agent
 pulled) for the transcript: chevron · kind glyph with status dot · an optional `receipt` lead ("Agent
 received" / "Agent replies after your next message") · `Background` / `Subagent` · name · state · run time (the same coarse
-`formatElapsed` the Finished row shows) · exit badge (commands) · optional parent-supplied `metaLead`
+`formatElapsed` a finished roster row shows) · exit badge (commands) · optional parent-supplied `metaLead`
 node (the subagent's model label) and `meta` text ·
 a one-line teaser · an optional open action ("Open log" / "Transcript"). The command teaser is the
 excerpt's last non-empty line with ANSI CSI sequences removed; a subagent teaser comes from the parent,

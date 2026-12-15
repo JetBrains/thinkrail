@@ -1547,7 +1547,7 @@
 	"resources.inspector.commandsSection": "命令",
 	"resources.inspector.empty": "此對話尚未執行任何背景工作。",
 	"resources.inspector.finished": "{{count}} 個已結束",
-	"resources.inspector.finishedSection": "已結束",
+	"resources.inspector.foldAllLabel": "{{count}} 個已結束：{{done}} 個已完成，{{failed}} 個失敗，{{stopped}} 個已停止或中斷",
 	"resources.inspector.foldLabel": "另外 {{count}} 個已結束：{{done}} 個已完成，{{failed}} 個失敗，{{stopped}} 個已停止或中斷",
 	"resources.inspector.foldMore": "另外 {{count}} 個已結束",
 	"resources.inspector.idle": "閒置中",

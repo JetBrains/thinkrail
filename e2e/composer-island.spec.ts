@@ -764,6 +764,8 @@ test("a card with nothing running leaves and stays gone, a pinned card docks onl
 		await finished.click();
 		const pane = page.getByTestId("resources-pane");
 		await expect(pane).toBeVisible();
+		await expect(pane.getByTestId("resource-command")).toHaveCount(0);
+		await pane.locator('[data-testid="resources-section-toggle"][data-section="command"]').click();
 		await expect(pane.getByTestId("resource-command")).toHaveAttribute("data-state", "done");
 		await expect(pane.getByTestId("resource-command").getByRole("option")).toHaveAccessibleName(
 			/^build: bun run build, Done/,

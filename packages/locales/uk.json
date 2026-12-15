@@ -2097,7 +2097,7 @@
 	"resources.inspector.commandsSection": "Команди",
 	"resources.inspector.empty": "У цьому чаті ще нічого не запускалося у фоновому режимі.",
 	"resources.inspector.finished": "Завершені: {{count}}",
-	"resources.inspector.finishedSection": "Завершені",
+	"resources.inspector.foldAllLabel": "Завершено: {{count}} — готово: {{done}}, з помилкою: {{failed}}, зупинено або перервано: {{stopped}}",
 	"resources.inspector.foldLabel": "Ще завершено: {{count}} — готово: {{done}}, з помилкою: {{failed}}, зупинено або перервано: {{stopped}}",
 	"resources.inspector.foldMore": "Ще завершено: {{count}}",
 	"resources.inspector.idle": "простій",

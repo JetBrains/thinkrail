@@ -56,6 +56,8 @@ const rosterProps: ComponentProps<typeof resources.ResourcesRoster> = {
 	history: { commands: noTally, subagents: noTally },
 	expanded: {},
 	onExpandedChange: () => {},
+	sections: {},
+	onSectionChange: () => {},
 	now: NOW,
 	authoritative: true,
 	loading: false,
@@ -382,6 +384,7 @@ test("the roster renders a listbox of one-line options whose accessible names ca
 					abortReason: "Stopped by user",
 				},
 			]}
+			expanded={{ command: true, subagent: true }}
 		/>,
 	);
 	expect(html).toContain('data-testid="resources-roster"');
@@ -389,7 +392,7 @@ test("the roster renders a listbox of one-line options whose accessible names ca
 	expect(html.indexOf('data-testid="resources-subagents"')).toBeLessThan(
 		html.indexOf('data-testid="resources-commands"'),
 	);
-	expect(html).toContain('data-testid="resources-finished"');
+	expect(html).not.toContain('data-testid="resources-finished"');
 	expect(html).toContain("1 active · 1 finished");
 	expect(html).not.toContain('data-selected="true"');
 	expect(html).not.toContain('aria-selected="true"');
@@ -464,13 +467,14 @@ test("list rows show state by icon shape — a primary pulse only while working,
 				finished("stopped", { status: "stopped", exitCode: 130 }),
 				finished("cut", { status: "stopped", interrupted: true }),
 			]}
+			expanded={{ command: true }}
 		/>,
 	);
 	expect(html).toContain(
 		'<div class="grid grid-cols-[auto_fit-content(34%)_minmax(0,1fr)_auto_auto] gap-x-8">',
 	);
 	expect(html).toMatch(
-		/data-testid="resources-commands" aria-label="Commands" class="col-span-full grid grid-cols-subgrid/,
+		/data-testid="resources-commands" data-open="true" aria-label="Commands" class="col-span-full grid grid-cols-subgrid/,
 	);
 	expect(rowHtml(html, "done")).toMatch(
 		/^data-resource-id="done"[^>]*class="col-span-full grid grid-cols-subgrid /,
@@ -478,7 +482,7 @@ test("list rows show state by icon shape — a primary pulse only while working,
 	expect(rowHtml(html, "done")).toMatch(
 		/role="option"[^>]*class="col-span-full grid grid-cols-subgrid /,
 	);
-	expect(html).toMatch(/data-testid="resources-finished" class="col-span-full /);
+	expect(openingTag(html, "resources-fold")).not.toMatch(/\bborder\b/);
 	const glyph = (Icon: RemixiconComponentType) => iconPath(Icon);
 	for (const [id, state, Icon] of [
 		["stopping", "stopping", RiLoader4Line],
@@ -506,11 +510,11 @@ test("list rows show state by icon shape — a primary pulse only while working,
 		html.indexOf('data-testid="resources-subagents"'),
 		html.indexOf('data-testid="resources-commands"'),
 	);
-	expect(subagents.split("<h3")[0]).toContain(glyph(RiRobot2Line));
-	expect(html.slice(html.indexOf('data-testid="resources-commands"')).split("<h3")[0]).toContain(
-		glyph(RiTerminalBoxLine),
-	);
-	expect(html).toMatch(/<h3 class="tr-text-emphasis">Subagents<\/h3>/);
+	expect(subagents.split('role="none"')[0]).toContain(glyph(RiRobot2Line));
+	expect(
+		html.slice(html.indexOf('data-testid="resources-commands"')).split('role="none"')[0],
+	).toContain(glyph(RiTerminalBoxLine));
+	expect(html).toMatch(/<span class="shrink-0 tr-text-emphasis">Subagents<\/span>/);
 	expect(html).not.toContain("tr-text-eyebrow");
 	expect(visibleText(html.slice(html.indexOf('data-testid="resources-commands"')))).not.toMatch(
 		STATE_WORDS,
@@ -579,7 +583,7 @@ test("the roster keeps the selected finished row, disables controls when stale, 
 	expect(html).toMatch(/aria-label="Build &lt;script&gt;: [^"]*, Done"/);
 });
 
-test("the roster groups work by kind and folds finished rows past the newest five, never hiding the selected row", () => {
+test("the roster groups work by kind and folds every finished row into one line, never hiding the selected row", () => {
 	const finished = Array.from({ length: 8 }, (_, index) => ({
 		...command,
 		id: `done-${index}`,
@@ -607,14 +611,31 @@ test("the roster groups work by kind and folds finished rows past the newest fiv
 	expect(html).not.toContain('data-testid="resources-subagents"');
 	expect(html).toContain("1 active · 30 finished");
 	const shown = [...html.matchAll(/data-resource-id="([^"]+)"/g)].map((match) => match[1]);
-	expect(shown).toEqual(["build", "done-0", "done-1", "done-2", "done-3", "done-4", "done-7"]);
+	expect(shown).toEqual(["build", "done-7"]);
 	expect(html).toMatch(/data-resource-id="done-7"[^>]*data-selected="true"/);
 	expect(html).toMatch(/aria-label="done 7: [^"]*, Done, &lt;1 min"/);
 	expect(html).not.toContain("data-fresh");
 	expect(html).toMatch(
-		/data-testid="resources-fold"[^>]*aria-expanded="false"[^>]*aria-label="24 more finished: 19 done, 3 failed, 2 stopped or interrupted"/,
+		/data-testid="resources-fold"[^>]*aria-expanded="false"[^>]*aria-label="29 more finished: 24 done, 3 failed, 2 stopped or interrupted"/,
 	);
-	expect(html).toContain("24 more finished");
+	expect(html).toContain("29 more finished");
+	const unselected = renderRoster(
+		<resources.ResourcesRoster
+			{...rosterProps}
+			commands={[command]}
+			finishedCommands={finished}
+			history={{
+				commands: { done: 25, failed: 3, stopped: 1, interrupted: 1 },
+				subagents: noTally,
+			}}
+		/>,
+	);
+	expect([...unselected.matchAll(/data-resource-id="([^"]+)"/g)].map((match) => match[1])).toEqual([
+		"build",
+	]);
+	expect(unselected).toMatch(
+		/data-testid="resources-fold"[^>]*aria-label="30 finished: 25 done, 3 failed, 2 stopped or interrupted"/,
+	);
 	expect(html).not.toContain('data-testid="resources-show-more"');
 	expect(html).toContain("History and logs are kept until this workspace is archived.");
 });
@@ -628,6 +649,7 @@ test("expanded, the fold reveals the rest in order, offers the next page with wh
 	}));
 	const withoutLoadMore = {
 		...rosterProps,
+		subagents: [child],
 		finishedSubagents: finished,
 		history: { commands: noTally, subagents: { ...noTally, done: 30 } },
 		remaining: { subagent: 22 },
@@ -637,9 +659,9 @@ test("expanded, the fold reveals the rest in order, offers the next page with wh
 	const props = { ...withoutLoadMore, onLoadMore: () => {} };
 	const html = renderRoster(<resources.ResourcesRoster {...props} />);
 	const shown = [...html.matchAll(/data-resource-id="([^"]+)"/g)].map((match) => match[1]);
-	expect(shown).toEqual(finished.map((item) => item.childSessionId));
+	expect(shown).toEqual(["child", ...finished.map((item) => item.childSessionId)]);
 	expect(html.indexOf('data-testid="resources-fold"')).toBeLessThan(
-		html.indexOf('data-resource-id="child-5"'),
+		html.indexOf('data-resource-id="child-0"'),
 	);
 	expect(html).toMatch(/data-testid="resources-fold"[^>]*aria-expanded="true"/);
 	expect(html).toMatch(/data-testid="resources-show-more"[^>]*>Show 20 more · 22 left/);
@@ -665,7 +687,7 @@ test("expanded, the fold reveals the rest in order, offers the next page with wh
 	expect(older).toContain('data-testid="resources-collapse"');
 });
 
-test("a collapsed fold keeps the selected row visible, and a chat with no work says so once", () => {
+test("a section without live work collapses to its header but keeps the selected row, opens straight into its history, and a chat with no work says so once", () => {
 	const finished = Array.from({ length: 7 }, (_, index) => ({
 		...command,
 		id: `run-${index}`,
@@ -676,9 +698,30 @@ test("a collapsed fold keeps the selected row visible, and a chat with no work s
 	const html = renderRoster(
 		<resources.ResourcesRoster {...rosterProps} finishedCommands={finished} selectedId="run-6" />,
 	);
+	expect(html).toMatch(/data-testid="resources-commands" data-open="false"/);
+	expect(openingTag(html, "resources-section-toggle")).toContain('aria-expanded="false"');
+	expect(visibleText(html)).toMatch(/Commands\s+· 7 finished/);
+	expect([...html.matchAll(/data-resource-id="([^"]+)"/g)].map((match) => match[1])).toEqual([
+		"run-6",
+	]);
 	expect(html).toMatch(/data-resource-id="run-6"[^>]*data-selected="true"/);
-	expect(html).not.toContain('data-resource-id="run-5"');
-	expect(html).toContain("1 more finished");
+	expect(html).not.toContain('data-testid="resources-fold"');
+
+	const open = renderRoster(
+		<resources.ResourcesRoster
+			{...rosterProps}
+			finishedCommands={finished}
+			remaining={{ command: 3 }}
+			onLoadMore={() => {}}
+			sections={{ command: { open: true, defaultOpen: false } }}
+		/>,
+	);
+	expect([...open.matchAll(/data-resource-id="([^"]+)"/g)].map((match) => match[1])).toEqual(
+		finished.map((item) => item.id),
+	);
+	expect(open).not.toContain('data-testid="resources-fold"');
+	expect(open).not.toContain('data-testid="resources-collapse"');
+	expect(open).toMatch(/data-testid="resources-show-more"[^>]*>Show 3 more · 3 left/);
 
 	const empty = renderRoster(<resources.ResourcesRoster {...rosterProps} />);
 	expect(empty).toContain('data-testid="resources-empty"');
@@ -705,6 +748,7 @@ test("an interrupted run reads Interrupted, never live, and its detail header sa
 		<resources.ResourcesRoster
 			{...rosterProps}
 			finishedCommands={[cut]}
+			sections={{ command: { open: true, defaultOpen: false } }}
 			history={{ commands: { ...noTally, interrupted: 1 }, subagents: noTally }}
 		/>,
 	);
@@ -958,7 +1002,7 @@ test("the roster lists the chat's MCP servers as options whose actions live in t
 	);
 	expect(rowHtml(html, "mcp:fixture")).not.toContain("feedback-");
 	expect(rowHtml(html, "mcp:quiet")).toContain(iconPath(RiIndeterminateCircleLine));
-	expect(html.split('data-testid="resources-mcp"')[1]?.split("<h3")[0]).toContain(
+	expect(html.split('data-testid="resources-mcp"')[1]?.split('role="none"')[0]).toContain(
 		iconPath(RiPlugLine),
 	);
 	expect(mcpResourceId("fixture")).toBe("mcp:fixture");
@@ -1013,10 +1057,69 @@ test("the roster lists the chat's MCP servers as options whose actions live in t
 	);
 
 	const empty = renderRoster(<resources.ResourcesRoster {...rosterProps} mcpServers={[]} />);
-	expect(empty).toContain("No MCP servers in this chat.");
+	expect(empty).toMatch(/data-testid="resources-mcp" data-open="false"/);
+	expect(empty).not.toContain("No MCP servers in this chat.");
+	expect(
+		renderRoster(
+			<resources.ResourcesRoster
+				{...rosterProps}
+				mcpServers={[]}
+				sections={{ mcp: { open: true, defaultOpen: false } }}
+			/>,
+		),
+	).toContain("No MCP servers in this chat.");
 	expect(renderRoster(<resources.ResourcesRoster {...rosterProps} />)).not.toContain(
 		'data-testid="resources-mcp"',
 	);
+});
+
+test("sections open by default only with live work or an MCP server needing attention, and a manual choice holds until that default changes", () => {
+	const changes: Array<[string, boolean, boolean]> = [];
+	const render = (overrides: Partial<ComponentProps<typeof resources.ResourcesRoster>>) =>
+		renderRoster(
+			<resources.ResourcesRoster
+				{...rosterProps}
+				finishedCommands={[{ ...command, id: "done", status: "completed", exitCode: 0 }]}
+				finishedSubagents={[{ ...child, childSessionId: "child-done", status: "completed" }]}
+				mcpServers={[{ name: "quiet", state: "connected", toolCount: 1, transport: "stdio" }]}
+				onSectionChange={(section, open, defaultOpen) => changes.push([section, open, defaultOpen])}
+				{...overrides}
+			/>,
+		);
+	const open = (html: string, id: string) =>
+		new RegExp(`data-testid="${id}" data-open="true"`).test(html);
+	const idle = render({});
+	expect(open(idle, "resources-subagents")).toBe(false);
+	expect(open(idle, "resources-commands")).toBe(false);
+	expect(open(idle, "resources-mcp")).toBe(false);
+	const order = [...idle.matchAll(/data-section="(\w+)"/g)].map((match) => match[1]);
+	expect(order).toEqual(["subagent", "command", "mcp"]);
+
+	const busy = render({
+		subagents: [child],
+		mcpServers: [{ name: "figma", state: "needs-sign-in", transport: "http" }],
+	});
+	expect(open(busy, "resources-subagents")).toBe(true);
+	expect(open(busy, "resources-commands")).toBe(false);
+	expect(open(busy, "resources-mcp")).toBe(true);
+
+	const closedByHand = { subagent: { open: false, defaultOpen: true } };
+	expect(open(render({ subagents: [child], sections: closedByHand }), "resources-subagents")).toBe(
+		false,
+	);
+	expect(open(render({ sections: closedByHand }), "resources-subagents")).toBe(false);
+	const openedByHand = { command: { open: true, defaultOpen: false } };
+	expect(open(render({ sections: openedByHand }), "resources-commands")).toBe(true);
+	expect(open(render({ commands: [command], sections: openedByHand }), "resources-commands")).toBe(
+		true,
+	);
+	expect(
+		open(
+			render({ commands: [command], sections: { command: { open: false, defaultOpen: false } } }),
+			"resources-commands",
+		),
+	).toBe(true);
+	expect(changes).toEqual([]);
 });
 
 describe("the mounted roster", () => {
@@ -1108,6 +1211,7 @@ describe("the mounted roster", () => {
 						commands={[command]}
 						subagents={[child]}
 						mcpServers={[{ name: "fixture", state: "connected", toolCount: 2, transport: "stdio" }]}
+						sections={{ mcp: { open: true, defaultOpen: false } }}
 						onSelect={(id) => selected.push(id)}
 						onOpen={(target, intent) =>
 							opened.push([target.resource, target.resourceId, target.name, intent])
@@ -1141,6 +1245,49 @@ describe("the mounted roster", () => {
 		await fire(option("mcp:fixture"), "keydown", { key: "ArrowUp" });
 		expect(selected.slice(4)).toEqual(["build", "build"]);
 		expect(opened).toHaveLength(4);
+		await act(async () => root.unmount());
+	});
+
+	test("a section header toggles its section, and the arrows skip what a collapsed section hides", async () => {
+		const changes: Array<[string, boolean, boolean]> = [];
+		const selected: string[] = [];
+		const container = dom.document.createElement("div");
+		dom.document.body.appendChild(container);
+		const root = createRoot(container);
+		await act(async () =>
+			root.render(
+				<TooltipProvider>
+					<resources.ResourcesRoster
+						{...rosterProps}
+						commands={[command]}
+						finishedSubagents={[{ ...child, childSessionId: "child-done", status: "completed" }]}
+						mcpServers={[{ name: "figma", state: "failed", transport: "http" }]}
+						onSelect={(id) => selected.push(id)}
+						onSectionChange={(section, open, defaultOpen) =>
+							changes.push([section, open, defaultOpen])
+						}
+					/>
+				</TooltipProvider>,
+			),
+		);
+		const toggle = (section: string) => {
+			const found = container.querySelector(`[data-section="${section}"]`);
+			if (!found) throw new Error(`no toggle ${section}`);
+			return found;
+		};
+		await fire(toggle("subagent"), "click");
+		await fire(toggle("command"), "click");
+		await fire(toggle("mcp"), "click");
+		expect(changes).toEqual([
+			["subagent", true, false],
+			["command", false, true],
+			["mcp", false, true],
+		]);
+		const build = container.querySelector('[data-resource-id="build"] [role="option"]');
+		if (!build) throw new Error("no build option");
+		await fire(build, "keydown", { key: "ArrowDown" });
+		expect(selected).toEqual(["mcp:figma"]);
+		expect(container.querySelector('[data-resource-id="child-done"]')).toBeNull();
 		await act(async () => root.unmount());
 	});
 

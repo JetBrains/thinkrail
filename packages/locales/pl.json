@@ -2097,7 +2097,7 @@
 	"resources.inspector.commandsSection": "Polecenia",
 	"resources.inspector.empty": "Nic nie działało jeszcze w tle na tym czacie.",
 	"resources.inspector.finished": "{{count}} ukończone",
-	"resources.inspector.finishedSection": "Ukończone",
+	"resources.inspector.foldAllLabel": "{{count}} ukończonych: {{done}} ukończonych, {{failed}} nieudanych, {{stopped}} zatrzymanych lub przerwanych",
 	"resources.inspector.foldLabel": "{{count}} więcej ukończonych: {{done}} ukończonych, {{failed}} nieudanych, {{stopped}} zatrzymanych lub przerwanych",
 	"resources.inspector.foldMore": "{{count}} więcej ukończonych",
 	"resources.inspector.idle": "bezczynny",

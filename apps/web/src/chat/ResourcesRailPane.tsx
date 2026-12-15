@@ -15,6 +15,8 @@ import {
 	type ResourceOpenIntent,
 	type ResourceOpenTarget,
 	ResourcesRoster,
+	type RosterSection,
+	type SectionChoice,
 } from "./resources";
 import { openResourceTab } from "./resourceTabs";
 import { StopAllSubagentsDialog } from "./StopAllSubagentsDialog";
@@ -44,6 +46,7 @@ export default function ResourcesRailPane({
 	if (selection.follows !== activeId)
 		setSelection({ id: activeId ?? selection.id, follows: activeId });
 	const [expanded, setExpanded] = useState<Partial<Record<ResourceKind, boolean>>>({});
+	const [sections, setSections] = useState<Partial<Record<RosterSection, SectionChoice>>>({});
 	const [stopAllOpen, setStopAllOpen] = useState(false);
 	const listRef = useRef<HTMLDivElement>(null);
 	const now = useNow();
@@ -93,6 +96,10 @@ export default function ResourcesRailPane({
 				expanded={expanded}
 				onExpandedChange={(kind, open) =>
 					setExpanded((previous) => ({ ...previous, [kind]: open }))
+				}
+				sections={sections}
+				onSectionChange={(section, open, defaultOpen) =>
+					setSections((previous) => ({ ...previous, [section]: { open, defaultOpen } }))
 				}
 				{...(resources.loadOlder ? { onLoadMore: resources.loadOlder } : {})}
 				retained={resources.retained}

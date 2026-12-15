@@ -1947,7 +1947,7 @@
 	"resources.inspector.commandsSection": "Commands",
 	"resources.inspector.empty": "Nothing has run in the background in this chat yet.",
 	"resources.inspector.finished": "{{count}} finished",
-	"resources.inspector.finishedSection": "Finished",
+	"resources.inspector.foldAllLabel": "{{count}} finished: {{done}} done, {{failed}} failed, {{stopped}} stopped or interrupted",
 	"resources.inspector.foldLabel": "{{count}} more finished: {{done}} done, {{failed}} failed, {{stopped}} stopped or interrupted",
 	"resources.inspector.foldMore": "{{count}} more finished",
 	"resources.inspector.idle": "idle",
