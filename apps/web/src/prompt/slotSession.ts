@@ -76,6 +76,7 @@ export function stripUntouchedSlots(
 	text: string,
 	slots: TemplateSlot[],
 	preserveSpacing = false,
+	onEdit?: SlotEdit,
 ): string {
 	const cuts = slots
 		.filter((slot) => !slot.filled)
@@ -89,6 +90,7 @@ export function stripUntouchedSlots(
 		out += text.slice(cursor, cut.start);
 		cursor = Math.max(cursor, cut.end);
 		if (preserveSpacing && /[ \t]$/.test(out) && /[ \t]/.test(text.charAt(cursor))) cursor++;
+		onEdit?.(out.length, out.length + cursor - cut.start);
 	}
 	out += text.slice(cursor);
 
@@ -124,13 +126,13 @@ export function shiftSlots(
 	}));
 }
 
-type MirrorEdit = (target: TemplateSlot, text: string) => void;
+type SlotEdit = (from: number, to: number, source?: TemplateSlot) => void;
 
 export function mirrorSlotGroup(
 	value: string,
 	slots: TemplateSlot[],
 	sourceIdx: number,
-	onMirror?: MirrorEdit,
+	onEdit?: SlotEdit,
 ): { value: string; slots: TemplateSlot[] } {
 	const source = slots[sourceIdx];
 	if (!source) return { value, slots };
@@ -142,7 +144,7 @@ export function mirrorSlotGroup(
 		const sib = nextSlots[i];
 		if (!sib || sib.group !== source.group) continue;
 		if (nextValue.slice(sib.start, sib.end) === text) continue;
-		onMirror?.(sib, text);
+		onEdit?.(sib.start, sib.end, nextSlots[sourceIdx]);
 		nextValue = nextValue.slice(0, sib.start) + text + nextValue.slice(sib.end);
 		nextSlots = shiftSlots(nextSlots, sib.start, sib.end - sib.start, text.length).map((s, si) =>
 			si === i ? { ...s, filled: true } : s,
@@ -187,12 +189,13 @@ export function highlightSegments(
 export function mirrorAllGroups(
 	value: string,
 	slots: TemplateSlot[],
+	onEdit?: SlotEdit,
 ): { value: string; slots: TemplateSlot[] } {
 	let nextValue = value;
 	let nextSlots = slots;
 	for (let i = 0; i < nextSlots.length; i++) {
 		if (nextSlots[i]?.edited) {
-			({ value: nextValue, slots: nextSlots } = mirrorSlotGroup(nextValue, nextSlots, i));
+			({ value: nextValue, slots: nextSlots } = mirrorSlotGroup(nextValue, nextSlots, i, onEdit));
 		}
 	}
 	return { value: nextValue, slots: nextSlots };
@@ -284,11 +287,11 @@ export function stepTemplateSlotSession(
 	value: string,
 	session: TemplateSlotSessionState,
 	direction: 1 | -1,
-	onMirror?: MirrorEdit,
+	onEdit?: SlotEdit,
 ): TemplateSlotSessionTransition {
 	const current = session.slots[session.activeIndex];
 	const mirrored = current?.edited
-		? mirrorSlotGroup(value, session.slots, session.activeIndex, onMirror)
+		? mirrorSlotGroup(value, session.slots, session.activeIndex, onEdit)
 		: { value, slots: session.slots };
 	const activeIndex =
 		(((session.activeIndex + direction) % mirrored.slots.length) + mirrored.slots.length) %
@@ -306,9 +309,14 @@ export function stepTemplateSlotSession(
 export function finalizeTemplateSlotSession(
 	value: string,
 	session: TemplateSlotSessionState | null,
-	options?: { preserveSpacing: boolean },
+	options?: { preserveSpacing: boolean; onEdit?: SlotEdit },
 ): string {
 	if (!session) return value;
-	const mirrored = mirrorAllGroups(value, session.slots);
-	return stripUntouchedSlots(mirrored.value, mirrored.slots, options?.preserveSpacing);
+	const mirrored = mirrorAllGroups(value, session.slots, options?.onEdit);
+	return stripUntouchedSlots(
+		mirrored.value,
+		mirrored.slots,
+		options?.preserveSpacing,
+		options?.onEdit,
+	);
 }

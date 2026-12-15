@@ -522,8 +522,10 @@ test("a server's tab summarizes this chat's calls to it and Show in chat reveals
 		const viewport = page.viewportSize();
 		await page.setViewportSize({ width: 320, height: viewport?.height ?? 720 });
 		const width = async (locator: Locator) => (await locator.boundingBox())?.width ?? 0;
-		expect(await width(failed.getByText("write_note"))).toBeGreaterThan(24);
-		expect(await width(failed.getByTestId("resource-mcp-call-result"))).toBeGreaterThan(24);
+		await expect.poll(() => width(failed.getByText("write_note"))).toBeGreaterThan(24);
+		await expect
+			.poll(() => width(failed.getByTestId("resource-mcp-call-result")))
+			.toBeGreaterThan(24);
 		const tabBox = await tab.boundingBox();
 		const showBox = await failed.getByTestId("mcp-call-show-in-chat").boundingBox();
 		if (!tabBox || !showBox)

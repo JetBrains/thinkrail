@@ -1,3 +1,4 @@
+import type { TemplateSlot } from "@/prompt";
 import type { ComposerChip } from "@/store";
 import { withRestoredDraft } from "./attachments";
 
@@ -19,14 +20,42 @@ export function editDraft(
 ): ComposerDraft {
 	return {
 		text: draft.text.slice(0, from) + text + draft.text.slice(to),
-		chips: [
-			...draft.chips.filter((c) => c.to <= from),
-			...shift(chips, from),
-			...shift(
-				draft.chips.filter((c) => c.from >= to),
-				from + text.length - to,
-			),
-		],
+		chips: editChips(draft.chips, from, to, text.length, chips),
+	};
+}
+
+function editChips(
+	chips: readonly ComposerChip[],
+	from: number,
+	to: number,
+	length: number,
+	inserted: readonly ComposerChip[],
+) {
+	return [
+		...chips.filter((c) => c.to <= from),
+		...shift(inserted, from),
+		...shift(
+			chips.filter((c) => c.from >= to),
+			from + length - to,
+		),
+	];
+}
+
+export function trackTemplateChips(chips: readonly ComposerChip[]) {
+	return {
+		get chips() {
+			return chips;
+		},
+		onEdit(from: number, to: number, source?: TemplateSlot) {
+			if (!chips.length) return;
+			const copied = source
+				? shift(
+						chips.filter((c) => c.from >= source.start && c.to <= source.end),
+						-source.start,
+					)
+				: [];
+			chips = editChips(chips, from, to, source ? source.end - source.start : 0, copied);
+		},
 	};
 }
 
@@ -50,6 +79,18 @@ export function submissionText(
 	if (!trimmed.startsWith("/") || chips.some((c) => c.kind === "paste")) return text;
 	const name = trimmed.slice(1).split(/\s/, 1)[0];
 	return commands.some((command) => command.name === name) ? trimmed : text;
+}
+
+export function submissionDraft(
+	draft: ComposerDraft,
+	commands: readonly { name: string }[],
+): ComposerDraft {
+	const text = submissionText(draft.text, draft.chips, commands);
+	if (text === draft.text) return draft;
+	return {
+		text,
+		chips: text ? shift(draft.chips, draft.text.trimStart().length - draft.text.length) : [],
+	};
 }
 
 export function activeMention({ text, chips }: ComposerDraft, caret: number) {

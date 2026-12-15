@@ -1,5 +1,45 @@
 import { expect, test } from "bun:test";
-import { activeMention, editDraft, restoreDraft, submissionText } from "./composerDraft";
+import { finalizeTemplateSlotSession } from "@/prompt";
+import {
+	activeMention,
+	editDraft,
+	restoreDraft,
+	submissionDraft,
+	submissionText,
+	trackTemplateChips,
+} from "./composerDraft";
+
+test("finalization maps both file references through a backward mirror and two untouched markers", () => {
+	const tracked = trackTemplateChips([{ kind: "file", from: 6, to: 11 }]);
+	const text = finalizeTemplateSlotSession(
+		"X Y Z @file",
+		{
+			activeIndex: 3,
+			slots: [
+				{ start: 0, end: 1, group: 0, filled: false },
+				{ start: 2, end: 3, group: 1, filled: false },
+				{ start: 4, end: 5, group: 2, filled: false },
+				{ start: 6, end: 11, group: 1, filled: true, edited: true },
+			],
+		},
+		{ preserveSpacing: true, onEdit: tracked.onEdit },
+	);
+	expect({ text, chips: tracked.chips }).toEqual({
+		text: " @file @file",
+		chips: [
+			{ kind: "file", from: 1, to: 6 },
+			{ kind: "file", from: 7, to: 12 },
+		],
+	});
+});
+
+test("submission keeps file ranges aligned with a trimmed slash command", () => {
+	expect(
+		submissionDraft({ text: "   /review @a  ", chips: [{ kind: "file", from: 11, to: 13 }] }, [
+			{ name: "review" },
+		]),
+	).toEqual({ text: "/review @a", chips: [{ kind: "file", from: 8, to: 10 }] });
+});
 
 test("only command boundaries are trimmed, not pasted code or log lines", () => {
 	expect(submissionText("  /skill:review \n", [], [{ name: "skill:review" }])).toBe(

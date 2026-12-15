@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
-import { type FieldCandidate, isDictationField } from "./field";
+import {
+	type FieldCandidate,
+	fieldWriter,
+	isDictationField,
+	registerDictationEditor,
+} from "./field";
 
 function field(
 	tagName: string,
@@ -37,4 +42,35 @@ test("non-text inputs, read-only or disabled fields, the editor and the terminal
 	expect(isDictationField(field("TEXTAREA", { inside: ".monaco-editor" }))).toBe(false);
 	expect(isDictationField(field("TEXTAREA", { inside: ".xterm" }))).toBe(false);
 	expect(isDictationField(field("DIV"))).toBe(false);
+});
+
+test("a registered editor still takes the final that arrives after its field lost focus", () => {
+	const saved = ["document", "HTMLInputElement", "HTMLTextAreaElement"].map(
+		(key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const,
+	);
+	const values = {
+		document: { activeElement: null },
+		HTMLInputElement: class {},
+		HTMLTextAreaElement: class {},
+	};
+	for (const [key, value] of Object.entries(values))
+		Object.defineProperty(globalThis, key, { configurable: true, value });
+	try {
+		const element = {} as HTMLElement;
+		const writes: [string, number][] = [];
+		const unregister = registerDictationEditor(element, () => ({
+			before: "Please",
+			after: "",
+			replace: (text, caret) => void writes.push([text, caret]),
+		}));
+		const writer = fieldWriter(element);
+		writer.replace("review changes");
+		unregister();
+		expect(writes).toEqual([[" review changes", 15]]);
+	} finally {
+		for (const [key, descriptor] of saved) {
+			if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+			else Reflect.deleteProperty(globalThis, key);
+		}
+	}
 });

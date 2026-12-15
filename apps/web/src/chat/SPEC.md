@@ -1557,7 +1557,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   files (`pasteMayHideFiles`: a `Files`, `text/uri-list` or image type, empty text, or text that is a file
   list by contracts' `copiedFilePaths` — `file://` URIs or GNOME's copied-files text, never bare paths, which
   paste as text); that paste is taken over and, when the bridge has nothing, its own
-  text is inserted with `execCommand("insertText")` (undo intact), and announced files the desktop could not
+  text takes the chat's normal paste transaction (including folding and undo) or the workspace textarea's
+  `execCommand("insertText")` fallback. Announced files the desktop could not
   list toast "Couldn't read the copied files" (a rejected read counts as `unreadable`). The read is pending work on the
   draft it was pasted into (`reserve()`: the "Attaching…" chip, sends refused, so Enter cannot send the text
   ahead of the screenshot) until its answer is applied; a paste during an upload is ignored. A late answer
@@ -1593,12 +1594,19 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   keep completing. A plain clipboard paste over 10 lines **or** 1000 UTF-16 units after newline normalization
   collapses in place. No disk write, placeholder syntax or automatic recognition on recall. Clipboard and
   submission expand atoms in order, including indentation and line breaks. Only recognized slash commands
-  without a folded paste trim surrounding whitespace. Template mirrors copy the chips with the slot text;
-  removing unfilled markers must not reformat other text. Clicking an atom or pressing F2 beside it turns it into
-  editable text; movement and deletion cross it as a unit and undo restores it. Undo belongs to the
-  mounted editor, not the session; the runtime retains text and ranges ([[submodule-web-store]]).
+  without a folded paste trim surrounding whitespace. Recognize commands from the session snapshot plus
+  native commands, independently of menu refreshes; native parsing must not trim again. Template mirrors
+  copy chips with the slot text; removing unfilled markers shifts ranges without reformatting other text.
+  Recover failed sends and interrupts from that finalized snapshot, not the unexpanded draft. Clicking an atom or pressing F2 beside it turns it into
+  editable text. Word deletion stops at the chip or deletes just the chip when adjacent. Undo and redo
+  restore the matching slot ranges, flags and active index without replaying the edit as typing. Slot state
+  travels in an invertible history step, not document attributes: changing root markup replaces the DOM
+  during IME composition. Slot navigation alone creates no undo event; inversion uses the last selection
+  of slots for that document. History belongs to the mounted editor, not the session; the runtime retains
+  text and ranges ([[submodule-web-store]]).
   Markdown is a visual hint only. Inline decorations retain the literal delimiters of emphasis, headings,
   links and code; they never parse a hidden paste, turn links into actions, import HTML or change what is sent.
+  Chips interrupt inline spans but do not close a visible code fence.
   Active template and slash argument decorations take priority so the current target stays legible.
   Use the existing Markdown lexer on visible lines, not a second syntax parser. Limit decorations to 1,000
   across the first 16,000 visible UTF-16 units, skipping inline lexing of lines over 4,000. This bounds
@@ -2630,8 +2638,9 @@ Unknown custom messages retain their existing behavior.
   from *any* consumer. `model.list` answers from *before* the
   detached refresh it triggers, so it is never a basis for concluding a model is gone);
   `react-markdown` / `remark-gfm` / code highlighting (via `lib/highlightCode`; a streaming fence
-  shows its last highlight plus the newer text as plain until the worker catches up); `marked` (block lexer
-  for `markdownBlocks` splitting only, never for rendering); `@thinkrail/ext-visualize/web`
+  shows its last highlight plus the newer text as plain until the worker catches up); `marked` (block lexing for
+  `markdownBlocks` and bounded inline lexing for composer decorations, never for HTML rendering);
+  `@tiptap/core` and `@tiptap/pm` (chat composer only); `@thinkrail/ext-visualize/web`
   (`Markdown` consumes `MermaidView`; `mermaid` stays lazy inside the extension);
   `@thinkrail/extension-api/web`; `react-virtuoso`; `@remixicon/react`; `@thinkrail/ui/*`;
   `components/useNow`; `lib`.

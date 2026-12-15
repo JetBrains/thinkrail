@@ -24,12 +24,12 @@ export function composerMarkdown({ text, chips }: ComposerDraft): ComposerHighli
 			highlights.push({ from, to, attrs: { class: CLASSES[kind], "data-markdown": kind } });
 	};
 	let start = 0;
+	let fence: string | undefined;
 	let budget = MAX_VISIBLE_TEXT;
 	function segment(end: number) {
 		if (end <= start || budget <= 0 || highlights.length >= MAX_HIGHLIGHTS) return;
 		const visible = text.slice(start, Math.min(end, start + budget));
 		budget -= visible.length;
-		let fence: string | undefined;
 		let offset = start;
 		for (const line of visible.split("\n")) {
 			if (highlights.length >= MAX_HIGHLIGHTS) break;

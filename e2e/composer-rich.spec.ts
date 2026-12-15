@@ -1,6 +1,10 @@
 import { expect, type Locator, test } from "@playwright/test";
 import { openWorkspaceChat } from "./fixtures/app";
-import { copyComposerText as copy, setComposerSelection } from "./fixtures/composer";
+import {
+	composerSelection,
+	copyComposerText as copy,
+	setComposerSelection,
+} from "./fixtures/composer";
 import { shot } from "./fixtures/screenshots";
 
 async function paste(input: Locator, text: string) {
@@ -220,37 +224,68 @@ test("long clipboard text replaces only the selection, survives a tab switch and
 	expect(await input.textContent()).toBe(expected);
 });
 
-test("a refused frame restores its folded draft before any new input", async ({ page }) => {
-	let refuse: (() => void) | undefined;
-	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
-		const server = browser.connectToServer();
-		browser.onMessage((message) => {
-			const frame = JSON.parse(String(message));
-			if (frame.method !== "session.prompt") return server.send(message);
-			refuse = () =>
-				browser.send(
-					JSON.stringify({
-						id: frame.id,
-						ok: false,
-						error: "Too big",
-						errorCode: "FRAME_TOO_LARGE",
-					}),
-				);
-		});
+for (const text of [
+	"   /review SPEC.md repository ",
+	"    /model extra\n".repeat(12),
+	"    /compact extra\n".repeat(12),
+]) {
+	test(`submission recognizes ${text.trim().split(" ")[0]} without opening the slash menu or promoting folded indentation`, async ({
+		page,
+	}) => {
+		const sent = observePrompts(page);
+		await openWorkspaceChat(page);
+		const input = page.getByTestId("chat-input");
+		await input.focus();
+		await paste(input, text);
+		await expect(input.locator('[data-composer-chip="paste"]')).toHaveCount(
+			text.includes("\n") ? 1 : 0,
+		);
+		await input.press("Enter");
+		await expect.poll(() => sent.at(-1)).toBe(text.includes("\n") ? text : text.trim());
 	});
-	await openWorkspaceChat(page);
-	const input = page.getByTestId("chat-input");
-	const log = "    trace\n".repeat(12);
-	await input.focus();
-	await paste(input, log);
-	await input.press("Enter");
-	await expect(input).toHaveJSProperty("textContent", "");
-	await input.fill("new draft");
-	await expect.poll(() => !!refuse).toBe(true);
-	refuse?.();
-	await expect(input.locator('[data-composer-chip="paste"]')).toHaveCount(1);
-	expect(await copy(input)).toBe(`${log}\n\nnew draft`);
-});
+}
+
+for (const template of [false, true]) {
+	test(`a refused frame restores its folded ${template ? "mirrored template" : "draft"} before any new input`, async ({
+		page,
+	}) => {
+		let refuse: (() => void) | undefined;
+		await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
+			const server = browser.connectToServer();
+			browser.onMessage((message) => {
+				const frame = JSON.parse(String(message));
+				if (frame.method !== "session.prompt") return server.send(message);
+				refuse = () =>
+					browser.send(
+						JSON.stringify({
+							id: frame.id,
+							ok: false,
+							error: "Too big",
+							errorCode: "FRAME_TOO_LARGE",
+						}),
+					);
+			});
+		});
+		await openWorkspaceChat(page);
+		const input = page.getByTestId("chat-input");
+		const log = "    trace\n".repeat(12);
+		await input.focus();
+		if (template) {
+			await input.fill("/rena");
+			await page.locator('[data-testid="slash-command"][data-source="prompt"]').first().click();
+			await expect(page.getByTestId("slot-hint")).toContainText("slot 1/2");
+		}
+		await paste(input, log);
+		await input.press("Enter");
+		await expect(input).toHaveJSProperty("textContent", "");
+		await input.fill("new draft");
+		await expect.poll(() => !!refuse).toBe(true);
+		refuse?.();
+		await expect(input.locator('[data-composer-chip="paste"]')).toHaveCount(template ? 2 : 1);
+		const restored = template ? `Rename ${log} and update every ${log} reference.` : log;
+		expect(await copy(input)).toBe(`${restored}\n\nnew draft`);
+	});
+}
 
 test("cut copies the complete selection as plain text and undo restores the folded draft", async ({
 	page,
@@ -290,4 +325,78 @@ test("only picking a file creates a chip, undo restores it after editing", async
 	await expect(input).toHaveText("compare @README.md @README.md");
 	await input.press("ControlOrMeta+z");
 	await expect(chip).toHaveCount(1);
+});
+
+const wordDelete = process.platform === "darwin" ? "Alt" : "Control";
+
+test("word deletion stops at a folded paste and removes an adjacent chip alone, both ways", async ({
+	page,
+}) => {
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	const chips = input.locator('[data-composer-chip="paste"]');
+	const log = "  error: build failed\n".repeat(11);
+	await input.focus();
+	await page.keyboard.type("word");
+	await paste(input, log);
+	await page.keyboard.type("hello");
+	await expect(chips).toHaveCount(1);
+
+	await page.keyboard.press(`${wordDelete}+Backspace`);
+	await expect(chips).toHaveCount(1);
+	await expect.poll(() => composerSelection(input)).toEqual({ start: 4, end: 4 });
+	await page.keyboard.press(`${wordDelete}+Backspace`);
+	await expect(chips).toHaveCount(0);
+	await expect(input).toHaveJSProperty("textContent", "word");
+	await page.keyboard.press("ControlOrMeta+z");
+	await expect(chips).toHaveCount(1);
+	expect(await copy(input)).toBe(`word${log}`);
+
+	await page.keyboard.press("ArrowLeft");
+	await page.keyboard.press(`${wordDelete}+Delete`);
+	await expect(chips).toHaveCount(1);
+	await expect.poll(() => composerSelection(input)).toEqual({ start: 0, end: 0 });
+	await page.keyboard.press(`${wordDelete}+Delete`);
+	await expect(chips).toHaveCount(0);
+	await expect(input).toHaveJSProperty("textContent", "");
+	await page.keyboard.press("ControlOrMeta+z");
+	await expect(chips).toHaveCount(1);
+	expect(await copy(input)).toBe(log);
+});
+
+test("word deletion away from a folded paste keeps native word boundaries both ways", async ({
+	page,
+}) => {
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	const chips = input.locator('[data-composer-chip="paste"]');
+	const log = "    trace line\n".repeat(12);
+	await input.focus();
+	await page.keyboard.type("lead ");
+	await paste(input, log);
+	await page.keyboard.type(" beta gamma");
+	await expect(chips).toHaveCount(1);
+
+	await page.keyboard.press(`${wordDelete}+Backspace`);
+	await page.keyboard.press(`${wordDelete}+Backspace`);
+	await expect.poll(() => composerSelection(input)).toEqual({ start: 6, end: 6 });
+	expect(await copy(input)).toBe(`lead ${log} `);
+	await setComposerSelection(input, 6);
+	await page.keyboard.press(`${wordDelete}+Backspace`);
+	await expect(chips).toHaveCount(1);
+	expect(await copy(input)).toBe(`lead ${log}`);
+
+	await setComposerSelection(input, 5);
+	await page.keyboard.press("ArrowRight");
+	await page.keyboard.type(" next");
+	await setComposerSelection(input, 6);
+	await page.keyboard.press(`${wordDelete}+Delete`);
+	await expect(chips).toHaveCount(1);
+	expect(await copy(input)).toBe(`lead ${log} `);
+
+	await page.keyboard.press("ArrowLeft");
+	await page.keyboard.press(`${wordDelete}+Delete`);
+	await expect(chips).toHaveCount(1);
+	// Windows ends a forward word after its trailing space; the chip still bounds it.
+	expect([` ${log} `, `${log} `]).toContain(await copy(input));
 });

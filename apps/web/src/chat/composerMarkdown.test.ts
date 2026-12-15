@@ -9,6 +9,16 @@ function marks(text: string, chips: { kind: "file" | "paste"; from: number; to: 
 }
 
 describe("composerMarkdown", () => {
+	it("keeps an open code fence across a chip without parsing the hidden text", () => {
+		const text = "```ts\n```\n**literal**\n```\n**after**";
+		expect(marks(text, [{ kind: "paste", from: 6, to: 9 }])).toEqual([
+			["code", "```ts"],
+			["code", "**literal**"],
+			["code", "```"],
+			["strong", "**after**"],
+		]);
+	});
+
 	it("decorates literal syntax without changing the text", () => {
 		const text = "# Title\n**bold** and *em* and `code` and [doc](https://x.dev)";
 		expect(marks(text)).toEqual([

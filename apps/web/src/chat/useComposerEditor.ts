@@ -17,6 +17,12 @@ import {
 	toTextOffset,
 } from "./composerDocument";
 import type { ComposerDraft } from "./composerDraft";
+import {
+	COMPOSER_SYNC,
+	composerMeta,
+	composerMetaHistory,
+	withComposerMeta,
+} from "./composerHistory";
 
 export interface ComposerHighlight {
 	from: number;
@@ -24,18 +30,20 @@ export interface ComposerHighlight {
 	attrs: Record<string, string>;
 }
 
-interface EditorProps {
+interface EditorProps<M> {
 	draft: ComposerDraft;
+	meta: M;
+	editMeta: (meta: NonNullable<M>, before: ComposerDraft, after: ComposerDraft, caret: number) => M;
 	attributes: Record<string, string>;
 	highlights: readonly ComposerHighlight[];
 	readOnly: boolean;
 	dictating: boolean;
-	onInput: (draft: ComposerDraft, caret: number) => void;
+	onInput: (draft: ComposerDraft, caret: number, meta: M) => void;
 	onCaret: (caret: number) => void;
 	onKeyDown: (event: KeyboardEvent) => void;
 }
 
-export function useComposerEditor(props: EditorProps) {
+export function useComposerEditor<M>(props: EditorProps<M>) {
 	const host = useRef<HTMLDivElement>(null);
 	const field = useRef<HTMLElement | null>(null);
 	const instance = useRef<Editor | null>(null);
@@ -55,7 +63,18 @@ export function useComposerEditor(props: EditorProps) {
 		if (!host.current) return;
 		const editor = new Editor({
 			element: host.current,
-			extensions: composerExtensions(),
+			extensions: [
+				...composerExtensions(),
+				composerMetaHistory<M>((meta, before, after, head) => {
+					const next = readComposerDoc(after);
+					return current.current.editMeta(
+						meta,
+						readComposerDoc(before),
+						next,
+						toTextOffset(next, head),
+					);
+				}),
+			],
 			...COMPOSER_EDITOR_OPTIONS,
 			editorProps: {
 				handleDOMEvents: {
@@ -82,14 +101,15 @@ export function useComposerEditor(props: EditorProps) {
 			},
 			onTransaction: ({ editor, transaction }) => {
 				if (
-					transaction.getMeta("composerSync") ||
+					transaction.getMeta(COMPOSER_SYNC) ||
 					(!transaction.docChanged && !transaction.selectionSet)
 				)
 					return;
 				const { doc, selection } = editor.state;
 				const draft = readComposerDoc(doc);
 				const offset = toTextOffset(draft, selection.from);
-				if (transaction.docChanged) current.current.onInput(draft, offset);
+				if (transaction.docChanged)
+					current.current.onInput(draft, offset, composerMeta(editor.state));
 				else current.current.onCaret(offset);
 			},
 		});
@@ -105,12 +125,14 @@ export function useComposerEditor(props: EditorProps) {
 				before: draft.text.slice(0, toTextOffset(draft, from)),
 				after: draft.text.slice(toTextOffset(draft, to)),
 				replace(text, caret) {
-					if (editor.isDestroyed || editor.state.doc !== expected) return;
+					if (editor.isDestroyed || current.current.readOnly || editor.state.doc !== expected)
+						return;
 					const tr = editor.state.tr.insertText(text, from, to);
-					tr.setSelection(TextSelection.create(tr.doc, from + caret));
-					editor.view.dispatch(tr.scrollIntoView());
+					if (editor.view.hasFocus())
+						tr.setSelection(TextSelection.create(tr.doc, from + caret)).scrollIntoView();
+					editor.view.dispatch(tr);
 					to = from + text.length;
-					expected = tr.doc;
+					expected = editor.state.doc;
 				},
 			};
 		});
@@ -130,21 +152,25 @@ export function useComposerEditor(props: EditorProps) {
 		instance.current?.createNodeViews();
 	}, [translator]);
 
-	const { draft, attributes, highlights, readOnly } = props;
+	const { draft, meta, attributes, highlights, readOnly } = props;
 	useLayoutEffect(() => {
 		const editor = instance.current;
 		if (!editor) return;
 		const { view, state, schema } = editor;
 		const doc = composerContent(schema, draft);
-		const changed = !doc.eq(state.doc);
+		const changed = !doc.content.eq(state.doc.content);
 		if (changed && (!pending || !draft.text)) {
 			view.updateState(
 				EditorState.create({ doc, plugins: state.plugins, selection: TextSelection.atEnd(doc) }),
 			);
 		} else if (changed) {
 			const tr = closeHistory(state.tr.replaceWith(0, state.doc.content.size, doc.content));
-			tr.setMeta("composerSync", true);
-			view.dispatch(tr);
+			view.dispatch(withComposerMeta(state, tr, meta).setMeta(COMPOSER_SYNC, true));
+			view.dispatch(closeHistory(view.state.tr));
+		}
+		if (composerMeta(view.state) !== meta) {
+			const tr = withComposerMeta(view.state, view.state.tr, meta).setMeta("addToHistory", false);
+			view.dispatch(tr.setMeta(COMPOSER_SYNC, true));
 		}
 		if (pending) {
 			const { start, end, focus } = pending;
@@ -161,7 +187,7 @@ export function useComposerEditor(props: EditorProps) {
 			}
 			setPending(null);
 		} else if (changed) current.current.onCaret(draft.text.length);
-	}, [draft, pending]);
+	}, [draft, meta, pending]);
 
 	useLayoutEffect(() => {
 		const view = instance.current?.view;

@@ -77,7 +77,7 @@ import {
 } from "./Composer";
 import { chatHeaderItems } from "./chatHeaderItems";
 import { compactChat } from "./compaction";
-import { restoreDraft } from "./composerDraft";
+import { type ComposerDraft, restoreDraft } from "./composerDraft";
 import { deriveComposerSuggestions } from "./composerSuggestions";
 import { ExtraUsageNotice } from "./ExtraUsageNotice";
 import { mentionLookup, type OpenChatFile } from "./fileTargets";
@@ -466,6 +466,10 @@ export default function ChatView({
 			: null,
 	);
 
+	const submissionCommands = useMemo(
+		() => mergeNativeChatCommands(t, commands, canRenameChat),
+		[canRenameChat, commands, t],
+	);
 	const mergedCommands = useMemo(
 		() =>
 			mergeNativeChatCommands(
@@ -627,7 +631,12 @@ export default function ChatView({
 			.catch((err) => useAppStore.getState().appendErrorTurn(sessionId, errorText(err)));
 	};
 
-	const performSend = (text: string, attachments: ChatAttachment[], behavior: SubmitBehavior) => {
+	const performSend = (
+		text: string,
+		attachments: ChatAttachment[],
+		behavior: SubmitBehavior,
+		chips: ComposerDraft["chips"] = [],
+	) => {
 		const queued = behavior !== "send" || selectPromptMayQueue(useAppStore.getState(), sessionId);
 		if (!queued && (text || attachments.length > 0)) {
 			transcriptRef.current?.armImmediateTurn();
@@ -653,7 +662,7 @@ export default function ChatView({
 						removing ? translate("chat.view.workspaceRemoving") : errorText(err),
 					);
 				const unsent = removing || code === "FRAME_TOO_LARGE";
-				if (queued || unsent) restoreTextToDraft(text, text.startsWith(draft) ? draftChips : []);
+				if (queued || unsent) restoreTextToDraft(text, chips);
 				if (unsent || (queued && method === "session.prompt"))
 					composerRef.current?.restoreAttachments(attachments);
 				if (!queued) {
@@ -663,19 +672,19 @@ export default function ChatView({
 			});
 	};
 
-	const abortThenSend = (text: string, attachments: ChatAttachment[]) => {
+	const abortThenSend = ({ text, chips }: ComposerDraft, attachments: ChatAttachment[]) => {
 		getTransport()
 			.request("session.abort", { sessionId })
-			.then(() => performSend(text, attachments, "interrupt"))
+			.then(() => performSend(text, attachments, "interrupt", chips))
 			.catch((err) => {
 				useAppStore.getState().appendErrorTurn(sessionId, errorText(err));
-				restoreTextToDraft(text, text.startsWith(draft) ? draftChips : []);
+				restoreTextToDraft(text, chips);
 				composerRef.current?.restoreAttachments(attachments);
 			});
 	};
 
 	const sendWithFiles = (
-		text: string,
+		{ text, chips }: ComposerDraft,
 		attachments: ChatAttachment[],
 		behavior: SubmitBehavior,
 		files: PromptFile[],
@@ -684,8 +693,8 @@ export default function ChatView({
 		uploadPromptFiles(workspaceId, files, upload).then(
 			(paths): ComposerSubmitDisposition => {
 				const full = withAttachedFiles(text, paths);
-				if (behavior === "interrupt") abortThenSend(full, attachments);
-				else performSend(full, attachments, behavior);
+				if (behavior === "interrupt") abortThenSend({ text: full, chips }, attachments);
+				else performSend(full, attachments, behavior, chips);
 				return { accepted: true };
 			},
 			(error: unknown): ComposerSubmitDisposition => ({
@@ -695,13 +704,14 @@ export default function ChatView({
 		);
 
 	const onSubmit = (
-		text: string,
+		submitted: ComposerDraft,
 		attachments: ChatAttachment[],
 		behavior: SubmitBehavior,
 		files: PromptFile[],
 		upload: ComposerUpload,
 	): ComposerSubmitDisposition | Promise<ComposerSubmitDisposition> => {
-		const nativeCommand = parseNativeChatCommand(text.trim(), canRenameChat);
+		const { text, chips } = submitted;
+		const nativeCommand = parseNativeChatCommand(text, canRenameChat);
 		if (nativeCommand?.kind === "compact") {
 			const submissionError = compactSubmissionError(
 				attachments.length > 0,
@@ -724,16 +734,16 @@ export default function ChatView({
 		}
 		const noteSent = () => setLastSent((previous) => ({ text, seq: (previous?.seq ?? 0) + 1 }));
 		if (files.length > 0)
-			return sendWithFiles(text, attachments, behavior, files, upload).then((disposition) => {
+			return sendWithFiles(submitted, attachments, behavior, files, upload).then((disposition) => {
 				if (disposition.accepted) noteSent();
 				return disposition;
 			});
 		noteSent();
 		if (behavior !== "interrupt") {
-			performSend(text, attachments, behavior);
+			performSend(text, attachments, behavior, chips);
 			return { accepted: true };
 		}
-		abortThenSend(text, attachments);
+		abortThenSend(submitted, attachments);
 		return { accepted: true };
 	};
 
@@ -938,6 +948,7 @@ export default function ChatView({
 			awaitingResponse={awaitingResponse}
 			growthLimit={composerGrowthLimit}
 			commands={mergedCommands}
+			submissionCommands={submissionCommands}
 			templatePending={templatePending}
 			mentionCandidates={mentionCandidates}
 			recentPrompts={recentPrompts}

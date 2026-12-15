@@ -160,6 +160,92 @@ test.describe("prompt templates in the composer", () => {
 		await expectPromptSent(page, "Rename Widget and update every Widget reference.");
 	});
 
+	async function pickRename(page: Page, input: Locator): Promise<void> {
+		await input.fill("/rena");
+		await page.locator('[data-testid="slash-command"][data-source="prompt"]').first().click();
+		await expectComposerText(input, /^Rename ⟨name⟩ and update every ⟨name⟩ reference\.\s*$/);
+	}
+
+	test("undo and redo across a mirroring Tab restore the slot ranges, active slot and fill state", async ({
+		page,
+	}) => {
+		await openWorkspaceChat(page);
+		const input = page.getByTestId("chat-input");
+		await pickRename(page, input);
+		const hint = page.getByTestId("slot-hint");
+		const highlights = input.getByTestId("slot-highlight");
+
+		await page.keyboard.type("Widget");
+		await input.press("Tab");
+		await expectComposerText(input, /^Rename Widget and update every Widget reference\.\s*$/);
+
+		await input.press("ControlOrMeta+z");
+		await expectComposerText(input, /^Rename Widget and update every ⟨name⟩ reference\.\s*$/);
+		await expect(hint).toContainText("slot 1/2");
+		await expect(highlights.nth(0)).toHaveText("Widget");
+		await expect(highlights.nth(0)).toHaveAttribute("data-slot-state", "active");
+		await expect(highlights.nth(1)).toHaveText("⟨name⟩");
+		await expect(highlights.nth(1)).toHaveAttribute("data-slot-state", "unfilled");
+
+		await input.press("ControlOrMeta+Shift+z");
+		await expectComposerText(input, /^Rename Widget and update every Widget reference\.\s*$/);
+		await expect(hint).toContainText("slot 2/2");
+		await expect(highlights.nth(0)).toHaveAttribute("data-slot-state", "filled");
+		await expect(highlights.nth(1)).toHaveText("Widget");
+		await expect(highlights.nth(1)).toHaveAttribute("data-slot-state", "active");
+
+		await input.press("ControlOrMeta+z");
+		await expect(hint).toContainText("slot 1/2");
+		await input.press("Enter");
+		await expectPromptSent(page, "Rename Widget and update every Widget reference.");
+	});
+
+	test("undoing grouped slot typing restores the untouched markers the send strips", async ({
+		page,
+	}) => {
+		await openWorkspaceChat(page);
+		const input = page.getByTestId("chat-input");
+		await pickRename(page, input);
+
+		await page.keyboard.type("Widget");
+		await expectComposerText(input, /^Rename Widget and update every ⟨name⟩ reference\.\s*$/);
+		await input.press("ControlOrMeta+z");
+		await expectComposerText(input, /^Rename ⟨name⟩ and update every ⟨name⟩ reference\.\s*$/);
+		await expect(input.getByTestId("slot-highlight").nth(0)).toHaveAttribute(
+			"data-slot-state",
+			"active",
+		);
+
+		await input.press("Enter");
+		await expectPromptSent(page, "Rename and update every reference.");
+	});
+
+	test("undoing the mirror of a folded paste keeps one copy per slot in the send", async ({
+		page,
+	}) => {
+		await openWorkspaceChat(page);
+		const input = page.getByTestId("chat-input");
+		await pickRename(page, input);
+		const log = Array.from({ length: 12 }, (_, i) => `log line ${i + 1}`).join("\n");
+
+		await input.evaluate((field, text) => {
+			const data = new DataTransfer();
+			data.setData("text/plain", text);
+			field.dispatchEvent(
+				new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+			);
+		}, log);
+		await expect(input.locator("[data-composer-chip]")).toHaveCount(1);
+		await input.press("Tab");
+		await expect(input.locator("[data-composer-chip]")).toHaveCount(2);
+
+		await input.press("ControlOrMeta+z");
+		await expect(input.locator("[data-composer-chip]")).toHaveCount(1);
+		await expect(page.getByTestId("slot-hint")).toContainText("slot 1/2");
+		await input.press("Enter");
+		await expectPromptSent(page, `Rename ${log} and update every ${log} reference.`);
+	});
+
 	test("the slot highlights tint each gap and track the active slot as Tab steps through", async ({
 		page,
 	}) => {

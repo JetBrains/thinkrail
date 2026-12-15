@@ -243,6 +243,36 @@ function deleteChip(dir: -1 | 1): (view: ComposerViewLike) => boolean {
 	};
 }
 
+export function deleteComposerWord(
+	view: ComposerViewLike,
+	dir: -1 | 1,
+	caret: number,
+	target: { from: number; to: number } | undefined,
+): boolean {
+	const { doc } = view.state;
+	const $caret = doc.resolve(caret);
+	if (isComposerChip(dir < 0 ? $caret.nodeBefore : $caret.nodeAfter)) {
+		const pos = dir < 0 ? caret - 1 : caret;
+		const tr = view.state.tr.delete(pos, pos + 1);
+		dispatchIsolated(view, tr.setSelection(TextSelection.create(tr.doc, pos)).scrollIntoView());
+		return true;
+	}
+	if (!target) return false;
+	const far = dir < 0 ? Math.min(target.from, target.to) : Math.max(target.from, target.to);
+	const [from, to] = dir < 0 ? [Math.max(0, far - 1), caret] : [caret, far + 1];
+	if (from >= to) return false;
+	let chip: number | null = null;
+	doc.nodesBetween(from, Math.min(to, doc.content.size), (node, pos) => {
+		if (isComposerChip(node) && (chip === null || (dir < 0 ? pos > chip : pos < chip))) chip = pos;
+		return true;
+	});
+	if (chip === null) return false;
+	const [start, end] = dir < 0 ? [chip + 1, caret] : [caret, chip];
+	const tr = view.state.tr.delete(start, end);
+	view.dispatch(tr.setSelection(TextSelection.create(tr.doc, start)).scrollIntoView());
+	return true;
+}
+
 function insertNewline({ state, dispatch }: ComposerViewLike): boolean {
 	dispatch(state.tr.insertText("\n").scrollIntoView());
 	return true;
@@ -257,6 +287,10 @@ export const composerKeyBindings: Readonly<Record<string, (view: ComposerViewLik
 	F2: revealChipNearCaret,
 	Backspace: deleteChip(-1),
 	Delete: deleteChip(1),
+	"Mod-Backspace": deleteChip(-1),
+	"Alt-Backspace": deleteChip(-1),
+	"Mod-Delete": deleteChip(1),
+	"Alt-Delete": deleteChip(1),
 	ArrowLeft: moveOverChip(-1, false),
 	ArrowRight: moveOverChip(1, false),
 	"Shift-ArrowLeft": moveOverChip(-1, true),
@@ -340,6 +374,19 @@ export function composerPlugins(): Plugin[] {
 							const text = event.data ? normalizeLineEndings(event.data) : "\n";
 							const range = composerDOMRange(view, event.getTargetRanges()[0]);
 							view.dispatch(insertComposerText(view.state, text, range).scrollIntoView());
+							return true;
+						}
+						if (
+							event.inputType === "deleteWordBackward" ||
+							event.inputType === "deleteWordForward"
+						) {
+							const caret = composerDOMRange(view) ?? view.state.selection;
+							if (caret.from !== caret.to) return false;
+							const [range] = event.getTargetRanges();
+							const dir = event.inputType === "deleteWordBackward" ? -1 : 1;
+							const target = range ? composerDOMRange(view, range) : undefined;
+							if (!deleteComposerWord(view, dir, caret.from, target)) return false;
+							event.preventDefault();
 							return true;
 						}
 						const command =

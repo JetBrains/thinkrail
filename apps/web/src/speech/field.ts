@@ -190,7 +190,6 @@ export function fieldWriter(element: HTMLElement): FieldWriter {
 	const { lead, trail } = separators(selection.before, selection.after);
 	return {
 		replace(spoken) {
-			if (document.activeElement !== element) return;
 			selection.replace(
 				spoken ? `${lead}${spoken}${trail}` : "",
 				spoken ? lead.length + spoken.length : 0,

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { dictation } from "./dictation";
-import { announceDictation, fieldWriter } from "./field";
+import { announceDictation, dictationFieldOf, fieldWriter } from "./field";
 
 const owners = new WeakMap<HTMLElement, string>();
 let nextOwner = 0;
@@ -34,8 +34,9 @@ export function useDictatingElement(): HTMLElement | null {
 	return useSyncExternalStore(dictation.subscribe, dictatingElement);
 }
 
-/** Dictates into `element`: locks it, writes through its field writer, and stops on blur or removal. */
-export function startDictation(element: HTMLElement): void {
+/** Dictates into an eligible `element`: locks it, writes through its field writer, and stops on blur or removal. */
+export function startDictation(element: HTMLElement): boolean {
+	if (dictationFieldOf(element) !== element) return false;
 	const owner = ownerOf(element);
 	element.focus();
 	const writer = fieldWriter(element);
@@ -58,6 +59,7 @@ export function startDictation(element: HTMLElement): void {
 	dictation.start({ ownerId: owner, replace: (spoken) => writer.replace(spoken) });
 	active = { owner, element, release };
 	announceDictation(element, true);
+	return true;
 }
 
 export function stopDictation(): void {

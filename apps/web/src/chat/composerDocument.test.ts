@@ -12,6 +12,7 @@ import {
 	composerKeyBindings,
 	composerPlugins,
 	composerSliceText,
+	deleteComposerWord,
 	insertComposerChip,
 	insertComposerText,
 	isLongPaste,
@@ -298,6 +299,121 @@ describe("chips", () => {
 		expect(press(forward, "Delete")).toBe(true);
 		expect(draftOf(forward)).toEqual({ text: "see  now", chips: [] });
 		expect(press(forward, "Backspace")).toBe(false);
+	});
+
+	describe("word deletion stops at a chip", () => {
+		const log = `${lines(11, "trace")}\n`;
+		const at = (view: TestView, offset: number, bias: -1 | 1 = 1) =>
+			toDocPos(draftOf(view), offset, bias);
+		const range = (view: TestView, from: number, to: number) => ({
+			from: at(view, from, -1),
+			to: at(view, to, 1),
+		});
+
+		test("backward deletes only the word typed after a chip even when the native range spans it", () => {
+			const draft: ComposerDraft = {
+				text: `${log}hello`,
+				chips: [{ kind: "paste", from: 0, to: log.length }],
+			};
+			for (const from of [0, log.length]) {
+				const view = viewOf(draft);
+				const end = draft.text.length;
+				expect(deleteComposerWord(view, -1, at(view, end), range(view, from, end))).toBe(true);
+				expect(draftOf(view)).toEqual({ text: log, chips: draft.chips });
+				expect(caretOf(view)).toBe(log.length);
+				press(view, "Mod-z");
+				expect(draftOf(view)).toEqual(draft);
+			}
+		});
+
+		test("forward deletes only the word before a chip", () => {
+			const text = `word${log} tail`;
+			const draft: ComposerDraft = {
+				text,
+				chips: [{ kind: "paste", from: 4, to: 4 + log.length }],
+			};
+			const view = viewOf(draft, 0);
+			expect(deleteComposerWord(view, 1, at(view, 0), range(view, 0, 4 + log.length))).toBe(true);
+			expect(draftOf(view)).toEqual({
+				text: `${log} tail`,
+				chips: [{ kind: "paste", from: 0, to: log.length }],
+			});
+			expect(caretOf(view)).toBe(0);
+		});
+
+		test("the nearest chip bounds the deletion when several precede the caret", () => {
+			const text = `@a mid @b word`;
+			const draft: ComposerDraft = {
+				text,
+				chips: [file(text, "@a"), file(text, "@b")],
+			};
+			const view = viewOf(draft);
+			expect(deleteComposerWord(view, -1, at(view, text.length), range(view, 0, text.length))).toBe(
+				true,
+			);
+			expect(draftOf(view)).toEqual({ text: "@a mid @b", chips: draft.chips });
+		});
+
+		test("a directly adjacent chip is removed alone and undo restores it", () => {
+			const text = `say ${log}`;
+			const draft: ComposerDraft = { text, chips: [{ kind: "paste", from: 4, to: text.length }] };
+			const view = viewOf(draft);
+			expect(deleteComposerWord(view, -1, at(view, text.length), undefined)).toBe(true);
+			expect(draftOf(view)).toEqual({ text: "say ", chips: [] });
+			press(view, "Mod-z");
+			expect(draftOf(view)).toEqual(draft);
+
+			const forward = viewOf(draft, 4, -1);
+			expect(
+				deleteComposerWord(forward, 1, at(forward, 4, -1), range(forward, 4, text.length)),
+			).toBe(true);
+			expect(draftOf(forward)).toEqual({ text: "say ", chips: [] });
+		});
+
+		test("modified Backspace and Delete remove an adjacent chip in its own undo step", () => {
+			const text = `say ${log}`;
+			const draft: ComposerDraft = { text, chips: [{ kind: "paste", from: 4, to: text.length }] };
+			for (const key of ["Mod-Backspace", "Alt-Backspace"]) {
+				const view = viewOf({ text: "say ", chips: [] });
+				pasteComposerText(view, log);
+				type(view, "x");
+				const afterChip = view.state.selection.from - 1;
+				view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, afterChip)));
+				expect(press(view, key)).toBe(true);
+				expect(draftOf(view)).toEqual({ text: "say x", chips: [] });
+				press(view, "Mod-z");
+				expect(draftOf(view)).toEqual({ text: `${text}x`, chips: draft.chips });
+				expect(press(viewOf({ text: "say it", chips: [] }), key)).toBe(false);
+			}
+			for (const key of ["Mod-Delete", "Alt-Delete"]) {
+				const view = viewOf(draft, 4, -1);
+				expect(press(view, key)).toBe(true);
+				expect(draftOf(view)).toEqual({ text: "say ", chips: [] });
+				expect(press(viewOf({ text: "say it", chips: [] }, 0), key)).toBe(false);
+			}
+		});
+
+		test("leaves native word deletion alone when no chip touches the range", () => {
+			const plain = viewOf({ text: "alpha beta gamma", chips: [] });
+			expect(deleteComposerWord(plain, -1, at(plain, 16), range(plain, 11, 16))).toBe(false);
+			expect(deleteComposerWord(plain, 1, at(plain, 0), range(plain, 0, 5))).toBe(false);
+
+			const text = `lead ${log} hello`;
+			const draft: ComposerDraft = {
+				text,
+				chips: [{ kind: "paste", from: 5, to: 5 + log.length }],
+			};
+			const view = viewOf(draft);
+			const end = text.length;
+			expect(deleteComposerWord(view, -1, at(view, end), range(view, end - 5, end))).toBe(false);
+			expect(deleteComposerWord(view, -1, at(view, end), undefined)).toBe(false);
+			const after = viewOf(draft, 5 + log.length);
+			const start = 5 + log.length;
+			expect(deleteComposerWord(after, 1, at(after, start), range(after, start, start + 6))).toBe(
+				false,
+			);
+			expect(draftOf(view)).toEqual(draft);
+		});
 	});
 
 	test("F2 reveals the chip beside the caret into editable text; undo isolates the reveal", () => {

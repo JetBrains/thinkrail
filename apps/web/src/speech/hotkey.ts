@@ -10,6 +10,11 @@ import { dictationFieldOf, inExcludedRoot } from "./field";
 import type { DictationPhase } from "./session";
 
 export const HOLD_MS = 300;
+const FALLBACK = "[data-dictation-fallback]";
+
+function isEligible(field: HTMLElement): boolean {
+	return dictationFieldOf(field) === field;
+}
 
 export function isDictationChord(
 	event: Pick<KeyboardEvent, "code" | "shiftKey" | "altKey" | "ctrlKey" | "metaKey">,
@@ -29,7 +34,8 @@ export function dictationShortcutLabel(platform?: string): string {
 
 /**
  * The field the chord dictates into: the focused text field, else, when nothing else owns the
- * keyboard (no modal, no other editor focused), the most recently focused chat composer.
+ * keyboard (no modal, no other editor focused), the focused or most recently focused chat composer
+ * while it is editable.
  */
 export function chordTarget(
 	lastFallback: HTMLElement | null,
@@ -46,8 +52,11 @@ export function chordTarget(
 	) {
 		return null;
 	}
-	if (lastFallback?.isConnected) return lastFallback;
-	return document.querySelector<HTMLElement>("[data-dictation-fallback]");
+	const fallback =
+		active?.closest<HTMLElement>(FALLBACK) ??
+		(lastFallback?.isConnected ? lastFallback : null) ??
+		Array.from(document.querySelectorAll<HTMLElement>(FALLBACK)).find(isEligible);
+	return fallback && isEligible(fallback) ? fallback : null;
 }
 
 export interface ChordHandlers {

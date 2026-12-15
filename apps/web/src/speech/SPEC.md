@@ -82,6 +82,9 @@ sends it.
   - **Model-backed editors** may register their own selection and replacement through `registerDictationEditor`.
     The chat editor writes through its document transactions: a DOM Range can go stale after a decoration
     redraw, and a chip label is not the actual text beside a selection. Speech still owns spacing and the lock.
+    - Updates keep landing after a blur: the blur that stops a dictation usually comes before its last
+      final. The editor guards them itself (destroyed editor, document changed since the last write, field
+      read-only while its files copy) and moves the caret or scrolls only while it has focus.
   - **Other contenteditable** takes each update as one `execCommand("insertText")` over the span the previous
     one left, so the editor's own input handling and undo run.
     - The span is re-measured backwards from the caret after every insert, counting grapheme clusters
@@ -176,9 +179,11 @@ extension had to adopt and wire up. It was replaced so voice is a property of th
   - The target is the field being dictated into when it has focus (it is read-only meanwhile, so no
     longer eligible, and a second press must still reach it to stop). Otherwise it is the focused
     eligible field. If none is focused, and no modal layer is open and focus
-    is in no other text entry (Monaco, xterm, a password), it falls back to the most recently focused
-    `[data-dictation-fallback]` field, the chat composer, else the first one on the page. The chord
-    focuses it. Otherwise the chord passes through untouched.
+    is in no other text entry (Monaco, xterm, a password), it falls back to the focused or most recently
+    focused `[data-dictation-fallback]` field, the chat composer, else the first eligible one on the page,
+    and focuses it. A read-only composer (copying files) is never the fallback. Otherwise the chord passes
+    through untouched. `startDictation` rechecks eligibility too, so a stale mic cannot start in a
+    read-only field.
   - A tap toggles. A press that started a dictation and is held ≥ 300 ms stops on release
     (push-to-talk). Repeats are swallowed.
 - **An active IME owns its keys** (apps/web's IME rule): the chord and the lock's Enter swallow

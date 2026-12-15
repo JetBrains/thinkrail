@@ -1,7 +1,8 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
+import type { SpeechServerMessage } from "@thinkrail/contracts";
 import {
 	closeSettings,
 	openSettingsSection,
@@ -450,6 +451,108 @@ test("turning voice input off stops a dictation, hides every mic and frees the c
 	await input.blur();
 	await input.focus();
 	await expect(composerMic(page)).toHaveAttribute("data-mic-state", "ready");
+});
+
+async function scriptSpeech(page: Page) {
+	const received: string[] = [];
+	let socket: WebSocketRoute | undefined;
+	await page.routeWebSocket(/\/speech(\?|$)/, (route) => {
+		socket = route;
+		route.onMessage((message) => {
+			if (typeof message !== "string") return;
+			const { type } = JSON.parse(message);
+			received.push(type);
+			if (type !== "start") return;
+			route.send(JSON.stringify({ type: "ready" }));
+			route.send(JSON.stringify({ type: "partial", text: "review" }));
+		});
+	});
+	return {
+		received: () => received,
+		send: (message: SpeechServerMessage) => {
+			if (!socket) throw new Error("The speech socket is not connected");
+			socket.send(JSON.stringify(message));
+		},
+	};
+}
+
+test("a final that arrives after the composer loses focus still lands, without scrolling it or taking focus back", async ({
+	page,
+}) => {
+	const speech = await scriptSpeech(page);
+	await openChat(page);
+	const input = page.getByTestId("chat-input");
+	await expect(composerMic(page)).toHaveAttribute("data-mic-state", "ready");
+	const lines = Array.from({ length: 80 }, (_, index) => `line ${index + 1}`);
+	await input.fill([...lines, "Please"].join("\n"));
+	await page.keyboard.press("ControlOrMeta+Shift+Space");
+	await expect(composerMic(page)).toHaveAttribute("data-mic-state", "listening");
+	await expect(input).toHaveText(/Please review$/, { timeout: 15_000 });
+
+	await page.getByTestId("chat-scroll").click();
+	await expect(input).not.toBeFocused();
+	await expect.poll(speech.received).toContain("stop");
+	const overflow = await input.evaluate((field) => {
+		field.scrollTop = 0;
+		return field.scrollHeight - field.clientHeight;
+	});
+	expect(overflow).toBeGreaterThan(0);
+	speech.send({ type: "final", text: "review changes" });
+	speech.send({ type: "ended" });
+	await expect(composerMic(page)).toHaveAttribute("data-mic-state", "ready", { timeout: 15_000 });
+	await expect(input).toHaveText(/Please review changes$/);
+	await expect(input).not.toBeFocused();
+	expect(await input.evaluate((field) => field.scrollTop)).toBe(0);
+	await input.fill("");
+});
+
+test("the chord never dictates into a composer that is read-only while its files copy", async ({
+	page,
+}) => {
+	await openChat(page);
+	const input = page.getByTestId("chat-input");
+	await expect(composerMic(page)).toHaveAttribute("data-mic-state", "ready");
+	let release = () => {};
+	const gate = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	await page.route("**/attachments/**", async (route) => {
+		await gate;
+		const pass = route.request().failure() === null ? route.continue() : route.abort();
+		await pass.catch(() => undefined);
+	});
+	const uploading = page.getByTestId("composer-files-uploading");
+	try {
+		await page
+			.getByTestId("composer-attach-input")
+			.setInputFiles([
+				{ name: "voice.txt", mimeType: "text/plain", buffer: Buffer.from("notes\n") },
+			]);
+		await input.fill("With the file");
+		await input.press("Enter");
+		await expect(uploading).toBeVisible();
+		await expect(input).toHaveAttribute("aria-readonly", "true");
+		await input.focus();
+		await input.evaluate((field) => {
+			field.addEventListener("keydown", (event) => {
+				if (event instanceof KeyboardEvent && event.code === "Space")
+					field.dataset.chord = "received";
+			});
+		});
+		await page.keyboard.press("ControlOrMeta+Shift+Space");
+		await expect(input).toHaveAttribute("data-chord", "received");
+		await expect(listeningMic(page)).toHaveCount(0);
+		await expectComposerText(input, "With the file");
+		await input.press("Escape");
+		await expect(uploading).toHaveCount(0);
+		await expectComposerText(input, "With the file");
+	} finally {
+		release();
+		await page.unroute("**/attachments/**");
+	}
+	await page.getByTestId("composer-file").getByRole("button").click();
+	await expect(page.getByTestId("composer-file")).toHaveCount(0);
+	await input.fill("");
 });
 
 test("Settings turns voice input off and back on, and Delete frees its files and brings the offer back", async ({

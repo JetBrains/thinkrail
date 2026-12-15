@@ -60,7 +60,8 @@ import {
 	type ComposerDraft,
 	editDraft,
 	restoreDraft,
-	submissionText,
+	submissionDraft,
+	trackTemplateChips,
 } from "./composerDraft";
 import {
 	FOOTER_LINE,
@@ -352,6 +353,7 @@ interface ComposerProps {
 	awaitingResponse: boolean;
 	growthLimit: ComposerGrowthLimit;
 	commands: SlashCommandItem[];
+	submissionCommands: readonly SlashCommandItem[];
 	templatePending: boolean;
 	mentionCandidates: MentionCandidate[];
 	recentPrompts: string[];
@@ -366,7 +368,7 @@ interface ComposerProps {
 	onSelectModel: (selection: ModelSelection) => void;
 	onSelectThinking: (level: ThinkingLevel) => void;
 	onSubmit: (
-		text: string,
+		submitted: ComposerDraft,
 		attachments: ChatAttachment[],
 		behavior: SubmitBehavior,
 		files: PromptFile[],
@@ -427,6 +429,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		awaitingResponse,
 		growthLimit,
 		commands,
+		submissionCommands,
 		templatePending,
 		mentionCandidates,
 		recentPrompts,
@@ -609,6 +612,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		pasteText,
 	} = useComposerEditor({
 		draft,
+		meta: slotSession,
+		editMeta: (session, before, after, offset) =>
+			before.text === after.text
+				? session
+				: applyTemplateSlotEdit(before.text, after.text, offset, session),
 		highlights: highlights.length ? highlights : composerMarkdown(draft),
 		readOnly: uploading,
 		dictating,
@@ -631,12 +639,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					: "overflow-y-auto whitespace-pre-wrap px-12 py-8",
 			),
 		},
-		onInput(next, offset) {
+		onInput(next, offset, session) {
 			setSubmitError(null);
 			const recalled = recallIdxRef.current;
 			if (recalled !== null && next.text !== recentPrompts[recalled]) recallIdxRef.current = null;
-			if (slotSession && value !== next.text)
-				setSlotSession(applyTemplateSlotEdit(value, next.text, offset, slotSession));
+			setSlotSession(session);
 			onChange(next.text, next.chips);
 			setCaret(offset);
 		},
@@ -704,10 +711,10 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		pickerRef.current?.open(query);
 	};
 
-	const submitText = (raw: string, behavior: SubmitBehavior) => {
-		if (!canSubmit(raw)) return;
-		const text = submissionText(raw, chips, commands);
-		const modelQuery = parseModelCommand(text.trim());
+	const submitText = (raw: ComposerDraft, behavior: SubmitBehavior) => {
+		if (!canSubmit(raw.text)) return;
+		const submitted = submissionDraft(raw, submissionCommands);
+		const modelQuery = parseModelCommand(submitted.text);
 		if (modelQuery !== null) {
 			openModelPicker(modelQuery);
 			return;
@@ -738,7 +745,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		let disposition: ComposerSubmitDisposition | Promise<ComposerSubmitDisposition>;
 		try {
 			disposition = onSubmit(
-				text,
+				submitted,
 				images.map(({ name, content }) => ({ name, content })),
 				behavior,
 				files,
@@ -844,7 +851,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			uploading
 				? holdText(text)
 				: canSubmit(text)
-					? submitText(text, behavior)
+					? submitText({ text, chips: [] }, behavior)
 					: replaceDraft(text),
 		insertTemplate: (parsed: ParsedTemplate) => {
 			const transition = beginTemplateSlotSession(parsed);
@@ -873,25 +880,19 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	}));
 
 	const submit = (behavior: SubmitBehavior) => {
-		submitText(
-			finalizeTemplateSlotSession(value, slotSession, { preserveSpacing: true }),
-			behavior,
-		);
+		const tracked = trackTemplateChips(chips);
+		const text = finalizeTemplateSlotSession(value, slotSession, {
+			preserveSpacing: true,
+			onEdit: tracked.onEdit,
+		});
+		submitText({ text, chips: tracked.chips }, behavior);
 	};
 
 	const stepSlot = (direction: 1 | -1) => {
 		if (!slotSession) return;
-		const source = slotSession.slots[slotSession.activeIndex];
-		const copied = source
-			? chips
-					.filter((c) => c.from >= source.start && c.to <= source.end)
-					.map(({ kind, from, to }) => ({ kind, from: from - source.start, to: to - source.start }))
-			: [];
-		let mirrored = draft;
-		const transition = stepTemplateSlotSession(value, slotSession, direction, (target, text) => {
-			mirrored = editDraft(mirrored, target.start, target.end, text, copied);
-		});
-		if (transition.value !== value) onChange(transition.value, mirrored.chips);
+		const tracked = trackTemplateChips(chips);
+		const transition = stepTemplateSlotSession(value, slotSession, direction, tracked.onEdit);
+		if (transition.value !== value) onChange(transition.value, tracked.chips);
 		setSlotSession(transition.session);
 		focusSelection(transition.selection.start, transition.selection.end);
 	};
