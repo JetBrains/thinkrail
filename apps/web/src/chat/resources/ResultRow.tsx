@@ -4,7 +4,7 @@ import type {
 	DelegationRunDetails,
 } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
-import { Button } from "@thinkrail/ui/button";
+import { InlineButton } from "@thinkrail/ui/button";
 import { cn } from "@thinkrail/ui/utils";
 import type { MouseEvent, ReactNode } from "react";
 import {
@@ -186,16 +186,14 @@ export function ResultRow({
 					<div className={headerClass}>{header}</div>
 				)}
 				{onOpen ? (
-					<Button
-						variant="soft-primary"
-						size="s"
+					<InlineButton
 						iconLeft={RiFileList3Line}
 						data-testid="background-result-open"
 						onClick={onOpen}
 						className="shrink-0"
 					>
 						{command ? t("resources.result.openLog") : t("resources.result.transcript")}
-					</Button>
+					</InlineButton>
 				) : null}
 			</div>
 			{expanded && children ? (

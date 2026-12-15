@@ -25,7 +25,7 @@ import type {
 } from "@thinkrail/contracts";
 import type { ToolRenderProps } from "@thinkrail/extension-api/web";
 import { type Translator, useT } from "@thinkrail/locales/react";
-import { Button, withIconClass } from "@thinkrail/ui/button";
+import { Button, InlineButton, withIconClass } from "@thinkrail/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@thinkrail/ui/dialog";
 import { cn } from "@thinkrail/ui/utils";
 import {
@@ -924,9 +924,7 @@ function ArtifactChip({
 	const many = paths.length > 1;
 	const first = paths[0];
 	return (
-		<Button
-			variant="soft-primary"
-			size="s"
+		<InlineButton
 			iconLeft={Icon}
 			{...(many ? { iconRight: expanded ? ChevronDown : ChevronRight } : {})}
 			data-testid={`turn-divider-${id}`}
@@ -944,7 +942,7 @@ function ArtifactChip({
 			}}
 		>
 			{label(paths.length)}
-		</Button>
+		</InlineButton>
 	);
 }
 
@@ -1146,27 +1144,23 @@ export function TurnDivider({
 						/>
 					))}
 					{receipt && onReviewTurn ? (
-						<Button
-							variant="soft-primary"
-							size="s"
+						<InlineButton
 							iconLeft={Eye}
 							data-testid="turn-divider-review"
 							onClick={() => onReviewTurn(receipt.scope)}
 						>
 							{t("chat.divider.reviewTurn")}
-						</Button>
+						</InlineButton>
 					) : null}
 					{running ? (
-						<Button
-							variant="soft-primary"
-							size="s"
+						<InlineButton
 							iconLeft={WorkingStack}
 							data-testid="turn-divider-running"
 							data-resources-opener=""
 							onClick={(event) => running.onOpen(event.currentTarget)}
 						>
 							{t("chat.divider.stillRunning", { count: running.count })}
-						</Button>
+						</InlineButton>
 					) : null}
 				</div>
 				<span className="h-px min-w-0 flex-1 bg-border-muted" />
