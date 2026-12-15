@@ -218,11 +218,15 @@ test("enabling step details keeps the visible row in place while offscreen group
 		await page.getByTestId("show-step-details-toggle").click();
 		await closeSettings(page);
 		await waitForScrollStability(chatScroll);
-		await expect
-			.poll(async () =>
-				Math.abs((await answer.evaluate((row) => row.getBoundingClientRect().top)) - before),
-			)
-			.toBeLessThanOrEqual(4);
+		const delta = async () =>
+			Math.abs((await answer.evaluate((row) => row.getBoundingClientRect().top)) - before);
+		await expect.poll(delta).toBeLessThanOrEqual(4);
+
+		await openSettingsSection(page, "chat");
+		await page.getByTestId("show-step-details-toggle").click();
+		await closeSettings(page);
+		await waitForScrollStability(chatScroll);
+		await expect.poll(delta).toBeLessThanOrEqual(4);
 	} finally {
 		if (!page.isClosed()) {
 			await openSettingsSection(page, "chat");

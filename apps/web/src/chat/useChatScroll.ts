@@ -205,6 +205,18 @@ function topVisibleRow(scroller: HTMLElement): { id: string; top: number } | nul
 	return null;
 }
 
+function centeredVisibleRow(scroller: HTMLElement): { id: string; top: number } | null {
+	const viewport = scroller.getBoundingClientRect();
+	const center = viewport.top + viewport.height / 2;
+	for (const row of scroller.querySelectorAll<HTMLElement>("[data-chat-row-id]")) {
+		const rect = row.getBoundingClientRect();
+		if (row.dataset.chatRowId && rect.height > 0 && rect.top <= center && rect.bottom >= center) {
+			return { id: row.dataset.chatRowId, top: rect.top - viewport.top };
+		}
+	}
+	return topVisibleRow(scroller);
+}
+
 function rowAlignmentTarget(
 	scroller: HTMLElement,
 	row: HTMLElement,
@@ -635,10 +647,11 @@ export function useChatScroll(
 			const survivorOffset = centerY - survivorTop;
 			const survivorInsideDisclosure = Boolean(survivor && disclosure?.contains(survivor));
 			const survivorRow = survivor?.closest<HTMLElement>("[data-chat-row-id]");
-			const topRow = survivorRow ? null : topVisibleRow(scroller);
-			const visibleRowId = survivorRow?.dataset.chatRowId ?? topRow?.id ?? undefined;
+			const fallbackRow = survivorRow ? null : centeredVisibleRow(scroller);
+			const visibleRowId = survivorRow?.dataset.chatRowId ?? fallbackRow?.id ?? undefined;
 			const visibleRowTop =
-				survivorRow?.getBoundingClientRect().top ?? (topRow ? viewport.top + topRow.top : 0);
+				survivorRow?.getBoundingClientRect().top ??
+				(fallbackRow ? viewport.top + fallbackRow.top : 0);
 			const resolveVisibleRow = () =>
 				visibleRowId
 					? (Array.from(scroller.querySelectorAll<HTMLElement>("[data-chat-row-id]")).find(

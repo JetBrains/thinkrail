@@ -450,9 +450,11 @@ never evicted — growth is bounded by manual toggles). A manual toggle always w
 defaults *and* over a virtualization remount. Changing `showStepDetails` is one geometry update, not
 one per mounted fold: the `StepDetailsProvider` sits once above the list, and the first fold the shared
 default moves anchors the change through `prepareFoldChange` (the visible row/survivor at the viewport
-centre, or — when a dialog covers the chat so `elementFromPoint` hits the overlay — the topmost visible
-row by geometry; its resolver reads the row's later position, so every row the batch resizes is
-compensated), so offscreen groups expanding above the reader do not displace the row being read. `FoldGeometryProvider` is the transcript's explicit pre/post
+centre, or — when a dialog covers the chat so `elementFromPoint` hits the overlay — the row spanning the
+viewport centre by geometry, else the topmost visible row; its resolver reads the row's later position,
+so every row the batch resizes is compensated), so offscreen groups expanding above the reader do not
+displace the row being read. The batch identity is the provider's memoized `StepDetails` value, which
+changes with the default (never a nested literal the compiler can hoist). `FoldGeometryProvider` is the transcript's explicit pre/post
 change seam: every fold header registers a stable row-derived id through `useFold`, including `Collapsible`
 and fallback-driven auto expansion/collapse. It routes detached anchor stabilization through
 `ReadingBandController`'s single motion channel and refreshes from the changing row's measured geometry.

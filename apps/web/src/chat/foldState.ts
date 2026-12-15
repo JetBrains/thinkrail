@@ -51,17 +51,16 @@ export function FoldGeometryProvider({
 
 interface StepDetails {
 	readonly expanded: boolean;
-	readonly batch: object;
 }
 
-const STEP_DETAILS_OFF: StepDetails = { expanded: false, batch: {} };
+const STEP_DETAILS_OFF: StepDetails = { expanded: false };
 const StepDetailsContext = createContext<StepDetails>(STEP_DETAILS_OFF);
-const anchoredDetailBatches = new WeakSet<object>();
+const anchoredDetailDefaults = new WeakSet<object>();
 
 /** Claims the one anchor correction a shared detail-default change may run. */
-export function claimDetailAnchor(batch: object): boolean {
-	if (anchoredDetailBatches.has(batch)) return false;
-	anchoredDetailBatches.add(batch);
+export function claimDetailAnchor(detail: object): boolean {
+	if (anchoredDetailDefaults.has(detail)) return false;
+	anchoredDetailDefaults.add(detail);
 	return true;
 }
 
@@ -73,21 +72,18 @@ export function StepDetailsProvider({
 	defaultExpanded: boolean;
 	children: ReactNode;
 }) {
-	const value = useMemo<StepDetails>(
-		() => ({ expanded: defaultExpanded, batch: {} }),
-		[defaultExpanded],
-	);
+	const value = useMemo<StepDetails>(() => ({ expanded: defaultExpanded }), [defaultExpanded]);
 	return createElement(StepDetailsContext.Provider, { value }, children);
 }
 
 export function useDetailFold(id: string, fallback = false): [boolean, FoldToggle, FoldAnchorRef] {
 	const detail = useContext(StepDetailsContext);
 	const previousDetail = useRef(detail);
-	const batch = previousDetail.current === detail ? undefined : detail.batch;
+	const changed = previousDetail.current === detail ? undefined : detail;
 	useLayoutEffect(() => {
 		previousDetail.current = detail;
 	}, [detail]);
-	return useFold(id, detail.expanded || fallback, batch);
+	return useFold(id, detail.expanded || fallback, changed);
 }
 
 export function useFoldGeometry(): PrepareFoldChange {
