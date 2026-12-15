@@ -57,6 +57,7 @@ test("each island's model bubble matches the island's height and Send squares it
 			?.slice(prefix.length);
 	for (const island of Object.values(ISLAND)) {
 		expect(px(island.model, "size-")).toBe(px(island.shell, "h-"));
+		expect(px(island.model, "size-")).toBe(String(island.modelSize));
 		expect(px(island.send, "w-")).toBe(px(island.editor, "h-"));
 	}
 });

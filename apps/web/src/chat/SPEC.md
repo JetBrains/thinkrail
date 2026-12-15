@@ -1369,7 +1369,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   in every connected client), and a
   **zoomed-stage preview pane** + **scope picker** — see the next bullet),
   **`ModelEffortPicker`** (the one **model · effort pill** — or, as `variant="bubble"`, the composer's
-  ring-and-glyph bubble trigger over the same popover —, also mounted by `NewWorkspaceDialog` in
+  glyph-only bubble trigger over the same popover, its effort on a ring or, given `frame`, on the button's
+  own border —, also mounted by `NewWorkspaceDialog` in
   pre-session mode and by Settings › Models for its Chat model and Review model pairs — the Settings
   props are below). Decision: a chat's model and effort
   are **one fact with two parts**, shown by one borderless trigger (`[vendor glyph] name ▂▄▆ level
@@ -1628,9 +1629,17 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     click never expands the box under the pointer (the frame then focuses the field); a press on the field's
     own text keeps native handling, so it places the caret where clicked (review finding, 2026-12); collapsing resets the field's scroll so a draft previews its start.
   - **Model bubble** (user-settled 2026-12, round 5): the row's first element, left of the island, is a
-    `ModelEffortPicker` in its `bubble` variant (`model-bubble`) — the provider glyph inside an **effort
-    ring** whose arc fills by the level's rank among the model's reasoning levels (`effortShare`, the bars'
-    scale; empty for off) in the level's tone. Hover names `model · effort`; a click opens the same picker
+    `ModelEffortPicker` in its `bubble` variant (`model-bubble`) — the provider glyph (16px in the 36px
+    bubble) with the effort drawn **on the button's frame** (`EffortFrame`, user-settled 2026-12,
+    `effort-border` mockup A): a 2px band over the 1px border, clockwise from the top centre, as long as
+    the level's rank among the model's reasoning levels (`effortShare`, the bars' scale) in the level's
+    tone — so the top level, **max** where the model has it, closes the contour, and off shows the plain
+    border. The band is one `pathLength`-normalised SVG rect on the padding box (`rx` = the 6px radius less
+    the border); its start offset is the top edge's half-straight over the perimeter, computed from the
+    island's `modelSize` in `composerGeometry`, so the 24px header bubble starts at its own centre too.
+    *Superseded:* an effort ring inside the button around a 14px glyph — two concentric outlines in 36px.
+    The expanded composer's narrow-footer bubble (`PICKER_BUBBLE`, 28px, borderless) keeps the ring
+    (user decision: the expanded composer does not change). Hover names `model · effort`; a click opens the same picker
     popover. It stops focus propagation like the island bubbles, so choosing a model never opens the field,
     even over an unfocused draft. Expanded, it is gone: the footer has the picker. With no current model it
     is a labelled **Select model** chip (review finding, 2026-12), and under a 320px chat it hides so the

@@ -50,7 +50,7 @@ import {
 	useState,
 } from "react";
 import { CopyButton } from "./CopyButton";
-import { EffortRing, ModelEffortPill, TONE_TEXT } from "./ModelEffortLabel";
+import { EffortFrame, EffortRing, ModelEffortPill, TONE_TEXT } from "./ModelEffortLabel";
 import {
 	CENTRAL_KIND_TAG,
 	COSTLY_LEVELS,
@@ -116,6 +116,7 @@ export interface ModelEffortPickerProps {
 	fitContainer?: boolean;
 	onTriggerKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void;
 	variant?: "pill" | "bubble";
+	frame?: number;
 	testId?: string;
 	onOpenChange?: (open: boolean) => void;
 }
@@ -123,7 +124,7 @@ export interface ModelEffortPickerProps {
 const PILL_TRIGGER =
 	"flex h-32 min-w-0 items-center gap-8 rounded-sm px-8 tr-text-ui text-text-default transition-colors hover:bg-control-bg-hovered focus-visible:focus-ring data-[open=true]:bg-control-bg-selected";
 const BUBBLE_TRIGGER =
-	"flex shrink-0 items-center justify-center rounded-md transition-colors hover:bg-control-bg-hovered focus-visible:focus-ring data-[open=true]:bg-control-bg-selected";
+	"relative flex shrink-0 items-center justify-center rounded-md transition-colors hover:bg-control-bg-hovered focus-visible:focus-ring data-[open=true]:bg-control-bg-selected";
 
 const FIT_PADDING = 8;
 const DEFAULT_PAIR_ROW = "default:pair";
@@ -356,6 +357,7 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 			fitContainer = false,
 			onTriggerKeyDown,
 			variant = "pill",
+			frame,
 			testId = "model-selector",
 			onOpenChange,
 		},
@@ -564,10 +566,12 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 		const pillModel = defaultOption?.active ? (following?.model ?? null) : current;
 		const pillLevel = following?.thinkingLevel ?? level;
 
+		const iconSize =
+			variant === "bubble" && frame !== undefined && frame > 24 ? "size-16" : "size-14";
 		const pillIcon = defaultOption?.active ? (
-			<Sparkles className="size-14 shrink-0 text-text-muted" />
+			<Sparkles className={cn(iconSize, "shrink-0 text-text-muted")} />
 		) : pillModel ? (
-			<ProviderGlyph provider={pillModel.provider} className="size-14 text-text-muted" />
+			<ProviderGlyph provider={pillModel.provider} className={cn(iconSize, "text-text-muted")} />
 		) : null;
 		const pillName = defaultOption?.active
 			? t("common.default")
@@ -592,7 +596,16 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 				}}
 				className={cn(bubble ? BUBBLE_TRIGGER : PILL_TRIGGER, className)}
 			>
-				{bubble ? (
+				{bubble && frame ? (
+					<>
+						{pillIcon ?? <Chip className={cn(iconSize, "shrink-0 text-text-muted")} />}
+						<EffortFrame
+							level={pillModel ? pillLevel : undefined}
+							levels={pillModel?.thinkingLevels ?? []}
+							size={frame}
+						/>
+					</>
+				) : bubble ? (
 					<EffortRing
 						level={pillModel ? pillLevel : undefined}
 						levels={pillModel?.thinkingLevels ?? []}

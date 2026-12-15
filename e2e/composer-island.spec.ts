@@ -74,7 +74,10 @@ test("the island's model bubble names model and effort and opens the picker with
 	const shell = await box(page.getByTestId("chat-composer-shell"));
 	const left = await box(bubble);
 	expect(left.x + left.width).toBeLessThanOrEqual(shell.x);
-	await expect(bubble.getByTestId("effort-ring")).toBeVisible();
+	// The fixture model runs at off: the plain border, with neither a frame band nor the retired ring.
+	await expect(bubble).toHaveAttribute("aria-label", / · off$/);
+	await expect(bubble.getByTestId("effort-frame")).toHaveCount(0);
+	await expect(bubble.getByTestId("effort-ring")).toHaveCount(0);
 
 	await bubble.click();
 	await expect(picker).toBeVisible();
