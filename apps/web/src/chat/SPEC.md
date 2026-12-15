@@ -343,8 +343,8 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   user stopped the parent) is unanswered, so the round closer goes before it.
 - `divider` — the round-end summary (`TurnDivider` + pure `turnDivider` deriver), anchored the instant a
   round ends. It is **one footer line centered between two thin rules**, led by the outcome and time —
-  “Done in 42s”, “Stopped after 5s”, “Error after 12s” — then tool-call count and the round's chips. In a
-  narrow column the items wrap as whole units and the rules shrink away. The store's textless success
+  “Done in 42s”, “Stopped after 5s”, “Error after 12s” — then tool-call count and the round's chips, each an `InlineButton` set in the line's own type
+  ([[module-ui]] § Inline actions). In a narrow column the items wrap as whole units and the rules shrink away. The store's textless success
   marker renders no row; it times the round and marks it done. The
   outcome comes from the round's last reply first (a failed or `aborted` reply), then the closer, so a
   reloaded chat, which has no success markers, reads the same as a live one. Only a closer error (one with a

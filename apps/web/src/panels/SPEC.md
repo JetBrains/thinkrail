@@ -3005,8 +3005,7 @@ own section. The kebab menu (`plan-menu`, a
   picked, shown or linked; an unmarked document is a working file — — results grouped by their folder, nested under
   the nearest folder that holds results itself (sibling groups with no common result folder share one
   for their top folder), collapsed and newest first, each group row reading "N results · M groups"; a
-  working file folds under the nearest group as one soft-primary **"N working files"** chip (the chat
-  divider's chip, a tree toggle) that expands a Tree of them relative to the group, and working files of no
+  working file folds under the nearest group as one **"N working files"** chip (a `ghost s` tree toggle) that expands a Tree of them relative to the group, and working files of no
   group sit under one chip at the bottom. A result row is the Tree's file row (`ArtifactFileRow`) whose
   hover title says why it counts (picked, shown in the chat, linked in the reply, a document) and whose
   user's pick carries a ★ picked badge and an accent stripe. Grouping lives on the web because it depends
