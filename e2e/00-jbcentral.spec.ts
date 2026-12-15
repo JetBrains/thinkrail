@@ -92,15 +92,15 @@ test("connects and follows external add, replacement, and remove without a host 
 	expect(existsSync(E2E_CENTRAL_ARTIFACT)).toBe(false);
 
 	assertOnlyReviewedArgv();
-	expect(centralInvocations()).toContain("add pi");
-	expect(centralInvocations()).toContain("remove pi");
+	expect(centralInvocations()).toContain("agents add pi");
+	expect(centralInvocations()).toContain("agents remove pi");
 	await expect(card).toHaveAttribute("data-configured", "false");
 });
 
 test("guides absent, outdated, malformed, and failed Central version states", async ({ page }) => {
 	await openAppFresh(page);
-	const central = join(E2E_FAKE_BIN_DIR, "central");
-	const hidden = join(E2E_FAKE_BIN_DIR, "central.hidden");
+	const central = join(E2E_FAKE_BIN_DIR, "air");
+	const hidden = join(E2E_FAKE_BIN_DIR, "air.hidden");
 	renameSync(central, hidden);
 	try {
 		await openProviders(page);
@@ -116,7 +116,7 @@ test("guides absent, outdated, malformed, and failed Central version states", as
 	writeFileSync(E2E_CENTRAL_STATE, "outdated");
 	await page.getByTestId("providers-refresh").click();
 	await waitForCentralState(page, "outdated");
-	await expect(page.getByTestId("jetbrains-outdated")).toContainText("1.3.9");
+	await expect(page.getByTestId("jetbrains-outdated")).toContainText("2.99.0");
 	await page.getByTestId("jetbrains-update").click();
 	await waitForCentralState(page, "supported");
 
@@ -230,7 +230,7 @@ test("a failed Update leaves the outdated guidance in place instead of a false r
 	await page.getByTestId("jetbrains-update").click();
 	await expect(page.getByTestId("jetbrains-error")).toContainText("couldn't update");
 	await waitForCentralState(page, "outdated");
-	await expect(page.getByTestId("jetbrains-outdated")).toContainText("1.3.9");
+	await expect(page.getByTestId("jetbrains-outdated")).toContainText("2.99.0");
 	await expect(page.getByTestId("jetbrains-update")).toBeVisible();
 	expect(centralInvocations()).toContain("update --install");
 
