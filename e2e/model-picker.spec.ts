@@ -189,7 +189,12 @@ test("the island's model bubble draws the chosen effort on its frame", async ({ 
 		await expandModelGroup(page, "e2e-central");
 		await page.locator(CENTRAL_OPTION).first().click();
 		await expect(bubble).toHaveAttribute("aria-label", /^Synthetic JetBrains AI model · /);
+		await page.locator('[data-testid="thinking-option"][data-level="off"]').click();
+		await expect.poll(() => hostLevel(page, workspace.id)).toBe("off");
 		await page.keyboard.press("Escape");
+		await expect(bubble).toHaveAttribute("aria-label", "Synthetic JetBrains AI model · off");
+		await expect(bubble.getByTestId("effort-frame")).toHaveCount(0);
+		await expect(bubble.getByTestId("effort-ring")).toHaveCount(0);
 		await bubble.click();
 		await page.locator('[data-testid="thinking-option"][data-level="high"]').click();
 		await expect.poll(() => hostLevel(page, workspace.id)).toBe("high");
