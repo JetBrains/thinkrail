@@ -234,8 +234,10 @@ paste into the folder, and extensions
   against Air 3.2.0 and its documented output). Candidates are the PATH hit, then the official install
   path; an unrelated or failing PATH hit falls through, the first JetBrains candidate wins, and every later
   probe and action resolves the same way and runs that verified absolute path. With no JetBrains candidate
-  a failed probe stays `probe-failed` and anything else is `absent`: another product's `air` is never
-  `outdated` and never receives `update --install`. Nothing caches the location — a long-running host must
+  only a failure *at the install path* stays `probe-failed` (that file is the installer's, so it is a broken
+  Air); a failing `air` elsewhere is unidentifiable — Go's live-reloader exits non-zero on `--version` — so it
+  reads as `absent` and the user still gets the install plan. Another product's `air` is never `outdated`
+  and never receives `update --install`. Nothing caches the location — a long-running host must
   see installs and removals — so each action pays one extra bounded `--version` spawn.
 
   **Post-mortem — the rename broke the forward-compatibility assumption.** Air 3.0.0 replaced

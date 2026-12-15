@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
 	inspectJbcentral,
 	type JbcentralAdapterDependencies,
@@ -109,8 +109,11 @@ describe("Central version inspection", () => {
 	posix(
 		"classifies below-minimum, newer, prerelease, malformed, absent, and failed probes without raw output",
 		async () => {
+			const installedOnly = { which: () => null, exists: (path: string) => path === LOCAL_AIR };
 			async function inspectOutput(stdout: string, exitCode = 0) {
-				return inspectJbcentral(inspectionDeps({ run: async () => exited(stdout, exitCode) }));
+				return inspectJbcentral(
+					inspectionDeps({ ...installedOnly, run: async () => exited(stdout, exitCode) }),
+				);
 			}
 
 			expect((await inspectOutput("air 2.99.0 (commit: 0000000, built: x)")).status).toEqual({
@@ -145,13 +148,17 @@ describe("Central version inspection", () => {
 				status: { state: "absent" },
 			});
 			expect(
-				(await inspectJbcentral(inspectionDeps({ run: async () => ({ outcome: "timed-out" }) })))
-					.status,
+				(
+					await inspectJbcentral(
+						inspectionDeps({ ...installedOnly, run: async () => ({ outcome: "timed-out" }) }),
+					)
+				).status,
 			).toEqual({ state: "probe-failed", reason: "timed-out" });
 			expect(
 				(
 					await inspectJbcentral(
 						inspectionDeps({
+							...installedOnly,
 							run: async () => {
 								throw new Error(secretOutput);
 							},
@@ -202,6 +209,23 @@ describe("another product's air on PATH", () => {
 		expect(await inspectJbcentral(deps)).toMatchObject({
 			executablePath: LOCAL_AIR,
 			status: { state: "supported" },
+		});
+	});
+
+	posix("a failing air elsewhere on PATH with a free install path reads as absent", async () => {
+		const deps = inspectionDeps({ run: async () => exited("", 2) });
+		expect((await inspectJbcentral(deps)).status).toEqual({ state: "absent" });
+	});
+
+	posix("a failing air at the install path stays an unverifiable probe", async () => {
+		const deps = inspectionDeps({
+			which: () => null,
+			exists: (path) => path === LOCAL_AIR,
+			run: async () => exited("", 2),
+		});
+		expect(await inspectJbcentral(deps)).toMatchObject({
+			executablePath: LOCAL_AIR,
+			status: { state: "probe-failed", reason: "nonzero-exit" },
 		});
 	});
 
@@ -551,18 +575,19 @@ describe("Central command adapter", () => {
 describe("Central process runner (real spawn)", () => {
 	let binDir: string;
 
+	const installed = () => join(binDir, ".local", "bin", "air");
+	const homeOnly = () => ({ env: { HOME: binDir, USERPROFILE: binDir, PATH: "" } });
+
 	function realDeps(script: string): JbcentralAdapterDependencies {
+		mkdirSync(dirname(installed()), { recursive: true });
 		writeFileSync(
-			join(binDir, "air"),
+			installed(),
 			`#!/bin/sh
 ${script}
 `,
 		);
-		chmodSync(join(binDir, "air"), 0o755);
-		return {
-			env: { HOME: binDir, USERPROFILE: binDir, PATH: binDir },
-			exists: () => false,
-		};
+		chmodSync(installed(), 0o755);
+		return homeOnly();
 	}
 
 	beforeEach(() => {
@@ -585,15 +610,8 @@ ${script}
 			state: "probe-failed",
 			reason: "nonzero-exit",
 		});
-		rmSync(join(binDir, "air"));
-		expect(
-			(
-				await inspectJbcentral({
-					env: { HOME: binDir, USERPROFILE: binDir, PATH: binDir },
-					exists: () => false,
-				})
-			).status,
-		).toEqual({ state: "absent" });
+		rmSync(installed());
+		expect((await inspectJbcentral(homeOnly())).status).toEqual({ state: "absent" });
 	});
 
 	posix("stdout at the bound parses, and past it is refused rather than buffered", async () => {

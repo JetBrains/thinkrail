@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
 import {
 	closeSettings,
@@ -23,6 +23,7 @@ import {
 	E2E_CENTRAL_EXTENSION_SOURCE,
 	E2E_CENTRAL_STATE,
 	E2E_FAKE_BIN_DIR,
+	E2E_HOME_DIR,
 	E2E_PI_AGENT_DIR,
 } from "./fixtures/paths";
 
@@ -134,8 +135,21 @@ test("guides absent, outdated, malformed, and failed Central version states", as
 
 	writeFileSync(E2E_CENTRAL_STATE, "probe-error");
 	await page.getByTestId("providers-refresh").click();
-	await waitForCentralState(page, "probe-failed");
-	await expect(page.getByTestId("settings-dialog")).not.toContainText("E2E_CENTRAL_CHILD_SENTINEL");
+	await waitForCentralState(page, "absent");
+	await expect(page.getByTestId("jetbrains-needs-install")).toBeVisible();
+
+	const installed = join(E2E_HOME_DIR, ".local", "bin", "air");
+	mkdirSync(dirname(installed), { recursive: true });
+	renameSync(central, installed);
+	try {
+		await page.getByTestId("jetbrains-recheck").click();
+		await waitForCentralState(page, "probe-failed");
+		await expect(page.getByTestId("settings-dialog")).not.toContainText(
+			"E2E_CENTRAL_CHILD_SENTINEL",
+		);
+	} finally {
+		renameSync(installed, central);
+	}
 	assertOnlyReviewedArgv();
 });
 

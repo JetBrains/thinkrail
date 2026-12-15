@@ -142,6 +142,10 @@ export function jbcentralExtensionPath(deps: JbcentralAdapterDependencies = {}):
 	return join(homeDirectory(deps), ".pi", "agent", "extensions", "jetbrains-central.ts");
 }
 
+function installedExecutable(deps: JbcentralAdapterDependencies): string {
+	return join(homeDirectory(deps), ".local", "bin", airExecutableName(deps));
+}
+
 function candidateExecutables(deps: JbcentralAdapterDependencies): string[] {
 	const env = effectiveEnv(deps);
 	const which = deps.which ?? ((command, searchPath) => Bun.which(command, { PATH: searchPath }));
@@ -149,8 +153,8 @@ function candidateExecutables(deps: JbcentralAdapterDependencies): string[] {
 	const onPath = which(AIR_BIN, env.PATH ?? "");
 	if (onPath && isAbsolute(onPath)) candidates.push(onPath);
 
-	const local = join(homeDirectory(deps), ".local", "bin", airExecutableName(deps));
-	if (!candidates.includes(local) && pathExists(local, deps)) candidates.push(local);
+	const installed = installedExecutable(deps);
+	if (!candidates.includes(installed) && pathExists(installed, deps)) candidates.push(installed);
 	return candidates;
 }
 
@@ -293,13 +297,14 @@ async function probeCandidate(
 }
 
 async function locateJbcentral(deps: JbcentralAdapterDependencies): Promise<JbcentralLocation> {
+	const installed = installedExecutable(deps);
 	let failure: JbcentralLocation | null = null;
 	for (const executablePath of candidateExecutables(deps)) {
 		const probe = await probeCandidate(executablePath, deps);
 		if (probe.kind === "jetbrains")
 			return { kind: "found", executablePath, version: probe.version };
-		if (probe.kind === "failed")
-			failure ??= { kind: "failed", executablePath, reason: probe.reason };
+		if (probe.kind === "failed" && executablePath === installed)
+			failure = { kind: "failed", executablePath, reason: probe.reason };
 	}
 	return failure ?? { kind: "absent" };
 }
