@@ -98,7 +98,9 @@ closed diagnostics"). The reviewer needs no tools of ours — it reads the code 
   `runReview` passes it through `reviewFailureDiagnostic` (`reviewFailure.ts`), which returns only fixed
   words plus a leading HTTP status and a bounded retry delay ("rate limited (HTTP 429), retry in 20s"), or
   nothing, in which case the error keeps the status-only text "The review subagent did not complete
-  (<status>).". Both delivery paths carry that one message: the tool path rejects to the worker with it,
+  (<status>).". Those facts are read only where the provider speaks (the JSON body's `type`/`code`
+  tokens, the prefix status, and the message's opening words before any quote or bracket), so echoed
+  content steers neither the category nor the retry delay. Both delivery paths carry that one message: the tool path rejects to the worker with it,
   and the detached path publishes it on `review.failed` and logs it, per log/SPEC.md's privacy boundary.
 - **The round cap is configured, the counter is factual.** `autoCycles` counts fix rounds delivered
   (`AUTO_CYCLES_TERMINAL`, -1, once the human decides); `recordVerdict` grants another round while
