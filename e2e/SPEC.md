@@ -114,7 +114,7 @@ normal environment, then removes PI's complete ambient provider/cloud credential
 starting Playwright or any host. The hosts also receive the same complete hermetic `PATH` as the default
 suite: the fake bin plus `/usr/bin`, `/bin`, `/usr/sbin`, `/sbin` on POSIX; on Windows, where none of those
 exist, the fake bin plus the directory of the runner's `git.exe`, `%SystemRoot%\System32` and `%SystemRoot%`.
-Those ambient Windows directories are not lane-owned, so setup fails closed if any holds a `pi`, `central` or
+Those ambient Windows directories are not lane-owned, so setup fails closed if any holds a `pi`, `air` or
 `code` under any `PATHEXT` suffix (a `.cmd` forwarder to git cannot replace them: Bun rejects cmd.exe
 metacharacters in `.cmd` arguments, which the host's `git --format=%(…)` calls carry), and every host-PATH
 `pi` guard resolves names with those suffixes. This split is load-bearing: build
@@ -123,7 +123,7 @@ prove Central without an API key, token, Google ADC/project/location, or AWS pro
 web-identity/config source making another provider available. A drift canary derives every uppercase
 environment literal from pi-ai's pinned credential-discovery distribution and requires it in the denylist;
 defensive cloud-source extras remain even when that distribution does not currently name them. No host may
-discover a real `central`, `pi`, or editor executable. The compiled-binary and
+discover a real `air`, `pi`, or editor executable. The compiled-binary and
 packaged-desktop suites remain distinct artifact gates. Each has one lane-free, non-overlapping namespace
 per machine; any artifact run and `e2e:serial` still run sequentially in the same worktree. Artifact
 runners take the same `THINKRAIL_E2E_JOB_SHARD=k/N` and deal their slice the same way across CI machines,
@@ -371,9 +371,9 @@ webview, requires DOM-ready plus host health, and quits through the real Electro
 that smoke under Xvfb with software rendering enabled only in the test environment. The split proves both
 the native-window path and broad browser behavior without introducing two competing clients.
 
-JetBrains Central coverage uses a stateful, independently authored fake executable implementing only the
-argv/exit/postcondition surface ThinkRail invokes (`--version`, `status`, `quota --json`, `add pi`,
-`remove pi`, `login`, `update --install`). Its control file holds **space-separated tokens**, because the version a probe reports,
+JetBrains AI coverage uses a stateful, independently authored fake `air` executable implementing only the
+argv/exit/postcondition surface ThinkRail invokes (`--version`, `status`, `limit --json`, `agents add pi`,
+`agents remove pi`, `gateway start --ensure-updated`, `login`, `update --install`). Its control file holds **space-separated tokens**, because the version a probe reports,
 whether credentials exist, and how an action fails are independent facts about a host: a single-valued control
 made real combinations unrepresentable, and a state that cannot be reached is a failure mode nothing asserts
 (`update --install` refusing while the host is below the minimum needs both at once). It
@@ -406,7 +406,7 @@ ignored quota fields prove account/plan/used/top-up/refill/diagnostics never cro
 The Central specs share one fixture module for panel navigation, lifecycle-state waits, the argv log, and
 the out-of-band host mutations — installing/uninstalling the fake by moving it in and out of the lane's PATH
 directory, and running it directly as a user's own shell would. A host-side invocation deliberately inherits
-none of the host's PATH, so a spec can never reach a real `central`. Because that same log records both
+none of the host's PATH, so a spec can never reach a real `air`. Because that same log records both
 sides, a spec that injects a host invocation asserts *counts* rather than mere presence — that is what
 distinguishes "the app reacted to an external change" from "the app re-ran the action".
 
@@ -846,7 +846,7 @@ Central/editor stubs: `resolveShellEnv()` always probes the login shell at boot 
 fixture answers the probe (recognized by shared's `LOGIN_ENV_MARKER`) with that marker and the same hermetic
 PATH the host was given, and otherwise execs the runner's real shell, keeping terminal specs on a genuine
 shell. Without it the probe would merge developer-machine directories into the hermetic PATH (and import the
-developer's login environment) and a spec could reach a real `central`, `pi`, or editor. (The `.bun/bin` directory name is historical: it once marked the PATH as complete to a short-circuit
+developer's login environment) and a spec could reach a real `air`, `pi`, or editor. (The `.bun/bin` directory name is historical: it once marked the PATH as complete to a short-circuit
 that no longer exists.) Folder selection comes from one picker control file across the source,
 binary, and desktop hosts: plain content returns a path and an `error:<message>` directive forces a
 platform-independent failure. The source host also receives empty `DISPLAY` and `WAYLAND_DISPLAY`, so a

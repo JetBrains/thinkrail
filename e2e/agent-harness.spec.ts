@@ -280,11 +280,11 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 	});
 }
 
-test("read-only Central fake permits inspection and rejects mutations", () => {
+test("read-only Air CLI fake permits inspection and rejects mutations", () => {
 	test.skip(process.platform === "win32");
 	const root = temporaryDirectory();
 	try {
-		const script = fileURLToPath(new URL("./fixtures/bin/central", import.meta.url));
+		const script = fileURLToPath(new URL("./fixtures/bin/air", import.meta.url));
 		const state = join(root, "state");
 		const log = join(root, "log");
 		writeFileSync(state, "");
@@ -297,7 +297,7 @@ test("read-only Central fake permits inspection and rejects mutations", () => {
 		};
 		expect(spawnSync(script, ["--version"], { env }).status).toBe(0);
 		expect(spawnSync(script, ["status"], { env }).status).toBe(0);
-		expect(spawnSync(script, ["add", "pi"], { env }).status).toBe(15);
+		expect(spawnSync(script, ["agents", "add", "pi"], { env }).status).toBe(15);
 		expect(existsSync(join(root, ".pi", "agent", "extensions", "jetbrains-central.ts"))).toBe(
 			false,
 		);

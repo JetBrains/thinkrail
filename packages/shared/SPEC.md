@@ -52,10 +52,11 @@ paste into the folder, and extensions
   a child process ran from goes through;
   `@thinkrail/shared/spawn` → `spawnSyncCaptured()` + `spawnSyncCapturedBytes()` + `spawnDetached()`, the
   hidden-child-process seam every console child the host or CLI launches goes through;
-  `@thinkrail/shared/jbcentral` → the native Central CLI adapter: absolute executable/version/status
-  probing; the minimum supported version and the global opaque PI-extension path; a one-directional auth
-  verdict; an artifact-location watcher; `add pi` / `remove pi` / `login` / `update --install` actions; and
-  the per-OS official install plan. It never edits PI model or credential configuration.
+  `@thinkrail/shared/jbcentral` → the native JetBrains Air CLI (`air`) adapter: verified absolute
+  executable (`resolveJbcentralBin`, `readJbcentralVersion`)/version/status probing; the minimum supported version (`MINIMUM_AIR_VERSION`) and the global
+  opaque PI-extension path; a one-directional auth verdict; an artifact-location watcher; `agents add pi` /
+  `agents remove pi` / `login` / `update --install` / `gateway start` actions; and the per-OS official
+  install plan. It never edits PI model or credential configuration.
 - **/spawn** — `spawnSyncCaptured()` (sync capture → `{ launched, exitCode, timedOut, stdout, stderr }`;
   `timeoutMs` runs the child in its own process group (POSIX), sends the child `SIGTERM` at the deadline
   and, once it exits, `SIGKILL`s the whole group, so grandchildren holding a hang (a hook, an ssh helper)
@@ -210,43 +211,69 @@ paste into the folder, and extensions
   from the *home* state dir `~/.thinkrail` (server `persistence`). (The `.gitignore` *body* the host seeds
   into the scratch dir — a lone `*` — is a one-off inlined at that call site, not a path, so it lives
   there, not here.)
-- **/jbcentral** — the **single Central process/filesystem boundary**. It resolves Central by absolute path,
-  parses a bounded `central --version` result into a compatibility verdict, exposes the
-  global opaque artifact path (`~/.pi/agent/extensions/jetbrains-central.ts`, and the `~/.local/bin/`
-  installer fallback) and existence only, and invokes only the reviewed argv: `status`, `quota --json`,
-  `add pi`, `remove pi`, `login`, `update --install`, and `proxy start --ensure-updated`. Support is a
-  **minimum version only** (`MINIMUM_CENTRAL_VERSION`,
-  `1.4.0` — the first Central release carrying the native PI surface): anything at or above it is supported,
-  lower versions require update, and malformed output is
-  unsupported. There is deliberately **no upper bound** — a newer Central is assumed forward-compatible with
-  the argv this adapter invokes, and gating on it would strand users behind every Central release.
+- **/jbcentral** — the **single Central process/filesystem boundary**. "Central" names the integration (and
+  its `jbcentral` identifiers); the CLI it drives is the **JetBrains Air CLI, `air`**, which the Central CLI
+  was renamed to at 3.0.0. It resolves `air` by absolute path, parses a bounded `air --version` result
+  (`air X.Y.Z (commit: …)`) into a compatibility verdict, exposes the global opaque artifact path
+  (`~/.pi/agent/extensions/jetbrains-central.ts` — Air kept the name — and the `~/.local/bin/` installer
+  fallback) and existence only, and invokes only the reviewed argv: `status`, `limit --json`,
+  `agents add pi`, `agents remove pi`, `login`, `update --install`, and `gateway start --ensure-updated`.
+  Support is a **minimum version only** (`MINIMUM_AIR_VERSION`, `3.0.0` — the installer's Central→Air
+  cutover): anything at or above it is supported, lower versions require update, and a JetBrains version
+  line whose version is not semver is `malformed-version`. Prerelease and build suffixes
+  (`3.2.1-alpha.950`, `+meta`) are valid release-track builds: only the numeric core is compared and sent on
+  the wire, so a 3.0.0 prerelease counts as 3.0.0. There is deliberately **no upper bound** — a newer Air
+  is assumed forward-compatible with the argv this adapter invokes, and gating on it would strand users
+  behind every release. **There is no legacy `central` support, by decision:** the adapter never looks up
+  or runs `central`, so a host with only the old CLI (or only the `central` compatibility shim Air leaves
+  behind) reads as `absent` and gets the Air install plan.
 
-  **Auth and proxy health are separate, one-directional observations from one status probe.** Until Central's
-  requested JSON status surface ships, `central status` exits 0 across these states and emits styled
-  presentation rows. The `Auth` verdict therefore trusts only its single negative marker: `not connected`
+  **`air` is a shared command name, so identity is verified, never assumed.** Posit's R formatter and Go's
+  live-reloader also install an `air`. A candidate is JetBrains Air only when `--version` prints the CLI's
+  build signature, `air <version> (commit: …` — the one shape no other `air` was seen to print (verified
+  against Air 3.2.0 and its documented output). Candidates are the PATH hit, then the official install
+  path; an unrelated or failing PATH hit falls through, the first JetBrains candidate wins, and every later
+  probe and action resolves the same way and runs that verified absolute path. With no JetBrains candidate
+  only a failure *at the install path* stays `probe-failed` (that file is the installer's, so it is a broken
+  Air); a failing `air` elsewhere is unidentifiable — Go's live-reloader exits non-zero on `--version` — so it
+  reads as `absent` and the user still gets the install plan. Another product's `air` is never `outdated`
+  and never receives `update --install`. Nothing caches the location — a long-running host must
+  see installs and removals — so each action pays one extra bounded `--version` spawn.
+
+  **Post-mortem — the rename broke the forward-compatibility assumption.** Air 3.0.0 replaced
+  `~/.local/bin/central` with a shim that forwards only `proxy start` (→ `air gateway start`) and exits 2
+  with a rename notice for everything else, and moved `add`/`remove` under `agents`, `proxy` under
+  `gateway`, and `quota` to `limit`. The adapter still resolved `central`, so `--version` failed, status
+  became `probe-failed`, and the extension stopped loading — JetBrains AI vanished for every auto-updated
+  user. Forward compatibility holds only within one CLI surface; a renamed binary or command is a breaking
+  upstream change that this adapter, its fakes, and the copy naming the CLI must follow together.
+
+  **Auth and proxy health are separate, one-directional observations from one status probe.** `air status`
+  exits 0 across these states and emits styled presentation rows. The `Auth` verdict therefore trusts only its single negative marker: `not connected`
   means **signed out**, every other rendering of the row (account, licence, managed-server, or wording we
   have not seen) means **connected**, and a missing row or failed probe means **unknown**. The `Proxy`
   verdict similarly trusts only the exact stopped marker as **stopped**; running, missing, or unrecognised
   presentation collapses to **unknown/not-stopped**. Only those positively observed negative facts may drive
   a recovery demand. This is the only place presentation output is read, and the shared observation never
   returns raw text, port, PID, URL, account, licence, company, server details, or diagnostics. Swapping to
-  JSON later remains internal to this boundary; every other command's output is still never parsed.
+  `air status --json` (shipped with Air, not yet adopted) remains internal to this boundary; every other command's output is still never parsed.
   The probe is expensive by Central's design (a proxy health check plus a network update check, ~1.3s, and one
   CLI analytics event per call), so `JBCENTRAL_STATUS_TTL_MS` bounds how long a caller
   may serve an observation before re-probing; nothing here polls.
 
   **Quota is a structured, numeric-only read.** `readJbcentralQuota()` resolves the same absolute executable
-  and runs only `quota --json` with bounded stdout and a deadline. It parses JSON internally and admits only
+  and runs only `limit --json` with bounded stdout and a deadline. It parses JSON internally and admits only
   finite `tariff_quota.available` / `tariff_quota.maximum` values (numeric strings or numbers) as recurring
-  `remaining` / `total`; all other fields are ignored. The keys are Central's real snake_case output
-  (verified against 2.10.0); a camelCase `tariffQuota` is rejected, not a fallback — fixtures invented that
-  shape once and hid that every real read failed, so test fixtures must mirror captured CLI output.
+  `remaining` / `total`; all other fields are ignored. The keys are the CLI's real snake_case output
+  (verified against Central 2.10.0 `quota --json` and Air 3.2.0 `limit --json`, which kept the
+  shape); a camelCase `tariffQuota` is rejected, not a fallback — fixtures invented that shape once and
+  hid that every real read failed, so test fixtures must mirror captured CLI output.
   Invalid JSON/shape/amount, timeout, oversized output, launch failure, or non-zero exit becomes a closed
   reason. There is no text-output fallback and no cache or
   polling here. Raw output plus account, plan, used, top-up, refill, and diagnostic data are discarded and
   never returned, logged, or persisted.
 
-  **A spawned login is not a started login.** `central login` drives its browser handoff from a terminal UI,
+  **A spawned login is not a started login.** `air login` drives its browser handoff from a terminal UI,
   so with no TTY it exits immediately and no sign-in happens — while the spawn itself succeeds. The launch
   therefore waits a grace period for an early exit and reports `launch-failed` on any non-zero one, so a
   caller can offer the command to run on the host instead of promising a browser that never opened. An
@@ -344,11 +371,11 @@ paste into the folder, and extensions
 
 ## Get right (jbcentral)
 
-- **Detect + invoke Central by absolute path (`resolveJbcentralBin`), never by bare command.** Pass the live
+- **Detect + invoke Central by verified absolute path (`resolveJbcentralBin`), never by bare command.** Pass the live
   `process.env.PATH` to lookup and retain the official `~/.local/bin` fallback, because a long-running
   host must see a just-installed executable without restart. **The fallback names the file each OS's
-  installer actually writes** — `central.exe` on Windows, `central` elsewhere (`install.ps1` installs
-  `$HOME\.local\bin\central.exe`) — while the PATH lookup keeps the bare name, since `Bun.which` tries the
+  installer actually writes** — `air.exe` on Windows, `air` elsewhere (`install.ps1` installs
+  `$HOME\.local\bin\air.exe`) — while the PATH lookup keeps the bare name, since `Bun.which` tries the
   Windows executable extensions itself and refuses extensionless files there. An extensionless fallback on
   Windows can never match a real install, which is precisely the case the fallback exists for: Central
   installed from the in-app guidance while the host is already running with a stale PATH. Its unit test

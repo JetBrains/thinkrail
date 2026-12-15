@@ -1,6 +1,6 @@
 ---
 name: configuring-thinkrail
-description: "Use when the user asks to set up, configure, tune, or health-check ThinkRail itself — checking git, gh, JetBrains Central, providers, default and review models, skills from other agents, MCP servers, external editors, projects folder, voice input, appearance, or language — especially right after first launch. Not for onboarding a repository or creating a project's spec graph (use setting-up-a-project), not for pure 'what is / how does ThinkRail work' questions (use about-thinkrail), and not for focused MCP-only edits (use managing-mcp-servers) or building extensions (use making-thinkrail-extensions)."
+description: "Use when the user asks to set up, configure, tune, or health-check ThinkRail itself — checking git, gh, the JetBrains Air CLI, providers, default and review models, skills from other agents, MCP servers, external editors, projects folder, voice input, appearance, or language — especially right after first launch. Not for onboarding a repository or creating a project's spec graph (use setting-up-a-project), not for pure 'what is / how does ThinkRail work' questions (use about-thinkrail), and not for focused MCP-only edits (use managing-mcp-servers) or building extensions (use making-thinkrail-extensions)."
 ---
 
 # Configuring ThinkRail
@@ -50,10 +50,10 @@ if command -v gh >/dev/null 2>&1; then
 else
   echo "gh: missing"
 fi
-if command -v central >/dev/null 2>&1; then
-  central --version 2>&1 || echo "central: installed"
+if command -v air >/dev/null 2>&1; then
+  air --version 2>&1 || echo "air: installed"
 else
-  echo "central: missing"
+  echo "air: missing"
 fi
 
 echo "editors:"

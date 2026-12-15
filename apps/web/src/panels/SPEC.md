@@ -607,10 +607,11 @@ searchable list** of every other unconfigured provider in a scroll area 240px ta
 down to a 160px floor so a short window loses list height before the page scrolls (~40 providers never grow
 the overlay, and filtering never resizes it): subscription (OAuth-capable) providers, then key-only ones, each row the Settings `ProviderRow` with the same
 buttons as Settings: Sign in where the provider supports it and API key where it accepts one, so the copy's
-"or add an API key" holds for every provider. JetBrains AI is not a pi provider but the `central` CLI that configures several, so it keeps the real
+"or add an API key" holds for every provider. JetBrains AI is not a pi provider but the `air` CLI that configures several, so it keeps the real
 `JetBrainsAiCard` (its Central state machine is never duplicated) — placed like any other option: in **Detected**
-whenever `central` is installed (Connect, sign-in, start-proxy or update, by state), otherwise a plain
-**JetBrains AI** row at the end of the list whose **Set up** expands the card's install guidance. The unfiltered list skips detected providers; a search covers every provider,
+whenever the host's status is not `absent` (Connect, sign-in, start-proxy or update, by state), otherwise a plain
+**JetBrains AI** row at the end of the list whose **Set up** expands the card's install guidance; a search for
+JetBrains, AI, Air, CLI or Central finds that row. The unfiltered list skips detected providers; a search covers every provider,
 them included. One list rather than separate subscription / API-key buckets, because users look for a provider
 by name, not by auth method. **Detected is earned, never hardcoded.** The surface first asks the host `provider.detect`
 (`detectAccounts`; an older host or a failure counts as nothing found) — the wizard on **Get started**, the
@@ -1281,19 +1282,19 @@ a project picker, the prompt hero, and the reused
   minimum supported Central (guided Update), invalid/unverifiable version (safe guidance, no native action;
   a version *above* the minimum is simply ready, never gated), **signed out** — the card
   **states it and offers only Sign in**: the primary action *replaces* Connect rather than sitting beside it,
-  and on `supported` the signed-out line replaces the "Central is ready" claim instead of annotating it. The
+  and on `supported` the signed-out line replaces the "Air CLI is ready" claim instead of annotating it. The
   rule is that the card never advertises an action that cannot succeed — connecting without credentials
   fails — so the prerequisite becomes the offer, and Connect returns once the host reports credentials.
   **Signed out renders as one state, whatever the configuration underneath:** the body says only that Central
   is signed out — never paired with a "Connected" line that would contradict it — and **Sign in is the only
   action**, Disconnect withheld along with Connect. Once authenticated, a configured status whose proxy is
-  positively observed stopped likewise replaces the success claim with “Central's proxy is not running” and
+  positively observed stopped likewise replaces the success claim with “The Air CLI proxy is not running” and
   offers only **Start proxy**; after it starts, Connected + Disconnect return. The prerequisite order is
   therefore Sign in → Start proxy → ordinary connected controls, never competing actions. Unknown proxy
   health does not manufacture a demand. A broken session asks for the one thing that resolves its current
   prerequisite rather than pairing a fix with an unrelated choice or success message.
   **Signing in is one button, never a menu:** ThinkRail launches Central's flow on the host, and the
-  `central login` command appears *only* where that launch failed — printing it beside a working button makes
+  `air login` command appears *only* where that launch failed — printing it beside a working button makes
   the user choose between two routes to the same place. Because the flow opens on the **host's** browser, the
   launched confirmation says so and names Refresh as the next step, since Connect is not on screen yet. The
   *reactive* guidance survives for the case the probe cannot see: credentials present, action refused

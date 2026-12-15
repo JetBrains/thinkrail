@@ -36,7 +36,7 @@ import {
 import { getTransport } from "@/transport";
 import { SETTING, settingProps } from "./settingsCatalog";
 
-const LOGIN_CMD = "central login";
+const LOGIN_CMD = "air login";
 
 type Notice =
 	| { kind: "failed"; action: JbcentralAction; reason: JbcentralActionFailureReason }

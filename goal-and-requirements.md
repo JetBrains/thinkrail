@@ -60,7 +60,7 @@ Durable decisions every feature follows; [[architecture]] carries the structure 
   pi's numbers stay the headline. Analysis derived from pi-recorded facts — subagent spend outside pi's
   own total, an estimate — is computed by the host, never the browser, and always labelled with its origin.
 - **The user's own tools and credentials.** Git, GitHub, and model access go through the user's `git`,
-  `gh`, `central` CLI, and pi's provider auth; ThinkRail keeps no accounts or tokens of its own.
+  `gh`, `air` (JetBrains Air) CLI, and pi's provider auth; ThinkRail keeps no accounts or tokens of its own.
 - **Trust is explicit.** What a cloned repository could inject into the agent — its committed skill
   aliases, pi's own project resources (`.pi/` settings, extensions, skills, prompts, subagent definitions),
   and MCP servers it defines — loads only after a per-project trust grant; a repo-defined MCP server also
@@ -178,7 +178,7 @@ What ThinkRail does, at product level; the linked spec owns the detail.
   app (`about-thinkrail`) and running a post-wizard tune-up (`configuring-thinkrail`), reachable from
   Welcome and the command palette ([[submodule-server-agent]], [[submodule-web-panels]]).
 - **Providers** — in-app sign-in and API keys through pi's auth, JetBrains AI through the user's
-  `central` CLI, and the user's own OpenAI-compatible servers (a company gateway or a local model server)
+  `air` (JetBrains Air) CLI, and the user's own OpenAI-compatible servers (a company gateway or a local model server)
   added from Settings into pi's `models.json` ([[submodule-server-auth]], [[central-integration]],
   [[submodule-server-agent]]).
 - **Pi configuration** — the user's own pi config folder, or another one (a personal vs a work setup), plus
