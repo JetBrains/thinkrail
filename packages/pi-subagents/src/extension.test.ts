@@ -21,6 +21,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { createDelegationService, type DelegationService, type RunOutcome } from "pi-delegation";
 import defaultSubagents, {
+	type AgentDefaults,
 	createSubagents,
 	createSubagentsExtension,
 	SUBAGENT_COMPLETION_MESSAGE,
@@ -498,6 +499,8 @@ test("foreground: one Agent call runs a builtin scout and returns its report to 
 
 test("Agent advertises thinking suffix syntax without adding a separate thinking argument", () => {
 	const tool = parent.getToolDefinition("Agent");
+	expect(tool?.description).toContain('"default" for role defaults');
+	expect(tool?.description).toContain('"inherit" or "parent" to inherit both');
 	expect(tool?.description).toContain(":<thinking>");
 	expect(tool?.description).toContain("definition thinking overrides");
 	expect(JSON.stringify(tool?.parameters)).toContain("provider/id:thinking");
@@ -2054,3 +2057,68 @@ test("availableModels narrows Agent model resolution for invocation and pinned m
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+test.each([false, true])(
+	"fallback warnings survive foreground and detached delivery (background %s)",
+	async (background) => {
+		const defaults: AgentDefaults = {
+			role: { model: { provider: "missing", id: "old" }, effort: "low" },
+			global: { model: { provider: "fauxreasoner", id: "fauxreasoner" }, effort: "high" },
+			unavailable: "fallback",
+		};
+		const session = await makeSession(
+			undefined,
+			service,
+			createSubagentsExtension({
+				service,
+				defaults: () => defaults,
+			}),
+		);
+		try {
+			const call = () =>
+				fauxAssistantMessage(
+					fauxToolCall("Agent", {
+						subagent_type: "scout",
+						task: "Check defaults",
+						run_in_background: background,
+					}),
+				);
+			fauxA.setResponses([
+				() => {
+					defaults.unavailable = "stop";
+					return call();
+				},
+				fauxAssistantMessage("ACK"),
+				...(background ? [fauxAssistantMessage("RECEIVED")] : []),
+			]);
+			fauxReasoner.setResponses([fauxAssistantMessage("FALLBACK_REPORT")]);
+			await session.prompt("Delegate");
+			if (background) await waitFor(() => JSON.stringify(session.messages).includes("RECEIVED"));
+			const results = session.messages.filter(
+				(m) =>
+					m.role === "toolResult" ||
+					(m.role === "custom" && m.customType === SUBAGENT_COMPLETION_MESSAGE),
+			);
+			expect(results).toHaveLength(background ? 2 : 1);
+			for (const result of results) {
+				expect(result).toMatchObject({
+					details: {
+						modelWarning:
+							'Agent "scout" role default model "missing/old" is unavailable. Falling back to global defaults.',
+					},
+				});
+				expect(JSON.stringify(result)).toContain("Warning:");
+			}
+			expect(storedChildContext(session).thinkingLevel).toBe("high");
+			expect(JSON.stringify(results)).toContain("FALLBACK_REPORT");
+			fauxA.setResponses([call(), fauxAssistantMessage("STOPPED")]);
+			await session.prompt("Try again");
+			expect(lastToolResultText(session)).toContain("Delegation stopped");
+			expect(service.childrenOf(session.sessionId)).toHaveLength(1);
+		} finally {
+			await service.disposeChildrenOf(session.sessionId);
+			liveParents.delete(session.sessionId);
+			session.dispose();
+		}
+	},
+);

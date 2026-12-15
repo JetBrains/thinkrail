@@ -227,7 +227,8 @@ new-chat field, otherwise parent), or a concrete `{provider,id}` / `ThinkingLeve
 field selects `parent`, `global` or a concrete value. `initialSubagentSource(name)` is `parent` for
 `worker`, `global` otherwise. `unavailable` is `fallback` (default) or `stop` for GUI model defaults only.
 The wire patch merges fields by name; `null` clears a model or effort back to implicit. Older hosts
-omit this whole setting. No new channel or workspace override.
+omit this whole setting. No new channel or workspace override. `DelegationRunDetails.modelWarning`
+is optional diagnostic text for a default fallback, including detached acknowledgements and results.
 
 ## Chat attachments (v129)
 

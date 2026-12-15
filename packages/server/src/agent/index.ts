@@ -29,6 +29,7 @@ export {
 	refreshSubagentConcurrency,
 	runReviewSubagent,
 	setSubagentConcurrencyResolver,
+	setSubagentDefaultsResolver,
 	trashWorkspaceDelegation,
 } from "./delegation";
 export {

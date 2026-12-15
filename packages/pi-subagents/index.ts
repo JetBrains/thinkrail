@@ -17,6 +17,7 @@ export {
 	type SubagentsExtensionOptions,
 } from "./src/extension";
 export {
+	type AgentDefaults,
 	buildChildSystemPrompt,
 	RECURSION_GUARD_TOOLS,
 	resolveModelRef,

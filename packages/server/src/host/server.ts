@@ -93,6 +93,7 @@ import {
 	setSkillAdmissionResolver,
 	setSpecsEnabledResolver,
 	setSubagentConcurrencyResolver,
+	setSubagentDefaultsResolver,
 	setSubagentEnabledResolver,
 	setSubagentsEnabledResolver,
 	setTitleToolHost,
@@ -929,6 +930,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		grantProjectMcpTool(getWorkspace(workspaceId).projectId, server, target, tool);
 	});
 
+	setSubagentDefaultsResolver(getConfig);
 	setSubagentEnabledResolver((name) => !getConfig().disabledSubagents.includes(name));
 	setSubagentsEnabledResolver((workspaceId) => {
 		try {
@@ -1382,6 +1384,7 @@ function restoreSeamDefaults(): void {
 	setSkillAdmissionResolver(null);
 	setMcpPolicyResolver(null);
 	setMcpToolGrantWriter(() => {});
+	setSubagentDefaultsResolver(null);
 	setSubagentEnabledResolver(null);
 	setSubagentsEnabledResolver(null);
 	setSubagentConcurrencyResolver(null);

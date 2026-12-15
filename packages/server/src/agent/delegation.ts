@@ -6,7 +6,9 @@ import {
 	SessionManager,
 } from "@earendil-works/pi-coding-agent";
 import {
+	type AppConfig,
 	type DelegationRunStatus,
+	initialSubagentSource,
 	isTranscriptMessageRole,
 	type ThinkingLevel,
 	type TranscriptMessage,
@@ -20,7 +22,7 @@ import {
 	deriveChildSessionFile,
 	type RunStatus,
 } from "pi-delegation";
-import { createSubagents, type Subagents } from "pi-subagents";
+import { type AgentDefaults, createSubagents, type Subagents } from "pi-subagents";
 import { projectImages } from "../images";
 import { dataDir } from "../persistence";
 import { trashFile } from "../trash";
@@ -135,6 +137,37 @@ export function delegationServiceFor(workspaceId: string): DelegationService {
 	return service;
 }
 
+type DefaultsResolver = () => Pick<
+	AppConfig,
+	"subagentDefaults" | "defaultModel" | "defaultEffort"
+>;
+let defaultsResolver: DefaultsResolver | null = null;
+
+export function setSubagentDefaultsResolver(resolver: DefaultsResolver | null): void {
+	defaultsResolver = resolver;
+}
+
+function agentDefaults(name: string): AgentDefaults | undefined {
+	if (!defaultsResolver) return undefined;
+	const {
+		subagentDefaults: { roles, global, unavailable },
+		defaultModel,
+		defaultEffort,
+	} = defaultsResolver();
+	const role = roles[name];
+	const initial = initialSubagentSource(name);
+	const model = global.model === "chat" ? defaultModel : global.model;
+	const effort = global.effort === "chat" ? defaultEffort : global.effort;
+	return {
+		role: { model: role?.model ?? initial, effort: role?.effort ?? initial },
+		global: {
+			model: model && model !== "parent" ? { provider: model.provider, id: model.id } : "parent",
+			effort: effort ?? "parent",
+		},
+		unavailable,
+	};
+}
+
 export function subagentsFor(
 	workspaceId: string,
 	isEnabled: () => boolean,
@@ -148,6 +181,7 @@ export function subagentsFor(
 		isEnabled,
 		canDeliverCompletion,
 		isAgentEnabled,
+		defaults: agentDefaults,
 		availableModels: (ctx) => {
 			const runtime = liveParentContext(ctx.sessionManager.getSessionId())?.modelRuntime;
 			return runtime

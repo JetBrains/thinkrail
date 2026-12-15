@@ -50,6 +50,7 @@ import {
 	reconcileSessionSubagentUsage,
 	refreshSubagentConcurrency,
 	setSubagentConcurrencyResolver,
+	setSubagentDefaultsResolver,
 } from "./delegation";
 import { configurePiRuntime } from "./piRuntime";
 import { childFileUsage } from "./subagentUsage";
@@ -1475,5 +1476,42 @@ test("hidden provider models are refused across Agent selection, pinned definiti
 		if (sessionId) await removeSession(sessionId);
 		rmSync(personalAgent, { force: true });
 		configurePiRuntime(baseRuntime);
+	}
+});
+
+test("the host follows only explicit new-chat defaults on the next turn; worker initially bypasses them", async () => {
+	const cwd = tmpDir("trdel-defaults-");
+	const workspaceId = "ws-defaults";
+	const { sessionId } = await createSession({ cwd, workspaceId });
+	let explicit = false;
+	setSubagentDefaultsResolver(() => ({
+		subagentDefaults: { global: { model: "chat", effort: "chat" }, roles: {}, unavailable: "stop" },
+		...(explicit
+			? { defaultModel: { ...faux.getModel(), provider: "gone", thinkingLevels: ["off"] } }
+			: {}),
+	}));
+	try {
+		const call = (name: string) =>
+			fauxAssistantMessage(fauxToolCall("Agent", { subagent_type: name, task: "Test defaults." }));
+		faux.setResponses([
+			() => {
+				explicit = true;
+				return call("scout");
+			},
+			fauxAssistantMessage("SCOUT_OK"),
+			call("scout"),
+			call("worker"),
+			fauxAssistantMessage("WORKER_OK"),
+			fauxAssistantMessage("FINISHED"),
+		]);
+		await promptSession(sessionId, "Delegate");
+		const { messages } = await getSessionMessages(sessionId, workspaceId, cwd);
+		const results = messages.filter((m) => m.role === "toolResult");
+		expect(results.map((m) => m.isError)).toEqual([false, true, false]);
+		expect(JSON.stringify(results[1])).toContain("gone/faux");
+		expect(JSON.stringify(results[2])).toContain("WORKER_OK");
+	} finally {
+		setSubagentDefaultsResolver(null);
+		await removeSession(sessionId);
 	}
 });
