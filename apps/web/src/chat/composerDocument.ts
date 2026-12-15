@@ -318,16 +318,30 @@ export function composerPlugins(): Plugin[] {
 					},
 					beforeinput(view, event) {
 						if (event.isComposing || !view.editable || !event.cancelable) return false;
-						if (event.inputType === "insertText" && event.data && /[\r\n]/.test(event.data)) {
+						if (
+							(event.inputType === "insertText" && event.data && /[\r\n]/.test(event.data)) ||
+							event.inputType === "insertParagraph" ||
+							event.inputType === "insertLineBreak"
+						) {
 							event.preventDefault();
-							view.dispatch(
-								view.state.tr.insertText(normalizeLineEndings(event.data)).scrollIntoView(),
-							);
+							const text = event.data ? normalizeLineEndings(event.data) : "\n";
+							const selection = view.dom.ownerDocument.getSelection();
+							const target =
+								event.getTargetRanges()[0] ??
+								(selection?.rangeCount &&
+								view.dom.contains(selection.getRangeAt(0).commonAncestorContainer)
+									? selection.getRangeAt(0)
+									: null);
+							const pos = (node: globalThis.Node, offset: number) =>
+								Math.max(1, Math.min(view.state.doc.content.size - 1, view.posAtDOM(node, offset)));
+							const range = target
+								? {
+										from: pos(target.startContainer, target.startOffset),
+										to: pos(target.endContainer, target.endOffset),
+									}
+								: undefined;
+							view.dispatch(insertComposerText(view.state, text, range).scrollIntoView());
 							return true;
-						}
-						if (event.inputType === "insertParagraph" || event.inputType === "insertLineBreak") {
-							event.preventDefault();
-							return insertNewline(view);
 						}
 						const command =
 							event.inputType === "historyUndo"

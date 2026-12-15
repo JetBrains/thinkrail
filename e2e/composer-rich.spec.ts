@@ -1,6 +1,7 @@
 import { expect, type Locator, test } from "@playwright/test";
 import { openWorkspaceChat } from "./fixtures/app";
 import { copyComposerText as copy, setComposerSelection } from "./fixtures/composer";
+import { shot } from "./fixtures/screenshots";
 
 async function paste(input: Locator, text: string) {
 	await input.evaluate((el, value) => {
@@ -23,6 +24,101 @@ function observePrompts(page: import("@playwright/test").Page) {
 	);
 	return sent;
 }
+
+test("Markdown keeps its syntax during editing, copy and send, and never renders pasted HTML", async ({
+	page,
+}) => {
+	const sent = observePrompts(page);
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	const source =
+		"# Check\n**один** and _two_ with `**literal**` [docs](https://example.org)\n```ts\n**code**\n```";
+	await input.focus();
+	await paste(input, source);
+	await expect(input.locator('[data-markdown="strong"]')).toHaveJSProperty(
+		"textContent",
+		"**один**",
+	);
+	await expect(input.locator('[data-markdown="em"]')).toHaveJSProperty("textContent", "_two_");
+	await expect(input.locator('[data-markdown="heading"]')).toContainText("# Check");
+	await expect(input.locator('[data-markdown="link"]')).toHaveJSProperty(
+		"textContent",
+		"[docs](https://example.org)",
+	);
+	await expect(input.locator('[data-markdown="code"]').first()).toHaveJSProperty(
+		"textContent",
+		"`**literal**`",
+	);
+	await expect(input.locator("a, strong, em, pre")).toHaveCount(0);
+	await expect(input).toHaveJSProperty("textContent", source);
+	const at = source.indexOf("один");
+	await setComposerSelection(input, at, at + 4);
+	await page.keyboard.insertText("one");
+	await expect(input.locator('[data-markdown="strong"]')).toHaveJSProperty(
+		"textContent",
+		"**one**",
+	);
+	const edited = source.replace("один", "one");
+	expect(await copy(input)).toBe(edited);
+	await input.press("Enter");
+	await expect.poll(() => sent.at(-1)).toBe(edited);
+});
+
+test("multiline input immediately after selecting decorated text replaces only that range", async ({
+	page,
+}) => {
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	await input.fill("KEEP **old** END");
+	const strong = input.locator('[data-markdown="strong"]');
+	await strong.evaluate((el) => {
+		const text = el.firstChild;
+		if (!text) throw new Error("missing decorated text");
+		document.getSelection()?.setBaseAndExtent(text, 2, text, 5);
+		const range = new StaticRange({
+			startContainer: text,
+			startOffset: 2,
+			endContainer: text,
+			endOffset: 5,
+		});
+		el.dispatchEvent(
+			new InputEvent("beforeinput", {
+				bubbles: true,
+				cancelable: true,
+				inputType: "insertText",
+				data: "one\ntwo",
+				targetRanges: [range],
+			}),
+		);
+	});
+	await expect(input).toHaveJSProperty("textContent", "KEEP **one\ntwo** END");
+});
+
+test("Markdown surrounds picked files and folded text without highlighting hidden contents", async ({
+	page,
+}) => {
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	const intro = "Check **installation** in ";
+	await input.fill(`${intro}@RE`);
+	await page.getByTestId("mention-item").filter({ hasText: "README.md" }).first().click();
+	await page.keyboard.insertText("against this build log: ");
+	const log = `${"**warning**\n".repeat(11)}build stopped`;
+	await paste(input, log);
+	const instruction = "\nExplain why `bun install` fails and suggest the smallest fix.";
+	await page.keyboard.insertText(instruction);
+	await expect(input.locator('[data-markdown="strong"]')).toHaveJSProperty(
+		"textContent",
+		"**installation**",
+	);
+	await expect(input.locator('[data-markdown="code"]')).toHaveJSProperty(
+		"textContent",
+		"`bun install`",
+	);
+	await expect(input.locator("[data-composer-chip]")).toHaveCount(2);
+	await shot(page.getByTestId("chat-composer"), "composer", "rich-draft");
+	expect(await copy(input)).toBe(`${intro}@README.md against this build log: ${log}${instruction}`);
+});
 
 test("a file clipboard that also offers plain text creates just one attachment", async ({
 	page,

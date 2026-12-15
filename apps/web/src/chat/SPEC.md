@@ -1597,6 +1597,13 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   removing unfilled markers must not reformat other text. Clicking an atom or pressing F2 beside it turns it into
   editable text; movement and deletion cross it as a unit and undo restores it. Undo belongs to the
   mounted editor, not the session; the runtime retains text and ranges ([[submodule-web-store]]).
+  Markdown is a visual hint only. Inline decorations retain the literal delimiters of emphasis, headings,
+  links and code; they never parse a hidden paste, turn links into actions, import HTML or change what is sent.
+  Active template and slash argument decorations take priority so the current target stays legible.
+  Use the existing Markdown lexer on visible lines, not a second syntax parser. Limit decorations to 1,000
+  across the first 16,000 visible UTF-16 units, skipping inline lexing of lines over 4,000. This bounds
+  work on expanded logs without limiting input. For multiline browser input, use the event's target range
+  or the current DOM selection: the model can still hold the old caret before `selectionchange` arrives.
 - **Adaptive composer geometry** (`Composer`) — an idle draft that fits one visual line renders as a
   shared two-tier shell: a full-width, one-visual-line message row above a stable action footer. The
   model · effort pill is the footer's one left-hand trigger; History and Send remain explicit on the right. A wrap, explicit

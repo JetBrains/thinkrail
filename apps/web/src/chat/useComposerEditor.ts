@@ -63,6 +63,7 @@ export function useComposerEditor(props: EditorProps) {
 						current.current.onKeyDown(event);
 						return (
 							event.defaultPrevented ||
+							event.key === "Escape" ||
 							(event.ctrlKey && isApplePlatform() && (event.key === "a" || event.key === "e"))
 						);
 					},

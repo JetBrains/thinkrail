@@ -72,6 +72,7 @@ import {
 	SEND_COMPACT,
 	STOP_COMPACT,
 } from "./composerGeometry";
+import { composerMarkdown } from "./composerMarkdown";
 import { FileChip } from "./FileChip";
 import type { BubblePlacement } from "./IslandBubbles";
 import {
@@ -404,6 +405,15 @@ export interface ComposerHandle {
 	refocus: () => void;
 }
 
+function spansMultipleLines(field: HTMLElement): boolean {
+	const styles = getComputedStyle(field);
+	const oneLine =
+		Number.parseFloat(styles.lineHeight) +
+		Number.parseFloat(styles.paddingTop) +
+		Number.parseFloat(styles.paddingBottom);
+	return field.scrollHeight > oneLine + 1;
+}
+
 export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(
 	{
 		value,
@@ -599,7 +609,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		pasteText,
 	} = useComposerEditor({
 		draft,
-		highlights,
+		highlights: highlights.length ? highlights : composerMarkdown(draft),
 		readOnly: uploading,
 		dictating,
 		attributes: {
@@ -641,14 +651,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			field.scrollTop = 0;
 			return;
 		}
-		const measure = () => {
-			const styles = getComputedStyle(field);
-			const oneLine =
-				Number.parseFloat(styles.lineHeight) +
-				Number.parseFloat(styles.paddingTop) +
-				Number.parseFloat(styles.paddingBottom);
-			setDraftNeedsExpansion(field.scrollHeight > oneLine + 1);
-		};
+		const measure = () => setDraftNeedsExpansion(spansMultipleLines(field));
 		measure();
 		const observer = new ResizeObserver(measure);
 		observer.observe(field);
@@ -904,7 +907,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		if (onEnterTranscript && local === "composer.enterTranscript") {
 			e.preventDefault();
 			const atStart = selection()?.end === 0;
-			if (composerTranscriptStep(draftNeedsExpansion, atStart) === "enter") onEnterTranscript();
+			const multiline = ref.current ? spansMultipleLines(ref.current) : draftNeedsExpansion;
+			if (composerTranscriptStep(multiline, atStart) === "enter") onEnterTranscript();
 			else focusSelection(0);
 			return;
 		}
@@ -914,6 +918,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			return;
 		}
 		const fixed = local === null && !e.altKey && !e.ctrlKey && !e.metaKey;
+		if (fixed && !e.shiftKey && e.key === "Home" && !draftNeedsExpansion && !uploading) {
+			e.preventDefault();
+			focusSelection(0);
+			return;
+		}
 		if (fixed && slotsActive && !menuOpen) {
 			if (e.key === "Tab") {
 				e.preventDefault();
