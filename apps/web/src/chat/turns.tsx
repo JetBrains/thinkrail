@@ -920,23 +920,17 @@ function ArtifactChip({
 	listId: string;
 	onSelect: (event: ReactMouseEvent<HTMLButtonElement>) => void;
 }) {
-	const { id, icon: Icon, paths, label, expanded, onOpen, reveal } = group;
-	const many = paths.length > 1;
-	const first = paths[0];
+	const { id, icon: Icon, paths, label, expanded, reveal } = group;
 	return (
 		<InlineButton
 			iconLeft={Icon}
-			{...(many ? { iconRight: expanded ? ChevronDown : ChevronRight } : {})}
+			iconRight={expanded ? ChevronDown : ChevronRight}
 			data-testid={`turn-divider-${id}`}
-			data-expanded={many && expanded ? true : undefined}
-			aria-expanded={many ? expanded : undefined}
-			selected={many && expanded}
-			aria-controls={many && expanded ? listId : undefined}
+			data-expanded={expanded ? true : undefined}
+			aria-expanded={expanded}
+			selected={expanded}
+			aria-controls={expanded ? listId : undefined}
 			onClick={(event) => {
-				if (!many) {
-					if (first) onOpen(first);
-					return;
-				}
 				if (!expanded) reveal();
 				onSelect(event);
 			}}
@@ -1166,7 +1160,7 @@ export function TurnDivider({
 				<span className="h-px min-w-0 flex-1 bg-border-muted" />
 			</div>
 			{groups
-				.filter((group) => group.paths.length > 1 && group.expanded)
+				.filter((group) => group.expanded)
 				.map((group) => (
 					<ArtifactList
 						key={group.id}
