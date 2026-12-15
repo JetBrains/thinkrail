@@ -52,8 +52,8 @@ paste into the folder, and extensions
   a child process ran from goes through;
   `@thinkrail/shared/spawn` → `spawnSyncCaptured()` + `spawnSyncCapturedBytes()` + `spawnDetached()`, the
   hidden-child-process seam every console child the host or CLI launches goes through;
-  `@thinkrail/shared/jbcentral` → the native JetBrains Air CLI (`air`) adapter: absolute
-  executable/version/status probing; the minimum supported version (`MINIMUM_AIR_VERSION`) and the global
+  `@thinkrail/shared/jbcentral` → the native JetBrains Air CLI (`air`) adapter: verified absolute
+  executable (`resolveJbcentralBin`, `readJbcentralVersion`)/version/status probing; the minimum supported version (`MINIMUM_AIR_VERSION`) and the global
   opaque PI-extension path; a one-directional auth verdict; an artifact-location watcher; `agents add pi` /
   `agents remove pi` / `login` / `update --install` / `gateway start` actions; and the per-OS official
   install plan. It never edits PI model or credential configuration.
@@ -219,12 +219,24 @@ paste into the folder, and extensions
   fallback) and existence only, and invokes only the reviewed argv: `status`, `limit --json`,
   `agents add pi`, `agents remove pi`, `login`, `update --install`, and `gateway start --ensure-updated`.
   Support is a **minimum version only** (`MINIMUM_AIR_VERSION`, `3.0.0` — the installer's Central→Air
-  cutover): anything at or above it is supported, lower versions require update, and malformed output —
-  including a `central X.Y.Z` line — is unsupported. There is deliberately **no upper bound** — a newer Air
+  cutover): anything at or above it is supported, lower versions require update, and a JetBrains version
+  line whose version is not semver is `malformed-version`. Prerelease and build suffixes
+  (`3.2.1-alpha.950`, `+meta`) are valid release-track builds: only the numeric core is compared and sent on
+  the wire, so a 3.0.0 prerelease counts as 3.0.0. There is deliberately **no upper bound** — a newer Air
   is assumed forward-compatible with the argv this adapter invokes, and gating on it would strand users
   behind every release. **There is no legacy `central` support, by decision:** the adapter never looks up
   or runs `central`, so a host with only the old CLI (or only the `central` compatibility shim Air leaves
   behind) reads as `absent` and gets the Air install plan.
+
+  **`air` is a shared command name, so identity is verified, never assumed.** Posit's R formatter and Go's
+  live-reloader also install an `air`. A candidate is JetBrains Air only when `--version` prints the CLI's
+  build signature, `air <version> (commit: …` — the one shape no other `air` was seen to print (verified
+  against Air 3.2.0 and its documented output). Candidates are the PATH hit, then the official install
+  path; an unrelated or failing PATH hit falls through, the first JetBrains candidate wins, and every later
+  probe and action resolves the same way and runs that verified absolute path. With no JetBrains candidate
+  a failed probe stays `probe-failed` and anything else is `absent`: another product's `air` is never
+  `outdated` and never receives `update --install`. Nothing caches the location — a long-running host must
+  see installs and removals — so each action pays one extra bounded `--version` spawn.
 
   **Post-mortem — the rename broke the forward-compatibility assumption.** Air 3.0.0 replaced
   `~/.local/bin/central` with a shim that forwards only `proxy start` (→ `air gateway start`) and exits 2
@@ -357,7 +369,7 @@ paste into the folder, and extensions
 
 ## Get right (jbcentral)
 
-- **Detect + invoke Central by absolute path (`resolveJbcentralBin`), never by bare command.** Pass the live
+- **Detect + invoke Central by verified absolute path (`resolveJbcentralBin`), never by bare command.** Pass the live
   `process.env.PATH` to lookup and retain the official `~/.local/bin` fallback, because a long-running
   host must see a just-installed executable without restart. **The fallback names the file each OS's
   installer actually writes** — `air.exe` on Windows, `air` elsewhere (`install.ps1` installs

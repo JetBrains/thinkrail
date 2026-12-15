@@ -302,7 +302,7 @@ and `trash`'s **native helper sidecars** (which macOS/Windows must execute from 
     resolves *and spawns* an `air` reporting a supported version, and Windows can neither resolve an
     extensionless file as an executable nor `CreateProcess` a shell script. A `.cmd` shim was rejected —
     `Bun.spawn` cannot launch a batch file without a `cmd.exe` wrapper, and it splits the fixture per shell
-    dialect. Its argv surface stays the reviewed one: `--version` prints a synthetic `air <semver>`,
+    dialect. Its argv surface stays the reviewed one: `--version` prints a synthetic `air <semver> (commit: …)` signature line,
     everything else exits non-zero (so the background `status` probe stays an `unknown` observation).
   - The **pi-free `PATH` is derived from the live `PATH`** by dropping the entries that hold a `pi`
     executable, then prepending the fake bin dir — never a hardcoded `/usr/bin:/bin` skeleton, which on

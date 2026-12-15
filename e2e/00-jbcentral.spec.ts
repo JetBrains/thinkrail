@@ -129,7 +129,7 @@ test("guides absent, outdated, malformed, and failed Central version states", as
 	await page.getByTestId("providers-refresh").click();
 	await waitForCentralState(page, "malformed-version");
 	await expect(page.getByTestId("jetbrains-version-error")).not.toContainText(
-		"synthetic malformed",
+		"synthetic-malformed-version",
 	);
 
 	writeFileSync(E2E_CENTRAL_STATE, "probe-error");

@@ -599,7 +599,7 @@ function createAirExecutable(fakeBinDir: string): void {
 	if (process.platform !== "win32") {
 		writeFileSync(
 			join(fakeBinDir, "air"),
-			'#!/bin/sh\n[ "$1" = "--version" ] || exit 8\nprintf \'air 3.2.0 (synthetic artifact metadata)\\n\'\n',
+			'#!/bin/sh\n[ "$1" = "--version" ] || exit 8\nprintf \'air 3.2.0 (commit: 0000000, built: synthetic artifact metadata)\\n\'\n',
 			{ mode: 0o755 },
 		);
 		return;
@@ -607,7 +607,7 @@ function createAirExecutable(fakeBinDir: string): void {
 	const source = join(fakeBinDir, "air.ts");
 	writeFileSync(
 		source,
-		'if (process.argv[2] !== "--version") process.exit(8); console.log("air 3.2.0 (synthetic artifact metadata)");\n',
+		'if (process.argv[2] !== "--version") process.exit(8); console.log("air 3.2.0 (commit: 0000000, built: synthetic artifact metadata)");\n',
 	);
 	const build = Bun.spawnSync([
 		process.execPath,

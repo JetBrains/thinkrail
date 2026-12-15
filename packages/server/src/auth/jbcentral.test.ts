@@ -88,13 +88,13 @@ printf '%s\\n' "$*" >> "$THINKRAIL_CENTRAL_TEST_LOG"
 case "$1" in
   --version)
     if [ -f "$THINKRAIL_CENTRAL_TEST_CONTROL/malformed" ]; then
-      printf 'synthetic-sensitive-version-output\\n'
+      printf 'air synthetic-sensitive-version-output (commit: 0000000, built: test)\\n'
     elif [ -f "$THINKRAIL_CENTRAL_TEST_CONTROL/outdated" ]; then
-      printf 'air 2.99.0 (independently-authored test metadata)\\n'
+      printf 'air 2.99.0 (commit: 0000000, built: independently-authored test metadata)\\n'
     elif [ -f "$THINKRAIL_CENTRAL_TEST_CONTROL/newer" ]; then
-      printf 'air 3.4.0 (independently-authored test metadata)\\n'
+      printf 'air 3.4.0 (commit: 0000000, built: independently-authored test metadata)\\n'
     else
-      printf 'air 3.2.0 (independently-authored test metadata)\\n'
+      printf 'air 3.2.0 (commit: 0000000, built: independently-authored test metadata)\\n'
     fi
     ;;
   status)

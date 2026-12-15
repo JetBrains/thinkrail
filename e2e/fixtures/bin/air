@@ -35,13 +35,13 @@ if [ "$1" = "--version" ]; then
 		printf 'E2E_CENTRAL_CHILD_SENTINEL_probe\n' >&2
 		exit 7
 	elif has malformed; then
-		printf 'synthetic malformed version\n'
+		printf 'air synthetic-malformed-version (commit: 0000000, built: synthetic test metadata)\n'
 	elif has outdated; then
-		printf 'air 2.99.0 (synthetic test metadata)\n'
+		printf 'air 2.99.0 (commit: 0000000, built: synthetic test metadata)\n'
 	elif has newer; then
-		printf 'air 3.9.0 (synthetic test metadata)\n'
+		printf 'air 3.9.0 (commit: 0000000, built: synthetic test metadata)\n'
 	else
-		printf 'air 3.2.0 (synthetic test metadata)\n'
+		printf 'air 3.2.0 (commit: 0000000, built: synthetic test metadata)\n'
 	fi
 	exit 0
 fi
