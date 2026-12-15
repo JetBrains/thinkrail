@@ -1604,6 +1604,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   across the first 16,000 visible UTF-16 units, skipping inline lexing of lines over 4,000. This bounds
   work on expanded logs without limiting input. For multiline browser input, use the event's target range
   or the current DOM selection: the model can still hold the old caret before `selectionchange` arrives.
+  For the same reason, reconcile the browser caret before Escape or a shortcut can move focus away.
+  Yield unclaimed Escape to the shell instead of letting ProseMirror consume it. On a single line Home
+  explicitly selects the start, which ProseMirror otherwise mistook for an accidental reset after focus.
 - **Adaptive composer geometry** (`Composer`) — an idle draft that fits one visual line renders as a
   shared two-tier shell: a full-width, one-visual-line message row above a stable action footer. The
   model · effort pill is the footer's one left-hand trigger; History and Send remain explicit on the right. A wrap, explicit

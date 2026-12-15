@@ -272,6 +272,19 @@ function writePlainText(view: EditorView, event: ClipboardEvent): boolean {
 	return true;
 }
 
+export function composerDOMRange(view: EditorView, target?: StaticRange) {
+	const selection = view.dom.ownerDocument.getSelection();
+	const range = target ?? (selection?.rangeCount ? selection.getRangeAt(0) : null);
+	if (!range || !view.dom.contains(range.startContainer) || !view.dom.contains(range.endContainer))
+		return;
+	const pos = (node: globalThis.Node, offset: number) =>
+		Math.max(1, Math.min(view.state.doc.content.size - 1, view.posAtDOM(node, offset)));
+	return {
+		from: pos(range.startContainer, range.startOffset),
+		to: pos(range.endContainer, range.endOffset),
+	};
+}
+
 export function composerPlugins(): Plugin[] {
 	return [
 		history(),
@@ -325,21 +338,7 @@ export function composerPlugins(): Plugin[] {
 						) {
 							event.preventDefault();
 							const text = event.data ? normalizeLineEndings(event.data) : "\n";
-							const selection = view.dom.ownerDocument.getSelection();
-							const target =
-								event.getTargetRanges()[0] ??
-								(selection?.rangeCount &&
-								view.dom.contains(selection.getRangeAt(0).commonAncestorContainer)
-									? selection.getRangeAt(0)
-									: null);
-							const pos = (node: globalThis.Node, offset: number) =>
-								Math.max(1, Math.min(view.state.doc.content.size - 1, view.posAtDOM(node, offset)));
-							const range = target
-								? {
-										from: pos(target.startContainer, target.startOffset),
-										to: pos(target.endContainer, target.endOffset),
-									}
-								: undefined;
+							const range = composerDOMRange(view, event.getTargetRanges()[0]);
 							view.dispatch(insertComposerText(view.state, text, range).scrollIntoView());
 							return true;
 						}

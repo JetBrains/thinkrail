@@ -9,6 +9,7 @@ import { registerDictationEditor } from "@/speech";
 import {
 	COMPOSER_EDITOR_OPTIONS,
 	composerContent,
+	composerDOMRange,
 	composerExtensions,
 	pasteComposerText,
 	readComposerDoc,
@@ -60,6 +61,13 @@ export function useComposerEditor(props: EditorProps) {
 				handleDOMEvents: {
 					keydown: (view, event) => {
 						if (current.current.dictating || isImeComposing(event) || view.composing) return true;
+						if (event.key === "Escape" || event.metaKey || event.ctrlKey || event.altKey) {
+							const range = composerDOMRange(view);
+							if (range && range.from === range.to && range.from !== view.state.selection.head)
+								view.dispatch(
+									view.state.tr.setSelection(TextSelection.create(view.state.doc, range.from)),
+								);
+						}
 						current.current.onKeyDown(event);
 						return (
 							event.defaultPrevented ||

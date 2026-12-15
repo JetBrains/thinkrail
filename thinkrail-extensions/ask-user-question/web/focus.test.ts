@@ -11,18 +11,18 @@ const page: { body: unknown; documentElement: unknown } = { body: null, document
 
 interface NodeInit {
 	readonly attributes?: Record<string, string>;
-	readonly value?: string;
+	readonly textContent?: string;
 	readonly editable?: boolean;
 	readonly within?: readonly string[];
 }
 
 const node = (
 	tagName: string,
-	{ attributes = {}, value, editable, within = [] }: NodeInit = {},
+	{ attributes = {}, textContent, editable, within = [] }: NodeInit = {},
 ) => ({
 	ownerDocument: page,
 	tagName,
-	value,
+	textContent,
 	isContentEditable: editable ?? false,
 	getAttribute: (name: string) => attributes[name] ?? null,
 	closest: (selectors: string) =>
@@ -35,8 +35,8 @@ const node = (
 });
 const body = node("BODY");
 page.body = body;
-const composer = (value: string) =>
-	node("TEXTAREA", { attributes: { "data-testid": "chat-input" }, value });
+const composer = (textContent: string, editable = true) =>
+	node("DIV", { attributes: { "data-testid": "chat-input" }, textContent, editable });
 const kind = (active: FocusedNode | null, inside = false) => focusTargetKind(active, inside);
 const claims = (active: FocusedNode | null) => shouldClaimQuestionFocus(kind(active), false, true);
 
@@ -47,8 +47,10 @@ describe("where a question's focus claim may land", () => {
 		expect(kind(node("BUTTON"), true)).toBe("inside");
 		expect(kind(composer(""))).toBe("empty-composer");
 		expect(kind(composer("draft"))).toBe("editing");
+		expect(kind(composer("12 lines", false))).toBe("editing");
+		expect(kind(composer(" "))).toBe("editing");
 		expect(
-			kind(node("TEXTAREA", { attributes: { "data-testid": "review-composer" }, value: "" })),
+			kind(node("TEXTAREA", { attributes: { "data-testid": "review-composer" }, textContent: "" })),
 		).toBe("editing");
 		expect(kind(node("INPUT"))).toBe("editing");
 		expect(kind(node("SELECT"))).toBe("editing");

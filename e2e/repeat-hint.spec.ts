@@ -345,7 +345,9 @@ test("a save that answers after the user moved on, even into another editor, nev
 	await page.keyboard.press("Escape");
 	await expect(page.getByTestId("skill-editor-dialog")).toBeHidden();
 	const newer = `${PR_REVIEW} https://github.com/acme/app/pull/700`;
-	await input.fill(newer);
+	await input.press("ControlOrMeta+a");
+	await page.keyboard.insertText(newer);
+	await expectComposerText(input, newer);
 	await page.getByTestId("repeat-hint-skill").click();
 	await expect(page.getByTestId("skill-editor-dialog")).toBeVisible();
 	(release as (() => void) | null)?.();
