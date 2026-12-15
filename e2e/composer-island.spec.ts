@@ -17,6 +17,7 @@ import {
 	openWorkspaceChat,
 } from "./fixtures/app";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
+import { shot } from "./fixtures/screenshots";
 import { seedWorkspaceSession } from "./fixtures/sessions";
 import { interceptAppWire, toolCallReplay } from "./fixtures/streamReplay";
 
@@ -739,6 +740,7 @@ test("when a Resources section collapses on its own under the keyboard, focus la
 		const pane = page.getByTestId("resources-pane");
 		const toggle = pane.locator('[data-testid="resources-section-toggle"][data-section="command"]');
 		await expect(toggle).toHaveAttribute("aria-expanded", "true");
+		await shot(pane, "chat-resources", "active-sections");
 		const option = pane.getByTestId("resource-command").getByRole("option");
 		await option.focus();
 		await expect(option).toBeFocused();
