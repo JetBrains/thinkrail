@@ -392,22 +392,34 @@ test("a card row previews on click and keeps on double-click, and Open all hands
 		const resourceTab = (name: string) =>
 			page.locator('[data-testid="editor-tab"][data-kind="resource"]').filter({ hasText: name });
 
-		await subagents.click();
-		await row("child-scout").click();
+		const startPreview = async () => {
+			await subagents.click();
+			await expect(card).toHaveAttribute("data-placement", "floating");
+			await row("child-scout").hover();
+			await expect(page.getByTestId("resource-preview")).toBeVisible();
+			await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
+			await row("child-scout").click();
+		};
+
+		await expect(page.getByTestId("island-bubbles")).toHaveAttribute("data-placement", "island");
+		await page.clock.install();
+		await startPreview();
+		await expect(page.getByTestId("resource-preview")).toHaveCount(0);
 		await page.keyboard.press("Escape");
 		await expect(card).toHaveCount(0);
-		await page.waitForTimeout(400);
+		await page.clock.runFor(400);
 		await expect(page.locator('[data-testid="editor-tab"][data-kind="resource"]')).toHaveCount(0);
 		await expect(chatTab).toHaveAttribute("data-active", "true");
+		await page.clock.resume();
 
-		await subagents.click();
-		await row("child-scout").click();
+		await startPreview();
 		const scroll = await box(page.getByTestId("chat-scroll").filter({ visible: true }));
 		await page.mouse.move(scroll.x + scroll.width / 2, scroll.y + 40);
 		await page.mouse.down();
-		await page.waitForTimeout(400);
+		await page.clock.runFor(400);
 		await expect(page.locator('[data-testid="editor-tab"][data-kind="resource"]')).toHaveCount(0);
 		await page.mouse.up();
+		await page.clock.resume();
 		await expect(card).toHaveCount(0);
 		await expect(chatTab).toHaveAttribute("data-active", "true");
 

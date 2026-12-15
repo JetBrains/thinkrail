@@ -30,6 +30,12 @@ async function revalidate(page: Page): Promise<void> {
 	await page.evaluate(() => window.dispatchEvent(new Event("focus")));
 }
 
+async function clearCachedReviewBeforeAddingOrigin(page: Page): Promise<void> {
+	await expect(page.getByTestId("scope-remote-value")).toHaveAttribute("data-kind", "noOrigin");
+	await revalidate(page);
+	await expect(page.getByTestId("scope-review-value")).toHaveText("No PR");
+}
+
 test("Remote publishes, then pushes new commits, with no PR involved", async ({
 	page,
 }, testInfo) => {
@@ -38,9 +44,7 @@ test("Remote publishes, then pushes new commits, with no PR involved", async ({
 	const remote = page.getByTestId("scope-remote-segment");
 	const remoteValue = page.getByTestId("scope-remote-value");
 	const remoteAction = page.getByTestId("scope-ship-remote-primary");
-	await expect(remoteValue).toHaveAttribute("data-kind", "noOrigin");
-	await revalidate(page);
-	await expect(page.getByTestId("scope-review-value")).toHaveText("No PR");
+	await clearCachedReviewBeforeAddingOrigin(page);
 
 	commitFile(workspace.worktreePath, "ship.ts", "export const ship = 1;\n", "feat: ship it");
 	const bare = bareRemote();
@@ -283,6 +287,7 @@ for (const [forge, bodyKey] of [
 
 			await openFixtureProject(page);
 			const { worktreePath } = await createWorkspaceViaDialog(page);
+			await clearCachedReviewBeforeAddingOrigin(page);
 			const bare = bareRemote();
 			const origin = `https://${forge}/acme/sample.git`;
 			await context.route(`https://${forge}/**`, (route) => route.fulfill({ body: "" }));
@@ -292,7 +297,13 @@ for (const [forge, bodyKey] of [
 				gitAs(worktreePath, "config", `url.${bare}.pushInsteadOf`, origin);
 				gitAs(worktreePath, "config", "protocol.https.allow", "never");
 				await revalidate(page);
-				await page.getByTestId("scope-ship-review-primary").click();
+				const openReview = page.getByTestId("scope-ship-review-primary");
+				await expect(openReview).toHaveAttribute(
+					"data-action",
+					forge === "github.com" ? "openPr" : "createMr",
+				);
+				await openReview.click();
+				await expect(page.getByTestId("open-pr-compose-dialog")).toBeVisible();
 				const title = page.getByTestId("open-pr-compose-title");
 				const body = page.getByTestId("open-pr-compose-body");
 				const draft = "保留完整描述😀".repeat(600);
