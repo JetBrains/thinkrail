@@ -80,6 +80,7 @@ import {
 	normalizeThemePreference,
 	type PullRequestFilter,
 	readToolResponseMessage,
+	STEP_DETAILS_PROTOCOL_VERSION,
 	sameModel,
 } from "@thinkrail/contracts";
 import { t } from "@thinkrail/locales/react";
@@ -1809,7 +1810,7 @@ function normalizeWorkspaceTurns(turns: readonly TurnChangeSet[]): TurnChangeSet
 		.slice(-TURNS_PER_WORKSPACE);
 }
 
-function configPatch(config: AppConfig) {
+function configPatch(config: AppConfig, protocolVersion: number | null) {
 	const themePreference = normalizeThemePreference(config);
 	return {
 		...themePreference,
@@ -1885,7 +1886,10 @@ function configPatch(config: AppConfig) {
 			: DEFAULT_CONFIG.reviewAutoFixRounds,
 		agentReviewEnabled: config.agentReviewEnabled ?? DEFAULT_CONFIG.agentReviewEnabled,
 		repeatHints: config.repeatHints ?? DEFAULT_CONFIG.repeatHints,
-		showStepDetails: config.showStepDetails ?? DEFAULT_CONFIG.showStepDetails,
+		showStepDetails:
+			protocolVersion !== null && protocolVersion >= STEP_DETAILS_PROTOCOL_VERSION
+				? (config.showStepDetails ?? DEFAULT_CONFIG.showStepDetails)
+				: DEFAULT_CONFIG.showStepDetails,
 		disabledExtensions: Array.isArray(config.disabledExtensions)
 			? config.disabledExtensions
 			: DEFAULT_CONFIG.disabledExtensions,
@@ -3139,7 +3143,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 				hostUpdate: hostUpdate ?? null,
 				hostAppVersion: hostAppVersion ?? null,
 				speech: speech ?? null,
-				...(config ? configPatch(config) : {}),
+				...(config ? configPatch(config, protocolVersion) : {}),
 				...reconcileProjectNavigation(state, openProjects),
 				...pruneExpandedProjects(state, openProjects),
 				welcomeGeneration: state.welcomeGeneration + 1,
@@ -5338,7 +5342,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 		),
 	setResourcesCardEdge: (resourcesCardEdge) =>
 		set((state) => (state.resourcesCardEdge === resourcesCardEdge ? state : { resourcesCardEdge })),
-	applyConfig: (config) => set(configPatch(config)),
+	applyConfig: (config) => set((state) => configPatch(config, state.protocolVersion)),
 	requestToolView: (workspaceId, tool) =>
 		set((state) =>
 			state.removedWorkspaceIds[workspaceId]

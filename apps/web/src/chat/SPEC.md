@@ -440,7 +440,9 @@ re-derivation and virtualization: **every fold surface (outer activity groups, n
 rows, `ToolCard`, the divider's multi-artifact chips) records manual toggles in the shared `foldState` cache**
 (`foldState.ts`, keyed by row/step id. Three hooks over that module: **`useFold`** for independent booleans,
 **`useDetailFold`** for the detail surfaces — activity groups and steps, `ToolCard`, `Collapsible`,
-background and subagent results — seeded by `AppConfig.showStepDetails`, and **`useSelection`** for a
+MCP structured output, background and subagent results — seeded by `AppConfig.showStepDetails` through
+`StepDetailsProvider` (also supplied at `SubagentTranscriptPane`'s boundary, which renders outside the
+chat's provider), and **`useSelection`** for a
 single-choice group — the divider's chips, which store the *selected key* under
 `${rowId}:artifacts` rather than a boolean per side, so "only one list open" cannot be violated;
 the `AskUserQuestionCard` pattern, see [[module-ext-ask-user-question]]; deliberately
@@ -497,9 +499,11 @@ is tabbable on its own, which Biome's non-interactive tabindex rule requires) wi
 content and their own controls, which a treeitem's name would flatten and its role forbids; rows carry
 `aria-posinset`/`aria-setsize`, and expansion stays on each item's existing toggle (`aria-expanded`).
 
-- **Built from data, not the DOM.** The visible items derive from the projected rows plus the fold cache
-  (`foldOverride`), in visual order for both message orders (rows reverse, steps inside a row never do),
-  so a move can target a row Virtuoso unmounted. The sidebar trees' rule (`lib`'s `resolveTreeMove`)
+- **Built from data, not the DOM.** The visible items derive from the projected rows plus the effective
+  fold state — a manual `foldOverride`, else the step-details default (`showStepDetails`) for activity and
+  thinking groups, the same state `useDetailFold` renders — in visual order for both message orders (rows
+  reverse, steps inside a row never do), so a move can target a row Virtuoso unmounted and a group the
+  preference opened walks into its steps. The sidebar trees' rule (`lib`'s `resolveTreeMove`)
   resolves → and l (expand, else first child), ← and h (collapse, else parent); Enter toggles.
 - **Reading keys** (user, 2026-11-20; `@thinkrail/ui/reading`, [[module-ui]]). ↓/j and ↑/k **scroll
   before they step**: while the current item's own extent (`ownReadingSpan`: up to its first nested item,
@@ -900,7 +904,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   a restart. A terminal/absent status or the wire's permanent `SUBAGENT_TRANSCRIPT_NOT_FOUND` stops;
   plain transport failures retry while the pane stays mounted with a capped backoff. Poll snapshots
   hydrate with child-scoped ids derived from each persisted message's role/timestamp/index, so an
-  append-only refresh preserves row identity and manual folds instead of remounting the transcript.
+  append-only refresh preserves row identity and manual folds instead of remounting the transcript. It
+  supplies `StepDetailsProvider` itself, so a subagent's detail folds follow `showStepDetails` like the
+  parent chat's.
   Works during the run, after completion, and after a host restart (transcripts persist on disk; only
   the in-memory registry is lost — and its absence is precisely what stops the polling).
 - **`interactionState`** — the interactive-tool lifecycle seam: the pure

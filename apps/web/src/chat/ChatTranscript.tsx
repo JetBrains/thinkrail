@@ -470,6 +470,7 @@ const ChatTranscript = forwardRef<
 	const newestRowId = useMemo(() => newestContentRowId(chronologicalRows), [chronologicalRows]);
 	const navigation = useTranscriptNavigation(scrollerElement, {
 		rows,
+		detailDefaultExpanded: showStepDetails,
 		newestRowId,
 		latestRowId: latestRow?.id ?? null,
 		revealRow,

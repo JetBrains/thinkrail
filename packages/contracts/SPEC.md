@@ -277,7 +277,9 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
 
 `STEP_DETAILS_PROTOCOL_VERSION` (148) gates **`AppConfig.showStepDetails`** (default `false`). When on, the
 chat expands thinking steps, tool cards and tool output unless the user collapsed that node; a host below
-148 never sends the field, so the client hides the Settings row and keeps the current collapsed defaults.
+148 never writes the field, so the client hides the Settings row and keeps the current collapsed defaults.
+A pre-148 host still preserves unknown keys on disk and echoes a stored `showStepDetails` in its config
+snapshot, so the client's store gate ([[submodule-web-store]]) ignores the key below 148.
 
 ## Contents
 

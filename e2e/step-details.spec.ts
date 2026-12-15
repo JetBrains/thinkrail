@@ -6,6 +6,7 @@ import {
 	openFixtureProject,
 	openPersistedChat,
 	openSettingsSection,
+	pressPlatformShortcut,
 } from "./fixtures/app";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
@@ -76,6 +77,19 @@ test("the step-details setting opens thinking and tool steps without a manual to
 			"data-expanded",
 			"true",
 		);
+		await page.getByTestId("chat-input").focus();
+		await pressPlatformShortcut(page, "ArrowUp");
+		await page.keyboard.press("Home");
+		await page.keyboard.press("j");
+		const activityRow = page.locator('[data-chat-row-id^="activity:"]');
+		await expect(activityRow).toBeFocused();
+		await page.keyboard.press("ArrowRight");
+		const thinking = page.locator(
+			'article[data-transcript-item$=":thinking:0"]:not([data-transcript-item^="activity:"])',
+		);
+		await expect(thinking).toBeFocused();
+		await page.keyboard.press("ArrowRight");
+		await expect(page.locator('[data-transcript-item="read-watcher"]')).toBeFocused();
 	} finally {
 		if (!page.isClosed()) {
 			await openSettingsSection(page, "chat");
