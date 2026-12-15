@@ -217,6 +217,38 @@ function centeredVisibleRow(scroller: HTMLElement): { id: string; top: number } 
 	return topVisibleRow(scroller);
 }
 
+interface CenterTranscriptItem {
+	readonly itemId: string;
+	readonly itemTop: number;
+	readonly rowId?: string | undefined;
+	readonly rowTop?: number | undefined;
+}
+
+function centeredTranscriptItem(scroller: HTMLElement): CenterTranscriptItem | null {
+	const viewport = scroller.getBoundingClientRect();
+	const center = viewport.top + viewport.height / 2;
+	let best: { element: HTMLElement; depth: number } | null = null;
+	for (const element of scroller.querySelectorAll<HTMLElement>("[data-transcript-item]")) {
+		const id = element.dataset.transcriptItem;
+		if (!id) continue;
+		const rect = element.getBoundingClientRect();
+		if (rect.height <= 0 || rect.top > center || rect.bottom < center) continue;
+		let depth = 0;
+		for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+			if (parent.hasAttribute("data-transcript-item")) depth += 1;
+		}
+		if (!best || depth > best.depth) best = { element, depth };
+	}
+	if (!best) return null;
+	const row = best.element.closest<HTMLElement>("[data-chat-row-id]");
+	return {
+		itemId: best.element.dataset.transcriptItem ?? "",
+		itemTop: best.element.getBoundingClientRect().top,
+		rowId: row?.dataset.chatRowId,
+		rowTop: row?.getBoundingClientRect().top,
+	};
+}
+
 function rowAlignmentTarget(
 	scroller: HTMLElement,
 	row: HTMLElement,
@@ -650,17 +682,31 @@ export function useChatScroll(
 			const survivorOffset = centerY - survivorTop;
 			const survivorInsideDisclosure = Boolean(survivor && disclosure?.contains(survivor));
 			const survivorRow = survivor?.closest<HTMLElement>("[data-chat-row-id]");
-			const fallbackRow = survivorRow ? null : centeredVisibleRow(scroller);
-			const visibleRowId = survivorRow?.dataset.chatRowId ?? fallbackRow?.id ?? undefined;
+			const fallbackItem =
+				survivorRow || provenance !== "detailDefault" ? null : centeredTranscriptItem(scroller);
+			const fallbackRow = survivorRow || fallbackItem ? null : centeredVisibleRow(scroller);
+			const visibleRowId =
+				survivorRow?.dataset.chatRowId ?? fallbackItem?.rowId ?? fallbackRow?.id ?? undefined;
+			const visibleItemId = fallbackItem?.itemId;
 			const visibleRowTop =
 				survivorRow?.getBoundingClientRect().top ??
+				fallbackItem?.rowTop ??
 				(fallbackRow ? viewport.top + fallbackRow.top : 0);
-			const resolveVisibleRow = () =>
-				visibleRowId
+			const visibleItemTop = fallbackItem?.itemTop ?? visibleRowTop;
+			const resolveVisibleRow = (): { element: HTMLElement; top: number } | null => {
+				if (visibleItemId) {
+					const item = scroller.querySelector<HTMLElement>(
+						`[data-transcript-item="${CSS.escape(visibleItemId)}"]`,
+					);
+					if (item) return { element: item, top: visibleItemTop };
+				}
+				const row = visibleRowId
 					? (Array.from(scroller.querySelectorAll<HTMLElement>("[data-chat-row-id]")).find(
-							(row) => row.dataset.chatRowId === visibleRowId,
+							(candidate) => candidate.dataset.chatRowId === visibleRowId,
 						) ?? null)
 					: null;
+				return row ? { element: row, top: visibleRowTop } : null;
+			};
 			const alignToTop = targetRect.top < unobscuredTop;
 			controller.stabilizeAnchor(() => {
 				if (controller.getSnapshot().following) return null;
@@ -675,7 +721,11 @@ export function useChatScroll(
 				if (!survivorInsideDisclosure) {
 					const currentVisibleRow = resolveVisibleRow();
 					if (currentVisibleRow) {
-						return bounds.scrollTop + currentVisibleRow.getBoundingClientRect().top - visibleRowTop;
+						return (
+							bounds.scrollTop +
+							currentVisibleRow.element.getBoundingClientRect().top -
+							currentVisibleRow.top
+						);
 					}
 				}
 				if (disclosureAboveViewport) {

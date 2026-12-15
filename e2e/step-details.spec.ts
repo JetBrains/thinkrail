@@ -360,3 +360,119 @@ test("enabling step details anchors the answer when the first changing group hea
 		}
 	}
 });
+
+test("enabling step details keeps a centered step output in place inside its own activity", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	const longOutput = Array.from({ length: 30 }, (_, index) => `output line ${index + 1}`).join(
+		"\n",
+	);
+	const filler = "A filler paragraph that keeps the surrounding rows tall. ".repeat(8);
+	seedWorkspaceSession(repoCwd(), {
+		name: "centered step output",
+		messages: [
+			{ role: "user", text: "Open the second read.", timestamp: BASE_TS },
+			{
+				role: "assistant",
+				text: `${filler}\n\n${filler}\n\n${filler}`,
+				usage,
+				stopReason: "stop",
+				timestamp: BASE_TS + 1_000,
+			},
+			{
+				role: "assistant",
+				content: [
+					{ type: "thinking", thinking: "A long thought. ".repeat(40) },
+					{
+						type: "toolCall",
+						id: "read-one",
+						name: "read",
+						arguments: { path: "watch.test.ts" },
+					},
+					{
+						type: "toolCall",
+						id: "read-two",
+						name: "read",
+						arguments: { path: "notes.txt" },
+					},
+				],
+				usage,
+				stopReason: "toolUse",
+				timestamp: BASE_TS + 2_000,
+			},
+			{
+				role: "toolResult",
+				toolCallId: "read-one",
+				toolName: "read",
+				content: [{ type: "text", text: longOutput }],
+				isError: false,
+				timestamp: BASE_TS + 2_500,
+			},
+			{
+				role: "toolResult",
+				toolCallId: "read-two",
+				toolName: "read",
+				content: [{ type: "text", text: "const secondShort = 2;" }],
+				isError: false,
+				timestamp: BASE_TS + 2_600,
+			},
+			{
+				role: "assistant",
+				text: `${filler}\n\n${filler}\n\n${filler}`,
+				usage,
+				stopReason: "stop",
+				timestamp: BASE_TS + 4_000,
+			},
+			{
+				role: "assistant",
+				text: "A closing answer after the group.",
+				usage,
+				stopReason: "stop",
+				timestamp: BASE_TS + 5_000,
+			},
+		],
+	});
+	await enterDefaultWorkspace(page);
+	await openPersistedChat(page, "centered step output");
+
+	await page.getByTestId("activity-group-toggle").first().click();
+	await page.getByTestId("thinking-group-toggle").first().click();
+	const secondItem = page.locator('[data-transcript-item="read-two"]');
+	await secondItem.getByRole("button", { name: "read notes.txt" }).click();
+	await expect(secondItem).toBeVisible();
+
+	const chatScroll = page.getByTestId("chat-scroll");
+	await moveMouseToChatViewport(page, chatScroll);
+	await page.mouse.wheel(0, -240);
+	await expect(chatScroll).toHaveAttribute("data-follow-state", "detached");
+	await waitForScrollStability(chatScroll);
+	await secondItem.evaluate((item) => {
+		const scroller = item.closest<HTMLElement>("[data-virtuoso-scroller]");
+		if (!scroller) throw new Error("missing scroller");
+		const itemRect = item.getBoundingClientRect();
+		const scrollerRect = scroller.getBoundingClientRect();
+		scroller.scrollTop +=
+			itemRect.top - (scrollerRect.top + scrollerRect.height / 2 - itemRect.height / 2);
+	});
+	await waitForScrollStability(chatScroll);
+	const before = await secondItem.evaluate((item) => item.getBoundingClientRect().top);
+	try {
+		await openSettingsSection(page, "chat");
+		await page.getByTestId("show-step-details-toggle").click();
+		await closeSettings(page);
+		await waitForScrollStability(chatScroll);
+		await expect
+			.poll(async () =>
+				Math.abs((await secondItem.evaluate((item) => item.getBoundingClientRect().top)) - before),
+			)
+			.toBeLessThanOrEqual(4);
+	} finally {
+		if (!page.isClosed()) {
+			await openSettingsSection(page, "chat");
+			const toggle = page.getByTestId("show-step-details-toggle");
+			if ((await toggle.getAttribute("aria-checked")) === "true") await toggle.click();
+			await closeSettings(page);
+		}
+	}
+});

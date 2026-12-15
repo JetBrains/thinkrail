@@ -450,10 +450,12 @@ never evicted — growth is bounded by manual toggles). A manual toggle always w
 defaults *and* over a virtualization remount. Changing `showStepDetails` is one geometry update, not
 one per mounted fold: the `StepDetailsProvider` sits once above the list, and the first fold the shared
 default moves anchors the change through `prepareFoldChange` (the visible row/survivor at the viewport
-centre, or — when a dialog covers the chat so `elementFromPoint` hits the overlay — the row spanning the
-viewport centre by geometry, else the topmost visible row; its resolver reads the row's later position,
-so every row the batch resizes is compensated), so offscreen groups expanding above the reader do not
-displace the row being read. Its `detailDefault` provenance skips the visible-header shortcut, so a
+centre, or — when a dialog covers the chat so `elementFromPoint` hits the overlay — the deepest
+`[data-transcript-item]` spanning the viewport centre by geometry, falling back to its enclosing row if
+that item unmounts, then the row spanning the centre, then the topmost visible row; its resolver reads
+the anchor's later position, so every row or nested step the batch resizes is compensated), so offscreen
+groups — or earlier steps inside the same activity — expanding above the reader do not displace what is
+being read. Its `detailDefault` provenance skips the visible-header shortcut, so a
 group header that happens to be on screen cannot anchor the preference change to itself while the rows
 above the reader reflow. The batch identity is the provider's memoized `StepDetails` value, which
 changes with the default (never a nested literal the compiler can hoist). `FoldGeometryProvider` is the transcript's explicit pre/post
