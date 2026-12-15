@@ -86,6 +86,7 @@ export function SectionHeader({
 	icon: Icon,
 	title,
 	meta,
+	active,
 	tally,
 	open,
 	onToggle,
@@ -95,6 +96,7 @@ export function SectionHeader({
 	icon: RemixiconComponentType;
 	title: string;
 	meta: string;
+	active?: string | null | undefined;
 	tally?: ResourceTally | null | undefined;
 	open: boolean;
 	onToggle: () => void;
@@ -115,12 +117,18 @@ export function SectionHeader({
 			<h3 className="flex min-w-0 flex-1">
 				<button
 					type="button"
+					tabIndex={0}
 					data-testid="resources-section-toggle"
 					data-section={section}
 					data-focus-fallback={`resources:${section}`}
 					aria-expanded={open}
 					aria-label={
-						outcomes ? t("resources.inspector.sectionLabel", { title, outcomes }) : undefined
+						outcomes
+							? t("resources.inspector.sectionLabel", {
+									title: active ? `${title} · ${active}` : title,
+									outcomes,
+								})
+							: undefined
 					}
 					onClick={onToggle}
 					className="flex h-panel-row min-w-0 flex-1 items-center gap-4 rounded-sm px-8 text-left text-text-muted hover:bg-control-bg-hovered hover:text-text-default focus-visible:focus-ring"

@@ -173,7 +173,9 @@ function FoldRow({ group, onToggle }: { group: Category; onToggle: () => void })
 	return (
 		<button
 			type="button"
+			tabIndex={0}
 			data-testid="resources-fold"
+			data-focus-slot={`resources-fold:${group.kind}`}
 			data-kind={group.kind}
 			aria-expanded={group.expanded}
 			aria-label={t(more ? "resources.inspector.foldLabel" : "resources.inspector.foldAllLabel", {
@@ -337,6 +339,9 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 					icon={group.kind === "command" ? RiTerminalBoxLine : RiRobot2Line}
 					title={title}
 					meta={meta}
+					active={
+						group.liveCount > 0 ? t("resources.inspector.active", { count: group.liveCount }) : null
+					}
 					tally={!group.fold && group.total > 0 ? group.fullTally : null}
 					open={group.open}
 					onToggle={() => props.onSectionChange(group.kind, !group.open, group.defaultOpen)}
@@ -356,7 +361,9 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 							<Button
 								variant="ghost"
 								size="s"
+								tabIndex={0}
 								data-testid="resources-show-more"
+								data-focus-slot={`resources-show-more:${group.kind}`}
 								data-kind={group.kind}
 								disabled={!props.authoritative || !!paging?.pending}
 								onClick={() => props.onLoadMore?.(group.kind)}
@@ -374,7 +381,9 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 							<Button
 								variant="ghost"
 								size="s"
+								tabIndex={0}
 								data-testid="resources-collapse"
+								data-focus-slot={`resources-collapse:${group.kind}`}
 								data-kind={group.kind}
 								onClick={() => props.onExpandedChange(group.kind, false)}
 							>

@@ -193,7 +193,12 @@ it; the fold row (below) exists only under live rows. Rows emit the shell's focu
 ([[submodule-web-shell]], *Focus recovery*): each section is a `data-focus-list` (`resources:<section>`),
 each roster row a `data-focus-row` with its option as `data-focus-row-primary`, and the section toggle is
 the list's `data-focus-fallback` — so when a section collapses on its own under a focused row (its work
-ended, its attention cleared), focus lands on that section's header, not the pane's first one.
+ended, its attention cleared), focus lands on that section's header, not the pane's first one. The fold,
+Show more and Collapse carry a kind-scoped `data-focus-slot` (`resources-fold:<kind>`, …): recovery
+matches a slot before a list fallback, and a bare test id shared across kinds sent focus to the other
+section's fold (review finding, 2026-12). Every section control has an explicit tab stop (`apps/web`
+*Get right*: WKWebView leaves a plain button out of the Tab order), and a collapsed header's accessible
+name keeps its live count beside the outcome breakdown.
 The roster is dense like the other side panes: rows sit on the shared `--panel-row-height` role, kind headers
 are slim, and a hairline separates each kind group from the one above it, so the groups read apart without
 spacing them out.
@@ -311,8 +316,11 @@ their state icon per state with no visible state word (it stays in the accessibl
 success/error colour, exit only when nonzero, kind icons in the group headers and the MCP attention
 warning; the hover preview's content per kind (command output tail / loading / unavailable, subagent Now +
 Last message, MCP calls / attention text / none) with no success/error colour; the
-roster's grouping by kind, its fold (newest five, pinned selected row, hidden tally, expanded
-order, paging with what is left, older-host absence), one-line options with their accessible names,
+roster's grouping by kind (subagents first), its collapsible sections (default open with live work or MCP
+attention, a manual choice retired on the first default change, a collapsed section keeping its selected
+row, a quiet section opening straight into its history), its fold under live rows (only the selected and
+just-left rows above it, one effective tally, expanded order, paging with what is left, older-host absence),
+focus landing on a section's own controls when rows or its fold disappear, one-line options with their accessible names,
 click → preview / double-click → keep / `Enter` → preview and `↑`/`↓` moving only the selection, the
 Interrupted state and its log message, the Resources row's breathing-only-while-working and unknown-count marks, MCP
 options and their detail header's per-state actions, absence for older hosts, safe plain-text logs,

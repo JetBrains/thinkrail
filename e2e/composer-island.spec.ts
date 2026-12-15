@@ -755,6 +755,46 @@ test("when a Resources section collapses on its own under the keyboard, focus la
 	}
 });
 
+test("a Resources fold that disappears hands focus to its own section, not the other section's fold", async ({
+	page,
+}) => {
+	let running = true;
+	const seeded = await openBackgroundChat(page, "fold focus", ({ sessionId }) => {
+		const scout = subagentsAndDev({ sessionId } as ResourceScope).subagents.slice(0, 1);
+		const finishedScout = {
+			...scout[0],
+			childSessionId: "child-done",
+			status: "completed" as const,
+			durationMs: 30_000,
+			finishedAt: Date.now() - 1_000,
+		} as SessionResources["subagents"][number];
+		return {
+			commands: running
+				? [devCommand(sessionId), finishedBuild(sessionId)]
+				: [finishedBuild(sessionId)],
+			subagents: [...scout, finishedScout],
+		};
+	});
+	try {
+		await page.getByTestId("tool-rail-resources").click();
+		const pane = page.getByTestId("resources-pane");
+		const commandFold = pane.getByTestId("resources-commands").getByTestId("resources-fold");
+		await expect(
+			pane.getByTestId("resources-subagents").getByTestId("resources-fold"),
+		).toBeVisible();
+		await commandFold.focus();
+		await expect(commandFold).toBeFocused();
+
+		running = false;
+		seeded.wire.resourcesChanged();
+		const toggle = pane.locator('[data-testid="resources-section-toggle"][data-section="command"]');
+		await expect(toggle).toHaveAttribute("aria-expanded", "false");
+		await expect(toggle).toBeFocused();
+	} finally {
+		rmSync(seeded.path, { force: true });
+	}
+});
+
 test("a card with nothing running leaves and stays gone, a pinned card docks only while work runs, and ✓N reveals the Resources tool", async ({
 	page,
 }) => {

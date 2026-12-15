@@ -326,6 +326,7 @@ export function McpServerSection({
 					<Button
 						variant="ghost"
 						size="s"
+						tabIndex={0}
 						data-testid="resources-mcp-settings"
 						onClick={onOpenSettings}
 					>

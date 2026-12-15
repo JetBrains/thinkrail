@@ -236,9 +236,11 @@ test("individual subagent Stop and confirmed Stop all retain transcripts without
 		'Call Agent once with subagent_type "echo", task "Reply with exactly RESOURCE_REUSE_OK", and run_in_background false. Then reply done.',
 	);
 	await openResources(page);
+	await waitForAgentSettled(page, 120_000);
+	// The echo run starting and finishing changed the Subagents default, which retired the manual open.
+	await openSection(pane, "subagent");
 	const reused = pane.locator(childRows).filter({ hasText: "RESOURCE_REUSE_OK" });
 	await expect(reused).toHaveAttribute("data-status", "completed", { timeout: 180_000 });
-	await waitForAgentSettled(page, 120_000);
 	await reused.getByRole("option").click();
 	await expect(tab.getByTestId("subagent-transcript")).toContainText("RESOURCE_REUSE_OK");
 });

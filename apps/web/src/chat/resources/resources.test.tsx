@@ -664,6 +664,14 @@ test("expanded, the fold reveals the rest in order, offers the next page with wh
 		html.indexOf('data-resource-id="child-0"'),
 	);
 	expect(html).toMatch(/data-testid="resources-fold"[^>]*aria-expanded="true"/);
+	expect(openingTag(html, "resources-fold")).toContain('tabindex="0"');
+	expect(openingTag(html, "resources-fold")).toContain('data-focus-slot="resources-fold:subagent"');
+	expect(openingTag(html, "resources-show-more")).toContain(
+		'data-focus-slot="resources-show-more:subagent"',
+	);
+	expect(openingTag(html, "resources-collapse")).toContain(
+		'data-focus-slot="resources-collapse:subagent"',
+	);
 	expect(html).toMatch(/data-testid="resources-show-more"[^>]*>Show 20 more · 22 left/);
 	expect(html).toContain('data-testid="resources-collapse"');
 
@@ -702,6 +710,18 @@ test("a section without live work collapses to its header but keeps the selected
 	expect(openingTag(html, "resources-section-toggle")).toContain('aria-expanded="false"');
 	expect(openingTag(html, "resources-section-toggle")).toContain(
 		'aria-label="Commands, 7 finished: 7 done, 0 failed, 0 stopped or interrupted"',
+	);
+	expect(openingTag(html, "resources-section-toggle")).toContain('tabindex="0"');
+	const collapsedLive = renderRoster(
+		<resources.ResourcesRoster
+			{...rosterProps}
+			commands={[command]}
+			finishedCommands={finished.slice(0, 1)}
+			sections={{ command: { open: false, defaultOpen: true } }}
+		/>,
+	);
+	expect(openingTag(collapsedLive, "resources-section-toggle")).toContain(
+		'aria-label="Commands · 1 active, 1 finished: 1 done, 0 failed, 0 stopped or interrupted"',
 	);
 	expect(visibleText(html)).toMatch(/Commands\s+· 7 finished/);
 	expect([...html.matchAll(/data-resource-id="([^"]+)"/g)].map((match) => match[1])).toEqual([
