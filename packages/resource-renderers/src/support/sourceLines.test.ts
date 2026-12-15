@@ -265,6 +265,20 @@ test("openDetailsAround opens every closed details that hides an element, and on
 	expect(closedDetailsAround(hidden, container)).toEqual([]);
 });
 
+test("revealSourceLine reveals the block's inline start as well as its top", () => {
+	const calls: ScrollIntoViewOptions[] = [];
+	const block = {
+		dataset: { mdLineStart: "1" },
+		scrollIntoView: (options?: ScrollIntoViewOptions) => calls.push(options ?? {}),
+	};
+	const container = {
+		querySelectorAll: () => [block],
+		querySelector: () => block,
+	} as unknown as HTMLElement;
+	revealSourceLine(container, 1, () => {})();
+	expect(calls).toEqual([{ block: "start", inline: "start" }]);
+});
+
 test("revealSourceLine opens a closed details before scrolling its block", () => {
 	const details = fakeNode("DETAILS", null);
 	const scrolled: string[] = [];

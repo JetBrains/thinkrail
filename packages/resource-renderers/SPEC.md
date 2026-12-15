@@ -314,7 +314,9 @@ a setter, and a sink for the renderer's hunk content keys; a renderer without it
 Renderers speak the web shell's focus-recovery markup ([[module-web]], *Get right*) without importing it: a
 Pierre diff's scroller is the `hunks:<path>` list and each hunk toolbar a row keyed by its content key
 (`data-block-id` carries `changeBlockId`), with Revert as its primary, so a reverted hunk hands focus to the
-next one. A review focus always scrolls the revealed thread card (or notebook cell) into view; it moves
+next one. A saved draft's textarea grows to its content and re-grows when its available width changes
+(a narrower line width re-wraps the draft), ignoring height-only resizes. A review focus always scrolls
+the revealed thread card (or notebook cell) into view; it moves
 keyboard focus to the card's first control only when `SurfaceReview.focus.moveFocus` asks — **Show in file**
 and the review's keyboard jumps do, a guide's Prev / Next button does not, so its next Enter advances the
 guide instead of sending the draft. Every renderer goes through `support/revealFocus.ts`'s
@@ -812,7 +814,8 @@ content's own height.
   the open came from — an **in-doc `#` link**
   scrolls the preview to the heading's block and inline start (headings carry slug ids from the in-repo
   `remarkHeadingIds` transform, so a wide unbounded column panned right returns the heading text into
-  view instead of stopping offscreen left), an
+  view instead of stopping offscreen left), the source-line reveal (`revealSourceLine`, the spec-search
+  jump) scrolls its block's inline start the same way, an
   **external** link opens a new tab, a link whose `href` the sanitizer emptied (`javascript:`, `file:`)
   is plain text rather than an anchor that would reload the app, and a **relative image** rewrites to the host **`/files/…`** route
   (through `resourcePane.resourceBytesUrl`, injected into `documentComponents` so the markdown layer never
@@ -831,7 +834,9 @@ content's own height.
   section — the last laid-out heading at or
   above the scroller top, else the first — is `aria-current="location"`; scroll events are coalesced to
   one binary search per animation frame, so a long document reads O(log n) heading rects per frame, and
-  headings inside closed `<details>` are skipped from the search rather than measured. The active entry
+  headings inside closed `<details>` are skipped from the search rather than measured; the preview's
+  content is also observed (a ResizeObserver on its article), so a width change that reflows headings
+  re-measures the active section without a scroll event. The active entry
   stays visible by adjusting only the outline list's own scroll, never an ancestor's (an enclosing
   transcript must not jump). The outline shows with two or more headings; a toggle (`aria-pressed`, drawn
   in the outline header and, closed, over the preview — one `data-focus-slot`, so focus stays on it) hides it, and `markdownOutlineVisible` keeps that choice; before any choice it starts open only when

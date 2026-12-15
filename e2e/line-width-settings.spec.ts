@@ -254,6 +254,80 @@ test("a heading jump reveals its inline start in an unbounded Markdown preview",
 	}
 });
 
+test("narrowing the Markdown preview re-measures the outline's current section", async ({
+	page,
+}) => {
+	try {
+		await openFixtureProject(page);
+		const workspace = await createWorkspaceViaDialog(page);
+		const sentence =
+			"A long paragraph of filler words that wraps much taller once the column narrows. ";
+		writeFileSync(
+			join(workspace.worktreePath, "OUTLINE.md"),
+			`# Alpha\n\n${sentence.repeat(12)}\n\n## Beta\n\n${sentence.repeat(60)}\n`,
+		);
+		await hideAuxiliaryWorkbench(page);
+		await revealWorkbenchTool(page, "files");
+		await page.getByTestId("file-node").filter({ hasText: "OUTLINE.md" }).dblclick();
+		const preview = page.getByTestId("markdown-preview");
+		await expect(preview.getByRole("heading", { name: "Alpha" })).toBeVisible();
+		const entries = page.getByTestId("markdown-outline").getByTestId("markdown-outline-entry");
+		const alpha = entries.filter({ hasText: "Alpha" });
+		const beta = entries.filter({ hasText: "Beta" });
+		await beta.click();
+		await expect(beta).toHaveAttribute("aria-current", "location");
+
+		const file = await openLineWidthSettings(page, "file");
+		await saveWidth(file, 40);
+		await closeSettings(page);
+
+		await expect(alpha).toHaveAttribute("aria-current", "location");
+	} finally {
+		await restoreLineWidthDefaults(page).catch(() => {});
+	}
+});
+
+test("narrowing the Markdown preview re-grows a saved review draft", async ({ page }) => {
+	try {
+		await openFixtureProject(page);
+		const workspace = await createWorkspaceViaDialog(page);
+		writeFileSync(
+			join(workspace.worktreePath, "DRAFT.md"),
+			`# Draft\n\nThe paragraph to comment on sits here.\n\n${Array.from(
+				{ length: 10 },
+				() => "Filler paragraph.",
+			).join("\n\n")}\n`,
+		);
+		await hideAuxiliaryWorkbench(page);
+		await revealWorkbenchTool(page, "files");
+		await page.getByTestId("file-node").filter({ hasText: "DRAFT.md" }).dblclick();
+		const preview = page.getByTestId("markdown-preview");
+		await preview.getByText("The paragraph to comment on sits here.").click({ clickCount: 3 });
+		await page.locator('[data-testid="review-add-icon"]:visible').click();
+		await page
+			.getByTestId("review-composer-input")
+			.fill(
+				"A draft comment long enough to wrap onto several lines once the column narrows to forty characters.",
+			);
+		await page.getByTestId("review-composer-save").click();
+		const edit = preview.getByTestId("review-thread-edit");
+		await expect(edit).toBeVisible();
+		const heightOf = () => edit.evaluate((element: HTMLTextAreaElement) => element.clientHeight);
+		const overflow = () =>
+			edit.evaluate((element: HTMLTextAreaElement) => element.scrollHeight - element.clientHeight);
+		const before = await heightOf();
+
+		const file = await openLineWidthSettings(page, "file");
+		await saveWidth(file, 40);
+		await closeSettings(page);
+
+		await expect.poll(overflow).toBeLessThanOrEqual(2);
+		await expect.poll(heightOf).toBeGreaterThan(before);
+	} finally {
+		await restoreLineWidthDefaults(page).catch(() => {});
+	}
+});
+
 test("Pierre renders both sides of a long-line diff", async ({ page }) => {
 	await openFixtureProject(page);
 	const workspace = await createWorkspaceViaDialog(page);
