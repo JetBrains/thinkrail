@@ -29,10 +29,11 @@ export function expandFolds(ids: readonly string[]): void {
 }
 
 export type FoldAnchorResolver = () => HTMLElement | null;
+export type FoldChangeProvenance = "user" | "automatic" | "detailDefault";
 type FoldChangeCompletion = () => void;
 type PrepareFoldChange = (
 	resolveAnchor: FoldAnchorResolver,
-	provenance?: "user" | "automatic",
+	provenance?: FoldChangeProvenance,
 ) => FoldChangeCompletion;
 type FoldAnchorRef = (element: HTMLElement | null) => void;
 type FoldToggle = (event?: ReactMouseEvent<HTMLElement>) => void;
@@ -131,7 +132,10 @@ export function useFold(
 			resolveAnchor() &&
 			(!detailBatch || claimDetailAnchor(detailBatch))
 		) {
-			completeChange.current = prepareChange(resolveAnchor);
+			completeChange.current = prepareChange(
+				resolveAnchor,
+				detailBatch ? "detailDefault" : undefined,
+			);
 		}
 		setFallbackExpanded(fallback);
 	}, [detailBatch, fallback, fallbackExpanded, override, prepareChange, resolveAnchor]);

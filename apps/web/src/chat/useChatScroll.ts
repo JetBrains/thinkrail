@@ -15,7 +15,7 @@ import type { VirtuosoHandle } from "react-virtuoso";
 import type { ChatReadingAnchor } from "@/store";
 import type { ChatRevealOptions } from "./ChatActions";
 import type { ChatMessageOrder } from "./chatPreferences";
-import type { FoldAnchorResolver } from "./foldState";
+import type { FoldAnchorResolver, FoldChangeProvenance } from "./foldState";
 import {
 	createReadingBandController,
 	headerHeightScrollTarget,
@@ -73,7 +73,7 @@ export interface ChatScroll {
 	) => () => void;
 	prepareFoldChange: (
 		resolveTarget: FoldAnchorResolver,
-		provenance?: "user" | "automatic",
+		provenance?: FoldChangeProvenance,
 	) => () => void;
 	runwayActive: boolean;
 	followState: "following" | "detached";
@@ -571,7 +571,7 @@ export function useChatScroll(
 	}, [cancelRowReveal, clearReturnIntent, controller]);
 
 	const prepareFoldChange = useCallback(
-		(resolveTarget: FoldAnchorResolver, provenance?: "user" | "automatic") => {
+		(resolveTarget: FoldAnchorResolver, provenance?: FoldChangeProvenance) => {
 			let afterChange = false;
 			const complete = () => {
 				afterChange = true;
@@ -619,7 +619,10 @@ export function useChatScroll(
 			const targetRect = target.getBoundingClientRect();
 			const disclosure = target.closest<HTMLElement>("[data-chat-fold-root]") ?? changedRow;
 			const disclosureRect = disclosure?.getBoundingClientRect() ?? targetRect;
-			const targetVisible = targetRect.top >= unobscuredTop && targetRect.bottom <= viewport.bottom;
+			const targetVisible =
+				provenance !== "detailDefault" &&
+				targetRect.top >= unobscuredTop &&
+				targetRect.bottom <= viewport.bottom;
 			const disclosureAboveViewport = disclosureRect.bottom <= unobscuredTop;
 			const disclosureBelowViewport = disclosureRect.top >= viewport.bottom;
 			const initialScrollTop = boundedScrollTop(scroller);

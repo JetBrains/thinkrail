@@ -453,7 +453,9 @@ default moves anchors the change through `prepareFoldChange` (the visible row/su
 centre, or — when a dialog covers the chat so `elementFromPoint` hits the overlay — the row spanning the
 viewport centre by geometry, else the topmost visible row; its resolver reads the row's later position,
 so every row the batch resizes is compensated), so offscreen groups expanding above the reader do not
-displace the row being read. The batch identity is the provider's memoized `StepDetails` value, which
+displace the row being read. Its `detailDefault` provenance skips the visible-header shortcut, so a
+group header that happens to be on screen cannot anchor the preference change to itself while the rows
+above the reader reflow. The batch identity is the provider's memoized `StepDetails` value, which
 changes with the default (never a nested literal the compiler can hoist). `FoldGeometryProvider` is the transcript's explicit pre/post
 change seam: every fold header registers a stable row-derived id through `useFold`, including `Collapsible`
 and fallback-driven auto expansion/collapse. It routes detached anchor stabilization through
