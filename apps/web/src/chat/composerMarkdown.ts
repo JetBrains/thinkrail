@@ -2,8 +2,9 @@ import { Lexer } from "marked";
 import type { ComposerDraft } from "./composerDraft";
 import type { ComposerHighlight } from "./useComposerEditor";
 
+const HEADING_CLASS = "tr-text-button text-primary";
 const CLASSES = {
-	heading: "tr-text-button text-primary",
+	heading: HEADING_CLASS,
 	strong: "tr-text-button",
 	em: "italic",
 	code: "rounded-xs bg-container-elevated-bg tr-code-text",
