@@ -631,7 +631,14 @@ export interface ChatReadingAnchor {
 	offset: number;
 }
 
+export interface ComposerChip {
+	kind: "file" | "paste";
+	from: number;
+	to: number;
+}
+
 export interface ComposerEdit {
+	chips?: readonly ComposerChip[];
 	id: string;
 	kind: "replace" | "paste";
 	text: string;
@@ -666,6 +673,7 @@ export interface SessionRuntime {
 	stats: SessionStats | null;
 	commands: SlashCommandInfo[];
 	draft: string;
+	draftChips: readonly ComposerChip[];
 	composerEdit: ComposerEdit | null;
 	promptImages: PromptImagesState;
 	readingAnchor: ChatReadingAnchor | null;
@@ -704,6 +712,7 @@ function newRuntime(
 		stats: null,
 		commands: [],
 		draft: "",
+		draftChips: [],
 		composerEdit: null,
 		promptImages: newPromptImagesState(),
 		readingAnchor: null,
@@ -1110,11 +1119,28 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 	}
 }
 
-function pasteComposerEdit(rt: SessionRuntime, id: string, text: string): SessionRuntime {
+function pasteComposerEdit(
+	rt: SessionRuntime,
+	id: string,
+	text: string,
+	chip?: ComposerChip,
+): SessionRuntime {
 	const pending = rt.composerEdit;
+	const prefix = pending?.text ?? "";
+	const chips = chip
+		? [
+				...(pending?.chips ?? []),
+				{ kind: chip.kind, from: prefix.length + chip.from, to: prefix.length + chip.to },
+			]
+		: pending?.chips;
 	return {
 		...rt,
-		composerEdit: { id, kind: pending?.kind ?? "paste", text: `${pending?.text ?? ""}${text}` },
+		composerEdit: {
+			id,
+			kind: pending?.kind ?? "paste",
+			text: prefix + text,
+			...(chips && { chips }),
+		},
 	};
 }
 
@@ -1725,9 +1751,9 @@ interface AppState {
 	setStats: (sessionId: string, stats: SessionStats) => void;
 	invalidateSessionStats: (sessionId: string) => void;
 	setCommands: (sessionId: string, commands: SlashCommandInfo[]) => void;
-	setChatDraft: (sessionId: string, text: string) => void;
+	setChatDraft: (sessionId: string, text: string, chips?: readonly ComposerChip[]) => void;
 	consumeComposerEdit: (sessionId: string, editId: string) => void;
-	pasteIntoComposer: (sessionId: string, text: string) => void;
+	pasteIntoComposer: (sessionId: string, text: string, chip: ComposerChip) => void;
 	updateChatPromptImages: (
 		sessionId: string,
 		update: (current: PromptImagesState) => PromptImagesState,
@@ -5191,17 +5217,19 @@ export const useAppStore = create<AppState>((set, get) => ({
 		),
 	setCommands: (sessionId, commands) =>
 		set((s) => withRuntime(s, sessionId, (rt) => ({ ...rt, commands }))),
-	setChatDraft: (sessionId, draft) =>
-		set((s) => withRuntime(s, sessionId, (rt) => ({ ...rt, draft }))),
+	setChatDraft: (sessionId, draft, draftChips = []) =>
+		set((s) => withRuntime(s, sessionId, (rt) => ({ ...rt, draft, draftChips }))),
 	consumeComposerEdit: (sessionId, editId) =>
 		set((s) =>
 			withRuntime(s, sessionId, (rt) =>
 				rt.composerEdit?.id === editId ? { ...rt, composerEdit: null } : rt,
 			),
 		),
-	pasteIntoComposer: (sessionId, text) =>
+	pasteIntoComposer: (sessionId, text, chip) =>
 		set((s) =>
-			withRuntime(s, sessionId, (rt) => pasteComposerEdit(rt, randomId("composer-paste"), text)),
+			withRuntime(s, sessionId, (rt) =>
+				pasteComposerEdit(rt, randomId("composer-paste"), text, chip),
+			),
 		),
 	updateChatPromptImages: (sessionId, update) =>
 		set((s) =>

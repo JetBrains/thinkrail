@@ -35,7 +35,7 @@ sends it.
   - **The mic-state derivation** (`micState.ts`).
   - **The dictation layer** (`DictationLayer.tsx` + `control.ts`), mounted once in `main.tsx`: it is the
     only mic UI and the owner of the dictation chord (`hotkey.ts`).
-- **Public surface (barrel):** `DictationLayer`, `DICTATION_EVENT`, `speechErrorKey`, `dictationShortcutLabel`.
+- **Public surface (barrel):** `DictationLayer`, `DICTATION_EVENT`, `speechErrorKey`, `dictationShortcutLabel`, `registerDictationEditor`.
 - **Internal:** capture, the controller, the field writers, the text rule, the mic-state derivation, and
   the chord.
 - **Forbidden:**
@@ -79,7 +79,10 @@ sends it.
   - **Inputs and textareas** are rewritten through the native `value` setter plus a bubbling `input`
     event, so a React-controlled field, the app's or an extension's, sees an ordinary `onChange`. The
     caret moves only while the field still has focus.
-  - **Contenteditable** takes each update as one `execCommand("insertText")` over the span the previous
+  - **Model-backed editors** may register their own selection and replacement through `registerDictationEditor`.
+    The chat editor writes through its document transactions: a DOM Range can go stale after a decoration
+    redraw, and a chip label is not the actual text beside a selection. Speech still owns spacing and the lock.
+  - **Other contenteditable** takes each update as one `execCommand("insertText")` over the span the previous
     one left, so the editor's own input handling and undo run.
     - The span is re-measured backwards from the caret after every insert, counting grapheme clusters
       (`Intl.Segmenter`), which is what `Selection.modify` steps by.

@@ -1,0 +1,166 @@
+import { isImeComposing } from "@thinkrail/ui/keyboard";
+import { Editor } from "@tiptap/core";
+import { closeHistory } from "@tiptap/pm/history";
+import { EditorState, TextSelection } from "@tiptap/pm/state";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { registerDictationEditor } from "@/speech";
+import {
+	COMPOSER_EDITOR_OPTIONS,
+	composerContent,
+	composerExtensions,
+	pasteComposerText,
+	readComposerDoc,
+	toDocPos,
+	toTextOffset,
+} from "./composerDocument";
+import type { ComposerDraft } from "./composerDraft";
+
+export interface ComposerHighlight {
+	from: number;
+	to: number;
+	attrs: Record<string, string>;
+}
+
+interface EditorProps {
+	draft: ComposerDraft;
+	attributes: Record<string, string>;
+	highlights: readonly ComposerHighlight[];
+	readOnly: boolean;
+	dictating: boolean;
+	onInput: (draft: ComposerDraft, caret: number) => void;
+	onCaret: (caret: number) => void;
+}
+
+export function useComposerEditor(props: EditorProps) {
+	const host = useRef<HTMLDivElement>(null);
+	const field = useRef<HTMLElement | null>(null);
+	const instance = useRef<Editor | null>(null);
+	const current = useRef(props);
+	const [pending, setPending] = useState<{ start: number; end: number; focus: boolean } | null>(
+		null,
+	);
+	const select = useCallback(
+		(start: number, end = start, focus = true) => setPending({ start, end, focus }),
+		[],
+	);
+
+	useLayoutEffect(() => {
+		current.current = props;
+	});
+	useLayoutEffect(() => {
+		if (!host.current) return;
+		const editor = new Editor({
+			element: host.current,
+			extensions: composerExtensions(),
+			...COMPOSER_EDITOR_OPTIONS,
+			editorProps: {
+				handleDOMEvents: {
+					keydown: (view, event) =>
+						current.current.dictating || isImeComposing(event) || view.composing,
+				},
+			},
+			onTransaction: ({ editor, transaction }) => {
+				if (
+					transaction.getMeta("composerSync") ||
+					(!transaction.docChanged && !transaction.selectionSet)
+				)
+					return;
+				const { doc, selection } = editor.state;
+				const draft = readComposerDoc(doc);
+				const offset = toTextOffset(draft, selection.from);
+				if (transaction.docChanged) current.current.onInput(draft, offset);
+				else current.current.onCaret(offset);
+			},
+		});
+		instance.current = editor;
+		field.current = editor.view.dom;
+		const unregister = registerDictationEditor(editor.view.dom, () => {
+			const { selection, doc } = editor.state;
+			const draft = readComposerDoc(doc);
+			const from = Math.max(1, selection.from);
+			let to = Math.min(doc.content.size - 1, selection.to);
+			let expected = doc;
+			return {
+				before: draft.text.slice(0, toTextOffset(draft, from)),
+				after: draft.text.slice(toTextOffset(draft, to)),
+				replace(text, caret) {
+					if (editor.isDestroyed || editor.state.doc !== expected) return;
+					const tr = editor.state.tr.insertText(text, from, to);
+					tr.setSelection(TextSelection.create(tr.doc, from + caret));
+					editor.view.dispatch(tr.scrollIntoView());
+					to = from + text.length;
+					expected = tr.doc;
+				},
+			};
+		});
+		return () => {
+			unregister();
+			field.current = null;
+			instance.current = null;
+			editor.destroy();
+		};
+	}, []);
+
+	const { draft, attributes, highlights, readOnly } = props;
+	useLayoutEffect(() => {
+		const editor = instance.current;
+		if (!editor) return;
+		const { view, state, schema } = editor;
+		const doc = composerContent(schema, draft);
+		const changed = !doc.eq(state.doc);
+		if (changed && (!pending || !draft.text)) {
+			view.updateState(
+				EditorState.create({ doc, plugins: state.plugins, selection: TextSelection.atEnd(doc) }),
+			);
+		} else if (changed) {
+			const tr = closeHistory(state.tr.replaceWith(0, state.doc.content.size, doc.content));
+			tr.setMeta("composerSync", true);
+			view.dispatch(tr);
+		}
+		if (pending) {
+			const { start, end, focus } = pending;
+			const from = toDocPos(draft, start);
+			const selection = TextSelection.create(
+				view.state.doc,
+				from,
+				start === end ? from : toDocPos(draft, end, 1),
+			);
+			view.dispatch(view.state.tr.setSelection(selection).scrollIntoView());
+			if (focus) view.focus();
+			setPending(null);
+		} else if (changed) current.current.onCaret(draft.text.length);
+	}, [draft, pending]);
+
+	useLayoutEffect(() => {
+		const view = instance.current?.view;
+		if (!view) return;
+		const doc = view.state.doc;
+		const decorations = DecorationSet.create(
+			doc,
+			highlights.map(({ from, to, attrs }) =>
+				Decoration.inline(toDocPos(draft, from, -1), toDocPos(draft, to, 1), attrs),
+			),
+		);
+		view.setProps({
+			attributes,
+			editable: () => !readOnly,
+			decorations: (state) => (state.doc === doc ? decorations : null),
+		});
+	}, [attributes, draft, highlights, readOnly]);
+
+	const selection = useCallback(() => {
+		const view = instance.current?.view;
+		if (!view?.hasFocus()) return null;
+		const { doc, selection } = view.state;
+		const value = readComposerDoc(doc);
+		return { start: toTextOffset(value, selection.from), end: toTextOffset(value, selection.to) };
+	}, []);
+	const pasteText = useCallback((text: string) => {
+		const view = instance.current?.view;
+		if (!view?.editable || current.current.dictating) return;
+		view.focus();
+		pasteComposerText(view, text);
+	}, []);
+	return { host, field, select, selection, pasteText };
+}

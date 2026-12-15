@@ -968,7 +968,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   unknown host state records nothing.
 - **Extension edits to the draft** (`composerEdit`, see `store/SPEC.md`): pi's `setEditorText` /
   `pasteToEditor` reach the chat as its runtime's pending edit. `ChatView` applies it in a layout effect
-  through **`ComposerHandle.applyEdit(kind, text)`** and then consumes it, so an edit for a chat that is
+  through **`ComposerHandle.applyEdit(kind, text, chips?)`** and then consumes it, so an edit for a chat that is
   not shown waits for its composer to mount. `applyEdit` goes through `replaceDraft`, the path
   `insertText` and the mention/slash picks use, so it ends a template slot session and history recall
   like they do. A replacement puts the caret at the end. A paste replaces the selection of a focused
@@ -1319,7 +1319,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   argument then counts as complete and the menu stays closed for a focus note. The chat's menu carries a
   one-line notice that a workspace with work of its own reviews elsewhere (the skill hands off). Shift+Enter
   or an empty list let Enter send the draft as typed. The command and a recognised link are tinted in
-  the composer's backdrop.
+  the editor using inline decorations.
 - **Composer & chrome** — `Composer` (prompt field + send/steer/followUp/abort, `@`-mentions (`mentionLookup` splits the typed
   query into the folder `fs.readDir` lists and the name prefix, reading a typed `\` as a separator), `/`
   commands + template **slot sessions** (Tab-through placeholders — see the Template slots bullet
@@ -1587,19 +1587,26 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   The context figure (`▰▰▱ 31%/200k`) is a button when the chat passes `onOpenContext`: `ChatView` asks the
   layout to reveal the **Context** tool (`requestToolView`), whose breakdown of that window — by system
   prompt, tools, skills, project context and messages — the host computes too ([[submodule-web-panels]]).
+- **Composer document.** The chat alone hosts Tiptap 3 / ProseMirror. A single text block with literal
+  line breaks and two kinds of inline atom keeps the draft a plain string for pi, templates, history and
+  extensions. Only an explicit `@` file pick or Artifacts mention collapses a path; directory picks
+  keep completing. A plain clipboard paste over 10 lines **or** 1000 UTF-16 units after newline normalization
+  collapses in place. No disk write, placeholder syntax or automatic recognition on recall. Clipboard and
+  submission expand atoms in order, including indentation and line breaks. Clicking an atom turns it into
+  editable text; movement and deletion cross it as a unit and undo restores it. Undo belongs to the
+  mounted editor, not the session; the runtime retains text and ranges ([[submodule-web-store]]).
 - **Adaptive composer geometry** (`Composer`) — an idle draft that fits one visual line renders as a
   shared two-tier shell: a full-width, one-visual-line message row above a stable action footer. The
   model · effort pill is the footer's one left-hand trigger; History and Send remain explicit on the right. A wrap, explicit
   newline, or width change that makes the draft exceed one visual line grows the message row without moving
-  the footer; fitting one line again shrinks only the message row. This is one persistent textarea, never
+  the footer; fitting one line again shrinks only the message row. This is one persistent editor, never
   conditional twins — the transition cannot lose focus, caret/selection, recall, draft, or a template-slot
   session. Streaming deliberately uses the expanded message row even with an empty draft, because Stop +
   send options join the footer. `ChatView` passes the server-synced
   `ComposerGrowthLimit` prop: `compact` caps at 6 visual lines, `roomy` at 10, and the default `half-chat`
-  caps the **editor shell** (textarea + footer) at 50% of the mounted chat panel, never the browser viewport;
-  overflow then scrolls inside the textarea. Attachment chips, completion menus and slot hints keep their
-  separate chrome. The slot-highlight backdrop must follow every dynamic textarea box
-  change with the exact box-model and scroll-sync invariants under Template slots below.
+  caps the **editor shell** (field + footer) at 50% of the mounted chat panel, never the browser viewport;
+  overflow then scrolls inside the field. Measure the rendered field, not its serialized text: a folded
+  paste occupies a single chip. Attachment chips, completion menus and slot hints keep their separate chrome.
 - **Idle island** (`Composer` + `LiveActivity` + `IslandBubbles`, user-settled 2026-12 from browser mockups
   of four variants) — an idle message box shrinks to a centered one-line box so the transcript keeps the room.
   It keeps the full box's frame — the 6px radius, border and fill — and its bubbles share that shape
@@ -1617,7 +1624,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     holding a draft expands as soon as it is focused, so the draft is visible. *Superseded:* a press or Tab
     set an `opened` flag that expanded the empty box — it opened the full box when the user only meant to
     look, and Tab now moves on as in any field.
-  - **One textarea.** The island restyles the same shell and keeps the textarea rendered as its one-line
+  - **One editor.** The island restyles the same shell and keeps the contenteditable rendered as its one-line
     field — visible, focusable, fillable — so region landing, focus recovery (`canFocus` needs a box),
     `data-focus-default`, the dictation fallback, `applyEdit` and every e2e `fill()` keep working; the footer
     model picker and menus are hidden (Attach and History until the island is focused), not unmounted. Its accessible
@@ -1738,12 +1745,12 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     (it needs the right cluster's width).
 - **Composer voice input** (`Composer`) has no mic of its own: [[submodule-web-speech]]'s page-level layer
   serves it like any field. The composer adds two things.
-  - Its textarea carries `data-dictation-fallback`, so ⌘⇧Space reaches it when nothing else owns the
+  - Its editing host carries `data-dictation-fallback`, so ⌘⇧Space reaches it when nothing else owns the
     keyboard, and the layer keeps its mic shown even without focus.
   - It listens for the field's `thinkrail:dictation` event and holds `canSubmit` while listening, so the
     send pill is inert as well as Enter.
 - **Composer click target** (`Composer`) — a primary-button press inside the input shell outside a control
-  focuses the textarea and keeps its caret, so padding and gaps have no dead zone. Presses on the chip row,
+  focuses the editor and keeps its caret, so padding and gaps have no dead zone. Presses on the chip row,
   the completion menus, the gutter, or bubbling through React from portaled popovers do not count, so chip
   text stays selectable.
 - **Composer trailing controls** (`Composer`) — the footer's right-hand cluster is **one solid object and
@@ -1808,7 +1815,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   Enter commits; only a later ordinary Enter invokes send semantics.
   **Composer keys** are the local keys of scope `composer`: `composer.followUp` (`Mod+Enter`) and
   `composer.interrupt` (`Shift+Mod+Enter`) rebind like any chord — non-typing chords, so they match in the
-  textarea — and the send menu shows their resolved labels; only bare Enter (send, or steer while
+  editor — and the send menu shows their resolved labels; only bare Enter (send, or steer while
   streaming) and Shift+Enter (newline) are locked, and a `Mod+Enter` left unbound by a rebind does nothing.
   **Interrupt** (`SubmitBehavior: "interrupt"`, `composer.interrupt` while streaming; plain send when
   idle; Shift+Enter alone stays newline) is the "take my message NOW" gesture pi lacks: `ChatView`
@@ -1859,7 +1866,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   descendant of the input — so a keydown while the menu holds focus cannot reach the input's handler by
   construction, not by a case-by-case guard.
 - **Chord ownership: `Ctrl+R` and `Escape` are not element-local.** Both used to be single-element key
-  handlers — `Ctrl+R` on the composer textarea, `Escape` on the overlay's query `<input>` — and both were
+  handlers — `Ctrl+R` on the composer field, `Escape` on the overlay's query `<input>` — and both were
   wrong for the same reason: they only fired while that one element held focus. Outside it, `Ctrl+R`
   reached the browser and **reloaded the app**, and an overlay whose input had lost focus (a click back
   into the composer, a row's icon button) had *no* keyboard dismissal at all. Now:
@@ -2026,7 +2033,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   per-occurrence defaults stay independent until the
   user provides the argument by editing one — matching pi's own expansion, which never rewrites
   "foo … bar" to "foo … foo". `Escape` ends the session
-  (`setSlots(null)`), leaving the text as-is. A genuine text edit (the textarea's own `onChange` — never a
+  (`setSlots(null)`), leaving the text as-is. A genuine text edit (an editor text transaction — never a
   programmatic `onChange(text)` call; those end the session outright instead, since none of
   `pickMention`/`pickSlash`/arrow-recall/`insertText`/`applyEdit` participate in slot tracking) diffs the old/new value
   around the post-edit `selectionStart` (a common-prefix/suffix scan) into `(editStart, removedLen,
@@ -2041,35 +2048,12 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   explicit cleanup: the workbench visibility gate mounts only a group's locally selected body, so leaving a
   chat tab unmounts `Composer` (and its session) while the store's `draft` text itself persists. **Hint chip**:
   while a session is active (and the menu is not, so the two absolutely-positioned overlays never share
-  the same anchor rect), a small pill above the textarea — `slot {slotIdx+1}/{n} · ⇥ next · esc done`
+  the same anchor rect), a small pill above the editor — `slot {slotIdx+1}/{n} · ⇥ next · esc done`
   (`data-testid="slot-hint"`) — clickable, tap steps to the next slot (same mirroring rule as `Tab`), the
-  mobile path with no keyboard needed. **Highlight backdrop**: while a session is active, the composer's
-  gaps are visually tinted in the message field itself — a native `<textarea>` can't style text ranges
-  inside it, so `Composer` renders a **highlight-backdrop** (a styled mirror layer positioned behind a
-  now-`bg-transparent` textarea; the input background moves up to the wrapping container instead, clipped
-  to the same `rounded-md` so nothing changes visually outside a session). That wrapper
-  owns the input border and fill: `bg-clip-padding` keeps the backdrop tint inside the rounded border,
-  while focus shows on the wrapper, not the textarea: the `control-border-active` border plus the shared
-  outset focus ring (`styles/COLOR.md`, *Focus ring*). The pure `highlightSegments(value, slots, activeIdx)`
-  (from the shared `prompt` module) breaks `value` into ordered
-  plain/unfilled/filled/active runs — a slot range is `"active"` when its `slots` index is `activeIdx`
-  (`Composer`'s own `slotIdx`), else `"unfilled"`/`"filled"` per its own `filled` flag; everything else is
-  `"plain"` — pure offsets/slices, no empty segment for zero-gap-adjacent slots, and the tests pin
-  `segments.map(s => s.text).join("") === value` in every case. The backdrop's inner mirror div matches the
-  textarea's box model **exactly** (`px-12 py-8`, the same `tr-text-ui` typography class, a
-  `border border-transparent` of the same width so the content box lines up,
-  `whitespace-pre-wrap break-words` — spelled out explicitly since a `<div>`, unlike a `<textarea>`,
-  doesn't soft-wrap this way by default) so each `SlotSegment`'s tint span
-  (`data-testid="slot-highlight"` + `data-slot-state`, `rounded-xs` — the text-run radius
-  tier — with `bg-primary-soft`/`-muted`/`-subtle` for
-  unfilled/active/filled, no tint for plain, every span `text-transparent` so only the real textarea text
-  above shows through) lands exactly under its own characters. **Scroll sync**: the textarea's `onScroll`
-  copies its `scrollLeft`/`scrollTop` onto the backdrop's outer `overflow-hidden` layer **imperatively**
-  (a ref — no state, no inline `style`: a programmatic scroll offset needs no styling at all, so the
-  repo's token-utilities-only invariant holds with zero exceptions; an earlier version tracked the
-  offsets in state and applied a `translate(...)` inline style, which both violated the invariant and
-  re-rendered the composer on every scrolled frame). The backdrop's **ref callback** seeds the offsets at
-  mount, so a session starting in an already-scrolled composer never paints even one frame misaligned.
+  mobile path with no keyboard needed. **Highlighting**: translate `highlightSegments` from the shared
+  `prompt` module into inline decorations on the actual text (active, unfilled, filled). Slot tint wins
+  over command/argument tint; no separate mirror layer, scroll synchronization or editor dependency in
+  `prompt`. The wrapper keeps the border and focus ring.
 - **Native `/name`** — the browser-native command catalog gains
   `/name <title>` beside `/compact`, labelled `Pi/built-in` and reserved over an exact-name extension or
   prompt-template collision to match pi's own command. The parser reserves both bare `/name` and
@@ -2185,7 +2169,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   restores `""`), any diverging edit or a submit exits the session, and the recalled text lands with the
   caret at its end. Mod+↑ is matched first and belongs to the transcript (*Transcript keyboard model*). The session index is a **ref, never state**: nothing renders from it, and stepping
   writes the index *here* while the draft goes through `onChange` to the **parent's** store, so as state
-  the two could commit in separate passes. In that window the textarea already showed the recalled text
+  the two could commit in separate passes. In that window the editor already showed the recalled text
   while still carrying the previous render's handlers and their stale index — a second `↑` re-recalled the
   same entry instead of stepping, and an edit failed to end the session, so the next `↑`/`↓` stepped from
   the live index and **overwrote what the user had just typed** (the loss `replaceDraft` guards against on

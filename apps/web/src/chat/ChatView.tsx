@@ -57,7 +57,6 @@ import {
 	uploadPromptFiles,
 	wsErrorCode,
 } from "@/transport";
-import { withRestoredDraft } from "./attachments";
 import type { ResultTarget } from "./ChatActions";
 import { ChatHeader } from "./ChatHeader";
 import { ChatMediaContext } from "./ChatImage";
@@ -78,6 +77,7 @@ import {
 } from "./Composer";
 import { chatHeaderItems } from "./chatHeaderItems";
 import { compactChat } from "./compaction";
+import { restoreDraft } from "./composerDraft";
 import { deriveComposerSuggestions } from "./composerSuggestions";
 import { ExtraUsageNotice } from "./ExtraUsageNotice";
 import { mentionLookup, type OpenChatFile } from "./fileTargets";
@@ -156,6 +156,9 @@ export default function ChatView({
 		(s) => awaitingToolCallIdOf(s.sessions[sessionId]?.hostState ?? null) != null,
 	);
 	const draft = useAppStore((s) => s.sessions[sessionId]?.draft ?? "");
+	const draftChips = useAppStore(
+		(s) => s.sessions[sessionId]?.draftChips ?? EMPTY_RUNTIME.draftChips,
+	);
 	const composerCollapse = useAppStore((s) => s.composerCollapse);
 	const composerEdit = useAppStore((s) => s.sessions[sessionId]?.composerEdit ?? null);
 	const imageDraft = useAppStore(
@@ -581,11 +584,15 @@ export default function ChatView({
 			.then(() => useAppStore.getState().invalidateSessionStats(sessionId));
 	};
 
-	const readDraft = () => useAppStore.getState().sessions[sessionId]?.draft ?? "";
+	const readDraft = () => {
+		const session = useAppStore.getState().sessions[sessionId] ?? EMPTY_RUNTIME;
+		return { text: session.draft, chips: session.draftChips };
+	};
 
-	const restoreTextToDraft = (text: string) => {
+	const restoreTextToDraft = (text: string, chips = EMPTY_RUNTIME.draftChips) => {
 		if (!text.trim()) return;
-		useAppStore.getState().setChatDraft(sessionId, withRestoredDraft(text, readDraft()));
+		const restored = restoreDraft({ text, chips }, readDraft());
+		useAppStore.getState().setChatDraft(sessionId, restored.text, restored.chips);
 		composerRef.current?.refocus();
 	};
 
@@ -646,7 +653,7 @@ export default function ChatView({
 						removing ? translate("chat.view.workspaceRemoving") : errorText(err),
 					);
 				const unsent = removing || code === "FRAME_TOO_LARGE";
-				if (queued || unsent) restoreTextToDraft(text);
+				if (queued || unsent) restoreTextToDraft(text, text.startsWith(draft) ? draftChips : []);
 				if (unsent || (queued && method === "session.prompt"))
 					composerRef.current?.restoreAttachments(attachments);
 				if (!queued) {
@@ -662,7 +669,7 @@ export default function ChatView({
 			.then(() => performSend(text, attachments, "interrupt"))
 			.catch((err) => {
 				useAppStore.getState().appendErrorTurn(sessionId, errorText(err));
-				restoreTextToDraft(text);
+				restoreTextToDraft(text, text.startsWith(draft) ? draftChips : []);
 				composerRef.current?.restoreAttachments(attachments);
 			});
 	};
@@ -694,7 +701,7 @@ export default function ChatView({
 		files: PromptFile[],
 		upload: ComposerUpload,
 	): ComposerSubmitDisposition | Promise<ComposerSubmitDisposition> => {
-		const nativeCommand = parseNativeChatCommand(text, canRenameChat);
+		const nativeCommand = parseNativeChatCommand(text.trim(), canRenameChat);
 		if (nativeCommand?.kind === "compact") {
 			const submissionError = compactSubmissionError(
 				attachments.length > 0,
@@ -827,7 +834,7 @@ export default function ChatView({
 	useLayoutEffect(() => {
 		const composer = composerRef.current;
 		if (!composerEdit || !composer || composerHeld) return;
-		composer.applyEdit(composerEdit.kind, composerEdit.text);
+		composer.applyEdit(composerEdit.kind, composerEdit.text, composerEdit.chips);
 		useAppStore.getState().consumeComposerEdit(sessionId, composerEdit.id);
 	}, [composerEdit, sessionId, composerHeld]);
 
@@ -921,7 +928,8 @@ export default function ChatView({
 			placement={composerAtTop ? "header" : "bottom"}
 			ref={composerRef}
 			value={draft}
-			onChange={(v) => useAppStore.getState().setChatDraft(sessionId, v)}
+			chips={draftChips}
+			onChange={(v, chips) => useAppStore.getState().setChatDraft(sessionId, v, chips)}
 			readDraft={readDraft}
 			imageOwner={imageOwner}
 			acceptsFiles={acceptsFiles}

@@ -24,7 +24,6 @@ import {
 	type KeyboardEvent,
 	type MouseEvent,
 	type ReactNode,
-	useCallback,
 	useEffect,
 	useImperativeHandle,
 	useLayoutEffect,
@@ -52,12 +51,12 @@ import {
 	TemplateSlotHint,
 	type TemplateSlotSessionState,
 	useArgumentCompletion,
-	usePendingSelection,
 	useSlashCommandCompletion,
 } from "@/prompt";
 import { DICTATION_EVENT } from "@/speech";
-import type { PromptFile } from "@/store";
-import { withoutSentDraft, withRestoredDraft } from "./attachments";
+import type { ComposerChip, PromptFile } from "@/store";
+import { withoutSentDraft } from "./attachments";
+import { activeMention, type ComposerDraft, editDraft, restoreDraft } from "./composerDraft";
 import {
 	FOOTER_LINE,
 	ISLAND,
@@ -95,6 +94,7 @@ import { isPullRequestArgumentComplete, pullRequestReferenceOf } from "./pullReq
 import type { PullRequestCompletion } from "./pullRequestCompletion";
 import { composerShiftTabOut, composerTranscriptStep } from "./transcriptNavigation";
 import type { ChatAttachment } from "./types";
+import { type ComposerHighlight, useComposerEditor } from "./useComposerEditor";
 import type { ModelPreferences } from "./useModelPreferences";
 
 export type SubmitBehavior = "send" | "steer" | "followUp" | "interrupt";
@@ -127,7 +127,7 @@ const SEND_MORE = cn(SEGMENT, "rounded-r-full pr-8 pl-2");
 const KEYCAP = "flex h-16 min-w-16 items-center justify-center rounded-xs bg-on-primary-soft px-2";
 
 const COMPOSER_CONTROLS =
-	"a,button,input,label,select,textarea,[role='button'],[role='menuitem'],[role='option']";
+	"a,button,input,label,select,[contenteditable],[role='button'],[role='menuitem'],[role='option']";
 
 function isComposerDeadZone(
 	{ button, target }: MouseEvent<HTMLElement>,
@@ -312,12 +312,6 @@ export interface MentionCandidate {
 	kind: "file" | "dir";
 }
 
-function activeToken(value: string, caret: number): { token: string; start: number } {
-	const match = /(\S+)$/.exec(value.slice(0, caret));
-	if (!match) return { token: "", start: caret };
-	return { token: match[0], start: caret - match[0].length };
-}
-
 function withOffsets(segments: SlotSegment[]): (SlotSegment & { start: number })[] {
 	let offset = 0;
 	return segments.map((seg) => {
@@ -342,8 +336,9 @@ function highlightTint(state: SlotHighlightState): string {
 
 interface ComposerProps {
 	value: string;
-	onChange: (value: string) => void;
-	readDraft: () => string;
+	chips: readonly ComposerChip[];
+	onChange: (value: string, chips?: readonly ComposerChip[]) => void;
+	readDraft: () => ComposerDraft;
 	imageOwner?: PromptImagesOwner;
 	acceptsFiles: boolean;
 	onAttachmentNotice: (message: string) => void;
@@ -396,7 +391,7 @@ interface ComposerProps {
 export interface ComposerHandle {
 	insertText: (text: string) => void;
 	insertAtCaret: (text: string) => void;
-	applyEdit: (kind: "replace" | "paste", text: string) => void;
+	applyEdit: (kind: "replace" | "paste", text: string, chips?: readonly ComposerChip[]) => void;
 	insertAndSubmit: (text: string, behavior: SubmitBehavior) => void;
 	insertTemplate: (parsed: ParsedTemplate) => void;
 	restoreAttachments: (attachments: ChatAttachment[]) => void;
@@ -407,6 +402,7 @@ export interface ComposerHandle {
 export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(
 	{
 		value,
+		chips,
 		onChange,
 		readDraft,
 		imageOwner,
@@ -453,7 +449,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 ) {
 	const t = useT();
 	const keys = useLocalKeys("composer", LOCAL_KEY_DEFAULTS.composer);
-	const ref = useRef<HTMLTextAreaElement>(null);
+	const draft = { text: value, chips };
 	const pickerRef = useRef<ModelEffortPickerHandle>(null);
 	const chipsRef = useRef<PromptChipsHandle>(null);
 	const [caret, setCaret] = useState(0);
@@ -473,8 +469,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const [slotSession, setSlotSession] = useState<TemplateSlotSessionState | null>(null);
 	const slots = slotSession?.slots ?? null;
 	const slotIdx = slotSession?.activeIndex ?? 0;
-	const backdropRef = useRef<HTMLDivElement | null>(null);
-	const editorSizerRef = useRef<HTMLDivElement | null>(null);
 	const shellRef = useRef<HTMLDivElement>(null);
 	const footerBubblesRef = useRef<HTMLDivElement>(null);
 	const islandRowRef = useRef<HTMLDivElement>(null);
@@ -483,46 +477,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const controlsRef = useRef<HTMLDivElement>(null);
 	const [draftNeedsExpansion, setDraftNeedsExpansion] = useState(false);
 	const expanded = isStreaming || draftNeedsExpansion;
-	const syncBackdropScroll = useCallback(() => {
-		const backdrop = backdropRef.current;
-		const textarea = ref.current;
-		if (!backdrop || !textarea) return;
-		backdrop.scrollLeft = textarea.scrollLeft;
-		backdrop.scrollTop = textarea.scrollTop;
-	}, []);
-	const attachBackdrop = useCallback(
-		(el: HTMLDivElement | null) => {
-			backdropRef.current = el;
-			syncBackdropScroll();
-		},
-		[syncBackdropScroll],
-	);
-	const measureDraftExpansion = useCallback(() => {
-		const sizer = editorSizerRef.current;
-		if (!sizer) return;
-		const styles = getComputedStyle(sizer);
-		const oneLineHeight =
-			Number.parseFloat(styles.lineHeight) +
-			Number.parseFloat(styles.paddingTop) +
-			Number.parseFloat(styles.paddingBottom);
-		setDraftNeedsExpansion(value.includes("\n") || sizer.scrollHeight > oneLineHeight + 1);
-	}, [value]);
-
-	useLayoutEffect(() => {
-		const sizer = editorSizerRef.current;
-		if (!sizer) return;
-		measureDraftExpansion();
-		const observer = new ResizeObserver(measureDraftExpansion);
-		observer.observe(sizer);
-		return () => observer.disconnect();
-	}, [measureDraftExpansion]);
-
-	useLayoutEffect(() => {
-		syncBackdropScroll();
-	});
-
-	const { token, start } = activeToken(value, caret);
-	const mentionQuery = token.startsWith("@") ? token.slice(1) : null;
+	const mention = activeMention(draft, caret);
+	const mentionQuery = mention?.query ?? null;
 	const slashQuery = slashCommandQuery(value);
 
 	useEffect(() => onMentionQuery(mentionQuery), [mentionQuery, onMentionQuery]);
@@ -541,32 +497,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			[mentionActiveIndex]?.scrollIntoView({ block: "nearest" });
 	}, [mentionOpen, mentionActiveIndex, mentionCandidates.length]);
 
-	const focusSelection = usePendingSelection(ref, setCaret);
-
-	const replaceDraft = useCallback(
-		(text: string, caret?: number, focus = true) => {
-			const selection = caret ?? text.length;
-			recallIdxRef.current = null;
-			setSlotSession(null);
-			setSubmitError(null);
-			onChange(text);
-			if (focus) focusSelection(selection);
-			else setCaret(selection);
-		},
-		[onChange, focusSelection],
-	);
-
 	const [dictating, setDictating] = useState(false);
-	useEffect(() => {
-		const element = ref.current;
-		if (!element) return;
-		const onDictation = (event: Event) => {
-			if (event instanceof CustomEvent)
-				setDictating(Reflect.get(Object(event.detail), "listening") === true);
-		};
-		element.addEventListener(DICTATION_EVENT, onDictation);
-		return () => element.removeEventListener(DICTATION_EVENT, onDictation);
-	}, []);
 
 	const [focusInside, setFocusInside] = useState(false);
 	const blurTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -605,12 +536,150 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	);
 	const bubbleRow = footer.ownRow;
 	const footerRow = bubbleRow ? "row-start-3" : "row-start-2";
+	const questionWarning = awaitingResponse && focusInside;
+	const islandStatus =
+		collapsed && value === "" && !questionWarning
+			? activity
+				? { kind: "live" as const, node: <LiveActivity status={activity} /> }
+				: outcome && !isStreaming
+					? { kind: "outcome" as const, node: <RoundOutcomeFlash {...outcome} /> }
+					: null
+			: null;
+	const placeholder = islandStatus
+		? ""
+		: awaitingResponse
+			? t("chat.composer.placeholderQuestion")
+			: isStreaming
+				? t("chat.composer.placeholderStreaming")
+				: expanded && !collapsed
+					? t("chat.composer.placeholderExpanded")
+					: t("chat.composer.placeholder");
+	const highlights: ComposerHighlight[] = [];
+	if (slots) {
+		for (const { state, start, text } of withOffsets(highlightSegments(value, slots, slotIdx))) {
+			if (state !== "plain")
+				highlights.push({
+					from: start,
+					to: start + text.length,
+					attrs: {
+						class: highlightTint(state),
+						"data-testid": "slot-highlight",
+						"data-slot-state": state,
+					},
+				});
+		}
+	} else {
+		const argument = slashArgument(value, commands);
+		if (argument) {
+			const link = argument.query.split(/\s/, 1)[0] ?? "";
+			for (const { tone, start, text } of slashArgumentTint(
+				value,
+				argument,
+				pullRequestReferenceOf(link) ? link.length : 0,
+			)) {
+				if (tone !== "plain")
+					highlights.push({
+						from: start,
+						to: start + text.length,
+						attrs: { class: promptTintClass(tone), "data-tint": tone },
+					});
+			}
+		}
+	}
+	const {
+		host,
+		field: ref,
+		select: focusSelection,
+		selection,
+		pasteText,
+	} = useComposerEditor({
+		draft,
+		highlights,
+		readOnly: uploading,
+		dictating,
+		attributes: {
+			role: "textbox",
+			tabindex: "0",
+			"aria-multiline": "true",
+			"aria-label": t("chat.composer.fieldLabel"),
+			"aria-placeholder": placeholder,
+			"aria-readonly": String(uploading || dictating),
+			"data-testid": "chat-input",
+			"data-dictation-fallback": "true",
+			"data-focus-default": "true",
+			class: cn(
+				"relative min-h-0 w-full min-w-0 overflow-x-hidden rounded-sm bg-transparent tr-text-ui text-text-default outline-none [font-variant-ligatures:none] [overflow-wrap:anywhere] [&.ProseMirror-hideselection]:caret-transparent [&.ProseMirror-hideselection_*::selection]:bg-transparent [&_img.ProseMirror-separator]:inline",
+				!value &&
+					"before:pointer-events-none before:absolute before:max-w-full before:truncate before:text-text-muted before:content-[attr(aria-placeholder)]",
+				collapsed
+					? cn("h-full overflow-y-hidden whitespace-nowrap px-4", island.editorInset)
+					: "overflow-y-auto whitespace-pre-wrap px-12 py-8",
+			),
+		},
+		onInput(next, offset) {
+			setSubmitError(null);
+			const recalled = recallIdxRef.current;
+			if (recalled !== null && next.text !== recentPrompts[recalled]) recallIdxRef.current = null;
+			if (slotSession && value !== next.text)
+				setSlotSession(applyTemplateSlotEdit(value, next.text, offset, slotSession));
+			onChange(next.text, next.chips);
+			setCaret(offset);
+		},
+		onCaret: setCaret,
+	});
 	useLayoutEffect(() => {
-		const textarea = ref.current;
-		if (!collapsed || !textarea) return;
-		textarea.scrollLeft = 0;
-		textarea.scrollTop = 0;
-	}, [collapsed]);
+		const field = ref.current;
+		if (!field) return;
+		if (collapsed) {
+			field.scrollLeft = 0;
+			field.scrollTop = 0;
+			return;
+		}
+		const measure = () => {
+			const styles = getComputedStyle(field);
+			const oneLine =
+				Number.parseFloat(styles.lineHeight) +
+				Number.parseFloat(styles.paddingTop) +
+				Number.parseFloat(styles.paddingBottom);
+			setDraftNeedsExpansion(field.scrollHeight > oneLine + 1);
+		};
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(field);
+		return () => observer.disconnect();
+	}, [collapsed, ref]);
+	useEffect(() => {
+		const element = ref.current;
+		if (!element) return;
+		const onDictation = (event: Event) => {
+			if (event instanceof CustomEvent)
+				setDictating(Reflect.get(Object(event.detail), "listening") === true);
+		};
+		element.addEventListener(DICTATION_EVENT, onDictation);
+		return () => element.removeEventListener(DICTATION_EVENT, onDictation);
+	}, [ref]);
+	const replaceDraft = (
+		text: string,
+		at?: number,
+		focus = true,
+		ranges: readonly ComposerChip[] = [],
+	) => {
+		recallIdxRef.current = null;
+		setSlotSession(null);
+		setSubmitError(null);
+		onChange(text, ranges);
+		focusSelection(at ?? text.length, at, focus);
+	};
+	const replaceRange = (
+		from: number,
+		to: number,
+		text: string,
+		ranges?: readonly ComposerChip[],
+		focus = true,
+	) => {
+		const next = editDraft(draft, from, to, text, ranges);
+		replaceDraft(next.text, from + text.length, focus, next.chips);
+	};
 
 	const canSubmit = (raw: string) =>
 		!dictating &&
@@ -628,8 +697,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 
 	const submitText = (raw: string, behavior: SubmitBehavior) => {
 		if (!canSubmit(raw)) return;
-		const text = raw.trim();
-		const modelQuery = parseModelCommand(text);
+		const text = raw.trim() ? raw : "";
+		const modelQuery = parseModelCommand(text.trim());
 		if (modelQuery !== null) {
 			openModelPicker(modelQuery);
 			return;
@@ -647,7 +716,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 				return;
 			}
 			setSubmitError(null);
-			onChange(withoutSentDraft(readDraft(), sentDraft));
+			const current = readDraft();
+			const remaining = withoutSentDraft(current.text, sentDraft);
+			onChange(
+				remaining,
+				current.chips.filter((chip) => chip.to <= remaining.length),
+			);
 			attachedImages.clearSent(sentChips);
 			recallIdxRef.current = null;
 			setSlotSession(null);
@@ -678,17 +752,19 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			.finally(release);
 	};
 
-	const holdText = (text: string) => onChange(withRestoredDraft(text, readDraft()));
+	const holdText = (text: string) => {
+		const restored = restoreDraft({ text, chips: [] }, readDraft());
+		onChange(restored.text, restored.chips);
+	};
 
 	const pickMention = (c: MentionCandidate) => {
-		const before = value.slice(0, start);
-		const after = value.slice(caret);
-		const insert = c.kind === "dir" ? `@${c.path}/` : `@${c.path}`;
-		const suffix = c.kind === "dir" ? "" : " ";
-		replaceDraft(
-			`${before}${insert}${suffix}${after}`,
-			before.length + insert.length + suffix.length,
-		);
+		if (!mention) return;
+		const insert = `@${c.path}`;
+		if (c.kind === "dir") replaceRange(mention.start, caret, `${insert}/`);
+		else
+			replaceRange(mention.start, caret, `${insert} `, [
+				{ kind: "file", from: 0, to: insert.length },
+			]);
 	};
 
 	const slashCompletion = useSlashCommandCompletion({
@@ -718,11 +794,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		onTab: () => prChipRef.current?.focus(),
 	});
 	const prMenuOpen = !uploading && prCompletion.argument !== null && pullRequests !== null;
-	const tintArgument = slots ? null : slashArgument(value, commands);
-	const tintLink = tintArgument?.query.split(/\s/)[0] ?? "";
-	const promptTint = tintArgument
-		? slashArgumentTint(value, tintArgument, pullRequestReferenceOf(tintLink) ? tintLink.length : 0)
-		: null;
 
 	const slashOpen = !uploading && slashCompletion.open;
 	const menuOpen = mentionOpen || slashOpen || prMenuOpen;
@@ -746,25 +817,19 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			const after = value.slice(at);
 			const lead = before === "" || /\s$/.test(before) ? "" : " ";
 			const trail = after === "" || /^\s/.test(after) ? "" : " ";
-			replaceDraft(
-				`${before}${lead}${text}${trail}${after}`,
-				before.length + lead.length + text.length,
-			);
+			replaceRange(at, at, `${lead}${text}${trail}`);
 		},
-		applyEdit: (kind: "replace" | "paste", text: string) => {
-			const textarea = ref.current;
-			const focused = textarea !== null && textarea === document.activeElement;
-			if (kind === "replace") {
-				replaceDraft(text, text.length, focused);
-				return;
-			}
-			const start = focused ? textarea.selectionStart : value.length;
-			const end = focused ? textarea.selectionEnd : value.length;
-			replaceDraft(
-				`${value.slice(0, start)}${text}${value.slice(end)}`,
-				start + text.length,
-				focused,
-			);
+		applyEdit: (kind, text, ranges) => {
+			const range = selection();
+			if (kind === "replace") replaceDraft(text, text.length, !!range, ranges);
+			else
+				replaceRange(
+					range?.start ?? value.length,
+					range?.end ?? value.length,
+					text,
+					ranges,
+					!!range,
+				);
 		},
 		insertAndSubmit: (text: string, behavior: SubmitBehavior) =>
 			uploading
@@ -810,8 +875,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		focusSelection(transition.selection.start, transition.selection.end);
 	};
 
-	const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-		if (isImeComposing(e.nativeEvent)) return;
+	const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+		if (isImeComposing(e.nativeEvent) || dictating) return;
 		if (uploading && e.key === "Escape" && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
 			e.preventDefault();
 			attachedImages.cancelUpload();
@@ -820,8 +885,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		const local = keys.match(e.nativeEvent);
 		if (onEnterTranscript && local === "composer.enterTranscript") {
 			e.preventDefault();
-			const { selectionStart, selectionEnd } = e.currentTarget;
-			const atStart = selectionStart === 0 && selectionEnd === 0;
+			const atStart = selection()?.end === 0;
 			if (composerTranscriptStep(draftNeedsExpansion, atStart) === "enter") onEnterTranscript();
 			else focusSelection(0);
 			return;
@@ -925,16 +989,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		}
 	};
 
-	const questionWarning = awaitingResponse && focusInside;
 	const sendMenu = isStreaming && (!collapsed || focusInside);
-	const islandStatus =
-		collapsed && value === "" && !questionWarning
-			? activity
-				? { kind: "live" as const, node: <LiveActivity status={activity} /> }
-				: outcome && !isStreaming
-					? { kind: "outcome" as const, node: <RoundOutcomeFlash {...outcome} /> }
-					: null
-			: null;
 	const withPreview = (node: ReactNode) =>
 		activityPreview ? (
 			<IconTooltip label={activityPreview} side={top ? "bottom" : "top"} passThrough>
@@ -947,6 +1002,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const { onPaste, onDragOver, onDrop } = attachmentPasteDropHandlers(
 		attachedImages,
 		onAttachmentNotice,
+		pasteText,
 	);
 	const refocusField = () => focusSelection(caret);
 	const islandControl = collapsed ? island.control : undefined;
@@ -969,7 +1025,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			data-streaming={isStreaming}
 			aria-label={t("chat.composer.label")}
 			onDragOver={onDragOver}
-			onDrop={onDrop}
+			onDropCapture={onDrop}
 			onFocus={() => {
 				if (blurTimer.current) clearTimeout(blurTimer.current);
 				blurTimer.current = null;
@@ -989,7 +1045,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					return;
 				}
 				if (collapsed && isIslandPress(e, shellRef.current)) {
-					if (e.target === ref.current) return;
+					if (e.target instanceof Node && ref.current?.contains(e.target)) return;
 					e.preventDefault();
 					if (e.target instanceof Element && e.target.closest("button")) return;
 					ref.current?.focus();
@@ -1133,7 +1189,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					ref={shellRef}
 					data-testid="chat-composer-shell"
 					className={cn(
-						"relative w-full max-w-full overflow-hidden border border-control-border-default bg-control-bg bg-clip-padding focus-within:border-control-border-active has-[textarea:focus-visible]:focus-ring",
+						"relative w-full max-w-full overflow-hidden border border-control-border-default bg-control-bg bg-clip-padding focus-within:border-control-border-active has-[[contenteditable]:focus-visible]:focus-ring",
 						collapsed
 							? cn("flex min-w-0 flex-1 items-center gap-4 rounded-md pr-4", island.shell)
 							: cn(
@@ -1197,7 +1253,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					) : null}
 					<div
 						className={cn(
-							"relative overflow-hidden rounded-sm tr-text-ui",
+							"relative grid grid-rows-[minmax(0,1fr)] overflow-hidden rounded-sm tr-text-ui",
 							collapsed
 								? cn(island.editor, islandStatus ? "w-24 flex-none" : "min-w-0 flex-1")
 								: cn(
@@ -1205,111 +1261,13 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 										COMPOSER_EDITOR_LIMIT_CLASS[growthLimit],
 									),
 						)}
-					>
-						<div
-							ref={editorSizerRef}
-							data-testid="chat-input-sizer"
-							aria-hidden
-							className={cn(
-								"invisible w-full tr-text-ui",
-								collapsed
-									? cn("whitespace-nowrap px-4", island.editorInset)
-									: "whitespace-pre-wrap break-words px-12 py-8",
-							)}
-						>
-							{`${value}\u200b`}
-						</div>
-						{promptTint && !collapsed ? (
-							<div
-								ref={attachBackdrop}
-								data-testid="prompt-tint"
-								aria-hidden
-								className="pointer-events-none absolute inset-0 overflow-hidden rounded-sm"
-							>
-								<div className="w-full whitespace-pre-wrap break-words px-12 py-8 tr-text-ui">
-									{promptTint.map((segment) => (
-										<span
-											key={segment.start}
-											data-tint={segment.tone === "plain" ? undefined : segment.tone}
-											className={`text-transparent ${promptTintClass(segment.tone)}`}
-										>
-											{segment.text}
-										</span>
-									))}
-								</div>
-							</div>
-						) : null}
-						{slots && !collapsed ? (
-							<div
-								ref={attachBackdrop}
-								data-testid="slot-backdrop"
-								aria-hidden
-								className="pointer-events-none absolute inset-0 overflow-hidden rounded-sm"
-							>
-								<div className="w-full whitespace-pre-wrap break-words px-12 py-8 tr-text-ui">
-									{withOffsets(highlightSegments(value, slots, slotIdx)).map((seg) => (
-										<span
-											key={seg.start}
-											data-testid={seg.state === "plain" ? undefined : "slot-highlight"}
-											data-slot-state={seg.state === "plain" ? undefined : seg.state}
-											className={`text-transparent ${highlightTint(seg.state)}`}
-										>
-											{seg.text}
-										</span>
-									))}
-								</div>
-							</div>
-						) : null}
-						<textarea
-							ref={ref}
-							data-testid="chat-input"
-							aria-label={t("chat.composer.fieldLabel")}
-							data-dictation-fallback
-							data-focus-default
-							value={value}
-							onScroll={syncBackdropScroll}
-							onChange={(e) => {
-								const next = e.target.value;
-								const nextCaret = e.target.selectionStart;
-								setSubmitError(null);
-								const recalled = recallIdxRef.current;
-								if (recalled !== null && next !== recentPrompts[recalled]) {
-									recallIdxRef.current = null;
-								}
-								if (slotSession) {
-									setSlotSession(applyTemplateSlotEdit(value, next, nextCaret, slotSession));
-								}
-								onChange(next);
-								setCaret(nextCaret);
-							}}
-							onKeyUp={(e) => setCaret(e.currentTarget.selectionStart)}
-							onClick={(e) => setCaret(e.currentTarget.selectionStart)}
-							onKeyDown={onKeyDown}
-							onPaste={onPaste}
-							readOnly={uploading}
-							rows={1}
-							placeholder={
-								islandStatus
-									? ""
-									: awaitingResponse
-										? t("chat.composer.placeholderQuestion")
-										: isStreaming
-											? t("chat.composer.placeholderStreaming")
-											: expanded && !collapsed
-												? t("chat.composer.placeholderExpanded")
-												: t("chat.composer.placeholder")
-							}
-							className={cn(
-								"absolute inset-0 size-full resize-none overflow-x-hidden rounded-sm bg-transparent tr-text-ui text-text-default outline-none placeholder:text-text-muted",
-								collapsed
-									? cn("overflow-y-hidden whitespace-nowrap px-4", island.editorInset)
-									: cn(
-											"overflow-y-auto px-12 py-8",
-											expanded ? "whitespace-pre-wrap" : "whitespace-nowrap",
-										),
-							)}
-						/>
-					</div>
+						ref={host}
+						onKeyDownCapture={onKeyDown}
+						onPasteCapture={(event) => {
+							if (dictating || uploading) event.preventDefault();
+							else onPaste(event);
+						}}
+					/>
 					{collapsed && !focusInside && focusKeys.length > 0 ? (
 						<Keycaps keys={focusKeys} className="shrink-0 @max-xs:hidden" />
 					) : null}

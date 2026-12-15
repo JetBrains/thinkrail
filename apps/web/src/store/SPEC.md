@@ -549,7 +549,7 @@ roster's catalog reads ([[submodule-web-panels]]).
   `Review send failed: …` that `host/handlers` publishes after a rolled-back send renders as that banner
   too. That is deliberate — a send that silently rolled back is exactly what a user must not scroll past.
   `setEditorText` / `pasteToEditor` never write `draft` themselves: they leave the addressed runtime one
-  pending **`composerEdit`** (`{ id, kind: "replace" | "paste", text }`) for that chat's composer to apply
+  pending **`composerEdit`** (`{ id, kind: "replace" | "paste", text, chips? }`) for that chat's composer to apply
   through its own edit path, so a replacement also ends the composer's template-slot session and a paste
   lands at its caret. Pending edits fold: a replacement supersedes everything before it and a paste
   appends to the pending text, which is what applying them one by one would produce.
@@ -966,8 +966,12 @@ choice while it is offered, else Outputs when **`selectArtifactOutputsOffered`**
 `outputs` extension, `OUTPUTS_EXTENSION`, not in `disabledExtensions` — else Smart when
 **`supportsArtifactRoles`** holds, else List), and **`selectArtifactsRoundFilter`** maps it to what the
 chat divider's artifacts chip lists (`published`, `results` or `all`).
-**`pasteIntoComposer(sessionId, text)`** (Artifacts' Mention in chat) applies the same composer edit an
-extension's `pasteToEditor` request does, so both paste at the caret the same way.
+**`pasteIntoComposer(sessionId, text, chip)`** (Artifacts' Mention in chat) uses the same caret semantics as
+`pasteToEditor` but carries an explicit file range. Pending edits preserve and offset these ranges when
+concatenating; a replacement discards preceding edits. The runtime stores `draft` and `draftChips` together
+through `setChatDraft`: half-open UTF-16 ranges into plain text, never editor state. A plain replacement
+clears them even if the text matches. This keeps presentation across tab switches without guessing a
+file or folded paste from arbitrary input or duplicating a pasted log.
 **`selectActiveFilePath`** is the path of the active file or diff tab, else `null`.
 **`diffScopeByWorkspace`** + **`setDiffScope(workspaceId, scope)`** hold *what* each workspace's Changes
 panel is diffing (read through **`selectDiffScope`**, which defaults to the shared, referentially stable
