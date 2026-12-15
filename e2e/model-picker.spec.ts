@@ -171,6 +171,55 @@ test("the composer pill stars a favorite, records it as recent, and saves the pa
 	}
 });
 
+test("the island's model bubble draws the chosen effort on its frame", async ({ page }) => {
+	const workspace = await openWorkspaceChat(page);
+	const before = await readConfig(page);
+	try {
+		await connectFixtureProvider(page);
+		await openFreshChat(page);
+		const input = page.getByTestId("chat-input").last();
+		await input.evaluate((element) => (element as HTMLElement).blur());
+		await expect(page.getByTestId("chat-composer").last()).toHaveAttribute(
+			"data-collapsed",
+			"true",
+		);
+		const bubble = page.getByTestId("model-bubble").last();
+		await bubble.click();
+		await revealModelGroups(page);
+		await expandModelGroup(page, "e2e-central");
+		await page.locator(CENTRAL_OPTION).first().click();
+		await expect(bubble).toHaveAttribute("aria-label", /^Synthetic JetBrains AI model · /);
+		await page.locator('[data-testid="thinking-option"][data-level="off"]').click();
+		await expect.poll(() => hostLevel(page, workspace.id)).toBe("off");
+		await page.keyboard.press("Escape");
+		await expect(bubble).toHaveAttribute("aria-label", "Synthetic JetBrains AI model · off");
+		await expect(bubble.getByTestId("effort-frame")).toHaveCount(0);
+		await expect(bubble.getByTestId("effort-ring")).toHaveCount(0);
+		await bubble.click();
+		await page.locator('[data-testid="thinking-option"][data-level="high"]').click();
+		await expect.poll(() => hostLevel(page, workspace.id)).toBe("high");
+		await page.keyboard.press("Escape");
+
+		const frame = bubble.getByTestId("effort-frame");
+		await expect(frame).toBeVisible();
+		await expect(frame).toHaveAttribute("data-level", "high");
+		await expect(bubble.getByTestId("effort-ring")).toHaveCount(0);
+		const [buttonBox, frameBox] = await Promise.all([bubble.boundingBox(), frame.boundingBox()]);
+		expect(frameBox?.width).toBe((buttonBox?.width ?? 0) - 2);
+		await shot(bubble, "model-picker", "island-effort-frame");
+		await disconnectFixtureProvider(page);
+	} finally {
+		await withHostWire(page, (wire) =>
+			wire.request("settings.update", {
+				config: {
+					defaultModel: before.defaultModel ?? null,
+					defaultEffort: before.defaultEffort ?? null,
+				},
+			}),
+		);
+	}
+});
+
 test("/model opens the picker with the typed search instead of sending a message", async ({
 	page,
 }) => {

@@ -10,6 +10,7 @@ export const ISLAND_MIN_WIDTH = 160;
 
 export interface IslandGeometry {
 	readonly model: string;
+	readonly modelSize: number;
 	readonly shell: string;
 	readonly editor: string;
 	readonly editorInset: string;
@@ -22,6 +23,7 @@ export interface IslandGeometry {
 export const ISLAND = {
 	bottom: {
 		model: "size-36 p-4",
+		modelSize: 36,
 		shell: "h-36 py-2 pl-12",
 		editor: "h-28",
 		editorInset: "py-4",
@@ -32,6 +34,7 @@ export const ISLAND = {
 	},
 	header: {
 		model: "size-24 p-2",
+		modelSize: 24,
 		shell: "h-24 py-0 pl-8",
 		editor: "h-20",
 		editorInset: "py-0",
