@@ -29,7 +29,7 @@ Every child is a directory module with `index.ts` as its public surface:
 - `chatReconciliation/` ([[submodule-web-shell-chat-reconciliation]]) owns host session/local placement/cache/history convergence and chat deep-link orchestration.
 - `terminalReconciliation/` ([[submodule-web-shell-terminal-reconciliation]]) owns host terminal-catalog/local placement convergence without owning PTY lifetime.
 - `legacySelection/` ([[submodule-web-shell-legacy-selection]]) is the sole temporary adapter from workbench attention to migration-era active editor/terminal/preview mirrors.
-- `locationBar/` ([[submodule-web-shell-location-bar]]) owns the topbar's captioned location segments and their project / workspace / branch controls; it reaches `panels` per-file and `store`/`transport`, never the layout engine.
+- `locationBar/` ([[submodule-web-shell-location-bar]]) owns the topbar's one-line location segments and their project / workspace / branch controls; it reaches `panels` per-file and `store`/`transport`, never the layout engine.
 
 The sibling dependency graph is: `layoutState → layout`; `chatReconciliation → layout + layoutState`; `terminalReconciliation → layout`; `layoutIntents → layout + chatReconciliation + terminalReconciliation`; `legacySelection` reaches store selectors/actions only; and `WorkspaceWorkbench` composes each active orchestration barrel with `layout`, panels, and render callbacks. Chat resource availability is isolated behind a per-session selector component; the parent workbench never subscribes to the whole `sessions` record, so a streaming runtime cannot invalidate every tab renderer and side tool behind it. Siblings import only through barrels. Tests live with the orchestration module that owns the behavior rather than making store tests import shell runtime effects.
 
@@ -37,8 +37,10 @@ The sibling dependency graph is: `layoutState → layout`; `chatReconciliation �
 
 The topbar keeps ThinkRail identity, connection state, Settings, and compact location context, and doubles
 as the **window title bar** when a native host removes its own strip ([[module-desktop]], *Native window
-chrome*). It is a fixed `h-topbar-row` (`--topbar-row-height`, 40px — macOS title-bar proportions, so
-native traffic lights sit centred in it) with `px-16`, and it is host-agnostic: the only host-shaped input
+chrome*). It is a fixed `h-topbar-row` (`--topbar-row-height`, 33px: a 32px row plus its bottom hairline, so
+the content box centres at 16px — exactly where AppKit centres its traffic lights by default, and the
+height of Windows 11 caption buttons; `global.css`'s unlayered `* { box-sizing: border-box }` rules out a
+`box-content` header) with `px-16`, and it is host-agnostic: the only host-shaped input
 is three CSS custom properties on `<html>`. `--window-chrome-inset-left` / `--window-chrome-inset-right`
 are consumed through the `w-window-chrome-inset-*` spacing tokens by one `aria-hidden` edge spacer on each
 side (`window-chrome-inset-left|right`); unset (any browser) they resolve to `0px` and the header looks as
@@ -51,13 +53,14 @@ name only canonical steps, and a CSS `padding-left: max(…)` would need a gate 
 placed inside it — the Update affordance, quota Retry, Settings — is excluded from dragging by
 construction; `Shell.tsx` itself places no other button in the header (`topbarChrome.test.ts` gates this).
 The location strip ([[submodule-web-shell-location-bar]]) is the one deliberate exception: its pills,
-chips, and Remote / Pull request split buttons each carry `window-no-drag` while their captions and hairlines stay draggable, so a user can still
-grab the strip between controls. Plain text such as the connection label stays draggable. The one other button group is
+chips, Remote / Pull request split buttons and status caption glyphs (their tooltips must work) each carry
+`window-no-drag`, while the gaps and the path's `›` separators stay draggable, so a user can still grab the
+strip between controls. Plain text such as the connection label stays draggable. The one other button group is
 `NativeWindowControls`: when the host installs the optional `NativeWindowControlsBridge`
 (`__THINKRAIL_NATIVE_WINDOW_CONTROLS__`, [[module-contracts]]) — today only the Windows desktop — Shell
 mounts `useNativeWindowControls`, which mirrors `updates`' capability hook (read the global once, `getState`,
 subscribe, `null` in a browser; the state carries no revision, so the initial `getState` snapshot is dropped
-once any push has arrived), and renders three props-driven 46×40 caption buttons (minimize,
+once any push has arrived), and renders three props-driven 46px caption buttons the header's height (minimize,
 maximize-or-restore, close) as a `window-no-drag` overlay pinned to the header's top-right, inside the zone the
 host reserved through the right inset; they disappear while the state says `fullScreen`. The controls own
 no window state and never enter the store; the hook reports a rejected action or snapshot read with `console.warn` rather
@@ -69,9 +72,9 @@ desktop host. `Shell` mounts the optional update hook, injects the version-gated
 normalized state into props-driven controls. Its compact status affordance opens the injected Update section;
 without a capability, neither renders. Panels receive optional React content, never launcher or native-runtime
 checks. The topbar identity is the icon-only ThinkRail mark—the same
-vector served as `public/favicon.svg`, inlined at 32×32 and rendered
+vector served as `public/favicon.svg`, inlined at 20×20 and rendered
 through semantic `text-primary`—with no divider before location. With a context project the mark is followed
-by the `locationBar` strip: captioned segments **Project · Workspace · Branch · from base · Remote · Pull
+by the `locationBar` strip, one line of **Project › Workspace › Branch from base · Remote · Pull
 request** whose values are controls (project switcher, workspace actions + sibling switcher, branch card,
 Remote and Pull request segments with the branch's next action), with the drop order and grammar owned by
 [[submodule-web-shell-location-bar]]. Shell passes it the context project, the active workspace (or `null`

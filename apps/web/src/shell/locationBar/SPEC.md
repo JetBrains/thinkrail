@@ -2,7 +2,7 @@
 id: submodule-web-shell-location-bar
 type: submodule-design
 status: active
-title: shell/locationBar — captioned location segments in the topbar
+title: shell/locationBar — the topbar's one-line location path and delivery segments
 parent: submodule-web-shell
 depends-on: [submodule-web-panels]
 tags: [ui, topbar, public-surface-checked]
@@ -10,8 +10,8 @@ tags: [ui, topbar, public-surface-checked]
 
 ## Responsibility
 
-The persistent "where am I / what state is it in" strip after the ThinkRail mark: one row of captioned
-segments — **Project · Workspace · Branch · from base · Remote · Pull request** — whose values are the
+The persistent "where am I / what state is it in" strip after the ThinkRail mark: one line of segments —
+**Project › Workspace › Branch from base**, then **Remote** and **Pull request** — whose values are the
 controls for switching project or workspace, acting on the workspace, reading or retargeting the
 branch, and taking the branch's **next delivery step** (publish, push, open a PR, sync, fix checks, mark
 ready, merge, settle). It renders
@@ -20,7 +20,7 @@ actions through the panels-owned ship runner; it owns no host state.
 
 ## Boundary
 
-- **Owns:** the segment grammar (caption over a 20px value row, segments separated by space alone),
+- **Owns:** the segment grammar (one line: a chevron-separated path, then icon-captioned status segments),
   the pill/chip/split-button classes every value uses, the project switcher menu, the workspace menu
   (actions + sibling switcher + New workspace), the branch card (copy, based-on, compare-to picker, remote
   and review rows), the Remote and Pull request segments, and the responsive drop order. For a **chat
@@ -52,35 +52,54 @@ actions through the panels-owned ship runner; it owns no host state.
 
 ## Grammar
 
-- The strip and every segment stretch to the header's content box (39px: the 40px row minus its bottom
-  border), never a fixed `h-topbar-row` — a 40px child in a 39px box centres on half pixels, blurring text
-  on 1x screens and overlapping the border. A segment centres a 14px caption row (12px sentence-case
-  `tr-text-metadata` in `text-subtle`, at its own 15px leading: `leading-none` lets the glyph box overflow
-  the truncating row) over a 20px value row, leaving 2.5px above the caption row and below the value's hover
-  fill. Segments carry no hairlines: `pl-8` plus the
-  pills' own padding (≈42px text to text, 8px between hover fills) is the separation, because full-height
-  rules read as a table and never line up with the tab strip's dividers below. A caption fragment (`· from <base>`,
-  `· settled`) uses the caption's own face — never a second typeface inside the caption.
-- Values are pills (`pillClass`: 20px, `window-no-drag`, hover `control-bg-hovered`, open
-  `control-bg-selected`; the chevron is hidden at rest and appears on hover, keyboard focus, or while open)
+- One line, no visible captions. The strip and every segment stretch to the header's 32px content box
+  (`--topbar-row-height` is 33px: the row plus its bottom hairline), so 24px pills and 20px chips sit on
+  whole pixels. The path pills name themselves (`aria-label` "Project …", "Workspace …", "Branch …", and
+  "Chat …" for a chat without a project), so they need no caption; a status segment (`StatusSegment`) is a
+  `<fieldset>` named by its caption at every width, so "No PR" or `—` is announced as "Pull request"
+  even where its glyph is hidden. No `sr-only` copies: they duplicated the pills' names, and a clipped
+  1px box is what the mobile typography e2e flags as overflow. The **path** (Project › Workspace ›
+  Branch, or Chats › chat) is separated by a `text-subtle` `›` chevron that leads each segment after the
+  first and hides below `sm` with the project; a slash would collide with `feature/…` branch names. The
+  **status** segments (Remote, Pull request / Merge request) start `pl-12` after the path and lead with a
+  20px decorative `text-subtle` glyph (cloud, pull request) whose tooltip is the caption; the glyph is `window-no-drag`
+  so the tooltip works inside the drag region. Below `md` — where split buttons collapse to their icon —
+  the glyph drops (the group keeps its name) and the gap tightens to `pl-8`, so a strip squeezed by native insets spends its last
+  pixels on the action, not on decoration (e2e `topbar-ship` clicks Push at phone width behind Windows
+  caption buttons). Segments carry no hairlines — full-height rules read as a
+  table and never line up with the tab strip's dividers below.
+- What the old caption row said now lives in the value: `from <base>` follows the branch name inside the
+  branch pill in `tr-text-metadata` / `text-subtle` (the pill's `aria-describedby`), and a settled workspace
+  shows a `settled` tag (warning tone on its `-subtle` fill) inside the workspace pill, also wired through
+  `aria-describedby`. The tag shrinks eight times faster than the name and truncates, so a pill squeezed to
+  its 64px minimum still names the workspace (e2e `settled-shelf`); the description stays whole. The Default workspace pill leads with the Projects tree's home glyph (hidden below
+  `sm`, so the 64px minimum goes to the name).
+- Values are pills (`pillClass`: 24px, `window-no-drag`, hover `control-bg-hovered`, open
+  `control-bg-selected`; no ▾ — a hover-only chevron reserved invisible width before every path `›`, and
+  the hover fill already marks a pill as a control)
   or status chips (`chipClass`: 20px, rounded-full, `tr-text-emphasis`, feedback-tinted `-subtle` fill with
   the solid feedback text; interactive chips hover to the `-muted` step), or a segment's **split button**
   (20px, rounded-sm, bordered: the next action in `primary-subtle` — `feedback-warning-subtle` for Sync —
   plus a ▾ menu of the segment's other actions; ▾ alone when there is no next action). Every pill value is one style and one
   resting colour, `tr-title-section` in `text-muted` — the colour of workspace names in the Projects tree —
   brightening to `text-default` only on hover or while open: mixed resting greys read as accidental, so the
-  only resting tonal step in the strip is caption (`text-subtle`) versus value. The project initial is a neutral tile (`control-bg-selected` / `text-muted`) so the
+  only resting tonal step in the strip is meta (`text-subtle`: separators, caption glyphs, `from <base>`)
+  versus value. The project initial is a neutral tile (`control-bg-selected` / `text-muted`) so the
   least important glyph is not the only coloured one. Monospace stays inside the branch card, where the
   ref is the content, not in the strip.
-- Captions stay part of the header drag region; every pill, chip, link, and the inline rename
-  input opts out with `window-no-drag` (unit-tested), which is the deliberate relaxation of the shell's
+- Gaps and separators stay part of the header drag region; every pill, chip, link, caption glyph, and the
+  inline rename input opts out with `window-no-drag` (the controls are unit-tested), which is the deliberate relaxation of the shell's
   "buttons only in `topbar-actions`" rule for this strip alone.
 - Drop order as the window narrows: project segment below `sm`, branch segment below `md`, a Remote
   segment **without an action** below `md`, and a Pull request segment with neither a review nor a next
   action below `sm`. The workspace segment, a Pull request segment with a review or a next action, and a
   Remote segment carrying an action never hide; below `md` their split buttons collapse to the icon. The
   workspace keeps a 64px minimum, so a strip squeezed by native insets clips its trailing segments, never
-  the workspace name (e2e `topbar-chrome` keeps `scope-name` visible at phone width with insets). Inside the
+  the workspace name (e2e `topbar-chrome` keeps `scope-name` visible at phone width with insets). The
+segments that shrink (project, branch) clip their own overflow, so a squeezed trigger is cut at its
+segment's edge instead of painting under the next segment where Remote takes its clicks (review finding,
+2026-12; e2e `topbar-location` sweeps widths behind both insets); pills therefore draw the inset focus
+ring, which a clip cannot cut, like the split buttons. Inside the
   row the branch shrinks first (`shrink-[4]`), then the project (`shrink-[3]`), then the workspace, each
   capped by a `max-w`; the Remote and Pull request segments do not shrink. Against a host without `workspace.branchStatus` the old
   rule holds: Remote and the review chip render only with a review, hiding below `md` / `sm`.
@@ -97,13 +116,12 @@ actions through the panels-owned ship runner; it owns no host state.
   **live** siblings, most recently active first — unlike the rail's stable newest-created order, since a switcher
   serves "go back to what I was just in" — with `RunningIcon` while an agent works, then a
   **`Settled · N ›`** submenu listing the shelf rows with their reason chips — the same
-  `selectWorkspacePartition` and shared `useNow` clock the rail renders, so the menu, active `· settled`
-  caption, and rail never disagree as the idle boundary passes; below the settled protocol it instead
+  `selectWorkspacePartition` and shared `useNow` clock the rail renders, so the menu, the active `settled`
+  tag, and rail never disagree as the idle boundary passes; below the settled protocol it instead
   preserves the host's raw legacy order and omits every shelf affordance. The list loads
   on first open when the tree has not) and *New workspace* with the `Mod+N` label, which opens the shell-owned
-  dialog. While the active workspace is settled the caption reads **`Workspace · settled`** (the caption-
-  fragment grammar `Branch · from base` already uses, in the warning tone), so a parked workspace you opened
-  announces itself without a banner. Rename replaces the pill with the
+  dialog. While the active workspace is settled its pill carries the **`settled`** tag (see *Grammar*), so a
+  parked workspace you opened announces itself without a banner. Rename replaces the pill with the
   chrome-less inline input used elsewhere and runs on the tree's shared `useInlineRename` controller:
   Enter/blur commit, Escape cancels, unchanged or blank never requests, and a commit made while the socket's
   rename capability is unknown stays pending in the editor until a capable welcome restores it. The dispatch
@@ -114,9 +132,9 @@ actions through the panels-owned ship runner; it owns no host state.
   Remove was chosen and dismisses itself if the active workspace changes underneath it (browser Back, a
   remote removal fallback), so confirming can never delete a workspace other than the one it names. At
   Project home the pill reads "Project home" and offers only the switcher and creation.
-- **Branch · from base** opens the git card, moving focus onto the card itself (not its first button, which
+- **Branch from base** opens the git card, moving focus onto the card itself (not its first button, which
   would pop the copy tooltip) so one Tab reaches the actions: branch (copy → success toast), *Based on* (hidden for
-  user-owned workspaces, whose caption is plain "Branch"), *Compare to* (the Changes panel's `BranchPicker`
+  user-owned workspaces, whose pill shows no `from <base>`), *Compare to* (the Changes panel's `BranchPicker`
   bound to `workspace.setDiffBase`, so the two controls can never disagree), *Remote* (`n commits to push ·
   n commits behind origin`, "In sync with origin", "Not published", or "No origin remote" — on a pre-v87
   host only alongside a review), and — with a review — the PR/MR row with its link.
