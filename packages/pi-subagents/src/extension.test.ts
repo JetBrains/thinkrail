@@ -2102,6 +2102,40 @@ function fallbackDefaults(): AgentDefaults {
 	};
 }
 
+test("real Pi reload preserves fallback warnings when pulling an injected service's child", async () => {
+	const session = await makeSession(
+		undefined,
+		service,
+		createSubagentsExtension({ service, defaults: fallbackDefaults }),
+	);
+	try {
+		fauxA.setResponses([
+			fauxAssistantMessage(
+				fauxToolCall("Agent", { subagent_type: "scout", task: "Check defaults" }),
+			),
+			fauxAssistantMessage("ACK"),
+		]);
+		fauxReasoner.setResponses([fauxAssistantMessage("FALLBACK_REPORT")]);
+		await session.prompt("Delegate");
+		const child = lastChild(session);
+		await session.reload();
+		fauxA.setResponses([
+			fauxAssistantMessage(fauxToolCall("get_subagent_result", { session_id: child.sessionId })),
+			fauxAssistantMessage("DONE"),
+		]);
+		await session.prompt("Read the report again");
+		expect(lastToolResultText(session)).toBe(`Warning: ${fallbackWarning}\n\nFALLBACK_REPORT`);
+		expect(session.messages.findLast((m) => m.role === "toolResult")).toMatchObject({
+			toolName: "get_subagent_result",
+			details: { modelWarning: fallbackWarning },
+		});
+	} finally {
+		await service.disposeChildrenOf(session.sessionId);
+		liveParents.delete(session.sessionId);
+		session.dispose();
+	}
+});
+
 test("failed defaults snapshots reject only their roles and never bypass later stop policies", async () => {
 	let fail = false;
 	const created: unknown[] = [];

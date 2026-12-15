@@ -101,7 +101,9 @@ export function boundedText(
 export function createSubagentsExtension(
 	options: SubagentsExtensionOptions = {},
 ): ExtensionFactory {
-	return (pi) => createOwner(options, false).extension(pi);
+	// Injected services can keep children alive across reloads, unlike the runner owner.
+	const warnings = new WeakMap<ChildHandle, string>();
+	return (pi) => createOwner(options, false, warnings).extension(pi);
 }
 
 export function createSubagents(
@@ -133,7 +135,11 @@ function eligibleTurn(event: TurnEndEvent, ctx: ExtensionContext): boolean {
 	return (stopReason === "stop" || stopReason === "toolUse") && ctx.signal?.aborted !== true;
 }
 
-function createOwner(options: SubagentsExtensionOptions, retained: boolean): Subagents {
+function createOwner(
+	options: SubagentsExtensionOptions,
+	retained: boolean,
+	warnings = new WeakMap<ChildHandle, string>(),
+): Subagents {
 	let parentSessionId: string | undefined;
 	let sender: { send: ExtensionAPI["sendMessage"]; isIdle: () => boolean } | undefined;
 	let closed = false;
@@ -143,7 +149,6 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 	let turnEnd: { runContinues: boolean } | undefined;
 	let owedWake = false;
 	const pending = new Set<HeldCompletion>();
-	const warnings = new WeakMap<ChildHandle, string>();
 
 	function runDetails(child: ChildHandle, details: DelegationRunDetails): AgentDetails {
 		const modelWarning = warnings.get(child);

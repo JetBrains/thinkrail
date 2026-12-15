@@ -208,6 +208,8 @@ Agent text and `details.modelWarning`, including live updates, failures, detache
 queued/running status checks and final push/pull results. Bound failed reports after assembling the
 reason, warning and any partial output, in that order. A foreground dequeue refusal also retains the
 aborted run details and places any warning after the disabled reason. The warning belongs to the tool, not the delegation core or child transcript.
+`createSubagentsExtension` keeps only this metadata across runner reloads, weakly keyed by child
+within the factory, so pulls for surviving injected-service children retain their warnings.
 Pi clamps the requested level to the selected model's capabilities; the extension neither duplicates
 that policy nor changes parent state. This is syntax compatibility, not adoption of Pi's CLI resolver:
 its substring/display-name matching across families, lexicographic tie-breaking and custom-ID
