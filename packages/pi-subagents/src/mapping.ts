@@ -238,7 +238,7 @@ export function toSpawnMapping(
 ): SpawnMapping {
 	let model: { provider: string; id: string } | undefined;
 	let thinkingLevel = definition.thinking;
-	const invocation = definition.model === undefined ? options.model : undefined;
+	const invocation = options.model;
 	const alias = invocation?.toLowerCase();
 	const inherit = alias === "inherit" || alias === "parent";
 	const modelRef =

@@ -171,8 +171,8 @@ newest Claude Opus, user-settled 2026-11: `getAvailable()` lists every catalog m
 provider, so a strict rule would make every family name fail). Otherwise the reference is ambiguous:
 different providers, families or sizes are never chosen between.
 
-`inherit` and `parent` bypass both host fields unless the definition pins the model (then the
-entire invocation value is ignored). `default` and blank values use the role defaults just like omission.
+`inherit` and `parent` bypass host defaults for every unpinned field. With a definition model pin,
+the model stays pinned but thinking inherits directly unless fixed by definition `thinking` or the pin’s suffix. `default` and blank values use the role defaults just like omission.
 These invocation words are case insensitive and never looked up: a word cannot name a model, and `""` cannot prefix-match
 every model and fail as ambiguous (#1352). Other invocation values are looked up as sent, surrounding
 whitespace included. A definition pin is never read as a parent word; the frontmatter parser drops a
@@ -196,8 +196,8 @@ explicit new-chat values. Resolve each remaining field independently through rol
 Only a selected default model is checked, strictly by provider and id. On a miss, `stop` rejects before
 assembly; `fallback` discards the entire failed layer (including effort), retrying global after a role
 miss and parent after a global miss. Preserve higher-priority pins and call fields. Report fallback in
-Agent text and `details.modelWarning`, including updates, failures, detached acknowledgement and
-push/pull results. The warning belongs to the tool, not the delegation core or child transcript.
+Agent text and `details.modelWarning`, including live updates, failures, detached acknowledgement,
+queued/running status checks and final push/pull results. The warning belongs to the tool, not the delegation core or child transcript.
 Pi clamps the requested level to the selected model's capabilities; the extension neither duplicates
 that policy nor changes parent state. This is syntax compatibility, not adoption of Pi's CLI resolver:
 its substring/display-name matching across families, lexicographic tie-breaking and custom-ID

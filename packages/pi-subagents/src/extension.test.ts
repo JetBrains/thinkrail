@@ -500,7 +500,7 @@ test("foreground: one Agent call runs a builtin scout and returns its report to 
 test("Agent advertises thinking suffix syntax without adding a separate thinking argument", () => {
 	const tool = parent.getToolDefinition("Agent");
 	expect(tool?.description).toContain('"default" for role defaults');
-	expect(tool?.description).toContain('"inherit" or "parent" to inherit both');
+	expect(tool?.description).toContain('"inherit" or "parent" to bypass role defaults');
 	expect(tool?.description).toContain(":<thinking>");
 	expect(tool?.description).toContain("definition thinking overrides");
 	expect(JSON.stringify(tool?.parameters)).toContain("provider/id:thinking");
@@ -2074,6 +2074,12 @@ test.each([false, true])(
 				defaults: () => defaults,
 			}),
 		);
+		const release = deferred();
+		const updates: unknown[] = [];
+		const unsubscribe = session.subscribe((event) => {
+			if (event.type === "tool_execution_update" && event.toolName === "Agent")
+				updates.push(event.partialResult);
+		});
 		try {
 			const call = () =>
 				fauxAssistantMessage(
@@ -2088,19 +2094,38 @@ test.each([false, true])(
 					defaults.unavailable = "stop";
 					return call();
 				},
+				...(background
+					? [
+							() =>
+								fauxAssistantMessage(
+									fauxToolCall("get_subagent_result", { session_id: lastChild(session).sessionId }),
+								),
+						]
+					: []),
 				fauxAssistantMessage("ACK"),
 				...(background ? [fauxAssistantMessage("RECEIVED")] : []),
 			]);
-			fauxReasoner.setResponses([fauxAssistantMessage("FALLBACK_REPORT")]);
+			fauxReasoner.setResponses([
+				async () => {
+					if (background) await release.promise;
+					return fauxAssistantMessage("FALLBACK_REPORT");
+				},
+			]);
 			await session.prompt("Delegate");
-			if (background) await waitFor(() => JSON.stringify(session.messages).includes("RECEIVED"));
+			if (background) {
+				expect(lastToolResultText(session)).toContain("Still running");
+				release.resolve();
+				await waitFor(() => JSON.stringify(session.messages).includes("RECEIVED"));
+			} else {
+				expect(updates.length).toBeGreaterThan(0);
+			}
 			const results = session.messages.filter(
 				(m) =>
 					m.role === "toolResult" ||
 					(m.role === "custom" && m.customType === SUBAGENT_COMPLETION_MESSAGE),
 			);
-			expect(results).toHaveLength(background ? 2 : 1);
-			for (const result of results) {
+			expect(results).toHaveLength(background ? 3 : 1);
+			for (const result of [...updates, ...results]) {
 				expect(result).toMatchObject({
 					details: {
 						modelWarning:
@@ -2116,6 +2141,8 @@ test.each([false, true])(
 			expect(lastToolResultText(session)).toContain("Delegation stopped");
 			expect(service.childrenOf(session.sessionId)).toHaveLength(1);
 		} finally {
+			unsubscribe();
+			release.resolve();
 			await service.disposeChildrenOf(session.sessionId);
 			liveParents.delete(session.sessionId);
 			session.dispose();

@@ -620,9 +620,13 @@ test("default and blank use role fields; inherit and parent bypass both, never d
 			toSpawnMapping(definition({ thinking: "off" }), { ...withDefaults, model }).session
 				.thinkingLevel,
 		).toBe("off");
+		const pinned = toSpawnMapping(definition({ model: "opus" }), { ...withDefaults, model });
+		expect(pinned.session.model).toEqual(defaults.global.model);
+		expect(pinned.session.thinkingLevel).toBeUndefined();
 		expect(
-			toSpawnMapping(definition({ model: "opus" }), { ...withDefaults, model }).session,
-		).toMatchObject({ model: defaults.global.model, thinkingLevel: "low" });
+			toSpawnMapping(definition({ model: "opus:medium" }), { ...withDefaults, model }).session
+				.thinkingLevel,
+		).toBe("medium");
 	}
 });
 

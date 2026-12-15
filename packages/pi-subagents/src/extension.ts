@@ -329,15 +329,15 @@ Set run_in_background for long tasks: you get the session id immediately, and th
 is delivered to you automatically, before your next step while you work or as a new turn when you
 are idle. Do not poll get_subagent_result or sleep to wait; to wait, end your turn. Use
 get_subagent_result only to check a run's status or re-read a finished report. Omit model or use
-"default" for role defaults (otherwise parent). Use "inherit" or "parent" to inherit both model and
-thinking directly. Set model to choose another available model for an unpinned agent; a
+"default" for role defaults (otherwise parent). Use "inherit" or "parent" to bypass role defaults for each
+unpinned field, including thinking when only the model is pinned. Set model to choose another available model for an unpinned agent; a
 definition's pinned model always wins, ignoring the invocation model and its suffix. A model
 reference with no whole-reference match may end in
 :<thinking> (${THINKING_LEVELS.join(", ")}). Whole-reference matches keep their meaning.
 An informal name such as "opus" or "anthropic/sonnet 4.5" resolves to the newest model of the one
 family it names; a name matching several providers, families or sizes fails and lists the
 candidates as provider/id, so retry with one of them or ask the user. Explicit
-definition thinking overrides a suffix; without either, thinking follows role defaults then parent. Pi clamps thinking to model capabilities.
+definition thinking overrides a suffix; otherwise thinking follows role defaults (unless bypassed) then parent. Pi clamps thinking to model capabilities.
 Subagents cannot call MCP tools (mcp__*, tool_search, the MCP resource tools): call those yourself and put what the
 subagent needs in the task.
 
@@ -353,7 +353,7 @@ ${known}`,
 					model: Type.Optional(
 						Type.String({
 							description:
-								'Omit or use "default" for role defaults; "inherit"/"parent" inherits both model and thinking. Otherwise an available model for an unpinned agent: "provider/id" or "provider/id:thinking" (a bare id, id prefix or informal name like "opus" also works). Whole-reference matches win; a definition pin ignores this value, and definition thinking overrides a suffix.',
+								'Omit or use "default" for role defaults; "inherit"/"parent" inherits each unpinned field, including thinking with a pinned model. Otherwise an available model for an unpinned agent: "provider/id" or "provider/id:thinking" (a bare id, id prefix or informal name like "opus" also works). Whole-reference matches win; a pinned model ignores other model references and their suffixes, and definition thinking overrides a suffix.',
 						}),
 					),
 					run_in_background: Type.Optional(
@@ -414,7 +414,7 @@ ${known}`,
 									void child.abort(agentDisabled(definition.name)).catch(() => {});
 							}
 							onUpdate?.({
-								content: [{ type: "text", text: details.status }],
+								content: [{ type: "text", text: report(child, details.status) }],
 								details: runDetails(child, details),
 							});
 						},
@@ -519,7 +519,10 @@ ${known}`,
 							content: [
 								{
 									type: "text",
-									text: `Still ${status}. Its report is delivered to you automatically when it finishes: continue with other work or end your turn instead of polling.`,
+									text: report(
+										child,
+										`Still ${status}. Its report is delivered to you automatically when it finishes: continue with other work or end your turn instead of polling.`,
+									),
 								},
 							],
 							details: runDetails(child, snapshot.details),
