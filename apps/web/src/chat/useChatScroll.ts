@@ -634,9 +634,11 @@ export function useChatScroll(
 			const survivorTop = survivor?.getBoundingClientRect().top ?? 0;
 			const survivorOffset = centerY - survivorTop;
 			const survivorInsideDisclosure = Boolean(survivor && disclosure?.contains(survivor));
-			const visibleRow = survivor?.closest<HTMLElement>("[data-chat-row-id]");
-			const visibleRowId = visibleRow?.dataset.chatRowId;
-			const visibleRowTop = visibleRow?.getBoundingClientRect().top ?? 0;
+			const survivorRow = survivor?.closest<HTMLElement>("[data-chat-row-id]");
+			const topRow = survivorRow ? null : topVisibleRow(scroller);
+			const visibleRowId = survivorRow?.dataset.chatRowId ?? topRow?.id ?? undefined;
+			const visibleRowTop =
+				survivorRow?.getBoundingClientRect().top ?? (topRow ? viewport.top + topRow.top : 0);
 			const resolveVisibleRow = () =>
 				visibleRowId
 					? (Array.from(scroller.querySelectorAll<HTMLElement>("[data-chat-row-id]")).find(

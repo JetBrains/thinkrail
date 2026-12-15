@@ -154,6 +154,14 @@ test("enabling step details keeps the visible row in place while offscreen group
 			...group("first", BASE_TS + 2_000),
 			{
 				role: "assistant",
+				text: "A short row between the two groups above.",
+				usage,
+				stopReason: "stop",
+				timestamp: BASE_TS + 3_000,
+			},
+			...group("second", BASE_TS + 3_500),
+			{
+				role: "assistant",
 				text: `${filler}\n\n${filler}\n\n${filler}`,
 				usage,
 				stopReason: "stop",
@@ -173,7 +181,7 @@ test("enabling step details keeps the visible row in place while offscreen group
 				stopReason: "stop",
 				timestamp: BASE_TS + 5_500,
 			},
-			...group("second", BASE_TS + 6_000),
+			...group("third", BASE_TS + 6_000),
 			{
 				role: "assistant",
 				text: `${filler}\n\n${filler}`,
