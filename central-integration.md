@@ -30,10 +30,10 @@ place the *correspondence* between them is stated.
 
 | Disk / CLI truth | `inspectJbcentral` (`shared`) | wire `JbcentralStatus` (`contracts`) | Card (`panels`) |
 | --- | --- | --- | --- |
-| no `air` resolvable | `absent` | `absent` | host-OS install command + Recheck |
+| no JetBrains Air found: no `air`, another product's `air`, or a failing `air` outside the install path | `absent` | `absent` | host-OS install command + Recheck |
 | version below `MINIMUM_AIR_VERSION` | `outdated` | `outdated` | guided Update |
-| `--version` unparseable | `malformed-version` | `malformed-version` | reinstall guidance, no native action |
-| probe launch/timeout/exit failure | `probe-failed` | `probe-failed` | recheck guidance |
+| JetBrains version line with a non-semver version | `malformed-version` | `malformed-version` | reinstall guidance, no native action |
+| launch/timeout/exit failure of the installer's own `~/.local/bin/air` | `probe-failed` | `probe-failed` | recheck guidance |
 | binary present, artifact absent | `supported` | `supported` | Connect |
 | binary + artifact present | `supported` + `configured` | `configured` | Connected / Disconnect |
 | …with `Auth` row `not connected` | — (observation) | `signedOut` flag | Sign in *replaces* the primary action |

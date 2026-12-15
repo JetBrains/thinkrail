@@ -607,10 +607,11 @@ searchable list** of every other unconfigured provider in a scroll area 240px ta
 down to a 160px floor so a short window loses list height before the page scrolls (~40 providers never grow
 the overlay, and filtering never resizes it): subscription (OAuth-capable) providers, then key-only ones, each row the Settings `ProviderRow` with the same
 buttons as Settings: Sign in where the provider supports it and API key where it accepts one, so the copy's
-"or add an API key" holds for every provider. JetBrains AI is not a pi provider but the `central` CLI that configures several, so it keeps the real
+"or add an API key" holds for every provider. JetBrains AI is not a pi provider but the `air` CLI that configures several, so it keeps the real
 `JetBrainsAiCard` (its Central state machine is never duplicated) — placed like any other option: in **Detected**
-whenever `central` is installed (Connect, sign-in, start-proxy or update, by state), otherwise a plain
-**JetBrains AI** row at the end of the list whose **Set up** expands the card's install guidance. The unfiltered list skips detected providers; a search covers every provider,
+whenever the host's status is not `absent` (Connect, sign-in, start-proxy or update, by state), otherwise a plain
+**JetBrains AI** row at the end of the list whose **Set up** expands the card's install guidance; a search for
+JetBrains, AI, Air, CLI or Central finds that row. The unfiltered list skips detected providers; a search covers every provider,
 them included. One list rather than separate subscription / API-key buckets, because users look for a provider
 by name, not by auth method. **Detected is earned, never hardcoded.** The surface first asks the host `provider.detect`
 (`detectAccounts`; an older host or a failure counts as nothing found) — the wizard on **Get started**, the
