@@ -238,7 +238,7 @@ export function ResourcesCard(props: ResourcesCardProps) {
 			rows: live.map(row),
 		};
 	};
-	const columns = [workColumn("command"), workColumn("subagent")].filter(
+	const columns = [workColumn("subagent"), workColumn("command")].filter(
 		(column): column is ColumnModel => column !== null,
 	);
 	const usage = props.mcpUsage;
@@ -251,7 +251,7 @@ export function ResourcesCard(props: ResourcesCardProps) {
 		columns.push({
 			kind: "mcp",
 			icon: RiPlugLine,
-			title: t("resources.card.mcp"),
+			title: t("resources.mcp.title"),
 			count: shown.length,
 			toggle:
 				unused > 0 ? (
@@ -317,7 +317,7 @@ export function ResourcesCard(props: ResourcesCardProps) {
 								<column.icon aria-hidden className="size-12 shrink-0 text-text-muted" />
 								<h3
 									className={cn(
-										"min-w-0 truncate tr-text-caption",
+										"min-w-0 truncate tr-text-emphasis",
 										highlighted ? "text-text-default" : "text-text-subtle",
 									)}
 								>

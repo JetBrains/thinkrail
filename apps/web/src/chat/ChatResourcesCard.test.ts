@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { resourcesCardCoversLatest, resourcesCardPlacement } from "./ChatResourcesCard";
 
-const base = { available: true, toolShown: false, pinned: false, attention: true, open: false };
+const base = { available: true, pinned: false, attention: true, open: false };
 
 test("an unpinned card floats only while opened", () => {
 	expect(resourcesCardPlacement(base)).toBeNull();
@@ -21,9 +21,8 @@ test("with nothing running and no server needing attention there is no card at a
 	expect(resourcesCardPlacement({ ...base, open: true })).toBe("floating");
 });
 
-test("no card while the Resources tool shows or the host has no resources", () => {
+test("no card while the host has no resources", () => {
 	for (const pinned of [false, true]) {
-		expect(resourcesCardPlacement({ ...base, pinned, open: true, toolShown: true })).toBeNull();
 		expect(resourcesCardPlacement({ ...base, pinned, open: true, available: false })).toBeNull();
 	}
 });

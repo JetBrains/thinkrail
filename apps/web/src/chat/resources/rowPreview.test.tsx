@@ -215,6 +215,8 @@ test("a roster row reports its preview target only while the preview is open, so
 					}}
 					expanded={{}}
 					onExpandedChange={() => {}}
+					sections={{}}
+					onSectionChange={() => {}}
 					now={NOW}
 					authoritative
 					loading={false}

@@ -1033,7 +1033,7 @@ read back (`panelViewsByWorkspace`) under any saved since the page loaded
   `initiatedContinuations` (`noteInitiatedContinuation` / `forgetInitiatedContinuation`: the gestures
   this client made, the only ones it follows) — the layout placement selectors (recursive center plus left/right/bottom auxiliary
   groups), `selectLayoutToolShowing` (a tool is its group's selected tab in an unfolded pane of a visible
-  region — whether Review or Resources shows), `selectAttentionCenterTab` (the selected resource in local last center focus),
+  region — whether Review shows), `selectAttentionCenterTab` (the selected resource in local last center focus),
   `isNavigationChange(state, previous)` (a change of the active workspace, the selected project or a counted
   tab switch — what overtakes a pending palette pick, route restore or `chat`'s `openWorkspace`),
   `selectCurrentRouteChatTarget` (exact-chat intent only while its workspace and stamped navigation remain

@@ -274,6 +274,7 @@ test("a Resources row previews its transcript on Enter and keeps it on double-cl
 	await page.getByTestId("resources-trigger").click();
 	const pane = page.getByTestId("resources-pane");
 	const row = pane.getByTestId("resource-subagent");
+	await pane.locator('[data-testid="resources-section-toggle"][data-section="subagent"]').click();
 	await expect(row).toHaveAttribute("data-resource-id", childSessionId);
 	await expect(row).not.toHaveAttribute("data-selected");
 	await expect(row.getByRole("option")).toHaveAccessibleName(/Focus fixture, Done/);
@@ -423,26 +424,36 @@ test("Resources keeps a chat's archived history: the tool folds and pages it, it
 	const pane = page.getByTestId("resources-pane");
 	const tab = page.getByTestId("resource-tab");
 	const commands = pane.getByTestId("resources-commands");
+	const toggle = (section: string) =>
+		pane.locator(`[data-testid="resources-section-toggle"][data-section="${section}"]`);
+	// Nothing runs any more (the host restarted), so each kind collapses to its header line.
+	await expect(toggle("command")).toHaveAttribute("aria-expanded", "false");
+	await expect(toggle("command")).toHaveAccessibleName(
+		"Commands, 27 finished: 24 done, 2 failed, 1 stopped or interrupted",
+	);
+	await expect(commands.getByTestId("resource-command")).toHaveCount(0);
+	await expect(commands.getByTestId("resources-fold")).toHaveCount(0);
+	await expect(pane).toContainText("History and logs are kept until this workspace is archived.");
+	const subagents = pane.getByTestId("resources-subagents");
+	await expect(toggle("subagent")).toHaveAttribute("aria-expanded", "false");
+	await expect(subagents.getByTestId("resource-subagent")).toHaveCount(0);
+	const sections = await pane
+		.getByTestId("resources-section-toggle")
+		.evaluateAll((toggles) => toggles.map((element) => element.getAttribute("data-section")));
+	expect(sections.slice(0, 2)).toEqual(["subagent", "command"]);
+	await shot(pane, "chat-resources", "history-folded");
+
+	// Opened, a kind with no live work shows its history straight away — no second fold.
+	await toggle("command").click();
+	await expect(toggle("command")).toHaveAttribute("aria-expanded", "true");
+	await expect(commands.getByTestId("resources-fold")).toHaveCount(0);
+	await expect(commands.getByTestId("resources-collapse")).toHaveCount(0);
+	await expect(commands.getByTestId("resource-command")).toHaveCount(20);
 	const suite = commands.locator('[data-resource-id="cmd-suite-26"]');
 	await suite.getByRole("option").click();
 	await expect(suite).toHaveAttribute("data-selected", "true");
 	await expect(tab).toHaveAttribute("data-preview", "true");
 	await expect(tab.getByTestId("command-log-output")).toContainText("SUITE_26_LOG");
-	await expect(commands.getByTestId("resource-command")).toHaveCount(5);
-	const fold = commands.getByTestId("resources-fold");
-	await expect(fold).toHaveAccessibleName(
-		"22 more finished: 19 done, 2 failed, 1 stopped or interrupted",
-	);
-	await expect(pane).toContainText("History and logs are kept until this workspace is archived.");
-	const subagents = pane.getByTestId("resources-subagents");
-	await expect(subagents.getByTestId("resource-subagent")).toHaveCount(3);
-	await expect(subagents.locator('[data-state="interrupted"]')).toHaveCount(1);
-	await expect(subagents.getByTestId("resources-fold")).toHaveCount(0);
-	await shot(pane, "chat-resources", "history-folded");
-
-	await fold.click();
-	await expect(fold).toHaveAttribute("aria-expanded", "true");
-	await expect(commands.getByTestId("resource-command")).toHaveCount(20);
 	const more = commands.getByTestId("resources-show-more");
 	await expect(more).toHaveText("Show 7 more · 7 left");
 	await more.click();
@@ -450,6 +461,7 @@ test("Resources keeps a chat's archived history: the tool folds and pages it, it
 	await expect(more).toHaveCount(0);
 	expect(historyReads).toHaveLength(1);
 	expect(historyReads[0]).toMatchObject({ kind: "command", before: { id: "cmd-suite-07" } });
+	await shot(pane, "chat-resources", "history-open");
 
 	const dev = commands.locator('[data-resource-id="cmd-dev"]');
 	await expect(dev).toHaveAttribute("data-state", "interrupted");
@@ -463,11 +475,13 @@ test("Resources keeps a chat's archived history: the tool folds and pages it, it
 	);
 	await shot(page.getByTestId("center-tabs"), "chat-resources", "history-interrupted");
 
-	await commands.getByTestId("resources-collapse").click();
-	await expect(fold).toHaveAttribute("aria-expanded", "false");
-	await expect(commands.getByTestId("resource-command")).toHaveCount(6);
+	// Collapsed by hand, the section keeps only the selected row under its header.
+	await toggle("command").click();
+	await expect(toggle("command")).toHaveAttribute("aria-expanded", "false");
+	await expect(commands.getByTestId("resource-command")).toHaveCount(1);
 	await expect(dev).toHaveAttribute("data-selected", "true");
 
+	await toggle("subagent").click();
 	const firstSubagent = subagents.getByTestId("resource-subagent").first();
 	const firstSubagentId = await firstSubagent.getAttribute("data-resource-id");
 	await firstSubagent.getByRole("option").dblclick();
@@ -482,17 +496,7 @@ test("Resources keeps a chat's archived history: the tool folds and pages it, it
 		.getByRole("tab")
 		.click();
 	await expect(dev).toHaveAttribute("data-selected", "true");
-
-	await suite.getByRole("option").click();
-	await expect(suite).toHaveAttribute("data-selected", "true");
-	await expect(dev).toHaveCount(0);
-	await page
-		.locator('[data-testid="editor-tab"][data-kind="resource"]')
-		.filter({ hasText: "dev server" })
-		.getByRole("tab")
-		.click();
-	await expect(dev).toHaveAttribute("data-selected", "true");
-	await expect(suite).not.toHaveAttribute("data-selected");
+	await expect(kept).not.toHaveAttribute("data-selected");
 });
 
 test("a kept tab for a command from an older history page still shows its log after a reload", async ({
@@ -525,8 +529,10 @@ test("a kept tab for a command from an older history page still shows its log af
 	await openPersistedChat(page, "Resource history reload");
 
 	await revealWorkbenchTool(page, "resources");
-	const commands = page.getByTestId("resources-pane").getByTestId("resources-commands");
-	await commands.getByTestId("resources-fold").click();
+	const pane = page.getByTestId("resources-pane");
+	const commands = pane.getByTestId("resources-commands");
+	const toggle = pane.locator('[data-testid="resources-section-toggle"][data-section="command"]');
+	await toggle.click();
 	await commands.getByTestId("resources-show-more").click();
 	const archived = commands.locator('[data-resource-id="cmd-suite-02"]');
 	await archived.getByRole("option").dblclick();
@@ -536,7 +542,7 @@ test("a kept tab for a command from an older history page still shows its log af
 
 	await page.reload();
 	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-	await expect(commands.getByTestId("resources-fold")).toBeVisible();
+	await expect(toggle).toHaveAttribute("aria-expanded", "false");
 	await expect(archived).toHaveCount(0);
 	await expect(tab.getByTestId("command-log-output")).toContainText("SUITE_02_LOG");
 	await expect(tab).toContainText("suite 02");
