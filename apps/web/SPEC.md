@@ -294,8 +294,8 @@ themselves.
   items); `size-16` (16px) for **every disclosure/expand chevron** (`ChevronDown/Right/Left/Up`), which
   are `size-16` in all contexts regardless of tier — except a chevron inside a button. **Icons inside
   buttons are not tiered by context**: `Button` / `IconButton` (`@thinkrail/ui/button`) size their icon,
-  chevrons included, from the button size (S 14, M 16, L 20) and the call site passes the icon component,
-  never a `size-*` class. The **icon↔text gap is `gap-4` (4px)** across all icon+label rows (nav
+  chevrons included, from the button size (S 14, M 16, L 20), and `InlineButton` uses 12px. The call site passes the icon component,
+  never a `size-*` class; a non-SVG glyph passed in (the masked `file-diff` icon) defaults to that size itself. The **icon↔text gap is `gap-4` (4px)** across all icon+label rows (nav
   rows, menu/command items, tabs). A **two-line** row (e.g. a
   workspace whose branch differs from its name) **top-aligns** the icon to the first line (`items-start`
   + `mt-2`) so the glyph hangs on its title, while a single-line row stays vertically centred
@@ -394,9 +394,11 @@ themselves.
   and themed with our token utilities (`cn()` in `@thinkrail/ui/utils`) — never shadcn's default oklch
   palette. Use these for accessible menus / dialogs / tooltips. **Every ordinary action button is
   `Button` or `IconButton`** — five variants × three sizes, states owned by the component (see
-  [[module-ui]] "Button system"); call sites add placement only, and `styles/buttonUsage.test.ts` rejects
+  [[module-ui]] "Button system") — or, for an action set inside a 12px metadata line (the chat turn
+  divider's chips, a result row's Transcript / Open log), `InlineButton` (ghost, 12px type and icon); call
+  sites add placement only, and `styles/buttonUsage.test.ts` rejects
   legacy variant names, call-site skins and raw `<button>` skins. Icon-only controls get their name and the
-  shared `IconTooltip` from `IconButton`'s required `label`; neither component takes a native `title` —
+  shared `IconTooltip` from `IconButton`'s required `label`; none of these components takes a native `title` —
   an explanation, including why a button is disabled, is its `tooltip`.
 
 ## Get right

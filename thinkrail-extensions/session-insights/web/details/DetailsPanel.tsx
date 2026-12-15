@@ -641,7 +641,7 @@ export function DetailsPanel({
 				</div>
 				<div className="flex flex-wrap items-center gap-4">
 					<Button
-						variant="soft-primary"
+						variant="ghost"
 						size="s"
 						iconLeft={RiChat3Line}
 						data-testid="details-open-chat"

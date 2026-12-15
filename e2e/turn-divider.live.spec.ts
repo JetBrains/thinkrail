@@ -11,7 +11,7 @@ async function expectChangedFilesShown(page: Page): Promise<void> {
 	await expect(page.getByTestId("files-mode-changed")).toHaveAttribute("aria-pressed", "true");
 }
 
-test("turn-divider files-changed chip opens the file's diff and highlights its row in Changes", {
+test("a one-file chip expands its list, and the row opens the diff and highlights it in Changes", {
 	tag: "@agent",
 }, async ({ page }) => {
 	test.setTimeout(150_000);
@@ -33,6 +33,13 @@ test("turn-divider files-changed chip opens the file's diff and highlights its r
 	await expect(chip).toContainText("file changed");
 
 	await chip.click();
+	await expect(chip).toHaveAttribute("aria-expanded", "true");
+	await expectChangedFilesShown(page);
+	const list = page.getByTestId("turn-divider-files-list");
+	await expect(list.getByTestId("turn-divider-files-list-item")).toHaveCount(1);
+	await expect(page.getByTestId("diff-view")).toHaveCount(0);
+
+	await list.getByTestId("turn-divider-files-list-item").click();
 	await expectChangedFilesShown(page);
 	const row = page.getByTestId("change-item").filter({ hasText: "notes.txt" });
 	await expect(row).toBeVisible();
@@ -67,7 +74,12 @@ test("turn-divider counts a scratch task-spec as a spec and opens it from the Sp
 	await expect(page.getByTestId("turn-divider-files")).toHaveCount(0);
 
 	await specChip.click();
+	await expect(specChip).toHaveAttribute("aria-expanded", "true");
 	await expect(page.getByTestId("tab-specs")).toHaveAttribute("data-active", "true");
+	const specList = page.getByTestId("turn-divider-specs-list");
+	await expect(specList.getByTestId("turn-divider-specs-list-item")).toHaveCount(1);
+
+	await specList.getByTestId("turn-divider-specs-list-item").click();
 	await expect(page.getByTestId("editor-pane")).toContainText("Divider demo");
 	await expect(
 		page.locator('[data-testid="spec-node"][data-spec-id="task-divider-demo"]'),

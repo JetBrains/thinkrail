@@ -266,7 +266,7 @@ Row / message renderers (all in `chat/turns.tsx` unless noted):
 | Activity Group | `chat/ActivityGroup.tsx` → `ActivityGroup` | — | `activity` | Folded run of routine steps ("N steps · …") |
 | Ext-UI Prompt | `chat/ExtUiPrompt.tsx` → `ExtUiPrompt` | `ext-ui-prompt` | — | An extension's in-chat question (`pi.extensionUi` dialog): on its tool's card, else docked above the composer |
 | Turn Divider | `TurnDivider` | `turn-divider` / `turn-divider-<id>` | `divider` | Round-end summary + artifact chips |
-| — Artifact Chip | `ArtifactChip` | `turn-divider-specs` / `turn-divider-files` | — | "N specs" / "N files changed" deep-link/disclosure; with a host turn receipt the files chip reads `N files changed · +a −r` |
+| — Artifact Chip | `ArtifactChip` | `turn-divider-specs` / `turn-divider-files` / `turn-divider-artifacts` | — | "N specs" / "N files changed" / "N artifacts" disclosure (always expands the round's list, even for one item); with a host turn receipt the files chip reads `N files changed · +a −r` |
 | — Artifact List | `ArtifactList` | `<testid>-list` / `-list-item` | — | Expanded per-path list (per-file `+/−` from the receipt) |
 | — Review-Turn Chip | inline in `TurnDivider` | `turn-divider-review` | — | "Review turn": opens the Changes Review Tab at the turn's scope (receipt only) |
 | Live Activity | `chat/LiveActivity.tsx` → `LiveActivity` | `stream-indicator` (`data-phase`) | — | Live turn status on the Composer (island or footer): the Working Badge + phase label ("Thinking…", "Running bash…") + elapsed |
