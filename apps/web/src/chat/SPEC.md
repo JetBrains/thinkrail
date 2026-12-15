@@ -1697,8 +1697,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     picker and the widths `footerFit` reserves, the island and header-island heights (model bubble, shell,
     collapsed editor, island controls, Stop and Send) and the bubble heights per placement — so the fit
     math and the classes cannot drift. The bubbles keep one element in both rows, so a move never closes the queue card. Resource bubbles show whenever
-    resources are visible, the Resources tool open or not; while the tool shows, a resource bubble
-    reveals the tool instead of opening the card (*Superseded (2026-12):* hiding them while the inspector was open;
+    resources are visible, the Resources tool open or not, and always open the card (*Superseded (2026-12):*
+    revealing the tool instead while it showed, and before that hiding them while the inspector was open;
     *Superseded (2026-12, user-settled):* one per-kind card per bubble and ✓N opening the newest finish's tab). An open queue card holds its last non-empty queue for 500 ms:
     the host removes a queued message by draining and re-queueing the lane, and the transient empty
     `queue_update` would otherwise unmount the bubble under the card. Held rows show with Edit and
@@ -2379,8 +2379,8 @@ card** setting (`resourcesCardEdge`, Settings › Chat), `header` by default.
   bottom edge (above the island in oldest first) or down from under the header (`FloatingResourcesCard`,
   rendered in the bottom wrapper or the header's). It closes when focus leaves — outside press, Esc, ×,
   Open all; Esc and × hand focus back to the opener — and opening focuses the highlighted column's first row.
-  It also closes whenever it stops floating (it docks, the tool shows, resources become unavailable, or
-  nothing runs and no server needs attention — the card would have no column), so it never reappears on
+  It also closes whenever it stops floating (it docks, resources become unavailable, or nothing runs and
+  no server needs attention — the card would have no column), so it never reappears on
   its own when that ends.
 - **Docked** while **pinned** and the chat has live work or an MCP server needing attention
   (`DockedResourcesCard`): at the bottom edge between the transcript and the message box, or first under
@@ -2389,8 +2389,11 @@ card** setting (`resourcesCardEdge`, Settings › Chat), `header` by default.
 - **Nothing** while no work runs and no MCP server needs attention, pinned or not: every column would be
   empty (*Card* in [[submodule-web-chat-resources]]). *Superseded (2026-12):* a pinned card opened while idle
   floated.
-- **Absent** while the Resources tool shows in the workspace (`selectLayoutToolShowing`): the tool is the
-  fuller view, and the bubbles reveal it instead.
+- **Beside the tool** (user-settled 2026-12, `resources` mockup 3.5): the card and the Resources tool
+  live independently — a bubble always opens the card and a pinned card stays docked while the tool shows;
+  Open all still reveals the tool. *Superseded:* no card while the tool showed, the bubbles revealing the
+  tool instead — the card is the glance next to the chat you type in, the tool the full list, and hiding
+  one for the other made a bubble's behaviour depend on a pane elsewhere.
 **Edge in newest first** (user-settled 2026-12, `resources-composer-card` mockup A/B): under the header
 by default, since the card then opens next to the bubble that called it and mirrors with the rest of the
 chrome; *At the bottom* frees the newest messages at the cost of "pressed here, appeared there". At the

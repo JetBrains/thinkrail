@@ -426,9 +426,11 @@ test("a card row previews on click and keeps on double-click, and Open all hands
 		await expect(pane.getByTestId("resource-command")).toHaveCount(1);
 		await expect(card).toHaveCount(0);
 		await expect(subagents).toBeVisible();
+		// The tool showing never suppresses the card: the bubble still opens it beside the tool.
 		await subagents.click();
-		await expect(card).toHaveCount(0);
+		await expect(card).toHaveAttribute("data-placement", "floating");
 		await expect(pane).toBeVisible();
+		await expect(card.getByTestId("resource-subagent")).toHaveCount(2);
 	} finally {
 		rmSync(seeded.path, { force: true });
 	}
@@ -771,9 +773,12 @@ test("a card with nothing running leaves and stays gone, a pinned card docks onl
 			/^build: bun run build, Done/,
 		);
 		await expect(card).toHaveCount(0);
-		await page.getByTestId("tool-rail-resources").click();
+		// With the tool still showing, new work docks the pinned card beside it.
 		running = true;
 		seeded.wire.resourcesChanged();
+		await expect(card).toHaveAttribute("data-placement", "docked");
+		await expect(pane).toBeVisible();
+		await page.getByTestId("tool-rail-resources").click();
 		await expect(card).toHaveAttribute("data-placement", "docked");
 		await page.getByTestId("resources-card-pin").click();
 	} finally {
