@@ -1047,15 +1047,20 @@ test("a detached run SURVIVES a parent-turn abort (only awaited runs ride the to
 	await service.disposeChildrenOf(parent.sessionId);
 });
 
-test("boundedText: reason-first errors, terminal fallbacks, and the 50k bound (every report path)", () => {
+test("boundedText: reason-first errors and terminal fallbacks", () => {
 	expect(boundedText({ status: "error", errorMessage: "boom", finalText: "partial" })).toBe(
 		"boom\n\npartial",
 	);
 	expect(boundedText({ status: "error" })).toBe("unknown error");
 	expect(boundedText({ status: "completed" })).toBe("(no output)");
 	expect(boundedText({ status: "aborted" })).toBe("Run aborted.");
-	const success = boundedText({ status: "completed", finalText: "X".repeat(60_000) });
-	expect(success).toBe(`${"X".repeat(50_000)}\n[truncated]`);
+});
+
+test("boundedText preserves the first 50k characters of a successful 60k report", () => {
+	const retained = `${"Report start".padEnd(49_999, "X")}!`;
+	const finalText = retained + "Discarded tail".padEnd(10_000, "Y");
+	expect(boundedText({ status: "completed", finalText: retained })).toBe(retained);
+	expect(boundedText({ status: "completed", finalText })).toBe(`${retained}\n[truncated]`);
 });
 
 test("boundedText keeps the failure reason and warning before truncated partial output", () => {
@@ -2113,10 +2118,19 @@ test("an automatic retry keeps the advertised pin but snapshots defaults after b
 		writeFileSync(bgRunnerPath, BG_RUNNER_DEFINITION.replace("model: fauxb", "model: after"));
 	});
 	try {
+		let firstDescription: string | undefined;
 		let retryDescription: string | undefined;
 		fauxB.setResponses([fauxAssistantMessage("PINNED_REPORT")]);
 		fauxA.setResponses([
-			fauxAssistantMessage("", { stopReason: "error", errorMessage: "503 Service Unavailable" }),
+			(context) => {
+				firstDescription = getCurrentTools(context.messages).find(
+					(tool) => tool.name === "Agent",
+				)?.description;
+				return fauxAssistantMessage("", {
+					stopReason: "error",
+					errorMessage: "503 Service Unavailable",
+				});
+			},
 			(context) => {
 				retryDescription = getCurrentTools(context.messages).find(
 					(tool) => tool.name === "Agent",
@@ -2130,7 +2144,8 @@ test("an automatic retry keeps the advertised pin but snapshots defaults after b
 		]);
 		fauxReasoner.setResponses([fauxAssistantMessage("RETRY_REPORT")]);
 		await session.prompt("Delegate after retry");
-		expect(retryDescription).toContain("model: pinned fauxb");
+		expect(firstDescription).toContain("model: pinned fauxb");
+		expect(retryDescription).toBe(firstDescription);
 		expect(retryDescription).not.toContain("model: pinned after");
 		const results = session.messages.filter((m) => m.role === "toolResult");
 		expect(results.map((m) => m.content)).toEqual([
