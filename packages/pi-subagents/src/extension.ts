@@ -15,7 +15,6 @@ import {
 	defaultDelegationRoot,
 	deriveChildSessionFile,
 	type RunOutcome,
-	type RunSnapshot,
 	type RunStatus,
 } from "pi-delegation";
 import { Type } from "typebox";
@@ -80,24 +79,25 @@ function bound(text: string): string {
 	return text.length > MAX_RESULT_CHARS ? `${text.slice(0, MAX_RESULT_CHARS)}\n[truncated]` : text;
 }
 
-export function boundedText(run: {
-	status: RunStatus;
-	finalText?: string | undefined;
-	errorMessage?: string | undefined;
-}): string {
-	const text =
-		run.status === "error"
-			? `${run.errorMessage ?? "unknown error"}${run.finalText ? `\n\n${run.finalText}` : ""}`
-			: (run.finalText ?? (run.status === "completed" ? "(no output)" : `Run ${run.status}.`));
-	return bound(text);
-}
-
-function pulledReport(snapshot: RunSnapshot & { status: RunStatus }): string {
-	const report = boundedText(snapshot);
-	if (snapshot.status === "error") return `Run error: ${report}`;
-	if (snapshot.status !== "aborted") return report;
-	const reason = snapshot.details.abortReason ? ` (${snapshot.details.abortReason})` : "";
-	return snapshot.finalText ? `Run aborted${reason}:\n\n${report}` : `Run aborted${reason}.`;
+export function boundedText(
+	run: {
+		status: RunStatus;
+		finalText?: string | undefined;
+		errorMessage?: string | undefined;
+		details?: Pick<DelegationRunDetails, "abortReason">;
+	},
+	warning?: string,
+): string {
+	const parts: string[] = [];
+	if (run.status === "error") parts.push(run.errorMessage ?? "unknown error");
+	if (run.status === "aborted") {
+		const reason = run.details?.abortReason;
+		parts.push(`Run aborted${reason ? ` (${reason})` : ""}${run.finalText ? ":" : "."}`);
+	}
+	if (warning) parts.push(`Warning: ${warning}`);
+	if (run.finalText) parts.push(run.finalText);
+	else if (run.status === "completed") parts.push("(no output)");
+	return bound(parts.join("\n\n"));
 }
 
 export function createSubagentsExtension(
@@ -192,7 +192,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 					sender.send(
 						{
 							customType: SUBAGENT_COMPLETION_MESSAGE,
-							content: `Subagent "${roleName}" (${child.sessionId}) ${outcome.status}:\n\n${report(child, boundedText(outcome))}`,
+							content: `Subagent "${roleName}" (${child.sessionId}) ${outcome.status}:\n\n${boundedText(outcome, warnings.get(child))}`,
 							display: true,
 							details: {
 								...runDetails(child, outcome.details),
@@ -243,7 +243,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 		const isEnabled = () => !closed && (options.isEnabled?.() ?? true);
 		const isAgentEnabled = (name: string) => options.isAgentEnabled?.(name) ?? true;
 		const agentDisabled = (name: string) => `Subagent "${name}" is disabled.`;
-		const erroredRunDetails = new Map<string, DelegationRunDetails>();
+		const erroredRunDetails = new Map<string, AgentDetails>();
 		pi.on("tool_result", (event) => {
 			const details = erroredRunDetails.get(event.toolCallId);
 			if (details === undefined) return undefined;
@@ -259,7 +259,9 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			if (turnEnd && deliver({ idle: false, ...turnEnd })) return { continue: true };
 			return undefined;
 		});
-		pi.on("turn_start", () => {
+		pi.on("turn_start", (_event, ctx) => {
+			// Refresh the executable snapshot after any retry backoff or turn preparation.
+			registerAgentTool(ctx);
 			turnEnd = undefined;
 			owedWake = false;
 			wakeDeferred = false;
@@ -447,17 +449,24 @@ ${known}`,
 					}
 
 					const outcome = await run;
-					if (outcome.details.abortReason === agentDisabled(definition.name)) {
-						throw new Error(agentDisabled(definition.name));
-					}
-					if (outcome.status === "error") {
+					const disabled = outcome.details.abortReason === agentDisabled(definition.name);
+					if (disabled || outcome.status === "error") {
 						erroredRunDetails.set(toolCallId, runDetails(child, outcome.details));
+						const warning = warnings.get(child);
+						if (disabled) {
+							throw new Error(
+								boundedText(
+									{ status: "error", errorMessage: agentDisabled(definition.name) },
+									warning,
+								),
+							);
+						}
 						throw new Error(
-							`Subagent "${definition.name}" (${child.sessionId}) failed: ${report(child, boundedText(outcome))}`,
+							`Subagent "${definition.name}" (${child.sessionId}) failed: ${boundedText(outcome, warning)}`,
 						);
 					}
 					return {
-						content: [{ type: "text", text: report(child, boundedText(outcome)) }],
+						content: [{ type: "text", text: boundedText(outcome, warnings.get(child)) }],
 						details: runDetails(child, outcome.details),
 					};
 				},
@@ -529,7 +538,14 @@ ${known}`,
 						};
 					}
 					return {
-						content: [{ type: "text", text: report(child, pulledReport({ ...snapshot, status })) }],
+						content: [
+							{
+								type: "text",
+								text:
+									(status === "error" ? "Run error: " : "") +
+									boundedText({ ...snapshot, status }, warnings.get(child)),
+							},
+						],
 						details: runDetails(child, snapshot.details),
 					};
 				},

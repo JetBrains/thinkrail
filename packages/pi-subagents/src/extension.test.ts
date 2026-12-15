@@ -202,8 +202,8 @@ async function makeSession(
 	boundService: DelegationService = service,
 	factory?: ExtensionFactory,
 	sessionManager?: SessionManager,
+	settingsManager = SettingsManager.inMemory({}),
 ): Promise<AgentSession> {
-	const settingsManager = SettingsManager.inMemory({});
 	const resourceLoader = new DefaultResourceLoader({
 		cwd: parentCwd,
 		agentDir: getAgentDir(),
@@ -433,43 +433,62 @@ test("per-agent availability filters each turn and rejects stale advertised call
 	}
 });
 
-test("a queued child whose role is disabled before it leaves the queue is rejected without provider work", async () => {
-	let enabled = true;
-	const session = await makeSession(
-		undefined,
-		service,
-		createSubagentsExtension({ service, isAgentEnabled: () => enabled }),
-	);
-	service.setMaxConcurrentPerParent(1);
-	const finish = await launchDetached(session);
-	try {
-		const childCalls = fauxB.state.callCount;
-		fauxA.setResponses([
-			fauxAssistantMessage(
-				fauxToolCall("Agent", { subagent_type: "bg-runner", task: "Wait for a slot." }),
-			),
-			fauxAssistantMessage("PARENT_RECOVERED"),
-		]);
-		const turn = session.prompt("Delegate behind the running child.");
-		await waitFor(() => service.childrenOf(session.sessionId)[1]?.snapshot?.status === "queued");
-		enabled = false;
-		finish.resolve();
-		await turn;
+test.each(["bg-runner", "scout"])(
+	"disabled queued %s is rejected without provider work and retains run details",
+	async (role) => {
+		let enabled = true;
+		const session = await makeSession(
+			undefined,
+			service,
+			createSubagentsExtension({
+				service,
+				isAgentEnabled: () => enabled,
+				defaults: fallbackDefaults,
+			}),
+		);
+		service.setMaxConcurrentPerParent(1);
+		const finish = await launchDetached(session);
+		try {
+			const childProvider = role === "scout" ? fauxReasoner : fauxB;
+			const childCalls = childProvider.state.callCount;
+			fauxA.setResponses([
+				fauxAssistantMessage(
+					fauxToolCall("Agent", { subagent_type: role, task: "Wait for a slot." }),
+				),
+				fauxAssistantMessage("PARENT_RECOVERED"),
+			]);
+			const turn = session.prompt("Delegate behind the running child.");
+			await waitFor(() => service.childrenOf(session.sessionId)[1]?.snapshot?.status === "queued");
+			enabled = false;
+			finish.resolve();
+			await turn;
 
-		expect(lastToolResultText(session)).toBe('Subagent "bg-runner" is disabled.');
-		expect(fauxB.state.callCount).toBe(childCalls);
-		expect(service.childrenOf(session.sessionId).map((child) => child.snapshot?.status)).toEqual([
-			"completed",
-			"aborted",
-		]);
-	} finally {
-		finish.resolve();
-		service.setMaxConcurrentPerParent(4);
-		await service.disposeChildrenOf(session.sessionId);
-		liveParents.delete(session.sessionId);
-		session.dispose();
-	}
-});
+			const reason = `Subagent "${role}" is disabled.`;
+			expect(lastToolResultText(session)).toBe(
+				role === "scout" ? `${reason}\n\nWarning: ${fallbackWarning}` : reason,
+			);
+			expect(session.messages.findLast((m) => m.role === "toolResult")).toMatchObject({
+				isError: true,
+				details: {
+					childSessionId: lastChild(session).sessionId,
+					abortReason: reason,
+					...(role === "scout" ? { modelWarning: fallbackWarning } : {}),
+				},
+			});
+			expect(childProvider.state.callCount).toBe(childCalls);
+			expect(service.childrenOf(session.sessionId).map((child) => child.snapshot?.status)).toEqual([
+				"completed",
+				"aborted",
+			]);
+		} finally {
+			finish.resolve();
+			service.setMaxConcurrentPerParent(4);
+			await service.disposeChildrenOf(session.sessionId);
+			liveParents.delete(session.sessionId);
+			session.dispose();
+		}
+	},
+);
 
 test("foreground: one Agent call runs a builtin scout and returns its report to the parent", async () => {
 	fauxA.setResponses([
@@ -1035,7 +1054,11 @@ test("boundedText: reason-first errors, terminal fallbacks, and the 50k bound (e
 	expect(boundedText({ status: "error" })).toBe("unknown error");
 	expect(boundedText({ status: "completed" })).toBe("(no output)");
 	expect(boundedText({ status: "aborted" })).toBe("Run aborted.");
-	const huge = boundedText({ status: "completed", finalText: "Y".repeat(60_000) });
+	const huge = boundedText(
+		{ status: "error", errorMessage: "boom", finalText: "Y".repeat(60_000) },
+		"fallback",
+	);
+	expect(huge).toStartWith("boom\n\nWarning: fallback\n\nY");
 	expect(huge.endsWith("[truncated]")).toBe(true);
 	expect(huge.length).toBeLessThan(50_100);
 });
@@ -2058,14 +2081,56 @@ test("availableModels narrows Agent model resolution for invocation and pinned m
 	}
 });
 
-test.each([false, true])(
-	"fallback warnings survive foreground and detached delivery (background %s)",
-	async (background) => {
-		const defaults: AgentDefaults = {
-			role: { model: { provider: "missing", id: "old" }, effort: "low" },
-			global: { model: { provider: "fauxreasoner", id: "fauxreasoner" }, effort: "high" },
-			unavailable: "fallback",
-		};
+const fallbackWarning =
+	'Agent "scout" role default model "missing/old" is unavailable. Falling back to global defaults.';
+
+function fallbackDefaults(): AgentDefaults {
+	return {
+		role: { model: { provider: "missing", id: "old" }, effort: "low" },
+		global: { model: { provider: "fauxreasoner", id: "fauxreasoner" }, effort: "high" },
+		unavailable: "fallback",
+	};
+}
+
+test("an automatic retry snapshots defaults after backoff, not at the failed turn's end", async () => {
+	const defaults = fallbackDefaults();
+	defaults.unavailable = "stop";
+	const session = await makeSession(
+		undefined,
+		service,
+		createSubagentsExtension({ service, defaults: () => defaults }),
+		undefined,
+		SettingsManager.inMemory({ retry: { enabled: true, baseDelayMs: 1 } }),
+	);
+	const unsubscribe = session.subscribe((event) => {
+		if (event.type === "auto_retry_start") defaults.unavailable = "fallback";
+	});
+	try {
+		fauxA.setResponses([
+			fauxAssistantMessage("", { stopReason: "error", errorMessage: "503 Service Unavailable" }),
+			fauxAssistantMessage(fauxToolCall("Agent", { subagent_type: "scout", task: "Retry" })),
+			fauxAssistantMessage("DONE"),
+		]);
+		fauxReasoner.setResponses([fauxAssistantMessage("RETRY_REPORT")]);
+		await session.prompt("Delegate after retry");
+		expect(lastToolResultText(session)).toBe(`Warning: ${fallbackWarning}\n\nRETRY_REPORT`);
+	} finally {
+		unsubscribe();
+		await service.disposeChildrenOf(session.sessionId);
+		liveParents.delete(session.sessionId);
+		session.dispose();
+	}
+});
+
+test.each([
+	[false, false],
+	[true, false],
+	[false, true],
+	[true, true],
+] as const)(
+	"fallback warnings survive foreground and detached delivery (background %s, failed %s)",
+	async (background, failed) => {
+		const defaults = fallbackDefaults();
 		const session = await makeSession(
 			undefined,
 			service,
@@ -2108,7 +2173,10 @@ test.each([false, true])(
 			fauxReasoner.setResponses([
 				async () => {
 					if (background) await release.promise;
-					return fauxAssistantMessage("FALLBACK_REPORT");
+					return fauxAssistantMessage(
+						"FALLBACK_REPORT",
+						failed ? { stopReason: "error", errorMessage: "child failed" } : {},
+					);
 				},
 			]);
 			await session.prompt("Delegate");
@@ -2128,14 +2196,32 @@ test.each([false, true])(
 			for (const result of [...updates, ...results]) {
 				expect(result).toMatchObject({
 					details: {
-						modelWarning:
-							'Agent "scout" role default model "missing/old" is unavailable. Falling back to global defaults.',
+						modelWarning: fallbackWarning,
 					},
 				});
 				expect(JSON.stringify(result)).toContain("Warning:");
 			}
 			expect(storedChildContext(session).thinkingLevel).toBe("high");
-			expect(JSON.stringify(results)).toContain("FALLBACK_REPORT");
+			const report = `${failed ? "child failed\n\n" : ""}Warning: ${fallbackWarning}\n\nFALLBACK_REPORT`;
+			const terminal = results.at(-1);
+			if (background) {
+				expect(terminal).toMatchObject({
+					role: "custom",
+					content: expect.stringContaining(report),
+				});
+			} else {
+				expect(lastToolResultText(session)).toEndWith(report);
+			}
+			if (background && failed) {
+				fauxA.setResponses([
+					fauxAssistantMessage(
+						fauxToolCall("get_subagent_result", { session_id: lastChild(session).sessionId }),
+					),
+					fauxAssistantMessage("COLLECTED"),
+				]);
+				await session.prompt("Collect the failure");
+				expect(lastToolResultText(session)).toBe(`Run error: ${report}`);
+			}
 			fauxA.setResponses([call(), fauxAssistantMessage("STOPPED")]);
 			await session.prompt("Try again");
 			expect(lastToolResultText(session)).toContain("Delegation stopped");

@@ -77,8 +77,9 @@ choice was settled: the decision log below.
 
 Both tools register inside `session_start` (emitted by `bindExtensions`). `Agent` additionally
 re-registers in `before_agent_start` for the first provider turn and at each `turn_end` for the next
-one; pi replaces the same-name tool immediately, so each turn receives one definition snapshot for
-both its description and execution while edits remain live without `/reload`. Registration remains
+one to prepare the advertised tool list. Refresh the snapshot at the actual `turn_start` as well:
+settings can change during preparation or auto-retry backoff. Pi replaces the same-name tool
+immediately; the description and execution closure share that snapshot until the turn finishes. Registration remains
 intact while an embedder deactivates the tools: same-session re-enable and detached completion delivery
 do not require extension reload or replacement.
 
@@ -197,7 +198,9 @@ Only a selected default model is checked, strictly by provider and id. On a miss
 assembly; `fallback` discards the entire failed layer (including effort), retrying global after a role
 miss and parent after a global miss. Preserve higher-priority pins and call fields. Report fallback in
 Agent text and `details.modelWarning`, including live updates, failures, detached acknowledgement,
-queued/running status checks and final push/pull results. The warning belongs to the tool, not the delegation core or child transcript.
+queued/running status checks and final push/pull results. Bound failed reports after assembling the
+reason, warning and any partial output, in that order. A foreground dequeue refusal also retains the
+aborted run details and places any warning after the disabled reason. The warning belongs to the tool, not the delegation core or child transcript.
 Pi clamps the requested level to the selected model's capabilities; the extension neither duplicates
 that policy nor changes parent state. This is syntax compatibility, not adoption of Pi's CLI resolver:
 its substring/display-name matching across families, lexicographic tie-breaking and custom-ID
