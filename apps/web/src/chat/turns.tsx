@@ -890,7 +890,7 @@ function RetryIndicator({
 }
 
 function FileDiffGlyph({ className }: { className?: string | undefined }) {
-	return <CustomIcon name="file-diff-line" className={cn("size-14 shrink-0", className)} />;
+	return <CustomIcon name="file-diff-line" className={cn("size-12 shrink-0", className)} />;
 }
 
 export type DividerReveal = "specs" | "changes" | "artifacts";

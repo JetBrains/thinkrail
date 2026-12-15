@@ -499,6 +499,7 @@ export type LayoutIntent =
 	| { id: string; kind: "toggle-bottom"; workspaceId: string }
 	| { id: string; kind: "toggle-all-panels"; workspaceId: string }
 	| { id: string; kind: "hide-all-panels"; workspaceId: string };
+export type RevealOptions = { focus: false };
 export type LayoutIntentInput = LayoutIntent extends infer Intent
 	? Intent extends { id: string }
 		? Omit<Intent, "id">
@@ -1772,9 +1773,9 @@ interface AppState {
 	setMarkdownOutlineSide: (side: MarkdownOutlineSide) => void;
 	setDensity: (density: Density) => void;
 	applyConfig: (config: AppConfig) => void;
-	requestToolView: (workspaceId: string, tool: LayoutToolId) => void;
+	requestToolView: (workspaceId: string, tool: LayoutToolId, options?: RevealOptions) => void;
 	requestChangesView: (workspaceId: string, path: string | null, scope?: GitDiffScope) => void;
-	revealChanges: (workspaceId: string) => void;
+	revealChanges: (workspaceId: string, options?: RevealOptions) => void;
 	clearChangesRequest: () => void;
 	requestChatLocation: (req: ChatLocationRequest) => void;
 	clearChatLocation: () => void;
@@ -2061,12 +2062,14 @@ function revealFilesPatch(
 	state: Pick<AppState, "layoutIntents">,
 	workspaceId: string,
 	filesMode: FilesMode,
+	options?: RevealOptions,
 ): Pick<AppState, "layoutIntents" | "filesMode"> {
 	return {
 		layoutIntents: appendLayoutIntent(state.layoutIntents, {
 			kind: "reveal-tool",
 			workspaceId,
 			tool: "files",
+			...options,
 		}),
 		filesMode,
 	};
@@ -5347,7 +5350,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	setResourcesCardEdge: (resourcesCardEdge) =>
 		set((state) => (state.resourcesCardEdge === resourcesCardEdge ? state : { resourcesCardEdge })),
 	applyConfig: (config) => set(configPatch(config)),
-	requestToolView: (workspaceId, tool) =>
+	requestToolView: (workspaceId, tool, options) =>
 		set((state) =>
 			state.removedWorkspaceIds[workspaceId]
 				? {}
@@ -5356,6 +5359,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 							kind: "reveal-tool",
 							workspaceId,
 							tool,
+							...options,
 						}),
 					},
 		),
@@ -5377,9 +5381,11 @@ export const useAppStore = create<AppState>((set, get) => ({
 				...advanced.patch,
 			};
 		}),
-	revealChanges: (workspaceId) =>
+	revealChanges: (workspaceId, options) =>
 		set((s) =>
-			s.removedWorkspaceIds[workspaceId] ? {} : revealFilesPatch(s, workspaceId, "changed"),
+			s.removedWorkspaceIds[workspaceId]
+				? {}
+				: revealFilesPatch(s, workspaceId, "changed", options),
 		),
 	clearChangesRequest: () => set({ changesRequest: null }),
 	requestChatLocation: (req) =>

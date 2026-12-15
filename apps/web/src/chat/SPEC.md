@@ -385,7 +385,8 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   side replaces it, and re-choosing the open one clears the selection. That invariant is *structural* — the
   divider stores the **selected key** (`useSelection`, one entry per divider row), so no state exists in
   which both are expanded. Expanding also **reveals the owning singleton side tool** (`onReveal` → the
-  store's arrangement-agnostic tool-reveal intent) without surfacing any path, which is what makes the pair
+  store's arrangement-agnostic tool-reveal intent, with `focus: false` so keyboard focus stays on the chip
+  and Tab still reaches the list) without surfacing any path, which is what makes the pair
   read as switching between Specs and Changes; closing is “never mind” and leaves the tool where the user
   last sent it.
 - **The host's turn receipt beats tool arguments.** `deriveRows` also takes **this chat's** recorded agent

@@ -103,17 +103,19 @@ function SpinningIcon({ icon: Icon, size }: { icon: ButtonIcon; size: ButtonSize
 	);
 }
 
-export function buttonDataAttributes({
+interface DataAttributeOptions<Size> {
+	variant: ButtonVariant;
+	size: Size;
+	iconOnly?: boolean;
+	selected?: boolean;
+}
+
+function dataAttributes({
 	variant,
 	size,
 	iconOnly = false,
 	selected = false,
-}: {
-	variant: ButtonVariant;
-	size: ButtonScale;
-	iconOnly?: boolean;
-	selected?: boolean;
-}) {
+}: DataAttributeOptions<ButtonScale>) {
 	return {
 		"data-slot": "button",
 		"data-variant": variant,
@@ -121,6 +123,10 @@ export function buttonDataAttributes({
 		"data-icon-only": iconOnly ? "" : undefined,
 		"data-selected": selected ? true : undefined,
 	} as const;
+}
+
+export function buttonDataAttributes(options: DataAttributeOptions<ButtonSize>) {
+	return dataAttributes(options);
 }
 
 export function withIconClass(Icon: ButtonIcon, extra: string): ButtonIcon {
@@ -302,7 +308,7 @@ export function InlineButton({
 		<button
 			ref={ref}
 			type={type}
-			{...buttonDataAttributes({ variant: "ghost", size: "xs" })}
+			{...dataAttributes({ variant: "ghost", size: "xs" })}
 			className={cn(variantClasses({ variant: "ghost", size: "xs", shape: "text" }), className)}
 			{...props}
 			{...stateProps(props, selected, false, tooltip, props["aria-label"] ?? children)}
@@ -378,6 +384,10 @@ export function IconButton({
 	);
 }
 
-export function buttonVariants(options?: Parameters<typeof variantClasses>[0]): string {
+export function buttonVariants(
+	options?: NonNullable<Parameters<typeof variantClasses>[0]> & {
+		size?: ButtonSize | null | undefined;
+	},
+): string {
 	return cn(variantClasses(options));
 }

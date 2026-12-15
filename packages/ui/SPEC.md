@@ -187,7 +187,9 @@ needs a caller-supplied accessible description. Native disabled behavior and hov
   controls (the Artifacts *N working files* toggle, Session Insights' *Show in trace* / *Open in chat*) is
   `ghost s`, not inline. `xs` is deliberately not part of `ButtonSize`, because that type belongs to the frozen
   extension API 1.0 (`packages/extension-sdk/api/1.0.api.md`) and adding a member would require API 1.1.
-  Expose `xs` in the next API minor that adds something else, if extensions need it.
+  Expose `xs` in the next API minor that adds something else, if extensions need it. The exported helpers
+  `buttonVariants` / `buttonDataAttributes` take the public sizes only too, so a link or plain-DOM control
+  cannot ask for a size that has no icon-only geometry.
 - **Rows**: a list row that paints its own hover or selected fill uses the same roles as ghost's fills
   (`control-bg-hovered` / `control-bg-selected`), so a ghost action on it would show no feedback. Such a
   row carries `data-row`, and a `ghost` button inside it takes `container-elevated-bg` for hover, pressed,
