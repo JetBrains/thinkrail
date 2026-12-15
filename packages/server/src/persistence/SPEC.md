@@ -93,6 +93,10 @@ from before the switch writes one (it loaded other agents' skills, #1210), and `
 Every config this host saves carries the field, so the default never flips later; an old install that never
 saved a config gets the new default.
 
+`mergeSubagentDefaults` parses stored subagent choices fieldwise, dropping malformed fields and empty
+roles. Absence loads as empty global and role overrides with `fallback`, no version migration. With a
+current value supplied by settings the same parser applies a strict patch instead of recovering bad fields.
+
 Config validation normalizes `disabledSubagents` like `disabledExtensions`: absent/non-array → `[]`, malformed entries dropped, non-blank names deduped, unknown names retained.
 
 The font fields normalize through the contracts' `normalizeFontSettings`, each to its own default; an absent or

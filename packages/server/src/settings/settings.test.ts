@@ -1448,3 +1448,102 @@ test("failed per-name persistence leaves the live cache and publisher unchanged"
 	expect(getConfig()).toBe(before);
 	expect(published).toEqual([]);
 });
+
+test("subagent defaults merge and clear per field across clients and restarts", () => {
+	writeFileSync(join(dataDir, "config.json"), "{}");
+	expect(getConfig().subagentDefaults).toEqual(DEFAULT_CONFIG.subagentDefaults);
+	const model = { provider: "example", id: "custom/one" };
+	const published: AppConfig[] = [];
+	setSettingsPublisher((config) => published.push(config));
+	const first = updateConfig({
+		subagentDefaults: {
+			global: { model: "chat" },
+			roles: { worker: { model: "global" }, missing: { model } },
+			unavailable: "stop",
+		},
+	});
+	const second = updateConfig({
+		subagentDefaults: {
+			global: { effort: "off" },
+			roles: { worker: { effort: "max" }, scout: { model: "parent", effort: "global" } },
+		},
+	});
+	expect(first.subagentDefaults.roles.worker).toEqual({ model: "global" });
+	expect(second.subagentDefaults.roles.worker).toEqual({ model: "global", effort: "max" });
+	expect(second.subagentDefaults.global).toEqual({ model: "chat", effort: "off" });
+	const next = updateConfig({
+		subagentDefaults: {
+			global: { model: null },
+			roles: { worker: { model: null }, scout: { model: null, effort: null } },
+		},
+	});
+	const expected: AppConfig["subagentDefaults"] = {
+		global: { effort: "off" },
+		roles: { worker: { effort: "max" }, missing: { model } },
+		unavailable: "stop",
+	};
+	expect(next.subagentDefaults).toEqual(expected);
+	expect(published).toEqual([first, second, next]);
+	updateConfig({ subagentsEnabled: false });
+	expect(JSON.parse(readFileSync(join(dataDir, "config.json"), "utf8")).subagentDefaults).toEqual(
+		expected,
+	);
+	resetConfigCache();
+	expect(getConfig().subagentDefaults).toEqual(expected);
+});
+
+test("invalid subagent patches reject the entire write without publishing", () => {
+	const current = updateConfig({ subagentDefaults: { global: { effort: "chat" } } });
+	const file = join(dataDir, "config.json");
+	const before = readFileSync(file, "utf8");
+	const published: AppConfig[] = [];
+	setSettingsPublisher((config) => published.push(config));
+	for (const subagentDefaults of [
+		null,
+		[],
+		{ unknown: true },
+		{ unavailable: "ignore" },
+		{ global: [] },
+		{ global: { model: "global" } },
+		{ global: { effort: "extreme" } },
+		{ global: { model: { provider: "a", id: " " } } },
+		{ global: { model: { provider: "a", id: "b", headers: {} } } },
+		{ roles: [] },
+		{ roles: { worker: null } },
+		{ roles: { worker: { model: "chat" } } },
+		{ roles: { worker: { effort: "chat" } } },
+		{ roles: { worker: { extra: 1 } } },
+		...[" ", "a\nb", "__proto__", "constructor", "prototype"].map((name) => ({
+			roles: { worker: { model: "parent" }, [name]: { effort: "high" } },
+		})),
+	]) {
+		expect(() =>
+			updateConfig({ subagentsEnabled: false, subagentDefaults } as unknown as AppConfigUpdate),
+		).toThrow("Invalid subagentDefaults");
+	}
+	expect(getConfig()).toBe(current);
+	expect(readFileSync(file, "utf8")).toBe(before);
+	expect(published).toEqual([]);
+});
+
+test("stored subagent defaults salvage valid siblings without admitting unsafe role names", () => {
+	writeFileSync(
+		join(dataDir, "config.json"),
+		JSON.stringify({
+			subagentDefaults: {
+				global: { model: "chat", effort: "global" },
+				roles: {
+					retired: { model: "chat", effort: "low" },
+					worker: { effort: 123 },
+					["__proto__"]: { effort: "max" },
+				},
+				unavailable: true,
+			},
+		}),
+	);
+	expect(getConfig().subagentDefaults).toEqual({
+		global: { model: "chat" },
+		roles: { retired: { effort: "low" } },
+		unavailable: "fallback",
+	});
+});

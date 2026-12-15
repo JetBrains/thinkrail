@@ -37,7 +37,7 @@ import {
 	type WireModel,
 } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
-import { loadConfig, saveConfig } from "../persistence";
+import { loadConfig, mergeSubagentDefaults, saveConfig } from "../persistence";
 import { normalizeStoredCustomLayoutPresets, validateCustomLayoutPresets } from "./layoutPresets";
 
 export type SettingsPublisher = (config: AppConfig, appliedUpdate: AppConfigUpdate) => void;
@@ -81,6 +81,7 @@ const ACCEPTED_UPDATE_KEYS = {
 	settledRemovalDays: true,
 	projectsFolder: true,
 	disabledSubagents: true,
+	subagentDefaults: true,
 	disabledExtensions: true,
 	extensionSettings: true,
 	otherAgentSkills: true,
@@ -330,6 +331,7 @@ export function updateConfig(partial: AppConfigUpdate): AppConfig {
 		systemThemePair,
 		jbcentralQuotaEnabled,
 		jbcentralQuotaRefreshSeconds,
+		subagentDefaults,
 		disabledSubagents,
 		disabledExtensions,
 		extensionSettings,
@@ -506,6 +508,8 @@ export function updateConfig(partial: AppConfigUpdate): AppConfig {
 			? {}
 			: { projectsFolder: runtimeUpdate.projectsFolder.trim() }),
 	};
+	if (subagentDefaults !== undefined)
+		next.subagentDefaults = mergeSubagentDefaults(subagentDefaults, current.subagentDefaults);
 	if (worktreeDirectory === null) delete next.worktreeDirectory;
 	if (defaultModel !== undefined) {
 		if (defaultModel === null) delete next.defaultModel;

@@ -219,6 +219,16 @@ optional `model` and `thinking`, disabled entries included, never a prompt body 
 `Ack` and changes only that name ([[submodule-server-settings]]); the result converges through
 `settings.changed`, with no new channel. Enforcement: [[module-pi-subagents]].
 
+## Subagent defaults (v148)
+
+`SUBAGENT_DEFAULTS_PROTOCOL_VERSION` gates `settings.update` writes of `subagentDefaults`. Each
+`global` field (`model` or `effort`) independently selects `parent` (implicit), `chat` (the explicit
+new-chat field, otherwise parent), or a concrete `{provider,id}` / `ThinkingLevel`. Each `roles[name]`
+field selects `parent`, `global` or a concrete value. `initialSubagentSource(name)` is `parent` for
+`worker`, `global` otherwise. `unavailable` is `fallback` (default) or `stop` for GUI model defaults only.
+The wire patch merges fields by name; `null` clears a model or effort back to implicit. Older hosts
+omit this whole setting. No new channel or workspace override.
+
 ## Chat attachments (v129)
 
 `CHAT_ATTACHMENTS_PROTOCOL_VERSION` (129) gates the host's attachment doors ([[submodule-server-host]]); the
