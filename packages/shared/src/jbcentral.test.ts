@@ -9,7 +9,7 @@ import {
 	jbcentralExtensionPath,
 	jbcentralInstall,
 	launchJbcentralLogin,
-	MINIMUM_CENTRAL_VERSION,
+	MINIMUM_AIR_VERSION,
 	parseJbcentralStatusObservation,
 	parseJbcentralVersion,
 	probeJbcentralStatus,
@@ -21,12 +21,12 @@ import {
 
 const posix = test.skipIf(process.platform === "win32");
 
-const CENTRAL_BIN = "/opt/central/bin/central";
+const AIR_BIN = "/opt/air/bin/air";
 
 function adapterDeps(overrides: JbcentralAdapterDependencies = {}): JbcentralAdapterDependencies {
 	return {
-		env: { HOME: "/users/test", USERPROFILE: "/users/test", PATH: "/opt/central/bin" },
-		which: () => CENTRAL_BIN,
+		env: { HOME: "/users/test", USERPROFILE: "/users/test", PATH: "/opt/air/bin" },
+		which: () => AIR_BIN,
 		exists: () => false,
 		...overrides,
 	};
@@ -34,15 +34,18 @@ function adapterDeps(overrides: JbcentralAdapterDependencies = {}): JbcentralAda
 
 describe("Central version inspection", () => {
 	test("parses the public version prefix without retaining build metadata", () => {
-		expect(parseJbcentralVersion("central 1.6.2 (test build metadata)\n")).toEqual({
-			major: 1,
-			minor: 6,
-			patch: 2,
-			text: "1.6.2",
+		expect(
+			parseJbcentralVersion("air 3.2.0 (commit: 0000000, built: 2026-12-11T00:00:00Z)\n"),
+		).toEqual({
+			major: 3,
+			minor: 2,
+			patch: 0,
+			text: "3.2.0",
 		});
-		expect(parseJbcentralVersion("1.6.2")).toBeNull();
-		expect(parseJbcentralVersion("central 1.6")).toBeNull();
-		expect(parseJbcentralVersion("prefix central 1.6.2")).toBeNull();
+		expect(parseJbcentralVersion("3.2.0")).toBeNull();
+		expect(parseJbcentralVersion("air 3.2")).toBeNull();
+		expect(parseJbcentralVersion("prefix air 3.2.0")).toBeNull();
+		expect(parseJbcentralVersion("central 2.13.0")).toBeNull();
 	});
 
 	posix("accepts the minimum version and reports artifact presence", async () => {
@@ -55,17 +58,17 @@ describe("Central version inspection", () => {
 				return {
 					outcome: "exited",
 					exitCode: 0,
-					stdout: `central ${MINIMUM_CENTRAL_VERSION} (synthetic metadata)`,
+					stdout: `air ${MINIMUM_AIR_VERSION} (synthetic metadata)`,
 				};
 			},
 		});
 		expect(await inspectJbcentral(deps)).toEqual({
-			executablePath: CENTRAL_BIN,
+			executablePath: AIR_BIN,
 			extensionPath,
 			artifactExists: true,
-			status: { state: "supported", version: "1.4.0", configured: true },
+			status: { state: "supported", version: "3.0.0", configured: true },
 		});
-		expect(requests).toEqual([[CENTRAL_BIN, "--version"]]);
+		expect(requests).toEqual([[AIR_BIN, "--version"]]);
 	});
 
 	posix(
@@ -79,14 +82,17 @@ describe("Central version inspection", () => {
 				);
 			}
 
-			expect((await inspectOutput("central 1.3.9 (synthetic)")).status).toEqual({
+			expect((await inspectOutput("air 2.99.0 (synthetic)")).status).toEqual({
 				state: "outdated",
-				version: "1.3.9",
+				version: "2.99.0",
 			});
-			expect((await inspectOutput("central 1.7.0 (synthetic)")).status).toEqual({
+			expect((await inspectOutput("air 3.4.0 (synthetic)")).status).toEqual({
 				state: "supported",
-				version: "1.7.0",
+				version: "3.4.0",
 				configured: false,
+			});
+			expect((await inspectOutput("central 2.13.0 (synthetic)")).status).toEqual({
+				state: "malformed-version",
 			});
 			const secretOutput = "synthetic-sensitive-version-output";
 			const malformed = await inspectOutput(secretOutput);
@@ -142,7 +148,7 @@ describe("Central status observation", () => {
 		]) {
 			expect(parseAuth(authRow(value))).toBe("connected");
 		}
-		expect(parseAuth("⚠ Authentication can't be refreshed — run central logout")).toBe("unknown");
+		expect(parseAuth("⚠ Authentication can't be refreshed — run air logout")).toBe("unknown");
 		expect(parseAuth("")).toBe("unknown");
 		expect(parseAuth("synthetic unrelated output")).toBe("unknown");
 	});
@@ -177,7 +183,7 @@ describe("Central status observation", () => {
 			}),
 		);
 		expect(observation).toEqual({ auth: "signed-out", proxy: "stopped" });
-		expect(requests).toEqual([{ argv: [CENTRAL_BIN, "status"], timeoutMs: 15_000 }]);
+		expect(requests).toEqual([{ argv: [AIR_BIN, "status"], timeoutMs: 15_000 }]);
 	});
 
 	test("never turns a failed probe into a recovery demand", async () => {
@@ -236,7 +242,7 @@ describe("Central quota read", () => {
 		expect(result).toEqual({ outcome: "succeeded", remaining: 19.92, total: 20 });
 		expect(requests).toEqual([
 			{
-				argv: [CENTRAL_BIN, "quota", "--json"],
+				argv: [AIR_BIN, "limit", "--json"],
 				captureStdout: true,
 				timeoutMs: 15_000,
 				maxStdoutBytes: 16_384,
@@ -315,8 +321,8 @@ describe("Central command adapter", () => {
 					captureStdout: request.captureStdout,
 					timeoutMs: request.timeoutMs,
 				});
-				if (request.argv[1] === "add") artifactExists = true;
-				if (request.argv[1] === "remove") artifactExists = false;
+				if (request.argv[2] === "add") artifactExists = true;
+				if (request.argv[2] === "remove") artifactExists = false;
 				return { outcome: "exited", exitCode: 0, stdout: "discarded synthetic output" };
 			},
 		});
@@ -325,9 +331,9 @@ describe("Central command adapter", () => {
 		expect(await runJbcentralAction("remove", deps)).toEqual({ outcome: "succeeded" });
 		expect(await runJbcentralAction("update", deps)).toEqual({ outcome: "succeeded" });
 		expect(requests.map(({ argv }) => argv)).toEqual([
-			[CENTRAL_BIN, "add", "pi"],
-			[CENTRAL_BIN, "remove", "pi"],
-			[CENTRAL_BIN, "update", "--install"],
+			[AIR_BIN, "agents", "add", "pi"],
+			[AIR_BIN, "agents", "remove", "pi"],
+			[AIR_BIN, "update", "--install"],
 		]);
 		expect(requests.every(({ captureStdout }) => !captureStdout)).toBe(true);
 		expect(requests[2]?.timeoutMs).toBeGreaterThan(requests[0]?.timeoutMs ?? 0);
@@ -348,10 +354,10 @@ describe("Central command adapter", () => {
 		});
 		expect(requests).toEqual([
 			{
-				argv: [CENTRAL_BIN, "proxy", "start", "--ensure-updated"],
+				argv: [AIR_BIN, "gateway", "start", "--ensure-updated"],
 				captureStdout: false,
 			},
-			{ argv: [CENTRAL_BIN, "status"], captureStdout: true },
+			{ argv: [AIR_BIN, "status"], captureStdout: true },
 		]);
 
 		expect(
@@ -417,7 +423,7 @@ describe("Central command adapter", () => {
 				}),
 			),
 		).toEqual({ outcome: "launched" });
-		expect(argv).toEqual([CENTRAL_BIN, "login"]);
+		expect(argv).toEqual([AIR_BIN, "login"]);
 		expect(
 			await launchJbcentralLogin(
 				adapterDeps({
@@ -454,12 +460,12 @@ describe("Central process runner (real spawn)", () => {
 
 	function realDeps(script: string): JbcentralAdapterDependencies {
 		writeFileSync(
-			join(binDir, "central"),
+			join(binDir, "air"),
 			`#!/bin/sh
 ${script}
 `,
 		);
-		chmodSync(join(binDir, "central"), 0o755);
+		chmodSync(join(binDir, "air"), 0o755);
 		return {
 			env: { HOME: binDir, USERPROFILE: binDir, PATH: binDir },
 			exists: () => false,
@@ -467,7 +473,7 @@ ${script}
 	}
 
 	beforeEach(() => {
-		binDir = mkdtempSync(join(tmpdir(), "central-runner-"));
+		binDir = mkdtempSync(join(tmpdir(), "air-runner-"));
 	});
 
 	afterEach(() => {
@@ -475,8 +481,8 @@ ${script}
 	});
 
 	posix("parses a real child's bounded stdout", async () => {
-		const { status } = await inspectJbcentral(realDeps("printf 'central 1.7.0 (real spawn)\n'"));
-		expect(status).toEqual({ state: "supported", version: "1.7.0", configured: false });
+		const { status } = await inspectJbcentral(realDeps("printf 'air 3.4.0 (real spawn)\n'"));
+		expect(status).toEqual({ state: "supported", version: "3.4.0", configured: false });
 	});
 
 	posix("a real non-zero exit and a missing executable stay closed reasons", async () => {
@@ -484,7 +490,7 @@ ${script}
 			state: "probe-failed",
 			reason: "nonzero-exit",
 		});
-		rmSync(join(binDir, "central"));
+		rmSync(join(binDir, "air"));
 		expect(
 			(
 				await inspectJbcentral({
@@ -496,11 +502,11 @@ ${script}
 	});
 
 	posix("stdout at the bound parses, and past it is refused rather than buffered", async () => {
-		const atBound = await inspectJbcentral(realDeps(`printf 'central 1.6.2 '; printf '%4081s' ''`));
-		expect(atBound.status).toEqual({ state: "supported", version: "1.6.2", configured: false });
+		const atBound = await inspectJbcentral(realDeps(`printf 'air 3.2.0 '; printf '%4085s' ''`));
+		expect(atBound.status).toEqual({ state: "supported", version: "3.2.0", configured: false });
 
 		const flood = await inspectJbcentral(
-			realDeps(`printf 'central 1.7.0 '\nyes SYNTHETIC_FLOOD | head -20000`),
+			realDeps(`printf 'air 3.4.0 '\nyes SYNTHETIC_FLOOD | head -20000`),
 		);
 		expect(flood.status).toEqual({ state: "probe-failed", reason: "output-too-large" });
 		expect(JSON.stringify(flood)).not.toContain("SYNTHETIC_FLOOD");
@@ -814,28 +820,29 @@ describe("Central paths and install guidance", () => {
 		tempHome = undefined;
 	});
 
-	posix("finds the installer fallback and ignores the legacy binary name", () => {
-		tempHome = mkdtempSync(join(tmpdir(), "central-home-"));
+	posix("finds the installer fallback and ignores the legacy binary names", () => {
+		tempHome = mkdtempSync(join(tmpdir(), "air-home-"));
 		const binDir = join(tempHome, ".local", "bin");
 		mkdirSync(binDir, { recursive: true });
-		const central = join(binDir, "central");
-		writeFileSync(central, "#!/bin/sh\n");
-		chmodSync(central, 0o755);
+		const air = join(binDir, "air");
+		writeFileSync(air, "#!/bin/sh\n");
+		chmodSync(air, 0o755);
 
 		const deps = {
 			env: { HOME: tempHome, USERPROFILE: tempHome, PATH: "" },
 			which: () => null,
 		};
-		expect(resolveJbcentralBin(deps)).toBe(central);
+		expect(resolveJbcentralBin(deps)).toBe(air);
 		expect(isJbcentralInstalled(deps)).toBe(true);
-		rmSync(central);
+		rmSync(air);
+		writeFileSync(join(binDir, "central"), "#!/bin/sh\n");
 		writeFileSync(join(binDir, "jbcentral"), "#!/bin/sh\n");
 		expect(resolveJbcentralBin(deps)).toBeNull();
 	});
 
 	test("rejects a relative PATH result", () => {
 		expect(
-			resolveJbcentralBin(adapterDeps({ which: () => "central", exists: () => false })),
+			resolveJbcentralBin(adapterDeps({ which: () => "air", exists: () => false })),
 		).toBeNull();
 	});
 
@@ -859,8 +866,8 @@ describe("Central paths and install guidance", () => {
 	test("the installer fallback is the exact path each OS's installer writes", () => {
 		const env = { HOME: "/msys/person", USERPROFILE: "/profile/person" };
 		const onlyExisting = (existing: string) => (path: string) => path === existing;
-		const windowsInstall = join("/profile/person", ".local", "bin", "central.exe");
-		const posixInstall = join("/msys/person", ".local", "bin", "central");
+		const windowsInstall = join("/profile/person", ".local", "bin", "air.exe");
+		const posixInstall = join("/msys/person", ".local", "bin", "air");
 
 		expect(
 			resolveJbcentralBin({
@@ -883,13 +890,13 @@ describe("Central paths and install guidance", () => {
 				env,
 				platform: "win32",
 				which: () => null,
-				exists: onlyExisting(join("/profile/person", ".local", "bin", "central")),
+				exists: onlyExisting(join("/profile/person", ".local", "bin", "air")),
 			}),
 		).toBeNull();
 	});
 
 	test("returns official per-OS install plans", () => {
-		const base = "https://central-cli.labs.jb.gg";
+		const base = "https://download.jetbrains.com/air-cli/stable";
 		expect(jbcentralInstall("darwin")).toEqual({
 			platform: "darwin",
 			shell: "bash",

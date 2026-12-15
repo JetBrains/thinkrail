@@ -5,9 +5,9 @@ import type { JbcentralInstall } from "@thinkrail/contracts";
 
 export type ParseEnv = Record<string, string | undefined>;
 
-export const MINIMUM_CENTRAL_VERSION = "1.4.0" as const;
+export const MINIMUM_AIR_VERSION = "3.0.0" as const;
 
-const CENTRAL_BIN = "central";
+const AIR_BIN = "air";
 const VERSION_TIMEOUT_MS = 5_000;
 const STATUS_TIMEOUT_MS = 15_000;
 const QUOTA_TIMEOUT_MS = 15_000;
@@ -20,7 +20,7 @@ const MAX_VERSION_OUTPUT_BYTES = 4_096;
 const WATCH_RETRY_MS = 250;
 const WATCH_EXISTENCE_POLL_MS = 250;
 
-const JBCENTRAL_INSTALL_BASE = "https://central-cli.labs.jb.gg";
+const AIR_INSTALL_BASE = "https://download.jetbrains.com/air-cli/stable";
 
 export type JbcentralVersionStatus =
 	| { state: "absent" }
@@ -134,8 +134,8 @@ function homeDirectory(deps: JbcentralAdapterDependencies): string {
 	return (platformOf(deps) === "win32" ? env.USERPROFILE : env.HOME) ?? homedir();
 }
 
-function centralExecutableName(deps: JbcentralAdapterDependencies): string {
-	return platformOf(deps) === "win32" ? `${CENTRAL_BIN}.exe` : CENTRAL_BIN;
+function airExecutableName(deps: JbcentralAdapterDependencies): string {
+	return platformOf(deps) === "win32" ? `${AIR_BIN}.exe` : AIR_BIN;
 }
 
 export function jbcentralExtensionPath(deps: JbcentralAdapterDependencies = {}): string {
@@ -146,10 +146,10 @@ export function resolveJbcentralBin(deps: JbcentralAdapterDependencies = {}): st
 	const env = effectiveEnv(deps);
 	const path = env.PATH ?? "";
 	const which = deps.which ?? ((command, searchPath) => Bun.which(command, { PATH: searchPath }));
-	const onPath = which(CENTRAL_BIN, path);
+	const onPath = which(AIR_BIN, path);
 	if (onPath && isAbsolute(onPath)) return onPath;
 
-	const local = join(homeDirectory(deps), ".local", "bin", centralExecutableName(deps));
+	const local = join(homeDirectory(deps), ".local", "bin", airExecutableName(deps));
 	return pathExists(local, deps) ? local : null;
 }
 
@@ -158,7 +158,7 @@ export function isJbcentralInstalled(deps: JbcentralAdapterDependencies = {}): b
 }
 
 export function parseJbcentralVersion(output: string): SemanticVersion | null {
-	const match = /^central\s+(\d+)\.(\d+)\.(\d+)(?:\s|$)/u.exec(output.trim());
+	const match = /^air\s+(\d+)\.(\d+)\.(\d+)(?:\s|$)/u.exec(output.trim());
 	if (!match) return null;
 	const [, majorText, minorText, patchText] = match;
 	const major = Number(majorText);
@@ -305,8 +305,8 @@ export async function inspectJbcentral(
 		};
 	}
 
-	const minimum = parseJbcentralVersion(`central ${MINIMUM_CENTRAL_VERSION}`);
-	if (!minimum) throw new Error("invalid minimum Central version constant");
+	const minimum = parseJbcentralVersion(`air ${MINIMUM_AIR_VERSION}`);
+	if (!minimum) throw new Error("invalid minimum Air version constant");
 	if (compareVersions(version, minimum) < 0) {
 		return {
 			executablePath,
@@ -390,7 +390,7 @@ export async function readJbcentralQuota(
 	let result: ProcessResult;
 	try {
 		result = await processRunner(deps)({
-			argv: [executablePath, "quota", "--json"],
+			argv: [executablePath, "limit", "--json"],
 			captureStdout: true,
 			timeoutMs: QUOTA_TIMEOUT_MS,
 			maxStdoutBytes: MAX_QUOTA_OUTPUT_BYTES,
@@ -425,10 +425,10 @@ export async function probeJbcentralStatus(
 }
 
 const ACTION_ARGS: Record<JbcentralAction, readonly string[]> = {
-	add: ["add", "pi"],
-	remove: ["remove", "pi"],
+	add: ["agents", "add", "pi"],
+	remove: ["agents", "remove", "pi"],
 	update: ["update", "--install"],
-	"start-proxy": ["proxy", "start", "--ensure-updated"],
+	"start-proxy": ["gateway", "start", "--ensure-updated"],
 };
 
 export async function runJbcentralAction(
@@ -639,12 +639,12 @@ export function jbcentralInstall(platform: NodeJS.Platform): JbcentralInstall {
 		return {
 			platform,
 			shell: "powershell",
-			command: `irm ${JBCENTRAL_INSTALL_BASE}/install.ps1 | iex`,
+			command: `irm ${AIR_INSTALL_BASE}/install.ps1 | iex`,
 		};
 	}
 	return {
 		platform,
 		shell: "bash",
-		command: `curl -fsSL ${JBCENTRAL_INSTALL_BASE}/install.sh | bash`,
+		command: `curl -fsSL ${AIR_INSTALL_BASE}/install.sh | bash`,
 	};
 }
