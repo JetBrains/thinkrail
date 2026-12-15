@@ -53,8 +53,9 @@ name only canonical steps, and a CSS `padding-left: max(…)` would need a gate 
 placed inside it — the Update affordance, quota Retry, Settings — is excluded from dragging by
 construction; `Shell.tsx` itself places no other button in the header (`topbarChrome.test.ts` gates this).
 The location strip ([[submodule-web-shell-location-bar]]) is the one deliberate exception: its pills,
-chips, and Remote / Pull request split buttons each carry `window-no-drag` while their captions and hairlines stay draggable, so a user can still
-grab the strip between controls. Plain text such as the connection label stays draggable. The one other button group is
+chips, Remote / Pull request split buttons and status caption glyphs (their tooltips must work) each carry
+`window-no-drag`, while the gaps and the path's `›` separators stay draggable, so a user can still grab the
+strip between controls. Plain text such as the connection label stays draggable. The one other button group is
 `NativeWindowControls`: when the host installs the optional `NativeWindowControlsBridge`
 (`__THINKRAIL_NATIVE_WINDOW_CONTROLS__`, [[module-contracts]]) — today only the Windows desktop — Shell
 mounts `useNativeWindowControls`, which mirrors `updates`' capability hook (read the global once, `getState`,

@@ -95,7 +95,11 @@ actions through the panels-owned ship runner; it owns no host state.
   action below `sm`. The workspace segment, a Pull request segment with a review or a next action, and a
   Remote segment carrying an action never hide; below `md` their split buttons collapse to the icon. The
   workspace keeps a 64px minimum, so a strip squeezed by native insets clips its trailing segments, never
-  the workspace name (e2e `topbar-chrome` keeps `scope-name` visible at phone width with insets). Inside the
+  the workspace name (e2e `topbar-chrome` keeps `scope-name` visible at phone width with insets). The
+segments that shrink (project, branch) clip their own overflow, so a squeezed trigger is cut at its
+segment's edge instead of painting under the next segment where Remote takes its clicks (review finding,
+2026-12; e2e `topbar-location` sweeps widths behind both insets); pills therefore draw the inset focus
+ring, which a clip cannot cut, like the split buttons. Inside the
   row the branch shrinks first (`shrink-[4]`), then the project (`shrink-[3]`), then the workspace, each
   capped by a `max-w`; the Remote and Pull request segments do not shrink. Against a host without `workspace.branchStatus` the old
   rule holds: Remote and the review chip render only with a review, hiding below `md` / `sm`.

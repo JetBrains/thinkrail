@@ -64,7 +64,7 @@ export function StatusSegment({
 }
 
 export const pillClass =
-	"window-no-drag inline-flex h-24 min-w-0 items-center gap-4 rounded-sm px-8 text-text-muted transition-colors hover:bg-control-bg-hovered hover:text-text-default focus-visible:focus-ring data-[state=open]:bg-control-bg-selected data-[state=open]:text-text-default";
+	"window-no-drag inline-flex h-24 min-w-0 items-center gap-4 rounded-sm px-8 text-text-muted transition-colors hover:bg-control-bg-hovered hover:text-text-default focus-visible:focus-ring-inset data-[state=open]:bg-control-bg-selected data-[state=open]:text-text-default";
 
 export type ChipTone = "neutral" | "success" | "warning" | "info";
 

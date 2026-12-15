@@ -129,7 +129,7 @@ export function BranchSegment({
 		<Popover open={open} onOpenChange={setOpen}>
 			<Segment
 				testid="scope-branch-segment"
-				className="hidden max-w-[440px] shrink-[4] md:flex"
+				className="hidden max-w-[440px] shrink-[4] overflow-hidden md:flex"
 				separated
 			>
 				<PopoverTrigger
