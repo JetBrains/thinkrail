@@ -1496,9 +1496,10 @@ a project picker, the prompt hero, and the reused
   definitions stay listed and new names default enabled; no prompt, path or editor is exposed. Copy states
   global scope, new-launch-only enforcement (ongoing work continues), trusted-project scope and manual
   Refresh after file edits. `useSubagentCatalog` reads `subagent.list` on mount, Refresh, workspace/trust
-  change, each welcome and model availability changes (the host resolves suffix locks against
-  settled models); a context-keyed lifetime shows loading at once and discards superseded
-  responses. Loading, empty and retryable failure are explicit. A role switch sends one
+  change, each welcome, each `providerVersion` change (even across two empty model lists) and
+  model availability changes (the host resolves suffix locks against settled models). A context-keyed
+  lifetime shows loading at once and discards superseded responses. Loading, empty and retryable
+  failure are explicit. A role switch sends one
   `subagent.setEnabled({ name, enabled })` request, like the page's other switches: it renders only the
   authoritative `settings.changed` state and toasts a rejection.
   From `SUBAGENT_DEFAULTS_PROTOCOL_VERSION`, **Subagent defaults** precedes that roster. Model and

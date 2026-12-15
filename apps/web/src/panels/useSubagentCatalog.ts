@@ -14,11 +14,13 @@ export function useSubagentCatalog(
 	read = readCatalog,
 ) {
 	const [refreshVersion, setRefreshVersion] = useState(0);
+	const providerVersion = useAppStore((s) => s.providerVersion);
 	const models = useAppStore((s) => s.models);
 	const key = JSON.stringify([
 		workspaceId,
 		trusted,
 		welcomeGeneration,
+		providerVersion,
 		refreshVersion,
 		models.map(({ provider, id }) => [provider, id]),
 	]);

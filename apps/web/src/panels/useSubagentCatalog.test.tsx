@@ -187,3 +187,24 @@ test("adding a base model reloads suffix locks and discards an older editable ro
 		useAppStore.setState({ models });
 	}
 });
+
+test("provider disconnect discards a late suffix lock even when both model lists are empty", async () => {
+	const server = host();
+	const obs = observer();
+	const editable = { ...BUILTIN, model: "provider/model:high" };
+	const previous = useAppStore.getState();
+	previous.setModelsForProviderVersion(previous.providerVersion, []);
+	const view = await mount(<Probe read={server.read} changed={obs.changed} />);
+	try {
+		await act(async () => useAppStore.getState().noteProviderChanged());
+		const current = useAppStore.getState();
+		await act(async () => current.setModelsForProviderVersion(current.providerVersion, []));
+		await act(async () => server.pending[1]?.resolve([editable]));
+		await act(async () => server.pending[0]?.resolve([{ ...editable, thinking: "high" }]));
+		expect(obs.seen.at(-1)).toEqual([editable]);
+		expect(server.pending).toHaveLength(2);
+	} finally {
+		await view.unmount();
+		useAppStore.setState(previous);
+	}
+});
