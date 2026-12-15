@@ -4,6 +4,7 @@ import {
 	RiArrowUpLine as ArrowUp,
 	RiCheckLine as Check,
 	RiArrowDownSLine as ChevronDown,
+	RiCloudLine as Cloud,
 	RiExternalLinkLine as ExternalLink,
 	RiGitBranchLine as GitBranch,
 	RiGitMergeLine as GitMerge,
@@ -47,7 +48,13 @@ import {
 	useAppStore,
 } from "../../store";
 import { ReviewChip, ReviewSegment } from "./BranchSegment";
-import { chipClass, Segment, type SplitTone, splitFrameClass, splitPartClass } from "./Segment";
+import {
+	chipClass,
+	type SplitTone,
+	StatusSegment,
+	splitFrameClass,
+	splitPartClass,
+} from "./Segment";
 
 const ACTION_ICON: Record<ShipActionId, RemixiconComponentType> = {
 	publish: UploadCloud,
@@ -154,7 +161,7 @@ function ArmButton({
 	);
 }
 
-const valueText = "flex h-20 items-center gap-4 px-8 tr-text-ui";
+const valueText = "flex h-20 items-center gap-4 tr-text-ui";
 
 function RemoteValueView({ value }: { value: RemoteValue }) {
 	const t = useT();
@@ -238,14 +245,15 @@ function ShipSegments({
 	});
 	const remoteAction = model.remote.primary;
 	const showRemoteValue = !remoteAction || remoteAction.id === "sync";
-	const caption =
+	const reviewCaption =
 		model.noun === "MR"
 			? t("shell.location.review.mergeRequest")
 			: t("shell.location.review.pullRequest");
 	return (
 		<>
-			<Segment
+			<StatusSegment
 				testid="scope-remote-segment"
+				icon={Cloud}
 				caption={t("shell.location.remote.caption")}
 				className={cn("shrink-0", remoteAction ? "flex" : "hidden md:flex")}
 			>
@@ -265,10 +273,11 @@ function ShipSegments({
 					disabled={runner.busy}
 					onRun={runner.run}
 				/>
-			</Segment>
-			<Segment
+			</StatusSegment>
+			<StatusSegment
 				testid="scope-review-segment"
-				caption={caption}
+				icon={PullRequest}
+				caption={reviewCaption}
 				className={cn("shrink-0", review || model.review.primary ? "flex" : "hidden sm:flex")}
 			>
 				{review ? (
@@ -291,7 +300,7 @@ function ShipSegments({
 					disabled={runner.busy}
 					onRun={runner.run}
 				/>
-			</Segment>
+			</StatusSegment>
 		</>
 	);
 }

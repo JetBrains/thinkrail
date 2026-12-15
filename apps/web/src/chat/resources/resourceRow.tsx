@@ -495,6 +495,7 @@ export function ResourceRow({
 			<div
 				role="none"
 				{...dataAttributes}
+				data-focus-row={id}
 				data-selected={selected || undefined}
 				className={cn(
 					LIST_ROW,
@@ -505,6 +506,7 @@ export function ResourceRow({
 				{wrap(
 					<div
 						role="option"
+						data-focus-row-primary
 						aria-selected={selected}
 						aria-label={label}
 						tabIndex={0}

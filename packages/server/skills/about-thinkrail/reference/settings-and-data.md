@@ -10,7 +10,7 @@ Open Settings with `⌘,` / `Ctrl+,` (desktop), the gear button, or the command 
   agent-triggered review, automatic fix cycle & round limit (default 3, range 1–10), model context
   window, `pi` prompt-cache warming (off, active runs only, or between runs), and visible models
   (star/unstar favorite models directly in the chat model picker).
-- **Settings › Providers** — OAuth sign-ins and API keys via `pi` auth, JetBrains AI (`central`
+- **Settings › Providers** — OAuth sign-ins and API keys via `pi` auth, JetBrains AI (the `air`
   CLI), and **Custom servers** (any OpenAI-compatible server such as LiteLLM, Ollama, LM Studio,
   vLLM, sglang, or llama.cpp, saved into `pi`'s `models.json` with a **Find models** probe).
 - **Settings › Subagents** — built-in, personal, and trusted project subagent roles with model

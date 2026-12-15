@@ -6,7 +6,6 @@ import { DOUBLE_CLICK_SETTLE_MS } from "@/lib";
 import {
 	EMPTY_RUNTIME,
 	type ResourcesCardEdge,
-	selectLayoutToolShowing,
 	selectResourcesCardEdge,
 	useAppStore,
 } from "@/store";
@@ -26,18 +25,16 @@ import { useResourcePreview } from "./useResourcePreview";
 
 export function resourcesCardPlacement({
 	available,
-	toolShown,
 	pinned,
 	attention,
 	open,
 }: {
 	available: boolean;
-	toolShown: boolean;
 	pinned: boolean;
 	attention: boolean;
 	open: boolean;
 }): ResourcesCardPlacement | null {
-	if (!available || toolShown || !attention) return null;
+	if (!available || !attention) return null;
 	return pinned ? "docked" : open ? "floating" : null;
 }
 
@@ -74,13 +71,9 @@ export function useResourcesCard({
 	const pinned = useAppStore((state) => state.resourcesCardPinned);
 	const edge = useAppStore(selectResourcesCardEdge);
 	const order = useAppStore((state) => state.chatMessageOrder);
-	const toolShown = useAppStore((state) =>
-		selectLayoutToolShowing(state, workspaceId, "resources"),
-	);
 	const [state, setState] = useState(CLOSED);
 	const placement = resourcesCardPlacement({
 		available,
-		toolShown,
 		pinned,
 		attention,
 		open: state.open,
@@ -113,10 +106,6 @@ export function useResourcesCard({
 	const revealTool = () => useAppStore.getState().requestToolView(workspaceId, "resources");
 
 	const open = (column: ResourcesCardColumn, from: HTMLElement | null) => {
-		if (toolShown) {
-			revealTool();
-			return;
-		}
 		opener.current = from;
 		const toggleOff = placement === "floating" && state.highlight === column;
 		setState(toggleOff ? CLOSED : { open: placement !== "docked", highlight: column });
@@ -127,7 +116,6 @@ export function useResourcesCard({
 		const nextOpen = next ? !attention : true;
 		const nextPlacement = resourcesCardPlacement({
 			available,
-			toolShown,
 			pinned: next,
 			attention,
 			open: nextOpen,

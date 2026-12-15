@@ -14,6 +14,7 @@ import {
 	relativeTime,
 } from "@/lib";
 import { LIST_ROW, type ResourceActions, type ResourceOpenIntent } from "./resourceRow";
+import { SectionHeader } from "./SectionHeader";
 
 type McpRowActionId = "disable" | "enable" | "reconnect" | "settings";
 
@@ -156,6 +157,7 @@ function McpOption({
 			data-name={server.name}
 			data-state={server.state}
 			data-resource-id={mcpResourceId(server.name)}
+			data-focus-row={mcpResourceId(server.name)}
 			data-selected={selected || undefined}
 			className={cn(
 				LIST_ROW,
@@ -166,6 +168,7 @@ function McpOption({
 			{wrap(
 				<div
 					role="option"
+					data-focus-row-primary
 					aria-selected={selected}
 					aria-label={t("resources.row.accessibleName", {
 						name: server.name,
@@ -286,12 +289,18 @@ export function McpCardRow({
 
 export function McpServerSection({
 	servers,
+	shown,
+	open,
+	onToggle,
 	selectedId,
 	onOpen,
 	onOpenSettings,
 	wrapTrigger,
 }: {
 	servers: McpServerResourceSummary[];
+	shown: McpServerResourceSummary[];
+	open: boolean;
+	onToggle: () => void;
 	selectedId: string | null;
 	onOpen: (server: McpServerResourceSummary, intent: ResourceOpenIntent) => void;
 	onOpenSettings: () => void;
@@ -301,29 +310,36 @@ export function McpServerSection({
 	return (
 		<section
 			data-testid="resources-mcp"
+			data-open={open}
+			data-focus-list="resources:mcp"
 			aria-label={t("resources.mcp.title")}
 			className="col-span-full grid grid-cols-subgrid border-border-muted not-first:mt-panel-section not-first:border-t not-first:pt-panel-section"
 		>
-			<div className="col-span-full flex h-panel-row items-center gap-4 px-8 text-text-muted">
-				<RiPlugLine aria-hidden className="size-14 shrink-0" />
-				<h3 className="tr-text-eyebrow">{t("resources.mcp.title")}</h3>
-				<span className="text-text-subtle tr-text-metadata">· {servers.length}</span>
-				<span className="flex-1" />
-				<Button
-					variant="outline"
-					size="s"
-					data-testid="resources-mcp-settings"
-					onClick={onOpenSettings}
-				>
-					{t("resources.mcp.settings")}
-				</Button>
-			</div>
-			{servers.length === 0 ? (
+			<SectionHeader
+				section="mcp"
+				icon={RiPlugLine}
+				title={t("resources.mcp.title")}
+				meta={String(servers.length)}
+				open={open}
+				onToggle={onToggle}
+				action={
+					<Button
+						variant="ghost"
+						size="s"
+						tabIndex={0}
+						data-testid="resources-mcp-settings"
+						onClick={onOpenSettings}
+					>
+						{t("resources.mcp.settings")}
+					</Button>
+				}
+			/>
+			{open && servers.length === 0 ? (
 				<p className="col-span-full px-8 py-4 text-text-subtle tr-text-metadata">
 					{t("resources.mcp.empty")}
 				</p>
 			) : (
-				servers.map((server) => (
+				shown.map((server) => (
 					<McpOption
 						key={server.name}
 						server={server}

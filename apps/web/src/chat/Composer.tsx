@@ -1123,6 +1123,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 						<ModelEffortPicker
 							{...pickerProps}
 							variant="bubble"
+							frame={island.modelSize}
 							testId="model-bubble"
 							className={cn("border border-control-border-default bg-control-bg", island.model)}
 						/>

@@ -71,7 +71,7 @@ function render(
 
 const testids = (html: string) => [...html.matchAll(/data-testid="([^"]+)"/g)].map((m) => m[1]);
 
-test("a worktree renders project, workspace and branch · from base segments", () => {
+test("a worktree renders project › workspace › branch from base in one line", () => {
 	const html = render(worktree);
 	expect(html).toContain('data-context="workspace"');
 	const ids = testids(html);
@@ -91,8 +91,10 @@ test("a worktree renders project, workspace and branch · from base segments", (
 	expect(html).toContain(">Image selection coordinates bug<");
 	expect(html).toContain(">fix-image-region-comment-coords<");
 	expect(html).toContain(">origin/main<");
-	const caption = /Branch<span[^>]*>· from <span data-testid="scope-base">origin\/main<\/span>/;
-	expect(html).toMatch(caption);
+	const fromBase =
+		/data-testid="scope-branch"[^>]*>fix-image-region-comment-coords<\/span><span id="[^"]+" class="[^"]*\btext-text-subtle\b[^"]*">from <span data-testid="scope-base">origin\/main<\/span>/;
+	expect(html).toMatch(fromBase);
+	expect(html).toContain('aria-label="Branch fix-image-region-comment-coords" aria-describedby="');
 });
 
 test("an open PR adds the Remote chips and the Pull request chip link", () => {
@@ -131,29 +133,42 @@ test("project home keeps only the Project and Workspace segments", () => {
 	expect(ids).not.toContain("scope-review-segment");
 });
 
-test("segments are separated by space alone and the first one starts flush", () => {
+test("the path is chevron-separated and the status segments lead with a captioned glyph", () => {
 	const html = render(worktree, review);
-	const segmentClasses = [
-		...html.matchAll(/data-testid="(scope-[a-z]+-segment)" class="([^"]*)"/g),
-	].map(([, id, classes]) => [id, classes?.split(/\s+/) ?? []] as const);
-	expect(segmentClasses.map(([id]) => id)).toEqual([
-		"scope-project-segment",
-		"scope-workspace-segment",
-		"scope-branch-segment",
-		"scope-remote-segment",
-		"scope-review-segment",
+	const starts = [
+		...html.matchAll(
+			/<(?:div|fieldset) data-testid="(scope-[a-z]+-segment)"[^>]*class="([^"]*)"[^>]*>/g,
+		),
+	];
+	const segments = starts.map((match, index) => {
+		const body = html.slice(match.index, starts[index + 1]?.index ?? html.length);
+		return {
+			id: match[1],
+			classes: match[2]?.split(/\s+/) ?? [],
+			separated: body.includes('data-testid="scope-separator"'),
+			caption: match[0].startsWith("<fieldset")
+				? (/aria-label="([^"]*)"/.exec(match[0])?.[1] ?? null)
+				: null,
+		};
+	});
+	expect(segments.map(({ id, separated, caption }) => [id, separated, caption])).toEqual([
+		["scope-project-segment", false, null],
+		["scope-workspace-segment", true, null],
+		["scope-branch-segment", true, null],
+		["scope-remote-segment", false, "Remote"],
+		["scope-review-segment", false, "Pull request"],
 	]);
-	for (const [id, classes] of segmentClasses) {
+	for (const { id, classes } of segments) {
 		expect(classes.filter((c) => /(^|:)border/.test(c))).toEqual([]);
-		if (id === "scope-project-segment") {
-			expect(classes).toContain("pl-0");
-			expect(classes).not.toContain("pl-8");
-		} else if (id === "scope-workspace-segment") {
-			expect(classes).toEqual(expect.arrayContaining(["pl-0", "sm:pl-8"]));
-		} else {
-			expect(classes).toContain("pl-8");
-		}
+		const status = id === "scope-remote-segment" || id === "scope-review-segment";
+		expect(classes.includes("md:pl-12")).toBe(status);
 	}
+	const glyphs = [...html.matchAll(/data-testid="scope-caption-icon" class="([^"]*)"/g)];
+	expect(glyphs).toHaveLength(2);
+	for (const [, classes] of glyphs)
+		expect(classes?.split(/\s+/)).toEqual(expect.arrayContaining(["hidden", "md:flex"]));
+	expect(html).toMatch(/data-testid="scope-separator" class="[^"]*\bhidden\b[^"]*\bsm:block\b/);
+	expect(html).not.toContain("sr-only");
 });
 
 test("every strip value shares one text style and no caption switches typeface", () => {

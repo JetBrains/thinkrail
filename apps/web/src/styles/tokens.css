@@ -28,7 +28,7 @@
 	--transition-normal: 200ms ease;
 
 	--panel-header-row-height: 28px;
-	--topbar-row-height: 40px;
+	--topbar-row-height: 33px;
 	--panel-header-control-height: calc(var(--panel-header-row-height) - var(--space-4));
 	--panel-row-height: 22px;
 	--panel-two-line-row-height: 37px;

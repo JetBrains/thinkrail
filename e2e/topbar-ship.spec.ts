@@ -7,6 +7,7 @@ import {
 	createWorkspaceViaDialog,
 	enterDefaultWorkspace,
 	openFixtureProject,
+	PHONE_VIEWPORT,
 	worktreeRow,
 } from "./fixtures/app";
 import { commitFile, gitAs } from "./fixtures/git";
@@ -84,8 +85,19 @@ test("Remote publishes, then pushes new commits, with no PR involved", async ({
 			.screenshot({ path: testInfo.outputPath("ship-ahead.png") }),
 		contentType: "image/png",
 	});
+	// A phone-width window behind Windows caption buttons still reaches the next step.
+	const viewport = page.viewportSize();
+	await page.setViewportSize(PHONE_VIEWPORT);
+	await page.evaluate(() =>
+		document.documentElement.style.setProperty("--window-chrome-inset-right", "138px"),
+	);
+	await expect(remoteAction).toBeInViewport();
 	await remoteAction.click();
 	await expect(page.getByText("Pushed 1 commit").first()).toBeVisible();
+	await page.evaluate(() =>
+		document.documentElement.style.removeProperty("--window-chrome-inset-right"),
+	);
+	if (viewport) await page.setViewportSize(viewport);
 	await expect
 		.poll(() => gitAs(bare, "rev-parse", `refs/heads/${branch}`), { timeout: 10_000 })
 		.toBe(second);

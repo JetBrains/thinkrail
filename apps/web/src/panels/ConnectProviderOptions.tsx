@@ -16,7 +16,7 @@ import { JetBrainsAiCard } from "./JetBrainsAiCard";
 import { ProviderRow } from "./ProviderRow";
 import type { ProviderAuth } from "./useProviderAuth";
 
-const JETBRAINS_AI_SEARCH = "jetbrains ai central";
+const JETBRAINS_AI_SEARCH = "jetbrains ai central jetbrains air cli";
 
 type Method = "oauth" | "api_key";
 

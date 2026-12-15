@@ -95,3 +95,32 @@ test("with no current model the bubble trigger is a labelled Select model chip",
 	expect(html).toContain('data-testid="effort-ring"');
 	expect(html).not.toContain("stroke-dasharray");
 });
+
+test("the island bubble draws its effort on the button's frame instead of the ring", () => {
+	const render = (frame?: number) =>
+		renderToStaticMarkup(
+			<TooltipProvider>
+				<ModelEffortPicker
+					models={[sonnet]}
+					current={sonnet}
+					level="high"
+					onSelect={() => {}}
+					onSelectLevel={() => {}}
+					refreshing={false}
+					onRefresh={() => {}}
+					preferences={preferences}
+					variant="bubble"
+					{...(frame === undefined ? {} : { frame })}
+					testId="model-bubble"
+				/>
+			</TooltipProvider>,
+		);
+	const island = render(36);
+	expect(island).toContain('data-testid="effort-frame"');
+	expect(island).not.toContain('data-testid="effort-ring"');
+	expect(island).toContain('stroke-dasharray="100 0"');
+	expect(island).toMatch(/<svg[^>]*class="[^"]*\bsize-16\b/);
+	const footer = render();
+	expect(footer).toContain('data-testid="effort-ring"');
+	expect(footer).not.toContain('data-testid="effort-frame"');
+});

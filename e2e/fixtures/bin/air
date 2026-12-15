@@ -1,11 +1,11 @@
 #!/bin/sh
-# Independently authored, stateful fake for the reviewed JetBrains Central CLI surface. It intentionally
+# Independently authored, stateful fake for the reviewed JetBrains Air CLI surface. It intentionally
 # models only argv, exit status, and the opaque global extension postcondition used by ThinkRail tests.
 set -eu
 
 # The control file holds space-separated tokens, so independent axes compose: the version a probe reports,
 # whether credentials exist, and how an action fails are separate facts about a host, and a single-valued
-# control could not express combinations a user really hits (an outdated Central whose update also fails).
+# control could not express combinations a user really hits (an outdated Air CLI whose update also fails).
 state=""
 if [ -n "${CENTRAL_STUB_STATE:-}" ] && [ -f "$CENTRAL_STUB_STATE" ]; then
 	state=$(cat "$CENTRAL_STUB_STATE")
@@ -35,13 +35,13 @@ if [ "$1" = "--version" ]; then
 		printf 'E2E_CENTRAL_CHILD_SENTINEL_probe\n' >&2
 		exit 7
 	elif has malformed; then
-		printf 'synthetic malformed version\n'
+		printf 'air synthetic-malformed-version (commit: 0000000, built: synthetic test metadata)\n'
 	elif has outdated; then
-		printf 'central 1.3.9 (synthetic test metadata)\n'
+		printf 'air 2.99.0 (commit: 0000000, built: synthetic test metadata)\n'
 	elif has newer; then
-		printf 'central 1.7.0 (synthetic test metadata)\n'
+		printf 'air 3.9.0 (commit: 0000000, built: synthetic test metadata)\n'
 	else
-		printf 'central 1.6.2 (synthetic test metadata)\n'
+		printf 'air 3.2.0 (commit: 0000000, built: synthetic test metadata)\n'
 	fi
 	exit 0
 fi
@@ -66,7 +66,7 @@ if [ "$1" = "status" ]; then
 	exit 0
 fi
 
-if [ "$1" = "quota" ] && [ "${2:-}" = "--json" ]; then
+if [ "$1" = "limit" ] && [ "${2:-}" = "--json" ]; then
 	if has slow-quota; then
 		sleep 1
 	fi
@@ -88,7 +88,7 @@ if [ "${CENTRAL_STUB_READ_ONLY:-}" = "1" ]; then
 	exit 15
 fi
 
-if [ "$1" = "add" ] && [ "${2:-}" = "pi" ]; then
+if [ "$1" = "agents" ] && [ "${2:-}" = "add" ] && [ "${3:-}" = "pi" ]; then
 	if has needs-login || has add-error; then
 		printf 'E2E_CENTRAL_CHILD_SENTINEL_add\n' >&2
 		exit 9
@@ -109,7 +109,7 @@ if [ "$1" = "add" ] && [ "${2:-}" = "pi" ]; then
 	exit 0
 fi
 
-if [ "$1" = "remove" ] && [ "${2:-}" = "pi" ]; then
+if [ "$1" = "agents" ] && [ "${2:-}" = "remove" ] && [ "${3:-}" = "pi" ]; then
 	if has remove-error; then
 		printf 'E2E_CENTRAL_CHILD_SENTINEL_remove\n' >&2
 		exit 11
@@ -120,7 +120,7 @@ if [ "$1" = "remove" ] && [ "${2:-}" = "pi" ]; then
 	exit 0
 fi
 
-if [ "$1" = "proxy" ] && [ "${2:-}" = "start" ] && [ "${3:-}" = "--ensure-updated" ]; then
+if [ "$1" = "gateway" ] && [ "${2:-}" = "start" ] && [ "${3:-}" = "--ensure-updated" ]; then
 	if has proxy-start-error; then
 		exit 14
 	fi

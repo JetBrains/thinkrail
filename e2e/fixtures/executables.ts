@@ -35,7 +35,7 @@ export function executableOnPath(
 		.find(existsSync);
 }
 
-const FAKED_TOOLS = ["pi", "central", "code"];
+const FAKED_TOOLS = ["pi", "air", "code"];
 
 export function hermeticE2ePath(fakeBinDir: string, env: NodeJS.ProcessEnv = process.env): string {
 	if (process.platform !== "win32")
