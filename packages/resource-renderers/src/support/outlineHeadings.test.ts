@@ -61,7 +61,8 @@ test("selecting a heading opens its closed details, scrolls only the preview scr
 	const focused: (FocusOptions | undefined)[] = [];
 	const scroller = {
 		scrollTop: 100,
-		getBoundingClientRect: () => ({ top: 40 }),
+		scrollLeft: 400,
+		getBoundingClientRect: () => ({ top: 40, left: 10 }),
 		scrollTo: (options: ScrollToOptions) => scrolled.push(options),
 	};
 	const details = {
@@ -76,17 +77,20 @@ test("selecting a heading opens its closed details, scrolls only the preview scr
 		tabIndex: 0,
 		hasAttribute: () => false,
 		focus: (options?: FocusOptions) => focused.push(options),
-		getBoundingClientRect: () => ({ top: attributes.has("open") ? 340 : 0 }),
+		getBoundingClientRect: () => ({
+			top: attributes.has("open") ? 340 : 0,
+			left: 40 - scroller.scrollLeft,
+		}),
 	} as unknown as HTMLElement;
 	preferReducedMotion(false);
 	scrollToHeading(scroller as unknown as HTMLElement, heading);
 	expect(attributes.has("open")).toBe(true);
-	expect(scrolled).toEqual([{ top: 400, behavior: "smooth" }]);
+	expect(scrolled).toEqual([{ top: 400, left: 30, behavior: "smooth" }]);
 	expect(heading.tabIndex).toBe(-1);
 	expect(focused).toEqual([{ preventScroll: true }]);
 	preferReducedMotion(true);
 	scrollToHeading(scroller as unknown as HTMLElement, heading);
-	expect(scrolled[1]).toEqual({ top: 400, behavior: "auto" });
+	expect(scrolled[1]).toEqual({ top: 400, left: 30, behavior: "auto" });
 });
 
 test("revealing the active entry moves only the outline list's own scrollTop", () => {

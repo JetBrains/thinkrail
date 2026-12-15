@@ -810,7 +810,9 @@ content's own height.
   malformed encoding and traversal above the worktree root produce an inert control instead of opening the
   wrong file; the slot is the slot, whatever
   the open came from — an **in-doc `#` link**
-  scrolls the preview (headings carry slug ids from the in-repo `remarkHeadingIds` transform), an
+  scrolls the preview to the heading's block and inline start (headings carry slug ids from the in-repo
+  `remarkHeadingIds` transform, so a wide unbounded column panned right returns the heading text into
+  view instead of stopping offscreen left), an
   **external** link opens a new tab, a link whose `href` the sanitizer emptied (`javascript:`, `file:`)
   is plain text rather than an anchor that would reload the app, and a **relative image** rewrites to the host **`/files/…`** route
   (through `resourcePane.resourceBytesUrl`, injected into `documentComponents` so the markdown layer never
@@ -823,7 +825,8 @@ content's own height.
   each by its source-line stamp, the anchor the line reveal and review comments already use; it never
   coordinates slug ids across review segments. Entries nest under the nearest shallower heading (a skipped
   level still nests) as nested lists. Selecting one opens any closed `<details>` around the heading,
-  scrolls only the preview scroller to it, smoothly unless the reader prefers reduced motion, and moves
+  scrolls only the preview scroller to it — vertically and to its inline start, so the heading text shows
+  in a wide, unbounded column — smoothly unless the reader prefers reduced motion, and moves
   focus to the heading (`tabIndex=-1` if it has none, `preventScroll`). The current
   section — the last laid-out heading at or
   above the scroller top, else the first — is `aria-current="location"`; scroll events are coalesced to

@@ -197,6 +197,63 @@ test("the Markdown preview uses the selected file measure", async ({ page }) => 
 	}
 });
 
+test("a heading jump reveals its inline start in an unbounded Markdown preview", async ({
+	page,
+}) => {
+	try {
+		await openFixtureProject(page);
+		const workspace = await createWorkspaceViaDialog(page);
+		const pad = Array.from(
+			{ length: 16 },
+			() => "A paragraph of filler so the next heading sits below the fold.",
+		).join("\n\n");
+		writeFileSync(
+			join(workspace.worktreePath, "WIDE.md"),
+			`# Alpha\n\n${pad}\n\n## Beta\n\n${pad}\n`,
+		);
+		await hideAuxiliaryWorkbench(page);
+		await revealWorkbenchTool(page, "files");
+		await page.getByTestId("file-node").filter({ hasText: "WIDE.md" }).dblclick();
+		const preview = page.getByTestId("markdown-preview");
+		await expect(preview.getByRole("heading", { name: "Alpha" })).toBeVisible();
+
+		const file = await openLineWidthSettings(page, "file");
+		await saveWidth(file, 240);
+		await file.bounded.click();
+		await expect(file.bounded).toHaveAttribute("data-active", "false");
+		await closeSettings(page);
+
+		await expect
+			.poll(() => preview.evaluate((element) => element.scrollWidth - element.clientWidth))
+			.toBeGreaterThan(100);
+		await preview.evaluate((element) => {
+			element.scrollLeft = element.scrollWidth;
+		});
+		await expect.poll(() => preview.evaluate((element) => element.scrollLeft)).toBeGreaterThan(100);
+
+		const entry = page
+			.getByTestId("markdown-outline")
+			.getByTestId("markdown-outline-entry")
+			.filter({ hasText: "Beta" });
+		await expect(entry).toBeVisible();
+		await entry.click();
+		const heading = preview.getByRole("heading", { name: "Beta" });
+		await expect
+			.poll(() =>
+				heading.evaluate((element) => {
+					const box = element.getBoundingClientRect();
+					const view = element
+						.closest<HTMLElement>("[data-testid=markdown-preview]")
+						?.getBoundingClientRect();
+					return view ? Math.round(box.left - view.left) : -1_000;
+				}),
+			)
+			.toBeGreaterThanOrEqual(0);
+	} finally {
+		await restoreLineWidthDefaults(page).catch(() => {});
+	}
+});
+
 test("Pierre renders both sides of a long-line diff", async ({ page }) => {
 	await openFixtureProject(page);
 	const workspace = await createWorkspaceViaDialog(page);
