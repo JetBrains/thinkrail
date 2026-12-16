@@ -114,7 +114,7 @@ test("the Subagents page ends with the roster, with global scope and loading, on
 test("only new hosts offer defaults; fixed fields stay read-only, missing refs stay resettable", () => {
 	const state = useAppStore.getInitialState();
 	const saved = { ...state };
-	function Roster() {
+	function Roster({ checkingLocks }: { checkingLocks: boolean }) {
 		const controls = useSubagentDefaults();
 		return (
 			<AgentCatalogRows
@@ -131,6 +131,7 @@ test("only new hosts offer defaults; fixed fields stay read-only, missing refs s
 				]}
 				disabledNames={["worker"]}
 				controls={controls}
+				checkingLocks={checkingLocks}
 				onRefresh={() => {}}
 				onChange={() => {}}
 			/>
@@ -166,10 +167,10 @@ test("only new hosts offer defaults; fixed fields stay read-only, missing refs s
 		expect(global).toContain("Provider/same");
 		expect(global).not.toContain("Unavailable:");
 		expect(global).toContain("Follow new chat default");
-		const roster = () =>
+		const roster = (checkingLocks = false) =>
 			renderToStaticMarkup(
 				<TooltipProvider>
-					<Roster />
+					<Roster checkingLocks={checkingLocks} />
 				</TooltipProvider>,
 			);
 		const listed = state.models;
@@ -192,6 +193,14 @@ test("only new hosts offer defaults; fixed fields stay read-only, missing refs s
 		expect(html.match(/data-testid="model-selector"/g)).toHaveLength(2);
 		expect(html).toContain(">low<");
 		expect(html).toContain("Use shared default");
+		state.subagentDefaults.roles.custom = { effort: "medium" };
+		expect(roster()).toContain("subagent-role-custom-effort-choice");
+		expect(roster().match(/data-setting-reset=/g)).toHaveLength(3);
+		const pending = roster(true);
+		expect(pending.match(/data-testid="model-selector"/g)).toHaveLength(2);
+		expect(pending).not.toContain("effort-choice");
+		expect(pending.match(/data-setting-reset=/g)).toHaveLength(2);
+		expect(pending).not.toContain(">high<");
 	} finally {
 		Object.assign(state, saved);
 	}

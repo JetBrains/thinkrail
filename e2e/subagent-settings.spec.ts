@@ -104,6 +104,76 @@ test("an agent switch renders only the authoritative push and persists across re
 	}
 });
 
+test("Enter and Space open each subagent choice from its settings row", async ({ page }) => {
+	await openFixtureProject(page);
+	await openSubagentSettings(page);
+	for (const [row, option] of [
+		["effort-subagent-default", "subagent-default-effort-choice-chat"],
+		["effort-subagent-role-worker", "subagent-role-worker-effort-choice-global"],
+		["subagent-unavailable", "subagent-policy-stop"],
+	] as const) {
+		for (const key of ["Enter", "Space"]) {
+			await page.locator(`[data-setting-row="${row}"]`).press(key);
+			await expect(page.getByTestId(option)).toBeVisible();
+			await page.keyboard.press("Escape");
+			await expect(page.getByTestId(option)).toBeHidden();
+		}
+	}
+});
+
+test("a role picker keeps its search through Refresh and selects a newly available model", async ({
+	page,
+}) => {
+	const base = {
+		provider: "test",
+		id: "base",
+		name: "Base",
+		contextWindow: 1000,
+		reasoning: false,
+		thinkingLevels: ["off"],
+	};
+	const models = [base];
+	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
+		const server = browser.connectToServer();
+		browser.onMessage((message) => {
+			const { id, method, params } = JSON.parse(message.toString());
+			if (method === "model.list") {
+				browser.send(JSON.stringify({ id, ok: true, result: models }));
+			} else if (method === "model.refresh" && params.force) {
+				models.push({ ...base, id: "newcomer", name: "Newcomer" });
+				browser.send(JSON.stringify({ id, ok: true, result: { models, complete: true } }));
+			} else server.send(message);
+		});
+		server.onMessage((message) => browser.send(message));
+	});
+	await openFixtureProject(page);
+	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
+	const before = await wire.request("settings.update", { config: {} });
+	try {
+		await openSubagentSettings(page);
+		const row = page.getByTestId("subagent-role-worker-model");
+		await row.getByTestId("model-selector").click();
+		const search = page.locator("[cmdk-input]");
+		await search.fill("newcomer");
+		const option = page.locator('[data-testid="model-option"][data-model-id="newcomer"]');
+		await expect(option).toHaveCount(0);
+		await page.getByTestId("model-refresh").click();
+		await expect(option).toBeVisible();
+		await expect(search).toHaveValue("newcomer");
+		await option.click();
+		await expect(row).toContainText("test/newcomer");
+	} finally {
+		try {
+			const model = before.subagentDefaults.roles.worker?.model ?? null;
+			await wire.request("settings.update", {
+				config: { subagentDefaults: { roles: { worker: { model } } } },
+			});
+		} finally {
+			wire.close();
+		}
+	}
+});
+
 test("shared defaults follow explicit chat fields; role choices and resets are independent", async ({
 	page,
 }) => {

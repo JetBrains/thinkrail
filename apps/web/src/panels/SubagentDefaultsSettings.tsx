@@ -19,7 +19,7 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@thinkrail/ui/dropdown-menu";
-import { Fragment, useCallback, useEffect, useRef } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { ModelEffortPicker } from "@/chat/ModelEffortPicker";
 import { LEVEL_LABEL } from "@/chat/modelPicker";
 import { refreshModels, useModelCatalog } from "@/chat/useModelCatalog";
@@ -93,8 +93,9 @@ function ChoiceMenu<T extends string>({
 	testId: string;
 	separator?: number;
 }) {
+	const [open, setOpen] = useState(false);
 	return (
-		<DropdownMenu>
+		<DropdownMenu open={open} onOpenChange={setOpen}>
 			<DropdownMenuTrigger asChild>
 				<Button
 					variant="ghost"
@@ -102,6 +103,9 @@ function ChoiceMenu<T extends string>({
 					tabIndex={0}
 					iconRight={RiArrowDownSLine}
 					data-testid={testId}
+					onClick={(event) => {
+						if (event.detail === 0) setOpen(true);
+					}}
 				>
 					{options.find((option) => option.id === value)?.label}
 				</Button>
@@ -168,9 +172,11 @@ export function SubagentDefaultsSettings({ controls }: { controls: Controls }) {
 export function DefaultFields({
 	controls,
 	entry,
+	checkingLocks = false,
 }: {
 	controls: Controls;
 	entry?: SubagentCatalogEntry;
+	checkingLocks?: boolean;
 }) {
 	const t = useT();
 	const { defaults, chatModel, chatEffort, models, hidden, visible, picker, save } = controls;
@@ -270,16 +276,20 @@ export function DefaultFields({
 				testId={`${id}-effort`}
 				label={t("settings.subagents.thinking")}
 				description={
-					entry?.thinking
-						? pinned
-						: effort === alternative
-							? level && isThinkingLevel(level)
-								? t(LEVEL_LABEL[level])
-								: sources[0].label
-							: undefined
+					checkingLocks
+						? undefined
+						: entry?.thinking
+							? pinned
+							: effort === alternative
+								? level && isThinkingLevel(level)
+									? t(LEVEL_LABEL[level])
+									: sources[0].label
+								: undefined
 				}
 				control={
-					entry?.thinking ? (
+					checkingLocks ? (
+						t("common.loading")
+					) : entry?.thinking ? (
 						<span className="tr-text-ui text-text-muted">{t(LEVEL_LABEL[entry.thinking])}</span>
 					) : (
 						<ChoiceMenu
@@ -297,7 +307,7 @@ export function DefaultFields({
 					)
 				}
 				reset={
-					entry?.thinking
+					checkingLocks || entry?.thinking
 						? undefined
 						: { changed: fields?.effort !== undefined, onReset: () => setEffort(null) }
 				}

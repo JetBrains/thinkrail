@@ -1497,8 +1497,10 @@ a project picker, the prompt hero, and the reused
   global scope, new-launch-only enforcement (ongoing work continues), trusted-project scope and manual
   Refresh after file edits. `useSubagentCatalog` reads `subagent.list` on mount, Refresh, workspace/trust
   change, each welcome, each `providerVersion` change (even across two empty model lists) and
-  model availability changes (the host resolves suffix locks against settled models). A context-keyed
-  lifetime shows loading at once and discards superseded responses. Loading, empty and retryable
+  model availability changes (the host resolves suffix locks against settled models). Workspace, trust, welcome and manual
+  roster refresh immediately replace the list with loading. Within that context, provider/model changes
+  keep role model pickers and their queries mounted but replace effort and its Reset with loading until
+  locks return. Discard superseded responses. Loading, empty and retryable
   failure are explicit. A role switch sends one
   `subagent.setEnabled({ name, enabled })` request, like the page's other switches: it renders only the
   authoritative `settings.changed` state and toasts a rejection.
@@ -1508,6 +1510,7 @@ a project picker, the prompt hero, and the reused
   by default; the second choice stops delegation. Each discovered name, even disabled, has nested
   rows for parent, shared default or a value. Reset clears one field (`initialSubagentSource`: worker
   → parent, others → shared); pinned definition fields are read-only. Preview shared/chat values live.
+  Enter and Space on effort and unavailable-policy rows open their menus.
   The host's `thinking` lock includes resolved model suffixes; never parse colon IDs in the UI.
   Show exact provider/id even when missing, checking the full catalog, not picker visibility. An absent
   selection requests an awaited `model.refresh` once per provider generation while unverified.

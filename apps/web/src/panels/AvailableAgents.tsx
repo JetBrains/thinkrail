@@ -31,12 +31,14 @@ const SOURCE: Record<SubagentCatalogEntry["source"], MessageKey> = {
 
 export function AgentCatalogRows({
 	catalog,
+	checkingLocks = false,
 	controls,
 	disabledNames,
 	onChange,
 	onRefresh,
 }: {
 	catalog: AgentCatalog;
+	checkingLocks?: boolean;
 	controls?: ReturnType<typeof useSubagentDefaults>;
 	disabledNames: readonly string[];
 	onChange: (name: string, enabled: boolean) => void;
@@ -122,7 +124,9 @@ export function AgentCatalogRows({
 							}
 							reset={{ changed: !enabled, onReset: () => onChange(entry.name, true) }}
 						/>
-						{controls ? <DefaultFields controls={controls} entry={entry} /> : null}
+						{controls ? (
+							<DefaultFields controls={controls} entry={entry} checkingLocks={checkingLocks} />
+						) : null}
 					</Fragment>
 				);
 			})}
@@ -137,7 +141,11 @@ export function AvailableAgents() {
 	const trusted = useAppStore(selectActiveSubagentProjectTrust) === "granted";
 	const welcomeGeneration = useAppStore((state) => state.welcomeGeneration);
 	const disabledNames = useAppStore((state) => state.disabledSubagents);
-	const { catalog, refresh } = useSubagentCatalog(workspaceId, trusted, welcomeGeneration);
+	const { catalog, checkingLocks, refresh } = useSubagentCatalog(
+		workspaceId,
+		trusted,
+		welcomeGeneration,
+	);
 	const save = (name: string, enabled: boolean) => {
 		getTransport()
 			.request("subagent.setEnabled", { name, enabled })
@@ -176,6 +184,7 @@ export function AvailableAgents() {
 			>
 				<AgentCatalogRows
 					catalog={catalog}
+					checkingLocks={checkingLocks}
 					controls={controls}
 					disabledNames={disabledNames}
 					onChange={save}
