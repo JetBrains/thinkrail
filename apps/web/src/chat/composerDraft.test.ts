@@ -64,6 +64,28 @@ test("one finalization mirrors template chips, drops unfilled markers and trims 
 	expect(finalizeDraft(folded, null, [{ name: "log" }])).toEqual(folded);
 });
 
+test("removing a marker never joins away the leading space of a folded paste right after it", () => {
+	const paste = "  trace | line\n  trace | line\n";
+	const template = "Compare ⟨old⟩ with ⟨new⟩";
+	const session = {
+		activeIndex: 0,
+		slots: [
+			{ start: 8, end: 13, group: 0, filled: false },
+			{ start: 19, end: 24, group: 1, filled: false },
+		],
+	};
+	const draft = {
+		text: `${template}${paste} done`,
+		chips: [{ kind: "paste", from: template.length, to: template.length + paste.length }],
+	} as const;
+	expect(finalizeDraft(draft, session, [])).toEqual({
+		text: `Compare with ${paste} done`,
+		chips: [{ kind: "paste", from: 13, to: 13 + paste.length }],
+	});
+	const plain = { text: `${template} done`, chips: [] };
+	expect(finalizeDraft(plain, session, [])).toEqual({ text: "Compare with done", chips: [] });
+});
+
 test("submission keeps file ranges aligned with a trimmed slash command", () => {
 	expect(
 		submissionDraft({ text: "   /review @a  ", chips: [{ kind: "file", from: 11, to: 13 }] }, [

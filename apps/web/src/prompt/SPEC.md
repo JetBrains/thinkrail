@@ -63,7 +63,9 @@ the delayed application. A selected template replaces the complete draft. Tab an
 slot session, edited repeated groups mirror when leaving a slot, and submission removes untouched markers.
 The chat observes each mirror and marker removal in order, using coordinates relative to the text
 immediately before that edit to carry its own ranges. `prompt` does not know about chips. Chat finalization joins spaces on either side of a removed marker but preserves other
-spacing (notably indentation in a pasted log). The workspace prompt retains its historical whitespace cleanup.
+spacing (notably indentation in a pasted log); a caller's `joinable` veto, asked in the same coordinates as `onEdit`,
+keeps a space the caller owns, so chat never joins away a folded paste's leading space. The workspace prompt retains its
+historical whitespace cleanup.
 Presentation helpers expose the same hint and highlight states while leaving each input's layout to its owner.
 For the workspace textarea `usePendingSelection` applies a requested caret/selection in a layout effect, in the same commit as the value
 change and never a deferred frame: a frame landing between a follow-up select-all and its insert (a paste,

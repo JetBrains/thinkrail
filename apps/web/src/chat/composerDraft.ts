@@ -51,6 +51,7 @@ export function trackTemplateChips(chips: readonly ComposerChip[]) {
 		get chips() {
 			return chips;
 		},
+		free: (at: number) => !chips.some((chip) => chip.from <= at && at < chip.to),
 		onEdit(from: number, to: number, source?: TemplateSlot) {
 			if (!chips.length) return;
 			const copied = source
@@ -107,6 +108,7 @@ export function finalizeDraft(
 	const text = finalizeTemplateSlotSession(draft.text, session, {
 		preserveSpacing: true,
 		onEdit: tracked.onEdit,
+		joinable: tracked.free,
 	});
 	return submissionDraft({ text, chips: tracked.chips }, commands);
 }

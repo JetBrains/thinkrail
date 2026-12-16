@@ -1597,7 +1597,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   submission expand atoms in order, including indentation and line breaks. Only recognized slash commands
   without a folded paste trim surrounding whitespace. Recognize commands from the session snapshot plus
   native commands, independently of menu refreshes; native parsing must not trim again. Template mirrors
-  copy chips with the slot text; removing unfilled markers shifts ranges without reformatting other text.
+  copy chips with the slot text; removing unfilled markers shifts ranges without reformatting other text,
+  and the space joined beside a removed marker is never a chip's own first character.
   `finalizeDraft` (`composerDraft.ts`) is that one finalization, shared by send, insert-and-send and the
   agent preview. Recover failed sends and interrupts from that finalized snapshot, not the unexpanded
   draft. Clicking an atom or pressing F2 beside it turns it into
@@ -1673,7 +1674,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   loses its runs. During an IME composition runs are only mapped, and the edited range is repaired once a
   transaction without the composition arrives (its structure pass). One line longer than a run stays one
   run. Runs are coarse because Chromium pays ProseMirror's per-cut string interning over the rest of a
-  long text node at every decoration boundary. Typing near the start of a huge run still re-lays out the
+  long text node at every decoration boundary; for the same reason Markdown in such a block stays literal
+  (*Live Markdown formatting*). Typing near the start of a huge run still re-lays out the
   inline flow after it. *Rejected:* block-level run wrappers (they isolate layout, but any other decoration
   inside a run — Markdown, a slot tint, fence hiding — splits it into several wrappers, each its own block,
   and native Backspace/Delete at a block seam rewrote the parent DOM); a widget or hidden line feed per seam
@@ -1940,6 +1942,17 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     but no opening syntax, so no text before it moves under the pointer. Otherwise a browser would put
     native input, and an input's target ranges, before that hidden text. A typography class applies only
     where no enclosing construct set one (bold text in a heading keeps the heading's size).
+  - **Long blocks stay literal.** A text block over 64,000 positions — the size *Long text runs* splits —
+    gets no Markdown presentation in either mode: no styles, hidden syntax, boxes or formulas, every
+    character as typed. Its constructs are still parsed and placed, so formatting, `markdownAround` and
+    inline code keeping a mention literal behave as anywhere else, and other blocks keep their presentation.
+    Why: ProseMirror cuts a text node at every decoration boundary and interns the rest of it on each
+    redraw, so constructs early in a huge block made every key pay for the whole block (before a
+    20,000-line log, 150 bold words cost ~100 / ~110 ms a key in Chromium / WebKit and 500 inline code
+    spans ~280 / ~110 ms, against ~18 / ~34 ms without them); editable source outranks decoration there. The cut-off is block
+    size alone, so presentation never flips with the number of constructs; below it the cost is bounded by
+    1,000 constructs over at most 64,000 positions. *Rejected:* restructuring or re-splitting the document
+    for presentation (two models of one source) and a size × construct budget (less predictable).
   - **IME.** While a composition is open, and until the structure pass after it, decorations are mapped,
     never rebuilt, so no DOM under the composition changes; the pass rebuilds them.
   - **Formulas** load KaTeX (`katex`, the only copy in the bundle, already behind mermaid) lazily on the
@@ -1948,14 +1961,18 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     that fails to parse, one past the limits, and every formula until KaTeX loads or after it fails to
     load stay styled source. Validity is cached per editor. A click on a rendered formula puts the caret
     at its start.
-  - **Task boxes** (`toggleComposerTask`): a press keeps focus and selection; the click flips the box's
-    one character (`[ ]` ↔ `[x]`, `[X]` → `[ ]`) at the position the widget resolves then, only if that
-    text is still a box, as one undo step that maps the selection and does not scroll. The box is not a
-    tab stop; the keyboard edits the revealed source. Its accessible name is the text its line shows after
-    it — hidden syntax and a folded paste left out, a file chip as its mention, whitespace collapsed, the
-    first 80 units of at most 1,000 scanned, then `…` — part of the widget's key, so an edit, a move or a
-    reveal renames it; a line showing none is "Untitled task", translated when the widget is drawn, and a
-    locale switch redraws widgets with the node views. *Rejected:* `aria-labelledby` the item text — the
+  - **Task boxes** (`toggleComposerTask`): an item GFM reads as a task gets its box when the `[ ]` comes
+    before the item's first inline content on that line — the paragraph's first child, because GFM starts
+    that paragraph at the box when the text opens with emphasis, code or a link — so `- [ ] **Build** it`
+    is a task like `- [ ] Build it`, nested, quoted and ordered too; a malformed box stays item text. A
+    press keeps focus and selection; the click flips the box's one character (`[ ]` ↔ `[x]`, `[X]` →
+    `[ ]`) at the position the widget resolves then, only if that text is still a box, as one undo step
+    that maps the selection and does not scroll. The box is not a tab stop; the keyboard edits the
+    revealed source. Its accessible name is the text its line shows after it — hidden syntax and a
+    folded paste left out, a file chip as its mention, whitespace collapsed, the first 80 units of at
+    most 1,000 scanned, then `…` — part of the widget's key, so an edit, a move or a reveal renames it;
+    a line showing none is "Untitled task", translated when the widget is drawn, and a locale switch
+    redraws widgets with the node views. *Rejected:* `aria-labelledby` the item text — the
     text is pieces of one text node split by other decorations, with no single element to point at.
   - **List keys** (live, a context in `composerContext.ts`, read from the caret's line, not the parse, so
     no budget changes them): on a bullet, ordered or task item line of a text block, or a line that

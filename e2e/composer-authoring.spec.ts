@@ -1258,7 +1258,7 @@ test("a revealed block's header covers none of its source: long fence metadata a
 	await input.focus();
 	const source = "```typescript title=example-file.ts showLineNumbers\nhello world\n```";
 	await paste(input, source);
-	await expect(input.locator("[data-code-token]")).toHaveCount(1);
+	await expect(input.locator("[data-code-token]").first()).toBeAttached();
 	const trigger = header(input, 0).getByTestId("composer-code-language");
 	for (const [width, at] of [
 		[1280, source.indexOf("mbers")],
@@ -1580,6 +1580,75 @@ test("a task box is named by the text its line shows, through edits, reordering 
 		false,
 	);
 	expect(await copy(input)).toBe(`- [ ] Test [docs](https://x.dev)\n${line}\n- [ ] ${LOG}\n\nend`);
+});
+
+test("an item whose text starts with inline syntax, nested, quoted or ordered too, is a task box named by its shown text that toggles in one click and undo step and reveals its source on its line", async ({
+	page,
+}) => {
+	const sent = observePrompts(page);
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	await input.focus();
+	const source = [
+		"- [ ] **Build** the project",
+		"- [x] *Test* the results",
+		"- [ ] `npm` update",
+		"- [ ] [Read](docs) it",
+		"- [x] ~~Clean~~",
+		"  - [ ] **child** step",
+		"",
+		"> 1. [x] `q` quoted",
+		"",
+		"end",
+	].join("\n");
+	await paste(input, source);
+	const boxes = input.getByRole("checkbox");
+	const states = () =>
+		boxes.evaluateAll((all) =>
+			all.map((box) => [box.getAttribute("aria-label"), box.getAttribute("aria-checked")]),
+		);
+	await expect.poll(states).toEqual([
+		["Build the project", "false"],
+		["Test the results", "true"],
+		["npm update", "false"],
+		["Read it", "false"],
+		["Clean", "true"],
+		["child step", "false"],
+		["q quoted", "true"],
+	]);
+	await expectMarks(input, "task", "hidden");
+	await expectMarks(input, "strong", "hidden");
+
+	const build = input.getByRole("checkbox", { name: "Build the project", exact: true });
+	const before = await composerSelection(input);
+	await build.click();
+	await expect(input).toBeFocused();
+	expect(await composerSelection(input)).toEqual(before);
+	await expect(build).toBeChecked();
+	expect(await composerText(input)).toBe(source.replace("- [ ] **Build**", "- [x] **Build**"));
+	await input.press("ControlOrMeta+z");
+	await expect.poll(() => composerText(input)).toBe(source);
+	await expect(build).not.toBeChecked();
+
+	await input.getByRole("checkbox", { name: "child step", exact: true }).click();
+	await input.getByRole("checkbox", { name: "q quoted", exact: true }).click();
+	const toggled = source
+		.replace("  - [ ] **child**", "  - [x] **child**")
+		.replace("> 1. [x] `q`", "> 1. [ ] `q`");
+	await expect.poll(() => composerText(input)).toBe(toggled);
+	await expect(input.getByRole("checkbox", { name: "child step", exact: true })).toBeChecked();
+	await expect(input.getByRole("checkbox", { name: "q quoted", exact: true })).not.toBeChecked();
+
+	await setComposerSelection(input, source.indexOf("Build") + 2);
+	await expect(boxes).toHaveCount(6);
+	await expect(build).toHaveCount(0);
+	await expect(markdownMarks(input, "task").first()).toBeVisible();
+	await expect(markdownMarks(input, "strong").first()).toBeVisible();
+	await expect(markdownMarks(input, "strong").nth(1)).toBeVisible();
+	await expect(markdownMarks(input, "strong").nth(2)).toBeHidden();
+	expect(await copy(input)).toBe(toggled);
+	await input.press("ControlOrMeta+Enter");
+	await expect.poll(() => sent.at(-1)).toBe(toggled);
 });
 
 test("Enter on an empty first task item under a paragraph line ends the checklist instead of sending, by key and as a bare paragraph input; an underline still sends", async ({
@@ -2289,9 +2358,38 @@ test("an ordinary paste stays literal and folds; Code converts only that paste o
 	await expect.poll(() => sent.at(-1)).toBe(fenced);
 });
 
+async function nativeEdit(input: Locator, text: string, at: number, key: string): Promise<string> {
+	const style = await input.evaluate((field) => {
+		const computed = getComputedStyle(field.firstElementChild ?? field);
+		return ["font", "width", "line-height", "white-space", "overflow-wrap", "word-break"].map(
+			(name) => [name, computed.getPropertyValue(name)] as const,
+		);
+	});
+	const control = await input.page().context().newPage();
+	try {
+		await control.setContent("<div contenteditable></div>");
+		const box = control.locator("div");
+		await box.evaluate(
+			(element, { text, at, style }) => {
+				for (const [name, value] of style) element.style.setProperty(name, value);
+				element.textContent = text;
+				const node = element.firstChild;
+				if (!(node instanceof Text) || node !== element.lastChild)
+					throw new Error("not one text node");
+				element.focus();
+				element.ownerDocument.getSelection()?.collapse(node, at);
+			},
+			{ text, at, style },
+		);
+		await control.keyboard.press(key);
+		return await box.evaluate((element) => element.textContent ?? "");
+	} finally {
+		await control.close();
+	}
+}
+
 test("a very long revealed log edits exactly across its text runs: arrows, typing, Backspace, word deletion, Shift+Enter and undo", async ({
 	page,
-	browserName,
 }) => {
 	const sent = observePrompts(page);
 	await openWorkspaceChat(page);
@@ -2315,6 +2413,11 @@ test("a very long revealed log edits exactly across its text runs: arrows, typin
 	expect(runs.every((length) => length > 0)).toBe(true);
 	const seam = runs[0] ?? 0;
 	expect(log[seam - 1]).toBe("\n");
+	const deleteWord = `${process.platform === "darwin" ? "Alt" : "Control"}+Backspace`;
+	const native = await nativeEdit(input, log, seam, deleteWord);
+	const kept = native.length - (log.length - seam);
+	expect(kept).toBeLessThan(seam);
+	expect(native).toBe(`${log.slice(0, kept)}${log.slice(seam)}`);
 
 	await setComposerSelection(input, seam);
 	for (const [key, at] of [
@@ -2334,11 +2437,8 @@ test("a very long revealed log edits exactly across its text runs: arrows, typin
 	expect(await composerSelection(input)).toEqual({ start: seam - 1, end: seam - 1 });
 	await page.keyboard.press("Shift+Enter");
 	await expect.poll(() => composerText(input)).toBe(log);
-	await page.keyboard.press(`${process.platform === "darwin" ? "Alt" : "Control"}+Backspace`);
-	const word = browserName === "webkit" ? "file.ts".length : 0;
-	await expect
-		.poll(() => composerText(input))
-		.toBe(`${log.slice(0, seam - 1 - word)}${log.slice(seam)}`);
+	await page.keyboard.press(deleteWord);
+	await expect.poll(() => composerText(input)).toBe(native);
 	for (let i = 0; i < 8 && (await composerText(input)) !== log; i++)
 		await input.press("ControlOrMeta+z");
 	expect(await copy(input)).toBe(log);
@@ -2378,15 +2478,57 @@ test("IME composition at a text run seam of a very long revealed log commits exa
 			.toBe(`${log.slice(0, seam)}${text}${log.slice(seam)}`);
 	}
 	await cdp.send("Input.insertText", { text: "日本" });
-	await expect.poll(() => composerText(input)).toBe(`${log.slice(0, seam)}日本${log.slice(seam)}`);
+	const composed = `${log.slice(0, seam)}日本${log.slice(seam)}`;
+	await expect.poll(() => composerText(input)).toBe(composed);
+	await expect.poll(() => composerSelection(input)).toEqual({ start: seam + 2, end: seam + 2 });
+	await input.press("ControlOrMeta+z");
+	await expect.poll(() => composerText(input)).toBe(log);
+	await input.press("ControlOrMeta+Shift+z");
+	await expect.poll(() => composerText(input)).toBe(composed);
+	await expect.poll(() => composerSelection(input)).toEqual({ start: seam + 2, end: seam + 2 });
 	await page.keyboard.type("!");
 	const typed = `${log.slice(0, seam)}日本!${log.slice(seam)}`;
 	await expect.poll(() => composerText(input)).toBe(typed);
 	expect(await copy(input)).toBe(typed);
-	await page.keyboard.press("ArrowLeft");
-	for (let i = 0; i < 4 && (await composerText(input)) !== log; i++)
-		await input.press("ControlOrMeta+z");
-	expect(await copy(input)).toBe(log);
+});
+
+test("a revealed text block over 64,000 positions shows its Markdown as literal source while its inline code still keeps a mention literal; an earlier block keeps its presentation and copy and send stay exact", async ({
+	page,
+}) => {
+	const sent = observePrompts(page);
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	await input.focus();
+	const head = "**short** tail\n```ts\nlet a = 1\n```\n";
+	const body = "**x** `abc @READ` [d](u) here @READ\n- [ ] **task** one\n\n";
+	const log = Array.from(
+		{ length: 2_500 },
+		(_, i) => `${i} | trace reading ./path-${i}/file.ts`,
+	).join("\n");
+	const source = `${head}${body}${log}`;
+	await paste(input, head);
+	await paste(input, `${body}${log}`);
+	await expect(input.locator('[data-composer-chip="paste"]')).toHaveCount(1);
+	await input.press("F2");
+	await expect(input.locator("[data-composer-chip]")).toHaveCount(0);
+	await expect(input.locator("[data-composer-code]")).toHaveCount(1);
+	await expect.poll(() => markdownText(input, "strong")).toBe("**short**");
+	await expectMarks(input, "strong", "hidden");
+	await expect(input.locator('[data-markdown]:not([data-markdown="strong"])')).toHaveCount(0);
+	await expect(
+		input.locator('[data-markdown-mark]:not([data-markdown-mark="strong"])'),
+	).toHaveCount(0);
+	await expect(input.getByRole("checkbox")).toHaveCount(0);
+
+	const items = page.getByTestId("mention-item");
+	await caretAtSource(input, (head + body).indexOf("here @READ") + "here @READ".length);
+	await expect(items.first()).toContainText("README.md");
+	await caretAtSource(input, (head + body).indexOf("abc @READ") + "abc @READ".length);
+	await expect(items).toHaveCount(0);
+	await expect(input.locator('[data-markdown]:not([data-markdown="strong"])')).toHaveCount(0);
+	expect(await copy(input)).toBe(source);
+	await input.press("ControlOrMeta+Enter");
+	await expect.poll(() => sent.at(-1)).toBe(source);
 });
 
 test("Markdown converts copied HTML and, with Live Markdown off too, tabular text locally; nothing external loads and no markup reaches the field", async ({

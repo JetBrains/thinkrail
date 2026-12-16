@@ -10,6 +10,7 @@ import {
 } from "@tiptap/pm/state";
 import { type Mappable, Mapping } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
+import { isLongTextblock } from "./composerChunks";
 import type { ComposerDraft } from "./composerDraft";
 import {
 	CHIP_PLACEHOLDER,
@@ -204,7 +205,9 @@ function collect(
 				span("rule", []);
 				break;
 			case "listItem": {
-				const zone = Math.min(first ? (offset(first, "start") ?? to) : to, lineEndIn(body, from));
+				const lead =
+					first && typeof node.checked === "boolean" ? (childrenOf(first)[0] ?? first) : first;
+				const zone = Math.min(lead ? (offset(lead, "start") ?? to) : to, lineEndIn(body, from));
 				const box = body.indexOf("[", from);
 				const task = typeof node.checked === "boolean" && box >= from && box < zone;
 				out.push({
@@ -757,6 +760,16 @@ function ownsLines(span: MarkdownSpan): boolean {
 	return span.line.from === span.from && span.line.to === span.to;
 }
 
+function longTextblocks(doc: PMNode): Range[] {
+	const ranges: Range[] = [];
+	doc.descendants((node, pos) => {
+		if (!node.isTextblock) return true;
+		if (isLongTextblock(node)) ranges.push({ from: pos + 1, to: pos + 1 + node.content.size });
+		return false;
+	});
+	return ranges;
+}
+
 function buildDecorations(
 	state: EditorState,
 	model: Model,
@@ -770,10 +783,11 @@ function buildDecorations(
 	const decorations: Decoration[] = [];
 	const tasks: { box: number; checked: boolean; from: number; to: number }[] = [];
 	const renderer = live ? math.deps.renderer() : null;
+	const literal = longTextblocks(state.doc);
 	let formulasShown = 0;
 	model.placed.forEach((placed, index) => {
 		const { span, from, to } = placed;
-		if (from >= to) return;
+		if (from >= to || literal.some((range) => range.from < to && from < range.to)) return;
 		const idle = live && !shown.has(index);
 		decorations.push(
 			Decoration.inline(from, to, { class: styleOf(span, idle), "data-markdown": span.kind }),

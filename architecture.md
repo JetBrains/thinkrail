@@ -549,10 +549,15 @@ dependency. This keeps test process drivers outside both launchers and the serve
       - Rejected: base64 frames on the wire (that same retention); the browser talking to the engine's
         port directly (breaks remote clients and exposes another local port).
     - **Voice is a property of the page, not of fields.** One dictation layer in the web app follows
-      focus to any text input, textarea or contenteditable, and writes into it through native `input`
-      events.
+      focus to any text input, textarea or contenteditable, and by default writes into it through native
+      `input` events.
       - Every field gets voice with no API: the app's, resource renderers', and extension cards'.
         Extensions need nothing from the Host UI SDK ([[module-thinkrail-extensions]]).
+      - Exception: an editor backed by its own document model may register its selection and
+        replacement with the layer ([[submodule-web-speech]]). The chat composer does, writing through
+        editor transactions, because a DOM range goes stale after a decoration redraw and a chip's label
+        is not the text beside the selection. The layer still owns focus following, spacing and the
+        lock; no other field needs to opt in.
       - The code editor and the terminal are excluded.
       - Rejected: per-field mic components. Every surface and every extension would have to adopt and
         wire one, and the first version did exactly that through `ResourceHost`.

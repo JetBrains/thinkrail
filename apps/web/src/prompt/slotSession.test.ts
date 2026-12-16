@@ -200,6 +200,20 @@ test("chat submission only joins whitespace beside removed markers, leaving past
 	expect(finalizeTemplateSlotSession(text, session)).toBe("a b\n keep spaces\n end\n");
 });
 
+test("chat submission keeps a space beside a removed marker that the caller marks as not joinable", () => {
+	const { text, slots } = parseTemplateSlots("a $1 $2 b");
+	const session = { slots, activeIndex: 0 };
+	const asked: number[] = [];
+	const joinable = (at: number) => {
+		asked.push(at);
+		return asked.length === 1;
+	};
+	expect(finalizeTemplateSlotSession(text, session, { preserveSpacing: true, joinable })).toBe(
+		"a  b",
+	);
+	expect(asked).toEqual(["a ⟨arg1⟩".length, "a ⟨arg2⟩".length]);
+});
+
 test("stripUntouchedSlots leaves a filled default slot untouched", () => {
 	const { text, slots } = parseTemplateSlots(`a \${1:-x} b`);
 	expect(stripUntouchedSlots(text, slots)).toBe("a x b");

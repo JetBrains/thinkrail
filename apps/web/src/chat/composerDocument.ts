@@ -622,11 +622,7 @@ export function composerPlugins(
 							return true;
 						}
 						if (event.isComposing) return false;
-						if (
-							(event.inputType === "insertText" && event.data && /[\r\n]/.test(event.data)) ||
-							event.inputType === "insertParagraph" ||
-							event.inputType === "insertLineBreak"
-						) {
+						if (isLineBreakInput(event)) {
 							event.preventDefault();
 							const text = event.data ? normalizeLineEndings(event.data) : "\n";
 							const gap = atLiveTableGap(view.state);

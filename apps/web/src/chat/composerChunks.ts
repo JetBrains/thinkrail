@@ -20,6 +20,10 @@ interface Chunks {
 
 const chunksKey = new PluginKey<Chunks>("composerChunks");
 
+export function isLongTextblock(node: PMNode): boolean {
+	return node.isTextblock && node.content.size > SPLIT;
+}
+
 export function composerChunks(state: EditorState): Range[] {
 	return (chunksKey.getState(state)?.set.find() ?? [])
 		.map(({ from, to }) => ({ from, to }))

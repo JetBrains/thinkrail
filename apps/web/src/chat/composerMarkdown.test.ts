@@ -6,9 +6,11 @@ import { type Decoration, DecorationSet } from "@tiptap/pm/view";
 import { composerExtensions, composerPlugins } from "./composerDocument";
 import type { ComposerDraft } from "./composerDraft";
 import { type GfmParser, gfmParser, parseGfm } from "./composerGfm";
+import { toggleComposerTask } from "./composerList";
 import {
 	composerMarkdownPlugin,
 	MARKDOWN_SYNC_UNITS,
+	markdownAround,
 	markdownCodeAt,
 	markdownSpans,
 	suppressMarkdown,
@@ -220,6 +222,84 @@ describe("markdownSpans", () => {
 		]);
 		const tasks = markdownSpans({ text, chips: [] }).spans.filter((span) => span.kind === "task");
 		expect(tasks.map((span) => span.checked)).toEqual([true, false]);
+	});
+
+	it("marks a task whose text starts with inline syntax, nested, quoted and ordered too, at its real box, keeping malformed boxes and lazy lines as they are", () => {
+		const text = [
+			"- [ ] **Build** the project",
+			"- [x] *Test* the results",
+			"- [ ] `npm` update",
+			"- [ ] [Read](docs) it",
+			"- [x] ~~Clean~~",
+			"  - [X] **child** nested",
+			"",
+			"1. [ ] *ordered*",
+			"",
+			"> - [x] `q` quoted",
+			"",
+			"- [ ] **lazy** start",
+			"**b** continued",
+			"",
+			"- [ ]",
+			"  **next** line",
+			"",
+			"- [ ]**tight**",
+			"",
+			"- [y] **odd**",
+		].join("\n");
+		expect(syntax(text)).toEqual([
+			["task", "- [ ] ", ["- [ ] "]],
+			["strong", "**Build**", ["**", "**"]],
+			["task", "- [x] ", ["- [x] "]],
+			["em", "*Test*", ["*", "*"]],
+			["task", "- [ ] ", ["- [ ] "]],
+			["code", "`npm`", ["`", "`"]],
+			["task", "- [ ] ", ["- [ ] "]],
+			["link", "[Read](docs)", ["[", "](docs)"]],
+			["task", "- [x] ", ["- [x] "]],
+			["strike", "~~Clean~~", ["~~", "~~"]],
+			["task", "- [X] ", ["- [X] "]],
+			["strong", "**child**", ["**", "**"]],
+			["task", "1. [ ] ", ["1. [ ] "]],
+			["em", "*ordered*", ["*", "*"]],
+			["quote", "> - [x] `q` quoted", ["> "]],
+			["task", "- [x] ", ["- [x] "]],
+			["code", "`q`", ["`", "`"]],
+			["task", "- [ ] ", ["- [ ] "]],
+			["strong", "**lazy**", ["**", "**"]],
+			["strong", "**b**", ["**", "**"]],
+			["task", "- [ ]", ["- [ ]"]],
+			["strong", "**next**", ["**", "**"]],
+			["item", "- ", ["!- "]],
+			["strong", "**tight**", ["**", "**"]],
+			["item", "- ", ["!- "]],
+			["strong", "**odd**", ["**", "**"]],
+		]);
+		const tasks = markdownSpans({ text, chips: [] }).spans.filter((span) => span.kind === "task");
+		expect(tasks.map((span) => span.checked)).toEqual([
+			false,
+			true,
+			false,
+			false,
+			true,
+			true,
+			false,
+			true,
+			false,
+			false,
+		]);
+		expect(tasks.map((span) => text.slice(span.box, (span.box ?? 0) + 3))).toEqual([
+			"[ ]",
+			"[x]",
+			"[ ]",
+			"[ ]",
+			"[x]",
+			"[X]",
+			"[ ]",
+			"[x]",
+			"[ ]",
+			"[ ]",
+		]);
 	});
 
 	it("decorates inline syntax inside table cells", () => {
@@ -575,6 +655,90 @@ describe("live Markdown presentation", () => {
 		expect(labels()).toEqual(["Build the api docs now @README.md", bounded, "", "Next Line"]);
 		moveTo(view, 3);
 		expect(labels()).toEqual([bounded, "", "Next Line"]);
+	});
+
+	it("draws a named box for an idle task whose text starts with inline syntax, nested and quoted too, that toggles its own box, and reveals its source on the caret's line", () => {
+		const text =
+			"- [ ] **Build** the project\n  - [x] `npm` update\n\n> 1. [ ] [Read](docs) it\n\nend";
+		const { view, markdown } = editor(text);
+		const boxes = () =>
+			decorations(view.state, markdown).filter((decoration) =>
+				String(decoration.spec.key).startsWith("task:"),
+			);
+		expect(widgets(view.state, markdown)).toEqual([
+			"task:false:Build the project",
+			"task:true:npm update",
+			"task:false:Read it",
+		]);
+		expect(hiddenMarks(view.state, markdown)).toEqual([
+			"- [ ] ",
+			"**",
+			"**",
+			"- [x] ",
+			"`",
+			"`",
+			"> ",
+			"1. [ ] ",
+			"[",
+			"](docs)",
+		]);
+		for (const { from } of boxes().reverse()) {
+			const tr = toggleComposerTask(view.state, from);
+			if (!tr) throw new Error(`no box at ${from}`);
+			view.dispatch(tr);
+		}
+		const toggled = text
+			.replace("[ ] **", "[x] **")
+			.replace("[x] `", "[ ] `")
+			.replace("[ ] [", "[x] [");
+		expect(readComposerDoc(view.state.doc).text).toBe(toggled);
+		moveTo(view, toggled.indexOf("Build"));
+		expect(widgets(view.state, markdown)).toEqual(["task:false:npm update", "task:true:Read it"]);
+		expect(hiddenMarks(view.state, markdown)).not.toContain("- [x] ");
+		expect(hiddenMarks(view.state, markdown).slice(0, 3)).toEqual(["- [ ] ", "`", "`"]);
+	});
+
+	it("shows a text block over 64,000 positions as literal source, live or off, while its constructs still count and other blocks keep their presentation", () => {
+		const prefix = "**x** `@a` [d](u) \\(y\\)\n- [ ] **task** one\n\n";
+		const log = Array.from({ length: 2_500 }, (_, i) => `${i} | trace ./path-${i}/file.ts`).join(
+			"\n",
+		);
+		const head = "**short** tail\n```ts\nlet a = 1\n```\n";
+		const text = `${head}${prefix}${log}\n\nend`;
+		const { view, markdown } = editor(text);
+		const longStart = toDocPos(view.state.doc, head.length);
+		expect(view.state.doc.child(2).content.size).toBeGreaterThan(64_000);
+		const inLong = () =>
+			decorations(view.state, markdown).filter((decoration) => decoration.to > longStart);
+		const at = (needle: string) => toDocPos(view.state.doc, text.indexOf(needle) + 1);
+		expect(inLong()).toEqual([]);
+		expect(hiddenMarks(view.state, markdown)).toEqual(["**", "**"]);
+		expect(widgets(view.state, markdown)).toEqual([]);
+		expect(markdownCodeAt(view.state, at("@a"))).toEqual({
+			from: at("`@a`") - 1,
+			to: at("`@a`") + 3,
+		});
+		expect(markdownAround(view.state, at("x**"), at("x**")).map(({ kind }) => kind)).toEqual([
+			"strong",
+		]);
+		view.dispatch(setLiveMarkdown(view.state.tr, false));
+		expect(inLong()).toEqual([]);
+		expect(decorations(view.state, markdown).length).toBeGreaterThan(0);
+		view.dispatch(setLiveMarkdown(view.state.tr, true));
+		const start = toDocPos(view.state.doc, (head + prefix).length);
+		view.dispatch(view.state.tr.delete(start, start + log.length));
+		expect(readComposerDoc(view.state.doc).text).toBe(text.replace(log, ""));
+		expect(hiddenMarks(view.state, markdown).slice(0, 8)).toEqual([
+			"**",
+			"**",
+			"**",
+			"**",
+			"`",
+			"`",
+			"[",
+			"](u)",
+		]);
+		expect(widgets(view.state, markdown)).toEqual(["math:I:y", "task:false:task one"]);
 	});
 
 	it("renders an idle formula once math is ready, keeps invalid ones and loads lazily", () => {

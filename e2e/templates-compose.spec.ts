@@ -2,7 +2,12 @@ import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { openWorkspaceChat } from "./fixtures/app";
-import { composerSelection, composerText, expectComposerText } from "./fixtures/composer";
+import {
+	composerSelection,
+	composerText,
+	expectComposerText,
+	setComposerSelection,
+} from "./fixtures/composer";
 import { E2E_PI_AGENT_DIR } from "./fixtures/paths";
 
 async function readSelection(
@@ -330,6 +335,27 @@ test.describe("prompt templates in the composer", () => {
 		await expect(page.getByTestId("slot-hint")).toContainText("slot 1/2");
 		await input.press("Enter");
 		await expectPromptSent(page, `Rename ${log} and update every ${log} reference.`);
+	});
+
+	test("an untouched marker removed at send keeps the indentation of a folded paste right after it", async ({
+		page,
+	}) => {
+		await openWorkspaceChat(page);
+		const input = page.getByTestId("chat-input");
+		await pickRename(page, input);
+		const log = Array.from({ length: 12 }, (_, i) => `  log line ${i + 1}`).join("\n");
+		await setComposerSelection(input, "Rename ⟨name⟩ and update every ⟨name⟩".length);
+		await input.evaluate((field, text) => {
+			const data = new DataTransfer();
+			data.setData("text/plain", text);
+			field.dispatchEvent(
+				new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+			);
+		}, log);
+		await expect(input.locator('[data-composer-chip="paste"]')).toHaveCount(1);
+		await expect(page.getByTestId("slot-hint")).toContainText("slot 1/2");
+		await input.press("Enter");
+		await expectPromptSent(page, `Rename and update every ${log} reference.`);
 	});
 
 	test("the slot highlights tint each gap and track the active slot as Tab steps through", async ({

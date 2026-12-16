@@ -77,6 +77,7 @@ export function stripUntouchedSlots(
 	slots: TemplateSlot[],
 	preserveSpacing = false,
 	onEdit?: SlotEdit,
+	joinable: (at: number) => boolean = () => true,
 ): string {
 	const cuts = slots
 		.filter((slot) => !slot.filled)
@@ -89,7 +90,13 @@ export function stripUntouchedSlots(
 		if (cut.start < cursor) continue;
 		out += text.slice(cursor, cut.start);
 		cursor = Math.max(cursor, cut.end);
-		if (preserveSpacing && /[ \t]$/.test(out) && /[ \t]/.test(text.charAt(cursor))) cursor++;
+		if (
+			preserveSpacing &&
+			/[ \t]$/.test(out) &&
+			/[ \t]/.test(text.charAt(cursor)) &&
+			joinable(out.length + cursor - cut.start)
+		)
+			cursor++;
 		onEdit?.(out.length, out.length + cursor - cut.start);
 	}
 	out += text.slice(cursor);
@@ -309,7 +316,11 @@ export function stepTemplateSlotSession(
 export function finalizeTemplateSlotSession(
 	value: string,
 	session: TemplateSlotSessionState | null,
-	options?: { preserveSpacing: boolean; onEdit?: SlotEdit },
+	options?: {
+		preserveSpacing: boolean;
+		onEdit?: SlotEdit;
+		joinable?: (at: number) => boolean;
+	},
 ): string {
 	if (!session) return value;
 	const mirrored = mirrorAllGroups(value, session.slots, options?.onEdit);
@@ -318,5 +329,6 @@ export function finalizeTemplateSlotSession(
 		mirrored.slots,
 		options?.preserveSpacing,
 		options?.onEdit,
+		options?.joinable,
 	);
 }
