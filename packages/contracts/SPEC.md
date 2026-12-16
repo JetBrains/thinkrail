@@ -857,7 +857,10 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   `anchorText` — the kept-newest occurrence's jump anchor) and **`MessageHit`** (a full-text
   conversation match; assistant-only — a user-role hit only ever duplicates its own `PromptHit`'s text,
   so the jump affordance lives there instead; `messageIndex` anchors jump-to-message into
-  `session.getMessages` order, `anchorText` makes the anchor drift-tolerant), and
+  `session.getMessages` order, `anchorText` makes the anchor drift-tolerant; from
+  **`FUZZY_HISTORY_PROTOCOL_VERSION`** (v148) every hit carries its matched characters as `ranges` over
+  `text` and a message hit `snippetRanges` over `snippet`, `[start, end)` UTF-16 offsets), **`HistorySort`**
+  (`relevance` / `recency`), and
   **`HistorySearchResult`** (the prompts + full-text messages sections, with totals and indexing status);
   the **search palette DTOs** (`SEARCH_PROTOCOL_VERSION`, v106): **`SearchKind`** (`transcript` / `file` /
   `spec` / `section` / `plan` — chats and workspaces are the palette's own rows; `section` from
@@ -1263,8 +1266,9 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   substring over the same one root as the `file` kind; answers `{ seq }` at once or `{ seq, superseded }`
   for a `seq` older than the client's latest, and streams the matches on the addressed
   `search.textResults` push; `seq` is the client's monotonic counter, never reused across a reload) /
-  **`history.search`** (the prompt-recall + conversation-search read; results capped,
-  recency-ordered; the messages section is assistant-only — a user-role hit surfaces as a jumpable
+  **`history.search`** (the prompt-recall + conversation-search read; fzf-style query, results capped
+  and ranked by match quality with a recency tiebreak, or by recency alone with `sort: "recency"` (v148;
+  an older host ignores the field and orders by recency); the messages section is assistant-only — a user-role hit surfaces as a jumpable
   `PromptHit` instead, never a separate `MessageHit`) / the **`review.*` set** — **`get`** (the open
   review + comments, lazily created; re-anchored on read) / **`commentAdd`**/**`commentUpdate`**/
   **`commentDelete`** (authoring + manual resolve/dismiss; delete is DRAFT-only — a sent comment is a

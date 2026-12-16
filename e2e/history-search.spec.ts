@@ -782,3 +782,56 @@ test("with the scope picker open a press closes only the picker, and a press on 
 	await page.keyboard.press("Escape");
 	await expect(overlay).toBeHidden();
 });
+
+test("fuzzy recall highlights the matched characters, Alt+S switches best match and recent, Ctrl+N/Ctrl+P step the selection, and the history button reads pressed while open", async ({
+	page,
+}) => {
+	const input = await openSeededClosedChat(page, [
+		{ role: "user", text: "migrate the zebra index", timestamp: 1_700_600_000_000 },
+		{ role: "assistant", text: "Migrated.", timestamp: 1_700_600_001_000 },
+		{ role: "user", text: "fix thezebra parser", timestamp: 1_700_600_002_000 },
+		{ role: "assistant", text: "Fixed.", timestamp: 1_700_600_003_000 },
+	]);
+	const overlay = page.getByTestId("history-overlay");
+	const query = page.getByTestId("history-query");
+	const button = page.getByTestId("history-open");
+	const sortBadge = page.getByTestId("history-sort");
+	const prompts = page.locator('[data-testid="history-item"][data-kind="prompt"]');
+
+	await expect(button).toHaveAttribute("aria-pressed", "false");
+	await button.click();
+	await expect(overlay).toBeVisible();
+	await expect(button).toHaveAttribute("aria-pressed", "true");
+	await expect(button).toHaveAttribute("data-selected", "true");
+	await expect(sortBadge).toHaveAttribute("data-sort", "relevance");
+
+	await query.fill("zbi");
+	await expect(prompts).toHaveCount(1);
+	await expect(prompts.first().locator("mark")).toHaveText(["z", "b", "i"]);
+
+	await query.fill("zebra");
+	await expect(prompts).toHaveCount(2);
+	await expect(prompts).toHaveText([/migrate the zebra index/, /fix thezebra parser/]);
+	await expect(prompts.first().locator("mark")).toHaveText(["zebra"]);
+
+	await query.press("Alt+s");
+	await expect(sortBadge).toHaveAttribute("data-sort", "recency");
+	await expect(prompts).toHaveText([/fix thezebra parser/, /migrate the zebra index/]);
+	await sortBadge.click();
+	await expect(sortBadge).toHaveAttribute("data-sort", "relevance");
+	await expect(query).toBeFocused();
+	await expect(prompts).toHaveText([/migrate the zebra index/, /fix thezebra parser/]);
+
+	await expect(prompts.nth(0)).toHaveAttribute("data-selected", "true");
+	await query.press("Control+n");
+	await expect(prompts.nth(1)).toHaveAttribute("data-selected", "true");
+	await query.press("Control+p");
+	await expect(prompts.nth(0)).toHaveAttribute("data-selected", "true");
+	await expect(overlay).toBeVisible();
+	await expect(page.getByTestId("search-palette")).toHaveCount(0);
+
+	await query.press("Escape");
+	await expect(overlay).toBeHidden();
+	await expect(button).toHaveAttribute("aria-pressed", "false");
+	await expect(input).toHaveValue("");
+});

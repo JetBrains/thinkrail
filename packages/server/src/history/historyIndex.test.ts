@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { AssistantMessage, SystemMessage, Usage } from "@earendil-works/pi-ai";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { extractSession } from "./extract";
-import { getHistoryIndex, HistoryIndex, makeSnippet, matchesTerms } from "./historyIndex";
+import { getHistoryIndex, HistoryIndex, makeSnippet } from "./historyIndex";
 import { defaultSessionDirFor, writeFixtureSession } from "./testFixtures";
 
 const allowAll = () => true;
@@ -372,6 +372,132 @@ describe("HistoryIndex.search", () => {
 		}
 	});
 
+	test("fuzzy-recalls a prompt and reports its matched characters", async () => {
+		writeFixtureSession(dir, {
+			id: "sess-a",
+			cwd: "/repo/a",
+			messages: [{ role: "user", text: "git commit -m wip", timestamp: 1000 }],
+		});
+
+		const result = await new HistoryIndex(dir).search({
+			query: "gtcm",
+			filter: allowAll,
+			labels: noLabels,
+		});
+
+		expect(result.prompts.map((p) => p.text)).toEqual(["git commit -m wip"]);
+		expect(result.prompts[0]?.ranges).toEqual([
+			[0, 1],
+			[2, 3],
+			[4, 5],
+			[12, 13],
+		]);
+	});
+
+	test("ranks by match quality with a recency tiebreak, or by recency alone on request", async () => {
+		writeFixtureSession(dir, {
+			id: "sess-a",
+			cwd: "/repo/a",
+			messages: [
+				{ role: "user", text: "deploy to prod", timestamp: 1000 },
+				{ role: "user", text: "deploy to staging", timestamp: 2000 },
+				{ role: "user", text: "redeployed it", timestamp: 3000 },
+				{ role: "assistant", text: "it was redeployed", timestamp: 3500 },
+				{ role: "assistant", text: "the deploy finished", timestamp: 1500 },
+			],
+		});
+		const index = new HistoryIndex(dir);
+		const search = (sort?: "recency") =>
+			index.search({
+				query: "deploy",
+				filter: allowAll,
+				labels: noLabels,
+				...(sort ? { sort } : {}),
+			});
+
+		const relevance = await search();
+		expect(relevance.prompts.map((p) => p.timestamp)).toEqual([2000, 1000, 3000]);
+		expect(relevance.messages.map((m) => m.timestamp)).toEqual([1500, 3500]);
+
+		const recency = await search("recency");
+		expect(recency.prompts.map((p) => p.timestamp)).toEqual([3000, 2000, 1000]);
+		expect(recency.messages.map((m) => m.timestamp)).toEqual([3500, 1500]);
+		expect(recency.prompts[0]?.ranges).toEqual([[2, 8]]);
+	});
+
+	test("dedupes prompts keeping the newest before ranking them", async () => {
+		writeFixtureSession(dir, {
+			id: "sess-a",
+			cwd: "/repo/a",
+			messages: [
+				{ role: "user", text: "fix the bug", timestamp: 1000 },
+				{ role: "user", text: "fixed a bug", timestamp: 2000 },
+				{ role: "user", text: "fix  the   bug", timestamp: 3000 },
+			],
+		});
+
+		const result = await new HistoryIndex(dir).search({
+			query: "'fix bug",
+			filter: allowAll,
+			labels: noLabels,
+		});
+
+		expect(result.prompts.map((p) => [p.text, p.timestamp])).toEqual([
+			["fix  the   bug", 3000],
+			["fixed a bug", 2000],
+		]);
+		expect(result.promptTotal).toBe(2);
+	});
+
+	test("a message hit's snippet ranges point at the matched characters it shows", async () => {
+		const text = `${"padding ".repeat(40)}ship the release ${"tail ".repeat(40)}`;
+		writeFixtureSession(dir, {
+			id: "sess-a",
+			cwd: "/repo/a",
+			messages: [{ role: "assistant", text, timestamp: 1000 }],
+		});
+
+		const result = await new HistoryIndex(dir).search({
+			query: "shiprel",
+			filter: allowAll,
+			labels: noLabels,
+		});
+
+		const hit = result.messages[0];
+		expect(hit?.snippet.startsWith("…")).toBe(true);
+		expect(hit?.ranges?.map(([start, end]) => text.slice(start, end))).toEqual(["ship", "rel"]);
+		expect(hit?.snippetRanges?.map(([start, end]) => hit.snippet.slice(start, end))).toEqual([
+			"ship",
+			"rel",
+		]);
+	});
+
+	test("extended syntax applies end to end, and a negation-only query lists the rest by recency", async () => {
+		writeFixtureSession(dir, {
+			id: "sess-a",
+			cwd: "/repo/a",
+			messages: [
+				{ role: "user", text: "deploy to staging", timestamp: 1000 },
+				{ role: "user", text: "deploy to prod", timestamp: 2000 },
+				{ role: "user", text: "write the changelog", timestamp: 3000 },
+				{ role: "assistant", text: "staging is green", timestamp: 4000 },
+			],
+		});
+		const index = new HistoryIndex(dir);
+
+		const anchored = await index.search({
+			query: "^deploy !staging",
+			filter: allowAll,
+			labels: noLabels,
+		});
+		expect(anchored.prompts.map((p) => p.text)).toEqual(["deploy to prod"]);
+
+		const negated = await index.search({ query: "!staging", filter: allowAll, labels: noLabels });
+		expect(negated.prompts.map((p) => p.text)).toEqual(["write the changelog", "deploy to prod"]);
+		expect(negated.prompts.every((p) => p.ranges === undefined)).toBe(true);
+		expect(negated.messages).toHaveLength(0);
+	});
+
 	test("scope labels (workspaceId/projectId) are merged onto every hit", async () => {
 		writeFixtureSession(dir, {
 			id: "sess-a",
@@ -402,28 +528,36 @@ describe("getHistoryIndex", () => {
 	});
 });
 
-describe("matchesTerms", () => {
-	test("requires every term to be a case-insensitive substring", () => {
-		expect(matchesTerms("Fix the Bug", ["fix", "bug"])).toBe(true);
-		expect(matchesTerms("fix the bug", ["fix", "typo"])).toBe(false);
-	});
-
-	test("an empty term is vacuously true (empty-query semantics)", () => {
-		expect(matchesTerms("anything at all", [""])).toBe(true);
-	});
-});
-
 describe("makeSnippet", () => {
-	test("windows around the first case-insensitive match", () => {
-		expect(makeSnippet("aaa NEEDLE bbb", "needle")).toBe("aaa NEEDLE bbb");
+	test("windows around the focus and carries the ranges it shows", () => {
+		expect(makeSnippet("aaa NEEDLE bbb", [4, 10], [[4, 10]])).toEqual({
+			snippet: "aaa NEEDLE bbb",
+			ranges: [[4, 10]],
+		});
 	});
 
-	test("truncates with ellipses when the match is far from either edge", () => {
+	test("truncates with ellipses and shifts ranges past the leading ellipsis", () => {
 		const text = `${"a".repeat(200)} needle ${"b".repeat(200)}`;
-		const snippet = makeSnippet(text, "needle", 10);
-		expect(snippet).toContain("needle");
+		const { snippet, ranges } = makeSnippet(
+			text,
+			[201, 207],
+			[
+				[0, 1],
+				[201, 207],
+			],
+			10,
+		);
 		expect(snippet.startsWith("…")).toBe(true);
 		expect(snippet.endsWith("…")).toBe(true);
-		expect(snippet.length).toBeLessThan(text.length);
+		expect(ranges).toHaveLength(1);
+		const [start, end] = ranges[0] ?? [0, 0];
+		expect(snippet.slice(start, end)).toBe("needle");
+	});
+
+	test("without a focus it is the text's head and shows no ranges", () => {
+		expect(makeSnippet("x".repeat(300), null)).toEqual({
+			snippet: `${"x".repeat(120)}…`,
+			ranges: [],
+		});
 	});
 });

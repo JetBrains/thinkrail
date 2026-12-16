@@ -2338,6 +2338,8 @@ export type HistoryScope =
 	| { kind: "project"; projectId: string }
 	| { kind: "all" };
 
+export type HistorySort = "relevance" | "recency";
+
 export interface PromptHit {
 	text: string;
 	timestamp: number;
@@ -2348,6 +2350,8 @@ export interface PromptHit {
 	cwd: string;
 	messageIndex?: number;
 	anchorText?: string;
+	/** Matched characters of `text` as `[start, end)` UTF-16 offsets; absent below `FUZZY_HISTORY_PROTOCOL_VERSION`. */
+	ranges?: [number, number][];
 }
 
 export interface MessageHit extends PromptHit {
@@ -2355,6 +2359,8 @@ export interface MessageHit extends PromptHit {
 	snippet: string;
 	messageIndex: number;
 	anchorText: string;
+	/** `ranges` translated into `snippet`'s offsets, for the matches the snippet shows. */
+	snippetRanges?: [number, number][];
 }
 
 export const MAX_HISTORY_LIMIT = 200;

@@ -52,6 +52,7 @@ import {
 	FS_MUTATIONS_PROTOCOL_VERSION,
 	FS_OPEN_EXTERNALLY_PROTOCOL_VERSION,
 	FS_REVEAL_PROTOCOL_VERSION,
+	FUZZY_HISTORY_PROTOCOL_VERSION,
 	GITHUB_STAR_PROTOCOL_VERSION,
 	HOST_ENVIRONMENT_PROTOCOL_VERSION,
 	HOST_UPDATE_RUN_PROTOCOL_VERSION,
@@ -131,6 +132,7 @@ import {
 	type WsErrorCode,
 	type WsErrorDetailFor,
 	type WsErrorReasons,
+	type WsParams,
 	type WsResponse,
 } from "./wsProtocol";
 
@@ -1000,6 +1002,17 @@ test("the context breakdown is pinned to v146", () => {
 });
 
 test("the Resources layout tool is pinned to v147", () => {
-	expect(PROTOCOL_VERSION).toBe(147);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(147);
 	expect(RESOURCES_TOOL_PROTOCOL_VERSION).toBe(147);
+});
+
+test("fuzzy history search is pinned to v148", () => {
+	expect(PROTOCOL_VERSION).toBe(148);
+	expect(FUZZY_HISTORY_PROTOCOL_VERSION).toBe(148);
+	const params: WsParams<"history.search"> = {
+		query: "gtcm",
+		scope: { kind: "all" },
+		sort: "recency",
+	};
+	expect(params.sort).toBe("recency");
 });

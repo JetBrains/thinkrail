@@ -40,6 +40,7 @@ import {
 	selectPickerModels,
 	selectQuestionMayClaimFocus,
 	selectSkillsStale,
+	selectSupportsHistorySort,
 	selectSupportsMcp,
 	selectSupportsServerFallbackRepair,
 	selectWorkspaceById,
@@ -204,6 +205,7 @@ export default function ChatView({
 	const canRenameChat = useAppStore(selectCanRenameChat);
 	const supportsMcp = useAppStore(selectSupportsMcp);
 	const supportsFallbackRepair = useAppStore(selectSupportsServerFallbackRepair);
+	const supportsHistorySort = useAppStore(selectSupportsHistorySort);
 	const composerGrowthLimit = useAppStore((state) => state.composerGrowthLimit);
 	const questionPanelHeight = useAppStore((state) => state.questionPanelHeight);
 	const [dockTarget, setDockTarget] = useState<HTMLDivElement | null>(null);
@@ -418,6 +420,7 @@ export default function ChatView({
 		setQuery,
 		cycleScope,
 		setScope,
+		toggleSort,
 		toggleStage,
 		moveSelection,
 		openMessage,
@@ -905,6 +908,7 @@ export default function ChatView({
 			workspaceNames={workspaceNames}
 			onQueryChange={setQuery}
 			onSetScope={setScope}
+			onToggleSort={supportsHistorySort ? toggleSort : undefined}
 			onToggleStage={toggleStage}
 			onMoveSelection={moveSelection}
 			onClose={onDismissHistory}
@@ -957,6 +961,7 @@ export default function ChatView({
 			pullRequestNotice={t("chat.prCompletion.busyWorkspace")}
 			collapsible={composerCollapse}
 			holdOpen={historyState.open}
+			historyOpen={historyState.open}
 			focusKeys={composerKeys}
 			activity={liveActivity?.status ?? null}
 			activityPreview={
