@@ -569,7 +569,8 @@ content and their own controls, which a treeitem's name would flatten and its ro
   region's default landing, and F6 returns to the item through the region's remembered focus
   ([[submodule-web-shell]]) — **unless a docked question waits**: its `[data-focus-claim]` (the current
   option) wins F6, Mod+1…9 and the recovery safety net, so the keyboard lands where the agent is blocked.
-- **Ways in.** A bare Esc in the composer with no mention or slash menu and no slot session open leaves it
+- **Ways in.** A bare Esc in the composer with no mention or slash menu, no slot session open and no live
+  table claiming it (*Live tables*) leaves it
   for the feed: the feed carries `data-focus-park`, the shell's landing for a field's Esc
   ([[submodule-web-shell]], *Esc leaves a text field*), so the composer has no code for it. Focus rests on
   the feed with no ring and the draft and caret stay; `F` starts hint mode at once and ↑/↓ or j/k start
@@ -1617,7 +1618,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   across the first 16,000 visible UTF-16 units, skipping inline lexing of lines over 4,000. This bounds
   work on expanded logs without limiting input. For multiline browser input, use the event's target range
   or the current DOM selection: the model can still hold the old caret before `selectionchange` arrives.
-  For the same reason, reconcile the browser caret before Escape or a shortcut can move focus away.
+  For the same reason, reconcile the browser caret before Escape or a shortcut can move focus away —
+  except at a live table's gap (*Live tables*), which no DOM caret can express.
   Yield unclaimed Escape to the shell instead of letting ProseMirror consume it. On a single line Home
   explicitly selects the start, which ProseMirror otherwise mistook for an accidental reset after focus.
 - **Composer source structure** (`composerSource.ts`, `composerTable.ts`, plugins in
@@ -1633,8 +1635,10 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   from the unchanged text and replaces only the differing range, restoring the selection by offset, so
   typing `|`, a newline or a delimiter row restructures without changing text and an incomplete table
   stays editable source. The cell holding the caret keeps spaces and tabs typed at its edges as an
-  in-progress edit, so a multi-word cell edit never strands the caret in hidden padding; the next edit
-  elsewhere returns them to padding, while existing padding never moves into a cell. Never during IME
+  in-progress edit, so a multi-word cell edit never strands the caret in hidden padding, and a cleared
+  cell keeps the caret wherever it stood in its padding (an empty cell's canonical anchor, pipe plus one
+  space, yields to it); the next edit elsewhere returns them to padding, while existing padding never
+  moves into a cell. Never during IME
   composition: its end triggers the pass, merged into the composition's undo step. Never after undo or
   redo either: history restores documents that were already structured, and ProseMirror files a step
   appended to them under the opposite branch without remapping the rest. Recognition scans lines once,
@@ -1646,11 +1650,12 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   `@tiptap/pm/tables` stays unused: its cell map and `fixTables` normalization add cells, which
   contradicts literal GFM rows. Edits crossing textblocks (a selection over cells, typing, Enter or
   Shift+Enter, paste, cut, drop or Backspace/Delete at an edge, dictation) apply as one source-range
-  replacement; within a textblock native editing stays. The composer owns its keymap: Tiptap's core keymap stays off,
+  replacement — except the live grid edits under *Live tables*; within a textblock native editing stays. The composer owns its keymap: Tiptap's core keymap stays off,
   because its block commands (`exitCode`, `joinBackward`, `clearNodes`) were inert only while the schema
   held one block. Fences and other Markdown remain text in this slice.
-- **Live Markdown** is an editor-level presentation flag (`liveMarkdown` prop, default on; the setting
-  arrives separately) held in plugin state and mirrored as the root's `data-live-markdown`. Switching is a
+- **Live Markdown** is an editor-level presentation flag (`liveMarkdown` prop; `ChatView` passes Settings ›
+  Chat › **Live Markdown**, the client-local `composerLiveMarkdown`, on by default — [[submodule-web-store]])
+  held in plugin state and mirrored as the root's `data-live-markdown`. Switching is a
   meta-only transaction: no document step, no new `EditorState`, undo, chips and selection intact. Live,
   cells form a grid aligned by the delimiter row while syntax nodes and the delimiter row are not
   rendered, and Backspace/Delete do not cross a cell or table edge. Navigation that lands in hidden
@@ -1658,9 +1663,76 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   a delimiter row) instead shows that one table as source, a node decoration kept until the selection
   leaves the table. Either way the caret never rests where nothing is drawn. Off, the same nodes flow as
   literal source lines and every character is editable; an edge Backspace/Delete removes the
-  neighbouring source character. Presentation is CSS and attributes only, so switching never replaces DOM.
-  An external draft reset builds a fresh state that carries the flag, so off mode keeps its caret at the
-  literal end.
+  neighbouring source character. Presentation is CSS and attributes only, so switching never replaces DOM;
+  live tables add `table`/`row`/`columnheader`/`cell` roles the same way. Switching on never moves a
+  selection that touches syntax: every table holding a selection end in its syntax shows as source
+  instead (two at once when a range spans tables), for as long as either end stays in it — later
+  updates included — so a range made in source stays a literal selection; only a caret at the very end
+  of a final table, after its last syntax, becomes the gap below. An external draft reset builds a fresh state with the flag the
+  hook is given — never the editor's stale default — so a mount with the preference off keeps its caret
+  at the literal end, and the hook reports the caret the state actually holds.
+- **Live tables** (`composerTableEdit.ts`, keys in `composerContext.ts`, `ComposerTableBar.tsx`) — live
+  Markdown only, never in a table shown as source or off; every edit is a minimal source edit.
+  - **Gap below a final table.** A table that ends the draft has a ProseMirror `GapCursor` after it (drawn
+    as a blinking caret line, `data-composer-gap`; no gapcursor plugin, so no gaps inside rows): reached
+    by Tab past the last cell, Right at the end of the last cell, Down in the last row, a click below the
+    table, and by a paste, drop, reset, switch on, undo or programmatic focus at the draft's end that
+    would otherwise rest in the table's trailing syntax (a last cell without a closing pipe keeps the
+    caret). Reaching it changes no text; Left, Up, Backspace (with any modifier) and Shift+Tab return to
+    the last cell; Escape yields to the shell; off mode turns it back into the literal end. One rule
+    (`tableGapPrefix`) prefixes text inserted there with `\n\n`, because GFM reads a line right after a
+    row as another row: typing, paste, a drop below the table, dictation, chips and the
+    `ComposerHandle` inserts (`insertAtCaret`, a `paste` edit such as Artifacts' Mention in chat or an
+    extension's) when they land at the gap — or, unfocused, at a draft end that is the gap. Never for
+    a full replacement, off mode, a table shown as source or a cell. Shift+Enter there inserts one
+    literal `\n` and nothing else; any other literal text, such as a multi-line `insertText` from text
+    replacement, dictation or assistive tools, still gets the prefix. An IME composition starting
+    there writes the prefix outside history: cancelled, it is
+    removed and the gap restored; committed, prefix and text become one undo step. Keydown caret
+    reconciliation skips the gap, and focusing the field writes the gap back to the DOM, so a Tab or
+    raw `focus()` after a reset or a click elsewhere never lets the browser move the caret to the
+    start; a click into the field still places the caret where it lands.
+  - **Contextual keys** (`runLiveKey`, a context registry later fences and lists join). Priority: IME →
+    open menu → template slot Tab/Escape → live context → shell (Shift+Tab out, recall, send). In a cell,
+    Tab/Shift+Tab select the next/previous cell's content in row order and past either end move to the
+    neighbouring block (a final table's gap; before a first table Shift+Tab falls through); Enter selects
+    the cell below and on the last row adds a row; Shift+Enter stays the literal newline; the queue keys
+    (`composer.followUp`/`interrupt`) match first. Escape releases Tab — the next Tab or Shift+Tab moves
+    focus natively — until the caret leaves its cell, the draft changes or the field refocuses; a second
+    Escape yields to the shell. The send button's key shows `composer.followUp` while a cell holds the
+    caret. The shortcut catalog lists the three table keys.
+  - **Grid edits.** A selection that partly covers a live table clears only cell content: syntax, rows
+    and the line breaks around the table stay — including the blank line ending it, so text after the
+    table never joins it as a row; text replacing it lands where the selection began. A table counts as
+    covered when the selection reaches its first and last cells and extends past it on at least one
+    side; its whole source is removed with the rest (a selection end snaps into a cell, so a first or
+    final table could otherwise never be removed). Emptying a cell without a pipe on one side shows
+    that table as source, since GFM would otherwise move the row's other values to new columns.
+    Dragging a selection that touches a live table removes it by the same rule and drops its exact
+    source text. Cut, copy, a drag's own text and drag-move carry a covered table's whole source and
+    chips, including the hidden syntax past a selection end that snapped into its edge cell: they use
+    the range the deletion removes (`liveGridRange`), so a paste after a cut restores the draft, and a
+    drop inside that range (the gap below a covered final table, say) does nothing. Otherwise they
+    carry the literal selection (a partly covered table, a cell, select-all, off/source mode). Off or
+    in a table shown as source, a drag lands at the exact text offset it was dropped on. Select-all,
+    Shift+Enter and off/source mode replace the exact range. A `|` typed into a cell that a pipe closes inserts `\|`; a backslash before it, an
+    unterminated row (still being typed) or IME composition keep it literal.
+  - **Row and column actions** (`composerTableAction`; the toolbar). New rows are `|` + two spaces per
+    header column + `|`, with the current row's indentation, below the delimiter row when the caret is in
+    the header; deleting removes the line and its leading break; the header row cannot be deleted or
+    preceded. A new column adds two spaces and a pipe per row (beside the delimiter cell, its width as
+    dashes), skipping rows too short to reach it, and adds an outer pipe only where none can hold the
+    empty cell; deleting keeps one adjacent pipe so a pipe-less row stays a table row, judged by its
+    structural pipes, never an escaped `\|` or a chip's. Cells past the header's width, which GFM
+    drops, stay editable text, but column and alignment actions are unavailable there. Alignment rewrites
+    only the column's delimiter cell, keeping its width while one dash remains; picking the current
+    alignment clears it. Each action is one undo step and leaves the caret in the affected cell.
+  - **Toolbar** (`composer-table-bar`, the `Toolbar` primitive with icon buttons): floats above the box
+    like the slot hint while focus is in the composer and a live cell holds the caret, and is hidden
+    while a menu, a slot session, upload or dictation is active or the island is collapsed. It sits after
+    the box in DOM order, so after Escape, Tab reaches it past the box's own buttons; mousedown is
+    prevented so a click keeps the editor's focus and selection, and it scrolls internally when narrow.
+    The table itself scrolls horizontally inside the field rather than widening it.
 - **Adaptive composer geometry** (`Composer`) — an idle draft that fits one visual line renders as a
   shared two-tier shell: a full-width, one-visual-line message row above a stable action footer. The
   model · effort pill is the footer's one left-hand trigger; History and Send remain explicit on the right. A wrap, explicit
@@ -1704,6 +1776,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     and a window blur never collapses it. Island buttons and the island's frame `preventDefault` on mousedown so a
     click never expands the box under the pointer (the frame then focuses the field); a press on the field's
     own text keeps native handling, so it places the caret where clicked (review finding, 2026-12); collapsing resets the field's scroll so a draft previews its start.
+    The `@` menu's items prevent mousedown too: WebKit never focuses a clicked button, so the field's blur
+    collapsed the island and dropped a mouse pick before its click landed.
   - **Model bubble** (user-settled 2026-12, round 5): the row's first element, left of the island, is a
     `ModelEffortPicker` in its `bubble` variant (`model-bubble`) — the provider glyph (16px in the 36px
     bubble) with the effort drawn **on the button's frame** (`EffortFrame`, user-settled 2026-12,
@@ -1882,7 +1956,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   **Composer keys** are the local keys of scope `composer`: `composer.followUp` (`Mod+Enter`) and
   `composer.interrupt` (`Shift+Mod+Enter`) rebind like any chord — non-typing chords, so they match in the
   editor — and the send menu shows their resolved labels; only bare Enter (send, or steer while
-  streaming) and Shift+Enter (newline) are locked, and a `Mod+Enter` left unbound by a rebind does nothing.
+  streaming; in a live table cell it moves down) and Shift+Enter (newline) are locked, and a `Mod+Enter`
+  left unbound by a rebind does nothing.
   **Interrupt** (`SubmitBehavior: "interrupt"`, `composer.interrupt` while streaming; plain send when
   idle; Shift+Enter alone stays newline) is the "take my message NOW" gesture pi lacks: `ChatView`
   awaits `session.abort` then sends `session.prompt` without an optimistic turn. The abort ack does not

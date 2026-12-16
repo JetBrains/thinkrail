@@ -160,6 +160,7 @@ export default function ChatView({
 		(s) => s.sessions[sessionId]?.draftChips ?? EMPTY_RUNTIME.draftChips,
 	);
 	const composerCollapse = useAppStore((s) => s.composerCollapse);
+	const composerLiveMarkdown = useAppStore((s) => s.composerLiveMarkdown);
 	const composerEdit = useAppStore((s) => s.sessions[sessionId]?.composerEdit ?? null);
 	const imageDraft = useAppStore(
 		(s) => s.sessions[sessionId]?.promptImages ?? EMPTY_RUNTIME.promptImages,
@@ -974,6 +975,7 @@ export default function ChatView({
 			pullRequests={pullRequests}
 			pullRequestNotice={t("chat.prCompletion.busyWorkspace")}
 			collapsible={composerCollapse}
+			liveMarkdown={composerLiveMarkdown}
 			holdOpen={historyState.open}
 			focusKeys={composerKeys}
 			activity={liveActivity?.status ?? null}

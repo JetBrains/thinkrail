@@ -106,6 +106,7 @@ export interface ChatPageProps {
 	onGrowthLimit: (limit: ComposerGrowthLimit) => void;
 	onPanelHeight: (height: number) => Promise<boolean>;
 	collapse?: SwitchControl | undefined;
+	liveMarkdown?: SwitchControl | undefined;
 	repeatHints?: RepeatHintsControl | undefined;
 }
 
@@ -132,6 +133,7 @@ export function ChatPage({
 	onGrowthLimit,
 	onPanelHeight,
 	collapse,
+	liveMarkdown,
 	repeatHints,
 }: ChatPageProps) {
 	const t = useT();
@@ -176,6 +178,22 @@ export function ChatPage({
 							/>
 						}
 						reset={collapse.reset}
+					/>
+				) : null}
+				{liveMarkdown ? (
+					<SettingsRow
+						{...settingProps(t, SETTING.composerLiveMarkdown)}
+						testId="composer-live-markdown-row"
+						control={
+							<Switch
+								checked={liveMarkdown.enabled}
+								label={t("settings.chat.composerLiveMarkdown")}
+								testId="composer-live-markdown-toggle"
+								tabIndex={0}
+								onCheckedChange={liveMarkdown.onChange}
+							/>
+						}
+						reset={liveMarkdown.reset}
 					/>
 				) : null}
 				<SettingsRow
@@ -253,6 +271,9 @@ export function ChatSettings() {
 	const composerCollapse = useAppStore((state) => state.composerCollapse);
 	const setComposerCollapse = useAppStore((state) => state.setComposerCollapse);
 	const collapseReset = useClientPreferenceReset("composerCollapse");
+	const liveMarkdown = useAppStore((state) => state.composerLiveMarkdown);
+	const setLiveMarkdown = useAppStore((state) => state.setComposerLiveMarkdown);
+	const liveMarkdownReset = useClientPreferenceReset("composerLiveMarkdown");
 	const repeatHintsReset = useConfigReset("repeatHints", "settings.chat.repeatHintsFailed");
 
 	return (
@@ -277,6 +298,11 @@ export function ChatSettings() {
 				enabled: composerCollapse,
 				onChange: setComposerCollapse,
 				reset: collapseReset,
+			}}
+			liveMarkdown={{
+				enabled: liveMarkdown,
+				onChange: setLiveMarkdown,
+				reset: liveMarkdownReset,
 			}}
 			repeatHints={{
 				enabled: repeatHints,

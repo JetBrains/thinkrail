@@ -301,6 +301,14 @@ describe("the shortcut catalog", () => {
 		]);
 	});
 
+	test("lists the composer's live table keys beside sending and slots", () => {
+		const linux = rowsFor(false, LINUX);
+		expect(labels(linux, "composer.tableCells")).toEqual(["Tab", "Shift+Tab"]);
+		expect(labels(linux, "composer.tableRow")).toEqual(["↵"]);
+		expect(labels(linux, "composer.releaseTab")).toEqual(["Esc"]);
+		expect(linux.find((row) => row.id === "composer.tableRow")?.surface).toBe("composer");
+	});
+
 	test("spells feature keys per platform", () => {
 		const mac = rowsFor(false, MAC);
 		const linux = rowsFor(false, LINUX);

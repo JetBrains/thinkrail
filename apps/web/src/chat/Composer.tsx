@@ -55,6 +55,7 @@ import {
 import { DICTATION_EVENT } from "@/speech";
 import type { ComposerChip, PromptFile } from "@/store";
 import { withoutSentDraft } from "./attachments";
+import { ComposerTableBar } from "./ComposerTableBar";
 import {
 	activeMention,
 	type ComposerDraft,
@@ -611,7 +612,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		field: ref,
 		select: focusSelection,
 		selection,
+		gapPrefix,
 		pasteText,
+		liveKey,
+		table,
+		tableAction,
 	} = useComposerEditor({
 		draft,
 		meta: slotSession,
@@ -832,23 +837,29 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 				return;
 			}
 			const at = Math.min(caret, value.length);
-			const before = value.slice(0, at);
+			const gap = gapPrefix(at);
+			const before = value.slice(0, at) + gap;
 			const after = value.slice(at);
 			const lead = before === "" || /\s$/.test(before) ? "" : " ";
 			const trail = after === "" || /^\s/.test(after) ? "" : " ";
-			replaceRange(at, at, `${lead}${text}${trail}`);
+			replaceRange(at, at, `${gap}${lead}${text}${trail}`);
 		},
 		applyEdit: (kind, text, ranges) => {
 			const range = selection();
-			if (kind === "replace") replaceDraft(text, text.length, !!range, ranges);
-			else
-				replaceRange(
-					range?.start ?? value.length,
-					range?.end ?? value.length,
-					text,
-					ranges,
-					!!range,
-				);
+			if (kind === "replace") {
+				replaceDraft(text, text.length, !!range, ranges);
+				return;
+			}
+			const from = range?.start ?? value.length;
+			const to = range?.end ?? value.length;
+			const gap = from === to ? gapPrefix(from) : "";
+			const shift = gap.length;
+			const chips = ranges?.map((chip) => ({
+				...chip,
+				from: chip.from + shift,
+				to: chip.to + shift,
+			}));
+			replaceRange(from, to, gap + text, chips, !!range);
 		},
 		insertAndSubmit: (text: string, behavior: SubmitBehavior) =>
 			uploading
@@ -965,6 +976,10 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		}
 		if (fixed && prMenuOpen && prCompletion.handleKeyDown(e)) return;
 		if (fixed && slashOpen && slashCompletion.handleKeyDown(e)) return;
+		if (fixed && !menuOpen && liveKey(e)) {
+			e.preventDefault();
+			return;
+		}
 		const shiftTabOut = composerShiftTabOut(e, menuOpen || slotsActive);
 		if (shiftTabOut && (onShiftTabOut?.() || chipsRef.current?.focus())) {
 			e.preventDefault();
@@ -1127,6 +1142,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 							key={candidate.path}
 							type="button"
 							data-testid="mention-item"
+							onMouseDown={(event) => event.preventDefault()}
 							onClick={() => pickMention(candidate)}
 							className={`flex min-h-menu-row w-full items-center gap-8 rounded-sm px-8 text-left tr-text-ui focus-visible:focus-ring-inset ${index === mentionActiveIndex ? "bg-control-bg-selected text-text-default" : "text-text-muted"}`}
 						>
@@ -1402,9 +1418,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 								<span className={cn(WIDE_ONLY, collapsed && "hidden")}>
 									{isStreaming ? t("chat.composer.steer") : t("chat.composer.send")}
 								</span>
-								<kbd aria-hidden className={cn(KEYCAP, WIDE_ONLY, collapsed && "hidden")}>
-									<EnterKey className="size-12" />
-								</kbd>
+								{table && isStreaming ? null : (
+									<kbd aria-hidden className={cn(KEYCAP, WIDE_ONLY, collapsed && "hidden")}>
+										{table ? keys.label("composer.followUp") : <EnterKey className="size-12" />}
+									</kbd>
+								)}
 							</button>
 							{sendMenu ? (
 								<Popover open={sendMenuOpen} onOpenChange={setSendMenuOpen}>
@@ -1475,6 +1493,13 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					</div>
 				) : null}
 			</div>
+			{table && focusInside && !menuOpen && !slots && !collapsed && !uploading && !dictating ? (
+				<ComposerTableBar
+					focus={table}
+					onAction={tableAction}
+					className={cn("absolute left-12", top ? "top-full mt-4" : "bottom-full mb-4")}
+				/>
+			) : null}
 		</fieldset>
 	);
 });

@@ -82,6 +82,14 @@ function inlineLength(node: PMNode): number {
 	return isComposerChip(node) ? chipText(node).length : 0;
 }
 
+export function sourceLength(node: PMNode): number {
+	let length = 0;
+	node.forEach((child) => {
+		length += inlineLength(child);
+	});
+	return length;
+}
+
 function writeFragment(fragment: Fragment, out: { text: string; chips: ComposerChip[] }): void {
 	fragment.forEach((node, _offset, index) => {
 		if (index > 0 && joinsLines(node)) out.text += "\n";
@@ -118,10 +126,7 @@ function sourceMap(doc: PMNode): SourceMap {
 	const spans: Span[] = [];
 	let offset = 0;
 	const add = (node: PMNode, pos: number) => {
-		let length = 0;
-		node.forEach((child) => {
-			length += inlineLength(child);
-		});
+		const length = sourceLength(node);
 		spans.push({ node, pos, start: offset, end: offset + length });
 		offset += length;
 	};
@@ -265,7 +270,13 @@ function heldCell(
 	cell: ComposerTableRange,
 	hold?: ComposerTableRange,
 ): ComposerTableRange {
-	if (!hold || hold.from > cell.from || cell.to > hold.to) return cell;
+	if (!hold) return cell;
+	if (cell.from === cell.to) {
+		const from = Math.min(cell.from, hold.from);
+		const to = Math.max(cell.to, hold.to);
+		return PADDING.test(text.slice(from, to)) ? hold : cell;
+	}
+	if (hold.from > cell.from || cell.to > hold.to) return cell;
 	const padding =
 		PADDING.test(text.slice(hold.from, cell.from)) && PADDING.test(text.slice(cell.to, hold.to));
 	return padding ? hold : cell;
@@ -412,8 +423,10 @@ export function composerStructureTransaction(state: EditorState): Transaction | 
 	const head = toTextOffset(doc, selection.head);
 	const tr = replaceDocument(state.tr, next);
 	return tr.setSelection(
-		selection instanceof AllSelection
-			? new AllSelection(tr.doc)
-			: TextSelection.create(tr.doc, toDocPos(tr.doc, anchor), toDocPos(tr.doc, head)),
+		selection instanceof TextSelection
+			? TextSelection.create(tr.doc, toDocPos(tr.doc, anchor), toDocPos(tr.doc, head))
+			: selection instanceof AllSelection
+				? new AllSelection(tr.doc)
+				: selection.map(tr.doc, tr.mapping),
 	);
 }

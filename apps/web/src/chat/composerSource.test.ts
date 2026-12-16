@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { getSchema } from "@tiptap/core";
+import { GapCursor } from "@tiptap/pm/gapcursor";
 import { redo, undo, undoDepth } from "@tiptap/pm/history";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { AllSelection, EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
@@ -8,6 +9,7 @@ import {
 	composerExtensions,
 	composerKeyBindings,
 	composerPlugins,
+	insertComposerText,
 	pasteComposerText,
 } from "./composerDocument";
 import type { ComposerDraft } from "./composerDraft";
@@ -302,16 +304,27 @@ describe("editing through cells", () => {
 		expect(cells(view.state.doc)[2]).toEqual(["G", "ET", "/a \\| b", ""]);
 	});
 
-	test("a selection across cells copies and deletes exactly its source range", () => {
+	test("a selection across cells copies its exact source; live it clears only cell content, off the whole range", () => {
 		const view = viewOf(DRAFT, 0);
 		const from = SOURCE.indexOf("thod");
 		const to = SOURCE.indexOf("ath") + 1;
 		select(view, from, to);
 		expect(composerSliceText(view.state.selection.content())).toBe(SOURCE.slice(from, to));
 		expect(press(view, "Backspace")).toBe(true);
-		expect(text(view)).toBe(SOURCE.slice(0, from) + SOURCE.slice(to));
+		expect(text(view)).toBe(SOURCE.replace("| Method |  Path", "| Me |  th"));
 		undo(view.state, view.dispatch);
 		expect(text(view)).toBe(SOURCE);
+		select(view, from, to);
+		pasteComposerText(view, "X");
+		expect(text(view)).toBe(SOURCE.replace("| Method |  Path", "| MeX |  th"));
+		undo(view.state, view.dispatch);
+		expect(text(view)).toBe(SOURCE);
+
+		view.dispatch(setLiveMarkdown(view.state.tr, false));
+		select(view, from, to);
+		expect(press(view, "Backspace")).toBe(true);
+		expect(text(view)).toBe(SOURCE.slice(0, from) + SOURCE.slice(to));
+		undo(view.state, view.dispatch);
 		select(view, from, to);
 		pasteComposerText(view, "X");
 		expect(text(view)).toBe(`${SOURCE.slice(0, from)}X${SOURCE.slice(to)}`);
@@ -425,18 +438,149 @@ describe("editing through cells", () => {
 		}
 	});
 
-	test("an external reset keeps the live Markdown flag; only live mode snaps the caret out of syntax", () => {
+	test("an external reset takes the requested live Markdown flag and never snaps an off caret into a cell", () => {
 		const source = "| k | v |\n|---|---|\n| x | y |";
 		const doc = composerContent(schema, { text: source, chips: [] });
-		const off = viewOf({ text: "", chips: [] });
-		off.dispatch(setLiveMarkdown(off.state.tr, false));
-		const reset = resetComposerState(off.state, doc);
+		const fresh = viewOf({ text: "", chips: [] });
+		expect(isLiveMarkdown(fresh.state)).toBe(true);
+		const reset = resetComposerState(fresh.state, doc, false);
 		expect(isLiveMarkdown(reset)).toBe(false);
 		expect(reset.doc).toBe(doc);
+		expect(reset.selection.$head.parent.type.name).toBe(COMPOSER_SYNTAX);
 		expect(toTextOffset(reset.doc, reset.selection.head)).toBe(source.length);
-		const live = resetComposerState(viewOf({ text: "", chips: [] }).state, doc);
+		const off = viewOf({ text: "", chips: [] });
+		off.dispatch(setLiveMarkdown(off.state.tr, false));
+		const live = resetComposerState(off.state, doc, true);
 		expect(isLiveMarkdown(live)).toBe(true);
-		expect(live.selection.$head.parent.type.name).toBe(COMPOSER_CELL);
-		expect(toTextOffset(live.doc, live.selection.head)).toBe(source.indexOf("y") + 1);
+		expect(live.selection).toBeInstanceOf(GapCursor);
+		expect(toTextOffset(live.doc, live.selection.head)).toBe(source.length);
+		const text = composerContent(schema, { text: `${source}\n\nafter`, chips: [] });
+		const after = resetComposerState(off.state, text, true);
+		expect(after.selection.$head.parent.type.name).toBe(COMPOSER_LINE);
+		expect(toTextOffset(after.doc, after.selection.head)).toBe(source.length + 7);
+		const bare = composerContent(schema, { text: "a | b\n--|--\nc | d", chips: [] });
+		const cell = resetComposerState(off.state, bare, true);
+		expect(cell.selection.$head.parent.type.name).toBe(COMPOSER_CELL);
+		expect(cell.selection.$head.parent.textContent).toBe("d");
+	});
+
+	test("clearing an unevenly padded cell keeps the caret, the grid and the padding", () => {
+		const source = "|   x   | y |\n|---|---|\n| 1 | 2 |";
+		const x = source.indexOf("x");
+		const cleared = viewOf({ text: source, chips: [] }, x + 1);
+		cleared.dispatch(
+			cleared.state.tr.delete(cleared.state.selection.head - 1, cleared.state.selection.head),
+		);
+		expect(text(cleared)).toBe(source.replace("x", ""));
+		expect(cleared.state.selection.$head.parent.type.name).toBe(COMPOSER_CELL);
+		expect(showsTableSource(cleared.state, cleared.state.selection.head)).toBe(false);
+		expect(toTextOffset(cleared.state.doc, cleared.state.selection.head)).toBe(x);
+		cleared.dispatch(cleared.state.tr.insertText("z"));
+		expect(text(cleared)).toBe(source.replace("x", "z"));
+		expect(cells(cleared.state.doc)[0]).toEqual(["z", "y"]);
+
+		const spaced = viewOf({ text: source, chips: [] }, 0);
+		select(spaced, x, x + 1);
+		spaced.dispatch(spaced.state.tr.insertText(" "));
+		expect(text(spaced)).toBe(source.replace("x", " "));
+		expect(spaced.state.selection.$head.parent.type.name).toBe(COMPOSER_CELL);
+		expect(showsTableSource(spaced.state, spaced.state.selection.head)).toBe(false);
+		spaced.dispatch(spaced.state.tr.insertText("w"));
+		expect(text(spaced)).toBe(source.replace("x", " w"));
+		select(spaced, source.indexOf("1"));
+		spaced.dispatch(spaced.state.tr.insertText("!"));
+		expect(cells(spaced.state.doc)[0]).toEqual(["w", "y"]);
+	});
+
+	test("switching to live with a selection touching syntax shows that table as source and keeps the selection", () => {
+		const source = "intro\n| k | v |\n|---|---|\n| x | y |\n\nafter";
+		const view = viewOf({ text: source, chips: [] }, 0);
+		view.dispatch(setLiveMarkdown(view.state.tr, false));
+		const from = source.indexOf("tro");
+		const to = source.indexOf("-|-");
+		select(view, from, to);
+		const selection = view.state.selection;
+		view.dispatch(setLiveMarkdown(view.state.tr, true));
+		expect(view.state.selection.eq(selection)).toBe(true);
+		expect(showsTableSource(view.state, view.state.selection.head)).toBe(true);
+		expect(composerSliceText(view.state.selection.content())).toBe(source.slice(from, to));
+		select(view, source.indexOf("after"));
+		expect(showsTableSource(view.state, toDocPos(view.state.doc, source.indexOf("x")))).toBe(false);
+	});
+
+	test("switching on keeps a source caret in place unless it ends a final table, and the next edit lands there", () => {
+		const source = "| k | v |\n|---|---|\n| x | y |";
+		const ends = [source.indexOf("\n"), source.lastIndexOf("\n"), source.length];
+		for (const offset of ends) {
+			const view = viewOf({ text: source, chips: [] }, 0);
+			view.dispatch(setLiveMarkdown(view.state.tr, false));
+			select(view, offset);
+			view.dispatch(setLiveMarkdown(view.state.tr, true));
+			view.dispatch(view.state.tr);
+			view.dispatch(insertComposerText(view.state, "Z"));
+			const expected =
+				offset === source.length
+					? `${source}\n\nZ`
+					: `${source.slice(0, offset)}Z${source.slice(offset)}`;
+			expect(text(view)).toBe(expected);
+		}
+		const pasted = viewOf({ text: "| k | v |\n", chips: [] });
+		pasted.dispatch(pasted.state.tr.insertText("|---|---|\n| x | y |"));
+		select(pasted, source.indexOf("\n"));
+		expect(showsTableSource(pasted.state, pasted.state.selection.head)).toBe(true);
+		pasteComposerText(pasted, " ");
+		pasted.dispatch(insertComposerText(pasted.state, "Z"));
+		expect(text(pasted)).toBe(source.replace("| v |", "| v | Z"));
+	});
+
+	test("undo back to the literal end of a final table rests in the gap below it", () => {
+		const source = "| k | v |\n|---|---|\n| x | y |";
+		const view = viewOf({ text: source, chips: [] }, 0);
+		view.dispatch(setLiveMarkdown(view.state.tr, false));
+		select(view, source.length);
+		view.dispatch(view.state.tr.insertText("!"));
+		view.dispatch(setLiveMarkdown(view.state.tr, true));
+		undo(view.state, view.dispatch);
+		expect(text(view)).toBe(source);
+		expect(view.state.selection).toBeInstanceOf(GapCursor);
+		expect(showsTableSource(view.state, toDocPos(view.state.doc, source.indexOf("x")))).toBe(false);
+	});
+
+	test("switching on keeps a range with an end in table syntax, either way round and across two tables, through later updates", () => {
+		const source = "| k | v |\n|---|---|\n| x | y |\n\nend";
+		const two = "| a |\n|---|\n| 1 |\n\nmid\n\n| b |\n|---|\n| 2 |";
+		const cases: [string, number, number][] = [
+			[source, 1, 33],
+			[source, 33, 1],
+			[two, 1, two.lastIndexOf("|", two.lastIndexOf("\n"))],
+			[two, two.lastIndexOf("|", two.lastIndexOf("\n")), 1],
+		];
+		for (const [draft, anchor, head] of cases) {
+			const view = viewOf({ text: draft, chips: [] }, 0);
+			view.dispatch(setLiveMarkdown(view.state.tr, false));
+			select(view, anchor, head);
+			const selection = view.state.selection;
+			view.dispatch(setLiveMarkdown(view.state.tr, true));
+			view.dispatch(view.state.tr);
+			expect(view.state.selection.eq(selection)).toBe(true);
+			for (const end of [view.state.selection.$anchor, view.state.selection.$head])
+				if (end.parent.type.name === COMPOSER_SYNTAX)
+					expect(showsTableSource(view.state, end.pos)).toBe(true);
+			expect(press(view, "Backspace")).toBe(true);
+			const [from, to] = anchor < head ? [anchor, head] : [head, anchor];
+			expect(text(view)).toBe(draft.slice(0, from) + draft.slice(to));
+		}
+	});
+
+	test("a paste ending a draft with a table shows the grid and rests after it", () => {
+		const view = viewOf({ text: "", chips: [] });
+		const table = "| k | v |\n|---|---|\n| x | y |";
+		expect(pasteComposerText(view, table)).toBe(true);
+		expect(text(view)).toBe(table);
+		expect(view.state.selection).toBeInstanceOf(GapCursor);
+		expect(showsTableSource(view.state, toDocPos(view.state.doc, table.indexOf("x")))).toBe(false);
+		const typed = viewOf({ text: "| a | b |\n", chips: [] });
+		typed.dispatch(typed.state.tr.insertText("|---|---|"));
+		expect(showsTableSource(typed.state, typed.state.selection.head)).toBe(true);
 	});
 });

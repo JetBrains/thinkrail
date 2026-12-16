@@ -550,6 +550,7 @@ export const CLIENT_PREFERENCE_DEFAULTS = {
 	markdownOutlineSide: "right",
 	terminalCopyOnSelect: false,
 	composerCollapse: true,
+	composerLiveMarkdown: true,
 	resourcesCardPinned: false,
 	resourcesCardEdge: "header",
 } as const satisfies {
@@ -558,6 +559,7 @@ export const CLIENT_PREFERENCE_DEFAULTS = {
 	markdownOutlineSide: MarkdownOutlineSide;
 	terminalCopyOnSelect: boolean;
 	composerCollapse: boolean;
+	composerLiveMarkdown: boolean;
 	resourcesCardPinned: boolean;
 	resourcesCardEdge: ResourcesCardEdge;
 };
@@ -1381,6 +1383,7 @@ interface AppState {
 	terminalReplayKb: number;
 	terminalCopyOnSelect: boolean;
 	composerCollapse: boolean;
+	composerLiveMarkdown: boolean;
 	resourcesCardPinned: boolean;
 	resourcesCardEdge: ResourcesCardEdge;
 	terminalWindowsShell: TerminalWindowsShell;
@@ -1793,6 +1796,7 @@ interface AppState {
 	setDoubleShiftSearch: (enabled: boolean) => void;
 	setTerminalCopyOnSelect: (enabled: boolean) => void;
 	setComposerCollapse: (enabled: boolean) => void;
+	setComposerLiveMarkdown: (enabled: boolean) => void;
 	setResourcesCardPinned: (pinned: boolean) => void;
 	setResourcesCardEdge: (edge: ResourcesCardEdge) => void;
 	setChatMessageOrder: (order: ChatMessageOrder) => void;
@@ -2935,6 +2939,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	terminalReplayKb: DEFAULT_CONFIG.terminalReplayKb,
 	terminalCopyOnSelect: CLIENT_PREFERENCE_DEFAULTS.terminalCopyOnSelect,
 	composerCollapse: CLIENT_PREFERENCE_DEFAULTS.composerCollapse,
+	composerLiveMarkdown: CLIENT_PREFERENCE_DEFAULTS.composerLiveMarkdown,
 	resourcesCardPinned: CLIENT_PREFERENCE_DEFAULTS.resourcesCardPinned,
 	resourcesCardEdge: CLIENT_PREFERENCE_DEFAULTS.resourcesCardEdge,
 	terminalWindowsShell: DEFAULT_CONFIG.terminalWindowsShell,
@@ -5376,6 +5381,10 @@ export const useAppStore = create<AppState>((set, get) => ({
 		),
 	setComposerCollapse: (composerCollapse) =>
 		set((state) => (state.composerCollapse === composerCollapse ? state : { composerCollapse })),
+	setComposerLiveMarkdown: (composerLiveMarkdown) =>
+		set((state) =>
+			state.composerLiveMarkdown === composerLiveMarkdown ? state : { composerLiveMarkdown },
+		),
 	setResourcesCardPinned: (resourcesCardPinned) =>
 		set((state) =>
 			state.resourcesCardPinned === resourcesCardPinned ? state : { resourcesCardPinned },

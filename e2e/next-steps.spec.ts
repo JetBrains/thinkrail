@@ -11,7 +11,7 @@ import {
 	revealWorkbenchTool,
 	waitTerminalReady,
 } from "./fixtures/app";
-import { expectComposerText } from "./fixtures/composer";
+import { copyComposerText, expectComposerText } from "./fixtures/composer";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { shot } from "./fixtures/screenshots";
 import { seedWorkspaceSession } from "./fixtures/sessions";
@@ -354,6 +354,25 @@ test("Shift+click and Shift+Alt+N put a suggestion in the input instead of sendi
 	await expectComposerText(input, "Run the e2e suite");
 	await expect(page.getByTestId("composer-suggestion")).toHaveCount(2);
 	expect(promptTexts(frames)).toEqual([]);
+});
+
+test("a suggestion put in the input at the gap below a final table starts a paragraph instead of joining its last row", async ({
+	page,
+}) => {
+	await openSeededChat(page, "Table next steps", 80_000);
+	const input = page.getByTestId("chat-input");
+	const table = "| k | v |\n|---|---|\n| x | y |";
+	await input.focus();
+	await input.evaluate((el, text) => {
+		const data = new DataTransfer();
+		data.setData("text/plain", text);
+		el.dispatchEvent(
+			new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+		);
+	}, table);
+	await expect(input.locator("[data-composer-gap]")).toBeVisible();
+	await page.keyboard.press("Alt+Shift+Digit1");
+	await expect.poll(() => copyComposerText(input)).toBe(`${table}\n\nRun the e2e suite`);
 });
 
 test("switching the extension off hides the chips while the transcript row stays", async ({

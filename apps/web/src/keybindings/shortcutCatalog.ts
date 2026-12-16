@@ -715,6 +715,24 @@ export const SHORTCUT_CATALOG: readonly ShortcutCatalogEntry[] = [
 			keys: [TAB, { key: "Tab", shift: true }],
 		},
 		{
+			id: "composer.tableCells",
+			title: "shortcuts.composer.tableCells",
+			surface: "composer",
+			keys: [TAB, { key: "Tab", shift: true }],
+		},
+		{
+			id: "composer.tableRow",
+			title: "shortcuts.composer.tableRow",
+			surface: "composer",
+			keys: [ENTER],
+		},
+		{
+			id: "composer.releaseTab",
+			title: "shortcuts.composer.releaseTab",
+			surface: "composer",
+			keys: [ESCAPE],
+		},
+		{
 			id: "composer.enterTranscript",
 			title: "shortcuts.composer.enterTranscript",
 			surface: "composer",

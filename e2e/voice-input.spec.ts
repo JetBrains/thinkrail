@@ -173,6 +173,30 @@ test("dictation streams into the draft, locks it while listening, and never send
 	await expect(page.locator('[data-testid="chat-message"][data-role="user"]')).toHaveCount(0);
 });
 
+test("dictation resting below a final live table starts a paragraph instead of a table row", async ({
+	page,
+}) => {
+	await openChat(page);
+	const input = page.getByTestId("chat-input");
+	await expect(composerMic(page)).toHaveAttribute("data-mic-state", /^(offer|ready)$/);
+	if ((await composerMic(page).getAttribute("data-mic-state")) === "offer")
+		await installVoice(page);
+	await input.fill("| k | v |\n|---|---|\n| x | y |");
+	await expect(input.locator("[data-composer-cell]")).toHaveCount(4);
+	const field = await input.boundingBox();
+	if (!field) throw new Error("no field box");
+	await page.mouse.click(field.x + 24, field.y + field.height - 2);
+	await input.blur();
+	await composerMic(page).click();
+	await expect(composerMic(page)).toHaveAttribute("data-mic-state", "listening");
+	await expect(input.locator(":scope > div").last()).toHaveText(FAKE_SPEECH_TEXT, {
+		timeout: 15_000,
+	});
+	await expect(input.locator("[data-composer-cell]")).toHaveCount(4);
+	await composerMic(page).click();
+	await expect(composerMic(page)).toHaveAttribute("data-mic-state", "ready", { timeout: 15_000 });
+});
+
 test("the keyboard chord toggles dictation, keeping the text; the first Esc stops it in the field, the next leaves", async ({
 	page,
 }) => {

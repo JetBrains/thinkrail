@@ -506,6 +506,13 @@ export const SETTING = {
 		description: "settings.chat.composerCollapseDescription",
 		keywords: ["message box", "island", "compact", "collapse"],
 	},
+	composerLiveMarkdown: {
+		id: "composer-live-markdown",
+		section: SettingsSection.Chat,
+		label: "settings.chat.composerLiveMarkdown",
+		description: "settings.chat.composerLiveMarkdownDescription",
+		keywords: ["markdown", "table", "formatting", "source", "message box"],
+	},
 	resourcesCardEdge: {
 		id: "resources-card-edge",
 		section: SettingsSection.Chat,

@@ -1460,7 +1460,9 @@ a project picker, the prompt hero, and the reused
   **Messages** group — **Message order**, a cheap segmented choice over `store.chatMessageOrder` (Oldest
   first, the compatibility default / Newest first), **Collapse message box when idle** (a `Switch` over the
   client-local `composerCollapse`, on by default, persisted like Message order through `shell`'s preference
-  adapter; see `apps/web/src/chat/SPEC.md` *Idle island*), **Background work card**, a cheap segmented choice
+  adapter; see `apps/web/src/chat/SPEC.md` *Idle island*), **Live Markdown** (a `Switch` over the client-local
+  `composerLiveMarkdown`, on by default and persisted the same way; off shows the draft as plain source
+  and switching never edits it — see `apps/web/src/chat/SPEC.md` *Live Markdown*), **Background work card**, a cheap segmented choice
   over the client-local `resourcesCardEdge` (Under the header, the default / At the bottom) that only newest
   first reads, so the row stays shown and its description says so (see `apps/web/src/chat/SPEC.md` *Chat
   Resources*), **Composer size**, a cheap segmented choice over the

@@ -1,11 +1,13 @@
 import { useT } from "@thinkrail/locales/react";
 import { isApplePlatform, isImeComposing } from "@thinkrail/ui/keyboard";
 import { Editor } from "@tiptap/core";
+import { GapCursor } from "@tiptap/pm/gapcursor";
 import { closeHistory } from "@tiptap/pm/history";
-import { TextSelection } from "@tiptap/pm/state";
+import { type EditorState, TextSelection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { registerDictationEditor } from "@/speech";
+import { liveKeyOf, runLiveKey } from "./composerContext";
 import {
 	COMPOSER_EDITOR_OPTIONS,
 	composerDOMRange,
@@ -28,7 +30,15 @@ import {
 	toDocPos,
 	toTextOffset,
 } from "./composerSource";
-import { isLiveMarkdown, resetComposerState, setLiveMarkdown } from "./composerStructure";
+import { draftEnd, isLiveMarkdown, resetComposerState, setLiveMarkdown } from "./composerStructure";
+import {
+	type ComposerTableAction,
+	type ComposerTableFocus,
+	composerTableAction,
+	composerTableFocus,
+	tableGapPrefix,
+	tableGapPrefixAt,
+} from "./composerTableEdit";
 
 export interface ComposerHighlight {
 	from: number;
@@ -48,6 +58,18 @@ interface EditorProps<M> {
 	onInput: (draft: ComposerDraft, caret: number, meta: M) => void;
 	onCaret: (caret: number) => void;
 	onKeyDown: (event: KeyboardEvent) => void;
+}
+
+function sameFocus(a: ComposerTableFocus | null, b: ComposerTableFocus | null): boolean {
+	return (
+		a === b ||
+		(!!a &&
+			!!b &&
+			a.row === b.row &&
+			a.column === b.column &&
+			a.columns === b.columns &&
+			a.align === b.align)
+	);
 }
 
 function sameDraft(a: ComposerDraft, b: ComposerDraft): boolean {
@@ -73,6 +95,11 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 		(start: number, end = start, focus = true) => setPending({ start, end, focus }),
 		[],
 	);
+	const [table, setTable] = useState<ComposerTableFocus | null>(null);
+	const syncTable = useCallback((state: EditorState) => {
+		const next = composerTableFocus(state);
+		setTable((previous) => (sameFocus(previous, next) ? previous : next));
+	}, []);
 
 	useLayoutEffect(() => {
 		current.current = props;
@@ -97,7 +124,11 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 				handleDOMEvents: {
 					keydown: (view, event) => {
 						if (current.current.dictating || isImeComposing(event) || view.composing) return true;
-						if (event.key === "Escape" || event.metaKey || event.ctrlKey || event.altKey) {
+						const gap = view.state.selection instanceof GapCursor;
+						if (
+							!gap &&
+							(event.key === "Escape" || event.metaKey || event.ctrlKey || event.altKey)
+						) {
 							const range = composerDOMRange(view);
 							if (range && range.from === range.to && range.from !== view.state.selection.head)
 								view.dispatch(
@@ -117,6 +148,7 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 				},
 			},
 			onTransaction: ({ editor, transaction, appendedTransactions }) => {
+				syncTable(editor.state);
 				const all = [transaction, ...appendedTransactions];
 				const edited = all.some((tr) => tr.docChanged && !tr.getMeta(COMPOSER_STRUCTURE));
 				if (transaction.getMeta(COMPOSER_SYNC)) return;
@@ -136,20 +168,22 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 			const from = toTextOffset(doc, selection.from);
 			let to = toTextOffset(doc, selection.to);
 			let expected = doc;
+			const prefix = selection.empty ? tableGapPrefix(editor.state, selection.from) : "";
 			return {
-				before: draft.text.slice(0, from),
+				before: draft.text.slice(0, from) + prefix,
 				after: draft.text.slice(to),
 				replace(text, caret) {
 					if (editor.isDestroyed || current.current.readOnly || editor.state.doc !== expected)
 						return;
-					const next = editDraft(readComposerDoc(editor.state.doc), from, to, text);
+					const lead = text ? prefix : "";
+					const next = editDraft(readComposerDoc(editor.state.doc), from, to, lead + text);
 					const tr = replaceComposerDraft(editor.state.tr, next);
 					if (editor.view.hasFocus())
 						tr.setSelection(
-							TextSelection.create(tr.doc, toDocPos(tr.doc, from + caret)),
+							TextSelection.create(tr.doc, toDocPos(tr.doc, from + lead.length + caret)),
 						).scrollIntoView();
 					editor.view.dispatch(tr);
-					to = from + text.length;
+					to = from + lead.length + text.length;
 					expected = editor.state.doc;
 				},
 			};
@@ -178,7 +212,9 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 		const next = normalizeComposerDraft(draft);
 		const changed = !sameDraft(readComposerDoc(state.doc), next);
 		if (changed && (!pending || !next.text)) {
-			view.updateState(resetComposerState(state, composerContent(schema, next)));
+			const live = current.current.liveMarkdown;
+			view.updateState(resetComposerState(state, composerContent(schema, next), live));
+			syncTable(view.state);
 		} else if (changed) {
 			const tr = closeHistory(replaceComposerDraft(state.tr, next));
 			view.dispatch(withComposerMeta(state, tr, meta).setMeta(COMPOSER_SYNC, true));
@@ -190,20 +226,21 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 		}
 		if (pending) {
 			const { start, end, focus } = pending;
-			const from = toDocPos(view.state.doc, start);
-			const selection = TextSelection.create(
-				view.state.doc,
-				from,
-				start === end ? from : toDocPos(view.state.doc, end, 1),
-			);
+			const { doc } = view.state;
+			const from = toDocPos(doc, start);
+			const selection =
+				start === end && start === toTextOffset(doc, doc.content.size)
+					? draftEnd(doc, isLiveMarkdown(view.state))
+					: TextSelection.create(doc, from, start === end ? from : toDocPos(doc, end, 1));
 			view.dispatch(view.state.tr.setSelection(selection).scrollIntoView());
 			if (focus) {
 				if (view.editable) view.focus();
 				else view.dom.focus({ preventScroll: true });
 			}
 			setPending(null);
-		} else if (changed) current.current.onCaret(draft.text.length);
-	}, [draft, meta, pending]);
+		} else if (changed)
+			current.current.onCaret(toTextOffset(view.state.doc, view.state.selection.from));
+	}, [draft, meta, pending, syncTable]);
 
 	useLayoutEffect(() => {
 		const view = instance.current?.view;
@@ -234,11 +271,28 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 		const { doc, selection } = view.state;
 		return { start: toTextOffset(doc, selection.from), end: toTextOffset(doc, selection.to) };
 	}, []);
+	const gapPrefix = useCallback((offset: number) => {
+		const view = instance.current?.view;
+		return view ? tableGapPrefixAt(view.state, offset) : "";
+	}, []);
 	const pasteText = useCallback((text: string) => {
 		const view = instance.current?.view;
 		if (!view?.editable || current.current.dictating) return;
 		view.focus();
 		pasteComposerText(view, text);
 	}, []);
-	return { host, field, select, selection, pasteText };
+	const liveKey = useCallback((event: KeyboardEvent) => {
+		const view = instance.current?.view;
+		const key = liveKeyOf(event);
+		return !!view?.editable && key !== null && runLiveKey(view, key);
+	}, []);
+	const tableAction = useCallback((action: ComposerTableAction) => {
+		const view = instance.current?.view;
+		if (!view?.editable || current.current.dictating) return;
+		const tr = composerTableAction(view.state, action);
+		if (!tr) return;
+		view.dispatch(closeHistory(tr));
+		view.dispatch(closeHistory(view.state.tr));
+	}, []);
+	return { host, field, select, selection, gapPrefix, pasteText, liveKey, table, tableAction };
 }

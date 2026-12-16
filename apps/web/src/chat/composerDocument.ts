@@ -1,6 +1,7 @@
 import { t as translate } from "@thinkrail/locales/react";
 import { Extension, type Extensions, Node } from "@tiptap/core";
 import { selectAll } from "@tiptap/pm/commands";
+import { GapCursor } from "@tiptap/pm/gapcursor";
 import { closeHistory, history, redo, undo } from "@tiptap/pm/history";
 import { keymap } from "@tiptap/pm/keymap";
 import type { Node as PMNode } from "@tiptap/pm/model";
@@ -14,6 +15,7 @@ import {
 import type { EditorView, NodeView } from "@tiptap/pm/view";
 
 import type { ComposerChip } from "@/store";
+import { composerContextPlugin } from "./composerContext";
 import { editDraft } from "./composerDraft";
 import {
 	COMPOSER_CELL,
@@ -37,8 +39,20 @@ import {
 import {
 	composerPresentationPlugin,
 	composerStructurePlugin,
+	finalTableGap,
+	isLiveMarkdown,
 	showsTableSource,
+	startGapComposition,
 } from "./composerStructure";
+import {
+	atLiveTableGap,
+	enterTableGap,
+	leaveTableGap,
+	liveGridRange,
+	liveGridReplace,
+	tableGapPrefix,
+	typedCellText,
+} from "./composerTableEdit";
 
 type ComposerChipKind = ComposerChip["kind"];
 
@@ -53,7 +67,8 @@ export const COMPOSER_EDITOR_OPTIONS = {
 	enableCoreExtensions: { keymap: false },
 } as const;
 
-type ComposerViewLike = Pick<EditorView, "state" | "dispatch">;
+type ComposerViewLike = Pick<EditorView, "state" | "dispatch"> &
+	Partial<Pick<EditorView, "endOfTextblock">>;
 
 const CHIP_BASE = "inline cursor-pointer rounded-sm border px-4 align-baseline transition-colors";
 const CHIP_TONE: Record<ComposerChipKind, string> = {
@@ -76,25 +91,55 @@ function crossesTextblocks(state: EditorState, range?: { from: number; to: numbe
 		: !selectionWithinTextblock(state.selection);
 }
 
+type ComposerRange = { from: number; to: number };
+
 function replaceAcross(
 	state: EditorState,
 	from: number,
 	to: number,
 	text: string,
 	chips?: readonly ComposerChip[],
+	literal = false,
 ): Transaction {
+	const chip = chips?.length === 1 ? chips[0] : undefined;
+	const whole = !chips?.length || (chip?.from === 0 && chip.to === text.length);
+	const content = chip ? state.schema.node(COMPOSER_CHIP, { kind: chip.kind, text }) : text;
+	const grid = literal || !whole ? null : liveGridReplace(state, from, to, content);
+	if (grid) return grid;
 	const { doc } = state;
 	return replaceComposerSource(state, toTextOffset(doc, from), toTextOffset(doc, to), text, chips);
+}
+
+function insertAtTableGap(
+	state: EditorState,
+	{ from, to }: ComposerRange,
+	text: string,
+	chips: readonly ComposerChip[] = [],
+	literal = false,
+): Transaction | null {
+	const prefix = from === to ? tableGapPrefix(state, from) : "";
+	if (!prefix) return null;
+	const lead = literal && text === "\n" ? "" : prefix;
+	const at = toTextOffset(state.doc, from);
+	const moved = chips.map((chip) => ({
+		...chip,
+		from: chip.from + lead.length,
+		to: chip.to + lead.length,
+	}));
+	return replaceComposerSource(state, at, at, lead + text, moved);
 }
 
 export function insertComposerText(
 	state: EditorState,
 	text: string,
-	range?: { from: number; to: number },
+	range?: ComposerRange,
+	literal = false,
 ): Transaction {
+	const gap = insertAtTableGap(state, range ?? state.selection, text, [], literal);
+	if (gap) return gap;
 	if (crossesTextblocks(state, range)) {
 		const { from, to } = range ?? state.selection;
-		return replaceAcross(state, from, to, text);
+		return replaceAcross(state, from, to, text, undefined, literal);
 	}
 	const tr = state.tr;
 	if (!range) return text ? tr.insertText(text) : tr.deleteSelection();
@@ -105,19 +150,37 @@ export function insertComposerText(
 export function insertComposerChip(
 	state: EditorState,
 	chip: { kind: ComposerChipKind; text: string },
-	range?: { from: number; to: number },
+	range?: ComposerRange,
 ): Transaction {
+	const chips = [{ kind: chip.kind, from: 0, to: chip.text.length }];
+	const gap = insertAtTableGap(state, range ?? state.selection, chip.text, chips);
+	if (gap) return gap;
 	if (crossesTextblocks(state, range)) {
 		const { from, to } = range ?? state.selection;
-		return replaceAcross(state, from, to, chip.text, [
-			{ kind: chip.kind, from: 0, to: chip.text.length },
-		]);
+		return replaceAcross(state, from, to, chip.text, chips);
 	}
 	const node = state.schema.node(COMPOSER_CHIP, { kind: chip.kind, text: chip.text });
 	const tr = state.tr;
 	if (!range) return tr.replaceSelectionWith(node, false);
 	tr.replaceWith(range.from, range.to, node);
 	return tr.setSelection(TextSelection.create(tr.doc, range.from + 1));
+}
+
+function typeComposerText(view: ComposerViewLike, text: string, range: ComposerRange): boolean {
+	const { state } = view;
+	const gap = insertAtTableGap(state, range, text);
+	if (gap) {
+		view.dispatch(gap.scrollIntoView());
+		return true;
+	}
+	const typed = typedCellText(state, range.from, text);
+	if (withinTextblock(state.doc, range.from, range.to)) {
+		if (typed === text) return false;
+		view.dispatch(insertComposerText(state, typed, range).scrollIntoView());
+		return true;
+	}
+	view.dispatch(replaceAcross(state, range.from, range.to, typed).scrollIntoView());
+	return true;
 }
 
 function pasteTransaction(state: EditorState, raw: string): Transaction | null {
@@ -214,6 +277,11 @@ function editAtEdge(dir: -1 | 1): (view: ComposerViewLike) => boolean {
 	return (view) => {
 		const { state } = view;
 		const { selection, doc } = state;
+		if (atLiveTableGap(state)) {
+			const tr = dir < 0 ? leaveTableGap(state) : null;
+			if (tr) view.dispatch(tr);
+			return true;
+		}
 		if (!selection.empty) {
 			if (selectionWithinTextblock(selection)) return false;
 			view.dispatch(replaceAcross(state, selection.from, selection.to, "").scrollIntoView());
@@ -278,8 +346,30 @@ function syncCaret(view: ComposerViewLike, pos: number): void {
 }
 
 function insertNewline({ state, dispatch }: ComposerViewLike): boolean {
-	dispatch(insertComposerText(state, "\n").scrollIntoView());
+	dispatch(insertComposerText(state, "\n", undefined, true).scrollIntoView());
 	return true;
+}
+
+function leaveGap(view: ComposerViewLike): boolean {
+	if (!atLiveTableGap(view.state)) return false;
+	const tr = leaveTableGap(view.state);
+	if (tr) view.dispatch(tr);
+	return true;
+}
+
+function intoGap(dir: "right" | "down"): (view: ComposerViewLike) => boolean {
+	return (view) => {
+		if (atLiveTableGap(view.state)) return true;
+		const { $head } = view.state.selection;
+		const end =
+			dir === "right"
+				? $head.parentOffset === $head.parent.content.size
+				: (view.endOfTextblock?.("down") ?? false);
+		const tr = enterTableGap(view.state, end, dir === "right");
+		if (!tr) return false;
+		view.dispatch(tr);
+		return true;
+	};
 }
 
 export const composerKeyBindings: Readonly<Record<string, (view: ComposerViewLike) => boolean>> = {
@@ -298,17 +388,31 @@ export const composerKeyBindings: Readonly<Record<string, (view: ComposerViewLik
 	"Alt-Backspace": deleteBackward,
 	"Mod-Delete": deleteForward,
 	"Alt-Delete": deleteForward,
-	ArrowLeft: moveOverChip(-1, false),
-	ArrowRight: moveOverChip(1, false),
+	ArrowLeft: (view) => leaveGap(view) || moveOverChip(-1, false)(view),
+	ArrowRight: (view) => moveOverChip(1, false)(view) || intoGap("right")(view),
+	ArrowUp: leaveGap,
+	ArrowDown: intoGap("down"),
 	"Shift-ArrowLeft": moveOverChip(-1, true),
 	"Shift-ArrowRight": moveOverChip(1, true),
 };
+
+/** Text offsets a cut, copy or drag of the selection carries: a covered live table counts whole. */
+function selectedSource(state: EditorState): ComposerRange {
+	const { selection, doc } = state;
+	const { from, to } = liveGridRange(state, selection.from, selection.to) ?? selection;
+	return { from: toTextOffset(doc, from), to: toTextOffset(doc, to) };
+}
+
+function selectedText(state: EditorState): string {
+	const { from, to } = selectedSource(state);
+	return readComposerDoc(state.doc).text.slice(from, to);
+}
 
 function writePlainText(view: EditorView, event: ClipboardEvent): boolean {
 	const { selection } = view.state;
 	if (selection.empty || !event.clipboardData) return false;
 	event.clipboardData.clearData();
-	event.clipboardData.setData("text/plain", composerSliceText(selection.content()));
+	event.clipboardData.setData("text/plain", selectedText(view.state));
 	event.preventDefault();
 	return true;
 }
@@ -336,25 +440,33 @@ const SOURCE_EDITS = new Set([
 	"deleteContentForward",
 ]);
 
-function moveDraggedText(view: EditorView, at: number): boolean {
+export function moveDraggedText(view: ComposerViewLike, at: number): boolean {
 	const { state } = view;
 	const { selection, doc } = state;
 	const inLine = (pos: number) => doc.resolve(pos).parent.type.name === COMPOSER_LINE;
 	if (selectionWithinTextblock(selection) && inLine(selection.from) && inLine(at)) return false;
-	const from = toTextOffset(doc, selection.from);
-	const to = toTextOffset(doc, selection.to);
+	const { from, to } = selectedSource(state);
 	const drop = toTextOffset(doc, at);
 	if (drop >= from && drop <= to) return true;
 	const draft = readComposerDoc(doc);
 	const text = draft.text.slice(from, to);
+	const prefix = tableGapPrefix(state, at);
+	const shift = prefix.length - from;
 	const chips = draft.chips
 		.filter((chip) => chip.from >= from && chip.to <= to)
-		.map((chip) => ({ kind: chip.kind, from: chip.from - from, to: chip.to - from }));
-	const target = drop > to ? drop - text.length : drop;
-	const next = editDraft(editDraft(draft, from, to, ""), target, target, text, chips);
-	const tr = replaceComposerDraft(state.tr, next);
+		.map((chip) => ({ kind: chip.kind, from: chip.from + shift, to: chip.to + shift }));
+	const grid = liveGridReplace(state, selection.from, selection.to, "");
+	const removed = grid ?? replaceComposerDraft(state.tr, editDraft(draft, from, to, ""));
+	const target = grid
+		? toTextOffset(grid.doc, grid.mapping.map(at))
+		: drop > to
+			? drop - text.length
+			: drop;
+	const next = editDraft(readComposerDoc(removed.doc), target, target, prefix + text, chips);
+	const tr = replaceComposerDraft(removed, next);
+	const start = target + prefix.length;
 	tr.setSelection(
-		TextSelection.create(tr.doc, toDocPos(tr.doc, target), toDocPos(tr.doc, target + text.length)),
+		TextSelection.create(tr.doc, toDocPos(tr.doc, start), toDocPos(tr.doc, start + text.length)),
 	);
 	dispatchIsolated(view, tr.scrollIntoView().setMeta("uiEvent", "drop"));
 	return true;
@@ -373,7 +485,24 @@ export function composerPlugins(): Plugin[] {
 		),
 		new Plugin({
 			props: {
-				clipboardTextSerializer: composerSliceText,
+				clipboardTextSerializer: (slice, view) =>
+					slice.eq(view.state.selection.content())
+						? selectedText(view.state)
+						: composerSliceText(slice),
+				handleTextInput(view, from, to, text) {
+					if (view.composing) return false;
+					return typeComposerText(view, text, { from, to });
+				},
+				handleClick(view, _pos, event) {
+					const gap = finalTableGap(view.state.doc);
+					const table = gap === null ? null : view.state.doc.lastChild;
+					if (gap === null || !table || !isLiveMarkdown(view.state)) return false;
+					const dom = view.nodeDOM(gap - table.nodeSize);
+					if (!(dom instanceof HTMLElement)) return false;
+					if (event.clientY <= dom.getBoundingClientRect().bottom) return false;
+					view.dispatch(view.state.tr.setSelection(new GapCursor(view.state.doc.resolve(gap))));
+					return true;
+				},
 				handlePaste(view, _event, slice) {
 					return pasteComposerText(view, composerSliceText(slice));
 				},
@@ -409,7 +538,9 @@ export function composerPlugins(): Plugin[] {
 					},
 					compositionstart(view) {
 						const { selection } = view.state;
-						if (!selection.empty && !selectionWithinTextblock(selection))
+						const gap = insertAtTableGap(view.state, selection, "");
+						if (gap) view.dispatch(startGapComposition(gap, readComposerDoc(view.state.doc)));
+						else if (!selection.empty && !selectionWithinTextblock(selection))
 							view.dispatch(replaceAcross(view.state, selection.from, selection.to, ""));
 						return false;
 					},
@@ -422,8 +553,15 @@ export function composerPlugins(): Plugin[] {
 						) {
 							event.preventDefault();
 							const text = event.data ? normalizeLineEndings(event.data) : "\n";
-							const range = composerDOMRange(view, event.getTargetRanges()[0]);
-							view.dispatch(insertComposerText(view.state, text, range).scrollIntoView());
+							const gap = atLiveTableGap(view.state);
+							const range = gap ? undefined : composerDOMRange(view, event.getTargetRanges()[0]);
+							view.dispatch(insertComposerText(view.state, text, range, true).scrollIntoView());
+							return true;
+						}
+						if (atLiveTableGap(view.state) && SOURCE_EDITS.has(event.inputType)) {
+							event.preventDefault();
+							if (event.inputType.startsWith("delete")) editAtEdge(-1)(view);
+							else if (event.data) typeComposerText(view, event.data, view.state.selection);
 							return true;
 						}
 						if (
@@ -461,7 +599,8 @@ export function composerPlugins(): Plugin[] {
 								if (caret.from === caret.to && event.inputType.startsWith("deleteContent")) {
 									syncCaret(view, caret.from);
 									editAtEdge(dir)(view);
-								} else
+								} else if (event.inputType === "insertText") typeComposerText(view, data, range);
+								else
 									view.dispatch(
 										replaceAcross(view.state, range.from, range.to, data).scrollIntoView(),
 									);
@@ -483,6 +622,7 @@ export function composerPlugins(): Plugin[] {
 		}),
 		composerStructurePlugin(),
 		composerPresentationPlugin(),
+		composerContextPlugin(),
 	];
 }
 
@@ -519,16 +659,15 @@ export function renderComposerChip(node: PMNode, doc: Document): HTMLElement {
 	return dom;
 }
 
-const TABLE_CLASS =
-	"table border-collapse in-data-[live-markdown=false]:block data-[composer-source=true]:block";
+const TABLE_CLASS = "block max-w-full overflow-x-auto border-collapse";
 const ROW_CLASS =
 	"table-row in-data-[composer-source=true]:block in-data-[live-markdown=false]:block";
 const DELIMITER_ROW_CLASS =
 	"hidden in-data-[composer-source=true]:block in-data-[live-markdown=false]:block";
 const CELL_CLASS = [
-	"table-cell border border-border-default px-8 py-2 align-top",
-	"in-data-[live-markdown=false]:inline in-data-[live-markdown=false]:border-0 in-data-[live-markdown=false]:bg-transparent in-data-[live-markdown=false]:p-0 in-data-[live-markdown=false]:[&>br.ProseMirror-trailingBreak]:hidden",
-	"in-data-[composer-source=true]:inline in-data-[composer-source=true]:border-0 in-data-[composer-source=true]:bg-transparent in-data-[composer-source=true]:p-0 in-data-[composer-source=true]:[&>br.ProseMirror-trailingBreak]:hidden",
+	"table-cell border border-border-default px-8 py-2 align-top [overflow-wrap:normal]",
+	"in-data-[live-markdown=false]:inline in-data-[live-markdown=false]:border-0 in-data-[live-markdown=false]:bg-transparent in-data-[live-markdown=false]:p-0 in-data-[live-markdown=false]:[overflow-wrap:anywhere] in-data-[live-markdown=false]:[&>br.ProseMirror-trailingBreak]:hidden",
+	"in-data-[composer-source=true]:inline in-data-[composer-source=true]:border-0 in-data-[composer-source=true]:bg-transparent in-data-[composer-source=true]:p-0 in-data-[composer-source=true]:[overflow-wrap:anywhere] in-data-[composer-source=true]:[&>br.ProseMirror-trailingBreak]:hidden",
 ].join(" ");
 const HEADER_CELL_CLASS = "bg-container-elevated-bg";
 const CELL_ALIGN: Record<string, string> = {
