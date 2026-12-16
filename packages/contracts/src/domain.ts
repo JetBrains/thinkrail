@@ -1670,6 +1670,13 @@ export interface SubagentDefaults {
 	unavailable: "fallback" | "stop";
 }
 
+export function subagentRoleDefaults(
+	roles: SubagentDefaults["roles"],
+	name: string,
+): SubagentDefaultFields<"global"> | undefined {
+	return Object.hasOwn(roles, name) ? roles[name] : undefined;
+}
+
 export function initialSubagentSource(name: string): "parent" | "global" {
 	return name === "worker" ? "parent" : "global";
 }

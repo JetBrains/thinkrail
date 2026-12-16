@@ -4,6 +4,7 @@ import {
 	isThinkingLevel,
 	type SubagentDefaultFields,
 	type SubagentDefaults,
+	subagentRoleDefaults,
 	type WireModel,
 } from "@thinkrail/contracts";
 import { isRecord } from "./attributionProtocol";
@@ -68,13 +69,19 @@ export function mergeSubagentDefaults(
 			next.unavailable = raw;
 		else if (key === "roles" && isRecord(raw)) {
 			for (const [name, patch] of Object.entries(raw)) {
-				if (!isIdentifier(name) || name === "prototype" || Object.hasOwn(Object.prototype, name)) {
+				if (!isIdentifier(name)) {
 					invalid();
 					continue;
 				}
-				const role = fields(patch, "global", base.roles[name]);
-				if (Object.keys(role).length) next.roles[name] = role;
-				else delete next.roles[name];
+				const role = fields(patch, "global", subagentRoleDefaults(base.roles, name));
+				if (Object.keys(role).length) {
+					Object.defineProperty(next.roles, name, {
+						value: role,
+						enumerable: true,
+						configurable: true,
+						writable: true,
+					});
+				} else delete next.roles[name];
 			}
 		} else invalid();
 	}

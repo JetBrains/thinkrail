@@ -6,6 +6,7 @@ import {
 	SUBAGENT_DEFAULTS_PROTOCOL_VERSION,
 	type SubagentCatalogEntry,
 	type SubagentDefaultsUpdate,
+	subagentRoleDefaults,
 	type ThinkingLevel,
 } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
@@ -174,7 +175,7 @@ export function DefaultFields({
 	const t = useT();
 	const { defaults, chatModel, chatEffort, models, hidden, visible, picker, save } = controls;
 	const initial = entry ? initialSubagentSource(entry.name) : "parent";
-	const fields = entry ? defaults.roles[entry.name] : defaults.global;
+	const fields = entry ? subagentRoleDefaults(defaults.roles, entry.name) : defaults.global;
 	const model = fields?.model ?? initial;
 	const effort = fields?.effort ?? initial;
 	const alternative = entry ? "global" : "chat";

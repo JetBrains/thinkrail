@@ -226,6 +226,8 @@ optional `model` and `thinking`, disabled entries included, never a prompt body 
 new-chat field, otherwise parent), or a concrete `{provider,id}` / `ThinkingLevel`. Each `roles[name]`
 field selects `parent`, `global` or a concrete value. `initialSubagentSource(name)` is `parent` for
 `worker`, `global` otherwise. `unavailable` is `fallback` (default) or `stop` for GUI model defaults only.
+`subagentRoleDefaults(roles, name)` reads only own entries. Names are literal keys, including
+`constructor`, `toString`, `prototype` and `__proto__`; writes must never change the map's prototype.
 The wire patch merges fields by name; `null` clears a model or effort back to implicit. Older hosts
 omit this whole setting. No new channel or workspace override. `DelegationRunDetails.modelWarning`
 is optional diagnostic text for a default fallback, including detached acknowledgements and results.

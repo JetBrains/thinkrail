@@ -7,6 +7,7 @@ import {
 	type AppConfigUpdate,
 	DEFAULT_CONFIG,
 	type LayoutPreset,
+	subagentRoleDefaults,
 } from "@thinkrail/contracts";
 import { validateCustomLayoutPresets } from "./layoutPresets";
 import {
@@ -1492,6 +1493,26 @@ test("subagent defaults merge and clear per field across clients and restarts", 
 	expect(getConfig().subagentDefaults).toEqual(expected);
 });
 
+test.each(["prototype", "constructor", "toString", "hasOwnProperty", "__proto__"])(
+	"subagent defaults treat %s as an own role across merges, reloads and resets",
+	(name) => {
+		const roles = () => getConfig().subagentDefaults.roles;
+		expect(subagentRoleDefaults(roles(), name)).toBeUndefined();
+		updateConfig({ subagentDefaults: { roles: { [name]: { model: "parent" } } } });
+		expect(Object.getPrototypeOf(roles())).toBe(Object.prototype);
+		expect(Object.hasOwn(roles(), name)).toBe(true);
+		updateConfig({ subagentDefaults: { roles: { [name]: { effort: "high" } } } });
+		resetConfigCache();
+		expect(Object.getPrototypeOf(roles())).toBe(Object.prototype);
+		expect(subagentRoleDefaults(roles(), name)).toEqual({ model: "parent", effort: "high" });
+		updateConfig({ subagentDefaults: { roles: { [name]: { model: null } } } });
+		expect(subagentRoleDefaults(roles(), name)).toEqual({ effort: "high" });
+		updateConfig({ subagentDefaults: { roles: { [name]: { effort: null } } } });
+		expect(Object.hasOwn(roles(), name)).toBe(false);
+		expect(subagentRoleDefaults(roles(), name)).toBeUndefined();
+	},
+);
+
 test("invalid subagent patches reject the entire write without publishing", () => {
 	const current = updateConfig({ subagentDefaults: { global: { effort: "chat" } } });
 	const file = join(dataDir, "config.json");
@@ -1513,7 +1534,8 @@ test("invalid subagent patches reject the entire write without publishing", () =
 		{ roles: { worker: { model: "chat" } } },
 		{ roles: { worker: { effort: "chat" } } },
 		{ roles: { worker: { extra: 1 } } },
-		...[" ", "a\nb", "__proto__", "constructor", "prototype"].map((name) => ({
+		{ roles: { ["__proto__"]: { ["__proto__"]: { effort: "max" } } } },
+		...["", " ", " padded", "a\nb"].map((name) => ({
 			roles: { worker: { model: "parent" }, [name]: { effort: "high" } },
 		})),
 	]) {
@@ -1526,7 +1548,7 @@ test("invalid subagent patches reject the entire write without publishing", () =
 	expect(published).toEqual([]);
 });
 
-test("stored subagent defaults salvage valid siblings without admitting unsafe role names", () => {
+test("stored subagent defaults salvage valid siblings while dropping invalid role names", () => {
 	writeFileSync(
 		join(dataDir, "config.json"),
 		JSON.stringify({
@@ -1535,7 +1557,7 @@ test("stored subagent defaults salvage valid siblings without admitting unsafe r
 				roles: {
 					retired: { model: "chat", effort: "low" },
 					worker: { effort: 123 },
-					["__proto__"]: { effort: "max" },
+					" invalid": { effort: "max" },
 				},
 				unavailable: true,
 			},

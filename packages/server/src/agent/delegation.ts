@@ -10,6 +10,7 @@ import {
 	type DelegationRunStatus,
 	initialSubagentSource,
 	isTranscriptMessageRole,
+	subagentRoleDefaults,
 	type ThinkingLevel,
 	type TranscriptMessage,
 } from "@thinkrail/contracts";
@@ -154,7 +155,7 @@ function agentDefaults(name: string): AgentDefaults | undefined {
 		defaultModel,
 		defaultEffort,
 	} = defaultsResolver();
-	const role = roles[name];
+	const role = subagentRoleDefaults(roles, name);
 	const initial = initialSubagentSource(name);
 	const model = global.model === "chat" ? defaultModel : global.model;
 	const effort = global.effort === "chat" ? defaultEffort : global.effort;
