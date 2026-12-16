@@ -6,9 +6,9 @@ import {
 	TextSelection,
 	type Transaction,
 } from "@tiptap/pm/state";
-import { fenceCodeDraft } from "./composerCode";
+import { canFenceCode, fenceCodeDraft } from "./composerCode";
 import { type ComposerDraft, editDraft } from "./composerDraft";
-import { composerFences } from "./composerFence";
+import { CHIP_PLACEHOLDER, composerFences } from "./composerFence";
 import { COMPOSER_STRUCTURE } from "./composerHistory";
 import { markdownAround } from "./composerMarkdown";
 import type { PasteMarkdown, PasteRequest } from "./composerPasteMarkdown";
@@ -109,8 +109,30 @@ function codePlace($from: ResolvedPos, $to: ResolvedPos): "body" | "fence" | nul
 	return inBody ? "body" : "fence";
 }
 
-function leavesFenceOpen(text: string): boolean {
-	return composerFences(text).some((fence) => fence.closeFrom === null);
+function lineBefore($pos: ResolvedPos): string {
+	const at = $pos.parentOffset;
+	const head = $pos.parent.textBetween(Math.max(0, at - 4), at, undefined, CHIP_PLACEHOLDER);
+	return head.slice(head.lastIndexOf("\n") + 1);
+}
+
+function lineAfter($pos: ResolvedPos): string {
+	const { parent } = $pos;
+	let rest = "";
+	for (let i = $pos.index(), skip = $pos.textOffset; i < parent.childCount; i++, skip = 0) {
+		const child = parent.child(i);
+		const text = child.isText ? (child.text ?? "").slice(skip) : CHIP_PLACEHOLDER;
+		const end = text.indexOf("\n");
+		if (end >= 0) return rest + text.slice(0, end);
+		rest += text;
+	}
+	return rest;
+}
+
+function fencesInPlace(before: EditorState, text: string): boolean {
+	const { $from, $to } = before.selection;
+	const lead = lineBefore($from);
+	const from = lead.length;
+	return canFenceCode({ text: lead + text + lineAfter($to), chips: [] }, from, from + text.length);
 }
 
 export function offerPaste(
@@ -136,7 +158,7 @@ export function offerPaste(
 		? folded
 			? "reveal"
 			: null
-		: multiline && place === null && /\S/.test(text) && !leavesFenceOpen(text)
+		: multiline && place === null && /\S/.test(text) && fencesInPlace(before, text)
 			? "wrap"
 			: null;
 	const captured = !inCode && html && html.length <= PASTE_PROBE_LIMIT ? html : null;
@@ -222,6 +244,12 @@ function gapAfter(text: string, at: number, table: boolean): string {
 	return blankLine(text.slice(lineEnd + 1, next < 0 ? text.length : next)) ? "" : "\n";
 }
 
+function trailingCodeBody(markdown: string): number | null {
+	const fence = composerFences(markdown).at(-1);
+	if (fence?.to !== markdown.length || fence.closeFrom === null) return null;
+	return fence.closeFrom > fence.openTo + 1 ? fence.closeFrom - 1 : null;
+}
+
 function markdownDraft(
 	draft: ComposerDraft,
 	from: number,
@@ -231,8 +259,11 @@ function markdownDraft(
 	if (markdown === "literal") return { draft, caret: to };
 	const lead = markdown.open ? gapBefore(draft.text, from) : "";
 	const trail = markdown.close ? gapAfter(draft.text, to, markdown.table) : "";
-	const end = from + lead.length + markdown.markdown.length;
+	const start = from + lead.length;
+	const end = start + markdown.markdown.length;
 	const next = editDraft(draft, from, to, lead + markdown.markdown + trail);
+	const body = markdown.close && !markdown.table ? trailingCodeBody(markdown.markdown) : null;
+	if (body !== null) return { draft: next, caret: start + body };
 	return {
 		draft: next,
 		caret: !markdown.table ? end : trail ? end + trail.length : next.text.length,

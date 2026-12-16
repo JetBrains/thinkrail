@@ -89,7 +89,7 @@ function* previousLines(text: string, start: number) {
 	}
 }
 
-function continuedItem(text: string, start: number, end: number): ListItem | null {
+function continuedItem(text: string, start: number, end: number, checked = true): ListItem | null {
 	const prefix = prefixOf(text, start, end);
 	const rest = text.slice(start + prefix.length, end);
 	if (!rest.trim() || BLOCK.test(rest) || RULE.test(rest)) return null;
@@ -98,9 +98,38 @@ function continuedItem(text: string, start: number, end: number): ListItem | nul
 		const body = text.slice(from + prefix.length, to);
 		if (!body.trim() || BLOCK.test(body)) return null;
 		const owner = itemAt(text, from, to);
-		if (owner) return owner;
+		if (owner && (!checked || startsItem(text, owner))) return owner;
 	}
 	return null;
+}
+
+function columns(indent: string): number {
+	let width = 0;
+	for (const char of indent) width = char === "\t" ? width + 4 - (width % 4) : width + 1;
+	return width;
+}
+
+function interruptsParagraph(text: string, item: ListItem): boolean {
+	if (item.start === 0) return false;
+	const to = item.start - 1;
+	const from = lineStart(text, to);
+	if (prefixOf(text, from, to) !== item.prefix) return false;
+	const body = text.slice(from + item.prefix.length, to);
+	if (!body.trim() || BLOCK.test(body) || RULE.test(body)) return false;
+	return !itemAt(text, from, to) && !continuedItem(text, from, to, false);
+}
+
+function markerEnd(item: ListItem): number {
+	return (
+		item.start + item.prefix.length + item.indent.length + item.marker.length + item.spacing.length
+	);
+}
+
+function startsItem(text: string, item: ListItem): boolean {
+	const parent = (other: ListItem) => other.indent.length < item.indent.length;
+	if (columns(item.indent) >= 4 && !nearestItem(text, item, parent)) return false;
+	if (!interruptsParagraph(text, item)) return true;
+	return /\S/.test(text.slice(markerEnd(item), item.end)) && (item.number ?? 1) === 1;
 }
 
 function listContext(state: EditorState): ListContext | null {
@@ -113,7 +142,7 @@ function listContext(state: EditorState): ListContext | null {
 	const end = lineEnd(text, $head.parentOffset);
 	const base = $head.start();
 	const own = itemAt(text, start, end);
-	if (own) return { text, base, start, end, item: own, own: true };
+	if (own && startsItem(text, own)) return { text, base, start, end, item: own, own: true };
 	const owner = continuedItem(text, start, end);
 	return owner ? { text, base, start, end, item: owner, own: false } : null;
 }
@@ -220,8 +249,7 @@ export function toggleComposerTask(state: EditorState, pos: number): Transaction
 	const start = lineStart(text, at);
 	const item = itemAt(text, start, lineEnd(text, at));
 	if (!item?.box) return null;
-	const box =
-		start + item.prefix.length + item.indent.length + item.marker.length + item.spacing.length;
+	const box = markerEnd(item);
 	if (box !== at || !/^\[[ xX]\]$/.test(text.slice(at, at + 3))) return null;
 	return state.tr.insertText(text[at + 1] === " " ? "x" : " ", pos + 1, pos + 2);
 }

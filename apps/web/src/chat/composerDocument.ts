@@ -15,6 +15,7 @@ import {
 import type { EditorView, NodeView } from "@tiptap/pm/view";
 
 import type { ComposerChip } from "@/store";
+import { composerChunksPlugin } from "./composerChunks";
 import { type CodeTokenDeps, composerCodeTokensPlugin } from "./composerCodeTokens";
 import { composerContextPlugin } from "./composerContext";
 import { editDraft } from "./composerDraft";
@@ -413,7 +414,6 @@ export const composerKeyBindings: Readonly<Record<string, (view: ComposerViewLik
 	"Shift-ArrowRight": moveOverChip(1, true),
 };
 
-/** Text offsets a cut, copy or drag of the selection carries: a covered live table counts whole. */
 function selectedSource(state: EditorState): ComposerRange {
 	const { selection, doc } = state;
 	const { from, to } = liveGridRange(state, selection.from, selection.to) ?? selection;
@@ -487,6 +487,51 @@ export function moveDraggedText(view: ComposerViewLike, at: number): boolean {
 	);
 	dispatchIsolated(view, tr.scrollIntoView().setMeta("uiEvent", "drop"));
 	return true;
+}
+
+function isLineBreakInput(event: InputEvent): boolean {
+	return (
+		event.inputType === "insertParagraph" ||
+		event.inputType === "insertLineBreak" ||
+		(event.inputType === "insertText" && /[\r\n]/.test(event.data ?? ""))
+	);
+}
+
+function insertionAfterBreakPlugin(): Plugin {
+	let afterBreak = false;
+	return new Plugin({
+		props: {
+			handleDOMEvents: {
+				beforeinput(view, event) {
+					const { data } = event;
+					if (!afterBreak || event.inputType !== "insertText" || !data) return false;
+					if (event.isComposing || view.composing || event.defaultPrevented) return false;
+					if (!event.cancelable || !view.editable) return false;
+					const range = composerDOMRange(view, event.getTargetRanges()[0]) ?? view.state.selection;
+					event.preventDefault();
+					if (!typeComposerText(view, data, range))
+						view.dispatch(insertComposerText(view.state, data, range).scrollIntoView());
+					return true;
+				},
+			},
+		},
+		view(view) {
+			const settle = (event: Event) => {
+				afterBreak =
+					event instanceof InputEvent &&
+					event.type === "beforeinput" &&
+					event.defaultPrevented &&
+					isLineBreakInput(event);
+			};
+			const types = ["beforeinput", "keydown", "compositionstart", "pointerdown", "blur"];
+			for (const type of types) view.dom.addEventListener(type, settle);
+			return {
+				destroy: () => {
+					for (const type of types) view.dom.removeEventListener(type, settle);
+				},
+			};
+		},
+	});
 }
 
 export function composerPlugins(
@@ -651,12 +696,14 @@ export function composerPlugins(
 				},
 			},
 		}),
+		insertionAfterBreakPlugin(),
 		composerStructurePlugin(),
 		composerPresentationPlugin(),
 		composerMarkdownPlugin(math),
 		composerContextPlugin(),
 		composerCodeTokensPlugin(tokens),
 		composerPastePlugin(paste),
+		composerChunksPlugin(),
 	];
 }
 

@@ -4,6 +4,7 @@ import { redo, undo } from "@tiptap/pm/history";
 import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { claimsEnter, type LiveKey, runLiveKey } from "./composerContext";
 import { composerExtensions, composerPlugins } from "./composerDocument";
+import { parseGfm } from "./composerGfm";
 import { inLiveList, toggleComposerTask } from "./composerList";
 import { composerContent, readComposerDoc, toDocPos, toTextOffset } from "./composerSource";
 import { setLiveMarkdown } from "./composerStructure";
@@ -31,6 +32,21 @@ const text = (view: TestView) => readComposerDoc(view.state.doc).text;
 const caret = (view: TestView) => toTextOffset(view.state.doc, view.state.selection.head);
 const key = (view: TestView, name: LiveKey) => runLiveKey(view, name);
 const off = (view: TestView) => view.dispatch(setLiveMarkdown(view.state.tr, false));
+
+function gfmItemOnLastLine(source: string): boolean {
+	const line = source.split("\n").length;
+	const items: number[] = [];
+	const walk = (node: {
+		type: string;
+		position?: { start: { line: number } } | undefined;
+		children?: unknown;
+	}) => {
+		if (node.type === "listItem" && node.position) items.push(node.position.start.line);
+		if (Array.isArray(node.children)) for (const child of node.children) walk(child);
+	};
+	walk(parseGfm(source));
+	return items.includes(line);
+}
 
 describe("live list keys", () => {
 	test("Enter continues a bullet, ordered or task item with its indentation and quote prefix", () => {
@@ -130,6 +146,61 @@ describe("live list keys", () => {
 		expect(inLiveList(view.state)).toBe(false);
 		expect(claimsEnter(view.state)).toBe(false);
 		expect(key(view, "Enter")).toBe(false);
+	});
+
+	test("lines GFM reads as text keep the shell's Enter: an empty marker or a number other than 1 right after a paragraph line, four columns of indentation with no item above", () => {
+		for (const source of [
+			"Title\n-",
+			"Title\n- ",
+			"Title\n* ",
+			"Title\n2. [ ] ",
+			"Title\n-[ ] ",
+			"> Title\n> -",
+			"para\n2. b",
+			"para\n2. b\nlazy",
+			"    - code",
+			"text\n\n    1. code",
+		]) {
+			expect(gfmItemOnLastLine(source)).toBe(false);
+			const view = viewOf(source);
+			expect(inLiveList(view.state)).toBe(false);
+			expect(key(view, "Enter")).toBe(false);
+			expect(text(view)).toBe(source);
+		}
+		for (const [source, expected] of [
+			["para\n1. b", "para\n1. b\n2. "],
+			["para\n- b", "para\n- b\n- "],
+			["- a\nlazy\n- ", "- a\nlazy\n"],
+			["- a\n\n    - b", "- a\n\n    - b\n    - "],
+			["1. a\n2. b", "1. a\n2. b\n3. "],
+			["\n-", "\n"],
+		] as const) {
+			expect(gfmItemOnLastLine(source)).toBe(true);
+			const view = viewOf(source);
+			expect(key(view, "Enter")).toBe(true);
+			expect(text(view)).toBe(expected);
+		}
+	});
+
+	test("an empty task item right after a paragraph line is an item, as GFM reads it, so Enter ends the checklist instead of sending", () => {
+		for (const [source, expected] of [
+			["Title\n* [ ] ", "Title\n"],
+			["Title\n- [ ] ", "Title\n"],
+			["Title\n+ [x] ", "Title\n"],
+			["Title\n- [ ]", "Title\n"],
+			["Title\n1. [ ] ", "Title\n"],
+			["> Title\n> - [ ] ", "> Title\n> "],
+		] as const) {
+			expect(gfmItemOnLastLine(source)).toBe(true);
+			const view = viewOf(source);
+			expect(inLiveList(view.state)).toBe(true);
+			expect(claimsEnter(view.state)).toBe(true);
+			expect(key(view, "Enter")).toBe(true);
+			expect(text(view)).toBe(expected);
+			expect(caret(view)).toBe(expected.length);
+			expect(inLiveList(view.state)).toBe(false);
+			expect(claimsEnter(view.state)).toBe(false);
+		}
 	});
 });
 

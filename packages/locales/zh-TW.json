@@ -174,7 +174,7 @@
 	"chat.composer.format.label": "格式",
 	"chat.composer.format.link": "連結",
 	"chat.composer.format.strikethrough": "刪除線",
-	"chat.composer.markdown.task": "已完成",
+	"chat.composer.markdown.taskUntitled": "無標題任務",
 	"chat.composer.mode.interrupt": "中斷",
 	"chat.composer.mode.interruptMeaning": "停止目前的回覆並立即傳送",
 	"chat.composer.mode.queue": "加入佇列",

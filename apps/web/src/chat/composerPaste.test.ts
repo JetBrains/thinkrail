@@ -195,6 +195,43 @@ describe("as code", () => {
 		expect(closed.offer()?.code).toBe("wrap");
 		closed.act(convertPaste(closed.view.state, "code"));
 		expect(closed.draft().text).toBe("Before\n````\n```\nclosed\n```\n````\n");
+
+		const paired = "```js\nx\n```";
+		for (const [source, caret, pasted, offered] of [
+			["See:  end", 5, paired, false],
+			["See:\n\n end", 6, paired, false],
+			["See:  \nend", 5, `a\n${paired}`, false],
+			["See:  \nend", 5, `a\n${paired}\n`, true],
+			["See: \nend", 5, `a\n${paired}`, true],
+			["    ", 4, "```\nleft open", true],
+		] as const) {
+			const h = harness(source, caret);
+			h.paste(pasted);
+			expect(h.offer()?.code ?? null).toBe(offered ? "wrap" : null);
+			expect(convertPaste(h.view.state, "code") !== null).toBe(offered);
+		}
+	});
+
+	test("a folded paste is judged by its literal text, as the conversion reveals it: fences inside it count", () => {
+		const log = lines(30);
+		for (const [source, caret, pasted, offered] of [
+			["Before\n", 7, `\`\`\`\n${log}\n`, false],
+			["See:  end", 5, `\`\`\`js\n${log}\n\`\`\``, false],
+			["See:\n\nend", 5, `\`\`\`js\n${log}\n\`\`\``, true],
+			["", 0, `${log}\n\`\`\``, true],
+			["See ", 4, log, true],
+		] as const) {
+			const h = harness(source, caret);
+			h.paste(pasted);
+			expect(h.draft().chips).toHaveLength(1);
+			expect(h.offer()?.code ?? null).toBe(offered ? "wrap" : null);
+			const converted = convertPaste(h.view.state, "code");
+			expect(converted !== null).toBe(offered);
+			if (!converted) continue;
+			h.act(converted);
+			expect(h.draft().chips).toEqual([]);
+			expect(h.draft().text).toContain(pasted);
+		}
 	});
 
 	test("inside an open code block a folded paste is revealed in place, never fenced again", () => {
@@ -268,6 +305,29 @@ describe("as Markdown", () => {
 		expect(h.draft().text).toBe(text);
 		h.undo();
 		expect(h.draft()).toEqual({ text: `Please compare: ${TSV} in appendix.`, chips: [] });
+	});
+
+	test("a result ending in a fenced block leaves the caret at its body's end, so typing never edits the closing fence", async () => {
+		const code = { markdown: "Run:\n\n```\nbun i\n```", open: false, close: true, table: false };
+		const end = harness("Setup ");
+		end.paste("Run:\nbun i", "<p>Run:</p><pre>bun i</pre>");
+		await converted(end, code);
+		expect(end.draft().text).toBe("Setup Run:\n\n```\nbun i\n```");
+		expect(end.caret()).toBe("Setup Run:\n\n```\nbun i".length);
+		end.write(" --frozen");
+		expect(end.draft().text).toBe("Setup Run:\n\n```\nbun i --frozen\n```");
+		expect(end.view.state.doc.lastChild?.type.name).toBe("composerCode");
+
+		const middle = harness("Setup  then test", 6);
+		middle.paste("Run:\nbun i", "<p>Run:</p><pre>bun i</pre>");
+		await converted(middle, code);
+		expect(middle.draft().text).toBe("Setup Run:\n\n```\nbun i\n```\n\n then test");
+		expect(middle.caret()).toBe("Setup Run:\n\n```\nbun i".length);
+
+		const empty = harness("Setup ");
+		empty.paste("x", "<pre></pre>");
+		await converted(empty, { markdown: "```\n```", open: true, close: true, table: false });
+		expect(empty.caret()).toBe(empty.draft().text.length);
 	});
 
 	test("one line break on either side is completed to a blank line, so the next line is not read into the block", async () => {

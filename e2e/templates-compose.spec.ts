@@ -105,6 +105,40 @@ test.describe("prompt templates in the composer", () => {
 		}
 	});
 
+	test("slots inside a live table cell keep Tab for the slots, fill the cells exactly and send the literal table", async ({
+		page,
+	}) => {
+		const file = join(E2E_PI_AGENT_DIR, "prompts", "tabled.md");
+		writeFileSync(
+			file,
+			`---\ndescription: A table with slots\nargument-hint: "[case] [status]"\n---\n| Case | Expected |\n|---|---|\n| $1 | \${2:-ok} |\n`,
+		);
+		try {
+			await openWorkspaceChat(page);
+			const input = page.getByTestId("chat-input");
+			await input.fill("/tabled");
+			await page.locator('[data-testid="slash-command"][data-source="prompt"]').first().click();
+			const hint = page.getByTestId("slot-hint");
+			await expect(hint).toContainText("slot 1/2");
+			await expect(input.locator("[data-composer-table]")).toHaveAttribute("role", "table");
+			await expect(page.getByTestId("composer-table-bar")).toHaveCount(0);
+			const first = await readSelection(input);
+			expect(first.value.slice(first.start, first.end)).toBe("⟨case⟩");
+			await page.keyboard.type("login");
+			await input.press("Tab");
+			await expect(hint).toContainText("slot 2/2");
+			const second = await readSelection(input);
+			expect(second.value.slice(second.start, second.end)).toBe("ok");
+			await page.keyboard.type("200");
+			await input.press("Shift+Tab");
+			await expect(hint).toContainText("slot 1/2");
+			await input.press("ControlOrMeta+Enter");
+			await expectPromptSent(page, "| Case | Expected |\n|---|---|\n| login | 200 |");
+		} finally {
+			rmSync(file, { force: true });
+		}
+	});
+
 	test("typing after ArrowRight-collapsing the marker selection is never deleted by the send", async ({
 		page,
 	}) => {

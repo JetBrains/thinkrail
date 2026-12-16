@@ -13,6 +13,7 @@ import {
 	pasteComposerText,
 } from "./composerDocument";
 import type { ComposerDraft } from "./composerDraft";
+import { COMPOSER_SYNC } from "./composerHistory";
 import {
 	CODE_BLOCK_LIMIT,
 	COMPOSER_CELL,
@@ -25,6 +26,7 @@ import {
 	composerStructureTransaction,
 	liveCodeBlocks,
 	readComposerDoc,
+	replaceComposerDraft,
 	toDocPos,
 	toTextOffset,
 } from "./composerSource";
@@ -449,6 +451,25 @@ describe("editing through cells", () => {
 		expect(text(view)).toBe(piped.slice(0, get - 1) + piped.slice(get));
 		at(0);
 		expect(showsTableSource(view.state, toDocPos(view.state.doc, get - 1))).toBe(false);
+	});
+
+	test("a synced replacement that ends in a table (a template, a recall) keeps it a live grid", () => {
+		const view = viewOf({ text: "/tabled", chips: [] });
+		const source = "| Case | Expected |\n|---|---|\n| ⟨case⟩ | ok |";
+		const tr = replaceComposerDraft(view.state.tr, { text: source, chips: [] });
+		view.dispatch(tr.setMeta(COMPOSER_SYNC, true));
+		const slot = source.indexOf("⟨case⟩");
+		view.dispatch(
+			view.state.tr.setSelection(
+				TextSelection.create(
+					view.state.doc,
+					toDocPos(view.state.doc, slot),
+					toDocPos(view.state.doc, slot + "⟨case⟩".length),
+				),
+			),
+		);
+		expect(view.state.selection.$head.parent.type.name).toBe(COMPOSER_CELL);
+		expect(showsTableSource(view.state, view.state.selection.head)).toBe(false);
 	});
 
 	test("whitespace typed in a live cell stays in that cell, so a multi-word edit never shows source", () => {

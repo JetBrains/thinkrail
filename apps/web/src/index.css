@@ -81,7 +81,6 @@
 		}
 	}
 
-	/* The composer's caret after a final table (a ProseMirror gap cursor, which has no native caret). */
 	--animate-caret-blink: caret-blink 1.1s steps(2, start) infinite;
 	@keyframes caret-blink {
 		to {

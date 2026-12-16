@@ -13,7 +13,7 @@ import {
 } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import type { ComposerDraft } from "./composerDraft";
-import { COMPOSER_STRUCTURE } from "./composerHistory";
+import { COMPOSER_STRUCTURE, COMPOSER_SYNC } from "./composerHistory";
 import {
 	COMPOSER_CELL,
 	COMPOSER_SYNTAX,
@@ -123,9 +123,13 @@ function syntaxTable($pos: ResolvedPos): number | null {
 	return $pos.depth >= 3 && $pos.parent.type.name === COMPOSER_SYNTAX ? $pos.before(1) : null;
 }
 
-function landsAtOnce(tr: Transaction): boolean {
+function originOf(tr: Transaction): Transaction {
 	const root: unknown = tr.getMeta("appendedTransaction");
-	const origin = root instanceof Transaction ? root : tr;
+	return root instanceof Transaction ? root : tr;
+}
+
+function landsAtOnce(tr: Transaction): boolean {
+	const origin = originOf(tr);
 	return (
 		!!origin.getMeta("paste") ||
 		origin.getMeta("uiEvent") === "drop" ||
@@ -155,7 +159,11 @@ function revealedTables(
 	const meta: unknown = tr.getMeta(REVEAL);
 	const shown = typeof meta === "number" ? tr.mapping.map(meta) : null;
 	if (shown !== null && state.doc.nodeAt(shown)?.type.name === COMPOSER_TABLE) next.push(shown);
-	const typed = !switched && tr.docChanged && !(landsAtOnce(tr) && atFinalTableEnd(state));
+	const typed =
+		!switched &&
+		tr.docChanged &&
+		!originOf(tr).getMeta(COMPOSER_SYNC) &&
+		!(landsAtOnce(tr) && atFinalTableEnd(state));
 	if (typed) next.push(syntaxTable($head));
 	const tables = [...new Set(next)]
 		.filter((table): table is number => table !== null)

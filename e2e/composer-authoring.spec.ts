@@ -439,6 +439,36 @@ test("the table toolbar inserts and deletes rows and columns and aligns a column
 	await expect.poll(() => sent.at(-1)).toBe(source);
 });
 
+test("a toolbar control used from the keyboard returns focus to the field, even when its action disables or hides it", async ({
+	page,
+}) => {
+	const source = "| k | v |\n|---|---|\n| x | y |";
+	const input = await pasteTable(page, source);
+	const bar = page.getByTestId("composer-table-bar");
+	await caretAtEnd(cell(input, 2));
+	const deleteRow = bar.getByTestId("composer-table-delete-row");
+	await deleteRow.focus();
+	await page.keyboard.press("Enter");
+	await expect.poll(() => sourceOf(input)).toBe("| k | v |\n|---|---|");
+	await expect(input).toBeFocused();
+	await expect(deleteRow).toBeDisabled();
+	await page.keyboard.type("!");
+	await expect.poll(() => sourceOf(input)).toBe("| k! | v |\n|---|---|");
+
+	await input.press("ControlOrMeta+a");
+	await page.keyboard.press("Backspace");
+	await page.keyboard.type("wrap this please");
+	await setComposerSelection(input, 5, 9);
+	const format = page.getByTestId("composer-format-bar");
+	await expect(format).toBeVisible();
+	await format.getByTestId("composer-format-codeBlock").focus();
+	await page.keyboard.press("Enter");
+	await expect(input.locator("[data-composer-code]")).toHaveCount(1);
+	await expect(format).toHaveCount(0);
+	await expect(input).toBeFocused();
+	expect(await clipboard(input, "copy")).toBe("this");
+});
+
 test("clearing an unevenly padded cell keeps the grid, its padding and the caret", async ({
 	page,
 }) => {
@@ -831,6 +861,28 @@ async function caretAtSource(input: Locator, offset: number): Promise<void> {
 	await setComposerSelection(input, offset - joins);
 }
 
+async function settledComposer(page: Page, width: number): Promise<void> {
+	await page.getByTestId("chat-composer").evaluate(async (root, viewport) => {
+		const geometry = () =>
+			[root, ...root.querySelectorAll("button, [data-testid=chat-input], [data-code-header]")]
+				.map((element) => {
+					const { x, y, width, height } = element.getBoundingClientRect();
+					return `${x},${y},${width},${height}`;
+				})
+				.join(" ");
+		let previous = "";
+		let stableFrames = 0;
+		for (let frame = 0; frame < 120; frame += 1) {
+			await new Promise(requestAnimationFrame);
+			const current = window.innerWidth === viewport ? geometry() : "";
+			stableFrames = current && current === previous ? stableFrames + 1 : 0;
+			if (stableFrames >= 4) return;
+			previous = current;
+		}
+		throw new Error(`the composer did not settle at ${viewport}px`);
+	}, width);
+}
+
 async function recordCopies(page: Page): Promise<void> {
 	await page.evaluate(() => {
 		const copied: string[] = [];
@@ -1206,12 +1258,14 @@ test("a revealed block's header covers none of its source: long fence metadata a
 	await input.focus();
 	const source = "```typescript title=example-file.ts showLineNumbers\nhello world\n```";
 	await paste(input, source);
+	await expect(input.locator("[data-code-token]")).toHaveCount(1);
 	const trigger = header(input, 0).getByTestId("composer-code-language");
 	for (const [width, at] of [
 		[1280, source.indexOf("mbers")],
 		[390, source.indexOf("title") + 7],
 	] as const) {
 		await page.setViewportSize({ width, height: 850 });
+		await settledComposer(page, width);
 		await caretAtSource(input, at);
 		await expect(input.locator("[data-code=active]")).toHaveCount(1);
 		expect(await coveredSource(input)).toEqual({ covered: [], caret: "visible" });
@@ -1451,6 +1505,113 @@ test("a task box toggles its source with a click, keeping the caret, focus and o
 	await expect(boxes).toHaveCount(1);
 	await expect(markdownMarks(input, "task").first()).toBeVisible();
 	await expect(markdownMarks(input, "task").last()).toBeHidden();
+});
+
+test("a task box is named by the text its line shows, through edits, reordering and a locale switch, and stays out of the Tab order while the keyboard edits its source", async ({
+	page,
+	baseURL,
+}) => {
+	if (!baseURL) throw new Error("The locale switch needs the isolated host URL");
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	await input.focus();
+	const build = "- [ ] Build the `api`";
+	const check = "- [x] Test [docs](https://x.dev)";
+	await paste(input, `${build}\n${check}\n- [ ] `);
+	await paste(input, LOG);
+	await paste(input, "\n\nend");
+	let shown = `${build}\n${check}\n- [ ] \n\nend`.length;
+	const boxes = input.getByRole("checkbox");
+	const names = () => boxes.evaluateAll((all) => all.map((box) => box.getAttribute("aria-label")));
+	await setComposerSelection(input, shown);
+	await expect.poll(names).toEqual(["Build the api", "Test docs", "Untitled task"]);
+	await expect(
+		input.getByRole("checkbox", { name: "Build the api", exact: true }),
+	).not.toBeChecked();
+	await expect(input.getByRole("checkbox", { name: "Test docs", exact: true })).toBeChecked();
+	for (const box of await boxes.all()) {
+		expect(await box.getAttribute("tabindex")).toBeNull();
+		expect((await box.getAttribute("aria-label"))?.includes("trace")).toBe(false);
+	}
+
+	await setComposerSelection(input, "- [ ] Build".length);
+	await expect(boxes).toHaveCount(2);
+	await page.keyboard.type(" now");
+	shown += " now".length;
+	await setComposerSelection(input, "- [".length);
+	await page.keyboard.press("Delete");
+	await page.keyboard.type("x");
+	await setComposerSelection(input, shown);
+	await expect.poll(names).toEqual(["Build now the api", "Test docs", "Untitled task"]);
+	await expect(
+		input.getByRole("checkbox", { name: "Build now the api", exact: true }),
+	).toBeChecked();
+
+	const line = "- [x] Build now the `api`";
+	await setComposerSelection(input, "- [x] Bu".length);
+	await setComposerSelection(input, 0, line.length + 1);
+	expect(await clipboard(input, "cut")).toBe(`${line}\n`);
+	await setComposerSelection(input, "- [x] Te".length);
+	await setComposerSelection(input, check.length);
+	await paste(input, `\n${line}`);
+	await setComposerSelection(input, shown);
+	await expect.poll(names).toEqual(["Test docs", "Build now the api", "Untitled task"]);
+
+	const before = await composerSelection(input);
+	await input.getByRole("checkbox", { name: "Test docs", exact: true }).uncheck();
+	await expect(input).toBeFocused();
+	expect(await composerSelection(input)).toEqual(before);
+	await expect(input.getByRole("checkbox", { name: "Test docs", exact: true })).not.toBeChecked();
+
+	const wire = await E2eWire.connect(Number(new URL(baseURL).port));
+	try {
+		await wire.request("settings.update", { config: { locale: "ru" } });
+		await expect(page.locator("html")).toHaveAttribute("lang", "ru");
+		await expect.poll(names).toEqual(["Test docs", "Build now the api", "Задача без названия"]);
+		await expect(input).toBeFocused();
+	} finally {
+		await wire.request("settings.update", { config: { locale: "system" } });
+		wire.close();
+	}
+	await expect.poll(names).toEqual(["Test docs", "Build now the api", "Untitled task"]);
+	await page.keyboard.press("Tab");
+	await expect(input).not.toBeFocused();
+	expect(await page.evaluate(() => !!document.activeElement?.closest("[data-composer-task]"))).toBe(
+		false,
+	);
+	expect(await copy(input)).toBe(`- [ ] Test [docs](https://x.dev)\n${line}\n- [ ] ${LOG}\n\nend`);
+});
+
+test("Enter on an empty first task item under a paragraph line ends the checklist instead of sending, by key and as a bare paragraph input; an underline still sends", async ({
+	page,
+}) => {
+	const sent = observePrompts(page);
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	const sendKey = page.getByTestId("chat-send").locator("kbd");
+	for (const marker of ["- [ ] ", "* [ ] ", "1. [x] "]) {
+		await clearDraft(page, input);
+		await page.keyboard.type("Title");
+		await page.keyboard.press("Shift+Enter");
+		await page.keyboard.type(marker);
+		await expect.poll(() => composerText(input)).toBe(`Title\n${marker}`);
+		await expect(sendKey).toHaveText(/⌘|Ctrl/);
+		await page.keyboard.press("Enter");
+		await expect.poll(() => composerText(input)).toBe("Title\n");
+		await expect(sendKey).not.toHaveText(/⌘|Ctrl/);
+	}
+	await replaceDraft(input, "Title\n* [ ] ", "Title\n* [ ] ".length);
+	await bareInput(input, "insertParagraph");
+	await expect.poll(() => composerText(input)).toBe("Title\n");
+	expect(sent).toEqual([]);
+
+	await clearDraft(page, input);
+	await page.keyboard.type("Title");
+	await page.keyboard.press("Shift+Enter");
+	await page.keyboard.type("-");
+	await expect(sendKey).not.toHaveText(/⌘|Ctrl/);
+	await page.keyboard.press("Enter");
+	await expect.poll(() => sent).toEqual(["Title\n-"]);
 });
 
 test.describe("on a touch screen", () => {
@@ -1966,6 +2127,77 @@ test("with Live Markdown off a bare paragraph input stays a literal newline in a
 	await expect.poll(() => composerText(input)).toBe("- one\n");
 });
 
+test("one multi-line text insertion into a typed draft lands literally and in order, typing continues after it, and undo and redo restore it", async ({
+	page,
+}) => {
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	await input.focus();
+	await paste(input, "\\(b\\)\n\nend");
+	await expect(input.locator("[data-composer-math]")).toHaveCount(1);
+	for (const inserted of ["one\ntwo\nthree", "\ntwo", "世界\n続き", "\n\\(a^2\\) done"]) {
+		await clearDraft(page, input);
+		await page.keyboard.type("Hello");
+		await page.keyboard.insertText(inserted);
+		await expect.poll(() => composerText(input)).toBe(`Hello${inserted}`);
+		await page.keyboard.type("!");
+		await expect.poll(() => composerText(input)).toBe(`Hello${inserted}!`);
+	}
+	await setComposerSelection(input, 2);
+	await expect(input.locator("[data-composer-math]")).toHaveCount(1);
+	expect(await copy(input)).toBe("Hello\n\\(a^2\\) done!");
+
+	await clearDraft(page, input);
+	await paste(input, "Hello ");
+	await page.keyboard.insertText("one\ntwo\nthree");
+	await expect.poll(() => composerText(input)).toBe("Hello one\ntwo\nthree");
+	await input.press("ControlOrMeta+z");
+	await expect.poll(() => composerText(input)).toBe("Hello ");
+	await input.press("ControlOrMeta+Shift+z");
+	await expect.poll(() => composerText(input)).toBe("Hello one\ntwo\nthree");
+
+	for (const [steps, expected] of [
+		[["one\ntwo"], "one\ntwo"],
+		[["Hello", "one", "\n", "two"], "Helloone\ntwo"],
+		[["Hello", "Shift+Enter", "two"], "Hello\ntwo"],
+		[["Hello", "paste:one\ntwo\nthree"], "Helloone\ntwo\nthree"],
+	] as const) {
+		await clearDraft(page, input);
+		for (const step of steps) {
+			if (step === "Shift+Enter") await page.keyboard.press(step);
+			else if (step.startsWith("paste:")) await paste(input, step.slice("paste:".length));
+			else if (step === "Hello") await page.keyboard.type(step);
+			else await page.keyboard.insertText(step);
+		}
+		await expect.poll(() => copy(input)).toBe(expected);
+	}
+});
+
+test("an IME composition right after a multi-line insertion composes in place and commits exactly", async ({
+	page,
+	browserName,
+}) => {
+	test.skip(browserName !== "chromium", "CDP IME input is Chromium-only");
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	await input.focus();
+	await page.keyboard.type("Hello");
+	await page.keyboard.insertText("one\n");
+	const cdp = await page.context().newCDPSession(page);
+	for (const text of ["に", "日本"]) {
+		await cdp.send("Input.imeSetComposition", {
+			text,
+			selectionStart: text.length,
+			selectionEnd: text.length,
+		});
+		await expect.poll(() => composerText(input)).toBe(`Helloone\n${text}`);
+	}
+	await cdp.send("Input.insertText", { text: "日本語" });
+	await expect.poll(() => composerText(input)).toBe("Helloone\n日本語");
+	await page.keyboard.insertText("\nend");
+	await expect.poll(() => composerText(input)).toBe("Helloone\n日本語\nend");
+});
+
 async function nearSelection(page: Page, input: Locator, text: string) {
 	const bar = await page.getByTestId("composer-format-bar").boundingBox();
 	const field = await input.boundingBox();
@@ -2055,6 +2287,106 @@ test("an ordinary paste stays literal and folds; Code converts only that paste o
 	await expect.poll(() => sourceOf(input)).toBe(fenced);
 	await input.press("ControlOrMeta+Enter");
 	await expect.poll(() => sent.at(-1)).toBe(fenced);
+});
+
+test("a very long revealed log edits exactly across its text runs: arrows, typing, Backspace, word deletion, Shift+Enter and undo", async ({
+	page,
+	browserName,
+}) => {
+	const sent = observePrompts(page);
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	await input.focus();
+	const log = Array.from(
+		{ length: 4_000 },
+		(_, i) => `${i} | trace reading ./path-${i}/file.ts`,
+	).join("\n");
+	await paste(input, log);
+	const chip = input.locator('[data-composer-chip="paste"]');
+	await expect(chip).toHaveCount(1);
+	await input.press("F2");
+	await expect(chip).toHaveCount(0);
+	const runs = await input.evaluate((field) =>
+		Array.from(field.firstElementChild?.childNodes ?? [], (node) =>
+			node instanceof Text ? node.length : -1,
+		),
+	);
+	expect(runs.length).toBeGreaterThan(2);
+	expect(runs.every((length) => length > 0)).toBe(true);
+	const seam = runs[0] ?? 0;
+	expect(log[seam - 1]).toBe("\n");
+
+	await setComposerSelection(input, seam);
+	for (const [key, at] of [
+		["ArrowLeft", seam - 1],
+		["ArrowRight", seam],
+		["ArrowRight", seam + 1],
+		["ArrowLeft", seam],
+	] as const) {
+		await page.keyboard.press(key);
+		expect(await composerSelection(input)).toEqual({ start: at, end: at });
+	}
+	await page.keyboard.type("ab");
+	await expect.poll(() => composerText(input)).toBe(`${log.slice(0, seam)}ab${log.slice(seam)}`);
+	for (let i = 0; i < 3; i++) await page.keyboard.press("Backspace");
+	const joined = `${log.slice(0, seam - 1)}${log.slice(seam)}`;
+	await expect.poll(() => composerText(input)).toBe(joined);
+	expect(await composerSelection(input)).toEqual({ start: seam - 1, end: seam - 1 });
+	await page.keyboard.press("Shift+Enter");
+	await expect.poll(() => composerText(input)).toBe(log);
+	await page.keyboard.press(`${process.platform === "darwin" ? "Alt" : "Control"}+Backspace`);
+	const word = browserName === "webkit" ? "file.ts".length : 0;
+	await expect
+		.poll(() => composerText(input))
+		.toBe(`${log.slice(0, seam - 1 - word)}${log.slice(seam)}`);
+	for (let i = 0; i < 8 && (await composerText(input)) !== log; i++)
+		await input.press("ControlOrMeta+z");
+	expect(await copy(input)).toBe(log);
+	await input.press("ControlOrMeta+Enter");
+	await expect.poll(() => sent.at(-1)).toBe(log);
+});
+
+test("IME composition at a text run seam of a very long revealed log commits exactly and undoes in one step", async ({
+	page,
+	browserName,
+}) => {
+	test.skip(browserName !== "chromium", "CDP IME input is Chromium-only");
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	await input.focus();
+	const log = Array.from(
+		{ length: 4_000 },
+		(_, i) => `${i} | trace reading ./path-${i}/file.ts`,
+	).join("\n");
+	await paste(input, log);
+	await input.press("F2");
+	await expect(input.locator("[data-composer-chip]")).toHaveCount(0);
+	const seam = await input.evaluate(
+		(field) => field.firstElementChild?.firstChild?.textContent?.length ?? 0,
+	);
+	expect(seam).toBeLessThan(log.length);
+	await setComposerSelection(input, seam);
+	const cdp = await page.context().newCDPSession(page);
+	for (const text of ["に", "日本"]) {
+		await cdp.send("Input.imeSetComposition", {
+			text,
+			selectionStart: text.length,
+			selectionEnd: text.length,
+		});
+		await expect
+			.poll(() => composerText(input))
+			.toBe(`${log.slice(0, seam)}${text}${log.slice(seam)}`);
+	}
+	await cdp.send("Input.insertText", { text: "日本" });
+	await expect.poll(() => composerText(input)).toBe(`${log.slice(0, seam)}日本${log.slice(seam)}`);
+	await page.keyboard.type("!");
+	const typed = `${log.slice(0, seam)}日本!${log.slice(seam)}`;
+	await expect.poll(() => composerText(input)).toBe(typed);
+	expect(await copy(input)).toBe(typed);
+	await page.keyboard.press("ArrowLeft");
+	for (let i = 0; i < 4 && (await composerText(input)) !== log; i++)
+		await input.press("ControlOrMeta+z");
+	expect(await copy(input)).toBe(log);
 });
 
 test("Markdown converts copied HTML and, with Live Markdown off too, tabular text locally; nothing external loads and no markup reaches the field", async ({
@@ -2445,6 +2777,31 @@ for (const order of ["oldest-first", "newest-first"] as const)
 		await expect(input).toBeFocused();
 		await expect(bar).toHaveCount(0);
 	});
+
+test("an accepted send returns the expanded field to its normal height so the reply shows; a rejected one stays expanded with its draft", async ({
+	page,
+}) => {
+	const sent = observePrompts(page);
+	await keepComposerFull(page);
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	const composer = page.getByTestId("chat-composer");
+	await input.focus();
+	const rejected = `/name ${"x".repeat(81)}`;
+	await input.fill(rejected);
+	await page.getByTestId("composer-expand").click();
+	await expect(composer).toHaveAttribute("data-maximized", "true");
+	await expect(input).toBeFocused();
+	await input.press("Enter");
+	await expect(page.getByTestId("composer-command-error")).toBeVisible();
+	await expect(composer).toHaveAttribute("data-maximized", "true");
+	expect(await copy(input)).toBe(rejected);
+	await input.fill("Explain the build");
+	await input.press("Enter");
+	await expect.poll(() => sent.at(-1)).toBe("Explain the build");
+	await expect(composer).toHaveAttribute("data-maximized", "false");
+	await expect(page.getByTestId("composer-expand")).toHaveAttribute("aria-pressed", "false");
+});
 
 test("the agent preview takes focus, scrolls by keyboard, stays open when expanded, and Escape returns the exact selection", async ({
 	page,

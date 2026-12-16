@@ -221,7 +221,7 @@
 	"chat.composer.format.link": "Link",
 	"chat.composer.format.strikethrough": "Strikethrough",
 	"chat.composer.label": "Message composer",
-	"chat.composer.markdown.task": "Done",
+	"chat.composer.markdown.taskUntitled": "Untitled task",
 	"chat.composer.mode.interrupt": "Interrupt",
 	"chat.composer.mode.interruptMeaning": "stops the current response and sends now",
 	"chat.composer.mode.queue": "Queue",

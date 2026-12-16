@@ -167,7 +167,7 @@
 	"chat.composer.format.link": "링크",
 	"chat.composer.format.strikethrough": "취소선",
 	"chat.composer.label": "메시지 작성기",
-	"chat.composer.markdown.task": "완료",
+	"chat.composer.markdown.taskUntitled": "제목 없는 작업",
 	"chat.composer.mode.interrupt": "중단",
 	"chat.composer.mode.interruptMeaning": "현재 응답을 중지하고 지금 보냅니다",
 	"chat.composer.mode.queue": "대기열",

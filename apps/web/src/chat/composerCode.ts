@@ -49,17 +49,17 @@ const guesses = new WeakMap<PMNode, string | null>();
 const GUESSES: readonly (readonly [string, RegExp])[] = [
 	[
 		"typescript",
-		/^\s*(?:export\s+)?(?:interface|enum)\s+\w+|^\s*(?:export\s+)?type\s+\w+\s*=|:\s*(?:string|number|boolean|void)\b/m,
+		/^[ \t]*(?:export[ \t]+)?(?:interface|enum)[ \t]+\w+|^[ \t]*(?:export[ \t]+)?type[ \t]+\w+[ \t]*=|[\w)?][ \t]*:[ \t]*(?:string|number|boolean|void)(?:\[\])?[ \t]*[;,)={|>]/m,
 	],
 	[
 		"python",
-		/^\s*(?:def\s+\w+\s*\(.*\)\s*(?:->[^:]+)?:\s*$|class\s+\w+(?:\(.*\))?:\s*$|from\s+[\w.]+\s+import\s|import\s+\w+\s*$)/m,
+		/^[ \t]*(?:def[ \t]+\w+[ \t]*\(.*\)[ \t]*(?:->[^:\n]+)?:[ \t]*$|class[ \t]+\w+(?:\(.*\))?:[ \t]*$|from[ \t]+[\w.]+[ \t]+import[ \t]|import[ \t]+\w+[ \t]*$)/m,
 	],
-	["shellscript", /^#!\s*\/(?:usr\/)?bin\/(?:env\s+)?(?:ba|z)?sh\b/],
+	["shellscript", /^#![ \t]*\/(?:usr\/)?bin\/(?:env[ \t]+)?(?:ba|z)?sh\b/],
 	["diff", /^(?:diff --git |@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@)/m],
 	["html", /^\s*<(?:!doctype html|html[\s>])/i],
-	["go", /^package\s+\w+\s*$/m],
-	["rust", /^\s*(?:pub\s+)?fn\s+\w+\s*\(|^\s*let\s+mut\s|^\s*impl\b/m],
+	["go", /^package[ \t]+\w+[ \t]*$/m],
+	["rust", /^[ \t]*(?:pub[ \t]+)?fn[ \t]+\w+[ \t]*\(|^[ \t]*let[ \t]+mut[ \t]|^[ \t]*impl\b/m],
 	[
 		"sql",
 		/^\s*(?:select\s[\s\S]+?\sfrom\s|insert\s+into\s|create\s+table\s|update\s+\w+\s+set\s)/i,
@@ -248,12 +248,11 @@ export function composerCodeText(state: EditorState, pos: number): string | null
 	return readComposerDoc(doc).text.slice(from, to);
 }
 
-export function fenceCodeDraft(
+function fencedRange(
 	draft: ComposerDraft,
 	start: number,
 	end: number,
-	language = "",
-): { draft: ComposerDraft; from: number; to: number } | null {
+): { from: number; to: number } | null {
 	const { text, chips } = draft;
 	const from = Math.max(0, Math.min(start, end));
 	let to = Math.min(text.length, Math.max(start, end));
@@ -265,7 +264,23 @@ export function fenceCodeDraft(
 			((fence.from < to && from < fence.to) || (fence.closeFrom === null && from >= fence.from)) &&
 			(fence.from < from || fence.to > to),
 	);
-	if (inside(from) || inside(to) || nested) return null;
+	return inside(from) || inside(to) || nested ? null : { from, to };
+}
+
+export function canFenceCode(draft: ComposerDraft, start: number, end: number): boolean {
+	return fencedRange(draft, start, end) !== null;
+}
+
+export function fenceCodeDraft(
+	draft: ComposerDraft,
+	start: number,
+	end: number,
+	language = "",
+): { draft: ComposerDraft; from: number; to: number } | null {
+	const range = fencedRange(draft, start, end);
+	if (!range) return null;
+	const { text } = draft;
+	const { from, to } = range;
 	const content = text.slice(from, to);
 	let run = 2;
 	for (const match of content.matchAll(/^ {0,3}(`+)/gm)) run = Math.max(run, match[1]?.length ?? 0);

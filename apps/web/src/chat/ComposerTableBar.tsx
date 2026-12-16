@@ -14,6 +14,7 @@ import { useT } from "@thinkrail/locales/react";
 import { type ButtonIcon, IconButton } from "@thinkrail/ui/button";
 import { Toolbar } from "@thinkrail/ui/toolbar";
 import { cn } from "@thinkrail/ui/utils";
+import { FLOATING_TOOLBAR, TOOLBAR_DIVIDER, TOOLBAR_GROUP } from "./composerGeometry";
 import {
 	type ComposerTableAction,
 	type ComposerTableFocus,
@@ -65,19 +66,10 @@ export function ComposerTableBar({
 			data-testid="composer-table-bar"
 			aria-label={t("chat.composer.table.label")}
 			onMouseDown={(event) => event.preventDefault()}
-			className={cn(
-				"flex max-w-[calc(100%-24px)] items-center gap-2 overflow-x-auto rounded-md border border-border-default bg-container-elevated-bg p-2 shadow-[var(--shadow-md)]",
-				className,
-			)}
+			className={cn(FLOATING_TOOLBAR, className)}
 		>
 			{GROUPS.map((group, index) => (
-				<span
-					key={group[0]?.action}
-					className={cn(
-						"flex shrink-0 items-center gap-2",
-						index > 0 && "border-border-default border-l pl-2",
-					)}
-				>
+				<span key={group[0]?.action} className={cn(TOOLBAR_GROUP, index > 0 && TOOLBAR_DIVIDER)}>
 					{group.map(({ action, icon, label }) => {
 						const aligned = ALIGNED[action];
 						return (

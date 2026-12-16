@@ -84,6 +84,7 @@ import {
 	SEND_COMPACT,
 	STOP_COMPACT,
 } from "./composerGeometry";
+import type { ComposerTableAction } from "./composerTableEdit";
 import { FileChip } from "./FileChip";
 import type { BubblePlacement } from "./IslandBubbles";
 import {
@@ -818,6 +819,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			attachedImages.clearSent(sentChips);
 			recallIdxRef.current = null;
 			setSlotSession(null);
+			setMaximize(false);
 		};
 		let disposition: ComposerSubmitDisposition | Promise<ComposerSubmitDisposition>;
 		try {
@@ -1133,6 +1135,14 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		setMaximize(!maximized);
 		if (previewing) previewRef.current?.focus({ preventScroll: true });
 		else refocusEditor();
+	};
+	const runTableAction = (action: ComposerTableAction) => {
+		tableAction(action);
+		refocusEditor();
+	};
+	const runFormat = (kind: ComposerFormat) => {
+		formatAction(kind);
+		refocusEditor();
 	};
 	const convertPaste = (kind: "code" | "markdown") => {
 		pasteAction(kind);
@@ -1639,7 +1649,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 				table ? (
 					<ComposerTableBar
 						focus={table}
-						onAction={tableAction}
+						onAction={runTableAction}
 						className={cn("absolute left-12", top ? "top-full mt-4" : "bottom-full mb-4")}
 					/>
 				) : format ? (
@@ -1647,7 +1657,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 						key={phone ? "edge" : "selection"}
 						ref={phone ? undefined : formatAnchor}
 						state={format}
-						onFormat={formatAction}
+						onFormat={runFormat}
 						caps={keys.caps}
 						aria={keys.aria}
 						className={cn(

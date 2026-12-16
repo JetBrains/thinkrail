@@ -166,7 +166,7 @@
 	"chat.composer.format.label": "書式",
 	"chat.composer.format.link": "リンク",
 	"chat.composer.format.strikethrough": "取り消し線",
-	"chat.composer.markdown.task": "完了",
+	"chat.composer.markdown.taskUntitled": "無題のタスク",
 	"chat.composer.mode.interrupt": "割り込み",
 	"chat.composer.mode.interruptMeaning": "現在の応答を停止して今すぐ送信します",
 	"chat.composer.mode.queue": "キューに追加",

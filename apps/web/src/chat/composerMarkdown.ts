@@ -29,7 +29,7 @@ import {
 import { COMPOSER_STRUCTURE } from "./composerHistory";
 import { toggleComposerTask } from "./composerList";
 import { type ComposerMathDeps, composerMath } from "./composerMath";
-import { readComposerDoc, toDocPos } from "./composerSource";
+import { chipText, isComposerChip, readComposerDoc, toDocPos } from "./composerSource";
 import { awaitingStructure, isLiveMarkdown, landsClick, revealRange } from "./composerStructure";
 
 export type MarkdownKind =
@@ -108,6 +108,8 @@ const ATTENTION_LIMIT = 1_000;
 const SPAN_LIMIT = 1_000;
 const FORMULA_LIMIT = 2_000;
 const MATH_LIMIT = 64;
+const TASK_LABEL_UNITS = 80;
+const TASK_LABEL_SCAN = 1_000;
 const INLINE = new Set<MarkdownKind>(["strong", "em", "strike", "code", "link", "footnote"]);
 const TYPESET = new Set<MarkdownKind>(["heading", "strong", "code", "footnote", "math"]);
 const NOTE_DEFINITION = /^ {0,3}\[\^([^[\]\n]{1,200})\]:/;
@@ -676,14 +678,44 @@ function sameIndexes(a: readonly number[], b: readonly number[]): boolean {
 	return a.length === b.length && a.every((value, index) => value === b[index]);
 }
 
-function taskWidget(checked: boolean) {
+function taskLabel(
+	doc: PMNode,
+	from: number,
+	to: number,
+	hidden: readonly Range[],
+	first: number,
+): string {
+	const end = Math.min(to, from + TASK_LABEL_SCAN);
+	const shown = (start: number, stop: number) =>
+		doc.textBetween(start, stop, "", (leaf) =>
+			isComposerChip(leaf) && leaf.attrs.kind === "file" ? chipText(leaf) : "",
+		);
+	let text = "";
+	let at = from;
+	for (let index = first; index < hidden.length && at < end; index++) {
+		const range = hidden[index];
+		if (!range || range.to <= at) continue;
+		if (range.from >= end) break;
+		if (range.from > at) text += shown(at, range.from);
+		at = range.to;
+	}
+	if (at < end) text += shown(at, end);
+	const label = text.replace(/\s+/g, " ").trim();
+	if (label.length <= TASK_LABEL_UNITS) return label;
+	const cut = /[\uD800-\uDBFF]/.test(label[TASK_LABEL_UNITS - 1] ?? "")
+		? TASK_LABEL_UNITS - 1
+		: TASK_LABEL_UNITS;
+	return `${label.slice(0, cut).trimEnd()}…`;
+}
+
+function taskWidget(checked: boolean, label: string) {
 	return (view: EditorView, getPos: () => number | undefined) => {
 		const box = view.dom.ownerDocument.createElement("span");
 		box.contentEditable = "false";
 		box.dataset.composerTask = "";
 		box.setAttribute("role", "checkbox");
 		box.setAttribute("aria-checked", String(checked));
-		box.setAttribute("aria-label", translate("chat.composer.markdown.task"));
+		box.setAttribute("aria-label", label || translate("chat.composer.markdown.taskUntitled"));
 		box.className = `${TASK_CLASS} ${checked ? TASK_TONE.on : TASK_TONE.off}`;
 		box.addEventListener("mousedown", (event) => event.preventDefault());
 		box.addEventListener("click", (event) => {
@@ -736,6 +768,7 @@ function buildDecorations(
 	const shown = new Set(revealed);
 	const inTail = (from: number, to: number) => !!tail && tail.from <= from && to <= tail.to;
 	const decorations: Decoration[] = [];
+	const tasks: { box: number; checked: boolean; from: number; to: number }[] = [];
 	const renderer = live ? math.deps.renderer() : null;
 	let formulasShown = 0;
 	model.placed.forEach((placed, index) => {
@@ -759,17 +792,8 @@ function buildDecorations(
 				);
 		}
 		if (!idle) return;
-		if (span.kind === "task" && placed.box !== null) {
-			const checked = span.checked === true;
-			decorations.push(
-				Decoration.widget(placed.box, taskWidget(checked), {
-					key: `task:${checked}`,
-					side: -1,
-					ignoreSelection: true,
-					stopEvent: () => true,
-				}),
-			);
-		}
+		if (span.kind === "task" && placed.box !== null)
+			tasks.push({ box: placed.box, checked: span.checked === true, from: to, to: placed.lineTo });
 		const formula = span.formula ?? "";
 		const block = span.display === true && ownsLines(span);
 		if (
@@ -799,6 +823,24 @@ function buildDecorations(
 			);
 		}
 	});
+	const hidden = tasks.length
+		? decorations
+				.filter((decoration) => decoration.spec.hidden === true)
+				.sort((a, b) => a.from - b.from)
+		: [];
+	let first = 0;
+	for (const task of tasks.sort((a, b) => a.from - b.from)) {
+		while ((hidden[first]?.to ?? Number.POSITIVE_INFINITY) <= task.from) first++;
+		const label = taskLabel(state.doc, task.from, task.to, hidden, first);
+		decorations.push(
+			Decoration.widget(task.box, taskWidget(task.checked, label), {
+				key: `task:${task.checked}:${label}`,
+				side: -1,
+				ignoreSelection: true,
+				stopEvent: () => true,
+			}),
+		);
+	}
 	return DecorationSet.create(state.doc, decorations);
 }
 

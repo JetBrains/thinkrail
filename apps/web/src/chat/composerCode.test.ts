@@ -541,6 +541,37 @@ describe("guessCodeLanguage", () => {
 		for (const ambiguous of ["const a = 1;", "if (status === 429) {\n  retry();\n}", "", "{"])
 			expect(guessCodeLanguage(ambiguous)).toBeNull();
 		expect(guessCodeLanguage("def f():\n  x: string = 1\ninterface A {}")).toBeNull();
+		expect(guessCodeLanguage("properties:\n  name:\n    type: string")).toBeNull();
+		expect(guessCodeLanguage("enabled: boolean\nretries: number")).toBeNull();
+		for (const typed of [
+			"function f(a: string) {}",
+			"let a: number = 1;",
+			"const f = (): void => {};",
+		])
+			expect(guessCodeLanguage(typed)).toBe("typescript");
+	});
+
+	test("reads line syntax within one line, never joining words across line breaks", () => {
+		for (const text of [
+			"package\nlodash\nreact",
+			"import\nexport",
+			"class\nName:",
+			"type\nName = value",
+			"Invalid value for retries:\nnumber, got NaN",
+			"fn\nmain(",
+			`x${"\n".repeat(3_998)}y`,
+			`${" \n".repeat(1_000)}interface`,
+		])
+			expect(guessCodeLanguage(text)).toBeNull();
+		const blank = "\n \n\t\n".repeat(200);
+		for (const [text, language] of [
+			[`${blank}interface A {\n  b: string;\n}`, "typescript"],
+			[`${blank}def main():\n    return 1`, "python"],
+			[`${blank}package main\n${blank}func main() {}`, "go"],
+			[`${blank}  fn main() {}`, "rust"],
+			["SELECT id\nFROM users", "sql"],
+		] as const)
+			expect(guessCodeLanguage(text)).toBe(language);
 	});
 
 	test("labels a catalog language by its display name and anything else by its tag", () => {

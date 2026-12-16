@@ -175,7 +175,7 @@
 	"chat.composer.format.link": "链接",
 	"chat.composer.format.strikethrough": "删除线",
 	"chat.composer.label": "消息输入框",
-	"chat.composer.markdown.task": "已完成",
+	"chat.composer.markdown.taskUntitled": "无标题任务",
 	"chat.composer.mode.interrupt": "打断",
 	"chat.composer.mode.interruptMeaning": "停止当前回复并立即发送",
 	"chat.composer.mode.queue": "排队",

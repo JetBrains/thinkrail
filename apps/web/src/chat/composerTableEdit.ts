@@ -507,11 +507,6 @@ function coversTable(table: PMNode, pos: number, from: number, to: number): bool
 	return from <= cells.from && to >= cells.to && (from < pos || to > pos + table.nodeSize);
 }
 
-/**
- * The range a live grid edit over `from`–`to` acts on, or null when it is no grid edit. A covered
- * table counts whole: an end that snapped into its edge cell widens to the table's first or last
- * source character, so cut, copy and drag carry exactly what the deletion removes.
- */
 export function liveGridRange(state: EditorState, from: number, to: number): Range | null {
 	if (!isLiveMarkdown(state) || state.selection instanceof AllSelection) return null;
 	let live = false;

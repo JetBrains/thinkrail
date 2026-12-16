@@ -186,7 +186,7 @@
 	"chat.composer.format.label": "Formato",
 	"chat.composer.format.link": "Enlace",
 	"chat.composer.format.strikethrough": "Tachado",
-	"chat.composer.markdown.task": "Hecho",
+	"chat.composer.markdown.taskUntitled": "Tarea sin título",
 	"chat.composer.mode.interrupt": "Interrumpir",
 	"chat.composer.mode.interruptMeaning": "detiene la respuesta actual y envía ahora",
 	"chat.composer.mode.queue": "Encolar",

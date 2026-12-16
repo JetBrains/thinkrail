@@ -227,7 +227,7 @@
 	"chat.composer.format.link": "Link",
 	"chat.composer.format.strikethrough": "Przekreślenie",
 	"chat.composer.label": "Pole wiadomości",
-	"chat.composer.markdown.task": "Zrobione",
+	"chat.composer.markdown.taskUntitled": "Zadanie bez tytułu",
 	"chat.composer.mode.interrupt": "Przerwij",
 	"chat.composer.mode.interruptMeaning": "zatrzymuje bieżącą odpowiedź i wysyła teraz",
 	"chat.composer.mode.queue": "Kolejka",

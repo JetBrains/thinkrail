@@ -543,10 +543,38 @@ describe("live Markdown presentation", () => {
 		const text = "- [x] done\n\nend";
 		const { view, markdown } = editor(text);
 		expect(hiddenMarks(view.state, markdown)).toEqual(["- [x] "]);
-		expect(widgets(view.state, markdown)).toEqual(["task:true"]);
+		expect(widgets(view.state, markdown)).toEqual(["task:true:done"]);
 		moveTo(view, 7);
 		expect(widgets(view.state, markdown)).toEqual([]);
 		expect(hiddenMarks(view.state, markdown)).toEqual([]);
+	});
+
+	it("names an idle task box by the text its line shows, bounded, without hidden syntax or a folded paste, and renames it on edits", () => {
+		const words = "word ".repeat(40);
+		const first = "- [ ] Build the `api` [docs](https://x.dev)  ~~now~~ @README.md";
+		const pasted = "- [ ] ";
+		const text = `${first}\n- [x] ${words}\n${pasted}LOG\n- [x] Line\n\nend`;
+		const file = first.indexOf("@README.md");
+		const log = text.indexOf("LOG");
+		const draft = {
+			text,
+			chips: [
+				{ kind: "file" as const, from: file, to: file + "@README.md".length },
+				{ kind: "paste" as const, from: log, to: log + 3 },
+			],
+		};
+		const { view, markdown } = editor(draft);
+		const labels = () =>
+			decorations(view.state, markdown)
+				.filter((decoration) => String(decoration.spec.key).startsWith("task:"))
+				.map((decoration) => String(decoration.spec.key).split(":").slice(2).join(":"));
+		const bounded = `${"word ".repeat(16).trimEnd()}…`;
+		expect(labels()).toEqual(["Build the api docs now @README.md", bounded, "", "Line"]);
+		const at = toDocPos(view.state.doc, text.indexOf("Line"));
+		view.dispatch(view.state.tr.insertText("Next ", at));
+		expect(labels()).toEqual(["Build the api docs now @README.md", bounded, "", "Next Line"]);
+		moveTo(view, 3);
+		expect(labels()).toEqual([bounded, "", "Next Line"]);
 	});
 
 	it("renders an idle formula once math is ready, keeps invalid ones and loads lazily", () => {

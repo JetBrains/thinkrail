@@ -227,7 +227,7 @@
 	"chat.composer.format.link": "Посилання",
 	"chat.composer.format.strikethrough": "Закреслений",
 	"chat.composer.label": "Поле повідомлення",
-	"chat.composer.markdown.task": "Виконано",
+	"chat.composer.markdown.taskUntitled": "Завдання без назви",
 	"chat.composer.mode.interrupt": "Перервати",
 	"chat.composer.mode.interruptMeaning": "зупиняє поточну відповідь і надсилає одразу",
 	"chat.composer.mode.queue": "Черга",

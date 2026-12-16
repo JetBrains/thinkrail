@@ -13,6 +13,7 @@ import { Toolbar } from "@thinkrail/ui/toolbar";
 import { cn } from "@thinkrail/ui/utils";
 import type { Ref } from "react";
 import type { ComposerFormat, ComposerFormatState } from "./composerFormat";
+import { FLOATING_TOOLBAR, TOOLBAR_DIVIDER, TOOLBAR_GROUP } from "./composerGeometry";
 
 interface FormatControl {
 	format: ComposerFormat;
@@ -71,19 +72,10 @@ export function ComposerFormatBar({
 			data-testid="composer-format-bar"
 			aria-label={t("chat.composer.format.label")}
 			onMouseDown={(event) => event.preventDefault()}
-			className={cn(
-				"flex max-w-[calc(100%-24px)] items-center gap-2 overflow-x-auto rounded-md border border-border-default bg-container-elevated-bg p-2 shadow-[var(--shadow-md)]",
-				className,
-			)}
+			className={cn(FLOATING_TOOLBAR, className)}
 		>
 			{GROUPS.map((group, index) => (
-				<span
-					key={group[0]?.format}
-					className={cn(
-						"flex shrink-0 items-center gap-2",
-						index > 0 && "border-border-default border-l pl-2",
-					)}
-				>
+				<span key={group[0]?.format} className={cn(TOOLBAR_GROUP, index > 0 && TOOLBAR_DIVIDER)}>
 					{group.map(({ format, icon, label, command }) => {
 						const pressed = state.pressed.includes(format);
 						return (
