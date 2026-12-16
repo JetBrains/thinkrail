@@ -1862,7 +1862,12 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     them past the text. The editor refuses native input while it lacks focus: WebKit otherwise types
     into the draft at the editor's selection while a header button or the open picker has the keys.
     - **Picker**: Plain text (written `text`) and the catalog. It rewrites only the fence's first info
-      word, keeping the rest of the info string, and returns focus to the editor when it closes. An opaque
+      word, keeping the rest of the info string, and returns focus to the editor when it closes, with the
+      editor's selection mapped through the pick: focus entering the header or its picker keeps the
+      selection (`keepSelection`), and the next focus that is not a press in the text writes it back to the
+      DOM rather than reading the DOM's. *Why:* a redraw while the editor lacks focus (slot tints applied
+      again) moves the DOM selection, and the shell's focus recovery can refocus the field before the
+      picker does, so a value typed after a pick with a template slot selected landed past the line. An opaque
       first word — one holding a chip, or longer than 64 units — is no language: the block is not
       highlighted and shows no raw label or suggestion, and a pick inserts the new tag before that word
       (with a space), so the chip and the text around it stay.
@@ -2107,8 +2112,12 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     pending decodes. Opening uploads nothing and runs no command (`/model` opens no picker). The editor
     stays mounted but hidden, so document, selection and history stay; Send hides meanwhile.
   - **Keyboard.** Opening focuses the named, read-only scroll region (`tabIndex=-1`: a programmatic target,
-    not a tab stop), so the browser scrolls it with PageUp/PageDown, arrows and Home/End; expanding keeps
-    the preview and returns focus to it. Escape there outside IME composition, or the toggle, closes it and
+    not a tab stop). Unmodified PageUp/PageDown and Home/End, outside IME composition and not already
+    handled, scroll it through `scrollReading` and are prevented, so no engine scrolls it twice: a page is
+    the viewport below the sticky header less a line, so the last line read stays in view; arrows and
+    Space stay native. *Why:* WebKitGTK left the focused region at the top on PageDown, and native paging,
+    blind to the sticky header, slid the last line under it. Expanding keeps the preview and returns focus
+    to it. Escape there outside IME composition, or the toggle, closes it and
     focuses the editor after that commit (a layout effect calling `view.focus()`), keeping its exact
     selection. Every other focus request into the composer — `Mod+L` and the palette, the transcript's way
     back, answering a question, Stop — also closes the preview first and lands through the editor's pending

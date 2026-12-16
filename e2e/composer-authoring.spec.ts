@@ -3128,6 +3128,119 @@ test("the agent preview takes focus, scrolls by keyboard, stays open when expand
 	await expect(page.getByTestId("chat-composer")).toHaveAttribute("data-maximized", "true");
 });
 
+test("the focused agent preview pages itself under its sticky header, keeps a line of overlap, reaches both ends, and leaves modified, composing and handled keys alone", async ({
+	page,
+}) => {
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	const preview = page.getByTestId("composer-preview");
+	await input.focus();
+	await paste(input, "Read this log: ");
+	await paste(input, LONG_LOG);
+	await page.getByTestId("composer-preview-toggle").click();
+	await expect(preview).toBeFocused();
+	await page.evaluate(() => {
+		const seen: string[] = [];
+		Reflect.set(window, "__previewKeys", seen);
+		window.addEventListener("keydown", (event) =>
+			seen.push(`${event.key}:${event.defaultPrevented ? "handled" : "native"}`),
+		);
+	});
+	const view = () =>
+		preview.evaluate((element) => {
+			const header = element.firstElementChild;
+			const text = element.querySelector("[data-testid=composer-preview-text]")?.firstChild;
+			if (!(header instanceof HTMLElement) || !(text instanceof Text))
+				throw new Error("no preview");
+			const frame = element.getBoundingClientRect();
+			const below = header.getBoundingClientRect().bottom;
+			const bottom = frame.top + element.clientTop + element.clientHeight;
+			const shown: number[] = [];
+			const source = text.data;
+			for (let start = 0, line = 0; start <= source.length; line += 1) {
+				const end = source.indexOf("\n", start) < 0 ? source.length : source.indexOf("\n", start);
+				const range = document.createRange();
+				range.setStart(text, start);
+				range.setEnd(text, end);
+				const box = range.getBoundingClientRect();
+				if (box.top >= below - 0.5 && box.bottom <= bottom + 0.5) shown.push(line);
+				start = end + 1;
+			}
+			return {
+				top: element.scrollTop,
+				page: element.clientHeight - header.offsetHeight - 40,
+				end: element.scrollHeight - element.clientHeight,
+				pinned: header.getBoundingClientRect().top - frame.top - element.clientTop,
+				first: shown[0] ?? -1,
+				last: shown.at(-1) ?? -1,
+			};
+		});
+	const top = async () => (await view()).top;
+
+	const start = await view();
+	expect(start.top).toBe(0);
+	expect(start.end).toBeGreaterThan(2 * start.page);
+	await page.keyboard.press("PageDown");
+	await expect.poll(top).toBe(start.page);
+	const paged = await view();
+	expect(paged.pinned).toBe(0);
+	expect(paged.first).toBeLessThanOrEqual(start.last);
+	expect(paged.last).toBeGreaterThan(start.last);
+	await page.keyboard.press("PageDown");
+	await expect.poll(top).toBe(2 * start.page);
+	await page.keyboard.press("PageUp");
+	await expect.poll(top).toBe(start.page);
+	await page.keyboard.press("End");
+	await expect.poll(top).toBe(start.end);
+	await page.keyboard.press("Home");
+	await expect.poll(top).toBe(0);
+	expect(await page.evaluate(() => Reflect.get(window, "__previewKeys"))).toEqual([
+		"PageDown:handled",
+		"PageDown:handled",
+		"PageUp:handled",
+		"End:handled",
+		"Home:handled",
+	]);
+
+	type Press = Pick<
+		KeyboardEventInit,
+		"key" | "shiftKey" | "altKey" | "ctrlKey" | "metaKey" | "isComposing" | "keyCode"
+	>;
+	const dispatch = (init: Press, claimed = false) =>
+		preview.evaluate(
+			(element, { init, claimed }) => {
+				const before = element.scrollTop;
+				const claim = (event: Event) => event.preventDefault();
+				if (claimed) element.addEventListener("keydown", claim, { capture: true });
+				const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+				element.dispatchEvent(event);
+				element.removeEventListener("keydown", claim, { capture: true });
+				return { prevented: event.defaultPrevented, moved: element.scrollTop - before };
+			},
+			{ init, claimed },
+		);
+	for (const init of [
+		{ key: "PageDown", shiftKey: true },
+		{ key: "PageDown", altKey: true },
+		{ key: "End", ctrlKey: true },
+		{ key: "End", metaKey: true },
+		{ key: "PageDown", isComposing: true },
+		{ key: "End", keyCode: 229 },
+	])
+		expect(await dispatch(init)).toEqual({ prevented: false, moved: 0 });
+	expect(await dispatch({ key: "End" }, true)).toEqual({ prevented: true, moved: 0 });
+	expect(await dispatch({ key: "PageDown" })).toEqual({ prevented: true, moved: start.page });
+	expect(await dispatch({ key: "End" })).toEqual({
+		prevented: true,
+		moved: start.end - start.page,
+	});
+	expect(await dispatch({ key: "Home" })).toEqual({ prevented: true, moved: -start.end });
+	await expect(preview).toBeFocused();
+	await page.keyboard.press("Escape");
+	await expect(preview).toHaveCount(0);
+	await expect(input).toBeFocused();
+});
+
 test("every way back to the field closes the agent preview first: Mod+L, then Stop by pointer and by keyboard while streaming", async ({
 	page,
 }) => {

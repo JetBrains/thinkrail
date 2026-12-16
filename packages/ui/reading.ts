@@ -110,6 +110,7 @@ function clamp(value: number, max: number): number {
 export function readingScrollTarget(
 	command: ReadingCommand,
 	scroll: ReadingScroll,
+	covered = 0,
 ): { top: number; left: number } {
 	const maxTop = scroll.scrollHeight - scroll.clientHeight;
 	const { direction } = command;
@@ -121,7 +122,10 @@ export function readingScrollTarget(
 			};
 		case "page":
 			return {
-				top: clamp(scroll.scrollTop + direction * readingPage(scroll.clientHeight), maxTop),
+				top: clamp(
+					scroll.scrollTop + direction * readingPage(scroll.clientHeight - covered),
+					maxTop,
+				),
 				left: scroll.scrollLeft,
 			};
 		case "edge":
@@ -137,8 +141,8 @@ export function readingScrollTarget(
 	}
 }
 
-export function scrollReading(scroller: HTMLElement, command: ReadingCommand): void {
-	const { top, left } = readingScrollTarget(command, scroller);
+export function scrollReading(scroller: HTMLElement, command: ReadingCommand, covered = 0): void {
+	const { top, left } = readingScrollTarget(command, scroller, covered);
 	scroller.scrollTop = top;
 	scroller.scrollLeft = left;
 }

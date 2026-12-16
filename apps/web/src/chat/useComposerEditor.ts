@@ -204,6 +204,7 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 	const [inlineCode, setInlineCode] = useState<TextRange | null>(null);
 	const [headers, setHeaders] = useState<readonly ComposerCodeHeader[]>([]);
 	const [paste, setPaste] = useState<ComposerPasteState | null>(null);
+	const kept = useRef(false);
 	const formatBar = useRef<HTMLElement | null>(null);
 	const placeFormat = useCallback(() => {
 		const view = instance.current?.view;
@@ -297,6 +298,17 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 						if (!runLiveKey(view, "Enter")) return false;
 						event.preventDefault();
 						return true;
+					},
+					focus: (view) => {
+						if (kept.current) {
+							kept.current = false;
+							view.focus();
+						}
+						return false;
+					},
+					mousedown: () => {
+						kept.current = false;
+						return false;
 					},
 					paste: (_view, event) => current.current.dictating || event.defaultPrevented,
 					drop: (_view, event) => current.current.dictating || event.defaultPrevented,
@@ -498,6 +510,9 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 		[codePos],
 	);
 	const refocus = useCallback(() => instance.current?.view.focus(), []);
+	const keepSelection = useCallback(() => {
+		kept.current = true;
+	}, []);
 	return {
 		host,
 		field,
@@ -520,5 +535,6 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 		codeAction,
 		codeText,
 		refocus,
+		keepSelection,
 	};
 }

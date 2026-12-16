@@ -654,6 +654,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		codeAction,
 		codeText,
 		refocus: refocusEditor,
+		keepSelection,
 	} = useComposerEditor({
 		draft,
 		meta: slotSession,
@@ -1682,6 +1683,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 						info={info}
 						onAction={codeAction}
 						getText={codeText}
+						onFocus={keepSelection}
 						onMenuClose={refocusEditor}
 					/>,
 					element,

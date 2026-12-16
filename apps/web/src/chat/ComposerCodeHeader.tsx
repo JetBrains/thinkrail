@@ -34,12 +34,14 @@ export function ComposerCodeHeader({
 	info,
 	onAction,
 	getText,
+	onFocus,
 	onMenuClose,
 }: {
 	element: HTMLElement;
 	info: ComposerCodeInfo;
 	onAction: (element: HTMLElement, action: ComposerCodeAction) => void;
 	getText: (element: HTMLElement) => string;
+	onFocus: () => void;
 	onMenuClose: () => void;
 }) {
 	const t = useT();
@@ -57,6 +59,7 @@ export function ComposerCodeHeader({
 		<fieldset
 			aria-label={t("chat.composer.code.label")}
 			onMouseDown={(event) => event.preventDefault()}
+			onFocus={onFocus}
 			className="m-0 flex min-w-0 items-center gap-4 border-0 p-0"
 		>
 			<span className="pointer-events-auto flex min-w-0 max-w-1/2">

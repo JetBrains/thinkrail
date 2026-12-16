@@ -19,6 +19,33 @@ async function readSelection(
 	return { ...selection, value: await composerText(input) };
 }
 
+const FENCED_TEMPLATE = `---\ndescription: Slots around a fenced block\nargument-hint: "[name]"\n---\nCheck $1 here\n\`\`\`js\nlog(123)\n\`\`\`\n- [ ] keep\nPlease review $1.\n`;
+
+async function pickFencedTemplate(page: Page, command: string): Promise<Locator> {
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	await input.fill(`/${command}`);
+	await page.locator('[data-testid="slash-command"][data-source="prompt"]').first().click();
+	await expect(page.getByTestId("slot-hint")).toContainText("slot 1/2");
+	return input;
+}
+
+async function caretAfter(input: Locator, text: string): Promise<number> {
+	const offset = await input.evaluate((field, wanted) => {
+		const walker = field.ownerDocument.createTreeWalker(field, NodeFilter.SHOW_TEXT);
+		let before = 0;
+		for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+			if (node.parentElement?.closest('[contenteditable="false"]')) continue;
+			const at = node.textContent?.indexOf(wanted) ?? -1;
+			if (at >= 0) return before + at + wanted.length;
+			before += node.textContent?.length ?? 0;
+		}
+		throw new Error(`the draft has no ${wanted}`);
+	}, text);
+	await setComposerSelection(input, offset);
+	return offset;
+}
+
 const sentPromptTexts = new WeakMap<Page, string[]>();
 
 function readPromptText(payload: string | Buffer): string | null {
@@ -148,10 +175,7 @@ test.describe("prompt templates in the composer", () => {
 		page,
 	}) => {
 		const file = join(E2E_PI_AGENT_DIR, "prompts", "fenced.md");
-		writeFileSync(
-			file,
-			`---\ndescription: Slots around a fenced block\nargument-hint: "[name]"\n---\nCheck $1 here\n\`\`\`js\nlog(123)\n\`\`\`\n- [ ] keep\nPlease review $1.\n`,
-		);
+		writeFileSync(file, FENCED_TEMPLATE);
 		try {
 			await openWorkspaceChat(page);
 			const input = page.getByTestId("chat-input");
@@ -170,6 +194,87 @@ test.describe("prompt templates in the composer", () => {
 			await expectPromptSent(
 				page,
 				"Check here\n```text\nlog(123)\n```\n- [ ] keep\nPlease review .",
+			);
+		} finally {
+			rmSync(file, { force: true });
+		}
+	});
+
+	test("a value typed after picking a code language with the pointer while the first slot is selected fills that slot, through undo and redo, and the send carries it in both slots", async ({
+		page,
+	}) => {
+		const file = join(E2E_PI_AGENT_DIR, "prompts", "fencedvalue.md");
+		writeFileSync(file, FENCED_TEMPLATE);
+		try {
+			const input = await pickFencedTemplate(page, "fencedvalue");
+			const first = input.locator("> *").first();
+			expect(await readSelection(input)).toMatchObject({ start: 6, end: 12 });
+			await input.getByTestId("composer-code-language").click();
+			await page.getByRole("menuitemradio", { name: "Plain text" }).click();
+			await expect(input).toBeFocused();
+			await expect(input.getByTestId("composer-code-language")).toHaveText("text");
+			await expect.poll(() => composerSelection(input)).toEqual({ start: 6, end: 12 });
+			await page.keyboard.type("Widget");
+			await expect(first).toHaveText("Check Widget here");
+			await expect.poll(() => composerSelection(input)).toEqual({ start: 12, end: 12 });
+			await input.press("ControlOrMeta+z");
+			await expect(first).toHaveText("Check ⟨name⟩ here");
+			await expect.poll(() => composerSelection(input)).toEqual({ start: 6, end: 12 });
+			await expect(input.getByTestId("composer-code-language")).toHaveText("text");
+			await input.press("ControlOrMeta+Shift+z");
+			await expect(first).toHaveText("Check Widget here");
+			await page.getByTestId("chat-send").click();
+			await expectPromptSent(
+				page,
+				"Check Widget here\n```text\nlog(123)\n```\n- [ ] keep\nPlease review Widget.",
+			);
+		} finally {
+			rmSync(file, { force: true });
+		}
+	});
+
+	test("a caret outside the slots keeps its place, moved by the longer tag, when the picker closes with Escape or picks by keyboard, so typing lands there", async ({
+		page,
+	}) => {
+		const file = join(E2E_PI_AGENT_DIR, "prompts", "fencedcaret.md");
+		writeFileSync(file, FENCED_TEMPLATE);
+		try {
+			const input = await pickFencedTemplate(page, "fencedcaret");
+			const tail = input.locator("> *").nth(2);
+			const language = input.getByTestId("composer-code-language");
+			await expect(tail).toHaveJSProperty("textContent", "- [ ] keep\nPlease review ⟨name⟩.");
+			const caret = await caretAfter(input, "keep");
+
+			await language.click();
+			await expect(page.getByRole("menu")).toBeVisible();
+			await page.keyboard.press("Escape");
+			await expect(page.getByRole("menu")).toHaveCount(0);
+			await expect(input).toBeFocused();
+			await expect
+				.poll(() => composerSelection(input))
+				.toEqual({
+					start: caret,
+					end: caret,
+				});
+
+			await language.click();
+			await page.keyboard.press("ArrowDown");
+			await expect(page.getByRole("menuitemradio", { name: "Plain text" })).toBeFocused();
+			await page.keyboard.press("Enter");
+			await expect(language).toHaveText("text");
+			await expect(input).toBeFocused();
+			await expect
+				.poll(() => composerSelection(input))
+				.toEqual({
+					start: caret + 2,
+					end: caret + 2,
+				});
+			await page.keyboard.type(" it");
+			await expect(tail).toHaveJSProperty("textContent", "- [ ] keep it\nPlease review ⟨name⟩.");
+			await page.getByTestId("chat-send").click();
+			await expectPromptSent(
+				page,
+				"Check here\n```text\nlog(123)\n```\n- [ ] keep it\nPlease review .",
 			);
 		} finally {
 			rmSync(file, { force: true });

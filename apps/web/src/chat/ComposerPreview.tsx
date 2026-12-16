@@ -1,7 +1,8 @@
 import { useT } from "@thinkrail/locales/react";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
+import { type ReadingCommand, scrollReading } from "@thinkrail/ui/reading";
 import { cn } from "@thinkrail/ui/utils";
-import type { Ref } from "react";
+import { type Ref, useRef } from "react";
 
 interface PreviewImage {
 	id: string;
@@ -15,6 +16,13 @@ interface PreviewFile {
 	name: string;
 	copied?: string | undefined;
 }
+
+const PREVIEW_KEYS: Readonly<Record<string, ReadingCommand>> = {
+	PageUp: { kind: "page", direction: -1 },
+	PageDown: { kind: "page", direction: 1 },
+	Home: { kind: "edge", direction: -1 },
+	End: { kind: "edge", direction: 1 },
+};
 
 export function ComposerPreview({
 	ref,
@@ -34,6 +42,7 @@ export function ComposerPreview({
 	className?: string;
 }) {
 	const t = useT();
+	const header = useRef<HTMLDivElement>(null);
 	const attached = images.length > 0 || files.length > 0 || pending > 0;
 	return (
 		<section
@@ -43,18 +52,28 @@ export function ComposerPreview({
 			aria-label={t("chat.composer.preview.title")}
 			tabIndex={-1}
 			onKeyDown={(event) => {
-				if (event.key !== "Escape" || isImeComposing(event.nativeEvent)) return;
+				if (isImeComposing(event.nativeEvent)) return;
 				if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+				if (event.key === "Escape") {
+					event.preventDefault();
+					event.stopPropagation();
+					onClose();
+					return;
+				}
+				const command = PREVIEW_KEYS[event.key];
+				if (!command || event.defaultPrevented || event.target !== event.currentTarget) return;
 				event.preventDefault();
-				event.stopPropagation();
-				onClose();
+				scrollReading(event.currentTarget, command, header.current?.offsetHeight ?? 0);
 			}}
 			className={cn(
 				"flex min-h-0 flex-col overflow-y-auto rounded-sm tr-text-ui outline-none focus-visible:focus-ring-inset",
 				className,
 			)}
 		>
-			<div className="sticky top-0 flex items-center justify-between gap-8 border-border-muted border-b bg-control-bg px-12 py-4 tr-text-metadata">
+			<div
+				ref={header}
+				className="sticky top-0 flex items-center justify-between gap-8 border-border-muted border-b bg-control-bg px-12 py-4 tr-text-metadata"
+			>
 				<span className="truncate text-text-default">{t("chat.composer.preview.title")}</span>
 				<span className="shrink-0 text-text-muted">{t("chat.composer.preview.readOnly")}</span>
 			</div>
