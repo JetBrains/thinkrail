@@ -3,10 +3,18 @@ import { isApplePlatform, isImeComposing } from "@thinkrail/ui/keyboard";
 import { Editor } from "@tiptap/core";
 import { GapCursor } from "@tiptap/pm/gapcursor";
 import { closeHistory } from "@tiptap/pm/history";
-import { type EditorState, TextSelection } from "@tiptap/pm/state";
-import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { type EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
+import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { registerDictationEditor } from "@/speech";
+import {
+	type ComposerCodeAction,
+	type ComposerCodeInfo,
+	composerCodeAction,
+	composerCodeInfos,
+	composerCodeText,
+	inLiveCode,
+} from "./composerCode";
 import { liveKeyOf, runLiveKey } from "./composerContext";
 import {
 	COMPOSER_EDITOR_OPTIONS,
@@ -46,6 +54,12 @@ export interface ComposerHighlight {
 	attrs: Record<string, string>;
 }
 
+export interface ComposerCodeHeader {
+	key: string;
+	element: HTMLElement;
+	info: ComposerCodeInfo;
+}
+
 interface EditorProps<M> {
 	draft: ComposerDraft;
 	meta: M;
@@ -69,6 +83,39 @@ function sameFocus(a: ComposerTableFocus | null, b: ComposerTableFocus | null): 
 			a.column === b.column &&
 			a.columns === b.columns &&
 			a.align === b.align)
+	);
+}
+
+const headerKeys = new WeakMap<HTMLElement, string>();
+let headerCount = 0;
+
+function codeHeaders(view: EditorView): ComposerCodeHeader[] {
+	return composerCodeInfos(view.state).flatMap((info) => {
+		const element = view.nodeDOM(info.pos)?.firstChild;
+		if (!(element instanceof HTMLElement)) return [];
+		let key = headerKeys.get(element);
+		if (!key) {
+			key = String(++headerCount);
+			headerKeys.set(element, key);
+		}
+		return [{ key, element, info }];
+	});
+}
+
+function sameHeaders(a: readonly ComposerCodeHeader[], b: readonly ComposerCodeHeader[]): boolean {
+	return (
+		a.length === b.length &&
+		a.every(({ element, info }, index) => {
+			const other = b[index];
+			return (
+				element === other?.element &&
+				info.language === other.info.language &&
+				info.label === other.info.label &&
+				info.suggestion === other.info.suggestion &&
+				info.collapsed === other.info.collapsed &&
+				info.active === other.info.active
+			);
+		})
 	);
 }
 
@@ -96,9 +143,14 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 		[],
 	);
 	const [table, setTable] = useState<ComposerTableFocus | null>(null);
-	const syncTable = useCallback((state: EditorState) => {
-		const next = composerTableFocus(state);
-		setTable((previous) => (sameFocus(previous, next) ? previous : next));
+	const [code, setCode] = useState(false);
+	const [headers, setHeaders] = useState<readonly ComposerCodeHeader[]>([]);
+	const syncFocus = useCallback((view: EditorView) => {
+		const nextTable = composerTableFocus(view.state);
+		setTable((previous) => (sameFocus(previous, nextTable) ? previous : nextTable));
+		setCode(inLiveCode(view.state));
+		const nextHeaders = codeHeaders(view);
+		setHeaders((previous) => (sameHeaders(previous, nextHeaders) ? previous : nextHeaders));
 	}, []);
 
 	useLayoutEffect(() => {
@@ -148,7 +200,7 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 				},
 			},
 			onTransaction: ({ editor, transaction, appendedTransactions }) => {
-				syncTable(editor.state);
+				syncFocus(editor.view);
 				const all = [transaction, ...appendedTransactions];
 				const edited = all.some((tr) => tr.docChanged && !tr.getMeta(COMPOSER_STRUCTURE));
 				if (transaction.getMeta(COMPOSER_SYNC)) return;
@@ -162,6 +214,7 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 		});
 		instance.current = editor;
 		field.current = editor.view.dom;
+		syncFocus(editor.view);
 		const unregister = registerDictationEditor(editor.view.dom, () => {
 			const { selection, doc } = editor.state;
 			const draft = readComposerDoc(doc);
@@ -214,7 +267,7 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 		if (changed && (!pending || !next.text)) {
 			const live = current.current.liveMarkdown;
 			view.updateState(resetComposerState(state, composerContent(schema, next), live));
-			syncTable(view.state);
+			syncFocus(view);
 		} else if (changed) {
 			const tr = closeHistory(replaceComposerDraft(state.tr, next));
 			view.dispatch(withComposerMeta(state, tr, meta).setMeta(COMPOSER_SYNC, true));
@@ -240,7 +293,7 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 			setPending(null);
 		} else if (changed)
 			current.current.onCaret(toTextOffset(view.state.doc, view.state.selection.from));
-	}, [draft, meta, pending, syncTable]);
+	}, [draft, meta, pending, syncFocus]);
 
 	useLayoutEffect(() => {
 		const view = instance.current?.view;
@@ -286,13 +339,54 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 		const key = liveKeyOf(event);
 		return !!view?.editable && key !== null && runLiveKey(view, key);
 	}, []);
-	const tableAction = useCallback((action: ComposerTableAction) => {
+	const blockAction = useCallback((act: (state: EditorState) => Transaction | null) => {
 		const view = instance.current?.view;
 		if (!view?.editable || current.current.dictating) return;
-		const tr = composerTableAction(view.state, action);
+		const tr = act(view.state);
 		if (!tr) return;
 		view.dispatch(closeHistory(tr));
 		view.dispatch(closeHistory(view.state.tr));
 	}, []);
-	return { host, field, select, selection, gapPrefix, pasteText, liveKey, table, tableAction };
+	const tableAction = useCallback(
+		(action: ComposerTableAction) => blockAction((state) => composerTableAction(state, action)),
+		[blockAction],
+	);
+	const codePos = useCallback((element: HTMLElement) => {
+		const view = instance.current?.view;
+		const header = view && codeHeaders(view).find((candidate) => candidate.element === element);
+		return header ? header.info.pos : null;
+	}, []);
+	const codeAction = useCallback(
+		(element: HTMLElement, action: ComposerCodeAction) =>
+			blockAction((state) => {
+				const pos = codePos(element);
+				return pos === null ? null : composerCodeAction(state, pos, action);
+			}),
+		[blockAction, codePos],
+	);
+	const codeText = useCallback(
+		(element: HTMLElement) => {
+			const view = instance.current?.view;
+			const pos = codePos(element);
+			return view && pos !== null ? (composerCodeText(view.state, pos) ?? "") : "";
+		},
+		[codePos],
+	);
+	const refocus = useCallback(() => instance.current?.view.focus(), []);
+	return {
+		host,
+		field,
+		select,
+		selection,
+		gapPrefix,
+		pasteText,
+		liveKey,
+		table,
+		tableAction,
+		code,
+		codeHeaders: headers,
+		codeAction,
+		codeText,
+		refocus,
+	};
 }

@@ -307,6 +307,8 @@ describe("the shortcut catalog", () => {
 		expect(labels(linux, "composer.tableRow")).toEqual(["↵"]);
 		expect(labels(linux, "composer.releaseTab")).toEqual(["Esc"]);
 		expect(linux.find((row) => row.id === "composer.tableRow")?.surface).toBe("composer");
+		expect(labels(linux, "composer.codeIndent")).toEqual(["Tab", "Shift+Tab"]);
+		expect(labels(linux, "composer.codeNewLine")).toEqual(["↵"]);
 	});
 
 	test("spells feature keys per platform", () => {

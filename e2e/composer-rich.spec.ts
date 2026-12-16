@@ -54,7 +54,11 @@ test("Markdown keeps its syntax during editing, copy and send, and never renders
 		"`**literal**`",
 	);
 	await expect(input.locator("a, strong, em, pre")).toHaveCount(0);
-	await expect(input).toHaveJSProperty("textContent", source);
+	await expect(input.locator("[data-composer-code] [data-code-content]")).toHaveJSProperty(
+		"textContent",
+		"```ts\n**code**\n```",
+	);
+	expect(await copy(input)).toBe(source);
 	const at = source.indexOf("один");
 	await setComposerSelection(input, at, at + 4);
 	await page.keyboard.insertText("one");

@@ -1,6 +1,7 @@
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
+import { type ComposerFence, composerFences, sourceLines } from "./composerFence";
 
 export type ComposerTableAlign = "left" | "right" | "center" | null;
 
@@ -19,7 +20,6 @@ export interface ComposerTableLayout extends ComposerTableRange {
 	rows: readonly ComposerTableRow[];
 }
 
-type Line = ComposerTableRange & { text: string };
 type MdastRoot = ReturnType<typeof fromMarkdown>;
 type MdastNode = MdastRoot["children"][number];
 type MdastTable = Extract<MdastNode, { type: "table" }>;
@@ -32,35 +32,10 @@ type MdastPositioned = {
 const MAX_RUN_LENGTH = 4_000;
 const MAX_TABLE_SOURCE = 16_000;
 const MAX_TABLE_RUNS = 32;
-const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const DELIMITER_CELL = /^[ \t]*:?-+:?[ \t]*$/;
 const INDENTED = /^[ \t]/;
 const PARSE_OPTIONS = { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] };
 const cache = new Map<string, readonly ComposerTableLayout[]>();
-
-function splitLines(text: string): Line[] {
-	const lines: Line[] = [];
-	let from = 0;
-	for (;;) {
-		const end = text.indexOf("\n", from);
-		const to = end < 0 ? text.length : end;
-		lines.push({ from, to, text: text.slice(from, to) });
-		if (end < 0) return lines;
-		from = end + 1;
-	}
-}
-
-function openFence(line: string) {
-	const match = FENCE.exec(line);
-	const marker = match?.[1];
-	if (!marker || (marker.startsWith("`") && match[2]?.includes("`"))) return null;
-	return marker;
-}
-
-function closesFence(line: string, marker: string): boolean {
-	const match = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1];
-	return !!match && match[0] === marker[0] && match.length >= marker.length;
-}
 
 function isDelimiterRow(line: string): boolean {
 	if (!line.includes("|")) return false;
@@ -104,7 +79,7 @@ function tableLayout(source: string, table: MdastTable): ComposerTableLayout | n
 	const from = source.lastIndexOf("\n", start - 1) + 1;
 	const stop = source.indexOf("\n", end);
 	const to = stop < 0 ? source.length : stop;
-	const lines = splitLines(source.slice(from, to)).map((line) => ({
+	const lines = sourceLines(source.slice(from, to)).map((line) => ({
 		...line,
 		from: line.from + from,
 		to: line.to + from,
@@ -162,11 +137,14 @@ function shift(table: ComposerTableLayout, by: number): ComposerTableLayout {
 	};
 }
 
-export function composerTables(text: string): ComposerTableLayout[] {
+export function composerTables(
+	text: string,
+	fences: readonly ComposerFence[] = composerFences(text),
+): ComposerTableLayout[] {
 	if (!text.includes("|")) return [];
-	const lines = splitLines(text);
+	const lines = sourceLines(text);
 	const tables: ComposerTableLayout[] = [];
-	let fence: string | null = null;
+	let fence = 0;
 	let owner = 0;
 	let runStart = -1;
 	let runOwner = 0;
@@ -189,16 +167,11 @@ export function composerTables(text: string): ComposerTableLayout[] {
 			if (table.from + from >= first.from) tables.push(shift(table, from));
 		}
 	};
-	for (const [index, { text: line }] of lines.entries()) {
-		if (fence) {
-			if (closesFence(line, fence)) fence = null;
-			owner = index + 1;
-			continue;
-		}
-		const marker = openFence(line);
-		if (marker) {
-			flush(index);
-			fence = marker;
+	for (const [index, { from, to, text: line }] of lines.entries()) {
+		const code = fences[fence];
+		if (code && from >= code.from) {
+			if (from === code.from) flush(index);
+			if (to >= code.to) fence++;
 			owner = index + 1;
 			continue;
 		}

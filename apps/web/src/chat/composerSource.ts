@@ -9,6 +9,13 @@ import {
 import { Transform } from "@tiptap/pm/transform";
 import type { ComposerChip } from "@/store";
 import { type ComposerDraft, editDraft } from "./composerDraft";
+import {
+	CHIP_PLACEHOLDER,
+	composerFences,
+	type FenceParts,
+	fenceParts,
+	placeholderSource,
+} from "./composerFence";
 import { type ComposerTableLayout, type ComposerTableRange, composerTables } from "./composerTable";
 
 export const COMPOSER_LINE = "composerLine";
@@ -17,8 +24,19 @@ export const COMPOSER_TABLE = "composerTable";
 export const COMPOSER_ROW = "composerTableRow";
 export const COMPOSER_CELL = "composerTableCell";
 export const COMPOSER_SYNTAX = "composerTableSyntax";
+export const COMPOSER_CODE = "composerCode";
+export const CODE_BLOCK_LIMIT = 32;
 
-const CHIP_PLACEHOLDER = "\uFFFC";
+export interface ComposerCodeBlock {
+	text: string;
+	parts: FenceParts;
+}
+
+export interface ComposerCodeAt extends ComposerCodeBlock {
+	pos: number;
+	node: PMNode;
+}
+
 const PADDING = /^[ \t]*$/;
 
 type ChipKind = ComposerChip["kind"];
@@ -36,6 +54,8 @@ interface SourceMap {
 }
 
 const sourceMaps = new WeakMap<PMNode, SourceMap>();
+const codeBlocks = new WeakMap<PMNode, ComposerCodeBlock | null>();
+const liveCode = new WeakMap<PMNode, readonly ComposerCodeAt[]>();
 
 function isChipKind(kind: unknown): kind is ChipKind {
 	return kind === "file" || kind === "paste";
@@ -51,6 +71,29 @@ export function chipText(node: PMNode): string {
 
 export function isTableTextblock(node: PMNode): boolean {
 	return node.type.name === COMPOSER_CELL || node.type.name === COMPOSER_SYNTAX;
+}
+
+export function codeBlockOf(node: PMNode | null | undefined): ComposerCodeBlock | null {
+	if (node?.type.name !== COMPOSER_CODE) return null;
+	const cached = codeBlocks.get(node);
+	if (cached !== undefined) return cached;
+	const text = node.textBetween(0, node.content.size, undefined, CHIP_PLACEHOLDER);
+	const parts = fenceParts(text);
+	const block = parts ? { text, parts } : null;
+	codeBlocks.set(node, block);
+	return block;
+}
+
+export function liveCodeBlocks(doc: PMNode): readonly ComposerCodeAt[] {
+	const cached = liveCode.get(doc);
+	if (cached) return cached;
+	const found: ComposerCodeAt[] = [];
+	doc.forEach((node, pos) => {
+		const block = found.length < CODE_BLOCK_LIMIT ? codeBlockOf(node) : null;
+		if (block) found.push({ ...block, pos, node });
+	});
+	liveCode.set(doc, found);
+	return found;
 }
 
 export function normalizeComposerDraft(draft: ComposerDraft): ComposerDraft {
@@ -74,7 +117,12 @@ export function normalizeComposerDraft(draft: ComposerDraft): ComposerDraft {
 
 function joinsLines(node: PMNode): boolean {
 	const name = node.type.name;
-	return name === COMPOSER_LINE || name === COMPOSER_TABLE || name === COMPOSER_ROW;
+	return (
+		name === COMPOSER_LINE ||
+		name === COMPOSER_CODE ||
+		name === COMPOSER_TABLE ||
+		name === COMPOSER_ROW
+	);
 }
 
 function inlineLength(node: PMNode): number {
@@ -233,36 +281,26 @@ export function selectionWithinTextblock(selection: Selection): boolean {
 	);
 }
 
-function placeholderText(text: string, chips: readonly ComposerChip[]): string {
-	let out = "";
-	let at = 0;
-	for (const chip of chips) {
-		out += text.slice(at, chip.from) + CHIP_PLACEHOLDER;
-		at = chip.to;
-	}
-	return out + text.slice(at);
-}
+type SourceBlock = ComposerTableRange &
+	({ kind: "table"; table: ComposerTableLayout } | { kind: "code" });
 
-function sourceOffsets(chips: readonly ComposerChip[]) {
-	return (offset: number) => {
-		let delta = 0;
-		for (const chip of chips) {
-			if (chip.from - delta >= offset) break;
-			delta += chip.to - chip.from - 1;
-		}
-		return offset + delta;
-	};
-}
-
-function tablesInSource(text: string, chips: readonly ComposerChip[]): ComposerTableLayout[] {
-	if (!chips.length) return composerTables(text);
-	const toSource = sourceOffsets(chips);
+function blocksInSource(draft: ComposerDraft): SourceBlock[] {
+	const { text, toSource } = placeholderSource(draft);
 	const move = ({ from, to }: ComposerTableRange) => ({ from: toSource(from), to: toSource(to) });
-	return composerTables(placeholderText(text, chips)).map((table) => ({
-		...move(table),
-		align: table.align,
-		rows: table.rows.map((row) => ({ ...row, ...move(row), cells: row.cells.map(move) })),
-	}));
+	const fences = composerFences(text);
+	const tables = composerTables(text, fences).map(
+		(table): SourceBlock => ({
+			kind: "table",
+			...move(table),
+			table: {
+				...move(table),
+				align: table.align,
+				rows: table.rows.map((row) => ({ ...row, ...move(row), cells: row.cells.map(move) })),
+			},
+		}),
+	);
+	const code = fences.map((fence): SourceBlock => ({ kind: "code", ...move(fence) }));
+	return [...tables, ...code].sort((a, b) => a.from - b.from);
 }
 
 function heldCell(
@@ -307,8 +345,14 @@ export function composerContent(
 	};
 	const blocks: PMNode[] = [];
 	let at = 0;
-	for (const table of tablesInSource(text, chips)) {
-		if (table.from > at) blocks.push(schema.node(COMPOSER_LINE, null, inline(at, table.from - 1)));
+	for (const block of blocksInSource({ text, chips })) {
+		if (block.from > at) blocks.push(schema.node(COMPOSER_LINE, null, inline(at, block.from - 1)));
+		at = block.to + 1;
+		if (block.kind === "code") {
+			blocks.push(schema.node(COMPOSER_CODE, null, inline(block.from, block.to)));
+			continue;
+		}
+		const { table } = block;
 		const rows = table.rows.map((row) => {
 			const parts: PMNode[] = [];
 			let cursor = row.from;
@@ -331,7 +375,6 @@ export function composerContent(
 			return schema.node(COMPOSER_ROW, { kind: row.kind }, parts);
 		});
 		blocks.push(schema.node(COMPOSER_TABLE, null, rows));
-		at = table.to + 1;
 	}
 	if (at <= text.length) blocks.push(schema.node(COMPOSER_LINE, null, inline(at, text.length)));
 	return schema.topNodeType.create(null, blocks);

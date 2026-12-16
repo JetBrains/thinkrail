@@ -14,13 +14,16 @@ import {
 } from "./composerDocument";
 import type { ComposerDraft } from "./composerDraft";
 import {
+	CODE_BLOCK_LIMIT,
 	COMPOSER_CELL,
+	COMPOSER_CODE,
 	COMPOSER_LINE,
 	COMPOSER_SYNTAX,
 	COMPOSER_TABLE,
 	composerContent,
 	composerSliceText,
 	composerStructureTransaction,
+	liveCodeBlocks,
 	readComposerDoc,
 	toDocPos,
 	toTextOffset,
@@ -113,10 +116,12 @@ describe("source structure", () => {
 	test("round-trips a table between a file chip, a fence and a folded paste exactly", () => {
 		const doc = composerContent(schema, DRAFT);
 		expect(readComposerDoc(doc)).toEqual(DRAFT);
-		expect(doc.childCount).toBe(3);
+		expect(doc.childCount).toBe(4);
 		expect(doc.child(0).type.name).toBe(COMPOSER_LINE);
 		expect(doc.child(1).type.name).toBe(COMPOSER_TABLE);
-		expect(doc.child(2).type.name).toBe(COMPOSER_LINE);
+		expect(doc.child(2).type.name).toBe(COMPOSER_CODE);
+		expect(doc.child(2).textContent).toBe(FENCE);
+		expect(doc.child(3).type.name).toBe(COMPOSER_LINE);
 		expect(rows(doc)).toEqual([
 			{
 				kind: "header",
@@ -185,9 +190,8 @@ describe("source structure", () => {
 		expect(toTextOffset(doc, toDocPos(doc, pipe + 1))).toBe(pipe + 1);
 	});
 
-	test("fenced, incomplete and list-owned tables stay one editable text block", () => {
+	test("incomplete and list-owned tables stay one editable text block", () => {
 		for (const source of [
-			"```\n| a | b |\n|---|---|\n```",
 			"| a | b |\n|---|",
 			"| a | b |\nno delimiter",
 			"- item\n\n  | a |\n  |---|",
@@ -197,6 +201,69 @@ describe("source structure", () => {
 			expect(doc.childCount).toBe(1);
 			expect(readComposerDoc(doc).text).toBe(source);
 		}
+	});
+
+	test("a fence is one code textblock keeping its fences, blank lines, indentation and chips", () => {
+		const fence = `\`\`\`ts\nif (a) {\n\n\t${FILE}();\n}\n\`\`\``;
+		const source = `intro\n${fence}\n| a |\n|---|\n\`\`\`\n| not | a |\n|---|---|\n\`\`\``;
+		const at = source.indexOf(FILE);
+		const draft: ComposerDraft = {
+			text: source,
+			chips: [{ kind: "file", from: at, to: at + FILE.length }],
+		};
+		const doc = composerContent(schema, draft);
+		expect(readComposerDoc(doc)).toEqual(draft);
+		const kinds: [string, string][] = [];
+		doc.forEach((node) => {
+			kinds.push([node.type.name, node.textBetween(0, node.content.size, undefined, "@")]);
+		});
+		expect(kinds).toEqual([
+			[COMPOSER_LINE, "intro"],
+			[COMPOSER_CODE, "```ts\nif (a) {\n\n\t@();\n}\n```"],
+			[COMPOSER_TABLE, "| a ||---|"],
+			[COMPOSER_CODE, "```\n| not | a |\n|---|---|\n```"],
+		]);
+		for (let offset = 0; offset <= source.length; offset++) {
+			if (insideChip(draft.chips, offset)) continue;
+			expect(toTextOffset(doc, toDocPos(doc, offset))).toBe(offset);
+		}
+		const parentAt = (offset: number) => doc.resolve(toDocPos(doc, offset)).parent.type.name;
+		expect(parentAt(source.indexOf("```ts"))).toBe(COMPOSER_CODE);
+		expect(parentAt(source.indexOf("\n\n\t") + 1)).toBe(COMPOSER_CODE);
+		expect(parentAt(source.indexOf("intro") + 5)).toBe(COMPOSER_LINE);
+	});
+
+	test("the live code blocks are the first 32 fences with their positions, parsed once per document", () => {
+		const source = `intro\n${"```ts\nx\n```\n".repeat(CODE_BLOCK_LIMIT + 2)}end`;
+		const doc = composerContent(schema, { text: source, chips: [] });
+		const live = liveCodeBlocks(doc);
+		expect(live).toHaveLength(CODE_BLOCK_LIMIT);
+		expect(liveCodeBlocks(doc)).toBe(live);
+		for (const { pos, node, text, parts } of live) {
+			expect(doc.nodeAt(pos)).toBe(node);
+			expect(text).toBe("```ts\nx\n```");
+			expect(parts.tag).toBe("ts");
+		}
+		expect(live[0]?.pos).toBe(doc.child(0).nodeSize);
+	});
+
+	test("an unclosed fence runs to the end, and typing its closer restructures without changing text", () => {
+		const view = viewOf({ text: "a\n```py\nx = 1\nafter", chips: [] });
+		expect(view.state.doc.childCount).toBe(2);
+		expect(view.state.doc.child(1).type.name).toBe(COMPOSER_CODE);
+		select(view, "a\n```py\nx = 1".length);
+		view.dispatch(insertComposerText(view.state, "\n```"));
+		expect(text(view)).toBe("a\n```py\nx = 1\n```\nafter");
+		const names: string[] = [];
+		view.state.doc.forEach((node) => {
+			names.push(node.type.name);
+		});
+		expect(names).toEqual([COMPOSER_LINE, COMPOSER_CODE, COMPOSER_LINE]);
+		expect(toTextOffset(view.state.doc, view.state.selection.head)).toBe(
+			"a\n```py\nx = 1\n```".length,
+		);
+		undo(view.state, view.dispatch);
+		expect(text(view)).toBe("a\n```py\nx = 1\nafter");
 	});
 
 	test("a chip inside a cell stays one position and round-trips", () => {

@@ -235,7 +235,8 @@ inherits one `.pierre-code-surface` custom-property bridge: `THINKRAIL_PIERRE_TH
 kinds to the existing `--code-*` syntax roles, while `--diffs-bg*`, number foregrounds, and
 addition/deletion bases map to the workspace/content canvas, muted text, and feedback success/error roles.
 Those values remain live variable references, so Pierre needs neither a per-theme registration nor a
-re-highlight after a swap. Chat and Pierre diffs keep the live CSS-variable form of that table, while Monaco resolves the same variables
+re-highlight after a swap. The composer's editable code blocks take token ranges rather than Pierre's markup: each range is
+a `data-code-token` attribute naming its `--code-*` role, which `index.css` maps to that variable. Chat and Pierre diffs keep the live CSS-variable form of that table, while Monaco resolves the same variables
 to hex for its strict theme API. All consumers therefore name the same semantic tokens everything else does, with one name per value.
 The roles these consumers *share* with components (`--container-*-bg`, `--text-muted`) stay published and
 mapped in `@theme inline`; the ones **only** they read (`--editor-selection-*`,

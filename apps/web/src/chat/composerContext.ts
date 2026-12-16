@@ -1,5 +1,6 @@
 import { closeHistory } from "@tiptap/pm/history";
 import { type EditorState, Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
+import { codeNewline, indentCode, inLiveCode } from "./composerCode";
 import { atLiveTableGap, inLiveTable, moveTableCell, tableRowDown } from "./composerTableEdit";
 
 export type LiveKey = "Enter" | "Tab" | "Shift-Tab" | "Escape";
@@ -24,6 +25,14 @@ const LIVE_CONTEXTS: readonly LiveContext[] = [
 	{
 		active: atLiveTableGap,
 		keys: { "Shift-Tab": (state) => moveTableCell(state, -1) },
+	},
+	{
+		active: inLiveCode,
+		keys: {
+			Tab: (state) => indentCode(state, 1),
+			"Shift-Tab": (state) => indentCode(state, -1),
+			Enter: codeNewline,
+		},
 	},
 ];
 

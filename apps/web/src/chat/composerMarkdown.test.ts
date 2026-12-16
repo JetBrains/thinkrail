@@ -9,14 +9,9 @@ function marks(text: string, chips: { kind: "file" | "paste"; from: number; to: 
 }
 
 describe("composerMarkdown", () => {
-	it("keeps an open code fence across a chip without parsing the hidden text", () => {
+	it("leaves a fence to its code block: a chip inside it neither closes it nor is parsed", () => {
 		const text = "```ts\n```\n**literal**\n```\n**after**";
-		expect(marks(text, [{ kind: "paste", from: 6, to: 9 }])).toEqual([
-			["code", "```ts"],
-			["code", "**literal**"],
-			["code", "```"],
-			["strong", "**after**"],
-		]);
+		expect(marks(text, [{ kind: "paste", from: 6, to: 9 }])).toEqual([["strong", "**after**"]]);
 	});
 
 	it("decorates literal syntax without changing the text", () => {
@@ -36,12 +31,10 @@ describe("composerMarkdown", () => {
 			["code", "`**no** [a](b)`"],
 			["em", "_x_"],
 		]);
-		expect(marks("```ts\n# not heading **x**\n```\n# after")).toEqual([
-			["code", "```ts"],
-			["code", "# not heading **x**"],
-			["code", "```"],
+		expect(marks("```ts\n# not heading **x** [a](b)\n```\n# after")).toEqual([
 			["heading", "# after"],
 		]);
+		expect(marks("~~~\n**open** to the end")).toEqual([]);
 	});
 
 	it("leaves escaped markers alone and includes balanced parentheses in links", () => {

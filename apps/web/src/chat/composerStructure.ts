@@ -1,3 +1,4 @@
+import { t as translate } from "@thinkrail/locales/react";
 import { GapCursor } from "@tiptap/pm/gapcursor";
 import { isHistoryTransaction } from "@tiptap/pm/history";
 import type { Node as PMNode, ResolvedPos } from "@tiptap/pm/model";
@@ -16,8 +17,11 @@ import {
 	COMPOSER_CELL,
 	COMPOSER_SYNTAX,
 	COMPOSER_TABLE,
+	type ComposerCodeAt,
+	codeBlockOf,
 	composerStructureTransaction,
 	isTableTextblock,
+	liveCodeBlocks,
 	readComposerDoc,
 	replaceComposerDraft,
 	toDocPos,
@@ -30,17 +34,30 @@ interface StructureState {
 	gapDraft: ComposerDraft | null;
 }
 
+interface RevealRange {
+	from: number;
+	to: number;
+}
+
 interface Presentation {
 	live: boolean;
 	revealed: readonly number[];
+	collapsed: readonly number[];
+	reveal: RevealRange;
+	held: boolean;
 }
 
 const NONE: readonly number[] = [];
 const REVEAL = "composerRevealTable";
+const COLLAPSE = "composerCollapseCode";
+const EXPAND = "composerExpandCode";
+const HOLD = "composerHoldReveal";
+const RELEASES = ["mouseup", "dragend"] as const;
 
 const presentationKey = new PluginKey<Presentation>("composerPresentation");
 const structureKey = new PluginKey<StructureState>("composerStructure");
 const schedulers = new WeakMap<EditorView, () => void>();
+const gestures = new WeakMap<EditorView, () => void>();
 
 export function isLiveMarkdown(state: EditorState): boolean {
 	return presentationKey.getState(state)?.live ?? true;
@@ -59,6 +76,24 @@ export function showsTableSource(state: EditorState, pos: number): boolean {
 
 export function revealTableSource(tr: Transaction, tablePos: number): Transaction {
 	return tr.setMeta(REVEAL, tablePos);
+}
+
+export function revealRange(state: EditorState): RevealRange {
+	const { from, to } = state.selection;
+	return presentationKey.getState(state)?.reveal ?? { from, to };
+}
+
+export function revealsCode(state: EditorState, { pos, node }: ComposerCodeAt): boolean {
+	const { from, to } = revealRange(state);
+	return from < pos + node.nodeSize && to > pos;
+}
+
+export function isCodeCollapsed(state: EditorState, pos: number): boolean {
+	return presentationKey.getState(state)?.collapsed.includes(pos) ?? false;
+}
+
+export function collapseCode(tr: Transaction, pos: number, collapsed: boolean): Transaction {
+	return tr.setMeta(collapsed ? COLLAPSE : EXPAND, pos);
 }
 
 export function finalTableGap(doc: PMNode): number | null {
@@ -121,11 +156,56 @@ function revealedTables(
 	const tables = [...new Set(next)]
 		.filter((table): table is number => table !== null)
 		.sort((a, b) => a - b);
-	return tables.length === previous.length && tables.every((table, i) => table === previous[i])
-		? previous
-		: tables.length
-			? tables
-			: NONE;
+	return samePositions(tables, previous) ? previous : tables.length ? tables : NONE;
+}
+
+function samePositions(a: readonly number[], b: readonly number[]): boolean {
+	return a.length === b.length && a.every((pos, i) => pos === b[i]);
+}
+
+function nextReveal(tr: Transaction, state: EditorState, previous: RevealRange, held: boolean) {
+	const { from, to } = held
+		? { from: tr.mapping.map(previous.from), to: tr.mapping.map(previous.to) }
+		: state.selection;
+	return from === previous.from && to === previous.to ? previous : { from, to };
+}
+
+function holdReveal(view: EditorView): void {
+	gestures.get(view)?.();
+	const win = view.dom.ownerDocument.defaultView;
+	if (!win) return;
+	const drop = () => {
+		for (const type of RELEASES) win.removeEventListener(type, release, true);
+		win.removeEventListener("blur", release);
+		gestures.delete(view);
+	};
+	const release = () => {
+		drop();
+		if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(HOLD, false));
+	};
+	for (const type of RELEASES) win.addEventListener(type, release, true);
+	win.addEventListener("blur", release);
+	gestures.set(view, drop);
+	view.dispatch(view.state.tr.setMeta(HOLD, true));
+}
+
+function keepsFold(state: EditorState, pos: number): boolean {
+	const node = state.doc.nodeAt(pos);
+	const block = codeBlockOf(node);
+	if (!node || !block) return false;
+	const { head } = state.selection;
+	return head <= pos + 1 + block.parts.openTo || head >= pos + node.nodeSize;
+}
+
+function collapsedCode(tr: Transaction, state: EditorState, previous: readonly number[]) {
+	const collapse: unknown = tr.getMeta(COLLAPSE);
+	const expand: unknown = tr.getMeta(EXPAND);
+	if (!previous.length && typeof collapse !== "number") return previous;
+	let next = tr.docChanged ? previous.map((pos) => tr.mapping.map(pos, 1)) : [...previous];
+	if (typeof collapse === "number") next.push(collapse);
+	if (typeof expand === "number") next = next.filter((pos) => pos !== expand);
+	const kept = [...new Set(next)].filter((pos) => keepsFold(state, pos)).sort((a, b) => a - b);
+	return samePositions(kept, previous) ? previous : kept.length ? kept : NONE;
 }
 
 function cellEdge(row: PMNode, rowStart: number, from: number, step: 1 | -1): number | null {
@@ -172,6 +252,39 @@ function nearestCell($pos: ResolvedPos, dir: 1 | -1): number | null {
 		return null;
 	};
 	return dir > 0 ? (forward() ?? backward()) : (backward() ?? forward());
+}
+
+const CODE_HIDDEN = { class: "hidden", "data-code-hidden": "" };
+
+function codeDecorations(state: EditorState, collapsed: readonly number[]): Decoration[] {
+	const decorations: Decoration[] = [];
+	for (const block of liveCodeBlocks(state.doc)) {
+		const { pos, node, text, parts } = block;
+		const start = pos + 1;
+		const span = (from: number, to: number, attrs: Record<string, string>) => {
+			if (from < to) decorations.push(Decoration.inline(start + from, start + to, attrs));
+		};
+		const active = revealsCode(state, block);
+		const folded = collapsed.includes(pos);
+		const attrs: Record<string, string> = { "data-code": active ? "active" : "idle" };
+		if (folded)
+			attrs["data-code-folded"] = translate("chat.composer.chip.pasteLines", {
+				count: parts.lines,
+			});
+		decorations.push(Decoration.node(pos, pos + node.nodeSize, attrs));
+		const fence = { class: active ? "text-text-muted" : "hidden", "data-code-fence": "" };
+		if (folded && !active) span(0, text.length, CODE_HIDDEN);
+		else if (folded) {
+			span(0, parts.openTo, fence);
+			span(parts.openTo, text.length, CODE_HIDDEN);
+		} else {
+			span(0, active ? parts.openTo : parts.bodyFrom, fence);
+			const close = parts.closeFrom;
+			if (close !== null)
+				span(active ? close : Math.max(parts.bodyFrom, close - 1), text.length, fence);
+		}
+	}
+	return decorations;
 }
 
 const GAP_CLASS =
@@ -228,7 +341,13 @@ export function composerPresentationPlugin(): Plugin {
 	return new Plugin<Presentation>({
 		key: presentationKey,
 		state: {
-			init: () => ({ live: true, revealed: NONE }),
+			init: (_config, { selection: { from, to } }) => ({
+				live: true,
+				revealed: NONE,
+				collapsed: NONE,
+				reveal: { from, to },
+				held: false,
+			}),
 			apply(tr, value, _before, state) {
 				const meta: unknown = tr.getMeta(presentationKey);
 				const live = typeof meta === "boolean" ? meta : value.live;
@@ -237,7 +356,17 @@ export function composerPresentationPlugin(): Plugin {
 					: value.revealed;
 				const switched = live && !value.live;
 				const revealed = live ? revealedTables(tr, state, previous, switched) : NONE;
-				return live === value.live && revealed === value.revealed ? value : { live, revealed };
+				const collapsed = collapsedCode(tr, state, value.collapsed);
+				const hold: unknown = tr.getMeta(HOLD);
+				const held = live && (typeof hold === "boolean" ? hold : value.held);
+				const reveal = nextReveal(tr, state, value.reveal, held);
+				return live === value.live &&
+					revealed === value.revealed &&
+					collapsed === value.collapsed &&
+					reveal === value.reveal &&
+					held === value.held
+					? value
+					: { live, revealed, collapsed, reveal, held };
 			},
 		},
 		props: {
@@ -246,11 +375,20 @@ export function composerPresentationPlugin(): Plugin {
 					if (view.state.selection instanceof GapCursor) view.focus();
 					return false;
 				},
+				mousedown(view, event) {
+					if (event.button === 0 && isLiveMarkdown(view.state)) holdReveal(view);
+					return false;
+				},
 			},
 			attributes: (state) => ({ "data-live-markdown": String(isLiveMarkdown(state)) }),
 			decorations(state) {
 				const presentation = presentationKey.getState(state);
-				const tables = presentation ? tableDecorations(state.doc, presentation) : [];
+				const tables = presentation?.live
+					? [
+							...tableDecorations(state.doc, presentation),
+							...codeDecorations(state, presentation.collapsed),
+						]
+					: [];
 				const { selection } = state;
 				if (!(selection instanceof GapCursor)) return DecorationSet.create(state.doc, tables);
 				return DecorationSet.create(state.doc, [
@@ -259,6 +397,7 @@ export function composerPresentationPlugin(): Plugin {
 				]);
 			},
 		},
+		view: (view) => ({ destroy: () => gestures.get(view)?.() }),
 		appendTransaction(transactions, before, state) {
 			const { selection } = state;
 			const presentation = presentationKey.getState(state);

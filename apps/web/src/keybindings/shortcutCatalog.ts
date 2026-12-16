@@ -727,6 +727,18 @@ export const SHORTCUT_CATALOG: readonly ShortcutCatalogEntry[] = [
 			keys: [ENTER],
 		},
 		{
+			id: "composer.codeIndent",
+			title: "shortcuts.composer.codeIndent",
+			surface: "composer",
+			keys: [TAB, { key: "Tab", shift: true }],
+		},
+		{
+			id: "composer.codeNewLine",
+			title: "shortcuts.composer.codeNewLine",
+			surface: "composer",
+			keys: [ENTER],
+		},
+		{
 			id: "composer.releaseTab",
 			title: "shortcuts.composer.releaseTab",
 			surface: "composer",

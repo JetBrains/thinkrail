@@ -29,6 +29,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { LOCAL_KEY_DEFAULTS } from "@/keybindings";
 import {
 	applyTemplateSlotEdit,
@@ -55,6 +56,7 @@ import {
 import { DICTATION_EVENT } from "@/speech";
 import type { ComposerChip, PromptFile } from "@/store";
 import { withoutSentDraft } from "./attachments";
+import { ComposerCodeHeader } from "./ComposerCodeHeader";
 import { ComposerTableBar } from "./ComposerTableBar";
 import {
 	activeMention,
@@ -617,6 +619,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		liveKey,
 		table,
 		tableAction,
+		code,
+		codeHeaders,
+		codeAction,
+		codeText,
+		refocus: refocusEditor,
 	} = useComposerEditor({
 		draft,
 		meta: slotSession,
@@ -1036,6 +1043,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	};
 
 	const sendMenu = isStreaming && (!collapsed || focusInside);
+	const liveBlock = table !== null || code;
 	const withPreview = (node: ReactNode) =>
 		activityPreview ? (
 			<IconTooltip label={activityPreview} side={top ? "bottom" : "top"} passThrough>
@@ -1418,9 +1426,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 								<span className={cn(WIDE_ONLY, collapsed && "hidden")}>
 									{isStreaming ? t("chat.composer.steer") : t("chat.composer.send")}
 								</span>
-								{table && isStreaming ? null : (
+								{liveBlock && isStreaming ? null : (
 									<kbd aria-hidden className={cn(KEYCAP, WIDE_ONLY, collapsed && "hidden")}>
-										{table ? keys.label("composer.followUp") : <EnterKey className="size-12" />}
+										{liveBlock ? keys.label("composer.followUp") : <EnterKey className="size-12" />}
 									</kbd>
 								)}
 							</button>
@@ -1500,6 +1508,19 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					className={cn("absolute left-12", top ? "top-full mt-4" : "bottom-full mb-4")}
 				/>
 			) : null}
+			{codeHeaders.map(({ key, element, info }) =>
+				createPortal(
+					<ComposerCodeHeader
+						element={element}
+						info={info}
+						onAction={codeAction}
+						getText={codeText}
+						onMenuClose={refocusEditor}
+					/>,
+					element,
+					key,
+				),
+			)}
 		</fieldset>
 	);
 });

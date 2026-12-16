@@ -88,3 +88,13 @@ test("mention completion never searches a hidden token or replaces the preceding
 		query: "",
 	});
 });
+
+test("a mention is never recognized inside fenced code", () => {
+	const text = "```ts\nconst a = @b\n```\n@c";
+	expect(activeMention({ text, chips: [] }, text.indexOf("@b") + 2)).toBeNull();
+	expect(activeMention({ text, chips: [] }, text.length)).toEqual({
+		start: text.length - 2,
+		query: "c",
+	});
+	expect(activeMention({ text: "~~~\n@open", chips: [] }, 10)).toBeNull();
+});

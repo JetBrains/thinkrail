@@ -15,11 +15,13 @@ import {
 import type { EditorView, NodeView } from "@tiptap/pm/view";
 
 import type { ComposerChip } from "@/store";
+import { type CodeTokenDeps, composerCodeTokensPlugin } from "./composerCodeTokens";
 import { composerContextPlugin } from "./composerContext";
 import { editDraft } from "./composerDraft";
 import {
 	COMPOSER_CELL,
 	COMPOSER_CHIP,
+	COMPOSER_CODE,
 	COMPOSER_LINE,
 	COMPOSER_ROW,
 	COMPOSER_SYNTAX,
@@ -472,7 +474,7 @@ export function moveDraggedText(view: ComposerViewLike, at: number): boolean {
 	return true;
 }
 
-export function composerPlugins(): Plugin[] {
+export function composerPlugins(tokens?: CodeTokenDeps): Plugin[] {
 	return [
 		history(),
 		keymap(
@@ -545,7 +547,12 @@ export function composerPlugins(): Plugin[] {
 						return false;
 					},
 					beforeinput(view, event) {
-						if (event.isComposing || !view.editable || !event.cancelable) return false;
+						if (!view.editable || !event.cancelable) return false;
+						if (!view.hasFocus()) {
+							event.preventDefault();
+							return true;
+						}
+						if (event.isComposing) return false;
 						if (
 							(event.inputType === "insertText" && event.data && /[\r\n]/.test(event.data)) ||
 							event.inputType === "insertParagraph" ||
@@ -623,6 +630,7 @@ export function composerPlugins(): Plugin[] {
 		composerStructurePlugin(),
 		composerPresentationPlugin(),
 		composerContextPlugin(),
+		composerCodeTokensPlugin(tokens),
 	];
 }
 
@@ -678,6 +686,13 @@ const CELL_ALIGN: Record<string, string> = {
 const SYNTAX_CLASS =
 	"hidden in-data-[composer-source=true]:inline in-data-[composer-source=true]:text-text-muted in-data-[live-markdown=false]:inline in-data-[live-markdown=false]:text-text-muted";
 
+const CODE_CLASS = [
+	"@container group relative my-4 rounded-sm border-border-default border-l-2 bg-container-elevated-bg px-8 py-4 tr-code-block",
+	"after:hidden after:text-text-muted after:content-[attr(data-code-folded)] data-[code-folded]:after:block",
+].join(" ");
+const CODE_HEADER_CLASS = "pointer-events-none hidden select-none in-data-[code]:block";
+const CODE_CONTENT_CLASS = "overflow-x-auto whitespace-pre";
+
 const ComposerDoc = Node.create({ name: "doc", topNode: true, content: `${COMPOSER_BLOCK}+` });
 
 const ComposerText = Node.create({ name: "text", group: "inline" });
@@ -690,6 +705,39 @@ const ComposerLine = Node.create({
 	code: true,
 	whitespace: "pre",
 	renderHTML: () => ["div", { class: "whitespace-pre-wrap break-words" }, 0],
+});
+
+const ComposerCode = Node.create({
+	name: COMPOSER_CODE,
+	group: COMPOSER_BLOCK,
+	content: "inline*",
+	marks: "",
+	code: true,
+	whitespace: "pre",
+	renderHTML: () => ["div", { "data-composer-code": "", class: CODE_CLASS }, 0],
+	addNodeView:
+		() =>
+		({ view }): NodeView => {
+			const doc = view.dom.ownerDocument;
+			const dom = doc.createElement("div");
+			dom.dataset.composerCode = "";
+			dom.className = CODE_CLASS;
+			const header = doc.createElement("div");
+			header.contentEditable = "false";
+			header.dataset.codeHeader = "";
+			header.className = CODE_HEADER_CLASS;
+			const contentDOM = doc.createElement("div");
+			contentDOM.dataset.codeContent = "";
+			contentDOM.className = CODE_CONTENT_CLASS;
+			dom.append(header, contentDOM);
+			return {
+				dom,
+				contentDOM,
+				ignoreMutation: (mutation) => header.contains(mutation.target),
+				stopEvent: (event) =>
+					event.target instanceof globalThis.Node && header.contains(event.target),
+			};
+		},
 });
 
 const ComposerTable = Node.create({
@@ -806,6 +854,7 @@ export function composerExtensions(): Extensions {
 		ComposerDoc,
 		ComposerText,
 		ComposerLine,
+		ComposerCode,
 		ComposerTable,
 		ComposerTableRow,
 		ComposerTableCell,
