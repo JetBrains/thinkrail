@@ -98,3 +98,15 @@ test("a mention is never recognized inside fenced code", () => {
 	});
 	expect(activeMention({ text: "~~~\n@open", chips: [] }, 10)).toBeNull();
 });
+
+test("a mention is never recognized inside the inline code around the caret, only beside it", () => {
+	const text = "use `abc @READ` here";
+	const code = { from: 4, to: 15 };
+	expect(activeMention({ text, chips: [] }, 14, code)).toBeNull();
+	expect(activeMention({ text, chips: [] }, 14, null)).toEqual({ start: 9, query: "READ" });
+	const beside = "`code` @REA";
+	expect(activeMention({ text: beside, chips: [] }, beside.length, { from: 0, to: 6 })).toEqual({
+		start: 7,
+		query: "REA",
+	});
+});

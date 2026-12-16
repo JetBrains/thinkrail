@@ -31,6 +31,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { LOCAL_KEY_DEFAULTS } from "@/keybindings";
+import { usePhoneViewport } from "@/lib";
 import {
 	applyTemplateSlotEdit,
 	beginTemplateSlotSession,
@@ -57,6 +58,7 @@ import { DICTATION_EVENT } from "@/speech";
 import type { ComposerChip, PromptFile } from "@/store";
 import { withoutSentDraft } from "./attachments";
 import { ComposerCodeHeader } from "./ComposerCodeHeader";
+import { ComposerFormatBar } from "./ComposerFormatBar";
 import { ComposerTableBar } from "./ComposerTableBar";
 import {
 	activeMention,
@@ -66,6 +68,7 @@ import {
 	submissionDraft,
 	trackTemplateChips,
 } from "./composerDraft";
+import type { ComposerFormat } from "./composerFormat";
 import {
 	FOOTER_LINE,
 	ISLAND,
@@ -76,7 +79,6 @@ import {
 	SEND_COMPACT,
 	STOP_COMPACT,
 } from "./composerGeometry";
-import { composerMarkdown } from "./composerMarkdown";
 import { FileChip } from "./FileChip";
 import type { BubblePlacement } from "./IslandBubbles";
 import {
@@ -286,6 +288,14 @@ function isChipPress({ target }: MouseEvent<HTMLElement>, gutter: HTMLElement | 
 	);
 }
 
+const FORMAT_KEYS: Readonly<Record<string, ComposerFormat>> = {
+	"composer.bold": "strong",
+	"composer.italic": "em",
+	"composer.strikethrough": "strike",
+	"composer.inlineCode": "code",
+	"composer.link": "link",
+};
+
 const STREAMING_SEND_MODES = [
 	{
 		behavior: "steer" as const,
@@ -472,6 +482,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 ) {
 	const t = useT();
 	const keys = useLocalKeys("composer", LOCAL_KEY_DEFAULTS.composer);
+	const phone = usePhoneViewport();
 	const draft = { text: value, chips };
 	const pickerRef = useRef<ModelEffortPickerHandle>(null);
 	const chipsRef = useRef<PromptChipsHandle>(null);
@@ -500,26 +511,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const controlsRef = useRef<HTMLDivElement>(null);
 	const [draftNeedsExpansion, setDraftNeedsExpansion] = useState(false);
 	const expanded = isStreaming || draftNeedsExpansion;
-	const mention = activeMention(draft, caret);
-	const mentionQuery = mention?.query ?? null;
-	const slashQuery = slashCommandQuery(value);
-
-	useEffect(() => onMentionQuery(mentionQuery), [mentionQuery, onMentionQuery]);
-	useEffect(() => onSlashActive(slashQuery !== null), [slashQuery, onSlashActive]);
-	useEffect(() => {
-		setMentionActiveIndex(0);
-		setMentionDismissed(false);
-	}, [mentionQuery]);
-
-	const mentionOpen =
-		!uploading && !mentionDismissed && mentionQuery !== null && mentionCandidates.length > 0;
-	useEffect(() => {
-		if (!mentionOpen) return;
-		mentionMenu.current
-			?.querySelectorAll<HTMLElement>('[data-testid="mention-item"]')
-			[mentionActiveIndex]?.scrollIntoView({ block: "nearest" });
-	}, [mentionOpen, mentionActiveIndex, mentionCandidates.length]);
-
 	const [dictating, setDictating] = useState(false);
 
 	const [focusInside, setFocusInside] = useState(false);
@@ -619,7 +610,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		liveKey,
 		table,
 		tableAction,
-		code,
+		enterKey,
+		format,
+		formatAction,
+		formatAnchor,
+		inlineCode,
 		codeHeaders,
 		codeAction,
 		codeText,
@@ -631,7 +626,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			before.text === after.text
 				? session
 				: applyTemplateSlotEdit(before.text, after.text, offset, session),
-		highlights: highlights.length ? highlights : composerMarkdown(draft),
+		highlights,
 		readOnly: uploading,
 		dictating,
 		liveMarkdown,
@@ -664,7 +659,27 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		},
 		onCaret: setCaret,
 		onKeyDown: (event) => onKeyDown(event),
+		liveParagraph: () => !menuOpen,
 	});
+	const mention = activeMention(draft, caret, inlineCode);
+	const mentionQuery = mention?.query ?? null;
+	const slashQuery = slashCommandQuery(value);
+
+	useEffect(() => onMentionQuery(mentionQuery), [mentionQuery, onMentionQuery]);
+	useEffect(() => onSlashActive(slashQuery !== null), [slashQuery, onSlashActive]);
+	useEffect(() => {
+		setMentionActiveIndex(0);
+		setMentionDismissed(false);
+	}, [mentionQuery]);
+
+	const mentionOpen =
+		!uploading && !mentionDismissed && mentionQuery !== null && mentionCandidates.length > 0;
+	useEffect(() => {
+		if (!mentionOpen) return;
+		mentionMenu.current
+			?.querySelectorAll<HTMLElement>('[data-testid="mention-item"]')
+			[mentionActiveIndex]?.scrollIntoView({ block: "nearest" });
+	}, [mentionOpen, mentionActiveIndex, mentionCandidates.length]);
 	useLayoutEffect(() => {
 		const field = ref.current;
 		if (!field) return;
@@ -939,6 +954,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			submit(isStreaming ? (local === "composer.interrupt" ? "interrupt" : "followUp") : "send");
 			return;
 		}
+		const formatting = local === null ? undefined : FORMAT_KEYS[local];
+		if (formatting) {
+			e.preventDefault();
+			formatAction(formatting);
+			return;
+		}
 		const fixed = local === null && !e.altKey && !e.ctrlKey && !e.metaKey;
 		if (fixed && !e.shiftKey && e.key === "Home" && !draftNeedsExpansion && !uploading) {
 			e.preventDefault();
@@ -1043,7 +1064,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	};
 
 	const sendMenu = isStreaming && (!collapsed || focusInside);
-	const liveBlock = table !== null || code;
 	const withPreview = (node: ReactNode) =>
 		activityPreview ? (
 			<IconTooltip label={activityPreview} side={top ? "bottom" : "top"} passThrough>
@@ -1426,9 +1446,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 								<span className={cn(WIDE_ONLY, collapsed && "hidden")}>
 									{isStreaming ? t("chat.composer.steer") : t("chat.composer.send")}
 								</span>
-								{liveBlock && isStreaming ? null : (
+								{enterKey && isStreaming ? null : (
 									<kbd aria-hidden className={cn(KEYCAP, WIDE_ONLY, collapsed && "hidden")}>
-										{liveBlock ? keys.label("composer.followUp") : <EnterKey className="size-12" />}
+										{enterKey ? keys.label("composer.followUp") : <EnterKey className="size-12" />}
 									</kbd>
 								)}
 							</button>
@@ -1501,12 +1521,27 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					</div>
 				) : null}
 			</div>
-			{table && focusInside && !menuOpen && !slots && !collapsed && !uploading && !dictating ? (
-				<ComposerTableBar
-					focus={table}
-					onAction={tableAction}
-					className={cn("absolute left-12", top ? "top-full mt-4" : "bottom-full mb-4")}
-				/>
+			{focusInside && !menuOpen && !slots && !collapsed && !uploading && !dictating ? (
+				table ? (
+					<ComposerTableBar
+						focus={table}
+						onAction={tableAction}
+						className={cn("absolute left-12", top ? "top-full mt-4" : "bottom-full mb-4")}
+					/>
+				) : format ? (
+					<ComposerFormatBar
+						key={phone ? "edge" : "selection"}
+						ref={phone ? undefined : formatAnchor}
+						state={format}
+						onFormat={formatAction}
+						caps={keys.caps}
+						aria={keys.aria}
+						className={cn(
+							"absolute",
+							phone && cn("left-12", top ? "top-full mt-4" : "bottom-full mb-4"),
+						)}
+					/>
+				) : null
 			) : null}
 			{codeHeaders.map(({ key, element, info }) =>
 				createPortal(

@@ -262,7 +262,9 @@ export function wrapComposerCode(
 	const folded = chips.some((chip) => chip.from < to && to <= chip.to);
 	if (to > from && text[to - 1] === "\n" && !folded) to--;
 	const nested = draftFences(draft).some(
-		(fence) => fence.from <= to && from <= fence.to && (fence.from < from || fence.to > to),
+		(fence) =>
+			((fence.from < to && from < fence.to) || (fence.closeFrom === null && from >= fence.from)) &&
+			(fence.from < from || fence.to > to),
 	);
 	if (inside(from) || inside(to) || nested) return null;
 	const content = text.slice(from, to);

@@ -1,4 +1,5 @@
 import { t as translate } from "@thinkrail/locales/react";
+import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { GapCursor } from "@tiptap/pm/gapcursor";
 import { isHistoryTransaction } from "@tiptap/pm/history";
 import type { Node as PMNode, ResolvedPos } from "@tiptap/pm/model";
@@ -52,12 +53,15 @@ const REVEAL = "composerRevealTable";
 const COLLAPSE = "composerCollapseCode";
 const EXPAND = "composerExpandCode";
 const HOLD = "composerHoldReveal";
-const RELEASES = ["mouseup", "dragend"] as const;
+const CLICK = "composerClickLanded";
+const RELEASES = ["mouseup", "dragend", "contextmenu"] as const;
+const MULTI_CLICK_MS = 500;
+const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock", "Fn", "OS"]);
 
 const presentationKey = new PluginKey<Presentation>("composerPresentation");
 const structureKey = new PluginKey<StructureState>("composerStructure");
 const schedulers = new WeakMap<EditorView, () => void>();
-const gestures = new WeakMap<EditorView, () => void>();
+const gestures = new WeakMap<EditorView, (press?: Event) => void>();
 
 export function isLiveMarkdown(state: EditorState): boolean {
 	return presentationKey.getState(state)?.live ?? true;
@@ -163,28 +167,96 @@ function samePositions(a: readonly number[], b: readonly number[]): boolean {
 	return a.length === b.length && a.every((pos, i) => pos === b[i]);
 }
 
+export function landsClick(tr: Transaction): boolean {
+	return tr.getMeta(CLICK) === true;
+}
+
+export function awaitingStructure(state: EditorState): boolean {
+	return structureKey.getState(state)?.dirty ?? false;
+}
+
 function nextReveal(tr: Transaction, state: EditorState, previous: RevealRange, held: boolean) {
-	const { from, to } = held
+	const frozen =
+		held ||
+		(typeof tr.getMeta("composition") === "number" && !tr.getMeta(COMPOSER_STRUCTURE)) ||
+		awaitingStructure(state);
+	const { from, to } = frozen
 		? { from: tr.mapping.map(previous.from), to: tr.mapping.map(previous.to) }
 		: state.selection;
 	return from === previous.from && to === previous.to ? previous : { from, to };
 }
 
-function holdReveal(view: EditorView): void {
-	gestures.get(view)?.();
-	const win = view.dom.ownerDocument.defaultView;
-	if (!win) return;
-	const drop = () => {
-		for (const type of RELEASES) win.removeEventListener(type, release, true);
-		win.removeEventListener("blur", release);
+function clicks(event: Event): number {
+	return "detail" in event && typeof event.detail === "number" ? event.detail : 0;
+}
+
+function endsClick(view: EditorView, event: Event): boolean {
+	if (event.type !== "mouseup") return false;
+	if (clicks(event) >= 2) return true;
+	const selection = view.dom.ownerDocument.getSelection?.();
+	return clicks(event) === 1 && (selection ? selection.isCollapsed : view.state.selection.empty);
+}
+
+function clickedCaret(view: EditorView, press: Event): Transaction {
+	const tr = view.state.tr.setMeta(CLICK, true);
+	const dom = press.defaultPrevented ? null : view.dom.ownerDocument.getSelection?.();
+	const node = dom?.isCollapsed ? dom.focusNode : null;
+	if (!dom || !node || !view.dom.contains(node) || !(tr.selection instanceof TextSelection))
+		return tr;
+	const pos = view.posAtDOM(node, dom.focusOffset);
+	if (pos === tr.selection.head || !tr.doc.resolve(pos).parent.inlineContent) return tr;
+	return tr.setSelection(TextSelection.create(tr.doc, pos));
+}
+
+function holdReveal(view: EditorView, press: Event): void {
+	gestures.get(view)?.(press);
+	const found = view.dom.ownerDocument.defaultView;
+	if (!found) return;
+	const win: Window = found;
+	let timer: number | null = null;
+	let clicked = false;
+	let moved: { from: Selection; to: Selection } | null = null;
+	const listen = (on: boolean) => {
+		const method = on ? win.addEventListener.bind(win) : win.removeEventListener.bind(win);
+		for (const type of RELEASES) method(type, release, true);
+		method("blur", land);
+	};
+	const drop = (next?: Event) => {
+		listen(false);
+		win.removeEventListener("keydown", onKey, true);
+		if (timer !== null) win.clearTimeout(timer);
+		timer = null;
 		gestures.delete(view);
+		if (moved && next && clicks(next) >= 2 && view.state.selection === moved.to)
+			view.dispatch(view.state.tr.setSelection(moved.from).setMeta("addToHistory", false));
 	};
-	const release = () => {
+	function land() {
 		drop();
-		if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(HOLD, false));
-	};
-	for (const type of RELEASES) win.addEventListener(type, release, true);
-	win.addEventListener("blur", release);
+		if (view.isDestroyed) return;
+		const tr = view.state.tr.setMeta(HOLD, false);
+		view.dispatch(clicked && !view.composing ? tr.setMeta(CLICK, true) : tr);
+	}
+	function onKey(event: KeyboardEvent) {
+		if (!MODIFIERS.has(event.key) && !isImeComposing(event)) land();
+	}
+	function release(event: Event) {
+		if (!endsClick(view, event)) {
+			land();
+			return;
+		}
+		listen(false);
+		clicked = true;
+		if (!view.composing) {
+			const tr = clickedCaret(view, press);
+			view.dispatch(tr);
+			if (view.state.selection !== tr.selection)
+				moved = { from: tr.selection, to: view.state.selection };
+		}
+		win.addEventListener("blur", land);
+		win.addEventListener("keydown", onKey, true);
+		timer = win.setTimeout(land, MULTI_CLICK_MS);
+	}
+	listen(true);
 	gestures.set(view, drop);
 	view.dispatch(view.state.tr.setMeta(HOLD, true));
 }
@@ -376,7 +448,7 @@ export function composerPresentationPlugin(): Plugin {
 					return false;
 				},
 				mousedown(view, event) {
-					if (event.button === 0 && isLiveMarkdown(view.state)) holdReveal(view);
+					if (event.button === 0 && isLiveMarkdown(view.state)) holdReveal(view, event);
 					return false;
 				},
 			},

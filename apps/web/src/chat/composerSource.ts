@@ -16,6 +16,7 @@ import {
 	fenceParts,
 	placeholderSource,
 } from "./composerFence";
+import { gfmParser } from "./composerGfm";
 import { type ComposerTableLayout, type ComposerTableRange, composerTables } from "./composerTable";
 
 export const COMPOSER_LINE = "composerLine";
@@ -221,8 +222,20 @@ function inlinePos(span: Span, local: number, bias: -1 | 1): number {
 	return result ?? pos;
 }
 
+function firstSpan(spans: Span[], reaches: (span: Span) => boolean): number {
+	let low = 0;
+	let high = spans.length;
+	while (low < high) {
+		const mid = (low + high) >> 1;
+		const span = spans[mid];
+		if (span && reaches(span)) high = mid;
+		else low = mid + 1;
+	}
+	return low;
+}
+
 function preferredSpan(spans: Span[], target: number, bias: -1 | 1): Span | undefined {
-	for (let i = 0; i < spans.length; i++) {
+	for (let i = firstSpan(spans, (span) => span.end >= target); i < spans.length; i++) {
 		const span = spans[i];
 		if (!span || target > span.end) continue;
 		const next = spans[i + 1];
@@ -246,8 +259,11 @@ export function toDocPos(doc: PMNode, offset: number, bias: -1 | 1 = 1): number 
 export function toTextOffset(doc: PMNode, pos: number): number {
 	const { spans, length } = sourceMap(doc);
 	const at = Math.max(0, Math.min(pos, doc.content.size));
-	let before: Span | undefined;
-	for (const span of spans) {
+	const first = firstSpan(spans, (span) => span.pos + span.node.nodeSize - 1 >= at);
+	let before: Span | undefined = spans[first - 1];
+	for (let i = first; i < spans.length; i++) {
+		const span = spans[i];
+		if (!span) break;
 		const contentStart = span.pos + 1;
 		const contentEnd = span.pos + span.node.nodeSize - 1;
 		if (at < contentStart) return before ? before.end : span.start;
@@ -284,11 +300,11 @@ export function selectionWithinTextblock(selection: Selection): boolean {
 type SourceBlock = ComposerTableRange &
 	({ kind: "table"; table: ComposerTableLayout } | { kind: "code" });
 
-function blocksInSource(draft: ComposerDraft): SourceBlock[] {
+function blocksInSource(draft: ComposerDraft, schema: Schema): SourceBlock[] {
 	const { text, toSource } = placeholderSource(draft);
 	const move = ({ from, to }: ComposerTableRange) => ({ from: toSource(from), to: toSource(to) });
 	const fences = composerFences(text);
-	const tables = composerTables(text, fences).map(
+	const tables = composerTables(text, fences, gfmParser(schema).parse).map(
 		(table): SourceBlock => ({
 			kind: "table",
 			...move(table),
@@ -345,7 +361,7 @@ export function composerContent(
 	};
 	const blocks: PMNode[] = [];
 	let at = 0;
-	for (const block of blocksInSource({ text, chips })) {
+	for (const block of blocksInSource({ text, chips }, schema)) {
 		if (block.from > at) blocks.push(schema.node(COMPOSER_LINE, null, inline(at, block.from - 1)));
 		at = block.to + 1;
 		if (block.kind === "code") {

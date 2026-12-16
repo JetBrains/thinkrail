@@ -309,6 +309,27 @@ describe("the shortcut catalog", () => {
 		expect(linux.find((row) => row.id === "composer.tableRow")?.surface).toBe("composer");
 		expect(labels(linux, "composer.codeIndent")).toEqual(["Tab", "Shift+Tab"]);
 		expect(labels(linux, "composer.codeNewLine")).toEqual(["↵"]);
+		expect(labels(linux, "composer.listItem")).toEqual(["↵"]);
+		expect(labels(linux, "composer.listIndent")).toEqual(["Tab", "Shift+Tab"]);
+	});
+
+	test("lists the composer's formatting chords, none on the shell's Mod+B or Mod+K", () => {
+		const mac = rowsFor(false, MAC);
+		const linux = rowsFor(false, LINUX);
+		expect(labels(mac, "composer.bold")).toEqual(["⇧⌘B"]);
+		expect(labels(linux, "composer.bold")).toEqual(["Ctrl+Shift+B"]);
+		expect(labels(mac, "composer.italic")).toEqual(["⌘I"]);
+		expect(labels(mac, "composer.strikethrough")).toEqual(["⇧⌘X"]);
+		expect(labels(mac, "composer.inlineCode")).toEqual(["⌘E"]);
+		expect(labels(mac, "composer.link")).toEqual(["⇧⌘K"]);
+		expect(labels(mac, "view.toggleLeft")).toEqual(["⌘B"]);
+		expect(labels(mac, "search.open")).toEqual(["⌘K"]);
+		const formatting = APP_LOCAL_COMMANDS.filter((command) =>
+			["bold", "italic", "strikethrough", "inlineCode", "link"].some(
+				(action) => command.id === `composer.${action}`,
+			),
+		);
+		expect(formatting.map((command) => command.scope)).toEqual(Array(5).fill("composer"));
 	});
 
 	test("spells feature keys per platform", () => {

@@ -1609,15 +1609,13 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   stays dismissed through redo and undo, while re-picking a template over a dismissed copy restores the
   new session. Revisions live only in that editor's history and state. History belongs to the mounted
   editor, not the session; the runtime retains text and ranges ([[submodule-web-store]]).
-  Markdown is a visual hint only. Inline decorations retain the literal delimiters of emphasis, headings,
-  links and code; they never parse a hidden paste, turn links into actions, import HTML or change what is sent.
-  Chips interrupt inline spans. Inline decorations and `@` mentions skip fenced code (*Live code*), and a chip
-  inside a fence never closes it.
-  Active template and slash argument decorations take priority so the current target stays legible.
-  Inline decorations use the `marked` inline lexer on visible lines; block structure uses the positional
-  GFM recognition below, never a third parser. Limit decorations to 1,000
-  across the first 16,000 visible UTF-16 units, skipping inline lexing of lines over 4,000. This bounds
-  work on expanded logs without limiting input. For multiline browser input, use the event's target range
+  Markdown is presentation only (*Live Markdown formatting*): its decorations never change the text, parse
+  a hidden paste, turn links into actions, import HTML or change what is sent. Chips interrupt inline spans.
+  Markdown and `@` mentions skip fenced code (*Live code*), and a chip inside a fence never closes it. A
+  mention whose `@` lies inside the inline code around the caret (the editor's parse, `markdownCodeAt`, in
+  both modes) opens no completion either; one beside the code still does.
+  Active template and slash argument decorations take priority so the current target stays legible. For
+  multiline browser input, use the event's target range
   or the current DOM selection: the model can still hold the old caret before `selectionchange` arrives.
   For the same reason, reconcile the browser caret before Escape or a shortcut can move focus away —
   except at a live table's gap (*Live tables*), which no DOM caret can express.
@@ -1652,14 +1650,15 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   linearly, for top-level fences and blank-line runs, tracking the line that could own an indented run in
   the same pass. Bounds apply before any test: a run over 4,000 UTF-16 units, or past 32 runs or 16,000
   units of runs per draft, stays editable source with its text untouched. Only a run with a
-  delimiter-like row goes through micromark with GFM, the feed's parser, cached per run text for as many
-  runs as recognition allows, so typing re-parses only the edited run. No full GFM pass per key.
+  delimiter-like row goes through micromark with GFM, the feed's parser, through the editor's run cache
+  (`composerGfm.ts`, shared with *Live Markdown formatting*), so typing re-parses only the edited run. No
+  full GFM pass per key.
   `@tiptap/pm/tables` stays unused: its cell map and `fixTables` normalization add cells, which
   contradicts literal GFM rows. Edits crossing textblocks (a selection over cells, typing, Enter or
   Shift+Enter, paste, cut, drop or Backspace/Delete at an edge, dictation) apply as one source-range
   replacement — except the live grid edits under *Live tables*; within a textblock native editing stays. The composer owns its keymap: Tiptap's core keymap stays off,
   because its block commands (`exitCode`, `joinBackward`, `clearNodes`) were inert only while the schema
-  held one block. Markdown other than tables and fences remains text in this slice.
+  held one block. Other Markdown stays text in the document; its presentation is decorations.
 - **Live Markdown** is an editor-level presentation flag (`liveMarkdown` prop; `ChatView` passes Settings ›
   Chat › **Live Markdown**, the client-local `composerLiveMarkdown`, on by default — [[submodule-web-store]])
   held in plugin state and mirrored as the root's `data-live-markdown`. Switching is a
@@ -1672,9 +1671,10 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   literal source lines and every character is editable; an edge Backspace/Delete removes the
   neighbouring source character. Presentation is CSS, attributes and decorations only, so switching adds
   no step and never replaces a block's element; live tables add `table`/`row`/`columnheader`/`cell` roles
-  as node attributes, and live code blocks get their state as node attributes, their fence lines as
+  as node attributes, live code blocks get their state as node attributes, their fence lines as
   inline decoration spans and their controls in the header element their node view always owns, filled
-  only while live (*Live code*). Switching on never moves a
+  only while live (*Live code*), and other Markdown gets its styles, hidden syntax, task boxes and
+  formulas as decorations (*Live Markdown formatting*). Switching on never moves a
   selection that touches syntax: every table holding a selection end in its syntax shows as source
   instead (two at once when a range spans tables), for as long as either end stays in it — later
   updates included — so a range made in source stays a literal selection; only a caret at the very end
@@ -1702,15 +1702,20 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     reconciliation skips the gap, and focusing the field writes the gap back to the DOM, so a Tab or
     raw `focus()` after a reset or a click elsewhere never lets the browser move the caret to the
     start; a click into the field still places the caret where it lands.
-  - **Contextual keys** (`runLiveKey`, a context registry that code blocks also use and lists will join). Priority: IME →
+  - **Contextual keys** (`runLiveKey`, a context registry that code blocks and lists also use). Priority: IME →
     open menu → template slot Tab/Escape → live context → shell (Shift+Tab out, recall, send). In a cell,
     Tab/Shift+Tab select the next/previous cell's content in row order and past either end move to the
     neighbouring block (a final table's gap; before a first table Shift+Tab falls through); Enter selects
     the cell below and on the last row adds a row; Shift+Enter stays the literal newline; the queue keys
     (`composer.followUp`/`interrupt`) match first. Escape releases Tab — the next Tab or Shift+Tab moves
     focus natively — until the caret leaves its cell, the draft changes or the field refocuses; a second
-    Escape yields to the shell. The send button's key shows `composer.followUp` while a cell or, live, a
-    code block holds the caret. The shortcut catalog lists the three table keys.
+    Escape yields to the shell. The send button's key shows `composer.followUp` while a live context claims
+    Enter (a cell, a code block or a list item holds the caret). A bare `insertParagraph` input with no
+    keydown (a virtual keyboard's Enter) takes the same live Enter when one claims it and no menu is open,
+    after moving the selection to the event's target range or the DOM selection; never during IME,
+    dictation, read-only or at a table's gap. Anywhere else it stays the literal newline it was — it never
+    sends — and `insertLineBreak`, multiline `insertText` and Shift+Enter stay literal. The shortcut catalog
+    lists the three table keys.
   - **Grid edits.** A selection that partly covers a live table clears only cell content: syntax, rows
     and the line breaks around the table stay — including the blank line ending it, so text after the
     table never joins it as a row; text replacing it lands where the selection began. A table counts as
@@ -1778,13 +1783,32 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     opening line below the header, the closing line after the body — so no control covers source text or
     the caret however long the info string is.
   - **Reveal range** (`revealRange`, the presentation plugin). Selection-driven presentation — code blocks
-    now, inline syntax next — follows the selection except during a primary-button pointer gesture in the
-    editor: from mousedown until mouseup, dragend or window blur the range stays put (mapped through
-    edits), so nothing under the pointer moves while a click or drag selects; the change lands on release.
-    Mouseup and dragend are heard on the window in the capture phase, so releasing outside the editor ends
-    the gesture; blur only when the window itself loses focus, because the element blur that a press
-    causes as it moves focus into the editor (from the block's header, say) reaches capture listeners
-    first. The plugin view removes the listeners on teardown.
+    and Markdown syntax — follows the selection except during a primary-button pointer gesture in the
+    editor: from mousedown until mouseup, dragend, contextmenu or window blur the range stays put (mapped
+    through edits), so nothing under the pointer moves while a click or drag selects. A release that ends
+    a drag lands the change at once. A release that ends a click or a multi-click (a collapsed selection,
+    or a second or third press) keeps it until ProseMirror's 500 ms multi-click window passes without
+    another press, so a double- or triple-click selects the text first clicked rather than text the
+    reveal moved there; a key other than a lone modifier (an IME key excepted), window blur or teardown
+    lands it at once, so the keyboard never acts on hidden syntax. Mouseup, dragend and contextmenu are
+    heard on the window in the capture phase, so releasing outside the editor ends the gesture; blur only
+    when the window itself loses focus, because the element blur that a press causes as it moves focus
+    into the editor (from the block's header, say) reaches capture listeners first. While an IME
+    composition is open, and until the structure pass after it, the range is mapped instead of followed,
+    and a landing waits for that pass. The plugin view removes the listeners and the timer on teardown.
+    A release that ends a click, and its landing, are marked (no composition open): if the collapsed caret
+    sits where the syntax still hidden runs to its line's end — the browser puts a click past a line's end
+    before that hidden text — Markdown moves it past that syntax, nested closing marks included, as a
+    selection-only step outside history. The move happens at the release, while the presentation stays
+    held, so every input after it — a key, a paste, a virtual keyboard's or an IME's text, a bare
+    paragraph — acts after `` `code` ``, `**bold**` or a link, not inside it, with no per-input fix-up.
+    ProseMirror places a mouse click's caret itself on mousedown; when the browser placed it instead (the
+    press was not prevented: a tap), the release first takes the collapsed DOM caret, since ProseMirror
+    reads it only on a later `selectionchange`. The landing catches a caret placed after the release. A
+    second press in the multi-click window first puts a caret the release moved back, if nothing changed
+    since, so a double-click past the line's end selects the word the first click saw rather than the
+    syntax that appeared under the pointer.
+    A click within the visible text, a drag, a multi-click range and keyboard carets stay put.
   - **Header** (`ComposerCodeHeader`): a React portal into a non-editable element (`data-code-header`) that
     the block's node view owns beside its editable content, so neither the text, the clipboard nor the
     source map sees it; rendered for live blocks only, so the work is bounded by the 32. In both states and
@@ -1830,7 +1854,104 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     block unless it is inside a chip, which stays whole inside. Its backtick fence is one longer than any
     backtick run starting a line in the range, folded paste text included, so the sent text stays one
     block. It refuses a range inside or partly over a fence (no nested fence) or with an end inside a
-    chip; a range containing whole fences is wrapped.
+    chip; a range containing whole fences is wrapped, and one that only touches a closed fence's edge
+    (starting where its closing line ends, or ending where its opening line starts) is outside it. An
+    unclosed fence runs to the end, so any range from its start on is inside.
+- **Live Markdown formatting** (`composerGfm.ts`, `composerMarkdown.ts`, `composerMath.ts`,
+  `composerList.ts`, `composerFormat.ts`, `ComposerFormatBar.tsx`). Markdown outside fences is parsed
+  with positions by the feed's GFM parser and shown as decorations of the literal source.
+  - **Parse.** The draft, with each chip as one placeholder character and every fence left out (all of
+    them, not only the live 32), splits into blank-line runs — the runs table recognition uses, an
+    indented run parsed with the line that owns it. Runs are taken in document order within 16,000
+    visible UTF-16 units and at most 200 runs; a run over 4,000 splits at line ends and a line over 4,000
+    is not parsed. What a pass parses — each run with its owner's lines and its definitions — counts
+    against 16,000 units too, so overlapping indented runs cannot multiply the work, and a run with more
+    than 1,000 emphasis delimiters (`*`, `_`, `~`) is not parsed, since micromark matches unpaired ones in
+    quadratic time. Everything past a bound stays literal source: a deterministic fallback, not a queue.
+    Up to 1,000 constructs are shown. Each editor owns one run cache, keyed by its schema and swept to the
+    runs of the last two passes (a new document or a new editor state starts a pass); a generation holds
+    256 runs, more than one pass touches (200 Markdown runs plus 32 table runs), so a pass never evicts
+    its own runs, and nothing outlives the editor or keeps old prompts in a module. A pass parses at most
+    1,000 units of new runs synchronously, so typing re-parses only the edited run; larger misses parse in
+    later tasks (the editor window's timers), at most 4,000 units each, each task parsing at least one, so
+    the queue empties and the editor goes quiet. Meanwhile a pending run keeps its previous constructs,
+    mapped through the edits and presented by the current reveal range and mode like any other — never as
+    stale hidden syntax on the caret's line or with Live Markdown off — and formatting, mentions and
+    `markdownAround` ignore them. A result applies by run text, so a stale one cannot. Definitions are read
+    only from the lines of the runs a pass takes — never from fences, folded pastes or code: a footnote
+    definition, or a link definition with a destination (and optional title) on its line. A run citing
+    such a label elsewhere gets a synthetic `[label]: .` per cited label, each after a blank line (links
+    before footnotes), and a reference is shown only when a parsed run really defines its label, so a
+    definition the parser rejects (an empty or invalid destination, a line continuing a paragraph) resolves
+    nothing. Block structure spanning blank lines (a loose list, a multi-paragraph item) is read per run.
+  - **Constructs.** ATX and setext headings, quotes, thematic breaks, bullet, ordered and task items,
+    emphasis, strong, strikethrough (`~`/`~~`), inline code, links (inline, reference, `<…>` and literal
+    autolinks; images read as links and load nothing), footnote references and definitions, and formulas
+    in `\(…\)`, `\[…\]` and `$$…$$` — never a single `$`, never inside code, never after an escaping
+    backslash, never holding a chip, never in a link's destination, an autolink or an image. Formulas
+    outrank the emphasis or links micromark finds inside them.
+    An inline construct holding a chip is not shown. Each construct is a `data-markdown` decoration over
+    its whole source; live, each piece of its syntax is also a `data-markdown-mark` decoration naming the
+    construct, so a construct renders as several spans.
+  - **Presentation.** Off, every character shows as before: one styled decoration per construct, syntax
+    included, and no hiding, widgets, toolbar or list keys. Live, constructs on a line the reveal range
+    touches show their source with the syntax muted; on every other line their syntax is hidden —
+    emphasis, code, link and footnote brackets, heading markers, quote markers (the quote gets a rule) — a
+    thematic break draws a rule over its transparent text, a task item's marker and box give way to a
+    checkbox, and a formula to its rendering. List bullets and numbers, setext underlines, definition
+    labels and links without a label never hide. Once the reveal range follows the caret, the caret's
+    line is source, so no caret position is hidden; while the range is held (*Reveal range*), a selection
+    head at a line's end still shows, muted, the hidden syntax running up to it (a formula as source)
+    but no opening syntax, so no text before it moves under the pointer. Otherwise a browser would put
+    native input, and an input's target ranges, before that hidden text. A typography class applies only
+    where no enclosing construct set one (bold text in a heading keeps the heading's size).
+  - **IME.** While a composition is open, and until the structure pass after it, decorations are mapped,
+    never rebuilt, so no DOM under the composition changes; the pass rebuilds them.
+  - **Formulas** load KaTeX (`katex`, the only copy in the bundle, already behind mermaid) lazily on the
+    first live formula and render MathML only, into a non-editable widget built with DOM calls:
+    `trust` off, `maxExpand` 1,000, `maxSize` 20, at most 64 formulas of up to 2,000 units each. A formula
+    that fails to parse, one past the limits, and every formula until KaTeX loads or after it fails to
+    load stay styled source. Validity is cached per editor. A click on a rendered formula puts the caret
+    at its start.
+  - **Task boxes** (`toggleComposerTask`): a press keeps focus and selection; the click flips the box's
+    one character (`[ ]` ↔ `[x]`, `[X]` → `[ ]`) at the position the widget resolves then, only if that
+    text is still a box, as one undo step that maps the selection and does not scroll. The box is not a
+    tab stop; the keyboard edits the revealed source.
+  - **List keys** (live, a context in `composerContext.ts`, read from the caret's line, not the parse, so
+    no budget changes them): on a bullet, ordered or task item line of a text block, or a line that
+    continues one without a blank line between (as GFM reads a lazy line), quote prefixes and
+    indentation kept, Enter starts the next item (an ordered number plus one, a task unchecked) and moves
+    the text after the caret into it; on an item with no content it clears the line's marker, ending the
+    list, so the next Enter sends; with the caret before an item's content it adds a line break before
+    the item. Tab indents the touched item lines to the content column of the item above at the same
+    depth (else by their own marker's width) and Shift+Tab outdents them to their parent's indentation,
+    claiming the key even when nothing moves; Escape releases Tab. A thematic break, a heading or a
+    fence line is never an item. Shift+Enter stays a literal newline; nothing is renumbered.
+  - **Formatting** (`formatComposer`): bold `**`, italic `*`, strikethrough `~~`, inline code (a
+    backtick run longer than any inside, padded when the text starts or ends with one) and link
+    (`[text]()` with the caret in the parentheses, or `[](url)` around a URL) toggle on the selection,
+    trimmed of edge whitespace: a selection inside or exactly over that construct, or a caret strictly
+    inside it, removes the construct's own syntax; otherwise it wraps, and a caret gets an empty pair. It
+    refuses inside code or a formula, partly over one (a selection wholly enclosing an intact code span or
+    formula still wraps it), and across a blank line or a cell edge. Select All over a draft that is one
+    text block (chips and edge whitespace kept) formats like the same text selected by hand, toolbar
+    included; over a table or a fence it refuses, and on a blank draft it acts as a caret. Each is one
+    undo step selecting the content. Code block uses *Wrap as code* with no language (the header suggests one). The keys are composer local commands that act in both
+    modes: `composer.bold` `Mod+Shift+B`, `composer.italic` `Mod+I`, `composer.strikethrough`
+    `Mod+Shift+X`, `composer.inlineCode` `Mod+E` and `composer.link` `Mod+Shift+K` — `Mod+B` and `Mod+K`
+    stay the shell's side panel and search.
+  - **Selection toolbar** (`composer-format-bar`, live only): Bold, Italic, Strikethrough, Link, Inline
+    code and Code block, pressed when the selection is inside that construct, disabled where it refuses.
+    It shows under the table toolbar's conditions (the table toolbar wins) with a non-empty selection
+    outside code and table cells; mousedown is prevented, so a click or tap keeps the editor's focus and
+    selection. As in the mockup it sits at the selection: absolutely positioned in the composer, outside
+    the editable text, just above the selection's first visible line (below its last when the window has
+    no room above), aligned with its start and kept inside the composer. The hook places it on every
+    transaction, on the field's scroll and resize, and when it mounts — no polling; a selection scrolled
+    out of the field pins it to the field's edge. It never covers the selected text and never moves focus.
+    On a phone viewport (`usePhoneViewport`: a coarse pointer or under 768 px) it keeps the compact edge
+    place above the box instead, clear of the platform's own selection callouts. All six actions fit, so
+    there is no overflow menu.
 - **Adaptive composer geometry** (`Composer`) — an idle draft that fits one visual line renders as a
   shared two-tier shell: a full-width, one-visual-line message row above a stable action footer. The
   model · effort pill is the footer's one left-hand trigger; History and Send remain explicit on the right. A wrap, explicit
@@ -2054,8 +2175,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   **Composer keys** are the local keys of scope `composer`: `composer.followUp` (`Mod+Enter`) and
   `composer.interrupt` (`Shift+Mod+Enter`) rebind like any chord — non-typing chords, so they match in the
   editor — and the send menu shows their resolved labels; only bare Enter (send, or steer while
-  streaming; in a live table cell it moves down) and Shift+Enter (newline) are locked, and a `Mod+Enter`
-  left unbound by a rebind does nothing.
+  streaming; in a live context it acts there) and Shift+Enter (newline) are locked, and a `Mod+Enter`
+  left unbound by a rebind does nothing. The formatting chords (*Live Markdown formatting*) and
+  `composer.enterTranscript` are composer local keys too.
   **Interrupt** (`SubmitBehavior: "interrupt"`, `composer.interrupt` while streaming; plain send when
   idle; Shift+Enter alone stays newline) is the "take my message NOW" gesture pi lacks: `ChatView`
   awaits `session.abort` then sends `session.prompt` without an optimistic turn. The abort ack does not
@@ -2859,9 +2981,10 @@ Unknown custom messages retain their existing behavior.
   `react-markdown` / `remark-gfm` / code highlighting (via `lib/highlightCode`, also the composer's code
   token ranges through `highlightTokens`; a streaming fence
   shows its last highlight plus the newer text as plain until the worker catches up); `marked` (block lexing for
-  `markdownBlocks` and bounded inline lexing for composer decorations, never for HTML rendering);
-  `@tiptap/core` and `@tiptap/pm` (chat composer only); `mdast-util-from-markdown`,
-  `micromark-extension-gfm` and `mdast-util-gfm` (positional GFM for composer source structure only, the
+  `markdownBlocks` only, never for HTML rendering or the composer);
+  `@tiptap/core` and `@tiptap/pm` (chat composer only); `katex` (composer formulas only, imported lazily,
+  MathML output); `mdast-util-from-markdown`,
+  `micromark-extension-gfm` and `mdast-util-gfm` (positional GFM for composer source structure and Markdown only, the
   parser family `remark-gfm` already bundles); `@thinkrail/ext-visualize/web`
   (`Markdown` consumes `MermaidView`; `mermaid` stays lazy inside the extension);
   `@thinkrail/extension-api/web`; `react-virtuoso`; `@remixicon/react`; `@thinkrail/ui/*`;

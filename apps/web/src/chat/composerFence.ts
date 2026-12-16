@@ -96,18 +96,26 @@ export function composerFences(text: string): ComposerFence[] {
 export function placeholderSource({ text, chips }: ComposerDraft) {
 	let placeholder = "";
 	let at = 0;
+	const starts: number[] = [];
+	const shifts: number[] = [];
+	let delta = 0;
 	for (const chip of chips) {
 		placeholder += text.slice(at, chip.from) + CHIP_PLACEHOLDER;
 		at = chip.to;
+		starts.push(chip.from - delta);
+		delta += chip.to - chip.from - 1;
+		shifts.push(delta);
 	}
 	placeholder += text.slice(at);
 	const toSource = (offset: number) => {
-		let delta = 0;
-		for (const chip of chips) {
-			if (chip.from - delta >= offset) break;
-			delta += chip.to - chip.from - 1;
+		let low = 0;
+		let high = starts.length;
+		while (low < high) {
+			const mid = (low + high) >> 1;
+			if ((starts[mid] ?? 0) < offset) low = mid + 1;
+			else high = mid;
 		}
-		return offset + delta;
+		return offset + (low ? (shifts[low - 1] ?? 0) : 0);
 	};
 	return { text: chips.length ? placeholder : text, toSource };
 }

@@ -13,9 +13,8 @@ import {
 	composerCodeAction,
 	composerCodeInfos,
 	composerCodeText,
-	inLiveCode,
 } from "./composerCode";
-import { liveKeyOf, runLiveKey } from "./composerContext";
+import { claimsEnter, liveKeyOf, runLiveKey } from "./composerContext";
 import {
 	COMPOSER_EDITOR_OPTIONS,
 	composerDOMRange,
@@ -24,12 +23,19 @@ import {
 } from "./composerDocument";
 import { type ComposerDraft, editDraft } from "./composerDraft";
 import {
+	type ComposerFormat,
+	type ComposerFormatState,
+	composerFormatState,
+	formatComposer,
+} from "./composerFormat";
+import {
 	COMPOSER_STRUCTURE,
 	COMPOSER_SYNC,
 	composerMeta,
 	composerMetaHistory,
 	withComposerMeta,
 } from "./composerHistory";
+import { markdownCodeAt, markdownSuppressed, suppressMarkdown } from "./composerMarkdown";
 import {
 	composerContent,
 	normalizeComposerDraft,
@@ -40,6 +46,7 @@ import {
 } from "./composerSource";
 import { draftEnd, isLiveMarkdown, resetComposerState, setLiveMarkdown } from "./composerStructure";
 import {
+	atLiveTableGap,
 	type ComposerTableAction,
 	type ComposerTableFocus,
 	composerTableAction,
@@ -69,6 +76,7 @@ interface EditorProps<M> {
 	readOnly: boolean;
 	dictating: boolean;
 	liveMarkdown: boolean;
+	liveParagraph: () => boolean;
 	onInput: (draft: ComposerDraft, caret: number, meta: M) => void;
 	onCaret: (caret: number) => void;
 	onKeyDown: (event: KeyboardEvent) => void;
@@ -100,6 +108,39 @@ function codeHeaders(view: EditorView): ComposerCodeHeader[] {
 		}
 		return [{ key, element, info }];
 	});
+}
+
+type TextRange = { from: number; to: number };
+
+function sameRange(a: TextRange | null, b: TextRange | null): boolean {
+	return a === b || (!!a && !!b && a.from === b.from && a.to === b.to);
+}
+
+const BAR_GAP = 4;
+
+function placeFormatBar(bar: HTMLElement, view: EditorView): void {
+	const frame = bar.offsetParent;
+	if (!(frame instanceof HTMLElement)) return;
+	const clamp = (value: number, low: number, high: number) =>
+		Math.min(Math.max(value, low), Math.max(low, high));
+	const { from, to } = view.state.selection;
+	const field = view.dom.getBoundingClientRect();
+	const origin = frame.getBoundingClientRect();
+	const start = view.coordsAtPos(from, 1);
+	const end = view.coordsAtPos(to, -1);
+	const top = clamp(start.top, field.top, field.bottom);
+	const bottom = clamp(end.bottom, field.top, field.bottom);
+	const above = top - BAR_GAP - bar.offsetHeight;
+	const y = above >= 0 ? above : bottom + BAR_GAP;
+	const x = clamp(start.left, origin.left, origin.right - bar.offsetWidth);
+	bar.style.top = `${y - origin.top}px`;
+	bar.style.left = `${x - origin.left}px`;
+}
+
+function sameFormat(a: ComposerFormatState | null, b: ComposerFormatState | null): boolean {
+	const same = (x: readonly ComposerFormat[], y: readonly ComposerFormat[]) =>
+		x.length === y.length && x.every((format, index) => format === y[index]);
+	return a === b || (!!a && !!b && same(a.pressed, b.pressed) && same(a.disabled, b.disabled));
 }
 
 function sameHeaders(a: readonly ComposerCodeHeader[], b: readonly ComposerCodeHeader[]): boolean {
@@ -143,15 +184,42 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 		[],
 	);
 	const [table, setTable] = useState<ComposerTableFocus | null>(null);
-	const [code, setCode] = useState(false);
+	const [enterKey, setEnterKey] = useState(false);
+	const [format, setFormat] = useState<ComposerFormatState | null>(null);
+	const [inlineCode, setInlineCode] = useState<TextRange | null>(null);
 	const [headers, setHeaders] = useState<readonly ComposerCodeHeader[]>([]);
-	const syncFocus = useCallback((view: EditorView) => {
-		const nextTable = composerTableFocus(view.state);
-		setTable((previous) => (sameFocus(previous, nextTable) ? previous : nextTable));
-		setCode(inLiveCode(view.state));
-		const nextHeaders = codeHeaders(view);
-		setHeaders((previous) => (sameHeaders(previous, nextHeaders) ? previous : nextHeaders));
+	const formatBar = useRef<HTMLElement | null>(null);
+	const placeFormat = useCallback(() => {
+		const view = instance.current?.view;
+		if (formatBar.current && view && !view.isDestroyed) placeFormatBar(formatBar.current, view);
 	}, []);
+	const formatAnchor = useCallback(
+		(element: HTMLElement | null) => {
+			formatBar.current = element;
+			placeFormat();
+		},
+		[placeFormat],
+	);
+	const syncFocus = useCallback(
+		(view: EditorView) => {
+			const { state } = view;
+			const nextTable = composerTableFocus(state);
+			setTable((previous) => (sameFocus(previous, nextTable) ? previous : nextTable));
+			setEnterKey(claimsEnter(state));
+			const nextFormat = composerFormatState(state);
+			setFormat((previous) => (sameFormat(previous, nextFormat) ? previous : nextFormat));
+			const code = markdownCodeAt(state, state.selection.head);
+			const nextCode = code && {
+				from: toTextOffset(state.doc, code.from),
+				to: toTextOffset(state.doc, code.to),
+			};
+			setInlineCode((previous) => (sameRange(previous, nextCode) ? previous : nextCode));
+			const nextHeaders = codeHeaders(view);
+			setHeaders((previous) => (sameHeaders(previous, nextHeaders) ? previous : nextHeaders));
+			placeFormat();
+		},
+		[placeFormat],
+	);
 
 	useLayoutEffect(() => {
 		current.current = props;
@@ -194,6 +262,22 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 							(event.ctrlKey && isApplePlatform() && (event.key === "a" || event.key === "e"))
 						);
 					},
+					beforeinput: (view, event) => {
+						if (event.inputType !== "insertParagraph" || !event.cancelable || event.isComposing)
+							return false;
+						if (view.composing || current.current.dictating || !view.editable) return false;
+						if (!view.hasFocus() || !current.current.liveParagraph()) return false;
+						if (atLiveTableGap(view.state)) return false;
+						const range = composerDOMRange(view, event.getTargetRanges()[0]);
+						const { selection, doc } = view.state;
+						if (range && (range.from !== selection.from || range.to !== selection.to))
+							view.dispatch(
+								view.state.tr.setSelection(TextSelection.create(doc, range.from, range.to)),
+							);
+						if (!runLiveKey(view, "Enter")) return false;
+						event.preventDefault();
+						return true;
+					},
 					paste: (_view, event) => current.current.dictating || event.defaultPrevented,
 					drop: (_view, event) => current.current.dictating || event.defaultPrevented,
 					cut: (_view, event) => current.current.dictating || event.defaultPrevented,
@@ -215,6 +299,9 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 		instance.current = editor;
 		field.current = editor.view.dom;
 		syncFocus(editor.view);
+		const resized = new ResizeObserver(placeFormat);
+		resized.observe(editor.view.dom);
+		editor.view.dom.addEventListener("scroll", placeFormat, { passive: true });
 		const unregister = registerDictationEditor(editor.view.dom, () => {
 			const { selection, doc } = editor.state;
 			const draft = readComposerDoc(doc);
@@ -243,6 +330,8 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 		});
 		return () => {
 			unregister();
+			resized.disconnect();
+			editor.view.dom.removeEventListener("scroll", placeFormat);
 			field.current = null;
 			instance.current = null;
 			editor.destroy();
@@ -316,6 +405,9 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 			editable: () => !readOnly,
 			decorations: (state) => (state.doc === doc ? decorations : null),
 		});
+		const tinted = highlights.length > 0;
+		if (markdownSuppressed(view.state) !== tinted)
+			view.dispatch(suppressMarkdown(view.state.tr, tinted));
 	}, [attributes, draft, highlights, readOnly]);
 
 	const selection = useCallback(() => {
@@ -351,6 +443,10 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 		(action: ComposerTableAction) => blockAction((state) => composerTableAction(state, action)),
 		[blockAction],
 	);
+	const formatAction = useCallback(
+		(kind: ComposerFormat) => blockAction((state) => formatComposer(state, kind)),
+		[blockAction],
+	);
 	const codePos = useCallback((element: HTMLElement) => {
 		const view = instance.current?.view;
 		const header = view && codeHeaders(view).find((candidate) => candidate.element === element);
@@ -383,7 +479,11 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 		liveKey,
 		table,
 		tableAction,
-		code,
+		enterKey,
+		format,
+		formatAction,
+		formatAnchor,
+		inlineCode,
 		codeHeaders: headers,
 		codeAction,
 		codeText,

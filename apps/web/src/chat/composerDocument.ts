@@ -18,6 +18,8 @@ import type { ComposerChip } from "@/store";
 import { type CodeTokenDeps, composerCodeTokensPlugin } from "./composerCodeTokens";
 import { composerContextPlugin } from "./composerContext";
 import { editDraft } from "./composerDraft";
+import { composerMarkdownPlugin } from "./composerMarkdown";
+import type { ComposerMathDeps } from "./composerMath";
 import {
 	COMPOSER_CELL,
 	COMPOSER_CHIP,
@@ -474,7 +476,7 @@ export function moveDraggedText(view: ComposerViewLike, at: number): boolean {
 	return true;
 }
 
-export function composerPlugins(tokens?: CodeTokenDeps): Plugin[] {
+export function composerPlugins(tokens?: CodeTokenDeps, math?: ComposerMathDeps): Plugin[] {
 	return [
 		history(),
 		keymap(
@@ -629,6 +631,7 @@ export function composerPlugins(tokens?: CodeTokenDeps): Plugin[] {
 		}),
 		composerStructurePlugin(),
 		composerPresentationPlugin(),
+		composerMarkdownPlugin(math),
 		composerContextPlugin(),
 		composerCodeTokensPlugin(tokens),
 	];

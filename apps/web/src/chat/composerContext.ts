@@ -1,6 +1,7 @@
 import { closeHistory } from "@tiptap/pm/history";
 import { type EditorState, Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { codeNewline, indentCode, inLiveCode } from "./composerCode";
+import { indentList, inLiveList, listNewline } from "./composerList";
 import { atLiveTableGap, inLiveTable, moveTableCell, tableRowDown } from "./composerTableEdit";
 
 export type LiveKey = "Enter" | "Tab" | "Shift-Tab" | "Escape";
@@ -34,6 +35,14 @@ const LIVE_CONTEXTS: readonly LiveContext[] = [
 			Enter: codeNewline,
 		},
 	},
+	{
+		active: inLiveList,
+		keys: {
+			Tab: (state) => indentList(state, 1),
+			"Shift-Tab": (state) => indentList(state, -1),
+			Enter: listNewline,
+		},
+	},
 ];
 
 const releaseKey = new PluginKey<boolean>("composerTabRelease");
@@ -45,6 +54,10 @@ export function liveKeyOf(
 	if (event.key === "Tab") return event.shiftKey ? "Shift-Tab" : "Tab";
 	if (event.shiftKey) return null;
 	return event.key === "Enter" || event.key === "Escape" ? event.key : null;
+}
+
+export function claimsEnter(state: EditorState): boolean {
+	return LIVE_CONTEXTS.find((context) => context.active(state))?.keys.Enter !== undefined;
 }
 
 export function runLiveKey(view: LiveView, key: LiveKey): boolean {

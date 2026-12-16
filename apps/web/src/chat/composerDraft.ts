@@ -94,12 +94,17 @@ export function submissionDraft(
 	};
 }
 
-export function activeMention(draft: ComposerDraft, caret: number) {
+export function activeMention(
+	draft: ComposerDraft,
+	caret: number,
+	code: { from: number; to: number } | null = null,
+) {
 	const { text, chips } = draft;
 	const boundary = chips.findLast((c) => c.from < caret)?.to ?? 0;
 	let start = Math.min(caret, text.length);
 	while (start > boundary && !/\s/.test(text.charAt(start - 1))) start--;
 	if (start >= caret || start < boundary || text[start] !== "@") return null;
+	if (code && code.from < start && start < code.to) return null;
 	if (draftFences(draft).some((fence) => fence.from <= start && start <= fence.to)) return null;
 	return { start, query: text.slice(start + 1, caret) };
 }

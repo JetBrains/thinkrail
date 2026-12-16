@@ -739,10 +739,52 @@ export const SHORTCUT_CATALOG: readonly ShortcutCatalogEntry[] = [
 			keys: [ENTER],
 		},
 		{
+			id: "composer.listItem",
+			title: "shortcuts.composer.listItem",
+			surface: "composer",
+			keys: [ENTER],
+		},
+		{
+			id: "composer.listIndent",
+			title: "shortcuts.composer.listIndent",
+			surface: "composer",
+			keys: [TAB, { key: "Tab", shift: true }],
+		},
+		{
 			id: "composer.releaseTab",
 			title: "shortcuts.composer.releaseTab",
 			surface: "composer",
 			keys: [ESCAPE],
+		},
+		{
+			id: "composer.bold",
+			title: "shortcuts.composer.bold",
+			surface: "composer",
+			local: "composer.bold",
+		},
+		{
+			id: "composer.italic",
+			title: "shortcuts.composer.italic",
+			surface: "composer",
+			local: "composer.italic",
+		},
+		{
+			id: "composer.strikethrough",
+			title: "shortcuts.composer.strikethrough",
+			surface: "composer",
+			local: "composer.strikethrough",
+		},
+		{
+			id: "composer.inlineCode",
+			title: "shortcuts.composer.inlineCode",
+			surface: "composer",
+			local: "composer.inlineCode",
+		},
+		{
+			id: "composer.link",
+			title: "shortcuts.composer.link",
+			surface: "composer",
+			local: "composer.link",
 		},
 		{
 			id: "composer.enterTranscript",

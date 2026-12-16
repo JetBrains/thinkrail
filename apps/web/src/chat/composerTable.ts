@@ -1,7 +1,5 @@
-import { fromMarkdown } from "mdast-util-from-markdown";
-import { gfmFromMarkdown } from "mdast-util-gfm";
-import { gfm } from "micromark-extension-gfm";
 import { type ComposerFence, composerFences, sourceLines } from "./composerFence";
+import { composerRuns, type GfmRoot, parseGfm } from "./composerGfm";
 
 export type ComposerTableAlign = "left" | "right" | "center" | null;
 
@@ -20,8 +18,7 @@ export interface ComposerTableLayout extends ComposerTableRange {
 	rows: readonly ComposerTableRow[];
 }
 
-type MdastRoot = ReturnType<typeof fromMarkdown>;
-type MdastNode = MdastRoot["children"][number];
+type MdastNode = GfmRoot["children"][number];
 type MdastTable = Extract<MdastNode, { type: "table" }>;
 type MdastPositioned = {
 	position?:
@@ -33,9 +30,7 @@ const MAX_RUN_LENGTH = 4_000;
 const MAX_TABLE_SOURCE = 16_000;
 const MAX_TABLE_RUNS = 32;
 const DELIMITER_CELL = /^[ \t]*:?-+:?[ \t]*$/;
-const INDENTED = /^[ \t]/;
-const PARSE_OPTIONS = { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] };
-const cache = new Map<string, readonly ComposerTableLayout[]>();
+const layouts = new WeakMap<GfmRoot, readonly ComposerTableLayout[]>();
 
 function isDelimiterRow(line: string): boolean {
 	if (!line.includes("|")) return false;
@@ -110,21 +105,16 @@ function tableLayout(source: string, table: MdastTable): ComposerTableLayout | n
 	return { from, to, align: table.align ?? [], rows };
 }
 
-function parseTables(source: string): readonly ComposerTableLayout[] {
-	const cached = cache.get(source);
-	if (cached) {
-		cache.delete(source);
-		cache.set(source, cached);
-		return cached;
-	}
+function tablesOf(source: string, root: GfmRoot): readonly ComposerTableLayout[] {
+	const known = layouts.get(root);
+	if (known) return known;
 	const tables: ComposerTableLayout[] = [];
-	for (const node of fromMarkdown(source, PARSE_OPTIONS).children) {
+	for (const node of root.children) {
 		if (node.type !== "table") continue;
 		const layout = tableLayout(source, node);
 		if (layout) tables.push(layout);
 	}
-	cache.set(source, tables);
-	if (cache.size > MAX_TABLE_RUNS) cache.delete(cache.keys().next().value ?? "");
+	layouts.set(root, tables);
 	return tables;
 }
 
@@ -140,51 +130,25 @@ function shift(table: ComposerTableLayout, by: number): ComposerTableLayout {
 export function composerTables(
 	text: string,
 	fences: readonly ComposerFence[] = composerFences(text),
+	parse: (source: string) => GfmRoot = parseGfm,
 ): ComposerTableLayout[] {
 	if (!text.includes("|")) return [];
 	const lines = sourceLines(text);
 	const tables: ComposerTableLayout[] = [];
-	let fence = 0;
-	let owner = 0;
-	let runStart = -1;
-	let runOwner = 0;
 	let runs = 0;
 	let budget = MAX_TABLE_SOURCE;
-	const flush = (end: number) => {
-		if (runStart < 0) return;
-		const start = runStart;
-		runStart = -1;
-		const first = lines[start];
-		const last = lines[end - 1];
-		if (!first || !last || runs >= MAX_TABLE_RUNS) return;
-		const from = INDENTED.test(first.text) ? (lines[runOwner]?.from ?? first.from) : first.from;
-		const length = last.to - from;
-		if (length > MAX_RUN_LENGTH || length > budget) return;
-		if (!lines.slice(start + 1, end).some((line) => isDelimiterRow(line.text))) return;
+	for (const run of composerRuns(text, fences, lines)) {
+		if (runs >= MAX_TABLE_RUNS) break;
+		const length = run.to - run.from;
+		if (length > MAX_RUN_LENGTH || length > budget) continue;
+		if (!lines.slice(run.firstLine + 1, run.endLine).some((line) => isDelimiterRow(line.text)))
+			continue;
 		runs++;
 		budget -= length;
-		for (const table of parseTables(text.slice(from, last.to))) {
-			if (table.from + from >= first.from) tables.push(shift(table, from));
+		const source = text.slice(run.from, run.to);
+		for (const table of tablesOf(source, parse(source))) {
+			if (table.from + run.from >= run.start) tables.push(shift(table, run.from));
 		}
-	};
-	for (const [index, { from, to, text: line }] of lines.entries()) {
-		const code = fences[fence];
-		if (code && from >= code.from) {
-			if (from === code.from) flush(index);
-			if (to >= code.to) fence++;
-			owner = index + 1;
-			continue;
-		}
-		if (!line.trim()) {
-			flush(index);
-			continue;
-		}
-		if (runStart < 0) {
-			runStart = index;
-			runOwner = owner;
-		}
-		if (!INDENTED.test(line)) owner = index;
 	}
-	flush(lines.length);
 	return tables;
 }

@@ -1,0 +1,155 @@
+import { describe, expect, test } from "bun:test";
+import { getSchema } from "@tiptap/core";
+import { redo, undo } from "@tiptap/pm/history";
+import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
+import { claimsEnter, type LiveKey, runLiveKey } from "./composerContext";
+import { composerExtensions, composerPlugins } from "./composerDocument";
+import { inLiveList, toggleComposerTask } from "./composerList";
+import { composerContent, readComposerDoc, toDocPos, toTextOffset } from "./composerSource";
+import { setLiveMarkdown } from "./composerStructure";
+
+const schema = getSchema(composerExtensions());
+
+type TestView = { state: EditorState; dispatch: (tr: Transaction) => void };
+
+function viewOf(text: string, caret = text.length, head = caret): TestView {
+	const doc = composerContent(schema, { text, chips: [] });
+	const view: TestView = {
+		state: EditorState.create({
+			doc,
+			plugins: composerPlugins(),
+			selection: TextSelection.create(doc, toDocPos(doc, caret), toDocPos(doc, head)),
+		}),
+		dispatch: (tr) => {
+			view.state = view.state.apply(tr);
+		},
+	};
+	return view;
+}
+
+const text = (view: TestView) => readComposerDoc(view.state.doc).text;
+const caret = (view: TestView) => toTextOffset(view.state.doc, view.state.selection.head);
+const key = (view: TestView, name: LiveKey) => runLiveKey(view, name);
+const off = (view: TestView) => view.dispatch(setLiveMarkdown(view.state.tr, false));
+
+describe("live list keys", () => {
+	test("Enter continues a bullet, ordered or task item with its indentation and quote prefix", () => {
+		for (const [source, expected] of [
+			["- one", "- one\n- "],
+			["* one", "* one\n* "],
+			["  + nested", "  + nested\n  + "],
+			["9. nine", "9. nine\n10. "],
+			["3) three", "3) three\n4) "],
+			["- [x] done", "- [x] done\n- [ ] "],
+			["> - quoted", "> - quoted\n> - "],
+		] as const) {
+			const view = viewOf(source);
+			expect(inLiveList(view.state)).toBe(true);
+			expect(claimsEnter(view.state)).toBe(true);
+			expect(key(view, "Enter")).toBe(true);
+			expect(text(view)).toBe(expected);
+			expect(caret(view)).toBe(expected.length);
+		}
+	});
+
+	test("Enter in the middle of an item moves the rest into the next one, and replaces a selection", () => {
+		const view = viewOf("intro\n- alpha beta\nafter", 13);
+		expect(key(view, "Enter")).toBe(true);
+		expect(text(view)).toBe("intro\n- alpha\n-  beta\nafter");
+		expect(caret(view)).toBe(16);
+		const selected = viewOf("1. keep this out", 8, 13);
+		expect(key(selected, "Enter")).toBe(true);
+		expect(text(selected)).toBe("1. keep \n2. out");
+	});
+
+	test("Enter on an empty item clears its marker and the next Enter is the shell's", () => {
+		for (const [source, expected] of [
+			["- one\n- ", "- one\n"],
+			["- one\n  - [ ] ", "- one\n"],
+			["1. one\n2. ", "1. one\n"],
+		] as const) {
+			const view = viewOf(source);
+			expect(key(view, "Enter")).toBe(true);
+			expect(text(view)).toBe(expected);
+			expect(caret(view)).toBe(expected.length);
+			expect(inLiveList(view.state)).toBe(false);
+			expect(key(view, "Enter")).toBe(false);
+		}
+	});
+
+	test("Enter before an item's content adds the line break before the item", () => {
+		const view = viewOf("- item", 0);
+		expect(key(view, "Enter")).toBe(true);
+		expect(text(view)).toBe("\n- item");
+		expect(caret(view)).toBe(1);
+	});
+
+	test("Tab nests touched items under the item above and Shift+Tab returns them, claiming the key", () => {
+		const view = viewOf("- a\n- b\n- c", 6);
+		expect(key(view, "Tab")).toBe(true);
+		expect(text(view)).toBe("- a\n  - b\n- c");
+		expect(key(view, "Shift-Tab")).toBe(true);
+		expect(text(view)).toBe("- a\n- b\n- c");
+		expect(key(view, "Shift-Tab")).toBe(true);
+		expect(text(view)).toBe("- a\n- b\n- c");
+		const ordered = viewOf("1. a\n2. b\n3. c", 7, 12);
+		expect(key(ordered, "Tab")).toBe(true);
+		expect(text(ordered)).toBe("1. a\n   2. b\n   3. c");
+		expect(key(ordered, "Shift-Tab")).toBe(true);
+		expect(text(ordered)).toBe("1. a\n2. b\n3. c");
+	});
+
+	test("each list key is one undo step and Escape releases Tab", () => {
+		const view = viewOf("- one");
+		key(view, "Enter");
+		view.dispatch(view.state.tr.insertText("two"));
+		expect(text(view)).toBe("- one\n- two");
+		undo(view.state, view.dispatch);
+		expect(text(view)).toBe("- one\n- ");
+		undo(view.state, view.dispatch);
+		expect(text(view)).toBe("- one");
+		redo(view.state, view.dispatch);
+		expect(text(view)).toBe("- one\n- ");
+		expect(key(view, "Escape")).toBe(true);
+		expect(key(view, "Tab")).toBe(false);
+	});
+
+	test("plain text, a thematic break, code, a table cell and off mode keep their own keys", () => {
+		expect(inLiveList(viewOf("just text").state)).toBe(false);
+		expect(inLiveList(viewOf("- - -").state)).toBe(false);
+		expect(inLiveList(viewOf("***").state)).toBe(false);
+		const fence = "```md\n- not a list\n```";
+		const code = viewOf(fence, 10);
+		expect(inLiveList(code.state)).toBe(false);
+		key(code, "Enter");
+		expect(text(code)).toBe("```md\n- no\nt a list\n```");
+		const table = viewOf("| - a | b |\n|---|---|", 4);
+		expect(inLiveList(table.state)).toBe(false);
+		const view = viewOf("- one");
+		off(view);
+		expect(inLiveList(view.state)).toBe(false);
+		expect(claimsEnter(view.state)).toBe(false);
+		expect(key(view, "Enter")).toBe(false);
+	});
+});
+
+describe("task boxes", () => {
+	test("a toggle flips the box's one character, keeps the selection and is one undo step", () => {
+		const source = "- [ ] one\n- [X] two\nend";
+		const view = viewOf(source, source.length);
+		const box = (offset: number) => toDocPos(view.state.doc, offset);
+		const tr = toggleComposerTask(view.state, box(2));
+		if (!tr) throw new Error("no toggle");
+		view.dispatch(tr);
+		expect(text(view)).toBe("- [x] one\n- [X] two\nend");
+		expect(caret(view)).toBe(source.length);
+		const second = toggleComposerTask(view.state, box(12));
+		if (!second) throw new Error("no toggle");
+		view.dispatch(second);
+		expect(text(view)).toBe("- [x] one\n- [ ] two\nend");
+		undo(view.state, view.dispatch);
+		expect(text(view)).toBe("- [x] one\n- [X] two\nend");
+		expect(toggleComposerTask(view.state, box(0))).toBeNull();
+		expect(toggleComposerTask(view.state, box(20))).toBeNull();
+	});
+});

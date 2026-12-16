@@ -493,6 +493,23 @@ describe("wrapping as code", () => {
 		expect(wrapComposerCode(viewOf("a\n```\nx").state, 0, 4)).toBeNull();
 	});
 
+	test("a range that only touches a closed fence's edge is outside it; any range in an unclosed one is inside", () => {
+		const after = viewOf("```\nx\n```\nafter");
+		apply(after, wrapComposerCode(after.state, 9, 15));
+		expect(text(after)).toBe("```\nx\n```\n```\n\nafter\n```");
+		expect(after.state.doc.childCount).toBe(2);
+		const draft: ComposerDraft = {
+			text: "log\n```\nx\n```",
+			chips: [{ kind: "paste", from: 0, to: 4 }],
+		};
+		const before = viewOf(draft);
+		apply(before, wrapComposerCode(before.state, 0, 4));
+		expect(text(before)).toBe("```\nlog\n\n```\n```\nx\n```");
+		expect(before.state.doc.childCount).toBe(2);
+		expect(wrapComposerCode(viewOf("```\nx").state, 5, 5)).toBeNull();
+		expect(wrapComposerCode(viewOf("```\nx\n```").state, 9, 9)).not.toBeNull();
+	});
+
 	test("a selection ending in a folded paste's own line feed keeps the whole chip inside the fence", () => {
 		const log = "x\n".repeat(11);
 		const draft: ComposerDraft = { text: log, chips: [{ kind: "paste", from: 0, to: log.length }] };

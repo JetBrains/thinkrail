@@ -18,6 +18,17 @@ async function paste(input: Locator, text: string) {
 	}, text);
 }
 
+function liveMarkdownOff(page: import("@playwright/test").Page) {
+	return page.addInitScript(() => {
+		localStorage.setItem(`thinkrail-composer-live-markdown:${location.origin}`, "false");
+	});
+}
+
+const markdownText = (input: Locator, kind: string) =>
+	input
+		.locator(`[data-markdown="${kind}"]`)
+		.evaluateAll((parts) => parts.map((part) => part.textContent ?? "").join(""));
+
 function observePrompts(page: import("@playwright/test").Page) {
 	const sent: string[] = [];
 	page.on("websocket", (socket) =>
@@ -29,10 +40,11 @@ function observePrompts(page: import("@playwright/test").Page) {
 	return sent;
 }
 
-test("Markdown keeps its syntax during editing, copy and send, and never renders pasted HTML", async ({
+test("with Live Markdown off, Markdown keeps its syntax during editing, copy and send, and never renders pasted HTML", async ({
 	page,
 }) => {
 	const sent = observePrompts(page);
+	await liveMarkdownOff(page);
 	await openWorkspaceChat(page);
 	const input = page.getByTestId("chat-input");
 	const source =
@@ -72,9 +84,10 @@ test("Markdown keeps its syntax during editing, copy and send, and never renders
 	await expect.poll(() => sent.at(-1)).toBe(edited);
 });
 
-test("multiline input immediately after selecting decorated text replaces only that range", async ({
+test("with Live Markdown off, multiline input immediately after selecting decorated text replaces only that range", async ({
 	page,
 }) => {
+	await liveMarkdownOff(page);
 	await openWorkspaceChat(page);
 	const input = page.getByTestId("chat-input");
 	await input.fill("KEEP **old** END");
@@ -115,14 +128,11 @@ test("Markdown surrounds picked files and folded text without highlighting hidde
 	await paste(input, log);
 	const instruction = "\nExplain why `bun install` fails and suggest the smallest fix.";
 	await page.keyboard.insertText(instruction);
-	await expect(input.locator('[data-markdown="strong"]')).toHaveJSProperty(
-		"textContent",
-		"**installation**",
-	);
-	await expect(input.locator('[data-markdown="code"]')).toHaveJSProperty(
-		"textContent",
-		"`bun install`",
-	);
+	await expect.poll(() => markdownText(input, "strong")).toBe("**installation**");
+	await expect.poll(() => markdownText(input, "code")).toBe("`bun install`");
+	const marks = input.locator('[data-markdown-mark="strong"]');
+	await expect(marks).toHaveCount(2);
+	for (const mark of await marks.all()) await expect(mark).toBeHidden();
 	await expect(input.locator("[data-composer-chip]")).toHaveCount(2);
 	await shot(page.getByTestId("chat-composer"), "composer", "rich-draft");
 	expect(await copy(input)).toBe(`${intro}@README.md against this build log: ${log}${instruction}`);
