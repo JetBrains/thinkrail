@@ -1,5 +1,6 @@
 import { readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { Model } from "@earendil-works/pi-ai";
 import type { SessionOptions } from "pi-delegation";
 import type { AgentDefinition } from "./definitions";
@@ -7,7 +8,6 @@ import { isThinkingLevel, THINKING_LEVELS } from "./thinking";
 
 export const RECURSION_GUARD_TOOLS = ["Agent", "get_subagent_result"] as const;
 
-const PARENT_MODEL_ALIASES = new Set(["inherit", "parent", "default"]);
 const LISTED_MODELS_LIMIT = 20;
 
 type ModelRef = Pick<Model<string>, "provider" | "id">;
@@ -127,6 +127,37 @@ export function resolveModelRef(ref: string, available: readonly ModelRef[]): Mo
 	return "model" in match ? match.model : undefined;
 }
 
+function matchWithThinking(ref: string, available: readonly ModelRef[]) {
+	const match = matchModelRef(ref, available);
+	const colon = ref.lastIndexOf(":");
+	const suffix = ref.slice(colon + 1);
+	if ("reason" in match && match.reason === "missing" && colon > 0 && isThinkingLevel(suffix)) {
+		const lookupRef = ref.slice(0, colon);
+		return {
+			lookupRef,
+			match: matchModelRef(lookupRef, available),
+			thinking: suffix,
+			invalidSuffix: false,
+		};
+	}
+	return {
+		lookupRef: ref,
+		match,
+		thinking: undefined,
+		invalidSuffix: colon >= 0 && !isThinkingLevel(suffix),
+	};
+}
+
+export function resolveDefinitionThinking(
+	definition: Pick<AgentDefinition, "model" | "thinking">,
+	available: readonly ModelRef[],
+): ThinkingLevel | undefined {
+	if (definition.thinking !== undefined || !definition.model?.includes(":"))
+		return definition.thinking;
+	const { match, thinking } = matchWithThinking(definition.model, available);
+	return "model" in match ? thinking : undefined;
+}
+
 const BRIDGE = `## Subagent protocol
 
 You are a subagent: you run non-interactively on one delegated task. Nobody answers questions —
@@ -184,7 +215,45 @@ function availableModelsHint(available: readonly ModelRef[]): string {
 	return ` Available models: ${listRefs(available)}.`;
 }
 
+export interface AgentDefaults {
+	role: { model: ModelRef | "parent" | "global"; effort: ThinkingLevel | "parent" | "global" };
+	global: { model: ModelRef | "parent"; effort: ThinkingLevel | "parent" };
+	unavailable: "fallback" | "stop";
+}
+
+function resolveDefaults(
+	name: string,
+	defaults: AgentDefaults,
+	available: readonly ModelRef[],
+	needModel: boolean,
+) {
+	const { role, global } = defaults;
+	let model = role.model === "global" ? global.model : role.model;
+	let effort = role.effort === "global" ? global.effort : role.effort;
+	const warnings: string[] = [];
+	let layer = role.model === "global" ? "global" : "role";
+	while (needModel && model !== "parent") {
+		const { provider, id } = model;
+		if (available.some((m) => m.provider === provider && m.id === id)) break;
+		const reason = `Agent "${name}" ${layer} default model "${provider}/${id}" is unavailable.`;
+		if (defaults.unavailable === "stop") throw new Error(`${reason} Delegation stopped.`);
+		const useGlobal = layer === "role";
+		warnings.push(
+			`${reason} Falling back to ${useGlobal ? "global defaults" : "the parent session"}.`,
+		);
+		model = useGlobal ? global.model : "parent";
+		effort = useGlobal ? global.effort : "parent";
+		layer = "global";
+	}
+	return {
+		model: model === "parent" ? undefined : model,
+		thinkingLevel: effort === "parent" ? undefined : effort,
+		warning: warnings.join(" "),
+	};
+}
+
 export interface SpawnMapping {
+	modelWarning?: string;
 	session: SessionOptions;
 	maxTurns?: number;
 }
@@ -193,29 +262,25 @@ export function toSpawnMapping(
 	definition: AgentDefinition,
 	options: {
 		cwd: string;
-		availableModels: readonly Pick<Model<string>, "provider" | "id">[];
+		availableModels: readonly ModelRef[];
+		defaults?: AgentDefaults;
 		model?: string;
 	},
 ): SpawnMapping {
 	let model: { provider: string; id: string } | undefined;
 	let thinkingLevel = definition.thinking;
-	const invocationRef =
-		options.model === undefined ||
-		options.model.trim() === "" ||
-		PARENT_MODEL_ALIASES.has(options.model.toLowerCase())
-			? undefined
-			: options.model;
-	const modelRef = definition.model ?? invocationRef;
+	const invocation = options.model;
+	const alias = invocation?.toLowerCase();
+	const inherit = alias === "inherit" || alias === "parent";
+	const modelRef =
+		definition.model ??
+		(inherit || alias === "default" || !invocation?.trim() ? undefined : invocation);
 	if (modelRef !== undefined) {
-		let lookupRef = modelRef;
-		let match = matchModelRef(lookupRef, options.availableModels);
-		const colon = modelRef.lastIndexOf(":");
-		const suffix = modelRef.slice(colon + 1);
-		if ("reason" in match && match.reason === "missing" && colon > 0 && isThinkingLevel(suffix)) {
-			lookupRef = modelRef.slice(0, colon);
-			match = matchModelRef(lookupRef, options.availableModels);
-			thinkingLevel ??= suffix;
-		}
+		const { lookupRef, match, thinking, invalidSuffix } = matchWithThinking(
+			modelRef,
+			options.availableModels,
+		);
+		thinkingLevel ??= thinking;
 		if ("reason" in match) {
 			const selection = definition.model !== undefined ? "pins" : "requests";
 			const reason =
@@ -224,10 +289,15 @@ export function toSpawnMapping(
 					: "is not available in this session";
 			const base = lookupRef === modelRef ? "" : ` (base "${lookupRef}")`;
 			const hint =
-				match.reason === "missing" && colon >= 0 && !isThinkingLevel(suffix)
+				match.reason === "missing" && invalidSuffix
 					? `; supported thinking suffixes: ${THINKING_LEVELS.join(", ")}`
 					: "";
-			const omit = selection === "requests" ? " Leave model out to use the parent's model." : "";
+			const omit =
+				selection !== "requests"
+					? ""
+					: options.defaults
+						? ' Use model "parent" to inherit the parent model and thinking.'
+						: " Leave model out to use the parent's model.";
 			const guidance =
 				match.reason === "missing"
 					? `.${availableModelsHint(options.availableModels)}${omit}`
@@ -238,7 +308,20 @@ export function toSpawnMapping(
 		}
 		model = match.model;
 	}
+	let modelWarning: string | undefined;
+	if (!inherit && options.defaults && (!model || thinkingLevel === undefined)) {
+		const defaults = resolveDefaults(
+			definition.name,
+			options.defaults,
+			options.availableModels,
+			!model,
+		);
+		model ??= defaults.model;
+		thinkingLevel ??= defaults.thinkingLevel;
+		modelWarning = defaults.warning;
+	}
 	return {
+		...(modelWarning ? { modelWarning } : {}),
 		session: {
 			systemPrompt: buildChildSystemPrompt(definition, options.cwd),
 			...(model !== undefined ? { model } : {}),

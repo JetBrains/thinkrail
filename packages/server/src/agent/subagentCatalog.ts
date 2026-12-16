@@ -1,17 +1,29 @@
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { SubagentCatalogEntry } from "@thinkrail/contracts";
-import { discoverAgentDefinitions } from "pi-subagents";
+import { discoverAgentDefinitions, resolveDefinitionThinking } from "pi-subagents";
+import { listSettledModels } from "./agentSessionManager";
 
-export function listSubagentCatalog(cwd?: string, includeProject = false): SubagentCatalogEntry[] {
-	return discoverAgentDefinitions({
+export async function listSubagentCatalog(
+	cwd?: string,
+	includeProject = false,
+): Promise<SubagentCatalogEntry[]> {
+	const definitions = discoverAgentDefinitions({
 		cwd: cwd ?? getAgentDir(),
 		agentDir: getAgentDir(),
 		includeProject: cwd !== undefined && includeProject,
-	}).map(({ name, description, source, model, thinking }) => ({
-		name,
-		description,
-		source,
-		...(model === undefined ? {} : { model }),
-		...(thinking === undefined ? {} : { thinking }),
-	}));
+	});
+	const models = definitions.some(({ model, thinking }) => !thinking && model?.includes(":"))
+		? await listSettledModels()
+		: [];
+	return definitions.map((definition) => {
+		const { name, description, source, model } = definition;
+		const thinking = resolveDefinitionThinking(definition, models);
+		return {
+			name,
+			description,
+			source,
+			...(model === undefined ? {} : { model }),
+			...(thinking === undefined ? {} : { thinking }),
+		};
+	});
 }

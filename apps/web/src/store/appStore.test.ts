@@ -5861,6 +5861,28 @@ test("a reveal the view handled is cleared, and only for its own tick, so a remo
 	expect(s().tabsByWorkspace.ws1?.[0]).not.toHaveProperty("reveal");
 });
 
+test("subagent defaults follow welcome and settings pushes, including older snapshots", () => {
+	const store = useAppStore.getState();
+	const config = {
+		...DEFAULT_CONFIG,
+		subagentDefaults: {
+			global: { model: "chat" },
+			roles: { worker: { effort: "global" } },
+			unavailable: "stop",
+		},
+	} as const;
+	store.installWelcomeSnapshot(148, [], [], config);
+	expect(useAppStore.getState().subagentDefaults).toEqual(config.subagentDefaults);
+	const older = { ...DEFAULT_CONFIG };
+	Reflect.deleteProperty(older, "subagentDefaults");
+	store.applyConfig(older);
+	expect(useAppStore.getState().subagentDefaults).toEqual(DEFAULT_CONFIG.subagentDefaults);
+	store.applyConfig(config);
+	expect(useAppStore.getState().subagentDefaults).toEqual(config.subagentDefaults);
+	store.installWelcomeSnapshot(147, [], [], older);
+	expect(useAppStore.getState().subagentDefaults).toEqual(DEFAULT_CONFIG.subagentDefaults);
+});
+
 test("agent availability hydrates from welcome and settings.changed, with old-host defaults", () => {
 	const store = useAppStore.getState();
 	store.installWelcomeSnapshot(124, [], [], {

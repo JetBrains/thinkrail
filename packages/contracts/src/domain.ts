@@ -590,7 +590,7 @@ const THINKING_LEVEL_SET = {
 	max: true,
 } satisfies Record<ThinkingLevel, true>;
 
-function isThinkingLevel(value: unknown): value is ThinkingLevel {
+export function isThinkingLevel(value: unknown): value is ThinkingLevel {
 	return typeof value === "string" && Object.hasOwn(THINKING_LEVEL_SET, value);
 }
 
@@ -608,7 +608,14 @@ export function isDelegationRunDetails(value: unknown): value is DelegationRunDe
 	if (typeof d.childSessionId !== "string" || typeof d.task !== "string") return false;
 	if (typeof d.status !== "string" || !DELEGATION_RUN_STATUSES.includes(d.status)) return false;
 	if (typeof d.durationMs !== "number") return false;
-	for (const field of [d.roleName, d.roleSource, d.model, d.activity, d.abortReason]) {
+	for (const field of [
+		d.roleName,
+		d.roleSource,
+		d.model,
+		d.modelWarning,
+		d.activity,
+		d.abortReason,
+	]) {
 		if (field !== undefined && typeof field !== "string") return false;
 	}
 	if (d.thinkingLevel !== undefined && !isThinkingLevel(d.thinkingLevel)) return false;
@@ -633,6 +640,7 @@ export interface DelegationRunDetails {
 	task: string;
 	status: DelegationRunStatus;
 	model?: string;
+	modelWarning?: string;
 	thinkingLevel?: ThinkingLevel;
 	usage: {
 		input: number;
@@ -1647,7 +1655,38 @@ export interface SubagentCatalogEntry {
 	description: string;
 	source: "builtin" | "personal" | "project";
 	model?: string;
+	/** Read-only effort: explicit thinking or a resolved definition model suffix. */
 	thinking?: ThinkingLevel;
+}
+
+export interface SubagentDefaultFields<Source extends "global" | "chat"> {
+	model?: "parent" | Source | Pick<WireModel, "provider" | "id">;
+	effort?: "parent" | Source | ThinkingLevel;
+}
+
+export interface SubagentDefaults {
+	global: SubagentDefaultFields<"chat">;
+	roles: Record<string, SubagentDefaultFields<"global">>;
+	unavailable: "fallback" | "stop";
+}
+
+export function subagentRoleDefaults(
+	roles: SubagentDefaults["roles"],
+	name: string,
+): SubagentDefaultFields<"global"> | undefined {
+	return Object.hasOwn(roles, name) ? roles[name] : undefined;
+}
+
+export function initialSubagentSource(name: string): "parent" | "global" {
+	return name === "worker" ? "parent" : "global";
+}
+
+type Clearable<T> = { [K in keyof T]?: T[K] | null };
+
+export interface SubagentDefaultsUpdate {
+	global?: Clearable<SubagentDefaults["global"]>;
+	roles?: Record<string, Clearable<SubagentDefaultFields<"global">>>;
+	unavailable?: SubagentDefaults["unavailable"];
 }
 
 export interface AppConfig extends ThemePreference {
@@ -1703,6 +1742,7 @@ export interface AppConfig extends ThemePreference {
 	projectsFolderNoticeShown: boolean;
 	/** Agent definition names switched off globally; unknown names are retained. */
 	disabledSubagents: string[];
+	subagentDefaults: SubagentDefaults;
 	disabledExtensions: string[];
 	/** Values of settings bundled extensions declare, by extension name then setting key. */
 	extensionSettings: ExtensionSettingValues;
@@ -1843,12 +1883,14 @@ export type AppConfigUpdate = Partial<
 		| "defaultEffort"
 		| "reviewModel"
 		| "reviewEffort"
+		| "subagentDefaults"
 		| "recentModels"
 		| "worktreeDirectory"
 		| "pullRequestFilters"
 		| "projectsFolderNoticeShown"
 	>
 > & {
+	subagentDefaults?: SubagentDefaultsUpdate;
 	worktreeDirectory?: string | null;
 	/** Merged per project; `null` forgets a project's filter. */
 	pullRequestFilters?: Record<string, PullRequestFilter | null>;
@@ -2232,6 +2274,7 @@ export const DEFAULT_CONFIG: AppConfig = {
 	projectsFolder: DEFAULT_PROJECTS_FOLDER,
 	projectsFolderNoticeShown: false,
 	disabledSubagents: [],
+	subagentDefaults: { global: {}, roles: {}, unavailable: "fallback" },
 	disabledExtensions: [],
 	extensionSettings: {},
 	otherAgentSkills: false,

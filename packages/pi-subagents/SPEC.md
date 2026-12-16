@@ -35,7 +35,8 @@ choice was settled: the decision log below.
   lifetime, while parent-turn abort does not. Late tool updates are dropped by Pi after the tool returns.
 - `createSubagentsExtension(options?)` — the compatible runner-scoped extension factory. Options include
   `service?`, `delegationRoot?`, `scope?`, `isEnabled?`, `isAgentEnabled?(name)`, `canDeliverCompletion?`,
-  and `availableModels?(ctx)` (optional host model-list projection for `Agent` model resolution; absent
+  `defaults?(name)` (portable `AgentDefaults`, captured at `turn_start` for each advertised definition), and
+  `availableModels?(ctx)` (optional host model-list projection for `Agent` model resolution; absent
   reads `ctx.modelRegistry.getAvailable()`).
 - `createSubagents(options: SubagentsExtensionOptions & { service: DelegationService })` — an explicitly
   retained, portable parent owner exposing only `extension`, `flushCompletions({ atTurnEnd? })` and
@@ -65,19 +66,25 @@ choice was settled: the decision log below.
   `wake` | `run` | `appended`, see Result delivery), mirrored into `@thinkrail/contracts`.
 - Definitions: `AgentDefinition`, `discoverAgentDefinitions`, `parseAgentDefinition`,
   `BUILTIN_AGENTS`.
-- Mapping: `toSpawnMapping`, `resolveModelRef`, `buildChildSystemPrompt`, `RECURSION_GUARD_TOOLS`.
+- Mapping: `toSpawnMapping`, `resolveModelRef`, `resolveDefinitionThinking`, `buildChildSystemPrompt`, `RECURSION_GUARD_TOOLS`.
 
 ## The tools
 
 | Tool | Behavior |
 | --- | --- |
-| `Agent({ subagent_type, task, model?, run_in_background? })` | Snapshots definitions before each parent model turn (editable mid-session), then maps the named one plus the optional invocation model to `SessionOptions` and spawns via `createChild` + `runQueued`; the description and execution closure use that same snapshot, so a mid-session edit cannot make advertised model policy disagree with execution. Model precedence is definition pin → invocation model → live parent; a definition pin silently wins over a supplied invocation value, and the available-agent description advertises each definition's model pin or call/parent selection and any explicit thinking policy before use. The description also states that subagents cannot call MCP tools — children never load an MCP engine (the curated child set has none, in pi and in ThinkRail), so the parent calls them itself and passes results in the task — and that a background report arrives on its own, so the model ends its turn to wait instead of polling or sleeping. Foreground: awaits the outcome and rides the tool signal; `error` outcomes throw (tool error, reason-first) — and the error tool result **still carries the run's final `details`**: pi replaces a thrown tool error's result with `{content, details: {}}`, so the extension stashes the outcome details by `toolCallId` before throwing and re-injects them via a `tool_result` hook override (the stash is swept on `turn_end` — after finalization — and on `session_shutdown`, so a turn aborted before tool finalization cannot strand entries); a failed run's card keeps its child session id and the transcript stays openable (PR #304 review finding). Background: **never rides the parent turn's abort signal** (a detached run survives a parent abort — core-spec semantics, test-pinned); records `info.detached` so an embedder's resource summaries can tell it from a foreground run; returns `{childSessionId}` text immediately; the terminal outcome becomes a `subagent-completion` custom message delivered once under Result delivery below. Live `onUpdate` details flow to `partialResult` (REPLACE). Results bounded to 50k chars — the full text stays in the child transcript. |
+| `Agent({ subagent_type, task, model?, run_in_background? })` | Snapshots definitions before each parent model turn (editable mid-session), then maps the named one plus the optional invocation model to `SessionOptions` and spawns via `createChild` + `runQueued`; the description and execution closure use that same snapshot, so a mid-session edit cannot make advertised model policy disagree with execution. Model precedence is definition pin → invocation model → host defaults → live parent; a definition pin silently wins over a supplied invocation value, and the available-agent description advertises each definition's model pin or call/default selection and any explicit thinking policy before use. The description also states that subagents cannot call MCP tools — children never load an MCP engine (the curated child set has none, in pi and in ThinkRail), so the parent calls them itself and passes results in the task — and that a background report arrives on its own, so the model ends its turn to wait instead of polling or sleeping. Foreground: awaits the outcome and rides the tool signal; `error` outcomes throw (tool error, reason-first) — and the error tool result **still carries the run's final `details`**: pi replaces a thrown tool error's result with `{content, details: {}}`, so the extension stashes the outcome details by `toolCallId` before throwing and re-injects them via a `tool_result` hook override (the stash is swept on `turn_end` — after finalization — and on `session_shutdown`, so a turn aborted before tool finalization cannot strand entries); a failed run's card keeps its child session id and the transcript stays openable (PR #304 review finding). Background: **never rides the parent turn's abort signal** (a detached run survives a parent abort — core-spec semantics, test-pinned); records `info.detached` so an embedder's resource summaries can tell it from a foreground run; returns `{childSessionId}` text immediately; the terminal outcome becomes a `subagent-completion` custom message delivered once under Result delivery below. Live `onUpdate` details flow to `partialResult` (REPLACE). Results bounded to 50k chars — the full text stays in the child transcript. |
 | `get_subagent_result({ session_id })` | **Lineage-checked**: a child whose `record.parentSessionId` is not the calling session takes the unknown-id error path — with a shared (workspace-scoped) service, one tab must not read or mark-collected another parent's child (PR #302 review finding). Reads the core registry via `findChild` + `collectResult`: terminal → final text + details through the **same reason-first, 50k-bounded shaping** as a foreground result (marks collected, which suppresses the pending push — Result delivery; an errored run reports its `errorMessage` first — core decision #24 — and an aborted one its status and reason, so the pull never hides what the push would have said); running → status snapshot whose text says the report arrives on its own; unknown id → error naming the restart-loss case + the derived transcript path. |
 
 Both tools register inside `session_start` (emitted by `bindExtensions`). `Agent` additionally
 re-registers in `before_agent_start` for the first provider turn and at each `turn_end` for the next
-one; pi replaces the same-name tool immediately, so each turn receives one definition snapshot for
-both its description and execution while edits remain live without `/reload`. Registration remains
+one to prepare the advertised tool list. Pi captures the declaration **before** `turn_start`; never
+rediscover or re-register there. Even after auto-retry backoff, execute against the advertised
+definitions. At `turn_start` snapshot only host defaults for those roles, so preparation/backoff
+settings changes apply but mid-turn changes do not. Clear prior snapshots first. Resolve and clone each
+role independently: with a resolver configured, a missing snapshot (including resolution or clone
+failure) rejects only that role before child creation. A successful `undefined` or no resolver means
+inheritance, not failure. The description names the default selection
+policy, not the current settings or whether a particular role has an override. Registration remains
 intact while an embedder deactivates the tools: same-session re-enable and detached completion delivery
 do not require extension reload or replacement.
 
@@ -146,10 +153,10 @@ review and thread semantics stay outside this portable role.
 ## The mapping (policy, not mechanism)
 
 `toSpawnMapping`: definition + optional invocation model → `SessionOptions` + `RunOptions.maxTurns`.
-The effective reference follows definition pin → invocation model → parent inheritance. A pin discards
-the invocation reference, including its thinking suffix, without resolving it. Both sources share one
+The effective reference follows definition pin → invocation model → host defaults → parent inheritance. A pin discards
+the invocation reference, including its thinking suffix, without resolving it. Definition and invocation share one
 resolver over the session's available models; no provider substitution, custom model synthesis or
-parent fallback is permitted for an unresolved selection.
+parent fallback is permitted for an unresolved explicit selection.
 
 Resolution tiers, the first with any candidate deciding (never falling through to a looser one):
 qualified exact `provider/id` → exact id → id prefix → informal word match. The text before the
@@ -170,9 +177,9 @@ newest Claude Opus, user-settled 2026-11: `getAvailable()` lists every catalog m
 provider, so a strict rule would make every family name fail). Otherwise the reference is ambiguous:
 different providers, families or sizes are never chosen between.
 
-The invocation words `inherit`, `parent` and `default` (any case) are the parent-inheritance spelling
-models carry over from Claude Code. They and a blank value (empty or whitespace only) count as no
-invocation model and are never looked up: a word cannot name a model, and `""` cannot prefix-match
+`inherit` and `parent` bypass host defaults for every unpinned field. With a definition model pin,
+the model stays pinned but thinking inherits directly unless fixed by definition `thinking` or the pin’s suffix. `default` and blank values use the role defaults just like omission.
+These invocation words are case insensitive and never looked up: a word cannot name a model, and `""` cannot prefix-match
 every model and fail as ambiguous (#1352). Other invocation values are looked up as sent, surrounding
 whitespace included. A definition pin is never read as a parent word; the frontmatter parser drops a
 blank `model`.
@@ -186,10 +193,23 @@ references, with a syntax hint rather than silent default thinking. Missing and 
 have distinct diagnostics. An ambiguous selection lists its first 20 survivors (newest per family)
 as `provider/id` and asks for a retry with one of them, so a caller can recover or ask the user
 without guessing. A missing selection lists the first 20 available `provider/id` refs, and a
-missing invocation reference also says that leaving `model` out uses the parent's model, so the next call can succeed. The exported
-`resolveModelRef` remains identity-only and does not interpret suffixes.
+missing invocation reference also explains how to request the parent model, so the next call can succeed. The exported
+`resolveModelRef` remains identity-only and does not interpret suffixes. `resolveDefinitionThinking`
+shares spawn's whole-reference-first lookup for catalog previews: explicit thinking always wins;
+otherwise only a successfully resolved suffix fixes effort.
 
-Thinking precedence is explicit definition `thinking` → suffix on the winning reference → live parent.
+Thinking precedence is explicit definition `thinking` → suffix on the winning reference → host defaults → live parent.
+Host defaults are optional; without them both fields inherit. The host projects implicit choices and
+explicit new-chat values. Resolve each remaining field independently through role → global → parent.
+Only a selected default model is checked, strictly by provider and id. On a miss, `stop` rejects before
+assembly; `fallback` discards the entire failed layer (including effort), retrying global after a role
+miss and parent after a global miss. Preserve higher-priority pins and call fields. Report fallback in
+Agent text and `details.modelWarning`, including live updates, failures, detached acknowledgement,
+queued/running status checks and final push/pull results. Bound failed reports after assembling the
+reason, warning and any partial output, in that order. A foreground dequeue refusal also retains the
+aborted run details and places any warning after the disabled reason. The warning belongs to the tool, not the delegation core or child transcript.
+`createSubagentsExtension` keeps only this metadata across runner reloads, weakly keyed by child
+within the factory, so pulls for surviving injected-service children retain their warnings.
 Pi clamps the requested level to the selected model's capabilities; the extension neither duplicates
 that policy nor changes parent state. This is syntax compatibility, not adoption of Pi's CLI resolver:
 its substring/display-name matching across families, lexicographic tie-breaking and custom-ID
@@ -233,7 +253,7 @@ Unit suites in-package (`bun test`) pin literal-ID/suffix precedence, informal-n
 newest-in-family tie-break (dates and sizes), ambiguity with listed candidates, definition thinking,
 Pi-clamped child thinking, parent isolation and failures before child creation, including a two-extension regression where one extension
 registers a synthetic provider and the zero-config subagents extension delegates through it. Public Pi
-session tests pin gated replay, real reload gaps, permanent closure, synchronous send failures,
+session tests check the actual retry request against the executed pin and refreshed defaults, and pin gated replay, real reload gaps, permanent closure, synchronous send failures,
 reentrant flushing and default/legacy runner isolation, and Result delivery: a pulled result is never
 pushed (also across Stop and the next prompt), next-step delivery on tool and final turns within one
 run, several outcomes in one request, one run per idle batch, a same-tick idle wake while the
@@ -289,8 +309,7 @@ commit/CI gate.
    A definition pin silently wins over a supplied call value (user-settled) rather than failing or
    becoming overrideable; the tool's available-agent list exposes that pin so precedence is visible.
    Definition discovery is snapshotted per parent model turn, preventing a live edit from splitting
-   the advertised pin from the execution closure. With neither source set, the core preserves
-   parent-model inheritance.
+   the advertised pin from the execution closure. With neither source set, host defaults may override parent inheritance.
 9. **Detached results are held by the owner and delivered at the next step** (2026-10, user-settled
    after cross-provider design review). Follow-up delivery let the model poll during a run and then
    re-deliver the pulled result at run end (or after the next prompt, following an abort). Rejected:

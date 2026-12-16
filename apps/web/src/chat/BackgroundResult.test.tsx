@@ -118,9 +118,12 @@ test("a subagent result teases its report, offers the transcript and never rende
 					},
 					durationMs: 4 * 60_000,
 					model: "anthropic/claude-test",
+					modelWarning: "Falling back to the parent.",
 					thinkingLevel: "high",
 				}}
-				text={'Subagent "reviewer" (child-1) completed:\n\n**Verdict: approve.**\n\n- nit'}
+				text={
+					'Subagent "reviewer" (child-1) completed:\n\nWarning: Falling back to the parent.\n\n**Verdict: approve.**\n\n- nit'
+				}
 			/>
 		</ChatActionsContext.Provider>,
 	);
@@ -134,6 +137,7 @@ test("a subagent result teases its report, offers the transcript and never rende
 	);
 	expect(html).toContain(">high<");
 	expect(html).toContain("Verdict: approve.");
+	expect(html.match(/Falling back to the parent/g)).toHaveLength(1);
 	expect(html).toContain('data-testid="background-result-open"');
 	expect(html).not.toContain("completed:");
 	expect(html).not.toContain("<strong>");

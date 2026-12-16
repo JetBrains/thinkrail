@@ -15,19 +15,19 @@ import {
 	defaultDelegationRoot,
 	deriveChildSessionFile,
 	type RunOutcome,
-	type RunSnapshot,
 	type RunStatus,
 } from "pi-delegation";
 import { Type } from "typebox";
 import { type AgentDefinition, discoverAgentDefinitions } from "./definitions";
-import { RECURSION_GUARD_TOOLS, toSpawnMapping } from "./mapping";
+import { type AgentDefaults, RECURSION_GUARD_TOOLS, toSpawnMapping } from "./mapping";
 import { THINKING_LEVELS } from "./thinking";
 
 export const SUBAGENT_COMPLETION_MESSAGE = "subagent-completion";
 
 export type CompletionDelivery = "wake" | "run" | "appended";
 
-export type SubagentCompletionDetails = DelegationRunDetails & { delivery?: CompletionDelivery };
+type AgentDetails = DelegationRunDetails & { modelWarning?: string };
+export type SubagentCompletionDetails = AgentDetails & { delivery?: CompletionDelivery };
 
 const MAX_RESULT_CHARS = 50_000;
 
@@ -38,6 +38,7 @@ export interface SubagentsExtensionOptions {
 	isEnabled?: () => boolean;
 	isAgentEnabled?: (name: string) => boolean;
 	canDeliverCompletion?: () => boolean;
+	defaults?: (name: string) => AgentDefaults | undefined;
 	availableModels?: (ctx: ExtensionContext) => readonly Pick<Model<string>, "provider" | "id">[];
 }
 
@@ -55,10 +56,15 @@ function discoverFor(ctx: ExtensionContext): AgentDefinition[] {
 	});
 }
 
-function agentListLines(definitions: AgentDefinition[]): string {
+function agentListLines(definitions: AgentDefinition[], hasDefaults: boolean): string {
 	return definitions
 		.map((d) => {
-			const model = d.model === undefined ? "parent unless set" : `pinned ${d.model}`;
+			const model =
+				d.model !== undefined
+					? `pinned ${d.model}`
+					: hasDefaults
+						? "role default or parent unless set"
+						: "parent unless set";
 			const thinking =
 				d.thinking === undefined ? "" : `; thinking: ${d.thinking} (overrides suffix)`;
 			const tools = d.tools?.join(", ") ?? "pi defaults: read, bash, edit, write";
@@ -67,30 +73,37 @@ function agentListLines(definitions: AgentDefinition[]): string {
 		.join("\n");
 }
 
-export function boundedText(run: {
-	status: RunStatus;
-	finalText?: string | undefined;
-	errorMessage?: string | undefined;
-}): string {
-	const text =
-		run.status === "error"
-			? `${run.errorMessage ?? "unknown error"}${run.finalText ? `\n\n${run.finalText}` : ""}`
-			: (run.finalText ?? (run.status === "completed" ? "(no output)" : `Run ${run.status}.`));
+function bound(text: string): string {
 	return text.length > MAX_RESULT_CHARS ? `${text.slice(0, MAX_RESULT_CHARS)}\n[truncated]` : text;
 }
 
-function pulledReport(snapshot: RunSnapshot & { status: RunStatus }): string {
-	const report = boundedText(snapshot);
-	if (snapshot.status === "error") return `Run error: ${report}`;
-	if (snapshot.status !== "aborted") return report;
-	const reason = snapshot.details.abortReason ? ` (${snapshot.details.abortReason})` : "";
-	return snapshot.finalText ? `Run aborted${reason}:\n\n${report}` : `Run aborted${reason}.`;
+export function boundedText(
+	run: {
+		status: RunStatus;
+		finalText?: string | undefined;
+		errorMessage?: string | undefined;
+		details?: Pick<DelegationRunDetails, "abortReason">;
+	},
+	warning?: string,
+): string {
+	const parts: string[] = [];
+	if (run.status === "error") parts.push(run.errorMessage ?? "unknown error");
+	if (run.status === "aborted") {
+		const reason = run.details?.abortReason;
+		parts.push(`Run aborted${reason ? ` (${reason})` : ""}${run.finalText ? ":" : "."}`);
+	}
+	if (warning) parts.push(`Warning: ${warning}`);
+	if (run.finalText) parts.push(run.finalText);
+	else if (run.status === "completed") parts.push("(no output)");
+	return bound(parts.join("\n\n"));
 }
 
 export function createSubagentsExtension(
 	options: SubagentsExtensionOptions = {},
 ): ExtensionFactory {
-	return (pi) => createOwner(options, false).extension(pi);
+	// Injected services can keep children alive across reloads, unlike the runner owner.
+	const warnings = new WeakMap<ChildHandle, string>();
+	return (pi) => createOwner(options, false, warnings).extension(pi);
 }
 
 export function createSubagents(
@@ -122,7 +135,11 @@ function eligibleTurn(event: TurnEndEvent, ctx: ExtensionContext): boolean {
 	return (stopReason === "stop" || stopReason === "toolUse") && ctx.signal?.aborted !== true;
 }
 
-function createOwner(options: SubagentsExtensionOptions, retained: boolean): Subagents {
+function createOwner(
+	options: SubagentsExtensionOptions,
+	retained: boolean,
+	warnings = new WeakMap<ChildHandle, string>(),
+): Subagents {
 	let parentSessionId: string | undefined;
 	let sender: { send: ExtensionAPI["sendMessage"]; isIdle: () => boolean } | undefined;
 	let closed = false;
@@ -132,6 +149,16 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 	let turnEnd: { runContinues: boolean } | undefined;
 	let owedWake = false;
 	const pending = new Set<HeldCompletion>();
+
+	function runDetails(child: ChildHandle, details: DelegationRunDetails): AgentDetails {
+		const modelWarning = warnings.get(child);
+		return modelWarning ? { ...details, modelWarning } : details;
+	}
+
+	function report(child: ChildHandle, text: string): string {
+		const warning = warnings.get(child);
+		return warning ? bound(`Warning: ${warning}\n\n${text}`) : text;
+	}
 
 	function dispose(): void {
 		closed = true;
@@ -168,9 +195,12 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 					sender.send(
 						{
 							customType: SUBAGENT_COMPLETION_MESSAGE,
-							content: `Subagent "${roleName}" (${child.sessionId}) ${outcome.status}:\n\n${boundedText(outcome)}`,
+							content: `Subagent "${roleName}" (${child.sessionId}) ${outcome.status}:\n\n${boundedText(outcome, warnings.get(child))}`,
 							display: true,
-							details: { ...outcome.details, delivery } satisfies SubagentCompletionDetails,
+							details: {
+								...runDetails(child, outcome.details),
+								delivery,
+							} satisfies SubagentCompletionDetails,
 						},
 						{ triggerTurn: completion === carrier },
 					);
@@ -216,7 +246,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 		const isEnabled = () => !closed && (options.isEnabled?.() ?? true);
 		const isAgentEnabled = (name: string) => options.isAgentEnabled?.(name) ?? true;
 		const agentDisabled = (name: string) => `Subagent "${name}" is disabled.`;
-		const erroredRunDetails = new Map<string, DelegationRunDetails>();
+		const erroredRunDetails = new Map<string, AgentDetails>();
 		pi.on("tool_result", (event) => {
 			const details = erroredRunDetails.get(event.toolCallId);
 			if (details === undefined) return undefined;
@@ -232,7 +262,10 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			if (turnEnd && deliver({ idle: false, ...turnEnd })) return { continue: true };
 			return undefined;
 		});
+		let refreshDefaults: (() => void) | undefined;
 		pi.on("turn_start", () => {
+			// Pi already captured the tool declaration. Only execution defaults can change now.
+			refreshDefaults?.();
 			turnEnd = undefined;
 			owedWake = false;
 			wakeDeferred = false;
@@ -284,7 +317,19 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 
 		function registerAgentTool(sessionCtx: ExtensionContext): void {
 			const definitions = discoverFor(sessionCtx).filter((d) => isAgentEnabled(d.name));
-			const known = agentListLines(definitions);
+			const known = agentListLines(definitions, !!options.defaults);
+			const defaults = new Map<string, AgentDefaults | undefined>();
+			refreshDefaults = () => {
+				defaults.clear();
+				if (!options.defaults) return;
+				for (const { name } of definitions) {
+					try {
+						defaults.set(name, structuredClone(options.defaults(name)));
+					} catch {
+						// Leave only this role absent. A successful undefined means inherit.
+					}
+				}
+			};
 
 			pi.registerTool({
 				name: "Agent",
@@ -296,15 +341,16 @@ calls in ONE message to run subagents in parallel; sequence dependent steps your
 Set run_in_background for long tasks: you get the session id immediately, and the subagent's report
 is delivered to you automatically, before your next step while you work or as a new turn when you
 are idle. Do not poll get_subagent_result or sleep to wait; to wait, end your turn. Use
-get_subagent_result only to check a run's status or re-read a finished report. Leave model out to
-run on your own model. Set model only to choose another available model for an unpinned agent; a
+get_subagent_result only to check a run's status or re-read a finished report. Omit model or use
+"default" for role defaults (otherwise parent). Use "inherit" or "parent" to bypass role defaults for each
+unpinned field, including thinking when only the model is pinned. Set model to choose another available model for an unpinned agent; a
 definition's pinned model always wins, ignoring the invocation model and its suffix. A model
 reference with no whole-reference match may end in
 :<thinking> (${THINKING_LEVELS.join(", ")}). Whole-reference matches keep their meaning.
 An informal name such as "opus" or "anthropic/sonnet 4.5" resolves to the newest model of the one
 family it names; a name matching several providers, families or sizes fails and lists the
 candidates as provider/id, so retry with one of them or ask the user. Explicit
-definition thinking overrides a suffix; without either, thinking inherits the parent. Pi clamps thinking to model capabilities.
+definition thinking overrides a suffix; otherwise thinking follows role defaults (unless bypassed) then parent. Pi clamps thinking to model capabilities.
 Subagents cannot call MCP tools (mcp__*, tool_search, the MCP resource tools): call those yourself and put what the
 subagent needs in the task.
 
@@ -320,7 +366,7 @@ ${known}`,
 					model: Type.Optional(
 						Type.String({
 							description:
-								'Leave out to use the parent model. Otherwise an available model for an unpinned agent: "provider/id" or "provider/id:thinking" (a bare id, id prefix or informal name like "opus" also works). Whole-reference matches win; a definition pin ignores this value, and definition thinking overrides a suffix.',
+								'Omit or use "default" for role defaults; "inherit"/"parent" inherits each unpinned field, including thinking with a pinned model. Otherwise an available model for an unpinned agent: "provider/id" or "provider/id:thinking" (a bare id, id prefix or informal name like "opus" also works). Whole-reference matches win; a pinned model ignores other model references and their suffixes, and definition thinking overrides a suffix.',
 						}),
 					),
 					run_in_background: Type.Optional(
@@ -337,15 +383,22 @@ ${known}`,
 					const definition = definitions.find((d) => d.name === params.subagent_type);
 					if (!definition) {
 						throw new Error(
-							`Unknown subagent type "${params.subagent_type}". Available:\n${agentListLines(definitions)}`,
+							`Unknown subagent type "${params.subagent_type}". Available:\n${known}`,
+						);
+					}
+					if (options.defaults && !defaults.has(definition.name)) {
+						throw new Error(
+							`Could not snapshot defaults for Agent "${definition.name}". Delegation stopped.`,
 						);
 					}
 					const service = serviceFor(ctx);
+					const roleDefaults = defaults.get(definition.name);
 					const mapping = toSpawnMapping(definition, {
 						cwd: ctx.cwd,
 						availableModels: options.availableModels
 							? options.availableModels(ctx)
 							: ctx.modelRegistry.getAvailable(),
+						...(roleDefaults ? { defaults: roleDefaults } : {}),
 						...(params.model !== undefined ? { model: params.model } : {}),
 					});
 					const child = await service.createChild({
@@ -368,6 +421,7 @@ ${known}`,
 						);
 					}
 
+					if (mapping.modelWarning) warnings.set(child, mapping.modelWarning);
 					let dequeued = false;
 					const run = child.runQueued(params.task, {
 						...(mapping.maxTurns !== undefined ? { maxTurns: mapping.maxTurns } : {}),
@@ -378,7 +432,10 @@ ${known}`,
 								if (!isAgentEnabled(definition.name))
 									void child.abort(agentDisabled(definition.name)).catch(() => {});
 							}
-							onUpdate?.({ content: [{ type: "text", text: details.status }], details });
+							onUpdate?.({
+								content: [{ type: "text", text: report(child, details.status) }],
+								details: runDetails(child, details),
+							});
 						},
 					});
 
@@ -398,26 +455,36 @@ ${known}`,
 							content: [
 								{
 									type: "text",
-									text: `Started "${definition.name}" in the background: ${child.sessionId}`,
+									text: report(
+										child,
+										`Started "${definition.name}" in the background: ${child.sessionId}`,
+									),
 								},
 							],
-							details,
+							details: runDetails(child, details),
 						};
 					}
 
 					const outcome = await run;
-					if (outcome.details.abortReason === agentDisabled(definition.name)) {
-						throw new Error(agentDisabled(definition.name));
-					}
-					if (outcome.status === "error") {
-						erroredRunDetails.set(toolCallId, outcome.details);
+					const disabled = outcome.details.abortReason === agentDisabled(definition.name);
+					if (disabled || outcome.status === "error") {
+						erroredRunDetails.set(toolCallId, runDetails(child, outcome.details));
+						const warning = warnings.get(child);
+						if (disabled) {
+							throw new Error(
+								boundedText(
+									{ status: "error", errorMessage: agentDisabled(definition.name) },
+									warning,
+								),
+							);
+						}
 						throw new Error(
-							`Subagent "${definition.name}" (${child.sessionId}) failed: ${boundedText(outcome)}`,
+							`Subagent "${definition.name}" (${child.sessionId}) failed: ${boundedText(outcome, warning)}`,
 						);
 					}
 					return {
-						content: [{ type: "text", text: boundedText(outcome) }],
-						details: outcome.details,
+						content: [{ type: "text", text: boundedText(outcome, warnings.get(child)) }],
+						details: runDetails(child, outcome.details),
 					};
 				},
 			});
@@ -478,15 +545,25 @@ ${known}`,
 							content: [
 								{
 									type: "text",
-									text: `Still ${status}. Its report is delivered to you automatically when it finishes: continue with other work or end your turn instead of polling.`,
+									text: report(
+										child,
+										`Still ${status}. Its report is delivered to you automatically when it finishes: continue with other work or end your turn instead of polling.`,
+									),
 								},
 							],
-							details: snapshot.details,
+							details: runDetails(child, snapshot.details),
 						};
 					}
 					return {
-						content: [{ type: "text", text: pulledReport({ ...snapshot, status }) }],
-						details: snapshot.details,
+						content: [
+							{
+								type: "text",
+								text:
+									(status === "error" ? "Run error: " : "") +
+									boundedText({ ...snapshot, status }, warnings.get(child)),
+							},
+						],
+						details: runDetails(child, snapshot.details),
 					};
 				},
 			});

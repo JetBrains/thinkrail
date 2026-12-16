@@ -5,6 +5,7 @@ import { useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import { LoadingRegion } from "@thinkrail/ui/skeleton";
 import { Switch } from "@thinkrail/ui/switch";
+import { Fragment } from "react";
 import { LEVEL_LABEL } from "@/chat/modelPicker";
 import { SETTINGS_ROWS, SettingsGroup, SettingsNotice, SettingsRow } from "@/settingsKit";
 import {
@@ -14,6 +15,11 @@ import {
 	useAppStore,
 } from "@/store";
 import { errorText, getTransport } from "@/transport";
+import {
+	DefaultFields,
+	SubagentDefaultsSettings,
+	useSubagentDefaults,
+} from "./SubagentDefaultsSettings";
 import { SETTING } from "./settingsCatalog";
 import { type AgentCatalog, useSubagentCatalog } from "./useSubagentCatalog";
 
@@ -25,11 +31,13 @@ const SOURCE: Record<SubagentCatalogEntry["source"], MessageKey> = {
 
 export function AgentCatalogRows({
 	catalog,
+	controls,
 	disabledNames,
 	onChange,
 	onRefresh,
 }: {
 	catalog: AgentCatalog;
+	controls?: ReturnType<typeof useSubagentDefaults>;
 	disabledNames: readonly string[];
 	onChange: (name: string, enabled: boolean) => void;
 	onRefresh: () => void;
@@ -71,44 +79,51 @@ export function AgentCatalogRows({
 			{catalog.map((entry) => {
 				const enabled = !disabledNames.includes(entry.name);
 				return (
-					<SettingsRow
-						key={entry.name}
-						rowId={`subagent-role-${entry.name}`}
-						label={entry.name}
-						testId={`agent-row-${entry.name}`}
-						description={
-							<>
-								<span className="block text-text-subtle">{t(SOURCE[entry.source])}</span>
-								<span className="block">{entry.description}</span>
-								<span className="mt-4 block break-all text-text-subtle">
-									{entry.model ? (
-										<>
-											{t("settings.subagents.pinned")} ·{" "}
-											<code className="tr-code-text-small">{entry.model}</code>
-										</>
-									) : (
-										t("settings.subagents.parentModel")
-									)}
-									{entry.thinking !== undefined ? (
-										<>
-											{" "}
-											· {t("settings.subagents.effort", { effort: t(LEVEL_LABEL[entry.thinking]) })}
-										</>
+					<Fragment key={entry.name}>
+						<SettingsRow
+							rowId={`subagent-role-${entry.name}`}
+							label={entry.name}
+							testId={`agent-row-${entry.name}`}
+							description={
+								<>
+									<span className="block text-text-subtle">{t(SOURCE[entry.source])}</span>
+									<span className="block">{entry.description}</span>
+									{!controls ? (
+										<span className="mt-4 block break-all text-text-subtle">
+											{entry.model ? (
+												<>
+													{t("settings.subagents.pinned")} ·{" "}
+													<code className="tr-code-text-small">{entry.model}</code>
+												</>
+											) : (
+												t("settings.subagents.parentModel")
+											)}
+											{entry.thinking !== undefined ? (
+												<>
+													{" "}
+													·{" "}
+													{t("settings.subagents.effort", {
+														effort: t(LEVEL_LABEL[entry.thinking]),
+													})}
+												</>
+											) : null}
+										</span>
 									) : null}
-								</span>
-							</>
-						}
-						control={
-							<Switch
-								checked={enabled}
-								label={t("settings.subagents.enableGlobally", { name: entry.name })}
-								testId={`agent-toggle-${entry.name}`}
-								tabIndex={0}
-								onCheckedChange={(next) => onChange(entry.name, next)}
-							/>
-						}
-						reset={{ changed: !enabled, onReset: () => onChange(entry.name, true) }}
-					/>
+								</>
+							}
+							control={
+								<Switch
+									checked={enabled}
+									label={t("settings.subagents.enableGlobally", { name: entry.name })}
+									testId={`agent-toggle-${entry.name}`}
+									tabIndex={0}
+									onCheckedChange={(next) => onChange(entry.name, next)}
+								/>
+							}
+							reset={{ changed: !enabled, onReset: () => onChange(entry.name, true) }}
+						/>
+						{controls ? <DefaultFields controls={controls} entry={entry} /> : null}
+					</Fragment>
 				);
 			})}
 		</div>
@@ -117,6 +132,7 @@ export function AgentCatalogRows({
 
 export function AvailableAgents() {
 	const t = useT();
+	const controls = useSubagentDefaults();
 	const workspaceId = useAppStore(selectActiveRepoWorkspaceId);
 	const trusted = useAppStore(selectActiveSubagentProjectTrust) === "granted";
 	const welcomeGeneration = useAppStore((state) => state.welcomeGeneration);
@@ -129,39 +145,43 @@ export function AvailableAgents() {
 	};
 
 	return (
-		<SettingsGroup
-			title={t("settings.subagents.available")}
-			scope="allProjects"
-			description={
-				<>
-					<span className="block">{t("settings.subagents.availableDescription")}</span>
-					<span className="block">{t("settings.subagents.projectScope")}</span>
-				</>
-			}
-			action={{
-				rowId: "subagent-roles-refresh",
-				control: (
-					<Button
-						variant="outline"
-						size="s"
-						tabIndex={0}
-						iconLeft={RiRefreshLine}
-						disabled={catalog === "loading"}
-						onClick={refresh}
-						data-testid="agents-refresh"
-					>
-						{t("settings.subagents.refresh")}
-					</Button>
-				),
-			}}
-			testId="settings-agent-catalog"
-		>
-			<AgentCatalogRows
-				catalog={catalog}
-				disabledNames={disabledNames}
-				onChange={save}
-				onRefresh={refresh}
-			/>
-		</SettingsGroup>
+		<>
+			{controls ? <SubagentDefaultsSettings controls={controls} /> : null}
+			<SettingsGroup
+				title={t("settings.subagents.available")}
+				scope="allProjects"
+				description={
+					<>
+						<span className="block">{t("settings.subagents.availableDescription")}</span>
+						<span className="block">{t("settings.subagents.projectScope")}</span>
+					</>
+				}
+				action={{
+					rowId: "subagent-roles-refresh",
+					control: (
+						<Button
+							variant="outline"
+							size="s"
+							tabIndex={0}
+							iconLeft={RiRefreshLine}
+							disabled={catalog === "loading"}
+							onClick={refresh}
+							data-testid="agents-refresh"
+						>
+							{t("settings.subagents.refresh")}
+						</Button>
+					),
+				}}
+				testId="settings-agent-catalog"
+			>
+				<AgentCatalogRows
+					catalog={catalog}
+					controls={controls}
+					disabledNames={disabledNames}
+					onChange={save}
+					onRefresh={refresh}
+				/>
+			</SettingsGroup>
+		</>
 	);
 }

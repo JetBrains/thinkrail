@@ -53,6 +53,7 @@ import {
 } from "./attribution";
 import { type AcquisitionRecord, isRecord } from "./attributionProtocol";
 import { claimAppInstalledIn, ensureInstallationIn, type InstallationRecord } from "./installation";
+import { mergeSubagentDefaults } from "./subagentDefaults";
 
 export {
 	type AcquisitionRecord,
@@ -822,6 +823,7 @@ export function loadConfig(): AppConfig {
 			? value.projectsFolder.trim()
 			: DEFAULT_CONFIG.projectsFolder,
 		projectsFolderNoticeShown: value.projectsFolderNoticeShown === true,
+		subagentDefaults: mergeSubagentDefaults(value.subagentDefaults),
 		disabledSubagents: storedNameList(value.disabledSubagents),
 		disabledExtensions: storedNameList(value.disabledExtensions),
 		extensionSettings: storedExtensionSettings(value.extensionSettings),

@@ -219,6 +219,21 @@ optional `model` and `thinking`, disabled entries included, never a prompt body 
 `Ack` and changes only that name ([[submodule-server-settings]]); the result converges through
 `settings.changed`, with no new channel. Enforcement: [[module-pi-subagents]].
 
+## Subagent defaults (v148)
+
+`SUBAGENT_DEFAULTS_PROTOCOL_VERSION` gates `settings.update` writes of `subagentDefaults`. Each
+`global` field (`model` or `effort`) independently selects `parent` (implicit), `chat` (the explicit
+new-chat field, otherwise parent), or a concrete `{provider,id}` / `ThinkingLevel`. Each `roles[name]`
+field selects `parent`, `global` or a concrete value. `initialSubagentSource(name)` is `parent` for
+`worker`, `global` otherwise. `unavailable` is `fallback` (default) or `stop` for GUI model defaults only.
+`subagentRoleDefaults(roles, name)` reads only own entries. Names are literal keys, including
+`constructor`, `toString`, `prototype` and `__proto__`; writes must never change the map's prototype.
+The wire patch merges fields by name; `null` clears a model or effort back to implicit. Older hosts
+omit this whole setting. No new channel or workspace override. `DelegationRunDetails.modelWarning`
+is optional diagnostic text for a default fallback, including detached acknowledgements and results.
+`SubagentCatalogEntry.model` retains the raw pin. Its optional `thinking` is the effective read-only
+level: explicit frontmatter first, otherwise a resolved pin suffix (not a literal colon model ID).
+
 ## Chat attachments (v129)
 
 `CHAT_ATTACHMENTS_PROTOCOL_VERSION` (129) gates the host's attachment doors ([[submodule-server-host]]); the

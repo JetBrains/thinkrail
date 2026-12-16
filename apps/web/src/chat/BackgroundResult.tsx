@@ -9,7 +9,12 @@ import { useFold } from "./foldState";
 import { Markdown } from "./Markdown";
 import { RunModelLabel } from "./ModelEffortLabel";
 import { type ResultReceipt, ResultRow } from "./resources";
-import { completionReport, reportTeaser, usageCounters } from "./tools/subagent/runDetails";
+import {
+	completionReport,
+	reportTeaser,
+	usageCounters,
+	withoutModelWarning,
+} from "./tools/subagent/runDetails";
 
 function receiptOf(details: { delivery?: unknown }): ResultReceipt | undefined {
 	const delivery = completionDelivery(details);
@@ -83,7 +88,7 @@ export function SubagentResult({
 	const t = useT();
 	const actions = useChatActions();
 	const [expanded, toggle, toggleRef] = useFold(`${id}:result`, false);
-	const report = completionReport(text);
+	const report = withoutModelWarning(completionReport(text), details.modelWarning);
 	return (
 		<div
 			data-testid="subagent-completion"
@@ -109,6 +114,9 @@ export function SubagentResult({
 					</div>
 				) : null}
 			</ResultRow>
+			{details.modelWarning ? (
+				<p className="break-words text-feedback-warning tr-text-metadata">{details.modelWarning}</p>
+			) : null}
 		</div>
 	);
 }

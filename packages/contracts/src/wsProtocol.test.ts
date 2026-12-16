@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
 	DEFAULT_CONFIG,
 	DEFAULT_PROJECTS_FOLDER,
+	initialSubagentSource,
 	isProjectsFolder,
 	isSettledRemovalDays,
 	isSettleIdleDays,
@@ -109,6 +110,7 @@ import {
 	SPEECH_PROTOCOL_VERSION,
 	SUBAGENT_CATALOG_PROTOCOL_VERSION,
 	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
+	SUBAGENT_DEFAULTS_PROTOCOL_VERSION,
 	SUBAGENT_SETTINGS_PROTOCOL_VERSION,
 	SURVEY_TRANSLATIONS_PROTOCOL_VERSION,
 	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
@@ -1000,6 +1002,18 @@ test("the context breakdown is pinned to v146", () => {
 });
 
 test("the Resources layout tool is pinned to v147", () => {
-	expect(PROTOCOL_VERSION).toBe(147);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(147);
 	expect(RESOURCES_TOOL_PROTOCOL_VERSION).toBe(147);
+});
+
+test("subagent defaults are pinned to v148 and inherit before any choices", () => {
+	expect(PROTOCOL_VERSION).toBe(148);
+	expect(SUBAGENT_DEFAULTS_PROTOCOL_VERSION).toBe(148);
+	expect(DEFAULT_CONFIG.subagentDefaults).toEqual({
+		global: {},
+		roles: {},
+		unavailable: "fallback",
+	});
+	expect(initialSubagentSource("worker")).toBe("parent");
+	expect(initialSubagentSource("custom")).toBe("global");
 });

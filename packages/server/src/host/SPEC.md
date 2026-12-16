@@ -568,7 +568,8 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   imports its sibling. `createServer` also wires **`setSkillAdmissionResolver`**, mapping a session's
   `workspaceId` → its project's trust/acknowledged/disabled + that workspace's overrides (fail-closed), so
   `agent` gates skills without importing `projects`/`workspaces`). The sibling subagent policy is composed
-  here the same way: `createServer` wires `setSubagentsEnabledResolver` to map an explicit
+  here the same way: `createServer` injects `getConfig` via `setSubagentDefaultsResolver` for per-turn
+  role defaults (global only, no refresh or workspace override), and wires `setSubagentsEnabledResolver` to map an explicit
   `Workspace.subagentsOverride` when present and otherwise use `AppConfig.subagentsEnabled` (unknown
   workspace fails closed), the settings
   publisher asks `refreshSubagentTools()` to reevaluate all live sessions after a global update that
