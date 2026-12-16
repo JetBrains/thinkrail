@@ -6,8 +6,9 @@ import {
 	RiRobot2Line,
 	RiStackLine,
 	RiTerminalBoxLine,
+	RiTimeLine,
 } from "@remixicon/react";
-import type { SessionQueueState } from "@thinkrail/contracts";
+import type { ScheduledSend, SessionQueueState } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { cn } from "@thinkrail/ui/utils";
@@ -15,6 +16,7 @@ import { type ComponentProps, type FocusEvent, type ReactNode, useEffect, useSta
 import { BUBBLE_SIZE } from "./composerGeometry";
 import { QueueCard, queueSize } from "./QueueCard";
 import type { ResourcesCardColumn } from "./resources";
+import { ScheduledCard, type ScheduledCardProps } from "./ScheduledCard";
 
 export type BubblePlacement = "island" | "header" | "footer";
 
@@ -40,7 +42,14 @@ export interface IslandBubblesProps {
 	queue: SessionQueueState;
 	onEditQueued: ComponentProps<typeof QueueCard>["onEdit"];
 	onRemoveQueued: ComponentProps<typeof QueueCard>["onRemove"];
+	scheduled?: readonly ScheduledSend[];
+	onSendScheduledNow?: ScheduledCardProps["onSendNow"];
+	onEditScheduled?: ScheduledCardProps["onEdit"];
+	onRemoveScheduled?: ScheduledCardProps["onRemove"];
 }
+
+const NO_SCHEDULED: readonly ScheduledSend[] = [];
+const noop = () => {};
 
 export function recentFinishes(finishedAt: readonly number[], now: number): number[] {
 	return finishedAt.filter((at) => now - at >= 0 && now - at < RECENT_FINISH_MS);
@@ -156,15 +165,23 @@ export function IslandBubbles({
 	queue,
 	onEditQueued,
 	onRemoveQueued,
+	scheduled = NO_SCHEDULED,
+	onSendScheduledNow = noop,
+	onEditScheduled = noop,
+	onRemoveScheduled = noop,
 }: IslandBubblesProps) {
 	const t = useT();
 	const queueCard = useQueueCard(queue);
+	const [scheduledOpen, setScheduledOpen] = useState(false);
 	const finished = useRecentFinished(resources?.finishedAt ?? NO_FINISHES);
 	const subagents = resources?.subagents ?? 0;
 	const commands = resources?.commands ?? 0;
 	const mcpAttention = resources?.mcpAttention ?? 0;
 	const queued = queueSize(queueCard.queue);
-	if (subagents + commands + mcpAttention + queued === 0 && finished === 0) return null;
+	const scheduledCount = scheduled.length;
+	const scheduledAttention = scheduled.some((send) => send.failure !== undefined);
+	if (subagents + commands + mcpAttention + queued + scheduledCount === 0 && finished === 0)
+		return null;
 	const stacked = subagents > 0 && commands > 0;
 	const work = subagents + commands;
 	return (
@@ -249,6 +266,39 @@ export function IslandBubbles({
 							held={queueCard.held}
 							onEdit={onEditQueued}
 							onRemove={onRemoveQueued}
+						/>
+					</PopoverContent>
+				</Popover>
+			) : null}
+			{scheduledCount > 0 ? (
+				<Popover open={scheduledOpen} onOpenChange={setScheduledOpen}>
+					<PopoverTrigger asChild>
+						<Bubble
+							testId="island-bubble-scheduled"
+							icon={RiTimeLine}
+							badge={scheduledAttention ? "!" : scheduledCount}
+							label={
+								scheduledAttention
+									? t("chat.bubbles.scheduledAttention", { count: scheduledCount })
+									: t("chat.bubbles.scheduled", { count: scheduledCount })
+							}
+							tone={scheduledAttention ? "warning" : "idle"}
+							placement={placement}
+						/>
+					</PopoverTrigger>
+					<PopoverContent
+						side={opensDown ? "bottom" : "top"}
+						align="end"
+						className="max-h-[min(420px,var(--radix-popover-content-available-height))] w-[min(420px,calc(100vw-16px))] overflow-y-auto p-4"
+					>
+						<ScheduledCard
+							scheduled={scheduled}
+							onSendNow={onSendScheduledNow}
+							onEdit={(id) => {
+								setScheduledOpen(false);
+								onEditScheduled(id);
+							}}
+							onRemove={onRemoveScheduled}
 						/>
 					</PopoverContent>
 				</Popover>

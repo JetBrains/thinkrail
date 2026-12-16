@@ -227,6 +227,14 @@ import {
 	sendableComments,
 	updateComment,
 } from "../reviews";
+import {
+	type DeliveryOutcome,
+	listScheduledSends,
+	type PersistedScheduledSend,
+	scheduleSend,
+	sendScheduledNow,
+	unscheduleSend,
+} from "../scheduled-sends";
 import { getConfig, noteRecentModel, setSubagentEnabled, updateConfig } from "../settings";
 import { evictSpecIndex, evictSpecRoot, projectHasSpecs, specGraph } from "../spec";
 import { cancelSpeechInstall, installSpeech, removeSpeech } from "../speech";
@@ -522,6 +530,28 @@ async function sendUserMessage(
 		recordAcceptedMessage(clientKey);
 	}
 	return { ok: true };
+}
+
+/** A due scheduled send takes the composer's Send → Queue path: idle chats start a run, busy ones queue it. */
+export async function deliverScheduledSend(send: PersistedScheduledSend): Promise<DeliveryOutcome> {
+	let worktreePath: string;
+	try {
+		worktreePath = getWorkspace(send.workspaceId).worktreePath;
+	} catch {
+		return "gone";
+	}
+	if (!(await ensureSessionAttached(send.sessionId, send.workspaceId, worktreePath))) return "gone";
+	await sendUserMessage("follow_up", send.sessionId, send.text, "", () =>
+		followUpSession(send.sessionId, send.text, send.images),
+	);
+	return "sent";
+}
+
+function scheduledSessionWorkspace(sessionId: string): string {
+	const workspaceId = getSessionWorkspaceId(sessionId);
+	if (workspaceId === undefined) throw new Error(`Unknown session: ${sessionId}`);
+	assertWorkspaceAcceptsInput(workspaceId);
+	return workspaceId;
 }
 
 const creationClients = new Map<string, string>();
@@ -1535,6 +1565,20 @@ const handlers: WsHandlers = {
 			runObservation.clearQueue(p.sessionId);
 		}
 		return result;
+	},
+	"session.schedule": (p) =>
+		scheduleSend({
+			sessionId: p.sessionId,
+			workspaceId: scheduledSessionWorkspace(p.sessionId),
+			text: p.text,
+			...(p.images ? { images: p.images } : {}),
+			sendAt: p.sendAt,
+		}),
+	"session.listScheduled": (p) => listScheduledSends(p.sessionId),
+	"session.unschedule": (p) => unscheduleSend(p.sessionId, p.id),
+	"session.sendScheduledNow": async (p) => {
+		await sendScheduledNow(p.sessionId, p.id);
+		return { ok: true } as const;
 	},
 	"session.abort": async (p) => {
 		const stopping = abortSession(p.sessionId, p.restoreQueue);

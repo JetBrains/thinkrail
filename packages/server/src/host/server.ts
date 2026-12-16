@@ -26,6 +26,7 @@ import {
 	MCP_PROTOCOL_VERSION,
 	PI_PACKAGES_PROTOCOL_VERSION,
 	PROTOCOL_VERSION,
+	SCHEDULED_SEND_PROTOCOL_VERSION,
 	SPEECH_PROTOCOL_VERSION,
 	SPEECH_SOCKET_ROUTE,
 	TEXT_SEARCH_PROTOCOL_VERSION,
@@ -157,6 +158,7 @@ import {
 	setProjectPublisher,
 } from "../projects";
 import { reanchorWorkspace, resolveCommentFromAgent, setReviewPublisher } from "../reviews";
+import { forgetScheduledSends, startScheduledSends, stopScheduledSends } from "../scheduled-sends";
 import { getConfig, setSettingsPublisher } from "../settings";
 import {
 	createSpeechRelay,
@@ -226,6 +228,7 @@ import { serveUserFonts } from "./fontRoutes";
 import { setFsNudgePublisher } from "./fsNudge";
 import { applyGitCeiling } from "./gitCeiling";
 import {
+	deliverScheduledSend,
 	handleRequest,
 	releaseDisabledExtensionQueries,
 	requestErrorReport,
@@ -568,6 +571,8 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				}
 				if (ws.data.protocolVersion >= CONTINUATION_PROTOCOL_VERSION)
 					ws.subscribe(WS_CHANNELS.chatContinuation);
+				if (ws.data.protocolVersion >= SCHEDULED_SEND_PROTOCOL_VERSION)
+					ws.subscribe(WS_CHANNELS.sessionScheduled);
 				ws.subscribe(WS_CHANNELS.settingsChanged);
 				if (hostUpdate) ws.subscribe(WS_CHANNELS.hostUpdateAvailable);
 				ws.subscribe(WS_CHANNELS.reviewChanged);
@@ -1151,10 +1156,21 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		);
 	});
 
+	startScheduledSends({
+		deliver: deliverScheduledSend,
+		notify: (workspaceId, sessionId, scheduled) =>
+			publishScoped(
+				WS_CHANNELS.sessionScheduled,
+				{ sessionId, scheduled },
+				{ workspaceId, belowProtocol: SCHEDULED_SEND_PROTOCOL_VERSION },
+			),
+	});
+
 	setSessionDeletedPublisher((payload: SessionDeletedPayload) => {
 		forgetImageSession(payload.sessionId);
 		runObservation.forget(payload.sessionId);
 		taskObservation.forget(payload.sessionId);
+		forgetScheduledSends(payload.sessionId);
 		for (const socket of sockets.values()) socket.data.held?.forgetSession(payload.sessionId);
 		publishScoped(WS_CHANNELS.sessionDeleted, payload, { workspaceId: payload.workspaceId });
 	});
@@ -1414,6 +1430,7 @@ function restoreSeamDefaults(): void {
 	setSessionCreatedPublisher(() => {});
 	setSessionStatePublisher(() => {});
 	setSessionDeletedPublisher(() => {});
+	stopScheduledSends();
 	setMcpLoginPublisher(() => {});
 	setMcpStatusPublisher(() => {});
 	setSessionResourcesPublisher(() => {});

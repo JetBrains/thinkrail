@@ -99,6 +99,7 @@ import {
 	REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION,
 	REVIEW_RICH_ANCHORS_PROTOCOL_VERSION,
 	readToolResponseMessage,
+	SCHEDULED_SEND_PROTOCOL_VERSION,
 	SEARCH_PROTOCOL_VERSION,
 	SERVER_FALLBACK_PROTOCOL_VERSION,
 	SESSION_RENAME_PROTOCOL_VERSION,
@@ -1000,6 +1001,16 @@ test("the context breakdown is pinned to v146", () => {
 });
 
 test("the Resources layout tool is pinned to v147", () => {
-	expect(PROTOCOL_VERSION).toBe(147);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(147);
 	expect(RESOURCES_TOOL_PROTOCOL_VERSION).toBe(147);
+});
+
+test("scheduled sends are pinned to v148 and name their methods and channel", () => {
+	expect(PROTOCOL_VERSION).toBe(148);
+	expect(SCHEDULED_SEND_PROTOCOL_VERSION).toBe(148);
+	expect(WS_METHODS.sessionSchedule).toBe("session.schedule");
+	expect(WS_METHODS.sessionListScheduled).toBe("session.listScheduled");
+	expect(WS_METHODS.sessionUnschedule).toBe("session.unschedule");
+	expect(WS_METHODS.sessionSendScheduledNow).toBe("session.sendScheduledNow");
+	expect(WS_CHANNELS.sessionScheduled).toBe("session.scheduled");
 });

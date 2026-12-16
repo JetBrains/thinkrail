@@ -1694,7 +1694,12 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     column again closes a floating card. ✓N reveals the **Resources tool** (`requestToolView`), where
     finished work lives, and is no card opener (*Superseded (2026-12, user-settled):* opening the card on
     the newest finish's kind with its `+N done` expanded — the card now shows only current work). The
-    queue bubble keeps its own popover, `QueueCard` (per-row edit/remove). Below
+    queue bubble keeps its own popover, `QueueCard` (per-row edit/remove); so does the **scheduled**
+    bubble (clock glyph, after the queue), whose `ScheduledCard` lists the chat's `scheduledSends`
+    (store slice fed by `session.listScheduled` on connect and the `session.scheduled` push) with
+    time · countdown and per-row Send now / Edit / Remove — Edit takes the message (images too) back into
+    the draft like a queued edit. A `missed` or `failed` send turns the bubble to `!` in warning tone; a
+    `sending` row locks its actions. Below
     the `@md` chat width subagents and commands merge into one "stack N" bubble, which opens the card
     too (subagents first); MCP attention and the queue stay separate. Resource bubbles carry
     `data-resources-opener`, so pressing one while the card floats re-targets it instead of dismissing
@@ -1813,6 +1818,14 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   awaits `session.abort` (the ack means idle) then performs an ordinary idle send — the partial reply
   stays in the transcript marked aborted, and messages still queued keep their lanes (they deliver in
   the run the interrupt starts). Rejection restores the draft like other streaming sends.
+  **Send later** (`SendLaterMenu`, `SCHEDULED_SEND_PROTOCOL_VERSION`): against a host that schedules,
+  the send menu's chevron shows while idle too and opens straight on Send later; while streaming it is
+  the last row after Steer · Queue · Interrupt, with a back arrow. Quick picks (30 min, 1 h, 3 h, tomorrow
+  9:00, recomputed at click) and a `datetime-local` custom time (future, within
+  `SCHEDULED_SEND_MAX_AHEAD_MS`) call `Composer`'s `onSchedule`, which takes the draft exactly like a send
+  (`submitDraft`: chips, templates, the accepted/refused disposition). `ChatView` uploads files first,
+  refuses native `/compact` and `/name`, and calls `session.schedule`; a refusal stays in the composer
+  like a failed send. There is no per-message model: the chat's model at send time is used.
 - **History overlay: zoomed preview pane + scope picker** (`HistoryOverlay.tsx`) — `Tab` grows the
   compact single-column overlay into a **two-pane** `zoomed` layout: the existing Prompts/Messages
   sections list stays on the left (~55% width, `data-testid="history-results"` — keyboard nav,
