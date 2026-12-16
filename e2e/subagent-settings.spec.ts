@@ -148,29 +148,29 @@ test("a role picker keeps its search through Refresh and selects a newly availab
 	});
 	await openFixtureProject(page);
 	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
-	const before = await wire.request("settings.update", { config: {} });
 	try {
-		await openSubagentSettings(page);
-		const row = page.getByTestId("subagent-role-worker-model");
-		await row.getByTestId("model-selector").click();
-		const search = page.locator("[cmdk-input]");
-		await search.fill("newcomer");
-		const option = page.locator('[data-testid="model-option"][data-model-id="newcomer"]');
-		await expect(option).toHaveCount(0);
-		await page.getByTestId("model-refresh").click();
-		await expect(option).toBeVisible();
-		await expect(search).toHaveValue("newcomer");
-		await option.click();
-		await expect(row).toContainText("test/newcomer");
-	} finally {
+		const before = await wire.request("settings.update", { config: {} });
 		try {
+			await openSubagentSettings(page);
+			const row = page.getByTestId("subagent-role-worker-model");
+			await row.getByTestId("model-selector").click();
+			const search = page.locator("[cmdk-input]");
+			await search.fill("newcomer");
+			const option = page.locator('[data-testid="model-option"][data-model-id="newcomer"]');
+			await expect(option).toHaveCount(0);
+			await page.getByTestId("model-refresh").click();
+			await expect(option).toBeVisible();
+			await expect(search).toHaveValue("newcomer");
+			await option.click();
+			await expect(row).toContainText("test/newcomer");
+		} finally {
 			const model = before.subagentDefaults.roles.worker?.model ?? null;
 			await wire.request("settings.update", {
 				config: { subagentDefaults: { roles: { worker: { model } } } },
 			});
-		} finally {
-			wire.close();
 		}
+	} finally {
+		wire.close();
 	}
 });
 
