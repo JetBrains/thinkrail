@@ -65,6 +65,7 @@ import {
 	getSessionMessages,
 	getSessionState,
 	getSessionStats,
+	hasActivelyWorkingSession,
 	hasSession,
 	initializeSessionStates,
 	isHostMessagePending,
@@ -2396,7 +2397,12 @@ test("a chat created with ask-user-question off leaves a same-name package in ch
 		const dialog = dialogs.find((request) => request.kind === "input");
 		if (!dialog) throw new Error("the external questionnaire never asked");
 		expect(guidanceWhileOff).not.toContain("Call ask_user_question whenever");
-		expect(getSessionState(sessionId).needsInput?.kind).not.toBe("tool-response");
+		expect(getSessionState(sessionId)).toMatchObject({
+			execution: "running",
+			needsInput: { kind: "dialog" },
+			backgroundWork: false,
+		});
+		expect(hasActivelyWorkingSession("ws-ask-new-off-collision")).toBe(true);
 		resolveExtUi({ id: dialog.id, value: "1" });
 		await externalPrompting;
 		expect(seen(sessionId)).toContain("EXTERNAL_QUESTIONNAIRE");

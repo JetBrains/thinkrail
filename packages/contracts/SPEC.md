@@ -179,11 +179,12 @@ the palette ranks with — kept here so host-side search can rank with the same 
   hides their turns, the host's history indexer skips their text; both consume the index slot so jump
   anchors stay aligned) from `domain`; **`isTranscriptMessageRole(role)`**
   and **`isSessionWorking(state)`** (running or idle on background work — the one working test every
-  badge and glance uses) + **`isSessionActivelyWorking(state)`** (running without `needsInput`, or
-  background work — the one active-work test shared by host and web settle gating so paused questions do
-  not block manual Settle) from `piProtocol` (`isTranscriptMessageRole` is the one definition of which roles a transcript carries: the host filters
+  badge and glance uses) + **`isSessionActivelyWorking(state)`** (shared by host and web Settle gating)
+  from `piProtocol`. Background work always blocks Settle. A running session blocks it unless paused on
+  a sequential `tool-response`: a `dialog` may be waiting for approval while a sibling tool still runs.
+  `isTranscriptMessageRole` is the one definition of which roles a transcript carries: the host filters
   `session.getMessages` by it *and* `history` counts `messageIndex` by it, so two copies differing by a role
-  would silently shift every later jump anchor); `export *` (value) of `wsProtocol`
+  would silently shift every later jump anchor. `export *` (value) of `wsProtocol`
   (`WS_METHODS`, `WS_CHANNELS`, the typed maps, `PROTOCOL_VERSION`, `WS_MAX_FRAME_BYTES`, and
   feature-introduction versions).
 - **Allowed deps:** none at runtime. **Type-only** devDeps on `@earendil-works/pi-ai` +
