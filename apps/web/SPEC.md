@@ -222,7 +222,18 @@ and online, and Files rows warm it on focus and after a 150 ms hover. Only rende
 Phone-class viewports and `saveData` connections never preload.
 Vite emits every worker as an ES module (`worker.format: "es"`), so worker `import()` calls split into
 on-demand chunks instead of inlining; every target webview (Chromium, WebKit/Safari 17+, WebView2) runs
-module workers. Safari/WebKit 17 is the browser floor: the shipped webviews (macOS 12+ system WebKit,
+module workers. Workers get the page's `browser` conditions, and one package's browser entry needs a DOM:
+`decode-named-character-reference` (reached by micromark and `mdast-util-to-markdown` in the composer's
+paste worker) creates an element on load, and a worker has no `document`. `vite.config.ts` maps that one
+specifier to the package's DOM-free default entry, its own entity table, pinned as an exact app dependency
+so the path resolves: through a worker-only plugin in production, so the shipped page keeps the browser
+entry, and through a `resolve.alias` while serving, because dependency pre-bundling shares chunks between
+page and workers and ignores `worker.plugins` (the dev page uses the table too). Every importer in the
+worker and the dev graph gets that pin, so an upgrade keeps it inside the range micromark and
+`mdast-util-to-markdown` declare. Never a global `worker` condition, which would change every other
+dependency's entry. The dev optimizer also scans that worker (`optimizeDeps.entries`): no page module
+imports `parse5` or `mdast-util-to-markdown` directly, so with a cold cache the first paste would otherwise
+re-optimize and reload the page. Safari/WebKit 17 is the browser floor: the shipped webviews (macOS 12+ system WebKit,
 Ubuntu 24.04 WebKitGTK, WebView2) all meet it, so web code may use baseline-17 APIs such as
 `URL.canParse`.
 

@@ -234,3 +234,57 @@ test("pressing composer padding focuses the input without stealing control click
 	await expect(input).not.toBeFocused();
 	await expect(refresh).toBeVisible();
 });
+
+test("expanding the field keeps the same editor, draft, selection, focus and undo, and restoring gives its geometry back", async ({
+	page,
+}) => {
+	await keepComposerFull(page);
+	await openWorkspaceChat(page);
+
+	const chat = page.getByTestId("chat-view");
+	const composer = page.getByTestId("chat-composer");
+	const shell = page.getByTestId("chat-composer-shell");
+	const input = page.getByTestId("chat-input");
+	const expand = page.getByTestId("composer-expand");
+	const initial = await input.elementHandle();
+	await input.focus();
+	await input.evaluate((field) => {
+		const data = new DataTransfer();
+		data.setData("text/plain", "Expand this draft");
+		field.dispatchEvent(
+			new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+		);
+	});
+	await expect(input).toHaveJSProperty("textContent", "Expand this draft");
+	await setComposerSelection(input, 7, 11);
+	const before = await box(shell);
+	const send = await box(page.getByTestId("chat-send"));
+
+	await expand.click();
+	await expect(composer).toHaveAttribute("data-maximized", "true");
+	await expect(expand).toHaveAttribute("aria-pressed", "true");
+	await expect(composer).toHaveAttribute("data-expanded", "false");
+	await expect(input).toBeFocused();
+	await expect.poll(() => composerSelection(input)).toEqual({ start: 7, end: 11 });
+	expect(await input.evaluate((element, first) => element === first, initial)).toBe(true);
+	const chatBox = await box(chat);
+	const grown = await box(shell);
+	expect(grown.height).toBeGreaterThan(chatBox.height * 0.7);
+	expect(grown.y + grown.height).toBeLessThanOrEqual(chatBox.y + chatBox.height + 1);
+	const grownSend = await box(page.getByTestId("chat-send"));
+	expect(Math.abs(grownSend.y + grownSend.height - (send.y + send.height))).toBeLessThanOrEqual(2);
+
+	await page.keyboard.type("that");
+	await expect(input).toHaveJSProperty("textContent", "Expand that draft");
+	await input.press("ControlOrMeta+z");
+	await expect(input).toHaveJSProperty("textContent", "Expand this draft");
+
+	await expand.click();
+	await expect(composer).toHaveAttribute("data-maximized", "false");
+	await expect(input).toBeFocused();
+	expect(await input.evaluate((element, first) => element === first, initial)).toBe(true);
+	const restored = await box(shell);
+	expect(Math.abs(restored.height - before.height)).toBeLessThanOrEqual(2);
+	await input.press("ControlOrMeta+Shift+z");
+	await expect(input).toHaveJSProperty("textContent", "Expand that draft");
+});

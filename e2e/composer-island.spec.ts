@@ -490,7 +490,7 @@ test("Pin docks the card between the transcript and the message box for every ch
 	}
 });
 
-test("at 320px an expanded box keeps Send, its options and Stop inside it and gives the bubbles their own row", async ({
+test("at 320px an expanded box keeps Send, its options, Stop and the preview and expand toggles inside it and gives the bubbles their own row", async ({
 	page,
 }) => {
 	const seeded = await openBackgroundChat(page, "narrow footer", ({ sessionId }) => ({
@@ -521,7 +521,14 @@ test("at 320px an expanded box keeps Send, its options and Stop inside it and gi
 		const shellBox = page.getByTestId("chat-composer-shell");
 		expect(await shellBox.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
 		const shell = await box(shellBox);
-		for (const id of ["chat-send", "send-menu", "chat-abort", "island-bubbles"]) {
+		for (const id of [
+			"chat-send",
+			"send-menu",
+			"chat-abort",
+			"composer-preview-toggle",
+			"composer-expand",
+			"island-bubbles",
+		]) {
 			const control = await box(page.getByTestId(id));
 			expect(control.x, id).toBeGreaterThanOrEqual(shell.x);
 			expect(control.x + control.width, id).toBeLessThanOrEqual(shell.x + shell.width);

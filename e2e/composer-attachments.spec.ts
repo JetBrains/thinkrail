@@ -277,6 +277,63 @@ test("the paperclip attaches an image and a PDF; Send copies only the PDF into t
 	expect(readdirSync(folder).sort()).toEqual(["design-2.pdf", "design.pdf"]);
 });
 
+test("the agent preview lists attachments apart from the text, a file's path still unknown, and copies nothing", async ({
+	page,
+}) => {
+	await keepComposerFull(page);
+	const workspace = await openChatComposer(page);
+	const uploads: string[] = [];
+	page.on("request", (request) => {
+		if (request.url().includes("/attachments/")) uploads.push(request.url());
+	});
+	const input = page.getByTestId("chat-input");
+	await attach(page, [
+		{ name: "screenshot.png", mimeType: "image/png", buffer: PNG },
+		{ name: "design.pdf", mimeType: "application/pdf", buffer: PDF },
+	]);
+	await expect(page.getByTestId("composer-file")).toHaveCount(1);
+	await input.fill("Here is the new design");
+
+	await page.getByTestId("composer-preview-toggle").click();
+	const preview = page.getByTestId("composer-preview");
+	await expect(page.getByTestId("composer-preview-text")).toHaveJSProperty(
+		"textContent",
+		"Here is the new design",
+	);
+	const items = preview.getByTestId("composer-preview-attachment");
+	await expect(items).toHaveCount(2);
+	await expect(items.filter({ hasText: "screenshot.png" })).toHaveAttribute("data-kind", "image");
+	const file = items.filter({ hasText: "design.pdf" });
+	await expect(file).toHaveAttribute("data-kind", "file");
+	await expect(file).toContainText("path assigned when sent");
+	expect(uploads).toEqual([]);
+	expect(existsSync(join(workspace.worktreePath, ATTACHMENTS))).toBe(false);
+	await expect(lastUserMessage(page)).toHaveCount(0);
+
+	await preview.press("Escape");
+	await page.getByTestId("chat-send").click();
+	await expect(lastUserMessage(page)).toContainText(`- ${ATTACHMENTS}/design.pdf`);
+});
+
+test("a pasted file keeps precedence: it attaches and its text offers no conversion", async ({
+	page,
+}) => {
+	await openChatComposer(page);
+	const input = page.getByTestId("chat-input");
+	await input.evaluate((el) => {
+		const dt = new DataTransfer();
+		dt.items.add(new File(["a\tb\n1\t2"], "table.tsv", { type: "text/tab-separated-values" }));
+		dt.setData("text/plain", "a\tb\n1\t2");
+		dt.setData("text/html", "<table><tr><td><b>a</b></td><td>b</td></tr></table>");
+		el.dispatchEvent(
+			new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }),
+		);
+	});
+	await expect(page.getByTestId("composer-file")).toContainText("table.tsv");
+	await expectComposerText(input, "");
+	await expect(page.getByTestId("composer-paste-bar")).toHaveCount(0);
+});
+
 test("the chips are one Tab stop between the field and the model picker; arrows walk them and Delete/Backspace remove them", async ({
 	page,
 }) => {

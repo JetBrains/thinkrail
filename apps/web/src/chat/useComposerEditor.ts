@@ -36,6 +36,7 @@ import {
 	withComposerMeta,
 } from "./composerHistory";
 import { markdownCodeAt, markdownSuppressed, suppressMarkdown } from "./composerMarkdown";
+import { convertPaste, dismissPaste, type PasteConversion, pasteOfferOf } from "./composerPaste";
 import {
 	composerContent,
 	normalizeComposerDraft,
@@ -59,6 +60,11 @@ export interface ComposerHighlight {
 	from: number;
 	to: number;
 	attrs: Record<string, string>;
+}
+
+export interface ComposerPasteState {
+	code: boolean;
+	markdown: boolean;
 }
 
 export interface ComposerCodeHeader {
@@ -137,6 +143,10 @@ function placeFormatBar(bar: HTMLElement, view: EditorView): void {
 	bar.style.left = `${x - origin.left}px`;
 }
 
+function samePaste(a: ComposerPasteState | null, b: ComposerPasteState | null): boolean {
+	return a === b || (!!a && !!b && a.code === b.code && a.markdown === b.markdown);
+}
+
 function sameFormat(a: ComposerFormatState | null, b: ComposerFormatState | null): boolean {
 	const same = (x: readonly ComposerFormat[], y: readonly ComposerFormat[]) =>
 		x.length === y.length && x.every((format, index) => format === y[index]);
@@ -188,6 +198,7 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 	const [format, setFormat] = useState<ComposerFormatState | null>(null);
 	const [inlineCode, setInlineCode] = useState<TextRange | null>(null);
 	const [headers, setHeaders] = useState<readonly ComposerCodeHeader[]>([]);
+	const [paste, setPaste] = useState<ComposerPasteState | null>(null);
 	const formatBar = useRef<HTMLElement | null>(null);
 	const placeFormat = useCallback(() => {
 		const view = instance.current?.view;
@@ -216,6 +227,12 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 			setInlineCode((previous) => (sameRange(previous, nextCode) ? previous : nextCode));
 			const nextHeaders = codeHeaders(view);
 			setHeaders((previous) => (sameHeaders(previous, nextHeaders) ? previous : nextHeaders));
+			const offer = pasteOfferOf(state);
+			const nextPaste =
+				offer && (offer.code || offer.markdown !== null)
+					? { code: offer.code !== null, markdown: offer.markdown !== null }
+					: null;
+			setPaste((previous) => (samePaste(previous, nextPaste) ? previous : nextPaste));
 			placeFormat();
 		},
 		[placeFormat],
@@ -447,6 +464,15 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 		(kind: ComposerFormat) => blockAction((state) => formatComposer(state, kind)),
 		[blockAction],
 	);
+	const pasteAction = useCallback(
+		(kind: PasteConversion) => blockAction((state) => convertPaste(state, kind)),
+		[blockAction],
+	);
+	const pasteDismiss = useCallback(() => {
+		const view = instance.current?.view;
+		const tr = view && dismissPaste(view.state);
+		if (tr) view.dispatch(tr);
+	}, []);
 	const codePos = useCallback((element: HTMLElement) => {
 		const view = instance.current?.view;
 		const header = view && codeHeaders(view).find((candidate) => candidate.element === element);
@@ -483,6 +509,9 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 		format,
 		formatAction,
 		formatAnchor,
+		paste,
+		pasteAction,
+		pasteDismiss,
 		inlineCode,
 		codeHeaders: headers,
 		codeAction,

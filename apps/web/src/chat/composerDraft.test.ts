@@ -3,6 +3,7 @@ import { finalizeTemplateSlotSession } from "@/prompt";
 import {
 	activeMention,
 	editDraft,
+	finalizeDraft,
 	restoreDraft,
 	submissionDraft,
 	submissionText,
@@ -31,6 +32,36 @@ test("finalization maps both file references through a backward mirror and two u
 			{ kind: "file", from: 7, to: 12 },
 		],
 	});
+});
+
+test("one finalization mirrors template chips, drops unfilled markers and trims only a known command", () => {
+	const session = {
+		activeIndex: 3,
+		slots: [
+			{ start: 0, end: 1, group: 0, filled: false },
+			{ start: 2, end: 3, group: 1, filled: false },
+			{ start: 4, end: 5, group: 2, filled: false },
+			{ start: 6, end: 11, group: 1, filled: true, edited: true },
+		],
+	};
+	expect(
+		finalizeDraft({ text: "X Y Z @file", chips: [{ kind: "file", from: 6, to: 11 }] }, session, []),
+	).toEqual({
+		text: " @file @file",
+		chips: [
+			{ kind: "file", from: 1, to: 6 },
+			{ kind: "file", from: 7, to: 12 },
+		],
+	});
+	expect(
+		finalizeDraft(
+			{ text: "  /review X @a ", chips: [{ kind: "file", from: 12, to: 14 }] },
+			{ activeIndex: 0, slots: [{ start: 10, end: 11, group: 0, filled: false }] },
+			[{ name: "review" }],
+		),
+	).toEqual({ text: "/review @a", chips: [{ kind: "file", from: 8, to: 10 }] });
+	const folded = { text: "  /log x\n", chips: [{ kind: "paste", from: 7, to: 9 }] } as const;
+	expect(finalizeDraft(folded, null, [{ name: "log" }])).toEqual(folded);
 });
 
 test("submission keeps file ranges aligned with a trimmed slash command", () => {

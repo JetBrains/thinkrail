@@ -1,4 +1,8 @@
-import type { TemplateSlot } from "@/prompt";
+import {
+	finalizeTemplateSlotSession,
+	type TemplateSlot,
+	type TemplateSlotSessionState,
+} from "@/prompt";
 import type { ComposerChip } from "@/store";
 import { withRestoredDraft } from "./attachments";
 import { draftFences } from "./composerFence";
@@ -92,6 +96,19 @@ export function submissionDraft(
 		text,
 		chips: text ? shift(draft.chips, draft.text.trimStart().length - draft.text.length) : [],
 	};
+}
+
+export function finalizeDraft(
+	draft: ComposerDraft,
+	session: TemplateSlotSessionState | null,
+	commands: readonly { name: string }[],
+): ComposerDraft {
+	const tracked = trackTemplateChips(draft.chips);
+	const text = finalizeTemplateSlotSession(draft.text, session, {
+		preserveSpacing: true,
+		onEdit: tracked.onEdit,
+	});
+	return submissionDraft({ text, chips: tracked.chips }, commands);
 }
 
 export function activeMention(

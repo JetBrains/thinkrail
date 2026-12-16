@@ -1,7 +1,11 @@
 import {
 	RiArrowUpLine as ArrowUp,
 	RiArrowDownSLine as ChevronDown,
+	RiCollapseDiagonalLine as CollapseField,
 	RiCornerDownLeftLine as EnterKey,
+	RiExpandDiagonalLine as ExpandField,
+	RiEyeLine as Eye,
+	RiEyeFill as EyeFill,
 	RiFileLine as FileIcon,
 	RiFolderLine as FolderIcon,
 	RiHistoryLine as History,
@@ -35,7 +39,6 @@ import { usePhoneViewport } from "@/lib";
 import {
 	applyTemplateSlotEdit,
 	beginTemplateSlotSession,
-	finalizeTemplateSlotSession,
 	highlightSegments,
 	type ParsedTemplate,
 	promptTintClass,
@@ -59,13 +62,15 @@ import type { ComposerChip, PromptFile } from "@/store";
 import { withoutSentDraft } from "./attachments";
 import { ComposerCodeHeader } from "./ComposerCodeHeader";
 import { ComposerFormatBar } from "./ComposerFormatBar";
+import { ComposerPasteBar } from "./ComposerPasteBar";
+import { ComposerPreview } from "./ComposerPreview";
 import { ComposerTableBar } from "./ComposerTableBar";
 import {
 	activeMention,
 	type ComposerDraft,
 	editDraft,
+	finalizeDraft,
 	restoreDraft,
-	submissionDraft,
 	trackTemplateChips,
 } from "./composerDraft";
 import type { ComposerFormat } from "./composerFormat";
@@ -139,7 +144,7 @@ const SEND_MORE = cn(SEGMENT, "rounded-r-full pr-8 pl-2");
 const KEYCAP = "flex h-16 min-w-16 items-center justify-center rounded-xs bg-on-primary-soft px-2";
 
 const COMPOSER_CONTROLS =
-	"a,button,input,label,select,[contenteditable],[role='button'],[role='menuitem'],[role='option']";
+	"a,button,input,label,select,[contenteditable],[role='button'],[role='menuitem'],[role='option'],[data-composer-preview]";
 
 function isComposerDeadZone(
 	{ button, target }: MouseEvent<HTMLElement>,
@@ -219,6 +224,20 @@ function contentWidth(element: HTMLElement): number {
 	);
 }
 
+function flexItems(element: Element): Element[] {
+	return [...element.children].flatMap((child) =>
+		getComputedStyle(child).display === "contents" ? flexItems(child) : [child],
+	);
+}
+
+function unwrappedWidth(element: HTMLElement): number {
+	const widths = flexItems(element)
+		.map((item) => item.getBoundingClientRect().width)
+		.filter((width) => width > 0);
+	const gap = Number.parseFloat(getComputedStyle(element).columnGap) || 0;
+	return widths.reduce((sum, width) => sum + width, 0) + gap * Math.max(0, widths.length - 1);
+}
+
 function useFooterFit(
 	active: boolean,
 	shellRef: { current: HTMLElement | null },
@@ -235,7 +254,7 @@ function useFooterFit(
 			const next = footerFit({
 				available: contentWidth(shell),
 				bubbles: bubbles?.getBoundingClientRect().width ?? 0,
-				controls: controls.getBoundingClientRect().width,
+				controls: unwrappedWidth(controls),
 				space: Number.parseFloat(getComputedStyle(controls).marginLeft),
 			});
 			setFit((prev) =>
@@ -512,6 +531,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const [draftNeedsExpansion, setDraftNeedsExpansion] = useState(false);
 	const expanded = isStreaming || draftNeedsExpansion;
 	const [dictating, setDictating] = useState(false);
+	const [preview, setPreview] = useState(false);
+	const [maximize, setMaximize] = useState(false);
 
 	const [focusInside, setFocusInside] = useState(false);
 	const blurTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -541,6 +562,16 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		focusInside,
 		empty,
 	});
+	useEffect(() => {
+		if (!collapsed) return;
+		setPreview(false);
+		setMaximize(false);
+	}, [collapsed]);
+	const previewing = preview && !collapsed;
+	const maximized = maximize && !collapsed;
+	const previewRef = useRef<HTMLElement>(null);
+	const refocusAfterPreview = useRef(false);
+	const editorArea = maximized ? "self-stretch" : COMPOSER_EDITOR_LIMIT_CLASS[growthLimit];
 	const footer = useFooterFit(!collapsed, shellRef, footerBubblesRef, controlsRef);
 	const islandOwnRow = useIslandRow(
 		collapsed && background !== undefined,
@@ -603,7 +634,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const {
 		host,
 		field: ref,
-		select: focusSelection,
+		select: selectField,
 		selection,
 		gapPrefix,
 		pasteText,
@@ -614,6 +645,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		format,
 		formatAction,
 		formatAnchor,
+		paste,
+		pasteAction,
+		pasteDismiss,
 		inlineCode,
 		codeHeaders,
 		codeAction,
@@ -647,6 +681,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 				collapsed
 					? cn("h-full overflow-y-hidden whitespace-nowrap px-4", island.editorInset)
 					: "overflow-y-auto whitespace-pre-wrap px-12 py-8",
+				maximized && "max-h-full self-start",
 			),
 		},
 		onInput(next, offset, session) {
@@ -661,6 +696,17 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		onKeyDown: (event) => onKeyDown(event),
 		liveParagraph: () => !menuOpen,
 	});
+	const focusSelection = (start: number, end = start, focus = true) => {
+		if (focus) setPreview(false);
+		selectField(start, end, focus);
+	};
+	useLayoutEffect(() => {
+		if (previewing) previewRef.current?.focus({ preventScroll: true });
+		else if (refocusAfterPreview.current) {
+			refocusAfterPreview.current = false;
+			refocusEditor();
+		}
+	}, [previewing, refocusEditor]);
 	const mention = activeMention(draft, caret, inlineCode);
 	const mentionQuery = mention?.query ?? null;
 	const slashQuery = slashCommandQuery(value);
@@ -688,7 +734,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			field.scrollTop = 0;
 			return;
 		}
-		const measure = () => setDraftNeedsExpansion(spansMultipleLines(field));
+		const measure = () => {
+			if (field.getClientRects().length) setDraftNeedsExpansion(spansMultipleLines(field));
+		};
 		measure();
 		const observer = new ResizeObserver(measure);
 		observer.observe(field);
@@ -741,9 +789,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		pickerRef.current?.open(query);
 	};
 
-	const submitText = (raw: ComposerDraft, behavior: SubmitBehavior) => {
-		if (!canSubmit(raw.text)) return;
-		const submitted = submissionDraft(raw, submissionCommands);
+	const submitText = (submitted: ComposerDraft, behavior: SubmitBehavior) => {
+		if (!canSubmit(submitted.text)) return;
 		const modelQuery = parseModelCommand(submitted.text);
 		if (modelQuery !== null) {
 			openModelPicker(modelQuery);
@@ -887,7 +934,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			uploading
 				? holdText(text)
 				: canSubmit(text)
-					? submitText({ text, chips: [] }, behavior)
+					? submitText(finalizeDraft({ text, chips: [] }, null, submissionCommands), behavior)
 					: replaceDraft(text),
 		insertTemplate: (parsed: ParsedTemplate) => {
 			const transition = beginTemplateSlotSession(parsed);
@@ -915,14 +962,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		},
 	}));
 
-	const submit = (behavior: SubmitBehavior) => {
-		const tracked = trackTemplateChips(chips);
-		const text = finalizeTemplateSlotSession(value, slotSession, {
-			preserveSpacing: true,
-			onEdit: tracked.onEdit,
-		});
-		submitText({ text, chips: tracked.chips }, behavior);
-	};
+	const submit = (behavior: SubmitBehavior) =>
+		submitText(finalizeDraft(draft, slotSession, submissionCommands), behavior);
 
 	const stepSlot = (direction: 1 | -1) => {
 		if (!slotSession) return;
@@ -1079,6 +1120,31 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		pasteText,
 	);
 	const refocusField = () => focusSelection(caret);
+	const previewable = value !== "" || attachmentCount > 0 || pendingImages > 0;
+	const closePreview = () => {
+		refocusAfterPreview.current = true;
+		setPreview(false);
+	};
+	const togglePreview = () => {
+		if (previewing) closePreview();
+		else setPreview(true);
+	};
+	const toggleMaximize = () => {
+		setMaximize(!maximized);
+		if (previewing) previewRef.current?.focus({ preventScroll: true });
+		else refocusEditor();
+	};
+	const convertPaste = (kind: "code" | "markdown") => {
+		pasteAction(kind);
+		refocusEditor();
+	};
+	const dismissPaste = () => {
+		pasteDismiss();
+		refocusEditor();
+	};
+	const toolbarSlot =
+		focusInside && !menuOpen && !slots && !collapsed && !uploading && !dictating && !previewing;
+	const pasteOffer = toolbarSlot && !table && !format ? paste : null;
 	const islandControl = collapsed ? island.control : undefined;
 	const pickerProps = {
 		models,
@@ -1095,6 +1161,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		<fieldset
 			data-testid="chat-composer"
 			data-expanded={expanded}
+			data-maximized={maximized}
 			data-collapsed={collapsed}
 			data-streaming={isStreaming}
 			aria-label={t("chat.composer.label")}
@@ -1141,6 +1208,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 						? "col-start-1 row-start-1 self-center bg-transparent"
 						: "col-span-2 col-start-1 row-start-2 border-border-muted border-b"
 					: !collapsed && "border-border-muted border-t",
+				maximized && "min-h-0 flex-1",
 			)}
 		>
 			{collapsed ? null : prMenuOpen && pullRequests ? (
@@ -1239,12 +1307,13 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 				ref={islandRowRef}
 				data-island-row={collapsed ? (islandOwnRow ? "own" : "shared") : undefined}
 				className={cn(
+					pasteOffer && !top && "order-1",
 					collapsed
 						? cn(
 								"mx-auto flex w-full max-w-[var(--chat-transcript-width)] flex-wrap items-center justify-center gap-4",
 								top ? "px-8" : "p-chat-gutter",
 							)
-						: "p-chat-gutter",
+						: cn("p-chat-gutter", maximized && "flex min-h-0 flex-1 flex-col"),
 				)}
 			>
 				{collapsed ? (
@@ -1277,7 +1346,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 										? "grid-rows-[minmax(0,1fr)_auto_auto]"
 										: "grid-rows-[minmax(0,1fr)_auto]",
 								),
-						!collapsed && expanded && growthLimit === "half-chat" && "max-h-[50cqh]",
+						!collapsed && expanded && !maximized && growthLimit === "half-chat" && "max-h-[50cqh]",
+						maximized && "min-h-0 flex-1",
 					)}
 				>
 					{islandStatus ? (
@@ -1335,10 +1405,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 							"relative grid grid-rows-[minmax(0,1fr)] overflow-hidden rounded-sm tr-text-ui",
 							collapsed
 								? cn(island.editor, islandStatus ? "w-24 flex-none" : "min-w-0 flex-1")
-								: cn(
-										"col-span-4 col-start-1 row-start-1 min-h-0",
-										COMPOSER_EDITOR_LIMIT_CLASS[growthLimit],
-									),
+								: cn("col-span-4 col-start-1 row-start-1 min-h-0", editorArea),
+							previewing && "hidden",
 						)}
 						ref={host}
 						onPasteCapture={(event) => {
@@ -1347,6 +1415,17 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 							if (event.isDefaultPrevented()) event.stopPropagation();
 						}}
 					/>
+					{previewing ? (
+						<ComposerPreview
+							ref={previewRef}
+							text={finalizeDraft(draft, slotSession, submissionCommands).text}
+							images={images}
+							files={files}
+							pending={pendingImages}
+							onClose={closePreview}
+							className={cn("col-span-4 col-start-1 row-start-1", editorArea)}
+						/>
+					) : null}
 					{collapsed && !focusInside && focusKeys.length > 0 ? (
 						<Keycaps keys={focusKeys} className="shrink-0 @max-xs:hidden" />
 					) : null}
@@ -1372,7 +1451,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 						ref={controlsRef}
 						className={cn(
 							"flex shrink-0 items-center gap-4",
-							!collapsed && cn("col-start-4 ml-4 self-end", footerRow),
+							!collapsed && cn("col-start-4 ml-4 flex-wrap justify-end self-end", footerRow),
 						)}
 					>
 						<span className={cn("contents", collapsed && !focusInside && "hidden")}>
@@ -1393,117 +1472,152 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 								className={cn(collapsed && "@max-xs:hidden")}
 							/>
 						</span>
-						{isStreaming ? (
-							<Button
-								variant="ghost"
-								size="m"
-								iconLeft={StopFill}
-								data-testid="chat-abort"
-								aria-label={t("chat.composer.stop")}
-								tooltip={t("chat.composer.stop")}
-								onClick={onAbort}
-								className={cn("shrink-0", STOP_COMPACT, collapsed && island.stop)}
-							>
-								<span className={cn(WIDE_ONLY, collapsed && "hidden")}>
-									{t("chat.composer.stop")}
-								</span>
-							</Button>
-						) : null}
-						<div
-							data-testid="chat-send-pill"
-							data-armed={canSend}
-							className={cn(
-								SEND_PILL,
-								canSend ? SEND_PILL_ARMED : SEND_PILL_INERT,
-								collapsed && "rounded-sm",
-								collapsed && island.sendPill,
-							)}
-						>
-							<button
-								type="button"
-								data-testid="chat-send"
-								aria-label={isStreaming ? t("chat.composer.steer") : t("chat.composer.send")}
-								onClick={() => {
-									submit(isStreaming ? "steer" : "send");
-									ref.current?.focus({ preventScroll: true });
-								}}
-								disabled={!canSend}
-								className={cn(
-									SEND_MAIN,
-									"tr-text-action hover:bg-control-primary-bg-hovered",
-									collapsed
-										? cn(
-												"justify-center rounded-sm px-0",
-												island.send,
-												sendMenu && "rounded-r-none",
-											)
-										: isStreaming
-											? "rounded-r-none pr-4"
-											: "pr-12",
-								)}
-							>
-								<ArrowUp className={cn("size-16", COMPACT_ONLY, collapsed && "@md:block")} />
-								<span className={cn(WIDE_ONLY, collapsed && "hidden")}>
-									{isStreaming ? t("chat.composer.steer") : t("chat.composer.send")}
-								</span>
-								{enterKey && isStreaming ? null : (
-									<kbd aria-hidden className={cn(KEYCAP, WIDE_ONLY, collapsed && "hidden")}>
-										{enterKey ? keys.label("composer.followUp") : <EnterKey className="size-12" />}
-									</kbd>
-								)}
-							</button>
-							{sendMenu ? (
-								<Popover open={sendMenuOpen} onOpenChange={setSendMenuOpen}>
-									<IconTooltip label={t("chat.composer.sendOptions")} wrapTrigger>
-										<PopoverTrigger asChild>
-											<button
-												type="button"
-												data-testid="send-menu"
-												aria-label={t("chat.composer.sendOptions")}
-												className={cn(
-													SEND_MORE,
-													collapsed && "rounded-r-sm pr-4 pl-0",
-													canSend
-														? "hover:bg-control-primary-bg-hovered"
-														: "hover:text-text-default",
-												)}
-											>
-												<ChevronDown className="size-14" />
-											</button>
-										</PopoverTrigger>
-									</IconTooltip>
-									<PopoverContent side={top ? "bottom" : "top"} align="end" className="w-320 p-4">
-										<div className="flex flex-col gap-2">
-											{STREAMING_SEND_MODES.map((mode) => (
-												<button
-													key={mode.behavior}
-													type="button"
-													data-testid={mode.testid}
-													disabled={!canSend}
-													onClick={() => {
-														setSendMenuOpen(false);
-														submit(mode.behavior);
-													}}
-													className="group flex w-full flex-col gap-2 rounded-sm px-8 py-4 text-left hover:bg-control-bg-hovered focus-visible:focus-ring-inset disabled:pointer-events-none"
-												>
-													<span className="flex w-full items-baseline justify-between gap-8">
-														<span className="text-text-default tr-text-ui group-disabled:text-control-disabled-text">
-															{t(mode.name)}
-														</span>
-														<span className="shrink-0 text-text-muted tr-text-metadata group-disabled:text-control-disabled-text">
-															{mode.command === null ? keyCap("Enter") : keys.label(mode.command)}
-														</span>
-													</span>
-													<span className="text-text-muted tr-text-metadata group-disabled:text-control-disabled-text">
-														{t(mode.meaning)}
-													</span>
-												</button>
-											))}
-										</div>
-									</PopoverContent>
-								</Popover>
+						{collapsed ? null : (
+							<span className="contents">
+								<IconButton
+									icon={previewing ? EyeFill : Eye}
+									data-testid="composer-preview-toggle"
+									label={t("chat.composer.preview.title")}
+									aria-pressed={previewing}
+									selected={previewing}
+									disabled={!previewable && !previewing}
+									onMouseDown={(event) => event.preventDefault()}
+									onClick={togglePreview}
+									onKeyDown={(event) => {
+										if (!previewing || event.key !== "Escape") return;
+										event.preventDefault();
+										closePreview();
+									}}
+								/>
+								<IconButton
+									icon={maximized ? CollapseField : ExpandField}
+									data-testid="composer-expand"
+									label={t("chat.composer.expand")}
+									aria-pressed={maximized}
+									selected={maximized}
+									onMouseDown={(event) => event.preventDefault()}
+									onClick={toggleMaximize}
+								/>
+							</span>
+						)}
+						<span className="flex shrink-0 items-center gap-4">
+							{isStreaming ? (
+								<Button
+									variant="ghost"
+									size="m"
+									iconLeft={StopFill}
+									data-testid="chat-abort"
+									aria-label={t("chat.composer.stop")}
+									tooltip={t("chat.composer.stop")}
+									onClick={onAbort}
+									className={cn("shrink-0", STOP_COMPACT, collapsed && island.stop)}
+								>
+									<span className={cn(WIDE_ONLY, collapsed && "hidden")}>
+										{t("chat.composer.stop")}
+									</span>
+								</Button>
 							) : null}
-						</div>
+							<div
+								data-testid="chat-send-pill"
+								data-armed={canSend}
+								className={cn(
+									SEND_PILL,
+									canSend ? SEND_PILL_ARMED : SEND_PILL_INERT,
+									collapsed && "rounded-sm",
+									collapsed && island.sendPill,
+									previewing && "hidden",
+								)}
+							>
+								<button
+									type="button"
+									data-testid="chat-send"
+									aria-label={isStreaming ? t("chat.composer.steer") : t("chat.composer.send")}
+									onClick={() => {
+										submit(isStreaming ? "steer" : "send");
+										ref.current?.focus({ preventScroll: true });
+									}}
+									disabled={!canSend}
+									className={cn(
+										SEND_MAIN,
+										"tr-text-action hover:bg-control-primary-bg-hovered",
+										collapsed
+											? cn(
+													"justify-center rounded-sm px-0",
+													island.send,
+													sendMenu && "rounded-r-none",
+												)
+											: isStreaming
+												? "rounded-r-none pr-4"
+												: "pr-12",
+									)}
+								>
+									<ArrowUp className={cn("size-16", COMPACT_ONLY, collapsed && "@md:block")} />
+									<span className={cn(WIDE_ONLY, collapsed && "hidden")}>
+										{isStreaming ? t("chat.composer.steer") : t("chat.composer.send")}
+									</span>
+									{enterKey && isStreaming ? null : (
+										<kbd aria-hidden className={cn(KEYCAP, WIDE_ONLY, collapsed && "hidden")}>
+											{enterKey ? (
+												keys.label("composer.followUp")
+											) : (
+												<EnterKey className="size-12" />
+											)}
+										</kbd>
+									)}
+								</button>
+								{sendMenu ? (
+									<Popover open={sendMenuOpen} onOpenChange={setSendMenuOpen}>
+										<IconTooltip label={t("chat.composer.sendOptions")} wrapTrigger>
+											<PopoverTrigger asChild>
+												<button
+													type="button"
+													data-testid="send-menu"
+													aria-label={t("chat.composer.sendOptions")}
+													className={cn(
+														SEND_MORE,
+														collapsed && "rounded-r-sm pr-4 pl-0",
+														canSend
+															? "hover:bg-control-primary-bg-hovered"
+															: "hover:text-text-default",
+													)}
+												>
+													<ChevronDown className="size-14" />
+												</button>
+											</PopoverTrigger>
+										</IconTooltip>
+										<PopoverContent side={top ? "bottom" : "top"} align="end" className="w-320 p-4">
+											<div className="flex flex-col gap-2">
+												{STREAMING_SEND_MODES.map((mode) => (
+													<button
+														key={mode.behavior}
+														type="button"
+														data-testid={mode.testid}
+														disabled={!canSend}
+														onClick={() => {
+															setSendMenuOpen(false);
+															submit(mode.behavior);
+														}}
+														className="group flex w-full flex-col gap-2 rounded-sm px-8 py-4 text-left hover:bg-control-bg-hovered focus-visible:focus-ring-inset disabled:pointer-events-none"
+													>
+														<span className="flex w-full items-baseline justify-between gap-8">
+															<span className="text-text-default tr-text-ui group-disabled:text-control-disabled-text">
+																{t(mode.name)}
+															</span>
+															<span className="shrink-0 text-text-muted tr-text-metadata group-disabled:text-control-disabled-text">
+																{mode.command === null ? keyCap("Enter") : keys.label(mode.command)}
+															</span>
+														</span>
+														<span className="text-text-muted tr-text-metadata group-disabled:text-control-disabled-text">
+															{t(mode.meaning)}
+														</span>
+													</button>
+												))}
+											</div>
+										</PopoverContent>
+									</Popover>
+								) : null}
+							</div>
+						</span>
 					</div>
 				</div>
 				{collapsed && islandOwnRow ? (
@@ -1521,7 +1635,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					</div>
 				) : null}
 			</div>
-			{focusInside && !menuOpen && !slots && !collapsed && !uploading && !dictating ? (
+			{toolbarSlot ? (
 				table ? (
 					<ComposerTableBar
 						focus={table}
@@ -1542,6 +1656,14 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 						)}
 					/>
 				) : null
+			) : null}
+			{pasteOffer ? (
+				<ComposerPasteBar
+					offer={pasteOffer}
+					onConvert={convertPaste}
+					onDismiss={dismissPaste}
+					className={cn("px-chat-gutter", top ? "pb-chat-gutter" : "pt-chat-gutter")}
+				/>
 			) : null}
 			{codeHeaders.map(({ key, element, info }) =>
 				createPortal(

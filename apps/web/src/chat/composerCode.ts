@@ -2,7 +2,7 @@ import { closeHistory } from "@tiptap/pm/history";
 import type { Node as PMNode, ResolvedPos } from "@tiptap/pm/model";
 import { AllSelection, type EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { CODE_LANGUAGES, codeLanguageId } from "@/lib/codeLanguages";
-import { editDraft } from "./composerDraft";
+import { type ComposerDraft, editDraft } from "./composerDraft";
 import { codeLanguageLabel, draftFences } from "./composerFence";
 import {
 	type ComposerCodeAt,
@@ -248,13 +248,12 @@ export function composerCodeText(state: EditorState, pos: number): string | null
 	return readComposerDoc(doc).text.slice(from, to);
 }
 
-export function wrapComposerCode(
-	state: EditorState,
+export function fenceCodeDraft(
+	draft: ComposerDraft,
 	start: number,
 	end: number,
 	language = "",
-): Transaction | null {
-	const draft = readComposerDoc(state.doc);
+): { draft: ComposerDraft; from: number; to: number } | null {
 	const { text, chips } = draft;
 	const from = Math.max(0, Math.min(start, end));
 	let to = Math.min(text.length, Math.max(start, end));
@@ -273,15 +272,27 @@ export function wrapComposerCode(
 	const marker = "`".repeat(run + 1);
 	const open = `${from > 0 && text[from - 1] !== "\n" ? "\n" : ""}${marker}${language}\n`;
 	const close = `\n${marker}${to < text.length && text[to] !== "\n" ? "\n" : ""}`;
-	const tr = replaceComposerDraft(
-		state.tr,
-		editDraft(editDraft(draft, to, to, close), from, from, open),
-	);
 	const head = from + open.length;
+	return {
+		draft: editDraft(editDraft(draft, to, to, close), from, from, open),
+		from: head,
+		to: head + content.length,
+	};
+}
+
+export function wrapComposerCode(
+	state: EditorState,
+	start: number,
+	end: number,
+	language = "",
+): Transaction | null {
+	const fenced = fenceCodeDraft(readComposerDoc(state.doc), start, end, language);
+	if (!fenced) return null;
+	const tr = replaceComposerDraft(state.tr, fenced.draft);
 	const selection = TextSelection.create(
 		tr.doc,
-		toDocPos(tr.doc, head),
-		toDocPos(tr.doc, head + content.length),
+		toDocPos(tr.doc, fenced.from),
+		toDocPos(tr.doc, fenced.to),
 	);
 	return closeHistory(tr.setSelection(selection).scrollIntoView());
 }

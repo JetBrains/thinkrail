@@ -1592,12 +1592,15 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
 - **Composer document.** The chat alone hosts Tiptap 3 / ProseMirror: one mounted editor, one undo history.
   The draft stays a plain string with chip ranges for pi, templates, history and extensions. Only an explicit `@` file pick or Artifacts mention collapses a path; directory picks
   keep completing. A plain clipboard paste over 10 lines **or** 1000 UTF-16 units after newline normalization
-  collapses in place. No disk write, placeholder syntax or automatic recognition on recall. Clipboard and
+  collapses in place; converting a paste is explicit only (*Explicit paste conversion*). No disk write,
+  placeholder syntax or automatic recognition on recall. Clipboard and
   submission expand atoms in order, including indentation and line breaks. Only recognized slash commands
   without a folded paste trim surrounding whitespace. Recognize commands from the session snapshot plus
   native commands, independently of menu refreshes; native parsing must not trim again. Template mirrors
   copy chips with the slot text; removing unfilled markers shifts ranges without reformatting other text.
-  Recover failed sends and interrupts from that finalized snapshot, not the unexpanded draft. Clicking an atom or pressing F2 beside it turns it into
+  `finalizeDraft` (`composerDraft.ts`) is that one finalization, shared by send, insert-and-send and the
+  agent preview. Recover failed sends and interrupts from that finalized snapshot, not the unexpanded
+  draft. Clicking an atom or pressing F2 beside it turns it into
   editable text. Word deletion stops at the chip or deletes just the chip when adjacent. Undo and redo
   restore the matching slot ranges, flags and active index without replaying the edit as typing. Slot state
   travels in an invertible history step, not document attributes: changing root markup replaces the DOM
@@ -1686,7 +1689,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   - **Gap below a final table.** A table that ends the draft has a ProseMirror `GapCursor` after it (drawn
     as a blinking caret line, `data-composer-gap`; no gapcursor plugin, so no gaps inside rows): reached
     by Tab past the last cell, Right at the end of the last cell, Down in the last row, a click below the
-    table, and by a paste, drop, reset, switch on, undo or programmatic focus at the draft's end that
+    table, and by a paste or its conversion, drop, reset, switch on, undo or programmatic focus at the draft's end that
     would otherwise rest in the table's trailing syntax (a last cell without a closing pipe keeps the
     caret). Reaching it changes no text; Left, Up, Backspace (with any modifier) and Shift+Tab return to
     the last cell; Escape yields to the shell; off mode turns it back into the literal end. One rule
@@ -1848,7 +1851,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     Tab falls through. The unit is a tab when body lines start with tabs, else the smallest body
     indentation (2–8 spaces), else the language default (Go a tab, Python four), else two spaces, judged
     from the body's first 4,000 units. The shortcut catalog lists the code keys.
-  - **Wrap as code** (`wrapComposerCode`, for selection and explicit paste controls) puts a range
+  - **Wrap as code** (`wrapComposerCode` over the pure `fenceCodeDraft`, for selection and explicit paste
+    controls) puts a range
     between fence lines of its own, adds line breaks where the range starts or ends mid-line, keeps
     chips, selects the wrapped text and is one undo step. A trailing selected `\n` stays outside the
     block unless it is inside a chip, which stays whole inside. Its backtick fence is one longer than any
@@ -1952,6 +1956,91 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     On a phone viewport (`usePhoneViewport`: a coarse pointer or under 768 px) it keeps the compact edge
     place above the box instead, clear of the platform's own selection callouts. All six actions fit, so
     there is no overflow menu.
+- **Explicit paste conversion** (`composerPaste.ts`, `composerPaste.worker.ts`, `composerPasteMarkdown.ts`,
+  `ComposerPasteBar.tsx`). An ordinary paste is unchanged: literal text, folded by the rule above. Its
+  transaction also records an offer in plugin state, judged from the state before the paste and the pasted
+  text alone — no draft read, fence scan or copy on the paste path: the pasted range in text offsets,
+  whether it folded and, until the probe settles, references to the pasted text and the event's
+  `text/html` up to 512,000 units (`PASTE_PROBE_LIMIT`); the system clipboard is never read again.
+  - **Code** for a multi-line or folded paste with non-blank text, untagged, so the block's header suggests
+    a language only on confirmation. Not offered where wrapping cannot hold: a paste on a fence's opening or
+    closing line, or one that leaves a fence open. Inside code — a
+    fence body (`codeBlockOf`) or a recognized inline code span — a folded paste is revealed in place
+    instead (no second fence), a shorter one gets no offer, and Markdown is never offered.
+  - **Markdown** when the converter finds structure. HTML comes first: headings, emphasis, strike and inline
+    code (also from Docs' inline styles, minus its `font-weight:normal` wrapper), http/https/mailto links,
+    nested and task lists, quotes, `<pre>` code, tables with `<br>` in cells, rules. Otherwise rectangular
+    tab-separated rows (quoted cells, at least two rows and columns, not tab-indented code) become an
+    escaped GFM table. Otherwise a folded paste that already is Markdown — the feed's GFM over its first
+    16,000 units finds structure besides literal autolinks and indented code — is offered as itself. Never
+    for a paste into a table cell.
+  - Parsing builds no DOM, so nothing loads or runs: scripts, styles, frames, embeds and form controls are
+    dropped and images keep only their alt text. Hidden markup stays out of the prompt: an element with the
+    `hidden` attribute or an inline `display:none` or `visibility:hidden`/`collapse` is dropped with its
+    subtree, rows, items, cells and `<pre>` text included. Stylesheets are not evaluated, so text hidden
+    only by a class stays, and `aria-hidden` alone hides nothing. Escaping is the serializer's, except an
+    intraword `_`, which GFM never reads as emphasis.
+  - **Budgets.** A table, HTML or tab-separated, reserves rows × width cells — spans and padding included —
+    from one 50,000-cell budget per conversion before any cell is built; a result over 512,000 units or a
+    parse failure (deep nesting) also means no offer. Over budget there is no partial or truncated table:
+    the paste stays literal.
+  - **Off the main thread.** A plugin view gives each pending offer its own worker (`composerPaste.worker.ts`,
+    a chunk with `parse5`, `mdast-util-to-markdown` + GFM and the feed's GFM parser) and posts the pasted
+    text (its first 512,000 units) with the HTML. Whenever the offer changes — settled, a document edit (a
+    same-text one included), undo, ×, a reset (fresh state) or teardown — the view drops it and terminates
+    an unfinished worker, so a stale conversion is never finished or applied. Settling drops the text and
+    HTML references; no clipboard copy outlives the probe.
+  - The offer ends with the next document edit, a draft reset, unmount or ×; selection, structure passes
+    and Live Markdown switching keep it, and it works in both modes. A conversion is one undo step that
+    replaces only the pasted range, a folded chip by its full literal text, and leaves the caret at the
+    converted text's end (code: the body's end; a table: outside it, below); one undo returns the ordinary
+    paste. A result that starts with a block other than a paragraph (heading, list, quote, code, table,
+    rule) gets line breaks inside the replacement up to a blank line before it, unless it starts the draft
+    or a blank line precedes it. Spaces and tabs before it on its line stay and count as blank, except
+    that when they indent it four columns or more, which GFM reads as indented code, one line break moves
+    the block to its own line. One that ends with such a block gets them after it, unless the draft ends
+    there or a blank line follows. Only spaces and tabs count as blank, as in GFM. Inline results and a
+    folded literal reveal get none, and the text around the paste — spaces and chips included — stays
+    exact. Pasted files keep precedence: the attachment handler consumes such a paste first. The desktop
+    clipboard fallback pastes its text through the same path, without HTML.
+  - **A converted table lands outside itself** (`table` in the converter's result, tabular text or HTML):
+    it is complete, not a table being typed, so the caret never rests in its last row's hidden syntax,
+    where live mode would show it as source and typing would extend that row. When nothing but spaces or
+    tabs follows it on its line and that line ends the draft, the caret takes the gap below it (`draftEnd`;
+    the literal end with Live Markdown off). Otherwise the replacement always ends with a blank line after
+    the table, even where one follows already, and the caret goes after it, onto the rest of the paste's
+    own line: typing starts an ordinary paragraph before whatever followed the paste, and the caret never
+    moves into text the paste did not bring. Any conversion whose caret ends the draft rests there as a
+    paste does, so a folded literal reveal ending in a final table also takes its gap.
+  - **Bar** (`composer-paste-bar`: "Paste as" Code · Markdown · ×) shares the toolbar slot's conditions;
+    a live cell's table bar and a selection's format bar win while the offer waits. It is an in-flow row on
+    the box's outer edge, between the attachment chips and the box (below the box in newest-first), so it
+    never covers text or a control at any width, and an action arriving late only lengthens or wraps the row.
+    *Superseded:* a floating bar below the paste's last line covered the footer's model picker and buttons.
+    It follows the box in DOM order, so, like the table toolbar, Tab from the field reaches it past the box's
+    own buttons. Mousedown is prevented and every action returns focus to the editor.
+- **Agent text preview and expanded field** (`Composer`, `ComposerPreview.tsx`) — two footer toggles after
+  History (`aria-pressed`), absent in the island; collapsing to the island turns both off. They stay at every
+  width, streaming too: the footer wraps instead (*Adaptive composer geometry*).
+  - **Text for the agent** shows `finalizeDraft(draft, slots, submissionCommands).text` read-only in the
+    editor's grid cell: template values in, unfilled markers out, chips expanded, slash trimming — what
+    `onSubmit` receives before ChatView's attachment trailer and pi's own expansion. Attachments are
+    listed apart: images with their size, files with their copied path or "path assigned when sent",
+    pending decodes. Opening uploads nothing and runs no command (`/model` opens no picker). The editor
+    stays mounted but hidden, so document, selection and history stay; Send hides meanwhile.
+  - **Keyboard.** Opening focuses the named, read-only scroll region (`tabIndex=-1`: a programmatic target,
+    not a tab stop), so the browser scrolls it with PageUp/PageDown, arrows and Home/End; expanding keeps
+    the preview and returns focus to it. Escape there outside IME composition, or the toggle, closes it and
+    focuses the editor after that commit (a layout effect calling `view.focus()`), keeping its exact
+    selection. Every other focus request into the composer — `Mod+L` and the palette, the transcript's way
+    back, answering a question, Stop — also closes the preview first and lands through the editor's pending
+    selection, so no path calls `flushSync` or focuses a hidden field. The `data-expanded` measurement skips
+    while the field is hidden.
+  - **Expand field** is geometry only: `data-maximized` on the fieldset, and the parent rows in `ChatView`
+    (and `ChatHeader` in newest-first) grow through `:has([data-maximized=true])` while the transcript
+    stays mounted. The editor area fills the shell, but the ProseMirror element stays content-sized
+    (`self-start max-h-full`), so `data-expanded` keeps meaning "past one visual line, or streaming".
+    Both toggles prevent mousedown, so the field keeps focus, selection and history.
 - **Adaptive composer geometry** (`Composer`) — an idle draft that fits one visual line renders as a
   shared two-tier shell: a full-width, one-visual-line message row above a stable action footer. The
   model · effort pill is the footer's one left-hand trigger; History and Send remain explicit on the right. A wrap, explicit
@@ -2071,6 +2160,10 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     the footer runs short the model picker first folds into its bubble trigger (under 120px left for it),
     and only when even that does not fit do the bubbles take a row of their own above the footer
     (`footerFit`, re-measured on resize), so Send, its options and Stop are never pushed out of the box.
+    When the controls themselves are wider than the room beside the folded picker (a 320px window while
+    streaming, say), they wrap right-aligned and Stop and Send move together to the bottom line at the right.
+    `footerFit` reads the controls' unwrapped width, the sum of their items, so wrapping never feeds back
+    into the fit.
     `composerGeometry.ts` is the one source of the composer's fixed sizes — the footer line, the compact
     picker and the widths `footerFit` reserves, the island and header-island heights (model bubble, shell,
     collapsed editor, island controls, Stop and Send) and the bubble heights per placement — so the fit
@@ -2983,7 +3076,8 @@ Unknown custom messages retain their existing behavior.
   shows its last highlight plus the newer text as plain until the worker catches up); `marked` (block lexing for
   `markdownBlocks` only, never for HTML rendering or the composer);
   `@tiptap/core` and `@tiptap/pm` (chat composer only); `katex` (composer formulas only, imported lazily,
-  MathML output); `mdast-util-from-markdown`,
+  MathML output); `parse5` and `mdast-util-to-markdown` (explicit paste conversion only, in the
+  `composerPaste.worker.ts` worker chunk); `mdast-util-from-markdown`,
   `micromark-extension-gfm` and `mdast-util-gfm` (positional GFM for composer source structure and Markdown only, the
   parser family `remark-gfm` already bundles); `@thinkrail/ext-visualize/web`
   (`Markdown` consumes `MermaidView`; `mermaid` stays lazy inside the extension);

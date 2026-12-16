@@ -20,6 +20,7 @@ import { composerContextPlugin } from "./composerContext";
 import { editDraft } from "./composerDraft";
 import { composerMarkdownPlugin } from "./composerMarkdown";
 import type { ComposerMathDeps } from "./composerMath";
+import { composerPastePlugin, offerPaste, type PasteConvert } from "./composerPaste";
 import {
 	COMPOSER_CELL,
 	COMPOSER_CHIP,
@@ -187,13 +188,21 @@ function typeComposerText(view: ComposerViewLike, text: string, range: ComposerR
 	return true;
 }
 
-function pasteTransaction(state: EditorState, raw: string): Transaction | null {
+function pasteTransaction(
+	state: EditorState,
+	raw: string,
+	html: string | null,
+): Transaction | null {
 	const text = normalizeLineEndings(raw);
 	if (!text) return null;
-	const tr = isLongPaste(text)
+	const folded = isLongPaste(text);
+	const tr = folded
 		? insertComposerChip(state, { kind: "paste", text })
 		: insertComposerText(state, text);
-	return tr.scrollIntoView().setMeta("paste", true).setMeta("uiEvent", "paste");
+	return offerPaste(state, tr, text, folded, html)
+		.scrollIntoView()
+		.setMeta("paste", true)
+		.setMeta("uiEvent", "paste");
 }
 
 function revealChipTransaction(state: EditorState, pos: number): Transaction | null {
@@ -236,8 +245,12 @@ function revealChipNearCaret(view: ComposerViewLike): boolean {
 	return pos !== null && revealComposerChip(view, pos);
 }
 
-export function pasteComposerText(view: ComposerViewLike, raw: string): boolean {
-	const tr = pasteTransaction(view.state, raw);
+export function pasteComposerText(
+	view: ComposerViewLike,
+	raw: string,
+	html: string | null = null,
+): boolean {
+	const tr = pasteTransaction(view.state, raw, html);
 	if (!tr) return false;
 	dispatchIsolated(view, tr);
 	return true;
@@ -476,7 +489,11 @@ export function moveDraggedText(view: ComposerViewLike, at: number): boolean {
 	return true;
 }
 
-export function composerPlugins(tokens?: CodeTokenDeps, math?: ComposerMathDeps): Plugin[] {
+export function composerPlugins(
+	tokens?: CodeTokenDeps,
+	math?: ComposerMathDeps,
+	paste?: PasteConvert,
+): Plugin[] {
 	return [
 		history(),
 		keymap(
@@ -529,7 +546,12 @@ export function composerPlugins(tokens?: CodeTokenDeps, math?: ComposerMathDeps)
 					paste(view, event) {
 						if (!event.clipboardData || !view.editable) return false;
 						event.preventDefault();
-						pasteComposerText(view, event.clipboardData.getData("text/plain"));
+						const { clipboardData } = event;
+						pasteComposerText(
+							view,
+							clipboardData.getData("text/plain"),
+							clipboardData.getData("text/html") || null,
+						);
 						return true;
 					},
 					copy: (view, event) => writePlainText(view, event),
@@ -634,6 +656,7 @@ export function composerPlugins(tokens?: CodeTokenDeps, math?: ComposerMathDeps)
 		composerMarkdownPlugin(math),
 		composerContextPlugin(),
 		composerCodeTokensPlugin(tokens),
+		composerPastePlugin(paste),
 	];
 }
 

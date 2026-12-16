@@ -117,6 +117,9 @@ const TRY_AGAIN_PROMPT = "Try again.";
 
 const FOCUS_CLAIM = "[data-focus-claim]";
 
+const COMPOSER_MAXIMIZED =
+	"has-[[data-maximized=true]]:flex has-[[data-maximized=true]]:min-h-0 has-[[data-maximized=true]]:flex-[999_1_0%] has-[[data-maximized=true]]:flex-col";
+
 const NO_CHAT_ACTIONS: readonly ChatAction[] = [];
 const NO_KEYS: readonly string[] = [];
 
@@ -1097,7 +1100,7 @@ export default function ChatView({
 			data-message-order={chatMessageOrder}
 			className="flex h-full min-h-0 min-w-0 flex-col bg-container-workspace-bg [container-type:size]"
 		>
-			<div className="relative shrink-0">
+			<div className={cn("relative shrink-0", COMPOSER_MAXIMIZED)}>
 				{cardAtHeader ? floatingResourcesCard : null}
 				<ChatHeader
 					items={headerItems}
@@ -1147,7 +1150,13 @@ export default function ChatView({
 			</ChatMediaContext.Provider>
 			{composerAtTop ? null : chrome}
 			{cardAtHeader ? null : dockedResourcesCard}
-			<div className={cn("relative shrink-0", composerAtTop && !cardAtHeader && "pb-8")}>
+			<div
+				className={cn(
+					"relative shrink-0",
+					composerAtTop && !cardAtHeader && "pb-8",
+					COMPOSER_MAXIMIZED,
+				)}
+			>
 				{cardAtHeader ? null : floatingResourcesCard}
 				{composerAtTop ? null : historyOverlay}
 				{composerAtTop ? null : composer}

@@ -1,11 +1,24 @@
+import { realpathSync, rmSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { closeSettings, openSettingsSection, openWorkspaceChat } from "./fixtures/app";
+import {
+	closeSettings,
+	enterDefaultWorkspace,
+	keepComposerFull,
+	openFixtureProject,
+	openPersistedChat,
+	openSettingsSection,
+	openWorkspaceChat,
+	pressPlatformShortcut,
+} from "./fixtures/app";
 import {
 	composerSelection,
 	composerText,
 	copyComposerText as copy,
 	setComposerSelection,
 } from "./fixtures/composer";
+import { E2E_FIXTURE_REPO } from "./fixtures/paths";
+import { seedWorkspaceSession } from "./fixtures/sessions";
+import { interceptAppWire, toolCallReplay } from "./fixtures/streamReplay";
 import { E2eWire } from "./fixtures/wire";
 
 const TABLE = [
@@ -36,6 +49,20 @@ async function paste(input: Locator, text: string): Promise<void> {
 			new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
 		);
 	}, text);
+}
+
+async function pasteRich(input: Locator, text: string, html: string): Promise<void> {
+	await input.evaluate(
+		(el, value) => {
+			const data = new DataTransfer();
+			data.setData("text/plain", value.text);
+			data.setData("text/html", value.html);
+			el.dispatchEvent(
+				new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+			);
+		},
+		{ text, html },
+	);
 }
 
 function clipboard(input: Locator, kind: "copy" | "cut"): Promise<string> {
@@ -100,6 +127,15 @@ async function expectMarks(input: Locator, kind: string, state: "hidden" | "visi
 		if (state === "hidden") await expect(mark).toBeHidden();
 		else await expect(mark).toBeVisible();
 	}
+}
+
+async function expectLiveGrid(input: Locator, cells: string[]): Promise<void> {
+	const table = input.locator("[data-composer-table]");
+	await expect(table).toHaveCount(1);
+	await expect(table).toHaveAttribute("role", "table");
+	await expect(table).not.toHaveAttribute("data-composer-source", "true");
+	await expect(input.locator('[data-composer-row="delimiter"]')).toBeHidden();
+	await expect.poll(() => cellTexts(input)).toEqual(cells);
 }
 
 async function pasteTable(page: Page, source: string): Promise<Locator> {
@@ -1977,4 +2013,579 @@ test("the selection toolbar sits at the selection in a tall draft and follows a 
 	await page.mouse.wheel(0, -40);
 	await expect.poll(async () => (await textBox(input, "36 has")).top).not.toBe(before.top);
 	await expect.poll(() => nearSelection(page, input, "36 has")).toBe("near");
+});
+
+test("an ordinary paste stays literal and folds; Code converts only that paste on request, shows it in full and one undo folds it again", async ({
+	page,
+}) => {
+	const sent = observePrompts(page);
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	const bar = page.getByTestId("composer-paste-bar");
+	await input.focus();
+	await paste(input, "one plain line");
+	await expect(input).toHaveJSProperty("textContent", "one plain line");
+	await expect(bar).toHaveCount(0);
+	await paste(input, "\nshort\npaste");
+	await expect(bar).toBeVisible();
+	await page.keyboard.type("!");
+	await expect(bar).toHaveCount(0);
+	await input.fill("Fix:\n");
+
+	const code = Array.from({ length: 12 }, (_, i) => `  step(${i});`).join("\n");
+	await paste(input, code);
+	await expect(input.locator('[data-composer-chip="paste"]')).toHaveCount(1);
+	await expect(bar).toBeVisible();
+	await expect(bar.getByRole("button", { name: "Code" })).toBeVisible();
+	await expect(bar.getByTestId("composer-paste-markdown")).toHaveCount(0);
+
+	await bar.getByTestId("composer-paste-code").click();
+	await expect(bar).toHaveCount(0);
+	await expect(input).toBeFocused();
+	await expect(input.locator("[data-composer-chip]")).toHaveCount(0);
+	await expect(input.locator("[data-composer-code]")).toHaveCount(1);
+	const fenced = `Fix:\n\`\`\`\n${code}\n\`\`\``;
+	await expect.poll(() => sourceOf(input)).toBe(fenced);
+
+	await input.press("ControlOrMeta+z");
+	await expect(input.locator('[data-composer-chip="paste"]')).toHaveCount(1);
+	await expect(bar).toHaveCount(0);
+	expect(await copy(input)).toBe(`Fix:\n${code}`);
+	await input.press("ControlOrMeta+Shift+z");
+	await expect.poll(() => sourceOf(input)).toBe(fenced);
+	await input.press("ControlOrMeta+Enter");
+	await expect.poll(() => sent.at(-1)).toBe(fenced);
+});
+
+test("Markdown converts copied HTML and, with Live Markdown off too, tabular text locally; nothing external loads and no markup reaches the field", async ({
+	page,
+}) => {
+	const external: string[] = [];
+	page.on("request", (request) => {
+		if (request.url().includes("evil.test")) external.push(request.url());
+	});
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	const bar = page.getByTestId("composer-paste-bar");
+	await input.focus();
+	await pasteRich(
+		input,
+		"Release plan\nBold and gone ok",
+		[
+			"<style>p{background:url(https://evil.test/bg.png)}</style><script>window.__pasted = 1</script>",
+			'<h1>Release plan</h1><p><b>Bold</b> and <s>gone</s> <img src="https://evil.test/x.png" onerror="window.__pasted = 2">',
+			'<a href="https://ok.dev">ok</a></p><iframe src="https://evil.test/frame"></iframe>',
+			'<link rel="stylesheet" href="https://evil.test/x.css">',
+		].join(""),
+	);
+	await expect(input).toHaveJSProperty("textContent", "Release plan\nBold and gone ok");
+	await bar.getByTestId("composer-paste-markdown").click();
+	await expect(bar).toHaveCount(0);
+	const converted = "# Release plan\n\n**Bold** and ~~gone~~ [ok](https://ok.dev)";
+	await expect.poll(() => sourceOf(input)).toBe(converted);
+	await expect(
+		input.locator("img:not(.ProseMirror-separator), script, style, link, iframe, h1, b"),
+	).toHaveCount(0);
+	expect(await page.evaluate(() => Reflect.get(window, "__pasted"))).toBeUndefined();
+	expect(external).toEqual([]);
+	await input.press("ControlOrMeta+z");
+	await expect.poll(() => sourceOf(input)).toBe("Release plan\nBold and gone ok");
+	await input.press("ControlOrMeta+z");
+	await expect(input).toHaveJSProperty("textContent", "");
+
+	await openSettingsSection(page, "chat");
+	await page.getByTestId("composer-live-markdown-toggle").click();
+	await closeSettings(page);
+	await expect(input).toHaveAttribute("data-live-markdown", "false");
+	await input.focus();
+	await paste(input, "Name\tNote\na|b\tx");
+	await bar.getByTestId("composer-paste-markdown").click();
+	const literal = "| Name | Note |\n| - | - |\n| a\\|b | x |";
+	await expect.poll(() => sourceOf(input)).toBe(literal);
+	await expect(input.locator('[data-composer-row="delimiter"]')).toBeVisible();
+	await expect(input.locator("[data-composer-gap]")).toHaveCount(0);
+	const end = (await composerText(input)).length;
+	await expect.poll(() => composerSelection(input)).toEqual({ start: end, end });
+	await input.press("ControlOrMeta+z");
+	await expect.poll(() => sourceOf(input)).toBe("Name\tNote\na|b\tx");
+	expect(external).toEqual([]);
+});
+
+test("a late paste conversion never changes newer text, even text typed back to the same", async ({
+	page,
+}) => {
+	let release = () => {};
+	const gate = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const held: string[] = [];
+	await page.route(/composerPaste\.worker[^/]*\.js(\?.*)?$/, async (route) => {
+		held.push(route.request().url());
+		await gate;
+		await route.continue().catch(() => {});
+	});
+	const started: string[] = [];
+	let closed = 0;
+	page.on("worker", (worker) => {
+		started.push(worker.url());
+		worker.on("close", () => closed++);
+	});
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	const bar = page.getByTestId("composer-paste-bar");
+	await input.focus();
+	await pasteRich(input, "Title", "<h1>Title</h1>");
+	await expect.poll(() => held.length).toBe(1);
+	await page.keyboard.type("x");
+	await page.keyboard.press("Backspace");
+	await expect(input).toHaveJSProperty("textContent", "Title");
+	release();
+
+	await page.keyboard.press("Shift+Enter");
+	await pasteRich(input, "Sub", "<h2>Sub</h2>");
+	await expect.poll(() => held.length).toBe(2);
+	await expect(bar.getByTestId("composer-paste-markdown")).toBeVisible();
+	await expect.poll(() => closed).toBe(1);
+	expect(started).toHaveLength(1);
+	expect(await sourceOf(input)).toBe("Title\nSub");
+	await bar.getByTestId("composer-paste-markdown").click();
+	await expect.poll(() => sourceOf(input)).toBe("Title\n\n## Sub");
+	await expect(bar).toHaveCount(0);
+});
+
+test("the agent preview shows exactly the text that is sent, chips expanded, without sending; closing returns the same field", async ({
+	page,
+}) => {
+	const sent = observePrompts(page);
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	const source = await composeRichDraft(page, input);
+	const element = await input.elementHandle();
+	await setComposerSelection(input, 3);
+	const toggle = page.getByTestId("composer-preview-toggle");
+	const preview = page.getByTestId("composer-preview");
+	await toggle.click();
+	await expect(preview).toBeVisible();
+	await expect(toggle).toHaveAttribute("aria-pressed", "true");
+	await expect(input).toBeHidden();
+	await expect(preview.locator("[contenteditable]")).toHaveCount(0);
+	await expect(page.getByTestId("composer-preview-text")).toHaveJSProperty("textContent", source);
+	expect(sent).toEqual([]);
+
+	await toggle.click();
+	await expect(preview).toHaveCount(0);
+	await expect(input).toBeVisible();
+	await expect(input).toBeFocused();
+	expect(await input.evaluate((field, initial) => field === initial, element)).toBe(true);
+	await expect.poll(async () => (await composerSelection(input))?.start).toBe(3);
+	await input.press("ControlOrMeta+z");
+	expect(await copy(input)).not.toBe(source);
+	await input.press("ControlOrMeta+Shift+z");
+	expect(await copy(input)).toBe(source);
+
+	await toggle.click();
+	await preview.press("Escape");
+	await expect(preview).toHaveCount(0);
+	await expect(input).toBeFocused();
+	await input.press("ControlOrMeta+Enter");
+	await expect.poll(() => sent.at(-1)).toBe(source);
+});
+
+const FOOTER = [
+	"model-selector",
+	"composer-attach",
+	"history-open",
+	"composer-preview-toggle",
+	"composer-expand",
+	"chat-send",
+];
+const STREAMING_FOOTER = [...FOOTER, "chat-abort", "send-menu"];
+
+function missedControls(page: Page, ids: readonly string[]): Promise<string[]> {
+	return page.evaluate(
+		(testIds) =>
+			testIds.filter((id) => {
+				const element = document.querySelector(`[data-testid="${id}"]`);
+				const box = element?.getBoundingClientRect();
+				if (!element || !box?.width || !box.height) return true;
+				const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+				return !(hit && element.contains(hit));
+			}),
+		ids,
+	);
+}
+
+function outsideBox(page: Page, ids: readonly string[]): Promise<string[]> {
+	return page.evaluate((testIds) => {
+		const shell = document
+			.querySelector('[data-testid="chat-composer-shell"]')
+			?.getBoundingClientRect();
+		if (!shell) return [...testIds];
+		return testIds.filter((id) => {
+			const box = document.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect();
+			return (
+				!box ||
+				box.left < shell.left ||
+				box.right > shell.right ||
+				box.top < shell.top ||
+				box.bottom > shell.bottom
+			);
+		});
+	}, ids);
+}
+
+async function apart(a: Locator, b: Locator): Promise<boolean> {
+	const [one, two] = await Promise.all([a.boundingBox(), b.boundingBox()]);
+	if (!one || !two) return false;
+	return (
+		one.x + one.width <= two.x ||
+		two.x + two.width <= one.x ||
+		one.y + one.height <= two.y ||
+		two.y + two.height <= one.y
+	);
+}
+
+async function tabTo(page: Page, target: Locator): Promise<void> {
+	for (let step = 0; step < 12; step++) {
+		if (await target.evaluate((element) => element === document.activeElement)) return;
+		await page.keyboard.press("Tab");
+	}
+	await expect(target).toBeFocused();
+}
+
+async function clearDraft(page: Page, input: Locator): Promise<void> {
+	await input.focus();
+	await page.keyboard.press("ControlOrMeta+a");
+	await page.keyboard.press("Delete");
+	await expect(input).toHaveJSProperty("textContent", "");
+}
+
+async function openStreamingChat(page: Page, title: string) {
+	await keepComposerFull(page);
+	const wire = await interceptAppWire(page);
+	await openFixtureProject(page);
+	const seeded = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+		name: title,
+		messages: [{ role: "user", text: "Start the build", timestamp: Date.now() - 2_000 }],
+	});
+	await enterDefaultWorkspace(page);
+	await openPersistedChat(page, title);
+	const stream = async () => {
+		for (const frame of toolCallReplay(
+			seeded.id,
+			{ type: "toolCall", id: "t1", name: "bash", arguments: { command: "sleep 8" } },
+			Date.now(),
+		))
+			wire().send(frame);
+		await expect(page.getByTestId("chat-abort")).toBeVisible();
+	};
+	return { path: seeded.path, stream };
+}
+
+const LONG_LOG = Array.from({ length: 200 }, (_, i) => `log ${i}`).join("\n");
+
+test("Markdown sets a table pasted mid-sentence apart as its own block, keeps the text around it exactly, and one undo restores the paste", async ({
+	page,
+}) => {
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	const bar = page.getByTestId("composer-paste-bar");
+	await input.focus();
+	await paste(input, "Please compare:  in appendix.");
+	await setComposerSelection(input, 16);
+	await paste(input, "Name\tCost\nGreen\t15\nPink\t20");
+	await bar.getByTestId("composer-paste-markdown").click();
+	const table = "| Name | Cost |\n| - | - |\n| Green | 15 |\n| Pink | 20 |";
+	const converted = `Please compare: \n\n${table}\n\n in appendix.`;
+	const cells = ["Name", "Cost", "Green", "15", "Pink", "20"];
+	await expect.poll(() => sourceOf(input)).toBe(converted);
+	await expectLiveGrid(input, cells);
+	await expect(input).toBeFocused();
+	await page.keyboard.type("Next");
+	await expectLiveGrid(input, cells);
+	expect(await copy(input)).toBe(`Please compare: \n\n${table}\n\nNext in appendix.`);
+	await input.press("ControlOrMeta+z");
+	await expect.poll(() => sourceOf(input)).toBe(converted);
+	await expectLiveGrid(input, cells);
+	await input.press("ControlOrMeta+z");
+	await expect
+		.poll(() => sourceOf(input))
+		.toBe("Please compare: Name\tCost\nGreen\t15\nPink\t20 in appendix.");
+	await expect(input.locator("[data-composer-table]")).toHaveCount(0);
+
+	await clearDraft(page, input);
+	await paste(input, "Example: `a b` text. ");
+	await setComposerSelection(input, 11);
+	await pasteRich(input, "hello", "<strong>hello</strong>");
+	await expect.poll(() => sourceOf(input)).toBe("Example: `ahello b` text. ");
+	await expect(bar).toHaveCount(0);
+	await setComposerSelection(input, "Example: `ahello b` text. ".length);
+	await pasteRich(input, "more", "<strong>more</strong>");
+	await bar.getByTestId("composer-paste-markdown").click();
+	await expect.poll(() => sourceOf(input)).toBe("Example: `ahello b` text. **more**");
+});
+
+test("a converted table lands as a live grid with typing outside it: the gap below a final one, after text, past an indent, an HTML table, and before the next line", async ({
+	page,
+}) => {
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	const bar = page.getByTestId("composer-paste-bar");
+	const gap = input.locator("[data-composer-gap]");
+	const table = "| Name | Cost |\n| - | - |\n| Green | 15 |\n| Pink | 20 |";
+	const cells = ["Name", "Cost", "Green", "15", "Pink", "20"];
+	await input.focus();
+	await paste(input, "Name\tCost\nGreen\t15\nPink\t20");
+	await bar.getByTestId("composer-paste-markdown").click();
+	await expect(input).toBeFocused();
+	await expectLiveGrid(input, cells);
+	await expect(gap).toBeVisible();
+	await page.keyboard.type("Next");
+	await expectLiveGrid(input, cells);
+	expect(await copy(input)).toBe(`${table}\n\nNext`);
+	await input.press("ControlOrMeta+z");
+	await expect.poll(() => sourceOf(input)).toBe(table);
+	await expect(gap).toBeVisible();
+	await expectLiveGrid(input, cells);
+	await input.press("ControlOrMeta+Shift+z");
+	await expect.poll(() => sourceOf(input)).toBe(`${table}\n\nNext`);
+	await clearDraft(page, input);
+
+	await page.keyboard.type("Compare: ");
+	await pasteRich(
+		input,
+		"Name Cost\nGreen 15",
+		"<table><tr><th>Name</th><th>Cost</th></tr><tr><td>Green</td><td><b>15</b></td></tr></table>",
+	);
+	await bar.getByTestId("composer-paste-markdown").click();
+	const html = "| Name | Cost |\n| - | - |\n| Green | **15** |";
+	await expect.poll(() => sourceOf(input)).toBe(`Compare: \n\n${html}`);
+	await expect(gap).toBeVisible();
+	await expect(input.locator('[data-composer-row="delimiter"]')).toBeHidden();
+	await page.keyboard.type("Next");
+	expect(await copy(input)).toBe(`Compare: \n\n${html}\n\nNext`);
+	await clearDraft(page, input);
+
+	await page.keyboard.type("    ");
+	await paste(input, "Name\tCost\nGreen\t15\nPink\t20");
+	await bar.getByTestId("composer-paste-markdown").click();
+	await expectLiveGrid(input, cells);
+	await expect(gap).toBeVisible();
+	await page.keyboard.type("Next");
+	expect(await copy(input)).toBe(`    \n${table}\n\nNext`);
+	await clearDraft(page, input);
+
+	await paste(input, "Data:\nNext item");
+	await setComposerSelection(input, "Data:".length);
+	await paste(input, "Name\tCost\nGreen\t15\nPink\t20");
+	await bar.getByTestId("composer-paste-markdown").click();
+	await expect.poll(() => sourceOf(input)).toBe(`Data:\n\n${table}\n\n\nNext item`);
+	await expectLiveGrid(input, cells);
+	await expect(gap).toHaveCount(0);
+	await page.keyboard.type("Next");
+	await expectLiveGrid(input, cells);
+	expect(await copy(input)).toBe(`Data:\n\n${table}\n\nNext\nNext item`);
+});
+
+for (const order of ["oldest-first", "newest-first"] as const)
+	test(`the paste actions sit on the box's outer edge, cover no control or text at any width and answer the keyboard, ${order}`, async ({
+		page,
+	}) => {
+		if (order === "newest-first")
+			await page.addInitScript(() => {
+				localStorage.setItem(`thinkrail-chat-message-order:${location.origin}`, "newest-first");
+			});
+		await page.setViewportSize({ width: 1100, height: 820 });
+		await openWorkspaceChat(page);
+		const input = page.getByTestId("chat-input");
+		const shell = page.getByTestId("chat-composer-shell");
+		const bar = page.getByTestId("composer-paste-bar");
+		await input.focus();
+		await paste(input, LONG_LOG);
+		await expect(bar.getByTestId("composer-paste-code")).toBeVisible();
+		expect(
+			await missedControls(page, [
+				...FOOTER,
+				"chat-input",
+				"composer-paste-code",
+				"composer-paste-dismiss",
+			]),
+		).toEqual([]);
+		expect(await apart(bar, shell)).toBe(true);
+		await tabTo(page, bar.getByTestId("composer-paste-code"));
+		await page.keyboard.press("End");
+		await expect(bar.getByTestId("composer-paste-dismiss")).toBeFocused();
+		await page.keyboard.press("Enter");
+		await expect(bar).toHaveCount(0);
+		await expect(input).toBeFocused();
+
+		await clearDraft(page, input);
+		await page.setViewportSize({ width: 390, height: 844 });
+		await pasteRich(
+			input,
+			"Plan\nfirst\nsecond",
+			"<h2>Plan</h2><ul><li>first</li><li>second</li></ul>",
+		);
+		await expect(bar.getByTestId("composer-paste-markdown")).toBeVisible();
+		expect(
+			await missedControls(page, [
+				...FOOTER,
+				"chat-input",
+				"composer-paste-code",
+				"composer-paste-markdown",
+				"composer-paste-dismiss",
+			]),
+		).toEqual([]);
+		expect(await apart(bar, shell)).toBe(true);
+		await tabTo(page, bar.getByTestId("composer-paste-code"));
+		await page.keyboard.press("ArrowRight");
+		await expect(bar.getByTestId("composer-paste-markdown")).toBeFocused();
+		await page.keyboard.press("Enter");
+		await expect.poll(() => sourceOf(input)).toBe("## Plan\n\n- first\n- second");
+		await expect(input).toBeFocused();
+		await expect(bar).toHaveCount(0);
+	});
+
+test("the agent preview takes focus, scrolls by keyboard, stays open when expanded, and Escape returns the exact selection", async ({
+	page,
+}) => {
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	const toggle = page.getByTestId("composer-preview-toggle");
+	const preview = page.getByTestId("composer-preview");
+	const expand = page.getByTestId("composer-expand");
+	await input.focus();
+	await paste(input, "Read this log: ");
+	await paste(input, LONG_LOG);
+	await setComposerSelection(input, 5, 9);
+	const scrolled = () => preview.evaluate((element) => element.scrollTop);
+
+	await toggle.focus();
+	await page.keyboard.press("Enter");
+	await expect(preview).toBeFocused();
+	await expect(toggle).toHaveAttribute("aria-pressed", "true");
+	expect(await preview.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(
+		true,
+	);
+	await page.keyboard.press("PageDown");
+	await expect.poll(scrolled).toBeGreaterThan(0);
+	await page.keyboard.press("Escape");
+	await expect(preview).toHaveCount(0);
+	await expect(input).toBeFocused();
+	await expect.poll(() => composerSelection(input)).toEqual({ start: 5, end: 9 });
+
+	await toggle.click();
+	await expect(preview).toBeFocused();
+	await expand.click();
+	await expect(page.getByTestId("chat-composer")).toHaveAttribute("data-maximized", "true");
+	await expect(preview).toBeVisible();
+	await expect(preview).toBeFocused();
+	await page.keyboard.press("End");
+	await expect
+		.poll(() =>
+			preview.evaluate(
+				(element) => element.scrollTop + element.clientHeight >= element.scrollHeight - 1,
+			),
+		)
+		.toBe(true);
+	await page.keyboard.press("Escape");
+	await expect(preview).toHaveCount(0);
+	await expect(input).toBeFocused();
+	await expect.poll(() => composerSelection(input)).toEqual({ start: 5, end: 9 });
+	await expect(page.getByTestId("chat-composer")).toHaveAttribute("data-maximized", "true");
+});
+
+test("every way back to the field closes the agent preview first: Mod+L, then Stop by pointer and by keyboard while streaming", async ({
+	page,
+}) => {
+	const chat = await openStreamingChat(page, "preview focus");
+	try {
+		const input = page.getByTestId("chat-input");
+		const toggle = page.getByTestId("composer-preview-toggle");
+		const preview = page.getByTestId("composer-preview");
+		await input.focus();
+		await paste(input, "Queue this after the build");
+		await setComposerSelection(input, 6, 10);
+		await toggle.click();
+		await expect(preview).toBeVisible();
+		await pressPlatformShortcut(page, "L");
+		await expect(preview).toHaveCount(0);
+		await expect(input).toBeFocused();
+
+		await chat.stream();
+		await toggle.click();
+		await expect(preview).toBeVisible();
+		await page.getByTestId("chat-abort").click();
+		await expect(preview).toHaveCount(0);
+		await expect(input).toBeFocused();
+
+		await chat.stream();
+		await toggle.click();
+		await expect(preview).toBeVisible();
+		await page.getByTestId("chat-abort").focus();
+		await page.keyboard.press("Enter");
+		await expect(preview).toHaveCount(0);
+		await expect(input).toBeFocused();
+		await expect(input).toHaveJSProperty("textContent", "Queue this after the build");
+	} finally {
+		rmSync(chat.path, { force: true });
+	}
+});
+
+test("at 320px while streaming, in Russian too, the footer wraps and keeps every control, the preview and expansion inside the box and reachable", async ({
+	page,
+	baseURL,
+}) => {
+	if (!baseURL) throw new Error("The locale switch needs the isolated host URL");
+	const chat = await openStreamingChat(page, "narrow footer");
+	const wire = await E2eWire.connect(Number(new URL(baseURL).port));
+	try {
+		const input = page.getByTestId("chat-input");
+		const toggle = page.getByTestId("composer-preview-toggle");
+		const preview = page.getByTestId("composer-preview");
+		const shell = page.getByTestId("chat-composer-shell");
+		await page.setViewportSize({ width: 390, height: 720 });
+		await input.focus();
+		await paste(input, "And run the tests after that");
+		await toggle.click();
+		await expect(preview).toBeVisible();
+		await chat.stream();
+		await page.setViewportSize({ width: 320, height: 720 });
+		const previewing = [
+			"composer-attach",
+			"history-open",
+			"composer-preview-toggle",
+			"composer-expand",
+			"chat-abort",
+		];
+		await expect.poll(() => missedControls(page, previewing)).toEqual([]);
+		expect(await outsideBox(page, previewing)).toEqual([]);
+		await toggle.click();
+		await expect(input).toBeFocused();
+		await expect.poll(() => missedControls(page, STREAMING_FOOTER)).toEqual([]);
+		expect(await outsideBox(page, STREAMING_FOOTER)).toEqual([]);
+		expect(await shell.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+		const send = await page.getByTestId("chat-send").boundingBox();
+		const stop = await page.getByTestId("chat-abort").boundingBox();
+		const attach = await page.getByTestId("composer-attach").boundingBox();
+		expect(
+			send && stop && Math.abs(send.y + send.height / 2 - (stop.y + stop.height / 2)),
+		).toBeLessThan(2);
+		expect(send && attach && attach.y + attach.height).toBeLessThanOrEqual(send?.y ?? 0);
+
+		await wire.request("settings.update", { config: { locale: "ru" } });
+		await expect(page.locator("html")).toHaveAttribute("lang", "ru");
+		await expect.poll(() => missedControls(page, STREAMING_FOOTER)).toEqual([]);
+		expect(await outsideBox(page, STREAMING_FOOTER)).toEqual([]);
+		await page.getByTestId("composer-expand").click();
+		await expect(page.getByTestId("chat-composer")).toHaveAttribute("data-maximized", "true");
+		await expect.poll(() => missedControls(page, STREAMING_FOOTER)).toEqual([]);
+		await toggle.click();
+		await expect(preview).toBeFocused();
+		await expect.poll(() => missedControls(page, previewing)).toEqual([]);
+	} finally {
+		await wire.request("settings.update", { config: { locale: "system" } });
+		wire.close();
+		rmSync(chat.path, { force: true });
+	}
 });
